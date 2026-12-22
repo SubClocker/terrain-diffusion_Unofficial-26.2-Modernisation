@@ -5474,6 +5474,11 @@ function rivEndText(r) {
   if (!r.whole) return `at least ${km} km long`;
   return r.end === 'sea' ? `runs ${km} km to the sea` : r.end === 'river' ? `runs ${km} km` + (r.joins ? `, then joins the ${r.joins}` : ' into a larger river') : `runs ${km} km and dries up inland`;
 }
+/** How long the areas left will take at least: the land they still need, at the time it took on this computer so far. Rivers from far away take longer. */
+function rivLeft(s) {
+  const m = s.left_s / 60;
+  return !(m >= 1) ? '' : ` At least ${m < 90 ? `${Math.max(2, Math.round(m))} more minutes` : `${Math.round(m / 60)} more hours`} at the speed so far.`;
+}
 function rivRender() {
   const s = riv.search, el = $('riv-results');
   rivButtons();
@@ -5484,8 +5489,9 @@ function rivRender() {
   let t = `${n || 'No'} river${n === 1 ? '' : 's'} ${size} within ${Math.round(s.radius_km).toLocaleString('en-US')} km of ${riv.from || 'the start'}`;
   let work = '';
   if (run) {
-    work = (s.areas_done < s.areas ? `Nearest areas first: ${s.areas_done} of ${s.areas} done.` : `Following the largest rivers to their ends: ${s.following} to go.`) +
-      (s.waiting ? ` New land has to be worked out: ${s.waiting} piece${s.waiting === 1 ? '' : 's'} to go for the next step${s.areas_done ? '' : ' (the first takes longest)'}. It is kept for next time.` : '');
+    work = (s.areas_done < s.areas ? `Nearest areas first: ${s.areas_done} of ${s.areas} done.${rivLeft(s)}` : `Following the largest rivers to their ends: ${s.following} to go.`) +
+      (s.waiting ? ` New land has to be worked out: ${s.waiting} piece${s.waiting === 1 ? '' : 's'} to go for the next step${s.areas_done ? '' : ' (the first takes longest)'}. It is kept for next time.` : '') +
+      (!state.planet && !n && s.waiting ? ' An endless world has no overview map to estimate from, so the first result takes longer than the next ones.' : '');
     t = `Searching. ${t} so far`;
   }
   else if (s.state === 'stopped') t = `Stopped after ${s.areas_done} of ${s.areas} areas. ${t} so far`;

@@ -468,7 +468,8 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 
 **Find rivers.** In the *Places* tab, choose a size (from *Any size* to *Giant*, over 1 km wide), whether to search from your player or the map centre, and how far, then press **Find rivers**. It works in every world with rivers.
 
-- On a planet, *Expected, not checked yet* shows at once what the planet grid expects, marked **?** on the map. These are estimates: each goes when the search has been there, and the real rivers take its place. An endless world has no such grid, so there the first results take a moment.
+- On a planet, *Expected, not checked yet* shows at once what the planet grid expects, marked **?** on the map. These are estimates: each goes when the search has been there, and the real rivers take its place. An endless world has no such grid, so there the first result takes longer than the next ones.
+- The first search in an area nobody has looked at has to work out its land first. The progress line says how many areas are done and how long the rest will take at least at the speed of your computer so far. Large rivers take longer, because they are followed to where their water comes from. What is worked out is kept, so the next search there is quick.
 - Results appear while the search runs, nearest areas first. **Stop** ends it early, **Go on** continues, **Search … km** widens it.
 - **Largest** or **Nearest** puts that first in the list. Each river shows its name, width in metres and blocks, depth, discharge, distance and direction, and how long it is.
 - **Click a river** to highlight its known course and centre the map on its widest point. From there you can copy the `/tp` or teleport to its bank.

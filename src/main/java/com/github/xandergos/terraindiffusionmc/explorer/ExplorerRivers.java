@@ -54,6 +54,8 @@ final class ExplorerRivers {
     static final int B = 32;
     /** Cells per side of a piece of coarse terrain: the spacing of the coarse model's windows. */
     private static final int W = 48;
+    /** Cells around a block that the network reads to find its drainage. */
+    private static final int EDGE = 24;
     /** Channels of the coarse terrain. */
     private static final int CH = 7;
     /** The directions water takes between cells ({@link HydroNetwork}: to the four sharing an edge). */
@@ -368,6 +370,29 @@ final class ExplorerRivers {
             o.asFloatBuffer().put(f);
             ExplorerTileStore.put(key, "w:" + p + ":" + s, o.array());
             return true;
+        }
+
+        /**
+         * Runs of the coarse model that these blocks (b not wrapped) still need at least. The network works a block out with
+         * the blocks around it, from which water can come, and {@link #EDGE} cells more.
+         */
+        private int land(List<int[]> areas) {
+            Set<Long> cold = new HashSet<>(), seen = new HashSet<>();
+            int n = 0, most = 300;
+            for (int[] p : areas) {
+                if (n++ == most) break;
+                if (peek(p[0], wrapBlock(p[1])) != null) continue;
+                for (int i = Math.floorDiv((p[0] - 1) * B - EDGE, W); i <= Math.floorDiv((p[0] + 2) * B + EDGE - 1, W); i++)
+                    for (int j = Math.floorDiv((p[1] - 1) * B - EDGE, W); j <= Math.floorDiv((p[1] + 2) * B + EDGE - 1, W); j++) {
+                        long k = key(i, wrapPiece(j));
+                        if (!seen.add(k) || coarse.containsKey(k) || ExplorerTileStore.has(key, "w:" + i + ":" + wrapPiece(j))) continue;
+                        for (int a = i - 1; a <= i; a++) for (int b = j - 1; b <= j; b++) {
+                            long w = key(a, wrapPiece(b));
+                            if (!warm.contains(w)) cold.add(w);
+                        }
+                    }
+            }
+            return areas.size() > most ? (int) Math.min(1_000_000, (long) cold.size() * areas.size() / most) : cold.size();
         }
 
         private void ran(long t0) {
@@ -731,6 +756,9 @@ final class ExplorerRivers {
         private boolean dirty = true;
         private final long started = System.currentTimeMillis();
         private final int runs0;
+        /** Runs of the coarse model the areas left need at least ({@link Atlas#land}), and how many had been made when that was counted. */
+        private volatile int[] land;
+        private long landAt;
         private volatile List<River> follow = null;
         /** Stopped by the player: no more areas until it is resumed. */
         private volatile boolean halted;
@@ -764,6 +792,7 @@ final class ExplorerRivers {
             l.sort(Comparator.comparingDouble(p -> near(p[0], p[1])));
             next = 0;
             todo = l;
+            land = null;
             follow = null;
             dirty = true;
         }
@@ -800,6 +829,12 @@ final class ExplorerRivers {
             }
             if (halted) return true;
             if (next < todo.size()) {
+                long now = System.currentTimeMillis();
+                if (land == null || now - landAt > 3000) {
+                    int made = at.runs;
+                    land = new int[]{at.land(todo.subList(next, todo.size())), made};
+                    landAt = System.currentTimeMillis();
+                }
                 int[] p = todo.get(next);
                 int b = at.wrapBlock(p[1]);
                 Block k = at.make(p[0], b);
@@ -900,6 +935,16 @@ final class ExplorerRivers {
             snapshot = m;
         }
 
+        /**
+         * Seconds the areas left will take at least: the land they still need, at the time a piece of it took on this
+         * computer. A river that comes from further away needs more. -1 while no such time is known.
+         */
+        private long left() {
+            int[] l = land;
+            if (l == null || at.runs < 2 || next >= todo.size() || !"running".equals(state)) return -1;
+            return Math.round(Math.max(0, l[0] - (at.runs - l[1])) * (double) at.runMs / at.runs / 1000);
+        }
+
         Map<String, Object> json() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", id);
@@ -912,6 +957,7 @@ final class ExplorerRivers {
             List<int[]> l = todo;
             m.put("areas_done", Math.min(next, l.size()));
             m.put("areas", l.size());
+            m.put("left_s", left());
             List<River> f = follow;
             m.put("following", "running".equals(state) && f != null ? f.size() : 0);
             m.put("waiting", waiting());
