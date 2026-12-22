@@ -3,7 +3,6 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import java.util.Arrays;
-import org.slf4j.LoggerFactory;
 
 /**
  * The best ground for a settlement near its listed position, on the finished terrain at the resolution of the terrain
@@ -17,7 +16,7 @@ import org.slf4j.LoggerFactory;
  * a valley floor sixty, whatever its outline.
  *
  * <p><b>Where on it.</b> The rating is a product of what founders look for: room for the houses, water near by, gentle
- * ground, in cold country the side facing the sun, a shore to land boats on, and little distance from the listed
+ * ground, in cold country low ground and the side facing the sun, a shore to land boats on, and little distance from the listed
  * position. (See wiki/Settlements.md.)
  */
 public final class SiteSearch {
@@ -40,8 +39,14 @@ public final class SiteSearch {
         return new Land(w.elev(), w.kind());
     };
 
+    /** The ground could not be read (the terrain models failed): nothing is known about it, and nothing may be decided. */
+    static final class NoGround extends RuntimeException {
+        NoGround(Exception cause) {
+            super("No ground to look for settlements on", cause);
+        }
+    }
+
     private static volatile Ground ground = WORLD;
-    private static volatile boolean warned;
 
     /** What is looked for: a place for so many buildings within {@code reach} blocks (each way) of (x, z). */
     record Wish(int x, int z, int reach, int buildings, Livelihood by, float humidity, float meanTemp, long seed, Area area) {
@@ -104,9 +109,7 @@ public final class SiteSearch {
         try {
             l = ground.land(i0, j0, n);
         } catch (Exception e) {
-            if (!warned) LoggerFactory.getLogger(SiteSearch.class).warn("No ground to look for village sites on", e);
-            warned = true;
-            return null;
+            throw new NoGround(e);
         }
         if (l == null) return null;
         final float[] z = l.elev;
@@ -136,11 +139,13 @@ public final class SiteSearch {
                 }
 
         final float[] fresh = distance(wet, n, 2), sea = distance(wet, n, 1);
-        final boolean fish = w.by == Livelihood.FISHING;
+        final boolean fish = w.by.bySea();
         final double shore = Math.min(50, 15 + 0.6 * SettlementIndex.coreRadius(want));   // the square a short way behind the quay
         // wells reach water in humid country; in dry country people stay near the rivers
         final float wells = 0.03f + 0.42f * SiteClimate.smooth(w.humidity, 0.12f, 0.5f);
         final float cold = 1f - SiteClimate.smooth(w.meanTemp, 4f, 11f);
+        float floor = Float.MAX_VALUE;
+        if (cold > 0f) for (int k = 0; k < z.length; k++) if (wet[k] == 0 && slope[k] < STEEPEST[0]) floor = Math.min(floor, z[k]);
         final int step = Math.max(1, 8 / s), side = (2 * r) / step + 1;
         // every point's rating if all the ground round it could be reached: never less than its real one
         long[] order = new long[side * side];
@@ -165,6 +170,7 @@ public final class SiteSearch {
                     int g = Math.min(pad, 3);
                     double south = (z[k - g * n] - z[k + g * n]) / (2 * g * 30.0) * (w.z > 0 && WorldPlanet.active() ? -1 : 1);
                     q *= 1 + 0.2 * cold * Math.max(-1, Math.min(1, south / 0.15));
+                    q *= 1 - 0.4 * cold * SiteClimate.smooth(z[k] - floor, 30f, 300f);   // (100 m higher: about ten days less of grass)
                 }
                 int a = 0;
                 while (a < sizes && disc(sum[classOf(size[a])], n, i, j, wide[a]) >= need[a]) a++;

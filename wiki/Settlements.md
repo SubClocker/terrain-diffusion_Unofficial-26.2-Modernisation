@@ -15,10 +15,14 @@ ground once the land around it is made.
 - **No grid.** Candidates are scattered and thinned by livability; the mean distance between settlements in the best
   farmland is `400 x scale^0.85 x worldgen.village_rarity` blocks (about 400 blocks at scale 1, 1,300 at scale 4 and
   2,350 at scale 8). Poorer land is sparser.
+- **Height** counts through the temperature: 6.5 K colder for every km higher, judged on the lowest quarter of the ground
+  a settlement can reach. So the last fields lie a few hundred metres up in cold country and above 3,000 m in the
+  tropics. Above 3,800 m farming thins out whatever the warmth, and it ends at 4,700 m; those two heights are an
+  assumption of the mod.
 - **The best ground near by.** Every settlement looks for its site within half a candidate cell (64 x scale blocks each
   way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It
-  weighs room for its houses, the walk to water, gentle ground, in cold country the side facing the sun, a shore to
-  land boats on, and the distance.
+  weighs room for its houses, the walk to water, gentle ground, in cold country low ground and the side facing the sun, a
+  shore to land boats on, and the distance.
 - **The ground decides the size.** Ground up to 8 degrees steep takes any size, up to 12 degrees 50 buildings, up to
   15 degrees 25, up to 20 degrees a hamlet of 10; steeper ground nothing. A settlement needs about 800 blocks of such
   ground a building at 5 buildings and 600 at 20 (streets, yards and gardens included), all of it within a walk from
@@ -53,22 +57,9 @@ follows it: hay meadows and pasture instead of wheat, a harbour instead of roads
 - None stand on ice caps, by glacier fronts (the mod's glaciers lie at least 540 m above the lowest summer a fishing
   place accepts) or in polar desert.
 
-What the limits follow. "Own estimate" marks lengths of coast measured roughly on a map by us, not taken from the source.
-
-| Place | Settlements | Used as | Source |
-|---|---|---|---|
-| Finnmark, Norway, about 1520 | 33 fishing villages, about 2,000 people; some 500 km of coast (own estimate) | one per 15 km | [Henriksen, Ottar](https://septentrio.uit.no/index.php/ottar/article/download/7954/8517/35766) |
-| West Greenland | 17 towns and 54 settlements on the whole island, no roads between towns | small, far apart, by sea only | [Royal Greenland](https://royalgreenland.com/piujuartitsineq/ulluinnarni-piujuartisineq/closest-to-the-fish), [Greenland in Figures 2022](https://stat.gl/publ/en/GF/2022/pdf/Greenland%20in%20Figures%202022.pdf) |
-| Upernavik, Greenland (73 N) | a town and 10 settlements; some 270 km of coast (own estimate) | one per 25 km | Statistics Greenland, bank.stat.gl |
-| Qaanaaq, Greenland (77 N) | a town and 3 settlements with about 150 people; some 200 km (own estimate) | the edge of what is possible | Avannaata municipal plan |
-| Nunatsiavut, Labrador | 5 communities of 177 to 1,125 people | rare larger places | [Canadian Encyclopedia](https://www.thecanadianencyclopedia.ca/en/article/nunatsiavut) |
-| Faroe Islands | about 120 towns and villages on 17 islands, nearly all by the sea; 70,000 sheep | the dense end | [Euraxess Faroe Islands](https://euraxess.fo:443/faroe-islands/information-assistance/culture-and-society) |
-| South Greenland | 38 sheep farms in 2018; stock indoors from October to May | the cold limit of herding | [Open Agriculture 2020](https://pure.au.dk/ws/files/223546867/10.1515_opag_2020_0009.pdf) |
-| Iceland | hay falls by about 1 t/ha for each degree the year is colder | the fall of herding with cold | [Jokull 1969](https://timarit.is/page/6575528), [Parry, Carter and Konijn 1988](https://pure.iiasa.ac.at/id/eprint/13016/) |
-
-The degree-days and months of open water used to place these on one scale are our own reckoning from remembered climate
-normals of the stations, not from a published table; the open-water months count air above -1.8 degC, the freezing point
-of sea water, not ice charts.
+The limits and distances here are assumptions of the mod, set so that the coldest coasts carry a few hamlets far apart
+and milder ones a chain of them. They are not taken from a checked source. The months of open water count air above
+-1.8 degC, the freezing point of sea water; the mod does not read sea ice for this.
 
 ## Layout
 

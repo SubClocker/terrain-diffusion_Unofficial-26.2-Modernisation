@@ -31,9 +31,10 @@ public final class SettlementVeto {
         long cell = ((long) (x >> 5) << 32) ^ ((z >> 5) & 0xffffffffL);
         Boolean empty = EMPTY.get(cell);
         if (empty == null) {
+            SettlementIndex.missed();
             empty = SettlementIndex.near((x & ~31) + 16, (z & ~31) + 16, 30 + SettlementIndex.PLAN_SLACK).isEmpty();
             if (EMPTY.size() > 65536) EMPTY.clear();
-            EMPTY.put(cell, empty);
+            if (!SettlementIndex.missed()) EMPTY.put(cell, empty);
         }
         if (empty) return false;
         List<SettlementIndex.Placed> near = SettlementIndex.near(x, z, 8 + SettlementIndex.PLAN_SLACK);

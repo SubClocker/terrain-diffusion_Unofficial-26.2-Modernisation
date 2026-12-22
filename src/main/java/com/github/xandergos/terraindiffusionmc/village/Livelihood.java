@@ -11,5 +11,12 @@ public enum Livelihood {
     /** Sheep, cattle or reindeer on grass and hay, where grain does not ripen. */
     HERDING,
     /** The sea: fish, seals and birds, from a landing place on a cold coast. */
-    FISHING
+    FISHING,
+    /** Trade by sea, fishing and the fields behind the town together, on coasts where grain ripens. */
+    HARBOUR;
+
+    /** Whether the settlement stands at a landing place on the shore. */
+    public boolean bySea() {
+        return this == FISHING || this == HARBOUR;
+    }
 }
