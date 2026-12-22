@@ -207,7 +207,7 @@ final class Boundaries {
         boolean farm = q.type.farm(), pen = farm || q.type == BuildingType.CROFT;
         // two columns wide for carts and where nothing stands beside it
         int two = wall[best + a] == id && (farm || k != Kind.COURT) ? a : wall[best - a] == id && (farm || k != Kind.COURT) ? -a : 0;
-        int y = Math.max(t.g[best], two == 0 ? 0 : t.g[best + two]);
+        int y = two == 0 ? t.g[best] : Math.max(t.g[best], t.g[best + two]);
         for (int i = best, n = 0; n < (two == 0 ? 1 : 2); n++, i += two) {
             wall[i] = 0;
             int x = t.x0 + i % W, z = t.z0 + i / W;
@@ -280,7 +280,7 @@ final class Boundaries {
 
     /** The lowest ground a wall at a column has to reach down to. */
     private int foot(int x, int z) {
-        int g = 999;
+        int g = Integer.MAX_VALUE;
         for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++) {
                 int i = t.near(x + dx, z + dz);

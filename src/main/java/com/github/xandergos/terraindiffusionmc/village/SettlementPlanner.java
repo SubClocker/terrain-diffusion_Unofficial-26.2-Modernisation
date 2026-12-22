@@ -165,7 +165,9 @@ public final class SettlementPlanner {
             grow(n, size, tr);
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
+            closeGaps();
             l.smooth(24);
+            gatehouse(n);
             kerbs();
             bridgeheads();
             Earthworks.run(l, pal, s.seed(), true, true);
