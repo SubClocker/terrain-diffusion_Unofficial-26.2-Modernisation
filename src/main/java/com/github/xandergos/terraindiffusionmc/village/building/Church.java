@@ -1050,7 +1050,7 @@ final class Church {
     }
 
     private void benches(Room r, int cx, int half, int z0, int z1) {
-        for (int z = z0; z <= z1; z += 2) for (int x = r.x0 + 1; x < r.x0 + r.nx - 1; x++) if (Math.abs(x - cx) > half) r.put(x, z, stair(l.boardStair, Direction.NORTH, false));
+        for (int z = z0; z <= z1; z += 2) if (xz1 == 0 || Math.abs(2 * z - xz0 - xz1) > 3) for (int x = r.x0 + 1; x < r.x0 + r.nx - 1; x++) if (Math.abs(x - cx) > half) r.put(x, z, stair(l.boardStair, Direction.NORTH, false));
     }
 
     /** The table with its candles, the desk of the reader, and the workplace of the one who keeps the house. */
@@ -1066,7 +1066,7 @@ final class Church {
 
     /** Benches, altar, font, gallery, lamps of a long church. */
     private void inside(Box ship, boolean aisles, boolean arms, Box quire) {
-        int last = quire != null ? quire.z1() - 1 : (aisles ? ze : ship.z1()) - 1, first = ship.z0() + 1, stop = arms ? xz0 : quire != null ? zc - 1 : last - 3;
+        int last = quire != null ? quire.z1() - 1 : (aisles ? ze : ship.z1()) - 1, first = ship.z0() + 1, stop = quire != null ? zc - 1 : last - (lev > 7 ? 6 : 3);
         int alt = ra > 1 ? last + 1 : last;
         // ---- carpet down the middle, in the choir from side to side
         BlockState cloth = B((l.cloth.equals("white") ? "red" : l.cloth) + "_carpet");
@@ -1078,7 +1078,7 @@ final class Church {
             altar(q, c, last);
             for (int s = -1; s <= 1; s += 2) for (int z = zc + 1; z < last - 1; z++) if (quire.w() > 6) q.put(c + s * (quire.w() / 2 - 1), z, stair(l.boardStair, s < 0 ? Direction.WEST : Direction.EAST, false));
             hang(c, (zc + ze) / 2, 4);
-        } else altar(r, c, aisles || !arms || xz1 > stop ? last : last);
+        } else altar(r, c, last);
         benches(r, c, lev > 5 ? 1 : lev < 3 ? 0 : 1, first + (lev > 4 ? 4 : 3), stop - 2);
         if (lev > 2) r.put(c + n - 1, first, B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
         // ---- lamps
@@ -1375,13 +1375,15 @@ final class Church {
                 shut(cx, cz, t, y);
             }
             case SADDLE -> {
-                boolean x = chance(13, 0.5);
-                Roof r = new Roof(Math.max(0, cx - t - 1), Math.max(0, cz - t - 1), Math.min(w - 1, cx + t + 1), Math.min(d - 1, cz + t + 1), y - 1, 2, 0);
+                boolean x = chance(13, 0.5), stepped = !timber && chance(23, 0.5);
+                int ex = t + (stepped && x ? 0 : 1), ez = t + (stepped && !x ? 0 : 1);   // no eaves outside a gable that rises over the roof
+                Roof r = new Roof(Math.max(0, cx - ex), Math.max(0, cz - ez), Math.min(w - 1, cx + ex), Math.min(d - 1, cz + ez), y - 1, 2, 0);
                 if (x) r.slope(Direction.NORTH, 0).slope(Direction.SOUTH, 0); else r.slope(Direction.WEST, 0).slope(Direction.EAST, 0);
                 f.roofs(caps, r);
                 f.upToRoof(new Box(cx - t, cz - t, cx + t, cz + t), y, wall, course);
-                if (!timber && chance(23, 0.5)) for (int e = -1; e <= 1; e += 2) for (int o = -t; o <= t; o++) {   // the gable ends rise over the roof in steps
-                    int px = x ? cx + o : cx + e * t, pz = x ? cz + e * t : cz + o, v = k.roofTopY(px, pz) + 1;
+                if (stepped) for (int e = -1; e <= 1; e += 2) for (int o = -t; o <= t; o++) {   // the gable ends rise over the roof in steps
+                    int px = x ? cx + e * t : cx + o, pz = x ? cz + o : cz + e * t, v = k.roofTopY(px, pz) + 1;
+                    for (int q = y; q < v; q++) k.set(px, q, pz, wall.at(px, q, pz));
                     k.set(px, v, pz, corner.at(px, v, pz));
                     k.set(px, v + 1, pz, bottom(course));
                 }
