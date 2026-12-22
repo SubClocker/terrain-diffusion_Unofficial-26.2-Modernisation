@@ -90,7 +90,7 @@ public final class ContinentalErosion {
 
     public static final class Params {
         /** Erodibility K (yr^-0.5 m^-0.5 for m = 0.5, discharge in m3/yr) of rock that is being deformed. */
-        public double k = 1.8e-6;
+        public double k = 2.0e-6;
         public double m = 0.5;
         /** Smooth-threshold scale of Q^m S (m^1.5 yr^-0.5). */
         public double omegaC = 15;
@@ -106,6 +106,11 @@ public final class ContinentalErosion {
         public double agrade = 3.3e-5;
         /** Sediment (share of the river's volume) the grade holds for (the Volga 4e-5, the Amazon 7e-5). */
         public double gradeLoad = 6e-5;
+        /**
+         * Weathering (m/Myr) of any ground in wet country, whatever its relief: the 0.01 mm/yr Montgomery and Brandon
+         * (2002) find at no relief (old, flat shields lose 1 to 10 m/Myr); in proportion to P / (P + 0.5 m) elsewhere.
+         */
+        public double weather = 10;
         /** How much (either way) the grain of the rocks favours one way down over another. */
         public double grain = 0.4;
         /** Crust and mantle density ratio. */
@@ -372,7 +377,7 @@ public final class ContinentalErosion {
             discharge(l, fine, g, precip, rain);
             accumulate(l);
             // ---- 4. the rock cut in the last step fills the hollows on its way down
-            deposit(l, fine, g, prev > 0 ? dt / prev : 1, dt * 1e6);
+            deposit(l, fine, g, precip, p.weather, prev > 0 ? dt / prev : 1, dt * 1e6);
             prev = dt;
             // ---- 5. incision, receivers first
             incise(l, dt * 1e6, p);
@@ -666,19 +671,32 @@ public final class ContinentalErosion {
     }
 
     /**
-     * Donors first: the rock cut upstream in the last step ({@code scale} times, for this step's length) is laid down in
+     * Weathering, then donors first: the rock cut upstream in the last step ({@code scale} times, for this step's length) is laid down in
      * the hollows on its way, the rest goes on. A hollow takes what its rivers bring until it is full; one they bring too
      * little to stays a hollow (a lake in wet country, the Tarim or the Caspian lowland in dry).
      */
-    private static void deposit(Level l, Fine fine, Grid g, double scale, double dtYr) {
+    private static void deposit(Level l, Fine fine, Grid g, float[] precip, double weather, double scale, double dtYr) {
         final float[] sed = l.sed;
         final double[] room = new double[l.hollows], in = new double[l.hollows], out = new double[l.hollows];
+        // weathering takes a little everywhere above the plains
+        IntStream.range(0, l.h).parallel().forEach(r -> {
+            double area = l.dx[r] * l.dy, y = (double) (r * l.s - fine.row0) / fine.stride;
+            for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
+                double v = scale * sed[i];
+                if (l.hollow[i] < 0 && l.z[i] > 0) {
+                    double p = bilinear(precip, g, (double) ((l.cell[i] - r * l.w) * l.s) / fine.stride, y);
+                    double w = weather * dtYr * 1e-6 * p / (p + 0.5) * (1 - Math.exp(-l.z[i] / 150));
+                    l.z[i] -= (float) w;
+                    l.ero[i] += (float) w;
+                    v += w;
+                }
+                sed[i] = (float) (v * area);
+            }
+        });
         for (int r = 0; r < l.h; r++) {
             double area = l.dx[r] * l.dy;
-            for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
-                sed[i] *= (float) (scale * area);
+            for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++)
                 if (l.hollow[i] >= 0) room[l.hollow[i]] += (l.zf[i] - l.z[i]) * area;
-            }
         }
         for (int a = l.n - 1; a >= 0; a--) {
             int i = l.stack[a], r = l.rec[i], b = l.hollow[i];

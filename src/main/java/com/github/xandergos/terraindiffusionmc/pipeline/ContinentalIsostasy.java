@@ -148,7 +148,7 @@ final class ContinentalIsostasy {
         // ---- hot lithosphere: back-arcs, collision belts, rolled-back slabs now; old orogens cooling since
         for (int k = 0; k < N; k++) {
             if (t.block[k] == 0) continue;
-            hotNow[k] = (float) Math.min(1, Math.max(Math.max(t.act[k], 0.8 * t.col[k]), Math.max(t.gRoll[k], 0.7 * t.flatPast[k])));
+            hotNow[k] = (float) Math.min(1, Math.max(Math.max(Math.max(t.act[k], t.hotArc[k]), 0.8 * t.col[k]), Math.max(t.gRoll[k], 0.7 * t.flatPast[k])));
             if (t.thickOld[k] > 0) hotOld[k] = (float) (Math.min(1, t.thickOld[k] / 400) * Math.exp(-t.ageOld[k] / TAU_L_MYR));
         }
         // (heat spreads through the lithosphere: about 100 km)

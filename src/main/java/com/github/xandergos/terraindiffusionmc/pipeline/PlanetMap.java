@@ -1523,6 +1523,21 @@ public final class PlanetMap implements HintMap {
     }
 
     /**
+     * The ground (m, above the sea) of coarse cells that the plates' erosion run worked out, for the terrain model to
+     * take as it is: rows y1.. x columns x1.., row-major; NaN where there is none (the sea, polar regions, no plates).
+     */
+    float[] knownGround(int x1, int y1, int W, int H) {
+        float[] out = new float[H * W];
+        for (int r = 0; r < H; r++)
+            for (int c = 0; c < W; c++) {
+                double[] cr = canon(x1 + c, y1 + r);
+                float e = orogeny != null && orogeny.worked(cr[0], cr[1]) ? hintElevation(x1 + c, y1 + r) : 0f;
+                out[r * W + c] = e > 0f ? e : Float.NaN;
+            }
+        return out;
+    }
+
+    /**
      * The planet's own climate (not the hint) for coarse rows ci0..ci1 and columns cj0..cj1, as
      * {@link WorldPipeline#conditioningClimate}: {@code [elevation m, sea-level-free temperature degC, BIO4 x100,
      * precipitation mm, BIO15 %]}, each row-major.

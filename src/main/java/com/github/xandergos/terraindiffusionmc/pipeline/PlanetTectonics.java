@@ -1193,6 +1193,8 @@ final class PlanetTectonics {
         gFlat = new float[N];
         gFlatD = new float[N];
         gRoll = new float[N];
+        hotArc = new float[N];
+        FastNoiseLite nHot = noise((int) (seed ^ (seed >>> 32)) ^ 0x407A, (float) (PlanetMap.KM_PER_CELL / 1400), 2);
         // ---- subduction: the edge's numbers carried to each cell of the upper plate, then smoothed over about 200 km,
         // so neighbouring cells reached from different stretches of the boundary do not differ (no wedges)
         float[][] sp = new float[7][N];
@@ -1235,6 +1237,8 @@ final class PlanetTectonics {
                 t += g * (arc + back);
                 if (cu) {
                     act[k] = (float) (smooth(da + bw + 300, da + 100, d) * Math.min(1, g * 1.4));
+                    double hw = 350 + 550 * smooth(-0.8, 0.8, 3.2 * noiseAt(nHot, k, 0));
+                    hotArc[k] = (float) (smooth(da + Math.max(bw, 150) + hw, da + 0.4 * hw, d) * Math.min(1, g * 1.4));
                     if (e0ref[k] > 0) gArc[k] = (float) ((1 - fl) * Math.exp(-((d - da + 15) / 45) * ((d - da + 15) / 45)) * Math.min(1, g * 1.4));
                     if (fl + fp > 0.02) {
                         // the flat slab drags the base of the upper plate far inland: distributed shortening and
@@ -1430,6 +1434,8 @@ final class PlanetTectonics {
     /** Per cell: flat-slab thickening weight now and in the past; Laramide uplift weight and distance from the trench (km);
      * basin-and-range after roll-back; the volcanic arc (0-1). */
     float[] flatNow, flatPast, gFlat, gFlatD, gRoll, gArc;
+    /** How hot the back-arc lithosphere is (0-1): all of it 250 to 900 km wide behind the arc (Hyndman et al. 2005). */
+    float[] hotArc;
     static final double FLAT_RATE = 230, FLAT_MYR = 30, FLAT_PAST0 = 75, FLAT_PAST1 = 40;
     /** Where buoyant sea floor (aseismic ridges, oceanic plateaus) reaches a trench: {x, y, z, half length km, reach km, past}. */
     final List<double[]> flatHits = new ArrayList<>();

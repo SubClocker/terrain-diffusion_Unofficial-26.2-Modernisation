@@ -320,6 +320,19 @@ public final class WorldPipeline implements AutoCloseable {
         float[] sample = flatten3D(GaussianNoisePatch.generate(seed + 1, i1, j1, S, S, 6, S, S));
         for (int k = 0; k < sample.length; k++) sample[k] *= sched.sigmas[0];
 
+        // Ground that is known (the plates' eroded relief): not drawn but given. At every noise level the elevation
+        // channel holds the known ground plus that level's share of the starting noise, which is where the solver's path
+        // to that ground runs, and the model draws the other channels (valley floors, climate) to match: imputation with
+        // a diffusion model (Song et al. 2021; Lugmayr et al. 2022, RePaint, without its resampling)
+        float[] known = cond.planet() == null || !cond.plates() ? null : cond.planet().knownGround(j1, i1, S, S);
+        float[] eps = known == null ? null : new float[S * S];
+        if (known != null)
+            for (int px = 0; px < S * S; px++) {
+                eps[px] = sample[px] / sched.sigmas[0];
+                if (known[px] == known[px])
+                    known[px] = ((float) Math.sqrt(known[px]) - MODEL_MEANS[0]) / MODEL_STDS[0] * SIGMA_DATA;
+            }
+
         // 20-step DPM-Solver++
         float[][] condInputs = new float[5][1];
         long[][] condShapes  = new long[5][1];
@@ -338,6 +351,9 @@ public final class WorldPipeline implements AutoCloseable {
             float[] modelOut = coarseModel.runModel(
                     xIn, new long[]{1, 11, S, S}, new float[]{cnoise}, condInputs, condShapes);
             sample = sched.step(modelOut, sample);
+            if (known != null)
+                for (int px = 0; px < S * S; px++)
+                    if (known[px] == known[px]) sample[px] = known[px] + sched.sigmas[step + 1] * eps[px];
         }
 
         // Denormalize: sample / sigma_data → raw, then * STDS + MEANS

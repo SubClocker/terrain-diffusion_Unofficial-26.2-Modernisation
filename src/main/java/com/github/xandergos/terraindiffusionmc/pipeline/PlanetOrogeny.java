@@ -836,7 +836,9 @@ final class PlanetOrogeny {
         double[] r = {a, env, Math.max(0, env), 0, 1, plat, 0};
         if (landforms != null && open > 1e-3) landforms.apply(col, row, pu, r);
         // (a province that replaces the plateau takes it out of the relief)
-        return new double[]{open * r[0], open * (r[1] - (plat - r[5])), cliff, open * r[3], r[4], open * r[6], base, fine > 0 ? 1 : 0};
+        // (the eroded surface already comes down to its coasts: only the polar regions take it away)
+        double keep = fine > 0 ? latWeight(row) : open;
+        return new double[]{open * r[0], keep * env + open * (r[1] - env - (plat - r[5])), cliff, open * r[3], r[4], open * r[6], base, fine > 0 ? 1 : 0};
     }
 
     /** The plates' eroded surface (m) at canonical (col, row), between its cells; 0 where there is none. */
@@ -854,6 +856,11 @@ final class PlanetOrogeny {
             s += w * e;
         }
         return sw > 1e-6 ? s / sw : 0;
+    }
+
+    /** Whether the plates' erosion run worked out the ground at canonical (col, row), outside the polar regions. */
+    boolean worked(double col, double row) {
+        return gFine != null && latWeight(row) >= 0.999 && fine(col, row) > 0;
     }
 
     /** How much of the relief a canonical row keeps, 0-1 (it fades out towards the polar regions). */
