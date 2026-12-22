@@ -29,6 +29,8 @@ struct TdWake {
     float light;   // how bright they are
     float air;     // bubbles in the water, 0..1
     float near;    // in some thing's wake or right beside it, 0..1
+    float loose;   // how much of the foam here is no one thing's (where one's wake runs into another's), 0..1: the river's own pattern is for that,
+    float cover;   // and how much there is of it, 0..1
 };
 
 vec2 td_wake_at(vec2 q, float per, vec2 corner) {
@@ -52,7 +54,9 @@ vec3 td_wake_noise(vec2 q, uint salt) {
     of bubbles, where it thins out a torn veil the water shows through.
 */
 vec4 td_wake_foam(vec2 r, vec2 cells, float much, float footprint, uint salt) {
-    r.y += 0.35 * (td_wake_noise(r * vec2(0.7, 0.9), salt).x - 0.5);
+    // (pushed to and fro and round: the water churns, no line in it stays straight)
+    vec3 churn = td_wake_noise(r * vec2(0.55, 0.75), salt), curl = td_wake_noise(r * vec2(1.3, 1.6) + 7.3, salt + 5u);
+    r += vec2(0.30 * churn.z - 0.12 * curl.z, 0.45 * (churn.x - 0.5) - 0.22 * churn.y + 0.10 * curl.y);
     vec3 a = td_wake_noise(r * cells, salt + 1u), b = td_wake_noise(r * cells * 2.3 + 0.37 * a.x, salt + 2u);
     vec3 c = td_wake_noise(r * cells * 5.3 + 0.7 * b.x, salt + 3u), d = vec3(0.5, 0.0, 0.0);
     float near = 1.0 - smoothstep(0.02, 0.10, footprint);
@@ -94,17 +98,22 @@ vec2 td_wake_short(float s, float n, float wide, float v, float footprint) {
 }
 
 TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
-    TdWake w = TdWake(vec2(0.0), 0.0, 0.0, vec2(0.0), 1.0, 0.0, 0.0);
+    TdWake w = TdWake(vec2(0.0), 0.0, 0.0, vec2(0.0), 1.0, 0.0, 0.0, 0.0, 0.0);
     float fade = uWakeBox.z > 0.0 ? 1.0 - smoothstep(0.8 * uWakeBox.z, uWakeBox.z, length(scene_xz)) : 0.0;
     if (fade <= 0.0) return w;
     vec2 q = uWakeBox.xy + cameraPositionFract.xz + scene_xz;
     vec4 at = textureLod(uRiverWakeTex, td_wake_at(q, 2.0, vec2(512.0, 1024.0)), 0.0);
     if (at.w <= 0.0) return w;   // (nothing stands near here)
     vec2 part = q - 128.0 * floor(q * (1.0 / 128.0));
-    vec4 own = texelFetch(uRiverWakeTex, ivec2(768, 1024) + min(ivec2(part * 2.0), ivec2(255)), 0);
+    // (a texel holds one thing's numbers, the next perhaps another's: no mean of the two. How much they count runs on smoothly)
+    ivec2 cell = min(ivec2(part * 2.0), ivec2(255));
+    vec4 own = texelFetch(uRiverWakeTex, ivec2(768, 1024) + cell, 0);
+    vec2 off = part - 0.5 * vec2(cell) - 0.25;
+    at.xyz = texelFetch(uRiverWakeTex, ivec2(512, 1024) + cell, 0).xyz + vec3(dot(off, dir), dot(off, vec2(-dir.y, dir.x)), 0.0);
     fade *= own.w;
     if (fade <= 0.0) return w;
     vec2 side = vec2(-dir.y, dir.x), way = vec2(0.0), dimple = vec2(0.0);
+    vec2 turned_by = vec2(0.0);   // how far the eddies have turned the foam from where the stream alone had taken it
     float swirl = 0.0, rolled = 0.0;
     float wide = max(own.x, 0.1);
     if (own.y < 3.4 && at.w > 0.01 && at.z > 0.5) {
@@ -133,6 +142,8 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
                 float r = length(o), turned = atan(o.y, o.x) * (i == 0 ? 1.0 : -1.0) + 3.4 * r + 1.5 * x;
                 float arm = 0.5 + 0.5 * cos(turned);
                 rolled += arm * arm * arm * smoothstep(0.05, 0.35, r) * e;
+                float th = (i == 0 ? -2.4 : 2.4) * e, cs = cos(th), sn = sin(th);
+                turned_by += (vec2(cs * o.x - sn * o.y, sn * o.x + cs * o.y) - o) * r2;
             }
         }
         dimple *= min(0.26 + 0.10 * speed * wide, 0.44) * smoothstep(0.2, 0.8, speed);
@@ -151,26 +162,28 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
         still = moved = mix(still, mean, t);
     }
     w.grad += fade * (still.xy * (1.0 - smoothstep(0.7, 2.0, footprint)) + dimple * (1.0 - smoothstep(0.1, 0.4, footprint)));
-    // (the bubbles in the water: the foam's mean round about)
-    w.air = fade * clamp(1.5 * mean.z, 0.0, 1.0);
+    // (the bubbles in the water: the foam's mean round about, where there is much of it)
+    w.air = fade * smoothstep(0.25, 0.95, mean.z);
     float white = clamp(moved.z + 0.5 * swirl * smoothstep(0.7, 4.0, speed) * (0.3 + moved.w) + 0.55 * rolled * smoothstep(0.4, 1.4, speed) * (1.0 - moved.z), 0.0, 1.0);
     if (white > 0.004) {
         // a pattern in the thing's own frame, so that it needs no turning of world coordinates: the stream takes the shreds
         // along; right behind the thing they turn slowly in the slack. Seen from far off only the mean is left.
-        vec2 r = vec2(at.x, at.y - dot(way, side));
-        uint salt = 400u + 8u * uint(at.z);
+        vec2 r = vec2(at.x, at.y - dot(way, side)) + turned_by;
+        uint salt = 400u + 12u * uint(at.z);
         float stay = smoothstep(0.55, 0.95, moved.w), run = 3.2 * uRiverBox.w * own.y;   // (one speed for all of a wake: it must not shear)
         vec4 f = vec4(0.0);
-        if (stay < 1.0) f += (1.0 - stay) * td_wake_foam(vec2(r.x - 0.8 * run, r.y), vec2(1.0, 3.2), white, footprint, salt);
-        if (stay > 0.0) f += stay * td_wake_foam(vec2(r.x - 0.12 * run, r.y), vec2(2.0, 2.6), white, footprint, salt + 4u);
-        float plain = max(1.0 - smoothstep(0.0, 0.12, at.w), smoothstep(0.12, 0.5, footprint));
+        if (stay < 1.0) f += (1.0 - stay) * td_wake_foam(vec2(r.x - 0.8 * run, r.y), vec2(1.5, 2.3), white, footprint, salt);
+        if (stay > 0.0) f += stay * td_wake_foam(vec2(r.x - 0.12 * run, r.y), vec2(2.0, 2.6), white, footprint, salt + 6u);
+        float plain = smoothstep(0.12, 0.5, footprint), whose = smoothstep(0.0, 0.12, at.w);
         // (the clock starts anew every 14 minutes)
         plain = max(plain, 1.0 - smoothstep(0.0, 0.3, min(uRiverBox.w, 256.0 - uRiverBox.w)));
         // (the mean of td_wake_foam)
         f = mix(f, vec4(min(1.3 * white * white, 0.95), 1.0, 0.0, 0.0), plain);
-        white = f.x;
+        w.loose = 1.0 - whose;
+        w.cover = fade * min(1.3 * white * white, 0.95);
+        white = f.x * whose;
         w.light = f.y;
-        w.relief = fade * (dir * f.z + side * f.w);
+        w.relief = fade * whose * (dir * f.z + side * f.w);
     }
     w.foam = fade * white;
     w.slack = fade * clamp(moved.w, 0.0, 1.0);

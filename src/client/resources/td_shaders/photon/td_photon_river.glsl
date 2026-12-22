@@ -138,6 +138,7 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
     // boils, ripples and white water ride on the current
     float norm = 0.0, foam_w = 0.0;
     vec2 ride = vec2(0.0);
+    vec4 loose = vec4(0.0);   // (opacity, light and relief of what no one thing in the river has left)
     for (int i = 0; i < 2; i++) {
         float c = uRiverBox.w + 0.5 * float(i);
         float ph = fract(c), w = 1.0 - abs(2.0 * ph - 1.0);
@@ -180,12 +181,24 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
             relief += w * rl * f;
             light += w * li;
         }
+        if (wake.loose > 0.0 && wake.cover > 0.004) {
+            vec2 rl;
+            float li, f = td_foam(at, wake.cover, footprint, rl, li);
+            loose += w * vec4(f, li * f, rl * f);
+        }
         foam_w += w;
     }
     grad += ride / sqrt(max(norm, 1e-3));
     foam /= foam_w;
     relief /= foam_w;
     light = light > 0.0 ? light / foam_w : 1.0;
+    if (loose.x > 0.0) {
+        loose.yzw /= loose.x;
+        float part = wake.loose * loose.x / foam_w, all = wake.foam + part;
+        wake.light = mix(wake.light, loose.y, part / all);
+        wake.relief += part * loose.zw;
+        wake.foam = all;
+    }
     // (what the things in the river leave behind lies over it)
     light = mix(light, wake.light, wake.foam);
     relief = relief * (1.0 - wake.foam) + wake.relief;

@@ -12,7 +12,7 @@ import java.util.Locale;
 /**
  * Self-checking test (run its main; no game needed): the waves behind a thing in running water have the length and the angle
  * that theory gives them, still water has none, the picture is the same far from the world's origin as at it, no two rocks'
- * wakes are alike, and piers, walls, decks and rows of blocks are taken for what they are.
+ * wakes are alike, among many each has its own, and piers, walls, decks and rows of blocks are taken for what they are.
  */
 public class WakeCheck {
     private static final int M = 128;
@@ -27,6 +27,7 @@ public class WakeCheck {
         built();
         slack();
         rising();
+        crowd();
         BAD.forEach(b -> System.out.println("FAIL " + b));
         System.out.println(BAD.isEmpty() ? "wakes: PASS" : "wakes: " + BAD.size() + " failed");
         System.exit(BAD.isEmpty() ? 0 : 1);
@@ -229,6 +230,45 @@ public class WakeCheck {
 
     private static double lee(double x, double z, double dx, double dz, WakeShelter.Look l) {
         return WakeShelter.slack(x, z, dx, dz, 4, l);
+    }
+
+    /** Among many rocks each still has its own wake: as strong near as far, whichever way the river comes from. */
+    private static void crowd() {
+        Grid g = river(0, 0, 2.5, 3);
+        java.util.Random r = new java.util.Random(11);
+        for (int z = 35; z < 93; z++) for (int x = 6; x < 120; x++) if (r.nextInt(1000) < 55) rock(g, x, z);
+        List<Thing> l = find(g);
+        // how much of the river's speed they get, those furthest up the river and those further down
+        double[] sum = new double[2], n = new double[2];
+        for (Thing t : l) {
+            int k = t.x < 22 ? 0 : 1;
+            sum[k] += t.u / t.river;
+            n[k]++;
+        }
+        double first = sum[0] / n[0], rest = sum[1] / n[1];
+        check(rest > 0.65 && rest > 0.8 * first, "among %d rocks each gets %.0f %% of the river's speed, the first ones %.0f %%", l.size(), 100 * rest, 100 * first);
+        // and in how much of the water behind them somebody's pattern shows (WakeField.place: 0.12 and more; where one's runs into another's the shader has a pattern of the river's)
+        WakeField f = new WakeField();
+        f.begin();
+        int shows = 0, all = 0;
+        float high = 0, deep = 0;
+        for (int tz = 3; tz < 5; tz++) for (int tx = 3; tx < 6; tx++) {
+            WakeField.Tile tile = f.tile(tx * 16, tz * 16, l);
+            short[] p = tile.place;
+            for (float h : tile.high) {
+                high = Math.max(high, h);
+                deep = Math.max(deep, -h);
+            }
+            for (int q = 3; q < p.length; q += 4) {
+                float w = Float.float16ToFloat(p[q]);
+                if (w <= 0) continue;
+                all++;
+                if (w > 0.12f) shows++;
+            }
+        }
+        double head = WakeFlow.head(2.5);
+        check(high > 0.5 * head && high <= head && deep <= head, "their waves together stand %.2f high and %.2f deep, no more than the velocity head of %.2f", high, deep, head);
+        check(shows > 0.40 * all, "in %.0f %% of the water there a rock's own eddies and foam show, the river's in the rest", 100.0 * shows / all);
     }
 
     /** The river rises a little and runs faster: every square is drawn anew, and runs into the new picture instead of jumping. */

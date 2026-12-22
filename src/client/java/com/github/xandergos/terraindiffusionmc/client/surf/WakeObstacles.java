@@ -164,7 +164,7 @@ final class WakeObstacles {
         low.sort(near);
         out.addAll(low);
         List<Thing> kept = out.size() > most ? new ArrayList<>(out.subList(0, most)) : out;
-        shade(kept);
+        shade(g, kept);
         return kept;
     }
 
@@ -348,8 +348,15 @@ final class WakeObstacles {
         return t;
     }
 
-    /** Behind another one the water comes slower. */
-    private static void shade(List<Thing> all) {
+    /** How far to either side (blocks) the river brings along what is missing in the lee of its rocks, and in what steps that is reckoned. */
+    private static final int EVEN = 12, EVEN_STEP = 2;
+
+    /**
+     * Behind another one the water comes slower: by the slack of the one that shades it most, as {@link com.github.xandergos.terraindiffusionmc.hydro.WakeShelter}
+     * has it for a swimmer. But the river brings the same water past every rock: what is missing in the lees runs the faster
+     * between them, so that among many rocks the mean stays the river's.
+     */
+    private static void shade(Grid g, List<Thing> all) {
         if (all.isEmpty()) return;
         double mx = 0, mz = 0;
         for (Thing t : all) {
@@ -359,18 +366,40 @@ final class WakeObstacles {
         double fx = mx, fz = mz;
         List<Thing> order = new ArrayList<>(all);
         order.sort(java.util.Comparator.comparingDouble(t -> t.x * fx + t.z * fz));
+        List<Thing> above = new ArrayList<>();
+        double[] f = new double[3];
         for (int i = 0; i < order.size(); i++) {
             Thing t = order.get(i);
-            double left = 1;
             double hx = t.x - t.dx * (0.5 * t.l + 0.6), hz = t.z - t.dz * (0.5 * t.l + 0.6);
+            above.clear();
             for (int j = 0; j < i; j++) {
                 Thing o = order.get(j);
                 if (o.over > 0) continue;
-                double ax = hx - o.x, az = hz - o.z, s = ax * o.dx + az * o.dz, n = -ax * o.dz + az * o.dx - 0.5 * o.bend * s * s;
-                if (s < 0 || s > 16 * o.d + 4 || Math.abs(n) > 2 * o.d + 2) continue;
-                left *= 1 - Math.min(0.9, Math.max(0, o.share * WakeFlow.deficit(s - 0.5 * o.l, n, o.d, o.h)));
+                double ax = hx - o.x, az = hz - o.z, s = ax * o.dx + az * o.dz, n = -ax * o.dz + az * o.dx;
+                if (s >= 0 && s <= 16 * o.d + 4 && Math.abs(n) <= 2 * o.d + 2 + EVEN) above.add(o);
             }
-            t.u = t.river * Math.max(0.12, left);
+            if (above.isEmpty()) continue;
+            double sum = 0;
+            int n = 0;
+            for (int k = -EVEN; k <= EVEN; k += EVEN_STEP) {
+                double x = hx - k * t.dz, z = hz + k * t.dx;
+                if (!g.at(x, z, f)) continue;
+                sum += left(above, x, z);
+                n++;
+            }
+            double mean = n == 0 ? 1 : Math.max(0.5, sum / n);
+            t.u = t.river * Math.max(0.12, Math.min(1.15, left(above, hx, hz) / mean));
         }
+    }
+
+    /** What the things up the river leave of the current at a place, 0..1. */
+    private static double left(List<Thing> above, double x, double z) {
+        double left = 1;
+        for (Thing o : above) {
+            double ax = x - o.x, az = z - o.z, s = ax * o.dx + az * o.dz, n = -ax * o.dz + az * o.dx - 0.5 * o.bend * s * s;
+            if (s < 0 || s > 16 * o.d + 4 || Math.abs(n) > 2 * o.d + 2) continue;
+            left = Math.min(left, 1 - o.share * WakeFlow.deficit(s - 0.5 * o.l, n, o.d, o.h));
+        }
+        return Math.max(0, left);
     }
 }
