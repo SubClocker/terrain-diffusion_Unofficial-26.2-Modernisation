@@ -268,6 +268,9 @@ final class Plaza {
         }
     }
 
+    /** The most a square measures on its short side: beyond it a larger one grows longer, so that the houses round it still hold it together. */
+    private static final double WIDE = 30;
+
     /**
      * The outline of a kind with about {@code area} square blocks.
      *
@@ -278,7 +281,7 @@ final class Plaza {
         double S = Math.sqrt(area), j = (1 - straight) * Math.min(3, 0.6 + S / 14);   // how far corners stray
         switch (kind) {
             case LENS -> {
-                double L = S * r.in(1.75, 2.35), B = area / (0.7 * L), e = 2.4, a = r.in(-0.2, -0.05) * L, b = r.in(0.08, 0.24) * L;
+                double L = Math.max(S * r.in(1.75, 2.35), area / (0.7 * WIDE)), B = area / (0.7 * L), e = 2.4, a = r.in(-0.2, -0.05) * L, b = r.in(0.08, 0.24) * L;
                 double up = B * r.in(0.25, 0.7), lo = B - up;   // one side bulges more than the other
                 s.add(-L / 2, -e, a, -up, b, -up * r.in(0.7, 1), L / 2, -e, L / 2, e, b + r.off(0, 3), lo * r.in(0.75, 1), a + r.off(0, 3), lo, -L / 2, e);
                 s.mouth(-L / 2, 0, 0).mouth(L / 2, 0, Math.PI).corner(3 - 1);
@@ -290,13 +293,15 @@ final class Plaza {
                 s.mouth(L / 2 - 2.5, B / 2 + k - 1, -Math.PI / 2);
             }
             case FUNNEL -> {
-                double L = S * r.in(1.2, 1.55), e = Math.max(5, S * r.in(0.3, 0.45)), B = 2 * area / L - e;
+                double L = S * r.in(1.2, 1.55), e = Math.max(5, Math.min(14, S * r.in(0.3, 0.45)));
+                L = Math.max(L, 2 * area / (WIDE + 4 + e));
+                double B = 2 * area / L - e;
                 double t = r.next() < 0.6 ? 0 : (B - e) * r.in(0.2, 0.5);   // a straight side, or both lean
                 s.add(-L / 2, -B / 2 + t, L * 0.1, -B / 2 + t * r.in(0.25, 0.5), L / 2, -B / 2 + r.in(0, j), L / 2 + r.in(0, j), B / 2, -L * 0.1, -B / 2 + t + e + (B - e - t) * r.in(0.45, 0.65), -L / 2, -B / 2 + t + e);
                 s.mouth(-L / 2, -B / 2 + t + e / 2, 0).corner(2).corner(3);
             }
             case OLD -> {
-                double q = r.in(1.05, 1.6), L = S * Math.sqrt(q), B = S / Math.sqrt(q);
+                double q = Math.max(r.in(1.05, 1.6), area / (WIDE * WIDE)), L = S * Math.sqrt(q), B = S / Math.sqrt(q);
                 double[] c = {-L / 2 + r.in(0, j), -B / 2 + r.in(-j, j), L / 2 + r.in(-j, j), -B / 2 + r.in(-j / 2, j), L / 2 - r.in(-j, j), B / 2 + r.in(-j, j), -L / 2 - r.in(-j, j), B / 2 - r.in(-j / 2, j)};
                 int bite = area > 220 && r.next() < 0.45 * (1 - 0.6 * straight) ? (int) (4 * r.next()) : -1;
                 int[] first = new int[4];
@@ -325,12 +330,12 @@ final class Plaza {
                 for (int i = 0; i < 4; i++) s.corner(first[i]);
             }
             case HALL -> {
-                double q = r.in(1.2, 1.7), L = S * Math.sqrt(q), B = S / Math.sqrt(q), d = r.in(-j, j);
+                double q = Math.max(r.in(1.2, 1.7), area / (WIDE * WIDE)), L = S * Math.sqrt(q), B = S / Math.sqrt(q), d = r.in(-j, j);
                 s.add(-L / 2, -B / 2, L / 2, -B / 2 + d, L / 2 - r.in(-j, j), B / 2, -L / 2, B / 2);
                 for (int i = 0; i < 4; i++) s.corner(i);
             }
             case LINKED -> {
-                double p = r.in(0.55, 0.68), A = area * p, C = area * (1 - p), q = r.in(1.1, 1.5), L = Math.sqrt(A * q), B = Math.sqrt(A / q);
+                double p = r.in(0.55, 0.68), A = area * p, C = area * (1 - p), q = Math.max(r.in(1.1, 1.5), A / (WIDE * WIDE)), L = Math.sqrt(A * q), B = Math.sqrt(A / q);
                 if (r.next() < 0.5) {   // an L: the second square opens at one corner of the first
                     double m = Math.sqrt(C * r.in(0.7, 1.1)), k = C / m;
                     s.add(-L / 2, -B / 2 + r.in(0, j), L / 2 + r.in(-j, j), -B / 2, L / 2, B / 2 - r.in(0, 1), L / 2 - r.in(0, j), B / 2 + k, L / 2 - m, B / 2 + k + r.in(-j, 0), L / 2 - m, B / 2, -L / 2 + r.in(0, j), B / 2 + r.in(-j, 0));
@@ -375,7 +380,9 @@ final class Plaza {
             case ANIMALS -> r.in(1.1, 1.7);
             case PASSAGE -> r.in(0.8, 1.2);
             default -> r.in(0.75, 1.35);
-        }, L = S * Math.sqrt(q), B = S / Math.sqrt(q);
+        };
+        if (kind == Kind.QUAY) q = Math.max(q, area / (WIDE * WIDE));
+        double L = S * Math.sqrt(q), B = S / Math.sqrt(q);
         s.open = 0;
         double form = r.next();
         if (kind == Kind.COURT && form < 0.3) {          // deeper on one side

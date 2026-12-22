@@ -580,12 +580,14 @@ final class StreetLife {
         }
     }
 
-    /** Whether a column lies on the walked line of another street, as where two of them meet. */
+    /** Whether a column lies on the walked line of another street, as where two of them meet, in a bend of its own, or before a bridge. */
     private boolean amid(Way w, int x, int z) {
-        for (Way o : f.ways) if (o != w) {
+        for (Way o : f.ways) {
             int j = o.r.nearest(x + 0.5, z + 0.5);
-            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < Math.min(o.r.halfAt(j), 2) + 0.8) return true;
+            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < (o == w ? 1.6 : Math.min(o.r.halfAt(j), 2) + 0.8)) return true;
         }
+        int own = w.r.nearest(x + 0.5, z + 0.5);
+        for (int j = 0; j < w.r.n; j += 2) if (Math.abs(w.r.s[j] - w.r.s[own]) < 8 && w.r.spanAt(j) != null) return true;
         return false;
     }
 

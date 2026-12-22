@@ -35,10 +35,10 @@ final class PlazaLook {
     private final Layout l;
     private final Plaza q;
     private final Palette pal;
-    private final Paving.Stones st;
+    private Paving.Stones st;
     private final int n;
     private final Tradition tr;
-    private PlazaGround g;
+    PlazaGround g;
     private Pave pave;
     private Monuments.Kind monument = Monuments.Kind.NONE;
     /** Middle of the pattern: the monument, or the middle of the square. */
@@ -82,17 +82,20 @@ final class PlazaLook {
         Plaza.Row r = new Plaza.Row(q.seed + 111);
         Tradition tr = f.pal.tradition();
         double u = r.next(), share = tr == Tradition.STEPPE || tr == Tradition.SAVANNA || tr == Tradition.BOREAL ? 0.15 : 0.5;
-        if (u > share) return;
+        boolean hall = u > share;   // only the town hall
+        if (u > share * 1.4 + 0.1) return;
         List<Way> sides = new ArrayList<>();
         for (Way w : f.lines) if (w.plaza == q) sides.add(w);
         boolean all = u < share * 0.4;
         int one = sides.isEmpty() ? 0 : (int) (r.next() * sides.size());
         for (Plot b : f.plots) {
             boolean type = switch (b.type) {
-                case HOUSE_TALL, SHOP_HOUSE, ROW_HOUSE, TENEMENT, HOTEL -> true;
+                case HOUSE_TALL, SHOP_HOUSE, ROW_HOUSE, TENEMENT, HOTEL, TOWN_HALL -> true;
                 default -> false;
             };
-            if (type && !b.gone && (all ? sides.contains(b.way) : !sides.isEmpty() && b.way == sides.get(one))) b.arcade = true;
+            // the town hall has its own walk more often than not, whatever its neighbours do
+            if (hall && b.type != BuildingType.TOWN_HALL) continue;
+            if (type && !b.gone && (all || b.type == BuildingType.TOWN_HALL ? sides.contains(b.way) : !sides.isEmpty() && b.way == sides.get(one))) b.arcade = true;
         }
     }
 
@@ -152,6 +155,7 @@ final class PlazaLook {
         Plaza.Row r = new Plaza.Row(q.seed + 202);
         seal();
         pave = pick(r.next(), pavings());
+        if (pave == Pave.COBBLES_FLAGS) st = f.stones;   // a coloured stone is for lines, not for whole floors
         q.look[0] = pave.name();
         g = new PlazaGround(l, q, f.ways);
         boolean alone = q.kind == Plaza.Kind.CHURCH;   // the middle line before the door stays open
@@ -161,6 +165,11 @@ final class PlazaLook {
         for (int e = 0; e < 5 && monument == Monuments.Kind.NONE; e++) {
             Monuments.Kind k = pick((u + e * 0.37) % 1, ks);
             if (monument(k, q.seed + 7)) monument = k;
+        }
+        // where many ways cross there is room for something small only
+        if (main) for (int e = 0; e < 4 && monument == Monuments.Kind.NONE; e++) {
+            Monuments.Kind k = pick((u * 7 + e * 0.25) % 1, List.of(Monuments.Kind.ROOFED_WELL, q.stage >= 3 ? Monuments.Kind.BASIN : Monuments.Kind.OPEN_WELL, q.stage >= 3 ? Monuments.Kind.COLUMN : Monuments.Kind.TROUGH, Monuments.Kind.OPEN_WELL));
+            if (monument(k, q.seed + 7, 1)) monument = k;
         }
         q.look[1] = monument.name();
         // a second one on the larger squares: water if the first was none, else a column or a statue
@@ -293,6 +302,11 @@ final class PlazaLook {
     }
 
     private boolean monument(Monuments.Kind k, long seed) {
+        return monument(k, seed, k == Monuments.Kind.OPEN_WELL || k == Monuments.Kind.ROOFED_WELL || k == Monuments.Kind.TROUGH || k == Monuments.Kind.BELL ? 1 : 2);
+    }
+
+    /** @param gap free columns round it before the ways and walls begin */
+    private boolean monument(Monuments.Kind k, long seed, int gap) {
         if (k == Monuments.Kind.NONE || k.stage > q.stage) return false;
         boolean ax = Math.abs(Math.cos(q.along)) > 0.7;
         boolean slim = k == Monuments.Kind.TROUGH || k == Monuments.Kind.LONG_BASIN || k == Monuments.Kind.SWEEP;
@@ -306,7 +320,7 @@ final class PlazaLook {
         if (k == Monuments.Kind.BIG_TREE) w = h = big();
         if (k == Monuments.Kind.BELL) if (ax) h = 1;
         else w = 1;
-        int[] at = g.spot(w, h, k == Monuments.Kind.OPEN_WELL || k == Monuments.Kind.ROOFED_WELL || k == Monuments.Kind.TROUGH || k == Monuments.Kind.BELL ? 1 : 2, 0.7, seed);
+        int[] at = g.spot(w, h, gap, 0.7, seed);
         if (at == null) return false;
         int cx = at[0] + w / 2, cz = at[1] + h / 2, y = l.y(cx, cz);
         boolean dry = q.upkeep < 0.33 && q.stage >= 3;
@@ -817,6 +831,8 @@ final class PlazaLook {
         Plaza.Row r = new Plaza.Row(q.seed + 303);
         int p = 5 + (int) (r.next() * 3), tone = (int) (r.next() * 3), rays = 8 + 4 * (int) (r.next() * 3);
         boolean flip = r.next() < 0.5, ax = Math.abs(Math.cos(q.along)) > 0.7;
+        boolean[] flags = pave == Pave.COBBLES_FLAGS && q.kind != Plaza.Kind.GREEN ? flagged() : null;
+        if (pave == Pave.COBBLES_FLAGS && q.kind != Plaza.Kind.GREEN && flags == null) q.look[0] = (pave = Pave.COBBLES_CROSS).name();
         for (int z = q.z0 - 3; z < q.z0 + q.h + 3; z++)
             for (int x = q.x0 - 3; x < q.x0 + q.w + 3; x++) {
                 if (l.at(x, z) != Layout.SQUARE || !q.in(x, z) && !near(x, z)) continue;
@@ -872,7 +888,7 @@ final class PlazaLook {
                                 if (way == 0 || m <= 2) flag(x, z);
                                 else stones(x, z, v, fine);
                             } else ground(x, z, 0, v, fine);
-                        } else if (e == 0 || way <= 1 && way >= 0 || d < 3.5) flag(x, z);
+                        } else if (flags[l.t.i(x, z)]) flag(x, z);
                         else stones(x, z, v, fine);
                     }
                     case BANDS -> {
@@ -962,6 +978,34 @@ final class PlazaLook {
         if (q.stage >= 2) hollows();
     }
 
+    /** Flags on the ways people walk and round what stands in the middle, without holes in them; null where that would be most of the square. */
+    private boolean[] flagged() {
+        boolean[] on = new boolean[l.kind.length];
+        int all = 0, n = 0;
+        for (int z = q.z0; z < q.z0 + q.h; z++)
+            for (int x = q.x0; x < q.x0 + q.w; x++) {
+                if (l.at(x, z) != Layout.SQUARE || !q.in(x, z)) continue;
+                all++;
+                if (q.rim(x, z) <= 0 || g.near[g.i(x, z)] <= 1 || Math.hypot(x - mx, z - mz) < 3.5) on[l.t.i(x, z)] = true;
+            }
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (int z = q.z0; z < q.z0 + q.h; z++)
+            for (int x = q.x0; x < q.x0 + q.w; x++) {
+                if (l.at(x, z) != Layout.SQUARE || !q.in(x, z)) continue;
+                if (!on[l.t.i(x, z)] && seen.add(l.t.i(x, z))) {
+                    List<int[]> part = new ArrayList<>(List.of(new int[]{x, z}));
+                    for (int e = 0; e < part.size(); e++)
+                        for (Direction d : Direction.Plane.HORIZONTAL) {
+                            int nx = part.get(e)[0] + d.getStepX(), nz = part.get(e)[1] + d.getStepZ();
+                            if (l.at(nx, nz) == Layout.SQUARE && q.in(nx, nz) && !on[l.t.i(nx, nz)] && seen.add(l.t.i(nx, nz))) part.add(new int[]{nx, nz});
+                        }
+                    if (part.size() < 24) for (int[] c : part) on[l.t.i(c[0], c[1])] = true;
+                }
+            }
+        for (boolean b : on) if (b) n++;
+        return n > 0.6 * all ? null : on;
+    }
+
     /** Earth has no half blocks: on a half step it lies lower than the stones round it, and a few columns of it would be a pit. */
     private void hollows() {
         java.util.Set<Integer> seen = new java.util.HashSet<>();
@@ -997,10 +1041,10 @@ final class PlazaLook {
     private void ground(int x, int z, int how, double v, double fine) {
         boolean dry = f.damp < 0.12;
         BlockState t = s(switch (how) {
-            case 0 -> dry ? fine < 0.5 || l.taken(x, z) ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH : Blocks.GRASS_BLOCK;
+            case 0 -> dry ? v > 0.5 || l.taken(x, z) ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH : Blocks.GRASS_BLOCK;
             case 1 -> Blocks.COARSE_DIRT;
             case 2 -> l.taken(x, z) ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH;   // under a fence or a stone it would not last
-            default -> fine < 0.06 ? Blocks.COARSE_DIRT : Blocks.GRAVEL;
+            default -> Blocks.GRAVEL;
         });
         put(x, z, t, null);
         if (how == 0 && !dry && q.stage < 3 && !l.taken(x, z) && (l.lv[l.t.i(x, z)] & 1) == 0 && fine < 0.16 && q.in(x, z) && g.near[g.i(x, z)] > 2) {
@@ -1025,6 +1069,6 @@ final class PlazaLook {
         if (st.mossy() != st.sett() && fine < f.damp * (e < 2 ? 0.3 : 0.05 + 0.5 * bad) * (patch > 0.5 ? 1.5 : 0.4)) put(x, z, st.mossy(), st.mossySlab());
         else if (rim) return;
         else if (patch > 1 - 1.1 * bad * quiet && f.damp > 0.12) put(x, z, s(Blocks.GRASS_BLOCK), null);
-        else if (patch < 0.42 * bad && v < 0.6) put(x, z, s(fine < 0.7 ? Blocks.GRAVEL : Blocks.COARSE_DIRT), null);
+        else if (patch < 0.42 * bad && v < 0.6) put(x, z, s(Blocks.GRAVEL), null);
     }
 }

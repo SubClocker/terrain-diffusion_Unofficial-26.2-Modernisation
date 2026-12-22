@@ -244,16 +244,32 @@ public final class SettlementPlanner {
                     if (e - a >= 5) {
                         int k = e - a + 1;
                         double[] x = new double[k], z = new double[k], y = new double[k];
-                        for (int c = 0; c < k; c++) {
-                            x[c] = q.px(a + c, q.mid(a + c)) + 0.5;
-                            z[c] = q.pz(a + c, q.mid(a + c)) + 0.5;
-                            y[c] = l.lv[t.near(q.px(a + c, q.mid(a + c)), q.pz(a + c, q.mid(a + c)))] / 2.0;
+                        for (int c = 0, w = q.mid(a); c < k; c++) {
+                            w = clear(q, a + c, w);
+                            x[c] = q.px(a + c, w) + 0.5;
+                            z[c] = q.pz(a + c, w) + 0.5;
+                            y[c] = l.lv[t.near(q.px(a + c, w), q.pz(a + c, w))] / 2.0;
                         }
                         p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
                     }
                     a = e;
                 }
             return p;
+        }
+
+        /** The row of a quay to walk in at {@code a}: beside what stands on it, near the middle and near the row before. */
+        private int clear(Quay q, int a, int last) {
+            int best = q.mid(a);
+            double bc = 1e9;
+            for (int w = q.frontAt(a) - q.deep + 1; w < q.frontAt(a); w++) {
+                boolean free = true;
+                for (int d = -1; d <= 1; d++) free &= l.walkable(q.px(a + d, w), q.pz(a + d, w)) && !l.taken(q.px(a + d, w), q.pz(a + d, w));
+                double c = (free ? 0 : 20) + 0.5 * Math.abs(w - q.mid(a)) + Math.abs(w - last);
+                if (c >= bc) continue;
+                bc = c;
+                best = w;
+            }
+            return best;
         }
 
         private List<BuildingSite> sites(List<Plot> ps, int n) {
