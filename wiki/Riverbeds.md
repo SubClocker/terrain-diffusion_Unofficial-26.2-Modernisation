@@ -31,6 +31,13 @@ run of a small stream) the depth came out infinite, and the column at the very e
 `infinity · 0`, no depth at all. That column was laid as a dry gravel bar where the water should have been, which drew
 the thin grey lines without water along straight streams.
 
+**Between vertices and between limbs.** A formula for the bed takes the distance from the centre line and the curvature
+at the nearest point of it. In a tight bend that nearest point jumps from one limb of the bend to the other, and the two
+bed profiles met along a line, in V-shaped bars and pools with straight edges. Since then every stretch of the centre
+line near a column gives its own depth there, and the bed is their mean with Gaussian weights (0.42 half widths wide,
+across the channel and along it). This is how river surveys are interpolated in channel coordinates (Merwade and others
+2006), and it changes gradually everywhere. Channels under four blocks wide keep the nearest point.
+
 The game changes the original in two small ways. `|S_T|·b` is held below `3H`, where the linear closure would
 otherwise empty the centre line. The bed also tapers up to the bank over the last tenth of the width, because the
 channels here have sloping banks rather than vertical walls.
@@ -99,6 +106,12 @@ The climate still tints each material: moss grows on wet stones, deserts have re
 muddy. The width and depth that a river takes from its banks (loose sand and gravel against cohesive, vegetated
 banks) are unchanged. Lakes keep the beds described in [[Rivers and Lakes]].
 
+**Borders between materials.** In channels at least four blocks wide the grain also follows the depth: the flow's shear on
+the bed goes with the water over it (`τ = ρ g h S`), so the bed is finer up the point bars and by the banks and coarser in
+the thread, half as coarse in pools and twice as coarse on riffles as the reach's mean. All of this changes gradually.
+Patches a few to a few dozen blocks across, within a factor of about two in size, break the borders between one material
+and the next, so none runs as a straight or stepped line.
+
 ## Limits
 
 - **At scale 8 (3.75 m per block):** small streams are less than a metre deep, so their bed relief is below a block.
@@ -128,6 +141,8 @@ banks) are unchanged. Lakes keep the beds described in [[Rivers and Lakes]].
 - Leopold, L. B., Wolman, M. G., & Miller, J. P. (1964). *Fluvial Processes in Geomorphology*. Freeman.
 - Li, Z., & Garcia, M. H. (2021). pyRiverBed: a Python framework to generate synthetic riverbed topography for
   constant-width meandering rivers. *Computers & Geosciences*, 152, 104755.
+- Merwade, V. M., Maidment, D. R., & Goff, J. A. (2006). Anisotropic considerations while interpolating river channel
+  bathymetry. *Journal of Hydrology*, 331(3–4), 731–741.
 - Montgomery, D. R., & Buffington, J. M. (1997). Channel-reach morphology in mountain drainage basins. *GSA
   Bulletin*, 109(5), 596–611.
 - Nittrouer, J. A., Shaw, J., Lamb, M. P., & Mohrig, D. (2012). Spatial and temporal trends for water-flow velocity

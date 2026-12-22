@@ -101,6 +101,8 @@ grid (one sample every 240 m), then laid onto the finished 30 m terrain.
 - **On the finished ground.** Each course is then moved sideways onto the lowest ground of the 30 m terrain within
   reach (moving costs 1.5 m of height per 100 m, so it keeps its line unless the floor is clearly lower), smoothed so
   it swings rather than steps, and cut a little into the valley floor (1.5 to 6 m, more for bigger rivers).
+- **A graded profile.** Along its final course the river's water follows a graded profile, neither the lowest nor the
+  highest line through the bumps of the ground: see [The long profile](#the-long-profile).
 - **Meanders.** Where the valley floor is flat, the river meanders across it. With `worldgen.river_meanders` on (the
   default) see [Meander belts and oxbow lakes](#meander-belts-and-oxbow-lakes); with it off, the river swings about one
   channel width each way (80 to 350 m), at a wavelength of about fourteen channel widths (600 m to 4 km). Steeper
@@ -132,6 +134,8 @@ course from a **meander-migration model**, a Java implementation of the method o
   or move more than five channel widths from the planned course, so meanders never climb valley walls. The water level
   follows each point's place along the planned course, so it only falls downstream. Bedrock canyons, mountain torrents,
   braided reaches and deltas keep their own forms.
+- **No bend tighter than real ones.** Once a river's width is final, any bend that turns on a radius under 2.3 channel
+  widths is opened out (see [Bends](#bends)).
 - **Fixed ends:** a reach's ends stay where the drainage network put them, so it joins the next cell and its
   tributaries exactly, and the result is the same whichever chunks are generated first. Every reach is simulated from
   the world seed and its own ends.
@@ -141,6 +145,42 @@ course from a **meander-migration model**, a Java implementation of the method o
 `worldgen.river_meanders=false` in `config/terrain-diffusion-mc.properties` keeps the earlier, simpler planform for
 chunks generated from then on (changing it in an existing world leaves seams along rivers).
 
+## Bends
+
+Rivers do not turn on a radius much smaller than two to three times their width: the median of real bends is 2.7 widths
+(Leopold and Wolman 1960), and bends migrate fastest near 2 to 3 widths and stop tightening below that (Hickin and
+Nanson 1975). The course of a river is laid down before its final width is known, so a narrow valley floor or a detour
+round a spur could leave a wide river turning on less than its own half width: the inner bank then folds into a cusp and
+the channel swells into a round pool.
+
+- **Opening out.** Every river at least 12 m wide is checked over half a width either side of each point. Where the
+  radius is under 2.3 widths, the centre line is relaxed by **curve shortening** (each point moves towards the middle of
+  its neighbours in proportion to the excess curvature) until no such bend is left.
+- **Cut-offs.** Where two limbs of a loop come within 1.6 channel widths of each other, the loop is cut off at its neck.
+- **Even width.** The channel keeps the width its discharge and banks give it right through the bend.
+- **Corridors stay.** The straight crossing of a cell edge never moves, so both cells still carve it alike. Rivers and
+  streams that ended on a bend that moved are carried along to it.
+
+## The long profile
+
+The water of a river never rises downstream, but the ground it runs over does, at every bump. A profile that is always
+cut through the bumps follows the lowest ground met so far: one hollow lowers the river for kilometres below it, and it
+runs through flat country in a trench 10 to 20 blocks deep. A real river wears down the sills and fills the hollows.
+
+The game works this out by **quantile carving** (Schwanghart and Scherler 2017, `quantcarve` in TopoToolbox): of all
+profiles that never rise downstream, the one with the least tilted absolute deviation from the ground. About a third of
+the ground along a large river then lies below its bank and is filled, the rest is cut. The profile is found by isotonic
+quantile regression (pooling adjacent violators) and smoothed over a few channel widths.
+
+- **How much is filled.** Up to one bankfull depth, at most 10 m, as rivers build their beds before they change course
+  (Mohrig and others 2000). A deeper hollow still lowers the river, or holds a lake.
+- **By size.** Streams narrower than 10 m still follow the lowest ground; rivers from 24 m on take the full profile.
+- **What holds.** The levels at the cell edges (taken from the same graded profile in both cells), in lakes, at the sea
+  and at the mouth of a tributary that comes in lower. Near those the river comes up at 2 % where it would otherwise have
+  to cut deeper than its own depth.
+- **Tributaries of a river that filled its plain.** Their last stretch is backed up to the river's level, as in valleys
+  blocked by a river's own deposits.
+
 ## How big rivers get
 
 Channel width and depth follow hydraulic geometry laws of real rivers, scaled up so they show in blocks.
@@ -148,7 +188,8 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
 - **Width (bankfull):** `W = 8 x Q^0.5` metres up to 100 m³/s, and `W = 8 x Q^0.5 x (Q/100)^0.3` above, so wide
   lowland rivers keep spreading as tributaries join.
 - **Depth at the centre line:** `D = Q^0.45` metres.
-- **Banks** are reshaped for `2 x half-width + 40` m beyond the channel (40 to 250 m).
+- **Valley:** the ground beside the channel is reshaped out to where the valley's sides meet it, at most 420 m (see
+  [Flood plain and valley sides](#flood-plain-and-valley-sides)).
 
 | Discharge (m³/s) | Width (m) | Depth (m) | Width at scale 2 (blocks) | Width at scale 8 (blocks) | Depth at scale 8 (blocks) |
 |---|---|---|---|---|---|
@@ -179,15 +220,30 @@ no column of ground is left standing across a river where its level steps down a
   never strewn with single blocks standing out of its water. Braiding comes and goes in stretches.
 - **Bed texture.** The bed has a slight roughness of its own, but never rises out of the water: where the channel
   holds water it is at least half a block deep.
-- **Banks.** Banks rise from half a block to a block above the water and vary along the river, from low beaches to
-  steep cuts: steeper where a bend cuts into them, gentler on the inner side. On some stretches they climb in
-  **terraces** (flat treads about two blocks apart).
+- **Banks.** The bank at the water's edge rises from half a block to a block above the water and varies along the river.
 - **Natural levees.** Where the land beside the river lies lower than its water, the river builds a natural levee that
   slopes gently away, never a wall. The ground next to every channel reaches at least the water's surface, so water
   never spills out sideways (the open sea is never walled off from a river, though).
 - **No river below the sea.** A river crossing low ground below sea level (a marsh, a lagoon, a dip) runs on across
   it at sea level to the open sea, instead of stopping at the first patch of low ground. A river's banks never raise
   the sea floor into land.
+
+## Flood plain and valley sides
+
+Where a river lies below the ground beside it, it lies in a valley, not in a trench:
+
+- **Flood plain.** Beyond the bank the river keeps a strip of almost level ground. Its width follows Rosgen's (1994)
+  entrenchment ratio (the width flooded at twice bankfull depth over the channel's width): 3 on the gentlest rivers, 2.2
+  at a slope of 2 %, 1.4 at 4 % and 1.15 above 8 %. It is wide inside a bend and narrow outside it, where the river runs
+  against the side of its valley.
+- **Valley sides** then climb at the angle their material holds: about 15 degrees in soft sediment, 27 in sandstone and
+  volcanic rock, 29 to 31 in granite and limestone. Only where the land beyond climbs faster than that does the side
+  steepen, up to 4.5 times. The foot is concave and the shoulder rounded.
+- **Terraces.** On some stretches the sides climb in old flood plains, treads with a short riser between.
+- **Bluffs** therefore stand only where a river really cuts into a slope, mostly outside its bends.
+- **Low ground** by a river that filled a hollow is raised to the flood plain, which falls away in a natural levee of 8 %.
+- **Rivers near each other** (a confluence, an oxbow, a stream on a river's flood plain) each carve and fill as they
+  would alone; the lower cut wins.
 
 ## Small streams
 
@@ -381,6 +437,13 @@ and Whipple, K.X. (2006), *Hanging valleys in fluvial systems: controls on occur
 evolution*, Journal of Geophysical Research 111, F02017; Crosby, B.T., Whipple, K.X., Gasparini, N.M. and Wobus, C.W.
 (2007), *Formation of fluvial hanging valleys: theoretical and field investigations*, Journal of Geophysical Research
 112, F03S10.
+
+Long profile: Schwanghart, W. and Scherler, D. (2017), *Bumps in river profiles: uncertainty assessment and smoothing
+using quantile regression techniques*, Earth Surface Dynamics 5, 821-839; Mohrig, D., Heller, P.L., Paola, C. and Lyons,
+W.J. (2000), *Interpreting avulsion process from ancient alluvial sequences*, GSA Bulletin 112(12), 1787-1803. Bends:
+Leopold, L.B. and Wolman, M.G. (1960), *River meanders*, GSA Bulletin 71(6), 769-793; Hickin, E.J. and Nanson, G.C.
+(1975), *The character of channel migration on the Beatton River, northeast British Columbia, Canada*, GSA Bulletin
+86(4), 487-494. Flood plains and valley sides: Rosgen (1994), above.
 
 The meander model follows [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License
 2.0) and the papers it implements: Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering:

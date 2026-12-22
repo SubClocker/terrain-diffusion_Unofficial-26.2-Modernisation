@@ -77,7 +77,7 @@ final class BedBlend {
         int cc0 = Math.max(0, cj * HydroNetwork.CELL * scale - j0), cc1 = Math.min(W, (cj + 1) * HydroNetwork.CELL * scale - j0);
         int n = r.n;
         // per vertex: the transverse slope, the centre-line depth and what varies along the river
-        float[] st = null, hc = null, h = null, env = null, wpr = null, an = null, lg = null, out = new float[2];
+        float[] st = null, hc = null, h = null, env = null, wpr = null, free0 = null, lg = null, out = new float[2];
         for (int k = 0; k + 1 < n; k++) {
             float hwA = r.halfWidth[k], hwB = r.halfWidth[k + 1], hwM = Math.max(hwA, hwB);
             if (hwM < MIN_BLOCKS * bm) continue;
@@ -97,8 +97,9 @@ final class BedBlend {
                 h = new float[n];
                 env = new float[n];
                 wpr = new float[n];
-                an = new float[n];
+                free0 = new float[n];
                 lg = new float[n];
+                float an = 0f;
                 for (int v = 0; v < n; v++) {
                     float hw = Math.max(r.halfWidth[v], 0.5f * bm);
                     h[v] = Math.max(r.depth[v], 1.05f * bm);
@@ -108,7 +109,9 @@ final class BedBlend {
                     hc[v] = out[0];
                     env[v] = RiverRouter.smoothstepPublic(clamp01(pr.bendEnv[v] / 0.15f));
                     wpr[v] = pr.still ? 0f : Riverbed.RP_AMP * Riverbed.poolRiffle(pr.slope[v]) * r.detail[v];
-                    if (v > 0) an[v] = an[v - 1] + Math.max(0f, r.along[v] - r.along[v - 1]) / Math.max(0.5f * (r.halfWidth[v] + r.halfWidth[v - 1]), 7.5f * bm);
+                    if (v > 0) an += Math.max(0f, r.along[v] - r.along[v - 1]) / Math.max(0.5f * (r.halfWidth[v] + r.halfWidth[v - 1]), 7.5f * bm);
+                    // (free pools and riffles, many widths long: straight from vertex to vertex)
+                    free0[v] = pr.still ? 0f : (float) Math.cos(2.0 * Math.PI * an / pr.freeWave);
                     lg[v] = (float) (Math.log(pr.d50[v]) / Math.log(2));
                 }
             }
@@ -116,9 +119,14 @@ final class BedBlend {
             float psiA = Math.max(-1f, Math.min(1f, Math.abs(pr.cLag[k]) * 2f * hwA / 0.125f - 1f));
             float psiB = Math.max(-1f, Math.min(1f, Math.abs(pr.cLag[k + 1]) * 2f * hwB / 0.125f - 1f));
             boolean free = !pr.still && 0.5f * (pr.d50[k] + pr.d50[k + 1]) >= Riverbed.GRAVEL_MIN;
+            float wide = 3f * SIGMA * hwM / RES;
             for (int y = r0; y < r1; y++) {
                 float pi = (i0 + y + 0.5f) / scale - ai;
-                for (int x = c0; x < c1; x++) {
+                RiverCarver.strip(pi, ui, uj, -wide, len + wide, wide, out);
+                if (!(out[0] <= out[1])) continue;
+                int xa = Math.max(c0, (int) Math.floor((aj + out[0]) * scale) - 1 - j0);
+                int xb = Math.min(c1, (int) Math.ceil((aj + out[1]) * scale) + 1 - j0);
+                for (int x = xa; x < xb; x++) {
                     float pj = (j0 + x + 0.5f) / scale - aj;
                     float s = (pi * ui + pj * uj) * RES, q = (pi * uj - pj * ui) * RES;   // along, across (signed as Near.n)
                     float t = Math.max(0f, Math.min(1f, s / segM));
@@ -138,7 +146,7 @@ final class BedBlend {
                     }
                     float wb = env[k] + t * (env[k + 1] - env[k]);
                     float psi = wb * (psiA + t * (psiB - psiA));
-                    if (free && wb < 1f) psi += (1f - wb) * (float) Math.cos(2.0 * Math.PI * (an[k] + t * (an[k + 1] - an[k])) / pr.freeWave);
+                    if (free && wb < 1f) psi += (1f - wb) * (free0[k] + t * (free0[k + 1] - free0[k]));
                     float amp = wpr[k] + t * (wpr[k + 1] - wpr[k]);
                     int p = y * W + x;
                     w[p] += wt;
