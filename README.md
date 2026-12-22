@@ -858,7 +858,7 @@ plausible; please report anything odd.
   the **Coastline Evolution Model** (CEM) of A. Ashton, A. B. Murray and O. Arnoult ("Formation of coastline features
   by large-scale instabilities induced by high-angle waves", Nature 414, 2001) and A. Ashton and A. B. Murray
   ("High-angle wave instability and emergent shoreline shapes", JGR 111, 2006), distributed through CSDMS. No CEM
-  code is included. Switch: `worldgen.coastline_evolution` (on by default).
+  code is included. Switch: `worldgen.coastline_evolution` (off by default).
 - **Barrier islands** (barrier chains, lagoons, back-barrier marsh and tidal inlets on gentle sandy coasts) use a
   Java port of **BRIE**, the Barrier-Inlet-Environment model of J. H. Nienhuis and J. Lorenzo-Trueba ("Simulating
   barrier island response to sea level rise with the barrier island and inlet environment (BRIE) model v1.0",
