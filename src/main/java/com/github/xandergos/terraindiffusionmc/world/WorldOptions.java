@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.world;
 
 import com.github.xandergos.terraindiffusionmc.body.BodyService;
 import com.github.xandergos.terraindiffusionmc.config.ConfigOption;
+import com.github.xandergos.terraindiffusionmc.village.SettlementBook;
 import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.weather.WindHazards;
 import com.github.xandergos.terraindiffusionmc.weather.sun.SunWorld;
@@ -69,6 +70,11 @@ public final class WorldOptions {
         add(ConfigOption.choice("world.structures", "realistic", WORLD, ConfigOption.When.WORLD, "realistic", "all").names(NAMES + "structures").in("world_open"),
                 s -> state(s).getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT) == WorldStructures.ALL ? "all" : "realistic",
                 (s, v) -> state(s).setFeatureVersion(WorldStructures.KEY, v.equals("all") ? WorldStructures.ALL : WorldStructures.REALISTIC));
+        add(ConfigOption.choice("world.explorer_villages", "all", WORLD, AT_ONCE, "all", "discovered").in("world_open"),
+                s -> SettlementBook.get() == null || SettlementBook.get().showAll() ? "all" : "discovered",
+                (s, v) -> {
+                    if (SettlementBook.get() != null) SettlementBook.get().setShowAll(v.equals("all"));
+                });
 
         // ---- decided when the world was created ----
         add(ConfigOption.whole("world.scale", WorldScaleManager.DEFAULT_SCALE, 1, WorldScaleManager.MAX_SCALE, 1, "", WORLD, NEW_WORLD).in("world_fixed"),

@@ -258,6 +258,7 @@ What belongs to the open world alone and is saved with it.
 | Wind Hazards | On, Off | On | at once | Strong wind slows and pushes you in this world. The game rule wind_hazards. The page Survival can switch it off for all worlds. |
 | Dead Wood | None, A little, Dead stands too | A little | at once, in new land | How many dead trees and fallen stems the forests have. Dead stands too: also whole stands killed by moths and storms. |
 | Structures | Realistic, All | Realistic | after opening the world again | Which of the game's own structures are built. Realistic: only those that could stand in the real world, such as mines, wrecks and outposts. All: also pyramids, mansions and ruined portals. |
+| Villages in the Explorer | All, Only discovered | All | at once | Which villages and roads the terrain explorer shows. Only discovered: each player sees those they have been to. The command: /td-village maps. |
 | World Scale | 1 to 8 | 2 | when the world is created | How large the land is drawn. 1: a block is 30 m wide. 2: 15 m. 8: 3.75 m. |
 | Continents | Archipelago, Default, Continental, Supercontinent, Earth | Default | when the world is created | How large the continents are. |
 | Planet | Yes, No | No | when the world is created | A whole round planet: walk far enough east and you come back from the west. No: land without end. |

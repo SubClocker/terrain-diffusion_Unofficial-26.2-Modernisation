@@ -90,6 +90,7 @@ public final class ConfigOptionsCheck {
         descriptions();
         readers();
         creationScreen();
+        saved();
         texts();
         values();
         serverFile(dir.resolve(FILE));
@@ -156,6 +157,25 @@ public final class ConfigOptionsCheck {
             ok(key != null && WorldOptions.get(key) != null, "the world creation screen sets " + m.group(1) + ", which is not in WorldOptions (or not in this check's list)");
         }
         ok(found >= known.size(), "only " + found + " choices found on the world creation screen");
+    }
+
+    /** Every plain choice a world keeps with it (a yes or no, or a word) is on that page too, also when only a command changes it. */
+    private static void saved() throws IOException {
+        Map<String, String> known = Map.of("rivers", "world.rivers", "continent_size", "world.continents", "farming", "world.farming", "mode", "world.sun",
+                "maps_show_all", "world.explorer_villages", "explicit_scale", "");   // (the last is no choice)
+        Pattern field = Pattern.compile("Codec\\.(?:BOOL|STRING)\\.(?:optionalFieldOf|fieldOf)\\(\"(\\w+)\"");
+        int found = 0;
+        for (Path p : java("src/main/java")) {
+            String s = Files.readString(p);
+            if (!s.contains("extends SavedData")) continue;
+            Matcher m = field.matcher(s);
+            while (m.find()) {
+                found++;
+                String key = known.get(m.group(1));
+                ok(key != null && (key.isEmpty() || WorldOptions.get(key) != null), p.getFileName() + " keeps " + m.group(1) + " with the world, which is not in WorldOptions (or not in this check's list)");
+            }
+        }
+        ok(found >= known.size(), "only " + found + " choices kept with worlds found");
     }
 
     private static List<Path> java(String... roots) throws IOException {
