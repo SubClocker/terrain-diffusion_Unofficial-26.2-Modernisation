@@ -111,6 +111,21 @@ public final class Landforms {
         return density;
     }
 
+    /** The rows {lo, hi} outside which {@link #apply} leaves column (x, z) alone, or null when it does so everywhere. */
+    public static int[] band(int x, int z) {
+        if (!WorldRelief.landforms()) return null;
+        float res = res();
+        if (res > 7.6f) return null;
+        ColumnForms c = column(x, z, res);
+        if (c.count == 0) return null;
+        float lo = Float.POSITIVE_INFINITY, hi = Float.NEGATIVE_INFINITY;
+        for (int i = 0; i < c.count; i++) {
+            lo = Math.min(lo, c.forms[i].base - 1);
+            hi = Math.max(hi, c.forms[i].top + 1);
+        }
+        return new int[]{(int) Math.floor(lo), (int) Math.ceil(hi)};
+    }
+
     private static boolean inStack(Form f, int x, int y, int z) {
         float dx = x + 0.5f - f.cx, dz = z + 0.5f - f.cz;
         float d = (float) Math.sqrt(dx * dx + dz * dz);

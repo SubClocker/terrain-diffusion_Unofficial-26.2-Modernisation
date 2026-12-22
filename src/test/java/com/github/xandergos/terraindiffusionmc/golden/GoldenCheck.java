@@ -28,10 +28,11 @@ import java.util.TreeMap;
 
 /**
  * Golden check: does the code still make the same world, bit for bit? Works out native windows, finished game tiles,
- * explorer tiles, planet maps, rivers and drainage at fixed places of two worlds, the regional weather and the planet's
- * circulation after some steps, and compares a checksum of each with a file written by an earlier build. Every checksum covers every field of the result ({@link Digest}). It also prints what each
- * part cost (CPU time and memory allocated by the inference thread and the caller), so a speed-up is measured by the
- * run that proves it harmless.
+ * explorer tiles, planet maps, rivers and drainage at fixed places of two worlds, what chunks are filled with, the
+ * regional weather and the planet's circulation after some steps, and compares a checksum of each with a file written by
+ * an earlier build. Every checksum covers every field of the result ({@link Digest}). It also prints what each part cost
+ * (CPU time and memory allocated by the inference thread and the caller), so a speed-up is measured by the run that
+ * proves it harmless.
  *
  * <p>The three diffusion models are played back from a tape ({@link ModelTape}) recorded once on this machine: the check
  * needs no GPU, does not load the models, takes minutes instead of an hour, and fails if the code asks for other model runs
@@ -121,6 +122,16 @@ public final class GoldenCheck {
         }
     }
 
+    /** What the chunks at a block position are filled with; {@code steep}: on ground made steep for it. */
+    private static void chunks(World w, String place, int x8, int z8, boolean steep) {
+        PARTS.add(new Part(w.name + "/" + place + "/chunks", w, () -> {
+            open(w, 8);
+            LocalTerrainProvider.clearCache();
+            if (steep) ChunkParts.steepen(x8 >> 4, z8 >> 4);
+            return ChunkParts.run(x8 >> 4, z8 >> 4, 3);
+        }));
+    }
+
     private static void network(World w, String place, int x8, int z8) {
         int cj = Math.floorDiv(Math.floorDiv(x8, 8), 256), ci = Math.floorDiv(Math.floorDiv(z8, 8), 256);
         PARTS.add(new Part(w.name + "/" + place + "/drainage", w, () -> {
@@ -136,6 +147,7 @@ public final class GoldenCheck {
     static {
         network(ENDLESS, "alps", 435338, 263306);
         ground(ENDLESS, "alps", 435338, 263306, new int[]{8, 2, 1, 6});
+        chunks(ENDLESS, "alps", 435338, 263306, false);
         explorer(ENDLESS, "alps", 435338, 263306, 0);
         walk(ENDLESS, "alps", 435338, 263306);
         network(ENDLESS, "lake", 105760, 282504);
@@ -150,6 +162,7 @@ public final class GoldenCheck {
         }));
         network(EARTH, "range", 795648, -70656);
         ground(EARTH, "range", 795648, -70656, new int[]{8, 2});
+        chunks(EARTH, "range", 795648, -70656, false);
         explorer(EARTH, "range", 795648, -70656, 0);
         walk(EARTH, "range", 795648, -70656);
         ground(EARTH, "north", 3886080, -1833984, new int[]{8, 5});
@@ -179,6 +192,11 @@ public final class GoldenCheck {
         ground(EARTH, "over-pole", 500_000, pole + 300, new int[]{8});
         ground(EARTH, "south-ice", 500_000, -pole + 60_000, new int[]{8, 2});
         ground(EARTH, "seam", half - 100, 400_000, new int[]{8});
+        // chunks: cliffs, and where a planet's ground is blended with that of another place
+        chunks(ENDLESS, "steep", 435338 + 3000, 263306, true);
+        chunks(EARTH, "steep", 795648 + 3000, -70656, true);
+        chunks(EARTH, "seam", half - 24, 400_000, true);
+        chunks(EARTH, "pole", 500_000, pole - 24, true);
     }
 
     // -------------------------------------------------------------------------

@@ -26,6 +26,12 @@ public final class TerrainDiffusionConfig {
         }
     }
 
+    // Asked for at every block of a new chunk (each is part of the terrain tiles' key): looked up and parsed once. The
+    // properties do not change after the block above.
+    private static final int TILE_SIZE = checkedTileSize();
+    private static final boolean LANDSCAPE_EVOLUTION = readBoolean("worldgen.landscape_evolution", false);
+    private static final boolean BARRIER_ISLANDS = readBoolean("worldgen.barrier_islands", false);
+
     private TerrainDiffusionConfig() {
     }
 
@@ -98,7 +104,7 @@ public final class TerrainDiffusionConfig {
      * walls cut back to the rock's critical slope; a port of Tadpole and Landlab). Off by default.
      */
     public static boolean landscapeEvolution() {
-        return readBoolean("worldgen.landscape_evolution", false);
+        return LANDSCAPE_EVOLUTION;
     }
 
     /**
@@ -114,7 +120,7 @@ public final class TerrainDiffusionConfig {
      * the BRIE model; see the barrier pass of the pipeline).
      */
     public static boolean barrierIslands() {
-        return readBoolean("worldgen.barrier_islands", false);
+        return BARRIER_ISLANDS;
     }
 
     /**
@@ -347,13 +353,17 @@ public final class TerrainDiffusionConfig {
 
     /** Region side length in blocks. Must be a positive power of 2 (128, 256, 512, ...). */
     public static int tileSize() {
+        // a planet's half circumference is 2^13 * 81 * scale blocks: larger tiles would straddle its seam
+        if (TILE_SIZE > 8192 && com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()) return 8192;
+        return TILE_SIZE;
+    }
+
+    private static int checkedTileSize() {
         int configuredTileSize = readInt("tile_size", DEFAULT_TILE_SIZE);
         if (configuredTileSize <= 0 || !isPowerOfTwo(configuredTileSize)) {
             System.err.println("Invalid tile_size: " + configuredTileSize + ", using default " + DEFAULT_TILE_SIZE);
             return DEFAULT_TILE_SIZE;
         }
-        // a planet's half circumference is 2^13 * 81 * scale blocks: larger tiles would straddle its seam
-        if (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() && configuredTileSize > 8192) return 8192;
         return configuredTileSize;
     }
 
