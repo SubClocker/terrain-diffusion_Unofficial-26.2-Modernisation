@@ -447,7 +447,7 @@ Snow deepens through a storm, settles over the following days, and melts from th
 - A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
 - Grass lives on under deep snow.
 
-The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying. `weather.snowpack.max_layers` sets a lower limit than 8. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
+The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying; snow that lies still melts. `weather.snowpack.max_layers` sets a lower limit than 8. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
 
 `/td-weather` gives the depth of the snow, the water in it and how fast it melts.
 
