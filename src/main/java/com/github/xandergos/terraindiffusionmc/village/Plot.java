@@ -11,6 +11,8 @@ final class Plot {
     int variant, minX, minZ, w, d, garden, gy;
     Direction facing;
     long seed;
+    /** After how many houses it was founded, itself counted: 1 for the first. */
+    int age;
     boolean joinLeft, joinRight;
     char water;
 
@@ -57,6 +59,20 @@ final class Plot {
             case WEST -> minZ + w - 1 - lx;
             default -> minZ + lz;
         };
+    }
+
+    double midX() {
+        return (wx(0, 0) + wx(w - 1, d - 1)) / 2.0 + 0.5;
+    }
+
+    double midZ() {
+        return (wz(0, 0) + wz(w - 1, d - 1)) / 2.0 + 0.5;
+    }
+
+    /** Whether the building itself, without its garden, stands on a column. */
+    boolean housed(int x, int z) {
+        int ax = wx(0, 0), az = wz(0, 0), bx = wx(w - 1, d - 1), bz = wz(w - 1, d - 1);
+        return x >= Math.min(ax, bx) && x <= Math.max(ax, bx) && z >= Math.min(az, bz) && z <= Math.max(az, bz);
     }
 
     boolean covers(int x, int z) {

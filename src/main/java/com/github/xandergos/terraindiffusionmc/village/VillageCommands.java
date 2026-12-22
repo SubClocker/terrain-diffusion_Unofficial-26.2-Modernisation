@@ -16,7 +16,7 @@ import static net.minecraft.commands.Commands.literal;
  * most 64 candidate cells away) and, where it has been planned already, its layout.
  */
 public final class VillageCommands {
-    private static final String[] FORMS = {"hamlet", "street village", "village round a green", "village round a square", "hill village", "port"};
+    private static final String[] FORMS = {"hamlet", "street village", "village round a green", "village round a square", "hill village", "port", "village at a river crossing", "founded town"};
 
     private VillageCommands() {
     }

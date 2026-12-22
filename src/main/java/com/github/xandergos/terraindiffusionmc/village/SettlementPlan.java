@@ -29,11 +29,15 @@ public final class SettlementPlan {
         /** Along the contours of a hillside, stepped paths between the lanes. */
         HILL,
         /** From a square down to a quay. */
-        PORT
+        PORT,
+        /** On both banks of a river, grown at its crossing. */
+        BRIDGE,
+        /** Founded and measured out: straight streets, a market in the middle. */
+        PLANNED
     }
 
-    /** A street of the village (for people who walk it). */
-    public record Street(int rank, double[] xs, double[] zs, double[] ys, long link) {
+    /** A street of the village (for people who walk it), and after how many houses it was laid. */
+    public record Street(int rank, double[] xs, double[] zs, double[] ys, long link, int age) {
     }
 
     public final SettlementIndex.Settlement settlement;
@@ -62,12 +66,20 @@ public final class SettlementPlan {
     /** The planned area: what each column is used for ({@link Layout}'s kinds). */
     int gx0, gz0, gw, gh;
     byte[] kind = new byte[0];
+    /** The parcel of each column: 1 + the building's number, 0 for none. */
+    short[] parcel = new short[0];
+    /** After how many houses each column was taken: 0 from the beginning. */
+    short[] age = new short[0];
+    /** Ground of {@link #next}: open, but nothing lasting belongs on it. */
+    boolean[] reserved = new boolean[0];
     /** Natural walking level of the planned area. */
     short[] ground = new short[0];
     Overlay.Baked work = Overlay.Baked.NONE;
 
     public final List<Street> streets = new ArrayList<>();
     public final List<BuildingSite> buildings = new ArrayList<>();
+    /** What will be built next if the settlement grows, in this order; their ground is kept open. */
+    public final List<BuildingSite> next = new ArrayList<>();
     /** Bridges in the settlement, by kind (for tools). */
     public final List<String> bridges = new ArrayList<>();
     /** Notes of the planner on what it could not do (for tools). */

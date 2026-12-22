@@ -128,9 +128,10 @@ final class Paving {
             case EARTH -> {
                 double w = wheel(s.half);
                 boolean rut = s.half >= 1.4 && Math.abs(a - w) < 0.62;
-                if (rut) top = low > 0.4 && patch > 0.42 ? st(patch > 0.6 ? Blocks.MUD : Blocks.PACKED_MUD) : st(patch < 0.25 ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH);
-                else if (a < w) top = big > 0.68 ? st(Blocks.GRAVEL) : fine < 0.25 + 0.55 * s.damp ? st(Blocks.GRASS_BLOCK) : st(Blocks.COARSE_DIRT);
-                else top = edge < 0.9 && fine < 0.35 + 0.3 * s.damp ? st(Blocks.GRASS_BLOCK) : big > 0.72 ? st(Blocks.GRAVEL) : st(patch > 0.5 ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH);
+                if (big > 0.74) top = edge < 0.8 && fine < 0.5 ? st(Blocks.COARSE_DIRT) : st(Blocks.GRAVEL);   // a stretch mended with a few loads of gravel
+                else if (rut) top = low > 0.4 && patch > 0.42 ? st(patch > 0.6 ? Blocks.MUD : Blocks.PACKED_MUD) : st(patch < 0.25 ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH);
+                else if (a < w) top = fine < 0.25 + 0.55 * s.damp ? st(Blocks.GRASS_BLOCK) : st(Blocks.COARSE_DIRT);
+                else top = edge < 0.9 && fine < 0.35 + 0.3 * s.damp ? st(Blocks.GRASS_BLOCK) : st(patch > 0.5 ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH);
             }
             case TRAIL -> {
                 if (edge < 0.7 && fine < 0.45) top = st(Blocks.GRASS_BLOCK);
@@ -193,8 +194,9 @@ final class Paving {
     static int way(Layout l, Route r, Style s, int i0, int i1, byte kind, int owner) {
         Terrain t = l.t;
         int[][] lev = steps(r, true);
-        double reach = s.half + 0.05;
-        int R = (int) Math.ceil(reach) + 1;
+        double most = s.half;
+        if (r.wide != null) for (int i = i0; i <= i1; i++) most = Math.max(most, r.wide[i]);
+        int R = (int) Math.ceil(most + 0.05) + 1;
         int mx = Integer.MAX_VALUE, mz = mx, xx = Integer.MIN_VALUE, xz = xx;
         for (int i = i0; i <= i1; i++) {
             mx = Math.min(mx, (int) Math.floor(r.x[i]) - R);
@@ -228,6 +230,7 @@ final class Paving {
                 int i = at[k];
                 double hd = r.heading(i), dx = x + 0.5 - r.x[i], dz = z + 0.5 - r.z[i];
                 double off = -dx * Math.sin(hd) + dz * Math.cos(hd), al = dx * Math.cos(hd) + dz * Math.sin(hd);
+                double half = r.wide == null ? s.half : r.wide[i], reach = half + 0.05;
                 if (Math.abs(off) > reach || Math.abs(al) > 1.6 && (i == i0 || i == i1)) continue;
                 if (Math.hypot(off, al) > reach + 0.6) continue;
                 int c = t.i(x, z);
@@ -235,8 +238,8 @@ final class Paving {
                 l.claim(x, z, kind, lev[0][i], owner);
                 l.along[c] = (float) (r.s[i] + al);
                 l.off[c] = (float) off;
-                Style q = s;
-                if (s.kind == Kind.EARTH || s.kind == Kind.GRAVEL || s.kind == Kind.TRAIL) if (boggy(t, x, z)) q = s.with(Kind.LOGS);
+                Style q = r.wide == null ? s : s.wide(half);
+                if (s.kind == Kind.EARTH || s.kind == Kind.GRAVEL || s.kind == Kind.TRAIL) if (boggy(t, x, z)) q = q.with(Kind.LOGS);
                 lay(l, x, z, q, r.s[i] + al, off, low[i]);
                 if (q.kind == Kind.LOGS) {
                     boolean alongX = Math.abs(Math.cos(hd)) >= Math.abs(Math.sin(hd));

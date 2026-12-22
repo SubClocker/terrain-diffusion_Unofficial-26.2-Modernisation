@@ -64,11 +64,16 @@ final class Terrain {
 
     /** The ground of any block rectangle, put together from its tiles. */
     static Terrain box(int x0, int z0, int w, int h) {
+        return box(null, x0, z0, w, h);
+    }
+
+    /** The same from other ground than the generator's: {@code from} null means the generator's. */
+    static Terrain box(Source ground, int x0, int z0, int w, int h) {
         Terrain b = new Terrain(x0, z0, w, h);
         int T = size();
         for (int tz = Math.floorDiv(z0, T) * T; tz < z0 + h; tz += T)
             for (int tx = Math.floorDiv(x0, T) * T; tx < x0 + w; tx += T) {
-                Terrain t = tile(tx, tz);
+                Terrain t = ground == null ? tile(tx, tz) : ground.tile(tx, tz, T);
                 int ax = Math.max(x0, tx), bx = Math.min(x0 + w, tx + T);
                 for (int z = Math.max(z0, tz); z < Math.min(z0 + h, tz + T); z++) {
                     int from = t.i(ax, z), to = b.i(ax, z), n = bx - ax;

@@ -379,7 +379,7 @@ final class Things {
      * Gate over a street: two piers with an arch between them, a little roof or battlement, wall stubs that run down on both
      * sides. The street (half width {@code half}) passes along {@code along}; the clear way is as wide as the street.
      */
-    static void gate(Layout l, int x, int z, int y, Direction along, int half, String name, Palette p, boolean stone, long seed) {
+    static void gate(Layout l, int x, int z, int y, Direction along, int half, String name, Palette p, boolean stone, boolean walls, long seed) {
         Direction r = along.getClockWise();
         int in = half + 1, clear = 4 + (half > 2 ? 1 : 0);
         for (int side = -1; side <= 1; side += 2)
@@ -429,7 +429,8 @@ final class Things {
         for (int side = -1; side <= 1; side += 2) l.o.set(x + r.getStepX() * side * (in - 1), y + clear - 1, z + r.getStepZ() * side * (in - 1),
                 stone ? p.dressedStairs().setValue(StairBlock.HALF, Half.TOP).setValue(StairBlock.FACING, side > 0 ? r : r.getOpposite()) : p.woodStairs().setValue(StairBlock.HALF, Half.TOP).setValue(StairBlock.FACING, side > 0 ? r : r.getOpposite()));
         l.o.set(x, y + clear - 1, z, s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
-        // the wall runs down on both sides
+        if (stone && !walls) return;
+        // the town wall, or what is left of it, runs down on both sides
         for (int side = -1; side <= 1; side += 2) {
             int len = stone ? 6 + (int) Math.floorMod(seed + side, 4L) : 4;
             for (int k = 0; k < len; k++) {

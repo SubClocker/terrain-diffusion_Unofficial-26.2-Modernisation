@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -19,6 +20,14 @@ final class Layout {
     /** Walking level in half blocks. */
     final short[] lv;
     final short[] owner;
+    /**
+     * When a column was taken: 0 with the streets and squares that are there before the first house, k + 1 with the k-th
+     * house of the settlement's growth. {@link #now} stamps the claims; older ground never gives way to younger.
+     */
+    final short[] age;
+    int now;
+    /** Ground that a house, lane or yard still to come will take: nothing lasting is put there. */
+    final boolean[] reserved;
     /** Surface block, the half step on it where the level is odd, and what the ground is made up with. */
     final BlockState[] top, half, fill;
     /** 0, or 1 + the 2D index of the way up where the surface block is a stair. */
@@ -29,14 +38,21 @@ final class Layout {
     final boolean[] taken;
     final Overlay o;
     /** Half step of earth and gravel roads. */
-    BlockState sill = net.minecraft.world.level.block.Blocks.COBBLESTONE_SLAB.defaultBlockState();
+    BlockState sill = Blocks.COBBLESTONE_SLAB.defaultBlockState();
 
     Layout(Terrain t) {
+        this(t, new Overlay(t));
+    }
+
+    private Layout(Terrain t, Overlay o) {
         this.t = t;
+        this.o = o;
         int n = t.w * t.h;
         kind = new byte[n];
         lv = new short[n];
         owner = new short[n];
+        age = new short[n];
+        reserved = new boolean[n];
         stair = new byte[n];
         along = new float[n];
         off = new float[n];
@@ -45,7 +61,20 @@ final class Layout {
         half = new BlockState[n];
         fill = new BlockState[n];
         java.util.Arrays.fill(owner, (short) -1);
-        o = new Overlay(t);
+    }
+
+    /** The same layout on a wider piece of ground. */
+    Layout on(Terrain b) {
+        Layout n = new Layout(b, o);
+        o.t = b;
+        n.now = now;
+        n.sill = sill;
+        for (int z = 0; z < t.h; z++) {
+            int from = z * t.w, to = b.i(t.x0, t.z0 + z);
+            Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
+            for (int k = 0; k < a.length; k++) System.arraycopy(a[k], from, c[k], to, t.w);
+        }
+        return n;
     }
 
     byte at(int x, int z) {
@@ -63,7 +92,25 @@ final class Layout {
     boolean free(int x, int z) {
         if (!t.in(x, z)) return false;
         int i = t.i(x, z);
-        return kind[i] == NONE && t.wy[i] == Terrain.DRY;
+        return kind[i] == NONE && t.wy[i] == Terrain.DRY && !reserved[i];
+    }
+
+    /** Takes back everything founded after the first {@code size} houses and keeps its ground open. */
+    void cut(int size) {
+        for (int i = 0; i < kind.length; i++) {
+            if (age[i] <= size) continue;
+            if (kind[i] != NONE) reserved[i] = true;
+            clear(i);
+        }
+    }
+
+    void clear(int i) {
+        kind[i] = NONE;
+        owner[i] = -1;
+        age[i] = 0;
+        stair[i] = 0;
+        lv[i] = 0;
+        top[i] = half[i] = fill[i] = null;
     }
 
     void claim(int x, int z, byte k, int level2, int own) {
@@ -72,6 +119,7 @@ final class Layout {
         kind[i] = k;
         lv[i] = (short) level2;
         owner[i] = (short) own;
+        age[i] = (short) now;
     }
 
     void surface(int x, int z, BlockState top, BlockState half, BlockState fill) {
@@ -110,8 +158,8 @@ final class Layout {
                     for (int d = 0; d < 4; d++) {
                         int j = d == 0 ? i + 1 : d == 1 ? i - 1 : d == 2 ? i + w : i - w;
                         if (!walk(kind[j]) || stair[j] != 0) continue;
-                        // the later street gives way to the earlier one
-                        if (kind[j] != BRIDGE && owner[j] > owner[i]) continue;
+                        // the younger way gives way to the older one
+                        if (kind[j] != BRIDGE && (age[j] > age[i] || age[j] == age[i] && owner[j] > owner[i])) continue;
                         int df = lv[i] - lv[j];
                         if (df > 1) {
                             lv[i] = (short) (lv[j] + 1);
@@ -146,9 +194,10 @@ final class Layout {
                         int j = nz * t.w + nx;
                         up = walk(kind[j]) && lv[j] > lv[i];
                     }
-                    if (up) slab = sill;
+                    // of clay on earth, of stone on gravel
+                    if (up) slab = s != null && (s.is(Blocks.GRAVEL) || s.isSolidRender() && !s.is(Blocks.COARSE_DIRT) && !s.is(Blocks.PACKED_MUD) && !s.is(Blocks.GRASS_BLOCK)) ? sill : Blocks.MUD_BRICK_SLAB.defaultBlockState();
                 }
-                if (odd && slab != null && s != null && !s.isSolidRender()) s = net.minecraft.world.level.block.Blocks.COARSE_DIRT.defaultBlockState();
+                if (odd && slab != null && s != null && !s.isSolidRender()) s = Blocks.COARSE_DIRT.defaultBlockState();
                 if (stair[i] != 0 && s != null) s = s.hasProperty(StairBlock.FACING) ? s.setValue(StairBlock.FACING, Direction.from2DDataValue(stair[i] - 1)) : s;
                 o.column(wx, wz, level, s, fill[i], walk(k) ? 4 : 2);
                 if (odd && slab != null) o.soft(wx, level, wz, slab);

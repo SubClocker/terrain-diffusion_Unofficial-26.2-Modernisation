@@ -23,7 +23,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 final class Overlay {
     static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
-    private final Terrain t;
+    Terrain t;
     private final Long2ObjectOpenHashMap<BlockState> blocks = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<Column> columns = new Long2ObjectOpenHashMap<>();
     private final List<Sign> signs = new ArrayList<>();

@@ -79,6 +79,28 @@ final class Route {
         return s[n - 1];
     }
 
+    /** Half width of the way at each sample where it varies, else null. */
+    double[] wide;
+
+    double halfAt(int i) {
+        return wide == null ? p.half : wide[i];
+    }
+
+    /** Lets the width come and go along the way, by at most {@code by} on either side; bridges and their heads keep theirs. */
+    void vary(long seed, double by) {
+        wide = new double[n];
+        for (int i = 0; i < n; i++) {
+            double u = Layout.noise(s[i], 0, 17, seed) - 0.5;
+            for (Span q : spans) if (i > q.i0 - 7 && i < q.i1 + 7) u = 0;
+            wide[i] = Math.max(0.9, p.half + 2 * by * u);
+        }
+    }
+
+    /** The sample nearest to a distance along the line. */
+    int nearestArc(double at) {
+        return Math.max(0, Math.min(n - 1, (int) Math.round(at / Math.max(1e-6, s[n - 1]) * (n - 1))));
+    }
+
     double heading(int i) {
         int a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2);
         return Math.atan2(z[b] - z[a], x[b] - x[a]);
@@ -93,6 +115,7 @@ final class Route {
     Route part(int a, int b) {
         Route r = new Route(Arrays.copyOfRange(x, a, b + 1), Arrays.copyOfRange(z, a, b + 1), p);
         System.arraycopy(y, a, r.y, 0, b - a + 1);
+        if (wide != null) r.wide = Arrays.copyOfRange(wide, a, b + 1);
         for (Span q : spans) if (q.i0 >= a && q.i1 <= b) r.spans.add(new Span(q.i0 - a, q.i1 - a, q.alongX, q.cross, q.from, q.to, q.water));
         return r;
     }

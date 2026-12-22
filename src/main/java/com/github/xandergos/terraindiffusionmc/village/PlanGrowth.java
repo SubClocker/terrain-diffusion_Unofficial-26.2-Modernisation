@@ -1,0 +1,1203 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
+import com.github.xandergos.terraindiffusionmc.village.Way.Front;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
+
+/**
+ * Third stage of a plan: the settlement grows house by house.
+ *
+ * <p>The loop is that of Emilien, Bernhardt, Peytavie, Cani and Galin 2012 ("Procedural generation of villages on
+ * arbitrary terrains", The Visual Computer 28, sections 4 and 5): a building is seeded where a weighted sum of interests
+ * (company, the church, access, slope, water, a commanding place) is high; it is joined to the streets at once by a
+ * least-cost path that uses what is already there; now and then that lane is carried on to the next street ahead of it,
+ * so that blocks close; then the building takes its parcel from the street backwards. Because each step sees the streets
+ * and houses of all earlier ones, houses draw lanes and lanes draw houses.
+ *
+ * <p>Where this differs from the paper: buildings here have fixed footprints on the block grid, so a seed is accepted
+ * together with its footprint; seeds are drawn along the streets more often than on open ground, and the best of n draws
+ * is taken instead of an acceptance test. That n follows Courtat, Gloaguen and Douady 2011 ("Mathematics and
+ * morphogenesis of the city", Phys. Rev. E 83, eq. 22): it stands for how orderly a place grows, one number per
+ * settlement; their second number, the share of possible links that is really built, is the chance of a closing lane. In
+ * places of more than thirty houses two seeds near each other share a lane that heads for the middle of both and forks
+ * square to the line between them, and closing lanes go to the relative neighbours of a seed, both after Barthelemy and
+ * Flammini 2008 ("Modeling urban street patterns", Phys. Rev. Lett. 100, eq. 2), with the ground's cost in the path.
+ * Hamlets and small hill villages set part of their houses without a street, each with a piece of open ground before its
+ * door that joins the open ground of another, after the idea of Hillier and Hanson 1984 ("The social logic of space").
+ *
+ * <p>The sequence is the same however far the settlement has grown: it is worked out a little beyond the present number of
+ * houses, so that their ground can be kept open, and the plan is cut off at that number.
+ */
+abstract class PlanGrowth extends PlanStreets {
+    /** Where the next plot along one side of a way may begin. */
+    private static final class Cursor {
+        final Way way;
+        /** Side of the line (1 right), and the way it walks along it. */
+        final int side, step;
+        final int i;
+        /** The front it joins on to, null in the open. */
+        final Front last;
+
+        Cursor(Way way, int side, int step, int i, Front last) {
+            this.way = way;
+            this.side = side;
+            this.step = step;
+            this.i = i;
+            this.last = last;
+        }
+    }
+
+    /** A place to build: at a sample and side of a way, or in the open ({@code way} null). */
+    private record Spot(double score, Way way, int i, int side, double x, double z) {
+    }
+
+    private record Due(int at, BuildingType type) {
+    }
+
+    /** Lines that houses face without being streets: the sides of the square, the back of the quay. */
+    final List<Way> lines = new ArrayList<>();
+    /** Houses still to come, in the order of their founding. */
+    final List<Plot> later = new ArrayList<>();
+    private final List<Due> due = new ArrayList<>();
+    /** Seeds that share the lane of an earlier one and wait for their house. */
+    private final List<Spot> waiting = new ArrayList<>();
+    /** The parcel of each column: 1 + the plot's number, 0 for none. */
+    short[] parcel;
+    /** Draws for each seed, and the chance that a possible link between streets is built. */
+    private int draws;
+    private double linked;
+    private Tradition tr;
+    private int founded;
+
+    PlanGrowth(SettlementIndex.Settlement s) {
+        super(s);
+    }
+
+    // ================================================================================================ the sequence
+
+    /**
+     * Grows the settlement founded for {@code n} houses until it has {@code total}, as far as the ground allows. What
+     * comes as house k + 1 depends only on the first k, never on {@code total}: each step has its own row of random
+     * numbers, and the ground is widened whenever the place comes near its edge. So the sequence has no end of its own.
+     */
+    void grow(int n, int total, Tradition tr) {
+        this.tr = tr;
+        this.founded = n;
+        parcel = new short[t.w * t.h];
+        double order = 0.55 + 0.42 * rand();
+        draws = (int) Math.max(8, Math.min(80, Math.round(Math.log(1 - order) / Math.log(1 - 0.05))));
+        linked = 0.15 + 0.6 * rand();
+        if (hasSquare() && n >= 18 && p.form != Form.GREEN) marketHall();
+        if (hasSquare()) squareSides();
+        else middle();
+        for (Quay q : quays) quaySide(q);
+        for (int k = 0; k < 6; k++) turn[k] = rand();
+        int k = count(), idle = 0;
+        while (k < total && idle < 24) {
+            if (k >= n) gates();
+            schedule(k);
+            if (half() < SettlementIndex.coreRadius(k + 2) * 1.35 + 44) widen(64);
+            l.now = k + 1;
+            rng = SettlementIndex.mix(s.seed() ^ 0x2545F4914F6CDD1DL, k, idle);
+            int had = plots.size();
+            Due d = null;
+            for (Due e : due) if (e.at <= k && (d == null || e.at < d.at)) d = e;
+            if (d != null) {
+                due.remove(d);
+                if (!special(d.type, k) && retry(d.type)) due.add(new Due(k + 4, d.type));
+            } else if (!house(k)) idle++;
+            for (int q = had; q < plots.size(); q++) conquer(plots.get(q), q);
+            if (count() > k) idle = 0;
+            k = count();
+        }
+        gates();
+        l.now = 0;
+        if (k < total) p.notes.add("room for " + k + " of " + total + " houses");
+    }
+
+    /** Blocks from the centre to the nearest edge of the ground at hand. */
+    private int half() {
+        return Math.min(Math.min(p.centreX - t.x0, t.x0 + t.w - p.centreX), Math.min(p.centreZ - t.z0, t.z0 + t.h - p.centreZ));
+    }
+
+    /** Takes in {@code by} blocks more ground on every side. */
+    private void widen(int by) {
+        Terrain b = Terrain.box(beyond, t.x0 - by, t.z0 - by, t.w + 2 * by, t.h + 2 * by);
+        b.marsh = new boolean[b.w * b.h];
+        for (int i = 0; i < b.marsh.length; i++) b.marsh[i] = SettlementPlanner.marsh(b.biome[i]);
+        short[] q = new short[b.w * b.h];
+        for (int z = 0; z < t.h; z++) System.arraycopy(parcel, z * t.w, q, b.i(t.x0, t.z0 + z), t.w);
+        parcel = q;
+        l = l.on(b);
+        t = b;
+        if (river != null) banks();
+    }
+
+    private final int[] tried = new int[BuildingType.values().length];
+
+    private boolean retry(BuildingType b) {
+        if (++tried[b.ordinal()] % 3 != 0) return true;
+        p.notes.add("no place for " + b);
+        return false;
+    }
+
+    /** Six draws made once: what this place is like. */
+    private final double[] turn = new double[6];
+    private int scheduled;
+
+    /** What the place gets besides houses once it has {@code upTo} of them; the bigger ones get most things again. */
+    private void schedule(int upTo) {
+        BuildingType[] farm = {BuildingType.BARN, BuildingType.STABLE, BuildingType.GRANARY, BuildingType.HAY_BARN, BuildingType.CROFT, BuildingType.COOP, BuildingType.FARMHOUSE};
+        int fields = tr == Tradition.COAST && p.form == Form.PORT ? 16 : 8;
+        for (; scheduled <= upTo; scheduled++) {
+            int k = scheduled;
+            on(k, founded >= 14 ? 3 : founded >= 6 ? 4 : 6, 60, founded >= 14 ? BuildingType.CHURCH : BuildingType.CHAPEL);
+            on(k, 7, 40, BuildingType.SMITHY);
+            on(k, 6, 18, BuildingType.TAVERN);
+            on(k, 10, 32, BuildingType.BAKEHOUSE);
+            on(k, 16, 0, BuildingType.VILLAGE_HALL);
+            on(k, 9, closed ? 4 : 8, BuildingType.SHOP_HOUSE);
+            if (k >= 2 && (k - 2) % fields == 0) due.add(new Due(k, farm[((k - 2) / fields + (int) (turn[0] * farm.length)) % farm.length]));
+            on(k, 14, 36, turn[1] < 0.5 ? BuildingType.KILN : BuildingType.WOODCUTTER_YARD);
+            if (pal.cold()) on(k, 11, 30, BuildingType.SMOKEHOUSE);
+            if (turn[2] < 0.6) on(k, 9, 45, BuildingType.WINDMILL);
+            if (p.form == Form.PORT) on(k, 4, 14, BuildingType.BOAT_SHED);
+            if (p.riverSite || river != null) {
+                on(k, 1, 45, BuildingType.WATERMILL);
+                on(k, 8, 40, BuildingType.WASH_HOUSE);
+                on(k, 18, 60, BuildingType.TANNERY);
+            }
+        }
+    }
+
+    /** Asks for a building at {@code first} houses and then every {@code each}, 0 for never again. */
+    private void on(int k, int first, int each, BuildingType b) {
+        if (k == first || each > 0 && k > first && (k - first) % each == 0) due.add(new Due(k, b));
+    }
+
+    /**
+     * Chooses where a gate, gateposts or a name board will stand on each road: before the first house of the founding
+     * size. What is built further out later stands before the gate, as suburbs do.
+     */
+    private void gates() {
+        if (gated) return;
+        gated = true;
+        // the farmland of the founding size, about four fifths of the footprint; what is cleared later comes with the living village
+        long built = 0;
+        double far = 20;
+        for (byte k : l.kind) if (k != Layout.NONE) built++;
+        for (Plot q : plots) far = Math.max(far, dist(q.midX(), q.midZ()) + 12);
+        p.radius = Math.max((int) Math.round(far * 1.15), Math.min(p.radius, (int) Math.round(Math.sqrt(8.5 * built / Math.PI))));
+        for (Way w : ways) {
+            if (w.link == null) continue;
+            double first = w.r.length() - 12, bc = 1e9;
+            for (Front f : w.fronts) first = Math.min(first, f.a0);
+            for (double[] m : w.mouths) first = Math.min(first, m[0] - 4);
+            for (int i = 3; i < w.r.n - 3; i++) {
+                if (w.r.s[i] < first - 18 || w.r.s[i] > first - 3 || w.r.spanAt(i) != null) continue;
+                int x = (int) Math.floor(w.r.x[i]), z = (int) Math.floor(w.r.z[i]);
+                if (l.at(x, z) != Layout.STREET || l.owner[t.i(x, z)] != w.owner) continue;
+                double c = Math.abs(Math.sin(2 * w.r.heading(i))) * 3 + Math.abs(w.r.y[i + 2] - w.r.y[i - 2]) * 2 + (first - w.r.s[i]) * 0.05;
+                if (c < bc) {
+                    bc = c;
+                    w.gate = i;
+                }
+            }
+            w.level = bc < 2.6;
+            w.begins = w.gate < 0 ? Math.max(0, first - 4) : w.r.s[w.gate];
+            if (w.gate < 0) continue;
+            int x = (int) Math.floor(w.r.x[w.gate]), z = (int) Math.floor(w.r.z[w.gate]);
+            Direction in = Things.dir(w.r.heading(w.gate));
+            for (int k = -10; k <= 10; k++)
+                for (int d = -2; d <= 2; d++) keep(x + in.getStepX() * d + in.getClockWise().getStepX() * k, z + in.getStepZ() * d + in.getClockWise().getStepZ() * k, true);
+        }
+    }
+
+    private boolean gated;
+
+    /** Keeps a free column from being built on, or gives it back. */
+    void keep(int x, int z, boolean on) {
+        if (t.in(x, z) && (!on || l.free(x, z))) l.reserved[t.i(x, z)] = on;
+    }
+
+    int founded() {
+        return founded;
+    }
+
+    int count() {
+        int c = 0;
+        for (Plot q : plots) if (q.type.counts()) c++;
+        return c;
+    }
+
+    /** Takes the plan back to its first {@code size} houses; the ground of the later ones stays open. */
+    void cut(int size) {
+        for (int i = plots.size() - 1; i >= 0; i--) if (plots.get(i).age > size) later.add(0, plots.remove(i));
+        ways.removeIf(w -> w.age > size);
+        for (List<Way> ws : List.of(ways, lines)) for (Way w : ws) w.fronts.removeIf(f -> f.plot.age > size);
+        for (Way w : ways) w.mouths.removeIf(m -> m[2] > size);
+        for (int i = 0; i < parcel.length; i++) if (parcel[i] > plots.size()) parcel[i] = 0;
+        l.cut(size);
+        for (Plot a : plots)
+            for (int e = 0; e < 2; e++) {
+                Plot b = beside(a, e == 0 ? -1 : a.w);
+                if (b == null || !a.type.joinable || !b.type.joinable || b.facing != a.facing) continue;
+                if (e == 0) a.joinLeft = true;
+                else a.joinRight = true;
+            }
+    }
+
+    /** The building whose wall stands against column {@code lx} beside a plot. */
+    private Plot beside(Plot a, int lx) {
+        int hit = 0;
+        Plot b = null;
+        for (int lz = a.type.frontWall; lz < a.d; lz++) {
+            int x = a.wx(lx, lz), z = a.wz(lx, lz);
+            for (Plot q : plots)
+                if (q != a && q.housed(x, z)) {
+                    b = q;
+                    hit++;
+                }
+        }
+        return hit >= 4 ? b : null;
+    }
+
+    // ================================================================================================ interests
+
+    /** 1 at {@code best}, falling to 0 at {@code far} and to -1 at {@code near}: company is wanted, but not on one's doorstep. */
+    private static double company(double d, double near, double best, double far) {
+        return d < best ? Math.max(-1, 1 - 2 * (best - d) / Math.max(1, best - near)) : Math.max(0, 1 - (d - best) / (far - best));
+    }
+
+    /** How good a place is for a building, -1 where it is out of the question. */
+    private double interest(BuildingType b, double x, double z, double access, int k) {
+        int xi = (int) Math.floor(x), zi = (int) Math.floor(z);
+        if (!t.in(xi - 12, zi - 12) || !t.in(xi + 12, zi + 12) || t.wet(xi, zi)) return -1;
+        int g = t.ground(xi, zi), lo = g, hi = g, i = t.i(xi, zi);
+        for (int dz = -5; dz <= 5; dz += 5)
+            for (int dx = -5; dx <= 5; dx += 5) {
+                int c = t.ground(xi + dx, zi + dz);
+                lo = Math.min(lo, c);
+                hi = Math.max(hi, c);
+            }
+        if (hi - lo > 7) return -1;
+        // above the floods
+        if (river != null && lo < river.wl() + 2 || harbour != null && lo < harbour.waterY) return -1;
+        double bias = 0;
+        if (bank != null) {
+            if (bank[i] == 0) return -1;
+            int far = 0;
+            for (Plot q : plots) if (q.type.counts() && bankAt(q.midX(), q.midZ()) == 2) far++;
+            if (bank[i] == 2) {
+                if (farShare <= 0 || k < 6 || far >= farShare * (k + 1)) return -1;
+                bias = 1.4;
+            }
+        }
+        boolean farm = b.farm(), rim = farm || b.siting == BuildingType.Siting.EDGE || b.siting == BuildingType.Siting.EDGE_WOODLAND || b.siting == BuildingType.Siting.HIGH_EDGE;
+        double near = closed ? 6 : 9, best = farm ? 26 : closed ? 11 : p.form == Form.HAMLET ? 22 : tr == Tradition.STEPPE ? 21 : 17, soc = 0;
+        for (Plot q : plots) {
+            if (!q.type.counts()) continue;
+            double d = Math.hypot(q.midX() - x, q.midZ() - z);
+            if (d < 70) soc += company(d, near, best, 70);
+        }
+        double here = dist(x, z) / SettlementIndex.coreRadius(k + 2);
+        double centre = rim ? 1 - Math.abs(here - 0.95) * 1.6 : 1 - here, water = Math.max(0, 1 - t.waterDistance()[i] / 180.0);
+        double sum = 0.7 * Math.max(-1, Math.min(1, soc / 3)) + (p.form == Form.HAMLET ? 0.5 : founded > 24 ? 1.9 : 1.2) * Math.max(-1, centre) + 0.8 * access + 0.6 * (1 - (hi - lo) / 3.5) + 0.25 * water + bias;
+        if (b == BuildingType.WINDMILL || b == BuildingType.CHURCH || b == BuildingType.TOWER_HOUSE) sum += (b == BuildingType.WINDMILL ? 1.5 : 0.5) * commanding(xi, zi);
+        return Math.max(0.001, sum + 3);
+    }
+
+    /** Height over the ground around, -1 to 1. */
+    private double commanding(int x, int z) {
+        double sum = 0, w = 0;
+        for (int r = 16; r <= 48; r += 16)
+            for (int a = 0; a < 8; a++) {
+                double f = 16.0 / r;
+                sum += f * (t.ground(x, z) - t.ground((int) (x + Math.cos(a * Math.PI / 4) * r), (int) (z + Math.sin(a * Math.PI / 4) * r)));
+                w += f;
+            }
+        return Math.max(-1, Math.min(1, sum / w / 4));
+    }
+
+    // ================================================================================================ seeding
+
+    private double here(double x, double z, int k) {
+        return Math.min(1.2, dist(x, z) / SettlementIndex.coreRadius(Math.max(founded, k)));
+    }
+
+    /** One more dwelling. */
+    private boolean house(int k) {
+        if (!waiting.isEmpty()) {
+            Spot w = waiting.remove(0);
+            if (open(w, BuildingType.HOUSE, 0, k)) return true;
+        }
+        if (beads(k)) return true;
+        for (int round = 0; round < 3; round++) {
+            int most = 0;
+            for (Spot o : seeds(BuildingType.HOUSE, k, round)) {
+                if (most++ > 26) break;
+                double here = here(o.x, o.z, k);
+                int[] h = dwelling(here, k);
+                BuildingType b = BuildingType.values()[h[0]];
+                if (o.way == null) {
+                    if (open(o, b, h[1], k)) return true;
+                    continue;
+                }
+                if (front(o.way, o.i, o.side, b, h[1], here)) return true;
+                if (front(o.way, o.i, o.side, closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE, 0, here)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** A public building, workshop or farm building. */
+    private boolean special(BuildingType b, int k) {
+        switch (b) {
+            case BOAT_SHED -> {
+                return harbour != null && boatShed();
+            }
+            case WATERMILL, WASH_HOUSE, TANNERY -> {
+                return bankPlot(b);
+            }
+            default -> {
+            }
+        }
+        int v = switch (b) {
+            case CHURCH -> founded >= 32 ? 1 : 0;
+            case TAVERN -> founded >= 24 ? 1 : 0;
+            default -> (int) (rand() * b.variants());
+        };
+        for (int round = 0; round < 3; round++) {
+            int most = 0;
+            for (Spot o : seeds(b, k, round)) {
+                if (o.way == null || most++ > 24) continue;
+                double here = here(o.x, o.z, k);
+                if (front(o.way, o.i, o.side, b, v, here) || v > 0 && front(o.way, o.i, o.side, b, 0, here)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a kind of building may face a way there. */
+    private boolean suits(BuildingType b, Way w, double here, int round) {
+        boolean main = w.rank <= 0;
+        return switch (b.siting) {
+            case CENTRE, SQUARE -> hasSquare() && round < 2 ? w.rank == -1 : here < 0.7 && main;
+            case MAIN_STREET -> main && here < (round < 1 ? 0.8 : 1.2);
+            case NEAR_CENTRE -> b.dwelling() || here < 0.7;
+            case EDGE, EDGE_WOODLAND, HIGH_EDGE, SLOPE -> here > (round < 1 ? 0.55 : 0.4) && w.street();
+            default -> true;
+        };
+    }
+
+    /** Draws places, along the streets and on open ground, the best first. */
+    private List<Spot> seeds(BuildingType b, int k, int round) {
+        List<Spot> out = new ArrayList<>();
+        double R = SettlementIndex.coreRadius(k + 2) * (p.form == Form.STREET ? 1.35 : p.form == Form.HAMLET ? 1.15 : 1) * (1 + 0.35 * round) + 6;
+        double open = !b.dwelling() || p.form == Form.PLANNED ? 0 : switch (p.form) {
+            case STREET -> 0.06;
+            case GREEN -> 0.15;
+            case HAMLET -> 0.25;
+            default -> founded > 24 ? 0.5 : 0.35;   // a town fills the land between its roads
+        };
+        if (count() < 4) open = 0;
+        List<Way> all = new ArrayList<>(lines);
+        all.addAll(ways);
+        double sum = 0;
+        double[] w = new double[all.size()];
+        for (int q = 0; q < w.length; q++) {
+            Way a = all.get(q);
+            int in = 0;
+            for (int i = 0; i < a.r.n; i += 4) if (dist(a.r.x[i], a.r.z[i]) < R) in++;
+            sum += w[q] = in * (a.street() ? 1 : 2);
+        }
+        int n = draws * (1 + round) + 6;
+        for (int d = 0; d < n; d++) {
+            if (rand() < open) {
+                double a = rand() * 2 * Math.PI, r = R * Math.sqrt(rand()), x = p.centreX + Math.cos(a) * r, z = p.centreZ + Math.sin(a) * r;
+                if (!roomy(x, z, 8)) continue;
+                double to = toStreet(x, z);
+                if (to < (closed ? 26 : 21) || to > 58) continue;   // nearer it would stand in somebody's garden
+                double v = interest(b, x, z, 0.55 - (to - 24) / 45, k);
+                if (v > 0) out.add(new Spot(v, null, 0, 0, x, z));
+                continue;
+            }
+            double u = rand() * sum;
+            int q = 0;
+            while (q < w.length - 1 && (u -= w[q]) > 0) q++;
+            Way a = all.get(q);
+            int i = (int) (rand() * a.r.n), side = a.only != 0 ? a.only : rand() < 0.5 ? -1 : 1;
+            if (a.r.spanAt(i) != null || a.link != null && a.r.s[i] < 10) continue;
+            double h = a.r.heading(i), off = a.r.halfAt(i) + 8, x = a.r.x[i] - Math.sin(h) * side * off, z = a.r.z[i] + Math.cos(h) * side * off;
+            if (dist(x, z) > R || !suits(b, a, here(x, z, k), round) || !l.free((int) Math.floor(x), (int) Math.floor(z))) continue;
+            double v = interest(b, x, z, a.rank < 0 ? 1.3 : a.rank == 0 ? 1 : 0.8, k);
+            if (v > 0) out.add(new Spot(v, a, i, side, x, z));
+        }
+        out.sort(Comparator.comparingDouble(o -> -o.score));
+        return out;
+    }
+
+    private boolean roomy(double x, double z, int r) {
+        int xi = (int) Math.floor(x), zi = (int) Math.floor(z);
+        for (int dz = -r; dz <= r; dz += 4) for (int dx = -r; dx <= r; dx += 4) if (!l.free(xi + dx, zi + dz)) return false;
+        return true;
+    }
+
+    private double toStreet(double x, double z) {
+        double d = 999;
+        for (Way w : ways) for (int i = 0; i < w.r.n; i += 2) d = Math.min(d, Math.hypot(w.r.x[i] - x, w.r.z[i] - z));
+        if (hasSquare()) d = Math.min(d, Math.max(Math.abs(x - midX()) - qw / 2.0, Math.abs(z - midZ()) - qh / 2.0));
+        return d;
+    }
+
+    // ================================================================================================ lanes
+
+    /** A house in the open: first the lane that leads there, then the house at its end. */
+    private boolean open(Spot o, BuildingType b, int v, int k) {
+        if (!roomy(o.x, o.z, 4)) return false;
+        Spot twin = founded > 30 && waiting.isEmpty() ? twin(o, k) : null;
+        double[] fork = twin == null ? null : fork(o, twin);
+        Way stem = null, lane;
+        if (fork == null) lane = reach(o.x, o.z, Double.NaN);
+        else {
+            stem = reach(fork[0], fork[1], fork[2]);
+            if (stem == null) return false;
+            stem.joined = true;
+            lane = branch(stem, stem.r.n - 1, o.x, o.z, Double.NaN, true, Math.atan2(o.z - fork[1], o.x - fork[0]));
+        }
+        double here = here(o.x, o.z, k);
+        if (lane == null || !atEnd(lane, b, v, here) && !atEnd(lane, closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE, 0, here)) {
+            if (lane != null) undo(lane);
+            if (stem != null) undo(stem);
+            return false;
+        }
+        if (stem != null) waiting.add(twin);
+        else if (!lane.joined) carryOn(lane);
+        return true;
+    }
+
+    /** Another promising seed so near that both would start from the same point of the network. */
+    private Spot twin(Spot o, int k) {
+        double[] m = nearest(o.x, o.z);
+        if (m == null) return null;
+        for (int q = 0; q < 24; q++) {
+            double a = rand() * 2 * Math.PI, r = 18 + rand() * 24, x = o.x + Math.cos(a) * r, z = o.z + Math.sin(a) * r;
+            if (!roomy(x, z, 8) || toStreet(x, z) < 22 || interest(BuildingType.HOUSE, x, z, 0.3, k) < 0) continue;
+            double[] e = nearest(x, z);
+            if (e != null && Math.hypot(e[0] - m[0], e[1] - m[1]) < 14) return new Spot(0, null, 0, 0, x, z);
+        }
+        return null;
+    }
+
+    private double[] nearest(double x, double z) {
+        double bd = 70;
+        double[] b = null;
+        for (Way w : ways)
+            for (int i = 2; i < w.r.n - 2; i += 2) {
+                double d = Math.hypot(w.r.x[i] - x, w.r.z[i] - z);
+                if (d < bd && w.r.spanAt(i) == null) {
+                    bd = d;
+                    b = new double[]{w.r.x[i], w.r.z[i]};
+                }
+            }
+        return b;
+    }
+
+    /**
+     * Where the common lane of two seeds forks: from the nearest point of the network it goes on along the sum of the unit
+     * vectors to both, which bends it until it meets the line between them at a right angle. {x, z, heading there}.
+     */
+    private double[] fork(Spot a, Spot b) {
+        double[] m = nearest((a.x + b.x) / 2, (a.z + b.z) / 2);
+        if (m == null) return null;
+        double x = m[0], z = m[1], h = 0;
+        for (int q = 0; q < 90; q++) {
+            double ax = a.x - x, az = a.z - z, bx = b.x - x, bz = b.z - z, la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+            if (la < 9 || lb < 9) return null;
+            double ux = ax / la + bx / lb, uz = az / la + bz / lb, u = Math.hypot(ux, uz);
+            if (u < 0.35) return Math.hypot(x - m[0], z - m[1]) < 14 || !roomy(x, z, 4) ? null : new double[]{x, z, h};
+            h = Math.atan2(uz, ux);
+            x += ux / u;
+            z += uz / u;
+        }
+        return null;
+    }
+
+    /** A lane from the streets to a point: from the nearest place where one can branch off, or on from the end of a street. */
+    private Way reach(double x, double z, double arrive) {
+        List<double[]> from = new ArrayList<>();   // cost, way, sample
+        for (int w = 0; w < ways.size(); w++) {
+            Route r = ways.get(w).r;
+            for (int i = 0; i < r.n; i += 2) {
+                double d = Math.hypot(r.x[i] - x, r.z[i] - z);
+                if (d < 64 && d > 8) from.add(new double[]{d + 0.7 * Math.abs(r.y[i] - t.ground((int) x, (int) z)) + 3 * ways.get(w).rank, w, i});
+            }
+        }
+        from.sort(Comparator.comparingDouble(c -> c[0]));
+        List<double[]> seen = new ArrayList<>();
+        for (double[] c : from) {
+            Way w = ways.get((int) c[1]);
+            int i = (int) c[2];
+            boolean again = false;
+            for (double[] q : seen) if (Math.hypot(q[0] - w.r.x[i], q[1] - w.r.z[i]) < 7) again = true;
+            if (again) continue;
+            if (seen.size() > 5) break;
+            boolean end = !w.joined && i >= w.r.n - 4 && w.link == null;
+            if (end) i = w.r.n - 1;
+            if (!end && (i < 4 || i > w.r.n - 5 || w.r.spanAt(i) != null || w.link != null && w.r.s[i] < 14)) continue;
+            seen.add(new double[]{w.r.x[i], w.r.z[i]});
+            double h = w.r.heading(i);
+            if (!end) h += Math.sin(Math.atan2(z - w.r.z[i], x - w.r.x[i]) - h) > 0 ? Math.PI / 2 : -Math.PI / 2;
+            Way lane = branch(w, i, x, z, arrive, end, h);
+            if (lane != null) return lane;
+        }
+        return null;
+    }
+
+    /** A lane that leaves a way at sample {@code i} in heading {@code h}; {@code end}: it goes on from the way's end. */
+    private Way branch(Way w, int i, double x, double z, double arrive, boolean end, double h) {
+        double sx = w.r.x[i], sz = w.r.z[i], half = w.r.halfAt(i), at = w.r.s[i], side = Math.sin(h - w.r.heading(i)) > 0 ? 1 : -1;
+        if (!end) for (double[] m : w.mouths) if (Math.abs(m[0] - at) < (m[1] == side ? 12 : 7)) return null;
+        for (double k = half + 1.5; k < half + 7; k++)
+            for (int e = -1; e <= 1; e++) if (!l.free((int) Math.floor(sx + Math.cos(h) * k - Math.sin(h) * e), (int) Math.floor(sz + Math.sin(h) * k + Math.cos(h) * e))) return null;
+        Route f = find(laneParams(), sx, sz, h, x, z, arrive);
+        if (f == null || f.length() < 10 || f.length() > 1.6 * Math.hypot(x - sx, z - sz) + 8) return null;
+        for (int q = 0; q < f.n; q++) if (f.s[q] > half + 3 && l.walkable((int) Math.floor(f.x[q]), (int) Math.floor(f.z[q]))) return null;
+        Way lane = lay(end && w.rank > 0 ? w.rank : Math.min(2, w.rank + 1), f, levelAt(sx, sz), Double.NaN, false, 0, null, RoadNetwork.PATH);
+        lane.from = w;
+        lane.onward = end && !w.joined;
+        if (end) w.joined = true;
+        else w.mouths.add(new double[]{at, side, l.now});
+        return lane;
+    }
+
+    private void undo(Way w) {
+        ways.remove(w);
+        for (int i = 0; i < l.kind.length; i++) if (l.owner[i] == w.owner && l.kind[i] == Layout.STREET) l.clear(i);
+        if (w.from == null) return;
+        w.from.mouths.removeIf(m -> m[2] == l.now);
+        if (w.onward) w.from.joined = false;
+    }
+
+    /**
+     * Carries a new lane on to other streets, where that saves a long way round: to the nearest one ahead within a cone, in
+     * bigger places to those that have no other street between them and the lane's end.
+     */
+    private void carryOn(Way w) {
+        int e = w.r.n - 1;
+        double x = w.r.x[e], z = w.r.z[e], h = w.r.heading(e);
+        List<double[]> to = new ArrayList<>();   // distance, x, z
+        for (Way o : ways) {
+            if (o == w) continue;
+            for (int i = o.link == null ? 2 : 14; i < o.r.n - 2; i += 3) {
+                double dx = o.r.x[i] - x, dz = o.r.z[i] - z, d = Math.hypot(dx, dz);
+                if (d < 12 || d > 52 || o.r.spanAt(i) != null) continue;
+                if (founded <= 30 && Math.abs(Math.IEEEremainder(Math.atan2(dz, dx) - h, 2 * Math.PI)) > 0.95) continue;
+                to.add(new double[]{d, o.r.x[i], o.r.z[i]});
+            }
+        }
+        to.sort(Comparator.comparingDouble(c -> c[0]));
+        int links = 0, most = founded > 30 ? 2 : 1;
+        for (int q = 0; q < to.size() && links < most; q++) {
+            double[] c = to.get(q);
+            boolean between = false;
+            for (int u = 0; u < q && !between; u++) between = Math.hypot(to.get(u)[1] - c[1], to.get(u)[2] - c[2]) < c[0];
+            if (between) continue;
+            links++;
+            if (rand() > linked || walk(x, z, c[1], c[2], 2.4 * c[0])) continue;
+            Route.Params r = laneParams();
+            r.grade = 0.22;
+            Route f = find(r, x, z, founded <= 30 ? h : Double.NaN, c[1], c[2], Double.NaN);
+            if (f == null || f.length() > 1.6 * c[0] + 8) continue;
+            // not along the lane that is there already
+            int close = 0;
+            for (int i = 8; i < f.n - 6; i += 2) for (int j = 0; j < w.r.n - 8; j += 2) if (Math.hypot(f.x[i] - w.r.x[j], f.z[i] - w.r.z[j]) < 12) close++;
+            if (close > 3) continue;
+            Way on = lay(Math.min(2, w.rank + (rand() < 0.5 ? 0 : 1)), f, w.r.y[e], Double.NaN, true, 5, null, RoadNetwork.PATH);
+            if (on == null) continue;
+            on.joined = true;
+            w.joined = true;
+        }
+    }
+
+    /** Whether the streets already lead from one point to another within {@code most} blocks. */
+    private boolean walk(double x0, double z0, double x1, double z1, double most) {
+        int a = t.near((int) Math.floor(x0), (int) Math.floor(z0)), b = t.near((int) Math.floor(x1), (int) Math.floor(z1)), W = t.w;
+        int[] d = new int[l.kind.length];
+        ArrayDeque<Integer> q = new ArrayDeque<>();
+        q.add(a);
+        d[a] = 1;
+        while (!q.isEmpty()) {
+            int i = q.poll();
+            if (i == b) return true;
+            if (d[i] > most * 1.15) return false;
+            int cx = i % W, cz = i / W;
+            for (int e = 0; e < 4; e++) {
+                int nx = cx + (e == 0 ? 1 : e == 1 ? -1 : 0), nz = cz + (e == 2 ? 1 : e == 3 ? -1 : 0), j = nz * W + nx;
+                if (nx < 0 || nz < 0 || nx >= W || nz >= t.h || d[j] != 0 || !Layout.walk(l.kind[j])) continue;
+                d[j] = d[i] + 1;
+                q.add(j);
+            }
+        }
+        return false;
+    }
+
+    // ================================================================================================ houses round open ground
+
+    /** A house without a street: the open ground before its door joins other open ground along at least three columns, never by a corner only. */
+    private boolean beads(int k) {
+        if (k < 2 || p.form != Form.HAMLET && (p.form != Form.HILL || founded > 16) || rand() > (p.form == Form.HAMLET ? 0.5 : 0.35)) return false;
+        int[] h = dwelling(0.8, k);
+        BuildingType b = BuildingType.values()[h[0]];
+        double R = SettlementIndex.coreRadius(k + 2), bs = 0;
+        Plot best = null;
+        int deep = 0;
+        for (int q = 0; q < 6 * draws; q++) {
+            double a = rand() * 2 * Math.PI, r = R * Math.sqrt(rand());
+            int hx = (int) Math.floor(p.centreX + Math.cos(a) * r), hz = (int) Math.floor(p.centreZ + Math.sin(a) * r);
+            Direction d = Direction.from2DDataValue((int) (rand() * 4)), f = Direction.from2DDataValue((int) (rand() * 4));
+            for (int e = 0; e < 14 && !l.walkable(hx, hz); e++) {
+                hx -= d.getStepX();
+                hz -= d.getStepZ();
+            }
+            if (f == d || !l.walkable(hx, hz) || l.at(hx, hz) == Layout.BRIDGE || !l.free(hx + d.getStepX(), hz + d.getStepZ())) continue;
+            int cd = 3 + (int) (rand() * 3);
+            Plot c = Plot.of(b, h[1], f, (l.lv[t.i(hx, hz)] + 1) >> 1);
+            c.gy += (int) Math.round(Math.max(-1, Math.min(1, t.ground(hx + d.getStepX() * 7, hz + d.getStepZ() * 7) - c.gy)));
+            // the column beyond the open ground there becomes one of this one's: of its outer row, or of one of its ends
+            boolean ahead = f == d.getOpposite();
+            int lz = ahead ? -cd : -1 - (int) (rand() * cd), lx = ahead ? (int) (rand() * c.w) : 0;
+            if (!ahead && (c.wx(1, 0) - c.wx(0, 0)) * d.getStepX() + (c.wz(1, 0) - c.wz(0, 0)) * d.getStepZ() < 0) lx = c.w - 1;
+            c.minX += hx + d.getStepX() - c.wx(lx, lz);
+            c.minZ += hz + d.getStepZ() - c.wz(lx, lz);
+            if (!buildable(c)) continue;
+            int touch = 0;
+            boolean ok = true;
+            for (int z = -cd; z < 0 && ok; z++)
+                for (int x = 0; x < c.w && ok; x++) {
+                    int wx = c.wx(x, z), wz = c.wz(x, z);
+                    ok = l.free(wx, wz) && Math.abs(t.ground(wx, wz) - c.gy) <= 2;
+                    if (z > -cd && x > 0 && x < c.w - 1) continue;
+                    for (Direction n : Direction.Plane.HORIZONTAL) if (l.walkable(wx + n.getStepX(), wz + n.getStepZ())) touch++;
+                }
+            if (!ok || touch < 3) continue;
+            double v = interest(b, c.midX(), c.midZ(), 0.8, k);
+            if (v > bs) {
+                bs = v;
+                best = c;
+                deep = cd;
+            }
+        }
+        if (best == null) return false;
+        int id = add(best);
+        garden(best, id, 0.8);
+        for (int z = -deep; z < 0; z++)
+            for (int x = 0; x < best.w; x++) {
+                int wx = best.wx(x, z), wz = best.wz(x, z);
+                l.claim(wx, wz, Layout.KERB, 2 * best.gy, 2000 + id);
+                if (paved) l.surface(wx, wz, SettlementIndex.unit(SettlementIndex.mix(best.seed, wx, wz)) < 0.7 ? stones.sett() : stones.other(), stones.settSlab(), Things.s(Blocks.DIRT));
+                else l.surface(wx, wz, Layout.noise(wx, wz, 5, s.seed()) < 0.55 ? Things.s(Blocks.DIRT_PATH) : Things.s(Blocks.COARSE_DIRT), null, Things.s(Blocks.DIRT));
+            }
+        return true;
+    }
+
+    // ================================================================================================ plots
+
+    /** A building at a sample of a way: against the next front, or by itself. */
+    private boolean front(Way w, int i, int side, BuildingType b, int v, double here) {
+        double at = w.r.s[i];
+        Front before = null, after = null;
+        for (Front f : w.fronts) {
+            if (f.side != side) continue;
+            if (at > f.a0 && at < f.a1) return false;
+            if (f.a1 <= at && (before == null || f.a1 > before.a1)) before = f;
+            if (f.a0 >= at && (after == null || f.a0 < after.a0)) after = f;
+        }
+        double db = before == null ? 999 : at - before.a1, da = after == null ? 999 : after.a0 - at, row = row(here);
+        int set = setback(b, here);
+        for (int e = 0; e < 2; e++) {
+            boolean back = (db <= da) == (e == 0);
+            Front f = back ? before : after;
+            if (f == null || (back ? db : da) > 16) continue;
+            boolean could = b.joinable && f.plot.type.joinable, join = could && rand() < row;
+            Cursor c = new Cursor(w, side, back ? 1 : -1, w.r.nearestArc(back ? f.a1 : f.a0), f);
+            int gap = join ? 0 : gap(b, v, here);
+            if (plot(c, b, v, gap, join ? Math.min(set, 1) : set)) return true;
+            if (!join && plot(c, b, v, gap + 3, set)) return true;
+            if (!join && could && closed && plot(c, b, v, 0, 0)) return true;
+        }
+        if (Math.min(da, db) < b.width(v) / 2.0) return false;
+        int start = w.r.nearestArc(at - b.width(v) / 2.0);
+        for (int e : new int[]{0, 3, -3, 6, -6}) if (plot(new Cursor(w, side, 1, Math.max(0, Math.min(w.r.n - 1, start + e)), null), b, v, 0, set)) return true;
+        return false;
+    }
+
+    /** Chance that a house joins its neighbour. */
+    private double row(double here) {
+        return p.form == Form.HAMLET ? 0.15 : closed ? 1.2 - here : tr == Tradition.STEPPE || tr == Tradition.BOREAL ? 0.25 - 0.3 * here : 0.35 - 0.4 * here;
+    }
+
+    /**
+     * Columns between two houses that do not touch. In the towns the frontages come out in quarters of one measure of
+     * 8.5 blocks, as the frontages of old burgage plots do (Conzen 1960 found 28 to 32 feet and its fractions in Alnwick).
+     */
+    private int gap(BuildingType b, int v, double here) {
+        if (closed || p.form == Form.PLANNED) {
+            double q = 8.5 / 4;
+            int w = b.width(v), g = (int) Math.round(Math.ceil((w + 2) / q) * q) - w;
+            return here > 0.55 ? g + (int) Math.round(q * (1 + (int) (rand() * 2))) : g;
+        }
+        return 4 + (int) (rand() * (5 + 7 * here));
+    }
+
+    private int setback(BuildingType b, double here) {
+        if (closed && here < 0.7 || b == BuildingType.SHOP_HOUSE || b == BuildingType.COURTYARD_HOUSE) return 0;
+        if (b.farm() || !b.dwelling()) return 1;
+        return (tr == Tradition.STEPPE ? 3 : 1) + (int) (rand() * 3);
+    }
+
+    /** A building at the end of a lane: across its end, or along one side. */
+    private boolean atEnd(Way w, BuildingType b, int v, double here) {
+        int e = w.r.n - 1, side = rand() < 0.5 ? -1 : 1;
+        if (rand() < 0.3 && across(w, b, v)) return true;
+        for (int back = 0; back < 15; back += 2)
+            for (int q = 0; q < 2; q++) if (plot(new Cursor(w, q == 0 ? side : -side, -1, Math.max(0, e - back), null), b, v, 0, setback(b, here))) return true;
+        return false;
+    }
+
+    /** A building across the end of a lane, which stops at its door. */
+    private boolean across(Way w, BuildingType b, int v) {
+        int e = w.r.n - 1;
+        Direction d = Things.dir(w.r.heading(e));
+        int x = (int) Math.floor(w.r.x[e]), z = (int) Math.floor(w.r.z[e]);
+        while (l.at(x, z) == Layout.STREET) {
+            x += d.getStepX();
+            z += d.getStepZ();
+        }
+        Plot q = Plot.of(b, v, d.getOpposite(), (int) Math.round(w.r.y[e]));
+        q.minX = x - q.wx(q.w / 2, 0);
+        q.minZ = z - q.wz(q.w / 2, 0);
+        if (!buildable(q)) return false;
+        garden(q, add(q), 0.8);
+        w.joined = true;
+        return true;
+    }
+
+    /** Whether a building can stand there: free ground near its floor, and to every other building either a party wall or room to pass. */
+    private boolean buildable(Plot q) {
+        for (int lz = 0; lz < q.d; lz++)
+            for (int lx = 0; lx < q.w; lx++) {
+                int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                if (!l.free(x, z) || Math.abs(t.ground(x, z) - q.gy) > 6) return false;
+            }
+        for (int e = 0; e < 2; e++) {
+            int touch = 0, tight = 0;
+            for (int lz = 0; lz < q.d; lz++) {
+                Plot n = plotAt(q.wx(e == 0 ? -1 : q.w, lz), q.wz(e == 0 ? -1 : q.w, lz));
+                if (n != null) {
+                    if (!n.type.joinable || !q.type.joinable || n.facing != q.facing) return false;
+                    touch++;
+                } else if (plotAt(q.wx(e == 0 ? -2 : q.w + 1, lz), q.wz(e == 0 ? -2 : q.w + 1, lz)) != null) tight++;
+            }
+            if (touch > 0 ? touch < 4 : tight > 0) return false;
+        }
+        for (int lx = 0; lx < q.w; lx++)
+            for (int k = 0; k < 2; k++) if (l.at(q.wx(lx, q.d + k), q.wz(lx, q.d + k)) == Layout.PLOT || l.at(q.wx(lx, -1 - k), q.wz(lx, -1 - k)) == Layout.PLOT) return false;
+        return true;
+    }
+
+    private Plot plotAt(int x, int z) {
+        if (l.at(x, z) != Layout.PLOT) return null;
+        int id = l.owner[t.i(x, z)] - 1000;
+        return id >= 0 && id < plots.size() ? plots.get(id) : null;
+    }
+
+    /** One plot at the cursor, {@code gap} columns after the last one and {@code set} rows behind the street's edge. */
+    private boolean plot(Cursor c, BuildingType b, int v, int gap, int set) {
+        Route r = c.way.r;
+        Direction forward = Things.dir(r.heading(c.i)), out = c.side > 0 ? forward.getClockWise() : forward.getCounterClockWise(), tv = c.step > 0 ? forward : forward.getOpposite();
+        boolean ax = tv.getAxis() == Direction.Axis.X, cont = c.last != null && c.last.dir == forward;
+        int sg = tv.getAxisDirection().getStep(), os = out.getAxisDirection().getStep(), w = b.width(v), d = b.depth(v);
+        int p0 = (!cont ? (int) Math.floor(ax ? r.x[c.i] : r.z[c.i]) : c.step > 0 ? c.last.after : c.last.before) + sg * gap;
+        // the street's edge before each column of the front
+        int j = c.i, lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE, j0 = -1;
+        while (j - c.step >= 0 && j - c.step < r.n && ((int) Math.floor(ax ? r.x[j] : r.z[j]) - p0) * sg > 0) j -= c.step;
+        int[] edge = new int[w], lev = new int[w];
+        for (int k = 0; k < w; k++) {
+            int q = p0 + sg * k;
+            while (j >= 0 && j < r.n && (q - (int) Math.floor(ax ? r.x[j] : r.z[j])) * sg > 0) j += c.step;
+            if (j < 0 || j >= r.n || Math.abs((int) Math.floor(ax ? r.x[j] : r.z[j]) - q) > 1) return false;   // the street ends or turns away
+            if (j0 < 0) j0 = j;
+            int e = (int) Math.floor(ax ? r.z[j] : r.x[j]), m = 0;
+            while (m < 9 && l.walkable(ax ? q : e, ax ? e : q)) {
+                e += os;
+                m++;
+            }
+            if (m == 0 || m == 9) return false;
+            edge[k] = e;
+            lev[k] = l.lv[t.near(ax ? q : e - os, ax ? e - os : q)];
+            lo = Math.min(lo, e * os);
+            hi = Math.max(hi, e * os);
+        }
+        if (hi - lo > 7) return false;
+        int front = (hi + set) * os;
+        if (cont && gap == 0 && Math.abs(front - c.last.line) == 1 && c.last.line * os >= hi) front = c.last.line;   // not a step of one block between two houses
+        // the floor stands at the street's level before the door
+        int lv = Integer.MIN_VALUE;
+        for (int k = w / 3; k < w - w / 3; k++) lv = Math.max(lv, lev[k]);
+        Plot q = Plot.of(b, v, out.getOpposite(), (lv + 1) >> 1);
+        int pa = Math.min(p0, p0 + sg * (w - 1)), fa = os > 0 ? front : front - d + 1;
+        q.minX = ax ? pa : fa;
+        q.minZ = ax ? fa : pa;
+        if (!buildable(q)) return false;
+        for (int k = 0; k < w; k++)
+            for (int e = edge[k]; (front - e) * os > 0; e += os) if (!l.free(ax ? p0 + sg * k : e, ax ? e : p0 + sg * k)) return false;
+        int id = add(q);
+        double here = dist(q.minX, q.minZ) / SettlementIndex.coreRadius(founded);
+        garden(q, id, here);
+        forecourt(c.way, q, id, edge, lev, front, p0, sg, os, ax, paved && (here < 0.75 || set == 0));
+        double a0 = r.s[j0], a1 = r.s[j];
+        int past = p0 + sg * w, prior = p0 - sg;
+        c.way.fronts.add(new Front(q, Math.min(a0, a1), Math.max(a0, a1), c.side, forward, c.step > 0 ? past : prior, c.step > 0 ? prior : past, front));
+        return true;
+    }
+
+    /** A building standing alone at a sample of a way. */
+    boolean plot(Way w, int i, int side, BuildingType b, int set) {
+        return plot(new Cursor(w, side, 1, i, null), b, 0, 0, set);
+    }
+
+    /** Enters a plot in the layout. */
+    int add(Plot q) {
+        q.seed = SettlementIndex.mix(s.seed(), q.minX, q.minZ);
+        q.age = l.now;
+        int id = plots.size();
+        plots.add(q);
+        for (int lz = 0; lz < q.d; lz++)
+            for (int lx = 0; lx < q.w; lx++) l.claim(q.wx(lx, lz), q.wz(lx, lz), Layout.PLOT, 2 * q.gy, 1000 + id);
+        return id;
+    }
+
+    /** Lines just inside the square along its sides, clockwise: outside is to the left. */
+    private void squareSides() {
+        double[][] c = {{qx0 + skew[7], qz0 + skew[0]}, {qx0 + qw - skew[2], qz0 + skew[1]}, {qx0 + qw - skew[3], qz0 + qh - skew[4]}, {qx0 + skew[6], qz0 + qh - skew[5]}};
+        for (int d = 0; d < 4; d++) {
+            double[] a = c[d], b = c[(d + 1) & 3];
+            double len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len;
+            Route r = Route.through(t, laneParams(), new double[]{a[0] + 0.5 * ux - 1.5 * uz, a[1] + 0.5 * uz + 1.5 * ux}, new double[]{b[0] - 0.5 * ux - 1.5 * uz, b[1] - 0.5 * uz + 1.5 * ux});
+            Arrays.fill(r.y, qy);
+            lines.add(new Way(-1, 0, r, null, -1));
+        }
+    }
+
+    /** Lines along the back of a quay, the land to their right. */
+    private void quaySide(Quay q) {
+        for (int a = q.a0; a <= q.a1; a++) {
+            if (!q.at(a)) continue;
+            int e = a;
+            while (q.at(e + 1) && q.frontAt(e + 1) == q.frontAt(a)) e++;
+            if (e - a >= 6) {
+                int f = q.frontAt(a) - q.deep + 2;
+                Route r = Route.through(t, laneParams(), new double[]{q.px(a, f) + 0.5, q.pz(a, f) + 0.5}, new double[]{q.px(e, f) + 0.5, q.pz(e, f) + 0.5});
+                Arrays.fill(r.y, q.y);
+                lines.add(new Way(-2, 0, r, null, 1));
+            }
+            a = e;
+        }
+    }
+
+    /** The strip between the street and a front: flagstones, or grass with a path to the door. */
+    private void forecourt(Way w, Plot q, int id, int[] edge, int[] lev, int front, int p0, int sg, int os, boolean ax, boolean stone) {
+        for (int k = 0; k < q.w; k++)
+            for (int e = edge[k]; (front - e) * os > 0; e += os) {
+                int pc = p0 + sg * k, x = ax ? pc : e, z = ax ? e : pc;
+                if (l.at(x, z) != Layout.NONE) continue;
+                if (stone || Math.abs(k - (q.w - 1) / 2.0) <= 1.2) {
+                    l.claim(x, z, Layout.KERB, lev[k], w.owner);
+                    if (paved) l.surface(x, z, stones.flag(), stones.flagSlab(), Things.s(Blocks.DIRT));
+                    else l.surface(x, z, Things.s(Blocks.DIRT_PATH), null, Things.s(Blocks.DIRT));
+                    if ((front - edge[k]) * os > 2) parcel[t.i(x, z)] = (short) (id + 1);
+                } else {
+                    if ((front - edge[k]) * os > 2) parcel[t.i(x, z)] = (short) (id + 1);
+                    l.claim(x, z, Layout.YARD, 2 * (lev[k] >> 1), 1000 + id);
+                    l.surface(x, z, Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
+                }
+            }
+    }
+
+    /** Gives a plot as many rows of garden as there is room for. */
+    private void garden(Plot q, int id, double here) {
+        int want = Math.min(q.type.gardenMax, closed && here < 0.5 ? 4 + (int) (rand() * 5) : 6 + (int) (rand() * 8)), g = 0;
+        Direction back = q.facing.getOpposite();
+        rows:
+        for (; g < want; g++)
+            for (int lx = 0; lx < q.w; lx++) {
+                int x = q.wx(lx, q.d - 1) + back.getStepX() * (g + 1), z = q.wz(lx, q.d - 1) + back.getStepZ() * (g + 1);
+                if (!l.free(x, z) || Math.abs(t.ground(x, z) - q.gy) > 5) break rows;
+            }
+        if (g < 3) return;
+        for (int k = 1; k <= g; k++)
+            for (int lx = 0; lx < q.w; lx++) {
+                int x = q.wx(lx, q.d - 1) + back.getStepX() * k, z = q.wz(lx, q.d - 1) + back.getStepZ() * k;
+                l.claim(x, z, Layout.GARDEN, 2 * t.ground(x, z), 1000 + id);
+            }
+        if (q.facing == Direction.SOUTH) q.minZ -= g;
+        if (q.facing == Direction.EAST) q.minX -= g;
+        q.garden = g;
+    }
+
+    /** A dwelling for this distance from the centre: {type, variant}. */
+    private int[] dwelling(double here, int k) {
+        double u = rand(), q = rand();
+        BuildingType b = switch (tr) {
+            case COAST -> here < 0.5 ? (u < 0.6 ? BuildingType.ROW_HOUSE : u < 0.75 ? BuildingType.HOUSE : u < 0.87 && founded > 14 ? BuildingType.HOUSE_TALL : BuildingType.ROW_HOUSE)
+                    : here < 0.8 ? (u < 0.4 ? BuildingType.HOUSE : u < 0.6 ? BuildingType.COURTYARD_HOUSE : u < 0.85 ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE)
+                    : u < 0.5 ? BuildingType.HOUSE : u < 0.85 ? BuildingType.COTTAGE : BuildingType.CROFT;
+            case INLAND -> here < 0.5 ? (u < 0.42 ? BuildingType.ROW_HOUSE : u < 0.62 ? BuildingType.HOUSE : u < 0.82 && founded > 12 ? BuildingType.HOUSE_TALL : BuildingType.COURTYARD_HOUSE)
+                    : here < 0.8 ? (u < 0.45 ? BuildingType.HOUSE : u < 0.75 ? BuildingType.COURTYARD_HOUSE : BuildingType.ROW_HOUSE)
+                    : u < 0.55 ? BuildingType.HOUSE : u < 0.8 ? BuildingType.COTTAGE : BuildingType.CROFT;
+            case DESERT, SAVANNA -> here < 0.6 ? (u < 0.45 ? BuildingType.COURTYARD_HOUSE : u < 0.75 && tr == Tradition.DESERT ? BuildingType.ROW_HOUSE : BuildingType.HOUSE)
+                    : u < 0.5 ? BuildingType.HOUSE : u < 0.75 ? BuildingType.COURTYARD_HOUSE : BuildingType.COTTAGE;
+            case HIGHLAND -> u < 0.14 && k >= 3 ? BuildingType.TOWER_HOUSE : u < 0.62 ? BuildingType.HOUSE : u < 0.75 && here < 0.4 ? BuildingType.HOUSE_TALL : BuildingType.COTTAGE;
+            case STEPPE -> u < 0.55 ? BuildingType.HOUSE : u < 0.8 ? BuildingType.COTTAGE : here > 0.5 ? BuildingType.CROFT : BuildingType.HOUSE;
+            default -> here < 0.35 && u < 0.2 && founded > 14 ? BuildingType.HOUSE_TALL : u < 0.62 ? BuildingType.HOUSE : u < 0.9 ? BuildingType.COTTAGE : BuildingType.CROFT;
+        };
+        int v = switch (b) {
+            case HOUSE -> q < 0.4 ? 0 : q < 0.75 ? 1 : q < 0.93 || wealth < 0.4 ? 2 : 3;
+            case ROW_HOUSE -> q < 0.45 ? 0 : q < 0.8 ? 1 : 2;
+            case COURTYARD_HOUSE, HOUSE_TALL -> q < 0.7 - 0.3 * wealth ? 0 : 1;
+            default -> (int) (q * b.variants());
+        };
+        return new int[]{b.ordinal(), v};
+    }
+
+    // ================================================================================================ parcels
+
+    /**
+     * The parcel of a new building: from its share of the street it spreads backwards over free ground, as far as its fund
+     * lasts. Distance is measured along the building's own axes, the greater of the two counting, so parcels come out
+     * four-sided; climbing costs extra; water, streets and older parcels stop it.
+     */
+    private void conquer(Plot q, int id) {
+        if (!q.type.counts() || q.type == BuildingType.MARKET_HALL) return;
+        double here = Math.min(1, dist(q.midX(), q.midZ()) / SettlementIndex.coreRadius(founded));
+        boolean farm = q.type.farm() || q.type == BuildingType.FARMHOUSE || q.type == BuildingType.CROFT, home = q.type.dwelling();
+        int side = farm ? 7 : !home ? 2 : closed ? here < 0.5 ? 4 : 6 : 5 + (int) (4 * here), own = q.d + q.garden;
+        int deep = own + (farm ? 16 : !home ? 2 : closed && here < 0.5 ? 3 : 5 + (int) (7 * here)), W = q.w + 2 * side, D = deep + 1;
+        double[] cost = new double[W * D];
+        Arrays.fill(cost, 1e9);
+        ArrayDeque<Integer> open = new ArrayDeque<>();
+        int wing = Math.max(0, Math.min(q.d - 1, q.type.frontWall));   // porch and steps stand before the parcel's front line
+        for (int lz = 0; lz < own; lz++)
+            for (int lx = 0; lx < q.w; lx++) {
+                cost[lz * W + lx + side] = 0;
+                open.add(lz * W + lx + side);
+            }
+        while (!open.isEmpty()) {
+            int i = open.poll(), cx = i % W, cz = i / W;
+            for (int e = 0; e < 4; e++) {
+                int nx = cx + (e == 0 ? 1 : e == 1 ? -1 : 0), nz = cz + (e == 2 ? 1 : e == 3 ? -1 : 0);
+                if (nx < 0 || nz < 0 || nx >= W || nz >= D || nz < wing && (nx < side || nx >= side + q.w)) continue;
+                int lx = nx - side, j = nz * W + nx, x = q.wx(lx, nz), z = q.wz(lx, nz);
+                if (cost[j] == 0 || !l.free(x, z)) continue;
+                double climb = t.ground(x, z) - t.ground(q.wx(cx - side, cz), q.wz(cx - side, cz));
+                double across = lx < 0 ? -lx / (double) side : lx >= q.w ? (lx - q.w + 1) / (double) side : 0, back = Math.max(0, nz - own + 1) / (double) (deep - own + 1);
+                double c = Math.max(Math.max(across, back), cost[i]) + 0.12 * climb * climb;
+                if (c > 1 || c >= cost[j] - 1e-9) continue;
+                cost[j] = c;
+                open.add(j);
+            }
+        }
+        // no tongues: every column has neighbours of its own parcel on two sides that meet
+        for (int round = 0; round < 3; round++)
+            for (int i = 0; i < cost.length; i++) {
+                if (cost[i] == 0 || cost[i] >= 1e9) continue;
+                int cx = i % W, cz = i / W;
+                if ((has(cost, W, D, cx - 1, cz) || has(cost, W, D, cx + 1, cz)) && (has(cost, W, D, cx, cz - 1) || has(cost, W, D, cx, cz + 1))) continue;
+                cost[i] = 1e9;
+            }
+        for (int i = 0; i < cost.length; i++) {
+            if (cost[i] >= 1e9) continue;
+            int x = q.wx(i % W - side, i / W), z = q.wz(i % W - side, i / W), g = t.i(x, z);
+            parcel[g] = (short) (id + 1);
+            if (l.kind[g] == Layout.NONE) l.claim(x, z, Layout.YARD, 2 * t.ground(x, z), 1000 + id);
+        }
+    }
+
+    private static boolean has(double[] c, int w, int d, int x, int z) {
+        return x >= 0 && z >= 0 && x < w && z < d && c[z * w + x] < 1e9;
+    }
+
+    // ================================================================================================ by the water and on the square
+
+    /** Places without a square: a well and an old tree beside the way near the centre, there from the beginning. */
+    private void middle() {
+        for (int r = 3; r < 26; r++)
+            for (int a = 0; a < 12; a++) {
+                double g = a * Math.PI / 6 + (s.seed() & 7);
+                int x = (int) Math.floor(p.centreX + Math.cos(g) * r), z = (int) Math.floor(p.centreZ + Math.sin(g) * r), y = t.ground(x, z);
+                boolean ok = clear(x - 1, z - 1, 3, 3, Layout.NONE), beside = false;
+                for (int dz = -2; dz <= 2; dz++)
+                    for (int dx = -2; dx <= 2; dx++) {
+                        if (l.walkable(x + dx, z + dz)) beside = true;
+                        else if (Math.abs(t.ground(x + dx, z + dz) - y) > 1) ok = false;
+                    }
+                if (!ok || !beside || !well(x, z, y)) continue;
+                for (int q = 4; q < 8; q++)
+                    for (Direction d : Direction.Plane.HORIZONTAL) {
+                        int ux = x + d.getStepX() * q, uz = z + d.getStepZ() * q;
+                        if (!clear(ux - 1, uz - 1, 4, 4, Layout.NONE)) continue;
+                        Things.tree(l, ux, uz, t.ground(ux, uz), Things.treeOf(pal, true, rand()), true, s.seed());
+                        for (int dz = -1; dz <= 2; dz++) for (int dx = -1; dx <= 2; dx++) l.claim(ux + dx, uz + dz, Layout.THING, 2 * t.ground(ux + dx, uz + dz), 0);
+                        return;
+                    }
+                return;
+            }
+    }
+
+    /** Whether nothing stands on a rectangle and it is all of one kind. */
+    boolean clear(int x0, int z0, int w, int h, byte kind) {
+        for (int z = z0; z < z0 + h; z++)
+            for (int x = x0; x < x0 + w; x++) if (l.at(x, z) != kind || l.taken(x, z)) return false;
+        return true;
+    }
+
+    boolean well(int x, int z, int y) {
+        Plot q = Plot.of(BuildingType.WELL, 0, Direction.SOUTH, y);
+        q.minX = x - 1;
+        q.minZ = z - 1;
+        byte k = l.at(x, z);
+        if (!clear(q.minX, q.minZ, q.w, q.d, k) || t.wet(x, z)) return false;
+        add(q);
+        for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.take(q.minX + lx, q.minZ + lz);
+        return true;
+    }
+
+    /** The market hall stands free on the square, at one end of it. */
+    private void marketHall() {
+        boolean wide = qw >= qh;
+        Plot q = Plot.of(BuildingType.MARKET_HALL, 0, wide ? Direction.EAST : Direction.SOUTH, qy);
+        if (qw < q.sizeX() + 6 || qh < q.sizeZ() + 6) return;
+        for (int e = 0; e < 8; e++) {
+            q.minX = wide ? qx0 + 2 + e : qx0 + (qw - q.sizeX()) / 2;
+            q.minZ = wide ? qz0 + (qh - q.sizeZ()) / 2 : qz0 + 2 + e;
+            int x1 = q.minX + q.sizeX() - 1, z1 = q.minZ + q.sizeZ() - 1;
+            if (Math.min(Math.min(rim(q.minX, q.minZ), rim(x1, q.minZ)), Math.min(rim(q.minX, z1), rim(x1, z1))) < 2) continue;
+            add(q);
+            return;
+        }
+    }
+
+    /** A boat shed past the ends of the quay: its back, with the slip, in the water. */
+    private boolean boatShed() {
+        Quay k = harbour;
+        for (int e = 2; e < 28; e++) if (shed(k, k.a1 + 1 + e) || shed(k, k.a0 - 8 - e)) return true;
+        return false;
+    }
+
+    private boolean shed(Quay k, int a) {
+        Plot q = Plot.of(BuildingType.BOAT_SHED, 0, k.sea.getOpposite(), k.waterY + 1);
+        q.water = 'B';
+        int lo = 999, hi = -1;
+        for (int e = 0; e < q.w; e++) {
+            int f = 4;
+            while (f < 100 && t.in(k.px(a + e, f), k.pz(a + e, f)) && !t.wet(k.px(a + e, f), k.pz(a + e, f))) f++;
+            if (f == 100 || !t.in(k.px(a + e, f), k.pz(a + e, f)) || t.wy[t.i(k.px(a + e, f), k.pz(a + e, f))] != k.waterY) return false;
+            lo = Math.min(lo, f);
+            hi = Math.max(hi, f);
+        }
+        if (hi - lo > 3) return false;
+        q.minX = Math.min(k.px(a, lo - q.d), k.px(a + q.w - 1, lo - 1));
+        q.minZ = Math.min(k.pz(a, lo - q.d), k.pz(a + q.w - 1, lo - 1));
+        return level(q, 3) && withPath(q);
+    }
+
+    /** Whether a plot's ground is free, dry and within {@code most} of its floor. */
+    boolean level(Plot q, int most) {
+        for (int lz = 0; lz < q.d; lz++)
+            for (int lx = 0; lx < q.w; lx++) if (!l.free(q.wx(lx, lz), q.wz(lx, lz)) || Math.abs(t.ground(q.wx(lx, lz), q.wz(lx, lz)) - q.gy) > most) return false;
+        return true;
+    }
+
+    /** Watermill, wash-house or tannery with its back on a river bank, where there is one. */
+    private boolean bankPlot(BuildingType b) {
+        short[] df = t.freshDistance();
+        List<Plot> found = new ArrayList<>();
+        List<Double> rank = new ArrayList<>();
+        double most = p.coreRadius * 1.1 + 10;
+        for (int z = t.z0 + 24; z < t.z0 + t.h - 24; z += 3)
+            for (int x = t.x0 + 24; x < t.x0 + t.w - 24; x += 3) {
+                int f = df[t.i(x, z)];
+                double k = dist(x, z) + SettlementIndex.unit(SettlementIndex.mix(s.seed() + b.ordinal(), x, z)) * 24;
+                if (f < 2 || f > 7 || k > most || !l.free(x, z) || bank != null && bankAt(x, z) != 1) continue;
+                for (Direction w : Direction.Plane.HORIZONTAL) {
+                    int e = 1;   // blocks to the water that way
+                    while (e < 5 && !t.wet(x + w.getStepX() * e, z + w.getStepZ() * e)) e++;
+                    if (e == 5) continue;
+                    int wl = t.wy[t.i(x + w.getStepX() * e, z + w.getStepZ() * e)], bx = x + w.getStepX() * (e - 1), bz = z + w.getStepZ() * (e - 1);
+                    Plot q = Plot.of(b, 0, w.getOpposite(), wl + 1);
+                    q.water = 'B';
+                    boolean al = w.getAxis() == Direction.Axis.Z;
+                    q.minX = al ? bx - q.w / 2 : w.getStepX() > 0 ? bx - q.d + 1 : bx;
+                    q.minZ = !al ? bz - q.w / 2 : w.getStepZ() > 0 ? bz - q.d + 1 : bz;
+                    int back = 0;
+                    for (int lx = 0; lx < q.w; lx++) if (t.wet(q.wx(lx, q.d), q.wz(lx, q.d))) back++;
+                    if (back < q.w / 2 || !level(q, 3)) continue;
+                    int at = 0;
+                    while (at < rank.size() && rank.get(at) < k) at++;
+                    if (at > 7) continue;
+                    rank.add(at, k);
+                    found.add(at, q);
+                }
+            }
+        for (int i = 0; i < Math.min(8, found.size()); i++) if (level(found.get(i), 3) && withPath(found.get(i))) return true;
+        return false;
+    }
+
+    /** Enters a building away from the streets, with a path from its front to the nearest street or quay; false where no path can be laid. */
+    private boolean withPath(Plot q) {
+        double fx = q.wx(q.w / 2, -2) + 0.5, fz = q.wz(q.w / 2, -2) + 0.5, h = Math.atan2(q.facing.getStepZ(), q.facing.getStepX());
+        int id = add(q);
+        if (l.walkable((int) Math.floor(fx), (int) Math.floor(fz))) return true;
+        List<double[]> to = new ArrayList<>();
+        for (Way w : ways) for (int i = 0; i < w.r.n; i += 6) if (w.r.spanAt(i) == null) to.add(new double[]{Math.hypot(w.r.x[i] - fx, w.r.z[i] - fz), w.r.x[i], w.r.z[i]});
+        for (Quay k : quays)
+            for (int a = k.a0 + 2; a < k.a1 - 1; a += 3) {
+                if (!k.at(a)) continue;
+                double x = k.px(a, k.frontAt(a) - k.deep + 2) + 0.5, z = k.pz(a, k.frontAt(a) - k.deep + 2) + 0.5;
+                to.add(new double[]{Math.hypot(x - fx, z - fz), x, z});
+            }
+        to.sort(Comparator.comparingDouble(c -> c[0]));
+        for (int lz = -2; lz < 0; lz++)
+            for (int lx = q.w / 2 - 1; lx <= q.w / 2 + 1; lx++) {
+                int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                if (!l.free(x, z)) continue;
+                l.claim(x, z, Layout.KERB, 2 * q.gy, 2000 + id);
+                l.surface(x, z, Things.s(Blocks.DIRT_PATH), null, Things.s(Blocks.DIRT));
+            }
+        Way path = null;
+        double[] last = null;
+        for (int i = 0, n = 0; i < to.size() && n < 5 && path == null && to.get(i)[0] < 110; i++) {
+            double[] c = to.get(i);
+            if (last != null && Math.hypot(c[1] - last[1], c[2] - last[2]) < 14) continue;
+            last = c;
+            n++;
+            path = street(2, laneParams(), fx, fz, q.gy, h, c[1], c[2], Double.NaN, Double.NaN, true, 4, null, RoadNetwork.PATH);
+        }
+        if (path != null) {
+            path.joined = true;
+            return true;
+        }
+        plots.remove(id);
+        for (int i = 0; i < l.kind.length; i++) if (l.owner[i] == 1000 + id || l.owner[i] == 2000 + id) l.clear(i);
+        return false;
+    }
+}
