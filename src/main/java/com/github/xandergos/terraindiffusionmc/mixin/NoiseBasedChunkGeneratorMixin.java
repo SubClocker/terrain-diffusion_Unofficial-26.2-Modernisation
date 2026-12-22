@@ -52,6 +52,9 @@ public class NoiseBasedChunkGeneratorMixin {
                                               net.minecraft.world.level.StructureManager structures,
                                               net.minecraft.world.level.levelgen.RandomState random,
                                               net.minecraft.world.level.chunk.ChunkAccess chunk, CallbackInfo ci) {
-        com.github.xandergos.terraindiffusionmc.worldgen.LooseBlocks.clean(chunk);
+        // (the Nether and other mods' dimensions use this generator too: their ground is not this terrain)
+        if (com.github.xandergos.terraindiffusionmc.world.SeaLevelShift.isOurs((NoiseBasedChunkGenerator) (Object) this)) {
+            com.github.xandergos.terraindiffusionmc.worldgen.LooseBlocks.clean(chunk);
+        }
     }
 }

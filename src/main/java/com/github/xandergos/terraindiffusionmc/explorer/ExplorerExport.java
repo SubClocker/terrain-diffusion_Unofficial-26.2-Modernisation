@@ -47,16 +47,18 @@ import java.util.zip.ZipOutputStream;
  *
  * <p>One export runs at a time on a low-priority thread; rows are painted on {@link ExplorerPool}. Detail tiles and
  * climate tiles are asked for through the explorer's caches, so the terrain pipeline keeps running one job at a time
- * on its inference thread. Exports are capped at 8192 px wide and 34 M pixels; a job can be cancelled any time and
- * its files are deleted once downloaded, cancelled or 30 minutes old.
+ * on its inference thread. No area is too large for any quality: detail tiles are kept on disk as they are made
+ * ({@link ExplorerTileStore}), so a long export reads each once made and one that was stopped goes on from there; only
+ * room on the disk is asked for. A job can be cancelled any time and its files are deleted once cancelled or 30 minutes
+ * after it finished.
  */
 final class ExplorerExport {
     private ExplorerExport() {}
 
     private static final Logger LOG = LoggerFactory.getLogger(ExplorerExport.class);
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeSpecialFloatingPointValues().create();
-    static final int MAX_W = 8192;
-    static final long MAX_PIXELS = 34L << 20;
+    /** Widest and tallest picture (px): beyond it a row alone takes hundreds of megabytes to paint. */
+    static final int MAX_W = 1 << 18;
     private static final long KEEP_MS = 30 * 60_000L;
     private static final double D2R = Math.PI / 180, RHO_MAX = (90 + 12) * D2R;
     private static final double ROB_A = 0.8487, ROB_B = 1.3523;
@@ -101,7 +103,7 @@ final class ExplorerExport {
     private static void sweep() {
         long now = System.currentTimeMillis();
         JOBS.values().removeIf(j -> {
-            if (now - j.created > KEEP_MS && !j.running()) { j.delete(); return true; }
+            if (!j.running() && now - j.finished > KEEP_MS) { j.delete(); return true; }
             return false;
         });
     }
@@ -475,6 +477,11 @@ final class ExplorerExport {
         boolean cachedOnly;
         /** Tiles the box reads: detail tiles (at level) and climate tiles, and how many of each are made already. */
         int nTiles, nCached, cTiles, cCached;
+        /** The part of those the picture really needs (a globe's half of the planet, a cut-out's part of its box). */
+        double share = 1;
+        /** Detail tiles still to make when the job started, and made since. */
+        long newTiles;
+        volatile long madeTiles;
         /** Names lettered into the composite; coarse data read smoothly at the picture's pixels (false: as before, for comparisons). */
         boolean names = true, smooth = true;
         /** Geographic name categories to letter ({@link ExplorerGeoLabels#CATEGORIES}); empty: none. */
@@ -564,6 +571,12 @@ final class ExplorerExport {
             long bytes = 0;
             synchronized (files) { for (FileEntry f : files) bytes += f.size; }
             m.put("bytes", bytes);
+            if (running() && newTiles > 0) {
+                m.put("tiles_made", madeTiles);
+                m.put("tiles_new", Math.max(newTiles, madeTiles));
+                double ms = ExplorerTiles.msDetail(level);
+                if (ms > 0 && madeTiles > 0) m.put("eta_s", Math.round((Math.max(0, newTiles - madeTiles) * ms + (1 - progress) * paintSeconds(this) * 1000) / 1000));
+            }
             return m;
         }
 
@@ -661,7 +674,12 @@ final class ExplorerExport {
         sweep();
         long active = JOBS.values().stream().filter(Job::running).count();
         if (active >= 2) throw new IllegalStateException("An export is already running; wait for it or cancel it.");
-        if (JOBS.size() >= 6) throw new IllegalStateException("Too many exports kept; download or cancel some first.");
+        while (JOBS.size() >= 6) {   // the oldest finished one makes room
+            Job old = JOBS.values().stream().filter(j -> !j.running()).min(java.util.Comparator.comparingLong(j -> j.finished)).orElse(null);
+            if (old == null) break;
+            JOBS.remove(old.id);
+            old.delete();
+        }
         Job job = configure(in);
         try {
             job.dir = Files.createTempDirectory("td-explorer-export-");
@@ -685,7 +703,7 @@ final class ExplorerExport {
         JsonObject sel = in.has("selection") && in.get("selection").isJsonObject() ? in.getAsJsonObject("selection") : new JsonObject();
         String selType = s(sel, "type", planet ? "world" : "block");
         JsonObject centre = in.has("centre") && in.get("centre").isJsonObject() ? in.getAsJsonObject("centre") : new JsonObject();
-        int width = (int) Math.max(256, Math.min(MAX_W, d(in, "width", 2048)));
+        int width = (int) Math.max(256, Math.min(MAX_W, "max".equals(s(in, "width", "")) ? everyDetail(in) : d(in, "width", 2048)));
         width &= ~1;
         int sc = WorldScaleManager.getCurrentScale();
         if (!planet && !"block".equals(projection))
@@ -775,8 +793,6 @@ final class ExplorerExport {
         }
         job.width = job.proj.w;
         job.height = job.proj.h;
-        if ((long) job.width * job.height > MAX_PIXELS)
-            throw new IllegalArgumentException("Too large: " + job.width + " x " + job.height + " (at most " + (MAX_PIXELS >> 20) + " M pixels).");
         // ---- the detail: what the box can afford. Detail tiles are slow to make the first time (minutes each without a
         // GPU), so "auto" takes them only where the explorer made them already and the climate tiles elsewhere.
         job.nativePerPx = nativePerPx;
@@ -784,45 +800,38 @@ final class ExplorerExport {
         job.smooth = !in.has("smooth") || !in.get("smooth").isJsonPrimitive() || in.get("smooth").getAsBoolean();
         job.names = !in.has("labels") || !in.get("labels").isJsonPrimitive() || in.get("labels").getAsBoolean();
         job.detail = planet ? ExplorerRaster.Detail.PLANET : ExplorerRaster.Detail.CLIMATE;
-        if (job.box != null) {
-            double bi = job.box[2] - job.box[0], bj = job.box[3] - job.box[1];
+        double[] area = job.box != null ? job.box : planet ? geoBox(-90, 90, -180, 360) : null;
+        if (area != null) {
+            job.share = job.box != null ? cutShare(in, job.box) : switch (projection) {
+                case "globe", "laea" -> 0.5;
+                case "north", "south" -> (1 + Math.sin(12 * D2R)) / 2;
+                default -> 1;
+            };
             int L = (int) Math.max(0, Math.min(ExplorerTiles.MAX_LEVEL, Math.round(Math.log(Math.max(1, nativePerPx)) / Math.log(2))));
-            countTiles(job, L);
-            boolean nativeFits = nativePerPx <= 48 && job.nTiles <= 400;
-            boolean nativeCachedFits = nativePerPx <= 48 && job.nTiles <= 4000;
-            boolean climateFits = job.cTiles <= 400;
+            countTiles(job, area, L);
+            // what "auto" and "best ready" may take without being asked: they never start long work
+            boolean nativeNear = job.box != null && nativePerPx <= 48 && job.nTiles <= 4000;
+            boolean climateNear = job.box != null && job.cTiles <= 400;
             switch (job.quality) {
                 case "detail" -> {
-                    if (!nativeFits) throw new IllegalArgumentException(nativePerPx > 48
-                            ? "Full detail needs a smaller box or a wider picture (a pixel would cover " + Math.round(nativePerPx * ExplorerRaster.M_PER_NATIVE) + " m)."
-                            : "Too large for full detail: " + job.nTiles + " detail tiles (at most 400). Choose a smaller box or a lower quality.");
                     job.detail = ExplorerRaster.Detail.NATIVE;
                     job.level = L;
                 }
                 case "cached" -> {
-                    if (nativeCachedFits) { job.detail = ExplorerRaster.Detail.NATIVE; job.level = L; job.cachedOnly = job.nCached < job.nTiles; }
-                    else if (climateFits) job.detail = ExplorerRaster.Detail.CLIMATE;
+                    if (nativeNear && job.nCached > 0) { job.detail = ExplorerRaster.Detail.NATIVE; job.level = L; job.cachedOnly = job.nCached < job.nTiles; }
+                    else if (climateNear) job.detail = ExplorerRaster.Detail.CLIMATE;
                 }
-                case "standard" -> {
-                    if (climateFits) job.detail = ExplorerRaster.Detail.CLIMATE;
-                    else if (!planet) throw new IllegalArgumentException("The box is too large (" + job.cTiles + " climate tiles; at most 400). Choose a smaller box.");
-                }
-                case "fast" -> {
-                    if (!planet && !climateFits) throw new IllegalArgumentException("The box is too large (" + job.cTiles + " climate tiles; at most 400). Choose a smaller box.");
-                }
+                case "standard" -> job.detail = ExplorerRaster.Detail.CLIMATE;
+                case "fast" -> { }
                 default -> {
                     job.quality = "auto";
-                    if (nativeFits && job.nCached == job.nTiles) { job.detail = ExplorerRaster.Detail.NATIVE; job.level = L; }
-                    else if (nativeCachedFits && job.nCached > 0) { job.detail = ExplorerRaster.Detail.NATIVE; job.level = L; job.cachedOnly = true; }
-                    else if (newClimateSeconds(job) <= 90 && climateFits && !(planet && nativePerPx > 3 * ExplorerRaster.CELL))
+                    if (nativeNear && job.nCached > 0) { job.detail = ExplorerRaster.Detail.NATIVE; job.level = L; job.cachedOnly = job.nCached < job.nTiles; }
+                    else if (newClimateSeconds(job) <= 90 && climateNear && !(planet && nativePerPx > 3 * ExplorerRaster.CELL))
                         job.detail = ExplorerRaster.Detail.CLIMATE;
-                    else if (!planet) {
-                        if (job.cTiles - job.cCached > 64) throw new IllegalArgumentException("The box is too large to export from this endless world ("
-                                + job.cTiles + " climate tiles; at most 64 new ones). Choose a smaller box.");
-                        job.detail = ExplorerRaster.Detail.CLIMATE;
-                    }
                 }
             }
+            if (job.detail == ExplorerRaster.Detail.NATIVE && !job.cachedOnly)
+                job.newTiles = Math.max(0, Math.min(Math.round(job.nTiles * job.share), 16L * job.width * job.height) - job.nCached);
         }
         // ---- layers
         ExplorerPaint.Options o = new ExplorerPaint.Options();
@@ -868,6 +877,7 @@ final class ExplorerExport {
             job.cutWater = co.has("water") && co.get("water").isJsonPrimitive() && co.get("water").getAsBoolean();
             job.cutBorder = !co.has("border") || !co.get("border").isJsonPrimitive() || co.get("border").getAsBoolean();
         }
+        room(job);
         // geographic names: the categories asked for, or (from an older page) those of the feature layers it shows
         if (in.has("geo_labels") && in.get("geo_labels").isJsonArray()) {
             for (JsonElement e : in.getAsJsonArray("geo_labels"))
@@ -1009,24 +1019,96 @@ final class ExplorerExport {
         return (x, y) -> p.inv(x, y, at);
     }
 
-    /** The detail and climate tiles the job's box reads, and how many of them the explorer has made already. */
-    private static void countTiles(Job job, int L) {
-        double[] b = job.box;
+    /** The detail and climate tiles an area reads, and how many of them the explorer has made already. */
+    private static void countTiles(Job job, double[] b, int L) {
         int ns = ExplorerTiles.T << L, cs = ExplorerTiles.C * ExplorerRaster.CELL;
-        long ti0 = (long) Math.floor(b[0] / ns), ti1 = (long) Math.floor(b[2] / ns), tj0 = (long) Math.floor(b[1] / ns), tj1 = (long) Math.floor(b[3] / ns);
-        long n = (ti1 - ti0 + 1) * (tj1 - tj0 + 1);
-        job.nTiles = (int) Math.min(Integer.MAX_VALUE, n);
-        job.nCached = 0;
-        if (n <= 4000)
+        int[] n = tiles('b', L, b, ns), c = tiles('c', 0, b, cs);
+        job.nTiles = n[0];
+        job.nCached = n[1];
+        job.cTiles = c[0];
+        job.cCached = c[1];
+    }
+
+    /** {tiles, made already} of a kind in a native box, {@code side} native pixels to a tile. */
+    private static int[] tiles(char kind, int level, double[] b, int side) {
+        long ti0 = (long) Math.floor(b[0] / side), ti1 = (long) Math.ceil(b[2] / side) - 1, tj0 = (long) Math.floor(b[1] / side), tj1 = (long) Math.ceil(b[3] / side) - 1;
+        ti1 = Math.max(ti0, ti1);
+        tj1 = Math.max(tj0, tj1);
+        long n = (ti1 - ti0 + 1) * (tj1 - tj0 + 1), have = 0;
+        if (n <= 2000) {
             for (long ti = ti0; ti <= ti1; ti++)
-                for (long tj = tj0; tj <= tj1; tj++) if (ExplorerTiles.isCached("b", L, (int) ti, (int) tj)) job.nCached++;
-        long ci0 = (long) Math.floor(b[0] / cs), ci1 = (long) Math.floor(b[2] / cs), cj0 = (long) Math.floor(b[1] / cs), cj1 = (long) Math.floor(b[3] / cs);
-        long c = (ci1 - ci0 + 1) * (cj1 - cj0 + 1);
-        job.cTiles = (int) Math.min(Integer.MAX_VALUE, c);
-        job.cCached = 0;
-        if (c <= 4000)
-            for (long ti = ci0; ti <= ci1; ti++)
-                for (long tj = cj0; tj <= cj1; tj++) if (ExplorerTiles.isCached("c", 0, (int) ti, (int) tj)) job.cCached++;
+                for (long tj = tj0; tj <= tj1; tj++) if (ExplorerTiles.isCached(String.valueOf(kind), level, (int) ti, (int) tj)) have++;
+        } else have = ExplorerTileStore.count(ExplorerTiles.worldKey(), kind, level, ti0, ti1, tj0, tj1);
+        return new int[]{(int) Math.min(Integer.MAX_VALUE, n), (int) Math.min(Integer.MAX_VALUE, have)};
+    }
+
+    /** The part of the box a cut-out's frontier fills (1 without one). */
+    private static double cutShare(JsonObject in, double[] box) {
+        if (!in.has("cutout") || !in.get("cutout").isJsonObject()) return 1;
+        JsonObject co = in.getAsJsonObject("cutout");
+        if (!co.has("frontier") || !co.get("frontier").isJsonObject()) return 1;
+        JsonObject f = co.getAsJsonObject("frontier");
+        if (!f.has("rings") || !f.get("rings").isJsonArray()) return 1;
+        boolean chunk = f.has("chunk") && f.get("chunk").isJsonPrimitive() && f.get("chunk").getAsBoolean();
+        double sum = 0, sc = WorldScaleManager.getCurrentScale();
+        for (JsonElement re : f.getAsJsonArray("rings")) {
+            if (!re.isJsonArray()) continue;
+            JsonArray g = re.getAsJsonArray();
+            double a = 0;
+            for (int k = 0; k < g.size(); k++) {
+                JsonArray p = g.get(k).getAsJsonArray(), q = g.get((k + 1) % g.size()).getAsJsonArray();
+                a += p.get(0).getAsDouble() * q.get(1).getAsDouble() - q.get(0).getAsDouble() * p.get(1).getAsDouble();
+            }
+            sum = chunk ? sum + Math.abs(a) / 2 : Math.max(sum, Math.abs(a) / 2);
+        }
+        // (its tiles stand out over its edge by about half a tile all round: a little more than its area)
+        return Math.max(0.02, Math.min(1, 1.15 * sum / (sc * sc) / Math.max(1, (box[2] - box[0]) * (box[3] - box[1]))));
+    }
+
+    /** The width at which a pixel is one step of the data the request's quality reads (30 m from detail tiles). */
+    private static double everyDetail(JsonObject in) {
+        JsonObject r = in.deepCopy();
+        r.addProperty("width", 1024);
+        Job j = configure(r);
+        double step = switch (j.detail) {
+            case NATIVE -> 1;
+            case CLIMATE -> ExplorerRaster.CELL / 8.0;
+            case PLANET -> 3 * ExplorerRaster.CELL / 4.0;
+        };
+        return Math.max(1024, Math.ceil(j.width * j.nativePerPx / step));
+    }
+
+    /** Refuses a job the disk has no room for: its pictures (about 2 bytes a pixel) and the detail tiles it will keep. */
+    private static void room(Job job) {
+        long pictures = 2L * job.width * job.height * Math.max(1, 2 * job.layers.size() + (job.composite.isEmpty() ? 0 : 1));
+        long tiles = job.newTiles * (450L << 10), need = pictures + tiles;
+        if (need < 1L << 30) return;
+        long free;
+        try {
+            free = Files.getFileStore(Path.of(System.getProperty("java.io.tmpdir"))).getUsableSpace();
+        } catch (IOException | RuntimeException e) {
+            return;
+        }
+        long kept = ExplorerTileStore.free();
+        if (pictures > free - (1L << 30) || (kept >= 0 && tiles > kept - ExplorerTileStore.KEEP_FREE))
+            throw new IllegalArgumentException("Not enough room on the disk: this export needs about " + gb(need) + " GB (" + gb(pictures) + " for the pictures, "
+                    + gb(tiles) + " for its detail tiles), and " + gb(kept >= 0 ? Math.min(free, kept) : free) + " GB are free.");
+    }
+
+    private static String gb(long bytes) {
+        double g = bytes / (double) (1L << 30);
+        return g < 10 ? String.valueOf(Math.round(g * 10) / 10.0) : String.valueOf(Math.round(g));
+    }
+
+    /** Seconds painting a job's pixels takes, tiles aside. */
+    private static double paintSeconds(Job j) {
+        return (double) j.width * j.height * Math.max(1, j.layers.size() + j.composite.size()) * 0.35e-6 + 0.5;
+    }
+
+    /** Recent time to make a detail tile of a level (ms), or a cautious guess before the first. */
+    private static double detailMs(int level) {
+        double ms = ExplorerTiles.msDetail(level);
+        return ms > 0 ? ms : 180_000 * Math.pow(4, level - 2);
     }
 
     /** Recent time to make a climate tile (ms), or a cautious guess before the first. */
@@ -1036,7 +1118,7 @@ final class ExplorerExport {
 
     /** Seconds the new climate tiles of a job's box would take (the explorer makes three at once). */
     static double newClimateSeconds(Job job) {
-        return (job.cTiles - job.cCached) * climateMs() / 3000.0;
+        return Math.max(0, job.cTiles * job.share - job.cCached) * climateMs() / 3000.0;
     }
 
     /**
@@ -1046,7 +1128,7 @@ final class ExplorerExport {
     static Map<String, Object> estimate(JsonObject in) {
         Map<String, Object> out = new LinkedHashMap<>();
         List<Map<String, Object>> qs = new ArrayList<>();
-        double msN = ExplorerTiles.msBase > 0 ? ExplorerTiles.msBase : 180_000, msC = climateMs();
+        double msC = climateMs();
         for (String q : new String[]{"auto", "fast", "standard", "cached", "detail"}) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("quality", q);
@@ -1054,16 +1136,16 @@ final class ExplorerExport {
             r.addProperty("quality", q);
             try {
                 Job j = configure(r);
-                double px = (double) j.width * j.height, layers = Math.max(1, j.layers.size() + j.composite.size());
-                double sec = px * layers * 0.35e-6 + 0.5;
-                int newN = 0, newC = 0;
-                if (j.detail == ExplorerRaster.Detail.NATIVE && !j.cachedOnly) newN = j.nTiles - j.nCached;
-                if (j.detail != ExplorerRaster.Detail.PLANET && j.box != null) newC = j.cTiles - j.cCached;
-                sec += newN * msN / 1000 / 2 + newC * msC / 1000 / 3;   // the explorer makes two detail tiles, three climate tiles at once
+                double sec = paintSeconds(j);
+                long newN = j.newTiles, newC = 0;
+                if (j.detail != ExplorerRaster.Detail.PLANET) newC = Math.max(0, Math.round(j.cTiles * j.share) - j.cCached);
+                sec += newN * detailMs(j.level) / 1000 + newC * msC / 1000 / 3;   // detail tiles are made one by one, climate tiles three at once
                 m.put("ok", true);
                 m.put("detail", j.detailName());
                 m.put("seconds", Math.round(sec));
                 m.put("new_detail_tiles", newN);
+                m.put("tile_s", Math.round(detailMs(j.level) / 100) / 10.0);
+                m.put("tile_measured", ExplorerTiles.msDetail(j.level) > 0);
                 m.put("new_climate_tiles", newC);
                 m.put("detail_tiles", j.nTiles);
                 m.put("cached_detail_tiles", j.nCached);
@@ -1077,7 +1159,7 @@ final class ExplorerExport {
             qs.add(m);
         }
         out.put("qualities", qs);
-        out.put("tile_seconds", Map.of("detail", Math.round(msN / 100) / 10.0, "climate", Math.round(msC / 100) / 10.0, "measured", ExplorerTiles.msBase > 0));
+        out.put("tiles_kept", ExplorerTileStore.working());
         return out;
     }
 
@@ -1222,7 +1304,7 @@ final class ExplorerExport {
             FrontRaster fras = tint && !job.fronts.isEmpty() ? new FrontRaster(job.fronts, W) : null;
             FrontRaster cras = cut ? new FrontRaster(List.of(new Front(0xffffff, job.cutPath, job.cutPath.getBounds2D())), W) : null;
             // ---- strips
-            int rows = Math.max(8, Math.min(128, 262144 / W));
+            int rows = Math.max(8, Math.min(128, (1 << 20) / W));
             int strips = (H + rows - 1) / rows;
             List<List<Seg>> byStrip = bucket(segs, rows, strips);
             float pixelM = pixelMetres(job);
@@ -1257,13 +1339,16 @@ final class ExplorerExport {
             for (int s = 0; s < strips; s++) {
                 if (job.cancelled) throw new InterruptedException();
                 int y0 = s * rows, y1 = Math.min(H, y0 + rows), n = (y1 - y0) * W;
-                if (src.natives != null) preload(job, src, pos, W, y0, y1, s, strips);
+                // a cut-out reads and makes nothing outside its frontier
+                int[] cov = cras != null ? cras.strip(y0, y1) : null;
+                ExplorerRender.Positions in = !cut ? safePos : (x, y, o) ->
+                        (cov != null && (x >= W || y >= y1 || cov[(y - y0) * W + x] >>> 24 != 0)) && safePos.at(x, y, o);
+                if (src.natives != null) preload(job, src, cut ? in : pos, W, y0, y1, s, strips);
                 job.message = "Painting rows " + y0 + "-" + y1 + " of " + H;
                 int[][] out = new int[paintF.size()][n];
-                ExplorerRender.paintRows(W, y0, y1, safePos, src, pixelM, paintF, opts, out, () -> job.cancelled);
+                ExplorerRender.paintRows(W, y0, y1, in, src, pixelM, paintF, opts, out, () -> job.cancelled);
                 if (job.cancelled) throw new InterruptedException();
                 int[] fill = fras != null ? fras.strip(y0, y1) : null, sea = paintF != render ? out[paintF.size() - 1] : null;
-                int[] cov = cras != null ? cras.strip(y0, y1) : null;
                 for (int k = 0; k < job.layers.size(); k++) {
                     int[] c = out[k];
                     if (cut) { c = c.clone(); cutMask(c, cov, job.cutWater ? null : sea); }
@@ -1320,7 +1405,8 @@ final class ExplorerExport {
             job.text("README.txt", readme(job));
             job.progress = 1;
             finish(job, "done", "Ready: " + job.width + " x " + job.height + ", " + (job.layers.size() + (comp != null ? 1 : 0))
-                    + " images in " + Math.round((System.nanoTime() - t0) / 1e8) / 10.0 + " s");
+                    + " images in " + Math.round((System.nanoTime() - t0) / 1e8) / 10.0 + " s"
+                    + (src.natives != null && src.natives.failed.get() > 0 ? " (" + src.natives.failed.get() + " detail tiles could not be made: gaps there)" : ""));
         } catch (InterruptedException e) {
             for (Job.PngOut o : outs) o.abort();
             job.delete();
@@ -1355,10 +1441,19 @@ final class ExplorerExport {
         int span = ExplorerTiles.T << src.level;
         Set<Long> want = new java.util.LinkedHashSet<>();
         double[] ij = new double[2];
-        int step = Math.max(1, Math.min(8, span / 64));
+        int step = (int) Math.max(1, Math.min(8, Math.min(span / 64, span / (2 * Math.max(1, job.nativePerPx)))));
         for (int y = y0; y < y1; y += step)
             for (int x = 0; x < W; x += step) {
                 if (!pos.at(x, y, ij)) continue;
+                long ti = Math.floorDiv((long) Math.floor(ij[0]), span), tj = Math.floorDiv((long) Math.floor(ij[1]), span);
+                want.add((ti << 32) ^ (tj & 0xffffffffL));
+            }
+        // ... and those the ground's shadows come from, up to 6 km off (the rows above are made already)
+        int below = src.castReal || src.castNw || job.layers.stream().anyMatch(l -> l.startsWith("satellite")) || job.composite.stream().anyMatch(l -> l[0].startsWith("satellite"))
+                ? (int) Math.min(job.height - y1, Math.ceil(6000 / Math.max(1, pixelMetres(job)))) : 0;
+        for (int y = y1 + below - 1; below > 0 && y >= y1; y -= Math.max(step, below / 4))
+            for (int x = 0; x < W; x += step) {
+                if ((job.cutPath != null && !job.cutPath.contains(x, y)) || !pos.at(x, y, ij)) continue;
                 long ti = Math.floorDiv((long) Math.floor(ij[0]), span), tj = Math.floorDiv((long) Math.floor(ij[1]), span);
                 want.add((ti << 32) ^ (tj & 0xffffffffL));
             }
@@ -1368,13 +1463,19 @@ final class ExplorerExport {
                 long ti = Math.floorDiv((long) Math.floor(ij[0]), span), tj = Math.floorDiv((long) Math.floor(ij[1]), span);
                 want.add((ti << 32) ^ (tj & 0xffffffffL));
             }
+        src.natives.keepFor(want.size());
+        if (!job.cachedOnly && want.size() > 90 && !ExplorerTileStore.working())
+            throw new IllegalStateException("the detail tiles of so wide an area cannot be kept: the disk is nearly full or its folder cannot be written");
         int k = 0;
         for (long key : want) {
             if (job.cancelled) throw new InterruptedException();
             int ti = (int) (key >> 32), tj = (int) key;
             if (!src.natives.has(ti, tj)) {
-                job.message = "Loading detail tiles for rows " + y0 + "-" + y1 + " (" + (k + 1) + " of " + want.size() + ")";
+                boolean make = !job.cachedOnly && !ExplorerTiles.isCached("b", src.level, ti, tj);
+                job.message = make ? "Making detail tile " + (job.madeTiles + 1) + " of about " + Math.max(job.newTiles, job.madeTiles + 1)
+                        : "Loading detail tiles for rows " + y0 + "-" + y1 + " (" + (k + 1) + " of " + want.size() + ")";
                 src.natives.tile(ti, tj);
+                if (make) job.madeTiles++;
             }
             k++;
             job.progress = 0.02 + 0.93 * (strip + 0.8 * k / Math.max(1, want.size())) / strips;

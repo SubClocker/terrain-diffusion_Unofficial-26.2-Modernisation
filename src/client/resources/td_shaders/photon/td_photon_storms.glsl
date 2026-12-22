@@ -93,7 +93,7 @@ CloudsResult td_photon_weather(
         c.scattering,
         c.transmittance,
         air_viewer_pos,
-        air_viewer_pos + ray_dir * apparent_distance,
+        air_viewer_pos + ray_dir * td_air_metres(apparent_distance),
         ray_dir,
         clear_sky
     );

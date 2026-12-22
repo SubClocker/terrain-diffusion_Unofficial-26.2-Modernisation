@@ -20,7 +20,7 @@ What Terrain Diffusion (unofficial 26.2 modernisation) needs, which other mods i
 | **Fabric Loader** | 0.19.3 or newer |
 | **Fabric API** | 0.152.2+26.2 or newer for 26.2, **required** |
 | **Java** | **25** or newer (Minecraft 26.x requires it) |
-| RAM | about 2.5 GB for the models on top of Minecraft's usual needs |
+| RAM | about 2.8 GB for the models, on top of Minecraft's memory allocation and outside it (measured with the models on the CPU). Only with `inference.offload_models=true`, about 1.1 GB inside the allocation |
 | VRAM | about 1.5 to 2.5 GB on GPU builds (see `inference.offload_models` on [[HUD Settings and Maps]]) |
 | Disk / network | the models (about 2.3 GB) are downloaded on the first launch, so start the game online at least once |
 

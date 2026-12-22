@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 
 /**
@@ -102,6 +103,8 @@ public final class Riverbed {
         final float[] d50;
         /** Mean flow depth at bankfull (m), unfloored. */
         final float[] h;
+        /** Mean speed of the water (m/s) at the river's mean flow ({@link RiverHydraulics}). */
+        final float[] speed;
         /** Free riffle-pool wavelength, in half widths (10 to 14: five to seven widths). */
         final float freeWave;
         final boolean still;
@@ -112,6 +115,7 @@ public final class Riverbed {
             slope = new float[n];
             d50 = new float[n];
             h = new float[n];
+            speed = new float[n];
             this.freeWave = freeWave;
             this.still = still;
         }
@@ -185,6 +189,23 @@ public final class Riverbed {
                 d = Math.min(d, D_MAX);
             }
             pr.d50[k] = d;
+            if (!still) {
+                // (a reach without its discharge at hand: from its width, w = 8 sqrt Q)
+                float q = r.discharge != null ? r.discharge[k] : r.halfWidth[k] * r.halfWidth[k] / 16f;
+                pr.speed[k] = RiverHydraulics.meanSpeed(q, 2f * r.halfWidth[k], s, d, r.mouth ? end - al[k] : -1.0, 0.667 * r.depth[k]);
+            }
+        }
+        // Where the course goes on in the next cell (its corridor at the edge, laid alike from both sides) the slope is
+        // known on one side only, and the corridor's water stands level: over the stretch the slope is averaged on, the
+        // speed eases to what the discharge alone gives, the same from both sides.
+        for (int side = 0; side < 2 && !still; side++) {
+            int e = side == 0 ? 0 : n - 1;
+            if (r.detail[e] > 0f || r.discharge == null || side == 1 && (r.mouth || r.junction)) continue;
+            float over = 1.2f * Math.max(150f, 10f * r.halfWidth[e]);
+            for (int k = e; k >= 0 && k < n && Math.abs(al[k] - al[e]) < over; k += side == 0 ? 1 : -1) {
+                float t = Math.abs(al[k] - al[e]) / over, w = 1f - t * t * (3f - 2f * t);
+                if (pr.speed[k] > 0f) pr.speed[k] = (float) (Math.pow(pr.speed[k], 1f - w) * Math.pow(RiverHydraulics.regimeSpeed(r.discharge[k]), w));
+            }
         }
         return pr;
     }

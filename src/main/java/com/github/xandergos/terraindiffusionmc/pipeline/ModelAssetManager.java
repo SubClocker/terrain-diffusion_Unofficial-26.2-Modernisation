@@ -106,6 +106,7 @@ public final class ModelAssetManager {
             }
             String existingHash = sha256Hex(localAssetPath);
             if (existingHash.equalsIgnoreCase(assetMetadata.sha256)) {
+                HASHES.put(localAssetPath, existingHash);
                 LOG.info("Model asset '{}' already present and verified", localAssetPath.getFileName());
                 return;
             }
@@ -141,6 +142,7 @@ public final class ModelAssetManager {
                         + ". Expected " + assetMetadata.sha256 + " but got " + downloadedHash);
             }
             Files.move(temporaryAssetPath, localAssetPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            HASHES.put(localAssetPath, downloadedHash);
             LOG.info("Downloaded and verified model asset '{}'", localAssetPath.getFileName());
         } catch (Exception exception) {
             Files.deleteIfExists(temporaryAssetPath);
@@ -223,11 +225,20 @@ public final class ModelAssetManager {
         }
     }
 
+    /** Hashes of the files checked since start-up, by path: loading a model needs its hash again right after its check. */
+    private static final Map<Path, String> HASHES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The SHA-256 of a model file (lowercase hex): the one its check found where it was checked, else worked out now. */
+    static String sha256Of(Path localFilePath) throws IOException {
+        String known = HASHES.get(localFilePath);
+        return known != null ? known : sha256Hex(localFilePath);
+    }
+
     private static String sha256Hex(Path localFilePath) throws IOException {
         MessageDigest messageDigest = createSha256Digest();
         try (InputStream fileStream = Files.newInputStream(localFilePath);
              DigestInputStream digestInputStream = new DigestInputStream(fileStream, messageDigest)) {
-            byte[] readBuffer = new byte[64 * 1024];
+            byte[] readBuffer = new byte[1024 * 1024];
             while (digestInputStream.read(readBuffer) != -1) {
                 // Streaming digest update happens inside DigestInputStream.
             }

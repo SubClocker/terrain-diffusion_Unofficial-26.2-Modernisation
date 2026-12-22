@@ -323,17 +323,47 @@ materials.
 
 ## The river current
 
-Flowing river water **pushes** whatever floats or swims in it downstream: swimming players, boats, dropped items and
-mobs.
+River water carries what floats, swims or wades in it at the speed the water runs at: players, boats, dropped items and
+mobs, in main rivers, tributaries and small streams alike.
 
-- The push is applied on top of vanilla's own water push: between 0.008 and 0.022 blocks per tick per tick at full
-  strength (vanilla flowing water pushes 0.014).
-- It is **faster on steeper reaches and in mid-stream**, slower near the banks.
-- It is **faster after rain**: up to 60% faster, depending on the rain over the last ten minutes where you are.
-- **Lakes are still**: no push.
-- It works only near the river's surface, not in caves below the bed, only in the overworld of a Terrain Diffusion
-  world, and only where the terrain has already been generated. It runs on the game's server side (single player, or
-  a server that runs the mod).
+**How fast the water runs.** Each reach's mean speed comes from its discharge, its width and the slope of its water:
+
+- **Manning's equation** with continuity gives the depth and speed of uniform flow. The bed's roughness is Strickler's
+  for its grain, plus the bed's forms (Arcement and Schneider 1989). From slopes of about 0.2 % up it is at least
+  Jarrett's (1984) for mountain streams, which foam more than they run.
+- **Across the channel** the water is fastest over the deepest part (mid-stream, the outer bank of a bend) and slow by
+  the banks; riffles run quicker than the mean, pools slower. With height above the bed it follows a one-sixth power
+  law.
+- **Near the sea** a large river slows: the sea's level reaches inland and the section grows (the backwater).
+- **After rain** the discharge rises, up to 12 times in a brook and 3 times in a large river, and the speed with its
+  power 0.34 (Leopold and Maddock 1953). The rain of the last ten minutes where you are counts.
+- **Lakes are still.**
+
+| Water at its mean flow | Discharge, slope | Mid-stream | In flood | Drift, mean / flood | Swimming upstream |
+|---|---|---|---|---|---|
+| Brook | 2.5 m³/s, 3 % | 1.0 m/s | 2.1 m/s | 1.9 / 4.3 blocks/s | just / no |
+| Mountain stream | 6 m³/s, 6 % | 1.3 m/s | 2.8 m/s | 2.5 / 5.5 blocks/s | sprinting / no |
+| Tributary | 20 m³/s, 0.4 % | 1.3 m/s | 2.8 m/s | 2.7 / 5.6 blocks/s | sprinting / no |
+| River | 150 m³/s, 0.08 % | 1.4 m/s | 2.6 m/s | 2.7 / 5.1 blocks/s | sprinting / no |
+| Large lowland river | 1500 m³/s, 0.012 % | 1.5 m/s | 2.5 m/s | 3.1 / 4.9 blocks/s | sprinting / no |
+| Gorge with rapids | 120 m³/s, 2 % | 2.6 m/s | 5.3 m/s | 5.3 / 10.5 blocks/s | no / no |
+
+**What it does to you.**
+
+- **Afloat** you drift at the water's own speed and swim in it as fast as in still water: across a river you land
+  further down; by the banks, where it is slow, you can work your way up.
+- **A real metre per second is two blocks per second**, at every world scale. Minecraft's swimmers go 2 blocks a second,
+  4 when sprinting, twice what people do; so a river stands in the same relation to you as a real one to a swimmer.
+- **Wading** you hold your footing up to a depth times speed of about 0.5 to 0.9 m²/s, as people did in the flume tests of
+  Abt et al. (1989; Jonkman and Penning-Rowsell 2008): knee-deep water carries you off at some 2 m/s, water to the chest at
+  under 1 m/s. Below that you only feel the tug.
+- **Boats** drift with the water and can be rowed against all but rapids. **Items** are taken along by the drag on their
+  size, **mobs** by theirs; a large animal stands where a small one is swept away.
+- `water.current_strength` in the config sets the strength (1 as described, 0 off, up to 2).
+- It works in and above the river's bed, not in caves below it, only in the overworld of a Terrain Diffusion world, and
+  only where the terrain has already been generated. **In multiplayer** the server decides, and sends the flow around
+  them to players with the mod, whose own movement it is; players without the mod are moved only as boats, items and
+  mobs are.
 
 ## Trees and riverside forest
 
@@ -381,6 +411,14 @@ and Whipple, K.X. (2006), *Hanging valleys in fluvial systems: controls on occur
 evolution*, Journal of Geophysical Research 111, F02017; Crosby, B.T., Whipple, K.X., Gasparini, N.M. and Wobus, C.W.
 (2007), *Formation of fluvial hanging valleys: theoretical and field investigations*, Journal of Geophysical Research
 112, F03S10.
+
+The river current: Manning's equation with Strickler's roughness; Arcement, G.J. and Schneider, V.R. (1989), *Guide for
+selecting Manning's roughness coefficients for natural channels and flood plains*, USGS Water-Supply Paper 2339; Jarrett,
+R.D. (1984), *Hydraulics of high-gradient streams*, Journal of Hydraulic Engineering 110(11), 1519-1539; Leopold, L.B.
+and Maddock, T. (1953), *The hydraulic geometry of stream channels and some physiographic implications*, USGS Professional
+Paper 252; Abt, S.R., Wittler, R.J., Taylor, A. and Love, D.J. (1989), *Human stability in a high flood hazard zone*,
+Water Resources Bulletin 25(4), 881-890; Jonkman, S.N. and Penning-Rowsell, E. (2008), *Human instability in flood
+flows*, Journal of the American Water Resources Association 44(5), 1208-1218.
 
 The meander model follows [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License
 2.0) and the papers it implements: Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering:

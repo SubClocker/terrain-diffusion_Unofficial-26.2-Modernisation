@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.world;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.HeightmapData;
 import net.minecraft.world.entity.Entity;
@@ -9,7 +10,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Aquifer;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
-import net.minecraft.world.phys.Vec3;
 
 /**
  * River water in the world: the fluid the generator fills river channels with, and the current
@@ -18,16 +18,14 @@ import net.minecraft.world.phys.Vec3;
  * <p>The water level and current of every column come with the terrain tile (see
  * {@code RiverCarver}). The generator's fluid picker fills a river column with water from just
  * below its bed up to the river's surface; everywhere else the usual sea and deep-lava rules
- * apply. The current is applied after vanilla's own water push, only in Terrain Diffusion
- * worlds whose server runs in this game (a dedicated server, or single player), and only from
- * tiles already generated.
+ * apply. The current runs at the speed the river's hydraulics give it ({@link RiverHydraulics}) and
+ * is applied after vanilla's own water push ({@link WaterDrag}), only from tiles already generated.
+ * A client of another game's server gets the flow of the rivers around it from that server
+ * ({@link RiverFlowSync}), as a player's movement is worked out by its own client.
  */
 public final class RiverWater {
     /** Set while this game runs a Terrain Diffusion world. */
     private static volatile boolean active;
-
-    /** Push per tick at full strength (vanilla flowing water pushes 0.014). */
-    private static final double PUSH_MIN = 0.008, PUSH_MAX = 0.022;
 
     private RiverWater() {
     }
@@ -150,27 +148,65 @@ public final class RiverWater {
 
     private static final ThreadLocal<LastTile> LAST_ENTITY = ThreadLocal.withInitial(LastTile::new);
 
-    /** Called after vanilla's water push of an entity that is in water and pushed by fluids. */
-    public static void applyCurrent(Entity e) {
-        if (!active || e.level().dimension() != Level.OVERWORLD) return;
-        int x = (int) Math.floor(e.getX()), z = (int) Math.floor(e.getZ());
+    /** The water of one column of a river: where it goes, how fast, and between which heights. */
+    public static final class Flow {
+        /** Direction (unit, x east, z south) and speed averaged over the depth (real m/s) at the river's mean flow. */
+        public float dx, dz, speed;
+        /** The water's surface and the bed (block y), the surface a block's full height above its last water block's floor. */
+        public int level, ground;
+        /** The discharge over the mean now, after rain (1: none). */
+        public float flood = 1f;
+
+        /** The speed now (m/s), with the flood. */
+        public float now() {
+            return speed * RiverHydraulics.floodSpeed(flood);
+        }
+    }
+
+    /**
+     * The river's flow in column (x, z) into {@code out}; false where no river runs (a lake is still) or nothing is
+     * known of it. From the terrain's tiles while this game runs the world, else from what the server sent
+     * ({@link RiverFlowPayload}). Never generates a tile.
+     */
+    public static boolean flow(int x, int z, Flow out) {
+        if (!active) return RiverFlowSync.remoteFlow(x, z, out);
         LastTile t = LAST_ENTITY.get();
         HeightmapData d = tile(x, z, t, false);
-        if (d == null || d.water == null || d.flow == null) return;
+        if (d == null || d.water == null || d.flow == null || d.speed == null) return false;
         int lx = x - t.x0, lz = z - t.z0;
         short w = d.water[lz][lx];
-        if (w == HeightmapData.NO_WATER) return;
-        // only near the river's surface, not in a cave pool beneath it
-        int level = HeightConverter.convertToMinecraftHeight(w);
-        if (e.getY() > level + 1 || e.getY() < HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]) - 3) return;
+        if (w == HeightmapData.NO_WATER) return false;
         int f = d.flow[lz][lx] & 0xffff;
-        if ((f & 0xff) == 0) return;   // still water (a lake)
+        float v = RiverHydraulics.speed(d.speed[lz][lx]);
+        if ((f & 0xff) == 0 || v <= 0f) return false;   // still water (a lake)
         double angle = (f >>> 8) / 256.0 * 2.0 * Math.PI;
-        double strength = (f & 0xff) / 255.0;
-        double push = PUSH_MIN + (PUSH_MAX - PUSH_MIN) * strength;
-        // after rain upstream the river runs faster
-        push *= 1.0 + 0.6 * com.github.xandergos.terraindiffusionmc.weather.WeatherService.recentRain(e.level(), e.getX(), e.getZ());
-        Vec3 v = e.getDeltaMovement();
-        e.setDeltaMovement(v.x + Math.cos(angle) * push, v.y, v.z + Math.sin(angle) * push);
+        out.dx = (float) Math.cos(angle);
+        out.dz = (float) Math.sin(angle);
+        out.speed = v;
+        out.level = HeightConverter.convertToMinecraftHeight(w);
+        out.ground = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
+        out.flood = 1f;
+        return true;
+    }
+
+    /** Discharge over the mean at a place after the rain there. */
+    static float flood(Level level, double x, double z) {
+        // (the width that sets how flashy a stream is: about the middle of the range; the tile does not hold it)
+        return RiverHydraulics.floodRatio(com.github.xandergos.terraindiffusionmc.weather.WeatherService.recentRain(level, x, z), 40f);
+    }
+
+    private static final ThreadLocal<Flow> FLOW = ThreadLocal.withInitial(Flow::new);
+
+    /** Called after vanilla's water push of an entity that is in water and pushed by fluids. */
+    public static void applyCurrent(Entity e) {
+        if (!active && !RiverFlowSync.hasRemote() || e.level().dimension() != Level.OVERWORLD) return;
+        float strength = active ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength();
+        if (strength <= 0f) return;
+        Flow f = FLOW.get();
+        if (!flow((int) Math.floor(e.getX()), (int) Math.floor(e.getZ()), f)) return;
+        // only near the river's surface, not in a cave pool beneath it
+        if (e.getY() > f.level + 1 || e.getY() < f.ground - 3) return;
+        f.flood = active ? flood(e.level(), e.getX(), e.getZ()) : RiverFlowSync.remoteFlood();
+        WaterDrag.push(e, f.dx, f.dz, f.now() * strength, Math.max(1.0, f.level - f.ground), e.getY() - f.ground);
     }
 }
