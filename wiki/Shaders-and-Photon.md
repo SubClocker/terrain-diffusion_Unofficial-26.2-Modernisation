@@ -315,6 +315,7 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uGroundWater` | Ground around the player: x how wet surfaces are 0..1, y how full the puddles are 0..1 (0 while frozen) |
 | `vec2 uCloudDriftXZ` | How far the low clouds have drifted (blocks), to move cloud noise with them |
 | `vec2 uCloudDriftVel` | How fast the low clouds drift now (blocks per second) |
+| `vec2 uCloudDriftStep` | How far the low clouds have drifted since the last frame (blocks) |
 | `vec2 uCloudDriftMidXZ`, `vec2 uCloudDriftHighXZ` | The same as `uCloudDriftXZ` for the middle (Ac/As) and high (Ci/Cs) layers, each moved by its own wind |
 | `vec2 uWindOffsetXZ` | How far the air near the ground has moved (blocks), wrapping every 4608 |
 | `float uWindPhase` | Plant flutter phase in cycles, quicker in more wind, wrapping every 1000 |

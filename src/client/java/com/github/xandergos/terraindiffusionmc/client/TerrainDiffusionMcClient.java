@@ -95,6 +95,8 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
                         ? com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.sunAt(client.level, clock,
                                 client.player.getX(), client.player.getZ()).dirY()
                         : ClientWeather.vanillaSunSin(clock);
+                // (/tick freeze: the clouds stand, as everything does)
+                ClientWeather.holdClouds(!client.level.tickRateManager().runsNormally());
                 ClientWeather.tick(clock, sunSin);
             }
             WindSoundHandler.tick(client);   // the wind heard where the player stands
