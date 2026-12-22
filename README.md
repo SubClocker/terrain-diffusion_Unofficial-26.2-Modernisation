@@ -538,6 +538,7 @@ also works in small windows. In the panel:
   wind and distance from you;
 - a **biome search** (any biome switched on in the world, or a group such as forest, grassland, desert, tundra,
   wetland, alpine or coast) that highlights the matches and lists the nearest with *Show* and *Teleport*;
+- a **village search** (*Find villages*) and a layer **Villages and roads** with every settlement of the world,
 - a **river search** (*Find rivers*) that lists the world's rivers by size or distance with their true width, and a
   river layer with wider lines for wider rivers;
 - **waypoints** (right-click or buttons) with name, note and colour, stored per world in the save folder, with
