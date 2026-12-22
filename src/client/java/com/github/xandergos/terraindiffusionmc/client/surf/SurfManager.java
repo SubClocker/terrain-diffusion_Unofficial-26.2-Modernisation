@@ -57,6 +57,8 @@ public final class SurfManager {
         long nanos;
         /** What a frame with rivers alone was made of: it serves until the viewer has gone some blocks. */
         RiverSurface alone;
+        /** {@link RiverSurface#looks} of the river it was made with. */
+        int looks;
         double eyeX, eyeZ;
     }
 
@@ -116,6 +118,8 @@ public final class SurfManager {
     private static int riverTint = 0x3F76E4;
     /** How far a river's streaks are drawn without a shader pack (blocks). */
     private static final int RIVER_RADIUS = 56;
+    /** How many of the rivers' falls are looked at in the world each tick. */
+    private static final int FALLS_A_TICK = 300;
 
     /** Impacts of the last second for the sounds: {tick, x, z, height}. */
     private static final Deque<double[]> IMPACTS = new ArrayDeque<>();
@@ -334,7 +338,7 @@ public final class SurfManager {
             shown = null;
             return null;
         }
-        if (f == null && shown != null && shown.alone == r && Math.hypot(eye.x - shown.eyeX, eye.z - shown.eyeZ) < 3) return shown;
+        if (f == null && shown != null && shown.alone == r && shown.looks == r.looks && Math.hypot(eye.x - shown.eyeX, eye.z - shown.eyeZ) < 3) return shown;
         // the waves need no more than some 70 surfaces a second, and none while the game is paused
         boolean turned = Math.abs(camera.yRot() - builtYaw) + Math.abs(camera.xRot() - builtPitch) > 4 || eye.distanceToSqr(builtEye) > 0.25;
         if (frameJob == null && (shown == null || f == null || turned || Math.abs(clock + lastDt - builtAt) > 1 / 75.0)) {
@@ -346,6 +350,7 @@ public final class SurfManager {
             spare = null;
             writing = into;
             into.number = ++frames;
+            into.looks = r == null ? 0 : r.looks;
             ClientSettings.Surf q = ClientSettings.surf();
             boolean foam = ClientSettings.waveFoam();
             double at = builtAt;
@@ -439,6 +444,7 @@ public final class SurfManager {
             riverJob = null;
             if (r != null) river = r;
         }
+        if (river != null) river.look(level, FALLS_A_TICK);
         if (ticks % 5 != 0) return;
         if (level.dimension() != Level.OVERWORLD || !SurfRenderer.packKnows() && !(SurfRenderer.vanilla() && wanted(level))) {
             river = null;
