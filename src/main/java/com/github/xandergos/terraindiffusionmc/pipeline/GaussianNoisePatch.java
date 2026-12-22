@@ -10,6 +10,37 @@ public final class GaussianNoisePatch {
     private static final int DEFAULT_TILE_W = 256;
 
     /**
+     * The noise tiles last used, by seed. A window of the pipeline takes a quarter of up to four tiles, and every tile
+     * serves seven to nine windows: drawn anew for each, the noise cost more than all the rest around a model run.
+     */
+    private static final java.util.LinkedHashMap<TileKey, float[]> TILES = new java.util.LinkedHashMap<>(64, 0.75f, true);
+    /** Numbers kept in {@link #TILES}: 16 MB, two rows of decoder tiles of a wide window. */
+    private static final int KEPT = 4 << 20;
+    private static int kept;
+
+    /** A tile is a function of its seed and length alone (a longer tile starts with the numbers of a shorter one). */
+    private record TileKey(long seed, int length) {}
+
+    private static float[] tile(long seed, int length) {
+        TileKey key = new TileKey(seed, length);
+        synchronized (TILES) {
+            float[] t = TILES.get(key);
+            if (t != null) return t;
+        }
+        float[] t = new float[length];
+        PortableRng.fillStandardNormal(seed, t, 0, length);
+        synchronized (TILES) {
+            if (TILES.put(key, t) == null) kept += length;
+            var it = TILES.values().iterator();
+            while (kept > KEPT && TILES.size() > 1) {
+                kept -= it.next().length;
+                it.remove();
+            }
+        }
+        return t;
+    }
+
+    /**
      * Returns a (channels, h, w) patch of standard-normal noise.
      *
      * @param baseSeed  world seed (64-bit, matches Python WorldPipeline.seed)
@@ -41,20 +72,10 @@ public final class GaussianNoisePatch {
                 int ox0 = Math.max(x0, tileX0);
                 int ox1 = Math.min(x0 + w, tileX0 + tileW);
 
-                long seed = PortableRng.tileSeed(baseSeed, ty, tx);
-                int tileLen = channels * tileH * tileW;
-                float[] tileFlat = new float[tileLen];
-                PortableRng.fillStandardNormal(seed, tileFlat, 0, tileLen);
-
+                float[] tileFlat = tile(PortableRng.tileSeed(baseSeed, ty, tx), channels * tileH * tileW);
                 for (int c = 0; c < channels; c++) {
                     for (int py = oy0; py < oy1; py++) {
-                        int outY = py - y0;
-                        int tilePy = py - tileY0;
-                        for (int px = ox0; px < ox1; px++) {
-                            int outX = px - x0;
-                            int tilePx = px - tileX0;
-                            out[c][outY][outX] = tileFlat[c * (tileH * tileW) + tilePy * tileW + tilePx];
-                        }
+                        System.arraycopy(tileFlat, (c * tileH + py - tileY0) * tileW + ox0 - tileX0, out[c][py - y0], ox0 - x0, ox1 - ox0);
                     }
                 }
             }

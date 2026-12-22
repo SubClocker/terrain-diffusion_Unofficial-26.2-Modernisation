@@ -15,23 +15,30 @@ import java.nio.ByteBuffer;
  * UV0            2 float   along the shore, across the wave (spray: -1..1; river: its flow, blocks/s)
  * UV2            2 short   the surface's normal, octahedral
  * Normal         4 byte    up (the packs' tangent frame is the still water's)
- * mc_Entity      2 short   the pack's id of water; {@link #MARK}
+ * mc_Entity      2 short   nothing (see {@link #MARK})
  * mc_midTexCoord 2 float   the middle of the water's sprite in the block atlas + how far the waves have carried the water (x, z), whole numbers, 1/64 block
- * at_tangent     4 byte    east
+ * at_tangent     4 byte    east; {@link #MARK}
  * at_midBlock    4 byte    the water's tint (0..127 a channel); 0
  * </pre>
  */
 final class SurfVertices {
     static final int BYTES = 52;
-    /** Tells the packs' patched water program that a vertex is the surf's. */
-    static final int MARK = 77;
+    /**
+     * Tells the packs' patched water program that a vertex is the surf's: the tangent's fourth number, which is 127 or -127
+     * on the game's own blocks. Not in mc_Entity: Iris (1.11) fixes that attribute's place under this name, but calls it
+     * iris_Entity in the program, so that the graphics driver is free to look for it anywhere. Mesa finds it, others read
+     * nothing: the sheet was then drawn as a plain block with its own coordinates taken for the atlas's.
+     */
+    static final int MARK = 64;
+    /** The furthest way a wave's water is told (blocks): the number shares a float with the sprite's place. */
+    static final float WAY = 8;
 
     ByteBuffer vertices = MemoryUtil.memAlloc(1 << 20), indices = MemoryUtil.memAlloc(1 << 19);
     int vertexCount, indexCount;
     double originX, originY, originZ;
 
     /** The next frame's data; the buffers grow and are kept. */
-    void write(SurfMesh m, int waterId, int tint, int riverTint, float spriteU, float spriteV) {
+    void write(SurfMesh m, int tint, int riverTint, float spriteU, float spriteV) {
         vertexCount = m.vertexCount;
         indexCount = m.indexCount;
         originX = m.originX;
@@ -70,12 +77,11 @@ final class SurfVertices {
             MemoryUtil.memPutShort(p + 24, (short) Math.round(a * 32000));
             MemoryUtil.memPutShort(p + 26, (short) Math.round(b * 32000));
             MemoryUtil.memPutInt(p + 28, 0x00007F00);
-            MemoryUtil.memPutShort(p + 32, (short) waterId);
-            MemoryUtil.memPutShort(p + 34, (short) MARK);
+            MemoryUtil.memPutInt(p + 32, 0);
             // (after the point the sprite's middle, before it how far the water has moved, in 64ths of a block)
-            MemoryUtil.memPutFloat(p + 36, spriteU + Math.round(64 * v[o + SurfMesh.DX]));
-            MemoryUtil.memPutFloat(p + 40, spriteV + Math.round(64 * v[o + SurfMesh.DZ]));
-            MemoryUtil.memPutInt(p + 44, 0x7F00007F);
+            MemoryUtil.memPutFloat(p + 36, spriteU + steps(v[o + SurfMesh.DX]));
+            MemoryUtil.memPutFloat(p + 40, spriteV + steps(v[o + SurfMesh.DZ]));
+            MemoryUtil.memPutInt(p + 44, MARK << 24 | 0x7F);
             MemoryUtil.memPutInt(p + 48, kind == SurfMesh.RIVER ? river : colour);
         }
         long q = MemoryUtil.memAddress(indices);
@@ -100,6 +106,11 @@ final class SurfVertices {
 
     private static int half(int rgb) {
         return (rgb >> 17 & 0x7f) | (rgb >> 9 & 0x7f) << 8 | (rgb >> 1 & 0x7f) << 16;
+    }
+
+    /** A way in whole 64ths of a block (0 for what is not a number). */
+    private static int steps(float way) {
+        return Math.round(64 * Math.max(-WAY, Math.min(WAY, way)));
     }
 
     private static byte unit(float f) {

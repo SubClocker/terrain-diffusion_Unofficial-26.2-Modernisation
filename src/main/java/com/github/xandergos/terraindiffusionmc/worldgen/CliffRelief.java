@@ -219,8 +219,13 @@ public final class CliffRelief {
      * the column alone (gentle ground, small scales, older worlds).
      */
     public static int[] band(int x, int z) {
+        return band(x, z, heightAt(x, z));
+    }
+
+    /** {@link #band(int, int)} of a column whose ground is at {@code surface}. */
+    public static int[] band(int x, int z, int surface) {
         if (!WorldRelief.cliffs()) return null;
-        ColumnState c = column(x, z, heightAt(x, z));
+        ColumnState c = column(x, z, surface);
         return c.amp > 0f ? new int[]{c.lo, c.hi} : null;
     }
 

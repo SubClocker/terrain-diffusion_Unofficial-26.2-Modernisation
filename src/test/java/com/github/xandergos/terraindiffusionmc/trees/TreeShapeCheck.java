@@ -22,7 +22,7 @@ import java.util.TreeMap;
  * young and old, in the open and in company, and has to keep these rules:
  * wood hangs on wood, leaves hang on something, no limb or stem ends bare, no arm of a forked tree without its rosette, no single leaf
  * on top of a crown, no daylight through the middle of a crown wider than one block, no layer without leaves inside a small one.
- * And the same seed gives the same tree, whatever was grown before with the same instance: chunks come in any order, and a tree
+ * Wood reaches the ground on slopes as well. And the same seed gives the same tree, whatever was grown before with the same instance: chunks come in any order, and a tree
  * that grows is drawn up anew at each step.
  */
 public class TreeShapeCheck {
@@ -65,6 +65,9 @@ public class TreeShapeCheck {
         int[] same = same();
         if (same[1] > 0) fails++;
         System.out.println((same[1] == 0 ? "PASS " : "FAIL ") + "the same seed, another tree: " + same[1] + " in " + same[0] + " trees");
+        int[] slope = slopes();
+        System.out.println((slope[1] == 0 ? "PASS " : "FAIL ") + "wood in the air on slopes: " + slope[1] + " in " + slope[0] + " trees");
+        if (slope[1] > 0) fails++;
         System.exit(fails == 0 ? 0 : 1);
     }
 
@@ -118,6 +121,66 @@ public class TreeShapeCheck {
         return h;
     }
 
+    /** Every form on slopes up to 45 degrees: {trees, pieces of wood that do not reach the ground}. */
+    private static int[] slopes() {
+        int[] found = new int[2];
+        TreeGrowth g = new TreeGrowth();
+        Map<Integer, Integer> at = new HashMap<>();
+        ArrayDeque<Integer> way = new ArrayDeque<>();
+        for (TreeForm f : TreeForm.all().values()) {
+            for (int k = 0; k < 16; k++) {
+                double turn = k * 0.7, steep = 0.25 * (1 + k % 4);
+                TreeGrowth.Site hill = new TreeGrowth.Site() {
+                    @Override
+                    public boolean free(int x, int y, int z) {
+                        return y >= ground(x, z) || (x | z) == 0;
+                    }
+
+                    @Override
+                    public float light(int x, int y, int z) {
+                        return 1f;
+                    }
+
+                    @Override
+                    public int ground(int x, int z) {
+                        return (int) Math.round(steep * (x * Math.cos(turn) + z * Math.sin(turn)));
+                    }
+                };
+                g.begin(f, k * 7919L + 5, hill, new float[TreeGrowth.SECTORS], 0, 0);
+                g.growTo(k % 3 == 0 ? 0.5f * f.hHi : f.hHi);
+                g.finish();
+                found[0]++;
+                at.clear();
+                for (int i = 0; i < g.woodCount; i++) at.put(place(g.wx[i], g.wy[i], g.wz[i]), g.wy[i] - hill.ground(g.wx[i], g.wz[i]));
+                while (!at.isEmpty()) {
+                    int low = 99, first = at.keySet().iterator().next();
+                    low = Math.min(low, at.remove(first));
+                    way.add(first);
+                    while (!way.isEmpty()) {
+                        int c = way.poll();
+                        for (int dy = -1; dy <= 1; dy++) {
+                            for (int dz = -1; dz <= 1; dz++) {
+                                for (int dx = -1; dx <= 1; dx++) {
+                                    int next = c + place(dx, dy, dz) - place(0, 0, 0);
+                                    Integer over = at.remove(next);
+                                    if (over == null) continue;
+                                    low = Math.min(low, over);
+                                    way.add(next);
+                                }
+                            }
+                        }
+                    }
+                    if (low > 0) found[1]++;
+                }
+            }
+        }
+        return found;
+    }
+
+    private static int place(int x, int y, int z) {
+        return ((y + 40) * 256 + z + 128) * 256 + x + 128;
+    }
+
     private static int id(int x, int y, int z) {
         return ((y + LOW) * S + z + R) * S + x + R;
     }
@@ -162,7 +225,10 @@ public class TreeShapeCheck {
                 round++;
                 if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && Math.abs(dz) < 2) beside++;
             }
-            if (beside == 0 && round < 12) bad[2]++;
+            if (beside == 0 && round < 12) {
+                bad[2]++;
+                if (Boolean.getBoolean("show")) System.out.println("    bare end of " + f.id + " " + g.height() + " high at " + x + " " + y + " " + z);
+            }
         }
         int[] layer = new int[H];
         for (int i = 0; i < g.leavesCount; i++) {

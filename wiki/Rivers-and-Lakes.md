@@ -184,9 +184,19 @@ quantile regression (pooling adjacent violators) and smoothed over a few channel
   model's uneven ground, and the exit can come out some metres above the entry. Up to 25 m the river keeps to its valley
   and runs level towards the exit. (Before, it was laid straight over the plain beside the valley and cut a trench 10 to
   20 blocks deep into it.)
-- **What holds.** The levels at the cell edges (taken from the same graded profile in both cells), in lakes, at the sea
-  and at the mouth of a tributary that comes in lower. Near those the river comes up at 2 % where it would otherwise have
-  to cut deeper than its own depth.
+- **The evenest way down.** The smoothed profile is not yet the river's level: it is the middle of a band the river may take, down to
+  its usual cut into the valley floor once more below it (1.5 to 6 m, more for bigger rivers) and up to half of that above it
+  where the banks are high enough. Through this band the river is laid as a taut string (Davies and Kovac 2001): the shortest
+  line, so nowhere steeper than the ground makes it. A big river wears its bed even; what falls remain are where the land falls.
+- **What holds.** The levels at the cell edges, in lakes, at the sea and at the mouth of a tributary that comes in lower. The
+  level at a cell edge is found with the same string along 960 m of ground on either side of it, so both cells find the same.
+  Within some ten widths above such a level the river may cut twice as deep. Until December 2026 the edge took the level of the ground
+  there, and rivers of any size came up from it at 2 %: large rivers had a flight of steps at most cell edges and by the sea.
+- **Before and after.** Ten rivers of over 100 m³/s in four test worlds, the steepest stretch of each measured over one width:
+  2.2 % before and 0.5 % now (median), 3.6 % and 1.4 % (90th percentile), on a mean slope of 0.26 %. The four of them that reach
+  the sea within the cell keep under 0.9 % (up to 5 % before). Real rivers of that size have 0.01 to 0.5 % near the sea. The slope
+  at which rivers begin to braid, `S = 0.0125 Q^-0.44` (Leopold and Wolman 1957, in m³/s, `Q` the bankfull flow, here three times
+  the mean), is 0.05 to 0.1 % for them.
 - **Tributaries of a river that filled its plain.** Their last stretch is backed up to the river's level, as in valleys
   blocked by a river's own deposits.
 
@@ -225,8 +235,10 @@ no column of ground is left standing across a river where its level steps down a
   `0.0125 x Q^-0.44`, Leopold and Wolman's braiding threshold), carries at least 15 m³/s, and is not too steep
   (braiding fades out between slopes of 2% and 4%), it spreads into a braided reach: up to 2.5 times as wide and half
   as deep, with **gravel bars** elongated down the river. Bars are whole shapes, at least about 4 blocks wide and 15
-  long, only in channels more than eight blocks wide, and always leave a winding **main thread** open, so a river is
-  never strewn with single blocks standing out of its water. Braiding comes and goes in stretches.
+  long, only in channels more than eight blocks wide, and always leave a winding **main thread** open. Floods build
+  them, so they reach a fifth of the drawn depth over the water at most: their edges and low parts lie level with it and
+  only the middle of a high one stands a block above. Braiding comes and goes in stretches. Single stones stand in the
+  water only where it runs fast ([[Riverbeds]]).
 - **Bed texture.** The bed has a slight roughness of its own, but never rises out of the water: where the channel
   holds water it is at least half a block deep.
 - **Banks.** The bank at the water's edge rises from half a block to a block above the water and varies along the river.
@@ -388,10 +400,11 @@ materials.
 
 ## Rocks, driftwood and plants
 
-- **Boulder clusters** stand in fast water and on the banks: a few blocks of cobblestone, andesite, tuff and (in
-  temperate and wet country) mossy cobblestone, edged in the water by waterlogged stairs and slabs. A few blocks
-  downstream of a boulder in the water lies a **pocket of gravel**, or of sand in arid and wet country, dropped in the
-  slack water.
+- **Large stones** lie where the bed's grain is coarse enough for stones of a block and more: each its own size, wider than
+  tall, a third sunk in the bed, rounded off with stairs and slabs, in clusters with a tail of **gravel** in their lee (sand in
+  arid and wet country). They come up to the water's surface only in shallow water. Below cliffs and where glaciers left till
+  there are more of them than the river could bring. How many and how large is worked out in [[Riverbeds]].
+- **Rapids** of wide rivers step down over bent, ragged lips with bare rock standing between them ([[Riverbeds]]).
 - **Driftwood**: logs 3 to 5 blocks long, half buried at one end, on bars and on the banks near the water (stripped
   spruce in cold country and sometimes in temperate country, else stripped oak).
 - **Water plants** grow only in slow water (the fast centre stays bare): seagrass and tall seagrass, most in wet
@@ -445,10 +458,27 @@ mobs, in main rivers, tributaries and small streams alike.
 - **Boats** drift with the water and can be rowed against all but rapids. **Items** are taken along by the drag on their
   size, **mobs** by theirs; a large animal stands where a small one is swept away.
 - `water.current_strength` in the config sets the strength (1 as described, 0 off, up to 2).
-- It works in and above the river's bed, not in caves below it, only in the overworld of a Terrain Diffusion world, and
-  only where the terrain has already been generated. **In multiplayer** the server decides, and sends the flow around
+- It works in and above the river's bed, not in caves below it, and only in the overworld of a Terrain Diffusion world.
+  **In multiplayer** the server decides, and sends the flow around
   them to players with the mod, whose own movement it is; players without the mod are moved only as boats, items and
   mobs are.
+
+**Ice.** Fast water never freezes, neither when the world is made nor later in any frost:
+
+- **From 0.6 m/s** at its mean flow a river stays open. Above about that speed the current keeps mixing the skim ice
+  under and carries the crystals off, so no sheet can close (Matoušek 1984; Ashton 1986). Most rivers and brooks of the
+  table above run faster than that in mid-stream.
+- **The slow edges of a fast river stay open too**: all of a river within 12 blocks of fast water does, otherwise ice
+  would close in from the banks block by block. A lake stays open for 2 blocks around a fast inlet.
+- **Slow water freezes as before**: lakes, ponds, long pools, creeping side arms and river mouths.
+- **Old ice melts.** Ice that lies on fast water, from a world made with an earlier version, turns back into water within
+  some minutes near players, whatever the temperature.
+- Real rivers in the far north do close in winter, because hardly any water runs in them then. The mod's rivers keep their
+  mean flow through the winter, so they stay open.
+
+After a restart the game no longer knows how fast the water runs in land that was made in an earlier session. It works
+this out again in the background, around each player and wherever frost would freeze water, nearest first and one piece of
+256 by 256 blocks at a time. Until then that water neither freezes, nor pushes, nor shows its current.
 
 **What it looks like.** The water moves at the speed and in the direction it pushes you:
 
@@ -517,7 +547,9 @@ evolution*, Journal of Geophysical Research 111, F02017; Crosby, B.T., Whipple, 
 112, F03S10.
 
 Long profile: Schwanghart, W. and Scherler, D. (2017), *Bumps in river profiles: uncertainty assessment and smoothing
-using quantile regression techniques*, Earth Surface Dynamics 5, 821-839; Mohrig, D., Heller, P.L., Paola, C. and Lyons,
+using quantile regression techniques*, Earth Surface Dynamics 5, 821-839; Davies, P.L. and Kovac, A. (2001), *Local extremes,
+runs, strings and multiresolution*, Annals of Statistics 29(1), 1-65; Leopold, L.B. and Wolman, M.G. (1957), *River channel
+patterns: braided, meandering and straight*, USGS Professional Paper 282-B; Mohrig, D., Heller, P.L., Paola, C. and Lyons,
 W.J. (2000), *Interpreting avulsion process from ancient alluvial sequences*, GSA Bulletin 112(12), 1787-1803. Bends:
 Leopold, L.B. and Wolman, M.G. (1960), *River meanders*, GSA Bulletin 71(6), 769-793; Hickin, E.J. and Nanson, G.C.
 (1975), *The character of channel migration on the Beatton River, northeast British Columbia, Canada*, GSA Bulletin
