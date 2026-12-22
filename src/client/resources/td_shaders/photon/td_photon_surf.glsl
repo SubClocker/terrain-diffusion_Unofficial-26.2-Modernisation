@@ -237,8 +237,9 @@ vec4 td_surf_froth(vec2 q, float footprint, uint salt) {
     vec2 bend = vec2(td_surf_vnoise(q * 0.9, salt + 20u), td_surf_vnoise(q * 0.9 + 5.0, salt + 20u)) - 0.5;
     vec2 w = q * 1.5 + 1.2 * bend;
     float b0 = td_surf_vnoise(w, salt + 21u), bx = td_surf_vnoise(w + vec2(0.35, 0.0), salt + 21u), by = td_surf_vnoise(w + vec2(0.0, 0.35), salt + 21u);
-    float lump = 0.45 * b0, grain = 0.0, k = 5.5, amp = 0.24;
-    vec2 slope = vec2(b0 - bx, b0 - by) * 0.55;
+    vec3 heap = td_surf_lumps(q * 2.3 + 1.1 * bend, salt + 23u);
+    float lump = 0.28 * b0 + 0.23 * heap.x, grain = 0.0, k = 5.5, amp = 0.24;
+    vec2 slope = vec2(b0 - bx, b0 - by) * 0.40 + heap.yz * 0.11;
     q += 0.35 * bend;
     for (int o = 0; o < 3; o++) {
         // (no octave finer than the pixels can show)
@@ -335,8 +336,10 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
             // (the mean of two patterns is flatter than either)
             f = (mix(f2, f1, w) - vec4(0.74, 0.5, 0.0, 0.0)) / sqrt(w * w + (1.0 - w) * (1.0 - w)) + vec4(0.74, 0.5, 0.0, 0.0);
         }
-        light = mix(light, clamp(0.20 + 0.62 * f.x + 0.58 * f.y, 0.0, 1.10), roll);
-        relief = mix(relief, -1.3 * f.zw, roll);
+        // (a heap of lumps: their tops stand in the light, little of it gets down between them)
+        float top = f.x - 0.74;
+        light = mix(light, clamp(0.94 + (top > 0.0 ? 0.70 : 1.55) * top + 0.58 * (f.y - 0.5), 0.35, 1.12), roll);
+        relief = mix(relief, -2.4 * f.zw, roll);
         float thin = 1.0 - smoothstep(0.78, 1.0, td_surf0.x);
         foam = mix(foam, 1.0 - 0.8 * smoothstep(0.02, -0.12, f.y + 0.35 * (f.x - 0.74) - mix(0.30, 0.46, thin)), roll);
     }
