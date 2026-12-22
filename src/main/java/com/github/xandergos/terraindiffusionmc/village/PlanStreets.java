@@ -16,19 +16,22 @@ import net.minecraft.world.level.block.state.BlockState;
  * bridge, the market place and the roads that come in. Nothing here depends on how far the settlement has grown, only on
  * its ground, its seed and the size it was founded for.
  */
-abstract class PlanStreets extends PlanSite {
+abstract class PlanStreets extends PlanMarket {
     /** A crossing of the river: along x or z, the other coordinate, first and last wet column, water level. */
     record Crossing(boolean alongX, int cross, int from, int to, int wl) {
         int width() {
             return Math.abs(to - from) + 1;
+        }
+
+        /** The same crossing seen from the other bank. */
+        Crossing back() {
+            return new Crossing(alongX, cross, to, from, wl);
         }
     }
 
     /** For tools: every inland site takes this form. */
     static volatile Form force;
 
-    /** The harbour's shore, null inland. */
-    Quay harbour;
     /** The river crossing the place grew at; null without one. {@code from} lies on the home bank. */
     Crossing river;
     /** A river too wide to bridge is crossed by a ferry. */
@@ -44,6 +47,8 @@ abstract class PlanStreets extends PlanSite {
     /** The bridge head on the third bank, and the part of the houses that stand there. */
     double thirdX = Double.NaN, thirdZ, thirdShare;
     private Way secondWay;
+    /** The meeting of the two rivers, and the bank between them; 0 without. */
+    int tipX, tipZ, tipBank;
 
     PlanStreets(SettlementIndex.Settlement s) {
         super(s);
@@ -210,6 +215,7 @@ abstract class PlanStreets extends PlanSite {
     }
 
     /** Takes the columns {@code from} to {@code to} of a quay into the layout: from now on they are street. */
+    @Override
     void quay(Quay q, int from, int to) {
         for (int a = Math.min(from, to); a <= Math.max(from, to); a++) {
             if (!q.could(a) || q.at(a)) continue;
@@ -316,15 +322,8 @@ abstract class PlanStreets extends PlanSite {
         // the drier, wider and more level bank carries the older half
         double a = ground(best, -1), b = ground(best, 1);
         if (Math.max(a, b) < 0.35) return false;
-        Crossing c = b > a ? new Crossing(best.alongX, best.cross, best.to, best.from, best.wl) : best;
-        int sg = c.to > c.from ? 1 : -1, back = Math.min(46, 30 + n / 5);
-        int hx = c.alongX ? c.from - sg * back : c.cross, hz = c.alongX ? c.cross : c.from - sg * back;
-        if (Math.hypot(hx - s.x(), hz - s.z()) > Math.max(2.2 * SITE_SEARCH, n >= 60 ? 130 : n >= 24 ? 100 : 0) || t.wet(hx, hz)) return false;
-        river = c;
-        ferry = c.width() > most;
-        p.centreX = hx;
-        p.centreZ = hz;
-        p.centreY = (int) Math.round(t.mean(hx, hz, 2));
+        if (!homeOn(b > a ? best.back() : best, n)) return false;
+        ferry = best.width() > most;
         double min = Math.min(a, b);
         farShare = ferry ? 0.12 : min < 0.25 ? 0 : 0.2 + 0.2 * Math.min(1, min) * rand();
         if (n >= 60 && !ferry && farShare > 0) farShare = 0.26 + 0.1 * rand();
@@ -333,8 +332,133 @@ abstract class PlanStreets extends PlanSite {
         if (second != null) {
             thirdShare = n >= 60 ? 0.22 + 0.1 * rand() : 0.12;
             banks();
+            tip();
+            // the old town stands on the point between the rivers where that has the room for it
+            Crossing r1 = river, r2 = second;
+            if (tipBank > 1) {
+                Crossing c = tipBank == 2 ? r1.back() : r2.back();
+                int bx = p.centreX, bz = p.centreZ, by = p.centreY;
+                if (ground(c, -1) > 0.35 && between(tipBank, n)) {
+                    river = c;
+                    second = null;
+                    banks();
+                    second = other(n, most);
+                    if (second != null) {
+                        banks();
+                        tip();
+                    }
+                }
+                if (second == null || tipBank != 1) {
+                    river = r1;
+                    second = r2;
+                    p.centreX = bx;
+                    p.centreY = by;
+                    p.centreZ = bz;
+                    banks();
+                    tip();
+                }
+            }
         }
         return true;
+    }
+
+    /** Puts the centre behind the near end of a crossing; false where that is too far from the place on the map. */
+    private boolean homeOn(Crossing c, int n) {
+        int sg = c.to > c.from ? 1 : -1, back = Math.min(46, 30 + n / 5);
+        int hx = c.alongX ? c.from - sg * back : c.cross, hz = c.alongX ? c.cross : c.from - sg * back;
+        if (Math.hypot(hx - s.x(), hz - s.z()) > Math.max(2.2 * SITE_SEARCH, n >= 60 ? 130 : n >= 24 ? 100 : 0) || t.wet(hx, hz)) return false;
+        river = c;
+        p.centreX = hx;
+        p.centreZ = hz;
+        p.centreY = (int) Math.round(t.mean(hx, hz, 2));
+        return true;
+    }
+
+    /** Puts the centre on the point between two rivers, back from its end where there is room on both sides. */
+    private boolean between(int id, int n) {
+        short[] dw = t.waterDistance();
+        double best = 1e9;
+        int bx = 0, bz = 0, want = n < 45 ? 50 : 64;
+        for (int z = tipZ - 96; z <= tipZ + 96; z += 4)
+            for (int x = tipX - 96; x <= tipX + 96; x += 4) {
+                if (!t.in(x, z) || bankAt(x, z) != id || Math.hypot(x - s.x(), z - s.z()) > (n >= 60 ? 140 : 110)) continue;
+                double d = Math.hypot(x - tipX, z - tipZ), wet = dw[t.i(x, z)] / 2.0;
+                if (d < 36 || wet < 20) continue;
+                double c = Math.abs(d - want) + 1.2 * Math.max(0, 34 - wet) + 100 * slope(x, z, 20);
+                if (c >= best) continue;
+                best = c;
+                bx = x;
+                bz = z;
+            }
+        if (best > 60) return false;
+        p.centreX = bx;
+        p.centreZ = bz;
+        p.centreY = (int) Math.round(t.mean(bx, bz, 2));
+        return true;
+    }
+
+    /** Where the two rivers of a confluence meet, and the bank between them: the one with the least land round that place. */
+    private void tip() {
+        tipBank = 0;
+        int[][] far = new int[3][];
+        for (int b = 0; b < 3; b++) far[b] = awayFrom((byte) (b + 1));
+        int at = -1, least = 80;
+        for (int i = 0; i < bank.length; i++) {
+            if (t.wy[i] == Terrain.DRY || t.sea[i]) continue;
+            int d = Math.max(far[0][i], Math.max(far[1][i], far[2][i]));
+            if (d < least) {
+                least = d;
+                at = i;
+            }
+        }
+        if (at < 0) return;
+        tipX = t.x0 + at % t.w;
+        tipZ = t.z0 + at / t.w;
+        int[] land = new int[4];
+        for (int z = tipZ - 48; z <= tipZ + 48; z += 2) for (int x = tipX - 48; x <= tipX + 48; x += 2) if (t.in(x, z) && Math.hypot(x - tipX, z - tipZ) < 48) land[bank[t.i(x, z)]]++;
+        for (int b = 1; b < 4; b++) if (land[b] > 20 && (tipBank == 0 || land[b] < land[tipBank])) tipBank = b;
+    }
+
+    /**
+     * The best piece of free ground on the point between two rivers: {x, z, width, depth, level}, null without one. Asked for
+     * after the quays and the first streets are laid.
+     */
+    int[] point() {
+        if (tipBank == 0 || second == null) return null;
+        int[] best = null;
+        double bc = 1e9;
+        for (int size = 28; size >= 12 && best == null; size -= 4)
+            for (int z = tipZ - 70; z <= tipZ + 70; z += 2)
+                next:
+                for (int x = tipX - 70; x <= tipX + 70; x += 2) {
+                    double c = Math.hypot(x + size / 2.0 - tipX, z + size / 2.0 - tipZ);
+                    if (c >= bc) continue;
+                    int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+                    for (int b = 0; b < size; b += 2)
+                        for (int a = 0; a < size; a += 2) {
+                            if (!l.free(x + a, z + b) || bankAt(x + a, z + b) != tipBank) continue next;
+                            int g = t.ground(x + a, z + b);
+                            lo = Math.min(lo, g);
+                            hi = Math.max(hi, g);
+                            if (hi - lo > 3) continue next;
+                        }
+                    bc = c;
+                    best = new int[]{x, z, size, size, lo + hi >> 1};
+                }
+        return best;
+    }
+
+    /** Steps over the ground from the land of one bank, up to 80. */
+    private int[] awayFrom(byte id) {
+        int[] d = new int[bank.length];
+        for (int i = 0; i < d.length; i++) d[i] = bank[i] == id ? 0 : 80;
+        for (int pass = 0; pass < 2; pass++)
+            for (int n = 0; n < d.length; n++) {
+                int i = pass == 0 ? n : d.length - 1 - n, x = i % t.w, z = i / t.w, e = pass == 0 ? -1 : 1;
+                if (x + e >= 0 && x + e < t.w) d[i] = Math.min(d[i], d[i + e] + 1);
+                if (z + e >= 0 && z + e < t.h) d[i] = Math.min(d[i], d[i + e * t.w] + 1);
+            }
+        return d;
     }
 
     /** The best place to cross the other river of a confluence, from ground the town has to ground it has not. */
@@ -573,108 +697,6 @@ abstract class PlanStreets extends PlanSite {
             adopt(y);
             quay(y, -9, 9);
         }
-    }
-
-    // ================================================================================================ the market place
-
-    /**
-     * The market place or green, on the flattest ground near the centre: a widening where the roads meet, so none of its
-     * sides need be square to another.
-     */
-    private void core(int n) {
-        if (p.form == Form.HAMLET || p.form == Form.STREET || p.form == Form.HILL && n < 14 || p.form == Form.PORT && n < 12 || p.form == Form.BRIDGE && n < 14) return;
-        boolean green = p.form == Form.GREEN;
-        int w = green ? 19 + n / 2 : n < 16 ? 16 : n < 28 ? 21 : n < 45 ? 26 : n < 70 ? 30 : 37, h = green ? 17 : p.form == Form.HILL || n < 16 ? 13 : n < 28 ? 16 : n < 45 ? 19 : n < 70 ? 21 : 28;   // a large church wants its forecourt
-        double best = 1e9;
-        for (int o = 0; o < 2; o++) {
-            int sw = o == 0 ? w : h, sh = o == 0 ? h : w;
-            int[] hs = new int[sw * sh];
-            for (int dz = -16; dz <= 16; dz += 2)
-                next:
-                for (int dx = -16; dx <= 16; dx += 2) {
-                    int x0 = p.centreX + dx - sw / 2, z0 = p.centreZ + dz - sh / 2, c = 0;
-                    for (int z = z0 - 2; z < z0 + sh + 2; z++)
-                        for (int x = x0 - 2; x < x0 + sw + 2; x++) {
-                            if (!l.free(x, z)) continue next;
-                            if (x >= x0 && z >= z0 && x < x0 + sw && z < z0 + sh) hs[c++] = t.ground(x, z);
-                        }
-                    Arrays.sort(hs);
-                    int lo = hs[hs.length / 12], hi = hs[hs.length - 1 - hs.length / 12];
-                    double cost = hi - lo + 0.06 * Math.hypot(dx, dz) + 0.6 * SettlementIndex.unit(SettlementIndex.mix(s.seed() + o, dx, dz));
-                    if (hi - lo > 7 || cost >= best) continue;
-                    best = cost;
-                    qx0 = x0;
-                    qz0 = z0;
-                    qw = sw;
-                    qh = sh;
-                    qy = hs[hs.length / 2];
-                }
-        }
-        if (!hasSquare()) {
-            p.notes.add("no level ground for a square");
-            return;
-        }
-        if (p.form != Form.PLANNED) {
-            // each side leans in at one end; now and then the place closes to a funnel
-            int funnel = rand() < 0.35 ? 2 * (int) (rand() * 2) + (qw >= qh ? 0 : 1) : -1, tip = rand() < 0.5 ? 0 : 1;
-            for (int d = 0; d < 4; d++) {
-                int e = (int) (rand() * 2), m = 1 + (int) (rand() * Math.min(4, ((d & 1) == 0 ? qw : qh) / 6.0));
-                if (d == funnel) {
-                    m = 3 + (int) (rand() * (Math.min(qw, qh) / 4.0));
-                    e = tip;
-                }
-                skew[2 * d + e] = m;
-            }
-        }
-        for (int z = qz0; z < qz0 + qh; z++)
-            for (int x = qx0; x < qx0 + qw; x++) if (rim(x, z) >= 0) l.claim(x, z, Layout.SQUARE, 2 * qy, 0);
-    }
-
-    /** Columns from (x, z) to the nearest side of the square; 0 on its rim, negative outside. */
-    int rim(int x, int z) {
-        double u = (x + 0.5 - qx0) / qw, v = (z + 0.5 - qz0) / qh;
-        if (u < 0 || v < 0 || u > 1 || v > 1) return -1;
-        double n = z + 0.5 - qz0 - (skew[0] + (skew[1] - skew[0]) * u), e = qx0 + qw - x - 0.5 - (skew[2] + (skew[3] - skew[2]) * v);
-        double so = qz0 + qh - z - 0.5 - (skew[5] + (skew[4] - skew[5]) * u), w = x + 0.5 - qx0 - (skew[7] + (skew[6] - skew[7]) * v);
-        return (int) Math.floor(Math.min(Math.min(n, e), Math.min(so, w)));
-    }
-
-    boolean hasSquare() {
-        return qy != Integer.MIN_VALUE;
-    }
-
-    double midX() {
-        return hasSquare() ? qx0 + qw / 2.0 : p.centreX + 0.5;
-    }
-
-    double midZ() {
-        return hasSquare() ? qz0 + qh / 2.0 : p.centreZ + 0.5;
-    }
-
-    /** The point on the square's rim where a street from (x, z) arrives, and its heading there: rather at a corner than in the middle of a side. */
-    double[] mouth(double fromX, double fromZ) {
-        double dx = fromX - midX(), dz = fromZ - midZ();
-        boolean ax = Math.abs(dx) * qh >= Math.abs(dz) * qw;
-        double half = (ax ? qh : qw) / 2.0, d = ax ? dz : dx, off = rand() < 0.65 ? (d >= 0 ? 1 : -1) * (half - 4 - rand() * 2) : (rand() - 0.5) * half;
-        if (Math.abs(d) < half * 0.5 && rand() < 0.5) off = -off;
-        return side(ax ? dx > 0 ? Direction.EAST : Direction.WEST : dz > 0 ? Direction.SOUTH : Direction.NORTH, off);
-    }
-
-    /** The side of the square that looks towards a point. */
-    private Direction towards(double x, double z) {
-        double dx = x - midX(), dz = z - midZ();
-        return Math.abs(dx) * qh >= Math.abs(dz) * qw ? dx > 0 ? Direction.EAST : Direction.WEST : dz > 0 ? Direction.SOUTH : Direction.NORTH;
-    }
-
-    /** The point on one side of the square, {@code off} from its middle, and the heading into the square. */
-    private double[] side(Direction d, double off) {
-        boolean ax = d.getAxis() == Direction.Axis.X;
-        int x = ax ? d.getStepX() > 0 ? qx0 + qw - 1 : qx0 : (int) Math.floor(midX() + off), z = !ax ? d.getStepZ() > 0 ? qz0 + qh - 1 : qz0 : (int) Math.floor(midZ() + off);
-        for (int k = 0; k < 14 && rim(x, z) < 0; k++) {
-            x -= d.getStepX();
-            z -= d.getStepZ();
-        }
-        return new double[]{x + 0.5, z + 0.5, Math.atan2(-d.getStepZ(), -d.getStepX())};
     }
 
     // ================================================================================================ laying a street
@@ -947,7 +969,7 @@ abstract class PlanStreets extends PlanSite {
                 double[] m = hasSquare() ? side(towards(r.x[0], r.z[0]), 0) : new double[]{cx, cz, 0};
                 best = Route.through(t, mainParams(RoadNetwork.ROAD), new double[]{m[0], m[1]}, new double[]{r.x[0], r.z[0]});
             }
-            Way w = lay(0, best, hasSquare() ? qy : Double.NaN, r.y[0], true, 5, null, RoadNetwork.ROAD);
+            Way w = lay(0, best, hasSquare() ? levelAt(best == null ? cx : best.x[0], best == null ? cz : best.z[0]) : Double.NaN, r.y[0], true, 5, null, RoadNetwork.ROAD);
             if (w == null) p.notes.add("no street to the bridge");
         }
         if (secondWay != null) {   // from the market, or from the far head of the first bridge, to the bridge over the other river
@@ -957,7 +979,12 @@ abstract class PlanStreets extends PlanSite {
             Route.Params q = mainParams(RoadNetwork.ROAD);
             q.maxSpan = 0;
             Route f = find(q, m[0], m[1], Double.isNaN(m[2]) ? Double.NaN : m[2] + Math.PI, r.x[0], r.z[0], r.heading(0));
-            Way w = f == null ? null : lay(0, f, home && hasSquare() ? qy : levelAt(m[0], m[1]), r.y[0], true, 5, null, RoadNetwork.ROAD);
+            Way w = f == null ? null : lay(0, f, home && hasSquare() ? m[3] : levelAt(m[0], m[1]), r.y[0], true, 5, null, RoadNetwork.ROAD);
+            if (w == null) {   // the head lies close by the square
+                double[] to = hasSquare() && home ? side(towards(r.x[0], r.z[0]), 0) : new double[]{m[0], m[1], 0, levelAt(m[0], m[1])};
+                f = Route.through(t, q, new double[]{to[0], to[1]}, new double[]{r.x[0], r.z[0]});
+                w = lay(0, f, to.length > 3 ? to[3] : levelAt(to[0], to[1]), r.y[0], true, 4, null, RoadNetwork.ROAD);
+            }
             if (w == null) p.notes.add("no street to the second bridge");
         }
         // ---- the roads in ----
@@ -967,7 +994,7 @@ abstract class PlanStreets extends PlanSite {
             boolean third = bankAt(e.x(), e.z()) == 3 && !Double.isNaN(thirdX), far = third || bankAt(e.x(), e.z()) == 2 && !Double.isNaN(farX);
             if (far || bankAt(e.x(), e.z()) == 1) q.maxSpan = 0;
             double[] m = third ? new double[]{thirdX, thirdZ, Double.NaN} : far ? new double[]{farX, farZ, Double.NaN} : hasSquare() ? mouth(e.x(), e.z()) : new double[]{cx, cz, Double.NaN};
-            double level = far ? levelAt(m[0], m[1]) : hasSquare() ? qy : Double.NaN;
+            double level = far ? levelAt(m[0], m[1]) : hasSquare() ? m[3] : Double.NaN;
             boolean join = far || hasSquare() || !ways.isEmpty();
             Way w = lay(0, approach(q, e.x(), e.z(), e.in(), m[0], m[1], m[2]), e.y(), level, join, 6, e.link(), e.cls());
             if (w == null) {
@@ -994,7 +1021,7 @@ abstract class PlanStreets extends PlanSite {
             Route.Params q = mainParams(RoadNetwork.PATH);
             q.maxSpan = n >= 14 && bank == null ? 40 : 0;
             double[] m = hasSquare() ? mouth(ex, ez) : new double[]{cx, cz, Double.NaN};
-            street(0, q, m[0], m[1], hasSquare() ? qy : ways.isEmpty() ? Double.NaN : levelAt(cx, cz), m[2] + Math.PI, ex, ez, Double.NaN, Double.NaN, false, 0, null, RoadNetwork.PATH);
+            street(0, q, m[0], m[1], hasSquare() ? m[3] : ways.isEmpty() ? Double.NaN : levelAt(cx, cz), m[2] + Math.PI, ex, ez, Double.NaN, Double.NaN, false, 0, null, RoadNetwork.PATH);
         }
         if (!Double.isNaN(thirdX) && entries.stream().noneMatch(e -> bankAt(e.x(), e.z()) == 3)) {
             double dir = Math.atan2(second.alongX ? 0 : second.to - second.from, second.alongX ? second.to - second.from : 0) + (rand() - 0.5) * 1.2;
@@ -1014,6 +1041,7 @@ abstract class PlanStreets extends PlanSite {
     /** The quay, and the street that leads down to it from the market: seldom straight. */
     private void harbourStreet() {
         Quay k = harbour;
+        if (hasSquare() && plazas.get(0).kind == Plaza.Kind.QUAY) return;   // the market lies on the quay itself
         boolean ax = k.sea.getAxis() == Direction.Axis.X;
         double dir = Math.atan2(k.sea.getStepZ(), k.sea.getStepX()), sx = midX(), sz = midZ(), sy = Double.NaN;
         if (hasSquare()) {
@@ -1021,7 +1049,7 @@ abstract class PlanStreets extends PlanSite {
             double[] m = side(k.sea, (rand() - 0.5) * 2 * half);
             sx = m[0];
             sz = m[1];
-            sy = qy;
+            sy = m[3];
         }
         int at = (int) Math.floor((sx - p.centreX) * k.side.getStepX() + (sz - p.centreZ) * k.side.getStepZ()), way = rand() < 0.5 ? -1 : 1;
         at = Math.max(k.a0 + 10, Math.min(k.a1 - 10, at));

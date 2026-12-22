@@ -106,6 +106,12 @@ abstract class PlanGrowth extends PlanReach {
     /** Makes room for a building that found no free place. */
     abstract boolean makeRoom(BuildingType b, int k);
 
+    /** The squares that are there with the first streets, their sides and what stands on them. */
+    abstract void squares(int n);
+
+    /** One more square, where the place has outgrown those it has: false where none is wanted or none fits. */
+    abstract boolean plaza(int k);
+
     /**
      * Grows the settlement founded for {@code n} houses to entry {@code size} of its history, 0 for the one with which it
      * first has {@code n} buildings, as far as the ground allows. What comes as entry h + 1 depends only on the first h:
@@ -119,9 +125,8 @@ abstract class PlanGrowth extends PlanReach {
         double order = 0.55 + 0.42 * rand();
         draws = (int) Math.max(8, Math.min(80, Math.round(Math.log(1 - order) / Math.log(1 - 0.05))));
         linked = (n > 24 ? 0.4 : 0.15) + 0.55 * rand();
-        if (hasSquare() && n >= 18 && p.form != Form.GREEN) marketHall();
-        if (hasSquare()) squareSides();
-        else middle();
+        squares(n);
+        if (!hasSquare()) middle();
         for (Quay q : quays) quaySide(q);
         reach();
         for (Plot q : plots) q.out = way(q.midX(), q.midZ());
@@ -168,7 +173,7 @@ abstract class PlanGrowth extends PlanReach {
                 due.remove(d);
                 done = special(d.type, k) || tried[d.type.ordinal()] > 0 && makeRoom(d.type, k);
                 if (!done && retry(d.type)) due.add(new Due(k + 2, d.type));
-            } else done = rand() < (heart(k) > 0 ? 0.4 : 0.12) && corner(k) || rand() < renewal(k) && renew(k) || house(k) || renew(k);
+            } else done = plaza(k) || rand() < (heart(k) > 0 ? 0.4 : 0.12) && corner(k) || rand() < renewal(k) && renew(k) || house(k) || renew(k);
             link(k);
             for (int q = had; q < plots.size(); q++) conquer(plots.get(q), q);
             if (!done) {
@@ -233,6 +238,7 @@ abstract class PlanGrowth extends PlanReach {
         final List<short[]> built = new ArrayList<>();
         final List<String> notes = new ArrayList<>(p.notes);
         final int told = history.size();
+        final List<Plaza> squares = List.copyOf(plazas);
 
         Present() {
             for (Plot q : plots) as.add(q.copy());
@@ -262,6 +268,10 @@ abstract class PlanGrowth extends PlanReach {
             for (int q = 0; q < plots.size(); q++) plots.get(q).become(as.get(q));
             PlanGrowth.this.ways.clear();
             for (Line w : ways) PlanGrowth.this.ways.add(w.w);
+            PlanGrowth.this.lines.clear();
+            for (Line w : lines) PlanGrowth.this.lines.add(w.w);
+            plazas.clear();
+            plazas.addAll(squares);
             for (List<Line> ls : List.of(ways, lines))
                 for (Line w : ls) {
                     w.w.fronts.clear();
@@ -1125,7 +1135,12 @@ abstract class PlanGrowth extends PlanReach {
                 boolean first = true;
                 for (Plot q : plots) if (!q.gone && q.type == b) first = false;
                 // the great churches need open ground before them
-                if (b == BuildingType.MINSTER && (w.rank != -1 || Math.min(qw, qh) < 25 || w.r.length() < 34) || b == BuildingType.TOWN_CHURCH && (w.rank != -1 || Math.min(qw, qh) < 15)) yield false;
+                int before = w.plaza == null ? 0 : Math.min(w.plaza.w, w.plaza.h);
+                if (b == BuildingType.MINSTER && (w.rank != -1 || before < 25 || w.r.length() < 34) || b == BuildingType.TOWN_CHURCH && (w.rank != -1 || before < 15)) yield false;
+                // each to the square that was laid out for it
+                Plaza.Kind own = b == BuildingType.CHURCH || b == BuildingType.TOWN_CHURCH || b == BuildingType.MINSTER ? Plaza.Kind.CHURCH : b == BuildingType.TOWN_HALL || b == BuildingType.VILLAGE_HALL ? Plaza.Kind.HALL : null;
+                if (own != null && round < 2 && w.rank == -1 && w.plaza != null && w.plaza.kind != own) for (Plaza q : plazas) if (q.kind == own) yield false;
+                if (w.rank == -1 && w.plaza != null && w.plaza.kind == Plaza.Kind.CHURCH && own == Plaza.Kind.HALL && round < 2) yield false;
                 // church and hall look at each other across the square
                 if (w.rank == -1 && great(b)) for (Front f : w.fronts) if (great(f.plot.type)) yield false;
                 yield !first ? here < 0.95 && here > 0.3 : hasSquare() && round < 2 ? w.rank == -1 : here < 0.7 && main && w.rank != -2;
@@ -2139,18 +2154,6 @@ abstract class PlanGrowth extends PlanReach {
         return id;
     }
 
-    /** Lines just inside the square along its sides, clockwise: outside is to the left. */
-    private void squareSides() {
-        double[][] c = {{qx0 + skew[7], qz0 + skew[0]}, {qx0 + qw - skew[2], qz0 + skew[1]}, {qx0 + qw - skew[3], qz0 + qh - skew[4]}, {qx0 + skew[6], qz0 + qh - skew[5]}};
-        for (int d = 0; d < 4; d++) {
-            double[] a = c[d], b = c[(d + 1) & 3];
-            double len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len;
-            Route r = Route.through(t, laneParams(), new double[]{a[0] + 0.5 * ux - 1.5 * uz, a[1] + 0.5 * uz + 1.5 * ux}, new double[]{b[0] - 0.5 * ux - 1.5 * uz, b[1] - 0.5 * uz + 1.5 * ux});
-            Arrays.fill(r.y, qy);
-            lines.add(new Way(-1, 0, r, null, -1));
-        }
-    }
-
     /** Lines along the back of a quay, the land to their right. */
     private void quaySide(Quay q) {
         for (int a = q.a0; a <= q.a1; a++) {
@@ -2388,21 +2391,6 @@ abstract class PlanGrowth extends PlanReach {
         add(q);
         for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.take(q.minX + lx, q.minZ + lz);
         return true;
-    }
-
-    /** The market hall stands free on the square, at one end of it. */
-    private void marketHall() {
-        boolean wide = qw >= qh;
-        Plot q = Plot.of(BuildingType.MARKET_HALL, 0, wide ? Direction.EAST : Direction.SOUTH, qy);
-        if (qw < q.sizeX() + 6 || qh < q.sizeZ() + 6) return;
-        for (int e = 0; e < 8; e++) {
-            q.minX = wide ? qx0 + 2 + e : qx0 + (qw - q.sizeX()) / 2;
-            q.minZ = wide ? qz0 + (qh - q.sizeZ()) / 2 : qz0 + 2 + e;
-            int x1 = q.minX + q.sizeX() - 1, z1 = q.minZ + q.sizeZ() - 1;
-            if (Math.min(Math.min(rim(q.minX, q.minZ), rim(x1, q.minZ)), Math.min(rim(q.minX, z1), rim(x1, z1))) < 2) continue;
-            add(q);
-            return;
-        }
     }
 
     /** A boat shed past the ends of the quay: its back, with the slip, in the water. */

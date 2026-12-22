@@ -57,8 +57,8 @@ final class Paving {
             String s = p.rubbleStem();
             return switch (s) {
                 case "diorite" -> of("andesite", "stone", "polished_diorite", "stone_brick", "stone_brick", "mossy_cobblestone");
-                case "sandstone" -> of("smooth_sandstone", "cut_sandstone", "sandstone", "smooth_sandstone", "sandstone", null);
-                case "red_sandstone" -> of("smooth_red_sandstone", "cut_red_sandstone", "red_sandstone", "smooth_red_sandstone", "red_sandstone", null);
+                case "sandstone" -> of("smooth_sandstone", "cut_sandstone", "sandstone", "stone_brick", "sandstone", null);
+                case "red_sandstone" -> of("smooth_red_sandstone", "cut_red_sandstone", "red_sandstone", "smooth_sandstone", "red_sandstone", null);
                 case "cobbled_deepslate" -> of("cobbled_deepslate", "deepslate_brick", "polished_deepslate", "deepslate_tile", "deepslate_brick", null);
                 case "tuff" -> of("tuff_brick", "andesite", "polished_tuff", "polished_andesite", "tuff_brick", "mossy_cobblestone");
                 case "andesite" -> of("andesite", "cobblestone", "polished_andesite", "stone_brick", "stone_brick", "mossy_cobblestone");
@@ -67,6 +67,24 @@ final class Paving {
                         ? of("cobblestone", "andesite", "brick", "stone_brick", "stone_brick", "mossy_cobblestone")
                         : of("cobblestone", "andesite", "stone", "stone_brick", "stone_brick", "mossy_cobblestone");
             };
+        }
+
+        /**
+         * The same with another stone for bands, frames and rims, as a place buys it for its finest squares: a shade lighter,
+         * darker or redder than its field. {@code u} from 0 to 1 picks it.
+         */
+        Stones accent(Palette p, double u) {
+            String[] k = switch (p.rubbleStem()) {
+                case "sandstone" -> new String[]{"polished_granite", "brick", "polished_andesite"};
+                case "red_sandstone" -> new String[]{"smooth_sandstone", "polished_granite", "brick"};
+                case "diorite" -> new String[]{"polished_andesite", "stone_brick", "polished_granite"};
+                case "cobbled_deepslate" -> new String[]{"polished_tuff", "tuff_brick", "polished_andesite"};
+                case "tuff" -> new String[]{"polished_andesite", "polished_granite", "brick"};
+                case "mud_brick" -> new String[]{"smooth_sandstone", "polished_granite", "brick"};
+                default -> new String[]{"polished_andesite", "polished_granite", "brick", "stone_brick"};
+            };
+            String a = k[(int) (u * k.length)];
+            return new Stones(sett, settSlab, other, otherSlab, full(a), Palette.b(a + "_slab"), drain, drainSlab, step, mossy, mossySlab);
         }
 
         private static Stones of(String sett, String other, String flag, String drain, String step, String mossy) {

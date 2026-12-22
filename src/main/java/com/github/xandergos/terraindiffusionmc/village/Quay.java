@@ -26,6 +26,12 @@ final class Quay {
     final Direction sea, side;
     final Kind kind;
     final boolean river;
+    /**
+     * How far it has come and how it is kept, as with a square: 0 a trodden bank with posts, 1 and 2 gravel and rough stone, 3
+     * paved with a few sorts of things on it, 4 and 5 what a rich harbour has; upkeep from 0, let go, to 1.
+     */
+    int stage;
+    double upkeep = 0.7;
     /** By {@code a - a0}: the front's {@code k}, twice the level of the surface, whether the bank can carry it. */
     final int[] front, lv;
     final boolean[] ok;
