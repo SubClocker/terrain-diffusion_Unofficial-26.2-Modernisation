@@ -1600,7 +1600,9 @@ final class PlanetTectonics {
                     id = pairs.size();
                     pairId.put(key, id);
                     boolean young = rnd.nextDouble() < 0.55;
-                    pairs.add(new double[]{young ? 260 + 230 * rnd.nextDouble() : 600 + 1400 * rnd.nextDouble(),
+                    // (young: from the last closures before the running ones on; the Cimmerian and Verkhoyansk belts
+                    // are 100-250 Myr old, the Urals and Appalachians 250-350. The erosion run wears them down)
+                    pairs.add(new double[]{young ? 60 + 430 * rnd.nextDouble() : 600 + 1400 * rnd.nextDouble(),
                             0.65 + 0.6 * rnd.nextDouble(), 0, region[k], region[q]});
                 }
                 pairs.get(id)[2] += CELL_KM;
