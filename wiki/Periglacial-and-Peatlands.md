@@ -86,9 +86,14 @@ Where both forms could occur, the stronger one wins.
 **Raised bogs** form on the flat (gradient below 2 %) parts of `peat_bog` and `black_spruce_muskeg`.
 **String bogs** form in `string_bog` on gradients below 5 %. Open water never counts as bog.
 
+Where the mires themselves lie is decided with the biomes: the water table must stand at the surface and the climate
+must build peat, and each kind of mire has its own part of that climate (palsas on permafrost, string bogs in the
+continental boreal zone, raised bogs in milder and more oceanic climates, fens where ground water feeds them). See
+[[Biome Selection]], step 4.
+
 **Climate.** Mean annual temperature and precipitation come from the flora climate grid, lapse-corrected to the
 column's real elevation. Wetness is a local topographic position index: the height relative to a ring about 60 m
-out. It is a stand-in until the soil-moisture work's topographic wetness index (TWI) is available.
+out, finer than the 30 m water table the biomes are placed by.
 
 ---
 
@@ -357,7 +362,7 @@ Chunks with no cold or bog biome exit after a biome check.
 - The stripe direction is quantised to 8 directions, from the nearest 16-block anchor.
 - Raised-bog margins are interpolated from a 30 m lattice and can look slightly stepped.
 - The bog halo reads tile heights up to 2 L_max (about 320 blocks at 3.75 m per block) from the chunk.
-- Wetness is a local topographic position index, not yet the TWI.
+- Wetness is a local topographic position index, not the water table of the biomes.
 - Ice-wedge troughs are sunk only at 1.2 m per block or finer; at coarser scales they are a material change.
 - The ice-wedge network repeats every ~150 blocks at 3.75 m per block; it cannot be patched like the sorted
   ground, because a seam would break its lines.

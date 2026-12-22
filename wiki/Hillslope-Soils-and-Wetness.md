@@ -3,7 +3,8 @@
 How deep the soil is, how wet the ground is and how much sun a slope gets, column by column. These three site
 values feed the soil profiles ([[Farming-and-Soil]]), the plants by species ([[Trees-and-Vegetation]]) and the
 moss on rocks ([[Ground-Decorations]]). They are worked out from the terrain tiles only, never from placed blocks,
-so they are the same whatever order chunks generate in, and they change no terrain and no biome.
+so they are the same whatever order chunks generate in, and they change no terrain. The biomes use the 30 m wetness
+index and the glacial till too, for the water table that decides where wetlands stand ([[Biome Selection]], step 4).
 
 ## Soil and regolith depth
 
