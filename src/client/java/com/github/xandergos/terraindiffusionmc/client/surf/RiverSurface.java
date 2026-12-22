@@ -28,7 +28,7 @@ final class RiverSurface {
         boolean flow(int x, int z, RiverWater.Flow f);
     }
 
-    RiverSurface(int ox, int oz, Source source, float flood, float strength, SurfField surf) {
+    RiverSurface(int ox, int oz, Source source, float flood, float strength, SurfField surf, double reach) {
         this.ox = ox;
         this.oz = oz;
         RiverWater.Flow f = new RiverWater.Flow();
@@ -56,7 +56,7 @@ final class RiverSurface {
         rivers = any;
         if (any) drops(white);
         for (int k = 0; k < white.length; k++) texels[k * 4 + 2] = white[k];
-        if (surf != null) cover(surf);
+        if (surf != null) cover(surf, reach);
     }
 
     /** Below each drop of the water's surface the water is white; the foam drifts off downstream. */
@@ -89,11 +89,14 @@ final class RiverSurface {
         }
     }
 
-    private void cover(SurfField surf) {
+    /** Where the surf's sheet lies over the sea, up to its reach from the middle; it runs out as the sheet does, but sooner. */
+    private void cover(SurfField surf, double reach) {
         for (java.util.List<SurfField.Ray> chain : surf.chains) {
             for (SurfField.Ray r : chain) {
                 for (int k = 0; k <= r.shore; k++) {
-                    float c = Math.min(1f, k / 18f) * r.edge;
+                    double near = (reach - Math.hypot(r.x[k] - ox - N / 2.0, r.z[k] - oz - N / 2.0)) / SurfField.BLEND;
+                    float c = (float) SurfMesh.smooth01(2.5 * r.fade[k] * r.edge * SurfMesh.smooth01(near));
+                    if (c <= 0) continue;
                     int x0 = (int) Math.floor(r.x[k]) - ox, z0 = (int) Math.floor(r.z[k]) - oz;
                     for (int d = 0; d < 9; d++) {
                         int x = x0 + d % 3 - 1, z = z0 + d / 3 - 1;

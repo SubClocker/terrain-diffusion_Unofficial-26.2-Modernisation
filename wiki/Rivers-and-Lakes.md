@@ -374,6 +374,8 @@ mobs, in main rivers, tributaries and small streams alike.
   current just holds: 0.6 m at 1 m/s, 2.6 m at 2 m/s.
 - **White water** starts at about 1.7 m/s, breaks on those standing waves and is drawn out in streaks; below a fall the
   water is white and the foam drifts off downstream. After rain, with the speed, there is more of it.
+- **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
+  as the river above it at first and whiter as it falls.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.

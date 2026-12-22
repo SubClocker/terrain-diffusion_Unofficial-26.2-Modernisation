@@ -80,6 +80,8 @@ bubbles, pale and green.
 
 ## On the beach and on rocks
 
+- **Foam on the sand.** Dense behind the front, it opens into a net as it gets older, and the water that runs back draws it
+  out into streaks.
 - **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
   the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
   leaves is wet: dark and shining, until the film has drained or the next wave comes.
@@ -105,11 +107,29 @@ pixels the flat water covers, and a breaker stands above them against the sky an
 
 - **Without a shader pack** it is drawn with the mod's own small shader in the game's own style: the game's water texture,
   darker on the waves' faces and greener where they are thin, and foam in pixels of a sixteenth of a block, lit by the
-  world's light and fog.
+  world's light and fog. The foam's patterns are made once as a texture.
 - **With the patched Photon** the sheet goes through Photon's water, with its reflections, refraction and light, and the
   mod's foam and the light that shines through thin crests on top. **Other packs do not get it**: their shores stay as they
   are.
 - **Inland** nothing is worked out and nothing drawn.
+
+The sheet runs out into the still water over 16 blocks at its seaward end, at the edge of the surf's range and where chunks
+are not loaded, in height, colour and foam. The wet sand's edge is worked out for each pixel from the distance to it.
+
+**What it costs.** Counted in the test scenes (854 × 480, without a shader pack), so not dependent on the computer:
+
+| Breaking Waves | Vertices | Triangles | Sent to the graphics card per rebuild |
+|---|---|---|---|
+| Low | 3000 to 3500 | 4800 to 4900 | 210 to 240 kB |
+| Medium | 5900 to 7700 | 9500 to 10000 | 410 to 510 kB |
+| High | 11000 to 15000 | 17000 to 18500 | 760 to 970 kB |
+
+- The sheet lies over 50 % of the screen for a player on the beach who looks at the sea, and each of its pixels is worked out
+  once (1.0 to 1.06 times). A pixel reads the water's texture once and the foam's patterns up to six times; a river's
+  surface reads them up to twelve times.
+- It is rebuilt at most 75 times a second, on its own thread (2 to 4.5 ms), and not at all while nothing moves. Paths out of
+  view are left out, and paths further off have fewer points.
+- *Off* works nothing out, sends nothing and draws nothing.
 
 ## Settings
 
@@ -125,7 +145,8 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 ## Known limits
 
 - The surf follows the shore line in blocks, smoothed. At the ends of a stretch of shore, for example where a river comes
-  in, waves fade out.
+  in, waves fade out. Round a pier or a thin headland the waves of both sides meet along a line, which can show as a faint
+  seam.
 - Behind a rock that stands alone in the sea the waves close again by their spread of directions, not by true
   diffraction.
 - The sheet does not cast shadows, and Distant Horizons' water, further off than the surf reaches, stays flat.

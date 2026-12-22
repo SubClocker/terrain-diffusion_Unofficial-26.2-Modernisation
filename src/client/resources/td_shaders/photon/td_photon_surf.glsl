@@ -147,14 +147,15 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     if (!td_surf_on()) return;
     vec3 up = normalize(td_surf_normal);
     float n = abs(dot(up, direction_world));
-    // seen through its face, the light has come level through the wave, not up from the ground
-    layer_dist = max(layer_dist, 1.3 * max(td_surf0.z - 0.1, 0.0) * smoothstep(0.02, 0.35, 1.0 - abs(up.y)));
+    // seen through its face, the light has come level through the wave, not up from the ground; and a wave's body is
+    // turned over and full of fine air: no clear view through it to what stands behind
+    float steep = smoothstep(0.02, 0.35, 1.0 - abs(up.y));
+    layer_dist = max(layer_dist, (1.3 * max(td_surf0.z - 0.1, 0.0) + 7.0 * smoothstep(0.3, 1.6, td_surf0.z)) * steep);
     // (the thin lip shows no clear view of what lies behind it: its surface is rough)
     // (thinner than a tenth of a block it is the film on the sand)
-    layer_dist = min(layer_dist, max(td_surf0.z, 4.0 * smoothstep(0.1, 0.5, 1.0 - up.y) * smoothstep(0.10, 0.14, td_surf0.z)) / max(n, 0.18));
+    layer_dist = min(layer_dist, max(td_surf0.z + 7.0 * steep * smoothstep(0.3, 1.6, td_surf0.z), 4.0 * smoothstep(0.1, 0.5, 1.0 - up.y) * smoothstep(0.10, 0.14, td_surf0.z)) / max(n, 0.18));
 }
 
-// Wet sand, under the film the waves leave on it and under shallow water: what share of its light it loses.
 float td_surf_vnoise(vec2 q, uint salt) {
     vec2 i = floor(q), f = q - i;
     ivec2 c = ivec2(i);

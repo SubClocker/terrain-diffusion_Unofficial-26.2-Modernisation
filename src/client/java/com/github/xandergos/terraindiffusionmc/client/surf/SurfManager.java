@@ -311,8 +311,7 @@ public final class SurfManager {
             boolean foam = ClientSettings.waveFoam();
             double at = builtAt;
             // no further than the chunks are drawn, and a flat sea laps only near the viewer
-            double radius = Math.min(q.radius, Minecraft.getInstance().options.getEffectiveRenderDistance() * 16 - 8);
-            if (f != null && f.sea.hs() < 0.15) radius = Math.min(radius, 40);
+            double radius = reach(f);
             double far = radius;
             var window = Minecraft.getInstance().getWindow();
             double high = Math.toRadians(camera.getFov() * 0.5), wide = Math.atan(Math.tan(high) * window.getWidth() / Math.max(1, window.getHeight()));
@@ -423,7 +422,14 @@ public final class SurfManager {
         riverTint = net.minecraft.client.renderer.BiomeColors.getAverageWaterColor(level, eye.blockPosition());
         int ox = cx - RiverSurface.N / 2, oz = cz - RiverSurface.N / 2;
         float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
-        riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f));
+        double reach = reach(f);
+        riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f, reach));
+    }
+
+    /** How far the surf is drawn round the viewer (blocks). */
+    private static double reach(SurfField f) {
+        double radius = Math.min(ClientSettings.surf().radius, Minecraft.getInstance().options.getEffectiveRenderDistance() * 16 - 8);
+        return f != null && f.sea.hs() < 0.15 ? Math.min(radius, 40) : radius;
     }
 
     /** A shader pack's program that reads {@code uRiverTex} is being made (Iris). */
