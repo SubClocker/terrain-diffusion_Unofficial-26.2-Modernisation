@@ -89,14 +89,14 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
         float wide = td_foam_patches(scene_xz, 4, 92u);
         bunch = smoothstep(0.50, 0.80, 0.65 * held + 0.35 * wide);
         // the current is never straight: its threads wind, and are here longer and there shorter
-        wind = vec2(-dir.y, dir.x) * (1.5 * (td_foam_patches(scene_xz, 2, 93u) - 0.5) + 0.7 * (td_foam_patches(scene_xz, 1, 94u) - 0.5));
-        pace = mix(0.05, 0.20, smoothstep(0.25, 0.75, td_foam_patches(scene_xz, 2, 95u)));
+        wind = vec2(-dir.y, dir.x) * (0.9 * (td_foam_patches(scene_xz, 2, 93u) - 0.5) + 0.25 * (td_foam_patches(scene_xz, 1, 94u) - 0.5));
+        pace = mix(0.10, 0.28, smoothstep(0.25, 0.75, td_foam_patches(scene_xz, 2, 95u)));
         shear = clamp(abs(length(td_river_texel((base + across) / uRiverBox.z).xy) - length(td_river_texel((base - across) / uRiverBox.z).xy)) / max(speed, 0.5) * 3.0 - 0.2, 0.0, 1.0);
     }
     float near = 1.0 - smoothstep(0.04, 0.22, footprint), mid = 1.0 - smoothstep(0.15, 0.6, footprint);
     // standing waves, their crests across the current, drawn in the two nearest of 16 fixed directions
-    float stand = smoothstep(0.35, 1.0, v) * (0.35 + 0.90 * r.white) * mid * (1.0 - 0.75 * wake.near), crest = 0.0;   // (behind a thing stand its own waves)
-    if (stand > 0.01) {
+    float stand = smoothstep(0.35, 1.0, v) * (0.35 + 0.90 * r.white) * mid * (1.0 - wake.near), crest = 0.0;   // (behind a thing stand its own waves)
+    if (stand > 0.03) {
         float len = clamp(0.64 * v * v, 0.7, 5.0);
         float o = log2(len);
         float a = atan(dir.y, dir.x) * (16.0 / 3.14159265), a0 = floor(a), t = a - a0;
@@ -157,7 +157,7 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
                 float lot = max(bunch, shear);
                 if (lot > 0.0) {
                     float t = 1.02 - 0.42 * lot, fine = mix(0.5, td_river_streaks(at + wind, dir, 5, pace, salt + 5u), mid);
-                    float sum = 0.60 * fine + 0.40 * td_foam_noise(at + wind, 1, salt + 6u).x, thick = smoothstep(t - 0.12, t + 0.16, sum);
+                    float sum = 0.60 * fine + 0.40 * td_foam_noise(at + wind, 1, salt + 6u).x, thick = smoothstep(t - 0.17, t + 0.26, sum);
                     if (thick > 0.0 && near > 0.0) {
                         // close by it is no paint but bubbles: torn at the edges, open inside
                         vec3 a = td_foam_noise(at + 0.6 * wind, 7, salt + 7u), b = td_foam_noise(at + 0.03 * a.yz, 19, salt + 8u);
@@ -173,10 +173,12 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
             relief += w * rl * f;
             light += w * li;
         }
-        if (wake.loose > 0.0 && wake.cover > 0.004) {
-            vec2 rl;
-            float li, f = td_foam(at, wake.cover, footprint, rl, li);
-            loose += w * vec4(f, li * f, rl * f);
+        if (wake.loose * wake.cover > 0.02) {
+            // (threads and shreds on the water between two wakes)
+            vec3 a = td_foam_noise(at, 2, salt + 9u), b = td_foam_noise(at + 0.12 * a.yz, 6, salt + 10u);
+            float t = 0.74 - 0.56 * wake.cover, f = smoothstep(t - 0.16, t + 0.26, 0.55 * a.x + 0.45 * b.x);
+            if (near > 0.0 && f > 0.0) f *= mix(1.0, smoothstep(0.25, 0.65, 0.4 * b.x + 0.6 * td_foam_noise(at + 0.10 * b.yz, 17, salt + 11u).x), near * (0.9 - 0.4 * f));
+            loose += w * f * vec4(1.0, 0.60 + 0.50 * b.x, 0.03 * a.yz + 0.03 * b.yz);
         }
         foam_w += w;
     }
@@ -191,6 +193,8 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
         wake.relief += part * loose.zw;
         wake.foam = all;
     }
+    // (white water shows the light and the shade of a wave more than clear water does: no light comes through it from below)
+    grad *= 1.0 + 0.6 * wake.foam;
     // (what the things in the river leave behind lies over it)
     light = mix(light, wake.light, wake.foam);
     relief = relief * (1.0 - wake.foam) + wake.relief;
