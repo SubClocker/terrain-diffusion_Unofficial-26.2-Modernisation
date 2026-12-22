@@ -32,10 +32,24 @@ dz/dt = div( D grad z / (1 - (|grad z| / Sc)^2) )  -  K A^m |grad z|  +  U
   creep faster than water can cut it, so given time ridges and valleys come out evenly spaced at roughly ten `Lc`
   (Perron, Kirchner and Dietrich 2009). `Lc` is the main input here. In the time the mod gives them, the hollows the 30 m
   ground already hints at grow first, and `Lc` decides how deep, how sharp and how close together they get.
-- **`U`** holds the land where the terrain model put it: after each step the mean height of every 60 m of ground is
-  returned to what it was. Mountains, plains and river valleys keep their place; only the form below that size changes.
+- **`U`** holds the land where the terrain model put it: after each step the mean height of every 120 m of ground is
+  returned to what it was, the lost height being given back to its slopes, not to the flat beside them. Mountains, plains
+  and river valleys keep their place; only the form below that size changes.
+- **Rivers first.** The model runs on the ground as the rivers have cut it, and drains to the water at its foot. So the
+  walls of a gorge get spurs, ledges and scree like any hillside; the water, its banks and its flood plain stay as the
+  river made them.
 
 It is solved on cells of about 7.5 m (2 blocks at scale 8) for 18,000 years in 6 implicit steps.
+
+**Even hillsides run longer.** The 30 m ground of the terrain model is smoother below some 200 m than real land: on slopes,
+its relief at that size was 4 to 10 m in the places measured, where lidar shows 6 to 14 m. A hillside as even as a ramp (less than 3 m of it) therefore
+evolves up to 3.5 times as long, one that already has hollows (over 7 m) no longer than before. The sides of valleys that a
+river cut as even banks get the longer time too. Two exceptions: walls steeper than 37° keep their shape, and a **dip slope**,
+which runs with the bedding of its rock (to within some 10°), stays even while the scarp across the beds is cut.
+
+**Slides hold the slopes back.** Soil and weathered rock do not stand steeper than an angle of rest of about 41°, from place
+to place some 30° to 49°; bare rock stands steeper. Half of what rises above it is taken off. So water that cuts deeper
+makes no steeper hillsides (threshold slopes: Schmidt and Montgomery 1995; Burbank and others 1996).
 
 | Rock | `Lc` | `Sc` | Looks like |
 |---|---|---|---|
@@ -182,6 +196,20 @@ in 10 of the 13, roughness at 15 m in 9, crest curvature in 8, median slope, hil
 Averaged over all 13, each of the seven measures is nearer to the real ground. Worse than before: the San Juan Mountains,
 Mesa Verde and the West Virginia hills are smoother at 15 m than they were and than they should be.
 
+The table was measured before even hillsides ran longer. That rule was set with another test. The terrain model's ground is
+smoother than averaged lidar below some 200 m, so the relief of the fifteen places below that size was cut to 35 % before the mod
+got them, and it had to grow the rest back. Distance to the lidar over sixteen measures of slope, roughness, valley spacing and
+cliff height (0 = the same), without and with the longer run:
+
+| | Without | With |
+|---|---|---|
+| Six places used to set it (Smoky, Oregon, West Virginia, Gabilan, Valley and Ridge, San Juan) | 0.324 | 0.276 |
+| Nine others | 0.237 | 0.219 |
+
+Fourteen of the fifteen come closer; Yosemite Valley moves away (0.079 to 0.089). On lidar ground that was only averaged, which is
+missing less, the longer run overshoots: 0.145 to 0.164, most of all in the Oregon Coast Range. The dip-slope rule could not be
+tested this way, since the rock layers of the mod do not follow those of the real places.
+
 ## Cost
 
 In the Canyonlands and the Great Smoky Mountains a tile of 256 by 256 blocks took 0.57 and 0.71 s with the model, and 1.1
@@ -211,6 +239,8 @@ a chunk.
   equation governing fluvial incision and landscape evolution. *Geomorphology* 180-181: 170-179.
 - Cruden, D. M. and Varnes, D. J. (1996). Landslide types and processes. In *Landslides: Investigation and Mitigation*,
   Transportation Research Board Special Report 247: 36-75.
+- Burbank, D. W. et al. (1996). Bedrock incision, rock uplift and threshold hillslopes in the northwestern Himalayas. *Nature*
+  379: 505-510.
 - Culmann, K. (1875). *Die graphische Statik*. Meyer und Zeller, Zürich.
 - Freeman, T. G. (1991). Calculating catchment area with divergent flow based on a regular grid. *Computers &
   Geosciences* 17: 413-422.
@@ -226,6 +256,8 @@ a chunk.
 - Schmidt, K. M. and Montgomery, D. R. (1995). Limits to relief. *Science* 270: 617-620.
 - Selby, M. J. (1980). A rock mass strength classification for geomorphic purposes: with tests from Antarctica and New
   Zealand. *Zeitschrift für Geomorphologie* 24: 31-51.
+- Zhao, H. (2005). A fast sweeping method for eikonal equations. *Mathematics of Computation* 74: 603-627. (Slopes at the
+  angle of rest.)
 - Zhou, G., Sun, Z. and Fu, S. (2016). An efficient variant of the Priority-Flood algorithm for filling depressions in
   raster digital elevation models. *Computers & Geosciences* 90: 87-96.
 - Lidar: U.S. Geological Survey 3D Elevation Program, 1 m digital elevation models (public domain).

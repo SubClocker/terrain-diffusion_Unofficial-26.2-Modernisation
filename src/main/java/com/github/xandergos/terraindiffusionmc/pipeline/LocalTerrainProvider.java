@@ -1271,10 +1271,13 @@ public final class LocalTerrainProvider {
             GroundDetail.Field field = new GroundDetail.Field(gw[0], gw[1], i1n - gp, j1n - gp,
                     (i2n - i1n) + 2 * gp, (j2n - j1n) + 2 * gp);
             GroundDetail.TIMES[4] += System.nanoTime() - tg;
+            float[][] plain = elevNoCliffs;
+            GroundDetail.Hills over = !hills ? null : (dug, level) -> HillRelief.change(pipeline, elevUp, plain, cropI1 - 1, cropJ1 - 1,
+                    H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p,
+                    new HillRelief.Rivers(rivers(), dug, level));
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink(),
-                    hills ? HillRelief.change(pipeline, elevUp, elevNoCliffs, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, i1 - 1, j1 - 1, scale,
-                            cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p) : null);
+                    over);
         }
         // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise
         // be cut and fanned over the sand); biomes still use elevSmooth
@@ -1293,7 +1296,7 @@ public final class LocalTerrainProvider {
         Talus.Tile talus = null;
         if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
             talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
-                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, z, gh, gw, r0, c0, per, scale, cacheStamp()));
+                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()));
             if (talus.raises()) {
                 float[] near = rivers() == null ? null
                         : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
