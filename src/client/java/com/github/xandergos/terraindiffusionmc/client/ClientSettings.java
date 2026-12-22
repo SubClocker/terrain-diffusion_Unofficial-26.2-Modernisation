@@ -521,10 +521,10 @@ public final class ClientSettings {
 
     private static Surf surf = Surf.MEDIUM;
 
-    /** How the drawn ground sinks below the horizon with distance: as on the Earth, more than that, or not at all. */
-    public enum WorldCurve { REAL, STRONGER, OFF }
+    /** How the drawn ground sinks below the horizon with distance: not at all, as on the Earth, or more than that. */
+    public enum WorldCurve { OFF, REAL, STRONGER }
 
-    private static WorldCurve worldCurve = WorldCurve.REAL;
+    private static WorldCurve worldCurve = WorldCurve.OFF;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
@@ -1033,7 +1033,7 @@ public final class ClientSettings {
         cloudShadows = flag(props, "cloud_shadows");
         oceanWaves = parse(OceanWaves.class, props.getProperty("ocean_waves"), OceanWaves.MEDIUM);
         surf = parse(Surf.class, props.getProperty("surf"), Surf.MEDIUM);
-        worldCurve = parse(WorldCurve.class, props.getProperty("world_curve"), WorldCurve.REAL);
+        worldCurve = parse(WorldCurve.class, props.getProperty("world_curve"), WorldCurve.OFF);
         waveFoam = flag(props, "wave_foam");
         wavesPlayerScale = flag(props, "waves_player_scale");
         cloudReplacePack = flag(props, "cloud_replace_pack");
