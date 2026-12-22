@@ -53,7 +53,8 @@ final class SurfRenderer {
     private static RenderPipeline pipeline, depthOnly;
     private static final GpuBuffer[] VERTICES = new GpuBuffer[BUFFERS], INDICES = new GpuBuffer[BUFFERS];
     private static int next;
-    private static SurfManager.Frame uploaded;
+    /** The {@link SurfManager.Frame#number} of the surface in the buffers. */
+    private static long uploaded;
     private static int current = -1;
     private static java.util.concurrent.Future<byte[][]> patternJob;
     private static GpuTextureView patternView;
@@ -127,14 +128,19 @@ final class SurfRenderer {
     }
 
     private static void render(LevelRenderContext context) {
-        Minecraft mc = Minecraft.getInstance();
-        if (!SurfManager.wanted(mc.level)) return;
-        Vec3 eye = mc.gameRenderer.mainCamera().position();
-        SurfManager.Frame f = SurfManager.frame(mc.gameRenderer.mainCamera());
-        if (f == null || f.data.indexCount == 0) return;
-        if (vanilla() && !patterns()) return;
-        if (f != uploaded || current < 0) upload(f);
-        draw(mc, f.data, eye);
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (!SurfManager.wanted(mc.level)) return;
+            Vec3 eye = mc.gameRenderer.mainCamera().position();
+            SurfManager.Frame f = SurfManager.frame(mc.gameRenderer.mainCamera());
+            if (f == null || f.data.indexCount == 0) return;
+            if (vanilla() && !patterns()) return;
+            if (f.number != uploaded || current < 0) upload(f);
+            draw(mc, f.data, eye);
+        } catch (RuntimeException | LinkageError e) {
+            // (no wave is worth the game)
+            SurfManager.fail(e);
+        }
     }
 
     /** Whether the foam's patterns for the mod's own shader are there; asks for them the first time. */
@@ -143,7 +149,11 @@ final class SurfRenderer {
         if (patternJob == null) patternJob = SurfManager.work(SurfPatterns::make);
         if (!patternJob.isDone()) return false;
         byte[][] levels = SurfManager.result(patternJob);
-        if (levels == null) return false;
+        patternJob = null;
+        if (levels == null) {
+            SurfManager.fail(new IllegalStateException("no foam patterns"));   // (a job that failed has said why)
+            return false;
+        }
         GpuTexture t = RenderSystem.getDevice().createTexture(() -> "terrain diffusion foam patterns", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
                 GpuFormat.RGBA8_UNORM, SurfPatterns.SIZE, SurfPatterns.SIZE, 1, SurfPatterns.LEVELS);
         for (int l = 0; l < SurfPatterns.LEVELS; l++) {
@@ -152,7 +162,6 @@ final class SurfRenderer {
             MemoryUtil.memFree(b);
         }
         patternView = RenderSystem.getDevice().createTextureView(t);
-        patternJob = null;
         return true;
     }
 
@@ -161,7 +170,7 @@ final class SurfRenderer {
         VERTICES[next] = store(VERTICES[next], GpuBuffer.USAGE_VERTEX, "surf vertices", f.data.vertices);
         INDICES[next] = store(INDICES[next], GpuBuffer.USAGE_INDEX, "surf indices", f.data.indices);
         current = next;
-        uploaded = f;
+        uploaded = f.number;
     }
 
     private static GpuBuffer store(GpuBuffer b, int usage, String name, ByteBuffer data) {

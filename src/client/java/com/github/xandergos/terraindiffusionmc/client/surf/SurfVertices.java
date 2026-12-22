@@ -85,8 +85,17 @@ final class SurfVertices {
     }
 
     private static ByteBuffer grow(ByteBuffer b, int size) {
+        ByteBuffer more = MemoryUtil.memAlloc(size + size / 2);
         MemoryUtil.memFree(b);
-        return MemoryUtil.memAlloc(size + size / 2);
+        return more;
+    }
+
+    /** Gives the memory back, which the collector does not see; the object is of no use after it. */
+    void free() {
+        MemoryUtil.memFree(vertices);
+        MemoryUtil.memFree(indices);
+        vertices = indices = null;
+        vertexCount = indexCount = 0;
     }
 
     private static int half(int rgb) {

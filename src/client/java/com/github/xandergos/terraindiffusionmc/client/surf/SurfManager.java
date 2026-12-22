@@ -48,6 +48,8 @@ public final class SurfManager {
     /** A frame's surface, ready to upload. */
     static final class Frame {
         final SurfVertices data = new SurfVertices();
+        /** Another one with each surface that is written into it. */
+        long number;
         /** The water's velocity at the player (blocks/s) and its height there; NaN away from the surf. */
         final double[] swim = new double[2];
         float swimHeight = Float.NaN;
@@ -92,7 +94,9 @@ public final class SurfManager {
     private static final SurfMesh MESH = new SurfMesh();
     private static final SurfTrain TRAIN = new SurfTrain(0x5EA57A7EL);
     private static Future<Frame> frameJob;
-    private static Frame shown, spare = new Frame();
+    /** The surface that is drawn, the one the job writes into and one whose buffers wait for the next (render thread). */
+    private static Frame shown, writing, spare;
+    private static long frames;
     /** The waves' clock (s): stops with the game's pause. */
     private static double clock;
     private static long clockNanos;
@@ -125,8 +129,37 @@ public final class SurfManager {
         SurfRenderer.init();
     }
 
+    /** Keeps the buffers of a surface that is no longer drawn for the next one; with some kept already they are freed. */
+    private static void drop(Frame f) {
+        if (f == null) return;
+        if (spare == null) spare = f;
+        else f.data.free();
+    }
+
+    /** Frees the buffers of all surfaces; those a job still writes into only after it, on its thread. */
+    private static void release() {
+        if (writing != null) {
+            SurfVertices last = writing.data;
+            if (frameJob != null) FRAMES.execute(last::free);
+            else last.free();
+        }
+        if (shown != null) shown.data.free();
+        if (spare != null) spare.data.free();
+        frameJob = null;
+        shown = writing = spare = null;
+    }
+
+    /** No surf until the world is left. */
+    static void fail(Throwable e) {
+        if (!failed) LOG.warn("The surf is off for this session", e);
+        failed = true;
+    }
+
     private static void reset() {
+        release();
         GROUND.clear();
+        fieldJob = null;
+        riverJob = null;
         water = false;
         field = null;
         fieldVersion = -1;
@@ -153,13 +186,13 @@ public final class SurfManager {
             if (!wanted(level)) {
                 field = null;
                 fieldVersion = -1;
+                release();
                 return;
             }
             surf(level, eye);
             if (!mc.isPaused()) push(player);
-        } catch (RuntimeException e) {
-            failed = true;
-            LOG.warn("The surf is off for this session", e);
+        } catch (RuntimeException | LinkageError e) {
+            fail(e);
         }
     }
 
@@ -282,10 +315,13 @@ public final class SurfManager {
         stepClock();
         SurfField f = field;
         if (frameJob != null && frameJob.isDone()) {
-            Frame done = result(frameJob);
+            Frame done = result(frameJob), into = writing;
             frameJob = null;
-            if (done != null) {
-                if (shown != null) spare = shown;
+            writing = null;
+            if (done == null) {
+                drop(into);
+            } else {
+                drop(shown);
                 shown = done;
                 for (SurfMesh.Impact i : done.impacts) IMPACTS.add(new double[]{ticks, i.x(), i.z(), i.height(), i.rock() ? 1 : 0});
                 while (IMPACTS.size() > 200) IMPACTS.removeFirst();
@@ -294,6 +330,7 @@ public final class SurfManager {
         boolean vanilla = SurfRenderer.vanilla();
         RiverSurface r = river != null && (vanilla ? river.rivers : !river.falls.isEmpty()) ? river : null;
         if (f == null && r == null) {
+            drop(shown);
             shown = null;
             return null;
         }
@@ -307,6 +344,8 @@ public final class SurfManager {
             builtEye = eye;
             Frame into = spare != null ? spare : new Frame();
             spare = null;
+            writing = into;
+            into.number = ++frames;
             ClientSettings.Surf q = ClientSettings.surf();
             boolean foam = ClientSettings.waveFoam();
             double at = builtAt;
@@ -361,9 +400,7 @@ public final class SurfManager {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (java.util.concurrent.ExecutionException e) {
-            failed = true;
-            spare = new Frame();
-            LOG.warn("The surf is off for this session", e.getCause());
+            fail(e.getCause());
         }
         return null;
     }
