@@ -17,8 +17,8 @@ ground once the land around it is made.
   2,350 at scale 8). Poorer land is sparser.
 - **Height** counts through the temperature: 6.5 K colder for every km higher, judged on the lowest quarter of the ground
   a settlement can reach. So the last fields lie a few hundred metres up in cold country and above 3,000 m in the
-  tropics. Above 3,800 m farming thins out whatever the warmth, and it ends at 4,700 m: highland barley in Tibet is
-  mostly grown at 2,500 to 4,500 m ([Land 2021](https://doaj.org/article/0d58d22abe2e416584d1594b95ab4261)).
+  tropics. Above 3,800 m farming thins out whatever the warmth, and it ends at 4,700 m; those two heights are an
+  assumption of the mod.
 - **The best ground near by.** Every settlement looks for its site within half a candidate cell (64 x scale blocks each
   way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It
   weighs room for its houses, the walk to water, gentle ground, in cold country low ground and the side facing the sun, a

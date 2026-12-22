@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * </ul>
  * then multiplied by the <b>soil</b> the climate makes ({@link FarmModel#soilBaseFromClimate}: rich in temperate
  * sub-humid country, leached in the wet tropics, thin in the cold and the desert) and by an altitude penalty (none
- * below 3800 m, zero by 4700 m, the highest barley of Tibet). Water access, flatness and the biome of the actual site are judged later from the
+ * below 3800 m, zero by 4700 m, an assumption). Water access, flatness and the biome of the actual site are judged later from the
  * terrain itself ({@link SettlementPlanner}).
  *
  * <p>That is a rule for grain. Where the summer is too cool for it people live from grass ({@link #herding}) and from
