@@ -62,6 +62,7 @@ final class ExplorerApi {
         server.createContext("/api/settlements/area", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementArea)));
         server.createContext("/api/settlements/search", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementSearch)));
         server.createContext("/api/settlements/card", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementCard)));
+        server.createContext("/api/settlements/plan", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementPlan)));
         server.createContext("/api/settlements/spot", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementSpot)));
         server.createContext("/api/export/start", ExplorerServer.guard(ExplorerApi::handleExportStart));
         server.createContext("/api/export/estimate", ExplorerServer.guard(ExplorerApi::handleExportEstimate));
@@ -416,6 +417,20 @@ final class ExplorerApi {
         Map<String, Object> c = ExplorerSettlements.card((int) x, (int) z, ExplorerServer.eyes(ex));
         if (c == null) ExplorerServer.sendError(ex, 404, "There is no settlement at this place.");
         else ExplorerServer.sendJson(ex, 200, c);
+    }
+
+    /** GET /api/settlements/plan?x&z: the map of the settlement whose listed centre is block (x, z), as far as there is one ({@link ExplorerSettlements#plan}). */
+    private static void handleSettlementPlan(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        double x = num(q, "x"), z = num(q, "z");
+        if (!(Math.abs(x) <= 1e8) || !(Math.abs(z) <= 1e8)) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad position.");
+            return;
+        }
+        Map<String, Object> p = ExplorerSettlements.plan((int) x, (int) z, ExplorerServer.eyes(ex));
+        if (p == null) ExplorerServer.sendError(ex, 404, "There is no settlement at this place.");
+        else ExplorerServer.sendJson(ex, 200, p);
     }
 
     /**

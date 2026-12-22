@@ -187,6 +187,7 @@ public final class SettlementBook extends SavedData {
     /** A settlement is planned: what came of it. From any thread. */
     static void note(SettlementPlan p) {
         write(Place.of(p));
+        TownMap.note(p);
     }
 
     static void write(Place p) {

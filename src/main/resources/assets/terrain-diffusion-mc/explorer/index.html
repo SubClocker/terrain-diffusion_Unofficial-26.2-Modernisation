@@ -6186,7 +6186,7 @@ async function vilWanted() {
     const lines = kmPerPx() <= VIL_LINES;
     let miss = n ? n.keys.filter(k => { const q = n.st.get(k); return !q || q.old || (q.open || lines && q.ropen !== false) && t - q.t > 900; }) : [];
     vil.open = miss.length > 0;
-    if (n && !miss.length && state.worldOpen && n.keys.length <= 12) miss = n.keys.filter(k => t - n.st.get(k).t > 20000);
+    if (n && !miss.length && state.worldOpen) miss = n.keys.filter(k => t - n.st.get(k).t > 20000).sort((p, q) => n.st.get(p).t - n.st.get(q).t).slice(0, 40);
     if (!n || miss.length) {
       const r = await vilFetch(`/api/settlements/area?t=${miss.slice(0, 120).join(',')}&min=${n ? n.level : 0}&roads=${lines ? 1 : 0}&page=${PAGE}`);
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -6195,8 +6195,14 @@ async function vilWanted() {
       vil.size = d.size; vil.around = d.around; vil.named = d.named;
       const mine = !!d.discovered + (d.why || '');
       if (mine !== vil.mine + vil.why) { vil.mine = !!d.discovered; vil.why = d.why || ''; vilRender(); }
+      const c = vil.card && vil.sel === vil.card.id && $('feat-card').style.display !== 'none' ? vil.card : null;
+      let moved = false, own = false;
       for (const [k, q] of Object.entries(d.squares)) {
-        const [a, b] = k.split(':').map(Number);
+        const [a, b] = k.split(':').map(Number), old = n.st.get(k);
+        if (old && old.places.length) {   // a place's exact spot is known by now, or that nothing stands there
+          const now = new Map(q.places.map(o => [o.id, o]));
+          for (const o of old.places) { const p = now.get(o.id); if (!p || p.state !== o.state || p.x !== o.x || p.z !== o.z || p.version !== o.version) { moved = true; if (c && c.id === o.id) own = true; } }
+        }
         n.st.set(k, { a, b, t: performance.now(), places: q.places, roads: q.roads, open: !!q.open, ropen: lines ? !!q.roads_open : null });   // null: not asked for
       }
       for (const st of Object.values(vil.stores)) while (st.size > 1500) st.delete(st.keys().next().value);
@@ -6204,10 +6210,10 @@ async function vilWanted() {
       vil.open = vilState();
       wait = first ? 30 : vil.open ? 1000 : 20500;
       if (Object.keys(d.squares).length) draw();
-      const c = vil.card;
-      if (c && c.roads_open && vil.sel === c.id && $('feat-card').style.display !== 'none') {   // its roads are known by now?
+      if (moved && !vil.looking && !vil.busy && vil.found) vilAsk();
+      if (c && !vil.looking) {   // the card too: moved, or its roads are known by now
         const o = n && n.st.get(Math.floor(c.at[1] / vil.size) + ':' + Math.floor(c.at[0] / vil.size));
-        if (o && o.ropen === false) vilOpen(c);
+        if (own || c.roads_open && o && o.ropen === false) vilOpen(c);
       }
     } else { vil.open = vilState(); wait = vil.open ? 1000 : 20500; }
   } catch (_) { wait = 4000; }

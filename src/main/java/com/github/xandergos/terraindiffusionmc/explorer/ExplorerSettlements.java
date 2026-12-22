@@ -7,6 +7,7 @@ import com.github.xandergos.terraindiffusionmc.village.SettlementBook;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.village.SiteClimate;
 import com.github.xandergos.terraindiffusionmc.village.SiteKind;
+import com.github.xandergos.terraindiffusionmc.village.TownMap;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -496,7 +497,8 @@ final class ExplorerSettlements {
      * {@code buildings}, {@code kind} (hamlet, village, large village, town), {@code lives} (farming, herding, fishing,
      * harbour), {@code site} (why it was founded there: river bank, confluence, ...; left out where it is only the land),
      * {@code core} and {@code radius} (blocks: the built-up part and with its fields), {@code state} (possible, certain,
-     * built; empty: nothing stands there), {@code at} its listed centre, by which {@link #card} finds it.
+     * built; empty: nothing stands there), {@code at} its listed centre, by which {@link #card} finds it, and for a built
+     * one the {@code version} of its {@link #plan}.
      */
     static Map<String, Object> json(SettlementIndex.Settlement listed) {
         return json(listed, Now.of(listed));
@@ -520,6 +522,7 @@ final class ExplorerSettlements {
         m.put("radius", p != null ? p.radius() : s.radius());
         m.put("state", now.empty() ? "empty" : p != null ? "built" : now.certain ? "certain" : "possible");
         m.put("at", new int[]{listed.x(), listed.z()});
+        if (p != null) m.put("version", p.version());
         return m;
     }
 
@@ -541,6 +544,53 @@ final class ExplorerSettlements {
             line[2 * i + 1] = (int) Math.round(l.zs[i]);
         }
         m.put("line", line);
+        return m;
+    }
+
+    /**
+     * The map of the settlement whose listed centre is block (x, z) ({@link TownMap}): {@code id}, {@code version} (left out:
+     * there is no map of it, or none yet), {@code ground} and {@code land} as rectangles ({@code x}, {@code z}, {@code w},
+     * {@code h}, blocks to a {@code cell}, the names of its values and its {@code runs} in base64), the {@code types} of its
+     * buildings ({@code name}, {@code use}) and {@code buildings}: number of the type, x, z, size in x and z, side of the front
+     * (0 south, 1 west, 2 north, 3 east). Null: no such settlement, or none that {@code eyes} know. It is read, never made.
+     */
+    static Map<String, Object> plan(int x, int z, Eyes eyes) {
+        SettlementIndex.Settlement s = listed(x, z);
+        if (s == null || !eyes.see(s)) return null;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id(s));
+        Now now = Now.of(s);
+        TownMap t = now.book == null || now.empty() ? null : TownMap.of(s.id());
+        // (made with other settings, a map of the same number can show another place)
+        if (t == null || Math.abs(t.x() - now.x()) > 16 || Math.abs(t.z() - now.z()) > 16) return m;
+        m.put("version", t.version());
+        m.put("ground", raster(t.ground(), 1, java.util.Arrays.stream(TownMap.Ground.values()).map(Enum::name).toList()));
+        m.put("land", raster(t.land(), TownMap.CELL, TownMap.landUses()));
+        Map<String, Integer> types = new LinkedHashMap<>();
+        List<Map<String, Object>> names = new ArrayList<>();
+        List<int[]> l = new ArrayList<>();
+        for (TownMap.Building b : t.buildings()) {
+            Integer n = types.get(b.type());
+            if (n == null) {
+                types.put(b.type(), n = types.size());
+                names.add(Map.of("name", b.label(), "use", b.use() == null ? "small" : b.use().name().toLowerCase(Locale.ROOT)));
+            }
+            l.add(new int[]{n, b.x(), b.z(), b.sizeX(), b.sizeZ(), b.front()});
+        }
+        m.put("types", names);
+        m.put("buildings", l);
+        return m;
+    }
+
+    private static Map<String, Object> raster(TownMap.Raster r, int cell, List<String> values) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("x", r.x());
+        m.put("z", r.z());
+        m.put("w", r.w());
+        m.put("h", r.h());
+        m.put("cell", cell);
+        m.put("values", values.stream().map(v -> v.toLowerCase(Locale.ROOT)).toList());
+        m.put("runs", java.util.Base64.getEncoder().encodeToString(r.runs()));
         return m;
     }
 
