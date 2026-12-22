@@ -51,8 +51,8 @@ public final class SettlementBook extends SavedData {
     private static final int EVERY = 60;
     /** Blocks from the houses at which a place counts as discovered where it has no fields that far out. */
     private static final int NEAR = 32;
-    /** Blocks from which a light on the coast counts as discovered. */
-    private static final int SEEN = 128;
+    /** Blocks from which a light on the coast counts as discovered: it is there to be seen from afar. */
+    private static final int SEEN = 384;
     /** Side (blocks) of the squares the places are sorted into; no place reaches further from its middle. */
     private static final int SQUARE = 1024;
 

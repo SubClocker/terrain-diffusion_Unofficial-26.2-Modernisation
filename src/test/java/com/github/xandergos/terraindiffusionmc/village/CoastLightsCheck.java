@@ -188,12 +188,12 @@ public class CoastLightsCheck {
         boolean near = true, off = true;
         for (CoastLights.Site s : sites) {
             if (s == null || s.kind() == CoastLights.Kind.HARBOUR) continue;
-            book.visit(bob, s.x(), s.z() - 200);
+            book.visit(bob, s.x(), s.z() - 420);
             off &= !book.lightsKnownTo(bob).contains(s.light().id());
-            book.visit(ann, s.x() + 100, s.z());
+            book.visit(ann, s.x() + 350, s.z());
             near &= seen.add(s.light().id()) && book.lightsKnownTo(ann).contains(s.light().id()) && s.light().equals(CoastLights.listed(s.light().id())) && CoastLights.decided(s.light());
         }
-        check("a player discovers a light from 100 blocks, not from 200", near && off && !seen.isEmpty() && book.lightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
+        check("a player discovers a light from 350 blocks, not from 420", near && off && !seen.isEmpty() && book.lightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
         SettlementBook kept = SettlementBook.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, SettlementBook.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, book).getOrThrow()).getOrThrow();
         check("which is kept with the world", kept.lightsKnownTo(ann).equals(seen) && kept.lightsKnownTo(bob).isEmpty());
         long t = System.nanoTime();
