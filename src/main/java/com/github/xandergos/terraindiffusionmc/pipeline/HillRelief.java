@@ -48,20 +48,8 @@ final class HillRelief {
         return scale >= 3 && WorldRelief.hills() && WorldGround.drainageGullies() && TerrainDiffusionConfig.hillRelief();
     }
 
-    /** Blocks per cell of the hill model: cells as near 7.5 m as divide a native pixel. */
-    static int cellBlocks(int scale) {
-        int best = 1;
-        double err = 1e9;
-        for (int g = 1; g <= scale; g++) {
-            if (scale % g != 0) continue;
-            double e = Math.abs(Math.log(g * RES / scale / 7.5));
-            if (e < err) {
-                err = e;
-                best = g;
-            }
-        }
-        return best;
-    }
+    /** Cells of the hill model to a native pixel: 7.5 m at every world scale, so every scale has the same hills. */
+    private static final int PER = 4;
 
     private record Key(long stamp, int bi, int bj) {
     }
@@ -90,14 +78,14 @@ final class HillRelief {
     }
 
     /** The ground (m) the hill model makes on the cells of block (bi, bj) with its blend band, or null: nothing to shape. */
-    private static float[] hills(WorldPipeline p, int bi, int bj, int scale, long stamp) {
+    private static float[] hills(WorldPipeline p, int bi, int bj, long stamp) {
         Key key = new Key(stamp, bi, bj);
         float[] d = held(key);
         if (d == null) {
             synchronized (SOLVING[key.hashCode() * 31 >>> 7 & 15]) {
                 d = held(key);
                 if (d == null) {
-                    d = solve(p, bi, bj, scale);
+                    d = solve(p, bi, bj);
                     synchronized (HILLS) {
                         HILLS.put(key, d);
                     }
@@ -113,9 +101,9 @@ final class HillRelief {
         }
     }
 
-    private static float[] solve(WorldPipeline p, int bi, int bj, int scale) {
+    private static float[] solve(WorldPipeline p, int bi, int bj) {
         long t0 = System.nanoTime();
-        int per = scale / cellBlocks(scale), n = N * per;
+        final int per = PER, n = N * per;
         double dx = RES / per;
         int i0 = bi * B + SHIFT - O - M, j0 = bj * B + SHIFT - O - M;
         int pad = 2, nn = N + 2 * pad;
@@ -194,9 +182,9 @@ final class HillRelief {
                 float lc, sc, d = 0.005f, hard;
                 switch (BiomeClassifier.province(mx, mz)) {
                     case SOFT_SEDIMENT -> {
-                        lc = 11f - 7f * semi;       // badlands where it is dry
-                        d = 0.005f - 0.0035f * semi;
-                        sc = 1.2f;
+                        lc = 11f - 7.8f * semi;     // badlands where it is dry
+                        d = 0.005f - 0.0038f * semi;
+                        sc = 1.2f + 0.8f * semi;    // bare clay crusts stand steeper than soil creeps
                         hard = 0f;
                     }
                     case VOLCANIC -> { lc = 13f; sc = 1.8f; hard = 0.7f; }
@@ -291,10 +279,11 @@ final class HillRelief {
      * {@code known} how much of it is the model's (0 where the blocks around are flat and were not solved).
      */
     private static float[] hillWindow(WorldPipeline p, float[] known, int z0, int x0, int h, int w, int scale, long stamp) {
-        int g = cellBlocks(scale), per = scale / g, bs = B * per, k = (B + 2 * O) * per;
+        final int per = PER, bs = B * per, k = (B + 2 * O) * per;
+        final double g = scale / (double) per;   // blocks to a cell
         // cells covering the window, with the bicubic's reach
-        int a0 = Math.floorDiv(z0, g) - 2, a1 = Math.floorDiv(z0 + h - 1, g) + 3;
-        int b0 = Math.floorDiv(x0, g) - 2, b1 = Math.floorDiv(x0 + w - 1, g) + 3;
+        int a0 = (int) Math.floor(z0 / g) - 2, a1 = (int) Math.floor((z0 + h) / g) + 3;
+        int b0 = (int) Math.floor(x0 / g) - 2, b1 = (int) Math.floor((x0 + w) / g) + 3;
         int ch = a1 - a0, cw = b1 - b0, ov = O * per, sh = SHIFT * per;
         float[] cells = new float[ch * cw], sum = new float[ch * cw];
         for (int bi = Math.floorDiv(a0 - sh - ov, bs); bi <= Math.floorDiv(a1 - 1 - sh + ov, bs); bi++) {
@@ -302,7 +291,7 @@ final class HillRelief {
                 int oa = bi * bs + sh - ov, ob = bj * bs + sh - ov;
                 int r0 = Math.max(a0, oa), r1 = Math.min(a1, oa + k), c0 = Math.max(b0, ob), c1 = Math.min(b1, ob + k);
                 if (r0 >= r1 || c0 >= c1) continue;
-                float[] d = hills(p, bi, bj, scale, stamp);
+                float[] d = hills(p, bi, bj, stamp);
                 if (d == null) continue;
                 for (int r = r0; r < r1; r++) {
                     float wr = weight(r - oa, k, ov);
@@ -319,18 +308,14 @@ final class HillRelief {
         return out;
     }
 
-    private static float[] sample(float[] cells, int ch, int cw, int a0, int b0, int g, int z0, int x0, int h, int w) {
+    private static float[] sample(float[] cells, int ch, int cw, int a0, int b0, double g, int z0, int x0, int h, int w) {
         float[] out = new float[h * w];
         sample(cells, out, ch, cw, a0, b0, g, z0, x0, h, w);
         return out;
     }
 
     /** Cells of g blocks (first at cell row a0, column b0) read at blocks. */
-    private static void sample(float[] cells, float[] out, int ch, int cw, int a0, int b0, int g, int z0, int x0, int h, int w) {
-        if (g == 1) {
-            for (int r = 0; r < h; r++) System.arraycopy(cells, (r + z0 - a0) * cw + x0 - b0, out, r * w, w);
-            return;
-        }
+    private static void sample(float[] cells, float[] out, int ch, int cw, int a0, int b0, double g, int z0, int x0, int h, int w) {
         float[] tmp = new float[ch * w];
         int[] at = new int[Math.max(h, w)];
         float[][] kr = new float[Math.max(h, w)][];
@@ -353,7 +338,7 @@ final class HillRelief {
     }
 
     /** Cubic B-spline weights (no overshoot) of blocks x0.. on cells of g blocks: first cell (from b0) and four weights. */
-    private static void stencil(int x0, int n, int g, int b0, int[] at, float[][] k) {
+    private static void stencil(int x0, int n, double g, int b0, int[] at, float[][] k) {
         for (int c = 0; c < n; c++) {
             double u = (x0 + c + 0.5) / g - 0.5;
             int i = (int) Math.floor(u);
@@ -429,7 +414,7 @@ final class HillRelief {
                 float t = g[1][q], dry = smoothstep(950f, 350f, effectiveRain(t, Math.max(0f, g[1][2 * n * n + q])));
                 float cold = smoothstep(5f, -2f, t);
                 // soil hides the beds: on gentle slopes in dry country, on steep ones under forest; frost keeps high ground bare
-                float lo = Math.min(0.52f - 0.34f * dry, 0.52f - 0.15f * cold), hi = Math.min(1.0f - 0.55f * dry, 1.0f - 0.25f * cold);
+                float lo = Math.min(0.52f - 0.28f * dry, 0.52f - 0.15f * cold), hi = Math.min(1.0f - 0.5f * dry, 1.0f - 0.25f * cold);
                 float mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
                 for (int da = -AROUND; da <= AROUND; da++) {
                     for (int db = -AROUND; db <= AROUND; db++) {
@@ -711,12 +696,12 @@ final class HillRelief {
                     // summit a third of the way down the ice from the middle
                     double u = t < 0.35 ? (t - 0.35) / 1.35 : (t - 0.35) / 0.38;
                     double q = 1 - u * u - s * s;
-                    if (q > 0) top = Math.max(top, (float) (0.17 * half * Math.sqrt(q)));
+                    if (q > 0) top = Math.max(top, (float) (0.2 * half * q * Math.sqrt(q)));   // runs out smoothly
                 }
             }
             h += top;
         }
-        return h - 3.2f;
+        return h - 2.2f;
     }
 
     /**

@@ -184,6 +184,10 @@ generated in tiles on the GPU (or CPU) as you explore.
 *(fork)* Changes to how the terrain is turned into blocks:
 - **Smooth coastlines**: bicubic upsampling and a slightly smoothed shoreline instead of staircase coasts; cliffs keep
   their height.
+- **Hills and cliffs** (scale 3 and up): between the model's 30 m pixels, soil creep and running water shape convex
+  hilltops, spurs and valleys at the spacing real ones have, and on steep ground the hard beds of the rock stand as
+  cliffs over benches of soft rock; checked against lidar of eleven real landscapes. See
+  [Hills and Cliffs](wiki/Hills-and-Cliffs.md).
 - **Identical terrain in every session** of the same world (before, terrain could differ after a restart, because the
   tile cache and early stronghold lookups did not always see the world's scale and seed).
 - **Terrain versions**: each world records the terrain version it was created with. The terrain shape (coastlines) and

@@ -96,7 +96,8 @@ public final class RockFaces {
                     if (c == CYCLES - 1 && k == units.length - 1) b = n;
                     double tan = limitGradient(u[1], u[2], Math.min(120, u[0]));
                     for (int i = a; i < b; i++) plain[i] = g[i] = 1 / tan;
-                    // thin beds of the other kind, one every 12 to 38 m
+                    // thin beds of the other kind: hard ones 5 to 16 m thick every 25 to 70 m of shale make its ledges,
+                    // soft ones 2 to 5 m thick every 15 to 45 m of hard rock the recesses in its cliffs
                     boolean weak = tan < 1.6;
                     if (u[1] <= 0) {
                         filled = b;
@@ -107,9 +108,9 @@ public final class RockFaces {
                     int i = a;
                     while (true) {
                         h = Geology.mix(h + 1);
-                        i += 12 + (int) (26 * Geology.u01(h));
+                        i += weak ? 25 + (int) (45 * Geology.u01(h)) : 15 + (int) (30 * Geology.u01(h));
                         h = Geology.mix(h + 2);
-                        int t = weak ? 3 + (int) (6 * Geology.u01(h)) : 2 + (int) (2.5 * Geology.u01(h));
+                        int t = weak ? 5 + (int) (11 * Geology.u01(h)) : 2 + (int) (3 * Geology.u01(h));
                         if (i + t >= b) break;
                         h = Geology.mix(h + 3);
                         double s = Geology.u01(h);
@@ -239,8 +240,8 @@ public final class RockFaces {
      * lost, as beds thin out and debris from above covers them.
      */
     public static float ledges(double mx, double mz, double depth) {
-        float n = LEDGE.GetNoise((float) (mx / 210.0), (float) (depth / 45.0), (float) (mz / 210.0));
-        return Math.max(0f, Math.min(1f, 0.45f + 1.5f * n));
+        float n = LEDGE.GetNoise((float) (mx / 210.0), (float) (depth / 120.0), (float) (mz / 210.0));
+        return Math.max(0f, Math.min(1f, 0.5f + 1.2f * n));
     }
 
     /** The rock under one place, as the shape of the ground needs it. */

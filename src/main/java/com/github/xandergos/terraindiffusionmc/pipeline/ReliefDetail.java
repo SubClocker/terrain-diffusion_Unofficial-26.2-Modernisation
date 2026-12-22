@@ -72,7 +72,10 @@ final class ReliefDetail {
         add(out, smooth, padded, climate, terrain, H, W, z0, x0, bm, noGully, glacial, true);
     }
 
-    /** As above; without {@code gullies} the slopes are left smooth, for {@link HillRelief} to shape. */
+    /**
+     * As above; without {@code gullies} the slopes are left smooth, for {@link HillRelief} to shape, and the swells are
+     * kept to nearly level ground: lidar shows soil-covered hillsides as smooth between their hollows.
+     */
     static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
                     int z0, int x0, float bm, float[] noGully, float[] glacial, boolean gullies) {
         int bH = H + 2, bW = W + 2, pW = W + 4;
@@ -130,7 +133,7 @@ final class ReliefDetail {
                     float wx = (float) (mx / 420.0), wz = (float) (mz / 420.0);
                     float sx = (float) (mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
                     float sz = (float) (mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
-                    float micro = 3.2f * SWELL.GetNoise(sx, sz);
+                    float micro = (gullies ? 3.2f : 2.4f - 1.9f * smoothstep(0.05f, 0.18f, slope)) * SWELL.GetNoise(sx, sz);
                     if (glacial != null) {
                         int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
                         float hum = glacial[H * W + ir * W + ic], ket = glacial[2 * H * W + ir * W + ic];
