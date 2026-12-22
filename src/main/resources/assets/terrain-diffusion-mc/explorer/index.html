@@ -5474,6 +5474,22 @@ function rivEndText(r) {
   if (!r.whole) return `at least ${km} km long`;
   return r.end === 'sea' ? `runs ${km} km to the sea` : r.end === 'river' ? `runs ${km} km` + (r.joins ? `, then joins the ${r.joins}` : ' into a larger river') : `runs ${km} km and dries up inland`;
 }
+/**
+ * Fills a list only when it says something new, and not between the press and the release of a button in it: a search
+ * reports several times a second, and a button replaced under the pointer loses its click.
+ * 2: filled anew, 1: it says this already, 0: held, so it still shows what it did.
+ */
+function rivPut(el, html) {
+  if (!el.dataset.put) {
+    el.dataset.put = '1';
+    el.addEventListener('pointerdown', () => { riv.held = performance.now(); });
+  }
+  if (el.shows === html) return 1;
+  if (riv.held && performance.now() - riv.held < 1500) return 0;
+  el.innerHTML = el.shows = html;
+  return 2;
+}
+for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { if (riv.held) setTimeout(() => { riv.held = 0; rivRender(); rivPlanetRender(); }, 60); });
 /** How long the areas left will take at least: the land they still need, at the time it took on this computer so far. Rivers from far away take longer. */
 function rivLeft(s) {
   const m = s.left_s / 60;
@@ -5482,7 +5498,7 @@ function rivLeft(s) {
 function rivRender() {
   const s = riv.search, el = $('riv-results');
   rivButtons();
-  if (!s) { el.innerHTML = $('riv-maybe').innerHTML = ''; $('riv-badge').textContent = $('riv-work').textContent = ''; return; }
+  if (!s) { rivPut(el, ''); rivPut($('riv-maybe'), ''); $('riv-badge').textContent = $('riv-work').textContent = ''; return; }
   const run = s.state === 'running' || s.state === 'stopping', n = s.found || 0;
   $('riv-badge').textContent = n ? String(n) : '';
   const size = s.min_w ? `wider than ${fmtM(s.min_w)}` : 'of any size';
@@ -5491,6 +5507,7 @@ function rivRender() {
   if (run) {
     work = (s.areas_done < s.areas ? `Nearest areas first: ${s.areas_done} of ${s.areas} done.${rivLeft(s)}` : `Following the largest rivers to their ends: ${s.following} to go.`) +
       (s.waiting ? ` New land has to be worked out: ${s.waiting} piece${s.waiting === 1 ? '' : 's'} to go for the next step${s.areas_done ? '' : ' (the first takes longest)'}. It is kept for next time.` : '') +
+      (s.queue_s >= 4 ? ' Waiting for its turn: terrain for the map in view and for the game is made first.' : '') +
       (!state.planet && !n && s.waiting ? ' An endless world has no overview map to estimate from, so the first result takes longer than the next ones.' : '');
     t = `Searching. ${t} so far`;
   }
@@ -5500,21 +5517,21 @@ function rivRender() {
   if ($('riv-status').textContent !== t + '.') $('riv-status').textContent = t + '.';   // read aloud: only when it says something new
   $('riv-work').textContent = work;
   const list = rivList(), ox = s.x, oz = s.z, keep = el.scrollTop, focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.f : null;
-  el.innerHTML = list.map((r, k) => {
+  const put = rivPut(el, list.map((r, k) => {
     const p = riv.sort === 'near' ? r.near : r.wide;
     const far = Math.abs(r.near.x - r.wide.x) + Math.abs(r.near.z - r.wide.z) > 12000 * state.scale / state.res;
     return rivRow(r, k, p, `${fmtKm(p.away)} ${rivDir(ox, oz, p)} · ${rivEndText(r)}`, 'search', far);
-  }).join('');
-  el.scrollTop = keep;
-  el.querySelectorAll('button.rh').forEach(b => b.onclick = () => rivToggle(list[+b.dataset.k], riv.sort === 'near' ? 'near' : 'wide', 'search'));
-  if (riv.src === 'search') rivWire(el, list.find(r => r.key === riv.sel));
-  if (focus) { const f = el.querySelector(`[data-f="${focus}"]`); if (f) f.focus(); }
+  }).join(''));
+  if (put === 2) el.scrollTop = keep;
+  if (put) el.querySelectorAll('button.rh').forEach(b => b.onclick = () => rivToggle(list[+b.dataset.k], riv.sort === 'near' ? 'near' : 'wide', 'search'));
+  if (put && riv.src === 'search') rivWire(el, list.find(r => r.key === riv.sel));
+  if (put === 2 && focus) { const f = el.querySelector(`[data-f="${focus}"]`); if (f) f.focus(); }
   const me = $('riv-maybe'), guess = rivMaybes(), was = me.querySelector('.riv-list'), top = was ? was.scrollTop : 0, at = document.activeElement && me.contains(document.activeElement) ? document.activeElement.dataset.f : null;
-  me.innerHTML = guess.length ? `<div class="riv-ph">Expected, not checked yet</div><div class="hint">Estimated on the planet's coarse map. ${run ? 'Each one goes when the search has been there, and the real rivers are listed above.' : 'The search has not been there.'}</div>` +
-    `<div class="results riv-list" role="list" aria-label="Rivers expected, not checked yet">${guess.map((r, k) => { const p = riv.sort === 'near' ? r.near : r.wide; return rivRow(r, k, p, `${fmtKm(p.away)} ${rivDir(ox, oz, p)} · estimate`, 'guess', false); }).join('')}</div>` : '';
-  me.querySelectorAll('button.rh').forEach(b => b.onclick = () => rivGuessShow(guess[+b.dataset.k]));
-  if (guess.length) me.querySelector('.riv-list').scrollTop = top;
-  if (at) { const f = me.querySelector(`[data-f="${at}"]`); if (f) f.focus(); }
+  const putMe = rivPut(me, guess.length ? `<div class="riv-ph">Expected, not checked yet</div><div class="hint">Estimated on the planet's coarse map. ${run ? 'Each one goes when the search has been there, and the real rivers are listed above.' : 'The search has not been there.'}</div>` +
+    `<div class="results riv-list" role="list" aria-label="Rivers expected, not checked yet">${guess.map((r, k) => { const p = riv.sort === 'near' ? r.near : r.wide; return rivRow(r, k, p, `${fmtKm(p.away)} ${rivDir(ox, oz, p)} · estimate`, 'guess', false); }).join('')}</div>` : '');
+  if (putMe) me.querySelectorAll('button.rh').forEach(b => b.onclick = () => rivGuessShow(guess[+b.dataset.k]));
+  if (putMe === 2 && guess.length) me.querySelector('.riv-list').scrollTop = top;
+  if (putMe === 2 && at) { const f = me.querySelector(`[data-f="${at}"]`); if (f) f.focus(); }
 }
 function rivRow(r, k, p, text, src, far) {
   const on = riv.src === src && r.key != null && r.key === riv.sel;
@@ -5655,7 +5672,7 @@ async function rivPlanet(q) {
 }
 function rivPlanetRender() {
   const el = $('riv-planet'), d = riv.planet;
-  if (!state.planet || rivOff()) { el.innerHTML = ''; return; }
+  if (!state.planet || rivOff()) { rivPut(el, ''); return; }
   const list = d ? [...d.sure, ...d.maybe] : [], run = d && (d.state === 'running' || d.state === 'stopping');
   const old = el.querySelector('.riv-list'), keep = old ? old.scrollTop : 0, focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.f : null;
   let t = 'The planet\'s coarse map suggests where the largest rivers run. Each one is then looked up in the game itself: only those have a number and a true width.';
@@ -5665,13 +5682,14 @@ function rivPlanetRender() {
     else if (d.checked) t = `${d.checked} of ${d.of} looked up. Those with a question mark are estimates.`;
     if (d.error) t += ' It ended early: ' + d.error;
   }
-  el.innerHTML = `<div class="riv-ph">Largest rivers of the planet</div><div class="hint" role="status">${escapeHtml(t)}</div>` +
+  const put = rivPut(el, `<div class="riv-ph">Largest rivers of the planet</div><div class="hint" role="status">${escapeHtml(t)}</div>` +
     `<div class="row"><button data-p="list" data-f="plist" ${d ? 'style="display:none"' : ''}>List them</button>${d && d.maybe.length ? `<button data-p="${run ? 'stop' : 'go'}" data-f="pgo" ${d.state === 'stopping' ? 'disabled' : ''}>${d.state === 'stopping' ? 'Stopping…' : run ? 'Stop' : d.checked ? 'Look up the others' : 'Look them up in the game'}</button>` : ''}</div>` +
     (list.length ? `<div class="results riv-list" role="list" aria-label="Largest rivers of the planet">${list.map((r, k) => rivRow(r, k, r.wide,
-      r.sure ? rivFrom(r.wide) + rivEndText(r) : r.now ? 'being looked up now…' : `estimate, not looked up yet · about ${r.km.toLocaleString('en-US')} km long`, 'planet', false)).join('')}</div>` : '');
+      r.sure ? rivFrom(r.wide) + rivEndText(r) : r.now ? 'being looked up now…' : `estimate, not looked up yet · about ${r.km.toLocaleString('en-US')} km long`, 'planet', false)).join('')}</div>` : ''));
+  if (!put) return;
   const box = el.querySelector('.riv-list');
   if (box) {
-    box.scrollTop = keep;
+    if (put === 2) box.scrollTop = keep;
     box.querySelectorAll('button.rh').forEach(b => b.onclick = () => {
       const r = list[+b.dataset.k];
       if (r.sure) { rivToggle(r, 'wide', 'planet'); return; }
@@ -5681,10 +5699,10 @@ function rivPlanetRender() {
     if (riv.src === 'planet') rivWire(box, d.sure.find(r => r.key === riv.sel));
   }
   el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
-    if (b.dataset.p === 'list') { b.disabled = true; b.textContent = 'Reading the planet…'; rivPlanet(); }
+    if (b.dataset.p === 'list') { el.shows = null; b.disabled = true; b.textContent = 'Reading the planet…'; rivPlanet(); }
     else rivPlanet(b.dataset.p === 'stop' ? 'go=0' : 'go=1');
   });
-  if (focus) { const f = el.querySelector(`[data-f="${focus}"]`); if (f) f.focus(); }
+  if (put === 2 && focus) { const f = el.querySelector(`[data-f="${focus}"]`); if (f) f.focus(); }
 }
 /** Distance and direction of a place from the player (nothing without one). */
 function rivFrom(p) {

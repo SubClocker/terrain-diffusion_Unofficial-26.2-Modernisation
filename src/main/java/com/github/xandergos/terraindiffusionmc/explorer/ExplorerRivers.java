@@ -958,6 +958,7 @@ final class ExplorerRivers {
             m.put("areas_done", Math.min(next, l.size()));
             m.put("areas", l.size());
             m.put("left_s", left());
+            m.put("queue_s", Math.round(LocalTerrainProvider.hydroWait()));
             List<River> f = follow;
             m.put("following", "running".equals(state) && f != null ? f.size() : 0);
             m.put("waiting", waiting());
