@@ -405,12 +405,13 @@ All names go through **one placement** for every layer: continents first, then o
 - Hover over a river for its width and discharge, click its name for a card. The card also gives the **Strahler order**, which counts how often branches of equal rank have joined. It says how branched a river is, not how wide.
 - The lines follow the network's 7.7 km cells, so they give the course roughly. The *Rivers & lakes* layer shows the exact banks once you zoom in.
 
-**Villages and roads.** The layer (under *Human*) shows where the world expects settlements, also where nobody has been.
+**Villages and roads.** The layer (under *Human*) shows the settlements of the world, also where nobody has been.
 
 - The larger the sign, the larger the place: hamlets have up to 7 buildings, villages 8 to 19, large villages 20 to 29, and towns (square signs) 30 or more. **Show**, under the layer, sets the smallest place drawn; *what fits the zoom* leaves the small ones out in very wide views.
 - Thick lines are trunk roads, thin lines roads, dotted lines footpaths. They give the rough course; the road itself bends round the ground.
 - **Click a place** for its card: buildings, position, climate, farmland, and where its roads lead. From the card you can go there, make a waypoint or teleport.
-- The list is worked out from the climate, so it says where places are *possible*. The ground decides when the place is built: its spot can move a few dozen blocks, and where the ground is unfit (too steep, no water) nothing is built. So not every sign on the map becomes a village. Paler signs are such possible places. Full colour with a dot means that the game has built the place since it was started.
+- The list is worked out from the climate, so where the land is not made yet it says where places are *possible*: these signs are **paler**. The land decides the exact spot, or that nothing stands there because the ground is too steep or in the sea. In hilly country by the coast that is a large part of the list, so not every pale sign is a village. **Full colour** means that the land is made and the spot is certain. The number of buildings is final once the place is built. **With a dot** means that the game has built the place since it was started.
+- **Find the exact spot**, on the card of a possible place, makes the land there and then shows where the place stands, or that there is none. Where nobody has been this can take a few minutes; the game's own terrain waits meanwhile.
 - See [[Settlements]] for how settlements come about.
 
 **Ruler (R) and area (A).** The ruler tool on the rail (or **R**) measures in every view; the area tool (**A**) is the same ruler that closes the path by itself, so it shows the area from the third point on. *Measure from here* in the click card or the right-click menu starts a path at that place.
@@ -484,7 +485,7 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 - **Click a river** to highlight its known course and centre the map on its widest point. From there you can copy the `/tp` or teleport to its bank.
 - **Largest rivers of the planet** (planet worlds) takes the planet grid's largest rivers and looks each one up in the game's own network. Rivers not looked up yet are marked as estimates.
 
-**Find villages.** In the *Places* tab, choose a size, whether to search from your player or the map centre, and how far, then press **Find villages**. The list shows the nearest or the largest first, with distance, direction and position; click one to see it on the map. *Name* searches for part of a name, and so does the *Go to* box at the top. Two places can share a name, so look at the position too.
+**Find villages.** In the *Places* tab, choose a size, whether to search from your player or the map centre, and how far, then press **Find villages**. The list shows the nearest or the largest first, with distance, direction and position; click one to see it on the map. *Possible* marks places whose land is not made yet (see *Villages and roads* above). *Name* searches for part of a name, and so does the *Go to* box at the top. Two places can share a name, so look at the position too.
 
 **Waypoints.** Right-click the map (or use **Add at map centre** / **Add at my player**) to add a waypoint with a name, a note and a colour. Waypoints are stored per world in `<world>/terrain-diffusion/explorer_waypoints.json`. Click one in the list to centre it; edit, delete or teleport with its buttons. **Export JourneyMap** downloads a zip with one JourneyMap waypoint file per waypoint (unzip its `waypoints` folder into `journeymap/data/<sp or mp>/<world>/` while the game is closed; JourneyMap 6 imports them at the next start). **Export Xaero** downloads a Xaero's Minimap waypoint file (copy it over `mw$default_1.txt` in the world's `XaeroWaypoints/<world>/dim%0/` folder, or merge the lines).
 

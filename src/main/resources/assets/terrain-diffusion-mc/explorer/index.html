@@ -172,6 +172,7 @@
   .riv .est { color: #f1c56b; }
   #vil-textrow input { flex: 1; min-width: 0; }
   .vs { width: 12px; height: 12px; border-radius: 6px; border: 1.5px solid #26180a; justify-self: center; background: #f4ecd8; }
+  .vs.maybe { opacity: 0.5; }
   .vs.hamlet { width: 9px; height: 9px; } .vs.village { background: #f6c667; } .vs.large-village { width: 14px; height: 14px; border-radius: 7px; background: #ef8a3c; }
   .vs.town { width: 14px; height: 14px; border-radius: 2px; background: #d9482b; }
   .vil-roads { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -6085,7 +6086,7 @@ const VIL_KM = [25, 50, 100, 250, 500, 1000, 2500];
 const VIL_LOOK = { hamlet: { r: 2.6, fill: '#f4ecd8' }, village: { r: 4, fill: '#f6c667' }, 'large village': { r: 5.4, fill: '#ef8a3c' }, town: { r: 6.4, fill: '#d9482b' } };
 const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up to here the main roads, any place at all
 const vil = {
-  key: '', size: 0, around: 0, stores: { 0: new Map(), 8: new Map(), 20: new Map() }, asking: false, again: 0, open: false, min: 'auto', named: false,
+  key: '', size: 0, around: 0, looking: null, stores: { 0: new Map(), 8: new Map(), 20: new Map() }, asking: false, again: 0, open: false, min: 'auto', named: false,
   hits: [], q: null, found: null, busy: false, run: 0, sort: 'near', sel: null, card: null,
 };
 try { const m = localStorage.getItem('tdx-vil-min'); if (m) vil.min = m; } catch (_) {}
@@ -6122,7 +6123,7 @@ async function vilWanted() {
   let wait = 0;
   try {
     const n = vilNeeds(), t = performance.now();
-    let miss = n ? n.keys.filter(k => !n.st.has(k)) : [];
+    let miss = n ? n.keys.filter(k => !n.st.has(k) || n.st.get(k).old) : [];
     vil.open = miss.length > 0;
     if (n && !miss.length && state.worldOpen && n.keys.length <= 12) miss = n.keys.filter(k => t - n.st.get(k).t > 20000);
     if (!n || miss.length) {
@@ -6209,11 +6210,11 @@ function drawVillages(g) {
     }
     g.beginPath();
     if (p.kind === 'town') g.rect(X - r, Y - r, 2 * r, 2 * r); else g.arc(X, Y, r, 0, 2 * Math.PI);
-    const sure = p.state === 'built';   // paler: possible, the ground there is not known yet
+    const sure = p.state !== 'possible', built = p.state === 'built';   // paler: the land there is not made yet
     g.fillStyle = 'rgba(255,250,238,0.6)'; if (!sure) g.fill();
     g.globalAlpha = alpha * (sure ? 1 : 0.5); g.fillStyle = L.fill; g.fill(); g.globalAlpha = alpha;
     g.lineWidth = sel ? 2.4 : sure ? 1.5 : 1.1; g.strokeStyle = sel ? '#ffffff' : sure ? '#26180a' : 'rgba(38,24,10,0.62)'; g.stroke();
-    if (sure && r > 3) { g.beginPath(); g.arc(X, Y, r * 0.34, 0, 2 * Math.PI); g.fillStyle = '#26180a'; g.fill(); }
+    if (built && r > 3) { g.beginPath(); g.arc(X, Y, r * 0.34, 0, 2 * Math.PI); g.fillStyle = '#26180a'; g.fill(); }
     vil.hits.push([p, X, Y, Math.max(8, r + 4)]);
     if (p.name && (p.buildings >= from || sel)) addLabel({ o: Object.assign({ group: 'settlement' }, p), text: p.name, x: X, y: Y, anchor: 'l', symR: r, sym: () => {},
       size: p.buildings >= 30 ? 13 : p.buildings >= 20 ? 12 : p.buildings >= 8 ? 11 : 10, bold: p.buildings >= 20, spacing: 0, prio: sel ? 950 : 560 + 4 * p.buildings, fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)' });
@@ -6250,25 +6251,53 @@ async function vilOpen(p) {
     d = await r.json();
     if (!r.ok) throw new Error(d.error);
   } catch (e) { toast('This place could not be read: ' + e.message); return; }
-  if (vil.sel !== p.id) return;
+  if (vil.sel === p.id) vilCard(d);
+}
+/** Has the land of a possible place made, so that its exact spot is known, or that nothing stands there. */
+async function vilSpot(p) {
+  if (vil.looking) return;
+  vil.looking = p.id; vilSpotButton();
+  let d = null, err = '';
+  try {
+    const r = await fetch(`/api/settlements/spot?x=${p.at[0]}&z=${p.at[1]}`, { method: 'POST', headers: { 'X-TD-Explorer': '1' } });
+    d = await r.json();
+    if (!r.ok) { err = d.error || 'HTTP ' + r.status; d = null; }
+  } catch (_) { err = 'the explorer does not answer.'; }
+  vil.looking = null; vilSpotButton();
+  if (!d) { toast('The exact spot is not known yet: ' + err); return; }
+  for (const st of Object.values(vil.stores)) for (const q of st.values()) if (q.places.some(o => o.id === p.id)) q.old = true;   // read again: its sign moves or goes
+  clearTimeout(vil.again); vil.again = setTimeout(vilWanted, 30);
+  if (vil.found) vilAsk();
+  if (vil.sel === p.id && $('feat-card').style.display !== 'none') { vilCard(d); draw(); }
+  else toast(d.state === 'empty' ? `${vilName(p)}: nothing stands there, the ground is unfit.` : `${vilName(d)}: about ${vilCount(d)} at x ${d.x}, z ${d.z}.`);
+}
+function vilSpotButton() {
+  const b = $('feat-card').querySelector('[data-v="spot"]');
+  if (!b) return;
+  b.disabled = !!vil.looking;
+  b.textContent = !vil.looking ? 'Find the exact spot' : vil.looking === b.dataset.id ? 'Making the land there…' : 'Busy with another place…';
+}
+function vilCard(d) {
   // the side of the planet the view is on
   const shift = state.planet ? Math.round((state.cx * state.scale - d.x) / state.planet.period) * state.planet.period : 0;
   vil.card = d; feat.card = null;
-  const el = $('feat-card'), kv = (a, b) => `<div class="fc-kv"><span>${a}</span><span>${b}</span></div>`, c = d.climate, built = d.state === 'built';
+  const el = $('feat-card'), kv = (a, b) => `<div class="fc-kv"><span>${a}</span><span>${b}</span></div>`, c = d.climate, built = d.state === 'built', sure = built || d.state === 'certain', none = d.state === 'empty';
   const water = built && [d.coast ? 'the sea' : '', d.river ? 'a river' : ''].filter(Boolean).join(' and '), RANK = { main: 'Main road', trunk: 'Trunk road', road: 'Road', path: 'Footpath' };
   el.innerHTML = `<div class="fc-kind">${d.kind[0].toUpperCase() + d.kind.slice(1)}</div><div class="fc-name">${escapeHtml(vilName(d))}</div>` +
-    (d.state === 'empty' ? '<div class="hint">The game has looked at the ground here and found it unfit: nothing was built.</div>' : '') +
-    kv('Buildings', built ? d.buildings : `about ${d.buildings}`) + kv('Position', `x ${d.x} · z ${d.z}`) + kv('Across, with its fields', `${(2 * d.radius).toLocaleString('en-US')} blocks`) +
-    (c ? kv('Climate', `${c.mean_c} °C, ${c.coldest_c} to ${c.warmest_c} °C`) + kv('Rain a year', `${c.rain_mm.toLocaleString('en-US')} mm`) + kv('Farmland', c.farmland) : '') + (water ? kv('Lies by', water) : '') +
+    (none ? '<div class="hint">Nothing stands here: the ground is too steep, too wet or in the sea.</div>' : '') +
+    (none ? '' : kv('Buildings', built ? d.buildings : `about ${d.buildings}`) + (d.lives ? kv('Lives from', d.lives) : '')) + kv(sure ? 'Position' : 'Position, roughly', `x ${d.x} · z ${d.z}`) + (none ? '' : kv('Across, with its fields', `${(2 * d.radius).toLocaleString('en-US')} blocks`)) +
+    (c ? kv('Climate', `${c.mean_c} °C, ${c.coldest_c} to ${c.warmest_c} °C`) + kv('Rain a year', `${c.rain_mm.toLocaleString('en-US')} mm`) + (c.farmland ? kv('Farmland', c.farmland) : '') : '') + (water ? kv('Lies by', water) : '') +
     (d.roads.length ? `<div class="hint">Roads to</div><div class="vil-roads">${d.roads.map((r, k) => `<button class="small" data-r="${k}" title="${RANK[r.rank] || 'Road'}, about ${r.length.toLocaleString('en-US')} blocks: go there">${escapeHtml(vilName(r))} · ${fmtKm(r.length)} ${bearing(d.x, d.z, r.x, r.z)}</button>`).join('')}</div>` : kv('Roads', 'none')) +
-    (built ? '' : d.state === 'expected' ? '<div class="hint">Possible place: the game has not built it since it was started. The ground decides: the spot can move a little, and where the ground is unfit nothing is built.</div>' : '') +
+    (d.state === 'possible' ? '<div class="hint">Possible place: the land here is not made yet. It decides the exact spot, or that nothing stands here. Finding out makes the land, which can take a few minutes.</div>' +
+      `<div class="row rc-btns"><button data-v="spot" data-id="${escapeHtml(d.id)}">Find the exact spot</button></div>` : d.state === 'certain' ? '<div class="hint">The spot is certain. The place is built when somebody comes near, and only then is the number of buildings final.</div>' : '') +
     `<div class="row rc-btns"><button data-v="go">Go there</button><button data-v="wp" ${state.wpAvailable ? '' : 'disabled title="Waypoints need an open world"'}>Make waypoint</button>` +
     `<button data-v="tp" ${state.canTeleport ? '' : `disabled title="${escapeHtml(state.tpReason || '')}"`}>Teleport</button><button data-v="close">Close</button></div>`;
   el.style.display = 'block';
   el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const r = d.roads[+b.dataset.r]; vilGo(r, false); vilOpen(r); });
-  const act = { go: () => vilGo(d, true), tp: () => teleport(d.x, d.z), close: () => { closeFeatCard(); vil.sel = null; draw(); vilRender(); },
+  const act = { go: () => vilGo(d, true), spot: () => vilSpot(d), tp: () => teleport(d.x, d.z), close: () => { closeFeatCard(); vil.sel = null; draw(); vilRender(); },
     wp: () => { openWaypointDialog(null, d.x + shift, d.z); $('wp-name').value = vilName(d); } };
   el.querySelectorAll('[data-v]').forEach(b => b.onclick = act[b.dataset.v]);
+  vilSpotButton();
 }
 /** Moves the view to a place; {@code close}: near enough to see its streets, else no nearer than it is legible. */
 function vilGo(p, close) {
@@ -6340,8 +6369,8 @@ function vilRender() {
   else if (d.found > d.places.length) t += `; the ${d.places.length} ${vil.sort === 'big' ? 'largest' : 'nearest'} are listed`;
   if ($('vil-status').textContent !== t + '.') $('vil-status').textContent = t + '.';
   const keep = el.scrollTop, focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
-  const put = rivPut(el, d.places.map((p, k) => `<div class="riv${vil.sel === p.id ? ' sel' : ''}" role="listitem"><button class="rh" data-k="${k}" title="Show this place on the map"><span class="vs ${p.kind.replace(' ', '-')}" aria-hidden="true"></span>` +
-    `<span><span class="nm">${escapeHtml(vilName(p))}</span><span class="rd" style="display:block">${fmtKm(p.away)} ${bearing(d.x, d.z, p.x, p.z)} · x ${p.x} z ${p.z}</span></span><span class="rw">${p.state === 'built' ? '' : 'about '}${p.buildings}<small>buildings</small></span></button></div>`).join(''));
+  const put = rivPut(el, d.places.map((p, k) => `<div class="riv${vil.sel === p.id ? ' sel' : ''}" role="listitem"><button class="rh" data-k="${k}" title="Show this place on the map"><span class="vs ${p.kind.replace(' ', '-')}${p.state === 'possible' ? ' maybe' : ''}" aria-hidden="true"></span>` +
+    `<span><span class="nm">${escapeHtml(vilName(p))}</span>${p.state === 'possible' ? ' <span class="rd">possible</span>' : ''}<span class="rd" style="display:block">${fmtKm(p.away)} ${bearing(d.x, d.z, p.x, p.z)} · x ${p.x} z ${p.z}</span></span><span class="rw">${p.state === 'built' ? '' : 'about '}${p.buildings}<small>buildings</small></span></button></div>`).join(''));
   if (!put) return;   // a button in it is pressed: shown when it is let go
   if (put === 2) el.scrollTop = keep;
   el.querySelectorAll('button.rh').forEach(b => b.onclick = () => { const p = d.places[+b.dataset.k]; vilGo(p, false); vilOpen(p); });

@@ -2300,9 +2300,10 @@ final class ExplorerExport {
             float r = u * (n >= ExplorerSettlements.TOWN ? 6.4f : n >= ExplorerSettlements.LARGE ? 5.4f : n >= ExplorerSettlements.VILLAGE ? 4f : 2.6f),
                     X = (float) s[0], Y = (float) s[1];
             int fill = n >= ExplorerSettlements.TOWN ? 0xffd9482b : n >= ExplorerSettlements.LARGE ? 0xffef8a3c : n >= ExplorerSettlements.VILLAGE ? 0xfff6c667 : 0xfff4ecd8;
-            boolean sure = "built".equals(m.get("state"));   // paler: possible, the ground there is not known yet
+            boolean sure = !"possible".equals(m.get("state"));   // paler: the ground there is not known yet
             segs.add(new Seg(X, Y, X, Y, 2 * r + (sure ? 2.8f : 2.2f) * u, sure ? 0xff26180a : 0xff857a68));   // a line without length: a disc
             segs.add(new Seg(X, Y, X, Y, 2 * r, sure ? fill : pale(fill)));
+            if ("built".equals(m.get("state")) && r > 3 * u) segs.add(new Seg(X, Y, X, Y, 0.68f * r, 0xff26180a));
             if (m.get("name") instanceof String name && n >= from) {
                 ExplorerGeoLabels.Cand c = new ExplorerGeoLabels.Cand();
                 c.text = name; c.size = u * (n >= 30 ? 13 : n >= 20 ? 12 : n >= 8 ? 11 : 10); c.bold = n >= 20;
@@ -2321,8 +2322,8 @@ final class ExplorerExport {
             geom.put("coordinates", coord(q, x, z, planet, p));
             features.add(feature(geom, props));
         }
-        job.villageNote = places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads, from the world's list. \"expected\": the game has"
-                + " not built the place in this session; its spot can move a little, and where the ground is unfit nothing is built. Roads show the rough course.";
+        job.villageNote = places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads, from the world's list. \"possible\": the"
+                + " land there is not made yet; it decides the exact spot, or that nothing stands there. \"certain\": it stands there; the number of buildings is final once it is \"built\". Roads show the rough course.";
     }
 
     /** Longitude and latitude on a planet whatever the projection, else blocks. */

@@ -118,7 +118,7 @@ final class ExplorerLayers {
             new Layer("hazards", "Volcanoes & seismic hazard", "Geology", "Arc volcanoes over subduction zones, rift volcanoes on land ridges, and a seismic hazard index from the distance to plate boundaries and their rates (a heuristic).",
                     "server", "server", "raster", TE | FE, false, 0.75, false),
             // ---- Human
-            new Layer("villages", "Villages and roads", "Human", "The world's settlements, larger signs for larger places, and the roads between them. The list says where they are expected, also where nobody has been.",
+            new Layer("villages", "Villages and roads", "Human", "The world's settlements, larger signs for larger places, and the roads between them. Also where nobody has been: there a place is possible, not certain.",
                     "vector", null, "vector", 0, false, 1.0, false),
             new Layer("frontiers", "Frontiers", "Human", "MapFrontiers areas (tinted on world views).",
                     "vector", "overlay", "vector", 0, true, 0.8, false),
@@ -299,7 +299,7 @@ final class ExplorerLayers {
                 classes(m, "Villages and roads", new String[][]{{"Town: 30 buildings or more", "#d9482b"}, {"Large village: 20 to 29", "#ef8a3c"},
                         {"Village: 8 to 19", "#f6c667"}, {"Hamlet: up to 7", "#f4ecd8"}});
                 m.put("note", "Thick lines: trunk roads. Thin lines: roads. Dotted: footpaths. Lines show the rough course; the road itself bends round the ground."
-                        + " Full colour with a dot: built since the game was started. Paler: possible. The ground decides, so the spot can move a little, and where the ground is unfit nothing is built.");
+                        + " Paler: possible, the land there is not made yet; it decides the exact spot, or that nothing stands there. Full colour: the spot is certain. With a dot: built since the game was started.");
             }
             case "slope" -> {
                 ramp(m, "Slope", ExplorerPaint.SLOPE, 0, 45, new double[]{0, 6, 12, 25, 45}, "°");
