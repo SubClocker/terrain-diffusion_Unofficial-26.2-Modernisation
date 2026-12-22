@@ -556,8 +556,9 @@ public final class LocalTerrainProvider {
         // the later features: nothing changes while all of them are classic, so worlds made before keep the
         // number (and the caches) they had; bits 14-28 only, below the planet and raw-tile bits
         o ^= (laterOptions() & 0x7FFF) << 14;
-        // planet worlds: the top bit, so every other world keeps its value
-        return o | (instancePlanet ? 0x40000000 : 0);
+        // planet worlds and coastline evolution: the top bits, so every other world keeps its value
+        // (laterOptions has bits 12 and 13 kept for hills and talus, bit 29 here is for raw tiles: no room is left)
+        return o | (instancePlanet ? 0x40000000 : 0) | (CoastEvolution.on() ? 0x80000000 : 0);
     }
 
     /**
@@ -574,8 +575,7 @@ public final class LocalTerrainProvider {
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;   // 1 bit
         f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
-        f |= (CoastEvolution.on() ? 1 : 0) << 12;                                            // 1 bit
-        f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 13; // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 14; // 1 bit, the last one
         return f;
     }
 
