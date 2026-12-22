@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.mixin.iris;
 
+import com.github.xandergos.terraindiffusionmc.client.curve.WorldCurvature;
 import com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge;
 import net.irisshaders.iris.gl.state.FogMode;
 import net.irisshaders.iris.gl.uniform.DynamicUniformHolder;
@@ -45,6 +46,7 @@ public abstract class IrisUniformsMixin {
                 .uniform4f(f, "uCloudDriftVelMH", WeatherShaderBridge::cloudDriftVelocityMH)
                 .uniform2f(f, "uAirDriftXZ", WeatherShaderBridge::airDrift)
                 .uniform2f(f, "uDew", WeatherShaderBridge::dew)
+                .uniform2f(f, "uWorldCurve", WorldCurvature::forPack)
                 .uniform4f(f, "uGroundFogBox", WeatherShaderBridge::groundFogBox)
                 .uniform2f(f, "uWindOffsetXZ", WeatherShaderBridge::windOffset)
                 .uniform1f(f, "uWindPhase", WeatherShaderBridge::windPhase)

@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "BiomeColorsMixin",
+    "CameraCurveCullingMixin",
     "ClientLevelDataMixin",
     "ClientLevelTintAccessor",
     "ClientPacketListenerBiomesMixin",

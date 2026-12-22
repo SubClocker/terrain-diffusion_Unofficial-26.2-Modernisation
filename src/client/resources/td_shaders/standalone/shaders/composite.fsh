@@ -78,6 +78,7 @@ void main() {
     // take a cheaper one from the weather grid)
     if (td_cloud_shadows() && terrain >= 0.0) {
         vec3 p = origin + dir * terrain;
+        p.y += td_drop(p.xz - origin.xz);   // the terrain is drawn sunken on the round Earth
         shadow = vec4(td_ground_shadow(p, lightDir, lightSteps + 2, dither));
     }
 }

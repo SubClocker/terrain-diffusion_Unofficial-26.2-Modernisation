@@ -82,6 +82,7 @@ import java.nio.FloatBuffer;
  *   <tr><td>sampler3D uCloudShapeTex, uCloudDetailTex</td><td>RGBA8, tiling: the noise the clouds are made of, see {@link CloudNoise}</td></tr>
  *   <tr><td>vec2 uCloudMidWind</td><td>wind at the middle cloud layer (m/s): altocumulus rows, altostratus and their virga follow it; 0 before the server's first column</td></tr>
  *   <tr><td>vec4 uCloudAir</td><td>the free troposphere over the player: x d(theta)/dz (K/km), y free-air relative humidity 0..1, z bulk Richardson number 850-500 hPa, w the same 500-250 hPa; all 0 before the server's first column (then neutral air)</td></tr>
+ *   <tr><td>vec2 uWorldCurve</td><td>how the drawn ground sinks with its distance from the eye (World Curvature): x 1 / (2 R) per block, 0 flat; y the squared distance (blocks) where the drop ends; see {@link com.github.xandergos.terraindiffusionmc.client.curve.WorldCurvature}</td></tr>
  *   <tr><td>vec2 uCloudUpperWind</td><td>wind at the cloud tops (m/s), the high layer's: cirrus streaks and anvils follow it</td></tr>
  *   <tr><td>vec4 uCloudQuality</td><td>x raymarch steps, y light steps, z fine detail 0..1, w the simulated clouds (uCloudHeapTex, uCloudCellsTex) are ready 0/1</td></tr>
  *   <tr><td>vec4 uTempGrade</td><td>the colour that follows the temperature: x air temperature over the player (degC, smoothed over about 25 s), y strength 0..1 (the setting, faded out indoors, in caves and underwater; 0 without the weather), z heat shimmer 0..1 (hot, dry, clear and calm-skied air in the open; 0 when turned off), w seconds of real time (stops while paused, wraps every 20 pi s)</td></tr>
@@ -141,7 +142,7 @@ public final class WeatherShaderBridge {
     private static final float EASE = 0.005f;
     /** A move this far in one tick (blocks) is a teleport, not travel. */
     private static final double TELEPORT_BLOCKS = 256;
-    private static int viewBlocks = 512;
+    private static int viewBlocks = 512, voxyBlocks;
     /** Integrated air movement (blocks) and flutter phase (cycles), this tick and last. */
     private static double windX, windZ, oWindX, oWindZ, phase, oPhase;
     private static final double WIND_WRAP = 256 * 18, PHASE_WRAP = 1000;
@@ -290,8 +291,13 @@ public final class WeatherShaderBridge {
                 // an older API: the view distance it is
             }
         }
-        if (VOXY) blocks = Math.max(blocks, VoxyCompat.renderDistanceBlocks());
-        return blocks;
+        voxyBlocks = VOXY ? VoxyCompat.renderDistanceBlocks() : 0;
+        return Math.max(blocks, voxyBlocks);
+    }
+
+    /** How far Voxy draws (blocks); 0 without it. */
+    public static int voxyDistance() {
+        return voxyBlocks;
     }
 
     /**

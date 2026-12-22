@@ -126,6 +126,10 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         percent("temperature_colour", 0, 100, 5, ClientSettings.temperatureColour(),
                                 ClientSettings::setTemperatureColour),
                         toggle("heat_shimmer", ClientSettings.heatShimmer(), ClientSettings::setHeatShimmer));
+                // far ground sinks below the horizon: patched Photon, Distant Horizons, Voxy
+                this.list.addHeader(Component.translatable(K + "section.horizon"));
+                this.list.addBig(choice("world_curve", ClientSettings.WorldCurve.values(), ClientSettings.worldCurve(),
+                        TerrainDiffusionSettingsScreen::words, ClientSettings::setWorldCurve));
                 // wind waves on the sea and lakes, in patched Photon
                 this.list.addHeader(Component.translatable(K + "section.waves"));
                 this.list.addSmall(

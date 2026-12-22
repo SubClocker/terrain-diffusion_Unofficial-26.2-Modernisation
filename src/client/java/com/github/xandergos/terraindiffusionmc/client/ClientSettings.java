@@ -520,6 +520,11 @@ public final class ClientSettings {
     }
 
     private static Surf surf = Surf.MEDIUM;
+
+    /** How the drawn ground sinks below the horizon with distance: as on the Earth, more than that, or not at all. */
+    public enum WorldCurve { REAL, STRONGER, OFF }
+
+    private static WorldCurve worldCurve = WorldCurve.REAL;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
@@ -558,6 +563,15 @@ public final class ClientSettings {
 
     public static void setOceanWaves(OceanWaves w) {
         oceanWaves = w;
+        save();
+    }
+
+    public static WorldCurve worldCurve() {
+        return worldCurve;
+    }
+
+    public static void setWorldCurve(WorldCurve c) {
+        worldCurve = c;
         save();
     }
 
@@ -1019,6 +1033,7 @@ public final class ClientSettings {
         cloudShadows = flag(props, "cloud_shadows");
         oceanWaves = parse(OceanWaves.class, props.getProperty("ocean_waves"), OceanWaves.MEDIUM);
         surf = parse(Surf.class, props.getProperty("surf"), Surf.MEDIUM);
+        worldCurve = parse(WorldCurve.class, props.getProperty("world_curve"), WorldCurve.REAL);
         waveFoam = flag(props, "wave_foam");
         wavesPlayerScale = flag(props, "waves_player_scale");
         cloudReplacePack = flag(props, "cloud_replace_pack");
@@ -1125,6 +1140,7 @@ public final class ClientSettings {
         props.setProperty("cloud_shadows", Boolean.toString(cloudShadows));
         props.setProperty("ocean_waves", oceanWaves.name().toLowerCase(Locale.ROOT));
         props.setProperty("surf", surf.name().toLowerCase(Locale.ROOT));
+        props.setProperty("world_curve", worldCurve.name().toLowerCase(Locale.ROOT));
         props.setProperty("wave_foam", Boolean.toString(waveFoam));
         props.setProperty("waves_player_scale", Boolean.toString(wavesPlayerScale));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));

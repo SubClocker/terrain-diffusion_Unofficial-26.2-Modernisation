@@ -88,6 +88,7 @@ uniform float uCloudBaseAltitudeY;        // cloud base (lifting condensation le
 uniform float uCloudTopAltitudeY;         // tropopause: the highest storm tops
 uniform float uSeaLevelY;
 uniform float uDhRenderDistanceBlocks;    // how far the world is drawn: the farthest of Distant Horizons, Voxy, view distance
+uniform vec2 uWorldCurve;                 // how the drawn ground sinks with distance (td_drop): x 1 / (2 R) per block, 0 flat; y see there
 uniform vec2 uWindVector;                 // mean wind where the player is, m/s (x east, y = world z south)
 uniform float uWindGust;                  // how far the gust now exceeds the mean, m/s
 uniform vec3 uLightningFlashPos;          // where the last flash lit the cloud
@@ -385,22 +386,60 @@ const float TD_MID_THICK = 2000.0;
 float td_mid_base_m() { return max(td_base_m() + 1400.0, 0.3 * td_tropo_m()); }
 float td_high_m() { return max(0.82 * td_tropo_m(), td_mid_base_m() + TD_MID_THICK + 1500.0); }
 
-// How far the ground curves away below a point at horizontal distance d (blocks), in blocks:
-// far cloud layers sink towards the horizon.
+/*
+    The round Earth: what is drawn at horizontal distance d from the eye sinks by d^2 / (2 R). All positions here
+    are relative to the eye with y up (Iris' "player" or "scene" space; the world itself is flat, and so are shadow maps,
+    light volumes and every lookup by position). A program that draws a thing takes td_sink of its true position on the
+    way to the screen, and nowhere else; one that reads a position back from the depth buffer gets the sunken one, right
+    for all that is about directions and the screen, and takes td_raise of it to ask what lies there.
+    uWorldCurve is set by the mod's World Curvature: x 0 off, else the real 1 / (2 R) or, in "Stronger", more of it, out
+    to the squared distance y (the edge of the drawn world and a little beyond), past which the drop stays what it is there.
+*/
+float td_drop(vec2 xz) { return uWorldCurve.x * min(dot(xz, xz), uWorldCurve.y); }
+vec3 td_sink(vec3 p) { return vec3(p.x, p.y - td_drop(p.xz), p.z); }
+vec3 td_raise(vec3 p) { return vec3(p.x, p.y + td_drop(p.xz), p.z); }
+// td_sink for a view-space position, by the view matrix that takes scene space to view space.
+vec3 td_sink_view(vec3 v, mat4 view) {
+    vec3 p = v - view[3].xyz, up = view[1].xyz;
+    vec3 flat_p = p - up * dot(p, up);
+    return v - up * (uWorldCurve.x * min(dot(flat_p, flat_p), uWorldCurve.y));
+}
+
+// How far the ground curves away below a point at horizontal distance d (blocks), in blocks: the clouds and the rain
+// lie on the round Earth whatever is set for the ground, and sink with the ground where that sinks more.
+float td_curve_extra() {
+    float real = td_mpb() / 1.2742e7;
+    return uWorldCurve.x > 1.01 * real ? uWorldCurve.x - real : 0.0;
+}
 float td_curve(float d) {
     float m = d * td_mpb();
-    return m * m / (2.0 * 6.371e6) / td_mpb();
+    return m * m / (2.0 * 6.371e6) / td_mpb() + td_curve_extra() * min(d * d, uWorldCurve.y);
 }
 
 // Where a ray crosses the level y on the round Earth (blocks along it; the ground falls away as td_curve has it): the
 // first time (far false) or the last. 1e9: never.
 float td_to_level(vec3 origin, vec3 dir, float y, bool far) {
-    float k = max(dot(dir.xz, dir.xz), 1e-6) * td_mpb() / 1.2742e7, up = y - origin.y;
+    float h2 = max(dot(dir.xz, dir.xz), 1e-6), extra = td_curve_extra();
+    float k = h2 * (td_mpb() / 1.2742e7 + extra), up = y - origin.y;
     float disc = dir.y * dir.y + 4.0 * k * up;
+    float t = 1e9;
+    if (disc >= 0.0) {
+        disc = sqrt(disc);
+        t = up >= 0.0 || far ? (abs(dir.y + disc) > 1e-9 ? 2.0 * up / (dir.y + disc) : 1e9) : 2.0 * up / (dir.y - disc);
+        if (t < 0.0) t = 1e9;
+    }
+    if (extra <= 0.0 || t * t * h2 <= uWorldCurve.y) return t;
+    // past where the ground's extra curve ends: the real one alone, from that much lower
+    up -= extra * uWorldCurve.y;
+    k = h2 * td_mpb() / 1.2742e7;
+    disc = dir.y * dir.y + 4.0 * k * up;
     if (disc < 0.0) return 1e9;
     disc = sqrt(disc);
-    float t = up >= 0.0 || far ? (abs(dir.y + disc) > 1e-9 ? 2.0 * up / (dir.y + disc) : 1e9) : 2.0 * up / (dir.y - disc);
-    return t >= 0.0 ? t : 1e9;
+    float t_end = sqrt(uWorldCurve.y / h2);
+    float late = dir.y <= 0.0 ? (disc - dir.y) / (2.0 * k) : 2.0 * up / max(dir.y + disc, 1e-9);
+    float soon = dir.y <= 0.0 ? 2.0 * up / min(dir.y - disc, -1e-9) : -(dir.y + disc) / (2.0 * k);
+    t = far || soon < t_end ? late : soon;
+    return t >= t_end ? t : 1e9;
 }
 // The stretch of a ray between the levels y0 and y1 (blocks along it; x > y: none).
 vec2 td_between(vec3 origin, vec3 dir, float y0, float y1) {
@@ -2704,13 +2743,9 @@ TdCurtain td_rain_curtains(vec3 origin, vec3 dir, float max_distance, float reac
     float base_y = uCloudBaseAltitudeY, lo_y = uSeaLevelY - 16.0;
     float t0 = 8000.0 / mpb / hor, t1 = reach / hor;
     if (max_distance >= 0.0) t1 = min(t1, max_distance);
-    if (abs(dir.y) > 1e-5) {
-        float a = (lo_y - origin.y) / dir.y, b = (base_y - origin.y) / dir.y;
-        t0 = max(t0, min(a, b));
-        t1 = min(t1, max(a, b));
-    } else if (origin.y > base_y || origin.y < lo_y) {
-        return c;
-    }
+    vec2 in_rain = td_between(origin, dir, lo_y, base_y);   // (the ground and the clouds curve away with distance)
+    t0 = max(t0, in_rain.x);
+    t1 = min(t1, in_rain.y);
     if (t1 <= t0 * 1.001) return c;
     const int N = 24;
     float k = log(t1 / t0);
@@ -2727,6 +2762,7 @@ TdCurtain td_rain_curtains(vec3 origin, vec3 dir, float max_distance, float reac
         float seg = tb - prev;
         prev = tb;
         vec3 p = origin + dir * tm;
+        p.y += td_curve(tm * hor);
         float hm = td_alt(p.y);
         float below = max(base_m - hm, 0.0);
         // where the rain at this height left the cloud
