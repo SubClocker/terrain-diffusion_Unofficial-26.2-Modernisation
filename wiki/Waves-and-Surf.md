@@ -128,14 +128,14 @@ shader pack), so not dependent on the computer:
 
 | Breaking Waves | Vertices | Triangles | Sent to the graphics card per rebuild |
 |---|---|---|---|
-| Low | 2400 to 4000 | 3200 to 4700 | 160 to 260 kB |
-| Medium | 4800 to 7700 | 6100 to 9300 | 340 to 500 kB |
-| High | 8500 to 13900 | 11200 to 17100 | 600 to 910 kB |
+| Low | 2500 to 5000 | 3500 to 5200 | 180 to 320 kB |
+| Medium | 4800 to 9300 | 7000 to 10100 | 340 to 590 kB |
+| High | 8600 to 16900 | 11200 to 18600 | 610 to 1080 kB |
 
 - The sheet lies over 50 % of the screen for a player on the beach who looks at the sea, and each of its pixels is worked out
   once (1.0 to 1.15 times). A pixel reads the water's texture once and the foam's patterns up to six times; a river's
   surface reads them up to twelve times.
-- It is rebuilt at most 75 times a second, on its own thread (1 to 4 ms), and not at all while nothing moves. Paths out of
+- It is rebuilt at most 75 times a second, on its own thread (1 to 6 ms), and not at all while nothing moves. Paths out of
   view are left out, and paths further off have fewer points.
 - *Off* works nothing out, sends nothing and draws nothing.
 
