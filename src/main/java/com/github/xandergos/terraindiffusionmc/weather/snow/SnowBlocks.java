@@ -407,6 +407,16 @@ public final class SnowBlocks {
         };
     }
 
+    /** The plant that waits under the snow at a place (or where somebody has just shovelled it away), or null. */
+    public static BlockState buried(ServerLevel level, BlockPos pos) {
+        LevelChunk c = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        SnowChunk s = c == null ? null : c.getAttached(SnowChunk.TYPE);
+        BlockState plant = s == null || s.under.isEmpty() ? null : s.under.get(SnowChunk.cell(pos.getX() & 15, pos.getY(), pos.getZ() & 15));
+        if (plant == null) return null;
+        BlockState at = c.getBlockState(pos);
+        return at.isAir() || at.is(Blocks.SNOW) ? plant : null;
+    }
+
     /** Whether new snow may lie, by the game rule; what lies melts either way. */
     private static boolean falls(ServerLevel level) {
         return level.getGameRules().get(GameRules.MAX_SNOW_ACCUMULATION_HEIGHT) > 0;

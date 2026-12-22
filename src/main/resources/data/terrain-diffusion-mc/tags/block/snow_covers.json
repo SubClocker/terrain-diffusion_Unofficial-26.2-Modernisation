@@ -13,6 +13,7 @@
     "minecraft:moss_carpet",
     "minecraft:pale_moss_carpet",
     "minecraft:tall_grass",
-    "minecraft:large_fern"
+    "minecraft:large_fern",
+    "terrain-diffusion-mc:seedling"
   ]
 }
