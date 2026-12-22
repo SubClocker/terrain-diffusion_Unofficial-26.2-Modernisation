@@ -1233,6 +1233,7 @@ float td_own_cloud(vec3 o, vec2 q, float z, float detail) {
 // The sides of the grids the heaps stand on (metres), smallest first, a factor sqrt 8 apart, and how many of their cells hold
 // one: of the small, the middling and the large.
 const float TD_HEAP_SIDE[4] = float[4](1100.0, 3111.0, 8800.0, 24890.0);
+const vec2 TD_HEAP_TURN[4] = vec2[4](vec2(1.0, 0.0), vec2(0.2963, 0.9551), vec2(-0.8244, 0.5660), vec2(-0.7849, -0.6197));   // (how each is turned)
 const vec3 TD_HEAP_NUM = vec3(1.3, 3.0, 2.8);
 // How far up that ladder the sizes go in the air as it is mixed now. Thermals stand some 1.5 to 3 times as far apart as the mixed
 // layer is deep (Stull 1988), and the clouds they feed are as large as they: a base at 1100 m has cumulus some hundred metres
@@ -1303,17 +1304,22 @@ void td_convective(vec2 q, float z, float depth, float cover, float tower, float
     float cap = td_cap_g, depth_hi = td_depth_hi;
     vec3 low_ray = td_ray_q;
     int seen = 0;
+    // (only the sizes there can be: of the ladder's four three, or, while the air's depth lies between, all)
+    float ladder = td_heap_scale();
+    int lo = ladder > 0.8 ? 1 : 0, nh = cl > 0.0 ? (ladder < 0.3 ? 3 : 4) - lo : 0, m = nh + (tuft > 0.0 ? 2 : 0);
     for (int i = 0; i < 12; i++) {
         // (one call for all the sizes: compilers copy a function into every place that calls it. Along a ray first the
         // sizes that may begin here, then those that would hold up its next stride)
-        int k = i % 6;
+        if (i >= (skip ? 2 * m : m)) break;
+        int k = i < m ? i : i - m;
+        k += k < nh ? lo : 4 - nh;
         bool t = k >= 4, t2 = k == 5;
-        if (i > 5 && !skip) break;
         // which size it is in air mixed as deep as here: 0 small, 1 middling, 2 large (td_heap_scale)
-        float sz = float(k) - td_heap_scale(), s1 = td_saturate(sz), s2 = td_saturate(sz - 1.0);
-        if ((t ? tuft <= 0.0 : cl <= 0.0 || sz < -0.8 || sz > 2.7) || (seen >> k & 1) == 1) continue;
-        if (skip && (i < 6 ? td_free[k] > td_ray_m : td_free[k] - td_ray_m > td_heap_near)) continue;
+        float sz = float(k) - ladder;
+        if ((!t && (sz < -0.8 || sz > 2.7)) || (seen >> k & 1) == 1) continue;
+        if (skip && (i < m ? td_free[k] > td_ray_m : td_free[k] - td_ray_m > td_heap_near)) continue;
         seen |= 1 << k;
+        float s1 = td_saturate(sz), s2 = td_saturate(sz - 1.0);
         td_ray_q = t ? td_ray_d : low_ray;
         td_depth_hi = t ? 0.0 : depth_hi;
         td_cu_lean = t ? vec2(0.0) : lean;
@@ -1331,8 +1337,7 @@ void td_convective(vec2 q, float z, float depth, float cover, float tower, float
         vec4 pf = t ? vec4(tuft, 2.2, t2 ? -0.35 : 0.0, 1.0)
                     : vec4(mix(cl, cw, s2), mix(mix(TD_HEAP_NUM.x, TD_HEAP_NUM.y, s1), TD_HEAP_NUM.z, s2), mix((0.04 + 0.4 * tower) * s1, -0.35 + 0.25 * storm + 0.5 * org.w, s2),
                            mix(1.0 - 0.5 * storm * (1.0 - s1), max(large, smoothstep(0.35, 0.8, cw)), s2) * smoothstep(-0.8, -0.15, sz) * smoothstep(2.7, 2.1, sz));
-        float turn = float(k) * 1.27;
-        td_cu_size(t ? qt : qs, t ? zt : z, side, t ? mat2(1.0) : mat2(cos(turn), sin(turn), -sin(turn), cos(turn)), k + 1, pf,
+        td_cu_size(t ? qt : qs, t ? zt : z, side, t ? mat2(1.0) : mat2(TD_HEAP_TURN[k].x, TD_HEAP_TURN[k].y, -TD_HEAP_TURN[k].y, TD_HEAP_TURN[k].x), k + 1, pf,
                    t || sz > 1.5 ? vec3(0.0) : vec3(org.x, 0.45 * s1, 0.35 * (1.0 - s1)),
                    t ? (t2 ? vec2(0.1, 0.34) : vec2(0.1, 0.44)) : vec2(mix(mix(0.1, 0.15, s1), 0.18, s2), 0.42),
                    t ? vec3(mix(0.55, 0.7, castl), mix(0.9, 1.7, castl), mix(1.0, 1.4, castl))
@@ -1511,8 +1516,8 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail, bool
 #if !defined TD_SMALL_MAP
             if (detail > 0.0) {
                 vec3 p3 = vec3(q.x, z, q.y);
-                vec4 dt = stk < 1.0 ? td_detail_noise(p3 / 900.0) : vec4(0.6);
-                if (stk > 0.0) dt.a = td_detail_noise(p3 / 2600.0).a;
+                vec4 dt = stk < 0.95 ? td_detail_noise(p3 / 900.0) : vec4(0.6);
+                if (stk > 0.05) dt.a = td_detail_noise(p3 / 2600.0).a;
                 float fine_k = smoothstep(4.0, 1.5, px / 30.0);
                 vec4 df = fine_k > 0.0 ? td_detail_noise(p3 / 170.0 + 0.31) : vec4(0.5);
                 ragged = mix((dt.r * 0.5 + dt.g * 0.3 + dt.b * 0.2 - 0.62) * 110.0 + (df.r - 0.6) * 22.0 * fine_k, (dt.a - 0.5) * 60.0, stk);
