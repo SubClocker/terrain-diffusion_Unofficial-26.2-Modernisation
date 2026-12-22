@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/cone_barrel",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -7566774
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -9541070
+      }
+    ]
+  }
+}

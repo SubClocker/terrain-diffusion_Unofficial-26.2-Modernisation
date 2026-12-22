@@ -91,7 +91,7 @@ float td_foam(vec2 scene_xz, float density, float footprint, out vec2 relief, ou
     relief = vec2(0.0);
     light = 1.0;
     if (density <= 0.004) return 0.0;
-    vec3 n1 = td_foam_noise(scene_xz, 1, 61u), n2 = td_foam_noise(scene_xz.yx * vec2(1.0, -1.0), 1, 66u);
+    vec3 n1 = td_foam_noise(scene_xz, 1, 61u), n2 = td_foam_noise(scene_xz, 1, 66u);
     vec3 n3 = td_foam_noise(scene_xz, 3, 62u);
     float near = 1.0 - smoothstep(0.04, 0.22, footprint);
     // patches: thicker here, thinner there

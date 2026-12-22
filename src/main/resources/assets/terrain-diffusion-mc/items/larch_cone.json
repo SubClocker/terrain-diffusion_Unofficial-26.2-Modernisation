@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/cone_small",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -3894182
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -7708104
+      }
+    ]
+  }
+}

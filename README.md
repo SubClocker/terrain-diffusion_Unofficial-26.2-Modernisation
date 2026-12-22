@@ -254,6 +254,11 @@ Full list and rules: [BIOMES.md](BIOMES.md).
   dead trees, fallen logs), with shrubs, ferns, saplings, flowers in drifts, moss and litter underneath by how much
   light the crowns let through, and pondweed and lily pads in still fresh water. Worlds made before keep the plants of
   their biomes; the **Plants** creation option can choose the classic lists for a new world too.
+- **Living trees** *(new worlds, plants version 2)*: the trees and shrubs of that catalogue, and some fifty kinds more, have
+  round trunks and branches of their real thickness, joined without steps, with roots, buttresses, palm crowns and rosettes,
+  in the bark and leaves of your resource pack. They share the light with their neighbours, grow slowly from seed to old age,
+  round walls and never into what you built, and come down as a whole when felled, with ordinary logs by the volume of their
+  wood. Every species has its own seed. See [Living Trees](wiki/Living-Trees.md).
 - **Custom features**: bog pools, marshes, thermokarst ponds and hot springs that do not leak; dune fields; slot canyons
   and lava tubes; ice shelves.
 - **Caves stay underground**: caves do not open within 8 blocks of the ground, sea or river floor (except in karst and
@@ -572,7 +577,8 @@ use other settings there, create the world in singleplayer and copy it to the se
 | **Farming** *(fork)* | How much soil and climate change crop growth: Off (vanilla), Gentle (about 0.5-1.5 times vanilla, frost slows, hard frost pauses) or Realistic (0.1-2 times, hard frost sets crops back, heat stress). Can be changed later with `/td-farming`. See [Farming](#farming-soil-quality-and-crop-climate-fork) | Gentle |
 | **Continents** *(fork)* | How large the land masses are: Archipelago (smaller islands and land masses), Default (the original Terrain Diffusion terrain), Continental (larger land, broader climate zones), Supercontinent (very large land, very broad climate zones) or Earth (about 29% land in separate continents 5,000-10,000 km across, with open ocean between them and only the odd pair joined by an isthmus) | Default |
 | **Start month** *(fork)* | The month of the world's first day, so a world can start in summer. Seasons (temperature, rain, snow) follow the calendar. Unlike the other options it can be changed later with `/td-date month` | January |
-| **Plants** *(fork)* | By climate: trees, shrubs and ground plants chosen species by species from the local climate (see [Ground, rock, trees and caves](#ground-rock-trees-and-caves-fork)). Classic: each biome's own plant lists, as in worlds made before | By climate |
+| **Plants** *(fork)* | Living trees: species chosen by the local climate, with round trunks and branches that grow and can be felled ([Living Trees](wiki/Living-Trees.md)). By climate: the same as block trees (see [Ground, rock, trees and caves](#ground-rock-trees-and-caves-fork)). Classic: each biome's own plant lists, as in worlds made before | Living trees |
+| **Dead wood** *(fork)* | A little: old forest has a dead tree here and there and now and then a fallen stem. Dead stands too: also whole stands killed by moths or thrown by storms. None | A little |
 | **Azonal & geological biomes** *(fork)*, one switch each (listed below) | Off: land that would get that biome gets the surrounding climate biome instead (also in the explorer) | All on |
 
 The azonal and geological biomes with a switch: Geothermal Fields, Basalt/Ash Plains, Lava Tubes, Riparian Forest,
