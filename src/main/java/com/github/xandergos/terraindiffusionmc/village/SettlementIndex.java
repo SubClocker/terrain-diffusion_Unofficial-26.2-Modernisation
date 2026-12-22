@@ -155,7 +155,7 @@ public final class SettlementIndex {
     public static double rarity() {
         if (toolRarity > 0) return toolRarity;
         double r = TerrainDiffusionConfig.readDouble("worldgen.village_rarity", 1.0);
-        return Double.isFinite(r) && r > 0.05 ? Math.min(r, 20.0) : 1.0;
+        return Double.isFinite(r) && r >= 0.05 ? Math.min(r, 20.0) : 1.0;
     }
 
     static int scale() {
