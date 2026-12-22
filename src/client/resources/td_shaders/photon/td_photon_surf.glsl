@@ -302,7 +302,7 @@ vec3 td_surf_ground() {
 vec3 td_surf_body() {
     // (the thinner it is, the more of the light behind comes through; its streaks are thicker and thinner water)
     float z = min(td_surf0.z, 2.0);
-    return (0.7 + 0.3 * td_surf_comb) * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * (mix(1.2, 4.0, smoothstep(0.1, 0.9, z)) + 2.0 * z));
+    return (0.7 + 0.3 * td_surf_comb) * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * (mix(2.6, 4.0, smoothstep(0.1, 0.9, z)) + 2.0 * z));
 }
 
 /*
