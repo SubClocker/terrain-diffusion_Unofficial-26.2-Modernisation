@@ -24,8 +24,8 @@ import java.util.WeakHashMap;
  * a shift {@code D} that varies along the river and across it ({@code u}, -1 to 1 from bank to bank). Along any line down
  * the river {@code s + D} never falls, so the water never rises downstream, its highest and lowest levels stay as
  * routed, and only where its steps lie changes; it stands at most a block over the level routed there. The shift fades
- * out to nothing at the reach's ends, on the straight stretch at a cell's edge and where other rivers come in, so all
- * levels meet as they did.
+ * out to nothing at the reach's ends (so at a cell's edge as well) and where other rivers come in, so all levels meet
+ * as they did.
  */
 final class Rapids {
     private static final float RES = WorldPipelineModelConfig.nativeResolution();
@@ -106,12 +106,11 @@ final class Rapids {
         int rows = Math.min(4000, (int) Math.ceil(len / ds) + 1);
         ds = len / (rows - 1);
         int lanes = Math.max(9, Math.min(65, Math.round(widest / ds) | 1));
-        // where its level is held: its ends, the corridors at the cell's edge, the mouths of other rivers
-        float[] held = new float[n + 2 * all.size() + 2];
+        // where its level is held: its ends (at the cell's edge, too), the mouths of other rivers
+        float[] held = new float[2 * all.size() + 2];
         int m = 0;
         held[m++] = al[0];
         held[m++] = al[n - 1];
-        for (int k = 0; k < n; k++) if (r.detail[k] < 0.02f) held[m++] = al[k];
         for (RiverRouter.Reach o : all) {
             if (o == r || o.n < 2 || o.kind == RiverRouter.OXBOW) continue;
             for (int e = 0; e < 2; e++) {
