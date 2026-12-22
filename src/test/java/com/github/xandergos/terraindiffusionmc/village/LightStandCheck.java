@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.function.IntBinaryOperator;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
@@ -37,10 +38,11 @@ public class LightStandCheck {
         return HeightConverter.seaLevel() + (int) Math.floor(m / (30f / SCALE) + (m > 0 ? 1 : 0));
     }
 
-    private static Terrain tile(int tx, int tz, int T) {
+    /** A tile of made-up ground: grass and the sea. */
+    static Terrain tile(IntBinaryOperator height, int tx, int tz, int T) {
         Terrain t = new Terrain(tx, tz, T, T);
         for (int i = 0; i < T * T; i++) {
-            t.g[i] = (short) height(tx + i % T, tz + i / T);
+            t.g[i] = (short) height.applyAsInt(tx + i % T, tz + i / T);
             t.biome[i] = 25;
             t.sea[i] = t.g[i] < HeightConverter.seaLevel();
             if (t.sea[i]) t.wy[i] = (short) HeightConverter.seaLevel();
@@ -48,22 +50,27 @@ public class LightStandCheck {
         return t;
     }
 
-    private static Country.Sheet sheet(int x0, int z0) {
+    static Country.Sheet sheet(IntBinaryOperator height, int x0, int z0) {
         Country.Sheet s = new Country.Sheet();
         int K = Country.K, C = Country.C;
         for (int o = 0; o < K * K; o++) {
             int x = x0 + o % K * C + C / 2, z = z0 + o / K * C + C / 2;
-            s.g[o] = height(x, z);
-            s.steep[o] = (float) (Math.hypot(height(x + 8, z) - height(x - 8, z), height(x, z + 8) - height(x, z - 8)) / 16);
+            s.g[o] = height.applyAsInt(x, z);
+            s.steep[o] = (float) (Math.hypot(height.applyAsInt(x + 8, z) - height.applyAsInt(x - 8, z), height.applyAsInt(x, z + 8) - height.applyAsInt(x, z - 8)) / 16);
             s.water[o] = s.g[o] < HeightConverter.seaLevel() ? Country.OPEN : Country.DRY;
         }
         return s;
     }
 
     /** What the chunks have built, on ground that is stone, water and air. */
-    private static final class Built implements BlockSink {
+    static final class Built implements BlockSink {
         final Map<Long, BlockState> put = new HashMap<>();
+        private final IntBinaryOperator height;
         int cx, cz, outside;
+
+        Built(IntBinaryOperator height) {
+            this.height = height;
+        }
 
         @Override public boolean writable(int x, int z) {
             return x >> 4 == cx && z >> 4 == cz;
@@ -80,11 +87,11 @@ public class LightStandCheck {
         }
 
         @Override public int surface(int x, int z) {
-            return height(x, z);
+            return height.applyAsInt(x, z);
         }
 
         @Override public int waterSurface(int x, int z) {
-            return height(x, z) < HeightConverter.seaLevel() ? HeightConverter.seaLevel() : Integer.MIN_VALUE;
+            return surface(x, z) < HeightConverter.seaLevel() ? HeightConverter.seaLevel() : Integer.MIN_VALUE;
         }
 
         @Override public int minY() {
@@ -99,14 +106,15 @@ public class LightStandCheck {
         }
     }
 
-    private interface Drawer {
+    interface Drawer {
         void chunk(BlockSink sink, int cx, int cz);
     }
 
-    private static Built draw(int x, int z, long order, Drawer d) {
-        Built w = new Built();
+    /** Draws the chunks within r blocks of (x, z) in some order. */
+    static Built draw(IntBinaryOperator height, int x, int z, int r, long order, Drawer d) {
+        Built w = new Built(height);
         List<int[]> c = new ArrayList<>();
-        for (int b = z - 130 >> 4; b <= z + 130 >> 4; b++) for (int a = x - 130 >> 4; a <= x + 130 >> 4; a++) c.add(new int[]{a, b});
+        for (int b = z - r >> 4; b <= z + r >> 4; b++) for (int a = x - r >> 4; a <= x + r >> 4; a++) c.add(new int[]{a, b});
         Collections.shuffle(c, new Random(order));
         for (int[] q : c) {
             w.cx = q[0];
@@ -142,8 +150,8 @@ public class LightStandCheck {
         f.set(null, SCALE);
         CoastLightsCheck.world();
         SettlementIndex.open(null, null);
-        Terrain.source = LightStandCheck::tile;
-        Country.source = LightStandCheck::sheet;
+        Terrain.source = (x, z, T) -> tile(LightStandCheck::height, x, z, T);
+        Country.source = (x, z) -> sheet(LightStandCheck::height, x, z);
         Trades.rock = (x, z) -> y -> Blocks.STONE.defaultBlockState();
 
         List<CoastLights.Light> heads = new ArrayList<>(), ports = new ArrayList<>();
@@ -158,7 +166,7 @@ public class LightStandCheck {
             List<BuildingSite> b = List.of();
             for (int o = 1; o < 3; o++) {
                 LightStand.clear();
-                Built w = draw(s.x(), s.z(), o, (sink, cx, cz) -> LightStand.draw(LightStand.near(cx, cz), sink, cx, cz));
+                Built w = draw(LightStandCheck::height, s.x(), s.z(), 130, o, (sink, cx, cz) -> LightStand.draw(LightStand.near(cx, cz), sink, cx, cz));
                 if (a != null) same &= a.put.equals(w.put);
                 a = w;
                 outside += w.outside;
