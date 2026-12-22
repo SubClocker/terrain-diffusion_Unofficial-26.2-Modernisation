@@ -45,7 +45,7 @@ water in triangles whose corners show it from random places, turned and mirrored
 is seen twice and none has an edge; the triangles run on at the speed at which groups of waves travel. A check in the source code
 (`SeaPatternCheck`) looks for anything that comes back over 4096 blocks and thirty minutes, near the origin and 1.8
 million blocks from it. The strongest likeness of two places it finds is 5.6 standard deviations of what chance gives; in truly random
-seas with the same waves it is 5.3. (The sum of 48 wave trains per pixel that the mod drew before reached 8 to 330.)
+seas with the same waves it is 5.3. (The sum of 48 wave trains per pixel that the mod drew before reached 35 to 330 in windows of 512 blocks and more.)
 
 **How high each size is.** The waves that carry the sea's energy follow the JONSWAP spectrum for the height and period the
 weather gives. From about three times the peak's wavenumber down to the capillaries the waves are in balance with the
