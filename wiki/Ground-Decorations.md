@@ -14,7 +14,8 @@ Contents:
 - [Densities by biome](#densities-by-biome)
 - [Turning them off, and older worlds](#turning-them-off-and-older-worlds)
 
-For trees, shrubs, fallen logs and plants see [[Trees and Vegetation]].
+For trees, shrubs, fallen logs and plants see [[Trees and Vegetation]]. The short grass drawn on grass blocks and the
+shaggy leaves of the trees are not blocks: see [[Grass and Leaves]].
 
 ## The 52 blocks
 
