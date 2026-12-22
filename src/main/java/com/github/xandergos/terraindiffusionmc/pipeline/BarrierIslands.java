@@ -341,7 +341,7 @@ final class BarrierIslands {
             float lagoonEdge = 1f - sm(1.3f * wl + 300f, 1.8f * wl + 1500f, u);
             if (lagoonEdge <= 0f) return z;
             float wgt = wS * lagoonEdge;
-            if (marshInner(x, gl, u, pos, seed) > 0f) {
+            if (marshInner(x, gl, u, z, pos, seed) > 0f) {
                 float k = g.creeks == null ? 0f : creek(g, r + 0.5, c + 0.5, pos, seed);
                 float floor = MARSH_Z + k * (CREEK_Z - MARSH_Z);
                 zone[0] = k > 0.5f ? Z_CREEK : Z_MARSH;
@@ -398,25 +398,28 @@ final class BarrierIslands {
      * ({@code u} metres from its back) and a fringe along the mainland where the smooth ground is shallow (islets too
      * small for the 240 m ground have none). Both need shelter from the waves, which wear an open marsh edge back.
      */
-    private static float marshInner(Px x, float gl, float u, double[] pos, long seed) {
+    private static float marshInner(Px x, float gl, float u, float z, double[] pos, long seed) {
         float platform = Math.min(1200f, 0.3f * Math.max(0f, x.wl)) * (0.75f + 0.5f * noise(N_MARSH, pos, 900, seed)) - u;
         float fringe = (x.ls + 0.25f * (float) BB_DEPTH * (1.1f + 0.7f * noise(N_MARSH, pos, 700, seed + 7))) / gl;
         platform = platform * sm(0.35f, 0.6f, x.sh) - 300f * (1f - sm(0.35f, 0.6f, x.sh));
         fringe = Math.min(fringe, 1500f) * sm(0.65f, 0.85f, x.sh) - 300f * (1f - sm(0.65f, 0.85f, x.sh));
+        // a fringe grows only on flats, where the bay floor {@code z} lies within reach of the tide
+        if (z < -1.5f - 0.7f * noise(N_MARSH, pos, 500, seed + 11)) return platform;
         return Math.max(platform, fringe);
     }
 
     /**
      * How sheltered from waves each water cell of a window is: the share of 16 directions in which land or a barrier
      * lies within {@link #SHELTER} cells (~3 km), a longer reach of shallow water counting a quarter and an opening of
-     * the barrier line to the sea nothing; none within ~3 km of a rocky shore, which gives no mud for a marsh. Cells
+     * the barrier line to the sea nothing; at most 0.6 (no fringe, {@link #marshInner}) beside islands and rocky
+     * shores, which shed too little mud for a marsh. Cells
      * {@code a0} .. {@code a1} - 1 both ways; 0 elsewhere.
      */
-    private static float[] shelter(float[] Ls, float[] phi, float[] S, float[] rock, int NW, int a0, int a1) {
+    private static float[] shelter(float[] Ls, float[] phi, float[] S, float[] hard, int NW, int a0, int a1) {
         float[] sh = new float[NW * NW];
         for (int a = a0; a < a1; a++)
             for (int b = a0; b < a1; b++) {
-                float sum = 0f;
+                float sum = 0f, near = 0f;
                 for (int k = 0; k < 16; k++) {
                     double ca = Math.cos(k * Math.PI / 8), sa = Math.sin(k * Math.PI / 8);
                     float v = 0.25f;
@@ -426,8 +429,14 @@ final class BarrierIslands {
                         if (phi[q] >= 0f) { v = sm(0.5f, 0.7f, S[q]); break; }
                     }
                     sum += v;
+                    for (int t = 1; t <= SHELTER; t++) {
+                        int q = (a + (int) Math.round(ca * t)) * NW + b + (int) Math.round(sa * t);
+                        if (Ls[q] > 0f) near += t * (1f - hard[q]);
+                    }
                 }
-                sh[a * NW + b] = sum / 16f * (1f - rock[a * NW + b]);
+                // the share of low land around: islands and rocky shores shed too little mud for a marsh
+                float land = near / (16f * SHELTER * (SHELTER + 1) / 2f);
+                sh[a * NW + b] = Math.min(sum / 16f, 0.6f + 0.4f * sm(0.32f, 0.44f, land));
             }
         return sh;
     }
@@ -466,7 +475,7 @@ final class BarrierIslands {
                 float wS = sm(0.5f, 0.75f, x.s);
                 float width = x.wm * (1f + 0.15f * noise(N_WIDTH, pos, 1600, seed)) * (1f + 0.25f * noise(N_SEL, pos, 1100, seed))
                         * (0.15f + 0.85f * (float) Math.sqrt(wS));
-                float in = marshInner(x, gl, -x.phi / gl - width - 120f, pos, seed);
+                float in = marshInner(x, gl, -x.phi / gl - width - 120f, 0f, pos, seed);
                 nd[a * e + b] = new float[]{(float) (i - li0 * LC), (float) (j - lj0 * LC), in, -1f};
                 any |= in > 0f;
             }
@@ -559,7 +568,6 @@ final class BarrierIslands {
                         if (Ls[q + da * NW + db] < 0f) { nearSea = true; break; }
                 if (nearSea) rock[q] = sm(15f, 40f, Ls[q]);
             }
-        float[] rockWide = dilate(rock, NW, 14);
         rock = dilate(rock, NW, 6);
         // distance to land (m) walking up the background slope, up to LAND_R cells: a barrier needs its
         // mainland (or island) behind the lagoon, not just the crest of an offshore shoal
@@ -663,7 +671,7 @@ final class BarrierIslands {
             if (in != null) inlets.add(in);
         }
         Region out = new Region(li0, lj0, n, rphi, rs, rls, rh, rwm, rhb, rwl, rdw, inlets.toArray(new Inlet[0]));
-        float[] SH = shelter(Ls, phi, S, rockWide, NW, K - RING - NODES - 2, K + RC + RING + NODES + 2);
+        float[] SH = shelter(Ls, phi, S, rock, NW, K - RING - NODES - 2, K + RC + RING + NODES + 2);
         out.sh = new float[n * n];
         for (int a = 0; a < n; a++) System.arraycopy(SH, (a + K - RING) * NW + K - RING, out.sh, a * n, n);
         Region w = new Region(wi0, wj0, NW, phi, S, Ls, phi, WM, phi, WL, phi, new Inlet[0]);
