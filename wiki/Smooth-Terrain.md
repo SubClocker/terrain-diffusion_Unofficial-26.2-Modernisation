@@ -37,7 +37,9 @@ needed.
 | Soil, sand, gravel, clay, snow, mud, moss | Flow: a step of one block becomes a slope about six blocks long |
 | Natural stone, ores, sandstone, terracotta of the badlands, ice | Keep their edges: ledges and boulders get a bevel. Walls run through as planes, whatever the steps behind them |
 | Leaves | Round crowns (drawn only; walked on as blocks) |
-| Everything built: planks, bricks, cobblestone, polished stone, slabs, doors, chests, paths, farmland | Cubes, as before |
+| Sandstone, terracotta, packed ice, snow blocks, packed mud | Both: ground where they belong to something at least three blocks thick, cubes in walls, floors and pillars |
+| Cobblestone, mossy cobblestone | Both: ground in scree, stream beds and moraines, where other ground is mixed in; cubes in everything built of it |
+| Everything else that is built: planks, bricks, polished stone, slabs, doors, chests, paths, farmland | Cubes, as before |
 
 - Turf holds on slopes up to about 60 degrees. Steeper faces show the soil, with a ragged edge between the two, and
   where only a skin of soil lies on a wall of rock, the rock.
@@ -46,8 +48,9 @@ needed.
 - Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
 - Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.
 
-**Raw stone, dirt and sand that you place are rounded too**, since a placed block cannot be told from a natural one.
-Build with cobblestone, bricks, planks or polished stone, or [take blocks out of the list](#changing-what-is-rounded).
+**Raw stone, dirt, gravel and sand that you place are rounded too**, since a placed block cannot be told from a natural
+one. Build with cobblestone, bricks, planks or polished stone, or [take blocks out of the
+list](#changing-what-is-rounded). To keep thin walls of raw stone as cubes, add it to `smooth_thick`.
 
 ## Walking on it
 
@@ -68,6 +71,8 @@ Block tags, so any data pack can change them (`data/terrain-diffusion-mc/tags/bl
 |---|---|
 | `smooth_ground` | Rounded. Holds `smooth_rock` too |
 | `smooth_rock` | Rounded, but keeps its edges |
+| `smooth_thick` | Of these, what is rounded only as part of a mass three blocks thick each way, or lying on natural ground |
+| `smooth_mixed` | Of these, what has to have other ground in that mass |
 | `smooth_soft` | Drawn with the ground, but nothing stands on it (powder snow) |
 | `smooth_beside` | Blocks next to the ground that do not hold it to the grid |
 | `smooth_level` | Blocks that hold the ground under them level, though they are no full cubes (rails, doors, beds) |

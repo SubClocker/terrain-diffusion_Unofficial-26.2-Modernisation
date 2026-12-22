@@ -44,6 +44,8 @@ public final class SmoothRules {
     public static final TagKey<Block> SOFT = tag("smooth_soft");
     /** Blocks without a body that need level ground under them all the same, as rails. */
     public static final TagKey<Block> LEVEL = tag("smooth_level");
+    /** Ground that is built with too: rounded only as part of thick ground; of these, what has to have other ground mixed in. */
+    public static final TagKey<Block> THICK = tag("smooth_thick"), MIXED = tag("smooth_mixed");
 
     /** Counts the times the answers were thrown away; never 0. */
     private static volatile int round = 1;
@@ -91,7 +93,8 @@ public final class SmoothRules {
                 return SmoothCells.SOLID | SmoothCells.SOFT;
             }
             if (full && is(state, GROUND)) {
-                return SmoothCells.SOLID | SmoothCells.GROUND | (is(state, ROCK) ? SmoothCells.ROCK : 0);
+                return SmoothCells.SOLID | SmoothCells.GROUND | (is(state, ROCK) ? SmoothCells.ROCK : 0)
+                        | (is(state, MIXED) ? SmoothCells.THICK | SmoothCells.MIXED : is(state, THICK) ? SmoothCells.THICK : 0);
             }
             if (full) {
                 return SmoothCells.SOLID | SmoothCells.PINS;
@@ -126,7 +129,7 @@ public final class SmoothRules {
         Map<TagKey<Block>, Set<Block>> all = own;
         if (all == null) {
             all = new HashMap<>();
-            for (TagKey<Block> tag : new TagKey[]{GROUND, ROCK, LEAVES, SOFT, BESIDE, LEVEL}) {
+            for (TagKey<Block> tag : new TagKey[]{GROUND, ROCK, LEAVES, SOFT, BESIDE, LEVEL, THICK, MIXED}) {
                 Set<Block> blocks = new HashSet<>();
                 read(tag.location(), blocks);
                 all.put(tag, blocks);

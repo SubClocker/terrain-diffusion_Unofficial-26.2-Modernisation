@@ -8,8 +8,9 @@ import java.util.Random;
  */
 public class SurfaceCheck {
     private static final int N = 64, H = 48;
-    private static final byte[] CELL = new byte[N * H * N];
-    private static final int SOIL = SmoothCells.SOLID | SmoothCells.GROUND, ROCK = SOIL | SmoothCells.ROCK, BUILT = SmoothCells.SOLID | SmoothCells.PINS;
+    private static final short[] CELL = new short[N * H * N];
+    private static final int SOIL = SmoothCells.SOLID | SmoothCells.GROUND, ROCK = SOIL | SmoothCells.ROCK, BUILT = SmoothCells.SOLID | SmoothCells.PINS,
+            SANDSTONE = ROCK | SmoothCells.THICK, COBBLE = SANDSTONE | SmoothCells.MIXED;
     private static int fails;
 
     private static void ok(boolean good, String what) {
@@ -24,7 +25,7 @@ public class SurfaceCheck {
     }
 
     private static void put(int x, int y, int z, int bits) {
-        CELL[(y * N + z) * N + x] = (byte) bits;
+        CELL[(y * N + z) * N + x] = (short) bits;
     }
 
     private static int top(int x, int z) {
@@ -50,6 +51,35 @@ public class SurfaceCheck {
             for (int z = 30; z < 36; z++) {
                 for (int y = 0; y < H; y++) {
                     put(x, y, z, y < 18 ? SOIL : y == 18 ? BUILT : 0);
+                }
+            }
+        }
+        // scree: stones that are built with too, strewn over the slope; and beds of sandstone in the rock
+        Random strewn = new Random(3);
+        for (int x = 4; x < 60; x++) {
+            for (int z = 40; z < 60; z++) {
+                for (int y = top(x, z), low = y - 3; y > low; y--) {
+                    if (strewn.nextInt(6) == 0) {
+                        put(x, y, z, COBBLE);
+                    }
+                }
+            }
+        }
+        for (int x = 46; x < 62; x++) {
+            for (int z = 4; z < 28; z++) {
+                for (int y = 8; y <= top(x, z); y++) {
+                    if (y % 5 < 2) {
+                        put(x, y, z, SANDSTONE);
+                    }
+                }
+            }
+        }
+        // on a level place: walls of cobblestone and sandstone one and two thick, four high
+        for (int x = 8; x < 26; x++) {
+            for (int z = 4; z < 18; z++) {
+                for (int y = 0; y < H; y++) {
+                    boolean wall = y > 18 && y < 23 && x > 11 && x < 22 && (z == 8 || z == 13 || z == 14);
+                    put(x, y, z, y <= 18 ? SOIL : wall ? z == 8 ? COBBLE : SANDSTONE : 0);
                 }
             }
         }
@@ -82,6 +112,26 @@ public class SurfaceCheck {
             }
         }
         ok(held == 0, "corners of built blocks stay on the grid");
+
+        int stay = 0, strays = 0, stones = 0;
+        for (int x = 12; x < 22; x++) {
+            for (int y = 19; y < 23; y++) {
+                for (int z = 8; z < 15; z++) {
+                    stay += (at(x, y, z) & SmoothCells.THICK) != 0 && !SurfaceShape.built(cells, x, y, z) ? 1 : 0;
+                }
+            }
+        }
+        for (int x = 6; x < 58; x++) {
+            for (int z = 6; z < 58; z++) {
+                int y = z > 41 ? top(x, z) : z < 27 && x > 47 ? top(x, z) : 0;
+                if (y > 0 && (at(x, y, z) & SmoothCells.THICK) != 0) {
+                    stones++;
+                    strays += SurfaceShape.built(cells, x, y, z) ? 1 : 0;
+                }
+            }
+        }
+        ok(stay == 0, "walls of cobblestone and sandstone stay cubes (" + stay + " blocks do not)");
+        ok(strays <= stones / 50, "stones in scree and beds in a slope are ground (" + strays + " of " + stones + " are not)");
 
         double least = 9;
         for (int x = 10; x < 28; x++) {

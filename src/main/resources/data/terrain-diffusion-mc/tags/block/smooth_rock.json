@@ -29,6 +29,11 @@
     "minecraft:nether_quartz_ore",
     "minecraft:end_stone",
     "minecraft:packed_ice",
-    "minecraft:blue_ice"
+    "minecraft:blue_ice",
+    "minecraft:smooth_sandstone",
+    "minecraft:smooth_red_sandstone",
+    "minecraft:black_terracotta",
+    "minecraft:cobblestone",
+    "minecraft:mossy_cobblestone"
   ]
 }

@@ -71,7 +71,7 @@ public final class SurfaceShape {
         boolean pinned = false;
         for (int i = 0; i < 8; i++) {
             int c = cells.at(x - (i & 1), y - (i >> 1 & 1), z - (i >> 2));
-            pinned |= (c & SmoothCells.PINS) != 0;
+            pinned |= (c & SmoothCells.PINS) != 0 || built(cells, x - (i & 1), y - (i >> 1 & 1), z - (i >> 2));
             if ((c & bits) != 0) {
                 solid++;
                 rock += (c & SmoothCells.ROCK) != 0 ? 1 : 0;
@@ -82,6 +82,44 @@ public final class SurfaceShape {
         blur(full, x, y, z, SOIL, SOIL_SLOPE, soil);
         blur(full, x, y, z, ROCK, ROCK_SLOPE, hard);
         finish(full, x, y, z, soil, hard, rock, solid, pinned, out);
+    }
+
+    /**
+     * Whether a block that is ground in some places and built in others ({@link SmoothCells#THICK}) is built here: it belongs to
+     * no full cube of ground three blocks wide, so to a wall, a floor or a pillar, and is no lump on natural ground either.
+     */
+    public static boolean built(SmoothCells cells, int x, int y, int z) {
+        int own = cells.at(x, y, z);
+        if ((own & SmoothCells.THICK) == 0) {
+            return false;
+        }
+        boolean mixed = (own & SmoothCells.MIXED) != 0;
+        for (int i = 0; i < 27; i++) {
+            boolean full = true, other = !mixed;
+            for (int j = 0; j < 27 && full; j++) {
+                int c = cells.at(x + i % 3 - 2 + j % 3, y + i / 9 - 2 + j / 9, z + i / 3 % 3 - 2 + j / 3 % 3);
+                full = (c & SmoothCells.GROUND) != 0;
+                other |= (c & SmoothCells.MIXED) == 0;
+            }
+            if (full && other) {
+                return false;
+            }
+        }
+        int natural = 0, thick = 0;
+        for (int j = 0; j < 27; j++) {
+            int c = cells.at(x - 1 + j % 3, y - 1 + j / 9, z - 1 + j / 3 % 3);
+            if ((c & SmoothCells.THICK) != 0) {
+                thick++;
+            } else if ((c & SmoothCells.GROUND) != 0) {
+                natural++;
+            }
+        }
+        return !lump(natural, thick);
+    }
+
+    /** Of the 27 blocks around and including one: whether so much is natural ground, and so little like that one, that it just lies there. */
+    static boolean lump(int natural, int thick) {
+        return natural >= 9 && natural > 3 * (thick - 1);
     }
 
     private static void blur(Full full, int x, int y, int z, int[] weight, int[] slope, int[] sum) {

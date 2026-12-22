@@ -31,24 +31,28 @@ public final class SurfaceSection {
         }
     }
 
-    /** Full blocks, ground, rock, soft and pinning blocks, a row along x per (y, z). */
-    private final int[] full = new int[SIDE * SIDE], ground = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], soft = new int[SIDE * SIDE], pins = new int[SIDE * SIDE];
+    /** Full blocks, ground, rock, soft and pinning blocks, ground that may be built, a row along x per (y, z). */
+    private final int[] full = new int[SIDE * SIDE], ground = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], soft = new int[SIDE * SIDE], pins = new int[SIDE * SIDE],
+            thick = new int[SIDE * SIDE], mixed = new int[SIDE * SIDE];
+    private final int[] cubes = new int[SIDE * SIDE], others = new int[SIDE * SIDE], natural = new int[SIDE * SIDE];
     /** The corners that moved, a row along x per (y, z). */
     private final int[] moved = new int[CORNERS * CORNERS];
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
     private int[] data = new int[N * 512];
     private int count;
-    private boolean snowy;
+    private boolean snowy, anyThick, anyMixed;
     private final int[] one = new int[N], soil = new int[4], hard = new int[4];
 
     /** Forgets all blocks. */
     public void clear() {
-        snowy = false;
+        snowy = anyThick = anyMixed = false;
         Arrays.fill(full, 0);
         Arrays.fill(ground, 0);
         Arrays.fill(rock, 0);
         Arrays.fill(soft, 0);
         Arrays.fill(pins, 0);
+        Arrays.fill(thick, 0);
+        Arrays.fill(mixed, 0);
     }
 
     /** Sets a block, in blocks from the section's lowest corner, {@code -EDGE} to {@code 15 + EDGE}, to {@link SmoothCells} bits. */
@@ -65,11 +69,19 @@ public final class SurfaceSection {
             if ((bits & SmoothCells.SOFT) != 0) {
                 soft[row] |= bit;
             }
+            if ((bits & SmoothCells.THICK) != 0) {
+                thick[row] |= bit;
+                anyThick = true;
+            }
+            if ((bits & SmoothCells.MIXED) != 0) {
+                mixed[row] |= bit;
+                anyMixed = true;
+            }
         }
         if ((bits & SmoothCells.PINS) != 0) {
             pins[row] |= bit;
         }
-        snowy |= bits >= SmoothCells.SNOW;
+        snowy |= SmoothCells.snow(bits) != 0;
     }
 
     /** Whether snow lies in or near the section. */
@@ -98,6 +110,9 @@ public final class SurfaceSection {
         Arrays.fill(slot, 0);
         Arrays.fill(moved, 0);
         count = 0;
+        if (anyThick) {
+            sort();
+        }
         for (int y = 0; y < CORNERS; y++) {
             for (int z = 0; z < CORNERS; z++) {
                 int r = (y + EDGE) * SIDE + z + EDGE;
@@ -117,6 +132,74 @@ public final class SurfaceSection {
             }
         }
         return count;
+    }
+
+    /** Finds the blocks for which {@link SurfaceShape#built} holds, and takes them from the ground to the built ones. */
+    private void sort() {
+        cubes(false);
+        if (anyMixed) {
+            // cobblestone and the like by the cubes that hold something else as well
+            System.arraycopy(natural, 0, others, 0, natural.length);
+            cubes(true);
+            for (int r = 0; r < natural.length; r++) {
+                natural[r] = natural[r] & mixed[r] | others[r] & ~mixed[r];
+            }
+        }
+        for (int y = 2; y < SIDE - 2; y++) {
+            for (int z = 2; z < SIDE - 2; z++) {
+                int r = y * SIDE + z, built = 0;
+                for (int left = thick[r] & ~natural[r] & (1 << SIDE - 2) - 4; left != 0; left &= left - 1) {
+                    int three = Integer.lowestOneBit(left) * 7 >>> 1, all = 0, like = 0;
+                    for (int dy = -SIDE; dy <= SIDE; dy += SIDE) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            all += Integer.bitCount(ground[r + dy + dz] & three);
+                            like += Integer.bitCount(thick[r + dy + dz] & three);
+                        }
+                    }
+                    if (!SurfaceShape.lump(all - like, like)) {
+                        built |= Integer.lowestOneBit(left);
+                    }
+                }
+                cubes[r] = built;
+            }
+        }
+        for (int y = 2; y < SIDE - 2; y++) {
+            for (int z = 2; z < SIDE - 2; z++) {
+                int r = y * SIDE + z;
+                ground[r] &= ~cubes[r];
+                pins[r] |= cubes[r];
+            }
+        }
+    }
+
+    /** Marks in {@link #natural} the blocks that belong to a full cube of ground three wide; with {@code other} only cubes with a block in it that is not mixed. */
+    private void cubes(boolean other) {
+        Arrays.fill(natural, 0);
+        int end = SIDE - 2;
+        for (int y = 0; y < end; y++) {
+            for (int z = 0; z < end; z++) {
+                int r = y * SIDE + z, all = -1, any = 0;
+                for (int dy = 0; dy < 3 * SIDE && all != 0; dy += SIDE) {
+                    int a = ground[r + dy] & ground[r + dy + 1] & ground[r + dy + 2];
+                    all &= a & a >> 1 & a >> 2;
+                    if (other) {
+                        int b = ~(mixed[r + dy] & mixed[r + dy + 1] & mixed[r + dy + 2]);
+                        any |= b | b >> 1 | b >> 2;
+                    }
+                }
+                if (other) {
+                    all &= any;
+                }
+                if (all != 0) {
+                    all |= all << 1 | all << 2;
+                    for (int dy = 0; dy < 3 * SIDE; dy += SIDE) {
+                        natural[r + dy] |= all;
+                        natural[r + dy + 1] |= all;
+                        natural[r + dy + 2] |= all;
+                    }
+                }
+            }
+        }
     }
 
     private void corner(int x, int y, int z, int row, boolean pinned) {

@@ -28,7 +28,7 @@ public abstract class SurfaceView {
         for (int i = 0; i < 4; i++) {
             int cx = x - (i & 1), cz = z - (i >> 1), c = cell(cx, y, cz);
             if ((c & SmoothCells.SOLID) == 0 && (cell(cx, y - 1, cz) & SmoothCells.SOLID) != 0) {
-                sum += c / SmoothCells.SNOW;
+                sum += SmoothCells.snow(c);
                 n++;
             }
         }
@@ -100,7 +100,7 @@ public abstract class SurfaceView {
 
             @Override
             public int open(int x, int y, int z) {
-                if ((cells.at(x, y, z) & SmoothCells.GROUND) == 0) {
+                if ((cells.at(x, y, z) & SmoothCells.GROUND) == 0 || SurfaceShape.built(cells, x, y, z)) {
                     return -1;
                 }
                 int open = 0;

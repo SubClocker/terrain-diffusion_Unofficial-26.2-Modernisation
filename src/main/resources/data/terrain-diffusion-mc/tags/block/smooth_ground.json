@@ -12,6 +12,8 @@
     "minecraft:sculk",
     "#minecraft:nylium",
     "minecraft:soul_sand",
-    "minecraft:soul_soil"
+    "minecraft:soul_soil",
+    "minecraft:white_concrete_powder",
+    "minecraft:black_concrete_powder"
   ]
 }
