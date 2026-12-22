@@ -8,7 +8,14 @@
     "#minecraft:gold_ores",
     "#minecraft:emerald_ores",
     "minecraft:snow_block",
+    "minecraft:powder_snow",
+    "minecraft:ice",
+    "minecraft:packed_ice",
     "minecraft:blue_ice",
+    "minecraft:cut_sandstone",
+    "minecraft:muddy_mangrove_roots",
+    "minecraft:white_concrete_powder",
+    "minecraft:black_concrete_powder",
     "minecraft:suspicious_gravel",
     "minecraft:suspicious_sand"
   ]

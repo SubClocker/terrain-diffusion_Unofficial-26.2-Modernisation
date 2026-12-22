@@ -1,9 +1,11 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
+import com.github.xandergos.terraindiffusionmc.weather.snow.SnowRules;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -42,8 +44,8 @@ public final class SnowSlope {
     /**
      * During play: whether snow falling at {@code pos} (the first free block above the motion-blocking
      * surface) lands on ground too steep to hold it. Only applies in Terrain Diffusion dimensions.
-     * Snow on leaves (tree crowns) is left alone, tree trunks next to the column are not taken for
-     * terrain, and only chunks already loaded are read (never loads or generates one).
+     * Snow on leaves (tree crowns) is left alone, tree trunks and buildings next to the column are not
+     * taken for terrain (a house wall is no cliff, and a roof no summit), and only chunks already loaded are read (never loads or generates one).
      */
     public static boolean tooSteepInWorld(ServerLevel level, BlockPos pos) {
         if (!SeaLevelShift.isOurs(level.getChunkSource().getGenerator())) return false;
@@ -66,12 +68,13 @@ public final class SnowSlope {
         return 0f;
     }
 
-    /** Y of the top terrain block of a loaded column, or MIN_VALUE when not loaded or a tree trunk. */
+    /** Y of the top terrain block of a loaded column, or MIN_VALUE when not loaded, a tree trunk or something built. */
     private static int ground(ServerLevel level, int x, int z, BlockPos.MutableBlockPos p) {
         LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
         if (chunk == null) return Integer.MIN_VALUE;
         int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
-        if (chunk.getBlockState(p.set(x, y, z)).is(BlockTags.LOGS)) return Integer.MIN_VALUE;
+        BlockState top = chunk.getBlockState(p.set(x, y, z));
+        if (top.is(BlockTags.LOGS) || !SnowRules.wild(top)) return Integer.MIN_VALUE;
         return y;
     }
 }

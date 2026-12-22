@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * everything people made. Snow only ever takes the place of air and of small wild plants and litter (tag
  * {@code snow_covers}), which come back when it melts.
  */
-final class SnowRules {
+public final class SnowRules {
     private SnowRules() {
     }
 
@@ -68,7 +68,7 @@ final class SnowRules {
     }
 
     /** Whether a block is part of the land (or grew on it) rather than something built. */
-    static boolean wild(BlockState s) {
+    public static boolean wild(BlockState s) {
         return s.isAir() || s.is(GROUND) || s.is(Blocks.SNOW) || s.is(COVERS) || s.getBlock() instanceof GroundDecorBlock
                 || s.canBeReplaced();
     }
