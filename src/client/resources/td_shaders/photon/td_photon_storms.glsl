@@ -63,6 +63,8 @@ CloudsResult td_photon_weather(
     // horizon and gave a dark band of far cloud at sunrise; in rain, the grey weather sky
     vec3 haze = mix(clear_sky, sky_color * rcp(tau), rainStrength) * 12.5663706;
 
+    // (Photon's aerial perspective is laid over the clouds below)
+    td_haze_share = 0.35;
     TdClouds c = td_render_clouds(
         origin,
         ray_dir,
