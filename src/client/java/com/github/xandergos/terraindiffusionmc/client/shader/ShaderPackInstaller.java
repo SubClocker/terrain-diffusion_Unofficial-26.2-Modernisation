@@ -65,7 +65,8 @@ public final class ShaderPackInstaller {
             "photon/td_photon_puddles.glsl", "photon/td_photon_sky.glsl", "photon/td_photon_upscaling.glsl",
             "photon/td_photon_grade.glsl", "photon/td_photon_fog.glsl", "photon/td_photon_waves.glsl",
             "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl", "photon/td_photon_surf.glsl",
-            "photon/td_photon_river.glsl", "photon/td_photon_wake.glsl", "photon/td_photon_surf_vertex.glsl", "photon/td_photon_water_colour.glsl"};
+            "photon/td_photon_river.glsl", "photon/td_photon_lee.glsl", "photon/td_photon_wake.glsl",
+            "photon/td_photon_surf_vertex.glsl", "photon/td_photon_water_colour.glsl", "photon/td_photon_caustics.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {
@@ -411,11 +412,10 @@ public final class ShaderPackInstaller {
         // Wind waves on the sea and lakes: Photon's three short sines on a repeating noise texture (it tiles every
         // 143 blocks, in a fixed direction whatever the wind) are replaced on still overworld water by the weather's
         // sea state, a non-repeating sum of trochoids (td_photon_waves.glsl, td_photon_water_normal.glsl). One
-        // rename covers the near water, the distant (DH, Voxy) water and the caustics; the call sites hand over the
+        // rename covers the near water and the distant (DH, Voxy) water; the call sites hand over the
         // exact scene position, the tangent frame, the pixel's footprint and the water's depth, and take back
         // roughness and foam. The pixel's footprint is taken before Photon's water branch (derivatives need uniform
-        // control flow); the shadow pass's caustics see the waves in any weather (Photon hands its water normal
-        // 1 - rainStrength as sky light, which the glue would read as shelter). Guarded: the camera's unshifted
+        // control flow). Guarded: the camera's unshifted
         // position is declared by the glue, and no file of the pack may declare it.
         String wn = "shaders/include/surface/water_normal.glsl", gt = "shaders/program/gbuffers_all_translucent.fsh";
         String dw = "shaders/include/misc/distant_water.glsl", sh = "shaders/program/shadow.fsh";
@@ -438,7 +438,7 @@ public final class ShaderPackInstaller {
                 new Edit(gt, "            normal = tbn_fixed * normal_tangent;\n",
                         "            normal = tbn_fixed * normal_tangent;\n            td_wave_material(material, fragment_color.a); " + tag),
                 new Edit(gt, "    if (material.ssr_multiplier > eps) {\n",
-                        "    td_wave_reflection_material(material); " + tag + "    if (material.ssr_multiplier > eps) {\n"),
+                        "    td_wave_reflection_material(material, normal); " + tag + "    if (material.ssr_multiplier > eps) {\n"),
                 new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
                         "#if defined PROGRAM_GBUFFERS_WATER\n    if (is_water) td_water_through = 1.0 - fragment_color.a;\n"
                                 + "    if (is_water) fragment_color.a = mix(fragment_color.a, 1.0, td_wave_foam); " + tag
@@ -448,17 +448,10 @@ public final class ShaderPackInstaller {
                                 + "        light_levels.y); " + tag + "#ifdef WATER_WAVES\n    if (flat_normal.y > eps) {\n"),
                 new Edit(dw, "get_specular_highlight(water_material, NoL, NoV, NoH, LoV, LoH)",
                         "get_specular_highlight(td_wave_water_material(false), NoL, NoV, NoH, LoV, LoH)"),
-                new Edit(sh, "    vec2 coord = -world_pos.xz;\n",
-                        "    td_wave_context(scene_pos, tbn, max(length(dFdx(scene_pos)), length(dFdy(scene_pos))), -1.0,\n"
-                                + "        1.0); " + tag + "    td_wave_shortest = TD_CAUSTICS_SHORTEST;\n    vec2 coord = -world_pos.xz;\n"),
-                // Photon's caustics take the square root of the area the light of a texel spreads over (more light where it
-                // spreads), a quarter for flat water, and bends the light from below: fitted to its own long, low waves
-                new Edit(sh, "    float old_area\n        = length_squared(dFdx(old_pos))",
-                        "    " + tag + "    vec2 td_bent = refract_safe(-light_dir, normal, air_n / water_n).xz\n"
-                                + "        * (distance_through_water * WATER_CAUSTICS_INTENSITY);\n"
-                                + "    float td_light = td_wave_caustics(dFdx(scene_pos.xz), dFdy(scene_pos.xz), dFdx(td_bent), dFdy(td_bent));\n"
-                                + "    if (td_waves_on()) return td_light;\n\n"
-                                + "    float old_area\n        = length_squared(dFdx(old_pos))"))));
+                // Photon draws its caustics into the shadow map as they fall five blocks under the surface: the weather's waves
+                // draw theirs where the light lands (td_photon_caustics.glsl)
+                new Edit(sh, "    // TBN matrix for a face pointing directly upwards\n    const mat3 tbn = ",
+                        "    if (td_waves_on()) return 1.0; " + tag + "    // TBN matrix for a face pointing directly upwards\n    const mat3 tbn = "))));
         // The water's surface heaves with the longest of those waves (td_photon_heave.glsl) instead of Photon's one
         // sine, which ran along x and the vertical (world_pos.xy) rather than x and z: fixed for Photon's own too.
         String disp = "shaders/include/vertex/displacement.glsl";
@@ -529,13 +522,17 @@ public final class ShaderPackInstaller {
                 new Edit(sh, "        shadowcolor0_out *= step(base_color.a, 1.0 - rcp(255.0));\n",
                         "        shadowcolor0_out *= step(base_color.a, 1.0 - rcp(255.0));\n"
                                 + "        shadowcolor0_out = td_water_shadow_mark(shadowcolor0_out, false); " + tag),
-                new Edit(pcss, "const ivec2[9] blur_kernel_offsets_3x3 = ivec2[9](\n", colour + "const ivec2[9] blur_kernel_offsets_3x3 = ivec2[9](\n"),
+                new Edit(pcss, "const ivec2[9] blur_kernel_offsets_3x3 = ivec2[9](\n",
+                        colour + "#ifdef WATER_CAUSTICS\n#include \"/include/td/td_photon_caustics.glsl\"\n#endif\n\nconst ivec2[9] blur_kernel_offsets_3x3 = ivec2[9](\n"),
                 new Edit(pcss, "    vec3 color = texelFetch(shadowcolor0, texel, 0).rgb * 4.0;\n",
                         "    vec3 color = td_water_shadow_light(texelFetch(shadowcolor0, texel, 0).rgb, " + tag
                                 + "        (shadow_screen_pos.z - depth) * -2.0 * shadowProjectionInverse[2].z * rcp(SHADOW_DEPTH_SCALE)) * 4.0;\n"),
                 new Edit(pcss, "        vec3 color = texelFetch(shadowcolor0, texel, 0).rgb;\n",
                         "        vec3 color = td_water_shadow_light(texelFetch(shadowcolor0, texel, 0).rgb, " + tag
-                                + "            (shadow_screen_pos_translucent.z - depth) * -2.0 * shadowProjectionInverse[2].z * rcp(SHADOW_DEPTH_SCALE));\n"))));
+                                + "            (shadow_screen_pos_translucent.z - depth) * -2.0 * shadowProjectionInverse[2].z * rcp(SHADOW_DEPTH_SCALE));\n"),
+                new Edit(pcss, "    vec3 shadow = shadow_basic(shadow_screen_pos);\n#endif\n\n    return shadow;\n",
+                        "    vec3 shadow = shadow_basic(shadow_screen_pos);\n#endif\n\n#ifdef WATER_CAUSTICS " + tag
+                                + "    shadow *= td_caustics(scene_pos, td_water_way * light_dir.y, light_dir);\n#endif\n\n    return shadow;\n"))));
         patches.add(new Patch("clouds to the edge of the drawn world", List.of(new Edit("shaders/include/sky/clouds/cumulus.glsl",
                 "    const float max_ray_length = 2e4;\n",
                 "    float max_ray_length = td_active() ? max(2e4, td_cloud_reach() * CLOUDS_SCALE) : 2e4; " + tag))));

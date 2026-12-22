@@ -140,6 +140,24 @@ The mod's own **wind sounds** play in the vanilla **Weather** category and can b
 
 A crash at chunk edges first seen under C2ME was fixed: features no longer read the biomes of neighbouring chunks, which chunk systems such as C2ME may not have ready. Compatibility with C2ME is otherwise **untested**.
 
+### The game's own structures
+
+The world option **Structures** decides which of the game's own structures the overworld gets.
+
+| | Realistic (default) | All |
+|---|---|---|
+| Mineshafts, shipwrecks, buried treasure, trail ruins, pillager outposts | yes | yes |
+| Strongholds (the only way to the End) | yes | yes |
+| Igloos | the snow house only | half of them with the hidden laboratory below |
+| Ocean ruins | in shallow water only (30 m, at least 10 blocks), where real towns have sunk | everywhere |
+| Desert pyramids, jungle temples, witch huts, woodland mansions, ocean monuments, ancient cities, trial chambers, ruined portals | no | yes |
+| Monster rooms (small rooms with a spawner in caves) | no | yes |
+
+- A few items come only from what "Realistic" leaves out: sponges, echo shards and swift sneak, heavy cores (the mace), and most armour trims.
+- Structures of other mods and data packs are never touched, and neither are the Nether and the End.
+- Villages are always the mod's own.
+- A world made before this option follows "Realistic" in the chunks it has not made yet.
+
 ### Mods that assume sea level 63
 
 At world **scales 7 and 8** (experimental) the sea level is lowered (-320 and -656). Many vanilla systems and other mods assume sea level 63, so expect odd cases with structures, mob spawning heights and such mods. Scales 1 to 6 keep sea level 63. See [[Terrain and Scales]].

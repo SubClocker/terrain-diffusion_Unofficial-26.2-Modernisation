@@ -97,10 +97,10 @@ final class FloraZones {
                     }
                     float[] al = new float[n], co = new float[n];
                     boolean any = z == 0;
-                    // ground plants grow everywhere unless zoned or kept out; woody plants only where listed
+                    // woody plants grow only where listed; for the plants of the ground see GroundCover
                     for (Species s : cat.all) {
                         boolean ground = s.layer == Layer.F || s.layer == Layer.G;
-                        al[s.index] = any ? 1f : ground && !s.zoned ? 1f : 0f;
+                        al[s.index] = any || ground ? 1f : 0f;
                     }
                     for (int i = 2; i < parts.length; i++) {
                         String sec = parts[i].trim();
@@ -114,16 +114,18 @@ final class FloraZones {
                                 zoneOfBiome[b.ordinal()] = (byte) z;
                                 continue;
                             }
+                            // a weight of its own may follow the species: picea:0.2
+                            int colon = id.indexOf(':');
+                            float weight = colon < 0 ? key.equals("core") ? 1f : MINOR : Float.parseFloat(id.substring(colon + 1));
+                            if (colon >= 0) id = id.substring(0, colon);
                             Species s = byId.get(id);
                             if (s == null) throw new IllegalArgumentException("unknown species " + id);
                             switch (key) {
                                 case "core" -> {
-                                    al[s.index] = 1f;
+                                    al[s.index] = weight;
                                     co[s.index] = 1f;
                                 }
-                                case "minor" -> al[s.index] = MINOR;
-                                case "field" -> al[s.index] = 1f;
-                                case "nofield" -> al[s.index] = 0f;
+                                case "minor" -> al[s.index] = weight;
                                 default -> throw new IllegalArgumentException("unknown section " + key);
                             }
                         }

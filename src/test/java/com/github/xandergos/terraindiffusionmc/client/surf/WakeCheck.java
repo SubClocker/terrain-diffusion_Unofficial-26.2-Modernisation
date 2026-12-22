@@ -28,6 +28,7 @@ public class WakeCheck {
         slack();
         rising();
         crowd();
+        step();
         BAD.forEach(b -> System.out.println("FAIL " + b));
         System.out.println(BAD.isEmpty() ? "wakes: PASS" : "wakes: " + BAD.size() + " failed");
         System.exit(BAD.isEmpty() ? 0 : 1);
@@ -233,6 +234,43 @@ public class WakeCheck {
         check(l.size() == 2 && l.get(1).u < 0.7 * l.get(0).u, "the rock behind another one gets %.2f m/s, the first %.2f", l.get(1).u, l.get(0).u);
     }
 
+    /** The river comes down a step three blocks high: shallow above it, a pool below. The step is no thing in the water, a rock above it is. */
+    private static void step() {
+        for (int way = 0; way < 2; way++) {
+            Grid g = river(0, 0, 2.5, 4);
+            java.util.Random r = new java.util.Random(5);
+            for (int k = 0; k < M * M; k++) {
+                if (g.kind[k] != WakeObstacles.WATER) continue;
+                int x = k % M, lip = way == 0 ? 64 : 58 + (k / M) / 8;   // (straight across, or askew)
+                g.level[k] = x < lip ? 103 : 100;
+                g.depth[k] = x < lip ? 0.89f + (r.nextInt(4) == 0 ? 1 : 0) : 3.89f + r.nextInt(2);
+            }
+            WakeObstacles.sunken(g);
+            List<Thing> l = find(g);
+            check(l.isEmpty(), "a step of three blocks is nothing in the water (%d things found)", l.size());
+            float foam = 0, lee = 1;
+            WakeField f = new WakeField();
+            f.begin();
+            WakeField.Tile t = f.tile(64, 64, l);
+            if (!t.empty) for (int o = 0; o < t.fine.length; o += 4) {
+                foam = Math.max(foam, Float.float16ToFloat(t.fine[o + 2]));
+                lee = Math.min(lee, Float.float16ToFloat(t.fine[o + 3]));
+            }
+            check(foam == 0, "  no foam and no lee of it below: foam %.2f, %.2f of the river's own water", foam, lee);
+            rock(g, 40, 64);
+            g.level[64 * M + 40] = 103;
+            l = find(g);
+            f.begin();
+            check(l.size() == 1 && l.getFirst().u > 2.4 && !f.tile(32, 64, l).empty, "  a rock above it has its wake");
+        }
+        // a rock under water, away from any step, is still one
+        Grid g = river(0, 0, 2.5, 3.89f);
+        g.depth[64 * M + 60] = 0.89f;
+        WakeObstacles.sunken(g);
+        List<Thing> l = find(g);
+        check(l.size() == 1 && l.getFirst().over > 0.8, "a rock a block under the surface is found");
+    }
+
     private static double lee(double x, double z, double dx, double dz, WakeShelter.Look l) {
         return WakeShelter.slack(x, z, dx, dz, 4, l);
     }
@@ -252,6 +290,17 @@ public class WakeCheck {
         }
         double first = sum[0] / n[0], rest = sum[1] / n[1];
         check(rest > 0.65 && rest > 0.8 * first, "among %d rocks each gets %.0f %% of the river's speed, the first ones %.0f %%", l.size(), 100 * rest, 100 * first);
+        // white all over only where the river is a rapid: the same rocks and speed in water 4 and 0.65 blocks deep
+        double[] white = new double[2];
+        for (int k = 0; k < 2; k++) {
+            Grid h = river(0, 0, 2.5, k == 0 ? 4 : 0.65f);
+            for (int q = 0; q < M * M; q++) if (g.kind[q] == WakeObstacles.BLOCK) rock(h, q % M, q / M);
+            List<Thing> things = find(h);
+            WakeField w = new WakeField();
+            w.begin();
+            for (int tz = 3; tz < 5; tz++) for (int tx = 3; tx < 6; tx++) for (float f : w.tile(tx * 16, tz * 16, things).coarseFoam) white[k] += Math.min(0.95, 1.3 * f * f) / (6 * WakeField.C * WakeField.C);
+        }
+        check(white[0] < 0.20 && white[0] > 0.02 && white[1] > 1.7 * white[0], "among them %.0f %% of a deep river (Froude 0.40) is white, %.0f %% of a rapid of the same speed (0.99)", 100 * white[0], 100 * white[1]);
         // and in how much of the water behind them somebody's pattern shows (WakeField.place: 0.12 and more; where one's runs into another's the shader has a pattern of the river's)
         WakeField f = new WakeField();
         f.begin();

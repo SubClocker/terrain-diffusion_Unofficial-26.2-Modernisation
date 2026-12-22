@@ -295,6 +295,11 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
 - **Down the valley side.** A stream is laid on the ground as it was before the river's flood plain and valley sides were
   cut. Where it would run along beside the river and be left standing on a wall over the flood plain, it runs down the
   valley side and across the flood plain to the river instead.
+- **Where a stream ends.** A stream runs through a hollow in a pond, or cuts through the sill beyond, up to 15 m deep. A
+  deeper hollow with no room for a pond keeps the water that runs into it: the streams end there, in a pond 4 m deep at its
+  lowest point, or in a small pool where not even that fits, and the water seeps away. The hollows are looked over
+  again after each round, as draining a deep hollow leaves the smaller ones on its floor and sides on their own (before,
+  a stream through one of those cut a trench of up to 75 m under the sill). A stream never just stops in the grass.
 - **Hanging over a cut-down river.** A tributary's levels are routed on the ground it runs on, but the river it joins
   can afterwards be cut well below that ground (graded down to the sea, for example). A real tributary meets a trunk
   that cut down faster than it could with a knickpoint at the confluence: a hanging valley whose stream comes down the
@@ -526,10 +531,15 @@ How it is worked out:
   a narrower V (Rabaud and Moisy 2013). No wave is steeper than water can be before it breaks.
 - **The slack behind it** is as long as the depth and the bed's friction let it be, and eddies break off it in turn. Behind
   a wide thing in shallow water they do not: the bed holds the slack still (Chen and Jirka 1995).
-- **White water** starts at about 1.5 m/s. It is dense where the waves break and thins out in shreds for ten widths and more.
+- **White water** starts at about 1.5 m/s, at the thing and right behind it. How far it trails down the river depends on
+  whether the river is a rapid there: on its Froude number U/√(gh), with h its depth. A deep river (below 0.45) stays dark
+  between its rocks; a shallow one of the same speed (near 1) is white far down from each. The foam lies in patches and
+  strings, denser on the crests, and the eddies turn it.
 - **Rocks up to about half a block under the surface** lift the water over them; where it shoots over them it breaks behind.
-- **Several things** add up: waves cross, and a rock in another one's slack gets slower water and a smaller wake. No two are
-  alike: each has its own size, lean and beat.
+- **Several things** add up: waves cross, and a rock in another one's slack gets slower water and a smaller wake. Among many
+  rocks the water missing in the slacks runs faster between them, so that on average they still get the river's speed. All
+  their waves together stand no higher than U²/2g. No two are alike: each has its own size, lean and beat.
+- **The mod's own rapids** count too: the bare rock that parts the water there and the boulders piled in it.
 - **A wall across the whole river** piles the water up and leaves it slow and without foam below.
 
 Wakes are shown up to about 56 blocks from you, for the nearest 400 things. They fade in, nearest first, and when the river

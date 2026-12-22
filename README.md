@@ -62,6 +62,7 @@ Many things that usually take a separate mod each come with this fork:
 |---|---|
 | Steep surfaces / rocky slopes | Scree and bare rock on steep slopes, with thresholds per biome group and the biome's own rock; moss on forest cliffs; no trees on bare rock |
 | Biome overhaul | 162 climate-driven biomes (60 biomes, 21 transitions, 81 real-world regional variants) with 16 new tree species, matching structures and mobs |
+| Structure control | Only structures that could stand in the real world by default (no pyramids, mansions, ocean monuments, ancient cities, trial chambers, ruined portals or monster rooms); a world option brings them all back |
 | Realistic rivers and lakes | A drainage network from springs to deltas and estuaries, meanders, braids, gravel bars, dressed beds, lakes filled to their rim |
 | Flowing water currents | River current that carries swimmers, boats, items and mobs downstream |
 | Geology and realistic ores | Rock strata by geological province, folded and tilted, with crystalline mountain cores, granite domes, veins and kimberlite pipes; ores in their real host rocks |
@@ -258,6 +259,10 @@ Full list and rules: [BIOMES.md](BIOMES.md).
   in the bark and leaves of your resource pack. They share the light with their neighbours, grow slowly from seed to old age,
   round walls and never into what you built, and come down as a whole when felled, with ordinary logs by the volume of their
   wood. Every species has its own seed. See [Living Trees](wiki/Living-Trees.md).
+- **Ground plants of every biome** *(plants by climate and living trees)*: each biome has its own list of grasses, dwarf
+  shrubs, ferns, flowers, mosses, lichens and litter with the share of the ground they cover in nature, and each plant its own
+  range of climate, wetness and salt; flowers are common in meadows and all but absent on bogs and under spruces. See
+  [Ground Plants](wiki/Ground-Plants.md).
 - **Custom features**: bog pools, marshes, thermokarst ponds and hot springs that do not leak; dune fields; slot canyons
   and lava tubes; ice shelves.
 - **Caves stay underground**: caves do not open within 8 blocks of the ground, sea or river floor (except in karst and
@@ -457,10 +462,13 @@ instead of its own fixed pattern. Their height and period grow with the wind, th
 it has blown (the Shore Protection Manual's growth curves), with a JONSWAP spectrum spread around the wind; a sea
 follows a slowly veering wind, but when the wind turns quickly or drops, the old sea runs on as swell and fades, while a
 new sea grows from the new direction. Rivers, ponds and coves get the short-fetch waves of their own size. Every wave
-moves at its real speed; ripples and cat's-paws follow the gusts; calm water stays glassy. The waves are a sum of
-randomly drawn wavelengths and directions with no common period, so the surface never tiles, however far you look.
+moves at its real speed; ripples and cat's-paws follow the gusts; calm water stays glassy. Every size of
+wave from 870 m down to 2 cm is there, each as high as measured spectra have it, from thousands of waves of random phase
+laid down so that no pattern ever comes back, near or far. The sun's light gathers into **caustics** on the bed under those
+same waves (Photon's own switch, *Water Caustics*), wide and soft in deep water, small and sharp in the shallows.
 Over shallow water (the depth of the real sea floor) they steepen and break (surf foam), whitecaps cover as much of the
-sea as measured at sea, and in gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
+sea as measured at sea (less where the waves are still young or short of fetch): the highest crests of a group spill, and
+the foam they leave tears into lace and threads behind them. In gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
 foam on or off).
 
 **Wind-driven rain, snow and leaves** *(fork)*: rain and snow fall at an angle with the wind and its gusts, in vanilla
@@ -572,6 +580,7 @@ use other settings there, create the world in singleplayer and copy it to the se
 | **Start month** *(fork)* | The month of the world's first day, so a world can start in summer. Seasons (temperature, rain, snow) follow the calendar. Unlike the other options it can be changed later with `/td-date month` | January |
 | **Plants** *(fork)* | Living trees: species chosen by the local climate, with round trunks and branches that grow and can be felled ([Living Trees](wiki/Living-Trees.md)). By climate: the same as block trees (see [Ground, rock, trees and caves](#ground-rock-trees-and-caves-fork)). Classic: each biome's own plant lists, as in worlds made before | Living trees |
 | **Dead wood** *(fork)* | A little: old forest has a dead tree here and there and now and then a fallen stem. Dead stands too: also whole stands killed by moths or thrown by storms. None | A little |
+| **Structures** *(fork)* | Realistic: of the game's own structures only those that could stand in the real world (see the wiki's Compatibility page). All: everything the game knows | Realistic |
 | **Azonal & geological biomes** *(fork)*, one switch each (listed below) | Off: land that would get that biome gets the surrounding climate biome instead (also in the explorer) | All on |
 
 The azonal and geological biomes with a switch: Geothermal Fields, Basalt/Ash Plains, Lava Tubes, Riparian Forest,
