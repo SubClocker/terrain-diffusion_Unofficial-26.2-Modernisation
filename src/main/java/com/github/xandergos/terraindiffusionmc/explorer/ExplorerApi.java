@@ -418,7 +418,10 @@ final class ExplorerApi {
         else ExplorerServer.sendJson(ex, 200, c);
     }
 
-    /** POST /api/settlements/spot?x&z: the card with the place's exact spot, for which its land is made (minutes) if need be. */
+    /**
+     * POST /api/settlements/spot?x&z[&stop=1]: the card with the place's exact spot. Its land is made for that (minutes) if need
+     * be; until then the answer is how far it is ({@link ExplorerSettlements#spot}), and a page that stops asking ends it.
+     */
     private static void handleSettlementSpot(HttpExchange ex) throws IOException {
         if (!post(ex)) return;
         Map<String, String> q = query(ex);
@@ -429,7 +432,7 @@ final class ExplorerApi {
         }
         Map<String, Object> c;
         try {
-            c = ExplorerSettlements.spot((int) x, (int) z);
+            c = ExplorerSettlements.spot((int) x, (int) z, "1".equals(q.get("stop")));
         } catch (IllegalStateException e) {
             ExplorerServer.sendError(ex, 409, e.getMessage());
             return;

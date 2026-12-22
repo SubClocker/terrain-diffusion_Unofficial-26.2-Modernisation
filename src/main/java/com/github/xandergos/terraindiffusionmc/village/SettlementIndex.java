@@ -666,8 +666,10 @@ public final class SettlementIndex {
                 }
             }
         } catch (SiteSearch.NoGround e) {   // not decided: asked again the next time
-            if (!warned) LoggerFactory.getLogger(SettlementIndex.class).warn("The site of a settlement is not known", e);
-            warned = true;
+            if (!(e.getCause() instanceof com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.Unwanted)) {   // (that one was stopped by who asked)
+                if (!warned) LoggerFactory.getLogger(SettlementIndex.class).warn("The site of a settlement is not known", e);
+                warned = true;
+            }
             MISSED.get()[0] = true;
             return NONE;
         }

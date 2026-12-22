@@ -9,6 +9,7 @@ import com.github.xandergos.terraindiffusionmc.village.SettlementPlanner;
 import com.github.xandergos.terraindiffusionmc.village.SiteClimate;
 import com.github.xandergos.terraindiffusionmc.village.SiteKind;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,7 +23,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -173,6 +173,10 @@ final class ExplorerSettlements {
         synchronized (WISHES) {
             WISHES.clear();
         }
+        synchronized (Spot.class) {
+            if (spot != null) spot.wish.drop();
+            spot = null;
+        }
     }
 
     /** One square whose places, or whose roads, are to be worked out. */
@@ -184,6 +188,10 @@ final class ExplorerSettlements {
         long idle = System.nanoTime() + 20_000_000_000L;
         synchronized (WISHES) {
             while (true) {
+                if (!w.equals(key())) {   // another world: the next wish starts anew
+                    surveyor = null;
+                    return null;
+                }
                 long now = System.nanoTime();
                 WISHES.values().removeIf(q -> now - q.until > 0 || !q.world.equals(w));
                 List<Wish> l = new ArrayList<>(WISHES.values());
@@ -193,7 +201,7 @@ final class ExplorerSettlements {
                     turn = (k + turn) % l.size() + 1;
                     return t;
                 }
-                if (now - idle > 0 || !w.equals(key())) {
+                if (now - idle > 0) {
                     surveyor = null;
                     return null;
                 }
@@ -257,7 +265,13 @@ final class ExplorerSettlements {
                 return;
             } catch (Throwable e) {
                 LOG.warn("The explorer could not survey the settlements of an area", e);
-                if (t != null) t.area.notBefore = System.nanoTime() + AGAIN_S * 1_000_000_000L;
+                if (t == null) {   // no world to work for
+                    synchronized (WISHES) {
+                        surveyor = null;
+                    }
+                    return;
+                }
+                t.area.notBefore = System.nanoTime() + AGAIN_S * 1_000_000_000L;
                 java.util.concurrent.locks.LockSupport.parkNanos(5_000_000_000L);   // the next square would fare no better at once
             }
         }
@@ -501,22 +515,116 @@ final class ExplorerSettlements {
         return l.isEmpty() ? null : l.get(0).s();
     }
 
-    private static final AtomicBoolean LOOKING = new AtomicBoolean();
+    /** The search for where a place stands exactly: the finished land there is made for it if need be. */
+    private static final class Spot {
+        final String world;
+        final SettlementIndex.Settlement place;
+        final LocalTerrainProvider.Wish wish = new LocalTerrainProvider.Wish();
+        final long begun = System.nanoTime();
+        /** When a page last asked for it. */
+        volatile long asked = begun;
+        /** River cells whose land is made, of how many; after them comes the search itself. */
+        volatile int part, parts;
+        /** It is over; {@code left}: because nobody asked for it any more. */
+        volatile boolean done, left;
+
+        Spot(String world, SettlementIndex.Settlement place) {
+            this.world = world;
+            this.place = place;
+        }
+    }
+
+    /** A search nobody asks for any more is let go after this long (s). */
+    private static final int SPOT_S = 10;
+    /** The search going on, or the last one. */
+    private static Spot spot;
 
     /**
-     * {@link #card} once it is certain where the place stands: its land is made if it is not yet, which can take minutes.
-     * One place at a time, since this goes before the game's own terrain.
+     * {@link #card} once it is certain where the place stands. While it is looked for: {@code working}, the {@code part} of
+     * {@code parts} being made (left out where there is only one) and the {@code seconds} so far; ask again every second or
+     * so, and with {@code stop} to end it. One place at a time, since this goes before the game's own terrain. Null: no such place.
+     *
+     * @throws IllegalStateException when another place is being looked for or the land could not be made
      */
-    static Map<String, Object> spot(int x, int z) {
+    static Map<String, Object> spot(int x, int z, boolean stop) {
         SettlementIndex.Settlement s = listed(x, z);
         if (s == null) return null;
-        if (!LOOKING.compareAndSet(false, true)) throw new IllegalStateException("The land of another place is being made. Try again when it is done.");
-        try {
-            SettlementIndex.onGround(new SettlementIndex.Placed(s, 0));
-        } finally {
-            LOOKING.set(false);
+        String w = key();
+        Spot q;
+        synchronized (Spot.class) {
+            q = spot;
+            boolean mine = q != null && !q.left && q.world.equals(w) && q.place.id() == s.id();
+            if (stop) {
+                if (mine && !q.done) {
+                    q.wish.drop();
+                    spot = null;
+                }
+                return card(x, z);
+            }
+            if (Now.of(s).certain) return card(x, z);
+            if (mine && q.done) {
+                spot = null;
+                throw new IllegalStateException("The land there could not be made just now. Try again later.");
+            }
+            if (!mine) {
+                if (q != null && !q.done && !q.left && q.world.equals(w)) throw new IllegalStateException("The land of another place is being made. Try again when it is done.");
+                Spot n = q = spot = new Spot(w, s);
+                Thread t = new Thread(() -> look(n), "terrain-explorer-spot"), end = new Thread(() -> guard(n), "terrain-explorer-spot-end");
+                for (Thread o : new Thread[]{t, end}) {
+                    o.setDaemon(true);
+                    o.start();
+                }
+            }
+            q.asked = System.nanoTime();
         }
-        return card(x, z);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("working", true);
+        if (q.parts > 1) {
+            m.put("part", Math.min(q.part + 1, q.parts));
+            m.put("parts", q.parts);
+        }
+        m.put("seconds", (System.nanoTime() - q.begun) / 1_000_000_000L);
+        return m;
+    }
+
+    private static void guard(Spot q) {
+        try {
+            while (!q.done && System.nanoTime() - q.asked < SPOT_S * 1_000_000_000L && q.world.equals(key())) Thread.sleep(500);
+        } catch (Throwable ignored) {
+            // the world is closing
+        } finally {
+            if (!q.done) {
+                q.left = true;
+                q.wish.drop();
+            }
+        }
+    }
+
+    private static void look(Spot q) {
+        SettlementIndex.Settlement s = q.place;
+        try {
+            // the list round the place first: the game may be waiting for a region being made, which is therefore never let go
+            int far = SettlementIndex.maxReach() * 4;
+            SettlementIndex.in(s.x() - far, s.z() - far, s.x() + far, s.z() + far);
+            // then the river courses within reach, most of the work, a cell at a time so that the game's tiles get their turn between them
+            if (s.kind() != SiteKind.HARBOUR && WorldRivers.enabled()) {
+                int cb = 256 * WorldScaleManager.getCurrentScale(), r = SettlementIndex.reach(s) + (s.kind() == SiteKind.LAND || s.kind() == SiteKind.MOUNTAIN_FOOT ? s.coreRadius() : 0);
+                int i0 = Math.floorDiv(s.z() - r, cb), i1 = Math.floorDiv(s.z() + r, cb), j0 = Math.floorDiv(s.x() - r, cb), j1 = Math.floorDiv(s.x() + r, cb);
+                q.parts = (i1 - i0 + 1) * (j1 - j0 + 1) + 1;
+                for (int i = i0; i <= i1; i++) for (int j = j0; j <= j1; j++) {
+                    int a = i, b = j;
+                    LocalTerrainProvider.forWish(q.wish, () -> LocalTerrainProvider.getRiverCells(a, b, a + 1, b + 1));
+                    q.part++;
+                }
+            }
+            LocalTerrainProvider.forWish(q.wish, () -> SettlementIndex.onGround(new SettlementIndex.Placed(s, 0)));
+        } catch (LocalTerrainProvider.Unwanted e) {
+            // stopped
+        } catch (Throwable e) {
+            LOG.warn("The exact spot of a settlement could not be found", e);
+        } finally {
+            q.done = true;
+        }
     }
 
     // =========================================================================

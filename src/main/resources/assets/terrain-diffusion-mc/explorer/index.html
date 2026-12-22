@@ -6338,16 +6338,21 @@ async function vilOpen(p) {
 }
 /** Has the land of a possible place made, so that its exact spot is known, or that nothing stands there. */
 async function vilSpot(p) {
-  if (vil.looking) return;
-  vil.looking = p.id; vilSpotButton();
+  if (vil.looking) { if (vil.looking.id === p.id) { vil.looking.stop = true; vilSpotButton(); } return; }
+  const q = vil.looking = { id: p.id, stop: false, now: null }; vilSpotButton();
   let d = null, err = '';
-  try {
-    const r = await fetch(`/api/settlements/spot?x=${p.at[0]}&z=${p.at[1]}`, { method: 'POST', headers: { 'X-TD-Explorer': '1' } });
-    d = await r.json();
-    if (!r.ok) { err = d.error || 'HTTP ' + r.status; d = null; }
-  } catch (_) { err = 'the explorer does not answer.'; }
+  while (true) {   // asking is what keeps it going
+    try {
+      const r = await fetch(`/api/settlements/spot?x=${p.at[0]}&z=${p.at[1]}${q.stop ? '&stop=1' : ''}`, { method: 'POST', headers: { 'X-TD-Explorer': '1' } });
+      d = await r.json();
+      if (!r.ok) { err = d.error || 'HTTP ' + r.status; d = null; }
+    } catch (_) { d = null; err = 'the explorer does not answer.'; }
+    if (!d || !d.working) break;
+    q.now = d; vilSpotButton();
+    for (let k = 0; k < 10 && !q.stop; k++) await new Promise(f => setTimeout(f, 100));
+  }
   vil.looking = null; vilSpotButton();
-  if (d && d.state === 'possible') { d = null; err = 'the land could not be made just now. Try again later.'; }
+  if (q.stop && (!d || d.state === 'possible')) { toast('Stopped. The land made so far is kept for a while.'); return; }
   if (!d) { toast('The exact spot is not known yet: ' + err); return; }
   for (const st of Object.values(vil.stores)) for (const q of st.values()) if (q.places.some(o => o.id === p.id)) q.old = true;   // read again: its sign moves or goes
   clearTimeout(vil.again); vil.again = setTimeout(vilWanted, 30);
@@ -6355,11 +6360,17 @@ async function vilSpot(p) {
   if (vil.sel === p.id && $('feat-card').style.display !== 'none') { vilCard(d); draw(); }
   else toast(d.state === 'empty' ? `${vilName(p)}: nothing stands there, the ground is unfit.` : `${vilName(d)}: about ${vilCount(d)} at x ${d.x}, z ${d.z}.`);
 }
+/** The button of the card, and under it how far the search is. */
 function vilSpotButton() {
-  const b = $('feat-card').querySelector('[data-v="spot"]');
+  const b = $('feat-card').querySelector('[data-v="spot"]'), t = $('vil-spot');
   if (!b) return;
-  b.disabled = !!vil.looking;
-  b.textContent = !vil.looking ? 'Find the exact spot' : vil.looking === b.dataset.id ? 'Making the land there…' : 'Busy with another place…';
+  const q = vil.looking, mine = !!q && q.id === b.dataset.id, d = q && q.now;
+  b.disabled = !!q && (!mine || q.stop);
+  b.textContent = !q ? 'Find the exact spot' : !mine ? 'Busy with another place…' : q.stop ? 'Stopping…' : 'Stop looking';
+  if (!t) return;
+  const s = !mine ? '' : 'Making the land here' + (d && d.parts ? `: part ${d.part} of ${d.parts}` : '') + (d && d.seconds > 2 ? `, ${fmtSecs(d.seconds)} so far` : '') + '. It goes on when you close this card.';
+  if (t.textContent !== s) t.textContent = s;
+  t.style.display = s ? '' : 'none';
 }
 function vilCard(d) {
   // the side of the planet the view is on
@@ -6373,7 +6384,7 @@ function vilCard(d) {
     (c ? kv('Climate', `${c.mean_c} °C, ${c.coldest_c} to ${c.warmest_c} °C`) + kv('Rain a year', `${c.rain_mm.toLocaleString('en-US')} mm`) + (c.farmland ? kv('Farmland', c.farmland) : '') : '') + (water ? kv('Lies by', water) : '') +
     (d.roads.length ? `<div class="hint">Neighbours, with the way by road</div><div class="vil-roads">${d.roads.map((r, k) => `<button class="small" data-r="${k}" title="${RANK[r.rank] || 'Road'}, about ${r.length.toLocaleString('en-US')} blocks by road: go there">${escapeHtml(vilName(r))} · ${fmtKm(r.length)} ${bearing(d.x, d.z, r.x, r.z)}</button>`).join('')}</div>` : kv('Roads', d.roads_open ? 'not worked out yet' : 'none')) +
     (d.state === 'possible' ? '<div class="hint">Possible place: the land here is not made yet. It decides the exact spot, or that nothing stands here. Finding out makes the land, which can take a few minutes.</div>' +
-      `<div class="row rc-btns"><button data-v="spot" data-id="${escapeHtml(d.id)}">Find the exact spot</button></div>` : d.state === 'certain' ? '<div class="hint">The spot is certain. The place is built when somebody comes near, and only then is the number of buildings final.</div>' : '') +
+      `<div class="row rc-btns"><button data-v="spot" data-id="${escapeHtml(d.id)}">Find the exact spot</button></div><div class="hint" id="vil-spot" role="status" style="display:none"></div>` : d.state === 'certain' ? '<div class="hint">The spot is certain. The place is built when somebody comes near, and only then is the number of buildings final.</div>' : '') +
     `<div class="row rc-btns"><button data-v="go">Go there</button><button data-v="wp" ${state.wpAvailable ? '' : 'disabled title="Waypoints need an open world"'}>Make waypoint</button>` +
     `<button data-v="tp" ${state.canTeleport ? '' : `disabled title="${escapeHtml(state.tpReason || '')}"`}>Teleport</button><button data-v="close">Close</button></div>`;
   el.style.display = 'block';
