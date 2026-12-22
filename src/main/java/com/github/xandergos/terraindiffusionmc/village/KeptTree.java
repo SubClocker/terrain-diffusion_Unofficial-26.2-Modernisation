@@ -126,7 +126,7 @@ public final class KeptTree {
                 byte of = l.kind[i];
                 boolean laid = of != Layout.NONE && l.fill[i] != null, wet = t.wy[i] != Terrain.DRY && !laid;
                 if (wet && dx * dx + dz * dz <= 30) k.water = true;
-                k.column(dx, dz, wet ? t.wy[i] : laid ? (l.lv[i] + 1) >> 1 : t.g[i], Layout.walk(of) ? 3 : wet ? 1 : pruned && dx * dx + dz * dz > 2 ? 5 : 2, !wet && (!laid || earth(l.top[i])));
+                k.column(dx, dz, wet ? t.wy[i] : laid ? (l.lv[i] + 1) >> 1 : t.g[i], Layout.walk(of) ? of == Layout.KERB ? 3 : 4 : wet ? 1 : pruned && dx * dx + dz * dz > 2 ? 5 : 2, !wet && (!laid || earth(l.top[i])));
             }
         for (int dz = -R - 2; dz <= R + 2; dz++)
             for (int dx = -R - 2; dx <= R + 2; dx++) if (l.at(p.x() + dx, p.z() + dz) == Layout.PLOT) k.bar(dx, dz, 2);   // the eaves reach one block out

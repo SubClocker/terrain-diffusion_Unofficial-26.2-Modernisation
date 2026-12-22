@@ -117,7 +117,7 @@ Where ships pass, there are lights. They follow from the ports, so a coast witho
 
 | Light | Where |
 |---|---|
-| Harbour light | on the shore of a port, open to the sea. The smallest have 8 buildings; about one in ten of those has a light, from 32 buildings on every port |
+| Harbour light | on the head of a mole at the port's quay, or on the shore beside it, open to the sea. The smallest have 8 buildings; about one in ten of those has a light, from 32 buildings on every port |
 | Lighthouse on a headland | on a cape or a strait that ships pass on their way between two ports, both within 46 km. Level ground for the keeper's house lies a few blocks behind it, and where the shore allows it a landing in its lee |
 | Rock light | on a small islet before such a headland, rarely, and only where the ports are wealthy |
 | Beacon fire | instead of a lighthouse where the ports are small and poor |
@@ -134,6 +134,15 @@ Where ships pass, there are lights. They follow from the ports, so a coast witho
   lighthouses 12 to 22 nautical miles, rock lights 10 to 18, harbour lights 4 to 9, beacon fires 5. Each lighthouse has
   its own rhythm of white flashes. The light of a port is red when it stands to the left of a ship that comes in, green
   when it stands to the right.
+- **How they stand in the world.** Every tower is round or many-sided, in the style of the country of its port. A
+  lighthouse has the keeper's house and a yard, a footpath down to its landing and one towards the land, which ends at
+  the nearest road if there is one within about 100 blocks and otherwise grows over by and by. Fields, trees and plants
+  keep off. Where a village, a farm or a road has taken the ground the tower moves by up to 10 blocks; if the house or
+  the landing does not fit, it stands without, and where nothing fits there is no light, on the map neither.
+- **A harbour light** is part of the plan of its port, rather at one end of the quay than in the middle, in water up to
+  13 blocks deep. Its place is chosen when the port is founded and stays when the port grows. A port without such water
+  has none.
+- The lamp gives full block light day and night. It does not flash in the world yet.
 
 All of these numbers are design values of the mod.
 

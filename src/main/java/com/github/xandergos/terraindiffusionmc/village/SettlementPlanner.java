@@ -94,10 +94,18 @@ public final class SettlementPlanner {
 
     /** Bog and swamp by a terrain tile's biome id: roads there lie on logs. */
     static boolean marsh(short biome) {
-        TDBiome b = TDBiome.byId(biome & 0x3FFF);
-        if (b == null) return false;
-        String q = b.base().path;
-        return b.base().group == TDBiome.Group.WETLAND || q.contains("swamp") || q.contains("bog") || q.contains("marsh") || q.contains("fen") || q.contains("muskeg");
+        int id = biome & 0x3FFF;
+        return id < MARSH.length && MARSH[id];
+    }
+
+    /** By biome id: asked for every column of a place, so the names are read once. */
+    private static final boolean[] MARSH = new boolean[TDBiome.count() + 1];
+
+    static {
+        for (TDBiome b : TDBiome.values()) {
+            String q = b.base().path;
+            MARSH[b.id()] = b.base().group == TDBiome.Group.WETLAND || q.contains("swamp") || q.contains("bog") || q.contains("marsh") || q.contains("fen") || q.contains("muskeg");
+        }
     }
 
     static Direction positive(Direction d) {
@@ -169,9 +177,15 @@ public final class SettlementPlanner {
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
             crossings.draw();
+            closeGaps();
             l.smooth(24);
+            gatehouse(n);
+            strips();
             kerbs();
             bridgeheads();
+            country(0.8, (x, z) -> {   // the road beyond the first houses is not ours to shape or to put things on
+                if (t.in(x, z) && l.at(x, z) == Layout.NONE) l.take(x, z);
+            });
             Earthworks.run(l, pal, s.seed(), true, true);
             furnish(n, tr);
             finish(n);
@@ -181,12 +195,19 @@ public final class SettlementPlanner {
         }
 
         /** How well off a house is and how well kept: better by the square and the main street, poorer in the back lanes and at the edge. */
-        private void standing(Plot q) {
+        @Override
+        void standing(Plot q) {
             double here = Math.min(1.3, q.out / span(Math.max(8, founded()))), u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 1)), v = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 2));
             double rich = wealth + 0.4 * (0.5 - here) + (q.rank == 0 ? 0.1 : -0.12) + 0.5 * (u - 0.5);
             q.wealth = rich < 0.3 ? 0 : rich > 0.78 ? 2 : 1;
             // a house or two in every place is let go, at the edge rather than in the middle
             q.repair = q.wealth == 2 ? v < 0.35 ? 3 : 2 : v < (q.wealth == 0 ? 0.3 : 0.12) ? (v < 0.05 * here && !q.type.counts() ? 0 : 1) : 2;
+            // storeys as the land is worth them: by the size the place had when the house came, so that it keeps them
+            int then = Math.max(founded(), q.age);
+            if (!q.type.dwelling() || !q.type.joinable || then < 40) return;
+            double near = Math.max(0, 1 - q.out / Math.max(24, heart(then) + 12));
+            double want = (q.rank <= 0 ? 1.7 : 1.4) + (then >= 60 ? 1.9 : 1.1) * near + 0.25 * (wealth - 0.5) + 0.9 * (SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 3)) - 0.5) + (q.type == BuildingType.TENEMENT ? 1 : 0);
+            q.floors = (int) Math.max(1, Math.min(then >= 90 && wealth > 0.6 ? 5 : then >= 60 ? 4 : 3, Math.round(want)));
         }
 
         SettlementPlan finish(int n) {
@@ -207,6 +228,7 @@ public final class SettlementPlanner {
             plots.forEach(this::standing);
             later.forEach(this::standing);
             for (Plot q : plots) p.buildings.add(q.site(t, p.palette, n));
+            if (p.light != null) p.buildings.add(p.light);
             for (Plot q : later) p.next.add(q.site(t, p.palette, n));
             for (Step e : history) p.history.add(new SettlementPlan.Entry(e.number(), e.why(), sites(e.gone(), n), sites(e.came(), n)));
             p.parcel = parcel == null ? p.parcel : parcel;
@@ -222,6 +244,10 @@ public final class SettlementPlanner {
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
             }
             for (Crossings.Path c : crossings.paths) p.streets.add(new SettlementPlan.Street(2, c.x(), c.z(), c.y(), 0, c.age()));
+            for (Plaza q : plazas) {
+                int x = (int) Math.floor(q.cx), z = (int) Math.floor(q.cz);
+                p.squares.add(new SettlementPlan.Square(q.kind.name(), q.xs, q.zs, x, (q.lv(x, z) + 1) >> 1, z, q.area, q.stage, q.upkeep, q.born, List.of(q.look)));
+            }
             // the streets along the water, for people to walk on
             for (Quay q : quays)
                 for (int a = q.a0; a <= q.a1; a++) {

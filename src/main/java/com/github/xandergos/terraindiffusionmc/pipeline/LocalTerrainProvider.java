@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -234,6 +235,8 @@ public final class LocalTerrainProvider {
     private static volatile boolean instancePlanet = false;
     /** Whether the planet the pipeline is built for has its relief from the plates. */
     private static volatile boolean instanceTectonics = false;
+    /** {@link TerrainDiffusionConfig#landVersion()} the pipeline is built for. */
+    private static volatile int instanceLand = TerrainDiffusionConfig.landVersion();
 
     private final WorldPipeline pipeline;
 
@@ -255,18 +258,21 @@ public final class LocalTerrainProvider {
         ContinentSize continents = ContinentSize.current();
         boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
         boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+        int land = TerrainDiffusionConfig.landVersion();
+        boolean anew = instanceLand != land;
+        if (anew) modelDetailMode = TerrainDiffusionConfig.experimentalModelDetail();
         if (INSTANCE == null) {
             INSTANCE = new LocalTerrainProvider(seed, continents, planet, models);
             instanceSeed = seed;
             instanceContinents = continents;
             instancePlanet = planet;
             instanceTectonics = plates;
-        } else if (instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
+        } else if (anew || instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
                 || planet && instanceTectonics != plates) {
             LocalTerrainProvider provider = INSTANCE;
             try {
                 submitToInferenceThread(() -> {
-                    provider.pipeline.setWorld(seed, continents, planet);
+                    provider.pipeline.setWorld(seed, continents, planet, anew);
                     return null;
                 });
             } catch (Exception e) {
@@ -279,6 +285,7 @@ public final class LocalTerrainProvider {
             CACHE.clear();
             PENDING.clear();
         }
+        instanceLand = land;
     }
 
     /** The live pipeline or null, without building one (SeaIceField, open seas). */
@@ -557,7 +564,7 @@ public final class LocalTerrainProvider {
      */
     public static HeightmapData peekTile(int x, int z) {
         if (instancePlanet) x = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrapBlockX(x);
-        int tileSize = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int tileSize = TerrainDiffusionConfig.tileSize();
         int shift = Integer.numberOfTrailingZeros(tileSize);
         int x0 = (x >> shift) << shift, z0 = (z >> shift) << shift;
         CacheEntry e = CACHE.get(new CacheKey(z0, x0, z0 + tileSize, x0 + tileSize, WorldScaleManager.getCurrentScale(),
@@ -592,7 +599,7 @@ public final class LocalTerrainProvider {
         LocalTerrainProvider p = INSTANCE;
         if (p == null) return false;
         if (System.nanoTime() - tileRequestsFrom < 0) return true;
-        int size = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int size = TerrainDiffusionConfig.tileSize();
         int shift = Integer.numberOfTrailingZeros(size);
         for (int tz = z0 >> shift; tz <= z1 >> shift; tz++) {
             for (int tx = x0 >> shift; tx <= x1 >> shift; tx++) {
@@ -619,7 +626,7 @@ public final class LocalTerrainProvider {
     /** Has the nearest missing tile within {@code reach} blocks of (x, z) made in the background, unless one is being made ({@link #requestTiles}). */
     public static void requestAround(int x, int z, int reach) {
         if (!TILE_REQUESTS.isEmpty()) return;
-        int size = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int size = TerrainDiffusionConfig.tileSize();
         int shift = Integer.numberOfTrailingZeros(size), bx = 0, bz = 0;
         long best = Long.MAX_VALUE;
         for (int tz = z - reach >> shift; tz <= z + reach >> shift; tz++) {
@@ -641,7 +648,8 @@ public final class LocalTerrainProvider {
      * toggles), so callers may keep the last tile they fetched while it stays the same.
      */
     public static long cacheStamp() {
-        return instanceSeed * 31L + WorldScaleManager.getCurrentScale() * 1_000_003L + worldOptions();
+        return instanceSeed * 31L + WorldScaleManager.getCurrentScale() * 1_000_003L + worldOptions()
+                + instanceLand * 0x9E3779B97F4A7C15L;
     }
 
     /**
@@ -1426,7 +1434,7 @@ public final class LocalTerrainProvider {
      * gullies); 2: model detail, drainage gullies kept. From {@code worldgen.experimental_model_detail}.
      */
     private static volatile int modelDetailMode =
-            com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.experimentalModelDetail();
+            TerrainDiffusionConfig.experimentalModelDetail();
     /** Test hook: gets every upsampled tile's finished ground in metres ({i1, j1, H, W}, row-major). */
     private static volatile java.util.function.BiConsumer<int[], float[]> floatSink;
 
@@ -1579,7 +1587,7 @@ public final class LocalTerrainProvider {
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
         Talus.Tile talus = null;
-        if (scale >= 2 && com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.talus()) {
+        if (scale >= 2 && TerrainDiffusionConfig.talus()) {
             talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
                     : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, z, gh, gw, r0, c0, per, scale, cacheStamp()));
             if (talus.raises()) {

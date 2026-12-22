@@ -400,6 +400,7 @@ public final class FootbridgesCheck {
 
     private static int bridges, twice, places, lanes;
     private static final Map<String, Integer> found = new TreeMap<>();
+    private static final Map<Footbridges.Kind, Integer> onLanes = new TreeMap<>();
 
     private static void village(String name, SettlementIndex.Settlement s) {
         SettlementPlan p = SettlementPlanner.plan(s);
@@ -413,6 +414,7 @@ public final class FootbridgesCheck {
         places++;
         bridges += all.size();
         if (!all.isEmpty()) twice++;
+        if (p.placedBuildings * 2 < p.targetBuildings) System.out.println("NOTE only " + p.placedBuildings + " of " + p.targetBuildings + " houses found room in the next place");
         check(p.placedBuildings > 0 && all.size() == made.size(), name + ": " + p.placedBuildings + " buildings, footbridges " + made);
         Map<String, String> bad = new TreeMap<>();
         int outside = 0, differ = 0;
@@ -426,10 +428,12 @@ public final class FootbridgesCheck {
         }
         // those of the field lanes, tile by tile
         int lone = 0, T = Terrain.size();
+        List<Footbridges> theirs = new ArrayList<>();
         Set<Long> tiles = new TreeSet<>();
         for (double[] l : p.land.net.lanes) for (int i = 0; i < l.length; i += 2) tiles.add(Over.key(Math.floorDiv((int) Math.floor(l[i]), T), Math.floorDiv((int) Math.floor(l[i + 1]), T)));
         for (long k : tiles) {
             LoneBridges b = p.land.crossings(p, (int) (k >> 32) * T, (int) k * T, 0);
+            theirs.addAll(b.built);
             for (Crossings.Path r : b.paths) {
                 lone++;
                 World[] w = new World[3];
@@ -442,7 +446,8 @@ public final class FootbridgesCheck {
             }
         }
         lanes += lone;
-        System.out.println("  " + lone + " over " + p.land.net.lanes.size() + " field lanes");
+        System.out.println("  " + lone + " over " + p.land.net.lanes.size() + " field lanes " + theirs);
+        for (Footbridges f : theirs) onLanes.merge(f.kind, 1, Integer::sum);
         check(bad.isEmpty(), name + ": from street to street on foot, water free " + bad);
         check(outside == 0 && differ == 0, name + ": the same in any order of chunks, nothing read outside the chunk" + (outside + differ == 0 ? "" : " " + outside + " " + differ));
         if (all.isEmpty()) return;
@@ -659,7 +664,7 @@ public final class FootbridgesCheck {
             village("made-up " + c[0], s);
         }
         check(twice * 2 >= places, "every second made-up place by small streams has footbridges: " + twice + " of " + places + ", " + bridges + " in all " + found);
-        check(lanes > 0, "field lanes cross small streams on footbridges: " + lanes);
+        check(lanes > 0, "field lanes cross small streams on footbridges: " + lanes + " " + onLanes);
         country();
         climate(14, 9, 950, "temperate_deciduous_forest");
         for (String file : Arrays.copyOfRange(args, 1, args.length)) {

@@ -45,7 +45,7 @@ final class Overlay implements Things.Put {
 
     // ------------------------------------------------------------------------------------------------- writing
 
-    /** Brings column (x, z) to {@code level}: {@code top} just below it, {@code fill} down to the ground, {@code clear} blocks of air. */
+    /** Brings column (x, z) to {@code level}: {@code top} just below it, {@code fill} down to the ground, {@code clear} blocks of air (below 0: only ground that stands higher). */
     void column(int x, int z, int level, BlockState top, BlockState fill, int clear) {
         if (!t.in(x, z)) return;
         columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, level, top == null ? null : Paving.laid(top), Paving.laid(fill), clear));
@@ -209,7 +209,15 @@ final class Overlay implements Things.Put {
             BlockState natural = c.top != null ? c.top : sink.get(c.x, s - 1, c.z);
             for (int y = Math.min(s - 1, c.level - 2); y < c.level - 1; y++) if (y >= s - 1) sink.set(c.x, y, c.z, c.fill);
             sink.set(c.x, c.level - 1, c.z, natural);
-            int top = Math.max(s + 1, c.level + c.clear), crown = KeptTree.living() ? c.level + (c.clear > 2 ? 3 : 2) : Integer.MAX_VALUE;
+            if (c.clear < 0) {
+                // under a front only the ground itself goes: what the house hangs out over it stays
+                for (int y = c.level; y <= Math.min(s, c.level + 2); y++) {
+                    BlockState b = sink.get(c.x, y, c.z);
+                    if (!b.isAir() && (b.canOcclude() || b.canBeReplaced())) sink.set(c.x, y, c.z, AIR);
+                }
+                return;
+            }
+            int top = Math.max(s + 1, c.level + c.clear), crown = KeptTree.living() ? c.level + (c.clear > 2 ? 4 : 2) : Integer.MAX_VALUE;
             for (int y = c.level; y <= top; y++) {
                 BlockState b = sink.get(c.x, y, c.z);
                 // boughs of a tree in the chunk beside this one, made before it, hang over the way as they would if made after it
@@ -247,6 +255,13 @@ final class Overlay implements Things.Put {
             b.blockCount += ks.length;
         }
         Long2ObjectOpenHashMap<List<Column>> cs = new Long2ObjectOpenHashMap<>();
+        // a trodden path does not last under a post, a wall or a barrel
+        for (var e : columns.entrySet()) {
+            Column c = e.getValue();
+            if (c.top == null || !c.top.is(Blocks.DIRT_PATH)) continue;
+            BlockState on = blocks.get(BlockPos.asLong(c.x, c.level, c.z));
+            if (on != null && on.isSolid()) e.setValue(new Column(c.x, c.z, c.level, Blocks.COARSE_DIRT.defaultBlockState(), c.fill, c.clear));
+        }
         for (Column c : columns.values()) cs.computeIfAbsent(key(c.x >> 4, c.z >> 4), q -> new ArrayList<>()).add(c);
         for (var e : cs.long2ObjectEntrySet())
             b.parts.computeIfAbsent(e.getLongKey(), q -> new Baked.Part()).columns = e.getValue().toArray(new Column[0]);

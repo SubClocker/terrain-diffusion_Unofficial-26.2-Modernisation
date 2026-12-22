@@ -59,7 +59,7 @@ final class Low {
         boolean jl = k.s.joinLeft(), jr = k.s.joinRight();
         k.stage(1);
         left = k.chance(0.5);
-        F = l.t == Tradition.TROPICS && !jl && !jr ? small ? 1 : w >= 16 ? k.ri(2, 3) : k.ri(1, 2) : 0;
+        F = l.t == Tradition.TROPICS && !jl && !jr && type != BuildingType.LIGHTHOUSE ? small ? 1 : w >= 16 ? k.ri(2, 3) : k.ri(1, 2) : 0;
         high = small || k.chance(0.15) ? 3 : 4;
         top = F + high + 1;
         int e = w >= 13 && l.eave > 1 ? 2 : 1, fr = type.frontWall;

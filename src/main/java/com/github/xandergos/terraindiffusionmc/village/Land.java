@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -287,6 +288,8 @@ final class Land {
     /** No house within {@code d} blocks, no other farm within twice as far. */
     private boolean clear(SettlementPlan p, double x, double z, int d) {
         for (Homestead.Spot o : steads) if (Math.hypot(o.x() - x, o.z() - z) < 1.6 * d) return false;
+        // charcoal burners, quarries and mills stand far out, where the plan of the village itself has ended
+        for (List<BuildingSite> all : List.of(p.buildings, p.next)) for (BuildingSite b : all) if (Math.hypot(b.minX() + b.sizeX() / 2.0 - x, b.minZ() + b.sizeZ() / 2.0 - z) < 75) return false;
         for (int b = -d; b <= d; b += 22) for (int a = -d; a <= d; a += 22) if (a * a + b * b <= d * d && p.builtNear((int) x + a, (int) z + b, 12)) return false;
         return true;
     }
@@ -487,6 +490,13 @@ final class Land {
         return SiteClimate.smooth((float) v, 0.25f, 0.75f);
     }
 
+    /** How far each of the 11 by 11 cells round one is from it. */
+    private static final double[] AWAY = new double[121];
+
+    static {
+        for (int i = 0; i < 121; i++) AWAY[i] = Math.hypot(i % 11 - 5, i / 11 - 5);
+    }
+
     /** 0 to 1: how wet a cell lies, by its height over a river near it. */
     private static float low(Country.Walk walk, int cell) {
         int n = walk.n, x = cell % n, z = cell / n;
@@ -494,8 +504,8 @@ final class Land {
         for (int dz = -5; dz <= 5; dz++)
             for (int dx = -5; dx <= 5; dx++) {
                 int a = x + dx, b = z + dz;
-                if (a < 0 || b < 0 || a >= n || b >= n || walk.water(b * n + a) == Country.DRY) continue;
-                double up = Math.max(0, g - walk.ground(b * n + a) - 2), d = Math.hypot(dx, dz);
+                if (a < 0 || b < 0 || a >= n || b >= n || walk.water(a, b) == Country.DRY) continue;
+                double up = Math.max(0, g - walk.ground(a, b) - 2), d = AWAY[(dz + 5) * 11 + dx + 5];
                 best = (float) Math.max(best, (1 - d / 6.5) * Math.max(0, 1 - up / 5));
             }
         return best;

@@ -457,7 +457,7 @@ public final class BlockPicture {
      * width of the ray per block of distance and at its start, for the mip level).
      */
     private boolean trace(double ox, double oy, double oz, double dx, double dy, double dz, double tMin, double tMax, boolean colour, double cone, double flat, Hit h) {
-        int hy = Math.min(Math.min(ny, topY + 1), Math.max(0, cutY - y0));
+        int hy = (int) Math.min(Math.min(ny, topY + 1), Math.max(0L, (long) cutY - y0));
         double a = tMin, b = tMax;
         // clip to the volume
         double ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;

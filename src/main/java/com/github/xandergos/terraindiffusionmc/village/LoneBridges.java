@@ -26,6 +26,8 @@ final class LoneBridges {
     private Overlay.Baked work = Overlay.Baked.NONE;
     /** Both ends of each and its deck, for those who check them: x, z and level of each point of the way over. */
     final List<Crossings.Path> paths = new ArrayList<>();
+    /** Their kinds, spans and places, one for each path. */
+    final List<Footbridges> built = new ArrayList<>();
 
     private LoneBridges(Layout l) {
         this.l = l;
@@ -140,6 +142,7 @@ final class LoneBridges {
         }
         best.build(l.o);
         paths.add(way);
+        built.add(best);
         return true;
     }
 

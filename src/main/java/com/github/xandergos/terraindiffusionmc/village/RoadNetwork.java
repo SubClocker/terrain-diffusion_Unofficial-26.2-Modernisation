@@ -531,10 +531,19 @@ public final class RoadNetwork {
         return c;
     }
 
-    /** {@link #standing} as far as the places are decided already; never waits. For maps. */
+    /**
+     * {@link #standing} as far as the places are decided already; to one that is not, the road leads where maps show it
+     * ({@link SettlementIndex#about}). Never waits. For maps.
+     */
     public static Link asKnown(Link l) {
         SettlementIndex.Standing a = SettlementIndex.peek(new SettlementIndex.Placed(l.a, 0)), b = SettlementIndex.peek(new SettlementIndex.Placed(l.b, l.bShift));
-        return standing(l, a.decided(), b.decided());
+        if (a.decided() && b.decided()) return standing(l, true, true);
+        return led(l, true, a.decided() ? a.place() : shown(l.a, 0), true, b.decided() ? b.place() : shown(l.b, l.bShift));
+    }
+
+    private static SettlementIndex.Placed shown(SettlementIndex.Settlement s, int shift) {
+        SettlementIndex.About at = SettlementIndex.about(s);
+        return new SettlementIndex.Placed(new SettlementIndex.Settlement(s.id(), at.x(), at.z(), s.livelihood(), s.kind(), s.waterX(), s.waterZ(), s.buildings(), s.suitability(), s.coreRadius(), s.radius(), s.seed(), at.x(), at.z()), shift);
     }
 
     private static Link led(Link l, boolean atA, SettlementIndex.Placed a, boolean atB, SettlementIndex.Placed b) {
