@@ -56,7 +56,7 @@
   .tip kbd { margin-left: 6px; }
 
   /* Panel */
-  .panel { width: var(--panel-w); flex: none; display: flex; flex-direction: column; background: var(--pane-bg); border-right: 1px solid var(--line); z-index: 20; min-height: 0; }
+  .panel { width: var(--panel-w); flex: none; overflow-wrap: break-word; display: flex; flex-direction: column; background: var(--pane-bg); border-right: 1px solid var(--line); z-index: 20; min-height: 0; }
   .panel.collapsed { display: none; }
   .panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 11px 16px; border-bottom: 1px solid var(--line); }
   .panel-head h1 { font-size: var(--fs-l); font-weight: 600; letter-spacing: 0.01em; flex: 1; line-height: 1.2; }
@@ -5052,11 +5052,21 @@ function boxesHit(b, placed) {
   for (const q of placed) if (b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) return true;
   return false;
 }
+/** The panels that lie on the map, as boxes: a name there could not be read. Of the one that follows the pointer only its head, or names would jump about. */
+function panelBoxes() {
+  const m = $('map-wrap').getBoundingClientRect(), out = [];
+  for (const el of document.querySelectorAll('#map-wrap > .glass:not(.pop), #map-wrap > .statusbar, .topbar > .glass, .margin > .glass')) {
+    const r = el.getBoundingClientRect();
+    if (r.width) out.push([r.left - m.left, r.top - m.top, r.right - m.left, el.id === 'info' ? Math.min(r.bottom, r.top + 48) - m.top : r.bottom - m.top]);
+  }
+  return out;
+}
 /** Draws the queued names (and their symbols) of every feature layer, most important first. */
 function flushLabels(g) {
   if (!labelQ.length) return;
   const q = labelQ.sort((a, b) => b.prio - a.prio);
   labelQ = [];
+  if (!featPlaced.panels) { featPlaced.panels = true; featPlaced.push(...panelBoxes()); }
   const placed = featPlaced, cellW = 240, cellH = 170, cells = new Map(), cap = Math.max(1, Math.round(1 + 4 * feat.density));
   g.save();
   g.lineJoin = 'round'; g.textBaseline = 'middle'; g.textAlign = 'left';
@@ -5084,15 +5094,29 @@ function flushLabels(g) {
       continue;
     }
     const symW = c.sym ? c.symR * 2 + 4 : 0;
-    let x0 = c.anchor === 'c' ? c.x - tw / 2 : c.x + symW / 2 + 2;
-    const y = c.y;
+    let x0 = c.anchor === 'c' ? c.x - tw / 2 : c.x + symW / 2 + 2, y = c.y;
+    const key = Math.floor(c.x / cellW) + ':' + Math.floor(c.y / cellH), full = (cells.get(key) || 0) >= cap && c.prio < 900;
+    // the ground a name takes up, its sign included
+    const room = (u, v) => [Math.min(u, c.x - symW / 2) - 3, v - c.size * 0.7 - 1, u + tw + 3, v + c.size * 0.7 + (c.sub ? c.size : 0) + 1];
+    const both = b => [b[0], Math.min(b[1], c.y - c.symR), Math.max(b[2], c.x + symW / 2), Math.max(b[3], c.y + c.symR)];
+    if (c.signs && !full) {   // to the right of its sign, or to the side where it covers no other: left, above, below, then between them
+      const h = c.size * 0.5, up = c.symR + c.size * 0.7 + 2, lx = c.x - symW / 2 - 2 - tw;
+      let best = null;
+      for (const [u, v] of [[x0, y], [lx, y], [c.x - tw / 2, y - up], [c.x - tw / 2, y + up], [x0, y - 0.6 * up], [x0, y + 0.6 * up], [lx, y - 0.6 * up], [lx, y + 0.6 * up]]) {
+        if (u < 2 || u + tw > W - 2 || v < 8 || v > H - 8 || boxesHit(both(room(u, v)), placed)) continue;
+        let over = 0;
+        for (const [q, X, Y, r] of c.signs) if (q !== c.of && X + r > u && X - r < u + tw && Y + r > v - h && Y - r < v + h) over = Math.max(over, q.buildings);
+        if (!best || over < best[2]) best = [u, v, over];
+        if (!over) break;
+      }
+      if (!best || best[2] > c.of.buildings && c.prio < 900) continue;   // (a name is not worth the sign of a larger place)
+      x0 = best[0]; y = best[1];
+    }
     // keep names inside the window: a centred name slides in (its place stays under it), others give way
     if (c.anchor === 'c' && tw < W - 12) x0 = clamp(x0, 6, W - tw - 6);
     if (x0 < 2 || x0 + tw > W - 2 || y < 8 || y > H - 8) { if (c.symAlways) c.sym(g); continue; }
-    const box = [Math.min(x0, c.x - symW / 2) - 3, y - c.size * 0.7 - 1, x0 + tw + 3, y + c.size * 0.7 + (c.sub ? c.size : 0) + 1];
-    if (boxesHit(box, placed)) { if (c.symAlways) c.sym(g); continue; }
-    const key = Math.floor(c.x / cellW) + ':' + Math.floor(c.y / cellH);
-    if ((cells.get(key) || 0) >= cap && c.prio < 900) { if (c.symAlways) c.sym(g); continue; }
+    const box = c.signs ? both(room(x0, y)) : room(x0, y);
+    if (full || boxesHit(box, placed)) { if (c.symAlways) c.sym(g); continue; }
     cells.set(key, (cells.get(key) || 0) + 1);
     if (c.sym) c.sym(g);
     g.font = labelFont(c);
@@ -6430,15 +6454,16 @@ function drawPlaces(g) {
   const from = km > 2.5 ? 30 : km > 1.2 ? 20 : km > 0.5 ? 8 : 0, zoomK = clamp(0.8 / Math.sqrt(Math.max(km, 0.2)), 0.75, 1.25);
   // a hamlet's name only where no larger place stands close by, until the map is near
   const roomy = (p, X, Y) => p.buildings >= 8 || km <= 0.12 || !all.some(q => q[0] !== p && q[0].buildings >= p.buildings && Math.abs(q[1] - X) < 100 && Math.abs(q[2] - Y) < 34);
+  const signs = [];   // of the places drawn as signs: no name on top of them
   for (const [p, X, Y, R] of all) {
     const L = VIL_LOOK[p.kind] || VIL_LOOK.hamlet, r = L.r * zoomK, sel = vil.sel === p.id;
-    const m = px >= VIL_PLAN ? vilPlan(p) : null, about = !!p.about && R > Math.max(26, 1.6 * r + 6);   // about: only the circle is known in which it stands (a small one would only cover its neighbours)
+    const m = px >= VIL_PLAN ? vilPlan(p) : null, about = !!p.about && R > 80;   // about: only the circle is known in which it stands (from farther away a sign will do: circles would cover the map)
     if (m) drawPlan(g, p, m, X - p.x * px, Y - p.z * px, px);
     else if (about) {
       g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.fillStyle = L.fill; g.globalAlpha = alpha * (sel ? 0.22 : 0.1); g.fill(); g.globalAlpha = alpha;
       g.setLineDash([2, 6]); g.lineWidth = 5; g.strokeStyle = 'rgba(255,250,238,0.5)'; g.stroke();
       g.lineWidth = sel ? 3 : 2; g.strokeStyle = sel ? '#ffffff' : 'rgba(38,24,10,0.7)'; g.stroke(); g.setLineDash([]);
-    } else if (R > 16) {   // how far the place and its fields reach
+    } else if (!p.about && R > 16) {   // how far the place and its fields reach
       g.strokeStyle = 'rgba(38,24,10,0.55)'; g.lineWidth = 1.2; g.setLineDash([5, 5]); g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.stroke();
       g.setLineDash([]); g.fillStyle = 'rgba(217,120,60,0.18)'; g.beginPath(); g.arc(X, Y, p.core * px, 0, 2 * Math.PI); g.fill(); g.stroke();
     }
@@ -6456,8 +6481,8 @@ function drawPlaces(g) {
     g.globalAlpha = alpha * (sure ? 1 : 0.5); g.fillStyle = L.fill; g.fill(); g.globalAlpha = alpha;
     g.lineWidth = sel ? 2.4 : sure ? 1.5 : 1.1; g.strokeStyle = sel ? '#ffffff' : sure ? '#26180a' : 'rgba(38,24,10,0.62)'; g.stroke();
     if (built && r > 3) { g.beginPath(); g.arc(X, Y, r * 0.34, 0, 2 * Math.PI); g.fillStyle = '#26180a'; g.fill(); }
-    vil.hits.push([p, X, Y, Math.max(8, r + 4)]);
-    if (p.name && (p.buildings >= from && roomy(p, X, Y) || sel)) addLabel({ o: Object.assign({ group: 'settlement' }, p), text: p.name, x: X, y: Y, anchor: 'l', symR: r, sym: () => {},
+    vil.hits.push([p, X, Y, Math.max(8, r + 4)]); signs.push([p, X, Y, r]);
+    if (p.name && (p.buildings >= from && roomy(p, X, Y) || sel)) addLabel({ o: Object.assign({ group: 'settlement' }, p), text: p.name, x: X, y: Y, anchor: 'l', symR: r, sym: () => {}, signs, of: p,
       size: p.buildings >= 30 ? 13 : p.buildings >= 20 ? 12 : p.buildings >= 8 ? 11 : 10, bold: p.buildings >= 20, spacing: 0, prio: sel ? 950 : 560 + 4 * p.buildings, fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)' });
   }
   g.restore();

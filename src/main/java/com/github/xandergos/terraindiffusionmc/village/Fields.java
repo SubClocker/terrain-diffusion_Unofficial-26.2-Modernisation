@@ -122,6 +122,7 @@ final class Fields {
                 at[i] = NONE;
                 boolean farm = false;
                 for (Homestead f : farms) farm |= f.takes(wx + shift, wz);
+                farm |= LightStand.keepsOff(wx + shift, wz, false);
                 if (farm) at[i] = FARM;
                 if (farm || p.kindAt(wx, wz) != Layout.NONE || roads != null && roads.near(wx + shift, wz, lanes.isEmpty() ? 2 : 0)) continue;
                 double px = wx + 0.5, pz = wz + 0.5, qx = px, qz = pz;

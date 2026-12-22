@@ -123,6 +123,8 @@ public final class SettlementPlan {
 
     public final List<Street> streets = new ArrayList<>();
     public final List<BuildingSite> buildings = new ArrayList<>();
+    /** The light of a port, or null; the last of {@link #buildings}. */
+    public BuildingSite light;
     /** What will be built next if the settlement grows, in this order; their ground is kept open. */
     public final List<BuildingSite> next = new ArrayList<>();
     /** Bridges in the settlement, by kind (for tools). */

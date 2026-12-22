@@ -136,6 +136,7 @@ final class Annex {
 
     void furnish(Inside in) {
         if (use == Use.WOOD) return;
+        if (l.lattice != null) for (int x = b.x0() + 1; x < b.x1(); x++) for (int z = b.z0() + 1; z < b.z1(); z++) for (int y = 0; y < high; y++) if (k.at(x, y, z).is(l.lattice.getBlock())) k.set(x, y, z, Frame.AIR);   // the cladding of the house ends where the annex begins
         Room r = in.room(b.grow(-1), 0, high, gate == null ? null : new int[]{gate[0], gate[1]}, gate == null ? null : new int[]{gate[2], gate[3]});
         if (use == Use.BYRE) {
             in.byre(r, to == Direction.EAST ? b.x1() - 1 : b.x0() + 1, to == Direction.SOUTH ? b.z0() + 1 : b.z1() - 1, "cow", "sheep", "goat");

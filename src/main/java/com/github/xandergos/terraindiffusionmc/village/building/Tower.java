@@ -46,6 +46,8 @@ final class Tower {
     /** Radius of the lantern and of the gallery round it, rows of the lantern, whether the gallery is wide enough to walk on, radius of the iron legs at the ground. */
     private final int rl, g, tall, legs;
     private final boolean walk, wooden;
+    /** A low and thin tower carries a low lantern without eaves. */
+    private final boolean small;
     /** Colour of lantern and cap, 0 to 4: red, dark, green, white, grey. */
     private final int mark;
     /** Courses of solid masonry below the door. */
@@ -69,7 +71,8 @@ final class Tower {
         this.high = high;
         this.mark = mark;
         this.rl = r1 >= 4 && !frame && cap.ordinal() < 3 ? 3 : 2;
-        this.tall = rl == 3 ? 5 : 4;
+        this.small = !frame && r1 == 2 && high <= 22;
+        this.tall = rl == 3 ? 5 : small ? 3 : 4;
         this.g = frame ? 4 : r1 == 2 ? 3 : r1 == 3 ? high <= 12 ? 4 : 5 : r1 + 1;
         this.walk = g - rl > 1;
         this.late = (int) (8 * k.roll(174));
@@ -162,7 +165,7 @@ final class Tower {
         int[] y = new int[high];
         if (make == Make.TRUNK) {
             for (int j = 0; j < high; j++) {
-                int c = (int) Math.round(2 * (r1 + (r0 - r1) * Math.exp(-j / (0.26 * high))) + 1);
+                int c = (int) Math.round(2 * (r1 + (r0 - r1) * Math.exp(-j / (0.2 * high))) + 1);
                 y[j] = Math.max(full(r1), c / 2 > 3 ? c : c | 1);
             }
             return y;
@@ -400,7 +403,8 @@ final class Tower {
      * Eight iron legs that lean in from stone footings to the gallery, tied by a ring of girders every few rows; four girders hold the tube in the middle.
      */
     private void frame() {
-        BlockState leg = B(mark == 0 ? "cinnabar_brick_wall" : mark == 1 ? "polished_blackstone_wall" : "diorite_wall"), bar = B("iron_bars");
+        String iron = mark == 0 ? "cinnabar_brick" : mark == 1 ? "polished_blackstone" : "diorite";
+        BlockState leg = B(iron + "_wall"), lean = B(iron + "_stairs"), bar = B("iron_bars");
         int last = high - 2, bay = 5;
         int[] was = null;
         for (int j = 0; j <= last; j++) {
@@ -408,7 +412,11 @@ final class Tower {
             int[][] now = legs(p, a);
             for (int i = 0; i < 8; i++) {
                 k.set(cx + now[i][0], y, cz + now[i][1], leg);
-                if (was != null && was[0] != p) { int[] o = legs(was[0], was[1])[i]; k.set(cx + o[0], y, cz + o[1], leg); if (o[0] != now[i][0] && o[1] != now[i][1]) k.set(cx + now[i][0], y, cz + o[1], leg); }
+                if (was != null && (was[0] != p || was[1] != a)) {   // a step inwards: half a block below it, half a block above the old one, so that the leg leans
+                    int[] o = legs(was[0], was[1])[i], m = {now[i][0], o[1]};
+                    if (o[0] != m[0]) { join(o, m, y, lean); if (o[1] != now[i][1]) k.set(cx + m[0], y, cz + m[1], leg); }
+                    if (o[1] != now[i][1]) join(m, now[i], y, lean);
+                }
             }
             was = new int[]{p, a};
             if (j == 0) for (int[] q : now) {
@@ -426,6 +434,13 @@ final class Tower {
             }
             if (girder) for (Direction d : Frame.SIDES) for (int o = 3; o < p; o++) k.set(cx + d.getStepX() * o, y, cz + d.getStepZ() * o, bar);
         }
+    }
+
+    /** The leg's way from one column to the next: a stair that rises to it on the old one, one upside down below the new one. */
+    private void join(int[] from, int[] to, int y, BlockState lean) {
+        Direction d = toward(from, to);
+        k.set(cx + from[0], y, cz + from[1], stair(lean, d, false));
+        if (k.free(cx + to[0], y - 1, cz + to[1])) k.set(cx + to[0], y - 1, cz + to[1], stair(lean, d.getOpposite(), true));
     }
 
     private static int arm(int p) { return Math.max(1, (int) Math.round(0.42 * p)); }
@@ -485,7 +500,7 @@ final class Tower {
                 k.set(sx + on.getStepX(), base + j, sz + on.getStepZ(), tread);
             }
             if (n % 5 == 4 && n + 6 < high) window(q, n + 2);
-            else if (n % 3 == 2) k.set(sx, y + 2, sz, facing(B("wall_torch"), q));
+            else if (n % 3 == 2 && n + 3 < high) k.set(sx, y + 2, sz, facing(B("wall_torch"), q));
         }
         k.set(cx + door.getStepX(), base + 2, cz + door.getStepZ(), facing(B("wall_torch"), door));
         portal(door, 2);
@@ -494,7 +509,7 @@ final class Tower {
     /** The door in its deep recess, dressed stone round it. */
     private void portal(Direction door, int from) {
         int o0 = face(door, solid), base = this.base + solid, dx = door.getStepX(), dz = door.getStepZ();
-        for (int o = from; o <= o0; o++) for (int j = 0; j < 2; j++) k.set(cx + dx * o, base + j, cz + dz * o, Frame.AIR);
+        for (int o = from; o <= o0 + (solid > 0 ? 1 : 0); o++) for (int j = 0; j < 2; j++) k.set(cx + dx * o, base + j, cz + dz * o, Frame.AIR);
         Face a = f.new Face(cx + dx * o0, cz + dz * o0, 1, door);
         f.door(a, 0, base, l.door, false);
         BlockState jamb = wooden ? casing(Direction.Axis.X) : skin == Skin.CLAY ? Frame.log(l.post, Direction.Axis.X) : skin == Skin.STONE ? B(Stonework.full(bareStem())) : l.p.dressed();
@@ -580,10 +595,10 @@ final class Tower {
         k.set(cx, h - 1, cz, tread);
         // ---- the glass
         String c = capStem(l, mark, wooden || l.wealth == 0);
-        BlockState sill = wooden || l.wealth == 0 ? B(mark == 0 ? "mangrove_planks" : "pale_oak_planks") : mark == 0 ? B("polished_cinnabar") : mark == 1 ? B("polished_deepslate") : B("smooth_quartz"), glass = B("glass");
+        BlockState sill = wooden || l.wealth == 0 ? B(mark == 0 ? "mangrove_planks" : "pale_oak_planks") : mark == 0 ? B("polished_cinnabar") : mark == 1 ? B("polished_deepslate") : B("smooth_quartz"), glass = B(k.s.type() != BuildingType.HARBOUR_LIGHT || k.s.light() % 1000 < 100 ? "glass" : mark == 0 ? "red_stained_glass" : mark == 2 ? "green_stained_glass" : "glass");   // red and green tell the two sides of a harbour mouth
         for (int x = -rl; x <= rl; x++) for (int z = -rl; z <= rl; z++) {
             if (!disc(full(rl), x, z)) continue;
-            boolean out = lip(full(rl), x, z) || hidden(x, z);
+            boolean out = lip(full(rl), x, z) || rl > 2 && hidden(x, z);   // in the narrow lantern the stair comes up through its corners
             if (!out) { if (Math.max(Math.abs(x), Math.abs(z)) > 1) for (int y = 0; y < tall; y++) k.set(cx + x, h + y, cz + z, Frame.AIR); continue; }
             for (int y = 0; y < tall; y++) k.set(cx + x, h + y, cz + z, y == 0 ? sill : glass);
         }
@@ -607,14 +622,16 @@ final class Tower {
 
     /** The light by what the place can pay: a fire of coals with lanterns over it, a ring of oil lamps, a lens that fills the lantern. */
     private void heart(int x, int h, int z) {
+        int lamp = k.s.type() == BuildingType.HARBOUR_LIGHT && k.s.light() % 1000 >= 100 ? k.s.light() / 100 % 10 - 1 : 1;
+        BlockState glow = B(lamp == 0 ? "shroomlight" : lamp == 2 ? "verdant_froglight" : "ochre_froglight");   // behind red or green glass the light has that colour too
         for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
             boolean mid = i == 0 && j == 0;
             for (int y = 1; y < tall; y++) {
                 boolean last = y == tall - 1;
                 BlockState b = switch (l.wealth) {
-                    case 0 -> mid ? y == 1 ? B("campfire") : null : last && (i == 0 || j == 0) ? hanging(B("lantern")) : null;
-                    case 1 -> mid ? B("ochre_froglight") : last ? hanging(B("lantern")) : null;
-                    default -> mid || y > 1 ? B("ochre_froglight") : null;
+                    case 0 -> lamp != 1 && mid ? glow : mid ? y == 1 ? B("campfire") : null : last && (i == 0 || j == 0) ? hanging(B("lantern")) : null;
+                    case 1 -> mid ? glow : last ? hanging(B("lantern")) : null;
+                    default -> mid || y > 1 ? glow : null;
                 };
                 k.set(x + i, h + y, z + j, b);
             }
@@ -666,9 +683,9 @@ final class Tower {
     private void roof(int y, String m) {
         BlockState s = B(m + "_stairs"), b = capFull(m), slab = bottom(B(m + "_slab"));
         int in = 2 * rl + 1;
-        disc(in + 2, y, (x, z) -> disc(in, x, z) ? b : slab);
-        int up = y + 1;
-        if (cap == Cap.DOME) { disc(in, up, (x, z) -> b); up++; }
+        if (!small) disc(in + 2, y, (x, z) -> disc(in, x, z) ? b : slab);
+        int up = small ? y : y + 1;
+        if (cap == Cap.DOME && !small) { disc(in, up, (x, z) -> b); up++; }
         for (int r = in; r > 3; r -= 2, up++) { int e = r; disc(r, up, (x, z) -> lip(e, x, z) ? stair(s, inward(x, z), false) : b); }
         if (cap == Cap.SPIRE) disc(3, up++, (x, z) -> b);
         disc(3, up, (x, z) -> x == 0 && z == 0 ? b : cap == Cap.DOME ? slab : stair(s, inward(x, z), false));

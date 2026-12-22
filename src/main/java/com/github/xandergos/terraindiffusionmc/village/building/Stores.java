@@ -17,30 +17,28 @@ final class Stores {
     private final Frame f;
     private final Look l;
 
-    private Stores(Kit k) {
+    Stores(Kit k, Shell sh) {
         this.k = k;
-        this.sh = new Shell(k);
+        this.sh = sh;
         this.f = sh.f;
         this.l = sh.l;
-    }
-
-    static void granary(BuildingSite s, BuildingCanvas c) {
-        new Stores(new Kit(s, c)).granary();
     }
 
     /**
      * Storehouse on posts: a dark board box with slatted sides, stone heads under it against mice, a stair to its door.
      * In the wet hills under tiles with a gallery, in the north of logs under turf or boards.
      */
-    private void granary() {
-        int w = k.w, d = k.d, y0 = 3, m = w / 2;
+    void posts() {
+        int w = k.w, d = k.d, y0 = 3, m = w / 2, mz = d / 2;
         boolean logs = l.t == Tradition.BOREAL || l.t == Tradition.HIGHLAND;
-        Box b = new Box(1, 1, w - 2, d - 2), core = w >= 9 && !logs ? new Box(2, 2, w - 3, d - 3) : b;
+        double gallery = k.roll(400);   // a walk round the store, one along its front, or none
+        Box b = new Box(1, 1, w - 2, d - 2), core = w < 9 || d < 9 ? b : gallery < (logs ? 0.2 : 0.55) ? new Box(2, 2, w - 3, d - 3) : gallery < 0.8 ? new Box(1, 3, w - 2, d - 2) : b;
+        boolean walled = k.roll(401) < 0.35;   // a stone store under it
         BlockState post = logs ? l.log : l.post, boards = B(logs ? "spruce_planks" : "dark_oak_planks"), beam = l.post;
         // posts on stones, a stone head on each against mice
         int[] px = w >= 9 ? new int[]{b.x0(), m, b.x1()} : new int[]{b.x0(), b.x1()};
-        for (int x : px) for (int z : new int[]{b.z0(), m, b.z1()}) {
-            if (x != b.x0() && x != b.x1() && z == m) continue;
+        for (int x : px) for (int z : new int[]{b.z0(), mz, b.z1()}) {
+            if (x != b.x0() && x != b.x1() && z == mz) continue;
             k.set(x, -1, z, l.p.rubble());
             k.set(x, 0, z, logs ? l.p.rubble() : l.stoneWall);
             k.set(x, 1, z, l.fence);
@@ -61,11 +59,13 @@ final class Stores {
         f.hollow(core, y0 + 1, y0 + 3);
         if (core != b) for (Direction q : Frame.SIDES) {   // gallery with a rail
             Face a = f.face(b, q);
-            for (int i = 0; i < a.n; i++) for (int y = y0 + 1; y <= (i == 0 || i == a.n - 1 ? y0 + 3 : y0 + 1); y++) a.set(i, y, 0, l.fence);
+            for (int i = 0; i < a.n; i++) if (!core.in(a.px(i, 0), a.pz(i, 0))) for (int y = y0 + 1; y <= (i == 0 || i == a.n - 1 ? y0 + 3 : y0 + 1); y++) a.set(i, y, 0, l.fence);
         }
         int top = y0 + 4;
-        if (logs) {
-            sh.cover(top, false, new Shell.Part(core, false, false, 1, 1));
+        boolean front = core != b && core.z0() == 3;
+        if (logs || k.roll(402) < 0.35) {
+            sh.cover(top, false, new Shell.Part(core.x0() == 1 && !front ? core : b, w > d, false, 1, 1));
+            f.upToRoof(core, top, Frame.plain(boards), l.boardSlab);
         } else {
             Roof r = new Roof(0, 0, w - 1, d - 1, top, 1, 0, Frame.SIDES);
             f.roofs(l.tile, r);
@@ -84,7 +84,7 @@ final class Stores {
         k.set(dx, y0, 0, Kit.top(l.boardSlab));
         k.set(dx + 1, y0, 0, Kit.top(l.boardSlab));
         k.set(dx + 1, y0 + 1, 0, l.fence);
-        if (core != b) k.set(dx, y0 + 1, b.z0(), Frame.AIR);
+        if (core != b) for (int y = y0 + 1; y < y0 + 3; y++) k.set(dx, y, b.z0(), Frame.AIR);
         k.doorAt(Math.max(0, dx - 5), 0, BuildingCatalogue.DOOR_FRONT);
         // stores above, a composter and hay in the dry below
         Room s = new Inside(sh).room(core.grow(-1), y0 + 1, top);
@@ -93,9 +93,15 @@ final class Stores {
         s.anywhere(Inside.barrel());
         s.lamp();
         int cx = b.x1() - 1, cz = b.z1() - 1;
+        if (walled) {   // stone between the posts on three sides
+            for (Direction q : new Direction[]{Direction.EAST, Direction.SOUTH, Direction.WEST}) {
+                Face a = f.face(b, q);
+                for (int i = 0; i < a.n; i++) for (int y = 0; y < y0; y++) a.paint(i, y, i == 0 || i == a.n - 1 ? l.quoin : l.stone);
+                if (q != Direction.SOUTH) a.set(a.n / 2, 1, 0, l.bars);
+            }
+        }
         k.job(cx, 0, cz, B("composter").trySetValue(BlockStateProperties.LEVEL_COMPOSTER, 4), "farmer", cx - 1, cz);
         k.set(b.x0() + 1, 0, cz, B("hay_block"));
-        k.set(m, y0 - 1, m, Kit.hanging(B("lantern")));
-        k.flush();
+        k.set(m, y0 - 1, mz, Kit.hanging(B("lantern")));
     }
 }

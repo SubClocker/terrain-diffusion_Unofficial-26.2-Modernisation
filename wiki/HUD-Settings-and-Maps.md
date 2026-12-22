@@ -1,6 +1,6 @@
 # HUD, Settings and Maps
 
-This page covers everything you see and set on your own screen: the **weather display**, the **calendar**, the **settings screen** (Mod Menu) with every option, the **key binds**, the **configuration files** with every key and its default, the **JourneyMap weather layers**, the **terrain explorer** (`/td-explore`) and the `/td-weather` report.
+This page covers everything you see and set on your own screen: the **weather display**, the **calendar**, the **settings screen** (Mod Menu; every option is listed in [[All Settings]]), the **key binds**, the **configuration files**, the **JourneyMap weather layers**, the **terrain explorer** (`/td-explore`) and the `/td-weather` report.
 
 How the numbers on the display are worked out is on [[Weather and Climate]]; the cloud and shader options are explained in more depth on [[Shaders and Photon]].
 
@@ -85,97 +85,38 @@ Open **Terrain Diffusion Settings**:
 - from **Mod Menu**: the mod is listed as **terrain-diffusion-mc**; click **Configure**;
 - or with the key bind **Open Terrain Diffusion settings** (unbound by default, see [Key binds](#key-binds)).
 
-The first page has a button for each kind of setting. Every change takes effect at once and is saved straight away to `config/terrain-diffusion-mc-client.properties`. These settings belong to your game only; they do not change the world or the server.
+Every option of the mod is there. **[[All Settings]]** lists them all, page by page, with their values, their defaults and what they do.
 
-### Weather Display
+**Turning the pages.** The first page has a button for each of the others. On every page there is a row of tabs at the top (in a small window it shows some of them, « and » move it along) and **< Previous**, the page number and **Next >** at the bottom; Page Up and Page Down do the same. The field at the top right **searches** all pages.
 
-| Setting | Values | Default | Notes |
-|---|---|---|---|
-| Weather display | on / off | on | The whole display |
-| Position | Left of hotbar, Right of hotbar, Top left, Top right, Bottom left, Bottom right | Left of hotbar | See *Where it sits* above |
-| Size | 50 % to 200 % in steps of 25 % | 100 % | Relative to the GUI scale |
-| Backdrop | 0 % to 100 % in steps of 5 % | 35 % | Darkness of the panel behind the text; 0 % shows the text alone |
-| Wind arrow | Follows view, North up | Follows view | |
-| Temperature | °C, °F | °C | Also used by the JourneyMap layers |
-| Wind speed | km/h, m/s, mph, knots, Beaufort | km/h | Also used by the JourneyMap readout |
-| Thermometer | on / off | on | |
-| Humidity | on / off | on | |
-| Gusts | on / off | on | The gust line under the wind |
-| Feels like | on / off | on | " · feels −14°C" after the temperature, when what your body feels differs from it by a degree or more ([[Body Temperature]]) |
-| Body meter | Off, Bar, Bar + number | Bar | The body temperature thermometer above the hearts ([[Body Temperature]]) |
-| Body screen effects | Full, Reduced, Off | Full | Frost, heat vignette, dark edges, view sway and hand tremor when too cold or hot. Reduced: fainter, steady, no camera motion. Distortion Effects also applies |
-| Body state label | on / off | on | Icon and word next to the meter (Shivering, Hypothermia, Heat exhaustion…) |
+| Page | What is on it |
+|---|---|
+| Weather Display, Calendar | The weather display, the body meter and the date on your screen |
+| Sounds | Wind, thunder and the sounds placed around you |
+| Clouds & Shader Packs | The mod's clouds, light and water in shader packs (needs Iris; see [Shaders and Photon: Settings](Shaders-and-Photon#settings)) |
+| Colours | Smooth colour borders between biomes |
+| Grass & Leaves | Short grass and shaggy leaves ([[Grass and Leaves]]) |
+| Map & Explorer | The JourneyMap layers, discovered villages, the terrain explorer |
+| Weather & Seasons, Sun & Climate | The weather, the seasons, the height of the sun, the planet's own climate |
+| Land & Rivers, Trees & Plants, Villages & Roads | What new land is made of |
+| Survival | Body temperature, wind hazards, rooms, crops |
+| Speed & Models | The terrain models, the search for a place to start |
+| This World | What was chosen for the open world, and what of it can still be changed |
+| Advanced | For testing and for people who bring their own models |
 
-### Calendar
+**What one sees.** An option that is not at its default has a gold name and a button **↺** that puts it back; pages with such options have a gold tab. **Reset page** (click twice) puts back the whole page. Rest the mouse on an option to read what it does, its default and range, the key it has in the file, and **when a change counts**:
 
-| Setting | Values | Default |
-|---|---|---|
-| Calendar | on / off | on |
-| Position | Top left, Top right | Top left |
+- *at once*;
+- *only in new land*: what is built already stays;
+- *when the world is opened again*: until then the option shows what still holds. Options that change the shape of the land show an edge between old and new land in a world already played;
+- *only in new worlds*;
+- *after a restart of the game*.
 
-### Wind Sounds
+All but the first also stand under the option's name, and when the screen is closed after such a change a note at the top right says it once more.
 
-| Setting | Values | Default | Notes |
-|---|---|---|---|
-| Wind sounds | on / off | on | The wind where you stand, with leaves, grass and blowing sand or snow; silent in calm and light air |
-| Wind | 0 % to 200 % in steps of 5 % | 100 % | Loudness of the wind itself (breeze to gale) and of the gust swells |
-| Gust swells | on / off | on | A rising rush of air at the onset of each gust |
-| Leaves & grass | 0 % to 200 % in steps of 5 % | 100 % | Rustling leaves and whistling grass |
-| Blowing sand | 0 % to 200 % in steps of 5 % | 100 % | Hiss of blowing sand or dry snow in strong wind |
+**Who may change what.** Your own options (display, sounds, shader packs, grass, map colours) are yours everywhere. The rules of the worlds (weather, land, villages, survival...) are kept in the file of the computer the world runs on: in single-player and in the main menu that is yours, on a server its operators change them in this screen (permission level 3; the options of *This World* need level 2) and everybody else sees them in grey. Every change is saved at once.
 
-All of these sit on top of the vanilla **Weather** slider in Music & Sounds: nothing plays when Weather or Master is at 0. How the sounds work is on [Weather and Climate: Wind sounds](Weather-and-Climate#wind-sounds).
-
-**Sounds around you** (same page): positional sounds placed where they come from ([Weather and Climate: Sounds around you](Weather-and-Climate#sounds-around-you-positional)).
-
-| Setting | Values | Default | Notes |
-|---|---|---|---|
-| Sounds around you | on / off | on | Leaves, grass, sand, rivers, lakes, surf and the wind from its direction, placed in the world |
-| Trees, Grass & crops, Drifting sand | 0 % to 200 % | 100 % | On top of the vanilla **Weather** slider |
-| Rivers & lakes, Surf | 0 % to 200 % | 100 % | On top of the vanilla **Ambient/Environment** slider |
-| Wind direction | 0 % to 200 % | 100 % | The share of the wind heard from where it blows (and the gale whistle) |
-| Most at once | 4 to 16 | 10 | Sound channels these may use |
-| Gale whistle | on / off | on | Wind whistling round walls near you in a gale |
-| With AmbientSounds | Auto, Full, Reduced, Minimal | Auto | Auto is Reduced when the AmbientSounds mod is installed, else Full |
-
-With them on, **Leaves & grass** and **Blowing sand** above set the soft all-around bed between the placed sounds.
-
-### Clouds & Shader Packs
-
-| Setting | Values | Default |
-|---|---|---|
-| Weather in Shader Packs | on / off | on |
-| Cloud Quality | Low, Medium, High, Ultra | High |
-| Cloud Distance | Horizon, or 10 to 300 km in steps of 10 | Horizon |
-| Detailed Cloud Shadows | on / off | on |
-| Replace Pack Clouds | on / off | on |
-| Shader Sun & Shadows | Auto, Real sun, Pack's sun | Auto |
-| Auto-Install Packs | on / off | on |
-| Patch compatible shaderpacks | button | |
-
-These only matter with Iris; each is explained on [Shaders and Photon: Settings](Shaders-and-Photon#settings).
-
-### Grass and Leaves
-
-| Setting | Values | Default |
-|---|---|---|
-| Short Grass | on / off | on |
-| Density | 25 % to 250 % in steps of 25 % | 100 % |
-| Height | 40 % to 200 % in steps of 10 % | 100 % |
-| Shaggy Leaves | on / off | on |
-| Leaf Density | 25 % to 200 % in steps of 25 % | 100 % |
-| Distance | 2 to 32 chunks | 8 chunks |
-
-Short grass drawn on grass blocks and leaves that stick out of the trees, in every world; see [[Grass and Leaves]].
-
-### Map (JourneyMap)
-
-| Setting | Values | Default | Notes |
-|---|---|---|---|
-| Map Colours | None, Temperature, Precipitation | None | The same as the Temperature and Rain and snow buttons on the map |
-| Wind Arrows | on / off | off | The same as the Wind button on the map |
-| Colour Opacity | 10 % to 100 % in steps of 5 % | 55 % | How strongly the colours cover the map |
-| Discovered Villages | on / off | on | The same as the Villages button on the map |
-| Discovery Message | on / off | on | Names a village or town above the hotbar when you come to it for the first time; needs no JourneyMap |
+**Volumes.** *Wind*, *Leaves & grass*, *Blowing sand*, *Trees*, *Grass & crops* and *Drifting sand* sit on top of the vanilla **Weather** slider in Music & Sounds, *Rivers & lakes* and *Surf* on top of **Ambient/Environment**: nothing plays when that or Master is at 0. With **Sounds around you** on, *Leaves & grass* and *Blowing sand* set the soft all-around bed between the placed sounds. How the sounds work: [Wind sounds](Weather-and-Climate#wind-sounds), [Sounds around you](Weather-and-Climate#sounds-around-you-positional).
 
 ## Key binds
 
@@ -188,89 +129,15 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 
 ## Client settings file (`terrain-diffusion-mc-client.properties`)
 
-`config/terrain-diffusion-mc-client.properties` holds the settings above. It is written the first time you change a setting. You can edit it with the game closed; a value it cannot read falls back to the default, and numbers outside their range are clamped.
-
-| Key | Values | Default |
-|---|---|---|
-| `weather_display` | `true`, `false` | `true` |
-| `hud_position` | `left_of_hotbar`, `right_of_hotbar`, `top_left`, `top_right`, `bottom_left`, `bottom_right` | `left_of_hotbar` |
-| `hud_scale` | 50 to 200 (percent) | `100` |
-| `hud_background` | 0 to 100 (percent) | `35` |
-| `wind_arrow` | `view`, `north` | `view` |
-| `temperature_unit` | `celsius`, `fahrenheit` | `celsius` |
-| `wind_unit` | `kmh`, `ms`, `mph`, `knots`, `beaufort` | `kmh` |
-| `hud_thermometer` | `true`, `false` | `true` |
-| `hud_humidity` | `true`, `false` | `true` |
-| `hud_gusts` | `true`, `false` | `true` |
-| `hud_feels_like` | `true`, `false` | `true` |
-| `body_meter` | `off`, `bar`, `bar_number` | `bar` |
-| `body_effects` | `full`, `reduced`, `off` | `full` |
-| `body_label` | `true`, `false` | `true` |
-| `calendar` | `true`, `false` | `true` |
-| `calendar_position` | `top_left`, `top_right` | `top_left` |
-| `wind_sounds` | `true`, `false` | `true` |
-| `wind_volume` | 0 to 200 (percent) | `100` |
-| `gust_swells` | `true`, `false` | `true` |
-| `foliage_volume` | 0 to 200 (percent) | `100` |
-| `sand_volume` | 0 to 200 (percent) | `100` |
-| `ambient_sounds` | `true`, `false` | `true` |
-| `ambient_trees`, `ambient_grass`, `ambient_sand`, `ambient_water`, `ambient_surf`, `ambient_area_wind` | 0 to 200 (percent) | `100` |
-| `ambient_max_sources` | 4 to 16 | `10` |
-| `ambient_whistle` | `true`, `false` | `true` |
-| `ambient_overlap` | `auto`, `full`, `reduced`, `minimal` | `auto` |
-| `shader_weather` | `true`, `false` | `true` |
-| `cloud_quality` | `low`, `medium`, `high`, `ultra` | `high` |
-| `cloud_distance_km` | `0` (to the horizon) or 10 to 300 | `0` |
-| `cloud_shadows` | `true`, `false` | `true` |
-| `cloud_replace_pack` | `true`, `false` | `true` |
-| `shader_sun` | `auto`, `real`, `pack` | `auto` |
-| `auto_patch_photon` | `true`, `false` | `true` |
-| `short_grass` | `true`, `false` | `true` |
-| `short_grass_density` | 25 to 250 (percent) | `100` |
-| `short_grass_height` | 40 to 200 (percent) | `100` |
-| `shaggy_leaves` | `true`, `false` | `true` |
-| `shaggy_leaves_density` | 25 to 200 (percent) | `100` |
-| `foliage_detail_distance` | 2 to 32 (chunks) | `8` |
-| `map_fill` | `none`, `temperature`, `precipitation` | `none` |
-| `map_wind` | `true`, `false` | `false` |
-| `map_opacity` | 10 to 100 (percent) | `55` |
-| `pack_scale` | metres per block, 0.5 to 60 | `5` |
-| `pack_sea_level` | block y | `63` |
+`config/terrain-diffusion-mc-client.properties` holds your own options. It is written the first time you change one. You can edit it with the game closed: [[All Settings]] has the keys and their values. A value it cannot read falls back to the default, and numbers outside their range are clamped. The screen writes single values and leaves comments and keys it does not know alone.
 
 `pack_scale` and `pack_sea_level` are not settings: the mod records there the world scale and sea level the Photon copies were last patched for, and updates them itself when you join a world of another scale.
 
 ## Main configuration file (`terrain-diffusion-mc.properties`)
 
-`config/terrain-diffusion-mc.properties` is created on the first launch. It holds the settings of the mod itself (terrain generation and the weather), which on a server are the server's.
+`config/terrain-diffusion-mc.properties` is created on the first launch. It holds the rules of the worlds (terrain generation, weather, survival), which on a server are the server's. [[All Settings]] has every key with its values and its default, and the file itself explains each in a comment. Options that a newer version of the mod adds are added at its end with their comments; what you have set stays as it is.
 
-| Key | Default in the file | What it does |
-|---|---|---|
-| `inference.device` | `gpu` | `cpu`, `gpu` or `auto` (try the GPU first, then fall back to the CPU). `gpu` uses DirectML on the Windows build and CUDA on the CUDA build; the CPU build always uses `auto`. |
-| `inference.offload_models` | `false` | `true` offloads inactive models from video memory so only one is on the GPU at a time (keeps peak VRAM to 1.5-2 GB). On the Windows build re-creating a session after offloading can fail ("no GPU provider available"), so keep it `false` if you have the memory. (A key missing from your file takes the value of the file bundled with the mod, shown here.) |
-| `validate_model` | `true` | Checks the SHA-256 of model files already in `.minecraft/terrain-diffusion-models`. `false` allows your own models without hash checks. |
-| `explorer.port` | `19801` | Port of the terrain explorer web page (`/td-explore`) |
-| `tile_size` | `256` | Side of a terrain generation region in blocks; must be a power of 2 (128, 256, 512, 1024...). Larger: more chunks per second; smaller: more responsive. An invalid value falls back to 256. |
-| `spawn_search.initial_size` | `16` | Spawn search: starts with a square this many coarse pixels wide around (0, 0)... |
-| `spawn_search.max_size` | `128` | ...and grows by 8 each try up to this size, looking for land |
-| `weather.regional` | `true` | Regional weather in Terrain Diffusion worlds. `false`: vanilla's single world-wide weather (no weather display, no shader weather, no map layers). |
-| `weather.stage.3` | `on` | Layered winds of the weather simulation (thermal wind, Ekman boundary layer); `off`: the middle and high cloud move 1.3 and 1.7 times as fast as the low cloud, as before. See [[Weather and Climate]]. |
-| `weather.stage.4` | `off` | **Experimental.** `on`: cloud and precipitation physics of the weather simulation and the cloud type from the air's state, instead of the earlier relaxation rules (5 and 6 need it). Its rain does not yet match the climate maps region by region, see [[Weather and Climate]]. |
-| `weather.stage.5` | `off` | **Experimental** (needs 4). Orographic rain and rain shadows from the Smith-Barstad model. |
-| `weather.stage.6` | `off` | **Experimental** (needs 4). Convection from CAPE and CIN (showers, thunderstorms, anvils, cold pools). |
-| `worldgen.ground_decorations` | `true` | Ground decorations (pebbles, rocks, boulders, sticks, pinecones, shells, driftwood, bones) in new chunks of worlds created with this version or later; `false` stops placing them in chunks generated from now on. See [[Ground Decorations]]. |
-
-Keys read by the code but **not** in the file, for weather work still in development. On this branch they have **no effect**, except `weather.sim.radiusKm` and `weather.micro`:
-
-| Key | Default |
-|---|---|
-| `weather.physics` | `legacy` |
-| `weather.micro` | `off` (`diagnostic`: experimental micro-climate in the new open-air weather; see [[Weather and Climate]]) |
-| `weather.fine` | `off` |
-| `weather.sim.radiusKm` | `300` (the one with an effect: how far the coarse weather pages sent to the client reach, 50..600 km) |
-| `weather.calibration` | `offline` |
-| `weather.debug.perf` | `false` |
-
-World options (scale, rivers, azonal biome switches) are not in either file: they are chosen when you create the world and saved in it. See [[Terrain and Scales]] and [[Biome Selection]].
+World options (scale, rivers, continents, planet...) are not in either file: they are chosen when you create the world and saved in it. The page *This World* of the settings screen shows them. See [[Terrain and Scales]] and [[Biome Selection]].
 
 ## JourneyMap weather layers
 

@@ -227,6 +227,7 @@ public final class SettlementPlanner {
             plots.forEach(this::standing);
             later.forEach(this::standing);
             for (Plot q : plots) p.buildings.add(q.site(t, p.palette, n));
+            if (p.light != null) p.buildings.add(p.light);
             for (Plot q : later) p.next.add(q.site(t, p.palette, n));
             for (Step e : history) p.history.add(new SettlementPlan.Entry(e.number(), e.why(), sites(e.gone(), n), sites(e.came(), n)));
             p.parcel = parcel == null ? p.parcel : parcel;

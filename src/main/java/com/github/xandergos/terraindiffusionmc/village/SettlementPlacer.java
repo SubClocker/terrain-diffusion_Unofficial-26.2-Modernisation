@@ -21,6 +21,7 @@ public final class SettlementPlacer {
         int cx = (chunkX << 4) + 8, cz = (chunkZ << 4) + 8, n = 0;
         List<SettlementIndex.Placed> near = near(cx, cz, 12);
         RoadTile roads = RoadNetwork.enabled() ? RoadTile.of(chunkX, chunkZ) : null;
+        List<CoastLights.Alone> lights = LightStand.near(chunkX, chunkZ);
         for (SettlementIndex.Placed pl : near) {
             SettlementPlan plan = SettlementPlanner.plan(pl.s());
             if (!plan.rejected) for (Homestead h : plan.land.steads(plan, chunkX << 4, chunkZ << 4, pl.shiftX())) h.draw(sink, chunkX, chunkZ);
@@ -31,6 +32,7 @@ public final class SettlementPlacer {
             draw(SettlementPlanner.plan(pl.s()), at(sink, pl), (chunkX << 4) - pl.shiftX() >> 4, chunkZ);
             n++;
         }
+        if (LightStand.draw(lights, sink, chunkX, chunkZ)) n++;
         return n;
     }
 
@@ -71,7 +73,11 @@ public final class SettlementPlacer {
     }
 
     private static BlockSink at(BlockSink w, SettlementIndex.Placed pl) {
-        return pl.shiftX() == 0 ? w : new Shifted(w, pl.shiftX());
+        return at(w, pl.shiftX());
+    }
+
+    static BlockSink at(BlockSink w, int shift) {
+        return shift == 0 ? w : new Shifted(w, shift);
     }
 
     /** The world seen from a plan's own frame. */
