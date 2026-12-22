@@ -72,15 +72,21 @@ final class BrookLand {
         return t;
     }
 
-    Country.Sheet sheet(int x0, int z0) {
+    /** The ground of single columns as {@link #at} gives it. */
+    interface Columns {
+        int[] at(int x, int z);
+    }
+
+    /** The same land in the coarse cells that fields and farms are laid out by. */
+    static Country.Sheet sheet(Columns land, int x0, int z0) {
         Country.Sheet s = new Country.Sheet();
         int n = Country.K, c = Country.C;
         for (int j = 0; j < n; j++)
             for (int i = 0; i < n; i++) {
                 int x = x0 + i * c + c / 2, z = z0 + j * c + c / 2, wet = 0;
-                for (int k = 0; k < 4; k++) if (at(x + (k % 2 == 0 ? -2 : 2), z + (k < 2 ? -2 : 2))[1] != Terrain.DRY) wet++;
-                s.g[j * n + i] = at(x, z)[0];
-                s.steep[j * n + i] = (float) (Math.hypot(at(x + 8, z)[0] - at(x - 8, z)[0], at(x, z + 8)[0] - at(x, z - 8)[0]) / 16);
+                for (int k = 0; k < 4; k++) if (land.at(x + (k % 2 == 0 ? -2 : 2), z + (k < 2 ? -2 : 2))[1] != Terrain.DRY) wet++;
+                s.g[j * n + i] = land.at(x, z)[0];
+                s.steep[j * n + i] = (float) (Math.hypot(land.at(x + 8, z)[0] - land.at(x - 8, z)[0], land.at(x, z + 8)[0] - land.at(x, z - 8)[0]) / 16);
                 s.water[j * n + i] = wet > 1 ? Country.RIVER : Country.DRY;
             }
         return s;

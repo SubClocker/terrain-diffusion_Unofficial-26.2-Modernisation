@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -13,17 +14,20 @@ import java.util.List;
  * neighbours.
  *
  * <p>A footbridge is built where it is worth it: between two streets, squares or paths with houses near them, each reached
- * from its end over a few blocks of free ground, where the way round on foot is at least {@link #WORTH} blocks longer. So two
- * of them never stand close together on one stream, for the first one makes the way round short; along a street that follows a
- * brook they come about every {@link #WORTH} / 2 blocks, which is every two or three houses. By a mill, a wash-house, a church or a tavern, and
+ * from its end over a few blocks of free ground, where the way round on foot is at least {@link #WORTH} blocks longer. So along
+ * a street that follows a brook they come every {@link #FAR} blocks at the closest, which is every two or three houses; nearer
+ * together only where one is the only way to a house. By a mill, a wash-house, a church or a tavern, and
  * where a lane ends at the water, less of a detour is enough. This density is a choice of the mod.
  *
  * <p>The footbridges come with the houses, entry by entry of the history, at most one with each, and follow from what stood
  * there before; drawing waits until the plan is back at its present ({@link #draw}).
  */
 final class Crossings {
-    /** How many blocks a footbridge must save; how far the way round is followed; the widest stream; the longest paths to both its ends together; the least ground between two bridges. */
-    static final int WORTH = 48, ROUND = 150, WIDEST = 10, PATHS = 40, APART = 12;
+    /**
+     * How many blocks a footbridge must save; how far the way round is followed; the widest stream; the longest paths to both its
+     * ends together; the least ground between two bridges where one of them is the only way to a house, and else.
+     */
+    static final int WORTH = 40, ROUND = 150, WIDEST = 10, PATHS = 40, APART = 10, FAR = 22;
     /** Owner of the columns of the first path; streets have small numbers, houses large ones. */
     static final int OWNER = 900;
 
@@ -51,8 +55,13 @@ final class Crossings {
         paths.removeIf(q -> q.age > entries);
     }
 
-    /** Draws what is there now. */
+    /** Draws what is there now, and keeps the paths and the places where they leave the streets free of furniture. */
     void draw() {
+        for (Path q : paths)
+            for (int i = 0; i < q.x.length; i++) {
+                int r = i < 2 || i > q.x.length - 3 ? 1 : 0, x = (int) Math.floor(q.x[i]), z = (int) Math.floor(q.z[i]);
+                for (int b = -r; b <= r; b++) for (int a = -r; a <= r; a++) if (g.l.walkable(x + a, z + b)) g.l.take(x + a, z + b);
+            }
         for (Footbridges b : built) {
             b.build(g.l.o);
             g.p.bridges.add("footbridge " + b);
@@ -154,7 +163,7 @@ final class Crossings {
             int c0 = label(s, s.from() - 1), c1 = label(s, s.to() + 1);
             if (c0 == 0 && c1 == 0 || Math.min(c0, c1) < 0 || c0 + c1 > 10 * PATHS + 80) continue;
             Footbridges f = Footbridges.fit(g.t, s, Footbridges.Kind.PLANKS, rough);
-            if (f == null || !stands(f) || beside(s)) continue;
+            if (f == null || !stands(f) || beside(s, APART)) continue;
             int e0 = end(f, 0), e1 = end(f, 1);
             if (e0 < 0 || e1 < 0) continue;
             double cost = (far[e0] + far[e1]) / 10.0 - 2;
@@ -171,7 +180,9 @@ final class Crossings {
             if (twin) continue;
             asked++;
             if (houses(c.a) == 0 || houses(c.b) == 0) continue;
-            double saves = Math.min(ROUND, round(c.a, c.b)) - c.cost, need = WORTH - use(c.a) - use(c.b);
+            int round = round(c.a, c.b);
+            if (round <= ROUND && beside(c.at, FAR)) continue;
+            double saves = Math.min(ROUND, round) - c.cost, need = WORTH - use(c.a) - use(c.b);
             if (saves < need) continue;
             best.add(new Chance(c.at, c.a, c.b, c.cost, 0.4 * saves + use(c.a) + use(c.b) - 1.6 * c.cost));
         }
@@ -194,21 +205,25 @@ final class Crossings {
         return best;
     }
 
-    /** The column at one end of a footbridge from which the path is shortest; -1 where one of them cannot be walked on. */
+    /**
+     * The column at one end of a footbridge from which the path is shortest; -1 where one of them cannot be walked on. It lies one
+     * further out than the end, so that nobody has to turn beside the post of a rail, unless the end is on a street already.
+     */
     private int end(Footbridges f, int e) {
-        int best = -1;
+        int best = -1, on = index(f.at, f.head(e), 0);
+        boolean there = on >= 0 && street(g.l.kind[on]);
         for (int r = 0; r < f.at.clear(); r++) {
-            int i = index(f.at, f.head(e), r);
-            if (i < 0 || far[i] == 0) return -1;
+            int h = index(f.at, f.head(e), r), i = there ? h : index(f.at, f.head(e) + (e == 0 ? -1 : 1), r);
+            if (h < 0 || far[h] == 0 || i < 0 || far[i] == 0) return -1;
             if (best < 0 || far[i] < far[best]) best = i;
         }
         return best;
     }
 
     /** Whether another bridge stands so near that two of them would look like a mistake. */
-    private boolean beside(Footbridges.Site s) {
-        for (int a = s.from() - APART; a <= s.to() + APART; a++)
-            for (int b = s.cross() - APART; b <= s.cross() + s.clear() + APART; b++) {
+    private boolean beside(Footbridges.Site s, int apart) {
+        for (int a = s.from() - apart; a <= s.to() + apart; a++)
+            for (int b = s.cross() - apart; b <= s.cross() + s.clear() + apart; b++) {
                 int x = s.alongX() ? a : b, z = s.alongX() ? b : a;
                 if (g.t.in(x, z) && g.l.kind[g.t.i(x, z)] == Layout.BRIDGE) return true;
             }
@@ -234,8 +249,9 @@ final class Crossings {
         return g.t.wy[i] == Terrain.DRY && !g.l.taken[i] && !g.l.reserved[i] && (g.l.kind[i] == Layout.NONE || g.l.kind[i] == Layout.YARD);
     }
 
+    /** What a path may start from; not a quay, which lies at its own level behind a wall. */
     private static boolean street(byte k) {
-        return k == Layout.STREET || k == Layout.SQUARE || k == Layout.KERB || k == Layout.QUAY;
+        return k == Layout.STREET || k == Layout.SQUARE || k == Layout.KERB;
     }
 
     /** Spreads from all streets near a stream over free ground; a yard gives up a strip where there is no other way. */
@@ -377,12 +393,27 @@ final class Crossings {
                 f.claim(l);
                 built.add(f);
                 record(p0, f, p1);
-                for (Way w : g.ways)
-                    if (w.rank > 0 && !w.joined) for (int r : new int[]{root(e0), root(e1)}) if (Math.hypot(w.r.x[w.r.n - 1] - t.x0 - r % t.w, w.r.z[w.r.n - 1] - t.z0 - r / t.w) < 5) w.joined = true;
+                joins(p0);
+                joins(p1);
                 return true;
             }
         }
         return false;
+    }
+
+    /** The street it leaves knows of it: nothing is put before it, and a lane that ended there goes on now. */
+    private void joins(Line p) {
+        int n = p.x.length - 1;
+        double x = p.x[n], z = p.z[n];
+        for (Way w : g.ways) {
+            Route r = w.r;
+            int j = 0;
+            for (int i = 1; i < r.n; i++) if (Math.hypot(r.x[i] - x, r.z[i] - z) < Math.hypot(r.x[j] - x, r.z[j] - z)) j = i;
+            if (Math.hypot(r.x[j] - x, r.z[j] - z) > r.halfAt(j) + 1.5) continue;
+            double side = Math.sin(Math.atan2(p.z[0] - r.z[j], p.x[0] - r.x[j]) - r.heading(j));
+            w.mouths.add(new double[]{r.s[j], side > 0 ? 1 : -1, g.l.now});
+            if (w.rank > 0 && r.length() - r.s[j] < 5) w.joined = true;
+        }
     }
 
     /** Yards give up the ground under it. */
@@ -403,7 +434,12 @@ final class Crossings {
         Terrain t = g.t;
         int W = t.w;
         IntArrayList c = new IntArrayList();
+        IntOpenHashSet deck = new IntOpenHashSet();
+        f.all((x, z, foot) -> deck.add(t.i(x, z)) || true);
+        int head = t.i(f.headX(e, 0), f.headZ(e, 0));
+        if (head != i && !street(g.l.kind[head])) c.add(head);
         for (int j = i; ; j = from[j]) {
+            if (deck.contains(j) || j == head && c.size() > 1) return null;   // back beside the deck
             c.add(j);
             if (from[j] == j) break;
         }
@@ -415,11 +451,12 @@ final class Crossings {
         }
         // it begins in the middle of the deck
         double mid = f.at.cross() + f.at.clear() / 2.0;
-        if (f.at.alongX()) z[0] = mid;
-        else x[0] = mid;
+        for (int q = 0; q < Math.min(2, n - 1); q++)
+            if (f.at.alongX()) z[q] = mid;
+            else x[q] = mid;
         for (int round = 0; round < 3; round++) {
             double[] sx = x.clone(), sz = z.clone();
-            for (int q = 1; q < n - 1; q++) {
+            for (int q = 2; q < n - 1; q++) {
                 double ax = (sx[q - 1] + 2 * sx[q] + sx[q + 1]) / 4, az = (sz[q - 1] + 2 * sz[q] + sz[q + 1]) / 4;
                 int j = t.near((int) Math.floor(ax), (int) Math.floor(az));
                 if (!open(j) && !street(g.l.kind[j])) continue;

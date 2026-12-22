@@ -146,6 +146,11 @@ final class Footbridges {
         return t.ground(x(c, r), z(c, r));
     }
 
+    /** The ground, or the water's face where a side of the bridge hangs over it: nothing but posts of the deck goes into the water. */
+    private int base(int c, int r) {
+        return wet(c, r) ? at.wl : ground(c, r);
+    }
+
     private boolean wet(int c, int r) {
         return t.wet(x(c, r), z(c, r));
     }
@@ -303,6 +308,8 @@ final class Footbridges {
             for (int j = 0; j < n; j++) if (m[j] != none) lv[i] = Math.max(lv[i], m[j] - Math.abs(i - j));
         }
         if (kind == Kind.ROPE) sag();
+        // stones that rise out of the water would have to stand side by side
+        if (kind == Kind.STONES) for (int c = at.from; c <= at.to; c++) if (level(c) > w) return false;
         head0 = end(-1);
         head1 = end(1);
         return head0 != Integer.MIN_VALUE && head1 != Integer.MIN_VALUE && at.to + at.from <= 2 * head1 && head1 - head0 <= at.span() + 13;
@@ -452,7 +459,7 @@ final class Footbridges {
     /** What carries an end of the deck on the bank, from two blocks down in the ground to just under it. */
     private void sill(int c, int r, int under) {
         o.stage = FOOT;
-        for (int y = Math.min(under - 1, ground(c, r) - 1); y < under; y++) set(c, y, r, rubble(c, y, r));
+        for (int y = wet(c, r) ? at.wl : Math.min(under - 1, ground(c, r) - 1); y < under; y++) set(c, y, r, rubble(c, y, r));
     }
 
     /** A post from the bed or the ground to just under {@code top}. */
@@ -500,7 +507,7 @@ final class Footbridges {
         for (int r : new int[]{-1, at.clear}) {
             if (r < 0 ? lo == 0 : hi == 0) continue;
             for (int c = a; c <= b; c++) {
-                int g = ground(c, r);
+                int g = base(c, r);
                 boolean end = c == a || c == b;
                 // the posts are nailed to the side of the log, those at the ends stand on the bank
                 if (end) for (int q = g; q <= y; q++) set(c, q, r, fence());
@@ -537,7 +544,7 @@ final class Footbridges {
     private void rail(int r, int a, int b) {
         boolean stout = kind != Kind.PLANKS && at.span() > 5;
         for (int c = a; c <= b; c++) {
-            int foot = above(level(c)), g = ground(c, r);
+            int foot = above(level(c)), g = base(c, r);
             o.stage = RAIL;
             if (c == a || c == b) {
                 BlockState s = stout ? post() : fence();
@@ -571,11 +578,11 @@ final class Footbridges {
         int side = lo > 0 ? -1 : at.clear;
         for (int c = head0 + 1; c < head1; c++) {
             int lev = level(c), y = (lev & 1) == 0 ? (lev >> 1) - 1 : lev >> 1;
-            boolean way = at.width >= 3 && (c == c0 || c == c1), bent = Math.floorMod(c - c0, 3) == 2 && !way;
+            boolean way = at.width >= 3 && (c == c0 || c == c1), bent = Math.floorMod(c - c0, 3) == 2 && !way && (at.span() > 2 || c < at.from || c > at.to);
             for (int r = 0; r < at.clear; r++) {
                 o.stage = DECK;
                 boards(c, r, lev);
-                if (bent && (r == 0 || r == at.clear - 1) || c == head0 + 1 || c == head1 - 1) {
+                if (bent && (r == 0 || r == at.clear - 1) || (c == head0 + 1 || c == head1 - 1) && !wet(c, r)) {
                     if (y > ground(c, r)) stake(c, r, y);
                 }
             }
@@ -629,8 +636,9 @@ final class Footbridges {
                 boolean face = r == -lo || r == at.clear - 1 + hi, walk = r >= 0 && r < at.clear;
                 int g = ground(c, r);
                 o.stage = FILL;
-                int from = over ? (int) Math.ceil(under - 0.55) : Math.min(foot - 1, g - 1);
+                int from = over ? (int) Math.ceil(under - 0.55) : wet(c, r) ? at.wl : Math.min(foot - 1, g - 1);
                 if (over && at.width >= 3 && (c == c0 || c == c1)) from = Math.max(from, at.wl + 1);
+                if (!odd) from = Math.min(from, foot - 1);   // never a hole in the deck
                 for (int y = Math.max(from, over ? at.wl : Integer.MIN_VALUE); y < foot; y++) {
                     boolean ring = over && y == Math.max(from, at.wl) && c != c0 && c != c1 && y < foot - 1;
                     set(c, y, r, ring ? stone(Stonework.Use.DRESSED, Stonework.Form.STAIRS, c, y, r).setValue(StairBlock.HALF, Half.TOP).setValue(StairBlock.FACING, c < m ? ahead().getOpposite() : ahead())
@@ -656,15 +664,12 @@ final class Footbridges {
         steps(true, at.from, at.to);
         for (int c = at.from; c <= at.to; c++)
             for (int r = 0; r < at.clear; r++) {
-                int lev = Math.max(2 * at.wl, level(c)), top = lev >> 1;
-                boolean high = ((c - at.from) & 1) == (r & 1) || lev > 2 * at.wl;
+                boolean high = ((c - at.from) & 1) == (r & 1);
                 if (!wet(c, r)) continue;
                 o.stage = FOOT;
                 for (int y = ground(c, r) - 1; y < at.wl - 1; y++) set(c, y, r, rubble(c, y, r));
-                if (high) {
-                    for (int y = at.wl - 1; y < top; y++) set(c, y, r, stone(Stonework.Use.RUBBLE, Stonework.Form.FULL, c, y, r));
-                    if ((lev & 1) != 0) set(c, top, r, stone(Stonework.Use.RUBBLE, Stonework.Form.SLAB, c, top, r));
-                } else if (r == 0) set(c, at.wl - 1, r, stone(Stonework.Use.RUBBLE, Stonework.Form.SLAB, c, at.wl - 1, r));
+                if (high) set(c, at.wl - 1, r, stone(Stonework.Use.RUBBLE, Stonework.Form.FULL, c, at.wl - 1, r));
+                else if (r == 0) set(c, at.wl - 1, r, stone(Stonework.Use.RUBBLE, Stonework.Form.SLAB, c, at.wl - 1, r));
             }
     }
 
