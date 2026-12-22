@@ -149,7 +149,8 @@ metre of water each wave stirs up sand, in clouds that drift and thin out again;
 - **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
   the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
   leaves is wet: dark and shining, until the film has drained or the next wave comes. The water lies on the blocks themselves,
-  on their tops and on the sides of the steps it gets over; a step too high for it ends it.
+  on their tops and on the sides of the steps it gets over: at each step it waits until it stands high enough, then runs on; a
+  step too high for it ends it. As far as a middling wave comes the sand stays wet from one wave to the next.
 - **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
   here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
   torn off flies up as spray, up to 2.6 times the wave's height. Foam lies along the whole foot, and each wave stirs it up

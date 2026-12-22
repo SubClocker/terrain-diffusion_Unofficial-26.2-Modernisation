@@ -846,7 +846,7 @@ public final class SurfMesh {
     }
 
     /** How far the water is up the sand on each path of a sheet, how far it was, how thick, how white and how high its wave was. */
-    private float[] up = new float[64], wet = up.clone(), thick0 = up.clone(), white0 = up.clone(), high = up.clone(), run0 = up.clone(), climbs = up.clone();
+    private float[] up = new float[64], wet = up.clone(), thick0 = up.clone(), white0 = up.clone(), high = up.clone(), run0 = up.clone(), climbs = up.clone(), step = up.clone();
 
     /** Works them out; returns the furthest wet place. */
     private double runUp(List<SurfField.Ray> rays, int a, int rows, List<SurfTrain.Wave> past, Front[] ps, double t) {
@@ -858,6 +858,7 @@ public final class SurfMesh {
             high = new float[rows * 2];
             run0 = new float[rows * 2];
             climbs = new float[rows * 2];
+            step = new float[rows * 2];
         }
         double g = field.sea.g(), l0 = g * field.sea.tp() * field.sea.tp() / (2 * Math.PI);
         for (int row = 0; row < rows; row++) {
@@ -882,8 +883,7 @@ public final class SurfMesh {
                 double age = t - past.get(i).time - ps[i].late[j] - home;
                 if (age < 0) continue;
                 double h0 = Math.max(0.02, ps[i].h0[j]), b = r.beach;
-                // Stockdon et al. (2006): run-up of the higher waves, scaled to this one's height
-                double run = 1.1 * (0.35 * b * Math.sqrt(h0 * l0) + 0.5 * Math.sqrt(h0 * l0 * (0.563 * b * b + 0.004)));
+                double run = height(h0, b, l0);
                 // the front runs up in tongues, others with every wave (the small ones the shader draws)
                 run *= 1 + 0.26 * SurfField.noise(r.along / 6.5 + past.get(i).id * 2.71, past.get(i).id * 1.37, 31);
                 run = Math.min(run, 1.4 * h0 + 0.1) * on;
@@ -900,9 +900,15 @@ public final class SurfMesh {
                     edge = age < top ? 1 : Math.max(0.25, 1 - (age - top) / 4);
                 }
             }
+            if (!r.cliff && past.size() > 0) {
+                // the sand does not dry between two waves: it stays wet as far as a middling one comes
+                double h0 = Math.max(0.02, 0.6 * field.sea.hs() * r.edge);
+                film = Math.max(film, Math.min(height(h0, r.beach, l0) * (1 + 0.26 * SurfField.noise(r.along / 9.5, 4.7, 34)), 1.4 * h0 + 0.1) * on / r.beach);
+            }
             double land = Math.max(0, Math.min(r.land, LAND - 3));
-            up[row] = (float) Math.min(reach, land);
-            wet[row] = (float) (r.cliff ? film : Math.min(film, land));
+            step[row] = (float) (0.35f + Math.min(Math.max(reach, film), land) * r.beach * 1.2);
+            up[row] = (float) (r.cliff ? Math.min(reach, land) : overSteps(r, Math.min(reach, land)));
+            wet[row] = (float) (r.cliff ? film : overSteps(r, Math.min(film, land)));
             thick0[row] = (float) thick;
             white0[row] = (float) (edge * on);
             high[row] = (float) h1;
@@ -911,7 +917,7 @@ public final class SurfMesh {
         }
         // one line from path to path, whichever wave was the last on each
         double most = 0;
-        for (float[] f : new float[][]{up, wet, thick0, white0, high, run0, climbs}) {
+        for (float[] f : new float[][]{up, wet, thick0, white0, high, run0, climbs, step}) {
             for (int pass = 0; pass < 2; pass++) {
                 float before = f[0];
                 for (int i = 0; i < rows; i++) {
@@ -925,6 +931,29 @@ public final class SurfMesh {
         return most;
     }
 
+    /** How high a wave of height h0 runs up a beach of slope b (blocks): Stockdon et al. (2006), for the higher waves, scaled to this one's height. */
+    private static double height(double h0, double b, double l0) {
+        return 1.1 * (0.35 * b * Math.sqrt(h0 * l0) + 0.5 * Math.sqrt(h0 * l0 * (0.563 * b * b + 0.004)));
+    }
+
+    /**
+     * How far water comes that would run up {@code reach} blocks of an even slope, where the ground goes up in steps: at each it
+     * waits until it stands high enough, then it runs on over the block's top and catches up.
+     */
+    private static double overSteps(SurfField.Ray r, double reach) {
+        double held = 0, from = 0;
+        for (int k = 0; k < reach; k++) {
+            double need = (r.ground[Math.min(r.n - 1, r.shore + k)] - 0.40) / (1.2 * Math.max(r.beach, 1e-3));
+            if (need > held) {
+                if (need >= reach) return Math.min(reach, k + 0.1);
+                held = need;
+                from = k;
+            }
+            if (k - from > 3 * (reach - held)) return from + 3 * (reach - held);
+        }
+        return Math.min(reach, held > 0 ? from + 3 * (reach - held) : reach);
+    }
+
     /**
      * The water on the sand: the front's run up and back, the film it leaves. Only what the path knows of it, the ground's
      * steps left out: {@link #gather} and {@link #film} lay it onto the blocks. In NX the way from the shore line, in NY how
@@ -936,7 +965,7 @@ public final class SurfMesh {
             return;
         }
         double reach = up[row], film = wet[row], end = film;
-        float climb = (float) (0.35f + reach * r.beach * 1.2);
+        float climb = step[row];
         for (int k = -1; k <= land; k++) {
             // (from a little before the shore line, for the blocks that lie across it)
             double s = k < 0 ? -1.5 : Math.min(k, film + 1.5), sr = Math.max(0, Math.min(r.n - 1.001, r.shore + s));
