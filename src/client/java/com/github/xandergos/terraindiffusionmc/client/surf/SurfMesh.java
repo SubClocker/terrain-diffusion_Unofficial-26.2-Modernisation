@@ -291,6 +291,14 @@ public final class SurfMesh {
                     if (foam && h > 0.04f) {
                         white = roller(p, f.plunge[j], q);
                         air = (float) smooth01((p - 0.6) / 1.2);
+                        // the roller is a heap of tumbling lumps, not a ramp
+                        double rough = h * 0.17 * smooth01((p - 0.7) / 0.6) * smooth01((white - 0.55) / 0.4) * Math.min(1, 4 * fy[q]);
+                        if (rough > 0.01) {
+                            double lu = r.along / (0.35 + 0.65 * h), lq = 0.42 * q - 1.1 * t / Math.sqrt(0.3 + h);
+                            double n1 = SurfField.noise(lu * 1.1 + w.id * 5.7, lq, 21), n2 = SurfField.noise(lu * 2.7 + w.id * 3.1, 2.3 * lq + 7, 22);
+                            yq += (float) (rough * (0.35 + n1 + 0.55 * n2));
+                            sq = Math.max(back, Math.min(ahead, sq + rough * (0.9 * n2 + 0.5 * n1)));
+                        }
                     }
                     put(first, row, cols, col++, r, sq, yq, white, air, Math.min(4f, thick), 0.5f * Math.min(1f, h / 0.25f), q, past, ps, j, t, foam);
                 }
@@ -409,7 +417,7 @@ public final class SurfMesh {
 
     /** The water on the sand: the front's run up and back, the film it leaves. */
     private void swash(int first, int row, int cols, int col, SurfField.Ray r, List<SurfTrain.Wave> past, Front[] ps, int j, double t, double fade, boolean foam) {
-        double g = field.sea.g(), reach = 0, film = 0, thick0 = 0, edgeFoam = 0;
+        double g = field.sea.g(), reach = 0, film = 0, thick0 = 0, edgeFoam = 0, h1 = 0;
         double home = r.time[r.shore] + r.timeShift;
         double l0 = g * field.sea.tp() * field.sea.tp() / (2 * Math.PI);
         for (int i = 0; i < ps.length; i++) {
@@ -418,6 +426,9 @@ public final class SurfMesh {
             double h0 = Math.max(0.02, ps[i].h0[j]), b = r.beach;
             // Stockdon et al. (2006): run-up of the higher waves, scaled to this one's height
             double run = 1.1 * (0.35 * b * Math.sqrt(h0 * l0) + 0.5 * Math.sqrt(h0 * l0 * (0.563 * b * b + 0.004)));
+            // the front runs up in tongues, others with every wave
+            run *= 1 + 0.26 * SurfField.noise(r.along / 6.5 + past.get(i).id * 2.71, past.get(i).id * 1.37, 31)
+                    + 0.10 * SurfField.noise(r.along / 1.9 + past.get(i).id * 4.1, past.get(i).id * 0.77, 32);
             run = Math.min(run, 1.4 * h0 + 0.1) * fade;
             double u0 = Math.sqrt(2 * g * run), top = u0 / (g * b);   // time to the highest point
             double x = u0 * age - 0.5 * g * b * age * age;
@@ -426,6 +437,7 @@ public final class SurfMesh {
             film = Math.max(film, most);
             if (x > reach) {
                 reach = x;
+                h1 = h0;
                 thick0 = 0.28 * Math.min(1, h0) * Math.max(0, 1 - 0.45 * age / Math.max(top, 0.1));
                 edgeFoam = age < top ? 1 : Math.max(0.25, 1 - (age - top) / 4);
             }
@@ -448,7 +460,11 @@ public final class SurfMesh {
             } else {
                 y = ground + 0.012f + (float) (thick0 * Math.pow(d, 0.7));
                 double e = (reach - s) / 1.1;
-                if (e > -0.2 && s > 0) white = (float) (edgeFoam * Math.exp(-Math.max(0, e) * 0.55));
+                if (e > -0.2 && s > 0) {
+                    white = (float) (edgeFoam * Math.exp(-Math.max(0, e) * 0.55));
+                    // (the front carries a roll of foam)
+                    y += (float) (0.05 * edgeFoam * Math.min(1, h1) * Math.exp(-(e - 0.4) * (e - 0.4) * 5));
+                }
                 white = Math.max(white, (float) (0.38 * d));
             }
             if (!foam) white = 0;

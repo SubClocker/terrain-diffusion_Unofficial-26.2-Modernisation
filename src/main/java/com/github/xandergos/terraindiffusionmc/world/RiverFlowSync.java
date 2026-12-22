@@ -139,7 +139,7 @@ public final class RiverFlowSync {
         return remote;
     }
 
-    static float remoteStrength() {
+    public static float remoteStrength() {
         return strength;
     }
 

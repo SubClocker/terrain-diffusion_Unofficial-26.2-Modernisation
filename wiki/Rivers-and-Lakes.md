@@ -356,7 +356,8 @@ mobs, in main rivers, tributaries and small streams alike.
   4 when sprinting, twice what people do; so a river stands in the same relation to you as a real one to a swimmer.
 - **Wading** you hold your footing up to a depth times speed of about 0.5 to 0.9 m²/s, as people did in the flume tests of
   Abt et al. (1989; Jonkman and Penning-Rowsell 2008): knee-deep water carries you off at some 2 m/s, water to the chest at
-  under 1 m/s. Below that you only feel the tug.
+  under 1 m/s. Below that you keep your feet and your line: walking straight across, you are not carried down; walking
+  against the water you go slower, with it faster.
 - **Boats** drift with the water and can be rowed against all but rapids. **Items** are taken along by the drag on their
   size, **mobs** by theirs; a large animal stands where a small one is swept away.
 - `water.current_strength` in the config sets the strength (1 as described, 0 off, up to 2).
