@@ -555,11 +555,20 @@ abstract class PlanGrowth extends PlanReach {
         return n / (double) w.length;
     }
 
-    /** How far out something new is looked for: a plot beyond the outer houses, further when that failed. */
-    private double limit(int round) {
+    /** How far out something new is looked for: a plot beyond the outer houses, further when that failed; a town only as far as it needs ground. */
+    private double limit(int round, int k) {
         double[] w = outer();
-        return Math.max(34, w[(int) (0.93 * (w.length - 1))]) + 14 + 16 * round;
+        double loose = Math.max(34, w[(int) (0.93 * (w.length - 1))]) + 14, town = suburb ? 0 : town(k);
+        return loose + town * (Math.min(loose, 1.06 * compact(k + 3) + 8) - loose) + 16 * round;
     }
+
+    /** 0 for a village, 1 for a town, which fills the ground round its square with back lanes and yards before it goes on along the roads. */
+    private double town(int k) {
+        return closed ? Math.max(0, Math.min(1, (k - 20) / 10.0)) : 0;
+    }
+
+    /** One house in ten stands along the roads outside all the same. */
+    private boolean suburb;
 
     /** One more dwelling. */
     private boolean house(int k) {
@@ -577,6 +586,7 @@ abstract class PlanGrowth extends PlanReach {
             int[] h = dwelling(0.2, k);
             if (inRow(k, BuildingType.values()[h[0]], h[1], false)) return true;
         }
+        suburb = rand() < 0.1;
         for (int round = 0; round < 3; round++) {
             int most = 0;
             for (Spot o : seeds(BuildingType.HOUSE, k, round)) {
@@ -597,6 +607,7 @@ abstract class PlanGrowth extends PlanReach {
 
     /** A public building, workshop or farm building. */
     private boolean special(BuildingType b, int k) {
+        suburb = false;
         switch (b) {
             case BOAT_SHED -> {
                 return harbour != null && boatShed();
@@ -683,7 +694,7 @@ abstract class PlanGrowth extends PlanReach {
                         if (room < 6) continue;
                         int i = w.r.nearestArc(at);
                         double here = here(w.r.x[i], w.r.z[i], k);
-                        if (quay ? !standing(w, Math.max(0, Math.min(w.r.n - 1, i + (e == 0 ? -7 : 7)))) : !tight(here, k) || w.rank == 1 && here > 0.3) continue;
+                        if (quay ? !standing(w, Math.max(0, Math.min(w.r.n - 1, i + (e == 0 ? -7 : 7)))) : !tight(here, k) || w.rank == 1 && here > 0.4 || town(k) > 0 && here * span(Math.max(8, k)) > 0.7 * compact(k + 3)) continue;
                         ends.add(new End((quay ? 0.7 : w.rank == 1 ? 1.4 : 1) * here + 0.12 * rand(), w, side, e == 0 ? -1 : 1, i, f));
                     }
                 }
@@ -740,7 +751,7 @@ abstract class PlanGrowth extends PlanReach {
             dead++;
             if (!w.blind && w.tries < 6 && w.age < l.now - 1) open.add(w);
         }
-        if (dead <= 0.3 * lanes) return;
+        if (dead <= (0.3 - 0.1 * town(k)) * lanes) return;
         open.sort(Comparator.comparingInt((Way w) -> w.tries).thenComparingInt(w -> w.age));
         for (int q = 0; q < Math.min(3, open.size()); q++) {
             Way w = open.get(q);
@@ -798,10 +809,13 @@ abstract class PlanGrowth extends PlanReach {
         };
     }
 
+    /** What the way counts in a town, against company, view and level ground. */
+    private static final double TOWN = 12;
+
     /** Draws places, along the streets and on open ground, the best first. */
     private List<Spot> seeds(BuildingType b, int k, int round) {
         List<Spot> out = new ArrayList<>();
-        double limit = limit(round);
+        double limit = limit(round, k), town = suburb || b.farm() || b.siting == BuildingType.Siting.EDGE || b.siting == BuildingType.Siting.EDGE_WOODLAND || b.siting == BuildingType.Siting.HIGH_EDGE ? 0 : town(k), all0 = compact(k + 3);
         double open = !b.dwelling() || p.form == Form.PLANNED ? 0 : switch (p.form) {
             case STREET -> 0.06;
             case GREEN -> 0.15;
@@ -837,7 +851,8 @@ abstract class PlanGrowth extends PlanReach {
                 double to = toStreet(x, z);
                 if (to < (closed ? 26 : 21) || to > 58) continue;   // nearer it would stand in somebody's garden
                 double v = interest(b, x, z, 0.55 - (to - 24) / 45, k, false);
-                if (v > 0) out.add(new Spot(v, null, 0, 0, x, z));
+                // a new lane costs work, a third of a block's walk for every block of it
+                if (v > 0) out.add(new Spot(v + town * (TOWN * (1 - (way(x, z) + 0.33 * to) * (0.92 + 0.16 * rand()) / all0) - v), null, 0, 0, x, z));
                 continue;
             }
             double off = a.r.halfAt(i) + 8, x = a.r.x[i] - Math.sin(h) * side * off, z = a.r.z[i] + Math.cos(h) * side * off, go = way(x, z);
@@ -848,7 +863,7 @@ abstract class PlanGrowth extends PlanReach {
                 v += 0.9 * (1.1 - here(x, z, k));
                 break;
             }
-            if (v > 0) out.add(new Spot(v, a, i, side, x, z));
+            if (v > 0) out.add(new Spot(v + town * (0.25 * v + TOWN * (1 - go * (0.92 + 0.16 * rand()) / all0) - v), a, i, side, x, z));
         }
         out.sort(Comparator.comparingDouble(o -> -o.score));
         return out;
@@ -974,6 +989,11 @@ abstract class PlanGrowth extends PlanReach {
             boolean end = w.street() && !w.joined && i >= w.r.n - 4 && w.link == null;
             if (end) i = w.r.n - 1;
             if (!end && (i < 4 || i > w.r.n - 5 || w.r.spanAt(i) != null || w.link != null && w.r.s[i] < 14)) continue;
+            // where a lane comes in from the other side already, straight across from it
+            if (!end) for (double[] m : w.mouths) if (Math.abs(m[0] - w.r.s[i]) < 8 && m[1] * (Math.sin(Math.atan2(z - w.r.z[i], x - w.r.x[i]) - w.r.heading(i)) > 0 ? 1 : -1) < 0) {
+                i = w.r.nearestArc(m[0]);
+                break;
+            }
             seen.add(new double[]{w.r.x[i], w.r.z[i]});
             double h = w.r.heading(i);
             if (!end) h += Math.sin(Math.atan2(z - w.r.z[i], x - w.r.x[i]) - h) > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -987,7 +1007,10 @@ abstract class PlanGrowth extends PlanReach {
     private Way branch(Way w, int i, double x, double z, double arrive, boolean end, double h) {
         double sx = w.r.x[i], sz = w.r.z[i], half = w.r.halfAt(i), at = w.r.s[i], side = Math.sin(h - w.r.heading(i)) > 0 ? 1 : -1;
         if (w.only != 0 && side != w.only) return null;
-        if (!end) for (double[] m : w.mouths) if (Math.abs(m[0] - at) < (m[1] == side ? 12 : 7)) return null;
+        if (!end) for (double[] m : w.mouths) {
+            double d = Math.abs(m[0] - at);
+            if (m[1] == side ? d < 12 : d < 7 && d > 1.2) return null;
+        }
         for (double k = half + 1.5; k < half + 7; k++)
             for (int e = -1; e <= 1; e++) if (!l.free((int) Math.floor(sx + Math.cos(h) * k - Math.sin(h) * e), (int) Math.floor(sz + Math.sin(h) * k + Math.cos(h) * e))) return null;
         Route f = find(laneParams(), sx, sz, h, x, z, arrive);
