@@ -359,6 +359,7 @@ public final class BiomeClassifier {
     public static TDBiome coarse(float elev, float slope, float relief, float tpi, float t, float tStdRaw, float p,
                                  float pCv, double mx, double mz) {
         Pixel x = COARSE.get();
+        x.wide = true;
         float[] c = x.coarseClimate, l = x.coarseLand;
         c[0] = t;
         c[1] = tStdRaw;
@@ -416,6 +417,8 @@ public final class BiomeClassifier {
     // ------------------------------------------------------------------
 
     static final class Pixel {
+        /** A place of the wide maps, classified on any thread: nothing here may ask the terrain model. */
+        boolean wide;
         float elev, slope, t, tStd, tMax, tMin, p, pCv, pth, dry;
         float tpiS, tpiL, relief, sea;
         float patch, detail;
@@ -888,6 +891,7 @@ public final class BiomeClassifier {
 
     /** A polynya, open water in the winter ice, only where the winter wind leaves a coast or an ice shelf. */
     private static float polynyaBias(Pixel x) {
+        if (x.wide && SeaIceField.testSource == null) return Float.NEGATIVE_INFINITY;
         float lee = PolynyaField.leeKm(x.mx, x.mz);
         return lee >= 30f ? Float.NEGATIVE_INFINITY : 0.25f - 0.02f * lee;   // common at the shore, rare 20 km out
     }

@@ -466,10 +466,13 @@ instead of its own fixed pattern. Their height and period grow with the wind, th
 it has blown (the Shore Protection Manual's growth curves), with a JONSWAP spectrum spread around the wind; a sea
 follows a slowly veering wind, but when the wind turns quickly or drops, the old sea runs on as swell and fades, while a
 new sea grows from the new direction. Rivers, ponds and coves get the short-fetch waves of their own size. Every wave
-moves at its real speed; ripples and cat's-paws follow the gusts; calm water stays glassy. The waves are a sum of
-randomly drawn wavelengths and directions with no common period, so the surface never tiles, however far you look.
+moves at its real speed; ripples and cat's-paws follow the gusts; calm water stays glassy. Every size of
+wave from 870 m down to 2 cm is there, each as high as measured spectra have it, from thousands of waves of random phase
+laid down so that no pattern ever comes back, near or far. The sun's light gathers into **caustics** on the bed under those
+same waves (Photon's own switch, *Water Caustics*), wide and soft in deep water, small and sharp in the shallows.
 Over shallow water (the depth of the real sea floor) they steepen and break (surf foam), whitecaps cover as much of the
-sea as measured at sea, and in gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
+sea as measured at sea (less where the waves are still young or short of fetch): the highest crests of a group spill, and
+the foam they leave tears into lace and threads behind them. In gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
 foam on or off).
 
 **Wind-driven rain, snow and leaves** *(fork)*: rain and snow fall at an angle with the wind and its gusts, in vanilla
