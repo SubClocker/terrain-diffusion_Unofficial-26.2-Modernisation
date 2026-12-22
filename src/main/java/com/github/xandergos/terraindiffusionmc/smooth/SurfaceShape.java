@@ -87,7 +87,9 @@ public final class SurfaceShape {
         int[] soil = new int[4], hard = new int[4];
         Full full = (a, b, c) -> (cells.at(a, b, c) & bits) != 0;
         blur(full, x, y, z, SOIL, SOIL_SLOPE, soil);
-        blur(full, x, y, z, ROCK, ROCK_SLOPE, hard);
+        if (rock > 0) {
+            blur(full, x, y, z, ROCK, ROCK_SLOPE, hard);
+        }
         int over = (bits & SmoothCells.LEAF) != 0 ? bits : bits | ROOF;
         finish(full, (a, b, c) -> (cells.at(a, b, c) & over) != 0, x, y, z, soil, hard, rock, solid, pinned, out);
         if (out[1] < SHORE && shore(cells, x, y, z)) {

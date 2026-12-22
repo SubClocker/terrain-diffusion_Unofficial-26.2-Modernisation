@@ -12,6 +12,9 @@ final class SmoothTop {
     final int[][] corner = new int[4][SurfaceShape.VALUES];
     /** The point asked for last, and where it lies on the unmoved top. */
     private float atX = Float.NaN, atZ, u, v;
+    /** The same of the point before. */
+    private float beforeX = Float.NaN, beforeZ, beforeU, beforeV, beforeLevel;
+    private boolean beforeCarried;
     /** The height there, and whether there is ground there at all, on this top or beside it. */
     private float level;
     private boolean carried;
@@ -33,7 +36,7 @@ final class SmoothTop {
         this.x = x;
         this.y = y;
         this.z = z;
-        atX = Float.NaN;
+        atX = beforeX = Float.NaN;
         moved = false;
         for (int i = 0; i < 4; i++) {
             int[] c = corner[i];
@@ -58,6 +61,28 @@ final class SmoothTop {
         if (x == atX && z == atZ) {
             return;
         }
+        // a card asks for its two ends in turn
+        float ox = atX, oz = atZ, ou = u, ov = v, ol = level;
+        boolean oc = carried;
+        if (x == beforeX && z == beforeZ) {
+            atX = x;
+            atZ = z;
+            u = beforeU;
+            v = beforeV;
+            level = beforeLevel;
+            carried = beforeCarried;
+        } else {
+            solve(x, z);
+        }
+        beforeX = ox;
+        beforeZ = oz;
+        beforeU = ou;
+        beforeV = ov;
+        beforeLevel = ol;
+        beforeCarried = oc;
+    }
+
+    private void solve(float x, float z) {
         atX = x;
         atZ = z;
         u = x;
@@ -70,10 +95,12 @@ final class SmoothTop {
         level = 1 + at(u, v, 1);
         carried = u > -EDGE && v > -EDGE && u < 1 + EDGE && v < 1 + EDGE && Math.abs(u + at(u, v, 0) - x) < 0.03f && Math.abs(v + at(u, v, 2) - z) < 0.03f;
         if (!carried) {
-            // on a steep slope the tops are narrow, and the sides between them are most of the ground
-            float h = Float.NaN;
+            // on a steep slope the tops are narrow, and the sides between them are most of the ground. First the side past which the point lies
+            float west = -u, east = u - 1, north = -v, south = v - 1;
+            int first = Math.max(west, east) >= Math.max(north, south) ? east > west ? 1 : 0 : south > north ? 3 : 2;
+            float h = beside(first, x, z);
             for (int side = 0; side < 4 && Float.isNaN(h); side++) {
-                h = beside(side, x, z);
+                h = side == first ? h : beside(side, x, z);
             }
             carried = !Float.isNaN(h);
             level = carried ? h : level;

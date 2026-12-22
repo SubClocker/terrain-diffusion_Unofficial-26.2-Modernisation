@@ -23,7 +23,11 @@ import java.util.Arrays;
  */
 final class SmoothSections implements SmoothCells {
     private static final ThreadLocal<SmoothSections> OF_THREAD = ThreadLocal.withInitial(SmoothSections::new);
-    private static final int CORNERS = 17;
+    private static final int CORNERS = 17, VALUES = SurfaceShape.VALUES;
+    /** How many corners outside the section are kept. */
+    private static final int BESIDE = 509;
+    /** Blocks to each side of the section that a corner next to it asks for, and all along a side. */
+    private static final int AROUND = 5, CELLS = 16 + 2 * AROUND;
 
     private final SurfaceSection surface = new SurfaceSection();
     @SuppressWarnings("unchecked")
@@ -40,6 +44,13 @@ final class SmoothSections implements SmoothCells {
     /** The light at corners, packed as the game does; -1 where it was not asked for yet. */
     private final int[] light = new int[CORNERS * CORNERS * CORNERS];
     private boolean lit;
+    /** What {@link #at} answered in and around the section, below 0 where it was not asked yet, and of which build. */
+    private final short[] cells = new short[CELLS * CELLS * CELLS];
+    private int cellsOf;
+    /** Corners outside the section that were asked for: of which build, where, whether on the surface, and their values. */
+    private final int[] besideOf = new int[BESIDE], beside = new int[BESIDE * VALUES];
+    private final long[] besideAt = new long[BESIDE];
+    private final boolean[] besideOn = new boolean[BESIDE];
     private final BlockPos.MutableBlockPos scratch = new BlockPos.MutableBlockPos();
 
     /** The surface of the section being built; null if this is no such view of the world, or if no ground there is anything but flat. */
@@ -129,6 +140,22 @@ final class SmoothSections implements SmoothCells {
 
     @Override
     public int at(int x, int y, int z) {
+        int rx = x - ox + AROUND, ry = y - oy + AROUND, rz = z - oz + AROUND;
+        if ((rx | ry | rz) < 0 || rx >= CELLS || ry >= CELLS || rz >= CELLS) {
+            return find(x, y, z);
+        }
+        if (cellsOf != build) {
+            cellsOf = build;
+            Arrays.fill(cells, (short) -1);
+        }
+        int i = (ry * CELLS + rz) * CELLS + rx;
+        if (cells[i] < 0) {
+            cells[i] = (short) find(x, y, z);
+        }
+        return cells[i];
+    }
+
+    private int find(int x, int y, int z) {
         BlockState s = state(x, y, z);
         return s == null ? 0 : SmoothRules.bits(s);
     }
@@ -144,12 +171,21 @@ final class SmoothSections implements SmoothCells {
             System.arraycopy(surface.data(), at, out, 0, SurfaceShape.VALUES);
             return true;
         }
-        // of plants that reach into this section from the ground of the next
-        if (!SurfaceShape.onSurface(this, x, y, z, SOLID)) {
-            return false;
+        // beside this section: of plants that reach in from the ground of the next, and of grass at the edge. The same ones are asked for again and again
+        int i = Math.floorMod((x * 31 + y) * 31 + z, BESIDE), at = i * VALUES;
+        long key = BlockPos.asLong(x, y, z);
+        if (besideOf[i] != build || besideAt[i] != key) {
+            besideOf[i] = build;
+            besideAt[i] = key;
+            besideOn[i] = SurfaceShape.onSurface(this, x, y, z, SOLID);
+            if (besideOn[i]) {
+                SurfaceShape.corner(this, x, y, z, SOLID, out);
+                System.arraycopy(out, 0, beside, at, VALUES);
+            }
+        } else if (besideOn[i]) {
+            System.arraycopy(beside, at, out, 0, VALUES);
         }
-        SurfaceShape.corner(this, x, y, z, SOLID, out);
-        return true;
+        return besideOn[i];
     }
 
     /** How high the snow is drawn at a corner on top of the ground: the mean of the blocks around it that have ground below. */
