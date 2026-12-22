@@ -298,7 +298,7 @@ final class ExplorerLayers {
             case "villages" -> {
                 classes(m, "Villages and roads", new String[][]{{"Town: 30 buildings or more", "#d9482b"}, {"Large village: 20 to 29", "#ef8a3c"},
                         {"Village: 8 to 19", "#f6c667"}, {"Hamlet: up to 7", "#f4ecd8"}});
-                m.put("note", "Thick lines: trunk roads. Thin lines: roads. Dotted: footpaths. Lines show the rough course; the road itself bends round the ground."
+                m.put("note", "Thick yellow lines: highways, thinner ones main roads. White: country roads. Dotted: footpaths. Lines show the rough course; the road itself bends round the ground."
                         + " Paler: possible, the land there is not made yet; it decides the exact spot, or that nothing stands there. Full colour: the spot is certain. With a dot: built since the game was started. Hatched: land not surveyed yet, what stands there is not known.");
             }
             case "slope" -> {

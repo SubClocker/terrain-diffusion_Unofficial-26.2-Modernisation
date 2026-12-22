@@ -2268,7 +2268,7 @@ final class ExplorerExport {
             }
             if (!in) continue;
             if (!(path && kmPx > 0.7 || road && kmPx > 1.6)) {
-                float w = (float) (u * Math.max(l.width / (kmPx * 1000 / ExplorerRaster.M_PER_NATIVE * sc), path ? 1.2 : road ? 1.5 : "main".equals(rank) ? 3.4 : 2.6));
+                float w = (float) (u * Math.max(l.width / (kmPx * 1000 / ExplorerRaster.M_PER_NATIVE * sc), path ? 1.2 : road ? 1.5 : "highway".equals(rank) ? 3.6 : 2.4));
                 if (path) dashed(p, pts, pass == 0 ? w + 2 * u : w + 0.5f * u, pass == 0 ? dark : 0xfffdf6e3, 2.2f * u, segs);
                 else polyline(p, pts, pass == 0 ? w + 1.8f * u : w, pass == 0 ? dark : road ? 0xfffdf6e3 : 0xffffdf8e, segs);
             }

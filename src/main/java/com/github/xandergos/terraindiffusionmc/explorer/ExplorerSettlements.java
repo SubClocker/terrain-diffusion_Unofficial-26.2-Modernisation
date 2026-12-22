@@ -299,12 +299,14 @@ final class ExplorerSettlements {
 
     private static List<RoadNetwork.Link> roads(List<SettlementIndex.Settlement> places) {
         List<RoadNetwork.Link> l = new ArrayList<>();
+        RoadNetwork.missed();
         for (SettlementIndex.Settlement s : places)
             for (RoadNetwork.Nb nb : RoadNetwork.neighbours(s)) {
                 if (nb.s().id() < s.id()) continue;
-                RoadNetwork.Link x = RoadNetwork.link(s, nb);
+                RoadNetwork.Link x = RoadNetwork.link(s, nb).link();
                 if (x != null) l.add(x);
             }
+        if (RoadNetwork.missed()) throw new IllegalStateException("The terrain models gave no land for the roads.");
         return l;
     }
 
@@ -341,9 +343,14 @@ final class ExplorerSettlements {
         return Long.toHexString(s.id());
     }
 
-    /** The rank of a road: path, road, trunk; "main" for any rank the network has above those. */
+    /** The rank of a road: highway (between towns), main, road (country road), path (footpath). */
     static String rank(RoadNetwork.Link l) {
-        return l.cls == RoadNetwork.PATH ? "path" : l.cls == RoadNetwork.ROAD ? "road" : l.cls == RoadNetwork.TRUNK ? "trunk" : "main";
+        return switch (l.cls) {
+            case RoadNetwork.PATH -> "path";
+            case RoadNetwork.ROAD -> "road";
+            case RoadNetwork.TRUNK -> "main";
+            default -> "highway";
+        };
     }
 
     /** A road of the main lines, which stays in wide views. */
@@ -417,8 +424,12 @@ final class ExplorerSettlements {
         return m;
     }
 
-    /** A road: {@code rank}, {@code width} and {@code length} in blocks, its ends' ids, its {@code line} x, z, x, z... */
-    static Map<String, Object> json(RoadNetwork.Link l) {
+    /**
+     * A road: {@code rank}, {@code width} and {@code length} in blocks, its ends' ids, its {@code line} x, z, x, z..., led to
+     * where its villages stand as far as that is known.
+     */
+    static Map<String, Object> json(RoadNetwork.Link listed) {
+        RoadNetwork.Link l = RoadNetwork.asKnown(listed);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("rank", rank(l));
         m.put("width", l.width);
@@ -662,7 +673,7 @@ final class ExplorerSettlements {
         int n = size(), around = around(), scale = WorldScaleManager.getCurrentScale();
         int[] rows = rows();
         int a0 = rows[0], a1 = rows[1], b0 = -around / 2, b1 = b0 + around - 1;
-        double pad = roads ? RoadNetwork.maxTrunk() : 0;
+        double pad = roads ? RoadNetwork.maxLen() : 0;
         if (box != null) {
             a0 = Math.max(a0, (int) Math.floor((box[0] * scale - pad) / n));
             a1 = Math.min(a1, (int) Math.floor((box[2] * scale + pad) / n));
@@ -680,7 +691,7 @@ final class ExplorerSettlements {
             Area q = area(w, a, wrap(b));
             for (SettlementIndex.Settlement s : look(q, a, wrap(b))) if (buildings(s) >= Math.max(1, min)) pl.add(s);
             List<RoadNetwork.Link> rd = q.roads;
-            if (roads && rd != null) for (RoadNetwork.Link l : rd) if (shown(l, min)) rl.add(l);
+            if (roads && rd != null) for (RoadNetwork.Link l : rd) if (shown(l, min)) rl.add(RoadNetwork.asKnown(l));
             // (the squares beside the picture are read for their roads only)
             if (box != null && ((a + 1.0) * n <= p0 || (double) a * n >= p1 || (b + 1.0) * n <= q0 || (double) b * n >= q1)) continue;
             all++;

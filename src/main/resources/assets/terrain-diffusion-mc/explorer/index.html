@@ -6244,8 +6244,8 @@ function drawVillages(g) {
   for (const off of offs) for (const sq of squares) if (sq.open) {
     const x = sx(sq.b * vil.size / state.scale + off), y = sy(sq.a * vil.size / state.scale);
     if (x > W || y > H || x + size < 0 || y + size < 0) continue;
-    g.save(); g.translate(x, y); g.globalAlpha = alpha * 0.4; g.fillStyle = vil.hatch; g.fillRect(0, 0, size, size); g.restore();
-    if (size > 130) {
+    g.save(); g.translate(x, y); g.globalAlpha = alpha * 0.55; g.fillStyle = vil.hatch; g.fillRect(0, 0, size, size); g.restore();
+    if (size > 300) {   // (in wider views the line at the bottom says it: the words would run into the names)
       const X = clamp(x + size / 2, Math.min(W, x + size) - size / 2, Math.max(0, x) + size / 2), Y = y + size * 0.3;   // (off the middle: a view opened on the player has him there)
       g.font = '600 12px Inter, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.lineWidth = 3; g.strokeStyle = 'rgba(16,12,6,0.85)'; g.strokeText('not surveyed yet', X, Y); g.fillStyle = '#fff6e4'; g.fillText('not surveyed yet', X, Y);
@@ -6259,7 +6259,7 @@ function drawVillages(g) {
     for (const r of vilPaths(sq)) {
       const major = r.rank !== 'path' && r.rank !== 'road';
       if (r.rank === 'path' && (km > 0.7 || min >= 8) || r.rank === 'road' && (km > 1.6 || min >= 20)) continue;
-      const w = Math.max(r.width * px, r.rank === 'main' ? 3.4 : major ? 2.6 : r.rank === 'road' ? 1.5 : 1.2);
+      const w = Math.max(r.width * px, r.rank === 'highway' ? 3.6 : major ? 2.4 : r.rank === 'road' ? 1.5 : 1.2);
       g.globalAlpha = alpha * (near ? 0.7 : 1);
       if (r.rank === 'path') {
         g.setLineDash([0.1 / px, 3.6 / px]);
@@ -6364,9 +6364,9 @@ function vilCard(d) {
   const shift = state.planet ? Math.round((state.cx * state.scale - d.x) / state.planet.period) * state.planet.period : 0;
   vil.card = d; feat.card = null;
   const el = $('feat-card'), kv = (a, b) => `<div class="fc-kv"><span>${a}</span><span>${b}</span></div>`, c = d.climate, built = d.state === 'built', sure = built || d.state === 'certain', none = d.state === 'empty';
-  const water = built && [d.coast ? 'the sea' : '', d.river ? 'a river' : ''].filter(Boolean).join(' and '), RANK = { main: 'Main road', trunk: 'Trunk road', road: 'Road', path: 'Footpath' };
+  const water = built && [d.coast ? 'the sea' : '', d.river ? 'a river' : ''].filter(Boolean).join(' and '), RANK = { highway: 'Highway', main: 'Main road', road: 'Country road', path: 'Footpath' };
   el.innerHTML = `<div class="fc-kind">${d.kind[0].toUpperCase() + d.kind.slice(1)}</div><div class="fc-name">${escapeHtml(vilName(d))}</div>` +
-    (none ? '<div class="hint">Nothing stands here: the ground is too steep, too wet or in the sea.</div>' : '') +
+    (none ? '<div class="hint">No village stands here: the ground is too steep, too wet or in the sea.' + (d.roads.length ? ' The roads still meet here.' : '') + '</div>' : '') +
     (none ? '' : kv('Buildings', built ? d.buildings : `about ${d.buildings}`) + (d.lives ? kv('Lives from', VIL_LIVES[d.lives] || d.lives) : '') + (d.site ? kv('Founded', VIL_SITE[d.site] || d.site) : '')) + kv(sure ? 'Position' : 'Position, roughly', `x ${d.x} · z ${d.z}`) + (none ? '' : kv('Across, with its fields', `${(2 * d.radius).toLocaleString('en-US')} blocks`)) +
     (c ? kv('Climate', `${c.mean_c} °C, ${c.coldest_c} to ${c.warmest_c} °C`) + kv('Rain a year', `${c.rain_mm.toLocaleString('en-US')} mm`) + (c.farmland ? kv('Farmland', c.farmland) : '') : '') + (water ? kv('Lies by', water) : '') +
     (d.roads.length ? `<div class="hint">Roads to</div><div class="vil-roads">${d.roads.map((r, k) => `<button class="small" data-r="${k}" title="${RANK[r.rank] || 'Road'}, about ${r.length.toLocaleString('en-US')} blocks: go there">${escapeHtml(vilName(r))} · ${fmtKm(r.length)} ${bearing(d.x, d.z, r.x, r.z)}</button>`).join('')}</div>` : kv('Roads', d.roads_open ? 'not worked out yet' : 'none')) +
