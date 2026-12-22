@@ -36,11 +36,10 @@ public final class RockFaces {
     private static final double STEEPEST = 80.0;
     /** Rock mass classes: cohesion (kPa) and friction angle (degrees). */
     private static final double[] MASSIVE = {900, 40}, STRONG = {450, 37}, FAIR = {140, 32}, WEAK = {45, 27}, CLAYEY = {25, 24};
-    /** The pile repeats its formations; the thin beds inside them only after this many cycles. */
-    private static final int CYCLES = 6;
+    /** The pile repeats its formations; how strong each is and the thin beds in it repeat only after this much rock (m). */
+    private static final double REPEAT = 3500.0;
     /** How unevenly a hillside's run is spent between hard and soft beds, on steep and on moderate hillsides. */
-    private static final double CX = Double.parseDouble(System.getProperty("td.hill.cx", "1"));
-    private static final double CONTRAST_STEEP = 1.5 * CX, CONTRAST_MODERATE = 2.0 * CX;
+    private static final double CONTRAST_STEEP = 1.7, CONTRAST_MODERATE = 2.2;
     /** Half width (m, standard deviation) of the window of rock over which the mean slope is kept. */
     private static final double KEEP = 60.0;
 
@@ -84,21 +83,31 @@ public final class RockFaces {
 
         Pile(Sequence seq, double[][] units, long salt) {
             this.seq = seq;
-            double period = 0;
-            for (double[] u : units) period += u[0];
-            int n = (int) Math.round(period * CYCLES);
+            double period = 0, mean = 0;
+            for (double[] u : units) {
+                period += u[0];
+                mean += u[0] * Math.log(limitGradient(u[1], u[2], Math.min(120, u[0])));
+            }
+            mean /= period;
+            int cycles = Math.max(3, (int) Math.ceil(REPEAT / period));
+            int n = (int) Math.round(period * cycles);
             double[] g = new double[n], plain = new double[n];
             double top = 0;
             int filled = 0;
-            for (int c = 0; c < CYCLES; c++) {
+            for (int c = 0; c < cycles; c++) {
                 for (int k = 0; k < units.length; k++) {
                     double[] u = units[k];
                     int a = filled, b = Math.min(n, (int) Math.round(top + u[0]));
-                    if (c == CYCLES - 1 && k == units.length - 1) b = n;
+                    if (c == cycles - 1 && k == units.length - 1) b = n;
                     double tan = limitGradient(u[1], u[2], Math.min(120, u[0]));
+                    // no two beds of a kind are alike: most are middling, some make the cliffs and slopes one sees; a
+                    // thin one is easily covered or cut through, a thick one hardly
+                    double least = 0.1 + 0.65 * Math.min(1, u[0] / 120), odd = Geology.u01(Geology.hash(salt, c, k, units.length, 7002));
+                    tan = Math.exp(mean + (least + (1 - least) * odd * Math.sqrt(odd)) * (Math.log(tan) - mean));
                     for (int i = a; i < b; i++) plain[i] = g[i] = 1 / tan;
-                    // thin beds of the other kind: hard ones 4 to 10 m thick every 18 to 55 m of shale make its ledges,
-                    // soft ones 2 to 5 m thick every 15 to 45 m of hard rock the recesses in its cliffs
+                    // thin beds of the other kind, a few of them strong: hard ones 4 to 10 m thick every 18 to 55 m of
+                    // shale make its ledges, soft ones 2 to 5 m thick every 15 to 110 m of hard rock the recesses in
+                    // its cliffs
                     boolean weak = tan < 1.6;
                     if (u[1] <= 0) {
                         filled = b;
@@ -109,13 +118,14 @@ public final class RockFaces {
                     int i = a;
                     while (true) {
                         h = Geology.mix(h + 1);
-                        i += weak ? 18 + (int) (37 * Geology.u01(h)) : 15 + (int) (30 * Geology.u01(h));
+                        double far = Geology.u01(h);
+                        i += weak ? 18 + (int) (37 * far) : 15 + (int) (95 * far * far);
                         h = Geology.mix(h + 2);
                         int t = weak ? 4 + (int) (6 * Geology.u01(h)) : 2 + (int) (3 * Geology.u01(h));
                         if (i + t >= b) break;
                         h = Geology.mix(h + 3);
-                        double s = Geology.u01(h);
-                        double other = weak ? tan * Math.pow(6.0 / tan, 0.35 + 0.6 * s) : tan * Math.pow(0.7 / tan, 0.6 + 0.4 * s);
+                        double strong = 0.15 + 0.8 * Geology.u01(h);
+                        double other = tan * Math.pow((weak ? 6.0 : 0.7) / tan, strong);
                         for (int q = i; q < i + t; q++) g[q] = 1 / other;
                         i += t;
                     }
@@ -238,12 +248,13 @@ public final class RockFaces {
 
     /**
      * How far the thin beds stand out at a place and depth (0..1): a ledge runs on for some hundred metres and is then
-     * lost, as beds thin out and debris from above covers them.
+     * lost, as beds thin out and debris from above covers them. Walls keep fewer: they break along joints from top to
+     * bottom, thin beds and all.
      */
-    private static final float LB = Float.parseFloat(System.getProperty("td.hill.ledge", "0.9"));
-    public static float ledges(double mx, double mz, double depth) {
+    public static float ledges(double mx, double mz, double depth, float hillside) {
         float n = LEDGE.GetNoise((float) (mx / 210.0), (float) (depth / 120.0), (float) (mz / 210.0));
-        return Math.max(0f, Math.min(1f, LB + 2.2f * n));
+        float t = Math.max(0f, Math.min(1f, (hillside - 0.6f) / 0.6f));
+        return Math.max(0f, Math.min(1f, 1f - 0.6f * t + 1.3f * n));
     }
 
     /** The rock under one place, as the shape of the ground needs it. */
