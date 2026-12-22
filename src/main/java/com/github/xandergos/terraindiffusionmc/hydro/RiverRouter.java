@@ -997,6 +997,20 @@ public final class RiverRouter {
         return Math.min(6f, 1.5f + 0.02f * HydroNetwork.width(q));
     }
 
+    /** How much steeper than a valley's side the ground above a cut may stand. */
+    public static final float STEEP = 1.2f;
+
+    /**
+     * Relief version 7: how high (m) over the water's edge the ground a river has not cut down may
+     * stand {@code out} metres from it: at {@link #STEEP} times the slope of the valley's side
+     * there, and steeper farther out (over some 30 m), so a bank is laid back and the mountain
+     * above it left as it is.
+     */
+    public static float laidBack(float slope, float out, float hw) {
+        float far = out / (30f + 0.1f * hw);
+        return STEEP * slope * out * (1f + far * far);
+    }
+
     /** The level a crossing beyond a ridge takes: where the river gets to, less the fall of its rapids. */
     static float gorgeLevel(float natural, float ground) {
         float drop = Math.max(4f, Math.min(24f, 0.08f * (ground - natural)));
