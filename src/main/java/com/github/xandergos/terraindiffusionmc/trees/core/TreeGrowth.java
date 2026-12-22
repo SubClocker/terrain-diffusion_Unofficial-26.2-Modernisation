@@ -584,12 +584,17 @@ public final class TreeGrowth {
         int t = top;
         double a0 = 2 * Math.PI * rnd(ny[t], 1, 251);
         int m = form.outline == TreeForm.Outline.UMBRELLA && height > 9 ? 5 : 3;
+        boolean thick = trunkRadius > 14f;
         for (int k = 0; k < m; k++) {
+            // out of a thick trunk they come one above the other, not all out of its middle
+            t = top;
+            for (int d = 0; thick && d < k % 3 && parent[t] > 0; d++) t = parent[t];
             double a = a0 + 2 * Math.PI * (k + 0.4 * (rnd(ny[t], k, 252) - 0.5)) / m;
             float dx = (float) StrictMath.cos(a), dz = (float) StrictMath.sin(a);
             if (site.light(Math.round(nx[t] + dx), ny[t] + 1, Math.round(nz[t] + dz)) < minLight) continue;
             int q = add(fx[t] + dx, fy[t] + 1, fz[t] + dz, t, LIMB);
-            if (q >= 0) add(fx[q] + dx * 0.8f, fy[q] + 1, fz[q] + dz * 0.8f, q, LIMB);
+            // through the wood of the trunk and one step on
+            for (int d = 0; q >= 0 && d < (thick ? 2 : 1); d++) q = add(fx[q] + dx * 0.8f, fy[q] + (thick && d == 0 ? 0.6f : 1), fz[q] + dz * 0.8f, q, LIMB);
         }
     }
 
@@ -1374,7 +1379,9 @@ public final class TreeGrowth {
         for (int i = 0; i < n; i++) {
             if (role[i] != TRUNK || dead[i]) continue;
             float f = Math.min(1f, ny[i] / Math.max(1f, base + 0.35f * (height - base)));
-            float bole = trunkRadius / (form.arch == TreeForm.Arch.MULTI ? (float) Math.sqrt(stems) * 0.8f : 1f) * (1f - 0.28f * f);
+            // the columns of the forest giants hardly taper below their crown
+            float bole = trunkRadius / (form.arch == TreeForm.Arch.MULTI ? (float) Math.sqrt(stems) * 0.8f : 1f)
+                    * (1f - (trunkRadius > 14f && form.arch == TreeForm.Arch.SPREADING ? 0.13f : 0.28f) * f);
             if (f < 1f) rad[i] = Math.max(rad[i], bole);
             if (ny[i] == 0) rad[i] *= 1.06f;
             if (flare > 0 && ny[i] < 9) rad[i] += trunkRadius * flare * Math.min(1f, height / form.heightMid()) * FLARE[Math.max(0, ny[i])];
@@ -1407,11 +1414,15 @@ public final class TreeGrowth {
                 goesOn |= role[j] == TRUNK;
             }
             if (goesOn || !bears) continue;
+            float below = rad[i];
+            if (below > Wood.MAX_BRANCH) heavy(i, below);
             // as thick at the top as the limbs that leave it together
             float sum = 0;
             for (int j = i + 1; j < n; j++) if (parent[j] == i && !dead[j]) sum += Math.min(Wood.MAX_BRANCH, rad[j]) * Math.min(Wood.MAX_BRANCH, rad[j]);
             float most1 = Math.max(had[i], Math.max(Wood.MAX_BRANCH, 1.1f * (float) Math.sqrt(sum)));
-            float widens = form.flag("taper") > 0 ? form.flag("taper") : 3f;
+            // a thick trunk keeps its width up to a short shoulder under the fork
+            if (below > 14f && form.flag("taper") == 0) most1 = Math.max(most1, 0.74f * below);
+            float widens = Math.max(form.flag("taper") > 0 ? form.flag("taper") : 3f, 0.42f * (below - most1));
             for (int q = i; q >= 0 && role[q] == TRUNK; q = parent[q], most1 += widens) {
                 if (rad[q] <= most1) break;
                 if (parent[q] >= 0) rad[q] = Math.max(had[q], most1);
@@ -1422,6 +1433,26 @@ public final class TreeGrowth {
             // never thicker than what carries it
             if (parent[i] >= 0 && role[i] != ROOT) rad[i] = Math.min(rad[i], rad[parent[i]]);
         }
+    }
+
+    /**
+     * The limbs of a fork carry the whole cross-section of the trunk below it (da Vinci's rule), as far as a limb can be that
+     * thick: each piece of them gets the share that goes with the twigs it feeds.
+     */
+    private void heavy(int fork, float below) {
+        float all = 0;
+        int first = parent[fork] > 0 ? parent[fork] : fork;
+        if (parent[first] > 0) first = parent[first];
+        for (int j = 0; j < n; j++) {
+            int p = parent[j];
+            drop[j] = false;
+            if (p < 0 || dead[j] || role[j] != LIMB) continue;
+            boolean here = role[p] == TRUNK && ny[p] >= ny[first] && ny[p] <= ny[fork];
+            if (here) all += pipe[j];
+            drop[j] = here || drop[p];
+        }
+        if (all <= 0) return;
+        for (int j = 0; j < n; j++) if (drop[j]) rad[j] = Math.max(rad[j], Math.min(Wood.MAX_BRANCH, 0.92f * below * (float) Math.sqrt(pipe[j] / all)));
     }
 
     /** Stems of one stool that touch: only one of them can be wider than a block there. */

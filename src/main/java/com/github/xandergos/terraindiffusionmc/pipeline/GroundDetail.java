@@ -202,6 +202,15 @@ final class GroundDetail {
      */
     static void apply(float[] ground, float[] preCarve, float[] noGully, short[] water, Field field,
                       RiverRouter router, int H2, int W2, int z0, int x0, int scale, long stamp, float[] debug) {
+        apply(ground, preCarve, noGully, water, field, router, H2, W2, z0, x0, scale, stamp, debug, null);
+    }
+
+    /**
+     * As above; {@code hill}, if not null, is the shape {@link HillRelief} gives the ground (m of change per block),
+     * laid on instead of the traced gullies and their fans.
+     */
+    static void apply(float[] ground, float[] preCarve, float[] noGully, short[] water, Field field,
+                      RiverRouter router, int H2, int W2, int z0, int x0, int scale, long stamp, float[] debug, float[] hill) {
         float bm = RES / scale;
         int n = H2 * W2;
         if (debug != null) debug = lastDebug = new float[4 * n];
@@ -215,11 +224,12 @@ final class GroundDetail {
         Lattice lat = new Lattice(field, wx0 - MAX_LEN - MAX_FAN - 40.0, wz0 - MAX_LEN - MAX_FAN - 40.0,
                 wx1 + MAX_LEN + MAX_FAN + 40.0, wz1 + MAX_LEN + MAX_FAN + 40.0);
         long t1 = System.nanoTime();
-        traceGullies(field, lat, cut, fan, H2, W2, wx0, wz0, wx1, wz1, bm, stamp);
+        if (hill == null) traceGullies(field, lat, cut, fan, H2, W2, wx0, wz0, wx1, wz1, bm, stamp);
         long t2 = System.nanoTime();
         float[] rock = new float[n];
-        placeOutcrops(field, lat, rock, H2, W2, wx0, wz0, wx1, wz1, bm);
-        placeTalus(field, lat, rock, H2, W2, wx0, wz0, wx1, wz1, bm);
+        if (hill == null) placeOutcrops(field, lat, rock, H2, W2, wx0, wz0, wx1, wz1, bm);
+        // (with the hills, the talus of the cliffs is {@link Talus})
+        if (hill == null) placeTalus(field, lat, rock, H2, W2, wx0, wz0, wx1, wz1, bm);
         long t3 = System.nanoTime();
 
         float[] fade = new float[n];
@@ -233,14 +243,15 @@ final class GroundDetail {
         TIMES[5]++;
 
         long t5 = System.nanoTime();
-        float[] tex = unevenness(H2, W2, z0, x0, bm);
+        float[] tex = hill == null ? unevenness(H2, W2, z0, x0, bm) : null;
         for (int p = 0; p < n; p++) {
             float pre = preCarve[p];
             float f = fade[p];
             if (pre <= 0f) f = 0f;
             else f *= smoothstep(0.5f, 4f, Math.min(pre, ground[p]));
             float delta = (noGully[p] - pre) + Math.max(fan[p], rock[p]) - cut[p];
-            if (f > 0f) delta += slopeTexture(noGully, tex, p, H2, W2, bm);
+            if (hill != null) delta += hill[p];
+            else if (f > 0f) delta += slopeTexture(noGully, tex, p, H2, W2, bm);
             // ground at or below sea level (sea floor, low lake and river beds) is left as it is
             if (f > 0f && ground[p] > 0f) {
                 float g0 = ground[p];
@@ -995,7 +1006,7 @@ final class GroundDetail {
 
     // ------------------------------------------------------------------------------------------
 
-    private static long hash(int x, int z, int salt) {
+    static long hash(int x, int z, int salt) {
         long h = x * 0x9E3779B97F4A7C15L ^ z * 0xC2B2AE3D27D4EB4FL ^ salt * 0x165667B19E3779F9L;
         h ^= h >>> 33;
         h *= 0xFF51AFD7ED558CCDL;
@@ -1006,7 +1017,7 @@ final class GroundDetail {
     }
 
     /** Low 20 bits of h as a number in [0, 1). */
-    private static double unit(long h) {
+    static double unit(long h) {
         return (h & 0xFFFFF) / (double) 0x100000;
     }
 
