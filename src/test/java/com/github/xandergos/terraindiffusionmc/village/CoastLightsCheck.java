@@ -52,7 +52,7 @@ public class CoastLightsCheck {
     }
 
     // the coast of the coarse land, with capes, coves and rocks of its own
-    private static float ground(double row, double col) {
+    static float ground(double row, double col) {
         float h = height(row / 256, col / 256);
         return (float) (Math.max(-60, Math.min(90, h)) * 0.5 + 9 * Math.sin(row / 9) * Math.cos(col / 11) + 4);
     }
@@ -99,7 +99,8 @@ public class CoastLightsCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
-    private static void run(Path dir) throws Exception {
+    /** The made-up coast, its climate and its ground, from now on. */
+    static void world() {
         SettlementIndex.setForTools(SCALE, 42, 1);
         // nobody lives in the west: the coast there is as good, but cold and empty
         SiteClimate.setSource((i, j) -> new float[]{height(i + 0.5, j + 0.5) / device, j < -4 ? -25f : 11f, 700f, 800f, 30f});
@@ -110,7 +111,10 @@ public class CoastLightsCheck {
             for (int k = 0; k < e.length; k++) e[k] = ground(8 * (i + k / n) + 4, 8 * (j + k % n) + 4);
             return e;
         });
+    }
 
+    private static void run(Path dir) throws Exception {
+        world();
         SettlementIndex.open(dir, null);
         List<CoastLights.Light> list = lights(0);
         Set<String> want = all(0);

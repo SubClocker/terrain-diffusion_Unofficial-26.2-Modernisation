@@ -198,6 +198,7 @@ public final class SettlementIndex {
         Terrain.clear();
         SettlementVeto.clear();
         CoastLights.clear();
+        LightStand.clear();
     }
 
     /** Width (blocks) of the candidate cells. */
