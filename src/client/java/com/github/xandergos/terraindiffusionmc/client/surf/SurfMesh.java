@@ -445,7 +445,10 @@ public final class SurfMesh {
                         // how much water there is behind the surface: the lip runs out to a thin edge
                         int e = q - BreakerTable.REAR + 1;
                         float th = e <= BreakerTable.TOP ? 0.6f - 0.56f * e / BreakerTable.TOP : 0.04f + 0.4f * (e - BreakerTable.TOP) / BreakerTable.UNDER;
-                        thick = (float) (4 + (h * th - 4) * smooth01((p + 0.35) / 0.5) * f.plunge[j]);
+                        double thrown = smooth01((p + 0.35) / 0.5) * f.plunge[j];
+                        thick = (float) (4 + (h * th - 4) * thrown);
+                        // (tells the shaders that air is under it, not the ground)
+                        kind += (float) ((0.24 - kind) * Math.min(1, 4 * thrown));
                     } else if (q >= P - BreakerTable.FACE) {
                         // (the light in the face comes a long way through the wave)
                         thick = (float) (4 + (0.6 + h * (0.7 + 0.5 * (q - P + BreakerTable.FACE)) - 4) * smooth01((p + 0.35) / 0.5));

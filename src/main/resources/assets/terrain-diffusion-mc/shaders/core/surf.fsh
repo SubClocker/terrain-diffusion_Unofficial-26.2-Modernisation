@@ -149,18 +149,20 @@ void main() {
             drawn = smoothstep(0.10, 0.40, 1.0 - n.y);
         }
         // how far the surf's own look goes: at its borders this is the game's water
-        float own = sand ? 1.0 : smoothstep(0.0, 0.16, surf.a);
+        float own = sand ? 1.0 : smoothstep(0.0, 0.11, surf.a);
         vec4 water = still();
         // faces lean away from the sky's light and let the light behind them through where they are thin
         float up = 1.0 - 0.5 * length(n.xz), thick = 4.0 * surf.b;
         float steep = 1.0 - smoothstep(0.5, 0.95, n.y), shine = pow(1.0 - max(dot(n, v), 0.0), 4.0);
         float air = sand ? 0.0 : surf.g;
+        // (the thrown lip: thin, but clear water, with air under it and not the ground)
+        float lip = sand ? 0.0 : (1.0 - smoothstep(0.125, 0.17, surf.a)) * smoothstep(0.05, 0.11, surf.a);
         vec3 lit = water.rgb * light * mix(1.0, up, 0.9);
-        lit = mix(lit, light * vec3(0.30, 0.68, 0.62), max(0.55 * steep * clamp(1.0 - 0.25 * thick, 0.0, 1.0), 0.45 * (1.0 - steep) * (1.0 - smoothstep(0.3, 3.0, thick))));
+        lit = mix(lit, light * vec3(0.30, 0.68, 0.62), max(0.55 * steep * clamp(1.0 - 0.25 * thick, 0.0, 1.0), 0.45 * (1.0 - steep) * (1.0 - 0.6 * lip) * (1.0 - smoothstep(0.3, 3.0, thick))));
         lit = mix(lit, light * vec3(0.52, 0.76, 0.74), 0.5 * air);
         // from the film on the sand, which only darkens it and shines, to water that hides the ground
-        float deep = smoothstep(0.0, 1.5, thick);
-        float still_water = sand ? 1.0 : 1.0 - smoothstep(0.18, 0.24, surf.a);   // (a wave's lip is thin, but clear water)
+        float deep = max(smoothstep(0.0, 1.5, thick), 0.85 * lip);
+        float still_water = sand ? 1.0 : max(1.0 - smoothstep(0.18, 0.24, surf.a) - lip, 0.0);
         lit = mix(lit, vec3(0.02, 0.03, 0.04) * light, still_water * (1.0 - smoothstep(0.0, 0.6, thick)));
         lit = mix(lit, FogColor.rgb, mix(0.7, 0.35, deep) * shine);
         float alpha = mix(0.30 + 0.35 * shine, water.a, deep);

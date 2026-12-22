@@ -146,23 +146,28 @@ bool td_surf_sand() { return td_surf1.w < -0.5; }
 void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     if (!td_surf_on()) return;
     vec3 up = normalize(td_surf_normal);
-    float n = abs(dot(up, direction_world));
+    float n = abs(dot(up, direction_world)), z = td_surf0.z, raw = layer_dist, tilt = 1.0 - abs(up.y);
     // seen through its face, the light has come level through the wave, not up from the ground; and a wave's body is
     // turned over and full of fine air: no clear view through it to what stands behind
     // (coming on slowly from the foot of the face upwards: at the foot the ground is still seen)
-    float steep = 1.0 - abs(up.y);
-    steep = 1.0 - exp(-2.2 * steep * steep * (1.0 + steep));
-    layer_dist = max(layer_dist, (1.3 * max(td_surf0.z - 0.1, 0.0) + 7.0 * smoothstep(0.3, 1.6, td_surf0.z)) * steep);
-    float whole = layer_dist;
-    // (the thin lip shows no clear view of what lies behind it: its surface is rough)
-    // (thinner than a tenth of a block it is the film on the sand)
-    layer_dist = min(layer_dist, max(td_surf0.z + 7.0 * steep * smoothstep(0.3, 1.6, td_surf0.z), 4.0 * smoothstep(0.1, 0.5, 1.0 - up.y) * smoothstep(0.10, 0.14, td_surf0.z)) / max(n, 0.18));
-    // the floor's steps are blocks, the water over them no less even for it: its colour follows the smoothed depth, as
-    // long as nothing else stands in the water
-    float even = td_surf0.z / max(n, 0.18);
-    if (!td_surf_sand()) layer_dist = mix(layer_dist, even, 0.85 * (1.0 - steep) * (1.0 - smoothstep(3.0, 3.9, td_surf0.z)) * (1.0 - smoothstep(0.9, 1.7, abs(whole * n - td_surf0.z))));
+    float steep = 1.0 - exp(-2.2 * tilt * tilt * (1.0 + tilt)), body = 7.0 * steep * smoothstep(0.3, 1.6, z);
+    // (from 24 blocks on nothing comes through)
+    float whole = max(min(raw, 24.0), 1.3 * max(z - 0.1, 0.0) * steep + body);
+    // (the thin lip shows no clear view of what lies behind it: its surface is rough; thinner than a tenth of a block it is
+    // the film on the sand; four blocks is as deep as the mesh tells: from there on it is the way down to the ground, as in
+    // the open water beside)
+    layer_dist = min(whole, max(z + 60.0 * smoothstep(3.0, 3.9, z) + body, 4.0 * smoothstep(0.1, 0.5, tilt) * smoothstep(0.10, 0.14, z)) / max(n, 0.18));
+    if (td_surf_sand()) return;
+    // (0.12: the thrown lip, under which there is air; 0.17 and more: water down to the ground)
+    float ground = smoothstep(0.125, 0.17, td_surf0.w);
     // (through the thrown lip shows the water under it, not the bare ground)
-    if (!td_surf_sand()) layer_dist = max(layer_dist, 0.7 * whole * smoothstep(0.15, 0.24, td_surf0.w));
+    layer_dist = max(layer_dist, 0.7 * mix(min(whole, 14.0), whole, ground) * smoothstep(0.05, 0.11, td_surf0.w) * max(smoothstep(0.04, 0.25, tilt), 1.0 - ground));
+    // The ground's steps are blocks, but the water's colour over them changes evenly: in shallow water the way is that of
+    // the light bent into it (index 1.33) down through the smoothed depth, unless something nearer stands in the water
+    // or the view passes under the wave to deeper ground.
+    float even = z / sqrt(1.0 - 0.5625 * (1.0 - n * n));
+    layer_dist = mix(layer_dist, even, 0.9 * (1.0 - steep) * (1.0 - smoothstep(1.2, 3.9, z)) * ground
+            * (1.0 - smoothstep(0.7, 1.5, z - raw * n)) * (1.0 - smoothstep(4.0, 14.0, raw * n - z)));
 }
 
 float td_surf_vnoise(vec2 q, uint salt) {

@@ -691,12 +691,13 @@ public final class SurfField {
             r.edge = (float) SurfMesh.smooth01(Math.min(j, m - 1 - j) * spacing / 10);
             for (int k = 0; k <= r.shore; k++) {
                 float sum = 0;
-                for (int q = -2; q <= 2; q++) sum += Math.max(0f, -r.ground[Math.max(0, Math.min(r.shore, k + q))]);
+                // (the ground's block steps evened out over some blocks)
+                for (int q = -4; q <= 4; q++) sum += (5 - Math.abs(q)) * Math.max(0f, -r.ground[Math.max(0, Math.min(r.shore, k + q))]);
                 for (int q = 0; q < 9 && !r.cliff && k > r.shore - 9; q++) {
                     float at = groundAt(r.x[k] + (q % 3 - 1) * 0.7, r.z[k] + (q / 3 - 1) * 0.7);
                     if (at > 0 && at < 0.35f) r.bare[k] = Math.max(r.bare[k], at);
                 }
-                r.deep[k] = r.cliff ? sum / 5 : Math.min(sum / 5, 0.3f * (r.shore - k));
+                r.deep[k] = r.cliff ? sum / 25 : Math.min(sum / 25, (0.3f + 0.12f * (r.shore - k)) * (r.shore - k));
             }
         }
         chains.add(chain);
