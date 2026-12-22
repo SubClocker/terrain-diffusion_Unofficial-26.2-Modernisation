@@ -274,7 +274,8 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     // (the open sea's, up to the sheet's border)
     if (keep > 0.0 && n.y > 0.1 && s.rest > 0.0) {
         vec2 q = td_wave_seen_slope(-n.xz / n.y, s.rest * keep, v, st.wind_dir);
-        td_wave_seen = normalize(vec3(-q.x, 1.0, -q.y));
+        // (within the surf the ripples break up what the water mirrors: the edge of the wave behind, the beach)
+        td_wave_seen = normalize(mix(n, normalize(vec3(-q.x, 1.0, -q.y)), keep));
     }
     return n * td_wave_tbn;
 }
@@ -374,6 +375,17 @@ void td_wave_material(inout Material material, inout float alpha) {
 // as Photon's fade would for roughness 0.6.
 void td_wave_reflection_material(inout Material material, inout vec3 normal) {
     if (td_wave_seen.y > 0.0) normal = normalize(mix(td_wave_seen, normal, td_wave_foam));
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    // (a breaking wave's face and lip also mirror downwards, and there lies water. Photon looks for the mirrored thing among
+    // the solid ones and finds the sand under that water, in full sunlight and with the edges of its search: rather nothing)
+    // (a steep face mirrors the low edge of the beach just as ragged)
+    if (td_surf_on()) {
+        vec3 v = normalize(td_wave_scene);
+        float up = reflect(v, normal).y;
+        float kept = mix(smoothstep(0.0, 0.30, up), smoothstep(-0.30, -0.02, up), smoothstep(0.45, 0.8, normal.y));
+        material.ssr_multiplier *= mix(1.0, kept, smoothstep(0.08, 0.3, -dot(v, normal)));   // (its outline mirrors all light)
+    }
+#endif
     if (td_wave_roughness < 0.0) return;
     material.roughness = mix(min(material.roughness, 0.05), 0.6, td_wave_foam);
 #if defined SSR_ROUGHNESS_SUPPORT && defined SPECULAR_MAPPING
