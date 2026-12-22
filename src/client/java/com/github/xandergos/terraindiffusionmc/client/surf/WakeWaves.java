@@ -1,0 +1,252 @@
+package com.github.xandergos.terraindiffusionmc.client.surf;
+
+import com.github.xandergos.terraindiffusionmc.hydro.WakeFlow;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * The waves that stand round a thing in running water, worked out from the equations of water waves instead of drawn. Pure
+ * Java; metres are blocks.
+ *
+ * <p>The water has to flow round the thing: its pressure rises to {@code rho U^2 / 2} in front, falls beside it and stays
+ * low in the slack behind. A lid on the water would take that up; without one the surface gives way, and gives way as a
+ * running water's surface does, by waves. In wavenumbers, with the lid's pressure head P (the double-body flow of the
+ * theory of ships' waves),
+ * <pre>  zeta = P g k T / (g k T - (U kx - i nu)^2),   T = tanh(k h),   nu = 2 nu_t k^2,</pre>
+ * the steady answer of a stream U of depth h (Lamb, Hydrodynamics, 256). All the known patterns come out of that by
+ * themselves: slow and hydrostatic round a large thing; behind it the waves of {@code 2 pi U^2 / g} inside Kelvin's 19.5
+ * degrees, their highest ones on a narrower V behind a thing that is short against them (Rabaud and Moisy 2013); no waves
+ * across the stream but Mach's V where the water runs faster than waves in it can, {@code U > (g h)^(1/2)}. The turbulence
+ * of a river takes them down, short ones first ({@code nu_t = 0.07 u* h}, less for waves shorter than the river is deep: the
+ * large eddies only carry them about).
+ *
+ * <p>A rock under the surface lifts the water over it instead: {@code zeta = b (U kx)^2 / ((U kx)^2 cosh k h - g k sinh k h)}
+ * for a bed raised by b (Lamb, 246).
+ */
+final class WakeWaves {
+    /** The slowest water with waves long enough for the picture's grid (m/s). */
+    static final double SLOWEST = 0.85;
+    /** Samples per block, and the part of the plane that is kept: along the stream from -BEFORE, sideways from 0 on. */
+    static final int PER = 8, BEFORE = 8, ALONG = 44, ASIDE = 14, W = (BEFORE + ALONG) * PER, H = ASIDE * PER + 1;
+    private static final int NS = 512, NN = 256, AT = 104;
+    private static final double SURFACE_TENSION = 7.3e-5;
+    private static final int KEEP = 48;
+
+    /** The pattern of one kind of thing: height over the still water (blocks) and the white water of the waves that break (0..1). */
+    static final class Table {
+        final float[] height = new float[W * H];
+        final float[] foam = new float[W * H];
+        double u;
+    }
+
+    /** What is told apart: speed, width, length, depth, and the depth over a thing under the surface (0: it stands out). */
+    record Key(int u, int d, int l, int h, int over) {
+    }
+
+    private final Map<Key, Table> tables = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Key, Table> e) {
+            return size() > KEEP;
+        }
+    };
+    /** Tables made so far. */
+    int made;
+
+    private static final double[] WIDTHS = {0.25, 0.4, 0.6, 0.8, 1, 1.4, 2, 2.8, 4, 5.6, 8}, DEPTHS = {0.5, 1, 1.5, 2, 3, 4.5, 8}, OVER = {0, 0.15, 0.4, 0.89};
+
+    private static int nearest(double[] of, double v) {
+        int best = 0;
+        for (int i = 1; i < of.length; i++) {
+            if (Math.abs(Math.log((of[i] + 0.02) / (v + 0.02))) < Math.abs(Math.log((of[best] + 0.02) / (v + 0.02)))) best = i;
+        }
+        return best;
+    }
+
+    /** The table next to a thing {@code d} wide and {@code l} long in water of speed {@code u} (m/s) and depth {@code h}; {@code over}: the water's depth on top of it. */
+    Table table(double u, double d, double l, double h, double over) {
+        int iu = (int) Math.round(Math.log(u / SLOWEST) / 0.05);
+        Key k = new Key(Math.max(0, Math.min(48, iu)), nearest(WIDTHS, d), nearest(WIDTHS, Math.min(l, 8)), nearest(DEPTHS, h), over <= 0 ? 0 : Math.max(1, nearest(OVER, over)));
+        Table t = tables.get(k);
+        if (t == null) {
+            t = make(SLOWEST * Math.exp(0.05 * k.u), WIDTHS[k.d], WIDTHS[k.l], DEPTHS[k.h], OVER[k.over]);
+            tables.put(k, t);
+            made++;
+        }
+        return t;
+    }
+
+    /** The pressure head under a lid over the velocity head, 1 where the water is brought to rest; (s, n) from the thing's middle. */
+    static double pressure(double s, double n, double d, double l) {
+        double a = 0.5 * d, nose = -0.5 * l + Math.min(a, 0.5 * l), tail = 0.5 * l, m = Math.abs(n);
+        double x = s - nose, r = Math.hypot(x, n), front;
+        if (x <= 0) {
+            double q = Math.max(r, a), c = x / Math.max(r, 1e-6), sn = n / Math.max(r, 1e-6), k = a * a / (q * q);
+            // potential flow round a cylinder: 1 - |q|^2, held at what real water keeps beside a rough one
+            double u = 1 - k * (c * c - sn * sn), v = 2 * k * c * sn;
+            front = Math.max(-1.0, 1 - u * u - v * v);
+        } else {
+            double q = Math.max(m, a), k = a * a / (q * q + 0.25 * x * x);
+            front = Math.max(-1.0, 1 - (1 + k) * (1 + k)) * Math.exp(-(x * x) / (1.2 * d * d));
+        }
+        double b = s - tail;
+        double back = s < nose ? 0 : -0.75 * Math.exp(-Math.pow(Math.max(b, 0) / (1.1 * d), 2)) * Math.exp(-Math.pow(Math.max(0, m - 0.8 * a) / (0.5 * a), 2));
+        return x <= 0 ? front : Math.min(front, back);
+    }
+
+    private static Table make(double u, double d, double l, double h, double over) {
+        int n = NS * NN;
+        double[] re = new double[n], im = new double[n];
+        double ds = 1.0 / PER, head = WakeFlow.head(u);
+        for (int j = 0; j < NN; j++) {
+            double y = (j < NN / 2 ? j : j - NN) * ds;
+            for (int i = 0; i < NS; i++) {
+                double s = (i - AT) * ds;
+                if (over > 0) {
+                    double p = Math.pow(2 * s / l, 4) + Math.pow(2 * y / d, 4);
+                    re[j * NS + i] = (h - over) * Math.exp(-0.7 * p);
+                } else {
+                    re[j * NS + i] = head * pressure(s, y, d, l);
+                }
+            }
+        }
+        fft2(re, im, false);
+        double nu = 0.07 * u * Math.sqrt(0.5 * WakeFlow.friction(h));
+        double soft = 0.08 * Math.min(d, 1.5);
+        for (int j = 0; j < NN; j++) {
+            double ky = 2 * Math.PI * (j < NN / 2 ? j : j - NN) / (NN * ds);
+            for (int i = 0; i < NS; i++) {
+                double kx = 2 * Math.PI * (i < NS / 2 ? i : i - NS) / (NS * ds), k = Math.hypot(kx, ky);
+                int o = j * NS + i;
+                if (k < 1e-9) {
+                    re[o] = im[o] = 0;
+                    continue;
+                }
+                // (u kx - i gamma)^2, gamma the damping
+                double g = 2 * nu * h / (1 + k * h / 2) * k * k + 0.02 * u, w = u * kx, qr = w * w - g * g, qi = -2 * w * g;
+                double grav = (WakeFlow.G + SURFACE_TENSION * k * k) * k, nr, ni, dr, di;
+                if (over > 0) {
+                    double kh = Math.min(k * h, 30), c = Math.cosh(kh), sh = Math.sinh(kh);
+                    nr = qr;
+                    ni = qi;
+                    dr = qr * c - grav * sh;
+                    di = qi * c;
+                } else {
+                    double w0 = grav * Math.tanh(Math.min(k * h, 30));
+                    nr = w0;
+                    ni = 0;
+                    dr = w0 - qr;
+                    di = -qi;
+                }
+                double m = 1 / (dr * dr + di * di), ar = (nr * dr + ni * di) * m, ai = (ni * dr - nr * di) * m, low = Math.exp(-0.5 * k * k * soft * soft);
+                double x = re[o], y = im[o];
+                re[o] = (x * ar - y * ai) * low;
+                im[o] = (x * ai + y * ar) * low;
+            }
+        }
+        fft2(re, im, true);
+        Table t = new Table();
+        t.u = u;
+        double most = over > 0 ? 0.6 * over : head, least = over > 0 ? 0.7 * over : 1.1 * head;
+        for (int j = 0; j < H; j++) {
+            double y = j * ds;
+            for (int i = 0; i < W; i++) {
+                double s = i * ds - BEFORE, z = re[j * NS + i + AT - BEFORE * PER];
+                if (over <= 0) {
+                    // right at the thing the water stands as high as its pressure says (Bernoulli), whatever the waves farther off
+                    double out = Math.max(Math.max(-0.5 * l - s, s - 0.5 * l), y - 0.5 * d), near = Math.exp(-Math.pow(Math.max(0, out) / (0.42 * d), 2));
+                    z += (head * pressure(s, y, d, l) - z) * near;
+                }
+                // waves cannot stand higher than the head that makes them, nor sink deeper
+                z = z > 0 ? most * Math.tanh(z / most) : least * Math.tanh(z / least);
+                // (they end before the kept part does)
+                double end = WakeFlow.smooth((ALONG - 1 - s) / 14) * WakeFlow.smooth((ASIDE - 0.5 - y) / 5) * WakeFlow.smooth((s + BEFORE - 0.5) / 3);
+                t.height[j * W + i] = (float) (z * end);
+            }
+        }
+        // where the water climbs a wave too steeply, it breaks on the side it comes from, and carries the foam on
+        double last = 0.35 + 0.55 * u;
+        for (int j = 0; j < H; j++) {
+            float carried = 0;
+            for (int i = 1; i < W - 1; i++) {
+                int o = j * W + i;
+                double sl = (t.height[o + 1] - t.height[o - 1]) / (2 * ds), sn = (t.height[Math.min(j + 1, H - 1) * W + i] - t.height[Math.abs(j - 1) * W + i]) / (2 * ds);
+                double steep = sl > 0 ? Math.hypot(sl, 0.7 * sn) : 0.4 * Math.abs(sn);
+                float src = (float) WakeFlow.smooth((steep - 0.24) / 0.30);
+                carried = Math.max(src, (float) (carried * Math.exp(-ds / last)));
+                t.foam[o] = carried;
+            }
+        }
+        return t;
+    }
+
+    // --- Fourier transform ----------------------------------------------------------------------------
+
+    private static final double[] COS = new double[NS / 2], SIN = new double[NS / 2];
+
+    static {
+        for (int i = 0; i < NS / 2; i++) {
+            COS[i] = Math.cos(2 * Math.PI * i / NS);
+            SIN[i] = Math.sin(2 * Math.PI * i / NS);
+        }
+    }
+
+    private static void fft2(double[] re, double[] im, boolean back) {
+        double[] a = new double[NS], b = new double[NS];
+        for (int j = 0; j < NN; j++) {
+            System.arraycopy(re, j * NS, a, 0, NS);
+            System.arraycopy(im, j * NS, b, 0, NS);
+            fft(a, b, NS, back);
+            System.arraycopy(a, 0, re, j * NS, NS);
+            System.arraycopy(b, 0, im, j * NS, NS);
+        }
+        for (int i = 0; i < NS; i++) {
+            for (int j = 0; j < NN; j++) {
+                a[j] = re[j * NS + i];
+                b[j] = im[j * NS + i];
+            }
+            fft(a, b, NN, back);
+            for (int j = 0; j < NN; j++) {
+                re[j * NS + i] = a[j];
+                im[j * NS + i] = b[j];
+            }
+        }
+    }
+
+    /** In place, {@code n} a power of two up to {@link #NS}. */
+    private static void fft(double[] re, double[] im, int n, boolean back) {
+        for (int i = 1, j = 0; i < n; i++) {
+            int bit = n >> 1;
+            for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) {
+                double t = re[i];
+                re[i] = re[j];
+                re[j] = t;
+                t = im[i];
+                im[i] = im[j];
+                im[j] = t;
+            }
+        }
+        for (int len = 2; len <= n; len <<= 1) {
+            int half = len / 2, step = NS / len;
+            for (int i = 0; i < n; i += len) {
+                for (int k = 0; k < half; k++) {
+                    double c = COS[k * step], s = back ? SIN[k * step] : -SIN[k * step];
+                    int p = i + k, q = p + half;
+                    double x = re[q] * c - im[q] * s, y = re[q] * s + im[q] * c;
+                    re[q] = re[p] - x;
+                    im[q] = im[p] - y;
+                    re[p] += x;
+                    im[p] += y;
+                }
+            }
+        }
+        if (back) {
+            for (int i = 0; i < n; i++) {
+                re[i] /= n;
+                im[i] /= n;
+            }
+        }
+    }
+}
