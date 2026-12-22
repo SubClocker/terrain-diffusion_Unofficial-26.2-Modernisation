@@ -122,16 +122,10 @@ final class ExplorerSettlements {
         List<SettlementIndex.Settlement> l = r.places;
         if (l != null) return l;
         SettlementIndex.missed();
-        l = list(a, b, false);
-        if (!SettlementIndex.missed()) r.places = l;
-        return l;
-    }
-
-    private static List<SettlementIndex.Settlement> list(int a, int b, boolean wait) {
         int n = size();
-        List<SettlementIndex.Settlement> l = new ArrayList<>();
-        for (SettlementIndex.Placed p : wait ? SettlementIndex.in(b * n, a * n, (b + 1) * n, (a + 1) * n)
-                : SettlementIndex.known(b * n, a * n, (b + 1) * n, (a + 1) * n)) l.add(p.s());
+        l = new ArrayList<>();
+        for (SettlementIndex.Placed p : SettlementIndex.known(b * n, a * n, (b + 1) * n, (a + 1) * n)) l.add(p.s());
+        if (!SettlementIndex.missed()) r.places = l;
         return l;
     }
 
@@ -254,10 +248,7 @@ final class ExplorerSettlements {
                         made.add((long) run[0] << 32 ^ run[1] & 0xffffffffL);
                         continue;
                     }
-                    SettlementIndex.missed();
-                    List<SettlementIndex.Settlement> l = list(t.a, t.b, true);
-                    if (SettlementIndex.missed()) throw new IllegalStateException("The terrain models gave no land.");
-                    if (w.equals(key())) t.area.places = l;
+                    region(t.a, t.b);
                 }
             } catch (InterruptedException e) {
                 synchronized (WISHES) {
@@ -269,6 +260,23 @@ final class ExplorerSettlements {
                 if (t != null) t.area.notBefore = System.nanoTime() + AGAIN_S * 1_000_000_000L;
                 java.util.concurrent.locks.LockSupport.parkNanos(5_000_000_000L);   // the next square would fare no better at once
             }
+        }
+    }
+
+    /**
+     * Has the list make its first missing region of square (a, b): it is made in regions of half a square's side. One at a
+     * time, so that the next wish counts soon; a region once begun is finished, since the game may be waiting for it too.
+     */
+    private static void region(int a, int b) {
+        int n = size(), h = n / 2;
+        for (int k = 0; k < 4; k++) {
+            int x = b * n + (k & 1) * h, z = a * n + (k >> 1) * h;
+            SettlementIndex.missed();
+            SettlementIndex.known(x, z, x + h, z + h);
+            if (!SettlementIndex.missed()) continue;
+            SettlementIndex.in(x, z, x + h, z + h);
+            if (SettlementIndex.missed()) throw new IllegalStateException("The terrain models gave no land.");
+            return;
         }
     }
 

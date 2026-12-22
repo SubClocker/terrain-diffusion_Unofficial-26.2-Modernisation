@@ -4421,7 +4421,7 @@ async function pollExport() {
   try {
     const d = await (await fetch('/api/export/status?job=' + ex.job)).json();
     $('ex-prog').firstElementChild.style.width = Math.round(100 * (d.progress || 0)) + '%';
-    $('ex-status').textContent = `${d.message} · ${d.elapsed_s} s` + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '');
+    $('ex-status').textContent = `${d.message} · ${d.elapsed_s} s` + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '') + (d.lacks ? ' · ' + d.lacks : '');
     if (d.state === 'done' || d.state === 'failed' || d.state === 'cancelled') {
       clearInterval(ex.timer);
       $('ex-cancel').textContent = 'Close'; $('ex-start').disabled = false;
@@ -6125,7 +6125,7 @@ const VIL_KM = [25, 50, 100, 250, 500, 1000, 2500];
 const VIL_LOOK = { hamlet: { r: 2.6, fill: '#f4ecd8' }, village: { r: 4, fill: '#f6c667' }, 'large village': { r: 5.4, fill: '#ef8a3c' }, town: { r: 6.4, fill: '#d9482b' } };
 /** What a place lives from, and why it was founded where it is. */
 const VIL_LIVES = { harbour: 'the harbour, fishing and fields' };
-const VIL_SITE = { 'river bank': 'on a river', confluence: 'where two rivers meet', 'lake outlet': 'where a river leaves a lake', 'head of navigation': 'where a river becomes fit for boats',
+const VIL_SITE = { 'mountain foot': 'where the plain meets the mountains', 'river bank': 'on a river', confluence: 'where two rivers meet', 'lake outlet': 'where a river leaves a lake', 'head of navigation': 'where a river becomes fit for boats',
   'river mouth': 'at the mouth of a river', harbour: 'in a sheltered bay' };
 const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up to here the main roads, any place at all
 const vil = {
@@ -7600,7 +7600,7 @@ pollExport = async function () {
     let eta = '';
     if (d.eta_s != null) eta = ` · about ${fmtSecs(d.eta_s)} left`;
     else if (d.progress > 0.05 && d.state === 'running' && !d.tiles_new) eta = ` · about ${fmtSecs(d.elapsed_s * (1 - d.progress) / d.progress)} left`;
-    $('ex-status').textContent = `${pc}% · ${d.message} · ${fmtSecs(d.elapsed_s)}` + eta + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '');
+    $('ex-status').textContent = `${pc}% · ${d.message} · ${fmtSecs(d.elapsed_s)}` + eta + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '') + (d.lacks ? ' · ' + d.lacks : '');
     if (d.state === 'done' || d.state === 'failed' || d.state === 'cancelled') {
       clearInterval(ex.timer); exForget();
       $('ex-cancel').textContent = 'Close'; $('ex-start').disabled = false;

@@ -497,6 +497,8 @@ final class ExplorerExport {
         String riverNote;
         /** What the exported settlements are, or why there are none. */
         String villageNote;
+        /** What the picture lacks, said in the dialog too (null: nothing). */
+        volatile String lacks;
         /** Placed names per category, for the metadata. */
         final Map<String, Integer> geoCounts = new java.util.TreeMap<>();
         /** The labels' colour set used on the composite or the first labelled picture. */
@@ -573,6 +575,7 @@ final class ExplorerExport {
             m.put("state", state);
             m.put("progress", Math.round(progress * 1000) / 1000.0);
             m.put("message", message);
+            if (lacks != null) m.put("lacks", lacks);
             m.put("width", width);
             m.put("height", height);
             m.put("detail", detailName());
@@ -2322,6 +2325,8 @@ final class ExplorerExport {
             geom.put("coordinates", coord(q, x, z, planet, p));
             features.add(feature(geom, props));
         }
+        if (v.open() > 0) job.lacks = "Villages: " + v.open() + " of the " + v.squares() + " areas in the picture are not surveyed yet, so villages or roads are missing there."
+                + " Look at the area on the map with the layer on, then export again.";
         job.villageNote = (v.open() > 0 ? "NOT COMPLETE: " + v.open() + " of the " + v.squares() + " areas in the picture are not surveyed yet, so their villages or roads are missing."
                 + " Look at them on the map with the layer on, then export again. " : "") + places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads, from the world's list. \"possible\": the"
                 + " land there is not made yet; it decides the exact spot, or that nothing stands there. \"certain\": it stands there; the number of buildings is final once it is \"built\". Roads show the rough course.";
