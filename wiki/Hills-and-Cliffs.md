@@ -207,8 +207,8 @@ cliff height (0 = the same), without and with the longer run:
 | Nine others | 0.237 | 0.219 |
 
 Fourteen of the fifteen come closer; Yosemite Valley moves away (0.079 to 0.089). On lidar ground that was only averaged, which is
-missing less, the longer run overshoots: 0.145 to 0.164, most of all in the Oregon Coast Range. The dip-slope rule could not be
-tested this way, since the rock layers of the mod do not follow those of the real places.
+missing less, the longer run overshoots: 0.136 to 0.154 over the fifteen, most of all in the Oregon Coast Range (0.102 to
+0.215). The dip-slope rule could not be tested this way, since the rock layers of the mod do not follow those of the real places.
 
 ## Cost
 
@@ -216,6 +216,9 @@ In the Canyonlands and the Great Smoky Mountains a tile of 256 by 256 blocks too
 to 1.5 s with the drawn gullies it replaces (medians, terrain model not counted, same busy four-core machine, one run after
 the other). The blocks of a chunk cost 13 ms on the planet place both before and now, and removing loose blocks 0.2 to 2 ms
 a chunk.
+
+Running the hills on the ground the rivers have cut adds 14 % to a tile's processor time (244 to 277 ms, 4096 by 1024 blocks of the
+Smoky Mountains walked from end to end, terrain model not counted). A tile holds 256 chunks, so that is 0.13 ms a chunk.
 
 ## Limits
 
@@ -226,6 +229,9 @@ a chunk.
   Canyonlands or the Grand Canyon.
 - Valley networks follow the hollows that the 30 m ground already hints at; where that ground is a perfectly even slope,
   the small valleys on it are the model's own and stay shallow.
+- Walls one block wide with lower ground on both sides still stand along some steep shores. In ten coast windows 214 were
+  counted, all but seven of them where high mountains meet the sea (lidar of Mount Whitney, Yosemite and the Tetons, set at sea
+  level). Part of them comes from the joint blocks, the rest has a cause not found yet.
 - Slides are drawn as the ground they leave, not run as events: nothing is dammed or buried by them.
 
 ## References
