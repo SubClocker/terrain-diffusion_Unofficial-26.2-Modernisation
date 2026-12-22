@@ -136,6 +136,8 @@ public class TerrainDiffusionMc implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 com.github.xandergos.terraindiffusionmc.world.PlanetWrap.sendTo(handler.getPlayer()));
         com.github.xandergos.terraindiffusionmc.world.PlanetWrap.register();
+        // rivers' currents for players whose client runs elsewhere
+        com.github.xandergos.terraindiffusionmc.world.RiverFlowSync.register();
         // farming: the soil and crop verdict under each player's crosshair, for the weather HUD
         PayloadTypeRegistry.clientboundPlay().register(com.github.xandergos.terraindiffusionmc.farming.FarmInfoPayload.TYPE,
                 com.github.xandergos.terraindiffusionmc.farming.FarmInfoPayload.CODEC);
