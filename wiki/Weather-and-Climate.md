@@ -459,14 +459,14 @@ The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying;
 |---|---|---|---|---|
 | Tundra | 17 | 245 / 244 | 56 / 71 cm | 21 / 19 Jun |
 | Subarctic | 28 | 179 / 184 | 81 / 81 cm | 6 / 5 May |
-| Continental | 26 | 125 / 136 | 75 / 83 cm | 19 / 12 Apr |
-| Maritime, mild winters | 12 | 71 / 56 | 69 / 67 cm | 29 / 9 Mar |
-| Winters near 0 °C | 9 | 30 / 42 | 23 / 46 cm | 11 / 14 Mar |
-| Mild lowland | 17 | 2 / 1 | 4 / 4 cm | |
-| Cold steppe | 1 | 14 / 5 | 11 / 8 cm | |
-| High mountains | 13 | 187 / 138 | 165 / 105 cm | 30 May / 28 Apr |
+| Continental | 26 | 125 / 144 | 75 / 85 cm | 19 / 15 Apr |
+| Maritime, mild winters | 12 | 71 / 93 | 69 / 83 cm | 29 / 23 Mar |
+| Winters near 0 °C | 9 | 30 / 56 | 23 / 64 cm | 9 / 12 Mar |
+| Mild lowland | 17 | 2 / 5 | 4 / 8 cm | |
+| Cold steppe | 1 | 14 / 4 | 11 / 7 cm | |
+| High mountains | 13 | 187 / 152 | 165 / 112 cm | 22 May / 21 Apr |
 
-High mountains fall short because the mod's weather gives them too much of their rain in summer and autumn. Run with the stations' own daily weather, the same snowpack gives them 158 days and 182 cm. Single stations differ from the model by 24 days and 30 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations.
+The differences come mostly from the mod's weather, not from the snowpack. High mountains fall short because the weather gives them too much of their rain in summer and autumn; mild winters get too much snow because more of their rain falls in frost than it should. Run with the stations' own daily weather, the same snowpack gives high mountains 158 days and 182 cm, and winters near 0 °C 31 days and 23 cm. Single stations differ from the model by 26 days and 31 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations, with their own daily weather.
 
 ## Wind-driven rain, snow and leaves
 
