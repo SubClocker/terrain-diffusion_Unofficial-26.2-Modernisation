@@ -173,17 +173,50 @@ public final class Seasons {
         return (float) (1.0 + 0.3 * sm(phi, 0f, 60f) * c - 0.4 * sm(phi, 30f, 65f) * Math.max(0.0, -c));
     }
 
+    /** Standard deviation of the noise the warm and cold spells come from ({@code WeatherModel.warm}). */
+    private static final float WARM_SD = 0.3243f;
+    /** A share that is evenly spread over -1..1 has a standard deviation of 1 / sqrt(3). */
+    private static final double SQRT3 = Math.sqrt(3);
+
     /**
-     * Factor on the warm and cold spells: away from the tropics winter weather swings about twice as far as summer
-     * weather (x1.4 in midwinter, x0.6 in midsummer from 60 degrees); and a hot summer's upside is damped, so the
-     * hottest climates do not reach beyond Earth's record heat.
+     * How far the days of a month stray from its mean (standard deviation, K): 1 K in the wet tropics, some 3 K in a mild
+     * climate, 6-7 K in a Siberian winter. Winds bring air from colder and from warmer places, and those differ the more
+     * the greater the year's own swing is, in the cold and in winter. Fitted to 564 stations of GHCN-Daily (three quarters
+     * of the spread between their months, in regions left out as well); the month's own rise or fall is not in it, and the
+     * level is raised by 7 % for what the hours of a day even out.
      *
-     * @param spell the spell (K) before the factor
-     * @param mean  the day's mean temperature without the spell (degC)
+     * @param mean the day's mean temperature (degC)
+     * @param a    half-range (K) of the year ({@link #climateAmplitude})
      */
-    public static float spell(double doy, float phi, float spell, float mean) {
-        if (Double.isNaN(doy)) return spell;
-        float s = (float) (spell * (1.0 - 0.4 * sm(phi, 30f, 60f) * summer(doy)));
+    static float swing(double doy, float mean, float a) {
+        double year = Math.max(0f, a), s = 1.05 * Math.exp(0.489 * Math.log1p(year) - 0.0117 * Math.max(-35f, Math.min(35f, mean)));
+        return (float) (s * (1.0 - 0.13 * summer(doy) * Math.min(1.0, year / 10)));
+    }
+
+    /**
+     * How closely warm spells go with moist air: not at all from 15 degC up, by 0.6 at most in the cold. There it snows
+     * and rains when mild air comes in, for only that brings the water: at -20 degC precipitation falls on days 4 K milder
+     * than their month, at 0 degC on slightly milder ones, in warm countries on cooler ones, which the rain's own cooling
+     * accounts for (the same stations).
+     */
+    static float mildRain(float mean) {
+        return Math.max(0f, Math.min(0.6f, 0.0155f * (15f - mean)));
+    }
+
+    /**
+     * The warm or cold spell (K) of a place and moment: {@link #swing} strong, tied to the moist air by {@link #mildRain}.
+     * A hot summer's upside is damped, so the hottest climates do not reach beyond Earth's record heat.
+     *
+     * @param a    half-range (K) of the year ({@link #climateAmplitude})
+     * @param warm the spells' own noise
+     * @param dry  share of the weather that is moister than this moment (0: the wettest)
+     * @param mean the day's mean temperature without the spell (degC)
+     */
+    public static float spell(double doy, float a, float warm, double dry, float mean) {
+        float tied = mildRain(mean);
+        double n = Math.sqrt(1f - tied * tied) * warm / WARM_SD + tied * SQRT3 * (1.0 - 2.0 * dry);
+        if (Double.isNaN(doy)) return (float) (6f * WARM_SD * n);
+        float s = (float) (n * swing(doy, mean, a));
         return s > 0f ? s * (1f - 0.5f * sm(mean, 28f, 36f)) : s;
     }
 
