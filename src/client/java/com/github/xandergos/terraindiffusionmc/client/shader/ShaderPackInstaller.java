@@ -440,7 +440,15 @@ public final class ShaderPackInstaller {
                         "get_specular_highlight(td_wave_water_material(false), NoL, NoV, NoH, LoV, LoH)"),
                 new Edit(sh, "    vec2 coord = -world_pos.xz;\n",
                         "    td_wave_context(scene_pos, tbn, max(length(dFdx(scene_pos)), length(dFdy(scene_pos))), -1.0,\n"
-                                + "        1.0); " + tag + "    vec2 coord = -world_pos.xz;\n"))));
+                                + "        1.0); " + tag + "    td_wave_shortest = TD_CAUSTICS_SHORTEST;\n    vec2 coord = -world_pos.xz;\n"),
+                // Photon's caustics take the square root of the area the light of a texel spreads over (more light where it
+                // spreads), a quarter for flat water, and bends the light from below: fitted to its own long, low waves
+                new Edit(sh, "    float old_area\n        = length_squared(dFdx(old_pos))",
+                        "    " + tag + "    vec2 td_bent = refract_safe(-light_dir, normal, air_n / water_n).xz\n"
+                                + "        * (distance_through_water * WATER_CAUSTICS_INTENSITY);\n"
+                                + "    float td_light = td_wave_caustics(dFdx(scene_pos.xz), dFdy(scene_pos.xz), dFdx(td_bent), dFdy(td_bent));\n"
+                                + "    if (td_waves_on()) return td_light;\n\n"
+                                + "    float old_area\n        = length_squared(dFdx(old_pos))"))));
         // The water's surface heaves with the longest of those waves (td_photon_heave.glsl) instead of Photon's one
         // sine, which ran along x and the vertical (world_pos.xy) rather than x and z: fixed for Photon's own too.
         String disp = "shaders/include/vertex/displacement.glsl";
