@@ -517,38 +517,44 @@ public final class RiverRouter {
         float basinLevel;
         private final boolean[] mask;
         /**
-         * Relief version 7: the pixels of the cell (row * {@link HydroNetwork#CELL} + column) the
-         * lake fills, or null for a lake over the samples of {@link #mask}.
+         * Relief version 7: the pixels the lake fills, over the rows and columns it spans alone (from
+         * {@link #fineR0}, {@link #fineC0}, {@link #fineW} columns wide), or null for a lake over the samples of
+         * {@link #mask}. A cell keeps up to hundreds of ponds, most a few pixels wide.
          */
         private final boolean[] fineMask;
+        private final int fineR0, fineC0, fineW;
         /** Bounds of the basin, native pixels. */
         public final float minI, minJ, maxI, maxJ;
 
         /**
-         * Relief version 7: a pond filling the pixels {@code fine} of the cell (row *
+         * Relief version 7: a pond filling {@code n} pixels {@code px} of the cell (row *
          * {@link HydroNetwork#CELL} + column) up to its level.
          */
-        static Lake pond(int ci, int cj, float level, boolean[] fine) {
-            return new Lake(ci, cj, level, fine, HydroNetwork.CELL);
+        static Lake pond(int ci, int cj, float level, int[] px, int n) {
+            return new Lake(ci, cj, level, px, n);
         }
 
-        private Lake(int ci, int cj, float level, boolean[] fine, int cells) {
+        private Lake(int ci, int cj, float level, int[] px, int n) {
+            int cells = HydroNetwork.CELL;
             this.ci = ci;
             this.cj = cj;
             this.level = level;
             this.basinLevel = level;
-            this.fineMask = fine;
             this.mask = new boolean[CL * CL];
             int r0 = cells, c0 = cells, r1 = -1, c1 = -1;
-            for (int v = 0; v < fine.length; v++) {
-                if (!fine[v]) continue;
-                int r = v / cells, c = v % cells;
+            for (int k = 0; k < n; k++) {
+                int r = px[k] / cells, c = px[k] % cells;
                 mask[(r / LC) * CL + c / LC] = true;
                 r0 = Math.min(r0, r);
                 r1 = Math.max(r1, r);
                 c0 = Math.min(c0, c);
                 c1 = Math.max(c1, c);
             }
+            this.fineR0 = r0;
+            this.fineC0 = c0;
+            this.fineW = c1 - c0 + 1;
+            this.fineMask = new boolean[(r1 - r0 + 1) * fineW];
+            for (int k = 0; k < n; k++) fineMask[(px[k] / cells - r0) * fineW + px[k] % cells - c0] = true;
             this.minI = ci * cells + r0 - 1f;
             this.maxI = ci * cells + r1 + 2f;
             this.minJ = cj * cells + c0 - 1f;
@@ -562,6 +568,7 @@ public final class RiverRouter {
             this.basinLevel = level;
             this.mask = mask;
             this.fineMask = null;
+            this.fineR0 = this.fineC0 = this.fineW = 0;
             int r0 = CL, c0 = CL, r1 = -1, c1 = -1;
             for (int v = 0; v < mask.length; v++) {
                 if (!mask[v]) continue;
@@ -580,12 +587,11 @@ public final class RiverRouter {
         public boolean covers(float i, float j) {
             if (fineMask != null) {
                 // the pixels it fills and those touching them (the ground there may dip below its level)
-                int cells = HydroNetwork.CELL;
-                int y = (int) Math.floor(i) - ci * cells, x = (int) Math.floor(j) - cj * cells;
-                for (int a = -1; a <= 1; a++) {
-                    for (int b = -1; b <= 1; b++) {
-                        int yy = y + a, xx = x + b;
-                        if (yy >= 0 && xx >= 0 && yy < cells && xx < cells && fineMask[yy * cells + xx]) return true;
+                int cells = HydroNetwork.CELL, rows = fineMask.length / fineW;
+                int y = (int) Math.floor(i) - ci * cells - fineR0, x = (int) Math.floor(j) - cj * cells - fineC0;
+                for (int yy = Math.max(0, y - 1); yy <= Math.min(rows - 1, y + 1); yy++) {
+                    for (int xx = Math.max(0, x - 1); xx <= Math.min(fineW - 1, x + 1); xx++) {
+                        if (fineMask[yy * fineW + xx]) return true;
                     }
                 }
                 return false;
@@ -2878,7 +2884,7 @@ public final class RiverRouter {
      */
     private static int[] hollowPixels(FineGround fg, byte[] state, int pit, float level, boolean[] scratch, float[] lvAt) {
         int cells = HydroNetwork.CELL, n = fg.n, pad = FineGround.PAD;
-        int[] queue = new int[POND_MAX_PX + 8];
+        int[] queue = new int[64];
         int head = 0, tail = 0;
         boolean ok = true;
         scratch[pit] = true;
@@ -2899,6 +2905,7 @@ public final class RiverRouter {
                     break;
                 }
                 scratch[u] = true;
+                if (tail == queue.length) queue = Arrays.copyOf(queue, 2 * tail);
                 queue[tail++] = u;
             }
         }
@@ -2909,9 +2916,9 @@ public final class RiverRouter {
     /** Relief version 7: a pond of cell (ci, cj) over window pixels px, up to level. */
     private static Lake windowLake(int ci, int cj, FineGround fg, int[] px, float level) {
         int cells = HydroNetwork.CELL, n = fg.n, pad = FineGround.PAD;
-        boolean[] mask = new boolean[cells * cells];
-        for (int v : px) mask[(v / n - pad) * cells + v % n - pad] = true;
-        return Lake.pond(ci, cj, level, mask);
+        int[] own = new int[px.length];
+        for (int k = 0; k < px.length; k++) own[k] = (px[k] / n - pad) * cells + px[k] % n - pad;
+        return Lake.pond(ci, cj, level, own, own.length);
     }
 
     private Tree tree(Grid grid, List<Crossing> entries, Crossing exit, int mode, float qOut, float srcQ, boolean headwater) {
@@ -4365,7 +4372,7 @@ public final class RiverRouter {
          */
         Lake pondOf(float[] z, boolean[] wet, boolean[] taken, boolean[] scratch, int pit, float level, int maxPx) {
             int cells = HydroNetwork.CELL;
-            int[] queue = new int[maxPx + 8];
+            int[] queue = new int[Math.min(64, maxPx + 8)];   // most hollows are a few pixels wide, or no pond at all
             int head = 0, tail = 0;
             boolean ok = true;
             scratch[pit] = true;
@@ -4386,15 +4393,12 @@ public final class RiverRouter {
                         break;
                     }
                     scratch[u] = true;
+                    if (tail == queue.length) queue = Arrays.copyOf(queue, 2 * tail);
                     queue[tail++] = u;
                 }
             }
-            boolean[] mask = ok ? new boolean[cells * cells] : null;
-            for (int t = 0; t < tail; t++) {
-                scratch[queue[t]] = false;
-                if (ok) mask[queue[t]] = true;
-            }
-            return ok ? Lake.pond(grid.ci, grid.cj, level, mask) : null;
+            for (int t = 0; t < tail; t++) scratch[queue[t]] = false;
+            return ok ? Lake.pond(grid.ci, grid.cj, level, queue, tail) : null;
         }
 
         /** {@link #layOnGround} as before relief version 7. */
