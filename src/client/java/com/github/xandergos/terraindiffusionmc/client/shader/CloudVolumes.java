@@ -7,15 +7,16 @@ import java.io.InputStream;
 import java.util.zip.InflaterInputStream;
 
 /**
- * The simulated clouds the shaders draw, read from the mod's resources (made by {@code tools/clouds}, see its README):
+ * The simulated clouds the shaders draw, read from the mod's resources (made by {@code tools/clouds/make.py}):
  *
  * <ul>
  *   <li><b>Heaps</b>: single cumulus clouds, congestus and cumulonimbus grown in a small large-eddy model, 4 x 4 tiles of
  *   one 3D texture: R the distance inside the surface, G the sky seen, B how far the cloud has mixed with the dry air,
  *   A the cloud overhead.</li>
- *   <li><b>Cells</b>: layers of cells grown the same way, one tiling picture: R tufts (floccus), G close cells
- *   (perlucidus), B large closed cells (stratocumulus), A rolls (undulatus), each evened out so that the share of it above
- *   1 - c is c.</li>
+ *   <li><b>Cells</b>: two tiling pictures side by side, each with a rim of 8 texels that goes on with its other side.
+ *   Layers of cells grown the same way: R tufts (floccus), G close cells (perlucidus), B large closed cells
+ *   (stratocumulus), A rolls (undulatus), each evened out so that the share of it above 1 - c is c. And cirrus, the trails of
+ *   falling ice: R fibratus, G uncinus, B spissatus, A fine threads.</li>
  * </ul>
  *
  * <p>Each file is a header ({@code TDCV}, width, height, depth as ints) and a zlib stream of the four channels one after the

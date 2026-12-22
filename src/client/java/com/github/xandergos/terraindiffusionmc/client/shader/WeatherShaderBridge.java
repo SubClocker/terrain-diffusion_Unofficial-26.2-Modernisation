@@ -530,7 +530,7 @@ public final class WeatherShaderBridge {
         return heapTexture;
     }
 
-    /** The simulated cell patterns of the layer clouds, a tiling 2D texture (0 until they are read). */
+    /** The simulated patterns of the layer clouds and cirrus, a 2D texture (0 until they are read). */
     public static int cellsTextureId() {
         CloudVolumes.Volume v = cells;
         if (cellsTexture == 0 && v != null) {
@@ -550,7 +550,7 @@ public final class WeatherShaderBridge {
     }
 
     private static int upload2d(byte[] data, int w, int h) {
-        return upload(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_BINDING_2D, data, w, h, 1, GL11.GL_REPEAT, 6);
+        return upload(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_BINDING_2D, data, w, h, 1, GL12.GL_CLAMP_TO_EDGE, 4);
     }
 
     /** Uploads an RGBA8 texture with its mipmaps; every binding and unpack setting it changes is one the game sets itself. */
