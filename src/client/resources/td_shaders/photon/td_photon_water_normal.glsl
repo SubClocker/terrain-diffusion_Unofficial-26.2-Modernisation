@@ -247,11 +247,13 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
         td_wave_roughness = 0.35;
         return n0 * td_wave_tbn;
     }
-    // (towards its border the sheet takes on the open sea's whitecaps)
-    float solid = 0.0, caps = keep > 0.0 ? keep * td_wave_foam_cover(st, s, td_wave_p(td_wave_scene.xz + td_wave_offset), td_wave_world(td_wave_scene.xz + td_wave_offset), solid) : 0.0;
+    // (towards its border the sheet takes on the open sea's white water; not where it lies still between its waves: there the
+    // open sea counts all as breaking that is as shallow as that, a milky veil over the clear shallows)
+    float edge = clamp((keep - 0.3) * (1.0 / 0.7), 0.0, 1.0);
+    float solid = 0.0, caps = edge > 0.0 ? edge * td_wave_foam_cover(st, s, td_wave_p(td_wave_scene.xz + td_wave_offset), td_wave_world(td_wave_scene.xz + td_wave_offset), solid) : 0.0;
     if (caps > 0.004) {
         vec2 rough;
-        float bright, white = max(td_foam(td_wave_scene.xz + td_wave_offset, caps, td_wave_footprint, rough, bright), keep * solid);
+        float bright, white = max(td_foam(td_wave_scene.xz + td_wave_offset, caps, td_wave_footprint, rough, bright), edge * solid);
         relief = mix(relief, rough, white / max(white + foam, 1e-3));
         light = mix(light, bright, white / max(white + foam, 1e-3));
         foam = max(foam, white);
