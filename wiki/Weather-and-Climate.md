@@ -12,6 +12,7 @@ This page explains what the weather does and how the numbers you see are worked 
 - [Planet worlds: the whole-planet weather model](#planet-worlds-the-whole-planet-weather-model)
 - [The weather simulation (300 km around you)](#the-weather-simulation-300-km-around-you)
 - [Rain, snow and thunder](#rain-snow-and-thunder)
+- [Snow on the ground](#snow-on-the-ground)
 - [Clouds](#clouds)
 - [Seasons](#seasons)
 - [Temperature where you stand](#temperature-where-you-stand)
@@ -42,7 +43,7 @@ Regional weather runs when **all** of these are true:
 
 The server works the weather out and sends each player the weather where they stand **once a second** (every 20 ticks). If the client hears nothing for 100 ticks (5 seconds) it falls back to vanilla weather and the weather display hides itself.
 
-Nothing about the weather is saved. After a restart the weather starts again from the large-scale pattern, which is the same for the same world seed and game time.
+Apart from the snow on the ground, nothing about the weather is saved. After a restart the weather starts again from the large-scale pattern, which is the same for the same world seed and game time.
 
 ## The layers of the weather
 
@@ -418,9 +419,39 @@ On the client the rain you see rises from 0 at the 0.15 threshold to full streng
 
 **Rain or snow** is decided by vanilla's rule for the biome: snow when the biome's temperature is below 0.15. For the mod's biomes the biome temperature is the **real air temperature** with the season: `0.15 + 0.045 × (T − 1 °C)`, so snow falls at about **1 °C and below**. On the server `T` is worked out at each block (the climate carried to the block's height by the lapse rate, plus today's weather); on your client it is the temperature the weather display shows, for whether you see rain or snow. Permanent ice and sea ice (biomes whose own temperature is 0 or below, and the five sea-ice biomes with vanilla's frozen-sea patches) take the colder of the air and their own temperature shifted by today's weather, so they are never warmer than the land beside them. **Lakes and rivers freeze only on cold days**: the day's mean at or below −2 °C, or the air at or below −5 °C (and the air below the snow line, as vanilla asks); a frosty night in a mild winter brings snow but leaves the water open. Vanilla's cooling with altitude is switched off for the mod's biomes, because the model's climate already includes altitude.
 
-**Thaw.** Vanilla melts snow and ice only by block light, so snow from a cold winter would stay all year. Where the air at the ground is at least 3 °C, each column vanilla picks for snowfall (the same columns at the same rate) loses one snow layer; its ice turns back to water when, in addition, the day's mean is above 0 °C. Only plain snow layers, and plain ice lying on water or with water beside it (what freezing makes: ice placed on dry ground stays), in the mod's biomes that are neither permanent ice nor sea ice; snow blocks, packed ice and blue ice are left alone.
+**Thaw.** Snow on the ground follows the snowpack ([[#Snow on the ground]]). Ice, and snow layers where no snowpack runs or lies, thaw like this: where the air at the ground is at least 3 °C, each column vanilla picks for snowfall (the same columns at the same rate) loses one snow layer; its ice turns back to water when, in addition, the day's mean is above 0 °C. Only plain snow layers, and plain ice lying on water or with water beside it (what freezing makes: ice placed on dry ground stays), in the mod's biomes that are neither permanent ice nor sea ice; snow blocks, packed ice and blue ice are left alone.
 
 **Rivers** run faster after rain upstream: the current is increased by up to 60 % by the rain of the last ten minutes at that place.
+
+## Snow on the ground
+
+Snow deepens through a storm, settles over the following days, and melts from the valleys up as the year warms, so the snowline climbs in spring. A mountain in March has its winter's snow whether anyone has been there or not.
+
+**The model.** SNOW-17, the snow model of the US National Weather Service (Anderson 1973, 2006), translated from the Fortran of [NOAA-OWP/snow17](https://github.com/NOAA-OWP/snow17). It needs only temperature and precipitation. It keeps the water in the snow, the cold that has to be warmed before the snow melts, the melt water the snow holds back, how much of the ground is still covered, and the depth.
+
+| | How |
+|---|---|
+| Where it runs | At points 3.8 km apart, every 100 m of height, for six kinds of ground: shaded slopes, level ground and sunny slopes, each in the open and under trees. Between them the snow is interpolated. |
+| When | Every model hour (50 seconds) near players. After sleeping, `/time add` or a long absence it runs through the hours missed. |
+| Weather | The mod's own: temperature at that height, precipitation, wind (rain on snow melts more in wind). It snows at 1 °C and below. |
+| Land nobody has seen | The weather of the past winter is run through first, from the end of last summer to today (a year more where snow outlives the summer), so new land and land you live in carry the same snow. |
+| Sun and shade | Slopes towards the sun melt faster and slopes away from it more slowly, by the sunshine they get. |
+| Trees | Branches catch part of the snow (it shows as a white layer on the leaves, falls off in a day or two of mild weather or wind, and partly evaporates). Under trees there is less snow, and it melts later. |
+| `/td-date` | Moving the date by hand gives the snow of the new date. |
+
+**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
+
+- Snow never replaces anything but air and small wild plants, stones and litter. Those vanish under snow as deep as they are high and come back when it melts.
+- Crops and farmland get no snow. On and beside anything built the snow is one layer deep, against a tree trunk two.
+- It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow.
+- A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
+- Grass lives on under deep snow.
+
+The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying. `weather.snowpack.max_layers` sets a lower limit than 8. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
+
+`/td-weather` gives the depth of the snow, the water in it and how fast it melts.
+
+@@NUMBERS@@
 
 ## Wind-driven rain, snow and leaves
 
@@ -764,7 +795,7 @@ It gives the date, the temperature and its departure from the annual mean (and h
 |---|---|
 | Sky darkening, rain and snow you see | Follow the weather where you stand |
 | Thunder darkening | Follows the thunder level where you stand |
-| Snow layers | Settle only where it snows at that place (air at about 1 °C or below); melt a layer at a time above about 3 °C |
+| Snow layers | As deep as the snow lies at that place and height (see [[#Snow on the ground]]) |
 | Water freezing | On days with a mean of −2 °C or below (or air at −5 °C); the ice melts again above about 3 °C once the day's mean is above 0 °C |
 | Lightning strikes | Only in chunks under a thunderstorm |
 | The game's "is it raining here" check | Asked of the weather at that block |
@@ -808,7 +839,8 @@ Known quirk: wind on exposed summits and in canyons can read unrealistically hig
 | Warm and cold spells | up to about 6 °C either way |
 | Rain cooling | -2.5 °C at full rain |
 | Minecraft temperature (mod biomes) | 0.15 + 0.045 × (T − 1 °C): snow and ice at 1 °C and below |
-| Freezing / thaw | water freezes on days with a mean ≤ −2 °C; snow layers melt above 3 °C, ice above 3 °C with a day's mean above 0 °C |
+| Freezing / thaw | water freezes on days with a mean ≤ −2 °C; ice melts above 3 °C with a day's mean above 0 °C |
+| Snow layer | 12.5 cm of snow; at most 8 |
 | Seasons | one hemisphere, coldest day ~18-28 Jan, warmest ~mid/late July; amplitude from BIO4 (bias-corrected); sea coldest 3 Mar |
 | Steering wind changes every | 1800 game seconds (1.5 game days) |
 | Local wind scan | 16 directions, 2 to 192 blocks |

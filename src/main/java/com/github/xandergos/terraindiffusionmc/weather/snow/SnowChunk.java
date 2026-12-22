@@ -40,25 +40,27 @@ public final class SnowChunk {
         return dx | dz << 4 | y << 8;
     }
 
+    private static final Codec<int[]> INTS = Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of);
+
     private static final Codec<SnowChunk> CODEC = RecordCodecBuilder.create(i -> i.group(
-            Codec.INT_STREAM.listOf().optionalFieldOf("laid", List.of()).forGetter(SnowChunk::fields),
-            Codec.INT_STREAM.optionalFieldOf("lie", IntStream.empty()).forGetter(c -> c.lie == null ? IntStream.empty()
-                    : IntStream.range(0, c.lie.g.length).map(k -> c.lie.g[k])),
+            INTS.listOf().optionalFieldOf("laid", List.of()).forGetter(SnowChunk::fields),
+            INTS.optionalFieldOf("lie", new int[0]).forGetter(c -> c.lie == null ? new int[0]
+                    : IntStream.range(0, c.lie.g.length).map(k -> c.lie.g[k]).toArray()),
             BlockState.CODEC.listOf().optionalFieldOf("plants", List.of()).forGetter(c -> c.kinds()),
-            Codec.INT_STREAM.optionalFieldOf("under", IntStream.empty()).forGetter(SnowChunk::cells)
+            INTS.optionalFieldOf("under", new int[0]).forGetter(SnowChunk::cells)
     ).apply(i, SnowChunk::read));
 
     static final AttachmentType<SnowChunk> TYPE = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "snow"), b -> b.persistent(CODEC));
 
-    private List<IntStream> fields() {
-        List<IntStream> l = new ArrayList<>();
+    private List<int[]> fields() {
+        List<int[]> l = new ArrayList<>();
         boolean one = true;
         for (SnowField f : laid) {
             if (f == null) return List.of();   // half known is not known
             one &= f.equals(laid[0]);
         }
-        for (int k = 0; k < (one ? 1 : PARTS); k++) l.add(IntStream.of(laid[k].pack()));
+        for (int k = 0; k < (one ? 1 : PARTS); k++) l.add(laid[k].pack());
         return l;
     }
 
@@ -66,29 +68,27 @@ public final class SnowChunk {
         return under.values().stream().distinct().toList();
     }
 
-    private IntStream cells() {
+    private int[] cells() {
         List<BlockState> kinds = kinds();
         IntStream.Builder b = IntStream.builder();
         under.int2ObjectEntrySet().fastForEach(e -> {
             b.add(e.getIntKey());
             b.add(kinds.indexOf(e.getValue()));
         });
-        return b.build();
+        return b.build().toArray();
     }
 
-    private static SnowChunk read(List<IntStream> laid, IntStream lie, List<BlockState> kinds, IntStream cells) {
+    private static SnowChunk read(List<int[]> laid, int[] g, List<BlockState> kinds, int[] at) {
         SnowChunk c = new SnowChunk();
         if (laid.size() == 1 || laid.size() == PARTS) {
-            for (int k = 0; k < laid.size(); k++) c.laid[k] = SnowField.unpack(laid.get(k).toArray());
+            for (int k = 0; k < laid.size(); k++) c.laid[k] = SnowField.unpack(laid.get(k));
             if (laid.size() == 1) java.util.Arrays.fill(c.laid, c.laid[0]);
         }
-        int[] g = lie.toArray();
         if (g.length == SnowLie.BYTES) {
             byte[] b = new byte[g.length];
             for (int k = 0; k < b.length; k++) b[k] = (byte) g[k];
             c.lie = new SnowLie(b);
         }
-        int[] at = cells.toArray();
         for (int k = 0; k + 1 < at.length; k += 2) {
             if (at[k + 1] >= 0 && at[k + 1] < kinds.size()) c.under.put(at[k], kinds.get(at[k + 1]));
         }

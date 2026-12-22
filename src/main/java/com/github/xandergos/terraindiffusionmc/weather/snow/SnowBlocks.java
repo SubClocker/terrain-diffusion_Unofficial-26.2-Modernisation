@@ -157,17 +157,14 @@ public final class SnowBlocks {
             looks++;
             look(level, l, epoch);
         }
-        if (level.getGameRules().get(GameRules.MAX_SNOW_ACCUMULATION_HEIGHT) >= 0) {
-            while (System.nanoTime() - t0 < BUDGET_NS) {
-                Loaded l = DUE_NOW[0].peek();
-                if (l == null) l = DUE_NOW[1].peek();
-                if (l == null) l = DUE_NOW[2].peek();
-                if (l == null) break;
-                if (!l.gone && l.left != 0) lay(level, l);
-                if (l.gone || l.left == 0) {
-                    for (ArrayDeque<Loaded> q : DUE_NOW) if (q.peek() == l) q.poll();
-                    l.queued = false;
-                }
+        while (System.nanoTime() - t0 < BUDGET_NS) {
+            ArrayDeque<Loaded> q = !DUE_NOW[0].isEmpty() ? DUE_NOW[0] : !DUE_NOW[1].isEmpty() ? DUE_NOW[1] : DUE_NOW[2];
+            Loaded l = q.peek();
+            if (l == null) break;
+            if (!l.gone && l.left != 0) lay(level, l);
+            if (l.gone || l.left == 0) {
+                q.poll();
+                l.queued = false;
             }
         }
         long ns = System.nanoTime() - t0;
@@ -364,15 +361,16 @@ public final class SnowBlocks {
             BlockState at = chunk.getBlockState(p);
             int cur = SnowRules.layers(at);
             if (cur == 0 && !at.isAir()) {
-                // something stands here: only small wild plants give way, to snow as deep as they are high
+                // something stands here: only small wild plants give way, to snow as deep as they are high, all at once
                 int hides = SnowRules.hides(at);
                 if (hides == 0 || want < hides) return;
+                old = -1;
             }
             int cell = SnowChunk.cell(x & 15, y, z & 15);
             BlockState plant = snow.under.isEmpty() ? null : snow.under.get(cell);
             int to = want;
             if (want > cur || old < 0 && want > 1) {
-                if (want > cur && !takes(x, y, z)) return;
+                if (cur == 0 && !takes(x, y, z)) return;
                 if (want > 1) {
                     int cap = cap(x, y, z);
                     to = Math.min(want, cap);

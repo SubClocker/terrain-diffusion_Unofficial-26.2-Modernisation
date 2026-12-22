@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The snow on the ground of a Terrain Diffusion overworld ({@code weather.snowpack}, on by default): SNOW-17
@@ -41,7 +42,7 @@ public final class Snowpack {
     /** Bands asked for and not there yet, per point: {@code lo << 16 | hi}. */
     private static final ConcurrentHashMap<Long, Integer> WANTED = new ConcurrentHashMap<>();
     /** Moves when any picture changed: whoever follows the snow looks again. */
-    private static volatile int epoch;
+    private static final AtomicInteger EPOCH = new AtomicInteger();
     private static volatile SnowpackData data;
     private static ExecutorService worker;
     private static final AtomicBoolean BUSY = new AtomicBoolean();
@@ -86,7 +87,7 @@ public final class Snowpack {
         level = null;
         data = null;
         lastHour = lastClock = Long.MIN_VALUE;
-        epoch++;
+        EPOCH.incrementAndGet();
     }
 
     /** Whether the snowpack runs (its own model: not under the physical weather, which has its own). */
@@ -113,6 +114,7 @@ public final class Snowpack {
                 if (data != null) data.clear(cal);
             }
             lastHour = Long.MIN_VALUE;
+            EPOCH.incrementAndGet();
         }
         lastClock = clock;
         now = t;
@@ -136,7 +138,7 @@ public final class Snowpack {
         try {
             WeatherModel m = SnowWeather.model();
             if (m == null) return;
-            SnowNode.Sky sky = (x, z, out) -> SnowWeather.sky(x, z, t.clock(), t.gameTime(), out);
+            SnowNode.Sky sky = sky(t);
             boolean changed = false;
             for (var e : WANTED.entrySet()) {
                 int w = e.getValue();
@@ -169,7 +171,7 @@ public final class Snowpack {
                 }
                 for (SnowNode n : NODES.values()) save(n);
             }
-            if (changed) epoch++;
+            if (changed) EPOCH.incrementAndGet();
         } catch (Throwable e) {
             LOG.error("The snowpack's step failed", e);
         } finally {
@@ -182,6 +184,10 @@ public final class Snowpack {
             }
             BUSY.set(false);
         }
+    }
+
+    private static SnowNode.Sky sky(SnowTime t) {
+        return (x, z, out) -> SnowWeather.sky(x, z, t.clock(), t.gameTime(), out);
     }
 
     private static void save(SnowNode n) {
@@ -262,7 +268,7 @@ public final class Snowpack {
                 pic[q] = p;
             } else if (compute && m != null) {
                 n = node(key, t.gameTime());
-                if (n != null) pic[q] = n.bring(m, t, k0, k1, null);
+                if (n != null) pic[q] = n.bring(m, t, k0, k1, sky(t));
                 else want(key, k0, k1);
             } else {
                 want(key, k0, k1);
@@ -277,7 +283,7 @@ public final class Snowpack {
     }
 
     static int epoch() {
-        return epoch;
+        return EPOCH.get();
     }
 
     static SnowTime now() {
