@@ -42,6 +42,10 @@ public class SeaPatternCheck {
         SeaTiles.Sea swell = new SeaTiles.Sea(f[0], f[1], 0.6, 8.6, 0.6, 1.8, 12, 2.4);
         cases.add(new Case("wind 8.6 and swell of 12 s across it", swell, swell));
         cases.add(new Case("a cove whose wind differs by 40 degrees from the player's open sea", sea(8.6, 2_000, 1.3), sea(8.6, 200_000, 0.6)));
+        if (args.length == 2) {
+            speed(sea(8.6, 200_000, 0.6), seed);
+            System.exit(fails == 0 ? 0 : 1);
+        }
         if (args.length < 4) {
             spectrum();
             whitecaps();
@@ -230,69 +234,109 @@ public class SeaPatternCheck {
     }
 
     /**
-     * Each size of wave moves at its own speed and lasts: two moments of a band, their spectra compared wavenumber by wavenumber. The
-     * turn of the phases over an eighth of a period gives the speed; what is still alike after five periods, when each has gone its
-     * own way, tells waves that run on (1) from a surface that boils (0).
+     * Each size of wave runs at its own speed, and its crests run on: how alike the waves are after two and after five periods, once every
+     * one is turned back by what it should have turned. Straight trains in the same window are not wholly alike either (it cannot tell
+     * neighbouring waves apart), so they are the measure.
      */
     static void speed(SeaTiles.Sea sea, long seed) {
         SeaTiles t = new SeaTiles(seed);
-        int n = 256;
-        double worst = 0, least = 1;
+        double worst = 0, least = 1, least5 = 1;
         StringBuilder line = new StringBuilder();
         for (int b = 1; b < SeaTiles.BANDS; b++) {
             double longest = SeaTiles.EDGE_M[b], shortest = SeaTiles.EDGE_M[b + 1], d = shortest / 3;
             double period = 2 * Math.PI / SeaSpectrum.omega(2 * Math.PI / Math.sqrt(longest * shortest));
-            double[][][] f = new double[3][2][];
+            double[] when = {500, 500 + period / 8, 500 + 2 * period, 500 + 5 * period};
+            double[][] ours = new double[4][], real = new double[4][];
             boolean there = true;
-            double[] when = {500, 500 + period / 8, 500 + 5 * period};
-            for (int i = 0; i < 3 && there; i++) {
-                SeaTiles.Frame frame = t.compute(new SeaTiles.Frame(), when[i], 0, 0, 1, sea, 9.81 * sea.tpWs() * sea.tpWs() / 6.2832, SeaTiles.BANDS);
+            java.util.Random r = new java.util.Random(seed * 31 + b);
+            double[][] trains = new double[500][];
+            for (int q = 0; q < trains.length; q++) {
+                // (as many waves in each part of the band; their directions as the sea's)
+                double k = 2 * Math.PI / (shortest * Math.pow(longest / shortest, r.nextDouble())), a = sea.dirWind() + 0.45 * r.nextGaussian();
+                trains[q] = new double[]{k * Math.cos(a), k * Math.sin(a), SeaSpectrum.omega(k), 6.2832 * r.nextDouble()};
+            }
+            for (int i = 0; i < 4 && there; i++) {
+                // (second by second, as the game does: the pictures' triangles travel with the groups)
+                SeaTiles.Frame frame = new SeaTiles.Frame();
+                for (double at = i == 0 ? when[0] : when[i - 1]; ; at = Math.min(at + 1, when[i])) {
+                    t.compute(frame, at, 0, 0, 1, sea, 9.81 * sea.tpWs() * sea.tpWs() / 6.2832, b + 1);
+                    if (at >= when[i]) break;
+                }
                 there = frame.active[b];
                 if (!there) break;
                 SeaSample s = new SeaSample(frame, 1);
                 s.prepare(sea);
-                double[] re = new double[n * n], o = new double[4];
-                for (int z = 0; z < n; z++) {
-                    for (int x = 0; x < n; x++) {
+                ours[i] = new double[RUN * RUN];
+                real[i] = new double[RUN * RUN];
+                double[] o = new double[4];
+                for (int z = 0; z < RUN; z++) {
+                    for (int x = 0; x < RUN; x++) {
                         s.sample(b, x * d, z * d, 0, o);
-                        re[z * n + x] = o[0] * Math.sin(Math.PI * (x + 0.5) / n) * Math.sin(Math.PI * (z + 0.5) / n);
+                        ours[i][z * RUN + x] = o[0];
+                    }
+                    for (double[] w : trains) {
+                        double a = w[1] * z * d - w[2] * when[i] + w[3], re = Math.cos(a), im = Math.sin(a), c = Math.cos(w[0] * d), e = Math.sin(w[0] * d);
+                        for (int x = 0; x < RUN; x++) {
+                            real[i][z * RUN + x] += re;
+                            double n = re * c - im * e;
+                            im = re * e + im * c;
+                            re = n;
+                        }
                     }
                 }
-                f[i][0] = re;
-                f[i][1] = new double[n * n];
-                PatternStats.fft(f[i][0], f[i][1], n, n, false);
             }
             if (!there) continue;
-            // (the waves that go within 45 degrees of the wind, in three parts of the band)
-            double[][] sum = new double[3][6];
-            for (int z = 0; z < n; z++) {
-                for (int x = 0; x < n; x++) {
-                    double kx = 2 * Math.PI * (x < n / 2 ? x : x - n) / (n * d), kz = 2 * Math.PI * (z < n / 2 ? z : z - n) / (n * d), k = Math.hypot(kx, kz), l = 2 * Math.PI / k;
-                    if (l < shortest * 1.05 || l > longest / 1.05 || kx * Math.cos(sea.dirWind()) + kz * Math.sin(sea.dirWind()) < 0.7 * k) continue;
-                    int i = z * n + x, part = Math.min(2, (int) (3 * Math.log(l / shortest) / Math.log(longest / shortest)));
-                    double w = SeaSpectrum.omega(k);
-                    for (int j = 1; j < 3; j++) {
-                        // (the later moment times the first one's conjugate, turned back by what the wave should have turned)
-                        double re = f[j][0][i] * f[0][0][i] + f[j][1][i] * f[0][1][i], im = f[j][1][i] * f[0][0][i] - f[j][0][i] * f[0][1][i];
-                        double c = Math.cos(w * (when[j] - when[0])), q = Math.sin(w * (when[j] - when[0]));
-                        sum[part][j == 1 ? 0 : 3] += re * c - im * q;
-                        sum[part][j == 1 ? 1 : 4] += re * q + im * c;
-                    }
-                    sum[part][2] += f[0][0][i] * f[0][0][i] + f[0][1][i] * f[0][1][i];
-                    sum[part][5] += w * (f[0][0][i] * f[0][0][i] + f[0][1][i] * f[0][1][i]);
-                }
-            }
-            double all = sum[0][2] + sum[1][2] + sum[2][2];
+            double[][] a = runs(ours, when, d, shortest, longest, sea.dirWind()), c = runs(real, when, d, shortest, longest, sea.dirWind());
             for (int p = 2; p >= 0; p--) {
-                if (sum[p][2] < 0.03 * all) continue;
-                double off = -Math.atan2(sum[p][1], sum[p][0]) / (period / 8) / (sum[p][5] / sum[p][2]), alike = Math.hypot(sum[p][3], sum[p][4]) / sum[p][2];
-                worst = Math.max(worst, Math.abs(off));
-                least = Math.min(least, alike);
-                line.append(String.format(" %.2g m: %+.1f %%, %.2f;", shortest * Math.pow(longest / shortest, (p + 0.5) / 3), 100 * off, alike));
+                if (a[p][3] < 0.03) continue;
+                worst = Math.max(worst, Math.abs(a[p][0]));
+                least = Math.min(least, a[p][1] / c[p][1]);
+                least5 = Math.min(least5, a[p][2] / c[p][2]);
+                line.append(String.format(" %.2g m: %+.1f %%, %.2f/%.2f, %.2f/%.2f;", shortest * Math.pow(longest / shortest, (p + 0.5) / 3), 100 * a[p][0], a[p][1], c[p][1], a[p][2], c[p][2]));
             }
         }
-        System.out.println("  speed against the dispersion relation, likeness after five periods:" + line);
-        ok(worst < 0.05 && least > 0.6, String.format("each size of wave runs at its own speed (within %.1f %%) and runs on (likeness after five periods at least %.2f)", 100 * worst, least));
+        System.out.println("  speed against the dispersion relation, likeness after two and five periods (of straight trains):" + line);
+        ok(worst < 0.05 && least > 0.7, String.format("each size of wave runs at its own speed (within %.1f %%) and its crests run on (after two periods at least %.2f as alike as straight trains, after five %.2f)", 100 * worst, least, least5));
+    }
+
+    static final int RUN = 256;
+
+    /** For three parts of a band: how far off the speed is, likeness at the third and fourth moment, the part's share. */
+    private static double[][] runs(double[][] v, double[] when, double d, double shortest, double longest, double dir) {
+        int n = RUN;
+        double[][][] f = new double[4][2][n * n];
+        for (int i = 0; i < 4; i++) {
+            for (int q = 0; q < n * n; q++) f[i][0][q] = v[i][q] * Math.sin(Math.PI * (q % n + 0.5) / n) * Math.sin(Math.PI * (q / n + 0.5) / n);
+            PatternStats.fft(f[i][0], f[i][1], n, n, false);
+        }
+        double[][] re = new double[3][4], im = new double[3][4], sum = new double[3][4];
+        double[] turned = new double[3];
+        double all = 0;
+        for (int z = 0; z < n; z++) {
+            for (int x = 0; x < n; x++) {
+                // (the waves that go within 45 degrees of the wind)
+                double kx = 2 * Math.PI * (x < n / 2 ? x : x - n) / (n * d), kz = 2 * Math.PI * (z < n / 2 ? z : z - n) / (n * d), k = Math.hypot(kx, kz), l = 2 * Math.PI / k;
+                if (l < shortest * 1.05 || l > longest / 1.05 || kx * Math.cos(dir) + kz * Math.sin(dir) < 0.7 * k) continue;
+                int i = z * n + x, part = Math.min(2, (int) (3 * Math.log(l / shortest) / Math.log(longest / shortest)));
+                double w = SeaSpectrum.omega(k);
+                for (int j = 0; j < 4; j++) {
+                    // (the later moment times the first one's conjugate, turned back by what the wave should have turned)
+                    double a = f[j][0][i] * f[0][0][i] + f[j][1][i] * f[0][1][i], b = f[j][1][i] * f[0][0][i] - f[j][0][i] * f[0][1][i];
+                    double c = Math.cos(w * (when[j] - when[0])), q = Math.sin(w * (when[j] - when[0]));
+                    re[part][j] += a * c - b * q;
+                    im[part][j] += a * q + b * c;
+                    sum[part][j] += f[j][0][i] * f[j][0][i] + f[j][1][i] * f[j][1][i];
+                }
+                turned[part] += w * (f[0][0][i] * f[0][0][i] + f[0][1][i] * f[0][1][i]);
+            }
+        }
+        for (double[] s : sum) all += s[0];
+        double[][] o = new double[3][];
+        for (int p = 0; p < 3; p++) {
+            o[p] = new double[]{-Math.atan2(im[p][1], re[p][1]) / (when[1] - when[0]) / (turned[p] / sum[p][0]), Math.hypot(re[p][2], im[p][2]) / Math.sqrt(sum[p][0] * sum[p][2]),
+                    Math.hypot(re[p][3], im[p][3]) / Math.sqrt(sum[p][0] * sum[p][3]), sum[p][0] / all};
+        }
+        return o;
     }
 
     /** Thirty minutes at 24 places: the same test along time. */
