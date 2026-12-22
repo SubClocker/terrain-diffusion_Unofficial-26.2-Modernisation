@@ -27,8 +27,6 @@ struct TdWake {
     float light;   // how bright they are
     float air;     // bubbles in the water, 0..1
     float near;    // in some thing's wake or right beside it, 0..1
-    float loose;   // how much of the foam here is no one thing's (where one's wake runs into another's), 0..1: the river's own pattern is for that,
-    float cover;   // and how much there is of it, 0..1
 };
 
 vec2 td_wake_at(vec2 q, float per, vec2 corner) {
@@ -79,7 +77,7 @@ vec4 td_wake_foam(vec2 r, vec2 cells, float much, float footprint, uint salt) {
     float rim = 0.24 * smoothstep(t - 0.20, t + 0.06, n), opaque = 1.0 - (1.0 - rim) * (1.0 - body * lace);
     opaque *= mix(0.5, 1.0, smoothstep(0.12, 0.6, much)) * smoothstep(0.0, 0.06, much);
     float lump = 0.45 * b.x + 0.35 * c.x + 0.20 * d.x;
-    vec2 slope = (0.14 * b.yz * 2.3 + 0.09 * c.yz * 5.3) * cells * 0.45 + near * 0.012 * d.yz * vec2(17.0, 23.0);
+    vec2 slope = (0.10 * b.yz * 2.3 + 0.06 * c.yz * 5.3) * cells * 0.45 + near * 0.012 * d.yz * vec2(17.0, 23.0);
     return vec4(opaque, 0.52 + 0.68 * lump, slope * opaque);
 }
 
@@ -115,7 +113,7 @@ vec2 td_wake_short(float s, float n, float wide, float v, float footprint) {
 }
 
 TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
-    TdWake w = TdWake(vec2(0.0), 0.0, 0.0, vec2(0.0), 1.0, 0.0, 0.0, 0.0, 0.0);
+    TdWake w = TdWake(vec2(0.0), 0.0, 0.0, vec2(0.0), 1.0, 0.0, 0.0);
     float fade = uWakeBox.z > 0.0 ? 1.0 - smoothstep(0.8 * uWakeBox.z, uWakeBox.z, length(scene_xz)) : 0.0;
     if (fade <= 0.0) return w;
     vec2 q = uWakeBox.xy + cameraPositionFract.xz + scene_xz;
@@ -190,19 +188,18 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
         vec2 r = vec2(at.x, at.y - dot(way, side)) + turned_by;
         uint salt = 400u + 12u * uint(at.z);
         float stay = smoothstep(0.62, 0.88, moved.w), run = 3.2 * uRiverBox.w * own.y;   // (one speed for all of a wake: it must not shear)
-        float plain = smoothstep(0.10, 0.36, footprint), whose = smoothstep(0.0, 0.12, at.w), mean_foam = td_wake_foam_mean(white);
+        float plain = smoothstep(0.10, 0.36, footprint), mean_foam = td_wake_foam_mean(white);
         // (the clock starts anew every 14 minutes)
         plain = max(plain, 1.0 - smoothstep(0.0, 0.3, min(uRiverBox.w, 256.0 - uRiverBox.w)));
         vec4 f = vec4(0.0);
-        if (plain >= 1.0 || whose <= 0.0) { stay = -1.0; f.y = 0.88; }   // (the pattern would not be seen)
+        if (plain >= 1.0) { stay = -1.0; f.y = 0.88; }   // (the pattern would not be seen)
         if (stay >= 0.0 && stay < 1.0) f += (1.0 - stay) * td_wake_foam(vec2(r.x - 0.8 * run, r.y), vec2(1.5, 2.3), white, footprint, salt);
         if (stay > 0.0) f += stay * td_wake_foam(vec2(r.x - 0.12 * run, r.y), vec2(2.0, 2.6), white, footprint, salt + 6u);
         f = mix(f, vec4(mean_foam, 0.88, 0.0, 0.0), plain);
-        w.loose = 1.0 - whose;
-        w.cover = fade * mean_foam;
-        white = f.x * whose;
+        // (where one wake runs into the next, the one's pattern ends at the other's: a cut nobody finds in white water)
+        white = f.x;
         w.light = f.y;
-        w.relief = fade * whose * (dir * f.z + side * f.w);
+        w.relief = fade * (dir * f.z + side * f.w);
     }
     w.foam = fade * white;
     w.slack = fade * clamp(moved.w, 0.0, 1.0);
