@@ -1355,9 +1355,7 @@ final class RiverCarver {
             float step = 2.2f * bm;
             if (tz > 0.15f && up > 0.3f * step) {
                 // terraces: old flood plains left above, treads with a short riser between
-                float s = up / step, fl = (float) Math.floor(s);
-                float riser = RiverRouter.smoothstepPublic(clamp01((s - fl - 0.6f) / 0.4f));
-                up = lerp(up, (fl + riser) * step, 0.85f * Math.min(1f, (tz - 0.15f) / 0.25f));
+                up = lerp(up, stepped(up, step), 0.85f * Math.min(1f, (tz - 0.15f) / 0.25f));
             }
             hb += up;
         }
@@ -1378,10 +1376,24 @@ final class RiverCarver {
         float round = 2f * bm, gap = Math.abs(ground - hb);
         float h = Math.min(ground, hb);
         if (gap < round) h = Math.max(h - (round - gap) * (round - gap) / (4f * round), Math.min(h, rim));
-        // (never deeper into a mountain side than the river's own size allows: that comes down as it stands)
-        h = Math.max(h, ground - cut);
+        // (never deeper into a mountain side than the river's own size allows: that comes down as it
+        // stands, but by the water no steeper than its material holds, where it stood as a wall)
+        float edge = rim + RiverRouter.laidBack(slope, out, hw);
+        h = Math.max(h, Math.min(ground - cut, edge));
         float w = RiverRouter.smoothstepPublic(clamp01((u - 0.7f) / 0.3f));
-        return h + (ground - h) * w;
+        h += (ground - h) * w;
+        // nor does it end in a wall where the strip does: it climbs to the ground there at that slope,
+        // and where the strip is too narrow for it, evenly over its width in ledges
+        float last = ground - RiverRouter.STEEP * slope * (zone - out);
+        if (last <= h) return h;
+        float even = (ground - rim) * u;
+        return last <= edge ? last : Math.max(h, Math.min(last, rim + lerp(even, stepped(even, 2.2f * bm), 0.85f)));
+    }
+
+    /** A slope's height {@code up} in ledges: treads {@code step} high above each other with a short riser between. */
+    private static float stepped(float up, float step) {
+        float s = up / step, fl = (float) Math.floor(s);
+        return (fl + RiverRouter.smoothstepPublic(clamp01((s - fl - 0.6f) / 0.4f))) * step;
     }
 
     // ------------------------------------------------------------------
