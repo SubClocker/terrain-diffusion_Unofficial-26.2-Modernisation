@@ -14,15 +14,7 @@
 #define TD_PHOTON_RIVER_INCLUDED
 
 #include "/include/td/td_photon_surf.glsl"
-
-uniform sampler2D uRiverWakeTex;     // (from texel 0, 1024 on, 256 x 256) 1 texel per block: flow x, z (blocks/s), white water 0..1, 1 where water runs
-
 #include "/include/td/td_photon_wake.glsl"
-
-// The river's texel at uv (0..1) of its box, in the texture it shares with the wakes.
-vec4 td_river_texel(vec2 uv) {
-    return textureLod(uRiverWakeTex, (vec2(0.0, 1024.0) + clamp(uv * 256.0, 0.5, 255.5)) * TD_WAKE_TEXEL, 0.0);
-}
 
 const float TD_RIVER_CYCLE = 3.2;   // s
 float td_river_air = 0.0;           // bubbles in the water behind what stands in it, 0..1 (td_river_surface)
@@ -54,17 +46,6 @@ float td_surf_cover(vec2 scene_xz) {
     vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
     if (clamp(uv, 0.0, 1.0) != uv) return 0.0;
     return clamp(-td_river_texel(uv).z, 0.0, 1.0);
-}
-
-// How much of the sea's waves come here past the land about (0..1, a share of their energy): the sea state's cells are 64
-// blocks wide, wider than many an inlet.
-float td_open_water(vec2 scene_xz) {
-    if (uRiverBox.z <= 0.0) return 1.0;
-    vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
-    vec2 e = min(uv, 1.0 - uv);
-    float inside = smoothstep(0.0, 0.12, min(e.x, e.y));
-    if (inside <= 0.0) return 1.0;
-    return 1.0 - inside * clamp(-td_river_texel(uv).w, 0.0, 1.0);
 }
 
 // Value noise of k cells a block drawn out along the current (samples in a row along it, pace blocks apart), 0..1 with its
