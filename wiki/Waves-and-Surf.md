@@ -78,10 +78,10 @@ with it; the foam it leaves lies on the water behind it: a white sheet at first,
 then threads. Most of it is gone after one or two seconds, the rest after some ten; high waves stir bubbles deeper, and
 their foam lasts up to twice as long. The water under it stays full of bubbles, pale and green.
 
-Old foam goes with the water it lies on. Before a wave the water runs back to it, faster just in front of it; under the
-crest it is carried forward, by the wave's volume over the depth (the solitary wave of Munk 1949), and up the face, where the
-foam is drawn out into thin streaks; until the next wave it goes back. The last half metre before the sand is full of
-sand and hides the ground.
+Old foam goes with the water it lies on. A wave carries the water forward by its volume over the depth (the solitary wave of
+Munk 1949), and once it has broken, up to a few blocks further. Until the next wave all of it runs back, faster and
+faster: the foam slides seaward and is drawn out, then goes up the new wave's face in thin streaks. The last half metre
+before the sand is full of sand and hides the ground.
 
 ## On the beach and on rocks
 

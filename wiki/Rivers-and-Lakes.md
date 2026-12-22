@@ -372,8 +372,10 @@ mobs, in main rivers, tributaries and small streams alike.
   while another shows, so it never shears apart (Max and Becker 1995; Vlachos 2010).
 - **Standing waves** stay in place over riffles and in rapids while the water runs through them, as long as a wave the
   current just holds: 0.6 m at 1 m/s, 2.6 m at 2 m/s.
-- **White water** starts at about 1.7 m/s, breaks on those standing waves and is drawn out in streaks; below a fall the
-  water is white and the foam drifts off downstream. After rain, with the speed, there is more of it.
+- **White water** is what falls: it takes air along, which comes up again while the water runs on. It is dense just below
+  each step and thins out downstream, over several blocks behind the steps of a fast river and within one behind those of a
+  slow brook. The fast water between the steps stays smooth and dark, with some streaks from about 1.7 m/s on. After
+  rain, with the speed, there is more of it.
 - **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
   as the river above it at first and whiter as it falls.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
