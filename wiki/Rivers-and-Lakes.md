@@ -20,6 +20,7 @@ Contents:
 - [Riverbeds and bed materials](#riverbeds-and-bed-materials)
 - [Rocks, driftwood and plants](#rocks-driftwood-and-plants)
 - [The river current](#the-river-current)
+- [Wakes behind rocks, piers and walls](#wakes-behind-rocks-piers-and-walls)
 - [Trees and riverside forest](#trees-and-riverside-forest)
 - [Seeing rivers on the map](#seeing-rivers-on-the-map)
 - [Rivers in older worlds](#rivers-in-older-worlds)
@@ -458,6 +459,9 @@ mobs, in main rivers, tributaries and small streams alike.
 - **Boats** drift with the water and can be rowed against all but rapids. **Items** are taken along by the drag on their
   size, **mobs** by theirs; a large animal stands where a small one is swept away.
 - `water.current_strength` in the config sets the strength (1 as described, 0 off, up to 2).
+- **Behind a rock, a pier or a wall** the current carries you less, by the same slack the water shows there: right behind a
+  rock you can rest, some widths further down it takes you again. It is worked out from the blocks up to 12 blocks up the
+  river from you.
 - It works in and above the river's bed, not in caves below it, and only in the overworld of a Terrain Diffusion world.
   **In multiplayer** the server decides, and sends the flow around
   them to players with the mod, whose own movement it is; players without the mod are moved only as boats, items and
@@ -488,13 +492,63 @@ this out again in the background, around each player and wherever frost would fr
   current just holds: 0.6 m at 1 m/s, 2.6 m at 2 m/s.
 - **White water** is what falls: it takes air along, which comes up again while the water runs on. It is dense just below
   each step and thins out downstream, over several blocks behind the steps of a fast river and within one behind those of a
-  slow brook. The fast water between the steps stays smooth and dark, with some streaks from about 1.7 m/s on. After
-  rain, with the speed, there is more of it.
+  slow brook. The fast water between the steps stays smooth and dark, with some long threads of foam from about 2.5 m/s on, bunched
+  where fast water runs along slow. After rain, with the speed, there is more of it.
+- **Wakes.** Whatever comes through the surface of running water has a wake: see [Wakes behind rocks, piers and
+  walls](#wakes-behind-rocks-piers-and-walls).
 - **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
   as the river above it at first and whiter as it falls.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.
+
+## Wakes behind rocks, piers and walls
+
+With the **patched Photon**, rocks, bridge piers, logs, posts, fences and walls that stand in running water shape it,
+whether the world made them or you built them. Only what is in the **top block of the water** counts: a bridge's deck above
+the water does nothing, its piers do. Waterlogged blocks count too. Blocks that touch are one thing, with its real width (a
+fence post is a quarter of a block); a row that reaches the bank is part of the bank.
+
+What you see depends on how fast the water runs (**U**, in m/s):
+
+| Water | Behind a rock one block wide |
+|---|---|
+| about 0.5 m/s | A smooth patch and a faint line at each side |
+| about 1 m/s | A smooth wedge, two lines where it rubs against the current, and eddies left and right in turn that roll up foam |
+| about 2.5 m/s | The water stands up to 0.3 blocks high against the rock (no higher than its top) and dips behind it; standing waves 4 blocks apart; white water where they break |
+| about 4 m/s | The same, up to 0.8 blocks high; a long white tail |
+
+How it is worked out:
+
+- **Before it** the water piles up by U²/2g, what it takes to stop it, and it dips behind.
+- **Standing waves** come from the equations of water waves for the thing's own width, length and depth of water, not from a
+  drawing. They are 2πU²/g long and lie within Kelvin's 19.5 degrees; behind a narrow thing in fast water the highest lie in
+  a narrower V (Rabaud and Moisy 2013). No wave is steeper than water can be before it breaks.
+- **The slack behind it** is as long as the depth and the bed's friction let it be, and eddies break off it in turn. Behind
+  a wide thing in shallow water they do not: the bed holds the slack still (Chen and Jirka 1995).
+- **White water** starts at about 1.5 m/s, at the thing and right behind it. How far it trails down the river depends on
+  whether the river is a rapid there: on its Froude number U/√(gh), with h its depth. A deep river (below 0.45) stays dark
+  between its rocks; a shallow one of the same speed (near 1) is white far down from each. The foam lies in patches and
+  strings, denser on the crests, and the eddies turn it.
+- **Rocks up to about half a block under the surface** lift the water over them; where it shoots over them it breaks behind.
+- **Several things** add up: waves cross, and a rock in another one's slack gets slower water and a smaller wake. Among many
+  rocks the water missing in the slacks runs faster between them, so that on average they still get the river's speed. All
+  their waves together stand no higher than U²/2g. No two are alike: each has its own size, lean and beat.
+- **The mod's own rapids** count too: the bare rock that parts the water there and the boulders piled in it.
+- **A wall across the whole river** piles the water up and leaves it slow and without foam below.
+
+Wakes are shown up to about 56 blocks from you, for the nearest 400 things. They fade in, nearest first, and when the river
+rises or you build in it they run into their new shape. Eddies too small to be seen from where you stand are left out.
+
+*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`,
+on by default) turns them off. The current is weaker behind things either way: that belongs to the world, not to the picture.
+Without a shader pack there are none yet. Boats, players and animals make none, and lakes and the sea have none: there the
+water does not run.
+
+**What it costs.** They are worked out on a thread of their own, some tenths of a second to a few seconds of work for a river
+full of rocks each time you come to a new stretch. On the graphics card they should take some tenths of a millisecond a frame at
+full HD where wakes fill the view, and nothing where nothing stands near; that is an estimate from a software renderer, not
+measured on a card.
 
 ## Trees and riverside forest
 
@@ -569,6 +623,10 @@ Water Resources Bulletin 25(4), 881-890; Jonkman, S.N. and Penning-Rowsell, E. (
 flows*, Journal of the American Water Resources Association 44(5), 1208-1218. Its look: Max, N. and Becker, B. (1995), *Flow
 visualization using moving textures*, Proceedings of the ICASE/LaRC Symposium on Visualizing Time-Varying Data, 77-87;
 Vlachos, A. (2010), *Water flow in Portal 2*, SIGGRAPH 2010 course Advances in Real-Time Rendering.
+
+Wakes: Lamb, H. (1932), *Hydrodynamics*, 6th ed., Cambridge University Press (waves on a stream); Rabaud, M. and Moisy,
+F. (2013), *Ship wakes: Kelvin or Mach angle?*, Physical Review Letters 110, 214503; Chen, D. and Jirka, G.H. (1995),
+*Experimental study of plane turbulent wakes in a shallow water layer*, Fluid Dynamics Research 16, 11-41.
 
 The meander model follows [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License
 2.0) and the papers it implements: Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering:

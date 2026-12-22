@@ -537,19 +537,7 @@ public final class FloraFeature {
     // envelopes
 
     static float trap(float[] t, float v) {
-        if (t == null) return 1f;
-        float a = t[0], b = t[1], c = t[2], d = t[3];
-        if (!Float.isNaN(b) && v < b) {
-            if (Float.isNaN(a)) return 1f;
-            if (v <= a) return 0f;
-            return (v - a) / (b - a);
-        }
-        if (!Float.isNaN(c) && v > c) {
-            if (Float.isNaN(d)) return 1f;
-            if (v >= d) return 0f;
-            return (d - v) / (d - c);
-        }
-        return 1f;
+        return FloraCatalogue.trap(t, v);
     }
 
     private static boolean overlaps(float[] t, float lo, float hi) {
@@ -1076,25 +1064,6 @@ public final class FloraFeature {
             succFire = false;
         }
 
-        /**
-         * Weight of a species in the canopy of a stand whose trees grew up in relative light {@code l}, after the
-         * juvenile growth of SORTIE (Pacala et al. 1993, 1996): a Michaelis-Menten response
-         * {@code G = a l / (a / s + l)} whose asymptote {@code a} is high for light-demanding species and whose
-         * slope at low light {@code s} is high for shade-tolerant ones (from the species' shade tolerance tau; the
-         * curves of tau 0.1 and 0.9 cross at about 30 % light). Growth decides who reaches the canopy, as in
-         * SORTIE's growth-dependent juvenile mortality (Kobe et al. 1995) and FORMIND's light competition (Kohler
-         * and Huth 1998), so the weight is G cubed. After a fire the species that regenerate from serotinous cones,
-         * root suckers or light seed (flags pioneer, fire, clone) arrive first: three times the weight.
-         */
-        static double successionWeight(Species s, float l, boolean fire) {
-            double tau = Math.max(0, Math.min(1, s.tau));
-            double a = 1.6 - tau, half = 0.6 * StrictMath.pow(0.05 / 0.6, tau);
-            double g = a * l / (half + l);
-            double w = g * g * g;
-            if (fire && (s.pioneer || s.fire || s.clone)) w *= 3;
-            return w;
-        }
-
         float stand(Species s, int x, int z) {
             return 0.35f + 0.65f * (1f + nz(STAND, x, z, 101.3f * (s.index + 1))) ;
         }
@@ -1166,7 +1135,7 @@ public final class FloraFeature {
                 double co = zCore(s, k);
                 double wi = s.weight * (rp + co * (1.0 - rp)) * stand(s, x, z) * pow(sf, exp);
                 if (s.oldOnly) wi *= succAge < DEV_OLD ? 0 : 0.35;
-                if (succL >= 0f) wi *= successionWeight(s, succL, succFire);
+                if (succL >= 0f) wi *= s.successionWeight(succL, succFire);
                 w[i] = wi;
                 total += wi;
             }

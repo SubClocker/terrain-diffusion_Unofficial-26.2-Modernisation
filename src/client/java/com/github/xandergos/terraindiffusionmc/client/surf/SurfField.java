@@ -84,6 +84,8 @@ public final class SurfField {
         public final float[] bare;
         /** How far the land goes on past the shore line before there is water again (blocks). */
         public float land;
+        /** How far the paths run beside each other on land (blocks): not past the middle of a spit, nor where they cross. */
+        float beside = LAND;
         /** Offset of the travel time that keeps the crests in place when the window is made anew; decays (s). */
         public float timeShift;
 
@@ -104,6 +106,21 @@ public final class SurfField {
             bare = new float[n];
             way = new int[n];
         }
+
+        /** This path without its first samples. */
+        Ray from(int cut) {
+            if (cut <= 0) return this;
+            Ray r = new Ray(n - cut, shore - cut);
+            System.arraycopy(x, cut, r.x, 0, r.n);
+            System.arraycopy(z, cut, r.z, 0, r.n);
+            System.arraycopy(way, cut, r.way, 0, r.n);
+            float[][] a = {time, depth, ground, dx, dz, fade}, b = {r.time, r.depth, r.ground, r.dx, r.dz, r.fade};
+            for (int i = 0; i < a.length; i++) System.arraycopy(a[i], cut, b[i], 0, r.n);
+            for (int k = 0; k < r.n; k++) r.fade[k] = Math.min(r.fade[k], (float) SurfMesh.smooth01(k / BLEND));
+            r.along = along;
+            r.beside = beside;
+            return r;
+        }
     }
 
     /** How far out from the nearest shore the waves are followed (blocks). */
@@ -119,6 +136,15 @@ public final class SurfField {
     public final List<List<Ray>> chains = new ArrayList<>();
     /** Ground over the water's surface (blocks), distance to the shore (blocks, positive in the water), depth felt. */
     final float[] ground, dist, depth;
+    /** Land of fewer blocks than this is a rock in the waves' way: they run past it, and it has no surf of its own. */
+    private static final int ROCK = 40;
+    /** Water narrower than twice this (blocks) has no surf: it is too short for waves to rise and break in it. */
+    private static final double ROOM = 20;
+    /** Distance to the middle between two shores, and how far a place is from water with {@link #ROOM} (blocks). */
+    private float[] middle, narrow;
+    /** Whose paths cover each block (a number for every piece of shore, 0 none), and the last number given. */
+    private short[] taken = new short[N * N];
+    private short piece;
     /** Squared distance to the nearest place that is not loaded; null when all is. */
     private final float[] loaded;
     /** Travel time on the {@link #M} grid, and the shelter (0..1). */
@@ -133,7 +159,8 @@ public final class SurfField {
     public SurfField(int ox, int oz, float[] ground, Sea sea, FarLand far, double spacing, double cx, double cz, double radius) {
         this.ox = ox;
         this.oz = oz;
-        this.ground = ground;
+        this.ground = withoutRocks(ground);
+        ground = this.ground;
         this.sea = sea;
         midX = cx;
         midZ = cz;
@@ -146,8 +173,85 @@ public final class SurfField {
         loaded = any ? edt(gone, true) : null;
         shelterFrom(far);
         travel();
+        shores();
         paths(spacing, cx, cz, radius);
+        middle = narrow = null;
+        taken = null;
         heights();
+    }
+
+    // --- shores ---------------------------------------------------------------------------------
+
+    /** The ground with the small rocks taken down to the bottom round them. */
+    private static float[] withoutRocks(float[] in) {
+        float[] g = in.clone();
+        boolean[] done = new boolean[N * N];
+        int[] at = new int[N * N];
+        for (int q = 0; q < g.length; q++) {
+            if (done[q] || !(g[q] >= -0.05f)) continue;
+            int n = 0, wet = 0;
+            float sum = 0;
+            boolean border = false;
+            at[n++] = q;
+            done[q] = true;
+            for (int k = 0; k < n; k++) {
+                int i = at[k] % N, j = at[k] / N;
+                border |= i == 0 || j == 0 || i == N - 1 || j == N - 1;
+                for (int d = 0; d < 9; d++) {
+                    int x = i + d % 3 - 1, z = j + d / 3 - 1, o = z * N + x;
+                    if (x < 0 || z < 0 || x >= N || z >= N) continue;
+                    if (!(in[o] >= -0.05f)) {
+                        if (Float.isNaN(in[o])) continue;
+                        sum += in[o];
+                        wet++;
+                    } else if (!done[o]) {
+                        done[o] = true;
+                        at[n++] = o;
+                    }
+                }
+            }
+            if (n >= ROCK || border || wet == 0) continue;
+            for (int k = 0; k < n; k++) g[at[k]] = Math.min(-0.6f, sum / wet);
+        }
+        return g;
+    }
+
+    /**
+     * Every place in the water belongs to its nearest shore. Where two shores face each other the waves of each run out to
+     * the middle between them (the ridge of the distance to the shore; Blum 1967), so that no two sheets lie in the same
+     * water; and water with less than {@link #ROOM} to the middle has none.
+     */
+    private void shores() {
+        boolean[] wet = new boolean[N * N], mark = new boolean[N * N];
+        for (int k = 0; k < wet.length; k++) wet[k] = !(ground[k] >= -0.05f);
+        int[] near = new int[N * N];
+        float[] d = edt(wet, false, near);
+        for (int j = 0; j < N - 1; j++) {
+            for (int i = 0; i < N - 1; i++) {
+                int a = j * N + i;
+                if (!wet[a] || d[a] > 1e7f) continue;
+                for (int b = a + 1; b <= a + N; b += N - 1) {
+                    if (!wet[b] || near[a] == near[b]) continue;
+                    double ax = near[a] % N - i, az = near[a] / N - j, bx = near[b] % N - b % N, bz = near[b] / N - b / N;
+                    // (more than 100 degrees between the ways to the two shores)
+                    if (ax * bx + az * bz < -0.17 * Math.sqrt(d[a] * (double) d[b])) mark[a] = mark[b] = true;
+                }
+            }
+        }
+        middle = root(edt(mark, true));
+        for (int k = 0; k < mark.length; k++) mark[k] = d[k] >= ROOM * ROOM;
+        narrow = root(edt(mark, true));
+        for (int k = 0; k < mark.length; k++) narrow[k] -= (float) ROOM;
+    }
+
+    private static float[] root(float[] a) {
+        for (int k = 0; k < a.length; k++) a[k] = (float) Math.sqrt(a[k]);
+        return a;
+    }
+
+    private float cell(float[] a, double x, double z) {
+        int i = Math.max(0, Math.min(N - 1, (int) Math.floor(x) - ox)), j = Math.max(0, Math.min(N - 1, (int) Math.floor(z) - oz));
+        return a[j * N + i];
     }
 
     // --- depth ----------------------------------------------------------------------------------
@@ -164,11 +268,16 @@ public final class SurfField {
 
     /** Squared distance of each cell to the nearest cell whose {@code wet} equals {@code to} (Felzenszwalb and Huttenlocher 2012). */
     private static float[] edt(boolean[] wet, boolean to) {
+        return edt(wet, to, null);
+    }
+
+    /** The same; near: which cell that is. */
+    private static float[] edt(boolean[] wet, boolean to, int[] near) {
         float[] f = new float[N * N];
         final float inf = 1e8f;
         for (int k = 0; k < f.length; k++) f[k] = wet[k] == to ? 0f : inf;
         float[] line = new float[N], out = new float[N];
-        int[] v = new int[N];
+        int[] v = new int[N], from = new int[N];
         float[] zz = new float[N + 1];
         for (int pass = 0; pass < 2; pass++) {
             for (int j = 0; j < N; j++) {
@@ -192,6 +301,12 @@ public final class SurfField {
                 for (int q = 0; q < N; q++) {
                     while (zz[k + 1] < q) k++;
                     out[q] = (q - v[k]) * (q - v[k]) + line[v[k]];
+                    from[q] = v[k];
+                }
+                if (near != null && pass == 0) for (int i = 0; i < N; i++) near[i * N + j] = from[i] * N + j;
+                if (near != null && pass == 1) {
+                    for (int i = 0; i < N; i++) from[i] = near[j * N + from[i]];
+                    System.arraycopy(from, 0, near, j * N, N);
                 }
                 for (int i = 0; i < N; i++) {
                     if (pass == 0) f[i * N + j] = out[i];
@@ -277,28 +392,57 @@ public final class SurfField {
         return phaseSpeed(omega, h + 0.6 * Math.min(0.75 * sea.hs, 0.8 * h + 0.25 * Math.min(1, sea.hs)), sea.g);
     }
 
+    /** Seconds the waves take over a block of a felt depth. */
+    double slowness(double h) {
+        return 1 / speed(h);
+    }
+
+    /**
+     * The share of the waves' energy that comes to a place past the land: over 11 directions within 75 degrees of the waves'
+     * own, out to 1500 blocks. In the window every 4 blocks; past its border from the coarser land, as from every 32 blocks.
+     */
     private void shelterFrom(FarLand far) {
-        // coarse: every 8 cells of the M grid, 11 directions within 75 degrees of the waves', out to 1500 blocks
-        int S = 8, R = M / S + 1;
+        int A = 11, S = 2, R = M / S + 1, F = 16, Q = M / F + 1;
+        double[] ux = new double[A], uz = new double[A], w = new double[A];
+        double all = 0;
+        for (int a = 0; a < A; a++) {
+            double t = (a - 5) * Math.toRadians(15);
+            ux[a] = -Math.cos(sea.dir + t);
+            uz[a] = -Math.sin(sea.dir + t);
+            all += w[a] = Math.pow(Math.cos(0.5 * t), 2 * sea.spread);
+        }
+        boolean[] land = new boolean[Q * Q * A];
+        for (int q = 0; far != null && q < land.length; q++) {
+            int a = q % A;
+            double x0 = q / A % Q * F * CELL, z0 = q / A / Q * F * CELL;
+            for (double s = 6; s < 1500 && !land[q]; s += s < 260 ? 4 : 32) {
+                double x = x0 + ux[a] * s, z = z0 + uz[a] * s;
+                if (!(x >= 0 && z >= 0 && x < N && z < N)) land[q] = far.land(ox + x, oz + z);
+            }
+        }
         float[] c = new float[R * R];
         for (int j = 0; j < R; j++) {
             for (int i = 0; i < R; i++) {
-                double x0 = i * S * CELL, z0 = j * S * CELL, sum = 0, all = 0;
-                for (int a = -5; a <= 5; a++) {
-                    double t = a * Math.toRadians(15), w = Math.pow(Math.cos(0.5 * t), 2 * sea.spread);
-                    double ux = -Math.cos(sea.dir + t), uz = -Math.sin(sea.dir + t);
-                    all += w;
-                    boolean open = true;
-                    for (double s = 6; s < 1500 && open; s += s < 260 ? 4 : 32) {
-                        double x = x0 + ux * s, z = z0 + uz * s;
-                        if (x >= 0 && z >= 0 && x < N && z < N) {
-                            // (starting on land beside the shore: the land there is not in the way)
-                            if (s > 14 && ground[(int) z * N + (int) x] >= 0.3f) open = false;
-                        } else if (far != null && far.land(ox + x, oz + z)) {
-                            open = false;
-                        }
+                double x0 = i * S * CELL, z0 = j * S * CELL, sum = 0;
+                // (a place on land beside the shore sees what the water before it sees)
+                for (int k = 0; k < 4; k++) {
+                    double d = sample(dist, ox + x0, oz + z0), gx = sample(dist, ox + x0 + 1.5, oz + z0) - sample(dist, ox + x0 - 1.5, oz + z0), gz = sample(dist, ox + x0, oz + z0 + 1.5) - sample(dist, ox + x0, oz + z0 - 1.5), g = Math.hypot(gx, gz);
+                    if (d > 1.5 || d < -14 || g < 1e-3) break;
+                    x0 += gx / g * (2 - d);
+                    z0 += gz / g * (2 - d);
+                }
+                int near = Math.min(Q - 1, (j * S + F / 2) / F) * Q + Math.min(Q - 1, (i * S + F / 2) / F);
+                for (int a = 0; a < A; a++) {
+                    boolean open = !land[near * A + a];
+                    // (the distance to the shore tells how far the way is free at least)
+                    for (double s = 1; open; ) {
+                        double x = x0 + ux[a] * s, z = z0 + uz[a] * s;
+                        if (!(x >= 0 && z >= 0 && x < N && z < N)) break;
+                        float d = dist[(int) z * N + (int) x];
+                        if (d <= 0) open = false;
+                        s += Math.max(1.5, 0.8 * d);
                     }
-                    if (open) sum += w;
+                    if (open) sum += w[a];
                 }
                 c[j * R + i] = (float) (sum / all);
             }
@@ -314,19 +458,70 @@ public final class SurfField {
         }
     }
 
+    /** How much of the sea's waves come to a place (0..1, a share of their energy). */
+    float open(double x, double z) {
+        return sampleShelter(x, z);
+    }
+
+    /**
+     * When the waves cross the window's border they come in over (west or east, else north or south), place by place, from
+     * the corner they meet first. They have run over a bottom that falls off from the shore: the part of their slowness along
+     * the shore is still that of deep water, the part towards it follows from the depth (Snell's law), so that waves that run
+     * along a shore reach the window turned towards it already. Without one straight shore in the window they are as in
+     * deep water. in: the way to the shore (x, z), its length how straight the shore is.
+     */
+    private float[] border(boolean west, double ux, double uz, double[] in, double c0) {
+        float[] t = new float[M];
+        int side = (west ? ux : uz) > 0 ? 0 : M - 1, from = (west ? uz : ux) > 0 ? 0 : M - 1, step = from == 0 ? 1 : -1;
+        double at = 1000 + (((west ? side : from) * CELL - N / 2) * ux + ((west ? from : side) * CELL - N / 2) * uz) / c0, was = 0;
+        double l = Math.hypot(in[0], in[1]), nx = l > 0 ? in[0] / l : 0, nz = l > 0 ? in[1] / l : 0, to = ux * nx + uz * nz, past = (ux * -nz + uz * nx) / c0;
+        // (of waves that run a little off the shore those of their spread that turn to it are the ones that arrive)
+        double q = SurfMesh.smooth01((l - 0.35) / 0.4) * SurfMesh.smooth01((to + 0.5) / 0.3);
+        for (int n = 0; n < M; n++) {
+            int k = from + n * step, i = west ? side : k, j = west ? k : side;
+            float h = depth[(j * CELL + 1) * N + i * CELL + 1];
+            double s = 1 / (h > 0 ? speed(h) : c0), on = Math.sqrt(Math.max(s * s - past * past, 0));
+            double run = step * ((1 - q) * (west ? uz : ux) / c0 + q * (west ? past * nx + on * nz : past * -nz + on * nx));
+            if (n > 0) at += 0.5 * (run + was) * CELL;
+            was = run;
+            t[k] = (float) at;
+        }
+        return t;
+    }
+
+    /** The way to the shore, meant over the window's water: as long as 1 for a straight shore, 0 round an island. */
+    private double[] shoreward() {
+        double x = 0, z = 0;
+        int n = 0;
+        for (int j = 4; j < N - 4; j += 4) {
+            for (int i = 4; i < N - 4; i += 4) {
+                int k = j * N + i;
+                if (dist[k] <= 1) continue;
+                double gx = dist[k - 3] - dist[k + 3], gz = dist[k - 3 * N] - dist[k + 3 * N], g = Math.hypot(gx, gz);
+                n++;
+                if (g < 1e-3) continue;
+                x += gx / g;
+                z += gz / g;
+            }
+        }
+        return n == 0 ? new double[2] : new double[]{x / n, z / n};
+    }
+
     private void travel() {
         final float inf = 1e9f;
         float[] slow = new float[M * M];
         java.util.Arrays.fill(time, inf);
-        double ux = Math.cos(sea.dir), uz = Math.sin(sea.dir), c0 = phaseSpeed(omega, 12, sea.g);
+        double ux = Math.cos(sea.dir), uz = Math.sin(sea.dir), c0 = sea.g / omega;   // (in deep water)
+        double[] to = shoreward();
+        float[][] in = {border(true, ux, uz, to, c0), border(false, ux, uz, to, c0)};
         for (int j = 0; j < M; j++) {
             for (int i = 0; i < M; i++) {
                 int k = (j * CELL + 1) * N + i * CELL + 1, m = j * M + i;
                 slow[m] = dist[k] > -3 ? (float) (1.0 / speed(depth[k])) : inf;
                 boolean border = i == 0 || j == 0 || i == M - 1 || j == M - 1;
                 if (!border || slow[m] >= inf) continue;
-                boolean in = i == 0 && ux > 0.05 || i == M - 1 && ux < -0.05 || j == 0 && uz > 0.05 || j == M - 1 && uz < -0.05;
-                if (in) time[m] = (float) (((i * CELL - N / 2) * ux + (j * CELL - N / 2) * uz) / c0 + 1000);
+                if (i == (ux > 0 ? 0 : M - 1) && Math.abs(ux) > 0.05) time[m] = in[0][j];
+                if (j == (uz > 0 ? 0 : M - 1) && Math.abs(uz) > 0.05) time[m] = Math.min(time[m], in[1][i]);
             }
         }
         for (int round = 0; round < 3; round++) {
@@ -462,7 +657,9 @@ public final class SurfField {
     }
 
     private void paths(double spacing, double cx, double cz, double radius) {
-        for (List<double[]> line : shoreLines(cx, cz, radius)) {
+        List<List<double[]>> lines = shoreLines(cx, cz, radius);
+        lines.sort((a, b) -> b.size() - a.size());
+        for (List<double[]> line : lines) {
             // even spacing along the line, the line smoothed first
             int n = line.size();
             double[] px = new double[n], pz = new double[n];
@@ -491,25 +688,134 @@ public final class SurfField {
             }
             List<Ray> chain = new ArrayList<>();
             for (double[] s : seeds) {
-                Ray r = trace(s[0], s[1]);
+                Ray r = cell(narrow, s[0], s[1]) > 6 ? null : trace(s[0], s[1]);
                 if (r == null || !chain.isEmpty() && !beside(chain.get(chain.size() - 1), r, spacing)) {
-                    close(chain, spacing);
+                    part(chain, spacing);
                     chain = new ArrayList<>();
                 }
                 if (r == null) continue;
                 r.along = s[2];
                 chain.add(r);
             }
-            close(chain, spacing);
+            part(chain, spacing);
         }
     }
 
-    /** Whether two paths run side by side (no land or fold between them). */
+    /** Shortest path (blocks before the shore). */
+    private static final int SHORT = 14;
+
+    /**
+     * Makes one surface without folds of a chain's paths: they end where two of them cross or part too far, or where they
+     * come into water that is covered already; from path to path their length changes by a block at most. A chain falls into
+     * pieces where paths get too short.
+     */
+    private void part(List<Ray> chain, double spacing) {
+        int m = chain.size();
+        if (m < 6) return;
+        for (int j = 0; j < m; j++) java.util.Arrays.fill(chain.get(j).way, j);
+        for (int j = 1; j < m; j++) join(chain.get(j - 1), chain.get(j), 0.4 * spacing);
+        int[] keep = new int[m], land = new int[m];
+        double turn = 0;
+        for (int j = 0; j < m; j++) {
+            Ray r = chain.get(j);
+            keep[j] = r.shore;
+            // (on land: not past the middle of a spit)
+            int k = 1;
+            while (k < LAND && sample(dist, r.x[r.shore + k], r.z[r.shore + k]) < sample(dist, r.x[r.shore + k - 1], r.z[r.shore + k - 1]) - 0.15) k++;
+            land[j] = k;
+            if (j + 1 < m) turn += side(r, chain.get(j + 1), 1, -1);
+        }
+        for (int j = 0; j + 1 < m; j++) {
+            Ray a = chain.get(j), b = chain.get(j + 1);
+            for (int k = 1; k <= Math.min(keep[j], keep[j + 1]); k++) {
+                if (one(a, b, k)) continue;
+                int p = a.shore - k, q = b.shore - k;
+                double wide = Math.abs((b.x[q] - a.x[p]) * a.dz[p] - (b.z[q] - a.z[p]) * a.dx[p]);
+                if (side(a, b, k, -1) * turn > 0 && wide < 3 * spacing + 0.15 * k) continue;
+                keep[j] = Math.min(keep[j], k - 1);
+                keep[j + 1] = Math.min(keep[j + 1], k - 1);
+            }
+            for (int k = 1; k <= Math.min(land[j], land[j + 1]); k++) {
+                if (side(a, b, k, 1) * turn < 0) continue;
+                land[j] = land[j + 1] = k - 1;
+            }
+        }
+        even(keep);
+        even(land);
+        piece++;
+        for (int j = 0; j + 1 < m; j++) {
+            Ray a = chain.get(j), b = chain.get(j + 1);
+            for (int k = 1; k <= Math.min(keep[j], keep[j + 1]); k++) {
+                if (one(a, b, k) || take(a, b, k)) continue;
+                keep[j] = Math.min(keep[j], k - 1);
+                keep[j + 1] = Math.min(keep[j + 1], k - 1);
+            }
+        }
+        even(keep);
+        List<Ray> out = new ArrayList<>();
+        for (int j = 0; j < m; j++) {
+            Ray r = chain.get(j);
+            if (keep[j] < SHORT) {
+                close(out, spacing);
+                out = new ArrayList<>();
+                continue;
+            }
+            r.beside = land[j];
+            out.add(r.from(r.shore - keep[j]));
+        }
+        close(out, spacing);
+    }
+
+    /** Lets a length change by 1 at most from path to path. */
+    private static void even(int[] a) {
+        for (int j = 1; j < a.length; j++) a[j] = Math.min(a[j], a[j - 1] + 1);
+        for (int j = a.length - 2; j >= 0; j--) a[j] = Math.min(a[j], a[j + 1] + 1);
+    }
+
+    /** Whether two paths are on one way at the k-th step before the shore. */
+    private static boolean one(Ray a, Ray b, int k) {
+        return a.way[a.shore - k] == b.way[b.shore - k] && a.way[a.shore - k + 1] == b.way[b.shore - k + 1];
+    }
+
+    /** Which side of path a its neighbour b is on along the k-th step from the shore (to: -1 out to sea, 1 up the land), as an area; 0: they cross. */
+    private static double side(Ray a, Ray b, int k, int to) {
+        int p = a.shore + k * to, q = b.shore + k * to;
+        double ax = a.x[p] - a.x[p - to], az = a.z[p] - a.z[p - to], bx = b.x[q] - b.x[q - to], bz = b.z[q] - b.z[q - to];
+        double one = ax * (b.z[q - to] - a.z[p - to]) - az * (b.x[q - to] - a.x[p - to]), two = bx * (b.z[q] - a.z[p]) - bz * (b.x[q] - a.x[p]);
+        return one * two < 0 && Math.min(Math.abs(one), Math.abs(two)) > 1e-3 ? 0 : one + two;
+    }
+
+    /** Takes the blocks between two paths along the k-th step for their chain; false: one of them is taken already. */
+    private boolean take(Ray a, Ray b, int k) {
+        int p = a.shore - k, q = b.shore - k, n = 0;
+        double[] x = {a.x[p + 1], a.x[p], b.x[q], b.x[q + 1]}, z = {a.z[p + 1], a.z[p], b.z[q], b.z[q + 1]};
+        int x0 = (int) Math.floor(Math.min(Math.min(x[0], x[1]), Math.min(x[2], x[3]))) - ox, x1 = (int) Math.floor(Math.max(Math.max(x[0], x[1]), Math.max(x[2], x[3]))) - ox;
+        int z0 = (int) Math.floor(Math.min(Math.min(z[0], z[1]), Math.min(z[2], z[3]))) - oz, z1 = (int) Math.floor(Math.max(Math.max(z[0], z[1]), Math.max(z[2], z[3]))) - oz;
+        int[] mine = new int[Math.max(1, (x1 - x0 + 1) * (z1 - z0 + 1))];
+        for (int j = Math.max(0, z0); j <= Math.min(N - 1, z1); j++) {
+            for (int i = Math.max(0, x0); i <= Math.min(N - 1, x1); i++) {
+                // (a place in the block that no path of a straight shore runs along)
+                double px = ox + i + 0.5137, pz = oz + j + 0.4871;
+                boolean in = false;
+                for (int e = 0, f = 3; e < 4; f = e++) {
+                    if (z[e] > pz != z[f] > pz && px < (x[f] - x[e]) * (pz - z[e]) / (z[f] - z[e]) + x[e]) in = !in;
+                }
+                if (!in) continue;
+                if (taken[j * N + i] == piece) return false;
+                for (int d = 0; d < 9; d++) {
+                    int o = Math.max(0, Math.min(N - 1, j + d / 3 - 1)) * N + Math.max(0, Math.min(N - 1, i + d % 3 - 1));
+                    if (taken[o] != 0 && taken[o] != piece) return false;
+                }
+                mine[n++] = j * N + i;
+            }
+        }
+        for (int i = 0; i < n; i++) taken[mine[i]] = piece;
+        return true;
+    }
+
+    /** Whether two paths begin side by side on the shore. */
     private static boolean beside(Ray a, Ray b, double spacing) {
-        int k = Math.min(a.shore, b.shore);
-        double far = Math.hypot(a.x[a.shore - k] - b.x[b.shore - k], a.z[a.shore - k] - b.z[b.shore - k]);
-        double near = Math.hypot(a.x[a.shore] - b.x[b.shore], a.z[a.shore] - b.z[b.shore]);
-        return near < 3 * spacing && far < 10 * spacing + 4;
+        return Math.hypot(a.x[a.shore] - b.x[b.shore], a.z[a.shore] - b.z[b.shore]) < 3 * spacing;
     }
 
     private Ray trace(double sx, double sz) {
@@ -554,12 +860,12 @@ public final class SurfField {
             double qx = x + dx, qz = z + dz;
             if (qx < ox + 3 || qz < oz + 3 || qx > ox + N - 3 || qz > oz + N - 3) break;
             double out = sample(dist, qx, qz);
-            if (n > 4 && out < 0.5 || out > OUT) break;   // land across the way; far enough out
+            if (n > 4 && out < 0.5 || out > OUT || cell(middle, qx, qz) < 1.5) break;   // land across the way; far enough out; another shore's water
             x = qx;
             z = qz;
         }
         if (n > max) n = max;
-        if (n < 14) return null;
+        if (n < SHORT) return null;
         int land = LAND;
         Ray r = new Ray(n + 1 + land, n);
         for (int k = 0; k <= n; k++) {
@@ -637,8 +943,6 @@ public final class SurfField {
     private void close(List<Ray> chain, double spacing) {
         int m = chain.size();
         if (m < 6) return;
-        for (int j = 0; j < m; j++) java.util.Arrays.fill(chain.get(j).way, j);
-        for (int j = 1; j < m; j++) join(chain.get(j - 1), chain.get(j), 0.4 * spacing);
         // the travel time and the depth vary smoothly from path to path
         for (int pass = 0; pass < 2; pass++) {
             float[][] tt = new float[m][];
@@ -693,7 +997,11 @@ public final class SurfField {
                 r.land = k - r.shore - 0.6f;
                 break;
             }
-            r.edge = (float) SurfMesh.smooth01(Math.min(j, m - 1 - j) * spacing / 10);
+            r.land = Math.min(r.land, r.beside);
+            // (where hardly any wave gets to, the water is left to the sea's own look)
+            double most = 0;
+            for (int k = Math.max(0, r.shore - 40); k <= r.shore; k += 4) most = Math.max(most, sampleShelter(r.x[k], r.z[k]));
+            r.edge = (float) (SurfMesh.smooth01(Math.min(j, m - 1 - j) * spacing / 10) * SurfMesh.smooth01((sea.hs * Math.sqrt(most) - 0.1) / 0.12));
             for (int k = 0; k <= r.shore; k++) {
                 float sum = 0;
                 // (the ground's block steps evened out over some blocks)
@@ -705,7 +1013,11 @@ public final class SurfField {
                 r.deep[k] = r.cliff ? sum / 25 : Math.min(sum / 25, (0.3f + 0.12f * (r.shore - k)) * (r.shore - k));
             }
         }
-        chains.add(chain);
+        for (Ray r : chain) {
+            if (r.edge <= 0) continue;
+            chains.add(chain);
+            return;
+        }
     }
 
     /** What the paths' parting and coming together make of the waves, summed and counted on the {@link #M} grid. */
