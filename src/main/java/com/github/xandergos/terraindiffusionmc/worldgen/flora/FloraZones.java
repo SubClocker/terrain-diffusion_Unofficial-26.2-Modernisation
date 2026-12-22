@@ -97,10 +97,10 @@ final class FloraZones {
                     }
                     float[] al = new float[n], co = new float[n];
                     boolean any = z == 0;
-                    // ground plants grow everywhere unless zoned or kept out; woody plants only where listed
+                    // woody plants grow only where listed; for the plants of the ground see GroundCover
                     for (Species s : cat.all) {
                         boolean ground = s.layer == Layer.F || s.layer == Layer.G;
-                        al[s.index] = any ? 1f : ground && !s.zoned ? 1f : 0f;
+                        al[s.index] = any || ground ? 1f : 0f;
                     }
                     for (int i = 2; i < parts.length; i++) {
                         String sec = parts[i].trim();
@@ -126,8 +126,6 @@ final class FloraZones {
                                     co[s.index] = 1f;
                                 }
                                 case "minor" -> al[s.index] = weight;
-                                case "field" -> al[s.index] = 1f;
-                                case "nofield" -> al[s.index] = 0f;
                                 default -> throw new IllegalArgumentException("unknown section " + key);
                             }
                         }

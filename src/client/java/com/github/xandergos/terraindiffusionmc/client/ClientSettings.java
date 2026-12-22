@@ -521,17 +521,20 @@ public final class ClientSettings {
     public enum CalendarPosition { TOP_LEFT, TOP_RIGHT }
 
     /**
-     * Wind waves on the sea and lakes in a patched Photon: how many waves are summed per pixel (sea and swell, short
-     * waves and ripples); off: Photon's own waves.
+     * Wind waves on the sea and lakes in a patched Photon: from which wavelength on they are drawn, how sharp, and how
+     * exactly near ones hide each other; off: Photon's own waves.
      */
     public enum OceanWaves {
-        OFF(0, 0), LOW(24, 8), MEDIUM(36, 12), HIGH(52, 16);
+        OFF(0, 0, 0), LOW(9, 1, 2), MEDIUM(10, 0, 3), HIGH(10, -0.4f, 4);
 
-        public final int sea, ripples;
+        /** Bands of wavelengths drawn, longest first; how much coarser they are read (steps of 2); steps of the parallax. */
+        public final int bands, parallax;
+        public final float coarser;
 
-        OceanWaves(int sea, int ripples) {
-            this.sea = sea;
-            this.ripples = ripples;
+        OceanWaves(int bands, float coarser, int parallax) {
+            this.bands = bands;
+            this.coarser = coarser;
+            this.parallax = parallax;
         }
     }
 

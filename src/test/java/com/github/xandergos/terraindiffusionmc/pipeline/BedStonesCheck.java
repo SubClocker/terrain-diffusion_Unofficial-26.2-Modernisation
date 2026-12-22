@@ -71,7 +71,58 @@ public class BedStonesCheck {
         }
         // in a rapid drawn 4 blocks deep, on heaps 3.6 blocks high
         for (float bm : new float[] {1.875f, 3.75f}) rapid(bm, 4f, 0.4f);
+        asked();
         System.exit(fails == 0 ? 0 : 1);
+    }
+
+    /** How far outside a chunk the land is asked for, on dry banks and in the water: what the feature has to read round it. */
+    private static void asked() {
+        for (boolean wet : new boolean[] {false, true}) {
+            int[] far = {0};
+            for (int cz = 0; cz < N; cz += 16) {
+                for (int cx = 0; cx < N; cx += 16) {
+                    int x0 = cx, z0 = cz;
+                    BedStones.Land flat = flat(1f, 0.4f, 0f), land = new BedStones.Land() {
+                        void ask(int x, int z) {
+                            far[0] = Math.max(far[0], Math.max(Math.max(x0 - x, x - x0 - 15), Math.max(z0 - z, z - z0 - 15)));
+                        }
+
+                        @Override
+                        public int ground(int x, int z) {
+                            ask(x, z);
+                            return flat.ground(x, z);
+                        }
+
+                        @Override
+                        public boolean water(int x, int z) {
+                            ask(x, z);
+                            return wet;
+                        }
+
+                        @Override
+                        public float d50(int x, int z) {
+                            ask(x, z);
+                            return flat.d50(x, z);
+                        }
+
+                        @Override
+                        public double angle(int x, int z) {
+                            ask(x, z);
+                            return flat.angle(x, z);
+                        }
+
+                        @Override
+                        public float lag(int x, int z) {
+                            ask(x, z);
+                            return flat.lag(x, z);
+                        }
+                    };
+                    BedStones.lay(land, cx - 1, cz - 1, 18, 1.875f, SEED);
+                }
+            }
+            ok(far[0] <= BedStones.REACH + 1, String.format("%s: land asked for up to %d columns outside the chunk (known: %d)",
+                    wet ? "water" : "bank", far[0], BedStones.REACH + 1));
+        }
     }
 
     private static void check(float bm, float d50, float lag) {

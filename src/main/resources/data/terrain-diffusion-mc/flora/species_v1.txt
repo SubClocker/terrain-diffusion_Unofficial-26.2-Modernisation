@@ -15,7 +15,10 @@
 #   access; w weight; r crown radius (blocks); o crown opacity; log fallen-log block; keep=class:factor
 #   (live ground veto: sand, rock, gravel, snow, mud); realm=H:x,C:x,A:x; prov=NAME:x; water=n (may stand
 #   in n blocks of water); flags: pioneer fire clone riparian open under clump flower coastal snowok sandok
-#   needwater shrubedge; zoned (field plants that grow only in the zones of zones_v1.txt that list them).
+#   needwater shrubedge; hummock, hollow (F, G: the dry tops or the wet hollows of uneven ground, bogs above all);
+#   mat (G: a carpet that covers the ground in patches some blocks wide with a ragged border; if its second block is a crown,
+#   that one stands among the carpet and makes up the border).
+#   Ground plants (F, G) grow only in the biomes that ground_v1.txt lists them for, with the cover given there (h is not used).
 #   living: only in worlds with living trees; classic: only in worlds without them.
 # Living trees (trees/, tree_forms_v1.txt): a form grows as the living form of the same name; "x@y" grows as the
 #   living form x, and as the feature y in worlds without living trees. "crown:x" in blocks: a low shrub (CrownKind).
@@ -126,48 +129,48 @@ S cylindropuntia | mature=cf:plant/cholla | t=8,12,24,28 tMin=-12,-6,15,18 p=100
 S cactaceae | mature=cf:plant/cactus,barrel_cactus@cf:plant/cactus,organ_pipe@cf:plant/cactus | t=14,17,28,32 tMin=0,4,22,25 p=30,60,400,550 dry=0.05,0.1,0.5,0.7 | c=0.08 tau=0 phi=0 w=1 r=0 o=0 keep=sand:1 open
 
 # ---------------- field layer (one plant per column) ----------------
-F grass_c3 | blocks=short_grass:4,tall_grass:1 | t=-8,-2,20,26 tMax=6,9,_,_ p=150,300,_,_ dry=0.3,0.6,_,_ | h=0.6 tau=0.15
-F grass_dry | blocks=short_dry_grass:3,tall_dry_grass:2 | t=8,14,_,_ tMax=20,24,_,_ p=80,150,1400,2000 dry=0.12,0.25,1.2,1.8 | h=0.55 tau=0.05 sandok
-F grass_seasonal | blocks=short_grass:3,short_dry_grass:2,tall_grass:1 | t=12,16,_,_ pCv=55,70,_,_ dry=0.5,0.8,1.6,2.2 | h=0.5 tau=0.15
-F tundra_sward | blocks=short_grass:3,pale_moss_carpet:1 | tMax=1,3,10,13 p=80,150,_,_ | h=0.4 tau=0.2 snowok
-F sedge | blocks=tall_grass:2,short_grass:2,large_fern:1 | tMax=3,5,_,_ W=0.5,0.7,_,_ | h=0.55 tau=0.3
-F halophyte | blocks=short_dry_grass:2,bush:1 | sal=0.3,0.5,_,_ | h=0.4 tau=0.2 sandok
-F fern | blocks=fern:3,large_fern:1 | t=-4,2,18,22 p=500,800,_,_ dry=0.9,1.3,_,_ | h=0.35 tau=0.9
-F fern_tropical | blocks=fern:3,large_fern:1 | t=18,22,_,_ p=1200,1600,_,_ dry=1.8,2.4,_,_ | h=0.35 tau=0.9
-F bamboo | blocks=cf:plant/bamboo:1 | t=15,18,28,30 tMin=3,5,_,_ p=1000,1400,_,_ dry=1.2,1.6,_,_ | h=0.25 tau=0.5 clump zoned
-F reeds | blocks=cf:plant/reeds:1 | t=8,12,_,_ W=0.5,0.7,_,_ | h=0.45 tau=0.2 needwater sandok
+F grass_c3 | blocks=short_grass:4,tall_grass:1 | t=-10,-5,20,26 tMax=5,7,_,_ p=120,240,_,_ dry=0.25,0.5,_,_ | h=0.6 tau=0.15
+F grass_dry | blocks=short_dry_grass:3,tall_dry_grass:2 | t=-3,1,_,_ tMax=13,16,_,_ p=15,60,1400,2000 dry=0.03,0.1,1.7,2.4 | h=0.55 tau=0.05 sandok
+F grass_seasonal | blocks=short_grass:3,short_dry_grass:2,tall_grass:1 | t=9,12,_,_ p=60,250,_,_ dry=0.15,0.45,2.2,3.2 | h=0.5 tau=0.15
+F tundra_sward | blocks=short_grass:1 | tMax=0.5,2,17,21 p=0,60,_,_ | h=0.4 tau=0.2 snowok
+F sedge | blocks=short_grass:3,tall_grass:2 | tMax=3,5,_,_ W=0.25,0.45,_,_ | h=0.55 tau=0.3 hollow snowok
+F halophyte | blocks=short_dry_grass:2,bush:1 | sal=0.05,0.2,_,_ dry=_,_,1.2,1.6 | h=0.4 tau=0.2 sandok
+F fern | blocks=fern:3,large_fern:1 | t=-4,0,18,22 p=400,650,_,_ dry=0.9,1.2,_,_ | h=0.35 tau=0.9
+F fern_tropical | blocks=fern:3,large_fern:1 | t=13,16,_,_ p=900,1200,_,_ dry=1.3,1.7,_,_ | h=0.35 tau=0.9
+F bamboo | blocks=cf:plant/bamboo:1 | t=13,16,28,30 tMin=2,4,_,_ p=900,1200,_,_ dry=1.2,1.6,_,_ | h=0.25 tau=0.5 clump
+F reeds | blocks=cf:plant/reeds:1 | t=1,4,_,_ tMax=14,16,_,_ W=0.5,0.7,_,_ | h=0.45 tau=0.2 needwater sandok
 F papyrus | blocks=cf:plant/papyrus:1 | t=20,23,_,_ W=0.5,0.7,_,_ | h=0.45 tau=0.2 needwater sandok
-F dripleaf_big | blocks=big_dripleaf:1 | t=12,18,_,_ p=1500,2000,_,_ dry=1.6,2,_,_ W=0.3,0.5,_,_ | h=0.06 tau=0.9
+F dripleaf_big | blocks=big_dripleaf:1 | t=12,18,_,_ p=1500,2000,_,_ dry=1.6,2,_,_ | h=0.06 tau=0.9
 F dripleaf_small | blocks=small_dripleaf:1 | t=10,14,24,28 p=1500,2000,_,_ dry=1.6,2,_,_ tStd=_,_,3,4 | h=0.05 tau=0.8
-F berries | blocks=sweet_berry_bush:1 | t=-6,-2,8,12 tMin=-35,-25,-2,3 tMax=11,13,19,22 p=300,450,1500,2200 dry=0.8,1.1,_,_ | h=0.05 tau=0.6 clump
-F heath | blocks=azalea:3,flowering_azalea:1 | t=-2,3,12,15 tMin=-20,-8,6,9 p=500,700,2500,4000 dry=1,1.4,_,_ | h=0.06 tau=0.3 clump zoned classic
-F bush | blocks=bush:1 | t=2,6,20,25 p=300,500,2000,3000 dry=0.7,1,_,_ | h=0.05 tau=0.4
+F berries | blocks=sweet_berry_bush:1 | t=-16,-11,8,12 tMin=-40,-28,0,4 tMax=6,8,18,21 p=250,350,2800,4500 dry=0.8,1.1,_,_ | h=0.05 tau=0.7 clump snowok
+F heath | blocks=azalea:3,flowering_azalea:1 | t=-2,3,14,18 tMin=-20,-8,8,12 p=250,450,2500,4000 dry=0.5,0.8,_,_ | h=0.06 tau=0.3 clump classic hummock
+F bush | blocks=bush:1 | t=3,6,21,25 p=350,500,2000,3000 dry=0.9,1.2,_,_ | h=0.05 tau=0.6
 F firefly_bush | blocks=firefly_bush:1 | t=10,14,24,28 p=600,900,_,_ dry=1,1.3,_,_ W=0.4,0.6,_,_ | h=0.06 tau=0.4
-F dead_bush | blocks=dead_bush:1 | tMax=12,15,_,_ p=0,20,300,450 dry=0,0.05,0.4,0.6 | h=0.06 tau=0 sandok
-F dandelion | blocks=dandelion:1 | t=-2,4,20,25 p=300,500,_,_ | h=0.03 tau=0.2 flower
-F poppy | blocks=poppy:1 | t=2,7,20,24 p=250,400,1200,1800 | h=0.03 tau=0.1 flower
-F cornflower | blocks=cornflower:1 | t=3,7,15,18 p=400,550,1000,1400 | h=0.025 tau=0.1 flower
-F oxeye | blocks=oxeye_daisy:1 | t=0,5,15,18 p=500,650,1500,2200 | h=0.03 tau=0.1 flower
-F bluet | blocks=azure_bluet:1 | t=2,6,18,22 p=700,900,2000,3000 W=0.2,0.35,_,_ | h=0.03 tau=0.3 flower
-F allium | blocks=allium:1 | t=0,5,15,18 dry=0.4,0.6,1.2,1.6 tStd=5,6,_,_ | h=0.03 tau=0.1 flower
-F tulips | blocks=red_tulip:1,orange_tulip:1,white_tulip:1,pink_tulip:1 | t=2,6,14,17 dry=0.35,0.5,1,1.4 tStd=6,8,_,_ | h=0.03 tau=0.1 flower
-F lily_valley | blocks=lily_of_the_valley:1 | t=0,4,12,15 p=500,700,_,_ | h=0.04 tau=0.95 flower under
-F orchid | blocks=blue_orchid:1 | t=12,16,28,30 W=0.6,0.8,_,_ | h=0.04 tau=0.4 flower
-F sunflower | blocks=sunflower:1 | t=6,10,20,24 tMax=20,23,_,_ p=300,400,900,1200 | h=0.02 tau=0 flower
-F mantle_flowers | blocks=lilac:1,peony:1,rose_bush:1 | t=4,7,15,18 p=400,550,1200,1600 | h=0.02 tau=0.3 flower shrubedge
-F torchflower | blocks=torchflower:1 | t=20,23,30,32 p=1500,2000,_,_ | h=0.02 tau=0.3 flower
-F pitcher | blocks=pitcher_plant:1 | t=-2,4,20,24 W=0.7,0.85,_,_ | h=0.03 tau=0.2 flower
-F wildflowers | blocks=wildflowers:1 | t=6,10,22,26 p=300,400,1200,1800 | h=0.06 tau=0.2 flower
-F alpine_flowers | blocks=golden_dandelion:1 | tMax=4,6,12,15 p=300,500,_,_ | h=0.03 tau=0.1 flower snowok
-F eyeblossom | blocks=closed_eyeblossom:1 | t=4,7,13,16 p=800,1000,_,_ | h=0.02 tau=0.9 flower under
-F wild_pumpkin | blocks=pumpkin:1 | t=6,10,20,24 p=400,600,1500,2200 dry=0.8,1,_,_ | h=0.0015 tau=0.2 open
-F wild_melon | blocks=melon:1 | t=18,22,30,32 p=500,800,2500,3500 dry=0.9,1.1,_,_ | h=0.0015 tau=0.3 open
+F dead_bush | blocks=dead_bush:1 | tMax=12,15,_,_ p=0,5,450,600 dry=0,0.02,0.7,0.9 | h=0.06 tau=0 sandok
+F dandelion | blocks=dandelion:1 | t=-4,0,16,20 tMax=9,11,25,28 p=350,500,1600,2400 dry=0.8,1.1,_,_ | h=0.03 tau=0.2 flower
+F poppy | blocks=poppy:1 | t=6,8,19,22 tMin=-12,-6,10,12 tMax=16,18,_,_ p=200,300,800,1000 dry=0.5,0.7,1.8,2.3 | h=0.03 tau=0.1 flower
+F cornflower | blocks=cornflower:1 | t=4,6,16,18 tMin=-14,-8,8,10 tMax=15,17,_,_ p=300,450,1000,1300 dry=0.6,0.9,2.4,3 | h=0.025 tau=0.1 flower
+F oxeye | blocks=oxeye_daisy:1 | t=-3,1,15,18 tMax=9,11,24,27 p=400,550,1600,2400 dry=0.8,1.1,_,_ | h=0.03 tau=0.1 flower
+F bluet | blocks=azure_bluet:1 | t=-1,2,17,20 tMax=9,11,26,29 p=500,650,2000,3000 dry=1,1.3,_,_ | h=0.03 tau=0.3 flower
+F allium | blocks=allium:1 | t=-2,2,18,21 tMax=11,14,_,_ p=120,220,1000,1300 dry=0.25,0.4,1.9,2.4 tStd=4,5.5,_,_ | h=0.03 tau=0.1 flower
+F tulips | blocks=red_tulip:2,orange_tulip:1 | t=1,4,14,17 p=100,180,600,800 dry=0.2,0.35,1.2,1.6 tStd=7,8.5,_,_ | h=0.03 tau=0.1 flower
+F lily_valley | blocks=lily_of_the_valley:1 | t=1,3,12,15 tMin=-18,-12,4,6 p=450,600,1500,2200 dry=1,1.3,_,_ | h=0.04 tau=0.95 flower under clump
+F orchid | blocks=blue_orchid:1 | t=16,19,_,_ tMin=8,12,_,_ p=1000,1400,_,_ dry=1.3,1.7,_,_ | h=0.04 tau=0.8 flower
+F sunflower | blocks=sunflower:1 | t=4,7,18,21 tMax=19,21,_,_ p=250,350,900,1200 dry=0.6,0.8,1.9,2.4 tStd=6,7.5,_,_ | h=0.02 tau=0 flower clump
+F mantle_flowers | blocks=rose_bush:1 | t=3,6,15,18 tMin=-14,-9,7,9 p=350,500,1300,1800 dry=0.8,1,_,_ | h=0.02 tau=0.4 flower shrubedge
+F torchflower | blocks=torchflower:1 | t=20,23,30,32 p=1500,2000,_,_ | h=0 tau=0.3 flower
+F pitcher | blocks=pitcher_plant:1 | t=14,16,24,26 W=0.4,0.6,_,_ | h=0 tau=0.2 flower
+F wildflowers | blocks=wildflowers:1 | t=6,10,22,26 p=300,400,1200,1800 | h=0 tau=0.2 flower
+F alpine_flowers | blocks=golden_dandelion:1 | tMax=4,6,14,16 p=100,220,_,_ dry=0.4,0.7,_,_ | h=0.03 tau=0.1 flower snowok
+F eyeblossom | blocks=closed_eyeblossom:1 | t=4,7,13,16 p=800,1000,_,_ | h=0 tau=0.9 flower under
+F wild_pumpkin | blocks=pumpkin:1 | t=11,13,22,25 tMax=22,24,_,_ p=300,400,1600,2200 dry=0.5,0.7,_,_ | h=0.0015 tau=0.3
+F wild_melon | blocks=melon:1 | t=17,20,30,32 p=200,300,1000,1400 dry=0.3,0.5,1.8,2.4 | h=0.0015 tau=0.2
 
 # ---------------- ground layer (carpets, litter, fungi) ----------------
-G moss | blocks=moss_carpet:1 | t=_,_,14,21 p=700,1000,_,_ dry=1.2,1.8,_,_ | h=0.4 tau=0.95
-G lichen | blocks=pale_moss_carpet:1 | t=_,_,4,8 tMax=_,_,14,18 | h=0.3 tau=0.3 snowok sandok
-G litter | blocks=leaf_litter:1 | t=0,4,_,_ | h=0.3 tau=1 under
-G fungi | blocks=brown_mushroom:3,red_mushroom:1 | t=-2,2,18,24 p=500,800,_,_ | h=0.02 tau=1 under
+G moss | blocks=moss_carpet:1 | tMax=0.5,2.5,_,_ t=_,_,20,24 p=100,280,_,_ dry=0.9,1.25,_,_ | h=0.4 tau=0.95 snowok mat
+G lichen | blocks=pale_moss_carpet:1,crown:reindeer_lichen:2 | t=_,_,12,17 tMax=_,_,20,25 | h=0.3 tau=0.5 snowok sandok hummock mat
+G litter | blocks=leaf_litter:1 | t=-1,2,_,_ p=200,330,_,_ | h=0.3 tau=1 under mat
+G fungi | blocks=brown_mushroom:3,red_mushroom:1 | t=-5,-2,24,27 p=400,600,_,_ dry=1.1,1.4,_,_ | h=0.02 tau=1 under
 
 # ---------------- species of worlds with living trees only ----------------
 # (kept at the end: a species' place in this file is part of the noise that spreads it)
@@ -216,6 +219,95 @@ S cytisus | mature=broom | t=6,8,15,17 tMin=-4,-1,8,10 p=450,600,1600,2200 dry=0
 S fouquieria | mature=ocotillo | t=16,18,24,26 tMin=5,7,14,16 p=100,150,350,450 dry=0.1,0.16,0.4,0.55 | c=0.15 tau=0 phi=0 w=0.9 r=1 o=0.2 keep=rock:1,gravel:1,sand:0.6 open living
 S opuntia | mature=prickly_pear | t=11,14,24,27 tMin=-3,1,15,18 p=150,250,700,1000 dry=0.2,0.3,1,1.4 | c=0.15 tau=0 phi=0 w=0.8 r=0 o=0.3 keep=sand:1,gravel:1,rock:0.8 open living
 S agave | mature=agave | t=13,16,24,26 tMin=2,5,15,18 p=150,220,600,800 dry=0.2,0.3,0.8,1.1 | c=0.12 tau=0 phi=0 w=0.6 r=0 o=0.2 keep=sand:1,gravel:1,rock:1 open living
-F heather | blocks=crown:heather:5,crown:bilberry:2 | t=0,3,12,14 tMin=-12,-6,6,8 tMax=10,12,18,20 p=500,650,2500,4000 dry=1,1.3,_,_ | h=0.28 tau=0.25 clump zoned living
-F bilberry | blocks=crown:bilberry:1 | t=-4,0,8,10 tMax=10,11.5,17,19 p=450,600,2500,4000 dry=1,1.3,_,_ | h=0.12 tau=0.75 clump zoned living
-F cushion_plants | blocks=crown:cushion:1 | tMax=3,5,11,14 p=150,250,_,_ dry=0.4,0.6,_,_ | h=0.04 tau=0 snowok sandok zoned living
+F heather | blocks=crown:heather:1 | t=-1,2,12,15 tMin=-14,-8,7,9 tMax=8,10,19,21 p=400,550,2800,4500 dry=1,1.3,_,_ | h=0.28 tau=0.25 clump living hummock
+F bilberry | blocks=crown:bilberry:1 | t=-6,-3,8,11 tMax=8,10,18,20 p=300,450,2800,4500 dry=1,1.25,_,_ | h=0.12 tau=0.75 clump living
+F blueberry | blocks=crown:bilberry:1 | t=1,3,13,16 tMax=15,17,25,28 p=380,480,2800,4500 dry=0.9,1.15,_,_ | h=0 tau=0.5 clump living
+F cushion_plants | blocks=crown:cushion:1 | tMax=2,4,13,16 p=25,100,_,_ dry=0.15,0.35,_,_ | h=0.04 tau=0 snowok sandok living
+
+# ---------------- more plants of the ground (ground_v1.txt says which biome has which) ----------------
+# Each stands for the real plant named here; ranges after GBIF occurrence climates, Hulten & Fries 1986 (Atlas of North
+#   European Vascular Plants), Ellenberg's indicator values, the CAVM's bioclimate subzones (July 1-3, 3-5, 5-7, 7-9, 9-12 C)
+#   and the floras of the sources in ground_v1.txt.
+# grasses: bluestem, pampas and switch grass; blue grama and buffalo grass; tall herbs of gullies; red oat grass; the wet
+#   savanna's Hyparrhenia and Andropogon; wiregrass; spinifex (Triodia); restios; ichu, tussock fescues of high mountains; marram
+F grass_tall | blocks=tall_grass:3,short_grass:2 | t=2,5,_,_ tMax=15,18,_,_ p=350,500,_,_ dry=0.7,0.95,_,_ | h=0 tau=0.1
+F grass_short | blocks=short_grass:4,short_dry_grass:1 | t=2,5,19,23 tMax=17,19,_,_ p=200,280,700,900 dry=0.35,0.5,1.4,1.8 | h=0 tau=0.05
+F grass_tall_herbs | blocks=tall_grass:3,large_fern:1 | t=-8,-5,9,13 tMax=8,10,20,23 p=300,450,_,_ dry=0.9,1.2,_,_ | h=0 tau=0.4
+F grass_savanna | blocks=tall_dry_grass:3,short_dry_grass:2 | t=14,17,_,_ p=200,350,1800,2400 dry=0.35,0.55,2.4,3 | h=0 tau=0.1 sandok
+F grass_savanna_wet | blocks=tall_grass:3,tall_dry_grass:2 | t=17,20,_,_ p=700,900,_,_ dry=0.8,1,_,_ | h=0 tau=0.1
+F wiregrass | blocks=tall_grass:2,tall_dry_grass:1,short_grass:2 | t=13,16,23,26 p=900,1100,1800,2400 | h=0 tau=0.35
+F spinifex | blocks=tall_dry_grass:3,short_dry_grass:1 | t=12,15,_,_ p=80,150,700,900 dry=0.15,0.3,1.4,1.8 | h=0 tau=0.1 sandok
+F restio | blocks=tall_dry_grass:2,tall_grass:1 | t=9,12,20,23 tMin=3,6,_,_ p=250,350,1500,2200 dry=0.5,0.7,_,_ | h=0 tau=0.1 sandok
+F tussock_grass | blocks=tall_dry_grass:3,short_dry_grass:1 | tMax=3,5,19,23 p=5,50,_,_ dry=0.05,0.2,_,_ | h=0 tau=0.1 snowok sandok
+F marram | blocks=tall_dry_grass:3,short_dry_grass:1 | t=0,3,22,26 | h=0 tau=0.05 sandok keep=soil:0.3,rock:0
+# sedge and salt ground: common cottongrass and hare's-tail; cordgrass; glasswort and sea-blite; sea lavender
+F cottongrass | blocks=crown:cottongrass:1 | t=_,_,9,11 tMax=3,5,17,19 p=80,150,_,_ W=0.2,0.4,_,_ | h=0 tau=0.1 hollow snowok
+F horsetail | blocks=fern:1 | t=-6,-2,18,22 W=0.25,0.45,_,_ | h=0 tau=0.5 hollow
+F cordgrass | blocks=tall_grass:3,short_grass:2 | t=0,2,_,_ | h=0 tau=0.05
+F samphire | blocks=bush:1 | t=0,2,_,_ | h=0 tau=0.05 sandok
+F sea_lavender | blocks=allium:1 | t=1,4,_,_ | h=0 tau=0.05 flower
+# dwarf shrubs and berries: crowberry; cloudberry; heaths of the Cape and of south-west Australia; wormwoods, rabbitbrush and
+#   fringed sage; saltbush, bluebush and the dwarf shrubs of the Karoo; small yuccas; wild azaleas
+F crowberry | blocks=crown:crowberry:1 | t=_,_,5,8 tMax=5,7,16,18 p=150,250,_,_ dry=0.8,1.1,_,_ | h=0 tau=0.4 hummock snowok
+F cloudberry | blocks=crown:cloudberry:1 | t=_,_,5,7 tMax=6,8,17,19 p=200,300,_,_ dry=1,1.3,_,_ W=0.05,0.2,_,_ | h=0 tau=0.5 hummock snowok
+F heath_cape | blocks=crown:tuft_heath:1 | t=10,12,19,22 tMin=4,6,_,_ p=250,400,1500,2200 dry=0.5,0.8,_,_ | h=0 tau=0.1 living
+F wormwood | blocks=bush:1 | t=-3,1,22,26 tMax=11,14,_,_ p=50,90,500,650 dry=0.08,0.15,1.1,1.4 | h=0 tau=0.05 sandok
+F karoo_bush | blocks=bush:1 | t=12,15,25,28 tMin=3,6,_,_ p=40,80,450,600 dry=0.06,0.12,0.9,1.2 | h=0 tau=0.05 sandok
+F yucca_low | blocks=bush:1 | t=4,7,20,23 tMax=19,21,_,_ p=80,130,700,900 dry=0.15,0.25,1.3,1.7 | h=0 tau=0.05 sandok
+F azalea | blocks=azalea:2,flowering_azalea:1 | t=12,14,21,24 tMin=1,3,14,17 p=1000,1300,_,_ dry=1.5,1.9,_,_ | h=0 tau=0.7
+F bracken | blocks=large_fern:2,fern:1 | t=3,5,20,23 tMax=13,15,_,_ p=450,600,_,_ dry=0.9,1.2,_,_ W=_,_,0.7,0.85 | h=0 tau=0.6 clump
+F chusquea | blocks=cf:plant/bamboo:1 | t=6,8,18,20 tMin=1,3,_,_ p=1300,1700,_,_ dry=2,2.6,_,_ | h=0 tau=0.6 clump
+F gunnera | blocks=big_dripleaf:1 | t=6,9,17,19 p=1300,1700,_,_ dry=2,2.6,_,_ | h=0 tau=0.6
+F begonia | blocks=pink_petals:1 | t=14,16,25,27 p=1000,1300,_,_ | h=0 tau=0.9 flower
+# flowers of cold ground: mountain avens, saxifrages and arctic poppies; moss campion; gentians; cranesbill; edelweiss
+F arctic_flowers | blocks=azure_bluet:3,golden_dandelion:2 | tMax=1.5,3,10,12 p=60,120,_,_ | h=0 tau=0.05 flower snowok hummock
+F moss_campion | blocks=pink_petals:1 | tMax=1.5,3,12,14 | h=0 tau=0.05 flower snowok hummock
+F gentian | blocks=cornflower:3,azure_bluet:1 | tMax=4,6,15,17 p=90,220,_,_ dry=0.4,0.7,_,_ | h=0 tau=0.05 flower snowok
+F geranium | blocks=cornflower:1,allium:1 | t=-5,-2,13,17 tMax=9,11,22,25 p=250,380,_,_ dry=0.8,1.1,_,_ | h=0 tau=0.6 flower
+F edelweiss | blocks=oxeye_daisy:1 | t=-8,-5,5,8 tMax=8,10,21,24 p=180,280,_,_ dry=0.5,0.7,2.2,3 | h=0 tau=0.05 flower
+# flowers of forests, fens and burns: wood anemone and spring beauty; fireweed; marsh marigold; marsh orchids; ragged robin
+F wood_anemone | blocks=azure_bluet:3,white_tulip:1 | t=2,4,14,16 tMin=-14,-10,5,7 p=450,600,1600,2200 dry=1.1,1.4,_,_ | h=0 tau=0.95 flower under clump
+F fireweed | blocks=allium:3,pink_tulip:1 | t=-9,-6,8,11 tMax=9,11,20,22 p=250,350,_,_ | h=0 tau=0.1 flower
+F marsh_marigold | blocks=golden_dandelion:1 | t=-8,-4,12,15 tMax=6,8,24,26 W=0.35,0.55,_,_ | h=0 tau=0.4 flower hollow
+F marsh_orchid | blocks=blue_orchid:3,pink_tulip:1 | t=0,3,13,16 tMax=11,13,23,25 W=0.35,0.55,_,_ | h=0 tau=0.2 flower
+F pink_lychnis | blocks=pink_tulip:1 | t=0,3,14,17 tMax=11,13,24,27 p=400,550,1800,2600 dry=1,1.3,_,_ | h=0 tau=0.1 flower
+F skunk_cabbage | blocks=pitcher_plant:1 | t=2,4,13,15 tMax=12,14,_,_ p=650,850,_,_ W=0.4,0.6,_,_ | h=0 tau=0.8 flower hollow
+G redwood_sorrel | blocks=moss_carpet:9,pink_petals:1 | t=4,7,15,17 tMin=-2,1,_,_ p=1000,1300,_,_ dry=2,2.6,_,_ | h=0 tau=1 mat
+F fuchsia | blocks=rose_bush:1,poppy:1 | t=6,8,16,18 tMin=0,2,_,_ p=1300,1700,_,_ dry=2.2,2.8,_,_ | h=0 tau=0.6 flower
+# steppe, prairie and dry-country flowers: goldenrod and black-eyed susan; butterfly weed; peonies; everlastings (Helichrysum)
+#   of steppes and high mountains; lupines; wild buckwheat; Californian poppy; brittlebush; desert annuals
+F goldenrod | blocks=golden_dandelion:1 | t=0,3,18,21 tMax=15,17,_,_ p=220,320,1200,1600 dry=0.5,0.7,2.4,3 | h=0 tau=0.1 flower
+F milkweed | blocks=orange_tulip:1 | t=1,4,20,23 tMax=19,21,_,_ p=300,420,1300,1700 dry=0.6,0.8,2.4,3 | h=0 tau=0.1 flower
+F peony | blocks=peony:1 | t=4,6,15,17 tMax=17,19,_,_ p=300,420,900,1200 dry=0.7,0.9,1.8,2.3 | h=0 tau=0.5 flower
+F steppe_everlasting | blocks=golden_dandelion:1 | t=-4,0,12,15 p=200,280,700,900 | h=0 tau=0.4 flower
+F everlasting_alpine | blocks=oxeye_daisy:2,golden_dandelion:1 | tMax=4,6,16,18 p=500,700,_,_ | h=0 tau=0.1 flower snowok
+F lupine | blocks=cornflower:2,allium:1 | t=-3,1,15,18 tMax=9,11,_,_ p=250,350,2500,3500 dry=0.5,0.7,_,_ | h=0 tau=0.4 flower
+F buckwheat | blocks=wildflowers:2,white_tulip:1 | t=3,5,14,17 p=120,180,500,650 dry=0.25,0.4,1.2,1.5 | h=0 tau=0.05 flower
+F california_poppy | blocks=orange_tulip:1 | t=8,10,20,22 tMin=-2,1,_,_ p=130,220,800,1000 dry=0.25,0.4,1.8,2.3 | h=0 tau=0.1 flower
+F brittlebush | blocks=wildflowers:1 | t=16,18,25,28 p=60,100,400,500 dry=0.1,0.18,0.7,0.9 | h=0 tau=0 flower sandok
+F desert_ephemerals | blocks=wildflowers:3,pink_petals:1 | t=10,13,26,30 p=20,60,550,700 dry=0.03,0.1,1.2,1.5 | h=0 tau=0.05 flower sandok
+F namaqua_daisies | blocks=wildflowers:3,orange_tulip:3,oxeye_daisy:1 | t=12,14,21,24 tMin=5,7,_,_ p=50,90,400,550 dry=0.08,0.15,0.9,1.2 | h=0 tau=0 flower
+F amancaes | blocks=wildflowers:3,white_tulip:1 | t=11,13,22,24 tMin=7,10,_,_ p=10,40,500,650 dry=_,_,1.1,1.4 | h=0 tau=0.1 flower
+F everlasting | blocks=wildflowers:2,oxeye_daisy:1 | t=9,12,26,29 p=150,250,1600,2200 dry=0.25,0.4,_,_ | h=0 tau=0.1 flower
+F cape_bulbs | blocks=pink_tulip:2,orange_tulip:2,white_tulip:1 | t=11,13,20,22 tMin=4,6,_,_ p=200,300,1100,1500 dry=0.4,0.6,2.2,3 | h=0 tau=0.05 flower
+F kniphofia | blocks=torchflower:1 | t=5,8,19,22 tMin=0,3,_,_ p=400,600,_,_ dry=0.8,1,_,_ | h=0 tau=0.1 flower
+F savanna_lily | blocks=orange_tulip:3,pink_tulip:1 | t=15,18,_,_ p=300,450,2200,3000 dry=0.4,0.6,_,_ | h=0 tau=0.1 flower
+F rockrose_flowers | blocks=pink_petals:1 | t=9,11,20,22 tMin=1,3,_,_ p=250,350,1000,1300 | h=0 tau=0.4 flower
+F orchid_ground | blocks=pink_tulip:1 | t=9,11,20,23 p=450,600,_,_ | h=0 tau=0.6 flower
+F gorse_flowers | blocks=wildflowers:1 | t=4,6,13,15 tMin=-5,-2,_,_ p=550,700,_,_ | h=0 tau=0.1 flower
+# dry chalk and rock, dunes and shores: wild thyme; bee and pyramidal orchids; thrift; sea rocket; sea kale
+F thyme | blocks=pink_petals:1 | t=1,4,15,18 tMax=9,11,_,_ | h=0 tau=0.05 flower
+F orchid_chalk | blocks=pink_tulip:1 | t=6,8,15,18 p=350,500,1300,1700 | h=0 tau=0.2 flower
+F thrift | blocks=pink_petals:1 | t=-2,2,14,17 | h=0 tau=0 flower
+F sea_rocket | blocks=bush:1 | t=1,4,_,_ | h=0 tau=0 sandok
+F sea_kale | blocks=bush:1 | t=-1,2,16,19 | h=0 tau=0 sandok
+# plants that catch insects, and tropical flowers: trumpet pitchers (Sarracenia); tropical pitcher plants (Nepenthes); heliconias
+F sarracenia | blocks=pitcher_plant:1 | t=13,15,23,26 tMax=24,26,_,_ p=1000,1200,_,_ | h=0 tau=0.1 flower hollow
+F nepenthes | blocks=pitcher_plant:1 | t=20,22,_,_ tMin=17,19,_,_ p=1700,2100,_,_ | h=0 tau=0.6
+F heliconia | blocks=torchflower:2,poppy:1 | t=20,22,_,_ tMin=16,18,_,_ p=1400,1800,_,_ dry=1.7,2.1,_,_ | h=0 tau=0.8 flower
+# carpets: peat moss; reindeer lichen; the lichens and air plants of fog deserts, dry rock and white sand
+G sphagnum | blocks=moss_carpet:1 | t=_,_,11,14 tMax=5,7,20,23 p=250,350,_,_ W=0.2,0.4,_,_ | h=0 tau=0.5 hollow snowok mat
+G reindeer_lichen | blocks=pale_moss_carpet:1,crown:reindeer_lichen:2 | t=_,_,5,8 tMax=4,6,17,19 | h=0 tau=0.35 hummock snowok sandok mat
+G lichen_fog | blocks=pale_moss_carpet:1,crown:reindeer_lichen:2 | t=4,7,_,_ | h=0 tau=0.4 sandok mat
+# asters of prairies
+F prairie_aster | blocks=oxeye_daisy:1 | t=0,3,19,22 tMax=16,18,_,_ p=230,330,1200,1600 dry=0.5,0.7,2.6,3.2 | h=0 tau=0.1 flower
