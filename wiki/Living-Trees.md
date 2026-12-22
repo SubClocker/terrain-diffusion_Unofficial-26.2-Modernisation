@@ -36,6 +36,11 @@ two trees of a kind are alike.
   screw pines on stilts, bald cypresses on a swollen foot with knees round it.
 - **Light and room**: crowns grow into the room their neighbours leave. Trees in closed forest have a clear bole and
   a narrow crown, trees in the open a low wide one, trees at the edge of a wood lean and branch outwards.
+- **Outline**: crowns have no long straight edges. Seen from any side the outline runs level or upright for two blocks at
+  the most in small crowns, and the rim is thinner than the middle. A birch that stands alone carries its crown far down
+  with thin veils of hanging twigs, one in a dense wood only at the top.
+- **Mountain birches** at the cold limit have one to four crooked stems of different height, each with a loose dome of its
+  own, and thin twigs with a leaf at the end.
 - **Cold, drought and wind** give stunted, many-stemmed and wind-flagged trees.
 - **Low shrubs** (heather, gorse, lavender, sagebrush, ...) are single plants of twigs with leaves and flowers, no two
   alike. Tall shrubs and small trees (hazel, hawthorn, elder, box, mastic, banksia, ...) have stems and limbs of their own.
@@ -45,6 +50,11 @@ two trees of a kind are alike.
 The trees of a stand are chosen and placed from the climate, the soil and the age of the stand, then grown together so
 that their crowns do not run into each other. Old stands have few big trees and young ones under their gaps, young
 stands many thin ones. The result is the same however a world is explored.
+
+**Height follows the place.** Trees reach their full height where the summer brings about 1,200 degree days over 5 °C, about
+two thirds of it in the far north and less than half at the tree line. Trees of dry ground stay low on bogs (two fifths of
+their height); trees of swamps do not mind. At the cold limit trees of every age stand side by side, with room between them,
+because there it is the ground and not the light that they are short of.
 
 ## Growth
 
