@@ -226,6 +226,7 @@ abstract class PlanStreets extends PlanSite {
                 if (!wet && !edge) continue;
                 int L = l.lv[i], y1 = L >> 1;
                 boolean post = edge && Math.floorMod(a, 3) == 0;
+                l.o.stage = edge ? 1 : 2;           // the wall in courses, then what lies behind it
                 for (int y = t.g[i] - 3; y < y1 - 1; y++) {
                     int over = y - q.waterY + 1;
                     double wetness = Stonework.damp(pal, over + 1, q.sea, false, 0);
@@ -236,11 +237,13 @@ abstract class PlanStreets extends PlanSite {
                         default -> !edge ? Things.s(Blocks.DIRT) : post ? pal.log() : Things.s(Blocks.PACKED_MUD);
                     });
                 }
+                l.o.stage = 3;                      // the surface
                 l.o.set(x, y1 - 1, z, (L & 1) == 0 ? l.top[i] : pal.rubble());
                 if ((L & 1) == 1) l.o.set(x, y1, z, l.half[i]);
                 for (int y = y1 + (L & 1); y < Math.max(y1 + 4, t.g[i] + 1); y++) l.o.set(x, y, z, Overlay.AIR);
             }
         }
+        l.o.stage = 0;
     }
 
     // ================================================================================================ the crossing
@@ -571,13 +574,13 @@ abstract class PlanStreets extends PlanSite {
 
     Route.Params mainParams(int cls) {
         Route.Params q = new Route.Params();
-        q.half = cls == RoadNetwork.PATH && !paved ? 1.4 : 2;
+        q.half = Math.max(cls == RoadNetwork.PATH && !paved ? 1.4 : rich() ? cls == RoadNetwork.PATH ? 2.6 : 3 : 2, cls == RoadNetwork.HIGHWAY ? 3.4 : cls == RoadNetwork.TRUNK ? 2.6 : 0);
         q.grade = 0.16;
         q.gradeLimit = 0.5;
         q.offAxis = 0.12;
         q.slopeCost = 4;
         q.turnCost = 3.5;
-        q.maxSpan = cls == RoadNetwork.TRUNK ? 72 : cls == RoadNetwork.ROAD ? 44 : 30;
+        q.maxSpan = cls <= RoadNetwork.TRUNK ? 72 : cls == RoadNetwork.ROAD ? 44 : 30;
         q.maxGap = 30;
         q.wander = p.form == Form.PLANNED ? 0 : 6;
         q.seed = SettlementIndex.mix(s.seed(), 0x3A7, ways.size());
@@ -598,15 +601,27 @@ abstract class PlanStreets extends PlanSite {
         return q;
     }
 
+    /** With how many buildings the place was founded. */
+    int founding;
+
+    /** A town with money to spare: setts, footways, dressed quays. */
+    boolean rich() {
+        return paved && wealth > 0.55 && founding >= 20;
+    }
+
+    /**
+     * What a street is made of, by the wealth of the place: trodden earth in a hamlet; a cobbled main street with a gutter
+     * and lanes of gravel in a middling village; in a rich town setts between footways of flagstones, and cobbled lanes.
+     */
     Paving.Style streetStyle(int rank, double half) {
         Tradition tr = pal.tradition();
         Paving.Kind k;
-        if (paved && rank <= 0) k = tr == Tradition.COAST || tr == Tradition.INLAND && (s.seed() & 1) == 0 ? Paving.Kind.ARCS
-                : closed || wealth > 0.6 ? Paving.Kind.COURSES : Paving.Kind.COBBLES;
-        else if (paved) k = closed ? Paving.Kind.COURSES : wealth > 0.55 ? Paving.Kind.COBBLES : Paving.Kind.GRAVEL;
+        boolean rich = rich();
+        if (paved && rank <= 0) k = !rich && !closed ? Paving.Kind.COBBLES : tr == Tradition.COAST || tr == Tradition.INLAND && (s.seed() & 1) == 0 ? Paving.Kind.ARCS : Paving.Kind.COURSES;
+        else if (paved) k = rank == 1 && (closed || wealth > 0.55) || rich ? Paving.Kind.COBBLES : Paving.Kind.GRAVEL;
         else k = rank <= 0 && half > 1.3 ? (wealth > 0.5 ? Paving.Kind.GRAVEL : Paving.Kind.EARTH) : Paving.Kind.TRAIL;
-        boolean edging = k.ordinal() <= Paving.Kind.FLAGS.ordinal() && half >= 2;
-        return new Paving.Style(k, half, edging, edging && tr != Tradition.COAST, 0.5, damp, stones, pal, s.seed());
+        boolean edging = k.ordinal() <= Paving.Kind.FLAGS.ordinal() && half >= 2, gutter = k.ordinal() <= Paving.Kind.COBBLES.ordinal() && half >= 2 && rank <= 0 && tr != Tradition.COAST;
+        return new Paving.Style(k, half, edging, gutter, 0.5, damp, stones, pal, s.seed(), rich && rank <= 0 ? 1.1 : 0);
     }
 
     /** The country road's own surface, as the road network has it at the joint. */
@@ -655,11 +670,12 @@ abstract class PlanStreets extends PlanSite {
         r.grade(t, ay, by);
         int own = ways.size() + 1;
         for (Route.Span sp : r.spans) {
-            Bridges.Job job = new Bridges.Job(pal, r.p.half >= 2 ? 5 : 3, cls == RoadNetwork.PATH && r.p.half < 2, cls == RoadNetwork.TRUNK, wealth,
+            Bridges.Job job = new Bridges.Job(pal, r.p.half >= 3.2 ? 7 : r.p.half >= 2 ? 5 : 3, cls == RoadNetwork.PATH && r.p.half < 2, cls <= RoadNetwork.TRUNK, wealth,
                     SettlementIndex.mix(s.seed(), sp.cross(), sp.from()));
             p.bridges.add(Bridges.build(l, r, sp, job) + " " + sp.length());
         }
         r.vary(s.seed() + own, rank == 0 ? 0.45 : 0.4);
+        if (link != null) r.easeFrom(RoadTile.params(link.cls).half, 40);
         Paving.way(l, r, streetStyle(rank, r.p.half), 0, r.n - 1, Layout.STREET, own);
         Way w = new Way(rank, own, r, link, 0);
         w.joined = met;
@@ -775,6 +791,7 @@ abstract class PlanStreets extends PlanSite {
         }
         int at = (int) Math.floor((sx - p.centreX) * k.side.getStepX() + (sz - p.centreZ) * k.side.getStepZ()), way = rand() < 0.5 ? -1 : 1;
         at = Math.max(k.a0 + 10, Math.min(k.a1 - 10, at));
+        k.first = at;
         quay(k, at - 14, at + 14);
         for (int q = 0; q < 8; q++) {
             int off = q == 7 ? 0 : ((q & 1) == 0 ? way : -way) * (6 + (int) (rand() * 8)), a = Math.max(k.a0 + 3, Math.min(k.a1 - 3, at + off));

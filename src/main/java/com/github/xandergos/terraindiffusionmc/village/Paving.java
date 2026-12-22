@@ -5,7 +5,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 
 /**
  * Surfaces of streets, squares and roads. Stone ones are laid in a pattern that can be read from eye height (setts in
@@ -22,18 +24,28 @@ final class Paving {
      * @param gutter a drain down the middle
      * @param wear   0 (new) to 1
      * @param damp   0 (dry country) to 1: moss, mud, grass
+     * @param walk   width of a footway of flagstones along both sides, half a block above the carriageway; 0 for none
      */
-    record Style(Kind kind, double half, boolean edging, boolean gutter, double wear, double damp, Stones stones, Palette pal, long seed) {
+    record Style(Kind kind, double half, boolean edging, boolean gutter, double wear, double damp, Stones stones, Palette pal, long seed, double walk) {
+        Style(Kind kind, double half, boolean edging, boolean gutter, double wear, double damp, Stones stones, Palette pal, long seed) {
+            this(kind, half, edging, gutter, wear, damp, stones, pal, seed, 0);
+        }
+
+        /** Whether a column this far from the middle belongs to the footway: never so much that carts have less than three blocks. */
+        boolean footway(double off) {
+            return walk > 0 && half >= 2.45 && Math.abs(off) > Math.max(1.5, half - walk);
+        }
+
         boolean paved() {
             return kind.ordinal() <= Kind.COBBLES.ordinal();
         }
 
         Style with(Kind k) {
-            return new Style(k, half, edging, gutter, wear, damp, stones, pal, seed);
+            return new Style(k, half, edging, gutter, wear, damp, stones, pal, seed, walk);
         }
 
         Style wide(double h) {
-            return new Style(kind, h, edging, gutter, wear, damp, stones, pal, seed);
+            return new Style(kind, h, edging, gutter, wear, damp, stones, pal, seed, walk);
         }
     }
 
@@ -63,11 +75,45 @@ final class Paving {
         }
 
         private static BlockState full(String s) {
-            return Palette.b(s.endsWith("brick") || s.endsWith("deepslate_tile") ? s + "s" : s);
+            return laid(Palette.b(s.endsWith("brick") || s.endsWith("deepslate_tile") ? s + "s" : s));
         }
     }
 
     private Paving() {
+    }
+
+    /**
+     * Stone that somebody laid, not grown: blocks that are natural ground as well are set as two slabs of the same stone,
+     * which look the same. So whatever smooths the ground between blocks can tell a pavement or a wall from a rock.
+     */
+    static BlockState laid(BlockState s) {
+        BlockState q = LAID.get(s.getBlock());
+        return q != null ? q : s;
+    }
+
+    private static final java.util.Map<Block, BlockState> LAID = new java.util.IdentityHashMap<>();
+
+    static {
+        Block[] of = {Blocks.COBBLESTONE, Blocks.COBBLESTONE_SLAB, Blocks.MOSSY_COBBLESTONE, Blocks.MOSSY_COBBLESTONE_SLAB, Blocks.STONE, Blocks.STONE_SLAB, Blocks.ANDESITE, Blocks.ANDESITE_SLAB,
+                Blocks.GRANITE, Blocks.GRANITE_SLAB, Blocks.DIORITE, Blocks.DIORITE_SLAB, Blocks.TUFF, Blocks.TUFF_SLAB, Blocks.COBBLED_DEEPSLATE, Blocks.COBBLED_DEEPSLATE_SLAB,
+                Blocks.SANDSTONE, Blocks.SANDSTONE_SLAB, Blocks.SMOOTH_SANDSTONE, Blocks.SMOOTH_SANDSTONE_SLAB, Blocks.RED_SANDSTONE, Blocks.RED_SANDSTONE_SLAB,
+                Blocks.SMOOTH_RED_SANDSTONE, Blocks.SMOOTH_RED_SANDSTONE_SLAB};
+        for (int i = 0; i < of.length; i += 2) LAID.put(of[i], of[i + 1].defaultBlockState().setValue(SlabBlock.TYPE, SlabType.DOUBLE));
+        LAID.put(Blocks.PACKED_MUD, Blocks.MUD_BRICKS.defaultBlockState());
+    }
+
+    /** A world into which stone is only ever laid ({@link #laid}). */
+    record Mason(BlockSink w) implements BlockSink {
+        public boolean writable(int x, int z) { return w.writable(x, z); }
+        public BlockState get(int x, int y, int z) { return w.get(x, y, z); }
+        public void set(int x, int y, int z, BlockState s) { w.set(x, y, z, laid(s)); }
+        public int surface(int x, int z) { return w.surface(x, z); }
+        public int waterSurface(int x, int z) { return w.waterSurface(x, z); }
+        public int minY() { return w.minY(); }
+        public int maxY() { return w.maxY(); }
+        public void spawnVillager(double x, double y, double z, String prof) { w.spawnVillager(x, y, z, prof); }
+        public void spawnAnimal(double x, double y, double z, String type) { w.spawnAnimal(x, y, z, type); }
+        public void sign(int x, int y, int z, BlockState s, String[] lines) { w.sign(x, y, z, s, lines); }
     }
 
     private static BlockState st(Block b) {
@@ -107,7 +153,7 @@ final class Paving {
                     top = q.drain;
                     half = q.drainSlab;
                 }
-                if (s.edging && edge < 0.75) {
+                if (s.edging && edge < 0.75 || s.footway(off)) {
                     top = q.flag;
                     half = q.flagSlab;
                 }
@@ -115,15 +161,18 @@ final class Paving {
                 if (fine < moss && q.mossy != q.sett) {
                     top = q.mossy;
                     half = q.mossySlab;
-                } else if (s.kind == Kind.COBBLES && patch < 0.22 * s.wear && edge > 0.8) {
-                    top = st(big > 0.5 ? Blocks.GRAVEL : Blocks.COARSE_DIRT);
+                } else if (s.kind == Kind.COBBLES && edge < 1 && patch < 0.4 * s.wear) {
+                    top = st(big > 0.55 ? Blocks.GRAVEL : Blocks.COARSE_DIRT);   // the edge has gone in places; the middle is kept up
+                } else if (!s.footway(off) && patch < 0.1 && big > 0.6) {
+                    top = second ? q.sett : q.other;   // mended once with what was at hand
+                    half = second ? q.settSlab : q.otherSlab;
                 }
             }
             case GRAVEL -> {
                 boolean rut = s.half >= 1.4 && Math.abs(a - wheel(s.half)) < 0.55;
                 if (rut) top = st(low > 0.5 && patch > 0.5 ? Blocks.PACKED_MUD : Blocks.DIRT_PATH);
-                else if (edge < 0.8) top = fine < 0.4 ? st(Blocks.COARSE_DIRT) : fine < 0.62 ? q.sett : st(Blocks.GRAVEL);
-                else top = patch > 0.72 ? q.sett : st(Blocks.GRAVEL);
+                else if (edge < 0.8) top = st(patch < 0.55 ? Blocks.COARSE_DIRT : Blocks.GRAVEL);
+                else top = patch > 0.8 ? st(Blocks.COARSE_DIRT) : st(Blocks.GRAVEL);
             }
             case EARTH -> {
                 double w = wheel(s.half);
@@ -235,10 +284,11 @@ final class Paving {
                 if (Math.hypot(off, al) > reach + 0.6) continue;
                 int c = t.i(x, z);
                 if (l.kind[c] != Layout.NONE && l.kind[c] != Layout.VERGE && l.kind[c] != Layout.BANK || t.wy[c] != Terrain.DRY) continue;
-                l.claim(x, z, kind, lev[0][i], owner);
+                Style q = r.wide == null ? s : s.wide(half);
+                boolean raised = q.footway(off) && lev[1][i] == 0 && (i == 0 || lev[1][i - 1] == 0) && (i == r.n - 1 || lev[1][i + 1] == 0);
+                l.claim(x, z, kind, lev[0][i] + (raised ? 1 : 0), owner);
                 l.along[c] = (float) (r.s[i] + al);
                 l.off[c] = (float) off;
-                Style q = r.wide == null ? s : s.wide(half);
                 if (s.kind == Kind.EARTH || s.kind == Kind.GRAVEL || s.kind == Kind.TRAIL) if (boggy(t, x, z)) q = q.with(Kind.LOGS);
                 lay(l, x, z, q, r.s[i] + al, off, low[i]);
                 if (q.kind == Kind.LOGS) {

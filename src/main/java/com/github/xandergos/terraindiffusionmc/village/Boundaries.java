@@ -330,6 +330,9 @@ final class Boundaries {
                 double n = Layout.noise(x, z, 4, seed + 5);
                 int from = t.g[i], h = n < 0.25 ? 1 : 2;
                 for (int q = 0; q < h; q++) l.o.set(x, from + q, z, leaf);
+                // now and then a tree was left to grow in it
+                if (cls[i] != FRONT && Math.floorMod(SettlementIndex.mix(seed, x, z), 19L) == 0 && room(i, 4))
+                    Things.tree(l, x, z, from, Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(seed + 3, x, z))), false, SettlementIndex.mix(seed + 4, x, z));
             }
             case LOW -> {
                 int from = Math.max(y, t.g[i]);
@@ -354,6 +357,14 @@ final class Boundaries {
             }
         }
         growth(i, x, z, k, y);
+    }
+
+    /** Whether no building stands within {@code r} columns. */
+    private boolean room(int i, int r) {
+        int x = i % t.w, z = i / t.w;
+        for (int cz = Math.max(0, z - r); cz <= Math.min(t.h - 1, z + r); cz++)
+            for (int cx = Math.max(0, x - r); cx <= Math.min(t.w - 1, x + r); cx++) if (l.kind[cz * t.w + cx] == Layout.PLOT || Layout.walk(l.kind[cz * t.w + cx])) return false;
+        return true;
     }
 
     /** Grass and nettles at the foot, ivy on old walls on the shady side. */

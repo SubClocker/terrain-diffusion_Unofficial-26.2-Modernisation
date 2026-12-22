@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.util.ArrayList;
@@ -45,7 +46,7 @@ final class Overlay {
     /** Brings column (x, z) to {@code level}: {@code top} just below it, {@code fill} down to the ground, {@code clear} blocks of air. */
     void column(int x, int z, int level, BlockState top, BlockState fill, int clear) {
         if (!t.in(x, z)) return;
-        columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, level, top, fill, clear));
+        columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, level, top == null ? null : Paving.laid(top), Paving.laid(fill), clear));
     }
 
     void dropColumn(int x, int z) {
@@ -58,17 +59,31 @@ final class Overlay {
 
     void set(int x, int y, int z, BlockState s) {
         if (!t.in(x, z)) return;
+        s = Paving.laid(s);
         short wl = t.wy[t.i(x, z)];
         if (wl != Terrain.DRY && y < wl) {
             if (s.isAir()) return;
             if (s.hasProperty(BlockStateProperties.WATERLOGGED)) s = s.setValue(BlockStateProperties.WATERLOGGED, true);
         }
-        blocks.put(BlockPos.asLong(x, y, z), s);
+        put(BlockPos.asLong(x, y, z), s);
     }
 
     /** Sets a block as it is, in water or not. */
     void raw(int x, int y, int z, BlockState s) {
-        if (t.in(x, z)) blocks.put(BlockPos.asLong(x, y, z), s);
+        if (t.in(x, z)) put(BlockPos.asLong(x, y, z), Paving.laid(s));
+    }
+
+    /**
+     * The step of a large work that is being drawn (1, 2, 3...; 0 for everything else). Bridges and quays are written in
+     * the order in which they are built, so that builders can later put them up in the same order.
+     */
+    int stage;
+    private final Long2ByteOpenHashMap stages = new Long2ByteOpenHashMap();
+
+    private void put(long k, BlockState s) {
+        blocks.put(k, s);
+        if (stage > 0) stages.put(k, (byte) stage);
+        else if (!stages.isEmpty()) stages.remove(k);
     }
 
     /** Sets a block only where nothing has been put yet. */
@@ -114,6 +129,8 @@ final class Overlay {
 
         private final Long2ObjectOpenHashMap<Part> parts = new Long2ObjectOpenHashMap<>();
         int blockCount;
+        /** The step of the work in which a block of a bridge or quay is set; 0 for all others. */
+        Long2ByteOpenHashMap stages = new Long2ByteOpenHashMap();
 
         /** Copies the blocks of chunk (chunkX, chunkZ) into the world. */
         void draw(BlockSink sink, int chunkX, int chunkZ) {
@@ -154,6 +171,8 @@ final class Overlay {
     Baked bake() {
         Baked b = new Baked();
         if (isEmpty()) return b;
+        stages.trim();
+        b.stages = stages;
         Long2ObjectOpenHashMap<LongArrayList> by = new Long2ObjectOpenHashMap<>();
         for (long k : blocks.keySet())
             by.computeIfAbsent(key(BlockPos.getX(k) >> 4, BlockPos.getZ(k) >> 4), q -> new LongArrayList()).add(k);

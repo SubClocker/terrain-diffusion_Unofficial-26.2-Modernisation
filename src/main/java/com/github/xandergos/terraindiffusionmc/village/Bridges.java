@@ -22,7 +22,10 @@ import net.minecraft.world.level.block.state.properties.SlabType;
  * spandrel is high. Piers and abutments stand on the bed or in the bank; between them the river runs free.
  */
 final class Bridges {
-    enum Kind { ARCH, ARCHES, TRESTLE, COVERED, PLANK, ROPE, FORD }
+    enum Kind { ARCH, ARCHES, PIERS, TRESTLE, COVERED, PLANK, ROPE, FORD }
+
+    /** The steps in which a bridge is built, for {@link Overlay#stage}. */
+    private static final int FOOT = 1, ABUTMENT = 2, RING = 3, FILL = 4, DECK = 5, RAIL = 6, LAMPS = 7;
 
     /** What is being built and by whom. */
     record Job(Palette pal, int width, boolean path, boolean trunk, double wealth, long seed) {
@@ -95,12 +98,15 @@ final class Bridges {
         switch (k) {
             case ARCH -> b.arch();
             case ARCHES -> b.arches();
-            case TRESTLE -> b.trestle(false);
-            case COVERED -> b.trestle(true);
+            case PIERS -> b.trestle(false, true);
+            case TRESTLE -> b.trestle(false, false);
+            case COVERED -> b.trestle(true, false);
             case PLANK -> b.plank();
             case ROPE -> b.rope();
             case FORD -> b.ford();
         }
+        if (k.ordinal() <= Kind.COVERED.ordinal()) b.wings();
+        l.o.stage = 0;
         for (int i = sp.i0(); i <= sp.i1(); i++) {
             double u = Math.abs((b.alongX ? r.x[i] : r.z[i]) - 0.5 - b.from);
             r.y[i] = b.deck[Math.max(0, Math.min(b.L, (int) Math.round(u)))] / 2.0;
@@ -144,13 +150,14 @@ final class Bridges {
         };
         if (job.path) {
             if (depth >= 7 && span >= 10) return Kind.ROPE;
-            if (span <= 26 && !timber && u < (tr == Tradition.WET_HILLS || tr == Tradition.HIGHLAND ? 0.6 : 0.3)) return Kind.ARCH;
+            if (span <= 20 && !timber && u < (tr == Tradition.WET_HILLS || tr == Tradition.HIGHLAND ? 0.6 : 0.3)) return Kind.ARCH;
             return span <= 12 ? Kind.PLANK : span <= 26 ? Kind.TRESTLE : depth >= 5 ? Kind.ROPE : Kind.TRESTLE;
         }
         if (timber && !job.trunk || timber && u2 < 0.4) return span >= 9 && span <= 26 && u2 < 0.45 ? Kind.COVERED : Kind.TRESTLE;
-        if (!job.trunk && job.wealth < 0.25 && u2 < 0.5) return Kind.TRESTLE;
+        if (!job.trunk && job.wealth < 0.25) return span <= 9 && u2 < 0.4 ? Kind.ARCH : Kind.TRESTLE;
+        if (!job.trunk && job.wealth < 0.5 && span > 9 && wl != Terrain.DRY && depth < 10) return Kind.PIERS;
         if (span >= 9 && span <= 22 && !job.trunk && u2 > 0.93 && tr == Tradition.INLAND) return Kind.COVERED;
-        return span <= 26 ? Kind.ARCH : Kind.ARCHES;
+        return span <= 22 ? Kind.ARCH : Kind.ARCHES;
     }
 
     // ================================================================================================= masonry
@@ -292,6 +299,9 @@ final class Bridges {
                             if (py > un) in++;
                         }
                     if (y < g - 1 && in < 16) continue;                  // the bed and the bank stay as they are
+                    boolean pier = u > va[0].c1 && u < va[va.length - 1].c0;
+                    double low = near == null ? y : near.y0;
+                    o.stage = y < low ? pier ? FOOT : ABUTMENT : nb < ring + 0.35 && nb > -1 ? RING : FILL;
                     if (in >= 12) set(u, y, v, face && nb < ring + 0.35 && nb > -1 ? squared(u, y, v) : rubble(u, y, v));
                     else if (in >= 4 && near != null && (wl == Terrain.DRY || y >= wl - 1)) {
                         double mid = (near.c0 + near.c1) / 2, slope = Math.abs(u - mid) / Math.max(1, (near.c1 - near.c0) / 2);
@@ -300,12 +310,14 @@ final class Bridges {
                     } else if (y >= g) set(u, y, v, Overlay.AIR);
                 }
                 // roadway and parapet
+                o.stage = face ? RAIL : DECK;
                 if (face) {
                     set(u, top, v, squared(u, top, v));
                     if (half) set(u, top + 1, v, pal.dressedSlab());
                     if ((u == 0 || u == L) && !job.path) {
                         set(u, top + 1, v, squared(u, top + 1, v));
-                        set(u, top + 2, v, pal.dressedSlab());
+                        o.stage = LAMPS;
+                        set(u, top + 2, v, job.wealth > 0.45 ? Blocks.LANTERN.defaultBlockState() : pal.dressedSlab());
                     }
                 } else {
                     set(u, top - 1, v, paving(u, v));
@@ -319,6 +331,7 @@ final class Bridges {
 
     /** Ivy on the faces, thicker towards the banks. */
     private void ivy() {
+        o.stage = 0;
         if (pal.arid() || pal.cold()) return;
         for (int side = -1; side <= 1; side += 2)
             for (int u = 1; u < L; u++) {
@@ -348,6 +361,7 @@ final class Bridges {
 
     /** Pointed noses up- and downstream of a pier (columns p0..p1), to a little above high water, with a sloped cap. */
     private void cutwater(int p0, int p1, double springing) {
+        o.stage = FOOT;
         int w = p1 - p0 + 1, mid = (p0 + p1) / 2;
         int top = wl != Terrain.DRY ? wl + 1 : (int) Math.floor(springing) - 1;
         if (wl == Terrain.DRY) {
@@ -397,14 +411,16 @@ final class Bridges {
 
     /**
      * Trestle: bents of two raking posts with a cap, longitudinal beams with knee braces, plank deck, post-and-rail; on
-     * stone abutments. {@code roofed}: the covered kind, with boarded sides and a gable roof.
+     * stone abutments. {@code roofed}: the covered kind, with boarded sides and a gable roof. {@code stone}: piers of
+     * rubble with pointed heads in the stream instead of the bents, as built where stone is at hand but no mason for arches.
      */
-    private void trestle(boolean roofed) {
+    private void trestle(boolean roofed, boolean stone) {
         level();
         BlockState post = pal.log(), plank = pal.planks();
+        o.stage = ABUTMENT;
         abutment(0);
         abutment(L);
-        int span = a1 - a0 + 1, bays = Math.max(1, (int) Math.round(span / 5.0));
+        int span = a1 - a0 + 1, bays = Math.max(1, (int) Math.round(span / (stone ? 8.0 : 5.0)));
         boolean[] bent = new boolean[L + 1];
         for (int i = 1; i < bays; i++) bent[(int) Math.round(a0 - 0.5 + (span) * i / (double) bays)] = true;
         for (int u = 0; u <= L; u++) {
@@ -412,14 +428,17 @@ final class Bridges {
             boolean half = (deck[u] & 1) != 0;
             for (int v = -W; v <= W; v++) {
                 int g = ground(u, v);
+                o.stage = DECK;
                 if (g < top) for (int y = Math.max(g, wl == Terrain.DRY ? g : wl); y < top - 1; y++) if (o.get(wx(u, v), y, wz(u, v)) == null) set(u, y, v, Overlay.AIR);
                 set(u, top - 1, v, plank);
                 if (half) set(u, top, v, pal.woodSlab());
                 for (int y = top + (half ? 1 : 0); y < top + (roofed ? 3 : 4); y++) set(u, y, v, Overlay.AIR);
+                o.stage = FILL;
                 if (Math.abs(v) == wi || v == 0) if (g < top - 1) set(u, top - 2, v, logAlong());
                 l.claim(wx(u, v), wz(u, v), Layout.BRIDGE, deck[u], -1);
             }
             if (!roofed) {
+                o.stage = RAIL;
                 int y = top + (half ? 1 : 0);
                 for (int v = -W; v <= W; v += 2 * W) {
                     boolean head = u == 0 || u == L || bent[u];
@@ -432,14 +451,31 @@ final class Bridges {
             if (!bent[u]) continue;
             int top = deck[u] >> 1, cap = top - 3;
             boolean low = wl != Terrain.DRY && cap < wl;
+            if (stone) {
+                int p1 = Math.min(L, u + 1), head = low ? top - 3 : cap - 1;
+                o.stage = FOOT;
+                for (int q = u; q <= p1; q++) for (int v = -W; v <= W; v++) for (int y = ground(q, v) - 2; y <= head; y++) set(q, y, v, rubble(q, y, v));
+                for (int side = -1; side <= 1; side += 2)
+                    for (int q = u; q <= p1; q++) {
+                        int nose = Math.min(head, wl);
+                        for (int y = ground(q, side * (W + 1)) - 2; y < nose; y++) set(q, y, side * (W + 1), rubble(q, y, side * (W + 1)));
+                        set(q, nose, side * (W + 1), pal.dressedStairs().setValue(StairBlock.FACING, side > 0 ? right.getOpposite() : right));
+                    }
+                o.stage = RING;
+                if (!low) for (int q = u; q <= p1; q++) for (int v = -W; v <= W; v++) set(q, cap, v, logAcross());
+                continue;
+            }
+            o.stage = RING;
             if (!low) for (int v = -W; v <= W; v++) set(u, cap, v, logAcross());
             for (int s = -1; s <= 1; s += 2) {
                 int y1 = low ? top - 2 : cap - 1, g = ground(u, s * W);
                 int rake = y1 - g > 6 ? 1 : 0;
+                o.stage = FOOT;
                 for (int y = y1; y >= g - 2 - (wl != Terrain.DRY ? 1 : 0); y--) {
                     int v = s * (W + (rake == 1 && y < (y1 + g) / 2 ? 1 : 0));
                     set(u, y, v, post);
                 }
+                o.stage = RING;
                 if (!low) {
                     // knee braces towards both sides, under the outer beams
                     for (int e = -1; e <= 1; e += 2) {
@@ -451,7 +487,54 @@ final class Bridges {
                 }
             }
         }
+        o.stage = RAIL;
         if (roofed) roof();
+    }
+
+    /**
+     * Wing walls: where the bank is steep beside an abutment, a wall runs from the abutment along the waterside, falling
+     * from the deck to the bank's own height, with turf behind it; beyond its end stones hold the foot of the bank.
+     */
+    private void wings() {
+        if (wl == Terrain.DRY) return;
+        o.stage = ABUTMENT;
+        for (int e = 0; e < 2; e++) {
+            int dir = e == 0 ? 1 : -1, end = e == 0 ? 0 : L, mid = (a0 + a1) / 2, before = 0;
+            for (int s = -1; s <= 1; s += 2)
+                for (int k = 1; k <= 7; k++) {
+                    int v = s * (W + k), edge = Integer.MIN_VALUE;
+                    for (int u = end - 4 * dir; u != mid; u += dir)
+                        if (t.in(wx(u, v), wz(u, v)) && wet(u, v)) {
+                            edge = u - dir;
+                            break;
+                        }
+                    if (edge == Integer.MIN_VALUE || Math.abs(edge - (e == 0 ? a0 : a1)) > 6 + k) break;
+                    int head = (deck[Math.max(0, Math.min(L, edge))] >> 1) - 1, g = ground(edge, v), back = ground(edge - 3 * dir, v);
+                    int top = Math.min(head - (k + 1) / 2, Math.max(back, head - k - 1));
+                    if (free(edge, v) && top > g && top > wl) {
+                        for (int y = Math.min(g, ground(edge + dir, v)) - 2; y < top; y++) set(edge, y, v, y == top - 1 ? squared(edge, y, v) : rubble(edge, y, v));
+                        l.claim(wx(edge, v), wz(edge, v), Layout.WALL, 2 * top, -1);
+                        for (int u = edge - dir, y = top; Math.abs(u - edge) < 7 && free(u, v) && ground(u, v) < y; u -= dir) {
+                            l.claim(wx(u, v), wz(u, v), Layout.BANK, 2 * y, -1);
+                            l.surface(wx(u, v), wz(u, v), null, null, Blocks.DIRT.defaultBlockState());
+                        }
+                        before = k;
+                    } else {
+                        // stones along the foot of a steep bank
+                        for (int u = edge; Math.abs(u - edge) < 3 && free(u, v); u -= dir)
+                            if (ground(u, v) - Math.max(ground(u + dir, v), wl - 1) >= 2 && SettlementIndex.unit(SettlementIndex.mix(job.seed + 5, u, v)) < 1 - (k - before) * 0.12)
+                                for (int y = Math.max(ground(u + dir, v), wl - 1); y < ground(u, v); y++) set(u, y, v, rubble(u, y, v));
+                    }
+                }
+        }
+        o.stage = 0;
+    }
+
+    private boolean free(int u, int v) {
+        int x = wx(u, v), z = wz(u, v);
+        if (!t.in(x, z)) return false;
+        byte k = l.at(x, z);
+        return k == Layout.NONE || k == Layout.VERGE || k == Layout.BANK;
     }
 
     private void abutment(int end) {
