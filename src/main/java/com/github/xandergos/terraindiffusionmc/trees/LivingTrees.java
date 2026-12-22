@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentTarget;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
@@ -35,23 +36,35 @@ public final class LivingTrees {
     private static final int ROUND = 600;
     /** Most time (ns) one tick spends on growth. */
     private static final long BUDGET = 1_500_000L;
+    /**
+     * Ticks a chunk is left alone after it was loaded. Clients are sent it in that time and draw it for the first time, and a renderer
+     * may miss blocks that change while it does (Sodium drops the notice for a section whose first picture is still being made):
+     * a trunk that grew just then would stay unseen until the next change near it.
+     */
+    private static final int SETTLE = 200;
 
     private static final class Watch {
         final List<LevelChunk> chunks = new ArrayList<>();
         final Map<LevelChunk, Integer> index = new HashMap<>();
+        /** Game time at which each of the chunks was loaded. */
+        final LongArrayList since = new LongArrayList();
         int next;
         double due;
 
         void add(LevelChunk c) {
-            if (index.putIfAbsent(c, chunks.size()) == null) chunks.add(c);
+            if (index.putIfAbsent(c, chunks.size()) != null) return;
+            chunks.add(c);
+            since.add(c.getLevel().getGameTime());
         }
 
         void remove(LevelChunk c) {
             Integer i = index.remove(c);
             if (i == null) return;
             LevelChunk last = chunks.remove(chunks.size() - 1);
+            long at = since.removeLong(since.size() - 1);
             if (last != c) {
                 chunks.set(i, last);
+                since.set((int) i, at);
                 index.put(last, i);
             }
         }
@@ -96,7 +109,7 @@ public final class LivingTrees {
             w.due--;
             if (w.next >= w.chunks.size()) w.next = 0;
             LevelChunk c = w.chunks.get(w.next++);
-            if (!level.shouldTickBlocksAt(c.getPos().pack())) continue;
+            if (level.getGameTime() - w.since.getLong(w.next - 1) < SETTLE || !level.shouldTickBlocksAt(c.getPos().pack())) continue;
             TreeRecord.Trees trees = c.getAttached(TREES);
             if (trees == null || trees.list.isEmpty()) continue;
             if (!TreeLife.look(level, c, trees, end)) w.next--;   // out of time: the same chunk goes on next tick
