@@ -429,7 +429,7 @@ public final class ShaderPackInstaller {
                 new Edit(gt, "            normal = tbn_fixed * normal_tangent;\n",
                         "            normal = tbn_fixed * normal_tangent;\n            td_wave_material(material, fragment_color.a); " + tag),
                 new Edit(gt, "    if (material.ssr_multiplier > eps) {\n",
-                        "    td_wave_reflection_material(material); " + tag + "    if (material.ssr_multiplier > eps) {\n"),
+                        "    td_wave_reflection_material(material, normal); " + tag + "    if (material.ssr_multiplier > eps) {\n"),
                 new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
                         "#if defined PROGRAM_GBUFFERS_WATER\n    if (is_water) fragment_color.a = mix(fragment_color.a, 1.0, td_wave_foam); " + tag
                                 + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"),

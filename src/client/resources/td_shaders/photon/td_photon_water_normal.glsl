@@ -12,6 +12,7 @@ TdWaveState td_wave_state;
 bool td_wave_state_ready = false;
 float td_wave_skylight = 1.0;
 float td_wave_air = 0.0;          // bubbles in the water, 0..1
+vec3 td_wave_seen = vec3(0.0);     // the normal the mirrored light sees (0: the surface's own)
 float td_wave_foam_light = 1.0;   // how bright the foam is here
 
 bool td_wave_applies(vec3 flat_normal, bool flowing_water) {
@@ -24,6 +25,7 @@ void td_wave_context(vec3 scene_pos, mat3 tbn, float footprint, float depth_bloc
     td_wave_state_ready = false;
     td_wave_air = 0.0;
     td_wave_foam_light = 1.0;
+    td_wave_seen = vec3(0.0);
 }
 
 float td_wave_surface_y() {
@@ -48,7 +50,7 @@ void td_wave_ensure(vec3 world_pos, float skylight) {
         float d = length(v);
         td_wave_footprint = d * 0.0015 / max(abs(v.y) / max(d, 1e-3), 0.002);
     }
-    td_wave_state = td_wave_prepare(td_wave_scene.xz, td_wave_surface_y(), td_wave_depth, td_wave_skylight, td_wave_footprint, true);
+    td_wave_state = td_wave_prepare(td_wave_scene.xz, td_wave_surface_y(), td_wave_depth, td_wave_skylight);
     td_wave_state_ready = true;
 }
 
@@ -190,9 +192,7 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     td_wave_foam = foam;
     td_wave_foam_light = light;
     td_wave_air = td_surf0.y;
-    float u = length(st.sea.u10);
-    float mss_total = (0.003 + 5.12e-3 * u) * st.onset * WATER_WAVE_STRENGTH * WATER_WAVE_STRENGTH;
-    td_wave_roughness = sqrt(0.002 * 0.002 + max(mss_total - s.mss, 0.0));
+    td_wave_roughness = sqrt(0.002 * 0.002 + s.rest);
     return n * td_wave_tbn;
 }
 #endif
@@ -227,10 +227,12 @@ vec3 get_water_normal(
     td_wave_foam = mix(td_wave_foam, 0.8 * cover, smoothstep(0.3, 1.2, td_wave_footprint));
     if (td_wave_foam > 0.0) n = normalize(n - vec3(relief.x, 0.0, relief.y) * td_wave_foam * sign(n.y));
     td_wave_air = clamp(1.5 * cover, 0.0, 1.0);
-    // the slopes of the waves left out: Cox & Munk's total for the wind, less what is drawn
-    float u = length(td_wave_state.sea.u10);
-    float mss_total = (0.003 + 5.12e-3 * u) * td_wave_state.onset * WATER_WAVE_STRENGTH * WATER_WAVE_STRENGTH;
-    td_wave_roughness = sqrt(0.002 * 0.002 + max(mss_total - s.mss, 0.0));
+    td_wave_roughness = sqrt(0.002 * 0.002 + s.rest);
+    td_wave_seen = n;
+    if (n.y > 0.1 && s.rest > 0.0) {
+        vec2 g = td_wave_seen_slope(-n.xz / n.y, s.rest, normalize(td_wave_scene), td_wave_state.wind_dir);
+        td_wave_seen = normalize(vec3(-g.x, 1.0, -g.y));
+    }
     return n * td_wave_tbn;
 }
 
@@ -263,7 +265,8 @@ void td_wave_material(inout Material material, inout float alpha) {
 // materials; keep the sea's reflection (its glitter is in the highlight), fade it on foam. With rough reflections
 // on (SSR_ROUGHNESS_SUPPORT and SPECULAR_MAPPING) Photon never fades water's: the foam's fade is applied here,
 // as Photon's fade would for roughness 0.6.
-void td_wave_reflection_material(inout Material material) {
+void td_wave_reflection_material(inout Material material, inout vec3 normal) {
+    if (td_wave_seen.y > 0.0) normal = normalize(mix(td_wave_seen, normal, td_wave_foam));
     if (td_wave_roughness < 0.0) return;
     material.roughness = mix(min(material.roughness, 0.05), 0.6, td_wave_foam);
 #if defined SSR_ROUGHNESS_SUPPORT && defined SPECULAR_MAPPING

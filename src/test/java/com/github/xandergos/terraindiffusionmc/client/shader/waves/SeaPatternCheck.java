@@ -42,6 +42,7 @@ public class SeaPatternCheck {
         SeaTiles.Sea swell = new SeaTiles.Sea(f[0], f[1], 0.6, 8.6, 0.6, 1.8, 12, 2.4);
         cases.add(new Case("wind 8.6 and swell of 12 s across it", swell, swell));
         cases.add(new Case("a cove whose wind differs by 40 degrees from the player's open sea", sea(8.6, 2_000, 1.3), sea(8.6, 200_000, 0.6)));
+        spectrum();
         double worst = 0, chance = 0;
         int no = 0;
         for (Case c : cases) {
@@ -54,7 +55,7 @@ public class SeaPatternCheck {
             for (int[] w : new int[][]{{64, 64, 8}, {512, 512, 1}, {4096, 4096, 0}, {4096, 64, 2}}) {
                 double d = w[2] == 0 ? 8 : 1.0 / w[2];
                 int nx = (int) (w[0] / d), nz = (int) (w[1] / d);
-                s.prepare(c.sea, d);
+                s.prepare(c.sea);
                 double[][] v = window(s, nx, nz, d);
                 double[] worstHere = new double[3], line = new double[3];
                 boolean seen = false;
@@ -83,10 +84,59 @@ public class SeaPatternCheck {
         PatternStats.Power p = (kx, kz) -> SeaTiles.density(open, kx, kz);
         PatternStats.Shift q = PatternStats.shift(w, 512, 512, 1, 30, p);
         ok(q.sigmas() > 2 * LIMIT, String.format("48 straight wave trains are found out: %.1f sigma, correlation %.2f at (%.0f, %.0f) blocks", q.sigmas(), q.value(), q.dx(), q.dz()));
-        time(open, seed);
-        foam();
+        if (args.length < 3) {
+            time(open, seed);
+            foam();
+        }
         System.out.println(fails == 0 ? "all PASS" : fails + " FAILED");
         System.exit(fails == 0 ? 0 : 1);
+    }
+
+    /** Elfouhaily et al.'s (1997) curvature spectrum of the whole sea, as published. */
+    static double elfouhaily(double k, double u, double age) {
+        double c = SeaSpectrum.omega(k) / k, kp = SeaSpectrum.windPeak(u, age), cp = Math.sqrt(9.81 / kp), q = Math.sqrt(k / kp) - 1, wide = 0.08 * (1 + 4 / Math.pow(age, 3));
+        double peak = Math.exp(-1.25 * kp * kp / (k * k)) * Math.pow(age < 1 ? 1.7 : 1.7 + 6 * Math.log10(age), Math.exp(-q * q / (2 * wide * wide)));
+        double us = 0.42 * u / Math.log(10 / (3.7e-5 * u * u / 9.81 * Math.pow(age, 0.9))), l = Math.log(us / 0.23), z = k / 370 - 1;
+        return peak * (3e-3 * Math.sqrt(age) * cp / c * Math.exp(-age / Math.sqrt(10) * q) + 0.5 * Math.max(0, 0.01 * (1 + (l < 0 ? 1 : 3) * l)) * 0.23 / c * Math.exp(-0.25 * z * z));
+    }
+
+    /**
+     * No size of wave is missing or in excess: the slope variance of the sea as drawn (the tiles' spectra at the heights the shader
+     * gives them), octave by octave from its longest waves to 2 cm, beside Elfouhaily et al. (1997); all of it beside Cox and Munk (1954).
+     */
+    static void spectrum() {
+        String[] name = {"lake, 2 km", "coast, 20 km", "open sea"};
+        for (double u : new double[]{2, 5, 8, 15}) {
+            for (int i = 0; i < 3; i++) {
+                SeaTiles.Sea sea = sea(u, new double[]{2_000, 20_000, 1_000_000}[i], 0.6);
+                SeaTiles t = new SeaTiles(3);
+                SeaSample s = new SeaSample(t.compute(new SeaTiles.Frame(), 0, 0, 0, 1, sea, 9.81 * sea.tpWs() * sea.tpWs() / 6.2832, SeaTiles.BANDS), 1);
+                s.prepare(sea);
+                Case c = new Case("", sea, sea);
+                double wp = 2 * Math.PI / sea.tpWs(), age = SeaSpectrum.inverseAge(u, wp), sum = 0, all = 0, least = 9, most = 0;
+                StringBuilder line = new StringBuilder();
+                for (double l = 0.02; l < 2 * 9.81 * sea.tpWs() * sea.tpWs() / 6.2832; l *= 2) {
+                    double drawn = 0, ref = 0;
+                    for (int a = 0; a < 24; a++) {
+                        double k = 2 * Math.PI / l / Math.pow(2, (a + 0.5) / 24), dl = Math.log(2) / 24;
+                        ref += elfouhaily(k, u, age) * dl;
+                        for (int q = 0; q < 48; q++) drawn += power(t, s, c, k * Math.cos(q * Math.PI / 24), k * Math.sin(q * Math.PI / 24), 0) * k * k * k * k * dl * Math.PI / 24;
+                    }
+                    sum += drawn;
+                    all += ref;
+                    line.append(String.format(" %.2g:%.4f/%.4f", l, drawn, ref));
+                    // (at the peak itself the two differ in shape)
+                    if (l < 0.25 * 9.81 * sea.tpWs() * sea.tpWs() / 6.2832) {
+                        least = Math.min(least, drawn / ref);
+                        most = Math.max(most, drawn / ref);
+                    }
+                }
+                double munk = SeaSpectrum.coxMunkMss(u);
+                System.out.println("  octaves from (m): drawn/Elfouhaily" + line);
+                ok(least > 0.45 && most < 1.6 && sum < 1.2 * munk, String.format("wind %.0f, %s: no octave missing (%.2f to %.2f of Elfouhaily's); slopes of the waves drawn %.4f, Cox and Munk's whole sea %.4f, Elfouhaily's to 2 cm %.4f",
+                        u, name[i], least, most, sum, munk, all));
+            }
+        }
     }
 
     /** The true spectrum of what a pixel of that size shows. */
@@ -154,7 +204,7 @@ public class SeaPatternCheck {
         for (int i = 0; i < n; i++) {
             t.compute(frame, i * dt, 0, 0, 1, sea, 100, 7);
             SeaSample s = new SeaSample(frame, 1);
-            s.prepare(sea, 0.8);
+            s.prepare(sea);
             for (int j = 0; j < m; j++) {
                 s.surface(x[j], z[j], 0.8, o);
                 h[j][i] = o[0];
@@ -176,7 +226,8 @@ public class SeaPatternCheck {
         }
         double wp = 2 * Math.PI / sea.tpWs(), g = SeaSpectrum.gamma(sea.wind(), wp);
         for (double w = 0.2; w < 4; w += 0.002) {
-            double s = SeaSpectrum.jonswap(w, wp, sea.hsWs(), g);
+            double k = SeaSpectrum.wavenumber(w), age = SeaSpectrum.inverseAge(sea.wind(), wp), b = SeaSpectrum.balanced(k, SeaSpectrum.windPeak(sea.wind(), age));
+            double s = (1 - b) * SeaSpectrum.jonswap(w, wp, sea.hsWs(), g) + b * SeaSpectrum.balance(k, sea.wind(), age) / (k * k * k * SeaSpectrum.groupVelocity(k));
             tot += s;
             for (int i = 0; i < n / 2; i++) r0[i] += s * Math.cos(w * i * dt);
         }

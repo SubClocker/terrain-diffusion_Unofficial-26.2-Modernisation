@@ -38,36 +38,29 @@ final class SeaSample {
         return a + (c - a) * f;
     }
 
-    /** The bands' heights for a sea, seen by pixels of that size (blocks). */
-    void prepare(SeaTiles.Sea s, double footprint) {
+    /** The bands' heights for a sea. */
+    void prepare(SeaTiles.Sea s) {
         double wpWs = s.tpWs() > 0.05 ? 2 * Math.PI / s.tpWs() : 100, wpSw = s.tpSw() > 0.05 ? 2 * Math.PI / s.tpSw() : 100;
         double age = s.wind() / (9.81 / wpWs), eps = 1 - 1 / (1 + 0.225 * 2.3 * Math.max(0, Math.min(1, (age - 0.83) / 2.17)));
-        double vWs = s.hsWs() * s.hsWs() / 16, vSw = s.hsSw() * s.hsSw() / 16, us = SeaSpectrum.frictionVelocity(s.wind());
-        double belowWs = 0, belowSw = 0, drawn = 0, drawnEq = 0;
+        double vWs = s.hsWs() * s.hsWs() / 16, vSw = s.hsSw() * s.hsSw() / 16, u = Math.max(s.wind(), 0.6);
+        double old = SeaSpectrum.inverseAge(u, wpWs), kp = SeaSpectrum.windPeak(u, old), belowWs = 0, belowSw = 0;
         double[] ws = new double[BANDS], sw = new double[BANDS], eq = new double[BANDS];
         for (int b = 0; b < BANDS; b++) {
             if (d(b, 4, 3) < 0.5) continue;
             double upWs = below(d(b, 4, 1) / wpWs, eps), upSw = s.hsSw() > 0 ? below(d(b, 4, 1) / wpSw, 0.474) : 0;
-            ws[b] = vWs * Math.max(upWs - belowWs, 0);
-            sw[b] = vSw * Math.max(upSw - belowSw, 0);
+            double wide = d(b, 3, 3), apart = Math.exp(0.288675 * wide), k1 = d(b, 5, 3) / apart, k3 = d(b, 5, 3) * apart;
+            double t1 = SeaSpectrum.balanced(k1, kp), t3 = SeaSpectrum.balanced(k3, kp), left = 1 - 0.5 * (t1 + t3);
+            ws[b] = left * vWs * Math.max(upWs - belowWs, 0);
+            sw[b] = left * vSw * Math.max(upSw - belowSw, 0);
             belowWs = upWs;
             belowSw = upSw;
-            double k2 = d(b, 2, 3) * d(b, 2, 3), mid = Math.sqrt(d(b, 4, 0) * d(b, 4, 1));
-            double t = Math.max(0, Math.min(1, (mid / wpWs - 1.5) / 1.5));
-            double e = d(b, 3, 3) * us * t * t * (3 - 2 * t), left = kept(b, lod(b, footprint));
-            drawn += (ws[b] + sw[b]) * k2 * left;
-            drawnEq += e * left;
-            eq[b] = e / k2;
+            eq[b] = 0.5 * wide * SeaSpectrum.onset(s.wind()) * (t1 * SeaSpectrum.balance(k1, u, old) / (k1 * k1) + t3 * SeaSpectrum.balance(k3, u, old) / (k3 * k3));
         }
-        double onset = Math.max(0, Math.min(1, s.wind() - 1));
-        onset = onset * onset * (3 - 2 * onset);
-        double cap = Math.min(0.008 + 1.56e-3 * s.wind(), 0.003 + 5.12e-3 * s.wind());
-        double tail = drawnEq * onset > 1e-9 ? Math.max(0, Math.min(1, (cap - drawn) / (drawnEq * onset))) : 1;
         double tWs = SeaStateMemory.angle(d(0, 5, 0), s.dirWs()), tSw = s.hsSw() > 0 ? SeaStateMemory.angle(d(0, 5, 1), s.dirSw()) : 0;
         double tWind = SeaStateMemory.angle(d(0, 5, 2), s.dirWind());
         for (int b = 0; b < BANDS; b++) {
-            double e = eq[b] * onset * tail, all = ws[b] + sw[b] + e;
-            sd[b] = Math.sqrt(Math.max(ws[b] + sw[b], e)) / mpb;
+            double e = eq[b], all = ws[b] + sw[b] + e;
+            sd[b] = Math.sqrt(all) / mpb;
             double a = all > 0 ? (tWs * ws[b] + tSw * sw[b] + tWind * e) / all : 0;
             turn[b] = Math.signum(a) * Math.max(Math.abs(a) - 0.02, 0);
         }

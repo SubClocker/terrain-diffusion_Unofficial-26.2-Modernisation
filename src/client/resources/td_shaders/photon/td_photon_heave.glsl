@@ -19,7 +19,7 @@ float td_wave_heave(vec3 world_pos, float skylight) {
     if (sea.depth <= 0.0 || sea.hs_ws + sea.hs_sw < 0.05) return 0.0;
     float open = 1.0 - td_surf_cover(scene.xz);
     if (open <= 0.0) return 0.0;
-    TdWaveState st = td_wave_prepare_sea(sea, scene.xz, -1.0, skylight, 4.0, false);
+    TdWaveState st = td_wave_prepare_sea(sea, scene.xz, -1.0, skylight);
     return open * td_wave_heave_of(st, td_wave_p(scene.xz), scene, world_pos.y);
 }
 

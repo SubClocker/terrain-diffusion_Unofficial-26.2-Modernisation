@@ -3,7 +3,7 @@
     Wind waves on the sea and on lakes, from the regional weather's sea state.
 
     The surface is a random field with a continuous spectrum, as the sea is: no wave train, no pattern in it comes back.
-    The mod transforms some thousand waves of random phase for each of ten bands of wavelengths (5 cm to 870 m) into a
+    The mod transforms some thousand waves of random phase for each of ten bands of wavelengths (2 cm to 870 m) into a
     small moving picture of the band (SeaTiles: height, height a quarter of a period later, slopes; every wave at the
     speed the dispersion of gravity-capillary waves gives it, w^2 = g k + (sigma/rho) k^3, in real seconds). Here each
     band is laid over the sea in triangles whose corners show its picture from random places, turned and stretched a
@@ -18,15 +18,18 @@
         spreading around the wind;
       - swell: what is left of earlier wind seas after the wind dropped or turned;
       - any water in wind (a river, a pond, a cove) has at least the sea of a 200 m fetch;
-      - short waves and ripples: an equilibrium range (Toba) driven by the friction velocity of the wind now,
-        gusts included, so ripples and cat's-paws follow the gusts within seconds; none below 1-2 m/s
-        (glassy water, Kahma & Donelan 1988).
+      - from some three times the peak's wavenumber down to the capillaries the waves are in balance with the wind now,
+        gusts included, so ripples and cat's-paws follow the gusts within seconds: Elfouhaily and others' (1997) spectrum,
+        fitted to Cox & Munk's (1954) slopes (SeaSpectrum.balance); none below 1-2 m/s (glassy water, Kahma & Donelan 1988).
     Over shallow water the waves shoal (energy flux kept, Fenton & McKee's dispersion) and are limited by
     breaking (Hs <= 0.55 h); breaking waves leave surf foam (Baldock et al. 1998). Whitecaps cover the share
     of the sea Monahan & O'Muircheartaigh (1980) measured (less of a young sea: Zhao & Toba 2001), on the
     crests of the highest groups of the dominant waves and behind them; from Beaufort 7 on, foam lies in streaks along the wind.
-    Waves shorter than two pixels are filtered out (smaller copies of the pictures: no shimmer far off, no moire); their
-    slopes roughen the surface instead, to the Cox & Munk (1954) total, which is what gives the sun's glitter its width at a distance.
+    How high a wave is never depends on who looks from where. Waves a pixel cannot show are filtered out (smaller copies
+    of the pictures: no shimmer far off, no moire), by its size across the view for those that run across it and by its much
+    greater length along the view for the others. Their slopes go on in what the pixel shows: they roughen the surface, which gives
+    the sun's glitter its width (Cox & Munk), and turn the mean of what is seen towards the viewer, who sees the slopes
+    that face him and not those behind them: so the far sea mirrors the sky well above the horizon, and is darker than it.
     Without the regional weather, outside the overworld, on flowing water or with the setting off, Photon's
     own waves are drawn.
 
@@ -58,7 +61,7 @@ uniform vec3 cameraPositionFract;
 
 const float TD_WG = 9.81;
 const float TD_CAP_LIFE = 0.15;  // share of a breaking wave's length under its foam (the mean of its cover over the wave)
-const float TD_TOBA = 0.06;      // equilibrium-range constant (Toba 1973 form S = a g u* w^-4; 0.02-0.11 in the literature)
+const int TD_TAPS = 4;           // readings of a picture along a pixel that is longer than wide
 
 // --- per pixel context, set by the patched call sites ---------------------------------------------------
 vec3 td_wave_scene = vec3(0.0);                                       // surface position (scene, blocks)
@@ -224,7 +227,7 @@ float td_wave_probit(float p) {
 
 // --- the prepared sea at one pixel -------------------------------------------------------------------------
 const int TD_BANDS = 10;
-const int TD_LAST_HEAVED = 6;                    // the last band with waves of 4 blocks and more (3.1 to 12.4 m)
+const int TD_LAST_HEAVED = 6;                    // the last band with waves of 4 blocks and more (5 to 20 m)
 const vec2 TD_TILE_CELL = vec2(129.0, 194.0);    // a band's place in uSeaTileTex, 5 beside each other
 const vec2 TD_TILE_ATLAS = vec2(645.0, 388.0);
 
@@ -235,7 +238,7 @@ struct TdWaveState {
     float scale;                                 // shelter x depth-limited breaking
     float depth_m;                               // < 0 unknown
     float ustar, onset;                          // friction velocity with gusts, onset of wind waves
-    float tail;                                  // share of the equilibrium range drawn (Cox & Munk's slopes)
+    float slopes;                                // mean square slope of all the waves here, however short
     vec2 wind_dir;
     vec3 turn;                                   // how the wind sea, the swell and the wind here differ from the player's (rad)
     float qb;                                    // fraction of breaking waves (surf)
@@ -249,7 +252,7 @@ struct TdBand {
     vec4 grid;     // blocks to the triangles' skewed cells (2 x 2)
     vec4 place;    // the anchor among them: fraction, cell mod 4096
     vec4 cell;     // cell / 4096; mean and root mean square wavenumber (rad/m)
-    vec4 keep;     // what the smaller copies keep of the slopes; slope variance of the short waves for a friction velocity of 1 m/s
+    vec4 keep;     // what the smaller copies keep of the slopes; ln of the band's longest wave over its shortest
     vec4 span;     // frequencies from, to (rad/s), a texel (blocks), 1: has waves
 };
 TdBand td_wave_band(int b) {
@@ -273,17 +276,36 @@ float td_wave_kept(TdBand k, float lod) {
 // Standard deviation of the band's height here (blocks).
 float td_wave_sd(TdWaveState st, int b, float mpb) {
     vec3 e = st.energy[b];
-    return sqrt(max(st.norm_ws * e.x + st.norm_sw * e.y, e.z)) / mpb;
+    return sqrt(st.norm_ws * e.x + st.norm_sw * e.y + e.z) / mpb;
 }
 
 float td_wave_angle(float a) { return a - 6.2831853 * floor(a / 6.2831853 + 0.5); }
 
 /*
-    The sea at one pixel. footprint: the pixel's size on the water (blocks); full: also the share of the short waves
-    drawn (Cox & Munk's cap, over the waves the pixel draws), else a typical share (heave, which uses only
-    waves of 4 blocks and more).
+    The short waves in balance with the wind: SeaSpectrum.balance, here with what is the same for all k worked out once.
+    Curvature spectrum B(k) = k^3 S(k), slope variance per unit of ln k.
 */
-TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, float skylight, float footprint, bool full) {
+struct TdShort { float kp, low, fall, high; };
+
+TdShort td_wave_short(float u, float wp) {
+    float age = clamp(u * wp / TD_WG, 0.84, 5.0), scale = u / (u + 1.2);
+    TdShort w;
+    w.kp = TD_WG * age * age / (u * u);
+    float l = log(0.42 * u / log(10.0 / (3.7e-5 * u * u / TD_WG * pow(age, 0.9))) / 0.23);
+    w.low = 3e-3 * sqrt(age) * sqrt(TD_WG / w.kp) * scale;
+    w.fall = age / 3.16228;
+    w.high = 0.115 * max(0.002, 0.01 * (1.0 + (l < 0.0 ? l : 3.0 * l))) * scale;
+    return w;
+}
+float td_wave_balance(TdShort w, float k) {
+    float z = k * (1.0 / 370.0) - 1.0;
+    return (w.low * exp(-w.fall * (sqrt(k / w.kp) - 1.0)) + w.high * exp(-0.25 * z * z)) * k / td_wave_omega(k);
+}
+// How far it has taken over from the tail of the wind sea: from 3 to 10 times the peak's wavenumber.
+float td_wave_balanced(TdShort w, float k) { return smoothstep(0.0, 1.0, log(k / (3.0 * w.kp)) * 0.830583); }
+
+// The sea at one pixel.
+TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, float skylight) {
     TdWaveState st;
     st.sea = sea;
     float mpb = td_wave_mpb();
@@ -307,7 +329,7 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     st.ustar = sqrt(cd) * u_eff;
     st.onset = smoothstep(1.0, 2.0, u_eff);
 
-    st.norm_ws = 1.0; st.norm_sw = 1.0; st.tail = 0.0; st.qb = 0.0; st.hs_total = 0.0;
+    st.norm_ws = 1.0; st.norm_sw = 1.0; st.slopes = 0.0; st.qb = 0.0; st.hs_total = 0.0;
     // Photon's shelter: little wind where little sky is seen (pools under roofs, caves)
     float shelter = td_lstep(0.6, 1.0, skylight);
     st.scale = shelter;
@@ -321,14 +343,14 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     st.turn.y = st.sea.hs_sw > 0.0 ? td_wave_angle(atan(st.sea.dir_sw.y, st.sea.dir_sw.x) - to.y) : 0.0;
     st.turn.z = td_wave_angle(atan(st.wind_dir.y, st.wind_dir.x) - to.z);
 
-    // each band's share of the two seas, and of the equilibrium range S = a g u* w^-4 (Toba 1973), which holds from 1.5-3 x
-    // the wind sea's peak up (below, the JONSWAP peak holds: Kahma 1981, Donelan et al. 1985)
+    // each band's share of the two seas, and of the short waves in balance with the wind, which take over from their tails
     float age = u / (TD_WG / st.wp_ws);
     float eps = 1.0 - 1.0 / (1.0 + 0.225 * 2.3 * td_lstep(0.83, 3.0, age));   // (gamma 1 to 3.3)
     vec2 var = vec2(st.sea.hs_ws * st.sea.hs_ws, st.sea.hs_sw * st.sea.hs_sw) / 16.0;
+    TdShort wind = td_wave_short(max(u_eff, 0.6), st.wp_ws);
     bool shallow = st.depth_m >= 0.0;
-    vec2 below = vec2(0.0), drawn = vec2(0.0);   // (slope variance of the seas, of the equilibrium range)
-    float shoaled = 0.0;
+    vec2 below = vec2(0.0);
+    float shoaled = 0.0, drawn = 0.0;
     int n = td_wave_bands();
     float top = td_wave_below(2.5, eps);         // the dominant waves, to 2.5 x the peak (Banner et al. 2000)
     for (int b = 0; b < TD_BANDS; b++) {
@@ -342,24 +364,18 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
         vec2 e = var * max(up - below, 0.0);
         st.dominant[b] = up.x > below.x ? clamp((top - below.x) / (up.x - below.x), 0.0, 1.0) : 0.0;
         below = up;
-        float k2 = k.cell.w * k.cell.w, mid = sqrt(span.x * span.y);
-        float eq = k.keep.w * st.ustar * smoothstep(1.5 * st.wp_ws, 3.0 * st.wp_ws, mid);
+        // (the integral of B k^-2 over ln k, by Gauss at two points)
+        float mid = texelFetch(uWaveTex, ivec2(5, b), 0).w, apart = exp(0.288675 * k.keep.w), k1 = mid / apart, k3 = mid * apart;
+        float t1 = td_wave_balanced(wind, k1), t3 = td_wave_balanced(wind, k3), eq = 0.0;
+        if (t3 > 0.0) eq = 0.5 * k.keep.w * st.onset * (t1 * td_wave_balance(wind, k1) / (k1 * k1) + t3 * td_wave_balance(wind, k3) / (k3 * k3));
+        e *= 1.0 - 0.5 * (t1 + t3);
+        drawn += (e.x + e.y + eq) * k.cell.w * k.cell.w;
         float ks = shallow ? td_wave_shoal(k.cell.z, st.depth_m) : 1.0;
         shoaled += (e.x + e.y) * ks * ks;
-        if (full) drawn += vec2((e.x + e.y) * k2, eq) * td_wave_kept(k, td_wave_lod(k, footprint));
-        st.energy[b] = vec3(e, eq / k2) * (ks * ks);
+        st.energy[b] = vec3(e, eq) * (ks * ks);
     }
-    // The equilibrium range's slopes, summed down to the shortest waves drawn, would exceed what Cox & Munk
-    // (1954) measured: its constant is uncertain (0.02-0.11) and real spectra fall off faster towards the
-    // capillaries. Scale it so the waves drawn hold the slopes of Cox & Munk's slick sea (the short capillaries
-    // damped), mss = 0.008 + 1.56e-3 U; the clean-sea rest becomes roughness.
-    if (full) {
-        float mss_eq = drawn.y * st.onset;
-        float mss_cap = min(0.008 + 1.56e-3 * u_eff, 0.003 + 5.12e-3 * u_eff);
-        st.tail = mss_eq > 1e-9 ? clamp((mss_cap - drawn.x) / mss_eq, 0.0, 1.0) : 1.0;
-    } else {
-        st.tail = 0.15;   // what the cap gives near the camera (0.10-0.24 for 5-25 m/s)
-    }
+    // (the bands leave out the capillaries under 2 cm, and all short ones at a low quality)
+    st.slopes = max(drawn, mix(1e-5, 0.003 + 5.12e-3 * u_eff, st.onset));
     float hs_shoaled = 4.0 * sqrt(shoaled);
     float brk = 1.0;
     if (shallow && hs_shoaled > 1e-3) {
@@ -370,14 +386,14 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     }
     st.hs_total = hs_shoaled * brk;
     st.scale = brk * shelter;
-    vec3 all = vec3(1.0, 1.0, st.onset * st.tail) * (st.scale * st.scale);
-    for (int b = 0; b < TD_BANDS; b++) st.energy[b] *= all;
+    for (int b = 0; b < TD_BANDS; b++) st.energy[b] *= st.scale * st.scale;
+    st.slopes *= st.scale * st.scale;
     st.onset *= shelter;
     return st;
 }
 
-TdWaveState td_wave_prepare(vec2 scene_xz, float surface_y, float depth_blocks, float skylight, float footprint, bool full) {
-    return td_wave_prepare_sea(td_wave_sea(td_wave_world(scene_xz), surface_y), scene_xz, depth_blocks, skylight, footprint, full);
+TdWaveState td_wave_prepare(vec2 scene_xz, float surface_y, float depth_blocks, float skylight) {
+    return td_wave_prepare_sea(td_wave_sea(td_wave_world(scene_xz), surface_y), scene_xz, depth_blocks, skylight);
 }
 
 // --- the surface -----------------------------------------------------------------------------------------
@@ -386,7 +402,7 @@ struct TdWaveSurface {
     float height;     // blocks
     vec2 crest;       // how compressed the surface is by the waves the wind drives (x), and a quarter of a wave later (y)
     float sigma;      // standard deviation of that
-    float mss;        // mean square slope of the waves drawn
+    float mss, rest;  // mean square slope of the waves drawn, of those the pixel does not show
     float peak_res;   // 1 when the peak waves are drawn (not below the pixel)
 };
 
@@ -447,37 +463,50 @@ vec4 td_wave_sample(int b, TdBand k, vec2 p, float lod, float turn) {
     return sum * (6.0 * clamp(4.0 - lod, 0.0, 1.0) / sqrt(dot(w, w)));
 }
 
-// The waves at p (relative to the anchor), band-limited to the footprint (blocks).
+/*
+    The waves at p (relative to the anchor) as a pixel shows them. footprint: its longer side on the water (blocks), which lies
+    along the view; the shorter one is that times the sine of the angle at which it is seen.
+*/
 TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
     TdWaveSurface s;
     s.normal = vec3(0.0, 1.0, 0.0);
-    s.height = 0.0; s.crest = vec2(0.0); s.sigma = 0.0; s.mss = 0.0; s.peak_res = 0.0;
+    s.height = 0.0; s.crest = vec2(0.0); s.sigma = 0.0; s.mss = 0.0; s.peak_res = 0.0; s.rest = 0.0;
     if (st.calm) return s;
     float mpb = td_wave_mpb();
-    float f = max(footprint, 1e-4);
-    vec2 grad = vec2(0.0), carried = vec2(0.0);
+    vec3 v = normalize(td_wave_scene);
+    float f = max(footprint, 1e-4), across = f * clamp(abs(v.y), 1.0 / 64.0, 1.0);
+    vec2 away = v.xz / max(length(v.xz), 1e-3), grad = vec2(0.0), carried = vec2(0.0);
     float h = 0.0, pinch = 0.0, pinch_var = 0.0, dom_var = 0.0;
     int n = td_wave_bands();
     for (int b = 0; b < n; b++) {
         float sd = td_wave_sd(st, b, mpb);
         if (sd <= 0.0) continue;
         TdBand k = td_wave_band(b);
-        float lod = td_wave_lod(k, f);
+        // readings along the pixel, each as long as the picture's texels or the pixel's width allow
+        int taps = clamp(int(ceil(f / max(across, 1.6 * k.span.z))), 1, TD_TAPS);
+        float each = f / float(taps), lod = td_wave_lod(k, taps > 1 ? max(across, each) : f);
         if (lod >= 4.0) break;
         // the short waves ride on the longer ones, whose orbits carry them to and fro: closer together on the crests,
         // wider apart in the troughs
-        vec4 v = td_wave_sample(b, k, b > TD_LAST_HEAVED ? p - carried : p, lod, td_wave_turned(st, b));
-        float k1 = k.cell.z * mpb, steep = sd * k.cell.w * mpb;
-        h += sd * v.x;
-        grad += steep * v.zw;
-        if (b <= TD_LAST_HEAVED) carried += steep / k1 * v.zw;
-        pinch += k1 * sd * v.x;
-        float kept = td_wave_kept(k, lod);
+        vec2 q = b > TD_LAST_HEAVED ? p - carried : p;
+        float turn = td_wave_turned(st, b), k1 = k.cell.z * mpb, steep = sd * k.cell.w * mpb, kept = td_wave_kept(k, lod);
+        vec4 w = vec4(0.0);
+        for (int j = 0; j < taps; j++) w += td_wave_sample(b, k, q + away * (each * (float(j) + 0.5 - 0.5 * float(taps))), lod, turn);
+        w /= float(taps);
+        if (taps > 1) {
+            // (the mean, over all directions, of what a stretch of that length leaves of a wave)
+            float x = 0.5 * k.cell.w * mpb * f;
+            kept *= pow(1.0 + x * x * x, -0.33333);
+        }
+        h += sd * w.x;
+        grad += steep * w.zw;
+        if (b <= TD_LAST_HEAVED) carried += steep / k1 * w.zw;
+        pinch += k1 * sd * w.x;
         pinch_var += k1 * k1 * sd * sd * kept;
         s.mss += steep * steep * kept;
         // whitecaps: the dominant waves the wind drives now, not swell
         float dom = k1 * sqrt(st.norm_ws * st.energy[b].x * st.dominant[b]) / mpb;
-        s.crest += dom * v.xy;
+        s.crest += dom * w.xy;
         dom_var += dom * dom;
     }
     // trochoids: crests sharpen (the exact Lagrangian wave), held back where they would loop over
@@ -487,9 +516,30 @@ TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
     s.sigma = sqrt(dom_var);
     s.height = h;
     s.mss *= strength * strength;
+    s.rest = max(st.slopes * strength * strength - s.mss, 0.0);
     float lp = st.sea.tp_ws > 0.05 ? TD_WG * st.sea.tp_ws * st.sea.tp_ws / 6.2831853 / mpb : 0.0;
     s.peak_res = smoothstep(2.0 * f, 4.0 * f, lp);
     return s;
+}
+
+/*
+    The slope a pixel shows on the average, seen along view (from the eye), where the slopes it does not resolve have the
+    variance rest: a facet is seen by how much it faces the viewer, so those that do count more (for Gaussian slopes, that is
+    s^2 P(m/s) / (m P(m/s) + s p(m/s)) more slope towards him, with m the tangent of the angle at which the resolved
+    surface is seen, P and p the normal distribution and its density). Along the wind the slopes are a fifth higher.
+*/
+vec2 td_wave_seen_slope(vec2 grad, float rest, vec3 view, vec2 wind_dir) {
+    vec2 away = view.xz / max(length(view.xz), 1e-3);
+    float with = dot(away, wind_dir), s = sqrt(0.5 * rest * (1.0 + 0.2 * (2.0 * with * with - 1.0)));
+    if (s < 1e-3) return grad;
+    float m = abs(view.y) / max(length(view.xz), 1e-3) + dot(grad, away), x = m / s, more;
+    if (x < -1.0) {
+        more = 0.65 * s - m;
+    } else {
+        float below = 1.0 / (1.0 + exp(-1.7 * x));
+        more = s * below / (x * below + 0.39894 * exp(-0.5 * x * x));
+    }
+    return grad + away * more;
 }
 
 /*

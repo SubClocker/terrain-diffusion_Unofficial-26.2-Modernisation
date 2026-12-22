@@ -9,7 +9,7 @@ import java.util.SplittableRandom;
  * The sea's surface as a random field with a continuous spectrum, pure Java: small moving pictures of the waves the
  * shader lays down without a repeat ({@code td_photon_waves.glsl}).
  *
- * <p>The wavelengths from 5 cm to 870 m are split into {@link #BANDS} bands. Each has a periodic tile of {@link #N} x
+ * <p>The wavelengths from 2 cm to 870 m are split into {@link #BANDS} bands. Each has a periodic tile of {@link #N} x
  * {@link #N} texels, the inverse Fourier transform of its share of the sea's spectrum: some thousand waves of random
  * phase, each moving at its own speed (gravity-capillary dispersion), for this very moment. The tile holds the height,
  * the same waves a quarter of a period later, and the two slopes, each with a standard deviation of one; how high the
@@ -33,7 +33,7 @@ public final class SeaTiles {
     /** Texels along a tile, its smaller copies (each half the size), bands, ways to lay the tile. */
     public static final int N = 128, LEVELS = 4, BANDS = 10, VIEWS = 16;
     /** The bands' limits (m), long to short: octaves for the waves that carry the sea's energy, two octaves for shorter ones. */
-    static final double[] EDGE_M = {869, 428, 210.9, 103.9, 51.2, 25.2, 12.42, 3.128, 0.788, 0.1985, 0.05};
+    static final double[] EDGE_M = {869, 411, 194, 92, 43.5, 20.5, 5.12, 1.28, 0.32, 0.08, 0.02};
     /** A tile is this many of its shortest waves wide (8 texels each); a triangle's side is this share of the tile. */
     static final double WAVES_ACROSS = 16, SIDE = 0.46;
     /** Half the width of the soft limits between bands (of ln k). */
@@ -48,7 +48,8 @@ public final class SeaTiles {
     public static final int HEAD = 6, DATA_W = HEAD + VIEWS;
 
     private static final double TAU = 2 * Math.PI;
-    private static final double TOBA = 0.06, SHORT_SHARE = 0.15;   // (td_photon_waves.glsl: TD_TOBA and its typical share)
+    /** Directional spreading of the short waves: cos^4 of half the angle, a sixth more slope along the wind than across it. */
+    private static final double SHORT_S = 2;
 
     /** The sea the tiles' shape follows: that at the player. Directions (rad, atan2(z, x)) are the way the waves go. */
     public record Sea(double hsWs, double tpWs, double dirWs, double wind, double dirWind, double hsSw, double tpSw, double dirSw) {
@@ -77,7 +78,6 @@ public final class SeaTiles {
         double cgx, cgz;            // the energy's mean group velocity (m/s)
         double driftX, driftZ;      // how far the triangles have travelled (m)
         double length, turn;        // the tile's side (m), how the tile lies (rad)
-        double shortMss;            // mean square slope of the balanced short waves for u* = 1 m/s
         double sum;                 // the shape's variance before it was made one (m^2)
         boolean shaped;
     }
@@ -162,13 +162,6 @@ public final class SeaTiles {
             o.window[i] = share(o.k[i], kLo, kHi);
             o.response[i] = bilinear(o.ix[i], N) * bilinear(o.iz[i], N);
         }
-        // the short waves' slopes: integral of k^2 a g u* w^-4 over the band
-        double wLo = SeaSpectrum.omega(kLo), wHi = SeaSpectrum.omega(kHi);
-        int steps = 200;
-        for (int i = 0; i < steps; i++) {
-            double w = wLo * Math.pow(wHi / wLo, (i + 0.5) / steps), k = SeaSpectrum.wavenumber(w);
-            o.shortMss += k * k * TOBA * SeaSpectrum.G / Math.pow(w, 4) * w * Math.log(wHi / wLo) / steps;
-        }
         return o;
     }
 
@@ -198,11 +191,14 @@ public final class SeaTiles {
         if (s.hsSw > 1e-4 && s.tpSw > 0.05) {
             sum += SeaSpectrum.jonswap(w, TAU / s.tpSw, s.hsSw, 5) * SeaSpectrum.spread(SeaStateMemory.angle(s.dirSw, th), 15);
         }
-        double x = Math.max(0, Math.min(1, (w / wp - 1.5) / 1.5));
-        double eq = TOBA * SHORT_SHARE * SeaSpectrum.G * SeaSpectrum.frictionVelocity(s.wind) / Math.pow(w, 4) * x * x * (3 - 2 * x)
-                * SeaSpectrum.spread(SeaStateMemory.angle(s.dirWind, th), 1);
+        {
+            double u = Math.max(s.wind, 0.6), age = SeaSpectrum.inverseAge(u, wp), t = SeaSpectrum.balanced(k, SeaSpectrum.windPeak(u, age));
+            // (S(w) = B k^-3 dk/dw)
+            double eq = SeaSpectrum.onset(s.wind) * SeaSpectrum.balance(k, u, age) / (k * k * k * SeaSpectrum.groupVelocity(k));
+            sum = sum * (1 - t) + t * eq * SeaSpectrum.spread(SeaStateMemory.angle(s.dirWind, th), SHORT_S);
+        }
         // (a trace everywhere: a band without waves here may have some elsewhere)
-        sum = Math.max(sum, eq) + 1e-7 / Math.pow(w, 5) * SeaSpectrum.spread(SeaStateMemory.angle(s.dirWind, th), 4);
+        sum += 1e-7 / Math.pow(w, 5) * SeaSpectrum.spread(SeaStateMemory.angle(s.dirWind, th), 4);
         return sum * SeaSpectrum.groupVelocity(k) / k;
     }
 
@@ -459,8 +455,8 @@ public final class SeaTiles {
 
     /*
         A band's row: (G: blocks to the triangles' skewed cells, 2 x 2 by columns), (the anchor's place in them: fraction u, v; cell mod 4096 u, v),
-        (cell / 4096 u, v; mean and root mean square wavenumber, rad/m), (what the smaller copies keep of the slopes, 1..3; short waves' slope),
-        (w from, w to, rad/s; a texel in blocks; 1: has waves), (the way the tiles' wind sea, swell and wind go, rad), then per way to lay it (blocks to tiles: x -> u, x -> v; the anchor's place on the tile u, v).
+        (cell / 4096 u, v; mean and root mean square wavenumber, rad/m), (what the smaller copies keep of the slopes, 1..3; ln of the limits' ratio),
+        (w from, w to, rad/s; a texel in blocks; 1: has waves), (the way the tiles' wind sea, swell and wind go, rad; middle wavenumber, rad/m), then per way to lay it (blocks to tiles: x -> u, x -> v; the anchor's place on the tile u, v).
     */
     private void put(Frame f, int b, Band o, double mpb) {
         float[] d = f.data;
@@ -475,9 +471,9 @@ public final class SeaTiles {
         set(d, at, gxu, gxv, gzu, gzv);
         set(d, at + 4, u - fu, v - fv, fu - 4096 * hu, fv - 4096 * hv);
         set(d, at + 8, hu, hv, o.k1, o.k2);
-        set(d, at + 12, o.keep[1] / o.keep[0], o.keep[2] / o.keep[0], o.keep[3] / o.keep[0], o.shortMss);
+        set(d, at + 12, o.keep[1] / o.keep[0], o.keep[2] / o.keep[0], o.keep[3] / o.keep[0], Math.log(EDGE_M[b] / EDGE_M[b + 1]));
         set(d, at + 16, SeaSpectrum.omega(TAU / EDGE_M[b]), SeaSpectrum.omega(TAU / EDGE_M[b + 1]), o.length / N / mpb, f.active[b] ? 1 : 0);
-        set(d, at + 20, f.dirWs, f.dirSw, f.dirWind, 0);
+        set(d, at + 20, f.dirWs, f.dirSw, f.dirWind, TAU / Math.sqrt(EDGE_M[b] * EDGE_M[b + 1]));
         for (int j = 0; j < VIEWS; j++) {
             double a = viewTurn(b, j), z = viewStretch(b, j) * mpb / o.length;
             double mc = Math.cos(o.turn + a) * z, ms = Math.sin(o.turn + a) * z;
