@@ -60,7 +60,8 @@ import java.util.concurrent.atomic.LongAdder;
  * <h2>Seams</h2>
  * The change is computed per block of {@link #B} pixels, kept on the block and an overlap of {@link #O} pixels, on a
  * window with a further margin of {@link #MG} pixels (1.4 km, the reach of the shadows), and blended with the
- * neighbouring blocks by a partition of unity. Neighbours agree within a few centimetres nearly everywhere in the overlap. The ground
+ * neighbouring blocks by a partition of unity. In the overlap neighbours agree within 0.25 m on more than 99.7
+ * percent of the ground (two coasts; at worst 2.5 m apart, on a volcanic one). The ground
  * is a pure function of world position, the same for every tile, river cell and map, and for the wrap of planet
  * worlds (the period is a multiple of {@link #B}). Blocks whose coarse ground is all deep sea or all high land are
  * skipped without decoding anything.
@@ -83,8 +84,11 @@ final class CoastEvolution {
     static final float LOOSE_LO = 3f, LOOSE_HI = 6f;
     /** Years of waves at about today's sea level, over which rock wears. */
     static final float STAND_YR = 6000f;
-    /** Islands no longer than this (m) stay: twice the width of the shoreface, where the profile reaches its depth. */
-    static final float ISLE_M = 2f * 1000f;
+    /**
+     * Islands no longer than this (m) stay: about one and a half times the width of the shoreface, where the profile
+     * reaches its depth. Not more than the margin, so that every window that uses a part of an island sees all of it.
+     */
+    static final float ISLE_M = MG * 30f;
     /** Pools shut off from the sea that are no longer and no deeper than this (m) silt up to this height (m). */
     static final float POOL_M = 240f, POOL_D = 1.5f, POOL_H = 0.5f;
     /** Phase field: interface width (cells) and rate; smoothing of the shore normal (cells). */

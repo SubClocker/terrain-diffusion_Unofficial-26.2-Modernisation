@@ -255,7 +255,7 @@ moves sand along the shore by the angle at which the waves arrive:
 - **High and steep ground never moves:** 12 m and more, or more than 30 m of relief around it. Coasts where the sea-level
   temperature is below freezing stay as they are too.
 - **Small islands keep their shape.** The model is made for coasts that are nearly straight over the width of their
-  shoreface. An island shorter than about 2 km is not (the limit in metres is our own choice).
+  shoreface. An island shorter than about 1.4 km is not (the limit in metres is our own choice).
 
 A small shallow pool that the new beach shuts off from the sea (up to 240 m long and 1.5 m deep) silts up.
 
