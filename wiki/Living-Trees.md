@@ -1,0 +1,269 @@
+# Living Trees
+
+New worlds grow **living trees**: round trunks and branches of their real thickness, from a twig one sixteenth of a
+block thick to trunks several blocks wide, that carry their leaves, share the light with their neighbours, grow from
+a seed to old age and come down as a whole when they are felled. The option is **Plants: Living trees** on the
+*Terrain Settings* screen when a world is created. *By climate* gives the same species as block trees, *Classic* the
+fixed lists of older versions. A world keeps its choice; worlds made before stay as they are.
+
+Which species grow where is described on [[Trees and Vegetation]], the ages and gaps of a forest on
+[[Forest Dynamics]]. The bark and the leaves come from the textures of the resource pack in use, so packs restyle
+the living trees with the rest of the world.
+
+Contents: [Shapes](#shapes), [Forests](#forests), [Growth](#growth), [Felling](#felling),
+[Lianas, moss and pods](#lianas-moss-and-pods), [Dead wood](#dead-wood), [Leaf colours](#leaf-colours),
+[Settings](#settings), [Seeds](#seeds), [Sources](#sources)
+
+## Shapes
+
+Every tree is grown, not copied from a template: 155 forms (`tree_forms_v1.txt`) say how a kind of tree grows, and no
+two trees of a kind are alike.
+
+| Way of growing | Trees |
+|---|---|
+| A stem that breaks up into limbs that grow towards the light (space colonisation) | oak, beech, elm, ash, chestnut, plane, eucalypts, rainforest trees, baobabs, pines, ... |
+| One leading stem with tiers of side branches | spruces, firs, hemlock, redwoods, larch, cypress |
+| Several stems from the ground | willow, mallee, krummholz, juniper, hazel and other bushes |
+| Forks, each with a rosette | dragon tree, Joshua tree, giant groundsel, quiver tree, screw pine |
+| Unbranched or forked stems with a crown of big leaves | 14 kinds of palms, tree ferns |
+| Ribbed columns | saguaro and other cacti |
+
+- **Thickness** follows the pipe model: a branch is as thick as all it feeds together ask for, and the trunk widens
+  with the height of the tree.
+- **Roots** flare at the foot and follow the ground. Tall rainforest trees stand on plates (buttresses), mangroves and
+  screw pines on stilts, bald cypresses on a swollen foot with knees round it.
+- **Light and room**: crowns grow into the room their neighbours leave. Trees in closed forest have a clear bole and
+  a narrow crown, trees in the open a low wide one, trees at the edge of a wood lean and branch outwards.
+- **Cold, drought and wind** give stunted, many-stemmed and wind-flagged trees.
+- **Low shrubs** (heather, gorse, lavender, sagebrush, ...) are single plants of twigs with leaves and flowers.
+
+## Forests
+
+The trees of a stand are chosen and placed from the climate, the soil and the age of the stand, then grown together so
+that their crowns do not run into each other. Old stands have few big trees and young ones under their gaps, young
+stands many thin ones. The result is the same however a world is explored.
+
+## Growth
+
+A **sapling** or a **tree seed** grows into a living tree of its species, block by block. One game day counts for about
+a year of the tree's life at the usual speed. Height follows the growth curve foresters use: quick in youth, then
+slower and slower. An oak is a young tree after about a game month and full grown after some seasons; birches,
+aspens and eucalypts are quicker, yews and bristlecone pines very slow.
+
+- The speed depends on how well the **climate and the soil** suit the species, on the **season** (trees rest under
+  5 °C), and on the **light** at the top of the tree. Under higher crowns only species that bear shade get on.
+- A tree **grows round what is in its way**. It never takes the place of a block somebody has set, nor of leaves
+  that were set by hand. Where nothing can grow (a low roof) it waits.
+- A **pruned** tree closes its crown again. The stump of most broadleaf trees sprouts, that of a conifer or a palm does not.
+- **Bone meal** gives a seedling or a young tree two or three years at once.
+- Old trees **drop seeds that sprout** nearby, where there is open sky and room. A wood closes its gaps this way but
+  spreads no further than it stood when the land was made, and nothing sprouts within five blocks of a building,
+  a field or a path.
+- Wild trees may die of old age. They stand bare for some seasons and then come down. **Trees set by hand do not die.**
+
+Trees in chunks that are not loaded make up for the time (60 days at most) when somebody comes back.
+
+## Felling
+
+Cutting takes longer the thicker the wood is; an axe is quicker, and what is cut through brings down everything it
+carries. Cut the trunk at the foot and the tree turns over away from you; cut a branch and that branch drops.
+
+- **Drops**: ordinary logs by the volume of the wood that came down, one for each full block of wood, and what is left
+  over as sticks (eight to a log). A big oak gives 35 to 45 logs, a birch a handful, a kapok several hundred.
+  The leaves give what a hundred decaying leaves would: saplings, apples, sticks and seeds.
+- A falling tree **breaks nothing**: it is a picture of the tree, not blocks, and what it was made of lies where it falls.
+- An **axe used on bark** strips it, on a trunk all round. The wood can be waterlogged. Fire burns it.
+- Creative mode fells without drops.
+- Logs in villages, ruins and your own buildings are ordinary logs and stay.
+
+## Lianas, moss and pods
+
+Rainforest and cloud-forest trees carry **lianas** (vines) and some **cocoa** on their stems, bald cypresses, live oaks,
+southern beeches and mossy maples beards of **pale hanging moss**, a few oaks and lindens a **bees' nest**. They hang on
+living wood and leaves and go when those go.
+
+## Dead wood
+
+The option **Dead wood**, beside the plants on the same screen, says how much of it a new world has:
+
+| Choice | Standing dead trees | Fallen stems | Dead stands |
+|---|---|---|---|
+| **A little** (default) | in old natural forest about one to 14 living trees, none in young woods | now and then, in old forest | none |
+| Dead stands too | more, after moths, storms and beetles | many where a storm went through | yes |
+| None | none | none | none |
+
+Burnt stands need `worldgen.forest_fires=true` in the settings file as well. A dead tree is a grey trunk without bark,
+with the stubs of its limbs, sometimes broken off above; a fallen one lies straight in one to three pieces, with its
+root plate when it was thrown.
+
+## Leaf colours
+
+Leaves take the foliage colour of the biome, change with the seasons and fall in autumn as in other worlds. Birch leaves
+have one fixed green in Minecraft; here they take the paler colour of the place instead. Resource packs whose birch
+leaves are painted in colour (not grey) are recognised when the pack is loaded, and their birches keep the colour of the
+picture; only autumn still tints them. In such a pack birches look as the pack painted them.
+
+## Settings
+
+In `terrain-diffusion-mc.properties`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `trees.growth_speed` | 1.0 | speed of growth; 0 stops all growth |
+| `trees.felling` | true | a cut brings down everything it carries; false: one piece at a time |
+| `trees.falling_animation` | true | show trees falling; false: they turn into items at once |
+| `trees.cut_time` | 1.0 | factor on the time a cut takes |
+| `trees.seeding` | true | grown trees drop seeds that may sprout |
+
+## Seeds
+
+Every species has its own seed: cones, acorns, nuts, berries and pods, 129 in all, in the creative tab *Tree Seeds*.
+Leaves of the species drop them, two and a half times as often in autumn (September to November); palms, cacti and low
+shrubs give them when they are cut. The tooltip tells what the species needs. A seed can be set on soil, sand, gravel
+and mud, by hand or by a dispenser. Swamp trees also come up in shallow water. Where the climate does not suit it, a
+message says why, and the tree stays small or dies. Seeds can be composted. The items are drawn from the textures of
+the pack in use. In worlds without living trees a seed grows into the block tree of its species or its nearest kin.
+
+| Seed | Comes from trees of | Needs | Height (blocks) |
+|---|---|---|---|
+| Norway Spruce Cone | Forest-tundra, krummholz, subalpine forest and others | very cold to cool, fairly moist or wetter | 14 to 20 |
+| Black Spruce Cone | Forest-tundra, boreal forest | very cold to cold, fairly moist or wetter; wet ground, banks | 8 to 13 |
+| Sitka Spruce Cone | Boreal rainforest, temperate rainforest | cold to cool, wet | 22 to 30 |
+| Subalpine Fir Cone | Krummholz, subalpine forest | very cold to cold, moist or wetter | 11 to 17 |
+| Silver Fir Cone | Montane conifer forest, giant sequoia grove | cold to cool, moist or wetter | 11 to 17 |
+| Western Hemlock Cone | Boreal rainforest, montane conifer forest, temperate rainforest and others | cold to cool, moist or wetter | 20 to 29 |
+| Douglas Fir Cone | Montane conifer forest, temperate rainforest, redwood forest and others | cool to mild, fairly moist or wetter | 20 to 29 |
+| Western Red Cedar Cone | Temperate rainforest | cold to cool, wet | 20 to 29 |
+| Coast Redwood Cone | Redwood forest | cool to mild, moist or wetter; no frost | 42 to 56 |
+| Giant Sequoia Cone | Giant sequoia grove | cool to mild, moist or wetter | 40 to 54 |
+| Scots Pine Cone | Boreal forest, hemiboreal mixed forest, parkland | very cold to cool, fairly moist or wetter | 13 to 19 |
+| Ponderosa Pine Cone | Montane conifer forest, giant sequoia grove | cool to mild, dry to moist | 22 to 31 |
+| Longleaf Pine Cone | Longleaf pine savanna | warm, moist or wetter; no frost | 18 to 26 |
+| Limber Pine Cone | Bristlecone woodland | very cold to cold, fairly moist or wetter | 6 to 10 |
+| Bristlecone Pine Cone | Bristlecone woodland | very cold to cold, dry to moist | 4 to 8 |
+| Swiss Stone Pine Cone | Krummholz, subalpine forest | very cold to cold, moist or wetter | 10 to 15 |
+| Umbrella Pine Cone | Mediterranean woodland | mild to warm, dry to moist; no frost | 11 to 16 |
+| Pinyon Pine Nuts | Pinyon-juniper woodland | cool to mild, dry to fairly moist | 4 to 7 |
+| Utah Juniper Berries | Pinyon-juniper woodland | cool to mild, dry to fairly moist | 4 to 7 |
+| Juniper Berries | Krummholz, mountain birch woods, subalpine forest and others | very cold to cool, fairly moist or wetter | 1 to 3 |
+| Larch Cone | Forest-tundra, krummholz, subalpine forest and others | very cold to cold, fairly moist or wetter | 14 to 21 |
+| Monterey Cypress Cone | Mediterranean woodland, chaparral | mild, fairly moist or wetter; near the sea; no frost | 8 to 13 |
+| Italian Cypress Cone | Mediterranean woodland | mild to warm, dry to moist | 12 to 18 |
+| Bald Cypress Cone | Bottomland and riverside forest, swamp forest | mild to warm, moist or wetter; wet ground or shallow water | 20 to 28 |
+| Kauri Cone | Kauri forest | mild to warm, wet; no frost | 25 to 35 |
+| Totara Berry | Valdivian rainforest, kauri forest | cool to mild, wet | 22 to 31 |
+| English Oak Acorn | Hemiboreal mixed forest, temperate deciduous forest, parkland and others | cool to mild, fairly moist or wetter | 11 to 15 |
+| Beechnut | Temperate deciduous forest | cool, moist or wetter | 13 to 18 |
+| Maple Key | Temperate deciduous forest, temperate rainforest, redwood forest and others | cold to cool, moist or wetter | 12 to 17 |
+| Linden Nutlets | Hemiboreal mixed forest, temperate deciduous forest | cool to mild, moist or wetter | 14 to 19 |
+| Hornbeam Key | Temperate deciduous forest | cool to mild, fairly moist or wetter | 8 to 12 |
+| Sessile Oak Acorn | Temperate deciduous forest | cool to mild, moist or wetter | 12 to 16 |
+| Silver Birch Catkin | Forest-tundra, mountain birch woods, boreal forest and others | very cold to cool, fairly moist or wetter | 12 to 18 |
+| Aspen Fluff | Boreal forest, hemiboreal mixed forest, parkland | very cold to cool, fairly moist or wetter | 12 to 17 |
+| Alder Cone | Boreal rainforest, temperate rainforest, alder carr | cold to mild, moist or wetter; wet ground, banks | 9 to 13 |
+| Willow Fluff | Alder carr, bottomland and riverside forest | cold to warm, moist or wetter; wet ground, banks | 8 to 12 |
+| Cottonwood Fluff | Bottomland and riverside forest | cool to warm, moist or wetter; wet ground, banks | 17 to 24 |
+| Tanoak Acorn | Redwood forest | cool to mild, moist or wetter; no frost | 10 to 15 |
+| Wild Cherry | Temperate deciduous forest | cool to mild, moist or wetter | 7 to 10 |
+| Southern Live Oak Acorn | Subtropical evergreen forest | warm, fairly moist or wetter; no frost | 11 to 15 |
+| Holm Oak Acorn | Mediterranean woodland | cool to warm, dry or wetter | 6 to 9 |
+| Cork Oak Acorn | Mediterranean woodland | mild to warm, fairly moist or wetter | 9 to 16 |
+| Olive | Mediterranean woodland | mild to warm, dry to moist; no frost | 4 to 7 |
+| Bay Laurel Berry | Valdivian rainforest, subtropical evergreen forest | mild to warm, moist or wetter; no frost | 9 to 13 |
+| Mountain Ash Gumnut | Eucalypt forest, gum woodland | mild to warm, fairly moist or wetter; no frost | 16 to 23 |
+| Mallee Gumnut | Mallee | mild to warm, dry to fairly moist; no frost | 5 to 8 |
+| Southern Beech Nut | Valdivian rainforest, kauri forest | cold to cool, wet | 14 to 20 |
+| Meranti Winged Nut | Tropical rainforest | hot, wet; no frost | 20 to 28 |
+| Kapok Pod | Tropical rainforest | warm to hot, moist or wetter; no frost | 36 to 50 |
+| Teak Nut | Monsoon forest, bamboo forest | hot, moist to wet; no frost | 16 to 23 |
+| Indian Laurel Key | Tropical rainforest, monsoon forest, bamboo forest | warm to hot, moist or wetter; no frost | 20 to 28 |
+| Miombo Pod | Monsoon forest, savanna | warm to hot, fairly moist to moist; no frost | 9 to 14 |
+| Mopane Pod | Mopane woodland | warm to hot, dry to fairly moist; no frost | 7 to 12 |
+| Umbrella Thorn Pod | Thorn woodland, savanna, baobab savanna | warm to hot, dry to moist; no frost | 6 to 10 |
+| Baobab Fruit | Baobab savanna | hot, dry to fairly moist; no frost | 9 to 13 |
+| Strangler Fig | Tropical rainforest, monsoon forest, bamboo forest and others | warm to hot, moist or wetter; no frost | 20 to 28 |
+| Cloud Laurel Drupe | Cloud forest, elfin forest | mild to warm, wet; no frost | 9 to 13 |
+| Tree Fern Fiddlehead | Valdivian rainforest, kauri forest, cloud forest | mild to warm, wet; no frost | 4 to 9 |
+| Queñua Nutlets | Puna | cold to cool, fairly moist or wetter | 4 to 6 |
+| Giant Groundsel Seeds | Puna | cold to cool, moist or wetter; wet ground, banks | 4 to 7 |
+| Coconut | Tropical rainforest, mangroves, nipa swamp | hot, moist or wetter; near the sea; no frost | 9 to 15 |
+| Date | Oasis | warm to hot, fairly moist or wetter; wet ground, banks; no frost | 8 to 14 |
+| Fan Palm Fruit | Palm groves, oasis | warm to hot, moist or wetter; wet ground, banks; no frost | 13 to 21 |
+| Nipa Fruit | Nipa swamp | hot, wet; salty shores and mud; wet ground or shallow water; no frost; stays low |  |
+| Red Mangrove Propagule | Mangroves | warm to hot, moist or wetter; salty shores and mud; wet ground or shallow water; no frost | 7 to 11 |
+| Joshua Tree Pod | Joshua tree woodland | mild to warm, very dry to dry | 5 to 9 |
+| Caribbean Pine Cone | Subtropical evergreen forest | mild to warm, fairly moist or wetter; no frost | 13 to 19 |
+| Andean Oak Acorn | Subtropical evergreen forest, cloud forest | mild to warm, moist or wetter; no frost | 11 to 15 |
+| Sagebrush Seeds | Pinyon-juniper woodland, cold steppe, shrub-steppe and others | cold to cool, very dry to fairly moist; stays low |  |
+| Saltbush Seeds | Mallee, warm steppe | cool to hot, very dry to fairly moist; salty shores and mud; stays low |  |
+| Creosote Bush Seeds | Joshua tree woodland, hot desert, cactus desert | mild to hot, very dry to dry; stays low |  |
+| Saxaul Seeds | Cold desert | cold to mild, very dry to dry | 2 to 5 |
+| Chamise Seeds | Chaparral | mild to warm, dry to moist; no frost; stays low |  |
+| Manzanita Berries | Chaparral | cool to warm, dry to moist | 2 to 4 |
+| Ceanothus Capsules | Chaparral | mild to warm, fairly moist to moist | 2 to 3 |
+| Scrub Oak Acorn | Mediterranean woodland, chaparral, fynbos | cool to warm, dry to moist | 2 to 4 |
+| Protea Seed Head | Fynbos | mild to warm, fairly moist to moist; no frost; stays low |  |
+| Mesquite Pod | Warm steppe, thorn woodland | warm to hot, very dry to fairly moist; no frost | 3 to 4 |
+| Hazelnut | Hemiboreal mixed forest, temperate deciduous forest | cool to mild, moist or wetter | 4 to 6 |
+| Rhododendron Capsule | Temperate deciduous forest, temperate rainforest, redwood forest | cold to mild, wet | 2 to 4 |
+| Inkberry | Subtropical evergreen forest, elfin forest | mild to warm, moist or wetter | 3 to 4 |
+| Wild Coffee Berry | Tropical rainforest, monsoon forest | warm to hot, moist or wetter; no frost | 2 to 4 |
+| Saw Palmetto Berries | Longleaf pine savanna | warm to hot, moist or wetter; no frost; stays low |  |
+| Arctic Willow Fluff | Bare tundra, tundra, shrub tundra and others | very cold to cold, fairly moist or wetter; wet ground, banks; stays low |  |
+| Dwarf Birch Catkin | Tundra, shrub tundra, forest-tundra | very cold, fairly moist or wetter; stays low |  |
+| Saguaro Fruit | Cactus desert | warm to hot, very dry to dry; no frost | 6 to 11 |
+| Cholla Joint | Cactus desert | mild to hot, very dry to fairly moist; stays low |  |
+| Barrel Cactus Fruit | Hot desert, cactus desert | warm to hot, very dry to dry | 2 to 5 |
+| Dwarf Fan Palm Fruit | Mediterranean woodland, chaparral | mild to warm, dry to moist; no frost | 2 to 5 |
+| Cabbage Palm Fruit | Swamp forest | warm to hot, fairly moist or wetter; wet ground or shallow water; no frost | 7 to 14 |
+| Royal Palm Fruit | Subtropical evergreen forest, tropical rainforest, monsoon forest | hot, moist or wetter; no frost | 14 to 20 |
+| Oil Palm Fruit | Tropical rainforest, monsoon forest, bamboo forest | hot, moist or wetter; no frost | 7 to 14 |
+| Raffia Palm Fruit | Swamp forest, tropical rainforest, nipa swamp | hot, wet; wet ground or shallow water; no frost | 4 to 8 |
+| Doum Nut | Warm steppe, thorn woodland, palm groves and others | hot, fairly moist or wetter; wet ground, banks; no frost | 8 to 13 |
+| Açaí Berries | Tropical rainforest | hot, wet; wet ground or shallow water; no frost | 8 to 13 |
+| Elm Key | Hemiboreal mixed forest, temperate deciduous forest, parkland and others | cool to mild, fairly moist or wetter | 20 to 28 |
+| Ash Key | Hemiboreal mixed forest, temperate deciduous forest, bottomland and riverside forest | cool to mild, moist or wetter | 20 to 29 |
+| Sweet Chestnut | Temperate deciduous forest, montane conifer forest, Mediterranean woodland and others | cool to mild, moist or wetter | 18 to 26 |
+| Plane Seed Ball | Bottomland and riverside forest, Mediterranean woodland | mild to warm, fairly moist or wetter; wet ground, banks | 22 to 32 |
+| Sweetgum Ball | Bottomland and riverside forest, subtropical evergreen forest | mild to warm, moist or wetter | 20 to 30 |
+| Tulip Tree Key | Temperate deciduous forest, bottomland and riverside forest, subtropical evergreen forest | cool to warm, moist or wetter | 30 to 42 |
+| Magnolia Seed Cone | Subtropical evergreen forest | mild to warm, moist or wetter; no frost | 15 to 22 |
+| Monkey Puzzle Nut | Valdivian rainforest | cool, wet | 22 to 34 |
+| Rowan Berries | Mountain birch woods, subalpine forest, boreal forest and others | cold to cool, moist or wetter | 7 to 12 |
+| Holly Berries | Temperate deciduous forest | cool to mild, moist or wetter | 6 to 12 |
+| Yew Berry | Temperate deciduous forest, montane conifer forest | cool to mild, moist or wetter | 8 to 14 |
+| Carob Pod | Mediterranean woodland | mild to warm, dry to moist; no frost | 6 to 10 |
+| Argan Nut | Mediterranean woodland, chaparral, warm steppe | warm, very dry to dry; no frost | 5 to 9 |
+| Quiver Tree Seeds | Fynbos, warm steppe, hot desert | warm, very dry; no frost | 4 to 7 |
+| Trumpet Tree Fruit | Tropical rainforest | hot, wet; no frost | 9 to 16 |
+| Elderberries | Hemiboreal mixed forest, temperate deciduous forest, parkland and others | cool to mild, moist or wetter; stays low |  |
+| Hawthorn Berries | Temperate deciduous forest | cool to mild, fairly moist or wetter; stays low |  |
+| Box Capsule | Temperate deciduous forest, montane conifer forest, Mediterranean woodland | cool to mild, fairly moist or wetter; stays low |  |
+| Frankincense Fruit | Thorn woodland, hot desert, savanna | warm to hot, very dry to dry; no frost | 4 to 7 |
+| Tamarisk Fluff | Cold steppe, shrub-steppe, warm steppe and others | mild to hot, very dry to fairly moist; wet ground, banks | 3 to 6 |
+| Banksia Cone | Fynbos | mild to warm, fairly moist or wetter; no frost; stays low |  |
+| Grass Tree Seeds | Fynbos, mallee, eucalypt forest and others | mild to warm, dry or wetter; no frost | 2 to 4 |
+| Dragon Tree Berries | Mediterranean woodland, chaparral, hot desert | warm, dry to fairly moist; no frost | 7 to 11 |
+| Screw Pine Fruit | Tropical rainforest, mangroves, nipa swamp | hot, wet; near the sea; no frost | 5 to 8 |
+| Tree Heath Seeds | Mediterranean woodland | mild to warm, fairly moist or wetter; no frost | 2 to 5 |
+| Rockrose Capsule | Mediterranean woodland, chaparral | mild to warm, dry to moist; no frost; stays low |  |
+| Mastic Berries | Mediterranean woodland, chaparral | mild to warm, dry to moist; no frost; stays low |  |
+| Lavender Seeds | Mediterranean woodland, chaparral | cool to warm, dry to moist; stays low |  |
+| Rosemary Seeds | Chaparral | mild to warm, dry to moist; no frost; stays low |  |
+| Gorse Pod | Heath | cool to mild, moist or wetter; stays low |  |
+| Broom Pod | Heath | cool to mild, fairly moist or wetter; stays low |  |
+| Ocotillo Seeds | Cactus desert | warm to hot, very dry to dry; no frost; stays low |  |
+| Prickly Pear | Cactus desert | mild to hot, very dry to fairly moist; stays low |  |
+| Agave Seeds | Mediterranean woodland, chaparral, pinyon-juniper woodland and others | mild to hot, very dry to fairly moist; no frost; stays low |  |
+
+## Sources
+
+- Shinozaki and others 1964 (pipe model of plant form); Eloy 2011 (why tree rings follow da Vinci's rule)
+- Runions, Lane and Prusinkiewicz 2007 (trees by space colonisation); Palubicki and others 2009 (self-organising trees);
+  Prusinkiewicz and Lindenmayer 1990
+- Halle, Oldeman and Tomlinson 1978 (architecture of tropical trees); Corner 1966 and Tomlinson 1990 (palms)
+- Jucker and others 2017 (height, crown and trunk of trees around the world)
+- Richards 1959, Chapman 1961 (growth curves)
+- Reineke 1933 (how many trees a stand can hold)
+- Maser and others 1979 (decay of standing and fallen dead trees)
+- Thompson and others 1999-2006, San-Miguel-Ayanz and others 2016, EUFORGEN (climates of the species)

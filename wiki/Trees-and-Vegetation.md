@@ -6,6 +6,11 @@ built **only from vanilla blocks** (logs, leaves, vines, cocoa, moss), so resour
 together with the rest of the world. This page lists every tree, shrub and plant the mod places, where it
 grows and how dense it is.
 
+**New worlds grow [[Living Trees]]**: the same species with round trunks and branches of their real thickness, which grow
+and can be felled as a whole, and some fifty kinds more (elm, ash, chestnut, plane, magnolia, monkey puzzle, dragon tree,
+heather, gorse, lavender and others). The shapes and numbers of blocks below are those of the block trees, for worlds made
+before and for worlds created with *Plants: By climate* or *Classic*; the climates and biomes hold for both.
+
 In all there are **101 kinds of trees and shrubs**: 78 trees and 16 shrubs built with vanilla tree shapes, three
 hand-built newcomers (beach coconut palm, riverside date palm, Mediterranean cypress), vanilla's two mangroves and
 two kinds of dead snag. Four of the trees (coconut, date and fan palm, bald cypress) take hand-built shapes in new worlds.
@@ -29,7 +34,7 @@ species of the trees: see [[Forest Dynamics]].
 
 Oak, jungle, acacia, dark oak and mangrove leaves (and vines) take the **biome's foliage colour**. The same
 leaf block can therefore look silver-grey in a shrubland and deep glossy green in a rainforest. Spruce and birch
-leaves keep their fixed vanilla colours. Several species borrow another wood for its bark colour: mangrove logs
+leaves keep their fixed vanilla colours (birches of [[Living Trees]] take a paler green of the place). Several species borrow another wood for its bark colour: mangrove logs
 give the reddish bark of redwoods, sequoias and red cedars, pale oak logs the smooth grey bark of beech, hornbeam
 and kauri, and stripped birch logs the pale bark of eucalypts.
 
@@ -1039,6 +1044,7 @@ chunk in a 4:1 mix, in water up to 5 blocks deep. The Nipa Palm Swamp mixes vani
 ### Dead trees
 
 Bare standing trunks, placed on solid ground that is not leaves or logs.
+New worlds have few of them, by the option *Dead wood* (see [[Living Trees]]).
 
 | Tree | Blocks | Height | Grows in |
 |---|---|---|---|
