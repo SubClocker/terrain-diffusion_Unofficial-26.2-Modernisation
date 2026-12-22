@@ -248,14 +248,16 @@ moves sand along the shore by the angle at which the waves arrive:
   goes by latitude: trade-wind swell near the equator, westerlies in the middle latitudes, polar easterlies beyond.
 - **Sand moves, rock wears.** Ground a few metres above the sea is loose sand. What stands higher (from 3 to 6 m) is
   rock under its soil, and wears back only as fast as waves wear that kind of rock, over 6000 years: granite about 6 m,
-  limestone and lava 18 m, shale and sandstone 60 m. Soft sediment, and the ash and scoria round a young volcano, wear
-  almost freely. What the rock loses becomes sand. The rates are those of Sunamura (1983) as compiled by Carter (1988),
+  limestone and lava 18 m, shale and sandstone 60 m, and so do the ash and scoria round a young volcano. Soft sediment
+  wears almost freely. What the rock loses becomes sand. The rates are those of Sunamura (1983) as compiled by Carter (1988),
   read in a later copy of that table, not in the original. Volcanic rock is not in the table. The rates for it, the 3
   to 6 m, the 6000 years and which rate goes to which kind of ground in this mod are our own choice.
 - **High and steep ground never moves:** 12 m and more, or more than 30 m of relief around it. Coasts where the sea-level
   temperature is below freezing stay as they are too.
 - **Small islands keep their shape.** The model is made for coasts that are nearly straight over the width of their
   shoreface. An island shorter than about 2 km is not (the limit in metres is our own choice).
+
+A small shallow pool that the new beach shuts off from the sea (up to 240 m long and 1.5 m deep) silts up.
 
 Where the shoreline moves, the sea floor follows the shape real beaches have (Dean 1977: depth = 0.1 x distance^2/3,
 in metres), or the floor beside it where that is shallower. New land stays below 1.6 m. In two test coasts half of it lay within about 70 m of the new shore and nearly

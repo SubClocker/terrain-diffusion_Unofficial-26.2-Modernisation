@@ -54,7 +54,8 @@ import java.util.concurrent.atomic.LongAdder;
  * <h2>Ground</h2>
  * Where the shoreline moved, the ground follows the equilibrium beach profile (Dean 1977, {@code depth = 0.1
  * x^(2/3)}): built up to it where the coast grew, cut down to it where it wore back, but no deeper there than the
- * floor beside it, which on a flat shelf is far shallower than that profile. Where it stayed, nothing changes.
+ * floor beside it, which on a flat shelf is far shallower than that profile. Where it stayed, nothing changes, but
+ * that small pools without a way to the sea ({@link #POOL_M}) are filled.
  *
  * <h2>Seams</h2>
  * The change is computed per block of {@link #B} pixels, kept on the block and an overlap of {@link #O} pixels, on a
@@ -84,6 +85,8 @@ final class CoastEvolution {
     static final float STAND_YR = 6000f;
     /** Islands no longer than this (m) stay: twice the width of the shoreface, where the profile reaches its depth. */
     static final float ISLE_M = 2f * 1000f;
+    /** Pools shut off from the sea that are no longer and no deeper than this (m) silt up to this height (m). */
+    static final float POOL_M = 240f, POOL_D = 1.5f, POOL_H = 0.5f;
     /** Phase field: interface width (cells) and rate; smoothing of the shore normal (cells). */
     private static final float EPS = 0.9f, GAM = 0.24f, SIG = 1.5f;
 
@@ -376,8 +379,8 @@ final class CoastEvolution {
      * there. Rates (m a year) after the table of cliff recession by rock of Sunamura (1983), as compiled by Carter
      * (1988): granite 0.001, limestone 0.001 to 0.01, shale and flysch 0.01, Tertiary sediments 0.1 to 1. Volcanic
      * rock is not in it: lava is taken as hard as limestone, and round a young volcano, where ash and scoria lie
-     * between the flows, as soft as young sediment. Which rate goes to which province is this mod's choice. They are of the order of the medians of 1530 cliffs (Premaillon et
-     * al. 2018: 0.03 hard, 0.1 medium, 0.23 weak), which are of cliffs known to wear.
+     * between the flows, as soft as shale. Which rate goes to which province is this mod's choice. The medians of 1530
+     * cliffs are higher (Premaillon et al. 2018: 0.03 hard, 0.1 medium, 0.23 weak), but those are cliffs known to wear.
      */
     static float wearM(PlanetMap pm, double i, double j) {
         double mx = j * 30.0, mz = i * 30.0;
@@ -393,7 +396,7 @@ final class CoastEvolution {
         if (v == BiomeClassifier.Province.VOLCANIC) {
             Volcanism.Sample s = new Volcanism.Sample();
             f.sample(mx, mz, s);
-            if (2f * s.young - 1f > FRESH) v = BiomeClassifier.Province.SOFT_SEDIMENT;
+            if (2f * s.young - 1f > FRESH) return 0.01f * STAND_YR;
         }
         return STAND_YR * switch (v) {
             case GRANITE -> 0.001f;
@@ -522,7 +525,45 @@ final class CoastEvolution {
         float[] F = F0.clone();
         boolean moved = evolve(F, hold, wear, iD, d0, energy);
         if (!moved) return null;
-        return ground(zf, F0, F);
+        float[] d = ground(zf, F0, F);
+        if (d != null) fillPools(zf, d);
+        return d;
+    }
+
+    /**
+     * Small shallow pools (at most {@link #POOL_M} long, {@link #POOL_D} deep) shut off from the sea, as behind a beach
+     * that has closed a little inlet, silt up to {@link #POOL_H} above it. Left below sea level they would get a ring of
+     * beach of their own.
+     */
+    private static void fillPools(float[] zf, float[] d) {
+        final int nn = N * N, most = Math.round(POOL_M / 30f);
+        boolean[] seen = new boolean[nn];
+        int[] q = new int[nn];
+        for (int s = 0; s < nn; s++) {
+            if (seen[s] || zf[s] + d[s] > 0f) continue;
+            int head = 0, tail = 0, r0 = N, r1 = 0, c0 = N, c1 = 0;
+            float low = 0f;
+            q[tail++] = s;
+            seen[s] = true;
+            while (head < tail) {
+                int x = q[head++], r = x / N, c = x - r * N;
+                low = Math.min(low, zf[x] + d[x]);
+                r0 = Math.min(r0, r);
+                r1 = Math.max(r1, r);
+                c0 = Math.min(c0, c);
+                c1 = Math.max(c1, c);
+                for (int a = Math.max(0, r - 1); a <= Math.min(N - 1, r + 1); a++)
+                    for (int b = Math.max(0, c - 1); b <= Math.min(N - 1, c + 1); b++) {
+                        int y = a * N + b;
+                        if (!seen[y] && zf[y] + d[y] <= 0f) {
+                            seen[y] = true;
+                            q[tail++] = y;
+                        }
+                    }
+            }
+            if (r0 == 0 || c0 == 0 || r1 == N - 1 || c1 == N - 1 || Math.max(r1 - r0, c1 - c0) + 1 > most || low < -POOL_D) continue;
+            for (int k = 0; k < tail; k++) d[q[k]] = POOL_H - zf[q[k]];
+        }
     }
 
     /**
