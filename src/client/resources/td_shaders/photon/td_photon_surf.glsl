@@ -551,8 +551,10 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
         }
         // (a heap of lumps: their tops stand in the light, little of it gets down between them)
         float top = f.x - 0.74;
-        light = mix(light, clamp(0.94 + (top > 0.0 ? 0.70 : 1.55) * top + 0.58 * (f.y - 0.5), 0.35, 1.12) * heap.x, roll);
-        relief = mix(relief, -2.4 * f.zw - 5.0 * heap.yz, roll);
+        // (deeper while it tumbles than when it lies)
+        float rolls = smoothstep(0.5, 3.0, speed);
+        light = mix(light, clamp(mix(0.94, 0.90, rolls) + (top > 0.0 ? 0.70 : mix(1.55, 2.6, rolls)) * top + mix(0.58, 0.80, rolls) * (f.y - 0.5), 0.30, 1.12) * pow(heap.x, 1.0 + 0.8 * rolls), roll);
+        relief = mix(relief, -mix(2.4, 3.2, rolls) * f.zw - mix(5.0, 6.5, rolls) * heap.yz, roll);
         float thin = 1.0 - smoothstep(0.78, 1.0, td_surf0.x);
         foam = mix(foam, 1.0 - 0.8 * smoothstep(0.02, -0.12, f.y + 0.35 * (f.x - 0.74) - mix(0.30, 0.46, thin)), roll);
     }

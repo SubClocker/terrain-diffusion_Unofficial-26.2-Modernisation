@@ -597,23 +597,38 @@ public final class SurfMesh {
                         // (the light in the face comes a long way through the wave)
                         thick = (float) (down + (0.6 + h * (0.6 + 0.24 * (q - P + BreakerTable.FACE)) - down) * smooth01((p + 0.35) / 0.5));
                     }
+                    double body = 0;
                     if (foam && h > 0.04f) {
                         white = roller(p, f.plunge[j], q);
+                        body = q >= RUNS ? smooth01((white - 0.4) / 0.4) : 0;
                         air = (float) smooth01((p - 0.6) / 1.2);
                         // the roller goes with the wave; behind it the foam stays where it is
-                        // (on the lip only once it has come down: before that it would pass for shallow water over sand)
-                        if (h > 0.25f) kind += (float) ((lip ? smooth01((p - 1) / 0.3) : 1) * 0.48 * Math.min(1, speed / FROTH) * smooth01((white - 0.5) / 0.4) * smooth01((q - 0.35 * BreakerTable.REAR) / (0.5 * BreakerTable.REAR)));
+                        // (on the lip only once it has come down: before that it would pass for shallow water over sand; at one
+                        // speed from its rear to its toe: where the speed changed the pattern would be drawn out into silk)
+                        if (h > 0.25f) kind += (float) ((lip ? smooth01((p - 1) / 0.3) : 1) * 0.48 * Math.min(1, speed / FROTH) * smooth01((white - 0.5) / 0.4) * (q >= RUNS ? 1 : 0));
                         // the roller is a heap of tumbling lumps, not a ramp: here the broad ones, which the paths can carry
                         // without corners; the shader makes the small ones
                         double rough = h * 0.24 * smooth01((p - 0.7) / 0.6) * smooth01((white - 0.4) / 0.4) * Math.min(1, 3 * fy[q]);
                         if (rough > 0.01) {
                             double lq = 0.16 * q - 1.1 * t / Math.sqrt(0.3 + h);
                             double n1 = SurfField.noise(r.along / 5.2 + w.id * 5.7, lq, 21), n2 = SurfField.noise(r.along / 3.4 + w.id * 3.1, 1.7 * lq + 7, 22);
-                            yq += (float) (rough * (0.2 + 0.8 * n1 + 0.45 * n2));
-                            sq = Math.max(back, Math.min(ahead, sq + rough * (0.8 * n2 + 0.6 * n1)));
+                            double up = 0.2 + 0.8 * n1 + 0.45 * n2, on2 = 0.8 * n2 + 0.6 * n1;
+                            if (level == 0) {
+                                // near the viewer the clods a step wide and less, as wide as they are long
+                                double way = (sq - slip[q] - s) / Math.max(0.6, h);
+                                double n3 = SurfField.noise(r.along / 1.9 + w.id * 1.7, 1.1 * way - 1.7 * t, 24), n4 = SurfField.noise(r.along / 1.15 + w.id * 4.3, 1.9 * way - 2.6 * t, 25);
+                                up += 0.70 * n3 + 0.50 * n4;
+                                on2 += 0.7 * n3 - 0.5 * n4;
+                            }
+                            yq += (float) (rough * up);
+                            sq = Math.max(back, Math.min(ahead, sq + rough * on2));
                         }
-                        // thinner towards the toe, where the clots of its edge run ahead
-                        if (q > P - 7 && p > 1) white *= (float) (1 - 0.75 * Math.pow((q - P + 7) / 6.0, 2) * smooth01((p - 1) / 0.4));
+                        // the white grows down the front within two falls of the lip; its toe stays torn: clots run ahead of it here,
+                        // it lags behind there
+                        if (q >= P - BreakerTable.FACE && p > 1) {
+                            double torn = 0.12 + 0.34 * (1 - smooth01((p - 1) / 1.5)) + 0.10 * SurfField.noise(r.along / 1.6 + w.id * 2.9, 0.9 * t, 26) + 0.07 * SurfField.noise(r.along / 0.9 + w.id, 1.6 * t, 27);
+                            white *= (float) (1 - 0.8 * smooth01((torn - fy[q]) / 0.15) * smooth01((p - 1) / 0.4));
+                        }
                     }
                     int o = m * EACH;
                     outline[o] = sq;
@@ -623,18 +638,24 @@ public final class SurfMesh {
                     outline[o + 4] = Math.max(0.2f, thick);
                     outline[o + 5] = kind;
                     outline[o + 6] = sq - slip[q];
+                    hold[m] = body;
                 }
+                int kc = (int) Math.max(0, Math.min(r.n - 2, s));
+                heldAt = r.cliff || h < 0.04f ? 0 : carriedAll(r, s, (float) (r.time[kc] + (r.time[kc + 1] - r.time[kc]) * (s - kc) + r.timeShift), past, ps, j, t);
                 for (int m = 0; m < count; m++) {
                     double[] e = outline;
                     int o = m * EACH;
+                    held = hold[m];
                     put(first, row, cols, col++, r, e[o], (float) e[o + 1], (float) e[o + 2], (float) e[o + 3], (float) e[o + 4], (float) e[o + 5], e[o] - e[o + 6], past, ps, j, t);
                     if (!fine[i] || m + 1 == count) continue;
                     // half way to the next on a smooth curve through them, which breaks off at the lip's edge
                     int n = o + EACH, before = m > 0 && m != TIP ? o - EACH : -1, then = m + 2 < count && m + 1 != TIP ? n + EACH : -1;
                     double sm = between(e, before, o, n, then), ym = between(e, before < 0 ? -1 : before + 1, o + 1, n + 1, then < 0 ? -1 : then + 1);
                     double flat = m == TIP ? e[n + 6] : 0.5 * (e[o + 6] + e[n + 6]);
+                    held = 0.5 * (hold[m] + hold[m + 1]);
                     put(first, row, cols, col++, r, sm, (float) ym, (float) (e[o + 2] + e[n + 2]) / 2, (float) (e[o + 3] + e[n + 3]) / 2, (float) (e[o + 4] + e[n + 4]) / 2, (float) (e[o + 5] + e[n + 5]) / 2, sm - flat, past, ps, j, t);
                 }
+                held = 0;
                 from = frontS;
                 // coming down
                 if (here && dt > 0 && h > 0.25f && f.h0[j] > 0) impact(r, f, w.id, j, at[i], p, dt / tb, h, true);
@@ -749,8 +770,9 @@ public final class SurfMesh {
     }
 
     /** The points of a wave on one path before they are written: place, height, foam, air, thickness, kind, place laid out flat. */
+    private static final int RUNS = BreakerTable.REAR * 6 / 10;   // from this point of its outline on a roller's foam runs with it
     private static final int EACH = 7, TIP = BreakerTable.REAR + BreakerTable.TOP - 1;
-    private final double[] outline = new double[EACH * P];
+    private final double[] outline = new double[EACH * P], hold = new double[P];
 
     /** Half way from b to c on the curve through a, b, c, d (-1: none). */
     private static double between(double[] v, int a, int b, int c, int d) {
@@ -843,6 +865,25 @@ public final class SurfMesh {
         ahead[2 * at + 1] = r.dz[k];
     }
 
+    /** How far all the waves have carried the water at a place of a path. */
+    private double carriedAll(SurfField.Ray r, double s, float time, List<SurfTrain.Wave> past, Front[] ps, int j, double t) {
+        double moved = 0;
+        for (int i = 0; i < ps.length && !r.cliff; i++) {
+            double age = t - past.get(i).time - ps[i].late[j] - time;
+            if (age > field.sea.tp()) break;
+            double tb = ps[i].touch[j], broke = smooth01((time - r.timeShift - ps[i].tb[j] - 0.2 * tb) / (1.1 * tb));
+            moved += carried(age, Math.min(ps[i].hb[j], ps[i].h0[j] * r.gain[(int) s]), Math.max(0.15, deep(r, s)), broke);
+        }
+        return moved;
+    }
+
+    /**
+     * A roller is one body: its foam goes with the wave, not with the water under each place of it, or its pattern would be drawn out
+     * to silk where the waves have just begun to carry the water along. How far (0..1) the next vertices belong to one, and how far
+     * the water is carried at its crest.
+     */
+    private double held, heldAt;
+
     /** The furthest place along the path that has been written, and how far the water has been carried there. */
     private double drawnAt, drawnTo;
 
@@ -868,13 +909,8 @@ public final class SurfMesh {
                 air = Math.max(air, (float) broke * LEFT_AIR[o]);
             }
         }
-        double moved = 0;
-        for (int i = 0; i < ps.length && !r.cliff; i++) {
-            double age = t - past.get(i).time - ps[i].late[j] - time;
-            if (age > field.sea.tp()) break;
-            double tb = ps[i].touch[j], broke = smooth01((time - r.timeShift - ps[i].tb[j] - 0.2 * tb) / (1.1 * tb));
-            moved += carried(age, Math.min(ps[i].hb[j], ps[i].h0[j] * r.gain[k]), Math.max(0.15, deep(r, s)), broke);
-        }
+        double moved = held >= 1 ? 0 : carriedAll(r, s, time, past, ps, j, t);
+        if (held > 0) moved += (heldAt - moved) * held;
         moved *= on;
         // (foam is drawn out to twice its length at most: where one wave reaches further than the next its threads would
         // become straight bars)
