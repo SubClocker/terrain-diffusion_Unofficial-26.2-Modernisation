@@ -143,10 +143,11 @@ final class Life {
         if (t == Trade.NONE || k.s.type() == BuildingType.TAVERN || k.s.type() == BuildingType.INN) return;
         List<Integer> s = spots(front, 3);
         Face a = front;
-        if (s.size() < 2 || t == Trade.BEES) {   // no room at the street, or better away from it
+        if (s.size() < 2 || t == Trade.BEES || t == Trade.POTTER || t == Trade.CARTER || t == Trade.WEAVER) {   // no room at the street, or better away from it
             Face side = f.face(low, k.chance(0.5) ? Direction.EAST : Direction.WEST);
             List<Integer> o = spots(side, 3);
             if (!o.isEmpty()) { a = side; s = o; }
+            else if (t == Trade.POTTER) return;
         }
         String wood = l.p.wood().equals("bamboo") ? "oak" : l.p.wood();
         for (int j = 0; j < s.size(); j++) {
@@ -154,7 +155,7 @@ final class Life {
             switch (t) {
                 case COOPER -> { a.put(i, 0, 1, Inside.barrel()); if (j == 0) a.put(i, 1, 1, facing(B("barrel"), Direction.NORTH)); }
                 case POTTER -> a.put(i, 0, 1, B("decorated_pot"));
-                case WEAVER -> { if (j == 0) a.put(i, 0, 1, B(l.cloth + "_wool")); else if (j == 1) a.put(i, 0, 1, B("white_wool")); }
+                case WEAVER -> { a.put(i, 0, 1, l.fence); a.put(i, 1, 1, B((j == 1 ? "white" : l.cloth) + "_carpet")); }   // lengths of cloth over a rail
                 case CARPENTER -> { a.put(i, 0, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); if (j > 0) a.put(i, 1, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); }
                 case CARTER -> a.put(i, 0, 1, j == 1 ? Inside.barrel() : B("hay_block"));
                 case HERBS -> a.put(i, 0, 1, j == 0 ? B("composter") : Inside.barrel());

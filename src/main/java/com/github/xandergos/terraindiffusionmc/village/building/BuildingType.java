@@ -17,7 +17,7 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 public enum BuildingType {
     // ---- dwellings -------------------------------------------------------------------------------------------------
     /** Small poor cottage of one or two rooms: village edge, hamlets, alone by the road. */
-    COTTAGE(Siting.ANY, 4, sizes(9, 8, 9, 10), sleeps(1, 2), plot(1, 8, true, 'B')),
+    COTTAGE(Siting.ANY, 9, sizes(9, 8, 9, 10, 11, 9, 8, 11, 13, 8, 11, 11), sleeps(1, 2, 2, 2, 2, 2), plot(1, 8, true, 'B')),
     /** The common house of the tradition, detached or joined to a neighbour, with a garden. */
     HOUSE(Siting.ANY, 7, sizes(11, 11, 13, 12, 16, 13, 19, 14), sleeps(2, 3, 3, 4), plot(2, 12, true, 'B')),
     /** Narrow, deep two-storey house between party walls, for closed street fronts. */
@@ -35,7 +35,7 @@ public enum BuildingType {
     /** House and byre in line under one roof, long side away from the street. */
     CROFT(Siting.EDGE, 5, sizes(9, 15, 10, 18), sleeps(2, 2), plot(1, 10, false, 'R')),
     /** Hut of a shepherd or forester, far from the villages. */
-    HUT(Siting.ROADSIDE, 4, sizes(9, 9), sleeps(1), plot(1, 0, false, (char) 0)),
+    HUT(Siting.ROADSIDE, 9, sizes(9, 9, 7, 7, 8, 10, 11, 9), sleeps(1, 1, 1, 1), plot(1, 0, false, (char) 0)),
 
     // ---- the closed streets of a town --------------------------------------------------------------------------------
     /**

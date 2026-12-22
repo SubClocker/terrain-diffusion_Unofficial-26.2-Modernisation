@@ -34,7 +34,8 @@ final class Traditions {
             on(t, House::draw, BuildingType.HOUSE_TALL, BuildingType.SHOP_HOUSE);
             on(t, flatLand ? Low::draw : House::draw, BuildingType.ROW_HOUSE);
             if (flatLand) on(t, either(0.7), BuildingType.HOUSE_TALL);
-            on(t, Low::draw, BuildingType.COTTAGE, BuildingType.HUT, BuildingType.CROFT);
+            on(t, Cot::draw, BuildingType.COTTAGE, BuildingType.HUT);
+            on(t, Low::draw, BuildingType.CROFT);
             double low = switch (t) { case STEPPE -> 0.95; case BOREAL -> 0.6; case NORTH_COAST -> TURF; case SAVANNA -> 0.95; case TROPICS -> 0.65; case DESERT -> 0.4; case HIGHLAND -> 0.2; default -> 0; };
             on(t, either(low), BuildingType.HOUSE, BuildingType.FARMHOUSE);
         }
