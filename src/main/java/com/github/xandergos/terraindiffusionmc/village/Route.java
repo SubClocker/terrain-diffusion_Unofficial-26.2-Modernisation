@@ -226,6 +226,7 @@ final class Route {
         boolean[] done = new boolean[ns];
         byte[] land = new byte[nn * 4];
         double[] left = new double[nn];   // the straight way from a node to the goal, 0 for not asked yet
+        double[][] steps = new double[nn][];   // for each direction out of a node what the step costs but for the turn (see step)
         short[] dw = t.waterDistance();
         int near = (int) Math.round((p.half + 0.8) * 2);
         int gi = gn % nw, gj = gn / nw, gd = Double.isNaN(gdir) ? -1 : nearestDir(gdir);
@@ -253,46 +254,18 @@ final class Route {
                 break;
             }
             int x = ox + i * STEP, z = oz + j * STEP;
-            float h0 = height(t, hs, nd, x, z);
             boolean landed = jump[st] != 0;
+            double[] out = steps[nd];
+            if (out == null) steps[nd] = out = new double[32];
             for (int k = -2; k <= 2; k++) {
                 if (landed && k != 0) continue;
                 int e = (d + k) & 15, ni = i + DX[e], nj = j + DZ[e];
                 if (ni < 0 || nj < 0 || ni >= nw || nj >= nh) continue;
                 int nn2 = nj * nw + ni, ns2 = nn2 * 16 + e;
                 if (done[ns2]) continue;
-                int x2 = ox + ni * STEP, z2 = oz + nj * STEP;
-                double len = LEN[e];
-                int m = len > 6 ? 4 : 2;
-                double ex = 0;
-                boolean ok = true;
-                for (int a = 1; a <= m; a++) {
-                    int cx = x + (x2 - x) * a / m, cz = z + (z2 - z) * a / m;
-                    if (dw[t.i(cx, cz)] <= near) {
-                        ok = false;
-                        break;
-                    }
-                    if (extra != null) {
-                        float c = extra.at(cx, cz);
-                        if (c == Float.POSITIVE_INFINITY) {
-                            ok = false;
-                            break;
-                        }
-                        ex += c * len / m;
-                    }
-                }
-                if (!ok) continue;
-                float h1 = height(t, hs, nn2, x2, z2);
-                int mx = (x + x2) / 2, mz = (z + z2) / 2;
-                double hm = t.g[t.i(mx, mz)];
-                double rise = Math.max(Math.abs(h1 - h0), 0.6 * (Math.abs(hm - h0) + Math.abs(h1 - hm)));
-                double g = rise / len / p.grade;
-                double c = len * (1 + p.slopeCost * g * g + (g > 1.6 ? 25 * (g - 1.6) : 0));
-                // side slope: ground to cut and fill on either hand
-                double sx = -(z2 - z) / len, sz = (x2 - x) / len, r = p.half + 2;
-                double side = Math.abs(t.ground((int) Math.round(mx + sx * r), (int) Math.round(mz + sz * r))
-                        - t.ground((int) Math.round(mx - sx * r), (int) Math.round(mz - sz * r))) / (2 * r);
-                c += len * p.sideCost * side * side * 4;
+                if (out[2 * e] == 0) step(t, p, hs, nd, nn2, x, z, ox + ni * STEP, oz + nj * STEP, e, near, extra, out);
+                double c = out[2 * e], ex = out[2 * e + 1], len = LEN[e];
+                if (c < 0) continue;
                 c += p.turnCost * k * k * (4 / len);
                 if ((e & 3) != 0) c += p.offAxis * len * ((e & 1) == 0 ? 1 : 0.7);
                 relax(q, cost, prev, jump, left, st, ns2, cost[st] + (float) (c + ex), (byte) 0, ni, nj, gi, gj, p.most);
@@ -316,6 +289,38 @@ final class Route {
         int[] path = new int[len];
         for (int c = end, k = len - 1; c != -1; c = prev[c]) path[k--] = (c >> 4) << 5 | (jump[c] != 0 ? 16 : 0) | (c & 15);
         return path;
+    }
+
+    /**
+     * What the step from a node at (x, z) in direction e costs by its length and the lie of the ground, and by what lies on
+     * it, into out[2e] and out[2e + 1]; -1 where it cannot be made. Up to five states of the node take the same step.
+     */
+    private static void step(Terrain t, Params p, float[] hs, int from, int to, int x, int z, int x2, int z2, int e, int near, Cost extra, double[] out) {
+        double len = LEN[e], ex = 0;
+        int m = len > 6 ? 4 : 2;
+        out[2 * e] = -1;
+        for (int a = 1; a <= m; a++) {
+            int cx = x + (x2 - x) * a / m, cz = z + (z2 - z) * a / m;
+            if (t.waterDistance()[t.i(cx, cz)] <= near) return;
+            if (extra != null) {
+                float c = extra.at(cx, cz);
+                if (c == Float.POSITIVE_INFINITY) return;
+                ex += c * len / m;
+            }
+        }
+        float h0 = height(t, hs, from, x, z), h1 = height(t, hs, to, x2, z2);
+        int mx = (x + x2) / 2, mz = (z + z2) / 2;
+        double hm = t.g[t.i(mx, mz)];
+        double rise = Math.max(Math.abs(h1 - h0), 0.6 * (Math.abs(hm - h0) + Math.abs(h1 - hm)));
+        double g = rise / len / p.grade;
+        double c = len * (1 + p.slopeCost * g * g + (g > 1.6 ? 25 * (g - 1.6) : 0));
+        // side slope: ground to cut and fill on either hand
+        double sx = -(z2 - z) / len, sz = (x2 - x) / len, r = p.half + 2;
+        double side = Math.abs(t.ground((int) Math.round(mx + sx * r), (int) Math.round(mz + sz * r))
+                - t.ground((int) Math.round(mx - sx * r), (int) Math.round(mz - sz * r))) / (2 * r);
+        c += len * p.sideCost * side * side * 4;
+        out[2 * e] = c;
+        out[2 * e + 1] = ex;
     }
 
     private static void relax(Heap q, float[] cost, int[] prev, byte[] jump, double[] left, int from, int to, float c, byte j, int ni, int nj, int gi, int gj, double most) {
