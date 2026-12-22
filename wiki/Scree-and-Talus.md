@@ -16,9 +16,10 @@ created with; a change in the config counts for new worlds only. Scale 1 (30 m b
 
 Everything is computed once per heightmap tile, on the smooth ground (the terrain model's 30 m elevation, upsampled
 bicubically to cells of 7.5 m at scales 4 and up; 30 / k m with k the largest divisor of the scale up to 4) over a
-window reaching 900 m past the tile. In worlds with [[Hills and Cliffs]] the cliffs and benches of the rock beds are laid
-on it first, so a ledge sheds stones and a bench catches them. The smooth ground is a pure function of position, so two neighbouring tiles see
-the same cliffs and agree along their border.
+window reaching 900 m past the tile. In worlds with [[Hills and Cliffs]] the valleys and hills of that model, what the
+rivers have cut, and the cliffs and benches of the rock beds are laid on it first, so a ledge sheds stones and a bench
+catches them. All of this is a pure function of position, so two neighbouring tiles see the same cliffs and agree along
+their border.
 
 ### 1. Sources: steep bare rock
 
@@ -63,17 +64,32 @@ cliff over a 25° slope the fine scree reaches about 20 m, the cobble scree 35 m
 about 290 m from the foot; on a 35° slope (a talus at its angle of repose) the blocks run most of its length and the
 fine scree covers the upper 40 m.
 
-### 3. Thickness: a talus wedge at the angle of repose
+### 3. Thickness: what the cliff has lost, laid at the angle of repose
 
-Against the foot of every cliff leans a wedge of talus. Its surface starts `0.3 h (1 − e^(−h / 60 m))` above the foot
-(cliffs of a few tens of metres supply little, high walls a lot) and falls at the angle of repose, 34 degrees; on ground
-steeper than that it thins by at least 0.2 m per metre, since a cliff's supply is finite. The ground under it is raised
-to that surface, by at most 8 m (about two blocks at scale 8) and never above the foot of the cliff beside it. The raise
-is carried one cell into the cliff and smoothed over about two cells, so the wedge leans on the face; where it stopped at
-the foot it stood in front of the cliff as a low ridge with a ditch behind. The wedge thins out to nothing over the last 60 m towards rivers and lakes (so no bank gets a step), is never raised in or
-next to carved water, and near the sea rises at most 2 m per metre of height, so sea cliffs keep their foot at the
-shore. The raise is the last height step before the beaches, so the slope rules, snow and everything else see the
-talus surface.
+How much scree lies under a cliff follows from how much rock the cliff has lost. A wall that wears back by `R` metres
+over its height `h` drops `R · h` cubic metres of rock on every metre of its foot. That debris lies as a wedge whose
+surface falls at 34.5 degrees. On ground that itself falls by `s` (rise over run, measured over the 60 m below the
+wall) the wedge stands `T = √(2 R h (tan 34.5° − s))` high against the wall, at most 0.3 of the wall's height and 40 m.
+
+- **Height of the wall.** The height is added up along the fall lines, so a chute that gathers a wide piece of the wall
+  has a high cone at its mouth and a spur between two chutes hardly any scree.
+- **Climate.** `R` is 1.7 m where it is moist and falls to 0.5 m in deserts: frost and water break rock, and deserts have
+  little of either.
+- **Rock.** Clay, shale and tuff crumble to fines that rain washes away, so they add up to 80 % less; badlands have
+  hardly any scree.
+- **Shape.** From the foot of the wall the debris spreads to all sides as cones and leans on the wall until the rock
+  stands out of it. It is a surface, not a layer: it fills the hollows and buries the small ledges it lies on, and the
+  ground above and beyond it stays as it was.
+
+`R` is the scree that has to be added to the ground of the terrain model, which already knows the big talus slopes at its
+30 m. It was set on two places (San Juan Mountains and Grand Canyon) and tested on the others. Measured rates give the
+order of size: 0.45 m in a thousand years for the Redwall limestone of the Grand Canyon (Cole and Mayer 1982), some 5 m
+since the last ice age.
+
+The wedge thins out to nothing over the last 60 m towards rivers and lakes (a river carries the debris off, and no bank
+gets a step), is never raised in or next to carved water, and near the sea rises at most 2 m per metre of height, so sea
+cliffs keep their foot at the shore. The raise is the last height step before the beaches, so the slope rules, snow and
+everything else see the talus surface.
 
 The loose debris under the top block is 1.5 m plus the raise thick (at least one block).
 
@@ -129,6 +145,8 @@ z 263232-264768, 42 tiles):
 
 ## References
 
+- Cole, K. L. and Mayer, L. (1982). Use of packrat middens to determine rates of cliff retreat in the eastern Grand
+  Canyon, Arizona. *Geology* 10: 597-599.
 - Evans, S. G. and Hungr, O. (1993). The assessment of rockfall hazard at the base of talus slopes. *Canadian
   Geotechnical Journal* 30: 620-636.
 - Heim, A. (1932). *Bergsturz und Menschenleben*. Fretz und Wasmuth, Zürich.
