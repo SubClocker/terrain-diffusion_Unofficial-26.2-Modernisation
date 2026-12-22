@@ -66,8 +66,14 @@ sourceSets {
         java { srcDir 'stubs/modmenu' }
         compileClasspath += sourceSets.client.compileClasspath
     }
+    // The few names of Sodium's section builder that mixin.sodium touches (Sodium 0.9.2): not packaged
+    // either, and the mixins apply only when Sodium is installed.
+    sodiumStubs {
+        java { srcDir 'stubs/sodium' }
+    }
     client {
         compileClasspath += sourceSets.modmenuStubs.output
+        compileClasspath += sourceSets.sodiumStubs.output
     }
 }
 

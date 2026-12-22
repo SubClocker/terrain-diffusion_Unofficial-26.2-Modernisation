@@ -50,6 +50,7 @@ Many things that usually take a separate mod each come with this fork:
 | Biome overhaul | 162 climate-driven biomes (60 biomes, 21 transitions, 81 real-world regional variants) with 16 new tree species, matching structures and mobs | [[Biome Catalogue]] |
 | Realistic rivers and lakes | A drainage network from springs to deltas and estuaries, meanders, braids, gravel bars, dressed beds, lakes filled to their rim | [[Rivers and Lakes]] |
 | Flowing water currents | River current that carries swimmers, boats, items and mobs downstream | [[Rivers and Lakes]] |
+| Breaking waves, surf | Waves that refract, stand up and break on beaches and rocks, with a push on swimmers | [[Waves and Surf]] |
 | Geology and realistic ores | Rock strata by geological province, plutons, veins and kimberlite pipes; ores in their real host rocks | [[Geology]] |
 | Cave and lava fixes | Caves and lava stay underground (except karst, lava tubes and geothermal fields); springs no longer pour out of cliffs | [[Terrain and Scales]] |
 | Dynamic / regional weather | Local rain, snow and storms that move with the wind across a 300 km simulation; rain shadows; a moving snow line | [[Weather and Climate]] |
@@ -61,14 +62,16 @@ Many things that usually take a separate mod each come with this fork:
 | Map weather overlay | Temperature, rain/snow and wind layers on the JourneyMap map | [[HUD Settings and Maps]] |
 | Denser, natural forests | Tree density recalibrated per biome (closed forests have 80-93 % canopy) | [[Trees and Vegetation]] |
 | Ground clutter / decoration | Pebbles, rocks, boulders, sticks, pinecones, shells, driftwood and bones on the ground and on river beds (new chunks only) | [[Ground Decorations]] |
+| Short grass on blocks, fuller leaves | Blades on every grass block and tufts sticking out of leaves, from the resource pack's own textures, swaying with the wind in the shader packs | [[Grass and Leaves]] |
 
-If you already use a mod for one of these, expect the two to overlap or disagree (two weather HUDs, two weather systems, two sets of wind sounds). The mod's own versions can each be switched off: the weather display, calendar and wind sounds in the settings screen, regional weather with `weather.regional=false` in `config/terrain-diffusion-mc.properties`, ground decorations with `worldgen.ground_decorations=false`, and rivers and the azonal biomes when creating the world.
+If you already use a mod for one of these, expect the two to overlap or disagree (two weather HUDs, two weather systems, two sets of wind sounds). The mod's own versions can each be switched off: the weather display, calendar and wind sounds in the settings screen, regional weather with `weather.regional=false` in `config/terrain-diffusion-mc.properties`, short grass and shaggy leaves in the settings screen (**Grass and Leaves**), ground decorations with `worldgen.ground_decorations=false`, and rivers and the azonal biomes when creating the world.
 
 ## Mod-by-mod notes
 
 ### Iris and Sodium
 
 - Use **Sodium 0.9.2** with Iris 1.11.4: the Sodium 0.9.4 beta refuses to load alongside that Iris.
+- The short grass and shaggy leaves (see [[Grass and Leaves]]) go through Fabric's renderer interface, which Sodium implements. Two small hooks in Sodium's section builder hand it their corner shading and, for Iris, the block number of short grass; if a later Sodium changes that code the grass stays, with slightly different shading and without wind in shader packs.
 - The mod's Iris hooks (extra uniforms and textures for shader programs) are applied only when Iris is installed. A shader pack that does not declare the weather's uniforms gets none of the weather.
 - With the climate sun every pack's sun uniforms (`sunPosition`, `sunAngle`, `shadowAngle`, the shadow camera, `worldTime` and so on) describe the local sun; packs that draw their own sun path from `sunAngle` (Complementary) keep that path but rise, set and move at an even pace with the real sun (see [Shader packs](Weather-and-Climate#shader-packs-iris)).
 - With Iris installed, the mod writes `Terrain Diffusion Weather (standalone).zip` (and patched Photon copies) into `shaderpacks` at start-up. Switch off **Auto-Install Packs** in the settings if you do not want that.

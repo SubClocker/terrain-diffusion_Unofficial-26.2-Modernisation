@@ -180,6 +180,80 @@ public final class ClientSettings {
         com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
     }
 
+    /** Short grass on ground blocks and shaggy leaves (client/foliage): drawn only; density and height in percent, range in chunks. */
+    private static boolean shortGrass = true, shaggyLeaves = true;
+    private static int shortGrassDensity = 100, shortGrassHeight = 100, shaggyLeavesDensity = 100, foliageDetailDistance = 8;
+
+    public static boolean shortGrass() {
+        return shortGrass;
+    }
+
+    public static void setShortGrass(boolean on) {
+        if (on == shortGrass) return;
+        shortGrass = on;
+        foliageDetailChanged();
+    }
+
+    public static boolean shaggyLeaves() {
+        return shaggyLeaves;
+    }
+
+    public static void setShaggyLeaves(boolean on) {
+        if (on == shaggyLeaves) return;
+        shaggyLeaves = on;
+        foliageDetailChanged();
+    }
+
+    public static int shortGrassDensity() {
+        return shortGrassDensity;
+    }
+
+    public static void setShortGrassDensity(int v) {
+        v = clamp(v, 25, 250);
+        if (v == shortGrassDensity) return;
+        shortGrassDensity = v;
+        foliageDetailChanged();
+    }
+
+    public static int shortGrassHeight() {
+        return shortGrassHeight;
+    }
+
+    public static void setShortGrassHeight(int v) {
+        v = clamp(v, 40, 200);
+        if (v == shortGrassHeight) return;
+        shortGrassHeight = v;
+        foliageDetailChanged();
+    }
+
+    public static int shaggyLeavesDensity() {
+        return shaggyLeavesDensity;
+    }
+
+    public static void setShaggyLeavesDensity(int v) {
+        v = clamp(v, 25, 200);
+        if (v == shaggyLeavesDensity) return;
+        shaggyLeavesDensity = v;
+        foliageDetailChanged();
+    }
+
+    /** How far short grass and shaggy leaves are drawn, in chunks (2 to 32). */
+    public static int foliageDetailDistance() {
+        return foliageDetailDistance;
+    }
+
+    public static void setFoliageDetailDistance(int v) {
+        v = clamp(v, 2, 32);
+        if (v == foliageDetailDistance) return;
+        foliageDetailDistance = v;
+        foliageDetailChanged();
+    }
+
+    private static void foliageDetailChanged() {
+        save();
+        com.github.xandergos.terraindiffusionmc.client.foliage.FoliageDetail.settingsChanged();
+    }
+
     private static WindVision windVision = WindVision.FULL;
     private static int windVisionStrength = 100;
 
@@ -425,6 +499,27 @@ public final class ClientSettings {
 
     private static CloudQuality cloudQuality = CloudQuality.HIGH;
     private static OceanWaves oceanWaves = OceanWaves.MEDIUM;
+
+    /**
+     * Breaking waves on beaches and rocks, drawn as their own surface near the player: how far (blocks) and how fine
+     * (blocks between two sections along the shore).
+     */
+    public enum Surf {
+        OFF(0, 1, 0), LOW(48, 2.0, 0.35f), MEDIUM(72, 1.25, 0.6f), HIGH(104, 0.8, 1);
+
+        /** How far it is drawn (blocks), the distance between the paths it is made of (blocks), the share of the spray. */
+        public final int radius;
+        public final double spacing;
+        public final float drops;
+
+        Surf(int radius, double spacing, float drops) {
+            this.radius = radius;
+            this.spacing = spacing;
+            this.drops = drops;
+        }
+    }
+
+    private static Surf surf = Surf.MEDIUM;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
@@ -463,6 +558,15 @@ public final class ClientSettings {
 
     public static void setOceanWaves(OceanWaves w) {
         oceanWaves = w;
+        save();
+    }
+
+    public static Surf surf() {
+        return surf;
+    }
+
+    public static void setSurf(Surf s) {
+        surf = s;
         save();
     }
 
@@ -914,6 +1018,7 @@ public final class ClientSettings {
         cloudQuality = parse(CloudQuality.class, props.getProperty("cloud_quality"), CloudQuality.HIGH);
         cloudShadows = flag(props, "cloud_shadows");
         oceanWaves = parse(OceanWaves.class, props.getProperty("ocean_waves"), OceanWaves.MEDIUM);
+        surf = parse(Surf.class, props.getProperty("surf"), Surf.MEDIUM);
         waveFoam = flag(props, "wave_foam");
         wavesPlayerScale = flag(props, "waves_player_scale");
         cloudReplacePack = flag(props, "cloud_replace_pack");
@@ -929,6 +1034,12 @@ public final class ClientSettings {
         colourBlend = parse(ColourBlend.class, props.getProperty("colour_blend"), ColourBlend.WIDE);
         waterBlend = parse(WaterBlend.class, props.getProperty("water_blend"), WaterBlend.SHORT);
         blendLinear = flag(props, "blend_linear");
+        shortGrass = flag(props, "short_grass");
+        shortGrassDensity = number(props, "short_grass_density", 100, 25, 250);
+        shortGrassHeight = number(props, "short_grass_height", 100, 40, 200);
+        shaggyLeaves = flag(props, "shaggy_leaves");
+        shaggyLeavesDensity = number(props, "shaggy_leaves_density", 100, 25, 200);
+        foliageDetailDistance = number(props, "foliage_detail_distance", 8, 2, 32);
         try {
             packScale = Math.max(0.5f, Math.min(60f, Float.parseFloat(props.getProperty("pack_scale", "5").trim())));
             packSeaLevel = Integer.parseInt(props.getProperty("pack_sea_level", "63").trim());
@@ -1013,6 +1124,7 @@ public final class ClientSettings {
         props.setProperty("cloud_quality", cloudQuality.name().toLowerCase(Locale.ROOT));
         props.setProperty("cloud_shadows", Boolean.toString(cloudShadows));
         props.setProperty("ocean_waves", oceanWaves.name().toLowerCase(Locale.ROOT));
+        props.setProperty("surf", surf.name().toLowerCase(Locale.ROOT));
         props.setProperty("wave_foam", Boolean.toString(waveFoam));
         props.setProperty("waves_player_scale", Boolean.toString(wavesPlayerScale));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
@@ -1028,6 +1140,12 @@ public final class ClientSettings {
         props.setProperty("colour_blend", colourBlend.name().toLowerCase(Locale.ROOT));
         props.setProperty("water_blend", waterBlend.name().toLowerCase(Locale.ROOT));
         props.setProperty("blend_linear", Boolean.toString(blendLinear));
+        props.setProperty("short_grass", Boolean.toString(shortGrass));
+        props.setProperty("short_grass_density", Integer.toString(shortGrassDensity));
+        props.setProperty("short_grass_height", Integer.toString(shortGrassHeight));
+        props.setProperty("shaggy_leaves", Boolean.toString(shaggyLeaves));
+        props.setProperty("shaggy_leaves_density", Integer.toString(shaggyLeavesDensity));
+        props.setProperty("foliage_detail_distance", Integer.toString(foliageDetailDistance));
         return props;
     }
 
@@ -1047,7 +1165,9 @@ public final class ClientSettings {
                         + "calendar_position: top_left|top_right; body_meter: off|bar|bar_number; body_effects: full|reduced|off; "
                         + "wind_vision: full|reduced|off; wind_vision_strength 0-150 (percent); "
                         + "ambient_* 0-200 (percent), ambient_max_sources 4-16, ambient_overlap: auto|full|reduced|minimal; "
-                        + "colour_blend: off|short|natural|wide|very_wide; water_blend: short|same|off");
+                        + "colour_blend: off|short|natural|wide|very_wide; water_blend: short|same|off; "
+                        + "short_grass_density 25-250, short_grass_height 40-200, shaggy_leaves_density 25-200 (percent); "
+                        + "foliage_detail_distance 2-32 (chunks)");
             }
         } catch (IOException e) {
             LOG.warn("Could not write {}", p, e);

@@ -17,7 +17,7 @@ Contents:
 - [Spawn point](#spawn-point)
 - [Performance notes](#performance-notes)
 
-Related pages: [[Rivers and Lakes]] · [[Geology]] · [[Biome Selection]] · [[Biome Catalogue]]
+Related pages: [[Hills and Cliffs]] · [[Rivers and Lakes]] · [[Geology]] · [[Biome Selection]] · [[Biome Catalogue]]
 
 ---
 
@@ -75,9 +75,13 @@ elevation between pixels is interpolated:
 - worlds from terrain version 1 keep **bilinear** interpolation, which shows steps one model pixel long along
   coastlines and lake shores.
 
-On steep ground (scale 2 and up) a little extra relief is added so slopes are not perfectly smooth: two layers of
-noise with wavelengths of roughly 24 and 6 blocks and amplitudes of 100 / scale and 70 / scale metres, weighted by how
-steep the ground is (flat ground gets none). Land is never pushed below the sea by it in version 2+ worlds.
+From scale 3 up, new worlds then shape the hills and cliffs between the pixels with models of soil creep, running water
+and rock strength on that ground: convex hilltops, spurs and valleys, cliffs on the hard beds and benches on the soft
+ones. See [[Hills and Cliffs]].
+
+At scale 2, in older worlds and with `worldgen.hill_relief=false`, steep ground gets a little noise instead: two layers
+with wavelengths of roughly 24 and 6 blocks and amplitudes of 100 / scale and 70 / scale metres, weighted by how steep
+the ground is (flat ground gets none). Land is never pushed below the sea by it in version 2+ worlds.
 
 Ground that lay under ice in the last glacial maximum also gets glacial landforms: U-shaped troughs, moraines,
 drumlins, hummocky moraine, kettles and erratic boulders. See [[Glacial Landforms]].
