@@ -324,6 +324,48 @@ public final class LocalTerrainProvider {
         });
     }
 
+    /** How long (s) a request of {@link #getHydroCoarse} waits behind the game's tiles before it goes ahead of them once. */
+    private static final int HYDRO_PATIENCE_S = 5;
+    /** When the request of {@link #getHydroCoarse} that has not had its turn yet was made ({@link System#nanoTime}); 0: none waits. */
+    private static volatile long hydroAsked;
+
+    /** Seconds a request of {@link #getHydroCoarse} has been waiting for its turn behind other terrain; 0 when none waits. */
+    public static double hydroWait() {
+        long t = hydroAsked;
+        return t == 0 ? 0 : Math.max(0, System.nanoTime() - t) / 1e9;
+    }
+
+    /**
+     * A coarse slice exactly as this world's drainage network reads it ({@link WorldPipeline#getHydroCoarse}), for the
+     * explorer's own copy of the network, which does the rest of the work on its own thread. Unlike the other requests of
+     * the explorer it queues among the game's tiles; only when it has waited {@value #HYDRO_PATIENCE_S} s does it take the
+     * next turn. Ask for one window of the coarse model at a time, so no tile waits longer than for one run of it.
+     */
+    public static FloatTensor getHydroCoarse(int ci0, int cj0, int ci1, int cj1) throws Exception {
+        java.util.concurrent.CompletableFuture<FloatTensor> result = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.atomic.AtomicBoolean begun = new java.util.concurrent.atomic.AtomicBoolean();
+        Callable<Void> once = () -> {
+            if (!begun.compareAndSet(false, true)) return null;   // the other of the two jobs had its turn
+            hydroAsked = 0;
+            try {
+                result.complete(getInstance().pipeline.getHydroCoarse(ci0, cj0, ci1, cj1));
+            } catch (Throwable e) {
+                result.completeExceptionally(e);
+            }
+            return null;
+        };
+        hydroAsked = Math.max(1, System.nanoTime());
+        INFERENCE_EXECUTOR.execute(new Job<>(once, TILE));
+        try {
+            return result.get(HYDRO_PATIENCE_S, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            if (!begun.get()) INFERENCE_EXECUTOR.execute(new Job<>(once, INTERACTIVE));
+            return result.get();
+        } finally {
+            hydroAsked = 0;
+        }
+    }
+
     /** Runs {@code task} with this world's drainage network on the inference thread and waits for it. */
     public static <T> T withHydro(java.util.function.Function<com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork, T> task)
             throws Exception {

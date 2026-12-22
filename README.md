@@ -541,6 +541,8 @@ also works in small windows. In the panel:
   wind and distance from you;
 - a **biome search** (any biome switched on in the world, or a group such as forest, grassland, desert, tundra,
   wetland, alpine or coast) that highlights the matches and lists the nearest with *Show* and *Teleport*;
+- a **river search** (*Find rivers*) that lists the world's rivers by size or distance with their true width, and a
+  river layer with wider lines for wider rivers;
 - **waypoints** (right-click or buttons) with name, note and colour, stored per world in the save folder, with
   centre, edit, delete, teleport and export to JourneyMap or Xaero's Minimap;
 - the **climate filter**, the coordinate helper, live player markers and **Find me**.

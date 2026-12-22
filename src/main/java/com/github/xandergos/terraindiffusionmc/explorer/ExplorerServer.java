@@ -148,6 +148,7 @@ public final class ExplorerServer {
             if (HEAVY_POOL != null) { HEAVY_POOL.shutdownNow(); HEAVY_POOL = null; }
             ExplorerExport.cancelAll();
             KEYS.clear();
+            ExplorerRivers.close();
             ExplorerTiles.clear();
             ExplorerWaypoints.forget();
             ExplorerNames.forget();
