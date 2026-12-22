@@ -286,7 +286,7 @@ abstract class PlanFurniture extends PlanRenewal {
         houseThings();
         yardThings();
         lamps();
-        if (tr == Tradition.STEPPE || tr == Tradition.BOREAL || tr == Tradition.INLAND) avenues(tr);
+        if (tr != Tradition.NORTH_COAST) avenues(tr);
         signpost();
         if (KeptTree.living()) new PlanTrees(this).plant(n);
     }
@@ -613,7 +613,7 @@ abstract class PlanFurniture extends PlanRenewal {
 
     // ---- streets -------------------------------------------------------------------------------------------------
 
-    /** What stands before the houses: benches, pots, barrels, hitching rails, troughs. */
+    /** What stands before the houses: benches, bushes in a bed, barrels, hitching rails, troughs. */
     void houseThings() {
         for (Plot q : plots) {
             if (!q.type.counts() || q.type == BuildingType.MARKET_HALL) continue;
@@ -632,7 +632,7 @@ abstract class PlanFurniture extends PlanRenewal {
                 switch (q.type) {
                     case SHOP_HOUSE, BAKEHOUSE -> {
                         if (u < 0.5) Things.barrels(l, x, z, y, pos, h | 1);
-                        else Things.pot(l, x, z, y, h);
+                        else bed(q, x, z, y, pos, h);
                     }
                     case TAVERN, INN -> {
                         if (two && u < 0.45) Things.bench(l, x, z, y, pos, q.facing, 2, pal, false);
@@ -646,11 +646,20 @@ abstract class PlanFurniture extends PlanRenewal {
                     default -> {
                         if (!q.type.dwelling()) break;
                         if (two && u < 0.28) Things.bench(l, x, z, y, pos, q.facing, 2, pal, false);
-                        else if (u < 0.65) Things.pot(l, x, z, y, h);
+                        else if (u < 0.75) bed(q, x, z, y, pos, h);
                     }
                 }
             }
         }
+    }
+
+    /** Bushes in the ground before a house, up to three in a row, where people care for such things and the way stays wide. */
+    private void bed(Plot q, int x, int z, int y, Direction al, long h) {
+        if (q.wealth == 0 && (h & 3) != 0) return;
+        int from = 0, to = 0;
+        while (to < 2 && roomRow(x, z, al, to + 1, to + 1, 3)) to++;
+        while (to - from < 2 && roomRow(x, z, al, from - 1, from - 1, 3)) from--;
+        Things.bed(l, x + al.getStepX() * from, z + al.getStepZ() * from, y, al, to - from + 1, pal, p.tAnn, h);
     }
 
     /** Two tubs, one on either side of the door. */
@@ -824,6 +833,7 @@ abstract class PlanFurniture extends PlanRenewal {
 
     /** Rows of trees along the wide streets of the plains. */
     void avenues(Tradition tr) {
+        boolean rows = tr == Tradition.STEPPE || tr == Tradition.BOREAL || tr == Tradition.INLAND;
         for (Way w : ways) {
             if (w.rank != 0) continue;
             Things.Tree k = Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(s.seed(), w.owner, 3)) * 0.5);
@@ -832,6 +842,8 @@ abstract class PlanFurniture extends PlanRenewal {
                 double h = w.r.heading(i);
                 for (int sd = -1; sd <= 1; sd += 2) {
                     int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * sd * (w.r.p.half + 2)), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * sd * (w.r.p.half + 2));
+                    // elsewhere only now and then, where the houses leave room
+                    if (!rows && SettlementIndex.unit(SettlementIndex.mix(s.seed() ^ 0x77E1L, x, z)) > 0.5) continue;
                     if (l.free(x, z) && !l.taken(x, z)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
                 }
             }

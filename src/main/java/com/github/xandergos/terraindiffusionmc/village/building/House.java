@@ -1009,7 +1009,6 @@ final class House {
         if ((inn() || shopHouse()) && cut != Cut.PORCH) sh.sign(a, di > a.n / 2 ? di - 2 : di + 2, 2);
         int bench = di > a.n / 2 ? di - 3 : di + 3;
         if (bench > 0 && bench < a.n - 1 && k.chance(0.7)) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
-        if (k.chance(0.6)) a.put(di > a.n / 2 ? di + 1 : di - 1, 0, 1, k.flowerPot());
         if (cut == Cut.PORCH) return;
         if (!plain) new Life(sh).dress(low, doorX, up, first().floor() + 1, annex == null || annex.use != Annex.Use.WOOD);
     }
