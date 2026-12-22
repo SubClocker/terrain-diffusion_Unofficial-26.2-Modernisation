@@ -2,6 +2,13 @@ package com.github.xandergos.terraindiffusionmc.client.surf;
 
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.WaterDrag;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * What the water's surface around the player does, one texel per block, for the shader packs ({@code uRiverTex}): the
@@ -20,6 +27,15 @@ final class RiverSurface {
     final int[] level = new int[N * N];
     /** Where the surface drops: the upper column (texel x, z), the way over the edge (x, z), its {@link #level}, the drop (blocks). */
     final java.util.List<int[]> falls = new java.util.ArrayList<>();
+    /**
+     * Each fall as the blocks have it: the height of the upper water's surface and of what the water comes down on, NaN
+     * where no water falls (or none was looked for yet). The falls come from the terrain's map, which knows nothing of a
+     * rock at the edge, of what was built or dug there, or of water that went another way.
+     */
+    final float[] fallTop, fallFoot;
+    /** Goes up when {@link #look} finds a fall changed. */
+    int looks;
+    private int next;
     /** Whether a river runs anywhere in it. */
     final boolean rivers;
 
@@ -42,7 +58,7 @@ final class RiverSurface {
                 if (!source.flow(ox + x, oz + z, f)) continue;
                 f.flood = flood;
                 float v = f.now();
-                level[k] = f.level;
+                level[k] = f.level - 1;   // (the flow's level is the first block of air)
                 texels[k * 4] = f.dx * v * metre;
                 texels[k * 4 + 1] = f.dz * v * metre;
                 texels[k * 4 + 3] = 1f;
@@ -56,7 +72,42 @@ final class RiverSurface {
         rivers = any;
         if (any) drops(white, metre);
         for (int k = 0; k < white.length; k++) texels[k * 4 + 2] = white[k];
+        fallTop = new float[falls.size()];
+        fallFoot = new float[falls.size()];
+        java.util.Arrays.fill(fallTop, Float.NaN);
         if (surf != null) cover(surf, reach);
+    }
+
+    /** Looks at the blocks of the next {@code count} falls, round and round (client thread). */
+    void look(BlockGetter world, int count) {
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int i = Math.min(count, fallTop.length); i > 0; i--) {
+            int e = next;
+            next = (next + 1) % fallTop.length;
+            float top = fallTop[e], foot = fallFoot[e];
+            see(world, falls.get(e), e, at);
+            if (Float.compare(top, fallTop[e]) != 0 || foot != fallFoot[e] && !Float.isNaN(fallTop[e])) looks++;
+        }
+    }
+
+    private void see(BlockGetter world, int[] f, int e, BlockPos.MutableBlockPos at) {
+        int x = ox + f[0], z = oz + f[1], top = f[4], low = top - f[5];
+        fallTop[e] = Float.NaN;
+        FluidState upper = world.getFluidState(at.set(x, top, z));
+        if (!upper.is(FluidTags.WATER) || world.getFluidState(at.set(x, top + 1, z)).is(FluidTags.WATER)) return;
+        for (int y = top; y >= low - 1; y--) {
+            BlockState b = world.getBlockState(at.set(x + f[2], y, z + f[3]));
+            FluidState w = b.getFluidState();
+            float foot = 0;
+            if (w.is(FluidTags.WATER) && (w.isSource() || y <= low)) foot = w.getOwnHeight();   // (above that: the game's own falling water)
+            VoxelShape s = b.getCollisionShape(world, at);
+            if (!s.isEmpty()) foot = Math.max(foot, (float) s.max(Direction.Axis.Y));
+            if (foot <= 0) continue;
+            if (top + upper.getOwnHeight() - y - foot < 0.3f) return;
+            fallFoot[e] = y + foot;
+            fallTop[e] = top + upper.getOwnHeight();
+            return;
+        }
     }
 
     /**

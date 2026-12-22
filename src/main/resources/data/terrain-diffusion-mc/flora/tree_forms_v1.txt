@@ -18,7 +18,7 @@
 #   roots=number,reach   buttress= height of root plates; minwood= thinnest branch that shows
 #   years= life=         years to full height; age it may reach
 #   crown=               kind of leaf crown (trees/core/CrownKind)
-#   others: weep= hanging twigs, wind= flagged by the wind, bole= belly= swollen foot or middle (palms), fork= forks of a
+#   others: weep= hanging twigs, cloud= a loose dome on every stem (multi), apart= room between trunks (share of the crown radii), uneven= stems of different height, wind= flagged by the wind, bole= belly= swollen foot or middle (palms), fork= forks of a
 #   doum palm, gens= three= (forked), arms= (cactus), stilts, knees=
 #   vine= moss= share of the leaf blocks with a liana or a beard of moss, cocoa= bees= share of the trees with pods or a
 #   nest (trees/Hangings); like= does not hand these four on
@@ -26,9 +26,9 @@
 # ---------------- temperate broadleaf
 oak_big arch=spreading outline=dome wood=oak leaves=oak_leaves h=15,20 trunk=11 base=0.16,0.45 radius=0.52,0.32 leader=0.15 up=0.10 inertia=0.55 crooked=0.3 lean=0.4 depth=4.5 spacing=2.0 leaf=1.3,0.9,0.7 ragged=0.18 roots=5,2.2 years=120 life=400 bees=0.005
 oak like=oak_big h=11,15 trunk=6 base=0.22,0.48 radius=0.44,0.30 leader=0.3 crooked=0.2 roots=4,1.6 years=80 bees=0.005
-birch arch=spreading outline=oval wood=birch leaves=birch_leaves h=12,18 trunk=3.8 base=0.12,0.5 radius=0.19,0.15 leader=1 up=0.3 inertia=0.45 crooked=0.07 lean=0.35 depth=5 spacing=2.1 leaf=0.9,0.9,0.3 ragged=0.22 roots=0,0 years=45 life=110 limb=0.36 weep=1.6
-birch_tall like=birch h=17,24 trunk=5.2 base=0.16,0.56 radius=0.17,0.13 weep=2.4 years=60 life=140
-birch_stunted like=birch arch=multi outline=irregular h=3.5,6 trunk=3.4 base=0.16,0.25 radius=0.42,0.34 stems=3,5 splay=0.5 leader=0.45 up=0.15 crooked=0.7 lean=1.2 ragged=0.35 leaf=1.0,0.8,0.5 years=60 life=120 limb=0.7 weep=0
+birch arch=spreading outline=oval wood=birch leaves=birch_leaves h=12,18 trunk=3.8 base=0.1,0.5 radius=0.22,0.15 leader=1 up=0.3 inertia=0.45 crooked=0.07 lean=0.35 depth=5 spacing=2.1 leaf=0.9,0.9,0.3 ragged=0.22 roots=0,0 years=45 life=110 limb=0.36 weep=1.6
+birch_tall like=birch h=17,24 trunk=5.2 base=0.14,0.56 radius=0.2,0.13 weep=2.4 years=60 life=140
+birch_stunted like=birch arch=multi outline=dome h=3,7.5 trunk=3.2 base=0.2,0.3 radius=0.36,0.3 stems=1,4 splay=0.62 leader=0.64 up=0.15 crooked=0.6 lean=0.6 ragged=0.4 depth=3 leaf=0.8,0.7,0.35 years=60 life=120 limb=0.7 weep=0 uneven=0.5 cloud=0.25 minwood=1 apart=1.1
 beech arch=spreading outline=oval wood=pale_oak leaves=oak_leaves h=13,18 trunk=8 base=0.08,0.46 radius=0.42,0.3 leader=0.45 up=0.25 inertia=0.6 crooked=0.12 lean=0.3 depth=6 spacing=1.9 leaf=1.3,0.75,0.78 ragged=0.12 roots=5,1.6 years=110 life=300 surface=0.35
 beech_tall like=beech h=20,27 trunk=13 base=0.12,0.52 radius=0.36,0.26 roots=6,2.4 years=150 life=350 surface=0.7
 maple arch=spreading outline=dome wood=oak leaves=dark_oak_leaves h=12,17 trunk=6.5 base=0.14,0.45 radius=0.4,0.28 leader=0.35 up=0.2 crooked=0.2 lean=0.3 depth=5.5 spacing=1.9 leaf=1.3,1.0,0.76 ragged=0.12 roots=4,1.5 years=80 life=250 surface=0.3
@@ -77,7 +77,7 @@ polylepis like=olive wood=stripped_mangrove leaves=acacia_leaves h=3.5,6 trunk=5
 # ---------------- conifers
 spruce arch=leader outline=cone wood=spruce leaves=spruce_leaves h=14,20 trunk=5.5 base=0,0.34 radius=0.24,0.17 tier=1.25,5,-18,28,0.25 crooked=0 lean=0.1 leaf=0.8,0.75,0.85 ragged=0.12 roots=3,1.2 years=70 life=250 surface=0.25
 spruce_tall like=spruce h=22,30 trunk=9 base=0.02,0.42 radius=0.19,0.13 roots=5,2 years=110 life=350
-spruce_stunted like=spruce h=4,7 trunk=3 base=0,0.05 radius=0.24,0.2 tier=1.2,4,-10,25,0.3 crooked=0.1 lean=0.5 ragged=0.4 roots=0,0 years=90 life=200
+spruce_stunted like=spruce h=4,7 trunk=3 base=0,0.05 radius=0.24,0.2 tier=1.2,4,-10,25,0.3 crooked=0.1 lean=0.5 ragged=0.4 roots=0,0 years=90 life=200 apart=1.0
 black_spruce like=spruce outline=column h=8,13 trunk=3 base=0.02,0.4 radius=0.1,0.08 tier=1.1,3,-28,10,0.2 lean=0.5 ragged=0.45 leaf=0.7,0.7,0.8 sleeve=0.6 roots=0,0 years=100 life=200
 sitka_spruce like=spruce outline=spire h=34,46 trunk=20 base=0.06,0.52 radius=0.16,0.11 tier=1.45,6,-8,30,0.2 leaf=1.0,0.8,0.82 roots=7,3 years=160 life=600
 subalpine_fir like=spruce outline=spire h=11,17 trunk=4.2 base=0,0.14 radius=0.13,0.1 tier=1.1,5,-32,5,0.3 years=100 life=250
@@ -90,7 +90,7 @@ redwood like=redwood_young outline=spire h=42,56 trunk=26 base=0.2,0.6 radius=0.
 redwood_giant like=redwood h=56,70 trunk=38 base=0.28,0.62 radius=0.115,0.08 roots=10,3.6 years=400 life=2000
 sequoia_giant like=redwood h=40,54 trunk=40 base=0.3,0.55 radius=0.17,0.13 tier=1.5,5,0,40,-0.3 leaf=1.4,0.9,0.8 ragged=0.4 flare=0.3 roots=9,3 years=500 life=3000
 larch like=spruce leaves=birch_leaves h=14,21 trunk=5.5 base=0.03,0.42 radius=0.2,0.15 tier=1.4,4,-12,25,0.6 leaf=0.85,0.6,0.55 ragged=0.25 years=70 life=300
-larch_stunted like=larch h=4,7 trunk=2.8 base=0.05,0.15 radius=0.24,0.2 tier=1.05,4,-10,25,0.3 leaf=0.9,0.75,0.72 crooked=0.12 lean=0.7 ragged=0.3 roots=0,0 years=100 life=250
+larch_stunted like=larch h=4,7 trunk=2.8 base=0.05,0.15 radius=0.24,0.2 tier=1.05,4,-10,25,0.3 leaf=0.9,0.75,0.72 crooked=0.12 lean=0.7 ragged=0.3 roots=0,0 years=100 life=250 apart=1.0
 pine arch=spreading outline=irregular wood=spruce leaves=spruce_leaves h=13,19 trunk=5.5 base=0.22,0.62 radius=0.3,0.2 leader=0.6 up=0.12 inertia=0.6 crooked=0.25 lean=0.5 depth=2.4 spacing=2.1 leaf=1.4,0.6,0.74 ragged=0.3 roots=3,1.3 years=80 life=300
 pine_twisted like=pine h=5,9 trunk=4 base=0.35,0.45 radius=0.42,0.32 leader=0.35 crooked=0.8 lean=1.3 wind=0.4 leaf=1.3,0.55,0.72 years=110 life=300
 ponderosa like=pine outline=oval h=22,31 trunk=10 base=0.18,0.58 radius=0.18,0.13 leader=0.95 crooked=0.08 lean=0.2 depth=3 leaf=1.4,0.8,0.72 roots=4,1.8 years=120 life=450
