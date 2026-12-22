@@ -1316,6 +1316,12 @@ public final class PlanetMap implements HintMap {
     /** Sea-level mean (degC) at latitude 40, 50, ... 90 before the land's part. */
     private static final double[] MEAN_LAT = {40, 50, 60, 70, 80, 90}, MEAN_T = {15.374, 7.706, 3.596, -5.820, -13.293, -13.293};
     /**
+     * What the sea on a polar continent's side has less (K), at the same latitudes: its current runs round the
+     * continent and no warm water comes through (Earth south of 38 S: 4 K at 60 degrees). Gone where two thirds of the
+     * ground within {@link #NEAR_KM} is land.
+     */
+    private static final double[] MEAN_POLAR = {-1.49, -1.87, -3.94, -5.09, -5.09, -5.09};
+    /**
      * The land's part (K) in the yearly mean, all fitted on Earth's coastlines (ERA5 1990-2019): land westward W, land
      * eastward E, land close by N x sin2, W x E, open sea west with land east, land west with open sea east, N x (1 - W).
      */
@@ -1338,7 +1344,7 @@ public final class PlanetMap implements HintMap {
      *   <li>Swing, eased in from 30 to 42 degrees: half from the land upwind, half from the land close by in every
      *   direction; a sea that freezes counts for a third.</li>
      * </ul>
-     * The side of a polar continent keeps its own cold poleward of 66-74 degrees.
+     * The side of a polar continent has a colder sea, and keeps its own cold poleward of 66-74 degrees.
      */
     private void seasons(double[] lat, double[] kmE, float[] bent, float[] waves) {
         int n = GW * GH;
@@ -1360,6 +1366,7 @@ public final class PlanetMap implements HintMap {
                 double[] m = MEAN_LAND;
                 double t = table(MEAN_LAT, MEAN_T, a) + belt * (m[0] * W + m[1] * E + m[3] * W * E + m[6] * N * (1 - W))
                         + m[2] * N * s * s + shore * (m[4] * (1 - W) * E + m[5] * W * (1 - E)) + waves[k];
+                if (landSide) t += table(MEAN_LAT, MEAN_POLAR, a) * Math.max(0, 1 - 1.5 * N);
                 yT[k] = (float) (gT[k] + f * (t - gT[k]));
             }
         }
