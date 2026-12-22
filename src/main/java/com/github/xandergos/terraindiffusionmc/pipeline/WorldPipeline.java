@@ -174,9 +174,11 @@ public final class WorldPipeline implements AutoCloseable {
         if (s == this.seed && continents == conditioning.size() && planet == (conditioning.planet() != null)
                 && (!planet || conditioning.plates() == com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on())) return;
         this.seed = s;
-        this.conditioning = Conditioning.of(s, continents, planet);
+        // what is kept of the last world goes first: a planet's map takes much memory while it is made
         tileStore.clearAllCaches();
         detailCondCache.clear();
+        Volcanism.forget();
+        this.conditioning = Conditioning.of(s, continents, planet);
         applyPeriods();
         this.hydro = new HydroNetwork(this::getHydroCoarse, s);
         this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getFineElevation, s);
