@@ -148,6 +148,12 @@ float td_surf_lip() {
     return smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, 0.17, td_surf0.w)) * (1.0 - smoothstep(0.8, 1.6, td_surf0.z));
 }
 
+// Photon looks straight through the water at what is drawn behind it. At a flat view that line passes over the edge of
+// a ledge or down along the falling ground and ends far away or in the sky, where the light itself, bent downwards by the
+// water, comes from the ground close below: how far the line misses it (0..1), the bent way through the water (blocks),
+// and what is left of the refraction's offset, which Photon makes as long as the straight line.
+float td_surf_missed = 0.0, td_surf_way = 0.0, td_surf_bent = 1.0;
+
 // The way through the water: no longer than the wave is thick there.
 void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     if (!td_surf_on()) return;
@@ -167,14 +173,23 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     // (0.12 and thin: the thrown lip, under which there is air; else water down to the ground, running out into the open
     // sea's from 0.17 down)
     float ground = smoothstep(0.0, 0.17, td_surf0.w) * (1.0 - td_surf_lip());
-    // (through the thrown lip shows the water under it, not the bare ground)
-    layer_dist = max(layer_dist, 0.7 * min(whole, 14.0) * smoothstep(0.05, 0.11, td_surf0.w));
+    // (through the thrown lip shows the wave behind it, not the bare ground and its ledges)
+    layer_dist = max(layer_dist, mix(0.7 * whole, 6.0, smoothstep(1.0, 3.5, whole)) * smoothstep(0.05, 0.11, td_surf0.w));
     // The ground's steps are blocks, but the water's colour over them changes evenly: the way is that of the light bent
     // into the water (index 1.33) down through the smoothed depth, whatever stands far behind on the straight line; through
     // a wave's face it is the way through the wave. In deep water it runs over into the straight way of the sea beside.
     float even = max(z / sqrt(1.0 - 0.5625 * (1.0 - n * n)), 1.3 * max(z - 0.1, 0.0) * steep + body);
     even = mix(even, min(even, raw), smoothstep(0.7, 1.5, z - raw * n) * (1.0 - steep));   // (something nearer stands in it)
     layer_dist = mix(layer_dist, mix(even, max(even, raw), smoothstep(5.0, 11.7, z)), ground);
+    if (isEyeInWater == 1) return;
+    float shallow = ground * smoothstep(0.1, 0.3, z) * (1.0 - smoothstep(5.0, 11.0, z));
+    td_surf_way = even;
+    // (nor on the roof of a tube, behind which there is no ground; at a flat view it always lands some blocks too far, over
+    // whatever ledges are there, unless something stands in the way: then it ends in less than half the way down)
+    float down = max(-direction_world.y, 0.02), deep = raw * down / max(z, 0.1);
+    td_surf_missed = shallow * smoothstep(-0.1, 0.3, normalize(td_surf_normal).y)
+            * max(smoothstep(1.2, 2.4, deep), smoothstep(2.0, 4.5, z / down) * smoothstep(0.15, 0.45, deep));
+    td_surf_bent = mix(1.0, clamp(z / clamp(raw, 0.1, 8.0), 0.0, 1.0), shallow);
 }
 
 float td_surf_vnoise(vec2 q, uint salt) {
@@ -425,7 +440,7 @@ bool td_surf_spray() {
 
 // The pixel as it is drawn: wet ground is darker, spray is thin.
 void td_surf_out(inout vec4 color, float layer_dist) {
-    color.a = max(color.a, max(td_surf_wet(layer_dist), td_surf_turbid()));
+    color.a = max(color.a, max(td_surf_wet(layer_dist), max(td_surf_turbid(), td_surf_missed)));
     color *= td_surf_soft;
 }
 
