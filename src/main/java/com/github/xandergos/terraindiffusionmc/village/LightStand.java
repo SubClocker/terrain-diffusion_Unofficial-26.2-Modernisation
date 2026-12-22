@@ -10,8 +10,10 @@ import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.world.level.block.Blocks;
@@ -61,6 +63,11 @@ final class LightStand {
         List<CoastLights.Alone> l = CoastLights.alone((chunkX << 4) + 8, (chunkZ << 4) + 8, REACH);
         for (CoastLights.Alone a : l) of(a);
         return l;
+    }
+
+    /** What is built for one of {@link #near}: the tower's site first. */
+    static List<BuildingSite> standing(CoastLights.Alone a) {
+        return of(a).sites;
     }
 
     static boolean draw(List<CoastLights.Alone> near, BlockSink sink, int chunkX, int chunkZ) {
@@ -175,14 +182,20 @@ final class LightStand {
         return NONE;
     }
 
-    /** What villages and roads have taken of the ground, with a little room round it. */
+    /** What villages, their farms and roads have taken of the ground, with a little room round it. */
     private static boolean[] taken(Terrain t) {
         boolean[] full = new boolean[t.w * t.h];
         int T = Terrain.size(), mx = t.x0 + BOX, mz = t.z0 + BOX;
         for (SettlementIndex.Placed pl : SettlementPlacer.near(mx, mz, BOX + 8)) {
             SettlementPlan p = SettlementPlanner.plan(pl.s());
             if (p.rejected) continue;
-            for (int i = 0; i < full.length; i++) if (!full[i]) full[i] = p.builtNear(t.x0 + i % t.w - pl.shiftX(), t.z0 + i / t.w, 2);
+            Set<Homestead> farms = new HashSet<>();
+            for (int z = t.z0; z < t.z0 + t.h; z += 16) for (int x = t.x0; x < t.x0 + t.w; x += 16) farms.addAll(p.land.steads(p, x & ~15, z & ~15, pl.shiftX()));
+            for (int i = 0; i < full.length; i++) {
+                int x = t.x0 + i % t.w, z = t.z0 + i / t.w;
+                if (!full[i]) full[i] = p.builtNear(x - pl.shiftX(), z, 2);
+                for (Homestead h : farms) full[i] |= h.takes(x, z);
+            }
         }
         if (RoadNetwork.enabled())
             for (int tz = Math.floorDiv(t.z0, T) * T; tz < t.z0 + t.h; tz += T)
