@@ -79,6 +79,8 @@ abstract class PlanGrowth extends PlanReach {
     final List<Plot> later = new ArrayList<>();
     final List<Step> history = new ArrayList<>();
     final List<Due> due = new ArrayList<>();
+    /** The footbridges over its streams. */
+    final Crossings crossings = new Crossings(this);
     /** Seeds that share the lane of an earlier one and wait for their house. */
     private final List<Spot> waiting = new ArrayList<>();
     /** The parcel of each column: 1 + the plot's number, 0 for none. */
@@ -162,6 +164,7 @@ abstract class PlanGrowth extends PlanReach {
                 if (!done && retry(d.type)) due.add(new Due(k + 2, d.type));
             } else done = rand() < renewal(k) && renew(k) || house(k) || renew(k);
             tie(k);
+            crossings.look(k);
             for (int q = had; q < plots.size(); q++) conquer(plots.get(q), q);
             if (!done) {
                 idle++;
@@ -173,6 +176,7 @@ abstract class PlanGrowth extends PlanReach {
         }
         gates();
         now.back();
+        crossings.back(p.entries);
         int lanes = 0, dead = 0, blind = 0;
         for (Way w : ways) if (w.rank > 0) {
             lanes++;

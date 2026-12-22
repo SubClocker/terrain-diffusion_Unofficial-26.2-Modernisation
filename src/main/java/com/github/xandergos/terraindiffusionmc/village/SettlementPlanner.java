@@ -168,6 +168,7 @@ public final class SettlementPlanner {
             grow(n, size, tr);
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
+            crossings.draw();
             l.smooth(24);
             kerbs();
             bridgeheads();
@@ -220,6 +221,7 @@ public final class SettlementPlanner {
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
             }
+            for (Crossings.Path c : crossings.paths) p.streets.add(new SettlementPlan.Street(2, c.x(), c.z(), c.y(), 0, c.age()));
             // the streets along the water, for people to walk on
             for (Quay q : quays)
                 for (int a = q.a0; a <= q.a1; a++) {
