@@ -60,29 +60,47 @@ public class WakeCheck {
     /**
      * The highest waves' line: Kelvin's 19.5 degrees behind a thing long against the waves, narrower behind a short one,
      * tan a = (2 pi F^2 - 1)^(1/2) / (4 pi F^2 - 1) with F = U / (g D)^(1/2) (Rabaud and Moisy 2013).
+     *
+     * <p>Both are said of places far off. Nearer by, the highest wave lies inside Kelvin's line by an angle that goes down only
+     * with the distance to the power -2/3 (the width of the pattern's edge, an Airy function): at 2 m/s behind 3 blocks it
+     * is found at 12 degrees one wave down, at 14 three waves down and at 17 nine waves down. Measured from one wave on, that
+     * case was 5 degrees off for this reason alone. So it is measured from three waves on, and what it goes to is reckoned
+     * from how it grows. The waves at 3.6 m/s are 8 blocks long and the picture holds two of them: that case can only be
+     * measured from one wave on.
      */
     private static void angle() {
         WakeWaves w = new WakeWaves();
-        for (double[] q : new double[][]{{2, 3}, {2.5, 2}, {2.5, 1}, {3.5, 1}}) {
+        for (double[] q : new double[][]{{2, 3, 3}, {2, 4.3, 3}, {2.5, 2, 3}, {2.5, 1, 3}, {3.5, 1, 1}}) {
             WakeWaves.Table t = w.table(q[0], q[1], 1, 8, 0);
-            double f = t.u / Math.sqrt(WakeFlow.G * q[1]), z = 2 * Math.PI * f * f;
+            double f = t.u / Math.sqrt(WakeFlow.G * q[1]), z = 2 * Math.PI * f * f, l = WakeFlow.standing(t.u, 8);
             double want = f < 0.49 ? 19.47 : Math.toDegrees(Math.atan(Math.sqrt(z - 1) / (2 * z - 1)));
-            // along rays from the thing: the one with the most wave on it, from one wave behind on
-            double best = 0, at = 0, from = Math.max(6, WakeFlow.standing(t.u, 8));
-            for (double a = 0; a < 32; a += 0.25) {
-                double sum = 0;
-                for (double r = from; r < Math.min(26, 8.5 / Math.sin(Math.toRadians(Math.max(a, 1)))); r += 0.125) {
-                    int i = (int) Math.round((r * Math.cos(Math.toRadians(a)) + WakeWaves.BEFORE) * WakeWaves.PER), j = (int) Math.round(r * Math.sin(Math.toRadians(a)) * WakeWaves.PER);
-                    double sl = (high(t, i + 1, j) - high(t, i - 1, j)) * 4;
-                    sum += sl * sl * r;
+            // ring by ring, each a wave wide: the ray with the steepest waves on it
+            double n = 0, mean = 0, sx = 0, sxx = 0, sxy = 0;
+            for (double m = q[2]; (m + 1) * l * Math.sin(Math.toRadians(20)) < 8.5; m++) {
+                double best = 0, at = 0;
+                for (double a = 4; a < 30; a += 0.25) {
+                    double sum = 0, c = Math.cos(Math.toRadians(a)), e = Math.sin(Math.toRadians(a));
+                    for (double r = m * l; r < (m + 1) * l; r += l / 24) {
+                        if (r * e > 8.5) break;
+                        int i = (int) Math.round((r * c + WakeWaves.BEFORE) * WakeWaves.PER), j = Math.max(1, (int) Math.round(r * e * WakeWaves.PER));
+                        double gs = (high(t, i + 1, j) - high(t, i - 1, j)) * 4, gn = (high(t, i, j + 1) - high(t, i, j - 1)) * 4;
+                        sum += gs * gs + gn * gn;
+                    }
+                    if (sum > best) {
+                        best = sum;
+                        at = a;
+                    }
                 }
-                if (a > 5 && sum > best) {
-                    best = sum;
-                    at = a;
-                }
+                double x = Math.pow(m + 0.5, -2.0 / 3);
+                n++;
+                mean += at;
+                sx += x;
+                sxx += x * x;
+                sxy += x * at;
             }
-            // (this near the thing the highest wave lies some degrees inside Kelvin's line, which it only comes up to far off)
-            check(at - want < 4 && at - want > (f < 0.6 ? -6 : -4), "at %.2f m/s behind %.0f block(s) the highest waves lie %.1f degrees off the middle, theory %.1f", t.u, q[1], at, want);
+            double off = (mean * sxx - sx * sxy) / (n * sxx - sx * sx);
+            check(Math.abs(mean / n - want) < 4.5, "at %.2f m/s behind %.0f block(s) the highest waves lie %.1f degrees off the middle from %.0f wave(s) down on, theory %.1f", t.u, q[1], mean / n, q[2], want);
+            if (f < 0.49) check(Math.abs(off - want) < 2.5, "  and far off they go to %.1f degrees, theory %.1f", off, want);
         }
     }
 

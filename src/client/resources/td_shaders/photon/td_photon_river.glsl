@@ -56,11 +56,12 @@ float td_surf_cover(vec2 scene_xz) {
     return clamp(-td_river_texel(uv).z, 0.0, 1.0);
 }
 
-// Value noise of k cells a block drawn out along the current (samples in a row along it), 0..1 with its contrast restored.
-float td_river_streaks(vec2 at, vec2 dir, int k, uint salt) {
+// Value noise of k cells a block drawn out along the current (samples in a row along it, pace blocks apart), 0..1 with its
+// contrast restored.
+float td_river_streaks(vec2 at, vec2 dir, int k, float pace, uint salt) {
     float sum = 0.0;
     for (int j = -3; j <= 3; j++) {
-        vec2 q = (cameraPositionFract.xz + at + dir * ((k == 2 ? 0.62 : 1.0 / float(k)) * float(j))) * float(k);
+        vec2 q = (cameraPositionFract.xz + at + dir * (pace * float(j))) * float(k);
         vec2 i = floor(q), f = q - i;
         ivec2 c = cameraPositionInt.xz * k + ivec2(i);
         f = f * f * (3.0 - 2.0 * f);
@@ -87,9 +88,17 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
     vec2 grad = wake.grad;
     float a1 = min(0.022 + 0.050 * v + 0.16 * r.white, 0.30) * (1.0 - 0.85 * wake.slack) * (1.0 - 0.35 * wake.near);
     // foam gathers where fast water runs along slow
-    float shear = 0.0;
+    float shear = 0.0, bunch = 0.0, pace = 0.2;
+    vec2 wind = vec2(0.0);
     if (r.white > 0.003 && r.white < 0.30) {
         vec2 across = vec2(-dir.y, dir.x) * 3.0, base = cameraPositionFract.xz + scene_xz - uRiverBox.xy;
+        // (and in other lines, which the river's bed sets: some places hold much of it and most none)
+        float held = 0.5 * (td_foam_patches(scene_xz + dir * 2.5, 2, 91u) + td_foam_patches(scene_xz - dir * 2.5, 2, 91u));
+        float wide = td_foam_patches(scene_xz, 4, 92u);
+        bunch = smoothstep(0.50, 0.80, 0.65 * held + 0.35 * wide);
+        // the current is never straight: its threads wind, and are here longer and there shorter
+        wind = vec2(-dir.y, dir.x) * (1.5 * (td_foam_patches(scene_xz, 2, 93u) - 0.5) + 0.7 * (td_foam_patches(scene_xz, 1, 94u) - 0.5));
+        pace = mix(0.05, 0.20, smoothstep(0.25, 0.75, td_foam_patches(scene_xz, 2, 95u)));
         shear = clamp(abs(length(td_river_texel((base + across) / uRiverBox.z).xy) - length(td_river_texel((base - across) / uRiverBox.z).xy)) / max(speed, 0.5) * 3.0 - 0.2, 0.0, 1.0);
     }
     float near = 1.0 - smoothstep(0.04, 0.22, footprint), mid = 1.0 - smoothstep(0.15, 0.6, footprint);
@@ -143,7 +152,7 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
         if (want > 0.003) {
             // it breaks on the standing waves' upstream faces and is drawn out into streaks below them; where the
             // water falls it is white all over
-            float streak = td_river_streaks(at, dir, 2, salt + 3u), web = smoothstep(0.10, 0.30, r.white);
+            float streak = td_river_streaks(at, dir, 2, 0.62, salt + 3u), web = smoothstep(0.10, 0.30, r.white);
             float shape = 0.12 + 1.15 * streak + 0.75 * clamp(crest, -0.4, 1.0);
             want = clamp(want * mix(shape, 1.25, smoothstep(0.80, 0.97, r.white)), 0.0, 1.0);
             vec2 rl;
@@ -152,9 +161,20 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
             float f = web > 0.0 ? web * td_foam(at, want, footprint, rl, li) : 0.0;
             if (web <= 0.0) { rl = vec2(0.0); li = 1.0; }
             if (web < 1.0) {
-                // (few and long: threads within the broad streaks, most of them where the shear gathers them)
-                float broad = smoothstep(0.80 - 0.35 * shear, 1.0, streak);
-                if (broad > 0.0) f += (1.0 - web) * min(8.0 * r.white, 0.55) * broad * smoothstep(0.86 - 0.25 * shear, 1.0, mix(0.5, td_river_streaks(at, dir, 5, salt + 5u), mid));
+                float lot = max(bunch, shear);
+                if (lot > 0.0) {
+                    float t = 1.02 - 0.42 * lot, fine = mix(0.5, td_river_streaks(at + wind, dir, 5, pace, salt + 5u), mid);
+                    float sum = 0.60 * fine + 0.40 * td_foam_noise(at + wind, 1, salt + 6u).x, thick = smoothstep(t - 0.12, t + 0.16, sum);
+                    if (thick > 0.0 && near > 0.0) {
+                        // close by it is no paint but bubbles: torn at the edges, open inside
+                        vec3 a = td_foam_noise(at + 0.6 * wind, 7, salt + 7u), b = td_foam_noise(at + 0.03 * a.yz, 19, salt + 8u);
+                        float torn = smoothstep(0.62 - 0.55 * thick, 0.92 - 0.55 * thick, 0.55 * a.x + 0.45 * b.x);
+                        rl = near * (0.020 * a.yz + 0.007 * b.yz);
+                        li = 0.80 + 0.40 * mix(0.5, b.x, near);
+                        thick *= mix(1.0, torn, near);
+                    }
+                    f += (1.0 - web) * min(9.0 * r.white, 0.62) * thick * smoothstep(0.0, 0.25, lot);
+                }
             }
             foam += w * f;
             relief += w * rl * f;

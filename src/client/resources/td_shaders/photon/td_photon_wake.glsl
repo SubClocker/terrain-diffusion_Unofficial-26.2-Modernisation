@@ -162,7 +162,8 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
         float plain = max(1.0 - smoothstep(0.0, 0.12, at.w), smoothstep(0.12, 0.5, footprint));
         // (the clock starts anew every 14 minutes)
         plain = max(plain, 1.0 - smoothstep(0.0, 0.3, min(uRiverBox.w, 256.0 - uRiverBox.w)));
-        f = mix(f, vec4(white * mix(0.7, 1.0, white), 1.0, 0.0, 0.0), plain);
+        // (the mean of td_wake_foam)
+        f = mix(f, vec4(min(1.3 * white * white, 0.95), 1.0, 0.0, 0.0), plain);
         white = f.x;
         w.light = f.y;
         w.relief = fade * (dir * f.z + side * f.w);
