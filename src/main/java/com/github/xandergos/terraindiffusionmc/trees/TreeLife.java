@@ -467,11 +467,15 @@ public final class TreeLife {
         BlockPos p = new BlockPos(x, y, z);
         BlockState here = level.getBlockState(p), soil = level.getBlockState(p.below());
         if (!soil.is(BlockTags.SUPPORTS_VEGETATION) || soil.is(Blocks.FARMLAND) || !here.isAir() && !(here.canBeReplaced() && here.getFluidState().isEmpty())) return;
-        boolean[] crowded = {false};
-        TreeRecord probe = new TreeRecord();
-        near(level, p, probe, (o, f, dx, dy, dz) -> crowded[0] |= dx * dx + dz * dz < Math.max(9f, 0.12f * o.height * o.height));
-        if (crowded[0] || !wild(level, p)) return;
+        if (crowded(level, p) || !wild(level, p)) return;
         plant(level, p, t.species, form, false, t.fit);
+    }
+
+    /** Whether trees stand so close that a seed would not come up. */
+    static boolean crowded(ServerLevel level, BlockPos p) {
+        boolean[] crowded = {false};
+        near(level, p, new TreeRecord(), (o, f, dx, dy, dz) -> crowded[0] |= dx * dx + dz * dz < Math.max(9f, 0.12f * o.height * o.height));
+        return crowded[0];
     }
 
     /** Whether nothing round a place was made by somebody. */
@@ -539,7 +543,7 @@ public final class TreeLife {
 
     /** A seedling in a world with the usual block trees becomes one of them. */
     private static boolean classic(ServerLevel level, BlockPos foot, TreeRecord t, BlockState at, RandomSource random, long now) {
-        FloraCatalogue.Species s = FloraCatalogue.get().byId(t.species);
+        FloraCatalogue.Species s = FloraCatalogue.get().byId(TreeSeeds.classicOf(t.species));
         if (s == null) return false;
         level.setBlock(foot, at.getFluidState().createLegacyBlock(), Block.UPDATE_INVISIBLE);
         if (FloraFeature.placeClassic(level, s, foot, random)) return false;
@@ -576,8 +580,21 @@ public final class TreeLife {
         return true;
     }
 
+    /** The form a seed of a species takes at a place: a low one where cold or drought holds it down, now and then a big old one. */
+    static TreeForm formFor(FloraCatalogue.Species s, FloraFeature.Fit fit, RandomSource random) {
+        if (s == null) return null;
+        boolean poor = fit.value() < 0.35f;
+        FloraCatalogue.Form[] some = poor && fit.low() && s.cold.length > 0 ? s.cold : poor && s.small.length > 0 ? s.small
+                : !poor && s.old.length > 0 && random.nextFloat() < 0.15f ? s.old : s.mature.length > 0 ? s.mature : s.small;
+        for (int i = 0; i < 8 && some.length > 0; i++) {
+            TreeForm f = FloraFeature.living(some[random.nextInt(some.length)]);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
     /** The living form of a species with these leaves: an old one for {@code big}, else a common one; null if it has none. */
-    private static TreeForm formOf(FloraCatalogue.Species s, String leaves, boolean big) {
+    static TreeForm formOf(FloraCatalogue.Species s, String leaves, boolean big) {
         FloraCatalogue.Form[][] order = big ? new FloraCatalogue.Form[][]{s.old, s.mature} : new FloraCatalogue.Form[][]{s.mature, s.old, s.small};
         for (FloraCatalogue.Form[] fs : order) {
             for (FloraCatalogue.Form f : fs) {

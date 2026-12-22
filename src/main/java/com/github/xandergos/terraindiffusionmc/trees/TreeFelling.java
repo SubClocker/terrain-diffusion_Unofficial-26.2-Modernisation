@@ -98,7 +98,10 @@ public final class TreeFelling {
         List<ItemStack> items = new ArrayList<>();
         if (drops) {
             logs(volume, level.getRandom(), items);
-            foliage(level, leaves, player, items);
+            TreeSeeds.fromTree(tree, () -> foliage(level, leaves, player, items));
+            int crowns = 0;
+            for (var m : List.of(cut, up)) for (BlockState s : m.values()) if (s.getBlock() instanceof CrownBlock) crowns++;
+            TreeSeeds.fromCrowns(level, tree, crowns, items);
         }
 
         quietly(() -> {

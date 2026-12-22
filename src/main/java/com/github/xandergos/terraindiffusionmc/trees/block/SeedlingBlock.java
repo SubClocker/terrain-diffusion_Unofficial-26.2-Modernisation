@@ -1,6 +1,10 @@
 package com.github.xandergos.terraindiffusionmc.trees.block;
 
+import com.github.xandergos.terraindiffusionmc.trees.LivingTrees;
+import com.github.xandergos.terraindiffusionmc.trees.SeedItem;
 import com.github.xandergos.terraindiffusionmc.trees.TreeLife;
+import com.github.xandergos.terraindiffusionmc.trees.TreeRecord;
+import com.github.xandergos.terraindiffusionmc.trees.TreeSeeds;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
@@ -8,6 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -97,6 +102,27 @@ public final class SeedlingBlock extends VegetationBlock implements Bonemealable
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return SHAPE;
+    }
+
+    /** A seedling dug up is its seed again. */
+    @Override
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, net.minecraft.world.entity.player.Player player) {
+        if (level instanceof ServerLevel server) {
+            ItemStack seed = seed(server, pos);
+            if (!seed.isEmpty() && !player.preventsBlockDrops()) popResource(server, pos, seed);
+        }
+        return super.playerWillDestroy(level, pos, state, player);
+    }
+
+    @Override
+    protected ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state, boolean data) {
+        return level instanceof ServerLevel server ? seed(server, pos) : ItemStack.EMPTY;
+    }
+
+    private static ItemStack seed(ServerLevel level, BlockPos pos) {
+        TreeRecord t = LivingTrees.at(level, pos);
+        SeedItem i = t == null ? null : TreeSeeds.of(t.species);
+        return i == null ? ItemStack.EMPTY : new ItemStack(i);
     }
 
     @Override

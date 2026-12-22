@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/nipa",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -9553376
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -7448016
+      }
+    ]
+  }
+}

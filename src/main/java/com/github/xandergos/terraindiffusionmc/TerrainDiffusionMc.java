@@ -81,6 +81,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         registerFeature("erratics", new com.github.xandergos.terraindiffusionmc.worldgen.ErraticsFeature());
         com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks.register();
         com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks.register();
+        com.github.xandergos.terraindiffusionmc.trees.TreeSeeds.register();
         com.github.xandergos.terraindiffusionmc.trees.FallingTree.register();
         com.github.xandergos.terraindiffusionmc.trees.LivingTrees.register();
         // settlements (in place of vanilla villages): drawn at the surface-structures step in every biome of the mod
