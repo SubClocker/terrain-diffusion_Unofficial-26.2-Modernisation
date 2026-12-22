@@ -457,16 +457,16 @@ The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying;
 
 | Climate | Stations | Days with snow, measured / mod | Deepest snow | Last day with snow |
 |---|---|---|---|---|
-| Tundra | 17 | 245 / 244 | 56 / 71 cm | 21 / 19 Jun |
-| Subarctic | 28 | 179 / 184 | 81 / 81 cm | 6 / 5 May |
-| Continental | 26 | 125 / 144 | 75 / 85 cm | 19 / 15 Apr |
-| Maritime, mild winters | 12 | 71 / 93 | 69 / 83 cm | 29 / 23 Mar |
-| Winters near 0 °C | 9 | 30 / 56 | 23 / 64 cm | 9 / 12 Mar |
-| Mild lowland | 17 | 2 / 5 | 4 / 8 cm | |
-| Cold steppe | 1 | 14 / 4 | 11 / 7 cm | |
-| High mountains | 13 | 187 / 152 | 165 / 112 cm | 22 May / 21 Apr |
+| Tundra | 17 | 245 / 233 | 56 / 57 cm | 21 / 18 Jun |
+| Subarctic | 28 | 179 / 180 | 81 / 79 cm | 6 / 4 May |
+| Continental | 26 | 125 / 132 | 75 / 78 cm | 19 / 14 Apr |
+| Maritime, mild winters | 12 | 71 / 77 | 69 / 71 cm | 29 / 23 Mar |
+| Winters near 0 °C | 9 | 30 / 48 | 23 / 56 cm | 9 / 14 Mar |
+| Mild lowland | 17 | 2 / 6 | 4 / 10 cm | |
+| Cold steppe | 1 | 14 / 2 | 11 / 5 cm | |
+| High mountains | 13 | 187 / 141 | 165 / 136 cm | 22 May / 20 Apr |
 
-The differences come mostly from the mod's weather, not from the snowpack. High mountains fall short because the weather gives them too much of their rain in summer and autumn; mild winters get too much snow because more of their rain falls in frost than it should. Run with the stations' own daily weather, the same snowpack gives high mountains 158 days and 182 cm, and winters near 0 °C 31 days and 23 cm. Single stations differ from the model by 26 days and 31 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations, with their own daily weather.
+The differences come mostly from the mod's weather, not from the snowpack. High mountains fall short because the weather gives them too much of their rain in summer and autumn; mild winters get too much snow because more of their rain falls in frost than it should. Run with the stations' own daily weather, the same snowpack gives high mountains 158 days and 182 cm, and winters near 0 °C 31 days and 23 cm. Single stations differ from the model by 25 days and 30 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations, with their own daily weather.
 
 ## Wind-driven rain, snow and leaves
 
