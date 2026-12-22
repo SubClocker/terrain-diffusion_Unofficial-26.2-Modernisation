@@ -110,13 +110,17 @@ Each point goes through these steps in order. The first one that applies decides
 
 | Biome | Sea temperature (T) |
 |---|---|
-| Ice Shelf | below −12 °C, and less than 700 m deep |
-| Pack Ice | below −4 °C |
-| Polar Sea | −4 to 3 °C |
-| Cold Sea | 3 to 11 °C |
+| Ice Shelf | below −8 °C, less than 1200 m deep and within reach of an ice sheet that meets the sea (older worlds: below −12 °C and less than 700 m deep) |
+| Pack Ice | below −4 °C (only in older worlds; seas are open water in new ones) |
+| Polar Sea | freezes over in winter (see below) |
+| Cold Sea | below 11 °C, open all winter |
 | Temperate Sea | 11 to 20 °C |
 | Coral Reef | 22 °C or more, less than 70 m deep, where the patch noise allows |
 | Tropical Sea | 20 °C or more (where no reef forms) |
+
+**Which sea freezes.** The edge of the winter ice follows the cold season as well as the yearly mean: the Sea of Okhotsk and the Gulf of Bothnia freeze at a yearly mean of 3-5 °C, while the Southern Ocean stays open at 1 °C. A sea counts as frozen in winter where the mean of the yearly mean and the coldest month of the air over it is below −2.25 °C. On the real Earth (ERA5, 1990-2019) that gives 35.7 million km², against the 36.5 million that carry ice (15 % cover or more) at some time of the year, and 93 % of the two areas together is common to both. The rule before, a yearly mean below 3 °C, gave 51.7 million and 67 %. In endless worlds the terrain model gives the seas a land climate's seasons, so there the yearly mean alone decides, below −1 °C (33.5 million km² and 89 % on the real Earth).
+
+**Polynyas** are open water inside the winter ice, where the wind carries the new ice away as fast as it forms. They lie only where the winter wind leaves a coast or the front of an ice shelf, up to 30 km out, and less often with distance. The winter wind is the belt's (westerlies, polar easterlies beyond about 64°; in endless worlds from the west) together with the cold air that drains off frozen land and ice sheets. They cover 0.9-1.0 % of the winter ice on the two planets checked. On Earth it is about 1 % of the largest extent around Antarctica ([Nihashi et al. 2017](https://eprints.lib.hokudai.ac.jp/repo/huscap/all/67787/Nihashi_etal.pdf)) and 227,000 km² in the Arctic ([Preusser et al. 2016](https://tc.copernicus.org/articles/10/3021/2016/)). Before, 26 % of every polar sea was a polynya, whatever its depth and however far from land.
 
 ### Step 2: perennial ice
 

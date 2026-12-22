@@ -886,6 +886,12 @@ public final class BiomeClassifier {
     }
 
     private static boolean prov(Pixel x, Province a) {
+    /** A polynya, open water in the winter ice, only where the winter wind leaves a coast or an ice shelf. */
+    private static float polynyaBias(Pixel x) {
+        float lee = PolynyaField.leeKm(x.mx, x.mz);
+        return lee >= 30f ? Float.NEGATIVE_INFINITY : 0.25f - 0.02f * lee;   // common at the shore, rare 20 km out
+    }
+
         return x.province == a;
     }
 
@@ -1017,7 +1023,7 @@ public final class BiomeClassifier {
             case TROPICAL_SEA -> x.elev > -45f ? 0.25f * r(x.elev, -40, -10) : NO;                            // seagrass: shallows
             case TEMPERATE_SEA -> x.elev > -60f ? 0.2f * r(x.elev, -50, -15) - 0.05f : NO;                    // kelp: rocky shallows
             case COLD_SEA -> 0.35f * inv(x.t, 4, 9) - 0.2f;                                                   // icebergs: coldest
-            case POLAR_SEA -> 0.15f * r(x.elev, -200, -20) - 0.1f;                                            // polynya: shelf waters
+            case POLAR_SEA -> polynyaBias(x);
             case SANDY_BEACH -> NO;                                                                           // dunes: see coast()
             case SHINGLE_BEACH -> prov(x, Province.VOLCANIC) || x.volcanic > 0.3f ? 0.5f : -0.25f;            // black sand: volcanic
             case SEA_CLIFFS -> prov(x, Province.LIMESTONE) ? 0.4f : -0.15f;                                   // chalk
@@ -1061,7 +1067,7 @@ public final class BiomeClassifier {
         if (SeaIceRules.openSeas()) return SeaIceRules.sea(x);   // open seas (WorldSeaIce)
         if (x.t < -12f && x.elev > -700f) return ICE_SHELF;
         if (x.t < -4f) return PACK_ICE;
-        if (x.t < 3f) return POLAR_SEA;
+        if (SeaIceRules.winterIce(x.t, x.tMin)) return POLAR_SEA;
         if (x.t < 11f) return COLD_SEA;
         if (x.t < 20f) return TEMPERATE_SEA;
         if (x.elev > -70f && x.t >= 22f && x.patch + 0.4f * x.detail > -0.05f) return CORAL_REEF;
