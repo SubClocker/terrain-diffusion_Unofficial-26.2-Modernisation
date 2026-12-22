@@ -29,7 +29,12 @@ final class Homestead {
         }
 
         int deep() {
-            return COURT + BuildingType.FARMHOUSE.depth(variant) + 4;
+            return COURT + BuildingType.FARMHOUSE.depth(variant) + 4 + back();
+        }
+
+        /** Most farms have a second yard behind the house, for carts and stores. */
+        int back() {
+            return (seed >>> 40 & 7) < 5 ? 10 : 0;
         }
 
         /** Column {@code u} along the front, {@code v} back from it. */
@@ -93,6 +98,20 @@ final class Homestead {
         Direction side = m ? s.front.getClockWise() : s.front.getCounterClockWise();
         Plot barn = plot(BuildingType.BARN, 0, side, s, 2 + hw + 3, 2, BuildingType.BARN.depth(0), BuildingType.BARN.width(0), shift);
         if (!level(house, t, Integer.MIN_VALUE) || !level(barn, t, house.gy)) return NONE;
+        List<Plot> all = new ArrayList<>(List.of(house, barn));
+        if (s.back() > 0) {
+            // carts behind the house, and by the back wall what the country has: doves, roots under earth, or a shed
+            Plot carts = plot(BuildingType.CART_SHED, 0, s.front, s, 2, D - 2 - BuildingType.CART_SHED.depth(0), BuildingType.CART_SHED.width(0), BuildingType.CART_SHED.depth(0), shift);
+            BuildingType k = switch (pal.tradition()) {
+                case BOREAL, STEPPE, NORTH_COAST -> BuildingType.ROOT_CELLAR;
+                case INLAND, COAST, DESERT, HIGHLAND -> (s.seed >>> 44 & 3) != 0 ? BuildingType.DOVECOTE : BuildingType.SHED;
+                default -> BuildingType.SHED;
+            };
+            Plot store = plot(k, 0, s.front, s, W - 3 - k.width(0), D - 2 - k.depth(0), k.width(0), k.depth(0), shift);
+            if (level(carts, t, house.gy)) all.add(carts);
+            if (level(store, t, house.gy)) all.add(store);
+        }
+        Plot[] houses = all.toArray(new Plot[0]);
         Homestead h = new Homestead();
         h.x0 = lx - 2;
         h.z0 = lz - 2;
@@ -100,7 +119,7 @@ final class Homestead {
         h.d = hz - lz + 5;
         h.takes = new boolean[h.w * h.d];
         Layout l = new Layout(t);
-        for (Plot q : new Plot[]{house, barn}) {
+        for (Plot q : houses) {
             for (int b = 0; b < q.d; b++) for (int a = 0; a < q.w; a++) l.claim(q.wx(a, b), q.wz(a, b), Layout.PLOT, 2 * q.gy, 1);
             BuildingSite b = q.site(t, pal, 5);
             h.sites.add(b);
@@ -113,7 +132,7 @@ final class Homestead {
                 int x = s.wx(u, v) + shift, z = s.wz(u, v);
                 h.keep(x, z, 2);
                 if (l.at(x, z) == Layout.PLOT) continue;
-                int y = height(t, x, z, house, barn);
+                int y = height(t, x, z, houses);
                 long q = SettlementIndex.mix(s.seed, x, z);
                 boolean rim = u == 0 || v == 0 || u == W - 1 || v == D - 1, way = Math.abs(u - gate) <= 1;
                 if (rim) {
@@ -133,8 +152,10 @@ final class Homestead {
                     continue;
                 }
                 // worn bare before the doors and from the gate, green in the corners
-                double worn = v < COURT ? 1.1 - Math.min(Math.abs(u - gate), Math.abs(v - 6) * 1.2) / 9.0 : 0.15;
-                boolean garden = u > 2 + hw + 2 && v > 14 && v < D - 2 && u < W - 2;
+                int lane = 2 + hw + 1;   // between house and barn to the yard behind
+                double worn = v < COURT ? 1.1 - Math.min(Math.abs(u - gate), Math.abs(v - 6) * 1.2) / 9.0
+                        : s.back() > 0 && (Math.abs(u - lane) < 2 || v > D - 13 && v < D - 7) ? 0.95 - Math.max(0, Math.abs(u - lane) - 5) / 14.0 : 0.15;
+                boolean garden = u > 2 + hw + 2 && v > 14 && v < D - 2 - s.back() && u < W - 2;
                 l.claim(x, z, garden ? Layout.GARDEN : Layout.YARD, 2 * y, 1);
                 if (garden) {
                     boolean path = u == 2 + hw + 3 || v == 15 || (v - 15) % 4 == 0;

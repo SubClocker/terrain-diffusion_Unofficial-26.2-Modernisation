@@ -168,7 +168,10 @@ public final class SettlementPlanner {
             grow(n, size, tr);
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
+            closeGaps();
             l.smooth(24);
+            gatehouse(n);
+            strips();
             kerbs();
             bridgeheads();
             Earthworks.run(l, pal, s.seed(), true, true);
@@ -186,6 +189,12 @@ public final class SettlementPlanner {
             q.wealth = rich < 0.3 ? 0 : rich > 0.78 ? 2 : 1;
             // a house or two in every place is let go, at the edge rather than in the middle
             q.repair = q.wealth == 2 ? v < 0.35 ? 3 : 2 : v < (q.wealth == 0 ? 0.3 : 0.12) ? (v < 0.05 * here && !q.type.counts() ? 0 : 1) : 2;
+            // storeys as the land is worth them: by the size the place had when the house came, so that it keeps them
+            int then = Math.max(founded(), q.age);
+            if (!q.type.dwelling() || !q.type.joinable || then < 40) return;
+            double near = Math.max(0, 1 - q.out / Math.max(24, heart(then) + 12));
+            double want = (q.rank <= 0 ? 1.7 : 1.4) + (then >= 60 ? 1.9 : 1.1) * near + 0.25 * (wealth - 0.5) + 0.9 * (SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 3)) - 0.5) + (q.type == BuildingType.TENEMENT ? 1 : 0);
+            q.floors = (int) Math.max(1, Math.min(then >= 90 && wealth > 0.6 ? 5 : then >= 60 ? 4 : 3, Math.round(want)));
         }
 
         SettlementPlan finish(int n) {

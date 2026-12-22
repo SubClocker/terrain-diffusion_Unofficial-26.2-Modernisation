@@ -4,7 +4,9 @@ import com.github.xandergos.terraindiffusionmc.village.Way.Front;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -37,6 +39,8 @@ abstract class PlanRenewal extends PlanGrowth {
             case TOWER_HOUSE, COURTYARD_HOUSE -> 2.4 + 0.3 * q.variant;
             case HOUSE_TALL -> 3.1;
             case SHOP_HOUSE, BAKEHOUSE -> 3;
+            case CORNER_HOUSE -> 3.4;
+            case TENEMENT -> 3.6;
             default -> 99;
         };
         if (q.kept || q.water != 0) return 99;
@@ -133,6 +137,96 @@ abstract class PlanRenewal extends PlanGrowth {
         return false;
     }
 
+    /** Corners looked at in vain. */
+    private final Map<Long, Integer> refused = new HashMap<>();
+
+    /**
+     * A house for a corner, with a front on either street. The corners of a town are its best plots, those nearest to the
+     * middle are taken first; a village has one or two such houses where its roads meet. What stood there and is worth less
+     * is pulled down for it.
+     */
+    @Override
+    boolean corner(int k) {
+        double heart = heart(k);
+        int have = 0;
+        for (Plot q : plots) if (!q.gone && q.type == BuildingType.CORNER_HOUSE) have++;
+        if (k < 12 || !BuildingType.CORNER_HOUSE.joinable || heart == 0 && have >= (closed ? k / 14 : k / 30)) return false;
+        record Nook(double score, Way w, int side, int step, int i) {
+        }
+        List<Nook> all = new ArrayList<>();
+        for (List<Way> ws : List.of(lines, ways))
+            for (Way w : ws) {
+                if (w.rank > (heart > 0 ? 1 : 0)) continue;
+                for (int side = -1; side <= 1; side += 2) {
+                    if (w.only != 0 && w.only != side) continue;
+                    boolean[] m = new boolean[w.r.n];
+                    for (int i = 0; i < m.length; i++) m[i] = mouthAt(w, i, side);
+                    for (int i = 3; i < m.length - 3; i++) {
+                        if (m[i] || w.r.spanAt(i) != null || w.rank == -2 && !standing(w, i)) continue;
+                        for (int step = -1; step <= 1; step += 2) {
+                            if (!m[i - step]) continue;
+                            double go = way(w.r.x[i], w.r.z[i]);
+                            if (heart > 0 ? go > heart : go > 0.4 * span(Math.max(8, k))) continue;
+                            if (refused.getOrDefault(key(w, side, step, i), 0) > 1) continue;
+                            int at = Math.max(0, Math.min(w.r.n - 1, i + 6 * step));
+                            double h = w.r.heading(at) + side * Math.PI / 2, off = w.r.halfAt(at) + 5;
+                            Plot there = plotAt((int) Math.floor(w.r.x[at] + Math.cos(h) * off), (int) Math.floor(w.r.z[at] + Math.sin(h) * off));
+                            if (there != null && (there.type == BuildingType.CORNER_HOUSE || worth(there) > 3.2 || l.now - there.age < 6)) continue;
+                            all.add(new Nook(go + 10 * rand() + (there == null ? 0 : 8) + (w.rank > 0 ? 6 : 0), w, side, step, i));
+                        }
+                    }
+                }
+            }
+        all.sort(Comparator.comparingDouble(o -> o.score));
+        for (int q = 0; q < Math.min(6, all.size()); q++) {
+            Nook o = all.get(q);
+            int had = plots.size();
+            if (nook(o.w, o.side, o.step, o.i)) {
+                note("corner house", List.of(), had);
+                return true;
+            }
+            // one or two small houses give way
+            List<Plot> old = new ArrayList<>();
+            for (int e = 2; e < 14; e += 3) {
+                int at = Math.max(0, Math.min(o.w.r.n - 1, o.i + e * o.step));
+                double h = o.w.r.heading(at) + o.side * Math.PI / 2;
+                for (double off = o.w.r.halfAt(at) + 3; off < o.w.r.halfAt(at) + 12; off += 4) {
+                    Plot b = plotAt((int) Math.floor(o.w.r.x[at] + Math.cos(h) * off), (int) Math.floor(o.w.r.z[at] + Math.sin(h) * off));
+                    if (b != null && !old.contains(b)) old.add(b);
+                }
+            }
+            boolean may = !old.isEmpty() && old.size() < 3;
+            for (Plot b : old) may &= b.front != null && worth(b) < 3.2 && l.now - b.age >= 6;
+            if (may) {
+                List<Razed> z = new ArrayList<>();
+                for (Plot b : old) z.add(raze(b));
+                if (nook(o.w, o.side, o.step, o.i)) {
+                    note("corner house", old, had);
+                    return true;
+                }
+                for (int e = z.size() - 1; e >= 0; e--) z.get(e).back();
+            }
+            refused.merge(key(o.w, o.side, o.step, o.i), 1, Integer::sum);
+        }
+        return false;
+    }
+
+    private long key(Way w, int side, int step, int i) {
+        return ((long) (w.rank < 0 ? 30000 + lines.indexOf(w) : w.owner) << 20 | i << 2 | (side > 0 ? 2 : 0) | (step > 0 ? 1 : 0));
+    }
+
+    /** The house at the corner itself, or as near to it as the streets let it come. */
+    private boolean nook(Way w, int side, int step, int i) {
+        int v = rand() < 0.45 ? 1 : rand() < 0.4 ? 2 : 0;
+        for (int size : v == 0 ? new int[]{0} : new int[]{v, 0})
+            for (int e = 0; e < 7; e++) {
+                int at = i + step * e;
+                if (at < 2 || at > w.r.n - 3) break;
+                if (plot(new Cursor(w, side, step, at, null), BuildingType.CORNER_HOUSE, size, 0, 0)) return true;
+            }
+        return false;
+    }
+
     @Override
     boolean makeRoom(BuildingType b, int k) {
         if (b.farm() || b.siting == BuildingType.Siting.EDGE || b.siting == BuildingType.Siting.EDGE_WOODLAND || b.siting == BuildingType.Siting.HIGH_EDGE || b == BuildingType.BOAT_SHED || b == BuildingType.WATERMILL || b == BuildingType.WASH_HOUSE || b == BuildingType.TANNERY) return false;
@@ -171,8 +265,8 @@ abstract class PlanRenewal extends PlanGrowth {
     // ================================================================================================ pulling down
 
     /** What stood on some columns, to put it back. */
-    private final class Razed {
-        private record Col(int i, byte kind, short lv, short owner, short age, byte stair, short parcel, BlockState top, BlockState half, BlockState fill) {
+    final class Razed {
+        private record Col(int i, byte kind, short lv, short owner, short age, byte stair, boolean pass, short parcel, BlockState top, BlockState half, BlockState fill) {
         }
 
         final Plot q;
@@ -185,7 +279,7 @@ abstract class PlanRenewal extends PlanGrowth {
         }
 
         void take(int i) {
-            cols.add(new Col(i, l.kind[i], l.lv[i], l.owner[i], l.age[i], l.stair[i], parcel[i], l.top[i], l.half[i], l.fill[i]));
+            cols.add(new Col(i, l.kind[i], l.lv[i], l.owner[i], l.age[i], l.stair[i], l.pass[i], parcel[i], l.top[i], l.half[i], l.fill[i]));
             l.clear(i);
             parcel[i] = 0;
         }
@@ -197,6 +291,7 @@ abstract class PlanRenewal extends PlanGrowth {
                 l.owner[c.i] = c.owner;
                 l.age[c.i] = c.age;
                 l.stair[c.i] = c.stair;
+                l.pass[c.i] = c.pass;
                 l.top[c.i] = c.top;
                 l.half[c.i] = c.half;
                 l.fill[c.i] = c.fill;
@@ -205,11 +300,12 @@ abstract class PlanRenewal extends PlanGrowth {
             boolean was = q.gone;
             q.become(as);
             if (was && q.front != null) q.way.fronts.add(q.front);
+            if (was && q.front2 != null) q.way2.fronts.add(q.front2);
         }
     }
 
     /** Pulls a building down: its ground, yard and garden are free again. */
-    private Razed raze(Plot q) {
+    Razed raze(Plot q) {
         Razed z = new Razed(q);
         int id = plots.indexOf(q), m = 26;
         for (int[] c : q.court) if (l.at(c[0], c[1]) == Layout.KERB || l.at(c[0], c[1]) == Layout.YARD) z.take(t.i(c[0], c[1]));
@@ -221,6 +317,9 @@ abstract class PlanRenewal extends PlanGrowth {
             }
         q.gone = true;
         q.way.fronts.remove(q.front);
+        if (q.front2 != null) q.way2.fronts.remove(q.front2);
+        // a way that found no place before may find one now
+        for (Way w : ways) if (!w.joined && Math.hypot(w.r.x[w.r.n - 1] - q.midX(), w.r.z[w.r.n - 1] - q.midZ()) < 60) w.tries = 0;
         return z;
     }
 
