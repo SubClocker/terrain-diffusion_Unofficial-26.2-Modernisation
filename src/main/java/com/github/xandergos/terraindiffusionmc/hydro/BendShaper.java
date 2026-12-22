@@ -20,7 +20,7 @@ import java.util.List;
  * <p>So wherever the centre line turns on a radius under {@link #RC} widths (measured over a width
  * of channel), it is relaxed by curve shortening held to those stretches: each point is drawn
  * towards the middle of the points half a width up- and downstream until no stretch is
- * tighter. Loops whose limbs come within {@link #NECK_W} widths of each other are cut off at the
+ * tighter, and led out of the corridors in their own direction. Loops whose limbs come within {@link #NECK_W} widths of each other are cut off at the
  * neck (as {@link MeanderModel} and meanderpy do). The corridors at the cell's edges, both ends of a
  * reach and every course that is wide enough in its bends stay where they are. Water level, width,
  * depth, discharge and the rest follow each point's place along the old course, so levels still only fall
@@ -54,7 +54,7 @@ final class BendShaper {
         Line[] lines = new Line[m];
         for (int k = 0; k < m; k++) {
             if (old[k].kind == RiverRouter.OXBOW || old[k].n < 4) continue;
-            lines[k] = relax(old[k]);
+            lines[k] = relax(old[k], ci, cj);
             if (lines[k] != null) made++;
         }
         if (made == 0) return 0;
@@ -173,7 +173,7 @@ final class BendShaper {
     }
 
     /** The course with its tight bends opened out, or null where it has none. */
-    private static Line relax(RiverRouter.Reach r) {
+    private static Line relax(RiverRouter.Reach r, int ci, int cj) {
         int n0 = r.n;
         float wmax = 0f, wsum = 0f, total = r.along[n0 - 1];
         for (int k = 0; k < n0; k++) {
@@ -200,6 +200,7 @@ final class BendShaper {
         float[] g = new float[n];
         if (tight(x, y, w, fix, n, ds, g, 1.02f) == 0) return null;
         float[] nx = new float[n], ny = new float[n];
+        leave(x, y, w, fix, n, ds, ci, cj);
         for (int round = 0; round < ROUNDS; round++) {
             if (round % 40 == 39) {
                 // cut off at the neck, and the spacing made even again
@@ -249,6 +250,7 @@ final class BendShaper {
                 x[k] = nx[k];
                 y[k] = ny[k];
             }
+            leave(x, y, w, fix, n, ds, ci, cj);
         }
         Line l = new Line();
         l.x = x;
@@ -256,6 +258,65 @@ final class BendShaper {
         l.u = u;
         l.n = n;
         return l;
+    }
+
+    /**
+     * Holds the course to its corridors' direction where it leaves them. A line that turns on a radius of at least R
+     * never enters either circle of radius R that touches its straight start there, so points that
+     * lie in one are moved out along its rim. (Drawing points together alone cannot straighten a corner
+     * at a point that is held: the shortest way out of the corridor turns on the spot. With the circles
+     * in its way it is the arc and the straight line of Dubins 1957.)
+     */
+    private static void leave(float[] x, float[] y, float[] w, boolean[] fix, int n, float ds, int ci, int cj) {
+        for (int k = 1; k < n - 1; k++) {
+            if (!fix[k]) continue;
+            if (!fix[k + 1] && fix[k - 1]) leave(x, y, w, fix, n, ds, ci, cj, k, 1);
+            if (!fix[k - 1] && fix[k + 1]) leave(x, y, w, fix, n, ds, ci, cj, k, -1);
+        }
+    }
+
+    private static void leave(float[] x, float[] y, float[] w, boolean[] fix, int n, float ds, int ci, int cj, int k, int way) {
+        float ease = Math.max(0f, Math.min(1f, (w[k] - 0.5f * MIN_W) / (0.5f * MIN_W))), rad = 1.04f * RC * w[k] * ease;
+        if (rad <= 2f * ds) return;
+        float dx = x[k] - x[k - way], dy = y[k] - y[k - way], l = (float) Math.hypot(dx, dy);
+        if (l < 1e-3f) return;
+        dx /= l;
+        dy /= l;
+        for (int side = -1; side <= 1; side += 2) {
+            // from the circle's centre to the corridor's end
+            float ox = side * rad * dy, oy = -side * rad * dx, cx = x[k] - ox, cy = y[k] - oy;
+            int last = 0;
+            float len = 0f, in = rad * 0.999f;
+            for (int o = 1; ; o++) {
+                int a = k + way * o;
+                if (a <= 0 || a >= n - 1 || fix[a] || len > 2f * (float) Math.PI * rad) break;
+                len += (float) Math.hypot(x[a] - x[a - way], y[a] - y[a - way]);
+                float ex = x[a] - cx, ey = y[a] - cy;
+                if (ex * ex + ey * ey < in * in) last = o;
+            }
+            if (last == 0) continue;
+            int out = k + way * (last + 1);
+            if (out <= 0 || out >= n - 1 || fix[out]) continue;
+            float ex = x[out] - cx, ey = y[out] - cy;
+            float turn = side * (float) Math.atan2(ox * ey - oy * ex, ox * ex + oy * ey);
+            if (turn < 0f) turn += 2f * (float) Math.PI;
+            if (turn > 1.2f * (float) Math.PI) continue;
+            // (not over the cell's edge)
+            float cell = HydroNetwork.CELL * RES, m = 0.6f * w[k];
+            boolean room = true;
+            for (int o = 1; o <= 8 && room; o++) {
+                float t = side * turn * o / 8f, c = (float) Math.cos(t), s = (float) Math.sin(t);
+                float px = cx + ox * c - oy * s - ci * cell, py = cy + ox * s + oy * c - cj * cell;
+                room = px > m && py > m && px < cell - m && py < cell - m;
+            }
+            if (!room) continue;
+            for (int o = 1; o <= last; o++) {
+                float t = side * turn * o / (last + 1), c = (float) Math.cos(t), s = (float) Math.sin(t);
+                int a = k + way * o;
+                x[a] = cx + ox * c - oy * s;
+                y[a] = cy + ox * s + oy * c;
+            }
+        }
     }
 
     private static float worst(float[] s, int n) {
