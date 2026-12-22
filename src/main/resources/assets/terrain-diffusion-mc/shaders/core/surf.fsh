@@ -48,19 +48,30 @@ float under(float rank, float d) {
 
 /*
     The foam of a mean cover at a place. Fresh it is a dense, finely holed sheet; as it ages the holes grow into an open
-    net and the net into threads; on the sand and in a current it is drawn out along the way the water runs (sheet: the
-    place along the shore and up the sand).
+    net and the net into threads; on a wave's face the water that is drawn up it combs them (drawn; sheet: the place
+    along the shore and over the wave).
 */
 float foam_at(vec2 q, vec2 sheet, float cover, float fresh, float drawn) {
     if (cover < 0.01) return 0.0;
-    // thicker here, thinner there
-    float d = cover * (0.45 + 0.75 * noise(q * 0.25) + 0.35 * noise(q * 0.5 + 40.0));
-    d *= mix(1.0, 0.2 + 1.1 * smoothstep(0.2, 0.8, noise(sheet * vec2(0.23, 0.13))), drawn);
+    // thicker here, thinner there; old foam lies in some places and is gone from others
+    float much = 0.65 * noise(q * 0.25) + 0.35 * noise(q * 0.5 + 40.0);
+    float d = cover * mix(0.15 + 1.7 * smoothstep(0.15, 0.85, much), 0.45 + 1.1 * much, fresh);
     d = clamp(mix(d, 1.0, smoothstep(0.82, 1.0, cover)), 0.0, 1.0);
     vec4 p = pattern(q);
     grain = p.b;
     float old = drawn > 0.0 ? mix(p.a, pattern(sheet).g, drawn) : p.a;
     return under(mix(old, p.r, fresh), d);
+}
+
+// Foam on the sand: soft broken patches that go up and back with the water (sheet), full of holes, thinning to a veil.
+float sand_foam(vec2 sheet, float cover) {
+    if (cover < 0.01) return 0.0;
+    vec2 q = floor(sheet * 16.0) / 16.0;
+    float much = 0.55 * noise(q * vec2(0.75, 0.40) + 9.0) + 0.45 * noise(q * vec2(2.1, 1.0) + 60.0);
+    vec4 p = pattern(sheet);
+    grain = p.b;
+    float d = clamp(cover * 2.4 * smoothstep(0.30, 0.80, much + 0.35 * smoothstep(0.35, 0.8, cover)), 0.0, 1.0);
+    return smoothstep(0.02, 0.55, d) * mix(0.18, 1.0, under(0.7 * p.r + 0.3 * p.b, 0.30 + 0.65 * d));
 }
 
 /*
@@ -104,10 +115,15 @@ void main() {
     vec4 color;
     if (surf.a > 0.85) {
         // spray: drops in the game's pixels, thick in the puff's middle and in clumps
-        float seed = floor(surf.g * 255.0), cells = clamp(surf.b * 64.0, 6.0, 40.0), dense = surf.r * (1.0 - smoothstep(0.1, 1.0, dot(across, across)));
-        dense *= smoothstep(0.25, 0.75, noise(across * 3.0 + 40.0 + seed));
-        if (hash(floor(across * cells) + 100.0 + seed) > 0.85 * dense) discard;
-        color = vec4(light * (0.86 + 0.14 * hash(floor(across * cells) + 50.0)), 0.95);
+        // (a torn cloud, another for every puff, that changes as it flies)
+        float seed = floor(surf.g * 255.0), cells = clamp(surf.b * 64.0, 6.0, 40.0), turn = seed * 2.399, r = length(across);
+        vec2 px = floor(across * cells) / cells, q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * px * 1.6 + seed * vec2(3.7, 1.9);
+        vec2 drift = (1.0 - surf.r) * vec2(0.9, -0.7) + 40.0;
+        float n = 0.50 * noise(q + drift) + 0.28 * noise(q * 2.7 + 90.0 - drift) + 0.22 * noise(q * 7.1 + 30.0 + drift);
+        float dense = surf.r * smoothstep(0.34, 0.80, n + 0.30 * (1.0 - r) - 0.45 * r * r) * (1.0 - smoothstep(0.55, 1.0, r));
+        float lot = hash(floor(across * cells) + 100.0 + seed * 7.0 + floor(surf.r * 12.0) * 31.0);
+        if (lot > 0.9 * dense) discard;
+        color = vec4(light * (0.86 + 0.14 * hash(floor(across * cells) + 50.0)), 0.70 + 0.25 * smoothstep(0.1, 0.6, dense));
     } else if (surf.a > 0.6) {
         vec3 run = running(world, surf.r * TextureMat[1].w);
         run.xy *= surf.g;
@@ -128,9 +144,9 @@ void main() {
             if (wet < 0.0) discard;
             wet = smoothstep(0.0, 1.2, wet);
             fresh = smoothstep(0.35, 0.85, surf.r);
-            drawn = 1.0 - 0.6 * fresh;
         } else {
             fresh = smoothstep(0.30, 0.85, surf.g);
+            drawn = smoothstep(0.10, 0.40, 1.0 - n.y);
         }
         // how far the surf's own look goes: at its borders this is the game's water
         float own = sand ? 1.0 : smoothstep(0.0, 0.16, surf.a);
@@ -152,9 +168,21 @@ void main() {
         alpha *= wet;
         lit = mix(water.rgb * light, lit, own);
         alpha = mix(water.a, alpha, own);
+        if (sand) {
+            // wet sand is darker and shines; the water that runs over it is a clear film with the sky in its ripples
+            float runs = smoothstep(0.03, 0.30, thick);
+            vec2 q = floor(across * 16.0) / 16.0;
+            float ripple = noise(q * vec2(1.1, 2.9) + 30.0) * 0.6 + noise(q * vec2(3.1, 6.3) + 70.0) * 0.4;
+            float sheen = wet * (0.10 + 0.60 * shine + runs * (0.06 + 0.30 * smoothstep(0.50, 0.80, ripple)));
+            vec4 film = vec4(vec3(0.03, 0.04, 0.05) * light, 1.0) * 0.22 * wet;
+            film = mix(film, vec4(water.rgb * light, 1.0), 0.28 * runs * wet);
+            film = mix(film, vec4(mix(FogColor.rgb, vec3(0.82, 0.90, 0.98) * light, 0.4), 1.0), min(sheen, 0.85));
+            lit = film.rgb / max(film.a, 1e-3);
+            alpha = film.a;
+        }
         float foam = surf.r * TextureMat[1].w;
         if (foam > 0.01) {
-            float c = foam_at(world, across, foam, fresh, drawn);
+            float c = sand ? sand_foam(across, foam) * wet : foam_at(world, across, foam, fresh, drawn);
             // the roller: froth in clots that tumble with the wave (across: the way along the shore and over the wave)
             float roll = smoothstep(0.66, 0.95, foam);
             if (roll > 0.0) {
@@ -170,7 +198,7 @@ void main() {
             }
             lit = mix(lit, light * (0.74 + 0.24 * grain) * (0.84 + 0.16 * n.y), c);
             // (old foam is a thin veil)
-            alpha = mix(alpha, 1.0, c * mix(0.75, 1.0, max(fresh, roll)));
+            alpha = mix(alpha, 1.0, c * (sand ? 1.0 : mix(0.75, 1.0, max(fresh, roll))));
         }
         color = vec4(lit, alpha);
     }

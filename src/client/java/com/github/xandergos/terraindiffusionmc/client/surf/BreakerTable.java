@@ -21,7 +21,7 @@ import java.io.InputStream;
 public final class BreakerTable {
     public static final int REAR = 10, TOP = 7, UNDER = 8, FACE = 9, POINTS = REAR + TOP + UNDER + FACE;
     /** Stage by which the wave has become a bore. */
-    public static final double BORE = 3.4;
+    public static final double BORE = 2.8;
     /** Time from the vertical face to the touch-down in (H / g)^(1/2). */
     public final float touch;
     private final float[] stage;

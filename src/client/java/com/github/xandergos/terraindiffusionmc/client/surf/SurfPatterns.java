@@ -11,7 +11,7 @@ import java.util.Arrays;
  * r  a fine net of foam, as it is behind a breaking wave: lines round holes of a third of a block, a smaller net in them
  * g  a net drawn out along v to three times its width: foam in a current or in the backwash
  * b  clots of froth of all sizes
- * a  an open net, holes of a block and more: old foam
+ * a  a torn lace, holes of a hand to more than a block: old foam
  * </pre>
  */
 public final class SurfPatterns {
@@ -37,7 +37,8 @@ public final class SurfPatterns {
                 c[1][k] = Math.min(g, 0.5f * g + 0.5f * h + 0.06f) + 0.30f * (noise(u, v, 5, 0.5f, 6) - 0.5f) + 0.12f * (n5 - 0.5f);
                 c[2][k] = 0.30f * n4 + 0.35f * noise(u, v, 5, 5, 7) + 0.35f * noise(u, v, 11, 11, 8);
                 float o = cells(u, v, 1, 1, 0.8f * n1 + 0.3f * n3, 0.8f * n2 + 0.3f * n4, 15);
-                c[3][k] = Math.min(o, 0.7f * o + 0.4f * e + 0.10f) + 0.14f * (n5 - 0.5f) + 0.22f * (noise(u, v, 0.5f, 0.5f, 9) - 0.5f);
+                float o3 = cells(u, v, 3, 3, 1.9f * n1 + 0.8f * n3, 1.9f * n2 + 0.8f * n4, 16);
+                c[3][k] = Math.min(o + 0.36f * (o3 - 0.22f), 0.45f * o + 0.80f * o3 + 0.03f) + 0.20f * (n5 - 0.5f) + 0.22f * (noise(u, v, 0.5f, 0.5f, 9) - 0.5f);
             }
         }
         byte[][] out = new byte[LEVELS][];
