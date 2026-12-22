@@ -45,8 +45,7 @@
 #define TD_PHOTON_WAVES_INCLUDED
 
 uniform sampler2D uSeaTileTex;   // the bands' pictures: (height, a quarter period later, slopes along its sides) / (6 standard deviations)
-uniform sampler2D uWaveTex;      // a row a band: how its picture lies (SeaTiles.put)
-uniform sampler2D uSeaStateTex;  // the AIR page's cells, 3 blocks high: (Hs, Tp, U10x, U10z), (Hs swell, Tp swell, wind sea dir), (swell dir, water kind, depth m)
+uniform sampler2D uSeaStateTex;  // its last 10 rows, one a band: how the band's picture lies (SeaTiles.put); above them the AIR page's cells, 3 blocks high: (Hs, Tp, U10x, U10z), (Hs swell, Tp swell, wind sea dir), (swell dir, water kind, depth m)
 uniform vec4 uSeaStateBox;       // its NW corner (xy, blocks) and size (zw, blocks); 0 = none
 uniform vec4 uWaveSets;          // x bands drawn, y how much coarser they are read (steps of 2), w 1 = on
 uniform vec4 uWaveCtl;           // x foam 0/1, y gust contrast 0..1, z heave 0/1, w unused
@@ -60,6 +59,7 @@ uniform vec3 cameraPositionFract;
 #endif
 
 const float TD_WG = 9.81;
+const int TD_BANDS = 10;
 const float TD_CAP_LIFE = 0.15;  // share of a breaking wave's length under its foam (the mean of its cover over the wave)
 const int TD_TAPS = 4;           // readings of a picture along a pixel that is longer than wide
 
@@ -167,12 +167,13 @@ TdSea td_wave_sea(vec2 world_xz, float surface_y) {
         float inside = td_lstep(0.0, 0.125, min(e.x, e.y));
         if (inside > 0.0) {
             ivec2 size = textureSize(uSeaStateTex, 0);
-            size.y /= 3;
+            float block = float(size.y - TD_BANDS) / 3.0 / float(size.y);
+            size.y = (size.y - TD_BANDS) / 3;
             vec2 h = 0.5 / vec2(size);
             vec2 q = clamp(uv, h, 1.0 - h);
-            vec4 a = textureLod(uSeaStateTex, vec2(q.x, q.y / 3.0), 0.0);
-            vec4 b = textureLod(uSeaStateTex, vec2(q.x, (q.y + 1.0) / 3.0), 0.0);
-            vec4 c = textureLod(uSeaStateTex, vec2(q.x, (q.y + 2.0) / 3.0), 0.0);
+            vec4 a = textureLod(uSeaStateTex, vec2(q.x, q.y * block), 0.0);
+            vec4 b = textureLod(uSeaStateTex, vec2(q.x, (q.y + 1.0) * block), 0.0);
+            vec4 c = textureLod(uSeaStateTex, vec2(q.x, (q.y + 2.0) * block), 0.0);
             // the kind of water of the cell itself (not filtered): above sea level, only a lake has the cell's
             // waves; a pond or a river reach there gets the sea of its own short fetch
             ivec2 cell = clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1);
@@ -226,7 +227,6 @@ float td_wave_probit(float p) {
 }
 
 // --- the prepared sea at one pixel -------------------------------------------------------------------------
-const int TD_BANDS = 10;
 const int TD_LAST_HEAVED = 5;                    // the last band with waves of 5 m and more
 const vec2 TD_TILE_CELL = vec2(129.0, 194.0);    // a band's place in uSeaTileTex, 5 beside each other
 const vec2 TD_TILE_ATLAS = vec2(645.0, 388.0);
@@ -255,9 +255,9 @@ struct TdBand {
     vec4 keep;     // what the smaller copies keep of the slopes; ln of the band's longest wave over its shortest
     vec4 span;     // frequencies from, to (rad/s), a texel (blocks), 1: has waves
 };
+vec4 td_wave_number(int i, int b) { return texelFetch(uSeaStateTex, ivec2(i, textureSize(uSeaStateTex, 0).y - TD_BANDS + b), 0); }
 TdBand td_wave_band(int b) {
-    return TdBand(texelFetch(uWaveTex, ivec2(0, b), 0), texelFetch(uWaveTex, ivec2(1, b), 0), texelFetch(uWaveTex, ivec2(2, b), 0),
-                  texelFetch(uWaveTex, ivec2(3, b), 0), texelFetch(uWaveTex, ivec2(4, b), 0));
+    return TdBand(td_wave_number(0, b), td_wave_number(1, b), td_wave_number(2, b), td_wave_number(3, b), td_wave_number(4, b));
 }
 int td_wave_bands() { return min(int(uWaveSets.x), TD_BANDS); }
 float td_wave_omega(float k) { return sqrt(TD_WG * k + 7.4e-5 * k * k * k); }
@@ -338,7 +338,7 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     if (st.calm) return st;
 
     // the tiles lie as the sea at the player runs: how far it is turned here
-    vec4 to = texelFetch(uWaveTex, ivec2(5, 0), 0);
+    vec4 to = td_wave_number(5, 0);
     st.turn.x = td_wave_angle(atan(st.sea.dir_ws.y, st.sea.dir_ws.x) - to.x);
     st.turn.y = st.sea.hs_sw > 0.0 ? td_wave_angle(atan(st.sea.dir_sw.y, st.sea.dir_sw.x) - to.y) : 0.0;
     st.turn.z = td_wave_angle(atan(st.wind_dir.y, st.wind_dir.x) - to.z);
@@ -357,7 +357,7 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
         st.energy[b] = vec3(0.0);
         st.dominant[b] = 0.0;
         if (b >= n) continue;
-        vec4 span = texelFetch(uWaveTex, ivec2(4, b), 0);
+        vec4 span = td_wave_number(4, b);
         vec2 up = vec2(td_wave_below(span.y / st.wp_ws, eps), st.sea.hs_sw > 0.0 ? td_wave_below(span.y / st.wp_sw, 0.474) : 0.0);
         if (span.w < 0.5) continue;              // (a band without waves: what little it has goes to the next)
         TdBand k = td_wave_band(b);
@@ -365,7 +365,7 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
         st.dominant[b] = up.x > below.x ? clamp((top - below.x) / (up.x - below.x), 0.0, 1.0) : 0.0;
         below = up;
         // (the integral of B k^-2 over ln k, by Gauss at two points)
-        float mid = texelFetch(uWaveTex, ivec2(5, b), 0).w, apart = exp(0.288675 * k.keep.w), k1 = mid / apart, k3 = mid * apart;
+        float mid = td_wave_number(5, b).w, apart = exp(0.288675 * k.keep.w), k1 = mid / apart, k3 = mid * apart;
         float t1 = td_wave_balanced(wind, k1), t3 = td_wave_balanced(wind, k3), eq = 0.0;
         if (t3 > 0.0) eq = 0.5 * k.keep.w * st.onset * (t1 * td_wave_balance(wind, k1) / (k1 * k1) + t3 * td_wave_balance(wind, k3) / (k3 * k3));
         e *= 1.0 - 0.5 * (t1 + t3);
@@ -443,7 +443,7 @@ vec4 td_wave_sample(int b, TdBand k, vec2 p, float lod, float turn) {
         if (w[j] < 0.01) continue;
         ivec2 at = j == 0 ? ivec2(upper ? 1 : 0) : j == 1 ? ivec2(0, 1) : ivec2(1, 0);
         uint h = td_wave_corner(c + at, uint(b));
-        vec4 m = texelFetch(uWaveTex, ivec2(6 + int(h & 15u), b), 0);
+        vec4 m = td_wave_number(6 + int(h & 15u), b);
         vec2 q = p, r = vec2(1.0, 0.0);
         if (turn != 0.0) {
             // turned about the corner
