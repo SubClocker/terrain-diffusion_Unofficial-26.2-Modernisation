@@ -156,7 +156,7 @@ final class LightStand {
         int[] at = foot(t, full, s, sea);
         if (at == null) return NONE;
         CoastLights.Light l = s.light();
-        Palette pal = palette(t, l);
+        Palette pal = palette(t, l.port().s());
         LightPlan.Kind kind = switch (s.kind()) {
             case ROCK -> LightPlan.Kind.ROCK;
             case BEACON -> LightPlan.Kind.BEACON;
@@ -233,8 +233,8 @@ final class LightStand {
         return water || wet < 0.45 * b.sizeX() * b.sizeZ();
     }
 
-    /** In the style of the port that pays for it. */
-    private static Palette palette(Terrain t, CoastLights.Light l) {
+    /** The style of the settlement something by itself belongs to, on the ground of a box. */
+    static Palette palette(Terrain t, SettlementIndex.Settlement p) {
         Map<Short, Integer> n = new HashMap<>();
         for (int i = 0; i < t.g.length; i += 5) {
             if (t.wy[i] != Terrain.DRY) continue;
@@ -244,7 +244,6 @@ final class LightStand {
         }
         short most = -1;
         for (Map.Entry<Short, Integer> e : n.entrySet()) if (most < 0 || e.getValue() > n.get(most) || e.getValue().equals(n.get(most)) && e.getKey() < most) most = e.getKey();
-        SettlementIndex.Settlement p = l.port().s();
         float[] c = SiteClimate.at(p.x() + 0.5, p.z() + 0.5, SettlementIndex.coarseBlocks());
         float tAnn = c != null ? c[1] : 10f, warm = c != null ? c[1] + c[2] : 18f, hi = c != null ? c[4] : 1f;
         double m = 30.0 / SettlementIndex.scale();

@@ -200,6 +200,7 @@ public final class SettlementIndex {
         CoastLights.clear();
         Monasteries.clear();
         LightStand.clear();
+        MonasteryStand.clear();
     }
 
     /** Width (blocks) of the candidate cells. */

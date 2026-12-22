@@ -122,6 +122,12 @@ public final class Monasteries {
     public record Site(Monastery of, Place place, int x, int z, int y, int size, int radius, Ground ground, float facing, float down, float fall, float sun,
                        float weather, Water water, int waterX, int waterZ, int waterY, float wall, int wallHigh, float drop, int dropDeep, boolean landing,
                        int landX, int landZ, Road road, List<Patch> living, float meanTemp, float humidity, int settlement) {
+        /** The same place with other ground. */
+        Site on(Ground g) {
+            return new Site(of, place, x, z, y, size, radius, g, facing, down, fall, sun, weather, water, waterX, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX, landZ, road, living, meanTemp,
+                    humidity, settlement);
+        }
+
         private Site moved(int by) {
             return by == 0 ? this : new Site(of.moved(by), place, x + by, z, y, size, radius, new Ground(ground.x0 + by, ground.z0, ground.step, ground.columns, ground.rows, ground.y, ground.use),
                     facing, down, fall, sun, weather, water, waterX + by, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX + by, landZ,
@@ -354,6 +360,17 @@ public final class Monasteries {
      */
     public static List<Site> near(int x, int z, int reach) {
         List<Site> out = new ArrayList<>(1);
+        for (Standing s : standing(x, z, reach)) out.add(s.site.moved(s.shift));
+        return out;
+    }
+
+    /** A monastery in its own frame, and how far east of it the caller's lies. */
+    record Standing(Site site, int shift) {
+    }
+
+    /** {@link #near} for whoever keeps what is built there. */
+    static List<Standing> standing(int x, int z, int reach) {
+        List<Standing> out = new ArrayList<>(1);
         if (!SettlementIndex.enabled()) return out;
         SettlementIndex.checkStamp();
         final int C = SettlementIndex.cellBlocks(), may = reach();
@@ -364,7 +381,7 @@ public final class Monasteries {
                 Monastery m = listed(wx, uz, true);
                 if (m == NOTHING || Math.max(Math.abs(m.x + shift - x), Math.abs(m.z - z)) > may + reach + radius(m.size)) continue;
                 Site s = onGround(m);
-                if (s != null && Math.hypot(s.x + shift - x, s.z - z) <= reach + s.radius) out.add(s.moved(shift));
+                if (s != null && Math.hypot(s.x + shift - x, s.z - z) <= reach + s.radius) out.add(new Standing(s, shift));
             }
         return out;
     }
@@ -401,6 +418,13 @@ public final class Monasteries {
                 if (site == null && m != NOTHING && r.sites.get(slot(wx, uz)) == null) site = () -> onGround(m);
             }
         return site;
+    }
+
+    /** Tells that one found no room after all, once that is decided on the finished ground, so that no map shows it. */
+    static void none(Monastery m) {
+        int cx = (int) (m.id >> 32), cz = (int) m.id;
+        Region r = region(cx, cz);
+        if (r.sites.getAndSet(slot(cx, cz), NO_SITE) != NO_SITE) save(cx, cz, r);
     }
 
     private static Site at(Monastery m, boolean wait) {

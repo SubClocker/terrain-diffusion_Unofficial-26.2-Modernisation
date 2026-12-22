@@ -27,7 +27,7 @@ public final class SettlementVeto {
      */
     public static boolean vetoed(int x, int z, boolean tree) {
         if (!SettlementIndex.enabled()) return false;
-        if (RoadTile.keepsOff(x, z, tree) || LightStand.keepsOff(x, z, tree)) return true;
+        if (RoadTile.keepsOff(x, z, tree) || LightStand.keepsOff(x, z, tree) || MonasteryStand.keepsOff(x, z, tree)) return true;
         long cell = ((long) (x >> 5) << 32) ^ ((z >> 5) & 0xffffffffL);
         Boolean empty = EMPTY.get(cell);
         if (empty == null) {
