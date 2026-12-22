@@ -1,0 +1,222 @@
+# The ground plants of every biome, version 1 (Java: worldgen/flora/GroundCover). The plants themselves, with the climate,
+# wetness, salt and soil they bear, are the F and G lines of species_v1.txt; this file says which of them make up the
+# ground of a biome, and how much of it each covers. A plant grows only where its biome lists it AND the place lies in its
+# range: a plant that is not listed does not grow there at all.
+#   mix NAME | plant:percent ...                         a community used by several biomes
+#   ground BIOME,BIOME | plant:percent @mix @mix*0.5 ... | SOURCES
+# percent: share of the columns (blocks of ground) the plant takes where the light and the ground suit it best; under trees it
+#   is what the plant's shade tolerance (tau) leaves of it. Sums stay below what the vegetation covers in reality.
+# Flowers: a hay meadow or a mountain meadow in flower has a flower on every tenth to sixth block, steppe and prairie on
+#   every twentieth to thirtieth, heath, bog, tundra and forest floor on fewer than one in a hundred.
+# Sources (descriptions of the vegetation; where they give cover in numbers the shares follow them, else they are estimates):
+#   CAVM  Walker et al. 2005, The Circumpolar Arctic Vegetation Map; Raynolds et al. 2019
+#   EUR   Interpretation Manual of European Union Habitats, EUR 28 (2013); EUNIS red list of habitats 2016
+#   EVC   Mucina et al. 2016, Vegetation of Europe (classes and alliances)
+#   NVC   Rodwell 1991-2000, British Plant Communities
+#   NW    Nilsson & Wardle 2005 and later Swedish stands (Vaccinium myrtillus 11-47 %, V. vitis-idaea 4-25 %, feather mosses 60-90 %)
+#   RJ    Rydin & Jeglum 2013, The Biology of Peatlands
+#   BB    Barbour & Billings 2000, North American Terrestrial Vegetation
+#   WB    Walter & Breckle, Ecological Systems of the Geobiosphere (zonobiomes)
+#   SA    Mucina & Rutherford 2006, The Vegetation of South Africa, Lesotho and Swaziland
+#   AU    Keith 2017, Australian Vegetation
+#   NZ    Wardle 1991, Vegetation of New Zealand
+#   TR    Richards 1996, The Tropical Rain Forest; Kuechler & Zonneveld; Whitmore 1984
+#   SV    Sarmiento 1984, The Ecology of Neotropical Savannas; Scholes & Walker 1993
+#   AN    Luebert & Pliscoff 2017 (Chile); Rauh 1988 (Andes); Dillon et al. 2003 (lomas)
+#   GET   Keith et al. 2020, IUCN Global Ecosystem Typology 2.0
+
+# ---------------- communities ----------------
+mix hay_flowers | dandelion:1.6 oxeye:2.2 cornflower:1.2 pink_lychnis:1.0 bluet:1.0
+mix steppe_flowers | tulips:1.0 allium:0.9 poppy:0.6 cornflower:0.6 goldenrod:0.4 peony:0.05
+mix prairie_flowers | allium:1.2 goldenrod:1.3 prairie_aster:0.9 milkweed:0.5
+mix alpine_flowers_mix | gentian:1.5 alpine_flowers:1.6 bluet:0.8
+mix savanna_flowers | savanna_lily:0.35 everlasting:0.25
+mix med_flowers | poppy:1.0 cornflower:0.5 allium:0.4 everlasting:0.5
+mix chaparral_flowers | california_poppy:0.8 lupine:0.5 desert_ephemerals:0.4
+mix spring_forest | wood_anemone:1.8 lily_valley:1.0
+mix boreal_floor | moss:55 berries:10 bilberry:14 lichen:5 fern:3 grass_c3:3 fungi:0.8 litter:6
+mix rainforest_floor | fern_tropical:14 litter:30 dripleaf_big:1.2 heliconia:0.25 orchid:0.15 fungi:0.6
+mix cool_rainforest_floor | fern:34 moss:55 berries:2.5 fungi:0.8 litter:8
+mix bog_hummocks | heather:18 heath:14 crowberry:9 berries:3 cloudberry:2 reindeer_lichen:7
+mix dry_grassland | grass_dry:34 grass_seasonal:16
+
+# ---------------- ice and cold deserts ----------------
+ground ice_sheet,ice_shelf,pack_ice,blue_ice_area,melt_pond_ice_shelf,ridged_multiyear_ice,alpine_glacier,debris_covered_glacier,iceberg_sea,polynya | - | GET
+ground nunataks | lichen:3 | CAVM
+ground dry_valley | lichen:0.4 | GET
+ground polar_desert | lichen:4 moss:2 arctic_flowers:0.3 moss_campion:0.2 tundra_sward:0.5 | CAVM
+ground polygon_ground | lichen:5 moss:5 tundra_sward:3 arctic_flowers:0.4 moss_campion:0.2 | CAVM
+ground rock_glacier | lichen:3 moss:1 alpine_flowers:0.1 | EVC
+ground alpine_scree | lichen:4 moss:2 alpine_flowers:0.4 moss_campion:0.2 tundra_sward:2 | EVC
+
+# ---------------- tundra ----------------
+ground high_arctic_tundra | tundra_sward:10 moss:14 lichen:9 arctic_flowers:1.6 moss_campion:0.5 cottongrass:1.5 | CAVM
+ground shrub_tundra | tundra_sward:18 sedge:8 moss:28 reindeer_lichen:12 crowberry:12 berries:4 cloudberry:4 cottongrass:3 arctic_flowers:0.5 | CAVM
+ground tussock_tundra | cottongrass:22 sedge:14 moss:30 reindeer_lichen:8 crowberry:7 berries:4 cloudberry:5 arctic_flowers:0.2 | CAVM
+ground wet_sedge_tundra | sedge:48 cottongrass:9 moss:30 tundra_sward:6 marsh_marigold:0.3 arctic_flowers:0.1 | CAVM
+ground alpine_tundra | tundra_sward:38 cushion_plants:3 lichen:8 moss:5 alpine_flowers:1.2 gentian:0.9 moss_campion:0.7 crowberry:3 | EVC BB
+ground alpine_fellfield | lichen:10 cushion_plants:5 moss_campion:1.4 tundra_sward:7 alpine_flowers:0.6 moss:3 | BB EVC
+ground alpine_steppe | tussock_grass:22 grass_dry:14 tundra_sward:12 cushion_plants:2 alpine_flowers:0.7 gentian:0.4 allium:0.3 | WB
+ground kobresia_meadow | tundra_sward:62 grass_dry:12 cushion_plants:2 gentian:1.6 alpine_flowers:1.2 arctic_flowers:0.4 | WB
+ground palsa_mire | crowberry:16 cloudberry:8 berries:3 reindeer_lichen:20 cottongrass:10 sedge:12 sphagnum:22 tundra_sward:3 | EUR RJ
+ground forest_tundra | reindeer_lichen:30 moss:22 crowberry:13 berries:7 bilberry:7 tundra_sward:7 cloudberry:2 cottongrass:1 arctic_flowers:0.15 | CAVM WB
+ground krummholz_treeline,dwarf_mountain_pine | grass_c3:26 bilberry:12 crowberry:5 berries:4 moss:12 lichen:5 heather:3 @alpine_flowers_mix*0.4 | EVC BB
+ground mountain_birch_woodland | bilberry:20 crowberry:14 berries:5 moss:22 reindeer_lichen:6 grass_c3:12 fern:4 cloudberry:1 geranium:0.4 | EVC NW
+# (the id is old: the biome is the inland mountain birch woodland, on poor dry ground under a continental climate; Empetrum-lichen
+#  and Empetrum-Myrtillus types, Haemet-Ahti 1963)
+ground moth_killed_birch_woodland | crowberry:20 bilberry:11 berries:7 reindeer_lichen:18 moss:16 grass_c3:7 cloudberry:0.5 geranium:0.1 | EVC NW
+
+# ---------------- boreal and mountain forest ----------------
+ground boreal_forest | @boreal_floor lily_valley:0.1 | NW
+ground lichen_woodland | reindeer_lichen:62 berries:7 crowberry:6 bilberry:3 moss:8 tundra_sward:3 fungi:0.4 | WB BB
+ground black_spruce_muskeg | sphagnum:42 moss:14 cottongrass:6 berries:7 bilberry:7 cloudberry:3 sedge:8 reindeer_lichen:5 | RJ BB
+ground burned_taiga | grass_c3:22 fireweed:11 berries:6 bilberry:6 moss:14 fern:2 | BB
+ground larch_burn | grass_c3:32 fireweed:8 berries:5 moss:10 tundra_sward:6 | WB
+ground steppe_pine_bor | grass_c3:18 lichen:14 moss:14 berries:5 litter:18 heather:3 steppe_everlasting:0.3 | WB
+ground boreal_rainforest | @cool_rainforest_floor bilberry:10 skunk_cabbage:0.4 | BB
+ground subalpine_forest | moss:26 bilberry:18 berries:5 grass_c3:10 fern:4 litter:12 lichen:3 fungi:0.7 oxeye:0.15 | EVC BB
+ground larch_stone_pine_forest | grass_c3:26 bilberry:16 berries:6 moss:14 lichen:3 @alpine_flowers_mix*0.25 | EVC
+ground subalpine_meadow | grass_c3:52 @alpine_flowers_mix*1.4 oxeye:2.6 dandelion:1.3 pink_lychnis:0.5 geranium:1.4 | EVC BB
+ground avalanche_track | grass_tall_herbs:30 fern:18 grass_c3:16 fireweed:3 geranium:1.5 berries:2 | EVC BB
+ground mountain_hemlock_parkland | heather:20 heath:20 bilberry:12 grass_c3:18 lupine:3 alpine_flowers:1.2 moss:8 | BB
+ground montane_conifer_forest | litter:32 moss:16 grass_c3:10 fern:7 bilberry:6 fungi:0.8 geranium:0.2 | EVC BB
+ground hemiboreal_forest | moss:30 bilberry:14 berries:3 fern:9 grass_c3:8 litter:20 @spring_forest*0.6 fungi:0.9 | EVC NW
+ground silver_birch_forest | grass_c3:28 bilberry:12 fern:8 moss:14 litter:12 @spring_forest*0.6 fungi:1.2 bracken:3 | EVC NVC
+ground quaking_aspen_grove | grass_c3:28 grass_tall_herbs:14 fern:4 litter:20 lupine:1.0 geranium:0.8 oxeye:0.4 | BB
+
+# ---------------- temperate forest ----------------
+ground temperate_deciduous_forest | litter:52 fern:9 grass_c3:6 bush:2 @spring_forest moss:7 fungi:0.9 mantle_flowers:0.06 | EVC NVC
+ground old_growth_beech_forest | litter:78 fern:3 grass_c3:1.5 @spring_forest*0.9 moss:4 fungi:1.6 | EVC NVC
+ground oak_barrens | grass_dry:17 grass_c3:17 blueberry:9 bracken:6 lupine:2.6 milkweed:0.4 litter:12 | BB
+ground redwood_rainforest,old_growth_redwood_grove | fern:30 redwood_sorrel:26 litter:26 moss:8 fungi:0.7 bush:1.5 | BB
+ground giant_sequoia_grove | litter:52 grass_c3:6 fern:4 lupine:0.8 fungi:0.6 | BB
+ground perhumid_rainforest,mossy_maple_flats | @cool_rainforest_floor redwood_sorrel:3 skunk_cabbage:0.6 grass_c3:2 | BB
+ground valdivian_rainforest | fern:34 moss:40 chusquea:2.5 gunnera:0.8 fuchsia:0.5 litter:10 fungi:0.5 | WB
+ground kauri_forest | fern:22 fern_tropical:14 litter:34 moss:18 grass_tall:4 fungi:0.5 | NZ
+ground bottomland_hardwood_forest | litter:40 bamboo:3 fern:8 sedge:6 bush:2 grass_c3:5 wood_anemone:0.6 wild_pumpkin:0.05 fungi:0.4 | BB
+ground alder_carr | sedge:22 fern:26 moss:16 sphagnum:8 marsh_marigold:2.2 skunk_cabbage:0.4 litter:10 marsh_orchid:0.1 | EVC NVC
+ground riparian_forest | grass_c3:20 grass_seasonal:8 grass_dry:6 horsetail:7 reeds:18 bush:3 firefly_bush:0.6 litter:16 mantle_flowers:0.2 wild_pumpkin:0.05 | EVC
+ground subtropical_evergreen_forest | litter:46 fern:8 fern_tropical:14 bamboo:3 azalea:1.2 moss:8 orchid:0.1 fungi:0.5 | WB
+ground longleaf_pine_flatwoods | wiregrass:46 bracken:3 sarracenia:0.8 everlasting:0.6 savanna_lily:0.3 litter:16 | BB
+
+# ---------------- grassland and heath ----------------
+ground heathland | heather:44 heath:38 bilberry:6 grass_c3:9 bracken:6 lichen:4 moss:6 gorse_flowers:0.8 | NVC EVC
+ground juniper_sand_heath | heather:40 heath:34 lichen:14 grass_c3:9 bracken:2 thyme:0.4 | EVC
+ground aspen_parkland | grass_c3:44 grass_tall:12 berries:1.5 bush:1.5 @prairie_flowers*0.8 | BB
+ground forest_steppe | grass_c3:40 grass_tall:14 @steppe_flowers @hay_flowers*0.35 bush:1 | WB EVC
+ground mountain_forest_steppe | grass_c3:36 grass_dry:12 @steppe_flowers*0.6 gentian:0.6 edelweiss:0.5 | WB
+ground cold_steppe | grass_dry:42 grass_c3:12 wormwood:3 @steppe_flowers*0.9 | WB
+ground saline_steppe | grass_dry:20 halophyte:16 wormwood:7 sea_lavender:0.8 | WB
+ground desert_steppe | grass_dry:20 wormwood:8 tulips:0.4 allium:0.6 | WB
+ground tallgrass_prairie,flint_hills_prairie | grass_tall:56 grass_c3:6 @prairie_flowers*1.3 sunflower:0.7 | BB
+ground mixed_grass_prairie | grass_c3:30 grass_dry:14 grass_tall:12 @prairie_flowers*0.9 sunflower:0.4 | BB
+ground shortgrass_prairie | grass_short:44 grass_dry:12 @prairie_flowers*0.4 sunflower:0.15 desert_ephemerals:0.4 | BB
+ground sandhills_prairie | grass_dry:30 grass_tall:14 yucca_low:1.6 @prairie_flowers*0.4 sunflower:0.4 | BB
+ground oak_savanna | grass_tall:42 grass_c3:12 @prairie_flowers litter:6 sunflower:0.2 | BB
+ground prairie_potholes | sedge:22 grass_c3:24 grass_tall:10 reeds:34 goldenrod:0.8 prairie_aster:0.5 milkweed:0.2 marsh_marigold:0.3 | BB
+ground shrub_steppe | grass_dry:26 grass_c3:8 wormwood:4 lupine:0.5 goldenrod:0.4 allium:0.2 | BB
+ground basalt_scabland | grass_dry:22 wormwood:3 buckwheat:1.2 lichen:3 | BB
+ground semi_desert_grassland | grass_dry:34 yucca_low:0.8 desert_ephemerals:0.7 dead_bush:1 california_poppy:0.2 wild_pumpkin:0.05 | BB
+ground warm_steppe | grass_dry:38 grass_seasonal:6 wormwood:2 dead_bush:1.5 savanna_lily:0.2 | WB
+ground wet_meadow | sedge:30 grass_c3:30 @hay_flowers marsh_orchid:0.6 marsh_marigold:1.4 | EVC NVC
+ground palm_grassland,yatay_palm_grove | grass_tall:52 grass_c3:8 everlasting:0.7 oxeye:0.3 allium:0.2 | WB GET
+ground espinal | grass_c3:34 grass_seasonal:14 everlasting:0.6 allium:0.3 cornflower:0.1 | WB GET
+
+# ---------------- wetland ----------------
+ground peat_bog | sphagnum:46 @bog_hummocks cottongrass:9 sedge:5 | RJ EUR
+ground string_bog | sphagnum:38 @bog_hummocks*0.6 cottongrass:9 sedge:22 | RJ EUR
+ground fen | sedge:52 moss:18 cottongrass:4 marsh_orchid:1.2 marsh_marigold:0.6 pink_lychnis:0.4 reeds:12 | EUR RJ
+ground freshwater_marsh | sedge:40 reeds:42 grass_c3:8 marsh_marigold:0.6 marsh_orchid:0.2 | NVC BB
+ground reed_bed | reeds:80 sedge:46 | EVC NVC
+ground tussock_sedge_meadow | sedge:60 grass_c3:8 marsh_marigold:1.0 marsh_orchid:0.3 pink_lychnis:0.4 | BB
+ground deepwater_swamp | fern_tropical:8 sedge:10 bush:1 firefly_bush:0.4 litter:14 orchid:0.2 moss:4 | BB
+ground flooded_grassland | grass_tall:46 sedge:16 reeds:22 orchid:0.3 everlasting:0.3 | GET
+ground flooded_savanna,murundu_savanna | grass_savanna_wet:52 sedge:14 reeds:12 papyrus:10 savanna_lily:0.2 orchid:0.1 | SV
+ground bofedal | cushion_plants:22 tundra_sward:34 gentian:1.2 moss:8 sedge:6 | AN
+
+# ---------------- Mediterranean ----------------
+ground mediterranean_woodland | grass_seasonal:16 grass_dry:16 litter:14 @med_flowers*0.6 rockrose_flowers:0.3 peony:0.05 | EVC WB
+ground blue_oak_woodland | grass_seasonal:14 grass_dry:44 @chaparral_flowers litter:4 | BB
+ground dehesa | grass_seasonal:32 grass_dry:18 @med_flowers*1.8 dandelion:0.4 oxeye:0.8 | EVC
+ground closed_cone_pine_forest | litter:40 lichen_fog:4 bracken:4 grass_seasonal:7 fern:2 lupine:0.2 | BB
+ground desert_chaparral | grass_dry:7 dead_bush:1.4 @chaparral_flowers*0.5 wormwood:1.5 | BB
+ground coastal_sage_scrub | wormwood:12 grass_dry:12 grass_seasonal:6 @chaparral_flowers | BB
+ground chamise_chaparral | grass_dry:6 litter:12 @chaparral_flowers*0.4 dead_bush:0.4 | BB
+ground maritime_chaparral | grass_seasonal:7 litter:10 lichen_fog:4 @chaparral_flowers*0.5 | BB
+ground montane_chaparral | grass_dry:8 litter:16 lupine:0.5 @chaparral_flowers*0.2 | BB
+ground gambel_oak_scrub | grass_c3:14 grass_dry:14 litter:16 lupine:0.6 mantle_flowers:0.2 | BB
+ground maritime_succulent_scrub | grass_dry:9 wormwood:6 desert_ephemerals:0.7 california_poppy:0.2 lichen_fog:2 | BB
+ground fynbos | restio:20 heath:14 heath_cape:14 cape_bulbs:0.9 kniphofia:0.15 everlasting:0.7 | SA
+ground renosterveld | grass_seasonal:14 grass_dry:12 cape_bulbs:3.4 wormwood:3 | SA
+ground kwongan_heath | restio:14 heath:12 heath_cape:12 everlasting:2.2 desert_ephemerals:0.8 | AU
+ground mallee | spinifex:26 wormwood:4 litter:7 everlasting:0.6 desert_ephemerals:0.3 | AU
+ground succulent_karoo | karoo_bush:20 grass_dry:3 namaqua_daisies:9 dead_bush:0.5 | SA
+
+# ---------------- dry woodland and desert ----------------
+ground pinyon_juniper_woodland | grass_dry:16 wormwood:2 litter:5 california_poppy:0.1 lupine:0.2 | BB
+ground bristlecone_pine_woodland | grass_dry:7 cushion_plants:0.6 alpine_flowers:0.3 lichen:1 | BB
+ground joshua_tree_woodland | grass_dry:12 wormwood:3 dead_bush:1 desert_ephemerals:1.0 | BB
+ground hot_desert | dead_bush:0.7 grass_dry:1.2 desert_ephemerals:0.12 | BB WB
+ground cactus_bajada | dead_bush:0.8 grass_dry:3 brittlebush:1.6 desert_ephemerals:0.6 | BB
+ground cold_desert,saxaul_woodland | grass_dry:6 wormwood:4 dead_bush:1.2 tulips:0.12 | WB
+ground takyr_clay_pan | grass_dry:0.8 dead_bush:0.8 halophyte:1 lichen_fog:1 | WB
+ground coastal_desert | lichen_fog:13 dead_bush:0.3 grass_dry:0.5 | AN SA
+ground lomas_fog_oasis | grass_seasonal:28 lichen_fog:12 amancaes:5 | AN
+ground hamada | dead_bush:0.4 grass_dry:0.4 | WB
+ground gibber_plain | grass_dry:4 karoo_bush:3 desert_ephemerals:0.2 | AU
+ground chenopod_shrubland | karoo_bush:18 grass_dry:9 desert_ephemerals:0.6 everlasting:0.2 dead_bush:1 | AU
+ground puna_desert | tussock_grass:14 wormwood:5 cushion_plants:2.5 | AN
+ground afroalpine_moorland | tussock_grass:42 everlasting_alpine:2.2 kniphofia:0.15 moss:4 cushion_plants:1 | GET WB
+ground desert_palm_oasis | grass_seasonal:14 grass_dry:10 reeds:32 sedge:6 | WB
+ground badlands,alluvial_fan | grass_dry:7 dead_bush:1.4 wormwood:1.2 desert_ephemerals:0.2 | BB
+ground slot_canyons,slickrock_domes | grass_dry:3 yucca_low:0.8 wormwood:0.8 dead_bush:0.2 | BB
+ground painted_hills | dead_bush:0.2 grass_dry:0.4 | BB
+ground salt_flats | halophyte:0.6 | WB
+ground gypsum_dunes | grass_dry:1.4 yucca_low:0.8 | BB
+ground inselbergs,balancing_rocks | grass_dry:12 grass_seasonal:4 lichen_fog:4 savanna_lily:0.1 | GET
+ground mesquite_coppice_dunes | grass_dry:7 dead_bush:2.2 yucca_low:0.4 | BB
+
+# ---------------- savanna ----------------
+ground open_savanna | grass_savanna:58 @savanna_flowers wild_melon:0.02 | SV
+ground wooded_savanna | grass_savanna:46 litter:10 @savanna_flowers*0.8 | SV
+ground thorn_savanna | grass_savanna:14 grass_dry:22 dead_bush:1.2 wild_melon:0.05 @savanna_flowers*0.3 | SV SA
+ground montane_savanna | grass_savanna:22 grass_seasonal:26 kniphofia:0.4 everlasting:0.9 savanna_lily:0.2 | SV SA
+ground baobab_savanna | grass_savanna:46 grass_dry:8 @savanna_flowers*0.6 wild_melon:0.03 | SV
+ground mopane_woodland | grass_dry:14 grass_savanna:8 litter:14 savanna_lily:0.1 | SA
+ground thornveld | grass_savanna:16 grass_seasonal:22 grass_dry:12 @savanna_flowers wild_melon:0.04 | SA
+ground black_clay_thornveld | grass_seasonal:26 grass_savanna:22 savanna_lily:0.3 | SA
+ground spiny_thicket | grass_dry:5 dead_bush:0.6 litter:5 karoo_bush:3 | GET
+ground forest_savanna_mosaic | grass_savanna_wet:50 grass_savanna:8 savanna_lily:0.4 | SV
+ground bowal_ironstone_grassland | grass_savanna:20 grass_dry:10 savanna_lily:0.1 lichen_fog:1 | SV
+ground dry_dipterocarp_woodland | grass_savanna:36 litter:20 orchid:0.05 savanna_lily:0.1 | TR
+ground grassy_gum_woodland | grass_seasonal:26 grass_savanna:14 grass_dry:8 grass_c3:8 everlasting:1.4 litter:8 orchid_ground:0.1 | AU
+ground eucalypt_forest | litter:36 bracken:9 fern:3 grass_c3:12 grass_seasonal:4 everlasting:0.5 orchid_ground:0.1 | AU
+
+# ---------------- tropical forest ----------------
+ground tropical_rainforest | @rainforest_floor bamboo:0.4 dripleaf_small:0.4 | TR
+ground semi_evergreen_forest | fern_tropical:7 litter:42 grass_c3:3 bamboo:0.8 heliconia:0.1 fungi:0.4 | TR
+ground monsoon_forest | litter:54 grass_seasonal:8 grass_savanna:3 bamboo:4 fungi:0.3 | TR
+ground bamboo_forest | bamboo:36 litter:46 fern_tropical:4 fern:3 grass_c3:1 | TR
+ground kerangas_heath_forest | litter:36 nepenthes:0.9 fern_tropical:5 moss:12 lichen_fog:3 | TR
+ground cloud_forest | fern_tropical:22 fern:14 moss:52 dripleaf_big:1.0 dripleaf_small:2 orchid:0.4 fungi:0.6 | TR
+ground elfin_cloud_forest | moss:66 fern_tropical:12 fern:12 dripleaf_small:5 chusquea:2 orchid:0.5 | TR
+ground karst_stone_forest | fern:9 fern_tropical:7 grass_c3:14 moss:14 bamboo:1.5 bush:2 orchid:0.1 begonia:0.3 | WB
+ground kipuka_forest | grass_dry:22 fern:20 fern_tropical:20 moss:26 berries:0.8 litter:10 | GET
+ground mangrove_forest | - | GET
+ground nipa_palm_swamp | sedge:6 reeds:14 | GET
+
+# ---------------- coast, sea, rock and lava ----------------
+ground coral_reef,tropical_sea,temperate_sea,cold_sea,polar_sea,coral_lagoon,seagrass_meadow,kelp_forest | - | GET
+ground sandy_beach | marram:5 sea_rocket:0.4 | EUR
+ground coastal_dune_field | marram:30 grass_seasonal:4 sea_rocket:0.5 thyme:0.3 lichen:3 | EUR
+ground shingle_beach,black_sand_beach | sea_kale:1.2 thrift:0.2 marram:0.6 | EUR
+ground sea_cliffs | grass_c3:32 thrift:5 sea_kale:0.4 lichen:4 oxeye:0.5 | NVC EUR
+ground chalk_cliffs | grass_c3:48 thyme:1.8 cornflower:1.2 oxeye:1.0 orchid_chalk:0.5 thrift:0.6 | NVC
+ground salt_marsh | cordgrass:42 samphire:7 sea_lavender:1.6 | NVC EUR
+ground tidal_mudflats | cordgrass:7 samphire:3 | EUR
+ground geothermal_fields | grass_c3:12 grass_dry:4 moss:9 lichen:2 | NZ
+ground travertine_terraces | moss:6 grass_c3:4 | GET
+ground basalt_plains | moss:24 lichen:9 grass_c3:4 fern:1 thyme:0.2 grass_dry:9 wormwood:1.5 | GET
+ground mossy_lava_field | moss:74 lichen:8 grass_c3:1.5 fern:1.5 crowberry:4 thyme:0.3 | GET
+ground lava_tubes | moss:16 fern:3 grass_c3:3 lichen:4 grass_dry:3 | GET
+ground limestone_pavement | grass_c3:14 fern:11 moss:14 thyme:0.8 orchid_chalk:0.3 geranium:0.7 | NVC EUR

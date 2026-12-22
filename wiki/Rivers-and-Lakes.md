@@ -20,6 +20,7 @@ Contents:
 - [Riverbeds and bed materials](#riverbeds-and-bed-materials)
 - [Rocks, driftwood and plants](#rocks-driftwood-and-plants)
 - [The river current](#the-river-current)
+- [Wakes behind rocks, piers and walls](#wakes-behind-rocks-piers-and-walls)
 - [Trees and riverside forest](#trees-and-riverside-forest)
 - [Seeing rivers on the map](#seeing-rivers-on-the-map)
 - [Rivers in older worlds](#rivers-in-older-worlds)
@@ -184,9 +185,19 @@ quantile regression (pooling adjacent violators) and smoothed over a few channel
   model's uneven ground, and the exit can come out some metres above the entry. Up to 25 m the river keeps to its valley
   and runs level towards the exit. (Before, it was laid straight over the plain beside the valley and cut a trench 10 to
   20 blocks deep into it.)
-- **What holds.** The levels at the cell edges (taken from the same graded profile in both cells), in lakes, at the sea
-  and at the mouth of a tributary that comes in lower. Near those the river comes up at 2 % where it would otherwise have
-  to cut deeper than its own depth.
+- **The evenest way down.** The smoothed profile is not yet the river's level: it is the middle of a band the river may take, down to
+  its usual cut into the valley floor once more below it (1.5 to 6 m, more for bigger rivers) and up to half of that above it
+  where the banks are high enough. Through this band the river is laid as a taut string (Davies and Kovac 2001): the shortest
+  line, so nowhere steeper than the ground makes it. A big river wears its bed even; what falls remain are where the land falls.
+- **What holds.** The levels at the cell edges, in lakes, at the sea and at the mouth of a tributary that comes in lower. The
+  level at a cell edge is found with the same string along 960 m of ground on either side of it, so both cells find the same.
+  Within some ten widths above such a level the river may cut twice as deep. Until December 2026 the edge took the level of the ground
+  there, and rivers of any size came up from it at 2 %: large rivers had a flight of steps at most cell edges and by the sea.
+- **Before and after.** Ten rivers of over 100 m³/s in four test worlds, the steepest stretch of each measured over one width:
+  2.2 % before and 0.5 % now (median), 3.6 % and 1.4 % (90th percentile), on a mean slope of 0.26 %. The four of them that reach
+  the sea within the cell keep under 0.9 % (up to 5 % before). Real rivers of that size have 0.01 to 0.5 % near the sea. The slope
+  at which rivers begin to braid, `S = 0.0125 Q^-0.44` (Leopold and Wolman 1957, in m³/s, `Q` the bankfull flow, here three times
+  the mean), is 0.05 to 0.1 % for them.
 - **Tributaries of a river that filled its plain.** Their last stretch is backed up to the river's level, as in valleys
   blocked by a river's own deposits.
 
@@ -225,8 +236,10 @@ no column of ground is left standing across a river where its level steps down a
   `0.0125 x Q^-0.44`, Leopold and Wolman's braiding threshold), carries at least 15 m³/s, and is not too steep
   (braiding fades out between slopes of 2% and 4%), it spreads into a braided reach: up to 2.5 times as wide and half
   as deep, with **gravel bars** elongated down the river. Bars are whole shapes, at least about 4 blocks wide and 15
-  long, only in channels more than eight blocks wide, and always leave a winding **main thread** open, so a river is
-  never strewn with single blocks standing out of its water. Braiding comes and goes in stretches.
+  long, only in channels more than eight blocks wide, and always leave a winding **main thread** open. Floods build
+  them, so they reach a fifth of the drawn depth over the water at most: their edges and low parts lie level with it and
+  only the middle of a high one stands a block above. Braiding comes and goes in stretches. Single stones stand in the
+  water only where it runs fast ([[Riverbeds]]).
 - **Bed texture.** The bed has a slight roughness of its own, but never rises out of the water: where the channel
   holds water it is at least half a block deep.
 - **Banks.** The bank at the water's edge rises from half a block to a block above the water and varies along the river.
@@ -282,6 +295,11 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
 - **Down the valley side.** A stream is laid on the ground as it was before the river's flood plain and valley sides were
   cut. Where it would run along beside the river and be left standing on a wall over the flood plain, it runs down the
   valley side and across the flood plain to the river instead.
+- **Where a stream ends.** A stream runs through a hollow in a pond, or cuts through the sill beyond, up to 15 m deep. A
+  deeper hollow with no room for a pond keeps the water that runs into it: the streams end there, in a pond 4 m deep at its
+  lowest point, or in a small pool where not even that fits, and the water seeps away. The hollows are looked over
+  again after each round, as draining a deep hollow leaves the smaller ones on its floor and sides on their own (before,
+  a stream through one of those cut a trench of up to 75 m under the sill). A stream never just stops in the grass.
 - **Hanging over a cut-down river.** A tributary's levels are routed on the ground it runs on, but the river it joins
   can afterwards be cut well below that ground (graded down to the sea, for example). A real tributary meets a trunk
   that cut down faster than it could with a knickpoint at the confluence: a hanging valley whose stream comes down the
@@ -388,10 +406,11 @@ materials.
 
 ## Rocks, driftwood and plants
 
-- **Boulder clusters** stand in fast water and on the banks: a few blocks of cobblestone, andesite, tuff and (in
-  temperate and wet country) mossy cobblestone, edged in the water by waterlogged stairs and slabs. A few blocks
-  downstream of a boulder in the water lies a **pocket of gravel**, or of sand in arid and wet country, dropped in the
-  slack water.
+- **Large stones** lie where the bed's grain is coarse enough for stones of a block and more: each its own size, wider than
+  tall, a third sunk in the bed, rounded off with stairs and slabs, in clusters with a tail of **gravel** in their lee (sand in
+  arid and wet country). They come up to the water's surface only in shallow water. Below cliffs and where glaciers left till
+  there are more of them than the river could bring. How many and how large is worked out in [[Riverbeds]].
+- **Rapids** of wide rivers step down over bent, ragged lips with bare rock standing between them ([[Riverbeds]]).
 - **Driftwood**: logs 3 to 5 blocks long, half buried at one end, on bars and on the banks near the water (stripped
   spruce in cold country and sometimes in temperate country, else stripped oak).
 - **Water plants** grow only in slow water (the fast centre stays bare): seagrass and tall seagrass, most in wet
@@ -445,6 +464,9 @@ mobs, in main rivers, tributaries and small streams alike.
 - **Boats** drift with the water and can be rowed against all but rapids. **Items** are taken along by the drag on their
   size, **mobs** by theirs; a large animal stands where a small one is swept away.
 - `water.current_strength` in the config sets the strength (1 as described, 0 off, up to 2).
+- **Behind a rock, a pier or a wall** the current carries you less, by the same slack the water shows there: right behind a
+  rock you can rest, some widths further down it takes you again. It is worked out from the blocks up to 12 blocks up the
+  river from you.
 - It works in and above the river's bed, not in caves below it, and only in the overworld of a Terrain Diffusion world.
   **In multiplayer** the server decides, and sends the flow around
   them to players with the mod, whose own movement it is; players without the mod are moved only as boats, items and
@@ -475,13 +497,63 @@ this out again in the background, around each player and wherever frost would fr
   current just holds: 0.6 m at 1 m/s, 2.6 m at 2 m/s.
 - **White water** is what falls: it takes air along, which comes up again while the water runs on. It is dense just below
   each step and thins out downstream, over several blocks behind the steps of a fast river and within one behind those of a
-  slow brook. The fast water between the steps stays smooth and dark, with some streaks from about 1.7 m/s on. After
-  rain, with the speed, there is more of it.
+  slow brook. The fast water between the steps stays smooth and dark, with some long threads of foam from about 2.5 m/s on, bunched
+  where fast water runs along slow. After rain, with the speed, there is more of it.
+- **Wakes.** Whatever comes through the surface of running water has a wake: see [Wakes behind rocks, piers and
+  walls](#wakes-behind-rocks-piers-and-walls).
 - **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
   as the river above it at first and whiter as it falls.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.
+
+## Wakes behind rocks, piers and walls
+
+With the **patched Photon**, rocks, bridge piers, logs, posts, fences and walls that stand in running water shape it,
+whether the world made them or you built them. Only what is in the **top block of the water** counts: a bridge's deck above
+the water does nothing, its piers do. Waterlogged blocks count too. Blocks that touch are one thing, with its real width (a
+fence post is a quarter of a block); a row that reaches the bank is part of the bank.
+
+What you see depends on how fast the water runs (**U**, in m/s):
+
+| Water | Behind a rock one block wide |
+|---|---|
+| about 0.5 m/s | A smooth patch and a faint line at each side |
+| about 1 m/s | A smooth wedge, two lines where it rubs against the current, and eddies left and right in turn that roll up foam |
+| about 2.5 m/s | The water stands up to 0.3 blocks high against the rock (no higher than its top) and dips behind it; standing waves 4 blocks apart; white water where they break |
+| about 4 m/s | The same, up to 0.8 blocks high; a long white tail |
+
+How it is worked out:
+
+- **Before it** the water piles up by U²/2g, what it takes to stop it, and it dips behind.
+- **Standing waves** come from the equations of water waves for the thing's own width, length and depth of water, not from a
+  drawing. They are 2πU²/g long and lie within Kelvin's 19.5 degrees; behind a narrow thing in fast water the highest lie in
+  a narrower V (Rabaud and Moisy 2013). No wave is steeper than water can be before it breaks.
+- **The slack behind it** is as long as the depth and the bed's friction let it be, and eddies break off it in turn. Behind
+  a wide thing in shallow water they do not: the bed holds the slack still (Chen and Jirka 1995).
+- **White water** starts at about 1.5 m/s, at the thing and right behind it. How far it trails down the river depends on
+  whether the river is a rapid there: on its Froude number U/√(gh), with h its depth. A deep river (below 0.45) stays dark
+  between its rocks; a shallow one of the same speed (near 1) is white far down from each. The foam lies in patches and
+  strings, denser on the crests, and the eddies turn it.
+- **Rocks up to about half a block under the surface** lift the water over them; where it shoots over them it breaks behind.
+- **Several things** add up: waves cross, and a rock in another one's slack gets slower water and a smaller wake. Among many
+  rocks the water missing in the slacks runs faster between them, so that on average they still get the river's speed. All
+  their waves together stand no higher than U²/2g. No two are alike: each has its own size, lean and beat.
+- **The mod's own rapids** count too: the bare rock that parts the water there and the boulders piled in it.
+- **A wall across the whole river** piles the water up and leaves it slow and without foam below.
+
+Wakes are shown up to about 56 blocks from you, for the nearest 400 things. They fade in, nearest first, and when the river
+rises or you build in it they run into their new shape. Eddies too small to be seen from where you stand are left out.
+
+*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`,
+on by default) turns them off. The current is weaker behind things either way: that belongs to the world, not to the picture.
+Without a shader pack there are none yet. Boats, players and animals make none, and lakes and the sea have none: there the
+water does not run.
+
+**What it costs.** They are worked out on a thread of their own, some tenths of a second to a few seconds of work for a river
+full of rocks each time you come to a new stretch. On the graphics card they should take some tenths of a millisecond a frame at
+full HD where wakes fill the view, and nothing where nothing stands near; that is an estimate from a software renderer, not
+measured on a card.
 
 ## Trees and riverside forest
 
@@ -534,7 +606,9 @@ evolution*, Journal of Geophysical Research 111, F02017; Crosby, B.T., Whipple, 
 112, F03S10.
 
 Long profile: Schwanghart, W. and Scherler, D. (2017), *Bumps in river profiles: uncertainty assessment and smoothing
-using quantile regression techniques*, Earth Surface Dynamics 5, 821-839; Mohrig, D., Heller, P.L., Paola, C. and Lyons,
+using quantile regression techniques*, Earth Surface Dynamics 5, 821-839; Davies, P.L. and Kovac, A. (2001), *Local extremes,
+runs, strings and multiresolution*, Annals of Statistics 29(1), 1-65; Leopold, L.B. and Wolman, M.G. (1957), *River channel
+patterns: braided, meandering and straight*, USGS Professional Paper 282-B; Mohrig, D., Heller, P.L., Paola, C. and Lyons,
 W.J. (2000), *Interpreting avulsion process from ancient alluvial sequences*, GSA Bulletin 112(12), 1787-1803. Bends:
 Leopold, L.B. and Wolman, M.G. (1960), *River meanders*, GSA Bulletin 71(6), 769-793; Hickin, E.J. and Nanson, G.C.
 (1975), *The character of channel migration on the Beatton River, northeast British Columbia, Canada*, GSA Bulletin
@@ -554,6 +628,10 @@ Water Resources Bulletin 25(4), 881-890; Jonkman, S.N. and Penning-Rowsell, E. (
 flows*, Journal of the American Water Resources Association 44(5), 1208-1218. Its look: Max, N. and Becker, B. (1995), *Flow
 visualization using moving textures*, Proceedings of the ICASE/LaRC Symposium on Visualizing Time-Varying Data, 77-87;
 Vlachos, A. (2010), *Water flow in Portal 2*, SIGGRAPH 2010 course Advances in Real-Time Rendering.
+
+Wakes: Lamb, H. (1932), *Hydrodynamics*, 6th ed., Cambridge University Press (waves on a stream); Rabaud, M. and Moisy,
+F. (2013), *Ship wakes: Kelvin or Mach angle?*, Physical Review Letters 110, 214503; Chen, D. and Jirka, G.H. (1995),
+*Experimental study of plane turbulent wakes in a shallow water layer*, Fluid Dynamics Research 16, 11-41.
 
 The meander model follows [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License
 2.0) and the papers it implements: Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering:
