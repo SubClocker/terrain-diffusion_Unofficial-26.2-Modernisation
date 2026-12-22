@@ -350,6 +350,9 @@ final class PlanetTectonics {
         for (int k = 0; k < N; k++) plates.get(plate[k]).area += areaRow[k / GW] / 1e6;
     }
 
+    /** Share of the continental margins that is active: about two fifths on Earth. */
+    private static final double ACTIVE_SHARE = 0.40;
+
     /** Per margin cell of a continental plate: when its front sets out into the ocean (never: an active margin). */
     private double[] marginDelay;
     /** Width of ocean (km) a margin cell faces. */
@@ -366,7 +369,7 @@ final class PlanetTectonics {
     private void marginDelays(SplittableRandom rnd) {
         marginDelay = new double[N];
         fetch = new float[N];
-        Arrays.fill(marginDelay, 30000);
+        Arrays.fill(marginDelay, ACTIVE_DELAY);
         double[] p = new double[3];
         for (int k = 0; k < N; k++) {
             if (block[k] == 0 || plate[k] < 0 || Math.abs(latDeg[k / GW]) > 84) continue;
@@ -417,12 +420,12 @@ final class PlanetTectonics {
         float[] fs = new float[N];
         for (int k = 0; k < N; k++) if (fetch[k] > 0 && Math.abs(latDeg[k / GW]) < 60) fs[nm++] = fetch[k] * (float) cosLat[k / GW];
         Arrays.sort(fs, 0, nm);
-        double thr0 = Math.max(3500, nm > 0 ? fs[(int) (0.48 * nm)] / 0.8 : 5000);
+        double thr0 = Math.max(3500, nm > 0 ? fs[(int) ((1 - ACTIVE_SHARE) * nm)] / 0.8 : 5000);
         for (int k = 0; k < N; k++) {
             if (fetch[k] <= 0) continue;
             double thr = thr0 * (1 + 0.3 * noiseAt(nDelay, k, 0));
             // (active: its front sets out only when nothing else has reached the water it faces, an enclosed sea)
-            if (fetch[k] > thr && Math.abs(latDeg[k / GW]) < 62) marginDelay[k] = 30000;
+            if (fetch[k] > thr && Math.abs(latDeg[k / GW]) < 62) marginDelay[k] = ACTIVE_DELAY;
             else marginDelay[k] = 150 + 250 * (0.5 + 0.5 * noiseAt(nDelay, k, 977));
         }
     }
@@ -541,6 +544,9 @@ final class PlanetTectonics {
                 t[k] = dl;
             }
         }
+        // the water in front of an active margin is not for that margin's own plate, whose front would come round from
+        // the passive margins beside it and push the trench out to sea: it takes only what no other plate has reached
+        int[] own = within == null ? facingActive() : null;
         boolean[] done = new boolean[N];
         while (heap.size > 0) {
             double key = heap.topKey();
@@ -556,6 +562,7 @@ final class PlanetTectonics {
                 if (in != null && !in[q]) continue;
                 if (in == null && block[q] != 0 && out[q] >= 0) continue;   // another plate's block
                 double nt = key + len(k, d) * f / sp;
+                if (own != null && own[q] == o) nt = Math.max(nt, ACTIVE_DELAY + nt * 1e-3);
                 if (nt < t[q]) {
                     t[q] = nt;
                     owner[q] = o;
@@ -564,6 +571,33 @@ final class PlanetTectonics {
             }
         }
         for (int k = 0; k < N; k++) if (owner[k] >= 0 && (in == null || in[k])) out[k] = owner[k];
+    }
+
+    /** The delay of an active margin: its plate's front sets out only when every other plate has arrived. */
+    private static final double ACTIVE_DELAY = 30000;
+
+    /** Per cell of the sea: the continental plate whose active margin is the nearest margin to it, or -1. */
+    private int[] facingActive() {
+        float[] d = new float[N];
+        int[] at = new int[N], lab = new int[N];
+        Arrays.fill(d, Float.MAX_VALUE);
+        Arrays.fill(lab, -1);
+        Heap heap = new Heap(1 << 14);
+        for (int k = 0; k < N; k++) {
+            if (block[k] == 0 || plate[k] < 0) continue;
+            for (int i = 0; i < 8; i++) {
+                int q = nb(k, i);
+                if (q < 0 || block[q] == block[k]) continue;
+                d[k] = 0;
+                at[k] = k;
+                lab[k] = marginDelay[k] >= ACTIVE_DELAY && fetch[k] > 0 ? plate[k] : -1;
+                heap.push(0, k);
+                break;
+            }
+        }
+        spread(d, lab, at, heap, (k, q) -> block[q] == 0 || plate[q] < 0, Double.MAX_VALUE);
+        for (int k = 0; k < N; k++) if (block[k] != 0 && plate[k] >= 0) lab[k] = -1;
+        return lab;
     }
 
     /** Pieces of a plate cut off from it (small exclaves) join the plate round them. */
@@ -720,6 +754,9 @@ final class PlanetTectonics {
         return p < q ? ((long) p << 32) | q : ((long) q << 32) | p;
     }
 
+    /** Weight of a colliding suture among the boundaries that set the plates' motions (a choice, not measured). */
+    private static final double COLLIDE_WEIGHT = 4;
+
     private void solveMotions(SplittableRandom rnd, boolean supercontinent) {
         // edges: each cell with its east and south neighbour
         nEdge = 0;
@@ -798,6 +835,8 @@ final class PlanetTectonics {
             double[] q = cross(m, n);   // (wA - wB) x m . n = (wA - wB) . (m x n)
             double w = edgeLen(i);
             wSum += w;
+            // (a suture meant to close counts more than its length: the long trenches round the continents outvote it)
+            if (ca && cb && splitMode.getOrDefault(key, M_RIFT) == M_COLLIDE) w *= COLLIDE_WEIGHT;
             for (int r = 0; r < 3; r++) {
                 for (int c2 = 0; c2 < 3; c2++) {
                     double v = w * q[r] * q[c2];
