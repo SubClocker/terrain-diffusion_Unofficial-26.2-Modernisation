@@ -45,8 +45,9 @@ public final class SnowBlocks {
     private SnowBlocks() {
     }
 
-    /** Time a tick may take before no further quarter chunk is begun (ns). */
+    /** Time a tick may take before no further columns are begun (ns), and columns between two looks at the time. */
     private static final long BUDGET_NS = 250_000;
+    private static final int AT_ONCE = 4;
     /** Chunks looked at a tick for whether their snow has moved on. */
     private static final int LOOKS = 24, STEPS = 256;
     /** Change of the snow (layers) from which a chunk is laid again. */
@@ -65,9 +66,9 @@ public final class SnowBlocks {
         byte[] rank;
         /** Heights (m) the chunk's ground and crowns span. */
         float lo = Float.NaN, hi;
-        /** The snow to lay, and which quarters still await it (bits). */
+        /** The snow to lay, which quarters still await it (bits), and how many columns of the next one have it. */
         SnowField to;
-        int left;
+        int left, done;
         int epoch = Integer.MIN_VALUE;
         boolean queued, gone;
 
@@ -163,7 +164,7 @@ public final class SnowBlocks {
             ArrayDeque<Loaded> q = !DUE_NOW[0].isEmpty() ? DUE_NOW[0] : !DUE_NOW[1].isEmpty() ? DUE_NOW[1] : DUE_NOW[2];
             Loaded l = q.peek();
             if (l == null) break;
-            if (!l.gone && l.left != 0) lay(level, l);
+            if (!l.gone && l.left != 0) lay(level, l, t0 + BUDGET_NS);
             if (l.gone || l.left == 0) {
                 q.poll();
                 l.queued = false;
@@ -222,24 +223,40 @@ public final class SnowBlocks {
         return (float) (Math.max(0, y - HeightConverter.seaLevel()) * WeatherService.metresPerBlock());
     }
 
-    /** Lays the next quarter of a chunk. */
-    private static void lay(ServerLevel level, Loaded l) {
+    /**
+     * Goes on with the next quarter of a chunk until {@code until}. A quarter left half done counts as not laid: laying it
+     * again changes nothing in the columns that have their snow.
+     */
+    private static void lay(ServerLevel level, Loaded l, long until) {
         int part = Integer.numberOfTrailingZeros(l.left);
-        l.left &= l.left - 1;
         int x0 = l.chunk.getPos().getMinBlockX(), z0 = l.chunk.getPos().getMinBlockZ();
         if (l.snow.lie == null) {
             l.snow.lie = SnowLie.of(playHeights(level), x0, z0, SnowWeather.south(z0 * WeatherService.metresPerBlock()));
+            return;
         }
-        if (l.rank == null) l.rank = ranks(l.snow.lie, x0, z0);
+        if (l.rank == null) {
+            l.rank = ranks(l.snow.lie, x0, z0);
+            return;
+        }
         SnowField was = l.snow.laid[part];
         if (was != null) was = was.over(l.to.k0, l.to.n);
         Column c = new Column(level, l.chunk, l.snow, was, l.to, falls(level), true);
-        for (int dz = part >> 1; dz < 16; dz += 2) {
-            for (int dx = part & 1; dx < 16; dx += 2) c.lay(x0 + dx, z0 + dz, (l.rank[dx | dz << 4] & 0xff) / 255f);
+        while (l.done < 64) {
+            for (int q = 0; q < AT_ONCE; q++, l.done++) {
+                int dx = part & 1 | (l.done & 7) << 1, dz = part >> 1 | l.done >> 3 << 1;
+                c.lay(x0 + dx, z0 + dz, (l.rank[dx | dz << 4] & 0xff) / 255f);
+            }
+            if (System.nanoTime() >= until) break;
         }
+        changed += c.changed;
+        if (l.done < 64) {
+            if (c.changed > 0) l.chunk.markUnsaved();
+            return;
+        }
+        l.done = 0;
+        l.left &= l.left - 1;
         l.snow.laid[part] = l.to;
         parts++;
-        changed += c.changed;
         if (l.chunk.getAttached(SnowChunk.TYPE) != l.snow) l.chunk.setAttached(SnowChunk.TYPE, l.snow);
         else l.chunk.markUnsaved();
         if (l.left == 0) span(l);   // what was built or dug since counts from the next time on
