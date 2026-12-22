@@ -258,7 +258,8 @@ final class Low {
         int hx = east ? m.x1() : m.x0(), hz = m.z0() + (m.d() - 1) / 2;
         in.hearth(h, hx, hz, east ? Direction.EAST : Direction.WEST, l.flat ? c + 1 : c);
         if (want > 0) h.beds(want);
-        in.hall(h, false);
+        if (type == BuildingType.TAVERN) in.taproom(h);
+        else in.hall(h, false);
     }
 
     /** A partition that meets the front in a window: a post instead of the pane. */

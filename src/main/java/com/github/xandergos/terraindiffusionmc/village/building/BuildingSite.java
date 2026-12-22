@@ -31,10 +31,24 @@ import net.minecraft.core.Direction;
  *                    design draws them on the natural ground (0 up to {@link BuildingType#gardenMax})
  * @param joinLeft    the neighbour at {@code lx = -1} touches this plot: the wall stands on the footprint's edge, blank
  * @param joinRight   the same on the side of {@code lx = width}
+ * @param wealth      0 poor, 1 common, 2 rich, -1 from the seed; changes materials and fittings, never walls, doors, floors or stairs
+ * @param repair      0 falling down, 1 neglected, 2 kept, 3 just done up, -1 from the seed; the same promise
  */
 public record BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
                            Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
-                           int garden, boolean joinLeft, boolean joinRight) {
+                           int garden, boolean joinLeft, boolean joinRight, int wealth, int repair) {
+    /** A building whose wealth and repair follow from its seed. */
+    public BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
+                        Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
+                        int garden, boolean joinLeft, boolean joinRight) {
+        this(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, -1, -1);
+    }
+
+    /** The same plot and building in another state. */
+    public BuildingSite with(int wealth, int repair) {
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair);
+    }
+
     /** A free-standing building without a garden of its own. */
     public BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
                         Palette palette, int settlementSize, char waterSide, short[] terrainLocal) {

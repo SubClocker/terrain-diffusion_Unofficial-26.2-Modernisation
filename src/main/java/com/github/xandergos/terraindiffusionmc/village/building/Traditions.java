@@ -34,10 +34,15 @@ final class Traditions {
                 BuildingType.SHED, BuildingType.DOVECOTE, BuildingType.ROOT_CELLAR, BuildingType.GRANARY);
         for (Tradition t : new Tradition[]{Tradition.WET_HILLS, Tradition.BOREAL, Tradition.HIGHLAND}) on(t, Stores::granary, BuildingType.GRANARY);
         for (Tradition t : Tradition.values()) on(t, Courtyard::draw, BuildingType.COURTYARD_HOUSE);
+        for (BuildingType t : new BuildingType[]{BuildingType.CHURCH, BuildingType.CHAPEL, BuildingType.WAYSIDE_CHAPEL}) BuildingCatalogue.register(t, Worship::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.SMITHY, BuildingType.TANNERY, BuildingType.WOODCUTTER_YARD, BuildingType.BAKEHOUSE, BuildingType.SMOKEHOUSE,
+                BuildingType.WASH_HOUSE, BuildingType.KILN, BuildingType.BOAT_SHED, BuildingType.WATERMILL, BuildingType.WINDMILL}) BuildingCatalogue.register(t, Craft::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.VILLAGE_HALL, BuildingType.INN, BuildingType.TOLL_HOUSE, BuildingType.TOWER_HOUSE, BuildingType.MARKET_HALL,
+                BuildingType.MARKET_STALL, BuildingType.WELL}) BuildingCatalogue.register(t, Civic::draw);
+        for (Tradition t : Tradition.values()) on(t, t == Tradition.SAVANNA || t == Tradition.STEPPE ? Low::draw : House::draw, BuildingType.TAVERN);
         for (var e : BY.entrySet()) {
-            BuildingDesign general = BuildingCatalogue.design(e.getKey());
             Map<Tradition, BuildingDesign> by = e.getValue();
-            BuildingCatalogue.register(e.getKey(), (s, c) -> by.getOrDefault(s.palette().tradition(), general).build(s, c));
+            BuildingCatalogue.register(e.getKey(), (s, c) -> by.get(s.palette().tradition()).build(s, c));
         }
     }
 }

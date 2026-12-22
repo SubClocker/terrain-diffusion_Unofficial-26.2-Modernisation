@@ -314,7 +314,7 @@ final class House {
                     if (nearDoor(a, i) || b == low && q == Direction.NORTH && Math.abs(i - di) < 2 || !sh.open(a, b, lows)[i] || !Kit.full(a.at(i, 1, 0))) continue;
                     if (q == Direction.SOUTH && j % 2 == 0) continue;
                     if (type == BuildingType.SHOP_HOUSE && q == Direction.NORTH) continue;
-                    a.set(i, 1, 0, l.bars);
+                    a.set(i, 1, 0, inn() ? l.pane : l.bars);
                 }
             }
         }
@@ -394,6 +394,8 @@ final class House {
         want = type.beds(k.s.variant());
         Room g = this.in.room(in, 0, ground, stairFoot);
         if (type == BuildingType.SHOP_HOUSE) shop(g);
+        else if (inn()) this.in.taproom(g);
+        else if (type == BuildingType.WATERMILL) mill(g);
         else {
             if (in.w() >= 7) this.in.byre(g, toRight ? in.x1() : in.x0(), in.z0(), k.chance(0.5) ? new String[]{"cow", "cow", "sheep"} : new String[0]);
             if (type == BuildingType.FARMHOUSE) {
@@ -404,6 +406,17 @@ final class House {
             this.in.stores(g);
         }
         if (low2 != null) this.in.kitchen(this.in.room(low2.grow(-1), 0, ground));
+    }
+
+    private boolean inn() { return type == BuildingType.TAVERN || type == BuildingType.INN; }
+
+    private void mill(Room g) {
+        int[] c = g.wallSpot(Direction.SOUTH);
+        if (c != null) g.job(c[0], c[1], B("composter").trySetValue(BlockStateProperties.LEVEL_COMPOSTER, 6), "farmer");
+        g.anywhere(B("hay_block"));
+        g.anywhere(Inside.barrel());
+        g.anywhere(Inside.barrel());
+        in.lamps(g);
     }
 
     private void shop(Room g) {
@@ -451,6 +464,7 @@ final class House {
         Face a = f.face(low, Direction.NORTH);
         int di = doorX - low.x0();
         if (yard != null) return;
+        if (inn() || type == BuildingType.SHOP_HOUSE) sh.sign(a, di > a.n / 2 ? di - 2 : di + 2, 2);
         int bench = di > a.n / 2 ? di - 3 : di + 3;
         if (bench > 0 && bench < a.n - 1 && k.chance(0.7)) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
         if (k.chance(0.6)) a.put(di > a.n / 2 ? di + 1 : di - 1, 0, 1, k.flowerPot());

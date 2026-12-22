@@ -366,6 +366,13 @@ final class Shell {
         f.door(a, i, 0, l.door, hinge);
     }
 
+    /** A trade sign on a bracket that stands out over the street at row y. */
+    void sign(Face a, int i, int y) {
+        if (!a.plot(i, 1) || !a.free(i, y, 1) && !Kit.isShutter(a.at(i, y, 1))) return;
+        String w = l.frameWood.equals("bamboo") ? "oak" : l.frameWood;
+        a.set(i, y, 1, facing(B(w + "_wall_hanging_sign"), Direction.EAST));
+    }
+
     /** Boards of a jutting floor or balcony, seen from below. */
     BlockState deck() { return top(l.boardSlab); }
 }

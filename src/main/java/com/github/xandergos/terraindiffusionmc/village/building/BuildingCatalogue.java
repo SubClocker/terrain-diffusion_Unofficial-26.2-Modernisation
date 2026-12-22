@@ -8,28 +8,17 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * The design of every {@link BuildingType}. Each type starts with the {@link PlaceholderDesigns placeholder} (simple
- * timber-and-stone boxes with the right footprint, door to the street, beds and job-site blocks); real designs replace
- * them with {@link #register}, e.g. from a static initialiser of the class that holds them, called from
- * {@link #registerDefaults()}.
+ * The design of every {@link BuildingType}, by the {@link Tradition} of the place ({@link Traditions}).
  */
 public final class BuildingCatalogue {
     private static final Map<BuildingType, BuildingDesign> DESIGNS = new EnumMap<>(BuildingType.class);
 
     static {
-        for (BuildingType t : BuildingType.values()) DESIGNS.put(t, PlaceholderDesigns.INSTANCE);
-        registerDefaults();
+        Traditions.register();
+        for (BuildingType t : BuildingType.values()) if (!DESIGNS.containsKey(t)) throw new IllegalStateException("no design for " + t);
     }
 
     private BuildingCatalogue() {
-    }
-
-    /** Hook for the real designs: register them here so they load with the catalogue. */
-    private static void registerDefaults() {
-        Dwellings.register();
-        Churches.register();
-        Works.register();
-        Traditions.register();
     }
 
     /** Replaces the design of a type. */

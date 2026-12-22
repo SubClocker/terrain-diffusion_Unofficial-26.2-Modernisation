@@ -43,6 +43,8 @@ final class Look {
     /** 0 poor, 1 common, 2 rich; and 0 new .. 1 old. */
     final int wealth;
     final double age;
+    /** State of repair: 0 falling down, 1 neglected, 2 kept, 3 just done up. */
+    final int repair;
 
     /** Walls of the ground floor, of the floors above, and of a single-storey house. */
     Wall below = Wall.STONE, above, single;
@@ -82,14 +84,16 @@ final class Look {
         this.k = f.k;
         this.p = k.p;
         this.t = p.tradition();
-        double w = k.rnd();
-        wealth = switch (k.s.type()) {
+        double w = k.roll(1);
+        wealth = k.s.wealth() >= 0 ? Math.min(2, k.s.wealth()) : switch (k.s.type()) {
             case COTTAGE, HUT, SHED, COOP, CROFT -> 0;
             case HOUSE_TALL, COURTYARD_HOUSE, VILLAGE_HALL, INN -> 2;
             default -> w < 0.25 ? 0 : w < 0.78 ? 1 : 2;
         };
-        age = k.rnd();
-        cloth = k.pick("red", "white", "brown", "green", "blue", "yellow", "light_gray", "cyan", "orange");
+        double years = k.roll(2);
+        repair = k.s.repair() >= 0 ? Math.min(3, k.s.repair()) : years < 0.15 ? 3 : 2;
+        age = switch (repair) { case 3 -> 0.35 * years; case 2 -> years; case 1 -> 0.55 + 0.45 * years; default -> 0.8 + 0.2 * years; };
+        cloth = pick(3, "red", "white", "brown", "green", "blue", "yellow", "light_gray", "cyan", "orange");
         k.bed = B(cloth + "_bed");
         switch (t) {
             case WET_HILLS -> wetHills();
@@ -103,10 +107,10 @@ final class Look {
             case TROPICS -> tropics();
         }
         stack = switch (t) {
-            case WET_HILLS, COAST -> k.pick(0, 0, 2);
-            case INLAND -> k.pick(0, 2, 2, 3);
-            case STEPPE -> k.pick(1, 1, 3);
-            default -> k.pick(1, 1, 2);
+            case WET_HILLS, COAST -> pick(4, 0, 0, 2);
+            case INLAND -> pick(5, 0, 2, 2, 3);
+            case STEPPE -> pick(6, 1, 1, 3);
+            default -> pick(7, 1, 1, 2);
         };
         if (bracket == null) bracket = B(frameWood + "_stairs");
         if (shutter == null) shutter = trap;
@@ -162,6 +166,11 @@ final class Look {
         };
     }
 
+    private boolean chance(int choice, double q) { return k.roll(choice) < q; }
+
+    @SafeVarargs
+    private <T> T pick(int choice, T... a) { return a[(int) (k.roll(choice) * a.length)]; }
+
     static String name(BlockState s) {
         return BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath();
     }
@@ -213,9 +222,9 @@ final class Look {
         timber("dark_oak", "spruce");
         rubble();
         above = Wall.LATTICE;
-        single = k.chance(0.6) ? Wall.LATTICE : Wall.BOARDS;
+        single = chance(8, 0.6) ? Wall.LATTICE : Wall.BOARDS;
         hip = 1;
-        boolean white = wealth > 0 && k.chance(0.75);
+        boolean white = wealth > 0 && chance(9, 0.75);
         if (white) {
             stone = f.mix("polished_diorite", "diorite", 16 + age * 14);
             plinth = p.rock() == com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.LIMESTONE ? stone : plinth;
@@ -232,7 +241,7 @@ final class Look {
             infill = f.mix("smooth_quartz", "calcite", 20 + age * 30);
         }
         infillSlab = B("smooth_quartz_slab");
-        glass(k.chance(0.6));
+        glass(chance(10, 0.6));
         tiles(B("dark_oak_slab"));
         chimneys(white ? "polished_diorite" : "stone_bricks", white ? "diorite_wall" : "stone_brick_wall", "brick_slab");
     }
@@ -240,46 +249,46 @@ final class Look {
     private void coast() {
         timber("dark_oak", "dark_oak");
         rubble();
-        above = k.chance(0.8) ? Wall.BOARDS : Wall.PLASTER;
+        above = chance(11, 0.8) ? Wall.BOARDS : Wall.PLASTER;
         if (above == Wall.PLASTER) { infill = f.mix("calcite", "smooth_quartz", 18); infillSlab = B("smooth_quartz_slab"); }
-        single = k.chance(0.5) ? Wall.STONE : Wall.BOARDS;
+        single = chance(12, 0.5) ? Wall.STONE : Wall.BOARDS;
         hip = 0.4;
-        glass(k.chance(0.35));
+        glass(chance(13, 0.35));
         tiles(B("spruce_slab"));
         chimneys("bricks", "brick_wall", "brick_slab");
         floor = floorUp = Frame.plain(B("spruce_planks"));
         boardStair = B("spruce_stairs");
         party = f.mix("cobblestone", "bricks", 22, "andesite", 15);
-        tie = k.chance(0.75);
+        tie = chance(14, 0.75);
     }
 
     private void inland() {
-        timber(k.chance(0.7) ? "dark_oak" : "spruce", "spruce");
+        timber(chance(15, 0.7) ? "dark_oak" : "spruce", "spruce");
         rubble();
-        above = wealth == 0 || k.chance(0.25) ? Wall.BRICK : Wall.PLASTER;
+        above = wealth == 0 || chance(16, 0.25) ? Wall.BRICK : Wall.PLASTER;
         infill = above == Wall.BRICK ? f.mix("bricks", "mud_bricks", 10 + age * 22) : wealth == 2 ? f.mix("smooth_quartz") : f.mix("calcite", "smooth_quartz", 18);
         infillSlab = B(above == Wall.BRICK ? "brick_slab" : "smooth_quartz_slab");
         hip = 0.65;
         glass(false);
         tiles(B("spruce_slab"));
         chimneys("bricks", "brick_wall", "brick_slab");
-        if (wealth > 0 && k.chance(0.3)) shutter = B(k.pick("warped_trapdoor", "mangrove_trapdoor"));
+        if (wealth > 0 && chance(17, 0.3)) shutter = B(pick(18, "warped_trapdoor", "mangrove_trapdoor"));
     }
 
     private void highland() {
         timber("spruce", "spruce");
         rubble();
-        above = k.chance(0.6) ? Wall.LOGS : Wall.BOARDS;
-        single = k.chance(0.45) ? Wall.STONE : Wall.LOGS;
+        above = chance(19, 0.6) ? Wall.LOGS : Wall.BOARDS;
+        single = chance(20, 0.45) ? Wall.STONE : Wall.LOGS;
         log = B(age > 0.5 ? "spruce_log" : "stripped_spruce_log");
         post = B("spruce_log");
         pitch = 2;
         hip = 0;
         glass(false);
-        tile = bargeboards(p.rock() == com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.VOLCANIC || k.chance(0.25)
+        tile = bargeboards(p.rock() == com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.VOLCANIC || chance(21, 0.25)
                 ? cover("cobbled_deepslate", "cobbled_deepslate", B("spruce_slab")) : cover("spruce", "spruce_planks", B("spruce_slab")), "dark_oak");
         chimneys(name(p.dressed()), name(p.dressedWall()), p.dressedStem() + "_slab");
-        if (k.chance(0.35)) shutter = B(k.pick("mangrove_trapdoor", "spruce_trapdoor", "dark_oak_trapdoor"));
+        if (chance(22, 0.35)) shutter = B(pick(23, "mangrove_trapdoor", "spruce_trapdoor", "dark_oak_trapdoor"));
     }
 
     private void steppe() {
@@ -288,32 +297,32 @@ final class Look {
         above = single = below = Wall.LIME;
         infill = f.mix("smooth_quartz", "calcite", 8 + age * 14);
         infillSlab = B("smooth_quartz_slab");
-        foot = Frame.plain(B(k.pick("light_blue_terracotta", "blue_terracotta", "brown_terracotta", "yellow_terracotta", "terracotta", "light_blue_terracotta")));
+        foot = Frame.plain(B(pick(24, "light_blue_terracotta", "blue_terracotta", "brown_terracotta", "yellow_terracotta", "terracotta", "light_blue_terracotta")));
         pitch = 2;
         hip = 0.75;
         glass(false);
-        tile = wealth == 2 && k.chance(0.6) ? clay(B("oak_slab")) : thatch(B("oak_slab"));
+        tile = wealth == 2 && chance(25, 0.6) ? clay(B("oak_slab")) : thatch(B("oak_slab"));
         chimneys("smooth_quartz", "diorite_wall", "brick_slab");
-        shutter = B(k.pick("warped_trapdoor", "warped_trapdoor", "oak_trapdoor", "spruce_trapdoor"));
+        shutter = B(pick(26, "warped_trapdoor", "warped_trapdoor", "oak_trapdoor", "spruce_trapdoor"));
         if (shutter.is(B("warped_trapdoor").getBlock())) door = B("warped_door");
     }
 
     private void boreal() {
         timber("spruce", "spruce");
         rubble();
-        boolean red = wealth > 0 && k.chance(0.45);
+        boolean red = wealth > 0 && chance(27, 0.45);
         above = single = red ? Wall.BOARDS : Wall.LOGS;
         log = B(age > 0.7 ? "dark_oak_log" : age > 0.3 ? "spruce_log" : "stripped_spruce_log");
         if (red) {   // red ochre paint, white corner boards
             board = B("mangrove_planks");
             boards = infill = Frame.plain(board);
             post = B("stripped_pale_oak_log");
-            shutter = B(k.pick("pale_oak_trapdoor", "dark_oak_trapdoor", "warped_trapdoor"));
+            shutter = B(pick(28, "pale_oak_trapdoor", "dark_oak_trapdoor", "warped_trapdoor"));
         } else post = log;
         pitch = 2;
         hip = 0;
         glass(false);
-        if (!red && k.chance(0.45)) tile = turf();
+        if (!red && chance(29, 0.45)) tile = turf();
         else tile = bargeboards(cover(red ? "dark_oak" : "spruce", red ? "dark_oak_planks" : "spruce_planks", B("spruce_slab")), red ? "pale_oak" : "dark_oak");
         chimneys(red ? "bricks" : "cobblestone", red ? "brick_wall" : "cobblestone_wall", red ? "brick_slab" : "cobblestone_slab");
     }
@@ -332,8 +341,8 @@ final class Look {
         rubble();
         above = single = below = Wall.MUD;
         boolean sand = p.stone().equals("sandstone") || p.rock() == com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.SANDSTONE;
-        infill = sand ? f.mix("smooth_sandstone", "sandstone", 10 + age * 25) : f.mix(k.chance(0.5) ? "packed_mud" : "mud_bricks", "mud_bricks", 10, "packed_mud", 10 + age * 14);
-        if (wealth == 2 && k.chance(0.5)) infill = f.mix("calcite", "smooth_sandstone", age * 12);
+        infill = sand ? f.mix("smooth_sandstone", "sandstone", 10 + age * 25) : f.mix(chance(30, 0.5) ? "packed_mud" : "mud_bricks", "mud_bricks", 10, "packed_mud", 10 + age * 14);
+        if (wealth == 2 && chance(31, 0.5)) infill = f.mix("calcite", "smooth_sandstone", age * 12);
         infillSlab = B(sand ? "smooth_sandstone_slab" : "mud_brick_slab");
         foot = stone;
         flat = true;
@@ -349,10 +358,10 @@ final class Look {
         timber("acacia", "acacia");
         rubble();
         above = single = below = Wall.MUD;
-        infill = f.mix(k.pick("packed_mud", "terracotta", "packed_mud", "mud_bricks"), "packed_mud", 10 + age * 12);
+        infill = f.mix(pick(32, "packed_mud", "terracotta", "packed_mud", "mud_bricks"), "packed_mud", 10 + age * 12);
         infillSlab = B("mud_brick_slab");
-        foot = Frame.plain(B(k.pick("mud_bricks", "white_terracotta", "brown_terracotta", "red_terracotta")));
-        flat = wealth > 0 && k.chance(0.35);
+        foot = Frame.plain(B(pick(33, "mud_bricks", "white_terracotta", "brown_terracotta", "red_terracotta")));
+        flat = wealth > 0 && chance(34, 0.35);
         pitch = 2;
         hip = 1;
         glass(false);
@@ -367,13 +376,13 @@ final class Look {
         boolean jungle = !p.wood().equals("mangrove");
         timber(jungle ? "jungle" : "mangrove", jungle ? "jungle" : "mangrove");
         rubble();
-        above = single = k.chance(0.5) ? Wall.WEAVE : Wall.BOARDS;
+        above = single = chance(35, 0.5) ? Wall.WEAVE : Wall.BOARDS;
         if (above == Wall.WEAVE) { infill = f.mix("bamboo_mosaic", "bamboo_planks", 12); infillSlab = B("bamboo_mosaic_slab"); }
         pitch = 2;
         hip = 0.6;
         glass(false);
         bars = fence;
-        tile = k.chance(0.6) ? thatch(B("jungle_slab")) : cover("dark_oak", "dark_oak_planks", B("jungle_slab"));
+        tile = chance(36, 0.6) ? thatch(B("jungle_slab")) : cover("dark_oak", "dark_oak_planks", B("jungle_slab"));
         chimneys("cobblestone", "cobblestone_wall", "cobblestone_slab");
         smoke = false;
     }

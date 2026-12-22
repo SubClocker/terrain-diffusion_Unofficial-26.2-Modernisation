@@ -90,8 +90,6 @@ final class Farm {
             for (int y = 0; y < 4; y++) { a.set(m - 2, y, 0, l.post); a.set(m + 2, y, 0, l.post); }
             // doors thrown open against the wall
             for (int y = 0; y < 3; y++) for (int s = -1; s <= 1; s += 2) if (a.n > 8) a.put(m + 3 * s, y, 1, Kit.shutter(B(l.frameWood + "_trapdoor"), Direction.NORTH));
-            if (q == Direction.NORTH) for (int i = m - 1; i <= m + 1; i++) a.set(i, 0, 0, facing(l.gate, Direction.NORTH));
-            else for (int i = m - 1; i <= m + 1; i++) a.set(i, 0, 0, facing(l.gate, Direction.NORTH));
             k.doorAt(a.px(m, 1), a.pz(m, 1), q == Direction.NORTH ? BuildingCatalogue.DOOR_CART : BuildingCatalogue.DOOR_YARD);
             if (!l.flat && k.roofUnderY(a.px(m, 0), a.pz(m, 0)) > top + 3) {   // loading door under a hoist beam
                 for (int y = top; y < top + 2; y++) a.set(m, y, 0, Kit.shutter(l.trap, Direction.NORTH));
