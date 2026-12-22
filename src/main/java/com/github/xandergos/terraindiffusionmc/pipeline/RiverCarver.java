@@ -789,14 +789,16 @@ final class RiverCarver {
             for (int x = 0; x < W; x++) {
                 int p = y * W + x;
                 if (water[p] != NO_WATER) continue;
-                // the sea is not walled off from a river (a lake is still held in)
+                // the sea is not walled off from a river (a lake is still held in), nor from the
+                // still water at its own level that a river's mouth is: that wall was a sill a
+                // block wide across the mouth, all along the coast the channel was cut through
                 boolean lakesOnly = v4 && ground0[p] < 0f;
                 int need = Integer.MIN_VALUE;
                 if (y > 0 && holds(water, flow, p - W, lakesOnly)) need = Math.max(need, yOf(water[p - W], scale));
                 if (y + 1 < H && holds(water, flow, p + W, lakesOnly)) need = Math.max(need, yOf(water[p + W], scale));
                 if (x > 0 && holds(water, flow, p - 1, lakesOnly)) need = Math.max(need, yOf(water[p - 1], scale));
                 if (x + 1 < W && holds(water, flow, p + 1, lakesOnly)) need = Math.max(need, yOf(water[p + 1], scale));
-                if (need == Integer.MIN_VALUE) continue;
+                if (need == Integer.MIN_VALUE || (lakesOnly && need <= sea)) continue;
                 if (v7) {
                     // (relief version 7: to the water's surface, in metres as in blocks)
                     float needM = -Float.MAX_VALUE;
