@@ -61,14 +61,19 @@ public final class SettlementAhead {
                 site = u.place();
             }
         }
-        SettlementIndex.missed();   // (what these two did not know is nobody else's question)
-        if (at == null && site == null || !BUSY.compareAndSet(false, true)) return;
+        // the lights of the coast follow from the settlements, so they come after them
+        Runnable light = null;
+        if (at == null && site == null) for (ServerPlayer p : s.getPlayerList().getPlayers()) if (light == null && p.level() == ow) light = CoastLights.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
+        SettlementIndex.missed();   // (what these did not know is nobody else's question)
+        if (at == null && site == null && light == null || !BUSY.compareAndSet(false, true)) return;
         final int x = at == null ? 0 : at[0], z = at == null ? 0 : at[1];
         final SettlementIndex.Placed of = site;
+        final Runnable then = light;
         LocalTerrainProvider.Behind[] b = new LocalTerrainProvider.Behind[1];
         Thread t = new Thread(() -> {
             try {
-                if (of != null) SettlementIndex.onGround(of);
+                if (then != null) then.run();
+                else if (of != null) SettlementIndex.onGround(of);
                 else SettlementIndex.in(x, z, x + 1, z + 1);
                 failed = SettlementIndex.missed();
             } finally {

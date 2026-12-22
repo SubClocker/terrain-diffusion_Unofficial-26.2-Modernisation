@@ -123,6 +123,18 @@ public final class SiteSearch {
         ground = g;
     }
 
+    /** {@link Ground#land}, or {@link NoGround}. */
+    static Land land(int i0, int j0, int n, int[] cell) {
+        Land l;
+        try {
+            l = ground.land(i0, j0, n, cell);
+        } catch (Exception e) {
+            throw new NoGround(e);
+        }
+        if (l == null) throw new NoGround(null);
+        return l;
+    }
+
     private static int classOf(int buildings) {
         int c = 0;
         while (buildings > CLASS[c]) c++;
@@ -146,13 +158,7 @@ public final class SiteSearch {
         final int over = SettlementIndex.coreRadius(want) / s > RIM ? 1 : 0;
         final int[] cell = {over == 0 ? ci : Math.floorDiv(i0 + pad / 2, CELL), over == 0 ? cj : Math.floorDiv(j0 + pad / 2, CELL),
                 over == 0 ? ci + 1 : Math.floorDiv(i0 + n - 1 - pad / 2, CELL) + 1, over == 0 ? cj + 1 : Math.floorDiv(j0 + n - 1 - pad / 2, CELL) + 1};
-        Land l;
-        try {
-            l = ground.land(i0, j0, n, cell);
-        } catch (Exception e) {
-            throw new NoGround(e);
-        }
-        if (l == null) throw new NoGround(null);
+        Land l = land(i0, j0, n, cell);
         final List<SiteFeature> features = l.features == null || !w.founded.byWater() ? List.of() : l.features.stream()
                 .filter(f -> w.founded == SiteKind.RIVER_MOUTH == (f.kind() == SiteKind.RIVER_MOUTH)).toList();
         if (w.founded == SiteKind.RIVER_MOUTH && features.isEmpty()) return null;
@@ -323,7 +329,7 @@ public final class SiteSearch {
      * Mean slope (rise over run) round every dry pixel, over h pixels each way; large where the ground makes a step no
      * house can stand on. Taken between dry pixels only: a river bed is no slope of the ground beside it.
      */
-    private static float[] slope(float[] z, byte[] wet, int n, int h) {
+    static float[] slope(float[] z, byte[] wet, int n, int h) {
         float[] raw = new float[n * n];
         for (int i = 0; i < n; i++)
             for (int j = 0; j < n; j++) {
@@ -354,7 +360,7 @@ public final class SiteSearch {
     }
 
     /** Distance (pixels, chamfer 1 : 1.4) of every pixel to the nearest one of a kind; large without one. */
-    private static float[] distance(byte[] wet, int n, int kind) {
+    static float[] distance(byte[] wet, int n, int kind) {
         float[] d = new float[n * n];
         for (int k = 0; k < d.length; k++) d[k] = wet[k] == kind ? 0f : 1e6f;
         for (int i = 0; i < n; i++)

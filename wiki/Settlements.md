@@ -107,6 +107,28 @@ The limits and distances here are assumptions of the mod, set so that the coldes
 and milder ones a chain of them. They are not taken from a checked source. The months of open water count air above
 -1.8 degC, the freezing point of sea water; the mod does not read sea ice for this.
 
+## Lights on the coast
+
+Where ships pass, there are lights. They follow from the ports, so a coast without ports has none.
+
+| Light | Where |
+|---|---|
+| Harbour light | on the shore of a port, open to the sea. The smallest have 8 buildings; about one in ten of those has a light, from 32 buildings on every port |
+| Lighthouse on a headland | on a cape or a strait that ships pass on their way between two ports, both within 46 km. Level ground for the keeper's house lies a few blocks behind it, and where the shore allows it a landing in its lee |
+| Rock light | on a small islet before such a headland, rarely, and only where the ports are wealthy |
+| Beacon fire | instead of a lighthouse where the ports are small and poor |
+
+- **How far apart.** Lighthouses on headlands stand at least 45 km (12,000 blocks at scale 8) apart on a busy coast and
+  about 100 km on a quiet one. With the harbour lights that makes one light for about every 45 km of coast in a sample
+  of 5,600 km of settled coast of an endless world.
+- **Which headland.** Two ports send ships past a point when it makes their way hardly longer. The more and the larger
+  such ports are and the wider the sea lies open, the better the point; shoals before it count a little more.
+- **The spot** is chosen on the finished ground: seen from far over a wide angle, back from the edge of a cliff, out of
+  the surf on a flat shore. Fog and low cloud hide a light that stands too high, so spots above 40 m count less, and a
+  tower on a cliff is lower than one on flat sand.
+
+All of these numbers are design values of the mod.
+
 ## Layout
 
 - A **main street** follows the terrain (contour-friendly, no steep climbs), paved more often the larger the place

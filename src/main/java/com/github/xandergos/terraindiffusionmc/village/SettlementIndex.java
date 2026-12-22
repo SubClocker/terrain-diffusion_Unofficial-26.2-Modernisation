@@ -182,6 +182,7 @@ public final class SettlementIndex {
         SettlementPlanner.clearCache();
         RoadNetwork.clear();
         RoadRouter.clear();
+        CoastLights.clear();
     }
 
     /** Width (blocks) of the candidate cells. */
@@ -216,7 +217,7 @@ public final class SettlementIndex {
     }
 
     /** Another world, or other settings: everything is forgotten. The number is also what the kept list is known by. */
-    private static void checkStamp() {
+    static void checkStamp() {
         long s = (toolScale > 0 ? toolSeed * 31 + toolScale : LocalTerrainProvider.landStamp())
                 ^ Double.doubleToLongBits(rarity()) * 7;
         if (s == stamp) return;
@@ -229,7 +230,7 @@ public final class SettlementIndex {
 
     // ------------------------------------------------------------------ candidates
 
-    private static long key(int cx, int cz) {
+    static long key(int cx, int cz) {
         return ((long) cx << 32) ^ (cz & 0xffffffffL);
     }
 
@@ -239,7 +240,7 @@ public final class SettlementIndex {
         return (int) (WorldPlanet.periodBlocks() / cellBlocks());
     }
 
-    private static int wrapCell(int cx) {
+    static int wrapCell(int cx) {
         int p = periodCells();
         return p > 0 ? Math.floorMod(cx + p / 2, p) - p / 2 : cx;
     }
@@ -259,7 +260,7 @@ public final class SettlementIndex {
         main = null;
     }
 
-    private static boolean mayWait() {
+    static boolean mayWait() {
         Thread t = Thread.currentThread();
         if (t == main || t.getName().equals("Render thread")) return false;
         if (!LocalTerrainProvider.onInferenceThread()) return true;
@@ -267,6 +268,38 @@ public final class SettlementIndex {
         if (!warned) LoggerFactory.getLogger(SettlementIndex.class).error("The thread of the terrain models asked for settlements", new IllegalStateException());
         warned = true;
         return false;
+    }
+
+    /** The settings the list belongs to, as a number. */
+    static long stamp() {
+        return stamp;
+    }
+
+    /** Notes that something was left out ({@link #missed}). */
+    static void miss() {
+        MISSED.get()[0] = true;
+    }
+
+    /** The settlement as the list has it, for one that {@link #near} or {@link #onGround} gave. */
+    static Placed listed(Placed p) {
+        int cx = (int) (p.s.id >> 32), cz = (int) p.s.id;
+        Cand c = cand(cx, cz);
+        return c == NONE ? null : new Placed(toSettlement(cx, cz, c), p.shiftX);
+    }
+
+    static void write(java.io.DataOutputStream out, Placed p) throws java.io.IOException {
+        Settlement s = p.s;
+        out.writeLong(s.id);
+        for (int v : new int[]{s.x, s.z, s.livelihood.ordinal(), s.kind.ordinal(), s.waterX, s.waterZ, s.buildings, s.coreRadius, s.radius, p.shiftX}) out.writeInt(v);
+        out.writeFloat(s.suitability);
+        out.writeLong(s.seed);
+    }
+
+    static Placed placed(java.io.DataInputStream in) throws java.io.IOException {
+        long id = in.readLong();
+        int[] v = new int[10];
+        for (int a = 0; a < v.length; a++) v[a] = in.readInt();
+        return new Placed(new Settlement(id, v[0], v[1], Livelihood.values()[v[2]], SiteKind.values()[v[3]], v[4], v[5], v[6], in.readFloat(), v[7], v[8], in.readLong()), v[9]);
     }
 
     /** Whether something was left out of what this thread was told since the last call, because it may not wait. */
@@ -288,7 +321,7 @@ public final class SettlementIndex {
         if (r != null) return r;
         long world = stamp;
         if (!ABSENT.contains(k)) {
-            r = SettlementStore.load(rx, rz, world, SettlementIndex::read);
+            r = SettlementStore.load('r', rx, rz, world, SettlementIndex::read);
             if (r != null) return keep(k, r, world);
             if (world == stamp) ABSENT.add(k);
         }
@@ -363,7 +396,7 @@ public final class SettlementIndex {
     }
 
     private static void save(int rx, int rz, Region r, long world) {
-        SettlementStore.save(rx, rz, world, out -> {
+        SettlementStore.save('r', rx, rz, world, out -> {
             for (Cand c : r.cands) write(out, c);
             for (int k = 0; k < RC * RC; k++) {
                 Cand c = r.standing.get(k);
@@ -430,12 +463,12 @@ public final class SettlementIndex {
 
     // ------------------------------------------------------------------ what a cell holds
 
-    private static boolean beyondPole(int z) {
+    static boolean beyondPole(int z) {
         return toolScale == 0 && WorldPlanet.active() && Math.abs(z) > WorldPlanet.poleBlocks() - 4L * cellBlocks();
     }
 
     /** How much sparser towns and harbours are than at scale 8 and rarity 1, per area. */
-    private static double thinned() {
+    static double thinned() {
         double km = goodSpacing() * 3.84 / cellBlocks(), r = COAST_SPACING_KM / km;
         return r * r;
     }
@@ -866,7 +899,7 @@ public final class SettlementIndex {
         return in(x0, z0, x1, z1, false);
     }
 
-    private static List<Placed> in(int x0, int z0, int x1, int z1, boolean wait) {
+    static List<Placed> in(int x0, int z0, int x1, int z1, boolean wait) {
         List<Placed> out = new ArrayList<>();
         if (!enabled()) return out;
         checkStamp();

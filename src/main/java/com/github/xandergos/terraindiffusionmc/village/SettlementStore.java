@@ -56,14 +56,14 @@ final class SettlementStore {
         dir = folder;
     }
 
-    private static Path file(int rx, int rz) {
+    private static Path file(char kind, int rx, int rz) {
         Path d = dir;
-        return d == null ? null : d.resolve("r." + rx + "." + rz + ".dat");
+        return d == null ? null : d.resolve(kind + "." + rx + "." + rz + ".dat");
     }
 
-    /** What is kept of a region, or null. */
-    static <T> T load(int rx, int rz, long settings, Reader<T> reader) {
-        Path f = file(rx, rz);
+    /** What is kept of a region, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast. */
+    static <T> T load(char kind, int rx, int rz, long settings, Reader<T> reader) {
+        Path f = file(kind, rx, rz);
         if (f == null) return null;
         try {
             byte[] b = Files.readAllBytes(f);
@@ -85,8 +85,8 @@ final class SettlementStore {
     }
 
     /** Has a region written soon; {@code writer} is asked on the saving thread. */
-    static synchronized void save(int rx, int rz, long settings, Writer writer) {
-        Path f = file(rx, rz);
+    static synchronized void save(char kind, int rx, int rz, long settings, Writer writer) {
+        Path f = file(kind, rx, rz);
         if (f == null) return;
         WAITING.put(f, out -> {
             out.writeInt(MAGIC);
