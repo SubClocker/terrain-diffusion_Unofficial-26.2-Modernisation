@@ -136,16 +136,57 @@ barrel_cactus arch=cactus wood=cactus leaves=none h=1,2 trunk=8 roots=0,0 years=
 
 # ---------------- shrubs
 shrub_hazel arch=multi outline=oval wood=oak leaves=oak_leaves h=3.5,5.5 trunk=2.6 stems=5,9 splay=0.5 base=0.08,0.2 radius=0.52,0.45 leader=0.75 up=0.3 crooked=0.25 depth=3 spacing=1.6 leaf=1.1,0.7,0.72 ragged=0.25 roots=0,0 years=20 life=70
-shrub_scrub_oak like=shrub_hazel outline=dome leaves=oak_leaves h=2,3.6 stems=3,6 base=0.1,0.15 radius=0.65,0.5 crooked=0.6 depth=2.5 years=30 life=100
-shrub_laurel like=shrub_hazel outline=round leaves=jungle_leaves h=2.5,4.2 stems=2,4 base=0.08,0.15 radius=0.5,0.42 leaf=1.1,0.9,0.85 years=30
-shrub_rhododendron like=shrub_hazel outline=dome leaves=flowering_azalea_leaves,azalea_leaves,0.55 h=2.4,4 stems=3,6 base=0.15,0.2 radius=0.6,0.5 crooked=0.6 depth=1.8 leaf=1.1,0.6,0.84 years=35 life=120
-shrub_ceanothus like=shrub_rhododendron outline=round h=2,3.4 radius=0.55,0.45 leaf=1.0,0.8,0.8 years=15 life=40
-shrub_jungle like=shrub_hazel wood=jungle leaves=jungle_leaves h=2,4 stems=2,5 base=0.15,0.2 radius=0.6,0.5 leaf=1.2,0.6,0.75 years=15
-shrub_chamise like=shrub_hazel outline=round wood=dark_oak leaves=dark_oak_leaves h=1.8,2.9 stems=5,8 splay=0.7 base=0.05,0.1 radius=0.55,0.5 leaf=0.8,0.8,0.8 years=15 life=80
+shrub_scrub_oak like=shrub_hazel outline=dome leaves=oak_leaves h=2,3.6 stems=3,6 radius=0.65,0.5 crooked=0.6 depth=2.5 years=30 life=100 base=0,0
+shrub_laurel like=shrub_hazel outline=round leaves=jungle_leaves h=2.5,4.2 stems=2,4 radius=0.5,0.42 leaf=1.1,0.9,0.85 years=30 base=0,0
+shrub_rhododendron like=shrub_hazel outline=dome leaves=flowering_azalea_leaves,azalea_leaves,0.55 h=2.4,4 stems=3,6 radius=0.6,0.5 crooked=0.6 depth=1.8 leaf=1.1,0.6,0.84 years=35 life=120 base=0,0
+shrub_ceanothus like=shrub_rhododendron outline=round h=2,3.4 radius=0.55,0.45 leaf=1.0,0.8,0.8 years=15 life=40 base=0,0
+shrub_jungle like=shrub_hazel wood=jungle leaves=jungle_leaves h=2,4 stems=2,5 radius=0.6,0.5 leaf=1.2,0.6,0.75 years=15 base=0,0
+# Low shrubs are drawn as sprays of twigs out of one block (CrownKind): blocks of leaves are too coarse for them.
+heather arch=palm crown=heather wood=palm_boots leaves=none h=1,1 trunk=2 stems=1,2 years=10 life=35
+shrub_chamise like=heather crown=chamise years=15 life=80
 shrub_manzanita like=shrub_scrub_oak wood=stripped_mangrove leaves=azalea_leaves h=2.4,4.2 trunk=3 stems=3,5 base=0.35,0.4 crooked=0.9 depth=1.4 leaf=1.0,0.6,0.78 years=25 life=90
-shrub_protea like=shrub_hazel outline=round leaves=oak_leaves,flowering_azalea_leaves,0.12 h=1.8,3 stems=3,5 base=0.1,0.1 radius=0.5,0.45 leaf=0.9,0.8,0.82 years=12 life=35
+shrub_protea like=heather crown=protea years=12 life=35
 shrub_thorn like=shrub_hazel outline=umbrella wood=acacia leaves=acacia_leaves h=2.5,4.2 stems=3,6 splay=0.8 base=0.35,0.4 radius=0.75,0.6 crooked=0.6 depth=1.6 leaf=1.0,0.5,0.62 years=25 life=80
-shrub_willow like=shrub_hazel h=1.2,2.2 trunk=1.4 stems=4,7 splay=1.2 base=0,0 radius=1.0,0.9 up=0 crooked=0.6 leaf=0.8,0.4,0.7 years=30 life=80
-shrub_dwarf_birch like=shrub_willow wood=birch leaves=birch_leaves h=1.2,2 crooked=0.5 years=35
-sagebrush like=shrub_hazel outline=round leaves=azalea_leaves h=1.3,2.3 trunk=2 stems=3,5 base=0,0 radius=0.65,0.6 crooked=0.7 leaf=0.8,0.6,0.7 years=20 life=70
-saxaul like=shrub_thorn wood=stripped_acacia leaves=acacia_leaves outline=irregular h=2.2,4.2 trunk=4 stems=1,3 base=0.3,0.35 radius=0.6,0.5 crooked=1 lean=1.2 weep=0.8 leaf=0.8,0.5,0.5 ragged=0.4 years=30 life=60
+shrub_willow like=heather crown=mat_willow stems=2,4 years=30 life=80
+shrub_dwarf_birch like=heather crown=dwarf_birch stems=1,3 years=35 life=80
+sagebrush like=heather crown=sagebrush years=20 life=70
+saxaul arch=forked crown=tuft_saxaul wood=weathered leaves=none h=2.4,4.6 trunk=4.5 base=0.22,0.25 spacing=1 tier=0,0,30,60,0 gens=4 three=0.3 crooked=0.9 lean=0.6 roots=0,0 years=30 life=60
+bilberry like=heather crown=bilberry stems=1,3 years=12 life=40
+gorse like=heather crown=gorse stems=1,2 years=10 life=30
+broom like=heather crown=broom stems=1,1 years=8 life=20
+lavender like=heather crown=lavender stems=1,2 years=8 life=20
+rosemary like=heather crown=rosemary stems=1,1 years=12 life=35
+rockrose like=heather crown=rockrose stems=1,2 years=8 life=20
+mastic like=heather crown=mastic stems=1,2 years=20 life=100
+box like=heather crown=box stems=1,2 years=40 life=200
+cushion_plant like=heather crown=cushion stems=1,2 years=60 life=400
+saltbush like=heather crown=saltbush stems=1,2 years=15 life=50
+creosote like=heather crown=creosote stems=1,2 years=30 life=200
+ocotillo like=heather crown=ocotillo stems=1,1 years=40 life=100
+prickly_pear like=heather crown=prickly_pear stems=1,2 years=15 life=40
+agave like=heather crown=agave stems=1,2 years=20 life=30
+
+# ---------------- more species, only in worlds with living trees ----------------
+elm like=oak outline=vase h=20,28 trunk=11 base=0.26,0.42 radius=0.42,0.28 leader=0.05 up=0.5 crooked=0.25 weep=0.6 roots=6,2 years=130 life=350
+ash like=oak outline=oval wood=pale_oak h=20,29 trunk=8.5 base=0.32,0.5 radius=0.32,0.22 leader=0.5 up=0.45 crooked=0.2 leaf=1.1,0.6,0.62 years=110 life=250
+chestnut like=oak outline=dome h=18,26 trunk=14 base=0.18,0.35 radius=0.45,0.3 leader=0.15 crooked=0.6 flare=0.3 roots=7,2.5 years=140 life=600
+plane like=oak outline=dome wood=stripped_birch h=22,32 trunk=13 base=0.22,0.35 radius=0.45,0.32 leader=0.2 up=0.3 crooked=0.4 flare=0.3 roots=7,2.5 years=130 life=600
+sweetgum like=oak outline=oval h=20,30 trunk=8.5 base=0.25,0.45 radius=0.28,0.2 leader=0.8 up=0.2 crooked=0.12 years=110 life=300
+tulip_tree like=oak outline=oval wood=pale_oak h=30,42 trunk=14 base=0.4,0.58 radius=0.25,0.18 leader=0.75 up=0.3 crooked=0.1 roots=7,2.5 years=150 life=400
+magnolia like=laurel outline=oval leaves=jungle_leaves,cherry_leaves,0.05 h=15,22 trunk=8 base=0.08,0.3 radius=0.34,0.25 leader=0.6 years=100 life=250
+rowan like=aspen outline=oval wood=spruce leaves=azalea_leaves h=7,12 trunk=3.4 base=0.25,0.4 radius=0.3,0.24 leader=0.5 crooked=0.25 years=60 life=120
+holly like=med_cypress outline=flame wood=pale_oak leaves=dark_oak_leaves h=6,12 trunk=4 base=0.03,0.12 radius=0.23,0.19 tier=99,0,40,65,0 years=90 life=250
+yew like=oak outline=dome wood=mangrove leaves=spruce_leaves h=8,14 trunk=11 base=0.1,0.15 radius=0.55,0.45 leader=0.3 up=0.1 crooked=0.6 depth=3 leaf=1.1,0.8,0.86 flare=0.3 roots=6,2 years=250 life=1500
+carob like=holm_oak outline=dome wood=dark_oak leaves=dark_oak_leaves h=6,10 trunk=8 base=0.12,0.18 radius=0.7,0.55 crooked=0.6 years=100 life=400
+argan like=olive outline=irregular wood=acacia leaves=acacia_leaves h=5,9 trunk=7 base=0.2,0.25 radius=0.75,0.6 crooked=1 lean=0.8 years=120 life=300
+cork_oak like=holm_oak outline=dome wood=acacia leaves=oak_leaves h=9,16 trunk=10 base=0.28,0.35 radius=0.6,0.45 crooked=0.8 lean=0.4 leaf=1.1,0.6,0.7 roots=6,2 years=120 life=250
+frankincense arch=forked crown=tuft_dry wood=stripped_birch leaves=none h=3.5,6.5 trunk=5 base=0.15,0.18 spacing=1.2 tier=0,0,35,60,0 gens=4 three=0.3 crooked=0.7 lean=0.5 roots=2,1 years=60 life=150
+tamarisk arch=forked crown=tuft_tamarisk wood=dark_oak leaves=none h=3,6 trunk=4.5 base=0.16,0.2 spacing=1.1 tier=0,0,30,60,0 gens=4 three=0.3 crooked=0.8 lean=0.9 stems=1,2 roots=0,0 years=35 life=100
+tree_heath arch=forked crown=tuft_heath wood=dark_oak leaves=none h=2.4,4.8 trunk=3.4 base=0.15,0.2 spacing=0.9 tier=0,0,25,55,0 gens=4 three=0.4 crooked=0.7 roots=0,0 years=30 life=100
+quiver_tree arch=forked crown=agave wood=stripped_oak leaves=none h=4,7 trunk=9 base=0.42,0.46 spacing=1 tier=0,0,28,50,0 gens=4 three=0.3 crooked=0.2 roots=2,1 years=80 life=300
+cecropia arch=forked crown=cecropia wood=pale_oak leaves=none h=9,16 trunk=4 base=0.62,0.65 spacing=1.3 tier=0,0,38,58,0 gens=3 three=0.6 crooked=0.2 arm=3 roots=0,0 years=15 life=30
+monkey_puzzle like=pine outline=umbrella wood=spruce leaves=spruce_leaves h=22,34 trunk=11 base=0.55,0.68 radius=0.2,0.17 leader=1 crooked=0.05 lean=0 roots=5,2 years=250 life=1000
+hawthorn like=heather crown=hawthorn stems=1,2 years=30 life=200
+elder like=heather crown=elder stems=1,2 years=12 life=50
+banksia like=heather crown=banksia stems=1,2 years=20 life=60
+cholla like=heather crown=cholla stems=1,2 years=25 life=40

@@ -44,10 +44,71 @@ public enum CrownKind {
     /** Xanthorrhoea: a sphere of grass on a black stump, with a flower spike in some years. */
     GRASS_TREE(Leaf.SWORD, 64, 1.25f, 0.035f, 88, -40, 46, 0, 16, 0, Fruit.SPIKE, 0x9DB25E, 0f),
     /** Pandanus: long swords in three spiral rows on stilt-rooted stems. */
-    SCREW_PINE(Leaf.SWORD, 34, 1.7f, 0.085f, 84, -35, 70, 0, 4, 0, Fruit.BALL, 0x88AE58, 0f);
+    SCREW_PINE(Leaf.SWORD, 34, 1.7f, 0.085f, 84, -35, 70, 0, 4, 0, Fruit.BALL, 0x88AE58, 0f),
+    /** Agave: a ground rosette of stout blue-grey leaves. */
+    AGAVE(Leaf.SWORD, 30, 1.15f, 0.12f, 82, 4, 8, 0, 0, 0, Fruit.SPIKE, 0x93AFA0, 0f),
+
+    // Low shrubs, whose small leaves blocks of leaves would show as cubes. Sprays of twigs stand out from a short stock.
+    //        fine    sprays height radius widest upright leaves  flowers  share  bark
+    /** Artemisia tridentata: silvery and round on a twisted stock. */
+    SAGEBRUSH(true, 42, 1.15f, 0.78f, 0.62f, 0.55f, 0xA9B79C, 0xC9C27A, 0.08f, 0x8A7A66),
+    /** Atriplex: pale, dense, close to the ground. */
+    SALTBUSH(false, 32, 0.85f, 0.85f, 0.35f, 0.3f, 0xB7BE9F, 0, 0f, 0x9A8E78),
+    /** Larrea: a thin vase of bare grey stems with small olive leaves at their ends. */
+    CREOSOTE(true, 46, 1.75f, 1.15f, 0.85f, 0.75f, 0x8E9A4C, 0xE8CE4A, 0.12f, 0x6E665C),
+    /** Adenostoma: dark, dense and needle-leaved. */
+    CHAMISE(true, 60, 1.55f, 0.95f, 0.6f, 0.65f, 0x6F8A48, 0xE9E3CC, 0.14f, 0x6B4A36),
+    /** Protea: leathery leaves and big flower heads. */
+    PROTEA(false, 52, 1.6f, 0.95f, 0.55f, 0.55f, 0x86A35E, 0xD9708C, 0.2f, 0x7A6048),
+    /** Betula nana: small round leaves on wiry stems lying over the ground. */
+    DWARF_BIRCH(false, 20, 0.62f, 0.85f, 0.4f, 0.25f, 0x86A44A, 0, 0f, 0x6B4538),
+    /** Salix arctica: a mat a hand high. */
+    MAT_WILLOW(false, 14, 0.36f, 0.95f, 0.3f, 0.12f, 0x97AD62, 0xD8CF9A, 0.15f, 0x7A5A3C),
+    /** Calluna and Erica: low, dense, purple in flower. */
+    HEATHER(true, 17, 0.52f, 0.62f, 0.55f, 0.8f, 0x6E8248, 0xA86BB0, 0.85f, 0x6A5040),
+    /** Vaccinium myrtillus: fresh green, knee-high. */
+    BILBERRY(false, 14, 0.42f, 0.62f, 0.5f, 0.6f, 0x86B24A, 0x3E4266, 0.12f, 0x6E7A40),
+    /** Ulex: spiny, dark green, yellow with flowers. */
+    GORSE(true, 60, 1.3f, 0.9f, 0.45f, 0.6f, 0x5F7F3E, 0xF2C92E, 0.75f, 0x6B5638),
+    /** Cytisus and Genista: green rods without leaves, yellow flowers. */
+    BROOM(true, 58, 1.75f, 0.9f, 0.8f, 0.92f, 0x7A9A44, 0xF4D23C, 0.6f, 0x6E8A40),
+    /** Lavandula: a grey-green cushion with purple spikes. */
+    LAVENDER(true, 24, 0.72f, 0.6f, 0.7f, 0.85f, 0x9DAE8C, 0x8A70C4, 0.8f, 0x8A7C68),
+    /** Rosmarinus: dark upright twigs, pale blue flowers. */
+    ROSEMARY(true, 46, 1.15f, 0.72f, 0.6f, 0.8f, 0x748C62, 0x8FA6DC, 0.16f, 0x7C6A56),
+    /** Cistus: soft grey-green leaves, white and pink flowers. */
+    ROCKROSE(false, 34, 0.95f, 0.75f, 0.55f, 0.5f, 0x97A878, 0xF3E4EA, 0.2f, 0x7A5C46),
+    /** Pistacia lentiscus: broad, dark and glossy. */
+    MASTIC(false, 64, 1.6f, 1.2f, 0.45f, 0.4f, 0x6B8C46, 0xB2452E, 0.08f, 0x7A6A58),
+    /** Buxus: small, dense and dark. */
+    BOX(false, 62, 1.55f, 0.85f, 0.5f, 0.6f, 0x5E8240, 0, 0f, 0x8C8468),
+    /** Azorella and other cushion plants of high mountains. */
+    CUSHION(true, 13, 0.34f, 0.7f, 0.1f, 0.2f, 0x86A04C, 0xE9E4B0, 0.12f, 0x6E6248),
+    /** Fouquieria: tall wands from the ground, red at the tips. */
+    OCOTILLO(Leaf.WANDS, 12, 3.6f, 1.35f, 0.9f, 0.9f, 0x7E8F4C, 0xD8432A, 0.9f, 0x7C705E),
+    /** Opuntia: flat round pads growing on pads, with fruit on their edges. */
+    PRICKLY_PEAR(Leaf.PADS, 11, 1.6f, 0.36f, 0.5f, 0.5f, 0x86A85E, 0xB23A4E, 0.4f, 0x7E9A5E),
+    /** Cylindropuntia: jointed arms in a halo of straw-coloured spines. */
+    CHOLLA(Leaf.JOINTS, 13, 1.9f, 0.09f, 0.5f, 0.5f, 0x8FA067, 0xE2D49A, 1f, 0x6E5C48),
+    /** The tufts of twigs at the ends of small gnarled trees: tree heath, tamarisk... */
+    TUFT_HEATH(true, 30, 0.95f, 0.75f, 0.55f, 0.75f, 0x6B8A4A, 0xF0ECE0, 0.3f, 0x7A5C44),
+    /** ...frankincense and myrrh, */
+    TUFT_DRY(false, 22, 0.75f, 0.8f, 0.5f, 0.45f, 0x8FA35C, 0xEFE6CE, 0.08f, 0xB39A78),
+    /** ...tamarisk, a haze of grey-green twigs with pink flowers, */
+    TUFT_TAMARISK(true, 34, 1.2f, 1.0f, 0.5f, 0.3f, 0x9DB58A, 0xE6A9BC, 0.35f, 0x7E5A48),
+    /** ...saxaul, green twigs without leaves. */
+    TUFT_SAXAUL(true, 26, 1.0f, 0.85f, 0.55f, 0.55f, 0x9AA672, 0, 0f, 0x8A8068),
+    /** Crataegus: a thorny round bush white with blossom. */
+    HAWTHORN(false, 66, 2.3f, 1.35f, 0.55f, 0.45f, 0x7F9F4E, 0xF3EFE6, 0.4f, 0x7A6A58),
+    /** Sambucus: loose, with flat heads of cream flowers. */
+    ELDER(false, 58, 2.4f, 1.4f, 0.65f, 0.55f, 0x79A04A, 0xF1ECD2, 0.3f, 0x9A8A72),
+    /** Banksia: saw-edged leaves and orange candles. */
+    BANKSIA(true, 54, 2.0f, 1.1f, 0.55f, 0.6f, 0x7C9456, 0xE0A03C, 0.3f, 0x7A6048),
+    /** Cecropia: a few big hand-shaped leaves at the end of every arm. */
+    CECROPIA(Leaf.FAN, 13, 0.5f, 0.62f, 66, -22, 10, 12, 2, 0, Fruit.NONE, 0x92B46C, 0f);
 
     public enum Leaf {
-        FEATHER, FAN, FERN, SWORD
+        FEATHER, FAN, FERN, SWORD, BUSH, WANDS, PADS, JOINTS
     }
 
     public enum Fruit {
@@ -66,6 +127,13 @@ public enum CrownKind {
     public final int colour;
     /** Smooth green shaft between stem and leaves (blocks). */
     public final float shaft;
+    /** Low shrubs: fine twigs or small broad leaves, height share at which they are widest, how upright the sprays stand. */
+    public final boolean fine;
+    public final float widest, upright;
+    /** Colour of flowers or berries, the share of sprays that carry them, colour of the twigs. */
+    public final int bloom;
+    public final float blooms;
+    public final int twig;
     public final String id = name().toLowerCase(Locale.ROOT);
 
     CrownKind(Leaf leaf, int leaves, float length, float half, float young, float old, float bend, float fold, int dead, int skirt,
@@ -83,6 +151,39 @@ public enum CrownKind {
         this.fruit = fruit;
         this.colour = colour;
         this.shaft = shaft;
+        this.fine = false;
+        this.widest = upright = blooms = 0;
+        this.bloom = twig = 0xFFFFFF;
+    }
+
+    CrownKind(boolean fine, int sprays, float height, float radius, float widest, float upright, int colour, int bloom, float blooms, int twig) {
+        this(Leaf.BUSH, fine, sprays, height, radius, widest, upright, colour, bloom, blooms, twig);
+    }
+
+    CrownKind(Leaf leaf, int sprays, float height, float radius, float widest, float upright, int colour, int bloom, float blooms, int twig) {
+        this(leaf, true, sprays, height, radius, widest, upright, colour, bloom, blooms, twig);
+    }
+
+    CrownKind(Leaf leaf, boolean fine, int sprays, float height, float radius, float widest, float upright, int colour, int bloom, float blooms, int twig) {
+        this.leaf = leaf;
+        this.fine = fine;
+        this.leaves = sprays;
+        this.length = height;
+        this.half = radius;
+        this.widest = widest;
+        this.upright = upright;
+        this.colour = colour;
+        this.bloom = bloom;
+        this.blooms = blooms;
+        this.twig = twig;
+        this.young = old = bend = fold = shaft = 0;
+        this.dead = skirt = 0;
+        this.fruit = Fruit.NONE;
+    }
+
+    /** Whether this is a low shrub or a tuft of twigs, not a rosette of big leaves. */
+    public boolean shrub() {
+        return leaf == Leaf.BUSH || leaf == Leaf.WANDS || leaf == Leaf.PADS || leaf == Leaf.JOINTS;
     }
 
     public static CrownKind of(String id) {

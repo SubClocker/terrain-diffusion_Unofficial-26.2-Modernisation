@@ -48,6 +48,10 @@ public final class CrownPaint {
             case CrownMesh.SWORD -> sword(light, side, s);
             case CrownMesh.BUNCH -> bunch(s);
             case CrownMesh.NUT -> nut(light, side, s);
+            case CrownMesh.SPRIG -> sprig(light, side, 2 * s, false);
+            case CrownMesh.NEEDLES -> sprig(light, side, 2 * s, true);
+            case CrownMesh.BLOOM -> bloom(2 * s);
+            case CrownMesh.PAD -> pad(light, side, s);
             default -> stalk(s);
         };
     }
@@ -145,6 +149,91 @@ public final class CrownPaint {
     private static int[] nut(float[] l, int side, int s) {
         int[] o = new int[s * s];
         for (int y = 0; y < s; y++) for (int x = 0; x < s; x++) o[y * s + x] = grey(Math.min(1f, 0.84f * (0.88f + 0.12f * light(l, side, x * side / s, y * side / s))), 0f);
+        return o;
+    }
+
+    /** A twig that branches from the foot of the picture, set with small leaves or with needles. */
+    private static int[] sprig(float[] l, int side, int s, boolean needles) {
+        int[] o = new int[s * s];
+        float u = s / 32f;
+        int stems = needles ? 9 : 7;
+        for (int k = 0; k < stems; k++) {
+            float lean = (k - (stems - 1) / 2f) / ((stems - 1) / 2f);
+            float len = (needles ? 27f : 25f) * (1f - 0.3f * lean * lean) * (0.86f + 0.14f * hash(k, 70)), from = 2f * hash(k, 71);
+            float x = 16 + lean * 2.5f, y = 31.5f - from;
+            float dir = lean * 0.62f;
+            for (float t = 0; t < len; t += 0.5f) {
+                x += 0.5f * (float) Math.sin(dir);
+                y -= 0.5f * (float) Math.cos(dir);
+                dir *= 0.985f;
+                blot(o, s, x * u, y * u, 0.5f * u, 0.62f);
+                int j = Math.round(t * 2);
+                if (needles) {
+                    if (t > 2 && j % 2 == 0) {
+                        int d = j % 4 == 0 ? 1 : -1;
+                        float v = (0.78f + 0.3f * hash(k * 97 + j, 72)) * (0.72f + 0.28f * t / len) * light(l, side, (int) (x * side / 16), (int) (y * side / 16));
+                        for (float w = 0.3f; w < 3.1f; w += 0.5f) blot(o, s, (x + d * w * 0.8f) * u, (y - w * 0.62f) * u, 0.5f * u, Math.min(1f, v));
+                    }
+                } else if (t > 3 && j % 5 == 0) {
+                    int d = j % 10 == 0 ? 1 : -1;
+                    float v = (0.74f + 0.32f * hash(k * 97 + j, 72)) * (0.74f + 0.26f * t / len) * light(l, side, (int) (x * side / 16), (int) (y * side / 16));
+                    leaflet(o, s, (x + d * 1.9f) * u, (y - 1.1f) * u, 1.75f * u, 1.15f * u, d * 0.6f, Math.min(1f, v));
+                }
+            }
+            if (!needles) leaflet(o, s, x * u, (y - 1) * u, 1.7f * u, 1.2f * u, -1.5f, 1f);
+        }
+        return o;
+    }
+
+    private static void blot(int[] o, int s, float cx, float cy, float r, float v) {
+        for (int y = (int) Math.floor(cy - r); y <= cy + r; y++) {
+            for (int x = (int) Math.floor(cx - r); x <= cx + r; x++) {
+                if (x < 0 || y < 0 || x >= s || y >= s || Math.abs(x + 0.5f - cx) > Math.max(0.5f, r) || Math.abs(y + 0.5f - cy) > Math.max(0.5f, r)) continue;
+                o[y * s + x] = grey(v, 0f);
+            }
+        }
+    }
+
+    /** An oval leaf with a darker lower half. */
+    private static void leaflet(int[] o, int s, float cx, float cy, float a, float b, float turn, float v) {
+        float c = (float) Math.cos(turn), n = (float) Math.sin(turn);
+        int r = (int) Math.ceil(Math.max(a, b)) + 1;
+        for (int y = (int) cy - r; y <= cy + r; y++) {
+            for (int x = (int) cx - r; x <= cx + r; x++) {
+                if (x < 0 || y < 0 || x >= s || y >= s) continue;
+                float dx = x + 0.5f - cx, dy = y + 0.5f - cy, p = (dx * c + dy * n) / a, q = (dy * c - dx * n) / b;
+                if (p * p + q * q > 1) continue;
+                o[y * s + x] = grey(Math.min(1f, v * (q > 0.15f ? 0.82f : 1f)), 0f);
+            }
+        }
+    }
+
+    /** Small flowers over the upper half of a sprig. */
+    private static int[] bloom(int s) {
+        int[] o = new int[s * s];
+        float u = s / 32f;
+        for (int k = 0; k < 30; k++) {
+            float lean = 2 * hash(k, 80) - 1, h = (float) Math.sqrt(hash(k, 81));
+            float x = 16 + lean * (3 + 9 * h), y = 20 - 17 * h * (1 - 0.3f * lean * lean), r = 1.15f + 0.45f * hash(k, 82);
+            leaflet(o, s, x * u, y * u, r * u, r * u, 0, 0.82f + 0.18f * hash(k, 83));
+        }
+        return o;
+    }
+
+    /** An egg-shaped pad with rows of thorns. */
+    private static int[] pad(float[] l, int side, int s) {
+        int[] o = new int[s * s];
+        for (int y = 0; y < s; y++) {
+            for (int x = 0; x < s; x++) {
+                float dx = (x + 0.5f) / s * 2 - 1, h = 1 - (y + 0.5f) / s;
+                float half = h < 0.6f ? 0.26f + 0.72f * (float) Math.sin(0.5 * Math.PI * h / 0.6) : 0.98f * (float) Math.sqrt(Math.max(0, 1 - Math.pow((h - 0.6f) / 0.4f, 2)));
+                if (Math.abs(dx) > half) continue;
+                float u = (x + 0.5f) * 16 / s, v = (y + 0.5f) * 16 / s;
+                boolean thorn = Math.floorMod((int) u + ((int) v / 3 % 2) * 2, 4) == 1 && (int) v % 3 == 1;
+                float b = thorn ? 1.0f : (0.8f + 0.06f * light(l, side, x * side / s, y * side / s)) * (Math.abs(dx) > half - 0.13f ? 0.86f : 1f);
+                o[y * s + x] = grey(Math.min(1f, b), thorn ? 0.05f : 0f);
+            }
+        }
         return o;
     }
 

@@ -18,8 +18,10 @@ import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Spe
 import com.github.xandergos.terraindiffusionmc.trees.LivingTreePlacer;
 import com.github.xandergos.terraindiffusionmc.trees.LivingTrees;
 import com.github.xandergos.terraindiffusionmc.trees.TreeLife;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
 import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import net.minecraft.core.BlockPos;
@@ -429,7 +431,7 @@ public final class FloraFeature {
             for (Species s : cat.all) {
                 for (Form[] fs : new Form[][]{s.cold, s.small, s.mature, s.old}) {
                     for (Form fm : fs) {
-                        if (forms.containsKey(fm)) continue;
+                        if (forms.containsKey(fm) || s.living) continue;
                         Placer p = placer(fm.id(), reg, cfs);
                         if (p == null) missing.add(fm.id());
                         else forms.put(fm, p);
@@ -642,11 +644,7 @@ public final class FloraFeature {
 
     /** The living form of a catalogue form, or null while it has none. */
     public static TreeForm living(Form form) {
-        String id = form.id();
-        if (id.startsWith("cf:")) id = id.substring(id.lastIndexOf('/') + 1);
-        if (id.startsWith("minecraft:")) id = id.substring(10);
-        if (id.endsWith("_checked")) id = id.substring(0, id.length() - 8);
-        return TreeForm.get(id);
+        return TreeForm.get(form.living());
     }
 
     /** One chunk's work. */
@@ -756,6 +754,7 @@ public final class FloraFeature {
                 present[f.zoneB[k]] = true;
             }
             for (Species s : cat.all) {
+                if (lives ? s.classic : s.living) continue;
                 // the zones of the window must list the species; a core species stays even where the climate
                 // misses its envelope (its site axes must still fit)
                 boolean listed = false, core = false;
@@ -1972,6 +1971,13 @@ public final class FloraFeature {
                 }
             }
             BlockPos pos = new BlockPos(x, y, z);
+            if (chosen.id().startsWith("crown:")) {
+                CrownKind kind = CrownKind.of(chosen.id().substring(6));
+                BlockState below = level.getBlockState(mp.set(x, y - 1, z));
+                if (kind == null || !(below.is(BlockTags.DIRT) || (s.sandOk && (below.is(BlockTags.SAND) || below.is(Blocks.GRAVEL))))) return false;
+                level.setBlock(pos, LivingBlocks.crown(kind, 1 + (int) (3 * u(seed, x, z, L_F * 16 + 5)), false), 2);
+                return true;
+            }
             if (chosen.id().startsWith("cf:")) {
                 Placer p = res.configured.get(chosen.id());
                 if (p == null) return false;

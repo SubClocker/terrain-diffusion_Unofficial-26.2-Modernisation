@@ -31,7 +31,8 @@ public final class CrownSprites implements SpriteSource {
     public static final MapCodec<CrownSprites> CODEC = MapCodec.unit(new CrownSprites());
     /** Pictures of {@link com.github.xandergos.terraindiffusionmc.trees.core.CrownMesh}, by number. */
     static final Identifier[] CROWN = {id("block/palm_feather"), id("block/palm_fan"), id("block/rosette_sword"), id("block/fern_pinnae"),
-            id("block/palm_bunch"), id("block/palm_nut"), id("block/palm_stalk")};
+            id("block/palm_bunch"), id("block/palm_nut"), id("block/palm_stalk"), id("block/shrub_sprig"), id("block/shrub_needles"),
+            id("block/shrub_bloom"), id("block/cactus_pad")};
     private static final int MAX_SIDE = 128;
 
     private record Texture(int[] px, int side) {
