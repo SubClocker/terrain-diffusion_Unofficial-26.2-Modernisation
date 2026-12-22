@@ -441,39 +441,68 @@ float td_wave_turned(TdWaveState st, int b) {
 }
 
 /*
-    Band b at p (relative to the anchor): height, height a quarter of a period later, slopes along x and z, each in
-    standard deviations.
+    Where the three views of band b lie that meet at p (relative to the anchor): c: how their picture is turned (tiles per
+    block), where p is in it; w: their weights, some upside down. Good for all readings close by: how the views fade into
+    each other hardly changes over a few waves.
 */
-vec4 td_wave_sample(int b, TdBand k, vec2 p, float lod, float turn) {
+struct TdPlace { vec4 c[3]; vec3 w; };
+TdPlace td_wave_place(int b, TdBand k, vec2 p, float turn) {
+    TdPlace o;
     vec2 g = k.place.xy + k.grid.xy * p.x + k.grid.zw * p.y;
     vec2 i = floor(g), f = g - i;
     ivec2 c = ivec2(k.cell.xy) * 4096 + ivec2(k.place.zw) + ivec2(i);
     bool upper = f.x + f.y >= 1.0;
-    vec3 w = upper ? vec3(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y) : vec3(1.0 - f.x - f.y, f.y, f.x);
-    float level = min(floor(lod), 3.0), next = lod < 3.0 ? lod - level : 0.0;
-    vec4 sum = vec4(0.0);
+    o.w = upper ? vec3(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y) : vec3(1.0 - f.x - f.y, f.y, f.x);
+    o.w /= length(o.w);
+    vec2 r = turn != 0.0 ? vec2(cos(turn), sin(turn)) : vec2(1.0, 0.0);
     for (int j = 0; j < 3; j++) {
-        if (w[j] < 0.01) continue;
         ivec2 at = j == 0 ? ivec2(upper ? 1 : 0) : j == 1 ? ivec2(0, 1) : ivec2(1, 0);
         uint h = td_wave_corner(c + at, uint(b));
         vec4 m = td_wave_number(6 + int(h & 15u), b);
-        vec2 q = p, r = vec2(1.0, 0.0);
+        vec2 q = p;
         if (turn != 0.0) {
             // turned about the corner
             vec2 off = f - vec2(at);
             off = (vec2(k.grid.w, -k.grid.y) * off.x + vec2(-k.grid.z, k.grid.x) * off.y) / (k.grid.x * k.grid.w - k.grid.y * k.grid.z);
-            r = vec2(cos(turn), sin(turn));
             q = p - off + vec2(r.x * off.x + r.y * off.y, -r.y * off.x + r.x * off.y);
         }
-        vec2 uv = fract(vec2(m.x * q.x - m.y * q.y, m.y * q.x + m.x * q.y) + m.zw + vec2((h >> 5u) & 8191u, (h >> 18u) & 8191u) / 8192.0) * 128.0;
-        vec4 t = td_wave_texel(b, uv, level);
-        if (next > 0.0) t = mix(t, td_wave_texel(b, uv, level + 1.0), next);
-        vec2 n = m.xy * (128.0 * k.span.z);
-        t.zw = vec2(n.x * t.z + n.y * t.w, n.x * t.w - n.y * t.z);
-        t.zw = vec2(r.x * t.z - r.y * t.w, r.y * t.z + r.x * t.w);
-        sum += (h & 16u) != 0u ? -w[j] * t : w[j] * t;
+        o.c[j] = vec4(m.x * r.x + m.y * r.y, m.y * r.x - m.x * r.y,
+            fract(vec2(m.x * q.x - m.y * q.y, m.y * q.x + m.x * q.y) + m.zw + vec2((h >> 5u) & 8191u, (h >> 18u) & 8191u) / 8192.0));
+        if ((h & 16u) != 0u) o.w[j] = -o.w[j];
     }
-    return sum * (6.0 * clamp(4.0 - lod, 0.0, 1.0) / sqrt(dot(w, w)));
+    return o;
+}
+
+/*
+    Band b at a distance dp from there: height, height a quarter of a period later, slopes along x and z, each in
+    standard deviations.
+*/
+vec4 td_wave_read(int b, TdBand k, TdPlace o, vec2 dp, float lod) {
+    float level = min(floor(lod), 3.0), next = lod < 3.0 ? clamp(1.6 * (lod - level) - 0.3, 0.0, 1.0) : 0.0;
+    vec4 sum = vec4(0.0);
+    for (int j = 0; j < 3; j++) {
+        if (abs(o.w[j]) < 0.01) continue;
+        vec4 c = o.c[j];
+        vec2 uv = fract(c.zw + vec2(c.x * dp.x - c.y * dp.y, c.y * dp.x + c.x * dp.y)) * 128.0;
+        vec4 t = next < 1.0 ? td_wave_texel(b, uv, level) : vec4(0.0);
+        if (next > 0.0) t = mix(t, td_wave_texel(b, uv, level + 1.0), next);
+        vec2 n = c.xy * (128.0 * k.span.z);
+        t.zw = vec2(n.x * t.z + n.y * t.w, n.x * t.w - n.y * t.z);
+        sum += o.w[j] * t;
+    }
+    return sum * (6.0 * clamp(4.0 - lod, 0.0, 1.0));
+}
+// The height alone, from the copy level (0, 1, 2, 3).
+float td_wave_read_height(int b, TdPlace o, vec2 dp, float level) {
+    float sum = 0.0;
+    for (int j = 0; j < 3; j++) {
+        vec4 c = o.c[j];
+        sum += o.w[j] * td_wave_texel(b, fract(c.zw + vec2(c.x * dp.x - c.y * dp.y, c.y * dp.x + c.x * dp.y)) * 128.0, level).x;
+    }
+    return 6.0 * sum;
+}
+vec4 td_wave_sample(int b, TdBand k, vec2 p, float lod, float turn) {
+    return td_wave_read(b, k, td_wave_place(b, k, p, turn), vec2(0.0), lod);
 }
 
 /*
@@ -504,8 +533,9 @@ TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
         // wider apart in the troughs
         vec2 q = b > TD_LAST_HEAVED ? p - carried : p;
         float turn = td_wave_turned(st, b), k1 = k.cell.z * mpb, steep = sd * k.cell.w * mpb, kept = td_wave_kept(k, lod);
+        TdPlace here = td_wave_place(b, k, q, turn);
         vec4 w = vec4(0.0);
-        for (int j = 0; j < taps; j++) w += td_wave_sample(b, k, q + away * (each * (float(j) + 0.5 - 0.5 * float(taps))), lod, turn);
+        for (int j = 0; j < taps; j++) w += td_wave_read(b, k, here, away * (each * (float(j) + 0.5 - 0.5 * float(taps))), lod);
         w /= float(taps);
         if (taps > 1) {
             // (the mean, over all directions, of what a stretch of that length leaves of a wave)
@@ -590,31 +620,29 @@ float td_wave_heave_of(TdWaveState st, vec2 p, vec3 scene, float surface_y) {
 }
 
 // --- foam ---------------------------------------------------------------------------------------------------
-// A line where the noise n is one half, d to either side; soft: the blur of its edges, all in the noise's units.
-float td_wave_line(float n, float d, float soft) {
-    return (1.0 - smoothstep(d - soft, d + soft, abs(n - 0.5))) * min(1.0, 2.0 * d / (d + soft));
-}
-
-// Foam in lines along the wind: some 25 m and 7 m apart, many times as long, that wind, fork and break off. (Drawn in the two
+// Foam in lines along the wind: threads a foot or two wide and some 10 m long that wind, lie in patches and end. (Drawn in the two
 // nearest of 16 fixed directions: they fade, never sweep.)
 float td_wave_streaks(vec2 world_xz, vec2 dir, float cover, float mpb, float footprint) {
     float a = atan(dir.y, dir.x) * (16.0 / 3.14159265);
-    float a0 = floor(a), t = a - a0;
-    vec2 q = (world_xz - 0.03 * uAirDriftXZ) * (mpb / 25.0);
-    float r = 0.0, blur = 1.5 * footprint * mpb / 25.0;
+    float a0 = floor(a), t = a - a0, far = smoothstep(0.3, 1.5, footprint * mpb), r = 0.0;
+    vec2 q = (world_xz - 0.03 * uAirDriftXZ) * mpb;
+    // (two fifths of the sea have them)
+    float here = 0.55 * td_wave_vnoise(q / 9.0, 38u) + 0.45 * td_wave_vnoise(q / 40.0, 39u);
+    float share = min(0.45, 2.3 * cover * smoothstep(0.35, 0.75, here));
+    if (share < 1e-3 || far >= 1.0) return share;   // (their mean where no pixel shows them)
+    // (above this lies that share of the noise)
+    float above = 0.5 + 0.12 * sqrt(max(-2.0 * log(2.0 * share), 0.0));
     for (int j = 0; j < 2; j++) {
         float o = a0 + float(j);
         float ang = o * (3.14159265 / 16.0);
         vec2 e = vec2(cos(ang), sin(ang));
         uint salt = uint(int(mod(o, 16.0))) + 40u;
-        vec2 c = vec2(dot(q, e) / 9.0, dot(q, vec2(-e.y, e.x)));
-        float wide = td_wave_vnoise(c, salt), fine = td_wave_vnoise(c * vec2(2.3, 3.7) + 5.3, salt + 16u);
-        // (a quarter of the cover to either side of the line: how dense the noise lies about its middle)
-        float d1 = 0.25 * cover * 1.8 * fine * fine * 2.0, d2 = 0.25 * cover * 1.8 * wide * wide * 2.0;
-        float v = max(td_wave_line(wide, d1, 0.4 * d1 + blur), 0.7 * td_wave_line(fine, d2, 0.4 * d2 + 3.7 * blur));
-        r += (j == 0 ? 1.0 - t : t) * v;
+        vec2 c = vec2(dot(q, e), dot(q, vec2(-e.y, e.x)));
+        c.y += 3.0 * td_wave_vnoise(c / vec2(17.0, 14.0), salt + 32u) + 0.9 * td_wave_vnoise(c / vec2(5.0, 4.0), salt + 48u);
+        float n = 0.6 * td_wave_vnoise(c / vec2(16.0, 0.8), salt) + 0.4 * td_wave_vnoise(c / vec2(6.0, 0.33), salt + 16u);
+        r += (j == 0 ? 1.0 - t : t) * smoothstep(above - 0.08, above + 0.06, n);
     }
-    return r;
+    return mix(r, share, far);
 }
 
 /*
@@ -660,7 +688,7 @@ float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz,
     if (lined > 0.0) streak = td_wave_streaks(world_xz, st.wind_dir, min(0.5, 1.6 * lined * w), td_wave_mpb(), td_wave_footprint);
     float surf = clamp(5.0 * st.qb, 0.0, 0.9);             // breaking plus the foam it leaves (about 5 x as long)
     solid = max(solid, surf * surf) * clamp(uWaveCtl.x, 0.0, 1.0);
-    return clamp(max(max(caps, 0.6 * streak), surf), 0.0, 1.0) * clamp(uWaveCtl.x, 0.0, 1.0);
+    return clamp(max(max(caps, 0.5 * streak), surf), 0.0, 1.0) * clamp(uWaveCtl.x, 0.0, 1.0);
 }
 
 #endif // TD_PHOTON_WAVES_INCLUDED

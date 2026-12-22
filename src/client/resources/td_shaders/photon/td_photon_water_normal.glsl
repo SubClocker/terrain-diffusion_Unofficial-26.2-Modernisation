@@ -63,48 +63,64 @@ void td_wave_ensure(vec3 world_pos, float skylight) {
     footprint: made smaller where the surface leans to the eye, larger where it leans away.
 */
 vec2 td_wave_relief(TdWaveState st, vec3 dir, inout float footprint) {
-    int steps = 2 * int(uWaveSets.z);
-    if (st.calm || steps < 1) return vec2(0.0);
+    int steps = int(uWaveSets.z) + 2;
+    if (st.calm || steps < 3) return vec2(0.0);
     float mpb = td_wave_mpb(), all = 0.0;
     for (int b = 0; b < TD_BANDS; b++) { float sd = td_wave_sd(st, b, mpb); all += sd * sd; }
-    float top = 3.2 * sqrt(all) * WATER_WAVE_STRENGTH;
+    float top = 2.6 * sqrt(all) * WATER_WAVE_STRENGTH;
     if (top < 0.02) return vec2(0.0);
     // the water's rest: the geometry may be heaved
     float rest = abs(td_wave_surface_y() - uSeaLevelY) < 1.5 ? uSeaLevelY - 0.111 - float(cameraPositionInt.y) - cameraPositionFract.y : td_wave_scene.y;
     rest = min(rest, -0.02);
     float scale = min(1.0, -0.6 * rest / top);
+    vec2 flow = dir.xz / dir.y;                       // (blocks along the ray per block of height)
+    float away = length(flow);
+    // (waves lower than a pixel hide nothing)
+    scale *= smoothstep(0.7, 1.4, top / 2.6 * away / footprint);
+    if (scale <= 0.0) return vec2(0.0);
     top *= scale;
     scale *= WATER_WAVE_STRENGTH;
-    vec2 flow = dir.xz / dir.y;                       // (blocks along the ray per block of height)
-    float away = length(flow), each = 2.0 * top / float(steps), stride = each * away;
-    int n = td_wave_bands(), used = 0, band[4];
-    float sds[4], lods[4], turns[4], got = 0.0;
-    for (int b = 0; b < n && used < 4; b++) {
+    float each = 2.0 * top / float(steps), stride = each * away;
+    int n = td_wave_bands(), used = 0, band[3];
+    vec2 at = td_wave_p(rest * flow);
+    TdPlace place[3];
+    float sds[3], lods[3], got = 0.0, steep = 0.0;
+    for (int b = 0; b < n && used < 3; b++) {
         float sd = td_wave_sd(st, b, mpb);
-        if (sd * sd < 0.02 * all) continue;
+        if (sd * sd < 0.04 * all) continue;
         TdBand k = td_wave_band(b);
         float lod = max(td_wave_lod(k, footprint), 1.0);
         if (lod >= 4.0) break;
-        band[used] = b; sds[used] = sd * scale; lods[used] = floor(lod); turns[used] = td_wave_turned(st, b);
+        band[used] = b; sds[used] = sd * scale; lods[used] = floor(lod);
+        place[used] = td_wave_place(b, k, at, td_wave_turned(st, b));
         used++;
         got += sd * sd;
-        if (got > 0.93 * all) break;
+        steep += sd * sd * k.cell.w * k.cell.w;
+        if (got > 0.88 * all) break;
     }
     if (used == 0) return vec2(0.0);
-    vec2 at = td_wave_p(rest * flow);
+    float m = 1.0 / max(away, 1e-3);
+    if (sqrt(steep) * mpb * scale * away < 0.4) {
+        // looking down steeper than the waves are: the height at rest, then the height where that one is met
+        float h0 = 0.0, h1 = 0.0;
+        for (int j = 0; j < used; j++) h0 += sds[j] * td_wave_read_height(band[j], place[j], vec2(0.0), lods[j]);
+        for (int j = 0; j < used; j++) h1 += sds[j] * td_wave_read_height(band[j], place[j], h0 * flow, lods[j]);
+        footprint *= clamp(m / max(m + (h0 - h1) * h0 / (h0 * h0 + 0.003 * top * top) * m, 0.1 * m), 0.5, 2.0);
+        return (rest + h1) * flow - td_wave_scene.xz;
+    }
     float y = top, above = top, y1 = top, above1 = top;
     for (int i = 0; i <= steps; i++) {
         y1 = y; above1 = above;
         y = top - each * float(i);
         float h = 0.0;
-        for (int j = 0; j < used; j++) h += sds[j] * td_wave_sample(band[j], td_wave_band(band[j]), at + y * flow, lods[j], turns[j]).x;
+        for (int j = 0; j < used; j++) h += sds[j] * td_wave_read_height(band[j], place[j], y * flow, lods[j]);
         above = y - h;
         if (above <= 0.0) break;
     }
     if (above1 <= 0.0) above1 = each;
     float part = clamp(above1 / max(above1 - above, 1e-4), 0.0, 1.0), found = mix(y1, y, part);
     // the surface's slope away from the eye, from what the two last steps tell
-    float slope = y1 > y ? ((y - above) - (y1 - above1)) / ((y1 - y) * away) : 0.0, m = 1.0 / away;
+    float slope = y1 > y ? ((y - above) - (y1 - above1)) / ((y1 - y) * away) : 0.0;
     footprint *= clamp(m / max(m + slope, 0.1 * m), 0.25, 2.0);
     return (rest + found) * flow - td_wave_scene.xz;
 }

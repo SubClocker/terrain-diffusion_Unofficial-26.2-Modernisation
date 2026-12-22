@@ -60,11 +60,12 @@ float td_caustics(vec3 scene, float h, vec3 sun) {
             TdBand k = td_wave_band(b);
             float lod = td_wave_lod(k, size);
             if (lod >= 4.0) break;
-            float turn = td_wave_turned(st, b), steep = share[b] * td_wave_sd(st, b, mpb) * k.cell.w * mpb;
-            a += steep * td_wave_sample(b, k, q, lod, turn).zw;
+            float steep = share[b] * td_wave_sd(st, b, mpb) * k.cell.w * mpb;
+            TdPlace here = td_wave_place(b, k, q, td_wave_turned(st, b));
+            a += steep * td_wave_read(b, k, here, vec2(0.0), lod).zw;
             if (step_ == 0) continue;
-            dx += steep * td_wave_sample(b, k, q + vec2(e, 0.0), lod, turn).zw;
-            dz += steep * td_wave_sample(b, k, q + vec2(0.0, e), lod, turn).zw;
+            dx += steep * td_wave_read(b, k, here, vec2(e, 0.0), lod).zw;
+            dz += steep * td_wave_read(b, k, here, vec2(0.0, e), lod).zw;
         }
     }
     // (rays are turned up the slope: under a crest they come together)
