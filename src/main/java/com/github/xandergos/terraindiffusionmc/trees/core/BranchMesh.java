@@ -23,6 +23,11 @@ public final class BranchMesh {
         /** Whether a cell is firm ground (full block that is no wood). */
         boolean solid(int x, int y, int z);
 
+        /** Whether a cell is filled with leaves. */
+        default boolean leafy(int x, int y, int z) {
+            return false;
+        }
+
         /** Whether wood is a ribbed cactus stem. */
         default boolean ribbed(int wood) {
             return false;
@@ -125,7 +130,7 @@ public final class BranchMesh {
         switch (Wood.kind(w)) {
             case Wood.BRANCH -> {
                 if (Wood.isPalm(w)) palm(x, y, z, w);
-                else if (!Wood.isCrown(w)) branch(x, y, z, w);
+                else if (!Wood.isCrown(w) && !buried(x, y, z)) branch(x, y, z, w);
             }
             case Wood.CORE -> trunk(x, y, z, 0, 0, Wood.radius(w));
             case Wood.SHELL -> {
@@ -144,7 +149,18 @@ public final class BranchMesh {
     private static final int TRUNK = 16;
 
     static int sides(int radius) {
-        return radius <= 1 ? 4 : radius == 2 ? 6 : radius <= 6 ? 8 : 10;
+        return radius <= 1 ? 3 : radius == 2 ? 4 : radius <= 4 ? 6 : radius <= 6 ? 8 : 10;
+    }
+
+    /** Whether leaves and wood close a cell in on all sides, so that nothing of its limb would be seen. */
+    private boolean buried(int x, int y, int z) {
+        int leaves = 0;
+        for (int d = 0; d < 6; d++) {
+            int qx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), qy = y + (d == 2 ? 1 : d == 3 ? -1 : 0), qz = z + (d == 4 ? 1 : d == 5 ? -1 : 0);
+            if (v.leafy(qx, qy, qz)) leaves++;
+            else if (v.wood(qx, qy, qz) == 0) return false;
+        }
+        return leaves >= 3;
     }
 
     private int sidesOf(int radius) {
@@ -360,20 +376,19 @@ public final class BranchMesh {
             }
             tube(a, c, n);
             cap(c, n, false);
+        } else if (tip) {
+            // a twig runs out thin to the end of its cell, where its leaves begin
+            float e = 0.52f / Math.max(Math.abs(a.nx), Math.max(Math.abs(a.ny), Math.abs(a.nz)));
+            c.x = a.x + a.nx * e;
+            c.y = a.y + a.ny * e;
+            c.z = a.z + a.nz * e;
+            c.nx = a.nx;
+            c.ny = a.ny;
+            c.nz = a.nz;
+            c.r = a.r * 0.5f;
+            tube(b, from, c, n);
         } else {
             tube(b, from, a, n);
-            if (tip) {
-                // a twig runs out to a point at the end of its cell, where its leaves begin
-                float e = 0.52f / Math.max(Math.abs(a.nx), Math.max(Math.abs(a.ny), Math.abs(a.nz)));
-                c.x = a.x + a.nx * e;
-                c.y = a.y + a.ny * e;
-                c.z = a.z + a.nz * e;
-                c.nx = a.nx;
-                c.ny = a.ny;
-                c.nz = a.nz;
-                c.r = a.r * 0.5f;
-                tube(a, c, n);
-            }
         }
     }
 

@@ -207,19 +207,22 @@ public final class CrownMesh {
     private void bush(CrownKind k, float s, boolean tuft) {
         int n = Math.max(8, Math.round(k.leaves * (0.4f + 0.6f * s)));
         float height = k.length * s * (0.88f + 0.24f * rnd(1, 50)), radius = k.half * (0.35f + 0.65f * s) * (0.88f + 0.24f * rnd(2, 50));
-        // no two bushes alike: one side reaches further, the top is uneven
-        double lob = 2 * Math.PI * rnd(3, 50), turn = 2 * Math.PI * rnd(4, 50);
+        // no two bushes alike: one side reaches further, the top is uneven, the whole leans a little
+        double lob = 2 * Math.PI * rnd(3, 50), turn = 2 * Math.PI * rnd(4, 50), to = 2 * Math.PI * rnd(5, 50);
+        float two = 0.06f + 0.2f * rnd(6, 50), three = 0.04f + 0.14f * rnd(7, 50), lean = 0.3f * rnd(8, 50) * radius;
         float foot = tuft ? -0.25f * height : 0;
         for (int i = 0; i < n; i++) {
             float f = (i + 0.5f) / n;
             double a = turn + i * 2.399963;
             float cx = (float) Math.cos(a), cz = (float) Math.sin(a);
             boolean deep = i % 3 == 2;
-            float lobe = 1f + 0.2f * (float) Math.cos(2 * a - lob) + 0.12f * (float) Math.cos(3 * a + lob);
+            float lobe = 1f + two * (float) Math.cos(2 * a - lob) + three * (float) Math.cos(3 * a + lob);
             // height of the spray's middle; the outline is widest at the share given and closes to a dome above
             float v = 0.1f + 0.78f * (float) Math.pow(f, 0.8);
             float r = v < k.widest ? 0.5f + 0.5f * (float) Math.sin(0.5 * Math.PI * v / k.widest) : (float) Math.sqrt(Math.max(0.02f, 1 - Math.pow((v - k.widest) / (1.08f - k.widest), 2)));
-            r *= radius * lobe * (deep ? 0.45f : 0.72f + 0.16f * rnd(i, 51));
+            r *= radius * lobe;
+            float rim = r + 0.1f;
+            r *= deep ? 0.45f : 0.72f + 0.16f * rnd(i, 51);
             float y = foot + height * v * (0.92f + 0.16f * rnd(i, 52));
             // direction of growth: out below, up at the top
             float up = Math.min(0.98f, k.upright + (1 - k.upright) * (float) Math.pow(f, 1.6)), o = (float) Math.sqrt(1 - up * up);
@@ -231,6 +234,17 @@ public final class CrownMesh {
             // across the spray: level, turned a little out of the tangent so that some faces show from every side
             double w = a + Math.PI / 2 + 1.5 * (rnd(i, 56) - 0.5);
             float sx = (float) Math.cos(w) * half, sz = (float) Math.sin(w) * half, sy = half * 0.5f * (rnd(i, 57) - 0.5f);
+            // no spray stands out of the outline: a long one sits further in
+            float far = Math.max(Math.max(far(bx - sx, bz - sz), far(bx + sx, bz + sz)), Math.max(far(tx - sx, tz - sz), far(tx + sx, tz + sz))) - rim;
+            float mx = (float) Math.cos(to) * lean * v, mz = (float) Math.sin(to) * lean * v;
+            if (far > 0) {
+                mx -= cx * far;
+                mz -= cz * far;
+            }
+            bx += mx;
+            tx += mx;
+            bz += mz;
+            tz += mz;
             float inside = (deep ? 0.72f : 0.88f + 0.2f * v) * (0.93f + 0.14f * rnd(i, 58));
             put(0, bx - sx, by - sy, bz - sz, 0, 16);
             put(1, bx + sx, by + sy, bz + sz, 16, 16);
@@ -248,6 +262,11 @@ public final class CrownMesh {
             }
             if (i % (height < 0.8f ? 5 : 2) == 0) twig(hx + cx * 0.06f, hy + foot, hz + cz * 0.06f, bx + gx * len * 0.3f, by + gy * len * 0.3f, bz + gz * len * 0.3f, 0.028f * (0.5f + 0.5f * s) + 0.008f * height, shade(k.twig, 0.75f + 0.2f * v));
         }
+    }
+
+    /** Distance of a point from the axis of the crown, seen from above. */
+    private float far(float x, float z) {
+        return (float) Math.sqrt((x - hx) * (x - hx) + (z - hz) * (z - hz));
     }
 
     /** A bent stem between two points, two crossed strips. */

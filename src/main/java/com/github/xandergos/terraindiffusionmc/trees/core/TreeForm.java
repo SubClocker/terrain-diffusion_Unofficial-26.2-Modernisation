@@ -133,10 +133,16 @@ public final class TreeForm {
         return f == null ? 0f : f;
     }
 
-    /** Radius of the stem near the foot (sixteenths) of a tree this high. */
-    public float trunkRadius(float height) {
+    /** Radius of the stem near the foot (sixteenths) of a tree this high; {@code stand}: how closed its forest is (0..1). */
+    public float trunkRadius(float height, float stand) {
         float rel = height / heightMid();
-        return Math.max(1f, trunk * (float) StrictMath.pow(rel, 1.375));
+        return Math.max(1f, trunk * (float) StrictMath.pow(rel, 1.375) * TreeGrowth.thickness(stand));
+    }
+
+    /** Height that shows, low or high end: a low shrub is as high as its sprays, not as the cell it stands in. */
+    public float shown(boolean high) {
+        CrownKind k = arch == Arch.PALM ? CrownKind.of(crown) : null;
+        return k == null || !k.shrub() ? high ? hHi : hLo : (high ? 1.1f : 0.8f) * k.length + (high ? hHi : hLo) - 1f;
     }
 
     public float heightMid() {

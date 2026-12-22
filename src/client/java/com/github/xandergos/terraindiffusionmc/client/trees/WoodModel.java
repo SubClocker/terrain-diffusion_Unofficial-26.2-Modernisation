@@ -71,6 +71,11 @@ public final class WoodModel implements BlockStateModel {
         }
 
         @Override
+        public boolean leafy(int x, int y, int z) {
+            return level.getBlockState(p.set(x, y, z)).getBlock() instanceof LeavesBlock;
+        }
+
+        @Override
         public boolean ribbed(int wood) {
             return LivingWood.all().get(Wood.species(wood)).ribbed;
         }

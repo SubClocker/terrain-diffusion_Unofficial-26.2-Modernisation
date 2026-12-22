@@ -182,10 +182,13 @@ public final class TreeGrowth {
         stems = form.stemsLo + (int) (rnd(4, 0, 0) * (form.stemsHi - form.stemsLo + 1) * 0.9999f);
         limit = 99;
         height = 0;
-        bared = decay = 0;
+        bared = decay = stand = 0;
         upright = false;
         broken = 999;
     }
+
+    /** How closed the forest round the tree is, 0..1: 0 a tree standing free, 1 closed canopy on all sides. Set after {@link #begin}. */
+    public float stand;
 
     private final float[] room = new float[SECTORS];
     private float crowd;
@@ -248,11 +251,19 @@ public final class TreeGrowth {
         }
     }
 
-    /** Trunk radius from the height: D ~ H^1.35 along the life of a tree (Jucker et al. 2017), a little more in the open. */
+    /**
+     * Trunk radius from the height: D ~ H^1.35 along the life of a tree (Jucker et al. 2017). A tree in closed forest puts
+     * its growth into height and carries a small crown, so its trunk stays much thinner than that of one standing free.
+     */
     private float trunkRadius(float h) {
         float rel = h / Math.max(1f, form.heightMid());
         return Math.max(1f, form.trunk * rel * (float) Math.sqrt(Math.sqrt(rel)) * (float) Math.sqrt(Math.sqrt(Math.sqrt(rel)))
-                * (1.12f - 0.24f * crowd) * sizeR);
+                * thickness(Math.max(stand, crowd)) * sizeR);
+    }
+
+    /** How thick a trunk is for its height: 1.12 standing free, two thirds of that in closed forest (1). */
+    static float thickness(float stand) {
+        return 1.12f - 0.37f * stand;
     }
 
     private static final float[] OCT = {1f, 0.70711f, 0f, -0.70711f, -1f, -0.70711f, 0f, 0.70711f};
@@ -1688,6 +1699,7 @@ public final class TreeGrowth {
             int dir = p < 0 ? Dirs.DOWN : Dirs.of(nx[p] - x, ny[p] - y, nz[p] - z);
             put(x, y, z, Wood.branch(dir, r, 0));
         }
+        hollow();
         distances();
         for (int i = 0; i < leafCount; i++) {
             int c = leafCells[i];
@@ -1706,6 +1718,29 @@ public final class TreeGrowth {
         }
         for (int i = 0; i < woodCount; i++) leaf[cell(wx[i], wy[i], wz[i])] = 0;
         // wood marks are cleared above, leaf marks at the next start
+    }
+
+    /**
+     * The shaded heart of a crown bears no leaves: those that have leaves or wood on all six sides are left out. Nobody
+     * sees them from outside, and each would cost six faces to draw.
+     */
+    private void hollow() {
+        int[] step = {1, -1, W, -W, W * W, -W * W};
+        int m = 0;
+        for (int i = 0; i < leafCount; i++) {
+            int c = leafCells[i];
+            if (leaf[c] != 1) continue;
+            boolean buried = true;
+            for (int s : step) {
+                int q = c + s;
+                if (q < 0 || q >= leaf.length || leaf[q] == 0) {
+                    buried = false;
+                    break;
+                }
+            }
+            if (buried && m < queue.length) queue[m++] = c;
+        }
+        while (m > 0) leaf[queue[--m]] = 0;
     }
 
     private final int[] queue = new int[24000];

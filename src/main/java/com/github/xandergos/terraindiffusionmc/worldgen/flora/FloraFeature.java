@@ -927,6 +927,11 @@ public final class FloraFeature {
             return v;
         }
 
+        /** How closed the forest of a column is: 0 for single trees in grassland, 1 under a full canopy. */
+        private float closed(int x, int z) {
+            return smooth(0.25f, 0.8f, coverCEff(x, z));
+        }
+
         /** Canopy cover at a column, averaged with its neighbours three blocks away (edges thin out). */
         float coverCEff(int x, int z) {
             float c = coverC(f.k(x, z));
@@ -1279,6 +1284,7 @@ public final class FloraFeature {
             plan.maxZ = cz + 31;
             int k = f.k(x, z);
             plan.bared = Math.max(f.rockP[k], smooth(2f, 5f, relief(x, z, 2)) * 0.7f);
+            plan.stand = closed(x, z);
             float wind = lf.flag("wind");
             if (wind > 0f) {
                 // flagged trees grow away from the wind that blows there
@@ -1307,7 +1313,7 @@ public final class FloraFeature {
         private boolean dead(Tree t, int x, int y, int z, int k) {
             int salt = t.layer * 16;
             float u0 = u(seed, x, z, 611), u1 = u(seed, x, z, 612), u2 = u(seed, x, z, 613), u3 = u(seed, x, z, 614);
-            float radius = t.living.trunkRadius(t.height), angle = 6.2831853f * u3, rot = u1;
+            float radius = t.living.trunkRadius(t.height, plan.stand), angle = 6.2831853f * u3, rot = u1;
             LivingWood own = LivingWood.get(t.living.wood), grey = LivingWood.get("weathered");
             if (t.dead && u(seed, x, z, 619) >= WorldDeadwood.remnants()) return false;
             plan.dead = true;
@@ -1410,7 +1416,9 @@ public final class FloraFeature {
                 BlockPos p = new BlockPos(ox, oy, oz);
                 if (oy == NO_GROUND || !level.getBlockState(mp.set(ox, oy - 1, oz)).is(BlockTags.SUBSTRATE_OVERWORLD)) continue;
                 float years = 4f + 10f * u(seed, ox, oz, 636), full = t.full * (0.7f + 0.3f * u(seed, ox, oz, 637)), h = TreeLife.heightAt(t.living, years, full);
+                float close = plan.stand;
                 plan.reset();
+                plan.stand = close;
                 plan.form = t.living;
                 plan.seed = hash(seed, ox, oz, 638);
                 plan.foot = p;
@@ -1999,7 +2007,7 @@ public final class FloraFeature {
                     if (lf == null || lf.arch == TreeForm.Arch.PALM || lf.arch == TreeForm.Arch.CACTUS) continue;
                     float h = lf.heightMid() * (0.55f + 0.45f * u(seed, x, z, 641)), rot = u(seed, x, z, 642);
                     LivingWood w = LivingWood.get(rot > 0.6f && !lf.wood.equals("birch") ? "weathered" : lf.wood);
-                    boolean ok = lay(w, x, z, 6.2831853f * u(seed, x, z, 643), 0.8f * h, lf.trunkRadius(h), rot, u(seed, x, z, 644) < 0.45f,
+                    boolean ok = lay(w, x, z, 6.2831853f * u(seed, x, z, 643), 0.8f * h, lf.trunkRadius(h, closed(x, z)), rot, u(seed, x, z, 644) < 0.45f,
                             rot > 0.35f && f.w[kk] > 0.9f, hash(seed, x, z, 645));
                     if (COUNT && ok) tab("D|" + f.biome[kk].path + "|lying|" + s.id);
                     any |= ok;

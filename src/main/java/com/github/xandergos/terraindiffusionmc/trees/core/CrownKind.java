@@ -53,13 +53,13 @@ public enum CrownKind {
     /** Artemisia tridentata: silvery and round on a twisted stock. */
     SAGEBRUSH(true, 42, 1.15f, 0.78f, 0.62f, 0.55f, 0xA9B79C, 0xC9C27A, 0.08f, 0x8A7A66),
     /** Atriplex: pale, dense, close to the ground. */
-    SALTBUSH(false, 32, 0.85f, 0.85f, 0.35f, 0.3f, 0xB7BE9F, 0, 0f, 0x9A8E78),
+    SALTBUSH(false, 34, 1.0f, 0.85f, 0.35f, 0.3f, 0xB7BE9F, 0, 0f, 0x9A8E78),
     /** Larrea: a thin vase of bare grey stems with small olive leaves at their ends. */
-    CREOSOTE(true, 46, 1.75f, 1.15f, 0.85f, 0.75f, 0x8E9A4C, 0xE8CE4A, 0.12f, 0x6E665C),
+    CREOSOTE(true, 48, 1.95f, 1.15f, 0.85f, 0.75f, 0x8E9A4C, 0xE8CE4A, 0.12f, 0x6E665C),
     /** Adenostoma: dark, dense and needle-leaved. */
-    CHAMISE(true, 60, 1.55f, 0.95f, 0.6f, 0.65f, 0x6F8A48, 0xE9E3CC, 0.14f, 0x6B4A36),
+    CHAMISE(true, 62, 1.85f, 0.95f, 0.6f, 0.65f, 0x6F8A48, 0xE9E3CC, 0.14f, 0x6B4A36),
     /** Protea: leathery leaves and big flower heads. */
-    PROTEA(false, 52, 1.6f, 0.95f, 0.55f, 0.55f, 0x86A35E, 0xD9708C, 0.2f, 0x7A6048),
+    PROTEA(false, 54, 1.9f, 0.95f, 0.55f, 0.55f, 0x86A35E, 0xD9708C, 0.2f, 0x7A6048),
     /** Betula nana: small round leaves on wiry stems lying over the ground. */
     DWARF_BIRCH(false, 20, 0.62f, 0.85f, 0.4f, 0.25f, 0x86A44A, 0, 0f, 0x6B4538),
     /** Salix arctica: a mat a hand high. */
@@ -69,23 +69,19 @@ public enum CrownKind {
     /** Vaccinium myrtillus: fresh green, knee-high. */
     BILBERRY(false, 14, 0.42f, 0.62f, 0.5f, 0.6f, 0x86B24A, 0x3E4266, 0.12f, 0x6E7A40),
     /** Ulex: spiny, dark green, yellow with flowers. */
-    GORSE(true, 60, 1.3f, 0.9f, 0.45f, 0.6f, 0x5F7F3E, 0xF2C92E, 0.75f, 0x6B5638),
+    GORSE(true, 62, 1.6f, 1.0f, 0.45f, 0.6f, 0x5F7F3E, 0xF2C92E, 0.75f, 0x6B5638),
     /** Cytisus and Genista: green rods without leaves, yellow flowers. */
-    BROOM(true, 58, 1.75f, 0.9f, 0.8f, 0.92f, 0x7A9A44, 0xF4D23C, 0.6f, 0x6E8A40),
+    BROOM(true, 60, 1.95f, 0.9f, 0.8f, 0.92f, 0x7A9A44, 0xF4D23C, 0.6f, 0x6E8A40),
     /** Lavandula: a grey-green cushion with purple spikes. */
     LAVENDER(true, 24, 0.72f, 0.6f, 0.7f, 0.85f, 0x9DAE8C, 0x8A70C4, 0.8f, 0x8A7C68),
     /** Rosmarinus: dark upright twigs, pale blue flowers. */
     ROSEMARY(true, 46, 1.15f, 0.72f, 0.6f, 0.8f, 0x748C62, 0x8FA6DC, 0.16f, 0x7C6A56),
     /** Cistus: soft grey-green leaves, white and pink flowers. */
     ROCKROSE(false, 34, 0.95f, 0.75f, 0.55f, 0.5f, 0x97A878, 0xF3E4EA, 0.2f, 0x7A5C46),
-    /** Pistacia lentiscus: broad, dark and glossy. */
-    MASTIC(false, 64, 1.6f, 1.2f, 0.45f, 0.4f, 0x6B8C46, 0xB2452E, 0.08f, 0x7A6A58),
-    /** Buxus: small, dense and dark. */
-    BOX(false, 62, 1.55f, 0.85f, 0.5f, 0.6f, 0x5E8240, 0, 0f, 0x8C8468),
     /** Azorella and other cushion plants of high mountains. */
     CUSHION(true, 13, 0.34f, 0.7f, 0.1f, 0.2f, 0x86A04C, 0xE9E4B0, 0.12f, 0x6E6248),
     /** Fouquieria: tall wands from the ground, red at the tips. */
-    OCOTILLO(Leaf.WANDS, 12, 3.6f, 1.35f, 0.9f, 0.9f, 0x7E8F4C, 0xD8432A, 0.9f, 0x7C705E),
+    OCOTILLO(Leaf.WANDS, 13, 4.6f, 1.6f, 0.9f, 0.9f, 0x7E8F4C, 0xD8432A, 0.9f, 0x7C705E),
     /** Opuntia: flat round pads growing on pads, with fruit on their edges. */
     PRICKLY_PEAR(Leaf.PADS, 11, 1.6f, 0.36f, 0.5f, 0.5f, 0x86A85E, 0xB23A4E, 0.4f, 0x7E9A5E),
     /** Cylindropuntia: jointed arms in a halo of straw-coloured spines. */
@@ -98,14 +94,12 @@ public enum CrownKind {
     TUFT_TAMARISK(true, 34, 1.2f, 1.0f, 0.5f, 0.3f, 0x9DB58A, 0xE6A9BC, 0.35f, 0x7E5A48),
     /** ...saxaul, green twigs without leaves. */
     TUFT_SAXAUL(true, 26, 1.0f, 0.85f, 0.55f, 0.55f, 0x9AA672, 0, 0f, 0x8A8068),
-    /** Crataegus: a thorny round bush white with blossom. */
-    HAWTHORN(false, 66, 2.3f, 1.35f, 0.55f, 0.45f, 0x7F9F4E, 0xF3EFE6, 0.4f, 0x7A6A58),
-    /** Sambucus: loose, with flat heads of cream flowers. */
-    ELDER(false, 58, 2.4f, 1.4f, 0.65f, 0.55f, 0x79A04A, 0xF1ECD2, 0.3f, 0x9A8A72),
-    /** Banksia: saw-edged leaves and orange candles. */
-    BANKSIA(true, 54, 2.0f, 1.1f, 0.55f, 0.6f, 0x7C9456, 0xE0A03C, 0.3f, 0x7A6048),
+    /** Banksia: tufts of saw-edged leaves round orange candles. */
+    BANKSIA(true, 30, 1.15f, 0.85f, 0.55f, 0.6f, 0x7C9456, 0xE0A03C, 0.3f, 0x7A6048),
     /** Cecropia: a few big hand-shaped leaves at the end of every arm. */
-    CECROPIA(Leaf.FAN, 13, 0.5f, 0.62f, 66, -22, 10, 12, 2, 0, Fruit.NONE, 0x92B46C, 0f);
+    CECROPIA(Leaf.FAN, 13, 0.5f, 0.62f, 66, -22, 10, 12, 2, 0, Fruit.NONE, 0x92B46C, 0f),
+    /** Aloidendron: small rosettes of thick blue-green leaves at the ends of the arms. */
+    QUIVER(Leaf.SWORD, 30, 1.0f, 0.105f, 84, -18, 14, 0, 2, 0, Fruit.NONE, 0x93AF9A, 0f);
 
     public enum Leaf {
         FEATHER, FAN, FERN, SWORD, BUSH, WANDS, PADS, JOINTS

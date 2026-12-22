@@ -159,8 +159,8 @@ broom like=heather crown=broom stems=1,1 years=8 life=20
 lavender like=heather crown=lavender stems=1,2 years=8 life=20
 rosemary like=heather crown=rosemary stems=1,1 years=12 life=35
 rockrose like=heather crown=rockrose stems=1,2 years=8 life=20
-mastic like=heather crown=mastic stems=1,2 years=20 life=100
-box like=heather crown=box stems=1,2 years=40 life=200
+mastic like=shrub_scrub_oak outline=dome wood=stripped_mangrove leaves=dark_oak_leaves h=1.8,3.4 trunk=2.6 stems=4,7 splay=0.8 radius=0.8,0.62 crooked=0.6 depth=1.8 leaf=1.0,0.7,0.9 ragged=0.15 years=30 life=100
+box like=shrub_laurel outline=oval wood=pale_oak leaves=azalea_leaves h=2,3.7 trunk=2.2 stems=1,3 splay=0.25 radius=0.4,0.34 crooked=0.35 depth=2 leaf=0.9,0.9,0.96 ragged=0.08 years=60 life=300
 cushion_plant like=heather crown=cushion stems=1,2 years=60 life=400
 saltbush like=heather crown=saltbush stems=1,2 years=15 life=50
 creosote like=heather crown=creosote stems=1,2 years=30 life=200
@@ -185,10 +185,10 @@ cork_oak like=holm_oak outline=dome wood=acacia leaves=oak_leaves h=9,16 trunk=1
 frankincense arch=forked crown=tuft_dry wood=stripped_birch leaves=none h=3.5,6.5 trunk=5 base=0.15,0.18 spacing=1.2 tier=0,0,35,60,0 gens=4 three=0.3 crooked=0.7 lean=0.5 roots=2,1 years=60 life=150
 tamarisk arch=forked crown=tuft_tamarisk wood=dark_oak leaves=none h=3,6 trunk=4.5 base=0.16,0.2 spacing=1.1 tier=0,0,30,60,0 gens=4 three=0.3 crooked=0.8 lean=0.9 stems=1,2 roots=0,0 years=35 life=100
 tree_heath arch=forked crown=tuft_heath wood=dark_oak leaves=none h=2.4,4.8 trunk=3.4 base=0.15,0.2 spacing=0.9 tier=0,0,25,55,0 gens=4 three=0.4 crooked=0.7 roots=0,0 years=30 life=100
-quiver_tree arch=forked crown=agave wood=stripped_birch leaves=none h=4,7 trunk=9 base=0.42,0.46 spacing=1 tier=0,0,28,50,0 gens=4 three=0.3 crooked=0.2 roots=2,1 years=80 life=300
+quiver_tree arch=forked crown=quiver wood=stripped_birch leaves=none h=4,7 trunk=9 base=0.42,0.46 spacing=1 tier=0,0,28,50,0 gens=4 three=0.3 crooked=0.2 roots=2,1 years=80 life=300
 cecropia arch=forked crown=cecropia wood=pale_oak leaves=none h=9,16 trunk=4 base=0.62,0.65 spacing=1.3 tier=0,0,38,58,0 gens=3 three=0.6 crooked=0.2 arm=3 roots=0,0 years=15 life=30
 monkey_puzzle like=pine outline=umbrella wood=spruce leaves=spruce_leaves h=22,34 trunk=11 base=0.55,0.68 radius=0.2,0.17 leader=1 crooked=0.05 lean=0 roots=5,2 years=250 life=1000
-hawthorn like=heather crown=hawthorn stems=1,2 years=30 life=200
-elder like=heather crown=elder stems=1,2 years=12 life=50
-banksia like=heather crown=banksia stems=1,2 years=20 life=60
+hawthorn like=shrub_hazel outline=round wood=dark_oak leaves=oak_leaves h=3.6,6 trunk=3 stems=1,3 splay=0.3 base=0.2,0.34 radius=0.44,0.36 leader=0.45 up=0.05 crooked=0.6 depth=2 spacing=1.2 leaf=1.0,0.7,0.84 ragged=0.18 years=35 life=200
+elder like=shrub_hazel outline=vase wood=pale_oak leaves=birch_leaves h=3,5.2 trunk=3 stems=4,8 splay=0.75 base=0.2,0.34 radius=0.52,0.42 leader=0.55 up=0.1 crooked=0.4 depth=1.7 spacing=1.5 leaf=1.2,0.7,0.62 ragged=0.3 weep=0.8 years=12 life=50
+banksia arch=forked crown=banksia wood=dark_oak leaves=none h=3.2,6 trunk=4.6 base=0.24,0.3 spacing=1.1 tier=0,0,26,56,0 gens=4 three=0.35 crooked=0.65 lean=0.6 roots=2,1 years=25 life=90
 cholla like=heather crown=cholla stems=1,2 years=25 life=40

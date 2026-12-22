@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BambooLeaves;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import java.util.Map;
@@ -45,6 +46,8 @@ public final class LivingTreePlacer {
         public boolean charred;
         /** How much of the ground round it is rock or washed out, 0..1: its roots then lie open. */
         public float bared;
+        /** How closed the forest is that it grew up in, 0..1. */
+        public float stand;
         public Ground ground;
         /** Share of its leaves that a sick tree still has; 0 for a sound (or a dead) one. */
         public float thin;
@@ -59,7 +62,7 @@ public final class LivingTreePlacer {
 
         public void reset() {
             dead = charred = false;
-            decay = bared = leanX = leanZ = thin = 0f;
+            decay = bared = stand = leanX = leanZ = thin = 0f;
             broken = 999f;
             bark = 1f;
         }
@@ -122,6 +125,7 @@ public final class LivingTreePlacer {
         plan.hung = 0;
         g.begin(plan.form, plan.seed, site, s.room, plan.leanX, plan.leanZ);
         g.bared = plan.bared;
+        g.stand = plan.stand;
         g.decay = plan.decay;
         g.upright = plan.dead;
         g.broken = plan.broken;
@@ -141,7 +145,7 @@ public final class LivingTreePlacer {
             if (level.isOutsideBuildHeight(p)) continue;
             BlockState old = level.getBlockState(p);
             boolean ground = g.wy[i] <= 0 && old.is(BlockTags.SUBSTRATE_OVERWORLD) && Wood.kind(g.w[i]) != Wood.BRANCH;
-            if (!ground && !replaceable(old)) continue;
+            if (!ground && !replaceable(old) && !(old.is(Blocks.BAMBOO) && lop(level, p))) continue;
             // the bark peels from the top down
             LivingWood w = plan.dead && !plan.charred && g.wy[i] > 0 && g.wy[i] / plan.height + 0.3f * (speck(plan.seed, g.wy[i] >> 1) - 0.5f) > plan.bark ? bare : wood;
             boolean water = old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER);
@@ -233,6 +237,21 @@ public final class LivingTreePlacer {
         // only roots and low leaves ask this far out
         int g = plan.ground.at(plan.foot.getX() + x, plan.foot.getZ() + z);
         return g == Integer.MIN_VALUE ? 99 : g - fy;
+    }
+
+    /** New land only: a limb stops the bamboo stem that would stand in its way, which else would cut the limb in two. */
+    private static boolean lop(LevelAccessor level, BlockPos.MutableBlockPos p) {
+        if (!(level instanceof net.minecraft.server.level.WorldGenRegion)) return false;
+        int x = p.getX(), y = p.getY(), z = p.getZ(), top = y;
+        while (level.getBlockState(p.set(x, top + 1, z)).is(Blocks.BAMBOO)) top++;
+        for (int i = top; i >= y; i--) level.setBlock(p.set(x, i, z), Blocks.AIR.defaultBlockState(), FLAGS);
+        for (int i = 1; i <= 3; i++) {
+            BlockState s = level.getBlockState(p.set(x, y - i, z));
+            if (!s.is(Blocks.BAMBOO)) break;
+            level.setBlock(p, s.setValue(BlockStateProperties.BAMBOO_LEAVES, i == 1 ? BambooLeaves.LARGE : BambooLeaves.SMALL), FLAGS);
+        }
+        p.set(x, y, z);
+        return true;
     }
 
     /** What a tree may take the place of. */

@@ -197,18 +197,18 @@ C ceratonia | mature=carob | t=14,16,20,22 tMin=6,8,14,16 p=250,350,700,900 dry=
 C argania | mature=argan | t=16,18,22,24 tMin=9,11,16,18 p=100,180,350,450 dry=0.15,0.25,0.6,0.8 | c=0.2 tau=0.1 phi=0.2 w=0.8 r=3 o=0.6 log=acacia_log keep=rock:0.8 open living
 C aloidendron | mature=quiver_tree | t=16,18,22,24 tMin=9,11,16,18 p=50,90,250,350 dry=0.06,0.1,0.35,0.5 | c=0.08 tau=0 phi=0 w=0.6 r=1 o=0.3 keep=rock:1,gravel:1,sand:0.6 open living
 U cecropia | mature=cecropia | t=21,23,28,30 tMin=16,19,27,28 p=1400,1800,_,_ dry=1.6,2.2,_,_ | c=0.3 tau=0.2 phi=0.2 w=0.7 r=2 o=0.5 pioneer living
-S sambucus | mature=elder | t=3,6,13,15 tMin=-12,-6,6,9 p=450,600,1500,2200 dry=0.9,1.2,_,_ | c=0.2 tau=0.5 phi=0.3 w=0.6 r=1 o=0.6 shrubedge living
-S crataegus | mature=hawthorn | t=4,7,13,16 tMin=-10,-4,7,10 p=450,550,1300,1900 dry=0.8,1,_,_ | c=0.25 tau=0.35 phi=0.1 w=0.9 r=1 o=0.7 shrubedge living
+S sambucus | mature=elder | t=3,6,13,15 tMin=-12,-6,6,9 p=450,600,1500,2200 dry=0.9,1.2,_,_ | c=0.2 tau=0.5 phi=0.3 w=0.6 r=2 o=0.6 shrubedge living
+S crataegus | mature=hawthorn | t=4,7,13,16 tMin=-10,-4,7,10 p=450,550,1300,1900 dry=0.8,1,_,_ | c=0.25 tau=0.35 phi=0.1 w=0.9 r=2 o=0.7 shrubedge living
 S buxus | mature=box | t=8,10,15,17 tMin=-2,0,8,10 p=500,650,1300,1800 dry=0.8,1,_,_ | c=0.3 tau=0.8 phi=0 w=0.35 r=1 o=0.8 keep=rock:0.8 prov=LIMESTONE:2.5 living
 S boswellia | mature=frankincense | t=19,21,28,30 tMin=14,16,24,26 p=60,100,350,500 dry=0.08,0.14,0.5,0.7 | c=0.12 tau=0 phi=0 w=0.7 r=2 o=0.3 keep=rock:1,gravel:1 open living
 S tamarix | mature=tamarisk | t=8,12,26,30 tMin=-8,-3,18,22 p=0,40,500,700 W=0.25,0.45,_,_ | c=0.5 tau=0.1 phi=1 w=1 r=2 o=0.5 keep=sand:1,mud:1 riparian open living
-S banksia | mature=banksia | t=11,13,20,23 tMin=5,7,14,18 p=400,500,1400,2000 dry=0.6,0.8,_,_ | c=0.4 tau=0.2 phi=0 w=1 r=1 o=0.7 keep=sand:1 realm=H:0.03,C:0.1,A:1 fire living
+S banksia | mature=banksia | t=11,13,20,23 tMin=5,7,14,18 p=400,500,1400,2000 dry=0.6,0.8,_,_ | c=0.4 tau=0.2 phi=0 w=1 r=2 o=0.7 keep=sand:1 realm=H:0.03,C:0.1,A:1 fire living
 S xanthorrhoea | mature=grass_tree | t=12,14,22,25 tMin=5,7,17,20 p=350,500,1500,2200 dry=0.5,0.7,_,_ | c=0.25 tau=0.3 phi=0 w=0.6 r=1 o=0.4 keep=sand:1 realm=H:0.02,C:0.02,A:1 fire living
 S dracaena | mature=dragon_tree | t=15,17,21,23 tMin=11,13,18,20 p=180,250,600,800 tStd=_,_,4,5.5 | c=0.1 tau=0 phi=0 w=0.4 r=2 o=0.6 keep=rock:1,gravel:1 open living
 S pandanus | mature=screw_pine | t=22,24,29,31 tMin=19,21,_,_ p=1000,1400,_,_ coast=0.02,0.1,_,_ elev=_,_,30,80 | c=0.4 tau=0.2 phi=0.4 w=0.8 r=1 o=0.5 keep=sand:1 coastal living
 S erica_arborea | mature=tree_heath | t=11,13,18,20 tMin=4,6,12,14 p=500,650,1600,2400 dry=0.8,1,_,_ | c=0.4 tau=0.3 phi=0 w=0.6 r=1 o=0.6 prov=GRANITE:1.6,SANDSTONE:1.4,LIMESTONE:0.4 fire living
 S cistus | mature=rockrose | t=11,13,19,21 tMin=3,5,13,15 p=250,350,900,1200 dry=0.4,0.6,1.5,2 pCv=40,55,_,_ | c=0.45 tau=0 phi=0 w=0.9 r=1 o=0.5 keep=rock:0.8 fire open living
-S pistacia | mature=mastic | t=13,15,20,22 tMin=5,7,14,16 p=250,350,900,1200 dry=0.4,0.6,1.6,2.2 pCv=40,55,_,_ | c=0.45 tau=0.3 phi=0 w=0.9 r=1 o=0.8 living
+S pistacia | mature=mastic | t=13,15,20,22 tMin=5,7,14,16 p=250,350,900,1200 dry=0.4,0.6,1.6,2.2 pCv=40,55,_,_ | c=0.45 tau=0.3 phi=0 w=0.9 r=2 o=0.8 living
 S lavandula | mature=lavender | t=9,11,17,19 tMin=1,3,10,12 p=300,400,900,1200 dry=0.5,0.7,1.4,1.9 pCv=30,45,_,_ | c=0.3 tau=0 phi=0 w=0.6 r=0 o=0.3 keep=rock:0.8 prov=LIMESTONE:1.8 open living
 S rosmarinus | mature=rosemary | t=11,13,19,21 tMin=4,6,13,15 p=250,350,800,1100 dry=0.4,0.6,1.4,1.9 pCv=40,55,_,_ | c=0.4 tau=0 phi=0 w=0.8 r=1 o=0.4 keep=rock:0.8 prov=LIMESTONE:1.6 open living
 S ulex | mature=gorse | t=6,8,13,15 tMin=1,3,9,11 tMax=13,14,20,22 p=600,750,2000,3000 dry=1,1.3,_,_ | c=0.45 tau=0.1 phi=0 w=0.8 r=1 o=0.7 open living

@@ -195,7 +195,22 @@ public final class TreeLife {
 
     /** Every other living tree within {@link Neighbours#REACH} blocks. */
     private static void near(ServerLevel level, BlockPos foot, TreeRecord t, Other out) {
-        int r = Neighbours.REACH;
+        near(level, foot, t, Neighbours.REACH, out);
+    }
+
+    /** How closed the forest round a tree is, 0..1: the crowns of the trees within {@link #WOOD} blocks that are not much lower. */
+    private static float stand(ServerLevel level, BlockPos foot, TreeRecord t, float h) {
+        float[] area = {0f};
+        near(level, foot, t, WOOD, (o, f, dx, dy, dz) -> {
+            float d2 = dx * dx + dz * dz, r = 0.5f * o.height * (f.radiusOpen + f.radiusForest);
+            if (d2 <= WOOD * WOOD && o.height >= 0.5f * h) area[0] += r * r;
+        });
+        return smooth(0.2f, 0.65f, area[0] / (WOOD * WOOD));
+    }
+
+    private static final int WOOD = 13;
+
+    private static void near(ServerLevel level, BlockPos foot, TreeRecord t, int r, Other out) {
         for (int cz = foot.getZ() - r >> 4; cz <= foot.getZ() + r >> 4; cz++) {
             for (int cx = foot.getX() - r >> 4; cx <= foot.getX() + r >> 4; cx++) {
                 LevelChunk c = level.getChunkSource().getChunkNow(cx, cz);
@@ -327,6 +342,7 @@ public final class TreeLife {
         TreeGrowth g = a.growth;
         StandingTree st = a.tree;
         g.begin(form, t.seed, a, a.room, t.leanX, t.leanZ);
+        g.stand = stand(level, foot, t, h);
         st.read(a, g, form.arch == TreeForm.Arch.MULTI);
         int before = st.count();
         // the leaves that hang on this tree now
