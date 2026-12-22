@@ -20,7 +20,7 @@
     "LightningBoltSoundMixin",
     "ParticleAccessor",
     "SkyRendererClimateSunMixin",
-    "TreeSpriteSourcesAccessor",
+    "SpriteSourcesAccessor",
     "WaterDropParticleWindMixin",
     "WeatherEffectRendererSlantMixin"
   ],

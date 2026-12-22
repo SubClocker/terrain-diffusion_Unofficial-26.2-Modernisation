@@ -1,6 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.trees;
 
-import com.github.xandergos.terraindiffusionmc.mixin.client.TreeSpriteSourcesAccessor;
+import com.github.xandergos.terraindiffusionmc.mixin.client.SpriteSourcesAccessor;
 import com.github.xandergos.terraindiffusionmc.trees.FallingTree;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
@@ -23,7 +23,7 @@ public final class TreesClient {
     }
 
     public static void init() {
-        TreeSpriteSourcesAccessor.terrainDiffusion$treeSources().put(CrownSprites.TYPE, CrownSprites.CODEC);
+        SpriteSourcesAccessor.terrainDiffusion$mapper().put(CrownSprites.TYPE, CrownSprites.CODEC);
         ModelLoadingPlugin.register(context -> {
             for (LivingWood w : LivingWood.all()) {
                 BlockStateResolver all = c -> {

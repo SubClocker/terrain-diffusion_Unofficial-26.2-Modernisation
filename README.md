@@ -78,6 +78,7 @@ Many things that usually take a separate mod each come with this fork:
 | Wind-driven ocean waves | In the patched Photon, sea and lake waves that grow with the wind, its fetch and duration, run with it, remain as swell when it turns or drops, shoal and break in shallow water, with whitecaps; they never repeat |
 | Map weather overlay | Temperature, rain/snow, cloud cover and wind layers on the JourneyMap map |
 | Denser, natural forests | Tree density recalibrated per biome (closed forests have 80-93 % canopy) |
+| Short grass and shaggy leaves | Blades on every grass, moss, podzol and mycelium block and tufts on every leaf block, drawn from your resource pack's own textures; nothing is placed, so there is nothing to touch or break |
 
 **Contents:** [Requirements](#requirements) ·
 [Showcase](#showcase) · [Which build?](#which-build-should-i-use) · [Installation](#installation) · [Features](#features) ·
@@ -466,6 +467,12 @@ inside buildings or under eaves and walls cast a dry lee about wall height × sl
 are carried by the wind (about 0.7 × its speed, less inside the canopy) and flutter in gusts; above 3 m/s gusts tear
 extra leaves off (up to 5 × vanilla, 20 × for oak, birch and dark oak in mid-October below 20 °C). Calm air is vanilla.
 Switches under **Clouds & Shader Packs → Weather Visuals**; details in the [Weather and Climate](wiki/Weather-and-Climate.md#wind-driven-rain-snow-and-leaves) wiki page.
+
+**Short grass and shaggy leaves** *(fork)*: every grass block carries dense short blades, and leaf blocks have tufts of
+their own leaves sticking out, painted from the textures of the resource pack in use. They are only drawn: no blocks, no
+outline, no collision, nothing on a server. They thin out with distance (8 chunks by default). Density, height and
+distance, or off: **Terrain Diffusion Settings → Grass and Leaves**; details and costs in the
+[Grass and Leaves](wiki/Grass-and-Leaves.md) wiki page.
 
 The patched Photon copies contain Photon's code under
 [Photon's licence](https://github.com/sixthsurge/photon/blob/main/LICENSE). Please keep them for your own use and do not

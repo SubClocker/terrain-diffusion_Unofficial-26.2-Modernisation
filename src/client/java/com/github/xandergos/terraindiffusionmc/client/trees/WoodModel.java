@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.trees;
 
+import com.github.xandergos.terraindiffusionmc.client.foliage.GroundSurface;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.BranchMesh;
@@ -19,6 +20,7 @@ import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -73,6 +75,15 @@ public final class WoodModel implements BlockStateModel {
         @Override
         public boolean leafy(int x, int y, int z) {
             return level.getBlockState(p.set(x, y, z)).getBlock() instanceof LeavesBlock;
+        }
+
+        /** The ground as the short grass has it too ({@link GroundSurface}): cubes, until something else is drawn. */
+        @Override
+        public float ground(int x, int y, int z, float px, float pz) {
+            GroundSurface g = GroundSurface.get();
+            if (g == GroundSurface.BLOCK_TOP) return 0f;
+            int cx = Mth.floor(px), cz = Mth.floor(pz);
+            return g.height(level, p.set(x + cx, y - 1, z + cz), px - cx, pz - cz) - 1f;
         }
 
         @Override

@@ -28,6 +28,15 @@ public final class BranchMesh {
             return false;
         }
 
+        /**
+         * Height of the ground's surface over the floor of the cell (x, y, z), under the point (px, pz) of it (blocks; px and
+         * pz may lie outside 0..1). This is the only place that says where trunks, roots and shrubs meet the ground: 0 on the
+         * game's cubes; a ground drawn in another shape answers here.
+         */
+        default float ground(int x, int y, int z, float px, float pz) {
+            return 0f;
+        }
+
         /** Whether wood is a ribbed cactus stem. */
         default boolean ribbed(int wood) {
             return false;
@@ -254,7 +263,8 @@ public final class BranchMesh {
         } else if (Dirs.DY[dir] >= 0 && (Dirs.DX[dir] | Dirs.DZ[dir]) != 0 && v.solid(x, y - 1, z)) {
             // roots lie on the ground, not half a block above it
             float up = Math.max(0.35f, Math.min(0.9f, 0.35f + (r - 3) * 0.2f));
-            cy = Math.max(y + r * (0.35f / 16f), cy - 0.5f + r * up / 16f);
+            float g = v.ground(x, y, z, cx - x, cz - z);
+            cy = g + Math.max(y + r * (0.35f / 16f), cy - 0.5f + r * up / 16f);
         }
         o.x = cx - ox;
         o.y = cy - oy;
@@ -278,12 +288,12 @@ public final class BranchMesh {
             b.z = 0.5f + 0.5f * Dirs.DZ[dir];
             b.normal(-Dirs.DX[dir], -Dirs.DY[dir], -Dirs.DZ[dir]);
             if (dir == Dirs.DOWN && v.solid(x, y - 1, z)) {
-                b.y = 0f;
+                b.y = ground(b.x, b.z);
                 b.r = a.r * (r >= 3 ? 1.35f : 1.1f);
                 // the part in the ground
                 c.x = b.x;
                 c.z = b.z;
-                c.y = -BURY;
+                c.y = b.y - BURY;
                 c.r = b.r * 1.15f;
                 c.normal(0, 1, 0);
                 tube(c, b, n);
@@ -331,7 +341,7 @@ public final class BranchMesh {
             tube(b, from, a, n);
             c.x = a.x + a.nx * 0.45f;
             c.z = a.z + a.nz * 0.45f;
-            c.y = y - oy - 0.35f;
+            c.y = y - oy + v.ground(x, y, z, c.x + ox - x, c.z + oz - z) - 0.35f;
             c.normal(a.nx, -0.8f, a.nz);
             c.r = a.r * 0.6f;
             tube(a, c, n);
@@ -421,7 +431,7 @@ public final class BranchMesh {
                 // the lower edge reaches a little behind the board below, or into the ground
                 float back = down && !ends ? 0.95f : 1f;
                 q[k * 3] = (in ? b.x + bx * h * side * back : a.x + ax * h * side * back);
-                q[k * 3 + 1] = (in ? b.y : a.y) - (!down ? 0f : !ends ? 1.15f : in ? 1.65f : 0.65f);
+                q[k * 3 + 1] = (in ? b.y : a.y) - (!down ? 0f : !ends ? 1.15f : (in ? 1.65f : 0.65f) - Math.min(0f, ground(in ? b.x : a.x, in ? b.z : a.z)));
                 q[k * 3 + 2] = (in ? b.z + bz * h * side * back : a.z + az * h * side * back);
                 t[k * 2] = in ? 0 : 16;
                 t[k * 2 + 1] = down ? 16 : 0;
@@ -504,7 +514,7 @@ public final class BranchMesh {
         } else {
             b.x = a.x - a.nx / Math.max(0.3f, a.ny) * 0.5f;
             b.z = a.z - a.nz / Math.max(0.3f, a.ny) * 0.5f;
-            b.y = 0;
+            b.y = v.solid(x, y - 1, z) ? ground(b.x, b.z) : 0;
             b.nx = 0;
             b.ny = 1;
             b.nz = 0;
@@ -513,7 +523,7 @@ public final class BranchMesh {
             if (v.solid(x, y - 1, z)) {
                 c.x = b.x;
                 c.z = b.z;
-                c.y = -BURY;
+                c.y = b.y - BURY;
                 c.r = b.r * 1.12f;
                 c.normal(0, 1, 0);
                 tube(c, b, n);
@@ -532,6 +542,11 @@ public final class BranchMesh {
             tube(a, c, n);
             if (!crown) cap(c, n, false);
         }
+    }
+
+    /** The ground's surface under a point of the cell being drawn. */
+    private float ground(float px, float pz) {
+        return v.ground(ox, oy, oz, px, pz);
     }
 
     private static float lerpTo(float from, float to) {
@@ -562,7 +577,7 @@ public final class BranchMesh {
             at[3] = a.r * 0.86f;
         } else {
             at[0] = at[2] = 0.5f;
-            at[1] = 0.02f;
+            at[1] = 0.02f + ground(0.5f, 0.5f);
             at[3] = 0;
         }
     }
@@ -659,6 +674,17 @@ public final class BranchMesh {
         }
         a.build(n);
         b.build(n);
+        if (foot) {
+            c.x = b.x;
+            c.z = b.z;
+            c.nx = 0;
+            c.ny = 1;
+            c.nz = 0;
+            c.y = -BURY;
+            c.r = b.r * 1.08f;
+            c.build(n);
+            for (int i = 0; i < n; i++) c.p[i * 3 + 1] += ground(c.p[i * 3], c.p[i * 3 + 2]);
+        }
         float midX = cx + 0.5f - ox, midZ = cz + 0.5f - oz;
         for (int i = 0; i < n; i++) {
             int j = (i + 1) % n;
@@ -666,17 +692,7 @@ public final class BranchMesh {
             float mz = (a.p[i * 3 + 2] + a.p[j * 3 + 2] + b.p[i * 3 + 2] + b.p[j * 3 + 2]) * 0.25f - midZ;
             if (!owns(r, mx, mz, dx, dz)) continue;
             sideQuad(b, i, j, a, i, j, i, n, b.r * 16f);
-            if (foot) {
-                c.x = b.x;
-                c.z = b.z;
-                c.nx = 0;
-                c.ny = 1;
-                c.nz = 0;
-                c.y = -BURY;
-                c.r = b.r * 1.08f;
-                c.build(n);
-                sideQuad(c, i, j, b, i, j, i, n, b.r * 16f);
-            }
+            if (foot) sideQuad(c, i, j, b, i, j, i, n, b.r * 16f);
         }
         if (!goesOn) {
             for (int i = 0; i < n; i += 2) {
