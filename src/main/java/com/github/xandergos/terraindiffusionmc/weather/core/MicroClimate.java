@@ -639,22 +639,35 @@ public final class MicroClimate {
                 out.seaFogTopM = (float) (Math.max(0.0, ground) + 300.0);
             }
         }
-        // waves from the upwind fetch (CEM fetch-limited growth, capped at full development)
+        // waves from the fetch all round (CEM fetch-limited growth, capped at full development): the wind raises waves up to
+        // 90 degrees off its own way, by cos^2, each over the open water it has (Seymour 1977). With the wind along a coast
+        // those from the open side are the high ones, and the sea runs at a slant towards the shore
         out.onshore = Float.isFinite(out.coastDistM) && out.coastDistM < 20_000f && (u * out.coastNx + v * out.coastNz) < 0;
         double spd = Math.hypot(u, v);
         if ((wk == SEA || wk == LAKE) && spd > 0.5) {
             double bearing = (Math.toDegrees(Math.atan2(-u, v)) + 360.0) % 360.0;
-            int d = (int) Math.round(bearing / 22.5) & 15;
-            double f = fetchM(tile.fetchLog[16 * k + d]);
-            if (wk == SEA && f >= 64 * g.cellM) f = 500_000.0;                   // open sea beyond the tile
-            out.fetchM = (float) f;
-            double gf = 9.81 * f / (spd * spd);
-            out.waveHs = (float) Math.min(0.2433, 0.0016 * Math.sqrt(gf)) * (float) (spd * spd / 9.81);
+            double e = 0, all = 0, ex = 0, ez = 0, per = 9.81 / (spd * spd);
+            for (int d = 0; d < 16; d++) {
+                double off = Math.toRadians(22.5 * d - bearing), c = Math.cos(off);
+                if (c <= 1e-6) continue;
+                // the energy (as Hs^2 in U^2/g) the wind gives over this way's water
+                double ed = c * c * Math.min(0.2433 * 0.2433, 0.0016 * 0.0016 * per * FETCH_M[tile.fetchLog[16 * k + d] & 0xff]);
+                all += c * c;
+                e += ed;
+                ex -= ed * WAY_X[d];
+                ez -= ed * WAY_Z[d];
+            }
+            e /= all;
+            double gf = e / (0.0016 * 0.0016);
+            out.fetchM = (float) (gf / per);
+            out.waveHs = (float) (Math.sqrt(e) / per);
             out.wavePeriodS = (float) (Math.min(8.134, 0.2857 * Math.cbrt(gf)) * spd / 9.81);
+            out.waveDirDeg = e > 0 ? (float) Math.toDegrees(Math.atan2(ez, ex)) : Float.NaN;
         } else {
             out.fetchM = 0f;
             out.waveHs = 0f;
             out.wavePeriodS = 0f;
+            out.waveDirDeg = Float.NaN;
         }
         out.swellHs = 0f;
         out.swellPeriodS = 0f;
@@ -777,9 +790,20 @@ public final class MicroClimate {
         return 272.55 * l / (22.452 - l);
     }
 
-    /** Decodes a fetch byte: q = round(32·log2(1 + f/100 m)). */
+    /** The fetch (m) of each {@link TerrainIndices#fetchCode}, and the 16 directions the water lies in (x east, z south). */
+    private static final double[] FETCH_M = new double[256], WAY_X = new double[16], WAY_Z = new double[16];
+
+    static {
+        for (int q = 0; q < 256; q++) FETCH_M[q] = 100.0 * (Math.pow(2.0, q / 20.0) - 1.0);
+        for (int d = 0; d < 16; d++) {
+            WAY_X[d] = Math.sin(2 * Math.PI * d / 16.0);
+            WAY_Z[d] = -Math.cos(2 * Math.PI * d / 16.0);
+        }
+    }
+
+    /** Decodes a fetch byte. */
     public static double fetchM(byte q) {
-        return 100.0 * (Math.pow(2.0, (q & 0xff) / 32.0) - 1.0);
+        return FETCH_M[q & 0xff];
     }
 
     private static double[] gradient(float[] f, Grid2 g, int i, int j) {

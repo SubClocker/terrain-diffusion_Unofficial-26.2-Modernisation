@@ -11,7 +11,9 @@ public final class FieldIds {
         WAVE_HS = 43, WAVE_TP = 44,
         // AIR: mean water depth over the cell's water columns (m; sea floor or lake/river bed below the surface), 0 = no
         // water in the cell, NaN = terrain not loaded (the shaders' wave shoaling, breaking and heave)
-        WATER_DEPTH = 45;
+        WATER_DEPTH = 45,
+        // AIR: the way the wind sea goes (degrees from east towards south, -180..180); NaN = not known
+        WAVE_DIR = 46;
     // kernel-only (harness): conserved variables, solves, convection, surface state
     public static final short K_S = 100, K_QT = 101, K_S_DEP = 102, K_QT_DEP = 103, K_MOD_S = 104, K_MOD_QT = 105, K_QC = 106,
         K_QP = 107, K_P_ORO = 108, K_P_LS = 109, K_P_CONV = 110, K_LIFT = 111, K_FROUDE = 112, K_CAPE = 113, K_CIN = 114,
