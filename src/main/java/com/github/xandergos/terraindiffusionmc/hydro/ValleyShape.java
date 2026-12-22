@@ -17,7 +17,8 @@ import java.util.List;
  *       strip kept here follows the slope of the water by those classes.</li>
  *   <li><b>Valley sides</b> rise at the angle their material holds: gently in clay and silt, more
  *       steeply in sandstone, limestone and crystalline rock. Where the ground beyond climbs faster
- *       than that (a mountain side), the side steepens until it meets it.</li>
+ *       than that (a mountain side), the side steepens until it meets it, and only the wall the
+ *       river itself has cut is graded back, not the mountain above it.</li>
  *   <li><b>Reach.</b> The banks reach out to where the side meets the ground on the farther of the
  *       two sides, however deep the river lies: a cut of twenty metres is a valley a hundred metres
  *       across and more, not a trench with walls.</li>
@@ -29,6 +30,10 @@ final class ValleyShape {
     static final float REACH_MAX = 420f;
     /** Slope of the levees a filled flood plain ends in ({@code RiverCarver}). */
     private static final float LEVEE_SLOPE = 0.08f;
+    /** How much deeper under the ground than at the edge of its flood plain a valley's side may lie (and 4 m). */
+    private static final float MORE = 1.25f;
+    /** How much (m) the water may fall over the distance a valley's side reaches out ({@link #steepRoom}). */
+    private static final float OFF = 8f;
     /** How much steeper than its material holds a side may be made to meet the ground, in steps. */
     private static final float[] STEEPER = {1f, 1.35f, 1.8f, 2.4f, 3.2f, 4.5f};
 
@@ -57,6 +62,51 @@ final class ValleyShape {
             case VOLCANIC -> 0.5f;
             default -> 0.36f;
         };
+    }
+
+    /**
+     * How far (m) beyond the channel's edge each vertex's valley may reach where the water falls
+     * steeply: no farther than it falls {@link #OFF} metres over, so ground beside a torrent is not
+     * graded to water far up or down it (each place is graded to the water nearest to it, which on
+     * the outside of a corner is one vertex for a long way out); and little at a spring, whose
+     * valley opens down from it.
+     */
+    private static float[] steepRoom(RiverRouter.Reach r, float[] plain, RiverRouter.FineGround fg) {
+        int n = r.n;
+        float[] room = new float[n], least = new float[n];
+        boolean spring = r.detail[0] > 0f && r.kind != RiverRouter.OXBOW;
+        for (int k = 0; k < n; k++) {
+            float half = Math.max(60f, 3f * r.halfWidth[k]);
+            int a = k, b = k;
+            while (a > 0 && r.along[k] - r.along[a] < half) a--;
+            while (b < n - 1 && r.along[b] - r.along[k] < half) b++;
+            float len = r.along[b] - r.along[a], s = len > 0f ? Math.abs(r.level[a] - r.level[b]) / len : 0f;
+            if (r.detail[k] <= 0f) s = edgeSlope(r, k, fg, s);
+            room[k] = plain[k] + Math.max(20f, OFF / Math.max(1e-4f, s));
+            if (spring) room[k] = Math.min(room[k], plain[k] + 15f + 0.7f * r.along[k]);
+        }
+        for (int k = 0; k < n; k++) {
+            least[k] = room[k];
+            if (r.detail[k] <= 0f) continue;
+            for (int o = k - 1; o >= 0 && r.along[k] - r.along[o] <= 60f; o--) least[k] = Math.min(least[k], room[o]);
+            for (int o = k + 1; o < n && r.along[o] - r.along[k] <= 60f; o++) least[k] = Math.min(least[k], room[o]);
+            least[k] = Math.min(least[k], 2f * REACH_MAX);
+        }
+        return smooth(least, r.along, 30f, r.detail);
+    }
+
+    /**
+     * The fall of the ground straight across the cell's edge where vertex k's corridor crosses it: the
+     * slope there as the cell beside sees it too, whose stretch of the river has other levels.
+     */
+    private static float edgeSlope(RiverRouter.Reach r, int k, RiverRouter.FineGround fg, float otherwise) {
+        int e = 0;
+        for (int o = 0; o <= k; o++) if (r.detail[o] > 0f) e = r.n - 1;
+        float i = r.i[e], j = r.j[e], cell = HydroNetwork.CELL;
+        float oi = Math.abs(i - Math.round(i / cell) * cell), oj = Math.abs(j - Math.round(j / cell) * cell);
+        if (Math.min(oi, oj) > 1e-2f) return otherwise;
+        float a = oi <= oj ? 2f : 0f, b = 2f - a;
+        return Math.abs(fg.at(i + a, j + b) - fg.at(i - a, j - b)) / (4f * RES);
     }
 
     /** Sets {@code plain}, {@code side} and the banks' reach of every river and stream of a cell (each reach replaced, not changed). */
@@ -115,8 +165,9 @@ final class ValleyShape {
             for (int o = k + 1; o < n && r.along[o] - r.along[k] <= span; o++) most[k] = Math.max(most[k], bank[o]);
         }
         most = smooth(most, r.along, 60f, r.detail);
+        float[] room = steepRoom(r, plain, fg);
         for (int k = 0; k < n; k++) {
-            most[k] = r.detail[k] <= 0f ? bank[k] : Math.max(most[k], bank[k]);
+            most[k] = Math.min(r.detail[k] <= 0f ? bank[k] : Math.max(most[k], bank[k]), room[k]);
             lim[k] = limit(r, k, ci, cj);
         }
         RiverRouter.Reach o = new RiverRouter.Reach(r.i, r.j, r.level, r.halfWidth, r.mouth ? shoal(r) : r.depth, most, lim, r.mouth, r.along,
@@ -154,7 +205,9 @@ final class ValleyShape {
     /**
      * How far beyond the channel's edge (m) the valley of vertex k reaches: to where its sides
      * meet the finished ground, on the farther of the two. Raises {@code side[k]} where the ground
-     * climbs too fast to be met within {@link #REACH_MAX}.
+     * climbs too fast to be met. The valley graded is the one the river has cut: its sides never lie
+     * much deeper under the ground than the river does at the edge of its flood plain ({@link #MORE}).
+     * A mountain side climbing on above a stream has its slope already, and stays as it is.
      */
     private static float reachOut(RiverRouter.Reach r, int k, float plain, float[] side, boolean fills, RiverRouter.FineGround fg) {
         int a = Math.max(0, k - 1), b = Math.min(r.n - 1, k + 1);
@@ -167,13 +220,19 @@ final class ValleyShape {
             float s = side[k] * st;
             boolean met = true;
             far = 0f;
-            for (int e = -1; e <= 1 && met; e += 2) {
+            for (int e = -1; e <= 1; e += 2) {
+                float edge = fg.at(r.i[k] + e * ni * (hw + plain) / RES, r.j[k] + e * nj * (hw + plain) / RES);
+                float deepest = MORE * Math.max(0f, edge - level - 1f) + 4f;
                 float x = 0f, meet = -1f, last = 0f;
                 int clear = 0;
                 for (; x <= REACH_MAX; x += step) {
                     float g = fg.at(r.i[k] + e * ni * (hw + x) / RES, r.j[k] + e * nj * (hw + x) / RES);
                     last = g;
                     float hb = level + 1f + 0.015f * Math.min(x, plain) + s * Math.max(0f, x - plain);
+                    if (g - hb > deepest) {
+                        meet = -1f;
+                        break;
+                    }
                     // (over low ground: out to where the levee of its filled flood plain comes down to it)
                     float lo = level + 2f - LEVEE_SLOPE * Math.max(0f, x - 0.6f * plain);
                     if (g <= hb && (g >= lo || !fills)) {
@@ -186,7 +245,7 @@ final class ValleyShape {
                 }
                 // (only ground it cannot climb to needs a steeper side)
                 if (meet < 0f && last > level + 1f) met = false;
-                far = Math.max(far, meet < 0f ? REACH_MAX : meet);
+                far = Math.max(far, meet < 0f ? Math.min(x, REACH_MAX) : meet);
             }
             if (met || st == STEEPER[STEEPER.length - 1]) {
                 side[k] = s;

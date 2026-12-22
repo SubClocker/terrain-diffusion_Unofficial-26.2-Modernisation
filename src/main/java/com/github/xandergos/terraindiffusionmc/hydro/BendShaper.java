@@ -395,6 +395,169 @@ final class BendShaper {
         return n;
     }
 
+    /** A small course turning by more than this (radians) at one vertex is rounded there. */
+    private static final float CORNER = 0.42f;
+    /** How far (native pixels) from a corner its rounding may begin. */
+    private static final float ROUND_PX = 2.2f;
+    /** How far (native pixels) a crossing's corridor stays straight in from the cell's edge. */
+    private static final float STRAIGHT_PX = 1.2f;
+
+    /**
+     * Rounds the corners of the courses too small for {@link #open}: streams, laid from pixel to
+     * pixel and through the straight corridors by the cell's edges, turned on the spot there. Each
+     * corner becomes a curve that touches both its sides (a quadratic one, as the limit of cutting
+     * corners again and again: Chaikin 1974). The last {@link #STRAIGHT_PX} pixels to the edge stay
+     * straight, so the two cells meet there alike. A stream keeps its depth in the ground on
+     * the new line. Ends lying on a course that moved move with it.
+     *
+     * @return the courses changed
+     */
+    static int soften(List<RiverRouter.Reach> reaches, RiverRouter.FineGround fg) {
+        int m = reaches.size(), made = 0;
+        RiverRouter.Reach[] old = reaches.toArray(new RiverRouter.Reach[0]), now = new RiverRouter.Reach[m];
+        for (int k = 0; k < m; k++) {
+            now[k] = rounded(old[k], fg);
+            if (now[k] == null) continue;
+            reaches.set(k, now[k]);
+            made++;
+        }
+        if (made == 0) return 0;
+        for (int k = 0; k < m; k++) {
+            RiverRouter.Reach r = reaches.get(k);
+            if (!r.junction || r.n < 2) continue;
+            int e = r.n - 1;
+            float[] hit = new float[3];
+            float best = 0.3f;
+            int owner = -1;
+            for (int o = 0; o < m; o++) {
+                if (o == k || now[o] == null) continue;
+                float d = near(old[o], r.i[e], r.j[e], hit);
+                if (d < best) {
+                    best = d;
+                    owner = o;
+                }
+            }
+            if (owner < 0) continue;
+            float d = near(now[owner], r.i[e], r.j[e], hit);
+            if (d < 0.02f || d > 1f) continue;
+            float[] i = r.i.clone(), j = r.j.clone(), al = r.along.clone();
+            i[e] = hit[0];
+            j[e] = hit[1];
+            al[e] = al[e - 1] + Math.max(0.5f, (float) Math.hypot(i[e] - i[e - 1], j[e] - j[e - 1]) * RES);
+            reaches.set(k, like(r, i, j, r.level, r.halfWidth, r.depth, r.bank, r.reachLimit, al, r.curvature, r.braid, r.detail,
+                    r.discharge, r.floor));
+        }
+        return made;
+    }
+
+    /** Distance (native pixels) from a point to a course; the nearest point on it into {@code hit}. */
+    private static float near(RiverRouter.Reach r, float pi, float pj, float[] hit) {
+        if (pi < r.minI - 2f || pi > r.maxI + 2f || pj < r.minJ - 2f || pj > r.maxJ + 2f) return Float.MAX_VALUE;
+        float best = Float.MAX_VALUE;
+        for (int k = 0; k + 1 < r.n; k++) {
+            float di = r.i[k + 1] - r.i[k], dj = r.j[k + 1] - r.j[k], l2 = di * di + dj * dj;
+            float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((pi - r.i[k]) * di + (pj - r.j[k]) * dj) / l2)) : 0f;
+            float qi = r.i[k] + t * di, qj = r.j[k] + t * dj, d = (float) Math.hypot(qi - pi, qj - pj);
+            if (d < best) {
+                best = d;
+                hit[0] = qi;
+                hit[1] = qj;
+            }
+        }
+        return best;
+    }
+
+    private static RiverRouter.Reach rounded(RiverRouter.Reach r, RiverRouter.FineGround fg) {
+        int n = r.n;
+        if (n < 3 || r.kind == RiverRouter.OXBOW) return null;
+        for (int k = 0; k < n; k++) if (bendWidth(r, k) >= 0.5f * MIN_W) return null;
+        float[] di = new float[n - 1], dj = new float[n - 1], len = new float[n - 1];
+        for (int k = 0; k + 1 < n; k++) {
+            len[k] = (float) Math.hypot(r.i[k + 1] - r.i[k], r.j[k + 1] - r.j[k]);
+            di[k] = len[k] > 0f ? (r.i[k + 1] - r.i[k]) / len[k] : 0f;
+            dj[k] = len[k] > 0f ? (r.j[k + 1] - r.j[k]) / len[k] : 0f;
+        }
+        int cap = 5 * n;
+        float[] i = new float[cap], j = new float[cap], u = new float[cap];
+        boolean[] held = new boolean[cap], fresh = new boolean[cap];
+        int c = 0;
+        boolean any = false;
+        for (int k = 0; k < n; k++) {
+            if (k > 0 && k < n - 1 && len[k - 1] > 0f && len[k] > 0f) {
+                float turn = (float) Math.atan2(di[k - 1] * dj[k] - dj[k - 1] * di[k], di[k - 1] * di[k] + dj[k - 1] * dj[k]);
+                float a = Math.min(ROUND_PX, room(r, len, k - 1, 0)), b = Math.min(ROUND_PX, room(r, len, k, n - 1));
+                if (Math.abs(turn) > CORNER && a > 0.15f && b > 0.15f) {
+                    float pi = r.i[k] - a * di[k - 1], pj = r.j[k] - a * dj[k - 1], qi = r.i[k] + b * di[k], qj = r.j[k] + b * dj[k];
+                    for (int o = 0; o <= 4; o++) {
+                        float t = o / 4f, s = 1f - t;
+                        i[c] = s * s * pi + 2f * s * t * r.i[k] + t * t * qi;
+                        j[c] = s * s * pj + 2f * s * t * r.j[k] + t * t * qj;
+                        u[c] = r.along[k] + (t <= 0.5f ? (2f * t - 1f) * (r.along[k] - r.along[k - 1]) * a / len[k - 1]
+                                : (2f * t - 1f) * (r.along[k + 1] - r.along[k]) * b / len[k]);
+                        // (what is left of a corridor stays one)
+                        held[c] = o == 0 && k == 1 && r.detail[0] <= 0f || o == 4 && k == n - 2 && r.detail[n - 1] <= 0f;
+                        fresh[c++] = true;
+                    }
+                    any = true;
+                    continue;
+                }
+            }
+            i[c] = r.i[k];
+            j[c] = r.j[k];
+            u[c] = r.along[k];
+            held[c++] = r.detail[k] <= 0f;
+        }
+        if (!any) return null;
+        i = java.util.Arrays.copyOf(i, c);
+        j = java.util.Arrays.copyOf(j, c);
+        float[] lv = new float[c], hw = new float[c], dp = new float[c], bk = new float[c], lim = new float[c], al = new float[c],
+                br = new float[c], dt = new float[c], q = r.discharge == null ? null : new float[c], fl = r.floor == null ? null : new float[c];
+        for (int k = 0; k < c; k++) {
+            if (k > 0) al[k] = al[k - 1] + (float) Math.hypot(i[k] - i[k - 1], j[k] - j[k - 1]) * RES;
+            int o = seg(r.along, n, u[k]);
+            float f = r.along[o + 1] > r.along[o] ? Math.max(0f, Math.min(1f, (u[k] - r.along[o]) / (r.along[o + 1] - r.along[o]))) : 0f;
+            lv[k] = mix(r.level, o, f);
+            if (fresh[k] && r.kind == 3) {
+                // as deep in the ground here as the old line lay in it
+                float in = (1f - f) * (fg.at(r.i[o], r.j[o]) - r.level[o]) + f * (fg.at(r.i[o + 1], r.j[o + 1]) - r.level[o + 1]);
+                if (in >= 0f) lv[k] = fg.at(i[k], j[k]) - in;
+            }
+            hw[k] = mix(r.halfWidth, o, f);
+            dp[k] = mix(r.depth, o, f);
+            bk[k] = mix(r.bank, o, f);
+            lim[k] = mix(r.reachLimit, o, f);
+            br[k] = mix(r.braid, o, f);
+            dt[k] = held[k] ? 0f : Math.max(1e-4f, mix(r.detail, o, f));
+            if (q != null) q[k] = mix(r.discharge, o, f);
+            if (fl != null) fl[k] = mix(r.floor, o, f);
+        }
+        // (never rising downstream, and never below where it ends)
+        for (int k = 1; k < c; k++) lv[k] = Math.max(Math.min(lv[k], lv[k - 1]), Math.min(r.level[n - 1], lv[k - 1]));
+        return like(r, i, j, lv, hw, dp, bk, lim, al, curvatures(i, j, al, hw, dt, c), br, dt, q, fl);
+    }
+
+    /** How much of a side of a corner its rounding may take: half, or all of an end's but a straight stub. */
+    private static float room(RiverRouter.Reach r, float[] len, int side, int end) {
+        if (side != (end == 0 ? 0 : r.n - 2)) return 0.5f * len[side];
+        return r.detail[end] <= 0f ? len[side] - STRAIGHT_PX : 0.6f * len[side];
+    }
+
+    private static float mix(float[] v, int o, float f) {
+        return v[o] + f * (v[o + 1] - v[o]);
+    }
+
+    private static RiverRouter.Reach like(RiverRouter.Reach r, float[] i, float[] j, float[] lv, float[] hw, float[] dp, float[] bk,
+                                          float[] lim, float[] al, float[] cv, float[] br, float[] dt, float[] q, float[] fl) {
+        RiverRouter.Reach o = new RiverRouter.Reach(i, j, lv, hw, dp, bk, lim, r.mouth, al, cv, br, dt);
+        o.junction = r.junction;
+        o.discharge = q;
+        o.floor = fl;
+        o.kind = r.kind;
+        o.meandered = r.meandered;
+        o.oxbowAge = r.oxbowAge;
+        return o;
+    }
+
     /** The reach along its new line, about a pixel between vertices (less for a narrow river), everything it carries read at its old place. */
     private static RiverRouter.Reach rebuild(RiverRouter.Reach r, Line l, int ci, int cj) {
         float[] s = arc(l.x, l.y, l.n);

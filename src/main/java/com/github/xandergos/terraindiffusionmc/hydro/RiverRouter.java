@@ -1796,6 +1796,8 @@ public final class RiverRouter {
         if (lowered > 0) res.notes.append(" [entries lowered ").append(lowered).append("]");
         int met = meetEntries(ci, cj, net, fg, reaches);
         if (met > 0) res.notes.append(" [met ").append(met).append("]");
+        int softened = BendShaper.soften(reaches, fg);
+        if (softened > 0) res.notes.append(" [softened ").append(softened).append("]");
         settleOnGround(reaches, lakes, fg, res.notes);
         int hung = meetRivers(reaches);
         if (hung > 0) res.notes.append(" [hanging ").append(hung).append("]");
