@@ -127,15 +127,58 @@ public final class BranchMesh {
     private boolean ribs;
     private View v;
     private Sink out;
-    private int ox, oy, oz;
+    /**
+     * The world with the cell being drawn at (0, 0, 0). All places are worked out from there: floats step by an eighth of a block
+     * two million blocks out and by two blocks at the world's border, and stems would come out crooked or torn.
+     */
+    private static final class Moved implements View {
+        View of;
+        int x, y, z;
+
+        View to(View view, int cx, int cy, int cz) {
+            of = view;
+            x = cx;
+            y = cy;
+            z = cz;
+            return this;
+        }
+
+        @Override
+        public int wood(int px, int py, int pz) {
+            return of.wood(x + px, y + py, z + pz);
+        }
+
+        @Override
+        public boolean solid(int px, int py, int pz) {
+            return of.solid(x + px, y + py, z + pz);
+        }
+
+        @Override
+        public boolean leafy(int px, int py, int pz) {
+            return of.leafy(x + px, y + py, z + pz);
+        }
+
+        @Override
+        public float ground(int cx, int cy, int cz, float px, float pz) {
+            return of.ground(x + cx, y + cy, z + cz, px, pz);
+        }
+
+        @Override
+        public boolean ribbed(int wood) {
+            return of.ribbed(wood);
+        }
+    }
+
+    private final Moved moved = new Moved();
 
     /** Draws the cell at (x, y, z), which holds wood {@code w}. */
     public void emit(View view, int x, int y, int z, int w, Sink sink) {
-        v = view;
+        v = moved.to(view, x, y, z);
         out = sink;
-        ox = x;
-        oy = y;
-        oz = z;
+        draw(0, 0, 0, w);
+    }
+
+    private void draw(int x, int y, int z, int w) {
         switch (Wood.kind(w)) {
             case Wood.BRANCH -> {
                 if (Wood.isPalm(w)) palm(x, y, z, w);
@@ -266,9 +309,9 @@ public final class BranchMesh {
             float g = v.ground(x, y, z, cx - x, cz - z);
             cy = g + Math.max(y + r * (0.35f / 16f), cy - 0.5f + r * up / 16f);
         }
-        o.x = cx - ox;
-        o.y = cy - oy;
-        o.z = cz - oz;
+        o.x = cx;
+        o.y = cy;
+        o.z = cz;
         o.r = r / 16f;
     }
 
@@ -329,9 +372,9 @@ public final class BranchMesh {
                 trunkTop(px, py, pz, Wood.radius(pw), b);
                 from = ribs ? n : TRUNK;
             } else {
-                b.x = 0.5f * (px + cx) + 0.5f - ox;
-                b.z = 0.5f * (pz + cz) + 0.5f - oz;
-                b.y = py + 0.5f - oy;
+                b.x = 0.5f * (px + cx) + 0.5f;
+                b.z = 0.5f * (pz + cz) + 0.5f;
+                b.y = py + 0.5f;
                 if (Dirs.DY[dir] >= 0 && r >= 3 && !ribs) plate(x, y, z, px, py, pz, dir, r);
                 side(ax, ay, az, r);
             }
@@ -341,7 +384,7 @@ public final class BranchMesh {
             tube(b, from, a, n);
             c.x = a.x + a.nx * 0.45f;
             c.z = a.z + a.nz * 0.45f;
-            c.y = y - oy + v.ground(x, y, z, c.x + ox - x, c.z + oz - z) - 0.35f;
+            c.y = y + v.ground(x, y, z, c.x - x, c.z - z) - 0.35f;
             c.normal(a.nx, -0.8f, a.nz);
             c.r = a.r * 0.6f;
             tube(a, c, n);
@@ -378,9 +421,9 @@ public final class BranchMesh {
             c.r = a.r;
             if (Wood.isCrown(v.wood(x, y + 1, z))) {
                 // the arm of a dragon tree or an aloe reaches up into its rosette
-                c.x = lerpTo(a.x, 0.5f + x - ox);
-                c.y = y - oy + 0.97f;
-                c.z = lerpTo(a.z, 0.5f + z - oz);
+                c.x = lerpTo(a.x, 0.5f + x);
+                c.y = y + 0.97f;
+                c.z = lerpTo(a.z, 0.5f + z);
                 c.normal(a.nx * 0.5f, a.ny + 0.5f, a.nz * 0.5f);
                 c.r = a.r * 0.86f;
             }
@@ -494,9 +537,9 @@ public final class BranchMesh {
             bz = o.mz + 0.5f + Wood.offZ(c);
         }
         o.normal(bx - ax, (o.hasMain ? 1 : 0) + (below ? 1 : 0), bz - az);
-        o.x = (below && o.hasMain ? 0.5f * cx + 0.25f * (ax + bx) : cx) - ox;
-        o.z = (below && o.hasMain ? 0.5f * cz + 0.25f * (az + bz) : cz) - oz;
-        o.y = cy - oy;
+        o.x = (below && o.hasMain ? 0.5f * cx + 0.25f * (ax + bx) : cx);
+        o.z = (below && o.hasMain ? 0.5f * cz + 0.25f * (az + bz) : cz);
+        o.y = cy;
         o.r = Wood.radius(w) / 16f;
     }
 
@@ -546,7 +589,7 @@ public final class BranchMesh {
 
     /** The ground's surface under a point of the cell being drawn. */
     private float ground(float px, float pz) {
-        return v.ground(ox, oy, oz, px, pz);
+        return v.ground(0, 0, 0, px, pz);
     }
 
     private static float lerpTo(float from, float to) {
@@ -557,11 +600,9 @@ public final class BranchMesh {
      * Where the leaves of the crown in the cell at (x, y, z) spring from: the end of the stem below, or the ground.
      * Fills {x, y, z, radius of the stem} relative to the cell.
      */
-    public void heart(View view, int x, int y, int z, float[] at) {
-        v = view;
-        ox = x;
-        oy = y;
-        oz = z;
+    public void heart(View view, int cx, int cy, int cz, float[] at) {
+        v = moved.to(view, cx, cy, cz);
+        int x = 0, y = 0, z = 0;
         int w = v.wood(x, y - 1, z);
         if (Wood.isPalm(w)) {
             palmNode(x, y - 1, z, w, a);
@@ -624,14 +665,14 @@ public final class BranchMesh {
         }
         fx = keepX;
         fz = keepZ;
-        o.x = sx / k + 0.5f - ox;
-        o.z = sz / k + 0.5f - oz;
+        o.x = sx / k + 0.5f;
+        o.z = sz / k + 0.5f;
     }
 
     /** The ring at the top of a trunk layer whose core is at (x, y, z). Returns false where the trunk ends there. */
     private boolean trunkTop(int x, int y, int z, int r, Ring o) {
         int up = coreNear(x, y + 1, z);
-        o.y = y + 1f - oy;
+        o.y = y + 1f;
         o.nx = 0;
         o.ny = 1;
         o.nz = 0;
@@ -642,13 +683,13 @@ public final class BranchMesh {
         }
         mainChild(x, y, z, Dirs.DOWN, c);
         if (c.hasMain && c.my == y + 1) {
-            o.x = 0.5f * (x + c.mx) + 0.5f - ox;
-            o.z = 0.5f * (z + c.mz) + 0.5f - oz;
+            o.x = 0.5f * (x + c.mx) + 0.5f;
+            o.z = 0.5f * (z + c.mz) + 0.5f;
             o.r = 0.5f * (r + Wood.radius(v.wood(c.mx, c.my, c.mz))) / 16f;
             return true;
         }
-        o.x = x + 0.5f - ox;
-        o.z = z + 0.5f - oz;
+        o.x = x + 0.5f;
+        o.z = z + 0.5f;
         o.r = r / 16f;
         return false;
     }
@@ -667,8 +708,8 @@ public final class BranchMesh {
             middle(fx, y - 1, fz, cx, cz, b);
             b.r = 0.5f * (r + Wood.radius(below)) / 16f;
         } else {
-            b.x = cx + 0.5f - ox;
-            b.z = cz + 0.5f - oz;
+            b.x = cx + 0.5f;
+            b.z = cz + 0.5f;
             foot = v.solid(cx, y - 1, cz);
             b.r = r * (foot ? 1.12f : 1f) / 16f;
         }
@@ -685,7 +726,7 @@ public final class BranchMesh {
             c.build(n);
             for (int i = 0; i < n; i++) c.p[i * 3 + 1] += ground(c.p[i * 3], c.p[i * 3 + 2]);
         }
-        float midX = cx + 0.5f - ox, midZ = cz + 0.5f - oz;
+        float midX = cx + 0.5f, midZ = cz + 0.5f;
         for (int i = 0; i < n; i++) {
             int j = (i + 1) % n;
             float mx = (a.p[i * 3] + a.p[j * 3] + b.p[i * 3] + b.p[j * 3]) * 0.25f - midX;
