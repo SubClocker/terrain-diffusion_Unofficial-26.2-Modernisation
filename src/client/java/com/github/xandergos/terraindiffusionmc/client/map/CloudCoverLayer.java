@@ -372,20 +372,31 @@ public final class CloudCoverLayer {
         out[1] = wsum > 0f ? tops / wsum : 1000f;
     }
 
-    /** Middle cloud: dappled altocumulus where thin, a smooth grey altostratus sheet where thick or raining. */
+    /**
+     * Middle cloud: rafts of altocumulus where thin, in the same places as in the sky and none under about 5 % cover
+     * ({@link MiddleRafts}, the shader's own sums), a smooth grey altostratus sheet where thick or raining.
+     */
     private static float midCloud(float[] f, double x, double z, float pm) {
         float cover = f[MID];
-        double wx = x + (fbm(x, z, 6000f, 2, 41, pm) - 0.5f) * 6000f, wz = z + (fbm(x, z, 6000f, 2, 42, pm) - 0.5f) * 6000f;
-        float p = fbm(wx, wz, 14000f, 4, 43, pm);
-        float thr = quantile(MIDQ, 1f - cover);
-        float w = 0.05f + 0.1f * clamp01(pm / 8000f);
-        float d = smooth(thr - w, thr + w, p);
-        if (d <= 0f) return 0f;
-        float smoothness = clamp01(smooth(0.55f, 0.9f, cover) + f[RAIN]);
-        // altocumulus: rows of small cloudlets about a kilometre apart
-        float dapple = cellBlobs(wx, wz, 1100f, 51, pm);
-        float lumps = mix(0.25f + 1.2f * dapple, 0.85f + 0.3f * fbm(wx, wz, 3000f, 3, 52, pm), smoothness);
-        return d * (0.6f + 2.2f * cover) * lumps;
+        float smoothness = clamp01(smooth(0.6f, 0.92f, cover) + f[RAIN]);
+        float tau = 0f;
+        if (smoothness < 1f) {
+            float[] raft = new float[3];
+            if (MiddleRafts.raft(x, z, cover, raft)) {
+                // its elements, some 500 m apart, tufts 210: the share of the sky that the raft fills with them
+                float e = mix(cellBlobs(x, z, 1.35f * MiddleRafts.ELEMENT_M, 51, pm), cellBlobs(x, z, 1.35f * MiddleRafts.TUFT_M, 53, pm), raft[1]);
+                tau = raft[0] * smooth(0.04f, 0.5f, raft[2]) * (0.9f + 1.1f * cover) * (0.35f + 1.85f * e);
+            }
+        }
+        if (smoothness > 0f) {
+            double wx = x + (fbm(x, z, 6000f, 2, 41, pm) - 0.5f) * 6000f, wz = z + (fbm(x, z, 6000f, 2, 42, pm) - 0.5f) * 6000f;
+            float p = fbm(wx, wz, 14000f, 4, 43, pm);
+            float thr = quantile(MIDQ, 1f - cover), w = 0.05f + 0.1f * clamp01(pm / 8000f);
+            float d = smooth(thr - w, thr + w, p);
+            float sheet = d <= 0f ? 0f : d * (0.6f + 2.2f * cover) * (0.85f + 0.3f * fbm(wx, wz, 3000f, 3, 52, pm));
+            tau = mix(tau, sheet, smoothness);
+        }
+        return tau;
     }
 
     /** High cloud: cirrus in fibrous streaks along the upper wind, a thin veil of cirrostratus where it is thick. */

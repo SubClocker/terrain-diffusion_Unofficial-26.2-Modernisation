@@ -173,6 +173,7 @@ Short grass drawn on grass blocks and leaves that stick out of the trees, in eve
 |---|---|---|---|
 | Map Colours | None, Temperature, Precipitation | None | The same as the Temperature and Rain and snow buttons on the map |
 | Wind Arrows | on / off | off | The same as the Wind button on the map |
+| Cloud Cover | on / off | off | The same as the Cloud cover button on the map |
 | Colour Opacity | 10 % to 100 % in steps of 5 % | 55 % | How strongly the colours cover the map |
 
 ## Key binds
@@ -272,15 +273,16 @@ World options (scale, rivers, azonal biome switches) are not in either file: the
 
 ## JourneyMap weather layers
 
-With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets three buttons on the left, in a column just right of JourneyMap's zoom buttons:
+With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets four buttons on the left, in a column just right of JourneyMap's zoom buttons:
 
 | Button | What it does |
 |---|---|
 | **Temperature** | Colours the map by the air temperature |
 | **Rain and snow** | Colours where it rains or snows now, and how hard |
 | **Wind** | Draws arrows the way the wind blows, longer and redder in stronger wind |
+| **Cloud cover** | Draws the clouds as a satellite sees them: thick cloud white, thin cirrus faint, storm anvils brightest. The rafts of altocumulus stand where the sky of a patched shader pack has them |
 
-Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind can be added to either. The buttons and the Map page of the settings change the same settings.
+Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind and Cloud cover can be added to either. The buttons and the Map page of the settings change the same settings.
 
 **Temperature colours** (in your temperature unit on the legend):
 
