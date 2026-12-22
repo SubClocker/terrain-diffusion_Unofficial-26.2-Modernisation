@@ -85,7 +85,9 @@ final class RoadWorks {
         for (RoadTile.Way w : ways) things(w);
         for (RoadTile.Way w : ways) ditches(w);
         for (RoadTile.Way w : ways) sides(w);
-        Earthworks.run(l, ways.isEmpty() ? null : pals[0], tile.x0 * 31L + tile.z0);
+        for (RoadTile.Way w : ways) Paving.rows(l, w.r, w.order + 1, Layout.STREET, pals[w.order].arid() ? Things.s(Blocks.MUD_BRICK_SLAB) : stones[w.order].settSlab());
+        if (!ways.isEmpty()) Paving.sills(l, pals[ways.get(0).order].arid() ? Things.s(Blocks.MUD_BRICK_SLAB) : stones[ways.get(0).order].settSlab());
+        Earthworks.run(l, ways.isEmpty() ? null : pals[0], tile.x0 * 31L + tile.z0, false, false);
         l.emit();
         return l.o.bake();
     }
@@ -226,7 +228,7 @@ final class RoadWorks {
         for (int k = 3; k < 8; k++) {
             int e = (h >>> 33 & 1) == 0 ? -k : q.w + k - 1, x = q.wx(e, 2), z = q.wz(e, 2);
             if (!l.free(x, z) || l.taken(x, z) || !l.free(x + 1, z + 1) || !inner(x, z, 26)) continue;
-            Things.tree(l, x, z, t.ground(x, z), Things.treeOf(pal, false, SettlementIndex.unit(h >>> 3)), (h >>> 34 & 1) == 0, h);
+            Things.tree(l, x, z, t.ground(x, z), Things.treeOf(pal, false, SettlementIndex.unit(h >>> 3)), (h >>> 34 & 1) == 0 ? Things.Age.OLD : Things.Age.GROWN, Things.Use.YARD, h);
             break;
         }
     }
@@ -523,7 +525,7 @@ final class RoadWorks {
                 else if (v < 0.42) {
                     Things.bench(l, x, z, y, al, in, 2, pal, (seed & 3) == 0);
                     int tx = x - in.getStepX() * 3, tz = z - in.getStepZ() * 3;
-                    if (open(tx, tz, 1, t.ground(tx, tz))) Things.tree(l, tx, tz, t.ground(tx, tz), Things.treeOf(pal, (seed & 4) == 0, u(seed, 1, 1)), (seed & 8) == 0, seed);
+                    if (open(tx, tz, 1, t.ground(tx, tz))) Things.tree(l, tx, tz, t.ground(tx, tz), Things.treeOf(pal, (seed & 4) == 0, u(seed, 1, 1)), (seed & 8) == 0 ? Things.Age.OLD : Things.Age.GROWN, Things.Use.WAYSIDE, seed);
                 } else if (v < 0.54 && w.cls() != RoadNetwork.PATH) Things.trough(l, x, z, y, al, 2, pal);
                 else if (v < 0.58 && !pal.arid() && open(x - in.getStepX(), z - in.getStepZ(), 1, y)) Decor.spring(l, x, z, y, in, pal);
                 else if (v < 0.62 && w.cls() != RoadNetwork.PATH) Things.wallFountain(l, x - in.getStepX(), z - in.getStepZ(), y, in, pal);
@@ -607,7 +609,7 @@ final class RoadWorks {
                     if (arc < next || !t.in(x, z)) continue;
                     next += 9;
                     if (!l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - r.y[a]) > 3 || !inner(x, z, KEEP)) continue;
-                    Things.tree(l, x, z, t.ground(x, z), Things.treeOf(pal, false, u(k.key, st, 63) * 0.6), false, SettlementIndex.mix(k.key, x, z));
+                    Things.tree(l, x, z, t.ground(x, z), Things.treeOf(pal, false, u(k.key, st, 63) * 0.6), Things.ageOf(0, SettlementIndex.mix(k.key, x, z)), Things.Use.AVENUE, SettlementIndex.mix(k.key, x, z));
                     continue;
                 }
                 if (x == px && z == pz) continue;

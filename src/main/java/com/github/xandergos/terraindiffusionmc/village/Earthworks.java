@@ -1,13 +1,16 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
+import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
 import java.util.ArrayDeque;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Joins what has been levelled (streets, squares, plots) to the natural ground round it: earth banks at one in one, dry
- * retaining walls where a bank would be more than two blocks high, and a parapet above a drop a walker could fall down.
+ * Joins what has been levelled (streets, squares, plots) to the natural ground round it. Along the roads: earth banks at
+ * one in one, dry retaining walls where a bank would be more than two blocks high, and a parapet above a drop a walker
+ * could fall down. Between the houses: ground flush with the street beside it, then terraces, each held by a dry wall of
+ * two or three blocks, and no bare earth face higher than one.
  */
 final class Earthworks {
     private static final int REACH = 6;
@@ -16,7 +19,133 @@ final class Earthworks {
     private Earthworks() {
     }
 
-    static void run(Layout l, Palette pal, long seed) {
+    /**
+     * @param town  terraces with dry walls in place of earth banks
+     * @param yards whether the yards are shaped as well; only as long as nothing stands in them
+     */
+    static void run(Layout l, Palette pal, long seed, boolean town, boolean yards) {
+        if (town) terraces(l, pal, seed, yards);
+        else banks(l, pal, seed);
+    }
+
+    // ================================================================================================ between houses
+
+    private static boolean free(Layout l, int i, boolean yards) {
+        byte k = l.kind[i];
+        return (k == Layout.NONE || k == Layout.VERGE || yards && k == Layout.YARD) && !l.taken[i] && l.t.wy[i] == Terrain.DRY;
+    }
+
+    /** The ground of a column as it is laid out now. */
+    private static int ground(Layout l, int i) {
+        return l.kind[i] != Layout.NONE && l.fill[i] != null || l.kind[i] == Layout.PLOT || Layout.walk(l.kind[i]) ? l.lv[i] >> 1 : l.t.g[i];
+    }
+
+    private static void terraces(Layout l, Palette pal, long seed, boolean yards) {
+        Terrain t = l.t;
+        int n = t.w * t.h;
+        // for every column reached: the level its terrace has, how many columns it lies behind that terrace's edge and from the first way or house
+        int[] base = new int[n], now = new int[n];
+        byte[] run = new byte[n], far = new byte[n];
+        boolean[] seen = new boolean[n], wall = new boolean[n], still = new boolean[n], way = new boolean[n], rail = new boolean[n];
+        ArrayDeque<Integer> q = new ArrayDeque<>();
+        for (int i = 0; i < n; i++) {
+            byte k = l.kind[i];
+            now[i] = ground(l, i);
+            if (!(Layout.walk(k) || k == Layout.PLOT) || k == Layout.JETTY || k == Layout.BRIDGE) continue;
+            seen[i] = true;
+            base[i] = l.lv[i] >> 1;
+            way[i] = k != Layout.PLOT;
+            q.add(i);
+        }
+        while (!q.isEmpty()) {
+            int i = q.poll(), x = i % t.w, z = i / t.w;
+            if (far[i] >= REACH + 1) continue;
+            for (int d = 0; d < 4; d++) {
+                int nx = x + DX[d], nz = z + DZ[d];
+                if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h) continue;
+                int j = nz * t.w + nx;
+                if (seen[j] || !free(l, j, yards)) continue;
+                seen[j] = true;
+                far[j] = (byte) (far[i] + 1);
+                way[j] = way[i];
+                q.add(j);
+                still[j] = still[i];
+                if (still[i]) continue;   // the ground is natural from here on, only looked at
+                int g = now[j], B = base[i], e = run[i] + 1, tread = far[i] == 0 ? way[i] ? 0 : 1 : 1;
+                base[j] = B;
+                run[j] = (byte) e;
+                if (g > B) {
+                    if (e <= tread) {
+                        now[j] = B;
+                        continue;
+                    }
+                    int ax = nx + DX[d], az = nz + DZ[d], a = az * t.w + ax, up = g - B;
+                    int next = ax >= 0 && az >= 0 && ax < t.w && az < t.h && free(l, a, yards) ? now[a] - B : up;
+                    if (up == 1 && next < 2) {
+                        if (e == 1 && way[i] && far[i] == 0) now[j] = B;   // flush beside the way
+                        else still[j] = true;
+                        continue;
+                    }
+                    int h = up <= 3 ? Math.max(2, up) : up == 4 ? 2 : 3;
+                    now[j] = base[j] = B + h;
+                    run[j] = 0;
+                    wall[j] = true;
+                } else if (g < B) {
+                    int drop = B - g;
+                    if (e == 1 && drop >= 3) {
+                        now[j] = B;
+                        wall[j] = still[j] = true;
+                        rail[j] = way[i];
+                    } else if (g < B - e) now[j] = B - e;
+                    else still[j] = true;
+                } else still[j] = true;
+            }
+        }
+        // what is still an earth face of two blocks or more is held by a wall as well
+        for (int i = 0; i < n; i++) {
+            if (!seen[i] || !free(l, i, true) || wall[i]) continue;
+            int x = i % t.w, z = i / t.w;
+            for (int d = 0; d < 4; d++) {
+                int nx = x + DX[d], nz = z + DZ[d];
+                if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h) continue;
+                int j = nz * t.w + nx;
+                if (t.wy[j] != Terrain.DRY) continue;
+                // a single step close to a way has an edging of stones in stretches
+                int up = now[i] - now[j];
+                if (up >= 2 || up == 1 && far[i] <= 3 && way[i] && Layout.noise(t.x0 + x, t.z0 + z, 11, seed + 3) > 0.42) wall[i] = true;
+            }
+        }
+        BlockState dirt = Blocks.DIRT.defaultBlockState(), stone = pal.rubble();
+        for (int i = 0; i < n; i++) {
+            if (!seen[i] || !free(l, i, true)) continue;
+            int x = i % t.w, z = i / t.w, wx = t.x0 + x, wz = t.z0 + z;
+            boolean moved = now[i] != t.g[i] || l.fill[i] != null && now[i] != l.lv[i] >> 1;
+            if (!moved && !wall[i]) continue;
+            BlockState top = l.fill[i] != null ? l.top[i] : null;
+            if (l.kind[i] != Layout.YARD) l.claim(wx, wz, wall[i] ? Layout.WALL : Layout.BANK, 2 * now[i], 0);
+            else l.lv[i] = (short) (2 * now[i]);
+            l.surface(wx, wz, top, null, wall[i] ? stone : dirt);
+            t.g[i] = (short) now[i];
+        }
+        for (int i = 0; i < n; i++) {
+            if (!wall[i]) continue;
+            int x = i % t.w, z = i / t.w, wx = t.x0 + x, wz = t.z0 + z, foot = now[i];
+            for (int d = 0; d < 4; d++) {
+                int nx = x + DX[d], nz = z + DZ[d];
+                if (nx >= 0 && nz >= 0 && nx < t.w && nz < t.h) foot = Math.min(foot, now[nz * t.w + nx]);
+            }
+            double damp = Stonework.damp(pal, 1, null, false, t.waterDistance()[i] / 2) * 0.8;
+            for (int y = foot - 1; y < now[i]; y++) l.o.set(wx, y, wz, Stonework.block(pal, pal.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE, Stonework.Form.FULL, wx, y, wz, y - foot, damp, 0.3));
+            if (rail[i]) {
+                l.o.set(wx, now[i], wz, Things.wall(pal, seed, wx, wz));
+                l.taken[i] = true;
+            }
+        }
+    }
+
+    // ================================================================================================ along the roads
+
+    private static void banks(Layout l, Palette pal, long seed) {
         Terrain t = l.t;
         int n = t.w * t.h;
         byte[] dist = new byte[n];
@@ -34,7 +163,7 @@ final class Earthworks {
         while (!q.isEmpty()) {
             int i = q.poll(), e = dist[i] + 1;
             if (e > REACH) continue;
-            int x = i % t.w, z = i / t.w, from = src[i], level = (l.lv[from] + 1) >> 1;
+            int x = i % t.w, z = i / t.w, from = src[i], level = l.lv[from] >> 1;
             for (int d = 0; d < 4; d++) {
                 int nx = x + DX[d], nz = z + DZ[d];
                 if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h) continue;

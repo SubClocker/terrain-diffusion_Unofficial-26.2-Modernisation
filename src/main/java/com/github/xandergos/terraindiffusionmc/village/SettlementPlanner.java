@@ -168,6 +168,10 @@ public final class SettlementPlanner {
             grow(n, size, tr);
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
+            l.smooth(24);
+            kerbs();
+            bridgeheads();
+            Earthworks.run(l, pal, s.seed(), true, true);
             furnish(n, tr);
             finish(n);
             land(n);
@@ -187,7 +191,7 @@ public final class SettlementPlanner {
         SettlementPlan finish(int n) {
             l.smooth(24);
             relay();
-            Earthworks.run(l, pal, s.seed());
+            Earthworks.run(l, pal, s.seed(), true, false);
             l.emit();
             p.gx0 = t.x0;
             p.gz0 = t.z0;
@@ -229,7 +233,7 @@ public final class SettlementPlanner {
                         for (int c = 0; c < k; c++) {
                             x[c] = q.px(a + c, q.mid(a + c)) + 0.5;
                             z[c] = q.pz(a + c, q.mid(a + c)) + 0.5;
-                            y[c] = q.lvAt(a + c) / 2.0;
+                            y[c] = l.lv[t.near(q.px(a + c, q.mid(a + c)), q.pz(a + c, q.mid(a + c)))] / 2.0;
                         }
                         p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
                     }
@@ -246,43 +250,29 @@ public final class SettlementPlanner {
 
         // ============================================================================================ the land
 
-        /** The fields: beside the roads that were there first, chosen from the outer houses of the founding size. */
+        /** The fields: between the roads that were there first. */
         private void land(int n) {
-            double edge = 0.8 * span(n);
-            List<double[]> start = new ArrayList<>();
             p.land = new Land(Land.most(n));
-            for (int w = 0; w < ways.size(); w++) {
-                Way o = ways.get(w);
-                if (o.age != 0 || o.rank != 0) continue;
-                for (int i = 0; i < o.r.n; i += 4) if (way(o.r.x[i], o.r.z[i]) <= edge) start.add(new double[]{o.r.x[i], o.r.z[i]});
-                double[] x = o.r.x, z = o.r.z;
+            double far = Land.bound(Math.max(n, p.placedBuildings)) + 60;
+            int w = 0;
+            for (RoadNetwork.PlacedLink pl : RoadNetwork.enabled() ? RoadNetwork.linksOf(s) : List.<RoadNetwork.PlacedLink>of()) {
+                RoadNetwork.Link k = pl.l();
+                boolean a = k.a.id() == s.id();
+                int m = k.xs.length, shift = a ? 0 : -k.bShift;
                 List<double[]> c = new ArrayList<>();
-                for (int i = 0; i < o.r.n; i += 3) c.add(new double[]{x[i], z[i]});
-                c.add(new double[]{x[o.r.n - 1], z[o.r.n - 1]});
-                double before = 0;
-                if (o.link != null) {
-                    // the road goes on outside the plan
-                    boolean a = o.link.a.id() == s.id();
-                    int m = o.link.xs.length, shift = a ? 0 : -o.link.bShift;
-                    double lx = x[0], lz = z[0];
-                    for (int i = 0; i < m && before < 500; i++) {
-                        double qx = o.link.xs[a ? i : m - 1 - i] + shift, qz = o.link.zs[a ? i : m - 1 - i], d = Math.hypot(qx - lx, qz - lz);
-                        if (d < 6) continue;
-                        c.add(0, new double[]{qx, qz});
-                        before += d;
-                        lx = qx;
-                        lz = qz;
-                    }
+                for (int i = 0; i < m; i++) {
+                    double x = k.xs[a ? i : m - 1 - i] + shift, z = k.zs[a ? i : m - 1 - i];
+                    c.add(0, new double[]{x, z});
+                    if (Math.hypot(x - s.x(), z - s.z()) > far) break;
                 }
                 double[] rx = new double[c.size()], rz = new double[c.size()];
                 for (int i = 0; i < rx.length; i++) {
                     rx[i] = c.get(i)[0];
                     rz[i] = c.get(i)[1];
                 }
-                p.land.roads.add(new FieldNet.Road(rx, rz, -before, w));
+                p.land.roads.add(new FieldNet.Road(rx, rz, w++));
             }
-            if (hasSquare()) start.add(new double[]{midX(), midZ()});
-            p.land.choose(p, n, p.placedBuildings, start, Land.bound(s));
+            p.land.choose(p, n, p.placedBuildings, Land.bound(s));
         }
 
         // ============================================================================================ no village here

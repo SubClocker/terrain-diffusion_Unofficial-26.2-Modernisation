@@ -6,6 +6,8 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -21,7 +23,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
  * <p>Two layers: <b>columns</b> bring the ground to a level (fill below, clear above, one top block), <b>blocks</b> are set
  * after them. Blocks below a column's water level are waterlogged where they can be, and air never replaces water.
  */
-final class Overlay {
+final class Overlay implements Things.Put {
     static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
     Terrain t;
@@ -57,7 +59,7 @@ final class Overlay {
         return columns.get(BlockPos.asLong(x, 0, z));
     }
 
-    void set(int x, int y, int z, BlockState s) {
+    public void set(int x, int y, int z, BlockState s) {
         if (!t.in(x, z)) return;
         s = Paving.laid(s);
         short wl = t.wy[t.i(x, z)];
@@ -87,7 +89,7 @@ final class Overlay {
     }
 
     /** Sets a block only where nothing has been put yet. */
-    void soft(int x, int y, int z, BlockState s) {
+    public void soft(int x, int y, int z, BlockState s) {
         if (blocks.get(BlockPos.asLong(x, y, z)) == null) set(x, y, z, s);
     }
 
@@ -105,6 +107,52 @@ final class Overlay {
         for (int y = Math.min(top, t.g[t.i(x, z)] - 1) - 2; y <= top; y++) set(x, y, z, s);
     }
 
+    /** Every tree of a village or a road comes through here. */
+    void tree(Things.Planting p) {
+        Things.tree(this, p);
+    }
+
+    /** Every tree of a village or a road in a world with living trees. */
+    void tree(KeptTree k) {
+        if (k != null) kept.add(k);
+    }
+
+    private final List<KeptTree> kept = new ArrayList<>();
+
+    /** What stands in the way of the living trees' crowns, now that everything stands, and which of them grow side by side. */
+    private void clearings() {
+        Long2IntOpenHashMap top = new Long2IntOpenHashMap(columns.size() + 1024);
+        top.defaultReturnValue(Integer.MIN_VALUE);
+        for (long k : blocks.keySet()) {
+            long c = BlockPos.asLong(BlockPos.getX(k), 0, BlockPos.getZ(k));
+            int y = BlockPos.getY(k);
+            if (y > top.get(c)) top.put(c, y);
+        }
+        final int R = KeptTree.R;
+        for (KeptTree t : kept) {
+            int fx = t.p.x(), fy = t.p.y(), fz = t.p.z();
+            for (int dz = -R; dz <= R; dz++)
+                for (int dx = -R; dx <= R; dx++) {
+                    int y = top.get(BlockPos.asLong(fx + dx, 0, fz + dz)), i = KeptTree.i(dx, dz);
+                    if (y == Integer.MIN_VALUE) continue;
+                    int g = fy + t.ground[i];
+                    if (y >= g - 1) t.soil[i] = y == g - 1 && KeptTree.earth(blocks.get(BlockPos.asLong(fx + dx, y, fz + dz)));
+                    if (y < g) continue;
+                    // a wall, a lamp or a stall: two blocks free over it, one beside it
+                    t.raise(dx, dz, y - fy + 3);
+                    for (int s = 0; s < 4; s++) t.raise(dx + (s == 0 ? 1 : s == 1 ? -1 : 0), dz + (s == 2 ? 1 : s == 3 ? -1 : 0), y - fy + 2);
+                }
+        }
+        for (KeptTree t : kept) {
+            List<KeptTree.Near> near = new ArrayList<>();
+            for (KeptTree o : kept) {
+                int dx = o.p.x() - t.p.x(), dz = o.p.z() - t.p.z();
+                if (o != t && Math.abs(dx) <= 8 && Math.abs(dz) <= 8 && (dx | dz) != 0) near.add(new KeptTree.Near(dx, o.p.y() - t.p.y(), dz, o));
+            }
+            t.near = near.toArray(new KeptTree.Near[0]);
+        }
+    }
+
     void sign(int x, int y, int z, BlockState s, String... lines) {
         if (!t.in(x, z)) return;
         set(x, y, z, s);
@@ -112,7 +160,7 @@ final class Overlay {
     }
 
     boolean isEmpty() {
-        return blocks.isEmpty() && columns.isEmpty();
+        return blocks.isEmpty() && columns.isEmpty() && kept.isEmpty();
     }
 
     // ------------------------------------------------------------------------------------------------- chunks
@@ -125,6 +173,7 @@ final class Overlay {
             long[] pos = new long[0];
             BlockState[] states = new BlockState[0];
             Sign[] signs = new Sign[0];
+            KeptTree[] trees = new KeptTree[0];
         }
 
         private final Long2ObjectOpenHashMap<Part> parts = new Long2ObjectOpenHashMap<>();
@@ -146,6 +195,7 @@ final class Overlay {
                 sink.set(x, y, z, s);
             }
             for (Sign s : p.signs) sink.sign(s.x, s.y, s.z, s.state, s.lines);
+            for (KeptTree t : p.trees) sink.plant(t);
         }
 
         boolean touches(int chunkX, int chunkZ) {
@@ -159,8 +209,12 @@ final class Overlay {
             BlockState natural = c.top != null ? c.top : sink.get(c.x, s - 1, c.z);
             for (int y = Math.min(s - 1, c.level - 2); y < c.level - 1; y++) if (y >= s - 1) sink.set(c.x, y, c.z, c.fill);
             sink.set(c.x, c.level - 1, c.z, natural);
-            int top = Math.max(s + 1, c.level + c.clear);
-            for (int y = c.level; y <= top; y++) if (!sink.get(c.x, y, c.z).isAir()) sink.set(c.x, y, c.z, AIR);
+            int top = Math.max(s + 1, c.level + c.clear), crown = KeptTree.living() ? c.level + (c.clear > 2 ? 3 : 2) : Integer.MAX_VALUE;
+            for (int y = c.level; y <= top; y++) {
+                BlockState b = sink.get(c.x, y, c.z);
+                // boughs of a tree in the chunk beside this one, made before it, hang over the way as they would if made after it
+                if (!b.isAir() && !(y >= crown && (b.getBlock() instanceof LeavesBlock || b.getBlock() instanceof LivingWoodBlock))) sink.set(c.x, y, c.z, AIR);
+            }
         }
     }
 
@@ -200,6 +254,11 @@ final class Overlay {
         for (Sign s : signs) ss.computeIfAbsent(key(s.x >> 4, s.z >> 4), q -> new ArrayList<>()).add(s);
         for (var e : ss.long2ObjectEntrySet())
             b.parts.computeIfAbsent(e.getLongKey(), q -> new Baked.Part()).signs = e.getValue().toArray(new Sign[0]);
+        if (!kept.isEmpty()) clearings();
+        Long2ObjectOpenHashMap<List<KeptTree>> ts = new Long2ObjectOpenHashMap<>();
+        for (KeptTree t : kept) ts.computeIfAbsent(key(t.p.x() >> 4, t.p.z() >> 4), q -> new ArrayList<>()).add(t);
+        for (var e : ts.long2ObjectEntrySet())
+            b.parts.computeIfAbsent(e.getLongKey(), q -> new Baked.Part()).trees = e.getValue().toArray(new KeptTree[0]);
         return b;
     }
 }

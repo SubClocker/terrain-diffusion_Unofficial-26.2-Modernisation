@@ -6,6 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.WorldGenLevel;
@@ -22,6 +23,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +39,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
 
     public SettlementFeature() {
         super(NoneFeatureConfiguration.CODEC);
+        KeptTree.inGame();
     }
 
     @Override
@@ -44,7 +48,10 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         BlockPos o = ctx.origin();
         int chunkX = o.getX() >> 4, chunkZ = o.getZ() >> 4;
         try {
-            return SettlementPlacer.placeChunk(new LevelSink(ctx.level(), chunkX, chunkZ), chunkX, chunkZ) > 0;
+            LevelSink sink = new LevelSink(ctx.level(), chunkX, chunkZ);
+            boolean any = SettlementPlacer.placeChunk(sink, chunkX, chunkZ) > 0;
+            for (KeptTree t : sink.kept) KeptTrees.place(ctx.level(), t, chunkX << 4, chunkZ << 4);
+            return any;
         } catch (RuntimeException e) {
             LOG.warn("Settlement drawing failed in chunk {}, {}", chunkX, chunkZ, e);
             return false;
@@ -57,6 +64,8 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         private final int chunkX, chunkZ;
         private final int[] surface = new int[256], water = new int[256];
         private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        /** The living trees whose feet are in the chunk; they grow when everything else stands. */
+        final java.util.List<KeptTree> kept = new java.util.ArrayList<>();
 
         LevelSink(WorldGenLevel level, int chunkX, int chunkZ) {
             this.level = level;
@@ -86,14 +95,24 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         }
 
         @Override
+        public boolean plant(KeptTree t) {
+            if (!KeptTree.living()) return false;
+            if (writable(t.p.x(), t.p.z())) kept.add(t);
+            return true;
+        }
+
+        @Override
         public void sign(int x, int y, int z, BlockState state, String[] lines) {
             if (!writable(x, z)) return;
             set(x, y, z, state);
             if (!(level.getBlockEntity(pos.set(x, y, z)) instanceof SignBlockEntity e)) return;
             SignText t = new SignText();
             for (int i = 0; i < Math.min(4, lines.length); i++) t = t.setMessage(i, Component.literal(lines[i]));
-            e.setText(t, true);
-            e.setWaxed(true);
+            // written in as saved data: setText and setWaxed would send an update through a level, and while the chunk is being made there is none
+            TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+            out.store("front_text", SignText.DIRECT_CODEC, t);
+            out.putBoolean("is_waxed", true);
+            e.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), out.buildResult()));
         }
 
         private void scan(int x, int z) {

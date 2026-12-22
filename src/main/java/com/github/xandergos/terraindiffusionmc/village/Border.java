@@ -20,7 +20,7 @@ final class Border {
 
     private Border(SettlementIndex.Settlement a, SettlementIndex.Settlement b, double bx) {
         this.low = a.id();
-        double ax = a.x() + 0.5, az = a.z() + 0.5, bz = b.z() + 0.5, d = Math.hypot(bx - ax, bz - az), reach = d / 2 + 240;
+        double ax = a.x() + 0.5, az = a.z() + 0.5, bz = b.z() + 0.5, d = Math.hypot(bx - ax, bz - az), reach = Math.max(d / 2, Math.max(Land.bound(a), Land.bound(b))) + 60;
         this.a = walk((ax + bx) / 2, (az + bz) / 2, reach, ax, az, a.buildings());
         this.b = walk((ax + bx) / 2, (az + bz) / 2, reach, bx, bz, b.buildings());
     }
