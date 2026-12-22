@@ -15,10 +15,14 @@ ground once the land around it is made.
 - **No grid.** Candidates are scattered and thinned by livability; the mean distance between settlements in the best
   farmland is `400 x scale^0.85 x worldgen.village_rarity` blocks (about 400 blocks at scale 1, 1,300 at scale 4 and
   2,350 at scale 8). Poorer land is sparser.
+- **Height** counts through the temperature: 6.5 K colder for every km higher, judged on the lowest quarter of the ground
+  a settlement can reach. So the last fields lie a few hundred metres up in cold country and above 3,000 m in the
+  tropics. Above 3,800 m farming thins out whatever the warmth, and it ends at 4,700 m: highland barley in Tibet is
+  mostly grown at 2,500 to 4,500 m ([Land 2021](https://doaj.org/article/0d58d22abe2e416584d1594b95ab4261)).
 - **The best ground near by.** Every settlement looks for its site within half a candidate cell (64 x scale blocks each
   way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It
-  weighs room for its houses, the walk to water, gentle ground, in cold country the side facing the sun, a shore to
-  land boats on, and the distance.
+  weighs room for its houses, the walk to water, gentle ground, in cold country low ground and the side facing the sun, a
+  shore to land boats on, and the distance.
 - **The ground decides the size.** Ground up to 8 degrees steep takes any size, up to 12 degrees 50 buildings, up to
   15 degrees 25, up to 20 degrees a hamlet of 10; steeper ground nothing. A settlement needs about 800 blocks of such
   ground a building at 5 buildings and 600 at 20 (streets, yards and gardens included), all of it within a walk from
