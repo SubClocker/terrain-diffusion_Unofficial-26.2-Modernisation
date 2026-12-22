@@ -62,6 +62,7 @@ Many things that usually take a separate mod each come with this fork:
 |---|---|
 | Steep surfaces / rocky slopes | Scree and bare rock on steep slopes, with thresholds per biome group and the biome's own rock; moss on forest cliffs; no trees on bare rock |
 | Biome overhaul | 162 climate-driven biomes (60 biomes, 21 transitions, 81 real-world regional variants) with 16 new tree species, matching structures and mobs |
+| Structure control | Only structures that could stand in the real world by default (no pyramids, mansions, ocean monuments, ancient cities, trial chambers, ruined portals or monster rooms); a world option brings them all back |
 | Realistic rivers and lakes | A drainage network from springs to deltas and estuaries, meanders, braids, gravel bars, dressed beds, lakes filled to their rim |
 | Flowing water currents | River current that carries swimmers, boats, items and mobs downstream |
 | Geology and realistic ores | Rock strata by geological province, folded and tilted, with crystalline mountain cores, granite domes, veins and kimberlite pipes; ores in their real host rocks |
@@ -258,6 +259,10 @@ Full list and rules: [BIOMES.md](BIOMES.md).
   in the bark and leaves of your resource pack. They share the light with their neighbours, grow slowly from seed to old age,
   round walls and never into what you built, and come down as a whole when felled, with ordinary logs by the volume of their
   wood. Every species has its own seed. See [Living Trees](wiki/Living-Trees.md).
+- **Ground plants of every biome** *(plants by climate and living trees)*: each biome has its own list of grasses, dwarf
+  shrubs, ferns, flowers, mosses, lichens and litter with the share of the ground they cover in nature, and each plant its own
+  range of climate, wetness and salt; flowers are common in meadows and all but absent on bogs and under spruces. See
+  [Ground Plants](wiki/Ground-Plants.md).
 - **Custom features**: bog pools, marshes, thermokarst ponds and hot springs that do not leak; dune fields; slot canyons
   and lava tubes; ice shelves.
 - **Caves stay underground**: caves do not open within 8 blocks of the ground, sea or river floor (except in karst and
@@ -457,10 +462,13 @@ instead of its own fixed pattern. Their height and period grow with the wind, th
 it has blown (the Shore Protection Manual's growth curves), with a JONSWAP spectrum spread around the wind; a sea
 follows a slowly veering wind, but when the wind turns quickly or drops, the old sea runs on as swell and fades, while a
 new sea grows from the new direction. Rivers, ponds and coves get the short-fetch waves of their own size. Every wave
-moves at its real speed; ripples and cat's-paws follow the gusts; calm water stays glassy. The waves are a sum of
-randomly drawn wavelengths and directions with no common period, so the surface never tiles, however far you look.
+moves at its real speed; ripples and cat's-paws follow the gusts; calm water stays glassy. Every size of
+wave from 870 m down to 2 cm is there, each as high as measured spectra have it, from thousands of waves of random phase
+laid down so that no pattern ever comes back, near or far. The sun's light gathers into **caustics** on the bed under those
+same waves (Photon's own switch, *Water Caustics*), wide and soft in deep water, small and sharp in the shallows.
 Over shallow water (the depth of the real sea floor) they steepen and break (surf foam), whitecaps cover as much of the
-sea as measured at sea, and in gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
+sea as measured at sea (less where the waves are still young or short of fetch): the highest crests of a group spill, and
+the foam they leave tears into lace and threads behind them. In gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
 foam on or off).
 
 **Wind-driven rain, snow and leaves** *(fork)*: rain and snow fall at an angle with the wind and its gusts, in vanilla
@@ -485,13 +493,14 @@ upload them; Photon's licence restricts where modified copies may be shared. The
 Details, settings, a command-line installer and the interface for pack authors: [SHADERS.md](SHADERS.md).
 
 ### JourneyMap weather layers *(fork, client)*
-With JourneyMap installed, the full-screen map gets four buttons on the left, under the zoom buttons: **Temperature**
+With JourneyMap installed, the full-screen map gets buttons on the left, beside the zoom buttons: **Temperature**
 and **Rain and snow** colour the map with the regional weather (one at a time), **Cloud cover** lays the clouds over the
 map as a satellite would see them (thick low cloud white, thin cirrus faint and streaky, thunderstorm anvils brightest
 with bubbling overshooting tops; cumulus, cloud streets, open and closed cells and layered decks as the weather forms
 them; shadows away from the sun; stacks over a colour fill), and **Wind** draws arrows, longer and
 redder in stronger wind. A panel in the bottom right shows the legend and the weather under the mouse. The layers show
-fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves.
+fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves. A fifth button,
+**Villages**, is for the settlements you have discovered: they stand on the full-screen map and the minimap with their names.
 
 ### Settlements in place of vanilla villages *(fork)*
 Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page for every rule and number.
@@ -533,6 +542,10 @@ also works in small windows. In the panel:
   wind and distance from you;
 - a **biome search** (any biome switched on in the world, or a group such as forest, grassland, desert, tundra,
   wetland, alpine or coast) that highlights the matches and lists the nearest with *Show* and *Teleport*;
+- a **village search** (*Find villages*) and a layer **Villages and roads** with the settlements of the world,
+  surveyed as you look (land not surveyed yet is hatched),
+- a **river search** (*Find rivers*) that lists the world's rivers by size or distance with their true width, and a
+  river layer with wider lines for wider rivers;
 - **waypoints** (right-click or buttons) with name, note and colour, stored per world in the save folder, with
   centre, edit, delete, teleport and export to JourneyMap or Xaero's Minimap;
 - the **climate filter**, the coordinate helper, live player markers and **Find me**.
@@ -572,6 +585,7 @@ use other settings there, create the world in singleplayer and copy it to the se
 | **Start month** *(fork)* | The month of the world's first day, so a world can start in summer. Seasons (temperature, rain, snow) follow the calendar. Unlike the other options it can be changed later with `/td-date month` | January |
 | **Plants** *(fork)* | Living trees: species chosen by the local climate, with round trunks and branches that grow and can be felled ([Living Trees](wiki/Living-Trees.md)). By climate: the same as block trees (see [Ground, rock, trees and caves](#ground-rock-trees-and-caves-fork)). Classic: each biome's own plant lists, as in worlds made before | Living trees |
 | **Dead wood** *(fork)* | A little: old forest has a dead tree here and there and now and then a fallen stem. Dead stands too: also whole stands killed by moths or thrown by storms. None | A little |
+| **Structures** *(fork)* | Realistic: of the game's own structures only those that could stand in the real world (see the wiki's Compatibility page). All: everything the game knows | Realistic |
 | **Azonal & geological biomes** *(fork)*, one switch each (listed below) | Off: land that would get that biome gets the surrounding climate biome instead (also in the explorer) | All on |
 
 The azonal and geological biomes with a switch: Geothermal Fields, Basalt/Ash Plains, Lava Tubes, Riparian Forest,
@@ -601,15 +615,12 @@ old chunks (see [Existing worlds](#existing-worlds)).
 ### Mod settings screen *(fork, client)*
 Open **Terrain Diffusion Settings** from Mod Menu (the mod is listed there as **terrain-diffusion-mc**; click
 **Configure**), or with the key bind **Open Terrain Diffusion settings** (Options → Controls → Key Binds → Terrain
-Diffusion; unbound by default). Changes apply at once and are saved to `config/terrain-diffusion-mc-client.properties`.
-
-| Page | Settings |
-|---|---|
-| Weather Display | on/off; position (left or right of the hotbar, or a screen corner); size 50-200 %; backdrop opacity; wind arrow relative to view or north; temperature and wind units; thermometer, humidity and gust parts |
-| Calendar | on/off; top left or top right |
-| Wind Sounds | on/off; wind volume; gust swells; leaves & grass volume; blowing sand volume; thunder volume; **Sounds around you**: on/off, trees, grass & crops, drifting sand, rivers & lakes, surf, wind direction (0-200 %), most at once (4-16), gale whistle, with AmbientSounds (auto/full/reduced/minimal) |
-| Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; rain slants with wind; leaves drift with wind; leaves in gusts (0-300 %); ocean waves (off to high); whitecaps and foam; auto-install packs; **Patch compatible shaderpacks** |
-| Map (JourneyMap) | map colours (none, temperature, precipitation); wind arrows; colour opacity; fine detail; cloud cover; cloud shadows |
+Diffusion; unbound by default). **Every option of the mod** is there, on pages with tabs and Previous / Next buttons and a
+search field: weather display, calendar, sounds, clouds & shader packs, colours, grass & leaves, map & explorer, weather &
+seasons, sun & climate, land & rivers, trees & plants, villages & roads, survival, speed & models, the open world's own
+options, and an advanced page. Each option says what it does, its default and when a change counts (at once, in new land,
+when the world is opened again, after a restart). On a server the operators change the world's rules in the same screen.
+All options with their values: [All Settings](wiki/All-Settings.md).
 
 Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Diffusion settings**.
 
@@ -624,52 +635,14 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors (where its air reaches the open sky, and through which block). `/td-indoor block` shows how the block you look at counts (class, passable or not, insulation, leak, sun) |
 | `/td-weather hazard` *(fork)* | The wind hazards where you stand: the felt wind and its Beaufort number, how much slower walking into it is, the drift standing, jumping, gliding and boating, what blows (rain, snow, blowing snow, sand, dust), your eye protection and the sting facing into the wind, side-on and with your back to it. `/td-weather hazard test <m/s> [fromDeg] [seconds]` forces a felt wind on you for testing (operators); `test clear` ends it |
 | `/td-ambient` *(fork, client)* | The positional ambient sounds: `status` (what plays, where, how loud, occlusion; the scanner's cost per tick), `cells` (the best clusters of leaves, grass, sand, rivers, lakes and shore near you; the distant shore), `probe` (wind, gusts, wave height and period, ridge, shelter here) |
-| `/td-village` *(fork)* | The nearest settlement: where, how many buildings, its suitability, footprint and whether it is generated yet; `roads` lists its roads, `travellers` counts the travellers on the roads |
+| `/td-village` *(fork)* | The nearest settlement: where, how many buildings, its suitability, footprint and whether it is generated yet; `roads` lists its roads, `travellers` counts the travellers on the roads, `maps` tells how many settlements you have discovered, and `maps discovered` (operators; back with `maps all`) has the explorer show only those |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file
-`config/terrain-diffusion-mc.properties` is created on the first launch with this content:
-
-```properties
-# Terrain Diffusion MC configuration
-
-# Inference device: "cpu", "gpu", or "auto" (try GPU first then fall back to CPU).
-# Ignored for the CPU build.
-inference.device=gpu
-
-# Offload inactive models from VRAM so only one model occupies the GPU at a time.
-# Keeps peak VRAM to 1.5-2 GB. Set to false if you have ~2.5+ GB of free VRAM for
-# slightly faster generation (avoids reloading sessions between pipeline stages).
-#
-# NOTE: With DirectML (Windows build), session re-creation after eviction can fail
-# ("no GPU provider available"). If you have >=4 GB VRAM, set this to false to keep
-# all model sessions alive and avoid the re-creation failure.
-inference.offload_models=false
-
-# Validate SHA-256 for pre-existing files in .minecraft/terrain-diffusion-models.
-# Set to false to allow custom user-provided models/config without hash checks.
-validate_model=true
-
-# Port for the local terrain explorer web UI (started with /td-explore command).
-explorer.port=19801
-
-# Terrain generation region side length in blocks. Must be a power of 2.
-# Examples: 128, 256, 512, 1024.
-# Use larger values to generate in larger batches (more chunks per second)
-# Use smaller values to generate in smaller batches (most responsive)
-tile_size=256
-
-# Spawn search: coarse-pixel region sizes for land detection near (0,0).
-# Starts at initial_size x initial_size, expands by 8 each iteration up to max_size x max_size.
-spawn_search.initial_size=16
-spawn_search.max_size=128
-
-# Regional weather in Terrain Diffusion worlds: rain, snow and storms move across the land with
-# the wind, rain more on windward slopes and less in the lee of mountains, and follow each
-# place's climate; warm and cold spells move the snow line. Set to false for vanilla's single
-# world-wide weather. (/weather still overrides it everywhere for the command's duration.)
-weather.regional=true
-```
+`config/terrain-diffusion-mc.properties` is created on the first launch. It holds the rules of the worlds (generation,
+weather, survival), each with a comment, and can be changed in the settings screen or by hand (all keys:
+[All Settings](wiki/All-Settings.md)). Your own display, sound and shader options are in
+`config/terrain-diffusion-mc-client.properties`.
 
 `inference.device=gpu` uses DirectML on the `-windows` build and CUDA on the `-cuda` build; the CPU build uses `auto`.
 `inference.offload_models` is `false` by default in this fork; set it to `true` only if you are short of VRAM.
@@ -710,8 +683,8 @@ If a GPU session fails during play, the mod falls back to the CPU for that model
   the same mean temperature, so a dry-ish temperate place gets central-European winters (around 0 °C, some snow) and
   the coldest interiors stop near −25 °C in January; monsoons peak in July rather than before the rains; monsoon and
   desert rain totals can run up to about 10 % above the climate's. Leaf colours do not change with the seasons.
-- The weather simulation radius is fixed at about 300 km. Some `weather.*` configuration keys exist in the code for
-  features still in development and have no effect yet; they are not in the bundled config file.
+- The weather simulation radius is fixed at about 300 km. `weather.fine` and `weather.calibration` belong to features still in
+  development and have no effect yet.
 - Regional weather, the weather display and the shader weather need the mod on the server; on a server without it you
   get vanilla weather and the packs draw their own.
 - Worlds from the 1.21.x mod cannot be opened on 26.2.

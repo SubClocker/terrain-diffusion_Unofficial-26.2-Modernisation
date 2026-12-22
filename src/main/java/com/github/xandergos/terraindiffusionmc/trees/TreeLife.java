@@ -123,7 +123,8 @@ public final class TreeLife {
         if (t.is(TreeRecord.DEAD)) {
             t.years += days;
             t.next = now + later(random, 2);
-            if (t.years > t.full) {
+            // in a village or a garden nothing comes down by itself: a dead tree stands until somebody fells it
+            if (t.years > t.full && !t.is(TreeRecord.KEPT)) {
                 TreeFelling.collapse(level, foot);
                 return false;
             }
@@ -271,10 +272,13 @@ public final class TreeLife {
         ServerLevel level;
         LivingWood wood;
         int fx, fy, fz;
+        /** A tree that people keep: its boughs stay off walls and roofs and leave the way under them free. */
+        boolean kept;
 
-        void begin(ServerLevel l, BlockPos foot, LivingWood w) {
+        void begin(ServerLevel l, BlockPos foot, LivingWood w, boolean kept) {
             level = l;
             wood = w;
+            this.kept = kept;
             fx = foot.getX();
             fy = foot.getY();
             fz = foot.getZ();
@@ -303,10 +307,29 @@ public final class TreeLife {
             if (seen[c] != stamp) {
                 seen[c] = stamp;
                 BlockState s = state(x, y, z);
-                free[c] = tree.at(x, y, z) != 0 || yields(s) && !level.isOutsideBuildHeight(p);
+                free[c] = tree.at(x, y, z) != 0 || yields(s) && !level.isOutsideBuildHeight(p) && !(kept && (x | z) != 0 && pruned(x, y, z));
                 dark[c] = free[c] && level.getBrightness(LightLayer.SKY, p) < 5 && level.getBrightness(LightLayer.BLOCK, p) < 9;
             }
             return c;
+        }
+
+        /** Whether people would cut a bough there: under three blocks over the ground, beside something built or close over it. */
+        private boolean pruned(int x, int y, int z) {
+            if (y < ground(x, z) + 3) return true;
+            for (int d = 0; d < 4; d++) if (built(state(x + (d == 0 ? 1 : d == 1 ? -1 : 0), y, z + (d == 2 ? 1 : d == 3 ? -1 : 0)))) return true;
+            boolean near = built(state(x, y - 1, z)) || built(state(x, y - 2, z));
+            state(x, y, z);
+            return near;
+        }
+
+        private static boolean built(BlockState s) {
+            return s.blocksMotion() && !(s.getBlock() instanceof LivingWoodBlock) && !(s.getBlock() instanceof LeavesBlock && !s.getValue(LeavesBlock.PERSISTENT))
+                    && !s.is(BlockTags.SUBSTRATE_OVERWORLD);
+        }
+
+        @Override
+        public boolean soil(int x, int z) {
+            return !kept || state(x, ground(x, z) - 1, z).is(BlockTags.SUBSTRATE_OVERWORLD);
         }
 
         @Override
@@ -484,7 +507,7 @@ public final class TreeLife {
         }
 
         private void read() {
-            a.begin(level, foot, wood);
+            a.begin(level, foot, wood, t.is(TreeRecord.KEPT));
             Neighbours others = a.others;
             others.begin(h, Math.max(1f, form.crown(h, form.radiusOpen)));
             near(level, foot, t, (o, f, dx, dy, dz) -> {
@@ -494,6 +517,7 @@ public final class TreeLife {
             TreeGrowth g = a.growth;
             g.begin(form, t.seed, a, a.room, t.leanX, t.leanZ);
             g.stand = stand(level, foot, t, h);
+            if (t.is(TreeRecord.STOUT)) g.girth = TreeGrowth.stout(form, t.full);
             a.tree.read(a, g, form.arch == TreeForm.Arch.MULTI);
             phase++;
         }
@@ -625,7 +649,7 @@ public final class TreeLife {
             die(level, foot, t, random);
             return true;
         }
-        if (TreeSettings.seeding() && random.nextFloat() < 0.03f * Math.min(days, 10f)) sprout(level, foot, t, form, random);
+        if (TreeSettings.seeding() && !t.is(TreeRecord.KEPT) && random.nextFloat() < 0.03f * Math.min(days, 10f)) sprout(level, foot, t, form, random);
         return true;
     }
 

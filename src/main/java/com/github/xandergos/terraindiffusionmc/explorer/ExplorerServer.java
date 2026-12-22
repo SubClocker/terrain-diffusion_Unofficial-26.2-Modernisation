@@ -108,9 +108,10 @@ public final class ExplorerServer {
         server.createContext("/api/detail_biomes", heavy(guard(ExplorerServer::handleDetailBiomes)));
         server.createContext("/api/biomes", guard(ExplorerServer::handleBiomeList));
         server.createContext("/api/players", guard(ExplorerServer::handlePlayers));
-        server.createContext("/api/tile_base", heavy(guard(ExplorerServer::handleTileBase)));
-        server.createContext("/api/tile_biome", heavy(guard(ExplorerServer::handleTileBiome)));
-        server.createContext("/api/climate_tile", heavy(guard(ExplorerServer::handleClimateTile)));
+        server.createContext("/api/tile_base", ExplorerWants.tile(ExplorerServer::handleTileBase));
+        server.createContext("/api/tile_biome", ExplorerWants.tile(ExplorerServer::handleTileBiome));
+        server.createContext("/api/climate_tile", ExplorerWants.tile(ExplorerServer::handleClimateTile));
+        server.createContext("/api/drop", guard(ExplorerServer::handleDrop));
         server.createContext("/api/waypoints", guard(ExplorerServer::handleWaypoints));
         server.createContext("/api/teleport", guard(ExplorerServer::handleTeleport));
         server.createContext("/api/whoami", guard(ExplorerServer::handleWhoAmI));
@@ -147,7 +148,10 @@ public final class ExplorerServer {
             SERVER_PORT = -1;
             if (HEAVY_POOL != null) { HEAVY_POOL.shutdownNow(); HEAVY_POOL = null; }
             ExplorerExport.cancelAll();
+            ExplorerWants.close();
             KEYS.clear();
+            ExplorerRivers.close();
+            ExplorerSettlements.close();
             ExplorerTiles.clear();
             ExplorerWaypoints.forget();
             ExplorerNames.forget();
@@ -208,7 +212,8 @@ public final class ExplorerServer {
             resp.putAll(ExplorerPlanet.info());
             sendJson(ex, 200, resp);
         } catch (Exception e) {
-            sendError(ex, 500, e.getMessage());
+            LOG.warn("Terrain explorer request failed", e);
+            sendError(ex, 500, say(e));
         }
     }
 
@@ -729,6 +734,19 @@ public final class ExplorerServer {
     }
 
     /**
+     * The settlements this page may show ({@link com.github.xandergos.terraindiffusionmc.village.SettlementBook#showAll}). In a world that shows only what its players have
+     * discovered they are those of the player whose /td-explore link it was opened with; the server's console sees all.
+     */
+    static ExplorerSettlements.Eyes eyes(HttpExchange ex) {
+        com.github.xandergos.terraindiffusionmc.village.SettlementBook b = com.github.xandergos.terraindiffusionmc.village.SettlementBook.get();
+        if (b == null || b.showAll()) return ExplorerSettlements.Eyes.ALL;
+        Owner o = ownerOf(ex);
+        if (o == null) return new ExplorerSettlements.Eyes(false, java.util.Set.of(),
+                "This world shows only the villages you have discovered. Open the explorer from the link /td-explore gives you in game, so that it knows who you are.");
+        return o.player() == null ? ExplorerSettlements.Eyes.ALL : new ExplorerSettlements.Eyes(false, b.knownTo(o.player()), null);
+    }
+
+    /**
      * Every request: the Host header must name this machine (so a web page elsewhere cannot reach the explorer
      * through a DNS name pointing at 127.0.0.1), and anything that changes state must be a POST carrying the
      * X-TD-Explorer header, which a page on another site cannot send without the browser asking first (CORS).
@@ -801,13 +819,17 @@ public final class ExplorerServer {
             sendError(ex, 400, "bad tile");
             return;
         }
+        byte[] data;
         try {
-            byte[] data = biomes ? ExplorerTiles.biomeTile(level, ti, tj) : ExplorerTiles.baseTile(level, ti, tj);
-            sendBinary(ex, data, q);
+            data = biomes ? ExplorerTiles.biomeTile(level, ti, tj) : ExplorerTiles.baseTile(level, ti, tj);
+        } catch (LocalTerrainProvider.Unwanted e) {
+            return;
         } catch (Exception e) {
             LOG.error("explorer tile error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
+            return;
         }
+        if (ExplorerWants.waiting()) sendBinary(ex, data, q);
     }
 
     /** GET /api/climate_tile?ti&tj — see {@link ExplorerTiles#climateTile}. */
@@ -819,12 +841,28 @@ public final class ExplorerServer {
             sendError(ex, 400, "bad tile");
             return;
         }
+        byte[] data;
         try {
-            sendBinary(ex, ExplorerTiles.climateTile(ti, tj), q);
+            data = ExplorerTiles.climateTile(ti, tj);
+        } catch (LocalTerrainProvider.Unwanted e) {
+            return;
         } catch (Exception e) {
             LOG.error("explorer climate tile error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
+            return;
         }
+        if (ExplorerWants.waiting()) sendBinary(ex, data, q);
+    }
+
+    /** POST /api/drop?page&n=1,2,3: tiles a page no longer waits for (see {@link ExplorerWants}). */
+    private static void handleDrop(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("POST")) { send405(ex); return; }
+        Map<String, String> q = parseQuery(ex.getRequestURI());
+        String page = q.getOrDefault("page", "");
+        java.util.List<Long> n = new java.util.ArrayList<>();
+        for (String s : q.getOrDefault("n", "").split(",")) if (s.matches("\\d{1,12}") && n.size() < 64) n.add(Long.parseLong(s));
+        if (page.length() < 30) ExplorerWants.drop(page, n);
+        ex.sendResponseHeaders(204, -1);
     }
 
     /** Binary answer; cached by the browser when the URL names the world it was made for. */
@@ -984,7 +1022,7 @@ public final class ExplorerServer {
             sendBinary(ex, g, parseQuery(ex.getRequestURI()));
         } catch (Exception e) {
             LOG.error("explorer planet grid error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
         }
     }
 
@@ -1171,7 +1209,7 @@ public final class ExplorerServer {
             sendError(ex, 400, String.valueOf(e.getMessage()));
         } catch (Exception e) {
             LOG.error("explorer frontier river error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
         }
     }
 
@@ -1185,7 +1223,7 @@ public final class ExplorerServer {
             sendError(ex, 400, String.valueOf(e.getMessage()));
         } catch (Exception e) {
             LOG.error("explorer frontier stats error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
         }
     }
 
@@ -1327,6 +1365,18 @@ public final class ExplorerServer {
         ex.sendResponseHeaders(status, body.length);
         try (OutputStream os = ex.getResponseBody()) { os.write(body); }
         ex.close();
+    }
+
+    /**
+     * What a player is told of a failure: the message, where it was written for people; else that the game's log has the
+     * details. Every caller logs the exception.
+     */
+    static String say(Throwable e) {
+        while ((e instanceof java.util.concurrent.ExecutionException || e instanceof java.util.concurrent.CompletionException) && e.getCause() != null) e = e.getCause();
+        if (e instanceof OutOfMemoryError) return "the game ran out of memory";
+        boolean ours = e instanceof IllegalStateException || e instanceof IllegalArgumentException || e instanceof IOException;
+        String m = ours ? e.getMessage() : null;
+        return m == null || m.contains("Exception") || m.contains("java.") ? "something went wrong in the game; its log has the details" : m;
     }
 
     static void sendError(HttpExchange ex, int status, String msg) throws IOException {

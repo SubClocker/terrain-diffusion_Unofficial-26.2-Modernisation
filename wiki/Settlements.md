@@ -78,6 +78,10 @@ the seed and the world settings, not on what was explored before. A damaged or m
 nearest first, whenever no terrain is waiting to be made. When you are faster than that, the ground a settlement is
 placed on is the ground of its own square, which the terrain around it needs anyway.
 
+**The map of a settlement.** When a settlement is planned, a small map of it (its streets, houses and fields; 1 to 5 KB) is
+kept in `terrain-diffusion/settlement_maps` for the explorer. If the settlement is planned anew with more houses, the map
+is replaced. A missing map costs nothing but the picture: the explorer then shows the sign of the place.
+
 ## Cold coasts and grassland
 
 Where grain does not ripen people live from stock or from the sea. Each settlement has a **livelihood**, and its land
@@ -113,7 +117,7 @@ Where ships pass, there are lights. They follow from the ports, so a coast witho
 
 | Light | Where |
 |---|---|
-| Harbour light | on the shore of a port, open to the sea. The smallest have 8 buildings; about one in ten of those has a light, from 32 buildings on every port |
+| Harbour light | on the head of a mole at the port's quay, or on the shore beside it, open to the sea. The smallest have 8 buildings; about one in ten of those has a light, from 32 buildings on every port |
 | Lighthouse on a headland | on a cape or a strait that ships pass on their way between two ports, both within 46 km. Level ground for the keeper's house lies a few blocks behind it, and where the shore allows it a landing in its lee |
 | Rock light | on a small islet before such a headland, rarely, and only where the ports are wealthy |
 | Beacon fire | instead of a lighthouse where the ports are small and poor |
@@ -130,6 +134,15 @@ Where ships pass, there are lights. They follow from the ports, so a coast witho
   lighthouses 12 to 22 nautical miles, rock lights 10 to 18, harbour lights 4 to 9, beacon fires 5. Each lighthouse has
   its own rhythm of white flashes. The light of a port is red when it stands to the left of a ship that comes in, green
   when it stands to the right.
+- **How they stand in the world.** Every tower is round or many-sided, in the style of the country of its port. A
+  lighthouse has the keeper's house and a yard, a footpath down to its landing and one towards the land, which ends at
+  the nearest road if there is one within about 100 blocks and otherwise grows over by and by. Fields, trees and plants
+  keep off. Where a village, a farm or a road has taken the ground the tower moves by up to 10 blocks; if the house or
+  the landing does not fit, it stands without, and where nothing fits there is no light, on the map neither.
+- **A harbour light** is part of the plan of its port, rather at one end of the quay than in the middle, in water up to
+  13 blocks deep. Its place is chosen when the port is founded and stays when the port grows. A port without such water
+  has none.
+- The lamp gives full block light day and night. It does not flash in the world yet.
 
 All of these numbers are design values of the mod.
 
@@ -204,6 +217,12 @@ Houses fill most plots. Special buildings depend on size and surroundings:
 | Tannery | 22+ | Only near fresh water |
 | Kiln | 25+ | A second from 30 buildings; charcoal clamp or brick bottle kiln |
 | Market stalls | 20+ | 2 + 1 per 12 buildings |
+
+### Trees
+
+Squares, streets, gardens, hedges, orchards and roads have trees. In worlds with [[Living Trees]] they are living trees of
+the kinds people plant in that climate, with room round them ([Trees that people keep](Living-Trees#trees-that-people-keep));
+in other worlds they are made of blocks.
 
 ## How the buildings are drawn
 
@@ -314,6 +333,12 @@ never generates terrain. In new country the answer can take a moment; the game g
 after a few unknown parts of the world.
 `/td-village roads` lists the roads of the nearest settlement (class, other end, length); `/td-village travellers`
 counts the travellers on the roads and what became of them.
+
+**Discovering settlements.** You discover a settlement when you come to its fields, or to within 32 blocks of its houses
+where it has no fields that far out; its name appears above the hotbar. Every player has a list of their own, and
+it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
+shows all settlements unless an operator sets `/td-village maps discovered`: then it shows each player only the
+discovered ones, and `/td-village` names no others to players who are not operators. `/td-village maps all` turns that off again.
 
 Chunks generated before settlements were enabled keep what they have; a settlement crossing them is drawn only in new
 chunks.

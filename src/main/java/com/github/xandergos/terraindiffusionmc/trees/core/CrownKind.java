@@ -99,7 +99,16 @@ public enum CrownKind {
     /** Cecropia: a few big hand-shaped leaves at the end of every arm. */
     CECROPIA(Leaf.FAN, 13, 0.5f, 0.62f, 66, -22, 10, 12, 2, 0, Fruit.NONE, 0x92B46C, 0f),
     /** Aloidendron: small rosettes of thick blue-green leaves at the ends of the arms. */
-    QUIVER(Leaf.SWORD, 30, 1.0f, 0.105f, 84, -18, 14, 0, 2, 0, Fruit.NONE, 0x93AF9A, 0f);
+    QUIVER(Leaf.SWORD, 30, 1.0f, 0.105f, 84, -18, 14, 0, 2, 0, Fruit.NONE, 0x93AF9A, 0f),
+    // (New kinds go to the end: worlds keep the place of a kind in this list.)
+    /** Eriophorum: a tuft of thin sedge leaves and stalks with white cotton. */
+    COTTONGRASS(true, 20, 0.66f, 0.36f, 0.95f, 0.96f, 0x93A65A, 0xF6F5EC, 0.75f, 0x8D9C56),
+    /** Empetrum: a dark mat of needle leaves with black berries. */
+    CROWBERRY(true, 15, 0.27f, 0.68f, 0.3f, 0.35f, 0x5F7B3C, 0x27252D, 0.22f, 0x6A4A36),
+    /** Rubus chamaemorus: a few round leaves on short stalks and orange berries. */
+    CLOUDBERRY(false, 8, 0.29f, 0.5f, 0.8f, 0.55f, 0x86AB4E, 0xF09A32, 0.3f, 0x7A6A40),
+    /** Cladonia: cream-white cushions of finely branched reindeer lichen. */
+    REINDEER_LICHEN(true, 26, 0.21f, 0.52f, 0.35f, 0.4f, 0xE4E4D0, 0xEFEDDC, 0.6f, 0xC9C8B4);
 
     public enum Leaf {
         FEATHER, FAN, FERN, SWORD, BUSH, WANDS, PADS, JOINTS

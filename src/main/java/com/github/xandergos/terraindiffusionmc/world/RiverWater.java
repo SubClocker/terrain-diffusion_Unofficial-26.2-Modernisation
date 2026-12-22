@@ -225,7 +225,7 @@ public final class RiverWater {
         return RiverHydraulics.floodRatio(com.github.xandergos.terraindiffusionmc.weather.WeatherService.recentRain(level, x, z), 40f);
     }
 
-    private static final ThreadLocal<Flow> FLOW = ThreadLocal.withInitial(Flow::new);
+    private static final ThreadLocal<Flow> FLOW = ThreadLocal.withInitial(Flow::new), LIP = ThreadLocal.withInitial(Flow::new);
 
     /** Called after vanilla's water push of an entity that is in water and pushed by fluids. */
     public static void applyCurrent(Entity e) {
@@ -252,6 +252,7 @@ public final class RiverWater {
         }
         if (top == Integer.MIN_VALUE) return 0;
         int y = top;
+        Flow up = LIP.get();
         return WakeShelter.slack(e.getX(), e.getZ(), f.dx, f.dz, deep, (bx, bz, box) -> {
             BlockState b = level.getBlockState(at.set(bx, y, bz));
             if (b.isAir() || b.is(Blocks.WATER)) return false;
@@ -260,6 +261,9 @@ public final class RiverWater {
             AABB q = s.bounds();
             // (the top of the water runs over what lies deeper than half a block)
             if (q.maxY < 0.45) return false;
+            // the lip of a step: the river, which runs higher there, comes over it, so it stands in nobody's way
+            if (flow(bx, bz, up) && up.level > f.level
+                    && level.getFluidState(at.set(bx, up.level - 1, bz)).is(FluidTags.WATER)) return false;
             box[0] = q.minX;
             box[1] = q.maxX;
             box[2] = q.minZ;

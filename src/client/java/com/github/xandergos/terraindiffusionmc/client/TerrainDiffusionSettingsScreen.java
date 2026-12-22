@@ -1,263 +1,284 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
-import com.mojang.serialization.Codec;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.OptionInstance;
-import net.minecraft.client.Options;
-import com.github.xandergos.terraindiffusionmc.client.shader.ShaderPackSetup;
-import com.github.xandergos.terraindiffusionmc.weather.sun.ShaderSunMode;
+import com.github.xandergos.terraindiffusionmc.client.settings.OptionTexts;
+import com.github.xandergos.terraindiffusionmc.client.settings.OptionValues;
+import com.github.xandergos.terraindiffusionmc.client.settings.PageView;
+import com.github.xandergos.terraindiffusionmc.config.ConfigOption.Page;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.options.OptionsSubScreen;
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
-import java.util.Arrays;
-import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.IntConsumer;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Terrain Diffusion's settings for this game, on pages like the game's own options: a first page
- * with a button for each kind (the weather display, the calendar, the wind sounds, the clouds and
- * shader packs, the biome colours, the grass and leaves, the map), each opening its page of options in a scrolling list. Opened from Mod
- * Menu (when installed) or with its key (Options, Controls, Key Binds, Terrain Diffusion). Changes
- * take effect and are saved at once.
+ * Every option of Terrain Diffusion, on pages: the first gives an overview, the others hold the player's own options,
+ * the rules of the worlds (which on a server its operators change), those of the open world, and what is for testing. A
+ * row of tabs and the buttons at the bottom turn the pages; the field at the top searches all of them. What is on which
+ * page, and every text, comes from the options' descriptions ({@code ServerOptions}, {@code ClientOptions}, {@code
+ * WorldOptions}). Opened from Mod Menu (when installed) or with its key (Options, Controls, Key Binds, Terrain
+ * Diffusion).
  */
-public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
-    private static final String K = "terrain-diffusion-mc.settings.";
+public final class TerrainDiffusionSettingsScreen extends Screen {
+    private static final String K = OptionTexts.K;
+    private static final int TAB = 15, FOOTER = 28, SURE_TICKS = 60;
+    /** Turns to the page last looked at when the screen is opened again. */
+    private static Page last;
 
-    /** The pages: the first lists the others. */
-    public enum Page { MAIN, DISPLAY, CALENDAR, SOUNDS, CLOUDS, COLOURS, FOLIAGE, MAP }
-
-    private final Page page;
+    private final Screen parent;
+    private OptionValues values;
+    /** Null: the overview. */
+    private Page page;
+    private String search = "";
+    private PageView view;
+    private EditBox searchField;
+    private Button reset;
+    /** The first tab shown when they do not all fit; -1: around the page's own. */
+    private int firstTab = -1;
+    private int sure;
+    private boolean stale;
 
     public TerrainDiffusionSettingsScreen(Screen parent) {
-        this(parent, Page.MAIN);
+        this(parent, last);
     }
 
     public TerrainDiffusionSettingsScreen(Screen parent, Page page) {
-        super(parent, Minecraft.getInstance().options, Component.translatable(page == Page.MAIN
-                ? K + "title" : K + "title." + page.name().toLowerCase(java.util.Locale.ROOT)));
+        super(Component.translatable(K + "title"));
+        this.parent = parent;
         this.page = page;
     }
 
     @Override
-    protected void addOptions() {
-        switch (page) {
-            case MAIN -> {
-                for (Page p : Page.values()) {
-                    if (p == Page.MAIN) continue;
-                    String key = K + "page." + p.name().toLowerCase(java.util.Locale.ROOT);
-                    Button b = Button.builder(Component.translatable(key),
-                                    x -> Minecraft.getInstance().gui.setScreen(new TerrainDiffusionSettingsScreen(this, p)))
-                            .tooltip(Tooltip.create(Component.translatable(key + ".tooltip")))
-                            .build();
-                    this.list.addBig(b);
+    protected void init() {
+        if (values == null) values = new OptionValues(() -> stale = true);
+        double scrolled = view == null ? 0 : view.scrollAmount();
+        boolean searching = searchField != null && searchField.isFocused();
+        if (view != null) view.commit();
+
+        int fieldWidth = Math.min(150, width / 3);
+        searchField = new EditBox(font, width - fieldWidth - 8, 3, fieldWidth, 16, Component.translatable(K + "search"));
+        searchField.setHint(Component.translatable(K + "search").withStyle(EditBox.SEARCH_HINT_STYLE));
+        searchField.setMaxLength(60);
+        searchField.setValue(search);
+        searchField.setResponder(s -> {
+            if (s.equals(search)) return;
+            search = s;
+            show();
+        });
+        addRenderableWidget(searchField);
+
+        int top = tabs(22) + 3;
+        view = new PageView(minecraft, width, height - FOOTER - top, top, values, this::turnTo);
+        addRenderableWidget(view);
+
+        int w = Math.min(90, (width - 16 - 44 - 4 * 4) / 4), y = height - 24;
+        int x = (width - 4 * w - 44 - 4 * 4) / 2;
+        reset = addRenderableWidget(Button.builder(Component.empty(), b -> {
+            if (sure > 0) {
+                values.reset(page);
+                sure = 0;
+            } else {
+                sure = SURE_TICKS;
+            }
+            footer();
+        }).bounds(x, y, w, 20).build());
+        Button previous = addRenderableWidget(Button.builder(Component.translatable(K + "previous"), b -> turn(-1)).bounds(x + w + 4, y, w, 20).build());
+        Button next = addRenderableWidget(Button.builder(Component.translatable(K + "next"), b -> turn(1)).bounds(x + 2 * w + 44 + 12, y, w, 20).build());
+        previous.active = number() > 0;
+        next.active = number() < Page.values().length;
+        numberX = x + 2 * w + 8 + 22;
+        addRenderableWidget(Button.builder(net.minecraft.network.chat.CommonComponents.GUI_DONE, b -> onClose()).bounds(x + 3 * w + 44 + 16, y, w, 20).build());
+        show();
+        view.setScrollAmount(scrolled);
+        if (searching) setFocused(searchField);
+    }
+
+    private int numberX;
+
+    /** Lays the tabs out from {@code y} on, in up to three rows as the window has room, or in one that shows a part of them. Gives where they end. */
+    private int tabs(int y) {
+        List<Tab> all = new ArrayList<>();
+        all.add(new Tab(null));
+        for (Page p : Page.values()) all.add(new Tab(p));
+        int most = height >= 330 ? 3 : height >= 250 ? 2 : 1, room = width - 12;
+        List<List<Tab>> rows = new ArrayList<>(List.of(new ArrayList<>()));
+        int x = 0;
+        for (Tab t : all) {
+            if (x + t.getWidth() > room) {
+                rows.add(new ArrayList<>());
+                x = 0;
+            }
+            rows.getLast().add(t);
+            x += t.getWidth() + 2;
+        }
+        if (rows.size() > most) return strip(all, y, room);
+        for (List<Tab> row : rows) {
+            place(row, y, 0);
+            y += TAB + 1;
+        }
+        return y;
+    }
+
+    /** One row with the page's own tab and as many others as fit, between two buttons that move it along. */
+    private int strip(List<Tab> all, int y, int room) {
+        room -= 2 * 16;
+        int from, to;
+        if (firstTab >= 0) {
+            from = to = Math.min(firstTab, all.size() - 1);
+            int used = all.get(from).getWidth();
+            while (to + 1 < all.size() && used + 2 + all.get(to + 1).getWidth() <= room) used += 2 + all.get(++to).getWidth();
+            while (from > 0 && used + 2 + all.get(from - 1).getWidth() <= room) used += 2 + all.get(--from).getWidth();
+        } else {
+            from = to = number();
+            int used = all.get(from).getWidth();
+            for (boolean more = true; more; ) {
+                more = false;
+                if (to + 1 < all.size() && used + 2 + all.get(to + 1).getWidth() <= room) {
+                    used += 2 + all.get(++to).getWidth();
+                    more = true;
+                }
+                if (from > 0 && used + 2 + all.get(from - 1).getWidth() <= room) {
+                    used += 2 + all.get(--from).getWidth();
+                    more = true;
                 }
             }
-            case DISPLAY -> {
-                this.list.addBig(toggle("weather_display", ClientSettings.weatherDisplay(), ClientSettings::setWeatherDisplay));
-                this.list.addSmall(
-                        choice("hud_position", ClientSettings.HudPosition.values(), ClientSettings.hudPosition(),
-                                p -> p.label, ClientSettings::setHudPosition),
-                        percent("hud_scale", 50, 200, 25, ClientSettings.hudScale(), ClientSettings::setHudScale),
-                        percent("hud_background", 0, 100, 5, ClientSettings.hudBackground(), ClientSettings::setHudBackground),
-                        choice("wind_arrow", ClientSettings.ArrowMode.values(), ClientSettings.arrowMode(),
-                                m -> m.label, ClientSettings::setArrowMode),
-                        choice("temperature_unit", ClientSettings.TemperatureUnit.values(), ClientSettings.temperatureUnit(),
-                                u -> u.label, ClientSettings::setTemperatureUnit),
-                        choice("wind_unit", ClientSettings.WindUnit.values(), ClientSettings.windUnit(),
-                                u -> u.label, ClientSettings::setWindUnit),
-                        toggle("hud_thermometer", ClientSettings.hudThermometer(), ClientSettings::setHudThermometer),
-                        toggle("hud_humidity", ClientSettings.hudHumidity(), ClientSettings::setHudHumidity),
-                        toggle("hud_gusts", ClientSettings.hudGusts(), ClientSettings::setHudGusts),
-                        toggle("hud_feels_like", ClientSettings.hudFeelsLike(), ClientSettings::setHudFeelsLike),
-                        choice("body_meter", ClientSettings.BodyMeter.values(), ClientSettings.bodyMeter(),
-                                m -> m.label, ClientSettings::setBodyMeter),
-                        choice("body_effects", ClientSettings.BodyEffects.values(), ClientSettings.bodyEffects(),
-                                m -> m.label, ClientSettings::setBodyEffects),
-                        toggle("body_label", ClientSettings.bodyLabel(), ClientSettings::setBodyLabel),
-                        choice("wind_vision", ClientSettings.WindVision.values(), ClientSettings.windVision(),
-                                m -> m.label, ClientSettings::setWindVision),
-                        percent("wind_vision_strength", 0, 150, 10, ClientSettings.windVisionStrength(),
-                                ClientSettings::setWindVisionStrength));
-            }
-            case CALENDAR -> {
-                this.list.addBig(toggle("calendar", ClientSettings.calendar(), ClientSettings::setCalendar));
-                this.list.addSmall(choice("calendar_position", ClientSettings.CalendarPosition.values(),
-                        ClientSettings.calendarPosition(), TerrainDiffusionSettingsScreen::words,
-                        ClientSettings::setCalendarPosition));
-            }
-            case SOUNDS -> {
-                this.list.addBig(toggle("wind_sounds", ClientSettings.windSounds(), ClientSettings::setWindSounds));
-                this.list.addSmall(
-                        percent("wind_volume", 0, 200, 5, ClientSettings.windVolume(), ClientSettings::setWindVolume),
-                        toggle("gust_swells", ClientSettings.gustSwells(), ClientSettings::setGustSwells),
-                        percent("foliage_volume", 0, 200, 5, ClientSettings.foliageVolume(), ClientSettings::setFoliageVolume),
-                        percent("sand_volume", 0, 200, 5, ClientSettings.sandVolume(), ClientSettings::setSandVolume),
-                        percent("thunder_volume", 0, 200, 5, ClientSettings.thunderVolume(), ClientSettings::setThunderVolume));
-                // positional ambient sounds (#72): placed in the world around you, driven by the weather and the land
-                this.list.addHeader(Component.translatable(K + "section.ambient"));
-                this.list.addBig(toggle("ambient_sounds", ClientSettings.ambientSounds(), ClientSettings::setAmbientSounds));
-                this.list.addSmall(
-                        percent("ambient_trees", 0, 200, 5, ClientSettings.ambientTrees(), ClientSettings::setAmbientTrees),
-                        percent("ambient_grass", 0, 200, 5, ClientSettings.ambientGrass(), ClientSettings::setAmbientGrass),
-                        percent("ambient_sand", 0, 200, 5, ClientSettings.ambientSand(), ClientSettings::setAmbientSand),
-                        percent("ambient_water", 0, 200, 5, ClientSettings.ambientWater(), ClientSettings::setAmbientWater),
-                        percent("ambient_surf", 0, 200, 5, ClientSettings.ambientSurf(), ClientSettings::setAmbientSurf),
-                        percent("ambient_area_wind", 0, 200, 5, ClientSettings.ambientAreaWind(), ClientSettings::setAmbientAreaWind),
-                        count("ambient_max_sources", 4, 16, ClientSettings.ambientMaxSources(), ClientSettings::setAmbientMaxSources),
-                        toggle("ambient_whistle", ClientSettings.ambientWhistle(), ClientSettings::setAmbientWhistle),
-                        choice("ambient_overlap", ClientSettings.AmbientOverlap.values(), ClientSettings.ambientOverlap(),
-                                m -> m.label, ClientSettings::setAmbientOverlap));
-            }
-            case CLOUDS -> {
-                this.list.addBig(toggle("shader_weather", ClientSettings.shaderWeather(), ClientSettings::setShaderWeather));
-                this.list.addHeader(Component.translatable(K + "section.clouds"));
-                this.list.addSmall(
-                        choice("cloud_quality", ClientSettings.CloudQuality.values(), ClientSettings.cloudQuality(),
-                                TerrainDiffusionSettingsScreen::words, ClientSettings::setCloudQuality),
-                        cloudDistance(),
-                        toggle("cloud_shadows", ClientSettings.cloudShadows(), ClientSettings::setCloudShadows),
-                        toggle("cloud_replace_pack", ClientSettings.cloudReplacePack(), ClientSettings::setCloudReplacePack));
-                this.list.addHeader(Component.translatable(K + "section.colour"));
-                this.list.addSmall(
-                        percent("temperature_colour", 0, 100, 5, ClientSettings.temperatureColour(),
-                                ClientSettings::setTemperatureColour),
-                        toggle("heat_shimmer", ClientSettings.heatShimmer(), ClientSettings::setHeatShimmer));
-                // wind waves on the sea and lakes, in patched Photon
-                this.list.addHeader(Component.translatable(K + "section.waves"));
-                this.list.addSmall(
-                        choice("ocean_waves", ClientSettings.OceanWaves.values(), ClientSettings.oceanWaves(),
-                                TerrainDiffusionSettingsScreen::words, ClientSettings::setOceanWaves),
-                        toggle("wave_foam", ClientSettings.waveFoam(), ClientSettings::setWaveFoam));
-                this.list.addSmall(
-                        choice("surf", ClientSettings.Surf.values(), ClientSettings.surf(),
-                                TerrainDiffusionSettingsScreen::words, ClientSettings::setSurf),
-                        toggle("waves_player_scale", ClientSettings.wavesPlayerScale(), ClientSettings::setWavesPlayerScale),
-                        toggle("river_wakes", ClientSettings.riverWakes(), ClientSettings::setRiverWakes));
-                // wind-driven rain, snow and falling leaves (#67), in vanilla rendering and in patched Photon
-                this.list.addHeader(Component.translatable(K + "section.weather_visuals"));
-                this.list.addSmall(
-                        toggle("wind_slant", ClientSettings.windSlant(), ClientSettings::setWindSlant),
-                        toggle("leaf_drift", ClientSettings.leafDrift(), ClientSettings::setLeafDrift),
-                        percent("leaf_release", 0, 300, 25, ClientSettings.leafRelease(), ClientSettings::setLeafRelease));
-                // photosensitivity: how bright flashes are (0: none at all), and a gentle form without flicker
-                this.list.addHeader(Component.translatable(K + "section.lightning"));
-                this.list.addSmall(lightningFlash(),
-                        toggle("gentle_flashes", ClientSettings.gentleFlashes(), ClientSettings::setGentleFlashes));
-                this.list.addHeader(Component.translatable(K + "section.packs"));
-                // with the climate sun: the pack's sun, light and shadows on the real sun's path or on the pack's own
-                this.list.addBig(choice("shader_sun", ShaderSunMode.values(), ClientSettings.shaderSun(),
-                        m -> m.label, ClientSettings::setShaderSun));
-                Button install = Button.builder(Component.translatable(K + "install_packs"),
-                                b -> ShaderPackSetup.runInBackground(true))
-                        .tooltip(Tooltip.create(Component.translatable(K + "install_packs.tooltip")))
-                        .build();
-                this.list.addSmall(toggle("auto_patch_photon", ClientSettings.autoPatchPhoton(), ClientSettings::setAutoPatchPhoton)
-                        .createButton(Minecraft.getInstance().options), install);
-            }
-            case COLOURS -> {
-                // smooth biome colours (grass, leaves, water), for every world with Terrain Diffusion's biomes
-                this.list.addBig(choice("colour_blend", ClientSettings.ColourBlend.values(), ClientSettings.colourBlend(),
-                        c -> c.label, ClientSettings::setColourBlend));
-                this.list.addSmall(
-                        choice("water_blend", ClientSettings.WaterBlend.values(), ClientSettings.waterBlend(),
-                                w -> w.label, ClientSettings::setWaterBlend),
-                        toggle("blend_linear", ClientSettings.blendLinear(), ClientSettings::setBlendLinear));
-            }
-            case FOLIAGE -> {
-                // drawn on the ground blocks and leaves themselves, in every world: nothing is placed
-                this.list.addHeader(Component.translatable(K + "section.short_grass"));
-                this.list.addBig(toggle("short_grass", ClientSettings.shortGrass(), ClientSettings::setShortGrass));
-                this.list.addSmall(
-                        percent("short_grass_density", 25, 250, 25, ClientSettings.shortGrassDensity(), ClientSettings::setShortGrassDensity),
-                        percent("short_grass_height", 40, 200, 10, ClientSettings.shortGrassHeight(), ClientSettings::setShortGrassHeight));
-                this.list.addHeader(Component.translatable(K + "section.shaggy_leaves"));
-                this.list.addSmall(
-                        toggle("shaggy_leaves", ClientSettings.shaggyLeaves(), ClientSettings::setShaggyLeaves),
-                        percent("shaggy_leaves_density", 25, 200, 25, ClientSettings.shaggyLeavesDensity(),
-                                ClientSettings::setShaggyLeavesDensity));
-                this.list.addHeader(Component.translatable(K + "section.foliage_distance"));
-                this.list.addBig(foliageDistance());
-            }
-            case MAP -> this.list.addSmall(
-                    choice("map_fill", ClientSettings.MapFill.values(), ClientSettings.mapFill(),
-                            TerrainDiffusionSettingsScreen::words, ClientSettings::setMapFill),
-                    toggle("map_wind", ClientSettings.mapWind(), ClientSettings::setMapWind),
-                    percent("map_opacity", 10, 100, 5, ClientSettings.mapOpacity(), ClientSettings::setMapOpacity),
-                    toggle("map_fine_detail", ClientSettings.mapFineDetail(), ClientSettings::setMapFineDetail),
-                    toggle("map_clouds", ClientSettings.mapClouds(), ClientSettings::setMapClouds),
-                    toggle("map_cloud_shadows", ClientSettings.mapCloudShadows(), ClientSettings::setMapCloudShadows));
+        }
+        place(all.subList(from, to + 1), y, 16);
+        int first = from, after = to + 1, n = all.size();
+        // back by about as many tabs as are shown, on to the first that is not
+        Button back = addRenderableWidget(Button.builder(Component.literal("«"), b -> move(Math.max(0, first - (after - first)))).bounds(4, y, 14, TAB).build());
+        Button on = addRenderableWidget(Button.builder(Component.literal("»"), b -> move(Math.min(n - 1, after))).bounds(width - 18, y, 14, TAB).build());
+        back.active = from > 0;
+        on.active = to + 1 < n;
+        return y + TAB + 1;
+    }
+
+    private void move(int first) {
+        firstTab = first;
+        rebuildWidgets();
+    }
+
+    private void place(List<Tab> row, int y, int margin) {
+        int used = -2;
+        for (Tab t : row) used += t.getWidth() + 2;
+        int x = Math.max(6 + margin, (width - used) / 2);
+        for (Tab t : row) {
+            t.setPosition(x, y);
+            addRenderableWidget(t);
+            x += t.getWidth() + 2;
         }
     }
 
-    /** How far clouds are drawn: to the horizon's haze, or 10 to 300 km. */
-    private static OptionInstance<Integer> cloudDistance() {
-        return new OptionInstance<>(K + "cloud_distance", tooltip("cloud_distance"),
-                (caption, v) -> Options.genericValueLabel(caption, v == 0
-                        ? Component.translatable(K + "cloud_distance.horizon") : Component.literal(v * 10 + " km")),
-                new OptionInstance.IntRange(0, 30), Math.round(ClientSettings.cloudDistanceKm() / 10f),
-                v -> ClientSettings.setCloudDistanceKm(v * 10));
+    private int number() {
+        return page == null ? 0 : page.ordinal() + 1;
     }
 
-    /** How far short grass and shaggy leaves are drawn, 2 to 32 chunks. */
-    private static OptionInstance<Integer> foliageDistance() {
-        return new OptionInstance<>(K + "foliage_detail_distance", tooltip("foliage_detail_distance"),
-                (caption, v) -> Options.genericValueLabel(caption, Component.translatable("options.chunks", v)),
-                new OptionInstance.IntRange(2, 32), ClientSettings.foliageDetailDistance(), ClientSettings::setFoliageDetailDistance);
+    private void turn(int by) {
+        int n = number() + by;
+        if (n >= 0 && n <= Page.values().length) turnTo(n == 0 ? null : Page.values()[n - 1]);
     }
 
-    /** Brightness of lightning flashes, 0 (Off) to 100 % in steps of 5. */
-    private static OptionInstance<Integer> lightningFlash() {
-        return new OptionInstance<>(K + "lightning_flash", tooltip("lightning_flash"),
-                (caption, v) -> Options.genericValueLabel(caption, v == 0
-                        ? Component.translatable(K + "lightning_flash.off") : Component.literal(v * 5 + "%")),
-                new OptionInstance.IntRange(0, 20), Math.round(ClientSettings.lightningFlash() / 5f),
-                v -> ClientSettings.setLightningFlash(v * 5));
+    private void turnTo(Page p) {
+        view.commit();
+        page = last = p;
+        search = "";
+        firstTab = -1;
+        sure = 0;
+        view.setScrollAmount(0);
+        rebuildWidgets();
     }
 
-    /** An enum constant as words: TOP_LEFT is "Top left". */
-    private static String words(Enum<?> e) {
-        String s = e.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
-        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    /** Fills the page for what holds now. */
+    private void show() {
+        view.fill(page, search);
+        footer();
     }
 
-    /** An on/off button; its tooltip is the translation of the key plus ".tooltip", if any. */
-    private static OptionInstance<Boolean> toggle(String key, boolean value, Consumer<Boolean> set) {
-        return OptionInstance.createBoolean(K + key, tooltip(key), value, set::accept);
+    private void footer() {
+        boolean some = page != null && search.isBlank() && values.resettable(page);
+        reset.active = some;
+        if (!some) sure = 0;
+        reset.setMessage(Component.translatable(K + (sure > 0 ? "reset_page.sure" : "reset_page")));
+        reset.setTooltip(Tooltip.create(Component.translatable(K + (some || page == null ? "reset_page.tooltip" : "reset_page.none"))));
     }
 
-    /** A button cycling through the values of an enum. */
-    private static <E extends Enum<E>> OptionInstance<E> choice(String key, E[] values, E value,
-                                                                Function<E, String> label, Consumer<E> set) {
-        Codec<E> codec = Codec.STRING.xmap(s -> Arrays.stream(values).filter(e -> e.name().equals(s)).findFirst()
-                .orElse(value), Enum::name);
-        return new OptionInstance<>(K + key, tooltip(key),
-                (caption, e) -> Component.literal(label.apply(e)),   // the button puts the caption before it
-                new OptionInstance.Enum<>(Arrays.asList(values), codec), value, set::accept);
+    @Override
+    public void tick() {
+        values.tick();
+        if (sure > 0 && --sure == 0) footer();
+        if (!stale) return;
+        // (a list made anew would take the field away that is being typed in)
+        if (view.typing()) return;
+        stale = false;
+        view.refresh();
+        footer();
     }
 
-    /** A slider in percent, from lo to hi in steps of step. */
-    private static OptionInstance<Integer> percent(String key, int lo, int hi, int step, int value, IntConsumer set) {
-        return new OptionInstance<>(K + key, tooltip(key),
-                (caption, v) -> Options.genericValueLabel(caption, Component.literal(v * step + "%")),
-                new OptionInstance.IntRange(lo / step, hi / step), Math.round(value / (float) step),
-                v -> set.accept(v * step));
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
+        super.extractRenderState(g, mouseX, mouseY, a);
+        Component title = !search.isBlank() ? Component.translatable(K + "search.results", search) : page == null ? getTitle() : OptionTexts.page(page);
+        g.text(font, font.plainSubstrByWidth(title.getString(), searchField.getX() - 16), 8, 7, 0xFFFFFFFF);
+        String n = number() + 1 + " / " + (Page.values().length + 1);
+        g.text(font, n, numberX - font.width(n) / 2, height - 18, 0xFFFFFFFF);
+        view.tooltip(g, mouseX, mouseY);
     }
 
-    /** A slider of whole numbers from lo to hi. */
-    private static OptionInstance<Integer> count(String key, int lo, int hi, int value, IntConsumer set) {
-        return new OptionInstance<>(K + key, tooltip(key),
-                (caption, v) -> Options.genericValueLabel(caption, Component.literal(Integer.toString(v))),
-                new OptionInstance.IntRange(lo, hi), value, set::accept);
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_PAGEDOWN || event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_PAGEUP) {
+            turn(event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_PAGEDOWN ? 1 : -1);
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
-    private static <T> OptionInstance.TooltipSupplier<T> tooltip(String key) {
-        String k = K + key + ".tooltip";
-        return net.minecraft.locale.Language.getInstance().has(k)
-                ? OptionInstance.cachedConstantTooltip(Component.translatable(k))
-                : OptionInstance.noTooltip();
+    @Override
+    public void onClose() {
+        minecraft.gui.setScreen(parent);
+    }
+
+    @Override
+    public void removed() {
+        if (view != null) view.commit();
+        if (values != null) values.close();
+    }
+
+    /** One of the tabs under the title. */
+    private final class Tab extends AbstractButton {
+        private final Page of;
+
+        Tab(Page of) {
+            super(0, 0, 0, TAB, Component.translatable(K + "page." + (of == null ? "overview" : of.id()) + ".tab"));
+            this.of = of;
+            setWidth(font.width(getMessage()) + 8);
+            if (of != null) setTooltip(Tooltip.create(OptionTexts.page(of)));
+        }
+
+        @Override
+        public void onPress(InputWithModifiers input) {
+            turnTo(of);
+        }
+
+        @Override
+        protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
+            boolean here = of == page && search.isBlank();
+            g.fill(getX(), getY(), getRight(), getBottom(), here ? 0xC0405878 : isHoveredOrFocused() ? 0xA0404040 : 0x80000000);
+            if (here) g.fill(getX(), getBottom() - 1, getRight(), getBottom(), 0xFFFFFFFF);
+            boolean changed = of != null && values.changedOn(of) > 0;
+            g.text(font, getMessage(), getX() + 4, getY() + 3, changed ? 0xFFFFC84A : here || isHoveredOrFocused() ? 0xFFFFFFFF : 0xFFC0C0C0);
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
     }
 }

@@ -21,7 +21,7 @@ What Terrain Diffusion (unofficial 26.2 modernisation) needs, which other mods i
 | **Fabric API** | 0.152.2+26.2 or newer for 26.2, **required** |
 | **Java** | **25** or newer (Minecraft 26.x requires it) |
 | RAM | about 2.8 GB for the models, on top of Minecraft's memory allocation and outside it (measured with the models on the CPU). Only with `inference.offload_models=true`, about 1.1 GB inside the allocation |
-| VRAM | about 1.5 to 2.5 GB on GPU builds (see `inference.offload_models` on [[HUD Settings and Maps]]) |
+| VRAM | about 1.5 to 2.5 GB on GPU builds (see `inference.offload_models` on [[All Settings]]) |
 | Disk / network | the models (about 2.3 GB) are downloaded on the first launch, so start the game online at least once |
 
 The builds of the official mod (for Minecraft 1.21.x) do not run on 26.2, and this fork does not run on 1.21.x.
@@ -139,6 +139,24 @@ The mod's own **wind sounds** play in the vanilla **Weather** category and can b
 ### C2ME
 
 A crash at chunk edges first seen under C2ME was fixed: features no longer read the biomes of neighbouring chunks, which chunk systems such as C2ME may not have ready. Compatibility with C2ME is otherwise **untested**.
+
+### The game's own structures
+
+The world option **Structures** decides which of the game's own structures the overworld gets.
+
+| | Realistic (default) | All |
+|---|---|---|
+| Mineshafts, shipwrecks, buried treasure, trail ruins, pillager outposts | yes | yes |
+| Strongholds (the only way to the End) | yes | yes |
+| Igloos | the snow house only | half of them with the hidden laboratory below |
+| Ocean ruins | in shallow water only (30 m, at least 10 blocks), where real towns have sunk | everywhere |
+| Desert pyramids, jungle temples, witch huts, woodland mansions, ocean monuments, ancient cities, trial chambers, ruined portals | no | yes |
+| Monster rooms (small rooms with a spawner in caves) | no | yes |
+
+- A few items come only from what "Realistic" leaves out: sponges, echo shards and swift sneak, heavy cores (the mace), and most armour trims.
+- Structures of other mods and data packs are never touched, and neither are the Nether and the End.
+- Villages are always the mod's own.
+- A world made before this option follows "Realistic" in the chunks it has not made yet.
 
 ### Mods that assume sea level 63
 

@@ -10,6 +10,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldCalendar;
 import com.github.xandergos.terraindiffusionmc.world.WorldBiomes;
 import com.github.xandergos.terraindiffusionmc.world.WorldFarming;
 import com.github.xandergos.terraindiffusionmc.world.WorldDeadwood;
+import com.github.xandergos.terraindiffusionmc.world.WorldStructures;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
 import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -97,6 +98,8 @@ public final class WorldScaleSettingsScreen extends Screen {
     private int flora;
     /** Dead trees and fallen stems: {@link WorldDeadwood#NONE}, {@link WorldDeadwood#FEW} or {@link WorldDeadwood#STANDS}. */
     private int deadwood;
+    /** The game's own structures: {@link WorldStructures#REALISTIC} or {@link WorldStructures#ALL}. */
+    private int structures;
     private EditBox scaleTextField;
     private StringWidget infoTextWidget;
 
@@ -114,6 +117,7 @@ public final class WorldScaleSettingsScreen extends Screen {
         this.biomeBorders = WorldBiomes.pendingOrDefault();
         this.flora = WorldFlora.pendingOrDefault();
         this.deadwood = WorldDeadwood.pendingOrDefault();
+        this.structures = WorldStructures.pendingOrDefault();
     }
 
     @Override
@@ -154,14 +158,17 @@ public final class WorldScaleSettingsScreen extends Screen {
                         (button, f) -> farming = f);
         this.addRenderableWidget(farmingButton);
 
-        // what grows, and what of it is dead, have the third row
+        int row2Width = Math.min(TOGGLE_WIDTH, (this.width - 16) / 3);
+        int row2Left = centerX - (3 * row2Width + 8) / 2;
+
+        // what grows, what of it is dead, and which of the game's structures stand there have the third row
         CycleButton<Integer> floraButton = CycleButton
                 .builder((Integer v) -> Component.translatable(MOD_ID + ".world_settings.flora."
                         + floraName(v)), flora)
                 .withValues(java.util.List.of(WorldFlora.LIVING_TREES, WorldFlora.SPECIES_V1, WorldFlora.CLASSIC))
                 .withTooltip(v -> Tooltip.create(Component.translatable(MOD_ID + ".world_settings.flora."
                         + floraName(v) + ".tooltip")))
-                .create(centerX - TOGGLE_WIDTH - 4, top + 56, TOGGLE_WIDTH, ROW_HEIGHT,
+                .create(row2Left, top + 56, row2Width, ROW_HEIGHT,
                         Component.translatable(MOD_ID + ".world_settings.flora"),
                         (button, v) -> flora = v);
         this.addRenderableWidget(floraButton);
@@ -171,14 +178,22 @@ public final class WorldScaleSettingsScreen extends Screen {
                 .withValues(java.util.List.of(WorldDeadwood.FEW, WorldDeadwood.STANDS, WorldDeadwood.NONE))
                 .withTooltip(v -> Tooltip.create(Component.translatable(MOD_ID + ".world_settings.dead_wood."
                         + deadwoodName(v) + ".tooltip")))
-                .create(centerX + 4, top + 56, TOGGLE_WIDTH, ROW_HEIGHT,
+                .create(row2Left + row2Width + 4, top + 56, row2Width, ROW_HEIGHT,
                         Component.translatable(MOD_ID + ".world_settings.dead_wood"),
                         (button, v) -> deadwood = v);
         this.addRenderableWidget(deadwoodButton);
 
+        CycleButton<Integer> structuresButton = CycleButton
+                .builder((Integer v) -> Component.translatable(MOD_ID + ".world_settings.structures." + structuresName(v)), structures)
+                .withValues(java.util.List.of(WorldStructures.REALISTIC, WorldStructures.ALL))
+                .withTooltip(v -> Tooltip.create(Component.translatable(MOD_ID + ".world_settings.structures."
+                        + structuresName(v) + ".tooltip")))
+                .create(row2Left + 2 * (row2Width + 4), top + 56, row2Width, ROW_HEIGHT,
+                        Component.translatable(MOD_ID + ".world_settings.structures"),
+                        (button, v) -> structures = v);
+        this.addRenderableWidget(structuresButton);
+
         // the continent size, the start month and the biome borders share the second row
-        int row2Width = Math.min(TOGGLE_WIDTH, (this.width - 16) / 3);
-        int row2Left = centerX - (3 * row2Width + 8) / 2;
         java.util.List<ContinentChoice> choices = new java.util.ArrayList<>();
         for (ContinentSize c : ContinentSize.values()) {
             if (WorldPlanet.supports(c)) {
@@ -270,6 +285,10 @@ public final class WorldScaleSettingsScreen extends Screen {
         return version >= WorldDeadwood.STANDS ? "stands" : version == WorldDeadwood.FEW ? "few" : "none";
     }
 
+    private static String structuresName(int version) {
+        return version == WorldStructures.ALL ? "all" : "realistic";
+    }
+
     private static String floraName(int version) {
         return version >= WorldFlora.LIVING_TREES ? "living" : version >= WorldFlora.SPECIES_V1 ? "species" : "classic";
     }
@@ -352,6 +371,7 @@ public final class WorldScaleSettingsScreen extends Screen {
         WorldBiomes.setPending(biomeBorders);
         WorldFlora.setPending(flora);
         WorldDeadwood.setPending(deadwood);
+        WorldStructures.setPending(structures);
         onClose();
     }
 

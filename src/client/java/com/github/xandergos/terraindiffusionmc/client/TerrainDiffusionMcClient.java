@@ -60,6 +60,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         ClientWeather.setClientThread(Thread.currentThread());
         ClientPlayNetworking.registerGlobalReceiver(WeatherPayload.TYPE, (payload, context) -> ClientWeather.receive(payload));
         WeatherClientNet.init();
+        com.github.xandergos.terraindiffusionmc.client.map.KnownSettlements.init();
         com.github.xandergos.terraindiffusionmc.client.sun.ClientSky.init();
         // short grass on the ground and shaggy leaves on the trees, drawn only
         com.github.xandergos.terraindiffusionmc.client.foliage.FoliageDetail.init();
@@ -133,6 +134,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.init();
         com.github.xandergos.terraindiffusionmc.client.storm.LightningClient.init();
         ClientSettings.load();
+        com.github.xandergos.terraindiffusionmc.client.settings.OptionValues.init();
         ShaderPackSetup.atStartup();   // the packs in place before Iris loads one
 
         // the weather display left of the hotbar, its settings, and keys for both (unbound by default)

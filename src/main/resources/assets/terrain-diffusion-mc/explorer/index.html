@@ -56,7 +56,7 @@
   .tip kbd { margin-left: 6px; }
 
   /* Panel */
-  .panel { width: var(--panel-w); flex: none; display: flex; flex-direction: column; background: var(--pane-bg); border-right: 1px solid var(--line); z-index: 20; min-height: 0; }
+  .panel { width: var(--panel-w); flex: none; overflow-wrap: break-word; display: flex; flex-direction: column; background: var(--pane-bg); border-right: 1px solid var(--line); z-index: 20; min-height: 0; }
   .panel.collapsed { display: none; }
   .panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 11px 16px; border-bottom: 1px solid var(--line); }
   .panel-head h1 { font-size: var(--fs-l); font-weight: 600; letter-spacing: 0.01em; flex: 1; line-height: 1.2; }
@@ -149,6 +149,38 @@
   .result .rt { overflow: hidden; }
   .result .rt div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .result .rd { color: var(--muted); font-size: var(--fs-xs); }
+  .riv-form { display: flex; flex-direction: column; gap: 8px; }
+  .riv-form label.row select { flex: 1; }
+  .riv-bar { height: 4px; border-radius: 2px; background: var(--well); overflow: hidden; }
+  .riv-bar i { display: block; height: 100%; width: 0; background: var(--chart); transition: width .3s; }
+  .riv-list { max-height: 420px; }
+  .riv { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-s); font-size: var(--fs-s); }
+  .riv.sel { border-color: var(--chart); }
+  .riv > button.rh { display: grid; grid-template-columns: 24px 1fr auto; gap: 7px; align-items: center; width: 100%; padding: 6px 8px; border: none; background: transparent; text-align: left; white-space: normal; }
+  .riv > button.rh:hover { background: rgba(255,255,255,0.04); }
+  .riv .no { width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center; background: #2f7fd6; color: #fff; font-size: var(--fs-xs); font-weight: 700; }
+  .riv.sel .no { background: #f0a92e; color: #1c1405; }
+  .riv .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .riv .rd { color: var(--muted); font-size: var(--fs-xs); line-height: 1.4; }
+  .riv .rw { text-align: right; font-weight: 600; white-space: nowrap; }
+  .riv .rw small { display: block; color: var(--muted); font-weight: 400; font-size: var(--fs-xs); }
+  .riv .more { padding: 2px 8px 8px 39px; display: flex; flex-direction: column; gap: 6px; }
+  .riv .no.maybe { background: transparent; border: 1.5px dashed #f1c56b; color: #f1c56b; }
+  #riv-planet, #riv-maybe { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+  #riv-planet:empty, #riv-maybe:empty { display: none; }
+  .riv-ph { font-weight: 600; font-size: var(--fs-s); }
+  .riv .est { color: #f1c56b; }
+  #vil-textrow input { flex: 1; min-width: 0; }
+  .vs { width: 12px; height: 12px; border-radius: 6px; border: 1.5px solid #26180a; justify-self: center; background: #f4ecd8; }
+  .vs.maybe { opacity: 0.5; }
+  .margin > .vil-chip { padding: 5px 12px; font-size: 12px; color: var(--text); pointer-events: none; min-width: 180px; max-width: 460px; }   /* in the row at the bottom, so that it never lies behind the overview */
+  .vs.hamlet { width: 9px; height: 9px; } .vs.village { background: #f6c667; } .vs.large-village { width: 14px; height: 14px; border-radius: 7px; background: #ef8a3c; }
+  .vs.town { width: 14px; height: 14px; border-radius: 2px; background: #d9482b; }
+  .vil-use { display: flex; gap: 6px; align-items: baseline; line-height: 1.5; margin-top: 2px; }
+  .vil-use .vil-un { color: var(--muted); }
+  .vil-house { margin: 4px 0; padding: 5px 8px; border-left: 3px solid var(--accent); background: rgba(255,255,255,0.05); line-height: 1.4; }
+  #vil-houses summary { cursor: pointer; line-height: 1.7; }
+  .vil-roads { display: flex; flex-wrap: wrap; gap: 4px; }
   .wp-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
   .wp { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-s); padding: 5px 7px; }
   .wp:hover { border-color: var(--chart); }
@@ -248,8 +280,9 @@
   .pchip button { padding: 0 5px; font-size: var(--fs-xs); line-height: 1.4; border-radius: var(--r-pill); }
 
   /* Map marginalia: north arrow, scale bar, overview inset (the one bold element: drawn like a printed map's) */
-  .margin { position: absolute; left: 12px; bottom: 40px; z-index: 6; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
-  .margin > * { pointer-events: auto; }
+  .margin { position: absolute; left: 12px; bottom: 40px; max-width: calc(100% - 312px); z-index: 6; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
+  .margin > * { pointer-events: auto; flex: none; }
+  .margin > .vil-chip { flex: 0 1 auto; }
   .north { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
   .north svg { width: 34px; height: 34px; transition: transform .25s var(--ease); }
   .scalebar { padding: 7px 11px 6px; font-size: var(--fs-xs); min-width: 140px; }
@@ -360,6 +393,7 @@
   .help .tasks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
   .help .task { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-s); padding: 8px 10px; font-size: var(--fs-s); color: var(--muted); }
   .help .task b { display: block; margin-bottom: 2px; color: var(--text); }
+  @media (max-width: 1250px) { .margin > .vil-chip { position: absolute; left: 0; bottom: calc(100% + 8px); width: max-content; max-width: 320px; } }
   @media (max-width: 1100px) { :root { --panel-w: 300px; } .info { width: 262px; } .topbar { right: 286px; } .legends { width: 250px; } }
   @media (max-width: 900px) {
     .panel { position: absolute; top: 0; bottom: 0; left: var(--rail); box-shadow: 8px 0 30px rgba(0,0,0,0.5); }
@@ -454,6 +488,58 @@
         <div class="results" id="search-results"></div>
       </div>
     </details>
+    <details class="sec" id="sec-rivers">
+      <summary>Find rivers <span class="badge" id="riv-badge"></span></summary>
+      <div class="sec-body">
+        <div class="hint" id="riv-off" style="display:none"></div>
+        <div id="riv-form" class="riv-form">
+          <label class="row hint"><span>Size</span><select id="riv-size" aria-label="Smallest river to look for"></select></label>
+          <div class="row hint">
+            <span>From</span>
+            <select id="riv-origin" aria-label="Search from"><option value="player">my player</option><option value="centre">map centre</option></select>
+            <span>within</span>
+            <select id="riv-radius" aria-label="Distance to search"></select>
+          </div>
+          <div class="row">
+            <button class="primary" id="btn-riv">Find rivers</button>
+            <button id="btn-riv-more" disabled>Search further</button>
+            <button id="btn-riv-clear" disabled>Clear</button>
+          </div>
+        </div>
+        <div class="riv-bar" id="riv-bar" style="display:none" role="progressbar" aria-label="Area searched" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        <div class="hint" id="riv-status" role="status" aria-live="polite">Finds the rivers the world really has, with their true width.</div>
+        <div class="hint" id="riv-work"></div>
+        <div class="row hint" id="riv-sortrow" style="display:none"><span>Show first</span><span class="seg" role="group" aria-label="Order of the list"><button data-s="big" class="active" aria-pressed="true">Largest</button><button data-s="near" aria-pressed="false">Nearest</button></span></div>
+        <div class="results riv-list" id="riv-results" role="list" aria-label="Rivers found"></div>
+        <div id="riv-maybe"></div>
+        <div id="riv-planet"></div>
+      </div>
+    </details>
+    <details class="sec" id="sec-villages">
+      <summary>Find villages <span class="badge" id="vil-badge"></span></summary>
+      <div class="sec-body">
+        <div class="hint" id="vil-off" style="display:none"></div>
+        <div id="vil-form" class="riv-form">
+          <label class="row hint"><span>Size</span><select id="vil-size" aria-label="Smallest place to look for"></select></label>
+          <label class="row hint" id="vil-textrow" style="display:none"><span>Name</span><input type="search" id="vil-text" placeholder="any" autocomplete="off" aria-label="Part of the name"></label>
+          <div class="row hint">
+            <span>From</span>
+            <select id="vil-origin" aria-label="Search from"><option value="player">my player</option><option value="centre">map centre</option></select>
+            <span>within</span>
+            <select id="vil-radius" aria-label="Distance to search"></select>
+          </div>
+          <div class="row">
+            <button class="primary" id="btn-vil">Find villages</button>
+            <button id="btn-vil-more" disabled>Search further</button>
+            <button id="btn-vil-clear" disabled>Clear</button>
+          </div>
+        </div>
+        <div class="riv-bar" id="vil-bar" style="display:none" role="progressbar" aria-label="Area searched" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        <div class="hint" id="vil-status" role="status" aria-live="polite">Looks through the world's own list of settlements. New land is surveyed on the way.</div>
+        <div class="row hint" id="vil-sortrow" style="display:none"><span>Show first</span><span class="seg" role="group" aria-label="Order of the list"><button data-s="near" class="active" aria-pressed="true">Nearest</button><button data-s="big" aria-pressed="false">Largest</button></span></div>
+        <div class="results riv-list" id="vil-results" role="list" aria-label="Places found"></div>
+      </div>
+    </details>
     <details class="sec" open id="sec-wp">
       <summary>Waypoints <span class="badge" id="wp-badge"></span></summary>
       <div class="sec-body">
@@ -532,6 +618,7 @@
     <div class="north glass" id="north" title="North"><svg viewBox="0 0 40 40" aria-label="North arrow"><path d="M20 4l6 17h-12z" fill="#eef2f3"/><path d="M20 36l6-15h-12z" fill="#3c5262"/><path d="M20 4l6 17h-6z" fill="#b8c6cf"/><text x="20" y="31.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0f1a22" font-family="Bahnschrift, DIN Alternate, Barlow, sans-serif">N</text></svg></div>
     <div class="scalebar glass" id="scalebar"><div class="sb" id="sb-bar"><i></i><i></i><i></i><i></i></div><div class="sbl" id="sb-label"></div></div>
     <div class="inset glass" id="inset" title="Overview: click to go there"><canvas id="inset-cv" width="400" height="200"></canvas><button class="x" id="inset-x" title="Hide the overview (O)" aria-label="Hide the overview">×</button></div>
+    <div class="vil-chip glass" id="vil-chip" style="display:none"></div>
   </div>
   <div class="selbar glass" id="selbar"><span id="selbar-text">Drag a box on the map</span><button id="selbar-cancel">Cancel</button></div>
   <div class="wx-chip glass" id="wx-chip"></div>
@@ -644,7 +731,8 @@ let PAD = 8, S = T + 2 * PAD;  // elevation border of a base tile
 let MAX_LEVEL = 2;
 let C = 64;                    // coarse cells per climate tile
 const CELL = 256;              // native pixels per coarse cell
-const ZMIN = 1 / 100, ZMAX = 8;
+const ZMIN = 1 / 100;
+let ZMAX = 8;                   // up to 4 screen px per block, so that houses can be told apart
 const NATIVE_FROM = 1 / 6;     // native tiles from this zoom (screen px per native px) in
 const MAX_INFLIGHT_NATIVE = 2, MAX_INFLIGHT_CLIMATE = 3;
 
@@ -685,10 +773,11 @@ const LAYERS = [
   { id: 'daynight',    name: 'Day & night',        on: false, op: 1.0, server: true, weather: true },
   { id: 'search',      name: 'Search highlight',   on: true,  op: 0.9, coarse: false, smooth: false },
   { id: 'contours',    name: 'Contours',           on: false, op: 0.8, vector: true },
-  { id: 'streams',     name: 'Rivers by Strahler order', on: false, op: 1.0, vector: true },
+  { id: 'streams',     name: 'Rivers by size', on: false, op: 1.0, vector: true },
   { id: 'summits',     name: 'Summits by prominence', on: false, op: 1.0, vector: true },
   { id: 'graticule',   name: 'Latitude lines',     on: true,  op: 1.0, vector: true },
   { id: 'wind',        name: 'Prevailing wind',    on: false, op: 0.9, vector: true },
+  { id: 'villages',    name: 'Villages and roads', on: false, op: 1.0, vector: true },
   { id: 'frontiers',   name: 'Frontiers',          on: true,  op: 0.8, vector: true },
   { id: 'waypoints',   name: 'Waypoints',          on: true,  op: 1.0, vector: true },
   { id: 'players',     name: 'Players',            on: true,  op: 1.0, vector: true },
@@ -826,11 +915,41 @@ function getTile(kind, L, ti, tj) {
   return t;
 }
 
+// Tiles on their way that the view no longer shows are given up, here and on the server, so that those it shows are made next
+const PAGE = Math.random().toString(36).slice(2, 12), flying = new Set();
+let flightNo = 0;
+/** Asks the server for something by a number under which it can be let go. */
+function fetchFlight(url, t) {
+  t.flight = { no: ++flightNo, stop: new AbortController(), gone: false };
+  t.leftAt = 0;
+  return fetch(url, { signal: t.flight.stop.signal, headers: { 'X-TD-Want': PAGE + '.' + t.flight.no } });
+}
+/** Lets go of those that have been out of the view for a moment (it may only be passing by). */
+function dropFlights() {
+  const now = performance.now(), gone = [];
+  let soon = false;
+  for (const t of flying) {
+    if (t.wantedAt === tick) t.leftAt = 0;
+    else if (!t.leftAt) { t.leftAt = now; soon = true; }
+    else if (now - t.leftAt < 300) soon = true;
+    else gone.push(t);
+  }
+  if (gone.length) letGo(gone);
+  if (soon) { clearTimeout(dropFlights.timer); dropFlights.timer = setTimeout(schedule, 320); }
+}
+function letGo(list) {
+  const no = list.map(t => t.flight.no);
+  for (const t of list) { flying.delete(t); t.flight.gone = true; t.flight.stop.abort(); }   // first: it frees the connections
+  if (no.length) fetch('/api/drop?page=' + PAGE + '&n=' + no.join(','), { method: 'POST', headers: { 'X-TD-Explorer': '1' }, keepalive: true }).catch(() => {});
+}
+addEventListener('pagehide', () => letGo(pointInfo.flight ? [...flying, pointInfo] : [...flying]));
+addEventListener('pageshow', e => { if (e.persisted) schedule(); });
+
 function wantTile(kind, L, ti, tj, prio, wanted) {
   const k = tkey(kind, L, ti, tj);
   let t = tiles.get(k);
   if (!t) { t = { kind, L, ti, tj, state: 'want', data: null, canvases: {}, paths: {}, used: tick }; tiles.set(k, t); }
-  t.used = tick;
+  t.used = t.wantedAt = tick;
   if (t.state === 'want' || (t.state === 'err' && performance.now() - t.errAt > 15000)) wanted.push([prio, t]);
   return t;
 }
@@ -843,7 +962,8 @@ async function fetchTile(t) {
     : `/api/tile_${t.kind === 'b' ? 'base' : 'biome'}?L=${t.L}&ti=${t.ti}&tj=${t.tj}&w=${encodeURIComponent(state.worldKey)}`;
   const wk = state.worldKey;
   try {
-    const res = await fetch(url);
+    flying.add(t);
+    const res = await fetchFlight(url, t);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const buf = await res.arrayBuffer();
     if (wk !== state.worldKey) return;
@@ -852,9 +972,11 @@ async function fetchTile(t) {
     if (ui.errs) { ui.errs--; if (!ui.errs) status(''); }
     onTileLoaded(t);
   } catch (e) {
+    if (t.flight.gone) { t.state = 'want'; return; }
     t.state = 'err'; t.errAt = performance.now();
     if (wk === state.worldKey) { ui.errs++; status(`${ui.errs} tile${ui.errs === 1 ? '' : 's'} could not be loaded (${e.message || e}); trying again every 15 s`, true); }
   } finally {
+    flying.delete(t);
     slowNative.delete(t);
     if (native) inflightNative--; else inflightClimate--;
     schedule();
@@ -946,6 +1068,7 @@ function pump() {
   if (state.search) searchWants(wanted);
   serverWants(wanted);
   rulerWants(wanted);
+  dropFlights();
   wanted.sort((a, b) => a[0] - b[0]);
   for (const [, t] of wanted) {
     if (t.kind === 's') { if (inflightServer < MAX_INFLIGHT_SERVER) fetchServer(t); }
@@ -1359,6 +1482,7 @@ function render() {
   }
   flushLabels(g);
   if (shownIn(LAYER.graticule, 'map')) drawPlanetEdges(g);
+  drawFound(g);
   if (shownIn(LAYER.players, 'map')) drawPlayers(g);
   drawRuler(g);
   drawSelection(g);
@@ -1376,6 +1500,7 @@ function drawVector(g, id) {
   else if (id === 'wind') drawWind(g);
   else if (id === 'frontiers') drawFrontiers(g);
   else if (id === 'waypoints') drawWaypoints(g);
+  else if (id === 'villages') drawVillages(g);
   else if (LAYER[id] && LAYER[id].reg && LAYER[id].reg.features) drawFeatures(g, LAYER[id]);
 }
 
@@ -2180,6 +2305,7 @@ function buildLegends() {
   if (LAYER.contours.on) h += `<div class="legend"><div class="lt">Contours</div><div class="hint">every ${contourInterval()} m, bold every ${contourInterval() * 5} m</div></div>`;
   if (shownIn(LAYER.frontiers, 'map')) h += frontierLegendHtml();
   if (LAYER.biomes.on) h += biomeLegendHtml();
+  if (vil.planned && shownIn(LAYER.villages, 'map')) h += vilLegendHtml();
   }
   updateWxChip();
   $('legends').innerHTML = h;
@@ -2520,6 +2646,8 @@ function layerOn(l) { if (!l.on) { l.on = true; const cb = $('ly-' + l.id); if (
 /** The drawing options changed: the server's pictures and its legends follow. */
 function optionsChanged() { legendDirty = true; world.texKey = ''; draw(); schedule(); drawWorld(); saveLayers(); loadRegistry().then(() => { legendDirty = true; draw(); drawWorld(); }); }
 function layerSub(l) {
+  if (l.id === 'streams') return rivLayerSub();
+  if (l.id === 'villages') return vilLayerSub();
   const fs = typeof featureSub === 'function' ? featureSub(l) : null;
   if (fs) return fs;
   const sub = document.createElement('div');
@@ -2911,7 +3039,7 @@ async function whoami() {
     const d = await (await fetch('/api/whoami', { headers: h })).json();
     state.me = d.player; state.canTeleport = !!d.can_teleport; state.tpReason = d.reason || '';
   } catch (_) { state.canTeleport = false; state.tpReason = 'Explorer not reachable'; }
-  renderWaypoints(); if (state.search) renderSearchResults();
+  renderWaypoints(); if (state.search) renderSearchResults(); if (riv.can !== state.canTeleport) { riv.can = state.canTeleport; rivRender(); rivPlanetRender(); }
 }
 
 // ── Export: JourneyMap (zip of waypoint files) and Xaero's Minimap (text) ──
@@ -3034,6 +3162,7 @@ async function afterSeed(seed) {
   world.grid = null; world.ltex = {}; world.tex = null; world.texKey = ''; world.seaMask = null; world.rasterKey = ''; buildWorldPanel();
   stiles.clear(); windNow.key = ''; pointInfo.key = '';
   await loadRegistry(); buildLayerPanel(); rulerLoad(); rulerCard(); refreshWeather(false);
+  rivReset(); riv.spots.clear(); riv.planet = null; riv.sel = null; riv.course = null; rivClear(true); rivForm(); vilReset(); vil.size = 0; $('btn-vil-clear').onclick(); vilForm();
   if (typeof loadFeatures === 'function') loadFeatures(true);
   draw(); schedule();
   status(`Seed set to ${seed}`);
@@ -3573,6 +3702,7 @@ function renderWorld() {
     if (shownIn(LAYER.wind_now)) drawWindNowWorld(g);
     if (shownIn(LAYER.timezones)) drawZoneLabels(g);
     flushLabels(g);
+    drawFound(g);
     drawWorldOverlay(g); drawRuler(g); drawSelection(g);
     if (ruler.active) drawProfile();
   }
@@ -3854,7 +3984,7 @@ function wantServer(sk, L, ti, tj, ids, prio, wanted) {
   const k = sk + ':' + L + ':' + ti + ':' + tj;
   let rec = stiles.get(k);
   if (!rec) { rec = { kind: 's', sk, L, ti, tj, lay: {}, loading: false, errAt: 0, used: tick }; stiles.set(k, rec); }
-  rec.used = tick;
+  rec.used = rec.wantedAt = tick;
   if (rec.loading || (rec.errAt && performance.now() - rec.errAt < 15000)) return;
   const missing = ids.filter(id => { const h = rec.lay[id]; return !h || h.ver !== layerVer(LAYER[id]); });
   if (missing.length) { rec.want = missing; wanted.push([prio, rec]); }
@@ -3877,15 +4007,16 @@ async function fetchServer(rec) {
   const wk = state.worldKey;
   try {
     const url = `/api/layer_tile?layers=${ids.join(',')}&kind=${rec.sk}&L=${rec.L}&ti=${rec.ti}&tj=${rec.tj}&${optsQuery()}${wxClockParam()}&w=${encodeURIComponent(wk)}`;
-    const r = await fetch(url);
+    flying.add(rec);
+    const r = await fetchFlight(url, rec);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const bm = await unpackLayers(await r.arrayBuffer(), ids);
     if (wk !== state.worldKey) return;
     ids.forEach((id, k) => { if (bm[id]) { const old = rec.lay[id]; if (old && old.bmp && old.bmp.close) old.bmp.close(); rec.lay[id] = { bmp: bm[id], ver: vers[k] }; } });
     rec.errAt = 0;
     draw();
-  } catch (e) { rec.errAt = performance.now(); }
-  finally { rec.loading = false; inflightServer--; schedule(); }
+  } catch (e) { if (!rec.flight.gone) rec.errAt = performance.now(); }
+  finally { flying.delete(rec); rec.loading = false; inflightServer--; schedule(); }
 }
 function pruneServer() {
   if (stiles.size <= 260) return;
@@ -4033,8 +4164,10 @@ function requestPoint(q, key) {
   pointInfo.pending = key;
   clearTimeout(pointInfo.timer);
   pointInfo.timer = setTimeout(async () => {
+    if (pointInfo.flight) letGo([pointInfo]);   // the pointer has moved on: only one place is asked for at a time
     try {
-      const d = await (await fetch('/api/point?' + q + wxClockParam())).json();
+      const ask = fetchFlight('/api/point?' + q + wxClockParam(), pointInfo), mine = pointInfo.flight;
+      const d = await (await ask).json().finally(() => { if (pointInfo.flight === mine) pointInfo.flight = null; });
       if (pointInfo.pending !== key) return;
       pointInfo.key = key; pointInfo.data = d;
       if (state.view === 'map') updateInfo(); else updateWorldInfo();
@@ -4055,7 +4188,7 @@ function pointRows(key) {
     if (t.age_myr != null) rows.push(['Crust age', `${t.age_myr} Myr`]);
     if (t.boundary) rows.push(['Boundary', `${t.boundary}${t.rate_mm_yr != null ? ' (' + t.rate_mm_yr + ' mm/yr)' : ''}`]);
   }
-  if (d.extra) for (const [k, v] of d.extra) { const [lid, lab] = k.split(':'); if (on(lid) && !lab.startsWith('_')) rows.push([escapeHtml(lab), escapeHtml(String(v))]); }
+  if (d.extra) for (const [k, v] of d.extra) { const [lid, lab] = k.split(':'); if (on(lid) && !lab.startsWith('_') && !(lab === 'River (estimate)' && riv.here)) rows.push([escapeHtml(lab), escapeHtml(String(v))]); }
   if (on('temp_now') && w.t2 != null) rows.push(['Temp. now', `${w.t2} °C`]);
   if (on('wind_now') && w.wind != null) rows.push(['Wind now', `${w.wind} m/s from ${w.wind_from}`]);
   if ((on('clouds') || on('satellite')) && w.cloud_low != null) rows.push(['Clouds L/M/H', `${w.cloud_low}/${w.cloud_mid}/${w.cloud_high}% ${w.cloud_type}`]);
@@ -4253,6 +4386,8 @@ function exportVectors() {
   if (LAYER.waypoints.on) v.waypoints = state.waypoints.map(w => ({ name: w.name, x: w.x, z: w.z, color: w.color }));
   if (LAYER.players.on) { const sc = state.playerScale || state.scale; v.players = state.players.filter(p => p.dimension === 'minecraft:overworld').map(p => ({ name: p.name, x: p.x * state.scale / sc, z: p.z * state.scale / sc })); }
   v.features = LAYERS.filter(l => l.reg && l.reg.features && shownIn(l)).map(l => l.id);
+  if (riv.min !== 'auto') v.river_min = +riv.min;
+  if (shownIn(LAYER.villages, 'map')) { v.features.push('villages'); if (vil.min !== 'auto') v.village_min = +vil.min; }
   if (typeof ruler !== 'undefined' && LAYER.ruler && LAYER.ruler.on && ruler.pts.length > 1) {
     const m = rulerMeasure();
     v.ruler = { closed: ruler.closed, points: rulerDense().map(p => [p.x, p.z]), corners: ruler.pts.map(p => [p.x, p.z]),
@@ -4294,7 +4429,7 @@ async function pollExport() {
   try {
     const d = await (await fetch('/api/export/status?job=' + ex.job)).json();
     $('ex-prog').firstElementChild.style.width = Math.round(100 * (d.progress || 0)) + '%';
-    $('ex-status').textContent = `${d.message} · ${d.elapsed_s} s` + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '');
+    $('ex-status').textContent = `${d.message} · ${d.elapsed_s} s` + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '') + (d.lacks ? ' · ' + d.lacks : '');
     if (d.state === 'done' || d.state === 'failed' || d.state === 'cancelled') {
       clearInterval(ex.timer);
       $('ex-cancel').textContent = 'Close'; $('ex-start').disabled = false;
@@ -4777,7 +4912,7 @@ function prepFeatures(d) {
   const nat = (lat, lon) => [lon / 360 * P.period / state.scale, -lat / 90 * P.pole / state.scale];   // native j, i
   d.byId = {};
   for (const k of ['landmasses', 'summits', 'basins', 'watersheds', 'rivers', 'volcanoes', 'ranges', 'lakes', 'gulfs']) for (const o of d[k] || []) { o.kind = o.kind || k; o.group = k; d.byId[o.id] = o; }
-  d.streamGeo = (d.streams || []).map(a => {
+  d.streamGeo = (d.streams || []).map((a, n) => {
     const order = a[0], geo = [], nj = [], ni = [];
     let j0 = 0, i0 = Infinity, j1 = -Infinity, i1 = -Infinity;
     for (let k = 1; k + 1 < a.length; k += 2) {
@@ -4787,7 +4922,8 @@ function prepFeatures(d) {
       nj.push(j); ni.push(i);
     }
     j0 = Math.min(...nj); j1 = Math.max(...nj); i0 = Math.min(...ni); i1 = Math.max(...ni);
-    return { order, geo, nj, ni, box: [j0, i0, j1, i1] };
+    const q = d.stream_q && d.stream_q[n];
+    return { order, geo, nj, ni, q, qMax: q ? Math.max(...q) : 0, box: [j0, i0, j1, i1] };
   });
   for (const r of d.rivers || []) r.geo = r.path.map(([la, lo]) => [lo, la]);
   d.continentSummits = new Set((d.continent_summits || []).map(x => x[0]));
@@ -4916,11 +5052,21 @@ function boxesHit(b, placed) {
   for (const q of placed) if (b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) return true;
   return false;
 }
+/** The panels that lie on the map, as boxes: a name there could not be read. Of the one that follows the pointer only its head, or names would jump about. */
+function panelBoxes() {
+  const m = $('map-wrap').getBoundingClientRect(), out = [];
+  for (const el of document.querySelectorAll('#map-wrap > .glass:not(.pop), #map-wrap > .statusbar, .topbar > .glass, .margin > .glass')) {
+    const r = el.getBoundingClientRect();
+    if (r.width) out.push([r.left - m.left, r.top - m.top, r.right - m.left, el.id === 'info' ? Math.min(r.bottom, r.top + 48) - m.top : r.bottom - m.top]);
+  }
+  return out;
+}
 /** Draws the queued names (and their symbols) of every feature layer, most important first. */
 function flushLabels(g) {
   if (!labelQ.length) return;
   const q = labelQ.sort((a, b) => b.prio - a.prio);
   labelQ = [];
+  if (!featPlaced.panels) { featPlaced.panels = true; featPlaced.push(...panelBoxes()); }
   const placed = featPlaced, cellW = 240, cellH = 170, cells = new Map(), cap = Math.max(1, Math.round(1 + 4 * feat.density));
   g.save();
   g.lineJoin = 'round'; g.textBaseline = 'middle'; g.textAlign = 'left';
@@ -4948,15 +5094,29 @@ function flushLabels(g) {
       continue;
     }
     const symW = c.sym ? c.symR * 2 + 4 : 0;
-    let x0 = c.anchor === 'c' ? c.x - tw / 2 : c.x + symW / 2 + 2;
-    const y = c.y;
+    let x0 = c.anchor === 'c' ? c.x - tw / 2 : c.x + symW / 2 + 2, y = c.y;
+    const key = Math.floor(c.x / cellW) + ':' + Math.floor(c.y / cellH), full = (cells.get(key) || 0) >= cap && c.prio < 900;
+    // the ground a name takes up, its sign included
+    const room = (u, v) => [Math.min(u, c.x - symW / 2) - 3, v - c.size * 0.7 - 1, u + tw + 3, v + c.size * 0.7 + (c.sub ? c.size : 0) + 1];
+    const both = b => [b[0], Math.min(b[1], c.y - c.symR), Math.max(b[2], c.x + symW / 2), Math.max(b[3], c.y + c.symR)];
+    if (c.signs && !full) {   // to the right of its sign, or to the side where it covers no other: left, above, below, then between them
+      const h = c.size * 0.5, up = c.symR + c.size * 0.7 + 2, lx = c.x - symW / 2 - 2 - tw;
+      let best = null;
+      for (const [u, v] of [[x0, y], [lx, y], [c.x - tw / 2, y - up], [c.x - tw / 2, y + up], [x0, y - 0.6 * up], [x0, y + 0.6 * up], [lx, y - 0.6 * up], [lx, y + 0.6 * up]]) {
+        if (u < 2 || u + tw > W - 2 || v < 8 || v > H - 8 || boxesHit(both(room(u, v)), placed)) continue;
+        let over = 0;
+        for (const [q, X, Y, r] of c.signs) if (q !== c.of && X + r > u && X - r < u + tw && Y + r > v - h && Y - r < v + h) over = Math.max(over, q.buildings);
+        if (!best || over < best[2]) best = [u, v, over];
+        if (!over) break;
+      }
+      if (!best || best[2] > c.of.buildings && c.prio < 900) continue;   // (a name is not worth the sign of a larger place)
+      x0 = best[0]; y = best[1];
+    }
     // keep names inside the window: a centred name slides in (its place stays under it), others give way
     if (c.anchor === 'c' && tw < W - 12) x0 = clamp(x0, 6, W - tw - 6);
     if (x0 < 2 || x0 + tw > W - 2 || y < 8 || y > H - 8) { if (c.symAlways) c.sym(g); continue; }
-    const box = [Math.min(x0, c.x - symW / 2) - 3, y - c.size * 0.7 - 1, x0 + tw + 3, y + c.size * 0.7 + (c.sub ? c.size : 0) + 1];
-    if (boxesHit(box, placed)) { if (c.symAlways) c.sym(g); continue; }
-    const key = Math.floor(c.x / cellW) + ':' + Math.floor(c.y / cellH);
-    if ((cells.get(key) || 0) >= cap && c.prio < 900) { if (c.symAlways) c.sym(g); continue; }
+    const box = c.signs ? both(room(x0, y)) : room(x0, y);
+    if (full || boxesHit(box, placed)) { if (c.symAlways) c.sym(g); continue; }
     cells.set(key, (cells.get(key) || 0) + 1);
     if (c.sym) c.sym(g);
     g.font = labelFont(c);
@@ -5016,32 +5176,16 @@ const LBL = {
   range: { fill: '#f2dfbd', halo: 'rgba(32,20,8,0.78)' },
 };
 function drawFeatures(g, layer) {
-  const d = feat.data;
-  if (!state.planet) return;
-  if (!d) { loadFeatures(false); return; }
+  const d = feat.data, rivers = layer.id === 'streams';   // the rivers are the world's own: they need no planet map
+  if (!state.planet && !rivers) return;
+  if (!d && state.planet) loadFeatures(false);
+  if (!d && !rivers) return;
   const mode = featMode(layer), names = mode !== 'outline', km = kmPerPx(), thr = nameThreshold();
   g.save();
   switch (layer.id) {
     case 'streams': {
-      if (mode !== 'labels') {
-        // thin lines, wider with the order; the small ones only when zoomed in
-        const minOrder = km > 15 ? 4 : km > 6 ? 3 : km > 2.5 ? 2 : 1;
-        const zf = clamp(1.4 / Math.sqrt(Math.max(0.3, km)), 0.6, 1.6);
-        g.lineCap = 'round'; g.lineJoin = 'round';
-        for (const s of d.streamGeo) {
-          if (s.order < minOrder) continue;
-          g.beginPath();
-          if (state.view === 'map') {
-            for (const off of wrapOffsets()) {
-              const b = s.box;
-              if (sx(b[2] + off) < 0 || sx(b[0] + off) > W || sy(b[3]) < 0 || sy(b[1]) > H) continue;
-              for (let k = 0; k < s.nj.length; k++) { const X = sx(s.nj[k] + off), Y = sy(s.ni[k]); if (k) g.lineTo(X, Y); else g.moveTo(X, Y); }
-            }
-          } else geoLine(g, s.geo);
-          g.strokeStyle = `rgba(52,128,214,${0.55 + 0.08 * s.order})`; g.lineWidth = (0.45 + 0.4 * (s.order - minOrder)) * zf; g.stroke();
-        }
-      }
-      if (names) for (const lk of d.lakes || []) {
+      drawStreams(g, mode);
+      if (names) for (const lk of (d && d.lakes) || []) {
         const size = Math.sqrt(lk.area_km2) / km;
         if (size < thr * 0.35) continue;
         for (const [X, Y] of fScreens(lk.at.lat, lk.at.lon))
@@ -5049,12 +5193,7 @@ function drawFeatures(g, layer) {
             sym: gg => { gg.beginPath(); gg.ellipse(X, Y, 5, 3.2, 0, 0, TAU); gg.fillStyle = '#4f9ae8'; gg.fill(); gg.lineWidth = 1.1; gg.strokeStyle = 'rgba(255,255,255,0.9)'; gg.stroke(); },
             ...LBL.river });
       }
-      if (names && mode !== 'outline') (d.rivers || []).forEach((r, k) => {
-        if (r.length_km / km < thr * 2.2) return;
-        const path = screenPath(r.path);
-        if (path.length < 2) return;
-        addLabel({ o: r, text: r.name, path, size: 11, italic: true, spacing: 0.6, prio: 700 - k, ...LBL.river });
-      });
+      if (names) labelStreams();
       break;
     }
     case 'landmasses': {
@@ -5153,11 +5292,13 @@ renderWorld = function () { feat.hits = []; featPlaced = []; labelQ = []; return
 
 /** A click on a name or marker opens that feature's card (and its rename field). Area clicks look the place up. */
 function featureClick(X, Y) {
-  if (!feat.data) return false;
+  if (rivClick(X, Y) || vilClick(X, Y)) return true;
+  if (!feat.data && !feat.hits.length) return false;
   for (let k = feat.hits.length - 1; k >= 0; k--) {
     const h = feat.hits[k];
-    if (X >= h.box[0] - 3 && X <= h.box[2] + 3 && Y >= h.box[1] - 3 && Y <= h.box[3] + 3) { openFeatCard(h.o, true); return true; }
+    if (X >= h.box[0] - 3 && X <= h.box[2] + 3 && Y >= h.box[1] - 3 && Y <= h.box[3] + 3) { if (h.o.group === 'worldriver') openRiverCard(h.o); else if (h.o.group === 'settlement') vilOpen(h.o); else if (h.o.group === 'settlement-house') vilHouse(h.o.p, h.o.n); else openFeatCard(h.o, true); return true; }
   }
+  if (!feat.data) return false;
   for (const id of ['landmasses', 'summits', 'ocean_basins', 'watersheds', 'hazards']) {
     if (!featureLayerOn(id)) continue;
     const list = id === 'landmasses' ? feat.data.landmasses.map(l => [l, l.peak]) : id === 'summits' ? feat.data.summits.map(s => [s, s.at])
@@ -5182,6 +5323,20 @@ function featureClick(X, Y) {
 // ── The card: statistics, rename, go there ──
 function openFeatCard(o, rename) { feat.card = o.id; feat.renaming = !!rename && !!feat.data.can_rename; featCardRefresh(); }
 function closeFeatCard() { feat.card = null; $('feat-card').style.display = 'none'; }
+/** The card of one of the game's own rivers (a name of the layer "Rivers by size"). */
+function openRiverCard(o) {
+  feat.card = null;
+  const el = $('feat-card'), kv = (a, b) => `<div class="fc-kv"><span>${a}</span><span>${b}</span></div>`;
+  const mid = o.points.reduce((a, b) => b[2] > a[2] ? b : a);
+  el.innerHTML = `<div class="fc-kind">River</div><div class="fc-name">${escapeHtml(o.name)}</div>` +
+    kv('Width here', `${fmtM(o.w)} · ${rivBlocks(o.w).toLocaleString('en-US')} blocks`) + kv('Depth', `about ${o.d} m`) + kv('Water', `${rivQ(o.q)} m³/s`) +
+    kv('Length', `${o.whole ? '' : 'at least '}${o.km.toLocaleString('en-US')} km`) + kv('Strahler order', o.order) +
+    '<div class="hint">At its widest in the area shown. The order counts how often branches of equal rank have joined: it says how branched a river is, not how wide.</div>' +
+    '<div class="row rc-btns"><button id="fc-go">Go to the widest part here</button><button id="fc-close">Close</button></div>';
+  el.style.display = 'block';
+  $('fc-close').onclick = closeFeatCard;
+  $('fc-go').onclick = () => rivCentre({ x: mid[0], z: mid[1], w: mid[2] }, true);
+}
 function featKindName(o) {
   return { landmasses: o.kind === 'continent' ? 'Continent' : 'Island', summits: 'Summit', basins: 'Ocean basin', watersheds: o.endorheic ? 'Endorheic basin' : 'Watershed', rivers: 'River', volcanoes: o.kind === 'arc' ? 'Arc volcano' : 'Rift volcano',
     ranges: 'Mountain range', lakes: o.closed ? 'Closed lake' : 'Lake', gulfs: o.kind === 'sea' ? 'Sea' : o.kind === 'gulf' ? 'Gulf' : 'Bay' }[o.group] || 'Feature';
@@ -5228,7 +5383,8 @@ function featCardRefresh() {
       break;
     case 'rivers':
       h += kv('Length (main stem)', `${o.length_km.toLocaleString('en-US')} km`) + kv('Discharge at the mouth', `${o.discharge_m3s.toLocaleString('en-US')} m³/s`) +
-        kv('Strahler order', o.order) + kv(o.endorheic ? 'Ends in' : 'Mouth', placeText(o.mouth)) + kv('Source', `${fmtElev(o.source.elev)}`);
+        kv('Strahler order', o.order) + kv(o.endorheic ? 'Ends in' : 'Mouth', placeText(o.mouth)) + kv('Source', `${fmtElev(o.source.elev)}`) +
+        '<div class="hint">Estimated on the planet\'s coarse map. "Find rivers" (Places) looks up the rivers of the game itself, with their true width.</div>';
       break;
     case 'ranges':
       h += kv('Area', fmtKm2(o.area_km2)) + kv('Length × width', `${o.length_km.toLocaleString('en-US')} × ${o.width_km.toLocaleString('en-US')} km`) +
@@ -5302,15 +5458,1271 @@ function featureSub(l) {
   return sub;
 }
 
+// =====================================================================================================================
+// Rivers: the "Find rivers" search and the "Rivers by size" layer. Both show the game's own drainage network, which the
+// server works out area by area (/api/rivers/..., ExplorerRivers): what is listed is there, and as wide as it says.
+// =====================================================================================================================
+const RIV_B = 32, RIV_PX = RIV_B * CELL;                     // cells and native pixels per side of a block of the network
+const RIV_DI = [-1, -1, -1, 0, 0, 1, 1, 1], RIV_DJ = [-1, 0, 1, -1, 1, -1, 0, 1];
+const RIV_EVEN = 3;                                          // how often a river's drawn course is evened out
+const RIV_SIZES = [[0, 'Any size'], [50, 'Medium'], [100, 'Large'], [200, 'Very large'], [400, 'Huge'], [1000, 'Giant']];
+const RIV_KM = [50, 100, 250, 500, 1000, 2500, 5000];
+const riv = {
+  search: null, id: null, timer: null, sort: 'big', sel: null, course: null, spots: new Map(), hits: [], busy: false,
+  planet: null, src: 'search', map: null, world: null, named: [], pending: 0, min: 'auto', lastAsk: 0, asking: false, key: '',
+};
+try { const m = localStorage.getItem('tdx-riv-min'); if (m) riv.min = m; } catch (_) {}
+
+/** Width in metres of a river of discharge q (m3/s), as the world carves it (HydroNetwork.width). */
+function rivWidth(q) { const w = 8 * Math.sqrt(q); return q > 100 ? w * Math.pow(q / 100, 0.15) : w; }
+/** The discharge of a river w metres wide. */
+function rivFlow(w) { return w <= 80 ? (w / 8) ** 2 : 100 * Math.pow(w / 80, 1 / 0.65); }
+function fmtM(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m'; }
+function rivBlocks(m) { return Math.max(1, Math.round(m * state.scale / state.res)); }
+function rivQ(q) { return q >= 10 ? Math.round(q).toLocaleString('en-US') : String(q); }
+function rivOff() { const r = LAYER.streams && LAYER.streams.reg; return r && r.unavailable ? r.unavailable.map : null; }
+
+// ── The section ──
+function rivForm() {
+  const size = $('riv-size'), rad = $('riv-radius'), s0 = size.value || '200', r0 = rad.value || '250';
+  size.innerHTML = RIV_SIZES.map(([w, n]) => `<option value="${w}">${n}${w ? `: over ${fmtM(w)} (${rivBlocks(w).toLocaleString('en-US')} blocks)` : ''}</option>`).join('');
+  rad.innerHTML = RIV_KM.map(k => `<option value="${k}">${k.toLocaleString('en-US')} km</option>`).join('');
+  size.value = s0; rad.value = r0;
+  const off = rivOff();
+  $('riv-off').style.display = off ? '' : 'none'; $('riv-off').textContent = off || '';
+  $('riv-form').style.display = off ? 'none' : ''; $('riv-status').style.display = off ? 'none' : '';
+  rivPlanetRender();
+}
+async function rivStart() {
+  let x = state.cx * state.scale, z = state.cz * state.scale;
+  if (state.view !== 'map') [x, z] = geoToBlock(world.lon0, world.lat0);
+  const from = $('riv-origin').value, me = myPlayer();
+  if (from === 'player' && me) { x = me.x; z = me.z; }
+  riv.from = from === 'player' && me ? 'your player' : 'the map centre';
+  rivClear(false);
+  await rivAsk(`x=${Math.round(x)}&z=${Math.round(z)}&km=${$('riv-radius').value}&w=${$('riv-size').value}`);
+}
+async function rivAsk(q) {
+  try { rivTake(await apiPost('/api/rivers/search?' + q, {})); }
+  catch (e) { $('riv-status').textContent = 'The search did not start: ' + e.message; }
+}
+function rivTake(d) {
+  riv.id = d.id; riv.search = d;
+  clearTimeout(riv.timer);
+  if (d.state === 'running' || d.state === 'stopping') riv.timer = setTimeout(rivPoll, 700);
+  rivRender(); draw(); drawWorld();
+  // a planet has a map that says at once what to expect; the server makes it on the first question
+  if (state.planet && riv.guessed !== d.id) {
+    riv.guessed = d.id;
+    fetch('/api/rivers/estimate?id=' + encodeURIComponent(d.id)).then(r => r.ok ? r.json() : null).then(e => { if (e && riv.id === e.id) { riv.search.maybe = e.maybe; rivRender(); draw(); drawWorld(); } }).catch(() => {});
+  }
+}
+async function rivPoll() {
+  const id = riv.id;
+  try {
+    const r = await fetch('/api/rivers/state?id=' + encodeURIComponent(id));
+    const d = await r.json();
+    if (riv.id !== id) return;
+    if (!r.ok) throw new Error(d.error);
+    rivTake(d);
+    if (riv.src === 'search' && riv.sel && !(riv.course && riv.course.whole)) rivCourse(riv.sel);
+  } catch (e) {
+    if (riv.id !== id) return;
+    if (riv.search) riv.search.state = 'stopped';
+    $('riv-status').textContent = 'The search ended: ' + (e.message || 'the explorer does not answer') + '.';
+    rivButtons();
+  }
+}
+async function rivStop() {
+  if (!riv.id) return;
+  try { rivTake(await apiPost('/api/rivers/stop?id=' + riv.id, {})); } catch (_) {}
+}
+function rivClear(stop) {
+  clearTimeout(riv.timer);
+  if (stop && riv.id && riv.search && riv.search.state === 'running') apiPost('/api/rivers/stop?id=' + riv.id, {}).catch(() => {});
+  riv.id = null; riv.search = null;
+  if (riv.src === 'search') { riv.sel = null; riv.course = null; }
+  $('riv-status').textContent = 'Finds the rivers the world really has, with their true width.';
+  rivRender(); draw(); drawWorld();
+}
+/** The next distance of the list after km. */
+function rivFurther(km) { return RIV_KM.find(k => k > km * 1.01) || Math.min(20000, km * 2); }
+function rivButtons() {
+  const s = riv.search, stopping = !!s && s.state === 'stopping', run = stopping || !!s && s.state === 'running';
+  $('btn-riv').textContent = stopping ? 'Stopping…' : run ? 'Stop' : 'Find rivers';
+  $('btn-riv').disabled = stopping;
+  $('btn-riv-clear').disabled = !s;
+  const m = $('btn-riv-more');
+  m.disabled = !s || run;
+  m.textContent = s && !run && s.areas_done < s.areas ? 'Go on' : s ? `Search ${rivFurther(s.radius_km).toLocaleString('en-US')} km` : 'Search further';
+  $('riv-sortrow').style.display = s && s.rivers && s.rivers.length ? '' : 'none';
+  $('riv-bar').style.display = run ? '' : 'none';
+  if (run) {
+    const pct = s.areas ? Math.round(100 * s.areas_done / s.areas) : 0;
+    $('riv-bar').firstElementChild.style.width = pct + '%'; $('riv-bar').setAttribute('aria-valuenow', pct);
+  }
+}
+function rivList() {
+  const l = ((riv.search && riv.search.rivers) || []).slice();
+  return riv.sort === 'near' ? l.sort((a, b) => a.near.away - b.near.away).slice(0, 40) : l.sort((a, b) => b.wide.q - a.wide.q).slice(0, 60);
+}
+/** What the planet's map expects where the search has not been yet. */
+function rivMaybes() {
+  const l = ((riv.search && riv.search.maybe) || []).slice(), near = riv.sort === 'near';
+  return l.sort((a, b) => near ? a.near.away - b.near.away : b.wide.q - a.wide.q).slice(0, 20);
+}
+function rivGuessShow(r) {
+  rivCentre(riv.sort === 'near' ? r.near : r.wide, false);
+  toast('Only an estimate: the real river can run elsewhere or be smaller. The search will tell.');
+}
+function rivEndText(r) {
+  const km = r.km.toLocaleString('en-US');
+  if (!r.whole) return `at least ${km} km long`;
+  return r.end === 'sea' ? `runs ${km} km to the sea` : r.end === 'river' ? `runs ${km} km` + (r.joins ? `, then joins the ${r.joins}` : ' into a larger river') : `runs ${km} km and dries up inland`;
+}
+/**
+ * Fills a list only when it says something new, and not between the press and the release of a button in it: a search
+ * reports several times a second, and a button replaced under the pointer loses its click.
+ * 2: filled anew, 1: it says this already, 0: held, so it still shows what it did.
+ */
+function rivPut(el, html) {
+  if (!el.dataset.put) {
+    el.dataset.put = '1';
+    el.addEventListener('pointerdown', () => { riv.held = performance.now(); });
+  }
+  if (el.shows === html) return 1;
+  if (riv.held && performance.now() - riv.held < 1500) return 0;
+  el.innerHTML = el.shows = html;
+  return 2;
+}
+for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { if (riv.held) setTimeout(() => { riv.held = 0; rivRender(); rivPlanetRender(); }, 60); });
+/** How long the areas left will take at least: the land they still need, at the time it took on this computer so far. Rivers from far away take longer. */
+function rivLeft(s) {
+  const m = s.left_s / 60;
+  return !(m >= 1) ? '' : ` At least ${m < 90 ? `${Math.max(2, Math.round(m))} more minutes` : `${Math.round(m / 60)} more hours`} at the speed so far.`;
+}
+function rivRender() {
+  const s = riv.search, el = $('riv-results');
+  rivButtons();
+  if (!s) { rivPut(el, ''); rivPut($('riv-maybe'), ''); $('riv-badge').textContent = $('riv-work').textContent = ''; return; }
+  const run = s.state === 'running' || s.state === 'stopping', n = s.found || 0;
+  $('riv-badge').textContent = n ? String(n) : '';
+  const size = s.min_w ? `wider than ${fmtM(s.min_w)}` : 'of any size';
+  let t = `${n || 'No'} river${n === 1 ? '' : 's'} ${size} within ${Math.round(s.radius_km).toLocaleString('en-US')} km of ${riv.from || 'the start'}`;
+  let work = '';
+  if (run) {
+    work = (s.areas_done < s.areas ? `Nearest areas first: ${s.areas_done} of ${s.areas} done.${rivLeft(s)}` : `Following the largest rivers to their ends: ${s.following} to go.`) +
+      (s.waiting ? ` New land has to be worked out: ${s.waiting} piece${s.waiting === 1 ? '' : 's'} to go for the next step${s.areas_done ? '' : ' (the first takes longest)'}. It is kept for next time.` : '') +
+      (s.queue_s >= 4 ? ' Waiting for its turn: terrain for the map in view and for the game is made first.' : '') +
+      (!state.planet && !n && s.waiting ? ' An endless world has no overview map to estimate from, so the first result takes longer than the next ones.' : '');
+    t = `Searching. ${t} so far`;
+  }
+  else if (s.state === 'stopped') t = `Stopped after ${s.areas_done} of ${s.areas} areas. ${t} so far`;
+  else if (s.state === 'failed') t = `The search ended early: ${s.error || 'unknown reason'}. ${t} so far`;
+  else if (!n) t += '. Try a smaller size or search further';
+  if ($('riv-status').textContent !== t + '.') $('riv-status').textContent = t + '.';   // read aloud: only when it says something new
+  $('riv-work').textContent = work;
+  const list = rivList(), ox = s.x, oz = s.z, keep = el.scrollTop, focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+  const put = rivPut(el, list.map((r, k) => {
+    const p = riv.sort === 'near' ? r.near : r.wide;
+    const far = Math.abs(r.near.x - r.wide.x) + Math.abs(r.near.z - r.wide.z) > 12000 * state.scale / state.res;
+    return rivRow(r, k, p, `${fmtKm(p.away)} ${rivDir(ox, oz, p)} · ${rivEndText(r)}`, 'search', far);
+  }).join(''));
+  if (put === 2) el.scrollTop = keep;
+  if (put) el.querySelectorAll('button.rh').forEach(b => b.onclick = () => rivToggle(list[+b.dataset.k], riv.sort === 'near' ? 'near' : 'wide', 'search'));
+  if (put && riv.src === 'search') rivWire(el, list.find(r => r.key === riv.sel));
+  if (put === 2 && focus) { const f = el.querySelector(`[data-f="${focus}"]`); if (f) f.focus(); }
+  const me = $('riv-maybe'), guess = rivMaybes(), was = me.querySelector('.riv-list'), top = was ? was.scrollTop : 0, at = document.activeElement && me.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+  const putMe = rivPut(me, guess.length ? `<div class="riv-ph">Expected, not checked yet</div><div class="hint">Estimated on the planet's coarse map. ${run ? 'Each one goes when the search has been there, and the real rivers are listed above.' : 'The search has not been there.'}</div>` +
+    `<div class="results riv-list" role="list" aria-label="Rivers expected, not checked yet">${guess.map((r, k) => { const p = riv.sort === 'near' ? r.near : r.wide; return rivRow(r, k, p, `${fmtKm(p.away)} ${rivDir(ox, oz, p)} · estimate`, 'guess', false); }).join('')}</div>` : '');
+  if (putMe) me.querySelectorAll('button.rh').forEach(b => b.onclick = () => rivGuessShow(guess[+b.dataset.k]));
+  if (putMe === 2 && guess.length) me.querySelector('.riv-list').scrollTop = top;
+  if (putMe === 2 && at) { const f = me.querySelector(`[data-f="${at}"]`); if (f) f.focus(); }
+}
+function rivRow(r, k, p, text, src, far) {
+  const on = riv.src === src && r.key != null && r.key === riv.sel;
+  return `<div class="riv${on ? ' sel' : ''}" role="listitem"><button class="rh" data-k="${k}" data-f="h${r.key || r.id}" aria-expanded="${on}" title="${src === 'guess' ? 'Show where it is expected' : r.sure === false ? 'Look this river up in the game' : 'Show its whole course on the map'}"><span class="no${r.sure === false ? ' maybe' : ''}">${r.sure === false ? '?' : k + 1}</span>` +
+    `<span><span class="nm">${escapeHtml(r.name || 'A river')}</span><span class="rd${r.sure === false ? ' est' : ''}" style="display:block">${escapeHtml(text)}</span></span>` +
+    `<span class="rw">${r.sure === false ? 'about ' : ''}${fmtM(p.w)}${r.sure === false ? '' : ' wide'}<small>${rivBlocks(p.w).toLocaleString('en-US')} blocks</small></span></button>${on ? rivMore(r, p, far) : ''}</div>`;
+}
+function rivToggle(r, which, src) {
+  if (riv.src === src && riv.sel === r.key) { riv.sel = null; riv.course = null; rivRender(); rivPlanetRender(); draw(); drawWorld(); }
+  else rivShow(r, which, src);
+}
+/** Direction from the start to a place, the short way round a planet. */
+function rivDir(ox, oz, p) {
+  let x = p.x;
+  if (state.planet) x += Math.round((ox - x) / state.planet.period) * state.planet.period;
+  return bearing(ox, oz, x, p.z);
+}
+function rivMore(r, p, far) {
+  const s = riv.spots.get(riv.at);
+  let h = `<div class="more"><div class="rd">About ${p.d} m deep, ${rivQ(p.q)} m³ of water a second${r.order ? ` · Strahler order ${r.order}` : ''}</div>`;
+  if (!s) h += '<div class="rd">Looking for the exact place in the world…</div>';
+  else if (!s.ok) h += `<div class="rd est">${escapeHtml(s.reason || 'The exact place could not be found.')}</div>`;
+  else {
+    h += `<div class="rd">${s.checked ? `Checked: ${fmtM(s.water_w)} of water across (${rivBlocks(s.water_w).toLocaleString('en-US')} blocks), at height y ${s.y}` : '<span class="est">The ground is not under water at the middle here; look along the river.</span>'}</div>`;
+    if (s.bank_x != null) h += `<div class="coord-tp" data-a="copy" data-f="copy" tabindex="0" role="button" title="Click to copy">/tp ${s.bank_x} ${s.bank_y} ${s.bank_z}</div>`;
+  }
+  h += '<div class="row">' + (far ? `<button class="small" data-a="wide" data-f="wide">Widest part</button><button class="small" data-a="near" data-f="near">Nearest part</button>` : '') +
+    (state.view !== 'map' ? '<button class="small" data-a="map" data-f="map">Open on the map</button>' : '') +
+    `<button class="small" data-a="tp" data-f="tp" ${s && s.ok && s.bank_x != null && state.canTeleport ? '' : `disabled title="${escapeHtml(state.canTeleport ? 'Known as soon as the exact place is found' : state.tpReason || '')}"`}>Teleport to the bank</button></div></div>`;
+  return h;
+}
+function rivWire(el, r) {
+  if (!r) return;
+  el.querySelectorAll('[data-a]').forEach(b => {
+    const go = () => {
+      const a = b.dataset.a, s = riv.spots.get(riv.at);
+      if (a === 'wide' || a === 'near') rivShow(r, a);
+      else if (a === 'map') { setViewMode('map'); rivCentre(riv.place, true); }
+      else if (a === 'copy') copyText(`/tp ${s.bank_x} ${s.bank_y} ${s.bank_z}`);
+      else if (a === 'tp') teleport(s.bank_x, s.bank_z, s.bank_y);
+    };
+    b.onclick = go;
+    if (b.tagName !== 'BUTTON') b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+  });
+}
+/** Shows a river: its course on the map, the view on its widest or nearest part, and the exact place once it is known. */
+function rivShow(r, which, src = riv.src) {
+  const p = r[which];
+  if (riv.sel !== r.key || riv.src !== src) riv.course = null;
+  riv.src = src; riv.sel = r.key; riv.place = p; riv.at = p.ci + ':' + p.cj;
+  rivCentre(p, true);
+  rivCourse(r.key);
+  rivSpot(p);
+  rivRender(); rivPlanetRender();
+}
+/** The network knows a river's place to a cell; its steps along rows and columns are evened out for drawing (as {@link rivPos}). */
+function rivSmooth(pts) {
+  for (let n = 0; n < RIV_EVEN; n++) pts = pts.map((p, k) => {
+    const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)];
+    return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4, p[2]];
+  });
+  return pts;
+}
+function rivCentre(p, zoom) {
+  if (state.view === 'map') {
+    let z = state.z;
+    if (zoom) z = clamp(26 / Math.max(1, p.w / state.res), NATIVE_FROM * 1.05, 1.5);   // the river some 26 pixels wide
+    let x = p.x;
+    if (state.planet) x += Math.round((state.cx * state.scale - x) / state.planet.period) * state.planet.period;
+    setView(x / state.scale, p.z / state.scale, z);
+  } else { const ge = blockToGeo(p.x, p.z); world.lon0 = ge[0]; world.lat0 = clamp(ge[1], -80, 80); clampWorld(); worldTouched(); }
+}
+async function rivCourse(key) {
+  try {
+    const r = await fetch(`/api/rivers/course?id=${riv.src === 'planet' ? 'planet' : encodeURIComponent(riv.id)}&key=${encodeURIComponent(key)}`);
+    if (!r.ok || riv.sel !== key) return;
+    riv.course = await r.json();
+    riv.course.points = rivSmooth(riv.course.points);
+    if (state.planet) riv.course.geo = riv.course.points.map(([x, z]) => blockToGeo(x, z));
+    draw(); drawWorld();
+    // the server now follows it to its end: read the list again until it has
+    if (!riv.course.whole && riv.src === 'search' && riv.search && riv.search.state !== 'running') { clearTimeout(riv.timer); riv.timer = setTimeout(rivPoll, 700); }
+  } catch (_) {}
+}
+async function rivSpot(p) {
+  const at = p.ci + ':' + p.cj;
+  if (riv.spots.has(at)) { rivAtSpot(at, p); return; }
+  try {
+    const r = await fetch(`/api/rivers/spot?ci=${p.ci}&cj=${p.cj}`), d = await r.json();
+    riv.spots.set(at, r.ok ? d : { ok: false, reason: 'The exact place could not be found: ' + (d.error || 'HTTP ' + r.status) });
+  } catch (_) { if (riv.at === at) toast('The exact place could not be found: the explorer does not answer.'); return; }
+  rivAtSpot(at, p);
+}
+function rivAtSpot(at, p) {
+  if (riv.at !== at) return;
+  const s = riv.spots.get(at);
+  if (s.ok) {
+    riv.place = Object.assign({}, p, { x: s.x, z: s.z, w: s.w });
+    // move only while the view is still where the search put it
+    if (state.view === 'map' && Math.hypot(state.cx * state.scale - p.x, state.cz * state.scale - p.z) < 1.5 * CELL * state.scale) rivCentre(riv.place, false);
+    if (s.bank_x != null && state.view === 'map') showCoordsAt(s.bank_x, s.bank_y, s.bank_z);
+  }
+  rivRender(); rivPlanetRender(); draw(); drawWorld();
+}
+/** The Coordinates section shows a place whose height the server has told. */
+function showCoordsAt(x, y, z) {
+  const tp = `/tp ${x} ${y} ${z}`;
+  $('coord-rows').innerHTML = `<div class="kv"><span>x</span><span>${x}</span></div><div class="kv"><span>z</span><span>${z}</span></div><div class="kv"><span>ground y</span><span>${y - 1}</span></div>` +
+    `<div class="coord-tp" id="coord-tp" title="Click to copy">${tp}</div>`;
+  $('coord-tp').onclick = () => copyText(tp);
+}
+$('btn-riv').onclick = () => { if (riv.search && riv.search.state === 'running') rivStop(); else rivStart(); };
+$('btn-riv-clear').onclick = () => rivClear(true);
+$('btn-riv-more').onclick = () => {
+  const s = riv.search;
+  if (!s) return;
+  const km = s.areas_done < s.areas ? s.radius_km : rivFurther(s.radius_km);
+  if ([...$('riv-radius').options].some(o => +o.value === km)) $('riv-radius').value = km;
+  rivAsk(`id=${s.id}&km=${km}&w=${$('riv-size').value}`);
+};
+$('riv-size').onchange = () => { if (riv.search) rivAsk(`id=${riv.search.id}&km=${riv.search.radius_km}&w=${$('riv-size').value}`); };
+$('riv-sortrow').querySelectorAll('button').forEach(b => b.onclick = () => {
+  riv.sort = b.dataset.s;
+  $('riv-sortrow').querySelectorAll('button').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', x === b); });
+  rivRender(); draw(); drawWorld();
+});
+
+// ── The largest rivers of a planet: estimated on its coarse map, certain once looked up in the game's own network ──
+async function rivPlanet(q) {
+  clearTimeout(riv.ptimer);
+  if (!state.planet || rivOff()) { riv.planet = null; rivPlanetRender(); return; }
+  try {
+    const d = q ? await apiPost('/api/rivers/planet?' + q, {}) : await (await fetch('/api/rivers/planet')).json();
+    riv.planet = d.available ? d : null;
+    if (d.state === 'running' || d.state === 'stopping') riv.ptimer = setTimeout(rivPlanet, 1500);
+  } catch (_) { riv.ptimer = setTimeout(rivPlanet, 8000); }
+  rivPlanetRender(); draw(); drawWorld();
+}
+function rivPlanetRender() {
+  const el = $('riv-planet'), d = riv.planet;
+  if (!state.planet || rivOff()) { rivPut(el, ''); return; }
+  const list = d ? [...d.sure, ...d.maybe] : [], run = d && (d.state === 'running' || d.state === 'stopping');
+  const old = el.querySelector('.riv-list'), keep = old ? old.scrollTop : 0, focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+  let t = 'The planet\'s coarse map suggests where the largest rivers run. Each one is then looked up in the game itself: only those have a number and a true width.';
+  if (d) {
+    if (run) t = `Looking them up in the game: ${d.checked} of ${d.of} done. The whole land that feeds a river has to be worked out, so one river can take minutes. It goes on in the background and is kept.`;
+    else if (d.state === 'done') t = `All ${d.of} looked up: ${d.sure.length} rivers of the game${d.same ? `; ${d.same} of the map's turned out to be the same river as another` : ''}${d.none ? `; ${d.none} do not exist there` : ''}.`;
+    else if (d.checked) t = `${d.checked} of ${d.of} looked up. Those with a question mark are estimates.`;
+    if (d.error) t += ' It ended early: ' + d.error;
+  }
+  const put = rivPut(el, `<div class="riv-ph">Largest rivers of the planet</div><div class="hint" role="status">${escapeHtml(t)}</div>` +
+    `<div class="row"><button data-p="list" data-f="plist" ${d ? 'style="display:none"' : ''}>List them</button>${d && d.maybe.length ? `<button data-p="${run ? 'stop' : 'go'}" data-f="pgo" ${d.state === 'stopping' ? 'disabled' : ''}>${d.state === 'stopping' ? 'Stopping…' : run ? 'Stop' : d.checked ? 'Look up the others' : 'Look them up in the game'}</button>` : ''}</div>` +
+    (list.length ? `<div class="results riv-list" role="list" aria-label="Largest rivers of the planet">${list.map((r, k) => rivRow(r, k, r.wide,
+      r.sure ? rivFrom(r.wide) + rivEndText(r) : r.now ? 'being looked up now…' : `estimate, not looked up yet · about ${r.km.toLocaleString('en-US')} km long`, 'planet', false)).join('')}</div>` : ''));
+  if (!put) return;
+  const box = el.querySelector('.riv-list');
+  if (box) {
+    if (put === 2) box.scrollTop = keep;
+    box.querySelectorAll('button.rh').forEach(b => b.onclick = () => {
+      const r = list[+b.dataset.k];
+      if (r.sure) { rivToggle(r, 'wide', 'planet'); return; }
+      rivCentre(r.wide, false);   // where the map puts its mouth
+      toast(`${r.name}: looking it up in the game`); rivPlanet('go=1&first=' + encodeURIComponent(r.id));
+    });
+    if (riv.src === 'planet') rivWire(box, d.sure.find(r => r.key === riv.sel));
+  }
+  el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
+    if (b.dataset.p === 'list') { el.shows = null; b.disabled = true; b.textContent = 'Reading the planet…'; rivPlanet(); }
+    else rivPlanet(b.dataset.p === 'stop' ? 'go=0' : 'go=1');
+  });
+  if (put === 2 && focus) { const f = el.querySelector(`[data-f="${focus}"]`); if (f) f.focus(); }
+}
+/** Distance and direction of a place from the player (nothing without one). */
+function rivFrom(p) {
+  const me = myPlayer();
+  if (!me) return '';
+  const per = state.planet ? state.planet.period : 0, x = per ? p.x + Math.round((me.x - p.x) / per) * per : p.x;
+  return `${fmtKm(Math.hypot(x - me.x, p.z - me.z))} ${bearing(me.x, me.z, x, p.z)} · `;
+}
+
+// ── The rivers found, on the map: the chosen one's course, a numbered pin for each ──
+function drawFound(g) {
+  riv.hits = [];
+  const pl = !riv.search && riv.planet && $('sec-rivers').open ? riv.planet : null;
+  if (!riv.search && !pl && !riv.course) return;
+  const c = riv.course, onMap = state.view === 'map';
+  if (c && c.points && c.points.length > 1) {
+    g.save();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath();
+    if (onMap) for (const off of wrapOffsets()) c.points.forEach(([x, z], k) => {
+      const X = sx(x / state.scale + off), Y = sy(z / state.scale);
+      if (k) g.lineTo(X, Y); else g.moveTo(X, Y);
+    }); else geoLine(g, c.geo);
+    // close by, the ground shows the real river: the line is only its rough course
+    if (onMap && nativeOn()) { g.setLineDash([10, 9]); g.globalAlpha = 0.65; }
+    g.strokeStyle = 'rgba(30,18,0,0.75)'; g.lineWidth = 6; g.stroke();
+    g.strokeStyle = '#ffc247'; g.lineWidth = 3; g.stroke();
+    g.restore();
+  }
+  const list = pl ? pl.sure : rivList();
+  g.save();
+  g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let k = Math.min(list.length, 40) - 1; k >= -1; k--) {
+    const r = k >= 0 ? list[k] : list.find(q => q.key === riv.sel);
+    if (!r || (k >= 0 && r.key === riv.sel)) continue;   // the chosen one last, on top
+    const on = r.key === riv.sel, p = on && riv.place ? riv.place : riv.sort === 'near' && r.near ? r.near : r.wide, no = list.indexOf(r) + 1;
+    for (const [X, Y] of rivScreens(p.x, p.z)) {
+      if (riv.hits.some(h => Math.hypot(h.X - X, h.Y - Y) < 9) && !on) continue;
+      const R = on ? 12 : 10;
+      g.beginPath(); g.arc(X, Y - R - 5, R, 0, TAU); g.fillStyle = on ? '#f0a92e' : '#2f7fd6'; g.fill(); g.lineWidth = 1.8; g.strokeStyle = '#fff'; g.stroke();
+      g.beginPath(); g.moveTo(X - 4, Y - 5.5); g.lineTo(X + 4, Y - 5.5); g.lineTo(X, Y); g.closePath(); g.fillStyle = '#fff'; g.fill();
+      g.fillStyle = on ? '#1c1405' : '#fff'; g.fillText(String(no), X, Y - R - 4.5);
+      riv.hits.push({ X, Y: Y - R - 5, r, R, src: pl ? 'planet' : 'search' });
+    }
+  }
+  if (!pl) for (const r of rivMaybes()) {
+    const p = riv.sort === 'near' ? r.near : r.wide;
+    for (const [X, Y] of rivScreens(p.x, p.z)) {
+      if (riv.hits.some(h => Math.hypot(h.X - X, h.Y - Y) < 18)) continue;
+      g.beginPath(); g.arc(X, Y, 8, 0, TAU); g.fillStyle = 'rgba(20,30,40,0.72)'; g.fill();
+      g.setLineDash([3, 2.5]); g.lineWidth = 1.5; g.strokeStyle = '#f1c56b'; g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#f1c56b'; g.fillText('?', X, Y + 0.5);
+      riv.hits.push({ X, Y, r, R: 8, src: 'guess' });
+    }
+  }
+  g.restore();
+}
+function rivScreens(x, z) {
+  if (state.view !== 'map') { const ge = blockToGeo(x, z), q = wproj(ge[0], ge[1]); return q ? [q] : []; }
+  const out = [];
+  for (const off of wrapOffsets()) { const X = sx(x / state.scale + off), Y = sy(z / state.scale); if (X > -20 && Y > -20 && X < W + 20 && Y < H + 40) out.push([X, Y]); }
+  return out;
+}
+/** A click on a river's pin chooses it in the list. */
+function rivClick(X, Y) {
+  for (const h of riv.hits) if (Math.hypot(h.X - X, h.Y - Y) <= h.R + 3) {
+    openPanel('places'); $('sec-rivers').open = true;
+    if (h.src === 'guess') { rivGuessShow(h.r); return true; }
+    rivShow(h.r, riv.sort === 'near' && h.r.near ? 'near' : 'wide', h.src);
+    const el = $('sec-rivers').querySelector('.riv.sel'); if (el) el.scrollIntoView({ block: 'nearest' });
+    return true;
+  }
+  return false;
+}
+
+// ── The layer "Rivers by size" ──
+/** The smallest width drawn (m): chosen, or what suits the zoom. */
+function rivMinW() {
+  if (riv.min !== 'auto') return +riv.min;
+  const km = kmPerPx();
+  return km > 12 ? 400 : km > 6 ? 300 : km > 3 ? 200 : km > 1.6 ? 120 : km > 0.8 ? 80 : 50;
+}
+/** Line width on screen (px): by the river's own width, never thinner than a hair, true to scale when close. */
+function rivLine(w) { return Math.max(w / 1000 / kmPerPx(), 0.6 + 0.78 * Math.max(0, Math.log2(w / 25))); }
+const RIV_CLASS = [0, 25, 50, 80, 120, 200, 300, 400, 600, 900, 1400, 1e9];
+function rivStore() { return { blocks: new Map(), rev: 0, range: '', ver: 0 }; }
+function rivReset() { riv.map = rivStore(); riv.world = rivStore(); riv.named = []; riv.pending = 0; riv.lastAsk = 0; }
+function rivWrap(b) { if (!state.planet) return b; const n = Math.round(state.planet.period / state.scale / RIV_PX); return ((b + n / 2) % n + n) % n - n / 2; }
+/** Asks for the blocks in view (at most every second and a half), and again while some are still being worked out. */
+async function rivBlocksWanted() {
+  if (!riv.map || riv.asking || document.hidden) return;
+  const t = performance.now(), onMap = state.view === 'map', st = onMap ? riv.map : riv.world;
+  let range = '-5000,-5000,5000,5000', q = 'q=' + rivFlow(100).toFixed(0), want = false;
+  if (onMap) {
+    const r = visibleRange(RIV_PX);
+    const n = (r.i1 - r.i0 + 1) * (r.j1 - r.j0 + 1);
+    range = [r.i0, r.j0, r.i1, r.j1].join(','); q = 'q=0'; want = n <= 64;
+    if (n > 2000) q = 'q=' + rivFlow(60).toFixed(0);
+    riv.wide = !want;
+  }
+  const fresh = st.range !== range, wait = fresh ? 250 : riv.pending || (riv.search && riv.search.state === 'running') ? 1500 : 6000;
+  if (t - riv.lastAsk < wait) { clearTimeout(riv.again); riv.again = setTimeout(() => { if (shownIn(LAYER.streams)) rivBlocksWanted(); }, wait - (t - riv.lastAsk) + 20); return; }
+  riv.lastAsk = t; riv.asking = true;
+  const [a0, b0, a1, b1] = range.split(','), open = riv.pending;
+  try {
+    const r = await fetch(`/api/rivers/map?a0=${a0}&b0=${b0}&a1=${a1}&b1=${b1}&since=${fresh ? 0 : st.rev}&${q}&want=${want ? 1 : 0}&w=${rivMinW()}`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const got = rivRead(st, await r.arrayBuffer());
+    st.range = range;
+    if (want && (got || fresh || open)) {
+      const n = await (await fetch('/api/rivers/named')).json();
+      const sig = JSON.stringify(n.rivers);
+      if (sig !== riv.namedSig) { riv.namedSig = sig; riv.named = n.rivers; draw(); }
+    }
+    if (got) { draw(); drawWorld(); }
+  } catch (_) {}
+  riv.asking = false;
+  clearTimeout(riv.again);
+  riv.again = setTimeout(() => { if (shownIn(LAYER.streams)) rivBlocksWanted(); }, riv.pending ? 1500 : 6000);
+}
+function rivRead(st, buf) {
+  const v = new DataView(buf), n = v.getInt32(8, true);
+  let o = 12;
+  st.rev = v.getInt32(0, true);
+  if (st === riv.map) riv.pending = v.getInt32(4, true);
+  for (let k = 0; k < n; k++) {
+    const a = v.getInt32(o, true), b = v.getInt32(o + 4, true), m = v.getInt32(o + 8, true);
+    o += 12;
+    const bl = { a, b, n: m, idx: new Uint16Array(m), dir: new Int8Array(m), order: new Uint8Array(m), q: new Float32Array(m), at: new Int16Array(RIV_B * RIV_B).fill(-1) };
+    for (let i = 0; i < m; i++, o += 8) {
+      bl.idx[i] = v.getUint16(o, true); bl.dir[i] = v.getInt8(o + 2); bl.order[i] = v.getUint8(o + 3); bl.q[i] = v.getFloat32(o + 4, true);
+      bl.at[bl.idx[i]] = i;
+    }
+    st.blocks.set(a + ':' + b, bl);
+    // the lines of its neighbours may now go on into it
+    for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const q = st.blocks.get((a + da) + ':' + rivWrap(b + db)); if (q) q.paths = q.lines = null; }
+  }
+  if (n) st.ver++;
+  return n;
+}
+/** The river cell (ci, cj) of the known network: [block, index], or null. */
+function rivCell(st, ci, cj) {
+  const a = Math.floor(ci / RIV_B), b0 = Math.floor(cj / RIV_B), bl = st.blocks.get(a + ':' + rivWrap(b0));
+  if (!bl) return null;
+  const i = bl.at[(ci - a * RIV_B) * RIV_B + cj - b0 * RIV_B];
+  return i < 0 ? null : [bl, i];
+}
+/** The main branch into river cell (ci, cj): its largest donor's place, or null at a source. */
+function rivDonor(st, ci, cj) {
+  let best = null, q = -1;
+  for (const e of [1, 3, 4, 6]) {
+    const u = rivCell(st, ci - RIV_DI[e], cj - RIV_DJ[e]);
+    if (u && u[0].dir[u[1]] === e && u[0].q[u[1]] > q) { q = u[0].q[u[1]]; best = [ci - RIV_DI[e], cj - RIV_DJ[e]]; }
+  }
+  return best;
+}
+/** Where river cell (ci, cj) is drawn, in cells: its middle, evened out n times along the river it is on. */
+function rivPos(st, ci, cj, n, memo) {
+  if (!n) return [cj + 0.5, ci + 0.5];
+  const k = n + ':' + ci + ':' + cj, m = memo.get(k);
+  if (m) return m;
+  const p = rivPos(st, ci, cj, n - 1, memo), c = rivCell(st, ci, cj), d = c ? c[0].dir[c[1]] : -1, u = c && rivDonor(st, ci, cj);
+  const a = u ? rivPos(st, u[0], u[1], n - 1, memo) : p, b = d >= 0 ? rivPos(st, ci + RIV_DI[d], cj + RIV_DJ[d], n - 1, memo) : p;
+  const r = [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4];
+  memo.set(k, r);
+  return r;
+}
+/**
+ * The lines of a block, in cells from its corner: for each river cell from the middle of its way to the next cell round that
+ * cell to the middle of its next way, so that the network's steps become a river's curves.
+ */
+function rivLines(st, bl) {
+  if (bl.lines) return bl.lines;
+  const out = [], memo = new Map(), oi = bl.a * RIV_B, oj = bl.b * RIV_B;
+  const at = (ci, cj) => { const p = rivPos(st, ci, cj, RIV_EVEN, memo); return [p[0] - oj, p[1] - oi]; };
+  for (let i = 0; i < bl.n; i++) {
+    const d = bl.dir[i];
+    if (d < 0) continue;
+    const ci = oi + Math.floor(bl.idx[i] / RIV_B), cj = oj + bl.idx[i] % RIV_B, ni = ci + RIV_DI[d], nj = cj + RIV_DJ[d];
+    const c = at(ci, cj), next = rivCell(st, ni, nj), w = rivWidth(bl.q[i]), n = next ? at(ni, nj) : [nj + 0.5 - oj, ni + 0.5 - oi];
+    const m = [(c[0] + n[0]) / 2, (c[1] + n[1]) / 2];
+    if (!rivDonor(st, ci, cj)) out.push([w, c[0], c[1], m[0], m[1]]);
+    const f = next ? next[0].dir[next[1]] : -1;
+    if (f >= 0) { const e = at(ni + RIV_DI[f], nj + RIV_DJ[f]); out.push([w, m[0], m[1], n[0], n[1], (n[0] + e[0]) / 2, (n[1] + e[1]) / 2]); }
+    else out.push([w, m[0], m[1], c[0] + 0.85 * (n[0] - c[0]), c[1] + 0.85 * (n[1] - c[1])]);
+  }
+  return bl.lines = out;
+}
+function rivPaths(st, bl) {
+  if (bl.paths) return bl.paths;
+  const p = RIV_CLASS.map(() => null);
+  for (const l of rivLines(st, bl)) {
+    let k = 0;
+    while (l[0] >= RIV_CLASS[k + 1]) k++;
+    const q = p[k] || (p[k] = new Path2D());
+    q.moveTo(l[1], l[2]);
+    if (l.length > 5) q.quadraticCurveTo(l[3], l[4], l[5], l[6]); else q.lineTo(l[3], l[4]);
+  }
+  return bl.paths = p;
+}
+function rivKnownAt(st, i, j) { return st.blocks.has(Math.floor(i / RIV_PX) + ':' + rivWrap(Math.floor(j / RIV_PX))); }
+const RIV_BLUE = '#2f7fd6';
+function drawStreams(g, mode) {
+  if (!riv.map) rivReset();
+  rivBlocksWanted();
+  const onMap = state.view === 'map', st = onMap ? riv.map : riv.world, minW = rivMinW();
+  if (mode === 'labels') return;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  // where the game's network is not worked out: what the planet's coarse map suggests, dashed
+  const d = feat.data;
+  if (d && d.streamGeo) {
+    g.save();
+    g.setLineDash([5, 4]); g.strokeStyle = 'rgba(70,140,215,0.62)';
+    for (const s of d.streamGeo) {
+      if (!s.q || rivWidth(s.qMax) < minW) continue;
+      const lw = 0.7 * rivLine(rivWidth(s.qMax));
+      if (onMap) {
+        for (const off of wrapOffsets()) {
+          const b = s.box;
+          if (sx(b[2] + off) < 0 || sx(b[0] + off) > W || sy(b[3]) < 0 || sy(b[1]) > H) continue;
+          g.beginPath();
+          let pen = false;
+          for (let k = 0; k < s.nj.length; k++) {
+            if (rivKnownAt(st, s.ni[k], s.nj[k])) { pen = false; continue; }
+            const X = sx(s.nj[k] + off), Y = sy(s.ni[k]);
+            if (pen) g.lineTo(X, Y); else g.moveTo(X, Y);
+            pen = true;
+          }
+          g.lineWidth = lw; g.stroke();
+        }
+      } else {
+        g.beginPath();
+        let run = [];
+        for (let k = 0; k <= s.nj.length; k++) {
+          if (k < s.nj.length && !rivKnownAt(st, s.ni[k], s.nj[k])) run.push(s.geo[k]);
+          else { if (run.length > 1) geoLine(g, run); run = []; }
+        }
+        g.lineWidth = lw; g.stroke();
+      }
+    }
+    g.restore();
+  }
+  g.save();
+  g.strokeStyle = RIV_BLUE;
+  if (onMap) {
+    // close by, the rivers of the ground itself take over: these are drawn as their rough course
+    const near = nativeOn(), alpha = g.globalAlpha;
+    if (near) g.globalAlpha = alpha * 0.35;
+    const r = visibleRange(RIV_PX), size = CELL * state.z;
+    for (const off of state.planet ? wrapOffsets() : [0]) for (const bl of st.blocks.values()) {
+      const x = sx(bl.b * RIV_PX + off), y = sy(bl.a * RIV_PX), s = RIV_PX * state.z;
+      if (x > W || y > H || x + s < 0 || y + s < 0) continue;
+      const p = rivPaths(st, bl);
+      g.save();
+      g.translate(x, y); g.scale(size, size);
+      for (let k = 0; k < p.length; k++) {
+        if (!p[k] || RIV_CLASS[k + 1] <= minW) continue;
+        const w = Math.min(1800, (Math.max(RIV_CLASS[k], 12) + Math.min(RIV_CLASS[k + 1], 2 * Math.max(12, RIV_CLASS[k]))) / 2);
+        g.lineWidth = (near ? Math.min(2.5, rivLine(w)) : rivLine(w)) / size; g.stroke(p[k]);
+      }
+      g.restore();
+    }
+  } else {
+    const per = state.planet.period / state.scale;
+    const by = new Map();
+    for (const bl of st.blocks.values()) for (const l of rivLines(st, bl)) {
+      if (l[0] < minW) continue;
+      let k = 0;
+      while (l[0] >= RIV_CLASS[k + 1]) k++;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push([bl, l]);
+    }
+    const geo = (bl, x, y) => blockToGeo((bl.b * RIV_PX + x * CELL) * state.scale, (bl.a * RIV_PX + y * CELL) * state.scale);
+    for (const [k, ls] of by) {
+      g.beginPath();
+      for (const [bl, l] of ls) geoLine(g, l.length > 5 ? [geo(bl, l[1], l[2]), geo(bl, (l[1] + 2 * l[3] + l[5]) / 4, (l[2] + 2 * l[4] + l[6]) / 4), geo(bl, l[5], l[6])] : [geo(bl, l[1], l[2]), geo(bl, l[3], l[4])]);
+      g.lineWidth = rivLine(Math.min(1800, RIV_CLASS[k] * 1.25)); g.stroke();
+    }
+  }
+  g.restore();
+}
+/** Names along the rivers: the game's own where they are known, the planet map's elsewhere. */
+function labelStreams() {
+  const d = feat.data, km = kmPerPx(), thr = nameThreshold(), onMap = state.view === 'map', minW = rivMinW();
+  const st = onMap ? riv.map : riv.world, used = new Set();
+  if (onMap) riv.named.forEach((r, k) => {
+    used.add(r.id);
+    const drawn = r.points.filter(p => p[2] >= minW);   // the name goes along the part that is drawn
+    if (drawn.length < 2) return;
+    let path = drawn.map(([x, z]) => [x / state.scale, z / state.scale]);
+    if (state.planet) { const per = state.planet.period / state.scale; let p = state.cx; path = path.map(([j, i]) => { j += Math.round((p - j) / per) * per; p = j; return [j, i]; }); }
+    path = path.map(([j, i]) => [sx(j), sy(i)]);
+    for (let n = 0; n < 2 * RIV_EVEN; n++) path = path.map((p, i) => i && i < path.length - 1 ? [(path[i - 1][0] + 2 * p[0] + path[i + 1][0]) / 4, (path[i - 1][1] + 2 * p[1] + path[i + 1][1]) / 4] : p);
+    addLabel({ o: Object.assign({ group: 'worldriver' }, r), text: `${r.name} · ${fmtM(r.w)}`, path, size: r.w > 300 ? 12 : 11, italic: true, spacing: 0.6, prio: 760 - k, ...LBL.river });
+  });
+  if (d) (d.rivers || []).forEach((r, k) => {
+    if (r.length_km / km < thr * 2.2 || used.has(r.id) || rivWidth(r.discharge_m3s) < minW) return;
+    // a name of the planet map stays where the game's rivers are not known
+    const mid = r.path[r.path.length >> 1], P = state.planet;
+    if (rivKnownAt(st, -mid[0] / 90 * P.pole / state.scale, mid[1] / 360 * P.period / state.scale) && riv.named.length && onMap) return;
+    const path = screenPath(r.path);
+    if (path.length < 2) return;
+    addLabel({ o: r, text: r.name, path, size: 11, italic: true, spacing: 0.6, prio: 700 - k, ...LBL.river });
+  });
+}
+/** The river nearest the pointer in the known network, for the readout: {q, w, order}, within a cell and a half. */
+function rivNear(i, j) {
+  const st = state.view === 'map' ? riv.map : riv.world;
+  if (!st) return null;
+  const ci = Math.floor(i / CELL), cj = Math.floor(j / CELL);
+  let best = null;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const c = rivCell(st, ci + a, cj + b);
+    if (!c) continue;
+    const d = Math.hypot((ci + a + 0.5) * CELL - i, (cj + b + 0.5) * CELL - j), q = c[0].q[c[1]];
+    if (rivWidth(q) < rivMinW() || d > 1.2 * CELL) continue;
+    if (!best || q > best.q * 1.5 || (q > best.q / 1.5 && d < best.d)) best = { q, d, w: rivWidth(q), order: c[0].order[c[1]] };
+  }
+  return best;
+}
+/** The layer's own controls, under its opacity. */
+function rivLayerSub() {
+  const sub = document.createElement('div');
+  sub.className = 'layer-sub';
+  const opts = [['auto', 'what fits the zoom'], ['0', 'all rivers'], ...RIV_SIZES.slice(1).map(([w]) => [String(w), `wider than ${fmtM(w)} (${rivBlocks(w).toLocaleString('en-US')} blocks)`])];
+  sub.innerHTML = `<label class="hint">Show <select aria-label="Smallest river shown">${opts.map(([k, n]) => `<option value="${k}" ${riv.min === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` +
+    '<button data-a="find">Find rivers…</button>';
+  sub.querySelector('select').onchange = e => { riv.min = e.target.value; try { localStorage.setItem('tdx-riv-min', riv.min); } catch (_) {} legendDirty = true; draw(); drawWorld(); };
+  sub.querySelector('button').onclick = () => { openPanel('places'); $('sec-rivers').open = true; $('riv-size').focus(); };
+  return sub;
+}
+/** Readout rows of the river under the pointer, when the layer is on. */
+function rivRows(i, j) {
+  const r = LAYER.streams && shownIn(LAYER.streams) ? rivNear(i, j) : null;
+  riv.here = !!r;
+  return r ? [['River here', `${fmtM(r.w)} wide (${rivBlocks(r.w).toLocaleString('en-US')} blocks)`], ['Its water', `${Math.round(r.q).toLocaleString('en-US')} m³/s · Strahler order ${r.order}`]] : [];
+}
+
+// =====================================================================================================================
+// Villages and roads: the layer, the card of a place and "Find villages". The world's list of settlements knows every
+// place from the climate alone (/api/settlements/..., ExplorerSettlements); what the ground makes of it shows once the
+// game has built it, so a place not built yet is called an expectation.
+// =====================================================================================================================
+const VIL_SIZES = [[0, 'Any size'], [8, 'Villages: 8 buildings or more'], [20, 'Large villages: 20 or more'], [30, 'Towns: 30 or more']];
+const VIL_KM = [25, 50, 100, 250, 500, 1000, 2500];
+const VIL_LOOK = { hamlet: { r: 2.6, fill: '#f4ecd8' }, village: { r: 4, fill: '#f6c667' }, 'large village': { r: 5.4, fill: '#ef8a3c' }, town: { r: 6.4, fill: '#d9482b' } };
+/** What a place lives from, and why it was founded where it is. */
+const VIL_LIVES = { harbour: 'the harbour, fishing and fields' };
+const VIL_SITE = { 'mountain foot': 'where the plain meets the mountains', 'river bank': 'on a river', confluence: 'where two rivers meet', 'lake outlet': 'where a river leaves a lake', 'head of navigation': 'where a river becomes fit for boats',
+  'river mouth': 'at the mouth of a river', harbour: 'in a sheltered bay' };
+/** What a house is for and what the ground is, on the map of a place: each colour with its name. */
+const VIL_USE = { home: ['Home', '#8a7260'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
+/** Symbols on the houses people look for, so that they are told apart without their colour: a name, and a path on 16 x 16. */
+const VIL_MARK = {
+  church: ['Church', 'M4.2.3 7.2 5v3.4L11 5l4.5 3.8v6.9H1.3V5zM9.8 11.2h2.6v4.5H9.8z'],   // a house with a tower: it stands for all regions
+  hall: ['Hall', 'M8 1 15.5 5.5V7H.5V5.5zM2 8h2.4v5H2zM6.8 8h2.4v5H6.8zM11.6 8H14v5h-2.4zM.5 14h15v1.8H.5z'],
+  market: ['Market hall', 'M2.5 2h11L15.5 7H.5zM2 8h1.8v7.5H2zM12.2 8H14v7.5h-1.8zM4.6 10h6.8v1.8H4.6z'],
+  inn: ['Inn, tavern', 'M2 3h9v11.5H2zM12 5h1.6A1.9 1.9 0 0 1 15.5 6.9v3.2A1.9 1.9 0 0 1 13.6 12H12v-1.8h1.5V6.8H12z'],
+  watch: ['Watch', 'M3 1h2.4v2h1.4V1h2.4v2h1.4V1H13v5.5L11.6 8v7.5H4.4V8L3 6.5z'],
+  light: ['Light for ships', 'M8 4.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zM7.1 0h1.8v3.2H7.1zM7.1 12.8h1.8V16H7.1zM0 7.1h3.2v1.8H0zM12.8 7.1H16v1.8h-3.2z'],
+};
+/** The ground; a second colour comes as rows, columns or dots, since so many shades are not told apart by themselves. */
+const VIL_GROUND = { street: ['Street', '#f0e5cc'], square: ['Square', '#fbf5e4'], quay: ['Quay', '#a9a9ad'], bridge: ['Bridge', '#c09a66'], jetty: ['Jetty', '#8f6d44'], yard: ['Yard', '#d8c9a4e8'], garden: ['Garden', '#6fa04ff0', '#93804cf0', 'cols'], wall: ['Wall, fence', '#5e574f'] };
+const VIL_LAND = { arable: ['Ploughed', '#e6c566e0', '#cfa749e0', 'rows'], fallow: ['Fallow', '#b8966fd8'], pasture: ['Pasture', '#a2cb76d8'], meadow: ['Meadow', '#dfe6a4d8'], orchard: ['Orchard', '#a2cb76d8', '#2f6430f0', 'dots'] };
+const VIL_PLAN = 0.25;                                      // screen px per block from which a place's own map is drawn
+const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up to here the main roads, any place at all
+const vil = {
+  key: '', size: 0, around: 0, looking: null, stores: { 0: new Map(), 8: new Map(), 20: new Map() }, asking: false, again: 0, open: false, min: 'auto', named: false, mine: false, why: '',   // mine: only what this player has discovered; why: nobody knows who that is
+  plans: new Map(), drawn: [], planned: false, house: null,   // the maps of places read so far; those on the screen; the house clicked
+  hits: [], blank: 0, of: 0, hatch: null, q: null, found: null, busy: false, run: 0, sort: 'near', sel: null, card: null,
+};
+try { const m = localStorage.getItem('tdx-vil-min'); if (m) vil.min = m; } catch (_) {}
+
+/** A request for settlements: with the key of the link this page was opened with, since a world can show players only what they have discovered. */
+const vilFetch = (url, o = {}) => fetch(url, { ...o, headers: { ...o.headers, ...(state.key ? { 'X-TD-Key': state.key } : {}) } });
+function vilOff() { const r = LAYER.villages && LAYER.villages.reg; return r && r.unavailable ? r.unavailable.map : null; }
+function vilName(p) { return p.name || p.kind[0].toUpperCase() + p.kind.slice(1); }
+function vilCount(p) { return `${p.buildings} building${p.buildings === 1 ? '' : 's'}`; }
+/** Fewest buildings of a place drawn: chosen, or what suits the zoom. */
+function vilMin() {
+  const km = kmPerPx(), fit = km > 4 ? 30 : km > 2.5 ? 20 : km > 1.2 ? 8 : 0;
+  return vil.min === 'auto' ? fit : Math.max(+vil.min, km > 4 ? 20 : km > 2.5 ? 8 : 0);   // there would be too many to read
+}
+function vilReset() { for (const st of Object.values(vil.stores)) st.clear(); vil.key = ''; vil.plans.clear(); vil.house = null; }
+
+// ── The squares in view ──
+/** Which squares the view needs, middle first; wide views read the larger places only. */
+function vilNeeds() {
+  const km = kmPerPx();
+  if (state.view !== 'map' || !vil.size || km > VIL_MOST) return null;
+  const s = vil.size / state.scale, pad = 0.45, i0 = Math.floor(ni(0) / s - pad), i1 = Math.floor(ni(H) / s + pad), j0 = Math.floor(nj(0) / s - pad), j1 = Math.floor(nj(W) / s + pad);
+  const m = vilMin(), level = m >= 20 ? 20 : m >= 8 ? 8 : 0, st = vil.stores[level], want = new Map();
+  for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) {
+    const w = vil.around ? ((b + (vil.around >> 1)) % vil.around + vil.around) % vil.around - (vil.around >> 1) : b, k = a + ':' + w;
+    const d = Math.hypot(a + 0.5 - state.cz / s, b + 0.5 - state.cx / s);
+    if (!want.has(k) || want.get(k) > d) want.set(k, d);
+  }
+  return { st, level, keys: [...want].sort((p, q) => p[1] - q[1]).map(q => q[0]) };
+}
+/** Counts the squares in view that nobody has surveyed yet, and says so: such land is not empty but unknown. */
+function vilState() {
+  const n = shownIn(LAYER.villages) ? vilNeeds() : null, q = n ? n.keys.map(k => n.st.get(k)) : [];
+  vil.of = q.length; vil.blank = q.filter(o => o && o.open).length;
+  const bare = q.filter(o => o && !o.open && o.ropen).length, el = $('vil-chip'), areas = k => k === 1 ? '1 area' : k + ' areas';
+  const t = n && vil.why ? vil.why : vil.blank ? `Villages: ${vil.blank === vil.of ? (vil.of === 1 ? 'this area is' : 'the areas in view are') : `${vil.blank} of the ${vil.of} areas in view ${vil.blank === 1 ? 'is' : 'are'}`} not surveyed yet (hatched). Surveying…`
+    : bare ? `Roads of ${areas(bare)} still to be worked out…` : '';
+  if (el.textContent !== t) el.textContent = t;
+  el.style.display = t ? '' : 'none';
+  return q.some(o => !o || o.open || o.ropen);
+}
+/**
+ * Asks for the squares still missing, a few at a time, and again for those not surveyed yet: asking is what has them
+ * surveyed, nearest first, and what is no longer asked for is let go. Near places again now and then, since the game builds them.
+ */
+async function vilWanted() {
+  if (!shownIn(LAYER.villages) || state.view !== 'map') vilState();
+  if (vil.asking || document.hidden || !shownIn(LAYER.villages)) return;
+  if (vil.size && state.view === 'map' && kmPerPx() > VIL_MOST) { vil.open = false; vilState(); return; }
+  vil.asking = true;
+  let wait = 0;
+  try {
+    const n = vilNeeds(), t = performance.now();
+    const lines = kmPerPx() <= VIL_LINES;
+    let miss = n ? n.keys.filter(k => { const q = n.st.get(k); return !q || q.old || (q.open || lines && q.ropen !== false) && t - q.t > 900; }) : [];
+    vil.open = miss.length > 0;
+    miss = miss.slice(0, 80);
+    if (n && state.worldOpen) miss.push(...n.keys.filter(k => { const q = n.st.get(k); return q && t - q.t > 20000 && !miss.includes(k); }).sort((p, q) => n.st.get(p).t - n.st.get(q).t).slice(0, 40));
+    if (!n || miss.length) {
+      const r = await vilFetch(`/api/settlements/area?t=${miss.join(',')}&min=${n ? n.level : 0}&roads=${lines ? 1 : 0}&page=${PAGE}`);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      if (d.key !== vil.key) { vilReset(); vil.key = d.key; }
+      vil.size = d.size; vil.around = d.around; vil.named = d.named;
+      const mine = !!d.discovered + (d.why || '');
+      if (mine !== vil.mine + vil.why) { vil.mine = !!d.discovered; vil.why = d.why || ''; vilRender(); }
+      const c = vil.card && vil.sel === vil.card.id && $('feat-card').style.display !== 'none' ? vil.card : null;
+      let moved = false, own = false;
+      for (const [k, q] of Object.entries(d.squares)) {
+        const [a, b] = k.split(':').map(Number), old = n.st.get(k);
+        if (old && old.places.length) {   // a place's exact spot is known by now, or that nothing stands there
+          const now = new Map(q.places.map(o => [o.id, o]));
+          for (const o of old.places) { const p = now.get(o.id); if (!p || p.state !== o.state || p.x !== o.x || p.z !== o.z || p.version !== o.version) { moved = true; if (c && c.id === o.id) own = true; } }
+        }
+        n.st.set(k, { a, b, t: performance.now(), places: q.places, roads: q.roads, open: !!q.open, ropen: lines ? !!q.roads_open : null });   // null: not asked for
+      }
+      for (const st of Object.values(vil.stores)) while (st.size > 1500) st.delete(st.keys().next().value);
+      const m = vilNeeds(), first = !!m && m.keys.some(k => !m.st.has(k));
+      vil.open = vilState();
+      wait = first ? 30 : vil.open ? 1000 : 20500;
+      if (Object.keys(d.squares).length) draw();
+      if (moved && !vil.looking && !vil.busy && vil.found) vilAsk();
+      if (c && !vil.looking) {   // the card too: moved, or its roads are known by now
+        const o = n && n.st.get(Math.floor(c.at[1] / vil.size) + ':' + Math.floor(c.at[0] / vil.size));
+        if (own || c.roads_open && o && o.ropen === false) vilOpen(c);
+      }
+    } else { vil.open = vilState(); wait = vil.open ? 1000 : 20500; }
+  } catch (_) { wait = 4000; }
+  vil.asking = false;
+  clearTimeout(vil.again);
+  vil.again = setTimeout(vilWanted, wait);
+}
+
+// ── The layer ──
+/** The roads of a square as paths, in blocks from its corner; and in short pieces, for close views ({@link vilCut}). */
+function vilPaths(sq) {
+  if (sq.paths) return sq.paths;
+  const p = {}, ox = sq.b * vil.size, oz = sq.a * vil.size;
+  for (const r of sq.roads) {
+    const k = r.rank + (r.rank === 'path' ? '' : ':' + r.width), q = p[k] || (p[k] = { rank: r.rank, width: r.width, path: new Path2D(), parts: [] });
+    let c = null;
+    for (let n = 0; n < r.line.length; n += 2) {
+      const x = r.line[n] - ox, z = r.line[n + 1] - oz;
+      q.path[n ? 'lineTo' : 'moveTo'](x, z);
+      if (c) { c.path.lineTo(x, z); c.x0 = Math.min(c.x0, x); c.x1 = Math.max(c.x1, x); c.z0 = Math.min(c.z0, z); c.z1 = Math.max(c.z1, z); }
+      if (!c || c.x1 - c.x0 > 1200 || c.z1 - c.z0 > 1200) { q.parts.push(c = { path: new Path2D(), x0: x, x1: x, z0: z, z1: z }); c.path.moveTo(x, z); }
+    }
+  }
+  return sq.paths = Object.values(p);
+}
+/** The pieces of a road that meet a rectangle, as one path, or null: a dotted line costs by its length, in view or not. */
+function vilCut(r, x0, z0, x1, z1) {
+  let path = null;
+  for (const c of r.parts) if (c.x0 <= x1 && c.x1 >= x0 && c.z0 <= z1 && c.z1 >= z0) (path || (path = new Path2D())).addPath(c.path);
+  return path;
+}
+// The map of a place: its ground, land and houses as the game planned them. It is read when the view comes near, and
+// read again when the place has a newer one.
+function vilPlan(p) {
+  if (p.state !== 'built' || p.version == null) return null;
+  let e = vil.plans.get(p.id);
+  if (!e) { vil.plans.set(p.id, e = { map: null, version: 0, t: -1e9, asking: false }); if (vil.plans.size > 60) vil.plans.delete(vil.plans.keys().next().value); }
+  const t = performance.now();
+  if (!e.asking && e.version !== p.version && t - e.t > 5000 && [...vil.plans.values()].filter(q => q.asking).length < 4) {
+    e.asking = true; e.t = t;
+    e.wait = vilFetch(`/api/settlements/plan?x=${p.at[0]}&z=${p.at[1]}`).then(r => r.ok ? r.json() : null).then(d => {
+      if (d && d.version != null) { e.version = d.version; e.map = d; d.pics = [vilRaster(d.land, VIL_LAND), vilRaster(d.ground, VIL_GROUND)]; }
+    }).catch(() => {}).then(() => { e.asking = false; draw(); });
+  }
+  return e.map;
+}
+/** A rectangle of the map as a picture, one pixel to a cell. */
+function vilRaster(r, look) {
+  if (!r.w || !r.h) return null;
+  const c = document.createElement('canvas'), q = c.getContext('2d'), im = q.createImageData(c.width = r.w, c.height = r.h), px = new Uint32Array(im.data.buffer), s = atob(r.runs);
+  const rgba = h => h ? [1, 3, 5, 7].reduce((n, k, i) => n | (k < h.length ? parseInt(h.substr(k, 2), 16) : 255) << 8 * i, 0) >>> 0 : 0, col = r.values.map(v => rgba(look[v] && look[v][1])), two = r.values.map(v => look[v] && look[v][3] ? [rgba(look[v][2]), look[v][3]] : null);
+  for (let i = 0, at = 0; i < s.length;) {
+    const v = s.charCodeAt(i++);
+    let n = 0;
+    for (let sh = 0; ; sh += 7) { const b = s.charCodeAt(i++); n |= (b & 127) << sh; if (b < 128) break; }
+    const q = two[v], b0 = at;
+    px.fill(col[v] || 0, at, at += n);
+    if (q) for (let k = b0; k < at; k++) { const x = k % r.w, z = (k - x) / r.w; if (q[1] === 'rows' ? z & 1 : q[1] === 'cols' ? x & 1 : !(x & 1 | z & 1)) px[k] = q[0]; }
+  }
+  q.putImageData(im, 0, 0);
+  return c;
+}
+/** Draws the map m of a place whose frame begins at screen position (X0, Y0), px pixels to a block. */
+function drawPlan(g, p, m, X0, Y0, px) {
+  const smooth = g.imageSmoothingEnabled;
+  [m.land, m.ground].forEach((r, k) => { if (m.pics[k]) { g.imageSmoothingEnabled = px * r.cell < 1; g.drawImage(m.pics[k], X0 + r.x * px, Y0 + r.z * px, r.w * r.cell * px, r.h * r.cell * px); } });
+  g.imageSmoothingEnabled = smooth;
+  g.setLineDash([]);
+  for (const pass of [0, 1]) for (const b of m.buildings) {   // edges first: they then never cover a neighbour; and a line stays between houses wall to wall
+    const x = X0 + b[1] * px, y = Y0 + b[2] * px, w = b[3] * px, h = b[4] * px;
+    if (x > W || y > H || x + w < 0 || y + h < 0) continue;
+    const e = px >= 1 ? 1 : 0.6;
+    if (!pass) { g.fillStyle = '#2b1d0e'; g.fillRect(x - e, y - e, w + 2 * e, h + 2 * e); continue; }
+    const c = px >= 1 ? 0.5 : px >= 0.5 ? 0.3 : 0; g.fillStyle = (VIL_USE[m.types[b[0]].use] || VIL_USE.small)[1]; g.fillRect(x + c, y + c, w - 2 * c, h - 2 * c);
+    if (px >= 1.5) {   // where the front is
+      const t = Math.max(2, 1.2 * px), d = 3 * px, f = b[5];
+      g.fillStyle = '#2b1d0e';
+      if (f === 0 || f === 2) g.fillRect(x + w / 2 - d / 2, f ? y : y + h - t, d, t); else g.fillRect(f === 1 ? x : x + w - t, y + h / 2 - d / 2, t, d);
+    }
+    const mark = VIL_MARK[m.types[b[0]].mark], k = Math.min(w, h) * 0.74;
+    if (mark && k >= 6) {
+      const u = Math.min(k, 24) / 16, path = mark[2] || (mark[2] = new Path2D(mark[1]));
+      g.save(); g.translate(x + w / 2 - 8 * u, y + h / 2 - 8 * u); g.scale(u, u);
+      if (u > 0.6) { g.lineWidth = 2; g.strokeStyle = 'rgba(20,12,4,0.55)'; g.stroke(path); }
+      g.fillStyle = '#ffffff'; g.fill(path, 'evenodd'); g.restore();
+    }
+  }
+  const sel = vil.house && vil.house.id === p.id && m.buildings[vil.house.n];
+  if (sel) { g.lineWidth = 2.5; g.strokeStyle = '#ffffff'; g.strokeRect(X0 + sel[1] * px - 2, Y0 + sel[2] * px - 2, sel[3] * px + 4, sel[4] * px + 4); }
+  const said = [];
+  if (px >= 1) for (const n of m.buildings.map((b, n) => n).sort((a, b) => m.buildings[b][3] * m.buildings[b][4] - m.buildings[a][3] * m.buildings[a][4])) {   // names of all that is no plain home or shed, one for a row of the same
+    const b = m.buildings[n], t = m.types[b[0]];
+    if (b !== sel && (t.use === 'home' || t.use === 'small' || t.use === 'workshop' && px < 1.4 || t.use === 'farm' && px < 2)) continue;
+    const x = X0 + (b[1] + b[3] / 2) * px, y = Y0 + (b[2] + b[4]) * px + 8;
+    if (b !== sel && said.some(q => q[0] === b[0] && Math.hypot(q[1] - x, q[2] - y) < 130)) continue;
+    said.push([b[0], x, y]);
+    addLabel({ o: { group: 'settlement-house', p, n }, text: t.name, x, y, anchor: 'c', size: 10, bold: false, spacing: 0, prio: b === sel ? 940 : 900 + b[3] * b[4] / 100,
+      fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)' });
+  }
+  vil.drawn.push({ p, m, X0, Y0, px });
+}
+function vilLegendHtml() {
+  const row = (l, mark) => `<div class="bl-row">${vilSwatch(l, mark)}<span>${mark ? VIL_MARK[mark][0] : l[0]}</span></div>`, set = new Set(), marks = new Map(), ground = new Set(), land = new Set();
+  for (const { m } of vil.drawn) {
+    for (const t of m.types) if (VIL_MARK[t.mark]) marks.set(t.mark, t.use); else set.add(t.use);
+    for (const [r, s] of [[m.ground, ground], [m.land, land]]) if (r.w) r.values.forEach((v, k) => { if (r.seen ? r.seen.has(k) : (r.seen = vilSeen(r)).has(k)) s.add(v); });
+  }
+  const part = (look, s) => Object.keys(look).filter(k => s.has(k)).map(k => row(look[k])).join('');
+  return `<div class="legend"><div class="lt">Houses and land of a place</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">${part(VIL_USE, set)}${Object.keys(VIL_MARK).filter(k => marks.has(k)).map(k => row(VIL_USE[marks.get(k)], k)).join('')}${part(VIL_GROUND, ground)}${part(VIL_LAND, land)}</div>` +
+    '<div class="hint">The dark mark on a house is its front. Click a house for what it is.</div></div>';
+}
+/** The patch of colour of a legend, with its pattern or symbol. */
+function vilSwatch([, c, d, how], mark) {
+  const bg = how === 'rows' ? `repeating-linear-gradient(0deg,${c} 0 3px,${d} 3px 5px)` : how === 'cols' ? `repeating-linear-gradient(90deg,${c} 0 2px,${d} 2px 4px)` : how === 'dots' ? `radial-gradient(circle,${d} 0 2.6px,${c} 3.2px)` : c;
+  return `<span class="bl-sw" style="background:${bg}">${mark ? `<svg viewBox="-2 -2 20 20" width="100%" height="100%" aria-hidden="true" style="display:block"><path fill="#fff" fill-rule="evenodd" d="${VIL_MARK[mark][1]}"/></svg>` : ''}</span>`;
+}
+/** Which values a rectangle of the map holds. */
+function vilSeen(r) {
+  const s = atob(r.runs), seen = new Set();
+  for (let i = 0; i < s.length;) { seen.add(s.charCodeAt(i++)); while (s.charCodeAt(i++) > 127); }
+  return seen;
+}
+function drawVillages(g) {
+  vil.hits = []; vil.drawn = [];
+  drawPlaces(g);
+  const now = vil.drawn.map(d => d.p.id + ':' + d.m.version).join(' ');
+  if (now !== (vil.planned || '')) { vil.planned = now; legendDirty = true; draw(); }   // the legend goes with what is drawn
+}
+function drawPlaces(g) {
+  if (state.view !== 'map') return;
+  const need = vilNeeds();
+  if (!need) { if (!vil.size) vilWanted(); return; }
+  if (!vil.asking && need.keys.some(k => !need.st.has(k))) { clearTimeout(vil.again); vil.again = setTimeout(vilWanted, 60); vil.open = true; }
+  const px = state.z / state.scale, km = kmPerPx(), min = vilMin(), size = vil.size * px, near = nativeOn();   // px: screen pixels per block
+  const squares = need.keys.map(k => need.st.get(k) || vil.stores[0].get(k) || vil.stores[8].get(k) || vil.stores[20].get(k)).filter(Boolean), per = vil.around * vil.size / state.scale, offs = per ? wrapOffsets() : [0];
+  g.save();
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const alpha = g.globalAlpha;
+  // land nobody has surveyed yet: hatched, and said in words where there is room
+  if (!vil.hatch) {
+    const c = document.createElement('canvas'), h = c.getContext('2d');
+    c.width = c.height = 12; h.lineWidth = 1.4; h.strokeStyle = 'rgba(20,16,10,0.8)';
+    h.beginPath(); for (const k of [-12, 0, 12]) { h.moveTo(k - 1, 13); h.lineTo(k + 13, -1); } h.stroke();
+    vil.hatch = g.createPattern(c, 'repeat');
+  }
+  for (const off of offs) for (const sq of squares) if (sq.open) {
+    const x = sx(sq.b * vil.size / state.scale + off), y = sy(sq.a * vil.size / state.scale);
+    if (x > W || y > H || x + size < 0 || y + size < 0) continue;
+    g.save(); g.translate(x, y); g.globalAlpha = alpha * 0.55; g.fillStyle = vil.hatch; g.fillRect(0, 0, size, size); g.restore();
+    if (size > 300) {   // (in wider views the line at the bottom says it: the words would run into the names)
+      const X = clamp(x + size / 2, Math.min(W, x + size) - size / 2, Math.max(0, x) + size / 2), Y = y + size * 0.3;   // (off the middle: a view opened on the player has him there)
+      g.font = '600 12px Inter, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 3; g.strokeStyle = 'rgba(16,12,6,0.85)'; g.strokeText('not surveyed yet', X, Y); g.fillStyle = '#fff6e4'; g.fillText('not surveyed yet', X, Y);
+    }
+  }
+  // roads: a dark edge first, then the road itself; close by they are true to scale and only roughly placed
+  if (km <= VIL_LINES) for (const pass of [0, 1]) for (const off of offs) for (const sq of squares) {
+    const x = sx(sq.b * vil.size / state.scale + off), y = sy(sq.a * vil.size / state.scale);
+    if (x - size > W || y - size > H || x + 2 * size < 0 || y + 2 * size < 0) continue;
+    g.save(); g.translate(x, y); g.scale(px, px);
+    for (const r of vilPaths(sq)) {
+      const major = r.rank !== 'path' && r.rank !== 'road';
+      if (r.rank === 'path' && (km > 0.7 || min >= 8) || r.rank === 'road' && (km > 1.6 || min >= 20)) continue;
+      const w = Math.max(r.width * px, r.rank === 'highway' ? 3.6 : major ? 2.4 : r.rank === 'road' ? 1.5 : 1.2);
+      const e = 20 / px + r.width, path = size > 2 * Math.max(W, H) ? vilCut(r, -x / px - e, -y / px - e, (W - x) / px + e, (H - y) / px + e) : r.path;
+      if (!path) continue;
+      g.globalAlpha = alpha * (near ? 0.7 : 1);
+      if (r.rank === 'path') {
+        g.setLineDash([0.1 / px, 3.6 / px]);
+        g.lineWidth = (pass ? w + 0.5 : w + 2) / px; g.strokeStyle = pass ? '#fdf6e3' : 'rgba(38,24,10,0.75)';
+      } else {
+        g.setLineDash([]);
+        g.lineWidth = (pass ? w : w + 1.8) / px; g.strokeStyle = pass ? (major ? '#ffdf8e' : '#fdf6e3') : 'rgba(38,24,10,0.8)';
+      }
+      g.stroke(path);
+    }
+    g.restore();
+  }
+  g.setLineDash([]); g.globalAlpha = alpha;
+  // the places: small ones below, and their names, thinned out as other names are
+  const all = [];
+  for (const off of offs) for (const sq of squares) for (const p of sq.places) {
+    if (p.buildings < min) continue;
+    const X = sx(p.x / state.scale + off), Y = sy(p.z / state.scale), R = (p.about || p.radius) * px;
+    if (X < -30 - R || Y < -30 - R || X > W + 30 + R || Y > H + 30 + R) continue;
+    all.push([p, X, Y, R]);
+  }
+  all.sort((a, b) => a[0].buildings - b[0].buildings);
+  const from = km > 2.5 ? 30 : km > 1.2 ? 20 : km > 0.5 ? 8 : 0, zoomK = clamp(0.8 / Math.sqrt(Math.max(km, 0.2)), 0.75, 1.25);
+  // a hamlet's name only where no larger place stands close by, until the map is near
+  const roomy = (p, X, Y) => p.buildings >= 8 || km <= 0.12 || !all.some(q => q[0] !== p && q[0].buildings >= p.buildings && Math.abs(q[1] - X) < 100 && Math.abs(q[2] - Y) < 34);
+  const signs = [];   // of the places drawn as signs: no name on top of them
+  for (const [p, X, Y, R] of all) {
+    const L = VIL_LOOK[p.kind] || VIL_LOOK.hamlet, r = L.r * zoomK, sel = vil.sel === p.id;
+    const m = px >= VIL_PLAN ? vilPlan(p) : null, about = !!p.about && R > 80;   // about: only the circle is known in which it stands (from farther away a sign will do: circles would cover the map)
+    if (m) drawPlan(g, p, m, X - p.x * px, Y - p.z * px, px);
+    else if (about) {
+      g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.fillStyle = L.fill; g.globalAlpha = alpha * (sel ? 0.22 : 0.1); g.fill(); g.globalAlpha = alpha;
+      g.setLineDash([2, 6]); g.lineWidth = 5; g.strokeStyle = 'rgba(255,250,238,0.5)'; g.stroke();
+      g.lineWidth = sel ? 3 : 2; g.strokeStyle = sel ? '#ffffff' : 'rgba(38,24,10,0.7)'; g.stroke(); g.setLineDash([]);
+    } else if (!p.about && R > 16) {   // how far the place and its fields reach
+      g.strokeStyle = 'rgba(38,24,10,0.55)'; g.lineWidth = 1.2; g.setLineDash([5, 5]); g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.stroke();
+      g.setLineDash([]); g.fillStyle = 'rgba(217,120,60,0.18)'; g.beginPath(); g.arc(X, Y, p.core * px, 0, 2 * Math.PI); g.fill(); g.stroke();
+    }
+    if (m || about) {   // no sign on top of its houses, nor a sharp point where it may not be
+      const y = m ? clamp(Y - p.core * px - 12, Math.min(18, Y), Y) : Y;
+      vil.hits.push([p, X, Y, m ? 0 : Math.min(R, 60)]);
+      if (p.name) addLabel({ o: Object.assign({ group: 'settlement' }, p), text: p.name, x: X, y, anchor: 'c', size: p.buildings >= 20 ? 14 : 13, bold: true, spacing: 0, prio: sel ? 960 : 955, fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)',
+        sub: about && R > 40 ? 'about here' : '', subFill: '#eadfc8' });
+      continue;
+    }
+    g.beginPath();
+    if (p.kind === 'town') g.rect(X - r, Y - r, 2 * r, 2 * r); else g.arc(X, Y, r, 0, 2 * Math.PI);
+    const sure = p.state !== 'possible', built = p.state === 'built';   // paler: the land there is not made yet
+    g.fillStyle = 'rgba(255,250,238,0.6)'; if (!sure) g.fill();
+    g.globalAlpha = alpha * (sure ? 1 : 0.5); g.fillStyle = L.fill; g.fill(); g.globalAlpha = alpha;
+    g.lineWidth = sel ? 2.4 : sure ? 1.5 : 1.1; g.strokeStyle = sel ? '#ffffff' : sure ? '#26180a' : 'rgba(38,24,10,0.62)'; g.stroke();
+    if (built && r > 3) { g.beginPath(); g.arc(X, Y, r * 0.34, 0, 2 * Math.PI); g.fillStyle = '#26180a'; g.fill(); }
+    vil.hits.push([p, X, Y, Math.max(8, r + 4)]); signs.push([p, X, Y, r]);
+    if (p.name && (p.buildings >= from && roomy(p, X, Y) || sel)) addLabel({ o: Object.assign({ group: 'settlement' }, p), text: p.name, x: X, y: Y, anchor: 'l', symR: r, sym: () => {}, signs, of: p,
+      size: p.buildings >= 30 ? 13 : p.buildings >= 20 ? 12 : p.buildings >= 8 ? 11 : 10, bold: p.buildings >= 20, spacing: 0, prio: sel ? 950 : 560 + 4 * p.buildings, fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)' });
+  }
+  g.restore();
+}
+/** A click on a place's sign or name opens its card. */
+function vilClick(X, Y) {
+  if (!LAYER.villages || !shownIn(LAYER.villages) || state.view !== 'map') return false;
+  for (const { p, m, X0, Y0, px } of vil.drawn) {   // a house first: the smallest under the pointer
+    const x = (X - X0) / px, z = (Y - Y0) / px, k = m.buildings.map((b, n) => [n, b]).filter(([, b]) => x >= b[1] - 1 && z >= b[2] - 1 && x <= b[1] + b[3] + 1 && z <= b[2] + b[4] + 1).sort((a, b) => a[1][3] * a[1][4] - b[1][3] * b[1][4])[0];
+    if (k) { vilHouse(p, k[0]); return true; }
+  }
+  let best = null;
+  for (const h of vil.hits) { const d = Math.hypot(h[1] - X, h[2] - Y); if (d <= h[3] && (!best || d < best[1])) best = [h[0], d]; }
+  if (!best) for (const { p, X0, Y0, px } of vil.drawn) if (Math.hypot(X0 + p.x * px - X, Y0 + p.z * px - Y) <= p.core * px) best = [p];
+  if (!best) return false;
+  vil.house = null;
+  vilOpen(best[0]);
+  return true;
+}
+/** A house of a place: marked on the map, and named in the card of the place. */
+function vilHouse(p, n) {
+  vil.house = { id: p.id, n };
+  if (vil.card && vil.card.id === p.id && $('feat-card').style.display !== 'none') { vilHouses(vil.card); draw(); } else vilOpen(p);
+}
+/** Fills in the card's list of what stands in the place, and the house clicked. */
+function vilHouses(d) {
+  const el = $('vil-houses'), e = vil.plans.get(d.id);
+  if (!el || d.state !== 'built' || d.version == null) return;
+  const m = vilPlan(d);
+  if (!m) { const q = vil.plans.get(d.id); if (q && q.asking) q.wait.then(() => { if (vil.card === d) vilHouses(d); }); return; }
+  const count = m.types.map(() => 0), h = vil.house && vil.house.id === d.id ? m.buildings[vil.house.n] : null;
+  for (const b of m.buildings) count[b[0]]++;
+  const sum = k => m.types.reduce((a, t, n) => a + ((t.counts !== false) === k ? count[n] : 0), 0), all = sum(true), extra = sum(false);
+  if ($('vil-count')) $('vil-count').textContent = all;
+  const rows = Object.entries(VIL_USE).map(([k, [name, c]]) => {
+    const l = m.types.map((t, n) => [t.name, count[n], t.use]).filter(t => t[2] === k).sort((a, b) => b[1] - a[1]);
+    return l.length ? `<div class="vil-use">${vilSwatch(['', c], k === 'church' ? k : '')}<span><span class="vil-un">${name}${l.length > 1 || l[0][0] !== name ? '' : l[0][1] > 1 ? ' × ' + l[0][1] : ''}</span> ${l.length === 1 && l[0][0] === name ? '' : l.map(t => escapeHtml(t[0]) + (t[1] > 1 ? ' × ' + t[1] : '')).join(', ')}</span></div>` : '';
+  }).join('');
+  el.innerHTML = (h ? `<div class="vil-house"><b>${escapeHtml(m.types[h[0]].name)}</b><br><span class="hint">${(u => u === m.types[h[0]].name ? '' : u + ', ')((VIL_USE[m.types[h[0]].use] || VIL_USE.small)[0])}${h[3]} × ${h[4]} blocks, its front to the ${['south', 'west', 'north', 'east'][h[5]] || 'street'}, at x ${h[1] + (h[3] >> 1)} · z ${h[2] + (h[4] >> 1)}</span></div>` : '') +
+    `<details ${vil.unfold ? 'open' : ''}><summary>What stands here: ${all} building${all === 1 ? '' : 's'}${extra ? `, and ${extra} thing${extra === 1 ? '' : 's'} not counted (wells, stalls, sheds)` : ''}</summary>${rows}</details>`;
+  el.querySelector('details').ontoggle = x => { vil.unfold = x.target.open; };
+}
+/** The layer's own controls, under its opacity. */
+function vilLayerSub() {
+  const sub = document.createElement('div');
+  sub.className = 'layer-sub';
+  const opts = [['auto', 'what fits the zoom'], ['0', 'all places (close enough)'], ['8', '8 buildings or more'], ['20', '20 buildings or more'], ['30', '30 buildings or more']];
+  sub.innerHTML = `<label class="hint">Show <select aria-label="Smallest place shown">${opts.map(([k, n]) => `<option value="${k}" ${vil.min === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` +
+    '<button data-a="find">Find villages…</button><div class="hint">Hatched land is not surveyed yet: what stands there is not known. It is surveyed while you look at it. A wide pale ring is a place that stands somewhere inside it: the exact spot is known once its land is made. Close to a place the game has planned you see its streets, houses and fields.</div>';
+  sub.querySelector('select').onchange = e => { vil.min = e.target.value; try { localStorage.setItem('tdx-vil-min', vil.min); } catch (_) {} draw(); };
+  sub.querySelector('button').onclick = () => { openPanel('places'); $('sec-villages').open = true; $('vil-size').focus(); };
+  return sub;
+}
+
+// ── The card of a place ──
+async function vilOpen(p) {
+  vil.sel = p.id; draw(); vilRender();
+  let d;
+  try {
+    const r = await vilFetch(`/api/settlements/card?x=${p.at[0]}&z=${p.at[1]}`);
+    d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+  } catch (e) { toast('This place could not be read: ' + e.message); return; }
+  if (vil.sel === p.id) vilCard(d);
+}
+/** Has the land of a possible place made, so that its exact spot is known, or that nothing stands there. */
+async function vilSpot(p) {
+  if (vil.looking) { if (vil.looking.id === p.id) { vil.looking.stop = true; vilSpotButton(); } return; }
+  const q = vil.looking = { id: p.id, stop: false, now: null }; vilSpotButton();
+  let d = null, err = '';
+  while (true) {   // asking is what keeps it going
+    try {
+      const r = await vilFetch(`/api/settlements/spot?x=${p.at[0]}&z=${p.at[1]}${q.stop ? '&stop=1' : ''}`, { method: 'POST', headers: { 'X-TD-Explorer': '1' } });
+      d = await r.json();
+      if (!r.ok) { err = d.error || 'HTTP ' + r.status; d = null; }
+    } catch (_) { d = null; err = 'the explorer does not answer.'; }
+    if (!d || !d.working) break;
+    q.now = d; vilSpotButton();
+    for (let k = 0; k < 10 && !q.stop; k++) await new Promise(f => setTimeout(f, 100));
+  }
+  vil.looking = null; vilSpotButton();
+  if (q.stop && (!d || d.state === 'possible')) { toast('Stopped. The land made so far is kept for a while.'); return; }
+  if (!d) { toast('The exact spot is not known yet: ' + err); return; }
+  for (const st of Object.values(vil.stores)) for (const q of st.values()) if (q.places.some(o => o.id === p.id)) q.old = true;   // read again: its sign moves or goes
+  clearTimeout(vil.again); vil.again = setTimeout(vilWanted, 30);
+  if (vil.found) vilAsk();
+  if (vil.sel === p.id && $('feat-card').style.display !== 'none') { vilCard(d); draw(); }
+  else toast(d.state === 'empty' ? `${vilName(p)}: nothing stands there, the ground is unfit.` : `${vilName(d)}: about ${vilCount(d)} at x ${d.x}, z ${d.z}.`);
+}
+/** The button of the card, and under it how far the search is. */
+function vilSpotButton() {
+  const b = $('feat-card').querySelector('[data-v="spot"]'), t = $('vil-spot');
+  if (!b) return;
+  const q = vil.looking, mine = !!q && q.id === b.dataset.id, d = q && q.now;
+  b.disabled = !!q && (!mine || q.stop);
+  b.textContent = !q ? 'Find the exact spot' : !mine ? 'Busy with another place…' : q.stop ? 'Stopping…' : 'Stop looking';
+  if (!t) return;
+  const s = !mine ? '' : 'Making the land here' + (d && d.seconds > 2 ? `, ${fmtSecs(d.seconds)} so far` : '') + '. It goes on when you close this card.';
+  if (t.textContent !== s) t.textContent = s;
+  t.style.display = s ? '' : 'none';
+}
+function vilCard(d) {
+  // the side of the planet the view is on
+  const shift = state.planet ? Math.round((state.cx * state.scale - d.x) / state.planet.period) * state.planet.period : 0;
+  vil.card = d; feat.card = null;
+  const el = $('feat-card'), kv = (a, b) => `<div class="fc-kv"><span>${a}</span><span>${b}</span></div>`, c = d.climate, built = d.state === 'built', sure = built || d.state === 'certain', none = d.state === 'empty';
+  const water = built && [d.coast ? 'the sea' : '', d.river ? 'a river' : ''].filter(Boolean).join(' and '), RANK = { highway: 'Highway', main: 'Main road', road: 'Country road', path: 'Footpath' };
+  el.innerHTML = `<div class="fc-kind">${d.kind[0].toUpperCase() + d.kind.slice(1)}</div><div class="fc-name">${escapeHtml(vilName(d))}</div>` +
+    (none ? '<div class="hint">No village stands here: the ground is too steep, too wet or in the sea.' + (d.roads.length ? ' The roads still meet here.' : '') + '</div>' : '') +
+    (none ? '' : kv('Buildings', built ? `<b id="vil-count" style="font-weight:inherit">${d.buildings}</b>` : `about ${d.buildings}`) + (d.news ? `<div class="hint">${escapeHtml(d.news)}</div>` : '') + (d.lives ? kv('Lives from', VIL_LIVES[d.lives] || d.lives) : '') + (d.site ? kv('Founded', VIL_SITE[d.site] || d.site) : '')) + kv(sure ? 'Position' : 'Position, roughly', `x ${d.x} · z ${d.z}` + (d.about ? `<br>within ${d.about.toLocaleString('en-US')} blocks` : '')) + (none ? '' : kv('Across, with its fields', `${(2 * d.radius).toLocaleString('en-US')} blocks`)) +
+    (c ? kv('Climate', `${c.mean_c} °C, ${c.coldest_c} to ${c.warmest_c} °C`) + kv('Rain a year', `${c.rain_mm.toLocaleString('en-US')} mm`) + (c.farmland ? kv('Farmland', c.farmland) : '') : '') + (water ? kv('Lies by', water) : '') +
+    '<div id="vil-houses" role="status"></div>' +
+    (d.roads.length ? `<div class="hint">Neighbours, with the way by road</div><div class="vil-roads">${d.roads.map((r, k) => `<button class="small" data-r="${k}" title="${RANK[r.rank] || 'Road'}, about ${r.length.toLocaleString('en-US')} blocks by road: go there">${escapeHtml(vilName(r))} · ${fmtKm(r.length)} ${bearing(d.x, d.z, r.x, r.z)}</button>`).join('')}</div>` : kv('Roads', d.roads_open ? 'not worked out yet' : 'none')) +
+    (d.state === 'possible' ? '<div class="hint">Possible place: the land here is not made yet. It decides the exact spot, or that nothing stands here. Finding out makes the land, which can take a few minutes.</div>' +
+      `<div class="row rc-btns"><button data-v="spot" data-id="${escapeHtml(d.id)}">Find the exact spot</button></div><div class="hint" id="vil-spot" role="status" style="display:none"></div>` : d.state === 'certain' ? '<div class="hint">The spot is certain. The place is built when somebody comes near, and only then is the number of buildings final.</div>' : '') +
+    `<div class="row rc-btns"><button data-v="go">Go there</button><button data-v="wp" ${state.wpAvailable ? '' : 'disabled title="Waypoints need an open world"'}>Make waypoint</button>` +
+    `<button data-v="tp" ${state.canTeleport ? '' : `disabled title="${escapeHtml(state.tpReason || '')}"`}>Teleport</button><button data-v="close">Close</button></div>`;
+  el.style.display = 'block';
+  el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const r = d.roads[+b.dataset.r]; vilGo(r, false); vilOpen(r); });
+  const act = { go: () => vilGo(d, true), spot: () => vilSpot(d), tp: () => teleport(d.x, d.z), close: () => { closeFeatCard(); vil.sel = null; vil.house = null; draw(); vilRender(); },
+    wp: () => { openWaypointDialog(null, d.x + shift, d.z); $('wp-name').value = vilName(d); } };
+  el.querySelectorAll('[data-v]').forEach(b => b.onclick = act[b.dataset.v]);
+  vilSpotButton(); vilHouses(d);
+}
+/** Moves the view to a place; {@code close}: near enough to see its streets, else no nearer than it is legible. */
+function vilGo(p, close) {
+  if (state.view !== 'map') setViewMode('map');
+  let x = p.x;
+  if (state.planet) x += Math.round((state.cx * state.scale - x) / state.planet.period) * state.planet.period;
+  setView(x / state.scale, p.z / state.scale, close ? clamp(Math.min(W, H) * 0.7 / (2 * (p.about || (p.state === 'built' ? 1.3 * p.core : p.radius))) * state.scale, 1 / 64, ZMAX) : Math.max(state.z, 1 / 24));
+  if (!LAYER.villages.on) layerOn(LAYER.villages);
+}
+
+// ── Find villages ──
+function vilForm() {
+  const size = $('vil-size'), rad = $('vil-radius'), s0 = size.value || '8', r0 = rad.value || '250';
+  size.innerHTML = VIL_SIZES.map(([n, t]) => `<option value="${n}">${t}</option>`).join('');
+  rad.innerHTML = VIL_KM.map(k => `<option value="${k}">${k.toLocaleString('en-US')} km</option>`).join('');
+  size.value = s0; rad.value = r0;
+  const off = vilOff();
+  $('vil-off').style.display = off ? '' : 'none'; $('vil-off').textContent = off || '';
+  $('vil-form').style.display = $('vil-status').style.display = off ? 'none' : '';
+}
+async function vilFind(further) {
+  if (vil.busy) { vil.run++; vil.busy = false; vilRender(); return; }   // the button says Stop
+  let q = vil.q;
+  if (!further || !q) {
+    let x = state.cx * state.scale, z = state.cz * state.scale;
+    if (state.view !== 'map') [x, z] = geoToBlock(world.lon0, world.lat0);
+    const me = myPlayer(), mine = $('vil-origin').value === 'player' && me;
+    if (mine) { x = me.x; z = me.z; }
+    q = { x: Math.round(x), z: Math.round(z), from: mine ? 'your player' : 'the map centre' };
+  }
+  q = { x: q.x, z: q.z, from: q.from, km: further ? further : +$('vil-radius').value, min: +$('vil-size').value, text: $('vil-text').value.trim() };
+  vil.q = q; vil.found = null;
+  await vilAsk();
+}
+async function vilAsk() {
+  const q = vil.q, run = ++vil.run;
+  if (!q) return;
+  vil.busy = true; vilRender();
+  try {
+    for (;;) {
+      const r = await vilFetch(`/api/settlements/search?x=${q.x}&z=${q.z}&km=${q.km}&min=${q.min}&sort=${vil.sort}&page=${PAGE}` + (q.text ? '&q=' + encodeURIComponent(q.text) : '')), d = await r.json();
+      if (vil.run !== run) return;
+      if (!r.ok) throw new Error(d.error);
+      vil.found = d; vil.named = d.named; vilRender();
+      if (d.done >= d.total) break;
+      if (d.open) await new Promise(f => setTimeout(f, 800));   // new land is being surveyed; when nobody asks any more, that ends
+      if (vil.run !== run) return;
+    }
+  } catch (e) { if (vil.run === run) $('vil-status').textContent = 'The search ended: ' + (e.message || 'the explorer does not answer') + '.'; vil.busy = false; vilButtons(); return; }
+  vil.busy = false; vilRender();
+}
+function vilButtons() {
+  const d = vil.found;
+  $('btn-vil').textContent = vil.busy ? 'Stop' : 'Find villages';
+  $('btn-vil-clear').disabled = !d && !vil.busy;
+  const more = $('btn-vil-more'), next = vil.q && VIL_KM.find(k => k > vil.q.km);
+  more.disabled = !d || vil.busy || !next; more.textContent = d && next ? `Search ${next.toLocaleString('en-US')} km` : 'Search further';
+  $('vil-textrow').style.display = vil.named ? '' : 'none';
+  $('vil-sortrow').style.display = d && d.found ? '' : 'none';
+  $('vil-bar').style.display = vil.busy ? '' : 'none';
+  if (vil.busy) { const p = d && d.total ? Math.round(100 * d.done / d.total) : 0; $('vil-bar').firstElementChild.style.width = p + '%'; $('vil-bar').setAttribute('aria-valuenow', p); }
+}
+function vilRender() {
+  const d = vil.found, q = vil.q, el = $('vil-results');
+  vilButtons();
+  $('vil-badge').textContent = d && d.found ? String(d.found) : '';
+  if (!q || !d) { rivPut(el, ''); if (!vil.busy && !q) $('vil-status').textContent = vil.why || (vil.mine ? 'Looks through the settlements you have discovered.' : 'Looks through the world\'s own list of settlements. New land is surveyed on the way.'); return; }
+  const what = q.min >= 30 ? ['town', 'towns'] : q.min >= 20 ? ['large village or town', 'large villages and towns'] : q.min >= 8 ? ['village or town', 'villages and towns'] : ['settlement', 'settlements'];
+  let t = `${d.found ? d.found.toLocaleString('en-US') : 'No'} ${what[d.found === 1 ? 0 : 1]}${q.min ? ` of ${q.min} buildings or more` : ''}${q.text ? ` with "${q.text}" in the name` : ''} within ${q.km.toLocaleString('en-US')} km of ${q.from}`;
+  const land = d.open ? `${d.open} of ${d.total} areas ${d.open === 1 ? 'is' : 'are'} not surveyed yet` : '';
+  if (vil.busy) t = 'Searching. ' + t + ' so far' + (land ? `. ${land}: that is being done now, the nearest first, and kept` : ''); else if (d.done < d.total) t = (land ? `Stopped: ${land}. ` : `Stopped after ${d.done} of ${d.total} areas. `) + t + ' so far';
+  else if (d.found > d.places.length) t += `; the ${d.places.length} ${vil.sort === 'big' ? 'largest' : 'nearest'} are listed`;
+  if (d.discovered) t = d.why ? d.why.replace(/\.$/, '') : t + '. Only places you have discovered are shown';
+  if ($('vil-status').textContent !== t + '.') $('vil-status').textContent = t + '.';
+  const keep = el.scrollTop, focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+  const put = rivPut(el, d.places.map((p, k) => `<div class="riv${vil.sel === p.id ? ' sel' : ''}" role="listitem"><button class="rh" data-k="${k}" title="Show this place on the map"><span class="vs ${p.kind.replace(' ', '-')}${p.state === 'possible' ? ' maybe' : ''}" aria-hidden="true"></span>` +
+    `<span><span class="nm">${escapeHtml(vilName(p))}</span>${p.state === 'possible' ? ' <span class="rd">possible</span>' : ''}<span class="rd" style="display:block">${fmtKm(p.away)} ${bearing(d.x, d.z, p.x, p.z)} · x ${p.x} z ${p.z}</span></span><span class="rw">${p.state === 'built' ? '' : 'about '}${p.buildings}<small>buildings</small></span></button></div>`).join(''));
+  if (!put) return;   // a button in it is pressed: shown when it is let go
+  if (put === 2) el.scrollTop = keep;
+  el.querySelectorAll('button.rh').forEach(b => b.onclick = () => { const p = d.places[+b.dataset.k]; vilGo(p, false); vilOpen(p); });
+  if (put === 2 && focus != null) { const f = el.querySelector(`[data-k="${focus}"]`); if (f) f.focus(); }
+}
+addEventListener('pointerup', () => { if (riv.held) setTimeout(vilRender, 70); });
+$('btn-vil').onclick = () => vilFind();
+$('btn-vil-more').onclick = () => { const n = VIL_KM.find(k => k > vil.q.km); if (n) { $('vil-radius').value = n; vilFind(n); } };
+$('btn-vil-clear').onclick = () => { vil.run++; vil.busy = false; vil.q = vil.found = null; vilRender(); };
+$('vil-text').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!vil.busy) vilFind(); } };
+$('vil-sortrow').querySelectorAll('button').forEach(b => b.onclick = () => {
+  vil.sort = b.dataset.s;
+  $('vil-sortrow').querySelectorAll('button').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', x === b); });
+  vilAsk();
+});
+/** The Go-to box: a name no place of the planet's map has may be a village's. The nearest of that name, or null. */
+async function vilNamed(text) {
+  if (!vil.named || vilOff()) return null;
+  const end = performance.now() + 6000, want = text.toLowerCase();
+  let hit = null;
+  for (;;) {
+    const r = await vilFetch(`/api/settlements/search?x=${Math.round(state.cx * state.scale)}&z=${Math.round(state.cz * state.scale)}&km=1500&min=0&q=${encodeURIComponent(text)}`);
+    if (!r.ok) return hit;
+    const d = await r.json();
+    hit = d.places.find(p => p.name.toLowerCase() === want) || d.places.find(p => p.name.toLowerCase().startsWith(want)) || d.places[0] || null;
+    if (hit && hit.name.toLowerCase() === want || d.done + d.open >= d.total || performance.now() > end) return hit;   // (land not surveyed yet is not looked at)
+  }
+}
+
 // ── Search by name (the Go-to box) ──
 {
   const goto = $('btn-goto').onclick;
   $('btn-goto').onclick = () => {
     const t = $('goto-input').value.trim();
-    if (/^(-?\d+)[\s,]+(?:(-?\d+|~)[\s,]+)?(-?\d+)$/.test(t) || !feat.data) { goto(); return; }
+    if (/^(-?\d+)[\s,]+(?:(-?\d+|~)[\s,]+)?(-?\d+)$/.test(t) || !t) { goto(); return; }
+    const village = async () => { const p = await vilNamed(t).catch(() => null); if (p) { vilGo(p, false); vilOpen(p); } else if (feat.data) toast('No place by that name (type x z for a position)'); else goto(); };
+    if (!feat.data) { village(); return; }
     const q = t.toLowerCase(), all = Object.values(feat.data.byId);
     const hit = all.find(o => o.name.toLowerCase() === q) || all.find(o => o.name.toLowerCase().startsWith(q)) || all.find(o => o.name.toLowerCase().includes(q));
-    if (!hit) { toast('No place by that name (type x z for a position)'); return; }
+    if (!hit) { village(); return; }
     const at = hit.peak || hit.at || hit.deepest || hit.outlet || hit.mouth;
     const lid = { landmasses: 'landmasses', summits: 'summits', basins: 'ocean_basins', watersheds: 'watersheds', rivers: 'streams', volcanoes: 'hazards' }[hit.group];
     if (LAYER[lid] && !LAYER[lid].on) layerOn(LAYER[lid]);
@@ -5419,6 +6831,7 @@ function applyStatus(d) {
   if (d.tile_pad != null) { PAD = d.tile_pad; S = T + 2 * PAD; }
   if (d.max_level != null) MAX_LEVEL = d.max_level;
   if (d.climate_tile) C = d.climate_tile;
+  ZMAX = Math.max(8, 4 * state.scale);
   $('seed-display').textContent = d.seed;
   const mpb = state.res / state.scale;
   $('coord-scale').textContent = `World scale ${state.scale}: 1 block = ${mpb % 1 === 0 ? mpb : mpb.toFixed(2)} m, 1 map pixel at full zoom = ${state.scale} blocks`;
@@ -5457,6 +6870,7 @@ async function init() {
   rulerLoad(); rulerCard();
   refreshWeather(false);
   try { if (localStorage.getItem('tdx-wx-auto') === '1') { $('wx-auto').checked = true; setAutoWeather(true); } } catch (_) {}
+  rivReset(); rivForm(); vilForm();
   if (typeof loadFeatures === 'function') loadFeatures(false);
   if (ui.closed || window.innerWidth < 900) { $('panel').classList.add('collapsed'); syncTabs(); } else openPanel(ui.tab);
   setReadout(ui.ro); syncTools();
@@ -5653,6 +7067,7 @@ updateInfo = function () {
   if (me) rows.push(['From ' + escapeHtml(me.name), `${fmtKm(Math.hypot(bx - me.x, bz - me.z))} ${bearing(me.x, me.z, bx, bz)}`]);
   const pk = Math.round(i * state.z / 3) + ':' + Math.round(j * state.z / 3) + ':' + state.z.toFixed(5);
   requestPoint(`i=${i.toFixed(1)}&j=${j.toFixed(1)}`, pk);
+  rows.push(...rivRows(i, j));
   pointRows(pk).forEach(r => rows.push([r[0], r[1]]));
   const sk = state.planet ? 'g' + blockToGeo(bx, bz).map(v => v.toFixed(2)).join(':') : 's' + Math.round(i / 64) + ':' + Math.round(j / 64);
   requestSun(state.planet ? `lat=${blockToGeo(bx, bz)[1].toFixed(3)}&lon=${blockToGeo(bx, bz)[0].toFixed(3)}` : `i=${i.toFixed(1)}&j=${j.toFixed(1)}`, sk);
@@ -5678,6 +7093,7 @@ updateWorldInfo = function () {
   }
   const pk = 'g' + ge[0].toFixed(1) + ':' + ge[1].toFixed(1);
   requestPoint(`lat=${ge[1].toFixed(3)}&lon=${ge[0].toFixed(3)}`, pk);
+  rows.push(...rivRows(bz / state.scale, bx / state.scale));
   pointRows(pk).forEach(x => rows.push([x[0], x[1]]));
   const sk = 'g' + ge[0].toFixed(2) + ':' + ge[1].toFixed(2);
   requestSun(`lat=${ge[1].toFixed(3)}&lon=${ge[0].toFixed(3)}`, sk);
@@ -5884,6 +7300,8 @@ const HELP_TASKS = [
   ['Where am I?', 'Press F. The readout at the top right shows the place under the pointer.'],
   ['Look at a layer', 'Press 1, type its name, tick it. Hover a row and press "only" to see it alone.'],
   ['A clean map with names', 'Layers › Clean physical: relief, rivers and the planet\'s names, nothing else.'],
+  ['Find a large river', 'Places › Find rivers: choose a size and a distance. Click a result to see its whole course; it gives the /tp to its bank.'],
+  ['Find a village', 'Places › Find villages: choose a size and a distance. The layer Villages and roads (Human) shows them on the map; click one for its card.'],
   ['Measure', 'R, then click the points; A for an area. The card shows lengths, area and the profile.'],
   ['Rename a place', 'N, then click its name on the map, type, Enter.'],
   ['Teleport or copy /tp', 'Click the map: the card has Copy /tp and Teleport. Or point and press C.'],
@@ -6350,7 +7768,7 @@ function exportBody() {
   const vectors = exportVectors();
   if (cf) vectors.frontiers = [exportFrontier(cf)];
   return { projection: pj, selection, centre, width: $('ex-width').value === 'max' ? 'max' : +$('ex-width').value, layers, composite, quality: $('ex-quality').value, labels: $('ex-names').checked,
-    geo_labels: state.planet && $('ex-names').checked ? exGeoCats() : [],
+    geo_labels: !$('ex-names').checked ? [] : state.planet ? exGeoCats() : shownIn(LAYER.streams) && featMode('streams') !== 'outline' ? ['rivers'] : [],
     options: { season: state.seasonMode, phys: state.phys.land, clouds: state.cloudStyle, satclouds: state.satClouds ? '1' : '0', satsun: state.satSun, satnight: state.satNight ? '1' : '0',
       filter: filterRanges().map(x => `${x.ch}:${x.lo}:${x.hi}`).join(',') },
     clock: state.wx.fixed != null ? state.wx.fixed : state.wx.live ? null : state.wx.clock,
@@ -6410,7 +7828,7 @@ pollExport = async function () {
     let eta = '';
     if (d.eta_s != null) eta = ` · about ${fmtSecs(d.eta_s)} left`;
     else if (d.progress > 0.05 && d.state === 'running' && !d.tiles_new) eta = ` · about ${fmtSecs(d.elapsed_s * (1 - d.progress) / d.progress)} left`;
-    $('ex-status').textContent = `${pc}% · ${d.message} · ${fmtSecs(d.elapsed_s)}` + eta + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '');
+    $('ex-status').textContent = `${pc}% · ${d.message} · ${fmtSecs(d.elapsed_s)}` + eta + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '') + (d.lacks ? ' · ' + d.lacks : '');
     if (d.state === 'done' || d.state === 'failed' || d.state === 'cancelled') {
       clearInterval(ex.timer); exForget();
       $('ex-cancel').textContent = 'Close'; $('ex-start').disabled = false;

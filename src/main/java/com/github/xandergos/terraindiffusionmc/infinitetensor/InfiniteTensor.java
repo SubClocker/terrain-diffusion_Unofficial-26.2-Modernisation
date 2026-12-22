@@ -200,7 +200,6 @@ public class InfiniteTensor {
     public static volatile Runnable beforeWindow = () -> { };
 
     private void computeSingle(int[] windowIndex) {
-        beforeWindow.run();
         List<FloatTensor> args = new ArrayList<>(deps.length);
         for (int i = 0; i < deps.length; i++) {
             int[][] bounds = depWindows[i].getBounds(windowIndex);
@@ -212,6 +211,7 @@ public class InfiniteTensor {
             }
             args.add(deps[i].getSlice(depStart, depEnd));
         }
+        beforeWindow.run();
         FloatTensor result = function.apply(windowIndex, args);
         validateOutputShape(result, windowIndex);
         store.cacheWindow(id, windowIndex, result);
@@ -220,7 +220,6 @@ public class InfiniteTensor {
     private void computeBatched(List<int[]> windowIndices) {
         int from = 0;
         while (from < windowIndices.size()) {
-            beforeWindow.run();
             int to = Math.min(from + batchSize, windowIndices.size());
             List<int[]> batch = windowIndices.subList(from, to);
 
@@ -241,6 +240,7 @@ public class InfiniteTensor {
                 args.add(depArgs);
             }
 
+            beforeWindow.run();
             List<FloatTensor> outputs = batchFunction.apply(batch, args);
             for (int k = 0; k < batch.size(); k++) {
                 FloatTensor result = outputs.get(k);
