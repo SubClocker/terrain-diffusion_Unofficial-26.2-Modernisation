@@ -107,7 +107,7 @@ public final class TreeLife {
         BlockState at = level.getBlockState(foot);
         boolean seedling = at.getBlock() instanceof SeedlingBlock;
         RandomSource random = level.getRandom();
-        if (!seedling && SnowBlocks.buried(level, foot) instanceof BlockState b && b.getBlock() instanceof SeedlingBlock) {
+        if (!seedling && SnowBlocks.buried(level, foot) instanceof BlockState b && (b.getBlock() instanceof SeedlingBlock || b.getBlock() instanceof CrownBlock)) {
             t.next = now + later(random, 2);   // under the snow: it waits for the thaw
             return true;
         }

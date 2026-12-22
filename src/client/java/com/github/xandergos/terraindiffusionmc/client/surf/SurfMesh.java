@@ -526,7 +526,8 @@ public final class SurfMesh {
                         white = roller(p, f.plunge[j], q);
                         air = (float) smooth01((p - 0.6) / 1.2);
                         // the roller goes with the wave; behind it the foam stays where it is
-                        if (h > 0.25f) kind += (float) (0.48 * Math.min(1, speed / FROTH) * smooth01((white - 0.5) / 0.4) * smooth01((q - 0.35 * BreakerTable.REAR) / (0.5 * BreakerTable.REAR)));
+                        // (on the lip only once it has come down: before that it would pass for shallow water over sand)
+                        if (h > 0.25f) kind += (float) ((lip ? smooth01((p - 1) / 0.3) : 1) * 0.48 * Math.min(1, speed / FROTH) * smooth01((white - 0.5) / 0.4) * smooth01((q - 0.35 * BreakerTable.REAR) / (0.5 * BreakerTable.REAR)));
                         // the roller is a heap of tumbling lumps, not a ramp: here the broad ones, which the paths can carry
                         // without corners; the shader makes the small ones
                         double rough = h * 0.24 * smooth01((p - 0.7) / 0.6) * smooth01((white - 0.4) / 0.4) * Math.min(1, 3 * fy[q]);
@@ -778,6 +779,8 @@ public final class SurfMesh {
         // where waves break the water is never clear: sand and bubbles
         // (told by the depth alone: paths that converge would show as rays that run out to sea)
         air = Math.max(air, (float) (0.38 * smooth01((Math.min(1.1f, r.gain[k]) * field.sea.hs() / (0.82 * Math.max(0.05, r.depth[k])) - 0.75) / 0.5)));
+        // (nor is the lip sandy, which is drawn out of the clear water of the face: there is less water behind it than down to the ground)
+        air *= 1 - (1 - white) * (float) smooth01((deep(r, s) + y - thick) / 0.5 - 0.4);
         // the part of each wave that a rock face throws back
         if (r.cliff) {
             for (int i = 0; i < ps.length && i < 3; i++) {
@@ -1240,17 +1243,24 @@ public final class SurfMesh {
             impacts.add(new Impact(x, z, h, fall > 0.4, false));
             // a ragged curtain where the lip lands: much of it here, little there, most of it low, a few jets high
             double much = 0.25 + 1.5 * Math.pow(0.5 + 0.5 * SurfField.noise(r.along / 2.3 + 7.1 * w, 3.3 * w, 51), 2);
-            int n = f.hit[j] ? 0 : (int) (part * fall * much * (16 + 14 * h) + random.nextDouble());
+            int n = f.hit[j] ? 0 : (int) (part * fall * much * (11 + 9 * h) + random.nextDouble());
             for (int i = 0; i < n; i++) {
-                double ahead = 1.5 * h + 1.2 * random.nextDouble() * h, aside = 1.2 * (random.nextDouble() - 0.5), high = random.nextDouble();
+                double ahead = fx[TIP] + (0.9 * random.nextDouble() - 0.2) * h, aside = 3.2 * (random.nextDouble() - 0.5), high = random.nextDouble();
                 throwSpray(x + r.dx[k] * ahead - r.dz[k] * aside, surfaceY + 0.15 * h, z + r.dz[k] * ahead + r.dx[k] * aside, r.dx[k] * c * (0.3 + 0.9 * random.nextDouble()),
                         Math.sqrt(2 * field.sea.g() * h) * (0.2 + 0.9 * high * high), r.dz[k] * c * (0.3 + 0.9 * random.nextDouble()), size(0.07f + 0.10f * h));
             }
-        } else if (p > 0.3 && p < 4 && !f.hit[j] && random.nextDouble() < 16 * dp * (0.4 + fall) * part) {
-            // blown off the lip and out of the roller: shreds side by side along the crest, not single balls
+        } else if (p > 0.45 && p < 1 && !f.hit[j]) {
+            // torn off the lip's edge, along all of it: many, small; the wind takes them
+            for (int i = (int) (90 * dp * fall * part * Math.min(1, h) + random.nextDouble()); i > 0; i--) {
+                double aside = 2.4 * (random.nextDouble() - 0.5), quick = c * (0.75 + 0.35 * random.nextDouble());
+                throwSpray(x + r.dx[k] * fx[TIP] - r.dz[k] * aside, surfaceY + h * fy[TIP] + 0.1 * random.nextDouble(), z + r.dz[k] * fx[TIP] + r.dx[k] * aside,
+                        r.dx[k] * quick, Math.sqrt(2 * field.sea.g() * h) * (0.30 * random.nextDouble() - 0.1), r.dz[k] * quick, size(0.03f + 0.025f * h));
+            }
+        } else if (p >= 1 && p < 4 && !f.hit[j] && random.nextDouble() < 16 * dp * (0.4 + fall) * part) {
+            // out of the roller: shreds side by side along the crest, not single balls
             for (int i = 0; i < 4; i++) {
-                double ahead = p < 1 ? h * (0.7 + 0.4 * random.nextDouble()) : 1.8 * h * random.nextDouble(), aside = 2.6 * (random.nextDouble() - 0.5), quick = c * (0.6 + 0.35 * random.nextDouble());
-                throwSpray(x + r.dx[k] * ahead - r.dz[k] * aside, surfaceY + h * (p < 1 ? 0.85 + 0.1 * random.nextDouble() : 0.4 + 0.5 * random.nextDouble()), z + r.dz[k] * ahead + r.dx[k] * aside,
+                double ahead = 1.8 * h * random.nextDouble(), aside = 2.6 * (random.nextDouble() - 0.5), quick = c * (0.6 + 0.35 * random.nextDouble());
+                throwSpray(x + r.dx[k] * ahead - r.dz[k] * aside, surfaceY + h * (0.4 + 0.5 * random.nextDouble()), z + r.dz[k] * ahead + r.dx[k] * aside,
                         r.dx[k] * quick, Math.sqrt(2 * field.sea.g() * h) * 0.40 * random.nextDouble(), r.dz[k] * quick, size(0.05f + 0.06f * h));
             }
         }

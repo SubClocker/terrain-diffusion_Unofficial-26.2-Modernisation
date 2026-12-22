@@ -188,11 +188,11 @@ public class SnowpackCheck {
 
     /** Snow over the single blocks of the ground. */
     private static void settles() {
-        SnowShape flat = SnowShape.of((x, z) -> 70 << 2 | SnowShape.LAND, 0, 0);
+        SnowShape flat = SnowShape.of((x, z) -> 70 << 2 | SnowShape.LAND, 0, 0, 0);
         ok(Math.abs(flat.depth(1f, 5, 9) - 1f) < 0.01f && flat.most(5, 9) == 16, "snow lies on flat ground as deep as it fell");
         // a block that stands out, a step, a wall
         SnowShape.Grounds g = (x, z) -> x == 4 && z == 4 ? 71 << 2 | SnowShape.LAND : x >= 11 ? 71 << 2 | SnowShape.LAND : 70 << 2 | SnowShape.LAND;
-        SnowShape s = SnowShape.of(g, 0, 0);
+        SnowShape s = SnowShape.of(g, 0, 0, 0);
         int most = 0;
         for (int x = 1; x < 15; x++) most = Math.max(most, Math.abs(top(s, g, x + 1, 4) - top(s, g, x, 4)));
         ok(most <= 3 && top(s, g, 4, 4) - top(s, g, 3, 4) <= 2, "eight layers bury a block that stands out (" + (top(s, g, 4, 4) - top(s, g, 3, 4))
@@ -208,7 +208,7 @@ public class SnowpackCheck {
         double sum = 0;
         int n = 0, unlike = 0;
         for (int c = 0; c < 64; c++) {
-            SnowShape a = SnowShape.of(hills, 16 * (c & 7), 16 * (c >> 3)), b = SnowShape.of(hills, 16 * (c & 7) + 5, 16 * (c >> 3) + 7);
+            SnowShape a = SnowShape.of(hills, 16 * (c & 7), 16 * (c >> 3), 0.6), b = SnowShape.of(hills, 16 * (c & 7) + 5, 16 * (c >> 3) + 7, 0.6);
             for (int q = 0; q < 256; q++) {
                 int dx = q & 15, dz = q >> 4;
                 sum += a.depth(1f, dx, dz);
@@ -218,6 +218,36 @@ public class SnowpackCheck {
         }
         ok(unlike == 0, "a column's share is the same whichever piece of land it is worked out with");
         ok(Math.abs(sum / n - 1) < 0.05, String.format("and hills keep their mean depth (%.3f of it)", sum / n));
+        java.io.PrintStream out = System.out;   // the edge of steep ground wanders with the surface rules' noise, which wants the game's registries
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        System.setOut(out);
+        // a boulder three blocks high on flat ground, the wind blowing to +X
+        SnowShape.Grounds stone = (x, z) -> (x >= 6 && x <= 7 && z >= 6 && z <= 7 ? 73 : 70) << 2 | SnowShape.LAND;
+        SnowShape b = SnowShape.of(stone, 0, 0, 0);
+        int before = SnowField.layers(b.depth(0.7f, 5, 6), 16), behind = SnowField.layers(b.depth(0.7f, 8, 6), 16);
+        ok(b.holds(5, 6) && b.holds(8, 7) && b.holds(4, 5) && behind >= before + 3 && before >= 3,
+                "a boulder is no cliff: snow lies against it, drifted up behind (" + before + " layers before it, " + behind + " behind)");
+        // a mountainside that grows steeper: where one can walk up the ground, one can walk up the snow
+        SnowShape.Grounds side = (x, z) -> (int) Math.floor(70 + 0.012 * x * x + 1.5 * Math.sin(x / 3.0 + z / 2.0) + 0.6 * Math.sin(z)) << 2 | SnowShape.LAND;
+        int walked = 0, shut = 0, bare = 0;
+        for (int c = 0; c < 4; c++) {
+            SnowShape a = SnowShape.of(side, 16 * c, 0, 0);
+            for (int q = 0; q < 256; q++) {
+                int dx = q & 15, dz = q >> 4;
+                if (!a.holds(dx, dz)) bare++;
+                if (dx == 15 || Math.abs(side.at(16 * c + dx, dz) - side.at(16 * c + dx + 1, dz)) > 7) continue;
+                walked++;
+                if (Math.abs(up(a, side, 16 * c, dx, dz) - up(a, side, 16 * c, dx + 1, dz)) > 10) shut++;
+            }
+        }
+        ok(bare > 100 && walked > 300 && shut == 0, "snow on a mountainside shuts none of " + walked + " steps that were walked before (" + shut + "), " + bare + " columns are too steep for it");
+    }
+
+    /** The height one stands at, in eighths of a block. */
+    private static int up(SnowShape s, SnowShape.Grounds g, int x0, int dx, int dz) {
+        int l = s.holds(dx, dz) ? SnowField.layers(s.depth(1f, dx, dz), s.most(dx, dz)) : 0;
+        return 8 * (g.at(x0 + dx, dz) >> 2) + Math.max(0, l - 1);
     }
 
     private static int top(SnowShape s, SnowShape.Grounds g, int x, int z) {

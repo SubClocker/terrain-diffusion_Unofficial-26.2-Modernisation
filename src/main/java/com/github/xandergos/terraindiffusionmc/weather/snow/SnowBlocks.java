@@ -2,13 +2,14 @@ package com.github.xandergos.terraindiffusionmc.weather.snow;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.weather.SnowWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
-import com.github.xandergos.terraindiffusionmc.worldgen.SnowSlope;
+import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.WindField;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.minecraft.core.BlockPos;
@@ -155,7 +156,7 @@ public final class SnowBlocks {
                 sum += SnowField.layers(f.column(alt, lie.sun(dx, dz), (c & 1) == 0, rank), DEEP) + (f.crown(alt, rank) ? 1 : 0);
             }
             if ((k & 7) == 0) {
-                SnowShape shape = SnowShape.of((x, z) -> 64 + (x * x + 3 * z >> 5 & 7) << 2 | ((x * 5 + z & 63) == 0 ? SnowShape.BUILT : SnowShape.LAND), x0, 0);
+                SnowShape shape = SnowShape.of((x, z) -> 64 + (x * x + 3 * z >> 5 & 7) << 2 | ((x * 5 + z & 63) == 0 ? SnowShape.BUILT : SnowShape.LAND), x0, 0, 0);
                 for (int c = 0; c < 256; c++) sum += Math.min(shape.depth(1f, c & 15, c >> 4), shape.most(c & 15, c >> 4));
             }
             sum += f.differs(f.over(1, 9).over(0, 12));
@@ -336,7 +337,7 @@ public final class SnowBlocks {
                 l.alone = true;
                 return;
             }
-            if (l.shape == null) l.shape = new SnowShape(x0, z0);
+            if (l.shape == null) l.shape = new SnowShape(x0, z0, WindField.dirAt(level.getSeed(), x0, z0));
             l.shape.step(g);
             return;
         }
@@ -481,7 +482,7 @@ public final class SnowBlocks {
         }
         sc.lie = SnowLie.of(madeHeights(), x0, z0, SnowWeather.south(z0 * mpb));
         if (!f.empty() && falls(level.getLevel())) {
-            Column c = new Column(level, chunk, sc, SnowShape.of(grounds(level, chunk), x0, z0), null, f, true, false);
+            Column c = new Column(level, chunk, sc, SnowShape.of(grounds(level, chunk), x0, z0, WindField.dirAt(level.getSeed(), x0, z0)), null, f, true, false);
             for (int k = 0; k < 256; k++) {
                 int dx = k & 15, dz = k >> 4;
                 c.lay(x0 + dx, z0 + dz, Math.round(255 * sc.lie.rank(x0 + dx, z0 + dz, dx, dz)) / 255f);
@@ -654,9 +655,7 @@ public final class SnowBlocks {
             p.set(x, y - 1, z);
             if (!SnowRules.bears(chunk.getBlockState(p), chunk, p)) return false;
             p.set(x, y, z);
-            if (!play) return !SnowSlope.tooSteepTerrain(x, z);
-            if (level.getBrightness(LightLayer.BLOCK, p) >= LAMP) return false;
-            return !SnowSlope.tooSteepInWorld((ServerLevel) level, p);
+            return shape.holds(x & 15, z & 15) && !(play && level.getBrightness(LightLayer.BLOCK, p) >= LAMP);
         }
 
         /** The most layers a column may carry: one on and against anything built, rising away from it, two against a trunk. */
@@ -679,6 +678,7 @@ public final class SnowBlocks {
                 } else {
                     n = level.getBlockState(p);
                 }
+                if (n.getBlock() instanceof CrownBlock) continue;
                 if (n.is(BlockTags.LOGS)) cap = Math.min(cap, 2);
                 else if (!SnowRules.wild(n)) return 1;
             }
