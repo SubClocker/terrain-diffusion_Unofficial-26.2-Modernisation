@@ -41,9 +41,15 @@ final class SnowShape {
      */
     static final int NONE = 0, LAND = 1, BUILT = 2, TAKEN = 3;
 
-    /** The top ground block of a column: its height times 4, plus what it is. */
+    /** What snow falls on. */
     interface Grounds {
+        /** The top ground block of a column: its height times 4, plus what it is. */
         int at(int x, int z);
+
+        /** Whether a door stands at a block. */
+        default boolean door(int x, int y, int z) {
+            return false;
+        }
     }
 
     private final int x0, z0, lee;
@@ -78,7 +84,10 @@ final class SnowShape {
     boolean step(Grounds g) {
         int k = stage++, rows = SIDE / ROWS_AT_ONCE;
         if (k < rows) read(g, k * ROWS_AT_ONCE);
-        else if (k == rows) hold();
+        else if (k == rows) {
+            doorsteps(g);
+            hold();
+        }
         else if (k <= rows + ROUNDS) settle();
         else finish();
         return done();
@@ -92,6 +101,24 @@ final class SnowShape {
                 if ((v & 3) == NONE) continue;
                 if (base == Integer.MIN_VALUE) base = v >> 2;
                 h[at] = (short) Math.max(-30000, Math.min(30000, (v >> 2) - base));
+            }
+        }
+    }
+
+    /** The ground before a door counts as trodden, whatever the walls are made of: one layer there, a few beside it. */
+    private void doorsteps(Grounds g) {
+        for (int j = 1; j < SIDE - 1; j++) {
+            for (int i = 1; i < SIDE - 1; i++) {
+                int at = j * SIDE + i;
+                if (!land(at)) continue;
+                for (int k = 0; k < 4; k++) {
+                    int q = at + around(k);
+                    if (kind[q] != NONE && h[q] - h[at] < 3) continue;   // a doorway has a lintel over it
+                    int x = x0 - RIM + q % SIDE, y = base + h[at] + 1, z = z0 - RIM + q / SIDE;
+                    if (!g.door(x, y, z) && !g.door(x, y + 1, z)) continue;
+                    kind[at] = BUILT;
+                    break;
+                }
             }
         }
     }
