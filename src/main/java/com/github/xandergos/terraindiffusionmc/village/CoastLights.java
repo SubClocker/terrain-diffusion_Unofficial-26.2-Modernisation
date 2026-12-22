@@ -48,6 +48,18 @@ public final class CoastLights {
         }
     }
 
+    public enum Colour { WHITE, RED, GREEN, FIRE }
+
+    /**
+     * How a light shows.
+     *
+     * @param miles   nautical miles (1,852 m of the world) it is seen from at sea on a clear night
+     * @param flashes how many times it flashes, 0 when it burns steadily
+     * @param seconds until it begins again
+     */
+    public record Lamp(Colour colour, int miles, int flashes, int seconds) {
+    }
+
     /**
      * A light where it stands.
      *
@@ -58,10 +70,11 @@ public final class CoastLights {
      * @param landX   a point of the shore in the lee, for a landing; the tower itself where there is none
      * @param landing whether there is such a point
      * @param path    whether a path over land leads to {@link Light#port}
+     * @param lamp    what burns there
      */
-    public record Site(Light light, Kind kind, int x, int z, int height, int houseX, int houseZ, int landX, int landZ, boolean landing, boolean path) {
+    public record Site(Light light, Kind kind, int x, int z, int height, int houseX, int houseZ, int landX, int landZ, boolean landing, boolean path, Lamp lamp) {
         private Site moved(int by) {
-            return by == 0 ? this : new Site(light.moved(by), kind, x + by, z, height, houseX + by, houseZ, landX + by, landZ, landing, path);
+            return by == 0 ? this : new Site(light.moved(by), kind, x + by, z, height, houseX + by, houseZ, landX + by, landZ, landing, path, lamp);
         }
     }
 
@@ -90,23 +103,26 @@ public final class CoastLights {
     private static final Head NO_HEAD = new Head(0, 0, 0, 0, 0, 0);
     private static final Trade NO_TRADE = new Trade(0, 0, 0, null);
     private static final Light NO_LIGHT = new Light(0, Kind.BEACON, 0, 0, 0, null, 0);
-    private static final Site NO_SITE = new Site(NO_LIGHT, Kind.BEACON, 0, 0, 0, 0, 0, 0, 0, false, false);
+    private static final Site NO_SITE = new Site(NO_LIGHT, Kind.BEACON, 0, 0, 0, 0, 0, 0, 0, false, false, null);
 
     /** What is known of a region of the list; null: not decided yet. */
     private static final class Region {
         volatile Head[] heads;
+        final SettlementIndex.Turn coast = new SettlementIndex.Turn();
         final AtomicReferenceArray<Light> lights = new AtomicReferenceArray<>(RC * RC);
         final AtomicReferenceArray<Site> sites = new AtomicReferenceArray<>(RC * RC), harbours = new AtomicReferenceArray<>(RC * RC);
         final AtomicReferenceArray<Trade> trades = new AtomicReferenceArray<>(RC * RC);
     }
 
     private static final ConcurrentHashMap<Long, Region> REGIONS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, SettlementIndex.Turn> TURNS = new ConcurrentHashMap<>();
 
     private CoastLights() {
     }
 
     static void clear() {
         REGIONS.clear();
+        TURNS.clear();
     }
 
     // ------------------------------------------------------------------ the list
@@ -186,11 +202,15 @@ public final class CoastLights {
                 SettlementIndex.miss();
                 return null;
             }
+            r.coast.take();
             try {
-                r.heads = h = heads(Math.floorDiv(cx, RC), Math.floorDiv(cz, RC));
+                h = r.heads;
+                if (h == null) r.heads = h = heads(Math.floorDiv(cx, RC), Math.floorDiv(cz, RC));
             } catch (Exception e) {
                 SettlementIndex.miss();   // (the world was closed, or the terrain models failed: asked again the next time)
                 return null;
+            } finally {
+                r.coast.leave();
             }
         }
         return h[slot(cx, cz)];
@@ -408,17 +428,24 @@ public final class CoastLights {
             if (harbour && port == null) {
                 if (!SettlementIndex.peek(own.port).decided()) return null;   // (nothing could be read)
                 s = NO_SITE;
-            } else try {
+                if (kept.compareAndSet(at, null, s)) save(cx, cz, r);
+            } else {
                 Head h = harbour ? null : head(cx, cz, true);
                 if (!harbour && h == null) return null;
-                s = LightSearch.best(own, port, harbour ? -1 : h.rays);
-                if (s == null) s = NO_SITE;
-            } catch (SiteSearch.NoGround e) {
-                SettlementIndex.miss();
-                return null;
+                SettlementIndex.Turn turn = TURNS.computeIfAbsent(l.id, k -> new SettlementIndex.Turn());
+                turn.take();
+                try {
+                    s = kept.get(at);
+                    if (s == null) s = LightSearch.best(own, port, harbour ? -1 : h.rays);
+                    if (s == null) s = NO_SITE;
+                    if (kept.compareAndSet(at, null, s)) save(cx, cz, r);
+                } catch (SiteSearch.NoGround e) {
+                    SettlementIndex.miss();
+                    return null;
+                } finally {
+                    turn.leave();
+                }
             }
-            if (kept.compareAndSet(at, null, s)) save(cx, cz, r);
-            else s = kept.get(at);
         }
         return s == NO_SITE ? null : s.moved(shift);
     }
@@ -464,6 +491,7 @@ public final class CoastLights {
         for (int v : new int[]{s.x, s.z, s.height, s.houseX, s.houseZ, s.landX, s.landZ}) out.writeInt(v);
         out.writeBoolean(s.landing);
         out.writeBoolean(s.path);
+        for (int v : new int[]{s.lamp.colour.ordinal(), s.lamp.miles, s.lamp.flashes, s.lamp.seconds}) out.writeByte(v);
     }
 
     private static Site site(DataInputStream in) throws IOException {
@@ -473,7 +501,7 @@ public final class CoastLights {
         Kind k = Kind.values()[in.readByte()];
         int[] v = new int[7];
         for (int a = 0; a < 7; a++) v[a] = in.readInt();
-        return new Site(l, k, v[0], v[1], v[2], v[3], v[4], v[5], v[6], in.readBoolean(), in.readBoolean());
+        return new Site(l, k, v[0], v[1], v[2], v[3], v[4], v[5], v[6], in.readBoolean(), in.readBoolean(), new Lamp(Colour.values()[in.readByte()], in.readByte(), in.readByte(), in.readByte()));
     }
 
     private static Region read(DataInputStream in) throws IOException {

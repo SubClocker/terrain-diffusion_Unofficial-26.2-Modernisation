@@ -178,6 +178,36 @@ public class CoastLightsCheck {
         check("with a tower of a sensible height", steps);
         check("and know what they belong to", port);
         check("every light is found from all sides, " + lost + " not", lost == 0);
+        boolean white = true, small = true, fires = true, far1 = true;
+        Set<CoastLights.Colour> ports = new java.util.HashSet<>();
+        for (CoastLights.Site s : sites) {
+            if (s == null) continue;
+            CoastLights.Lamp m = s.lamp();
+            switch (s.kind()) {
+                case HARBOUR -> {
+                    small &= m.miles() >= 4 && m.miles() <= 9;
+                    ports.add(m.colour());
+                }
+                case BEACON -> fires &= m.colour() == CoastLights.Colour.FIRE && m.flashes() == 0;
+                default -> {
+                    white &= m.colour() == CoastLights.Colour.WHITE && m.flashes() > 0 && m.seconds() >= 5 * m.flashes();
+                    far1 &= m.miles() >= 9 && m.miles() <= 22;
+                }
+            }
+        }
+        check("lighthouses flash white and are seen from 9 to 22 nautical miles, beacons burn", white && far1 && fires);
+        check("the lights of ports are red or green and seen from 4 to 9", small && ports.equals(Set.of(CoastLights.Colour.RED, CoastLights.Colour.GREEN)));
+
+        // asked by many at once
+        SettlementIndex.open(null, null);
+        CoastLights.Light busy = lights(0).stream().filter(l -> l.kind() != CoastLights.Kind.HARBOUR).findFirst().orElseThrow();
+        asked.clear();
+        ExecutorService many = Executors.newFixedThreadPool(6);
+        Set<CoastLights.Site> same = Collections.synchronizedSet(new java.util.HashSet<>());
+        for (int k = 0; k < 6; k++) many.execute(() -> same.add(CoastLights.onGround(busy)));
+        many.shutdown();
+        check("6 threads that ask for one light look at its ground once", many.awaitTermination(60, TimeUnit.SECONDS) && same.size() == 1 && asked.size() == 1);
+        SettlementIndex.open(dir, null);
         asked.clear();
         int far = 0;
         for (int k = 0; k < 400; k++) {

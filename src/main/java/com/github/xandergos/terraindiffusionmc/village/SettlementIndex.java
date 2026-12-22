@@ -178,6 +178,7 @@ public final class SettlementIndex {
         REGIONS.clear();
         ABSENT.clear();
         KEPT.clear();
+        TURNS.clear();
         SiteClimate.clear();
         SettlementPlanner.clearCache();
         RoadNetwork.clear();
@@ -752,12 +753,53 @@ public final class SettlementIndex {
         Region r = region(cx, cz, true);
         int at = Math.floorMod(cz, RC) * RC + Math.floorMod(cx, RC);
         if (r == null) return NONE;
-        Cand s = r.standing.get(at), c = r.cands[at];
+        Cand s = r.standing.get(at);
         if (s != null) return s;
         if (!mayWait()) {
             MISSED.get()[0] = true;
             return NONE;
         }
+        // (a search asks for no other settlement's place, so nobody can wait here for somebody who waits for him)
+        Turn turn = TURNS.computeIfAbsent(key(cx, cz), k -> new Turn());
+        turn.take();
+        try {
+            s = r.standing.get(at);
+            return s != null ? s : search(cx, cz, r, at);
+        } finally {
+            turn.leave();
+        }
+    }
+
+    private static final ConcurrentHashMap<Long, Turn> TURNS = new ConcurrentHashMap<>();
+
+    /**
+     * What many threads ask for at once is worked out by the first of them. The others wait, and while they do, work
+     * that was begun ahead of time no longer lets the tiles go first.
+     */
+    static final class Turn {
+        private final java.util.concurrent.locks.ReentrantLock lock = new java.util.concurrent.locks.ReentrantLock();
+        private volatile boolean early;
+
+        void take() {
+            boolean interrupted = false;
+            while (true) try {
+                if (lock.tryLock(20, java.util.concurrent.TimeUnit.MILLISECONDS)) break;
+                if (early) LocalTerrainProvider.Behind.hurry();
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+            early = LocalTerrainProvider.Behind.isCurrent();
+        }
+
+        void leave() {
+            early = false;
+            lock.unlock();
+        }
+    }
+
+    private static Cand search(int cx, int cz, Region r, int at) {
+        Cand s, c = r.cands[at];
         long world = stamp;
         SiteSearch.Area area = area(cx, cz, c);
         double[] q = range(cx, cz, c);   // (near() looks for it nowhere else)

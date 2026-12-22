@@ -125,7 +125,11 @@ Where ships pass, there are lights. They follow from the ports, so a coast witho
   such ports are and the wider the sea lies open, the better the point; shoals before it count a little more.
 - **The spot** is chosen on the finished ground: seen from far over a wide angle, back from the edge of a cliff, out of
   the surf on a flat shore. Fog and low cloud hide a light that stands too high, so spots above 40 m count less, and a
-  tower on a cliff is lower than one on flat sand.
+  tower on a cliff is lower than one on flat sand. Of two good spots the one that sees more open sea wins.
+- **The lamp.** The higher it stands above the sea, the farther it is seen, up to what its owners can pay for:
+  lighthouses 12 to 22 nautical miles, rock lights 10 to 18, harbour lights 4 to 9, beacon fires 5. Each lighthouse has
+  its own rhythm of white flashes. The light of a port is red when it stands to the left of a ship that comes in, green
+  when it stands to the right.
 
 All of these numbers are design values of the mod.
 
