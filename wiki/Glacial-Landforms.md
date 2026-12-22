@@ -6,7 +6,7 @@ boulders of rock carried from far up-ice. All of it is worked out from where the
 maximum (LGM, about 20,000 years ago), not from today's temperature, so it appears in the right places at every scale
 and on both the default and the planet worlds.
 
-Related pages: [[Terrain and Scales]] · [[Rivers and Lakes]] · [[Geology]] · [[Ground Decorations]]
+Related pages: [[Terrain and Scales]] · [[Hills and Cliffs]] (scoured rock knobs) · [[Rivers and Lakes]] · [[Geology]] · [[Ground Decorations]]
 
 ---
 

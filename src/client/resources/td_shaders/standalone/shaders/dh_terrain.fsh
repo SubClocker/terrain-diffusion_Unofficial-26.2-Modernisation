@@ -1,5 +1,7 @@
 #version 330 compatibility
 
+#define TD_NO_CLOUD_DRAWING
+#define TD_NO_CLOUD_SHADOW
 #include "/include/td/td_weather.glsl"
 
 uniform sampler2D lightmap;
