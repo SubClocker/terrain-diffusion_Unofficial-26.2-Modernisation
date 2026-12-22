@@ -528,7 +528,7 @@ abstract class PlanFurniture extends PlanRenewal {
             Decor.swing(l, x, z, qy, rand() < 0.5 ? Direction.EAST : Direction.SOUTH, pal);
             break;
         }
-        // benches, lamps, tubs and barrels round the edge
+        // benches, lamps, beds of bushes and barrels round the edge
         for (int d = 0; d < 4; d++) {
             Direction in = Direction.from2DDataValue(d), pos = SettlementPlanner.positive(in.getClockWise());
             int len = in.getAxis() == Direction.Axis.X ? qh : qw;
@@ -540,8 +540,8 @@ abstract class PlanFurniture extends PlanRenewal {
                 }
                 if (l.at(x - in.getStepX(), z - in.getStepZ()) == Layout.STREET || !room(x, z, 4)) continue;
                 double u = rand();
-                if (rich() && Decor.tubs(pal, p.tAnn) && u > 0.55) {
-                    Decor.tub(l, x, z, qy, pal, p.tAnn, s.seed());
+                if (rich() && u > 0.6 && roomRow(x, z, pos, 0, 2, 4)) {
+                    Things.bed(l, x, z, qy, pos, 3, pal, p.tAnn, SettlementIndex.mix(s.seed(), x, z));
                     continue;
                 }
                 if (u < 0.4) Things.lamp(l, x, z, qy, in, pal, wealth > 0.5 ? 2 : 1);
