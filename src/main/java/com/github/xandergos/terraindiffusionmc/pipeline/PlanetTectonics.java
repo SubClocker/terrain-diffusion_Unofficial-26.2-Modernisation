@@ -2165,6 +2165,7 @@ final class PlanetTectonics {
         p.k = Double.parseDouble(System.getProperty("td.planet.lemK", "" + p.k));
         p.kQuiet = Double.parseDouble(System.getProperty("td.planet.lemQuiet", "" + p.kQuiet));
         p.agrade = Double.parseDouble(System.getProperty("td.planet.lemGrade", "" + p.agrade));
+        p.fineFrom = Double.parseDouble(System.getProperty("td.planet.lemFine", "" + p.fineFrom));
         p.debug = Boolean.getBoolean("td.planet.lemDebug");
         ContinentalErosion.Result r = ContinentalErosion.run(g, f, iso.platformOld, precip, new ContinentalErosion.Thickening() {
             @Override

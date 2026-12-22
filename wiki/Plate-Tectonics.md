@@ -299,7 +299,7 @@ Each step (40 Myr long in the distant past, 10 Myr long since 60 Myr ago):
 - Thickening never lifts the surface past the plateau limit within a step: the crust that would stand higher spreads
   away and takes its load with it.
 
-At the end a cell's mean height is its river's plus 0.4 of the **local relief** its erosion rate keeps up: Montgomery and
+At the end a cell's mean height is that of the surface through its own and its neighbours' rivers, plus 0.4 of the **local relief** its erosion rate keeps up: Montgomery and
 Brandon (2002), `E = E0 + K R / (1 - (R / 1500 m)^2)`. Beyond about 0.5 mm/yr landslides hold the slopes at their
 threshold and the relief stops growing.
 

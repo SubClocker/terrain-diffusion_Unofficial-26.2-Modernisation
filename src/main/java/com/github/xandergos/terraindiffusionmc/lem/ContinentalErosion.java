@@ -392,9 +392,19 @@ public final class ContinentalErosion {
         Result res = new Result();
         res.surface = new short[fine.w * fine.h];
         IntStream.range(0, l.h).parallel().forEach(r -> {
+            for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) l.sed[i] = (float) (l.z[i] + HILLSLOPE_SHARE * localRelief(l.ero[i] / last));
+        });
+        // (so far the height at the cell's river; a cell's mean is that of the surface between it and its neighbours'
+        // rivers, over the cell: 9/16 of its own, 3/32 of each at its sides, 1/64 of each at its corners)
+        IntStream.range(0, l.h).parallel().forEach(r -> {
             for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
-                l.zf[i] = (float) (l.z[i] + HILLSLOPE_SHARE * localRelief(l.ero[i] / last));
-                res.surface[l.cell[i]] = (short) Math.max(1, Math.min(32000, Math.round(l.zf[i])));
+                float z = l.sed[i], s = 0.5625f * z;
+                for (int d = 0; d < 8; d++) {
+                    int j = l.nb(r, l.cell[i] - r * l.w, d);
+                    s += (DR[d] == 0 || DC[d] == 0 ? 0.09375f : 0.015625f) * (j < 0 ? z : l.sed[j]);
+                }
+                l.zf[i] = s;
+                res.surface[l.cell[i]] = (short) Math.max(1, Math.min(32000, Math.round(s)));
             }
         });
         res.mean = new float[gn];

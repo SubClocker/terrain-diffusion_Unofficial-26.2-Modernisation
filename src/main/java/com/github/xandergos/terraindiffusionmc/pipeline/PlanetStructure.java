@@ -28,7 +28,7 @@ final class PlanetStructure implements ContinentalErosion.Structure {
     /** Spacing (km) of the thrust sheets of collision belts, and of the rock bands of old orogens. */
     static final double SHEET_KM = 38, BAND_KM = 30;
     /** Share of the uplift the sheets move about; the massifs. */
-    static final double SHEET_AMP = 0.45, MASSIF_AMP = 0.25;
+    static final double SHEET_AMP = 0.4, MASSIF_AMP = 0.25;
 
     private static final int GW = PlanetMap.GW, GH = PlanetMap.GH, G = PlanetMap.G, N = GW * GH, ZP = PlanetMap.ZP;
     /** FastNoiseLite's fBm to about unit variance. */
