@@ -95,6 +95,7 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
             }
             case SOUNDS -> {
                 this.list.addBig(toggle("wind_sounds", ClientSettings.windSounds(), ClientSettings::setWindSounds));
+                this.list.addBig(toggle("sound_physics", ClientSettings.soundPhysics(), ClientSettings::setSoundPhysics));
                 this.list.addSmall(
                         percent("wind_volume", 0, 200, 5, ClientSettings.windVolume(), ClientSettings::setWindVolume),
                         toggle("gust_swells", ClientSettings.gustSwells(), ClientSettings::setGustSwells),

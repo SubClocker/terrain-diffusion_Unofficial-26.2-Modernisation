@@ -21,6 +21,9 @@
     "LightningBoltSoundMixin",
     "ParticleAccessor",
     "SkyRendererClimateSunMixin",
+    "SoundChannelAccessor",
+    "SoundEngineAccessor",
+    "SoundManagerAccessor",
     "SpriteSourcesAccessor",
     "WaterDropParticleWindMixin",
     "WeatherEffectRendererSlantMixin"

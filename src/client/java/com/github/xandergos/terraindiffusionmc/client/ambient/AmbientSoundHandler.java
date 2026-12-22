@@ -68,7 +68,7 @@ public final class AmbientSoundHandler {
     private static boolean indoorDraught;
     private static double openDirX, openDirY, openDirZ, openReach;
     private static int windLayer = -1;
-    private static boolean wasOn;
+    private static boolean wasOn, physics;
 
     private AmbientSoundHandler() {
     }
@@ -110,6 +110,9 @@ public final class AmbientSoundHandler {
         wasOn = true;
         if (mc.isPaused()) return;
         double ex = player.getX(), ey = player.getEyeY(), ez = player.getZ();
+        // (that mod's filter would stay on a loop it no longer works on: such loops give way to new ones)
+        if (physics && !SoundPhysicsLink.on()) for (Emitter e : emitters) e.fading = true;
+        physics = SoundPhysicsLink.on();
         AmbientScanner.tick(level, ex, ez);
         if (ticks % SELECT_EVERY == 0) select(mc, level, player, ex, ey, ez);
         dNow += (dTarget - dNow) * 0.05f;
@@ -118,8 +121,8 @@ public final class AmbientSoundHandler {
         bedNow[1] += (bedTarget(AmbientMix.Cat.GRASS, mode) - bedNow[1]) * 0.05f;
         bedNow[2] += (bedTarget(AmbientMix.Cat.SAND, mode) - bedNow[2]) * 0.05f;
         WindSoundHandler.setAmbientScales(AmbientMix.diffuseScale(dNow), bedNow[0], bedNow[1], bedNow[2]);
-        follow(ex, ey, ez, player.isEyeInFluid(FluidTags.WATER));
-        surfTick(mc, sounds, player.isEyeInFluid(FluidTags.WATER));
+        follow(level, ex, ey, ez, player.isEyeInFluid(FluidTags.WATER));
+        surfTick(sounds, player.isEyeInFluid(FluidTags.WATER));
         occlusion(level, ex, ey, ez, player.isEyeInFluid(FluidTags.WATER));
         housekeeping(sounds);
     }
@@ -338,9 +341,13 @@ public final class AmbientSoundHandler {
         }
         float frac = escaped / (float) WindSoundHandler.rayCount();
         double len = Math.sqrt(sx * sx + sy * sy + sz * sz);
-        indoorDraught = open < 0.35f && connected > 0.4f && escaped > 0 && len > 1e-6;
+        indoorDraught = !physics && open < 0.35f && connected > 0.4f && escaped > 0 && len > 1e-6;
         float d;
-        if (indoorDraught) {
+        if (physics) {   // out there as if one stood in the open; what comes in is that mod's business
+            d = AmbientMix.directionality(1f, ridge);
+            draught = 1f;
+            draughtPitch = 1f;
+        } else if (indoorDraught) {
             openDirX = sx / len;
             openDirY = sy / len;
             openDirZ = sz / len;
@@ -362,8 +369,8 @@ public final class AmbientSoundHandler {
         windGain = (1f + 0.4f * ridge) * draught;
         // the loudest wind layer, with 20% hysteresis
         int best = 0;
-        for (int k = 1; k < 4; k++) if (WindSoundHandler.windLayerVolume(k) > WindSoundHandler.windLayerVolume(best)) best = k;
-        if (windLayer < 0 || WindSoundHandler.windLayerVolume(best) > 1.2f * WindSoundHandler.windLayerVolume(windLayer)) windLayer = best;
+        for (int k = 1; k < 4; k++) if (windVolume(k) > windVolume(best)) best = k;
+        if (windLayer < 0 || windVolume(best) > 1.2f * windVolume(windLayer)) windLayer = best;
         float vol = mute || g <= 0f ? 0f : directionalVolume(AmbientMix.directionalScale(d));
         Emitter old = first(AmbientMix.Cat.WIND, claimed);
         SoundEvent event = windEvent(windLayer);
@@ -419,10 +426,15 @@ public final class AmbientSoundHandler {
         };
     }
 
+    /** A wind layer's volume where the directional wind is: at the ear, or out in the open where Sound Physics is to bring it in. */
+    private static float windVolume(int k) {
+        return physics ? WindSoundHandler.outsideVolume(k) : WindSoundHandler.windLayerVolume(k);
+    }
+
     /** The directional wind's volume: its share of the four layers' total power. */
     private static float directionalVolume(float share) {
         float p = 0f;
-        for (int k = 0; k < 4; k++) p += WindSoundHandler.windLayerVolume(k) * WindSoundHandler.windLayerVolume(k);
+        for (int k = 0; k < 4; k++) p += windVolume(k) * windVolume(k);
         return AmbientMix.clamp01(share * (float) Math.sqrt(p) * windGain);
     }
 
@@ -445,7 +457,9 @@ public final class AmbientSoundHandler {
                 e.variant = p.variant();
                 e.targetPitch = p.pitch();
                 e.target = p.vol();
+                e.physics = SoundPhysicsLink.at(p.x(), p.y(), p.z());
                 e.snap(p.x(), p.y(), p.z());
+                if (e.positional) SoundPhysicsLink.start(e);
                 if (sounds.play(e) == SoundEngine.PlayResult.NOT_STARTED) {
                     retryAt[p.cat().ordinal()] = (int) Math.min(Integer.MAX_VALUE, ticks + RETRY_TICKS);
                     continue;
@@ -528,9 +542,12 @@ public final class AmbientSoundHandler {
     // ------------------------------------------------------------------
 
     /** Sounds placed by direction follow the ear; the directional wind follows the wind layers. */
-    private static void follow(double ex, double ey, double ez, boolean underwater) {
+    private static void follow(ClientLevel level, double ex, double ey, double ez, boolean underwater) {
         for (Emitter e : emitters) {
-            if (e.cat == AmbientMix.Cat.SURF_FAR) {
+            e.physics = SoundPhysicsLink.at(e.tx, e.ty, e.tz);
+            if (e.cat == AmbientMix.Cat.SURF_FAR && physics) {
+                e.toward(level, ex, ey, ez, AmbientScanner.farDirX(), 0.08, AmbientScanner.farDirZ());
+            } else if (e.cat == AmbientMix.Cat.SURF_FAR) {
                 e.tx = ex + AmbientScanner.farDirX() * 10.0;
                 e.ty = ey + 2.0;
                 e.tz = ez + AmbientScanner.farDirZ() * 10.0;
@@ -543,13 +560,16 @@ public final class AmbientSoundHandler {
                     ClientWeather.windAt(ex, ey, ez, UVI);
                     double l = Math.hypot(UVI[0], UVI[1]);
                     double ux = l > 1e-3 ? -UVI[0] / l : 0, uz = l > 1e-3 ? -UVI[1] / l : 0;
-                    e.tx = ex + ux * 8.0;
-                    e.ty = ey + 3.0;
-                    e.tz = ez + uz * 8.0;
+                    if (physics) e.toward(level, ex, ey, ez, ux, 0.12, uz);
+                    else {
+                        e.tx = ex + ux * 8.0;
+                        e.ty = ey + 3.0;
+                        e.tz = ez + uz * 8.0;
+                    }
                 }
                 if (!e.fading) {
                     e.target = underwater ? 0f : directionalVolume(AmbientMix.directionalScale(dNow));
-                    e.targetPitch = AmbientMix.clampPitch(WindSoundHandler.windLayerPitch(Math.max(0, e.variant))
+                    e.targetPitch = AmbientMix.clampPitch((physics ? WindSoundHandler.outsidePitch(Math.max(0, e.variant)) : WindSoundHandler.windLayerPitch(Math.max(0, e.variant)))
                             * (1f + 0.03f * ridge) * draughtPitch);
                 }
             }
@@ -557,7 +577,7 @@ public final class AmbientSoundHandler {
     }
 
     /** Waves break on the near shores one period apart, bigger in sets; the wash swells after each. */
-    private static void surfTick(Minecraft mc, SoundManager sounds, boolean underwater) {
+    private static void surfTick(SoundManager sounds, boolean underwater) {
         for (Emitter e : emitters) {
             if (e.cat != AmbientMix.Cat.SURF || e.fading) continue;
             Surf s = surf.get(e.key);
@@ -582,7 +602,7 @@ public final class AmbientSoundHandler {
             int kind = AmbientMix.breakEvent(hEff);
             if (kind < 0 || breaks.size() >= MAX_BREAKS || ticks < retryAt[AmbientMix.Cat.SURF.ordinal()]) continue;
             s.lastBreak = ticks;
-            float vol = AmbientMix.breakVolume(s.edges, AmbientMix.surfLevel(hEff, s.t)) * s.gain * e.occGain;
+            float vol = AmbientMix.breakVolume(s.edges, AmbientMix.surfLevel(hEff, s.t)) * s.gain * e.walled();
             if (vol < AmbientMix.MIN_AUDIBLE) continue;
             SoundEvent ev = kind == AmbientMix.SLAP ? WeatherSounds.AMBIENT_SURF_SLAP
                     : kind == AmbientMix.BREAK ? WeatherSounds.AMBIENT_SURF_BREAK : WeatherSounds.AMBIENT_SURF_CRASH;
@@ -590,8 +610,10 @@ public final class AmbientSoundHandler {
             double j = (RANDOM.nextFloat() * 2f - 1f) * 4f;
             b.targetPitch = AmbientMix.breakPitch(hEff, AmbientMix.detune(e.key + s.waves)) * (underwater ? 0.8f : 1f);
             b.occPitch = e.occPitch;
+            b.physics = e.physics;
             b.snap(e.tx + s.tanX * j, e.ty, e.tz + s.tanZ * j);
             b.fixed(vol);
+            SoundPhysicsLink.start(b);
             if (sounds.play(b) != SoundEngine.PlayResult.NOT_STARTED) breaks.add(b);
         }
     }
@@ -673,10 +695,12 @@ public final class AmbientSoundHandler {
                 ClientSettings.ambientSounds(), ClientSettings.ambientOverlap(), overlapMode(), ClientSettings.ambientMaxSources(),
                 dNow, AmbientMix.diffuseScale(dNow), ridge, indoorDraught));
         out.add("scanner: " + AmbientScanner.stats());
+        String link = SoundPhysicsLink.status();
+        if (link != null) out.add(link);
         for (Emitter e : emitters) {
-            out.add(String.format(Locale.ROOT, "%-8s %-34s d=%5.1f vol=%.3f->%.3f pitch=%.2f occ=%.2f g=%.2f aud=%.3f age=%d%s",
+            out.add(String.format(Locale.ROOT, "%-8s %-34s d=%5.1f vol=%.3f->%.3f pitch=%.2f occ=%.2f g=%.2f%s aud=%.3f age=%d%s",
                     e.cat, e.event.location().getPath(), dist(e.tx, e.ty, e.tz, ex, ey, ez), e.volume(), e.target, e.getPitch(),
-                    e.occ, e.occGain, e.audible, e.age, e.fading ? " fading" : ""));
+                    e.occ, e.occGain, e.physics ? " (left to Sound Physics)" : "", e.audible, e.age, e.fading ? " fading" : ""));
         }
         out.add(breaks.size() + " surf breaks playing");
         return out;
