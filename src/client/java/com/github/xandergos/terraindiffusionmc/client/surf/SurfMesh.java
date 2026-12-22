@@ -980,7 +980,9 @@ public final class SurfMesh {
             }
             // what the water leaves on the sand on its way back
             white = Math.max(white, (float) (white0[row] * Math.max(0.24 * d, 0.13 * smooth01((film - s) / 2))));
-            int kk = (int) sr, v = (first + row * cols + col++) * STRIDE;
+            int kk = (int) sr;
+            ahead(row * cols + col, r, kk);
+            int v = (first + row * cols + col++) * STRIDE;
             float f = (float) (sr - kk);
             vertices[v + X] = (float) (r.x[kk] + (r.x[kk + 1] - r.x[kk]) * f - originX);
             vertices[v + Y] = y;
