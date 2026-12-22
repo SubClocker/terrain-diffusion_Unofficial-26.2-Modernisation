@@ -34,6 +34,12 @@ import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
  *   the great northern peatlands lie within the ice sheets' limits).</li>
  * </ul>
  *
+ * <h2>What the wet ground evaporates</h2>
+ * Ground wet to the surface evaporates at the potential rate E, not at the lower rate the budget of ordinary ground has.
+ * Where rain P falls short of E, a wetland lives off the surplus of the drier ground round it, so it can cover at most the
+ * share {@code f = R / (R + E - P)} of the land, its lowest part ({@link #lowest}): under half where P is three quarters
+ * of E, a tenth where it is half.
+ *
  * <h2>Catchment water and rivers</h2>
  * Valley floors and footslopes also gather the water of the slopes above: TOPMODEL (Beven and Kirkby 1979) saturates
  * the ground where {@code R a / tan(beta)} exceeds its transmissivity, with {@code ln(a / tan(beta))} the wetness index
@@ -90,6 +96,16 @@ public final class GroundWater {
     /** Depth (m) of the regional water table at a height {@code tpi} (m) over the mean of its surroundings. */
     static float depth(float ratio, float tpi, float relief) {
         return Math.max(0f, tpi + BASE * Math.max(RELIEF_MIN, relief)) * Math.max(0f, 1f - ratio);
+    }
+
+    /**
+     * The greatest height over the mean of the surroundings, in standard deviations of the relief, at which the surplus
+     * (mm/yr) can keep up with what ground wet to the surface evaporates more than the rain brings ({@code gap}, mm/yr):
+     * the lowest {@code R / (R + gap)} of the land, for heights spread as a logistic curve. Infinite without a gap.
+     */
+    static float lowest(float surplus, float gap) {
+        if (gap <= 0f) return Float.POSITIVE_INFINITY;
+        return surplus <= 0f ? Float.NEGATIVE_INFINITY : 0.551f * (float) Math.log(surplus / gap);
     }
 
     /** TOPMODEL's saturation: R a / (T tan(beta)) for a wetness index ln(a / tan(beta)); 1 and more: saturated. */

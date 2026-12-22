@@ -335,6 +335,12 @@ public final class BiomeClassifier {
         return out;
     }
 
+    /** {@link #coarse(float, float, float, float, float, float, float, float, double, double)} at the mean height of its surroundings. */
+    public static TDBiome coarse(float elev, float slope, float relief, float t, float tStdRaw, float p, float pCv,
+                                 double mx, double mz) {
+        return coarse(elev, slope, relief, 0f, t, tStdRaw, p, pCv, mx, mz);
+    }
+
     /**
      * The biome the game's decision tree gives a place from large-scale data alone, for maps drawn from coarse cells
      * (the explorer's planet and climate views): the same {@link #classifyPixel} as the world, with the climate
@@ -344,21 +350,55 @@ public final class BiomeClassifier {
      * @param elev    elevation (m)
      * @param slope   slope (m/m) of the coarse ground
      * @param relief  local relief (m) to assume: it decides the montane belts and whether flat wet ground floods
+     * @param tpi     height (m) over the mean of the surroundings to assume: hollows are wet, rises dry
      * @param t       temperature (degC at this elevation), tStdRaw the model's temperature SD (x100), p rainfall
      *                (mm), pCv its CV (%), as the model's climate channels give them
      */
-    public static TDBiome coarse(float elev, float slope, float relief, float t, float tStdRaw, float p, float pCv,
-                                 double mx, double mz) {
+    public static TDBiome coarse(float elev, float slope, float relief, float tpi, float t, float tStdRaw, float p,
+                                 float pCv, double mx, double mz) {
         Pixel x = COARSE.get();
         float[] c = x.coarseClimate, l = x.coarseLand;
         c[0] = t;
         c[1] = tStdRaw;
         c[2] = p;
         c[3] = pCv;
+        l[1] = tpi;
         l[2] = relief;
         x.set(elev, slope, c, l, 0, 1, mx, mz, 30f);
         x.water(null, 0);
         return classifyPixel(x);
+    }
+
+    /**
+     * The biome of one place in a coarse cell whose ground is known only from its mean height and slope: the relief round
+     * the place and its height over it are drawn from the statistics of 30 m ground, always the same for the same place,
+     * so a map of many places shows the wetlands and mountain belts of the world in their right share.
+     *
+     * <p>Relief ({@link LandformMetrics}, m) is close to log-normal about a median that grows with the slope of the
+     * coarse map. Fitted on 416 windows of 7.7 km of the real Earth (Copernicus DEM GLO-30) and checked against the
+     * world's own 30 m tiles: over slopes read across some 15 km {@code 403 (s + 0.0002)^0.825 (z + 30)^0.064}, standard
+     * deviation of the logarithm 0.8; across some 50 km {@code 59 (s + 0.0001)^0.485 (z + 30)^0.219}, 1.2. The height
+     * over the surroundings scatters by 0.6 of the relief.
+     *
+     * @param spanM side (m) of the coarse map's cells
+     */
+    public static TDBiome coarsePlace(float elev, float slope, double spanM, float t, float tStdRaw, float p, float pCv,
+                                      double mx, double mz) {
+        float wide = r((float) (spanM / 1000.0), 8f, 23f), z = Math.max(0f, elev) + 30f;
+        double ln = (1f - wide) * (6.0 + 0.825 * Math.log(slope + 2e-4) + 0.064 * Math.log(z))
+                + wide * (4.07 + 0.485 * Math.log(slope + 1e-4) + 0.219 * Math.log(z));
+        long h = Double.doubleToLongBits(mx) * 0x9E3779B97F4A7C15L + Double.doubleToLongBits(mz) * 0xC2B2AE3D27D4EB4FL;
+        h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
+        h ^= h >>> 31;
+        float relief = (float) Math.min(400.0, Math.exp(ln + (0.8 + 0.4 * wide) * normal((int) h)));
+        return coarse(elev, slope, relief, 0.6f * relief * normal((int) (h >>> 32)), t, tStdRaw, p, pCv, mx, mz);
+    }
+
+    /** A standard normal draw from 32 random bits: the sum of four uniform bytes. */
+    private static float normal(int bits) {
+        int sum = (bits & 255) + ((bits >>> 8) & 255) + ((bits >>> 16) & 255) + (bits >>> 24);
+        return (sum - 510f) / 147.8f;
     }
 
     private static final ThreadLocal<Pixel> COARSE = ThreadLocal.withInitial(Pixel::new);
@@ -533,6 +573,8 @@ public final class BiomeClassifier {
         private boolean wetKnown;
         private int wetClass;
         private float surplus, conv;
+        /** How many times over the year's surplus fills the ground (1: just to the surface); more stands as open water. */
+        private float excess;
         /** Depth (m) of the water table; infinite where the ground is steep or hilly. */
         float wtd = Float.POSITIVE_INFINITY;
 
@@ -553,6 +595,7 @@ public final class BiomeClassifier {
             wtd = Float.POSITIVE_INFINITY;
             surplus = 0f;
             conv = 0f;
+            excess = 0f;
             if (slope > 0.2f || relief > 60f) return DRY;
             surplus = GroundWater.surplus(t, p);
             float tr = GroundWater.transmissivity(tMin, basement, till);
@@ -568,7 +611,9 @@ public final class BiomeClassifier {
                 depth = Math.max(depth, above - GroundWater.mound(surplus, tr, riverDist));
             }
             wtd = depth;
-            if (depth < WET_DEPTH && slope < 0.03f) {
+            excess = Math.max(lam, conv);
+            float z = tpiL / Math.max(1f, relief), pe = GroundWater.pet(t);
+            if (depth < WET_DEPTH && slope < 0.03f && z < GroundWater.lowest(surplus, pe - p)) {
                 wetClass = WET;
             } else if (slope < 0.02f) {
                 // the wet season: the surplus of the wettest third of the year, at the rate it falls
@@ -579,7 +624,7 @@ public final class BiomeClassifier {
                 if (above < Float.POSITIVE_INFINITY) ds = Math.max(ds, above - GroundWater.mound(sw / SEASON_LAG, tr, riverDist));
                 // floodplain: ground a river in flood reaches
                 boolean floodplain = riverDist < 300f && above < FLOOD_HEIGHT && slope < 0.01f && tpiL < 1f;
-                if (ds < WET_DEPTH && pCv > 45f || floodplain) wetClass = SEASONAL;
+                if (ds < WET_DEPTH && pCv > 45f && z < GroundWater.lowest(sw, pe - wetP) || floodplain) wetClass = SEASONAL;
             }
             return wetClass;
         }
@@ -1170,9 +1215,11 @@ public final class BiomeClassifier {
             if (x.t >= 15f) return x.dry > 1f ? FLOODED_GRASSLAND : null;
             return x.dry > 1f && x.tMax >= ECOTONE_TMAX ? WET_MEADOW : null;
         }
-        if (x.t < 2f) return x.province == Province.LIMESTONE ? FEN : WET_MEADOW;   // too dry a climate for peat to last
+        if (x.t < 2f) return x.basement == Province.LIMESTONE ? FEN : WET_MEADOW;   // too dry a climate for peat to last
+        // ground filled only just to the surface dries out in summer: sedge and flower meadow, not reeds in open water
+        if (x.t < 15f && x.excess < 1.5f) return WET_MEADOW;
         if (x.t >= 15f && x.p > 1100f) return DEEPWATER_SWAMP;
-        if (x.t >= 15f && x.dry < 1.8f) return FLOODED_GRASSLAND;
+        if (x.t >= 15f && (x.dry < 1.8f || x.moisture() < 1f)) return FLOODED_GRASSLAND;
         return FRESHWATER_MARSH;
     }
 

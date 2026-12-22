@@ -67,9 +67,11 @@ public final class TopoIndices {
     static float[] window(WorldPipeline p, long stamp, int i1, int j1, int i2, int j2) {
         int H = i2 - i1, W = j2 - j1, hw = H * W;
         float[] out = new float[CHANNELS * hw];
-        for (int bi = Math.floorDiv(i1, B); bi <= Math.floorDiv(i2 - 1, B); bi++)
-            for (int bj = Math.floorDiv(j1, B); bj <= Math.floorDiv(j2 - 1, B); bj++) {
-                float[] d = block(p, stamp, bi, bj);
+        int bi0 = Math.floorDiv(i1, B), bi1 = Math.floorDiv(i2 - 1, B), bj0 = Math.floorDiv(j1, B), bj1 = Math.floorDiv(j2 - 1, B);
+        float[][] blocks = blocks(p, stamp, bi0, bj0, bi1, bj1);
+        for (int bi = bi0; bi <= bi1; bi++)
+            for (int bj = bj0; bj <= bj1; bj++) {
+                float[] d = blocks[(bi - bi0) * (bj1 - bj0 + 1) + bj - bj0];
                 int r0 = Math.max(i1, bi * B), r1 = Math.min(i2, bi * B + B);
                 int c0 = Math.max(j1, bj * B), c1 = Math.min(j2, bj * B + B);
                 for (int ch = 0; ch < CHANNELS; ch++)
@@ -81,41 +83,84 @@ public final class TopoIndices {
         return out;
     }
 
-    private static float[] block(WorldPipeline p, long stamp, int bi, int bj) {
-        Key k = new Key(stamp, bi, bj);
+    /**
+     * The blocks bi0..bi1 x bj0..bj1, row by row. Those not kept are worked out together: their ground is read in one
+     * piece, and the index and the shore of each, which need nothing else, on all cores.
+     */
+    private static float[][] blocks(WorldPipeline p, long stamp, int bi0, int bj0, int bi1, int bj1) {
+        int nj = bj1 - bj0 + 1, count = (bi1 - bi0 + 1) * nj;
+        float[][] out = new float[count][];
+        int mi0 = Integer.MAX_VALUE, mi1 = Integer.MIN_VALUE, mj0 = Integer.MAX_VALUE, mj1 = Integer.MIN_VALUE;
+        java.util.List<Integer> missing = new java.util.ArrayList<>();
         synchronized (CACHE) {
-            float[] d = CACHE.get(k);
-            if (d != null) return d;
+            for (int k = 0; k < count; k++) {
+                int bi = bi0 + k / nj, bj = bj0 + k % nj;
+                out[k] = CACHE.get(new Key(stamp, bi, bj));
+                if (out[k] != null) continue;
+                missing.add(k);
+                mi0 = Math.min(mi0, bi);
+                mi1 = Math.max(mi1, bi);
+                mj0 = Math.min(mj0, bj);
+                mj1 = Math.max(mj1, bj);
+            }
         }
+        if (missing.isEmpty()) return out;
+        int gi = mi0 * B - M, gj = mj0 * B - M, gH = (mi1 - mi0 + 1) * B + 2 * M, gW = (mj1 - mj0 + 1) * B + 2 * M;
+        float[] all = p.get(gi, gj, gi + gH, gj + gW, false)[0];
+        int m = missing.size();
+        byte[][] lagoon = new byte[m][];
+        if (BarrierIslands.on() && hasSea(all))
+            for (int q = 0; q < m; q++) {
+                int i0 = (bi0 + missing.get(q) / nj) * B - M, j0 = (bj0 + missing.get(q) % nj) * B - M;
+                if (hasSea(crop(all, gW, i0 - gi, j0 - gj))) lagoon[q] = BarrierIslands.lagoonMask(p, i0, j0, N, N);
+            }
+        java.util.stream.IntStream.range(0, m).parallel().forEach(q -> {
+            int k = missing.get(q);
+            out[k] = block(crop(all, gW, (bi0 + k / nj) * B - M - gi, (bj0 + k % nj) * B - M - gj), lagoon[q]);
+        });
+        for (int k : missing) {
+            if (WorldGlacial.on()) ice(p, bi0 + k / nj, bj0 + k % nj, out[k]);
+            synchronized (CACHE) {
+                CACHE.put(new Key(stamp, bi0 + k / nj, bj0 + k % nj), out[k]);
+            }
+        }
+        return out;
+    }
+
+    /** The N x N window from row r0, column c0 of a map W wide. */
+    private static float[] crop(float[] a, int W, int r0, int c0) {
+        float[] g = new float[N * N];
+        for (int r = 0; r < N; r++) System.arraycopy(a, (r0 + r) * W + c0, g, r * N, N);
+        return g;
+    }
+
+    /** The channels of a block that come from its ground (an N x N window) alone. */
+    private static float[] block(float[] ground, byte[] lagoon) {
         float[] d = new float[CHANNELS * B * B];
-        int i0 = bi * B - M, j0 = bj * B - M;
-        float[] ground = p.get(i0, j0, i0 + N, j0 + N, false)[0];
         float[] twi = twi(ground, N);
         for (int r = 0; r < B; r++) System.arraycopy(twi, (r + M) * N + M, d, r * B, B);
         java.util.Arrays.fill(d, SEA_DIST * B * B, (SEA_DIST + 1) * B * B, Shore.FAR);
-        float[][] shore = Shore.of(ground, N, hasSea(ground) && BarrierIslands.on() ? BarrierIslands.lagoonMask(p, i0, j0, N, N) : null);
+        float[][] shore = Shore.of(ground, N, lagoon);
         if (shore != null)
             for (int r = 0; r < B; r++) {
                 System.arraycopy(shore[0], (r + M) * N + M, d, (SEA_DIST * B + r) * B, B);
                 System.arraycopy(shore[1], (r + M) * N + M, d, (EXPOSURE * B + r) * B, B);
             }
-        if (WorldGlacial.on()) {
-            float[] ice = GlacialSculpt.iceCover(p, bi * B - MI, bj * B - MI, NI);
-            if (ice != null) {
-                int nn = NI * NI;
-                for (int r = 0; r < B; r++)
-                    for (int c = 0; c < B; c++) {
-                        int x = (r + MI) * NI + c + MI;
-                        float g = ice[x];
-                        d[ICE * B * B + r * B + c] = g;
-                        d[FRESH * B * B + r * B + c] = g * GlacialSculpt.sstep(FRESH_FAR, FRESH_NEAR, ice[nn + x]);
-                    }
-            }
-        }
-        synchronized (CACHE) {
-            CACHE.put(k, d);
-        }
         return d;
+    }
+
+    /** Writes the {@link #ICE} and {@link #FRESH} channels of block (bi, bj). */
+    private static void ice(WorldPipeline p, int bi, int bj, float[] d) {
+        float[] ice = GlacialSculpt.iceCover(p, bi * B - MI, bj * B - MI, NI);
+        if (ice == null) return;
+        int nn = NI * NI;
+        for (int r = 0; r < B; r++)
+            for (int c = 0; c < B; c++) {
+                int x = (r + MI) * NI + c + MI;
+                float g = ice[x];
+                d[ICE * B * B + r * B + c] = g;
+                d[FRESH * B * B + r * B + c] = g * GlacialSculpt.sstep(FRESH_FAR, FRESH_NEAR, ice[nn + x]);
+            }
     }
 
     private static boolean hasSea(float[] z) {
