@@ -38,14 +38,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * JourneyMap: the regional weather as layers on the full-screen map. Four buttons on the left
+ * JourneyMap: the settlements the player has discovered ({@link SettlementMarkers}) and the regional weather as layers on the
+ * full-screen map. Four buttons on the left
  * switch on the temperature or the rain and snow (a colour fill laid over the map), the cloud
  * cover (a satellite picture, over the fill) and the wind (arrows); a panel in the corner gives
  * the legend and the weather under the mouse.
  *
  * <p>Only JourneyMap loads this class (the {@code journeymap} entrypoint), so nothing here runs
  * without it. The layers are drawn by {@link WeatherMapLayers} into an image over what the map
- * shows (and a margin around it), redrawn when the view moves or new weather arrives.
+ * shows (and a margin around it), redrawn when the view moves or new weather arrives. A fifth button is for the settlements.
  */
 @JourneyMapPlugin(apiVersion = "2.0.0")
 public class JourneyMapWeatherPlugin implements IClientPlugin {
@@ -77,7 +78,8 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
     private boolean building, again;
     private long lastWeatherRedraw;
     private BlockPos mouse;
-    private IThemeButton temperatureButton, precipitationButton, windButton, cloudButton;
+    private IThemeButton temperatureButton, precipitationButton, windButton, cloudButton, settlementButton;
+    private SettlementMarkers settlements;
 
     @Override
     public String getModId() {
@@ -92,7 +94,8 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
         FullscreenEventRegistry.FULLSCREEN_MAP_MOVE_EVENT.subscribe(MOD_ID, e -> mouse = e.getLocation());
         ClientEventRegistry.DISPLAY_UPDATE_EVENT.subscribe(MOD_ID, this::display);
         WeatherMapLayers.setAvailable(this::weatherArrived);
-        LOG.info("JourneyMap found: weather layers on the full-screen map");
+        settlements = new SettlementMarkers(api);
+        LOG.info("JourneyMap found: weather layers on the full-screen map, and the settlements the player has discovered");
     }
 
     // --- buttons --------------------------------------------------------------------------------
@@ -109,13 +112,19 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
             ClientSettings.setMapClouds(!ClientSettings.mapClouds());
             changed();
         });
+        settlementButton = b.getThemeToggleButton("Villages", icon("settlements"), button -> {
+            ClientSettings.setMapSettlements(!ClientSettings.mapSettlements());
+            settlements.redraw();
+            syncButtons();
+        });
+        settlementButton.setTooltip("Villages", "The villages and towns you have discovered");
         cloudButton.setTooltip("Weather: cloud cover", "The clouds as a satellite sees them: thick cloud white, thin cirrus faint, storm anvils brightest");
         temperatureButton.setTooltip("Weather: temperature", "Colours the map by the air temperature");
         precipitationButton.setTooltip("Weather: rain and snow", "Where it rains or snows now, and how hard");
         windButton.setTooltip("Weather: wind", "Arrows showing where the wind blows, longer and redder in stronger wind");
         syncButtons();
 
-        IThemeToolBar bar = b.getNewToolbar(temperatureButton, precipitationButton, cloudButton, windButton);
+        IThemeToolBar bar = b.getNewToolbar(temperatureButton, precipitationButton, cloudButton, windButton, settlementButton);
         // on the left: a second column beside JourneyMap's zoom buttons, centred like them (the
         // corners hold JourneyMap's logo and theme label)
         Screen screen = event.getFullscreen().getScreen();
@@ -142,6 +151,7 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
         if (precipitationButton != null) precipitationButton.setToggled(fill == MapFill.PRECIPITATION);
         if (windButton != null) windButton.setToggled(ClientSettings.mapWind());
         if (cloudButton != null) cloudButton.setToggled(ClientSettings.mapClouds());
+        if (settlementButton != null) settlementButton.setToggled(ClientSettings.mapSettlements());
     }
 
     private static boolean layersOn() {

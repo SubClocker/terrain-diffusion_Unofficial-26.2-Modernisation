@@ -28,6 +28,7 @@ public final class RankCheck {
     public static void main(String[] a) throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+        com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         System.exit(run(a) ? 0 : 1);
     }
 

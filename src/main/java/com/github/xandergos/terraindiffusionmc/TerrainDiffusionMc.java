@@ -108,9 +108,13 @@ public class TerrainDiffusionMc implements ModInitializer {
         ModelAssetManager.ensureAssetsReady();
         PipelineModels.load();
 
+        com.github.xandergos.terraindiffusionmc.village.SettlementAhead.register();
+        com.github.xandergos.terraindiffusionmc.village.SettlementBook.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             LocalTerrainProvider.clearCache();
-            com.github.xandergos.terraindiffusionmc.village.SettlementIndex.clear();
+            java.nio.file.Path kept = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).normalize().resolve("terrain-diffusion");
+            com.github.xandergos.terraindiffusionmc.village.SettlementIndex.open(kept.resolve("settlements"), server.getRunningThread());
+            com.github.xandergos.terraindiffusionmc.village.TownMap.open(kept.resolve("settlement_maps"));
             com.github.xandergos.terraindiffusionmc.village.SettlementVeto.clear();
             ExplorerServer.setGameServer(server);
             WorldScaleManager.prepareForServer(server);
@@ -154,6 +158,7 @@ public class TerrainDiffusionMc implements ModInitializer {
             if (world.dimension() == Level.OVERWORLD) {
                 WorldScaleManager.initializeForWorld(world);
                 LocalTerrainProvider.init(world.getSeed());
+                com.github.xandergos.terraindiffusionmc.village.SettlementBook.open(world);
                 WeatherService.setServer(server);
                 if (RiverWater.isActive()) WeatherService.start(world.getSeed());
                 else WeatherService.stop();
@@ -171,6 +176,9 @@ public class TerrainDiffusionMc implements ModInitializer {
         });
 
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            com.github.xandergos.terraindiffusionmc.village.SettlementIndex.close();
+            com.github.xandergos.terraindiffusionmc.village.SettlementBook.close();
+            com.github.xandergos.terraindiffusionmc.village.TownMap.open(null);
             WorldScaleManager.resetAfterServer();
             WeatherService.stop();
             WeatherService.setServer(null);

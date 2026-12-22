@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.explorer;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.weather.GlobalWeatherField;
 import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpExchange;
@@ -42,13 +43,27 @@ final class ExplorerApi {
     static void register(HttpServer server) {
         server.createContext("/api/layers", ExplorerServer.guard(ExplorerApi::handleLayers));
         server.createContext("/api/weather_status", ExplorerServer.guard(ExplorerApi::handleWeatherStatus));
-        server.createContext("/api/layer_tile", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleLayerTile)));
+        server.createContext("/api/layer_tile", ExplorerWants.tile(ExplorerApi::handleLayerTile));
         server.createContext("/api/world_layers", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleWorldLayers)));
-        server.createContext("/api/point", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handlePoint)));
+        server.createContext("/api/point", ExplorerWants.tile(ExplorerApi::handlePoint));
         server.createContext("/api/sun", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSun)));
         server.createContext("/api/wind_now", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleWindNow)));
         server.createContext("/api/features", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleFeatures)));
         server.createContext("/api/names", ExplorerServer.guard(ExplorerApi::handleNames));
+        server.createContext("/api/rivers/search", ExplorerServer.guard(ExplorerApi::handleRiverSearch));
+        server.createContext("/api/rivers/stop", ExplorerServer.guard(ExplorerApi::handleRiverStop));
+        server.createContext("/api/rivers/state", ExplorerServer.guard(ExplorerApi::handleRiverState));
+        server.createContext("/api/rivers/estimate", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverEstimate)));
+        server.createContext("/api/rivers/planet", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverPlanet)));
+        server.createContext("/api/rivers/course", ExplorerServer.guard(ExplorerApi::handleRiverCourse));
+        server.createContext("/api/rivers/spot", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverSpot)));
+        server.createContext("/api/rivers/named", ExplorerServer.guard(ExplorerApi::handleRiverNamed));
+        server.createContext("/api/rivers/map", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverMap)));
+        server.createContext("/api/settlements/area", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementArea)));
+        server.createContext("/api/settlements/search", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementSearch)));
+        server.createContext("/api/settlements/card", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementCard)));
+        server.createContext("/api/settlements/plan", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementPlan)));
+        server.createContext("/api/settlements/spot", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementSpot)));
         server.createContext("/api/export/start", ExplorerServer.guard(ExplorerApi::handleExportStart));
         server.createContext("/api/export/estimate", ExplorerServer.guard(ExplorerApi::handleExportEstimate));
         server.createContext("/api/export/status", ExplorerServer.guard(ExplorerApi::handleExportStatus));
@@ -159,15 +174,20 @@ final class ExplorerApi {
             ExplorerServer.sendError(ex, 400, "bad tile");
             return;
         }
+        byte[][] png;
+        boolean weather;
         try {
             ExplorerPaint.Options o = ExplorerPaint.Options.of(q);
-            byte[][] png = ExplorerRender.tile(layers, kind, level == null ? 0 : level, ti, tj, optionsFor(layers, o), clock(q));
-            boolean weather = layers.stream().anyMatch(id -> { ExplorerLayers.Layer l = ExplorerLayers.get(id); return l == null || l.weather(); });
-            sendPacked(ex, ExplorerRender.pack(png), !weather && ExplorerTiles.worldKey().equals(q.get("w")));
+            png = ExplorerRender.tile(layers, kind, level == null ? 0 : level, ti, tj, optionsFor(layers, o), clock(q));
+            weather = layers.stream().anyMatch(id -> { ExplorerLayers.Layer l = ExplorerLayers.get(id); return l == null || l.weather(); });
+        } catch (LocalTerrainProvider.Unwanted e) {
+            return;
         } catch (Exception e) {
             LOG.warn("explorer layer tile failed", e);
             ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+            return;
         }
+        if (ExplorerWants.waiting()) sendPacked(ex, ExplorerRender.pack(png), !weather && ExplorerTiles.worldKey().equals(q.get("w")));
     }
 
     private static void handleWorldLayers(HttpExchange ex) throws IOException {
@@ -193,6 +213,247 @@ final class ExplorerApi {
             LOG.warn("explorer world layers failed", e);
             ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
         }
+    }
+
+    // =========================================================================
+    // Rivers (see ExplorerRivers)
+    // =========================================================================
+
+    /** Farthest a river search goes (km of blocks): a planet's half way round. */
+    private static final double MAX_SEARCH_KM = 20_000;
+
+    /** POST /api/rivers/search?x&z&km&w[&id]: starts a search, or goes on with search {@code id} with that distance and width. */
+    private static void handleRiverSearch(HttpExchange ex) throws IOException {
+        if (!post(ex)) return;
+        Map<String, String> q = query(ex);
+        double x = num(q, "x"), z = num(q, "z"), km = num(q, "km"), w = num(q, "w");
+        if (!(km > 0) || !(w >= 0) || w > 100_000) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad distance or width.");
+            return;
+        }
+        km = Math.min(km, MAX_SEARCH_KM);
+        try {
+            ExplorerRivers.Search s = q.containsKey("id") ? ExplorerRivers.search(q.get("id")) : null;
+            if (s != null) ExplorerRivers.resume(s, km, (float) w);
+            else {
+                if (!(Math.abs(x) <= 3e7) || !(Math.abs(z) <= 3e7)) {
+                    ExplorerServer.sendError(ex, 400, "Missing or bad position.");
+                    return;
+                }
+                s = ExplorerRivers.search(x, z, km, (float) w);
+            }
+            ExplorerServer.sendJson(ex, 200, s.json());
+        } catch (IllegalStateException e) {
+            ExplorerServer.sendError(ex, 409, e.getMessage());
+        }
+    }
+
+    private static ExplorerRivers.Search riverSearch(HttpExchange ex, Map<String, String> q) throws IOException {
+        ExplorerRivers.Search s = ExplorerRivers.search(q.getOrDefault("id", ""));
+        if (s == null) ExplorerServer.sendError(ex, 404, "This search is no longer known. Start it again.");
+        return s;
+    }
+
+    /** POST /api/rivers/stop?id: stops a search; what it found stays. */
+    private static void handleRiverStop(HttpExchange ex) throws IOException {
+        if (!post(ex)) return;
+        ExplorerRivers.Search s = riverSearch(ex, query(ex));
+        if (s == null) return;
+        s.stop = true;
+        ExplorerServer.sendJson(ex, 200, s.json());
+    }
+
+    /** GET /api/rivers/state?id: how far a search is and what it has found. */
+    private static void handleRiverState(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        ExplorerRivers.Search s = riverSearch(ex, query(ex));
+        if (s != null) ExplorerServer.sendJson(ex, 200, s.json());
+    }
+
+    /** GET /api/rivers/estimate?id: as state, with the planet's map made first, whose rivers the search shows as estimates. */
+    private static void handleRiverEstimate(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        ExplorerRivers.Search s = riverSearch(ex, query(ex));
+        if (s == null) return;
+        ExplorerFeatures.get();
+        ExplorerServer.sendJson(ex, 200, s.json());
+    }
+
+    /** GET /api/rivers/course?id&key: the course of a river search {@code id} (or the list "planet") found, by its key. */
+    private static void handleRiverCourse(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        ExplorerRivers.Largest l = "planet".equals(q.get("id")) ? ExplorerRivers.largest() : null;
+        ExplorerRivers.Search s = l == null ? riverSearch(ex, q) : null;
+        if (l == null && s == null) return;
+        Map<String, Object> c = null;
+        try {
+            long k = Long.parseLong(q.getOrDefault("key", ""));
+            c = l != null ? ExplorerRivers.course(l, k) : ExplorerRivers.course(s, k);
+        } catch (NumberFormatException e) {
+            // no such river
+        }
+        if (c == null) ExplorerServer.sendError(ex, 404, "This river is not known.");
+        else ExplorerServer.sendJson(ex, 200, c);
+    }
+
+    /**
+     * GET /api/rivers/planet: the planet's largest rivers, estimated and looked up. POST with {@code go=1} looks the
+     * others up, {@code first} (its id) before all, with {@code go=0} stops that.
+     */
+    private static void handleRiverPlanet(HttpExchange ex) throws IOException {
+        boolean change = ex.getRequestMethod().equalsIgnoreCase("POST");
+        if (!change && !get(ex)) return;
+        ExplorerRivers.Largest l = ExplorerRivers.largest();
+        if (l == null) {
+            ExplorerServer.sendJson(ex, 200, Map.of("available", false));
+            return;
+        }
+        Map<String, String> q = query(ex);
+        if (change) ExplorerRivers.check(l, !"0".equals(q.get("go")), q.get("first"));
+        ExplorerServer.sendJson(ex, 200, l.json());
+    }
+
+    /** GET /api/rivers/spot?ci&cj: the exact place of the river in a cell of the network, checked in the finished ground. */
+    private static void handleRiverSpot(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        double ci = num(q, "ci"), cj = num(q, "cj");
+        if (!(Math.abs(ci) <= 1e6) || !(Math.abs(cj) <= 1e6)) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad cell.");
+            return;
+        }
+        try {
+            ExplorerServer.sendJson(ex, 200, ExplorerRivers.spot((int) ci, (int) cj));
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            LOG.warn("explorer river place failed", e);
+            ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+        }
+    }
+
+    /** GET /api/rivers/named: the largest rivers of the area /api/rivers/map was last asked to work out. */
+    private static void handleRiverNamed(HttpExchange ex) throws IOException {
+        if (get(ex)) ExplorerServer.sendJson(ex, 200, Map.of("rivers", ExplorerRivers.named()));
+    }
+
+    /** GET /api/rivers/map?a0&b0&a1&b1&since&q&want&w: see {@link ExplorerRivers#blocks}. */
+    private static void handleRiverMap(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        double a0 = num(q, "a0"), b0 = num(q, "b0"), a1 = num(q, "a1"), b1 = num(q, "b1"), since = num(q, "since"), min = num(q, "q");
+        for (double v : new double[]{a0, b0, a1, b1}) if (!(Math.abs(v) <= 1e5)) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad area.");
+            return;
+        }
+        byte[] body = ExplorerRivers.blocks((int) a0, (int) b0, (int) a1, (int) b1, since >= 0 ? (int) since : 0,
+                min >= 0 ? (float) min : 0f, "1".equals(q.get("want")), Double.isFinite(num(q, "w")) ? (float) num(q, "w") : 0f);
+        ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        ex.sendResponseHeaders(200, body.length);
+        try (java.io.OutputStream os = ex.getResponseBody()) { os.write(body); }
+    }
+
+    // =========================================================================
+    // Settlements and roads
+    // =========================================================================
+
+    /** Longest answer (ms) of a request for settlements: the rest comes with the next one. */
+    private static final long AREA_MS = 350, SEARCH_MS = 600;
+
+    /** Whose need of a survey this is: a page ({@code page}), its map or its search. Null, and nothing is surveyed, for others. */
+    private static String who(Map<String, String> q, String what) {
+        String p = q.get("page");
+        return p == null || p.isBlank() || p.length() > 40 ? null : p + " " + what;
+    }
+
+    /** GET /api/settlements/area?t=row:column,...&min&roads&page: the settlements and roads of squares ({@link ExplorerSettlements#areas}). */
+    private static void handleSettlementArea(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        List<int[]> want = new ArrayList<>();
+        try {
+            for (String t : q.getOrDefault("t", "").split(",")) if (!t.isBlank() && want.size() < 400) {
+                int c = t.indexOf(':');
+                int a = Integer.parseInt(t.substring(0, Math.max(0, c)).trim()), b = Integer.parseInt(t.substring(c + 1).trim());
+                if (Math.abs(a) > 20_000 || Math.abs(b) > 20_000) throw new NumberFormatException();
+                want.add(new int[]{a, b});
+            }
+        } catch (NumberFormatException e) {
+            ExplorerServer.sendError(ex, 400, "Bad area.");
+            return;
+        }
+        double min = num(q, "min");
+        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.areas(want, min >= 0 ? (int) min : 0, "1".equals(q.get("roads")), AREA_MS, who(q, "map"), ExplorerServer.eyes(ex)));
+    }
+
+    /**
+     * GET /api/settlements/search?x&z&km&min&q&sort=near|big&page: settlements round a place by size and name. While {@code done}
+     * is less than {@code total}, the same request goes on where this one stopped ({@link ExplorerSettlements#search}). Without {@code page} it looks
+     * through the land already surveyed only.
+     */
+    private static void handleSettlementSearch(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        double x = num(q, "x"), z = num(q, "z"), km = num(q, "km"), min = num(q, "min");
+        if (!(Math.abs(x) <= 3e7) || !(Math.abs(z) <= 3e7) || !(km > 0)) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad position or distance.");
+            return;
+        }
+        double blocks = Math.min(km, MAX_SEARCH_KM) * 1000 / ExplorerRaster.M_PER_NATIVE * com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.getCurrentScale();
+        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.search(x, z, blocks, min >= 0 ? (int) min : 0, q.get("q"), "big".equals(q.get("sort")), 60, SEARCH_MS, who(q, "search"), ExplorerServer.eyes(ex)));
+    }
+
+    /** GET /api/settlements/card?x&z: all that is known of the settlement whose listed centre ({@code at}) is block (x, z). */
+    private static void handleSettlementCard(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        double x = num(q, "x"), z = num(q, "z");
+        if (!(Math.abs(x) <= 1e8) || !(Math.abs(z) <= 1e8)) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad position.");
+            return;
+        }
+        Map<String, Object> c = ExplorerSettlements.card((int) x, (int) z, ExplorerServer.eyes(ex));
+        if (c == null) ExplorerServer.sendError(ex, 404, "There is no settlement at this place.");
+        else ExplorerServer.sendJson(ex, 200, c);
+    }
+
+    /** GET /api/settlements/plan?x&z: the map of the settlement whose listed centre is block (x, z), as far as there is one ({@link ExplorerSettlements#plan}). */
+    private static void handleSettlementPlan(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        double x = num(q, "x"), z = num(q, "z");
+        if (!(Math.abs(x) <= 1e8) || !(Math.abs(z) <= 1e8)) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad position.");
+            return;
+        }
+        Map<String, Object> p = ExplorerSettlements.plan((int) x, (int) z, ExplorerServer.eyes(ex));
+        if (p == null) ExplorerServer.sendError(ex, 404, "There is no settlement at this place.");
+        else ExplorerServer.sendJson(ex, 200, p);
+    }
+
+    /**
+     * POST /api/settlements/spot?x&z[&stop=1]: the card with the place's exact spot. Its land is made for that (minutes) if need
+     * be; until then the answer is how far it is ({@link ExplorerSettlements#spot}), and a page that stops asking ends it.
+     */
+    private static void handleSettlementSpot(HttpExchange ex) throws IOException {
+        if (!post(ex)) return;
+        Map<String, String> q = query(ex);
+        double x = num(q, "x"), z = num(q, "z");
+        if (!(Math.abs(x) <= 1e8) || !(Math.abs(z) <= 1e8)) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad position.");
+            return;
+        }
+        Map<String, Object> c;
+        try {
+            c = ExplorerSettlements.spot((int) x, (int) z, "1".equals(q.get("stop")), ExplorerServer.eyes(ex));
+        } catch (IllegalStateException e) {
+            ExplorerServer.sendError(ex, 409, e.getMessage());
+            return;
+        }
+        if (c == null) ExplorerServer.sendError(ex, 404, "There is no settlement at this place.");
+        else ExplorerServer.sendJson(ex, 200, c);
     }
 
     // =========================================================================
@@ -228,7 +489,10 @@ final class ExplorerApi {
             return;
         }
         try {
-            ExplorerServer.sendJson(ex, 200, point(i, j, geo, clock(q)));
+            Map<String, Object> m = point(i, j, geo, clock(q));
+            if (ExplorerWants.waiting()) ExplorerServer.sendJson(ex, 200, m);
+        } catch (LocalTerrainProvider.Unwanted e) {
+            // the pointer has moved on
         } catch (Exception e) {
             LOG.warn("explorer point failed", e);
             ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
@@ -526,7 +790,7 @@ final class ExplorerApi {
             return;
         }
         try {
-            ExplorerExport.Job job = ExplorerExport.start(in);
+            ExplorerExport.Job job = ExplorerExport.start(in, ExplorerServer.eyes(ex));
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("job", job.id);
             m.put("width", job.width);

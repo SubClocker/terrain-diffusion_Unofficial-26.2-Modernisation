@@ -530,7 +530,7 @@ final class TownHall {
         k.set(x((p0 + p1) / 2), 2, za + 3, hanging(B("lantern")));
         Room yard = in.room(box(-half, za + 1, half, zp), 0, 3, new int[]{x(1), za + 1}, new int[]{x(0), za + 1}, new int[]{x(0), za + 2});
         yard.anywhere(B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
-        for (int i = 0; i < 3; i++) { yard.anywhere(k.flowerPot()); yard.anywhere(stair(l.boardStair, Direction.NORTH, false)); }
+        for (int i = 0; i < 3; i++) yard.anywhere(stair(l.boardStair, Direction.NORTH, false));
         yard.anywhere(Inside.barrel());
         k.set(x(half), 4, zp + 1, B("lantern"));
         k.set(x(-1), 4, zp + 1, B("lantern"));

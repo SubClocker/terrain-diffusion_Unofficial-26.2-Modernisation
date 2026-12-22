@@ -201,6 +201,8 @@ final class ExplorerRaster {
                     d = new float[NCH][c2];
                     for (int k = 0; k < NCH; k++) for (int i = 0; i < c2; i++) d[k][i] = bb.getFloat();
                 }
+            } catch (com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.Unwanted e) {
+                throw e;
             } catch (Exception e) {
                 d = null;
             }
@@ -346,6 +348,8 @@ final class ExplorerRaster {
                     for (float v : elev) if (v > top) top = v;
                     d = new Object[]{elev, water, temp, amp, precip, ids, top};
                 }
+            } catch (com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.Unwanted e) {
+                throw e;
             } catch (Exception e) {
                 d = null;
                 failed.incrementAndGet();

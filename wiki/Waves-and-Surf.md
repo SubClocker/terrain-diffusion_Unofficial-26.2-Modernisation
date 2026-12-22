@@ -24,9 +24,56 @@ The server's weather gives the wind sea at every place from the wind, the open w
 depth. The client keeps a memory of it: a sea grows with the hours the wind blows, turns after the wind slowly, and
 becomes swell when the wind drops or turns away. Waves run where the wind drives them.
 
+**Whitecaps.** Waves of every size break, not only the longest: most of the work is done by those that run at about
+0.6 of the longest waves' speed, a third as long (Gemmrich, Banner and Garrett 2008). So each octave or two of lengths breaks by
+itself, where a group of its waves is high and the longer waves press it together, and the caps range from a hand's breadth on a
+ripple to a front of tens of metres. The foam stands along the crest, thick at its front; the wave runs on and leaves it
+behind, lace first, then threads. They cover the share of the sea measured at sea for the wind (Monahan and O'Muircheartaigh
+1980): 0.6 % in a fresh breeze, 4 % at 15 m/s, and less where the waves are still young or have little open water behind them
+(Zhao and Toba 2001). From about 7 m/s on some of the foam gathers in lines along the wind, as rolling currents under
+the surface do it (Langmuir circulation; Leibovich 1983), most of all in gales.
+
+**Hills of water.** Outside the surf the sea's surface is flat in the game. With the patched Photon every point of it asks where your line of
+sight meets the waves above it, so that crests hide the troughs behind them and you see more of the slopes that face you. A
+crest higher than your eye cannot be shown that way: with your eyes just over the water the hills are lower than they are. From
+60 blocks above the sea on they fade out, from 110 there are none: seen from up there no crest hides anything.
+
+**All sizes at once, none of them twice.** A real sea has no wave trains and no pattern: it is the sum of countless waves of
+every length and direction. Here each octave or two of lengths, from 870 m down to 2 cm, is the sum of some thousand waves of
+random phase, each at its own speed, worked out anew for every frame as a small picture. The shader lays the picture over the
+water in triangles whose corners show it from random places, turned and mirrored (Heitz and Neyret 2018), so that no picture
+is seen twice and none has an edge; the triangles run on at the speed at which groups of waves travel. A check in the source code
+(`SeaPatternCheck`) looks for anything that comes back over 4096 blocks and thirty minutes, near the origin and 1.8
+million blocks from it. The strongest likeness of two places it finds is 5.6 standard deviations of what chance gives; in truly random
+seas with the same waves it is 5.3. (The sum of 48 wave trains per pixel that the mod drew before reached 35 to 330 in windows of 512 blocks and more.)
+
+**How high each size is.** The waves that carry the sea's energy follow the JONSWAP spectrum for the height and period the
+weather gives. From about three times the peak's wavenumber down to the capillaries the waves are in balance with the
+wind of the moment, gusts included (Elfouhaily and others 1997), so ripples and cat's-paws come and go within seconds, and below
+1 to 2 m/s the water is glassy. Together their slopes are those Cox and Munk measured in the sun's glitter (1954).
+Short waves ride on the longer ones, which carry them to and fro, closer together on the crests and wider apart in the
+troughs.
+
+**From near and far.** A wave has the same height whoever looks at it. What a pixel cannot show any more, first the waves
+that run towards you and away, later those across your view, becomes roughness: it widens the sun's glitter, and
+because you see the slopes that face you and not those behind them, the far sea mirrors the sky well above the horizon and is darker than
+the sky it meets.
+
+**Light on the bed.** With Photon's *Water Caustics* on, the net of light on the bed comes from the waves above it. A wave
+bends the sun's rays towards its crest, and they meet `4 / (a k^2)` below it (`a` its height above the mean, `k` its
+wavenumber): ripples of a few centimetres focus within a hand's breadth, waves of a metre some metres down. Each spot of the bed asks where its rays
+came from, for the depth the water really has there; waves that have met and parted again above the bed only blur the net,
+and it is never sharper than the sun's disc allows (0.53 degrees, 9 mm of blur for each metre of water). The light is only moved about: a
+bright line has its dark field beside it, and the bed as a whole is as bright as without.
+
 **Waves on a current.** On a river or in a river's mouth the wind's ripples ride on the water. Running with it they are
 longer and lower; against it shorter and steeper, by the conservation of wave action (`c = c0 (1 + sqrt(1 + 4 U / c0)) / 2`,
 Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all.
+
+**Behind land.** The weather's cells are 64 blocks wide, wider than many an inlet. Around you (256 × 256 blocks) the mod
+therefore looks from every 4 blocks of water over 11 directions what land stands in the waves' way: a cove or an inlet gets
+only the share of the sea's waves that finds in, and the ripples the wind raises there itself over a short fetch. Such short
+waves hardly break: the cover of whitecaps goes with `(u*² / (ν ωp))^1.09` (Zhao and Toba 2001).
 
 ## Swell from distant storms
 
@@ -50,9 +97,19 @@ some way or the sea has changed):
   distance d from the shore line (Bruun 1954; Dean 1977). Where the ground really falls off, as under a cliff, that limit
   lifts. A varies along the shore, as bars and rips make it, so a wave breaks here before it breaks beside.
 - **Refraction.** Waves slow in shallow water. The travel time of the crests solves the eikonal equation
-  `|grad T| = 1 / c(h)` (fast sweeping method, Zhao 2005): crests turn towards the shore and bend round headlands.
+  `|grad T| = 1 / c(h)` (fast sweeping method, Zhao 2005): crests turn towards the shore and bend round headlands. Before
+  they get to the part of the sea that is worked out they have run over a bottom that falls off from the shore already: they
+  come in over its border turned by Snell's law, `sin a / c = sin a0 / c0`. Waves that run along a coast therefore still
+  turn in, and break from one end of the beach to the other.
+- **One shore for each place.** Where two shores face each other the waves of each run out to the middle between them, the
+  ridge of the distance to the shore (Blum 1967), so that no two sheets lie in the same water. Water narrower than about 40
+  blocks, and water that hardly any wave gets to (under about 0.15 m), has no surf: it keeps the sea's own look, and that
+  of the wind on the water there. Rocks of fewer than 40 blocks do not hold the waves up.
 - **Height.** Where their paths come together the waves are higher (headlands), where they part lower (bays); they grow as
   they slow, `H = H0 Ks Kr`. Land in the way takes the part of the waves that comes from there.
+- **Short crests.** Waves of a spread of directions add up to crests that end: high in one place, running out in another,
+  bent, each wave otherwise than the one before. How long they are follows from the period and the spread; the higher parts
+  break first and further out, and the break runs from there to both sides.
 - **Sets.** Heights follow each other in groups: a Markov chain with the correlation measured in swell and wind sea (Kimura
   1980; Goda 2010). Between the sets it is quieter.
 
@@ -75,13 +132,15 @@ another place on every path, so the break runs along the crest.
 After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
 seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. Its froth travels
 with it; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
-then threads. Most of it is gone after one or two seconds, the rest after some ten; high waves stir bubbles deeper, and
-their foam lasts up to twice as long. The water under it stays full of bubbles, pale and green.
+then threads. Most of it is gone after some three seconds, the rest after some thirteen, so that the next wave still finds
+part of it; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
+bubbles, pale and green. In the shade white water is grey, not blue: the sun's light goes through the froth and from one
+heap to the next.
 
 Old foam goes with the water it lies on. A wave carries the water forward by its volume over the depth (the solitary wave of
 Munk 1949), and once it has broken, up to a few blocks further. Until the next wave all of it runs back, faster and
-faster: the foam slides seaward and is drawn out, then goes up the new wave's face in thin streaks. The last half metre
-before the sand is full of sand and hides the ground.
+faster: the foam slides seaward and is drawn out into streaks, then goes up the new wave's face in thin threads. In the last
+metre of water each wave stirs up sand, in clouds that drift and thin out again; between them the ground shows.
 
 ## On the beach and on rocks
 
@@ -89,7 +148,9 @@ before the sand is full of sand and hides the ground.
   with the water, which draws them out into streaks. The thin sheet of water that carries them mirrors the sky.
 - **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
   the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
-  leaves is wet: dark and shining, until the film has drained or the next wave comes.
+  leaves is wet: dark and shining, until the film has drained or the next wave comes. The water lies on the blocks themselves,
+  on their tops and on the sides of the steps it gets over: at each step it waits until it stands high enough, then runs on; a
+  step too high for it ends it. As far as a middling wave comes the sand stays wet from one wave to the next.
 - **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
   here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
   torn off flies up as spray, up to 2.6 times the wave's height. Foam lies along the whole foot, and each wave stirs it up
@@ -116,12 +177,25 @@ pixels the flat water covers, and a breaker stands above them against the sky an
   world's light and fog. The foam's patterns are made once as a texture.
 - **With the patched Photon** the sheet goes through Photon's water, with its reflections, refraction and light, and the
   mod's foam and the light that shines through thin crests on top. The water's colour follows its depth evenly, although
-  the ground under it goes down in steps of a block. **Other packs do not get it**: their shores stay as they
-  are.
+  the ground under it goes down in steps of a block. The shallow bed is drawn evenly as well, in the colour of the blocks
+  there: each line of sight is bent by the waves (index of refraction 1.33) and shows the place of the slope where it comes
+  down, with ripple marks in the sand and, with *Water Caustics* on, the net of light. The steps' shaded sides would show as
+  dark bands along the shore. Whatever stands or swims in the water is drawn as it is. Through the thrown lip you see the wave
+  behind it, in the shade of the tube. Photon lights water as a stuff like wax: half of the sun's light on its surface and
+  a lot that shines through it. On the bed, the sand and the foam that the sheet shows, this made everything milky white, so
+  there the surf takes ordinary light; what shines through a wave is worked out from its thickness. Photon also looks for what
+  the water mirrors among the solid blocks only: a wave's steep face would mirror the bed under the water before it, in full
+  sun, so what lies below the face is not mirrored. **Other packs do not get it**: their shores stay as they are.
 - **Inland** nothing is worked out and nothing drawn.
 
 The sheet runs out into the still water over 16 blocks at its seaward end, at the edge of the surf's range and where chunks
-are not loaded, in height, colour and foam. The wet sand's edge is worked out for each pixel from the distance to it.
+are not loaded, in height, colour and foam: with the patched Photon what is left of it there is the sea beside it, with the
+same waves, whitecaps and colour. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
+under 0.08 m there is none. The wet sand's edge is worked out for each pixel from the distance to it.
+
+Two checks in the source code go over what no one could look at by hand: `SurfShoreCheck` (28 made-up shores, from inlets of 12
+blocks to a wild coast: no folded or doubled sheets) and `SurfSeasCheck` (seas from 0.2 to 10 m on three coasts: every mesh can be
+made). Should a sheet fail all the same, it is left out, the log says for which sea, at most once a minute, and the next is tried.
 
 **What it costs.** Counted in the test scenes (a beach seen from its top and from above, a rock coast; 854 × 480, without a
 shader pack), so not dependent on the computer:
@@ -148,38 +222,65 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 | Ocean Waves | `ocean_waves` | Medium | The open sea's waves in the patched Photon: Off (Photon's own waves), Low, Medium, High. |
 | Whitecaps and Foam | `wave_foam` | on | Whitecaps in strong wind and the surf's foam. |
 | Breaking Waves | `surf` | Medium | The surf within 48 (Low), 72 (Medium) or 104 blocks (High) round you, the finer the higher; Off: none. |
+| Wakes in Rivers | `river_wakes` | on | Waves, foam and eddies behind rocks, piers and walls in rivers, in the patched Photon (see [[Rivers and Lakes]]). |
 | Waves Sized to the Player | `waves_player_scale` | on | A metre of wave is a block, whatever the world's scale. Off: waves have the terrain's scale, about four times smaller at scale 8. |
 
 ## Known limits
 
 - The surf follows the shore line in blocks, smoothed. At the ends of a stretch of shore, for example where a river comes
-  in, waves fade out. Round a pier or a thin headland the waves of both sides meet along a line, which can show as a faint
-  seam.
+  in, waves fade out. In a bay the waves of its two sides fade out towards the middle.
 - Behind a rock that stands alone in the sea the waves close again by their spread of directions, not by true
   diffraction.
 - The sheet does not cast shadows, and Distant Horizons' water, further off than the surf reaches, stays flat.
+
+## Planned: the long waves as real hills
+
+Crests above the horizon in a storm, and boats that ride the waves, need the sea's surface itself to rise and sink. What it would take:
+
+- **The net.** A net of triangles round the camera out to about 200 blocks, 8,000 to 24,000 points, raised by the six longest bands of the
+  waves (over 5 m); the pixels go on drawing the shorter ones. About 430,000 readings of the waves' pictures a frame, estimated at 1 to 2 % of
+  what the sea's pixels read at 1920 x 1080, and the drawing of the net. Not measured yet.
+- **The game's own water** under the net has to go, without a gap where the net ends.
+- **Shores and surf.** The net's waves fade out from a depth of four to two wave heights, and over 16 blocks under the surf's sheet.
+- **Boats, swimmers, the camera** have to be lifted on the screen by the same waves, worked out once more by the client; whether the eye
+  is under water has to follow the raised surface. This is the hardest part, so it comes first, alone: the camera and one boat on the
+  same waves, and the water's edge across the screen.
+- **Further off** than 200 blocks, and on Distant Horizons' water, the sea stays as it is now.
 
 ## Sources
 
 - Barber, N.F. and Ursell, F. (1948), *The generation and propagation of ocean waves and swell*, Philosophical Transactions
   of the Royal Society A 240, 527-560.
 - Battjes, J.A. (1974), *Surf similarity*, Proceedings of the 14th Coastal Engineering Conference, 466-480.
+- Blum, H. (1967), *A transformation for extracting new descriptors of shape*, in: Models for the Perception of Speech and
+  Visual Form, MIT Press, 362-380.
 - Bruun, P. (1954), *Coast erosion and the development of beach profiles*, Beach Erosion Board Technical Memorandum 44;
   Dean, R.G. (1977), *Equilibrium beach profiles: U.S. Atlantic and Gulf coasts*, University of Delaware Ocean Engineering
   Report 12.
 - Dally, W.R., Dean, R.G. and Dalrymple, R.A. (1985), *Wave height variation across beaches of arbitrary profile*, Journal of
   Geophysical Research 90(C6), 11917-11927.
+- Cox, C. and Munk, W. (1954), *Measurement of the roughness of the sea surface from photographs of the sun's glitter*,
+  Journal of the Optical Society of America 44(11), 838-850.
+- Elfouhaily, T., Chapron, B., Katsaros, K. and Vandemark, D. (1997), *A unified directional spectrum for long and short
+  wind-driven waves*, Journal of Geophysical Research 102(C7), 15781-15796.
+- Gemmrich, J.R., Banner, M.L. and Garrett, C. (2008), *Spectrally resolved energy dissipation rate and momentum flux of
+  breaking waves*, Journal of Physical Oceanography 38(6), 1296-1312.
 - Goda, Y. (2010), *Random Seas and Design of Maritime Structures*, 3rd edition, World Scientific; Kimura, A. (1980),
   *Statistical properties of random wave groups*, Proceedings of the 17th Coastal Engineering Conference, 2955-2973.
 - Grilli, S.T., Svendsen, I.A. and Subramanya, R. (1997), *Breaking criterion and characteristics for solitary waves on
   slopes*, Journal of Waterway, Port, Coastal, and Ocean Engineering 123(3), 102-112; Longuet-Higgins, M.S. and Cokelet,
   E.D. (1976), *The deformation of steep surface waves on water I*, Proceedings of the Royal Society A 350, 1-26; Vinje, T.
   and Brevig, P. (1981), *Numerical simulation of breaking waves*, Advances in Water Resources 4(2), 77-82.
+- Heitz, E. and Neyret, F. (2018), *High-performance by-example noise using a histogram-preserving blending operator*,
+  Proceedings of the ACM on Computer Graphics and Interactive Techniques 1(2), 31.
+- Leibovich, S. (1983), *The form and dynamics of Langmuir circulations*, Annual Review of Fluid Mechanics 15, 391-427.
 - Longuet-Higgins, M.S. (1970), *Longshore currents generated by obliquely incident sea waves*, Journal of Geophysical
   Research 75(33), 6778-6789.
 - Longuet-Higgins, M.S. and Stewart, R.W. (1961), *The changes in amplitude of short gravity waves on steady non-uniform
   currents*, Journal of Fluid Mechanics 10(4), 529-549; Peregrine, D.H. (1976), *Interaction of water waves and currents*,
   Advances in Applied Mechanics 16, 9-117.
+- Monahan, E.C. and O'Muircheartaigh, I. (1980), *Optimal power-law description of oceanic whitecap coverage dependence on
+  wind speed*, Journal of Physical Oceanography 10(12), 2094-2099.
 - Munk, W.H. (1949), *The solitary wave theory and its application to surf problems*, Annals of the New York Academy of
   Sciences 51, 376-424.
 - Shen, M.C. and Meyer, R.E. (1963), *Climb of a bore on a beach. Part 3: run-up*, Journal of Fluid Mechanics 16(1),
@@ -191,3 +292,5 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 - Whitlock, C.H., Bartlett, D.S. and Gurganus, E.A. (1982), *Sea foam reflectance and influence on optimum wavelength for
   remote sensing of ocean aerosols*, Geophysical Research Letters 9(6), 719-722 (how bright the foam is in Photon).
 - Zhao, H. (2005), *A fast sweeping method for eikonal equations*, Mathematics of Computation 74, 603-627.
+- Zhao, D. and Toba, Y. (2001), *Dependence of whitecap coverage on wind and wind-wave properties*, Journal of Oceanography
+  57(5), 603-616.

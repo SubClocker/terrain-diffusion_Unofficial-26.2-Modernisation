@@ -16,9 +16,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** The growing point of a palm, tree fern or rosette tree, which carries all its big leaves ({@link CrownKind}). */
 public final class CrownBlock extends LivingWoodBlock {
-    private static final int SIZES = CrownKind.SIZES.length, KINDS = CrownKind.values().length;
-    /** {@link CrownKind} times the number of sizes, plus the size; at the end the nipa palm in water. */
-    public static final IntegerProperty CELL = IntegerProperty.create("cell", 0, (KINDS + 1) * SIZES - 1);
+    /** The place of the nipa palm in water, between the first kinds and those that came later. */
+    private static final int SIZES = CrownKind.SIZES.length, WET = CrownKind.COTTONGRASS.ordinal();
+    /** Place of the {@link CrownKind} times the number of sizes, plus the size. */
+    public static final IntegerProperty CELL = IntegerProperty.create("cell", 0, (CrownKind.values().length + 1) * SIZES - 1);
     private static final VoxelShape HEART = Block.column(8, 0, 12), LOW = Block.column(12, 0, 8);
 
     public CrownBlock(LivingWood wood, BlockBehaviour.Properties properties) {
@@ -32,12 +33,13 @@ public final class CrownBlock extends LivingWoodBlock {
     }
 
     public BlockState of(CrownKind kind, int size, boolean water) {
-        return defaultBlockState().setValue(CELL, (water && kind == CrownKind.NIPA ? KINDS : kind.ordinal()) * SIZES + size);
+        int place = water && kind == CrownKind.NIPA ? WET : kind.ordinal() < WET ? kind.ordinal() : kind.ordinal() + 1;
+        return defaultBlockState().setValue(CELL, place * SIZES + size);
     }
 
     public static CrownKind kind(BlockState s) {
         int k = s.getValue(CELL) / SIZES;
-        return k == KINDS ? CrownKind.NIPA : CrownKind.values()[k];
+        return k == WET ? CrownKind.NIPA : CrownKind.values()[k < WET ? k : k - 1];
     }
 
     public static int size(BlockState s) {
@@ -46,7 +48,7 @@ public final class CrownBlock extends LivingWoodBlock {
 
     @Override
     public boolean wet(BlockState s) {
-        return s.getValue(CELL) / SIZES == KINDS;
+        return s.getValue(CELL) / SIZES == WET;
     }
 
     @Override

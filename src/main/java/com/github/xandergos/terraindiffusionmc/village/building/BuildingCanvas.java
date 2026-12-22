@@ -103,6 +103,12 @@ public final class BuildingCanvas {
         if (sink.writable(wx, wz)) sink.spawnAnimal(wx + 0.5, site.groundY() + ly, wz + 0.5, type);
     }
 
+    /** A small fruit tree with its foot at local (lx, ly, lz); true where it stands as a living tree, whichever chunk asks. */
+    public boolean tree(int lx, int ly, int lz, Tradition of, long seed) {
+        var t = com.github.xandergos.terraindiffusionmc.village.KeptTree.garden(site.worldX(lx, lz), site.groundY() + ly, site.worldZ(lx, lz), of, seed);
+        return t != null && sink.plant(t);
+    }
+
     /** Records the walking cell just outside a door or cart opening (kinds of {@link BuildingCatalogue#doors}). */
     public void doorAt(int lx, int lz, int kind) {
         doors.add(new int[]{lx, lz, kind});

@@ -64,8 +64,8 @@ final class ExplorerLayers {
                     "server", "server", "raster", T | FE, false, 0.7, false),
             new Layer("watersheds", "Watersheds", "Geography", "Drainage basins by outlet, divides darker; endorheic basins (no outlet to the sea) hatched orange.",
                     "server", "server", "raster", T | FE, false, 0.75, false),
-            new Layer("streams", "Rivers by Strahler order", "Geography", "The large-scale drainage network of the planet grid, wider with Strahler order; named main stems.",
-                    "vector", "overlay", "vector", FE, false, 1.0, false),
+            new Layer("streams", "Rivers by size", "Geography", "The game's own rivers, wider lines for wider rivers, with their names and widths. Areas you look at are worked out one by one; until then a dashed line shows the planet map's estimate.",
+                    "vector", "overlay", "vector", 0, false, 1.0, false),
             // ---- Climate
             new Layer("temperature", "Temperature (year)", "Climate", "Mean annual temperature at the ground.",
                     "client", "server", "raster", T, false, 0.75, false),
@@ -118,6 +118,8 @@ final class ExplorerLayers {
             new Layer("hazards", "Volcanoes & seismic hazard", "Geology", "Arc volcanoes over subduction zones, rift volcanoes on land ridges, and a seismic hazard index from the distance to plate boundaries and their rates (a heuristic).",
                     "server", "server", "raster", TE | FE, false, 0.75, false),
             // ---- Human
+            new Layer("villages", "Villages and roads", "Human", "The world's settlements, larger signs for larger places, and the roads between them. Also where nobody has been: that land is surveyed while you look at it (hatched until then), and a place there is possible, not certain.",
+                    "vector", null, "vector", 0, false, 1.0, false),
             new Layer("frontiers", "Frontiers", "Human", "MapFrontiers areas (tinted on world views).",
                     "vector", "overlay", "vector", 0, true, 0.8, false),
             new Layer("waypoints", "Waypoints", "Human", "Your waypoints.", "vector", "overlay", "vector", 0, true, 1.0, false),
@@ -162,8 +164,10 @@ final class ExplorerLayers {
             return "Found on a planet's whole-world map: an endless world has no closed landmass, basin or river mouth to find.";
         if ("pressure".equals(l.id) && GlobalWeatherField.installed() == null)
             return "Pressure is not modelled by today's weather (the regional simulation and the large-scale model carry no pressure field); a planet-wide GCM will provide it.";
-        if ("rivers".equals(l.id) && !com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled())
+        if (("rivers".equals(l.id) || "streams".equals(l.id)) && !com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled())
             return "This world was made without rivers.";
+        if ("villages".equals(l.id) && !com.github.xandergos.terraindiffusionmc.village.SettlementIndex.enabled())
+            return "Villages are switched off (worldgen.villages in the config).";
         if ("frontiers".equals(l.id) && "missing".equals(MapFrontiersBridge.status()))
             return "MapFrontiers is not installed.";
         if ("graticule".equals(l.id) && !planet) return "Latitude lines are for planet worlds.";
@@ -176,6 +180,7 @@ final class ExplorerLayers {
             case "contours" -> "Contours are traced from the block map's tiles. Open the block map (M).";
             case "wind" -> "Yearly-mean winds come with the climate tiles of the block map. Use 'Wind now' here.";
             case "search" -> "The biome search works on the block map's detail tiles.";
+            case "villages" -> "Villages and roads are too small for this view. Open the block map (M) to see them.";
             case "labels" -> "Names on the block map come with their frontiers.";
             default -> "Not available in this view.";
         };
@@ -290,6 +295,12 @@ final class ExplorerLayers {
                 m.put("note", "Colours after Müller et al. (2008).");
             }
             case "frontiers" -> note(m, "Frontiers", "MapFrontiers areas.");
+            case "villages" -> {
+                classes(m, "Villages and roads", new String[][]{{"Town: 30 buildings or more", "#d9482b"}, {"Large village: 20 to 29", "#ef8a3c"},
+                        {"Village: 8 to 19", "#f6c667"}, {"Hamlet: up to 7", "#f4ecd8"}});
+                m.put("note", "Thick yellow lines: highways, thinner ones main roads. White: country roads. Dotted: footpaths. Lines show the rough course; the road itself bends round the ground."
+                        + " Paler: possible, the land there is not made yet; it decides the exact spot, or that nothing stands there. Full colour: the spot is certain. With a dot: built since the game was started. Hatched: land not surveyed yet, what stands there is not known.");
+            }
             case "slope" -> {
                 ramp(m, "Slope", ExplorerPaint.SLOPE, 0, 45, new double[]{0, 6, 12, 25, 45}, "°");
                 m.put("note", "At the map's detail: zoomed out the cells are kilometres wide and slopes read gentler.");
@@ -311,7 +322,9 @@ final class ExplorerLayers {
             case "ocean_basins" -> note(m, "Ocean basins", "Basins separated by ridges and continents; ▼ the deepest point.");
             case "watersheds" -> classes(m, "Watersheds", new String[][]{{"Drains to the sea (one colour per outlet)", "#8fc0a0"},
                     {"Endorheic (no outlet)", "#e0a050"}, {"Small coastal basins", "#d6d4cc"}});
-            case "streams" -> note(m, "Rivers (Strahler order)", "Width grows with the order; the planet grid's network (rivers above 60 m³/s), not the carved rivers of the detail tiles.");
+            case "streams" -> note(m, "Rivers by size", ExplorerPlanet.active()
+                    ? "The thicker the line, the wider the river. Full lines: the game's own rivers. Dashed: only estimated from the planet's coarse map, not worked out yet; the real river can run elsewhere or be smaller."
+                    : "The thicker the line, the wider the river: the game's own rivers, worked out for the areas you look at.");
             case "hazards" -> {
                 ramp(m, "Seismic hazard index", ExplorerPaint.HAZARD, 0, 1, new double[]{0, 0.5, 1}, "");
                 m.put("items", new Object[]{new String[]{"▲ Arc volcano", "#c0392b"}, new String[]{"▲ Rift volcano", "#e67e22"}});

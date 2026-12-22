@@ -48,6 +48,14 @@ public final class WorldDeadwood {
         };
     }
 
+    /**
+     * Whether storms, slides, fires and debris flows lay down fallen stems of their own. With {@link #FEW} the few that lie
+     * come from the flora alone ({@code FloraFeature}); a wrong soil rule kept nearly all others off grass before.
+     */
+    public static boolean stems() {
+        return version != NONE && version != FEW;
+    }
+
     // ---- world-creation handoff (client and integrated server share the JVM) ----
 
     public static void setPending(int v) {
