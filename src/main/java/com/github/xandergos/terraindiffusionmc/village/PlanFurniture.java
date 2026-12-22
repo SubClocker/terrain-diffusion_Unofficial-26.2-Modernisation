@@ -44,6 +44,35 @@ abstract class PlanFurniture extends PlanRenewal {
         return streetStyle(w.rank, w.r.p.half);
     }
 
+    /** In a paved place the paving goes up to the house fronts: a bare strip of a column or two between them is laid too. */
+    void strips() {
+        if (!paved) return;
+        List<int[]> add = new ArrayList<>();
+        for (int i = 0; i < l.kind.length; i++) {
+            if (l.kind[i] != Layout.NONE && l.kind[i] != Layout.VERGE || t.wy[i] != Terrain.DRY) continue;
+            int x = i % t.w, z = i / t.w;
+            if (x < 3 || z < 3 || x > t.w - 4 || z > t.h - 4) continue;
+            for (int s : new int[]{1, -1, t.w, -t.w}) {
+                int from = l.kind[i + s] == Layout.STREET ? i + s : l.kind[i + 2 * s] == Layout.STREET && l.kind[i + s] == l.kind[i] ? i + 2 * s : -1, d = from == i + s ? 2 : 1, house = -1;
+                if (from < 0) continue;
+                for (int k = 1; k <= d && house < 0; k++) if (l.kind[i - k * s] == Layout.PLOT) house = i - k * s;
+                    else if (l.kind[i - k * s] != l.kind[i]) break;
+                if (house < 0 || Math.abs(l.lv[house] - l.lv[from]) > 2 || Math.abs(2 * t.g[i] - l.lv[from]) > 2 || l.stair[from] != 0 || l.owner[from] <= 0 || l.owner[from] >= 1000) continue;
+                add.add(new int[]{i, from});
+                break;
+            }
+        }
+        for (int[] q : add) {
+            int i = q[0], f = q[1];
+            l.claim(t.x0 + i % t.w, t.z0 + i / t.w, Layout.STREET, l.lv[f], l.owner[f]);
+            l.along[i] = l.along[f];
+            l.off[i] = l.off[f] + (l.off[f] < 0 ? -1 : 1);
+            l.top[i] = l.top[f];
+            l.half[i] = l.half[f];
+            l.fill[i] = l.fill[f];
+        }
+    }
+
     /**
      * Lets the carriageway of a rich town's streets down by half a block between its footways. The footway keeps the level
      * of the ground and of the doors, and both climb at the same places. Where a lane comes in the kerb is let down too.
@@ -69,7 +98,7 @@ abstract class PlanFurniture extends PlanRenewal {
             byte[] m = new byte[l.kind.length];
             List<Integer> on = new ArrayList<>();
             for (int i = 0; i < l.kind.length; i++) {
-                if (l.owner[i] != w.owner || l.kind[i] != Layout.STREET || l.stair[i] != 0) continue;
+                if (l.owner[i] != w.owner || l.kind[i] != Layout.STREET || l.stair[i] != 0 || l.pass[i]) continue;
                 m[i] = (byte) (Math.abs(l.off[i]) <= st.inner() ? 1 : 2);
                 on.add(i);
             }
@@ -262,7 +291,7 @@ abstract class PlanFurniture extends PlanRenewal {
                     }
                     BlockState top = paved ? stone : edge ? Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, q.gy - 1, z)
                             : Math.abs(lx - (q.w - 1) / 2.0) < 1.6 ? Things.s(pal.arid() || u < 0.5 ? Blocks.DIRT_PATH : Blocks.GRAVEL) : u < 0.7 && damp > 0.1 ? Things.s(Blocks.GRASS_BLOCK) : Things.s(Blocks.DIRT_PATH);
-                    l.o.column(x, z, q.gy, top, pal.rubble(), 2);
+                    l.o.column(x, z, q.gy, top, pal.rubble(), -1);   // shutters and trapdoors of the front hang over it
                 }
         }
     }
@@ -300,6 +329,51 @@ abstract class PlanFurniture extends PlanRenewal {
                 for (int[] d : BuildingCatalogue.doors(b))
                     for (int k = 0; k < 4; k++)
                         for (int a = k > 1 ? 0 : -1; a <= (k > 1 ? 0 : 1); a++) l.take(b.worldX(d[0] + a, d[1] - k), b.worldZ(d[0] + a, d[1] - k));
+            }
+    }
+
+    /**
+     * The main gate of a rich town: a tower with a guard room over its busiest road, which runs through under it. Only where
+     * the road comes in straight and level along one of the axes; elsewhere the town has a gate like the others.
+     */
+    void gatehouse(int n) {
+        Way w = arch;
+        int i = w == null ? -1 : archAt;
+        Plot q = w == null || w.rank < -2 ? null : passage(w, i);
+        if (n < 50 || q == null) return;
+        int id = plots.size(), c = q.w / 2, m = q.d / 2, gy = q.gy, x = (int) Math.floor(w.r.x[i]), z = (int) Math.floor(w.r.z[i]);
+        // the road may come in at a slant: it widens to a small space before and behind the passage
+        for (int lz = -3; lz < q.d + 3; lz++)
+            for (int lx = c - 2; lx <= c + 2; lx++) {
+                int a = q.wx(lx, lz), b = q.wz(lx, lz);
+                if (l.kind[t.i(a, b)] != Layout.STREET) l.claim(a, b, Layout.STREET, 2 * gy, w.owner);
+            }
+        for (int lz = 0; lz < q.d; lz++)
+            for (int lx = 0; lx < q.w; lx++) {
+                int a = q.wx(lx, lz), b = q.wz(lx, lz), j = t.i(a, b);
+                if (Math.abs(lx - c) <= 2) {
+                    l.lv[j] = (short) (2 * gy);
+                    l.pass[j] = true;
+                } else if (lz > 0 && lz < q.d - 1) l.claim(a, b, Layout.PLOT, 2 * gy, 1000 + id);
+                l.taken[j] = true;
+            }
+        for (int lz = -4; lz < q.d + 4; lz++) for (int lx = 0; lx < q.w; lx++) keep(q.wx(lx, lz), q.wz(lx, lz), false);
+        q.seed = SettlementIndex.mix(s.seed(), 77, i);
+        q.age = plots.size() + 1;
+        q.out = way(q.midX(), q.midZ());
+        q.rank = 0;
+        plots.add(q);
+        w.gate = -1;
+        w.begins = Math.max(0, w.r.s[i] - 5);
+        // the name of the place on a board beside the road, some steps before the gate
+        Direction out = q.facing;
+        for (int f = 6; f < 12; f++)
+            for (int k = 4; k < 7; k++) {
+                int a = x + out.getStepX() * (m + f) + out.getClockWise().getStepX() * k, b = z + out.getStepZ() * (m + f) + out.getClockWise().getStepZ() * k;
+                if (!l.free(a, b) || l.walkable(a, b) || Math.abs(t.ground(a, b) - gy) > 1) continue;
+                Things.nameBoard(l, a, b, t.ground(a, b), out, p.name, pal);
+                l.take(a, b);
+                return;
             }
     }
 
@@ -454,7 +528,7 @@ abstract class PlanFurniture extends PlanRenewal {
             Decor.swing(l, x, z, qy, rand() < 0.5 ? Direction.EAST : Direction.SOUTH, pal);
             break;
         }
-        // benches, lamps, tubs and barrels round the edge
+        // benches, lamps, beds of bushes and barrels round the edge
         for (int d = 0; d < 4; d++) {
             Direction in = Direction.from2DDataValue(d), pos = SettlementPlanner.positive(in.getClockWise());
             int len = in.getAxis() == Direction.Axis.X ? qh : qw;
@@ -466,8 +540,8 @@ abstract class PlanFurniture extends PlanRenewal {
                 }
                 if (l.at(x - in.getStepX(), z - in.getStepZ()) == Layout.STREET || !room(x, z, 4)) continue;
                 double u = rand();
-                if (rich() && Decor.tubs(pal, p.tAnn) && u > 0.55) {
-                    Decor.tub(l, x, z, qy, pal, p.tAnn, s.seed());
+                if (rich() && u > 0.6 && roomRow(x, z, pos, 0, 2, 4)) {
+                    Things.bed(l, x, z, qy, pos, 3, pal, p.tAnn, SettlementIndex.mix(s.seed(), x, z));
                     continue;
                 }
                 if (u < 0.4) Things.lamp(l, x, z, qy, in, pal, wealth > 0.5 ? 2 : 1);

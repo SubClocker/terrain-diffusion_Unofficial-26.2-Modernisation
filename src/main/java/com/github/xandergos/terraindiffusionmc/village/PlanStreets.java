@@ -108,7 +108,7 @@ abstract class PlanStreets extends PlanSite {
         // straight pieces standing on the bed, worked out from the middle to either side
         for (int dir = -1; dir <= 1; dir += 2)
             for (int a = dir < 0 ? -1 : 0; a >= a0 && a <= a1; ) {
-                int most = dir < 0 ? a - a0 + 1 : a1 - a + 1, len = Math.min(most, 9 + (int) (rand() * 9)), lo = 999, hi = 0;
+                int most = dir < 0 ? a - a0 + 1 : a1 - a + 1, len = Math.min(most, 9 + (int) (rand() * 9)), lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
                 if (most - len < 6) len = most;
                 for (int k = 0; k < len; k++) {
                     lo = Math.min(lo, sh[a + dir * k + A]);
@@ -478,7 +478,7 @@ abstract class PlanStreets extends PlanSite {
     private void core(int n) {
         if (p.form == Form.HAMLET || p.form == Form.STREET || p.form == Form.HILL && n < 14 || p.form == Form.PORT && n < 12 || p.form == Form.BRIDGE && n < 14) return;
         boolean green = p.form == Form.GREEN;
-        int w = green ? 19 + n / 2 : n < 16 ? 16 : n < 28 ? 21 : 26, h = green ? 17 : p.form == Form.HILL || n < 16 ? 13 : n < 28 ? 16 : 19;
+        int w = green ? 19 + n / 2 : n < 16 ? 16 : n < 28 ? 21 : n < 45 ? 26 : n < 70 ? 30 : 37, h = green ? 17 : p.form == Form.HILL || n < 16 ? 13 : n < 28 ? 16 : n < 45 ? 19 : n < 70 ? 21 : 28;   // a large church wants its forecourt
         double best = 1e9;
         for (int o = 0; o < 2; o++) {
             int sw = o == 0 ? w : h, sh = o == 0 ? h : w;
@@ -582,6 +582,8 @@ abstract class PlanStreets extends PlanSite {
         q.slopeCost = 4;
         q.turnCost = 3.5;
         q.maxSpan = cls <= RoadNetwork.TRUNK ? 72 : cls == RoadNetwork.ROAD ? 44 : 30;
+        // the busier the road, the sooner a bridge pays that saves a way round
+        if (cls <= RoadNetwork.TRUNK) q.bridgeCost = 1.3;
         q.maxGap = 30;
         q.wander = p.form == Form.PLANNED ? 0 : 6;
         q.seed = SettlementIndex.mix(s.seed(), 0x3A7, ways.size());
@@ -665,6 +667,12 @@ abstract class PlanStreets extends PlanSite {
 
     Way lay(int rank, Route r, double ay, double by, boolean join, int skip, RoadNetwork.Link link, int cls) {
         if (r == null) return null;
+        if (link == null) {
+            // a way of the place's own that has to turn back to reach its goal ends where it turns
+            int far = 0;
+            for (int i = 1; i < r.n; i++) if (Math.hypot(r.x[i] - r.x[0], r.z[i] - r.z[0]) > Math.hypot(r.x[far] - r.x[0], r.z[far] - r.z[0])) far = i;
+            if (rank == 0 && r.n - 1 - far > 8 && far > 12 && r.spanAt(far) == null) r = r.part(0, far + 1);
+        }
         boolean met = false;
         if (join)
             for (int i = skip; i < r.n; i++) {
@@ -790,7 +798,15 @@ abstract class PlanStreets extends PlanSite {
             if (far || bankAt(e.x(), e.z()) == 1) q.maxSpan = 0;
             double[] m = far ? new double[]{farX, farZ, Double.NaN} : hasSquare() ? mouth(e.x(), e.z()) : new double[]{cx, cz, Double.NaN};
             double level = far ? levelAt(farX, farZ) : hasSquare() ? qy : Double.NaN;
-            Way w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], far || hasSquare() || !ways.isEmpty(), 6, e.link(), e.cls());
+            boolean join = far || hasSquare() || !ways.isEmpty();
+            Way w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], join, 6, e.link(), e.cls());
+            if (w == null) {
+                // a small road too gets the bridge and the climb it needs, rather than a town no road in
+                if (q.maxSpan > 0) q.maxSpan = 76;
+                q.gradeLimit = 1;
+                w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], join, 6, e.link(), e.cls());
+                if (w == null) w = street(0, q, e.x(), e.z(), e.y(), Double.NaN, m[0], m[1], level, Double.NaN, join, 6, e.link(), e.cls());
+            }
             if (w == null) p.notes.add("no way in from " + Math.round(e.x() - cx) + "," + Math.round(e.z() - cz));
             else {
                 w.joined = true;
@@ -804,7 +820,7 @@ abstract class PlanStreets extends PlanSite {
             double a = easiest(cx, cz, used);
             if (Double.isNaN(a)) break;
             used.add(a);
-            double len = Math.min(p.coreRadius * 0.95 + 8, 62), ex = cx + Math.cos(a) * len, ez = cz + Math.sin(a) * len;
+            double len = clearOfWater(cx, cz, a, Math.min(p.coreRadius * 0.95 + 8, 62)), ex = cx + Math.cos(a) * len, ez = cz + Math.sin(a) * len;
             Route.Params q = mainParams(RoadNetwork.PATH);
             q.maxSpan = n >= 14 && bank == null ? 40 : 0;
             double[] m = hasSquare() ? mouth(ex, ez) : new double[]{cx, cz, Double.NaN};
@@ -884,6 +900,18 @@ abstract class PlanStreets extends PlanSite {
     }
 
     /** The easiest direction for a street out of the centre, well away from those in use. */
+    /** How far a street that only leads out of the place goes: it ends well before a stream or well behind it, not on its bank. */
+    private double clearOfWater(double cx, double cz, double a, double len) {
+        double first = -1, last = -1;
+        for (double d = 8; d < len + 12; d++) {
+            if (!t.wet((int) Math.floor(cx + Math.cos(a) * d), (int) Math.floor(cz + Math.sin(a) * d))) continue;
+            if (first < 0) first = d;
+            last = d;
+        }
+        if (first < 0 || last < len - 14) return len;
+        return first > 34 || last - first > 30 ? Math.max(20, first - 8) : last + 20;
+    }
+
     private double easiest(double cx, double cz, List<Double> used) {
         double best = 90, ba = Double.NaN;
         next:
