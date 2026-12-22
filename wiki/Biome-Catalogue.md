@@ -243,7 +243,7 @@ Biomes made by landforms and rock rather than by climate. Each one can be switch
 Every main biome has **one regional variant** (ids 82-162): a real landscape that occurs inside its parent's climate. It differs from the parent in one of these ways:
 - **substrate**: sand heath on sandstone, renosterveld on shale
 - **landform**: old-growth groves on valley flats, elfin forest on exposed crests, muskeg in hollows
-- **disturbance**: burned taiga, larch burn, moth-killed birch, avalanche tracks. Their share follows from how often the disturbance comes back and how long it shows, see [[Biome Selection]]
+- **disturbance**: burned taiga, larch burn, inland mountain birch, avalanche tracks. Their share follows from how often the disturbance comes back and how long it shows, see [[Biome Selection]]
 - **regional flora**: kauri, mopane, bristlecone pine
 
 A variant keeps its parent's climate, music, mobs and structures unless noted. It has its own ground, plants, trees and colours. It replaces its parent in patches about 3 km across. With no preference it covers about a third of the parent's area; the **Favoured where** column says what makes it more common. Over the calibration areas most variants cover 20-50 % of their parent. For a switched-off azonal biome, its variant is gone too. Details: [[Biome Selection]].
@@ -379,7 +379,7 @@ Eleven biomes fill borders where two climate zones used to meet abruptly. Each s
 |---|---|---|---|
 | **Semi-Desert Grassland**<br>`semi_desert_grassland` | hot desert and thorn savanna / warm steppe | Sahel acacia-grass steppe, Chihuahuan desert grassland | **Mesquite Coppice Dunes** (sandy basin margins) |
 | **Krummholz Treeline**<br>`krummholz_treeline` | alpine tundra and subalpine forest | flagged spruce, fir and stone pine tree islands (Rockies, Alps) | **Dwarf Mountain Pine Thicket** (steep limestone/granite) |
-| **Mountain Birch Woodland**<br>`mountain_birch_woodland` | forest-tundra and boreal/hemiboreal forest; oceanic tree line | Fennoscandian and Icelandic mountain birch, Kamchatka stone birch | **Moth-Killed Birch Woodland** (one wood in 10-20; continental side, valley inversions) |
+| **Mountain Birch Woodland**<br>`mountain_birch_woodland` | forest-tundra and boreal/hemiboreal forest; oceanic tree line | Fennoscandian and Icelandic mountain birch, Kamchatka stone birch | **Inland Mountain Birch Woodland** (one wood in 10-20; continental side, valley inversions) |
 | **Thornveld**<br>`thornveld` | warm steppe and open savanna, frost-prone | Highveld thornveld, Tamaulipan thornscrub | **Black-Clay Turf Thornveld** (flat volcanic/clay plains) |
 | **Forest-Steppe**<br>`forest_steppe` | cold steppe and deciduous/hemiboreal forest | East European and Kazakh forest-steppe on chernozem | **Steppe Pine Bor** (sandy river terraces) |
 | **Mountain Forest-Steppe (Larch)**<br>`mountain_forest_steppe` | alpine/cold steppe and mountain conifer forest | Mongolian and Altai larch forest-steppe | **Larch Burn (Birch Regrowth)** (about one wood in 8) |

@@ -342,9 +342,9 @@ A variant replaces its parent where
 
   | Variant | Return of the disturbance | Share of the parent |
   |---|---|---|
-  | Burned Taiga | fires every 180 years in western Canada, every 53 in central Siberia, where many only burn the ground (de Groot et al. 2013, *Forest Ecol. Manag.* 294); regrowth shows for about 25 years | 13 % (before 24 % in endless worlds) |
-  | Larch Burn | stand-replacing fires every 50-300 years | 12 % (before 28 %) |
-  | Moth-Killed Birch Woodland | outbreaks about every 10 years, but most woods recover; the worst on record (2002-2009) stripped a third of the birch forest of northern Fennoscandia (Jepsen et al. 2009, *Biol. Lett.* 5), and part of that died | 6 % (before 23 %) |
+  | Burned Taiga | a fire every 100 years, nine in ten of which kill the wood, as in [[Forest Dynamics]] (de Groot et al. 2013, *Forest Ecol. Manag.* 294: every 180 years in western Canada, every 53 in central Siberia, where many fires only burn the ground); the charred snags stand for about 15 years | 13 % (before 24 % in endless worlds) |
+  | Larch Burn | the same | 12 % (before 28 %) |
+  | Inland Mountain Birch Woodland | the birch woods that moths strip. Outbreaks come about every 10 years, but most woods recover; the worst on record (2002-2009) stripped a third of the birch forest of northern Fennoscandia (Jepsen et al. 2009, quoted in [this study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3824357)), and part of that died. Dead stems stand there only with the world setting *Dead wood: Dead stands too*, otherwise a sick tree now and then | 6 % (before 23 %) |
 
   These are shares over the whole Earth. The damage comes in patches a few km wide, as it does in nature, so a single place can still be all burned.
 - A few variants **cannot occur** in part of their parent's range:

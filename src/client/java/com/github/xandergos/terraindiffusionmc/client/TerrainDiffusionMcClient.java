@@ -54,6 +54,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         PresetEditor editor = (createWorldScreen, worldCreationContext) ->
                 new WorldScaleSettingsScreen(createWorldScreen);
         registerPresetEditor(editor);
+        com.github.xandergos.terraindiffusionmc.client.trees.TreesClient.init();
 
         // regional weather: the server reports the weather where the player stands
         ClientWeather.setClientThread(Thread.currentThread());
@@ -95,6 +96,8 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
                         ? com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.sunAt(client.level, clock,
                                 client.player.getX(), client.player.getZ()).dirY()
                         : ClientWeather.vanillaSunSin(clock);
+                // (/tick freeze: the clouds stand, as everything does)
+                ClientWeather.holdClouds(!client.level.tickRateManager().runsNormally());
                 ClientWeather.tick(clock, sunSin);
             }
             WindSoundHandler.tick(client);   // the wind heard where the player stands
@@ -127,6 +130,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         PlanetClient.init();
         // the weather to shader packs (Iris, Distant Horizons, Photon)
         WeatherShaderBridge.init();
+        com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.init();
         com.github.xandergos.terraindiffusionmc.client.storm.LightningClient.init();
         ClientSettings.load();
         ShaderPackSetup.atStartup();   // the packs in place before Iris loads one
