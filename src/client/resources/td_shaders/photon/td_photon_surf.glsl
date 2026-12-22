@@ -256,6 +256,7 @@ float td_surf_turbid() {
 // (its colour: the ground's; over dark ground, where it is deep enough, that of the bubbles in it)
 vec3 td_surf_mud() { return max(td_surf_bed, 0.45 * smoothstep(0.15, 1.1, td_surf0.z) * TD_AERATED); }
 
+float td_surf_comb = 0.0;   // the streaks at this pixel, -1..1
 vec3 td_surf_wave = vec3(0.0, 1.0, 0.0);   // the water's normal at this pixel, its waves and ripples
 vec3 td_surf_focus = vec3(0.0);              // what the caustics add to the sun's light that comes back from the ground
 
@@ -299,7 +300,9 @@ vec3 td_surf_ground() {
 
 // The water behind the lip as it sends back the light: the ground's colour through some blocks of it.
 vec3 td_surf_body() {
-    return 0.7 * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * (4.0 + 2.0 * min(td_surf0.z, 2.0)));
+    // (the thinner it is, the more of the light behind comes through; its streaks are thicker and thinner water)
+    float z = min(td_surf0.z, 2.0);
+    return (0.7 + 0.3 * td_surf_comb) * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * (mix(1.2, 4.0, smoothstep(0.1, 0.9, z)) + 2.0 * z));
 }
 
 /*
@@ -328,12 +331,12 @@ vec2 td_surf_ripples(vec2 scene_xz, float rms, float footprint) {
     return g * rms;
 }
 
-float td_surf_comb = 0.0;   // the streaks at this pixel, -1..1
 float td_surf_rest = 0.0;   // mean square slope of those too fine for the pixels: they spread the sun's light on the face
 
 // The water a standing wave draws up its face is combed into streaks that run up and down it; n0: the mesh's normal.
 vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
-    float steep = smoothstep(0.12, 0.6, 1.0 - n0.y) * (1.0 - smoothstep(0.3, 0.8, td_surf0.x));
+    // (they run on over the lip that is drawn out of it)
+    float lip = smoothstep(0.0, 0.3, td_surf_lip()), steep = max(smoothstep(0.12, 0.6, 1.0 - n0.y), 0.85 * lip) * (1.0 - smoothstep(0.3, 0.8, td_surf0.x));
     if (steep <= 0.0) return n;
     vec2 q = td_surf1.xy, wide = vec2(td_surf_vnoise(q * vec2(0.31, 0.45), 91u), td_surf_vnoise(q * vec2(0.9, 0.7), 87u)) - 0.5;
     // (no two the same distance apart, wandering as they go up; much of them here, little there)
@@ -364,7 +367,7 @@ vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
         r += seen * (o == 0 ? 1.0 : 0.6) * vec2(td_surf_vnoise(a + vec2(0.2, 0.0), 81u + uint(o)) - m, td_surf_vnoise(a + vec2(0.0, 0.2), 81u + uint(o)) - m);
     }
     td_surf_rest *= steep * steep;
-    return normalize(n + (along * (slope * 0.14 + 0.22 * r.x) + climb * 0.22 * r.y) * steep);
+    return normalize(n + (along * (slope * mix(0.14, 0.34, lip) + 0.22 * r.x) + climb * 0.22 * r.y) * steep);
 }
 
 // Heaped round puffs that grow into each other (x, about 0..1) and the slope of them (yz).

@@ -240,6 +240,13 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     vec2 relief;
     float light;
     float foam = td_surf_foam(td_wave_scene.xz, td_wave_footprint, relief, light) * clamp(uWaveCtl.x, 0.0, 1.0);
+    // (down the upright side of a step of sand only wetness runs, no foam)
+    if (td_surf_sand() && n0.y < 0.7) {
+        td_wave_foam = 0.0;
+        td_wave_air = 0.0;
+        td_wave_roughness = 0.35;
+        return n0 * td_wave_tbn;
+    }
     // (towards its border the sheet takes on the open sea's whitecaps)
     float solid = 0.0, caps = keep > 0.0 ? keep * td_wave_foam_cover(st, s, td_wave_p(td_wave_scene.xz + td_wave_offset), td_wave_world(td_wave_scene.xz + td_wave_offset), solid) : 0.0;
     if (caps > 0.004) {
@@ -328,6 +335,9 @@ vec3 get_water_normal(
 void td_wave_material(inout Material material, inout float alpha) {
     if (td_wave_roughness < 0.0) return;
     float foam = td_wave_foam;
+    // (dense fresh foam sends back some 0.55 of the light, Whitlock and others 1982; dry sand 0.4, but the game's 0.62:
+    // foam keeps the same step above it, except in the surf, whose foam has its full light)
+    vec3 white = vec3(0.69, 0.705, 0.71);
     material.roughness = mix(max(material.roughness, td_wave_roughness), 0.6, foam);
     // water full of bubbles sends light back, pale green
     float air = td_wave_air * (1.0 - foam);
@@ -345,10 +355,16 @@ void td_wave_material(inout Material material, inout float alpha) {
     material.albedo = mix(material.albedo, td_surf_mud(), sandy);
     material.albedo = mix(material.albedo, td_surf_body(), td_surf_veil);
     alpha = max(alpha, max(max(sandy, td_surf_veil), td_surf_missed));
+    // (Photon takes water for a stuff like wax or leaves: half the sun's light on it, and a lot that shines through. What the
+    // sheet shows, ground, sand and foam, would be white with it, without light and shade; what does come through a wave is
+    // td_surf_glow and the water's own scattering. The half that is left is right for wet ground: 0.22 for the game's sand)
+    if (td_surf_on()) {
+        material.sss_amount = material.sheen_amount = 0.0;
+        material.albedo *= 0.5;
+        white *= 0.82;
+    }
 #endif
-    // (dense fresh foam sends back some 0.55 of the light, Whitlock and others 1982; dry sand 0.4, but the game's 0.62:
-    // foam keeps the same step above it)
-    material.albedo = mix(material.albedo, vec3(0.69, 0.705, 0.71) * td_wave_foam_light, foam);
+    material.albedo = mix(material.albedo, white * td_wave_foam_light, foam);
     alpha = mix(alpha, 1.0, foam);
 }
 
