@@ -114,7 +114,7 @@ public final class LocalTerrainProvider {
      * the key, so a tile made before the world's scale and seed were known (vanilla starts its
      * stronghold search while the level is still loading) can never be served afterwards.
      */
-    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, int options) {}
+    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options) {}
     private static record CacheEntry(HeightmapData data, AtomicLong lastAccessed) {}
 
     private static final int MAX_CACHE_SIZE = 64;
@@ -545,7 +545,7 @@ public final class LocalTerrainProvider {
      * tile's cache key. Each setting has its own digit (relief, once packed in a base-4 digit, has
      * long outgrown it and ran into the continent size).
      */
-    private static int worldOptions() {
+    private static long worldOptions() {
         int o = (((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
                 + (com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? 1 : 0)) * 8
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
@@ -553,16 +553,13 @@ public final class LocalTerrainProvider {
                 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
                 + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version()) * 2
                 + com.github.xandergos.terraindiffusionmc.world.WorldGround.version();
-        // the later features: nothing changes while all of them are classic, so worlds made before keep the
-        // number (and the caches) they had; bits 14-28 only, below the planet and raw-tile bits
-        o ^= (laterOptions() & 0x7FFF) << 14;
-        // planet worlds and coastline evolution: the top bits, so every other world keeps its value
-        // (laterOptions has bits 12 and 13 kept for hills and talus, bit 29 here is for raw tiles: no room is left)
-        return o | (instancePlanet ? 0x40000000 : 0) | (CoastEvolution.on() ? 0x80000000 : 0);
+        // bit 29 is for raw tiles (RAW_BIT), bit 30 for planets, the upper half for the later features
+        return o | (instancePlanet ? 0x40000000 : 0) | (long) laterOptions() << 32;
     }
 
     /**
-     * The versions of the features added after the ground version that change a tile, packed (0 = all classic).
+     * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
+     * bits of its own; 12 and 13 are kept for the hills and the talus, 16 to 30 are free.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -575,7 +572,8 @@ public final class LocalTerrainProvider {
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;   // 1 bit
         f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
-        f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 14; // 1 bit, the last one
+        f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 14; // 1 bit
+        f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
         return f;
     }
 
@@ -631,7 +629,7 @@ public final class LocalTerrainProvider {
     }
 
     /** Cache-key bit of a planet tile as the generator made it, before the ground over the pole is joined in. */
-    private static final int RAW_BIT = 0x20000000;
+    private static final long RAW_BIT = 0x20000000L;
     /** Blocks before a pole over which the ground is blended with the ground on the same row half way round. */
     public static final int POLE_BAND = 256;
 
