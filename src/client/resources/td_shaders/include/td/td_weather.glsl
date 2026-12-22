@@ -924,7 +924,9 @@ float td_storm_shade(vec3 p, vec3 light_dir, float from, float span, int n) {
         if (dot(l, l) > 0.98 || o.y > 1.05 * top) break;
         float g = textureLod(uCloudHeapTex, vec3((tile + 0.5 * l) * 0.25, clamp((o.y / top + 0.04) / 1.10, 0.01, 0.99)),
                              clamp(log2(seg * 32.0 / R), 0.0, 3.0)).r;
-        sum += seg * td_saturate((g * 2.0 - 1.0) * scale / (0.6 * seg) + 0.25) * smoothstep(0.96, 0.75, dot(l, l));
+        // (with the trunk closed, as td_storm_volume has it)
+        float gm = (g * 2.0 - 1.0) * scale + 0.09 * R * smoothstep(0.62, 0.38, o.y / top) * smoothstep(0.85, 0.55, length(o.xz) / R);
+        sum += seg * td_saturate(gm / (0.6 * seg) + 0.25) * smoothstep(0.96, 0.75, dot(l, l));
         at += seg;
         seg *= n < 7 ? 1.9 : 1.4;
     }
@@ -1124,7 +1126,8 @@ float td_heap_body(vec3 best, vec2 qs, float z, float detail, float px) {
     if (sub > 0.0) body *= mix(1.0, min(1.0, 2.0 / (TD_CLOUD_EXTINCTION * R)), sub);
     // the light: how much of the sky is seen (the volume's own shading; a bulge's top more, a crease less), and
     // under the cloud how much of the ground below lies in its shadow
-    td_sky_vis = td_heap_v.x * mix(0.8, 1.12, lobe);
+    // (more on a storm's great shaded side, which has nothing else to show its billows by)
+    td_sky_vis = td_heap_v.x * (R > 5000.0 ? mix(0.35, 1.4, lobe) : mix(0.8, 1.12, lobe));
     float near_base = 1.0 - smoothstep(30.0, 170.0, z);
     td_base = vec2(mix(1.0, 0.45, near_base * smoothstep(0.0, 0.35, best.x / R)), near_base);
     td_over_m = td_heap_v.z;
@@ -2939,6 +2942,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     int empty = 0;
     float hit_t = 0.0;
     float lit_od = -1.0;                    // the light of the last lit sample
+    float facing = -9.0;                    // how squarely the storm's surface, where the ray entered it, faces the light
     float up_at = -1e9;                     // (and where the higher layers' shade on it was)
     vec2 up = vec2(1.0, 0.0);
     // (once little of what lies behind still shows, the rest of the cloud along the ray is taken
@@ -3010,6 +3014,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
                 }
                 refine = 0;
                 in_heap = true;
+                facing = -9.0;
                 seg_a = tc;
                 seg_l = max(12.0, 0.8 * px_m) / mpb;
                 t = seg_a + 0.5 * seg_l;
@@ -3154,20 +3159,31 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         td_view_m = lblur * metres + 300.0;
         td_light_march = true;
         td_storm_only = storm_body && in_heap;
-        for (int j = 0; j < 8; j++) {
-            if (j >= (storm_body ? min(light_steps, 4) : light_steps) - merge || faint) break;
+        // (how squarely a storm's surface faces the light, from how much nearer the outside a point towards the light is
+        // (the two samples before the first): a cloud's lit side is as bright as its slope towards the sun makes it, as a
+        // white wall is, and far off the light's steps are too long to find the slope of a billow a few pixels wide)
+        float far_k = storm_body && in_heap ? smoothstep(4000.0, 14000.0, metres) : 0.0;
+        float probe = max(120.0, 3.5 * px_m), probe_sd = 0.0;
+        for (int j = far_k > 0.0 && facing < -8.0 ? -2 : 0; j < 8; j++) {
+            // (far off, that slope and the storm's volume tell it all)
+            if (j >= (far_k >= 1.0 ? 0 : (storm_body ? min(light_steps, 4) : light_steps) - merge) || faint) break;
             // the first steps (a few hundred metres) see the billows, so the lobes shade each
             // other and the creases between them; the rest the coarse shapes
             float ld = j < detail_steps ? near_detail : 0.0;
-            vec3 pl = pc + L.dir * ((along + 0.5 * seg) / mpb);
+            vec3 pl = pc + L.dir * ((j < 0 ? float(j + 2) * probe : along + 0.5 * seg) / mpb);
             // (a long step stands for all the cloud along it: the shapes it sees are blurred to
             // about its length, so where it lands by a few metres more or less, or a cloud's edge
             // falls in it, changes little; sharp, they made the light flicker from pixel to pixel
             // into grain on every sunlit face; the light sees the shapes about twice as coarse as
             // the coarsest billows a pixel shows, so it lands on smooth shapes, not on lobes)
-            td_view_m = max(lblur * metres + 300.0, 60.0 * lblur * seg);
+            td_view_m = j < 0 ? 1.4 * metres : max(lblur * metres + 300.0, 60.0 * lblur * seg);
             if (pl.y > lid) break;
             vec2 dl = td_density(pl, deep_only, ld);
+            if (j < 0) {
+                facing = clamp((probe_sd - td_cloud_sd) / probe, -1.0, 1.0);
+                probe_sd = td_cloud_sd;
+                continue;
+            }
             od += td_extinction(dl, celsius) / mpb * seg;
             along += seg;
             seg *= grow;
@@ -3178,7 +3194,8 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         if (in_storm && !faint) {
             // (light diffuses over a hundred metres and more inside so dense a cloud: far off, where the billows are a few
             // pixels, one does not stand black beside the other)
-            if (storm_body) od = mix(od, 0.55 - 0.55 * exp(-0.4 * od), smoothstep(8000.0, 20000.0, metres));
+            od *= 1.0 - far_k;
+            along = max(along, 220.0);
             od += td_storm_shade(pc, L.dir, along, max(td_tropo_m() - base_m, 1.0), light_steps < 5 ? 4 : 7) * TD_CLOUD_EXTINCTION * 1.5;
         }
         if (faint) od = lit_od;
@@ -3193,6 +3210,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         // deck's underside, which the plane-parallel two-stream would make it)
         float leak = heap_r > 0.0 ? exp(-2.405 * (od / TD_CLOUD_EXTINCTION) / max(heap_r, 50.0)) : 1.0;
         float sun_s = td_cloud_light(od, od, L.cos_view, leak) * ins;
+        sun_s -= far_k * (0.98 - 1.1 * td_lstep(-0.35, 0.9, facing)) * 4.0 * TD_ISO * exp(-2.0 * od) * ins;
 
         // skylight: dimmed by the cloud overhead (storm bases and their rain are dark), and by the
         // cloud around the sample (its own shaded side sees half the sky, its inside less); the
@@ -3220,9 +3238,9 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         float t_up = 1.0 / (1.0 + 0.1125 * occ);
         // (a storm's shaded side shows its billows by the little more or less of the sky each sees)
         if (storm_body && in_heap) {
-            skyv = 1.3 * td_lstep(0.12, 0.85, skyv);
+            skyv = 1.15 * td_lstep(0.12, 1.0, skyv);
             // (and its sunlit side by how open each billow lies: the creases between them see less of the sunlit cloud round them)
-            sun_s *= mix(0.45, 1.08, td_saturate(skyv));
+            sun_s *= mix(0.6, 1.08, td_saturate(skyv));
         }
         if (in_heap) sky_t = mix(mix(1.0, sky_t, deck), 1.0, deck_k) * mix(0.08, 1.0, td_saturate(skyv));
         else sky_t *= mix(mix(0.35, 1.0, t_up), t_up, base_l.y) * mix(0.55, 1.0, ins) * skyv;
