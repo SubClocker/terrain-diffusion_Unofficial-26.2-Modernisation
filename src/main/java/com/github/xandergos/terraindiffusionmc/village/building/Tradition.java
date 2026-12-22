@@ -25,7 +25,9 @@ public enum Tradition {
     /** Seasonally dry tropics: walled compounds of earthen houses, some round, with thatch-like roofs. */
     SAVANNA,
     /** Wet tropics: timber and bamboo houses on stilts, verandas, steep wide roofs. */
-    TROPICS;
+    TROPICS,
+    /** Cold, treeless coasts (Iceland, Greenland, the Faroes, Finnmark): turf farms with rows of boarded gables, painted wooden harbour houses, boat and drying sheds. */
+    NORTH_COAST;
 
     /**
      * @param tAnn      annual mean temperature (degC)
@@ -48,6 +50,8 @@ public enum Tradition {
         boolean taiga = path.contains("boreal") || path.contains("taiga") || path.contains("muskeg") || path.contains("lichen_woodland")
                 || path.contains("birch_woodland") || path.contains("palsa") || path.contains("string_bog") || g == TDBiome.Group.TUNDRA;
         // the far north and cold wet coasts (cool summers): log and stave; dry cold grassland stays steppe
+        boolean bare = g == TDBiome.Group.TUNDRA || g != TDBiome.Group.FOREST && !path.contains("boreal") && !path.contains("taiga") && !path.contains("woodland") && warmMonth < 13f;
+        if (coast && bare && tAnn < 7f) return NORTH_COAST;
         if (taiga && tAnn < 7f || warmMonth < 11f) return BOREAL;
         if (!grass && (tAnn < 3.2f || tAnn < 7f && warmMonth < 15f)) return BOREAL;
         if (grass && tAnn < 14f && !(coast && tAnn > 11f)) return STEPPE;

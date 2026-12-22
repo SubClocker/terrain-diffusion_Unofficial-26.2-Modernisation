@@ -52,58 +52,110 @@ final class Low {
         int w = k.w, d = k.d;
         boolean small = type == BuildingType.COTTAGE || type == BuildingType.HUT;
         boolean jl = k.s.joinLeft(), jr = k.s.joinRight();
-        F = l.t == Tradition.TROPICS && !jl && !jr ? small ? 1 : w >= 16 ? 3 : 2 : 0;
-        high = small ? 3 : 4;
+        k.stage(1);
+        left = k.chance(0.5);
+        F = l.t == Tradition.TROPICS && !jl && !jr ? small ? 1 : w >= 16 ? k.ri(2, 3) : k.ri(1, 2) : 0;
+        high = small || k.chance(0.15) ? 3 : 4;
         top = F + high + 1;
         int e = w >= 13 && l.eave > 1 ? 2 : 1, fr = type.frontWall;
         int x0 = jl ? 0 : e, x1 = w - 1 - (jr ? 0 : e), z1 = d - 1 - (d >= 13 ? 2 : 1);
-        veranda = d >= 11 && !l.flat && switch (l.t) {
-            case STEPPE -> k.chance(0.75);
-            case TROPICS -> true;
-            case SAVANNA -> k.chance(0.5);
-            case BOREAL, HIGHLAND -> k.chance(0.3);
-            default -> k.chance(0.25);
-        };
-        boolean wings = w >= 16 && !jl && !jr && k.chance(0.55);
-        int z0 = fr + (veranda || wings ? 2 : 0) + (wings && d >= 14 ? 1 : 0);
+        double v = k.rnd(), lots = switch (l.t) { case STEPPE -> 0.55; case TROPICS -> 0.8; case SAVANNA -> 0.4; case BOREAL, HIGHLAND -> 0.25; default -> 0.25; };
+        boolean sods = l.single == Look.Wall.TURF;
+        veranda = d >= 11 && !l.flat && !sods && v < lots;
+        boolean portico = d >= 11 && !l.flat && !sods && !veranda && !small && v < lots + (F > 0 ? 1 : 0.25);
+        // ---- the body: a range, a gabled wing to the street, or a lower building at one end or at the back
+        double body = k.rnd();
+        boolean wings = w >= 16 && !jl && !jr && !sods && body < 0.35;
+        boolean annexed = !wings && F == 0 && w >= 13 && !jl && !jr && !small && body < 0.8, rear = annexed && body > 0.68 && d >= 13 && !veranda && !portico;
+        int z0 = fr + (veranda || wings || portico ? 2 : 0) + (wings && d >= 14 ? 1 : 0);
         main = new Box(x0, z0, x1, z1);
-        boolean left = k.chance(0.5);
         if (wings) wing = left ? new Box(x0, fr, x0 + 6, z1) : new Box(x1 - 6, fr, x1, z1);
-        alongX = wings || jl || jr || l.t != Tradition.BOREAL && l.t != Tradition.HIGHLAND || main.w() > main.d() + 2 || k.chance(0.5);
-        if (l.t == Tradition.TROPICS && !small && !wings && !jl && !jr && k.chance(0.3)) alongX = false;
-        porch = !veranda && !wings && !l.flat && !small && z0 >= 2 && k.chance(0.7);
+        double stuff = k.rnd();
+        int use = k.ri(0, 2), n = main.w() > 13 ? k.ri(3, 5) : 3, fore = k.ri(0, 2), back = k.ri(0, 1);
+        if (rear) {
+            main = new Box(x0, z0, x1, z1 - 3);
+            Box b = left ? new Box(x0, z1 - 3, x1 - fore - 1, z1) : new Box(x0 + fore + 1, z1 - 3, x1, z1);
+            annex = new Annex(sh, b, Direction.SOUTH, 3, use == 1 ? Annex.Use.KITCHEN : Annex.Use.values()[use], Annex.wall(l, stuff), false);
+        } else if (annexed) {
+            boolean own = body < 0.55 && n > 3 && !l.flat;
+            if (left) { x0 = Math.min(x0, 1); main = new Box(x0 + n, z0, x1, z1); } else { x1 = Math.max(x1, w - 2); main = new Box(x0, z0, x1 - n, z1); }
+            Box b = left ? new Box(x0, z0 + fore, x0 + n, z1 - back) : new Box(x1 - n, z0 + fore, x1, z1 - back);
+            annex = new Annex(sh, b, left ? Direction.WEST : Direction.EAST, 3, own ? k.chance(0.5) ? Annex.Use.BYRE : Annex.Use.KITCHEN : Annex.Use.values()[use], Annex.wall(l, stuff), own);
+        }
+        if (annex != null) sh.blind = annex.b;
+        double turn = k.rnd();
+        alongX = wings || jl || jr || annex != null && !rear || l.t != Tradition.BOREAL && l.t != Tradition.HIGHLAND || main.w() > main.d() + 2 || turn < 0.5;
+        if (!wings && !jl && !jr && annex == null && main.w() <= main.d() + 3 && turn > (l.t == Tradition.TROPICS ? 0.65 : 0.85)) alongX = false;
+        gables = sods && main.w() >= 9 && turn < 0.75 ? (int) Math.round(main.w() / 5.5) : 0;
+        if (gables > 0 && !jl && !jr) alongX = false;
+        porch = !veranda && !portico && !wings && !sods && !l.flat && !small && z0 >= 2 && k.chance(0.6);
         int free0 = wing != null && left ? wing.x1() + 1 : main.x0() + 1, free1 = wing != null && !left ? wing.x0() - 1 : main.x1() - 1;
-        doorX = small || wing != null ? (free0 + free1) / 2 : free0 + (free1 - free0) * (k.chance(0.5) ? 1 : 2) / 3;
-        if (small) doorX = k.chance(0.5) ? free0 + 1 : free1 - 1;
+        double spot = k.rnd();
+        doorX = small || wing != null ? (free0 + free1) / 2 : free0 + (free1 - free0) * (annex != null && !rear ? left ? 1 : 2 : spot < 0.5 ? 1 : 2) / 3;
+        if (small) doorX = spot < 0.5 ? free0 + 1 : free1 - 1;
+        vx0 = main.x0();
+        vx1 = main.x1();
+        if (portico) { int half = main.w() > 12 && k.chance(0.5) ? 3 : 2; vx0 = Math.max(main.x0(), doorX - half); vx1 = Math.min(main.x1(), doorX + half); }
+        open = veranda || portico;
+        sh.rhythm = k.ri(0, 3);
 
+        k.stage(2);
         if (F > 0) stilts();
         List<Box> all = wing == null ? List.of(main) : List.of(main, wing);
+        if (annex != null) annex.walls(l.floor);
         for (Box b : all) {
             if (F == 0) f.floor(b, -1, small && l.t != Tradition.STEPPE && l.wealth == 0 ? f.mix("coarse_dirt", Look.name(l.p.rubble()), 45) : l.floor);
             f.hollow(b, F, F + high);
         }
         for (Box b : all) walls(b, all);
+        k.stage(3);
+        if (annex != null) annex.roof(rear ? doorX : House.NONE);
         if (l.flat) {
             sh.flat(main, List.of(), F + high, false);
             if (wing != null) sh.flat(wing, List.of(), F + high, false);
         } else {
-            Box roofed = veranda || wing != null ? new Box(main.x0(), main.z0() - 2, main.x1(), main.z1()) : main;
-            boolean hip = k.chance(l.hip);
-            int eave = roofed != main ? 1 : l.pitch == 1 ? l.eave : e == 2 ? 2 : 1;
-            Shell.Part a = new Shell.Part(roofed, alongX, hip, eave, 1);
-            if (wing == null) sh.cover(top, false, a);
-            else sh.cover(top, false, a, new Shell.Part(wing, false, hip, eave, 1));
-            if (roofed != main) f.upToRoof(f.face(main, Direction.NORTH), top, sh.gablePaint(), l.boardSlab);
+            boolean deep = veranda || wing != null;
+            Box roofed = deep ? new Box(main.x0(), main.z0() - 2, main.x1(), main.z1()) : main;
+            int ends = sh.ends(), eave = deep ? 1 : l.pitch == 1 ? l.eave : e == 2 ? 2 : 1;
+            List<Shell.Part> ps = new java.util.ArrayList<>();
+            if (gables > 1) for (int i = 0; i < gables; i++) {   // a row of gables side by side, one long house behind them
+                int a0 = main.x0() + i * (main.w() - 1) / gables, a1 = main.x0() + (i + 1) * (main.w() - 1) / gables;
+                ps.add(new Shell.Part(new Box(a0, main.z0(), a1, main.z1()), false, Shell.GABLE, 1, 1));
+            }
+            else ps.add(new Shell.Part(roofed, alongX, ends, eave, 1));
+            if (wing != null) ps.add(new Shell.Part(wing, false, ends, eave, 1));
+            if (portico) ps.add(new Shell.Part(new Box(vx0, main.z0() - 2, vx1, main.z0() + (vx1 - vx0) / 2 + 1), false, ends == Shell.HIP ? Shell.HIP : Shell.GABLE, 1, 1));
+            List<int[]> dormers = new java.util.ArrayList<>();
+            List<Roof> more = new java.util.ArrayList<>();
+            if (l.pitch == 2 && !l.turf && alongX && !portico && main.d() >= 7 && l.t != Tradition.SAVANNA && k.chance(0.3)) {
+                int m = main.w() < 11 ? 1 : 2, a0 = wing != null && left ? wing.x1() + 1 : main.x0(), a1 = wing != null && !left ? wing.x0() - 1 : main.x1();
+                for (int i = 0; i < m; i++) dormers.add(new int[]{a0 + (int) Math.round((2 * i + 1) * (a1 - a0) / (2.0 * m)), roofed.z0() + 1 + (deep ? 1 : 0), top - 1 + 2 + (deep ? 1 : 0)});
+                for (int[] q : dormers) more.add(sh.dormer(q[0], q[1], q[2]));
+            }
+            sh.cover(top, false, more, ps.toArray(new Shell.Part[0]));
+            for (int[] q : dormers) sh.dormerWindow(q[0], q[1], q[2]);
+            if (deep || portico) f.upToRoof(f.face(main, Direction.NORTH), top, sh.gablePaint(), l.boardSlab);
             for (Box b : all) { sh.ceiling(b, F + high); if (l.pitch == 2) sh.gableWindows(b, top); }
         }
-        door();
+        k.stage(4);
+        door(rear);
+        if (annex != null) annex.openings(k.garden > 0);
+        k.stage(5);
         rooms(all);
+        k.stage(6);
         if (roofline()) verandaPosts();
         if (porch) porch();
         outside();
+        k.stage(30);
     }
 
-    private boolean roofline() { return (veranda || wing != null) && !l.flat; }
+    private Annex annex;
+    private boolean left, open;
+    private int gables;
+    /** Columns of the open porch before the front. */
+    private int vx0, vx1;
+
+    private boolean roofline() { return (open || wing != null) && !l.flat; }
 
     private void walls(Box b, List<Box> all) {
         boolean stone = l.single == Look.Wall.LOGS || l.single == Look.Wall.BOARDS || l.single == Look.Wall.PLASTER || l.single == Look.Wall.BRICK || l.single == Look.Wall.LATTICE;
@@ -116,7 +168,7 @@ final class Low {
         }
         for (Direction q : Frame.SIDES) {
             Face a = f.face(b, q);
-            if (l.single == Look.Wall.LIME || l.single == Look.Wall.MUD) for (int i = 0; i < a.n; i++) a.paint(i, F + high, l.infill);
+            if (l.single == Look.Wall.LIME || l.single == Look.Wall.MUD || l.single == Look.Wall.TURF && !(l.boardFront && q == Direction.NORTH)) for (int i = 0; i < a.n; i++) a.paint(i, F + high, l.infill);
             else if (l.single == Look.Wall.STONE && l.t != Tradition.HIGHLAND) for (int i = 0; i < a.n; i++) a.paint(i, F + high, l.stone);
             else for (int i = 0; i < a.n; i++) a.set(i, F + high, 0, Frame.log(l.post, Direction.Axis.X));
         }
@@ -125,6 +177,7 @@ final class Low {
     /** Small windows one row above the footing, with shutters. */
     private void windows(Face a, Box b, List<Box> all, Direction q) {
         boolean[] out = sh.open(a, b, all), win = sh.windows(a.n, q, out, l.single, false);
+        sh.blind(a, win);
         int wh = high >= 4 ? 2 : 1;
         for (int i = 1; i < a.n - 1; i++) {
             if (!win[i]) continue;
@@ -139,7 +192,14 @@ final class Low {
 
     // ================================================================================================= door, porch, stilts
 
-    private void door() {
+    private void door(boolean rear) {
+        if (rear) {   // through to the back building
+            Face b = f.face(main, Direction.SOUTH);
+            int j = main.x1() - doorX;
+            sh.clear(b, j, j, 0, 2);
+            b.set(j, 2, 0, Frame.log(l.post, Direction.Axis.X));
+            f.door(b, j, 0, l.door, false);
+        }
         Face a = f.face(main, Direction.NORTH);
         int i = doorX - main.x0();
         for (int j = i - 1; j <= i + 1; j++) for (int y = F; y < F + 3; y++) if (Kit.isShutter(a.at(j, y, 1)) || j == i) a.set(j, y, 1, Frame.AIR);
@@ -173,8 +233,9 @@ final class Low {
     }
 
     private void stilts() {
-        Box b = roofline() || veranda ? new Box(main.x0(), main.z0() - 2, main.x1(), main.z1()) : main;
-        for (Box q : wing == null ? new Box[]{b} : new Box[]{b, wing}) {
+        Box b = veranda || wing != null ? new Box(main.x0(), main.z0() - 2, main.x1(), main.z1()) : main;
+        Box second = wing != null ? wing : open && b == main ? new Box(vx0, main.z0() - 2, vx1, main.z0()) : null;
+        for (Box q : second == null ? new Box[]{b} : new Box[]{b, second}) {
             for (int x = q.x0(); x <= q.x1(); x++) for (int z = q.z0(); z <= q.z1(); z++) {
                 boolean ex = x == q.x0() || x == q.x1(), ez = z == q.z0() || z == q.z1();
                 k.set(x, F - 1, z, ez ? Frame.log(l.post, Direction.Axis.X) : ex ? Frame.log(l.post, Direction.Axis.Z) : l.board);
@@ -189,7 +250,7 @@ final class Low {
 
     /** Posts and rail along the open side under the roof; a bench on it. */
     private void verandaPosts() {
-        int z = main.z0() - 2, x0 = main.x0(), x1 = main.x1();
+        int z = main.z0() - 2, x0 = vx0, x1 = vx1;
         if (wing != null) { if (wing.x0() == main.x0()) x0 = wing.x1() + 1; else x1 = wing.x0() - 1; }
         if (F == 0) for (int x = x0; x <= x1; x++) for (int zz = z; zz < main.z0(); zz++) k.set(x, -1, zz, l.t == Tradition.STEPPE || l.t == Tradition.SAVANNA ? l.p.dressed() : l.board);
         int n = x1 - x0 + 1;
@@ -202,7 +263,7 @@ final class Low {
             if (post) for (int y = F; y < t; y++) k.set(x, y, z, l.fence);
             else if (Math.abs(x - doorX) > 1 || F > 0 && x != doorX) k.set(x, F, z, l.fence);
         }
-        for (int zz = z + 1; zz < main.z0(); zz++) for (int x : new int[]{main.x0(), main.x1()}) if (k.free(x, F, zz) && (wing == null || !wing.in(x, zz))) k.set(x, F, zz, l.fence);
+        for (int zz = z + 1; zz < main.z0(); zz++) for (int x : new int[]{vx0, vx1}) if (k.free(x, F, zz) && (wing == null || !wing.in(x, zz))) k.set(x, F, zz, l.fence);
         int bx = doorX + (doorX > (x0 + x1) / 2 ? -3 : 3);
         if (bx > x0 && bx < x1 && k.free(bx, F, main.z0() - 1)) k.set(bx, F, main.z0() - 1, stair(l.boardStair, Direction.SOUTH, false));
         k.put(doorX + (doorX > (x0 + x1) / 2 ? 1 : -1), F, main.z0() - 1, k.flowerPot());
@@ -243,7 +304,7 @@ final class Low {
                 want -= in.chamber(in.room(new Box(wi.x0(), half + 1, wi.x1(), wi.z1()), y, c), want);
             } else want -= in.chamber(in.room(wi, y, c), want);
         } else if (m.w() >= 9 || m.w() >= 7 && want == 1) {
-            boolean right = doorX <= (m.x0() + m.x1()) / 2;
+            boolean right = annex != null && annex.to != Direction.SOUTH ? left : doorX <= (m.x0() + m.x1()) / 2;
             int cw = m.w() >= 11 ? 4 : m.w() >= 9 ? 3 : 2, px = right ? m.x1() - cw : m.x0() + cw;
             if (Math.abs(px - doorX) < 1) px += right ? 1 : -1;
             in.partition(m, true, px, m.z1() - (m.d() > 4 ? 1 : 0), y, c);
@@ -252,15 +313,23 @@ final class Low {
             m = right ? new Box(m.x0(), m.z0(), px - 1, m.z1()) : new Box(px + 1, m.z0(), m.x1(), m.z1());
             want -= in.chamber(in.room(ch, y, c), want);
         }
+        if (annex != null && annex.to != Direction.SOUTH && annex.use != Annex.Use.WOOD) {
+            Face p = f.new Face(left ? main.x0() : main.x1(), annex.b.z0() + 2, 1, annex.to);
+            f.door(p, 0, 0, l.door, false);
+            p.set(0, 2, 0, Frame.log(l.post, Direction.Axis.X));
+        }
         Room h = in.room(m, y, c);
-        boolean east = doorX <= (m.x0() + m.x1()) / 2 && wing == null;
-        if (wing != null) east = wing.x0() == main.x0();
+        boolean east = wing != null ? wing.x0() == main.x0() : annex != null && annex.to != Direction.SOUTH ? left : doorX <= (m.x0() + m.x1()) / 2;
         // the hearth on the partition or the end wall, the chimney near the ridge
         int hx = east ? m.x1() : m.x0(), hz = m.z0() + (m.d() - 1) / 2;
         in.hearth(h, hx, hz, east ? Direction.EAST : Direction.WEST, l.flat ? c + 1 : c);
+        in.most = 1;
+        if (l.packing != null && m.w() * m.d() > 44) in.hearth(h, east ? m.x0() : m.x1(), hz, east ? Direction.WEST : Direction.EAST, c);   // a long room is heated from both ends
+        in.most = 3;
         if (want > 0) h.beds(want);
         if (type == BuildingType.TAVERN) in.taproom(h);
         else in.hall(h, false);
+        if (annex != null) annex.furnish(in);
     }
 
     /** A partition that meets the front in a window: a post instead of the pane. */
@@ -271,6 +340,8 @@ final class Low {
     private void outside() {
         Face a = f.face(main, Direction.NORTH);
         int i = doorX - main.x0();
+        if (l.single == Look.Wall.TURF) banks();
+        new Life(sh).dress(main, doorX, main, F + 1, annex == null || annex.use != Annex.Use.WOOD);
         if (roofline() || F > 0) return;
         int bench = i > a.n / 2 ? i - 3 : i + 3;
         if (bench > 0 && bench < a.n - 1 && k.chance(0.6)) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
@@ -282,6 +353,20 @@ final class Low {
             k.put(main.x0() + 1, F + high + 1, main.z0() + 1, B("decorated_pot"));
             k.put(main.x1() - 1, F + high + 1, main.z1() - 1, k.flowerPot());
             k.put(main.x0() + main.w() / 2, F + high + 1, main.z0() + 1, B("lantern"));
+        }
+    }
+
+    /** Turf walls are as thick as they are high: a second course outside, grown over, let down before a window. */
+    private void banks() {
+        for (Direction q : new Direction[]{Direction.EAST, Direction.WEST, Direction.SOUTH}) {
+            if (sh.party(q, main) || annex != null && q == annex.to) continue;
+            Face a = f.face(main, q);
+            for (int i = 0; i < a.n; i++) {
+                if (!a.plot(i, 1) || k.nearDoor(a.px(i, 1), a.pz(i, 1)) || k.nearDoor(a.px(i, 0), a.pz(i, 0))) continue;
+                boolean window = a.at(i, 1, 0).getBlock() instanceof net.minecraft.world.level.block.IronBarsBlock;
+                int h = window ? 1 : high - 1 - (k.h(a.px(i, 1), 5, a.pz(i, 1)) < 0.3 ? 1 : 0);
+                for (int y = 0; y < h && a.free(i, y, 1); y++) a.put(i, y, 1, y == h - 1 ? B("grass_block") : y == 0 ? l.foot.at(a.px(i, 1), 0, a.pz(i, 1)) : l.infill.at(a.px(i, 1), y, a.pz(i, 1)));
+            }
         }
     }
 

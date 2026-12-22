@@ -48,9 +48,18 @@ final class Kit {
     /** Light-giving blocks drawn (lanterns, torches, campfires...), for statistics. */
     int lights;
 
+    /** Cells last drawn by furnishing with dice of its own, at {@link #index}; kept only where a check looks at them. */
+    java.util.BitSet loose;
+    private boolean furnishing;
+    /** What is still to be done when the design is complete (see {@link Upkeep}). */
+    Runnable last;
+    /** Row of the boards over the uppermost rooms, where a loft lies above them. */
+    final Columns loft;
+
     Kit(BuildingSite s, BuildingCanvas c) {
         this.s = s;
         this.c = c;
+        if (c.traced) { c.kit = this; loose = new java.util.BitSet(); }
         this.p = s.palette();
         stage(0);
         this.w = s.width();
@@ -61,6 +70,7 @@ final class Kit {
         this.buf = new BlockState[bw * bd * ROWS];
         this.roofBottom = new Columns(w, bd);
         this.roofTop = new Columns(w, bd);
+        this.loft = new Columns(w, bd);
     }
 
     // ================================================================================================= blocks
@@ -163,6 +173,9 @@ final class Kit {
         if (vf == Direction.NORTH && vx == 0 && vz == 0) c.doorAt(x, z, kind);
     }
 
+    /** Marks a place with a use (see {@link BuildingCatalogue#places}). */
+    void mark(int kind, int x, int y, int z) { c.places.add(new int[]{plotX(x, z), y, plotZ(x, z), kind}); }
+
     private BlockState turned(BlockState b) { return vr == net.minecraft.world.level.block.Rotation.NONE ? b : b.rotate(vr); }
 
     /** Place in the buffer of a cell of the plot, -1 outside the plot: nothing is ever drawn there. */
@@ -179,9 +192,16 @@ final class Kit {
         if (i < 0) return;
         if (b.getBlock() instanceof LeavesBlock) b = b.trySetValue(BlockStateProperties.PERSISTENT, true);
         buf[i] = turned(b);
+        if (loose != null) loose.set(i, furnishing);
         minRow = Math.min(minRow, y + LOW);
         maxRow = Math.max(maxRow, y + LOW);
     }
+
+    /** Place of a cell in {@link #loose}; the cell must lie on the plot. */
+    int index(int x, int y, int z) { return at0(x, y, z); }
+
+    /** One above the highest row drawn. */
+    int top() { return maxRow - LOW + 1; }
 
     /** Sets only where nothing has been drawn yet. */
     boolean put(int x, int y, int z, BlockState b) {
@@ -226,6 +246,16 @@ final class Kit {
      */
     void stage(int n) { r = new SplittableRandom(mix(s.seed() ^ 0x5DEECE66DL, n)); }
 
+    /** Furnishes with dice of its own (part {@code n}); the dice of the design go on afterwards as if nothing had been rolled. */
+    void apart(int n, Runnable part) {
+        SplittableRandom keep = r;
+        stage(n);
+        furnishing = true;
+        part.run();
+        furnishing = false;
+        r = keep;
+    }
+
     static long mix(long a, long b) {
         long v = a + (b + 1) * 0x9E3779B97F4A7C15L;
         v = (v ^ v >>> 30) * 0xBF58476D1CE4E5B9L;
@@ -256,6 +286,7 @@ final class Kit {
 
     /** Computes connections and writes the buffer to the canvas. Call once, at the end of a design. */
     void flush() {
+        if (last != null) last.run();
         int row = bw * bd, n = 0;
         int[] at = new int[256];
         BlockState[] to = new BlockState[256];
@@ -360,7 +391,7 @@ final class Kit {
     /** A bed (foot at x,y,z, head one step towards {@code headward}) with its villager. */
     void bed(int x, int y, int z, Direction headward) {
         BlockState bed = this.bed != null ? this.bed : B("red_bed");
-        c.bed(plotX(x, z), y, plotZ(x, z), vr.rotate(headward), bed);
+        c.bed(plotX(x, z), y, plotZ(x, z), vr.rotate(headward), bed, !vacant);
         BlockState foot = bed.trySetValue(BlockStateProperties.HORIZONTAL_FACING, headward)
                 .trySetValue(BlockStateProperties.BED_PART, net.minecraft.world.level.block.state.properties.BedPart.FOOT);
         set(x, y, z, foot);
@@ -371,6 +402,8 @@ final class Kit {
 
     int beds;
     int jobs;
+    /** Nobody lives here any more. */
+    boolean vacant;
     /** The household's bed colour. */
     BlockState bed;
 
@@ -378,10 +411,11 @@ final class Kit {
     void job(int x, int y, int z, BlockState state, String profession, int sx, int sz) {
         set(x, y, z, state);
         jobs++;
-        if (s.type().beds(s.variant()) == 0) c.villager(plotX(sx, sz), y, plotZ(sx, sz), profession);
+        if (s.type().beds(s.variant()) == 0 && !vacant) c.villager(plotX(sx, sz), y, plotZ(sx, sz), profession);
     }
 
     void animal(int x, int y, int z, String type) {
+        if (vacant) return;
         c.animal(plotX(x, z), y, plotZ(x, z), type);
     }
 
@@ -389,6 +423,12 @@ final class Kit {
 
     /** Doors hung so far: {x, y, z, direction out}. */
     final List<int[]> doors = new ArrayList<>();
+
+    /** A cell on the ground beside a door. */
+    boolean nearDoor(int x, int z) {
+        for (int[] d : doors) if (d[1] == 0 && Math.abs(x - d[0]) + Math.abs(z - d[2]) < 2) return true;
+        return false;
+    }
 
     /** Lowest roof unit (half blocks, absolute: 2 * y) under each roof column, or MAX where no roof. */
     Columns roofBottom, roofTop;

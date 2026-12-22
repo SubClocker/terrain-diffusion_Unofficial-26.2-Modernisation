@@ -282,6 +282,7 @@ final class Frame {
                 int row = (lo - eave) / Math.max(1, rs[0].pitch);
                 gather = higher > 1 ? 1 : row <= 0 ? 0.9 : row == 1 ? 0.35 : 0.08;
                 Cover m = edge[i][j] ? cover.verge : cover;
+                rim = f[i - 1][j] == null || f[i + 1][j] == null || f[i][j - 1] == null || f[i][j + 1] == null;
                 if (c[1] == 2) k.set(x, y, z, stair(m.stair.at(x, y, z), Direction.from2DDataValue(c[2]), false));
                 else k.set(x, y, z, (lo & 1) == 0 ? bottom(m.slab.at(x, y, z)) : top(m.slab.at(x, y, z)));
                 for (int yy = y - 1; 2 * yy + 2 > low; yy--) k.set(x, yy, z, m.full.at(x, yy, z));
@@ -290,7 +291,11 @@ final class Frame {
             }
         looks = null;
         gather = 0.2;
+        rim = false;
     }
+
+    /** The roof cell being painted lies on the edge of the roof. */
+    boolean rim;
 
     /** How much of the rain the roof cell being painted gathers, 0..1. */
     double gather = 0.2;
@@ -317,12 +322,14 @@ final class Frame {
             int lo = t[i][j], low = lo, x = ox + i, z = oz + j;
             if (lo == none) continue;
             int y = Math.floorDiv(lo, 2);
+            rim = t[i - 1][j] == none || t[i + 1][j] == none || t[i][j - 1] == none || t[i][j + 1] == none;
             k.set(x, y, z, (lo & 1) == 0 ? bottom(m.slab.at(x, y, z)) : top(m.slab.at(x, y, z)));
-            for (Direction d : SIDES) { int q = t[i + d.getStepX()][j + d.getStepZ()]; low = Math.min(low, q != none ? q + 1 : Math.max(2 * base + 1, lo - 3)); }
+            for (Direction d : SIDES) { int q = t[i + d.getStepX()][j + d.getStepZ()]; low = Math.min(low, q != none ? q | 1 : 2 * base + 1); }
             for (int yy = y - 1; 2 * yy + 2 > low; yy--) k.set(x, yy, z, m.full.at(x, yy, z));
             k.roofBottom.max(x, z, Math.min(lo, low));
             k.roofTop.max(x, z, lo + 1);
         }
+        rim = false;
     }
 
     /** Fills the walls of a box up to the roof above them (gables, wall plates), starting at y0. */

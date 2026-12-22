@@ -54,6 +54,7 @@ final class Worship {
             case BOREAL -> b.stave();
             case DESERT, SAVANNA -> b.earthen();
             case TROPICS -> b.stepped();
+            case NORTH_COAST -> b.boarded();
         }
         if (s.garden() > 0) new Yard(b.sh).garden();
         b.k.flush();
@@ -120,7 +121,7 @@ final class Worship {
         for (int z = z0; z <= z1; z += step) {
             if (!k.free(x, y, z)) continue;
             k.set(x, y, z, hanging(B("lantern")));
-            for (int yy = y + 1; yy < roof && k.free(x, yy, z); yy++) k.set(x, yy, z, B("iron_chain"));
+            for (int yy = y + 1; (yy < roof || k.roofTopY(x, z) > yy) && k.free(x, yy, z); yy++) k.set(x, yy, z, B("iron_chain"));
         }
     }
 
@@ -139,7 +140,7 @@ final class Worship {
     }
 
     private Cover metal(String stem) {
-        return new Cover(Frame.plain(B(stem + "_slab")), Frame.plain(B(stem + "_stairs")), Frame.plain(B(stem)), B(stem + "_slab"));
+        return new Cover(Frame.plain(B(stem + "_slab")), Frame.plain(B(stem + "_stairs")), Frame.plain(B(stem).isAir() ? B(stem + "s") : B(stem)), B(stem + "_slab"));
     }
 
     /** Round solid layers from row y0 up: bulbs, spires, finials. */
@@ -269,7 +270,7 @@ final class Worship {
         lamps(c, z0 + 2, cz - 3, 5, high, 4);
         lamps(c - 2, z0 + 4, z1 - 2, 6, high, 4);
         lamps(c + 2, z0 + 4, z1 - 2, 6, high, 4);
-        put(c, 3, z1 + 1, hanging(B("lantern")));
+        lamps(c, z1 + 1, z1 + 1, 1, 60, 3);
     }
 
     /** A board ceiling with the round opening of a dome in it. */
@@ -443,7 +444,6 @@ final class Worship {
             for (int j = 0; j + 1 < ps.length; j++) window(a, (ps[j] + ps[j + 1]) / 2, 2, high - 2, mould, 1);
         }
         l.pitch = 2;
-        Look.class.getName();
         Shell.Part main = new Shell.Part(b, false, false, 1, 1);
         Cover kept = l.tile;
         l.tile = roof;
@@ -493,6 +493,77 @@ final class Worship {
         for (int s = -1; s <= 1; s += 2) lamps(c + s * (size == 1 ? 1 : 2), z0 + 3, z1 - 2, 6, high + 1, 4);
         if (size > 1) put(c, 3, d - 4, hanging(B("lantern")));
         if (size > 1) for (int y = 4; y < high - 1; y++) put(c, y, d - 4, B("iron_chain"));
+    }
+
+    // ================================================================================================= cold coast
+
+    /** A small church of white boards on a stone foot, a tower with a pointed roof over the door, dark or red roofs. */
+    private void boarded() {
+        int w = k.w, d = k.d, c = w / 2, high = size == 1 ? 4 : size == 2 ? 5 : 6, e = size == 1 ? 1 : size == 2 ? 2 : 3, z0 = size == 1 ? 1 : 5, z1 = d - 2;
+        Box b = new Box(e, z0, w - 1 - e, z1);
+        Paint white = Frame.plain(B("pale_oak_planks")), corner = Frame.plain(B("stripped_pale_oak_log"));
+        BlockState mould = B("pale_oak_stairs");
+        Cover kept = l.tile, roof = shingles(k.chance(0.5) ? "mangrove" : "dark_oak");
+        boolean turf = l.turf;
+        l.turf = false;
+        l.tile = roof;
+        l.pitch = 2;
+        f.floor(b, -1, Frame.plain(B("spruce_planks")));
+        f.hollow(b, 0, high);
+        walls(b, 0, high, white, corner);
+        for (Direction q : Frame.SIDES) {
+            Face a = f.face(b, q);
+            for (int i = 0; i < a.n; i++) a.paint(i, 0, l.plinth);
+            if (q == Direction.NORTH) continue;
+            int[] ps = Frame.posts(a.n, 4);
+            for (int j = 0; j + 1 < ps.length; j++) if (q != Direction.SOUTH) window(a, (ps[j] + ps[j + 1]) / 2, 2, high - 2, mould, 1);
+        }
+        Paint old = sh.gable;
+        sh.gable = white;
+        sh.cover(high + 1, false, new Shell.Part(b, false, false, 1, 1));
+        ceilingAround(b, high, c, 0, 0);
+        Face front = f.face(b, Direction.NORTH);
+        if (size == 1) {   // a little open turret on the ridge
+            int g = k.roofTopY(c, 2);
+            for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) for (int y = g - 1; y <= g + 2; y++)
+                k.set(c + x, y, 2 + z, x == 0 && z == 0 ? y == g - 1 ? B("spruce_planks") : Frame.AIR : y > g && (x == 0 || z == 0) && y < g + 2 ? Frame.AIR : white.at(0, 0, 0));
+            k.set(c, g + 2, 2, B("spruce_planks"));
+            bell(c, g + 1, 2);
+            f.roofs(roof, new Roof(c - 2, 0, c + 2, 4, g + 3, 2, 0, Frame.SIDES));
+            k.set(c, k.roofTopY(c, 2) + 1, 2, B("lightning_rod"));
+            door(front, c - b.x0(), mould);
+        } else {
+            Box tw = new Box(c - 2, 1, c + 2, 5);
+            int th = high + (size == 2 ? 7 : 9);
+            for (int x = c - 1; x <= c + 1; x++) for (int z = 2; z < 5; z++) for (int y = 0; y <= th; y++) k.set(x, y, z, Frame.AIR);
+            walls(tw, 0, th, white, corner);
+            f.floor(tw, -1, Frame.plain(B("spruce_planks")));
+            for (Direction q : Frame.SIDES) {
+                Face a = f.face(tw, q);
+                for (int i = 0; i < a.n; i++) { if (q != Direction.SOUTH) a.paint(i, 0, l.plinth); a.put(i, th - 4, 1, top(B("pale_oak_slab"))); }
+                for (int y = th - 3; y < th; y++) a.set(2, y, 0, y == th - 3 ? B("pale_oak_fence") : Frame.AIR);
+                if (q != Direction.SOUTH) window(a, 2, q == Direction.NORTH ? 4 : 5, 5, mould, 1);
+            }
+            for (int x = c - 1; x <= c + 1; x++) for (int z = 2; z < 5; z++) k.set(x, th - 4, z, B("spruce_planks"));
+            for (int x = c - 1; x <= c + 1; x++) for (int y = 0; y < 3; y++) k.set(x, y, 5, y == 2 && x != c ? stair(mould, x < c ? Direction.WEST : Direction.EAST, true) : Frame.AIR);
+            for (int x = c - 1; x <= c + 1; x++) k.set(x, th, 3, Frame.log(B("spruce_log"), Direction.Axis.X));
+            bell(c, th - 1, 3);
+            k.set(c + 1, th - 3, 3, B("lantern"));
+            ladder(c + 1, 4, 0, th - 4);
+            f.roofs(roof, new Roof(c - 3, 0, c + 3, 6, th + 1, 2, 0, Frame.SIDES));
+            int g = k.roofTopY(c, 3) + 1;
+            k.set(c, g, 3, B("dark_oak_fence"));
+            k.set(c, g + 1, 3, B("lightning_rod"));
+            door(f.face(tw, Direction.NORTH), 2, mould);
+            k.set(c, 3, 3, hanging(B("lantern")));
+            for (int y = 4; y < th - 4; y++) k.set(c, y, 3, B("iron_chain"));
+        }
+        sh.gable = old;
+        l.tile = kept;
+        l.turf = turf;
+        Room r = nave(b, high, c, z0 + 1);
+        furnish(r, c, z1 - 1, z0 + 2, z1);
+        for (int s = -1; s <= 1; s += 2) lamps(c + s * (size == 1 ? 1 : 2), z0 + 2, z1 - 1, 5, high, 3);
     }
 
     // ================================================================================================= steppe
@@ -648,7 +719,7 @@ final class Worship {
             else k.set(c + x, y, cz + z, y == g - 1 ? bottom(B("spruce_slab")) : Frame.AIR);
         }
         bell(c, g + th - 1, cz);
-        k.set(c, g + th, cz, B("spruce_planks"));
+        for (int x = -half; x <= half; x++) k.set(c + x, g + th, cz, Frame.log(B("spruce_log"), Direction.Axis.X));
         f.roofs(shingle, new Roof(c - half - 1, cz - half - 1, c + half + 1, cz + half + 1, g + th + 1, 2, 0, Frame.SIDES));
         int s = k.roofTopY(c, cz) + 1;
         for (int y = 0; y < (size == 1 ? 1 : 3); y++) k.set(c, s + y, cz, B("dark_oak_fence"));
@@ -708,7 +779,7 @@ final class Worship {
                 int i = (ps[j] + ps[j + 1]) / 2;
                 if (q == Direction.NORTH && Math.abs(a.px(i, 0) - c) < 2 || q == Direction.SOUTH && Math.abs(a.px(i, 0) - c) < 2) continue;
                 a.set(i, high - 2, 0, l.bars);
-                if (sudan && size > 1) for (int y : new int[]{2, high - 1}) a.put(i, y, 1, Frame.log(B("stripped_acacia_log"), Direction.Axis.Z).trySetValue(BlockStateProperties.AXIS, Direction.Axis.Z));
+                if (sudan && size > 1) for (int y : new int[]{3, high - 1}) a.put(i, y, 1, Frame.log(B("stripped_acacia_log"), Direction.Axis.Z).trySetValue(BlockStateProperties.AXIS, Direction.Axis.Z));
             }
         }
         // the court
@@ -820,6 +891,7 @@ final class Worship {
             for (int x = nx0; x <= nx1; x++) for (int z = nz0; z <= nz1; z++) for (int yy = top - 1; yy < top + 16; yy++) k.set(x, yy, z, Frame.AIR);
             Box band = new Box(nx0 + 1, nz0 + 1, nx1 - 1, nz1 - 1);
             for (Direction q : Frame.SIDES) { Face a = f.face(band, q); for (int i = 0; i < a.n; i++) for (int yy = top - 2; yy <= top + 1; yy++) a.set(i, yy, 0, i == 0 || i == a.n - 1 ? l.post : yy == top ? l.fence : l.board); }
+            for (int x = nx0; x <= nx1; x++) for (int z = nz0; z <= nz1; z++) if (x == nx0 || x == nx1 || z == nz0 || z == nz1) k.set(x, top - 1, z, l.board);
             k.roofBottom = new Columns(w, d);
             k.roofTop = new Columns(w, d);
             x0 = nx0; z0 = nz0; x1 = nx1; z1 = nz1; y = top + 1;
