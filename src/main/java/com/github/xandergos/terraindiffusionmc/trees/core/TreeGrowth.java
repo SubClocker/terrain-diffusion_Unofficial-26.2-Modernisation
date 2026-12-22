@@ -980,8 +980,32 @@ public final class TreeGrowth {
             if (bush || form.flag("full") > 0) waist();
             close(0);
             close(1);
+            tufts();
         }
         write(leafy);
+    }
+
+    /** A last look at the wood that shows: an end with no leaf round it gets a tuft, and where none can be it falls back to the next twig. */
+    private void tufts() {
+        for (int i = 0; i < n; i++) drop[i] = false;
+        for (int i = n - 1; i >= 0; i--) {
+            boolean twig = role[i] == LIMB && Math.round(rad[i]) < form.minWood;
+            if (dead[i] || role[i] == ROOT || parent[i] < 0 || !drop[i] && (twig || shoot1(i))) continue;
+            if (!drop[i] && ny[i] >= 2 && bare(i)) {
+                leaf(nx[i], ny[i] + 1, nz[i]);
+                for (int d = 0; d < 4; d++) leaf(nx[i] + (d == 0 ? 1 : d == 1 ? -1 : 0), ny[i], nz[i] + (d == 2 ? 1 : d == 3 ? -1 : 0));
+                if (role[i] == LIMB && had[i] < form.minWood && bare(i)) {
+                    rad[i] = form.minWood - 1;
+                    continue;
+                }
+            }
+            drop[parent[i]] = true;
+        }
+    }
+
+    private boolean bare(int i) {
+        for (int k = 0; k < 27; k++) if (leafAt(nx[i] + k % 3 - 1, ny[i] + k / 9 - 1, nz[i] + k / 3 % 3 - 1)) return false;
+        return true;
     }
 
     private boolean pointed;
@@ -1437,7 +1461,7 @@ public final class TreeGrowth {
 
     /**
      * The limbs of a fork carry the whole cross-section of the trunk below it (da Vinci's rule), as far as a limb can be that
-     * thick: each piece of them gets the share that goes with the twigs it feeds.
+     * thick: each piece of them gets the share that goes with the twigs it feeds. Twigs among the leaves stay twigs.
      */
     private void heavy(int fork, float below) {
         float all = 0;
@@ -1452,7 +1476,7 @@ public final class TreeGrowth {
             drop[j] = here || drop[p];
         }
         if (all <= 0) return;
-        for (int j = 0; j < n; j++) if (drop[j]) rad[j] = Math.max(rad[j], Math.min(Wood.MAX_BRANCH, 0.92f * below * (float) Math.sqrt(pipe[j] / all)));
+        for (int j = 0; j < n; j++) if (drop[j] && rad[j] >= form.minWood) rad[j] = Math.max(rad[j], Math.min(Wood.MAX_BRANCH, 0.92f * below * (float) Math.sqrt(pipe[j] / all)));
     }
 
     /** Stems of one stool that touch: only one of them can be wider than a block there. */

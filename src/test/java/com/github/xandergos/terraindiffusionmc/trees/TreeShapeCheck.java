@@ -91,6 +91,8 @@ public class TreeShapeCheck {
                 if (at(x, y + 1, z) != 3) bad[3]++;
                 continue;
             }
+            // a limb that goes on inside the wood of the trunk is no end
+            if (at(x, y + 1, z) == 2) continue;
             // the shaded heart of a dense crown has no leaves, but a shell of them round it
             int beside = 0, round = 0;
             for (int k = 0; k < 125; k++) {
