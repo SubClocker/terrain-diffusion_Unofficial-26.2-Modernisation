@@ -52,8 +52,9 @@ final class Inside {
      */
     void hearth(Room r, int x, int z, Direction out, int top) { hearth(r, x, z, out, top, true); }
 
-    /** Fires a hearth may have at most. */
+    /** Fires a hearth may have at most; and whether an open fire will do where the winters are long, as in a room with warm neighbours all round. */
     int most = 3;
+    boolean mild;
 
     /**
      * Open fires a room needs to be warm (17 degrees) on a cold winter day; a stove counts for two. By the heat a room of its size loses
@@ -64,7 +65,7 @@ final class Inside {
     /** @param own whether it has a chimney of its own; otherwise it burns under one that is already there */
     void hearth(Room r, int x, int z, Direction out, int top, boolean own) {
         if (!r.fits(x, z)) return;
-        if (l.stove) { stove(r, x, z, out, top, own); return; }
+        if (l.stove && !mild) { stove(r, x, z, out, top, own); return; }
         int more = Math.min(most, fires(r)) - 1;
         String s = l.t == Tradition.STEPPE ? "smooth_quartz" : Look.name(l.chimney.at(x, 0, z));
         BlockState brick = B(s), hood = B(s.equals("smooth_quartz") ? "smooth_quartz_stairs" : s.endsWith("bricks") ? s.substring(0, s.length() - 1) + "_stairs" : s + "_stairs");
@@ -110,7 +111,7 @@ final class Inside {
         Direction a = out.getClockWise(), in = out.getOpposite();
         BlockState body = B(l.wealth == 0 ? "packed_mud" : l.wealth == 1 ? l.t == Tradition.STEPPE ? "white_terracotta" : "bricks" : "quartz_bricks");
         BlockState cap = Kit.bottom(B(l.wealth == 0 ? "mud_brick_slab" : l.wealth == 1 && l.t != Tradition.STEPPE ? "brick_slab" : "smooth_quartz_slab"));
-        int need = fires(r), lo = 0, hi = 0;
+        int need = Math.min(2 * most, fires(r)), lo = 0, hi = 0;
         r.keep(x + in.getStepX(), z + in.getStepZ());
         for (int o : new int[]{0, 1, -1, 2, -2}) {
             int xx = x + a.getStepX() * o, zz = z + a.getStepZ() * o;
