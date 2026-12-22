@@ -323,6 +323,107 @@
       }
     ]
   },
+  "ambient.surf.roar": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_roar_1",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_roar_2",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "ambient.surf.rush": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_rush_1",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_rush_2",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "ambient.surf.hollow": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_hollow",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "ambient.surf.rip": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_rip_1",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_rip_2",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "ambient.surf.thump": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.crash",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_thump_1",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_thump_2",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_thump_3",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "ambient.surf.spit": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.spit",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_spit_1",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_spit_2",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "ambient.surf.clap": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.clap",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_clap_1",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_clap_2",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
   "ambient.surf.distant": {
     "sounds": [
       {

@@ -70,6 +70,38 @@ surf_break_1/2 (5 s, one-shot)
 surf_crash_1/2 (6.5 s, one-shot)
     A big breaker: a longer rise, a heavy 40 to 100 Hz boom, a second smaller
     collapse 0.7 s after the first and 4.5 s of foam.
+surf_roar_1/2 (8 s loop)
+    The air a breaking wave beats under, breaking up into bubbles: noise with
+    most of its power from 60 to 400 Hz that falls by 6 dB per octave above
+    (10 for the plunging waves of Means and Heitmeyer 2002 together with the
+    thump), lumpy at 2 to 12 Hz, over large bubbles (4 to 20 mm, 160 to 800 Hz).
+surf_rush_1/2 (8 s loop)
+    The hiss of the lip, the spray and the foam: 900 Hz to 10 kHz noise that
+    falls by 5 dB per octave above 2 kHz, and thousands of bubbles of 0.3 to 2
+    mm (Deane and Stokes 2002's smaller ones, under the Hinze scale).
+surf_hollow (6 s loop)
+    The ring of the air in a tube of water of 0.6 m radius: noise through the
+    first five modes across a round pipe (1.841, 3.054, 3.832, 4.201, 5.318
+    times c / (2 pi R): 168 to 484 Hz), a tenth of its pitch wide, over a
+    quiet low rush. The game sets the pitch to the tube's size.
+surf_rip_1/2 (1.4 s, one-shot)
+    The lip thrown: a tearing hiss from 1.5 kHz up that rises for half a
+    second, ragged at 20 to 60 Hz, and ends as the water lands.
+surf_thump_1/2/3 (2.6 s, one-shot)
+    The lip of a wave of 1 m landing on the air it shuts in: the plume of
+    air and bubbles swings in its first three round modes (33, 76 and 119 Hz,
+    the zeros of J0 at a sound speed of 26 m/s in water with 30 % of air and a
+    radius of 0.3 m: Carey and others 1993, Loewen and Melville 1994), each
+    dying within a few swings, with the slap of the water and a rumble that
+    goes on for a second. The game sets the pitch to the wave's size.
+surf_spit_1/2 (1.8 s, one-shot)
+    The air of a tube that shuts, blown out of its end with spray: a breath
+    that opens within 0.1 s from 300 Hz to 6 kHz and dies in half a second,
+    with a patter of drops.
+surf_clap_1/2 (4.5 s, one-shot)
+    A wave against rock: the clap of the air pocket between water and wall (a
+    few milliseconds of rise), the slap of the sheet going up, drops that fall
+    back a second later and the water draining out of the cracks.
 surf_distant (16 s loop)
     Surf heard from afar: brown-ish noise under 600 Hz (30 dB down by
     1.2 kHz) swelling with two waves per loop, each rising over 2 to 3 s, and
@@ -396,6 +428,103 @@ def surf_crash(n, rng):
     return breaker(n, rng, 1.6, 1.65, 3.2, (40.0, 100.0), 2.0, True)
 
 
+def surf_roar(n, rng):
+    lumps = db(2.2 * unit(wander(n, rng, 2.0, 12.0)) + 1.6 * unit(wander(n, rng, 0.2, 1.0)))
+    body = noise(n, rng, highpass(55.0), lowpass(420.0), lowpass(9000.0, 4))
+    mid = noise(n, rng, tilt(-1.0), bandpass(250.0, 3000.0))
+    big = bubbles(n, rng, np.full(n, 260.0) * np.clip(lumps, 0.3, 3.0), (4.0, 20.0), max_s=0.12)
+    return (unit(body) + db(-7.0) * unit(mid)) * lumps + db(-8.0) * unit(big)
+
+
+def surf_rush(n, rng):
+    lumps = db(1.8 * unit(wander(n, rng, 3.0, 14.0)) + 1.2 * unit(wander(n, rng, 0.2, 1.0)))
+    hiss = noise(n, rng, tilt(-0.85), highpass(900.0), lowpass(10000.0, 4))
+    fizz = bubbles(n, rng, np.full(n, 5000.0) * np.clip(lumps, 0.3, 3.0), (0.3, 2.0), max_s=0.012)
+    return unit(hiss) * lumps + db(-4.0) * unit(fizz)
+
+
+# zeros of the derivatives of the Bessel functions: the modes across a round pipe with rigid walls
+PIPE = (1.841, 3.054, 3.832, 4.201, 5.318)
+# zeros of J0: the round modes of a column that gives way at its edge
+COLUMN = (2.405, 5.520, 8.654)
+AIR_SPEED, FROTH_SPEED = 343.0, float(np.sqrt(1.4 * 101325 / (1025 * 0.3 * 0.7)))
+
+
+def surf_hollow(n, rng):
+    out = np.zeros(n)
+    for i, zero in enumerate(PIPE):
+        f0 = zero * AIR_SPEED / (2 * np.pi * 0.6)
+        out += unit(noise(n, rng, bandpass(f0 * 0.95, f0 * 1.05, 3))) * db(-2.5 * i) * db(1.5 * unit(wander(n, rng, 0.5, 4.0)))
+    return out + db(-9.0) * unit(noise(n, rng, tilt(-1.0), bandpass(80.0, 900.0)))
+
+
+def one_shot(y, n):
+    """Silent at both ends, without what loudspeakers cannot play, the peak at -3 dBFS."""
+    t = np.arange(n) / FS
+    y = y * np.clip((n / FS - 0.06 - t) / 0.4, 0.0, 1.0) ** 2
+    y[: int(0.03 * FS)] = 0.0
+    y = filt(y, highpass(22.0), lowpass(15000.0, 4))
+    y[: int(0.02 * FS)] = 0.0
+    y[-int(0.05 * FS):] = 0.0
+    return y * (db(ONE_SHOT_PEAK_DB) / np.max(np.abs(y)))
+
+
+def surf_rip(n, rng):
+    t = np.arange(n) / FS
+    land = 0.75
+    rise = np.clip((t - 0.03) / (land - 0.03), 0.0, 1.0) ** 1.7
+    env = np.where(t < land, rise, np.exp(-(t - land) / 0.10))
+    ragged = db(5.0 * unit(wander(n, rng, 18.0, 60.0)) + 2.0 * unit(wander(n, rng, 3.0, 9.0)))
+    tear = noise(n, rng, tilt(-0.4), highpass(1500.0), lowpass(11000.0))
+    drops = grains(rng, 900.0 * (0.2 + rise), noise(n, rng, bandpass(2500.0, 9000.0)), 1.2, 0.7)
+    return one_shot((unit(tear) * ragged + 0.6 * unit(drops)) * env, n)
+
+
+def surf_thump(n, rng):
+    t = np.arange(n) / FS
+    at = 0.05
+    after = np.maximum(t - at, 0.0)
+    on = t >= at
+    y = np.zeros(n)
+    for i, zero in enumerate(COLUMN):
+        f0 = zero * FROTH_SPEED / (2 * np.pi * 0.3) * rng.uniform(0.94, 1.06)
+        swings = 3.2 - 0.5 * i   # heavily damped: a few swings
+        y += db(-4.0 * i) * np.sin(2 * np.pi * f0 * (after + 0.10 * after * np.exp(-after / 0.1))) * np.exp(-after * f0 / swings) * on
+    slap = noise(n, rng, tilt(-0.9), bandpass(90.0, 5000.0)) * np.minimum(1.0, after / 0.006) * (0.75 * np.exp(-after / 0.05) + 0.25 * np.exp(-after / 0.25)) * on
+    # the plume goes on breaking up: a rumble in lumps
+    rumble = noise(n, rng, bandpass(28.0, 160.0)) * db(3.5 * unit(wander(n, rng, 3.0, 11.0))) * np.minimum(1.0, after / 0.06) * np.exp(-after / 0.5) * on
+    return one_shot(y + 0.42 * slap + 0.42 * rumble, n)
+
+
+def surf_spit(n, rng):
+    t = np.arange(n) / FS
+    u = np.clip((t - 0.03) / 0.12, 0.0, 1.0)
+    after = np.maximum(t - 0.15, 0.0)
+    env = np.sin(0.5 * np.pi * u) ** 2 * (0.7 * np.exp(-after / 0.18) + 0.3 * np.exp(-after / 0.5))
+    breath = noise(n, rng, tilt(-0.6), highpass(180.0), lowpass(12000.0, 4))
+    breath = morph(breath, sweep(500.0, 7000.0, 8), np.clip(u - 0.6 * np.clip(after / 0.9, 0.0, 1.0), 0.0, 1.0))
+    huff = noise(n, rng, bandpass(120.0, 450.0))
+    drops = grains(rng, 1500.0 * np.exp(-((t - 0.55) / 0.35) ** 2), noise(n, rng, bandpass(1800.0, 8000.0)), 2.0, 0.8)
+    flutter = db(2.5 * unit(wander(n, rng, 9.0, 30.0)))
+    return one_shot((unit(breath) + 0.6 * unit(huff)) * env * flutter + 0.16 * unit(drops) * np.clip(t / 0.2, 0.0, 1.0), n)
+
+
+def surf_clap(n, rng):
+    t = np.arange(n) / FS
+    at = 0.05
+    after = np.maximum(t - at, 0.0)
+    on = t >= at
+    clap = noise(n, rng, tilt(-0.7), bandpass(60.0, 7000.0)) * np.minimum(1.0, after / 0.002) * np.exp(-after / 0.035) * on
+    knock = sum(np.sin(2 * np.pi * f * after) * np.exp(-after * f / 4.0) for f in (58.0, 97.0, 171.0)) * on
+    sheet = noise(n, rng, tilt(-0.4), bandpass(500.0, 9000.0)) * np.minimum(1.0, after / 0.05) * np.exp(-after / 0.45) * db(2.0 * unit(wander(n, rng, 5.0, 20.0)))
+    falling = np.exp(-((t - 1.25) / 0.4) ** 2)
+    drops = gate_bursts(n, rng, 140.0 * falling, noise(n, rng, bandpass(900.0, 6000.0)), (0.004, 0.03), 0.7)
+    drain = np.clip((t - 1.0) / 0.8, 0.0, 1.0) * np.exp(-np.maximum(t - 1.8, 0.0) / 0.9)
+    gurgle = bubbles(n, rng, 260.0 * drain, (2.0, 9.0), max_s=0.12)
+    trickle = noise(n, rng, tilt(-0.6), bandpass(500.0, 5000.0)) * drain * db(2.0 * unit(wander(n, rng, 1.0, 5.0)))
+    return one_shot(clap + 0.35 * knock + 0.30 * sheet + 0.35 * unit(drops) * (falling > 1e-3) + 0.14 * unit(gurgle) + 0.07 * unit(trickle), n)
+
+
 def surf_distant(n, rng):
     t = np.arange(n) / FS
     period = n / FS
@@ -444,6 +573,20 @@ SOUNDS = (
     ("surf_break_2", 5.0, 7224, surf_break, None, "3"),
     ("surf_crash_1", 6.5, 7225, surf_crash, None, "3"),
     ("surf_crash_2", 6.5, 7226, surf_crash, None, "3"),
+    ("surf_roar_1", 8.0, 7231, surf_roar, 5.0, "3"),
+    ("surf_roar_2", 8.0, 7232, surf_roar, 5.0, "3"),
+    ("surf_rush_1", 8.0, 7233, surf_rush, 5.0, "3"),
+    ("surf_rush_2", 8.0, 7234, surf_rush, 5.0, "3"),
+    ("surf_hollow", 6.0, 7235, surf_hollow, 10.0, "3"),
+    ("surf_rip_1", 1.4, 7236, surf_rip, None, "3"),
+    ("surf_rip_2", 1.4, 7237, surf_rip, None, "3"),
+    ("surf_thump_1", 2.6, 7238, surf_thump, None, "3"),
+    ("surf_thump_2", 2.6, 7239, surf_thump, None, "3"),
+    ("surf_thump_3", 2.6, 7240, surf_thump, None, "3"),
+    ("surf_spit_1", 1.8, 7241, surf_spit, None, "3"),
+    ("surf_spit_2", 1.8, 7242, surf_spit, None, "3"),
+    ("surf_clap_1", 4.5, 7243, surf_clap, None, "3"),
+    ("surf_clap_2", 4.5, 7244, surf_clap, None, "3"),
     ("surf_distant", 16.0, 7212, surf_distant, 10.0, "3"),
     ("wind_whistle", 12.0, 7213, wind_whistle, 10.0, "4"),
 )

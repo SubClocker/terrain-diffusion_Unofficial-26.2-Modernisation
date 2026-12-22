@@ -1,6 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.client.ambient;
 
 import com.github.xandergos.terraindiffusionmc.client.surf.SurfManager;
+import com.github.xandergos.terraindiffusionmc.client.surf.SurfSound;
+import com.github.xandergos.terraindiffusionmc.client.surf.SurfVoices;
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.WindSoundHandler;
 import com.github.xandergos.terraindiffusionmc.weather.ClientPages;
@@ -59,6 +61,9 @@ public final class AmbientSoundHandler {
     private static final RandomSource RANDOM = RandomSource.create();
     private static final float[] UVI = new float[3];
     private static final double[] P = new double[3];
+    /** The drawn surf's own sounds: what is played, an emitter for each of its loops (null: silent). */
+    private static final SurfVoices VOICES = new SurfVoices();
+    private static final Emitter[] LOOPS = new Emitter[VOICES.loops.length];
     private static final boolean AMBIENT_SOUNDS_MOD = FabricLoader.getInstance().isModLoaded("ambientsounds");
 
     private static long ticks;
@@ -99,6 +104,7 @@ public final class AmbientSoundHandler {
         if (!on) {
             if (wasOn) {
                 for (Emitter e : emitters) e.fading = true;
+                quietSurf();
                 WindSoundHandler.setAmbientScales(1f, 1f, 1f, 1f);
                 java.util.Arrays.fill(bedNow, 1f);
                 dTarget = dNow = 0f;
@@ -117,9 +123,11 @@ public final class AmbientSoundHandler {
         bedNow[0] += (bedTarget(AmbientMix.Cat.LEAVES, mode) - bedNow[0]) * 0.05f;
         bedNow[1] += (bedTarget(AmbientMix.Cat.GRASS, mode) - bedNow[1]) * 0.05f;
         bedNow[2] += (bedTarget(AmbientMix.Cat.SAND, mode) - bedNow[2]) * 0.05f;
-        WindSoundHandler.setAmbientScales(AmbientMix.diffuseScale(dNow), bedNow[0], bedNow[1], bedNow[2]);
+        // (a tube of water round the ear keeps the wind out)
+        WindSoundHandler.setAmbientScales(AmbientMix.diffuseScale(dNow) * VOICES.outside, bedNow[0], bedNow[1], bedNow[2]);
         follow(ex, ey, ez, player.isEyeInFluid(FluidTags.WATER));
         surfTick(mc, sounds, player.isEyeInFluid(FluidTags.WATER));
+        voices(mc, sounds, player.isEyeInFluid(FluidTags.WATER));
         occlusion(level, ex, ey, ez, player.isEyeInFluid(FluidTags.WATER));
         housekeeping(sounds);
     }
@@ -128,6 +136,7 @@ public final class AmbientSoundHandler {
     public static void reset() {
         for (Emitter e : emitters) e.end();
         for (Emitter e : breaks) e.end();
+        quietSurf();
         emitters.clear();
         breaks.clear();
         surf.clear();
@@ -314,7 +323,7 @@ public final class AmbientSoundHandler {
         // the wind from its direction, and a gale whistling round a wall
         windPlan(level, ex, ey, ez, mode, underwater || !windAudible, claimed, cands);
 
-        List<AmbientBudget.Candidate> chosen = AmbientBudget.select(cands, ClientSettings.ambientMaxSources());
+        List<AmbientBudget.Candidate> chosen = AmbientBudget.select(cands, Math.max(2, ClientSettings.ambientMaxSources() - surfLoops()));
         apply(mc.getSoundManager(), chosen);
     }
 
@@ -468,7 +477,7 @@ public final class AmbientSoundHandler {
         }
         for (Emitter e : emitters) if (!keep.contains(e)) e.fading = true;
         // at most N at once: the quietest fading ones beyond the budget stop now
-        int over = emitters.size() - ClientSettings.ambientMaxSources();
+        int over = emitters.size() + surfLoops() - ClientSettings.ambientMaxSources();
         if (over > 0) {
             List<Emitter> fading = new ArrayList<>();
             for (Emitter e : emitters) if (e.fading && !e.isStopped()) fading.add(e);
@@ -564,9 +573,13 @@ public final class AmbientSoundHandler {
             if (s == null) continue;
             float env = AmbientMix.washEnv((ticks - s.lastBreak) / 20f, s.t);
             e.target = AmbientMix.surfWash(s.edges, s.level, env) * s.gain;
-            // where the surf is drawn, its own waves are heard as they come down
+            // where the surf is drawn, its own waves are heard where they come down (voices()): here only the wash follows them
             float seen = SurfManager.brokeNear(e.tx, e.tz, 14);
-            if (Float.isNaN(seen) ? ticks < s.nextBreak : seen <= 0f || ticks - s.lastBreak < 14) continue;
+            if (!Float.isNaN(seen)) {
+                if (seen > 0f && ticks - s.lastBreak >= 14) s.lastBreak = ticks;
+                continue;
+            }
+            if (ticks < s.nextBreak) continue;
             s.nextBreak = ticks + AmbientMix.nextBreakTicks(s.t, RANDOM.nextFloat());
             s.waves++;
             boolean inSet = false;
@@ -578,7 +591,7 @@ public final class AmbientSoundHandler {
                 inSet = true;
                 s.nextSet = s.waves + 6 + RANDOM.nextInt(4);
             }
-            float hEff = seen > 0f ? seen : s.h * (inSet ? 1.35f : 1f) * (0.85f + 0.3f * RANDOM.nextFloat());
+            float hEff = s.h * (inSet ? 1.35f : 1f) * (0.85f + 0.3f * RANDOM.nextFloat());
             int kind = AmbientMix.breakEvent(hEff);
             if (kind < 0 || breaks.size() >= MAX_BREAKS || ticks < retryAt[AmbientMix.Cat.SURF.ordinal()]) continue;
             s.lastBreak = ticks;
@@ -596,6 +609,88 @@ public final class AmbientSoundHandler {
         }
     }
 
+    /** The drawn surf: a few loops that go along the crests with the lip as it comes down, and the short sounds. */
+    private static void voices(Minecraft mc, SoundManager sounds, boolean underwater) {
+        float g = gain(AmbientMix.Cat.SURF, overlapMode());
+        SurfSound.Heard now = g > 0f && mc.options.getSoundSourceVolume(SoundSource.AMBIENT) > 0f ? SurfManager.heard() : null;
+        if (now == null && VOICES.silent()) {
+            VOICES.outside = VOICES.outsideHigh = 1f;
+            quietSurf();
+            return;
+        }
+        var ear = mc.gameRenderer.mainCamera().position();
+        VOICES.step(now == null ? SurfSound.Heard.NOTHING : now, ear.x, ear.y, ear.z);
+        underwater |= now != null && now.drowned();   // (in a wave, over the game's still water)
+        float under = g * (underwater ? 0.35f : 1f), low = underwater ? 0.8f : 1f;
+        for (int i = 0; i < LOOPS.length; i++) {
+            SurfVoices.Loop l = VOICES.loops[i];
+            Emitter e = LOOPS[i];
+            float v = l.gain * (underwater && l.kind != SurfVoices.ROAR ? 0.1f : under);
+            if (e != null && (e.isStopped() || e.life++ > 5 && !sounds.isActive(e) && ++e.inactive > 20)) e = LOOPS[i] = null;
+            if (e == null) {
+                if (v < AmbientMix.MIN_AUDIBLE || ticks < retryAt[AmbientMix.Cat.SURF.ordinal()]) continue;
+                e = new Emitter(AmbientMix.Cat.SURF, i, l.kind == SurfVoices.ROAR ? WeatherSounds.AMBIENT_SURF_ROAR
+                        : l.kind == SurfVoices.RUSH ? WeatherSounds.AMBIENT_SURF_RUSH : WeatherSounds.AMBIENT_SURF_HOLLOW, SoundSource.AMBIENT, false, true);
+                e.direct = true;
+                e.targetPitch = l.pitch * low;
+                e.snap(l.x, l.y, l.z);
+                if (sounds.play(e) == SoundEngine.PlayResult.NOT_STARTED) {
+                    retryAt[AmbientMix.Cat.SURF.ordinal()] = (int) Math.min(Integer.MAX_VALUE, ticks + RETRY_TICKS);
+                    continue;
+                }
+                LOOPS[i] = e;
+            }
+            e.tx = l.x;
+            e.ty = l.y;
+            e.tz = l.z;
+            // (what stands in the way holds back the high sounds more than the low ones: behind a dune the roar is left)
+            e.target = l.kind == SurfVoices.RUSH ? v * e.occGain : v;
+            e.targetPitch = l.pitch * low;
+            e.audible = e.target * e.occGain;
+            // a loop that has been silent for some waves' time gives its channel back
+            e.quiet = v < AmbientMix.MIN_AUDIBLE ? e.quiet + 1 : 0;
+            if (e.quiet > 300) {
+                e.fading = true;
+                LOOPS[i] = null;
+            }
+        }
+        for (SurfVoices.Play p : VOICES.plays) {
+            if (breaks.size() >= SurfVoices.SHOTS) break;
+            Emitter near = LOOPS[0];
+            for (int i = 2; i < LOOPS.length - 1; i += 2) {
+                if (LOOPS[i] != null && (near == null || dist(LOOPS[i].tx, 0, LOOPS[i].tz, p.x(), 0, p.z()) < dist(near.tx, 0, near.tz, p.x(), 0, p.z()))) near = LOOPS[i];
+            }
+            float v = p.gain() * under * (near == null ? 1f : near.occGain);
+            if (v < AmbientMix.MIN_AUDIBLE) continue;
+            Emitter b = new Emitter(AmbientMix.Cat.SURF, 0, switch (p.kind()) {
+                case SurfSound.LIP -> WeatherSounds.AMBIENT_SURF_RIP;
+                case SurfSound.LAND -> WeatherSounds.AMBIENT_SURF_THUMP;
+                case SurfSound.SPIT -> WeatherSounds.AMBIENT_SURF_SPIT;
+                case SurfSound.ROCK -> WeatherSounds.AMBIENT_SURF_CLAP;
+                default -> WeatherSounds.AMBIENT_SURF_SLAP;
+            }, SoundSource.AMBIENT, false, false);
+            b.targetPitch = p.pitch() * low;
+            b.snap(p.x(), p.y(), p.z());
+            b.fixed(v);
+            if (sounds.play(b) != SoundEngine.PlayResult.NOT_STARTED) breaks.add(b);
+        }
+    }
+
+    /** The breaking sections that sound now, of the sounds a player lets play at once. */
+    private static int surfLoops() {
+        int n = 0;
+        for (Emitter e : LOOPS) if (e != null && e.quiet < 20) n++;
+        return (n + 1) / 2;
+    }
+
+    private static void quietSurf() {
+        for (int i = 0; i < LOOPS.length; i++) {
+            if (LOOPS[i] != null) LOOPS[i].fading = true;
+            LOOPS[i] = null;
+        }
+        VOICES.clear();
+    }
+
     /** Measures the occlusion of a few emitters a tick, the least recently measured first. */
     private static void occlusion(ClientLevel level, double ex, double ey, double ez, boolean earInWater) {
         float indoor = AmbientMix.indoor(WindSoundHandler.open(), WindSoundHandler.connected());
@@ -605,13 +700,16 @@ public final class AmbientSoundHandler {
                 if (e.fading || ticks - e.occAt < OCC_EVERY) continue;
                 if (pick == null || e.occAt < pick.occAt) pick = e;
             }
+            for (Emitter e : LOOPS) {
+                if (e != null && ticks - e.occAt >= OCC_EVERY && (pick == null || e.occAt < pick.occAt)) pick = e;
+            }
             if (pick == null) break;
             boolean firstTime = pick.occAt < 0;
             pick.occAt = ticks;
             int bx = (int) Math.floor(pick.tx), bz = (int) Math.floor(pick.tz);
             boolean outside = !level.hasChunk(bx >> 4, bz >> 4)
                     || pick.ty >= level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) - 1;
-            if (!pick.positional) {   // placed by direction: only the shelter of the ear
+            if (!pick.positional && !pick.direct) {   // placed by direction: only the shelter of the ear
                 pick.occ = 0f;
                 pick.occGain = pick.cat == AmbientMix.Cat.WIND ? 1f : AmbientMix.occlusionGain(0f, indoor, true);
                 pick.occPitch = 1f;
@@ -677,6 +775,10 @@ public final class AmbientSoundHandler {
             out.add(String.format(Locale.ROOT, "%-8s %-34s d=%5.1f vol=%.3f->%.3f pitch=%.2f occ=%.2f g=%.2f aud=%.3f age=%d%s",
                     e.cat, e.event.location().getPath(), dist(e.tx, e.ty, e.tz, ex, ey, ez), e.volume(), e.target, e.getPitch(),
                     e.occ, e.occGain, e.audible, e.age, e.fading ? " fading" : ""));
+        }
+        for (Emitter e : LOOPS) {
+            if (e != null) out.add(String.format(Locale.ROOT, "breaker  %-34s d=%5.1f vol=%.3f pitch=%.2f occ=%.2f", e.event.location().getPath(),
+                    dist(e.tx, e.ty, e.tz, ex, ey, ez), e.volume(), e.getPitch(), e.occ));
         }
         out.add(breaks.size() + " surf breaks playing");
         return out;

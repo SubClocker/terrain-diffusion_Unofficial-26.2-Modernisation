@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.surf;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -268,6 +269,7 @@ public final class SurfMesh {
     public void build(SurfTrain train, double t, double ex, double ey, double ez, float stillY, double radius, boolean foam) {
         vertexCount = indexCount = 0;
         impacts.clear();
+        heard = null;
         surfaceY = stillY;
         eyeX = ex;
         eyeY = ey;
@@ -299,6 +301,7 @@ public final class SurfMesh {
         }
         film();
         if (nearFirst) nearFirst();
+        listen(waves, t);
         spray(dt, ex, ey, ez);
     }
 
@@ -326,7 +329,7 @@ public final class SurfMesh {
             if (kind > 0.2f && kind < 0.3f) d -= 1.5f;
             quads[i] = (long) (Math.max(0, d + 2) * 1024) << 32 | i;
         }
-        java.util.Arrays.sort(quads, 0, n);
+        Arrays.sort(quads, 0, n);
         for (int i = 0; i < n; i++) System.arraycopy(indices, (int) quads[i] * 6, sorted, i * 6, 6);
         System.arraycopy(sorted, 0, indices, 0, n * 6);
     }
@@ -1576,6 +1579,177 @@ public final class SurfMesh {
             int[] order = {0, 1, 2, 0, 2, 3};
             for (int o : order) indices[indexCount++] = first + o;
         }
+    }
+
+    // --- what is heard of it ---------------------------------------------------------------------
+
+    /** Metres of a wave for a block of it. */
+    public float metres = 1;
+    /** What the ear at the viewer's place has of the surf, some twenty times a second; null: nothing new. */
+    public SurfSound.Heard heard;
+    private double heardAt = Double.NaN;
+    /** For each piece of a breaking crest: x, y, z, power of the low and of the high sounds at the ear, place on the crest, wave, height (m), plunge. */
+    private double[] pieces = new double[9 * 256];
+    private double[] stages = new double[0], heardX = new double[0], heardZ = new double[0];
+    /** Tubes that have spat of late: wave, place on the crest, time. */
+    private final List<double[]> spat = new ArrayList<>();
+
+    /** Goes along every crest near the ear, in view or not, and tells what it does to the air there. */
+    private void listen(List<SurfTrain.Wave> waves, double t) {
+        double step = t - heardAt;
+        if (step >= 0 && step < 0.045) return;
+        heardAt = t;
+        if (!(step > 0 && step < 0.5)) step = 0;
+        List<SurfSound.Shot> shots = new ArrayList<>();
+        double inside = 0, radius = 0, aside = 1;
+        boolean drowned = false;
+        int n = 0;
+        for (int c = 0; c < field.chains.size(); c++) {
+            List<SurfField.Ray> rays = field.chains.get(c);
+            int count = rays.size();
+            if (stages.length < count) {
+                stages = new double[count];
+                heardX = new double[count];
+                heardZ = new double[count];
+            }
+            boolean[] near = new boolean[count];
+            boolean any = false;
+            for (int j = 0; j < count; j++) any |= near[j] = nearest(rays.get(j), eyeX, eyeZ) < reach;
+            if (!any) continue;
+            for (SurfTrain.Wave w : waves) {
+                Front f = front(c, rays, w);
+                double lx = Double.NaN, lz = 0;
+                for (int j = 0; j < count; j++) {
+                    stages[j] = Double.NaN;
+                    SurfField.Ray r = rays.get(j);
+                    double s = near[j] && f.h0[j] > 0 ? place(r, t - w.time - f.late[j]) : -1;
+                    if (s <= 0 || s >= r.shore + 1.5) {
+                        lx = Double.NaN;
+                        continue;
+                    }
+                    double tb = f.touch[j], p = (t - w.time - f.late[j] - r.timeShift - f.tb[j]) / tb;
+                    int k = (int) Math.min(r.shore, s);
+                    double x = r.x[k], z = r.z[k], ds = Double.isNaN(lx) ? 1 : Math.min(4, Math.hypot(x - lx, z - lz));
+                    lx = x;
+                    lz = z;
+                    if (p < -0.6) continue;
+                    float h = (float) (height(f, j, r, s, p, tb) * drawn(r, k, x, z));
+                    double high = h * metres, broke = f.hb[j] * metres, plunge = f.plunge[j];
+                    if (high < 0.03) continue;
+                    stages[j] = p;
+                    heardX[j] = x;
+                    heardZ[j] = z;
+                    // the ear in this wave's outline
+                    double fall = r.x[k] + (s - k) * r.dx[k], along = (eyeX - fall) * r.dx[k] + (eyeZ - r.z[k] - (s - k) * r.dz[k]) * r.dz[k];
+                    double off = Math.abs(-(eyeX - fall) * r.dz[k] + (eyeZ - r.z[k] - (s - k) * r.dz[k]) * r.dx[k]);
+                    if (off < aside && Math.abs(along) < 4 * h && eyeY < surfaceY + 1.2 * h) {
+                        shape(p, plunge, h, r.depth[k], f.wind[j]);
+                        double in = SurfSound.inside(fx, fy, h, along, eyeY - surfaceY);
+                        if (in != 0) {
+                            aside = off;
+                            inside = Math.max(0, in);
+                            drowned = in < 0;
+                            radius = table.tube() * broke;
+                        }
+                    }
+                    double ahead = h * (p < 1 ? 0.6 + 0.7 * Math.max(0, p) : 1.3), after = (p - 1) * tb, left = Math.min(1, h / Math.max(0.02, f.hb[j]));
+                    double px = x + r.dx[k] * ahead, py = surfaceY + 0.35 * h, pz = z + r.dz[k] * ahead;
+                    double d2 = (px - eyeX) * (px - eyeX) + (py - eyeY) * (py - eyeY) + (pz - eyeZ) * (pz - eyeZ), at = SurfSound.near(d2) * ds;
+                    double low = SurfSound.power(broke) * at, bright = SurfSound.powerHigh(broke) * at * SurfSound.air(Math.sqrt(d2));
+                    if (n * 9 + 9 > pieces.length) pieces = Arrays.copyOf(pieces, pieces.length * 2);
+                    int o = 9 * n++;
+                    pieces[o] = px;
+                    pieces[o + 1] = py;
+                    pieces[o + 2] = pz;
+                    pieces[o + 3] = f.hit[j] ? 0.1 * low : low * SurfSound.roar(p, after, plunge, left, broke);
+                    pieces[o + 4] = bright * SurfSound.rush(p, after, plunge, left, broke);
+                    pieces[o + 5] = r.along;
+                    pieces[o + 6] = w.id;
+                    pieces[o + 7] = broke;
+                    pieces[o + 8] = plunge;
+                    if (step == 0) continue;
+                    double before = p - step / tb;
+                    boolean shuts = plunge > 0.4 && broke >= SurfSound.THUMP_FROM && !f.hit[j];
+                    if (shuts && p >= 0.3 && before < 0.3) shots.add(new SurfSound.Shot(SurfSound.LIP, px, py + 0.6 * h, pz, 0.25 * bright * plunge, (float) broke));
+                    if (p >= 1 && before < 1 && !f.hit[j]) {
+                        if (shuts) shots.add(new SurfSound.Shot(SurfSound.LAND, px, py, pz, low * plunge, (float) broke));
+                        else if (broke < 0.6) shots.add(new SurfSound.Shot(SurfSound.SLAP, px, py, pz, 4 * low, (float) broke));
+                    }
+                    if (r.cliff && s >= r.shore - 1.2 && place(r, t - step - w.time - f.late[j]) < r.shore - 1.2) {
+                        double hits = Math.max(high, 0.6 * f.h0[j] * metres);
+                        shots.add(new SurfSound.Shot(SurfSound.ROCK, r.x[r.shore], surfaceY + 0.4, r.z[r.shore], 1.5 * SurfSound.power(hits) * at, (float) hits));
+                    }
+                }
+                if (step > 0) spit(rays, f, w, t, shots);
+            }
+        }
+        spat.removeIf(s -> t - s[2] > 3);
+        heard = new SurfSound.Heard(sections(n), shots, (float) inside, (float) radius, drowned);
+    }
+
+    /**
+     * Where a long piece of a tube has shut in a moment beside one that is still open, its air goes out through that one
+     * and takes the spray along.
+     */
+    private void spit(List<SurfField.Ray> rays, Front f, SurfTrain.Wave w, double t, List<SurfSound.Shot> shots) {
+        int count = rays.size();
+        for (int j = 1; j < count - 1; j++) {
+            if (!(stages[j] > 0.1 && stages[j] < 1) || f.plunge[j] < 0.6 || f.hb[j] * metres * table.tube() < SurfSound.SPIT_FROM) continue;
+            for (int way = -1; way <= 1; way += 2) {
+                double shut = 0;
+                for (int i = j - way; i >= 0 && i < count && stages[i] >= 1 && (stages[i] - 1) * f.touch[i] < 0.4 && f.plunge[i] > 0.6; i -= way) {
+                    shut += Math.min(4, Math.hypot(heardX[i] - heardX[i + way], heardZ[i] - heardZ[i + way]));
+                }
+                if (shut < Math.max(4, 3 * f.hb[j])) continue;
+                int m = j;   // the mouth: where the lip only starts to come over
+                while (m + way >= 0 && m + way < count && stages[m + way] > 0.45 && stages[m + way] < 1) m += way;
+                double along = rays.get(m).along;
+                boolean again = false;
+                for (double[] s : spat) again |= s[0] == w.id && Math.abs(s[1] - along) < 15;
+                if (again) continue;
+                spat.add(new double[]{w.id, along, t});
+                SurfField.Ray r = rays.get(m);
+                double h = f.hb[m], tx = heardX[m] - heardX[m - way], tz = heardZ[m] - heardZ[m - way], l = Math.max(1e-6, Math.hypot(tx, tz));
+                if (Double.isNaN(tx) || l > 8) continue;
+                int k = (int) Math.max(0, Math.min(r.shore, place(r, t - w.time - f.late[m])));
+                double x = heardX[m] + r.dx[k] * 0.7 * h, z = heardZ[m] + r.dz[k] * 0.7 * h, y = surfaceY + 0.5 * h;
+                double d2 = (x - eyeX) * (x - eyeX) + (y - eyeY) * (y - eyeY) + (z - eyeZ) * (z - eyeZ);
+                shots.add(new SurfSound.Shot(SurfSound.SPIT, x, y, z, 3 * SurfSound.powerHigh(h * metres) * SurfSound.near(d2), (float) (h * metres)));
+                for (int i = (int) (drops * Math.min(26, 10 * h)); i > 0; i--) {
+                    double quick = 3 + 6 * random.nextDouble(), up = 0.35 * h * (random.nextDouble() - 0.4);
+                    throwSpray(x + tx / l * 0.5, y + up, z + tz / l * 0.5, tx / l * quick + r.dx[k] * 2, 1.2 * random.nextDouble(), tz / l * quick + r.dz[k] * 2,
+                            (0.12f + 0.10f * (float) h) * (0.7f + 0.8f * random.nextFloat()));
+                }
+            }
+        }
+    }
+
+    /** The loudest pieces with what is beside each on its crest, as few places. */
+    private List<SurfSound.Section> sections(int n) {
+        List<SurfSound.Section> out = new ArrayList<>();
+        double first = 0;
+        for (int i = 0; i < SurfSound.SECTIONS; i++) {
+            int best = -1;
+            for (int k = 0; k < n; k++) if (best < 0 || pieces[9 * k + 3] + pieces[9 * k + 4] > pieces[9 * best + 3] + pieces[9 * best + 4]) best = k;
+            if (best < 0) break;
+            double along = pieces[9 * best + 5], wave = pieces[9 * best + 6], x = 0, y = 0, z = 0, low = 0, high = 0, sum = 0;
+            float height = (float) pieces[9 * best + 7], plunge = (float) pieces[9 * best + 8];
+            for (int o = 0; o < 9 * n; o += 9) {
+                if (pieces[o + 6] != wave || Math.abs(pieces[o + 5] - along) > SurfSound.REACH) continue;
+                double q = pieces[o + 3] + pieces[o + 4];
+                x += q * pieces[o];
+                y += q * pieces[o + 1];
+                z += q * pieces[o + 2];
+                sum += q;
+                low += pieces[o + 3];
+                high += pieces[o + 4];
+                pieces[o + 3] = pieces[o + 4] = 0;
+            }
+            if (sum < 1e-6 || sum < 0.002 * first) break;
+            if (i == 0) first = sum;
+            out.add(new SurfSound.Section((long) wave, x / sum, y / sum, z / sum, low, high, height, plunge));
+        }
+        return out;
     }
 
     // --- what the surf does to a swimmer --------------------------------------------------------

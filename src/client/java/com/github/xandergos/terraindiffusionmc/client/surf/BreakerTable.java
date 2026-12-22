@@ -111,6 +111,20 @@ public final class BreakerTable {
         stage[f + 1] = 2.2f;
     }
 
+    /** The radius of a round tube as large as the one the lip shuts, in breaker heights. */
+    public double tube() {
+        int f = 0, tip = REAR + TOP - 1;
+        while (f < stage.length - 3 && stage[f] < 1) f++;
+        double area = 0;
+        for (int i = tip; i < POINTS; i++) {
+            // from the tip round the tube to the water below the tip, and back up to it
+            int n = i + 1 < POINTS && x[f][i] <= x[f][tip] ? i + 1 : tip;
+            area += x[f][i] * y[f][n] - x[f][n] * y[f][i];
+            if (n == tip) break;
+        }
+        return Math.sqrt(Math.abs(area) / 2 / Math.PI);
+    }
+
     public float firstStage() {
         return stage[0];
     }

@@ -54,6 +54,7 @@ public final class SurfManager {
         final double[] swim = new double[3];
         float swimHeight = Float.NaN;
         List<SurfMesh.Impact> impacts = List.of();
+        SurfSound.Heard heard;
         long nanos;
         /** What a frame with rivers alone was made of: it serves until the viewer has gone some blocks. */
         RiverSurface alone;
@@ -131,6 +132,10 @@ public final class SurfManager {
 
     /** Impacts of the last second for the sounds: {tick, x, z, height}. */
     private static final Deque<double[]> IMPACTS = new ArrayDeque<>();
+    /** What the surf sounds like now, and the short sounds that have come up since they were last asked for. */
+    private static SurfSound.Heard heard = SurfSound.Heard.NOTHING;
+    private static long heardAt;
+    private static final List<SurfSound.Shot> SHOTS = new ArrayList<>();
 
     private SurfManager() {
     }
@@ -199,6 +204,8 @@ public final class SurfManager {
         river = null;
         riverField = null;
         IMPACTS.clear();
+        SHOTS.clear();
+        heard = SurfSound.Heard.NOTHING;
         failed = false;
         fieldHold = riverHold = 0;
     }
@@ -406,6 +413,11 @@ public final class SurfManager {
                 shown = done;
                 for (SurfMesh.Impact i : done.impacts) IMPACTS.add(new double[]{ticks, i.x(), i.z(), i.height(), i.rock() ? 1 : 0});
                 while (IMPACTS.size() > 200) IMPACTS.removeFirst();
+                if (done.heard != null) {
+                    heard = done.heard;
+                    heardAt = ticks;
+                    if (SHOTS.size() < 400) SHOTS.addAll(heard.shots());
+                }
             }
         }
         boolean vanilla = SurfRenderer.vanilla();
@@ -440,7 +452,7 @@ public final class SurfManager {
             float still = waterY + SURFACE;
             int colour = tint, riverColour = riverTint;
             float[] sprite = SurfRenderer.waterSprite();
-            float wu = ClientWeather.openWindU(), wv = ClientWeather.openWindV(), su = shoreU, sv = shoreV;
+            float wu = ClientWeather.openWindU(), wv = ClientWeather.openWindV(), su = shoreU, sv = shoreV, metres = (float) WeatherShaderBridge.waveMetresPerBlock();
             Entity me = Minecraft.getInstance().player;
             Entity body = me != null && me.getVehicle() != null ? me.getVehicle() : me;
             double bx = body == null ? 0 : body.getX(), bz = body == null ? 0 : body.getZ();
@@ -454,6 +466,7 @@ public final class SurfManager {
                 }
                 MESH.windX = wu * 0.6f;
                 MESH.windZ = wv * 0.6f;
+                MESH.metres = metres;
                 MESH.shoreU = su;
                 MESH.shoreV = sv;
                 MESH.view = view;
@@ -463,6 +476,7 @@ public final class SurfManager {
                 if (r != null && vanilla) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
                 if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS);
                 into.swimHeight = f == null ? Float.NaN : MESH.water(TRAIN, at, bx, bz, into.swim);
+                into.heard = f == null ? null : MESH.heard;
                 into.impacts = MESH.impacts.isEmpty() ? List.of() : new ArrayList<>(MESH.impacts);
                 into.data.write(MESH, colour, riverColour, sprite[0], sprite[1]);
                 into.alone = f == null ? r : null;
@@ -500,6 +514,17 @@ public final class SurfManager {
             if (ticks - i[0] <= 1 && Math.hypot(i[1] - x, i[2] - z) < r) best = Math.max(best, (float) i[3]);
         }
         return best * (float) WeatherShaderBridge.waveMetresPerBlock();
+    }
+
+    /** What the ear has of the drawn surf in this tick; null: none is drawn here. */
+    public static SurfSound.Heard heard() {
+        if (field == null || shown == null || ticks - heardAt > 10) {
+            SHOTS.clear();
+            return null;
+        }
+        SurfSound.Heard now = new SurfSound.Heard(heard.sections(), List.copyOf(SHOTS), heard.inside(), heard.radius(), heard.drowned());
+        SHOTS.clear();
+        return now;
     }
 
     // --- the swimmer --------------------------------------------------------------------------------
