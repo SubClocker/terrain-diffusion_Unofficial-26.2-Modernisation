@@ -1331,7 +1331,7 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail, bool
     if (low && td_storm_r > 0.0) {
         vec2 so = (xz - td_storm_c) * td_mpb();
         float sl = max(length(so), 1.0), out_m = sl - td_storm_r;
-        if (out_m < 15000.0) td_stride_cap = 450.0 * td_low_steps;
+        if (out_m < 15000.0) td_stride_cap = 450.0 * td_low_steps * td_low_steps;
         float upshear = smoothstep(0.1, 0.7, -dot(so / sl, td_upper_dir()));
         float fl = upshear * (1.0 - smoothstep(10000.0, 14000.0, out_m));
         cdepth = min(cdepth, span * mix(0.3, 1.0, smoothstep(2000.0, 12000.0, out_m)));
@@ -3024,7 +3024,8 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
             prev_t = ta;
             // (stride on: nearly as far as the nearest cloud is; below the base, up to it)
             // (the heaps' bounds are measured along the ray, their surfaces every way)
-            float go = max(-0.92 * sdh, max(2.0 * px_m, 9.0) * mix(1.0, td_low_steps, 0.7));
+            // (at low quality a little further than the distance: a surface stepped through is found again, tc)
+            float go = max(-(0.67 + 0.25 * td_low_steps) * sdh, max(2.0 * px_m, 9.0) * mix(1.0, td_low_steps, 0.7));
             if (dir.y > 0.01 && p.y < uCloudBaseAltitudeY - 2.0) go = max(go, 0.995 * (uCloudBaseAltitudeY - p.y) / td_ray_d.y * mpb);
             // (a ray that has used most of its steps strides longer: it must not run out in clear air and leave a hole)
             last_dt = min(go, 3000.0) * (1.0 + 3.0 * smoothstep(0.45, 0.9, float(i) / float(max_iter))) / mpb;
