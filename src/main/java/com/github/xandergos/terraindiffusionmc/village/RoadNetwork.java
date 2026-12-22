@@ -141,7 +141,9 @@ public final class RoadNetwork {
         if (s.livelihood() == Livelihood.FISHING) return List.of();
         List<Nb> c = NBS.get(s.id());
         if (c != null) return c;
+        SettlementIndex.missed();
         c = computeNeighbours(s);
+        if (SettlementIndex.missed()) return c;   // not all of them are known to this thread
         if (NBS.size() > 20_000) NBS.clear();
         NBS.put(s.id(), c);
         return c;

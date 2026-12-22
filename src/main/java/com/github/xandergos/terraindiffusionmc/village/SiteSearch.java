@@ -3,7 +3,6 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import java.util.Arrays;
-import org.slf4j.LoggerFactory;
 
 /**
  * The best ground for a settlement near its listed position, on the finished terrain at the resolution of the terrain
@@ -40,8 +39,14 @@ public final class SiteSearch {
         return new Land(w.elev(), w.kind());
     };
 
+    /** The ground could not be read (the terrain models failed): nothing is known about it, and nothing may be decided. */
+    static final class NoGround extends RuntimeException {
+        NoGround(Exception cause) {
+            super("No ground to look for settlements on", cause);
+        }
+    }
+
     private static volatile Ground ground = WORLD;
-    private static volatile boolean warned;
 
     /** What is looked for: a place for so many buildings within {@code reach} blocks (each way) of (x, z). */
     record Wish(int x, int z, int reach, int buildings, Livelihood by, float humidity, float meanTemp, long seed, Area area) {
@@ -104,9 +109,7 @@ public final class SiteSearch {
         try {
             l = ground.land(i0, j0, n);
         } catch (Exception e) {
-            if (!warned) LoggerFactory.getLogger(SiteSearch.class).warn("No ground to look for village sites on", e);
-            warned = true;
-            return null;
+            throw new NoGround(e);
         }
         if (l == null) return null;
         final float[] z = l.elev;
@@ -136,7 +139,7 @@ public final class SiteSearch {
                 }
 
         final float[] fresh = distance(wet, n, 2), sea = distance(wet, n, 1);
-        final boolean fish = w.by == Livelihood.FISHING;
+        final boolean fish = w.by.bySea();
         final double shore = Math.min(50, 15 + 0.6 * SettlementIndex.coreRadius(want));   // the square a short way behind the quay
         // wells reach water in humid country; in dry country people stay near the rivers
         final float wells = 0.03f + 0.42f * SiteClimate.smooth(w.humidity, 0.12f, 0.5f);

@@ -1,15 +1,12 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
-import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import org.slf4j.LoggerFactory;
 
 /**
- * Where a settlement that lives from the sea can land its boats. {@link SettlementIndex} asks in two steps, each of
- * which reads what the terrain of the area is made from anyway:
+ * Where a settlement by the sea can land its boats. {@link SettlementIndex} asks in two steps, each of which reads what
+ * the terrain of the area is made from anyway:
  *
  * <ol>
  *   <li>{@link #coast}: does the coast of the coarse elevation (one value per 7.68 km) pass through a candidate cell?
@@ -18,89 +15,39 @@ import org.slf4j.LoggerFactory;
  *   (one value per 240 m): gently rising land behind a sheltered shore, or none.</li>
  * </ol>
  *
- * <p>No glacier needs to be looked for: people fish only where the warmest month is at least 3 degC at the shore
+ * <p>No glacier needs to be looked for: people live by the sea only where the warmest month is at least 3 degC at the shore
  * ({@link SiteClimate#fishingDensity}), and the mod's ice lies where it is below -0.5 degC, at least 540 m higher.
  */
 public final class HarbourSites {
-    /** The elevation (m) the two steps read, replaceable for tools. */
+    /** The elevation (m) the landing places are looked for on, replaceable for tools. */
     public interface Ground {
-        /** Mean elevation of the {@code n x n} coarse cells from row {@code ci0} and column {@code cj0}, or null. */
-        float[] coarse(int ci0, int cj0, int n) throws Exception;
-
         /** Elevation of the {@code n x n} points (8 x scale blocks apart) from row {@code li0} and column {@code lj0}, or null. */
         float[] fine(int li0, int lj0, int n) throws Exception;
     }
 
     /** The world being played. Waits for the terrain models where the area has not been worked on yet. */
-    public static final Ground WORLD = new Ground() {
-        @Override
-        public float[] coarse(int ci0, int cj0, int n) throws Exception {
-            FloatTensor t = LocalTerrainProvider.getPipelineCoarse(ci0, cj0, ci0 + n, cj0 + n);
-            float[] out = new float[n * n];
-            for (int i = 0; i < out.length; i++) {
-                float w = t.data[6 * n * n + i], v = w > 1e-6f ? t.data[i] / w : 0f;
-                out[i] = Math.signum(v) * v * v;
-            }
-            return out;
-        }
-
-        @Override
-        public float[] fine(int li0, int lj0, int n) throws Exception {
-            return LocalTerrainProvider.getLowfreq(li0, lj0, li0 + n, lj0 + n);
-        }
-    };
+    public static final Ground WORLD = (li0, lj0, n) -> LocalTerrainProvider.getLowfreq(li0, lj0, li0 + n, lj0 + n);
 
     /** A landing place: the middle of the settlement (blocks), how good it is (0..1) and how sheltered its water. */
     record Landing(int x, int z, float score, float shelter) {
     }
 
-    private static final int BLOCK = 16;
     private static volatile Ground ground = WORLD;
-    private static final ConcurrentHashMap<Long, float[]> COARSE = new ConcurrentHashMap<>();
-    private static volatile boolean warned;
 
     private HarbourSites() {
     }
 
     public static void setGround(Ground g) {
         ground = g;
-        COARSE.clear();
-    }
-
-    static void clear() {
-        COARSE.clear();
-    }
-
-    private static float[] failed(Exception e) {
-        if (!warned) LoggerFactory.getLogger(HarbourSites.class).warn("No elevation for the harbours of cold coasts", e);
-        warned = true;
-        return null;
     }
 
     // ------------------------------------------------------------------ the coarse coast
-
-    private static float coarseCell(int ci, int cj) {
-        int bi = Math.floorDiv(ci, BLOCK), bj = Math.floorDiv(cj, BLOCK);
-        long k = ((long) bi << 32) ^ (bj & 0xffffffffL);
-        float[] b = COARSE.get(k);
-        if (b == null) {
-            try {
-                b = ground.coarse(bi * BLOCK, bj * BLOCK, BLOCK);
-            } catch (Exception e) {
-                b = failed(e);
-            }
-            if (b == null) return Float.NaN;
-            if (COARSE.size() > 1024) COARSE.clear();
-            COARSE.put(k, b);
-        }
-        return b[Math.floorMod(ci, BLOCK) * BLOCK + Math.floorMod(cj, BLOCK)];
-    }
 
     /**
      * The point of candidate cell (cx, cz) nearest sea level on the land side of the coarse coast, as
      * {@code {x, z}} in blocks, or null when the cell is all land or all sea.
      */
-    static int[] coast(int cx, int cz) {
+    static int[] coast(SiteSurvey land, int cx, int cz) {
         int C = SettlementIndex.cellBlocks(), cb = SettlementIndex.coarseBlocks();
         final int N = 5;
         float low = Float.MAX_VALUE, best = Float.MAX_VALUE;
@@ -108,11 +55,7 @@ public final class HarbourSites {
         for (int j = 0; j < N; j++)
             for (int i = 0; i < N; i++) {
                 double x = (cx + (i + 0.5) / N) * C, z = (cz + (j + 0.5) / N) * C;
-                double fx = x / cb - 0.5, fz = z / cb - 0.5;
-                int cj = (int) Math.floor(fx), ci = (int) Math.floor(fz);
-                float tx = (float) (fx - cj), tz = (float) (fz - ci);
-                float e = (coarseCell(ci, cj) * (1 - tx) + coarseCell(ci, cj + 1) * tx) * (1 - tz)
-                        + (coarseCell(ci + 1, cj) * (1 - tx) + coarseCell(ci + 1, cj + 1) * tx) * tz;
+                float e = land.elevation(z / cb, x / cb);
                 low = Math.min(low, e);
                 if (e > 0f && e < best) {
                     best = e;
@@ -145,7 +88,7 @@ public final class HarbourSites {
         try {
             e = ground.fine(cz * CELL - MARGIN, cx * CELL - MARGIN, n);
         } catch (Exception ex) {
-            e = failed(ex);
+            throw new SiteSearch.NoGround(ex);
         }
         if (e == null) return List.of();
         boolean[] sea = sea(e, n);
