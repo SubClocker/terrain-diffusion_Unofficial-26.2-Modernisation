@@ -210,7 +210,9 @@ public final class ShaderPackInstaller {
                                 + "    // (under the weather: the depth of the pixel drawn this frame)\n"
                                 + "    float depth_max = td_weather_sky()\n"
                                 + "        ? texelFetch(depthtex1, min(checkerboard_pos, ivec2(view_res) - 1), 0).x\n"
-                                + "        : depth_max_4x4(depthtex1, taau_render_scale);\n"),
+                                + "        : depth_max_4x4(depthtex1, taau_render_scale);\n"
+                                + "    // (how wide a pixel sees: the clouds are drawn no finer)\n"
+                                + "    td_px_rad = 2.0 * gbufferProjectionInverse[1][1] * view_pixel_size.y / float(taau_render_scale);\n"),
                 new Edit("shaders/program/d1_clouds.fsh",
                         "    float depth_lod\n        = depth_max_4x4(lod_depth_tex_shading, lod_depth_tex_scale);\n",
                         "    float depth_lod = td_weather_sky() " + "/* " + "Terrain Diffusion */\n"

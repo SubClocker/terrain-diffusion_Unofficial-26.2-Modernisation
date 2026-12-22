@@ -46,6 +46,8 @@ void main() {
 
     vec3 viewPos;
     float terrain = td_scene_distance(texcoord, viewPos);
+    // (how wide a pixel of these clouds sees, half the window's fineness: they are drawn no finer)
+    td_px_rad = 4.0 * gbufferProjectionInverse[1][1] / float(textureSize(depthtex0, 0).y);
     vec3 dir = normalize(mat3(gbufferModelViewInverse) * viewPos);
     vec3 origin = td_world_pos(gbufferModelViewInverse[3].xyz);   // the true world position (Iris shifts cameraPosition far out)
 
