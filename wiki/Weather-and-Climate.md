@@ -620,13 +620,14 @@ Typical error over the 16 places: warmest month 6.9 → 3.2 °C, coldest 11.2 �
 | Fit for farming, land 50-58° (0-100) | 28 → 41 | 27 → 45 | 54 |
 | Fit for farming, land 58-66° | 10 → 21 | 7 → 16 | 26 |
 
-Winters become much milder. Summers grow cooler on the coasts and change little inland. The snow line comes down by about 450 m at 60-70° and 130 m at 30-50°. Between 30° N and 30° S nothing changes. (Rain spread evenly over the year, 4 mm of melt per degree and day, no warm or cold spells.)
+Winters become much milder. Summers grow cooler on the coasts and change little inland. The snow line comes down by about 450 m at 60-70° and 130 m at 30-50°. Between 30° N and 30° S nothing changes. The coasts at 50-74° stay cooler in summer than Earth's because about a third of them belong to the polar continent (18 % on Earth). On Earth's own coastline the rule gives a warmest month of 15.6, 13.2 and 8.8 °C at 50-58, 58-66 and 66-74° on the side without a polar continent, where 16.8, 13.9 and 9.2 were measured (sea level). (Rain spread evenly over the year, 4 mm of melt per degree and day, no warm or cold spells.)
 
 **Known gaps.**
 
 - **Northern Norway and Iceland** stay 3-6 °C too cold in summer and 8-11 °C in winter. The Atlantic's overturning warms them, and no rule about the shape of the land knows that. An idea for later: a deep ocean that reaches from the tropics to a sea at the ice edge, on the east side of its basin.
 - **Eastern Siberia** is 4-5 °C short in its swing. Cold air pools in its basins under the winter high.
 - **Land on a polar continent's side at 40-60°** (Patagonia) stays about 3 °C off in its yearly mean, as before; only its swing is better.
+- **The shores of a polar continent** at 66-74° have summers that are too warm at sea level: 3.5 °C with Earth's coastline, where −4.2 was measured (before: 9.8).
 - **Sea at 62-70°** still swings by about 13 °C where Earth has 8.
 - A simple wind-driven ocean (Stommel's) was tried for the currents and matched Earth's sea temperatures worse than the rule it was to replace.
 
