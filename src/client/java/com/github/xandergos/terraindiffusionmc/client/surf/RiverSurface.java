@@ -62,10 +62,10 @@ final class RiverSurface {
                 texels[k * 4] = f.dx * v * metre;
                 texels[k * 4 + 1] = f.dz * v * metre;
                 texels[k * 4 + 3] = 1f;
-                // the fast water itself is smooth and dark but for some streaks from 1.7 m/s on: what is white in rapids
-                // is the water below each drop
-                float t = Math.max(0, Math.min(1, (v - 1.6f) / 2.6f));
-                white[k] = t * t * (3 - 2 * t) * 0.2f;
+                // the fast water itself is smooth and dark, a few streaks aside from 2.5 m/s on: what is white in rapids is the
+                // water below each drop and behind each rock (WakeField)
+                float t = Math.max(0, Math.min(1, (v - 2.4f) / 3f));
+                white[k] = t * t * (3 - 2 * t) * 0.07f;
                 any = true;
             }
         }
@@ -75,7 +75,10 @@ final class RiverSurface {
         fallTop = new float[falls.size()];
         fallFoot = new float[falls.size()];
         java.util.Arrays.fill(fallTop, Float.NaN);
-        if (surf != null) cover(surf, reach);
+        if (surf != null) {
+            cover(surf, reach);
+            lee(surf);
+        }
     }
 
     /** Looks at the blocks of the next {@code count} falls, round and round (client thread). */
@@ -147,23 +150,60 @@ final class RiverSurface {
         }
     }
 
-    /** Where the surf's sheet lies over the sea, up to its reach from the middle; it runs out as the sheet does, but sooner. */
+    /**
+     * Water that lies behind land in the waves' way: minus the share of their energy that does not come there, where no
+     * river's texel is near (its own share is mixed with those beside it).
+     */
+    private void lee(SurfField surf) {
+        for (int z = 1; z < N - 1; z++) {
+            for (int x = 1; x < N - 1; x++) {
+                int k = z * N + x;
+                boolean still = true;
+                for (int d = 0; d < 9 && still; d++) still = level[k + (d / 3 - 1) * N + d % 3 - 1] == Integer.MIN_VALUE;
+                // (known in the field's window; what lies past it is taken to be as open as its border)
+                if (still) texels[k * 4 + 3] = surf.open(ox + x + 0.5, oz + z + 0.5) - 1;
+            }
+        }
+    }
+
+    /** How far outside the surf's sheet the sea's own heave has gone to nothing (blocks). */
+    private static final int CALM = 12;
+
+    /**
+     * Where the surf's sheet lies over the sea, up to its reach from the middle: 1 under all of it, going to 0 over
+     * {@link #CALM} blocks outside, so that the sea lies level where the sheet's flat border meets it.
+     */
     private void cover(SurfField surf, double reach) {
+        float[] away = new float[N * N];
+        java.util.Arrays.fill(away, CALM);
         for (java.util.List<SurfField.Ray> chain : surf.chains) {
             for (SurfField.Ray r : chain) {
                 for (int k = 0; k <= r.shore; k++) {
-                    double near = (reach - Math.hypot(r.x[k] - ox - N / 2.0, r.z[k] - oz - N / 2.0)) / SurfField.BLEND;
-                    float c = (float) SurfMesh.smooth01(2.5 * r.fade[k] * r.edge * SurfMesh.smooth01(near));
-                    if (c <= 0) continue;
+                    if (r.fade[k] * r.edge <= 0 || Math.hypot(r.x[k] - ox - N / 2.0, r.z[k] - oz - N / 2.0) >= reach) continue;
                     int x0 = (int) Math.floor(r.x[k]) - ox, z0 = (int) Math.floor(r.z[k]) - oz;
                     for (int d = 0; d < 9; d++) {
                         int x = x0 + d % 3 - 1, z = z0 + d / 3 - 1;
                         if (x < 0 || z < 0 || x >= N || z >= N) continue;
-                        int q = (z * N + x) * 4;
-                        if (texels[q + 3] == 0f) texels[q + 2] = Math.min(texels[q + 2], -c);
+                        away[z * N + x] = 0;
                     }
                 }
             }
+        }
+        // the distance to it: twice across the window, from corner to corner
+        for (int way = 1; way >= -1; way -= 2) {
+            for (int i = 0; i < N * N; i++) {
+                int q = way > 0 ? i : N * N - 1 - i, x = q % N, z = q / N;
+                float a = away[q];
+                boolean px = x - way >= 0 && x - way < N, pz = z - way >= 0 && z - way < N;
+                if (px) a = Math.min(a, away[q - way] + 1);
+                if (pz) a = Math.min(a, away[q - way * N] + 1);
+                if (px && pz) a = Math.min(a, away[q - way * N - way] + 1.4142f);
+                if (pz && x + way >= 0 && x + way < N) a = Math.min(a, away[q - way * N + way] + 1.4142f);
+                away[q] = a;
+            }
+        }
+        for (int q = 0; q < N * N; q++) {
+            if (away[q] < CALM && texels[q * 4 + 3] == 0f) texels[q * 4 + 2] = Math.min(texels[q * 4 + 2], -(float) SurfMesh.smooth01(1 - away[q] / CALM));
         }
     }
 }
