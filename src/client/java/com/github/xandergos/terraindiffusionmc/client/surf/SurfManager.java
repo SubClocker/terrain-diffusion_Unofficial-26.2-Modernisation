@@ -474,7 +474,9 @@ public final class SurfManager {
                 MESH.nearFirst = !vanilla;   // (the own shader draws the depth first)
                 MESH.build(TRAIN, at, eye.x, eye.y, eye.z, still, far, foam);
                 if (r != null && vanilla) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
-                if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS);
+                // (a pack that knows the rivers draws a high fall on the game's own falling water, which stands before this
+                // sheet; over a step of one block none stands there)
+                if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS, vanilla ? Double.MAX_VALUE : 1.6);
                 into.swimHeight = f == null ? Float.NaN : MESH.water(TRAIN, at, bx, bz, into.swim);
                 into.heard = f == null ? null : MESH.heard;
                 into.impacts = MESH.impacts.isEmpty() ? List.of() : new ArrayList<>(MESH.impacts);

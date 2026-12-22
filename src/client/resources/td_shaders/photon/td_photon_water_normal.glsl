@@ -229,17 +229,12 @@ vec3 td_fall_water_normal(TdFall fall, float y, vec3 flat_normal) {
     TdRiver river = td_river(td_wave_scene.xz - 0.5 * flat_normal.xz);
     float speed = length(river.flow);
     vec3 along = speed > 1e-3 ? vec3(river.flow.x, 0.0, river.flow.y) / speed : flat_normal;
-    // (looked at from the river above, its far side lies behind the lip's water, that hides it)
-    if (speed > 1e-3 && dot(td_wave_scene, along) > 0.0 && fall.lip < float(cameraPositionInt.y) + cameraPositionFract.y) {
-        white *= 0.25;
-        cover = 0.0;
-    }
     if (dot(along, flat_normal) < -0.2) along = flat_normal;
     vec3 n = 0.20 * flat_normal + 0.80 * along + vec3(0.0, mix(0.75, 0.30, smoothstep(0.0, 0.7, h)), 0.0);
     n = normalize(normalize(n) - vec3(relief.x, 0.0, relief.y));
     td_wave_foam = white * clamp(uWaveCtl.x, 0.0, 1.0);
     td_wave_foam_light = light;
-    td_wave_air = cover > 0.0 ? mix(0.35, 0.9, smoothstep(0.0, 0.8, h)) : 0.0;
+    td_wave_air = mix(0.35, 0.9, smoothstep(0.0, 0.8, h));
     td_wave_roughness = 0.12;
     td_wave_falls = true;
     return n * td_wave_tbn;
@@ -428,7 +423,16 @@ void td_wave_material(inout Material material, inout float alpha) {
         white *= mix(0.82, 0.92, drops);
     }
 #endif
-    if (td_wave_falls) material.sss_amount *= 0.4;   // (froth lets less light through than Photon's water: it has a shaded side)
+    if (td_wave_falls) {
+        material.sss_amount *= 0.4;   // (froth lets less light through than Photon's water: it has a shaded side)
+        // Between the threads lies the wet ground behind the fall with a film of water over it, dark; clearer at the lip,
+        // where the river's own water bends over. Not what the game has behind it: there the river's side ends at its bed,
+        // a hard line across every gap.
+        float down = smoothstep(0.35, 0.9, td_wave_air);
+        // (nothing of it comes through: a sunlit wall shows even at a hundredth)
+        material.albedo = mix(vec3(0.014, 0.026, 0.024), vec3(0.009, 0.012, 0.011), down);
+        alpha = 1.0;
+    }
     material.albedo = mix(material.albedo, white * td_wave_foam_light, foam);
     alpha = mix(alpha, 1.0, foam);
 }

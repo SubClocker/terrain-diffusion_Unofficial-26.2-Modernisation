@@ -30,13 +30,38 @@ TdFall td_fall_at(vec2 scene_xz, float y) {
     vec2 q = cameraPositionFract.xz + scene_xz - uRiverBox.xy;
     if (min(q.x, q.y) < 0.0 || max(q.x, q.y) >= uRiverBox.z) return f;
     vec4 t = texelFetch(uRiverWakeTex, ivec2(q) + ivec2(0, 1280), 0);
-    if (t.w < 0.5) return f;
+    if (t.w < 0.5 || t.z <= 0.0) return f;   // (no river; no fall by it)
     // (the blocks' heights are given less a multiple of 1024; water stands 8/9 high in its block)
     f.lip = y + mod(t.x + 8.0 / 9.0 - y + 512.0, 1024.0) - 512.0;
     f.foot = f.lip - mod(t.x - t.y, 1024.0);
     f.speed = clamp(t.z, 0.8, 8.0);
     f.on = y < f.lip + 0.2 && y > f.foot - 1.5;
     return f;
+}
+
+// The height up to which the river's column at scene_xz holds water, its own or a fall's; y: a height near it. Far below: none.
+float td_fall_top(vec2 scene_xz, float y) {
+    vec2 q = cameraPositionFract.xz + scene_xz - uRiverBox.xy;
+    if (uRiverBox.z <= 0.0 || min(q.x, q.y) < 0.0 || max(q.x, q.y) >= uRiverBox.z) return -1e6;
+    float w = texelFetch(uRiverWakeTex, ivec2(q) + ivec2(0, 1280), 0).w;
+    return w < 0.5 ? -1e6 : y + mod(w - 1.0 + 8.0 / 9.0 - y + 512.0, 1024.0) - 512.0;
+}
+
+// Whether a side of falling water is looked at from its own water and from above, or through the river's surface at all: from
+// there the river runs over the lip and out of sight. The game draws that side all the same, and with it the blocks of the
+// fall, and of the next step beside it, stood in the lip like boxes of glass.
+bool td_fall_gone(vec3 scene, vec3 side) {
+    if (abs(side.y) > 0.5) return false;
+    float eye = float(cameraPositionInt.y) + cameraPositionFract.y, y = eye + scene.y;
+    float a = td_fall_top(scene.xz - 0.3 * side.xz, y), b = td_fall_top(scene.xz + 0.3 * side.xz, y);
+    bool here = y < a + 0.02, there = y < b + 0.02;   // (water on one side of it, none on the other)
+    if (here == there) return false;
+    float top = here ? a : b;
+    if (eye <= top) return false;
+    if (dot(scene.xz, side.xz) * (here ? 1.0 : -1.0) > 0.0) return true;
+    // (where the line of sight comes down to the height of the lip: over the river, or over the open beside the fall)
+    vec2 over = scene.xz * clamp((top - eye) / min(scene.y, -1e-4), 0.0, 1.0);
+    return abs(td_fall_top(over, top) - top) < 0.05 && y < top - 0.02;
 }
 
 // Value noise of k cells a block across and m cells a second, x its value and yz its slope in x and z. The clock comes round

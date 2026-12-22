@@ -508,6 +508,8 @@ this out again in the background, around each player and wherever frost would fr
   together on its way down, so the pattern falls as a body falls (after h blocks at the root of v0² + 2 g h, 7.7 blocks a
   second below a three-block step) and is drawn out as it gets faster, for one block or for ten. It runs on round the
   corners of the blocks. Water poured from a bucket stays as the pack draws it.
+  In the gaps lies the wet, dark ground behind the fall. From the river above the lip the curtain is not seen: the water runs
+  over the edge and out of sight.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.

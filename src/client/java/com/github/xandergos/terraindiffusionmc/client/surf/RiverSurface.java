@@ -36,7 +36,9 @@ final class RiverSurface {
     /**
      * For each column by a fall (its lip, the curtain before it and the columns beside these): the block y of the water it
      * falls from and of the water it falls to, each less a multiple of {@link #TURN}, the speed (blocks/s) at which the
-     * river brings it to the lip, and 1; else zeros (null: there is no fall). The packs tell the falling water's sides by it (td_photon_fall.glsl).
+     * river brings it to the lip, and 1 more than the y of the highest water in it, the curtain's too, again less a multiple
+     * of {@link #TURN}. The river's other columns: only this last one, the speed 0; no river: zeros (null: there is no fall).
+     * The packs tell the falling water's sides by it (td_photon_fall.glsl).
      */
     final float[] lips;
     /** (half floats hold whole numbers up to 2048) */
@@ -94,6 +96,8 @@ final class RiverSurface {
         float[] lips = new float[N * N * 4];
         int[] high = new int[N * N];
         java.util.Arrays.fill(high, Integer.MIN_VALUE);
+        // (how high the river stands is told everywhere: what is seen through its surface is told by it)
+        for (int k = 0; k < level.length; k++) if (level[k] != Integer.MIN_VALUE) lips[k * 4 + 3] = 1f + Math.floorMod(level[k], TURN);
         for (int[] f : falls) {
             int q = f[1] * N + f[0], top = f[4], foot = top - f[5];
             float speed = (float) Math.hypot(texels[q * 4], texels[q * 4 + 1]);
@@ -107,9 +111,14 @@ final class RiverSurface {
                     lips[k * 4] = Math.floorMod(top, TURN);
                     lips[k * 4 + 1] = Math.floorMod(foot, TURN);
                     lips[k * 4 + 2] = Math.max(speed, 0.01f);
-                    lips[k * 4 + 3] = 1f;
                 }
             }
+        }
+        // (up to where each of them holds water: the curtain's column up to the lip; below a step of one block there is none)
+        for (int[] f : falls) {
+            if (f[5] < 2) continue;
+            int x = f[0] + f[2], z = f[1] + f[3], k = z * N + x;
+            if (x >= 0 && z >= 0 && x < N && z < N && high[k] >= f[4]) lips[k * 4 + 3] = 1f + Math.floorMod(high[k], TURN);
         }
         return lips;
     }
