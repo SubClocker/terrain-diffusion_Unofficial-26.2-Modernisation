@@ -19,7 +19,8 @@ import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
  * {@code RiverCarver}). The generator's fluid picker fills a river column with water from just
  * below its bed up to the river's surface; everywhere else the usual sea and deep-lava rules
  * apply. The current runs at the speed the river's hydraulics give it ({@link RiverHydraulics}) and
- * is applied after vanilla's own water push ({@link WaterDrag}), only from tiles already generated.
+ * is applied after vanilla's own water push ({@link WaterDrag}), only from tiles at hand (those missing around a
+ * player are made in the background, {@link RiverFlowSync}).
  * A client of another game's server gets the flow of the rivers around it from that server
  * ({@link RiverFlowSync}), as a player's movement is worked out by its own client.
  */
@@ -187,6 +188,29 @@ public final class RiverWater {
         out.ground = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
         out.flood = 1f;
         return true;
+    }
+
+    private static final ThreadLocal<LastTile> LAST_ICE = ThreadLocal.withInitial(LastTile::new);
+
+    /**
+     * The speed (m/s) at mean flow of the river in column (x, z): 0 where none runs (land, a lake, the sea), NaN where
+     * the terrain's tile is not at hand. {@code out}, where given and a river runs, gets its surface and bed.
+     *
+     * @param generate whether the tile may be made (worldgen threads only)
+     */
+    static float lookAt(int x, int z, Flow out, boolean generate) {
+        LastTile t = LAST_ICE.get();
+        HeightmapData d = tile(x, z, t, generate);
+        if (d == null) return Float.NaN;
+        if (d.water == null || d.flow == null || d.speed == null) return 0f;
+        int lx = x - t.x0, lz = z - t.z0;
+        short w = d.water[lz][lx];
+        if (w == HeightmapData.NO_WATER || (d.flow[lz][lx] & 0xff) == 0) return 0f;
+        if (out != null) {
+            out.level = HeightConverter.convertToMinecraftHeight(w);
+            out.ground = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
+        }
+        return RiverHydraulics.speed(d.speed[lz][lx]);
     }
 
     /** Discharge over the mean at a place after the rain there. */
