@@ -11,6 +11,7 @@ Contents:
 - [World creation options](#world-creation-options)
 - [Terrain versions and decor versions](#terrain-versions-and-decor-versions)
 - [Smooth coastlines](#smooth-coastlines)
+- [Wave-shaped coasts](#wave-shaped-coasts)
 - [Steep surfaces and rocky slopes](#steep-surfaces-and-rocky-slopes)
 - [Caves kept off the surface](#caves-kept-off-the-surface)
 - [Spawn point](#spawn-point)
@@ -224,6 +225,31 @@ In worlds created with terrain version 2 or newer the mod fixes this:
 3. Every other height is left alone, so **coastal cliffs keep their full height**.
 
 At scale 1 (one block per model pixel) there is no staircase to smooth.
+
+## Wave-shaped coasts
+
+With `worldgen.coastline_evolution=true`, waves rework the sandy shores: bays between headlands round off, sand travels
+along the shore and collects into capes and spits, and small islands close to the coast can be tied to it. The switch
+is off by default and changes new chunks only.
+
+The pass follows the **Coastline Evolution Model** of Ashton, Murray and Arnoult (2001; Ashton and Murray 2006). It
+moves sand along the shore by the angle at which the waves arrive:
+
+- **Waves that come nearly straight in** smooth the coast into curved bays. **Waves at a steep angle to it** do the
+  opposite: small bulges grow into capes and spits.
+- **Every bit of sand is kept.** What one stretch of shore loses, the next one gains.
+- **Shelter counts.** Land in the way stops the waves, and waves need open water to grow (up to 50 km of it), so lagoons,
+  narrow bays and lakes hardly change.
+- **Where the waves come from** depends on the world. In normal worlds most come from the west. On planet worlds it
+  goes by latitude: trade-wind swell near the equator, westerlies in the middle latitudes, polar easterlies beyond.
+- **Only soft, low shores give sand:** ground below 12 m with less than 30 m of relief around it. Rocky and cliffed
+  coasts stay as they are, and so do coasts where the sea-level temperature is below freezing.
+
+Where the shoreline moves, the sea floor follows the shape real beaches have (Dean 1977: depth = 0.1 x distance^2/3,
+in metres). New land stays below 1.6 m. In two test coasts half of it lay within about 70 m of the new shore and nearly
+all of it within 250 m. The shoreline can move by up to 1.8 km, but most of it moves by less than 150 m.
+
+Rivers are routed on the finished coast. The beach itself (its slope, dunes and sand) is still made by the beach pass.
 
 ## Steep surfaces and rocky slopes
 

@@ -51,7 +51,7 @@ import java.util.concurrent.atomic.LongAdder;
  * <h2>Seams</h2>
  * The change is computed per block of {@link #B} pixels, kept on the block and an overlap of {@link #O} pixels, on a
  * window with a further margin of {@link #MG} pixels (1.4 km, the reach of the shadows), and blended with the
- * neighbouring blocks by a partition of unity. Neighbours agree within a few centimetres in the overlap. The ground
+ * neighbouring blocks by a partition of unity. Neighbours agree within a few centimetres nearly everywhere in the overlap. The ground
  * is a pure function of world position, the same for every tile, river cell and map, and for the wrap of planet
  * worlds (the period is a multiple of {@link #B}). Blocks whose coarse ground is all deep sea or all high land are
  * skipped without decoding anything.
