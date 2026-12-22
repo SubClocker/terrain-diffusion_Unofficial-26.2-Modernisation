@@ -39,8 +39,8 @@ C pinus_edulis | mature=pinyon | t=6,8,14,17 tMin=-10,-5,3,6 tMax=17,19,25,28 p=
 C juniperus_osteosperma | mature=juniper | t=5,8,16,19 tMin=-12,-6,6,9 tMax=16,19,27,31 p=150,230,500,700 dry=0.25,0.4,0.9,1.3 | c=0.3 tau=0.3 phi=0.1 w=1 r=2 o=0.7 log=oak_log keep=rock:0.9
 S juniperus_communis | small=shrub_juniper mature=shrub_juniper old=juniper_column | t=-4,0,10,13 tMin=-30,-15,3,6 tMax=10,12,20,23 p=300,500,1200,2000 dry=0.7,1,_,_ | c=0.25 tau=0.1 phi=0 w=0.6 r=1 o=0.8 keep=sand:1 open
 C larix | cold=krummholz*,larch_stunted small=larch_stunted,larch mature=larch | t=-14,-10,3,7 tMin=-50,-42,-12,-4 tMax=9.5,11,17,20 p=180,250,800,1200 dry=0.5,0.8,_,_ tStd=5,8,_,_ | c=0.6 tau=0.1 phi=0.2 w=1 r=2 o=0.6 log=spruce_log pioneer
-C cupressus | mature=monterey_cypress | t=10,12,15,17 tMin=6,8,12,14 tMax=14,15,19,21 p=300,400,800,1000 dry=0.6,0.8,_,_ coast=0.05,0.15,_,_ tStd=_,_,3.5,4.5 | c=0.4 tau=0.3 phi=0 w=0.6 r=3 o=0.8 log=oak_log coastal
-C cupressus_sempervirens | mature=med_cypress | t=12,14,19,21 tMin=1,4,11,13 tMax=21,23,28,31 p=250,350,900,1200 dry=0.5,0.7,1.6,2.2 pCv=45,60,_,_ | c=0.25 tau=0.2 phi=0.1 w=0.35 r=1 o=0.8 log=oak_log
+C cupressus | mature=monterey_cypress | t=10,12,15,17 tMin=6,8,12,14 tMax=14,15,19,21 p=300,400,800,1000 dry=0.6,0.8,_,_ coast=0.05,0.15,_,_ tStd=_,_,3.5,4.5 | c=0.4 tau=0.3 phi=0 w=1.2 r=3 o=0.8 log=oak_log coastal
+C cupressus_sempervirens | mature=med_cypress | t=12,14,19,21 tMin=1,4,11,13 tMax=21,23,28,31 p=250,350,900,1200 dry=0.5,0.7,1.6,2.2 pCv=45,60,_,_ | c=0.35 tau=0.2 phi=0.1 w=0.6 r=1 o=0.8 log=spruce_log
 C taxodium | mature=bald_cypress | t=12,15,22,24 tMin=0,4,14,17 tMax=24,26,29,31 p=900,1100,1700,2200 dry=1,1.2,_,_ W=0.55,0.8,_,_ | c=0.8 tau=0.5 phi=0.8 w=1 r=3 o=0.8 log=spruce_log water=2 keep=mud:1
 E agathis | mature=kauri | t=13,14,17,19 tMin=7,9,12,14 tMax=18,19,22,24 p=1100,1300,2500,3200 dry=1.5,2,_,_ | c=0.3 tau=0.6 phi=0.1 w=0.4 r=3 o=0.8 log=spruce_log realm=H:0.1,C:0.1,A:1
 E podocarpus | mature=podocarp | t=8,10,16,19 tMin=2,4,11,14 tMax=14,16,21,24 p=1200,1500,4000,6000 dry=1.8,2.5,_,_ | c=0.25 tau=0.7 phi=0.2 w=0.5 r=3 o=0.8 log=jungle_log realm=H:0.3,C:0.6,A:1
