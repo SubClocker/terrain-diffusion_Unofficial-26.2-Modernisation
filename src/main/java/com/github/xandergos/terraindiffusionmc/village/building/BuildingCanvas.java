@@ -18,6 +18,8 @@ public final class BuildingCanvas {
     private final BlockSink sink;
     private final Rotation rotation;
     private int beds;
+    /** Walking cells outside the doors, {lx, lz, kind} (see {@link BuildingCatalogue#doors}). */
+    final java.util.List<int[]> doors = new java.util.ArrayList<>();
 
     public BuildingCanvas(BuildingSite site, BlockSink sink) {
         this.site = site;
@@ -90,6 +92,11 @@ public final class BuildingCanvas {
     public void animal(int lx, int ly, int lz, String type) {
         int wx = site.worldX(lx, lz), wz = site.worldZ(lx, lz);
         if (sink.writable(wx, wz)) sink.spawnAnimal(wx + 0.5, site.groundY() + ly, wz + 0.5, type);
+    }
+
+    /** Records the walking cell just outside a door or cart opening (kinds of {@link BuildingCatalogue#doors}). */
+    public void doorAt(int lx, int lz, int kind) {
+        doors.add(new int[]{lx, lz, kind});
     }
 
     /** Beds drawn so far by this canvas (all chunks count the same beds; for statistics). */

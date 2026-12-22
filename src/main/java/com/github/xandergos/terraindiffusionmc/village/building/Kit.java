@@ -366,6 +366,7 @@ final class Kit {
         set(x, y, z, dd.trySetValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER));
         set(x, y + 1, z, dd.trySetValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
         doors.add(new int[]{x, y, z, out.get2DDataValue()});
+        if (y == 0) c.doorAt(x + out.getStepX(), z + out.getStepZ(), out == Direction.NORTH ? BuildingCatalogue.DOOR_FRONT : BuildingCatalogue.DOOR_YARD);
     }
 
     final List<int[]> doors = new ArrayList<>();

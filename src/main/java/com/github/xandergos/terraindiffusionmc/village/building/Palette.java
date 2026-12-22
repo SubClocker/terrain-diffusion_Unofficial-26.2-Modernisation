@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village.building;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -21,8 +22,61 @@ import net.minecraft.world.level.block.state.BlockState;
  * @param arid   dry climate (flat roofs allowed, mud plaster, packed-mud streets)
  * @param cold   cold climate (steep roofs, snow load, stone chimneys)
  * @param wooded the country round is wooded (timber quays and fences rather than stone)
+ * @param rock   the rock province it stands on ({@code BiomeClassifier.province}): rubble and dressed stone come from it
+ * @param tradition how people build here
  */
-public record Palette(String wood, String stone, boolean arid, boolean cold, boolean wooded) {
+public record Palette(String wood, String stone, boolean arid, boolean cold, boolean wooded, Province rock, Tradition tradition) {
+
+    /** A palette without a rock map or a climate behind it. */
+    public Palette(String wood, String stone, boolean arid, boolean cold, boolean wooded) {
+        this(wood, stone, arid, cold, wooded, Province.ORDINARY, Tradition.ofPalette(wood, stone, arid, cold));
+    }
+
+    // ---- the local stone, shared by houses, walls, paving and bridges -----------------------------------------------
+    /** Stem of the rubble stone's block names ({@code <stem>_stairs}, {@code _slab}, {@code _wall}). */
+    public String rubbleStem() {
+        return switch (rock) {
+            case LIMESTONE -> "diorite";
+            case SANDSTONE -> stone.equals("red_sandstone") ? "red_sandstone" : "sandstone";
+            case VOLCANIC -> stone.equals("deepslate") ? "cobbled_deepslate" : "tuff";
+            case GRANITE -> "andesite";
+            case SOFT_SEDIMENT -> arid ? "mud_brick" : "cobblestone";
+            default -> arid && stone.equals("mud_bricks") ? "mud_brick" : "cobblestone";
+        };
+    }
+
+    /** Stem of the dressed (squared) stone's block names. */
+    public String dressedStem() {
+        return switch (rock) {
+            case LIMESTONE -> "polished_diorite";
+            case SANDSTONE -> stone.equals("red_sandstone") ? "smooth_red_sandstone" : "smooth_sandstone";
+            case VOLCANIC -> stone.equals("deepslate") ? "deepslate_brick" : "tuff_brick";
+            case GRANITE -> "polished_andesite";
+            case SOFT_SEDIMENT -> arid ? "mud_brick" : "brick";
+            default -> arid && stone.equals("mud_bricks") ? "mud_brick" : "stone_brick";
+        };
+    }
+
+    /** Rough stone as it comes from the field or the quarry: walls, ground floors, foundations, bridge spandrels. */
+    public BlockState rubble() { return b(fullOf(rubbleStem())); }
+    public BlockState rubbleStairs() { return b(rubbleStem() + "_stairs"); }
+    public BlockState rubbleSlab() { return b(rubbleStem() + "_slab"); }
+    public BlockState rubbleWall() { return b(rubbleStem() + "_wall"); }
+    /** Squared stone: quoins, arches, steps, copings, parapets. */
+    public BlockState dressed() { return b(fullOf(dressedStem())); }
+    public BlockState dressedStairs() { return b(dressedStem() + "_stairs"); }
+    public BlockState dressedSlab() { return b(dressedStem() + "_slab"); }
+    /** Wall blocks to go with the dressed stone (the rubble's where the dressed stone has none). */
+    public BlockState dressedWall() {
+        BlockState w = b(dressedStem() + "_wall");
+        return w.isAir() ? rubbleWall() : w;
+    }
+    /** Edging stone of streets and roads. */
+    public BlockState kerb() { return rock == Province.LIMESTONE || rock == Province.SANDSTONE || arid ? dressed() : b("polished_andesite"); }
+
+    private static String fullOf(String stem) {
+        return stem.endsWith("brick") ? stem + "s" : stem;
+    }
 
     // ---- wood -------------------------------------------------------------------------------------------------------
     public BlockState planks() { return b(wood + "_planks"); }
@@ -94,6 +148,20 @@ public record Palette(String wood, String stone, boolean arid, boolean cold, boo
      * @param pick a random number in [0, 1) for the choices between equals
      */
     public static Palette of(TDBiome biome, float tAnn, float hi, float pick) {
+        return of(biome, tAnn, tAnn + 9f, hi, pick, Province.ORDINARY, false);
+    }
+
+    /**
+     * The palette of a settlement from its central biome, climate and rock.
+     *
+     * @param tAnn      annual mean temperature (degC)
+     * @param warmMonth mean of the warmest month (degC)
+     * @param hi        moisture index P/PET
+     * @param pick      a random number in [0, 1) for the choices between equals
+     * @param rock      {@code BiomeClassifier.province} at the settlement
+     * @param coast     the settlement stands on the sea
+     */
+    public static Palette of(TDBiome biome, float tAnn, float warmMonth, float hi, float pick, Province rock, boolean coast) {
         TDBiome.Group g = biome == null ? TDBiome.Group.PLAINS : biome.base().group;
         String path = biome == null ? "" : biome.base().path;
         boolean arid = hi < 0.45f, cold = tAnn < 5f;
@@ -113,6 +181,8 @@ public record Palette(String wood, String stone, boolean arid, boolean cold, boo
         else if (arid) stone = "cobblestone";
         else if (path.contains("basalt") || path.contains("lava") || path.contains("volcan")) stone = "deepslate";
         else stone = pick < 0.55f ? "cobblestone" : "stone_bricks";
-        return new Palette(wood, stone, arid, cold, wooded);
+        if (rock == Province.VOLCANIC && !(arid && tAnn > 15f)) stone = pick < 0.4f ? "deepslate" : "tuff_bricks";
+        if (rock == Province.SANDSTONE && path.matches(".*(badlands|canyon|painted|slickrock).*")) stone = "red_sandstone";
+        return new Palette(wood, stone, arid, cold, wooded, rock, Tradition.of(biome, tAnn, warmMonth, hi, coast));
     }
 }

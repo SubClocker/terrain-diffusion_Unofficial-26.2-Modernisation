@@ -30,16 +30,28 @@ public final class PlaceholderDesigns implements BuildingDesign {
             case WINDMILL -> { box(s, c, 9, false); sails(s, c); }
             case ROOT_CELLAR -> cellar(s, c);
             case WOODCUTTER_YARD -> yard(s, c);
+            case MARKET_HALL, CART_SHED, WASH_HOUSE -> open(s, c);
             default -> box(s, c, wallHeight(s.type()), s.type() == BuildingType.HOUSE_TALL || s.type() == BuildingType.CHURCH);
         }
     }
 
+    /** A roof on posts, open on every side. */
+    private static void open(BuildingSite s, BuildingCanvas c) {
+        int w = s.width(), d = s.depth(), h = 4;
+        for (int z = 0; z < d; z += Math.max(1, (d - 1) / 3))
+            for (int x = 0; x < w; x += w - 1) c.fill(x, 0, z, x, h - 1, z, s.palette().log());
+        c.fill(0, -1, 0, w - 1, -1, d - 1, s.palette().rubble());
+        roof(s, c, h);
+        c.set(w / 2, h, d / 2, Blocks.LANTERN.defaultBlockState().setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true));
+    }
+
     private static int wallHeight(BuildingType t) {
         return switch (t) {
-            case HOUSE_TALL -> 7;
+            case HOUSE_TALL, ROW_HOUSE, SHOP_HOUSE, INN -> 7;
+            case TOWER_HOUSE -> 12;
             case CHURCH -> 8;
             case BARN, VILLAGE_HALL -> 6;
-            case COOP, SMOKEHOUSE -> 3;
+            case COOP, SMOKEHOUSE, HUT, SHED -> 3;
             default -> 4;
         };
     }
@@ -72,6 +84,7 @@ public final class PlaceholderDesigns implements BuildingDesign {
         BlockState door = p.door().setValue(DoorBlock.FACING, Direction.NORTH);
         c.set(dx, 0, 0, door.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER));
         c.set(dx, 1, 0, door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+        c.doorAt(dx, -1, BuildingCatalogue.DOOR_FRONT);
         roof(s, c, h);
         interior(s, c, h);
         if (s.type() == BuildingType.CHURCH) tower(s, c, h);
@@ -117,7 +130,7 @@ public final class PlaceholderDesigns implements BuildingDesign {
             case BAKEHOUSE, SMOKEHOUSE -> c.workstation(mx, 0, d - 2, Blocks.SMOKER.defaultBlockState(), "butcher");
             case TANNERY -> c.workstation(mx, 0, d - 2, Blocks.CAULDRON.defaultBlockState(), "leatherworker");
             case KILN -> c.workstation(mx, 0, d - 2, Blocks.STONECUTTER.defaultBlockState(), "mason");
-            case CHURCH, CHAPEL -> c.workstation(mx, 0, d - 2, Blocks.BREWING_STAND.defaultBlockState(), "cleric");
+            case CHURCH, CHAPEL, WAYSIDE_CHAPEL -> c.workstation(mx, 0, d - 2, Blocks.BREWING_STAND.defaultBlockState(), "cleric");
             case VILLAGE_HALL -> { c.workstation(2, 0, d - 2, Blocks.LECTERN.defaultBlockState(), "librarian");
                 c.workstation(w - 3, 0, d - 2, Blocks.CARTOGRAPHY_TABLE.defaultBlockState(), "cartographer"); }
             case TAVERN -> c.workstation(1, 0, mz, Blocks.BARREL.defaultBlockState(), "fisherman");
