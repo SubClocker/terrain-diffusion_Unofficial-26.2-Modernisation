@@ -215,8 +215,8 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
 |---|---|---|---|---|---|
 | 2.5 (smallest drawn) | 13 | 1.5 | 1 | 3 | 0.4 |
 | 10 | 25 | 2.8 | 2 | 7 | 0.8 |
-| 40 (deltas from here) | 51 | 5.3 | 3 | 14 | 1.4 |
-| 100 | 80 | 7.9 | 5 | 21 | 2.1 |
+| 40 | 51 | 5.3 | 3 | 14 | 1.4 |
+| 100 (deltas from 120) | 80 | 7.9 | 5 | 21 | 2.1 |
 | 200 | 139 | 10.9 | 9 | 37 | 2.9 |
 | 500 | 290 | 16.4 | 19 | 77 | 4.4 |
 | 1000 | 505 | 22.4 | 34 | 135 | 6.0 |
@@ -275,6 +275,8 @@ Where a river lies below the ground beside it, it lies in a valley, not in a tre
 - **Terraces.** On some stretches the sides climb in old flood plains, treads with a short riser between.
 - **Bluffs** therefore stand only where a river really cuts into a slope, mostly outside its bends.
 - **Low ground** by a river that filled a hollow is raised to the flood plain, which falls away in a natural levee of 8 %.
+  Beside the sea it comes down to the shore with the ground: ground 1 m over the sea is raised to 4 m at most, ground at
+  3 m to 8 m, but for the bank that holds the water. (The figures are a choice of this mod.)
 - **Rivers near each other** (a confluence, an oxbow, a stream on a river's flood plain) each carve and fill as they
   would alone; the lower cut wins.
 
@@ -336,12 +338,19 @@ Where a tributary joins a river:
 
 Where a river reaches the open sea:
 
-- **Deltas.** A river carrying at least **40 m³/s** that ends in the sea (not as a tributary) builds a delta in 7 out
-  of 10 cases. Some 1.2 to 5 km before the coast (about 18 channel widths) it splits: the main channel keeps half its
-  water and one or two distributaries (one in 4 out of 10 deltas, else two), each with a quarter of the water, fan out
-  at 26° to 42° and bend down the slope of the plain to their own mouths. Every mouth runs on into the sea between low
-  banks of its own sediment (a **lobe**), 250 m to 1.5 km long for the main channel and shorter for the
-  distributaries, while the sea is shallower than 25 m.
+- **Deltas.** A river carrying at least **120 m³/s** that ends in the sea (not as a tributary) builds a delta in 7 out
+  of 10 cases. It is grown by a small reduced-complexity model after pyDeltaRCM (Liang, Voller and Paola 2015; Moodie et
+  al. 2021): parcels of water and sand walk from the river's last kilometre or two (0.9 to 2.5 km before the coast, about
+  8 channel widths) out over the shallow sea, drop sand where the flow is slow and scour where it is fast, until the
+  river has split around its own bars. Waves of an open sea smooth it. The channels that come of it carry the river to the
+  sea, each as wide as its share of the water makes it, and **all mouths together carry what the river brings**: a channel
+  that finds no way to the sea leaves its share to the others. Every mouth runs on into the sea between low banks of its
+  own sediment (a **lobe**), up to 1.5 km long and shorter for smaller shares, while the sea is shallower than 25 m.
+- **Simple deltas.** Where the model finds no channel to the sea, and from 40 m³/s on with
+  `worldgen.river_deltas_rcm=false`, the river splits 1.2 to 5 km before the coast (about 18 channel widths): one or two
+  distributaries (one in 4 out of 10 deltas, else two), each with a quarter of the water, fan out at 26° to 42° and bend
+  down the slope of the plain to their own mouths. The main channel keeps the rest, which is all of it where the coast
+  leaves no room for a distributary.
 - **Estuaries.** Every other river mouth widens into an estuary: the channel funnels out to three times its width
   over its last kilometre or more (at least eight channel widths).
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along
@@ -630,7 +639,9 @@ Leopold, L.B. and Wolman, M.G. (1960), *River meanders*, GSA Bulletin 71(6), 769
 prescribed initial and terminal positions and tangents*, American Journal of Mathematics 79(3), 497-516. Flood plains
 and valley sides: Rosgen (1994), above. Mouth bars: Edmonds, D.A. and Slingerland, R.L. (2007), *Mechanics of river mouth
 bar formation: implications for the morphodynamics of delta distributary networks*, Journal of Geophysical Research 112,
-F02034. Streams at sea cliffs: Limber, P.W. and Barnard, P.L. (2018), *Coastal knickpoints and the competition between
+F02034. Deltas: Liang, M., Voller, V.R. and Paola, C. (2015), *A reduced-complexity model for river delta formation -
+Part 1: Modeling deltas with channel dynamics*, Earth Surface Dynamics 3, 67-86; Moodie, A.J., Hariharan, J., Barefoot, E. and Passalacqua, P. (2021),
+*pyDeltaRCM: a flexible numerical delta model*, Journal of Open Source Software 6(64), 3398. Streams at sea cliffs: Limber, P.W. and Barnard, P.L. (2018), *Coastal knickpoints and the competition between
 fluvial and wave-driven erosion on rocky coastlines*, Geomorphology 306, 1-12. Rounded corners: Chaikin, G.M. (1974), *An algorithm for high-speed curve generation*, Computer Graphics and Image
 Processing 3(4), 346-349.
 

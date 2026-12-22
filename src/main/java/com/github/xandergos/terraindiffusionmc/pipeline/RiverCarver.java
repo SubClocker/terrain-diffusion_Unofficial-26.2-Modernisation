@@ -1325,6 +1325,9 @@ final class RiverCarver {
         return Math.max(ground, rim - out * sl);
     }
 
+    /** A flood plain raises ground g metres over the sea to this times (1 + g) metres at most, so it comes down to the shore. */
+    private static final float SHORE_FILL = 2f;
+
     /**
      * Relief version 7: ground (m) beside a channel that lies in a valley of its own making
      * ({@code ValleyShape}). From the water's edge a low bank rises to a flood plain, wide on the
@@ -1353,8 +1356,10 @@ final class RiverCarver {
         float wide = 0.5f + 0.5f * TERRACE.GetNoise(0.8f * bx - 517.3f, 0.8f * bz + 211.9f);
         float plain = plainM * (0.55f + 0.9f * wide) * (1f - 0.75f * Math.max(0f, outer) - 0.4f * Math.min(0f, outer));
         if (ground < rim) {
-            // low ground, filled to a flood plain that falls away in a natural levee
-            return Math.max(ground, filled(rim, ground, plainM, zone, out, wide, bm));
+            // low ground, filled to a flood plain that falls away in a natural levee; beside the sea, which it does not
+            // fill, it comes down to the shore with the ground, and only the bank itself holds the water
+            float to = filled(rim, ground, plainM, zone, out, wide, bm);
+            return Math.max(ground, Math.min(to, Math.max(rim - side * out, SHORE_FILL * (1f + Math.max(0f, ground)))));
         }
         float slope = side * (0.8f + 0.5f * k) * (1f + 0.8f * Math.max(0f, outer));
         // the flood plain, all but level (a little ridge and swale of its own), then the side
