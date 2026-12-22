@@ -512,7 +512,7 @@ final class Lights {
      */
     private void trunk(int cx, int h, Skin q) {
         int up = 9, n = Math.max(5, Math.min(11, (h - up + 2) / 4)), cz = 12;
-        Tower t = new Tower(sh, Make.TRUNK, 8, 4, up + 4 * n, q, cap() == Cap.SPIRE ? Cap.DOME : cap(), mark() % 5);
+        Tower t = new Tower(sh, Make.TRUNK, 7, 4, up + 4 * n, q, cap() == Cap.SPIRE ? Cap.DOME : cap(), mark() % 5);
         int base = 0;
         for (int x = -11; x <= 11; x++) for (int z = -11; z <= 11; z++) {   // the reef: ledges round the foot, lower and broken outwards
             double r = Math.sqrt(x * x + z * z), e = 11.4 - 2.6 * k.h(cx + x >> 1, 21, cz + z >> 1);

@@ -43,7 +43,7 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire"};
 
     /** Flat or sloping ground with the drawn blocks on it. */
     static final class World implements BlockSink {
@@ -288,6 +288,14 @@ public final class BuildingCheck {
             return n;
         }
 
+        /** Every hearth has its fire, open or in a stove. */
+        void hearths() {
+            if (!ruin) for (int[] p : BuildingCatalogue.places(s)) if (p[3] == BuildingCatalogue.PLACE_HEARTH) {
+                int i = at(s.worldX(p[0], p[2]), s.groundY() + p[1], s.worldZ(p[0], p[2]));
+                if (i < 0 || !b[i].hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT)) add(found, 13, id + " " + (i < 0 ? "?" : where(i) + " " + b[i].getBlock()));
+            }
+        }
+
         void check(boolean twice) {
             if (w.outside > 0) add(found, 0, id + " " + w.outside);
             if (twice) again();
@@ -295,6 +303,7 @@ public final class BuildingCheck {
             ruin = new Look(new Frame(new Kit(s, new BuildingCanvas(s, w)))).repair == 0;
             walk(s.type() == BuildingType.ROCK_LIGHT);   // its keepers climb in by rungs and stay
             goals();
+            hearths();
             walk(true);
             doors();
             floors();

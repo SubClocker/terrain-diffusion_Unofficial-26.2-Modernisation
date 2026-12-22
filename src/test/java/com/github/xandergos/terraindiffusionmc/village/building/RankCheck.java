@@ -94,11 +94,16 @@ public final class RankCheck {
             int i = a.k.index(x, y, z);
             if (a.k.loose.get(i) || b.k.loose.get(i)) continue;
             if (y >= 0 && fitting(p, a, i) && fitting(q, b, i)) continue;   // shutters, a pot, a creeper, a fence in the garden
-            if (ruin && (y >= b.k.fallen || q.isAir() && !Kit.full(p) && !(p.getBlock() instanceof net.minecraft.world.level.block.StairBlock || p.getBlock() instanceof net.minecraft.world.level.block.SlabBlock))) continue;
+            if (ruin && (y >= b.k.fallen || q.isAir() && !Kit.full(p) && !step(p))) continue;
             if (p.isAir() && a.out.get(i) && Look.name(q).endsWith("_log")) continue;   // ends of the round logs of a poor house
             bad.add("(" + x + "," + y + "," + z + ") " + Look.name(p) + " and " + Look.name(q));
         }
         return n;
+    }
+
+    /** What one may walk on; a bracket (an upturned stair) may fall. */
+    private static boolean step(BlockState s) {
+        return s.getBlock() instanceof net.minecraft.world.level.block.StairBlock ? s.getValue(net.minecraft.world.level.block.StairBlock.HALF) == net.minecraft.world.level.block.state.properties.Half.BOTTOM : s.getBlock() instanceof net.minecraft.world.level.block.SlabBlock;
     }
 
     /** A rail of wood may become one of iron. */
