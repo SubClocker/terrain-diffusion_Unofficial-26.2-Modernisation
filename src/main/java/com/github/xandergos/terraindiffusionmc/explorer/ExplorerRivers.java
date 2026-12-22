@@ -1589,8 +1589,18 @@ final class ExplorerRivers {
         List<Object> rivers = List.of();
         private final Map<String, double[]> memo = new HashMap<>();
 
-        private Picture(Atlas at) {
+        /** The picture's middle column (blocks); NaN: it shows the whole planet. */
+        private final double midX;
+
+        private Picture(Atlas at, double midX) {
             this.at = at;
+            this.midX = midX;
+        }
+
+        /** Block column x of a named river as the picture's box counts it: on over the planet's seam. */
+        double unwrap(double x) {
+            double per = at.planet && !Double.isNaN(midX) ? WorldPlanet.periodBlocks() : 0;
+            return per > 0 ? x + Math.round((midX - x) / per) * per : x;
         }
 
         /** Whether the rivers at native pixel (i, j) are known. */
@@ -1707,7 +1717,7 @@ final class ExplorerRivers {
     static Picture picture(double[] box, float minW, java.util.function.BooleanSupplier cancelled) {
         Atlas at = atlas();
         if (at == null) return null;
-        Picture p = new Picture(at);
+        Picture p = new Picture(at, box == null ? Double.NaN : (box[1] + box[3]) / 2 * at.scale);
         at.readKept();
         double px = B * (double) HydroNetwork.CELL;
         int half = WorldPlanet.PERIOD_CELLS / B / 2, a0, b0, a1, b1;

@@ -1291,7 +1291,8 @@ final class ExplorerExport {
                     } else job.lakeSource = "the planet grid (the box is too large to read the world's own lakes)";
                 } else if (job.geo.contains("lakes")) job.lakeSource = "the planet grid (about " + Math.round(WorldPlanet.periodMetres() / ExplorerPlanet.GW / 1000) + " km cells)";
             }
-            if (rivers != null && riverNames) ExplorerGeoLabels.collectWorldRivers(pr, rivers, (x, z) -> place(pr, x, z, planet), riverScale, riverMin, cands);
+            final ExplorerRivers.Picture named = rivers;
+            if (named != null && riverNames) ExplorerGeoLabels.collectWorldRivers(pr, named, (x, z) -> place(pr, named.unwrap(x), z, planet), riverScale, riverMin, cands);
             // no sea, no sea names
             if (cut && !job.cutWater) cands.removeIf(c -> "oceans".equals(c.category) || "gulfs".equals(c.category));
             List<ExplorerGeoLabels.Placed> placed = job.names || !job.frontierNames.isEmpty() ? ExplorerGeoLabels.place(cands, W, H, shownPart(job, pr)) : List.of();
@@ -2196,7 +2197,8 @@ final class ExplorerExport {
             List<Object> c = new ArrayList<>();
             for (Object v : pts) {
                 double x = ((Number) ((List<?>) v).get(0)).doubleValue(), z = ((Number) ((List<?>) v).get(1)).doubleValue();
-                c.add(coord(place(p, x, z, planet), x, z, planet));
+                double[] on = planet ? WorldPlanet.canonical(x, z) : null;   // longitude and latitude on a planet, as its other features
+                c.add(on == null ? List.of(x, z) : List.of(Math.round(WorldPlanet.longitudeDeg(on[0]) * 1e5) / 1e5, Math.round(WorldPlanet.latitudeDeg(on[1]) * 1e5) / 1e5));
             }
             Map<String, Object> props = new LinkedHashMap<>();
             props.put("kind", "river");
