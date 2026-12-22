@@ -46,21 +46,27 @@ final class RiverSurface {
                 texels[k * 4] = f.dx * v * metre;
                 texels[k * 4 + 1] = f.dz * v * metre;
                 texels[k * 4 + 3] = 1f;
-                // foam where the water runs near and over its critical speed: riffles from 1.7 m/s, streaks all over in
-                // rapids; only below a drop is it white throughout
+                // the fast water itself is smooth and dark but for some streaks from 1.7 m/s on: what is white in rapids
+                // is the water below each drop
                 float t = Math.max(0, Math.min(1, (v - 1.6f) / 2.6f));
-                white[k] = t * t * (3 - 2 * t) * 0.55f;
+                white[k] = t * t * (3 - 2 * t) * 0.2f;
                 any = true;
             }
         }
         rivers = any;
-        if (any) drops(white);
+        if (any) drops(white, metre);
         for (int k = 0; k < white.length; k++) texels[k * 4 + 2] = white[k];
         if (surf != null) cover(surf, reach);
     }
 
-    /** Below each drop of the water's surface the water is white; the foam drifts off downstream. */
-    private void drops(float[] white) {
+    /**
+     * Below each drop of the water's surface the water is white: air it took along when it fell. That comes up again
+     * while the water runs on, so the faster the water and the higher the drop, the longer the tail of foam; below the
+     * step of a slow brook there is only a small patch.
+     *
+     * @param metre blocks per second of a m/s
+     */
+    private void drops(float[] white, float metre) {
         for (int z = 1; z < N - 1; z++) {
             for (int x = 1; x < N - 1; x++) {
                 int k = z * N + x;
@@ -77,13 +83,14 @@ final class RiverSurface {
                 if (l < 1e-3f) continue;
                 dx /= l;
                 dz /= l;
-                float strong = Math.min(1f, 0.5f + 0.25f * drop), reach = Math.min(14f, 3f * drop + 1.2f * l);
-                for (float s = -1; s <= reach; s += 0.7f) {
+                float u = l / metre, strong = Math.min(1f, 0.25f + 0.2f * drop + 0.3f * u);
+                float tail = Math.min(4f, 0.3f + (0.45f + 0.25f * drop) * Math.min(u, 3f));
+                for (float s = 0; s <= 3.5f * tail + 1; s += 0.7f) {
                     int qx = Math.round(x + dx * s), qz = Math.round(z + dz * s);
                     if (qx < 0 || qz < 0 || qx >= N || qz >= N) break;
                     int q = qz * N + qx;
                     if (level[q] == Integer.MIN_VALUE) break;
-                    white[q] = Math.max(white[q], strong * (s < 1 ? 1f : (float) Math.exp(-(s - 1) / (0.45 * reach))));
+                    white[q] = Math.max(white[q], strong * (float) Math.exp(-Math.max(0, s - 0.5f) / tail));
                 }
             }
         }

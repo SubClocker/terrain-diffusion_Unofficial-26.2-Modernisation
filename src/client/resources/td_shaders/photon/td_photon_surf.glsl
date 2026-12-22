@@ -202,7 +202,9 @@ float td_surf_wet(float layer_dist) {
 // Where waves break on a beach the last of the water is full of sand: how much it hides the ground (0..1).
 float td_surf_turbid() {
     if (!td_surf_on() || td_surf_sand() || td_surf1.w > 0.5) return 0.0;
-    return 0.92 * (1.0 - smoothstep(0.30, 1.35, td_surf0.z)) * smoothstep(0.12, 0.34, td_surf0.y) * smoothstep(0.125, 0.17, td_surf0.w);
+    // (not where the water stands up in a wave: that is drawn from the clear water in front of it)
+    return 0.92 * (1.0 - smoothstep(0.30, 1.35, td_surf0.z)) * smoothstep(0.12, 0.34, td_surf0.y) * smoothstep(0.125, 0.17, td_surf0.w)
+            * smoothstep(0.82, 0.96, abs(normalize(td_surf_normal).y));
 }
 const vec3 TD_SANDY = vec3(0.44, 0.42, 0.30);   // (its colour: the game's sand, wet, with some of the water's green)
 

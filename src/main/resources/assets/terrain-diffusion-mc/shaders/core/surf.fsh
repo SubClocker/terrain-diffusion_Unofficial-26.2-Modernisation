@@ -169,10 +169,12 @@ void main() {
         lit = mix(lit, FogColor.rgb, mix(0.7, 0.35, deep) * shine * mix(1.0 - smoothstep(12.0, 40.0, length(toEye)), 1.0, sand ? 1.0 : steep));
         float alpha = mix(0.30 + 0.35 * shine, water.a, deep);
         // where waves break the last of the water is full of sand
-        float sandy = sand ? 0.0 : 0.95 * (1.0 - smoothstep(0.30, 1.35, thick)) * smoothstep(0.12, 0.34, air) * smoothstep(0.125, 0.17, surf.a);
+        float sandy = sand ? 0.0 : 0.95 * (1.0 - smoothstep(0.30, 1.35, thick)) * smoothstep(0.12, 0.34, air) * smoothstep(0.125, 0.17, surf.a) * smoothstep(0.82, 0.96, n.y);
         lit = mix(lit, light * mix(vec3(0.75, 0.72, 0.61), vec3(0.66, 0.69, 0.61), smoothstep(0.0, 1.2, thick)), sandy);
         alpha = max(alpha, sandy);
         alpha = mix(alpha, 0.92, max(0.6 * air * deep, 0.7 * steep));
+        // (the ground goes down in steps of a block, the water's colour evenly: the deeper, the less of the steps is seen)
+        if (!sand) alpha = max(alpha, 0.94 * smoothstep(0.6, 2.6, thick) * (1.0 - 0.6 * lip));
         alpha *= wet;
         lit = mix(water.rgb * light, lit, own);
         alpha = mix(water.a, alpha, own);
