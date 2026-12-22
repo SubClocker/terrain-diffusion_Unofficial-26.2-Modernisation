@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.client.surf;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
@@ -19,6 +20,7 @@ final class Bathymetry {
 
     private static final class Column {
         final float[] ground = new float[256];
+        final byte[] bed = new byte[256];
         long seen;
     }
 
@@ -77,10 +79,12 @@ final class Bathymetry {
         LevelChunkSection[] sections = chunk.getSections();
         int bottom = level.getMinY(), top = Math.min(waterY + UP, bottom + sections.length * 16 - 1), low = Math.max(waterY - DOWN, bottom);
         float still = waterY + SurfManager.SURFACE;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         boolean changed = fresh;
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
                 float g = -DOWN;
+                byte bed = 0;
                 boolean water = false;
                 for (int yy = top; yy >= low; yy--) {
                     LevelChunkSection s = sections[(yy - bottom) >> 4];
@@ -92,13 +96,15 @@ final class Bathymetry {
                     if (yy == waterY && !b.getFluidState().isEmpty()) water = true;
                     if (b.isAir() || !b.blocksMotion() || b.is(BlockTags.LEAVES)) continue;
                     g = yy + 1 - still;
+                    bed = SurfMesh.bed(b.getMapColor(level, at.set(chunk.getPos().getBlockX(x), yy, chunk.getPos().getBlockZ(z))).col);
                     break;
                 }
                 // a dry hole or a hull below the water's level is not the sea
                 if (!water && g < 0) g = 0.1f;
                 int k = z * 16 + x;
-                if (c.ground[k] != g) {
+                if (c.ground[k] != g || c.bed[k] != bed) {
                     c.ground[k] = g;
+                    c.bed[k] = bed;
                     changed = true;
                 }
             }
@@ -106,8 +112,8 @@ final class Bathymetry {
         if (changed) version++;
     }
 
-    /** The window of {@link SurfField#N} blocks from (ox, oz); NaN where nothing is loaded. */
-    float[] window(int ox, int oz) {
+    /** The window of {@link SurfField#N} blocks from (ox, oz); NaN where nothing is loaded. bed: gets the ground's colours. */
+    float[] window(int ox, int oz, byte[] bed) {
         int n = SurfField.N;
         float[] out = new float[n * n];
         for (int bz = oz >> 4; bz <= oz + n - 1 >> 4; bz++) {
@@ -116,6 +122,7 @@ final class Bathymetry {
                 for (int z = Math.max(oz, bz << 4); z < Math.min(oz + n, (bz << 4) + 16); z++) {
                     for (int x = Math.max(ox, bx << 4); x < Math.min(ox + n, (bx << 4) + 16); x++) {
                         out[(z - oz) * n + x - ox] = c == null ? Float.NaN : c.ground[(z & 15) * 16 + (x & 15)];
+                        if (c != null) bed[(z - oz) * n + x - ox] = c.bed[(z & 15) * 16 + (x & 15)];
                     }
                 }
             }
