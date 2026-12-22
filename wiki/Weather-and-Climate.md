@@ -644,6 +644,59 @@ Until preview 35 the weather took the terrain model's error off on planets too, 
 
 The planets' far north and south are more continental than Earth's, and their wet temperate coasts milder: that is the planet map's climate, not the weather's.
 
+### The year of a planet, fitted on Earth
+
+The planet map (`PlanetMap`) gives every place a yearly mean at sea level and a yearly swing. Until December 2026 both came from the formula the terrain model is told. Run on **Earth's real coastlines** and held against ERA5 (1990-2019), that formula made two mistakes poleward of about 55°:
+
+- **The cold of the land was taken off twice**, once in the table by latitude and once more through the continentality. Low ground at 55-70° came out 3 to 5.5 °C too cold over the year.
+- **A shore got the swing of the land upwind of it**, and a sea that freezes counted as land all year. Shores at 62-70° had a half-range (from the yearly mean to the warmest month) of 24 °C where Earth has 16, the sea 18 instead of 8.
+
+In summer the two partly hid each other; a coast at 66° still had a warmest month of about 18 °C, where Earth has 10 to 12.
+
+`PlanetMap.seasons` now makes the planet's own year:
+
+| | From | Eased in |
+|---|---|---|
+| **Mean** | a table by latitude, and the land over about 2000 km to the west and to the east: mild with open sea west and land east (Norway, southern Alaska), cold the other way round (Labrador, the Sea of Okhotsk) | 40-50° |
+| **Swing** | a continentality that is half the land upwind (reach 1500 km, west winds up to 68-78°) and half the land close by in every direction (a bell of 250 km); a sea that freezes counts 0.35: 0.7 while it is frozen, nothing while it melts | 30-42° |
+
+One number for the swing is enough: at all 16 places below the warm and the cold half of the real year are equal within about 1 °C. Ice lowers the yearly mean; it does not make the year lopsided. The side of a polar continent keeps its own cold poleward of 66-74°.
+
+**The sea round a polar continent** has its own row by latitude: 1.5 °C colder than the other side's at 40°, 4 °C at 60°, 5 °C from 70°. The current runs round the continent there and lets no warm water through. The row fades out where most of the ground within 250 km is land. Yearly mean of Earth's sea at 60-64° S: ERA5 −2.4 °C, the old formula −3.0, now −2.5. The row was fitted on Earth south of 38° S, on the only polar continent there is, so it has **no independent check**.
+
+Warmest / coldest month at sea level (°C), Earth's coastlines, a cell of about 30 km at each place:
+
+| Place | ERA5 | Before | Now |
+|---|---|---|---|
+| Okhotsk | 15 / −23 | 20 / −31 | 14 / −20 |
+| Magadan | 15 / −22 | 19 / −24 | 13 / −17 |
+| Anadyr | 8 / −20 | 17 / −27 | 13 / −24 |
+| Churchill | 10 / −23 | 19 / −23 | 14 / −18 |
+| Nain | 12 / −17 | 19 / −18 | 12 / −14 |
+| Iqaluit | 8 / −24 | 13 / −19 | 11 / −20 |
+| Bergen | 15 / 2 | 11 / −4 | 13 / 2 |
+| Bodø | 13 / −4 | 25 / −32 | 10 / −12 |
+| Sitka | 16 / 1 | 11 / −1 | 15 / 1 |
+| Nome | 12 / −16 | 23 / −25 | 13 / −15 |
+| Yakutsk | 22 / −36 | 21 / −36 | 19 / −24 |
+| Reykjavík | 11 / −1 | 13 / −17 | 8 / −9 |
+| Tromsø | 13 / −7 | 19 / −32 | 7 / −18 |
+| Petropavlovsk | 16 / −9 | 15 / −8 | 10 / −6 |
+| Halifax | 19 / −4 | 22 / −6 | 17 / 0 |
+| Vladivostok | 20 / −8 | 30 / −7 | 23 / 0 |
+
+Typical error over the 16 places: warmest month 6.9 → 3.2 °C, coldest 11.2 → 6.0 °C. They were part of the fit. Fitted on one side of the Earth and tested on the other, the swing is off by 2.7-2.9 °C (before 5.3-6.2). The mean carries over less well: from America to Eurasia 6.7 → 4.8 °C, from Eurasia to America no gain (3.9 → 4.0).
+
+**What the terrain keeps.** The terrain model is told the old climate, and whatever carves the ground (glaciers, erosion, rivers, coasts, dunes, the ground's fine detail) reads it too, so the relief does not move (`PlanetMap.reliefCorrection`). Everything that lives on the ground reads the new one: biomes, plants, sea ice, weather, farming, villages, the explorer. Rain is unchanged, as the terrain model needs it.
+
+**Known gaps.**
+
+- **Northern Norway and Iceland** stay 3-6 °C too cold in summer and 8-11 °C in winter. The Atlantic's overturning warms them, and no rule about the shape of the land knows that. An idea for later: a deep ocean that reaches from the tropics to a sea at the ice edge, on the east side of its basin.
+- **Eastern Siberia** is 4-5 °C short in its swing. Cold air pools in its basins under the winter high.
+- **Land on a polar continent's side at 40-60°** (Patagonia) stays about 3 °C off in its yearly mean, as before; only its swing is better.
+- **Sea at 62-70°** still swings by about 13 °C where Earth has 8.
+- A simple wind-driven ocean (Stommel's) was tried for the currents and matched Earth's sea temperatures worse than the rule it was to replace.
+
 ## Temperature where you stand
 
 The temperature on the weather display and in `/td-weather` is worked out by `WeatherService.local` at your **eye position**:
