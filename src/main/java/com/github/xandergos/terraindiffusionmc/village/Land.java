@@ -346,7 +346,7 @@ final class Land {
         };
         // herds need wide ground; who lives from the sea keeps a few sheep and a hayfield, and what does not grow is not mown
         land *= switch (p.settlement.livelihood()) {
-            case FARMING -> 1;
+            case FARMING, HARBOUR -> 1;
             case HERDING -> 1.3 * Math.max(0.4, p.growth.hay());
             case FISHING -> 0.3 * p.growth.hay();
         };

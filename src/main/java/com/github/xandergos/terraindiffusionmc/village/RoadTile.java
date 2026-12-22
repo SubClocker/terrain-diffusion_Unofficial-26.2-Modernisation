@@ -155,8 +155,10 @@ final class RoadTile {
                     if (o != k && g != null && g.isDone()) CACHE.remove(o);
                 }
                 RoadTile r = EMPTY;
+                int before = RoadNetwork.misses();
                 try {
                     r = build(tx, tz);
+                    if (RoadNetwork.misses() != before) CACHE.remove(k, mine);   // the list could not be read
                 } catch (RuntimeException e) {
                     org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {

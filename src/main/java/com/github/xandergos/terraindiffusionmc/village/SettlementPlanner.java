@@ -70,12 +70,14 @@ public final class SettlementPlanner {
                         if (k != s.id() && CACHE.get(k) != null && CACHE.get(k).isDone()) CACHE.remove(k);
                     }
                 }
+                int before = RoadNetwork.misses();
                 try {
                     mine.complete(new Run(s).run(now == null ? 0 : now.applyAsInt(s)));
                 } catch (Throwable t) {
                     LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
                     mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
                 }
+                if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
             }
         }
         return f.join();
@@ -152,7 +154,7 @@ public final class SettlementPlanner {
             p.radius = (int) Math.round(p.coreRadius * Math.sqrt(5.0));
             Tradition tr = pal.tradition();
             wealth = Math.max(0, Math.min(1, 0.15 + n / 45.0 + 0.35 * (rand() - 0.4)));
-            closed = (tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.DESERT) && s.livelihood() == Livelihood.FARMING;
+            closed = (tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.DESERT) && (s.livelihood() == Livelihood.FARMING || s.livelihood() == Livelihood.HARBOUR);
             paved = switch (tr) {
                 case COAST, INLAND -> n >= 7 || rand() < 0.4;
                 case STEPPE, SAVANNA, TROPICS, BOREAL, NORTH_COAST -> n >= 24 && rand() < 0.4;

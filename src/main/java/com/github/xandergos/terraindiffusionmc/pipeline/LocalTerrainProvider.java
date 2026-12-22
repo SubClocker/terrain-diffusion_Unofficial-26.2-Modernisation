@@ -270,6 +270,40 @@ public final class LocalTerrainProvider {
     }
 
     /**
+     * Drainage of n x n coarse cells ({@link com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork#survey}): needs
+     * the coarse step of the terrain models only. In a world without rivers the discharge is 0 and no cell is a river.
+     */
+    public static float[][] getHydroSurvey(int ci0, int cj0, int n) throws Exception {
+        return submitToInferenceThread(() -> {
+            float[][] s = getInstance().pipeline.hydro().survey(ci0, cj0, n);
+            if (!com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled())
+                for (int k = 0; k < n * n; k++) {
+                    s[3][k] = 0f;
+                    s[5][k] = (int) s[5][k] & com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.SEA;
+                }
+            return s;
+        });
+    }
+
+    /**
+     * The world's settings that decide where land, climate and rivers are, as one number that is the same whenever this
+     * world is opened (unlike {@link #cacheStamp}, which counts changes within a session).
+     */
+    public static long landStamp() {
+        long o = (((com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? 1 : 0) * 64L
+                + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 64
+                + ContinentSize.current().ordinal()) * 4
+                + (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on() ? 2 : 0)
+                + (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() ? 1 : 0);
+        return (instanceSeed * 31L + WorldScaleManager.getCurrentScale()) * 1_000_003L + o;
+    }
+
+    /** Whether the calling thread is the one that runs the terrain models: it must never wait for what it makes itself. */
+    public static boolean onInferenceThread() {
+        return Thread.currentThread().getName().equals("terrain-diffusion-inference");
+    }
+
+    /**
      * The climate of a window of native pixels without the local elevation term ({@link WorldPipeline#getClimateBase}):
      * (5, H, W) flat, sea-level temperature, temperature SD, precipitation, precipitation CV and lapse rate. For the
      * explorer; runs on the inference thread and only reads.

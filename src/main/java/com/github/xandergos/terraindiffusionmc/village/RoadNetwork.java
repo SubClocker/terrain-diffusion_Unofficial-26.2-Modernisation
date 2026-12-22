@@ -14,14 +14,22 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p><b>Graph.</b> A relative-neighbourhood graph: settlements a and b are linked when they are at most
  * {@link #maxLen()} apart and no third settlement is closer to both of them than they are to each other. This joins
  * each place to its natural neighbours without long parallel roads. Large settlements ({@value #BIG}+ buildings) are
- * also joined by a second relative-neighbourhood graph over the large ones only, reaching {@link #maxTrunk()}. Links
+ * also joined by a second relative-neighbourhood graph over the large ones only, and their roads are main roads. Links
  * between two small hamlets are sometimes left out (some remote hamlets stay unlinked), and lines over open sea (judged on
  * the coarse climate elevation) are dropped. Fishing places on cold coasts have no roads: they are reached by sea, as the
  * towns of Greenland are.
  *
  * <p><b>Rank.</b> How a road is built follows from its traffic: between any two places as many people travel as the product
  * of their sizes over the square of the way between them (the gravity model of trips), each along the shortest way through
- * the network; the rank of a road comes from the sum over all pairs whose way leads over it ({@link #traffic}).
+ * the network; the rank of a road comes from the sum over all pairs near it whose way leads over it ({@link #traffic}).
+ *
+ * <p><b>Reach.</b> The settlement list is made region by region, and a road in new country has to wait for the regions it
+ * reads. So every question here has a short reach that depends on the road alone: {@link #maxLen()} for who is joined to
+ * whom, {@value #ROUND} mean distances round the middle of a road for its rank.
+ *
+ * <p><b>Known and not known.</b> The main thread and the render thread never wait for the list ({@link
+ * SettlementIndex#missed}). What they are told here may leave roads out; {@link #missed} says so, and nothing of it is
+ * remembered, so a road is the same whoever asked first.
  *
  * <p><b>Line.</b> A link leaves each settlement at a {@link Joint} on the edge of the ground the settlement plans; between
  * the two joints the road follows a gently meandering polyline (midpoint displacement, hashed), led round other
@@ -42,7 +50,7 @@ public final class RoadNetwork {
     public static final int HIGHWAY = 0, TRUNK = 1, ROAD = 2, PATH = 3;
     /** Blocks beyond a settlement's nominal core where its own plan ends and the road network begins. */
     public static final int JOINT = 48;
-    /** Settlements of this many buildings or more are joined by trunk roads. */
+    /** Settlements of this many buildings or more are joined by main roads. */
     public static final int BIG = 20;
 
     /** A road between settlements a (lower id) and b, in a's canonical frame. */
@@ -126,11 +134,42 @@ public final class RoadNetwork {
     }
 
     private static final ConcurrentHashMap<Long, List<Nb>> NBS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Optional<Link>> LINKS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Answer> LINKS = new ConcurrentHashMap<>();
+    /** What is known of the road between two neighbours: nothing yet, or the road (null: there is none, the sea lies between). */
+    public record Answer(boolean known, Link link) {
+    }
+
+    private static final Answer NOT_YET = new Answer(false, null);
+    /** How often a thread was told less than there is, and how often it had been when it last asked {@link #missed}. */
+    private static final ThreadLocal<int[]> MISSES = ThreadLocal.withInitial(() -> new int[2]);
+
+    /**
+     * How often this thread has been told less than there is, by the list or here. What was worked out while the number
+     * went up is not to be kept.
+     */
+    static int misses() {
+        int[] m = MISSES.get();
+        if (SettlementIndex.missed()) m[0]++;
+        return m[0];
+    }
+
+    /**
+     * Whether something was left out of what this thread was told since the last call, by the settlement list or by the
+     * roads, because it may not wait: to be asked in place of {@link SettlementIndex#missed} by who asks for roads.
+     */
+    public static boolean missed() {
+        int n = misses();
+        int[] m = MISSES.get();
+        boolean r = n != m[1];
+        m[1] = n;
+        return r;
+    }
+
     /** The bare lines, before anybody has asked how much they are used. */
     private static final ConcurrentHashMap<Long, Optional<Line>> LINES = new ConcurrentHashMap<>();
 
-    private record Line(long key, SettlementIndex.Settlement a, SettlementIndex.Settlement b, int bShift, double[] xs, double[] zs, double length, float tAnn, float hi) {
+    private record Line(long key, SettlementIndex.Settlement a, SettlementIndex.Settlement b, int bShift, double[] xs, double[] zs, double length, float tAnn, float hi,
+                        double minX, double minZ, double maxX, double maxZ) {
     }
 
     /** Links with one end or both led to where the places stand; the key holds which. */
@@ -150,14 +189,9 @@ public final class RoadNetwork {
         STANDING.clear();
     }
 
-    /** Longest ordinary link (blocks). */
+    /** Longest link (blocks). */
     public static double maxLen() {
         return 6.0 * SettlementIndex.goodSpacing();
-    }
-
-    /** Longest trunk link (blocks). */
-    public static double maxTrunk() {
-        return 10.0 * SettlementIndex.goodSpacing();
     }
 
     // ------------------------------------------------------------------ graph
@@ -167,56 +201,65 @@ public final class RoadNetwork {
         if (s.livelihood() == Livelihood.FISHING) return List.of();
         List<Nb> c = NBS.get(s.id());
         if (c != null) return c;
+        int before = misses();
         c = computeNeighbours(s);
+        if (misses() != before) return c;   // not all of them are known to this thread
         if (NBS.size() > 20_000) NBS.clear();
         NBS.put(s.id(), c);
         return c;
     }
 
     private static List<Nb> computeNeighbours(SettlementIndex.Settlement s) {
-        int M = (int) Math.ceil(maxTrunk()) + 1;
+        int M = (int) Math.ceil(maxLen()) + 1;
         List<SettlementIndex.Placed> all = SettlementIndex.inland(s.x() - M, s.z() - M, s.x() + M + 1, s.z() + M + 1);
         List<Nb> out = new ArrayList<>();
-        double ml = maxLen(), mt = maxTrunk();
-        for (SettlementIndex.Placed pb : all) {
-            SettlementIndex.Settlement b = pb.s();
-            if (b.id() == s.id() && pb.shiftX() == 0) continue;
-            double bx = pb.x(), bz = b.z();
-            double d = Math.hypot(bx - s.x(), bz - s.z());
-            boolean base = d <= ml, trunk = d <= mt && s.buildings() >= BIG && b.buildings() >= BIG;
-            if (!base && !trunk) continue;
-            boolean baseOk = base, trunkOk = trunk;
-            for (SettlementIndex.Placed pc : all) {
-                if (!baseOk && !trunkOk) break;
-                SettlementIndex.Settlement c = pc.s();
-                if (c.id() == b.id() && pc.shiftX() == pb.shiftX() || c.id() == s.id() && pc.shiftX() == 0) continue;
-                double cx = pc.x(), cz = c.z();
-                double m = Math.max(Math.hypot(cx - s.x(), cz - s.z()), Math.hypot(cx - bx, cz - bz));
-                if (m < d) {
-                    baseOk = false;
-                    if (c.buildings() >= BIG) trunkOk = false;
-                }
-            }
-            if (!baseOk && !trunkOk) continue;
-            // remote hamlets: some pairs of hamlets stay unlinked
-            long lo = Math.min(s.id(), b.id()), hi = Math.max(s.id(), b.id());
-            if (!trunkOk && Math.max(s.buildings(), b.buildings()) <= 6
-                    && SettlementIndex.unit(SettlementIndex.mix(lo, hi, 0x40AD)) < 0.35) continue;
-            out.add(new Nb(b, pb.shiftX(), trunkOk || s.buildings() >= BIG && b.buildings() >= BIG));
+        int me = index(all, s, 0);
+        if (me < 0) return out;
+        for (int k = 0; k < all.size(); k++) {
+            SettlementIndex.Placed b = all.get(k);
+            if (k != me && joined(all, me, k)) out.add(new Nb(b.s(), b.shiftX(), s.buildings() >= BIG && b.s().buildings() >= BIG));
         }
         return out;
     }
 
-    /** The link between s and its neighbour nb (null when the line would cross the sea). */
-    public static Link link(SettlementIndex.Settlement s, Nb nb) {
+    private static int index(List<SettlementIndex.Placed> all, SettlementIndex.Settlement s, int shift) {
+        for (int k = 0; k < all.size(); k++) if (all.get(k).s().id() == s.id() && all.get(k).shiftX() == shift) return k;
+        return -1;
+    }
+
+    /** Whether two of these places are neighbours, as any two places or as two large ones among the large ones. */
+    private static boolean joined(List<SettlementIndex.Placed> all, int i, int j) {
+        SettlementIndex.Placed a = all.get(i), b = all.get(j);
+        double ax = a.x(), az = a.s().z(), bx = b.x(), bz = b.s().z(), d = square(ax - bx, az - bz);
+        boolean any = d <= square(maxLen(), 0), large = any && a.s().buildings() >= BIG && b.s().buildings() >= BIG;
+        for (int k = 0; k < all.size() && (any || large); k++) {
+            if (k == i || k == j) continue;
+            SettlementIndex.Placed c = all.get(k);
+            if (square(c.x() - ax, c.s().z() - az) >= d || square(c.x() - bx, c.s().z() - bz) >= d) continue;
+            any = false;
+            if (c.s().buildings() >= BIG) large = false;
+        }
+        if (large) return true;
+        // remote hamlets: some pairs of hamlets stay unlinked
+        long lo = Math.min(a.s().id(), b.s().id()), hi = Math.max(a.s().id(), b.s().id());
+        return any && (Math.max(a.s().buildings(), b.s().buildings()) > 6 || SettlementIndex.unit(SettlementIndex.mix(lo, hi, 0x40AD)) >= 0.35);
+    }
+
+    private static double square(double x, double z) {
+        return x * x + z * z;
+    }
+
+    /** The road between s and its neighbour nb, as far as this thread can know it. */
+    public static Answer link(SettlementIndex.Settlement s, Nb nb) {
         long key = key(s, nb.s());
-        Optional<Link> c = LINKS.get(key);
-        if (c != null) return c.orElse(null);
+        Answer c = LINKS.get(key);
+        if (c != null) return c;
+        int before = misses();
         Line q = line(s, nb);
         Link l = null;
         if (q != null) {
             double f = traffic(q);
-            int nMin = Math.min(q.a.buildings(), q.b.buildings()), cls = f >= FLOW[0] && nMin >= 12 ? HIGHWAY : f >= FLOW[1] && nMin >= 6 ? TRUNK : f >= FLOW[2] || nb.trunk() ? ROAD : PATH;
+            int nMin = Math.min(q.a.buildings(), q.b.buildings()), cls = f >= FLOW[0] && nMin >= 12 ? HIGHWAY : f >= FLOW[1] && nMin >= 6 || nb.trunk() ? TRUNK : f >= FLOW[2] ? ROAD : PATH;
             int width = switch (cls) {
                 case HIGHWAY -> 8;
                 case TRUNK -> 5;
@@ -225,21 +268,26 @@ public final class RoadNetwork {
             };
             l = new Link(key, q.a, q.b, q.bShift, cls, width, f, q.xs, q.zs, q.tAnn, q.hi);
         }
+        if (misses() != before) return NOT_YET;
+        c = new Answer(true, l);
         if (LINKS.size() > 20_000) LINKS.clear();
-        LINKS.put(key, Optional.ofNullable(l));
-        return l;
+        LINKS.put(key, c);
+        return c;
     }
 
     private static long key(SettlementIndex.Settlement s, SettlementIndex.Settlement q) {
         return SettlementIndex.mix(Math.min(s.id(), q.id()), Math.max(s.id(), q.id()), 0x70AD);
     }
 
+    /** The line between s and its neighbour nb; null when it would cross the sea, or when it cannot be known yet ({@link #misses}). */
     private static Line line(SettlementIndex.Settlement s, Nb nb) {
         long key = key(s, nb.s());
         Optional<Line> c = LINES.get(key);
         if (c != null) return c.orElse(null);
+        int before = misses();
         boolean low = s.id() < nb.s().id();
         Line l = low ? makeLine(key, s, nb.s(), nb.shift()) : makeLine(key, nb.s(), s, -nb.shift());
+        if (misses() != before) return null;
         if (LINES.size() > 20_000) LINES.clear();
         LINES.put(key, Optional.ofNullable(l));
         return l;
@@ -248,53 +296,60 @@ public final class RoadNetwork {
     // ------------------------------------------------------------------ traffic
 
     /** Traffic from which a road is a highway, a main road, a country road. */
-    static final double[] FLOW = {900, 300, 60};
+    static final double[] FLOW = {800, 400, 100};
+
+    /** Mean distances of places in good land round the middle of a road within which its traffic is counted. */
+    static final double ROUND = 5;
 
     /**
-     * The people on a road: over all pairs of places whose shortest way through the network leads over it, the product of
-     * their sizes over the square of that way, measured in the mean distance of places in good land. Journeys longer than
-     * eight times that distance do not count: few make them. It depends on nothing but the road, so whoever asks gets the
-     * same.
+     * The people on a road: over the pairs of places near it whose shortest way leads over it, the product of their sizes
+     * over the square of that way, measured in the mean distance of places in good land. Counted are the places within
+     * {@value #ROUND} times that distance round the middle of the road, joined as if there were no others, and journeys up
+     * to eight times that distance: few go farther. So it reads a small part of the list, the same whoever asks.
      */
     private static double traffic(Line q) {
-        double unit = SettlementIndex.goodSpacing(), most = Math.max(8 * unit - q.length, 3 * unit);
-        java.util.Map<Long, double[]> a = ways(q.a, q.b, most), b = ways(q.b, q.a, most);
-        double sum = 0;
-        for (var i : a.entrySet()) {
-            double da = i.getValue()[0];
-            double[] other = b.get(i.getKey());
-            if (other != null && other[0] <= da + q.length) continue;   // nearer to b without this road
-            for (var j : b.entrySet()) {
-                double db = j.getValue()[0];
-                double[] back = a.get(j.getKey());
-                if (da + db > most || back != null && back[0] <= db + q.length) continue;
-                double w = (da + q.length + db) / unit;
-                sum += i.getValue()[1] * j.getValue()[1] / (w * w);
+        double unit = SettlementIndex.goodSpacing(), R = ROUND * unit, mx = (q.a.x() + q.b.x() + q.bShift) / 2.0, mz = (q.a.z() + q.b.z()) / 2.0;
+        List<SettlementIndex.Placed> p = SettlementIndex.inland((int) Math.floor(mx - R), (int) Math.floor(mz - R), (int) Math.ceil(mx + R) + 1, (int) Math.ceil(mz + R) + 1);
+        p.removeIf(o -> square(o.x() - mx, o.s().z() - mz) > R * R);
+        int n = p.size(), a = index(p, q.a, 0), b = index(p, q.b, q.bShift);
+        if (a < 0 || b < 0) return 0;
+        double[][] way = new double[n][];
+        for (int i = 0; i < n; i++) {
+            way[i] = new double[n];
+            java.util.Arrays.fill(way[i], Double.POSITIVE_INFINITY);
+        }
+        for (int i = 0; i < n; i++)
+            for (int j = i + 1; j < n; j++) {
+                if (i == Math.min(a, b) && j == Math.max(a, b) || !joined(p, i, j)) continue;
+                Line l = line(p.get(i).s(), new Nb(p.get(j).s(), p.get(j).shiftX() - p.get(i).shiftX(), false));
+                if (l != null) way[i][j] = way[j][i] = l.length;
+            }
+        double most = Math.max(8 * unit - q.length, 3 * unit), sum = 0;
+        double[] da = ways(way, a), db = ways(way, b);
+        for (int i = 0; i < n; i++) {
+            if (db[i] <= da[i] + q.length) continue;   // nearer to b without this road
+            for (int j = 0; j < n; j++) {
+                if (da[j] <= db[j] + q.length || da[i] + db[j] > most) continue;
+                sum += p.get(i).s().buildings() * (double) p.get(j).s().buildings() / square((da[i] + q.length + db[j]) / unit, 0);
             }
         }
         return sum;
     }
 
-    /** All places within {@code most} of {@code s} along the roads, but not over the one to {@code not}: {way, size}. */
-    private static java.util.Map<Long, double[]> ways(SettlementIndex.Settlement s, SettlementIndex.Settlement not, double most) {
-        java.util.Map<Long, double[]> done = new java.util.TreeMap<>();
-        java.util.PriorityQueue<Object[]> open = new java.util.PriorityQueue<>((x, y) -> {
-            int c = Double.compare((double) x[0], (double) y[0]);
-            return c != 0 ? c : Long.compare(((SettlementIndex.Settlement) x[1]).id(), ((SettlementIndex.Settlement) y[1]).id());
-        });
-        open.add(new Object[]{0.0, s});
-        while (!open.isEmpty()) {
-            Object[] q = open.poll();
-            double d = (double) q[0];
-            SettlementIndex.Settlement u = (SettlementIndex.Settlement) q[1];
-            if (done.putIfAbsent(u.id(), new double[]{d, u.buildings()}) != null) continue;
-            for (Nb n : neighbours(u)) {
-                if (done.containsKey(n.s().id()) || u.id() == s.id() && n.s().id() == not.id() || u.id() == not.id() && n.s().id() == s.id()) continue;
-                Line l = line(u, n);
-                if (l != null && d + l.length <= most) open.add(new Object[]{d + l.length, n.s()});
-            }
+    /** The shortest ways from one place to all others (Dijkstra). */
+    private static double[] ways(double[][] way, int from) {
+        int n = way.length;
+        double[] d = new double[n];
+        boolean[] done = new boolean[n];
+        java.util.Arrays.fill(d, Double.POSITIVE_INFINITY);
+        d[from] = 0;
+        while (true) {
+            int u = -1;
+            for (int i = 0; i < n; i++) if (!done[i] && d[i] < Double.POSITIVE_INFINITY && (u < 0 || d[i] < d[u])) u = i;
+            if (u < 0) return d;
+            done[u] = true;
+            for (int i = 0; i < n; i++) if (d[u] + way[u][i] < d[i]) d[i] = d[u] + way[u][i];
         }
-        return done;
     }
 
     private static Line makeLine(long key, SettlementIndex.Settlement a, SettlementIndex.Settlement b, int bShift) {
@@ -338,7 +393,10 @@ public final class RoadNetwork {
             for (int k = 0; k < n; k++) {
                 double t = (double) k / n;
                 float[] c = SiteClimate.at(xs[i] + t * (xs[i + 1] - xs[i]) + 0.5, zs[i] + t * (zs[i + 1] - zs[i]) + 0.5, cb);
-                if (c == null) continue;
+                if (c == null) {   // the land is not known yet
+                    MISSES.get()[0]++;
+                    return null;
+                }
                 // below sea level on the (smooth) coarse field away from the ends: the line would cross the sea;
                 // near the ends the coarse field dips at coasts, so only clearly marine cells count there
                 double arc = run + t * sl;
@@ -350,7 +408,14 @@ public final class RoadNetwork {
             }
             run += sl;
         }
-        return new Line(key, a, b, bShift, xs, zs, total + ra + rb, nc > 0 ? tSum / nc : 10f, nc > 0 ? hSum / nc : 1f);
+        double x0 = xs[0], z0 = zs[0], x1 = x0, z1 = z0;
+        for (int i = 1; i < xs.length; i++) {
+            x0 = Math.min(x0, xs[i]);
+            z0 = Math.min(z0, zs[i]);
+            x1 = Math.max(x1, xs[i]);
+            z1 = Math.max(z1, zs[i]);
+        }
+        return new Line(key, a, b, bShift, xs, zs, total + ra + rb, tSum / nc, hSum / nc, x0, z0, x1, z1);
     }
 
     /** Gives a line its bends: the middle of every piece moves aside, four times over. */
@@ -410,7 +475,7 @@ public final class RoadNetwork {
     private static int turn(Link l, boolean atA) {
         int n = l.xs.length;
         double x = atA ? l.a.x() : l.bx(), z = atA ? l.a.z() : l.b.z();
-        double r = SettlementIndex.coreRadius((atA ? l.a : l.b).buildings()) + JOINT + 1.42 * SettlementIndex.reach() + 40;
+        double r = SettlementIndex.coreRadius((atA ? l.a : l.b).buildings()) + JOINT + 1.42 * SettlementIndex.reach(atA ? l.a : l.b) + 40;
         for (int k = 1; k < n / 2; k++) {
             int i = atA ? k : n - 1 - k;
             if (Math.hypot(l.xs[i] - x, l.zs[i] - z) > r) return i;
@@ -421,7 +486,7 @@ public final class RoadNetwork {
     /** The land {x0, z0, x1, z1} on which that stretch may run, wherever the place stands. */
     private static double[] last(Link l, boolean atA) {
         double x = atA ? l.a.x() : l.bx(), z = atA ? l.a.z() : l.b.z();
-        double r = SettlementIndex.coreRadius((atA ? l.a : l.b).buildings()) + JOINT + SettlementIndex.reach();
+        double r = SettlementIndex.coreRadius((atA ? l.a : l.b).buildings()) + JOINT + SettlementIndex.reach(atA ? l.a : l.b);
         double[] q = {x - r, z - r, x + r, z + r};
         int n = l.xs.length, k = turn(l, atA);
         for (int i = atA ? 0 : k; i <= (atA ? k : n - 1); i++) {
@@ -447,7 +512,9 @@ public final class RoadNetwork {
         long key = SettlementIndex.mix(l.key, atA ? 1 : 0, atB ? 1 : 0);
         Link c = STANDING.get(key);
         if (c != null) return c;
+        int before = misses();
         SettlementIndex.Placed a = atA ? SettlementIndex.onGround(new SettlementIndex.Placed(l.a, 0)) : null, b = atB ? SettlementIndex.onGround(new SettlementIndex.Placed(l.b, l.bShift)) : null;
+        if (misses() != before) return l;   // as listed, until it is decided
         c = led(l, atA, a, atB, b);
         if (STANDING.size() > 20_000) STANDING.clear();
         STANDING.put(key, c);
@@ -565,7 +632,7 @@ public final class RoadNetwork {
     /** The links that may come within {@code pad} of the block rectangle [x0, x1) x [z0, z1), as they run on the ground there. */
     static List<PlacedLink> onGround(int x0, int z0, int x1, int z1, int pad) {
         List<PlacedLink> out = new ArrayList<>();
-        for (PlacedLink pl : linksIn(x0, z0, x1, z1, pad + SettlementIndex.reach() + SettlementIndex.coreRadius(SettlementIndex.MAX_BUILDINGS) + JOINT + 60)) {
+        for (PlacedLink pl : linksIn(x0, z0, x1, z1, pad + SettlementIndex.maxReach() + SettlementIndex.coreRadius(SettlementIndex.MAX_BUILDINGS) + JOINT + 60)) {
             boolean[] at = new boolean[2];
             for (int e = 0; e < 2; e++) {
                 double[] q = last(pl.l, e == 0);
@@ -578,42 +645,45 @@ public final class RoadNetwork {
         return out;
     }
 
-    /** Links whose outer leg passes within the block rectangle [x0, x1) x [z0, z1) (plus {@code pad}), in that frame. */
+    /**
+     * Links whose outer leg passes within the block rectangle [x0, x1) x [z0, z1) (plus {@code pad}), in that frame. On the
+     * main and the render thread only those known so far, see {@link #missed}.
+     */
     public static List<PlacedLink> linksIn(int x0, int z0, int x1, int z1, int pad) {
         List<PlacedLink> out = new ArrayList<>();
         if (!enabled()) return out;
-        int M = (int) Math.ceil(maxTrunk() * 1.5) + 200;
-        List<SettlementIndex.Placed> all = SettlementIndex.inland(x0 - M, z0 - M, x1 + M, z1 + M);
+        // a line keeps within a quarter of its length of the straight one, so one of its ends lies this near
+        int M = (int) Math.ceil(maxLen() * 0.56) + 250 + pad;
         java.util.HashSet<Long> seen = new java.util.HashSet<>();
-        for (SettlementIndex.Placed pa : all) {
-            for (Nb nb : neighbours(pa.s())) {
-                if (nb.s().id() < pa.s().id()) continue;   // each link once, from its lower-id end
-                Link l = link(pa.s(), nb);
-                if (l == null) continue;
-                int sh = pa.shiftX();
-                if (l.maxX + sh < x0 - pad || l.minX + sh >= x1 + pad || l.maxZ < z0 - pad || l.minZ >= z1 + pad) continue;
-                if (!seen.add(l.key * 31 + sh)) continue;
-                out.add(new PlacedLink(l, sh));
+        for (SettlementIndex.Placed p : SettlementIndex.inland(x0 - M, z0 - M, x1 + M, z1 + M)) {
+            for (Nb nb : neighbours(p.s())) {
+                Line q = line(p.s(), nb);
+                if (q == null) continue;
+                int sh = p.shiftX() - (p.s().id() == q.a.id() ? 0 : q.bShift);
+                if (q.maxX + sh < x0 - pad || q.minX + sh >= x1 + pad || q.maxZ < z0 - pad || q.minZ >= z1 + pad || !seen.add(q.key * 31 + sh)) continue;
+                Link l = link(p.s(), nb).link;
+                if (l != null) out.add(new PlacedLink(l, sh));
             }
         }
         return out;
     }
 
     /**
-     * The links of a settlement where it stands, each with the shift that puts it in s's own frame and led to s. None for a
-     * place that no road goes to.
+     * The links of a settlement, each with the shift that puts it in s's own frame and led to where s stands, if that is
+     * decided already. None for a
+     * place that no road goes to; on the main and the render thread only those known so far, see {@link #missed}.
      */
     public static List<PlacedLink> linksOf(SettlementIndex.Settlement s) {
         List<PlacedLink> out = new ArrayList<>();
         if (!enabled() || s.livelihood() == Livelihood.FISHING) return out;
-        int M = SettlementIndex.reach() + 1;
+        int M = SettlementIndex.maxReach() + 1;
         for (SettlementIndex.Placed p : SettlementIndex.inland(s.x() - M, s.z() - M, s.x() + M + 1, s.z() + M + 1)) {
             if (p.s().id() != s.id() || p.shiftX() != 0) continue;
             for (Nb nb : neighbours(p.s())) {
-                Link l = link(p.s(), nb);
+                Link l = link(p.s(), nb).link;
                 if (l == null) continue;
-                boolean a = s.id() == l.a.id();
-                out.add(new PlacedLink(standing(l, a, !a), a ? 0 : -l.bShift));
+                boolean a = s.id() == l.a.id(), stands = SettlementIndex.peek(p).decided();
+                out.add(new PlacedLink(standing(l, a && stands, !a && stands), a ? 0 : -l.bShift));
             }
         }
         return out;
