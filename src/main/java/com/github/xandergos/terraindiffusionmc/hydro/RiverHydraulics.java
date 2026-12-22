@@ -18,6 +18,8 @@ package com.github.xandergos.terraindiffusionmc.hydro;
  *   <li><b>Backwater.</b> Towards a mouth the bed lies well below the sea's level: at a distance x upstream the water
  *       stands at least {@code D - S x} deep (the sea's level carried inland; D the depth drawn there, at most 2.2 times the
  *       normal depth), and the river slows as the section grows.</li>
+ *   <li><b>Where the slope is not known</b> (a course at the edge of its hydrology cell): the downstream hydraulic
+ *       geometry {@code V = k Q^m} with an m of 0.1 to 0.15 (Leopold and Maddock 1953; {@link #regimeSpeed}).</li>
  *   <li><b>Across the channel.</b> Each column's share goes as its depth to the 2/3 (Manning's equation strip by strip),
  *       so the water runs fastest over the thalweg and by the outer bank of bends, where the bed model digs its pools,
  *       and slows to the banks; riffles run quicker than the mean, pools slower.</li>
@@ -77,6 +79,11 @@ public final class RiverHydraulics {
         double v = q / (w * d);
         // no faster than a little over critical: past a Froude number of about 1.3 steps and hydraulic jumps break the flow up
         return (float) Math.min(v, Math.min(MAX_SPEED, 1.3 * Math.sqrt(G * d)));
+    }
+
+    /** The speed (m/s) usual for a river of discharge {@code q} (m3/s) whatever its slope: {@code V = k Q^m}, m 0.1 to 0.15. */
+    public static double regimeSpeed(double q) {
+        return 0.45 * Math.pow(Math.max(q, 1e-3), 0.13);
     }
 
     /**
