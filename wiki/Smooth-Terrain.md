@@ -46,9 +46,12 @@ needed.
   where only a skin of soil lies on a wall of rock, the rock. In a hole you dig the walls are soil too.
 - *Ragged Borders*: where two kinds of ground meet, one reaches over the other in small teeth along the pixels of the texture: grass over
   sand, sand over soil, all of them over rock. The pictures are those of your resource pack.
-- Ground at a shore stays above the water and slopes down from its edge. The water ends in that slope.
+- A shore slopes into the water in its last block, and the water ends on that slope. A strip of land one block wide keeps
+  a low edge instead, or it would go under.
+- **Rocks stay angular.** Single boulders and columns of rock lose a quarter of a block at their edges and no more, so a
+  rock one or two blocks wide still looks like a block. Where the ground meets it, it runs up to the rock without a gap.
 - Plants, torches, saplings, short grass and the mod's ground decorations stand on the surface; snow layers, carpets
-  and fallen petals lie on it. Rails, doors, beds and signs keep the ground under them level.
+  and fallen petals lie on it. Vines, lichen, fire, torches on a wall and hanging roots follow the ground they cling to. Rails, doors, beds and signs keep the ground under them level.
 - Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
 - Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.
   Under leaves and fences that hang two blocks over the ground it does not rise either.
