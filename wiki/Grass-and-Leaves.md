@@ -19,7 +19,7 @@ Contents:
 | Block | What grows on it |
 |---|---|
 | Grass block | Dense blades up to about half a block high, in patches of taller and shorter grass, tinted by the biome like the block |
-| Grass block, podzol or mycelium under 1 to 3 layers of snow | A few frosted blades sticking out of the snow |
+| Grass block, podzol or mycelium under 1 to 3 layers of snow | Frosted stalks standing out of the snow, fewer the deeper it is |
 | Podzol | Few, uneven shoots |
 | Mycelium, crimson and warped nylium | Low threads |
 | Moss block, pale moss block | A low, dense cushion |
@@ -77,13 +77,28 @@ their terrain starts far beyond and has the colours of the plain blocks.
 
 ## What it costs
 
-@@COST@@
+Measured in the game (26.2, its own renderer, one thread, default settings) on a plains island: 282 chunk sections with
+blocks in them, 69 of which have grass or leaves that show.
+
+| | Off | On |
+|---|---|---|
+| Corner points in a section that has grass or leaves to show | 2,440 | 4,490 |
+| Corner points in all sections | 525,700 | 667,400 |
+| Time to build a section, mean of all | 0.85 ms | 0.88 ms |
+
+That is about 0.15 ms more for each section that has some, on the threads that build sections, and about 57 KB of
+graphics memory for each (28 bytes a corner point; Sodium packs them into about 20). A block of open grass has 6 to 7
+more faces, a leaf block that shows has 4. Sections farther away have fewer (see [Distance](#distance)).
+
+The time to draw a frame depends on the graphics card and has only been measured without one, where the processor draws
+every pixel: 118 ms without and 210 ms with grass and leaves in the game's own renderer, 105 and 167 ms with Sodium.
+To save time, lower *Distance* first, then *Density*.
 
 ## How it works
 
 - **Textures:** a source of the block atlas (`assets/minecraft/atlases/blocks.json`, type
-  `terrain-diffusion-mc:foliage_detail`) paints three pictures of blades for each kind of ground and two of tufts
-  for each leaf texture.
+  `terrain-diffusion-mc:foliage_detail`) paints three pictures of blades for each kind of ground, two of tall
+  stalks for ground under snow, and two of tufts for each leaf texture.
 - **Shape:** each card faces one way only. Their headings go around the compass, so from every side about half of
   them show, and not the same ones: as full as crossed plants drawn from both sides, at half the faces.
 - **Models:** the models of the ground blocks and of all leaves are wrapped through Fabric's model loading interface
