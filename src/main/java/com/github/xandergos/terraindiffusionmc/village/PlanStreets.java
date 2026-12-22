@@ -411,9 +411,9 @@ abstract class PlanStreets extends PlanSite {
             q.front[a - a0] = m == 999 ? last : m - 1;
             last = q.front[a - a0];
             q.ok[a - a0] = m != 999 && sh[a + o] != NO && (a == a0 || Math.abs(q.front[a - a0] - q.front[a - a0 - 1]) <= 2);
-            int top = 0;
+            int top = Integer.MIN_VALUE;
             for (int b = Math.max(a0, a - 18); b <= Math.min(a1, a + 18); b++) if (sh[b + o] != NO) top = Math.max(top, 2 * (wl[b + o] + 2) - Math.abs(a - b) / 3);
-            q.lv[a - a0] = top == 0 ? 2 * q.y : top;
+            q.lv[a - a0] = top == Integer.MIN_VALUE ? 2 * q.y : top;
         }
         return q;
     }
