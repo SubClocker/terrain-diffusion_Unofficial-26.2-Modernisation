@@ -35,6 +35,9 @@ public final class CrownSprites implements SpriteSource {
             id("block/shrub_bloom"), id("block/cactus_pad")};
     private static final int MAX_SIDE = 128;
 
+    /** Whether the resource packs in use have birch leaves in colours of their own instead of the game's grey. */
+    static volatile boolean birchPainted;
+
     private record Texture(int[] px, int side) {
     }
 
@@ -47,6 +50,7 @@ public final class CrownSprites implements SpriteSource {
 
     @Override
     public void run(ResourceManager resources, Output output) {
+        birchPainted = painted(read(resources, "block/birch_leaves"));
         Supplier<Texture> leaves = Suppliers.memoize(() -> read(resources, "block/jungle_leaves")), log = Suppliers.memoize(() -> read(resources, "block/jungle_log"));
         for (int i = 0; i < CROWN.length; i++) {
             int kind = i;
@@ -54,6 +58,20 @@ public final class CrownSprites implements SpriteSource {
         }
         add(output, id("block/palm_bark"), false, () -> CrownPaint.bark(log.get().px, log.get().side, log.get().side, false));
         add(output, id("block/palm_boots"), false, () -> CrownPaint.bark(log.get().px, log.get().side, log.get().side, true));
+    }
+
+    /** Whether a texture is more than a grey that waits for its tint: the mean colour is clearly no grey. */
+    private static boolean painted(Texture t) {
+        long r = 0, g = 0, b = 0, n = 0;
+        for (int c : t.px) {
+            if ((c >>> 24) < 128) continue;
+            r += c >> 16 & 255;
+            g += c >> 8 & 255;
+            b += c & 255;
+            n++;
+        }
+        long most = Math.max(r, Math.max(g, b)), least = Math.min(r, Math.min(g, b));
+        return n > 0 && most > 0 && most - least > most * 0.12;
     }
 
     private static void add(Output output, Identifier name, boolean cutout, Supplier<int[]> paint) {
@@ -81,7 +99,7 @@ public final class CrownSprites implements SpriteSource {
             for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) px[y * side + x] = image.getPixel(x * w / side, y * frame / side);
             return new Texture(px, side);
         } catch (IOException | RuntimeException e) {
-            LOG.warn("Could not read {} for the palms", file, e);
+            LOG.warn("Could not read {}", file, e);
             int[] px = new int[256];
             java.util.Arrays.fill(px, 0xFF808080);
             return new Texture(px, 16);

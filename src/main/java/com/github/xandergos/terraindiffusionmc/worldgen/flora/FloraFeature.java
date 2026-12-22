@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
+import com.github.xandergos.terraindiffusionmc.world.WorldDeadwood;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField;
@@ -160,6 +161,9 @@ public final class FloraFeature {
     private static final Map<String, java.util.concurrent.atomic.AtomicLong> WHY = new java.util.concurrent.ConcurrentHashMap<>();
     /** Debug: what was planted where (columns, woody plants, field plants per biome); see {@link #debugTable()}. */
     private static final Map<String, java.util.concurrent.atomic.AtomicLong> TAB = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Counts of living and dead trees by biome ({@code -Dtd.flora.count=true}). */
+    private static final boolean COUNT = DBG || Boolean.getBoolean("td.flora.count");
 
     private static void tab(String key) {
         TAB.computeIfAbsent(key, q -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet();
@@ -1236,10 +1240,12 @@ public final class FloraFeature {
                 if (ro < rankT || ro == rankT && (o.x > t.x || o.x == t.x && o.z > t.z)) continue;
                 float reach = Math.min(DM_LIVING, (canopy ? THIN : 0.55f) * (o.radius + t.radius));
                 if (d2 >= reach * reach) continue;
-                if (!canopy || t.snag || t.dead || o.snag || o.dead) {
-                    if (d2 < 2.5f || !t.snag && !t.dead) return 0f;
+                if (!canopy || t.dead || o.dead) {
+                    if (d2 < 2.5f || !t.dead) return 0f;
                     continue;
                 }
+                // a dead tree is one of the big ones that died where it stood; the small suppressed ones rot unseen
+                if (t.snag) return 0f;
                 // self-thinning: the shade-tolerant wait under the canopy, the others are gone
                 if (d2 < 5f || u(seed, t.x, t.z, t.layer * 16 + 11) > 0.12f + 0.5f * t.sp.tau * t.sp.tau) return 0f;
                 share = Math.min(share, 0.32f + 0.25f * u(seed, t.x, t.z, t.layer * 16 + 3));
@@ -1281,6 +1287,7 @@ public final class FloraFeature {
             var rec = LivingTrees.add(level, plan.foot, t.sp.id, lf, plan.seed, t.years, t.full, t.height, 0);
             rec.leanX = plan.leanX;
             rec.leanZ = plan.leanZ;
+            if (COUNT) tab("L|" + f.biome[k].path + "|" + (t.layer == L_C || t.layer == L_E ? "tree" : "shrub") + "|" + t.sp.id);
             return true;
         }
 
@@ -1295,6 +1302,7 @@ public final class FloraFeature {
             float u0 = u(seed, x, z, 611), u1 = u(seed, x, z, 612), u2 = u(seed, x, z, 613), u3 = u(seed, x, z, 614);
             float radius = t.living.trunkRadius(t.height), angle = 6.2831853f * u3, rot = u1;
             LivingWood own = LivingWood.get(t.living.wood), grey = LivingWood.get("weathered");
+            if (t.dead && u(seed, x, z, 619) >= WorldDeadwood.remnants()) return false;
             plan.dead = true;
             boolean lies = false, thrown = false, wet = f.w[k] > 0.9f, sprouts = SPROUTS.contains(t.living.wood) && u2 < 0.6f;
             plan.decay = 0.08f + 0.8f * u0 * u0;
@@ -1340,14 +1348,17 @@ public final class FloraFeature {
                     }
                 }
             } else {
-                boolean moth = f.biome[k] == TDBiome.MOTH_KILLED_BIRCH_WOODLAND;
+                boolean moth = WorldDeadwood.version() == WorldDeadwood.STANDS && f.biome[k] == TDBiome.MOTH_KILLED_BIRCH_WOODLAND;
                 if (moth) {
                     // the caterpillars came a few to some twenty summers ago; the first stems have gone over
                     plan.decay = 0.06f + 0.5f * u0;
                     lies = u1 < 0.22f;
                     sprouts = u2 < 0.75f;
-                } else lies = u1 < 0.15f;
-                if (plan.decay > 0.3f) plan.broken = t.height * (1.2f - 0.9f * plan.decay * (0.6f + 0.6f * u2));
+                } else {
+                    // still plainly a tree: with its limbs, or with most of its stem under a broken top
+                    plan.decay = 0.06f + 0.36f * u0;
+                }
+                if (plan.decay > 0.3f) plan.broken = t.height * (moth ? 1.2f - 0.9f * plan.decay * (0.6f + 0.6f * u2) : 0.92f - 0.3f * u2);
                 rot = u2;
             }
             // birch bark outlasts the wood under it; the others lose it from the top
@@ -1361,6 +1372,7 @@ public final class FloraFeature {
                 int gx = thrown || t.snag ? x : x + (int) Math.round(2 * Math.cos(angle)), gz = thrown || t.snag ? z : z + (int) Math.round(2 * Math.sin(angle));
                 ok = lay(w, gx, gz, angle, 0.8f * t.height, radius, rot, thrown, rot > 0.35f && wet, hash(seed, x, z, salt + 13));
             } else ok = LivingTreePlacer.place(level, plan, others);
+            if (COUNT && ok) tab("D|" + f.biome[k].path + "|" + (lies ? "lying" : "standing") + "|" + t.sp.id);
             if (ok && sprouts && !plan.charred) shoots(t, x, z);
             return ok;
         }
@@ -1610,9 +1622,16 @@ public final class FloraFeature {
             }
             boolean snag = false;
             if ((layer == L_C || layer == L_E) && !dead) {
-                float pSnag = 0.02f + 0.1f * (1f - Math.min(vCold, sc)) + 0.06f * smooth(150f, 350f, age);
+                float pSnag = switch (WorldDeadwood.version()) {
+                    case WorldDeadwood.BEFORE -> 0.02f + 0.1f * (1f - Math.min(vCold, sc)) + 0.06f * smooth(150f, 350f, age);
+                    case WorldDeadwood.NONE -> 0f;
+                    // one in fourteen in old forest, a little more where the site is hard; none in young stands
+                    default -> 0.07f * smooth(80f, 220f, age) + 0.02f * (1f - Math.min(vCold, sc)) * smooth(60f, 120f, age);
+                };
                 // autumnal moths: whole slopes die back, with patches that were spared
-                if (f.biome[k] == TDBiome.MOTH_KILLED_BIRCH_WOODLAND) pSnag = clamp(0.72f + 0.5f * nz(CLUMP, x >> 1, z >> 1, 91f), 0.25f, 0.95f);
+                if (WorldDeadwood.version() == WorldDeadwood.STANDS && f.biome[k] == TDBiome.MOTH_KILLED_BIRCH_WOODLAND) {
+                    pSnag = clamp(0.72f + 0.5f * nz(CLUMP, x >> 1, z >> 1, 91f), 0.25f, 0.95f);
+                }
                 snag = u(seed, x, z, salt + 7) < pSnag;
             }
             return new Tree(x, z, s, form, layer, radius, snag || dead ? 0.1f : s.opacity, snag, dead, exempt && !snag, age, cls, lf, height, full, years);
@@ -1625,7 +1644,7 @@ public final class FloraFeature {
          * The thinned trees still count in the light map; their shade lies mostly under the crown that won.
          */
         private boolean thinned(Tree t) {
-            if (t.snag || t.dead || (t.layer != L_C && t.layer != L_E)) return false;
+            if (t.snag && WorldDeadwood.version() == WorldDeadwood.BEFORE || t.dead || (t.layer != L_C && t.layer != L_E)) return false;
             float rankT = rank(t);
             for (Tree o : trees) {
                 if (o == t || o.snag || o.dead || (o.layer != L_C && o.layer != L_E)) continue;
@@ -1939,6 +1958,8 @@ public final class FloraFeature {
         }
 
         private boolean deadwood() {
+            boolean before = WorldDeadwood.version() == WorldDeadwood.BEFORE;
+            if (WorldDeadwood.version() == WorldDeadwood.NONE) return false;
             int k = f.k(cx + 8, cz + 8);
             float c = coverC(k);
             if (c <= 0.05f) return false;
@@ -1946,7 +1967,9 @@ public final class FloraFeature {
             // disturbance feature's remnants)
             int ks = stand(cx + 8, cz + 8);
             float fresh = sKind[ks] == K_GAP ? 1f - smooth(10f, 30f, sAge[ks]) : 0f;
-            float lambda = 0.45f * c * (1f + 2f * fresh);
+            // old forest lets a big stem fall now and then; young forest has none to lose
+            float lambda = before ? 0.45f * c * (1f + 2f * fresh)
+                    : 0.4f * c * (1f + fresh) * smooth(70f, 180f, sKind[ks] == K_GAP ? sPre[ks] : sAge[ks]);
             boolean any = false;
             for (int i = 0; i < 2; i++) {
                 if (u(seed, cx, cz, L_D * 16 + i) >= lambda / 2f) continue;
@@ -1964,8 +1987,10 @@ public final class FloraFeature {
                     if (lf == null || lf.arch == TreeForm.Arch.PALM || lf.arch == TreeForm.Arch.CACTUS) continue;
                     float h = lf.heightMid() * (0.55f + 0.45f * u(seed, x, z, 641)), rot = u(seed, x, z, 642);
                     LivingWood w = LivingWood.get(rot > 0.6f && !lf.wood.equals("birch") ? "weathered" : lf.wood);
-                    any |= lay(w, x, z, 6.2831853f * u(seed, x, z, 643), 0.8f * h, lf.trunkRadius(h), rot, u(seed, x, z, 644) < 0.45f,
+                    boolean ok = lay(w, x, z, 6.2831853f * u(seed, x, z, 643), 0.8f * h, lf.trunkRadius(h), rot, u(seed, x, z, 644) < 0.45f,
                             rot > 0.35f && f.w[kk] > 0.9f, hash(seed, x, z, 645));
+                    if (COUNT && ok) tab("D|" + f.biome[kk].path + "|lying|" + s.id);
+                    any |= ok;
                     continue;
                 }
                 String log = s.log == null ? "oak_log" : s.log;

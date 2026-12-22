@@ -280,6 +280,8 @@ public final class DisturbanceFeature {
             if (gy == Integer.MIN_VALUE) return;
             long h = DHash.h(seed, S_OBJ, v.x(), v.z());
             double u0 = DHash.u(h, 0), u1 = DHash.u(h, 1), u2 = DHash.u(h, 2), u3 = DHash.u(h, 3);
+            float left = com.github.xandergos.terraindiffusionmc.world.WorldDeadwood.remnants();
+            if (left < 1f && DHash.u(h, 9) >= left) return;
             Regime r = regime(c);
             BlockState trunk = v.trunk().hasProperty(RotatedPillarBlock.AXIS) ? v.trunk() : Blocks.SPRUCE_LOG.defaultBlockState();
             int height = Math.max(3, v.height());

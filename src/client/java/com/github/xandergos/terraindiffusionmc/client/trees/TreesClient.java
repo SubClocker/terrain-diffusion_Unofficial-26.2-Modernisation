@@ -14,6 +14,7 @@ import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.color.block.BlockTintSources;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.FoliageColor;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Client side of living trees: models and falling trees. */
@@ -47,30 +48,42 @@ public final class TreesClient {
     }
 
     /**
-     * The light yellow-green of birch leaves. The game gives them one dark olive everywhere; here they follow the colour of
-     * the leaves of the place, paler, so that birches also turn gold with the season.
+     * The colour of birch leaves, given to the game as every other leaf tint is (the texture is that of the resource
+     * pack). The game has one dark olive for all birches; here they follow the colour of the leaves of the place, paler
+     * and yellower, so that they also turn gold with the season. Where a resource pack has painted birch leaves in colours
+     * of their own ({@link CrownSprites#birchPainted}), the game's tint stays and only the season moves it.
      */
     private static final class BirchLeaves implements BlockTintSource {
+        private static final int GAME = FoliageColor.FOLIAGE_BIRCH, SUMMER = FoliageColor.FOLIAGE_DEFAULT;
         private final BlockTintSource leaves = BlockTintSources.foliage();
 
-        private static int pale(int c) {
+        private static int birch(int c) {
             int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-            return 0xFF000000 | (int) (r * 0.62f + 0xDC * 0.38f) << 16 | (int) (g * 0.62f + 0xDC * 0.38f) << 8 | (int) (b * 0.62f + 0x78 * 0.38f);
+            if (!CrownSprites.birchPainted) {
+                return 0xFF000000 | (int) (r * 0.62f + 0xDC * 0.38f) << 16 | (int) (g * 0.62f + 0xDC * 0.38f) << 8 | (int) (b * 0.62f + 0x78 * 0.38f);
+            }
+            return 0xFF000000 | moved(GAME >> 16 & 255, r, SUMMER >> 16 & 255) << 16 | moved(GAME >> 8 & 255, g, SUMMER >> 8 & 255) << 8
+                    | moved(GAME & 255, b, SUMMER & 255);
+        }
+
+        /** The game's colour, changed as much as the leaves of the place differ from summer green. */
+        private static int moved(int own, int here, int summer) {
+            return Math.max(0, Math.min(255, own + (here - summer) / 2));
         }
 
         @Override
         public int color(BlockState state) {
-            return pale(leaves.color(state));
+            return CrownSprites.birchPainted ? GAME | 0xFF000000 : birch(leaves.color(state));
         }
 
         @Override
         public int colorInWorld(BlockState state, BlockAndTintGetter level, BlockPos pos) {
-            return pale(leaves.colorInWorld(state, level, pos));
+            return birch(leaves.colorInWorld(state, level, pos));
         }
 
         @Override
         public int colorAsTerrainParticle(BlockState state, BlockAndTintGetter level, BlockPos pos) {
-            return pale(leaves.colorAsTerrainParticle(state, level, pos));
+            return birch(leaves.colorAsTerrainParticle(state, level, pos));
         }
     }
 }
