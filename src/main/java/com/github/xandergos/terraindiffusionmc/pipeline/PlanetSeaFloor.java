@@ -380,14 +380,15 @@ final class PlanetSeaFloor {
         IntStream.range(0, N).parallel().forEach(k -> {
             double bestAbs = Double.MAX_VALUE, bestD = Double.NaN;
             int bestE = -1;
-            boolean bestUp = false;
+            double bestUp = 0;
             double[] x = t.vec(k);
             for (int side = 0; side < 2; side++) {
                 int e = side == 0 ? t.sLow[k] : t.sSub[k];
                 float dd = side == 0 ? t.dLow[k] : t.dSub[k];
                 if (e < 0 || dd > 720 || !t.subduction(e) || t.eUpper[e] < 0) continue;
-                boolean upperOce = !t.plates.get(t.plate[t.eUpper[e]]).continental;
-                if (side == 1 && dd > 140 && !upperOce) continue;
+                // (a plate that carries a continent far behind the trench has an island arc too: the Marianas)
+                double upperOce = !t.plates.get(t.plate[t.eUpper[e]]).continental ? 1 : PlanetTectonics.smooth(700, 1000, t.eLand[e]);
+                if (side == 1 && dd > 140 && upperOce <= 0) continue;
                 int pi = ePair[e];
                 double sd = mls(x, edgesNear(t.eA[e], 5), pi, true);
                 if (Double.isNaN(sd)) continue;
@@ -406,7 +407,7 @@ final class PlanetSeaFloor {
             carry[0][k] = eDt[bestE];
             carry[1][k] = eAl[bestE];
             carry[2][k] = t.eArc[bestE];
-            carry[3][k] = bestUp ? along[bestE] : 0;
+            carry[3][k] = (float) (bestUp * along[bestE]);
         });
         // the trench's numbers smoothed along it (they come from the edge each cell happened to reach)
         float[] ws = w.clone();

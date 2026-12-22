@@ -122,6 +122,15 @@ public final class ContinentalErosion {
          * below it through the ice ages, so rivers cut down to about half of that and silted their mouths up since.
          */
         public double lowstand = 60;
+        /**
+         * Until this time (Myr, negative) the freeboard is constant (Wise 1974): the height quiet crust loses to
+         * erosion on average is given back to all the ground, which stands for the support (isostatic and dynamic) that
+         * has kept the continents' place against the sea over the long past. Its size follows from the erosion and is
+         * no parameter: a surface lowering by s needs a denudation of about s / (1 - rho_c / rho_m), 6 times as much.
+         */
+        public double freeboardTo = -60;
+        /** The height (m) quiet crust starts from and so keeps; 0 = not kept. */
+        public double freeboard = 0;
         /** How much (either way) the grain of the rocks favours one way down over another. */
         public double grain = 0.4;
         /** Crust and mantle density ratio. */
@@ -132,8 +141,15 @@ public final class ContinentalErosion {
          * 1988; the thin viscous sheet of England and Houseman 1989), so plateaus level off near 5 km.
          */
         public double zMax = 5500, zMaxBand = 2000;
-        /** Flexural parameter (km): about 90 km for an elastic thickness of 25 km. */
-        public double alphaKm = 90;
+        /**
+         * The plate's length {@code l = (D / (rho_m g))^(1/4)} (km) under a point load: 64 km for an elastic thickness of
+         * 45 km (its flexural parameter under a line load is sqrt(2) l = 90 km); 28 km (15 km thick) where the
+         * lithosphere is hot. Elastic thickness is under 10-20 km under the Altiplano and the arc and over 70 km in the
+         * shield before the Andes (Stewart and Watts 1997; Tassara 2005; Perez-Gussinye et al. 2008).
+         */
+        public double alphaKm = 64, alphaHotKm = 28;
+        /** How hot (0-1) the lithosphere of each cell of the plates' grid is, or null. */
+        public float[] hot;
         /** Grid cells per flexure cell (each way). */
         public int flexBlock = 3;
         /** Time step boundaries (Myr, increasing, negative = past). */
@@ -147,6 +163,8 @@ public final class ContinentalErosion {
         /** Sea-level temperature (degC) on the plates' grid (how much water the air holds), or null for 15. */
         public float[] temperature;
         public long seed;
+        /** Cells of the plates' grid whose budget is printed at each step (tests), or null. */
+        public int[] watch;
         /** Print the time of each part. */
         public boolean debug;
     }
@@ -313,9 +331,15 @@ public final class ContinentalErosion {
     public static Result run(Grid g, Fine fine, float[] start, float[] precip, Thickening thick, Structure str, Params p) {
         final int gn = g.w * g.h, gs = fine.stride;
         final Flexure flex = new Flexure(g, p.alphaKm * 1000, p.flexBlock);
+        // (a load bends the plate it stands on: one part of it a cold stiff plate, the other a hot weak one)
+        final Flexure flexHot = p.hot == null ? null : new Flexure(g, p.alphaHotKm * 1000, 1);
+        final double[] loadHot = p.hot == null ? null : new double[gn];
         final float[] th = new float[gn], sub = new float[gn], ePrev = new float[gn], zc = new float[gn], landShare = new float[gn];
         final double[] load = new double[gn];
         float[] rain = null;
+        // the freeboard: how fully each cell shares it (margins stretched thin do less), and the cells never thickened
+        final boolean[] moved = new boolean[gn];
+        double lift = 0, given = 0;
         Level L = null;
         double prev = 0;
         long[] tm = new long[8];
@@ -343,6 +367,7 @@ public final class ContinentalErosion {
             thick.rate(t0, t1, th);
             thick.surface(t0, t1, sub);
             for (int k = 0; k < gn; k++) {
+                if (th[k] > 5) moved[k] = true;
                 if (th[k] > 0 && zc[k] > p.zMax - p.zMaxBand) {
                     // (and not past it within the step: the surface rises by about (1 - rho_c / rho_m) of the thickening)
                     double room = (p.zMax - zc[k]) / ((1 - p.rhoRatio) * dt);
@@ -350,8 +375,17 @@ public final class ContinentalErosion {
                 }
                 load[k] = (th[k] - ePrev[k]) * dt * landShare[k];
             }
+            if (flexHot != null) for (int k = 0; k < gn; k++) {
+                loadHot[k] = load[k] * p.hot[k];
+                load[k] -= loadHot[k];
+            }
             double[] defl = flex.deflect(load);
-            for (int k = 0; k < gn; k++) sub[k] -= (float) (p.rhoRatio * defl[k]);
+            if (flexHot != null) {
+                double[] d = flexHot.deflect(loadHot);
+                for (int k = 0; k < gn; k++) defl[k] += d[k];
+            }
+            for (int k = 0; k < gn; k++)
+                sub[k] += (float) ((lift > 0 ? lift * Math.min(1, Math.max(0, start[k] / p.freeboard)) : 0) - p.rhoRatio * defl[k]);
             IntStream.range(0, l.h).parallel().forEach(r -> {
                 for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
                     int c = l.cell[i] - r * l.w;
@@ -396,6 +430,22 @@ public final class ContinentalErosion {
             means(l, fine, g, l.ero, ePrev, landShare);
             for (int k = 0; k < gn; k++) ePrev[k] /= (float) dt;
             means(l, fine, g, l.z, zc, landShare);
+            final double lifted = lift;
+            lift = 0;
+            if (p.watch != null) for (int k : p.watch) System.out.printf(java.util.Locale.ROOT,
+                    "watch %6d to %6.0f: height %6.0f  thickened %6.0f  surface change %6.0f (kept freeboard %4.0f, flexure %6.0f)  eroded %6.0f%n",
+                    k, t1, zc[k], th[k] * dt, sub[k], lifted, -p.rhoRatio * defl[k], ePrev[k] * dt);
+            if (p.freeboard > 0 && t1 <= p.freeboardTo + 1e-6) {
+                double lost = 0, area = 0;
+                for (int k = 0; k < gn; k++) {
+                    if (moved[k] || landShare[k] < 0.99f || start[k] < 0.9 * p.freeboard) continue;
+                    double a = g.area[k / g.w];
+                    lost += a * (start[k] - zc[k]);
+                    area += a;
+                }
+                if (area > 0) lift = Math.max(0, lost / area);
+                given += lift;
+            }
             tm[4] += System.nanoTime() - c4;
         }
         // ---- the mean surface: the rivers' and the hillslopes' between them
@@ -428,8 +478,8 @@ public final class ContinentalErosion {
             if (k >= 0) res.drainage[k] = Math.max(res.drainage[k], l.q[i]);
         }
         res.rain = rain;
-        if (p.debug) System.out.printf(java.util.Locale.ROOT, "erosion: land cells %d; set-up %.1f uplift %.1f flood %.1f route+rain %.1f incise %.1f s%n",
-                l.n, tm[0] / 1e9, tm[1] / 1e9, tm[2] / 1e9, tm[3] / 1e9, tm[4] / 1e9);
+        if (p.debug) System.out.printf(java.util.Locale.ROOT, "erosion: land cells %d; freeboard kept by %.2f m/Myr; set-up %.1f uplift %.1f flood %.1f route+rain %.1f incise %.1f s%n",
+                l.n, given / Math.max(1, p.freeboardTo - p.times[0]), tm[0] / 1e9, tm[1] / 1e9, tm[2] / 1e9, tm[3] / 1e9, tm[4] / 1e9);
         return res;
     }
 

@@ -2215,7 +2215,16 @@ final class PlanetTectonics {
         p.weakAt = Double.parseDouble(System.getProperty("td.planet.lemWeak", "" + p.weakAt));
         p.agrade = Double.parseDouble(System.getProperty("td.planet.lemGrade", "" + p.agrade));
         p.fineFrom = Double.parseDouble(System.getProperty("td.planet.lemFine", "" + p.fineFrom));
+        p.freeboard = Boolean.getBoolean("td.planet.lemNoLift") ? 0 : ContinentalIsostasy.E_REF;
+        p.freeboardTo = Double.parseDouble(System.getProperty("td.planet.lemFreeboardTo", "" + p.freeboardTo));
+        p.alphaKm = Double.parseDouble(System.getProperty("td.planet.lemAlpha", "" + p.alphaKm));
+        if (!Boolean.getBoolean("td.planet.lemNoHot")) {
+            p.hot = new float[N];
+            for (int k = 0; k < N; k++) p.hot[k] = Math.min(1f, Math.max(hotArc[k], Math.max(gRoll[k], 0.7f * flatPast[k])));
+        }
         p.debug = Boolean.getBoolean("td.planet.lemDebug");
+        String watch = System.getProperty("td.planet.lemWatch");
+        if (watch != null) p.watch = java.util.Arrays.stream(watch.split(",")).mapToInt(Integer::parseInt).toArray();
         ContinentalErosion.Result r = ContinentalErosion.run(g, f, iso.platformOld, precip, new ContinentalErosion.Thickening() {
             @Override
             public void rate(double t0, double t1, float[] out) {

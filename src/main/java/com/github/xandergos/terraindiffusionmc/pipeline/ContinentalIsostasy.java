@@ -56,7 +56,7 @@ final class ContinentalIsostasy {
      * out of the erosion run at Earth's height (17 shields and platforms, 19.5 million km2, in the elevation data:
      * mean 421 m, median 329 m).
      */
-    static final double E_REF = Double.parseDouble(System.getProperty("td.planet.freeboard", "500"));
+    static double E_REF = 420;
     /** Elevation (m) the shore of a passive margin stands at (the top of its coastal plain). */
     static final double E_SHORE = 25;
     /** Width (km) over which a passive margin's stretching fades inland. */
@@ -69,7 +69,7 @@ final class ContinentalIsostasy {
      */
     static final double SHORE_KM = 60;
     /** How much higher (m) hot back-arc lithosphere stands than a craton's (Hyndman and Currie 2011). */
-    static final double H_HOT = Double.parseDouble(System.getProperty("td.planet.hotArc", "1100"));
+    static final double H_HOT = 1100;
     /** Thermal time constant (Myr) of a 200 km thick lithosphere, {@code a^2 / (pi^2 kappa)}. */
     static final double TAU_L_MYR = 200e3 * 200e3 / (Math.PI * Math.PI * 8e-7) / 3.156e13;
     /** Long-wavelength smoothing (km) and rms height (m) of the dynamic topography. */
@@ -132,6 +132,7 @@ final class ContinentalIsostasy {
 
     ContinentalIsostasy(PlanetTectonics t) {
         this.t = t;
+        E_REF = Double.parseDouble(System.getProperty("td.planet.freeboard", "420"));
         float[] e0 = t.e0ref;
         boolean[] landC = new boolean[N];
         for (int k = 0; k < N; k++) landC[k] = e0[k] > 0;

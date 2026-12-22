@@ -42,7 +42,8 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
   (Paterson and Ducea 2015). The belt behind it thickens at up to 450 m/Myr (the central Andes shortened by some 300 km
   in 50 Myr: Giambiagi et al. 2022). Only the coast that faces the trench gets an arc (the first land met going inland from
   it; none if a sea of more than 700-1,000 km lies between), the other coasts of the same land are passive margins.
-- **Ocean under ocean:** a trench and an island-arc ridge on the younger plate. Both die out over some 400 km towards the
+- **Ocean under ocean:** a trench and an island-arc ridge on the younger plate, or on the plate that carries a continent
+  if a sea of more than 700-1,000 km lies between (the Marianas). Both die out over some 400 km towards the
   ends of the subduction zone, and a zone shorter than about 500 km has hardly an arc.
 - **Continent against continent:** a belt whose size follows how much the plates have shortened since they met (see
   *Collision belts* below): a narrow Alpine wedge, or a wedge with a high plateau behind it (Himalaya and Tibet).
@@ -328,9 +329,10 @@ The ranges stand on a continental platform whose height is computed too, not dra
 ranges stood on the continents' own lowland field, and uplands, basins and hills came from noise). All of it is a
 sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
 
-- **Freeboard.** Unstretched continental crust in thermal equilibrium stands 500 m above the sea before erosion, set
-  so that cratons leave the erosion run at Earth's height (17 shields and platforms measured in the elevation data: mean
-  421 m, median 329 m; constant freeboard: Wise 1974, Galer 1991). Old cratons stand there too: their thick, cold
+- **Freeboard.** Unstretched continental crust in thermal equilibrium stands 420 m above the sea, the mean of
+  17 shields and platforms measured in the elevation data (median 329 m), and keeps that height through the long past
+  (constant freeboard: Wise 1974, Galer 1991): until 60 Myr ago, what quiet crust loses to erosion on average is given
+  back to all the ground. Old cratons stand there too: their thick, cold
   lithosphere is chemically depleted and about as buoyant as it is cold (the isopycnic hypothesis, Jordan 1978), so
   they are low, flat, stable shields.
 - **Stretched lithosphere** (McKenzie 1978). Stretching by a factor beta thins the crust and lifts hot asthenosphere;
@@ -489,3 +491,23 @@ The sea floor of Earth 3997601788640906987 (plates on):
 - Hotspot chains on young plates near a ridge come out closely spaced (11-25 km: the thin plate's flexural parameter
   is small), more like aseismic ridges than island chains.
 - Guyot summit depths do not deepen steadily with age across chains (each chain's swell and plate age differ).
+
+## Where the numbers come from
+
+Most models above were ported or checked against the papers' own equations. These numbers were read in abstracts,
+summaries or search results only, because the papers themselves could not be opened; check them before building on them:
+
+- the share of crust missing from the India-Asia collision (Ingalls et al. 2016; Replumaz et al. 2010; Yakovlev and
+  Clark 2014);
+- the growth of continental arcs in flare-ups and lulls (Paterson and Ducea 2015) and the shortening of the central Andes
+  (Giambiagi et al. 2022);
+- how fast quiet ground wears down (5-12 m/Myr on old low relief; outcrops 5.4 m/Myr in the median: Portenga and Bierman
+  2011) and what the world's rivers carry (54 m/Myr and 15 Gt/yr: Wittmann et al. 2020; up to 23 Gt/yr: Willenbring et
+  al. 2013 and their reply);
+- the width of hot back-arcs (Currie and Hyndman 2006).
+
+From general knowledge, not looked up again: the strain rates of deforming regions (Kreemer, Blewitt and Klein 2014), the
+cold fore-arc, and the mean ice-age sea level of about half the lowstand.
+
+Measured in the elevation data: heights by class, by distance from the sea and by kind of coast (the trenches drawn by
+hand from the usual maps), river mouths, slopes, and the height of 17 shields and platforms (boxes drawn by hand).
