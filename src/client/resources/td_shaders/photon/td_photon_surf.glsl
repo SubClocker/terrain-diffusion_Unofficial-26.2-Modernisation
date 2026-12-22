@@ -495,6 +495,7 @@ bool td_surf_spray() {
         float drop = 1.0 - smoothstep(size - 0.35 * wide, size + 0.65 * wide, length(f * vec2(1.0, 0.75)));
         a = max(a, 0.9 * drop * min(1.0, 2.0 * size / wide) * step(td_foam_hash(ivec2(i), 74u), 0.9 * body + 0.12 * td_surf0.x * (1.0 - r)));
     }
+    a *= smoothstep(0.6, 3.5, td_surf_eye);   // (before the very eye a puff is no cloud but a few drops)
     // The game draws its own water after this, and none behind a pixel that is kept: so the mist keeps pixels by lot,
     // as many as it is dense, and these cover most of what is behind them.
     if (td_foam_hash(ivec2(gl_FragCoord.xy) + ivec2(int(TD_SURF_FRAME) * 71, int(seed) * 37), 78u) * 0.75 > a) return false;
