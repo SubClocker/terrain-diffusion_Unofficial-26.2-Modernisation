@@ -188,8 +188,9 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     // from under it, half of what comes through is daylight)
     td_surf_veil = smoothstep(0.0, 0.3, td_surf_lip()) * mix(0.6, 0.92, smoothstep(-0.3, 0.10, up.y));
     // (and who looks level or upwards at a wave's face looks into the wave, not at the sky behind it)
-    td_surf_veil = max(td_surf_veil, 0.92 * ground * smoothstep(-0.25, 0.0, direction_world.y) * (1.0 - smoothstep(0.3, 0.7, up.y)));
-    td_surf_veil *= smoothstep(0.0, 0.1, -td_surf_behind);
+    // (looking up, also where it bends over: at its outline against the sky)
+    td_surf_veil = max(td_surf_veil, 0.92 * ground * smoothstep(-0.25, 0.0, direction_world.y) * max(1.0 - smoothstep(0.3, 0.7, up.y), smoothstep(-0.02, 0.03, direction_world.y)));
+    td_surf_veil *= smoothstep(-0.08, 0.0, -td_surf_behind);
     layer_dist = max(layer_dist, mix(0.7 * whole, 6.0, smoothstep(1.0, 3.5, whole)) * smoothstep(0.05, 0.11, td_surf0.w));
     // The ground's steps are blocks, but the water's colour over them changes evenly: the way is that of the light bent
     // into the water (index 1.33) down through the smoothed depth, whatever stands far behind on the straight line; through
@@ -433,7 +434,7 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     vec2 q = td_surf1.xy;
     vec2 warp = vec2(td_surf_vnoise(q * 1.1, 88u), td_surf_vnoise(q * 1.1 + 7.0, 88u)) + 0.45 * vec2(td_surf_vnoise(q * 3.7, 89u), td_surf_vnoise(q * 3.7 + 9.0, 89u));
     float fine = td_surf_vnoise(q * 9.0, 94u), near = 1.0 - smoothstep(0.03, 0.15, footprint);
-    float comb = td_surf_sand() ? 1.0 : smoothstep(0.10, 0.40, 1.0 - abs(normalize(td_surf_normal).y));
+    float comb = td_surf_sand() ? 1.0 : smoothstep(0.10, 0.40, 1.0 - abs(normalize(td_surf_normal).y)), face = comb;
     // (in the last of the water the backwash draws it out into streaks towards the sea, here more, there less)
     if (!td_surf_sand()) comb = max(comb, (1.0 - smoothstep(0.7, 1.9, td_surf0.z)) * smoothstep(0.30, 0.62, td_surf_vnoise(q * vec2(0.19, 0.11), 65u)));
     float lie = 1.0, run = 1.0;
@@ -455,6 +456,8 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     // much of it here, none there
     float d = density * (0.15 + 1.7 * smoothstep(0.15, 0.85, 0.6 * td_foam_patches(scene_xz, 1, 95u) + 0.4 * td_surf_vnoise(q * 0.35, 96u)));
     if (td_surf_sand()) d *= 0.15 + 1.1 * smoothstep(0.2, 0.8, td_surf_vnoise(q * vec2(0.23, 0.13), 96u));
+    // (the streaks go up a face in bundles, no two as wide or as far apart)
+    else if (face > 0.0) d *= mix(1.0, 0.25 + 0.95 * smoothstep(0.30, 0.75, td_surf_vnoise(vec2(q.x * 0.85 + 1.4 * warp.x, q.y * 0.21), 69u)), face);
     // (the lip is drawn out of the clear water of the face; its thin edge frays)
     else d *= mix(1.0, 0.75, comb) * (1.0 - 0.8 * td_surf_lip() * smoothstep(0.3, 0.8, td_surf0.z));
     d = clamp(d, 0.0, 0.95);
