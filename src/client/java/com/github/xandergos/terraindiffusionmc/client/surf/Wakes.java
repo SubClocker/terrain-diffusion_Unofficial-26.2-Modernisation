@@ -47,12 +47,15 @@ final class Wakes {
         final float[] u = new float[256], v = new float[256], depth = new float[256];
         /** Six for each {@link WakeObstacles#BLOCK}: x0, x1, z0, z1, draft, rise; the first of a bump is the water over it. */
         final float[] box = new float[256 * 6];
+        /** The river's own level in each column (block y): above a step the upper one, so that its bed there is no wall in the lower water. */
+        final int[] level = new int[256];
         boolean water;
         int hash;
 
         void seal() {
             hash = Arrays.hashCode(kind) * 31 + Arrays.hashCode(box);
             hash = hash * 31 + Arrays.hashCode(depth);
+            hash = hash * 31 + Arrays.hashCode(level);
             hash = hash * 31 + Arrays.hashCode(u) * 17 + Arrays.hashCode(v);
         }
     }
@@ -250,7 +253,7 @@ final class Wakes {
                 c.kind[k] = WakeObstacles.LAND;
                 continue;
             }
-            LEVEL[k] = FLOW.level;
+            LEVEL[k] = c.level[k] = FLOW.level;
             c.u[k] = FLOW.dx * FLOW.speed;
             c.v[k] = FLOW.dz * FLOW.speed;
             c.water = true;
@@ -468,6 +471,7 @@ final class Wakes {
             int x0 = q % CHUNKS * 16, z0 = q / CHUNKS * 16;
             for (int k = 0; k < 256; k++) {
                 int at = (z0 + (k >> 4)) * g.m + x0 + (k & 15), o = k * 6;
+                g.level[at] = c.level[k];
                 switch (c.kind[k]) {
                     case WakeObstacles.LAND -> g.kind[at] = WakeObstacles.LAND;
                     case WakeObstacles.WATER -> g.water(at, c.u[k] * times, c.v[k] * times, c.depth[k]);
@@ -481,26 +485,7 @@ final class Wakes {
                 }
             }
         }
-        // rocks close under the surface: a block of water over them, and deeper all round
-        int m = g.m;
-        for (int z = 2; z < m - 2; z++) {
-            for (int x = 2; x < m - 2; x++) {
-                int k = z * m + x;
-                if (g.kind[k] != WakeObstacles.WATER || g.depth[k] > 1) continue;
-                double sum = 0;
-                int n = 0;
-                for (int q = 0; q < 8; q++) {
-                    int a = k + (q % 4 == 0 ? 2 : q % 4 == 1 ? -2 : q % 4 == 2 ? 2 * m : -2 * m) + (q < 4 ? 0 : q % 4 < 2 ? m : 1);
-                    if (g.kind[a] != WakeObstacles.WATER) continue;
-                    sum += g.depth[a];
-                    n++;
-                }
-                if (n >= 5 && sum / n >= g.depth[k] + 0.9) {
-                    g.over[k] = g.depth[k];
-                    g.kind[k] = WakeObstacles.BUMP;
-                }
-            }
-        }
+        WakeObstacles.sunken(g);
         return g;
     }
 

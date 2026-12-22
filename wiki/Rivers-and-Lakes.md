@@ -295,6 +295,11 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
 - **Down the valley side.** A stream is laid on the ground as it was before the river's flood plain and valley sides were
   cut. Where it would run along beside the river and be left standing on a wall over the flood plain, it runs down the
   valley side and across the flood plain to the river instead.
+- **Where a stream ends.** A stream runs through a hollow in a pond, or cuts through the sill beyond, up to 15 m deep. A
+  deeper hollow with no room for a pond keeps the water that runs into it: the streams end there, in a pond 4 m deep at its
+  lowest point, or in a small pool where not even that fits, and the water seeps away. The hollows are looked over
+  again after each round, as draining a deep hollow leaves the smaller ones on its floor and sides on their own (before,
+  a stream through one of those cut a trench of up to 75 m under the sill). A stream never just stops in the grass.
 - **Hanging over a cut-down river.** A tributary's levels are routed on the ground it runs on, but the river it joins
   can afterwards be cut well below that ground (graded down to the sea, for example). A real tributary meets a trunk
   that cut down faster than it could with a knickpoint at the confluence: a hanging valley whose stream comes down the
