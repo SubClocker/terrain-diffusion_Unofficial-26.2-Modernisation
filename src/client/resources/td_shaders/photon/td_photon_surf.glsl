@@ -149,12 +149,18 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     float n = abs(dot(up, direction_world));
     // seen through its face, the light has come level through the wave, not up from the ground; and a wave's body is
     // turned over and full of fine air: no clear view through it to what stands behind
-    float steep = smoothstep(0.02, 0.35, 1.0 - abs(up.y));
+    // (coming on slowly from the foot of the face upwards: at the foot the ground is still seen)
+    float steep = 1.0 - abs(up.y);
+    steep = 1.0 - exp(-2.2 * steep * steep * (1.0 + steep));
     layer_dist = max(layer_dist, (1.3 * max(td_surf0.z - 0.1, 0.0) + 7.0 * smoothstep(0.3, 1.6, td_surf0.z)) * steep);
     float whole = layer_dist;
     // (the thin lip shows no clear view of what lies behind it: its surface is rough)
     // (thinner than a tenth of a block it is the film on the sand)
     layer_dist = min(layer_dist, max(td_surf0.z + 7.0 * steep * smoothstep(0.3, 1.6, td_surf0.z), 4.0 * smoothstep(0.1, 0.5, 1.0 - up.y) * smoothstep(0.10, 0.14, td_surf0.z)) / max(n, 0.18));
+    // the floor's steps are blocks, the water over them no less even for it: its colour follows the smoothed depth, as
+    // long as nothing else stands in the water
+    float even = td_surf0.z / max(n, 0.18);
+    if (!td_surf_sand()) layer_dist = mix(layer_dist, even, 0.85 * (1.0 - steep) * (1.0 - smoothstep(3.0, 3.9, td_surf0.z)) * (1.0 - smoothstep(0.9, 1.7, abs(whole * n - td_surf0.z))));
     // (through the thrown lip shows the water under it, not the bare ground)
     if (!td_surf_sand()) layer_dist = max(layer_dist, 0.7 * whole * smoothstep(0.15, 0.24, td_surf0.w));
 }
@@ -279,8 +285,9 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     if (comb > 0.0) {
         // (narrower on a face, where the streaks run from the trough to the crest)
         vec2 s = td_surf_sand() ? vec2(2.0, 0.5) : vec2(2.6, 0.42);
-        run = min(td_surf_net(q * s + 0.8 * warp, 90u), 0.05 + 0.6 * td_surf_net(q * s * vec2(2.4, 2.1) + 1.3 * warp, 91u))
-                + 0.30 * (td_surf_vnoise(q * vec2(8.0, 0.8), 92u) - 0.5) + 0.12 * (fine - 0.5);
+        run = min(td_surf_net(q * s + 0.8 * warp, 90u), 0.05 + 0.6 * td_surf_net(q * s * vec2(2.4, 2.1) + 1.3 * warp, 91u));
+        if (near > 0.0) run = mix(run, min(run + 0.10, 0.06 + 0.7 * td_surf_net(q * s * vec2(6.0, 3.6) + 1.9 * warp, 99u)), 0.7 * near);
+        run += 0.30 * (td_surf_vnoise(q * vec2(8.0, 0.8), 92u) - 0.5) + 0.12 * (fine - 0.5);
     }
     float e = mix(lie, run, comb);
     // much of it here, none there

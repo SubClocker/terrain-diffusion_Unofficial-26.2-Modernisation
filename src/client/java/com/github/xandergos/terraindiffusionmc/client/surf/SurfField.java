@@ -70,6 +70,8 @@ public final class SurfField {
         /** Beach slope for the run-up (rise per block, over the ground above the water), whether rock rises from the water. */
         public float beach;
         public boolean cliff;
+        /** Where its wall stands (samples from the start) and how high it is, worked out when first needed. */
+        float wall = -1, wallTop;
         /** 0 at the ends of a chain, 1 away from them: waves fade to nothing there. */
         public float edge = 1f;
         /** 0 where the drawn surf ends (its seaward border, chunks not loaded), 1 {@link #BLEND} blocks from there. */
