@@ -6213,15 +6213,27 @@ async function vilWanted() {
 }
 
 // ── The layer ──
-/** The roads of a square as paths, in blocks from its corner. */
+/** The roads of a square as paths, in blocks from its corner; and in short pieces, for close views ({@link vilCut}). */
 function vilPaths(sq) {
   if (sq.paths) return sq.paths;
   const p = {}, ox = sq.b * vil.size, oz = sq.a * vil.size;
   for (const r of sq.roads) {
-    const k = r.rank + (r.rank === 'path' ? '' : ':' + r.width), q = p[k] || (p[k] = { rank: r.rank, width: r.width, path: new Path2D() });
-    r.line.forEach((v, n) => { if (n % 2) return; q.path[n ? 'lineTo' : 'moveTo'](v - ox, r.line[n + 1] - oz); });
+    const k = r.rank + (r.rank === 'path' ? '' : ':' + r.width), q = p[k] || (p[k] = { rank: r.rank, width: r.width, path: new Path2D(), parts: [] });
+    let c = null;
+    for (let n = 0; n < r.line.length; n += 2) {
+      const x = r.line[n] - ox, z = r.line[n + 1] - oz;
+      q.path[n ? 'lineTo' : 'moveTo'](x, z);
+      if (c) { c.path.lineTo(x, z); c.x0 = Math.min(c.x0, x); c.x1 = Math.max(c.x1, x); c.z0 = Math.min(c.z0, z); c.z1 = Math.max(c.z1, z); }
+      if (!c || c.x1 - c.x0 > 1200 || c.z1 - c.z0 > 1200) { q.parts.push(c = { path: new Path2D(), x0: x, x1: x, z0: z, z1: z }); c.path.moveTo(x, z); }
+    }
   }
   return sq.paths = Object.values(p);
+}
+/** The pieces of a road that meet a rectangle, as one path, or null: a dotted line costs by its length, in view or not. */
+function vilCut(r, x0, z0, x1, z1) {
+  let path = null;
+  for (const c of r.parts) if (c.x0 <= x1 && c.x1 >= x0 && c.z0 <= z1 && c.z1 >= z0) (path || (path = new Path2D())).addPath(c.path);
+  return path;
 }
 function drawVillages(g) {
   vil.hits = [];
@@ -6260,6 +6272,8 @@ function drawVillages(g) {
       const major = r.rank !== 'path' && r.rank !== 'road';
       if (r.rank === 'path' && (km > 0.7 || min >= 8) || r.rank === 'road' && (km > 1.6 || min >= 20)) continue;
       const w = Math.max(r.width * px, r.rank === 'highway' ? 3.6 : major ? 2.4 : r.rank === 'road' ? 1.5 : 1.2);
+      const e = 20 / px + r.width, path = size > 2 * Math.max(W, H) ? vilCut(r, -x / px - e, -y / px - e, (W - x) / px + e, (H - y) / px + e) : r.path;
+      if (!path) continue;
       g.globalAlpha = alpha * (near ? 0.7 : 1);
       if (r.rank === 'path') {
         g.setLineDash([0.1 / px, 3.6 / px]);
@@ -6268,7 +6282,7 @@ function drawVillages(g) {
         g.setLineDash([]);
         g.lineWidth = (pass ? w : w + 1.8) / px; g.strokeStyle = pass ? (major ? '#ffdf8e' : '#fdf6e3') : 'rgba(38,24,10,0.8)';
       }
-      g.stroke(r.path);
+      g.stroke(path);
     }
     g.restore();
   }
