@@ -968,9 +968,9 @@ public final class BiomeClassifier {
             case TROPICAL_RAINFOREST -> prov(x, Province.SANDSTONE) ? 0.15f : -0.15f;                         // kerangas: white sands
             case MONSOON_FOREST -> 0.15f * r(x.slope, 0.05f, 0.25f) - 0.05f;                                  // bamboo: slopes
             case TEMPERATE_DECIDUOUS_FOREST -> 0.15f * r(x.dry, 1.6f, 3f) + 0.1f * r(x.elev, 300, 900) - 0.1f; // beech: wetter uplands
-            // burned: drier taiga (planet worlds: about 14 % of dry and 7 % of wet taiga, not a quarter to a third)
-            case BOREAL_FOREST -> 0.15f * inv(x.dry, 1f, 2.5f)
-                    - (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() ? 0.40f : 0.12f);
+            // burned: drier taiga. Share = years the regrowth shows (about 25) over years between fires that kill the stand
+            // (about 180 in western Canada, 100 or more in central Siberia, where every second fire does): about a seventh
+            case BOREAL_FOREST -> 0.15f * inv(x.dry, 1f, 2.5f) - 0.29f;
             case SUBTROPICAL_EVERGREEN_FOREST -> 0.25f * inv(x.slope, 0.03f, 0.12f)
                     + (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.1f : -0.05f) - 0.1f + 0.1f * inv(x.elev, 100, 400); // longleaf: sandy lowlands
             // plains
@@ -1038,12 +1038,12 @@ public final class BiomeClassifier {
                     + 0.15f * r(-x.tpiL, 2, 10);                                                              // coppice dunes: sandy basin margins
             case KRUMMHOLZ_TREELINE -> (prov(x, Province.LIMESTONE, Province.GRANITE) ? 0.1f : -0.05f)
                     + 0.2f * r(x.slope, 0.3f, 0.7f) - 0.1f;                                                   // dwarf mountain pine: steep limestone
-            case MOUNTAIN_BIRCH_WOODLAND -> 0.15f * r(x.tStd, 3, 6) + 0.1f * r(-x.tpiS, 0, 6) - 0.15f;      // moth-killed: continental, valley inversions
+            case MOUNTAIN_BIRCH_WOODLAND -> 0.15f * r(x.tStd, 3, 6) + 0.1f * r(-x.tpiS, 0, 6) - 0.53f;      // moth-killed: continental, valley inversions; one wood in 10-20
             case THORNVELD -> (prov(x, Province.VOLCANIC, Province.SOFT_SEDIMENT) ? 0.15f : -0.08f)
                     + 0.15f * inv(x.slope, 0.01f, 0.05f) - 0.05f;                                             // black-clay turf: flat vertisols
             case FOREST_STEPPE -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.1f : -0.1f)
                     + 0.2f * r(x.waterNear, 0.2f, 0.7f);                                                      // pine bor: sandy river terraces
-            case MOUNTAIN_FOREST_STEPPE -> -0.08f;                                                            // larch burn: disturbance patches
+            case MOUNTAIN_FOREST_STEPPE -> -0.30f;                                                            // larch burn: about one wood in 8
             case CHENOPOD_SHRUBLAND -> 0.25f * inv(x.slope, 0.01f, 0.05f) * r(x.relief, 20, 80) - 0.1f;     // gibber: stony tablelands
             case FOREST_SAVANNA_MOSAIC -> 0.25f * r(x.tpiL, 2, 12) * inv(x.slope, 0.02f, 0.06f) - 0.1f;     // bowal: flat interfluve tops
             case ESPINAL -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.15f : -0.1f)

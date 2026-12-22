@@ -338,6 +338,15 @@ A variant replaces its parent where
 - **Variant noise**: a smooth noise with features about 3 km across. Each parent gets its own shifted copy, so the variants of neighbouring biomes do not line up. A finer noise (700 m down to 90 m) roughens the edges of the patches, so they do not run straight.
 - **Site bias**: how strongly the place favours the variant. It comes from the landform (slope, ridge or hollow, relief, elevation), the geological province or the climate the variant prefers.
 - With no bias a variant covers about **a third** of its parent. Where the bias is strong it takes most of the parent; where it is weak it is rare. Over the 24 calibration patches, most variants cover 20-50 % of their parent's area.
+- **Disturbance variants** get the share of the parent that is disturbed at any one time: the years the damage shows, over the years between two events that kill the wood. The return times are from the literature; how long the damage shows, and how much of a stripped birch wood dies, are estimates.
+
+  | Variant | Return of the disturbance | Share of the parent |
+  |---|---|---|
+  | Burned Taiga | fires every 180 years in western Canada, every 53 in central Siberia, where many only burn the ground (de Groot et al. 2013, *Forest Ecol. Manag.* 294); regrowth shows for about 25 years | 13 % (before 24 % in endless worlds) |
+  | Larch Burn | stand-replacing fires every 50-300 years | 12 % (before 28 %) |
+  | Moth-Killed Birch Woodland | outbreaks about every 10 years, but most woods recover; the worst on record (2002-2009) stripped a third of the birch forest of northern Fennoscandia (Jepsen et al. 2009, *Biol. Lett.* 5), and part of that died | 6 % (before 23 %) |
+
+  These are shares over the whole Earth. The damage comes in patches a few km wide, as it does in nature, so a single place can still be all burned.
 - A few variants **cannot occur** in part of their parent's range:
   - Desert Palm Oasis only where T > 17 °C and A < 0.8 (hot deserts)
   - Cactus Bajada only where T > 14 °C

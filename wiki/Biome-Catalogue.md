@@ -243,7 +243,7 @@ Biomes made by landforms and rock rather than by climate. Each one can be switch
 Every main biome has **one regional variant** (ids 82-162): a real landscape that occurs inside its parent's climate. It differs from the parent in one of these ways:
 - **substrate**: sand heath on sandstone, renosterveld on shale
 - **landform**: old-growth groves on valley flats, elfin forest on exposed crests, muskeg in hollows
-- **disturbance**: burned taiga, avalanche tracks
+- **disturbance**: burned taiga, larch burn, moth-killed birch, avalanche tracks. Their share follows from how often the disturbance comes back and how long it shows, see [[Biome Selection]]
 - **regional flora**: kauri, mopane, bristlecone pine
 
 A variant keeps its parent's climate, music, mobs and structures unless noted. It has its own ground, plants, trees and colours. It replaces its parent in patches about 3 km across. With no preference it covers about a third of the parent's area; the **Favoured where** column says what makes it more common. Over the calibration areas most variants cover 20-50 % of their parent. For a switched-off azonal biome, its variant is gone too. Details: [[Biome Selection]].
@@ -305,7 +305,7 @@ The variants bring 16 new trees: Joshua tree, bristlecone pine, giant coast redw
 
 | Variant | Parent | What it is | Favoured where | Trees and shrubs | Plants and features | Surface |
 |---|---|---|---|---|---|---|
-| **Burned Taiga (Fire Regrowth)**<br>`burned_taiga` | Boreal Forest (True Taiga) | Taiga after a forest fire | Drier taiga | **Charred snags**, regrowing aspen, birch, pine and black spruce | Charred fallen logs, fireweed (allium, pink tulip), grass, blueberries | Coarse dirt, black terracotta (charcoal), podzol, grass |
+| **Burned Taiga (Fire Regrowth)**<br>`burned_taiga` | Boreal Forest (True Taiga) | Taiga after a forest fire | About a seventh of the taiga, more where it is dry | **Charred snags**, regrowing aspen, birch, pine and black spruce | Charred fallen logs, fireweed (allium, pink tulip), grass, blueberries | Coarse dirt, black terracotta (charcoal), podzol, grass |
 | **Black Spruce Muskeg**<br>`black_spruce_muskeg` | Lichen Woodland (Open Taiga) | Spruce bog (Canadian Shield) | A mire, not placed by noise: wet ground under a peat climate, T below about 2 °C, continental and on the dry side (P < 1.9 times the evaporation), or on permafrost with warm summers | Black spruce, stunted spruce, larch; Labrador tea (dwarf birch) | Pools, sphagnum (moss), cranberry, cottongrass, pitcher plants | Mud, moss, podzol, grass |
 | **Palsa Mire**<br>`palsa_mire` | Forest-Tundra (Ecotone) | Peatland with frozen peat mounds (Lapland) | A mire, not placed by noise: wet ground under a peat climate with permafrost (T < −1 °C; on Earth palsas lie at −1 to −6 °C) | Dwarf birch, stunted spruce | **Palsa mounds** (podzol), pools, cottongrass, cloudberry, lichen | Mud, moss, podzol, grass |
 | **Quaking Aspen Grove**<br>`quaking_aspen_grove` | Aspen Parkland | Closed clonal aspen stand | Moister parkland (A 1.2-1.7) | Aspen, a few spruces; willow and hazel | Tall forbs (tall grass), grass, flowers, ferns, leaf litter | As the parent; counts as forest |
@@ -379,10 +379,10 @@ Eleven biomes fill borders where two climate zones used to meet abruptly. Each s
 |---|---|---|---|
 | **Semi-Desert Grassland**<br>`semi_desert_grassland` | hot desert and thorn savanna / warm steppe | Sahel acacia-grass steppe, Chihuahuan desert grassland | **Mesquite Coppice Dunes** (sandy basin margins) |
 | **Krummholz Treeline**<br>`krummholz_treeline` | alpine tundra and subalpine forest | flagged spruce, fir and stone pine tree islands (Rockies, Alps) | **Dwarf Mountain Pine Thicket** (steep limestone/granite) |
-| **Mountain Birch Woodland**<br>`mountain_birch_woodland` | forest-tundra and boreal/hemiboreal forest; oceanic tree line | Fennoscandian and Icelandic mountain birch, Kamchatka stone birch | **Moth-Killed Birch Woodland** (continental side, valley inversions) |
+| **Mountain Birch Woodland**<br>`mountain_birch_woodland` | forest-tundra and boreal/hemiboreal forest; oceanic tree line | Fennoscandian and Icelandic mountain birch, Kamchatka stone birch | **Moth-Killed Birch Woodland** (one wood in 10-20; continental side, valley inversions) |
 | **Thornveld**<br>`thornveld` | warm steppe and open savanna, frost-prone | Highveld thornveld, Tamaulipan thornscrub | **Black-Clay Turf Thornveld** (flat volcanic/clay plains) |
 | **Forest-Steppe**<br>`forest_steppe` | cold steppe and deciduous/hemiboreal forest | East European and Kazakh forest-steppe on chernozem | **Steppe Pine Bor** (sandy river terraces) |
-| **Mountain Forest-Steppe (Larch)**<br>`mountain_forest_steppe` | alpine/cold steppe and mountain conifer forest | Mongolian and Altai larch forest-steppe | **Larch Burn (Birch Regrowth)** (disturbance patches) |
+| **Mountain Forest-Steppe (Larch)**<br>`mountain_forest_steppe` | alpine/cold steppe and mountain conifer forest | Mongolian and Altai larch forest-steppe | **Larch Burn (Birch Regrowth)** (about one wood in 8) |
 | **Chenopod Shrubland (Saltbush)**<br>`chenopod_shrubland` | mallee and desert, Australasian realm | Riverina and Nullarbor saltbush/bluebush plains | **Gibber Plain** (flat stony tablelands) |
 | **Forest-Savanna Mosaic**<br>`forest_savanna_mosaic` | wooded savanna and monsoon forest | Guinean and Congolian forest-savanna mosaic | **Bowal Ironstone Grassland** (flat interfluve tops) |
 | **Espinal (Thorn Woodland)**<br>`espinal` | temperate deciduous forest and savanna near 15 °C | Argentine espinal, Texas mesquite-oak woodland | **Yatay Palm Grove** (sandy soils) |
