@@ -582,6 +582,8 @@ abstract class PlanStreets extends PlanSite {
         q.slopeCost = 4;
         q.turnCost = 3.5;
         q.maxSpan = cls <= RoadNetwork.TRUNK ? 72 : cls == RoadNetwork.ROAD ? 44 : 30;
+        // the busier the road, the sooner a bridge pays that saves a way round
+        if (cls <= RoadNetwork.TRUNK) q.bridgeCost = 1.3;
         q.maxGap = 30;
         q.wander = p.form == Form.PLANNED ? 0 : 6;
         q.seed = SettlementIndex.mix(s.seed(), 0x3A7, ways.size());
@@ -796,7 +798,15 @@ abstract class PlanStreets extends PlanSite {
             if (far || bankAt(e.x(), e.z()) == 1) q.maxSpan = 0;
             double[] m = far ? new double[]{farX, farZ, Double.NaN} : hasSquare() ? mouth(e.x(), e.z()) : new double[]{cx, cz, Double.NaN};
             double level = far ? levelAt(farX, farZ) : hasSquare() ? qy : Double.NaN;
-            Way w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], far || hasSquare() || !ways.isEmpty(), 6, e.link(), e.cls());
+            boolean join = far || hasSquare() || !ways.isEmpty();
+            Way w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], join, 6, e.link(), e.cls());
+            if (w == null) {
+                // a small road too gets the bridge and the climb it needs, rather than a town no road in
+                if (q.maxSpan > 0) q.maxSpan = 76;
+                q.gradeLimit = 1;
+                w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], join, 6, e.link(), e.cls());
+                if (w == null) w = street(0, q, e.x(), e.z(), e.y(), Double.NaN, m[0], m[1], level, Double.NaN, join, 6, e.link(), e.cls());
+            }
             if (w == null) p.notes.add("no way in from " + Math.round(e.x() - cx) + "," + Math.round(e.z() - cz));
             else {
                 w.joined = true;
