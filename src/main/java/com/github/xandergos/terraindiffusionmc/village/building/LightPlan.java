@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village.building;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province;
 import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
@@ -66,13 +67,15 @@ public final class LightPlan {
     private static BuildingSite station(Ask a, int up, int wealth, double q, double q2, Palette p, IntBinaryOperator ground, int sea) {
         int here = ground.applyAsInt(a.x, a.z), far = Math.max(Math.abs(a.houseX - a.x), Math.abs(a.houseZ - a.z));
         boolean cliff = here - sea > 13 && up < 16;
-        if (far > 3) {
+        Tradition t = p.tradition();
+        int light = wealth == 2 && up >= 26 && p.rock() == Province.SOFT_SEDIMENT && t != Tradition.BOREAL && t != Tradition.NORTH_COAST && k(a, 9) < 0.45 ? up + 1000 : up;   // on soft ground a rich port sets an iron frame on legs
+        if (far > 3 && !a.stump) {   // where an older light stood before, its stump takes the place of the house
             Direction in = toward(a.houseX - a.x, a.houseZ - a.z), side = Math.abs(a.houseX - a.x) > Math.abs(a.houseZ - a.z) ? a.houseZ > a.z ? Direction.SOUTH : Direction.NORTH : a.houseX > a.x ? Direction.EAST : Direction.WEST;
             int v = up < 9 ? 5 : wealth == 2 && q < 0.6 ? 1 : wealth == 0 && q < 0.25 && up < 13 ? 5 : q2 < 0.3 ? 2 : 0;
             BuildingSite best = null;
             int least = v == 5 ? 6 : 8;   // more than this under the house would be a quarry
             for (Direction d : new Direction[]{in, side}) {
-                BuildingSite s = on(BuildingType.LIGHTHOUSE, v, a.x, a.z, d, ground.applyAsInt(a.houseX, a.houseZ), up, wealth, a, p, ground);
+                BuildingSite s = on(BuildingType.LIGHTHOUSE, v, a.x, a.z, d, ground.applyAsInt(a.houseX, a.houseZ), light, wealth, a, p, ground);
                 int lo = 999, hi = -999, y = s.groundY();
                 for (int x = 1; x < s.width() - 1; x++) for (int z = 0; z < 11; z++) { int g = s.terrain(x, z) + y; lo = Math.min(lo, g); hi = Math.max(hi, g); }
                 if (lo > sea && hi - lo < least) { least = hi - lo; best = level(s, lo, hi); }
@@ -81,7 +84,7 @@ public final class LightPlan {
         }
         Direction in = land(ground, a.x, a.z);
         int v = a.stump ? 6 : cliff ? 4 : 3;
-        BuildingSite s = on(BuildingType.LIGHTHOUSE, v, a.x, a.z, in, here, up, wealth, a, p, ground);
+        BuildingSite s = on(BuildingType.LIGHTHOUSE, v, a.x, a.z, in, here, light, wealth, a, p, ground);
         int front = s.terrain(s.width() / 2, 0) + here;
         return level(s, front, front - 1);
     }

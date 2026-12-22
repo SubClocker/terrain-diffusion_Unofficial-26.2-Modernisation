@@ -67,7 +67,7 @@ public final class RankCheck {
                     if (bad.isEmpty()) continue;
                     faults++;
                     count.merge(t.name(), 1, Integer::sum);
-                    first.putIfAbsent(t + ":" + v + ":" + tr, t + ":" + v + ":" + tr + " i=" + i + " wealth " + w + " repair " + r + ": " + bad.size() + " cells, " + bad.get(0) + (bad.size() > 1 ? "; " + bad.get(bad.size() - 1) : ""));
+                    first.putIfAbsent(t + ":" + v + ":" + tr, t + ":" + v + ":" + tr + " i=" + i + " wealth " + w + " repair " + r + ": " + bad.size() + " cells, " + bad.get(0) + (bad.size() > 1 ? "; " + bad.get(bad.size() / 2) + "; " + bad.get(bad.size() - 1) : ""));
                 }
             }
         }
@@ -88,16 +88,20 @@ public final class RankCheck {
             BlockState p = a.k.at(x, y, z), q = b.k.at(x, y, z);
             if (p == q) continue;
             n++;
-            if (p.is(q.getBlock()) || sameShape(p, q)) continue;
+            if (p.is(q.getBlock()) || sameShape(p, q) || rail(p) && rail(q) || p.getLightEmission() > 13 && q.getLightEmission() > 13) continue;
             if (y < 0 && !(a.k.drawn(x, y, z) && b.k.drawn(x, y, z))) continue;   // the world's own ground
             int i = a.k.index(x, y, z);
             if (a.k.loose.get(i) || b.k.loose.get(i)) continue;
             if (y >= 0 && fitting(p, a, i) && fitting(q, b, i)) continue;   // shutters, a pot, a creeper, a fence in the garden
             if (ruin && (y >= b.k.fallen || q.isAir() && !Kit.full(p) && !(p.getBlock() instanceof net.minecraft.world.level.block.StairBlock || p.getBlock() instanceof net.minecraft.world.level.block.SlabBlock))) continue;
+            if (p.isAir() && a.out.get(i) && Look.name(q).endsWith("_log")) continue;   // ends of the round logs of a poor house
             bad.add("(" + x + "," + y + "," + z + ") " + Look.name(p) + " and " + Look.name(q));
         }
         return n;
     }
+
+    /** A rail of wood may become one of iron. */
+    private static boolean rail(BlockState s) { return s.getBlock() instanceof net.minecraft.world.level.block.FenceBlock || s.getBlock() instanceof net.minecraft.world.level.block.IronBarsBlock; }
 
     /** Air outside, or something small that hangs or stands there. */
     private static boolean fitting(BlockState s, Drawn d, int i) {

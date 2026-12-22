@@ -159,6 +159,8 @@ public final class BuildingCheck {
             s = s.side(left ? 'R' : right ? 'L' : (seed & 1) == 0 ? 'L' : 'R');
             if (t == BuildingType.CORNER_HOUSE) s = s.joinBack((seed & 2) == 0);
         }
+        int n = Math.floorMod((int) seed, 12);
+        s = s.arcade(n % 4 == 3).floors(n > 7 ? n - 7 : 0);
         w.site = s;
         for (int lz = 0; lz < d; lz++) for (int lx = 0; lx < wd; lx++) s.terrainLocal()[lz * wd + lx] = (short) w.g(s.worldX(lx, lz), s.worldZ(lx, lz));
         return s;
@@ -431,6 +433,15 @@ public final class BuildingCheck {
             return n.equals("hay_block") || n.equals("moss_block") || n.equals("melon") || n.equals("pumpkin") || n.equals("barrel") || n.endsWith("_wool") || n.endsWith("bookshelf") || n.equals("crafting_table");
         }
 
+        /** Not only under the edge of a roof: every column around is covered too. */
+        private boolean indoors(int i) {
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                int j = at(x(i) + dx, y(i), z(i) + dz);
+                if (j < 0 || f[j][0] <= 0 && !covered(j, 9)) return false;
+            }
+            return true;
+        }
+
         /** Holes beside the ways indoors, and floors nobody gets to. */
         void floors() {
             int up = 0, reached = 0, miss = -1;
@@ -447,7 +458,7 @@ public final class BuildingCheck {
                     if (!pass(x, y, z) || !pass(x, y + 1, z) || climb(at(x, y, z)) || climb(at(x, y - 1, z))) continue;
                     int drop = 0;
                     while (drop < 12 && pass(x, y - drop - 1, z)) drop++;
-                    if (drop >= 4) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
+                    if (drop >= 4 && indoors(i)) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
                 }
             }
             if (up - reached > 6) add(found, 11, id + " " + (up - reached) + " of " + up + " cells, " + where(miss));
