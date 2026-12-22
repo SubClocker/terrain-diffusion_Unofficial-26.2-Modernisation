@@ -185,6 +185,17 @@ final class RoadTile {
         return false;
     }
 
+    /** Points on the middles of the roads within {@code reach} of a place, some 2 blocks apart. */
+    List<double[]> middles(double x, double z, double reach) {
+        List<double[]> out = new ArrayList<>();
+        for (Pass p : passes) {
+            if (p.line == null) continue;
+            int step = Math.max(1, (int) Math.round(2 / Math.max(0.2, p.line.n < 2 ? 2 : Math.hypot(p.line.x[1] - p.line.x[0], p.line.z[1] - p.line.z[0]))));
+            for (int i = 0; i < p.line.n; i += step) if (Math.abs(p.line.x[i] - x) < reach && Math.abs(p.line.z[i] - z) < reach) out.add(new double[]{p.line.x[i], p.line.z[i]});
+        }
+        return out;
+    }
+
     /** Whether plants have to keep off block (x, z); trees keep 3 blocks away. */
     static boolean keepsOff(int x, int z, boolean tree) {
         RoadTile r = peek(x, z);

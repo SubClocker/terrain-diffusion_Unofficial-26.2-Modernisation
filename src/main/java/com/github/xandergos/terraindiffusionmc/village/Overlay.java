@@ -21,7 +21,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
  * <p>Two layers: <b>columns</b> bring the ground to a level (fill below, clear above, one top block), <b>blocks</b> are set
  * after them. Blocks below a column's water level are waterlogged where they can be, and air never replaces water.
  */
-final class Overlay {
+final class Overlay implements Things.Put {
     static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
     Terrain t;
@@ -57,7 +57,7 @@ final class Overlay {
         return columns.get(BlockPos.asLong(x, 0, z));
     }
 
-    void set(int x, int y, int z, BlockState s) {
+    public void set(int x, int y, int z, BlockState s) {
         if (!t.in(x, z)) return;
         s = Paving.laid(s);
         short wl = t.wy[t.i(x, z)];
@@ -87,7 +87,7 @@ final class Overlay {
     }
 
     /** Sets a block only where nothing has been put yet. */
-    void soft(int x, int y, int z, BlockState s) {
+    public void soft(int x, int y, int z, BlockState s) {
         if (blocks.get(BlockPos.asLong(x, y, z)) == null) set(x, y, z, s);
     }
 

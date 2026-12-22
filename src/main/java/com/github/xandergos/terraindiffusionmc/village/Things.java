@@ -534,7 +534,23 @@ final class Things {
     static void tree(Layout l, int x, int z, int y, Tree k, boolean old, long seed) {
         if (!l.t.in(x, z) || k == Tree.NONE) return;
         mark(l, x, z);
-        Overlay o = l.o;
+        if (old && k == Tree.PLANE) {
+            mark(l, x + 1, z);
+            mark(l, x, z + 1);
+            mark(l, x + 1, z + 1);
+        }
+        tree(l.o, x, z, y, k, old, seed);
+    }
+
+    /** Where the blocks of a tree go: {@code soft} only where nothing is yet. */
+    interface Put {
+        void set(int x, int y, int z, BlockState s);
+
+        void soft(int x, int y, int z, BlockState s);
+    }
+
+    /** The same tree at the same place whoever asks, so that each chunk can draw its own part of it. */
+    static void tree(Put o, int x, int z, int y, Tree k, boolean old, long seed) {
         String log = switch (k) {
             case BIRCH -> "birch_log";
             case PINE -> "spruce_log";
@@ -611,11 +627,6 @@ final class Things {
                         o.set(x + 1, y + q, z + 1, trunk);
                     }
                 }
-                if (big) {
-                    mark(l, x + 1, z);
-                    mark(l, x, z + 1);
-                    mark(l, x + 1, z + 1);
-                }
                 // limbs carrying the lobes of the crown
                 int lobes = rad > 3 ? 4 : rad > 2.2 ? 3 : 0;
                 double a0 = r2 * Math.PI * 2;
@@ -631,7 +642,7 @@ final class Things {
         }
     }
 
-    private static void disc(Overlay o, int cx, int y, int cz, double r, BlockState leaf, long seed, double gaps) {
+    private static void disc(Put o, int cx, int y, int cz, double r, BlockState leaf, long seed, double gaps) {
         int R = (int) Math.ceil(r);
         for (int dz = -R; dz <= R; dz++)
             for (int dx = -R; dx <= R; dx++) {
@@ -641,7 +652,7 @@ final class Things {
             }
     }
 
-    private static void blob(Overlay o, int cx, int cy, int cz, double r, double v, BlockState leaf, long seed) {
+    private static void blob(Put o, int cx, int cy, int cz, double r, double v, BlockState leaf, long seed) {
         int R = (int) Math.ceil(r), V = (int) Math.ceil(v);
         for (int dy = -V; dy <= V; dy++)
             for (int dz = -R; dz <= R; dz++)
