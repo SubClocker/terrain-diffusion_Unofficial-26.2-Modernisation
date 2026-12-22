@@ -216,13 +216,16 @@ final class WakeField {
     private void wake(Thing t, int bx, int bz) {
         double u = t.u, a = 0.5 * t.d, bubble = WakeFlow.bubble(t.d, t.h), size = Math.sqrt(Math.min(t.d, 6));
         // foam: some bubbles along the edges from half a metre a second on, white from about 1.7 on
-        double line = 0.75 * WakeFlow.smooth((u - 0.45) / 1.9) * Math.min(1, 0.5 + 0.5 * t.d) * (0.8 + 0.4 * t.own(5));
+        double line = (0.36 * WakeFlow.smooth((u - 0.25) / 0.5) + 0.39 * WakeFlow.smooth((u - 0.8) / 1.6)) * Math.min(1, 0.5 + 0.5 * t.d) * (0.8 + 0.4 * t.own(5));
         double churn = 0.80 * WakeFlow.smooth((u - 1.35) / 1.9) * Math.min(1, 0.45 + 0.55 * t.d) * (0.8 + 0.4 * t.own(6)) * t.share;
         double cushion = 0.85 * WakeFlow.smooth((u - 1.1) / 2.2) * t.share;
-        double last = (0.8 + 1.25 * u) * size * (0.75 + 0.5 * t.own(7)), end = 3.4 * last + t.d;
+        double last = (0.8 + 1.25 * u) * size * (0.75 + 0.5 * t.own(7)), trail = Math.max(last, (4 + 5 * Math.min(u, 3)) * size * (0.8 + 0.4 * t.own(12))), end = 3 * trail + t.d;
+        // what the white water leaves in the wake: single bubbles, for ten widths and more
+        double veil = 0.40 * WakeFlow.smooth((u - 1.1) / 1.3) * Math.min(1, 0.5 + 0.5 * t.d) * t.share;
         boolean wall = t.banks == 3;
-        if (wall) line = churn = 0;
-        double slackEnd = Math.min(DOWN - 4, 14 * t.d + 4), reach = Math.max(end, slackEnd), wide = Math.max(WakeFlow.halfWidth(slackEnd, t.d), a + 1) + 1;
+        if (wall) line = churn = veil = 0;
+        end = Math.min(end, DOWN - 2);
+        double slackEnd = Math.min(DOWN - 4, 20 * t.d + 4), reach = Math.max(end, slackEnd), wide = Math.max(WakeFlow.halfWidth(slackEnd, t.d), a + 1) + 1;
         double left = 0.8 + 0.4 * t.own(8), right = 0.8 + 0.4 * t.own(9), lean = 0.10 * (t.own(10) - 0.5);
         for (int j = 0; j < N; j++) {
             double z = bz + (j + 0.5) / PER - t.z;
@@ -242,7 +245,7 @@ final class WakeField {
                     f = Math.max(f, cushion * Math.exp(-Math.pow(Math.hypot(e, out) / (0.10 + 0.06 * u * (0.5 + rough) * Math.min(1, t.d)), 2)));
                 }
                 if (back > -0.4 * t.l - 0.2 && back < end) {
-                    double b = Math.max(0, back), fade = Math.exp(-b / last);
+                    double b = Math.max(0, back), fade = Math.min(1, 0.45 * Math.exp(-b / last) + 0.75 * Math.exp(-b / trail)) * WakeFlow.smooth((end - b) / (0.3 * end));
                     if (line > 0.01) {
                         // the lines where the slack and the fast water rub, closing behind the slack and spreading after it
                         double close = WakeFlow.smooth(b / (1.6 * bubble)), at = a * (1 + 0.10 * b / Math.max(bubble, 0.3) * (1 - close) - 0.25 * close) + 0.05 * b;
@@ -254,6 +257,10 @@ final class WakeField {
                         double w = a * (0.9 + 0.12 * b), in = 1 - WakeFlow.smooth((m / w - 0.55) / 0.6), rough = grain(t, s * 1.9, n * 2.6, 3);
                         double c = Math.exp(-Math.pow(Math.max(0, b - 0.8 * bubble) / (0.75 * last), 1.3));
                         f = Math.max(f, churn * in * c * (0.35 + 1.0 * rough));
+                    }
+                    if (veil > 0.01 && back > 0) {
+                        double w = WakeFlow.halfWidth(b, t.d), in = 1 - WakeFlow.smooth((m / w - 0.4) / 0.6), rough = grain(t, s * 0.8, n * 1.9, 6);
+                        f = Math.max(f, veil * in * Math.exp(-b / trail) * (0.45 + 1.1 * rough) * WakeFlow.smooth((end - b) / (0.3 * end)));
                     }
                 }
                 if (f > 0) bare[o] *= 1 - Math.min(0.96, f);
@@ -281,7 +288,7 @@ final class WakeField {
     /** Which thing's eddies come by here. */
     private void place(Thing t, int bx, int bz, double[] best, double[] second, float[] bs, float[] bn, float[] beat, float[] bd, float[] bv) {
         if (t.over > 0 || t.banks == 3) return;
-        double street = WakeFlow.shedding(t.d, t.h) * t.share, reach = 14 * t.d + 3;
+        double street = WakeFlow.shedding(t.d, t.h) * t.share, reach = Math.min(DOWN - 2, 22 * t.d + 3);
         // (the picture's water runs at so many blocks a second for each m/s)
         double f = WakeFlow.STROUHAL * t.u * com.github.xandergos.terraindiffusionmc.world.WaterDrag.BLOCKS_PER_METRE / t.d;
         int whole = (int) Math.max(1, Math.min(2047, Math.round(f * ROUND * (0.93 + 0.14 * t.own(11)))));

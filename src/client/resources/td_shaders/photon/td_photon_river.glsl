@@ -56,13 +56,13 @@ float td_surf_cover(vec2 scene_xz) {
     return clamp(-td_river_texel(uv).z, 0.0, 1.0);
 }
 
-// Value noise drawn out along the current (samples in a row along it), 0..1 with its contrast restored.
-float td_river_streaks(vec2 at, vec2 dir, uint salt) {
+// Value noise of k cells a block drawn out along the current (samples in a row along it), 0..1 with its contrast restored.
+float td_river_streaks(vec2 at, vec2 dir, int k, uint salt) {
     float sum = 0.0;
     for (int j = -3; j <= 3; j++) {
-        vec2 q = (cameraPositionFract.xz + at + dir * (0.62 * float(j))) * 2.0;
+        vec2 q = (cameraPositionFract.xz + at + dir * ((k == 2 ? 0.62 : 1.0 / float(k)) * float(j))) * float(k);
         vec2 i = floor(q), f = q - i;
-        ivec2 c = cameraPositionInt.xz * 2 + ivec2(i);
+        ivec2 c = cameraPositionInt.xz * k + ivec2(i);
         f = f * f * (3.0 - 2.0 * f);
         sum += mix(mix(td_foam_hash(c, salt), td_foam_hash(c + ivec2(1, 0), salt), f.x),
                    mix(td_foam_hash(c + ivec2(0, 1), salt), td_foam_hash(c + ivec2(1, 1), salt), f.x), f.y);
@@ -85,7 +85,13 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
     td_river_air = wake.air;
     v *= 1.0 - 0.75 * wake.slack;
     vec2 grad = wake.grad;
-    float a1 = min(0.022 + 0.050 * v + 0.16 * r.white, 0.30) * (1.0 - 0.6 * wake.slack);
+    float a1 = min(0.022 + 0.050 * v + 0.16 * r.white, 0.30) * (1.0 - 0.85 * wake.slack) * (1.0 - 0.35 * wake.near);
+    // foam gathers where fast water runs along slow
+    float shear = 0.0;
+    if (r.white > 0.003 && r.white < 0.30) {
+        vec2 across = vec2(-dir.y, dir.x) * 3.0, base = cameraPositionFract.xz + scene_xz - uRiverBox.xy;
+        shear = clamp(abs(length(td_river_texel((base + across) / uRiverBox.z).xy) - length(td_river_texel((base - across) / uRiverBox.z).xy)) / max(speed, 0.5) * 3.0 - 0.2, 0.0, 1.0);
+    }
     float near = 1.0 - smoothstep(0.04, 0.22, footprint), mid = 1.0 - smoothstep(0.15, 0.6, footprint);
     // standing waves, their crests across the current, drawn in the two nearest of 16 fixed directions
     float stand = smoothstep(0.35, 1.0, v) * (0.35 + 0.90 * r.white) * mid * (1.0 - 0.75 * wake.near), crest = 0.0;   // (behind a thing stand its own waves)
@@ -134,18 +140,22 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
         ride += w * g;
         norm += w * w;
         float want = r.white;
-        if (want > 0.01) {
+        if (want > 0.003) {
             // it breaks on the standing waves' upstream faces and is drawn out into streaks below them; where the
             // water falls it is white all over
-            float streak = td_river_streaks(at, dir, salt + 3u), web = smoothstep(0.10, 0.30, r.white);
+            float streak = td_river_streaks(at, dir, 2, salt + 3u), web = smoothstep(0.10, 0.30, r.white);
             float shape = 0.12 + 1.15 * streak + 0.75 * clamp(crest, -0.4, 1.0);
             want = clamp(want * mix(shape, 1.25, smoothstep(0.80, 0.97, r.white)), 0.0, 1.0);
             vec2 rl;
             float li;
             // (on smooth fast water no net of foam all over, only single streaks along the current)
-            want *= mix(smoothstep(0.70, 1.0, streak), 1.0, web);
-            float f = want > 0.004 ? td_foam(at, want, footprint, rl, li) : 0.0;
-            if (want <= 0.004) { rl = vec2(0.0); li = 1.0; }
+            float f = web > 0.0 ? web * td_foam(at, want, footprint, rl, li) : 0.0;
+            if (web <= 0.0) { rl = vec2(0.0); li = 1.0; }
+            if (web < 1.0) {
+                // (few and long: threads within the broad streaks, most of them where the shear gathers them)
+                float broad = smoothstep(0.80 - 0.35 * shear, 1.0, streak);
+                if (broad > 0.0) f += (1.0 - web) * min(8.0 * r.white, 0.55) * broad * smoothstep(0.86 - 0.25 * shear, 1.0, mix(0.5, td_river_streaks(at, dir, 5, salt + 5u), mid));
+            }
             foam += w * f;
             relief += w * rl * f;
             light += w * li;

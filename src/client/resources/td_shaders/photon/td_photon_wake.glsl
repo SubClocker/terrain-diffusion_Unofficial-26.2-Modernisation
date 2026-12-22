@@ -102,7 +102,7 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
     vec2 part = q - 128.0 * floor(q * (1.0 / 128.0));
     vec4 own = texelFetch(uRiverTex, ivec2(768, 1024) + min(ivec2(part * 2.0), ivec2(255)), 0);
     vec2 side = vec2(-dir.y, dir.x), way = vec2(0.0), dimple = vec2(0.0);
-    float swirl = 0.0;
+    float swirl = 0.0, rolled = 0.0;
     float wide = max(own.x, 0.1);
     if (own.y < 3.4 && at.w > 0.01 && at.z > 0.5) {
         vec2 g = td_wake_short(at.x + 0.5 * wide, at.y, wide, 0.5 * own.y, footprint);
@@ -123,11 +123,17 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
             // (its middle lies deeper: the water turns round it)
             dimple += (dir * o.x + side * o.y) * e;
             swirl += e;
+            // what floats is rolled up in it: an arm that winds in, turning as the eddy drifts
+            if (e > 0.02) {
+                float r = length(o), turned = atan(o.y, o.x) * (i == 0 ? 1.0 : -1.0) + 3.4 * r + 1.5 * x;
+                float arm = 0.5 + 0.5 * cos(turned);
+                rolled += arm * arm * arm * smoothstep(0.05, 0.35, r) * e;
+            }
         }
-        dimple *= min(0.14 + 0.08 * speed * wide, 0.30) * smoothstep(0.2, 0.8, speed);
+        dimple *= min(0.26 + 0.10 * speed * wide, 0.44) * smoothstep(0.2, 0.8, speed);
         // the edge between slack and stream: a sharp crease
         float o = (abs(at.y - dot(way, side)) - 0.5 * wide * (1.0 + 0.06 * x)) / (0.05 + 0.02 * wide * (1.0 + x));
-        dimple -= side * (sign(at.y) * 0.26 * o * exp(-o * o) * smoothstep(-0.6, 0.1, x) * exp(-0.35 * x) * at.w * smoothstep(0.3, 1.0, speed));
+        dimple -= side * (sign(at.y) * 0.50 * o * exp(-o * o) * smoothstep(-0.6, 0.1, x) * exp(-0.22 * x) * at.w * smoothstep(0.3, 1.0, speed));
     }
     // from where a texel is smaller than a pixel on, the averaged picture
     float t = smoothstep(0.10, 0.30, footprint);
@@ -143,7 +149,7 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
     w.grad += fade * (still.xy * (1.0 - smoothstep(0.7, 2.0, footprint)) + dimple * (1.0 - smoothstep(0.1, 0.4, footprint)));
     // (the bubbles in the water: the foam's mean round about)
     w.air = fade * clamp(1.5 * textureLod(uRiverTex, td_wake_at(q - way, 2.0, vec2(256.0, 1024.0)), 0.0).z, 0.0, 1.0);
-    float white = clamp(moved.z + 0.5 * swirl * smoothstep(1.4, 4.5, speed) * (0.25 + moved.w), 0.0, 1.0);
+    float white = clamp(moved.z + 0.5 * swirl * smoothstep(0.7, 4.0, speed) * (0.3 + moved.w) + 0.55 * rolled * smoothstep(0.4, 1.4, speed) * (1.0 - moved.z), 0.0, 1.0);
     if (white > 0.004) {
         // a pattern in the thing's own frame, so that it needs no turning of world coordinates: the stream takes the shreds
         // along; right behind the thing they turn slowly in the slack. Seen from far off only the mean is left.
@@ -156,7 +162,7 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
         float plain = max(1.0 - smoothstep(0.0, 0.12, at.w), smoothstep(0.12, 0.5, footprint));
         // (the clock starts anew every 14 minutes)
         plain = max(plain, 1.0 - smoothstep(0.0, 0.3, min(uRiverBox.w, 256.0 - uRiverBox.w)));
-        f = mix(f, vec4(white * mix(0.5, 1.0, white), 1.0, 0.0, 0.0), plain);
+        f = mix(f, vec4(white * mix(0.7, 1.0, white), 1.0, 0.0, 0.0), plain);
         white = f.x;
         w.light = f.y;
         w.relief = fade * (dir * f.z + side * f.w);
