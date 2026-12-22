@@ -131,6 +131,12 @@ public final class TreeForm {
         return f == null ? 0f : f;
     }
 
+    /** Radius of the stem near the foot (sixteenths) of a tree this high. */
+    public float trunkRadius(float height) {
+        float rel = height / heightMid();
+        return Math.max(1f, trunk * (float) StrictMath.pow(rel, 1.375));
+    }
+
     public float heightMid() {
         return 0.5f * (hLo + hHi);
     }

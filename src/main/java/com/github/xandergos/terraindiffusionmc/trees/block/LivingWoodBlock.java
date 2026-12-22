@@ -10,10 +10,13 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
@@ -21,9 +24,9 @@ import net.minecraft.world.level.block.BonemealableBlock;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.pathfinder.PathComputationType;
@@ -64,20 +67,49 @@ public abstract class LivingWoodBlock extends Block implements SimpleWaterlogged
     /** The same cell in another wood. */
     public abstract BlockState withWood(BlockState state, LivingWood wood);
 
+    /** Whether water stands in the cell too. */
+    public boolean wet(BlockState state) {
+        return false;
+    }
+
+    /** The state with or without water; the same if this wood knows no water there. */
+    public BlockState withWater(BlockState state, boolean water) {
+        return state;
+    }
+
     @Override
-    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(WATERLOGGED);
+    public boolean canPlaceLiquid(@org.jspecify.annotations.Nullable LivingEntity user, BlockGetter level, BlockPos pos, BlockState state, Fluid fluid) {
+        return fluid == Fluids.WATER && !wet(state) && wet(withWater(state, true));
+    }
+
+    @Override
+    public boolean placeLiquid(LevelAccessor level, BlockPos pos, BlockState state, FluidState fluid) {
+        if (wet(state) || fluid.getType() != Fluids.WATER) return false;
+        BlockState s = withWater(state, true);
+        if (!wet(s)) return false;
+        if (!level.isClientSide()) {
+            level.setBlock(pos, s, Block.UPDATE_ALL);
+            level.scheduleTick(pos, fluid.getType(), fluid.getType().getTickDelay(level));
+        }
+        return true;
+    }
+
+    @Override
+    public ItemStack pickupBlock(@org.jspecify.annotations.Nullable LivingEntity user, LevelAccessor level, BlockPos pos, BlockState state) {
+        if (!wet(state)) return ItemStack.EMPTY;
+        level.setBlock(pos, withWater(state, false), Block.UPDATE_ALL);
+        return new ItemStack(Items.WATER_BUCKET);
     }
 
     @Override
     protected FluidState getFluidState(BlockState state) {
-        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
+        return wet(state) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
     }
 
     @Override
     protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
                                      net.minecraft.core.Direction direction, BlockPos neighbourPos, BlockState neighbour, RandomSource random) {
-        if (state.getValue(WATERLOGGED)) ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
+        if (wet(state)) ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         return state;
     }
 
@@ -88,7 +120,7 @@ public abstract class LivingWoodBlock extends Block implements SimpleWaterlogged
 
     @Override
     protected boolean propagatesSkylightDown(BlockState state) {
-        return !state.getValue(WATERLOGGED);
+        return !wet(state);
     }
 
     /**

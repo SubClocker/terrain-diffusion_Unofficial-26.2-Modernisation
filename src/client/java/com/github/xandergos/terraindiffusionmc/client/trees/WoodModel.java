@@ -57,9 +57,11 @@ public final class WoodModel implements BlockStateModel {
         final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         BlockGetter level;
 
+        private final Wood.Cells raw = (x, y, z) -> LivingWoodBlock.packed(level.getBlockState(p.set(x, y, z)));
+
         @Override
         public int wood(int x, int y, int z) {
-            return LivingWoodBlock.packed(level.getBlockState(p.set(x, y, z)));
+            return Wood.joined(raw, x, y, z, raw.wood(x, y, z));
         }
 
         @Override
@@ -78,7 +80,7 @@ public final class WoodModel implements BlockStateModel {
     static void draw(BlockGetter level, BlockPos pos, int packed, BranchMesh.Sink sink) {
         Mesher m = MESHER.get();
         m.level = level;
-        m.mesh.emit(m, pos.getX(), pos.getY(), pos.getZ(), packed, sink);
+        m.mesh.emit(m, pos.getX(), pos.getY(), pos.getZ(), Wood.joined(m.raw, pos.getX(), pos.getY(), pos.getZ(), packed), sink);
         m.level = null;
     }
 

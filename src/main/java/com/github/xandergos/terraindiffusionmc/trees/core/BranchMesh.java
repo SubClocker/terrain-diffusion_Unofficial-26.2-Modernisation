@@ -232,7 +232,7 @@ public final class BranchMesh {
             }
         } else if (pk == Wood.BRANCH) {
             node(px, py, pz, pw, b);
-            if (Dirs.DY[dir] == 1 && r >= 3 && !ribs && v.wood(x, y - 1, z) != 0) plate(x, y, z, px, py, pz, dir, r);
+            if (Dirs.DY[dir] == 1 && r >= 3 && !ribs) plate(x, y, z, px, py, pz, dir, r);
             if (!(b.hasMain && b.mx == x && b.my == y && b.mz == z)) side(ax, ay, az, r);
         } else {
             int cx = px, cz = pz, cw = pw;
@@ -247,6 +247,7 @@ public final class BranchMesh {
                 b.x = 0.5f * (px + cx) + 0.5f - ox;
                 b.z = 0.5f * (pz + cz) + 0.5f - oz;
                 b.y = py + 0.5f - oy;
+                if (Dirs.DY[dir] >= 0 && r >= 3 && !ribs) plate(x, y, z, px, py, pz, dir, r);
                 side(ax, ay, az, r);
             }
         }
@@ -312,7 +313,10 @@ public final class BranchMesh {
     /** Ribs of a root plate that lie over each other: the board between this one and the next below. */
     private void plate(int x, int y, int z, int px, int py, int pz, int dir, int r) {
         int w = v.wood(x, y - 1, z), pw = v.wood(px, py - 1, pz);
-        if (Wood.kind(w) != Wood.BRANCH || Wood.dir(w) != dir || pw == 0) return;
+        if (pw == 0) return;
+        // the outermost ribs stand on the ground: there the board goes down to it
+        boolean ends = v.solid(x, y - 1, z);
+        if (ends ? Wood.kind(pw) == Wood.BRANCH && !along(pw, dir) : !along(w, dir)) return;
         float l = (float) Math.sqrt(Dirs.DX[dir] * Dirs.DX[dir] + Dirs.DZ[dir] * Dirs.DZ[dir]);
         if (l < 0.5f) return;
         float sx = Dirs.DZ[dir] / l, sz = -Dirs.DX[dir] / l, h = 0.96f * r / 16f;
@@ -324,7 +328,7 @@ public final class BranchMesh {
                 int c0 = side > 0 ? k : 3 - k;
                 boolean in = c0 == 1 || c0 == 2, down = c0 >= 2;
                 q[k * 3] = in ? bx : ax;
-                q[k * 3 + 1] = (in ? b.y : a.y) - (down ? 1f : 0f);
+                q[k * 3 + 1] = (in ? b.y : a.y) - (down ? in || !ends ? 1f : 0.55f : 0f);
                 q[k * 3 + 2] = in ? bz : az;
                 t[k * 2] = in ? 0 : 16;
                 t[k * 2 + 1] = down ? 16 : 0;
@@ -346,6 +350,12 @@ public final class BranchMesh {
             }
             out.quad(q, t, sx * side, 0, sz * side, BARK);
         }
+    }
+
+    /** Whether a rib runs about the same way out as the direction given. */
+    private static boolean along(int w, int dir) {
+        return Wood.kind(w) == Wood.BRANCH && Wood.radius(w) >= 3
+                && Dirs.DX[Wood.dir(w)] * Dirs.DX[dir] + Dirs.DZ[Wood.dir(w)] * Dirs.DZ[dir] > 0;
     }
 
     /** Turns ring b (already at a point inside the parent) into the start of a side branch towards (ax, ay, az). */
@@ -582,11 +592,12 @@ public final class BranchMesh {
 
     /** Whether the piece of trunk surface at (x, z) from the core belongs to the cell (dx, dz) of the disc. */
     private static boolean owns(int r, float x, float z, int dx, int dz) {
-        int ix = Math.round(x), iz = Math.round(z);
+        // the cells round a core see it from different origins: ties must fall the same way for all of them
+        int ix = (int) Math.floor(x + 0.503f), iz = (int) Math.floor(z + 0.503f);
         ix = Math.max(-2, Math.min(2, ix));
         iz = Math.max(-2, Math.min(2, iz));
         while (!Wood.inDisc(r, ix, iz)) {
-            if (Math.abs(ix) > Math.abs(iz) || (Math.abs(ix) == Math.abs(iz) && Math.abs(x) < Math.abs(z))) ix -= Integer.signum(ix);
+            if (Math.abs(ix) > Math.abs(iz) || (Math.abs(ix) == Math.abs(iz) && Math.abs(x) < Math.abs(z) - 0.003f)) ix -= Integer.signum(ix);
             else iz -= Integer.signum(iz);
         }
         return ix == dx && iz == dz;

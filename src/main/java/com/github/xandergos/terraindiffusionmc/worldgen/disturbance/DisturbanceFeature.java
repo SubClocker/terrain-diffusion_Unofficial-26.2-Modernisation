@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField.Sample;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceRegimes.Regime;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -93,7 +94,15 @@ public final class DisturbanceFeature {
          * the zone's species by the time since the event), so the regime's cohort trees and seedlings are left out.
          */
         final boolean flora = com.github.xandergos.terraindiffusionmc.world.WorldFlora.enabled();
+        /** Living trees: shrubs, stubs and logs are made of branches. */
+        final boolean living = com.github.xandergos.terraindiffusionmc.world.WorldFlora.livingTrees();
         final BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
+
+        /** The living wood of a log block. */
+        static LivingWood wood(BlockState log) {
+            LivingWood w = LivingWood.get(BuiltInRegistries.BLOCK.getKey(log.getBlock()).getPath().replace("_log", ""));
+            return w == null || w.branch() == null ? LivingWood.get("weathered") : w;
+        }
 
         Placer(WorldGenLevel level, ChunkGenerator gen, Sample s) {
             this.level = level;
@@ -241,6 +250,13 @@ public final class DisturbanceFeature {
         }
 
         void placeTree(String name, int x, int y, int z, long h) {
+            if (living) {
+                BlockState now = level.getBlockState(mp.set(x, y, z));
+                if (!now.isAir() && !isPlant(now)) return;
+                clearPlants(x, y - 1, z);
+                com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraFeature.placeLiving(level, name, new BlockPos(x, y, z), h);
+                return;
+            }
             Holder<ConfiguredFeature<?, ?>> f = feature(level.registryAccess(), name);
             if (f == null) return;
             BlockState at = level.getBlockState(mp.set(x, y, z));
@@ -396,6 +412,17 @@ public final class DisturbanceFeature {
                 double base = Math.abs(d1) <= Math.abs(d2) ? c1 : c2, diff = Math.abs(d1) <= Math.abs(d2) ? d1 : d2;
                 double lim = Math.toRadians(30);
                 ang = base + Math.max(-lim, Math.min(lim, diff));
+            }
+            if (living) {
+                long h = DHash.h(seed, S_OBJ + 1, x, z);
+                int gy = groundY(x, z);
+                if (gy == Integer.MIN_VALUE) return false;
+                return com.github.xandergos.terraindiffusionmc.trees.LivingTreePlacer.fallen(level, new BlockPos(x, gy + 1, z), wood(wood), (float) ang, len,
+                        3f + 5f * (float) DHash.u(h, 0), 0.3f + 0.6f * (float) DHash.u(h, 1), false, mossy, h, (gx, gz) -> {
+                            if (Math.abs(gx - (s.x0 + 8)) > 23 || Math.abs(gz - (s.z0 + 8)) > 23) return Integer.MIN_VALUE;
+                            int g = groundY(gx, gz);
+                            return g == Integer.MIN_VALUE || !naturalGround(level.getBlockState(mp.set(gx, g, gz))) ? Integer.MIN_VALUE : g + 1;
+                        });
             }
             for (double tryAng : new double[]{ang, ang + 0.5, ang - 0.5}) {
                 if (tryLog(x, z, tryAng, len, wood, mossy)) return true;

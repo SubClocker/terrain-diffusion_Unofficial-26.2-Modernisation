@@ -42,7 +42,7 @@ final class CrownModel implements BlockStateModel {
     private CrownModel(BlockState state, TextureAtlasSprite[] pictures, Material.Baked particle) {
         this.state = state;
         this.kind = CrownBlock.kind(state);
-        this.size = state.getValue(CrownBlock.SIZE);
+        this.size = CrownBlock.size(state);
         this.pictures = pictures;
         this.particle = particle;
     }

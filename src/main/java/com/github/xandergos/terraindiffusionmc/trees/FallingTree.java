@@ -171,7 +171,7 @@ public class FallingTree extends Entity {
             mx /= mass;
             mz /= mass;
         }
-        boolean upright = cut.getBlock() instanceof TrunkBlock || TreeCells.step(cut) < 0 || Dirs.DY[TreeCells.step(cut)] < 0;
+        boolean upright = cut.getBlock() instanceof TrunkBlock || TreeCells.step(level, hinge, cut) < 0 || Dirs.DY[TreeCells.step(level, hinge, cut)] < 0;
         boolean tilt = upright && top >= 3 && Math.hypot(mx, mz) < 0.8 * top;
         double dx = mx * 1.5, dz = mz * 1.5;
         if (from != null) {

@@ -13,6 +13,8 @@ public final class Wood {
 
     /** Thickest branch that stays one cell (sixteenths of a block). */
     public static final int MAX_BRANCH = 8;
+    /** Thicknesses a branch cell comes in; what lies between is made by the taper from cell to cell. */
+    public static final int[] BRANCH_RADII = {1, 2, 3, 4, 6, 8};
     /** Radii of trunks wider than a block, in sixteenths. */
     public static final int[] CORE_RADII = {10, 12, 14, 16, 19, 22, 26, 30, 35, 40};
     /** Trunks up to this radius may lean from one layer to the next; thicker ones stand straight. */
@@ -95,6 +97,38 @@ public final class Wood {
 
     public static int toCoreZ(int w) {
         return (w >> 5 & 7) - 2;
+    }
+
+    /** Which of {@link #BRANCH_RADII} is nearest to r. */
+    public static int branchClass(float r) {
+        return r < 1.5f ? 0 : r < 2.5f ? 1 : r < 3.5f ? 2 : r < 5f ? 3 : r < 7f ? 4 : 5;
+    }
+
+    /** Reads cells of wood by their place. */
+    public interface Cells {
+        int wood(int x, int y, int z);
+    }
+
+    /**
+     * The packed cell with its way to the parent filled in. Only palm stems need it: they do not store it, for the
+     * parent is always the piece of stem below whose middle lies nearest to this one's.
+     */
+    public static int joined(Cells at, int x, int y, int z, int w) {
+        if (!isPalm(w)) return w;
+        float cx = offX(w), cz = offZ(w), best = 1.3f;
+        int dir = Dirs.DOWN;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                int o = at.wood(x + dx, y - 1, z + dz);
+                if (!isPalm(o)) continue;
+                float ex = dx + offX(o) - cx, ez = dz + offZ(o) - cz, d = ex * ex + ez * ez;
+                if (d < best) {
+                    best = d;
+                    dir = Dirs.of(dx, -1, dz);
+                }
+            }
+        }
+        return w & ~(31 << 2) | dir << 2;
     }
 
     /** The trunk radius class nearest to r (r above {@link #MAX_BRANCH}). */

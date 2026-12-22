@@ -238,15 +238,21 @@ public final class TreeLife {
             stamp++;
         }
 
+        private final Wood.Cells raw = this::plain;
+
         BlockState state(int x, int y, int z) {
             return level.getBlockState(p.set(fx + x, fy + y, fz + z));
         }
 
         @Override
         public int wood(int x, int y, int z) {
+            return Wood.joined(raw, x, y, z, plain(x, y, z));
+        }
+
+        private int plain(int x, int y, int z) {
             BlockState s = state(x, y, z);
             if (s.getBlock() instanceof CrownBlock) return LivingWoodBlock.packed(s);
-            return s.getBlock() instanceof LivingWoodBlock b && (b.wood == wood || b.wood == wood.stripped()) ? LivingWoodBlock.packed(s) : 0;
+            return s.getBlock() instanceof LivingWoodBlock b && (b.wood == wood || b.wood == wood.stripped() || b.wood == LivingWood.bare()) ? LivingWoodBlock.packed(s) : 0;
         }
 
         private int look(int x, int y, int z) {
@@ -309,8 +315,7 @@ public final class TreeLife {
     static int grow(ServerLevel level, BlockPos foot, TreeRecord t, TreeForm form, float h, BlockState at) {
         Surroundings a = around;
         if (a == null) a = around = new Surroundings();
-        LivingWood wood = at.getBlock() instanceof LivingWoodBlock b && !(b instanceof CrownBlock) ? b.wood.unstripped() : LivingWood.get(form.wood);
-        if (wood == null) return -1;
+        LivingWood wood = LivingWood.get(form.wood);
         a.begin(level, foot, wood);
         Neighbours others = a.others;
         others.begin(h, Math.max(1f, h * form.radiusOpen));
@@ -440,7 +445,7 @@ public final class TreeLife {
             for (long k : leaves.keySet()) level.setBlock(p.set(k), leaves.get(k).getFluidState().createLegacyBlock(), FLAGS);
             for (var m : java.util.List.of(cut, up)) {
                 for (var e : m.long2ObjectEntrySet()) {
-                    if (e.getValue().getBlock() instanceof LivingWoodBlock b) level.setBlock(p.set(e.getLongKey()), b.withWood(e.getValue(), grey), FLAGS);
+                    if (e.getValue().getBlock() instanceof LivingWoodBlock) level.setBlock(p.set(e.getLongKey()), TreeCells.inWood(level, p, e.getValue(), grey), FLAGS);
                 }
             }
         });

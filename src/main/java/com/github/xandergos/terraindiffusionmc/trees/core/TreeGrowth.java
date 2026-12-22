@@ -95,6 +95,15 @@ public final class TreeGrowth {
     private Site site;
     private float height, base, trunkRadius;
     private final float[] reach = new float[SECTORS];
+    /** Crown base on each side, and the lowest of them. */
+    private final float[] lows = new float[SECTORS];
+    private float low;
+    /** How much of its roots a tree shows for the ground it stands on (0 deep soil, 1 rock or a washed-out bank). */
+    public float bared;
+    /** How long a dead tree has stood: 0 just died, with all its twigs, to 1, a bare stub of a stem. */
+    public float decay;
+    /** Height at which a dead tree is broken off. */
+    public float broken;
     private float leanX, leanZ, sizeR, minLight;
     private int stems;
     private boolean straight;
@@ -171,6 +180,8 @@ public final class TreeGrowth {
         stems = form.stemsLo + (int) (rnd(4, 0, 0) * (form.stemsHi - form.stemsLo + 1) * 0.9999f);
         limit = 99;
         height = 0;
+        bared = decay = 0;
+        broken = 999;
     }
 
     private final float[] room = new float[SECTORS];
@@ -192,7 +203,14 @@ public final class TreeGrowth {
         float full = Math.max(1f, form.heightMid());
         // young crowns reach further down and are narrower
         float age = Math.min(1f, h / (0.7f * full));
-        base = h * lerp(form.baseOpen, form.baseForest, crowd) * (0.35f + 0.65f * age);
+        // a young tree in the open keeps its branches down to the ground; so does the open side of a tree at an edge
+        float open = form.baseOpen * age * age, closed = form.baseForest * (0.35f + 0.65f * age);
+        base = h * lerp(open, closed, crowd);
+        low = 99;
+        for (int i = 0; i < SECTORS; i++) {
+            lows[i] = h * lerp(open, closed, room[i]);
+            low = Math.min(low, lows[i]);
+        }
         for (int i = 0; i < SECTORS; i++) {
             reach[i] = Math.max(0.6f, h * lerp(form.radiusOpen, form.radiusForest, room[i]) * sizeR);
         }
@@ -221,7 +239,7 @@ public final class TreeGrowth {
             case FORKED -> forked();
             case CACTUS -> cactus();
             default -> {
-                trunk(base + form.leader * (h - base));
+                trunk(Math.min(h - 1f, base + form.leader * (h - base)));
                 colonise();
             }
         }
@@ -472,8 +490,8 @@ public final class TreeGrowth {
         centreX = stemX(y);
         centreZ = stemZ(y);
         stamp++;
-        float span = Math.max(1f, height - 0.5f - base);
-        for (int i = 0; i < slice.length; i++) slice[i] = form.outline.at((i * 0.25f - base) / span);
+        float span = Math.max(1f, height - 0.5f - low);
+        for (int i = 0; i < slice.length; i++) slice[i] = form.outline.at((i * 0.25f - low) / span);
     }
 
     private int column(int x, int z) {
@@ -509,6 +527,13 @@ public final class TreeGrowth {
         return r * (1f + form.ragged * wave(t * 0.75f, 31) * Math.min(1f, Math.min(t, 8 - t)));
     }
 
+    /** Height of the crown's foot in a direction. */
+    private float foot(float dx, float dz) {
+        float t = octant(dx, dz);
+        int i = (int) t;
+        return lerp(lows[i % SECTORS], lows[(i + 1) % SECTORS], t - i);
+    }
+
     /** Angle in eighths of a turn, 0..8, by exact operations. */
     private static float octant(float x, float z) {
         float a = Math.abs(x), b = Math.abs(z);
@@ -530,7 +555,7 @@ public final class TreeGrowth {
     /** Whether leaves can live at a point of the crown. */
     private boolean alive(float x, float y, float z, float slack) {
         float r = rho(x, y, z);
-        if (r > 1f + slack * 0.35f) return false;
+        if (r > 1f + slack * 0.35f || y < foot(x - centreX, z - centreZ) - slack) return false;
         float dep = depthAt(x, y, z);
         // light also comes from the side: the shell reaches further down near the outline
         if (dep > (form.depth + slack) * (0.75f + 0.6f * r * r)) return false;
@@ -557,7 +582,7 @@ public final class TreeGrowth {
      * company, whose crowns move up. Thick old limbs hold out longer.
      */
     private boolean cast(int i) {
-        return role[i] == LIMB && joint[i] < base - 1.6f - Math.min(4f, had[i] * 0.5f);
+        return role[i] == LIMB && joint[i] < foot(nx[i], nz[i]) - 1.6f - Math.min(4f, had[i] * 0.5f);
     }
 
     /** Drops the limbs the tree has shed, so that their place and light are free again. */
@@ -616,7 +641,7 @@ public final class TreeGrowth {
         rMax *= 1f + form.ragged;
         int i0 = (int) Math.floor((centreX - rMax) / s), i1 = (int) Math.ceil((centreX + rMax) / s);
         int k0 = (int) Math.floor((centreZ - rMax) / s), k1 = (int) Math.ceil((centreZ + rMax) / s);
-        int j0 = (int) Math.floor(base / s), j1 = (int) Math.ceil(height / s);
+        int j0 = (int) Math.floor(low / s), j1 = (int) Math.ceil(height / s);
         float kill = s * 0.62f, kill2 = kill * kill;
         int m = 0;
         for (int j = j0; j <= j1; j++) {
@@ -626,7 +651,7 @@ public final class TreeGrowth {
                     if (served[key] == life) continue;
                     float x = (i + 0.9f * rnd(i, j, k * 4 + 101)) * s, y = (j + 0.9f * rnd(i, j, k * 4 + 102)) * s,
                             z = (k + 0.9f * rnd(i, j, k * 4 + 103)) * s;
-                    if (y < base || y > height - 0.8f || !alive(x, y, z, 0)) continue;
+                    if (y < low || y > height - 0.8f || !alive(x, y, z, 0)) continue;
                     ax[m] = x;
                     ay[m] = y;
                     az[m] = z;
@@ -638,7 +663,7 @@ public final class TreeGrowth {
             }
         }
         int seen = 0;
-        float lowest = Math.max(0, base - 1.5f);
+        float lowest = Math.max(0, low - 1.5f);
         for (int iter = 0; iter < Math.min(limit, 30); iter++) {
             // each light point looks for the nearest node among the new ones
             int cn = 0;
@@ -739,15 +764,16 @@ public final class TreeGrowth {
         for (int k = 0; k < count; k++) {
             float at = (k + 0.6f + 0.35f * rnd(k, 0, 301)) * gap;
             int y = Math.round(at);
-            if (y < base || y > height - 1.6f) continue;
+            if (y < low || y > height - 1.6f) continue;
             int t = trunkAt(y);
             if (t < 0) continue;
             int per = form.perTier + (rnd(k, 1, 302) < 0.35f ? 1 : 0) - (rnd(k, 2, 303) < 0.25f ? 1 : 0);
             double turn = k * 2.399963 + 0.7 * rnd(k, 3, 304);
-            float h = (y - base) / Math.max(1f, height - base);
+            float h = (y - low) / Math.max(1f, height - low);
             for (int b = 0; b < per; b++) {
                 double a = turn + 2 * Math.PI * (b + 0.35 * (rnd(k, b, 305) - 0.5)) / per;
                 float cx = (float) StrictMath.cos(a), cz = (float) StrictMath.sin(a);
+                if (y < foot(cx, cz)) continue;
                 float len = radius(cx, cz) * form.outline.at(h) * (0.85f + 0.3f * rnd(k, b, 306));
                 side(t, k * 16 + b, cx, cz, len, h);
             }
@@ -851,10 +877,10 @@ public final class TreeGrowth {
             if (role[i] == ROOT) continue;
             boolean live;
             if (role[i] == LIMB) {
-                live = tips[i] <= (needles ? 5 : 3) && (needles ? site.light(nx[i], ny[i], nz[i]) >= minLight && ny[i] >= base - 1
+                live = tips[i] <= (needles ? 5 : 3) && (needles ? site.light(nx[i], ny[i], nz[i]) >= minLight && ny[i] >= foot(nx[i] - centreX, nz[i] - centreZ) - 1
                         : alive(nx[i], ny[i], nz[i], 1.2f));
             } else {
-                live = needles ? ny[i] >= base : ny[i] >= height - 1.6f || height < 3f || kids[i] == 0;
+                live = needles ? ny[i] >= low : ny[i] >= height - 1.6f || height < 3f || kids[i] == 0;
             }
             if (live) {
                 if (dead[i] || needles && role[i] == TRUNK) bear(i, needles);
@@ -864,6 +890,7 @@ public final class TreeGrowth {
         if (n > 0) dead[0] = false;
         if (bush && leafy) dome();
         else if (leafy && height < 5.5f && !needles && top >= 0 && role[top] == TRUNK) sapling();
+        if (leafy && mono() && height >= 5.5f) spire();
         // a crown that got no light at all keeps its leading shoot
         if (leafCount == 0 && top >= 0 && role[top] == TRUNK) {
             for (int q = top; q >= 0 && dead[q]; q = parent[q]) dead[q] = false;
@@ -873,13 +900,13 @@ public final class TreeGrowth {
             // a dead tree keeps its bigger limbs
             for (int i = 0; i < leafCount; i++) leaf[leafCells[i]] = 0;
             leafCount = 0;
-            for (int i = 0; i < n; i++) if (!dead[i] && role[i] == LIMB && tips[i] < 2) dead[i] = true;
         }
         thicken();
+        if (!leafy) rot();
         props();
         roots();
         if (leafy) twigs();
-        write();
+        write(leafy);
     }
 
     /** Shrubs are leafy all through their outline, down to the ground. */
@@ -887,7 +914,7 @@ public final class TreeGrowth {
         int r = (int) Math.ceil(reach[0] * 1.4f) + 1;
         for (float q : reach) r = Math.max(r, (int) Math.ceil(q * (1f + form.ragged)));
         int cx = Math.round(centreX), cz = Math.round(centreZ);
-        for (int y = Math.max(0, Math.round(base)); y <= Math.round(height); y++) {
+        for (int y = Math.max(0, Math.round(low)); y <= Math.round(height); y++) {
             for (int z = cz - r; z <= cz + r; z++) {
                 for (int x = cx - r; x <= cx + r; x++) {
                     if (Math.abs(x) >= RX || Math.abs(z) >= RX) continue;
@@ -913,9 +940,30 @@ public final class TreeGrowth {
         }
     }
 
+    /** Whether a broadleaf keeps one stem to the very top (birch, aspen, alder). */
+    private boolean mono() {
+        return form.arch == TreeForm.Arch.SPREADING && form.leader > 0.9f;
+    }
+
+    /** The thin top of such a tree, leafy all along and narrowing to a point. */
+    private void spire() {
+        float len = Math.min(6f, 0.38f * height);
+        for (int q = top; q >= 0 && role[q] == TRUNK && ny[q] > height - len; q = parent[q]) {
+            for (int k = q; k >= 0 && dead[k]; k = parent[k]) dead[k] = false;
+            int x = nx[q], y = ny[q], z = nz[q];
+            if (q == top) leaf(x, y + 1, z);
+            float down = (height - y) / len;
+            for (int d = 0; d < 9; d++) {
+                int dx = d % 3 - 1, dz = d / 3 - 1;
+                if (d == 4 || rnd(d, y, 431) > (dx != 0 && dz != 0 ? 0.5f * down - 0.1f : 0.35f + 0.5f * down)) continue;
+                leaf(x + dx, y, z + dz);
+            }
+        }
+    }
+
     /** The leading shoot of a conifer: hidden in its needles. */
     private boolean shoot1(int i) {
-        return form.arch == TreeForm.Arch.LEADER && role[i] == TRUNK && leafCount > 0 && ny[i] > 1 && ny[i] >= height - (height > 9 ? 3.6f : 2.4f) && had[i] < 2;
+        return (form.arch == TreeForm.Arch.LEADER || mono()) && role[i] == TRUNK && leafCount > 0 && ny[i] > 1 && ny[i] >= height - (height > 9 ? 3.6f : 2.4f) && had[i] < 2;
     }
 
     /** Twigs too thin to show are drawn as leaves, so that every cluster hangs on the wood it grew from. */
@@ -949,7 +997,7 @@ public final class TreeGrowth {
             // the leading shoot
             float r = 0;
             for (float q : reach) r += q / SECTORS;
-            r *= form.outline.at((ny[i] - base) / Math.max(1f, height - base));
+            r *= form.outline.at((ny[i] - low) / Math.max(1f, height - low));
             float sleeve = form.flag("sleeve");
             rh = ny[i] >= height - 1.6f ? 0.3f : Math.max(Math.min(1f, r), sleeve * r);
             rv = ny[i] >= height - 1.6f ? 1.1f : 0.3f;
@@ -987,6 +1035,8 @@ public final class TreeGrowth {
 
     /** How the swollen foot of swamp trees and giants thins upwards. */
     private static final float[] FLARE = {1f, 0.68f, 0.46f, 0.31f, 0.21f, 0.14f, 0.1f, 0.06f, 0.03f};
+
+    private final float[] capR = new float[MAX];
 
     private void thicken() {
         // pipes: one per living tip, one tenth more per cell for the sapwood of the stem itself
@@ -1030,6 +1080,16 @@ public final class TreeGrowth {
             if (ny[i] == 0) rad[i] *= 1.06f;
             if (flare > 0 && ny[i] < 9) rad[i] += trunkRadius * flare * Math.min(1f, height / form.heightMid()) * FLARE[Math.max(0, ny[i])];
         }
+        // a tree with a leading stem keeps its limbs slender: a share of the stem they leave
+        float slim = form.flag("limb") > 0 ? form.flag("limb") : form.arch == TreeForm.Arch.SPREADING && form.leader >= 0.6f ? 0.5f : 0f;
+        if (slim > 0) {
+            for (int i = 0; i < n; i++) {
+                int p = parent[i];
+                if (role[i] != LIMB || p < 0) continue;
+                capR[i] = role[p] == TRUNK ? slim * rad[p] : capR[p];
+                rad[i] = Math.min(rad[i], Math.max(tip, capR[i]));
+            }
+        }
         for (int i = 0; i < n; i++) if (role[i] != ROOT) rad[i] = Math.max(rad[i], had[i]);
         // where a trunk steps aside it must be thin enough to lean
         for (int i = 0; i < n; i++) {
@@ -1064,15 +1124,26 @@ public final class TreeGrowth {
         }
     }
 
-    /** Roots that run out over the ground from the foot, following it. */
+    /**
+     * The roots that show at the foot. On good soil they swell from the trunk and are under the ground within one or
+     * two widths of it. Old trees of kinds with shallow roots (beech, fig), trees on rock and those whose bank is
+     * washed out show them further, following the ground.
+     */
     private void roots() {
         int count = Math.round(form.roots * Math.min(1f, trunkRadius / 6f));
         if (trunkRadius < 4f || n == 0) return;
+        float grown = Math.min(1f, height / Math.max(1f, form.heightMid()));
+        float shows = Math.max(bared, form.flag("surface") * grown * grown);
         double turn = 2 * Math.PI * rnd(8, 0, 0);
         for (int r = 0; r < count; r++) {
             double a = turn + 2 * Math.PI * (r + 0.5 * (rnd(9, r, 0) - 0.5)) / count;
             float cx = (float) StrictMath.cos(a), cz = (float) StrictMath.sin(a);
-            float len = form.rootLength * (0.6f + 0.8f * rnd(10, r, 0)) * Math.min(1.6f, trunkRadius / 9f) + trunkRadius / 16f;
+            // the side where the ground falls away
+            int far = site.ground(Math.round(cx * 2.4f), Math.round(cz * 2.4f));
+            float open = Math.max(shows, far <= -1 && far > -4 ? 0.55f : 0f);
+            if (open < 0.2f && count > 2 && rnd(9, r, 1) < 0.25f) continue;
+            float len = trunkRadius / 16f + Math.max(0.6f, Math.min(1.7f, trunkRadius / 8f) * (0.35f + 0.6f * rnd(10, r, 0)))
+                    + open * form.rootLength * (0.5f + 0.8f * rnd(10, r, 1)) * Math.min(1.6f, trunkRadius / 9f);
             int from = 0;
             float x = 0, z = 0;
             float m = Math.max(Math.abs(cx), Math.abs(cz));
@@ -1302,7 +1373,7 @@ public final class TreeGrowth {
         boolean[] ends = new boolean[n];
         java.util.Arrays.fill(ends, true);
         for (int i = 0; i < n; i++) if (parent[i] >= 0 && role[i] != ROOT) ends[parent[i]] = false;
-        write();
+        write(leafy);
         CrownKind kind = CrownKind.of(form.crown);
         if (!leafy || cactus || kind == null) return;
         float full = form.heightMid();
@@ -1401,7 +1472,22 @@ public final class TreeGrowth {
         return f * f;
     }
 
-    private void write() {
+    /**
+     * What is left of a dead tree: the finest twigs fall first, then branch after branch snaps off and leaves a stub, and
+     * the top breaks (the decay classes of standing dead wood of Maser and others 1979).
+     */
+    private void rot() {
+        float finest = 4.5f * decay, snap = 0.02f + 0.16f * decay * decay;
+        for (int i = 1; i < n; i++) {
+            if (dead[i]) continue;
+            int p = parent[i];
+            if (p >= 0 && dead[p]) dead[i] = true;
+            else if (role[i] == TRUNK) dead[i] = ny[i] > broken || rad[i] < 0.6f * finest;
+            else dead[i] = rad[i] < finest * (0.4f + 0.8f * rnd(i, 7, 734)) || ny[i] > broken || rnd(i, nx[i] * 64 + nz[i], 733) < snap;
+        }
+    }
+
+    private void write(boolean leafy) {
         woodCount = 0;
         leavesCount = 0;
         for (int i = 0; i < n; i++) {
@@ -1432,7 +1518,8 @@ public final class TreeGrowth {
             int x = nx[i], y = ny[i], z = nz[i], c = cell(x, y, z);
             if (leaf[c] == 2) continue;   // inside the trunk
             int r = Math.max(1, Math.min(Wood.MAX_BRANCH, Math.round(rad[i])));
-            if (r < form.minWood && role[i] == LIMB || shoot1(i)) continue;
+            if (leafy && (r < form.minWood && role[i] == LIMB || shoot1(i))) continue;
+            r = Wood.BRANCH_RADII[Wood.branchClass(r)];
             leaf[c] = 2;
             int p = parent[i];
             int dir = p < 0 ? Dirs.DOWN : Dirs.of(nx[p] - x, ny[p] - y, nz[p] - z);

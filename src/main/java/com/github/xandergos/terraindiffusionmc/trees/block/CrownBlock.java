@@ -16,23 +16,42 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** The growing point of a palm, tree fern or rosette tree, which carries all its big leaves ({@link CrownKind}). */
 public final class CrownBlock extends LivingWoodBlock {
-    public static final IntegerProperty KIND = IntegerProperty.create("kind", 0, CrownKind.values().length - 1);
-    public static final IntegerProperty SIZE = IntegerProperty.create("size", 0, CrownKind.SIZES.length - 1);
+    private static final int SIZES = CrownKind.SIZES.length, KINDS = CrownKind.values().length;
+    /** {@link CrownKind} times the number of sizes, plus the size; at the end the nipa palm in water. */
+    public static final IntegerProperty CELL = IntegerProperty.create("cell", 0, (KINDS + 1) * SIZES - 1);
     private static final VoxelShape HEART = Block.column(8, 0, 12), LOW = Block.column(12, 0, 8);
 
     public CrownBlock(LivingWood wood, BlockBehaviour.Properties properties) {
         super(wood, properties);
-        registerDefaultState(stateDefinition.any().setValue(KIND, 0).setValue(SIZE, 3).setValue(WATERLOGGED, false));
+        registerDefaultState(stateDefinition.any().setValue(CELL, SIZES - 1));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        super.createBlockStateDefinition(builder);
-        builder.add(KIND, SIZE);
+        builder.add(CELL);
+    }
+
+    public BlockState of(CrownKind kind, int size, boolean water) {
+        return defaultBlockState().setValue(CELL, (water && kind == CrownKind.NIPA ? KINDS : kind.ordinal()) * SIZES + size);
     }
 
     public static CrownKind kind(BlockState s) {
-        return CrownKind.values()[s.getValue(KIND)];
+        int k = s.getValue(CELL) / SIZES;
+        return k == KINDS ? CrownKind.NIPA : CrownKind.values()[k];
+    }
+
+    public static int size(BlockState s) {
+        return s.getValue(CELL) % SIZES;
+    }
+
+    @Override
+    public boolean wet(BlockState s) {
+        return s.getValue(CELL) / SIZES == KINDS;
+    }
+
+    @Override
+    public BlockState withWater(BlockState s, boolean water) {
+        return of(kind(s), size(s), water);
     }
 
     @Override
@@ -42,12 +61,12 @@ public final class CrownBlock extends LivingWoodBlock {
 
     @Override
     protected int pack(BlockState s) {
-        return Wood.crown(s.getValue(SIZE), 0);
+        return Wood.crown(size(s), 0);
     }
 
     @Override
     public int radius(BlockState s, BlockGetter level, BlockPos pos) {
-        return 2 + s.getValue(SIZE);
+        return 2 + size(s);
     }
 
     @Override
@@ -58,7 +77,7 @@ public final class CrownBlock extends LivingWoodBlock {
 
     @Override
     protected VoxelShape getShape(BlockState s, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return s.getValue(SIZE) < 2 ? LOW : HEART;
+        return size(s) < 2 ? LOW : HEART;
     }
 
     /** One walks through the leaves of low crowns. */

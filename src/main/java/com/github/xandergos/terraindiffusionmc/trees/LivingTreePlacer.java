@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
+import com.github.xandergos.terraindiffusionmc.trees.core.FallenStem;
 import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeGrowth;
@@ -36,11 +37,22 @@ public final class LivingTreePlacer {
         public BlockPos foot;
         public float height;
         public float leanX, leanZ;
-        /** Dead and leafless; {@link #wood} then says what is left of it. */
+        /** Dead and leafless. */
         public boolean dead;
-        /** The wood instead of the form's own, or null; {@code topWood} for the upper part of a dead tree. */
-        public LivingWood wood, topWood;
+        /** How long a dead tree has stood, 0..1, the height it broke at, and how much of its bark is left, 0..1. */
+        public float decay, broken = 999f, bark = 1f;
+        /** Blackened by fire. */
+        public boolean charred;
+        /** How much of the ground round it is rock or washed out, 0..1: its roots then lie open. */
+        public float bared;
         public Ground ground;
+
+        public void reset() {
+            dead = charred = false;
+            decay = bared = leanX = leanZ = 0f;
+            broken = 999f;
+            bark = 1f;
+        }
     }
 
     private static final class Scratch {
@@ -48,6 +60,7 @@ public final class LivingTreePlacer {
         final float[] room = new float[TreeGrowth.SECTORS];
         final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         final int[] ground = new int[25];
+        final FallenStem fallen = new FallenStem();
     }
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
@@ -94,6 +107,9 @@ public final class LivingTreePlacer {
         others.room(s.room);
         TreeGrowth g = s.growth;
         g.begin(plan.form, plan.seed, site, s.room, plan.leanX, plan.leanZ);
+        g.bared = plan.bared;
+        g.decay = plan.decay;
+        g.broken = plan.broken;
         g.growTo(plan.height);
         g.finish(!plan.dead);
         if (g.woodCount + g.crownCount == 0) return false;
@@ -103,14 +119,16 @@ public final class LivingTreePlacer {
             if (g.wx[i] != 0 || g.wz[i] != 0 || g.wy[i] > 3 || g.wy[i] < 0) continue;
             if (!replaceable(level.getBlockState(p.set(fx, fy + g.wy[i], fz)))) return false;
         }
-        LivingWood wood = plan.wood != null ? plan.wood : LivingWood.get(plan.form.wood);
+        LivingWood own = LivingWood.get(plan.form.wood), bare = LivingWood.get("weathered");
+        LivingWood wood = plan.charred ? LivingWood.get("charred") : own;
         for (int i = 0; i < g.woodCount; i++) {
             p.set(fx + g.wx[i], fy + g.wy[i], fz + g.wz[i]);
             if (level.isOutsideBuildHeight(p)) continue;
             BlockState old = level.getBlockState(p);
             boolean ground = g.wy[i] <= 0 && old.is(BlockTags.SUBSTRATE_OVERWORLD) && Wood.kind(g.w[i]) != Wood.BRANCH;
             if (!ground && !replaceable(old)) continue;
-            LivingWood w = plan.topWood != null && g.wy[i] > plan.height * 0.4f ? plan.topWood : wood;
+            // the bark peels from the top down
+            LivingWood w = plan.dead && !plan.charred && g.wy[i] > 0 && g.wy[i] / plan.height + 0.3f * (speck(plan.seed, g.wy[i] >> 1) - 0.5f) > plan.bark ? bare : wood;
             boolean water = old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER);
             level.setBlock(p, LivingBlocks.state(w, g.w[i], water), FLAGS);
         }
@@ -137,6 +155,56 @@ public final class LivingTreePlacer {
             }
         }
         return true;
+    }
+
+    private static float speck(long seed, int i) {
+        long h = (seed ^ i * 0x9E3779B97F4A7C15L) * 0xBF58476D1CE4E5B9L;
+        return ((h ^ h >>> 29) * 0x94D049BB133111EBL >>> 40) / (float) (1 << 24);
+    }
+
+    /**
+     * Lays a dead stem on the ground from {@code foot} towards {@code angle}: length in blocks, radius of the butt in
+     * sixteenths, {@code rot} 0..1, and whether it came down with its roots. It stays within {@code reach} blocks of
+     * the foot. False, and nothing done, if there is no room for it.
+     */
+    public static boolean fallen(LevelAccessor level, BlockPos foot, LivingWood wood, float angle, float length, float radius, float rot,
+                                 boolean roots, boolean mossy, long seed, Ground ground) {
+        Scratch s = SCRATCH.get();
+        FallenStem f = s.fallen;
+        BlockPos.MutableBlockPos p = s.p;
+        int fx = foot.getX(), fy = foot.getY(), fz = foot.getZ();
+        FallenStem.Ground under = (x, z) -> {
+            int g = ground.at(fx + x, fz + z);
+            return g == Integer.MIN_VALUE ? FallenStem.Ground.NONE : g - fy;
+        };
+        boolean laid = false;
+        for (int t = 0; t < 4 && !laid; t++) {
+            laid = f.lay(under, angle + (t + 1) / 2 * (t % 2 == 0 ? 0.45f : -0.45f), length, radius, rot, roots, seed);
+            for (int i = 0; i < f.stem && laid; i++) {
+                BlockState old = level.getBlockState(p.set(fx + f.x[i], fy + f.y[i], fz + f.z[i]));
+                laid = !level.isOutsideBuildHeight(p) && !old.is(BlockTags.LEAVES) && old.getFluidState().isEmpty() && replaceable(old);
+            }
+        }
+        if (!laid) return false;
+        for (int i = 0; i < f.count; i++) {
+            BlockState old = level.getBlockState(p.set(fx + f.x[i], fy + f.y[i], fz + f.z[i]));
+            if (level.isOutsideBuildHeight(p) || !replaceable(old)) continue;
+            clear(level, p, old);
+            level.setBlock(p, LivingBlocks.state(wood, f.w[i], old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER)), FLAGS);
+        }
+        for (int i = 0; mossy && i < f.stem; i++) {
+            if (com.github.xandergos.terraindiffusionmc.trees.core.Wood.radius(f.w[i]) < 8 || speck(seed, i + 40) > 0.55f) continue;
+            if (level.getBlockState(p.set(fx + f.x[i], fy + f.y[i] + 1, fz + f.z[i])).isAir()) level.setBlock(p, Blocks.MOSS_CARPET.defaultBlockState(), FLAGS);
+        }
+        return true;
+    }
+
+    /** The other half of a tall plant goes with the half that gives way. */
+    private static void clear(LevelAccessor level, BlockPos p, BlockState old) {
+        if (!old.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) return;
+        BlockPos o = old.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER
+                ? p.above() : p.below();
+        if (level.getBlockState(o).is(old.getBlock())) level.setBlock(o, Blocks.AIR.defaultBlockState(), FLAGS);
     }
 
     private static int groundFar(Plan plan, int x, int z, int fy) {

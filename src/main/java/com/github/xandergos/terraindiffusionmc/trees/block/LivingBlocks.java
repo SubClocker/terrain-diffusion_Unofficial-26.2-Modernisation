@@ -28,13 +28,15 @@ public final class LivingBlocks {
     public static void register() {
         for (LivingWood w : LivingWood.all()) {
             if (!w.thick) {
-                w.palm = add(w.id + "_stem", w, p -> new PalmTrunkBlock(w, p.noOcclusion()));
+                w.palm = add(w.id + "_stem", w, p -> w.wet ? new PalmTrunkBlock.Wet(w, p.noOcclusion()) : new PalmTrunkBlock(w, p.noOcclusion()));
                 FlammableBlockRegistry.getDefaultInstance().add(w.palm, 5, 5);
                 continue;
             }
-            w.branch = add(w.id + "_branch", w, p -> new BranchBlock(w, p.noOcclusion()));
-            w.trunk = add(w.id + "_trunk", w, p -> new TrunkBlock(w, p.dynamicShape()));
-            FlammableBlockRegistry.getDefaultInstance().add(w.branch, 5, 5);
+            if (!w.trunkOnly) {
+                w.branch = add(w.id + "_branch", w, p -> w.wet ? new BranchBlock.Wet(w, p.noOcclusion()) : new BranchBlock(w, p.noOcclusion()));
+                FlammableBlockRegistry.getDefaultInstance().add(w.branch, 5, 5);
+            }
+            w.trunk = add(w.id + "_trunk", w, p -> w.wet ? new TrunkBlock.Wet(w, p.dynamicShape()) : new TrunkBlock(w, p.dynamicShape()));
             FlammableBlockRegistry.getDefaultInstance().add(w.trunk, 3, 3);
         }
         crown = add("crown", LivingWood.get("palm"), p -> new CrownBlock(LivingWood.get("palm"),
@@ -54,19 +56,17 @@ public final class LivingBlocks {
     }
 
     public static BlockState crown(CrownKind kind, int size, boolean water) {
-        return crown.defaultBlockState().setValue(CrownBlock.KIND, kind.ordinal()).setValue(CrownBlock.SIZE, size).setValue(LivingWoodBlock.WATERLOGGED, water);
+        return crown.of(kind, size, water);
     }
 
     /** The block state of a packed cell ({@link Wood}) in the wood given. */
     public static BlockState state(LivingWood wood, int packed, boolean water) {
         if (Wood.isPalm(packed)) return PalmTrunkBlock.of(wood.palm != null ? wood.palm : LivingWood.get("palm").palm, packed, water);
         return switch (Wood.kind(packed)) {
-            case Wood.BRANCH -> wood.branch.defaultBlockState().setValue(BranchBlock.FROM, Wood.dir(packed))
-                    .setValue(BranchBlock.RADIUS, Wood.radius(packed)).setValue(LivingWoodBlock.WATERLOGGED, water);
-            case Wood.CORE -> wood.trunk.defaultBlockState().setValue(TrunkBlock.CELL, TrunkBlock.coreCell(Wood.radius(packed)))
-                    .setValue(LivingWoodBlock.WATERLOGGED, water);
-            default -> wood.trunk.defaultBlockState().setValue(TrunkBlock.CELL,
-                    TrunkBlock.shellCell(Wood.toCoreX(packed), Wood.toCoreZ(packed))).setValue(LivingWoodBlock.WATERLOGGED, water);
+            case Wood.BRANCH -> (wood.branch != null ? wood : LivingWood.bare()).branch.of(Wood.dir(packed), Wood.radius(packed), water);
+            case Wood.CORE -> wood.trunk.withWater(wood.trunk.defaultBlockState().setValue(TrunkBlock.CELL, TrunkBlock.coreCell(Wood.radius(packed))), water);
+            default -> wood.trunk.withWater(wood.trunk.defaultBlockState().setValue(TrunkBlock.CELL,
+                    TrunkBlock.shellCell(Wood.toCoreX(packed), Wood.toCoreZ(packed))), water);
         };
     }
 }

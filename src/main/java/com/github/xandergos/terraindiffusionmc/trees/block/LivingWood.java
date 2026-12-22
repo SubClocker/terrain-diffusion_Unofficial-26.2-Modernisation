@@ -28,11 +28,14 @@ public final class LivingWood {
                     cherry ? SoundType.CHERRY_WOOD : SoundType.WOOD);
             LivingWood bare = new LivingWood("stripped_" + w, "stripped_" + w + "_log", "stripped_" + w + "_log",
                     "stripped_" + w + "_log_top", 0xFFFFFF, true, bark.sound);
+            bare.trunkOnly = !w.equals("birch") && !w.equals("mangrove");
+            bark.wet = w.equals("spruce") || w.equals("mangrove");
             bark.stripped = bare;
         }
         new LivingWood("weathered", "stripped_spruce_log", "stripped_pale_oak_log", "stripped_pale_oak_log_top", 0xB4AEA6, true, SoundType.WOOD);
         new LivingWood("palm", "jungle_log", "terrain-diffusion-mc:block/palm_bark", "jungle_log_top", 0xC9BBA6, false, SoundType.WOOD);
         new LivingWood("palm_boots", "jungle_log", "terrain-diffusion-mc:block/palm_boots", "jungle_log_top", 0xA68A6B, false, SoundType.WOOD);
+        BY_ID.get("palm").wet = BY_ID.get("palm_boots").wet = true;
         new LivingWood("cactus", "cactus", "cactus_side", "cactus_top", 0xFFFFFF, true, SoundType.WOOL);
         new LivingWood("fern", "jungle_log", "terrain-diffusion-mc:block/palm_boots", "jungle_log_top", 0x6E5540, false, SoundType.WOOD);
         new LivingWood("charred", "", "dark_oak_log", "dark_oak_log_top", 0x6A6460, true, SoundType.WOOD);
@@ -50,6 +53,13 @@ public final class LivingWood {
     /** Drawn with the ribs of a cactus. */
     public final boolean ribbed;
     public final SoundType sound;
+    /**
+     * Whether trees of this wood stand in water (bald cypress, mangrove, palms of the swamps): only these pay block
+     * states for it.
+     */
+    boolean wet;
+    /** A stripped wood no tree grows in comes as trunk only; thin stems stripped of their bark are {@link #bare}. */
+    boolean trunkOnly;
     private LivingWood stripped;
     BranchBlock branch;
     TrunkBlock trunk;
@@ -80,6 +90,11 @@ public final class LivingWood {
         return w != null ? w : ALL.get(0);
     }
 
+    /** The pale wood of thin stems and branches whose bark somebody took off. */
+    public static LivingWood bare() {
+        return BY_ID.get("stripped_birch");
+    }
+
     /** This wood without its bark; itself when it has none. */
     public LivingWood stripped() {
         return stripped != null ? stripped : this;
@@ -95,6 +110,7 @@ public final class LivingWood {
         return stripped != null;
     }
 
+    /** Null for a wood that comes as trunk only. */
     public BranchBlock branch() {
         return branch;
     }
@@ -109,7 +125,7 @@ public final class LivingWood {
 
     /** The blocks this wood comes in. */
     public List<LivingWoodBlock> blocks() {
-        return palm != null ? List.of(palm) : List.of(branch, trunk);
+        return palm != null ? List.of(palm) : branch == null ? List.of(trunk) : List.of(branch, trunk);
     }
 
     /** The log block whose look and drops this wood has. */

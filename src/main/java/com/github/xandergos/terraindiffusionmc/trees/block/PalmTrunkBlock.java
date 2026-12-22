@@ -16,13 +16,12 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * One cell of the stem of a palm or tree fern: it knows the cell it grew from (one of the nine below), its thickness,
- * and how far its middle lies off the middle of the cell, so that the stem curves smoothly.
+ * One cell of the stem of a palm or tree fern: it knows its thickness and how far its middle lies off the middle of the
+ * cell, so that the stem curves smoothly. The cell it grew from is the one below whose middle is nearest
+ * ({@link Wood#joined}).
  */
-public final class PalmTrunkBlock extends LivingWoodBlock {
+public class PalmTrunkBlock extends LivingWoodBlock {
     static final int THIN = 2, THICK = 6;
-    /** The cell below it grew from: (z + 1) * 3 + x + 1. */
-    public static final IntegerProperty FROM = IntegerProperty.create("from", 0, 8);
     /** Offset of the middle, four steps each way: z * 4 + x. */
     public static final IntegerProperty OFFSET = IntegerProperty.create("offset", 0, 15);
     public static final IntegerProperty RADIUS = IntegerProperty.create("radius", THIN, THICK);
@@ -38,33 +37,55 @@ public final class PalmTrunkBlock extends LivingWoodBlock {
         }
     }
 
+    /** The stems of palms that stand in water. */
+    public static final class Wet extends PalmTrunkBlock {
+        public Wet(LivingWood wood, BlockBehaviour.Properties properties) {
+            super(wood, properties);
+            registerDefaultState(defaultBlockState().setValue(WATERLOGGED, false));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(WATERLOGGED);
+        }
+
+        @Override
+        public boolean wet(BlockState state) {
+            return state.getValue(WATERLOGGED);
+        }
+
+        @Override
+        public BlockState withWater(BlockState state, boolean water) {
+            return state.setValue(WATERLOGGED, water);
+        }
+    }
+
     public PalmTrunkBlock(LivingWood wood, BlockBehaviour.Properties properties) {
         super(wood, properties);
-        registerDefaultState(stateDefinition.any().setValue(FROM, 4).setValue(OFFSET, 5).setValue(RADIUS, 4).setValue(WATERLOGGED, false));
+        registerDefaultState(stateDefinition.any().setValue(OFFSET, 5).setValue(RADIUS, 4));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        super.createBlockStateDefinition(builder);
-        builder.add(FROM, OFFSET, RADIUS);
+        builder.add(OFFSET, RADIUS);
     }
 
     static BlockState of(PalmTrunkBlock b, int w, boolean water) {
-        int d = Wood.dir(w);
-        return b.defaultBlockState().setValue(FROM, (Dirs.DZ[d] + 1) * 3 + Dirs.DX[d] + 1).setValue(OFFSET, w >> 13 & 3 | (w >> 16 & 3) << 2)
-                .setValue(RADIUS, Math.max(THIN, Math.min(THICK, Wood.radius(w)))).setValue(WATERLOGGED, water);
+        return b.withWater(b.defaultBlockState().setValue(OFFSET, w >> 13 & 3 | (w >> 16 & 3) << 2)
+                .setValue(RADIUS, Math.max(THIN, Math.min(THICK, Wood.radius(w)))), water);
     }
 
+    /** The piece on its own: straight below. In a world the way is worked out with {@link Wood#joined}. */
     @Override
     public int from(BlockState s) {
-        int f = s.getValue(FROM);
-        return Dirs.of(f % 3 - 1, -1, f / 3 - 1);
+        return Dirs.DOWN;
     }
 
     @Override
     protected int pack(BlockState s) {
         int o = s.getValue(OFFSET);
-        return Wood.palm(from(s), s.getValue(RADIUS), o & 3, o >> 2, 0);
+        return Wood.palm(Dirs.DOWN, s.getValue(RADIUS), o & 3, o >> 2, 0);
     }
 
     @Override
@@ -74,13 +95,9 @@ public final class PalmTrunkBlock extends LivingWoodBlock {
 
     @Override
     public BlockState withWood(BlockState s, LivingWood w) {
-        if (w.palm == null) {
-            // dead palms bleach where they stand: the nearest branch
-            return w.branch().defaultBlockState().setValue(BranchBlock.FROM, from(s)).setValue(BranchBlock.RADIUS, s.getValue(RADIUS))
-                    .setValue(WATERLOGGED, s.getValue(WATERLOGGED));
-        }
-        return w.palm.defaultBlockState().setValue(FROM, s.getValue(FROM)).setValue(OFFSET, s.getValue(OFFSET)).setValue(RADIUS, s.getValue(RADIUS))
-                .setValue(WATERLOGGED, s.getValue(WATERLOGGED));
+        // dead palms bleach where they stand: the nearest branch
+        if (w.palm == null) return (w.branch() != null ? w : LivingWood.bare()).branch().of(Dirs.DOWN, s.getValue(RADIUS), wet(s));
+        return w.palm.withWater(w.palm.defaultBlockState().setValue(OFFSET, s.getValue(OFFSET)).setValue(RADIUS, s.getValue(RADIUS)), wet(s));
     }
 
     @Override
@@ -96,28 +113,20 @@ public final class PalmTrunkBlock extends LivingWoodBlock {
             case COUNTERCLOCKWISE_90 -> 3;
             default -> 0;
         };
-        int f = s.getValue(FROM), fx = f % 3 - 1, fz = f / 3 - 1, ox = (s.getValue(OFFSET) & 3) * 2 - 3, oz = (s.getValue(OFFSET) >> 2) * 2 - 3;
+        int ox = (s.getValue(OFFSET) & 3) * 2 - 3, oz = (s.getValue(OFFSET) >> 2) * 2 - 3;
         for (; n > 0; n--) {
-            int t = fx;
-            fx = -fz;
-            fz = t;
-            t = ox;
+            int t = ox;
             ox = -oz;
             oz = t;
         }
-        return s.setValue(FROM, (fz + 1) * 3 + fx + 1).setValue(OFFSET, (oz + 3) / 2 * 4 + (ox + 3) / 2);
+        return s.setValue(OFFSET, (oz + 3) / 2 * 4 + (ox + 3) / 2);
     }
 
     @Override
     protected BlockState mirror(BlockState s, Mirror mirror) {
-        int f = s.getValue(FROM), fx = f % 3, fz = f / 3, ox = s.getValue(OFFSET) & 3, oz = s.getValue(OFFSET) >> 2;
-        if (mirror == Mirror.FRONT_BACK) {
-            fx = 2 - fx;
-            ox = 3 - ox;
-        } else if (mirror == Mirror.LEFT_RIGHT) {
-            fz = 2 - fz;
-            oz = 3 - oz;
-        }
-        return s.setValue(FROM, fz * 3 + fx).setValue(OFFSET, oz * 4 + ox);
+        int ox = s.getValue(OFFSET) & 3, oz = s.getValue(OFFSET) >> 2;
+        if (mirror == Mirror.FRONT_BACK) ox = 3 - ox;
+        else if (mirror == Mirror.LEFT_RIGHT) oz = 3 - oz;
+        return s.setValue(OFFSET, oz * 4 + ox);
     }
 }

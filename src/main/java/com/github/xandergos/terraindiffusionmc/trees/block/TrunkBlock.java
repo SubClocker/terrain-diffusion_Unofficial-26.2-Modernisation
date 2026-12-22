@@ -25,14 +25,37 @@ public class TrunkBlock extends LivingWoodBlock {
     /** 0..9 the core with one of {@link Wood#CORE_RADII}; 10..33 a shell cell by its place round the core. */
     public static final IntegerProperty CELL = IntegerProperty.create("cell", 0, CORES + 23);
 
+    /** The trunks of trees that stand in water. */
+    public static final class Wet extends TrunkBlock {
+        public Wet(LivingWood wood, BlockBehaviour.Properties properties) {
+            super(wood, properties);
+            registerDefaultState(stateDefinition.any().setValue(CELL, 0).setValue(WATERLOGGED, false));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            super.createBlockStateDefinition(builder);
+            builder.add(WATERLOGGED);
+        }
+
+        @Override
+        public boolean wet(BlockState state) {
+            return state.getValue(WATERLOGGED);
+        }
+
+        @Override
+        public BlockState withWater(BlockState state, boolean water) {
+            return state.setValue(WATERLOGGED, water);
+        }
+    }
+
     public TrunkBlock(LivingWood wood, BlockBehaviour.Properties properties) {
         super(wood, properties);
-        registerDefaultState(stateDefinition.any().setValue(CELL, 0).setValue(WATERLOGGED, false));
+        registerDefaultState(stateDefinition.any().setValue(CELL, 0));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        super.createBlockStateDefinition(builder);
         builder.add(CELL);
     }
 
@@ -84,7 +107,7 @@ public class TrunkBlock extends LivingWoodBlock {
 
     @Override
     public BlockState withWood(BlockState state, LivingWood w) {
-        return w.trunk().defaultBlockState().setValue(CELL, state.getValue(CELL)).setValue(WATERLOGGED, state.getValue(WATERLOGGED));
+        return w.trunk().withWater(w.trunk().defaultBlockState().setValue(CELL, state.getValue(CELL)), wet(state));
     }
 
     @Override
