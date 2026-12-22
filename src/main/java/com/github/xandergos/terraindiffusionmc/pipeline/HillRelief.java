@@ -236,11 +236,12 @@ final class HillRelief {
                     lc *= 1f + hard * ((float) (1.0 / Math.sqrt(k)) - 1f);
                 }
                 if (hard > 0.05f && r > 1 && c > 1 && r < n - 2 && c < n - 2) {
-                    // rock too steep for soil: nothing creeps, so chutes stay narrow; water cuts as elsewhere
+                    // rock too steep for soil: nothing creeps, so chutes stay narrow; water cuts as elsewhere, but
+                    // down a wall it falls as a film or a spray and cuts little
                     double gx = (start[q + 2] - start[q - 2]) / (4 * RES / per), gz = (start[q + 2 * n] - start[q - 2 * n]) / (4 * RES / per);
-                    float soil = 1f - 0.7f * hard * smoothstep(0.65f, 1.3f, (float) Math.sqrt(gx * gx + gz * gz));
+                    float s = (float) Math.sqrt(gx * gx + gz * gz), soil = 1f - 0.7f * hard * smoothstep(0.65f, 1.3f, s);
                     in.d[q] *= soil;
-                    lc *= (float) Math.sqrt(soil);
+                    lc *= (float) Math.sqrt(soil) * (1f + 1.2f * hard * smoothstep(1.4f, 2.2f, s));
                 }
                 in.lc[q] = lc;
             }
@@ -461,36 +462,62 @@ final class HillRelief {
         return o;
     }
 
-    /** The rock lattice over a window, read at any place in native pixels. */
+    /**
+     * The rock lattice over a window, read at any place in native pixels with quadratic B-splines: cliffs follow it, and
+     * a bilinear reading would show its cells as creases. Places are best read row by row.
+     */
     static final class Rocks {
-        private final int a0, b0, na, nb;
-        private final RockFaces.Rock[] rock;
-        private final float[] slope, bare, low, high;
-        // the last cell read
-        private final RockFaces.Rock[] r4 = new RockFaces.Rock[4];
+        private static final int SLOPE = 0, BARE = 1, LOW = 2, HIGH = 3, TOP = 4, SHEET = 5, DATUM = 6, FIELDS = 7;
+        private final int a0, b0, nb;
+        /** Fields of the lattice points, {@code FIELDS} to a point, and their foliation coordinates, two to a point. */
+        private final float[] f;
+        private final double[] fol;
+        private final int[] pile;
+        /** Whether another pile of beds lies within one point. */
+        private final boolean[] mixed;
+        // the row being read: its place and the fields and foliation of the lattice columns on it
+        private double row = Double.NaN;
+        private int near;
+        private final float[] rf;
+        private final double[] rfol;
 
         Rocks(WorldPipeline p, double i0, double j0, double i1, double j1, int scale, long stamp) {
-            a0 = (int) Math.floor((i0 - 0.5) / S);
-            b0 = (int) Math.floor((j0 - 0.5) / S);
-            na = (int) Math.floor((i1 - 0.5) / S) + 2 - a0;
-            nb = (int) Math.floor((j1 - 0.5) / S) + 2 - b0;
-            rock = new RockFaces.Rock[na * nb];
-            slope = new float[na * nb];
-            bare = new float[na * nb];
-            low = new float[na * nb];
-            high = new float[na * nb];
+            a0 = (int) Math.floor((i0 - 0.5) / S + 0.5) - 1;
+            b0 = (int) Math.floor((j0 - 0.5) / S + 0.5) - 1;
+            int na = (int) Math.floor((i1 - 0.5) / S + 0.5) + 2 - a0;
+            nb = (int) Math.floor((j1 - 0.5) / S + 0.5) + 2 - b0;
+            f = new float[na * nb * FIELDS];
+            fol = new double[na * nb * 2];
+            pile = new int[na * nb];
+            mixed = new boolean[na * nb];
+            rf = new float[nb * FIELDS];
+            rfol = new double[nb * 2];
             for (int bi = Math.floorDiv(a0, RB); bi <= Math.floorDiv(a0 + na - 1, RB); bi++) {
                 for (int bj = Math.floorDiv(b0, RB); bj <= Math.floorDiv(b0 + nb - 1, RB); bj++) {
                     RockBlock k = rocks(p, bi, bj, scale, stamp);
                     for (int a = Math.max(a0, bi * RB); a < Math.min(a0 + na, (bi + 1) * RB); a++) {
                         for (int b = Math.max(b0, bj * RB); b < Math.min(b0 + nb, (bj + 1) * RB); b++) {
-                            int s = (a - bi * RB) * RB + b - bj * RB, o = (a - a0) * nb + b - b0;
-                            rock[o] = k.rock[s];
-                            slope[o] = k.slope[s];
-                            bare[o] = k.bare[s];
-                            low[o] = k.low[s];
-                            high[o] = k.high[s];
+                            int s = (a - bi * RB) * RB + b - bj * RB, o = (a - a0) * nb + b - b0, q = o * FIELDS;
+                            RockFaces.Rock r = k.rock[s];
+                            f[q + SLOPE] = k.slope[s];
+                            f[q + BARE] = k.bare[s];
+                            f[q + LOW] = k.low[s];
+                            f[q + HIGH] = k.high[s];
+                            f[q + TOP] = r.crystalTop;
+                            f[q + SHEET] = r.crystalDatum;
+                            f[q + DATUM] = r.datum;
+                            pile[o] = r.pile;
+                            fol[2 * o] = r.along;
+                            fol[2 * o + 1] = r.across;
                         }
+                    }
+                }
+            }
+            for (int a = 1; a < na - 1; a++) {
+                for (int b = 1; b < nb - 1; b++) {
+                    int o = a * nb + b;
+                    for (int d = -1; d <= 1; d++) {
+                        for (int e = -1; e <= 1; e++) mixed[o] |= pile[o + d * nb + e] != pile[o];
                     }
                 }
             }
@@ -501,37 +528,52 @@ final class HillRelief {
         /** Valley floor and summit near a place (m). */
         float floor, crest;
         double along, across;
-        private float w00, w01, w10, w11;
 
+        /** Top of the unbedded rock and datum of its ledges, datum of the pile of beds and which pile it is. */
+        private float top, sheet, datum;
+        private int beds;
         /** World metres of the place. */
         private double mx, mz;
 
+        private void row(double i) {
+            row = i;
+            mz = i * RES;
+            double u = (i - 0.5) / S - a0;
+            int a = (int) (u + 0.5);
+            float t = (float) (u - a), w0 = 0.5f * (0.5f - t) * (0.5f - t), w1 = 0.75f - t * t, w2 = 0.5f * (0.5f + t) * (0.5f + t);
+            near = a * nb;
+            int n = nb * FIELDS, o = near * FIELDS;
+            for (int q = 0; q < n; q++) rf[q] = w0 * f[o - n + q] + w1 * f[o + q] + w2 * f[o + n + q];
+            n = 2 * nb;
+            o = near * 2;
+            for (int q = 0; q < n; q++) rfol[q] = w0 * fol[o - n + q] + w1 * fol[o + q] + w2 * fol[o + n + q];
+        }
+
         /** Reads the lattice at native row i, column j (pixel centres at + 0.5). */
         void at(double i, double j) {
+            if (i != row) row(i);
             mx = j * RES;
-            mz = i * RES;
-            double u = (i - 0.5) / S - a0, v = (j - 0.5) / S - b0;
-            int a = (int) u, b = (int) v, o = a * nb + b;
-            float fu = (float) (u - a), fv = (float) (v - b);
-            w00 = (1 - fu) * (1 - fv);
-            w01 = (1 - fu) * fv;
-            w10 = fu * (1 - fv);
-            w11 = fu * fv;
-            hillside = w00 * slope[o] + w01 * slope[o + 1] + w10 * slope[o + nb] + w11 * slope[o + nb + 1];
-            show = w00 * bare[o] + w01 * bare[o + 1] + w10 * bare[o + nb] + w11 * bare[o + nb + 1];
-            floor = w00 * low[o] + w01 * low[o + 1] + w10 * low[o + nb] + w11 * low[o + nb + 1];
-            crest = w00 * high[o] + w01 * high[o + 1] + w10 * high[o + nb] + w11 * high[o + nb + 1];
-            r4[0] = rock[o];
-            r4[1] = rock[o + 1];
-            r4[2] = rock[o + nb];
-            r4[3] = rock[o + nb + 1];
-            along = w00 * r4[0].along + w01 * r4[1].along + w10 * r4[2].along + w11 * r4[3].along;
-            across = w00 * r4[0].across + w01 * r4[1].across + w10 * r4[2].across + w11 * r4[3].across;
+            double v = (j - 0.5) / S - b0;
+            int b = (int) (v + 0.5);
+            float t = (float) (v - b), w0 = 0.5f * (0.5f - t) * (0.5f - t), w1 = 0.75f - t * t, w2 = 0.5f * (0.5f + t) * (0.5f + t);
+            int q = b * FIELDS, l = q - FIELDS, r = q + FIELDS;
+            hillside = w0 * rf[l + SLOPE] + w1 * rf[q + SLOPE] + w2 * rf[r + SLOPE];
+            show = w0 * rf[l + BARE] + w1 * rf[q + BARE] + w2 * rf[r + BARE];
+            floor = w0 * rf[l + LOW] + w1 * rf[q + LOW] + w2 * rf[r + LOW];
+            crest = w0 * rf[l + HIGH] + w1 * rf[q + HIGH] + w2 * rf[r + HIGH];
+            top = w0 * rf[l + TOP] + w1 * rf[q + TOP] + w2 * rf[r + TOP];
+            sheet = w0 * rf[l + SHEET] + w1 * rf[q + SHEET] + w2 * rf[r + SHEET];
+            // hardly a bench shows where the pile changes (see bare), so the nearest pile alone will do there
+            int o = near + b;
+            beds = pile[o];
+            datum = mixed[o] ? f[o * FIELDS + DATUM] : w0 * rf[l + DATUM] + w1 * rf[q + DATUM] + w2 * rf[r + DATUM];
+            q = 2 * b;
+            along = w0 * rfol[q - 2] + w1 * rfol[q] + w2 * rfol[q + 2];
+            across = w0 * rfol[q - 1] + w1 * rfol[q + 1] + w2 * rfol[q + 3];
         }
 
         /** How hard and bare the rock at height e (m) is where ice has cleaned it: 1 for unbedded rock, less for beds. */
         float hard(float e) {
-            float top = w00 * r4[0].crystalTop + w01 * r4[1].crystalTop + w10 * r4[2].crystalTop + w11 * r4[3].crystalTop;
             return 1f - 0.6f * smoothstep(-10f, 25f, e - top);
         }
 
@@ -540,30 +582,19 @@ final class HillRelief {
          * sink into the valley floor or rise over the summit near by: benches run out where the slope they are cut in ends.
          */
         float bench(float e) {
-            float d = beds(e), room = d < 0f ? 0.6f * (e - floor) : 0.6f * (crest - e);
+            float d = move(e), room = d < 0f ? 0.6f * (e - floor) : 0.6f * (crest - e);
             if (room <= 0f) return 0f;
             return room * (float) Math.tanh(d / room);
         }
 
-        private float beds(float e) {
-            float top = w00 * r4[0].crystalTop + w01 * r4[1].crystalTop + w10 * r4[2].crystalTop + w11 * r4[3].crystalTop;
-            float beds = smoothstep(-10f, 25f, e - top), d = 0f;
-            if (beds > 0f) {
-                RockFaces.Rock n = r4[w00 >= w01 && w00 >= w10 && w00 >= w11 ? 0 : w01 >= w10 && w01 >= w11 ? 1 : w10 >= w11 ? 2 : 3];
-                if (n.pile > 0) {
-                    float datum = 0f, w = 0f;
-                    for (int k = 0; k < 4; k++) {
-                        if (r4[k].pile != n.pile) continue;
-                        float q = k == 0 ? w00 : k == 1 ? w01 : k == 2 ? w10 : w11;
-                        datum += q * r4[k].datum;
-                        w += q;
-                    }
-                    d += beds * RockFaces.displacement(n.pile, datum / w - e, hillside, RockFaces.ledges(mx, mz, datum / w - e));
-                }
+        private float move(float e) {
+            float bedded = smoothstep(-10f, 25f, e - top), d = 0f;
+            if (bedded > 0f && beds > 0) {
+                d += bedded * RockFaces.displacement(beds, datum - e, hillside, RockFaces.ledges(mx, mz, datum - e));
             }
-            if (beds < 1f) {
-                float datum = w00 * r4[0].crystalDatum + w01 * r4[1].crystalDatum + w10 * r4[2].crystalDatum + w11 * r4[3].crystalDatum;
-                d += (1f - beds) * RockFaces.sheeting(mx, mz, e) * RockFaces.displacement(0, datum - e, hillside, RockFaces.ledges(mx, mz, datum - e));
+            if (bedded < 1f) {
+                d += (1f - bedded) * RockFaces.sheeting(mx, mz, e)
+                        * RockFaces.displacement(0, sheet - e, hillside, RockFaces.ledges(mx, mz, sheet - e));
             }
             return d;
         }
