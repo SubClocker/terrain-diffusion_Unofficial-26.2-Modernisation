@@ -27,13 +27,15 @@ final class GrassModel extends WrapperBlockStateModel {
 
     private final GroundKind kind;
     private final TextureAtlasSprite[] pictures;
+    private final TextureAtlasSprite[] stalks;
     private final int tint;
     private final int colour;
 
-    GrassModel(BlockStateModel wrapped, GroundKind kind, TextureAtlasSprite[] pictures, int tint, int colour) {
+    GrassModel(BlockStateModel wrapped, GroundKind kind, TextureAtlasSprite[] pictures, TextureAtlasSprite[] stalks, int tint, int colour) {
         super(wrapped);
         this.kind = kind;
         this.pictures = pictures;
+        this.stalks = stalks;
         this.tint = tint;
         this.colour = colour;
     }
@@ -47,7 +49,8 @@ final class GrassModel extends WrapperBlockStateModel {
         BlockPos above = pos.above();
         BlockState over = level.getBlockState(above);
         boolean snow = over.is(Blocks.SNOW);
-        if (snow ? over.getValue(SnowLayerBlock.LAYERS) > MAX_SNOW : !over.isAir() && !clear(level, above, over)) return;
+        int layers = snow ? over.getValue(SnowLayerBlock.LAYERS) : 0;
+        if (snow ? layers > MAX_SNOW || stalks.length == 0 : !over.isAir() && !clear(level, above, over)) return;
         float density = DetailSections.share(pos) * o.grassDensity() * kind.density;
         if (density <= 0f) return;
 
@@ -61,8 +64,10 @@ final class GrassModel extends WrapperBlockStateModel {
             density *= SNOW_DENSITY;
             height = Math.max(height, 0.7f) * 1.25f;
         }
-        CARDS.get().emit(level, pos, new GrassCards.Look(pictures.length, density, height, index >= 0, root & 0xFFFFFF, tip & 0xFFFFFF, !snow),
-                Minecraft.getInstance().options.ambientOcclusion().get(), DetailEmitter.with(emitter, pictures, index));
+        TextureAtlasSprite[] shown = snow ? stalks : pictures;
+        CARDS.get().emit(level, pos, new GrassCards.Look(shown.length, density, height, index >= 0, root & 0xFFFFFF, tip & 0xFFFFFF,
+                        !snow, layers / 8f),
+                Minecraft.getInstance().options.ambientOcclusion().get(), DetailEmitter.with(emitter, shown, index));
     }
 
     /** Plants, torches and the like leave the ground open; water, carpets and slabs do not. */

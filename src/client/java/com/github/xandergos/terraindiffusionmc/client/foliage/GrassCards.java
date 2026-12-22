@@ -17,6 +17,8 @@ import org.joml.Vector3f;
 final class GrassCards {
     /** Cards on a block at 100 % density. */
     static final int CARDS = 6;
+    /** What the shortest blade shows above the snow, at least: three texels of the game's own textures. */
+    private static final float CLEAR = 3f / 16f;
     private static final Direction[] EDGES = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
 
     private final DetailLight light = new DetailLight();
@@ -35,8 +37,9 @@ final class GrassCards {
      * @param root     colour at the root, multiplied in (0xRRGGBB)
      * @param tip      the same at the tip
      * @param fringe   whether edges get a card leaning over them
+     * @param snow     how deep the blades stand in snow (blocks); with it the pictures are {@link DetailImages.Blades#STALKS}
      */
-    record Look(int pictures, float density, float height, boolean tinted, int root, int tip, boolean fringe) {
+    record Look(int pictures, float density, float height, boolean tinted, int root, int tip, boolean fringe, float snow) {
     }
 
     void emit(BlockAndTintGetter level, BlockPos pos, Look look, boolean smoothLight, DetailQuads out) {
@@ -64,6 +67,8 @@ final class GrassCards {
             float cx = 0.5f + 0.42f * (2f * frac(DetailHash.unit(seed, 2) + k * 0.75488f) - 1f);
             float cz = 0.5f + 0.42f * (2f * frac(DetailHash.unit(seed, 3) + k * 0.56984f) - 1f);
             float height = look.height() * (0.78f + 0.36f * DetailHash.unit(seed, n + 1)) * patch;
+            // out of snow every blade stands clearly, or the card is left out: tips alone would lie on it as dashes
+            if (look.snow() > 0f && height / DetailImages.ROWS * DetailImages.Blades.STALKS.shortest() < look.snow() + CLEAR) continue;
             float leanX = 0.10f * DetailHash.signed(seed, n + 2), leanZ = 0.10f * DetailHash.signed(seed, n + 3);
             card(level, pos, ground, look, out, open, cx, cz, along, across, 0.5f, 0f, height, leanX, leanZ,
                     DetailHash.unit(seed, n + 4), 0.90f + 0.10f * DetailHash.unit(seed, n + 5));

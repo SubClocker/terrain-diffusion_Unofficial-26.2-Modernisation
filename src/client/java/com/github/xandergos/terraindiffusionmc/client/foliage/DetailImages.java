@@ -10,6 +10,9 @@ public final class DetailImages {
     /** Largest side of a painted picture: finer packs are halved until they fit. */
     static final int MAX_SIDE = 256;
 
+    /** Each blade's height is multiplied by between this and as much over 1. */
+    private static final float JITTER = 0.86f;
+
     private DetailImages() {
     }
 
@@ -20,6 +23,13 @@ public final class DetailImages {
         public static final Blades FUZZ = new Blades(20, 0.18f, 0.55f, 0.92f, 1.07f);
         /** Few, uneven shoots. */
         public static final Blades SPARSE = new Blades(10, 0.18f, 0.75f, 0.92f, 1.07f);
+        /** Tall dry blades only, for ground under snow: what stands out of it stands well out. */
+        public static final Blades STALKS = new Blades(7, 0.85f, 1.00f, 0.92f, 1.10f);
+
+        /** Height of the shortest blade there may be, as a share of its row of the picture. */
+        float shortest() {
+            return low * JITTER;
+        }
     }
 
     /** A square picture halved (each texel the mean of four) until its side is at most {@code max}. */
@@ -108,7 +118,7 @@ public final class DetailImages {
                 float rank = 1f - (pass + 0.5f) / count;
                 int k = pass * 8;
                 float spread = kind.low() + (kind.high() - kind.low()) * (float) Math.pow(rank, 1.25);
-                float height = Math.max(1f, rowHeight * Math.min(1f, spread * (0.86f + 0.28f * DetailHash.unit(s, k))));
+                float height = Math.max(1f, rowHeight * Math.min(1f, spread * (JITTER + 2f * (1f - JITTER) * DetailHash.unit(s, k))));
                 float slot = ((pass * 0.61803f) % 1f + 0.9f * DetailHash.unit(s, k + 1) / count) % 1f;
                 float x0 = slot * n;
                 float lean = DetailHash.signed(s, k + 2) * height * 0.42f;

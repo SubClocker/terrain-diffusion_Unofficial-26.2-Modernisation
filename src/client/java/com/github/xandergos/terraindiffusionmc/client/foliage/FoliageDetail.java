@@ -137,7 +137,12 @@ public final class FoliageDetail {
             pictures[i] = sprite(baker, DetailSprites.blades(from, i));
             if (pictures[i] == null) return model;
         }
-        return new GrassModel(model, kind, pictures, tint, colour);
+        TextureAtlasSprite[] stalks = new TextureAtlasSprite[kind.stalks ? DetailSprites.STALKS : 0];
+        for (int i = 0; i < stalks.length; i++) {
+            stalks[i] = sprite(baker, DetailSprites.stalks(kind.texture, i));
+            if (stalks[i] == null) return model;
+        }
+        return new GrassModel(model, kind, pictures, stalks, tint, colour);
     }
 
     private static BlockStateModel leaves(BlockStateModel model, ModelBaker baker) {

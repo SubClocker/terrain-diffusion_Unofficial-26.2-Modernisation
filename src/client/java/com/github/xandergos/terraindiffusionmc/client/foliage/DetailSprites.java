@@ -38,7 +38,7 @@ public final class DetailSprites implements SpriteSource {
     public static final MapCodec<DetailSprites> CODEC = MapCodec.unit(new DetailSprites());
 
     /** Pictures of blades for each kind of ground, and of tufts for each leaf texture. */
-    static final int BLADES = 3, TUFTS = 2;
+    static final int BLADES = 3, STALKS = 2, TUFTS = 2;
     /** Finer textures are halved to this side before painting (a tuft is twice as wide). */
     private static final int MAX_SOURCE = 128;
     /** Parts of the names of textures of leaves. */
@@ -58,6 +58,11 @@ public final class DetailSprites implements SpriteSource {
     /** The name of picture {@code i} of blades cut from {@code ground} (a block texture, or {@link #PLAIN}). */
     static Identifier blades(Identifier ground, int i) {
         return name("short_grass", ground, i);
+    }
+
+    /** The same for blades that stand out of snow (kinds of ground with {@link GroundKind#stalks}). */
+    static Identifier stalks(Identifier ground, int i) {
+        return name("snowy_grass", ground, i);
     }
 
     static Identifier tuft(Identifier leaves, int i) {
@@ -88,6 +93,11 @@ public final class DetailSprites implements SpriteSource {
                     add(output, blades(PLAIN, i), source, false,
                             t -> new Texture(DetailImages.blades(DetailImages.neutral(t.px), t.side, kind.blades, 11L + picture), t.side));
                 }
+            }
+            for (int i = 0; kind.stalks && i < STALKS; i++) {
+                long seed = 41L + i;
+                add(output, stalks(kind.texture, i), source, false,
+                        t -> new Texture(DetailImages.blades(t.px, t.side, DetailImages.Blades.STALKS, seed), t.side));
             }
         }
         Map<Identifier, Resource> leaves = new TreeMap<>(resources.listResources("textures/block",
