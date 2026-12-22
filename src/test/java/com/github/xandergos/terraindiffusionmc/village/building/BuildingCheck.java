@@ -33,7 +33,7 @@ import java.util.TreeMap;
 
 /**
  * Self-checking test of the village buildings (run its main; optional arguments: seeds per case, a type's name or "all", a
- * tradition's name). Every type in every tradition, size, facing, joined or free, with and without garden, on flat and sloping
+ * tradition's name or "all", a state of repair). Every type in every tradition, size, facing, joined or free, with and without garden, on flat and sloping
  * plots keeps these rules: the design is a pure function of its site and comes out the same chunk by chunk; nothing is drawn
  * outside the plot; all blocks hang together with the ground; every door is walked through from the street; every bed,
  * and workplace is reached on foot by a villager (no ladders, no shut gates, no step of more than a block), every floor by a
@@ -41,7 +41,7 @@ import java.util.TreeMap;
  * appears indoors. At the end the time per building, after warming up.
  */
 public final class BuildingCheck {
-    private static final int GY = 64, BELOW = 8, HIGH = 48;
+    private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
             "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place"};
 
@@ -109,7 +109,8 @@ public final class BuildingCheck {
     /** Runs the check and prints what it finds; true when every rule holds. */
     public static boolean run(String[] a) {
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 4, n = 0;
-        String type = a.length > 1 && !a[1].equals("all") ? a[1] : "", trad = a.length > 2 ? a[2] : "";
+        String type = a.length > 1 && !a[1].equals("all") ? a[1] : "", trad = a.length > 2 && !a[2].equals("all") ? a[2] : "";
+        int repair = a.length > 3 ? Integer.parseInt(a[3]) : -1;
         Map<String, List<String>> found = new TreeMap<>();
         for (BuildingType t : BuildingType.values()) {
             if (!type.isEmpty() && !List.of(type.split(",")).contains(t.name())) continue;
@@ -117,6 +118,7 @@ public final class BuildingCheck {
                 if (!trad.isEmpty() && !tr.name().equals(trad)) continue;
                 World w = new World();
                 BuildingSite s = site(w, t, v, tr, i);
+                if (repair >= 0) w.site = s = s.with(-1, repair);
                 String id = t + ":" + v + ":" + tr + " i=" + i + (s.garden() > 0 ? " garden" : "") + (s.joinLeft() ? " L" : "") + (s.joinRight() ? " R" : "") + (w.slope != 0 ? " slope" + w.slope : "");
                 n++;
                 try {
@@ -153,6 +155,10 @@ public final class BuildingCheck {
     static BuildingSite site(World w, BuildingType t, int v, int x, int z, Direction f, long seed, Palette p, int garden, boolean left, boolean right) {
         int wd = t.width(v), d = t.depth(v) + garden;
         BuildingSite s = new BuildingSite(t, v, x, z, f, GY, seed * 0x9E3779B97F4A7C15L, p, 25, (char) 0, new short[wd * d], garden, left, right);
+        if (t == BuildingType.CORNER_HOUSE || t == BuildingType.PASSAGE_HOUSE) {   // the second street never lies on a joined side
+            s = s.side(left ? 'R' : right ? 'L' : (seed & 1) == 0 ? 'L' : 'R');
+            if (t == BuildingType.CORNER_HOUSE) s = s.joinBack((seed & 2) == 0);
+        }
         w.site = s;
         for (int lz = 0; lz < d; lz++) for (int lx = 0; lx < wd; lx++) s.terrainLocal()[lz * wd + lx] = (short) w.g(s.worldX(lx, lz), s.worldZ(lx, lz));
         return s;
@@ -208,7 +214,7 @@ public final class BuildingCheck {
         return sh.isEmpty() ? 0 : sh.max(Direction.Axis.Y);
     }
 
-    private static final class Case {
+    static final class Case {
         final BuildingSite s;
         final World w;
         final String id;
@@ -283,6 +289,7 @@ public final class BuildingCheck {
             if (w.outside > 0) add(found, 0, id + " " + w.outside);
             if (twice) again();
             hanging();
+            ruin = new Look(new Frame(new Kit(s, new BuildingCanvas(s, w)))).repair == 0;
             walk(false);
             goals();
             walk(true);
@@ -369,7 +376,11 @@ public final class BuildingCheck {
             return false;
         }
 
+        /** Nobody lives in a ruin; rubble may bar its rooms. */
+        private boolean ruin;
+
         void goals() {
+            if (ruin) { if (!w.people.isEmpty()) add(found, 7, id + " people in a ruin"); return; }
             int beds = 0;
             for (int i = 0; i < b.length; i++) {
                 BlockState k = b[i];
@@ -391,6 +402,7 @@ public final class BuildingCheck {
         }
 
         void doors() {
+            if (ruin) return;
             for (int i = 0; i < b.length; i++) {
                 BlockState k = b[i];
                 if (!(k.getBlock() instanceof DoorBlock) || k.getValue(DoorBlock.HALF) != DoubleBlockHalf.LOWER) continue;

@@ -427,6 +427,7 @@ final class Frame {
      */
     void chimney(int x, int z, int y0, Look l, int n) {
         int t = Math.max(k.roofTopY(x, z) + 1, y0 + 2);
+        k.stacks.add(new int[]{k.plotX(x, z), k.plotZ(x, z)});
         if (l.stack == 1 || l.stack == 3) t++;
         for (int y = y0; y <= t; y++) k.set(x, y, z, l.chimney.at(x, y, z));
         switch (l.stack) {

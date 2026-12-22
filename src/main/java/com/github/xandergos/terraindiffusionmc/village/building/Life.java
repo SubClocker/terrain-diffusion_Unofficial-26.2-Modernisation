@@ -214,7 +214,7 @@ final class Life {
     private void firewood(Box low) {
         BlockState log = B((l.p.wood().equals("bamboo") ? "oak" : l.p.wood()) + "_log");
         for (Direction q : k.chance(0.5) ? new Direction[]{Direction.EAST, Direction.WEST, Direction.SOUTH} : new Direction[]{Direction.SOUTH, Direction.WEST, Direction.EAST}) {
-            if (sh.party(q, low)) continue;
+            if (sh.party(q, low) || q == sh.street) continue;   // not before the shop round the corner
             Face a = f.face(low, q);
             List<Integer> s = spots(a, 4);
             if (s.size() < 2) continue;
