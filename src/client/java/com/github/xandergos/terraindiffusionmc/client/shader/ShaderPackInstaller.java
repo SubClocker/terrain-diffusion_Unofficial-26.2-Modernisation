@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "12";
+    static final String VERSION = "13";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";
@@ -373,6 +373,13 @@ public final class ShaderPackInstaller {
                         + "            wind_strength / (0.25 + 0.66 * rainStrength), is_tall_plant_top_vertex);\n"
                         + "    }\n\n"
                         + "    const float wind_angle = 30.0 * degree;\n"))));
+        // The crowns of living trees (palm leaves, rosettes, low shrubs) are one block of their own each, which Photon
+        // cannot know: they sway and let light through as leaves do. A leaf of a palm is a row of quads, so all of it has
+        // to move by its place in the world; moving the tops only, as for grass, would tear it apart. Seedlings are plants.
+        String bp = "shaders/block.properties";
+        patches.add(new Patch("palm crowns and shrubs of living trees sway as leaves", List.of(
+                new Edit(bp, "block.10005 = tags_leaves ", "block.10005 = terrain-diffusion-mc:crown tags_leaves "),
+                new Edit(bp, "block.10002 = tags_small_plants ", "block.10002 = terrain-diffusion-mc:seedling tags_small_plants "))));
         // Rain and snow slant with the wind (#67): the mod already shears the vanilla weather geometry on the CPU
         // (PrecipSlant), which Photon's gbuffers_weather draws as it is, so Photon's own fixed 30-degree tilt is
         // skipped while the mod's slant is on (uPrecipSlant.w); without the weather or with the setting off,
