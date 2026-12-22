@@ -1139,25 +1139,28 @@ public final class SurfMesh {
         int n = RiverSurface.N;
         for (int e = 0; e < r.falls.size(); e++) {
             int[] f = r.falls.get(e);
-            int x = f[0], z = f[1], dx = f[2], dz = f[3], top = f[4], drop = f[5], k = z * n + x;
+            float top = r.fallTop[e];
+            double drop = top - r.fallFoot[e];
+            if (!(drop > 0)) continue;   // (NaN: no water falls there)
+            int x = f[0], z = f[1], dx = f[2], dz = f[3], k = z * n + x;
             double mx = r.ox + x + 0.5 + 0.5 * dx, mz = r.oz + z + 0.5 + 0.5 * dz, away = Math.hypot(mx - ex, mz - ez);
             if (away > radius) continue;
             double speed = Math.hypot(r.texels[k * 4], r.texels[k * 4 + 1]);
             // thrown out level at the river's speed, falling freely (blocks, blocks/s)
-            double out = Math.min(0.7, 0.18 + 0.12 * speed), high = drop;
+            double out = Math.min(0.7, 0.18 + 0.12 * speed);
             float white = (float) Math.min(0.88, 0.3 + 0.2 * speed + 0.15 * drop);
             float fast = (float) Math.min(FROTH, 1.5 + speed + 1.6 * Math.sqrt(drop));
             // (over the edge it is as white as the river above)
             double above = r.texels[k * 4 + 2];
-            int parts = Math.min(8, 3 + drop), first = vertexCount;
+            int parts = Math.min(8, 3 + (int) Math.round(drop)), first = vertexCount;
             need(2 * (parts + 1), 6 * parts);
             for (int i = 0; i <= parts; i++) {
-                double t = i / (double) parts, x1 = -0.12 + (0.14 + out) * t, y = high * t * t;
+                double t = i / (double) parts, x1 = -0.12 + (0.14 + out) * t, y = drop * t * t;
                 double along = 0.5 + 0.5 * t * t;
-                double nx = high * 2 * t, ny = 0.14 + out, l = Math.hypot(nx, ny);
+                double nx = drop * 2 * t, ny = 0.14 + out, l = Math.hypot(nx, ny);
                 for (int c = -1; c <= 1; c += 2) {
                     double px = mx + dx * x1 - dz * 0.5 * c, pz = mz + dz * x1 + dx * 0.5 * c;
-                    vertex(px, top + SurfManager.SURFACE + 0.012 - y - (i == parts ? 0.05 : 0), pz, (float) (above + (white - above) * smooth01(2.5 * t)), 0.6f, 1.4f,
+                    vertex(px, top + 0.012 - y - (i == parts ? 0.05 : 0), pz, (float) (above + (white - above) * smooth01(2.5 * t)), 0.6f, 1.4f,
                             (float) (0.5 + 0.48 * Math.min(1, fast * along / FROTH)), (float) (Math.floorMod(dx == 0 ? r.ox + x : r.oz + z, 256) + 0.5 + (dx == 0 ? -dz : dx) * 0.5 * c),
                             (float) (x1 + y), (float) (dx * nx / l), (float) (ny / l), (float) (dz * nx / l));
                 }
