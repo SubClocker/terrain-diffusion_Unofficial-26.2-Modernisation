@@ -134,19 +134,45 @@ public final class CloudFields {
         return out;
     }
 
-    /** B and A of block 2 at a cell: the way to the nearest storm (metres), A's fraction its radius / 32 km; 0, 0 without one. */
-    public static void toStorm(java.util.List<Storm> storms, float x, float z, float[] out, int at) {
-        Storm best = null;
-        double nearest = 90_000.0;
+    /**
+     * B and A of block 2 in every cell of an n x n page (cell metres a cell, storms in metres from its corner): the way to the nearest
+     * storm within 90 km (metres), A's fraction its radius / 32 km; 0, 0 without one. The first cell's B stands at out[first], cells
+     * lie 4 apart and rows `row` apart.
+     */
+    public static void toStorms(java.util.List<Storm> storms, int n, float cell, float[] out, int first, int row) {
+        final double reach = 90_000.0, side = (double) n * cell;
+        // (those too far from the page to be the nearest anywhere on it left out)
+        Storm[] by = new Storm[storms.size()];
+        int count = 0;
         for (Storm s : storms) {
-            double d = Math.hypot(s.x - x, s.z - z);
-            if (d < nearest) {
-                nearest = d;
-                best = s;
+            double ox = Math.max(Math.max(-s.x, s.x - side), 0), oz = Math.max(Math.max(-s.z, s.z - side), 0);
+            if (ox * ox + oz * oz < reach * reach) by[count++] = s;
+        }
+        float[] sx = new float[count];
+        double[] dz2 = new double[count];
+        for (int k = 0; k < count; k++) sx[k] = by[k].x;
+        for (int j = 0; j < n; j++) {
+            float z = (j + 0.5f) * cell;
+            for (int k = 0; k < count; k++) {
+                double dz = by[k].z - z;
+                dz2[k] = dz * dz;
+            }
+            for (int i = 0; i < n; i++) {
+                float x = (i + 0.5f) * cell;
+                int best = -1;
+                double nearest = reach * reach;
+                for (int k = 0; k < count; k++) {
+                    double dx = sx[k] - x, d = dx * dx + dz2[k];
+                    if (d < nearest) {
+                        nearest = d;
+                        best = k;
+                    }
+                }
+                int at = first + j * row + i * 4;
+                out[at] = best < 0 ? 0f : by[best].x - x;
+                out[at + 1] = best < 0 ? 0f : (float) Math.floor(by[best].z - z) + Math.min(0.95f, by[best].radius / 32_000f);
             }
         }
-        out[at] = best == null ? 0f : best.x - x;
-        out[at + 1] = best == null ? 0f : (float) Math.floor(best.z - z) + Math.min(0.95f, best.radius / 32_000f);
     }
 
     private static void blur(float[] f, int n) {

@@ -374,7 +374,7 @@ final class ClientWeatherGrid {
     }
 
     /**
-     * Writes the way to the nearest storm in every cell of both pages (block 2, B and A: {@link CloudFields#toStorm}). Both
+     * Writes the way to the nearest storm in every cell of both pages (block 2, B and A: {@link CloudFields#toStorms}). Both
      * point to the same storms: the near page's inside the near grid, the far page's beyond it.
      */
     private void pointToStorms() {
@@ -399,11 +399,7 @@ final class ClientWeatherGrid {
                     if (!twice) all.add(new CloudFields.Storm(lx, lz, (float) s[2]));
                 }
             }
-            for (int j = 0; j < n; j++) {
-                for (int i = 0; i < n; i++) {
-                    CloudFields.toStorm(all, (i + 0.5f) * g.cell * m, (j + 0.5f) * g.cell * m, layers, (j * 6 * n + first + i) * 4 + 2);
-                }
-            }
+            CloudFields.toStorms(all, n, g.cell * m, layers, first * 4 + 2, 6 * n * 4);
         }
     }
 
