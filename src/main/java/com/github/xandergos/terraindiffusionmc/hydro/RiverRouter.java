@@ -1638,6 +1638,9 @@ public final class RiverRouter {
             // bends as wide as the channel can turn on, now that its width is known
             int opened = BendShaper.open(reaches, ci, cj);
             if (opened > 0) notes.append(" [bends opened ").append(opened).append("]");
+            // their water graded along the course they now have
+            float raised = LongProfile.apply(reaches, lakes, grid.fine);
+            if (raised > 0f) notes.append(String.format(" [graded, raised %.1f]", raised));
         }
         if (!fin) for (int k = 0; k < 4; k++) info.out[k] = out[k];
         if (grid.hills.length() > 0) notes.append(" [hills:").append(grid.hills).append("]");
@@ -2025,7 +2028,8 @@ public final class RiverRouter {
                     }
                 }
                 if (inLake) continue;
-                float g = fg.at(r.i[k], r.j[k]);
+                // (a river fills a hollow of its flood plain: LongProfile)
+                float g = fg.at(r.i[k], r.j[k]) + (r.discharge == null ? 0f : LongProfile.fill(r.discharge[k]));
                 if (c[k] > g) {
                     c[k] = g;
                     any = true;
@@ -3021,7 +3025,7 @@ public final class RiverRouter {
      * pixel coordinates, and keeping {@link #band} samples from the cell's corners as the crossings
      * of the low-frequency ground do), the way from the upstream side's far row to the downstream
      * side's far row that climbs least, crossing the edge where that way does. The water stands
-     * there {@link #incision} below the lower of the two pixels either side of the edge. The cell
+     * there {@link #incision} below the graded profile of that way ({@link LongProfile#atEdge}). The cell
      * on the other side of the edge works out the same from its own window of the finished ground,
      * which matches this one across the band bit for bit. The sample index along the edge follows,
      * so the low-frequency routing starts and ends where the crossing now lies.
@@ -3054,12 +3058,15 @@ public final class RiverRouter {
             avoidLo = mid - 6 * LC;
             avoidHi = mid + 6 * LC;
         }
-        float[] pass = FineDrainage.bandPass(z, rows, cols, forward, seed, r0, a0, !horizontal, avoidLo, avoidHi);
-        if (pass == null) return false;
-        int along = a0 + (int) pass[0];
+        int[] cross = new int[1];
+        int[] path = FineDrainage.bandPath(z, rows, cols, forward, seed, r0, a0, !horizontal, avoidLo, avoidHi, cross);
+        if (path == null) return false;
+        float[] way = new float[path.length];
+        for (int t = 0; t < path.length; t++) way[t] = z[path[t]];
+        int along = a0 + path[cross[0]] % cols;
         c.fine = true;
         c.fk = (along - base + 0.5f) / LC;
-        c.flevel = Math.min(pass[1], pass[2]) - incision(c.q);
+        c.flevel = LongProfile.atEdge(way, cross[0], c.q) - incision(c.q);
         c.k0 = c.k;
         c.k = Math.max(kMin, Math.min(CL - 1 - kMin, (int) Math.floor(c.fk)));
         return true;

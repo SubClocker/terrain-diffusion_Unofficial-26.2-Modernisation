@@ -27,6 +27,8 @@ final class ValleyShape {
     private static final float RES = RiverRouter.RES;
     /** Furthest (m) from the channel's edge a valley side runs out. */
     static final float REACH_MAX = 420f;
+    /** Slope of the levees a filled flood plain ends in ({@code RiverCarver}). */
+    private static final float LEVEE_SLOPE = 0.08f;
     /** How much steeper than its material holds a side may be made to meet the ground, in steps. */
     private static final float[] STEEPER = {1f, 1.35f, 1.8f, 2.4f, 3.2f, 4.5f};
 
@@ -135,17 +137,21 @@ final class ValleyShape {
         if (l < 1e-6f) return RiverRouter.bankM(r.halfWidth[k]);
         float ni = -dj / l, nj = di / l, hw = r.halfWidth[k], level = r.level[k], step = 15f;
         float far = 0f;
+        boolean fills = r.discharge != null && LongProfile.fill(r.discharge[k]) > 1f;
         for (float st : STEEPER) {
             float s = side[k] * st;
             boolean met = true;
             far = 0f;
             for (int e = -1; e <= 1 && met; e += 2) {
-                float x = 0f, meet = -1f;
+                float x = 0f, meet = -1f, last = 0f;
                 int clear = 0;
                 for (; x <= REACH_MAX; x += step) {
                     float g = fg.at(r.i[k] + e * ni * (hw + x) / RES, r.j[k] + e * nj * (hw + x) / RES);
+                    last = g;
                     float hb = level + 1f + 0.015f * Math.min(x, plain) + s * Math.max(0f, x - plain);
-                    if (g <= hb) {
+                    // (over low ground: out to where the levee of its filled flood plain comes down to it)
+                    float lo = level + 2f - LEVEE_SLOPE * Math.max(0f, x - 0.6f * plain);
+                    if (g <= hb && (g >= lo || !fills)) {
                         if (meet < 0f) meet = x;
                         if (++clear >= 3) break;
                     } else {
@@ -153,7 +159,8 @@ final class ValleyShape {
                         meet = -1f;
                     }
                 }
-                if (meet < 0f) met = false;
+                // (only ground it cannot climb to needs a steeper side)
+                if (meet < 0f && last > level + 1f) met = false;
                 far = Math.max(far, meet < 0f ? REACH_MAX : meet);
             }
             if (met || st == STEEPER[STEEPER.length - 1]) {
