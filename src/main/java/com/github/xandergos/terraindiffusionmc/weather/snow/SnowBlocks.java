@@ -38,7 +38,7 @@ import java.util.ArrayList;
  *
  * <p>Columns change by the difference, so a path somebody shovelled stays lower than the snow beside it and only fills with
  * what falls, and a pile stays higher until all snow around has gone. Nothing but air and small wild plants gives way to
- * snow; near anything built it lies one layer deep at most; where a lamp shines, on steep rock and on blocks that carry
+ * snow; it evens the ground out ({@link SnowShape}); against anything built it lies one layer deep at most; where a lamp shines, on steep rock and on blocks that carry
  * none it does not lie at all. The game rule {@code max_snow_accumulation_height} at 0 keeps new snow away altogether.
  */
 public final class SnowBlocks {
@@ -78,8 +78,11 @@ public final class SnowBlocks {
         /** The snow to lay, which quarters still await it (bits), and how many columns of the next one have it. */
         SnowField to;
         int left, done;
+        /** How the snow settles over the ground's blocks, while the chunk is being laid. */
+        SnowShape shape;
         int epoch = Integer.MIN_VALUE;
-        boolean queued, gone;
+        /** {@code alone}: some chunk beside it is not loaded; its snow waits until all are, as it depends on their ground. */
+        boolean queued, gone, alone;
 
         Loaded(LevelChunk chunk, SnowChunk snow) {
             this.chunk = chunk;
@@ -108,6 +111,12 @@ public final class SnowBlocks {
             Loaded was = CHUNKS.put(chunk.getPos().pack(), l);
             if (was != null) was.gone = true;
             ROUND.add(l);
+            for (int k = 0; k < 9; k++) {
+                Loaded n = CHUNKS.get(net.minecraft.world.level.ChunkPos.pack(chunk.getPos().x() + k % 3 - 1, chunk.getPos().z() + k / 3 - 1));
+                if (n == null || !n.alone) continue;
+                n.alone = false;
+                n.epoch = Integer.MIN_VALUE;
+            }
         });
         ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
             Loaded l = CHUNKS.get(chunk.getPos().pack());
@@ -170,7 +179,7 @@ public final class SnowBlocks {
         if (l == null || l.snow.under.isEmpty()) return;
         BlockState plant = l.snow.under.remove(SnowChunk.cell(pos.getX() & 15, pos.getY(), pos.getZ() & 15));
         if (plant != null) {
-            new Column(level, l.chunk, l.snow, null, null, false, true).uncover(plant, pos.getX(), pos.getY(), pos.getZ());
+            new Column(level, l.chunk, l.snow, null, null, null, false, true).uncover(plant, pos.getX(), pos.getY(), pos.getZ());
         }
     }
 
@@ -216,6 +225,11 @@ public final class SnowBlocks {
 
     /** Whether a chunk's snow has moved on, and into the queue with it if so. */
     private static void look(ServerLevel level, Loaded l, int epoch) {
+        if (grounds(level, l.chunk) == null) {
+            l.alone = true;
+            l.epoch = epoch;
+            return;
+        }
         if (Float.isNaN(l.lo)) span(l);
         int x0 = l.chunk.getPos().getMinBlockX(), z0 = l.chunk.getPos().getMinBlockZ();
         double mpb = WeatherService.metresPerBlock();
@@ -307,9 +321,21 @@ public final class SnowBlocks {
             for (int dx = 0; dx < 16; dx++) l.rank[dx | dz << 4] = (byte) Math.round(255 * l.snow.lie.rank(x0 + dx, z0 + dz, dx, dz));
             return;
         }
+        if (l.shape == null || !l.shape.done()) {
+            SnowShape.Grounds g = grounds(level, l.chunk);
+            if (g == null) {   // a chunk beside it was unloaded meanwhile: later
+                l.shape = null;
+                l.left = l.done = 0;
+                l.alone = true;
+                return;
+            }
+            if (l.shape == null) l.shape = new SnowShape(x0, z0);
+            l.shape.step(g);
+            return;
+        }
         SnowField was = l.snow.laid[part];
         if (was != null) was = was.over(l.to.k0, l.to.n);
-        Column c = new Column(level, l.chunk, l.snow, was, l.to, falls(level), true);
+        Column c = new Column(level, l.chunk, l.snow, l.shape, was, l.to, falls(level), true);
         while (l.done < 64) {
             for (int q = 0; q < AT_ONCE; q++, l.done++) {
                 int dx = part & 1 | (l.done & 7) << 1, dz = part >> 1 | l.done >> 3 << 1;
@@ -328,7 +354,39 @@ public final class SnowBlocks {
         parts++;
         if (l.chunk.getAttached(SnowChunk.TYPE) != l.snow) l.chunk.setAttached(SnowChunk.TYPE, l.snow);
         else l.chunk.markUnsaved();
-        if (l.left == 0) span(l);   // what was built or dug since counts from the next time on
+        if (l.left == 0) {   // what was built or dug since counts from the next time on
+            span(l);
+            l.shape = null;
+        }
+    }
+
+    /** The ground of a loaded chunk and of the eight around it, or null while one of them is not loaded. */
+    static SnowShape.Grounds grounds(ServerLevel level, LevelChunk chunk) {
+        int cx = chunk.getPos().x(), cz = chunk.getPos().z();
+        LevelChunk[] c = new LevelChunk[9];
+        for (int k = 0; k < 9; k++) {
+            c[k] = k == 4 ? chunk : level.getChunkSource().getChunkNow(cx + k % 3 - 1, cz + k / 3 - 1);
+            if (c[k] == null) return null;
+        }
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        return (x, z) -> SnowRules.ground(c[(x >> 4) - cx + 1 + 3 * ((z >> 4) - cz + 1)], x, z, p);
+    }
+
+    /**
+     * The same while the world is made: this chunk as it is, those beside it before their features, which may or may not be
+     * there yet (the chunk is looked over once more when all are made).
+     */
+    private static SnowShape.Grounds grounds(WorldGenLevel level, ChunkAccess chunk) {
+        int cx = chunk.getPos().x(), cz = chunk.getPos().z();
+        ChunkAccess[] c = new ChunkAccess[9];
+        for (int k = 0; k < 9; k++) c[k] = k == 4 ? chunk : level.getChunk(cx + k % 3 - 1, cz + k / 3 - 1);
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        return (x, z) -> {
+            ChunkAccess o = c[(x >> 4) - cx + 1 + 3 * ((z >> 4) - cz + 1)];
+            if (o == chunk) return SnowRules.ground(chunk, x, z, p);
+            int y = o.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x & 15, z & 15);
+            return y << 2 | (o.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x & 15, z & 15) > y ? SnowShape.NONE : SnowShape.LAND);
+        };
     }
 
     /** Whether new snow may lie, by the game rule; what lies melts either way. */
@@ -385,7 +443,7 @@ public final class SnowBlocks {
         SnowChunk sc = new SnowChunk();
         sc.lie = SnowLie.of(madeHeights(), x0, z0, SnowWeather.south(z0 * mpb));
         if (!f.empty() && falls(level.getLevel())) {
-            Column c = new Column(level, chunk, sc, null, f, true, false);
+            Column c = new Column(level, chunk, sc, SnowShape.of(grounds(level, chunk), x0, z0), null, f, true, false);
             for (int k = 0; k < 256; k++) {
                 int dx = k & 15, dz = k >> 4;
                 c.lay(x0 + dx, z0 + dz, Math.round(255 * sc.lie.rank(x0 + dx, z0 + dz, dx, dz)) / 255f);
@@ -407,19 +465,23 @@ public final class SnowBlocks {
         private final LevelAccessor level;
         private final ChunkAccess chunk;
         private final SnowChunk snow;
+        private final SnowShape shape;
         private final SnowField was, is;
-        private final int most, flags;
+        /** The most layers on even ground, and with what settles into hollows: a second block of snow on a full one. */
+        private final int most, high, flags;
         private final boolean play, falls;
         private final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int changed;
 
-        Column(LevelAccessor level, ChunkAccess chunk, SnowChunk snow, SnowField was, SnowField is, boolean falls, boolean play) {
+        Column(LevelAccessor level, ChunkAccess chunk, SnowChunk snow, SnowShape shape, SnowField was, SnowField is, boolean falls, boolean play) {
             this.level = level;
             this.chunk = chunk;
             this.snow = snow;
+            this.shape = shape;
             this.was = was;
             this.is = is;
             this.most = TerrainDiffusionConfig.snowpackMaxLayers();
+            this.high = most == 8 ? 16 : most;
             this.falls = falls;
             this.play = play;
             this.flags = play ? PLAY : Block.UPDATE_CLIENTS;
@@ -436,13 +498,17 @@ public final class SnowBlocks {
         private void ground(int x, int y, int z, boolean trees, float rank) {
             float alt = altitude(y), sun = snow.lie.sun(x & 15, z & 15);
             // the depth itself, past what a column carries: a path beside deep snow still fills with what falls
-            int deep = SnowField.layers(is.column(alt, sun, trees, rank), DEEP);
-            int before = was == null ? -1 : SnowField.layers(was.column(alt, sun, trees, rank), DEEP);
+            float lies = is.column(alt, sun, trees, rank), lay = was == null ? 0f : was.column(alt, sun, trees, rank);
+            int deep = settled(lies, x, z, DEEP), before = was == null ? -1 : settled(lay, x, z, DEEP);
             if (deep == before || deep > before && !falls) return;
-            int want = Math.min(most, deep), old = Math.min(most, before), grown = deep - before;
+            // past the depth that fills a column the snow's surface stays as even as it was then
+            float full = most * SnowField.LAYER_M;
+            int want = settled(Math.min(full, lies), x, z, high), old = was == null ? -1 : settled(Math.min(full, lay), x, z, high);
+            int grown = deep - before;
             p.set(x, y, z);
             BlockState at = chunk.getBlockState(p);
             int cur = SnowRules.layers(at);
+            if (cur == 8) cur += SnowRules.layers(chunk.getBlockState(p.set(x, y + 1, z)));
             if (want == old && (grown < 0 || cur >= want)) return;
             if (cur == 0 && !at.isAir()) {
                 // something stands here: only small wild plants give way, all at once, to snow as deep as they are high and
@@ -471,6 +537,7 @@ public final class SnowBlocks {
             if (plant != null) {
                 if (layers < SnowRules.hides(plant)) {
                     snow.under.remove(cell);
+                    if (cur > 8) pile(x, y, z, at, cur, 8);
                     if (cur > 0 || at.isAir()) uncover(plant, x, y, z);
                     return;
                 }
@@ -484,11 +551,35 @@ public final class SnowBlocks {
                 }
             }
             if (layers == cur) return;
-            p.set(x, y, z);
-            BlockState now = layers == 0 ? Blocks.AIR.defaultBlockState() : SnowRules.snow(layers);
-            if (play && layers > cur) Block.pushEntitiesUp(at, now, level, p);
-            set(now);
+            pile(x, y, z, at, cur, layers);
             under(x, y, z, layers > 0);
+        }
+
+        /** Changes the snow on the ground from {@code cur} layers to {@code layers}: past a full block a second lies on it. */
+        private void pile(int x, int y, int z, BlockState at, int cur, int layers) {
+            int up = Math.max(0, layers - 8);
+            if (up < cur - 8) {
+                p.set(x, y + 1, z);
+                set(up == 0 ? Blocks.AIR.defaultBlockState() : SnowRules.snow(up));
+            }
+            if (Math.min(8, layers) != Math.min(8, cur) || cur == 0) {
+                p.set(x, y, z);
+                BlockState now = layers == 0 ? Blocks.AIR.defaultBlockState() : SnowRules.snow(Math.min(8, layers));
+                if (play && layers > cur) Block.pushEntitiesUp(at, now, level, p);
+                set(now);
+            }
+            if (up > Math.max(0, cur - 8)) {
+                BlockState on = chunk.getBlockState(p.set(x, y + 1, z));
+                if (!on.isAir() && !on.is(Blocks.SNOW)) return;   // a branch, or something somebody put there
+                BlockState now = SnowRules.snow(up);
+                if (play) Block.pushEntitiesUp(on, now, level, p);
+                set(now);
+            }
+        }
+
+        /** Layers of a depth (m) once it has settled over the blocks around. */
+        private int settled(float depth, int x, int z, int most) {
+            return SnowField.layers(shape.depth(depth, x & 15, z & 15), most);
         }
 
         /** A plant comes out of the snow; where it can no longer stand, nothing does. */
@@ -530,13 +621,13 @@ public final class SnowBlocks {
             return !SnowSlope.tooSteepInWorld((ServerLevel) level, p);
         }
 
-        /** The most layers a column may carry: one on and beside anything built, two against a trunk. */
+        /** The most layers a column may carry: one on and against anything built, rising away from it, two against a trunk. */
         private int cap(int x, int y, int z) {
             p.set(x, y - 1, z);
             if (!SnowRules.wild(chunk.getBlockState(p))) return 1;
             p.set(x, y - 2, z);
             if (chunk.getBlockState(p).isAir()) return 1;   // a roof or a floor over a cellar
-            int cap = 8;
+            int cap = shape.most(x & 15, z & 15);
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 int nx = x + d.getStepX(), nz = z + d.getStepZ();
                 p.set(nx, y, nz);

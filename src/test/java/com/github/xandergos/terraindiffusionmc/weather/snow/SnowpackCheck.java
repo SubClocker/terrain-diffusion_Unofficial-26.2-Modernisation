@@ -30,6 +30,7 @@ public class SnowpackCheck {
         past(m);
         joins(m);
         columns(m);
+        settles();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
         if (fails > 0) System.exit(1);
     }
@@ -183,5 +184,43 @@ public class SnowpackCheck {
         ok(f.equals(SnowField.unpack(f.pack())) && f.differs(SnowField.unpack(f.pack())) == 0f, "a chunk's field reads back as it was");
         ok(f.over(3, 10).equals(SnowField.blend(new SnowNode.View[]{v}, new double[]{1}, 3, 12)), "and over fewer heights");
         ok(SnowField.unpack(new int[]{7, 1, 2}) == null && SnowField.unpack(new int[0]) == null, "a damaged one is refused");
+    }
+
+    /** Snow over the single blocks of the ground. */
+    private static void settles() {
+        SnowShape flat = SnowShape.of((x, z) -> 70 << 2 | SnowShape.LAND, 0, 0);
+        ok(Math.abs(flat.depth(1f, 5, 9) - 1f) < 0.01f && flat.most(5, 9) == 16, "snow lies on flat ground as deep as it fell");
+        // a block that stands out, a step, a wall
+        SnowShape.Grounds g = (x, z) -> x == 4 && z == 4 ? 71 << 2 | SnowShape.LAND : x >= 11 ? 71 << 2 | SnowShape.LAND : 70 << 2 | SnowShape.LAND;
+        SnowShape s = SnowShape.of(g, 0, 0);
+        int most = 0;
+        for (int x = 1; x < 15; x++) most = Math.max(most, Math.abs(top(s, g, x + 1, 4) - top(s, g, x, 4)));
+        ok(most <= 3 && top(s, g, 4, 4) - top(s, g, 3, 4) <= 2, "eight layers bury a block that stands out (" + (top(s, g, 4, 4) - top(s, g, 3, 4))
+                + " above) and run up a step (at most " + most + " layers from column to column)");
+        java.util.Random r = new java.util.Random(4);
+        float[] p = new float[12];
+        for (int k = 0; k < 12; k++) p[k] = r.nextFloat() * 6.28f;
+        SnowShape.Grounds hills = (x, z) -> {
+            double h = 70;
+            for (int k = 0; k < 4; k++) h += 0.7 * Math.sin((x * Math.cos(k) + z * Math.sin(k)) / (4 + 3 * k) + p[k]);
+            return (int) Math.floor(h) << 2 | (x == 40 && z > 30 ? SnowShape.BUILT : SnowShape.LAND);
+        };
+        double sum = 0;
+        int n = 0, unlike = 0;
+        for (int c = 0; c < 64; c++) {
+            SnowShape a = SnowShape.of(hills, 16 * (c & 7), 16 * (c >> 3)), b = SnowShape.of(hills, 16 * (c & 7) + 5, 16 * (c >> 3) + 7);
+            for (int q = 0; q < 256; q++) {
+                int dx = q & 15, dz = q >> 4;
+                sum += a.depth(1f, dx, dz);
+                n++;
+                if (dx >= 5 && dz >= 7 && (a.depth(1f, dx, dz) != b.depth(1f, dx - 5, dz - 7) || a.most(dx, dz) != b.most(dx - 5, dz - 7))) unlike++;
+            }
+        }
+        ok(unlike == 0, "a column's share is the same whichever piece of land it is worked out with");
+        ok(Math.abs(sum / n - 1) < 0.05, String.format("and hills keep their mean depth (%.3f of it)", sum / n));
+    }
+
+    private static int top(SnowShape s, SnowShape.Grounds g, int x, int z) {
+        return 8 * (g.at(x, z) >> 2) + SnowField.layers(s.depth(1f, x, z), 16);
     }
 }

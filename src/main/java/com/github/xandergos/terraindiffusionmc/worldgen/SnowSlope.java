@@ -31,7 +31,8 @@ public final class SnowSlope {
     private SnowSlope() {
     }
 
-    private static boolean sheds(float slope, int x, int z) {
+    /** Whether ground of a slope (rise over run) at column (x, z) is too steep to hold snow. */
+    public static boolean sheds(float slope, int x, int z) {
         return slope >= SHED_SLOPE + JITTER * TDSurfaceRules.SlopeRuleSource.edgeNoise(x, z);
     }
 

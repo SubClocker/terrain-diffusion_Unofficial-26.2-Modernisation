@@ -90,6 +90,13 @@ public final class SnowRules {
         return y;
     }
 
+    /** The top ground block of a column as {@link SnowShape} reads it: its height times 4, plus what it is. */
+    static int ground(ChunkAccess chunk, int x, int z, BlockPos.MutableBlockPos p) {
+        int y = foot(chunk, x, z, p) - 1;
+        BlockState s = chunk.getBlockState(p.set(x, y, z));
+        return y << 2 | (!s.getFluidState().isEmpty() || s.is(BlockTags.LOGS) ? SnowShape.NONE : wild(s) ? SnowShape.LAND : SnowShape.BUILT);
+    }
+
     static BlockState snow(int layers) {
         return Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, layers);
     }

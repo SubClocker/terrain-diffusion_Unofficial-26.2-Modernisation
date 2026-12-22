@@ -98,7 +98,7 @@ public final class SnowLie {
      */
     public float rank(int x, int z, int dx, int dz) {
         float q = 0.72f * at(dx, dz, SIDE * SIDE) * 1.6f + 0.62f * DRIFT.GetNoise((float) x, (float) z) / 0.33f
-                + 0.30f * (scatter(x, z) * 2f - 1f) * 1.7f;
+                + 0.07f * (scatter(x, z) * 2f - 1f) * 1.7f;
         return even(q);
     }
 
@@ -111,8 +111,8 @@ public final class SnowLie {
     }
 
     /** Share of flat ground whose drift and scatter lie below -2, -1.9 .. 0 (counted over four million columns). */
-    private static final float[] BELOW = {0.0011f, 0.0029f, 0.0060f, 0.0109f, 0.0180f, 0.0275f, 0.0397f, 0.0552f, 0.0738f,
-            0.0960f, 0.1216f, 0.1505f, 0.1822f, 0.2164f, 0.2527f, 0.2912f, 0.3313f, 0.3725f, 0.4145f, 0.4571f, 0.5f};
+    private static final float[] BELOW = {0f, 0f, 0.0002f, 0.0014f, 0.0051f, 0.0126f, 0.0240f, 0.0398f, 0.0593f, 0.0822f,
+            0.1084f, 0.1377f, 0.1704f, 0.2063f, 0.2450f, 0.2855f, 0.3273f, 0.3695f, 0.4121f, 0.4556f, 0.5f};
 
     /** The rank of a sum of drift, scatter and lie: even in 0..1 on flat ground. */
     private static float even(float q) {
