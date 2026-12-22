@@ -143,7 +143,7 @@ final class Look {
         if (bracket == null) bracket = B(frameWood + "_stairs");
         if (shutter == null) shutter = trap;
         calm();
-        if (party == null) party = infill == null || above == Wall.LATTICE ? stone : infill;
+        if (party == null) party = infill == null || above == Wall.LATTICE || above == Wall.STONE ? stone : infill;
         if (single == null) single = above;
         if (foot == null) foot = plinth;
         arch = above == Wall.LIME ? B("smooth_quartz_stairs") : p.dressedStairs();
@@ -290,7 +290,8 @@ final class Look {
     private void wetHills() {
         timber("dark_oak", "spruce");
         rubble();
-        above = Wall.LATTICE;
+        double wall = k.roll(480);
+        above = wall < 0.68 ? Wall.LATTICE : wall < 0.9 ? Wall.BOARDS : Wall.STONE;
         single = chance(8, 0.6) ? Wall.LATTICE : Wall.BOARDS;
         hip = 0.72; half = 0.16;
         boolean white = wealth > 0 && chance(9, 0.75);
@@ -315,6 +316,7 @@ final class Look {
         timber("dark_oak", "dark_oak");
         rubble();
         above = chance(11, 0.8) ? Wall.BOARDS : Wall.PLASTER;
+        if (k.roll(480) > 0.88) above = Wall.STONE;
         if (above == Wall.PLASTER) wash(44, "smooth_sandstone", "white_terracotta", "smooth_sandstone", "pink_terracotta");
         else if (chance(45, 0.35)) { board = B(pick(46, "spruce_planks", "spruce_planks", "stripped_dark_oak_wood")); boards = Frame.plain(board); boardSlab = B("spruce_slab"); }
         single = chance(12, 0.5) ? Wall.STONE : Wall.BOARDS;
@@ -345,7 +347,7 @@ final class Look {
     private void highland() {
         timber("spruce", "spruce");
         rubble();
-        above = chance(19, 0.6) ? Wall.LOGS : Wall.BOARDS;
+        above = k.roll(480) > 0.84 ? Wall.STONE : chance(19, 0.6) ? Wall.LOGS : Wall.BOARDS;
         single = chance(20, 0.45) ? Wall.STONE : Wall.LOGS;
         log = B(age > 0.5 ? "spruce_log" : "stripped_spruce_log");
         post = B("spruce_log");

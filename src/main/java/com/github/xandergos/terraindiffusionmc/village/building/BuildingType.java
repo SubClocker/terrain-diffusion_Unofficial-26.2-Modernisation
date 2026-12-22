@@ -33,7 +33,7 @@ public enum BuildingType {
     /** Farmhouse of an outlying farmstead or the village edge. */
     FARMHOUSE(Siting.EDGE, 7, sizes(16, 13, 20, 15), sleeps(3, 4), plot(2, 12, false, 'B')),
     /** House and byre in line under one roof, long side away from the street. */
-    CROFT(Siting.EDGE, 5, sizes(9, 15, 10, 18), sleeps(2, 2), plot(1, 10, false, 'R')),
+    CROFT(Siting.EDGE, 7, sizes(9, 15, 10, 18, 9, 13, 12, 17, 8, 15), sleeps(2, 2, 2, 2, 2), plot(1, 10, false, 'R')),
     /** Hut of a shepherd or forester, far from the villages. */
     HUT(Siting.ROADSIDE, 9, sizes(9, 9, 7, 7, 8, 10, 11, 9), sleeps(1, 1, 1, 1), plot(1, 0, false, (char) 0)),
 

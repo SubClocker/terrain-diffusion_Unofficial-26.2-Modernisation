@@ -158,7 +158,7 @@ final class Life {
                 case WEAVER -> { a.put(i, 0, 1, l.fence); a.put(i, 1, 1, B((j == 1 ? "white" : l.cloth) + "_carpet")); }   // lengths of cloth over a rail
                 case CARPENTER -> { a.put(i, 0, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); if (j > 0) a.put(i, 1, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); }
                 case CARTER -> a.put(i, 0, 1, j == 1 ? Inside.barrel() : B("hay_block"));
-                case HERBS -> a.put(i, 0, 1, j == 0 ? B("composter") : Inside.barrel());
+                case HERBS -> a.put(i, 0, 1, j == 0 && a.free(i, 0, 2) ? B("composter") : Inside.barrel());
                 case BEES -> { if (j < 2) a.put(i, 0, 1, facing(B("beehive"), Direction.NORTH)); }
                 default -> { }
             }
