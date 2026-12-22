@@ -12,9 +12,11 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.BaseFireBlock;
+import net.minecraft.world.level.block.BigDripleafBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.MossyCarpetBlock;
 import net.minecraft.world.level.block.MultifaceBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.VineBlock;
@@ -119,16 +121,22 @@ public final class SmoothRules {
         }
     }
 
-    /** Whether a block without a body stands on the ground and goes with it; not what hangs, climbs or clings to a side. */
+    /** Whether a block without a body stands on the ground, or hangs from it, and goes with it; not what {@link #clings}. */
     public static boolean stands(BlockState state) {
         Block b = state.getBlock();
-        return !(b instanceof VineBlock || b instanceof MultifaceBlock || b instanceof WallTorchBlock || b instanceof BaseFireBlock
-                || b instanceof LiquidBlock) && !state.isAir() && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+        return !clings(state) && !(b instanceof LiquidBlock) && !state.isAir()
+                && (b instanceof BigDripleafBlock || state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty());
+    }
+
+    /** Whether a block lies against the faces of the blocks around it: vines, lichen, fire, a torch on a wall. */
+    public static boolean clings(BlockState state) {
+        Block b = state.getBlock();
+        return b instanceof VineBlock || b instanceof MultifaceBlock || b instanceof WallTorchBlock || b instanceof BaseFireBlock || b instanceof MossyCarpetBlock;
     }
 
     /** Whether a block lies flat on the whole top of the one below: snow, a carpet. */
     public static boolean lies(BlockState state) {
-        return state.getBlock() instanceof SnowLayerBlock || state.getBlock() instanceof CarpetBlock;
+        return state.getBlock() instanceof SnowLayerBlock || state.getBlock() instanceof CarpetBlock || state.getBlock() instanceof MossyCarpetBlock;
     }
 
     private static boolean is(BlockState state, TagKey<Block> tag) {

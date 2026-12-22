@@ -202,7 +202,7 @@ public final class SmoothWalk {
     public static double standing(SurfaceStore store, BlockGetter level, BlockState state, BlockPos pos) {
         BlockPos.MutableBlockPos at = pos.mutable().move(0, -1, 0);
         BlockState below = level.getBlockState(at);
-        for (int i = 1; i < TALLEST && below.is(state.getBlock()); i++) {
+        for (int i = 1; i < TALLEST && SmoothRules.stands(below); i++) {
             below = level.getBlockState(at.move(0, -1, 0));
         }
         if (!shaped(store, below, at) || !SmoothRules.stands(state) && !SmoothRules.lies(state)) {

@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.client.foliage.FoliageDetail;
 import com.github.xandergos.terraindiffusionmc.smooth.SmoothCells;
 import com.github.xandergos.terraindiffusionmc.smooth.SmoothRules;
 import com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain;
+import com.github.xandergos.terraindiffusionmc.smooth.SurfaceShape;
 import net.fabricmc.fabric.api.client.model.loading.v1.wrapper.WrapperBlockStateModel;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
@@ -62,11 +63,11 @@ final class StandingModel extends WrapperBlockStateModel {
     private boolean push(QuadEmitter emitter, SmoothSections s, BlockAndTintGetter level, BlockPos pos, BlockState state, Predicate<Direction> cullTest) {
         int x = pos.getX(), y = pos.getY() - 1, z = pos.getZ();
         BlockState below = s.state(x, y, z);
-        for (int i = 1; i < TALLEST && !lies && below != null && below.is(state.getBlock()); i++) {
+        for (int i = 1; i < TALLEST && !lies && below != null && SmoothRules.stands(below); i++) {
             below = s.state(x, --y, z);
         }
         if (below == null || (SmoothRules.bits(below) & (SmoothCells.GROUND | SmoothCells.SOFT)) == 0) {
-            return false;
+            return !lies && hang(emitter, s, pos);
         }
         if (lies) {
             boolean snow = state.getBlock() instanceof SnowLayerBlock;
@@ -83,6 +84,32 @@ final class StandingModel extends WrapperBlockStateModel {
         }
         Vec3 off = state.getOffset(pos);
         float up = top.height(0.5f + (float) off.x, 0.5f + (float) off.z) - 1;
+        emitter.pushTransform(q -> {
+            q.translate(0, up, 0);
+            return true;
+        });
+        return true;
+    }
+
+    /** Roots and vines that grow down from the ground above them. */
+    private static boolean hang(QuadEmitter emitter, SmoothSections s, BlockPos pos) {
+        int x = pos.getX(), y = pos.getY() + 1, z = pos.getZ();
+        BlockState above = s.state(x, y, z);
+        for (int i = 1; i < TALLEST && above != null && SmoothRules.stands(above); i++) {
+            above = s.state(x, ++y, z);
+        }
+        if (above == null || (SmoothRules.bits(above) & SmoothCells.GROUND) == 0) {
+            return false;
+        }
+        int[] c = new int[SurfaceShape.VALUES];
+        int sum = 0;
+        for (int i = 0; i < 4; i++) {
+            sum += s.corner(x + (i & 1), y, z + (i >> 1), c) ? c[1] : 0;
+        }
+        if (sum == 0) {
+            return false;
+        }
+        float up = sum / (4f * SurfaceShape.UNIT);
         emitter.pushTransform(q -> {
             q.translate(0, up, 0);
             return true;

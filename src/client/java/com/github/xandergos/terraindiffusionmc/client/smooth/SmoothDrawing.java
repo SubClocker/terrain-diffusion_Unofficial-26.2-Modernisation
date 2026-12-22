@@ -100,6 +100,9 @@ public final class SmoothDrawing {
             if (state.isAir()) {
                 return model;
             }
+            if (SmoothRules.clings(state)) {
+                return new ClingingModel(model, state);
+            }
             if (SmoothRules.lies(state)) {
                 return new StandingModel(model, true);
             }
