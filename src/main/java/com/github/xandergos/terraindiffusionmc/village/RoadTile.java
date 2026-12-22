@@ -83,6 +83,8 @@ final class RoadTile {
         final double arc, rate;
         final double[] level;
         final int order;
+        /** Sample of the pass's line at which this stretch begins. */
+        int at;
 
         Way(Pass pass, Route r, End in, End out, double arc, double rate, int order) {
             this.pass = pass;
@@ -194,7 +196,7 @@ final class RoadTile {
         boolean any = false;
         for (BuildingSite b : sites)
             if (SettlementPlacer.touches(b, cx, cz)) {
-                BuildingCatalogue.place(b, sink);
+                BuildingCatalogue.place(b, new Paving.Mason(sink));
                 any = true;
             }
         Overlay.Baked o = version(cx, cz);
@@ -383,6 +385,16 @@ final class RoadTile {
         RoadWorks w = new RoadWorks(r, r.t, r.ways, true);
         r.work = w.run();
         r.kind = w.l.kind;
+        for (Way q : r.ways) {
+            System.arraycopy(q.r.y, 0, q.pass.line.y, q.at, q.r.n);
+            if (q.r.wide != null) {
+                if (q.pass.line.wide == null) {
+                    q.pass.line.wide = new double[q.pass.line.n];
+                    java.util.Arrays.fill(q.pass.line.wide, q.r.p.half);
+                }
+                System.arraycopy(q.r.wide, 0, q.pass.line.wide, q.at, q.r.n);
+            }
+        }
         return r;
     }
 
@@ -412,14 +424,25 @@ final class RoadTile {
     static Route.Params params(int cls) {
         Route.Params q = new Route.Params();
         switch (cls) {
-            case RoadNetwork.TRUNK -> {
-                q.half = 2.2;
+            case RoadNetwork.HIGHWAY -> {   // carts must get up it: cuttings and banks instead of steps
+                q.half = 3.9;
                 q.grade = 0.1;
-                q.gradeLimit = 0.3;
+                q.gradeLimit = 0.16;
+                q.maxSpan = 90;
+                q.maxGap = 56;
+                q.slopeCost = 9;
+                q.turnCost = 10;
+                q.maxWork = 7;
+            }
+            case RoadNetwork.TRUNK -> {
+                q.half = 2.7;
+                q.grade = 0.11;
+                q.gradeLimit = 0.166;
                 q.maxSpan = 72;
                 q.maxGap = 48;
-                q.slopeCost = 7;
-                q.turnCost = 7;
+                q.slopeCost = 8;
+                q.turnCost = 9;
+                q.maxWork = 6;
             }
             case RoadNetwork.ROAD -> {
                 q.half = 1.6;
@@ -475,6 +498,8 @@ final class RoadTile {
                 continue;
             }
             p.line = r;
+            // where it runs on an older road, that one's level
+            for (int i = 0; i < r.n; i++) if (on(who, r, i)) r.y[i] = lvl[cell(r, i)];
             double rate = (p.arc1 - p.arc0) / Math.max(1, r.length());
             // the stretches that run on ground of their own
             for (int i = 0; i < r.n; ) {
@@ -493,6 +518,7 @@ final class RoadTile {
                 Route s = r.part(from, to);
                 s.grade(t, first ? a[2] : Math.round(2 * lvl[cell(r, from)]) / 2.0, last ? b[2] : Math.round(2 * lvl[cell(r, to)]) / 2.0);
                 Way w = new Way(p, s, first ? p.in : null, last ? p.out : null, p.arc0 + r.s[from] * rate, rate, ways.size());
+                w.at = from;
                 ways.add(w);
                 paint(who, lvl, w);
                 i = j + 1;

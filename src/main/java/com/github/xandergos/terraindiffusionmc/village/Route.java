@@ -99,6 +99,35 @@ final class Route {
         }
     }
 
+    /**
+     * The sides of a country road wander a little: the width follows a noise of the place, so that it goes on evenly over
+     * the edges of tiles; back to the plain width towards the ends flagged and at bridges.
+     */
+    void loosen(long seed, double by, boolean start, boolean end) {
+        wide = new double[n];
+        for (int i = 0; i < n; i++) {
+            double u = Layout.noise(x[i], z[i], 23, seed) - 0.5, room = 1;
+            if (start) room = Math.min(room, s[i] / 14);
+            if (end) room = Math.min(room, (s[n - 1] - s[i]) / 14);
+            for (Span q : spans) room = Math.min(room, Math.max(q.i0 - i, i - q.i1) / 8.0);
+            wide[i] = Math.max(0.6, p.half + 2 * by * u * Math.max(0, room));
+        }
+    }
+
+    /** Widens or narrows the first blocks from a width that leads up to them to the own one. */
+    void easeFrom(double half, double over) {
+        if (wide == null) {
+            wide = new double[n];
+            Arrays.fill(wide, p.half);
+        }
+        for (int i = 0; i < n && s[i] < over; i++) {
+            double u = s[i] / over;
+            u = u * u * (3 - 2 * u);
+            wide[i] = half + (wide[i] - half) * u;
+        }
+        for (Span q : spans) if (s[q.i0] < over) for (int i = q.i0; i <= q.i1; i++) wide[i] = Math.max(wide[i], p.half);
+    }
+
     /** The sample nearest to a distance along the line. */
     int nearestArc(double at) {
         return Math.max(0, Math.min(n - 1, (int) Math.round(at / Math.max(1e-6, s[n - 1]) * (n - 1))));

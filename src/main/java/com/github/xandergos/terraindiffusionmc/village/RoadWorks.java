@@ -82,6 +82,7 @@ final class RoadWorks {
         for (RoadTile.Way w : ways) stops(w);
         for (RoadTile.Way w : ways) junction(w);
         for (RoadTile.Way w : ways) things(w);
+        for (RoadTile.Way w : ways) ditches(w);
         for (RoadTile.Way w : ways) sides(w);
         Earthworks.run(l, ways.isEmpty() ? null : pals[0], tile.x0 * 31L + tile.z0);
         l.emit();
@@ -97,8 +98,8 @@ final class RoadWorks {
     private void crossWater(RoadTile.Way w) {
         Palette pal = pals[w.order];
         RoadNetwork.Link k = w.pass.link();
-        int wi = w.cls() == RoadNetwork.TRUNK ? 2 : 1;
-        double wealth = Math.min(1, (k.a.buildings() + k.b.buildings()) / 60.0);
+        int wi = w.cls() == RoadNetwork.HIGHWAY ? 3 : w.cls() == RoadNetwork.TRUNK ? 2 : 1;
+        double wealth = Math.max(w.cls() == RoadNetwork.HIGHWAY ? 0.6 : w.cls() == RoadNetwork.TRUNK ? 0.35 : 0, Math.min(1, (k.a.buildings() + k.b.buildings()) / 60.0));
         Tradition tr = pal.tradition();
         boolean stone = !(tr == Tradition.BOREAL || tr == Tradition.TROPICS || w.cls() == RoadNetwork.PATH && u(k.key, 5, 1) < 0.6);
         for (int e = 0; e < 2; e++) {
@@ -110,7 +111,7 @@ final class RoadWorks {
                     q -> (int) Math.round(2 * (end.own + (y1 - end.own) * q / len + (end.y - end.own) * Math.max(0, 1 - q / 10.0))), wi, stone, pal, k.key);
         }
         for (Route.Span sp : w.r.spans) {
-            Bridges.Job job = new Bridges.Job(pal, 2 * wi + 1, w.cls() == RoadNetwork.PATH, w.cls() == RoadNetwork.TRUNK, wealth, SettlementIndex.mix(k.key, sp.cross(), sp.from()));
+            Bridges.Job job = new Bridges.Job(pal, 2 * wi + 1, w.cls() == RoadNetwork.PATH, w.cls() <= RoadNetwork.TRUNK, wealth, SettlementIndex.mix(k.key, sp.cross(), sp.from()));
             String s = Bridges.build(l, w.r, sp, job) + " " + sp.length();
             if (keep) tile.bridges.add(s + " at " + (sp.alongX() ? (sp.from() + sp.to()) / 2 + "," + sp.cross() : sp.cross() + "," + (sp.from() + sp.to()) / 2));
         }
@@ -122,6 +123,7 @@ final class RoadWorks {
         int n = da < db ? k.a.buildings() : k.b.buildings();
         double care = u(k.key, (long) Math.floor(arc / 130), 77);
         return switch (k.cls) {
+            case RoadNetwork.HIGHWAY -> d < 40 + 3.0 * n ? Paving.Kind.COURSES : care < 0.22 ? Paving.Kind.GRAVEL : Paving.Kind.COBBLES;   // patched far out
             case RoadNetwork.TRUNK -> d < 30 + 2.0 * n ? Paving.Kind.COBBLES : care < 0.18 ? Paving.Kind.COBBLES : Paving.Kind.GRAVEL;
             case RoadNetwork.ROAD -> n >= 14 && d < 20 + 1.5 * n || care < 0.22 ? Paving.Kind.GRAVEL : Paving.Kind.EARTH;
             default -> Paving.Kind.TRAIL;
@@ -131,11 +133,12 @@ final class RoadWorks {
     private void surface(RoadTile.Way w) {
         RoadNetwork.Link k = w.pass.link();
         double damp = Math.max(0, Math.min(1, (k.hi - 0.4) / 0.9));
+        if (w.cls() >= RoadNetwork.ROAD) w.r.loosen(k.key, w.cls() == RoadNetwork.PATH ? 0.5 : 0.7, w.in != null && w.in.edge < 0, w.out != null && w.out.edge < 0);
         for (int i = 0; i < w.r.n; ) {
             Paving.Kind q = kind(k, w.arcAt(i));
             int j = i;
             while (j + 1 < w.r.n && kind(k, w.arcAt(j + 1)) == q) j++;
-            Paving.way(l, w.r, new Paving.Style(q, w.r.p.half, q == Paving.Kind.COBBLES, false, 0.7, damp, stones[w.order], pals[w.order], k.key), Math.max(0, i - 1), j, Layout.STREET, w.order + 1);
+            Paving.way(l, w.r, new Paving.Style(q, w.r.p.half, q.ordinal() <= Paving.Kind.COBBLES.ordinal(), false, w.cls() == RoadNetwork.HIGHWAY ? 0.5 : 0.7, damp, stones[w.order], pals[w.order], k.key), Math.max(0, i - 1), j, Layout.STREET, w.order + 1);
             i = j + 1;
         }
     }
@@ -183,8 +186,8 @@ final class RoadWorks {
             for (int k = 0; k < 14 && q == null; k++) {
                 int i = at + ((k & 1) == 0 ? k : -k - 1) * 3;
                 if (i < 4 || i >= w.r.n - 4) continue;
-                int v = s.type == BuildingType.HOUSE ? (int) (s.seed >>> 9 & 1) : s.type == BuildingType.INN ? (w.cls() == RoadNetwork.TRUNK ? 1 : 0) : (int) Math.floorMod(s.seed >>> 7, (long) s.type.variants());
-                int set = s.type == BuildingType.INN || s.type == BuildingType.SMITHY ? 4 : s.type == BuildingType.WAYSIDE_CHAPEL ? 2 : 3 + (int) (s.seed >>> 12 & 1);
+                int v = s.type == BuildingType.HOUSE ? (int) (s.seed >>> 9 & 1) : s.type == BuildingType.INN ? (w.cls() <= RoadNetwork.TRUNK ? 1 : 0) : (int) Math.floorMod(s.seed >>> 7, (long) s.type.variants());
+                int set = s.type == BuildingType.INN && w.cls() <= RoadNetwork.TRUNK ? 7 : s.type == BuildingType.INN || s.type == BuildingType.SMITHY ? 4 : s.type == BuildingType.WAYSIDE_CHAPEL ? 2 : 3 + (int) (s.seed >>> 12 & 1);
                 q = beside(w, i, s.side, s.type, v, set, s.seed);
                 if (q == null) q = beside(w, i, -s.side, s.type, v, set, s.seed);
                 if (q != null) grounds(w, i, q, s);
@@ -467,6 +470,7 @@ final class RoadWorks {
                     int tx = x - in.getStepX() * 3, tz = z - in.getStepZ() * 3;
                     if (open(tx, tz, 1, t.ground(tx, tz))) Things.tree(l, tx, tz, t.ground(tx, tz), Things.treeOf(pal, (seed & 4) == 0, u(seed, 1, 1)), (seed & 8) == 0, seed);
                 } else if (v < 0.54 && w.cls() != RoadNetwork.PATH) Things.trough(l, x, z, y, al, 2, pal);
+                else if (v < 0.58 && !pal.arid() && open(x - in.getStepX(), z - in.getStepZ(), 1, y)) Decor.spring(l, x, z, y, in, pal);
                 else if (v < 0.62 && w.cls() != RoadNetwork.PATH) Things.wallFountain(l, x - in.getStepX(), z - in.getStepZ(), y, in, pal);
                 else if (v < 0.68 && w.cls() != RoadNetwork.PATH) Things.cart(l, x, z, y, al, pal, seed, true);
                 else if (v < 0.84) boulders(x, z, y, seed, pal);
@@ -515,7 +519,7 @@ final class RoadWorks {
         double both = u(k.key, stretch, 61), u = u(k.key, stretch * 2 + (side > 0 ? 1 : 0), 62), near = Math.min(stretch, k.length() / STRETCH - 1 - stretch);
         if (u > (near < 3 ? 0.8 : 0.5)) return Edge.NONE;
         boolean stony = tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.HIGHLAND || tr == Tradition.WET_HILLS || tr == Tradition.DESERT;
-        if (k.cls == RoadNetwork.TRUNK && both < 0.45 || k.cls == RoadNetwork.ROAD && both < 0.2) return tr == Tradition.HIGHLAND ? Edge.WALL : Edge.TREES;
+        if (k.cls <= RoadNetwork.TRUNK && both < 0.45 || k.cls == RoadNetwork.ROAD && both < 0.2) return tr == Tradition.HIGHLAND ? Edge.WALL : Edge.TREES;
         if (stony) return both < 0.55 ? Edge.WALL : both < 0.85 ? Edge.BROKEN : tr == Tradition.WET_HILLS ? Edge.HEDGE : Edge.FENCE;
         if (tr == Tradition.STEPPE) return both < 0.6 ? Edge.TREES : both < 0.8 ? Edge.DITCH : Edge.FENCE;
         return both < 0.6 ? Edge.FENCE : both < 0.8 ? Edge.HEDGE : Edge.BROKEN;
@@ -542,7 +546,7 @@ final class RoadWorks {
                     px = Integer.MIN_VALUE;
                     continue;
                 }
-                double off = r.p.half + (e == Edge.TREES ? 2.6 : 1.9);
+                double off = r.p.half + (e == Edge.TREES ? 2.6 : 1.9) + (ditched(k, pal) ? 2 : 0);
                 int x = (int) Math.floor(x0 - Math.sin(h) * side * off), z = (int) Math.floor(z0 + Math.cos(h) * side * off);
                 if (e == Edge.TREES) {
                     if (arc < next || !t.in(x, z)) continue;
@@ -558,6 +562,37 @@ final class RoadWorks {
                 pz = z;
             }
         }
+    }
+
+    private static boolean ditched(RoadNetwork.Link k, Palette pal) {
+        return k.cls <= RoadNetwork.TRUNK && !pal.arid();
+    }
+
+    /** A main road stands a little proud of its ditches; every so often a slab leads over them into the field. */
+    private void ditches(RoadTile.Way w) {
+        RoadNetwork.Link k = w.pass.link();
+        Palette pal = pals[w.order];
+        if (!ditched(k, pal)) return;
+        Route r = w.r;
+        for (int side = -1; side <= 1; side += 2)
+            for (int i = 0; i < 2 * r.n - 1; i++) {
+                double f = i / 2.0;
+                int a = (int) f, b = Math.min(r.n - 1, a + 1);
+                if (r.spanAt(a) != null || r.spanAt(b) != null || a < 3 && w.in != null && w.in.edge < 0 || a > r.n - 4 && w.out != null && w.out.edge < 0) continue;
+                double h = r.heading(a), off = r.p.half + 1.9, cx = r.x[a] + (f - a) * (r.x[b] - r.x[a]), cz = r.z[a] + (f - a) * (r.z[b] - r.z[a]), arc = w.arcAt(a) + (f - a) * w.rate;
+                int x = (int) Math.floor(cx - Math.sin(h) * side * off), z = (int) Math.floor(cz + Math.cos(h) * side * off), g = t.ground(x, z);
+                if (!l.free(x, z) || l.taken(x, z) || g > r.y[a] + 0.6 || g < r.y[a] - 1.6 || t.ground(x + 1, z) < g || t.ground(x - 1, z) < g || t.ground(x, z + 1) < g || t.ground(x, z - 1) < g) continue;
+                double over = Math.floorMod((int) Math.floor(arc) + side * 9, 41);
+                if (over < 3) l.o.set(x, g - 1, z, pal.dressedSlab().setValue(net.minecraft.world.level.block.SlabBlock.TYPE, net.minecraft.world.level.block.state.properties.SlabType.TOP));
+                else {
+                    double n = Layout.noise(x, z, 7, k.key), fine = u(k.key, x, z);
+                    l.o.set(x, g - 1, z, Overlay.AIR);
+                    l.o.set(x, g - 2, z, Things.s(n < 0.35 ? Blocks.MUD : n < 0.6 ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK));
+                    if (n >= 0.6 && fine < 0.4) l.o.set(x, g - 1, z, Things.s(fine < 0.12 ? Blocks.FERN : Blocks.SHORT_GRASS));
+                }
+                l.take(x, z);
+                l.claim(x, z, Layout.FENCE, 2 * g, 1000);
+            }
     }
 
     private void rim(RoadTile.Way w, Edge e, int x, int z, double road, double arc, int side, Set<Long> seen) {
