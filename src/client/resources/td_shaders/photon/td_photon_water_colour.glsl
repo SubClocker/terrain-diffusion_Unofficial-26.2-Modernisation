@@ -10,8 +10,24 @@
 
 #include "/include/utility/color.glsl"
 
-// (Photon's setting for clear water, per block; the biomes' own tints change it little)
-#define TD_WATER_ABSORPTION (vec3(WATER_ABSORPTION_R, WATER_ABSORPTION_G, WATER_ABSORPTION_B) * rec709_to_working_color)
+// The water's tint (sRGB): the pixel's own in the water program, elsewhere that of the water near the camera (the mod's).
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+#define TD_WATER_TINT tint.rgb
+#else
+uniform vec3 uWaterTint;
+#define TD_WATER_TINT uWaterTint
+#endif
+
+// How much of each colour a block of water takes: Photon's setting for clear water, and a third of what the biome's own
+// tint asks for, by the rule Photon goes by where it draws the water (0 0 0: no tint known).
+vec3 td_water_absorption() {
+    vec3 a = vec3(WATER_ABSORPTION_R, WATER_ABSORPTION_G, WATER_ABSORPTION_B) * rec709_to_working_color;
+#ifdef BIOME_WATER_COLOR
+    vec3 c = TD_WATER_TINT;
+    if (c.r + c.g + c.b > 0.0) a = max(a - 0.0495 * (log(srgb_eotf_inv(c) * rec709_to_working_color + 1e-6) + vec3(2.0835, 1.7165, 0.3414)), 0.0);
+#endif
+    return a;
+}
 
 const float TD_WATER_WET = 0.2;   // how much darker the ground is under water than dry, beyond what the water takes
 
@@ -30,7 +46,7 @@ vec4 td_water_note(vec4 refraction, float through, bool water) {
 
 // How much more of each colour than of the red comes through water that lets the share through of the red pass.
 vec3 td_water_more(float through) {
-    vec3 a = TD_WATER_ABSORPTION;
+    vec3 a = td_water_absorption() + WATER_SCATTERING;
     return pow(vec3(clamp(through, 0.02, 1.0)), a / max(a.r, 1e-3) - 1.0);
 }
 
@@ -58,7 +74,7 @@ float td_water_way = 0.0;   // how far the light went through water on its way t
 vec3 td_water_shadow_light(vec3 colour, float way) {
     if ((int(colour.b * 255.0 + 0.5) & 1) == 0) return colour;
     td_water_way = max(td_water_way, way);
-    return colour * exp(TD_WATER_ABSORPTION * (TD_WATER_SHADOW - clamp(way, 0.0, 40.0)));
+    return colour * exp(td_water_absorption() * (TD_WATER_SHADOW - clamp(way, 0.0, 40.0)));
 }
 
 #endif // TD_PHOTON_WATER_COLOUR_INCLUDED

@@ -60,7 +60,8 @@ uniform vec3 cameraPositionFract;
 
 const float TD_WG = 9.81;
 const int TD_BANDS = 10;
-const float TD_CAP_LIFE = 0.15;  // share of a breaking wave's length under its foam (the mean of its cover over the wave)
+const float TD_CAP_LIFE = 0.24;  // share of a breaking wave's length under its foam (the mean of its cover over the wave)
+const int TD_CAP_BANDS = 7;      // the bands whose waves break white: 1.3 m and longer
 const int TD_TAPS = 4;           // readings of a picture along a pixel that is longer than wide
 
 // --- per pixel context, set by the patched call sites ---------------------------------------------------
@@ -202,6 +203,18 @@ TdSea td_wave_sea(vec2 world_xz, float surface_y) {
     return s;
 }
 
+// The sea where only a share of its waves' energy comes past the land; the wind raises that of a short fetch there itself.
+TdSea td_wave_in_lee(TdSea s, float open) {
+    if (open >= 1.0) return s;
+    float hs, tp, a = sqrt(open);
+    td_wave_cem(length(s.u10), 200.0, hs, tp);
+    float ws = s.hs_ws * a;
+    s.tp_ws = mix(min(tp, s.tp_ws), s.tp_ws, smoothstep(1.0, 2.0, ws / max(hs, 1e-3)));
+    s.hs_ws = max(ws, min(hs, s.hs_ws));
+    s.hs_sw *= a;
+    return s;
+}
+
 // --- spectrum ----------------------------------------------------------------------------------------------
 // Share of a JONSWAP sea's energy in waves of less than x times its peak's frequency (to within 0.015). eps: the share
 // of the peak's enhancement, 1 - 1 / (1 + 0.225 (gamma - 1)).
@@ -245,7 +258,7 @@ struct TdWaveState {
     float hs_total;                              // Hs after shoaling and breaking (m)
     bool calm;                                   // no waves at all (glassy water): nothing to sum
     vec3 energy[TD_BANDS];                       // variance of the height (m^2): wind sea, swell, short waves in balance with the wind
-    float dominant[TD_BANDS];                    // share of the wind sea's part that belongs to its dominant waves
+    float caps[TD_BANDS];      // each band's share of the sea's whitecaps
 };
 
 struct TdBand {
@@ -352,17 +365,16 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     vec2 below = vec2(0.0);
     float shoaled = 0.0, drawn = 0.0;
     int n = td_wave_bands();
-    float top = td_wave_below(2.5, eps);         // the dominant waves, to 2.5 x the peak (Banner et al. 2000)
+    float breaking = 0.0;
     for (int b = 0; b < TD_BANDS; b++) {
         st.energy[b] = vec3(0.0);
-        st.dominant[b] = 0.0;
+        st.caps[b] = 0.0;
         if (b >= n) continue;
         vec4 span = td_wave_number(4, b);
         vec2 up = vec2(td_wave_below(span.y / st.wp_ws, eps), st.sea.hs_sw > 0.0 ? td_wave_below(span.y / st.wp_sw, 0.474) : 0.0);
         if (span.w < 0.5) continue;              // (a band without waves: what little it has goes to the next)
         TdBand k = td_wave_band(b);
         vec2 e = var * max(up - below, 0.0);
-        st.dominant[b] = up.x > below.x ? clamp((top - below.x) / (up.x - below.x), 0.0, 1.0) : 0.0;
         below = up;
         // (the integral of B k^-2 over ln k, by Gauss at two points)
         float mid = td_wave_number(5, b).w, apart = exp(0.288675 * k.keep.w), k1 = mid / apart, k3 = mid * apart;
@@ -373,6 +385,12 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
         float ks = shallow ? td_wave_shoal(k.cell.z, st.depth_m) : 1.0;
         shoaled += (e.x + e.y) * ks * ks;
         st.energy[b] = vec3(e, eq) * (ks * ks);
+        // whitecaps: waves of all sizes break. Most of the work is done by those that run at about 0.6 of the longest ones'
+        // speed, a third as long, and less by the longest and by much shorter ones (Gemmrich, Banner and Garrett 2008);
+        // swell does not break here
+        float ratio = log(k.cell.z * TD_WG / (st.wp_ws * st.wp_ws) / 3.0), driven = (e.x + eq) / max(e.x + e.y + eq, 1e-12);
+        if (b < TD_CAP_BANDS) st.caps[b] = exp(-0.5 * ratio * ratio) * k.keep.w * driven * driven * td_lstep(0.8, 1.6, 6.2831853 / k.cell.z);
+        breaking += st.caps[b];
     }
     // (the bands leave out the capillaries under 2 cm, and all short ones at a low quality)
     st.slopes = max(drawn, mix(1e-5, 0.003 + 5.12e-3 * u_eff, st.onset));
@@ -386,24 +404,19 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     }
     st.hs_total = hs_shoaled * brk;
     st.scale = brk * shelter;
-    for (int b = 0; b < TD_BANDS; b++) st.energy[b] *= st.scale * st.scale;
+    for (int b = 0; b < TD_BANDS; b++) { st.energy[b] *= st.scale * st.scale; st.caps[b] /= max(breaking, 1e-6); }
     st.slopes *= st.scale * st.scale;
     st.onset *= shelter;
     return st;
-}
-
-TdWaveState td_wave_prepare(vec2 scene_xz, float surface_y, float depth_blocks, float skylight) {
-    return td_wave_prepare_sea(td_wave_sea(td_wave_world(scene_xz), surface_y), scene_xz, depth_blocks, skylight);
 }
 
 // --- the surface -----------------------------------------------------------------------------------------
 struct TdWaveSurface {
     vec3 normal;      // world space, up
     float height;     // blocks
-    vec2 crest;       // how compressed the surface is by the waves the wind drives (x), and a quarter of a wave later (y)
-    float sigma;      // standard deviation of that
+    vec4 crest[TD_CAP_BANDS];   // the bands that break: height, a quarter of a wave later (both in standard deviations), how much
+                                // the longer waves press them together here, a pixel's length in radians of the wave
     float mss, rest;  // mean square slope of the waves drawn, of those the pixel does not show
-    float peak_res;   // 1 when the peak waves are drawn (not below the pixel)
 };
 
 vec4 td_wave_texel(int b, vec2 at, float level) {
@@ -470,13 +483,14 @@ vec4 td_wave_sample(int b, TdBand k, vec2 p, float lod, float turn) {
 TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
     TdWaveSurface s;
     s.normal = vec3(0.0, 1.0, 0.0);
-    s.height = 0.0; s.crest = vec2(0.0); s.sigma = 0.0; s.mss = 0.0; s.peak_res = 0.0; s.rest = 0.0;
+    s.height = 0.0; s.mss = 0.0; s.rest = 0.0;
+    for (int b = 0; b < TD_CAP_BANDS; b++) s.crest[b] = vec4(0.0, 0.0, 0.0, 99.0);
     if (st.calm) return s;
     float mpb = td_wave_mpb();
     vec3 v = normalize(td_wave_scene);
     float f = max(footprint, 1e-4), across = f * clamp(abs(v.y), 1.0 / 64.0, 1.0);
     vec2 away = v.xz / max(length(v.xz), 1e-3), grad = vec2(0.0), carried = vec2(0.0);
-    float h = 0.0, pinch = 0.0, pinch_var = 0.0, dom_var = 0.0;
+    float h = 0.0, pinch = 0.0, pinch_var = 0.0;
     int n = td_wave_bands();
     for (int b = 0; b < n; b++) {
         float sd = td_wave_sd(st, b, mpb);
@@ -501,24 +515,18 @@ TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
         h += sd * w.x;
         grad += steep * w.zw;
         if (b <= TD_LAST_HEAVED) carried += steep / k1 * w.zw;
+        if (b < TD_CAP_BANDS) s.crest[b] = vec4(w.xy / sqrt(max(kept, 0.1)), pinch, k1 * f);
         pinch += k1 * sd * w.x;
         pinch_var += k1 * k1 * sd * sd * kept;
         s.mss += steep * steep * kept;
-        // whitecaps: the dominant waves the wind drives now, not swell
-        float dom = k1 * sqrt(st.norm_ws * st.energy[b].x * st.dominant[b]) / mpb;
-        s.crest += dom * w.xy;
-        dom_var += dom * dom;
     }
     // trochoids: crests sharpen (the exact Lagrangian wave), held back where they would loop over
     float q = min(1.0, 0.2 / sqrt(max(pinch_var, 1e-6)));
     float strength = WATER_WAVE_STRENGTH;
     s.normal = normalize(vec3(-strength * grad.x, max(1.0 - q * strength * pinch, 0.15), -strength * grad.y));
-    s.sigma = sqrt(dom_var);
     s.height = h;
     s.mss *= strength * strength;
     s.rest = max(st.slopes * strength * strength - s.mss, 0.0);
-    float lp = st.sea.tp_ws > 0.05 ? TD_WG * st.sea.tp_ws * st.sea.tp_ws / 6.2831853 / mpb : 0.0;
-    s.peak_res = smoothstep(2.0 * f, 4.0 * f, lp);
     return s;
 }
 
@@ -604,10 +612,11 @@ float td_wave_streaks(vec2 world_xz, vec2 dir, float cover, float mpb) {
 /*
     Foam cover 0..1 at a pixel (p relative to the anchor, world_xz in blocks): whitecaps, streaks, surf (solid: the part
     of it that lies thick, whatever its pattern).
-    A whitecap spills down the front of a crest and is left behind as the crest runs on: thick at first, then torn,
-    then gone, before the next crest comes. Where in that life the place is follows from the sum of the dominant waves
-    and the same sum a quarter of a wave later: together they give the height of the group of waves passing (above a
-    threshold it breaks) and how long ago its crest was here.
+    Every band of waves breaks by itself, where a group of its waves is high enough and the longer waves press it together:
+    from crests of a hundred metres to a hand's breadth of foam on a ripple. The foam stands along the crest, thick on its
+    front; the crest runs on and leaves it behind, thinner and torn, until it is gone. Where in that life a place is follows
+    from the wave's height there and its height a quarter of a wave later: together they give the height of the group (above a
+    threshold it breaks) and how long ago its crest was here. The next shorter waves tear the foam's edge.
 */
 float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz, out float solid) {
     solid = 0.0;
@@ -617,26 +626,31 @@ float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz,
     // young or short of fetch, which break without taking in much air (Zhao & Toba 2001, from u*^2 / (nu w_p))
     float cd = u < 11.0 ? 1.2e-3 : (0.49 + 0.065 * u) * 1e-3;
     float w = min(0.25, min(3.84e-6 * pow(u, 3.41), 3.88e-7 * pow(cd * u * u / (1.5e-5 * st.wp_ws), 1.09)));
-    float caps = w;
-    if (s.sigma > 1e-3 && w > 1e-5) {
-        // (the edges are torn: the threshold wanders by noise of 1-3 m, which travels with the breaking crests)
-        float mpb = td_wave_mpb();
-        float lace = 0.67 * td_wave_vnoise_p(p * (mpb / 2.5) + uWaveNoise.xy, 21u)
-                   + 0.33 * td_wave_vnoise_p(p * (mpb / 0.8) + uWaveNoise.zw, 22u) - 0.5;
-        // the height of a group is above r standard deviations for exp(-r^2 / 2) of the time (Longuet-Higgins 1952)
-        float r = sqrt(max(-2.0 * log(min(w / TD_CAP_LIFE, 0.9)), 0.01));
-        float high = smoothstep(r - 0.15, r + 0.55, length(s.crest) / s.sigma + 0.9 * lace);
-        float since = atan(s.crest.y, s.crest.x) + 0.8 * lace;   // (radians of the wave since the crest; < 0: to come)
-        float drawn = high * smoothstep(-0.75, -0.45, since) * (1.0 - 0.55 * smoothstep(0.1, 0.9, since)) * (1.0 - smoothstep(0.7, 2.6, since));
-        // (short waves take in little air: a veil, no blanket)
-        caps = mix(w, drawn * mix(0.5, 1.0, td_lstep(1.5, 4.0, st.sea.tp_ws)), s.peak_res);
+    if (st.sea.hs_ws <= 0.0 || w < 1e-5) w = 0.0;
+    // the wind draws old foam out in lines (Langmuir's circulation), seen from 7 m/s on
+    float lined = w > 0.0 ? 0.4 * smoothstep(6.5, 15.0, u) : 0.0, bare = 1.0;
+    for (int b = 0; b < TD_CAP_BANDS; b++) {
+        float wb = w * (1.0 - lined) * st.caps[b];
+        if (wb < 1e-6) continue;
+        vec4 c = s.crest[b];
+        float seen = 1.0 - smoothstep(1.2, 3.0, c.w), drawn = 0.0;
+        if (seen > 0.0) {
+            float tear = (b + 1 < TD_CAP_BANDS ? 0.55 * s.crest[b + 1].x : 0.0) + (b + 2 < TD_CAP_BANDS ? 0.45 * s.crest[b + 2].x : 0.0);
+            // the height of a group is above r standard deviations for exp(-r^2 / 2) of the time (Longuet-Higgins 1952)
+            float r = sqrt(max(-2.0 * log(min(wb / TD_CAP_LIFE, 0.9)), 0.01));
+            float high = length(c.xy) * (1.0 + clamp(2.0 * c.z, -0.4, 0.6)) + 0.45 * tear;
+            float since = atan(c.y, c.x) + 0.4 * tear, soft = 0.5 * c.w;   // (radians of the wave since the crest; < 0: to come)
+            float fresh = smoothstep(r - 0.05, r + 0.35, high) * smoothstep(-0.8 - soft, -0.55 + soft, since) * (1.0 - smoothstep(0.1 - soft, 0.8 + soft, since));
+            float old = smoothstep(r - 0.4, r + 0.4, high) * smoothstep(-0.4, 0.3, since) * (1.0 - smoothstep(0.5, 2.9, since));
+            drawn = max(fresh, 0.6 * old);
+            solid = max(solid, fresh * fresh * seen);
+        }
+        bare *= 1.0 - mix(wb, drawn, seen);
     }
-    caps *= st.sea.hs_ws > 0.0 ? 1.0 : 0.0;
-    float streak = 0.0;
-    // foam blown in streaks along the wind from Beaufort 7 (14 m/s) on, well marked from 8 (17 m/s)
-    if (u > 12.0) streak = td_wave_streaks(world_xz, st.wind_dir, min(0.5, w) * smoothstep(12.0, 17.0, u), td_wave_mpb());
+    float caps = 1.0 - bare, streak = 0.0;
+    if (lined > 0.0) streak = td_wave_streaks(world_xz, st.wind_dir, min(0.5, 1.6 * lined * w), td_wave_mpb());
     float surf = clamp(5.0 * st.qb, 0.0, 0.9);             // breaking plus the foam it leaves (about 5 x as long)
-    solid = surf * surf * clamp(uWaveCtl.x, 0.0, 1.0);
+    solid = max(solid, surf * surf) * clamp(uWaveCtl.x, 0.0, 1.0);
     return clamp(max(max(caps, 0.6 * streak), surf), 0.0, 1.0) * clamp(uWaveCtl.x, 0.0, 1.0);
 }
 

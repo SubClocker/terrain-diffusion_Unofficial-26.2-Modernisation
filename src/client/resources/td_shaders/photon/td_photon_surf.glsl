@@ -18,12 +18,7 @@
 #if !defined TD_PHOTON_SURF_INCLUDED
 #define TD_PHOTON_SURF_INCLUDED
 
-#if !defined TD_CAMERA_INT_DECLARED
-#define TD_CAMERA_INT_DECLARED
-uniform ivec3 cameraPositionInt;
-uniform vec3 cameraPositionFract;
-#endif
-uniform vec4 uRiverBox;          // the river texture's NW corner (xy, blocks, relative to the camera's block), its size (z, blocks; 0 none), the waves' clock in cycles of 3.2 s (w)
+#include "/include/td/td_photon_lee.glsl"
 
 float td_foam_hash(ivec2 p, uint salt) {
     uint h = uint(p.x) * 0x8da6b343u ^ uint(p.y) * 0xd8163841u ^ salt * 0xcb1ab31fu;
@@ -220,7 +215,7 @@ float td_surf_edge() {
 // Wet sand sends back about half the light dry sand does (Lekner and Dorf 1988: what is scattered in the film is turned
 // back into the ground): under the film the waves leave on it, and under water. The share of its light it loses.
 float td_surf_wet(float layer_dist) {
-    if (!td_surf_on() || td_surf1.w > 0.5) return 0.0;
+    if (td_surf1.w > 0.5) return 0.0;
     float wet = mix(0.45, TD_WATER_WET, smoothstep(0.1, 1.0, layer_dist));
     return td_surf_sand() ? wet * smoothstep(0.0, 1.2, td_surf_edge()) : wet;
 }
@@ -238,7 +233,7 @@ const vec3 TD_SANDY = vec3(0.44, 0.42, 0.30);   // (its colour: the game's sand,
 // The ground the straight view misses, as it is seen through td_surf_way blocks of water: the game's sand, wet, in light
 // that came down through the water (the sun's share of it: Photon tints that alone).
 vec3 td_surf_ground() {
-    vec3 a = TD_WATER_ABSORPTION;
+    vec3 a = td_water_absorption();
     return TD_SAND * (1.0 - (td_surf_sand() ? 0.45 : TD_WATER_WET)) * exp(-a * td_surf_way) * mix(vec3(1.0), exp(-a * 1.2 * td_surf0.z), 0.7);
 }
 
@@ -509,13 +504,12 @@ bool td_surf_spray() {
 
 // The pixel as it is drawn: wet ground is darker, spray is thin.
 void td_surf_out(inout vec4 color, float layer_dist) {
-    if (td_surf_on() && td_surf1.w < 0.5) {
-        // (Photon lets no water look thinner than a block: the film on the sand and the last of the water do)
-        float thin = exp(-(TD_WATER_ABSORPTION.r + WATER_SCATTERING) * layer_dist), bare = (1.0 - color.a) / max(td_water_through, 1e-3);
+    // (Photon lets no water look thinner than a block: the film on the sand and the last of the water do. The same for the
+    // surf's sheet and the game's own water, so that no border shows between them)
+    if (td_surf1.w < 0.5 && (td_surf_on() || isEyeInWater != 1)) {
+        float thin = exp(-(td_water_absorption().r + WATER_SCATTERING) * layer_dist), bare = (1.0 - color.a) / max(td_water_through, 1e-3);
         td_water_through = thin;
         color.a = 1.0 - clamp(bare, 0.0, 1.0) * thin * (1.0 - td_surf_wet(layer_dist));
-    } else if (!td_surf_on() && isEyeInWater != 1) {
-        color.a = 1.0 - (1.0 - color.a) * (1.0 - TD_WATER_WET);
     }
     color.a = max(color.a, max(td_surf_turbid(), td_surf_missed));
     color *= td_surf_soft;
@@ -533,7 +527,7 @@ bool td_surf_gone() {
     return mix(td_foam_hash(ivec2(gl_FragCoord.xy) + ivec2(int(TD_SURF_FRAME) * 71, 0), 80u), drops, 0.35) < 1.08 * close;
 }
 
-float td_surf_steep() { return 1.0 - smoothstep(0.55, 0.97, normalize(td_surf_normal).y); }
+float td_surf_steep() { return (1.0 - smoothstep(0.55, 0.97, normalize(td_surf_normal).y)) * min(12.0 * td_surf0.w, 1.0); }
 
 // The daylight inside a standing wave, as a share of that in open water: it comes in through the back and the crest, so the
 // face is bright and green where the wave is thin, darker and bluer down towards its foot; the streaks drawn up it are
@@ -541,7 +535,7 @@ float td_surf_steep() { return 1.0 - smoothstep(0.55, 0.97, normalize(td_surf_no
 vec3 td_surf_inside() {
     if (!td_surf_on() || td_surf1.w != 0.0) return vec3(1.0);
     float z = td_surf0.z;
-    return mix(vec3(1.0), 1.5 * exp(-TD_WATER_ABSORPTION * 1.1 * z - 0.13 * z) * (1.0 + 0.55 * td_surf_comb), td_surf_steep());
+    return mix(vec3(1.0), 1.5 * exp(-td_water_absorption() * 1.1 * z - 0.13 * z) * (1.0 + 0.55 * td_surf_comb), td_surf_steep());
 }
 
 /*

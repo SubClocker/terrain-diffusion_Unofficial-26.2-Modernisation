@@ -14,6 +14,7 @@
 #define TD_PHOTON_CAUSTICS_INCLUDED
 
 #include "/include/td/td_photon_waves.glsl"
+#include "/include/td/td_photon_lee.glsl"
 
 const float TD_CAUSTIC_BEND = 0.25;      // 1 - 1 / 1.333
 const float TD_CAUSTIC_FOCUS = 0.55;     // root mean square of (h / 4) x the second derivatives up to which waves are drawn
@@ -26,7 +27,8 @@ float td_caustics(vec3 scene, float h, vec3 sun) {
     // where the light came in: bent towards the vertical
     float down = sqrt(1.0 - 0.5625 * (1.0 - sun.y * sun.y));
     vec2 p = scene.xz + sun.xz * (0.75 / down * h);
-    TdWaveState st = td_wave_prepare(p, float(cameraPositionInt.y) + cameraPositionFract.y + scene.y + h, h, 1.0);
+    TdSea sea = td_wave_in_lee(td_wave_sea(td_wave_world(p), float(cameraPositionInt.y) + cameraPositionFract.y + scene.y + h), td_open_water(p));
+    TdWaveState st = td_wave_prepare_sea(sea, p, h, 1.0);
     if (st.calm) return 1.0;
     float mpb = td_wave_mpb(), carry = TD_CAUSTIC_BEND * h / down * WATER_WAVE_STRENGTH, sum = 0.0, loose = 0.0, finest = 0.0;
     int n = td_wave_bands(), last = -1;

@@ -15,7 +15,7 @@
 float td_wave_heave(vec3 world_pos, float skylight) {
     if (uWaveCtl.z < 0.5 || abs(world_pos.y - uSeaLevelY) > 1.5) return 0.0;
     vec3 scene = world_pos - cameraPosition;
-    TdSea sea = td_wave_sea(td_wave_world(scene.xz), world_pos.y);
+    TdSea sea = td_wave_in_lee(td_wave_sea(td_wave_world(scene.xz), world_pos.y), td_open_water(scene.xz));
     if (sea.depth <= 0.0 || sea.hs_ws + sea.hs_sw < 0.05) return 0.0;
     float open = 1.0 - td_surf_cover(scene.xz);
     if (open <= 0.0) return 0.0;
