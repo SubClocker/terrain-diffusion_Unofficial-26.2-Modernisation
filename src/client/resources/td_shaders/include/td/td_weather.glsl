@@ -219,13 +219,14 @@ float td_far_reach() {
 /*
     How much air (metres) counts between the viewer and something metres away. Real air hides cloud beyond
     some 150 km; a player who sets the clouds further off than that asks to see them, so from 60 km on the
-    air is thinned until the setting's distance (300 km at most) looks as 150 km does. Nearer cloud, and
-    every setting up to 150 km, are as they were.
+    air is thinned: with the setting at 300 km a cloud at that distance shows as one at 100 km does (at
+    225 km: as 125 km). Nearer cloud, and every setting up to 150 km, are as they were.
 */
 float td_air_metres(float metres) {
-    float reach = uCloudOptions.y * max(uWorldScaleMetersPerBlock, 0.05);
+    float reach = min(uCloudOptions.y * max(uWorldScaleMetersPerBlock, 0.05), 300000.0);
     if (reach <= 150000.0 || metres <= 60000.0) return metres;
-    return 60000.0 + (metres - 60000.0) * 90000.0 / (reach - 60000.0);
+    float seen = 150000.0 - (reach - 150000.0) / 3.0;
+    return 60000.0 + (metres - 60000.0) * (seen - 60000.0) / (reach - 60000.0);
 }
 
 // --- the weather grids -----------------------------------------------------------------------

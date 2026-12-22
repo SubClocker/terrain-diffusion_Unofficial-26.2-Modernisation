@@ -103,7 +103,7 @@ Other documents:
 | **Fabric Loader** | 0.19.3 or newer |
 | **Fabric API** | 0.152.2+26.2 or newer for 26.2 ([Modrinth](https://modrinth.com/mod/fabric-api)), **required** |
 | **Java** | **25** or newer (Minecraft 26.x requires it) |
-| RAM | about 2.5 GB for the models on top of Minecraft's usual needs (you may need to raise Minecraft's memory allocation) |
+| RAM | about 2.8 GB for the models, on top of Minecraft's memory allocation and outside it: the allocation need not be raised for them (measured with the models on the CPU; not measured on a GPU). Only with `inference.offload_models=true`, about 1.1 GB inside the allocation |
 | VRAM | about 1.5 to 2.5 GB on GPU builds (see `inference.offload_models` below) |
 | Disk / network | the models (about 2.3 GB) are downloaded on the first launch, so start the game online at least once |
 
@@ -715,7 +715,9 @@ Usually an incomplete CUDA or cuDNN installation. See [CUDA_INSTALL.md](CUDA_INS
 
 **java.lang.IllegalStateException: Failed to load terrain-diffusion models**
 
-Usually out of memory (the log says so). The models take about 2.5 GB of RAM; give Minecraft enough memory.
+Usually out of memory (the log says so). The models need about 2.8 GB of free RAM outside Minecraft's memory allocation, so
+close other programs or lower the allocation if it takes most of the RAM. With `inference.offload_models=true` they also
+need about 1.1 GB inside the allocation.
 
 **"No GPU provider available" or crashes after a while on the Windows build**
 
@@ -858,7 +860,7 @@ plausible; please report anything odd.
   the **Coastline Evolution Model** (CEM) of A. Ashton, A. B. Murray and O. Arnoult ("Formation of coastline features
   by large-scale instabilities induced by high-angle waves", Nature 414, 2001) and A. Ashton and A. B. Murray
   ("High-angle wave instability and emergent shoreline shapes", JGR 111, 2006), distributed through CSDMS. No CEM
-  code is included. Switch: `worldgen.coastline_evolution` (on by default).
+  code is included. Switch: `worldgen.coastline_evolution` (off by default).
 - **Barrier islands** (barrier chains, lagoons, back-barrier marsh and tidal inlets on gentle sandy coasts) use a
   Java port of **BRIE**, the Barrier-Inlet-Environment model of J. H. Nienhuis and J. Lorenzo-Trueba ("Simulating
   barrier island response to sea level rise with the barrier island and inlet environment (BRIE) model v1.0",
