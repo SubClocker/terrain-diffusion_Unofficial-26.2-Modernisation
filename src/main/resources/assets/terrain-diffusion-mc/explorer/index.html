@@ -5095,10 +5095,11 @@ function flushLabels(g) {
     }
     const symW = c.sym ? c.symR * 2 + 4 : 0;
     let x0 = c.anchor === 'c' ? c.x - tw / 2 : c.x + symW / 2 + 2, y = c.y;
+    const key = Math.floor(c.x / cellW) + ':' + Math.floor(c.y / cellH), full = (cells.get(key) || 0) >= cap && c.prio < 900;
     // the ground a name takes up, its sign included
     const room = (u, v) => [Math.min(u, c.x - symW / 2) - 3, v - c.size * 0.7 - 1, u + tw + 3, v + c.size * 0.7 + (c.sub ? c.size : 0) + 1];
     const both = b => [b[0], Math.min(b[1], c.y - c.symR), Math.max(b[2], c.x + symW / 2), Math.max(b[3], c.y + c.symR)];
-    if (c.signs) {   // to the right of its sign, or to the side where it covers no other: left, above, below, then between them
+    if (c.signs && !full) {   // to the right of its sign, or to the side where it covers no other: left, above, below, then between them
       const h = c.size * 0.5, up = c.symR + c.size * 0.7 + 2, lx = c.x - symW / 2 - 2 - tw;
       let best = null;
       for (const [u, v] of [[x0, y], [lx, y], [c.x - tw / 2, y - up], [c.x - tw / 2, y + up], [x0, y - 0.6 * up], [x0, y + 0.6 * up], [lx, y - 0.6 * up], [lx, y + 0.6 * up]]) {
@@ -5115,9 +5116,7 @@ function flushLabels(g) {
     if (c.anchor === 'c' && tw < W - 12) x0 = clamp(x0, 6, W - tw - 6);
     if (x0 < 2 || x0 + tw > W - 2 || y < 8 || y > H - 8) { if (c.symAlways) c.sym(g); continue; }
     const box = c.signs ? both(room(x0, y)) : room(x0, y);
-    if (boxesHit(box, placed)) { if (c.symAlways) c.sym(g); continue; }
-    const key = Math.floor(c.x / cellW) + ':' + Math.floor(c.y / cellH);
-    if ((cells.get(key) || 0) >= cap && c.prio < 900) { if (c.symAlways) c.sym(g); continue; }
+    if (full || boxesHit(box, placed)) { if (c.symAlways) c.sym(g); continue; }
     cells.set(key, (cells.get(key) || 0) + 1);
     if (c.sym) c.sym(g);
     g.font = labelFont(c);
