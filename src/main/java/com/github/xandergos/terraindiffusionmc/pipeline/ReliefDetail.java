@@ -149,7 +149,16 @@ final class ReliefDetail {
                         float wet = smoothstep(350f, 750f, p);
                         if (wet > 0f) micro -= wet * pits(mx, mz, 95.0, 0.6, 14.0, 32.0, 7.0, 0x51AB, 2.0);
                     } else if (prov == BiomeClassifier.Province.GRANITE) {
-                        micro += pits(mx, mz, 150.0, 0.35, 18.0, 42.0, 6.0, 0x7A11, 1.5);
+                        float tors = 1f;
+                        if (!gullies) {
+                            // tors stand on crests and upper slopes, and not where ice has swept them away
+                            tors = smoothstep(-0.3f, 0.4f, pos);
+                            if (glacial != null) {
+                                int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
+                                tors *= 1f - glacial[ir * W + ic];
+                            }
+                        }
+                        if (tors > 0f) micro += tors * pits(mx, mz, 150.0, 0.35, 18.0, 42.0, 6.0, 0x7A11, 1.5);
                     }
                     d += gentle * micro;
                 }
