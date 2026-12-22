@@ -30,7 +30,7 @@ public final class WorldStructures {
     public static final Set<String> UNREALISTIC = Set.of(
             "desert_pyramid", "jungle_pyramid", "swamp_hut", "mansion", "monument", "ancient_city", "trial_chambers",
             "ruined_portal", "ruined_portal_desert", "ruined_portal_jungle", "ruined_portal_swamp",
-            "ruined_portal_mountain", "ruined_portal_ocean");
+            "ruined_portal_mountain", "ruined_portal_ocean", "ruined_portal_nether");   // (one set; the Nether's own is not asked)
 
     /** Real sunken towns (Baiae, Pavlopetri, Port Royal) lie in at most a few tens of metres of water. */
     private static final double SUNKEN_DEPTH_M = 30;

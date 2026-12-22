@@ -28,6 +28,7 @@ public class WakeCheck {
         slack();
         rising();
         crowd();
+        step();
         BAD.forEach(b -> System.out.println("FAIL " + b));
         System.out.println(BAD.isEmpty() ? "wakes: PASS" : "wakes: " + BAD.size() + " failed");
         System.exit(BAD.isEmpty() ? 0 : 1);
@@ -231,6 +232,43 @@ public class WakeCheck {
         l = find(g);
         l.sort(java.util.Comparator.comparingDouble(q -> q.x));
         check(l.size() == 2 && l.get(1).u < 0.7 * l.get(0).u, "the rock behind another one gets %.2f m/s, the first %.2f", l.get(1).u, l.get(0).u);
+    }
+
+    /** The river comes down a step three blocks high: shallow above it, a pool below. The step is no thing in the water, a rock above it is. */
+    private static void step() {
+        for (int way = 0; way < 2; way++) {
+            Grid g = river(0, 0, 2.5, 4);
+            java.util.Random r = new java.util.Random(5);
+            for (int k = 0; k < M * M; k++) {
+                if (g.kind[k] != WakeObstacles.WATER) continue;
+                int x = k % M, lip = way == 0 ? 64 : 58 + (k / M) / 8;   // (straight across, or askew)
+                g.level[k] = x < lip ? 103 : 100;
+                g.depth[k] = x < lip ? 0.89f + (r.nextInt(4) == 0 ? 1 : 0) : 3.89f + r.nextInt(2);
+            }
+            WakeObstacles.sunken(g);
+            List<Thing> l = find(g);
+            check(l.isEmpty(), "a step of three blocks is nothing in the water (%d things found)", l.size());
+            float foam = 0, lee = 1;
+            WakeField f = new WakeField();
+            f.begin();
+            WakeField.Tile t = f.tile(64, 64, l);
+            if (!t.empty) for (int o = 0; o < t.fine.length; o += 4) {
+                foam = Math.max(foam, Float.float16ToFloat(t.fine[o + 2]));
+                lee = Math.min(lee, Float.float16ToFloat(t.fine[o + 3]));
+            }
+            check(foam == 0, "  no foam and no lee of it below: foam %.2f, %.2f of the river's own water", foam, lee);
+            rock(g, 40, 64);
+            g.level[64 * M + 40] = 103;
+            l = find(g);
+            f.begin();
+            check(l.size() == 1 && l.getFirst().u > 2.4 && !f.tile(32, 64, l).empty, "  a rock above it has its wake");
+        }
+        // a rock under water, away from any step, is still one
+        Grid g = river(0, 0, 2.5, 3.89f);
+        g.depth[64 * M + 60] = 0.89f;
+        WakeObstacles.sunken(g);
+        List<Thing> l = find(g);
+        check(l.size() == 1 && l.getFirst().over > 0.8, "a rock a block under the surface is found");
     }
 
     private static double lee(double x, double z, double dx, double dz, WakeShelter.Look l) {

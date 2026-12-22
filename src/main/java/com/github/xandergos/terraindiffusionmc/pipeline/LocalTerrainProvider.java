@@ -129,7 +129,7 @@ public final class LocalTerrainProvider {
      * climate requests in the order they came. Every job is a function of the world alone, so the
      * order changes how long each waits and nothing else.
      */
-    private static final ExecutorService INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
+    private static final java.util.concurrent.ThreadPoolExecutor INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
             0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.PriorityBlockingQueue<>(), r -> {
         Thread t = new Thread(r, "terrain-diffusion-inference");
         t.setDaemon(true);
@@ -143,15 +143,80 @@ public final class LocalTerrainProvider {
     private static final class Job<T> extends FutureTask<T> implements Comparable<Job<?>> {
         final int priority;
         final long order = JOB_CLOCK.incrementAndGet();
+        private final Wish wish;
 
         Job(Callable<T> task, int priority) {
+            this(task, priority, null);
+        }
+
+        Job(Callable<T> task, int priority, Wish wish) {
             super(task);
             this.priority = priority;
+            this.wish = wish;
+        }
+
+        @Override
+        public void run() {
+            RUNNING.set(wish);
+            try {
+                super.run();
+            } finally {
+                RUNNING.remove();
+            }
         }
 
         @Override
         public int compareTo(Job<?> o) {
             return priority != o.priority ? Integer.compare(priority, o.priority) : Long.compare(order, o.order);
+        }
+    }
+
+    /** Terrain asked for that nobody waits for any more ({@link Wish#drop}). */
+    public static final class Unwanted extends RuntimeException {
+        public Unwanted() {
+            super("no longer wanted", null, false, false);
+        }
+    }
+
+    /**
+     * What the terrain asked for in {@link #forWish} is needed for. When it is dropped, whoever asked gets {@link Unwanted}:
+     * work that waits for its turn is not begun, and work under way ends before the next window of a model. The windows
+     * made by then are kept.
+     */
+    public static final class Wish {
+        private volatile boolean gone;
+        private Job<?> job;
+
+        public synchronized void drop() {
+            gone = true;
+            if (job != null) INFERENCE_EXECUTOR.remove(job);
+            if (job != null) job.cancel(false);
+        }
+
+        private synchronized void waitsFor(Job<?> j) {
+            if (gone && j != null) throw new Unwanted();
+            job = j;
+        }
+    }
+
+    private static final ThreadLocal<Wish> WISH = new ThreadLocal<>(), RUNNING = new ThreadLocal<>();
+
+    static {
+        com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
+            Wish w = RUNNING.get();
+            if (w != null && w.gone) throw new Unwanted();
+        };
+    }
+
+    /** Does {@code task}; the terrain this thread asks for in it can be let go with {@link Wish#drop}. */
+    public static <T> T forWish(Wish wish, Callable<T> task) throws Exception {
+        Wish before = WISH.get();
+        WISH.set(wish);
+        try {
+            return task.call();
+        } finally {
+            if (before == null) WISH.remove();
+            else WISH.set(before);
         }
     }
 
@@ -322,6 +387,48 @@ public final class LocalTerrainProvider {
                     out[(i - ci0) * (cj1 - cj0) + (j - cj0)] = net.cell(i, j);
             return out;
         });
+    }
+
+    /** How long (s) a request of {@link #getHydroCoarse} waits behind the game's tiles before it goes ahead of them once. */
+    private static final int HYDRO_PATIENCE_S = 5;
+    /** When the request of {@link #getHydroCoarse} that has not had its turn yet was made ({@link System#nanoTime}); 0: none waits. */
+    private static volatile long hydroAsked;
+
+    /** Seconds a request of {@link #getHydroCoarse} has been waiting for its turn behind other terrain; 0 when none waits. */
+    public static double hydroWait() {
+        long t = hydroAsked;
+        return t == 0 ? 0 : Math.max(0, System.nanoTime() - t) / 1e9;
+    }
+
+    /**
+     * A coarse slice exactly as this world's drainage network reads it ({@link WorldPipeline#getHydroCoarse}), for the
+     * explorer's own copy of the network, which does the rest of the work on its own thread. Unlike the other requests of
+     * the explorer it queues among the game's tiles; only when it has waited {@value #HYDRO_PATIENCE_S} s does it take the
+     * next turn. Ask for one window of the coarse model at a time, so no tile waits longer than for one run of it.
+     */
+    public static FloatTensor getHydroCoarse(int ci0, int cj0, int ci1, int cj1) throws Exception {
+        java.util.concurrent.CompletableFuture<FloatTensor> result = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.atomic.AtomicBoolean begun = new java.util.concurrent.atomic.AtomicBoolean();
+        Callable<Void> once = () -> {
+            if (!begun.compareAndSet(false, true)) return null;   // the other of the two jobs had its turn
+            hydroAsked = 0;
+            try {
+                result.complete(getInstance().pipeline.getHydroCoarse(ci0, cj0, ci1, cj1));
+            } catch (Throwable e) {
+                result.completeExceptionally(e);
+            }
+            return null;
+        };
+        hydroAsked = Math.max(1, System.nanoTime());
+        INFERENCE_EXECUTOR.execute(new Job<>(once, TILE));
+        try {
+            return result.get(HYDRO_PATIENCE_S, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            if (!begun.get()) INFERENCE_EXECUTOR.execute(new Job<>(once, INTERACTIVE));
+            return result.get();
+        } finally {
+            hydroAsked = 0;
+        }
     }
 
     /** Runs {@code task} with this world's drainage network on the inference thread and waits for it. */
@@ -561,9 +668,24 @@ public final class LocalTerrainProvider {
 
     /** Runs a task on the inference thread ahead of the game's tiles and waits for it. */
     private static <T> T submitToInferenceThread(Callable<T> task) throws Exception {
-        Job<T> job = new Job<>(task, INTERACTIVE);
-        INFERENCE_EXECUTOR.execute(job);
-        return job.get();
+        Wish wish = WISH.get();
+        Job<T> job = new Job<>(task, INTERACTIVE, wish);
+        if (wish == null) {
+            INFERENCE_EXECUTOR.execute(job);
+            return job.get();
+        }
+        wish.waitsFor(job);
+        try {
+            INFERENCE_EXECUTOR.execute(job);
+            return job.get();
+        } catch (java.util.concurrent.CancellationException e) {
+            throw new Unwanted();
+        } catch (java.util.concurrent.ExecutionException e) {
+            // (the job came to its next window between the two steps of Wish.drop, and ended by itself)
+            throw e.getCause() instanceof Unwanted u ? u : e;
+        } finally {
+            wish.waitsFor(null);
+        }
     }
 
     /**
@@ -1503,6 +1625,8 @@ public final class LocalTerrainProvider {
     private float[] topoIndices(int i1, int j1, int i2, int j2) {
         try {
             return TopoIndices.window(pipeline, cacheStamp(), i1, j1, i2, j2);
+        } catch (Unwanted e) {
+            throw e;
         } catch (RuntimeException e) {
             LOG.warn("Topographic indices failed at native ({}, {})", i1, j1, e);
             return null;

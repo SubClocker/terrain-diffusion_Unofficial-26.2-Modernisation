@@ -25,6 +25,8 @@ final class WakeObstacles {
         final float[] x0, x1, z0, z1, draft, rise;
         /** The water over a {@link #BUMP} (blocks). */
         final float[] over;
+        /** The height of the water's surface (block y), another one above a step than below it. */
+        final int[] level;
 
         Grid(int ox, int oz, int m) {
             this.ox = ox;
@@ -41,6 +43,7 @@ final class WakeObstacles {
             draft = new float[m * m];
             rise = new float[m * m];
             over = new float[m * m];
+            level = new int[m * m];
         }
 
         void water(int k, float uu, float vv, float d) {
@@ -166,6 +169,32 @@ final class WakeObstacles {
         List<Thing> kept = out.size() > most ? new ArrayList<>(out.subList(0, most)) : out;
         shade(g, kept);
         return kept;
+    }
+
+    /**
+     * Rocks close under the surface: a block of water over them, and deeper all round. Only water of the same level counts:
+     * over the lip of a step the river is shallow too, with the pool below it deep, and that is no rock.
+     */
+    static void sunken(Grid g) {
+        int m = g.m;
+        for (int z = 2; z < m - 2; z++) {
+            for (int x = 2; x < m - 2; x++) {
+                int k = z * m + x;
+                if (g.kind[k] != WATER || g.depth[k] > 1) continue;
+                double sum = 0;
+                int n = 0;
+                for (int q = 0; q < 8; q++) {
+                    int a = k + (q % 4 == 0 ? 2 : q % 4 == 1 ? -2 : q % 4 == 2 ? 2 * m : -2 * m) + (q < 4 ? 0 : q % 4 < 2 ? m : 1);
+                    if (g.kind[a] != WATER || g.level[a] != g.level[k]) continue;
+                    sum += g.depth[a];
+                    n++;
+                }
+                if (n >= 5 && sum / n >= g.depth[k] + 0.9) {
+                    g.over[k] = g.depth[k];
+                    g.kind[k] = BUMP;
+                }
+            }
+        }
     }
 
     /** Land that the river runs round on all sides and that is not large is a thing in it. */

@@ -1087,6 +1087,8 @@ The "driftwood" logs on the Sandy Beach are short (3-5) stripped oak logs. The f
 
 ## Ground plants
 
+*This section holds for worlds with the setting "Classic". In all other worlds every biome has its own list of ground plants and every plant its own climate: see [Ground Plants](Ground-Plants.md).*
+
 Ground plants are placed in patches: each patch tries a number of placements scattered around one spot, so they
 grow in drifts. The number after each biome is the **patches per chunk** (1/4 = one patch every 4 chunks; "2 or 6"
 = switches between the two across the landscape). Plants must stand on a solid block, so carpets and snow never
@@ -1145,6 +1147,8 @@ Other ground features that read as vegetation:
 - **Tussocks** (single raised turf blocks): Tussock Sedge Meadow, Tussock Tundra.
 
 ## Flowers by biome
+
+*This section holds for worlds with the setting "Classic". In all other worlds every biome has its own list of ground plants and every plant its own climate: see [Ground Plants](Ground-Plants.md).*
 
 Every biome with flowers has its own mix. Shares are by weight within the mix.
 
