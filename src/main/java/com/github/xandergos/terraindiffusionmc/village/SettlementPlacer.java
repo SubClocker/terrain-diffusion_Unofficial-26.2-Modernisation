@@ -26,6 +26,7 @@ public final class SettlementPlacer {
             SettlementPlan plan = SettlementPlanner.plan(pl.s());
             if (!plan.rejected) for (Homestead h : plan.land.steads(plan, chunkX << 4, chunkZ << 4, pl.shiftX())) h.draw(sink, chunkX, chunkZ);
             if (!plan.rejected) Fields.draw(plan, new Paving.Mason(at(sink, pl)), (chunkX << 4) - pl.shiftX(), chunkZ << 4, roads, pl.shiftX());
+            if (!plan.rejected) plan.land.crossings(plan, chunkX << 4, chunkZ << 4, pl.shiftX()).draw(sink, chunkX, chunkZ);
         }
         if (roads != null && roads.draw(sink, chunkX, chunkZ)) n++;
         for (SettlementIndex.Placed pl : near) {

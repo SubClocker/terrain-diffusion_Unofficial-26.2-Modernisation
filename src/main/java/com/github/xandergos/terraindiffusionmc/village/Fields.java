@@ -49,6 +49,7 @@ final class Fields {
     private final int shift;
     private final FieldNet net;
     private final List<Homestead> farms;
+    private final LoneBridges lone;
     /** Pieces of the lanes near the chunk: ax, az, bx, bz, distance from the lane's far end at a, length of the lane, its number. */
     private final List<double[]> lanes = new ArrayList<>();
     private final List<FieldNet.Gate> gates = new ArrayList<>();
@@ -62,6 +63,7 @@ final class Fields {
         this.shift = shift;
         this.net = p.land.net;
         this.farms = p.land.steads(p, x0 + shift, z0, shift);
+        this.lone = p.land.crossings(p, x0 + shift, z0, shift);
         this.seed = p.settlement.seed();
         for (int k = 0; k < net.lanes.size(); k++) {
             double[] l = net.lanes.get(k);
@@ -122,6 +124,7 @@ final class Fields {
                 at[i] = NONE;
                 boolean farm = false;
                 for (Homestead f : farms) farm |= f.takes(wx + shift, wz);
+                farm |= lone.takes(wx + shift, wz);
                 farm |= LightStand.keepsOff(wx + shift, wz, false);
                 if (farm) at[i] = FARM;
                 if (farm || p.kindAt(wx, wz) != Layout.NONE || roads != null && roads.near(wx + shift, wz, lanes.isEmpty() ? 2 : 0)) continue;

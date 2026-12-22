@@ -176,6 +176,7 @@ public final class SettlementPlanner {
             grow(n, size, tr);
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
+            crossings.draw();
             closeGaps();
             l.smooth(24);
             gatehouse(n);
@@ -242,6 +243,7 @@ public final class SettlementPlanner {
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
             }
+            for (Crossings.Path c : crossings.paths) p.streets.add(new SettlementPlan.Street(2, c.x(), c.z(), c.y(), 0, c.age()));
             for (Plaza q : plazas) {
                 int x = (int) Math.floor(q.cx), z = (int) Math.floor(q.cz);
                 p.squares.add(new SettlementPlan.Square(q.kind.name(), q.xs, q.zs, x, (q.lv(x, z) + 1) >> 1, z, q.area, q.stage, q.upkeep, q.born, List.of(q.look)));

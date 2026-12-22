@@ -229,12 +229,25 @@ final class Land {
     final List<Homestead.Spot> steads = new ArrayList<>();
     private final java.util.concurrent.ConcurrentHashMap<Long, Homestead> built = new java.util.concurrent.ConcurrentHashMap<>();
 
+    private final java.util.concurrent.ConcurrentHashMap<Long, LoneBridges> crossed = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The footbridges of the field lanes in the terrain tile that holds the chunk at a block, in the world's own frame. */
+    LoneBridges crossings(SettlementPlan p, int x, int z, int shift) {
+        int T = Terrain.size(), tx = Math.floorDiv(x, T), tz = Math.floorDiv(z, T);
+        return net.lanes.isEmpty() ? LoneBridges.NONE : crossed.computeIfAbsent(SettlementIndex.mix(shift, tx, tz), k -> LoneBridges.of(p, tx * T, tz * T, shift));
+    }
+
     /** The farms that lie near the chunk at a block, in the world's own frame. */
     List<Homestead> steads(SettlementPlan p, int x, int z, int shift) {
+        return steads(p, x + 8, z + 8, 72, shift);
+    }
+
+    /** Those within {@code reach} of a block. */
+    List<Homestead> steads(SettlementPlan p, int x, int z, int reach, int shift) {
         List<Homestead> all = List.of();
         for (int i = 0; i < steads.size(); i++) {
             Homestead.Spot s = steads.get(i);
-            if (Math.abs(s.x() + shift - x - 8) > 72 || Math.abs(s.z() - z - 8) > 72) continue;
+            if (Math.abs(s.x() + shift - x) > reach || Math.abs(s.z() - z) > reach) continue;
             Homestead h = built.computeIfAbsent((long) i << 40 ^ shift, k -> Homestead.of(p, s, shift));
             if (h == Homestead.NONE) continue;
             if (all.isEmpty()) all = new ArrayList<>(2);
