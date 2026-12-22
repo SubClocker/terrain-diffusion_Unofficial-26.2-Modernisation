@@ -252,6 +252,17 @@ public class WakeCheck {
         }
         double first = sum[0] / n[0], rest = sum[1] / n[1];
         check(rest > 0.65 && rest > 0.8 * first, "among %d rocks each gets %.0f %% of the river's speed, the first ones %.0f %%", l.size(), 100 * rest, 100 * first);
+        // white all over only where the river is a rapid: the same rocks and speed in water 4 and 0.65 blocks deep
+        double[] white = new double[2];
+        for (int k = 0; k < 2; k++) {
+            Grid h = river(0, 0, 2.5, k == 0 ? 4 : 0.65f);
+            for (int q = 0; q < M * M; q++) if (g.kind[q] == WakeObstacles.BLOCK) rock(h, q % M, q / M);
+            List<Thing> things = find(h);
+            WakeField w = new WakeField();
+            w.begin();
+            for (int tz = 3; tz < 5; tz++) for (int tx = 3; tx < 6; tx++) for (float f : w.tile(tx * 16, tz * 16, things).coarseFoam) white[k] += Math.min(0.95, 1.3 * f * f) / (6 * WakeField.C * WakeField.C);
+        }
+        check(white[0] < 0.20 && white[0] > 0.02 && white[1] > 1.7 * white[0], "among them %.0f %% of a deep river (Froude 0.40) is white, %.0f %% of a rapid of the same speed (0.99)", 100 * white[0], 100 * white[1]);
         // and in how much of the water behind them somebody's pattern shows (WakeField.place: 0.12 and more; where one's runs into another's the shader has a pattern of the river's)
         WakeField f = new WakeField();
         f.begin();

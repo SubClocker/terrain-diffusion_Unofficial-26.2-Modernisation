@@ -233,6 +233,7 @@ final class WakeField {
     private void stamp(Thing t, WakeWaves.Table w, double s0, double n0, double much, int bx, int bz, boolean end) {
         // the table's speed is not quite this one's, and no two rocks are quite alike
         double own = 1 + 0.10 * (t.own(1) - 0.5), k = w.u * w.u / (t.u * t.u) * own, high = much * t.u * t.u / (w.u * w.u) * (0.85 + 0.3 * t.own(2));
+        double wave = 0.64 * t.u * t.u, rapid = 0.2 + 0.8 * WakeFlow.rapid(t.river, t.h);
         double head = WakeFlow.head(Math.min(t.u, t.river)), lean = 0.12 * (t.own(3) - 0.5), odd = 0.5 * (t.own(4) - 0.5);
         double lastS = (WakeWaves.ALONG - 1) / k, firstS = -(WakeWaves.BEFORE - 1) / k, lastN = (WakeWaves.ASIDE - 0.5) / k;
         for (int j = 0; j < N + 2; j++) {
@@ -255,7 +256,11 @@ final class WakeField {
                 heads[j * (N + 2) + i] += h * h * head;
                 if (i > 0 && j > 0 && i <= N && j <= N) {
                     double c = between(w.foam, o, f, g);
-                    if (c > 0) white((j - 1) * N + i - 1, Math.min(0.9, c * much * side * 0.8));
+                    if (c > 0) {
+                        // (the first wave breaks; those after it only in a rapid)
+                        double after = Math.max(0, s - 0.5 * t.l) / wave, first = Math.exp(-after * after);
+                        white((j - 1) * N + i - 1, Math.min(0.9, c * much * side * 0.8 * (first + (1 - first) * rapid)));
+                    }
                 }
             }
         }
@@ -320,7 +325,7 @@ final class WakeField {
 
     /** How far down the white water in a wake falls to a third (blocks), and where the last of it ends. */
     private static double trail(Thing t) {
-        return (4 + 5 * Math.min(t.u, 3)) * Math.sqrt(Math.min(t.d, 6)) * (0.8 + 0.4 * t.own(12));
+        return (4 + 5 * Math.min(t.u, 3)) * Math.sqrt(Math.min(t.d, 6)) * (0.8 + 0.4 * t.own(12)) * (0.6 + 0.4 * WakeFlow.rapid(t.river, t.h));
     }
 
     private static double foamEnd(Thing t) {
@@ -334,9 +339,11 @@ final class WakeField {
         double line = (0.36 * WakeFlow.smooth((u - 0.25) / 0.5) + 0.39 * WakeFlow.smooth((u - 0.8) / 1.6)) * Math.min(1, 0.5 + 0.5 * t.d) * (0.8 + 0.4 * t.own(5));
         double churn = 0.80 * WakeFlow.smooth((u - 1.35) / 1.9) * Math.min(1, 0.45 + 0.55 * t.d) * (0.8 + 0.4 * t.own(6)) * t.share;
         double cushion = 0.85 * WakeFlow.smooth((u - 1.1) / 2.2) * t.share;
-        double last = (0.8 + 1.25 * u) * size * (0.75 + 0.5 * t.own(7)), trail = Math.max(last, trail(t)), end = foamEnd(t);
+        // at the thing and right behind it the water is white by its speed, further down only as far as the river is a rapid
+        double rapid = WakeFlow.rapid(t.river, t.h);
+        double last = (0.8 + 1.25 * u) * size * (0.75 + 0.5 * t.own(7)) * (0.7 + 0.3 * rapid), trail = Math.max(last, trail(t)), end = foamEnd(t);
         // what the white water leaves in the wake: single bubbles, for ten widths and more
-        double veil = 0.40 * WakeFlow.smooth((u - 1.1) / 1.3) * Math.min(1, 0.5 + 0.5 * t.d) * t.share;
+        double veil = 0.40 * WakeFlow.smooth((u - 1.1) / 1.3) * Math.min(1, 0.5 + 0.5 * t.d) * t.share * (0.4 + 0.6 * rapid);
         boolean wall = t.banks == 3;
         if (wall) line = churn = veil = 0;
         double slackEnd = Math.min(DOWN - 4, 20 * t.d + 4), reach = Math.max(end, slackEnd), wide = Math.max(WakeFlow.halfWidth(slackEnd, t.d), a + 1) + 1;
