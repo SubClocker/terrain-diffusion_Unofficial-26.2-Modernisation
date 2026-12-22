@@ -33,7 +33,8 @@ import java.util.concurrent.atomic.LongAdder;
  * of it the shoreface is built up to the straight equilibrium profile; the barrier is the BRIE barrier of the
  * equilibrium width and height for the local {@code H}, tide and {@code beta}; behind it the lagoon floor is no deeper
  * than BRIE's back-barrier depth (3 m), and half its width is marsh (BRIE's marsh cover): a platform behind the
- * barrier and a fringe along the mainland, cut by tidal creeks.
+ * barrier and a fringe along the mainland, cut by tidal creeks that branch
+ * and wind like a drainage tree ({@link #creeks}).
  *
  * <h2>Inlets</h2>
  * The full BRIE model, run to equilibrium (1000 years) over a table of wave height, tide amplitude and background
@@ -104,7 +105,11 @@ final class BarrierIslands {
     static final class Region {
         final int li0, lj0, n;
         final float[] phi, s, ls, h, wm, hb, wl, dw;
+        /** How sheltered from waves the water is, 0-1 ({@link BarrierIslands#shelter}). */
+        float[] sh;
         final Inlet[] inlets;
+        /** The tidal creeks' nodes ({@link BarrierIslands#creeks}), or null. */
+        float[][] creeks;
 
         Region(int li0, int lj0, int n, float[] phi, float[] s, float[] ls, float[] h, float[] wm, float[] hb, float[] wl,
                float[] dw, Inlet[] inlets) {
@@ -188,7 +193,7 @@ final class BarrierIslands {
     /** Scratch of one pixel's interpolation. */
     static final class Px {
         final float[] w = new float[4], v = new float[4], d = new float[4], e = new float[4];
-        float phi, dphiI, dphiJ, s, ls, h, wm, hb, wl, dw;
+        float phi, dphiI, dphiJ, s, ls, h, wm, hb, wl, dw, sh;
     }
 
     /** What the pass does to one pixel (also used by the tools): zone codes. */
@@ -226,10 +231,10 @@ final class BarrierIslands {
         }
         x.s = s;
         if (s < 0.45f) return false;
-        float phi = 0f, pi = 0f, pj = 0f, ls = 0f, h = 0f, wm = 0f, hb = 0f, wl = 0f, dw = 0f;
+        float phi = 0f, pi = 0f, pj = 0f, ls = 0f, h = 0f, wm = 0f, hb = 0f, wl = 0f, dw = 0f, sh = 0f;
         for (int a = 0; a < 4; a++) {
             int row = (ku - 1 + a) * n + kv - 1;
-            float rp = 0f, rpd = 0f, rl = 0f, rh = 0f, rw = 0f, rb = 0f, rwl = 0f, rdw = 0f;
+            float rp = 0f, rpd = 0f, rl = 0f, rh = 0f, rw = 0f, rb = 0f, rwl = 0f, rdw = 0f, rsh = 0f;
             for (int b = 0; b < 4; b++) {
                 float wb = x.w[b];
                 float ph = g.phi[row + b];
@@ -241,6 +246,7 @@ final class BarrierIslands {
                 rb += wb * g.hb[row + b];
                 rwl += wb * g.wl[row + b];
                 rdw += wb * g.dw[row + b];
+                rsh += wb * g.sh[row + b];
             }
             phi += wu[a] * rp;
             pi += du[a] * rp;
@@ -251,6 +257,7 @@ final class BarrierIslands {
             hb += wu[a] * rb;
             wl += wu[a] * rwl;
             dw += wu[a] * rdw;
+            sh += wu[a] * rsh;
         }
         x.phi = phi;
         x.dphiI = pi / (LC * PX);
@@ -261,6 +268,7 @@ final class BarrierIslands {
         x.hb = hb;
         x.wl = wl;
         x.dw = dw;
+        x.sh = sh;
         return true;
     }
 
@@ -290,7 +298,7 @@ final class BarrierIslands {
         // barrier width: BRIE's mean, a little alongshore variation, the drumstick updrift of inlets
         float width = x.wm * (1f + 0.15f * noise(N_WIDTH, pos, 1600, seed)) * (1f + 0.25f * noise(N_SEL, pos, 1100, seed));
         float hb = x.hb * wS;
-        width *= 0.45f + 0.55f * wS;
+        width *= 0.15f + 0.85f * (float) Math.sqrt(wS);        // the island narrows to a point at its ends
         Inlet near = null;
         float inletA = Float.MAX_VALUE, cut = 0f;
         for (Inlet in : g.inlets) {
@@ -330,22 +338,18 @@ final class BarrierIslands {
             if (x.phi >= 0f) return z;
             // the lagoon: no deeper than BRIE's back-barrier depth; marsh behind the barrier and along the mainland
             float u = -sd - width - back;
-            float marshBack = Math.min(1200f, 0.3f * wl), dBack = -x.ls;
             float lagoonEdge = 1f - sm(1.3f * wl + 300f, 1.8f * wl + 1500f, u);
             if (lagoonEdge <= 0f) return z;
-            // marsh: a platform behind the barrier, and a fringe along the mainland where the lagoon is shallow
-            boolean marsh = u < marshBack * (0.75f + 0.5f * noise(N_MARSH, pos, 900, seed))
-                    || z > -0.25f * (float) BB_DEPTH * (1.1f + 0.7f * noise(N_MARSH, pos, 700, seed + 7))
-                    || dBack < 0.15f * (float) BB_DEPTH;
-            float floor = -(float) BB_DEPTH;
-            if (marsh) {
-                // tidal creeks: one to two pixels wide (30-60 m), so they stay channels rather than dots
-                boolean creek = Math.abs(noise(N_CREEK, pos, 520, seed)) < 0.12f;
-                floor = creek ? -1.6f : 0.3f;
-                zone[0] = creek ? Z_CREEK : Z_MARSH;
-            } else zone[0] = Z_LAGOON;
             float wgt = wS * lagoonEdge;
-            out = z + wgt * Math.max(0f, floor - z);
+            if (marshInner(x, gl, u, pos, seed) > 0f) {
+                float k = g.creeks == null ? 0f : creek(g, r + 0.5, c + 0.5, pos, seed);
+                float floor = MARSH_Z + k * (CREEK_Z - MARSH_Z);
+                zone[0] = k > 0.5f ? Z_CREEK : Z_MARSH;
+                out = z + wgt * (k > 0f ? floor - z : Math.max(0f, floor - z));
+            } else {
+                zone[0] = Z_LAGOON;
+                out = z + wgt * Math.max(0f, -(float) BB_DEPTH - z);
+            }
         }
         // flood-tidal delta: a sand shoal in the lagoon behind the inlet
         if (near != null && sd < -width * 0.5f) {
@@ -382,6 +386,135 @@ final class BarrierIslands {
             }
         }
         return out;
+    }
+
+    // ------------------------------------------------------------------ marsh and tidal creeks
+
+    /** Elevation (m) of the marsh platform and of a creek's bed. */
+    private static final float MARSH_Z = 0.3f, CREEK_Z = -1.6f;
+
+    /**
+     * How far (m) a lagoon point lies inside the marsh, negative in the open lagoon: a platform behind the barrier
+     * ({@code u} metres from its back) and a fringe along the mainland where the smooth ground is shallow (islets too
+     * small for the 240 m ground have none). Both need shelter from the waves, which wear an open marsh edge back.
+     */
+    private static float marshInner(Px x, float gl, float u, double[] pos, long seed) {
+        float platform = Math.min(1200f, 0.3f * Math.max(0f, x.wl)) * (0.75f + 0.5f * noise(N_MARSH, pos, 900, seed)) - u;
+        float fringe = (x.ls + 0.25f * (float) BB_DEPTH * (1.1f + 0.7f * noise(N_MARSH, pos, 700, seed + 7))) / gl;
+        platform = platform * sm(0.35f, 0.6f, x.sh) - 300f * (1f - sm(0.35f, 0.6f, x.sh));
+        fringe = Math.min(fringe, 1500f) * sm(0.65f, 0.85f, x.sh) - 300f * (1f - sm(0.65f, 0.85f, x.sh));
+        return Math.max(platform, fringe);
+    }
+
+    /**
+     * How sheltered from waves each water cell of a window is: the share of 16 directions in which land or a barrier
+     * lies within {@link #SHELTER} cells (~3 km), a longer reach of shallow water counting a quarter and an opening of
+     * the barrier line to the sea nothing; none within ~3 km of a rocky shore, which gives no mud for a marsh. Cells
+     * {@code a0} .. {@code a1} - 1 both ways; 0 elsewhere.
+     */
+    private static float[] shelter(float[] Ls, float[] phi, float[] S, float[] rock, int NW, int a0, int a1) {
+        float[] sh = new float[NW * NW];
+        for (int a = a0; a < a1; a++)
+            for (int b = a0; b < a1; b++) {
+                float sum = 0f;
+                for (int k = 0; k < 16; k++) {
+                    double ca = Math.cos(k * Math.PI / 8), sa = Math.sin(k * Math.PI / 8);
+                    float v = 0.25f;
+                    for (int t = 1; t <= SHELTER; t++) {
+                        int q = (a + (int) Math.round(ca * t)) * NW + b + (int) Math.round(sa * t);
+                        if (Ls[q] > 0f) { v = 1f; break; }
+                        if (phi[q] >= 0f) { v = sm(0.5f, 0.7f, S[q]); break; }
+                    }
+                    sum += v;
+                }
+                sh[a * NW + b] = sum / 16f * (1f - rock[a * NW + b]);
+            }
+        return sh;
+    }
+
+    private static final int SHELTER = 12;
+
+    /** Rings of creek nodes round the region's cells: enough for the pruning below to agree between regions. */
+    private static final int NODES = 5;
+
+    /**
+     * The tidal creeks of a region: one node per latent cell (240 m, jittered), each draining to the neighbour with
+     * the steepest way out of the marsh, so that creeks form branching trees that empty into the lagoon and never
+     * close on themselves (the drainage of a tidal platform runs to its nearest channel edge, Rinaldo et al. 1999). Half
+     * of the heads that take no other creek are dropped, twice over, so creeks differ in length and spacing.
+     * Per node {i, j from the region's corner, m inside the marsh, index drained to}, over the region's cells and
+     * {@link #NODES} more all round; null when the region has no marsh.
+     */
+    private static float[][] creeks(Region w, int li0, int lj0, int n, boolean planet, long seed) {
+        final int e = n + 2 * NODES;
+        long[] hs = new long[e * e];
+        float[][] nd = new float[e * e][];
+        Px x = new Px();
+        boolean any = false;
+        for (int a = 0; a < e; a++)
+            for (int b = 0; b < e; b++) {
+                int li = li0 - NODES + a, lj = lj0 - NODES + b;
+                long h = 0x9E3779B97F4A7C15L * (li * 31L + 7) ^ 0xC2B2AE3D27D4EB4FL
+                        * ((planet ? Math.floorMod(lj, WorldPlanet.PERIOD_PX / LC) : lj) + 13L) ^ seed;
+                h = (h ^ h >>> 31) * 0xBF58476D1CE4E5B9L;
+                h ^= h >>> 29;
+                hs[a * e + b] = h;
+                double i = (li + 0.5 + 0.7 * ((h & 0xFFFF) / 65536.0 - 0.5)) * LC, j = (lj + 0.5 + 0.7 * ((h >>> 16 & 0xFFFF) / 65536.0 - 0.5)) * LC;
+                if (!sample(w, i - 0.5, j - 0.5, x)) continue;
+                float gl = Math.max((float) Math.hypot(x.dphiI, x.dphiJ), 4e-4f);
+                double[] pos = noisePos(i, j, planet);
+                float wS = sm(0.5f, 0.75f, x.s);
+                float width = x.wm * (1f + 0.15f * noise(N_WIDTH, pos, 1600, seed)) * (1f + 0.25f * noise(N_SEL, pos, 1100, seed))
+                        * (0.15f + 0.85f * (float) Math.sqrt(wS));
+                float in = marshInner(x, gl, -x.phi / gl - width - 120f, pos, seed);
+                nd[a * e + b] = new float[]{(float) (i - li0 * LC), (float) (j - lj0 * LC), in, -1f};
+                any |= in > 0f;
+            }
+        if (!any) return null;
+        for (int a = 1; a < e - 1; a++)
+            for (int b = 1; b < e - 1; b++) {
+                float[] m = nd[a * e + b];
+                if (m == null || m[2] <= 0f) continue;
+                float best = 0.05f;
+                for (int da = -1; da <= 1; da++)
+                    for (int db = -1; db <= 1; db++) {
+                        float[] o = nd[(a + da) * e + b + db];
+                        if (o == null || o == m) continue;
+                        float s = (m[2] - o[2]) / (PX * (float) Math.hypot(m[0] - o[0], m[1] - o[1]));
+                        if (s > best) {
+                            best = s;
+                            m[3] = (a + da) * e + b + db;
+                        }
+                    }
+            }
+        for (int it = 0; it < 2; it++) {
+            boolean[] fed = new boolean[e * e];
+            for (float[] m : nd) if (m != null && m[3] >= 0f) fed[(int) m[3]] = true;
+            for (int q = 0; q < e * e; q++) if (nd[q] != null && !fed[q] && (hs[q] >>> 40 + it & 1) == 0) nd[q][3] = -1f;
+        }
+        return nd;
+    }
+
+    /** 1 in a tidal creek, 0 on the marsh, at native (i, j): creeks of 45 m at their heads and 80 m at their mouths. */
+    private static float creek(Region g, double i, double j, double[] pos, long seed) {
+        final int e = g.n + 2 * NODES;
+        // the creeks wind: read them at a position displaced by up to ~45 m
+        float y = (float) (i - g.li0 * LC) + 1.8f * noise(N_CREEK, pos, 330, seed);
+        float x = (float) (j - g.lj0 * LC) + 1.8f * noise(N_CREEK, pos, 330, seed + 5);
+        int a0 = (int) Math.floor((i - g.li0 * LC) / LC) + NODES, b0 = (int) Math.floor((j - g.lj0 * LC) / LC) + NODES;
+        float best = 0f;
+        for (int a = a0 - 2; a <= a0 + 2; a++)
+            for (int b = b0 - 2; b <= b0 + 2; b++) {
+                float[] m = g.creeks[a * e + b];
+                if (m == null || m[3] < 0f) continue;
+                float[] o = g.creeks[(int) m[3]];
+                float vi = o[0] - m[0], vj = o[1] - m[1];
+                float t = Math.max(0f, Math.min(1f, ((y - m[0]) * vi + (x - m[1]) * vj) / (vi * vi + vj * vj)));
+                float d = (float) Math.hypot(y - m[0] - t * vi, x - m[1] - t * vj);
+                float half = 0.75f + 0.6f * (1f - sm(0f, 700f, m[2] + t * (o[2] - m[2])));
+                best = Math.max(best, 1f - sm(half - 0.4f, half + 0.4f, d));
+            }
+        return best;
     }
 
     // ------------------------------------------------------------------ the region model
@@ -426,6 +559,7 @@ final class BarrierIslands {
                         if (Ls[q + da * NW + db] < 0f) { nearSea = true; break; }
                 if (nearSea) rock[q] = sm(15f, 40f, Ls[q]);
             }
+        float[] rockWide = dilate(rock, NW, 14);
         rock = dilate(rock, NW, 6);
         // distance to land (m) walking up the background slope, up to LAND_R cells: a barrier needs its
         // mainland (or island) behind the lagoon, not just the crest of an offshore shoal
@@ -435,7 +569,7 @@ final class BarrierIslands {
         Coarse cf = coarseFields(p, wi0, wj0, NW, planet, seed);
         CELL_NANOS.add(System.nanoTime() - tc);
         float sMax = 0f;
-        float[] S = new float[NW * NW], phi = new float[NW * NW], Hs = new float[NW * NW];
+        float[] S = new float[NW * NW], phi = new float[NW * NW], WL = new float[NW * NW], WM = new float[NW * NW];
         for (int a = 0; a < NW; a++)
             for (int b = 0; b < NW; b++) {
                 int q = a * NW + b;
@@ -452,7 +586,8 @@ final class BarrierIslands {
                 S[q] = s;
                 sMax = Math.max(sMax, s);
                 phi[q] = -Ls[q] - D;
-                Hs[q] = H;
+                WL[q] = Math.max(0f, wl);
+                WM[q] = Math.max(60f, tb[2]);
             }
         // nothing reaches a barrier's suitability even before the delta test (which can only lower it)
         if (sMax < 0.5f) return EMPTY;
@@ -527,7 +662,14 @@ final class BarrierIslands {
             Inlet in = inlet(p, pt, ri, rj, phi, S, NW, wi0, wj0, planet);
             if (in != null) inlets.add(in);
         }
-        return new Region(li0, lj0, n, rphi, rs, rls, rh, rwm, rhb, rwl, rdw, inlets.toArray(new Inlet[0]));
+        Region out = new Region(li0, lj0, n, rphi, rs, rls, rh, rwm, rhb, rwl, rdw, inlets.toArray(new Inlet[0]));
+        float[] SH = shelter(Ls, phi, S, rockWide, NW, K - RING - NODES - 2, K + RC + RING + NODES + 2);
+        out.sh = new float[n * n];
+        for (int a = 0; a < n; a++) System.arraycopy(SH, (a + K - RING) * NW + K - RING, out.sh, a * n, n);
+        Region w = new Region(wi0, wj0, NW, phi, S, Ls, phi, WM, phi, WL, phi, new Inlet[0]);
+        w.sh = SH;
+        out.creeks = creeks(w, li0, lj0, n, planet, seed);
+        return out;
     }
 
     private static float lerp(float a, float b, float t) {
