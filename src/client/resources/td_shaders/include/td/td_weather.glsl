@@ -3407,7 +3407,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         float deck = in_heap && abs(heap_r - td_storm_reach) < 1.0 ? 0.0 : smoothstep(0.6, 0.95, w.r);
         float t_deck = 1.0 / (1.0 + 0.1125 * above * TD_CLOUD_EXTINCTION);
         sun *= mix(1.0, td_grazing(L.dir.y), deck);
-        sky_t = mix(sky_t, min(sky_t, 0.1 + t_deck), deck);
+        sky_t = mix(sky_t, min(sky_t, 0.1 + sqrt(t_deck)), deck);
         float occ = 0.0;
         if (in_heap) {
             // (reckoned with the volume: td_sky_vis)
@@ -3433,9 +3433,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         vec3 ground = L.color * (L.tint ? td_sun_tint(L.dir.y, 0.0) : vec3(1.0)) * max(L.dir.y, 0.0)
                     * (mix(0.12, 0.5, snow) + 0.3 * w.r * smoothstep(800.0, 4000.0, hm - base_m)) * 0.3183 * mix(0.5, 1.0, base_l.y) * max(1.0 - 0.5 * td_saturate((hm - base_m) / 5000.0), base_l.y);
         float rain_share = d.y / max(d.x + d.y, 1e-4);
-        // (rain takes no light away, it scatters it on, the deck's and the ground's: under a wide deck it is as grey as the
-        // deck; a storm's shafts are dark)
-        float albedo = mix(0.98, mix(1.5, 0.55, smoothstep(0.5, 0.85, w.g)), rain_share);
+        float albedo = mix(0.98, mix(0.9, 0.55, smoothstep(0.5, 0.85, w.g)), rain_share);
         // the middle and high layers above shade it (a deck of altostratus over heaps of cumulus
         // leaves them grey); they change over kilometres, so reckoned again only every few hundred
         // metres along the ray
@@ -3455,6 +3453,8 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         float up_t = max(up.x + up.y, 1e-3), through = 0.0;
         if (in_heap && deck_k > 0.0) through = deck_k * max(L.dir.y, 0.0) * 0.22 * skyv * ins;
         else if (deck > 0.0) through = deck * max(L.dir.y, 0.0) * 0.08 * pow(t_deck, 0.15) / up_t * ins;
+        // (rain takes none of it away, it scatters it on: under a deck it is as grey as the deck, not black)
+        through *= mix(1.0, 2.6, rain_share);
         sun_s = max(sun_s, through);
         ground *= mix(1.0, sqrt(t_deck), deck);
         vec3 s = sun * (sun_s * up.x + up.y * max(sky_t * TD_ISO, through)) + L.sky * (sky_t * TD_ISO) + ground * (L.day * (up.x + up.y) * base_l.x);
