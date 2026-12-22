@@ -1,0 +1,89 @@
+package com.github.xandergos.terraindiffusionmc.weather.snow;
+
+import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
+import com.github.xandergos.terraindiffusionmc.worldgen.decor.GroundDecorBlock;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.SnowyBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.phys.shapes.CollisionContext;
+
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Where snow may lie and how deep, block by block: vanilla's own rule for a snow layer first, then what keeps it off
+ * everything people made. Snow only ever takes the place of air and of small wild plants and litter (tag
+ * {@code snow_covers}), which come back when it melts.
+ */
+final class SnowRules {
+    private SnowRules() {
+    }
+
+    private static final TagKey<Block> COVERS = tag("snow_covers"), GROUND = tag("snow_ground");
+
+    private static TagKey<Block> tag(String name) {
+        return TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, name));
+    }
+
+    /** Snow this deep (layers) hides litter and pebbles, grass and flowers, and grass two blocks tall. */
+    private static final int HIDES_LOW = 1, HIDES_PLANT = 3, HIDES_TALL = 5;
+    private static final ConcurrentHashMap<BlockState, Integer> HIDES = new ConcurrentHashMap<>();
+
+    /** Layers of snow at which a block standing on the ground vanishes under it; 0: never. */
+    static int hides(BlockState s) {
+        if (s.isAir() || s.is(Blocks.SNOW)) return 0;
+        boolean decor = s.getBlock() instanceof GroundDecorBlock d && d.kind != GroundDecorBlock.Kind.BOULDER;
+        if (!decor && !s.is(COVERS)) return 0;   // tags may be reloaded: not kept
+        return HIDES.computeIfAbsent(s, SnowRules::height);
+    }
+
+    private static int height(BlockState s) {
+        if (!s.getFluidState().isEmpty() || s.hasBlockEntity()) return 0;
+        if (tall(s)) return s.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER ? HIDES_TALL : 0;
+        double top = s.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()).max(Direction.Axis.Y);
+        return top <= 0.35 ? HIDES_LOW : HIDES_PLANT;
+    }
+
+    static boolean tall(BlockState s) {
+        return s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF);
+    }
+
+    /** Vanilla's rule for a snow layer on this block. */
+    static boolean bears(BlockState below, ChunkAccess chunk, BlockPos.MutableBlockPos p) {
+        if (below.is(BlockTags.CANNOT_SUPPORT_SNOW_LAYER)) return false;
+        if (below.is(BlockTags.SUPPORT_OVERRIDE_SNOW_LAYER)) return true;
+        return Block.isFaceFull(below.getCollisionShape(chunk, p), Direction.UP)
+                || below.is(Blocks.SNOW) && below.getValue(SnowLayerBlock.LAYERS) == 8;
+    }
+
+    /** Whether a block is part of the land (or grew on it) rather than something built. */
+    static boolean wild(BlockState s) {
+        return s.isAir() || s.is(GROUND) || s.is(Blocks.SNOW) || s.is(COVERS) || s.getBlock() instanceof GroundDecorBlock
+                || s.canBeReplaced();
+    }
+
+    static BlockState snow(int layers) {
+        return Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, layers);
+    }
+
+    static int layers(BlockState s) {
+        return s.is(Blocks.SNOW) ? s.getValue(SnowLayerBlock.LAYERS) : 0;
+    }
+
+    /** The block below as it looks with or without snow on it (grass, podzol, mycelium). */
+    static BlockState under(BlockState below, boolean snowy) {
+        return below.hasProperty(SnowyBlock.SNOWY) && below.getValue(SnowyBlock.SNOWY) != snowy
+                ? below.setValue(SnowyBlock.SNOWY, snowy) : below;
+    }
+}

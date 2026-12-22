@@ -932,4 +932,95 @@ public final class WeatherModel {
         }
         return new double[]{su / Math.max(1, epochs), sv / Math.max(1, epochs)};
     }
+
+    // ------------------------------------------------------------------
+    // The past weather of one place (the snowpack's history, weather.snow)
+    // ------------------------------------------------------------------
+
+    /**
+     * What {@link #past} needs of a place, worked out once: world metres, its climate (mean annual precipitation mm and
+     * temperature degC at the ground elevation h), seasonal half-range (K), rain regime and the sun's effective latitude.
+     */
+    public record Place(double x, double z, float precip, float temp, float h, float amplitude, float regime, float phi) {
+    }
+
+    /** The place at world metres (x, z) with this climate (NaN where unknown, as in {@link #forcing}). */
+    public static Place place(double x, double z, float precip, float temp, float h, float tStd, float pCv) {
+        if (Float.isNaN(precip)) precip = 700f;
+        if (Float.isNaN(temp)) temp = 10f;
+        float ac = Seasons.climateAmplitude(tStd, temp, precip, h), t0 = Seasons.t0(temp, h);
+        double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
+        return new Place(x, z, precip, temp, h, ac, Seasons.regime(t0, ac, precip, temp, pCv),
+                Double.isNaN(lat) ? Seasons.phiEff(t0, ac) : (float) Math.abs(lat));
+    }
+
+    /** Game seconds in a model year: times before the world began are read this many whole years later. */
+    private static final double YEAR_S = 365.0 * 1200.0;
+
+    /**
+     * Rain and temperature of {@link #forcing} at a place and game second t, for many moments at one place (the
+     * snowpack runs a winter of them): the same moving systems, seasons and spells, without the terrain's effect on the
+     * cloud, without the fields nothing on the ground needs, and never from a planet's GCM, which only knows its present.
+     * Any thread; t may be negative.
+     *
+     * @param day phase of the day-night swing at the place's own time of day then ({@link SolarTime#dayPhase})
+     * @param doy day of the year of the calendar
+     * @param out {rain level 0..1, temperature departure from the annual mean (K, day-night swing included), the
+     *            day-night part, cloud of the systems 0..1}
+     */
+    public void past(Place p, double t, float day, double doy, float[] out) {
+        if (t < 0) t += Math.ceil(-t / YEAR_S) * YEAR_S;
+        final double x = p.x, z = p.z;
+        double[] d = displacement(t);
+        if (systemSpeedup != 1.0) d = new double[]{d[0] * systemSpeedup, d[1] * systemSpeedup};
+        final double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
+        final double doyCal = doy;
+        doy = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonDoy(doy, z);
+        final boolean eqBlend = !Double.isNaN(doy) && !Double.isNaN(lat) && Math.abs(lat) < 8;
+        final float wS = eqBlend ? (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.southWeight(lat) : 0f;
+        final double dN = doyCal, dS = eqBlend ? (doyCal + 182.5) % 365.0 : doyCal;
+        float season = 0f, sP = 1f, sPN = 1f, sPS = 1f, sun = 1f;
+        if (eqBlend) {
+            season = (1 - wS) * Seasons.tempOffset(dN, p.amplitude) + wS * Seasons.tempOffset(dS, p.amplitude);
+            sPN = Seasons.precipFactor(dN, p.regime);
+            sPS = Seasons.precipFactor(dS, p.regime);
+            sP = (1 - wS) * sPN + wS * sPS;
+            sun = (1 - wS) * Seasons.sunFactor(dN, p.phi) + wS * Seasons.sunFactor(dS, p.phi);
+        } else if (!Double.isNaN(doy)) {
+            season = Seasons.tempOffset(doy, p.amplitude);
+            sP = Seasons.precipFactor(doy, p.regime);
+            sun = Seasons.sunFactor(doy, p.phi);
+        }
+        float frac = Math.max(0.02f, Math.min(0.45f, 0.02f + 0.16f * p.precip / 800f));
+        frac = Math.max(0.005f, Math.min(Seasons.FRAC_CAP, frac));
+        if (eqBlend) frac = (1 - wS) * Seasons.rainFraction(frac, sPN, p.regime) + wS * Seasons.rainFraction(frac, sPS, p.regime);
+        else if (!Double.isNaN(doy)) frac = Seasons.rainFraction(frac, sP, p.regime);
+        final double rate = p.precip * sP / 8766.0, tDay = p.temp + season;
+
+        double ax = x - d[0], az = z - d[1];
+        final float st = (float) (t / SYNOPTIC_S), mt = (float) (t / MESO_S), wt = (float) (t / WARM_S);
+        float m, warmN;
+        if (Double.isNaN(lat)) {
+            m = moisture((float) (ax / SYNOPTIC_M), (float) (az / SYNOPTIC_M), st, (float) (ax / MESO_M), (float) (az / MESO_M), mt);
+            warmN = warm.GetNoise((float) (ax / WARM_M), (float) (az / WARM_M), wt);
+        } else {
+            double w = westerlyWeight(lat), bx = x + d[0] + EASTERLY_OFFSET_M, bz = z - d[1];
+            double cm = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodMetres();
+            m = airField((px, pz) -> moisture((float) (px / SYNOPTIC_M), (float) (pz / SYNOPTIC_M), st,
+                    (float) (px / MESO_M), (float) (pz / MESO_M), mt), w, ax, az, bx, bz, cm);
+            warmN = airField((px, pz) -> warm.GetNoise((float) (px / WARM_M), (float) (pz / WARM_M), wt), w, ax, az, bx, bz, cm);
+        }
+        float rain = rainLevel(m, false, rate, tDay);
+        float cloud = clamp01(0.5f + (threshold(Math.min(0.85f, 2.2f * frac + 0.1f), false) - 0.075f - m) / CLOUD_BAND);
+        cloud = Math.max(cloud, rain);
+        float spell = eqBlend
+                ? (1 - wS) * Seasons.spell(dN, p.phi, 6f * warmN, p.temp + season) + wS * Seasons.spell(dS, p.phi, 6f * warmN, p.temp + season)
+                : Seasons.spell(doy, p.phi, 6f * warmN, p.temp + season);
+        float aridity = clamp01((1200f - Math.min(p.precip, p.precip * sP)) / 1000f);
+        float diurnal = (3.5f + 5f * aridity) * sun * day * (1f - 0.7f * cloud);
+        out[0] = rain;
+        out[1] = spell + season - RAIN_COOLING * rain + diurnal;
+        out[2] = diurnal;
+        out[3] = cloud;
+    }
 }

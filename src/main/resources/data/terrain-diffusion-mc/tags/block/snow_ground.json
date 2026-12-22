@@ -1,0 +1,15 @@
+{
+  "values": [
+    "#terrain-diffusion-mc:decor_ground",
+    "#minecraft:leaves",
+    "#minecraft:coal_ores",
+    "#minecraft:iron_ores",
+    "#minecraft:copper_ores",
+    "#minecraft:gold_ores",
+    "#minecraft:emerald_ores",
+    "minecraft:snow_block",
+    "minecraft:blue_ice",
+    "minecraft:suspicious_gravel",
+    "minecraft:suspicious_sand"
+  ]
+}

@@ -1,0 +1,498 @@
+package com.github.xandergos.terraindiffusionmc.weather.snow;
+
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.weather.SnowWeather;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.worldgen.SnowSlope;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+
+/**
+ * The snowpack in the world's blocks. Every loaded chunk remembers the snow it was last laid by ({@link SnowChunk}); when
+ * the snow of its place has moved on by a quarter of a layer, its columns are changed by what is new since, a quarter of
+ * them at a time, nearest chunks first, a fraction of a millisecond a tick. World generation lays the same snow at the end
+ * of a chunk's features.
+ *
+ * <p>Columns change by the difference, so a path somebody shovelled stays lower than the snow beside it and only fills with
+ * what falls, and a pile stays higher until all snow around has gone. Nothing but air and small wild plants gives way to
+ * snow; near anything built it lies one layer deep at most; where a lamp shines, on steep rock and on blocks that carry
+ * none it does not lie at all. The game rule {@code max_snow_accumulation_height} at 0 keeps new snow away altogether.
+ */
+public final class SnowBlocks {
+    private SnowBlocks() {
+    }
+
+    /** Time a tick may take before no further quarter chunk is begun (ns). */
+    private static final long BUDGET_NS = 250_000;
+    /** Chunks looked at a tick for whether their snow has moved on. */
+    private static final int LOOKS = 24, STEPS = 256;
+    /** Change of the snow (layers) from which a chunk is laid again. */
+    private static final float DUE = 0.25f;
+    /** Light of lamps at which snow no longer settles, as vanilla. */
+    private static final int LAMP = 10;
+    private static final int PLAY = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
+
+    /** A loaded chunk under the follower's care. */
+    private static final class Loaded {
+        final LevelChunk chunk;
+        final SnowChunk snow;
+        /** Which way each column lies, by {@code dx | dz << 4}; null until first needed. */
+        byte[] rank;
+        /** Heights (m) the chunk's ground and crowns span. */
+        float lo = Float.NaN, hi;
+        /** The snow to lay, and which quarters still await it (bits). */
+        SnowField to;
+        int left;
+        int epoch = Integer.MIN_VALUE;
+        boolean queued, gone;
+
+        Loaded(LevelChunk chunk, SnowChunk snow) {
+            this.chunk = chunk;
+            this.snow = snow;
+        }
+    }
+
+    private static final Long2ObjectOpenHashMap<Loaded> CHUNKS = new Long2ObjectOpenHashMap<>();
+    private static final ArrayList<Loaded> ROUND = new ArrayList<>();
+    private static int next;
+    @SuppressWarnings("unchecked")
+    private static final ArrayDeque<Loaded>[] DUE_NOW = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>(), new ArrayDeque<>()};
+    /** Figures: ticks, time, worst tick, quarters laid, blocks changed. */
+    private static long ticks, spentNs, mostNs, parts, changed;
+
+    /** Registers the attachment and the chunk events (once, from the mod's start). */
+    public static void init() {
+        Object loaded = SnowChunk.TYPE;
+        ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
+            if (!Snowpack.governs(level) || !SeaLevelShift.isOurs(level.getChunkSource().getGenerator())) return;
+            SnowChunk s = chunk.getAttached(SnowChunk.TYPE);
+            if (s == null) s = new SnowChunk();
+            // a chunk just made is looked over once whole: neighbours made after it may have put trees over its snow
+            else if (generated) java.util.Arrays.fill(s.laid, null);
+            Loaded l = new Loaded(chunk, s);
+            Loaded was = CHUNKS.put(chunk.getPos().pack(), l);
+            if (was != null) was.gone = true;
+            ROUND.add(l);
+        });
+        ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
+            Loaded l = CHUNKS.get(chunk.getPos().pack());
+            if (l != null && l.chunk == chunk) {
+                CHUNKS.remove(chunk.getPos().pack());
+                l.gone = true;
+            }
+        });
+    }
+
+    static void clear() {
+        CHUNKS.clear();
+        ROUND.clear();
+        for (ArrayDeque<Loaded> q : DUE_NOW) q.clear();
+        next = 0;
+    }
+
+    static String status() {
+        return String.format(java.util.Locale.ROOT, "%d chunks followed, %d waiting; %.3f ms a tick, most %.2f; %d blocks changed",
+                CHUNKS.size(), DUE_NOW[0].size() + DUE_NOW[1].size() + DUE_NOW[2].size(), spentNs / 1e6 / Math.max(1, ticks),
+                mostNs / 1e6, changed);
+    }
+
+    /** Whether the snowpack has snow lying at a place now, so that nothing else may melt it (server thread). */
+    public static boolean lies(ServerLevel level, BlockPos pos) {
+        Loaded l = CHUNKS.get(net.minecraft.world.level.ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
+        if (l == null) return false;
+        SnowField f = l.snow.laid[SnowChunk.part(pos.getX() & 15, pos.getZ() & 15)];
+        return f != null && !f.empty();
+    }
+
+    /** Snow was taken away here by something else (a thaw): what grew under it comes back. */
+    public static void bare(ServerLevel level, BlockPos pos) {
+        Loaded l = CHUNKS.get(net.minecraft.world.level.ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
+        if (l == null || l.snow.under.isEmpty()) return;
+        BlockState plant = l.snow.under.remove(SnowChunk.cell(pos.getX() & 15, pos.getY(), pos.getZ() & 15));
+        if (plant != null) {
+            new Column(level, l.chunk, l.snow, null, null, 0, true).uncover(plant, pos.getX(), pos.getY(), pos.getZ());
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Following
+    // ------------------------------------------------------------------
+
+    static void tick(ServerLevel level) {
+        long t0 = System.nanoTime();
+        int epoch = Snowpack.epoch();
+        for (int looks = 0, steps = 0; looks < LOOKS && steps < STEPS && !ROUND.isEmpty(); steps++) {
+            if (next >= ROUND.size()) next = 0;
+            Loaded l = ROUND.get(next);
+            if (l.gone) {
+                ROUND.set(next, ROUND.get(ROUND.size() - 1));
+                ROUND.remove(ROUND.size() - 1);
+                continue;
+            }
+            next++;
+            if (l.epoch == epoch || l.queued) continue;
+            looks++;
+            look(level, l, epoch);
+        }
+        if (level.getGameRules().get(GameRules.MAX_SNOW_ACCUMULATION_HEIGHT) >= 0) {
+            while (System.nanoTime() - t0 < BUDGET_NS) {
+                Loaded l = DUE_NOW[0].peek();
+                if (l == null) l = DUE_NOW[1].peek();
+                if (l == null) l = DUE_NOW[2].peek();
+                if (l == null) break;
+                if (!l.gone && l.left != 0) lay(level, l);
+                if (l.gone || l.left == 0) {
+                    for (ArrayDeque<Loaded> q : DUE_NOW) if (q.peek() == l) q.poll();
+                    l.queued = false;
+                }
+            }
+        }
+        long ns = System.nanoTime() - t0;
+        ticks++;
+        spentNs += ns;
+        mostNs = Math.max(mostNs, ns);
+    }
+
+    /** Whether a chunk's snow has moved on, and into the queue with it if so. */
+    private static void look(ServerLevel level, Loaded l, int epoch) {
+        if (Float.isNaN(l.lo)) span(l);
+        int x0 = l.chunk.getPos().getMinBlockX(), z0 = l.chunk.getPos().getMinBlockZ();
+        double mpb = WeatherService.metresPerBlock();
+        SnowField f = Snowpack.field((x0 + 8) * mpb, (z0 + 8) * mpb, l.lo, l.hi, false);
+        if (f == null) return;   // on its way: again next round
+        l.epoch = epoch;
+        int due = 0;
+        for (int k = 0; k < SnowChunk.PARTS; k++) {
+            SnowField was = l.snow.laid[k];
+            if (was != null) was = was.over(f.k0, f.n);
+            if (was == null || was.differs(f) >= DUE) due |= 1 << k;
+        }
+        if (due == 0) return;
+        l.to = f;
+        l.left = due;
+        l.queued = true;
+        double near = Double.MAX_VALUE;
+        for (ServerPlayer p : level.players()) {
+            double dx = p.getX() - x0 - 8, dz = p.getZ() - z0 - 8;
+            near = Math.min(near, dx * dx + dz * dz);
+        }
+        DUE_NOW[near < 64 * 64 ? 0 : near < 160 * 160 ? 1 : 2].add(l);
+    }
+
+    /** The heights the chunk's columns span, crowns included. */
+    private static void span(Loaded l) {
+        float[] s = span(l.chunk);
+        l.lo = s[0];
+        l.hi = s[1];
+    }
+
+    private static float[] span(ChunkAccess chunk) {
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (int k = 0; k < 256; k++) {
+            lo = Math.min(lo, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, k & 15, k >> 4));
+            hi = Math.max(hi, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, k & 15, k >> 4));
+        }
+        return new float[]{altitude(lo + 1), altitude(hi + 1)};
+    }
+
+    /** Height (m) above the sea of a block's foot. */
+    private static float altitude(int y) {
+        return (float) (Math.max(0, y - HeightConverter.seaLevel()) * WeatherService.metresPerBlock());
+    }
+
+    /** Lays the next quarter of a chunk. */
+    private static void lay(ServerLevel level, Loaded l) {
+        int part = Integer.numberOfTrailingZeros(l.left);
+        l.left &= l.left - 1;
+        int x0 = l.chunk.getPos().getMinBlockX(), z0 = l.chunk.getPos().getMinBlockZ();
+        if (l.snow.lie == null) {
+            l.snow.lie = SnowLie.of(playHeights(level), x0, z0, SnowWeather.south(z0 * WeatherService.metresPerBlock()));
+        }
+        if (l.rank == null) l.rank = ranks(l.snow.lie, x0, z0);
+        SnowField was = l.snow.laid[part];
+        if (was != null) was = was.over(l.to.k0, l.to.n);
+        int most = most(level);
+        Column c = new Column(level, l.chunk, l.snow, was, l.to, most, true);
+        for (int dz = part >> 1; dz < 16; dz += 2) {
+            for (int dx = part & 1; dx < 16; dx += 2) c.lay(x0 + dx, z0 + dz, (l.rank[dx | dz << 4] & 0xff) / 255f);
+        }
+        l.snow.laid[part] = l.to;
+        parts++;
+        changed += c.changed;
+        if (l.chunk.getAttached(SnowChunk.TYPE) != l.snow) l.chunk.setAttached(SnowChunk.TYPE, l.snow);
+        else l.chunk.markUnsaved();
+        if (l.left == 0) span(l);   // what was built or dug since counts from the next time on
+    }
+
+    private static int most(ServerLevel level) {
+        return level.getGameRules().get(GameRules.MAX_SNOW_ACCUMULATION_HEIGHT) <= 0 ? 0
+                : TerrainDiffusionConfig.snowpackMaxLayers();
+    }
+
+    private static byte[] ranks(SnowLie lie, int x0, int z0) {
+        byte[] r = new byte[256];
+        for (int k = 0; k < 256; k++) r[k] = (byte) Math.round(255 * lie.rank(x0 + (k & 15), z0 + (k >> 4), k & 15, k >> 4));
+        return r;
+    }
+
+    /** The terrain as it was made where it is at hand, else the world's own ground in loaded chunks. */
+    private static SnowLie.Heights playHeights(ServerLevel level) {
+        SnowLie.Heights made = madeHeights();
+        return (x, z) -> {
+            float h = made.at(x, z);
+            if (!Float.isNaN(h)) return h;
+            LevelChunk c = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            return c == null ? Float.NaN : c.getHeight(Heightmap.Types.OCEAN_FLOOR, x & 15, z & 15);
+        };
+    }
+
+    private static SnowLie.Heights madeHeights() {
+        double mpb = WeatherService.metresPerBlock();
+        return new SnowLie.Heights() {
+            private LocalTerrainProvider.HeightmapData tile;
+            private int tx = Integer.MIN_VALUE, tz;
+            private final int shift = Integer.numberOfTrailingZeros(TerrainDiffusionConfig.tileSize());
+
+            @Override
+            public float at(int x, int z) {
+                int a = x >> shift, b = z >> shift;
+                if (a != tx || b != tz) {
+                    tx = a;
+                    tz = b;
+                    tile = LocalTerrainProvider.peekTile(x, z);
+                }
+                LocalTerrainProvider.HeightmapData t = tile;
+                if (t == null || t.heightmap == null) return Float.NaN;
+                return (float) (t.heightmap[Math.floorMod(z, t.height)][Math.floorMod(x, t.width)] / mpb);
+            }
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // World generation
+    // ------------------------------------------------------------------
+
+    /** The end of a chunk's features (a world generation thread): lays the snow of the place and date, and remembers it. */
+    public static void generate(WorldGenLevel level, BlockPos origin) {
+        if (!Snowpack.on()) return;
+        ChunkAccess chunk = level.getChunk(origin.getX() >> 4, origin.getZ() >> 4);
+        int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
+        double mpb = WeatherService.metresPerBlock();
+        float[] s = span(chunk);
+        SnowField f = Snowpack.field((x0 + 8) * mpb, (z0 + 8) * mpb, s[0], s[1], true);
+        if (f == null) return;   // the climate is not known yet: the follower lays it once the chunk is loaded
+        SnowChunk sc = new SnowChunk();
+        sc.lie = SnowLie.of(madeHeights(), x0, z0, SnowWeather.south(z0 * mpb));
+        int most = most(level.getLevel());
+        if (!f.empty() && most > 0) {
+            Column c = new Column(level, chunk, sc, null, f, most, false);
+            for (int k = 0; k < 256; k++) {
+                int dx = k & 15, dz = k >> 4;
+                c.lay(x0 + dx, z0 + dz, Math.round(255 * sc.lie.rank(x0 + dx, z0 + dz, dx, dz)) / 255f);
+            }
+        }
+        java.util.Arrays.fill(sc.laid, f);
+        chunk.setAttached(SnowChunk.TYPE, sc);
+    }
+
+    // ------------------------------------------------------------------
+    // One column
+    // ------------------------------------------------------------------
+
+    /**
+     * Lays columns of one chunk. The surface of a column is asked for in one place ({@link #lay}), as a list of the open
+     * ground and what stands over it, so a world with other surfaces has one method to change.
+     */
+    private static final class Column {
+        private final LevelAccessor level;
+        private final ChunkAccess chunk;
+        private final SnowChunk snow;
+        private final SnowField was, is;
+        private final int most, flags;
+        private final boolean play;
+        private final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        int changed;
+
+        Column(LevelAccessor level, ChunkAccess chunk, SnowChunk snow, SnowField was, SnowField is, int most, boolean play) {
+            this.level = level;
+            this.chunk = chunk;
+            this.snow = snow;
+            this.was = was;
+            this.is = is;
+            this.most = most;
+            this.play = play;
+            this.flags = play ? PLAY : Block.UPDATE_CLIENTS;
+        }
+
+        void lay(int x, int z, float rank) {
+            int dx = x & 15, dz = z & 15;
+            int ground = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, dx, dz) + 1;
+            int crown = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, dx, dz) + 1;
+            ground(x, ground, z, crown > ground, rank);
+            if (crown > ground) crown(x, crown, z);
+        }
+
+        private void ground(int x, int y, int z, boolean trees, float rank) {
+            float alt = altitude(y), sun = snow.lie.sun(x & 15, z & 15);
+            int want = Math.min(most, SnowField.layers(is.column(alt, sun, trees, rank), 8));
+            int old = was == null ? -1 : Math.min(most, SnowField.layers(was.column(alt, sun, trees, rank), 8));
+            if (want == old) return;
+            p.set(x, y, z);
+            BlockState at = chunk.getBlockState(p);
+            int cur = SnowRules.layers(at);
+            if (cur == 0 && !at.isAir()) {
+                // something stands here: only small wild plants give way, to snow as deep as they are high
+                int hides = SnowRules.hides(at);
+                if (hides == 0 || want < hides) return;
+            }
+            int cell = SnowChunk.cell(x & 15, y, z & 15);
+            BlockState plant = snow.under.isEmpty() ? null : snow.under.get(cell);
+            int to = want;
+            if (want > cur || old < 0 && want > 1) {
+                if (want > cur && !takes(x, y, z)) return;
+                if (want > 1) {
+                    int cap = cap(x, y, z);
+                    to = Math.min(want, cap);
+                    old = Math.min(old, cap);
+                }
+            }
+            int layers;
+            if (to == 0) layers = 0;
+            else if (old < 0) layers = to;
+            else if (to > old) layers = Math.max(cur, Math.min(to, cur + to - old));   // a shovelled path: what fell since
+            else layers = cur >= old ? Math.max(to == 0 ? 0 : 1, cur - (old - to)) : Math.min(cur, to);
+            if (plant != null) {
+                if (layers < SnowRules.hides(plant)) {
+                    snow.under.remove(cell);
+                    if (cur > 0 || at.isAir()) uncover(plant, x, y, z);
+                    return;
+                }
+            } else if (cur == 0 && !at.isAir()) {
+                if (layers < SnowRules.hides(at)) return;
+                snow.under.put(cell, at);
+                if (SnowRules.tall(at)) {
+                    p.set(x, y + 1, z);
+                    BlockState top = chunk.getBlockState(p);
+                    if (top.is(at.getBlock())) set(Blocks.AIR.defaultBlockState());
+                }
+            }
+            if (layers == cur) return;
+            p.set(x, y, z);
+            BlockState now = layers == 0 ? Blocks.AIR.defaultBlockState() : SnowRules.snow(layers);
+            if (play && layers > cur) Block.pushEntitiesUp(at, now, level, p);
+            set(now);
+            under(x, y, z, layers > 0);
+        }
+
+        /** A plant comes out of the snow; where it can no longer stand, nothing does. */
+        private void uncover(BlockState plant, int x, int y, int z) {
+            p.set(x, y, z);
+            boolean stands = plant.canSurvive(level, p);
+            if (stands && SnowRules.tall(plant)) {
+                p.set(x, y + 1, z);
+                stands = chunk.getBlockState(p).isAir();
+                p.set(x, y, z);
+                set(stands ? plant : Blocks.AIR.defaultBlockState());
+                if (stands) {
+                    p.set(x, y + 1, z);
+                    set(plant.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
+                }
+            } else {
+                set(stands ? plant : Blocks.AIR.defaultBlockState());
+            }
+            under(x, y, z, false);
+        }
+
+        private void set(BlockState s) {
+            if (level.setBlock(p, s, flags)) changed++;
+        }
+
+        private void under(int x, int y, int z, boolean snowy) {
+            p.set(x, y - 1, z);
+            BlockState below = chunk.getBlockState(p), b = SnowRules.under(below, snowy);
+            if (b != below) set(b);
+        }
+
+        /** Whether snow settles here at all: a block that bears it, no lamp near, no steep rock. */
+        private boolean takes(int x, int y, int z) {
+            p.set(x, y - 1, z);
+            if (!SnowRules.bears(chunk.getBlockState(p), chunk, p)) return false;
+            p.set(x, y, z);
+            if (!play) return !SnowSlope.tooSteepTerrain(x, z);
+            if (level.getBrightness(LightLayer.BLOCK, p) >= LAMP) return false;
+            return !SnowSlope.tooSteepInWorld((ServerLevel) level, p);
+        }
+
+        /** The most layers a column may carry: one on and beside anything built, two against a trunk. */
+        private int cap(int x, int y, int z) {
+            p.set(x, y - 1, z);
+            if (!SnowRules.wild(chunk.getBlockState(p))) return 1;
+            p.set(x, y - 2, z);
+            if (chunk.getBlockState(p).isAir()) return 1;   // a roof or a floor over a cellar
+            int cap = 8;
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                int nx = x + d.getStepX(), nz = z + d.getStepZ();
+                p.set(nx, y, nz);
+                BlockState n;
+                if (nx >> 4 == x >> 4 && nz >> 4 == z >> 4) {
+                    n = chunk.getBlockState(p);
+                } else if (play) {
+                    LevelChunk c = ((ServerLevel) level).getChunkSource().getChunkNow(nx >> 4, nz >> 4);
+                    if (c == null) continue;
+                    n = c.getBlockState(p);
+                } else {
+                    n = level.getBlockState(p);
+                }
+                if (n.is(BlockTags.LOGS)) cap = Math.min(cap, 2);
+                else if (!SnowRules.wild(n)) return 1;
+            }
+            return cap;
+        }
+
+        /** Snow caught by a crown: one layer or none. */
+        private void crown(int x, int y, int z) {
+            float alt = altitude(y), rank = SnowLie.scatter(x, z);
+            boolean want = most > 0 && is.crown(alt, rank);
+            if (was != null && was.crown(alt, rank) == want) return;
+            p.set(x, y, z);
+            BlockState at = chunk.getBlockState(p);
+            if (want) {
+                if (!at.isAir()) return;
+                p.set(x, y - 1, z);
+                BlockState below = chunk.getBlockState(p);
+                if (!below.is(BlockTags.LEAVES) || !SnowRules.bears(below, chunk, p)) return;
+                p.set(x, y, z);
+                if (play && level.getBrightness(LightLayer.BLOCK, p) >= LAMP) return;
+                set(SnowRules.snow(1));
+            } else if (SnowRules.layers(at) == 1) {
+                p.set(x, y - 1, z);
+                if (!chunk.getBlockState(p).is(BlockTags.LEAVES)) return;
+                p.set(x, y, z);
+                set(Blocks.AIR.defaultBlockState());
+            }
+        }
+    }
+}

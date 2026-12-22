@@ -137,10 +137,12 @@ public final class WeatherService {
         RECENT.clear();
         AirCache.clear();
         active = true;
+        com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack.start(SERVER == null ? null : SERVER.overworld());
     }
 
     public static void stop() {
         active = false;
+        com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack.stop();
         com.github.xandergos.terraindiffusionmc.weather.planet.GcmService.stop();
         gcmStarted = false;
         weatherClock = null;
@@ -686,6 +688,7 @@ public final class WeatherService {
         o.wetBulbC = (float) Thermo.wetBulb(o.tempC, o.humidity, pHpa);
         o.precipType = legacyPrecipType(level, x, y, z, s.rain(), o.tempC, o.humidity, pHpa);
         o.snowFraction = o.precipType == Thermo.SNOW ? 1f : 0f;
+        SnowWeather.fill(o, x * metresPerBlock(), z * metresPerBlock(), (y - HeightConverter.seaLevel()) * metresPerBlock());
     }
 
     /**
@@ -1047,14 +1050,23 @@ public final class WeatherService {
         return o.waterFrozen;
     }
 
-    /** Snow depth (m) at the natural ground. Under {@code weather.physics=legacy} (default): 0, today's weather has no snowpack. */
+    /**
+     * Snow depth (m) at the natural ground: the snowpack's ({@code weather.snowpack}) or, under
+     * {@code weather.physics=physical}, the physical weather's own; 0 without either.
+     */
     public static float snowDepthAt(double x, double z) {
         MinecraftServer srv = SERVER;
         ServerLevel level = srv == null ? null : srv.overworld();
-        if (level == null || !physical() || !isActive()) return 0f;
+        if (level == null || !isActive()) return 0f;
+        if (!physical() && !com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack.on()) return 0f;
         LocalWind.NaturalHeights h = new LocalWind.NaturalHeights(level);
         float g = h.groundY((int) Math.floor(x), (int) Math.floor(z));
         double y = Float.isNaN(g) ? HeightConverter.seaLevel() : g;
+        if (!physical()) {
+            AirOut s = new AirOut();
+            SnowWeather.fill(s, x * metresPerBlock(), z * metresPerBlock(), (y - HeightConverter.seaLevel()) * metresPerBlock());
+            return s.snowDepthM;
+        }
         AirOut o = new AirOut();
         diagnose(level, x, y + 1.0, z, null, false, o);
         return Math.max(0f, o.snowDepthM);
@@ -1136,6 +1148,7 @@ public final class WeatherService {
         o.recentRainMm = Float.NaN;
         o.waterTempC = Float.NaN;
         o.belowGround = underground;
+        SnowWeather.fill(o, xM, zM, altitude);
         o.source = isActive() ? 3 : 4;
         o.generation = 0L;
         return AirDetail.of(o);
@@ -1223,6 +1236,7 @@ public final class WeatherService {
         LegacyEngine.INSTANCE.tick(level, time);
         ColumnEngine.tick(level, time);   // WP2 S1: the physical column (weather.stage.1)
         WorldHooks.tick(level);
+        com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack.tick(level);
         WeatherRuntime.Engine regional = WeatherRuntime.regionalEngine();
         if (regional != LegacyEngine.INSTANCE) regional.tick(level, time);
         WeatherRuntime.microEngine().tick(level, time);
