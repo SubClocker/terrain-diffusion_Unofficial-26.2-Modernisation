@@ -132,6 +132,8 @@ public final class SurfField {
     /** The middle of the field (x, z) and the place {@link #along} the crests there. */
     private final double midX, midZ;
     private double crest;
+    /** The ground's colour under each block of the window ({@link SurfMesh#bed}); null: not told. */
+    public byte[] bed;
     public final Sea sea;
     public final List<List<Ray>> chains = new ArrayList<>();
     /** Ground over the water's surface (blocks), distance to the shore (blocks, positive in the water), depth felt. */

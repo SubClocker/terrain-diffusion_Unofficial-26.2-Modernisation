@@ -29,6 +29,9 @@ void td_wave_context(vec3 scene_pos, mat3 tbn, float footprint, float depth_bloc
 }
 
 float td_wave_surface_y() {
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    if (td_surf_on()) return uSeaLevelY;   // (a breaking wave stands far above the sea it belongs to)
+#endif
     return float(cameraPositionInt.y) + cameraPositionFract.y + td_wave_scene.y;
 }
 
@@ -255,6 +258,7 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     // (round the lip's thin edge the smoothed direction runs far past the way the surface itself faces: it would be a mirror
     // for the bright water in front of the wave, a pale stripe all along it)
     n = normalize(n - v * max(dot(n, v) + mix(0.04, 0.40, smoothstep(0.0, 0.3, td_surf_lip()) * (1.0 - smoothstep(0.15, 0.45, -dot(n0, v)))), 0.0));
+    td_surf_wave = n;
     td_wave_foam = foam;
     td_wave_foam_light = light;
     td_wave_air = td_surf0.y;
@@ -332,9 +336,12 @@ void td_wave_material(inout Material material, inout float alpha) {
     // the ground the straight view misses, as Photon would show it through this water (its opacity is that of red light);
     // the ground lies flat to the light, however steep the water over it stands
     float lies = (max(light_dir.y, 0.0) + 0.3) / (max(dot(normalize(td_surf_normal), light_dir), 0.0) + 0.3);
-    material.albedo = mix(material.albedo, td_surf_ground() * clamp(lies, 0.6, 1.7), td_surf_missed * (1.0 - 0.75 * air));
-    float sandy = td_surf_turbid();
-    material.albedo = mix(material.albedo, TD_SANDY, sandy);
+    float sandy = td_surf_turbid(), bare = td_surf_missed * (1.0 - 0.75 * air);
+    if (bare * (1.0 - sandy) * (1.0 - foam) > 0.01) {
+        material.albedo = mix(material.albedo, td_surf_ground() * clamp(lies, 0.6, 1.7), bare);
+        td_surf_focus *= bare * (1.0 - sandy) * (1.0 - foam);
+    }
+    material.albedo = mix(material.albedo, td_surf_mud(), sandy);
     alpha = max(alpha, max(sandy, td_surf_missed));
 #endif
     // (dense fresh foam sends back some 0.55 of the light, Whitlock and others 1982; dry sand 0.4, but the game's 0.62:

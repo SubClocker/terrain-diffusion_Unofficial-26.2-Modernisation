@@ -615,6 +615,24 @@ public final class SurfMesh {
         return x * x + z * z > (reach + 1) * (reach + 1);
     }
 
+    /** The colour of the ground at a vertex, 0: not told. */
+    int bedAt(int o) {
+        if (field == null || field.bed == null || vertices[o + KIND] == RIVER) return 0;
+        int x = (int) Math.floor(vertices[o + X] + originX) - field.ox, z = (int) Math.floor(vertices[o + Z] + originZ) - field.oz;
+        return x < 0 || z < 0 || x >= SurfField.N || z >= SurfField.N ? 0 : field.bed[z * SurfField.N + x];
+    }
+
+    /**
+     * The colour of ground under water in seven bits, from the colour the block has on a map: 32 times its kind (0 grey, 1 sandy,
+     * 2 brown or red, 3 greenish) and 31 times the root of twice the light it sends back when wet, at least 1.
+     */
+    public static byte bed(int rgb) {
+        double r = Math.pow((rgb >> 16 & 255) / 255.0, 2.2), g = Math.pow((rgb >> 8 & 255) / 255.0, 2.2), b = Math.pow((rgb & 255) / 255.0, 2.2);
+        double most = Math.max(r, Math.max(g, b)), least = Math.min(r, Math.min(g, b)), light = 0.03 + 0.47 * Math.pow(0.21 * r + 0.72 * g + 0.07 * b, 0.85);
+        int kind = most - least < 0.3 * most ? 0 : r < most || b > g ? 3 : (r - g) < 0.35 * (r - b) ? 1 : 2;
+        return (byte) (32 * kind + Math.max(1, Math.min(31, Math.round(31 * Math.sqrt(2 * light)))));
+    }
+
     /** Past the edge of the wet sand, where its shader draws nothing whatever its noise. */
     private boolean dry(int v) {
         v *= STRIDE;

@@ -251,7 +251,8 @@ public final class SurfManager {
                 || field != null && since > 160 && changed(field.sea, sea);
         if (!due) return;
         int ox = (int) Math.floor(px) - SurfField.N / 2, oz = (int) Math.floor(pz) - SurfField.N / 2;
-        float[] ground = GROUND.window(ox, oz);
+        byte[] bed = new byte[SurfField.N * SurfField.N];
+        float[] ground = GROUND.window(ox, oz, bed);
         fieldVersion = GROUND.version;
         fieldTick = ticks;
         fieldX = px;
@@ -261,6 +262,7 @@ public final class SurfManager {
         fieldJob = WORK.submit(() -> {
             SurfField f = new SurfField(ox, oz, ground, sea, (x, z) -> ClientWeather.waterKindAt((int) Math.floor(x), (int) Math.floor(z)) == 0,
                     q.spacing, px, pz, q.radius + 12);
+            f.bed = bed;
             f.follow(before);
             return f;
         });

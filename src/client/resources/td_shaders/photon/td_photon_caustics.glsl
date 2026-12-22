@@ -43,12 +43,15 @@ float td_caustics(vec3 scene, float h, vec3 sun) {
         float k2 = k.cell.w * mpb, steep = sd * k2, bend = carry * steep * k2;
         sum += bend * bend;
         float s = 1.0 / (1.0 + pow(sum / (TD_CAUSTIC_FOCUS * TD_CAUSTIC_FOCUS), 2.0));
+        // (a net too fine for the pixels: a blur as well)
+        s *= 1.0 - smoothstep(0.3, 1.6, footprint * k2);
         share[b] = s * step(0.02, s);
         drawn += share[b] * share[b] * bend * bend;
         loose += (1.0 - s * s) * steep * steep;
-        if (share[b] > 0.0) { last = b; finest = k2; }
+        if (share[b] > 0.0) last = b;
+        finest = max(finest, k2 * smoothstep(0.02, 0.2, share[b]));
     }
-    if (last < 0) return 1.0;
+    if (last < 0 || finest <= 0.0) return 1.0;
     float blur = max(sqrt(loose * 0.5) * carry, 0.0017 * h / down);   // (standard deviation, blocks)
     // the slopes at three places a tenth of a wave apart, then again where the light of this place really came in
     float e = 0.6 / finest, size = max(2.0 * blur, footprint);
@@ -78,7 +81,7 @@ float td_caustics(vec3 scene, float h, vec3 sun) {
     float light = 1.0 / sqrt(det * det + soft * soft);
     // (the mean over the ground stays one: averaged over random seas for bends of up to 0.7 and a softness of 0.16 to 1)
     light *= sqrt(1.0 + soft * soft) / (1.0 + drawn * (0.09 / soft - 0.36));
-    return max(mix(1.0, light, WATER_CAUSTICS_INTENSITY * (1.0 - smoothstep(0.3, 1.6, footprint * finest))), 0.0);
+    return max(mix(1.0, light, WATER_CAUSTICS_INTENSITY), 0.0);
 }
 
 #endif // TD_PHOTON_CAUSTICS_INCLUDED
