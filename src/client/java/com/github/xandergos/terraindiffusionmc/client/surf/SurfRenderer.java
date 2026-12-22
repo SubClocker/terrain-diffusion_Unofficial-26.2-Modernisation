@@ -100,7 +100,7 @@ final class SurfRenderer {
 
     /** Whether the way the world is drawn now has a place for the surf: the game's own, or a pack that knows it. */
     static boolean canDraw() {
-        return !IRIS || !SurfIris.packInUse() || SurfIris.packKnows();
+        return !IRIS || !SurfIris.packInUse() || SurfIris.draws();
     }
 
     /** Whether a shader pack in use reads the rivers' surface and draws the surf. */
@@ -111,10 +111,6 @@ final class SurfRenderer {
     /** Whether the game draws the world itself, without a shader pack. */
     static boolean vanilla() {
         return !IRIS || !SurfIris.packInUse();
-    }
-
-    static int waterId() {
-        return IRIS && SurfIris.packInUse() ? SurfIris.waterId() : 0;
     }
 
     private static TextureAtlasSprite sprite() {
@@ -212,6 +208,7 @@ final class SurfRenderer {
                 pass.setVertexBuffer(0, VERTICES[current].slice());
                 pass.setIndexBuffer(INDICES[current], IndexType.INT);
                 pass.drawIndexed(d.indexCount, 1, 0, 0, 0);
+                if (!vanilla()) SurfIris.check();
             }
         }
     }
