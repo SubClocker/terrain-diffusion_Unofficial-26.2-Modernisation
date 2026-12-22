@@ -70,6 +70,7 @@ sourceSets {
     // either, and the mixins apply only when Sodium is installed.
     sodiumStubs {
         java { srcDir 'stubs/sodium' }
+        compileClasspath += sourceSets.client.compileClasspath
     }
     client {
         compileClasspath += sourceSets.modmenuStubs.output
