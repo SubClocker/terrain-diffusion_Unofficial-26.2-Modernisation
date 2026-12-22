@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -274,6 +275,8 @@ final class Land {
     /** No house within {@code d} blocks, no other farm within twice as far. */
     private boolean clear(SettlementPlan p, double x, double z, int d) {
         for (Homestead.Spot o : steads) if (Math.hypot(o.x() - x, o.z() - z) < 1.6 * d) return false;
+        // charcoal burners, quarries and mills stand far out, where the plan of the village itself has ended
+        for (List<BuildingSite> all : List.of(p.buildings, p.next)) for (BuildingSite b : all) if (Math.hypot(b.minX() + b.sizeX() / 2.0 - x, b.minZ() + b.sizeZ() / 2.0 - z) < 75) return false;
         for (int b = -d; b <= d; b += 22) for (int a = -d; a <= d; a += 22) if (a * a + b * b <= d * d && p.builtNear((int) x + a, (int) z + b, 12)) return false;
         return true;
     }
