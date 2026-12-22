@@ -346,7 +346,7 @@ final class SmoothFaces implements QuadTransform {
     }
 
     /**
-     * Draws the water of the blocks beside also in this one, where its side recedes from them: the shore is then where both meet.
+     * Draws the water of the blocks beside also in this one, where its side recedes from them or its edge dips: the shore is then where both meet.
      * Its corners lie as high as those of the water they touch.
      */
     void water(SmoothSections s, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos) {
@@ -355,7 +355,7 @@ final class SmoothFaces implements QuadTransform {
         }
         boolean moved = false;
         for (int i = 0; i < 8; i++) {
-            moved |= dx[i] != 0 || dz[i] != 0;
+            moved |= dx[i] != 0 || dz[i] != 0 || (i & 2) != 0 && dy[i] < 0;
         }
         if (!moved) {
             return;

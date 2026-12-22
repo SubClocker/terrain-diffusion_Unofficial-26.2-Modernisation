@@ -153,7 +153,7 @@ public class SurfaceCheck {
         ok(stay == 0, "walls of cobblestone and sandstone stay cubes (" + stay + " blocks do not)");
         ok(strays <= stones / 50, "stones in scree and beds in a slope are ground (" + strays + " of " + stones + " are not)");
 
-        int sunk = 0, shore = 0;
+        int sunk = 0, shore = 0, dips = 0, under = 0;
         for (int x = 4; x < N - 4; x++) {
             for (int z = 4; z < N - 4; z++) {
                 boolean ground = false, water = false, over = false;
@@ -165,11 +165,19 @@ public class SurfaceCheck {
                 }
                 if (ground && water && !over) {
                     shore++;
-                    sunk += SurfaceView.moveY(store.corner(x, lake + 1, z)) < -1 / 9.0 ? 1 : 0;
+                    double y = SurfaceView.moveY(store.corner(x, lake + 1, z));
+                    sunk += y < -0.08 && y > -0.19 || y < -0.31 ? 1 : 0;
+                    dips += y < -0.19 ? 1 : 0;
+                }
+                if ((at(x, lake, z) & SmoothCells.SOLID) != 0 && at(x, lake + 1, z) == 0) {
+                    under += Math.max(Math.max(SurfaceView.moveY(store.corner(x, lake + 1, z)), SurfaceView.moveY(store.corner(x + 1, lake + 1, z))),
+                            Math.max(SurfaceView.moveY(store.corner(x, lake + 1, z + 1)), SurfaceView.moveY(store.corner(x + 1, lake + 1, z + 1)))) < -0.08 ? 1 : 0;
                 }
             }
         }
-        ok(shore > 50 && sunk == 0, "ground level with water stays above it (" + sunk + " of " + shore + " corners at the shore do not)");
+        ok(shore > 50 && dips > shore / 2 && sunk == 0, "the edge of a shore dips well below the water or stays above it (" + sunk + " of " + shore
+                + " corners lie between, " + dips + " dip)");
+        ok(under == 0, "no ground level with water goes under as a whole (" + under + " blocks do)");
         int[] one = new int[27];
         for (int i = 0; i < 27; i++) {
             one[i] = i < 6 ? SOIL : i == 13 ? COBBLE : 0;

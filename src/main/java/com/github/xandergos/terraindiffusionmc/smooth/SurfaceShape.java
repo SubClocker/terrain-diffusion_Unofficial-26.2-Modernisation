@@ -31,6 +31,8 @@ public final class SurfaceShape {
     private static final int ROCK_MOST = UNIT / 4;
     /** How far ground may sink that is level with water within {@link #REACH} blocks: the water's surface lies deeper. */
     static final int SHORE = -UNIT / 13;
+    /** How far its edge dips where it touches the water: clearly below the surface, so that the shore is a slope and a line that crosses it once. */
+    private static final int DIP_LEAST = -UNIT / 5, DIP_MOST = -UNIT * 3 / 10;
     /** The most a corner moves into ground that is one block thick. */
     private static final int THIN = UNIT / 4;
     /** Weights of the six blocks across a corner along each axis, for soil and for rock, and how the blur changes along the axis. */
@@ -93,13 +95,38 @@ public final class SurfaceShape {
         int over = (bits & SmoothCells.LEAF) != 0 ? bits : bits | ROOF;
         finish(full, (a, b, c) -> (cells.at(a, b, c) & over) != 0, x, y, z, soil, hard, rock, solid, pinned, out);
         if (out[1] < SHORE && shore(cells, x, y, z)) {
-            out[1] = SHORE;
+            int water = 0, ground = 0;
+            for (int i = 0; i < 16; i++) {
+                int a = x - 2 + (i & 3), b = z - 2 + (i >> 2);
+                water |= (cells.at(a, y - 1, b) & SmoothCells.WATER) != 0 && (cells.at(a, y, b) & SmoothCells.WATER) == 0 ? 1 << i : 0;
+                ground |= full.at(a, y - 1, b) ? 1 << i : 0;
+            }
+            out[1] = shored(out[1], water, ground);
         }
     }
 
     /**
+     * The move of a corner of ground beside the surface of water, of one that would sink too far.
+     *
+     * @param water  which of the blocks two around the corner, below it, have water's surface: a bit for each, four for x in each of four for z
+     * @param ground which of them are full
+     */
+    static int shored(int move, int water, int ground) {
+        // the four blocks around the corner itself
+        if ((water & 0x660) == 0) {
+            return SHORE;
+        }
+        // the corners that touch water, at the lower side of each block
+        int wet = water | (water & 0x7777) << 1;
+        wet |= wet << 4;
+        // a strip one block wide would go under as a whole: each block keeps a corner above
+        int whole = wet & wet >> 1 & wet >> 4 & wet >> 5;
+        return (whole & ground & 0x660) != 0 ? SHORE : Math.clamp(move, DIP_MOST, DIP_LEAST);
+    }
+
+    /**
      * Whether the surface of water lies beside the blocks under a corner. Ground at a shore would sink below it far inland, and the
-     * water, cut by ground that is almost level, would end in spikes and puddles. So the shore stays above it, and slopes down from there.
+     * water, cut by ground that is almost level, would end in spikes and puddles. So the shore stays above it, and slopes down in its last block.
      */
     private static boolean shore(SmoothCells cells, int x, int y, int z) {
         for (int a = -REACH; a < REACH; a++) {

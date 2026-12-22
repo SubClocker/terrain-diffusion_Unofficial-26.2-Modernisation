@@ -219,7 +219,13 @@ public final class SurfaceSection {
         }
         SurfaceShape.finish(this::isFull, this::isRoof, x, y, z, soil, hard, rocks, solids, pinned, one);
         if (anyWater && one[1] < SurfaceShape.SHORE && shore(row, x)) {
-            one[1] = SurfaceShape.SHORE;
+            int wet = 0, solid = 0;
+            for (int i = 0; i < 4; i++) {
+                int r = row + i - 2;
+                wet |= ((water[r - SIDE] & ~water[r]) >> x + EDGE - 2 & 15) << 4 * i;
+                solid |= (full[r - SIDE] >> x + EDGE - 2 & 15) << 4 * i;
+            }
+            one[1] = SurfaceShape.shored(one[1], wet, solid);
         }
         if (N * (count + 1) > data.length) {
             data = Arrays.copyOf(data, data.length * 2);
