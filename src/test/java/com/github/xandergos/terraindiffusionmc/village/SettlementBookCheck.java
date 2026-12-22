@@ -16,7 +16,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Self-checking test (run its main): the book of the settlements of a world, without a game. Who discovers what, across the
+ * Self-checking test (run its main with a game folder): the book of the settlements of a world, without a game. Who discovers what, across the
  * seam of a planet too, what is kept with the world, a town that grows, a place only heard of, and the time it takes with
  * 20 players.
  */
@@ -42,7 +42,8 @@ public class SettlementBookCheck {
         b.take();
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        SettlementListCheck.game(java.nio.file.Path.of(args[0]));   // (the lights on the coast ask for the world's settings)
         UUID ann = new UUID(1, 2), bob = new UUID(3, 4);
         SettlementBook b = new SettlementBook();
         write(b, place(1, 0, 0, 40, 100, 220, 5), place(2, 300, 0, 3, 20, 25, 1), place(3, 0, 500, 0, 0, 0, 1), place(4, -1500, -1500, 12, 60, 130, 1));

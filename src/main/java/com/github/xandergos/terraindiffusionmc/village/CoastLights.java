@@ -419,6 +419,42 @@ public final class CoastLights {
         return at(l, false);
     }
 
+    /** The light on a headland with this id, in its own frame, as far as it is listed already; else null. For maps: works out nothing. */
+    public static Light listed(long id) {
+        if (!SettlementIndex.enabled()) return null;
+        SettlementIndex.checkStamp();
+        int cx = (int) ((id ^ 1L << 62) >> 32), cz = (int) id;
+        Light l = region(cx, cz).lights.get(slot(cx, cz));
+        return l == NO_LIGHT ? null : l;
+    }
+
+    /** Whether the finished ground has decided about a light: {@link #peek} then tells where it stands, or null when it found no room. */
+    public static boolean decided(Light l) {
+        SettlementIndex.checkStamp();
+        boolean harbour = l.kind == Kind.HARBOUR;
+        long id = harbour ? l.id : l.id ^ 1L << 62;
+        int cx = (int) (id >> 32), cz = (int) id;
+        Region r = region(cx, cz);
+        return (harbour ? r.harbours : r.sites).get(slot(cx, cz)) != null;
+    }
+
+    /** The ids of the lights, without those of the ports, that are known to stand within {@code reach} blocks of block (x, z). Works out nothing and never waits. */
+    static List<Long> beside(int x, int z, int reach) {
+        List<Long> out = List.of();
+        if (!SettlementIndex.enabled()) return out;
+        SettlementIndex.checkStamp();
+        final int C = SettlementIndex.cellBlocks(), far = reach() + reach;
+        for (int uz = Math.floorDiv(z - far, C); uz <= Math.floorDiv(z + far, C); uz++)
+            for (int ux = Math.floorDiv(x - far, C); ux <= Math.floorDiv(x + far, C); ux++) {
+                int wx = SettlementIndex.wrapCell(ux);
+                Site s = region(wx, uz).sites.get(slot(wx, uz));
+                if (s == null || s == NO_SITE || Math.hypot(s.x + (ux - wx) * C - x, s.z - z) > reach) continue;
+                if (out.isEmpty()) out = new ArrayList<>(1);
+                out.add(s.light.id);
+            }
+        return out;
+    }
+
     /**
      * What is still to be worked out about the lights within {@code within} blocks (each way) of block (x, z), one step
      * of it, for a thread that may wait; or null. Makes nothing itself.
