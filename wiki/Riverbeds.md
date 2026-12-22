@@ -181,6 +181,14 @@ same cross of columns, one to three blocks high, whatever the world's scale and 
   zone), boulders with a D50 of 1.2 m are added, all larger than twice the bed's own D50. The shares and the 1.2 m are our own choice.
   At 3.75 m a block that is about one stone of a block and more on 200 columns.
 
+- **Boulders in fast water.** A river that runs over about 2 m/s at the surface of its main thread (1.4 m/s averaged over its section at mean
+  flow) carries off all but its largest stones, and those gather where rapids form: below a drop, below the mouth of a tributary whose floods
+  bring them, where the river narrows, and against the outer bank of a bend (Leopold 1969; Magirl, Webb and Griffiths 2005). There
+  they lie in patches of a dozen or two blocks on 40% of the bed, with a D50 of 1.2 m, and open water between the patches. A calm river has none.
+  The world draws channels several times deeper than the real river runs, so that they hold a block of water. A real boulder of 3 m
+  would stand out of a real rapid but be lost in the drawn one, so these stones lie on low heaps that come up nine tenths of the
+  drawn depth. A stone breaks the surface if it would in water a tenth as deep. The speed, the 40% and the size of the patches are our own choice.
+
 The banks get single stones by the same rule, as many as the bed beside them has room for.
 
 ## Limits

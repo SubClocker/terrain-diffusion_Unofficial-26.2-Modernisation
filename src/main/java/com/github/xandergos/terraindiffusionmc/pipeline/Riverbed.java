@@ -62,7 +62,9 @@ public final class Riverbed {
     /** Morphological units, stored with the grain size in a bed code. */
     public static final int RUN = 0, POOL = 1, RIFFLE = 2, STEP = 3, BAR = 4, CASCADE = 5,
     /** Bare rock standing in a rapid or at the lip of a fall ({@link Rapids}). */
-    ROCK = 6;
+    ROCK = 6,
+    /** Boulders the flow cannot carry off, piled in the fast water of a rapid ({@link Rapids#pile}). */
+    BOULDERS = 7;
 
     private Riverbed() {
     }

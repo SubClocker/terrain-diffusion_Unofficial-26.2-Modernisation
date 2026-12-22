@@ -295,6 +295,8 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
 
     /** How much of a glaciated river's gravel or boulder bed lies under boulders of the till it cut away. */
     private static final float TILL_LAG = 0.15f;
+    /** The same where boulders are piled in a rapid. */
+    private static final float RAPID_LAG = 0.4f;
     /** The same below a cliff, by rockfall zone ({@link Talus}: none, fine, medium, coarse, boulders, cliff). */
     private static final float[] FALL_LAG = {0f, 0f, 0.1f, 0.35f, 0.25f, 0.1f};
 
@@ -350,9 +352,23 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
                 return k < 0 ? 0 : (win.flow[k] >>> 8) / 256.0 * 2.0 * Math.PI;
             }
 
+            /** Whether a column lies in a boulder rapid. */
+            boolean rapid(int k) {
+                return win.wTop[k] != Integer.MIN_VALUE && Riverbed.known(win.bed[k]) && Riverbed.unit(win.bed[k]) == Riverbed.BOULDERS;
+            }
+
+            @Override
+            public float rise(int x, int z) {
+                int k = win.k(x, z);
+                if (!rapid(k)) return 0f;
+                // the real river runs about a tenth as deep there as it is drawn (Manning's equation at mean flow)
+                return 0.9f * (win.wTop[k] - win.ground[k]);
+            }
+
             @Override
             public float lag(int x, int z) {
                 int k = win.k(x, z);
+                if (rapid(k)) return RAPID_LAG;
                 float fall = win.talus == null ? 0f : FALL_LAG[Math.min(5, Talus.zone(win.talus[k]))];
                 HeightmapData d = tiles.get(x, z);
                 float[] ice = d == null || d.glacial == null ? null : d.glacial.at(x - tiles.x0, z - tiles.z0);

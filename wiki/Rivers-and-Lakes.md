@@ -235,8 +235,10 @@ no column of ground is left standing across a river where its level steps down a
   `0.0125 x Q^-0.44`, Leopold and Wolman's braiding threshold), carries at least 15 m³/s, and is not too steep
   (braiding fades out between slopes of 2% and 4%), it spreads into a braided reach: up to 2.5 times as wide and half
   as deep, with **gravel bars** elongated down the river. Bars are whole shapes, at least about 4 blocks wide and 15
-  long, only in channels more than eight blocks wide, and always leave a winding **main thread** open, so a river is
-  never strewn with single blocks standing out of its water. Braiding comes and goes in stretches.
+  long, only in channels more than eight blocks wide, and always leave a winding **main thread** open. Floods build
+  them, so they reach a fifth of the drawn depth over the water at most: their edges and low parts lie level with it and
+  only the middle of a high one stands a block above. Braiding comes and goes in stretches. Single stones stand in the
+  water only where it runs fast ([[Riverbeds]]).
 - **Bed texture.** The bed has a slight roughness of its own, but never rises out of the water: where the channel
   holds water it is at least half a block deep.
 - **Banks.** The bank at the water's edge rises from half a block to a block above the water and varies along the river.

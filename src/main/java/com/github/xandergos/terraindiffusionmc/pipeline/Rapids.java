@@ -45,7 +45,7 @@ final class Rapids {
     }
 
     private static final Map<RiverRouter.Reach, Rapids> CACHE = new WeakHashMap<>();
-    private static final Rapids NONE = new Rapids(null, 0, 0f, null, null);
+    private static final Rapids NONE = new Rapids(null, 0, 0f, null, null, null);
 
     /** The reach's own position and level along its middle (not the reach: it is the key this is kept by). */
     private final float[] al, lv;
@@ -55,16 +55,19 @@ final class Rapids {
     private final float[] to;
     /** How far (0 to 1) each row takes the shape. */
     private final float[] share;
+    /** How much (0 to 1) boulders gather in each row, by what the river does there: a drop, a mouth, a narrow place. */
+    private final float[] pile;
     /** The vertex at or before the start of every half row, to find a position's stretch at once. */
     private final short[] vertex;
 
-    private Rapids(RiverRouter.Reach r, int lanes, float ds, float[] to, float[] share) {
+    private Rapids(RiverRouter.Reach r, int lanes, float ds, float[] to, float[] share, float[] pile) {
         this.al = r == null ? null : r.along;
         this.lv = r == null ? null : r.level;
         this.lanes = lanes;
         this.ds = ds;
         this.to = to;
         this.share = share;
+        this.pile = pile;
         this.rows = lanes == 0 ? 0 : to.length / lanes;
         this.vertex = new short[2 * rows + 2];
         for (int q = 0, v = 0; r != null && q < vertex.length; q++) {
@@ -155,7 +158,58 @@ final class Rapids {
                 to[row * lanes + q] = v;
             }
         }
-        return new Rapids(r, lanes, ds, to, share);
+        return new Rapids(r, lanes, ds, to, share, piles(r, all, bm, rows, ds));
+    }
+
+    /**
+     * Where boulders gather along a wide river: over a width or so below a drop, below the mouth of a tributary, whose floods
+     * bring them, and where the river is narrower than above and below. Rapids lie at such places, and the stones of a rapid
+     * are what its floods cannot carry on (Leopold 1969; Magirl, Webb and Griffiths 2005).
+     */
+    private static float[] piles(RiverRouter.Reach r, List<RiverRouter.Reach> all, float bm, int rows, float ds) {
+        float[] al = r.along, out = new float[rows], w = new float[rows], sum = new float[rows + 1];
+        for (int row = 0, k = 0; row < rows; row++) {
+            float s = al[0] + row * ds;
+            while (k + 2 < r.n && al[k + 1] < s) k++;
+            float t = al[k + 1] > al[k] ? clamp01((s - al[k]) / (al[k + 1] - al[k])) : 0f;
+            w[row] = 2f * lerp(r.halfWidth[k], r.halfWidth[k + 1], t);
+            sum[row + 1] = sum[row] + w[row];
+        }
+        for (int row = 0; row < rows; row++) {
+            float s = al[0] + row * ds;
+            float drop = (level(al, r.level, s - w[row]) - level(al, r.level, s + 0.25f * w[row])) / bm;
+            int far = Math.max(1, (int) (5f * w[row] / ds)), a = Math.max(0, row - far), b = Math.min(rows, row + far + 1);
+            float narrow = 1f - w[row] * (b - a) / (sum[b] - sum[a]);
+            out[row] = Math.max(clamp01(1.5f * drop - 0.5f), clamp01(6f * narrow - 0.3f));
+        }
+        for (RiverRouter.Reach o : all) {
+            if (o == r || o.n < 2 || o.kind == RiverRouter.OXBOW || o.level[0] - o.level[o.n - 1] < 1f) continue;
+            float s = on(r, o.i[o.n - 1], o.j[o.n - 1]);
+            if (Float.isNaN(s)) continue;
+            int at = (int) ((s - al[0]) / ds);
+            float wide = w[Math.max(0, Math.min(rows - 1, at))], big = clamp01(12f * o.halfWidth[o.n - 1] / wide);
+            for (int row = Math.max(0, (int) (at - 0.3f * wide / ds)); row < Math.min(rows, at + 2f * wide / ds + 1); row++) {
+                float d = (row - at) * ds / wide;
+                out[row] = Math.max(out[row], big * (d < 0f ? 1f + d / 0.3f : 1f - 0.5f * d));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Whether boulders are piled in the bed at a place: in patches of a dozen blocks or two, where the river runs fast.
+     *
+     * @param u     position across it (-1 to 1)
+     * @param v     its mean speed at mean flow (m/s): from 1.4 m/s on, where it runs at 2 m/s at the surface of its thread
+     * @param outer how much (0 to 1) it runs against the outer bank of a bend here
+     */
+    boolean pile(float s, float u, float w, float bm, float v, float outer) {
+        float a = Math.max(0f, Math.min(rows - 1.001f, (s - al[0]) / ds));
+        float why = Math.max(lerp(pile[(int) a], pile[(int) a + 1], a - (int) a), 0.8f * outer);
+        float g = why * smooth((v - 1.4f) / 0.5f);
+        if (g < 0.1f || Math.abs(u) > 0.92f) return false;
+        float x = 0.5f * u * w / bm, y = s / bm;
+        return NOISE.GetNoise(x / 13f + 219.3f, y / 17f) + 0.35f * NOISE.GetNoise(x / 5f - 41.7f, y / 6f + 9.1f) > 0.75f - 0.75f * g;
     }
 
     /** The water's level (m) at distance s along the reach, u of its half width from its middle (-1 to 1). */

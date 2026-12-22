@@ -47,6 +47,8 @@ public final class BedStones {
     /** Median size (m) of the boulders in a till or below a cliff that a river cannot carry off. */
     static final float LAG_D50 = 1.2f;
     private static final int MAX_N = 24;
+    /** Slope of the heap of stones a cluster lies on in a rapid (blocks per block). */
+    private static final float HEAP_SLOPE = 1.2f;
 
     private BedStones() {
     }
@@ -112,6 +114,14 @@ public final class BedStones {
 
         /** Share of the bed there under boulders of till or rock fall ({@link #LAG_D50}) that the river cannot move. */
         float lag(int x, int z);
+
+        /**
+         * How far (blocks) the bed has to come up for the water over it to be as deep as the real river's: a channel is drawn
+         * several times deeper, so that it holds a block of water. 0 where stones lie on the bed as it is.
+         */
+        default float rise(int x, int z) {
+            return 0f;
+        }
     }
 
     /** A stone: its middle (block position), middle axis (blocks) and the direction of the current over it. */
@@ -123,8 +133,10 @@ public final class BedStones {
         public final boolean lag;
         /** Its own random number (0 to 1), for its rock. */
         public final float pick;
+        /** How far (blocks) the heap of stones it lies on rises over the bed. */
+        final float heap;
 
-        Stone(float x, float z, float b, double angle, float base, boolean lag, float pick) {
+        Stone(float x, float z, float b, double angle, float base, boolean lag, float pick, float heap) {
             this.x = x;
             this.z = z;
             this.b = b;
@@ -133,6 +145,7 @@ public final class BedStones {
             this.base = base;
             this.lag = lag;
             this.pick = pick;
+            this.heap = heap;
         }
 
         /** The middle of the stone, whole blocks. */
@@ -154,7 +167,8 @@ public final class BedStones {
             float dx = px - x, dz = pz - z;
             float v = (dx * ux + dz * uz) / (0.5f * b), u = (dz * ux - dx * uz) / (0.5f * LONG * b);
             float r2 = u * u + v * v;
-            if (r2 >= 1f) return 0f;
+            // (the heap under it falls off at about 50 degrees)
+            if (r2 >= 1f) return heap <= 0f ? 0f : -HEAP_SLOPE * (1f - 1f / (float) Math.sqrt(r2)) * (float) Math.hypot(dx, dz);
             float c = 0.5f * SHORT * b;
             return c * (1f - 2f * SUNK) + c * (float) Math.sqrt(1f - r2 * (float) Math.sqrt(r2));
         }
@@ -193,18 +207,21 @@ public final class BedStones {
             return x < x0 || z < z0 || x >= x0 + n || z >= z0 + n ? Float.NEGATIVE_INFINITY : top[(z - z0) * n + x - x0];
         }
 
-        private void lay(Stone s) {
+        /** Lays a stone of the cluster around (mx, mz). */
+        private void lay(Stone s, int mx, int mz) {
             int id = stones.size();
             stones.add(s);
-            float r = 0.5f * LONG * s.b;
+            float r = 0.5f * LONG * s.b + s.heap / HEAP_SLOPE;
             for (int z = Math.max(z0, (int) Math.floor(s.z - r)); z < Math.min(z0 + n, (int) Math.ceil(s.z + r)); z++) {
                 for (int x = Math.max(x0, (int) Math.floor(s.x - r)); x < Math.min(x0 + n, (int) Math.ceil(s.x + r)); x++) {
+                    // (a heap stays within reach of its middle)
+                    if (s.heap > 0f && (x - mx) * (x - mx) + (z - mz) * (z - mz) > REACH * REACH) continue;
                     // the mean over the column
                     float h = 0f;
                     for (int q = 0; q < 9; q++) h += s.height(x + (q % 3 + 0.5f) / 3f, z + (q / 3 + 0.5f) / 3f);
                     h /= 9f;
                     int k = (z - z0) * n + x - x0;
-                    if (h > 0.2f && s.base + h > top[k]) {
+                    if (h > 0.2f - s.heap && s.base + h > top[k]) {
                         top[k] = s.base + h;
                         of[k] = (short) id;
                     }
@@ -286,7 +303,8 @@ public final class BedStones {
             if (cx < f.x0 - REACH || cz < f.z0 - REACH || cx >= f.x0 + f.n + REACH || cz >= f.z0 + f.n + REACH) continue;
             if (wet && !land.water(cx, cz)) continue;
             double turn = flow + (hash(seed, x * 7 + k, z, 108) - 0.5) * 0.9;   // (about across the flow)
-            f.lay(new Stone(px, pz, b, turn, land.ground(cx, cz) + 1f, old[k], hash(seed, x * 7 + k, z, 109)));
+            float heap = wet ? land.rise(cx, cz) : 0f;
+            f.lay(new Stone(px, pz, b, turn, land.ground(cx, cz) + 1f + heap, old[k], hash(seed, x * 7 + k, z, 109), heap), x, z);
         }
         if (!wet || big < 1f) return;
         // finer gravel in its lee, a tail tapering over two and a half widths

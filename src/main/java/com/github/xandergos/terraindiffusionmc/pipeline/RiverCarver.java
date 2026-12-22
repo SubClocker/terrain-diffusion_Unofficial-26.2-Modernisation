@@ -645,8 +645,7 @@ final class RiverCarver {
                     }
                 } else {
                     // a bar standing out of the water: flush with it, or a block above
-                    int top = Math.max(yw, yOf(toShort(L - depth), scale));
-                    h = lowestAt(Math.min(top, yw + 1), scale);
+                    h = lowestAt(barTop(yw, L, depth, bm, scale, bed != null), scale);
                     if (v4) flow[p] = BAR;
                     // (relief version 7) a bar is the river's finer load: sand or fine gravel
                     if (bed != null && near.d50[p] > 0f) bed[p] = Riverbed.code(0.25f * near.d50[p], Riverbed.BAR);
@@ -1187,9 +1186,14 @@ final class RiverCarver {
             bed[p] = Riverbed.code(Math.min(Riverbed.D_MAX, bedOut[0] * (1f + (times - 1f) * steps.share(s))), (int) bedOut[1]);
         }
         int fall = (int) (step[1] - step[2]);
-        if (fall < 1 || near.d[p] > 0.97f * hw) return NO_ROCK;
-        int over = steps.rock(s, near.nl[p], 2f * hw, bm, fall);
-        return over < 0 ? NO_ROCK : (int) step[1] + over;
+        int over = fall < 1 || near.d[p] > 0.97f * hw ? -1 : steps.rock(s, near.nl[p], 2f * hw, bm, fall);
+        if (over >= 0) return (int) step[1] + over;
+        // boulders the flow leaves lying where it runs fastest
+        float u = near.n[p] / hw, outer = near.freeWave[p] < 0f ? 0f : clamp01(8f * near.cLag[p] * 2f * hw * u - 0.6f);
+        if (bedOut[0] >= Riverbed.GRAVEL_MIN && steps.pile(s, u, 2f * hw, bm, near.speed[p], outer)) {
+            bed[p] = Riverbed.code(Math.max(0.3f, bedOut[0]), Riverbed.BOULDERS);
+        }
+        return NO_ROCK;
     }
 
     /** {@link #bedV7}: the depth with the bed's texture and the braid bars laid on it. */
@@ -1202,10 +1206,21 @@ final class RiverCarver {
             float keep = 0.5f + 0.2f * clamp01(braid);
             bar *= 1f - RiverRouter.smoothstepPublic(clamp01((Math.abs(u) - keep) / 0.15f));
             if (bar < 0.08f - 0.04f * clamp01(braid)) bar = 0f;
-            if (bar > 0f) return -0.1f * bm - bar * 1.6f * bm;
+            // (a bar is built up to the level of the floods, a fifth or so of the drawn depth over the mean water: highest in
+            // its middle, level with the water at its edges)
+            if (bar > 0f) {
+                float up = clamp01(1.4f * bar + 0.25f * BED.GetNoise(0.7f * bx, 0.7f * bz));
+                return -Math.min(1.6f * bm, 0.2f * near.depth[p]) * up - 0.01f * bm;
+            }
             depth *= 1f + 0.25f * braid;
         }
         return depth;
+    }
+
+    /** The block a bar's ground reaches where it stands {@code -depth} (m) over the water: the water's own or the one above. */
+    private static int barTop(int yw, float L, float depth, float bm, int scale, boolean v7) {
+        if (v7) return depth < -0.5f * bm ? yw + 1 : yw;
+        return Math.min(Math.max(yw, yOf(toShort(L - depth), scale)), yw + 1);
     }
 
     /**
