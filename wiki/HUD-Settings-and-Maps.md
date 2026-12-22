@@ -252,7 +252,7 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `spawn_search.max_size` | `128` | ...and grows by 8 each try up to this size, looking for land |
 | `weather.regional` | `true` | Regional weather in Terrain Diffusion worlds. `false`: vanilla's single world-wide weather (no weather display, no shader weather, no map layers). |
 | `weather.snowpack` | `true` | Snow as deep as a snowpack model has it for the place and date. `false`: a thin layer where it snows. Also **Deep snow** on the first page of the settings; read when a world is opened. |
-| `weather.snowpack.max_layers` | `8` | The most snow layers on a block (1 to 8). |
+| `weather.snowpack.max_layers` | `8` | The most snow layers on even ground (1 to 8; with 8, a full block, hollows hold up to twice as much). |
 | `weather.stage.3` | `on` | Layered winds of the weather simulation (thermal wind, Ekman boundary layer); `off`: the middle and high cloud move 1.3 and 1.7 times as fast as the low cloud, as before. See [[Weather and Climate]]. |
 | `weather.stage.4` | `off` | **Experimental.** `on`: cloud and precipitation physics of the weather simulation and the cloud type from the air's state, instead of the earlier relaxation rules (5 and 6 need it). Its rain does not yet match the climate maps region by region, see [[Weather and Climate]]. |
 | `weather.stage.5` | `off` | **Experimental** (needs 4). Orographic rain and rain shadows from the Smith-Barstad model. |

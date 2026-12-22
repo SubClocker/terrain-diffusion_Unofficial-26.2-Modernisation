@@ -25,7 +25,7 @@ final class SnowShape {
     /** Depth (m) from which snow has settled fully; a thin cover lies as it fell. */
     private static final float SETTLED_M = 0.5f;
 
-    /** What a column is: not known, or carrying neither snow nor counting as rock (water, trunks); land; something built. */
+    /** What a column is: not known, or carrying neither snow nor counting as rock (water, trunks); land; something built or trodden. */
     static final int NONE = 0, LAND = 1, BUILT = 2;
 
     /** The top ground block of a column: its height times 4, plus what it is. */
@@ -148,7 +148,7 @@ final class SnowShape {
                 v *= 0.15f + 0.85f * t * t * (3f - 2f * t);
             }
             share[c] = (byte) Math.min(127, Math.round(64f * Math.max(KEEPS, v)));
-            most[c] = (byte) (near == 1 ? 3 : near == 2 ? 6 : 16);
+            most[c] = (byte) (near == 0 ? 1 : near == 1 ? 3 : near == 2 ? 6 : 16);
         }
     }
 

@@ -441,15 +441,15 @@ Snow deepens through a storm, settles over the following days, and melts from th
 | Trees | Branches catch part of the snow (it shows as a white layer on the leaves, falls off in a day or two of mild weather or wind, and partly evaporates). Under trees there is less snow, and it melts later. |
 | `/td-date` | Moving the date by hand gives the snow of the new date. |
 
-**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
+**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most on even ground. Snow evens the ground out: a block that stands out carries less than the flat around it, a hollow and the foot of a step carry more (up to a second block on top of a full one), and what one column loses its neighbours get. Ledges in steep rock keep a thin cover, and snow slopes down towards buildings. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
 
 - Snow never replaces anything but air and small wild plants, stones and litter. Those vanish under snow as deep as they are high and come back when it melts.
-- Crops and farmland get no snow. On and beside anything built the snow is one layer deep, against a tree trunk two.
+- Crops and farmland get no snow. On and against anything built the snow is one layer deep and rises from there, against a tree trunk it is two.
 - It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow.
 - A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
 - Grass lives on under deep snow.
 
-The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying; snow that lies still melts. `weather.snowpack.max_layers` sets a lower limit than 8. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
+The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying; snow that lies still melts. `weather.snowpack.max_layers` sets a lower limit than 8, which then holds in hollows too. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
 
 `/td-weather` gives the depth of the snow, the water in it and how fast it melts.
 

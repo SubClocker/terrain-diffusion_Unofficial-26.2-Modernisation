@@ -15,8 +15,8 @@ import java.util.stream.IntStream;
 
 /**
  * What a chunk remembers of its snow, saved with it: the {@link SnowField} its blocks were last laid by (one for each
- * quarter of its columns), how its ground lies ({@link SnowLie}) and the small plants under the snow, which come back when
- * it melts. World generation makes it, afterwards only the server thread touches it.
+ * quarter of its columns), how its ground lies ({@link SnowLie}), where people walk, and the small plants under the snow,
+ * which come back when it melts. World generation makes it, afterwards only the server thread touches it.
  */
 public final class SnowChunk {
     /** The columns are laid in this many interleaved parts, so a chunk changes a little at a time and evenly. */
@@ -26,10 +26,16 @@ public final class SnowChunk {
     final SnowField[] laid = new SnowField[PARTS];
     /** Null until worked out. */
     SnowLie lie;
+    /** Columns people walk (streets, squares, yards, roads), a bit each ({@code dx | dz << 4}); null: none that the world knows of. */
+    int[] trod;
     /** Plants under the snow by {@link #cell}. */
     final Int2ObjectOpenHashMap<BlockState> under = new Int2ObjectOpenHashMap<>();
 
     SnowChunk() {
+    }
+
+    boolean trod(int dx, int dz) {
+        return trod != null && (trod[dz >> 1] >>> (dx | (dz & 1) << 4) & 1) != 0;
     }
 
     static int part(int dx, int dz) {
@@ -47,7 +53,8 @@ public final class SnowChunk {
             INTS.optionalFieldOf("lie", new int[0]).forGetter(c -> c.lie == null ? new int[0]
                     : IntStream.range(0, c.lie.g.length).map(k -> c.lie.g[k]).toArray()),
             BlockState.CODEC.listOf().optionalFieldOf("plants", List.of()).forGetter(c -> c.kinds()),
-            INTS.optionalFieldOf("under", new int[0]).forGetter(SnowChunk::cells)
+            INTS.optionalFieldOf("under", new int[0]).forGetter(SnowChunk::cells),
+            INTS.optionalFieldOf("trod", new int[0]).forGetter(c -> c.trod == null ? new int[0] : c.trod)
     ).apply(i, SnowChunk::read));
 
     static final AttachmentType<SnowChunk> TYPE = AttachmentRegistry.create(
@@ -78,7 +85,7 @@ public final class SnowChunk {
         return b.build().toArray();
     }
 
-    private static SnowChunk read(List<int[]> laid, int[] g, List<BlockState> kinds, int[] at) {
+    private static SnowChunk read(List<int[]> laid, int[] g, List<BlockState> kinds, int[] at, int[] trod) {
         SnowChunk c = new SnowChunk();
         if (laid.size() == 1 || laid.size() == PARTS) {
             for (int k = 0; k < laid.size(); k++) c.laid[k] = SnowField.unpack(laid.get(k));
@@ -89,6 +96,7 @@ public final class SnowChunk {
             for (int k = 0; k < b.length; k++) b[k] = (byte) g[k];
             c.lie = new SnowLie(b);
         }
+        if (trod.length == 8) c.trod = trod;
         for (int k = 0; k + 1 < at.length; k += 2) {
             if (at[k + 1] >= 0 && at[k + 1] < kinds.size()) c.under.put(at[k], kinds.get(at[k + 1]));
         }

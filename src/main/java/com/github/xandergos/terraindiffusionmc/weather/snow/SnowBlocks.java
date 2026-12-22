@@ -2,6 +2,8 @@ package com.github.xandergos.terraindiffusionmc.weather.snow;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
+import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.weather.SnowWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
@@ -368,8 +370,13 @@ public final class SnowBlocks {
             c[k] = k == 4 ? chunk : level.getChunkSource().getChunkNow(cx + k % 3 - 1, cz + k / 3 - 1);
             if (c[k] == null) return null;
         }
+        SnowChunk[] s = new SnowChunk[9];
+        for (int k = 0; k < 9; k++) s[k] = c[k].getAttached(SnowChunk.TYPE);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-        return (x, z) -> SnowRules.ground(c[(x >> 4) - cx + 1 + 3 * ((z >> 4) - cz + 1)], x, z, p);
+        return (x, z) -> {
+            int k = (x >> 4) - cx + 1 + 3 * ((z >> 4) - cz + 1), v = SnowRules.ground(c[k], x, z, p);
+            return s[k] != null && s[k].trod(x & 15, z & 15) ? v & ~3 | SnowShape.BUILT : v;
+        };
     }
 
     /**
@@ -381,11 +388,17 @@ public final class SnowBlocks {
         ChunkAccess[] c = new ChunkAccess[9];
         for (int k = 0; k < 9; k++) c[k] = k == 4 ? chunk : level.getChunk(cx + k % 3 - 1, cz + k / 3 - 1);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        boolean roads = SettlementIndex.enabled();
         return (x, z) -> {
             ChunkAccess o = c[(x >> 4) - cx + 1 + 3 * ((z >> 4) - cz + 1)];
-            if (o == chunk) return SnowRules.ground(chunk, x, z, p);
-            int y = o.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x & 15, z & 15);
-            return y << 2 | (o.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x & 15, z & 15) > y ? SnowShape.NONE : SnowShape.LAND);
+            int v;
+            if (o == chunk) {
+                v = SnowRules.ground(chunk, x, z, p);
+            } else {
+                int y = o.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x & 15, z & 15);
+                v = y << 2 | (y <= o.getMinY() || o.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x & 15, z & 15) > y ? SnowShape.NONE : SnowShape.LAND);
+            }
+            return roads && SettlementVeto.vetoed(x, z, false) ? v & ~3 | SnowShape.BUILT : v;
         };
     }
 
@@ -439,8 +452,18 @@ public final class SnowBlocks {
         double mpb = WeatherService.metresPerBlock();
         float[] s = span(chunk);
         SnowField f = Snowpack.field((x0 + 8) * mpb, (z0 + 8) * mpb, s[0], s[1], true);
-        if (f == null) return;   // the climate is not known yet: the follower lays it once the chunk is loaded
         SnowChunk sc = new SnowChunk();
+        if (SettlementIndex.enabled()) {
+            for (int k = 0; k < 256; k++) {
+                if (!SettlementVeto.vetoed(x0 + (k & 15), z0 + (k >> 4), false)) continue;
+                if (sc.trod == null) sc.trod = new int[8];
+                sc.trod[k >> 5] |= 1 << (k & 31);
+            }
+        }
+        if (f == null) {   // the climate is not known yet: the follower lays it once the chunk is loaded
+            if (sc.trod != null) chunk.setAttached(SnowChunk.TYPE, sc);
+            return;
+        }
         sc.lie = SnowLie.of(madeHeights(), x0, z0, SnowWeather.south(z0 * mpb));
         if (!f.empty() && falls(level.getLevel())) {
             Column c = new Column(level, chunk, sc, SnowShape.of(grounds(level, chunk), x0, z0), null, f, true, false);
