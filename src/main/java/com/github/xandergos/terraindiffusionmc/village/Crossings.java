@@ -22,8 +22,8 @@ import java.util.List;
  * there before; drawing waits until the plan is back at its present ({@link #draw}).
  */
 final class Crossings {
-    /** How many blocks a footbridge must save; how far the way round is followed; the widest stream; the longest paths to both its ends together. */
-    static final int WORTH = 48, ROUND = 150, WIDEST = 10, PATHS = 26;
+    /** How many blocks a footbridge must save; how far the way round is followed; the widest stream; the longest paths to both its ends together; the least ground between two bridges. */
+    static final int WORTH = 48, ROUND = 150, WIDEST = 10, PATHS = 40, APART = 12;
     /** Owner of the columns of the first path; streets have small numbers, houses large ones. */
     static final int OWNER = 900;
 
@@ -154,7 +154,7 @@ final class Crossings {
             int c0 = label(s, s.from() - 1), c1 = label(s, s.to() + 1);
             if (c0 == 0 && c1 == 0 || Math.min(c0, c1) < 0 || c0 + c1 > 10 * PATHS + 80) continue;
             Footbridges f = Footbridges.fit(g.t, s, Footbridges.Kind.PLANKS, rough);
-            if (f == null || !stands(f)) continue;
+            if (f == null || !stands(f) || beside(s)) continue;
             int e0 = end(f, 0), e1 = end(f, 1);
             if (e0 < 0 || e1 < 0) continue;
             double cost = (far[e0] + far[e1]) / 10.0 - 2;
@@ -203,6 +203,16 @@ final class Crossings {
             if (best < 0 || far[i] < far[best]) best = i;
         }
         return best;
+    }
+
+    /** Whether another bridge stands so near that two of them would look like a mistake. */
+    private boolean beside(Footbridges.Site s) {
+        for (int a = s.from() - APART; a <= s.to() + APART; a++)
+            for (int b = s.cross() - APART; b <= s.cross() + s.clear() + APART; b++) {
+                int x = s.alongX() ? a : b, z = s.alongX() ? b : a;
+                if (g.t.in(x, z) && g.l.kind[g.t.i(x, z)] == Layout.BRIDGE) return true;
+            }
+        return false;
     }
 
     /** Whether all the ground it needs is free. */
@@ -384,7 +394,7 @@ final class Crossings {
         });
     }
 
-    /** The columns of a path from an end of the bridge to a street, its middle line, and the level at each of its points in half blocks. */
+    /** A path from an end of the bridge to a street: its middle line, the level at each of its points in half blocks, and how wide it is on its narrower side. */
     private record Line(double[] x, double[] z, int[] lv, double half) {
     }
 
@@ -440,7 +450,7 @@ final class Crossings {
             if (q > 0) want = Math.max(lv[q - 1] - 1, Math.min(lv[q - 1] + 1, want));
             lv[q] = Math.max(lo[q], Math.min(hi[q], want));
         }
-        return new Line(x, z, lv, f.at.clear() == 2 ? 1.05 : 0.8);
+        return new Line(x, z, lv, f.at.clear() == 2 ? 1.3 : 0.8);
     }
 
     /** The higher ground of the rows at an end. */
@@ -455,7 +465,8 @@ final class Crossings {
         Terrain t = g.t;
         Layout l = g.l;
         int own = OWNER + Math.min(99, built.size());
-        Paving.Style st = g.streetStyle(2, p.half);
+        // never set in stone: feet have worn it, and in a paved place somebody spread gravel
+        Paving.Style st = g.streetStyle(2, 1.3).with(g.paved ? Paving.Kind.GRAVEL : Paving.Kind.TRAIL);
         double x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
         for (int q = 0; q < p.x.length; q++) {
             x0 = Math.min(x0, p.x[q]);
@@ -466,8 +477,8 @@ final class Crossings {
         for (int z = (int) Math.floor(z0 - 2); z <= z1 + 2; z++)
             for (int x = (int) Math.floor(x0 - 2); x <= x1 + 2; x++) {
                 if (!t.in(x, z) || !open(t.i(x, z))) continue;
-                double best = 1e9, run = 0, arc = 0;
-                int at = 0;
+                double best = 1e9, run = 0, arc = 0, off = 0;
+                int at = 0, last = p.x.length - 1;
                 for (int q = 0; q < p.x.length; q++) {
                     double d = Math.hypot(p.x[q] - x - 0.5, p.z[q] - z - 0.5);
                     if (q > 0) {
@@ -478,12 +489,14 @@ final class Crossings {
                     best = d;
                     at = q;
                     arc = run;
+                    int a = Math.max(0, q - 1), b = Math.min(last, q + 1);
+                    off = (p.x[b] - p.x[a]) * (z + 0.5 - p.z[q]) - (p.z[b] - p.z[a]) * (x + 0.5 - p.x[q]) < 0 ? -d : d;
                 }
                 int i = t.i(x, z);
-                if (best > p.half || Math.abs(2 * t.g[i] - p.lv[at]) > 5) continue;
+                if (best > (off < 0 ? p.half : 1.3) || Math.abs(2 * t.g[i] - p.lv[at]) > 5) continue;
                 if (l.kind[i] == Layout.YARD) g.giveUp(i);
                 l.claim(x, z, Layout.STREET, p.lv[at], own);
-                Paving.lay(l, x, z, st, arc, best, 0.2, 0);
+                Paving.lay(l, x, z, st, arc, off, 0.2, 0);
             }
     }
 
