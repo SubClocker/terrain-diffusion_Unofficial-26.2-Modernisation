@@ -21,6 +21,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * sub-humid country, leached in the wet tropics, thin in the cold and the desert) and by an altitude penalty (none
  * below 1800 m, zero by 3500 m). Water access, flatness and the biome of the actual site are judged later from the
  * terrain itself ({@link SettlementPlanner}).
+ *
+ * <p>That is a rule for grain. Where the summer is too cool for it people live from grass ({@link #herding}) and from
+ * the sea ({@link #openWaterMonths}, {@link #fishingDensity}, {@link HarbourSites}). Both only fill in where grain
+ * fails ({@link #warmth}), so farming country is the same with and without them.
  */
 public final class SiteClimate {
     /** Coarse-cell climate supplier, replaceable for tools: {@code [elev m, T degC, BIO4 x100, P mm, BIO15 %]} of one cell. */
@@ -83,20 +87,86 @@ public final class SiteClimate {
         return new float[]{elev, t, amp, p, Seasons.humidityIndex(p, t)};
     }
 
+    /** How far grain ripens, 0..1: a warmest month of 10-16 degC and up and a growing season of a quarter to half the year. */
+    static float warmth(float t, float amp) {
+        float season;
+        if (amp < 0.5f) season = t > 5f ? 1f : 0f;
+        else season = (float) (Math.acos(Math.max(-1f, Math.min(1f, (5f - t) / amp))) / Math.PI);
+        return smooth(t + amp, 10f, 16f) * smooth(season, 0.25f, 0.55f);
+    }
+
     /** Suitability 0..1 of a climate from {@link #at} (0 at sea, on ice, in desert interiors and high mountains). */
     public static float suitability(float[] c) {
         if (c == null) return 0f;
         float elev = c[0], t = c[1], amp = c[2], hi = c[4];
         if (elev < -30f) return 0f;
-        float warm = t + amp;
-        float season;
-        if (amp < 0.5f) season = t > 5f ? 1f : 0f;
-        else season = (float) (Math.acos(Math.max(-1f, Math.min(1f, (5f - t) / amp))) / Math.PI);
-        float warmth = smooth(warm, 10f, 16f) * smooth(season, 0.25f, 0.55f) * (1f - 0.45f * smooth(t, 26f, 32f));
+        float warmth = warmth(t, amp) * (1f - 0.45f * smooth(t, 26f, 32f));
         float water = smooth(hi, 0.15f, 0.55f) * (1f - 0.35f * smooth(hi, 2.5f, 5f));
         float soil = FarmModel.soilBaseFromClimate(t, hi);
         float alt = 1f - smooth(elev, 1800f, 3500f);
         return (float) Math.sqrt(warmth * water) * (0.3f + 0.7f * soil) * alt;
+    }
+
+    // ------------------------------------------------------------------ grass and sea
+
+    /** Metres of air a degree takes (K per m) between the ground of the conditioning field and the shore. */
+    private static final float LAPSE = 0.0065f;
+
+    /**
+     * Mean temperature (degC) at the ground of the conditioning field, from {@link #at}. The field's temperature is
+     * already that of its ground; {@code at} takes the height off once more, which farming has always been judged by.
+     */
+    static float groundMean(float[] c) {
+        return c[1] + LAPSE * Math.max(0f, c[0]);
+    }
+
+    /** Mean temperature (degC) at sea level, from {@link #at}. */
+    static float shoreMean(float[] c) {
+        return c[1] + 2f * LAPSE * Math.max(0f, c[0]);
+    }
+
+    /** Degree-days above 5 degC in a year whose daily mean follows a sine of half-range {@code amp} about {@code t}. */
+    static float growingDegreeDays(float t, float amp) {
+        double need = 5.0 - t;
+        if (amp < 0.1f) return (float) (365 * Math.max(0, -need));
+        double th = Math.acos(Math.max(-1, Math.min(1, need / amp)));
+        return (float) (365 / Math.PI * (amp * Math.sin(th) - need * th));
+    }
+
+    /**
+     * How well a climate from {@link #at} keeps stock through the year on grass and hay, 0..{@value #HERDING_BEST},
+     * where grain does not ripen. Icelandic hay loses about 1 t/ha for each degree the year is colder and gives about
+     * 4 t/ha at a mean of 4-5 degC, so there is none left near 0-1 degC: 200 degree-days above 5 degC in a year like
+     * Iceland's. Reykjavik has 750, the Faroes 860, inner south Greenland (sheep farms, and the Norse before them) 530,
+     * Vardo 420, Nuuk 120.
+     */
+    static float herding(float[] c) {
+        if (c == null || c[0] < -30f) return 0f;
+        float t = groundMean(c), amp = c[2];
+        return HERDING_BEST * smooth(growingDegreeDays(t, amp), 200f, 900f) * smooth(c[4], 0.3f, 0.7f)
+                * (1f - warmth(t, amp)) * (1f - smooth(c[0], 4000f, 5200f));   // (the highest hamlets on Earth: 5,100 m)
+    }
+
+    /** The best {@link #herding}: hamlets twice as far apart as villages in the best farmland. */
+    static final float HERDING_BEST = 0.4f;
+
+    /** Months of the year with air above the freezing point of sea water (-1.8 degC): about how long a bay is open. */
+    static float openWaterMonths(float t0, float amp) {
+        if (amp < 0.1f) return t0 > -1.8f ? 12f : 0f;
+        return (float) (12 / Math.PI * Math.acos(Math.max(-1f, Math.min(1f, (-1.8f - t0) / amp))));
+    }
+
+    /**
+     * Fishing and hunting settlements per km of a cold coast (as the crow flies), from {@link #at}, where grain does
+     * not ripen. One in 12-13 km with 8 months of open water, 25 km with 5.5, 45 km with 4.6, 90 km with 3.9, nearly
+     * none below 3 months; and none where the warmest month stays below 3 degC. The coasts this follows (Finnmark,
+     * west Greenland, Upernavik, Qaanaaq) are in wiki/Settlements.md.
+     */
+    static float fishingDensity(float[] c) {
+        if (c == null) return 0f;
+        float t0 = shoreMean(c), amp = c[2];
+        float open = smooth(openWaterMonths(t0, amp), 2.8f, 9f);
+        return (float) Math.pow(open, 0.8) / 12f * smooth(t0 + amp, 3f, 7f) * (1f - warmth(t0, amp));
     }
 
     /**
@@ -123,6 +193,17 @@ public final class SiteClimate {
         float[] c = at(x, z, cellBlocks);
         float s = suitability(c);
         return s <= 0f ? 0f : s * flatness(relief(x, z, cellBlocks));
+    }
+
+    /** Relief factor for grazing: slopes that no plough can use still feed sheep. */
+    static float pasture(float relief) {
+        return 1f - 0.6f * smooth(relief, 8f, 60f);
+    }
+
+    /** {@link #herding} of a place times its relief factor. */
+    static float herdingAt(double x, double z, int cellBlocks) {
+        float h = herding(at(x, z, cellBlocks));
+        return h <= 0f ? 0f : h * pasture(relief(x, z, cellBlocks));
     }
 
     /** Suitability class for statistics: 0 none (<0.05), 1 poor, 2 fair, 3 good, 4 excellent. */
