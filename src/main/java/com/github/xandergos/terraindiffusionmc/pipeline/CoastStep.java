@@ -34,6 +34,9 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
  * {@link #BLOCK_SDF_MAX} blocks of the shore. Height clean-up reads neighbours from the tile's one-block
  * ring, which holds the same values in both tiles.
  *
+ * <p>Only water that is joined to the sea has a shore: ground below sea level that is shut off from it
+ * ({@link #dips}) is left as it is, with the biome it has.
+ *
  * <p>Rivers: columns with river or lake water are never touched, and the profile fades out within a few
  * blocks of them, so banks never sink below the water beside them. River channels are not moved.
  */
@@ -181,17 +184,99 @@ public final class CoastStep {
     public static Result apply(float[] elev, short[] water, float[][] up, int upR0, int upC0,
                                float[] nat, int nH, int nW, int ni0, int nj0,
                                float[] climate, int H, int W, int i1, int j1, int scale) {
-        return apply(elev, water, up, upR0, upC0, nat, nH, nW, ni0, nj0, climate, H, W, i1, j1, scale, null);
+        return apply(elev, water, up, upR0, upC0, nat, nH, nW, ni0, nj0, climate, H, W, i1, j1, scale, null, null);
+    }
+
+    /** Longest patch of ground below sea level, in native pixels, that is a dip in the land when no water joins it to the sea. */
+    static final int DIP_PX = 32;
+
+    /**
+     * Marks the dips of the native window {@code nat} (first pixel at row {@code i0}, column {@code j0}): patches of
+     * ground below sea level, at most {@link #DIP_PX} long, that are shut off from the sea. They have no beach. Null
+     * when there are none. The same from every window: a short piece at the edge is looked at in a wider one.
+     */
+    static boolean[] dips(WorldPipeline p, float[] nat, int i0, int j0, int h, int w) {
+        boolean[] out = new boolean[h * w];
+        int found = patches(nat, h, w, out);
+        if ((found & 2) != 0) {
+            int m = DIP_PX, hh = h + 2 * m, ww = w + 2 * m;
+            boolean[] wide = new boolean[hh * ww];
+            found = patches(p.get(i0 - m, j0 - m, i0 + h + m, j0 + w + m, false)[0], hh, ww, wide) & 1;
+            for (int r = 0; r < h; r++) System.arraycopy(wide, (r + m) * ww + m, out, r * w, w);
+        }
+        return (found & 1) != 0 ? out : null;
+    }
+
+    /** Marks the short patches below sea level that lie whole in {@code z}; 1 if there are any, plus 2 if the edge cuts a short piece. */
+    static int patches(float[] z, int h, int w, boolean[] dip) {
+        boolean[] seen = new boolean[h * w];
+        int[] q = new int[h * w];
+        int found = 0;
+        for (int s = 0; s < h * w; s++) {
+            if (seen[s] || z[s] >= 0f) continue;
+            int head = 0, tail = 0, r0 = h, r1 = 0, c0 = w, c1 = 0;
+            q[tail++] = s;
+            seen[s] = true;
+            while (head < tail) {
+                int x = q[head++], r = x / w, c = x - r * w;
+                r0 = Math.min(r0, r);
+                r1 = Math.max(r1, r);
+                c0 = Math.min(c0, c);
+                c1 = Math.max(c1, c);
+                for (int a = Math.max(0, r - 1); a <= Math.min(h - 1, r + 1); a++)
+                    for (int b = Math.max(0, c - 1); b <= Math.min(w - 1, c + 1); b++) {
+                        int y = a * w + b;
+                        if (!seen[y] && z[y] < 0f) {
+                            seen[y] = true;
+                            q[tail++] = y;
+                        }
+                    }
+            }
+            if (Math.max(r1 - r0, c1 - c0) >= DIP_PX) continue;
+            if (r0 == 0 || c0 == 0 || r1 == h - 1 || c1 == w - 1) {
+                found |= 2;
+                continue;
+            }
+            found |= 1;
+            for (int k = 0; k < tail; k++) dip[q[k]] = true;
+        }
+        return found;
+    }
+
+    /** The upsampled ground with the dips level with the sea, so that it has no shore there. */
+    private static float[][] withoutDips(float[][] up, int row0, int col0, float[] nat, int nH, int nW, boolean[] dips, int scale) {
+        float[][] out = new float[up.length][];
+        for (int r = 0; r < up.length; r++) {
+            out[r] = up[r];
+            int i = Math.floorDiv(row0 + r, scale);
+            if (i < 1 || i >= nH - 1) continue;
+            for (int c = 0; c < up[r].length; c++) {
+                int j = Math.floorDiv(col0 + c, scale), p = i * nW + j;
+                if (up[r][c] >= 0f || j < 1 || j >= nW - 1) continue;
+                boolean dip = dips[p], sea = !dip && nat[p] < 0f;
+                if (!dip && !sea)
+                    for (int a = p - nW; a <= p + nW; a += nW)
+                        for (int b = a - 1; b <= a + 1; b++) {
+                            dip |= dips[b];
+                            sea |= nat[b] < 0f && !dips[b];
+                        }
+                if (!dip || sea) continue;
+                if (out[r] == up[r]) out[r] = up[r].clone();
+                out[r][c] = 0f;
+            }
+        }
+        return out;
     }
 
     /**
      * As above; {@code lagoon} (null for none) marks the native pixels of the window that are lagoon water behind a
      * barrier island ({@link BarrierIslands}): their shores are fetch-limited, so they get little wave exposure
-     * (narrow beaches, no foredune facing the lagoon).
+     * (narrow beaches, no foredune facing the lagoon). {@code dips} (null for none) marks the ground below sea level
+     * that is not joined to the sea ({@link #dips}): it has no shore.
      */
     public static Result apply(float[] elev, short[] water, float[][] up, int upR0, int upC0,
                                float[] nat, int nH, int nW, int ni0, int nj0,
-                               float[] climate, int H, int W, int i1, int j1, int scale, byte[] lagoon) {
+                               float[] climate, int H, int W, int i1, int j1, int scale, byte[] lagoon, boolean[] dips) {
         long t0 = System.nanoTime();
         if (scale < 2) return null;
         float blockM = 30f / scale;
@@ -204,7 +289,7 @@ public final class CoastStep {
         boolean anySea = false, anyLand = false;
         for (int i = ri0; i < ri1; i++) {
             for (int j = rj0; j < rj1; j++) {
-                if (nat[i * nW + j] < 0f) anySea = true; else anyLand = true;
+                if (nat[i * nW + j] < 0f && (dips == null || !dips[i * nW + j])) anySea = true; else anyLand = true;
             }
         }
         if (!anySea || !anyLand) {
@@ -212,7 +297,8 @@ public final class CoastStep {
             return null;
         }
         boolean[] sea = new boolean[nH * nW];
-        for (int p = 0; p < nH * nW; p++) sea[p] = nat[p] < 0f;
+        for (int p = 0; p < nH * nW; p++) sea[p] = nat[p] < 0f && (dips == null || !dips[p]);
+        if (dips != null) up = withoutDips(up, i1 - 1 - upR0 - ni0 * scale, j1 - 1 - upC0 - nj0 * scale, nat, nH, nW, dips, scale);
 
         // ---- shore pixels: sea pixels with a land neighbour, within reach + smoothing of the tile ----
         int qi0 = Math.max(1, ti0 - REACH_PX - SMOOTH_R - 3), qj0 = Math.max(1, tj0 - REACH_PX - SMOOTH_R - 3);
@@ -527,7 +613,7 @@ public final class CoastStep {
                 if (wet) { zw[zi] = 0; continue; }
                 if (fin[idx] < 0f) {
                     float x = xs[idx];
-                    if (!Float.isNaN(x) && x > -OFFSHORE_M && kks[idx] >= 0.35f) {
+                    if (!Float.isNaN(x) && x > -OFFSHORE_M && kks[idx] >= 0.35f && !dip(dips, nW, nH, i1 - 1 + r, j1 - 1 + c, scale, ni0, nj0)) {
                         zw[zi] = (short) ((word & ~31 & ~(127 << DIST_SHIFT)) | NEARSHORE);
                         sea0++;
                     } else zw[zi] = 0;
@@ -537,6 +623,12 @@ public final class CoastStep {
         System.arraycopy(fin, 0, elev, 0, elev.length);
         TIMES[1] += System.nanoTime() - t0;
         return new Result(zw, H, W);
+    }
+
+    private static boolean dip(boolean[] dips, int nW, int nH, int bz, int bx, int scale, int ni0, int nj0) {
+        if (dips == null) return false;
+        int i = Math.floorDiv(bz, scale) - ni0, j = Math.floorDiv(bx, scale) - nj0;
+        return i >= 0 && j >= 0 && i < nH && j < nW && dips[i * nW + j];
     }
 
     /** Sand beach and foredune, composed with the ground g (m) at shore distance x (m). */
