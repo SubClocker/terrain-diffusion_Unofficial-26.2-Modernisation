@@ -311,6 +311,15 @@ void td_upscale_clouds(
     // move past (after a frame of seconds, or a leap of the weather: all of it)
     float velocity_factor = smoothstep(0.15, 2.0, parallax);
 
+    // As the clouds move past, a sample that contradicts the old picture replaces it: an edge that has come or gone, or
+    // another cloud than the one there before (a tip in front of a far veil left its white with the veil, and was drawn out)
+    float contradiction = 0.0;
+    if (fresh && !disocclusion && (sky || over_terrain)) {
+        float before = history_data.x > 0.0 ? min(history_data.x, td_no_cloud) : td_no_cloud;
+        contradiction = max(smoothstep(0.1, 0.5, parallax) * smoothstep(0.15, 0.5, abs(own.a - history.a)),
+            smoothstep(0.1, 0.4, parallax * reach * abs(1.0 / before - 1.0 / cloud_dist)));
+    }
+
     // At some speeds parts of a moving cloud are never at the pixel that is drawn (at one pixel a frame a quarter of them):
     // the pixels right beside a drawn one take a share of it too
     if (!fresh && !disocclusion && (sky || over_terrain) && beside_d2 < 2.5) {
@@ -334,9 +343,7 @@ void td_upscale_clouds(
             history = clamp(history, lo - margin, hi + margin);
         }
         float history_weight = disocclusion ? 0.0 : (fresh ? 0.75 : 1.0);
-        if (over_terrain && fresh) {
-            history_weight *= 1.0 - smoothstep(0.1, 0.5, parallax) * smoothstep(0.15, 0.5, abs(own.a - history.a));
-        }
+        history_weight *= 1.0 - contradiction;
         clouds_history = max0(mix(current, history, history_weight));
         // (Photon lays the clouds over terrain farther away than this: always, for what lies
         // in front of the terrain is all this pixel holds)
@@ -367,8 +374,7 @@ void td_upscale_clouds(
     float pixel_age = disocclusion ? 0.0 : max0(history_data.y);
     float history_weight = 1.0 - rcp(max(pixel_age - float(checkerboard_area), 1.0));
 
-    // as the clouds move past, a sample that contradicts the old picture (an edge that has come or gone) replaces it
-    history_weight *= 1.0 - smoothstep(0.1, 0.5, parallax) * smoothstep(0.15, 0.5, abs(own.a - history.a));
+    history_weight *= 1.0 - contradiction;
 
 #ifndef TAAU
     // (Photon lets go of a history that falls between pixels, which clouds drifting past always do: only

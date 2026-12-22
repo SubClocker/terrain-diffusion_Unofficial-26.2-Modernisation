@@ -1023,6 +1023,7 @@ public final class TreeGrowth {
             if (bush || form.flag("full") > 0) waist();
             close(0, false);
             close(1, false);
+            if (mono()) shoots();
             if (!needles) outline();
             tufts();
         }
@@ -1108,6 +1109,23 @@ public final class TreeGrowth {
             if (role[i] != LIMB || kids[i] > 0) continue;
             leaf(nx[i], ny[i], nz[i]);
             for (int q = i; q >= 0 && dead[q]; q = parent[q]) dead[q] = false;
+        }
+    }
+
+    /** Leaves on limbs that run bare for some way outside the crown: short shoots on every third block of them. */
+    private void shoots() {
+        for (int i = 0; i < n; i++) {
+            if (dead[i] || role[i] != LIMB) continue;
+            float ax = nx[i] - stemX(ny[i]), az = nz[i] - stemZ(ny[i]), a = (float) Math.sqrt(ax * ax + az * az);
+            if (a < 1.4f) continue;
+            boolean bare = true;
+            for (int d = 0; d < 27 && bare; d++) {
+                int x = nx[i] + d % 3 - 1, y = ny[i] + d / 3 % 3 - 1, z = nz[i] + d / 9 - 1;
+                bare = !inside(x, y, z) || leaf[cell(x, y, z)] == 0;
+            }
+            if (!bare) continue;
+            boolean alongX = Math.abs(ax) > Math.abs(az) == rnd(nx[i], nz[i] + 64 * ny[i], 404) < 0.75f;
+            leaf(nx[i] + (alongX ? ax > 0 ? 1 : -1 : 0), ny[i], nz[i] + (alongX ? 0 : az > 0 ? 1 : -1));
         }
     }
 
@@ -1533,6 +1551,7 @@ public final class TreeGrowth {
     /**
      * Twigs that hang from a cluster: strands one block wide with room between them (only where a column's number is higher
      * than its neighbours'), of very different length, and none into the lowest part of the crown's height over the ground.
+     * Long ones are broader above, so that no more than their last two blocks hang alone.
      */
     private void veil(int i, float hang, int b) {
         for (int c = 0; c < 5; c++) {
@@ -1542,9 +1561,13 @@ public final class TreeGrowth {
             // the outer shoots hang, the foot of the crown at the stem is clear
             if (ax * ax + az * az < 2.6f || u < 0.25f || u < rnd(x + 1, z, 402) || u < rnd(x - 1, z, 402) || u < rnd(x, z + 1, 402) || u < rnd(x, z - 1, 402)) continue;
             float v = rnd(x, z, 403);
-            int len = Math.round(hang * (0.3f + 2.1f * v * v)), y = ny[i] - b;
+            int len = Math.round(hang * (0.3f + 1.8f * v * v)), y = ny[i] - b;
+            boolean alongX = Math.abs(ax) < Math.abs(az);
             int stop = site.ground(x, z) + Math.max(2, Math.round(0.14f * height));
-            for (int d = 0; d < len && y - d >= stop; d++) leaf(x, y - d, z);
+            for (int d = 0; d < len && y - d >= stop; d++) {
+                leaf(x, y - d, z);
+                if (d < len - 2 && y - d >= stop + 2) leaf(x + (alongX ? v * 97 % 1 < 0.5f ? 1 : -1 : 0), y - d, z + (alongX ? 0 : v * 97 % 1 < 0.5f ? 1 : -1));
+            }
         }
     }
 
