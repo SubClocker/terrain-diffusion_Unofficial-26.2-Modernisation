@@ -1082,7 +1082,8 @@ public final class BiomeClassifier {
         if (Float.isNaN(x.seaDist) ? !(x.sea > 0.002f) : x.seaDist >= Shore.FAR) return null;
         // without a shore distance (no topographic indices): from the sea's share of the landform window
         float d = Float.isNaN(x.seaDist) ? 960f * (1f - Math.min(1f, 2f * x.sea)) : x.seaDist;
-        if (x.slope > 0.4f && x.elev < 160f && d < 60f + x.elev) return SEA_CLIFFS;
+        // waves undercut a steep shore and keep it bare; in fjords and sounds forest stands on all but the sheerest walls
+        if (x.slope > 1.1f - 0.45f * r(x.exposure, 0.15f, 0.6f) && x.elev < 160f && d < 60f + x.elev) return SEA_CLIFFS;
         // tidal flats: mud settles and plants hold it where the waves are small and the spring tides still come
         if (x.exposure < Shore.SHELTERED + 0.05f * x.detail && x.elev < x.highWater && x.slope < 0.02f) {
             if (x.tMin > 13f && x.t >= 20f && x.p > 700f) return MANGROVE_FOREST;

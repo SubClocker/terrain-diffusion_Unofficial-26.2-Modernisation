@@ -2,9 +2,9 @@
 
 How Terrain Diffusion decides which of its **162 biomes** a place gets. The full list, with what grows in each biome, is in the [[Biome Catalogue]].
 
-Terrain Diffusion worlds use **none of Minecraft's vanilla overworld biomes**. Vanilla picks biomes from abstract noise. This mod picks them from the climate and landform that the terrain model generates. The rules work like a real climate classification (Köppen-style aridity, tree lines, wetlands in hollows), then add regional geology and floristic realms.
+Terrain Diffusion worlds use **none of Minecraft's vanilla overworld biomes**. Vanilla picks biomes from abstract noise. This mod picks them from the climate and landform that the terrain model generates. The rules work like a real climate classification (Köppen-style aridity, tree lines, wetlands where the water table reaches the surface), then add regional geology and floristic realms. They have been run on the real Earth's climate and ground and checked against maps of its vegetation (see [section 8](#8-checked-against-the-real-earth)).
 
-All rules live in `pipeline/BiomeClassifier.java` (with `pipeline/LandformMetrics.java`). The biomes themselves are generated from `tools/worldgen/biomes.py` and `tools/worldgen/variants.py`.
+All rules live in `pipeline/BiomeClassifier.java`, with `pipeline/LandformMetrics.java` (landforms), `pipeline/GroundWater.java` (water table) and `pipeline/Shore.java` (coast). The biomes themselves are generated from `tools/worldgen/biomes.py` and `tools/worldgen/variants.py`.
 
 ---
 
@@ -33,7 +33,7 @@ The classifier works out a few more values from these. This page uses the follow
 | **A** | aridity ratio | P ÷ (20·T + 140), the Köppen dry-climate threshold (T below 0 counts as 0) |
 | **CV** | rain seasonality (%) | model value, roughened by a little noise |
 
-**Seasonality correction.** In every hot climate the model's temperature seasonality sits near 6 °C, wet or dry. Real values run from about 0.5 °C in the wet tropics to 5-7 °C in hot deserts. The classifier removes this warm-climate bias: 0.25 °C for every degree of T above 2 °C, at most 4.5 °C. Only 30 % of that is removed where A < 0.5, and 70 % where A < 1. Without this correction, tropical, oceanic and Mediterranean climates would not be recognised.
+**Seasonality correction (endless worlds only).** In every hot climate the model's temperature seasonality sits near 6 °C, wet or dry. Real values run from about 0.5 °C in the wet tropics to 5-7 °C in hot deserts. The classifier removes this warm-climate bias: 0.25 °C for every degree of T above 2 °C, at most 4.5 °C. Only 30 % of that is removed where A < 0.5, and 70 % where A < 1. Without this correction, tropical, oceanic and Mediterranean climates would not be recognised. Planet worlds take their seasonality from latitude and distance to the sea, which has no such bias, so nothing is removed there.
 
 **What the aridity ratio means in rain.** The same rainfall is wetter in a cold climate than in a hot one:
 
@@ -51,9 +51,9 @@ The classifier works out a few more values from these. This page uses the follow
 | Test | Condition |
 |---|---|
 | **Tropical** | T ≥ 19 °C and Tc ≥ 14 °C |
-| **Mediterranean** (dry summers) | T 11-21 °C, Tc > 1 °C, σ 2.5-7 °C, CV ≥ 65 %, P between 250 and 1100 mm |
+| **Mediterranean** (dry summers) | T 11-21 °C, Tc > 1 °C, σ 2-7.5 °C, P between 250 and 1100 mm; CV ≥ 55 % in endless worlds; on planets CV ≥ 45 % between 28° and 47° latitude, where the westerlies bring the rain in winter |
 | **Montane** | elevation above 1400 m, or above 800 m with local relief over 160 m |
-| **Coastal air** | any sea within about 1 km |
+| **Coastal air** | sea spray and fog reach the place: within about 250 m of a quiet shore and 950 m of an open one, along a line that wanders with the noise |
 | **Continental** | σ > 7 °C (hot summers, cold winters) |
 | **Eucalypt country** | Australasian realm, T ≥ 11 °C, Tc > 1 °C, not tropical |
 
@@ -69,7 +69,13 @@ The classifier works out a few more values from these. This page uses the follow
 | **Relief** | standard deviation of elevation within about 960 m |
 | **Sea fraction** | share of sea within about 960 m |
 
-The classifier also gets the **rivers** (how close a point lies to a river channel) and the **closed basins** (how far a point lies inside a basin with no outlet, and the height of its floor).
+The classifier also gets:
+
+- the **rivers**: how close a point lies to a river or lake, and the water level there
+- the **closed basins**: how far a point lies inside a basin with no outlet, and the height of its floor
+- the **topographic wetness index** ln(a / tan β) of [[Hillslope Soils and Wetness]]: how much water the slopes above send through the point
+- the share of **glacial till**: ground the ice sheets of the last ice age covered
+- the **shore**: the distance to the sea, and how open the nearest shore is to the waves (0 to 1). Rays run up to 960 m over the water in 16 directions, weighted by the mod's wave climate, as for the beach profiles.
 
 ### Geology and realms
 
@@ -91,10 +97,10 @@ Each point goes through these steps in order. The first one that applies decides
 |---|---|---|
 | 1. Sea | elevation below sea level | the seas, coral reef, pack ice, ice shelf |
 | 2. Perennial ice | Tw below −0.5 °C | Ice Sheet, Alpine Glacier, Nunataks |
-| 3. Coast | coastal air, low or steep ground at the shore | beaches, sea cliffs, salt marsh, mangrove forest |
+| 3. Coast | cliffs, tidal flats, beaches and dunes at the shore | beaches, dunes, sea cliffs, salt marsh, mangrove forest |
 | 4. Azonal landforms | volcanic, arid, rock and wetland landforms | the 10 azonal biomes and the wetlands |
 | 5. Tree line | Tw below 10 °C | tundras, alpine biomes, polar desert, puna |
-| 6. Timberline belt | Tw 10-12.5 °C | forest-tundra, subalpine belt, cold steppe |
+| 6. Timberline belt | Tw 10-12.5 °C; in the lowlands also T < 3 °C | forest-tundra, subalpine belt, cold steppe |
 | 7. Open taiga | cool continental summers | Lichen Woodland |
 | 8. Zonal climate | aridity band, then temperature | everything else |
 | 9. Regional variant | variant noise + site bias (see [section 3](#3-regional-variants)) | replaces the biome with its variant |
@@ -121,17 +127,21 @@ Where even the warmest month stays below −0.5 °C:
 
 ### Step 3: coast
 
-Only where there is sea within about 1 km. The beach band is the lowest few metres above the sea: 0.7 × the map pixel size, between 4 and 24 m.
+The coast biomes are as wide as the coast that makes them. Behind them the forest, grassland or desert of the climate comes down to the shore. The distance *d* to the sea and the exposure *E* of the shore (0 in a closed bay, about 0.5 on a straight coast, 1 on a headland facing the main waves) decide. The widths are those of the mod's beach profiles.
 
 | Biome | Rule |
 |---|---|
-| Sea Cliffs | slope over 0.4, below 160 m, more than 3 % sea nearby |
-| Mangrove Forest | flat (slope < 0.05), up to 1.6 × the beach height, sheltered (noise), Tc > 13 °C, T ≥ 20 °C, P > 700 mm |
-| Salt Marsh | the same low flats, sheltered, slope < 0.025, T 3-21 °C, A > 0.7 |
-| Shingle Beach | beach band, slope < 0.12, and T below 8 °C, or a granite province, or a rugged coast (relief over 80 m, noise) |
-| Sandy Beach | the remaining beach band |
+| Sea Cliffs | slope over 0.65 on an open shore (E ≥ 0.6), over 1.1 on a sheltered one (E ≤ 0.15), below 160 m, within 60 m plus the cliff's height of the sea |
+| Mangrove Forest | **tidal flat** (see below), Tc > 13 °C, T ≥ 20 °C, P > 700 mm |
+| Salt Marsh | tidal flat, T 1-21 °C, A > 0.5; Tidal Mudflats on its lowest ground, wet at every tide |
+| Shingle Beach | within the beach width, up to one block above the sea (at least 4 m), slope < 0.12, and T below about 6.5 °C, or a granite province, or a rugged coast (noise) |
+| Sandy Beach | the rest of the beach |
+| Coastal Dune Field | the belt behind an open sandy beach, below 12 m, relief under 25 m |
 
-Frozen coasts (T below −6 °C) get no beach and take the land biome behind them.
+- **Tidal flat**: a sheltered shore (E < 0.22), slope < 0.02, and ground the **spring high water** reaches. That water stands 1.4 times the amplitude of the mean tide above the sea. The amplitude is the regional field of [[Barrier Islands]], 0.2-1.4 m, so spring tides rise 0.3-2 m. The water comes over land from the sea, only across ground lower than itself, loses 0.25 m per km to friction, and is followed for 2.5 km. Low ground behind a higher rim stays dry land or fresh wetland.
+- **Beach width**: (40 + 90·E) m, narrower in pockets, at least 18 m. An open coast gets 80-130 m, a bay 20-40 m. Shores with E < 0.1 have no beach at all.
+- **Dune belt**: 40 to 120 m wide where E > 0.2-0.5, up to about three times that along some reaches (noise), none on sheltered, granite or cold coasts.
+- Frozen coasts (T below −6 °C) get no beach and take the land biome behind them.
 
 ### Step 4: azonal landforms and wetlands
 
@@ -144,30 +154,44 @@ Azonal biomes depend on the ground more than on the climate. Each has its own co
 | Basalt / Ash Plains | volcanic province, recent volcanism > 0.3, slope < 0.3, A < 3.0; or flood basalt / rift lava with A < 0.6, slope < 0.2 |
 | Salt Flats | floor of a closed basin in dry country: about halfway or more inside the basin (noise moves the edge), A < 0.6, slope < 0.02, within 40 m of the basin floor, Tw > 5 °C |
 | Riparian Forest | close to a river, A < 1.3, T > 2 °C, slope < 0.15, Tw ≥ 10 °C |
-| Salt Flats (second rule) | A < 0.45, very flat (slope < 0.012), a hollow more than 6 m below its surroundings, Tw > 8 °C |
+| Salt Flats (second rule) | A < 0.45, very flat (slope < 0.012), a hollow more than 6 m below its surroundings that gathers water (wetness index ≥ 11), Tw > 8 °C |
 | Alluvial Fan | A < 0.6, slope 0.02-0.12, relief > 110 m, mid-slope position, Tw > 12 °C |
 | Slot Canyons | sandstone province, A < 0.85, T > 4 °C, above 600 m, slope < 0.3, patch noise |
 | Badlands | sandstone or soft-sediment province, A < 0.7, T > 6 °C, slope 0.12-0.9, below 2200 m, relief 25-260 m, patch noise |
 | Inselbergs | a dome more than 70 m above its surroundings, slope > 0.22, T > 11 °C, A < 1.8, relief < 260 m, granite or sandstone province (or detail noise) |
 | Karst (Stone Forests) | limestone province, A > 1.1, T > 9 °C, Tw > 16 °C, below 2400 m, relief < 220 m, on rises or slopes |
-| Wetlands | flat low ground (see below) |
-| Riparian Forest (second rule) | deep valley bottoms in dry country: A 0.3-1.1, T > 4 °C, more than 25 m below the surroundings (and more than 4 m below the nearby ground), slope < 0.08, relief > 35 m |
+| Wetlands | the water table stands at the surface (see below) |
+| Riparian Forest (second rule) | deep valley bottoms in dry country: A 0.3-1.1, T > 4 °C, more than 25 m below the surroundings (and more than 4 m below the nearby ground), slope < 0.08, relief > 35 m, with a river within 1 km or a wetness index ≥ 10.5 |
 
-**Wetlands** form only on flat low ground: relief under 20 m, slope under 0.06, not raised above the surroundings, and Tw ≥ 10 °C. A wetness score must also be over 0.65. The score is
+**Wetlands** stand where the ground water cannot drain away, not where a score of flatness and noise says so. `GroundWater` works out the depth of the water table under every point:
 
-> 0.6·(min(A, 2.2) − 1.2) − 0.025·(large position) − 0.02·(small position) + 0.35·patch + 0.25 (if near the sea) − 0.02·relief
+1. **How much water has to drain**: the surplus *R* of rain over evapotranspiration, the same that feeds the rivers (Budyko's curve in Fu's form).
+2. **How easily it drains**: the water table between two drains rises to *R L² / 8T* above them, with *L* their distance (1.95 km, the landform window) and *T* the transmissivity of the ground. The ratio of that rise to the height of the land between them is λ = R L² / (8 T d) (Haitjema and Mitchell-Bruker 2005). Where λ reaches 1 the whole plain is waterlogged. Below 1 the water table lies *(height above the lowest ground) × (1 − λ)* deep, so only the hollows are wet, and hilly ground (d large) is dry even under heavy rain.
+3. **What the ground is made of**: T = 2·10⁻³ m²/s for ordinary ground, 2.5 × that on limestone, 1.8 on sandstone, 1.5 on lava, 0.8 on granite, 0.7 on soft sediment. Frost shrinks it with the coldest month from −5 °C down to 0.3 × (after Fan et al. 2013), glacial till by up to 40 %.
+4. **Rivers and lakes drain their banks.** The water table beside a river is the river's own level plus the little the surplus mounds up over the distance (Dupuit). A plain with a river cut 10 m deep into it is dry for hundreds of metres on both sides; ground at the river's level is wet.
+5. **Valley floors gather water**: gentle ground below its surroundings is wet too where R · a / tan β exceeds T (TOPMODEL, Beven and Kirkby 1979).
+6. **Wet ground evaporates at the potential rate** *E*. Where rain falls short of that, a wetland lives off the surplus of the drier land round it, so at most the lowest R / (R + E − P) of the land can be wet: over half where P is 0.8 E, a tenth where P is half of E.
 
-So wet climates, hollows and coasts flood, and beyond A ≈ 2.2 the shape of the ground decides. Which wetland forms:
+Ground is **wet** where the water table is within 0.15 m of the surface (slope under 0.03), and **seasonally wet** where that holds only for the surplus of the wettest third of the year (CV > 45 %), or on a floodplain: within 300 m of a river and less than 1.5 m above its level.
 
-| Climate | Wetland |
+Peat builds up only where it stays wet and cool. On Earth, soils rich in carbon cover 0-2 % of the land where rain is under 1.5 times the potential evapotranspiration, 10-25 % at 2-3 times and nearly half at 3-5 times. So the **peat climate** is T < 10 °C, CV < 60 % and P > 1.5 E. Each kind of mire has its own part of it (the mire zones of Ruuhijärvi 1960 and Moore and Bellamy 1974):
+
+| Climate and ground | Wetland |
 |---|---|
-| T < 4 °C or Tw < 15 °C | Fen on limestone (or by noise), otherwise Peat Bog |
-| T 4-12 °C | Fen on limestone (or by noise); Wet Meadow if the score is below 0.95; Peat Bog if A > 2.2 and σ < 6; otherwise Freshwater Marsh |
-| Tropical, CV > 60 % (seasonal floods) | Flooded Savanna above 22 °C, Flooded Grassland below |
-| Tropical, even rain | Deepwater Swamp |
-| T ≥ 15 °C, P > 1100 mm, score > 0.9 | Deepwater Swamp |
-| Other warm climates, A < 1.8 | Flooded Grassland |
-| Other warm climates, score < 0.85 | Wet Meadow |
+| Peat climate, T < −1 °C | **Palsa Mire** where Tw < 14.5 °C (or P > 4 E), else **Black Spruce Muskeg** |
+| Peat climate, fed by ground water: limestone, within 120 m of a river or lake, the foot of slopes | **Fen** |
+| Peat climate, T −1 to 2.5 °C, continental (σ > 7) | **String Bog** (aapa mire), or Black Spruce Muskeg where P < 1.9 E |
+| Peat climate, milder or more oceanic | **Peat Bog** (raised bog) |
+| Hills under constant rain: Tw < 14.5 °C, T > −1 °C, P > 2.1 E, CV < 45 %, σ < 6, slope < 0.12, relief < 60 m, not on limestone | **Peat Bog** as a blanket bog (limits of PeatStash, Gallego-Sala et al. 2010) |
+| T 2-10 °C, P 1.1-1.5 E, CV < 60 %, fed by ground water | Fen |
+| Tropical, CV > 60 % | Flooded Savanna above 22 °C, Flooded Grassland below |
+| Tropical, wet all year | Deepwater Swamp |
+| Seasonally wet, T ≥ 15 °C, A > 1 | Flooded Grassland |
+| Seasonally wet, cooler, A > 1, Tw ≥ 12.5 °C | Wet Meadow |
+| T < 2 °C, too dry for peat | Fen on limestone, else Wet Meadow |
+| T ≥ 15 °C, P > 1100 mm | Deepwater Swamp |
+| T ≥ 15 °C, A < 1.8 or P < E | Flooded Grassland |
+| T < 15 °C, ground filled only just to the surface (λ < 1.5) | Wet Meadow |
 | Otherwise | Freshwater Marsh |
 
 ### Step 5: the tree line (Tw below 10 °C)
@@ -181,6 +205,7 @@ Too cold for trees. Ground counts as **alpine** if it is montane, or if the clim
 | Alpine | A < 0.75 | Puna Desert if A < 0.35 and above 3000 m, else Alpine Steppe |
 | Alpine | Tw < 3 °C | Alpine Scree on slopes over 0.35, else Alpine Tundra |
 | Alpine | otherwise | Alpine Tundra |
+| Lowland | water table at the surface | Palsa Mire where Tw > 8 °C, T < −1 °C and the climate builds peat, else Wet Sedge Tundra |
 | Lowland | P < 250 mm and Tw < 6 °C | Polar Desert |
 | Lowland | Tw < 5 °C | High Arctic Tundra |
 | Lowland | A < 0.5 | Polar Desert if T < −8 °C, else Cold Steppe |
@@ -194,7 +219,10 @@ Too cold for trees. Ground counts as **alpine** if it is montane, or if the clim
 | Montane | A < 0.8 | Alpine Steppe |
 | Montane | otherwise | Subalpine Meadow or Subalpine Forest, split by patch noise |
 | Lowland | A < 0.6 | Cold Steppe |
-| Lowland | otherwise | Forest-Tundra |
+| Lowland | T < 3 °C | Forest-Tundra, or Mountain Birch Woodland where the year is oceanic |
+| Lowland | T ≥ 3 °C | none: goes on to the zonal climate |
+
+Cool summers alone do not make a tundra. Where the winters are mild too (Chiloé, the Faroes, coastal Alaska), the lowlands carry oceanic forest and heath. On Earth the border between tundra and forest lies at Tw ≈ 12 °C in continental lowlands (section 8).
 
 ### Step 7: open taiga
 
@@ -234,7 +262,7 @@ The aridity ratio picks the band, then temperature and the other tests pick the 
 
 **Semi-humid (A 1.0-1.6)**
 
-The *prairie edge* is A = 1.48 ± 0.08 (patch noise). On its wet side, trees come back.
+The *prairie edge* is A = 1.7 ± 0.08 (patch noise) where T is 4 °C or below, falling to 1.4 at 8 °C and above. On its wet side trees come back, first as groves over the next 0.35 of A.
 
 | Rule | Biome |
 |---|---|
@@ -251,7 +279,7 @@ The *prairie edge* is A = 1.48 ± 0.08 (patch noise). On its wet side, trees com
 | T ≥ 15 °C | Mixed-Grass Prairie (A < 1.3) or Tallgrass Prairie |
 | montane | mountain forest (see below) |
 | T ≥ 3 °C, continental, A ≥ prairie edge | Aspen Parkland (T < 5.5 °C) or Oak Savanna |
-| T ≥ 3 °C, continental, T < 4.5 °C and A ≥ 1.15 | Aspen Parkland |
+| T ≥ 3 °C, continental, T < 4.5 °C and A ≥ 1.35 | Aspen Parkland |
 | T ≥ 3 °C, continental | Mixed-Grass Prairie (A < 1.3) or Tallgrass Prairie |
 | T ≥ 3 °C | Temperate Deciduous Forest (T ≥ 7 °C) or Hemiboreal Mixed Forest |
 | T < 3 °C, continental, A < 1.35 (±0.08) | Aspen Parkland |
@@ -264,7 +292,10 @@ The *prairie edge* is A = 1.48 ± 0.08 (patch noise). On its wet side, trees com
 | Rule | Biome |
 |---|---|
 | tropical, montane, A > 2, T < 23 °C | Montane (Cloud) Rainforest |
-| tropical, CV > 70 %, or A < 2.3 with CV > 45 % | Tropical Dry (Monsoon) Forest |
+| tropical, A < 2.1 (±0.05) with CV > 45 % | Forest-Savanna Mosaic, Monsoon Forest in its valleys |
+| tropical, A < 2.7 with CV > 45 % | Tropical Dry (Monsoon) Forest |
+| tropical, CV > 70 % | Semi-Evergreen Forest |
+| tropical, A 2.05-2.75, CV ≥ 35 % | Semi-Evergreen Forest |
 | tropical, A < 2.3 | Subtropical Evergreen Forest (T < 23 °C) or Monsoon Forest |
 | tropical | Tropical Moist Forest (True Jungle) |
 | T ≥ 14 °C, montane, A > 2.5 | Montane (Cloud) Rainforest |
@@ -272,20 +303,21 @@ The *prairie edge* is A = 1.48 ± 0.08 (patch noise). On its wet side, trees com
 | T ≥ 14 °C, Mediterranean | Mediterranean Woodland (Maquis) |
 | T ≥ 14 °C, eucalypt country, A < 2.8 | Eucalypt Forest |
 | T ≥ 14 °C, Tc < 2 °C, montane | Montane Conifer Forest |
-| T ≥ 14 °C, Tc < 2 °C, σ > 6, A < 1.75 (±0.08) | Oak Savanna |
+| T ≥ 14 °C, Tc < 2 °C, σ > 6, A below the prairie edge + 0.35 | Oak Savanna |
 | T ≥ 14 °C, Tc < 2 °C | Temperate Deciduous Forest |
+| T ≥ 14 °C, not montane, A < 1.8 (±0.05) | Wooded Savanna (Tc > 6 °C) or Oak Savanna |
 | T ≥ 14 °C | Subtropical Evergreen (Humid) Forest |
 | T 4-14 °C, A > 3.5, σ < 5.5 | Valdivian Rainforest (outside the Holarctic, T ≥ 8 °C); Seasonal (Redwood) Rainforest (T ≥ 9 °C, σ < 4.5, CV > 50 %); otherwise Perhumid (Classic) Rainforest |
 | T 10-14 °C, Mediterranean | Redwood Rainforest (coastal air, σ < 4.5) or Mediterranean Woodland |
 | T 4-14 °C, σ < 5.5, Tw < 16.5 °C, A > 1.8, 150-1100 m, not in a hollow, patch noise | Heathland / Moorland |
 | T 4-14 °C, eucalypt country, Tw ≥ 15 °C | Eucalypt Forest |
 | T 4-14 °C, montane | mountain forest |
-| T 4-14 °C, continental, A < 1.75 (±0.08) | Aspen Parkland (T < 5.5 °C) or Oak Savanna |
+| T 4-14 °C, continental, A below the prairie edge + 0.35 | Aspen Parkland (T < 5.5 °C) or Oak Savanna |
 | T 4-14 °C | Temperate Deciduous Forest (T ≥ 7 °C) or Hemiboreal Mixed Forest |
 | T < 4 °C, A > 3.0, σ < 7 | Boreal (Cold) Rainforest |
 | T < 4 °C, montane | Subalpine Forest |
 | T < 4 °C, continental, A < 1.7 (±0.08) | Aspen Parkland |
-| T 1.5-4 °C, Tw ≥ 17 °C | Hemiboreal Mixed Forest |
+| T 2.5-4 °C, Tw ≥ 17 °C | Hemiboreal Mixed Forest |
 | otherwise | Boreal Forest (True Taiga) |
 
 ### Step 10: clean-up
@@ -302,7 +334,7 @@ A variant replaces its parent where
 
 > variant noise + site bias > 0.176
 
-- **Variant noise**: a smooth noise with features about 3 km across. Each parent gets its own shifted copy, so the variants of neighbouring biomes do not line up.
+- **Variant noise**: a smooth noise with features about 3 km across. Each parent gets its own shifted copy, so the variants of neighbouring biomes do not line up. A finer noise (700 m down to 90 m) roughens the edges of the patches, so they do not run straight.
 - **Site bias**: how strongly the place favours the variant. It comes from the landform (slope, ridge or hollow, relief, elevation), the geological province or the climate the variant prefers.
 - With no bias a variant covers about **a third** of its parent. Where the bias is strong it takes most of the parent; where it is weak it is rare. Over the 24 calibration patches, most variants cover 20-50 % of their parent's area.
 - A few variants **cannot occur** in part of their parent's range:
@@ -311,6 +343,9 @@ A variant replaces its parent where
   - Tropical Seagrass Meadow only in water shallower than 45 m
   - Kelp Forest only in water shallower than 60 m
   - Bottomland Hardwood Forest only outside the tropics
+  - Prairie Potholes only on glacial till; Alder Carr only where T ≥ 3 °C
+  - Wet Sedge Tundra only where the water table is within 0.4 m of the surface; Bofedal only on valley floors that gather water or beside a river
+- Four variants are **never placed by noise**: Palsa Mire, Black Spruce Muskeg and String Bog are mires and follow the mire zones of step 4, and the Coastal Dune Field follows the shore of step 3. Their own climate and ground decide.
 
 The "Favoured where" column of the [[Biome Catalogue]] gives the site each variant prefers. Variants count as their parent in the azonal switches below.
 
@@ -367,3 +402,55 @@ Details:
 
 - The terrain explorer (`/td-explore`) has a **Biomes** view with hillshading, a legend sorted by area, and the biome name under the mouse.
 - Biome ids all use the namespace `terrain-diffusion-mc`, for example `terrain-diffusion-mc:kauri_forest`. Every id is listed in the [[Biome Catalogue]].
+
+## 8. Checked against the real Earth
+
+The classifier was run on the real Earth's climate and ground and compared with maps of what grows there.
+
+**Sources**: climate means of 1990-2019 from ERA5 (0.25°); elevations from ETOPO and the Copernicus DEM GLO-30; the biomes of the WWF Terrestrial Ecoregions 2017 (Dinerstein et al. 2017, *BioScience* 67); land cover from ESA WorldCover 2021 (10 m); soil carbon from SoilGrids 2 (1 km).
+
+**Result.** On 60 % of the land the classifier gives a biome of the very WWF class that grows there, on 73 % one of that class or of a
+class the same vegetation is also mapped as (a montane forest in a savanna region, say). Before the audit it was 57 % and 71 %.
+WWF maps ecoregions, not single stands, so 100 % is out of reach.
+
+| WWF biome | Earth, % of land | Classifier on Earth | Of the real area, placed right | Mostly confused with | Planet worlds (two seeds) |
+|---|---|---|---|---|---|
+| Tropical moist forest | 14.7 | 17.1 | 78 % | tropical dry forest (11 %) | 12.6, 15.3 |
+| Tropical dry forest | 2.9 | 4.7 | 17 % | savanna (65 %) | 5.4, 5.5 |
+| Temperate broadleaf forest | 9.4 | 9.9 | 64 % | tropical moist forest (13 %) | 6.7, 7.8 |
+| Temperate conifer forest | 2.9 | 4.9 | 42 % | boreal forest (23 %) | 4.3, 4.5 |
+| Boreal forest | 11.5 | 12.9 | 85 % | tundra (9 %) | 15.1, 13.8 |
+| Savanna | 16.0 | 14.5 | 51 % | desert (20 %) | 17.8, 17.4 |
+| Temperate grassland | 7.9 | 4.7 | 27 % | temperate broadleaf forest (27 %) | 9.1, 9.3 |
+| Flooded grassland | 0.9 | 0.0 | 0 % | savanna (47 %) | 2.1, 2.3 |
+| Montane grassland | 3.7 | 0.7 | 6 % | tundra (42 %) | 1.5, 1.1 |
+| Tundra | 7.8 | 8.3 | 70 % | ice (18 %) | 12.2, 11.8 |
+| Mediterranean | 2.4 | 1.9 | 35 % | desert (23 %) | 3.1, 2.9 |
+| Desert | 19.1 | 18.9 | 76 % | savanna (9 %) | 8.4, 6.8 |
+| Mangroves | 0.3 | 0.0 | 0 % | tropical moist forest (68 %) | 0.0, 0.0 |
+
+What the numbers hide:
+
+- Deserts cover less than half of Earth's share on planet worlds because their subtropics are wetter than Earth's (A rarely falls below 0.35). That is the climate's doing, not the classifier's.
+- WWF counts the southern edge of the Sahara (about 100 mm of rain) as savanna, and the high Tibetan steppe as montane grassland. The mod has Hot Desert and Alpine Tundra there.
+- Flooded grassland and mangroves are too narrow for a 25 km grid; the next table covers them.
+
+**Wetlands and mires** were checked on 420 random places of the real Earth, each 7.7 km wide at 30 m, and on whole planets (relief drawn, see below). Share of the land in %, wetlands / mires, by mean temperature:
+
+| | All land | T < −5 °C | −5 to 3 | 3 to 12 | 12 to 20 | > 20 °C |
+|---|---|---|---|---|---|---|
+| Earth, 420 places at 30 m, before | 4.8 / 2.3 | 7.8 / 7.0 | 7.5 / 7.5 | 4.9 / 2.8 | 2.2 / 0.0 | 4.0 / 0.0 |
+| Earth, 420 places at 30 m, now | 7.6 / 2.2 | 9.6 / 6.0 | 11.6 / 9.1 | 8.3 / 1.7 | 4.3 / 0.0 | 6.6 / 0.0 |
+| Earth, carbon-rich soils (SoilGrids, top layer over 85 g/kg) | – / 3.7 | – / 10.7 | – / 9.2 | – / 2.3 | – / 0.3 | – / 2.3 |
+| Planet 1669759442707265981, before | 6.4 / 3.9 | 9.3 / 8.6 | 12.4 / 12.3 | 6.7 / 5.4 | 1.4 / 0.2 | 5.3 / 0.0 |
+| Planet 1669759442707265981, now | 6.8 / 3.6 | 9.5 / 9.2 | 16.2 / 12.9 | 5.6 / 2.4 | 0.9 / 0.0 | 5.6 / 0.0 |
+| Planet 3997601788640906987, before | 7.1 / 4.5 | 12.5 / 11.8 | 14.1 / 14.1 | 7.0 / 5.6 | 1.7 / 0.2 | 5.5 / 0.0 |
+| Planet 3997601788640906987, now | 7.7 / 4.0 | 13.1 / 12.5 | 18.5 / 13.3 | 6.3 / 2.8 | 1.0 / 0.0 | 6.2 / 0.0 |
+
+Published totals are 6-8 % for wetlands and about 3 % for peatlands (Lehner and Döll 2004, *J. Hydrol.* 296; Xu et al. 2018, *Catena* 160).
+
+**Shores** were checked on 20 real coasts at 30 m against WorldCover. Beaches come out 30-90 m wide (median per coast) and 60-130 m at their widest tenth. On an open sandy coast of the Gulf of Aden they line 98 % of the shore, where the real cover is 98 % bare sand; on a lagoon coast of the Gulf of Mexico there is no beach, and mangroves cover 71 % of the ground within 120 m of the sea, where the real cover is 80 % wetland; in the fjords of southern Chile there is neither beach nor cliff, and forest reaches the water as it does there. Two kinds of shore still differ from Earth's: the mud coasts beside the largest rivers (the Guianas, the Yukon delta), which the rules give sand because they know no sediment load, and steep forested sounds (British Columbia), a third of which they call cliffs.
+
+**Borders read off the real Earth**: the forest gives way to tundra at Tw ≈ 12.2 °C in continental lowlands; savanna holds the majority up to A ≈ 2.3; continental grassland up to A ≈ 2.35 where T is 3-7 °C and ≈ 1.75 where it is 7-14 °C (ERA5 has about a tenth more rain than the gauges there, so the rules use slightly lower values).
+
+**Coarse maps.** The explorer's far zoom levels know only the mean height and slope of cells many kilometres wide. For each point they draw a relief and a height over the surroundings from the statistics of 30 m ground on Earth (`BiomeClassifier.coarsePlace`), always the same for the same point, so wetlands and mountain belts appear in their right share there too. The place of a single wetland is only right on the detailed levels.
