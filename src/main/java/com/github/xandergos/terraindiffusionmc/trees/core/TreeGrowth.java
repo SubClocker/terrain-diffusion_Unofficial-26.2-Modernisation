@@ -331,6 +331,12 @@ public final class TreeGrowth {
      * more than {@code cells}; {@code full} is the height it will reach one day.
      */
     public void step(float h, int cells, float full) {
+        lengthen(h, cells, full);
+        finish();
+    }
+
+    /** The first half of {@link #step}: the wood grows; {@link #finish()} is the other half. */
+    public void lengthen(float h, int cells, float full) {
         straight = trunkRadius(Math.max(h, full)) > Wood.MAX_LEANING;
         // the stem: from each foot up along the thickest child
         for (int f = 0; f < n; f++) {
@@ -352,7 +358,6 @@ public final class TreeGrowth {
         }
         limit = cells;
         advance(h);
-        finish();
     }
 
     boolean isRoot(int i) {
@@ -1858,12 +1863,16 @@ public final class TreeGrowth {
             float dx = nx1 - x, dz = nz1 - z, aside = Math.max(1f, (float) Math.sqrt(dx * dx + dz * dz) / 0.78f);
             x += dx / aside;
             z += dz / aside;
-            int cx = Math.round(x), cz = Math.round(z), y = y0 + i;
+            int cx = Math.round(x), cz = Math.round(z);
+            boolean foot = i == 0 && y0 <= 2 && forks == (int) form.flag("fork");
+            // it stands where it leans to, which may be the next step of a slope
+            if (foot && (cx | cz) != 0 && Math.abs(site.ground(cx, cz)) <= 2) y0 = site.ground(cx, cz);
+            int y = y0 + i;
             if (!inside(cx, y + 1, cz) || !site.free(cx, y, cz)) {
                 blocked = true;
                 break;
             }
-            int dir = i == 0 && y0 <= 2 && forks == (int) form.flag("fork") ? Dirs.DOWN : Dirs.of(px - cx, -1, pz - cz);
+            int dir = foot ? Dirs.DOWN : Dirs.of(px - cx, -1, pz - cz);
             float swell = form.flag("bole") > 0 ? 1f + form.flag("bole") * (float) Math.exp(-i / 1.6f) : 1f;
             float belly = 1f + form.flag("belly") * (float) Math.exp(-sq((t - 0.45f) / 0.22f));
             int rad = Math.max(2, Math.min(6, Math.round(r * swell * belly * (1f - 0.18f * t))));

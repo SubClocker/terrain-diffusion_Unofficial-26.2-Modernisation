@@ -256,7 +256,7 @@ public final class LivingTreePlacer {
 
     /** What a tree may take the place of. */
     static boolean replaceable(BlockState s) {
-        return s.isAir() || s.is(BlockTags.REPLACEABLE_BY_TREES) || s.is(BlockTags.LEAVES) || s.is(Blocks.WATER)
+        return s.isAir() || s.is(BlockTags.REPLACEABLE_BY_TREES) || s.is(BlockTags.LEAVES) || s.is(Blocks.MOSS_CARPET) || s.is(Blocks.WATER)
                 || s.canBeReplaced() && !(s.getBlock() instanceof LivingWoodBlock);
     }
 }
