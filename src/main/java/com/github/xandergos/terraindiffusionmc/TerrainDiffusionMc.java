@@ -108,9 +108,11 @@ public class TerrainDiffusionMc implements ModInitializer {
         ModelAssetManager.ensureAssetsReady();
         PipelineModels.load();
 
+        com.github.xandergos.terraindiffusionmc.village.SettlementAhead.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             LocalTerrainProvider.clearCache();
-            com.github.xandergos.terraindiffusionmc.village.SettlementIndex.clear();
+            com.github.xandergos.terraindiffusionmc.village.SettlementIndex.open(server.getWorldPath(
+                    net.minecraft.world.level.storage.LevelResource.ROOT).normalize().resolve("terrain-diffusion").resolve("settlements"), server.getRunningThread());
             com.github.xandergos.terraindiffusionmc.village.SettlementVeto.clear();
             ExplorerServer.setGameServer(server);
             WorldScaleManager.prepareForServer(server);
@@ -171,6 +173,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         });
 
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            com.github.xandergos.terraindiffusionmc.village.SettlementIndex.close();
             WorldScaleManager.resetAfterServer();
             WeatherService.stop();
             WeatherService.setServer(null);

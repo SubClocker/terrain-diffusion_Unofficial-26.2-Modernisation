@@ -1,9 +1,10 @@
 # Settlements
 
 Terrain Diffusion worlds do not generate vanilla villages. The mod places its own settlements instead: hamlets of 3
-buildings up to villages of about 50, sited by how livable the land is, laid out on the real terrain, and built from
-procedurally drawn buildings in a regional style. Everything is decided from the coarse terrain and climate the world
-already has, so placing a village never runs the terrain model again.
+buildings up to towns of 100, sited by how livable the land is and by what a founder looks for (a river, a harbour),
+laid out on the real terrain, and built from procedurally drawn buildings in a regional style. Where settlements are
+meant to be is decided from the coarse terrain, climate and rivers the world already has. Where exactly one stands, and how large it can be, is decided from the finished
+ground once the land around it is made.
 
 ## Where settlements are
 
@@ -14,8 +15,85 @@ already has, so placing a village never runs the terrain model again.
 - **No grid.** Candidates are scattered and thinned by livability; the mean distance between settlements in the best
   farmland is `400 x scale^0.85 x worldgen.village_rarity` blocks (about 400 blocks at scale 1, 1,300 at scale 4 and
   2,350 at scale 8). Poorer land is sparser.
-- The site needs flat enough ground for a core; buildings never stand in water, on cliffs or cut more than 3 blocks
-  into a slope (6 for root cellars, which are dug into it).
+- **Height** counts through the temperature: 6.5 K colder for every km higher, judged on the lowest quarter of the ground
+  a settlement can reach. So the last fields lie a few hundred metres up in cold country and above 3,000 m in the
+  tropics. Above 3,800 m farming thins out whatever the warmth, and it ends at 4,700 m; those two heights are an
+  assumption of the mod.
+- **The best ground near by.** Every settlement looks for its site within half a candidate cell (64 x scale blocks each
+  way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It
+  weighs room for its houses, the walk to water, gentle ground, in cold country low ground and the side facing the sun, a
+  shore to land boats on, and the distance.
+- **The ground decides the size.** Ground up to 8 degrees steep takes any size, up to 12 degrees 50 buildings, up to
+  15 degrees 25, up to 20 degrees a hamlet of 10; steeper ground nothing. A settlement needs about 800 blocks of such
+  ground a building at 5 buildings and 600 at 20 (streets, yards and gardens included), all of it within a walk from
+  the middle. Where there is less, fewer houses stand: a terrace on a mountainside gives five, a valley floor sixty.
+  Where there is none in reach (open sea, a mountain face), there is no settlement and the road passes on.
+- Buildings never stand in water, on cliffs or cut more than 3 blocks into a slope (6 for root cellars, which are dug
+  into it).
+- **Neighbours** keep apart: each settlement may only move on its own side of the half-way line to the next one.
+
+## Towns and ports
+
+Villages and hamlets fill the good land. Towns are founded for a place. In every square of 7.68 km the mod asks what
+would draw people there, and gives each reason a worth:
+
+| Reason | Worth |
+|---|---|
+| River mouth | 0.45 to 0.95, more by a larger river |
+| Confluence | 0.35 to 0.85, more where both rivers are large |
+| Harbour on the open coast | 0.25 to 0.70, most in a sheltered bay |
+| Bank of a river | 0.12 to 0.50 |
+| Foot of the mountains, with a plain on the other side | up to 0.35 |
+| Outlet of a lake, head of navigation | by the size of the river |
+
+- Several reasons in one square add up. Steep land lowers the worth, and so does land that feeds nobody.
+- **Size.** The better the place, the likelier a town and the larger it is, from 8 to 100 buildings. A large town needs
+  the country round it: one of 100 buildings has no larger one within about 60 km, one of 25 within about 30 km. That
+  leaves a few large towns, more small ones and many villages.
+- **By the water.** On the finished ground a town moves to the feature it was founded for: its middle stands about 35
+  blocks from the edge of the river, above the height the river rises to in a flood, and not on a cliff above it.
+- **Harbours on warm coasts** live from trade, fishing and the farmland behind them together. Unlike the fishing places
+  of the cold coasts they have roads and fields. Where grain fails, a coast still has its fishing places.
+- **The number of ports is a choice of the mod**, not a figure from the real world: about 7 for every 100 km of coast
+  (counted in steps of 3.84 km), 1.5 of them with at least 15 buildings, in a sample of 3.5 million km2 of an endless
+  world.
+
+All the worths, sizes and distances here are design values of the mod as well. They follow the reasons towns are usually
+founded for, but no figure is taken from a source.
+
+**The list is kept.** The first time a part of the world is needed, the list of its settlements is worked out and saved
+in the world's folder, `terrain-diffusion/settlements`, one small file (about 2.5 KB) for every 32,768 x 32,768 blocks at
+scale 8. A town therefore stays where it is when you change the graphics card or its driver. The list depends only on
+the seed and the world settings, not on what was explored before. A damaged or missing file is worked out again.
+
+## Cold coasts and grassland
+
+Where grain does not ripen people live from stock or from the sea. Each settlement has a **livelihood**, and its land
+follows it: hay meadows and pasture instead of wheat, a harbour instead of roads.
+
+- **Farming** as above: it needs a warmest month of 10 to 16 degC and more.
+- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, best from
+  900, and enough rain for grass. Slopes that no plough can use still count. Hamlets at least twice as far apart as
+  villages in the best farmland.
+- **Fishing** (fish, seals, birds): on cold coasts whose warmest month reaches at least 3 degC at the shore, more of
+  them the longer the sea is free of ice.
+
+| Open water (months) | One fishing place every |
+|---|---|
+| 8 | 12-13 km of coast |
+| 5.5 | 25 km |
+| 4.6 | 45 km |
+| 3.9 | 90 km |
+| under 3 | none |
+
+- A fishing place stands a short way behind a **sheltered shore** with gently rising land: bays and sounds before open
+  coast. Most have 3 to 13 buildings, one in a hundred more than 25. No roads lead there; they are reached by sea.
+- None stand on ice caps, by glacier fronts (the mod's glaciers lie at least 540 m above the lowest summer a fishing
+  place accepts) or in polar desert.
+
+The limits and distances here are assumptions of the mod, set so that the coldest coasts carry a few hamlets far apart
+and milder ones a chain of them. They are not taken from a checked source. The months of open water count air above
+-1.8 degC, the freezing point of sea water; the mod does not read sea ice for this.
 
 ## Layout
 
@@ -157,8 +235,10 @@ removed, and travellers saved with a world are removed when they load (their tri
 | `worldgen.village_roads` | `true` | Roads between settlements |
 | `worldgen.travellers` | `true` | Travellers on the roads near players |
 
-`/td-village` reports the nearest settlement: where it is, how many buildings, how suitable the site is, its footprint
-and whether it has been generated yet. It only searches the settlement list and never generates terrain.
+`/td-village` reports the nearest settlement: where it is, how many buildings, what it lives from and why it was founded,
+how suitable the site is, its footprint and whether it has been generated yet. It only searches the settlement list and
+never generates terrain. In new country the answer can take a moment; the game goes on meanwhile, and the search stops
+after a few unknown parts of the world.
 `/td-village roads` lists the roads of the nearest settlement (class, other end, length); `/td-village travellers`
 counts the travellers on the roads and what became of them.
 
