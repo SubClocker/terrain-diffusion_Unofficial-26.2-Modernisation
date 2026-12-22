@@ -63,9 +63,10 @@ final class GrassCards {
             // headings by the golden angle: any number of cards goes evenly around
             float heading = turn + k * 2.39996f + 0.35f * DetailHash.signed(seed, n);
             float along = Mth.cos(heading), across = Mth.sin(heading);
-            // places spread over the block: a jittered low-discrepancy pair
-            float cx = 0.5f + 0.42f * (2f * frac(DetailHash.unit(seed, 2) + k * 0.75488f) - 1f);
-            float cz = 0.5f + 0.42f * (2f * frac(DetailHash.unit(seed, 3) + k * 0.56984f) - 1f);
+            // places spread over the whole block, up to its edge, or bare spots would sit where four blocks meet:
+            // a low-discrepancy pair, each card pushed off it a little
+            float cx = frac(DetailHash.unit(seed, 2) + k * 0.75488f + 0.12f * DetailHash.signed(seed, n + 6));
+            float cz = frac(DetailHash.unit(seed, 3) + k * 0.56984f + 0.12f * DetailHash.signed(seed, n + 7));
             float height = look.height() * (0.78f + 0.36f * DetailHash.unit(seed, n + 1)) * patch;
             // out of snow every blade stands clearly, or the card is left out: tips alone would lie on it as dashes
             if (look.snow() > 0f && height / DetailImages.ROWS * DetailImages.Blades.STALKS.shortest() < look.snow() + CLEAR) continue;
