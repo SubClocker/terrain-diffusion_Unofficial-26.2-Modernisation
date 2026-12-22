@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * </ul>
  * then multiplied by the <b>soil</b> the climate makes ({@link FarmModel#soilBaseFromClimate}: rich in temperate
  * sub-humid country, leached in the wet tropics, thin in the cold and the desert) and by an altitude penalty (none
- * below 1800 m, zero by 3500 m). Water access, flatness and the biome of the actual site are judged later from the
+ * below 3800 m, zero by 4700 m, the highest barley of Tibet). Water access, flatness and the biome of the actual site are judged later from the
  * terrain itself ({@link SettlementPlanner}).
  *
  * <p>That is a rule for grain. Where the summer is too cool for it people live from grass ({@link #herding}) and from
@@ -67,7 +67,8 @@ public final class SiteClimate {
 
     /**
      * The climate at block (x, z), bilinear between coarse cell centres: {elevation m, annual mean degC at that
-     * elevation, warmest-month amplitude K, precipitation mm, P/PET}; null without a world.
+     * elevation, warmest-month amplitude K, precipitation mm, P/PET}; null without a world. The elevation is the mean
+     * of a few km, see {@link #atHeight} and {@link #lower}.
      *
      * @param cellBlocks width of a coarse cell in blocks (256 x scale)
      */
@@ -80,11 +81,48 @@ public final class SiteClimate {
         float[] m = new float[5];
         for (int k = 0; k < 5; k++)
             m[k] = (float) ((a[k] * (1 - tx) + b[k] * tx) * (1 - tz) + (c[k] * (1 - tx) + d[k] * tx) * tz);
-        float elev = m[0];
-        float t = m[1] - 6.5f * Math.max(0f, elev) / 1000f;
         float amp = (float) (Math.max(0f, m[2]) / 100f * Math.sqrt(2.0));
         float p = Math.max(0f, m[3]);
-        return new float[]{elev, t, amp, p, Seasons.humidityIndex(p, t)};
+        return new float[]{m[0], m[1], amp, p, Seasons.humidityIndex(p, m[1])};
+    }
+
+    /** A climate from {@link #at} on ground of another height: 6.5 K colder for every km higher. */
+    public static float[] atHeight(float[] c, float elev) {
+        if (c == null) return null;
+        float t = c[1] + LAPSE * (Math.max(0f, c[0]) - Math.max(0f, elev));
+        return new float[]{elev, t, c[2], c[3], Seasons.humidityIndex(c[3], t)};
+    }
+
+    /**
+     * The climate of the lower ground round (x, z), where people settle: the mean of the lowest quarter of the land
+     * within {@code half} blocks each way, as far as the smooth conditioning field shows it (the general fall of the
+     * land and the shore, not the valleys inside a cell).
+     */
+    static float[] lower(double x, double z, int cellBlocks, int half) {
+        float[] c = at(x, z, cellBlocks);
+        if (c == null || c[0] <= 0f) return c;
+        float lo = c[0], hi = c[0];
+        for (int k = 0; k < 4; k++) {
+            float[] e = at(x + ((k & 1) == 0 ? -half : half), z + ((k & 2) == 0 ? -half : half), cellBlocks);
+            if (e == null) continue;
+            lo = Math.min(lo, e[0]);
+            hi = Math.max(hi, e[0]);
+        }
+        lo = Math.max(0f, lo);
+        return atHeight(c, Math.min(c[0], lo + (hi - lo) / 8f));
+    }
+
+    /**
+     * What grows on ground of height {@code elev} (m) in a climate from {@link #at}: grain and hay, each 0 (none) to 1
+     * (safe every year), and the warmest month (degC). Barley is the only grain below about 13 degC.
+     */
+    public record Growth(float grain, float hay, float warmMonth) {
+    }
+
+    public static Growth growth(float[] c, float elev) {
+        if (c == null) return new Growth(1f, 1f, 18f);
+        float[] g = atHeight(c, elev);
+        return new Growth(warmth(g[1], g[2]) * smooth(g[4], 0.15f, 0.55f), hay(g), g[1] + g[2]);
     }
 
     /** How far grain ripens, 0..1: a warmest month of 10-16 degC and up and a growing season of a quarter to half the year. */
@@ -103,7 +141,7 @@ public final class SiteClimate {
         float warmth = warmth(t, amp) * (1f - 0.45f * smooth(t, 26f, 32f));
         float water = smooth(hi, 0.15f, 0.55f) * (1f - 0.35f * smooth(hi, 2.5f, 5f));
         float soil = FarmModel.soilBaseFromClimate(t, hi);
-        float alt = 1f - smooth(elev, 1800f, 3500f);
+        float alt = 1f - smooth(elev, 3800f, 4700f);
         return (float) Math.sqrt(warmth * water) * (0.3f + 0.7f * soil) * alt;
     }
 
@@ -112,17 +150,9 @@ public final class SiteClimate {
     /** Metres of air a degree takes (K per m) between the ground of the conditioning field and the shore. */
     private static final float LAPSE = 0.0065f;
 
-    /**
-     * Mean temperature (degC) at the ground of the conditioning field, from {@link #at}. The field's temperature is
-     * already that of its ground; {@code at} takes the height off once more, which farming has always been judged by.
-     */
-    static float groundMean(float[] c) {
-        return c[1] + LAPSE * Math.max(0f, c[0]);
-    }
-
     /** Mean temperature (degC) at sea level, from {@link #at}. */
     static float shoreMean(float[] c) {
-        return c[1] + 2f * LAPSE * Math.max(0f, c[0]);
+        return c[1] + LAPSE * Math.max(0f, c[0]);
     }
 
     /** Degree-days above 5 degC in a year whose daily mean follows a sine of half-range {@code amp} about {@code t}. */
@@ -142,9 +172,12 @@ public final class SiteClimate {
      */
     static float herding(float[] c) {
         if (c == null || c[0] < -30f) return 0f;
-        float t = groundMean(c), amp = c[2];
-        return HERDING_BEST * smooth(growingDegreeDays(t, amp), 200f, 900f) * smooth(c[4], 0.3f, 0.7f)
-                * smooth(warmth(t, amp), 0.75f, 0.25f) * (1f - smooth(c[0], 4000f, 5200f));   // (the highest hamlets on Earth: 5,100 m)
+        return HERDING_BEST * hay(c) * smooth(warmth(c[1], c[2]), 0.75f, 0.25f) * (1f - smooth(c[0], 4000f, 5200f));   // (the highest hamlets on Earth: 5,100 m)
+    }
+
+    /** How far grass makes hay for the winter in a climate from {@link #at}, 0..1; the figures are at {@link #herding}. */
+    static float hay(float[] c) {
+        return smooth(growingDegreeDays(c[1], c[2]), 200f, 900f) * smooth(c[4], 0.3f, 0.7f);
     }
 
     /** The best {@link #herding}: hamlets twice as far apart as villages in the best farmland. */
@@ -188,10 +221,12 @@ public final class SiteClimate {
         return 1f - 0.85f * smooth(relief, 8f, 40f);
     }
 
-    /** Full suitability of a place: climate and soil ({@link #suitability}) times the relief factor. */
-    public static float suitabilityAt(double x, double z, int cellBlocks) {
-        float[] c = at(x, z, cellBlocks);
-        float s = suitability(c);
+    /**
+     * Full suitability of a place: climate and soil ({@link #suitability}) of the lower ground within {@code half}
+     * blocks times the relief factor.
+     */
+    public static float suitabilityAt(double x, double z, int cellBlocks, int half) {
+        float s = suitability(lower(x, z, cellBlocks, half));
         return s <= 0f ? 0f : s * flatness(relief(x, z, cellBlocks));
     }
 
@@ -200,9 +235,9 @@ public final class SiteClimate {
         return 1f - 0.6f * smooth(relief, 8f, 60f);
     }
 
-    /** {@link #herding} of a place times its relief factor. */
-    static float herdingAt(double x, double z, int cellBlocks) {
-        float h = herding(at(x, z, cellBlocks));
+    /** {@link #herding} on the lower ground within {@code half} blocks of a place, times its relief factor. */
+    static float herdingAt(double x, double z, int cellBlocks, int half) {
+        float h = herding(lower(x, z, cellBlocks, half));
         return h <= 0f ? 0f : h * pasture(relief(x, z, cellBlocks));
     }
 

@@ -220,7 +220,7 @@ public final class SettlementIndex {
         double jx = unit(h), jz = unit(mix(h, 1, 2));
         int x = (int) Math.floor((cx + jx) * C), z = (int) Math.floor((cz + jz) * C);
         if (toolScale == 0 && WorldPlanet.active() && Math.abs(z) > WorldPlanet.poleBlocks() - 4L * C) return NONE;
-        float suit = SiteClimate.suitabilityAt(x + 0.5, z + 0.5, coarseBlocks());
+        float suit = SiteClimate.suitabilityAt(x + 0.5, z + 0.5, coarseBlocks(), C / 2);
         if (suit < 0.05f || unit(mix(h, 3, 4)) >= accept(suit, C)) return coldCand(cx, cz, x, z, h, C);
         // size: exponential, mean 3 + 9 x suitability more than the hamlet's 3, capped at 50
         double u = unit(mix(h, 5, 6));
@@ -249,7 +249,7 @@ public final class SettlementIndex {
     /** The candidate of a cell that is no farming village: a herding or a fishing one, or NONE. */
     private static Cand coldCand(int cx, int cz, int x, int z, long h, int C) {
         int cb = coarseBlocks();
-        float herd = SiteClimate.herdingAt(x + 0.5, z + 0.5, cb);
+        float herd = SiteClimate.herdingAt(x + 0.5, z + 0.5, cb, C / 2);
         if (herd >= 0.05f && unit(mix(h, 11, 12)) < accept(herd, C))
             return coldCand(x, z, Livelihood.HERDING, herd, 2 + 3 * herd / SiteClimate.HERDING_BEST, h, 1L << 48);
         double mx = (cx + 0.5) * C, mz = (cz + 0.5) * C;
@@ -338,7 +338,7 @@ public final class SettlementIndex {
         Cand c = listed(cx, cz, cand(cx, cz));
         SiteSearch.Area area = area(cx, cz, c);
         float[] clim = SiteClimate.at(c.x + 0.5, c.z + 0.5, coarseBlocks());
-        float hi = clim == null ? 1f : clim[4], mean = clim == null ? 10f : SiteClimate.groundMean(clim);
+        float hi = clim == null ? 1f : clim[4], mean = clim == null ? 10f : clim[1];
         SiteSearch.Site site = null;
         if (!c.sea()) site = SiteSearch.best(new SiteSearch.Wish(c.x, c.z, reach(), c.n, c.by, hi, mean, c.seed, area));
         else for (HarbourSites.Landing l : HarbourSites.landings(cx, cz, c.core, c.seed, area)) {

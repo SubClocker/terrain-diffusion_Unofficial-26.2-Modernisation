@@ -17,7 +17,7 @@ import org.slf4j.LoggerFactory;
  * a valley floor sixty, whatever its outline.
  *
  * <p><b>Where on it.</b> The rating is a product of what founders look for: room for the houses, water near by, gentle
- * ground, in cold country the side facing the sun, a shore to land boats on, and little distance from the listed
+ * ground, in cold country low ground and the side facing the sun, a shore to land boats on, and little distance from the listed
  * position. (See wiki/Settlements.md.)
  */
 public final class SiteSearch {
@@ -141,6 +141,8 @@ public final class SiteSearch {
         // wells reach water in humid country; in dry country people stay near the rivers
         final float wells = 0.03f + 0.42f * SiteClimate.smooth(w.humidity, 0.12f, 0.5f);
         final float cold = 1f - SiteClimate.smooth(w.meanTemp, 4f, 11f);
+        float floor = Float.MAX_VALUE;
+        if (cold > 0f) for (int k = 0; k < z.length; k++) if (wet[k] == 0 && slope[k] < STEEPEST[0]) floor = Math.min(floor, z[k]);
         final int step = Math.max(1, 8 / s), side = (2 * r) / step + 1;
         // every point's rating if all the ground round it could be reached: never less than its real one
         long[] order = new long[side * side];
@@ -165,6 +167,7 @@ public final class SiteSearch {
                     int g = Math.min(pad, 3);
                     double south = (z[k - g * n] - z[k + g * n]) / (2 * g * 30.0) * (w.z > 0 && WorldPlanet.active() ? -1 : 1);
                     q *= 1 + 0.2 * cold * Math.max(-1, Math.min(1, south / 0.15));
+                    q *= 1 - 0.4 * cold * SiteClimate.smooth(z[k] - floor, 30f, 300f);   // (100 m higher: about ten days less of grass)
                 }
                 int a = 0;
                 while (a < sizes && disc(sum[classOf(size[a])], n, i, j, wide[a]) >= need[a]) a++;
