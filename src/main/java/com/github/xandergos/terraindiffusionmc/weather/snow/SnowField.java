@@ -25,6 +25,8 @@ public final class SnowField {
     public static final float SHOWS_M = 0.015f;
     /** How far the depth of single columns lies either side of the mean in the open and under trees. */
     private static final float SPREAD_OPEN = 0.45f, SPREAD_FOREST = 0.25f;
+    /** Mean depth (mm) from which even the thinnest columns are a whole block deep. */
+    private static final float FULL_MM = 1000f / (1f - SPREAD_OPEN);
     /** Snow on the crowns (mm) that hides them wholly. */
     private static final float CROWN_FULL_MM = 3f;
 
@@ -142,7 +144,7 @@ public final class SnowField {
         float most = 0f;
         for (int k = 0; k < n; k++) {
             for (int c = 0; c < KINDS; c++) {
-                float a = Math.min(1100f, at(k, c)), b = Math.min(1100f, o.at(k, c));
+                float a = told(at(k, c)), b = told(o.at(k, c));
                 // the last and the first centimetres count for as much as a layer
                 most = Math.max(most, Math.abs(a - b) / (1000f * LAYER_M));
                 if (a < 1000 * SHOWS_M != b < 1000 * SHOWS_M) most = Math.max(most, 1f);
@@ -152,6 +154,11 @@ public final class SnowField {
             most = Math.max(most, Math.abs(a - b) / 25f);
         }
         return most;
+    }
+
+    /** Depth (mm) as it tells in the world: past the depth at which every column is full, new snow only fills paths. */
+    private static float told(float mm) {
+        return mm <= FULL_MM ? mm : FULL_MM + (mm - FULL_MM) / 4;
     }
 
     /** As saved with a chunk. */

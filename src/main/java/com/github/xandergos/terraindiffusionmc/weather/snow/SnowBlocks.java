@@ -51,6 +51,8 @@ public final class SnowBlocks {
     private static final int LOOKS = 24, STEPS = 256;
     /** Change of the snow (layers) from which a chunk is laid again. */
     private static final float DUE = 0.25f;
+    /** Layers up to which a column's depth is told apart. */
+    private static final int DEEP = 200;
     /** Light of lamps at which snow no longer settles, as vanilla. */
     private static final int LAMP = 10;
     private static final int PLAY = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
@@ -133,7 +135,7 @@ public final class SnowBlocks {
         if (l == null || l.snow.under.isEmpty()) return;
         BlockState plant = l.snow.under.remove(SnowChunk.cell(pos.getX() & 15, pos.getY(), pos.getZ() & 15));
         if (plant != null) {
-            new Column(level, l.chunk, l.snow, null, null, 0, true).uncover(plant, pos.getX(), pos.getY(), pos.getZ());
+            new Column(level, l.chunk, l.snow, null, null, false, true).uncover(plant, pos.getX(), pos.getY(), pos.getZ());
         }
     }
 
@@ -231,8 +233,7 @@ public final class SnowBlocks {
         if (l.rank == null) l.rank = ranks(l.snow.lie, x0, z0);
         SnowField was = l.snow.laid[part];
         if (was != null) was = was.over(l.to.k0, l.to.n);
-        int most = most(level);
-        Column c = new Column(level, l.chunk, l.snow, was, l.to, most, true);
+        Column c = new Column(level, l.chunk, l.snow, was, l.to, falls(level), true);
         for (int dz = part >> 1; dz < 16; dz += 2) {
             for (int dx = part & 1; dx < 16; dx += 2) c.lay(x0 + dx, z0 + dz, (l.rank[dx | dz << 4] & 0xff) / 255f);
         }
@@ -244,9 +245,9 @@ public final class SnowBlocks {
         if (l.left == 0) span(l);   // what was built or dug since counts from the next time on
     }
 
-    private static int most(ServerLevel level) {
-        return level.getGameRules().get(GameRules.MAX_SNOW_ACCUMULATION_HEIGHT) <= 0 ? 0
-                : TerrainDiffusionConfig.snowpackMaxLayers();
+    /** Whether new snow may lie, by the game rule; what lies melts either way. */
+    private static boolean falls(ServerLevel level) {
+        return level.getGameRules().get(GameRules.MAX_SNOW_ACCUMULATION_HEIGHT) > 0;
     }
 
     private static byte[] ranks(SnowLie lie, int x0, int z0) {
@@ -303,9 +304,8 @@ public final class SnowBlocks {
         if (f == null) return;   // the climate is not known yet: the follower lays it once the chunk is loaded
         SnowChunk sc = new SnowChunk();
         sc.lie = SnowLie.of(madeHeights(), x0, z0, SnowWeather.south(z0 * mpb));
-        int most = most(level.getLevel());
-        if (!f.empty() && most > 0) {
-            Column c = new Column(level, chunk, sc, null, f, most, false);
+        if (!f.empty() && falls(level.getLevel())) {
+            Column c = new Column(level, chunk, sc, null, f, true, false);
             for (int k = 0; k < 256; k++) {
                 int dx = k & 15, dz = k >> 4;
                 c.lay(x0 + dx, z0 + dz, Math.round(255 * sc.lie.rank(x0 + dx, z0 + dz, dx, dz)) / 255f);
@@ -329,17 +329,18 @@ public final class SnowBlocks {
         private final SnowChunk snow;
         private final SnowField was, is;
         private final int most, flags;
-        private final boolean play;
+        private final boolean play, falls;
         private final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int changed;
 
-        Column(LevelAccessor level, ChunkAccess chunk, SnowChunk snow, SnowField was, SnowField is, int most, boolean play) {
+        Column(LevelAccessor level, ChunkAccess chunk, SnowChunk snow, SnowField was, SnowField is, boolean falls, boolean play) {
             this.level = level;
             this.chunk = chunk;
             this.snow = snow;
             this.was = was;
             this.is = is;
-            this.most = most;
+            this.most = TerrainDiffusionConfig.snowpackMaxLayers();
+            this.falls = falls;
             this.play = play;
             this.flags = play ? PLAY : Block.UPDATE_CLIENTS;
         }
@@ -354,12 +355,15 @@ public final class SnowBlocks {
 
         private void ground(int x, int y, int z, boolean trees, float rank) {
             float alt = altitude(y), sun = snow.lie.sun(x & 15, z & 15);
-            int want = Math.min(most, SnowField.layers(is.column(alt, sun, trees, rank), 8));
-            int old = was == null ? -1 : Math.min(most, SnowField.layers(was.column(alt, sun, trees, rank), 8));
-            if (want == old) return;
+            // the depth itself, past what a column carries: a path beside deep snow still fills with what falls
+            int deep = SnowField.layers(is.column(alt, sun, trees, rank), DEEP);
+            int before = was == null ? -1 : SnowField.layers(was.column(alt, sun, trees, rank), DEEP);
+            if (deep == before || deep > before && !falls) return;
+            int want = Math.min(most, deep), old = Math.min(most, before), grown = deep - before;
             p.set(x, y, z);
             BlockState at = chunk.getBlockState(p);
             int cur = SnowRules.layers(at);
+            if (want == old && (grown < 0 || cur >= want)) return;
             if (cur == 0 && !at.isAir()) {
                 // something stands here: only small wild plants give way, to snow as deep as they are high, all at once
                 int hides = SnowRules.hides(at);
@@ -380,8 +384,8 @@ public final class SnowBlocks {
             int layers;
             if (to == 0) layers = 0;
             else if (old < 0) layers = to;
-            else if (to > old) layers = Math.max(cur, Math.min(to, cur + to - old));   // a shovelled path: what fell since
-            else layers = cur >= old ? Math.max(to == 0 ? 0 : 1, cur - (old - to)) : Math.min(cur, to);
+            else if (grown > 0) layers = Math.max(cur, Math.min(to, cur + grown));   // a shovelled path: what fell since
+            else layers = cur >= old ? Math.max(1, cur - (old - to)) : Math.min(cur, to);
             if (plant != null) {
                 if (layers < SnowRules.hides(plant)) {
                     snow.under.remove(cell);
@@ -473,8 +477,8 @@ public final class SnowBlocks {
         /** Snow caught by a crown: one layer or none. */
         private void crown(int x, int y, int z) {
             float alt = altitude(y), rank = SnowLie.scatter(x, z);
-            boolean want = most > 0 && is.crown(alt, rank);
-            if (was != null && was.crown(alt, rank) == want) return;
+            boolean want = is.crown(alt, rank);
+            if (was != null && was.crown(alt, rank) == want || want && !falls) return;
             p.set(x, y, z);
             BlockState at = chunk.getBlockState(p);
             if (want) {
