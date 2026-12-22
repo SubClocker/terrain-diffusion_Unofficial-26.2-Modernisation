@@ -69,6 +69,9 @@ public final class SettlementIndex {
      * @param z           block z of the nominal centre
      * @param livelihood  what its people mainly live from
      * @param kind        why it was founded there
+     * @param waterX      block x of the water it was founded by (a point of the bank, the shore or the river's mouth); the
+     *                    centre itself where there is none, and as long as only the listed place is known
+     * @param waterZ      block z of it
      * @param buildings   number of buildings (3..100) before the site's water is known; where it stands, at most as many
      *                    as the ground carries
      * @param suitability how well the place suits its livelihood, 0..1
@@ -77,7 +80,7 @@ public final class SettlementIndex {
      *                    80 % farmland, 20 % village)
      * @param seed        seed of everything about this settlement
      */
-    public record Settlement(long id, int x, int z, Livelihood livelihood, SiteKind kind, int buildings, float suitability, int coreRadius, int radius,
+    public record Settlement(long id, int x, int z, Livelihood livelihood, SiteKind kind, int waterX, int waterZ, int buildings, float suitability, int coreRadius, int radius,
                              long seed) {
     }
 
@@ -88,7 +91,7 @@ public final class SettlementIndex {
         }
     }
 
-    private record Cand(int x, int z, Livelihood by, SiteKind kind, int n, float suit, int core, int radius, long seed, long priority) {
+    private record Cand(int x, int z, Livelihood by, SiteKind kind, int wx, int wz, int n, float suit, int core, int radius, long seed, long priority) {
         boolean sea() {
             return by.bySea();
         }
@@ -97,17 +100,18 @@ public final class SettlementIndex {
             return kind != SiteKind.LAND;
         }
 
-        Cand at(int x, int z) {
-            return new Cand(x, z, by, kind, n, suit, core, radius, seed, priority);
+        /** The same settlement where it stands. */
+        Cand at(int x, int z, SiteKind kind, int wx, int wz) {
+            return new Cand(x, z, by, kind, wx, wz, n, suit, core, radius, seed, priority);
         }
 
         Cand of(int buildings) {
             int c = coreRadius(buildings);
-            return new Cand(x, z, by, kind, buildings, suit, c, (int) Math.round(c * Math.sqrt(5.0)), seed, priority);
+            return new Cand(x, z, by, kind, wx, wz, buildings, suit, c, (int) Math.round(c * Math.sqrt(5.0)), seed, priority);
         }
     }
 
-    private static final Cand NONE = new Cand(0, 0, Livelihood.FARMING, SiteKind.LAND, 0, 0, 0, 0, 0, Long.MIN_VALUE);
+    private static final Cand NONE = new Cand(0, 0, Livelihood.FARMING, SiteKind.LAND, 0, 0, 0, 0, 0, 0, 0, Long.MIN_VALUE);
     /** Candidate cells of a region of the list, each way. */
     private static final int RC = 2 * SiteSurvey.N;
 
@@ -363,6 +367,9 @@ public final class SettlementIndex {
                     out.writeInt(c.x);
                     out.writeInt(c.z);
                     out.writeShort(c.n);
+                    out.writeByte(c.kind.ordinal());
+                    out.writeInt(c.wx);
+                    out.writeInt(c.wz);
                 }
             }
         });
@@ -390,12 +397,14 @@ public final class SettlementIndex {
             }
             SiteKind kind = SiteKind.values()[in.readByte()];
             int x = in.readInt(), z = in.readInt(), n = in.readShort(), core = coreRadius(n);
-            r.cands[k] = new Cand(x, z, Livelihood.values()[by], kind, n, in.readFloat(), core, footprint(core), in.readLong(), in.readLong());
+            r.cands[k] = new Cand(x, z, Livelihood.values()[by], kind, x, z, n, in.readFloat(), core, footprint(core), in.readLong(), in.readLong());
         }
         for (int k = 0; k < RC * RC; k++) {
             int is = in.readByte();
             if (is == 1) r.standing.set(k, NONE);
-            if (is == 2) r.standing.set(k, r.cands[k].at(in.readInt(), in.readInt()).of(in.readShort()));
+            if (is != 2) continue;
+            int x = in.readInt(), z = in.readInt(), n = in.readShort();
+            r.standing.set(k, r.cands[k].at(x, z, SiteKind.values()[in.readByte()], in.readInt(), in.readInt()).of(n));
         }
         return r;
     }
@@ -470,7 +479,7 @@ public final class SettlementIndex {
         Livelihood by = sea ? SiteClimate.grainByTheSea(clim) ? Livelihood.HARBOUR : Livelihood.FISHING
                 : fields >= grass || fields >= 0.2f ? Livelihood.FARMING : Livelihood.HERDING;
         int core = coreRadius(n);
-        return new Cand(x, z, by, site.kind(), n, living, core, footprint(core), mix(h, 7, 8), ((long) n << 40) + (mix(h, 9, 10) >>> 24) + (1L << 50));
+        return new Cand(x, z, by, site.kind(), x, z, n, living, core, footprint(core), mix(h, 7, 8), ((long) n << 40) + (mix(h, 9, 10) >>> 24) + (1L << 50));
     }
 
     /** Houses of the smallest towns. */
@@ -495,7 +504,7 @@ public final class SettlementIndex {
         int n = (int) Math.round(Math.max(Math.min(t.n, TOWN * (0.6 + 0.9 * unit(mix(t.seed, 17, 18)))), most));
         if (n >= t.n) return t;
         int core = coreRadius(n);
-        return new Cand(t.x, t.z, t.by, t.kind, n, t.suit, core, footprint(core), t.seed, t.priority - ((long) (t.n - n) << 40));
+        return new Cand(t.x, t.z, t.by, t.kind, t.x, t.z, n, t.suit, core, footprint(core), t.seed, t.priority - ((long) (t.n - n) << 40));
     }
 
     /** The village of a cell that holds no town: by farming, by herding or by the sea, or NONE. */
@@ -512,7 +521,7 @@ public final class SettlementIndex {
         double mean = 3.0 + 9.0 * suit;
         int n = (int) Math.min(MAX_VILLAGE, 3 + Math.floor(-mean * Math.log(1 - u)));
         int core = coreRadius(n);
-        return new Cand(x, z, Livelihood.FARMING, SiteKind.LAND, n, suit, core, footprint(core), mix(h, 7, 8), ((long) n << 40) | (mix(h, 9, 10) >>> 24));
+        return new Cand(x, z, Livelihood.FARMING, SiteKind.LAND, x, z, n, suit, core, footprint(core), mix(h, 7, 8), ((long) n << 40) | (mix(h, 9, 10) >>> 24));
     }
 
     /** Probability that a candidate on land of this suitability is a settlement. */
@@ -550,7 +559,7 @@ public final class SettlementIndex {
     private static Cand coldCand(int x, int z, Livelihood by, float suit, double mean, long h, long rank) {
         int n = (int) Math.min(MAX_VILLAGE, 3 + Math.floor(-mean * Math.log(1 - unit(mix(h, 15, 16)))));
         int core = coreRadius(n);
-        return new Cand(x, z, by, SiteKind.LAND, n, suit, core, footprint(core), mix(h, 7, 8),
+        return new Cand(x, z, by, SiteKind.LAND, x, z, n, suit, core, footprint(core), mix(h, 7, 8),
                 ((long) n << 40) + (mix(h, 9, 10) >>> 24) - rank);
     }
 
@@ -605,7 +614,15 @@ public final class SettlementIndex {
         return coarseBlocks() / 2;
     }
 
-    /** How far at most (blocks, each way) from its listed position a settlement of the list may stand. */
+    /** The largest {@link #reach(Settlement)} of any settlement. */
+    public static int maxReach() {
+        return Math.max(townReach(), cellBlocks() + HarbourSites.REACH * 8 * scale());
+    }
+
+    /**
+     * How far at most (blocks, each way) from its listed position a settlement of the list may stand. Only for one of the
+     * list: what a settlement was founded by may turn out otherwise where it stands.
+     */
     public static int reach(Settlement s) {
         return s.livelihood.bySea() ? cellBlocks() + HarbourSites.REACH * 8 * scale() : s.kind != SiteKind.LAND ? townReach() : reach();
     }
@@ -634,11 +651,19 @@ public final class SettlementIndex {
         float hi = clim == null ? 1f : clim[4], mean = clim == null ? 10f : clim[1];
         SiteSearch.Site site = null;
         try {
-            if (!c.sea()) site = SiteSearch.best(new SiteSearch.Wish(c.x, c.z, reachOf(c), c.n, c.by, hi, mean, c.seed, area));
-            else for (HarbourSites.Landing l : HarbourSites.landings(cx, cz, c.core, c.seed, area)) {
-                // (the field the landing was found on has a point every 8 x scale blocks)
-                site = SiteSearch.best(new SiteSearch.Wish(l.x(), l.z(), 16 * scale(), c.n, c.by, hi, mean, c.seed, area));
-                if (site != null) break;
+            List<SiteFeature> rivers = c.kind == SiteKind.LAND || c.kind == SiteKind.MOUNTAIN_FOOT || c.kind == SiteKind.HARBOUR ? List.of() : SiteFeature.near(c.x, c.z, reachOf(c));
+            if (!c.sea()) site = SiteSearch.best(new SiteSearch.Wish(c.x, c.z, reachOf(c), c.n, c.by, hi, mean, c.seed, area, rivers));
+            else {
+                for (SiteFeature f : rivers) {   // on the shore beside the river's mouth, the largest first
+                    if (f.kind() != SiteKind.RIVER_MOUTH) continue;
+                    SiteSearch.Site o = SiteSearch.best(new SiteSearch.Wish((int) f.x(), (int) f.z(), 16 * scale(), c.n, c.by, hi, mean, c.seed, area, List.of(f)));
+                    if (o != null && o.kind() == SiteKind.RIVER_MOUTH && (site == null || o.score() > site.score())) site = o;
+                }
+                if (site == null) for (HarbourSites.Landing l : HarbourSites.landings(cx, cz, c.core, c.seed, area)) {
+                    // (the field the landing was found on has a point every 8 x scale blocks)
+                    site = SiteSearch.best(new SiteSearch.Wish(l.x(), l.z(), 16 * scale(), c.n, c.by, hi, mean, c.seed, area, List.of()));
+                    if (site != null) break;
+                }
             }
         } catch (SiteSearch.NoGround e) {   // not decided: asked again the next time
             if (!warned) LoggerFactory.getLogger(SettlementIndex.class).warn("The site of a settlement is not known", e);
@@ -646,7 +671,7 @@ public final class SettlementIndex {
             MISSED.get()[0] = true;
             return NONE;
         }
-        s = site == null ? NONE : c.of(site.buildings()).at(site.x(), site.z());
+        s = site == null ? NONE : c.of(site.buildings()).at(site.x(), site.z(), site.kind() == SiteKind.LAND && c.kind == SiteKind.MOUNTAIN_FOOT ? c.kind : site.kind(), site.waterX(), site.waterZ());
         if (!r.standing.compareAndSet(at, null, s)) return r.standing.get(at);
         save(Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), r, world);
         return s;
@@ -770,6 +795,25 @@ public final class SettlementIndex {
         return out;
     }
 
+    /**
+     * The nearest region of the list to block (x, z) that is not known yet, out of the one there and the eight round it:
+     * {block x and z of its middle, blocks from (x, z) to its edge}, or null. Makes nothing.
+     */
+    static int[] missingNear(int x, int z) {
+        checkStamp();
+        final int R = RC * cellBlocks();
+        int[] best = null;
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++) {
+                int rx = Math.floorDiv(x, R) + dx, rz = Math.floorDiv(z, R) + dz;
+                int ex = dx == 0 ? 0 : dx < 0 ? x - (rx + 1) * R : rx * R - x, ez = dz == 0 ? 0 : dz < 0 ? z - (rz + 1) * R : rz * R - z;
+                int d = (int) Math.hypot(ex, ez);
+                if ((best == null || d < best[2]) && region(wrapCell(rx * RC), rz * RC, false) == null) best = new int[]{rx * R + R / 2, rz * R + R / 2, d};
+            }
+        missed();
+        return best;
+    }
+
     /** {@link #in} without the fishing places, which are reached by sea and have no roads. */
     public static List<Placed> inland(int x0, int z0, int x1, int z1) {
         List<Placed> out = in(x0, z0, x1, z1);
@@ -811,7 +855,7 @@ public final class SettlementIndex {
     }
 
     private static Settlement toSettlement(int cx, int cz, Cand c) {
-        return new Settlement(key(cx, cz), c.x, c.z, c.by, c.kind, c.n, c.suit, c.core, c.radius, c.seed);
+        return new Settlement(key(cx, cz), c.x, c.z, c.by, c.kind, c.wx, c.wz, c.n, c.suit, c.core, c.radius, c.seed);
     }
 
     // ------------------------------------------------------------------ hashing

@@ -85,7 +85,7 @@ public class RoadNetworkCheck {
 
     public static void run(String[] args) throws Exception {
         country(SCALE, args.length > 0 ? Long.parseLong(args[0]) : 1000);
-        int half = 24000;
+        int half = 28000;
         Map<Long, String> all = roads(squares(half, 4000, 0), 4000);
         check(all.size() + " roads", all.size() >= 200);
 
@@ -116,7 +116,7 @@ public class RoadNetworkCheck {
             SettlementIndex.clear();
             surveys.set(0);
             int x = u.nextInt(4 * R) - 2 * R, z = u.nextInt(4 * R) - 2 * R;
-            RoadNetwork.onGround(x, z, x + 256, z + 256, 60);
+            RoadNetwork.linksIn(x, z, x + 256, z + 256, SettlementIndex.maxReach() + 350);   // as RoadNetwork.onGround asks
             most = Math.max(most, surveys.get());
             sum += surveys.get();
         }

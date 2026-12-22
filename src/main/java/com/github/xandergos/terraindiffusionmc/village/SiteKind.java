@@ -4,6 +4,8 @@ package com.github.xandergos.terraindiffusionmc.village;
 public enum SiteKind {
     /** Nothing but the land around it. */
     LAND,
+    /** Where a plain meets the mountains: people of both bring their goods to market here. */
+    MOUNTAIN_FOOT,
     /** The bank of a river. */
     RIVER_BANK,
     /** Where two rivers meet. */

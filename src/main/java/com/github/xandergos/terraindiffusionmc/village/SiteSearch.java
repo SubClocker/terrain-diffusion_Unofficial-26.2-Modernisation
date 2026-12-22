@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * The best ground for a settlement near its listed position, on the finished terrain at the resolution of the terrain
@@ -48,12 +49,31 @@ public final class SiteSearch {
 
     private static volatile Ground ground = WORLD;
 
-    /** What is looked for: a place for so many buildings within {@code reach} blocks (each way) of (x, z). */
-    record Wish(int x, int z, int reach, int buildings, Livelihood by, float humidity, float meanTemp, long seed, Area area) {
+    /**
+     * What is looked for: a place for so many buildings within {@code reach} blocks (each way) of (x, z), by one of the
+     * features if there are any.
+     */
+    record Wish(int x, int z, int reach, int buildings, Livelihood by, float humidity, float meanTemp, long seed, Area area,
+                List<SiteFeature> features) {
     }
 
-    /** What was found: the middle, how many houses the ground carries there (at most those asked for) and the rating. */
-    record Site(int x, int z, int buildings, float score) {
+    /**
+     * What was found: the middle, how many houses the ground carries there (at most those asked for), the rating, and the
+     * water it stands by: a point of its edge and what it is there (LAND and the middle itself when it stands by none).
+     */
+    record Site(int x, int z, int buildings, float score, SiteKind kind, int waterX, int waterZ) {
+    }
+
+    /** How far (blocks) the middle of a settlement stands from the edge of the river it was founded by. */
+    private static final double BANK = 35;
+
+    /** How much a feature draws the middle of a settlement at (x, y) whose ground is {@code e} m high: 0 to its worth. */
+    private static double draw(SiteFeature f, double x, double y, float e) {
+        double d = Math.hypot(x - f.x(), y - f.z()) - f.half();
+        if (d > BANK + 80) return 0;
+        // above the floods, and not on a cliff above the water
+        return f.worth() * (1 - SiteClimate.smooth((float) Math.abs(d - BANK), 12f, 80f)) * SiteClimate.smooth(e - f.level(), 0.2f * f.flood(), f.flood())
+                * (1 - 0.8 * SiteClimate.smooth(e - f.level(), 15f, 60f));
     }
 
     /** The land a settlement may take: its own side of the half-way lines to its neighbours. */
@@ -168,6 +188,11 @@ public final class SiteSearch {
                     if (Math.min(df, ds) < 10) q *= 0.6;                                 // floods, banks
                 }
                 if (q < 0.08) continue;
+                if (!w.features.isEmpty()) {
+                    double by = 0;
+                    for (SiteFeature f : w.features) by = Math.max(by, draw(f, x, y, z[k]));
+                    q = (fish ? q : 1) * (0.2 + 0.8 * by);
+                }
                 q *= (1 - 0.2 * Math.min(1, Math.hypot(x - w.x, y - w.z) / Math.max(1, w.reach)))
                         * (0.95 + 0.05 * SettlementIndex.unit(SettlementIndex.mix(w.seed, i0 + i, j0 + j)));
                 if (cold > 0f) {
@@ -196,9 +221,38 @@ public final class SiteSearch {
             int a = walk(use, wet, slope, n, i, j, size, wide, need, most, seen, queue, count - o);
             if (a == 0) continue;
             q *= (float) (room(size[a - 1], want) / room(size[most - 1], want));
-            if (best == null || q > best.score) best = new Site((int) Math.floor((j0 + j + 0.5) * s), (int) Math.floor((i0 + i + 0.5) * s), size[a - 1], q);
+            if (best == null || q > best.score) best = new Site((int) Math.floor((j0 + j + 0.5) * s), (int) Math.floor((i0 + i + 0.5) * s), size[a - 1], q, SiteKind.LAND, 0, 0);
         }
-        return best;
+        if (best == null) return null;
+        // the water it stands by
+        SiteFeature by = null;
+        int bi = Math.floorDiv(best.z, s) - i0, bj = Math.floorDiv(best.x, s) - j0;
+        double most = 0.1;
+        for (SiteFeature f : w.features) {
+            double d = draw(f, best.x, best.z, z[bi * n + bj]);
+            if (d > most) {
+                most = d;
+                by = f;
+            }
+        }
+        double ax = best.x, az = best.z;
+        if (by != null) {
+            double d = Math.hypot(best.x - by.x(), best.z - by.z()), t = d < 1e-6 ? 0 : Math.min(1, by.half() / d);
+            ax = by.x() + (best.x - by.x()) * t;
+            az = by.z() + (best.z - by.z()) * t;
+        } else if (fish) {
+            int r2 = Integer.MAX_VALUE, far = Math.min(pad, (int) (120 / s) + 1);
+            for (int i = -far; i <= far; i++)
+                for (int j = -far; j <= far; j++) {
+                    int d = i * i + j * j, y = bi + i, x = bj + j;
+                    if (d < r2 && y >= 0 && x >= 0 && y < n && x < n && wet[y * n + x] == 1) {
+                        r2 = d;
+                        ax = (j0 + x + 0.5) * s;
+                        az = (i0 + y + 0.5) * s;
+                    }
+                }
+        }
+        return new Site(best.x, best.z, best.buildings, best.score, by != null ? by.kind() : fish ? SiteKind.HARBOUR : SiteKind.LAND, (int) Math.round(ax), (int) Math.round(az));
     }
 
     /** How a site rates that carries only part of the houses. */
