@@ -26,6 +26,7 @@ abstract class PlanReach extends PlanStreets {
         fh = t.h / C;
         int n = fw * fh;
         far = new float[n];
+        fit = null;
         boolean[] road = new boolean[n], bridge = new boolean[n];
         Arrays.fill(far, Float.POSITIVE_INFINITY);
         for (Way w : ways) {
@@ -62,6 +63,29 @@ abstract class PlanReach extends PlanStreets {
                 }
         }
     }
+
+    /** The ways to all ground fit to build on, the nearest first. */
+    private float[] fit;
+
+    /** The way within which {@code n} buildings with their yards and lanes have room, if they fill the ground from the middle outwards. */
+    double compact(int n) {
+        if (fit == null) {
+            fit = new float[far.length];
+            int k = 0;
+            for (int i = 0; i < far.length; i++) {
+                int x = i % fw, z = i / fw;
+                if (far[i] >= 1e9 || x == 0 || z == 0 || x == fw - 1 || z == fh - 1 || t.wy[mid(i)] != Terrain.DRY) continue;
+                double steep = Math.hypot(t.g[mid(i + 1)] - t.g[mid(i - 1)], t.g[mid(i + fw)] - t.g[mid(i - fw)]) / (2.0 * C);
+                if (steep < 0.36) fit[k++] = far[i];
+            }
+            fit = Arrays.copyOf(fit, k);
+            Arrays.sort(fit);
+        }
+        return fit.length == 0 ? 60 : fit[Math.min(fit.length - 1, (int) (n * GROUND / (C * C)))];
+    }
+
+    /** Ground a building of a town takes with its yard and its share of the lanes. */
+    private static final double GROUND = 470;
 
     private void start(PriorityQueue<long[]> open, double x, double z, double at) {
         int c = cell(x, z);
