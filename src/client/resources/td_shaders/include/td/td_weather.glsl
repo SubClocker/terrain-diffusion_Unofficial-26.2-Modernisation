@@ -2665,11 +2665,16 @@ float td_cloud_light(float od, float od_t, float cos_view, float leak) {
     return single + refl + trans;
 }
 
+// How near what td_render_clouds drew on this ray is (1 / blocks, 0: nothing), weighted as its depth is: how much it moves in the
+// picture as the viewer does. (Of a wisp before a far veil the mean distance is the veil's, and it stood still with it.)
+float td_nearness = 0.0;
+
 // Adds a stretch of cloud (light scattered inside it, its transmittance) to what lies in front.
 void td_add(inout TdClouds r, inout float weight, inout float weighted, vec3 scattering, float transmittance, float t) {
     float hit = r.transmittance * (1.0 - transmittance);
     r.scattering += r.transmittance * scattering;
     weighted += hit * t;
+    td_nearness += hit / max(t, 1.0);
     weight += hit;
     r.transmittance *= transmittance;
 }
@@ -3111,6 +3116,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     if (layers) steps = int(float(steps) * clamp(sqrt(uCloudOptions.y * mpb / 150000.0), 1.0, 1.42));
     int mid_steps = max(4, steps / 6);
 
+    td_nearness = 0.0;
     float weight = 0.0, weighted = 0.0;
     float base_m = td_base_m();
     // (the last fine sample's distance inside a heaped cloud's surface, where it was, and how far
@@ -3526,6 +3532,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         lit_any = true;
     }
     if (weight > 0.0) r.depth = weighted / weight;
+    td_nearness = weight > 0.0 ? td_nearness / weight : 0.0;
     td_ray_m = 0.0;
     td_skip = false;
     // rain curtains far off, in front of or behind the clouds along the ray
