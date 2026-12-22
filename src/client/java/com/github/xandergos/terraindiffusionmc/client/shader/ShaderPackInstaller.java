@@ -208,19 +208,19 @@ public final class ShaderPackInstaller {
                         "    // Get maximum depth from area covered by this fragment\n"
                                 + "    " + tag
                                 + "    // (under the weather: the depth of the pixel drawn this frame)\n"
-                                + "    float depth_max = td_active()\n"
+                                + "    float depth_max = td_weather_sky()\n"
                                 + "        ? texelFetch(depthtex1, min(checkerboard_pos, ivec2(view_res) - 1), 0).x\n"
                                 + "        : depth_max_4x4(depthtex1, taau_render_scale);\n"),
                 new Edit("shaders/program/d1_clouds.fsh",
                         "    float depth_lod\n        = depth_max_4x4(lod_depth_tex_shading, lod_depth_tex_scale);\n",
-                        "    float depth_lod = td_active() " + "/* " + "Terrain Diffusion */\n"
+                        "    float depth_lod = td_weather_sky() " + "/* " + "Terrain Diffusion */\n"
                                 + "        ? texelFetch(lod_depth_tex_shading, min(checkerboard_pos, ivec2(view_res) - 1), 0).x\n"
                                 + "        : depth_max_4x4(lod_depth_tex_shading, lod_depth_tex_scale);\n"),
                 new Edit("shaders/program/d1_clouds.fsh",
                         "    clouds.xyz += draw_aurora(ray_dir, dither) * clouds.w;\n",
                         "    " + tag
                                 + "    // (not on terrain: the weather lays this pixel over terrain whatever it holds)\n"
-                                + "    if (!td_active() || distance_to_terrain < 0.0)\n"
+                                + "    if (!td_weather_sky() || distance_to_terrain < 0.0)\n"
                                 + "    clouds.xyz += draw_aurora(ray_dir, dither) * clouds.w;\n"),
                 new Edit("shaders/program/d2_clouds_upscaling.fsh",
                         "#include \"/include/utility/space_conversion.glsl\"\n",
@@ -229,14 +229,19 @@ public final class ShaderPackInstaller {
                 new Edit("shaders/program/d2_clouds_upscaling.fsh",
                         "#if !defined WORLD_OVERWORLD\n    return;\n#endif\n",
                         "#if !defined WORLD_OVERWORLD\n    return;\n#endif\n\n    " + tag
-                                + "    if (td_active()) {\n"
+                                + "    if (td_weather_sky()) {\n"
                                 + "        vec4 td_history;\n"
                                 + "        vec3 td_data;\n"
                                 + "        td_upscale_clouds(uv, dst_texel, src_texel, is_hand, td_history, td_data);\n"
                                 + "        clouds_history = td_history;\n"
                                 + "        clouds_data = td_data;\n"
                                 + "        return;\n"
-                                + "    }\n"))));
+                                + "    }\n"),
+                // (Photon's own clouds after a jump: at the picture's edge its box also takes what lies outside, which is
+                // empty sky, and the old place's sky stayed there as a frame)
+                new Edit("shaders/program/d2_clouds_upscaling.fsh",
+                        "    disocclusion = disocclusion || world_age_changed;\n",
+                        "    disocclusion = disocclusion || world_age_changed || td_new_sky(); " + tag))));
         // The sun's disc is about 260 times as bright as the sky around it, and the weather's clouds
         // leave up to 1 % of it (they stop marching there): a crisp sun showed through any deck.
         // Behind them, the discs of the sun and moon fade as behind Photon's own clouds.

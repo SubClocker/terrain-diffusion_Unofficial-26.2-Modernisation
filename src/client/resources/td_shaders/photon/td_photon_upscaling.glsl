@@ -20,11 +20,17 @@
       for terrain at about its own distance, and its history is held within what those show, so
       nothing of the sky can collect on it;
     - the history remembers whether a pixel was sky or terrain and how far, so a pixel that
-      changes from one to the other starts afresh.
+      changes from one to the other starts afresh;
+    - where the player was taken elsewhere, or the clouds are others at once (uCloudSkyBreak: the weather of a new
+      place has come, or was changed by command), nothing of the old picture is kept: the pixels of that frame's
+      sixteenth are drawn, the others filled from them until their own turn comes;
+    - the last columns and rows of a picture that is not a multiple of four pixels wide or high are in no block of
+      four and never drawn themselves: they follow the pixels beside them.
 */
 
 uniform vec2 uCloudDriftStep;     // how far the weather's low clouds have drifted since the last frame (blocks, x and z)
 uniform vec4 uCloudDriftStepMH;   // the same of the middle (xy) and the high (zw) layer
+uniform float uCloudSkyBreak;     // 1 in the frame in which the weather is another at once (it comes, goes, or was changed by command)
 
 // colortex12.y of a terrain pixel: this plus 8 log2(distance + 1) (in blocks); of the sky: its age
 const float td_terrain_tag = 128.0;
@@ -36,6 +42,14 @@ const float td_terrain_tag = 128.0;
 const float td_no_cloud = 6.0e4;
 // A cloud in front of terrain is told from none by its distance: under this share of the terrain's
 const float td_cloud_share = 0.7;
+
+// So far in one frame (blocks) the player does not go but is taken: nothing of the old picture is of this place
+const float td_leap = 100.0;
+
+// Whether this frame shows another sky than the last one
+bool td_new_sky() {
+    return uCloudSkyBreak > 0.5 || distance(cameraPosition, previousCameraPosition) > td_leap;
+}
 
 float td_cloud_distance(float x, float transmittance) {
     return x > 0.0 && x < td_no_cloud && transmittance < 0.985 ? x : td_no_cloud;
@@ -150,6 +164,15 @@ void td_upscale_clouds(
     ivec2 offset_now = clouds_checkerboard_offsets[frameCounter % checkerboard_area];
     ivec2 max_src = ivec2(vec2(textureSize(colortex9, 0).xy) * taau_render_scale - 1.0);
 
+    // (the last pixels of a picture whose size is not a multiple of four are in no block, and never drawn: each is done as the
+    // one beside it, or filled from what this frame drew if that is of the other kind, sky or ground)
+    ivec2 last = min(dst_texel, (max_src + 1) * upscaling - 1);
+    bool beyond = last != dst_texel;
+    if (beyond && (td_pixel_distance(last) < 0.0) == (td_pixel_distance(dst_texel) < 0.0)) {
+        uv += vec2(last - dst_texel) / (view_res * taau_render_scale);
+        dst_texel = last;
+        beyond = false;
+    }
     vec4 own = texelFetch(colortex9, src_texel, 0);
     vec2 own_data = texelFetch(colortex10, src_texel, 0).xy;
 
@@ -294,6 +317,8 @@ void td_upscale_clouds(
     bool disocclusion = clamp01(previous_uv) != previous_uv
         || any(isnan(history))
         || world_age_changed
+        || td_new_sky()
+        || beyond
         || was_terrain != !sky;
     if (!disocclusion) {
         if (sky || over_terrain) {
@@ -387,6 +412,18 @@ void td_upscale_clouds(
 
     clouds_history = max0(mix(current, history, history_weight));
     clouds_data.x = td_kept_distance(clouds_history.a, fresh || disocclusion ? cloud_dist : td_no_cloud, history_data.x, around_dist);
+    // A pixel only filled from others so far (its age ends in a half) grows no older than its first turn, whose sample is all of
+    // it then: as the view turns or the clouds move past, many are not drawn within sixteen frames, and kept a blur or a mesh
+    // of drawn and filled ones for seconds.
+    bool filled = !fresh && (disocclusion || (pixel_age < 16.0 && abs(fract(pixel_age) - 0.5) < 0.1));
+    if (filled || fresh) {
+        pixel_age = floor(pixel_age);
+    }
+    if (filled) {
+        clouds_data.y = min(pixel_age + 1.5, 15.5);
+        clouds_data.z = mix(ambient_scattering, history_data.z, history_weight);
+        return;
+    }
     // (twice as many frames of the pixel itself kept as in Photon's own clouds; fewer as they move past)
     clouds_data.y = min(pixel_age + 1.0, mix(float(CLOUDS_ACCUMULATION_LIMIT) + 4.0, float(checkerboard_area) + 2.0, smoothstep(0.05, 0.6, parallax)));
     clouds_data.z = mix(ambient_scattering, history_data.z, history_weight);

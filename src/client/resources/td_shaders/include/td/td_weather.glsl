@@ -109,7 +109,7 @@ uniform vec2 uWindOffsetXZ;               // how far the air near the ground has
 uniform float uWindPhase;                 // flutter phase in cycles, faster in more wind, wraps
 uniform vec2 uCloudUpperWind;             // wind at the cloud tops (m/s): cirrus streaks and anvils follow it
 uniform vec4 uCloudQuality;               // x view steps, y light steps, z fine detail 0..1
-uniform vec4 uCloudOptions;               // x shadows on the ground 0/1, y reach (blocks), z noise ready 0/1, w replace the pack's clouds 0/1
+uniform vec4 uCloudOptions;               // x shadows on the ground 0/1, y reach (blocks), z noise ready 0/1, w replace the pack's clouds 0/1 (2: and the weather is on its way)
 uniform vec4 uTempGrade;                  // x air degC over the player (smoothed ~25 s), y grade strength 0..1 (0 off, indoors,
                                           // underwater), z heat shimmer 0..1 (hot, dry, clear, outdoors), w seconds (wraps every 20 pi s)
 uniform vec4 uPrecipSlant;                // x,y rain slant (horizontal blocks per block of fall, downwind), z snow slant,
@@ -611,6 +611,10 @@ bool td_has_noise() { return uCloudOptions.z > 0.5; }
 
 // Whether a patched pack (Photon) lets the weather draw every cloud in place of its own layers.
 bool td_replaces_clouds() { return td_active() && uCloudOptions.w > 0.5; }
+// the player was just taken to another place and the weather's grid there has not come yet
+bool td_awaits_weather() { return !td_active() && uCloudOptions.w > 1.5; }
+// the sky is the weather's (or a plain one, for the moment until it comes)
+bool td_weather_sky() { return td_active() || td_awaits_weather(); }
 
 // Cloud shadows on the ground wanted (the player's setting).
 bool td_cloud_shadows() { return uCloudOptions.x > 0.5; }
