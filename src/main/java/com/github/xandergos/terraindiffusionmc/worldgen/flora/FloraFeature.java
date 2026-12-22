@@ -2258,7 +2258,7 @@ public final class FloraFeature {
             float which = u(seed, x, z, L_G * 16 + 2);
             if (s.mat && s.blocks.length > 1) {
                 // tufts stand among a carpet and break up its border; a carpet of two flat kinds has them side by side in patches
-                which = s.blocks[1].id().startsWith("crown:") ? which < (depth[s.index] < RIM ? 0.9f : 0.55f) ? 0.999f : 0f
+                which = s.blocks[1].id().startsWith("crown:") ? which < (depth[s.index] < RIM ? 0.92f : 0.78f) ? 0.999f : 0f
                         : Math.min(0.999f, below(EVEN, matValue(x + noiseOx, z + noiseOz, 53.1f * s.index + 400f, 0f, 0f)));
             }
             return plant(s, x, y, z, which);
