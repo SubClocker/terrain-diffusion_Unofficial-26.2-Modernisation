@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
+import com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
@@ -58,11 +59,10 @@ final class RiverCarver {
     private RiverCarver() {
     }
 
-    /** Water surface (m) per pixel ({@link #NO_WATER} where none) and the current: angle in the high byte, strength in the low. */
-    record Result(short[] water, short[] flow, byte[] bed) {
-        Result(short[] water, short[] flow) {
-            this(water, flow, null);
-        }
+    /**
+     * Water surface (m) per pixel ({@link #NO_WATER} where none) and the current: angle in the high byte, strength in the low;
+     * the bed ({@link Riverbed}) and the speed of the water ({@link RiverHydraulics#code}) per pixel, or null. */
+    record Result(short[] water, short[] flow, byte[] bed, byte[] speed) {
     }
 
     /** What the nearest channel says about each pixel. */
@@ -117,6 +117,8 @@ final class RiverCarver {
         final float[] fill, fill2, plain2;
         /** Relief version 7: that other channel's valley side, slope and bend (1 outside a tight one, -1 inside). */
         final float[] side2, slope2, outer2;
+        /** Relief version 7: the mean speed (m/s) of the nearest channel ({@link RiverHydraulics}). */
+        final float[] speed;
 
         Near(int size, boolean v4, boolean v7) {
             level2 = v7 ? new float[size] : null;
@@ -135,6 +137,7 @@ final class RiverCarver {
             side2 = v7 ? new float[size] : null;
             slope2 = v7 ? new float[size] : null;
             outer2 = v7 ? new float[size] : null;
+            speed = v7 ? new float[size] : null;
             best = new float[size];
             Arrays.fill(best, Float.MAX_VALUE);
             d = new float[size];
@@ -461,8 +464,9 @@ final class RiverCarver {
                                     near.d50[p] = (float) Math.exp(lerp((float) Math.log(bedProf.d50[k]), (float) Math.log(bedProf.d50[k + 1]), t));
                                     near.meanDepth[p] = lerp(bedProf.h[k], bedProf.h[k + 1], t);
                                     near.freeWave[p] = bedProf.still ? -1f : bedProf.freeWave;
+                                    near.speed[p] = lerp(bedProf.speed[k], bedProf.speed[k + 1], t);
                                 } else if (v7) {
-                                    near.d50[p] = 0f;
+                                    near.d50[p] = near.speed[p] = 0f;
                                 }
                                 if (v4) {
                                     near.toI[p] = qi;
@@ -486,6 +490,7 @@ final class RiverCarver {
         short[] flow = new short[H * W];
         // (relief version 7) the bed of every channel column: grain size and unit (see Riverbed)
         byte[] bed = v7 && natural ? new byte[H * W] : null;
+        byte[] speed = new byte[H * W];   // of the water (RiverHydraulics.code)
         float[] bedOut = new float[2];
         // (relief version 7) how far over the ground each pixel's water may stand between its banks
         float[] lipM = v7 && natural && near != null ? new float[H * W] : null;
@@ -577,12 +582,26 @@ final class RiverCarver {
                         int angle = Math.floorMod(Math.round((float) Math.atan2(near.di[p], near.dj[p]) / (2f * (float) Math.PI) * 256f), 256);
                         float strength = Math.max(0.3f, Math.min(1f, 0.35f + near.slope[p] * 120f)) * (1f - 0.4f * u * u);
                         flow[p] = near.slope[p] < 0f ? 0 : (short) ((angle << 8) | Math.max(1, Math.min(255, Math.round(strength * 255f))));
+                        if (near.slope[p] < 0f) {
+                            speed[p] = 0;
+                        } else if (bed != null && near.speed[p] > 0f) {
+                            // the reach's mean speed, spread over the section by its depth (a brook one or two
+                            // blocks wide has no section to speak of: the mean)
+                            int unit = Riverbed.unit(bed[p] & 0xff);
+                            float pool = unit == Riverbed.POOL ? 1f : unit == Riverbed.RIFFLE || unit == Riverbed.STEP || unit == Riverbed.CASCADE ? -1f : 0f;
+                            boolean narrow = hw < 1.5f * bm;
+                            speed[p] = RiverHydraulics.code(RiverHydraulics.local(near.speed[p],
+                                    narrow ? 1f : depth / Math.max(0.05f, near.meanDepth[p]), narrow ? 0f : u, pool));
+                        } else {
+                            speed[p] = RiverHydraulics.code(2f * strength);   // (older worlds: no bed model)
+                        }
                         anyWater = true;
                     } else if (v4 && yw == sea && ground0[p] >= 0f && yOf(toShort(h), scale) < sea) {
                         // a channel at sea level cut into land by the coast is the sea's: its water
                         // stands at sea level (still), so no dry trench lies below the sea inland
                         water[p] = toShort(0f);
                         flow[p] = 0;
+                        speed[p] = 0;
                         anyWater = true;
                     }
                 } else {
@@ -654,6 +673,9 @@ final class RiverCarver {
                         water[p] = toShort(L2);
                         int angle = v4 ? Math.floorMod(Math.round((float) Math.atan2(near.di2[p], near.dj2[p]) / (2f * (float) Math.PI) * 256f), 256) : 0;
                         flow[p] = (short) ((angle << 8) | 90);
+                        // (the other channel's discharge from its width, down the slope here)
+                        float q2 = hw2 * hw2 / 16f;
+                        speed[p] = RiverHydraulics.code(RiverHydraulics.meanSpeed(q2, 2f * hw2, Math.max(0.002f, near.slope[p]), 0.05f, -1.0, 1.0));
                         anyWater = true;
                     } else if (water[p] != NO_WATER && yOf(toShort(h), scale) < yOf(water[p], scale) - 1) {
                         // (the nearer channel's water would hang over the lower carving: it falls
@@ -716,6 +738,7 @@ final class RiverCarver {
                     if (water[fill] == NO_WATER || water[fill] > lv) {
                         water[fill] = lv;
                         flow[fill] = flow[wa[u] <= wa[v] ? u : v];
+                        speed[fill] = speed[wa[u] <= wa[v] ? u : v];
                         if (bed != null) bed[fill] = bed[wa[u] <= wa[v] ? u : v];
                     }
                     elev[fill] = Math.min(elev[fill], highestAtOrBelow(yw - 1, scale));
@@ -788,7 +811,7 @@ final class RiverCarver {
                 elev[p] = Math.max(elev[p], lowestAt(need, scale));
             }
         }
-        return new Result(water, flow, bed);
+        return new Result(water, flow, bed, speed);
     }
 
 
