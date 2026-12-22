@@ -6,6 +6,8 @@ import com.github.xandergos.terraindiffusionmc.smooth.SurfaceShape;
 final class SmoothTop {
     /** How far past a face a point still counts as on it. */
     private static final float EDGE = 0.02f;
+    /** The steepest rise beside the top that is still ground to stand on, not a wall. */
+    private static final float STEEP = 1.75f;
     static final ThreadLocal<SmoothTop> OF_THREAD = ThreadLocal.withInitial(SmoothTop::new);
 
     /** Of the corners (0,0), (1,0), (0,1), (1,1) in x and z: the values of {@link SurfaceShape#corner}. */
@@ -103,7 +105,10 @@ final class SmoothTop {
                 h = side == first ? h : beside(side, x, z);
             }
             carried = !Float.isNaN(h);
-            level = carried ? h : level;
+            // before a wall what stands here runs on into it at its own height, and does not climb it
+            float a = Math.clamp(u, 0f, 1f), b = Math.clamp(v, 0f, 1f), rim = 1 + at(a, b, 1);
+            float away = Math.abs(x - a - at(a, b, 0)) + Math.abs(z - b - at(a, b, 2));
+            level = carried ? h - rim > STEEP * away + 0.1f ? rim : h : level;
         }
     }
 
