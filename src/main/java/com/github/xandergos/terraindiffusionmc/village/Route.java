@@ -621,16 +621,27 @@ final class Route {
         Arrays.fill(d, Terrain.DRY);
         int R = (int) Math.ceil(p.half);
         boolean any = false;
+        boolean[] in = new boolean[n];   // the middle of the road itself is over water
         for (int i = 0; i < n; i++) {
             if (spanAt(i) != null) continue;
             for (int b = -R; b <= R; b++)
                 for (int a = -R; a <= R; a++) {
                     int px = (int) Math.floor(x[i]) + a, pz = (int) Math.floor(z[i]) + b, c = t.near(px, pz);
-                    if (t.wy[c] != Terrain.DRY && Math.hypot(px + 0.5 - x[i], pz + 0.5 - z[i]) <= p.half + 0.7) d[i] = Math.max(d[i], t.wy[c]);
+                    if (t.wy[c] == Terrain.DRY) continue;
+                    double far = Math.hypot(px + 0.5 - x[i], pz + 0.5 - z[i]);
+                    if (far <= p.half + 0.7) d[i] = Math.max(d[i], t.wy[c]);
+                    in[i] |= far <= 1.2;
                 }
             any |= d[i] != Terrain.DRY;
         }
         if (!any) return;
+        // a road that only follows the bank stays on the ground, a little narrower on that side
+        for (int i = 0, j; i < n; i = j + 1) {
+            j = i;
+            if (d[i] == Terrain.DRY || in[i]) continue;
+            while (j + 1 < n && d[j + 1] != Terrain.DRY && !in[j + 1]) j++;
+            if (j - i > 7) Arrays.fill(d, i == 0 ? 0 : i + 2, j == n - 1 ? n : j - 1, Terrain.DRY);
+        }
         // from bank to bank, and no strip of land between two of them that is too short for a road
         for (int i = 0, last = -99; i < n; i++) {
             if (d[i] == Terrain.DRY) continue;

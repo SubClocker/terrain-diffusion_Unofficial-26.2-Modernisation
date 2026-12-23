@@ -190,6 +190,7 @@ public final class SettlementPlanner {
             crossings.draw();
             closeGaps();
             l.smooth(24);
+            l.even();
             gatehouse(n);
             strips();
             kerbs();
@@ -235,6 +236,7 @@ public final class SettlementPlanner {
 
         SettlementPlan finish(int n) {
             l.smooth(24);
+            l.even();
             relay();
             Earthworks.run(l, pal, s.seed(), true, false);
             l.emit();
