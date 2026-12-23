@@ -72,7 +72,7 @@ final class CastleStand extends LoneStand {
             if (e != null) m.way(t, road, e[0], e[1], e[2], Math.cos(out), Math.sin(out), c.town().x(), c.town().s().z(), how, kind, pal, c.seed());
             else m.way(t, road, o.x(), o.y(), o.z(), d.getStepX(), d.getStepZ(), c.town().x(), c.town().s().z(), how, kind, pal, c.seed());
         }
-        m.mark(plan.sites);
+        m.mark(plan.sites, 8);   // (no cover for anybody before the walls)
         return m;
     }
 

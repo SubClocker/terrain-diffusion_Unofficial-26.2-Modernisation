@@ -54,11 +54,11 @@ abstract class LoneStand {
         return a < 0 || b < 0 || a >= n || b >= n ? 0 : use[b * n + a];
     }
 
-    /** Marks what it takes, and what is too close to that for a wild tree. */
-    void mark(Iterable<BuildingSite> sites) {
+    /** Marks what it takes, and what is too close for a wild tree: {@code bare} blocks round all of that, {@value #CLEAR} round a building. */
+    void mark(Iterable<BuildingSite> sites, int bare) {
         for (int i = 0; i < use.length; i++) if (takes(x0 + i % n, z0 + i / n)) use[i] = 2;
         byte[] built = use.clone();
-        for (int i = 0; i < built.length; i++) if (built[i] == 2) keep(i % n - 3, i / n - 3, i % n + 4, i / n + 4, 9);
+        for (int i = 0; i < built.length; i++) if (built[i] == 2) keep(i % n - bare, i / n - bare, i % n + bare + 1, i / n + bare + 1, bare);
         for (BuildingSite b : sites) keep(b.minX() - x0 - CLEAR, b.minZ() - z0 - CLEAR, b.minX() + b.sizeX() - x0 + CLEAR, b.minZ() + b.sizeZ() - z0 + CLEAR, CLEAR);
     }
 
@@ -237,7 +237,7 @@ abstract class LoneStand {
             }
         }
 
-        /** Whether plants have to keep off block (x, z), as far as these are known; trees keep three blocks from all and {@value #CLEAR} from a building. */
+        /** Whether plants have to keep off block (x, z), as far as these are known; trees keep farther away. */
         boolean keepsOff(int x, int z, boolean tree) {
             for (Seen s : seen) if (s.stand.use(x - s.shift, z) >= (tree ? 1 : 2)) return true;
             return false;
