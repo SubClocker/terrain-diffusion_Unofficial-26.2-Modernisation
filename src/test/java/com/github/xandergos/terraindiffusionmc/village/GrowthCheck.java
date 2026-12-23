@@ -1,0 +1,485 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
+
+/**
+ * Self-checking test of the growth of settlements (run its main with a game folder that holds the terrain models, only their
+ * settings are read, and with the number of places, 220 if left out; numbers after that pick single ones): made-up places
+ * on every kind of ground, in nine climates and of 10 to 100 buildings are planned. Each has to find room for at least 70 %
+ * of its buildings and to leave the rivers as wide as they were. The first is a town between small streams that once stopped
+ * after its fourth house. Then each is drawn chunk by chunk, every tenth with the roads, farms and fields round it: no drawing may
+ * end with an error, nothing may be written to the log as a warning, and of each house as it is drawn by itself all but a
+ * twentieth has to stand.
+ */
+public final class GrowthCheck {
+    private static final double LEAST = 0.7;
+    private static final String[] GROUND = {"plain", "brook", "river", "coast", "meet", "gentle slope", "slope", "steep slope", "hill", "valley", "wide river", "ridges"};
+    private static final int[] SIZE = {10, 16, 24, 32, 45, 61, 80, 100};
+    /** {name, mean, swing, rain, wood}. */
+    private static final Object[][] CLIMATE = {
+            {"coast", 14, 9, 950, "temperate_deciduous_forest"}, {"wet hills", 13.5, 9, 2000, "temperate_deciduous_forest"}, {"inland", 11, 11, 560, "temperate_deciduous_forest"},
+            {"steppe", 9.5, 13, 480, "shortgrass_prairie"}, {"boreal", 2, 13, 600, "boreal_forest"}, {"desert", 23, 8, 330, "warm_steppe"},
+            {"tropics", 26, 2, 2400, "tropical_rainforest"}, {"savanna", 25, 3, 1100, "open_savanna"}, {"high", 7, 10, 1000, "montane_chaparral"}};
+
+    private static short biome;
+    private static double ox, oz, turn;
+    private static long seed;
+    private static String ground;
+    private static BrookLand brook;
+
+    // ================================================================================================= land
+
+    private static double noise(double x, double z, double cell, long s) {
+        x /= cell;
+        z /= cell;
+        long i = (long) Math.floor(x), j = (long) Math.floor(z);
+        double u = x - i, v = z - j;
+        u = u * u * (3 - 2 * u);
+        v = v * v * (3 - 2 * v);
+        return (h(i, j, s) * (1 - u) + h(i + 1, j, s) * u) * (1 - v) + (h(i, j + 1, s) * (1 - u) + h(i + 1, j + 1, s) * u) * v - 0.5;
+    }
+
+    private static double h(long i, long j, long s) {
+        return SettlementIndex.unit(SettlementIndex.mix(i, j, s + 1000 * seed));
+    }
+
+    private static double sm(double x, double a, double b) {
+        double u = Math.max(0, Math.min(1, (x - a) / (b - a)));
+        return u * u * (3 - 2 * u);
+    }
+
+    /** First block above the ground, first block of air above the water or DRY, 1 for the sea. */
+    private static int[] at(int px, int pz) {
+        if (ground.equals("brook")) {
+            int[] q = brook.at(px, pz);
+            return new int[]{q[0], q[1], 0};
+        }
+        double x = px + 0.5, z = pz + 0.5, dx = x - ox, dz = z - oz, a = dx * Math.cos(turn) + dz * Math.sin(turn), b = dz * Math.cos(turn) - dx * Math.sin(turn);
+        double roll = 5 * noise(x, z, 160, 1) + 3 * noise(x, z, 70, 2) + 1.4 * noise(x, z, 24, 3), y;
+        switch (ground) {
+            case "coast" -> {
+                double d = 58 + 18 * noise(b, 0, 70, 4) + 6 * noise(b, 0, 22, 5) - a;
+                y = d < 0 ? Math.max(48, 63 + d * 0.22) : 64.2 + 0.09 * d + roll * sm(d, 6, 60);
+                return new int[]{(int) Math.floor(y), y < 63 ? 63 : Terrain.DRY, y < 63 ? 1 : 0};
+            }
+            case "gentle slope", "slope", "steep slope" -> y = 220 - a * (ground.equals("slope") ? 0.18 : ground.equals("steep slope") ? 0.28 : 0.1) + roll;
+            case "hill" -> y = 74 + 46 * Math.exp(-(dx * dx + dz * dz) / (2 * 85 * 85)) + roll;
+            case "ridges" -> y = 90 + 46 * noise(x, z, 210, 6) + roll;
+            case "river", "wide river", "valley", "meet" -> {
+                double wide = ground.equals("wide river") ? 26 : 12, d, level, reach;
+                if (ground.equals("meet")) {
+                    d = 1e9;
+                    level = 70;
+                    reach = wide;
+                    for (int k = 0; k < 3; k++) {
+                        double g = k == 0 ? Math.PI / 2 : k == 1 ? -0.9 : -2.3, t = Math.max(0, a * Math.cos(g) + (b - 58) * Math.sin(g));
+                        double w = k == 0 ? 24 : k == 1 ? 18 : 12, e = Math.hypot(a - t * Math.cos(g), b - 58 - t * Math.sin(g)), side = 12 * noise(t, 900 * k, 90, 7) * sm(t, 10, 90);
+                        double c = Math.abs((b - 58) * Math.cos(g) - a * Math.sin(g) - side);
+                        if (t > 0) e = c;
+                        if (e - w / 2 < d - reach / 2) {
+                            d = e;
+                            reach = w;
+                        }
+                    }
+                    wide = reach;
+                } else {
+                    d = Math.abs(a - (ground.equals("valley") ? 0 : 46) - 28 * noise(b, 0, 120, 4) - 10 * noise(b, 0, 40, 5));
+                    level = 70 - Math.floor(b / 90);
+                }
+                if (d < wide / 2) return new int[]{(int) (level - 1 - (int) (2 * Math.sqrt(1 - 2 * d / wide))), (int) level, 0};
+                double e = d - wide / 2;
+                y = level + 1.3 + (ground.equals("valley") ? 0.2 * Math.max(0, e - 14) : Math.min(8, 0.06 * Math.max(0, e - 4))) + roll * sm(e, 12, 40);
+                y = Math.max(y, level + 0.6);
+            }
+            default -> y = 80 + roll;
+        }
+        return new int[]{(int) Math.floor(y), Terrain.DRY, 0};
+    }
+
+    private static Terrain tile(int tx, int tz, int n) {
+        Terrain t = new Terrain(tx, tz, n, n);
+        for (int i = 0; i < n * n; i++) {
+            int[] q = at(tx + i % n, tz + i / n);
+            t.g[i] = (short) q[0];
+            t.wy[i] = (short) q[1];
+            t.sea[i] = q[2] > 0;
+            t.biome[i] = biome;
+        }
+        return t;
+    }
+
+    private static Country.Sheet sheet(int x0, int z0) {
+        Country.Sheet s = BrookLand.sheet((x, z) -> at(x, z), x0, z0);
+        for (int i = 0; i < s.water.length; i++) if (s.water[i] != Country.DRY && at(x0 + i % Country.K * Country.C + Country.C / 2, z0 + i / Country.K * Country.C + Country.C / 2)[2] > 0) s.water[i] = Country.OPEN;
+        return s;
+    }
+
+    // ================================================================================================= drawing
+
+    private static final Map<String, Integer> out = new TreeMap<>();
+    private static String leaks = "";
+    private static int drawn, broken, thin, houses, warned, flooded, waterside, doors, shut, barred, noticed;
+    private static String fault = "", runs = "", closed = "";
+
+    /** The land with what has been put on it; {@code all}: every column may be written, not only those of the chunk being drawn. */
+    private static final class Ground implements BlockSink {
+        private static final BlockState STONE = Blocks.STONE.defaultBlockState(), DIRT = Blocks.DIRT.defaultBlockState(), GRASS = Blocks.GRASS_BLOCK.defaultBlockState(),
+                WATER = Blocks.WATER.defaultBlockState(), AIR = Blocks.AIR.defaultBlockState();
+        final Map<Long, BlockState> put = new HashMap<>();
+        final Map<Long, int[]> columns = new HashMap<>();
+        final boolean all;
+        int chunkX, chunkZ, folk;
+
+        Ground(boolean all) {
+            this.all = all;
+        }
+
+        private int[] column(int x, int z) {
+            return columns.computeIfAbsent(BlockPos.asLong(x, 0, z), k -> at(x, z));
+        }
+
+        @Override
+        public boolean writable(int x, int z) {
+            return all || x >> 4 == chunkX && z >> 4 == chunkZ;
+        }
+
+        @Override
+        public BlockState get(int x, int y, int z) {
+            BlockState s = put.get(BlockPos.asLong(x, y, z));
+            if (s != null) return s;
+            int[] q = column(x, z);
+            return y < q[0] - 4 ? STONE : y < q[0] - 1 ? DIRT : y < q[0] ? GRASS : q[1] != Terrain.DRY && y < q[1] ? WATER : AIR;
+        }
+
+        @Override
+        public void set(int x, int y, int z, BlockState state) {
+            if (writable(x, z)) put.put(BlockPos.asLong(x, y, z), state);
+        }
+
+        @Override
+        public int surface(int x, int z) {
+            return column(x, z)[0];
+        }
+
+        @Override
+        public int waterSurface(int x, int z) {
+            return column(x, z)[1] == Terrain.DRY ? Integer.MIN_VALUE : column(x, z)[1];
+        }
+
+        @Override
+        public int minY() {
+            return -64;
+        }
+
+        @Override
+        public int maxY() {
+            return 511;
+        }
+
+        @Override
+        public void spawnVillager(double x, double y, double z, String profession) {
+            folk++;
+        }
+
+        @Override
+        public void spawnAnimal(double x, double y, double z, String type) {
+            folk++;
+        }
+    }
+
+    /** Counts where a river or a brook could run out of its bed: a cell beside its water that was ground before the village and is open now. */
+    private static void runs(SettlementPlan p, Ground g) {
+        Set<Long> seen = new HashSet<>();
+        for (long k : g.put.keySet()) {
+            int x = BlockPos.getX(k), y = BlockPos.getY(k), z = BlockPos.getZ(k);
+            int[] here = at(x, z);
+            if (y >= here[0] || !open(g.get(x, y, z)) || !g.get(x, y, z).getFluidState().isEmpty()) continue;   // what was open or wet before stays so
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                int[] q = at(x + d.getStepX(), z + d.getStepZ());
+                if (q[1] == Terrain.DRY || y >= q[1] || y < q[0] || !g.get(x + d.getStepX(), y, z + d.getStepZ()).is(Blocks.WATER) || !seen.add(k)) continue;
+                byte kind = p.kindAt(x, z);
+                out.merge(kind == Layout.PLOT ? "in a house" : kind == Layout.GARDEN || kind == Layout.YARD ? "in a yard or garden" : kind == Layout.QUAY || kind == Layout.QUAY_EDGE ? "at a quay" : "elsewhere, kind " + kind, 1, Integer::sum);
+                if (kind != Layout.QUAY && kind != Layout.QUAY_EDGE && leaks.length() < 600) leaks += " " + x + " " + y + " " + z + " kind " + kind + ";";
+            }
+        }
+    }
+
+    /** Where the feet are of somebody who comes to a column from {@code from}: at most one block up or down and two blocks of room; MIN_VALUE where nobody can. */
+    private static int feet(Ground g, int x, int from, int z) {
+        for (int y = from + 1; y >= from - 1; y--) if (g.get(x, y - 1, z).blocksMotion() && open(g.get(x, y, z)) && open(g.get(x, y + 1, z))) return y;
+        return Integer.MIN_VALUE;
+    }
+
+    private static boolean open(BlockState s) {
+        return !s.blocksMotion() || s.getBlock() instanceof DoorBlock || s.getBlock() instanceof FenceGateBlock || s.getBlock() instanceof TrapDoorBlock;
+    }
+
+    /** Whether somebody can walk from the cell before a door to a street, a square or a quay. */
+    private static boolean reached(SettlementPlan p, Ground g, int x0, int y0, int z0) {
+        int y = feet(g, x0, y0, z0);
+        if (y == Integer.MIN_VALUE) return false;
+        Set<Long> seen = new HashSet<>();
+        ArrayDeque<int[]> next = new ArrayDeque<>();
+        next.add(new int[]{x0, y, z0});
+        while (!next.isEmpty() && seen.size() < 6000) {
+            int[] q = next.poll();
+            if (!seen.add(BlockPos.asLong(q[0], q[1], q[2]))) continue;
+            byte k = p.kindAt(q[0], q[2]);
+            if (k == Layout.STREET || k == Layout.SQUARE || k == Layout.QUAY || k == Layout.BRIDGE) return true;
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                int x = q[0] + d.getStepX(), z = q[2] + d.getStepZ(), e = feet(g, x, q[1], z);
+                if (e != Integer.MIN_VALUE) next.add(new int[]{x, e, z});
+            }
+        }
+        return false;
+    }
+
+    /** Draws a place, {@code wide} with all that lies round it, and counts what broke off or is missing. */
+    /** With -Dfields=true every place is drawn with its fields and roads, not only one in ten. */
+    private static final boolean FIELDS = Boolean.getBoolean("fields");
+
+    private static String draw(SettlementPlan p, boolean wide) {
+        Ground g = new Ground(false);
+        int was = broken, less = thin, said = warned;
+        for (int z = p.gz0 >> 4; z <= p.gz0 + p.gh - 1 >> 4; z++)
+            for (int x = p.gx0 >> 4; x <= p.gx0 + p.gw - 1 >> 4; x++) {
+                g.chunkX = x;
+                g.chunkZ = z;
+                drawn++;
+                try {
+                    if (wide) SettlementPlacer.placeChunk(g, x, z);
+                    else SettlementPlacer.draw(p, g, x, z);
+                } catch (Throwable e) {
+                    broken++;
+                    StackTraceElement at = e.getStackTrace().length > 0 ? e.getStackTrace()[0] : null;
+                    if (fault.length() < 600) fault += " chunk " + x + " " + z + ": " + e + " at " + at + ";";
+                }
+            }
+        runs(p, g);
+        for (BuildingSite b : p.buildings) {
+            Ground one = new Ground(true);
+            BuildingCatalogue.place(b, one);
+            int want = 0, have = 0;
+            Map<String, Integer> gone = new TreeMap<>();
+            StringBuilder where = new StringBuilder();
+            for (var e : one.put.entrySet()) {
+                if (e.getValue().isAir() || !e.getValue().blocksMotion()) continue;
+                want++;
+                if (g.put.containsKey(e.getKey()) && !g.put.get(e.getKey()).isAir()) have++;
+                else if (gone.merge(BuiltInRegistries.BLOCK.getKey(e.getValue().getBlock()).getPath(), 1, Integer::sum) == 1) {
+                    int x = BlockPos.getX(e.getKey()), z = BlockPos.getZ(e.getKey());
+                    where.append(" ").append(x).append(" ").append(BlockPos.getY(e.getKey())).append(" ").append(z).append(" in ground of kind ").append(p.kindAt(x, z));
+                }
+            }
+            houses++;
+            int high = Integer.MIN_VALUE;
+            for (int z = b.minZ() - 1; z <= b.minZ() + b.sizeZ(); z++)
+                for (int x = b.minX() - 1; x <= b.minX() + b.sizeX(); x++) high = Math.max(high, at(x, z)[1] == Terrain.DRY ? high : at(x, z)[1]);
+            if (high != Integer.MIN_VALUE) waterside++;
+            if (high > b.groundY()) {
+                flooded++;
+                if (runs.length() < 600) runs += " " + b.type() + " at " + b.minX() + " " + b.groundY() + " " + b.minZ() + ", water up to " + (high - 1) + ";";
+            }
+            for (int[] d : BuildingCatalogue.doors(b)) {
+                if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
+                doors++;
+                int x = b.worldX(d[0], d[1]), z = b.worldZ(d[0], d[1]);
+                if (doors % 7 == 0) {   // now and then a stone before the door: the check has to see it
+                    long at = BlockPos.asLong(x, b.groundY() + 1, z);
+                    BlockState there = g.put.put(at, Ground.STONE);
+                    barred++;
+                    if (!reached(p, g, x, b.groundY(), z)) noticed++;
+                    if (there == null) g.put.remove(at);
+                    else g.put.put(at, there);
+                }
+                if (reached(p, g, x, b.groundY(), z)) continue;
+                shut++;
+                if (closed.length() < 600) closed += " " + b.type() + " at " + x + " " + b.groundY() + " " + z + ";";
+            }
+            if (have >= 0.95 * want && want > 0) continue;
+            thin++;
+            if (fault.length() < 600) fault += " " + b.type() + " at " + b.minX() + " " + b.minZ() + " has " + have + " of " + want + " blocks, without " + gone + where + ";";
+        }
+        return broken == was && thin == less && warned == said ? "" : ", DRAWING BROKEN OFF in " + (broken - was) + " chunks, " + (thin - less) + " houses not whole, " + (warned - said) + " warnings";
+    }
+
+    /** What the game would write to its log as a warning or an error: some code goes on without a road or a light it could not make. */
+    private static void listen() {
+        var a = new AbstractAppender("growth", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent e) {
+                if (!e.getLevel().isMoreSpecificThan(Level.WARN) || !e.getLoggerName().contains("terraindiffusion")) return;
+                warned++;
+                if (fault.length() < 600) fault += " " + e.getMessage().getFormattedMessage() + (e.getThrown() == null ? "" : " " + e.getThrown()) + ";";
+            }
+        };
+        a.start();
+        ((org.apache.logging.log4j.core.Logger) LogManager.getRootLogger()).addAppender(a);
+    }
+
+    // ================================================================================================= places
+
+    private static void climate(Object[] c) {
+        float t = ((Number) c[1]).floatValue(), a = (float) (((Number) c[2]).doubleValue() / Math.sqrt(2) * 100), p = ((Number) c[3]).floatValue();
+        SiteClimate.setSource((i, j) -> new float[]{100, t + 0.65f, a, p, 30});
+        for (int i = 1; i < 0x3FFF; i++) {
+            TDBiome b = TDBiome.byId(i);
+            if (b != null && b.path.equals(c[4])) {
+                biome = (short) i;
+                break;
+            }
+        }
+    }
+
+    /** The settlements of each climate: listing them takes longer than planning one. */
+    private static final Map<Object, List<SettlementIndex.Placed>> LISTED = new HashMap<>();
+
+    private static SettlementIndex.Settlement find(int n, Object climate) {
+        List<SettlementIndex.Placed> all = new ArrayList<>(LISTED.computeIfAbsent(climate, c -> SettlementIndex.inland(-12000, -12000, 12000, 12000)));
+        all.sort(Comparator.<SettlementIndex.Placed>comparingInt(p -> Math.abs(p.s().buildings() - n)).thenComparingLong(p -> Math.abs((long) p.s().x()) + Math.abs(p.s().z())));
+        for (SettlementIndex.Placed p : all) {
+            SettlementIndex.Placed q = SettlementIndex.onGround(p);
+            if (q != null) return q.s();
+        }
+        throw new IllegalStateException("no settlement");
+    }
+
+    /** Columns of rivers that a place has built over, and where the first is: streets, quays, houses and yards; bridges and jetties stand in them. */
+    private static int filled;
+    private static String where;
+
+    private static int overRiver(SettlementPlan p) {
+        int n = 0;
+        Map<Byte, String> first = new TreeMap<>();
+        Map<Byte, Integer> many = new TreeMap<>();
+        for (int z = p.gz0; z < p.gz0 + p.gh; z++)
+            for (int x = p.gx0; x < p.gx0 + p.gw; x++) {
+                byte k = p.kindAt(x, z);
+                if (k == Layout.NONE || k == Layout.BRIDGE || k == Layout.JETTY) continue;
+                int[] q = at(x, z);
+                if (q[1] == Terrain.DRY || q[2] != 0) continue;
+                n++;
+                first.putIfAbsent(k, x + " " + z);
+                many.merge(k, 1, Integer::sum);
+            }
+        where = "";
+        for (var e : many.entrySet()) where += ", " + e.getValue() + " of kind " + e.getKey() + " from " + first.get(e.getKey());
+        return n;
+    }
+
+    /** Plans a place; the share of its buildings that stand. */
+    private static double plan(int no, String on, Object[] air, int n, long of, double degrees) {
+        ground = on;
+        seed = of;
+        turn = Math.toRadians(degrees);
+        climate(air);
+        SettlementIndex.clear();
+        SettlementIndex.Settlement s = find(n, air[0]);
+        ox = s.x();
+        oz = s.z();
+        brook = new BrookLand(s.x(), s.z(), of, turn, 1.0, 70, 0);
+        Terrain.source = GrowthCheck::tile;
+        Country.source = GrowthCheck::sheet;
+        Terrain.clear();
+        RoadNetwork.clear();
+        SettlementPlanner.clearCache();
+        RoadTile.clear();
+        long t0 = System.nanoTime();
+        SettlementPlan p = SettlementPlanner.plan(s);
+        int over = p.rejected ? 0 : overRiver(p);
+        filled += over;
+        double took = (System.nanoTime() - t0) / 1e9;
+        String ill = p.rejected ? "" : draw(p, FIELDS || no % 10 == 0);
+        double share = p.rejected ? 0 : p.placedBuildings / (double) Math.max(1, p.targetBuildings);
+        System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
+                p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), took, ill + (over > 0 ? ", RIVER BUILT OVER" + where : ""), share < LEAST ? " " + p.notes : "");
+        return share;
+    }
+
+    public static void main(String[] args) throws Exception {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        listen();
+        SettlementListCheck.game(Path.of(args[0]));
+        int places = args.length > 1 ? Integer.parseInt(args[1]) : 220;
+        SiteSurvey.source = (i, j, n) -> {
+            float[][] d = new float[6][n * n];
+            Arrays.fill(d[0], 100);
+            Arrays.fill(d[1], 95);
+            Arrays.fill(d[2], 90);
+            Arrays.fill(d[4], -1);
+            return d;
+        };
+        SiteSearch.setGround((i, j, n, c) -> {
+            float[] e = new float[n * n];
+            Arrays.fill(e, 100);
+            return new SiteSearch.Land(e, null);
+        });
+        Trades.rock = (x, z) -> y -> Blocks.STONE.defaultBlockState();
+        // (at scale 4: heights of a hundred blocks are not yet mountains)
+        var scale = WorldScaleManager.class.getDeclaredField("currentScale");
+        scale.setAccessible(true);
+        scale.set(null, 4);
+        SettlementIndex.setForTools(4, 11, 1.0);
+        SettlementIndex.clear();
+        Set<Integer> only = new HashSet<>();
+        for (int i = 2; i < args.length; i++) only.add(Integer.parseInt(args[i]));
+        int few = 0;
+        double sum = 0;
+        Map<String, double[]> by = new TreeMap<>();
+        for (int i = 0; i < places; i++) {
+            if (!only.isEmpty() && !only.contains(i)) continue;
+            String on = i == 0 ? "brook" : GROUND[i % GROUND.length];
+            // every ground meets every climate and size: the three counts share no factor in step
+            Object[] air = CLIMATE[i == 0 ? 2 : (i / GROUND.length * 2 + i) % CLIMATE.length];
+            int n = i == 0 ? 60 : SIZE[(i / GROUND.length * 3 + i) % SIZE.length];
+            double share = plan(i, on, air, n, i == 0 ? 10 : 100 + i, i == 0 ? 150 : i * 47 % 360);
+            if (share < LEAST) few++;
+            sum += Math.min(1, share);
+            double[] g = by.computeIfAbsent(on, k -> new double[3]);
+            g[0]++;
+            g[1] += Math.min(1, share);
+            if (share < LEAST) g[2]++;
+        }
+        for (var e : by.entrySet()) System.out.printf(Locale.ROOT, "     %-12s %3.0f places, %.0f %% of their buildings stand, %.0f under %.0f %%%n", e.getKey(), e.getValue()[0], 100 * e.getValue()[1] / e.getValue()[0], e.getValue()[2], 100 * LEAST);
+        System.out.printf(Locale.ROOT, "%s %d of %d places found room for less than %.0f %% of their buildings; %.1f %% stand on average%n", few == 0 ? "PASS" : "FAIL", few, (int) by.values().stream().mapToDouble(g -> g[0]).sum(), 100 * LEAST, 100 * sum / Math.max(1, by.values().stream().mapToDouble(g -> g[0]).sum()));
+        System.out.println((filled == 0 ? "PASS " : "FAIL ") + filled + " columns of rivers are built over by something else than bridges and jetties");
+        boolean whole = broken == 0 && thin == 0 && warned == 0;
+        System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
+        System.out.println((flooded == 0 ? "PASS " : "FAIL ") + flooded + " of " + waterside + " houses by the water have some at their edge that stands higher than their floor" + runs);
+        System.out.println((leaks.isEmpty() ? "PASS " : "FAIL ") + "cells beside water that the villages have opened: " + out + leaks);
+        System.out.println((shut == 0 ? "PASS " : "FAIL ") + shut + " of " + doors + " front doors have no way to a street, two blocks high and without a jump of more than one" + closed);
+        System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
+        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
+    }
+}

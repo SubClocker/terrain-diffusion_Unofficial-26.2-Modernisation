@@ -27,7 +27,7 @@ abstract class PlanRenewal extends PlanGrowth {
     }
 
     /** What stands there is worth, 99 what stays for good. */
-    private double worth(Plot q) {
+    double worth(Plot q) {
         double w = switch (q.type) {
             case CROFT -> 0.4;
             case COTTAGE -> 0.7;

@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.explorer;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 
 import java.util.stream.IntStream;
@@ -111,9 +112,12 @@ final class ExplorerVegetation {
             synchronized (Planet.class) {
                 p = cached;
                 if (p != null && key.equals(cachedKey)) return p;
+                int opened = WorldCaches.number();
                 p = build(g);
-                cached = p;
-                cachedKey = key;
+                if (opened == WorldCaches.number()) {
+                    cached = p;
+                    cachedKey = key;
+                }
                 return p;
             }
         }
