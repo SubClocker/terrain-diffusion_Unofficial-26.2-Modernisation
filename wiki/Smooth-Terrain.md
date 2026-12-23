@@ -37,7 +37,7 @@ needed.
 |---|---|
 | Soil, sand, gravel, clay, snow, mud, moss, trodden paths, white and black concrete powder (the mod's white and black sand) | Flow: a step of one block becomes a slope about six blocks long |
 | Natural stone, ores, sandstone, terracotta of the badlands, ice | Keep their edges: ledges and boulders get a bevel. Walls run through as planes, whatever the steps behind them |
-| Leaves | Round crowns (drawn only; walked on as blocks) |
+| Leaves | Crowns with round edges, of about the size they had (drawn only; walked on as blocks). The picture of the leaves stays upright |
 | Sandstone, terracotta, packed ice, snow blocks, packed mud | Both: ground where they belong to something at least three blocks thick, cubes in walls, floors and pillars |
 | Cobblestone, mossy cobblestone | Both: ground in scree, stream beds and moraines, where other ground is mixed in, and as a stone that lies alone; cubes in walls, pillars and floors above the ground |
 | Everything else that is built: planks, bricks, polished stone, slabs (laid double too), doors, chests, farmland | Cubes, as before |
@@ -50,6 +50,7 @@ needed.
   a low edge instead, or it would go under.
 - **Rocks stay angular.** Single boulders and columns of rock lose a quarter of a block at their edges and no more, so a
   rock one or two blocks wide still looks like a block. Where the ground meets it, it runs up to the rock without a gap.
+- **Leaves** move a third of a block at most, a single block of them an eighth, so bushes and small crowns do not shrink away.
 - What stands on the ground is told in [Things on a slope](#things-on-a-slope).
 - Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
 - Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.

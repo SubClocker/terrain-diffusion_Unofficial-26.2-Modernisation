@@ -48,6 +48,7 @@ final class SmoothFaces implements QuadTransform {
     private final int[] out = new int[SurfaceShape.VALUES];
     private final int[] seen = new int[6];
     private final float[] px = new float[4], py = new float[4], pz = new float[4], w = new float[8];
+    private final LeafPicture picture = new LeafPicture();
     private final float[] mx = new float[4], my = new float[4], mz = new float[4], dark = new float[4], shoreline = new float[4];
 
     private BlockPos pos;
@@ -304,6 +305,16 @@ final class SmoothFaces implements QuadTransform {
             dark[i] = sum(shade);
             if (!q.emissive()) {
                 q.lightmap(i, LightCoordsUtil.smoothPack(Math.round(sum(block)), Math.round(sum(sky))));
+            }
+        }
+        if (leaf) {
+            for (int i = 0; i < 4; i++) {
+                picture.corner(i, k, q.x(i), q.y(i), q.z(i), px[i], py[i], pz[i], q.u(i), q.v(i));
+            }
+            if (picture.lay()) {
+                for (int i = 0; i < 4; i++) {
+                    q.uv(i, picture.u[i], picture.v[i]);
+                }
             }
         }
         // the plane of the quad, by its diagonals
