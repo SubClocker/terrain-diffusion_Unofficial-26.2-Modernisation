@@ -56,18 +56,18 @@ public final class WorldPipeline implements AutoCloseable {
      * each hint channel is followed (SNR) and the matching model input log(SNR / 8), as in
      * training. Replaced as a whole, between tiles.
      */
-    private record Conditioning(HintMap map, float[] snr, float[] vals, ContinentSize size, PlanetMap planet, boolean plates) {
+    private record Conditioning(HintMap map, float[] snr, float[] vals, ContinentSize size, PlanetMap planet, int plates) {
         static Conditioning of(long seed, ContinentSize size, boolean planet) {
             float[] snr = size.condSnr(CONFIG_COND_SNR);
             float[] vals = new float[snr.length];
             for (int i = 0; i < snr.length; i++) vals[i] = (float) Math.log(snr[i] / 8.0);
             if (planet) {
-                boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+                int plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version();
                 PlanetMap pm = new PlanetMap(seed, size, plates);
-                LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates ? "from plates" : "placed", pm.polarSummary());
+                LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates > 0 ? "from plates, version " + plates : "placed", pm.polarSummary());
                 return new Conditioning(pm, snr, vals, size, pm, plates);
             }
-            return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size, null, false);
+            return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size, null, 0);
         }
     }
 

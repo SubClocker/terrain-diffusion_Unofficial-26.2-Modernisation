@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldTectonics;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 
 import java.util.ArrayList;
@@ -343,8 +344,13 @@ public final class PlanetMap implements HintMap {
         this(worldSeed, size, false);
     }
 
-    /** A planet; its relief from the plates ({@link PlanetTectonics}) when {@code plates}, else placed. */
+    /** A planet; its relief from the plates ({@link PlanetTectonics}) of today when {@code plates}, else placed. */
     public PlanetMap(long worldSeed, ContinentSize size, boolean plates) {
+        this(worldSeed, size, plates ? WorldTectonics.CURRENT : WorldTectonics.PLACED);
+    }
+
+    /** A planet; its relief placed, or from the plates, as the version {@code plates} of {@link WorldTectonics} says. */
+    public PlanetMap(long worldSeed, ContinentSize size, int plates) {
         this.seed = worldSeed;
         this.supercontinent = size == ContinentSize.SUPERCONTINENT;
         SplittableRandom rnd = new SplittableRandom(worldSeed ^ 0x51A7E7L);

@@ -7,7 +7,8 @@ continents themselves (where land and sea are) do not change: the plates are bui
 Option: `worldgen.planet_tectonics` in `config/terrain-diffusion-mc.properties` (**on by default**; `false` gives the
 placed relief: ranges by the coasts' rules, uplands, basins and hills from noise). It is read when a planet world is
 created and stored with the world, so a world keeps the relief it was made with. Worlds made before the option existed
-keep the placed relief. A config file written by an older version keeps the value it has.
+keep the placed relief. Worlds made with the first version of the plates keep those: the margins, trenches and collisions
+described below as "now" are for new worlds. A config file written by an older version keeps the value it has.
 
 Related pages: [[Terrain and Scales]] · [[Geology]] · [[Rivers and Lakes]]
 
@@ -41,11 +42,11 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
   and is asked to stand still: sliding past each other is allowed, a trench without a cause in mid-ocean is not. The
   velocity of every boundary point then follows from the poles, and the boundary is classified as convergent,
   divergent or transform from its own velocity.
-- **How that compares with Earth.** Means of 21 seeds (before) and 8 seeds (now). *Earth's side is
+- **How that compares with Earth.** Means of 21 seeds (first version) and 8 seeds (now). *Earth's side is
   measured on lines drawn by hand for this purpose, not on a published set of plate boundaries: good to about a fifth,
   not better.*
 
-  | | Earth (hand-drawn) | before | now |
+  | | Earth (hand-drawn) | first version | now |
   |---|---|---|---|
   | land within 500 km of a trench | 9.3 % | 2.2 % | 10.2 % |
   | land within 500 km of a running collision | 11.8 % | 3.9 % | 8.6 % |

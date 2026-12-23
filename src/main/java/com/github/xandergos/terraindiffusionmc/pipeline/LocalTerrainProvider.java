@@ -243,7 +243,7 @@ public final class LocalTerrainProvider {
     /** Whether the pipeline is built for a planet world. */
     private static volatile boolean instancePlanet = false;
     /** Whether the planet the pipeline is built for has its relief from the plates. */
-    private static volatile boolean instanceTectonics = false;
+    private static volatile int instanceTectonics = 0;
     /** {@link TerrainDiffusionConfig#landVersion()} the pipeline is built for. */
     private static volatile int instanceLand = TerrainDiffusionConfig.landVersion();
 
@@ -263,7 +263,7 @@ public final class LocalTerrainProvider {
     public static synchronized void init(long seed) {
         ContinentSize continents = ContinentSize.current();
         boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
-        boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+        int plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version();
         if (INSTANCE == null || instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
                 || planet && instanceTectonics != plates || instanceLand != TerrainDiffusionConfig.landVersion()) startWorld(seed);
     }
@@ -279,7 +279,7 @@ public final class LocalTerrainProvider {
         if (models == null) throw new IllegalStateException("PipelineModels failed to load");
         if (INSTANCE == null) {
             instancePlanet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
-            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version();
             instanceContinents = ContinentSize.current();
             instanceSeed = seed;
             instanceLand = TerrainDiffusionConfig.landVersion();
@@ -322,7 +322,7 @@ public final class LocalTerrainProvider {
     private void open(long seed) {
         ContinentSize continents = ContinentSize.current();
         boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
-        boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+        int plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version();
         int land = TerrainDiffusionConfig.landVersion();
         long t0 = System.nanoTime();
         modelDetailMode = TerrainDiffusionConfig.experimentalModelDetail();
@@ -349,7 +349,7 @@ public final class LocalTerrainProvider {
             PipelineModels models = PipelineModels.getInstance();
             if (models == null) throw new IllegalStateException("PipelineModels failed to load");
             instancePlanet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
-            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version();
             INSTANCE = new LocalTerrainProvider(0L, ContinentSize.current(), instancePlanet, models);
             instanceSeed = 0L;
             instanceContinents = ContinentSize.current();
@@ -422,6 +422,8 @@ public final class LocalTerrainProvider {
                 + ContinentSize.current().ordinal()) * 4
                 + (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on() ? 2 : 0)
                 + (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() ? 1 : 0);
+        // (worlds of the first plates keep the number they had)
+        if (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() >= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.MARGINS) o |= 1L << 40;
         return (instanceSeed * 31L + WorldScaleManager.getCurrentScale()) * 1_000_003L + o;
     }
 
@@ -724,7 +726,7 @@ public final class LocalTerrainProvider {
 
     /**
      * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
-     * bits of its own; 16 to 30 are free.
+     * bits of its own; 17 to 30 are free.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -735,12 +737,13 @@ public final class LocalTerrainProvider {
         f |= com.github.xandergos.terraindiffusionmc.world.WorldFalls.version() << 5;        // 2 bits
         f |= modelDetailMode << 7;                                                            // 2 bits
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;   // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on() ? 1 : 0) << 10;       // 1 bit
         f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.hills() ? 0 : 1) << 12;   // 1 bit (off: they are on by default)
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus() ? 0 : 1) << 13;   // 1 bit
         f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 14; // 1 bit
         f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() >> 1) << 16;     // 1 bit (which plates)
         return f;
     }
 
