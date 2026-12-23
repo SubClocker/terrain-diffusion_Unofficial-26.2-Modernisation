@@ -61,7 +61,7 @@ needed.
 | What | On a slope |
 |---|---|
 | Plants, saplings, torches, short grass, the mod's pebbles, sticks and driftwood | Stand on the surface and follow it along their width |
-| Snow layers, carpets, moss carpets, leaf litter, petals | Lie on it |
+| Snow layers, carpets, moss carpets, leaf litter, petals | Lie on it. Deep snow follows the slope too, also where it is more than a block deep; between two depths it runs over evenly |
 | Vines, lichen, fire, torches on a wall, hanging roots | Follow the ground they cling to, and are aimed at there |
 | Everything with a body: fences, gates, walls, doors, beds, chests, lanterns, bells, farmland with its crops, slabs, stairs | Keep the ground under them level. They stand as on cubes, on a small level place in the slope |
 | Rails, redstone, levers, pressure plates, signs, banners, portals | The same |
