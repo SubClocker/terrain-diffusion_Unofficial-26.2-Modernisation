@@ -55,7 +55,7 @@ public enum BuildingType {
     /** What stands by a road to stop at: 0 an open chapel, 1 a light in a niche, 2 a chapel with a porch, 3 a round one, 4 a spring under a roof. */
     WAYSIDE_CHAPEL(Siting.ROADSIDE, 9, sizes(5, 7, 3, 3, 5, 9, 9, 10, 5, 5), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Small chapel (hamlets and small villages). */
-    CHAPEL(Siting.CENTRE, 15, sizes(9, 13, 7, 9, 9, 11), sleeps(0, 0, 0), plot(1, 6, false, (char) 0)),
+    CHAPEL(Siting.CENTRE, 15, sizes(9, 13, 7, 9, 9, 11, 9, 13, 15, 19), sleeps(0), plot(1, 6, false, (char) 0)),
     /** Parish church; the larger one stands in a walled churchyard. Fronts the square or the main street. */
     CHURCH(Siting.CENTRE, 40, sizes(11, 17, 13, 21, 15, 25, 19, 27, 21, 33), sleeps(0, 0, 0, 0, 0), plot(1, 0, false, (char) 0)),
     /** Church of a town, with aisles and a high tower: on the main square or beside it. */
