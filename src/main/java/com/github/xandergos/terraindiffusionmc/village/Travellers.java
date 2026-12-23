@@ -525,7 +525,10 @@ public final class Travellers {
     private static void removeAll(Entity e) {
         for (Entity p : List.copyOf(e.getPassengers())) if (!(p instanceof Player)) removeAll(p);
         OWN.remove(e.getUUID());
-        if (e instanceof Villager v) for (var memory : Villager.POI_MEMORIES.keySet()) v.releasePoi(memory);
+        if (e instanceof Villager v) {
+            if (v.isSleeping()) v.stopSleeping();   // else his bed stays marked as slept in for ever
+            for (var memory : Villager.POI_MEMORIES.keySet()) v.releasePoi(memory);
+        }
         e.discard();
     }
 
