@@ -137,6 +137,7 @@ public class LightStandCheck {
         SettlementListCheck.game(Path.of(args[0]));
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        com.github.xandergos.terraindiffusionmc.village.building.WarmthCheck.tags();
         java.lang.reflect.Field f = WorldScaleManager.class.getDeclaredField("currentScale");
         f.setAccessible(true);
         f.set(null, SCALE);

@@ -144,6 +144,7 @@ public final class BuildingCheck {
 
     /** Runs the check and prints what it finds; true when every rule holds. */
     public static boolean run(String[] a) {
+        WarmthCheck.tags();
         com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 4, n = 0;
         String type = a.length > 1 && !a[1].equals("all") ? a[1] : "", trad = a.length > 2 && !a[2].equals("all") ? a[2] : "";

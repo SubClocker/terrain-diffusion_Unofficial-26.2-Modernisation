@@ -649,6 +649,7 @@ public final class BlockPicture {
     public static void main(String[] a) throws IOException {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+        com.github.xandergos.terraindiffusionmc.village.building.WarmthCheck.tags();
         Map<Long, BlockState> m = new HashMap<>();
         int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE}, hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         Map<String, BlockState> known = new HashMap<>();
