@@ -300,14 +300,14 @@ public final class Castles {
         final double km = CELL_KM / 2 / C;
         final int reach = (int) Math.ceil(APART_LONE / (CELL_KM / 2)) + 1;
         boolean all = true;
-        for (int dz = -reach; dz <= reach; dz++)
-            for (int dx = -reach; dx <= reach; dx++) {
-                if (dx == 0 && dz == 0) continue;
-                int ox = cx + dx, wx = SettlementIndex.wrapCell(ox);
-                Wish o = wish(wx, cz + dz, wait);
-                if (o == null) all = false;
-                else if (o != NO_WISH && Math.hypot(o.x + (long) (ox - wx) * C - w.x, o.z - w.z) * km < Math.max(w.apart, o.apart) && (o.rank > w.rank || o.rank == w.rank && o.seed > w.seed)) return false;
-            }
+        for (int[] d : Monasteries.around(reach)) {
+            int ox = cx + d[0], oz = cz + d[1], wx = SettlementIndex.wrapCell(ox);
+            // (no nearer than its square, save for harbours a little outside it)
+            if (Math.hypot(Math.max(0, Math.max((ox - 1L) * C - w.x, w.x - (ox + 2L) * C)), Math.max(0, Math.max((oz - 1L) * C - w.z, w.z - (oz + 2L) * C))) * km >= APART_LONE) continue;
+            Wish o = wish(wx, oz, wait);
+            if (o == null) all = false;
+            else if (o != NO_WISH && Math.hypot(o.x + (long) (ox - wx) * C - w.x, o.z - w.z) * km < Math.max(w.apart, o.apart) && (o.rank > w.rank || o.rank == w.rank && o.seed > w.seed)) return false;
+        }
         return all ? true : null;
     }
 

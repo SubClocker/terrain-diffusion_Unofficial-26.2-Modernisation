@@ -38,6 +38,10 @@ final class Shell {
 
     // ================================================================================================= walls
 
+    /** Windows two rows high under a low ceiling too, right up to the beam. */
+    boolean tall;
+    /** Width of a window bay where walls are massive; 0: as the wall has it. */
+    double bay;
     /** The flat roofs drawn so far: their walls and the row of the beams. */
     record Flat(Box b, int y) { }
     final List<Flat> flats = new ArrayList<>();
@@ -106,7 +110,7 @@ final class Shell {
                 };
             }
         } else {
-            int[] p = Frame.posts(n, (w == Wall.MUD || w == Wall.STONE || w == Wall.LIME || w == Wall.TURF ? 5 : 4) + (rhythm == 1 ? -0.8 : rhythm == 2 ? 1 : 0));
+            int[] p = Frame.posts(n, bay > 0 ? bay : (w == Wall.MUD || w == Wall.STONE || w == Wall.LIME || w == Wall.TURF ? 5 : 4) + (rhythm == 1 ? -0.8 : rhythm == 2 ? 1 : 0));
             for (int j = 0; j + 1 < p.length; j++) {
                 int s = p[j] + p[j + 1], c = 2 * j + 1 < p.length - 1 ? s / 2 : (s + 1) / 2;
                 r[c] = true;
@@ -123,7 +127,7 @@ final class Shell {
 
     /** One storey of one side. {@code win}: window cells; {@code out}: cells that look into the open; {@code blank}: a party wall. */
     void side(Face a, int y0, int y1, Wall w, boolean[] win, boolean[] out, boolean blank) {
-        int n = a.n, wy = y0 + 1, wh = y1 - y0 >= 3 && w != Wall.TURF ? 2 : 1;
+        int n = a.n, wy = y0 + 1, wh = y1 - y0 >= (tall ? 2 : 3) && w != Wall.TURF ? 2 : 1;
         if (w == Wall.TURF && l.boardFront && a.out == Direction.NORTH) w = Wall.BOARDS;
         boolean framed = w == Wall.PLASTER || w == Wall.BRICK || w == Wall.WEAVE || w == Wall.BOARDS;
         int[] posts = Frame.posts(n, l.framing == 1 || w == Wall.BOARDS && l.painted() ? n - 1 : w == Wall.BOARDS ? 5 : 3);

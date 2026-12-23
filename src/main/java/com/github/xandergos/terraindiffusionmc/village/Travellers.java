@@ -182,7 +182,8 @@ public final class Travellers {
 
     private static void steerAll(ServerLevel level, List<double[]> anchors) {
         for (Iterator<Map.Entry<java.util.UUID, Trip>> it = TRIPS.entrySet().iterator(); it.hasNext(); ) {
-            Trip t = it.next().getValue();
+            Map.Entry<java.util.UUID, Trip> e = it.next();
+            Trip t = e.getValue();
             Entity m = t.mover;
             if (m.isRemoved() || !m.isAlive()) {
                 // unloaded with its chunk (or died): if it loads again it is a stray and is removed then
@@ -202,6 +203,14 @@ public final class Travellers {
             // arrived?
             double dd = Math.hypot(m.getX() - t.destX(), m.getZ() - t.destZ());
             if (dd < t.arriveRadius()) {
+                if (RoadNetwork.lone(t.dest)) {   // at the gate of a monastery or a castle: a rest, and back again
+                    Trip back = new Trip(m, t.link, t.shift, !t.toB, t.kind);
+                    back.rider = t.rider;
+                    back.started = tick;
+                    back.restUntil = tick + 1200;
+                    e.setValue(back);
+                    continue;
+                }
                 arrive(level, t);
                 it.remove();
                 continue;

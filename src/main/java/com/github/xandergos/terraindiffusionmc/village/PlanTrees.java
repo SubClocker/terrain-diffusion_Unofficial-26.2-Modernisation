@@ -165,6 +165,11 @@ final class PlanTrees {
     private final class Look implements BlockSink {
         final Long2ObjectOpenHashMap<BlockState> b = new Long2ObjectOpenHashMap<>();
 
+        /** Open air that the building does not even clear: a tree that stands before the house is built keeps its leaves there. */
+        boolean free(int x, int y, int z) {
+            return !b.containsKey(BlockPos.asLong(x, y, z)) && get(x, y, z).isAir();
+        }
+
         @Override
         public boolean writable(int x, int z) {
             return true;
@@ -228,12 +233,15 @@ final class PlanTrees {
                         BuildingCatalogue.place(q.site(t, f.p.palette, f.p.targetBuildings), look);
                     }
                     if (!before(look, x, z, d, y, in) || !before(look, x + sx, z + sz, d, y, in) || !before(look, x - sx, z - sz, d, y, in)) continue;
-                    int top = 4;
-                    while (top < 6 && look.get(x, y + top, z).isAir()) top++;
                     double v = u(q.seed, 8);
                     Things.Tree k = tr == Tradition.COAST || tr == Tradition.DESERT ? v < 0.4 ? Things.Tree.FIG : v < 0.7 ? Things.Tree.ORANGE : Things.Tree.PEAR
                             : tr == Tradition.TROPICS || tr == Tradition.SAVANNA ? Things.Tree.ORANGE : v < 0.55 ? Things.Tree.PEAR : v < 0.8 ? Things.Tree.APPLE : Things.Tree.CHERRY;
                     int l0 = before(look, x - 2 * sx, z - 2 * sz, d, y, in) ? 2 : 1, h0 = before(look, x + 2 * sx, z + 2 * sz, d, y, in) ? 2 : 1;
+                    // up to the eaves, and not before the windows of the floor above
+                    int top = 3;
+                    for (boolean on = true; on && top < 6; top += on ? 1 : 0)
+                        for (int i = -l0; i <= h0; i++)
+                            if (!look.free(x + i * sx, y + top, z + i * sz) || !look.get(x + i * sx - d.getStepX(), y + top, z + i * sz - d.getStepZ()).isSolidRender()) on = false;
                     KeptTree w = KeptTree.wall(x, y, z, k, ns, l0, h0, top, SettlementIndex.mix(seed, x, z), KeptTree.climate(x, z));
                     if (w == null) return;
                     for (int i = -l0; i <= h0; i++) l.take(x + i * sx, z + i * sz);
@@ -254,7 +262,7 @@ final class PlanTrees {
         if (l.taken(x, z) || t.wy[t.i(x, z)] != Terrain.DRY) return false;
         if (in < 0 ? k != Layout.NONE && k != Layout.YARD && k != Layout.GARDEN || l.y(x, z) != y : k != Layout.PLOT || !b.get(x, y - 1, z).isSolidRender()) return false;
         for (int i = 0; i < 4; i++) {
-            if (!b.get(x, y + i, z).isAir()) return false;
+            if (!b.free(x, y + i, z)) return false;
             BlockState s = b.get(x - out.getStepX(), y + i, z - out.getStepZ());
             if (i < 3 && (!s.isSolidRender() || s.getBlock() instanceof LeavesBlock)) return false;
         }

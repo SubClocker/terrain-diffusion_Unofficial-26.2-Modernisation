@@ -91,7 +91,7 @@ final class Cloister {
             case BOREAL, TROPICS -> Walk.WOOD;
             case DESERT, SAVANNA -> Walk.ARCHES;
         };
-        int back = k.s.floors() > 0 ? Math.min(3, k.s.floors()) : p.garth ? 2 : k.roll(251) < 0.45 && l.t != Tradition.BOREAL && l.t != Tradition.DESERT ? 3 : 2;
+        int back = k.s.floors() > 0 ? Math.max(2, Math.min(3, k.s.floors())) : p.garth ? 2 : k.roll(251) < 0.45 && l.t != Tradition.BOREAL && l.t != Tradition.DESERT ? 3 : 2;
         int side = back > 1 && k.roll(252) < 0.55 ? back - 1 : back;
         floors[S] = back;
         if (p.e) floors[E] = p.n || k.roll(253) < 0.6 ? side : back;
@@ -451,6 +451,17 @@ final class Cloister {
         if (p.n && !low.isEmpty()) cover(low, ends, true); else for (int side : low) cover(List.of(side), ends, true);
         cover(same, ends, false);
         for (int side = 0; side < 4; side++) if (floors[side] > 0) sh.ceiling(range(side, 9), H * floors[side] - 1);
+        if (l.packing != null) for (int side = 0; side < 4; side++) if (floors[side] > 0) {   // the warm layer over beams and walks as well
+            Box b = range(side, 9);
+            int y = H * floors[side];
+            for (int x = b.x0() + 1; x < b.x1(); x++) for (int z = b.z0() + 1; z < b.z1(); z++) {
+                boolean room = false;   // where a taller range stands at the corner, these are its chambers
+                for (int o = 0; o < 4; o++) if (floors[o] > floors[side]) { Box c = range(o, 9); room |= x >= c.x0() && x <= c.x1() && z >= c.z0() && z <= c.z1(); }
+                if (room || !Kit.full(k.at(x, y - 1, z)) || !k.free(x, y, z) || !k.free(x, y + 1, z) || k.roofUnderY(x, z) == Integer.MAX_VALUE) continue;
+                k.set(x, y, z, l.packing);
+                k.set(x, y + 1, z, l.covering);
+            }
+        }
     }
 
     private void cover(List<Integer> sides, int ends, boolean lower) {
@@ -650,6 +661,7 @@ final class Cloister {
         }
         if (q.floor > 0) {   // the flight that comes up from below ends here
             for (int i = a; i <= b; i++) for (int o = 1; o < 4; o++) put(s, i, o, y - 1, Frame.AIR);
+            put(s, a, 4, y - 1, Frame.AIR);   // room for the head of who climbs below
             put(s, b, 4, y - 1, stair(l.boardStair, back, false));
         }
         if (q.floor == floors[s] - 1) {

@@ -332,9 +332,9 @@ final class Hermitage {
         int xl = w - 3, zl = 2;
         for (int y = 0; y < bell; y++) k.set(xl, y, zl, facing(B("ladder"), Direction.WEST));
         Room porter = in.room(new Box(c + 3, 2, w - 3, d - 3), 0, up - 1, new int[]{xl - 1, zl}, new int[]{xl, zl}), guard = in.room(new Box(2, 2, w - 3, d - 3), up, up + 4, new int[]{xl - 1, zl}, new int[]{xl, zl});
+        in.chamber(porter, k.s.type().beds(k.s.variant()));
         k.apart(43, () -> { porter.anywhere(Inside.barrel()); in.lamps(porter); });
-        in.chamber(guard, k.s.type().beds(k.s.variant()));
-        k.apart(44, () -> { in.table(guard); in.lamps(guard); });
+        k.apart(44, () -> { in.table(guard); guard.anywhere(B("chest")); in.lamps(guard); });
         int m = w / 2, n = d / 2;
         for (int z = 2; z < d - 2; z++) k.set(m, plate, z, Frame.log(l.post, Direction.Axis.Z));
         k.set(m, plate - 1, n, B("bell").trySetValue(BlockStateProperties.BELL_ATTACHMENT, net.minecraft.world.level.block.state.properties.BellAttachType.CEILING));

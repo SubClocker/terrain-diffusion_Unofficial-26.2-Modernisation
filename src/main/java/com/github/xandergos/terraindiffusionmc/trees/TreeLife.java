@@ -12,6 +12,7 @@ import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeGrowth;
 import com.github.xandergos.terraindiffusionmc.trees.core.Wood;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
+import com.github.xandergos.terraindiffusionmc.weather.snow.SnowBlocks;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraFeature;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -105,8 +106,12 @@ public final class TreeLife {
     private static boolean visit(ServerLevel level, BlockPos foot, TreeRecord t, TreeRecord.Trees trees, long now, boolean spread) {
         BlockState at = level.getBlockState(foot);
         boolean seedling = at.getBlock() instanceof SeedlingBlock;
-        if (!seedling && !TreeCells.isWood(at)) return false;
         RandomSource random = level.getRandom();
+        if (!seedling && SnowBlocks.buried(level, foot) instanceof BlockState b && (b.getBlock() instanceof SeedlingBlock || b.getBlock() instanceof CrownBlock)) {
+            t.next = now + later(random, 2);   // under the snow: it waits for the thaw
+            return true;
+        }
+        if (!seedling && !TreeCells.isWood(at)) return false;
         TreeForm form = TreeForm.get(t.form);
         if (form == null) {
             t.next = now + 20L * DAY;
@@ -274,6 +279,7 @@ public final class TreeLife {
         int fx, fy, fz;
         /** A tree that people keep: its boughs stay off walls and roofs and leave the way under them free. */
         boolean kept;
+        private final WayRoom ways = new WayRoom();
 
         void begin(ServerLevel l, BlockPos foot, LivingWood w, boolean kept) {
             level = l;
@@ -282,6 +288,7 @@ public final class TreeLife {
             fx = foot.getX();
             fy = foot.getY();
             fz = foot.getZ();
+            ways.begin(fx, fz);
             stamp++;
         }
 
@@ -307,7 +314,7 @@ public final class TreeLife {
             if (seen[c] != stamp) {
                 seen[c] = stamp;
                 BlockState s = state(x, y, z);
-                free[c] = tree.at(x, y, z) != 0 || yields(s) && !level.isOutsideBuildHeight(p) && !(kept && (x | z) != 0 && pruned(x, y, z));
+                free[c] = tree.at(x, y, z) != 0 || yields(s) && !level.isOutsideBuildHeight(p) && !ways.low(fx + x, fy + y, fz + z) && !(kept && (x | z) != 0 && pruned(x, y, z));
                 dark[c] = free[c] && level.getBrightness(LightLayer.SKY, p) < 5 && level.getBrightness(LightLayer.BLOCK, p) < 9;
             }
             return c;
@@ -694,7 +701,7 @@ public final class TreeLife {
         BlockPos p = new BlockPos(x, y, z);
         BlockState here = level.getBlockState(p), soil = level.getBlockState(p.below());
         if (!soil.is(BlockTags.SUPPORTS_VEGETATION) || soil.is(Blocks.FARMLAND) || !here.isAir() && !(here.canBeReplaced() && here.getFluidState().isEmpty())) return;
-        if (crowded(level, p) || !wild(level, p)) return;
+        if (crowded(level, p) || !wild(level, p) || com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, true)) return;
         plant(level, p, t.species, form, false, t.fit);
     }
 

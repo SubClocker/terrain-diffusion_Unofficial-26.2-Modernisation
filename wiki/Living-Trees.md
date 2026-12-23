@@ -101,8 +101,10 @@ them when they are young, so a dry summer counts for less.
 | Orchards | one kind to a field, in rows, round crowns on short stems; also olives and, in the wet hills, hazel |
 | Hedges and small woods | uncut trees, kept lower than in the wild |
 
-- **Room**: boughs keep two blocks off walls, one off lamps, and leave three blocks free above a way. No trunk stands
-  closer to a house than two blocks, along streets three, and none before a door. Roots do not lift the paving.
+- **Room**: boughs keep two blocks off walls, one off lamps, and leave four blocks free above a way,
+  five over a country road and over a street with trees in its paving. No trunk stands closer to a house than two blocks, on
+  the grass along streets three, and none before a door. Roots do not lift the paving. A tree on a house wall ends below
+  the windows of the floor above.
 - **The planner knows, not the world**: what stands round a tree comes from the plan of the village, so a tree is the same
   in whatever order the chunks are made, and one that reaches over a border comes out whole.
 - **Care**: these trees grow and age like all others, but they drop no seedlings into streets and gardens, and new
@@ -342,6 +344,8 @@ Living trees ask for a little more than block trees. Measured on the same ground
 | Faces to draw in a dense wood | 1 | 1.25 (1.35 with the loose leaves of [[Grass and Leaves]]) |
 | Memory for the blocks of a chunk above the ground | 6.5 KB | 8.3 KB |
 
+- A town of 24 houses with its orchards and an avenue costs 0.9 ms a chunk instead of 0.4: about 0.1 ms for a fruit tree,
+  0.4 for a poplar in a row, one for the old tree on the square.
 - Trees that stand still cost nothing: a chunk is looked at every half minute, and only a tree that is due does any work.
 - A step of growth of a big tree is much work. It is done in small pieces over several ticks, one to three milliseconds
   in each, the trees nearest to a player first. Felling happens at once, in the tick in which the trunk is cut through.

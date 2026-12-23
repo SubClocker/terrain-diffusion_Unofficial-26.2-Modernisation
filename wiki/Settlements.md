@@ -88,9 +88,10 @@ Where grain does not ripen people live from stock or from the sea. Each settleme
 follows it: hay meadows and pasture instead of wheat, a harbour instead of roads.
 
 - **Farming** as above: it needs a warmest month of 10 to 16 degC and more.
-- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, best from
-  900, and enough rain for grass. Slopes that no plough can use still count. Hamlets at least twice as far apart as
-  villages in the best farmland.
+- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, and with
+  enough rain for grass. A few farms stand just above that limit, in warm valleys and on inner shores; from there their
+  number grows evenly up to 500 degree-days. Slopes that no plough can use still count. Hamlets at least twice as far
+  apart as villages in the best farmland.
 - **Fishing** (fish, seals, birds): on cold coasts whose warmest month reaches at least 3 degC at the shore, more of
   them the longer the sea is free of ice.
 
@@ -180,8 +181,9 @@ No high wall surrounds them: a hedge, a low dry wall, a fence, or nothing at all
 road comes from, that of the nearest settlement. An island is reached by boat.
 
 **In the world** each is planned once on the finished ground, and every chunk draws its part, in any order. Where a road
-already crosses its ground nothing is built. A path leads from the gate to the nearest road if there is one within about
-60 blocks; otherwise it runs some 45 blocks towards the settlement and is overgrown further out. Fields, trees and plants
+already crosses its ground nothing is built. A road of its own leads to it from the nearest settlement that has roads: a
+trodden path to a hermitage, a small house or a ruin, a country road to an abbey. Where the sea lies between there is
+none. Travellers walk it too: they rest at the gate and go back. Fields, trees and plants
 keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves no room the house is smaller, and
 where nothing fits there is none, on the map neither.
 
@@ -213,7 +215,8 @@ things more than far ones. The walls then need ground that is gentle enough and 
 follow, and no road runs through them. Where nothing is good enough there is no castle.
 
 Water comes from a stream beside the wall, else from a well, in dry country and on bare rock from a cistern. The gate is
-on the side where the ground is most level, and a path leads from there towards the town.
+on the side where the ground is most level. A road leads there from the town, no steeper than 1 in 6 so that wagons get
+up, with bends where the hill is steeper; to a watch tower it is a path.
 
 ### What stands there
 
@@ -252,7 +255,8 @@ Shapes, sizes and numbers are a choice of the mod.
 - A **main street** follows the terrain (contour-friendly, no steep climbs), paved more often the larger the place
   (dirt path, gravel, cobbles, stone bricks in villages of 25+). Arteries and lanes branch off it.
 - A **square** in villages of 12+ buildings, with a well and, from 20 buildings, market stalls.
-- **Bridges** where a street crosses water and **quays** along the river bank or the coast in some waterside villages.
+- **Bridges** where a street crosses water, [footbridges](#roads-and-travellers) over small streams, and **quays** along
+  the river bank or the coast in some waterside villages.
 - About 80 % of a settlement's area is **farmland**: fields, pasture, orchards, fenced or walled (dry-stone walls in
   cold uplands, hedges elsewhere), and outlying **farmsteads** (a farmhouse, a barn and a coop, stable or granary
   round a yard). Larger villages sprawl further. Fields stop at a farmstead's yard (grass and trodden earth round the
@@ -371,6 +375,26 @@ plots and farmsteads. The walking level follows a running mean of the ground, at
 (gravel and coarse dirt, packed mud in dry country). Near villages of 25+ buildings the roads are paved (cobblestone
 and stone bricks, mud bricks in dry country) with slab half-steps. Rivers are crossed on plank decks just above the
 water with fence rails and posts that let the water through (nothing is dammed); high embankments get a guard fence.
+
+**Footbridges.** People on foot cross small streams (1 to 10 blocks wide) on footbridges. There are eleven kinds: one log or
+two, planks on beams with or without a rail, a railed bridge, a humped one a boat passes under, a low walk on stakes for
+wet ground, stone slabs on piers, a small stone arch, stepping stones, a roofed one, and a rope bridge between high banks.
+Which one is built depends on the building tradition of the region, on how rich the place is, on the width of the stream and
+on the height of its banks; the bridges of one village resemble each other. Bare logs lie at poor places and on field lanes,
+not in a village that can pay a carpenter or a mason. Every one is walked without a jump (steps are half a block high) and only
+its posts or piers stand in the water, so the stream runs on.
+
+- **In villages** a footbridge joins two streets that have houses near them, with a trodden or gravel path to both its ends,
+  where it saves at least 40 blocks of the way round on foot; less is enough by a watermill, a wash-house, a church, a chapel
+  or a tavern, and where a lane ends at the water. They stand at least 22 blocks apart along a stream (10 where one is the only
+  way to a house), and there are at most 2 and one more for every 4 houses. Yards give up a strip for a path only where there
+  is no other way; gardens never do.
+- **Field lanes** have one where they cross a small stream, for people on foot; carts drive through the water beside it. A lane
+  that crosses the same brook again within 48 blocks fords it there.
+- **Footpaths between hamlets** cross small streams on a footbridge instead of a bridge for carts. A poor hamlet has a ford with
+  stepping stones in its street. Wide roads keep their own bridges.
+
+The kinds, distances and numbers are choices of the mod, not measured from real villages.
 
 **Along the roads.** Milestones every 500 blocks, a wayside cross on some long roads, a cross and a signpost where a
 road meets a site that could not hold a village (a crossroads, or a lone farmstead at a dead end), an inn at

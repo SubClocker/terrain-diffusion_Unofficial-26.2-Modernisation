@@ -26,7 +26,7 @@ public class MonasteryStandCheck {
         if (!ok) bad++;
     }
 
-    private static int height(int x, int z) {
+    static int height(int x, int z) {
         double m = MonasteriesCheck.ground((z + 0.5) / SCALE, (x + 0.5) / SCALE);
         return HeightConverter.seaLevel() + (int) Math.floor(m / (30.0 / SCALE) + (m > 0 ? 1 : 0));
     }
@@ -100,6 +100,7 @@ public class MonasteryStandCheck {
         check("plants keep off, trees a little farther", clear);
         check(open + " of " + n + " can be walked into from outside", open == n);
         System.out.printf("%.2f s to plan one, %.2f s the longest%n", spent / 2e9 / Math.max(1, n + gone), worst / 1e9);
+        check(LightStandCheck.broken(), LightStandCheck.whole());
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

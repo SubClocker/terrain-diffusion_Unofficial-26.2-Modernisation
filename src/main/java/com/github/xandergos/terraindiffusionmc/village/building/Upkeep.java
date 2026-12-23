@@ -251,6 +251,13 @@ final class Upkeep {
                 int lost = 1 + (int) (h * h * 7 + 1.6 * k.h(x, 7, z));
                 c = y == under || room ? y + 1 : Math.max(Math.max(y + 1, 2), under + 1 - lost);
                 if (y == under && !l.flat) c = under + 1;
+                // over an upper floor two rows of the wall stay: who climbs about in the ruin does not walk off its edge
+                for (Direction s : Frame.SIDES) {
+                    int over = k.loft.get(x + s.getStepX(), z + s.getStepZ(), Integer.MIN_VALUE), f = over - 1;
+                    if (over == Integer.MIN_VALUE) continue;
+                    while (f > 0 && k.free(x + s.getStepX(), f, z + s.getStepZ())) f--;
+                    if (f > 1) c = Math.max(c, f + 3);
+                }
             }
             boolean rafter = Math.floorMod((fall == Direction.Axis.X ? z : x) - first, 3) == 0 && !(q < 0.3 && k.h(fall == Direction.Axis.X ? 0 : x, 8, fall == Direction.Axis.X ? z : 0) < 0.6);
             for (int y = Math.max(0, c); y <= high; y++) if (!k.free(x, y, z)) k.set(x, y, z, Frame.AIR);

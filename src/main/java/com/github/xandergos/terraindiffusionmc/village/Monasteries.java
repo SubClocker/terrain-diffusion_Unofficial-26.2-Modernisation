@@ -222,6 +222,32 @@ public final class Monasteries {
         return out;
     }
 
+    /**
+     * The monasteries within {@code far} blocks of a block rectangle whose road, from the settlement {@link
+     * MonasteryRoads#to} names, may touch it. Of the others it looks only at the gap they would lie in.
+     */
+    static List<Monastery> leading(int x0, int z0, int x1, int z1, int far) {
+        List<Monastery> out = new ArrayList<>();
+        if (!SettlementIndex.enabled()) return out;
+        SettlementIndex.checkStamp();
+        final int C = SettlementIndex.cellBlocks();
+        for (int uz = Math.floorDiv(z0 - far, C); uz <= Math.floorDiv(z1 - 1 + far, C); uz++)
+            for (int ux = Math.floorDiv(x0 - far, C); ux <= Math.floorDiv(x1 - 1 + far, C); ux++) {
+                int wx = SettlementIndex.wrapCell(ux), shift = (ux - wx) * C;
+                if (region(wx, uz).list.get(slot(wx, uz)) == NOTHING) continue;
+                Gap g = gap(wx, uz, true);
+                if (g == null || g == NO_GAP) continue;
+                SettlementIndex.Placed to = MonasteryRoads.to(g.x, g.z, g.near);
+                if (to == null) continue;
+                // (a line keeps within a quarter of its length of the straight one, and leaves its ends by some blocks)
+                double ax = g.x + shift, az = g.z, bx = to.x() + shift, bz = to.s().z(), by = 0.25 * Math.hypot(ax - bx, az - bz) + 250;
+                if (Math.max(ax, bx) + by < x0 || Math.min(ax, bx) - by >= x1 || Math.max(az, bz) + by < z0 || Math.min(az, bz) - by >= z1) continue;
+                Monastery m = listed(wx, uz, true);
+                if (m != NOTHING) out.add(m.moved(shift));
+            }
+        return out;
+    }
+
     private static Region region(int cx, int cz) {
         int rx = Math.floorDiv(cx, RC), rz = Math.floorDiv(cz, RC);
         long k = SettlementIndex.key(rx, rz);
@@ -325,6 +351,19 @@ public final class Monasteries {
         return m;
     }
 
+    private static final ConcurrentHashMap<Integer, int[][]> AROUND = new ConcurrentHashMap<>();
+
+    /** The cells {dx, dz} within {@code reach} each way of one, without it, the nearest first: who is beaten is mostly beaten by one close by, and then nothing farther has to be known. */
+    static int[][] around(int reach) {
+        return AROUND.computeIfAbsent(reach, r -> {
+            int[][] a = new int[(2 * r + 1) * (2 * r + 1) - 1][];
+            int n = 0;
+            for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) if (dx != 0 || dz != 0) a[n++] = new int[]{dx, dz};
+            java.util.Arrays.sort(a, java.util.Comparator.<int[]>comparingInt(d -> d[0] * d[0] + d[1] * d[1]).thenComparingInt(d -> d[1]).thenComparingInt(d -> d[0]));
+            return a;
+        });
+    }
+
     /** Whether no gap near that of a cell goes before it; null when that is not known. */
     private static Boolean best(int cx, int cz, Gap g, boolean wait) {
         final int C = SettlementIndex.cellBlocks();
@@ -333,17 +372,15 @@ public final class Monasteries {
         if (SettlementIndex.unit(SettlementIndex.mix(g.seed, 3, 4)) >= part * part) return false;
         final int reach = (int) Math.ceil(s / (CELL_KM / 2)) + 1;
         boolean all = true;
-        for (int dz = -reach; dz <= reach; dz++)
-            for (int dx = -reach; dx <= reach; dx++) {
-                if (dx == 0 && dz == 0) continue;
-                int ox = cx + dx, oz = cz + dz, wx = SettlementIndex.wrapCell(ox);
-                // (no nearer than its square: most cells are ruled out without a look)
-                if (Math.hypot(Math.max(0, Math.max(ox * (long) C - g.x, g.x - (ox + 1L) * C)), Math.max(0, Math.max(oz * (long) C - g.z, g.z - (oz + 1L) * C))) * km >= s) continue;
-                Gap o = gap(wx, oz, wait);
-                if (o == null) all = false;
-                else if (o != NO_GAP && Math.hypot(o.x + (long) (ox - wx) * C - g.x, o.z - g.z) * km < s
-                        && (o.rank > g.rank || o.rank == g.rank && o.seed > g.seed)) return false;
-            }
+        for (int[] d : around(reach)) {
+            int ox = cx + d[0], oz = cz + d[1], wx = SettlementIndex.wrapCell(ox);
+            // (no nearer than its square: most cells are ruled out without a look)
+            if (Math.hypot(Math.max(0, Math.max(ox * (long) C - g.x, g.x - (ox + 1L) * C)), Math.max(0, Math.max(oz * (long) C - g.z, g.z - (oz + 1L) * C))) * km >= s) continue;
+            Gap o = gap(wx, oz, wait);
+            if (o == null) all = false;
+            else if (o != NO_GAP && Math.hypot(o.x + (long) (ox - wx) * C - g.x, o.z - g.z) * km < s
+                    && (o.rank > g.rank || o.rank == g.rank && o.seed > g.seed)) return false;
+        }
         return all ? true : null;
     }
 

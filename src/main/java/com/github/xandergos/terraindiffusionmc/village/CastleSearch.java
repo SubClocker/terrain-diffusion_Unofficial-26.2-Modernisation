@@ -253,7 +253,7 @@ final class CastleSearch {
         int x0 = j0 * s, z0 = i0 * s;
         java.util.HashSet<Long> had = new java.util.HashSet<>();
         List<RoadNetwork.PlacedLink> all = new ArrayList<>();
-        if (town != null) for (RoadNetwork.PlacedLink l : RoadNetwork.linksOf(town)) if (had.add(l.l().key)) all.add(l);
+        if (town != null) for (RoadNetwork.PlacedLink l : RoadNetwork.away(town)) if (had.add(l.l().key)) all.add(l);
         for (RoadNetwork.PlacedLink l : RoadNetwork.linksIn(x0, z0, x0 + n * s, z0 + n * s, 0)) if (had.add(l.l().key)) all.add(l);
         if (RoadNetwork.missed()) throw new SiteSearch.NoGround(null);
         byte[] on = new byte[n * n];

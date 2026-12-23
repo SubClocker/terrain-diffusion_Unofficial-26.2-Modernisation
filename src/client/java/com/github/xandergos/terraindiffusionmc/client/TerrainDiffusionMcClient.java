@@ -64,6 +64,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         com.github.xandergos.terraindiffusionmc.client.sun.ClientSky.init();
         // short grass on the ground and shaggy leaves on the trees, drawn only
         com.github.xandergos.terraindiffusionmc.client.foliage.FoliageDetail.init();
+        com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.init();
         // rivers' currents from a server that runs elsewhere (a player's movement is worked out by its own client)
         ClientPlayNetworking.registerGlobalReceiver(com.github.xandergos.terraindiffusionmc.world.RiverFlowPayload.TYPE,
                 (payload, context) -> com.github.xandergos.terraindiffusionmc.world.RiverFlowSync.receive(payload));
@@ -101,6 +102,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
                 ClientWeather.holdClouds(!client.level.tickRateManager().runsNormally());
                 ClientWeather.tick(clock, sunSin);
             }
+            com.github.xandergos.terraindiffusionmc.client.ambient.SoundPhysicsLink.tick(client);
             WindSoundHandler.tick(client);   // the wind heard where the player stands
             // positional ambient sounds (#72): leaves, grass, sand, rivers, lakes, surf, wind from its direction
             com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.tick(client);
@@ -131,6 +133,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         PlanetClient.init();
         // the weather to shader packs (Iris, Distant Horizons, Photon)
         WeatherShaderBridge.init();
+        com.github.xandergos.terraindiffusionmc.client.curve.WorldCurvature.init();
         com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.init();
         com.github.xandergos.terraindiffusionmc.client.storm.LightningClient.init();
         ClientSettings.load();

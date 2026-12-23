@@ -134,7 +134,9 @@ public final class VillageCommands {
             for (RoadNetwork.PlacedLink l : links) {
                 SettlementIndex.Settlement o = l.l().other(f.s);
                 int ox = o.x() + (o.id() == l.l().b.id() ? l.l().bShift : 0) + l.shiftX() + f.shift;
-                sb.append(String.format(Locale.ROOT, "%n  %s to %s at %d, %d (%d buildings, %.0f blocks)", cls[l.l().cls], SettlementNames.of(o), ox, o.z(), o.buildings(), l.l().length()));
+                if (CastleRoads.is(o)) sb.append(String.format(Locale.ROOT, "%n  %s to the castle at %d, %d (%.0f blocks)", cls[l.l().cls], ox, o.z(), l.l().length()));
+                else if (RoadNetwork.lone(o)) sb.append(String.format(Locale.ROOT, "%n  %s to the monastery %s at %d, %d (%.0f blocks)", cls[l.l().cls], SettlementNames.of(o), ox, o.z(), l.l().length()));
+                else sb.append(String.format(Locale.ROOT, "%n  %s to %s at %d, %d (%d buildings, %.0f blocks)", cls[l.l().cls], SettlementNames.of(o), ox, o.z(), o.buildings(), l.l().length()));
             }
             return sb.toString();
         });

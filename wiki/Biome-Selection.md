@@ -75,7 +75,7 @@ The classifier also gets:
 - the **closed basins**: how far a point lies inside a basin with no outlet, and the height of its floor
 - the **topographic wetness index** ln(a / tan β) of [[Hillslope Soils and Wetness]]: how much water the slopes above send through the point
 - the share of **glacial till**: ground the ice sheets of the last ice age covered
-- the **shore**: the distance to the sea, and how open the nearest shore is to the waves (0 to 1). Rays run up to 960 m over the water in 16 directions, weighted by the mod's wave climate, as for the beach profiles.
+- the **shore**: the distance to the sea, and how open the nearest shore is to the waves (0 to 1). Rays run up to 960 m over the water in 16 directions, weighted by the mod's wave climate, as for the beach profiles. Only water that is joined to the sea counts, or water more than 960 m long: a small dip below sea level inland has no beach, mud, salt marsh or dunes round it.
 
 ### Geology and realms
 
