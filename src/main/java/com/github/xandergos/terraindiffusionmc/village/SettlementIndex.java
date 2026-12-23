@@ -374,6 +374,9 @@ public final class SettlementIndex {
         if (other != null) {
             if (other.early) LocalTerrainProvider.Behind.hurry();
             r = other.region.join();
+            // (work ahead of time ends when the world is closed; who still needs the region, for a chunk that is finished and
+            // saved, makes it himself then)
+            if (r == null && other.early && h.still()) return region(cx, cz, true);
             if (r == null) MISSED.get()[0] = true;
             return r;
         }
