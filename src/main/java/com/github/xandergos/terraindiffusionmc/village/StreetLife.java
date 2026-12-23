@@ -679,7 +679,7 @@ final class StreetLife {
             if (r.next() > 0.2 + 0.15 * w.stage) continue;
             Things.Tree k = Things.treeOf(pal, false, r.next());
             if (k == Things.Tree.FRUIT) k = Things.treeOf(pal, true, r.next());
-            if (k == Things.Tree.NONE) continue;
+            if (!KeptTree.stands(k, l)) continue;
             if (kept == null) kept = fronts();
             Greens.Pit pit = Greens.pit(w.stage, SettlementIndex.mix(f.s.seed(), w.owner, 7));
             double side = r.next() < 0.5 ? -1 : 1;
@@ -698,10 +698,11 @@ final class StreetLife {
             double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
             Direction out = Things.dir(Math.atan2(nz, nx));
             boolean put = false;
-            for (double off = w.r.halfAt(i) - 0.6; off > 1.5 && !put; off -= 0.5) {
+            // (where wagons pass no trunk stands nearer to the middle than 2.4: three blocks stay free for the one that drives there; two meet between the trees)
+            for (double off = w.r.halfAt(i) - 0.6; off > (w.carts() ? 2.4 : 1.5) && !put; off -= 0.5) {
                 int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
                 if (!spare(x, z, 4) || !l.alone(x, z) || f.stall(x, z) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !aside(x, z, out) || !passes(x, z, nx, nz)
-                        || kept(kept, x, z) || !Greens.sits(l, x, z, l.y(x, z)) || !roomy(x, l.y(x, z), z, k)) continue;
+                        || kept(kept, x, z) || !Greens.sits(l, x, z, l.y(x, z)) || !roomy(x, l.y(x, z), z, k) || !KeptTree.grows(l, x, z, k)) continue;
                 long v = r.own();
                 Things.Age age = Things.ageOf(0.1 * w.upkeep, v);
                 Greens.pit(l, x, z, l.y(x, z), pit, k == Things.Tree.PLANE && age == Things.Age.OLD, pal, f.stones, f.p.tAnn);

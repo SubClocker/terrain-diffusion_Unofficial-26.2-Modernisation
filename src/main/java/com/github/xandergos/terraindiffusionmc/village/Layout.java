@@ -145,6 +145,29 @@ final class Layout {
     /** Columns of a country road that runs through the plan but is drawn by itself. */
     final java.util.BitSet road = new java.util.BitSet();
 
+    /** Where wagons go: by column the first block over them that may be filled; null: nowhere. */
+    short[] cart;
+    static final short NO_CART = Short.MIN_VALUE;
+    /** How high a loaded wagon stands. */
+    private static final int LOAD = 5;
+
+    /** Keeps the outline of a loaded wagon free of boughs over a way: a block wider on both sides than the way itself, two in tight bends. */
+    void carts(Route r) {
+        if (cart == null) java.util.Arrays.fill(cart = new short[kind.length], NO_CART);
+        for (int i = 0; i < r.n; i++) {
+            int a = Math.max(0, i - 4), b = Math.min(r.n - 1, i + 4);
+            double turn = b - a < 4 ? 0 : Math.abs(Math.IEEEremainder(r.heading(b) - r.heading(a), 2 * Math.PI)) / Math.max(1, r.s[b] - r.s[a]);
+            double half = r.halfAt(i) + (turn > 1 / 12.0 ? 2 : 1);
+            int up = (int) Math.ceil(r.y[i] - 0.01) + LOAD, reach = (int) Math.ceil(half);
+            for (int z = (int) Math.floor(r.z[i]) - reach; z <= r.z[i] + reach; z++)
+                for (int x = (int) Math.floor(r.x[i]) - reach; x <= r.x[i] + reach; x++) {
+                    if (!t.in(x, z) || Math.hypot(x + 0.5 - r.x[i], z + 0.5 - r.z[i]) > half) continue;
+                    int k = t.i(x, z);
+                    if (kind[k] != PLOT && up > cart[k]) cart[k] = (short) up;
+                }
+        }
+    }
+
     /** The layout as it is now; what is drawn already is shared. */
     Layout copy() {
         Layout n = new Layout(t, o);
@@ -391,7 +414,9 @@ final class Layout {
                 int i = z * t.w + x;
                 byte k = kind[i];
                 int wx = t.x0 + x, wz = t.z0 + z, level = lv[i] >> 1;
-                if (walk(k) || k == JETTY) o.crown(wx, wz, (lv[i] + 1 >> 1) + (k == KERB ? 3 : 4));
+                int over = walk(k) || k == JETTY ? (lv[i] + 1 >> 1) + (k == KERB ? 3 : 4) : NO_CART;
+                if (cart != null && cart[i] > over) over = cart[i];
+                if (over != NO_CART) o.crown(wx, wz, over);
                 if (k == NONE || k == PLOT || k == BRIDGE || k == JETTY || fill[i] == null) continue;
                 BlockState s = top[i];
                 boolean odd = (lv[i] & 1) != 0;

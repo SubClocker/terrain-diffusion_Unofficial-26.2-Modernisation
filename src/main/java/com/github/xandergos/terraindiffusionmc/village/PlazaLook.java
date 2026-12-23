@@ -383,7 +383,7 @@ final class PlazaLook {
     /** An old tree with a seat of stone round it. */
     private void tree(int x, int z, int y, boolean old, long v) {
         Things.Tree k = Things.treeOf(pal, true, SettlementIndex.unit(v));
-        if (k == Things.Tree.NONE) return;
+        if (!KeptTree.grows(l, x, z, k)) return;
         // a living trunk stands in the middle of its column, and an old one fills the columns round it too
         int a = KeptTree.living() ? -2 : -1;
         for (int dz = a; dz <= 2; dz++)
@@ -398,7 +398,7 @@ final class PlazaLook {
 
     /** A young or grown tree in a pit of its own; true where it found room. */
     private boolean small(int x, int z, Things.Tree k, long v) {
-        if (!g.fits(x, z, 1, 1, 1) || k == Things.Tree.NONE || !l.alone(x, z) || f.stall(x, z) || f.faces(x, z)) return false;
+        if (!g.fits(x, z, 1, 1, 1) || !KeptTree.grows(l, x, z, k) || !l.alone(x, z) || f.stall(x, z) || f.faces(x, z)) return false;
         for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall
         int y = l.y(x, z);
