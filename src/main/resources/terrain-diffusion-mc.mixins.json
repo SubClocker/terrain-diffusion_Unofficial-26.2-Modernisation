@@ -84,6 +84,7 @@
     "sun.PhantomSpawnerSunMixin",
     "sun.PlayerSunContextMixin",
     "sun.PlayerTickSunContextMixin",
+    "sun.PrepareSpawnSunMixin",
     "sun.ServerLevelWakeSunMixin",
     "sun.SleepStatusLocalMixin"
   ],

@@ -139,6 +139,20 @@ public final class SunWorld {
         for (ServerPlayer p : s.getPlayerList().getPlayers()) send(p);
     }
 
+    /**
+     * Works out the sun where a player is about to arrive, on a thread of its own, while the ground there is made ready: the
+     * climate of 750 km around takes some tenths of a second, and the whole world stood still for it as the player came in.
+     */
+    public static void ahead(ServerLevel level, java.util.concurrent.CompletableFuture<net.minecraft.world.phys.Vec3> place) {
+        if (!LocalSun.serverClimate() || level.dimension() != net.minecraft.world.level.Level.OVERWORLD) return;
+        double mpb = metresPerBlock();
+        place.thenAcceptAsync(v -> SunField.phiAndGradient(v.x * mpb, v.z * mpb), r -> {
+            Thread t = new Thread(r, "sun-ahead");
+            t.setDaemon(true);
+            t.start();
+        });
+    }
+
     /** The player's sun, eased on the client from its previous value. */
     public static void send(ServerPlayer p) {
         send(p, false);
