@@ -794,6 +794,8 @@ public final class RiverRouter {
         }
 
         private volatile CellRivers seen;
+        /** Vertices of all its courses as it was put away. */
+        private int kept;
 
         /** These rivers with their positions counted from native pixel (oi, oj), for a look at several cells at once. */
         public CellRivers from(int oi, int oj) {
@@ -812,10 +814,16 @@ public final class RiverRouter {
     private final Lowfreq lowfreq;
     private final long seed;
     private final FastNoiseLite meander;
+    /** The most vertices of courses kept at once (63 bytes each, 75 MB in all): of cells full of winding brooks fewer are kept than 256. */
+    private static final int MOST_KEPT = 1_200_000;
+    /** Vertices of all cells in {@link #cache}. */
+    private int kept;
     private final Map<Long, CellRivers> cache = new LinkedHashMap<>(256, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, CellRivers> e) {
-            return size() > 256;
+            if (size() <= 256) return false;
+            kept -= e.getValue().kept;
+            return true;
         }
     };
     /** Where each cell's rivers leave it, as decided by the cell. */
@@ -907,10 +915,19 @@ public final class RiverRouter {
             if (r != null) return r;
         }
         CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, true) : compute(ci, cj, true);
-        synchronized (cache) {
-            cache.put(key, r);
-        }
+        keep(key, r);
         return r;
+    }
+
+    /** Puts a cell's rivers away, and lets go of those not asked for the longest while there are too many. */
+    private void keep(long key, CellRivers r) {
+        synchronized (cache) {
+            for (Reach a : r.reaches) r.kept += a.n;
+            kept += r.kept;
+            CellRivers had = cache.put(key, r);   // (two threads may have worked out the same cell)
+            if (had != null) kept -= had.kept;
+            for (var it = cache.values().iterator(); kept > MOST_KEPT && cache.size() > 1; it.remove()) kept -= it.next().kept;
+        }
     }
 
     /** Forgets what was made for another world. */
@@ -918,6 +935,7 @@ public final class RiverRouter {
         synchronized (cache) {
             if (madeFor != madeFor()) {   // another world, whose rivers are made differently
                 cache.clear();
+                kept = 0;
                 synchronized (exitMemo) {
                     exitMemo.clear();
                 }
