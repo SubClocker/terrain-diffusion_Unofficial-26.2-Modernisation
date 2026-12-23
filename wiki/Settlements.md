@@ -180,11 +180,12 @@ All of these numbers are design values of the mod.
 
 - **Size.** The main square is measured by the houses that live from it: about 85 m² at 6 houses, 270
   at 16, 520 at 30, 760 at 45, 1,250 at 70 and 1,800 at 100, a quarter more or less, and never more than 70 + 14 for
-  every house up to 60 and 26 for every one after that. Greens may be 40 % larger. On a hillside it is about 60 % of that.
-- **Outline.** No two are alike: sides bend, corners are cut where a lane comes in, and houses line all sides but the open
+  every house up to 60 and 26 for every one after that. Greens may be 40 % larger. On a hillside it is about 60 % of that. The short side is 30 blocks at most.
+- **Outline.** Sides bend, corners are cut where a lane comes in, and houses line all sides but the open
   ones. Carts three blocks wide can cross from every main street to every other.
 - **More with time.** A place begins with its main square; towns also with a church square and a quay square. The others
-  come in as it grows, one at a time.
+  come in as it grows, one at a time; a town of 100 houses may have nine. In rich towns halls and shops open to the main
+  square with an arcade.
 - **Development** goes in six steps, by wealth, number of houses, paving of the place and rank of the square: trodden earth
   or grass; gravel; field stones round a well; cobbles with a gutter and an edge of flagstones; laid patterns (bands,
   lattice, diagonal, fans, frames, checker, herringbone, rays, rings, carpet) in two kinds of stone; and the same with
@@ -211,7 +212,9 @@ All of these numbers are design values of the mod.
 A quay is a trodden bank held by posts, gravel behind boulders, timber or dressed stone, by the wealth of the place. It is
 divided into stretches with a use of their own: landing place with goods, a crane and scales; boats; nets and drying racks;
 washing steps; benches; a row of trees; tavern tables; a place for anglers. Between them the edge has bollards, a kerb,
-a wall, chains or a railing. Stairs and ladders go down to the water, and rich quays have a customs booth.
+a wall, chains or a railing. Nets, tubs, barrels, boards, firewood and, by the sea, weed for the fields lie in the gaps, more
+of them on a poor quay than on a rich one. A poor sea quay always has a stretch where fish dries, and boats are drawn up
+where the bank beside it is flat. Stairs and ladders go down to the water, and rich quays have a customs booth.
 
 ### Along the streets
 

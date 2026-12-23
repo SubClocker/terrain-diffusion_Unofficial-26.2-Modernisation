@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
@@ -129,15 +130,30 @@ final class QuayLife {
             int len = 12 + (int) (r.next() * 11), to = Math.min(hi + 1, a + len);
             if (hi + 1 - to < 8) to = hi + 1;
             Reach k = choose(a, to, last);
+            // a poor sea quay lives by its fish: at the latest the last stretch dries it
+            if (!q.river && q.stage < 4 && to == hi + 1 && k != Reach.TAVERN && !Arrays.asList(reach).contains(Reach.FISH)) k = Reach.FISH;
             for (int e = a; e < to; e++) reach[e - q.a0] = k;
             fill(k, a, to);
             last = k;
             a = to;
         }
         lamps(lo, hi);
+        odds(lo, hi);
         edge(lo, hi);
         face(lo, hi);
         ashore();
+    }
+
+    /** Small things in the gaps between the others, more of them on a quay that lives by fishing than on a rich one kept clear. */
+    private void odds(int lo, int hi) {
+        for (int a = lo + 2 + (int) (r.next() * 4); a < hi - 2; a++) {
+            Reach k = reach[a - q.a0];
+            if (k == Reach.SEATS || k == Reach.TREES || k == Reach.TAVERN || rows == 1 && open[a - q.a0]) continue;
+            int len = r.next() < 0.6 && fits(a, 2, rows - 1, 1) && !(rows == 1 && open[a + 1 - q.a0]) ? 2 : 1, w = q.frontAt(a) - rows + 1, e = al == q.side ? a : a + len - 1;
+            if (!fits(a, len, rows - 1, 1)) continue;
+            Wares.odd(l, x(e, w), z(e, w), q.yAt(a), al, len, !q.river, q.stage, pal, r.own());
+            a += len + (q.stage < 3 ? 2 + (int) (r.next() * 4) : 4 + (int) (r.next() * 11));
+        }
     }
 
     private void gap(int a, int b) {
@@ -157,6 +173,7 @@ final class QuayLife {
         double[] w = q.river
                 ? new double[]{1.2, q.stage >= 2 && q.stage < 5 ? 1 : 0.5, 1.2, 0.3, 1.6, 1.7, trees ? 2.4 : 0, 0, 1.2}
                 : new double[]{0.7, 2.2 + 0.4 * q.stage, 2, q.stage < 4 ? 2.6 : 1.2, 0.6, 1.2, trees ? 0.9 : 0, 0, 0.5};
+        if (q.a1 - q.a0 < 90) w[0] *= 0.3;
         if (last != null) w[last.ordinal()] = 0;
         double sum = 0, u = r.next();
         for (double e : w) sum += e;
