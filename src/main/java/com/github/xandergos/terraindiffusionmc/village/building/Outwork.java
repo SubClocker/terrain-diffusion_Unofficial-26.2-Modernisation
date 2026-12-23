@@ -380,14 +380,21 @@ final class Outwork {
 
     // ================================================================================================= charcoal and peat
 
-    /** A round stack smoking under earth, on large plots a second one, stacked and not yet covered or raked out; the burners' hut of logs, sods or poles. */
+    /**
+     * Wood that smoulders under earth: round stacks, one to three of them, some not yet covered or raked out, a long clamp, or an oven of
+     * stone; the burners' hut of logs, sods or poles before or behind the wood for the next stack.
+     */
     private void charcoal() {
         double q = k.roll(512);
         int kind = q < 0.4 && l.single != Wall.LIME && l.single != Wall.MUD ? 2 : q < 0.6 && !l.p.arid() ? 1 : 0;   // logs or walls; sods; poles
-        int n = w >= 16 ? 2 : 1;
+        double form = k.roll(516);
+        boolean clamp = form >= 0.4 && form < 0.62, oven = form >= 0.86, front = k.roll(517) < 0.45;
+        int n = clamp || oven && w < 16 ? 0 : w >= 16 || form >= 0.62 && !oven ? 2 : 1;
         for (int i = 0; i < w; i++) for (int z = 0; z < d; z++) k.set(i, -1, z, B(turf));
         BlockState earth = B("coarse_dirt");
-        for (int j = 0; j < n; j++) {
+        if (clamp) clamp(w - 7, 2, w - 3, Math.min(d - 3, 10));
+        if (oven) oven(w - 4 - (w > 13 ? 1 : 0), w >= 16 ? d - 4 : 4);
+        for (int j = 0; j < (oven ? Math.min(n, 1) : n); j++) {
             double r = j == 0 && w >= 16 ? 3.2 : 2.3;   // the hut keeps a few blocks away from the fire
             int cx = w - 1 - (r > 3 ? 3 : 2) - (w > 13 ? 1 : 0), cz = j == 0 ? r > 3 ? 4 : 3 : d - 4;
             int state = j == 0 ? 0 : k.h(j, 31, 1) < 0.6 ? 1 : 2;
@@ -412,9 +419,9 @@ final class Outwork {
             }
             k.set(x(cx), top - 1, cz, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, false));
         }
-        if (kind == 0) hut(m(1, d - 6, 5, d - 2), Direction.NORTH, l.single == Wall.LIME || l.single == Wall.MUD ? l.single : Wall.LOGS, 3, Shell.GABLE, true);
+        if (kind == 0) hut(front ? m(1, 1, 5, 5) : m(1, d - 6, 5, d - 2), front ? near() : Direction.NORTH, l.single == Wall.LIME || l.single == Wall.MUD ? l.single : Wall.LOGS, 3, Shell.GABLE, true);
         else {   // a round hut of poles, under sods or bark
-            int cx = 3, cz = d - 4, px = x(cx);
+            int cx = 3, cz = front ? 3 : d - 4, px = x(cx);
             BlockState sod = B("rooted_dirt"), bark = B("stripped_spruce_wood");
             Paint skin = kind == 1 ? f.mix("rooted_dirt", "coarse_dirt", 40) : f.mix("stripped_spruce_wood", "spruce_planks", 30);
             Frame.Cover cone = kind == 1 ? new Frame.Cover(Frame.plain(bottom(B("mud_brick_slab"))), Frame.plain(B("mud_brick_stairs")), Frame.plain(sod), sod)
@@ -435,18 +442,65 @@ final class Outwork {
             r.lamp(x(cx), cz);
         }
         // wood for the next stack, the place where the coal is bagged
-        for (int i = 0; i < 3; i++) for (int y = 0; y < (i == 2 ? 1 : 2); y++) for (int z = 1; z < 3; z++) k.put(x(1 + i), y, z, Frame.log(B(wood + "_log"), Direction.Axis.Z));
+        int z0 = front ? d - 3 : 1;
+        if (k.roll(518) < 0.5) { for (int i = 0; i < 3; i++) for (int y = 0; y < (i == 2 ? 1 : 2); y++) for (int z = z0; z < z0 + 2; z++) k.put(x(1 + i), y, z, Frame.log(B(wood + "_log"), Direction.Axis.Z)); }
+        else for (int i = 0; i < 4; i++) for (int y = 0; y < (i % 3 == 0 ? 1 : 2); y++) k.put(x(1 + i), y, front ? d - 2 : 1, Frame.log(B(wood + "_log"), Direction.Axis.Z));
         job(w / 2 - 1, 1, facing(B("fletching_table"), Direction.NORTH), "fletcher");
         for (int z : new int[]{0, d - 2}) for (int i : new int[]{w / 2 + 2, w / 2 - 2, w / 2 + 3}) if (k.free(x(i), 0, z) && k.free(x(i), 2, z)) { g.lampPost(x(i), z); break; }   // beside the way in
         k.doorAt(w / 2, 0, BuildingCatalogue.DOOR_FRONT);
     }
 
-    /** One to three trenches in steps, the turves in rows, rings or beehive stacks, a hut or a sledge. */
+    /** A long clamp: billets laid across under earth, open at the end that is still being stacked. */
+    private void clamp(int a0, int z0, int a1, int z1) {
+        for (int z = z0; z <= z1; z++) for (int y = 0; y < 3; y++) for (int a = a0 + y; a <= a1 - y; a++) {
+            boolean bare = z < z0 + 2, skin = y == 2 || a == a0 + y || a == a1 - y;
+            if (z == z1 && y > 0 || z == z1 - 1 && y == 2) continue;   // it slopes down to the back
+            k.set(x(a), y, z, bare || !skin ? Frame.log(B(wood + "_log"), Direction.Axis.Z) : !l.p.arid() && y > 0 && k.h(a, 36, z) < 0.6 ? B("grass_block") : B("coarse_dirt"));
+        }
+        for (int z = z0 + 3; z < z1 - 1; z += 3) k.set(x((a0 + a1) / 2), 2, z, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, false));
+        for (int z = z0; z <= z1; z++) for (int a = a0 - 1; a <= a1 + 1; a++) k.set(x(a), -1, z, B("coarse_dirt"));
+    }
+
+    /** An oven of rough stone like a beehive, its mouth walled up with bricks while it burns. */
+    private void oven(int a, int z) {
+        for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) {
+            double e = Math.hypot(i, j);
+            if (e > 3.3 || a + i >= w || z + j >= d) continue;
+            k.set(x(a + i), -1, z + j, B("coarse_dirt"));
+            for (int y = 0; y < 4; y++) {
+                double r = y < 2 ? 2.6 : y < 3 ? 2.1 : 1.1;
+                if (e <= r) k.set(x(a + i), y, z + j, l.stone.at(x(a + i), y, z + j));
+            }
+        }
+        k.set(x(a), 0, z - 2, B("bricks"));
+        k.set(x(a), 1, z - 2, B("bricks"));
+        k.set(x(a), 3, z, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, false));
+        for (int i = -1; i <= 1; i += 2) k.set(x(a + i), 0, z - 3, bottom(B("blackstone_slab")));
+    }
+
+    /** One or two trenches in steps, narrow ribs side by side or an old pit full of water; the turves in rows, rings or beehive stacks, a hut or a sledge. */
     private void peat() {
         for (int i = 0; i < w; i++) for (int z = 0; z < d; z++) { double q = k.h(i, 1, z); k.set(i, -1, z, B(q < 0.5 ? "grass_block" : q < 0.8 ? "podzol" : "moss_block")); }
         boolean hut = w >= 15 && k.roll(511) < 0.7;
         int n = k.roll(512) < 0.45 ? 1 : 2, x1 = hut ? w - 7 : w - 2;
-        for (int j = 0; j < n; j++) {
+        double form = k.roll(516);
+        if (form < 0.3) {   // narrow cuts from side to side, a bank left between them for the barrow
+            for (int z = 4; z < d - 1; z += 3) for (int a = 1; a <= x1; a++) for (int j = 0; j < 2 && z + j < d - 1; j++) {
+                int deep = Math.min(2, Math.min(a, x1 + 1 - a)) - (j == 0 && a % 4 == 0 ? 1 : 0);
+                for (int y = -4; y < 0; y++) k.set(x(a), y, z + j, y >= -deep ? Frame.AIR : y == -deep - 1 && k.h(a, 2, z + j) < 0.3 ? B("mud") : B("packed_mud"));
+            }
+        } else if (form < 0.55) {   // the old pit has filled: open water between rushes, one fresh cut at its edge
+            double cx = (x1 + 1) / 2.0, cz = (d + 3) / 2.0, rx = (x1 - 1) / 2.0 + 0.4, rz = (d - 6) / 2.0 + 0.6;
+            for (int a = 1; a <= x1; a++) for (int z = 4; z < d - 1; z++) {
+                double e = Math.pow((a - cx) / rx, 2) + Math.pow((z - cz) / rz, 2) + 0.35 * (k.h(a / 2, 44, z / 2) - 0.5);
+                if (e >= 1) continue;
+                k.set(x(a), -3, z, B("packed_mud"));
+                k.set(x(a), -2, z, e > 0.7 ? B("mud") : B("water"));
+                k.set(x(a), -1, z, Frame.AIR);
+                if (e <= 0.7 && k.h(a, 45, z) < 0.2) k.set(x(a), -1, z, B("lily_pad"));
+            }
+            for (int a = 1; a <= x1; a++) for (int z = 4; z < d - 1; z++) if (k.free(x(a), -1, z) && !k.free(x(a), -2, z) && Look.name(k.at(x(a), -2, z)).equals("mud") && k.h(a, 46, z) < 0.35) k.set(x(a), -1, z, B(k.h(a, 47, z) < 0.5 ? "fern" : "short_grass"));
+        } else for (int j = 0; j < n; j++) {
             int a0 = n == 1 ? 1 : 1 + j * (x1 / 2 + 1), a1 = n == 1 ? x1 : a0 + x1 / 2 - 2, z0 = 4 + (n > 1 && (j == 1) == k.roll(513) < 0.5 ? 1 : 0), z1 = d - 2;
             boolean wet = k.h(j, 41, 1) < 0.5;
             for (int a = a0; a <= a1; a++) for (int z = z0; z <= z1; z++) {
