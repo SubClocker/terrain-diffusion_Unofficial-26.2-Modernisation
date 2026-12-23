@@ -873,6 +873,10 @@ abstract class PlanGrowth extends PlanReach {
             if (open(w, BuildingType.HOUSE, 0, k)) return true;
         }
         if (beads(k)) return true;
+        // the wall of a terrace was built for the houses behind it
+        List<Way> up = new ArrayList<>();
+        for (Way w : lines) if (w.hill) up.add(w);
+        if (!up.isEmpty() && rand() < 0.45 && above(up, k)) return true;
         if (rand() < town(k)) backLane(k);
         // the water front is the best address of a port, and a good one beside a bridge
         if (waterside() && k >= 5 && rand() < (harbour != null ? 0.5 : k < 14 ? 0.15 : 0.32)) {
@@ -900,6 +904,31 @@ abstract class PlanGrowth extends PlanReach {
             }
         }
         return false;
+    }
+
+    /** The rows that are asked for room, null for all that there are. */
+    private List<Way> asked;
+
+    /** A house on one of the terraces: the rows behind a retaining wall. */
+    boolean above(List<Way> rows, int k) {
+        asked = rows;
+        int[] h = dwelling(0.3, k);
+        boolean done = inRow(k, BuildingType.values()[h[0]], h[1], false) || inRow(k, inRows(0.3, k) ? narrow() : BuildingType.COTTAGE, 0, false);
+        asked = null;
+        return done;
+    }
+
+    /** Gives the ground of a building back. */
+    abstract void unbuild(Plot q);
+
+    /** Takes back the lines from {@code from} on and the plots from {@code had} on: a terrace that came to nothing. */
+    void forget(int from, int had) {
+        while (plots.size() > had) {
+            unbuild(plots.get(plots.size() - 1));
+            plots.remove(plots.size() - 1);
+        }
+        while (lines.size() > from) lines.remove(lines.size() - 1);
+        spent.keySet().removeIf(e -> e >> 24 >= 30000 + from);
     }
 
     /** A public building, workshop or farm building. */
@@ -1129,8 +1158,9 @@ abstract class PlanGrowth extends PlanReach {
         double heart = heart(k);
         List<End> ends = new ArrayList<>();
         List<Way> all = new ArrayList<>();
-        for (Way w : lines) if (w.rank == -2 && !w.hill || !water) all.add(w);
-        if (!water) for (Way w : ways) if (w.rank == 0 || w.rank == 1) all.add(w);
+        if (asked != null) all.addAll(asked);
+        else for (Way w : lines) if (w.rank == -2 && !w.hill || !water) all.add(w);
+        if (!water && asked == null) for (Way w : ways) if (w.rank == 0 || w.rank == 1) all.add(w);
         for (Way w : all)
             for (int side = -1; side <= 1; side += 2) {
                 if (w.only != 0 && w.only != side) continue;
@@ -2259,7 +2289,7 @@ abstract class PlanGrowth extends PlanReach {
         if (q.land) {   // a terrace goes on when what there is has filled with houses
             double full = 0;
             for (Way w : lines) if (w.hill) for (Front f : w.fronts) if (Math.abs(q.along(w.r.x[0], w.r.z[0]) - q.a0) < 12 && q.along(f.plot.midX(), f.plot.midZ()) >= q.a0 - 6 && q.along(f.plot.midX(), f.plot.midZ()) <= q.a1 + 6 && Math.abs(f.plot.gy - q.y) < 2) full += f.a1 - f.a0;
-            return 17 + 1.6 * full;
+            return 13 + full;   // and room for the next one
         }
         return !q.river ? 34 + 2.4 * k : b == 0 || b == 2 ? 18 + 1.4 * k : farShare <= 0 ? 0 : 16 + 0.8 * k;
     }
