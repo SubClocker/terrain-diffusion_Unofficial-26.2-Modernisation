@@ -34,14 +34,17 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -231,6 +234,7 @@ public final class Travellers {
             // arrived?
             double dd = Math.hypot(m.getX() - t.destX(), m.getZ() - t.destZ());
             if (dd < t.arriveRadius()) {
+                if (searched == tick) continue;   // (a way to a bed has been looked for already: the next one a second later)
                 it.remove();
                 arrive(level, t);
                 continue;
@@ -445,6 +449,11 @@ public final class Travellers {
         STATS.joined++;
     }
 
+    /** Among so many free beds near him a newcomer looks for a way, once. */
+    private static final int BEDS = 8;
+    /** When that was done last. */
+    private static long searched = -1;
+
     /** So many horses a place keeps of those that travellers come on. */
     private static final int HORSES = 4;
 
@@ -455,34 +464,38 @@ public final class Travellers {
 
     /**
      * Gives an arriving villager a bed of the place, as far as it is loaded; false if there are not more beds than villagers, or all
-     * are taken. Without a bed of his own he would stroll away, no longer be counted and make room for the next.
+     * are taken or have no way to them from here: a bed that he cannot get to he would give up within a minute, and stand behind
+     * its house. Without a bed of his own he would stroll away, no longer be counted and make room for the next.
      */
     private static boolean settle(ServerLevel level, Trip t, Villager v) {
         SettlementPlan p = SettlementPlanner.peek(t.dest.id());
-        double x = t.destX(), z = t.destZ(), y = t.mover.getY(), least = Double.MAX_VALUE;
+        double x = t.destX(), z = t.destZ(), y = t.mover.getY();
         int r = p != null && !p.rejected ? Math.min(p.radius, p.coreRadius + 32) : 48, beds = 0;
-        BlockPos free = null;
+        List<BlockPos> free = new ArrayList<>();
         PoiManager poi = level.getPoiManager();
         for (int cz = (int) Math.floor(z - r) >> 4; cz <= (int) Math.floor(z + r) >> 4; cz++)
             for (int cx = (int) Math.floor(x - r) >> 4; cx <= (int) Math.floor(x + r) >> 4; cx++) {
                 if (level.getChunkSource().getChunkNow(cx, cz) == null) continue;
                 for (PoiRecord b : poi.getInChunk(h -> h.is(PoiTypes.HOME), new ChunkPos(cx, cz), PoiManager.Occupancy.ANY).toList()) {
                     beds++;
-                    double d = b.getPos().distToCenterSqr(x, y, z);
                     // (Minecraft takes a bed that is marked as slept in from whoever is awake)
-                    if (!b.hasSpace() || d >= least || level.getBlockState(b.getPos()).getOptionalValue(BedBlock.OCCUPIED).orElse(true)) continue;
-                    least = d;
-                    free = b.getPos();
+                    if (b.hasSpace() && !level.getBlockState(b.getPos()).getOptionalValue(BedBlock.OCCUPIED).orElse(true)) free.add(b.getPos());
                 }
             }
-        if (free == null) return false;
+        if (free.isEmpty()) return false;
         // (the crew of a caravan sits on it and does not live here; who came as a traveller and has strolled out of the place still does)
         AABB box = new AABB(x - r, y - 64, z - r, x + r, y + 64, z + r);
         if (level.getEntitiesOfClass(Villager.class, box.inflate(64, 0, 64), o -> !o.isNoAi() && !o.entityTags().contains(TAG) && (o.entityTags().contains(SETTLED) || box.contains(o.position()))).size() >= beds) return false;
-        BlockPos bed = free;
+        // the nearest one that he finds a way to, all in one search as villagers do it themselves
+        free.sort(Comparator.comparingDouble(b -> b.distToCenterSqr(v.position())));
+        searched = tick;
+        Path way = v.getNavigation().createPath(Set.copyOf(free.subList(0, Math.min(BEDS, free.size()))), 1);
+        if (way == null || !way.canReach()) return false;
+        BlockPos bed = way.getTarget();
         if (poi.take(h -> h.is(PoiTypes.HOME), (h, at) -> at.equals(bed), bed, 1).isEmpty()) return false;
         v.releasePoi(MemoryModuleType.HOME);
         v.getBrain().setMemory(MemoryModuleType.HOME, GlobalPos.of(level.dimension(), bed));
+        v.getBrain().eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);   // (from his journey: it would count against the bed)
         return true;
     }
 
