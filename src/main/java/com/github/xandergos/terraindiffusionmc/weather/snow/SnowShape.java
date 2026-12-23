@@ -66,7 +66,7 @@ final class SnowShape {
     private final boolean[] holds = new boolean[SIDE * SIDE];
     private float[] d = new float[SIDE * SIDE], o = new float[SIDE * SIDE];
     /** The share of the mean depth of each column, in 1/64, and the most layers beside buildings. */
-    private final byte[] share = new byte[256], most = new byte[256];
+    private final byte[] share = new byte[256], most = new byte[256], sure = new byte[256];
 
     /** @param wind where the winds of winter blow to, radians from +X towards +Z */
     SnowShape(int x0, int z0, double wind) {
@@ -305,6 +305,7 @@ final class SnowShape {
             }
             share[c] = (byte) Math.min(127, Math.round(64f * v));
             most[c] = m[at];
+            sure[c] = (byte) (kind[at] == BUILT ? 1 : fewest(at, m[at]));
         }
     }
 
@@ -321,5 +322,10 @@ final class SnowShape {
     /** The most layers a column may carry with what is built near it. */
     int most(int dx, int dz) {
         return most[dx | dz << 4];
+    }
+
+    /** Layers that nothing beside the column can forbid: past them its blocks have to be asked. */
+    int sure(int dx, int dz) {
+        return sure[dx | dz << 4];
     }
 }
