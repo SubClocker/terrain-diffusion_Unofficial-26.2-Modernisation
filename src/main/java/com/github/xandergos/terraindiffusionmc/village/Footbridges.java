@@ -540,11 +540,18 @@ final class Footbridges {
         lantern(a, b);
     }
 
+    /** The height of a rail: it climbs with the deck, but runs straight from bank to bank where that is only half a block higher. */
+    private int hand(int c) {
+        int top = level(at.from);
+        for (int q = at.from; q <= at.to; q++) top = Math.max(top, level(q));
+        return above(top - Math.min(level(at.from - 1), level(at.to + 1)) <= 1 ? top : level(c));
+    }
+
     /** A rail beside the deck: posts nailed to its edge every few steps and wherever it climbs, the last ones in the bank. */
     private void rail(int r, int a, int b) {
         boolean stout = kind != Kind.PLANKS && at.span() > 5;
         for (int c = a; c <= b; c++) {
-            int foot = above(level(c)), g = base(c, r);
+            int foot = hand(c), g = base(c, r);
             o.stage = RAIL;
             if (c == a || c == b) {
                 BlockState s = stout ? post() : fence();
@@ -552,7 +559,7 @@ final class Footbridges {
                 if (stout) set(c, foot + 1, r, board(c + 1000, r, SlabType.BOTTOM));
                 continue;
             }
-            boolean step = above(level(c - 1)) < foot || above(level(c + 1)) < foot;
+            boolean step = hand(c - 1) < foot || hand(c + 1) < foot;
             // at a poor place a stretch is missing now and then
             if (foot < g || !step && job.wealth < 0.25 && at.span() > 3 && u(c, 41 + r) < 0.14) continue;
             if ((step || Math.floorMod(c - c0, 3) == 0) && foot - 1 >= g) set(c, foot - 1, r, fence());
@@ -568,8 +575,9 @@ final class Footbridges {
         for (int e = 0; e < 2; e++) {
             if (job.wealth < 0.7 && (e == 0) != first) continue;
             int c = e == 0 ? a : b, r = lo > 0 && (hi == 0 || (e == 0) == first) ? -1 : at.clear;
-            if (kind == Kind.ARCH) set(c, above(level(c)), r, stone(Stonework.Use.RUBBLE, Stonework.Form.WALL, c, above(level(c)), r));
-            set(c, above(level(c)) + 1, r, Blocks.LANTERN.defaultBlockState());
+            int foot = kind == Kind.ARCH ? above(level(c)) : hand(c);
+            if (kind == Kind.ARCH) set(c, foot, r, stone(Stonework.Use.RUBBLE, Stonework.Form.WALL, c, foot, r));
+            set(c, foot + 1, r, Blocks.LANTERN.defaultBlockState());
         }
     }
 

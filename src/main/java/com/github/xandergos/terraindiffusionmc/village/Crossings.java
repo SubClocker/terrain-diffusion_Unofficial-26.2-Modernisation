@@ -239,6 +239,19 @@ final class Crossings {
         });
     }
 
+    /** Whether a roof over it would be clear of houses and walls. */
+    private boolean airy(Footbridges f) {
+        return f.all((x, z, foot) -> {
+            for (int b = -1; b <= 1; b++)
+                for (int a = -1; a <= 1; a++) {
+                    if (!g.t.in(x + a, z + b)) return false;
+                    byte k = g.l.kind[g.t.i(x + a, z + b)];
+                    if (k == Layout.PLOT || k == Layout.FENCE || k == Layout.WALL) return false;
+                }
+            return true;
+        });
+    }
+
     // ================================================================================================= ways
 
     /** For each column near a stream what the way to it from the nearest street costs, in tenths of a block and one more; and where it comes from. */
@@ -381,7 +394,7 @@ final class Crossings {
             Footbridges.Job job = new Footbridges.Job(g.pal, rich, boats, daily, seed);
             for (Footbridges.Kind k : Footbridges.kinds(s, job, bank - s.wl(), deep, marsh, custom)) {
                 Footbridges f = Footbridges.fit(t, s, k, job);
-                if (f == null || !stands(f)) continue;
+                if (f == null || !stands(f) || k == Footbridges.Kind.ROOFED && !airy(f)) continue;
                 int e0 = end(f, 0), e1 = end(f, 1);
                 if (e0 < 0 || e1 < 0) continue;
                 Line p0 = line(f, 0, e0), p1 = line(f, 1, e1);
