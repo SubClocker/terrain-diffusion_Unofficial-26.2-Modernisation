@@ -11,6 +11,7 @@ import com.github.xandergos.terraindiffusionmc.trees.core.StandingTree;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeGrowth;
 import com.github.xandergos.terraindiffusionmc.trees.core.Wood;
+import com.github.xandergos.terraindiffusionmc.village.ClearAir;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.weather.snow.SnowBlocks;
 import com.github.xandergos.terraindiffusionmc.world.Loaded;
@@ -304,7 +305,7 @@ public final class TreeLife {
             fx = foot.getX();
             fy = foot.getY();
             fz = foot.getZ();
-            ways.begin(fx, fz);
+            ways.begin(l, fx, fz);
             stamp++;
         }
 
@@ -717,7 +718,9 @@ public final class TreeLife {
         BlockPos p = new BlockPos(x, y, z);
         BlockState here = level.getBlockState(p), soil = level.getBlockState(p.below());
         if (!soil.is(BlockTags.SUPPORTS_VEGETATION) || soil.is(Blocks.FARMLAND) || !here.isAir() && !(here.canBeReplaced() && here.getFluidState().isEmpty())) return;
-        if (crowded(level, p) || !wild(level, p) || com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, true)) return;
+        if (crowded(level, p) || !wild(level, p)) return;
+        ClearAir air = ClearAir.at(level, x, z);
+        if (air == null || air.shut(x, z)) return;
         plant(level, p, t.species, form, false, t.fit);
     }
 
