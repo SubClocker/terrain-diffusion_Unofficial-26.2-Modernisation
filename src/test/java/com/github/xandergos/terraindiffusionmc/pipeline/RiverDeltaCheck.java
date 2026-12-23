@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverDelta;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -17,7 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Self-checking test of deltas (run its main; arguments GAMEDIR as for the golden check, and if wanted what to run: names of cases, or of their parts as in "river:ground", "river:8", "river:4"). On made-up ground ({@link StandInModels}),
+ * Self-checking test of deltas (run its main; arguments GAMEDIR as for the golden check, and if wanted what to run: names of cases, or of their parts as in "river:ground", "river:8", "river:4", "river:metres"). On made-up ground ({@link StandInModels}),
  * at the mouth of a river of over 100 m³/s, once as its coast is, once ruled by the river, once by the waves and once by the tide, the first two on flat land too:
  * <ul>
  *   <li>all mouths together carry what the river brings;</li>
@@ -27,6 +28,8 @@ import java.util.Map;
  *   <li>in the finished tiles at scale 8 and 4 every river column holds water, a block border between two tiles has the same
  *       water on both sides, and at sea level the water right beside the bank is one block deep;</li>
  *   <li>the blocks of the ground, the water and the biomes are the same in two windows that overlap, at a silted arm and at the first fork;</li>
+ *   <li>in a metre world, where a cell counts its rivers from the corner of a square of cells, every arm lies in the cell it
+ *       runs through and on ground below its water;</li>
  *   <li>round its first fork the river, its arms and the brooks that join them all run: no still water lies beside a current.</li>
  * </ul>
  */
@@ -240,6 +243,35 @@ public final class RiverDeltaCheck {
         return again.delta(CI, CJ);
     }
 
+    /** A metre world (its cells 128 and up count from another square than the mouth's cell): are the arms where they belong in every cell, and in the ground? */
+    private static void metres(String name, float sand, float waves, float tide) throws Exception {
+        if (!wants(name, "metres")) return;
+        ExactPlaces.set(true);
+        LocalTerrainProvider.startWorld(4940325895194806924L);
+        WorldPipeline p = LocalTerrainProvider.livePipeline();
+        RiverDelta d = forced(p, sand, waves, tide).delta(CI, CJ);
+        int n = 0, lost = 0, high = 0, beyond = 0, fi = RiverRouter.origin(CI), fj = RiverRouter.origin(CJ);
+        if (d != null) for (RiverRouter.Reach a : d.arms)
+            for (int k = 0; k < a.n; k += 3) {
+                double i = fi + (double) a.i[k], j = fj + (double) a.j[k];
+                int row = (int) Math.floor(i), col = (int) Math.floor(j);
+                RiverRouter.CellRivers c = p.rivers().cell(Math.floorDiv(row, HydroNetwork.CELL), Math.floorDiv(col, HydroNetwork.CELL));
+                boolean there = false;
+                for (RiverRouter.Reach r : c.reaches) {
+                    if (r.n != a.n) continue;
+                    there |= Math.abs(c.oi + (double) r.i[k] - i) < 0.01 && Math.abs(c.oj + (double) r.j[k] - j) < 0.01;
+                }
+                n++;
+                if (!there) lost++;
+                if (c.oi != fi || c.oj != fj) beyond++;
+                if (k < a.n - 8 && p.getFineElevation(row, col, row + 1, col + 1)[0] > a.level[k]) high++;
+            }
+        say(n > 0 && beyond > 0 && lost == 0 && high <= 0.02f * n, "%s, metre world: %d places on the arms, %d of them in cells that count from elsewhere, %d not in the cell they lie in, %d on ground over their water", name, n, beyond, lost, high);
+        ExactPlaces.set(false);
+        LocalTerrainProvider.startWorld(4940325895194806924L);
+        done(name, "metres");
+    }
+
     /** What is drawn, the block of the ground, its water and its biome, asked in one window and in another that lies askew over it. */
     private static void windows(String name, int s, int z, int x) {
         int T = 256, dz = 88, dx = -56, ground = 0, water = 0, biome = 0, n = 0;
@@ -320,6 +352,7 @@ public final class RiverDeltaCheck {
         one(p, "river", 60f, 0.15f, 0.05f);
         one(p, "waves", 40f, 1f, 0.05f);
         one(p, "tide", 40f, 0.12f, 170f);
+        metres("river", 60f, 0.15f, 0.05f);
         if (!only.isEmpty() && only.stream().noneMatch(t -> t.contains("flat land"))) end();
         // the lowest valley of a large river on flat land, as it falls by less than a metre a kilometre
         StandInModels.flat = 60f;
