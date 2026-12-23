@@ -192,8 +192,17 @@ public class KeepsOffCheck {
                     break;
                 }
             }
-            long pools = set.values().stream().filter(b -> b.is(Blocks.WATER)).count();
-            check(biome.path + " in a village (" + pools + " blocks of water): of " + top.size() + " columns that change in 25 chunks " + on + " lie where people built or till, and " + beside + " rise right beside that; the ground rises up to " + highest + " blocks", !top.isEmpty() && on + beside == 0);
+            int pools = 0, there = 0, close = 0;
+            for (Map.Entry<Long, BlockState> e : set.entrySet()) if (e.getValue().is(Blocks.WATER)) {
+                int x = BlockPos.getX(e.getKey()), z = BlockPos.getZ(e.getKey());
+                pools++;
+                if (lies(x, z)) there++;
+                else for (int k = 0; k < 25; k++) if (lies(x + k % 5 - 2, z + k / 5 - 2)) {
+                    close++;
+                    break;
+                }
+            }
+            check(biome.path + " in a village (" + pools + " blocks of water, " + there + " of them where people built or till and " + close + " within two blocks of that): of " + top.size() + " columns that change in 25 chunks " + on + " lie where people built or till, and " + beside + " rise right beside that; the ground rises up to " + highest + " blocks", !top.isEmpty() && on + beside + close == 0);
         }
     }
 
