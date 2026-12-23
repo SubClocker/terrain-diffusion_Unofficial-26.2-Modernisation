@@ -134,9 +134,9 @@ final class ExplorerSettlements {
     /** Which world is being played, replaceable for tools. */
     static volatile java.util.function.Supplier<String> worldKey = ExplorerTiles::worldKey;
 
-    /** What the kept squares belong to. */
+    /** What the kept squares belong to; a world that is closed and opened again is another one ({@link SettlementIndex#opened}). */
     static String key() {
-        return worldKey.get() + "-" + SettlementIndex.rarity() + "-" + SettlementIndex.enabled() + "-" + RoadNetwork.enabled();
+        return worldKey.get() + "-" + SettlementIndex.opened() + "-" + SettlementIndex.rarity() + "-" + SettlementIndex.enabled() + "-" + RoadNetwork.enabled();
     }
 
     /** The square (a, b) (row, column; b within the planet) of world {@code w}. */

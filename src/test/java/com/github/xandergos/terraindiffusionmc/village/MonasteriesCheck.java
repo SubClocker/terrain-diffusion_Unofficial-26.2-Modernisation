@@ -95,15 +95,23 @@ public class MonasteriesCheck {
 
     private static Set<String> all(int order) {
         Set<String> s = new TreeSet<>();
-        for (Monasteries.Monastery m : list(order)) s.add(m.toString());
+        for (Monasteries.Monastery m : list(order)) s.add(SettlementListCheck.text(m));
         return s;
+    }
+
+    /** One found in a world that has been closed since, as the world that is open now would find it. */
+    private static Monasteries.Monastery here(Monasteries.Monastery m) {
+        SettlementIndex.checkStamp();
+        SettlementIndex.Settlement p = m.near().s();
+        return new Monasteries.Monastery(m.id(), m.x(), m.z(), m.size(), m.wealth(), m.ruin(), m.shape(), m.trade(), new SettlementIndex.Placed(new SettlementIndex.Settlement(p.id(), p.x(), p.z(), p.livelihood(),
+                p.kind(), p.waterX(), p.waterZ(), p.buildings(), p.suitability(), p.coreRadius(), p.radius(), p.seed(), p.guessX(), p.guessZ(), Home.now().world()), m.near().shiftX()), m.seed());
     }
 
     /** All that is known of a place, its ground too (arrays are not equal by what they hold). */
     private static String told(Monasteries.Site s) {
         if (s == null) return "none";
         Monasteries.Ground g = s.ground();
-        return s.toString().replaceAll("\\[[SB]@[0-9a-f]+", "") + Arrays.hashCode(g.y()) + " " + Arrays.hashCode(g.use());
+        return SettlementListCheck.text(s).replaceAll("\\[[SB]@[0-9a-f]+", "") + Arrays.hashCode(g.y()) + " " + Arrays.hashCode(g.use());
     }
 
     public static void main(String[] args) throws Exception {
@@ -178,7 +186,7 @@ public class MonasteriesCheck {
         SettlementIndex.open(null, null);
         ExecutorService pool = Executors.newFixedThreadPool(6);
         Set<String> got = Collections.synchronizedSet(new TreeSet<>());
-        for (int[] r : regions(7)) pool.execute(() -> Monasteries.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).forEach(m -> got.add(m.toString())));
+        for (int[] r : regions(7)) pool.execute(() -> Monasteries.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).forEach(m -> got.add(SettlementListCheck.text(m))));
         pool.shutdown();
         check("6 threads at once: the same", pool.awaitTermination(90, TimeUnit.SECONDS) && got.equals(want));
 
@@ -205,7 +213,8 @@ public class MonasteriesCheck {
         check("the main thread is told that nothing is known yet", Monasteries.in(0, 0, R, R).isEmpty() && SettlementIndex.missed());
         SettlementIndex.open(dir, null);
         broken = true;
-        Monasteries.Monastery first = list.get(0);
+        check("one of a world that is closed has no place in this one", Monasteries.onGround(list.get(0)) == null && SettlementIndex.missed());
+        Monasteries.Monastery first = here(list.get(0));
         check("ground that cannot be read decides nothing", Monasteries.onGround(first) == null && SettlementIndex.missed());
         broken = false;
         int stand = 0, lost = 0, full = 0, ways = 0;
@@ -214,7 +223,8 @@ public class MonasteriesCheck {
         List<Monasteries.Site> built = new ArrayList<>();
         Set<Monasteries.Place> places = new TreeSet<>();
         Set<Monasteries.Living> trades = new TreeSet<>();
-        for (Monasteries.Monastery m : list) {
+        for (Monasteries.Monastery old : list) {
+            Monasteries.Monastery m = here(old);
             asked.clear();
             Monasteries.Site s = Monasteries.onGround(m);
             ground &= asked.size() == 1 && asked.get(0)[2] - asked.get(0)[0] == 1;
@@ -269,7 +279,7 @@ public class MonasteriesCheck {
         check(alike + " of " + built.size() + " in the same kind of place and with the same trade as the next one", alike <= built.size() / 5);
         check("every one is found from all sides, " + lost + " not", lost == 0);
 
-        discovered(list);
+        discovered(list.stream().map(MonasteriesCheck::here).toList());
 
         // asked by many at once
         SettlementIndex.open(null, null);
@@ -286,7 +296,7 @@ public class MonasteriesCheck {
         int rounds = 0;
         for (Runnable r; rounds < 60 && (r = Monasteries.undecidedNear(busy.x() + 500, busy.z() - 700, 3000)) != null; rounds++) r.run();
         asked.clear();
-        check("those near a player are worked out ahead, in " + rounds + " steps", rounds > 1 && rounds < 60 && Monasteries.peek(busy) != null && asked.isEmpty());
+        check("those near a player are worked out ahead, in " + rounds + " steps", rounds > 1 && rounds < 60 && Monasteries.peek(here(busy)) != null && asked.isEmpty());
 
         // kept with the world
         SettlementIndex.close();
@@ -295,7 +305,7 @@ public class MonasteriesCheck {
         check("other values of the models: the kept ones stay", want.equals(all(2)));
         broken = true;
         List<String> again = new ArrayList<>();
-        for (Monasteries.Monastery m : list) again.add(told(Monasteries.onGround(m)));
+        for (Monasteries.Monastery m : list) again.add(told(Monasteries.onGround(here(m))));
         check("and stand where they stood, without looking at the ground", again.equals(sites));
         SettlementIndex.close();
         SettlementIndex.open(null, null);

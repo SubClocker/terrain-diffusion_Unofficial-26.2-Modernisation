@@ -38,7 +38,7 @@ public class SettlementBookCheck {
 
     /** As the threads that make chunks do it. */
     private static void write(SettlementBook b, SettlementBook.Place... l) {
-        for (SettlementBook.Place p : l) SettlementBook.write(p);
+        for (SettlementBook.Place p : l) b.write(p);
         b.take();
     }
 

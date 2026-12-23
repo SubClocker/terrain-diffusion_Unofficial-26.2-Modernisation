@@ -217,14 +217,13 @@ public final class Monasteries {
     }
 
     private static Region region(int cx, int cz) {
+        Home h = Home.now();
         int rx = Math.floorDiv(cx, RC), rz = Math.floorDiv(cz, RC);
         long k = SettlementIndex.key(rx, rz);
         Region r = REGIONS.get(k);
         if (r != null) return r;
-        Region mine = SettlementStore.load('m', rx, rz, SettlementIndex.stamp(), Monasteries::read);
-        if (mine == null) mine = new Region();
-        r = REGIONS.putIfAbsent(k, mine);
-        return r != null ? r : mine;
+        Region mine = SettlementStore.load('m', rx, rz, h, in -> read(in, h));
+        return h.put(REGIONS, k, mine != null ? mine : new Region());
     }
 
     private static int slot(int cx, int cz) {
@@ -233,6 +232,7 @@ public final class Monasteries {
 
     /** The best gap between the settlements in wrapped cell (cx, cz), NO_GAP, or null when that is not known. */
     private static Gap gap(int cx, int cz, boolean wait) {
+        Home home = Home.now();
         Region r = region(cx, cz);
         Gap g = r.gaps.get(slot(cx, cz));
         if (g != null) return g;
@@ -245,6 +245,10 @@ public final class Monasteries {
         final long seed = SettlementIndex.mix(SettlementIndex.worldSeed() ^ 0x40A57E21L, cx, cz);
         float[] c = SettlementIndex.beyondPole(mz) ? null : SiteClimate.at(mx, mz, cb);
         if (c == null || c[0] < -200f || c[1] + c[2] < 4f) {   // the open sea, and ice
+            if (!home.still()) {
+                SettlementIndex.miss();
+                return null;
+            }
             r.gaps.set(slot(cx, cz), NO_GAP);
             return NO_GAP;
         }
@@ -292,12 +296,17 @@ public final class Monasteries {
         }
         if (g != NO_GAP) g = new Gap(g.x, g.z, g.worth, Math.log(Math.max(1e-300, SettlementIndex.unit(SettlementIndex.mix(seed, 5, 9)))) / Math.pow(g.worth * (0.4 + 0.6 * Math.min(1, free / 6.0)), 2),
                 Math.max(Math.max(APART, APART_BLOCKS * km), COUNT * Math.sqrt(PER / (double) Math.max(1, count))), Math.min(1, rich / 90), g.near, seed);
+        if (!home.still()) {   // (part of it may be of the world that was opened meanwhile)
+            SettlementIndex.miss();
+            return null;
+        }
         r.gaps.set(slot(cx, cz), g);
         return g;
     }
 
     /** The monastery of wrapped cell (cx, cz), or NOTHING (also when it is not known). */
     private static Monastery listed(int cx, int cz, boolean wait) {
+        Home home = Home.now();
         Region r = region(cx, cz);
         Monastery m = r.list.get(slot(cx, cz));
         if (m != null) return m;
@@ -314,8 +323,12 @@ public final class Monasteries {
             m = new Monastery(SettlementIndex.key(cx, cz), g.x, g.z, size, w, ruin, Math.floorMod(n + SettlementIndex.worldSeed(), 9),
                     Math.floorMod(2 * n + (SettlementIndex.worldSeed() >> 8), 9), g.near, g.seed);
         }
+        if (!home.still()) {
+            SettlementIndex.miss();
+            return NOTHING;
+        }
         r.list.set(slot(cx, cz), m);
-        save(cx, cz, r);
+        save(cx, cz, r, home);
         return m;
     }
 
@@ -445,6 +458,11 @@ public final class Monasteries {
     }
 
     private static Site at(Monastery m, boolean wait) {
+        Home home = Home.now();
+        if (m.near.s().world() != home.world()) {   // one of a world that is closed
+            SettlementIndex.miss();
+            return null;
+        }
         int cx = (int) (m.id >> 32), cz = (int) m.id, at = slot(cx, cz), C = SettlementIndex.cellBlocks();   // (see SettlementIndex.key)
         int shift = (Math.floorDiv(m.x, C) - cx) * C;
         Region r = region(cx, cz);
@@ -461,7 +479,11 @@ public final class Monasteries {
                 if (s == null) {
                     s = MonasterySearch.best(m.moved(-shift));
                     if (s == null) s = NO_SITE;
-                    if (r.sites.compareAndSet(at, null, s)) save(cx, cz, r);
+                    if (!home.still()) {
+                        SettlementIndex.miss();
+                        return null;
+                    }
+                    if (r.sites.compareAndSet(at, null, s)) save(cx, cz, r, home);
                     else s = r.sites.get(at);
                 }
             } catch (SiteSearch.NoGround e) {
@@ -481,8 +503,8 @@ public final class Monasteries {
 
     // ------------------------------------------------------------------ kept with the world
 
-    private static void save(int cx, int cz, Region r) {
-        SettlementStore.save('m', Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), SettlementIndex.stamp(), out -> {
+    private static void save(int cx, int cz, Region r, Home home) {
+        SettlementStore.save('m', Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), home, out -> {
             for (int k = 0; k < RC * RC; k++) {
                 Monastery m = r.list.get(k);
                 Site s = r.sites.get(k);
@@ -493,12 +515,12 @@ public final class Monasteries {
         });
     }
 
-    private static Region read(DataInputStream in) throws IOException {
+    private static Region read(DataInputStream in, Home h) throws IOException {
         Region r = new Region();
         for (int k = 0; k < RC * RC; k++) {
             int is = in.readByte();
             if (is == 0) continue;
-            Monastery m = is == 1 ? NOTHING : monastery(in);
+            Monastery m = is == 1 ? NOTHING : monastery(in, h);
             r.list.set(k, m);
             if (is >= 3) r.sites.set(k, is == 3 ? NO_SITE : site(in, m));
         }
@@ -518,8 +540,8 @@ public final class Monasteries {
         out.writeLong(m.seed);
     }
 
-    private static Monastery monastery(DataInputStream in) throws IOException {
-        return new Monastery(in.readLong(), in.readInt(), in.readInt(), in.readByte(), in.readDouble(), in.readBoolean(), in.readByte(), in.readByte(), SettlementIndex.placed(in), in.readLong());
+    private static Monastery monastery(DataInputStream in, Home h) throws IOException {
+        return new Monastery(in.readLong(), in.readInt(), in.readInt(), in.readByte(), in.readDouble(), in.readBoolean(), in.readByte(), in.readByte(), SettlementIndex.placed(in, h), in.readLong());
     }
 
     private static void write(DataOutputStream out, Site s) throws IOException {

@@ -155,6 +155,7 @@ public final class ExplorerServer {
             ExplorerTiles.clear();
             ExplorerWaypoints.forget();
             ExplorerNames.forget();
+            ExplorerFiles.forget();
             LOG.info("Terrain explorer stopped.");
         }
     }
@@ -210,6 +211,11 @@ public final class ExplorerServer {
             resp.put("sea_level", HeightConverter.seaLevel());
             resp.put("frontiers", MapFrontiersBridge.status());
             resp.putAll(ExplorerPlanet.info());
+            if (GAME_SERVER != null) {   // (they are read now at the latest, so that the page can tell of a damaged one)
+                ExplorerNames.all(GAME_SERVER);
+                ExplorerWaypoints.list(GAME_SERVER);
+                resp.put("damaged", ExplorerFiles.damaged());
+            }
             sendJson(ex, 200, resp);
         } catch (Exception e) {
             LOG.warn("Terrain explorer request failed", e);

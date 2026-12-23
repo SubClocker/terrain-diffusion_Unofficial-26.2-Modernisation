@@ -81,9 +81,15 @@ public final class SettlementIndex {
      * @param seed        seed of everything about this settlement
      * @param guessX      block x where maps show it as long as it is not known where it stands ({@link #about})
      * @param guessZ      block z of it
+     * @param world       the world it was found in ({@link Home#world}), which is in no file: once that one is closed,
+     *                    nothing is planned from this settlement any more
      */
     public record Settlement(long id, int x, int z, Livelihood livelihood, SiteKind kind, int waterX, int waterZ, int buildings, float suitability, int coreRadius, int radius,
-                             long seed, int guessX, int guessZ) {
+                             long seed, int guessX, int guessZ, int world) {
+        /** Whether its world is the one that is open. */
+        boolean current() {
+            return world == Home.now().world();
+        }
     }
 
     /** A settlement in a caller's frame: it stands at {@code (s.x + shiftX, s.z)}. */
@@ -134,7 +140,7 @@ public final class SettlementIndex {
     }
 
     private static final ConcurrentHashMap<Long, Region> REGIONS = new ConcurrentHashMap<>();
-    private record Key(long world, long region) {
+    private record Key(Home world, long region) {
     }
 
     /** A region being made, and whether it is made ahead of time ({@link LocalTerrainProvider.Behind}). */
@@ -144,12 +150,11 @@ public final class SettlementIndex {
     /** Regions being made: who comes second waits for the first. */
     private static final ConcurrentHashMap<Key, Making> MAKING = new ConcurrentHashMap<>();
     /** Regions looked for in the world's folder in vain. */
-    private static final java.util.Set<Long> ABSENT = ConcurrentHashMap.newKeySet();
+    private static final ConcurrentHashMap<Long, Boolean> ABSENT = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, Boolean> KEPT = new ConcurrentHashMap<>();
     /** The game's main thread while a world is open. */
     private static volatile Thread main;
     private static final ThreadLocal<boolean[]> MISSED = ThreadLocal.withInitial(() -> new boolean[1]);
-    private static volatile long stamp = Long.MIN_VALUE;
     /** Scale and rarity used when no world is loaded (tools). */
     private static volatile int toolScale = 0;
     private static volatile double toolRarity = -1;
@@ -183,6 +188,7 @@ public final class SettlementIndex {
         toolScale = scale;
         toolSeed = seed;
         toolRarity = rarity;
+        Home.next(Home.now().dir(), Long.MIN_VALUE);
         clear();
     }
 
@@ -237,12 +243,21 @@ public final class SettlementIndex {
     static void checkStamp() {
         long s = (toolScale > 0 ? toolSeed * 31 + toolScale : LocalTerrainProvider.landStamp())
                 ^ Double.doubleToLongBits(rarity()) * 7;
-        if (s == stamp) return;
+        if (s == Home.now().stamp()) return;
         synchronized (SettlementIndex.class) {
-            if (s == stamp) return;
+            if (s == Home.now().stamp()) return;
+            Home.next(Home.now().dir(), s);
             clear();
-            stamp = s;
         }
+    }
+
+    /**
+     * Which of the worlds opened in this game it is, counted up also when settings change. What was found in one of them is
+     * not to be used in the next, though both may be the same world.
+     */
+    public static int opened() {
+        checkStamp();
+        return Home.now().world();
     }
 
     // ------------------------------------------------------------------ candidates
@@ -287,11 +302,6 @@ public final class SettlementIndex {
         return false;
     }
 
-    /** The settings the list belongs to, as a number. */
-    static long stamp() {
-        return stamp;
-    }
-
     /** Notes that something was left out ({@link #missed}). */
     static void miss() {
         MISSED.get()[0] = true;
@@ -299,9 +309,10 @@ public final class SettlementIndex {
 
     /** The settlement as the list has it, for one that {@link #near} or {@link #onGround} gave. */
     static Placed listed(Placed p) {
+        Home h = Home.now();
         int cx = (int) (p.s.id >> 32), cz = (int) p.s.id;
         Cand c = cand(cx, cz);
-        return c == NONE ? null : new Placed(toSettlement(cx, cz, c), p.shiftX);
+        return c == NONE ? null : new Placed(toSettlement(cx, cz, c, h), p.shiftX);
     }
 
     static void write(java.io.DataOutputStream out, Placed p) throws java.io.IOException {
@@ -312,11 +323,12 @@ public final class SettlementIndex {
         out.writeLong(s.seed);
     }
 
-    static Placed placed(java.io.DataInputStream in) throws java.io.IOException {
+    /** What {@link #write} has written, for world {@code h}. */
+    static Placed placed(java.io.DataInputStream in, Home h) throws java.io.IOException {
         long id = in.readLong();
         int[] v = new int[12];
         for (int a = 0; a < v.length; a++) v[a] = in.readInt();
-        return new Placed(new Settlement(id, v[0], v[1], Livelihood.values()[v[2]], SiteKind.values()[v[3]], v[4], v[5], v[6], in.readFloat(), v[7], v[8], in.readLong(), v[10], v[11]), v[9]);
+        return new Placed(new Settlement(id, v[0], v[1], Livelihood.values()[v[2]], SiteKind.values()[v[3]], v[4], v[5], v[6], in.readFloat(), v[7], v[8], in.readLong(), v[10], v[11], h.world()), v[9]);
     }
 
     /** Whether something was left out of what this thread was told since the last call, because it may not wait. */
@@ -334,20 +346,20 @@ public final class SettlementIndex {
     private static Region region(int cx, int cz, boolean wait) {
         int rx = Math.floorDiv(cx, RC), rz = Math.floorDiv(cz, RC);
         long k = key(rx, rz);
+        Home h = Home.now();
         Region r = REGIONS.get(k);
         if (r != null) return r;
-        long world = stamp;
-        if (!ABSENT.contains(k)) {
-            r = SettlementStore.load('r', rx, rz, world, SettlementIndex::read);
-            if (r != null) return keep(k, r, world);
-            if (world == stamp) ABSENT.add(k);
+        if (!ABSENT.containsKey(k)) {
+            r = SettlementStore.load('r', rx, rz, h, SettlementIndex::read);
+            if (r != null) return h.put(REGIONS, k, r);
+            h.put(ABSENT, k, true);
         }
         if (!wait || !mayWait()) {
             MISSED.get()[0] = true;
             return null;
         }
         // making a region asks for no other one, so nobody can wait here for somebody who waits for him
-        Key mk = new Key(world, k);
+        Key mk = new Key(h, k);
         Making mine = new Making(new CompletableFuture<>(), LocalTerrainProvider.Behind.isCurrent()), other = MAKING.putIfAbsent(mk, mine);
         if (other != null) {
             if (other.early) LocalTerrainProvider.Behind.hurry();
@@ -359,8 +371,11 @@ public final class SettlementIndex {
         try {
             r = REGIONS.get(k);   // (another thread may have finished between the two looks)
             if (r == null) {
-                r = keep(k, make(rx, rz), world);
-                save(rx, rz, r, world);
+                Region made = make(rx, rz);
+                if (h.still()) {
+                    r = h.put(REGIONS, k, made);
+                    save(rx, rz, r, h);
+                } else MISSED.get()[0] = true;   // (part of it may be of the world that was opened meanwhile)
             }
         } catch (java.util.concurrent.CancellationException e) {
             MISSED.get()[0] = true;   // the world was closed
@@ -376,12 +391,6 @@ public final class SettlementIndex {
     }
 
     private static volatile boolean warned;
-
-    private static Region keep(long k, Region r, long world) {
-        if (world != stamp) return r;   // another world was opened meanwhile
-        Region o = REGIONS.putIfAbsent(k, r);
-        return o != null ? o : r;
-    }
 
     private static Region empty() {
         Region r = new Region();
@@ -413,8 +422,8 @@ public final class SettlementIndex {
         return r;
     }
 
-    private static void save(int rx, int rz, Region r, long world) {
-        SettlementStore.save('r', rx, rz, world, out -> {
+    private static void save(int rx, int rz, Region r, Home h) {
+        SettlementStore.save('r', rx, rz, h, out -> {
             for (Cand c : r.cands) write(out, c);
             for (int k = 0; k < RC * RC; k++) {
                 Cand c = r.standing.get(k);
@@ -663,7 +672,8 @@ public final class SettlementIndex {
     }
 
     private static boolean kept(int cx, int cz, boolean wait) {
-        long k = key(cx, cz), world = stamp;
+        long k = key(cx, cz);
+        Home h = Home.now();
         Boolean b = KEPT.get(k);
         if (b != null) return b;
         Cand c = cand(cx, cz, wait);
@@ -690,7 +700,7 @@ public final class SettlementIndex {
             }
         if (!all && keep) return true;   // as far as is known: not to be remembered
         if (KEPT.size() > 200_000) KEPT.clear();
-        if (world == stamp) KEPT.put(k, keep);
+        h.put(KEPT, k, keep);
         return keep;
     }
 
@@ -815,6 +825,7 @@ public final class SettlementIndex {
      * ground carries; NONE when it finds no place.
      */
     private static Cand standing(int cx, int cz) {
+        Home h = Home.now();
         Region r = region(cx, cz, true);
         int at = Math.floorMod(cz, RC) * RC + Math.floorMod(cx, RC);
         if (r == null) return NONE;
@@ -829,7 +840,7 @@ public final class SettlementIndex {
         turn.take();
         try {
             s = r.standing.get(at);
-            return s != null ? s : search(cx, cz, r, at);
+            return s != null ? s : search(cx, cz, r, at, h);
         } finally {
             turn.leave();
         }
@@ -863,9 +874,8 @@ public final class SettlementIndex {
         }
     }
 
-    private static Cand search(int cx, int cz, Region r, int at) {
+    private static Cand search(int cx, int cz, Region r, int at, Home h) {
         Cand s, c = r.cands[at];
-        long world = stamp;
         SiteSearch.Area area = area(cx, cz, c);
         double[] q = range(cx, cz, c);   // (near() looks for it nowhere else)
         area.line(q[0], 0, -1, 0, 0);
@@ -902,8 +912,12 @@ public final class SettlementIndex {
             return NONE;
         }
         s = site == null ? NONE : c.of(site.buildings()).at(site.x(), site.z(), site.kind() == SiteKind.LAND && c.kind == SiteKind.MOUNTAIN_FOOT ? c.kind : site.kind(), site.waterX(), site.waterZ());
+        if (!h.still()) {
+            MISSED.get()[0] = true;
+            return NONE;
+        }
         if (!r.standing.compareAndSet(at, null, s)) return r.standing.get(at);
-        save(Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), r, world);
+        save(Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), r, h);
         return s;
     }
 
@@ -943,6 +957,7 @@ public final class SettlementIndex {
         List<Placed> out = new ArrayList<>(2);
         if (!enabled()) return out;
         checkStamp();
+        Home h = Home.now();
         int C = cellBlocks();
         int r = (maxRadius() + reach + Math.max(C, maxReach())) / C + 1;
         int cx0 = Math.floorDiv(x, C), cz0 = Math.floorDiv(z, C);
@@ -954,7 +969,7 @@ public final class SettlementIndex {
                 int shift = (ux - wx) * C;
                 if (toRange(wx, uz, c, shift, x, z) > c.radius + reach || !kept(wx, uz)) continue;
                 c = standing(wx, uz);
-                if (c != NONE && Math.hypot(c.x + shift - x, c.z - z) <= c.radius + reach) out.add(new Placed(toSettlement(wx, uz, c), shift));
+                if (c != NONE && Math.hypot(c.x + shift - x, c.z - z) <= c.radius + reach) out.add(new Placed(toSettlement(wx, uz, c, h), shift));
             }
         return out;
     }
@@ -966,10 +981,11 @@ public final class SettlementIndex {
      */
     public static Placed onGround(Placed p) {
         checkStamp();
+        Home h = Home.now();
         int cx = (int) (p.s.id >> 32), cz = (int) p.s.id;   // (see key)
         if (cand(cx, cz) == NONE || !kept(cx, cz)) return null;
         Cand c = standing(cx, cz);
-        return c == NONE ? null : new Placed(toSettlement(cx, cz, c), p.shiftX);
+        return c == NONE ? null : new Placed(toSettlement(cx, cz, c, h), p.shiftX);
     }
 
     /**
@@ -988,19 +1004,21 @@ public final class SettlementIndex {
     static Settlement listed(long id, boolean wait) {
         if (!enabled()) return null;
         checkStamp();
+        Home h = Home.now();
         int cx = (int) (id >> 32), cz = (int) id;   // (see key)
         Cand c = cand(cx, cz, wait);
-        return c == NONE || !kept(cx, cz, wait) ? null : toSettlement(cx, cz, c);
+        return c == NONE || !kept(cx, cz, wait) ? null : toSettlement(cx, cz, c, h);
     }
 
     /** {@link #onGround} as far as somebody asked already. Never waits and starts no work: for maps, from any thread. */
     public static Standing peek(Placed p) {
         checkStamp();
+        Home h = Home.now();
         int cx = (int) (p.s.id >> 32), cz = (int) p.s.id;
         Region r = region(cx, cz, false);
         Cand c = r == null ? null : r.standing.get(Math.floorMod(cz, RC) * RC + Math.floorMod(cx, RC));
         return c == null ? new Standing(false, null)
-                : new Standing(true, c == NONE ? null : new Placed(toSettlement(cx, cz, c), p.shiftX));
+                : new Standing(true, c == NONE ? null : new Placed(toSettlement(cx, cz, c, h), p.shiftX));
     }
 
     /**
@@ -1024,6 +1042,7 @@ public final class SettlementIndex {
         List<Placed> out = new ArrayList<>();
         if (!enabled()) return out;
         checkStamp();
+        Home h = Home.now();
         int C = cellBlocks();
         for (int uz = Math.floorDiv(z0, C); uz <= Math.floorDiv(z1 - 1, C); uz++)
             for (int ux = Math.floorDiv(x0, C); ux <= Math.floorDiv(x1 - 1, C); ux++) {
@@ -1032,7 +1051,7 @@ public final class SettlementIndex {
                 if (c == NONE) continue;
                 int shift = (ux - wx) * C, px = c.x + shift;
                 if (px < x0 || px >= x1 || c.z < z0 || c.z >= z1 || !kept(wx, uz, wait)) continue;
-                out.add(new Placed(toSettlement(wx, uz, c), shift));
+                out.add(new Placed(toSettlement(wx, uz, c, h), shift));
             }
         return out;
     }
@@ -1044,6 +1063,7 @@ public final class SettlementIndex {
     /** The nearest of them that may stand within {@code reach} blocks of (x, z), or null. Makes nothing. */
     static Undecided undecidedNear(int x, int z, int reach) {
         checkStamp();
+        Home h = Home.now();
         final int C = cellBlocks(), r = (reach + maxReach()) / C + 1, cx0 = Math.floorDiv(x, C), cz0 = Math.floorDiv(z, C);
         Undecided best = null;
         for (int dz = -r; dz <= r; dz++)
@@ -1055,7 +1075,7 @@ public final class SettlementIndex {
                 if (d > reach || best != null && d >= best.blocks || !kept(wx, uz, false)) continue;
                 Region g = region(wx, uz, false);
                 if (g != null && g.standing.get(Math.floorMod(uz, RC) * RC + Math.floorMod(wx, RC)) == null)
-                    best = new Undecided(new Placed(toSettlement(wx, uz, c), shift), d);
+                    best = new Undecided(new Placed(toSettlement(wx, uz, c, h), shift), d);
             }
         return best;
     }
@@ -1119,8 +1139,8 @@ public final class SettlementIndex {
         }
     }
 
-    private static Settlement toSettlement(int cx, int cz, Cand c) {
-        return new Settlement(key(cx, cz), c.x, c.z, c.by, c.kind, c.wx, c.wz, c.n, c.suit, c.core, c.radius, c.seed, c.gx, c.gz);
+    private static Settlement toSettlement(int cx, int cz, Cand c, Home h) {
+        return new Settlement(key(cx, cz), c.x, c.z, c.by, c.kind, c.wx, c.wz, c.n, c.suit, c.core, c.radius, c.seed, c.gx, c.gz, h.world());
     }
 
     // ------------------------------------------------------------------ hashing
