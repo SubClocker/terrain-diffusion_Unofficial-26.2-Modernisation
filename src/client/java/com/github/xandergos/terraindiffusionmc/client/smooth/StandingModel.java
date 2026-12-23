@@ -68,7 +68,7 @@ final class StandingModel extends WrapperBlockStateModel {
             return false;
         }
         int y = pos.getY() - (piled ? 1 : 0), ax = Math.max(x, pos.getX()), az = Math.max(z, pos.getZ());
-        return s.moved(ax, y, az) || s.moved(side.getStepX() == 0 ? ax + 1 : ax, y, side.getStepZ() == 0 ? az + 1 : az);
+        return s.slopes(x, pos.getY() - 1 - (piled ? 1 : 0), z) || s.moved(ax, y, az) || s.moved(side.getStepX() == 0 ? ax + 1 : ax, y, side.getStepZ() == 0 ? az + 1 : az);
     }
 
     /** Whether this is snow that lies on a block full of snow. */

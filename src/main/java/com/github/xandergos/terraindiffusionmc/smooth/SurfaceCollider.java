@@ -34,7 +34,6 @@ public final class SurfaceCollider {
     static final byte[][] FACES = {
             {0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1}, {0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0}, {1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0},
             {0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1}, {0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1}, {1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0}};
-    // of the four upright sides the corners 0 and 3 are the upper ones, over 1 and 2
     static final int[] SX = {0, 0, 0, 0, -1, 1}, SY = {-1, 1, 0, 0, 0, 0}, SZ = {0, 0, -1, 1, 0, 0};
 
     /** Where the coordinates of the faces start: whole blocks, so that they are exact as floats. */
@@ -178,6 +177,11 @@ public final class SurfaceCollider {
         return store == of && version == of.version() && minX >= fromX && minY >= fromY && minZ >= fromZ && maxX <= toX && maxY <= toY && maxZ <= toZ;
     }
 
+    /**
+     * @param snow whether the snow lifts the corners. With a side it lifts the upper edge as high as what lies on the block, the
+     *             lower one as high as what lies in front of it; where that is more, the side is upside down and faces the block,
+     *             as the rim of the deeper snow does
+     */
     private void add(SurfaceView view, int x, int y, int z, int side, boolean snow) {
         if (count == owner.length) {
             owner = Arrays.copyOf(owner, 2 * count);
@@ -190,11 +194,6 @@ public final class SurfaceCollider {
             at[o + i] = cx - ox + SurfaceView.moveX(move);
             at[o + i + 1] = cy - oy + SurfaceView.moveY(move) + (snow ? view.snow(cx, cy, cz) : 0);
             at[o + i + 2] = cz - oz + SurfaceView.moveZ(move);
-        }
-        if (snow && side != 1) {
-            // the lower edge of a side is the rim of the snow in front of it, which may lie higher than what is on the block
-            at[o + 4] = Math.min(at[o + 4], at[o + 1]);
-            at[o + 7] = Math.min(at[o + 7], at[o + 10]);
         }
         if (span(o, 3, 9) < span(o, 0, 6)) {
             // folded along the shorter diagonal, as it is drawn

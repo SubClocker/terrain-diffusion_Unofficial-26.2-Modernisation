@@ -112,7 +112,7 @@ final class SmoothFaces implements QuadTransform {
      *
      * @param storey 0 for one that lies on the ground, 1 for snow on a block full of snow
      * @param under  whether this is a block full of snow with more on it
-     * @return false if the ground is a plain cube
+     * @return false if the ground is a plain cube, and the snow on it even
      */
     boolean prepareLayer(SmoothSections s, BlockAndTintGetter level, BlockPos pos, float height, boolean snow, int storey, boolean under,
                          Predicate<Direction> hidden) {
@@ -121,7 +121,7 @@ final class SmoothFaces implements QuadTransform {
         this.hidden = hidden;
         rock = leaf = false;
         layer = 1 / height;
-        boolean moved = false;
+        boolean moved = false, uneven = false;
         for (int i = 0; i < 8; i++) {
             int x = pos.getX() + (i & 1), y = pos.getY() - storey, z = pos.getZ() + (i >> 2);
             if (!s.corner(x, y, z, out)) {
@@ -139,13 +139,15 @@ final class SmoothFaces implements QuadTransform {
             }
             read(i, light);
             boolean top = (i & 2) != 0;
+            // on level ground snow slopes where it is not of the same height all around
+            uneven |= snow && top && Math.abs(under ? Math.min(h, 1) - 1 : h - storey - height) > 1.0e-3f;
             dy[i] += top && !under ? h - storey : top || storey == 1 ? Math.min(h, 1) - storey : 0;
         }
         java.util.Arrays.fill(paint, 0);
         low = false;
         turf = null;
         border.clear();
-        return moved;
+        return moved || uneven && s.slopes(pos.getX(), pos.getY() - 1 - storey, pos.getZ());
     }
 
     private void read(int i, int light) {

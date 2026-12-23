@@ -28,6 +28,23 @@ public final class SurfaceStore extends SurfaceView {
      * @param deep   whether a block full of it does
      */
     private record Corners(long[] on, short[] before, int[] move, long[] shaped, short[] first, byte[] open, boolean snowy, boolean deep) {
+        /** The same with one block, on which snow lies, more or less among those that are no longer cubes. */
+        Corners with(int i, boolean in, int sides, boolean full) {
+            long[] s = shaped.clone();
+            s[i >> 6] ^= 1L << i;
+            int at = first[i >> 6] + Long.bitCount(shaped[i >> 6] & (1L << i) - 1);
+            byte[] o = new byte[open.length + (in ? 1 : -1)];
+            System.arraycopy(open, 0, o, 0, at);
+            if (in) {
+                o[at] = (byte) sides;
+            }
+            System.arraycopy(open, in ? at : at + 1, o, in ? at + 1 : at, open.length - at - (in ? 0 : 1));
+            short[] f = first.clone();
+            for (int w = (i >> 6) + 1; w < f.length; w++) {
+                f[w] += (short) (in ? 1 : -1);
+            }
+            return new Corners(on, before, move, s, f, o, true, deep || full);
+        }
     }
 
     private final SmoothCells cells;
@@ -191,11 +208,15 @@ public final class SurfaceStore extends SurfaceView {
         last = null;
     }
 
-    /** The snow in a block has changed, and nothing else: the ground under it stays as it is. */
+    /** The snow in a block has changed, and nothing else: the corners of the ground stay where they are. */
     void changedSnow(int x, int y, int z, int bits) {
         version++;
         int snow = SmoothCells.snow(bits), r = SurfaceShape.REACH;
-        if (snow == 0 || kept.isEmpty()) {
+        if (kept.isEmpty()) {
+            return;
+        }
+        if (snow == 0) {
+            slope(x, y, z);
             return;
         }
         for (int sx = x - r >> 4; sx <= x + r >> 4; sx++) {
@@ -210,6 +231,52 @@ public final class SurfaceStore extends SurfaceView {
             }
         }
         last = null;
+        slope(x, y, z);
+    }
+
+    /** After a change of snow: whether it slopes on the ground blocks around, which are then no longer cubes to those who walk there. */
+    private void slope(int x, int y, int z) {
+        // snow on a block full of snow counts with that one
+        int below = SmoothCells.snow(cells.at(x, y - 1, z)) == SmoothCells.FULL ? 2 : 1;
+        for (int gz = z - 1; gz <= z + 1; gz++) {
+            for (int gx = x - 1; gx <= x + 1; gx++) {
+                long key = key(gx >> 4, y - below >> 4, gz >> 4);
+                Corners c = kept.get(key);
+                if (c == null || c.on.length == 0) {
+                    continue;
+                }
+                int gy = y - below, i = (gy & 15) << 8 | (gz & 15) << 4 | gx & 15;
+                boolean was = (c.shaped[i >> 6] >> i & 1) != 0;
+                if (was && moved(gx, gy, gz) || (cells.at(gx, gy, gz) & SmoothCells.GROUND) == 0) {
+                    continue;
+                }
+                boolean now = drift(gx, gy, gz) && !SurfaceShape.built(cells, gx, gy, gz);
+                if (now != was) {
+                    kept.put(key, c.with(i, now, now ? sides(gx, gy, gz) : 0, full(gx, gy + 1, gz)));
+                    last = null;
+                }
+            }
+        }
+    }
+
+    /** Whether a block full of snow lies here or beside it. */
+    private boolean full(int x, int y, int z) {
+        for (int i = 0; i < 9; i++) {
+            if (SmoothCells.snow(cells.at(x - 1 + i % 3, y, z - 1 + i / 3)) == SmoothCells.FULL) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether one of the corners of a block moved. */
+    private boolean moved(int x, int y, int z) {
+        for (int i = 0; i < 8; i++) {
+            if (corner(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2)) != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** All blocks of a chunk have come, gone or changed. */
