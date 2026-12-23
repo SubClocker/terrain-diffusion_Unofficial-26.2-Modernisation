@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -101,7 +102,9 @@ final class RiverCuts {
         float[] z = new float[K * K];
         for (int r = 0; r < K; r++) System.arraycopy(up[r + pad * PER], pad * PER, z, r * K, K);
         float[] cut = z.clone();
-        RiverCarver.Result water = RiverCarver.carve(cut, K, K, bi * K, bj * K, PER, rivers);
+        // (with the rapids the tiles have, so that the slopes come down to the river as it is)
+        RiverCarver.Result water = RiverCarver.carve(cut, K, K, bi * K, bj * K, PER, rivers::cell,
+                WorldPipelineModelConfig.nativeResolution() / WorldScaleManager.getCurrentScale());
         boolean[] wet = new boolean[K * K];
         boolean any = false;
         for (int q = 0; q < cut.length; q++) {
