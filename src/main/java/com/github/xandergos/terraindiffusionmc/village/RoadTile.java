@@ -126,6 +126,9 @@ final class RoadTile {
     /** The version of the tile for the row of chunks along each edge, made when the first of them is drawn. */
     private final Overlay.Baked[] rows = new Overlay.Baked[4];
 
+    /** Whether something was missing when it was made; no other tile is made of it, and it is not kept. */
+    private boolean less;
+
     private RoadTile(int x0, int z0) {
         this.x0 = x0;
         this.z0 = z0;
@@ -164,16 +167,22 @@ final class RoadTile {
                 int before = RoadNetwork.misses();
                 try {
                     r = build(tx, tz);
-                    if (RoadNetwork.misses() != before || !h.still()) CACHE.remove(k, mine);   // the list could not be read, or another world was opened
                 } catch (RuntimeException e) {
                     com.github.xandergos.terraindiffusionmc.world.LeftUndone.toldLess();
                     org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {
+                    if (RoadNetwork.misses() != before || !h.still()) {   // the list or the ground could not be read, or another world was opened
+                        CACHE.remove(k, mine);
+                        if (r == EMPTY) r = new RoadTile(tx, tz);
+                        r.less = true;
+                    }
                     mine.complete(r);
                 }
             }
         }
-        return f.join();
+        RoadTile r = f.join();
+        if (r.less) SettlementIndex.miss();   // whoever made it: what is worked out from it is not to be kept either
+        return r;
     }
 
     /** The roads around a block if their tile is known, else null (never makes it). */
