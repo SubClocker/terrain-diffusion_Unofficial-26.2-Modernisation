@@ -2275,9 +2275,33 @@ final class ExplorerExport {
         segs.add(new Seg(X + 1.1f * u, Y + 0.5f * u, X + 1.2f * u, Y + 0.6f * u, 1.8f * u, ink));
     }
 
+    /** The sign of a castle: a tower with battlements and a gate, its head broken off for a ruin, with a dark flag where pillagers hold it; paler while the ground there is not known. */
+    private static void keep(String kind, boolean ruin, boolean pillagers, boolean sure, float X, float Y, float u, List<Seg> segs) {
+        u *= switch (kind) {
+            case "watch tower" -> 0.82f;
+            case "small castle" -> 0.95f;
+            case "large castle" -> 1.24f;
+            default -> 1.08f;
+        };
+        int ink = ruin ? 0xff5c5c5c : pillagers ? 0xff15181f : 0xff4a2c17;
+        if (!sure) ink = pale(ink);
+        for (int pass = 0; pass < 2; pass++) {   // a pale edge first
+            float e = pass == 0 ? 2.8f * u : 0;
+            int c = pass == 0 ? 0xfffffaee : ink;
+            segs.add(new Seg(X - 3.1f * u, Y, X - 3.1f * u, Y + 5.6f * u, 2.9f * u + e, c));   // the walls beside the gate, and what is above it
+            segs.add(new Seg(X + 3.1f * u, Y + (ruin ? 3 : 0) * u, X + 3.1f * u, Y + 5.6f * u, 2.9f * u + e, c));
+            segs.add(new Seg(X - 2.8f * u, Y + 0.2f * u, X + (ruin ? 1 : 2.8f) * u, Y + 0.2f * u, 3.4f * u + e, c));
+            segs.add(new Seg(X - 4.3f * u, Y - 3 * u, X + (ruin ? -2.6f : 4.3f) * u, Y - 3 * u, 3.4f * u + e, c));
+            for (int k = -1; k <= (ruin ? -1 : 1); k++) segs.add(new Seg(X + 4.65f * k * u, Y - 5.5f * u, X + 4.65f * k * u, Y - 4 * u, 2.3f * u + e, c));   // battlements
+            if (!pillagers || ruin) continue;
+            segs.add(new Seg(X, Y - 12 * u, X, Y - 5 * u, 1 * u + e, c));
+            for (int k = 0; k < 5; k++) segs.add(new Seg(X + (0.6f + 1.1f * k) * u, Y - 10.3f * u, X + (1.5f + 1.1f * k) * u, Y - 10.3f * u, (4.2f - 0.8f * k) * u + e, c));
+        }
+    }
+
     /**
-     * The settlements and roads of the picture and, where the page shows them, lights and monasteries: drawn as on the page,
-     * their names among those to place, and all in the GeoJSON (a point per settlement, light and monastery, a line per road). {@code kmPx}: km per pixel of type.
+     * The settlements and roads of the picture and, where the page shows them, lights, monasteries and castles: drawn as on the page,
+     * their names among those to place, and all in the GeoJSON (a point per settlement, light, monastery and castle, a line per road). {@code kmPx}: km per pixel of type.
      */
     private static void villages(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features, List<ExplorerGeoLabels.Cand> names,
                                  double kmPx, float u, boolean planet) throws InterruptedException {
@@ -2285,7 +2309,7 @@ final class ExplorerExport {
         int min = kmPx > 4 ? 30 : kmPx > 2.5 ? 20 : kmPx > 1.2 ? 8 : 0;
         if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) min = Math.max(0, Math.min(1000, e.getAsInt()));
         job.message = "Reading the settlements";
-        ExplorerSettlements.Picture v = ExplorerSettlements.picture(job.box, min, kmPx <= 4, kmPx <= 4 && (on(job, "village_lights") || on(job, "village_monasteries")), job.eyes, () -> job.cancelled);
+        ExplorerSettlements.Picture v = ExplorerSettlements.picture(job.box, min, kmPx <= 4, kmPx <= 4 && (on(job, "village_lights") || on(job, "village_monasteries") || on(job, "village_castles")), job.eyes, () -> job.cancelled);
         if (job.cancelled) throw new InterruptedException();
         if (v == null) {
             job.villageNote = "left out: the picture is too large for them (choose a smaller part of the world).";
@@ -2367,16 +2391,19 @@ final class ExplorerExport {
             geom.put("coordinates", coord(q, x, z, planet, p));
             features.add(feature(geom, props));
         }
-        int lights = 0, houses = 0;
+        int lights = 0, houses = 0, castles = 0;
         for (Map<String, Object> m : v.sights()) {   // few, so on top
-            boolean light = "light".equals(m.get("what")), ruin = m.containsKey("ruin");
-            if (!on(job, light ? "village_lights" : "village_monasteries")) continue;
+            boolean light = "light".equals(m.get("what")), castle = "castle".equals(m.get("what")), ruin = m.containsKey("ruin"), sure = !"possible".equals(m.get("state"));
+            if (!on(job, light ? "village_lights" : castle ? "village_castles" : "village_monasteries")) continue;
             double x = ((Number) m.get("x")).doubleValue(), z = ((Number) m.get("z")).doubleValue();
             double[] q = place(p, x + shift.applyAsDouble(x), z, planet), s = p.fwd(q[0], q[1]);
             if (s == null || s[0] < 0 || s[1] < 0 || s[0] > p.w || s[1] > p.h) continue;
             if (light) lights++;
+            else if (castle) castles++;
             else houses++;
-            sign(light, ruin, !"possible".equals(m.get("state")), (float) s[0], (float) s[1], u * (kmPx > 1.2 ? 0.7f : 0.95f), segs);
+            float size = u * (kmPx > 1.2 ? 0.7f : 0.95f);
+            if (castle) keep((String) m.get("kind"), ruin, m.containsKey("pillagers"), sure, (float) s[0], (float) s[1], size, segs);
+            else sign(light, ruin, sure, (float) s[0], (float) s[1], size, segs);
             Map<String, Object> props = new LinkedHashMap<>(m);
             props.keySet().removeAll(List.of("x", "z", "what", "kind", "radius", "about", "near"));
             props.put("kind", m.get("what"));
@@ -2392,7 +2419,8 @@ final class ExplorerExport {
             features.add(feature(geom, props));
         }
         String also = (on(job, "village_lights") ? ", " + lights + (lights == 1 ? " light" : " lights") + " on headlands" : "")
-                + (on(job, "village_monasteries") ? ", " + houses + (houses == 1 ? " monastery" : " monasteries") : "");
+                + (on(job, "village_monasteries") ? ", " + houses + (houses == 1 ? " monastery" : " monasteries") : "")
+                + (on(job, "village_castles") ? ", " + castles + (castles == 1 ? " castle or watch tower" : " castles and watch towers") : "");
         if (!job.eyes.all()) {
             job.villageNote = places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads" + also + ": this world shows only those the player has discovered."
                     + (job.eyes.why() != null ? " " + job.eyes.why() : v.open() > 0 ? " NOT COMPLETE: the roads of " + v.open() + " settlements are not worked out yet. Look at them on the map with the layer on, then export again." : "");
@@ -2400,8 +2428,8 @@ final class ExplorerExport {
             else if (v.open() > 0) job.lacks = "Villages: some of their roads are not worked out yet and are missing. Look at the area on the map with the layer on, then export again.";
             return;
         }
-        if (v.dark() > 0 && v.open() == 0) also += " (NOT COMPLETE: lights and monasteries of " + v.dark() + " of the " + v.squares() + " areas are not worked out yet)";
-        if (v.dark() > 0 && v.open() == 0) job.lacks = "Lights and monasteries: " + v.dark() + " of the " + v.squares() + " areas in the picture are not worked out yet."
+        if (v.dark() > 0 && v.open() == 0) also += " (NOT COMPLETE: lights, monasteries and castles of " + v.dark() + " of the " + v.squares() + " areas are not worked out yet)";
+        if (v.dark() > 0 && v.open() == 0) job.lacks = "Lights, monasteries and castles: " + v.dark() + " of the " + v.squares() + " areas in the picture are not worked out yet."
                 + " Look at the area on the map with the layer on, then export again.";
         if (v.open() > 0) job.lacks = "Villages: " + v.open() + " of the " + v.squares() + " areas in the picture are not surveyed yet, so villages or roads are missing there."
                 + " Look at the area on the map with the layer on, then export again.";

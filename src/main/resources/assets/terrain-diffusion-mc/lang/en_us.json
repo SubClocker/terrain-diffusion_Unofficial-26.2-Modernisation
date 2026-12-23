@@ -201,7 +201,7 @@
   "terrain-diffusion-mc.settings.map_fine_detail": "Fine Detail Near Player",
   "terrain-diffusion-mc.settings.map_fine_detail.tooltip": "When the map is zoomed in, show temperature, wind and rain from the fine cells around you (with micro-climates: valleys, slopes, coasts) instead of the coarse regional grid.",
   "terrain-diffusion-mc.settings.map_settlements": "Discovered Places",
-  "terrain-diffusion-mc.settings.map_settlements.tooltip": "Shows the villages, towns, lighthouses and monasteries you have discovered on JourneyMap's maps. The same as the Villages button on the map.",
+  "terrain-diffusion-mc.settings.map_settlements.tooltip": "Shows the villages, towns, lighthouses, monasteries and castles you have discovered on JourneyMap's maps. The same as the Villages button on the map.",
   "terrain-diffusion-mc.settings.discovery_message": "Discovery Message",
   "terrain-diffusion-mc.settings.discovery_message.tooltip": "Names a village or town above the hotbar when you come to it for the first time.",
   "terrain-diffusion-mc.settings.map_clouds": "Cloud Cover",

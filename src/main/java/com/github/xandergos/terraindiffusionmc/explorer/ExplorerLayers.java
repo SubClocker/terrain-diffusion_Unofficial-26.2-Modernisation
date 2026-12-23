@@ -118,7 +118,7 @@ final class ExplorerLayers {
             new Layer("hazards", "Volcanoes & seismic hazard", "Geology", "Arc volcanoes over subduction zones, rift volcanoes on land ridges, and a seismic hazard index from the distance to plate boundaries and their rates (a heuristic).",
                     "server", "server", "raster", TE | FE, false, 0.75, false),
             // ---- Human
-            new Layer("villages", "Villages and roads", "Human", "The world's settlements, larger signs for larger places, the roads between them, lighthouses and beacons on the coasts, and monasteries. Also where nobody has been: that land is surveyed while you look at it (hatched until then), and a place there is possible, not certain.",
+            new Layer("villages", "Villages and roads", "Human", "The world's settlements, larger signs for larger places, the roads between them, lighthouses and beacons on the coasts, monasteries and castles. Also where nobody has been: that land is surveyed while you look at it (hatched until then), and a place there is possible, not certain.",
                     "vector", null, "vector", 0, false, 1.0, false),
             new Layer("frontiers", "Frontiers", "Human", "MapFrontiers areas (tinted on world views).",
                     "vector", "overlay", "vector", 0, true, 0.8, false),

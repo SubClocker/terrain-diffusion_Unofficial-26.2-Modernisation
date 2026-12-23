@@ -25,7 +25,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * JourneyMap: the settlements, lights and monasteries the player has discovered, with the signs the explorer has for them, on the full-screen map
+ * JourneyMap: the settlements, lights, monasteries and castles the player has discovered, with the signs the explorer has for them, on the full-screen map
  * and the minimap. Their names stand on the full-screen map, those of small places only near by; the mouse over a sign
  * tells its size and what it lives from. The client's thread only.
  */
@@ -145,8 +145,11 @@ final class SettlementMarkers implements KnownSettlements.Listener {
 
     private static MarkerOverlay marker(Sights.Seen s) {
         boolean light = s.lamp() != null;
-        int size = light ? 20 : s.size() < 1 ? 13 : s.size() < 4 ? 16 : 19, zoom = light ? 2 : 4;
-        MapImage icon = new MapImage(Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/journeymap/" + (light ? "light" : s.ruin() ? "monastery_ruin" : "monastery") + ".png"), PICTURE, PICTURE)
+        boolean castle = s.kind() == Sights.Kind.CASTLE || s.kind() == Sights.Kind.PILLAGER_CASTLE;
+        int size = light ? 20 : castle ? 15 + 3 * Math.clamp(s.size(), 0, 3) : s.size() < 1 ? 13 : s.size() < 4 ? 16 : 19, zoom = light ? 2 : 4;
+        if (s.kind() == Sights.Kind.PILLAGER_CASTLE) size = size * 13 / 10;   // (its flag needs room above the tower)
+        String sign = light ? "light" : castle ? s.ruin() ? "castle_ruin" : s.kind() == Sights.Kind.PILLAGER_CASTLE ? "castle_pillagers" : "castle" : s.ruin() ? "monastery_ruin" : "monastery";
+        MapImage icon = new MapImage(Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/journeymap/" + sign + ".png"), PICTURE, PICTURE)
                 .setDisplayWidth(size).setDisplayHeight(size).centerAnchors().setBlur(true);
         MarkerOverlay m = new MarkerOverlay(MOD_ID, new BlockPos(s.x(), 64, s.z()), icon);
         m.setDimension(Level.OVERWORLD);
@@ -157,7 +160,7 @@ final class SettlementMarkers implements KnownSettlements.Listener {
         m.setLabel(name);
         m.setTitle(light ? name + "\n" + shows(s.lamp()).getString() + "\n" + Component.translatable(Q + "range", s.lamp().miles()).getString() : name);
         m.setTextProperties(new TextProperties().setActiveUIs(Context.UI.Fullscreen).setMinZoom(32)
-                .setOffsetY(-(size / 2 + 7)).setColor(light ? 0xFFE6F7 : 0xE6F0FF).setBackgroundOpacity(0.35f));
+                .setOffsetY(-(size / 2 + 7)).setColor(light ? 0xFFE6F7 : castle ? 0xFFF0DF : 0xE6F0FF).setBackgroundOpacity(0.35f));
         return m;
     }
 
