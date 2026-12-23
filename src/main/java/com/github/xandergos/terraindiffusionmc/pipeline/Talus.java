@@ -107,6 +107,8 @@ public final class Talus {
     static final float PART = 0.3f, MOST = 40f;
     /** On ground nearly as steep as the debris lies, it is as thick as on ground this much (rise over run) gentler. */
     static final float LEAST = 0.08f;
+    /** Widest gap (m) between two streams of scree that closes. */
+    private static final float GAP_M = 45f;
     /** Least thickness (m) of debris that hides the ground. */
     static final float VENEER = 0.3f;
     /** How far (m) under the ground the surface of the debris is followed, and from what depth on the ground may still show it. */
@@ -266,10 +268,13 @@ public final class Talus {
 
     /** Distance (m) from a lake within which its shore holds the debris down. */
     private static final float SHORE_M = 90f;
+    /** Ground of a lake's basin no higher (m) over its level than this may lie under its water once the relief is laid on it. */
+    private static final float SHORE_ABOVE_M = 10f;
 
     /**
-     * Debris that comes down to a lake lies from its shore upwards, no steeper than debris can: per cell the height (m)
-     * it may reach, and the distance (m) to the lake, at most {@link #SHORE_M}. Null where no lake is near the tile.
+     * Debris that comes down to a lake lies from its shore upwards and on down under the water, no steeper than debris
+     * can: per cell the height (m) it may reach, and the distance (m) to the lake, at most {@link #SHORE_M}. Null where no
+     * lake is near the tile.
      *
      * @param r0   world row and column of cell (0, 0), {@code k} cells to a native pixel
      * @param pad  cells of the grid beyond the tile on each side
@@ -288,7 +293,7 @@ public final class Talus {
             for (int r = a0; r < a1; r++) {
                 for (int c = b0; c < b1; c++) {
                     int q = r * GW + c;
-                    if (z[q] >= l.level || !l.covers((r0 + r + 0.5f) / k, (c0 + c + 0.5f) / k)) continue;
+                    if (z[q] >= l.level + SHORE_ABOVE_M || !l.covers((r0 + r + 0.5f) / k, (c0 + c + 0.5f) / k)) continue;
                     if (level == null) {
                         level = new float[GH * GW];
                         Arrays.fill(level, Float.POSITIVE_INFINITY);
@@ -299,23 +304,28 @@ public final class Talus {
         }
         if (level == null) return null;
         float[] height = new float[GH * GW], away = new float[GH * GW];
-        Arrays.fill(height, 1e4f);
-        Arrays.fill(away, SHORE_M);
-        for (int r = lo; r < hiR; r++) {
-            for (int c = lo; c < hiC; c++) {
+        for (int q = 0; q < height.length; q++) {
+            boolean wet = level[q] < Float.POSITIVE_INFINITY;
+            height[q] = wet ? level[q] - LIE * SHORE_M : 1e4f;
+            away[q] = wet ? 0f : SHORE_M;
+        }
+        for (int r = lo + 1; r < hiR - 1; r++) {
+            for (int c = lo + 1; c < hiC - 1; c++) {
                 int q = r * GW + c;
-                float lv = level[q];
-                if (lv == Float.POSITIVE_INFINITY) continue;
-                boolean inner = r > lo && c > lo && r < hiR - 1 && c < hiC - 1 && level[q - 1] == lv && level[q + 1] == lv
-                        && level[q - GW] == lv && level[q + GW] == lv;
-                int reach = inner ? 0 : R;
-                for (int y = Math.max(lo, r - reach); y <= Math.min(hiR - 1, r + reach); y++) {
-                    for (int x = Math.max(lo, c - reach); x <= Math.min(hiC - 1, c + reach); x++) {
+                float lv = level[q], none = Float.POSITIVE_INFINITY;
+                if (lv == none || level[q - 1] < none && level[q + 1] < none && level[q - GW] < none && level[q + GW] < none) continue;
+                // a cell of the shore
+                for (int y = Math.max(lo, r - R); y <= Math.min(hiR - 1, r + R); y++) {
+                    for (int x = Math.max(lo, c - R); x <= Math.min(hiC - 1, c + R); x++) {
                         float d = cs * (float) Math.sqrt((y - r) * (y - r) + (x - c) * (x - c));
                         if (d >= SHORE_M) continue;
                         int p = y * GW + x;
-                        away[p] = Math.min(away[p], d);
-                        height[p] = Math.min(height[p], lv + LIE * Math.max(0f, d - cs));
+                        if (level[p] < none) {
+                            height[p] = Math.max(height[p], Math.min(level[p], lv) - LIE * d);
+                        } else {
+                            away[p] = Math.min(away[p], d);
+                            height[p] = Math.min(height[p], lv + LIE * Math.max(0f, d - cs));
+                        }
                     }
                 }
             }
@@ -330,11 +340,11 @@ public final class Talus {
      * Raises the ground {@code big} ((H + 2) x (W + 2), metres) by the tile's talus wedge. The wedge thins out towards
      * rivers over {@link #WATER_FADE_M} (from {@code near}, nearness to rivers {@code exp(-d / 250 m)} per column as
      * {@link WaterContext#waterNear()}, may be null) and rises from the shore of a lake no steeper than debris can lie, so
-     * no bank gets a step; it is never raised in or next
+     * no bank gets a step, and goes on down under its water; it is never raised in a river or next
      * to carved water ({@code waterBig}, may be null), and near the sea it rises at most two metres per metre of
      * height, so sea cliffs keep their foot at the shore.
      */
-    public static void applyRaise(float[] big, Tile t, short[] waterBig, float[] near, int H, int W, int z0, int x0, float blockM) {
+    public static void applyRaise(float[] big, Tile t, short[] waterBig, short[] flowBig, float[] near, int H, int W, int z0, int x0, float blockM) {
         int HB = H + 2, WB = W + 2;
         int half = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()
                 ? com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks() / 2 : 0;
@@ -361,7 +371,11 @@ public final class Talus {
                 if (t.shore != null) t0 = Math.min(t0, t.shore[b] - big[b]);
                 t0 = Math.min(t0, 2f * (big[b] - 1f));
                 if (t0 <= 0f) continue;
-                if (waterBig != null) {
+                boolean lake = waterBig != null && waterBig[b] != RiverCarver.NO_WATER && t.shore != null && (flowBig[b] & 0xff) == 0;
+                // the lake keeps a block of water over it
+                if (lake) t0 = Math.min(t0, waterBig[b] - 1.5f * blockM - big[b]);
+                if (t0 <= 0f) continue;
+                if (waterBig != null && !lake) {
                     boolean wet = false;
                     for (int dr = -1; dr <= 1 && !wet; dr++) {
                         int rr = r + dr;
@@ -523,6 +537,7 @@ public final class Talus {
                     if (far > 0f) m[q] = Math.max(m[q], Math.min(far, STAY_M * Math.min(steep - MU[3], MU[2] - steep)));
                 }
             }
+            if (d < 3) joined(m, src, z, GH, GW, Math.round(GAP_M / (2f * cs)));
             gr.margin[d] = m;
         }
         cones(repose, z, src, GH, GW, cs);
@@ -553,6 +568,31 @@ public final class Talus {
         gr.thick = thick;
         gr.mid = mid;
         return gr;
+    }
+
+    /**
+     * Joins the scree of neighbouring fall lines: a gap of up to 2 R cells between them, which no line happens to cross,
+     * fills with what rolls in from both sides (the largest margin around, then the smallest of those).
+     */
+    private static void joined(float[] m, boolean[] src, float[] z, int GH, int GW, int R) {
+        if (R < 1) return;
+        float[] most = extreme(extreme(m, GH, GW, R, 1, 1f), GH, GW, R, GW, 1f);
+        float[] all = extreme(extreme(most, GH, GW, R, 1, -1f), GH, GW, R, GW, -1f);
+        for (int q = 0; q < m.length; q++) if (!src[q] && z[q] > 0f) m[q] = Math.max(m[q], all[q]);
+    }
+
+    /** The largest (sign 1) or smallest (sign -1) value within R cells along a row (step 1) or a column (step GW). */
+    private static float[] extreme(float[] v, int GH, int GW, int R, int step, float sign) {
+        float[] o = new float[v.length];
+        for (int r = 0; r < GH; r++) {
+            for (int c = 0; c < GW; c++) {
+                int at = step == 1 ? c : r, n = step == 1 ? GW : GH, q = r * GW + c;
+                float b = sign * v[q];
+                for (int k = -Math.min(R, at), e = Math.min(R, n - 1 - at); k <= e; k++) b = Math.max(b, sign * v[q + k * step]);
+                o[q] = sign * b;
+            }
+        }
+        return o;
     }
 
     /** Slope (rise over run) of the ground at a cell off the grid's edge. */
