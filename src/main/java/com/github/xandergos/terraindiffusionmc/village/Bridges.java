@@ -202,6 +202,13 @@ final class Bridges {
         deck[L] = yb * 2;
         for (int u = 1; u <= L; u++) deck[u] = Math.max(deck[u - 1] - 1, Math.min(deck[u - 1] + 1, deck[u]));
         for (int u = L - 1; u >= 0; u--) deck[u] = Math.max(deck[u + 1] - 1, Math.min(deck[u + 1] + 1, deck[u]));
+        if (deck[0] == ya * 2 && deck[L] == yb * 2) return;
+        // a high crown close to a low head: the head stays where the road is
+        deck[0] = ya * 2;
+        deck[L] = yb * 2;
+        for (int u = 1; u < L; u++) deck[u] = Math.max(deck[u], Math.max(ya * 2 - u, yb * 2 - (L - u)));
+        for (int u = 1; u <= L; u++) deck[u] = Math.min(deck[u], deck[u - 1] + 1);
+        for (int u = L - 1; u >= 0; u--) deck[u] = Math.min(deck[u], deck[u + 1] + 1);
     }
 
     /** An opening under the deck: clear from {@code c0} to {@code c1} (continuous), springing at y0, rise f. */
@@ -689,6 +696,37 @@ final class Bridges {
                 }
                 l.claim(px, pz, Layout.BRIDGE, lv, -1);
             }
+        }
+    }
+
+    /** The decks of a line that wades (see {@link Route#deck}): on piles, along whatever bends the line takes, open where it comes ashore. */
+    static void boards(Layout l, Route r, int wi, boolean stone, Palette pal, long seed) {
+        if (r.deck == null) return;
+        Terrain t = l.t;
+        int R = wi + 2;
+        java.util.TreeMap<Integer, double[]> cells = new java.util.TreeMap<>();   // the sample nearest to a column, how far off
+        for (int i = 0; i < r.n; i++) {
+            if (r.deck[i] == Terrain.DRY) continue;
+            int cx = (int) Math.floor(r.x[i]), cz = (int) Math.floor(r.z[i]);
+            for (int z = cz - R; z <= cz + R; z++)
+                for (int x = cx - R; x <= cx + R; x++) {
+                    double d = Math.hypot(x + 0.5 - r.x[i], z + 0.5 - r.z[i]);
+                    if (!t.in(x, z) || d > wi + 1.5) continue;
+                    double[] q = cells.get(t.i(x, z));
+                    if (q == null || d < q[1]) cells.put(t.i(x, z), new double[]{i, d});
+                }
+        }
+        for (var e : cells.entrySet()) {
+            int px = t.x0 + e.getKey() % t.w, pz = t.z0 + e.getKey() / t.w, i = (int) e.getValue()[0], lv = (int) Math.round(2 * r.y[i]), top = lv >> 1, g = t.ground(px, pz);
+            boolean ashore = i > 0 && r.deck[i - 1] == Terrain.DRY || i < r.n - 1 && r.deck[i + 1] == Terrain.DRY, half = (lv & 1) != 0, face = e.getValue()[1] > wi + 0.6;
+            if (ashore && face || l.at(px, pz) == Layout.BRIDGE) continue;
+            boolean pier = stone ? Math.floorMod(px, 7) < 2 && Math.floorMod(pz, 7) < 2 : Math.floorMod(px, 4) == 0 && Math.floorMod(pz, 4) == 0;
+            l.o.set(px, top - 1, pz, stone ? face ? pal.dressed() : pal.rubble() : pal.planks());
+            if (half) l.o.set(px, top, pz, stone ? face ? pal.dressedSlab() : pal.rubbleSlab() : pal.woodSlab());
+            for (int y = top + (half ? 1 : 0); y < top + 4; y++) l.o.set(px, y, pz, Overlay.AIR);
+            if (pier || ashore) for (int y = Math.min(g, top) - 2; y < top - 1; y++) l.o.set(px, y, pz, stone || ashore ? pal.rubble() : pal.log());
+            if (face && (t.wet(px, pz) || g < top - 1)) l.o.set(px, top + (half ? 1 : 0), pz, stone ? Things.wall(pal, seed, px, pz) : pal.fence());
+            l.claim(px, pz, Layout.BRIDGE, lv, -1);
         }
     }
 }

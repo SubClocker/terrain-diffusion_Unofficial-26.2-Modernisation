@@ -735,6 +735,7 @@ public final class GrowthCheck {
             b.look(p.gx0 - 64, p.gz0 - 64, p.gx0 + p.gw + 64, p.gz0 + p.gh + 64);
             for (int z = Math.floorDiv(p.gz0, T); z * T < p.gz0 + p.gh; z++) for (int x = Math.floorDiv(p.gx0, T); x * T < p.gx0 + p.gw; x++) b.edges(x * T, z * T);
             bridges.open += b.open;
+            bridges.longest = Math.max(bridges.longest, b.longest);
             bridges.bridges += b.bridges;
             bridges.cut += b.cut;
             bridges.wet += b.wet;
@@ -752,7 +753,7 @@ public final class GrowthCheck {
         return share;
     }
 
-    /** Flat made-up country at scale 4, so that no terrain model is asked. */
+    /** The game's lists, and a world whose list of places does not need the terrain models. */
     static void prepare(String game) throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();

@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class RoadTile {
     /** Rows of chunk columns along an edge, and the blocks over which a road comes to the common level. */
-    private static final int ROW = 16, FADE = 10;
+    private static final int ROW = 16, FADE = 10, LAKE = 48;
     private static final int MAX_TILES = 48;
     private static final ConcurrentHashMap<Long, CompletableFuture<RoadTile>> CACHE = new ConcurrentHashMap<>();
     static final RoadTile EMPTY = new RoadTile(0, 0);
@@ -87,6 +87,8 @@ final class RoadTile {
         final int order;
         /** Sample of the pass's line at which this stretch begins. */
         int at;
+        /** Whether it ends at the shore of a wide water there. */
+        boolean shore0, shore1;
 
         Way(Pass pass, Route r, End in, End out, double arc, double rate, int order) {
             this.pass = pass;
@@ -258,9 +260,10 @@ final class RoadTile {
                 double d = common - w.level[k == 0 ? 0 : w.r.n - 1];
                 int reach = FADE;
                 for (Route.Span sp : w.r.spans) reach = Math.min(reach, k == 0 ? sp.i0() : w.r.n - 1 - sp.i1());
+                Route.Span own = w.r.deck == null ? null : w.r.spanAt(k == 0 ? 0 : w.r.n - 1);   // it wades at the edge itself
                 for (int i = 0; i < w.r.n; i++) {
                     double s = k == 0 ? w.r.s[i] : w.r.length() - w.r.s[i];
-                    if (s >= reach || w.r.spanAt(i) != null) continue;
+                    if (s >= reach || w.r.spanAt(i) != null && own == null) continue;
                     w.r.y[i] += d * Math.min(1, 1 - (s - 2) / Math.max(1, reach - 2.0));
                 }
             }
@@ -506,15 +509,22 @@ final class RoadTile {
                 return c;
             };
             double[] a = start(p.in, 1), b = start(p.out, -1);
-            if (a == null || b == null) {
-                notes.add("a road ends at open water");
-                continue;
-            }
-            Route r = Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
-            if (r == null) {
+            Route r = a == null || b == null ? null : Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
+            if (r == null && a != null && b != null) {
                 q.half = 0.4;   // squeeze by
                 r = Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
                 q.half = params(p.link().cls).half;
+            }
+            if (r == null) {
+                // The tile beyond the edge has built its road up to there and cannot know of this: some way there must be,
+                // if need be through the water on a deck.
+                if (a == null) a = new double[]{p.in.x, p.in.z, p.in.y};
+                if (b == null) b = new double[]{p.out.x, p.out.z, p.out.y};
+                q.wade = true;
+                q.gradeLimit = 1;
+                r = Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
+                if (r == null) r = Route.find(t, q, a[0], a[1], Double.NaN, b[0], b[1], Double.NaN, cost);
+                if (r != null) notes.add("a road of class " + p.link().cls + " wades from " + (int) a[0] + "," + (int) a[1] + " to " + (int) b[0] + "," + (int) b[1]);
             }
             if (r == null) {
                 notes.add("no way for a road of class " + p.link().cls + " from " + (int) a[0] + "," + (int) a[1] + " to " + (int) b[0] + "," + (int) b[1]);
@@ -524,24 +534,28 @@ final class RoadTile {
             // where it runs on an older road, that one's level
             for (int i = 0; i < r.n; i++) if (on(who, r, i)) r.y[i] = lvl[cell(r, i)];
             double rate = (p.arc1 - p.arc0) / Math.max(1, r.length());
+            boolean[] lake = r.lakes(LAKE);
             // the stretches that run on ground of their own
             for (int i = 0; i < r.n; ) {
-                if (on(who, r, i)) {
+                if (on(who, r, i) || lake[i]) {
                     i++;
                     continue;
                 }
                 int j = i;
-                while (j + 1 < r.n && !(on(who, r, j + 1) && r.spanAt(j + 1) == null)) j++;
-                int from = Math.max(0, i - 1), to = Math.min(r.n - 1, j + 1);
+                while (j + 1 < r.n && !lake[j + 1] && !(on(who, r, j + 1) && r.spanAt(j + 1) == null)) j++;
+                boolean from0 = i > 0 && lake[i - 1], to0 = j < r.n - 1 && lake[j + 1];
+                int from = from0 ? i : Math.max(0, i - 1), to = to0 ? j : Math.min(r.n - 1, j + 1);
                 boolean first = i == 0, last = j == r.n - 1;
                 if (to - from < 4 && !(first && last)) {
                     i = j + 1;
                     continue;
                 }
                 Route s = r.part(from, to);
-                s.grade(t, first ? a[2] : Math.round(2 * lvl[cell(r, from)]) / 2.0, last ? b[2] : Math.round(2 * lvl[cell(r, to)]) / 2.0);
+                s.grade(t, first ? a[2] : from0 ? Double.NaN : Math.round(2 * lvl[cell(r, from)]) / 2.0, last ? b[2] : to0 ? Double.NaN : Math.round(2 * lvl[cell(r, to)]) / 2.0);
                 Way w = new Way(p, s, first ? p.in : null, last ? p.out : null, p.arc0 + r.s[from] * rate, rate, ways.size());
                 w.at = from;
+                w.shore0 = from0;
+                w.shore1 = to0;
                 ways.add(w);
                 paint(who, lvl, w);
                 i = j + 1;

@@ -17,7 +17,9 @@ import net.minecraft.core.BlockPos;
  * to go on in the next one, which lays its part by itself.
  */
 final class BridgeEnds {
-    int bridges, open, edges, cut, wet, decks, deep, amiss;
+    /** No bridge may be longer than this. */
+    static final int MOST = 130;
+    int bridges, open, edges, cut, wet, decks, deep, amiss, longest;
     String where = "", lost = "";
     private final Set<Long> seen = new HashSet<>(), drawn = new HashSet<>(), asked = new HashSet<>();
     private final Map<Long, List<SettlementIndex.Placed>> near = new HashMap<>();
@@ -95,10 +97,10 @@ final class BridgeEnds {
         System.exit(fine && GrowthCheck.warned == 0 ? 0 : 1);
     }
 
-    private void bridge(int x0, int z0) {
+    private void bridge(int px, int pz) {
         Set<Long> deck = new HashSet<>(), ends = new HashSet<>();
         ArrayDeque<int[]> next = new ArrayDeque<>();
-        next.add(new int[]{x0, z0});
+        next.add(new int[]{px, pz});
         boolean water = false;
         while (!next.isEmpty()) {
             int[] q = next.poll();
@@ -117,48 +119,77 @@ final class BridgeEnds {
         if (!water) return;
         bridges++;
         for (long c : deck) for (int i = 0; i < 9; i++) draw(BlockPos.getX(c) + 6 * (i % 3 - 1) >> 4, BlockPos.getZ(c) + 6 * (i / 3 - 1) >> 4);
-        // the places where ways come up to it, then how far one gets from each over the deck
-        List<Set<Long>> heads = new ArrayList<>();
-        Set<Long> left = new HashSet<>(ends);
-        while (!left.isEmpty()) {
-            Set<Long> head = new HashSet<>();
-            ArrayDeque<Long> to = new ArrayDeque<>(List.of(left.iterator().next()));
-            while (!to.isEmpty()) {
-                long c = to.poll();
-                if (!left.remove(c)) continue;
-                head.add(c);
-                for (int dz = -4; dz <= 4; dz++)
-                    for (int dx = -4; dx <= 4; dx++) {
-                        long o = BlockPos.asLong(BlockPos.getX(c) + dx, 0, BlockPos.getZ(c) + dz);
-                        if (left.contains(o)) to.add(o);
-                    }
-            }
-            heads.add(head);
+        // somebody comes onto it from every way beside it; then how far one gets over the deck
+        int x0 = Integer.MAX_VALUE, z0 = x0, x1 = Integer.MIN_VALUE, z1 = x1;
+        for (long c : deck) {
+            x0 = Math.min(x0, BlockPos.getX(c));
+            x1 = Math.max(x1, BlockPos.getX(c));
+            z0 = Math.min(z0, BlockPos.getZ(c));
+            z1 = Math.max(z1, BlockPos.getZ(c));
         }
-        for (int h = 0; h < heads.size(); h++) {
-            Set<Long> on = new HashSet<>();
+        double length = Math.hypot(x1 - x0, z1 - z0);
+        longest = Math.max(longest, (int) length);
+        Set<Long> on = new HashSet<>(), left = new HashSet<>(ends);
+        while (!left.isEmpty()) {
+            long at = left.iterator().next();
+            left.remove(at);
+            List<Long> met = new ArrayList<>();
             ArrayDeque<int[]> walk = new ArrayDeque<>();
-            for (long c : heads.get(h)) {
-                int x = BlockPos.getX(c), z = BlockPos.getZ(c), y = stand(x, z);
-                if (y != Integer.MIN_VALUE) walk.add(new int[]{x, y, z});
-            }
+            for (int y : stands(BlockPos.getX(at), BlockPos.getZ(at))) walk.add(new int[]{BlockPos.getX(at), y, BlockPos.getZ(at)});
             while (!walk.isEmpty()) {
                 int[] q = walk.poll();
                 if (!on.add(BlockPos.asLong(q[0], q[1], q[2]))) continue;
+                long c = BlockPos.asLong(q[0], 0, q[2]);
+                if (ends.contains(c)) {
+                    met.add(c);
+                    left.remove(c);
+                }
                 for (int i = 1; i < 9; i += 2) {
-                    int x = q[0] + i % 3 - 1, z = q[2] + i / 3 - 1;
-                    long c = BlockPos.asLong(x, 0, z);
-                    if (!deck.contains(c) && !ends.contains(c)) continue;
-                    int y = GrowthCheck.feet(g, x, q[1], z);
-                    if (y == Integer.MIN_VALUE) continue;
-                    walk.add(new int[]{x, y, z});
-                    if (!ends.contains(c)) continue;
-                    for (int o = 0; o < heads.size(); o++) if (o != h && heads.get(o).contains(c)) return;   // from one way to another
+                    int x = q[0] + i % 3 - 1, z = q[2] + i / 3 - 1, y = GrowthCheck.feet(g, x, q[1], z);
+                    if (y != Integer.MIN_VALUE && (deck.contains(BlockPos.asLong(x, 0, z)) || ends.contains(BlockPos.asLong(x, 0, z)))) walk.add(new int[]{x, y, z});
                 }
             }
+            if (over(met, deck, 0.6 * length)) return;   // from one way over the water to another
         }
         open++;
-        if (where.length() < 900) where += String.format(Locale.ROOT, " %d %d, %d columns, %d ways come to it;", x0, z0, deck.size(), heads.size());
+        if (Boolean.getBoolean("show")) show(deck, ends);
+        if (where.length() < 900) where += String.format(Locale.ROOT, " %d %d, %d columns, %d columns of ways beside it;", px, pz, deck.size(), ends.size());
+    }
+
+    /** Whether two of the columns lie on either side of water under the deck, most of its length apart. */
+    private boolean over(List<Long> met, Set<Long> deck, double far) {
+        int by = Math.max(1, met.size() / 300);
+        for (int i = 0; i < met.size(); i += by)
+            for (int j = 0; j < i; j += by) {
+                int x = BlockPos.getX(met.get(i)), z = BlockPos.getZ(met.get(i)), dx = BlockPos.getX(met.get(j)) - x, dz = BlockPos.getZ(met.get(j)) - z, n = Math.max(Math.abs(dx), Math.abs(dz));
+                if (Math.hypot(dx, dz) < far) continue;
+                for (int k = 1; k < n; k++) {
+                    int px = x + Math.round((float) dx * k / n), pz = z + Math.round((float) dz * k / n);
+                    if (deck.contains(BlockPos.asLong(px, 0, pz)) && g.waterSurface(px, pz) != Integer.MIN_VALUE) return true;
+                }
+            }
+        return false;
+    }
+
+    /** Where one stands on a bridge with an open end, as heights: b on the deck, . elsewhere. */
+    private void show(Set<Long> deck, Set<Long> ends) {
+        int x0 = Integer.MAX_VALUE, z0 = x0, x1 = Integer.MIN_VALUE, z1 = x1;
+        for (long c : deck) {
+            x0 = Math.min(x0, BlockPos.getX(c) - 4);
+            x1 = Math.max(x1, BlockPos.getX(c) + 4);
+            z0 = Math.min(z0, BlockPos.getZ(c) - 4);
+            z1 = Math.max(z1, BlockPos.getZ(c) + 4);
+        }
+        System.out.println("bridge from " + x0 + " " + z0);
+        for (int z = z0; z <= Math.min(z1, z0 + 60); z++) {
+            StringBuilder o = new StringBuilder();
+            for (int x = x0; x <= Math.min(x1, x0 + 60); x++) {
+                long c = BlockPos.asLong(x, 0, z);
+                List<Integer> y = stands(x, z);
+                o.append(deck.contains(c) ? 'b' : ends.contains(c) ? 'e' : g.waterSurface(x, z) != Integer.MIN_VALUE ? '~' : ' ').append(y.isEmpty() ? "## " : String.format("%02d ", Math.floorMod(y.get(0), 100)));
+            }
+            System.out.println("| " + o);
+        }
     }
 
     private void draw(int cx, int cz) {
@@ -168,11 +199,12 @@ final class BridgeEnds {
         SettlementPlacer.placeChunk(g, cx, cz);
     }
 
-    /** Where somebody stands in a column of a way; MIN_VALUE where nobody can. */
-    private int stand(int x, int z) {
+    /** Where somebody can stand in a column, the highest place first: a road may lie deep in a cutting or high on a bank. */
+    private List<Integer> stands(int x, int z) {
+        List<Integer> out = new ArrayList<>();
         int s = Math.max(g.surface(x, z), g.waterSurface(x, z));
-        for (int y = s + 7; y > s - 5; y--) if (g.get(x, y - 1, z).blocksMotion() && GrowthCheck.open(g.get(x, y, z)) && GrowthCheck.open(g.get(x, y + 1, z))) return y;
-        return Integer.MIN_VALUE;
+        for (int y = s + 48; y > s - 24; y--) if (g.get(x, y - 1, z).blocksMotion() && GrowthCheck.open(g.get(x, y, z)) && GrowthCheck.open(g.get(x, y + 1, z))) out.add(y);
+        return out;
     }
 
     /** Whether the roads of a tile go on behind its edges. */
@@ -206,8 +238,8 @@ final class BridgeEnds {
 
     /** One line for a report; true where nothing is wrong. */
     boolean report() {
-        System.out.println((open == 0 && cut == 0 && amiss == 0 ? "PASS ": "FAIL ") + open + " of " + bridges + " bridges have an open end" + where + " " + cut + " of " + edges + " roads stop at the edge of a terrain tile, " + wet
+        System.out.println((open == 0 && cut == 0 && amiss == 0 && longest <= MOST ? "PASS " : "FAIL ") + open + " of " + bridges + " bridges have an open end" + where + ", the longest is " + longest + " blocks," + " " + cut + " of " + edges + " roads stop at the edge of a terrain tile, " + wet
                 + " of them on a bridge; low decks: " + decks + " blocks, " + deep + " of them over more than four blocks of water, " + amiss + " in a plot" + lost);
-        return open == 0 && cut == 0 && amiss == 0;
+        return open == 0 && cut == 0 && amiss == 0 && longest <= MOST;
     }
 }
