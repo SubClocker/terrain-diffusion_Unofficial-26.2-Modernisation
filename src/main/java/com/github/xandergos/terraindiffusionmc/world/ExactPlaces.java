@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.world;
 
+import net.minecraft.world.level.dimension.DimensionType;
+
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -58,6 +60,11 @@ public final class ExactPlaces {
      */
     public static float pixel(int block, int scale, int first) {
         return on() ? (float) ((block + 0.5) / scale - 0.5 - first) : (block + 0.5f) / scale - 0.5f - first;
+    }
+
+    /** A metre world is known by one thing: its overworld is higher than the 4,064 blocks the game allows. */
+    public static boolean metres(DimensionType overworld) {
+        return overworld.height() > 4064;   // (not DimensionType.Y_SIZE, which cubic chunks may raise)
     }
 
     /** Set when a world is opened, before any of its land is made. */

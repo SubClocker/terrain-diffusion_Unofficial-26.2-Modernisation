@@ -231,6 +231,35 @@ def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
 }
 check.dependsOn reliefClimateCheck
 
+// No place in the world may become a 32-bit float unnoticed (about 8 s of one core, and only when a class or the list has changed).
+def coordinateFloatCheck = tasks.register('coordinateFloatCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a coordinate becomes a 32-bit float in a method that src/test/resources/coordinate_floats.txt does not grant it.'
+    def looked = files(sourceSets.main.output.classesDirs, sourceSets.client.output.classesDirs)
+    def granted = file('src/test/resources/coordinate_floats.txt')
+    def done = layout.buildDirectory.file('coordinateFloatCheck.txt')
+    inputs.files(looked)
+    inputs.file(granted)
+    outputs.file(done)
+    classpath = sourceSets.test.output.classesDirs
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.CoordinateFloatCheck'
+    maxHeapSize = '360m'
+    jvmArgs '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1'
+    argumentProviders.add({ [looked.asPath, granted.path, files('src/main/java', 'src/client/java').asPath] } as CommandLineArgumentProvider)
+    doLast { done.get().asFile.text = 'passed\n' }
+}
+check.dependsOn coordinateFloatCheck
+
+// Exact places: worlds of scale 1 to 8 keep their floats bit for bit, a metre world tells every block apart (two seconds).
+def exactPlacesCheck = tasks.register('exactPlacesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the noise at exact places differs from the floats of older worlds, or is coarse far out in a metre world.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.ExactPlacesCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn exactPlacesCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)
