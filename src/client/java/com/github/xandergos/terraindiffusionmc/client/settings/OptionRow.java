@@ -22,7 +22,7 @@ import java.util.List;
  * is not at once (or what counts until then), its control and, when it was changed, a button that puts it back.
  */
 final class OptionRow extends OptionList.Row {
-    static final int GOLD = 0xFFFFC84A, WHITE = 0xFFFFFFFF, GREY = 0xFFA0A0A0;
+    static final int GOLD = 0xFFFFC84A, WHITE = 0xFFFFFFFF, GREY = 0xFFA0A0A0, SHADOW = 0xFF3F3F3F;
     private static final int RESET = 20, GAP = 4;
 
     final ConfigOption option;
@@ -45,10 +45,7 @@ final class OptionRow extends OptionList.Row {
         when = counts == null ? List.of() : font.split(counts, text);
         control = control(controlWidth);
         control.active = values.locked(option) == null;
-        reset = Button.builder(Component.literal("↺"), b -> {
-            values.set(option, option.def);
-            show();
-        }).size(RESET, 20).tooltip(Tooltip.create(Component.translatable(OptionTexts.K + "reset_option", OptionTexts.value(option, option.def)))).build();
+        reset = new Back();
         state = state();
         show();
     }
@@ -129,6 +126,44 @@ final class OptionRow extends OptionList.Row {
         if (option.kind == ConfigOption.Kind.TEXT || option.isNumber() && option.step == 0) return new Field(w);
         if (option.isNumber() || option.choices.size() > 6) return new Slider(w);
         return new Choice(w);
+    }
+
+    /** The button that puts the option back to its default. Its sign is drawn, as the one of the font is too small to see. */
+    private final class Back extends Button {
+        private static final String[] SIGN = {
+                "...#......",
+                "..##......",
+                ".######...",
+                "..##...#..",
+                "...#....#.",
+                "........#.",
+                ".#......#.",
+                ".#......#.",
+                "..#....#..",
+                "...####..."};
+
+        Back() {
+            super(0, 0, RESET, 20, Component.translatable(OptionTexts.K + "reset_option", OptionTexts.value(option, option.def)), b -> {
+                values.set(option, option.def);
+                show();
+            }, DEFAULT_NARRATION);
+            setTooltip(Tooltip.create(getMessage()));
+        }
+
+        @Override
+        protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
+            extractDefaultSprite(g);
+            sign(g, 1, SHADOW);
+            sign(g, 0, WHITE);
+        }
+
+        private void sign(GuiGraphicsExtractor g, int shift, int colour) {
+            int x = getX() + (getWidth() - SIGN[0].length()) / 2 + shift, y = getY() + (getHeight() - SIGN.length) / 2 + shift;
+            for (int i = 0; i < SIGN.length; i++) for (int from = SIGN[i].indexOf('#'), to; from >= 0; from = SIGN[i].indexOf('#', to)) {
+                for (to = from; to < SIGN[i].length() && SIGN[i].charAt(to) == '#'; ) to++;
+                g.fill(x + from, y + i, x + to, y + i + 1, colour);
+            }
+        }
     }
 
     /** A button that goes on to the next value; back with Shift held. */
