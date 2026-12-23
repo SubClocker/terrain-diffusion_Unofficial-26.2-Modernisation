@@ -43,10 +43,16 @@ final class CastlePlan {
     Castle.Report report;
     static final boolean DEBUG = Boolean.getBoolean("castle.debug");
     double steepest;
+    /** Steepest way for wagons. */
+    static final double WAGON = 1 / 6.0;
     /** A place on the way a little before the gate. */
     int[] foot;
 
-    private CastlePlan(Castles.Site s, int stage, Palette pal, Terrain t, Castle castle) {
+    /** The largest stage there is room for, and a way up that fits it. */
+    private final int limit;
+
+    private CastlePlan(Castles.Site s, int stage, Palette pal, Terrain t, Castle castle, int limit) {
+        this.limit = limit;
         this.s = s;
         this.stage = stage;
         this.pal = pal;
@@ -68,14 +74,22 @@ final class CastlePlan {
             wet[z * w + x] = t.wy[i] != Terrain.DRY;
         }
         Castle c = Castle.of(s, pal, x0, z0, w, h, g, wet);
-        return c == null ? null : new CastlePlan(s, Math.min(s.size(), c.most()), pal, t, c).make();
+        if (c == null) return null;
+        int n = Math.min(s.size(), c.most());
+        CastlePlan p = new CastlePlan(s, n, pal, t, c, c.most()).make();
+        // where no wagon can get up it stays a watch tower, and where not even a stepped path does there is nothing
+        return p != null || n == 0 || s.of().holder() != Castles.Holder.TOWN ? p : new CastlePlan(s, 0, pal, t, c, 0).make();
     }
 
     /** The largest stage there is room for. */
-    int most() { return castle.most(); }
+    int most() { return limit; }
 
-    /** The same castle at another stage of its growth. */
-    CastlePlan stage(int n) { return n == stage ? this : new CastlePlan(s, Math.max(0, Math.min(n, most())), pal, t, castle).make(); }
+    /** The same castle at another stage of its growth; as it is where no way fits that one. */
+    CastlePlan stage(int n) {
+        int m = Math.max(0, Math.min(n, most()));
+        CastlePlan p = m == stage ? this : new CastlePlan(s, m, pal, t, castle, limit).make();
+        return p == null ? this : p;
+    }
 
     /** Whether a column belongs to the castle: walls, yards, ditch, its way. */
     boolean takes(int x, int z) { return t.in(x, z) && mine[t.i(x, z)]; }
@@ -108,55 +122,72 @@ final class CastlePlan {
     // ================================================================================================= making
 
     private CastlePlan make() {
+        mine = new boolean[t.w * t.h];
+        for (int z = 0; z < t.h; z++) for (int x = 0; x < t.w; x++) mine[z * t.w + x] = castle.takes(stage, t.x0 + x, t.z0 + z);
+        if (!road()) return null;
         Overlay o = new Overlay(t);
         report = castle.draw(stage, new Sheet(o));
         work = o.bake();
-        mine = new boolean[t.w * t.h];
-        for (int z = 0; z < t.h; z++) for (int x = 0; x < t.w; x++) mine[z * t.w + x] = castle.takes(stage, t.x0 + x, t.z0 + z);
-        road();
         return this;
     }
 
-    /** The way from the gate to the road at the foot of the hill, with bends where it is steep: for wagons, or a stepped path up a crag. */
-    private void road() {
+    /** How a way is tried: half width, grade aimed at and steepest, deepest cut and highest fill, what a steep block costs and what a bend. */
+    private record Try(double half, double grade, double limit, double work, double slope, double turn, double most) {
+    }
+
+    /**
+     * The way from the gate to the road at the foot of the hill, in bends where it is steep, at most 1 in 6, so that wagons get
+     * up. To a watch tower, a ruin and what a band holds a stepped path will do. False where there is none.
+     */
+    private boolean road() {
         int[] g = castle.gate(stage);
         Direction out = Direction.from2DDataValue(g[3]);
         gate = new Gate(g[0], g[2], g[1], out, null);
         Monasteries.Road to = s.road();
-        if (to == null || !t.in(to.x(), to.z())) return;
+        if (to == null || !t.in(to.x(), to.z())) return true;
         Layout l = new Layout(t);
         for (int i = 0; i < mine.length; i++) if (mine[i]) l.claim(t.x0 + i % t.w, t.z0 + i / t.w, Layout.THING, 2 * t.g[i], 1);
         Palette works = Things.works(pal);
         Paving.Stones st = Paving.Stones.of(works);
         int sx = g[0], sz = g[1];
         double far = Math.hypot(to.x() - sx, to.z() - sz);
-        if (far < 6) return;
+        if (far < 6) return true;
         Route r = null;
         double half = stage == 0 ? 1.1 : stage == 1 ? 1.6 : 2;
-        // a wagon road first; where the hill is too steep for one, a path that climbs harder, then steps
-        for (int k = 0; k < 3 && r == null; k++) {
+        List<Try> tries = new ArrayList<>();
+        tries.add(new Try(half, 0.13, WAGON, 6, 9, 2, 150 * far + 6000));
+        tries.add(new Try(Math.min(half, 1.6), 0.11, WAGON, 9, 14, 1, 400 * far + 15000));   // more bends, more digging
+        if (stage == 0 || s.of().holder() != Castles.Holder.TOWN) {
+            tries.add(new Try(1.1, 0.25, 0.4, 4, 4, 2, 60 * far + 2000));
+            tries.add(new Try(1.1, 0.4, 1, 4, 4, 2, 60 * far + 2000));
+        }
+        for (Try k : tries) {
             Route.Params q = new Route.Params();
-            q.half = k == 0 ? half : 1.1;
-            q.grade = k == 0 ? 0.16 : k == 1 ? 0.25 : 0.4;
-            q.gradeLimit = k == 0 ? 0.24 : k == 1 ? 0.4 : 1;
-            q.slopeCost = k == 0 ? 9 : 4;
-            q.turnCost = 2;
+            q.half = k.half;
+            q.grade = k.grade;
+            q.gradeLimit = k.limit;
+            q.slopeCost = k.slope;
+            q.turnCost = k.turn;
             q.sideCost = 1;
             q.maxSpan = q.maxGap = 0;
-            q.maxWork = k == 0 ? 6 : 4;   // the first piece before the gate may need a ramp
-            q.most = (k == 0 ? 150 : 60) * far + (k == 0 ? 6000 : 2000);
+            q.maxWork = k.work;
+            q.most = k.most;
             Route c = Route.find(t, q, sx + 0.5, sz + 0.5, Math.atan2(out.getStepZ(), out.getStepX()), to.x() + 0.5, to.z() + 0.5, Double.NaN, (x, z) ->
                     !t.in(x, z) || t.wet(x, z) || mine[t.i(x, z)] && Math.max(Math.abs(x - sx), Math.abs(z - sz)) > 2 ? Float.POSITIVE_INFINITY : 0.2f);
             if (c == null) { if (DEBUG) System.out.println("way " + k + " none"); continue; }
             c.grade(t, g[2], Double.NaN);
-            double steep = 0;
-            for (int i = 8; i < c.n; i++) steep = Math.max(steep, Math.abs(c.y[i] - c.y[i - 8]) / Math.max(1, c.s[i] - c.s[i - 8]));
-            if (DEBUG) { StringBuilder q1 = new StringBuilder("way " + k + " len " + (int) c.length() + " far " + (int) far + " steep " + steep + ": "); for (int i = 0; i < c.n; i += 6) q1.append((int) c.x[i] - sx).append(',').append((int) c.z[i] - sz).append(',').append(Math.round(c.y[i])).append('/').append(t.ground((int) c.x[i], (int) c.z[i])).append(' '); System.out.println(q1); }
-            if (k < 2 && steep > (k == 0 ? 0.26 : 0.45)) continue;
+            double steep = 0, dug = 0;
+            for (int i = 0; i < c.n; i++) {
+                if (i >= 8) steep = Math.max(steep, Math.abs(c.y[i] - c.y[i - 8]) / Math.max(1, c.s[i] - c.s[i - 8]));
+                dug = Math.max(dug, Math.abs(c.y[i] - t.ground((int) Math.floor(c.x[i]), (int) Math.floor(c.z[i]))));
+            }
+            if (DEBUG) { StringBuilder q1 = new StringBuilder("way " + k + " len " + (int) c.length() + " far " + (int) far + " steep " + steep + " dug " + dug + ": "); for (int i = 0; i < c.n; i += 6) q1.append((int) c.x[i] - sx).append(',').append((int) c.z[i] - sz).append(',').append(Math.round(c.y[i])).append('/').append(t.ground((int) c.x[i], (int) c.z[i])).append(' '); System.out.println(q1); }
+            if (steep > k.limit + 0.015 || dug > k.work + 3) continue;
             half = q.half;
             r = c;
+            break;
         }
-        if (r == null) return;
+        if (r == null) return false;
         boolean ruin = s.of().holder() == Castles.Holder.NOBODY, good = s.of().holder() == Castles.Holder.TOWN && s.of().wealth() > 0.45 && stage > 0;
         Paving.Style style = new Paving.Style(ruin ? Paving.Kind.TRAIL : good ? Paving.Kind.GRAVEL : Paving.Kind.EARTH, half, false, false, ruin ? 1 : 0.6, Math.max(0, Math.min(1, pal.wet())), st, works, s.of().seed());
         Paving.way(l, r, style, 0, r.n - 1, Layout.STREET, 3);
@@ -170,6 +201,7 @@ final class CastlePlan {
         int e = r.n - 1, a = Math.min(14, e);
         foot = new int[]{(int) Math.floor(r.x[a]), (int) Math.round(r.y[a]), (int) Math.floor(r.z[a])};
         gate = new Gate(g[0], g[2], g[1], out, new int[]{(int) Math.floor(r.x[e]), (int) Math.round(r.y[e]), (int) Math.floor(r.z[e])});
+        return true;
     }
 
     /** What serves the castle but needs no wall: a barn, a stable, hay, by the way below the gate where the ground is nearly level. */

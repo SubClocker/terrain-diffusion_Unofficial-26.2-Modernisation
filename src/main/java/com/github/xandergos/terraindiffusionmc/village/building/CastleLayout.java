@@ -440,7 +440,7 @@ final class CastleLayout {
         boolean[] may = directions(flat, 100);
         int[] free = new int[16];
         Arrays.fill(free, 400);
-        int[] target = {230 + pick(2, 90), 850 + pick(3, 450), widens ? 1700 + pick(4, 900) : 1150 + pick(4, 750), 2300 + pick(5, 2000)};
+        int[] target = {230 + pick(2, 90), 950 + pick(3, 450), widens ? 1900 + pick(4, 900) : 1300 + pick(4, 800), 2300 + pick(5, 2000)};
         int ref = s.y();
         Ward a = null;
         if (want >= 1) {
@@ -461,7 +461,7 @@ final class CastleLayout {
         keep = new Tower();
         keep.great = true;
         style(keep, 10);
-        keep.r = want >= 2 || wealth == 2 ? 5 + pick(6, 2) : 5;
+        keep.r = want >= 2 ? 6 : wealth == 2 ? 5 + pick(6, 2) : 5;   // thicker than the wall towers
         if (keep.form == Form.ROUND && keep.r < 6 && want >= 2) keep.r = 6;
         keep.wall = keep.r > 5 ? 3 : 2;
         boolean[] eight = new boolean[16];
@@ -769,13 +769,13 @@ final class CastleLayout {
             double nx = N[a.k][0] / len(a.k) + N[b.k][0] / len(b.k), nz = N[a.k][1] / len(a.k) + N[b.k][1] / len(b.k), h = Math.hypot(nx, nz);
             double turn = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, cos(angle(a.k), angle(b.k)))))) / 22.5;
             l.add(new Spot(a.x1, a.z1, nx / h, nz / h, 0.55 * turn + 1.4 * cos(Math.atan2(nz, nx), neck) - 0.22 * drop(q, a.x1, a.z1, nx / h, nz / h), true));
-            for (int n = (int) (a.length() / 27), j = 1; j <= n; j++) {
+            for (int n = (int) Math.round(a.length() / 32) - 1, j = 1; j <= n; j++) {   // one every 25 to 40 blocks
                 double f = j / (n + 1.0), x = a.x0 + (a.x1 - a.x0) * f, z = a.z0 + (a.z1 - a.z0) * f, ox = N[a.k][0] / len(a.k), oz = N[a.k][1] / len(a.k);
                 l.add(new Spot(x, z, ox, oz, 0.8 + 1.4 * cos(Math.atan2(oz, ox), neck) - 0.22 * drop(q, x, z, ox, oz), false));
             }
         }
         l.sort((a, b) -> Double.compare(b.worth, a.worth));
-        int most = q.no == 1 ? 4 : q.no == 2 ? 6 : 7, have = 0;
+        int most = q.no == 1 ? 3 : q.no == 2 ? 4 : 6, have = 0;
         Tower like = new Tower();
         style(like, 50 + 10 * q.no);
         for (Spot p : l) {
@@ -785,7 +785,7 @@ final class CastleLayout {
             t.head = roll(60 + 10 * q.no + have) < 0.75 ? like.head : like.head == Head.ROOFED ? Head.OPEN : Head.ROOFED;
             t.taper = like.taper;
             if (pal.tradition() == Tradition.HIGHLAND && t.head == Head.OPEN) t.head = Head.CROWN;
-            t.r = wealth == 0 || q.no == 1 ? 4 : 5;
+            t.r = 4;
             double in = t.r - (t.form == Form.ROUND ? 3 : 2.4);
             t.x = (int) Math.round(p.x - p.nx * in);
             t.z = (int) Math.round(p.z - p.nz * in);
@@ -794,7 +794,7 @@ final class CastleLayout {
             t.until = q.until;
             if (t.from >= t.until || t.from > this.most) continue;
             boolean ok = true;
-            for (Tower o : towers) if (o.from < t.until && t.from < o.until && Math.hypot(o.x - t.x, o.z - t.z) < o.r + t.r + (o.great ? 3 : 7)) ok = false;
+            for (Tower o : towers) if (o.from < t.until && t.from < o.until && Math.hypot(o.x - t.x, o.z - t.z) < (o.great ? o.r + t.r + 8 : 22)) ok = false;
             for (Ward o : wards) {
                 if (o.until <= t.from) continue;
                 Gate a = o.gate;

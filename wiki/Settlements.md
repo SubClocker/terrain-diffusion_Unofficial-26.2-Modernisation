@@ -223,7 +223,7 @@ up, with bends where the hill is steeper; to a watch tower it is a path.
 | Size | What it has |
 |---|---|
 | Watch tower | a tower of three to five floors, a yard behind a low stone wall or a palisade, a well, a store |
-| Small | the same tower, now in a ward with a curtain wall, a gate, wall towers, a hall, a stable, a kitchen |
+| Small | the same tower, now in a ward with a curtain wall, a gate, a wall tower or more, a hall, a stable, a kitchen |
 | Middle | a gate with a room over it or between two round towers, more wall towers, a chapel, quarters for the men, a smithy, an armoury, a guardroom; here and there a new and wider wall in place of the first |
 | Large | a second ward before the first with a gate of its own, a lodging for the lord, often a small court beyond the ditch |
 
@@ -234,7 +234,8 @@ up, with bends where the hill is steeper; to a watch tower it is a path.
   so no two are the same. The walls are three blocks thick with a sloping foot. The wall walk goes up and down in steps with
   the hill, and the battlements with it. Where one can come on level ground a ditch lies before the wall, filled with
   water in river country.
-- **The way up** climbs 1 in 6 or less wherever the hill allows it, in bends if need be. Up a crag it may be steeper.
+- **The way up** climbs 1 in 6 or less, in bends if need be, so that wagons get up. Where the hill allows no such way the castle
+  stays a watch tower with a stepped path, and where not even that finds a way there is none.
 - **By country.** Rubble with bands of brick, round, square and eight-sided towers, some with a crown on corbels, in the hills
   and on the coast; square tower houses in the highlands; roofed towers and roofed wall walks in the north; mud brick with
   leaning walls in dry country. The stone is that of the ground below, with moss where it stays damp, and patches where
@@ -245,8 +246,8 @@ up, with bends where the hill is steeper; to a watch tower it is a path.
   stable beside the way.
 
 **Who is there.** Villagers live and work in the castle of a town, with one to three iron golems, and its banners hang at the gate.
-Pillagers hold castles that are half fallen down: a breach closed with logs, planks over the gap, dark banners, camp fires in
-the yard, and 4 to 16 of them with a captain. A ruin belongs to nobody, and grass, bushes and vines grow on its walls.
+Pillagers hold castles that are half fallen down: a breach with its stones below it, closed with logs, a tower open on one side,
+burnt rafters, dark banners, tents, a lean-to and a camp fire in the yard, and 4 to 16 of them with a captain. A ruin belongs to nobody, and grass, bushes and vines grow on its walls.
 
 Shapes, sizes and numbers are a choice of the mod.
 

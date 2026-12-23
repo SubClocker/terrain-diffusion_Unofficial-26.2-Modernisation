@@ -303,7 +303,7 @@ public final class CastleCheck {
         if (a.length > 0 && a[0].equals("broken")) System.exit(broken(out));
         int part = a.length > 0 ? Integer.parseInt(a[0]) : 0, of = a.length > 1 ? Integer.parseInt(a[1]) : 10;
         boolean all = a.length > 2 && a[2].equals("-v");
-        int n = 0, none = 0, wrong = 0, small = 0, no = 0, most = 0, deep = 0, tops = 0;
+        int n = 0, broken = 0, none = 0, wrong = 0, small = 0, no = 0, most = 0, deep = 0, tops = 0;
         double steep = 0, slowest = 0, total = 0;
         Map<String, Integer> kinds = new TreeMap<>();
         for (int seed = 1; seed <= 2; seed++) for (Castles.Place place : Castles.Place.values()) for (int size = 0; size < 4; size++) for (Tradition t : REGIONS) {
@@ -316,14 +316,22 @@ public final class CastleCheck {
             Palette pal = palette(t, seed);
             String id = place + ":" + l.seed + ":" + size + ":" + size + ":" + String.format(java.util.Locale.ROOT, "%.2f", wealth) + ":" + t + ":" + pal.rock() + ":" + who;
             long c0 = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
-            CastlePlan p = CastleGrounds.plan(l, s, pal);
+            CastlePlan p;
+            try {
+                p = CastleGrounds.plan(l, s, pal);
+                if (p != null) CastleGrounds.chunks(l, s, p, false);
+            } catch (RuntimeException e) {
+                n++;
+                broken++;
+                out.println(id + ": broken off, " + e + " at " + java.util.Arrays.stream(e.getStackTrace()).limit(4).toList());
+                continue;
+            }
             double ms = (java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() - c0) / 1e6;
             n++;
             if (p == null) { none++; out.println(id + ": no room"); continue; }
             total += ms;
             slowest = Math.max(slowest, ms);
             if (p.stage < size) small++;
-            CastleGrounds.chunks(l, s, p, false);
             Case c = new Case(l, s, p);
             c.walk();
             if (who == Castles.Holder.PILLAGERS) c.bad.removeIf(b -> b.contains("wall walk"));   // the breach parts the walk
@@ -338,14 +346,18 @@ public final class CastleCheck {
             deep = Math.max(deep, p.report.deepest());
             if (p.report.deepest() > 13) c.bad.add("a wall stands " + p.report.deepest() + " blocks below its yard");
             if (p.gate().end() == null) c.bad.add("no way to the road");
-            if (place != Castles.Place.CRAG) steep = Math.max(steep, p.steepest);
+            if (who == Castles.Holder.TOWN && p.stage > 0) {
+                steep = Math.max(steep, p.steepest);
+                if (p.steepest > CastlePlan.WAGON + 0.02) c.bad.add("no wagon gets up there");
+            }
             tops += c.darkTops;
             if (all || !c.bad.isEmpty()) out.printf("%s: %.0f ms, stage %d, way %.2f, dark tops %d %s%n", id, ms, p.stage, p.steepest, c.darkTops, c.bad);
             if (!c.bad.isEmpty()) wrong++;
             for (String b : c.bad) kinds.merge(b.replaceAll("[:,(].*", "").replaceAll("\\d+", "#"), 1, Integer::sum);
         }
         out.printf("%d castles on made-up ground, %d without room, %d smaller than asked, %d with something wrong %s%n", n, none, small, wrong, kinds);
-        out.printf("planned in %.0f ms on average, %.0f ms at most; walls at most %d blocks below their yard; ways at most 1 in %.1f (crags left out); %d dark spots on tops where nobody walks%n", total / Math.max(1, n - none), slowest, deep, 1 / Math.max(0.01, steep), tops);
-        System.exit(wrong + none > 0 ? 1 : 0);
+        out.printf("planned and drawn in %.0f ms on average, %.0f ms at most; walls at most %d blocks below their yard; ways for wagons at most 1 in %.1f; %d dark spots on tops where nobody walks%n", total / Math.max(1, n - none - broken), slowest, deep, 1 / Math.max(0.01, steep), tops);
+        out.println("broken off: " + broken + " of " + n);
+        System.exit(wrong + none + broken > 0 ? 1 : 0);
     }
 }
