@@ -65,8 +65,14 @@ public final class SettlementPlacer {
                 int y = sink.surface(x, z) - 1;
                 BlockState s = sink.get(x, y, z);
                 if (s.is(Blocks.MOSS_BLOCK) || s.is(Blocks.MUD) || s.is(Blocks.ROOTED_DIRT) || s.is(Blocks.SAND) || s.is(Blocks.PODZOL) || s.is(Blocks.COARSE_DIRT) || s.is(Blocks.GRAVEL) || s.is(Blocks.CLAY))
-                    sink.set(x, y, z, (Layout.noise(x, z, 6, p.settlement.seed() + 71) > 0.68 ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK).defaultBlockState());
+                    sink.set(x, y, z, (Layout.noise(x, z, 6, p.settlement.seed() + 71) > 0.68 && !beside(p, x, z) ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK).defaultBlockState());
             }
+    }
+
+    /** Whether a way runs right past a column: worn earth there would look like a hole in the kerb. */
+    private static boolean beside(SettlementPlan p, int x, int z) {
+        for (int d = 0; d < 4; d++) if (Layout.walk(p.kindAt(x + (d == 0 ? 1 : d == 1 ? -1 : 0), z + (d == 2 ? 1 : d == 3 ? -1 : 0)))) return true;
+        return false;
     }
 
     static boolean touches(BuildingSite b, int x0, int z0) {
