@@ -32,6 +32,7 @@ import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmlandBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -127,6 +128,35 @@ public final class FootbridgesCheck {
             return y + r;
         }
 
+        /** Whether a body has room with its feet at a height. */
+        boolean room(double x, double z, double feet) {
+            for (int c = (int) Math.floor(z - BODY); c < z + BODY; c++)
+                for (int a = (int) Math.floor(x - BODY); a < x + BODY; a++)
+                    for (int b = (int) Math.floor(feet) - 1; b < feet + TALL; b++)   // fences reach half a block over their own
+                        for (AABB q : boxes(a, b, c)) if (beside(q, x - a, z - c) && b + q.maxY > feet + 1e-6 && b + q.minY < feet + TALL - 1e-6) return false;
+            return true;
+        }
+
+        /** What a body comes to rest on, no higher than {@code most}; NaN where there is nothing within three blocks. */
+        double rest(double x, double z, double most) {
+            double r = Double.NaN;
+            for (int c = (int) Math.floor(z - BODY); c < z + BODY; c++)
+                for (int a = (int) Math.floor(x - BODY); a < x + BODY; a++)
+                    for (int b = (int) Math.floor(most) - 3; b <= most; b++)
+                        for (AABB q : boxes(a, b, c)) if (beside(q, x - a, z - c) && b + q.maxY <= most + 1e-6 && !(b + q.maxY <= r)) r = b + q.maxY;
+            return r;
+        }
+
+        private static boolean beside(AABB q, double x, double z) {
+            return q.minX < x + BODY - 1e-6 && q.maxX > x - BODY + 1e-6 && q.minZ < z + BODY - 1e-6 && q.maxZ > z - BODY + 1e-6;
+        }
+
+        private static final Map<BlockState, List<AABB>> BOXES = new HashMap<>();
+
+        private List<AABB> boxes(int x, int y, int z) {
+            return BOXES.computeIfAbsent(see(x, y, z), s -> s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).toAabbs());
+        }
+
         VoxelShape shape(int x, int y, int z) {
             return see(x, y, z).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
         }
@@ -152,33 +182,10 @@ public final class FootbridgesCheck {
     /** What is wrong with a footbridge, one word each. */
     private static Set<String> faults(World w, Over o) {
         Set<String> bad = new TreeSet<>();
-        // on foot from one end of the line to the other, no more than two columns beside it, never a step above 0.6; by quarters of a column, for stairs
-        Map<Long, Double> seen = new HashMap<>();
-        ArrayDeque<int[]> q = new ArrayDeque<>();
-        int n = o.x.length, x0 = (int) Math.floor(2 * o.x[0]), z0 = (int) Math.floor(2 * o.z[0]), x1 = (int) Math.floor(2 * o.x[n - 1]), z1 = (int) Math.floor(2 * o.z[n - 1]);
-        double h0 = w.stand(x0, z0, o.y[0]);
-        if (Double.isNaN(h0)) bad.add("blocked end");
-        else {
-            seen.put(Over.key(x0, z0), h0);
-            q.add(new int[]{x0, z0});
-        }
-        while (!q.isEmpty()) {
-            int[] c = q.poll();
-            double h = seen.get(Over.key(c[0], c[1]));
-            for (int d = 0; d < 4; d++) {
-                int x = c[0] + (d == 0 ? 1 : d == 1 ? -1 : 0), z = c[1] + (d == 2 ? 1 : d == 3 ? -1 : 0);
-                if (seen.containsKey(Over.key(x, z)) || off(o, x >> 1, z >> 1) > 1.6) continue;
-                double y = w.stand(x, z, h);
-                if (Double.isNaN(y) || Math.abs(y - h) > 0.6 || !w.see(x >> 1, (int) Math.floor(y + 0.6), z >> 1).getFluidState().isEmpty()) continue;
-                seen.put(Over.key(x, z), y);
-                q.add(new int[]{x, z});
-            }
-        }
-        if (!seen.containsKey(Over.key(x1, z1))) {
-            int i = 0;
-            while (i < n - 1 && seen.containsKey(Over.key((int) Math.floor(2 * o.x[i]), (int) Math.floor(2 * o.z[i])))) i++;
-            bad.add("cannot be walked at " + (int) Math.floor(o.x[i]) + " " + o.y[i] + " " + (int) Math.floor(o.z[i]) + ", point " + i + " of " + n);
-        }
+        // on foot from path to path, there and back
+        int n = o.x.length;
+        walk(w, o, 0, n - 1, "there", bad);
+        walk(w, o, n - 1, 0, "back", bad);
 
         // both ends of the deck on natural ground
         int first = -1, last = -1;
@@ -206,6 +213,44 @@ public final class FootbridgesCheck {
 
         water(w, o, bad);
         return bad;
+    }
+
+    /** Half the breadth of a villager and of a player, the height of the taller of them, and what both climb without a jump. */
+    private static final double BODY = 0.3, TALL = 1.95, STEP = 0.6;
+
+    /**
+     * Walks with a whole body from one end of a line to the other as villagers do, straight from the middle of one column to
+     * the middle of the next, no more than two columns beside the line; never through a block, up or down more than a step, or
+     * through water.
+     */
+    private static void walk(World w, Over o, int from, int to, String way, Set<String> bad) {
+        int x0 = 4 * (int) Math.floor(o.x[from]) + 2, z0 = 4 * (int) Math.floor(o.z[from]) + 2, x1 = 4 * (int) Math.floor(o.x[to]) + 2, z1 = 4 * (int) Math.floor(o.z[to]) + 2;
+        double h0 = w.rest(x0 / 4.0, z0 / 4.0, o.y[from] + STEP);
+        if (Double.isNaN(h0) || !w.room(x0 / 4.0, z0 / 4.0, h0)) {
+            bad.add("blocked end, " + way);
+            return;
+        }
+        Set<List<Integer>> seen = new HashSet<>();
+        Set<Long> been = new HashSet<>();
+        ArrayDeque<double[]> q = new ArrayDeque<>();
+        q.add(new double[]{x0, z0, h0});
+        seen.add(List.of(x0, z0, (int) Math.round(16 * h0)));
+        while (!q.isEmpty()) {
+            double[] c = q.poll();
+            been.add(Over.key((int) Math.floor(c[0] / 4), (int) Math.floor(c[1] / 4)));
+            if (c[0] == x1 && c[1] == z1) return;
+            for (int d = 0; d < 4; d++) {
+                int x = (int) c[0] + (d == 0 ? 1 : d == 1 ? -1 : 0), z = (int) c[1] + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                if ((x & 3) != 2 && (z & 3) != 2 || off(o, x >> 2, z >> 2) > 1.6) continue;
+                double y = w.rest(x / 4.0, z / 4.0, c[2] + STEP), top = Math.max(y, c[2]);
+                if (Double.isNaN(y) || y < c[2] - STEP - 1e-6 || !w.see(x >> 2, (int) Math.floor(y + 0.6), z >> 2).getFluidState().isEmpty()) continue;
+                if (!w.room(c[0] / 4, c[1] / 4, top) || !w.room(x / 4.0, z / 4.0, top) || !w.room(x / 4.0, z / 4.0, y)) continue;
+                if (seen.add(List.of(x, z, (int) Math.round(16 * y)))) q.add(new double[]{x, z, y});
+            }
+        }
+        int i = from, by = Integer.signum(to - from);
+        while (i != to && been.contains(Over.key((int) Math.floor(o.x[i]), (int) Math.floor(o.z[i])))) i += by;
+        bad.add("cannot be walked " + way + " at " + (int) Math.floor(o.x[i]) + " " + o.y[i] + " " + (int) Math.floor(o.z[i]) + ", point " + i + " of " + o.x.length);
     }
 
     private static double off(Over o, int x, int z) {
@@ -308,6 +353,52 @@ public final class FootbridgesCheck {
             case TROPICS -> new Palette("jungle", "stone_bricks", false, false, false, com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.values()[0], t);
             default -> new Palette("spruce", "cobblestone", false, true, true, com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.values()[0], t);
         };
+    }
+
+    /** The walk itself is tried first: it must notice a wall across the way, a post in a gap, a whole block to climb and a low beam. */
+    private static void walker() {
+        Terrain.Source was = Terrain.source;
+        Terrain.source = (tx, tz, n) -> {
+            Terrain t = new Terrain(tx, tz, n, n);
+            Arrays.fill(t.g, (short) 60);
+            return t;
+        };
+        Terrain.clear();
+        String[] what = {"open ground", "a half slab", "a gap one block wide", "a wall across", "a post in the gap", "a whole block", "a beam at the height of the head"};
+        List<String> wrong = new ArrayList<>();
+        for (int k = 0; k < what.length; k++) {
+            World w = new World();
+            w.cx = w.cz = 6;
+            for (int z = 97; z <= 111; z++) {
+                BlockState s = switch (k) {
+                    case 1 -> Blocks.STONE_SLAB.defaultBlockState();
+                    case 2 -> z == 104 ? Blocks.AIR.defaultBlockState() : Blocks.STONE.defaultBlockState();
+                    case 3 -> Blocks.COBBLESTONE_WALL.defaultBlockState().setValue(WallBlock.UP, true);
+                    case 4 -> z == 104 ? Blocks.AIR.defaultBlockState() : Blocks.STONE.defaultBlockState();
+                    case 5 -> Blocks.STONE.defaultBlockState();
+                    default -> Blocks.AIR.defaultBlockState();
+                };
+                w.set(104, 60, z, s);
+                if (k == 2 || k == 3 || k == 4) w.set(104, 61, z, s);
+                if (k == 6) w.set(104, 61, z, Blocks.STONE_SLAB.defaultBlockState());
+            }
+            // a quarter of a block is left on either side of the post
+            if (k == 4) for (int y = 60; y <= 61; y++) w.set(104, y, 104, Blocks.COBBLESTONE_WALL.defaultBlockState().setValue(WallBlock.UP, true));
+            double[] x = new double[9], z = new double[9], y = new double[9];
+            for (int i = 0; i < 9; i++) {
+                x[i] = 100.5 + i;
+                z[i] = 104.5;
+                y[i] = 60;
+            }
+            for (int way = 0; way < 2; way++) {
+                Set<String> bad = new TreeSet<>();
+                walk(w, new Over(x, z, y, Set.of()), way == 0 ? 0 : 8, way == 0 ? 8 : 0, "", bad);
+                if (bad.isEmpty() != k < 3) wrong.add(what[k] + (way == 0 ? " there" : " back"));
+            }
+        }
+        Terrain.source = was;
+        Terrain.clear();
+        check(wrong.isEmpty(), "the walk passes where a villager can and stops where he cannot " + wrong);
     }
 
     /** Every kind over straight streams of one to ten blocks, both ways round, with low, high and uneven banks. */
@@ -625,6 +716,7 @@ public final class FootbridgesCheck {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         SettlementListCheck.game(Path.of(args[0]));
+        walker();
         kinds();
 
         SiteSurvey.source = (i, j, n) -> {

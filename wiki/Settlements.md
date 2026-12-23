@@ -276,8 +276,9 @@ water with fence rails and posts that let the water through (nothing is dammed);
 two, planks on beams with or without a rail, a railed bridge, a humped one a boat passes under, a low walk on stakes for
 wet ground, stone slabs on piers, a small stone arch, stepping stones, a roofed one, and a rope bridge between high banks.
 Which one is built depends on the building tradition of the region, on how rich the place is, on the width of the stream and
-on the height of its banks; the bridges of one village resemble each other. Every one is walked without a jump (steps are half
-a block high) and only its posts or piers stand in the water, so the stream runs on.
+on the height of its banks; the bridges of one village resemble each other. Bare logs lie at poor places and on field lanes,
+not in a village that can pay a carpenter or a mason. Every one is walked without a jump (steps are half a block high) and only
+its posts or piers stand in the water, so the stream runs on.
 
 - **In villages** a footbridge joins two streets that have houses near them, with a trodden or gravel path to both its ends,
   where it saves at least 40 blocks of the way round on foot; less is enough by a watermill, a wash-house, a church, a chapel
