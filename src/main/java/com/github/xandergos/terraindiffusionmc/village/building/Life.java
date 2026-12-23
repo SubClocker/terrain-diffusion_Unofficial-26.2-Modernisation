@@ -159,7 +159,7 @@ final class Life {
                 case WEAVER -> { a.put(i, 0, 1, l.fence); a.put(i, 1, 1, B((j == 1 ? "white" : l.cloth) + "_carpet")); }   // lengths of cloth over a rail
                 case CARPENTER -> { a.put(i, 0, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); if (j > 0) a.put(i, 1, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); }
                 case CARTER -> a.put(i, 0, 1, j == 1 ? Inside.barrel() : B("hay_block"));
-                case HERBS -> a.put(i, 0, 1, j == 0 && a.free(i, 0, 2) ? B("composter") : Inside.barrel());
+                case HERBS -> a.put(i, 0, 1, j == 0 && a.plot(i, 2) && a.free(i, 0, 2) ? B("composter") : Inside.barrel());
                 case BEES -> { if (j < 2) a.put(i, 0, 1, facing(B("beehive"), Direction.NORTH)); }
                 default -> { }
             }
@@ -180,11 +180,11 @@ final class Life {
         }
     }
 
-    /** A rug or a sheet over the sill of one window. */
+    /** A sheet or a blanket over the sill of one window, of undyed cloth: a coloured one looks like a hole in the wall from afar. */
     private void airing(Face a, int row) {
         for (int i = 1; i < a.n - 1; i++)
             if (row > 2 && pane(a, i, row) && a.plot(i, 1) && a.free(i, row - 1, 1) && a.free(i, row - 2, 1) && Kit.full(a.at(i, row - 1, 0))) {
-                a.put(i, row - 1, 1, facing(B((k.chance(0.5) ? "white" : l.cloth) + "_wall_banner"), Direction.NORTH));
+                a.put(i, row - 1, 1, facing(B((k.chance(0.5) ? "white" : "light_gray") + "_wall_banner"), Direction.NORTH));
                 return;
             }
     }
