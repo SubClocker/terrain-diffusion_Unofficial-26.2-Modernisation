@@ -3,7 +3,6 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
-import com.github.xandergos.terraindiffusionmc.world.LeftUndone;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -1266,7 +1265,6 @@ public final class LocalTerrainProvider {
             return toRun.get();
         } catch (Exception e) {
             PENDING.remove(key);
-            LeftUndone.toldLess();   // (plants, and the stones of rivers and hills, do without it and say no more)
             throw new RuntimeException("Terrain tile failed: " + key, e);
         }
     }
