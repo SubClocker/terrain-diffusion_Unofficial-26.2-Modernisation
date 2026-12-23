@@ -228,6 +228,9 @@ public final class SettlementBook extends SavedData {
         for (ServerPlayer p : s.getPlayerList().getPlayers()) {
             if ((t + 7 * k++) % EVERY != 0 || p.level() != s.overworld()) continue;
             List<Place> found = b.visit(p.getUUID(), p.getX(), p.getZ());
+            List<Sights.Seen> seen = b.seen(p.getUUID(), b.sight(p.getUUID(), p.getX(), p.getZ()));
+            // (before the settlements: of two messages above the hotbar the last one stays, and that is the town's)
+            if (!seen.isEmpty()) tell(p, new SightsPayload(false, true, seen));
             if (!found.isEmpty()) {
                 tell(p, new SettlementsPayload(false, true, found));
                 // (those that belong to it get its name on the map now)
@@ -235,8 +238,6 @@ public final class SettlementBook extends SavedData {
                 List<Sights.Seen> its = b.seen(p.getUUID(), b.sightsKnownTo(p.getUUID()).stream().filter(id -> now.contains(Sights.nearest(id))).toList());
                 if (!its.isEmpty()) tell(p, new SightsPayload(false, false, its));
             }
-            List<Sights.Seen> seen = b.seen(p.getUUID(), b.sight(p.getUUID(), p.getX(), p.getZ()));
-            if (!seen.isEmpty()) tell(p, new SightsPayload(false, true, seen));
         }
     }
 
