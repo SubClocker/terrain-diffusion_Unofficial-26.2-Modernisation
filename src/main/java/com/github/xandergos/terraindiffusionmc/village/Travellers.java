@@ -4,9 +4,11 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -21,6 +23,7 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.npc.villager.Villager;
@@ -29,6 +32,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -279,7 +283,7 @@ public final class Travellers {
             Vec3 target = nextTarget(t, m.getX(), m.getZ(), 10 + push);
             if (target == null) continue;
             int tx = (int) Math.floor(target.x), tz = (int) Math.floor(target.z);
-            if (!level.hasChunk(tx >> 4, tz >> 4)) continue;
+            if (!Loaded.at(level, tx, tz)) continue;
             int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
             send(m, new BlockPos(tx, ty, tz));
         }
@@ -424,11 +428,11 @@ public final class Travellers {
             w.setDespawnDelay(2400);
             return;
         }
-        if (!room(level, t)) {
+        Entity r = t.rider == null ? m : t.rider;
+        if (!(r instanceof Villager v) || !settle(level, t, v)) {
             goOn(t);
             return;
         }
-        Entity r = t.rider == null ? m : t.rider;
         if (t.rider != null) {
             r.stopRiding();
             // the horse stays in the village if it has few horses, else it is led away
@@ -449,18 +453,37 @@ public final class Travellers {
         if (e instanceof Mob mob) mob.setPersistenceRequired();
     }
 
-    /** Whether the place where somebody arrives has more beds than villagers, as far as it is loaded. */
-    private static boolean room(ServerLevel level, Trip t) {
+    /**
+     * Gives an arriving villager a bed of the place, as far as it is loaded; false if there are not more beds than villagers, or all
+     * are taken. Without a bed of his own he would stroll away, no longer be counted and make room for the next.
+     */
+    private static boolean settle(ServerLevel level, Trip t, Villager v) {
         SettlementPlan p = SettlementPlanner.peek(t.dest.id());
-        double x = t.destX(), z = t.destZ(), y = t.mover.getY();
-        int r = p != null && !p.rejected ? Math.min(p.radius, p.coreRadius + 32) : 48;
-        long beds = 0;
+        double x = t.destX(), z = t.destZ(), y = t.mover.getY(), least = Double.MAX_VALUE;
+        int r = p != null && !p.rejected ? Math.min(p.radius, p.coreRadius + 32) : 48, beds = 0;
+        BlockPos free = null;
         PoiManager poi = level.getPoiManager();
         for (int cz = (int) Math.floor(z - r) >> 4; cz <= (int) Math.floor(z + r) >> 4; cz++)
-            for (int cx = (int) Math.floor(x - r) >> 4; cx <= (int) Math.floor(x + r) >> 4; cx++)
-                if (level.getChunkSource().getChunkNow(cx, cz) != null) beds += poi.getInChunk(h -> h.is(PoiTypes.HOME), new ChunkPos(cx, cz), PoiManager.Occupancy.ANY).count();
-        // (the crew of a caravan sits on it and does not live here)
-        return level.getEntitiesOfClass(Villager.class, new AABB(x - r, y - 64, z - r, x + r, y + 64, z + r), v -> !v.isNoAi() && !v.entityTags().contains(TAG)).size() < beds;
+            for (int cx = (int) Math.floor(x - r) >> 4; cx <= (int) Math.floor(x + r) >> 4; cx++) {
+                if (level.getChunkSource().getChunkNow(cx, cz) == null) continue;
+                for (PoiRecord b : poi.getInChunk(h -> h.is(PoiTypes.HOME), new ChunkPos(cx, cz), PoiManager.Occupancy.ANY).toList()) {
+                    beds++;
+                    double d = b.getPos().distToCenterSqr(x, y, z);
+                    // (Minecraft takes a bed that is marked as slept in from whoever is awake)
+                    if (!b.hasSpace() || d >= least || level.getBlockState(b.getPos()).getOptionalValue(BedBlock.OCCUPIED).orElse(true)) continue;
+                    least = d;
+                    free = b.getPos();
+                }
+            }
+        if (free == null) return false;
+        // (the crew of a caravan sits on it and does not live here; who came as a traveller and has strolled out of the place still does)
+        AABB box = new AABB(x - r, y - 64, z - r, x + r, y + 64, z + r);
+        if (level.getEntitiesOfClass(Villager.class, box.inflate(64, 0, 64), o -> !o.isNoAi() && !o.entityTags().contains(TAG) && (o.entityTags().contains(SETTLED) || box.contains(o.position()))).size() >= beds) return false;
+        BlockPos bed = free;
+        if (poi.take(h -> h.is(PoiTypes.HOME), (h, at) -> at.equals(bed), bed, 1).isEmpty()) return false;
+        v.releasePoi(MemoryModuleType.HOME);
+        v.getBrain().setMemory(MemoryModuleType.HOME, GlobalPos.of(level.dimension(), bed));
+        return true;
     }
 
     /** There is no bed for it: a rest at the inn or in the middle of the place, then on along another road, or back along the same where there is no other. */
@@ -502,7 +525,10 @@ public final class Travellers {
     private static void removeAll(Entity e) {
         for (Entity p : List.copyOf(e.getPassengers())) if (!(p instanceof Player)) removeAll(p);
         OWN.remove(e.getUUID());
-        if (e instanceof Villager v) for (var memory : Villager.POI_MEMORIES.keySet()) v.releasePoi(memory);
+        if (e instanceof Villager v) {
+            if (v.isSleeping()) v.stopSleeping();   // else his bed stays marked as slept in for ever
+            for (var memory : Villager.POI_MEMORIES.keySet()) v.releasePoi(memory);
+        }
         e.discard();
     }
 
@@ -528,7 +554,7 @@ public final class Travellers {
         if (places.isEmpty()) return;
         Place c = places.get(RNG.nextInt(places.size()));
         int x = (int) Math.floor(c.pass.line.x[c.i]), z = (int) Math.floor(c.pass.line.z[c.i]);
-        if (!level.hasChunk(x >> 4, z >> 4)) return;
+        if (!Loaded.at(level, x, z)) return;
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         if (!level.getFluidState(new BlockPos(x, y - 1, z)).isEmpty()) return;
         RoadNetwork.Link l = c.pass.link();

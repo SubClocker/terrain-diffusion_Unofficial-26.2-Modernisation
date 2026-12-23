@@ -8,6 +8,7 @@ import com.github.xandergos.terraindiffusionmc.body.core.Radiant;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.indoor.IndoorClimate;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -329,7 +330,7 @@ public final class BodyEnvironment {
             lx = bx;
             ly = by;
             lz = bz;
-            if (!level.hasChunkAt(m.set(bx, by, bz))) break;
+            if (!Loaded.at(level, m.set(bx, by, bz))) break;
             BlockState b = level.getBlockState(m);
             if (b.isAir()) continue;
             if (b.is(BlockTags.LEAVES)) t *= 0.3;

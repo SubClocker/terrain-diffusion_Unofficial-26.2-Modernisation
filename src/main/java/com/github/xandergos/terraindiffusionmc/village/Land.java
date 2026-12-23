@@ -125,6 +125,17 @@ final class Land {
         return false;
     }
 
+    /** Whether a field, a meadow, an orchard or a lane, but not a pasture or a wood, lies within {@code pad} blocks of (x, z). */
+    boolean tilled(int x, int z, int pad) {
+        for (int b = Math.floorDiv(z - pad, S) - z0; b <= Math.floorDiv(z + pad, S) - z0; b++)
+            for (int a = Math.floorDiv(x - pad, S) - x0; a <= Math.floorDiv(x + pad, S) - x0; a++) {
+                if (a < 0 || b < 0 || a >= w || b >= h) continue;
+                byte u = use[b * w + a];
+                if (u == LANE || u > 0 && Use.values()[u - 1] != Use.PASTURE && Use.values()[u - 1] != Use.WOOD) return true;
+            }
+        return false;
+    }
+
     private Kind kindOf(SettlementPlan p) {
         double u = SettlementIndex.unit(SettlementIndex.mix(p.settlement.seed(), 8, 1));
         return switch (p.palette.tradition()) {

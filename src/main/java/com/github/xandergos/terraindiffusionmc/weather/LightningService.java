@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.mixin.ServerLevelLightningAccesso
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample;
 import com.github.xandergos.terraindiffusionmc.weather.core.RegionalView;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -214,6 +215,7 @@ public final class LightningService {
 
     /** As vanilla's random strike: at the lightning target near the top block, with vanilla's skeleton-horse trap chance. */
     private static void strikeAt(ServerLevel level, int bx, int bz) {
+        if (!Loaded.at(level, bx, bz)) return;
         BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, new BlockPos(bx, 0, bz));
         if (!level.isPositionEntityTicking(top)) return;
         BlockPos pos = ((ServerLevelLightningAccessor) level).terrainDiffusion$findLightningTargetAround(top);

@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
@@ -87,6 +88,7 @@ public class ChannelsFeature extends Feature<ChannelsFeature.Config> {
         FastNoiseLite aux = ColumnFeatureUtil.simplex(seed, salt + 34, 1);
         int sea = level.getSeaLevel();
 
+        boolean town = SettlementVeto.ready(cx, cz);
         int[] lo = new int[S * S];
         long[] mask = new long[S * S];
         int[] surf = new int[S * S];
@@ -100,7 +102,7 @@ public class ChannelsFeature extends Feature<ChannelsFeature.Config> {
                 int x = cx + dx, z = cz + dz;
                 if (!grid.inside(x, z)) continue;
                 float edge = ColumnFeatureUtil.smoothstep(0.3f, 0.9f, grid.edgeFactor(x, z, edgeR));
-                if (edge <= 0f) continue;
+                if (edge <= 0f || town && SettlementVeto.used(x, z, 2)) continue;
                 int h = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z) - 1;
                 int hw = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - 1;
                 if (hw > h) continue;  // under water

@@ -100,19 +100,19 @@ public class ExplorerFilesCheck {
         System.setProperty("terrain-diffusion.explorer.cache", cache.toString());
         System.setProperty("terrain-diffusion.explorer.build", "test");
         byte[] tile = "ground of a tile, ".repeat(400).getBytes(StandardCharsets.UTF_8);
-        ExplorerTileStore.put("a world", "b:2:5:-7", tile);
-        ExplorerTileStore.put("a world", "w:33:4", tile);
+        ExplorerTileStore.put("a world-1", "b:2:5:-7", tile);
+        ExplorerTileStore.put("a world-1", "w:33:4", tile);
         List<String> l = names(cache);
         check("two tiles and the note of their world are kept: " + l, l.size() == 3);
-        check("a tile comes back as it was", Arrays.equals(tile, ExplorerTileStore.get("a world", "b:2:5:-7")) && Arrays.equals(tile, ExplorerTileStore.get("a world", "w:33:4")));
+        check("a tile comes back as it was", Arrays.equals(tile, ExplorerTileStore.get("a world-1", "b:2:5:-7")) && Arrays.equals(tile, ExplorerTileStore.get("a world-1", "w:33:4")));
         Path top = cache.resolve(l.get(0).substring(0, l.get(0).indexOf('/'))), one = top.resolve(l.stream().filter(f -> f.contains("/b2/")).findFirst().orElseThrow().substring(top.getFileName().toString().length() + 1));
         byte[] b = Files.readAllBytes(one);
         int none = 0, again = 0, n = 0;
         for (int cut : new int[]{0, 1, b.length / 2, b.length - 1}) {
             Files.write(one, Arrays.copyOf(b, cut));
-            if (ExplorerTileStore.get("a world", "b:2:5:-7") == null && !Files.exists(one)) none++;
-            ExplorerTileStore.put("a world", "b:2:5:-7", tile);
-            if (Arrays.equals(tile, ExplorerTileStore.get("a world", "b:2:5:-7"))) again++;
+            if (ExplorerTileStore.get("a world-1", "b:2:5:-7") == null && !Files.exists(one)) none++;
+            ExplorerTileStore.put("a world-1", "b:2:5:-7", tile);
+            if (Arrays.equals(tile, ExplorerTileStore.get("a world-1", "b:2:5:-7"))) again++;
             n++;
         }
         check("a tile cut short " + n + " times is none, and is kept again when it is made", none == n && again == n);
@@ -120,7 +120,7 @@ public class ExplorerFilesCheck {
         Files.write(top.resolve("text.tmp"), new byte[50]);
         Files.write(top.resolve("world.txt"), new byte[0]);
         ExplorerTileStore.close();
-        check("after a restart the tiles are there", Arrays.equals(tile, ExplorerTileStore.get("a world", "w:33:4")));
+        check("after a restart the tiles are there", Arrays.equals(tile, ExplorerTileStore.get("a world-1", "w:33:4")));
         List<String> after = names(top);
         check("the unfinished tile is gone and nothing else: " + after, after.size() == 4 && after.contains("text.tmp") && !after.contains("t123456.tmp"));
         check("the note of the world is whole again", Files.readString(top.resolve("world.txt")).equals("a world"));

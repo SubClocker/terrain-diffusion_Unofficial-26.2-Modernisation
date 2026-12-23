@@ -13,6 +13,7 @@ import com.github.xandergos.terraindiffusionmc.trees.core.TreeGrowth;
 import com.github.xandergos.terraindiffusionmc.trees.core.Wood;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.weather.snow.SnowBlocks;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraFeature;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -625,7 +626,7 @@ public final class TreeLife {
             while (next < at.size()) {
                 int i = next++;
                 p.set(at.getLong(i));
-                if (spread && !level.isLoaded(p)) return false;
+                if (spread && !Loaded.at(level, p)) return false;
                 BlockState is = level.getBlockState(p), before = was.get(i), to = will.get(i);
                 if (is.getBlock() != before.getBlock()) {
                     // the world went on: wood that is gone means the tree was cut, anything else is left as it is now
