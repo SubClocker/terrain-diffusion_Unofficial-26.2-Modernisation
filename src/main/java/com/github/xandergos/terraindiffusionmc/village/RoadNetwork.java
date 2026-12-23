@@ -76,6 +76,11 @@ public final class RoadNetwork {
         /** Set where it is known that no village stands at that end: the road runs to a crossroads there. */
         boolean bareA, bareB;
 
+        /** Whether villages stand at both of its ends, as far as is known. */
+        public boolean joins() {
+            return !bareA && !bareB;
+        }
+
         Link(long key, SettlementIndex.Settlement a, SettlementIndex.Settlement b, int bShift, int cls, int width,
              double traffic, double[] xs, double[] zs, float tAnn, float hi) {
             this(key, a, b, bShift, cls, width, traffic, xs, zs, null, tAnn, hi);
