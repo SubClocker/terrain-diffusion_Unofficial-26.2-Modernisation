@@ -245,6 +245,7 @@ final class Cloister {
         k.stage(4);
         yard();
         k.stage(5);
+        for (Part q : parts) if (q.floor < most && switch (q.use) { case INFIRMARY, DORMITORY, CELL, GUEST -> true; default -> false; }) sleeping++;
         for (int j = 0; j < most; j++) for (Part q : parts) if (q.floor == j) furnish(q);
         // (an empty house has less in its rooms: a bed would find a place there that it does not have when people live in it)
         if (l.repair > 0) for (Room r : beds) { if (want <= 0) break; want -= r.beds(want); }
@@ -573,8 +574,11 @@ final class Cloister {
         }
     }
 
+    /** Rooms with beds that are still to be furnished. */
+    private int sleeping;
+
     private void sleep(Room r, int n) {
-        want -= in.chamber(r, Math.min(want, n));
+        want -= in.chamber(r, --sleeping == 0 ? want : Math.min(want, n));   // the last takes in whoever has no bed yet
         beds.add(r);
     }
 

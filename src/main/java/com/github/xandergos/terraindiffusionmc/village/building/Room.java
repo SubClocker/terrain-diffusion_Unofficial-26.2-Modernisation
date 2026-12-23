@@ -112,15 +112,17 @@ final class Room {
             }
         }
         if (m != n) return false;
-        for (int[] s : served) {
-            boolean ok = false;
-            for (Direction d : Frame.SIDES) {
-                int a = s[0] - x0 + d.getStepX(), b = s[1] - z0 + d.getStepZ();
-                ok |= a >= 0 && b >= 0 && a < nx && b < nz && cell[a][b] != 1;
-            }
-            if (!ok) return false;
-        }
+        for (int[] s : served) if (!open(s)) return false;
         return true;
+    }
+
+    /** Whether one side of a thing in use is free. */
+    private boolean open(int[] s) {
+        for (Direction d : Frame.SIDES) {
+            int a = s[0] - x0 + d.getStepX(), b = s[1] - z0 + d.getStepZ();
+            if (a >= 0 && b >= 0 && a < nx && b < nz && cell[a][b] != 1) return true;
+        }
+        return false;
     }
 
     /** Things people walk up to and use. */
@@ -177,21 +179,29 @@ final class Room {
     /** A bed, head towards {@code head}. */
     boolean bed(int x, int z, Direction head) { return bed(x, z, head, true); }
 
-    /** The same; {@code foot}: its foot is to be reached as well, not the pillow alone, from beside which a villager lies down. */
+    /** The same; {@code foot}: every bed's foot is to be reached as well, not the pillow alone, from beside which a villager lies down. */
     private boolean bed(int x, int z, Direction head, boolean foot) {
         int hx = x + head.getStepX(), hz = z + head.getStepZ();
-        if (!fits(x, z, hx, hz)) return false;
-        take(x, z);
-        take(hx, hz);
-        int n = served.size();
-        if (foot) served.add(new int[]{x, z});
-        served.add(new int[]{hx, hz});
-        if (!whole()) {
-            while (served.size() > n) served.removeLast();
-            cell[x - x0][z - z0] = 0;
-            cell[hx - x0][hz - z0] = 0;
+        List<int[]> before = List.copyOf(served);
+        if (!foot) served.removeIf(s -> s.length > 2);
+        boolean ok = fits(x, z, hx, hz);
+        if (ok) {
+            take(x, z);
+            take(hx, hz);
+            if (foot) served.add(new int[]{x, z, 1});   // (three numbers: a foot)
+            served.add(new int[]{hx, hz});
+            ok = whole();
+            if (!ok) {
+                cell[x - x0][z - z0] = 0;
+                cell[hx - x0][hz - z0] = 0;
+            }
+        }
+        if (!ok) {
+            served.clear();
+            served.addAll(before);
             return false;
         }
+        if (!foot) for (int[] s : before) if (s.length > 2 && open(s)) served.add(s);
         k.bed(x, y, z, head);
         return true;
     }
@@ -209,12 +219,13 @@ final class Room {
                     boolean side = !has(x + d.getClockWise().getStepX(), z + d.getClockWise().getStepZ()) || !has(x + d.getCounterClockWise().getStepX(), z + d.getCounterClockWise().getStepZ());
                     int far = 99;
                     for (int a = 0; a < nx; a++) for (int b = 0; b < nz; b++) if (cell[a][b] == 2) far = Math.min(far, Math.abs(a + x0 - x) + Math.abs(b + z0 - z));
-                    spots.add(new int[]{x, z, d.get2DDataValue(), Math.min(far, 6) * 2 + (side ? 5 : 0) - (headWall ? 0 : 100)});   // the head in the room only where nothing else is left
+                    spots.add(new int[]{x, z, d.get2DDataValue(), Math.min(far, 6) * 2 + (side ? 5 : 0) - (headWall ? 0 : 100)});
                 }
         spots.sort((a, b) -> b[3] - a[3]);
-        for (int[] s : spots) {
+        // where the room is too narrow for all: beds foot to foot, or with the pillow towards the room
+        for (int pass = 0; pass < 2; pass++) for (int[] s : spots) {
             if (done >= n) break;
-            if (bed(s[0], s[1], Direction.from2DDataValue(s[2]), s[3] > -50)) done++;
+            if ((pass > 0 || s[3] > -50) && bed(s[0], s[1], Direction.from2DDataValue(s[2]), pass == 0)) done++;
         }
         return done;
     }
