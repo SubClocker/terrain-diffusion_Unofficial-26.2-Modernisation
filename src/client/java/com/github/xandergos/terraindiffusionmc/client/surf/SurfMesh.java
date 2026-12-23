@@ -750,15 +750,17 @@ public final class SurfMesh {
     private int split(int first, int cols, int rows, int a, int sea, List<SurfField.Ray> rays, double t) {
         boolean rolls = false;
         for (int i = first * STRIDE + KIND, end = (first + cols * rows) * STRIDE; i < end && !rolls; i += STRIDE) rolls = vertices[i] > 0.52f && vertices[i] < 1;
-        if (!rolls) return rows;
+        // (from high above none of it is close)
+        double high = Math.max(0, eyeY - surfaceY - 3), near = CLOSE * CLOSE - high * high;
+        if (!rolls || near <= 0) return rows;
         for (int row = 0; row < rows; row++) of[row] = use[a + row];
-        int all = between(first, cols, rows, rays, CLOSE, 1);
+        int all = between(first, cols, rows, rays, Math.sqrt(near), 1);
         if (all == rows) return rows;
-        all = between(first, cols, all, rays, 0.6 * CLOSE, 2);
+        all = between(first, cols, all, rays, Math.sqrt(Math.max(0, 0.36 * CLOSE * CLOSE - high * high)), 2);
         float[] v = vertices;
         for (int row = 0; row < all; row++) {
             SurfField.Ray r = rays.get(of[row]);
-            double here = 1 - smooth01((nearest(r, eyeX, eyeZ) - 0.55 * CLOSE) / (0.45 * CLOSE));
+            double here = 1 - smooth01((Math.hypot(nearest(r, eyeX, eyeZ), high) - 0.55 * CLOSE) / (0.45 * CLOSE));
             if (here <= 0) continue;
             int line = (first + row * cols) * STRIDE;
             float bx = v[line + X], by = v[line + Y], bz = v[line + Z];

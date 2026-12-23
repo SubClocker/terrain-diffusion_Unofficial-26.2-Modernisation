@@ -5,6 +5,7 @@ package com.github.xandergos.terraindiffusionmc.client.surf;
  * from ripples to a storm's waves and in wind off the land and onto it, off a sandy coast, a coast with rock walls and an island, looked at from the beach, from the water and
  * from above, by a new mesh and by one that has drawn all the seas before. All its numbers are finite and its triangles are made of
  * vertices it has. (A mistake there does not stop the game, but the surf is off for the rest of the session.)
+ * An argument, 0 to 2: that shore only.
  */
 public class SurfSeasCheck {
     private static final int N = SurfField.N;
@@ -14,6 +15,7 @@ public class SurfSeasCheck {
         SurfMesh used = new SurfMesh();
         double[] p = {1715534, 1956319};
         for (int shore = 0; shore < 3; shore++) {
+            if (args.length > 0 && !args[0].equals("" + shore)) continue;
             int before = bad;
             for (double[] sea : new double[][]{{0.2, 2.5}, {0.6, 4}, {1.2, 6}, {1.8, 10}, {2.7, 8.2}, {4.5, 11}, {7, 13}, {10, 16}}) {
                 for (double dir : new double[]{0, 25, 65}) {
