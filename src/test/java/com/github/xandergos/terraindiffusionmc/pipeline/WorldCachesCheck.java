@@ -96,6 +96,8 @@ public final class WorldCachesCheck {
                 "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE", "village.Monasteries.NO_SITE",
                 "village.Overlay$Baked.NONE", "village.RoadTile.EMPTY", "village.Trades$Marks.NONE", "body.HeatSources$Result.NONE",
                 "explorer.ExplorerSettlements$Eyes.ALL");
+        not("holds nothing: weak on both sides, an entry goes with the last chunk section that is of it",
+                "world.SharedContents.BY_VALUE");
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("of the world that is open: set when it is opened, and taken away when it is closed",

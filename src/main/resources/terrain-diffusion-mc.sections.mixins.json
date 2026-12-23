@@ -6,7 +6,8 @@
   "compatibilityLevel": "JAVA_25",
   "mixins": [
     "PalettedContainerGuardMixin",
-    "PalettedContainerStorageMixin"
+    "PalettedContainerStorageMixin",
+    "SingleValuePaletteMixin"
   ],
   "injectors": {
     "defaultRequire": 1
