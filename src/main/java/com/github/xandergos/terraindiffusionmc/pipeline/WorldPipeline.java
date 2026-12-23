@@ -959,6 +959,15 @@ public final class WorldPipeline implements AutoCloseable {
     }
 
     /**
+     * {@link #get} for what shapes the ground (hills, rock faces, gullies): the climate is the one the relief was made with
+     * ({@link PlanetMap#reliefCorrection}). What lives on the ground reads {@link #get}.
+     */
+    float[][] getRelief(int i1, int j1, int i2, int j2) {
+        float[] elev = computeElev(i1, j1, i2, j2);
+        return new float[][]{elev, computeClimate(i1, j1, i2, j2, elev, i2 - i1, j2 - j1, true)};
+    }
+
+    /**
      * The climate of a bounding box without the local elevation term, from the coarse model alone (no
      * diffusion inference): {@code (5, H, W)} flat, channels sea-level temperature {@code tBase},
      * temperature SD, precipitation, precipitation CV and the lapse rate {@code beta}, such that the
