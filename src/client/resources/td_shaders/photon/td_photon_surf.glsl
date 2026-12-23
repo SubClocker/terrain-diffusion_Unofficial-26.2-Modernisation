@@ -637,13 +637,16 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
         relief = mix(relief, -mix(2.4, 3.2, rolls) * f.zw - mix(5.0, 6.5, rolls) * heap.yz - 0.9 * rolls * clod.zw, roll);
         float thin = 1.0 - smoothstep(0.78, 1.0, td_surf0.x);
         foam = mix(foam, (1.0 - 0.8 * smoothstep(0.02, -0.12, f.y + 0.35 * (f.x - 0.74) - mix(0.30, 0.46, thin))) * (1.0 - 0.7 * rolls * clod.y), roll);
-        // (within arm's reach it is bubbles, from a thumb down to a few millimetres)
-        float bubbles = (1.0 - smoothstep(0.0025, 0.009, footprint)) * roll;
+        // (within arm's reach lying froth is bubbles, from a thumb down to a few millimetres: large ones here, small ones there.
+        // What tumbles goes by too fast for its bubbles to be seen)
+        float bubbles = (1.0 - smoothstep(0.0025, 0.009, footprint)) * roll * (1.0 - rolls);
         if (bubbles > 0.0) {
-            vec3 b1 = td_surf_lumps(q * 34.0 + f.zw, 91u), b2 = td_surf_lumps(q * 83.0 + b1.yz, 92u);
-            light *= 1.0 - bubbles * (0.55 * (1.0 - smoothstep(0.50, 0.86, b1.x)) + 0.30 * (1.0 - smoothstep(0.50, 0.86, b2.x)));
-            relief -= bubbles * (0.9 * b1.yz + 0.6 * b2.yz);
-            foam *= 1.0 - bubbles * 0.75 * smoothstep(0.74, 0.60, b1.x + 0.35 * (f.y - 0.5));
+            vec2 r = q * 46.0 + 5.0 * vec2(td_surf_vnoise(q * 7.0, 93u), td_surf_vnoise(q * 7.0 + 5.0, 93u)) + f.zw;
+            float big = smoothstep(0.50, 0.85, td_surf_vnoise(q * 11.0, 94u));
+            vec3 b1 = td_surf_lumps(r, 91u), b2 = td_surf_lumps(r * 2.4 + b1.yz, 92u);
+            light *= 1.0 - bubbles * (0.40 * big * (1.0 - smoothstep(0.50, 0.86, b1.x)) + 0.16 * (1.0 - smoothstep(0.50, 0.86, b2.x)));
+            relief -= bubbles * (0.6 * big * b1.yz + 0.25 * b2.yz);
+            foam *= 1.0 - bubbles * big * 0.6 * smoothstep(0.74, 0.60, b1.x + 0.35 * (f.y - 0.5));
         }
         // (before the very eye the froth is no wall: it opens to the water in it)
         float near = isEyeInWater == 1 ? 0.0 : 1.0 - smoothstep(1.0, 5.0, td_surf_eye);
