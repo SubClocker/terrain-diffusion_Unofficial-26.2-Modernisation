@@ -195,6 +195,50 @@ public final class CoastStep {
         return apply(elev, water, up, upR0, upC0, nat, nH, nW, ni0, nj0, climate, climate, H, W, i1, j1, scale, null, null);
     }
 
+    /**
+     * Elevations beyond this many metres from sea level count alike when the shore is smoothed,
+     * so a cliff does not pull the smoothed shoreline out to sea (nor a deep trench pull it inland).
+     */
+    static final float COAST_CAP = 8f;
+
+    /** Gaussian weights (sigma 0.8 px) at offsets -2..2: about one model pixel of blur. */
+    private static final float[] COAST_BLUR = coastBlur();
+
+    private static float[] coastBlur() {
+        float[] k = new float[5];
+        float sum = 0f;
+        for (int i = 0; i < 5; i++) sum += k[i] = (float) Math.exp(-0.5 * (i - 2) * (i - 2) / (0.8 * 0.8));
+        for (int i = 0; i < 5; i++) k[i] /= sum;
+        return k;
+    }
+
+    /**
+     * The side of the shore each native pixel lies on as the blocks are drawn, below 0 for the sea: the elevation
+     * capped at {@link #COAST_CAP} either side of the sea and blurred by about one pixel. The smoothed shoreline of a
+     * tile and the rivers' mouths both follow it.
+     */
+    public static float[][] shoreSide(float[][] nat, int nH, int nW) {
+        float[][] tmp = new float[nH][nW], blurred = new float[nH][nW];
+        for (int r = 0; r < nH; r++) {
+            for (int c = 0; c < nW; c++) {
+                float v = 0f;
+                for (int k = 0; k < 5; k++) {
+                    float e = nat[r][Math.max(0, Math.min(nW - 1, c + k - 2))];
+                    v += COAST_BLUR[k] * Math.max(-COAST_CAP, Math.min(COAST_CAP, e));
+                }
+                tmp[r][c] = v;
+            }
+        }
+        for (int r = 0; r < nH; r++) {
+            for (int c = 0; c < nW; c++) {
+                float v = 0f;
+                for (int k = 0; k < 5; k++) v += COAST_BLUR[k] * tmp[Math.max(0, Math.min(nH - 1, r + k - 2))][c];
+                blurred[r][c] = v;
+            }
+        }
+        return blurred;
+    }
+
     /** Longest patch of ground below sea level, in native pixels, that is a dip in the land when no water joins it to the sea. */
     static final int DIP_PX = 32;
 
@@ -216,7 +260,7 @@ public final class CoastStep {
     }
 
     /** Marks the short patches below sea level that lie whole in {@code z}; 1 if there are any, plus 2 if the edge cuts a short piece. */
-    static int patches(float[] z, int h, int w, boolean[] dip) {
+    public static int patches(float[] z, int h, int w, boolean[] dip) {
         boolean[] seen = new boolean[h * w];
         int[] q = new int[h * w];
         int found = 0;
