@@ -319,7 +319,7 @@ final class Fields {
                     else if (tuft > 0.8 && r == 63) sink.set(x, s, z, p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true));   // a bush the sheep leave
                 } else if (r < (tuft > 0.72 ? 12 : 2)) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
                 // half of the pastures rest while the herd is on the others; herds of about four, so that a village's beasts cost the game little
-                if (!f.open && (id >>> 11 & 1) == 0 && SettlementIndex.unit(h >>> 9) < Math.min(0.0015, 4.0 / (f.n * 16))) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
+                if (!f.open && (id >>> 11 & 1) == 0 && SettlementIndex.unit(SettlementIndex.mix(h, 9, 322)) < Math.min(0.0015, 4.0 / (f.n * 16))) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
             }
             case MEADOW -> {
                 if (g == Grows.MOWN) {
