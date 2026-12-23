@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
@@ -37,7 +38,7 @@ import org.slf4j.LoggerFactory;
  * <p>Plans are made on the threads that generate chunks, never on the server's own ({@link #peek} is for everybody else).
  */
 public final class SettlementPlanner {
-    private static final ConcurrentHashMap<Long, CompletableFuture<SettlementPlan>> CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, CompletableFuture<SettlementPlan>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int MAX_CACHE = 24;
     /** The entry of its history a settlement has reached; null, or 0 for one of them: the first with as many buildings as it was founded for. */
     static volatile ToIntFunction<SettlementIndex.Settlement> size;
@@ -60,10 +61,14 @@ public final class SettlementPlanner {
         ToIntFunction<SettlementIndex.Settlement> now = size;
         CompletableFuture<SettlementPlan> f = CACHE.get(s.id());
         if (f == null) {
+            // the book and the folder of the world it is planned for, taken before the work begins
+            Home h = Home.now();
+            SettlementBook book = SettlementBook.get();
+            java.nio.file.Path maps = TownMap.folder();
+            if (s.world() != h.world()) return new SettlementPlan(s, true, "its world is closed");
             CompletableFuture<SettlementPlan> mine = new CompletableFuture<>();
-            f = CACHE.putIfAbsent(s.id(), mine);
-            if (f == null) {
-                f = mine;
+            f = h.put(CACHE, s.id(), mine);
+            if (f == mine) {
                 if (CACHE.size() > MAX_CACHE) {
                     for (Long k : new ArrayList<>(CACHE.keySet())) {
                         if (CACHE.size() <= MAX_CACHE) break;
@@ -80,7 +85,11 @@ public final class SettlementPlanner {
                     mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
                 }
                 if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
-                else if (plan != null) SettlementBook.note(plan);
+                else if (!h.still()) CACHE.remove(s.id(), mine);   // part of it may be of the world that was opened meanwhile
+                else if (plan != null) {
+                    if (book != null) book.note(plan);
+                    TownMap.note(plan, maps);
+                }
             }
         }
         return f.join();

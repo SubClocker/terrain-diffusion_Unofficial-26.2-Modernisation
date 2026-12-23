@@ -124,9 +124,9 @@ public final class SettlementBook extends SavedData {
 
     /** Of the world being played; null: none. */
     private static volatile SettlementBook open;
-    /** Written by the threads that make chunks, taken into the book by the server's own. */
-    private static final Map<Long, Place> NEW = new ConcurrentHashMap<>();
 
+    /** Written by the threads that make chunks, taken into the book by the server's own. */
+    private final Map<Long, Place> fresh = new ConcurrentHashMap<>();
     // (read by the explorer's threads too)
     private final Map<Long, Place> places = new ConcurrentHashMap<>();
     private final Map<UUID, Set<Long>> known = new ConcurrentHashMap<>();
@@ -170,13 +170,11 @@ public final class SettlementBook extends SavedData {
 
     /** The overworld is loaded; nothing of it is made yet. */
     public static void open(ServerLevel overworld) {
-        NEW.clear();
         open = overworld.getDataStorage().computeIfAbsent(TYPE);
     }
 
     public static void close() {
         open = null;
-        NEW.clear();
     }
 
     /** The book of the world being played, or null. */
@@ -184,21 +182,21 @@ public final class SettlementBook extends SavedData {
         return open;
     }
 
-    /** A settlement is planned: what came of it. From any thread. */
-    static void note(SettlementPlan p) {
+    /** A settlement of this book's world is planned: what came of it. From any thread. */
+    void note(SettlementPlan p) {
         write(Place.of(p));
-        TownMap.note(p);
     }
 
-    static void write(Place p) {
-        NEW.put(p.id(), p);
+    void write(Place p) {
+        fresh.put(p.id(), p);
     }
 
     /** What is written of a settlement (see {@link Place#stands}), or null: nobody has come near it yet. From any thread. */
     public static Place of(long id) {
-        Place p = NEW.get(id);
         SettlementBook b = open;
-        return p != null || b == null ? p : b.places.get(id);
+        if (b == null) return null;
+        Place p = b.fresh.get(id);
+        return p != null ? p : b.places.get(id);
     }
 
     private static void tick(MinecraftServer s) {
@@ -222,16 +220,16 @@ public final class SettlementBook extends SavedData {
 
     /** Takes in what the threads that make chunks have written: what is new or has changed. The server's thread. */
     List<Place> take() {
-        if (NEW.isEmpty()) return List.of();
+        if (fresh.isEmpty()) return List.of();
         List<Place> changed = new ArrayList<>();
-        for (Map.Entry<Long, Place> e : NEW.entrySet()) {
+        for (Map.Entry<Long, Place> e : fresh.entrySet()) {
             Place p = e.getValue();
             if (!p.equals(places.get(p.id()))) {
                 put(p);
                 setDirty();
                 changed.add(p);
             }
-            NEW.remove(e.getKey(), p);
+            fresh.remove(e.getKey(), p);
         }
         return changed;
     }

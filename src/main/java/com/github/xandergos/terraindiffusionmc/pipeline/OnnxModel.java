@@ -48,6 +48,32 @@ public final class OnnxModel implements AutoCloseable {
     private static final java.util.concurrent.atomic.AtomicLong RUN_NANOS = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong SLOT_SWAPS = new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong runs = new java.util.concurrent.atomic.AtomicLong();
+    /** For {@link #timed}, by model: its windows and their time (ns); its runs that had to load the model first, and their time. */
+    private static final java.util.Map<String, long[]> SPEED = new java.util.TreeMap<>();
+    private static volatile boolean speedTold;
+
+    /**
+     * One line in the log a session, as soon as a few windows have been made: how long a window of each model takes on this
+     * machine. A run that loaded its model first (or is the model's first) counts apart, it takes many times longer.
+     */
+    private static void timed(String model, long windows, long nanos, boolean loaded) {
+        if (speedTold) return;
+        synchronized (SPEED) {
+            long[] s = SPEED.computeIfAbsent(model, m -> new long[4]);
+            s[loaded ? 2 : 0] += loaded ? 1 : windows;
+            s[loaded ? 3 : 1] += nanos;
+            for (String m : new String[]{"base", "decoder"}) if (SPEED.getOrDefault(m, new long[4])[0] < 6) return;
+            if (speedTold) return;
+            speedTold = true;
+            StringBuilder line = new StringBuilder();
+            SPEED.forEach((m, v) -> {
+                line.append(line.isEmpty() ? "" : "; ").append(m);
+                if (v[0] > 0) line.append(String.format(java.util.Locale.ROOT, " %.0f ms", v[1] / 1e6 / v[0]));
+                if (v[2] > 0) line.append(String.format(java.util.Locale.ROOT, " (%.0f ms when loaded first, %d times)", v[3] / 1e6 / v[2], v[2]));
+            });
+            LOG.info("Model window times ({}): {} [coarse: per step, 20 a window]", getResolvedInferenceProvider(), line);
+        }
+    }
 
     /** Model runs (of all models) since start-up: one per batch handed to a model. */
     public static long totalRuns() {
@@ -274,13 +300,15 @@ public final class OnnxModel implements AutoCloseable {
      * @return the output tensor as a flat float array
      */
     public float[] run(Object[][] inputs) {
-        long t0 = System.nanoTime();
+        long t0 = System.nanoTime(), swaps = SLOT_SWAPS.get();
         try {
             return runCounted(inputs);
         } finally {
+            long nanos = System.nanoTime() - t0;
             RUNS.incrementAndGet();
-            runs.incrementAndGet();
-            RUN_NANOS.addAndGet(System.nanoTime() - t0);
+            boolean first = runs.getAndIncrement() == 0;
+            RUN_NANOS.addAndGet(nanos);
+            timed(name, ((long[]) inputs[0][2])[0], nanos, first || SLOT_SWAPS.get() != swaps);
         }
     }
 

@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -20,7 +21,7 @@ final class Terrain {
 
     static final Source WORLD = Terrain::fromWorld;
     static volatile Source source = WORLD;
-    private static final ConcurrentHashMap<Long, Terrain> TILES = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Terrain> TILES = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int MAX_TILES = 16;
 
     final int x0, z0, w, h;
@@ -58,10 +59,10 @@ final class Terrain {
         long k = ((long) tx << 32) ^ (tz & 0xffffffffL);
         Terrain t = TILES.get(k);
         if (t != null) return t;
+        Home h = Home.now();
         t = source.tile(tx, tz, size());
         if (TILES.size() >= MAX_TILES) TILES.clear();
-        TILES.put(k, t);
-        return t;
+        return h.put(TILES, k, t);
     }
 
     /** The ground of any block rectangle, put together from its tiles. */
