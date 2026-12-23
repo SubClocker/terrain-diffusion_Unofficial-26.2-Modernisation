@@ -62,7 +62,7 @@ public final class AmbientSoundHandler {
     private static final boolean AMBIENT_SOUNDS_MOD = FabricLoader.getInstance().isModLoaded("ambientsounds");
 
     private static long ticks;
-    private static boolean wasOn;
+    private static boolean wasOn, physics;
 
     private AmbientSoundHandler() {
     }
@@ -107,9 +107,18 @@ public final class AmbientSoundHandler {
         wasOn = true;
         if (mc.isPaused()) return;
         double ex = player.getX(), ey = player.getEyeY(), ez = player.getZ();
+        // (that mod's filter would stay on a loop it no longer works on: such loops give way to new ones)
+        if (physics && !SoundPhysicsLink.on()) {
+            for (Emitter e : emitters) e.fading = true;
+            for (Emitter[] all : new Emitter[][]{LOOPS, SHORE_LOOPS}) for (int i = 0; i < all.length; i++) {
+                if (all[i] != null) all[i].fading = true;
+                all[i] = null;
+            }
+        }
+        physics = SoundPhysicsLink.on();
         if (ticks % SELECT_EVERY == 0) select(mc, level, player, ex, ey, ez);
-        follow(ex, ey, ez);
-        surfTick(mc, sounds, player.isEyeInFluid(FluidTags.WATER));
+        follow(level, ex, ey, ez);
+        surfTick(sounds, player.isEyeInFluid(FluidTags.WATER));
         voices(mc, sounds, player.isEyeInFluid(FluidTags.WATER));
         shore(mc, sounds, level, player.isEyeInFluid(FluidTags.WATER));
         occlusion(level, ex, ey, ez, player.isEyeInFluid(FluidTags.WATER));
@@ -240,7 +249,9 @@ public final class AmbientSoundHandler {
                 e.variant = p.variant();
                 e.targetPitch = p.pitch();
                 e.target = p.vol();
+                e.physics = SoundPhysicsLink.at(p.x(), p.y(), p.z());
                 e.snap(p.x(), p.y(), p.z());
+                if (e.positional) SoundPhysicsLink.start(e);
                 if (sounds.play(e) == SoundEngine.PlayResult.NOT_STARTED) {
                     retryAt[p.cat().ordinal()] = (int) Math.min(Integer.MAX_VALUE, ticks + RETRY_TICKS);
                     continue;
@@ -321,9 +332,14 @@ public final class AmbientSoundHandler {
     // ------------------------------------------------------------------
 
     /** The distant surf follows the ear. */
-    private static void follow(double ex, double ey, double ez) {
+    private static void follow(ClientLevel level, double ex, double ey, double ez) {
         for (Emitter e : emitters) {
+            e.physics = SoundPhysicsLink.at(e.tx, e.ty, e.tz);
             if (e.cat != AmbientMix.Cat.SURF_FAR) continue;
+            if (physics) {
+                e.toward(level, ex, ey, ez, AmbientScanner.farDirX(), 0.08, AmbientScanner.farDirZ());
+                continue;
+            }
             e.tx = ex + AmbientScanner.farDirX() * 10.0;
             e.ty = ey + 2.0;
             e.tz = ez + AmbientScanner.farDirZ() * 10.0;
@@ -331,7 +347,7 @@ public final class AmbientSoundHandler {
     }
 
     /** Waves break on the near shores one period apart, bigger in sets; the wash swells after each. */
-    private static void surfTick(Minecraft mc, SoundManager sounds, boolean underwater) {
+    private static void surfTick(SoundManager sounds, boolean underwater) {
         for (Emitter e : emitters) {
             if (e.cat != AmbientMix.Cat.SURF || e.fading) continue;
             Surf s = surf.get(e.key);
@@ -360,7 +376,7 @@ public final class AmbientSoundHandler {
             int kind = AmbientMix.breakEvent(hEff);
             if (kind < 0 || breaks.size() >= MAX_BREAKS || ticks < retryAt[AmbientMix.Cat.SURF.ordinal()]) continue;
             s.lastBreak = ticks;
-            float vol = AmbientMix.breakVolume(s.edges, AmbientMix.surfLevel(hEff, s.t)) * s.gain * e.occGain;
+            float vol = AmbientMix.breakVolume(s.edges, AmbientMix.surfLevel(hEff, s.t)) * s.gain * e.walled();
             if (vol < AmbientMix.MIN_AUDIBLE) continue;
             SoundEvent ev = kind == AmbientMix.SLAP ? WeatherSounds.AMBIENT_SURF_SLAP
                     : kind == AmbientMix.BREAK ? WeatherSounds.AMBIENT_SURF_BREAK : WeatherSounds.AMBIENT_SURF_CRASH;
@@ -368,8 +384,10 @@ public final class AmbientSoundHandler {
             double j = (RANDOM.nextFloat() * 2f - 1f) * 4f;
             b.targetPitch = AmbientMix.breakPitch(hEff, AmbientMix.detune(e.key + s.waves)) * (underwater ? 0.8f : 1f);
             b.occPitch = e.occPitch;
+            b.physics = e.physics;
             b.snap(e.tx + s.tanX * j, e.ty, e.tz + s.tanZ * j);
             b.fixed(vol);
+            SoundPhysicsLink.start(b);
             if (sounds.play(b) != SoundEngine.PlayResult.NOT_STARTED) breaks.add(b);
         }
     }
@@ -402,7 +420,9 @@ public final class AmbientSoundHandler {
                         : l.kind == SurfVoices.RUSH ? WeatherSounds.AMBIENT_SURF_RUSH : WeatherSounds.AMBIENT_SURF_HOLLOW, SoundSource.AMBIENT, false, true);
                 e.direct = true;
                 e.targetPitch = l.pitch * low;
+                e.physics = SoundPhysicsLink.at(l.x, l.y, l.z);
                 e.snap(l.x, l.y, l.z);
+                SoundPhysicsLink.start(e);
                 if (sounds.play(e) == SoundEngine.PlayResult.NOT_STARTED) {
                     retryAt[AmbientMix.Cat.SURF.ordinal()] = (int) Math.min(Integer.MAX_VALUE, ticks + RETRY_TICKS);
                     continue;
@@ -412,8 +432,9 @@ public final class AmbientSoundHandler {
             e.tx = l.x;
             e.ty = l.y;
             e.tz = l.z;
+            e.physics = SoundPhysicsLink.at(l.x, l.y, l.z);
             // (what stands in the way holds back the high sounds more than the low ones: behind a dune the roar is left)
-            e.target = l.kind == SurfVoices.RUSH ? v * e.occGain : v;
+            e.target = l.kind == SurfVoices.RUSH ? v * e.walled() : v;
             e.targetPitch = l.pitch * low;
             e.audible = e.target * e.occGain;
             // a loop that has been silent for some waves' time gives its channel back
@@ -429,7 +450,7 @@ public final class AmbientSoundHandler {
             for (int i = 2; i < LOOPS.length - 1; i += 2) {
                 if (LOOPS[i] != null && (near == null || dist(LOOPS[i].tx, 0, LOOPS[i].tz, p.x(), 0, p.z()) < dist(near.tx, 0, near.tz, p.x(), 0, p.z()))) near = LOOPS[i];
             }
-            float v = p.gain() * under * (near == null ? 1f : near.occGain);
+            float v = p.gain() * under * (near == null ? 1f : near.walled());
             if (v < AmbientMix.MIN_AUDIBLE) continue;
             Emitter b = new Emitter(AmbientMix.Cat.SURF, 0, switch (p.kind()) {
                 case SurfSound.LIP -> WeatherSounds.AMBIENT_SURF_RIP;
@@ -441,6 +462,7 @@ public final class AmbientSoundHandler {
             b.targetPitch = p.pitch() * low;
             b.snap(p.x(), p.y(), p.z());
             b.fixed(v);
+            SoundPhysicsLink.start(b);
             if (sounds.play(b) != SoundEngine.PlayResult.NOT_STARTED) breaks.add(b);
         }
     }
@@ -481,7 +503,9 @@ public final class AmbientSoundHandler {
                 e = new Emitter(AmbientMix.Cat.SURF, i, i < 2 ? WeatherSounds.AMBIENT_SHORE_HISS : WeatherSounds.AMBIENT_SHORE_FAR, SoundSource.AMBIENT, false, true);
                 e.direct = true;
                 e.targetPitch = l.pitch;
+                e.physics = SoundPhysicsLink.at(l.x, l.y, l.z);
                 e.snap(l.x, l.y, l.z);
+                SoundPhysicsLink.start(e);
                 if (sounds.play(e) == SoundEngine.PlayResult.NOT_STARTED) {
                     retryAt[AmbientMix.Cat.SURF.ordinal()] = (int) Math.min(Integer.MAX_VALUE, ticks + RETRY_TICKS);
                     continue;
@@ -491,6 +515,7 @@ public final class AmbientSoundHandler {
             e.tx = l.x;
             e.ty = l.y;
             e.tz = l.z;
+            e.physics = SoundPhysicsLink.at(l.x, l.y, l.z);
             e.target = v;
             e.targetPitch = l.pitch * (underwater ? 0.8f : 1f);
             e.audible = v * e.occGain;
@@ -505,7 +530,7 @@ public final class AmbientSoundHandler {
             if (laps.size() >= ShoreVoices.SHOTS) break;
             Emitter near = SHORE_LOOPS[1] == null || SHORE_LOOPS[0] != null && dist(SHORE_LOOPS[0].tx, 0, SHORE_LOOPS[0].tz, p.x(), 0, p.z())
                     < dist(SHORE_LOOPS[1].tx, 0, SHORE_LOOPS[1].tz, p.x(), 0, p.z()) ? SHORE_LOOPS[0] : SHORE_LOOPS[1];
-            float v = p.gain() * g * (near == null ? 1f : near.occGain);
+            float v = p.gain() * g * (near == null ? 1f : near.walled());
             if (v < QUIET) continue;
             Emitter b = new Emitter(AmbientMix.Cat.SURF, 0, switch (p.kind()) {
                 case ShoreVoices.LAP -> WeatherSounds.AMBIENT_SHORE_LAP;
@@ -516,6 +541,7 @@ public final class AmbientSoundHandler {
             b.targetPitch = p.pitch();
             b.snap(p.x(), p.y(), p.z());
             b.fixed(v);
+            SoundPhysicsLink.start(b);
             if (sounds.play(b) != SoundEngine.PlayResult.NOT_STARTED) laps.add(b);
         }
     }
@@ -627,11 +653,13 @@ public final class AmbientSoundHandler {
         out.add(String.format(Locale.ROOT, "on=%s overlap=%s(mode %d) most=%d", ClientSettings.ambientSounds(), ClientSettings.ambientOverlap(),
                 overlapMode(), ClientSettings.ambientMaxSources()));
         out.add("scanner: " + AmbientScanner.stats());
+        String link = SoundPhysicsLink.status();
+        if (link != null) out.add(link);
         out.addAll(NatureSounds.status());
         for (Emitter e : emitters) {
-            out.add(String.format(Locale.ROOT, "%-8s %-34s d=%5.1f vol=%.3f->%.3f pitch=%.2f occ=%.2f g=%.2f aud=%.3f age=%d%s",
+            out.add(String.format(Locale.ROOT, "%-8s %-34s d=%5.1f vol=%.3f->%.3f pitch=%.2f occ=%.2f g=%.2f%s aud=%.3f age=%d%s",
                     e.cat, e.event.location().getPath(), dist(e.tx, e.ty, e.tz, ex, ey, ez), e.volume(), e.target, e.getPitch(),
-                    e.occ, e.occGain, e.audible, e.age, e.fading ? " fading" : ""));
+                    e.occ, e.occGain, e.physics ? " (left to Sound Physics)" : "", e.audible, e.age, e.fading ? " fading" : ""));
         }
         for (Emitter e : LOOPS) {
             if (e != null) out.add(String.format(Locale.ROOT, "breaker  %-34s d=%5.1f vol=%.3f pitch=%.2f occ=%.2f", e.event.location().getPath(),

@@ -111,7 +111,7 @@
       }
     ]
   },
-  "ambient.surf.wash": {
+  "nature.surf.wash": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/surf_wash",
@@ -120,7 +120,7 @@
       }
     ]
   },
-  "ambient.surf.slap": {
+  "nature.surf.slap": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/surf_slap_1",
@@ -134,7 +134,7 @@
       }
     ]
   },
-  "ambient.surf.break": {
+  "nature.surf.break": {
     "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.break",
     "sounds": [
       {
@@ -149,7 +149,7 @@
       }
     ]
   },
-  "ambient.surf.crash": {
+  "nature.surf.crash": {
     "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.crash",
     "sounds": [
       {
@@ -164,7 +164,7 @@
       }
     ]
   },
-  "ambient.surf.roar": {
+  "nature.surf.roar": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/surf_roar_1",
@@ -178,7 +178,7 @@
       }
     ]
   },
-  "ambient.surf.rush": {
+  "nature.surf.rush": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/surf_rush_1",
@@ -192,7 +192,7 @@
       }
     ]
   },
-  "ambient.surf.hollow": {
+  "nature.surf.hollow": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/surf_hollow",
@@ -201,7 +201,7 @@
       }
     ]
   },
-  "ambient.surf.rip": {
+  "nature.surf.rip": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/surf_rip_1",
@@ -215,7 +215,7 @@
       }
     ]
   },
-  "ambient.surf.thump": {
+  "nature.surf.thump": {
     "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.crash",
     "sounds": [
       {
@@ -235,7 +235,7 @@
       }
     ]
   },
-  "ambient.surf.spit": {
+  "nature.surf.spit": {
     "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.spit",
     "sounds": [
       {
@@ -250,7 +250,7 @@
       }
     ]
   },
-  "ambient.surf.clap": {
+  "nature.surf.clap": {
     "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.clap",
     "sounds": [
       {
@@ -265,7 +265,7 @@
       }
     ]
   },
-  "ambient.shore.hiss": {
+  "nature.shore.hiss": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/shore_hiss_1",
@@ -279,7 +279,7 @@
       }
     ]
   },
-  "ambient.shore.lap": {
+  "nature.shore.lap": {
     "subtitle": "subtitles.terrain-diffusion-mc.ambient.shore.lap",
     "sounds": [
       {
@@ -309,7 +309,7 @@
       }
     ]
   },
-  "ambient.shore.drip": {
+  "nature.shore.drip": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/shore_drip_1",
@@ -343,7 +343,7 @@
       }
     ]
   },
-  "ambient.shore.pebbles": {
+  "nature.shore.pebbles": {
     "subtitle": "subtitles.terrain-diffusion-mc.ambient.shore.pebbles",
     "sounds": [
       {
@@ -368,7 +368,7 @@
       }
     ]
   },
-  "ambient.shore.gurgle": {
+  "nature.shore.gurgle": {
     "subtitle": "subtitles.terrain-diffusion-mc.ambient.shore.gurgle",
     "sounds": [
       {
@@ -388,7 +388,7 @@
       }
     ]
   },
-  "ambient.shore.far": {
+  "nature.shore.far": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/shore_far_1",
@@ -402,7 +402,7 @@
       }
     ]
   },
-  "ambient.surf.distant": {
+  "nature.surf.distant": {
     "sounds": [
       {
         "name": "terrain-diffusion-mc:ambient/surf_distant",

@@ -104,7 +104,7 @@ public final class Waterfalls {
 
     // ------------------------------------------------------------------
 
-    private record Cand(int reach, int a, int b, float h, float q, float drop, float len, float poolS) {
+    private record Cand(int reach, int a, int b, float h, float q, float drop, float len, float poolS, boolean layered) {
     }
 
     private static Shaped build(RiverRouter.CellRivers cr, int version, int scale) {
@@ -279,7 +279,7 @@ public final class Waterfalls {
         float h = Math.round(Math.min(f * drop, H_MAX_M) / bm) * bm;
         if (h < 3f * bm) return null;
         float poolS = Math.min(0.1f * sz, 0.5f * bg);
-        return new Cand(id, a, b, h, q, drop, len, poolS);
+        return new Cand(id, a, b, h, q, drop, len, poolS, layered);
     }
 
     /** The reach with a fall at vertex c.a: lowered below the lip until it meets the routed level. */
@@ -318,6 +318,15 @@ public final class Waterfalls {
             float ws = clamp(d / Math.max(1f, x.halfWidth[a]), 0f, 1f);
             hw[k] *= 1f + widen * wgt * ws;
         }
+        // the gorge the fall has worn back is as wide at its foot as the fall and a few blocks more by
+        // its discharge, and opens downstream in a V. Only a hard layer over a softer one, worn away
+        // from under it, stands as a wide headwall (an amphitheatre) behind a larger fall
+        float beside = bm * (2.5f + Math.min(4f, (float) Math.sqrt(q))), open = 0.6f;
+        if (c.layered) {
+            beside += 2f * bm * Math.min(4f, (float) Math.sqrt(q));
+            open = 0.9f;
+        }
+        for (int k = a + 1; k < n && beside + open * (x.along[k] - s0) < x.bank[k]; k++) x.bank[k] = beside + open * (x.along[k] - s0);
         return x;
     }
 

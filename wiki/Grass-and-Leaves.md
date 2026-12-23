@@ -19,7 +19,7 @@ Contents:
 | Block | What grows on it |
 |---|---|
 | Grass block | Dense blades up to about half a block high, in patches of taller and shorter grass, tinted by the biome like the block |
-| Grass block, podzol or mycelium under 1 to 3 layers of snow | Frosted stalks standing out of the snow, fewer the deeper it is |
+| Grass block, podzol or mycelium under 1 layer of snow | Frosted stalks standing out of the snow. Deeper snow covers them |
 | Podzol | Few, uneven shoots |
 | Mycelium, crimson and warped nylium | Low threads |
 | Moss block, pale moss block | A low, dense cushion |

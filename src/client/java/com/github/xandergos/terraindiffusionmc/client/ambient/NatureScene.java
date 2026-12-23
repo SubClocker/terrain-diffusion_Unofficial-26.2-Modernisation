@@ -31,8 +31,12 @@ public final class NatureScene {
         /** From where the wind outside is heard: straight against it, or through an opening ({@code indoors}). */
         public double fromX, fromY = 3, fromZ;
         public boolean indoors, water, onSand;
+        /** How far off that place is (blocks). */
+        public double fromFar = 8;
         /** How loud the outside is heard in here, 0..1. */
         public float indoor = 1f;
+        /** Walls are left to Sound Physics Remastered for what is no further off than this (blocks): it is played as if they were not there. */
+        public double physics;
     }
 
     /** The weather that is the same all round. */
@@ -308,9 +312,10 @@ public final class NatureScene {
             }
             v.level = l;
             sound(v, s, w, v.source);
-            float trim = gains[k.group.family.ordinal()] * NatureMix.trim(k.group.family, s), own = trim * v.through * under;
+            boolean left = d < e.physics;
+            float through = left ? 1f : v.through, trim = gains[k.group.family.ordinal()] * NatureMix.trim(k.group.family, s), own = trim * through * under;
             v.source.wantGain = l <= 0f ? 0f : NatureMix.gain(v.source.kind, l, v.source.wantPitch) * own;
-            v.source.wantPitch *= v.dull * low;
+            v.source.wantPitch *= (left ? 1f : v.dull) * low;
             v.source.put(v.x, v.y, v.z);
             if (v.second != null && k.group == NatureGroup.RIVER) {
                 v.source.wantGain *= 0.707f;
@@ -323,7 +328,7 @@ public final class NatureScene {
                 v.second.kind = NatureKind.FALL_DEEP;
                 // (walls and corners hold back the deep sounds less)
                 float note = NatureMix.fallDeepPitch(k.a);
-                v.second.wantGain = NatureMix.gain(NatureKind.FALL_DEEP, deep + l - NatureMix.waterLevel(k.mass, d, k.size), note) * trim * (float) Math.sqrt(v.through) * under;
+                v.second.wantGain = NatureMix.gain(NatureKind.FALL_DEEP, deep + l - NatureMix.waterLevel(k.mass, d, k.size), note) * trim * (float) Math.sqrt(through) * under;
                 v.second.wantPitch = note * low;
                 v.second.put(v.x, v.y, v.z);
             }
@@ -423,7 +428,7 @@ public final class NatureScene {
                 if (flux > 0.05f && l > 0 && voices.chance(0.45 * Math.min(1, 2 * flux))) event(NatureKind.STREAK, v, 4, l + 3, d, (sand ? 1 : 0.72) * NatureMix.sandPitch(s), e, own);
                 if (sand && e.onSand && flux > 0.4f && voices.chance(0.9 * Math.min(1, flux / 2))) {
                     Random r = voices.random();
-                    at(NatureKind.GRAINS, k.group, e.x + 0.8 * e.fromX / 8 + 0.4 * r.nextGaussian(), e.y - 0.7, e.z + 0.8 * e.fromZ / 8 + 0.4 * r.nextGaussian(), 40 + 10 * NatureMix.log10(flux), 1, 1, e, own * e.open);
+                    at(NatureKind.GRAINS, k.group, e.x + 0.8 * e.fromX / e.fromFar + 0.4 * r.nextGaussian(), e.y - 0.7, e.z + 0.8 * e.fromZ / e.fromFar + 0.4 * r.nextGaussian(), 40 + 10 * NatureMix.log10(flux), 1, 1, e, own * e.open);
                 }
             }
             case RIVER -> {

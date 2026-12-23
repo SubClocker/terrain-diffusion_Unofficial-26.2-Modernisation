@@ -656,7 +656,7 @@ final class BarrierIslands {
         int S = RC * LC;
         int i = ci * S + S / 2, j = cj * S + S / 2;
         long t0 = System.nanoTime();
-        float t = p.getClimateBase(i, j, i + 1, j + 1)[0];
+        float t = p.getReliefClimateBase(i, j, i + 1, j + 1)[0];
         CLIM_NANOS.add(System.nanoTime() - t0);
         // shelter: the share of sea among the coarse cells within ~25 km
         FloatTensor ct = p.getCoarseSlice(ci - 3, cj - 3, ci + 4, cj + 4);

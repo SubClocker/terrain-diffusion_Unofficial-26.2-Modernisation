@@ -77,6 +77,19 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether Terrain Diffusion worlds with regional weather keep a snowpack (SNOW-17): snow that deepens through a storm,
+     * settles and melts from the valleys up. Off: a thin layer where it snows, as vanilla.
+     */
+    public static boolean snowpack() {
+        return readBoolean("weather.snowpack", true);
+    }
+
+    /** The most snow layers the snowpack lays on a block (1 to 8; 8 is a full block). */
+    public static int snowpackMaxLayers() {
+        return Math.max(1, Math.min(8, readInt("weather.snowpack.max_layers", 8)));
+    }
+
+    /**
      * Whether planet worlds run the whole-planet general circulation model (a SPEEDY-type spectral GCM on a background
      * thread) that steers and rains on the regional weather; endless worlds are unaffected.
      */
@@ -481,6 +494,30 @@ public final class TerrainDiffusionConfig {
             System.err.println("Default config resource not found: " + RESOURCE_PATH);
         } catch (IOException e) {
             System.err.println("Failed to copy default config resource: " + e.getMessage());
+        }
+    }
+
+    /** Sets an option for this game and in the player's file: its line is replaced, everything else stays as it is. */
+    public static void set(String key, String value) {
+        PROPERTIES.setProperty(key, value);
+        Path path = resolveConfigPath();
+        if (path == null) return;
+        try {
+            java.util.List<String> lines = new java.util.ArrayList<>(Files.exists(path)
+                    ? Files.readAllLines(path, java.nio.charset.StandardCharsets.ISO_8859_1) : java.util.List.of());
+            boolean found = false;
+            for (int i = 0; i < lines.size(); i++) {
+                String t = lines.get(i).trim();
+                int eq = t.indexOf('=');
+                if (eq > 0 && !t.startsWith("#") && !t.startsWith("!") && t.substring(0, eq).trim().equals(key)) {
+                    lines.set(i, key + "=" + value);
+                    found = true;
+                }
+            }
+            if (!found) lines.add(key + "=" + value);
+            Files.write(path, lines, java.nio.charset.StandardCharsets.ISO_8859_1);
+        } catch (IOException e) {
+            System.err.println("Failed to save option " + key + ": " + e.getMessage());
         }
     }
 

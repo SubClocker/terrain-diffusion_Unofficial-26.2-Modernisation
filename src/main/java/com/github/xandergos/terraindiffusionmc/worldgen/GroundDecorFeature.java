@@ -1,11 +1,11 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
-import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.Talus;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDecor;
+import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks.Rock;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.GroundDecorBlock;
@@ -157,7 +157,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
         float upper = Math.max(Math.max(land * 2.2f, 58f * cfg.river), Math.max(shore, cfg.water * 2.2f * land)) / 256f;
         // rockfall: stones and boulders where the talus model lands them (see Talus), in place of most of the
         // biome's own boulders
-        boolean talus = ours && TerrainDiffusionConfig.talus();
+        boolean talus = ours && WorldSlopes.talus();
         if (talus) upper = Math.max(upper, (land * 2.2f + TALUS_MAX) / 256f);
         if (upper <= 0f) return false;
 

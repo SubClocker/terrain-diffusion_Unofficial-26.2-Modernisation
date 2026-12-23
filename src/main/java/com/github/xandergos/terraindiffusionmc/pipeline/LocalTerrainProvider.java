@@ -461,7 +461,14 @@ public final class LocalTerrainProvider {
         if (p == null) return null;
         var h = p.pipeline.hydro();
         if (instancePlanet) cj = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(cj, com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS);
-        return h != null ? h.peekClimate(ci, cj) : null;
+        float[] c = h != null ? h.peekClimate(ci, cj) : null;
+        PlanetMap pm = c != null && instancePlanet ? p.pipeline.planet() : null;
+        if (pm != null) {   // the rivers' cells keep the climate that carves the ground; the world's own is asked for here
+            float[] y = pm.yearShift(cj, ci);
+            c[1] += y[0];
+            c[3] = Math.max(0f, c[3] + y[1]);
+        }
+        return c;
     }
 
     /** Regions of the drainage network asked for by {@link #requestClimate} and not solved yet. */
@@ -639,6 +646,8 @@ public final class LocalTerrainProvider {
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;   // 1 bit
         f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.hills() ? 0 : 1) << 12;   // 1 bit (off: they are on by default)
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus() ? 0 : 1) << 13;   // 1 bit
         return f;
     }
 
@@ -1345,6 +1354,10 @@ public final class LocalTerrainProvider {
 
         // Upsample climate (4, nH, nW) → (4, H, W)
         float[] climate = upsampleClimate(climateNativeFlat, nH, nW, cropI1, cropJ1, H, W, scale, nH * scale, nW * scale);
+        // planet worlds: what shapes the ground reads the climate the relief was made with
+        float[] carving = pipeline.reliefClimate(i1p, j1p, i2p, j2p, elevNativeFlat, climateNativeFlat);
+        float[] climateRelief = carving == climateNativeFlat ? climate
+                : upsampleClimate(carving, nH, nW, cropI1, cropJ1, H, W, scale, nH * scale, nW * scale);
 
         // Landform metrics on a wider native window, cropped to the 2-pixel window above and upsampled alike.
         int bH = (i2n - i1n) + 2 * P, bW = (j2n - j1n) + 2 * P;
@@ -1374,7 +1387,7 @@ public final class LocalTerrainProvider {
             // the model's relief has no striped gullies to swap for the drainage gullies
             if (noGully != null) System.arraycopy(elevOutBig, 0, noGully, 0, noGully.length);
         } else if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
-            ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
+            ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climateRelief, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
                     noGully, glacial == null ? null
                             : upsampleChannels(glacial, 3, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale), !hills);
         }
@@ -1388,13 +1401,16 @@ public final class LocalTerrainProvider {
             long tg = System.nanoTime();
             int gp = GroundDetail.HALO_NATIVE;
             float[][] gw = pipeline.get(i1n - gp, j1n - gp, i2n + gp, j2n + gp, true);
-            GroundDetail.Field field = new GroundDetail.Field(gw[0], gw[1], i1n - gp, j1n - gp,
+            GroundDetail.Field field = new GroundDetail.Field(gw[0], pipeline.reliefClimate(i1n - gp, j1n - gp, i2n + gp, j2n + gp, gw[0], gw[1]), i1n - gp, j1n - gp,
                     (i2n - i1n) + 2 * gp, (j2n - j1n) + 2 * gp);
             GroundDetail.TIMES[4] += System.nanoTime() - tg;
+            float[][] plain = elevNoCliffs;
+            GroundDetail.Hills over = !hills ? null : (dug, level) -> HillRelief.change(pipeline, elevUp, plain, cropI1 - 1, cropJ1 - 1,
+                    H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p,
+                    new HillRelief.Rivers(rivers(), dug, level));
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink(),
-                    hills ? HillRelief.change(pipeline, elevUp, elevNoCliffs, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, i1 - 1, j1 - 1, scale,
-                            cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p) : null);
+                    over);
         }
         // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise
         // be cut and fanned over the sand); biomes still use elevSmooth
@@ -1407,13 +1423,13 @@ public final class LocalTerrainProvider {
                 before = carved;
             }
             desert = DesertDunes.apply(elevOutBig, before, elevSmoothBig, rivers == null ? null : rivers.water(),
-                    climate, terrain, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
+                    climateRelief, terrain, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
         Talus.Tile talus = null;
-        if (scale >= 2 && com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.talus()) {
+        if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
             talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
-                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, z, gh, gw, r0, c0, per, scale, cacheStamp()));
+                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()));
             if (talus.raises()) {
                 float[] near = rivers() == null ? null
                         : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
@@ -1423,7 +1439,7 @@ public final class LocalTerrainProvider {
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
                 ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
-                        elevBig, bH, bW, i1n - P, j1n - P, climate, H, W, i1, j1, scale,
+                        elevBig, bH, bW, i1n - P, j1n - P, climateRelief, H, W, i1, j1, scale,
                         BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;

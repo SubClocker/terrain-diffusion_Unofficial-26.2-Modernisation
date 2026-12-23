@@ -12,7 +12,6 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundManager;
@@ -79,13 +78,13 @@ public final class NatureSounds {
     }
 
     /** A file that plays. */
-    private static final class Playing extends AbstractTickableSoundInstance {
+    private static final class Playing extends PlacedSound {
         private final NatureKind kind;
         private final int variant;
         private int life;
 
         Playing(NatureKind kind, int variant, NatureGroup group) {
-            super(WeatherSounds.NATURE[kind.ordinal()], group.family.weather ? SoundSource.WEATHER : SoundSource.AMBIENT, SoundInstance.createUnseededRandom());
+            super(WeatherSounds.NATURE[kind.ordinal()], group.family.weather ? SoundSource.WEATHER : SoundSource.AMBIENT);
             this.kind = kind;
             this.variant = variant;
             this.looping = false;
@@ -119,7 +118,7 @@ public final class NatureSounds {
         }
 
         @Override
-        public void tick() {
+        protected void move() {
             life++;
         }
 
@@ -166,7 +165,7 @@ public final class NatureSounds {
         EarShelter.tick(level, at.x, at.y, at.z);
         AmbientScanner.tick(level, at.x, at.z);
         thin(level);
-        ear();
+        ear(level);
         if (ticks % CHOOSE_EVERY == 1) {
             settings(mc);
             weather(mc, level, player);
@@ -203,6 +202,7 @@ public final class NatureSounds {
                     Playing q = new Playing(p.kind, p.variant, s.group);
                     q.set(p.x, p.y, p.z, p.gain, p.pitch, around);
                     p.handle = q;
+                    if (!around) SoundPhysicsLink.start(q);
                     sounds.play(q);
                 } else if (p.handle instanceof Playing q) q.set(p.x, p.y, p.z, p.gain, p.pitch, around);
             }
@@ -213,6 +213,7 @@ public final class NatureSounds {
             if (events.size() >= EVENTS) break;
             Playing q = new Playing(p.kind(), p.variant(), p.group());
             q.set(p.x(), p.y(), p.z(), p.gain(), p.pitch(), !placed);
+            if (placed) SoundPhysicsLink.start(q);
             sounds.play(q);
             events.add(q);
         }
@@ -243,15 +244,26 @@ public final class NatureSounds {
 
     private static boolean directed;
 
-    private static void ear() {
+    private static SoundPhysicsLink.Out out = new SoundPhysicsLink.Out();
+
+    private static void ear(ClientLevel level) {
         ClientWeather.windAt(EAR.x, EAR.y, EAR.z, UVI);
         WEATHER.turbulence = UVI[2];
         double l = Math.hypot(UVI[0], UVI[1]);
         EAR.open = EarShelter.open();
         EAR.exposure = EarShelter.exposure();
         EAR.indoor = AmbientMix.indoor(EAR.open, EarShelter.connected());
-        EAR.indoors = directed && EarShelter.opening(AT);
-        if (EAR.indoors) {
+        EAR.physics = placed ? SoundPhysicsLink.reach() : 0;
+        EAR.fromFar = 8;
+        EAR.indoors = directed && EAR.physics < SoundPhysicsLink.OUT && EarShelter.opening(AT);
+        if (EAR.physics >= SoundPhysicsLink.OUT) {   // out under the sky: what comes in through walls and doors is that mod's business
+            EAR.indoor = 1f;
+            EAR.fromFar = SoundPhysicsLink.OUT;
+            var p = out.at(level, EAR.x, EAR.y, EAR.z, directed && l > 1e-3 ? -UVI[0] / l : 0, 0.12, directed && l > 1e-3 ? -UVI[1] / l : 0);
+            EAR.fromX = p.x - EAR.x;
+            EAR.fromY = p.y - EAR.y;
+            EAR.fromZ = p.z - EAR.z;
+        } else if (EAR.indoors) {
             EAR.fromX = AT[0];
             EAR.fromY = AT[1];
             EAR.fromZ = AT[2];
@@ -329,7 +341,7 @@ public final class NatureSounds {
 
     /** What stands between the ear and a few of the places, those first that were looked at longest ago. */
     private static void hidden(ClientLevel level) {
-        float indoor = EAR.indoor;
+        float indoor = AmbientMix.indoor(EAR.open, EarShelter.connected());
         for (int n = 0; n < HIDDEN_A_TICK; n++) {
             NatureScene.Voice v = null;
             for (NatureScene.Voice o : SCENE.heard) if (ticks - o.throughAt >= HIDDEN_EVERY && (v == null || o.throughAt < v.throughAt)) v = o;
@@ -360,8 +372,8 @@ public final class NatureSounds {
             NatureSpot k = v.spot;
             StringBuilder files = new StringBuilder();
             for (NatureVoices.Piece p : v.source.pieces) files.append(files.isEmpty() ? "" : "+").append(p.kind.file(p.variant));
-            out.add(String.format(Locale.ROOT, "%-8s %-22s d=%4.1f wind=%4.1f level=%4.1f dB(A) gain=%.3f pitch=%.2f through=%.2f%s", k.group, files,
-                    k.group == NatureGroup.EAR || k.group == NatureGroup.AIR ? 0 : k.distance(EAR.x, EAR.y, EAR.z), v.wind, v.level, v.source.gain, v.source.pitch, v.through,
+            out.add(String.format(Locale.ROOT, "%-8s %-22s d=%4.1f wind=%4.1f level=%4.1f dB(A) gain=%.3f pitch=%.2f through=%.2f%s%s", k.group, files,
+                    k.group == NatureGroup.EAR || k.group == NatureGroup.AIR ? 0 : k.distance(EAR.x, EAR.y, EAR.z), v.wind, v.level, v.source.gain, v.source.pitch, v.through, EAR.physics > 0 && k.group != NatureGroup.EAR ? " (left to Sound Physics)" : "",
                     k.group.family == Family.WATER ? String.format(Locale.ROOT, k.group == NatureGroup.FALL ? " drop=%.1f flow=%.2f" : k.group == NatureGroup.RIVER ? " v=%.2f h=%.1f" : " v=%.2f", k.a, k.b) : ""));
         }
         for (Playing q : events) out.add("event    " + q.kind.file(q.variant));

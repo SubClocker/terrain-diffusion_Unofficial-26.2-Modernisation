@@ -101,6 +101,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
                 ClientWeather.tick(clock, sunSin);
             }
             // the wind heard where the player stands; leaves, grass, sand, rivers, falls and surf from their places (#72)
+            com.github.xandergos.terraindiffusionmc.client.ambient.SoundPhysicsLink.tick(client);
             com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.tick(client);
             if (!client.isPaused()) WindHazardClient.tick(client);   // wind hazards (#74): movement flag, eyes
             // rain, snow and falling leaves in the wind (#67)
