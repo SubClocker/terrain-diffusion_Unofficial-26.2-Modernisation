@@ -1,10 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
-import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -16,18 +14,29 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 final class StreetLight {
     private static final int FULL = 15, HIGH = 6;
+    /** How far the light of one lamp reaches, and the side of the box it fills. */
+    private static final int R = FULL - 1, D = 2 * R + 1;
 
     private final PlanFurniture f;
     private final StreetLife s;
     private final Layout l;
     private final Terrain t;
-    private final Long2ByteOpenHashMap light = new Long2ByteOpenHashMap();
+    /** The light on every column, at the feet or at the head, whichever has more. */
+    private final byte[] light;
+    /** Of the seven blocks above every column: 0 not looked at yet, 1 light passes, 2 it does not. */
+    private final byte[] shut;
+    /** The light of the lamp looked at, in a box round it, and the {@link #lit} places of the box it has reached. */
+    private final byte[] box = new byte[D * D * D];
+    private final int[] queue = new int[D * D * D];
+    private int bx, by, bz, lit;
 
     StreetLight(PlanFurniture f, StreetLife s) {
         this.f = f;
         this.s = s;
         this.l = f.l;
         this.t = f.t;
+        light = new byte[t.w * t.h];
+        shut = new byte[t.w * t.h * (HIGH + 1)];
     }
 
     /** A place for a lamp: where its light comes from, and what hangs it there. */
@@ -40,17 +49,17 @@ final class StreetLight {
     /** Hangs what is missing and returns how many columns stay dark. */
     int run() {
         if (f.wealth <= 0.35) f.p.notes.add("back lanes without lamps");
-        for (int[] o : s.lamps()) spread(light, o[0], o[1], o[2]);
+        for (int[] o : s.lamps()) add(o[0], o[1], o[2]);
         boolean[] near = near();
         List<int[]> dark = new ArrayList<>();
         for (int i = 0; i < near.length; i++) {
             if (!near[i] || !Layout.walk(l.kind[i]) || l.kind[i] == Layout.JETTY || quiet(i)) continue;
             int x = t.x0 + i % t.w, z = t.z0 + i / t.w;
-            if (light(light, x, z) == 0) dark.add(new int[]{x, z});
+            if (light[i] == 0) dark.add(new int[]{x, z});
         }
         int left = 0;
         for (int[] c : dark) {
-            if (light(light, c[0], c[1]) > 0) continue;
+            if (light[t.i(c[0], c[1])] > 0) continue;
             Spot best = best(c, dark, 6);
             if (best == null) best = best(c, dark, 11);
             if (best == null || !best.hang.getAsBoolean()) {
@@ -58,7 +67,8 @@ final class StreetLight {
                 left++;
                 continue;
             }
-            spread(light, best.x, best.y, best.z);
+            forget(best.x, best.z);
+            add(best.x, best.y, best.z);
         }
         return left;
     }
@@ -67,13 +77,18 @@ final class StreetLight {
     private Spot best(int[] c, List<int[]> dark, int reach) {
         Spot best = null;
         double most = 0;
+        List<int[]> open = new ArrayList<>();
+        for (int[] d : dark) if (Math.abs(d[0] - c[0]) < reach + FULL && Math.abs(d[1] - c[1]) < reach + FULL && light[t.i(d[0], d[1])] == 0) open.add(d);
         for (Spot p : spots(c[0], c[1], reach)) {
-            Long2ByteOpenHashMap more = new Long2ByteOpenHashMap();
-            spread(more, p.x, p.y, p.z);
-            if (light(more, c[0], c[1]) == 0) continue;
-            int lit = 0;
-            for (int[] d : dark) if (Math.abs(d[0] - p.x) < FULL && Math.abs(d[1] - p.z) < FULL && light(light, d[0], d[1]) == 0 && light(more, d[0], d[1]) > 0) lit++;
-            double v = lit * p.cost;
+            // at best it lights all that lies near enough
+            int near = 0;
+            for (int[] d : open) if (Math.abs(d[0] - p.x) + Math.abs(d[1] - p.z) < FULL) near++;
+            if (near * p.cost <= most) continue;
+            spread(p.x, p.y, p.z);
+            if (glow(c[0], c[1]) == 0) continue;
+            int n = 0;
+            for (int[] d : open) if (glow(d[0], d[1]) > 0) n++;
+            double v = n * p.cost;
             if (v <= most) continue;
             most = v;
             best = p;
@@ -106,33 +121,69 @@ final class StreetLight {
         return false;
     }
 
-    private int light(Long2ByteOpenHashMap in, int x, int z) {
-        int y = l.y(x, z);
-        return Math.max(in.get(BlockPos.asLong(x, y, z)), in.get(BlockPos.asLong(x, y + 1, z)));
+    /** The light of the lamp looked at on a column. */
+    private int glow(int x, int z) {
+        int a = x - bx, c = z - bz, b = l.y(x, z) - by;
+        if (a < 0 || c < 0 || a >= D || c >= D) return 0;
+        return Math.max(b < 0 || b >= D ? 0 : box[(b * D + c) * D + a], b < -1 || b >= D - 1 ? 0 : box[((b + 1) * D + c) * D + a]);
     }
 
-    /** Lets the light of a lamp into a map. */
-    private void spread(Long2ByteOpenHashMap in, int x0, int y0, int z0) {
-        long at = BlockPos.asLong(x0, y0, z0);
-        if (in.get(at) >= FULL) return;
-        in.put(at, (byte) FULL);
-        ArrayDeque<Long> q = new ArrayDeque<>();
-        q.add(at);
-        while (!q.isEmpty()) {
-            long c = q.poll();
-            int k = in.get(c) - 1;
-            if (k < 1) continue;
-            for (Direction d : Direction.values()) {
-                int x = BlockPos.getX(c) + d.getStepX(), y = BlockPos.getY(c) + d.getStepY(), z = BlockPos.getZ(c) + d.getStepZ();
-                long n = BlockPos.asLong(x, y, z);
-                if (in.get(n) >= k || !t.in(x, z) || shut(x, y, z)) continue;
-                in.put(n, (byte) k);
-                q.add(n);
-            }
+    /** Lets a lamp that hangs shine on the streets. */
+    private void add(int x0, int y0, int z0) {
+        spread(x0, y0, z0);
+        for (int n = 0; n < lit; n++) {
+            int at = queue[n], x = bx + at % D, z = bz + at / D % D, y = by + at / (D * D);
+            if (!t.in(x, z)) continue;
+            int up = y - l.y(x, z), i = t.i(x, z);
+            if ((up == 0 || up == 1) && light[i] < box[at]) light[i] = box[at];
         }
     }
 
+    /** Fills the box with the light of one lamp. */
+    private void spread(int x0, int y0, int z0) {
+        for (int n = 0; n < lit; n++) box[queue[n]] = 0;
+        bx = x0 - R;
+        by = y0 - R;
+        bz = z0 - R;
+        queue[0] = (R * D + R) * D + R;
+        box[queue[0]] = (byte) FULL;
+        lit = 1;
+        for (int n = 0; n < lit; n++) {
+            int c = queue[n], k = box[c] - 1;
+            if (k < 1) break;   // the farthest come last
+            int x = bx + c % D, z = bz + c / D % D, y = by + c / (D * D);
+            reach(c + 1, x + 1, y, z, k);
+            reach(c - 1, x - 1, y, z, k);
+            reach(c + D, x, y, z + 1, k);
+            reach(c - D, x, y, z - 1, k);
+            reach(c + D * D, x, y + 1, z, k);
+            reach(c - D * D, x, y - 1, z, k);
+        }
+    }
+
+    private void reach(int to, int x, int y, int z, int k) {
+        if (box[to] >= k || !t.in(x, z) || shut(x, y, z)) return;
+        box[to] = (byte) k;
+        queue[lit++] = to;
+    }
+
     private boolean shut(int x, int y, int z) {
+        int i = t.i(x, z), up = y - l.y(x, z);
+        if (up < 0 || up > HIGH) return blocks(x, y, z);
+        int at = i * (HIGH + 1) + up;
+        if (shut[at] == 0) shut[at] = (byte) (blocks(x, y, z) ? 2 : 1);
+        return shut[at] == 2;
+    }
+
+    /** A lamp has been set: the blocks round it are looked at anew. */
+    private void forget(int x0, int z0) {
+        for (int z = Math.max(t.z0, z0 - 4); z < Math.min(t.z0 + t.h, z0 + 5); z++) {
+            int a = Math.max(t.x0, x0 - 4), b = Math.min(t.x0 + t.w, x0 + 5);
+            if (a < b) Arrays.fill(shut, t.i(a, z) * (HIGH + 1), (t.i(b - 1, z) + 1) * (HIGH + 1), (byte) 0);
+        }
+    }
+
+    private boolean blocks(int x, int y, int z) {
         BlockState b = l.o.get(x, y, z);
         if (b != null) return b.getLightDampening() >= FULL;
         int g = l.y(x, z);
