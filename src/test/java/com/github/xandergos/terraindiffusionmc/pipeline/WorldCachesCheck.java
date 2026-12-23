@@ -27,7 +27,8 @@ import java.util.stream.Stream;
  */
 public final class WorldCachesCheck {
     private static final String ROOT = "com.github.xandergos.terraindiffusionmc.";
-    private static final String[] PACKAGES = {"pipeline", "hydro", "lem", "infinitetensor", "worldgen", "world", "village"};
+    private static final String[] PACKAGES = {"pipeline", "hydro", "lem", "infinitetensor", "worldgen", "world", "village", "explorer", "weather",
+            "farming", "trees", "indoor", "body"};
 
     /** Field, reason. */
     private static final Map<String, String> EXCEPTIONS = new HashMap<>();
@@ -54,7 +55,14 @@ public final class WorldCachesCheck {
                 "pipeline.LocalTerrainProvider.WISH", "pipeline.LocalTerrainProvider.RUNNING", "worldgen.CoastDecorator.OWN",
                 "worldgen.disturbance.DisturbanceHooks.LOG", "worldgen.disturbance.DisturbanceHooks.EXEMPT",
                 "worldgen.flora.FloraFeature.GROWING", "world.RiverIce.FLOW", "world.RiverWater.FLOW", "world.RiverWater.LIP",
-                "village.KeptTrees.PLAN", "village.KeptTrees.OTHERS");
+                "village.KeptTrees.PLAN", "village.KeptTrees.OTHERS", "explorer.ExplorerWeather$Today.SCRATCH",
+                "trees.LivingTreePlacer.SCRATCH", "trees.TreeFelling.QUIET", "trees.TreeFelling.CUT", "trees.TreeSeeds.TREE",
+                "weather.ClientWeather.DEW_OUT", "weather.ClientWeather.POINT", "weather.ClientWeather.DIAG", "weather.ClientWeather.UVI",
+                "weather.LegacyRegionalView.DRIVER_SCRATCH", "weather.WeatherNet.SCRATCH", "weather.WindHazards.SCRATCH",
+                "weather.WorldHooks.jobAir", "weather.core.AirModel.SCRATCH", "weather.core.LocalWindKernel.SCRATCH",
+                "weather.sun.LocalSun.CONTEXT");
+        not("the last answer for one block in one tick, and compares both",
+                "farming.FarmGrowth.last", "weather.sun.LocalSun.TICK_CACHE");
         not("noise of a seed (and of the metres per block) alone, and compares them",
                 "pipeline.DesertDunes.noises", "pipeline.GaussianNoisePatch.TILES", "worldgen.GroundDecorFeature.patches",
                 "worldgen.periglacial.PatternedGround.shared", "worldgen.wetland.PeatBog.sampler");
@@ -73,10 +81,20 @@ public final class WorldCachesCheck {
                 "worldgen.flora.FloraFeature.BY_FORM", "worldgen.flora.FloraGate.IDS", "worldgen.flora.FloraZones.instance",
                 "worldgen.flora.GroundCover.instance", "village.building.BuildingCatalogue.DESIGNS",
                 "village.building.Kit.CACHE", "world.PlanetWrap.PRELOAD", "world.PlanetWrap.CROSSING",
-                "village.Paving.LAID", "village.building.Stonework.TABLES", "world.WorldOptions.ALL");
+                "village.Paving.LAID", "village.building.Stonework.TABLES", "world.WorldOptions.ALL",
+                "body.ClothingTable.tables", "explorer.ExplorerLayers.BY_ID", "farming.FarmClimate.BY_PATH", "farming.FarmClimate.crops",
+                "farming.FarmModel.BIOME_BASE", "indoor.InsulationTable.props", "indoor.InsulationTable.classOf",
+                "indoor.InsulationTable.sources", "indoor.InsulationTable.closesCache", "trees.FallingTree.TYPE",
+                "trees.LivingTreePlacer.LEAVES", "trees.TreeSeeds.ITEMS", "trees.TreeSeeds.STAND_IN", "trees.block.LivingBlocks.crown",
+                "trees.block.LivingBlocks.seedling", "trees.block.LivingWood.ALL", "trees.block.LivingWood.BY_ID",
+                "trees.block.PalmTrunkBlock.SHAPES", "trees.block.WoodShapes.BRANCH", "trees.block.WoodShapes.TRUNK",
+                "trees.core.BranchMesh.COS", "trees.core.BranchMesh.SIN", "trees.core.TreeForm.forms", "trees.core.TreeForm.byIndex",
+                "trees.core.Wood.DISC", "weather.core.WeatherPerf.NAMES",
+                "weather.snow.SnowRules.HIDES");
         not("stands for: there is nothing here; empty, and stays so",
-                "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE", "village.Overlay$Baked.NONE",
-                "village.RoadTile.EMPTY", "village.Trades$Marks.NONE");
+                "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE",
+                "village.Overlay$Baked.NONE", "village.RoadTile.EMPTY", "village.Trades$Marks.NONE", "body.HeatSources$Result.NONE",
+                "explorer.ExplorerSettlements$Eyes.ALL");
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
@@ -104,9 +122,65 @@ public final class WorldCachesCheck {
         not("about players and creatures, put away as they leave or as the server stops",
                 "world.PlanetWrap.LAST_WRAP", "world.RiverFlowSync.SENT", "world.RiverFlowSync.LAST",
                 "world.RiverFlowSync.REMOTE", "village.Travellers.TRIPS", "village.Travellers.TO_REMOVE",
-                "village.Travellers.OWN");
+                "village.Travellers.OWN", "village.Travellers.LEFT", "body.BodyService.RUNTIME");
         not("only which pipeline the blocks beside it are of; they are emptied",
                 "pipeline.PolynyaField.owner", "pipeline.SeaIceField.owner");
+        not("emptied when the server stops, and only its thread puts anything in",
+                "farming.FarmClimate.CLIMATE", "farming.FarmClimate.SOIL", "farming.FarmClimate.SHELTER",
+                "farming.FarmClimate.TD_BIOMES", "farming.FarmClimate.NOT_TD", "farming.FarmInfoService.LAST",
+                "indoor.IndoorClimate.BY_CELL", "indoor.IndoorClimate.ROOMS", "indoor.IndoorClimate.OUTDOOR",
+                "indoor.IndoorClimate.GHOSTS", "indoor.IndoorClimate.PLAYERS", "indoor.IndoorClimate.lastOutdoors",
+                "indoor.IndoorClimate.MELT_QUEUED", "trees.LivingTrees.WATCH", "trees.LivingTrees.clock", "trees.TreeLife.ready",
+                "trees.TreeLife.around", "trees.TreeLife.spreading", "weather.AirCache.NEARS", "weather.AirCache.FULL",
+                "weather.AirCache.LITE", "weather.AirCache.SECTION", "weather.LightningService.LAST_SENT",
+                "weather.LightningService.STRUCK", "weather.LightningService.BOLTS", "weather.LightningService.BUSY",
+                "weather.WeatherGridService.RADIUS", "weather.WeatherGridService.BUSY", "weather.WeatherGridService.FRESH",
+                "weather.WeatherGridService.SENT", "weather.WeatherGridService.SENT_FAR", "weather.WeatherGridService.PAGES",
+                "weather.WeatherNet.HAD_CELLS", "weather.WindHazards.zones", "weather.WindHazards.TESTS",
+                "weather.WorldHooks.QUEUE", "weather.WorldHooks.QUEUED", "weather.snow.SnowBlocks.CHUNKS",
+                "weather.snow.SnowBlocks.ROUND");
+        not("of the weather that runs: made when a world is opened, ended when it is closed",
+                "weather.WeatherService.model", "weather.WeatherService.sim", "weather.WeatherService.serverThread",
+                "weather.WeatherService.override", "weather.WeatherService.weatherClock", "weather.WeatherService.SERVER",
+                "weather.ColumnEngine.view", "weather.ColumnEngine.grid", "weather.ColumnEngine.executor",
+                "weather.MicroEngine.INSTANCE", "weather.WeatherRuntime.regional", "weather.WeatherRuntime.micro",
+                "weather.WeatherRuntime.climate", "weather.WeatherRuntime.driver", "weather.WeatherRuntime.time",
+                "weather.WeatherRuntime.regionalEngine", "weather.WeatherRuntime.microEngine", "weather.WeatherGridService.STEP",
+                "weather.planet.GcmService.INSTANCE", "weather.snow.Snowpack.now", "weather.snow.Snowpack.level",
+                "weather.snow.Snowpack.data", "weather.snow.Snowpack.worker", "weather.sun.SunWorld.server",
+                "weather.GlobalWeatherField$Holder.field");
+        not("compares the pipeline it was read from",
+                "weather.LandWind.last");
+        not("the explorer's: its key names the world with its settings, or the world's number",
+                "explorer.ExplorerFeatures.cached", "explorer.ExplorerFrontierStats.CACHE", "explorer.ExplorerPlanet.cached",
+                "explorer.ExplorerRaster$PlanetGrid.cached", "explorer.ExplorerRender.planetWeather",
+                "explorer.ExplorerRivers.atlas", "explorer.ExplorerRivers.SEARCHES", "explorer.ExplorerRivers.guess",
+                "explorer.ExplorerRivers.largest", "explorer.ExplorerRivers.view", "explorer.ExplorerServer.detailCache",
+                "explorer.ExplorerSettlements.AREAS", "explorer.ExplorerSettlements.LONE", "explorer.ExplorerSettlements.WISHES",
+                "explorer.ExplorerSettlements.spot", "explorer.ExplorerTiles.CACHE", "explorer.ExplorerTiles.PENDING",
+                "explorer.ExplorerTiles.settingsKey", "explorer.ExplorerVegetation$Planet.cached");
+        not("the explorer's lists out of the world's folder: compares the folder, and is let go when the server stops",
+                "explorer.ExplorerNames.loadedFrom", "explorer.ExplorerNames.NAMES", "explorer.ExplorerWaypoints.loadedFrom",
+                "explorer.ExplorerWaypoints.LIST", "explorer.ExplorerFiles.DAMAGED", "explorer.ExplorerTileStore.openDir");
+        not("the explorer's server and its work, stopped with the game's server",
+                "explorer.ExplorerExport.JOBS", "explorer.ExplorerRivers.TASKS", "explorer.ExplorerRivers.worker",
+                "explorer.ExplorerServer.SERVER", "explorer.ExplorerServer.GAME_SERVER", "explorer.ExplorerServer.KEYS",
+                "explorer.ExplorerServer.HEAVY_POOL", "explorer.ExplorerSettlements.surveyor", "explorer.ExplorerWants.CURRENT",
+                "explorer.ExplorerWants.OPEN", "explorer.ExplorerWants.EARLY");
+        not("by the number of a creature, and written anew by the message that comes before it",
+                "trees.FallingTree.RECEIVED");
+        not("winds of a seed alone, and compares it",
+                "explorer.ExplorerTiles.windBase", "explorer.ExplorerWeather.model");
+        not("for the client, which lets go of it when it leaves a world",
+                "weather.ClientWeather.latest2", "weather.ClientWeather.clientThread");
+        not("chosen on the screen that makes a world, and taken from there by the world that opens next",
+                "world.AzonalBiomeToggles.PENDING", "world.ContinentSize.PENDING", "world.WorldBiomes.PENDING",
+                "world.WorldCalendar.PENDING_START_MONTH", "world.WorldDeadwood.PENDING", "world.WorldFarming.PENDING",
+                "world.WorldFlora.PENDING", "world.WorldPlanet.PENDING", "world.WorldRivers.PENDING",
+                "world.WorldScaleSelectionState.PENDING_SCALE", "world.WorldStructures.PENDING");
+        not("another part of the program that is asked, set once",
+                "explorer.ExplorerSettlements.worldKey", "explorer.ExplorerSettlements.coarse",
+                "explorer.MapFrontiersBridge.serverApi", "weather.WeatherRuntime.client", "weather.WindHazards.CLIENT_WIND");
         not("for tests, tools and measuring only",
                 "pipeline.GroundDetail.lastDebug", "pipeline.LocalTerrainProvider.floatSink", "pipeline.OnnxModel.stand",
                 "pipeline.SeaIceField.testSource", "hydro.DeltaRCM.debugH", "worldgen.flora.FloraFeature.FORMT",
@@ -114,7 +188,7 @@ public final class WorldCachesCheck {
                 "village.Travellers.anchor", "pipeline.OnnxModel.SPEED", "village.Country.source", "village.Terrain.source",
                 "village.HarbourLight.source", "village.HarbourSites.ground", "village.SiteSearch.ground", "village.SiteSurvey.source",
                 "village.Place.source", "village.PlanStreets.force", "village.SettlementPlanner.size", "village.SettlementPlanner.beyond",
-                "village.Trades.rock");
+                "village.Trades.rock", "explorer.MapFrontiersBridge.testStore");
         not("this list itself",
                 "pipeline.WorldCaches.MAPS", "pipeline.WorldCaches.OTHERS");
     }
@@ -171,7 +245,7 @@ public final class WorldCachesCheck {
      * The game's lists of blocks, a folder for the mod's settings, and the few numbers of the terrain models that classes ask
      * for as they load (the shape of the real file; no model is there, and none is run).
      */
-    private static void game() throws Exception {
+    public static void game() throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         Path dir = Files.createTempDirectory("worldcaches");
@@ -222,7 +296,8 @@ public final class WorldCachesCheck {
 
     private static boolean container(Class<?> t) {
         return Map.class.isAssignableFrom(t) || Collection.class.isAssignableFrom(t) || ThreadLocal.class.isAssignableFrom(t)
-                || java.lang.ref.Reference.class.isAssignableFrom(t);
+                || java.lang.ref.Reference.class.isAssignableFrom(t) || t == java.util.concurrent.atomic.AtomicReference.class
+                || com.google.common.cache.Cache.class.isAssignableFrom(t);
     }
 
     /** What cannot be added to (Map.of and the like), and arrays that are full from the start: tables, not caches. */
