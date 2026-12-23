@@ -232,6 +232,16 @@ def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
 }
 check.dependsOn reliefClimateCheck
 
+// Whoever runs with the wind still feels its gusts, and the shown felt temperature does not jump (under a second; see the class).
+def feltWindCheck = tasks.register('feltWindCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the wind on a moving body leaves out the gusts, or the shown felt temperature jumps.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.body.core.FeltWindCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn feltWindCheck
+
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
     group = 'verification'
