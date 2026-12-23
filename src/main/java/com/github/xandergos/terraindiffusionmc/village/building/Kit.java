@@ -334,7 +334,7 @@ final class Kit {
         for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
             BlockState b = buf[i];
             if (b == null || b.isSolidRender()) continue;
-            if (b.getBlock() instanceof LanternBlock) hold(i, row); else if (b.getBlock() instanceof BellBlock) ring(i, row); else if (falls(b, i, row)) buf[i] = AIR;
+            if (b.getBlock() instanceof LanternBlock) hold(i, row); else if (b.getBlock() instanceof BellBlock) ring(i, row); else if (falls(b, i, row) || i / row > LOW && isShutter(b) && lone(b, i)) buf[i] = AIR;
         }
         for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
             BlockState b = buf[i];
@@ -420,6 +420,14 @@ final class Kit {
         };
         else return false;
         return loose(on, b, i, row);
+    }
+
+    /** Whether an open leaf hangs on a wall that has no window beside it any more: a room wall, a post or a chimney took its place. */
+    private boolean lone(BlockState b, int i) {
+        if (!b.getValue(BlockStateProperties.OPEN)) return false;
+        Direction o = b.getValue(BlockStateProperties.HORIZONTAL_FACING), a = o.getClockWise();
+        int x = i % bw - o.getStepX(), z = i / bw % bd - o.getStepZ(), y = i / (bw * bd) - LOW;
+        return raw(x, y, z).isSolidRender() && raw(x + a.getStepX(), y, z + a.getStepZ()).isSolidRender() && raw(x - a.getStepX(), y, z - a.getStepZ()).isSolidRender();
     }
 
     /** Whether the block on that side does not hold it. */
