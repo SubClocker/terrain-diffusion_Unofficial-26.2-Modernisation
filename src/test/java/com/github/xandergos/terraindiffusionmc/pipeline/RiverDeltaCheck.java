@@ -21,8 +21,8 @@ import java.util.Map;
  * at the mouth of a river of over 100 m³/s, once as its coast is, once ruled by the river, once by the waves and once by the tide, the first two on flat land too:
  * <ul>
  *   <li>all mouths together carry what the river brings;</li>
- *   <li>the ground and the arms are the same to the last bit whichever window is asked for, in whatever order, and also when
- *       the delta was grown ahead of time;</li>
+ *   <li>the arms are the same to the last bit and the ground to a millimetre whichever window is asked for, in whatever order,
+ *       and also when the delta was grown ahead of time;</li>
  *   <li>the new land is low, and beaches lie where the waves rule and not where the river does;</li>
  *   <li>in the finished tiles at scale 8 and 4 every river column holds water, a block border between two tiles has the same
  *       water on both sides, and at sea level the water right beside the bank is one block deep;</li>
@@ -32,6 +32,8 @@ import java.util.Map;
  */
 public final class RiverDeltaCheck {
     private static final int CI = 127, CJ = 39;
+    /** The ground of two windows is the same up to this (m): the last bits of the reckoning differ. */
+    private static final float SAME_M = 0.001f;
     private static int bad;
     private static List<String> only = List.of();
 
@@ -116,27 +118,31 @@ public final class RiverDeltaCheck {
         int a0 = Math.floorDiv(i0, HydroNetwork.CELL), a1 = Math.floorDiv(i0 + w, HydroNetwork.CELL), b0 = Math.floorDiv(j0, HydroNetwork.CELL), b1 = Math.floorDiv(j0 + w, HydroNetwork.CELL);
         List<Long> cells = new ArrayList<>();
         for (int a = a0; a <= a1; a++) for (int b = b0; b <= b1; b++) cells.add(hash(p.rivers().cell(a, b)));
-        float[] land = all.biomes(w, w, i0, j0, p.getElevationBeforeDeltas(i0, j0, i0 + w, j0 + w));
+        float[] plain = p.getElevationBeforeDeltas(i0, j0, i0 + w, j0 + w);
+        float[] land = all.biomes(w, w, i0, j0, plain);
         RiverDeltas again = forced(p, sand, waves, tide);
         // (this time on the way there, as for a player who flies towards it)
         int early = 0;
         while (again.ahead(i0 + w / 2, j0 - 2 * HydroNetwork.CELL, i0 + w / 2 + 32, j0 - 2 * HydroNetwork.CELL + 32)) early++;
         say(early > 0, "%s: %d delta(s) grown ahead from 2 cells beside it", name, early);
-        int k = cells.size(), other = 0, off = 0;
+        int k = cells.size(), other = 0, off = 0, before = 0;
         float most = 0f;
         for (int a = a1; a >= a0; a--) for (int b = b1; b >= b0; b--) if (cells.get(--k) != hash(p.rivers().cell(a, b))) other++;
         for (int i = w; i > 0; i -= 97)
             for (int j = w; j > 0; j -= 131) {
                 int y0 = Math.max(0, i - 97), x0 = Math.max(0, j - 131);
-                float[] part = p.getFineElevation(i0 + y0, j0 + x0, i0 + i, j0 + j);
+                float[] part = p.getFineElevation(i0 + y0, j0 + x0, i0 + i, j0 + j), was = p.getElevationBeforeDeltas(i0 + y0, j0 + x0, i0 + i, j0 + j);
                 for (int y = y0; y < i; y++) for (int x = x0; x < j; x++) {
-                    float v = part[(y - y0) * (j - x0) + x - x0];
+                    int u = (y - y0) * (j - x0) + x - x0;
+                    float v = part[u];
+                    if (Float.floatToIntBits(was[u]) != Float.floatToIntBits(plain[y * w + x])) before++;
                     if (Float.floatToIntBits(v) == Float.floatToIntBits(whole[y * w + x])) continue;
                     off++;
                     most = Math.max(most, Math.abs(v - whole[y * w + x]));
                 }
             }
-        say(off == 0 && other == 0, "%s: grown again and asked in pieces from the other end, %d of %d pixels (by %.6f m at most) and the rivers of %d of %d cells differ", name, off, w * w, most, other, cells.size());
+        // (the last bits of the ground may differ by the window's corner, deltas or not; what is drawn may not, see windows())
+        say(most <= SAME_M && other == 0, "%s: grown again and asked in pieces from the other end, %d of %d pixels (by %.6f m at most, %d of them without deltas too) and the rivers of %d of %d cells differ", name, off, w * w, most, before, other, cells.size());
 
         int n = 0, high = 0, beach = 0, water = 0;
         float top = 0f;
