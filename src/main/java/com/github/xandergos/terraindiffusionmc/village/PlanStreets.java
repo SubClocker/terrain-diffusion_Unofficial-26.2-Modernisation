@@ -923,6 +923,7 @@ abstract class PlanStreets extends PlanMarket {
         if (link == null && !through(r) && rank > 0) return null;
         r.grade(t, ay, by);
         int own = ways.size() + 1;
+        Bridges.boards(l, r, r.p.half >= 3.2 ? 3 : r.p.half >= 2 ? 2 : 1, cls <= RoadNetwork.TRUNK || wealth > 0.5, pal, s.seed());
         for (Route.Span sp : r.spans) {
             Bridges.Job job = new Bridges.Job(pal, r.p.half >= 3.2 ? 7 : r.p.half >= 2 ? 5 : 3, cls == RoadNetwork.PATH && r.p.half < 2, cls <= RoadNetwork.TRUNK, wealth,
                     SettlementIndex.mix(s.seed(), sp.cross(), sp.from()));
