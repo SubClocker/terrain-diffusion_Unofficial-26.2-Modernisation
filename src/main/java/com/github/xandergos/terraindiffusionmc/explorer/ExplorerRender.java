@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.explorer;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.weather.GlobalWeatherField;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 
@@ -230,8 +231,9 @@ final class ExplorerRender {
         String key = ExplorerTiles.worldKey() + ":" + f.clock() + ":" + f.source();
         Object[] c = planetWeather;
         if (c != null && key.equals(c[0])) return (ExplorerRaster.WeatherGrid) c[1];
+        int opened = WorldCaches.number();
         ExplorerRaster.WeatherGrid g = ExplorerRaster.WeatherGrid.planet(f, 720, 360, cancelled);
-        planetWeather = new Object[]{key, g};
+        if (opened == WorldCaches.number()) planetWeather = new Object[]{key, g};
         return g;
     }
 

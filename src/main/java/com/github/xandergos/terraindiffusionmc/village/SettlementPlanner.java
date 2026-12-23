@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
@@ -37,7 +38,7 @@ import org.slf4j.LoggerFactory;
  * <p>Plans are made on the threads that generate chunks, never on the server's own ({@link #peek} is for everybody else).
  */
 public final class SettlementPlanner {
-    private static final ConcurrentHashMap<Long, CompletableFuture<SettlementPlan>> CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, CompletableFuture<SettlementPlan>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int MAX_CACHE = 24;
     /** The entry of its history a settlement has reached; null, or 0 for one of them: the first with as many buildings as it was founded for. */
     static volatile ToIntFunction<SettlementIndex.Settlement> size;

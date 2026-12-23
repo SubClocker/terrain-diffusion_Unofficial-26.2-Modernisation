@@ -416,10 +416,13 @@ buildings.
 
 **Travellers.** Near players (40-96 blocks away, on a road already generated) a few travellers set out: villagers on
 foot, some riding a saddled horse, and the odd wandering trader, at most 3 within 160 blocks of a player and 24 in all.
-They follow the routed road towards one of its two settlements; on arrival villagers stay as residents (a rider gets
-off; the horse stays if the village has few horses) and traders go about their trade. One that makes no progress is
-pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every player are
-removed, and travellers saved with a world are removed when they load (their trip is not saved), so they never pile up.
+They follow the routed road towards one of its two settlements. A villager who arrives stays as a resident while the
+place has more beds than villagers (a rider gets off; the horse stays if the village has few horses); otherwise he rests
+at the inn or on the square and goes on along another road. Some of those who set out are villagers who came as
+travellers before, never one with a name or one you have traded with. Traders go about their trade. One that makes no
+progress is pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every
+player are removed, those who only pass through as soon as nobody sees them, and travellers saved with a world when they
+load (their trip is not saved), so they never pile up.
 
 ## Configuration and commands
 

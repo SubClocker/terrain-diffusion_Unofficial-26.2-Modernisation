@@ -80,6 +80,7 @@ Many things that usually take a separate mod each come with this fork:
 | Map weather overlay | Temperature, rain/snow, cloud cover and wind layers on the JourneyMap map |
 | Denser, natural forests | Tree density recalibrated per biome (closed forests have 80-93 % canopy) |
 | Short grass and shaggy leaves | Blades on every grass, moss, podzol and mycelium block and tufts on every leaf block, drawn from your resource pack's own textures; nothing is placed, so there is nothing to touch or break |
+| Smooth terrain | Natural ground as one rounded surface that you, animals and items walk and rest on, with plants standing on it; built blocks stay cubes, no block is changed |
 
 **Contents:** [Requirements](#requirements) ·
 [Showcase](#showcase) · [Which build?](#which-build-should-i-use) · [Installation](#installation) · [Features](#features) ·
@@ -303,8 +304,12 @@ Instead of vanilla's single world-wide weather, weather in a Terrain Diffusion o
 - Warm and cold spells, cooling by rain and the day-night swing change the temperature on top of the season.
 - In the mod's biomes **snow falls at about 1 °C and below** (the same temperature the weather display shows), so
   winter brings snow where it is cold; **lakes and rivers freeze only on cold days** (a day's mean of −2 °C or below, or
-  a hard frost of −5 °C). Snow layers **melt again** above about 3 °C, lake ice once the day's mean is above 0 °C as well
-  (only ice lying on or beside water, so ice you place on dry ground stays).
+  a hard frost of −5 °C), and thaw again above about 3 °C once the day's mean is above 0 °C (only ice lying on or beside
+  water, so ice you place on dry ground stays).
+- **Snow on the ground is as deep as a real snowpack**: it deepens through storms, settles, and melts from the valleys
+  up in spring, later on shaded slopes and under trees. New land comes with the snow of its place and date. Crops and
+  buildings are not buried. Switch: **Deep Snow** in the settings; details in
+  [Weather and Climate](wiki/Weather-and-Climate.md#snow-on-the-ground).
 - Rain, snow cover and lightning are decided per place. The sky, rain and snow, and vanilla clouds follow the weather
   around you. **Clouds drift with the real wind at their height** (10 m/s carries them 12 km of the world per game
   day at every world scale); the weather also works out the middle and high layers' own winds for shader packs.
@@ -486,6 +491,12 @@ outline, no collision, nothing on a server. They thin out with distance (8 chunk
 distance, or off: **Terrain Diffusion Settings → Grass and Leaves**; details and costs in the
 [Grass and Leaves](wiki/Grass-and-Leaves.md) wiki page.
 
+**Smooth terrain** *(fork)*: natural ground is drawn as one rounded surface in place of steps, and players, animals,
+items, boats and arrows move on that surface: up a slope without jumping. Plants, torches and snow lie on it; built
+blocks stay cubes and join it without a gap. No block is changed, so it works in every world and leaves nothing behind.
+Off (at first), only drawn, or drawn and walked on: **Terrain Diffusion Settings → Grass and Leaves**; servers have a
+switch of their own. Which blocks are rounded is up to block tags; see the [Smooth Terrain](wiki/Smooth-Terrain.md) wiki page.
+
 The patched Photon copies contain Photon's code under
 [Photon's licence](https://github.com/sixthsurge/photon/blob/main/LICENSE). Please keep them for your own use and do not
 upload them; Photon's licence restricts where modified copies may be shared. The mod itself ships none of Photon's code.
@@ -520,7 +531,7 @@ Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page
 - **Roads between settlements** that follow the terrain (valley floors, contours, zig-zags on hills, bridges where
   rivers are narrow): footpaths to hamlets, dirt and gravel roads, wider trunk roads between large villages, paved near
   large ones; milestones, wayside crosses, signposts, the odd inn at a crossroads and outlying houses near larger
-  villages. **Travellers** walk or ride the roads near players and stay in the village they reach.
+  villages. **Travellers** walk or ride the roads near players and stay in the village they reach while it has a free bed.
 - `/td-village` finds the nearest settlement (`/td-village roads` lists its roads); `worldgen.villages`,
   `worldgen.village_rarity`, `worldgen.village_roads` and `worldgen.travellers` in the configuration.
 
@@ -858,6 +869,11 @@ plausible; please report anything odd.
   ([UNC-CECL/brie](https://github.com/UNC-CECL/brie), MIT licence, copyright 2023 Katherine Anarde), with the barrier
   model of Lorenzo-Trueba and Ashton (2014). Switch: `worldgen.barrier_islands` (off by default). See
   [Barrier Islands](wiki/Barrier-Islands.md).
+- **Snowpack**: the depth of the snow comes from a Java translation of **SNOW-17**, the snow accumulation and ablation
+  model of the US National Weather Service by Eric A. Anderson (1973, 2006), from the Fortran of
+  [NOAA-OWP/snow17](https://github.com/NOAA-OWP/snow17) (Apache License 2.0), with the snow depth of Victor Koren. Snow
+  caught by trees after Hedstrom and Pomeroy (1998) and Roesch et al. (2001). Switch: `weather.snowpack` (on by
+  default).
 - **Photon** is by Benjamin Stott ([sixthsurge](https://github.com/sixthsurge/photon)) and is under
   [its own licence](https://github.com/sixthsurge/photon/blob/main/LICENSE); this fork ships none of its code and only
   patches a copy on your computer.
@@ -870,6 +886,9 @@ headers:
 - `explorer/Colormaps.java`: colour tables from matplotlib, under the matplotlib licence.
 - `hydro/MeanderModel.java`: after meanderpy, Copyright (c) Zoltán Sylvester, Apache License 2.0
   (http://www.apache.org/licenses/LICENSE-2.0); changes from meanderpy are described in the file.
+- `weather/snow/Snow17.java`: a Java translation of SNOW-17 from [NOAA-OWP/snow17](https://github.com/NOAA-OWP/snow17),
+  Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0), by Eric Anderson, Victor Koren, Qingyun Duan and Andy
+  Wood; changes from the Fortran are described in the file.
 - `hydro/DeltaRCM.java`: deltas after [pyDeltaRCM](https://github.com/DeltaRCM/pyDeltaRCM) (MIT License; Moodie et al.
   2021, JOSS; Liang et al. 2015, Earth Surface Dynamics), an independent reduced-complexity rewrite.
 - `lem/LandscapeEvolution.java` (optional landscape-evolution pass, `worldgen.landscape_evolution`): a Java

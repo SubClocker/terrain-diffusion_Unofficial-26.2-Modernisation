@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
@@ -33,7 +34,7 @@ final class RoadTile {
     /** Over more water than this no road goes on a low deck. */
     static final int LAKE = 48;
     private static final int MAX_TILES = 48;
-    private static final ConcurrentHashMap<Long, CompletableFuture<RoadTile>> CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, CompletableFuture<RoadTile>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     static final RoadTile EMPTY = new RoadTile(0, 0);
 
     /** An animal that belongs to a farm or a verge. */
@@ -152,10 +153,10 @@ final class RoadTile {
         long k = key(tx, tz);
         CompletableFuture<RoadTile> f = CACHE.get(k);
         if (f == null) {
+            Home h = Home.now();
             CompletableFuture<RoadTile> mine = new CompletableFuture<>();
-            f = CACHE.putIfAbsent(k, mine);
-            if (f == null) {
-                f = mine;
+            f = h.put(CACHE, k, mine);
+            if (f == mine) {
                 if (CACHE.size() > MAX_TILES) for (Long o : new ArrayList<>(CACHE.keySet())) {
                     if (CACHE.size() <= MAX_TILES * 3 / 4) break;
                     CompletableFuture<RoadTile> g = CACHE.get(o);
@@ -165,7 +166,7 @@ final class RoadTile {
                 int before = RoadNetwork.misses();
                 try {
                     r = build(tx, tz);
-                    if (RoadNetwork.misses() != before) CACHE.remove(k, mine);   // the list could not be read
+                    if (RoadNetwork.misses() != before || !h.still()) CACHE.remove(k, mine);   // the list could not be read, or another world was opened
                 } catch (RuntimeException e) {
                     org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {

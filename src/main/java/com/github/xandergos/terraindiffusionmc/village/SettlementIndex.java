@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import java.util.ArrayList;
@@ -139,7 +140,7 @@ public final class SettlementIndex {
         final java.util.concurrent.atomic.AtomicReferenceArray<Cand> standing = new java.util.concurrent.atomic.AtomicReferenceArray<>(RC * RC);
     }
 
-    private static final ConcurrentHashMap<Long, Region> REGIONS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Region> REGIONS = WorldCaches.kept(new ConcurrentHashMap<>());
     private record Key(Home world, long region) {
     }
 
@@ -150,8 +151,8 @@ public final class SettlementIndex {
     /** Regions being made: who comes second waits for the first. */
     private static final ConcurrentHashMap<Key, Making> MAKING = new ConcurrentHashMap<>();
     /** Regions looked for in the world's folder in vain. */
-    private static final ConcurrentHashMap<Long, Boolean> ABSENT = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Boolean> KEPT = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Boolean> ABSENT = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Boolean> KEPT = WorldCaches.kept(new ConcurrentHashMap<>());
     /** The game's main thread while a world is open. */
     private static volatile Thread main;
     private static final ThreadLocal<boolean[]> MISSED = ThreadLocal.withInitial(() -> new boolean[1]);
@@ -159,6 +160,10 @@ public final class SettlementIndex {
     private static volatile int toolScale = 0;
     private static volatile double toolRarity = -1;
     private static volatile long toolSeed = 0;
+
+    static {
+        WorldCaches.also(SettlementIndex.class, "REGIONS", SettlementIndex::forget);
+    }
 
     private SettlementIndex() {
     }
@@ -188,6 +193,12 @@ public final class SettlementIndex {
         toolScale = scale;
         toolSeed = seed;
         toolRarity = rarity;
+        Home.next(Home.now().dir(), Long.MIN_VALUE);
+        clear();
+    }
+
+    /** The terrain goes over to another world: what was worked out before is that of another one, and so is what still comes. */
+    private static void forget() {
         Home.next(Home.now().dir(), Long.MIN_VALUE);
         clear();
     }
@@ -846,7 +857,7 @@ public final class SettlementIndex {
         }
     }
 
-    private static final ConcurrentHashMap<Long, Turn> TURNS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Turn> TURNS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     /**
      * What many threads ask for at once is worked out by the first of them. The others wait, and while they do, work

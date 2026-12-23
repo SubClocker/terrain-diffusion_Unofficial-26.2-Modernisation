@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
 import com.github.xandergos.terraindiffusionmc.config.OptionsFile;
+import com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain;
 import com.github.xandergos.terraindiffusionmc.weather.sun.ShaderSunMode;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
@@ -144,6 +145,48 @@ public final class ClientSettings {
     private static void colourBlendChanged() {
         save();
         if (!loading) com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+    }
+
+    /** Smooth terrain (client/smooth): off, only drawn, or drawn and walked on. In a single player's world the last holds for all that moves there. */
+    private static SmoothTerrain.Mode smoothTerrain = SmoothTerrain.Mode.OFF;
+    /** With smooth terrain on: crowns of leaves drawn round too. */
+    private static boolean smoothLeaves = true;
+    /** With smooth terrain on: where two kinds of ground meet, one reaches over the other in teeth. */
+    private static boolean smoothBorders = true;
+
+    public static boolean smoothBorders() {
+        return smoothBorders;
+    }
+
+    public static void setSmoothBorders(boolean on) {
+        if (on == smoothBorders) return;
+        smoothBorders = on;
+        save();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.redraw();
+    }
+
+    public static boolean smoothLeaves() {
+        return smoothLeaves;
+    }
+
+    public static void setSmoothLeaves(boolean on) {
+        if (on == smoothLeaves) return;
+        smoothLeaves = on;
+        save();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.redraw();
+    }
+
+    public static SmoothTerrain.Mode smoothTerrain() {
+        return smoothTerrain;
+    }
+
+    public static void setSmoothTerrain(SmoothTerrain.Mode mode) {
+        if (loading) SmoothTerrain.mode(mode);   // (what the server's option says is not for this game)
+        if (loading) smoothTerrain = mode;
+        if (mode == smoothTerrain) return;
+        smoothTerrain = mode;
+        save();
+        com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.mode(mode);
     }
 
     /** Short grass on ground blocks and shaggy leaves (client/foliage): drawn only; density and height in percent, range in chunks. */
@@ -400,6 +443,7 @@ public final class ClientSettings {
     /** Loudness of the wind itself, of the leaves and grass, and of blowing sand or snow, percent (0 to 200). */
     private static int windVolume = 100, foliageVolume = 100, sandVolume = 100;
     private static boolean gustSwells = true;
+    private static boolean soundPhysics = true;
     /** Brightness of lightning flashes, percent (0 off to 100); gentle: one slow pulse each, three peaks a second at most. */
     private static int lightningFlash = 100;
     private static boolean gentleFlashes;
@@ -487,6 +531,18 @@ public final class ClientSettings {
     }
 
     private static Surf surf = Surf.MEDIUM;
+
+    /** How the drawn ground sinks below the horizon with distance: not at all, as on the Earth, or more than that. */
+    public enum WorldCurve { OFF, REAL, STRONGER }
+
+    /**
+     * Whether World Curvature is offered. False: it is not on the settings page, a value in the file is left there unread
+     * and counts as Off, and the shaders of Voxy and Distant Horizons stay as they are. After a change, write the wiki's
+     * page of all settings again (ConfigOptionsCheck with the argument wiki).
+     */
+    public static final boolean WORLD_CURVE_OFFERED = false;
+
+    private static WorldCurve worldCurve = WorldCurve.OFF;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
@@ -527,6 +583,15 @@ public final class ClientSettings {
 
     public static void setOceanWaves(OceanWaves w) {
         oceanWaves = w;
+        save();
+    }
+
+    public static WorldCurve worldCurve() {
+        return worldCurve;
+    }
+
+    public static void setWorldCurve(WorldCurve c) {
+        worldCurve = c;
         save();
     }
 
@@ -804,6 +869,16 @@ public final class ClientSettings {
 
     public static void setSandVolume(int percent) {
         sandVolume = clamp(percent, 0, 200);
+        save();
+    }
+
+    /** Whether the mod Sound Physics Remastered, where it is installed, works on this mod's sounds. */
+    public static boolean soundPhysics() {
+        return soundPhysics;
+    }
+
+    public static void setSoundPhysics(boolean on) {
+        soundPhysics = on;
         save();
     }
 

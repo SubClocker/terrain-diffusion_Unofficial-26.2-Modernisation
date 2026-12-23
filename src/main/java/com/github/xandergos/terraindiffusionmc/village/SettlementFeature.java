@@ -47,6 +47,15 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         KeptTree.inGame();
     }
 
+    /** At the beginning of a chunk's decoration: whatever asks {@link SettlementVeto} in it must get the same answer in every order of chunks. */
+    public static void before(int minX, int minZ) {
+        try {
+            SettlementVeto.ready(minX, minZ);
+        } catch (RuntimeException e) {
+            LOG.warn("Settlement planning failed at chunk {}, {}", minX >> 4, minZ >> 4, e);
+        }
+    }
+
     @Override
     public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> ctx) {
         if (!SeaLevelShift.isOurs(ctx.chunkGenerator()) || !SettlementIndex.enabled()) return false;
