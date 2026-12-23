@@ -13,12 +13,16 @@ def blocks(n):
         while h := f.read(2):
             k = f.read(int.from_bytes(h, 'big')).decode(); lo = int.from_bytes(f.read(4), 'big', signed=True); c = int.from_bytes(f.read(4), 'big')
             yield tuple(k.split()), lo, np.frombuffer(f.read(2 * c), '>u2')
+def read_only(A):  # a finished chunk opened from the disk has no state before its decorations: the game hands out the finished one, in every chunk of such a world
+    return bool(A) and all(len(q) == 6 and q[4] == q[0] and q[5] == q[1] for q in A.values())
 def against(a, b):
     A, B = sums(a), sums(b); keys = [k for k in A if k in B]; use = [k for k in keys if steady is None or k in steady]
     for name, ks in (('all', keys), ('steady', use)) if steady is not None else (('all', keys),):
         w8 = WHAT if not keys or len(A[keys[0]]) == 8 else WHAT[:4] + ['blocks before decorations', 'biomes before decorations']  # -Dtd.run=fixed
         n = [sum(A[k][i] != B[k][i] for k in ks) for i in range(len(w8))]
-        print(f'{a} against {b}: {len(ks)} {name} chunks;', ', '.join(f'{x} differ in {w}' for x, w in zip(n, w8)))
+        only = [x for x, X in ((a, A), (b, B)) if read_only(X)]
+        if only: n, w8 = n[:4], w8[:4]
+        print(f'{a} against {b}: {len(ks)} {name} chunks;', ', '.join(f'{x} differ in {w}' for x, w in zip(n, w8)) + (f', before decorations: not made here ({" and ".join(only)} only read from the disk)' if only else ''))
     bad = {k for k in keys if A[k][0] != B[k][0]}
     if bad:
         c = collections.Counter(); ys = []; P = {k: q for k, _, q in blocks(a) if k in bad}
