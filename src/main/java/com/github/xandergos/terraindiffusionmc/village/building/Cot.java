@@ -995,11 +995,16 @@ final class Cot {
         rooms(bays, at, high, cut);
     }
 
-    /** What a row of court houses shows to the street: a roofed gate, a door in a portal higher than the wall, or a low wall with two pillars. */
+    /**
+     * What a row of court houses shows to the street: a roofed gate, a door in a portal higher than the wall, or a low wall with two
+     * pillars. The wall itself, all one sees of many of them, is of rubble, plastered, or plastered above a foot of stones; two to four
+     * blocks high; under a coping, with pinnacles or with a stepped top; closed, with a grille beside the gate or a row of holes for the
+     * wind; and a tree of the court may stand above it.
+     */
     private void street(Yard y, int gx) {
         double q = k.roll(609);
         int high = q < 0.7 ? 3 : 2;
-        if (q < 0.36) y.gate(gx, 1);
+        if (q < 0.36) gateway(gx);
         else if (q < 0.7) {
             Frame.Paint p = l.quoin == null ? mass() : l.quoin;
             for (int x = gx - 1; x <= gx + 1; x++) for (int r = -1; r < 4; r++) k.set(x, r, 1, (x == gx ? mass() : p).at(x, r, 1));
@@ -1016,11 +1021,60 @@ final class Cot {
             f.doubleDoor(f.new Face(gx, 1, 2, Direction.NORTH), 0, 0, l.door);
             k.put(gx - 1, 2, 2, Kit.facing(B("wall_torch"), Direction.SOUTH));
         }
-        if (k.roll(610) < 0.5) for (int x = x0; x <= x1; x += Math.max(3, (x1 - x0) / 3)) if (k.free(x, 0, 1)) {   // pinnacles
+        double top = k.roll(610), body = k.roll(612), holes = k.roll(613);
+        if (q >= 0.36) high = Math.max(2, high + (int) (3 * k.roll(611)) - 1);
+        boolean[] own = new boolean[w];
+        for (int x = x0; x <= x1; x++) own[x] = k.free(x, 0, 1);
+        if (top < 0.3) for (int x = x0; x <= x1; x += Math.max(3, (x1 - x0) / 3)) if (own[x]) {   // pinnacles
             for (int r = -1; r <= high; r++) k.set(x, r, 1, mass().at(x, r, 1));
             k.set(x, high + 1, 1, bottom(l.infillSlab));
         }
-        y.wall(x0, 1, x1, 1, high);
+        if (body < 0.36) y.wall(x0, 1, x1, 1, high);   // rubble
+        else for (int x = x0; x <= x1; x++) if (own[x] && k.free(x, 0, 1)) {
+            for (int r = -1; r < high; r++) k.set(x, r, 1, r < (body < 0.68 ? 0 : 1) ? l.p.rubble() : mass().at(x, r, 1));
+            if (k.free(x, high, 1)) k.set(x, high, 1, bottom(l.infillSlab));
+        }
+        if (top > 0.72) for (int x = x0; x <= x1; x++) if (own[x] && (x - x0 & 1) == 0 && !Kit.full(k.at(x, high, 1)) && k.free(x, high + 1, 1)) {   // a stepped top
+            k.set(x, high, 1, mass().at(x, high, 1));
+            k.set(x, high + 1, 1, bottom(l.infillSlab));
+        }
+        int far = gx - x0 > x1 - gx - 1 ? x0 + 1 : x1 - 2;   // the longer piece of the wall
+        if (holes < 0.3) { for (int x = far; x < far + 2; x++) if (own[x] && x != gx - 1 && x != gx + 2) k.set(x, 1, 1, l.fence); }
+        else if (holes < 0.6) for (int x = x0 + 1; x < x1; x++) if (own[x] && (x - x0 & 1) == 1 && Math.abs(2 * x - 2 * gx - 1) > 3) k.set(x, high - 1, 1, l.fence);
+    }
+
+    /**
+     * The gate of a narrow court is nearly all of its front, so it has forms of its own: under a small roof along the street, under a
+     * gable towards it, or open above between two raised pillars; low, or higher with a grille over the leaves; two leaves, or one
+     * beside a piece of wall.
+     */
+    private void gateway(int x) {
+        double form = k.roll(615);
+        int up = k.roll(616) < 0.5 ? 0 : 1, lintel = 2 + up;
+        boolean one = k.roll(617) < 0.4;
+        Paint p = l.quoin == null ? mass() : l.quoin;
+        for (int i = x - 1; i <= x + 2; i++) for (int r = -1; r <= lintel; r++) {
+            boolean pillar = i == x - 1 || i == x + 2;
+            if (pillar || r < 0 || one && i == x + 1) k.set(i, r, 1, (pillar ? p : mass()).at(i, r, 1));
+            else if (r == lintel) k.set(i, r, 1, Frame.log(l.post, Direction.Axis.X));
+            else if (r == 2) k.set(i, r, 1, l.fence);
+        }
+        Face a = f.new Face(x, 1, 1, Direction.NORTH);
+        if (one) f.door(a, 0, 0, l.door, false); else f.doubleDoor(f.new Face(x, 1, 2, Direction.NORTH), 0, 0, l.door);
+        int top = lintel + 1;
+        if (form < 0.4 && !l.flat) {
+            for (int i = x - 1; i <= x + 2; i++) k.set(i, top, 1, l.board);
+            f.roofs(l.tile, new Frame.Roof(x - 2, 0, x + 3, 2, top, 2, 0, Direction.NORTH, Direction.SOUTH));
+        } else if (form < 0.7 && !l.flat) {
+            for (int i = x - 1; i <= x + 2; i++) k.set(i, top, 1, mass().at(i, top, 1));
+            for (int i = x; i <= x + 1; i++) k.set(i, top + 1, 1, mass().at(i, top + 1, 1));
+            f.roofs(l.tile, new Frame.Roof(x - 2, 0, x + 3, 2, top, 2, 0, Direction.WEST, Direction.EAST));
+        } else for (int i = x - 1; i <= x + 2; i++) {
+            boolean pillar = i == x - 1 || i == x + 2;
+            if (pillar || form > 0.85) k.set(i, top, 1, (pillar ? p : mass()).at(i, top, 1));
+            k.set(i, pillar || form > 0.85 ? top + 1 : top, 1, bottom(l.infillSlab));
+        }
+        k.put(x - 1, 2, 2, Kit.facing(B("wall_torch"), Direction.SOUTH));
     }
 
     private void court() {
@@ -1051,6 +1105,7 @@ final class Cot {
             for (int x : new int[]{s0, s0 + 2}) for (int q = 0; q < 2; q++) k.put(x, q, zr - 2, l.fence);
         }
         k.put(left ? x0 + 1 : x1 - 1, 0, zr - 1, stair(l.boardStair, Direction.SOUTH, false));
+        if (closed() && k.roll(614) < 0.45) for (int x : gx < (x0 + x1) / 2 ? new int[]{x1 - 2, x1 - 3} : new int[]{x0 + 2, x0 + 3}) if (k.free(x, 0, 3) && x != gx && x != gx + 1) { y.tree(x, 3); break; }
         if (l.flat && !jl && !jr) terrace(b, high);
     }
 
