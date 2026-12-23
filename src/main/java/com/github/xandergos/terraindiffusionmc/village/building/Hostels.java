@@ -245,6 +245,7 @@ final class Hostels {
             int i = 0;
             while (a.px(i, 0) != q[2]) i++;
             sh.clear(a, i, i, high + 1, high + 3);
+            if (!Kit.full(a.at(i, high, 0))) a.set(i, high, 0, l.board);
             f.door(a, i, high + 1, l.door, i > a.n / 2);
         }
         return doors;
@@ -265,6 +266,7 @@ final class Hostels {
                 boolean open = q[2] < 0 || doors.get(j + 1)[2] < 0;
                 if (open) ways.add(new int[]{q[1], gz});
                 for (int z = in.z0(); z <= in.z1(); z++) for (int y = high + 1; y < top; y++) if (k.free(q[1] + 1, y, z) && !(open && z == gz && y < high + 3)) k.set(q[1] + 1, y, z, in(q[1] + 1, y, z));
+                if (open && !Kit.full(k.at(q[1] + 1, high, gz))) k.set(q[1] + 1, high, gz, l.board);
                 if (open) f.door(f.new Face(q[1] + 1, gz, 1, Direction.EAST), 0, high + 1, l.door, false);
                 for (int z : new int[]{in.z0() - 1, in.z1() + 1}) for (int y = high + 1; y < top; y++) if (Cot.glazed(k.at(q[1] + 1, y, z))) k.set(q[1] + 1, y, z, Mass.timber(l.single) ? l.post : l.infill.at(q[1] + 1, y, z));
             }
