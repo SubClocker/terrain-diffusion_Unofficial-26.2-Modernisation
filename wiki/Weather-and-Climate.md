@@ -694,7 +694,17 @@ Warmest / coldest month at sea level (°C), Earth's coastlines, a cell of about 
 
 Typical error over the 16 places: warmest month 6.9 → 3.2 °C, coldest 11.2 → 6.0 °C. They were part of the fit. Fitted on one side of the Earth and tested on the other, the swing is off by 2.7-2.9 °C (before 5.3-6.2). The mean carries over less well: from America to Eurasia 6.7 → 4.8 °C, from Eurasia to America no gain (3.9 → 4.0).
 
-**What the terrain keeps.** The terrain model is told the old climate, and whatever carves the ground (glaciers, erosion, rivers, coasts, dunes, the ground's fine detail) reads it too, so the relief does not move (`PlanetMap.reliefCorrection`). Everything that lives on the ground reads the new one: biomes, plants, sea ice, weather, farming, villages, the explorer. Rain is unchanged, as the terrain model needs it.
+**Against weather stations** (monthly means of 342 stations of NOAA's GHCN-Daily at 30-74°, at sea level; the rule on Earth's coastlines, typical error in °C). The stations were not part of the fit. ERA5, which the rule was fitted to, is shown as the best a map of 30 km cells can do:
+
+| | Before: warmest / coldest month | Now | ERA5 |
+|---|---|---|---|
+| 94 stations on coasts at 50-74° | 6.2 / 12.4 | 1.8 / 5.7 | 1.4 / 2.0 |
+| 187 stations on coasts at 30-74° | 5.7 / 9.0 | 3.3 / 4.9 | 1.3 / 1.8 |
+| 155 stations inland | 5.1 / 8.5 | 3.8 / 5.0 | 1.6 / 2.9 |
+
+The coasts at 50-74° were 3 °C too warm in summer and 8 °C too cold in winter on average; both are now within 0.2 °C. The largest errors left are winters 11-16 °C too cold round the Norwegian Sea (Iceland, East Greenland, Jan Mayen, Vardø) and 10-13 °C too warm on Hudson Bay, in the Ussuri valley and on Hokkaido.
+
+**What the terrain keeps.** The terrain model is told the old climate, and whatever carves the ground (glaciers, erosion, rivers, coasts, dunes, the ground's fine detail) reads it too, so the relief does not move (`PlanetMap.reliefCorrection`). Such a step gets ground and climate from `WorldPipeline.getRelief`. `ReliefClimateCheck` runs with every build (`gradlew reliefClimateCheck`) and fails when a method around the ground asks for the new climate without being on its list; started with places, it also makes the ground there with two other climates and compares it bit by bit. Everything that lives on the ground reads the new one: biomes, plants, sea ice, weather, farming, villages, the explorer. Rain is unchanged, as the terrain model needs it.
 
 **What changes on the ground.** The game's rules for frost, snow, ice and farming on the climate of two planets (Earth-like, scale 8; ground, rain and rain season unchanged), and on Earth's climate as the yardstick:
 
