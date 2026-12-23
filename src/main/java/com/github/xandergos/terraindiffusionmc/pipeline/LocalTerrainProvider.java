@@ -1387,11 +1387,12 @@ public final class LocalTerrainProvider {
      * @param elev elevation (m) with the channels and lake beds cut in
      * @param kind per pixel 0 dry, 1 river, 2 lake; null when no water lies in the window or the
      *             world has no rivers
-     * @param surface height of the water's surface as it is in the game (whole m), {@link #NONE} where there is none; it also
-     *                knows what {@code kind} misses: water less than 30 m deep or over the sea. Null with {@code kind}
+     * @param seen    like {@code kind}, but the water as it is in the game: also what {@code kind} misses, water less than 30 m
+     *                deep or over the sea (the places of settlements are chosen by {@code kind}). Null with it
+     * @param surface height of that water's surface (whole m), {@link #NONE} where there is none; null with {@code kind}
      * @param share   how much of the pixel that water covers (255: all of it); null with {@code kind}
      */
-    public record NativeWater(float[] elev, byte[] kind, short[] surface, byte[] share, int height, int width) {
+    public record NativeWater(float[] elev, byte[] kind, byte[] seen, short[] surface, byte[] share, int height, int width) {
         public static final short NONE = RiverCarver.NO_WATER;
         public static final byte RIVER = 1, LAKE = 2;
 
@@ -1482,15 +1483,15 @@ public final class LocalTerrainProvider {
         RiverCarver.Exact exact = new RiverCarver.Exact((H + 2) * (W + 2), WorldScaleManager.getCurrentScale());
         RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers, exact);
         float[] elev = cropInner(big, H, W);
-        if (r == null) return new NativeWater(elev, null, null, null, H, W);
-        byte[] kind = new byte[H * W], share = new byte[H * W];
+        if (r == null) return new NativeWater(elev, null, null, null, null, H, W);
+        byte[] kind = new byte[H * W], seen = cropInner(exact.kind, H, W), share = new byte[H * W];
         short[] wf = cropInner(r.water(), H, W), ff = cropInner(r.flow(), H, W), surface = cropInner(exact.surface, H, W);
         float[] half = cropInner(exact.half, H, W);
         for (int p = 0; p < H * W; p++) {
             if (wf[p] != RiverCarver.NO_WATER) kind[p] = (ff[p] & 0xff) == 0 ? NativeWater.LAKE : NativeWater.RIVER;
             if (surface[p] != NativeWater.NONE) share[p] = NativeWater.share(half[p]);
         }
-        return new NativeWater(elev, kind, surface, share, H, W);
+        return new NativeWater(elev, kind, seen, surface, share, H, W);
     }
 
     private NativeBiomes classifyNative(int i1, int j1, int i2, int j2) {
@@ -1924,6 +1925,12 @@ public final class LocalTerrainProvider {
     /** The (H, W) interior of an (H + 2, W + 2) array. */
     private static float[] cropInner(float[] big, int H, int W) {
         float[] out = new float[H * W];
+        for (int r = 0; r < H; r++) System.arraycopy(big, (r + 1) * (W + 2) + 1, out, r * W, W);
+        return out;
+    }
+
+    private static byte[] cropInner(byte[] big, int H, int W) {
+        byte[] out = new byte[H * W];
         for (int r = 0; r < H; r++) System.arraycopy(big, (r + 1) * (W + 2) + 1, out, r * W, W);
         return out;
     }

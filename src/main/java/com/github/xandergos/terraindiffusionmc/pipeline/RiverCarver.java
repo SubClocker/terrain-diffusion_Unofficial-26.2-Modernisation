@@ -79,12 +79,15 @@ final class RiverCarver {
         final short[] surface;
         /** Half the width (m) of the channel here, one of the game's blocks across at the least; more than a pixel in a lake. */
         final float[] half;
+        /** 0 dry, 1 flowing, 2 still water (a lake, an old loop of a river). */
+        final byte[] kind;
 
         Exact(int size, int scale) {
             this.scale = scale;
             surface = new short[size];
             Arrays.fill(surface, NO_WATER);
             half = new float[size];
+            kind = new byte[size];
         }
 
         private void lake(int p, short level, short ground) {
@@ -92,10 +95,12 @@ final class RiverCarver {
             if (y <= yOf((short) 0, scale) || yOf(ground, scale) >= y) return;
             surface[p] = level;
             half[p] = RES;
+            kind[p] = 2;
         }
 
-        private void channel(int p, short level) {
+        private void channel(int p, short level, boolean still) {
             surface[p] = yOf(level, scale) > yOf((short) 0, scale) ? level : 0;
+            kind[p] = (byte) (still ? 2 : 1);
         }
     }
 
@@ -665,7 +670,7 @@ final class RiverCarver {
                         h = Math.max(h, Math.min(ground, -0.05f) - left);
                         if (bed != null && left < 0.6f * bm) bed[p] = 0;
                     }
-                    if (exact != null && !(v4 && ground0[p] < 0f)) exact.channel(p, toShort(L));
+                    if (exact != null && !(v4 && ground0[p] < 0f)) exact.channel(p, toShort(L), near.slope[p] < 0f);
                     if (yw > sea && !(v4 && ground0[p] < 0f)) {
                         water[p] = toShort(L);
                         // current: along the channel, faster on steeper reaches and mid-stream

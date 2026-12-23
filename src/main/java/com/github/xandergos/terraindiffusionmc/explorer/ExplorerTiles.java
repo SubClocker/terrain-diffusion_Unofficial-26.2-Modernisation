@@ -162,7 +162,7 @@ final class ExplorerTiles {
         byte[] data = null;
         try {
             data = ExplorerTileStore.get(world, tile);
-            if (data == null) {
+            if (data == null || !whole(tile.substring(0, tile.indexOf(':')), data)) {
                 long t0 = System.nanoTime();
                 data = LocalTerrainProvider.forWish(mine.wish, compute::get);
                 timed(tile, (System.nanoTime() - t0) / 1e6);
@@ -217,6 +217,7 @@ final class ExplorerTiles {
         return data;
     }
 
+    /** Whether a kept tile has all it should: base tiles of the time before the water's surface was kept lack lakes. */
     private static boolean whole(String kind, byte[] data) {
         return !kind.equals("b") || data.length > SURFACE_AT;
     }
@@ -250,8 +251,7 @@ final class ExplorerTiles {
      * Base tile, little-endian: float32 elevation (m, carved by rivers) S*S with a PAD-pixel border; int16 block Y T*T;
      * uint8 water T*T (0 dry, 1 river, 2 lake); int16 mean annual temperature (0.01 degC) T*T; int16 seasonal
      * half-range (0.01 K, warmest and coldest month = mean +- this) T*T; uint16 annual precipitation (mm) T*T.
-     * Then the water as it is in the game (the kind above misses what is less than 30 m deep or over the sea): a bit per cell
-     * whether it has some ({@link java.util.BitSet} order), and for those cells alone, in their order, int16 height of the
+     * Then, for the distant view, the same water in full: a bit per cell whether it has some ({@link java.util.BitSet} order), and for those cells alone, in their order, int16 height of the
      * surface (m) each, then uint8 how much of the cell is under water (255: all of it) each. Older tiles end without it.
      */
     static byte[] baseTile(int level, int ti, int tj) throws Exception {
@@ -320,7 +320,7 @@ final class ExplorerTiles {
         int wi1 = i0 - pad, wj1 = j0 - pad, side = n + 2 * pad;
         LocalTerrainProvider.NativeWater water = LocalTerrainProvider.getPipelineWater(wi1, wj1, wi1 + side, wj1 + side);
         float[] elevN = water.elev();
-        byte[] kindN = water.kind();
+        byte[] kindN = water.seen();
 
         // elevation of the padded tile: the mean of each s x s block
         float[] elev = new float[S * S];
