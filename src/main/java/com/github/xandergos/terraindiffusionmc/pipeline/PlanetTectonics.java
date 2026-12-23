@@ -850,7 +850,7 @@ final class PlanetTectonics {
         int rr = (int) Math.ceil(SETTLE_KM / CELL_KM), P = plates.size();
         for (int round = 0; round < 2; round++) {
             int[] old = plate.clone();
-            IntStream.range(0, GH).parallel().forEach(g -> {
+            java.util.stream.IntStream.range(0, GH).parallel().forEach(g -> {
                 int[] cnt = new int[P], half = new int[2 * rr + 1];
                 for (int d = -rr; d <= rr; d++) {
                     double y = d * CELL_KM, w = Math.sqrt(Math.max(0, SETTLE_KM * SETTLE_KM - y * y));
