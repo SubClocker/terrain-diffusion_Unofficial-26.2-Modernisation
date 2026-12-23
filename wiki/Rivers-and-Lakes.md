@@ -227,7 +227,10 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
 | 5000 | 1017 | 46.2 | 68 | 271 | 12.3 |
 
 Whatever the numbers round to, **every channel is at least two blocks wide and holds at least one block of water**, so
-no column of ground is left standing across a river where its level steps down a block.
+no column of ground is left standing across a river where its level steps down a block. Depths under the sea are squeezed when
+heights become blocks, so that the oceans fit into the world (the first block is 7 m, the next 9 m); the bed of a river is not:
+at sea level too it is as many blocks deep as its depth in metres makes at the world's scale. Only the bar where the
+channel runs out over the sea bed stays a block under the water.
 
 ## The shape of the channel
 
@@ -416,6 +419,10 @@ lakes, filled at both ends. The valley floor behind the old coast belongs to the
 shore lies a shallow platform, then the delta's front. With a strong tide the arms widen towards the sea
 as funnels: at its mouth an arm is as many times wider as the tide's water is more than the river's own, and that falls to a third
 over every fifth of the delta's length further up. Long islands lie along the stream in them.
+
+**Water.** Every arm runs by its share of the river's water over its own width and depth, some 0.2 to 0.4 m/s, slower where a strong
+tide has widened it. Over the last eight widths before the coast the sea takes over and the current falls to a quarter. Bald
+cypress, nipa and mangroves, which can stand in water, grow in an arm only within two blocks of its bank.
 
 **Plants** follow the height above the arm, the age, the salt and the climate: see [[Biome Selection|Biome-Selection]], *Deltas*.
 
