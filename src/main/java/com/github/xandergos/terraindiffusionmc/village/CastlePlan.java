@@ -44,7 +44,6 @@ final class CastlePlan {
     private Gate gate;
     /** For checks: what has to be reached, how deep the walls stand; the steepest part of the way over 8 blocks. */
     Castle.Report report;
-    static final boolean DEBUG = Boolean.getBoolean("castle.debug");
     double steepest;
     /** Steepest way for wagons. */
     static final double WAGON = 1 / 6.0;
@@ -193,14 +192,13 @@ final class CastlePlan {
             q.most = k.most;
             Route c = Route.find(t, q, sx + 0.5, sz + 0.5, Math.atan2(out.getStepZ(), out.getStepX()), to.x() + 0.5, to.z() + 0.5, Double.NaN, (x, z) ->
                     !t.in(x, z) || t.wet(x, z) || mine[t.i(x, z)] && Math.max(Math.abs(x - sx), Math.abs(z - sz)) > 2 ? Float.POSITIVE_INFINITY : 0.2f);
-            if (c == null) { if (DEBUG) System.out.println("way " + k + " none"); continue; }
+            if (c == null) continue;
             c.grade(t, g[2], Double.NaN);
             double steep = 0, dug = 0;
             for (int i = 0; i < c.n; i++) {
                 if (i >= 8) steep = Math.max(steep, Math.abs(c.y[i] - c.y[i - 8]) / Math.max(1, c.s[i] - c.s[i - 8]));
                 dug = Math.max(dug, Math.abs(c.y[i] - t.ground((int) Math.floor(c.x[i]), (int) Math.floor(c.z[i]))));
             }
-            if (DEBUG) { StringBuilder q1 = new StringBuilder("way " + k + " len " + (int) c.length() + " far " + (int) far + " steep " + steep + " dug " + dug + ": "); for (int i = 0; i < c.n; i += 6) q1.append((int) c.x[i] - sx).append(',').append((int) c.z[i] - sz).append(',').append(Math.round(c.y[i])).append('/').append(t.ground((int) c.x[i], (int) c.z[i])).append(' '); System.out.println(q1); }
             if (steep > k.limit + 0.015 || dug > k.work + 3) continue;
             half = q.half;
             wagons = k.limit <= WAGON;
