@@ -42,7 +42,7 @@ final class Upkeep {
         u.skin();
         u.roof();
         u.weeds();
-        if (u.ruin) u.collapse();
+        if (u.ruin) { u.collapse(); u.pots(); }
     }
 
     // ================================================================================================= outside
@@ -357,6 +357,21 @@ final class Upkeep {
             }
             if (gone == 0) return;
         }
+    }
+
+    /** Nobody tends flowers where the roof has gone: no pot is left on such a floor, nor beside it. */
+    private void pots() {
+        for (int y = 0; y < 3; y++) for (int z = 0; z < k.d; z++) for (int x = 0; x < k.w; x++) {
+            if (!(k.at(x, y, z).getBlock() instanceof net.minecraft.world.level.block.FlowerPotBlock) || k.at(x, y - 1, z).getBlock() instanceof net.minecraft.world.level.block.TrapDoorBlock) continue;
+            boolean open = sky(x, y, z);
+            for (Direction s : Frame.SIDES) open |= k.free(x + s.getStepX(), y, z + s.getStepZ()) && sky(x + s.getStepX(), y, z + s.getStepZ());
+            if (open) k.set(x, y, z, Frame.AIR);
+        }
+    }
+
+    private boolean sky(int x, int y, int z) {
+        for (int q = y + 1; q <= k.top() + 1; q++) if (k.at(x, q, z).blocksMotion()) return false;
+        return true;
     }
 
     /** Fences, walls, panes, chains and lanterns: what touches them only along an edge neither carries them nor is carried. */
