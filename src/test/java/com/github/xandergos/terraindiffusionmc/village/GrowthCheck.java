@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -17,9 +18,13 @@ import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -141,8 +146,8 @@ public final class GrowthCheck {
 
     // ================================================================================================= drawing
 
-    private static int drawn, broken, thin, houses, warned, flooded, waterside;
-    private static String fault = "", runs = "";
+    private static int drawn, broken, thin, houses, warned, flooded, waterside, doors, shut;
+    private static String fault = "", runs = "", closed = "";
 
     /** The land with what has been put on it; {@code all}: every column may be written, not only those of the chunk being drawn. */
     private static final class Ground implements BlockSink {
@@ -210,6 +215,36 @@ public final class GrowthCheck {
         }
     }
 
+    /** Where the feet are of somebody who comes to a column from {@code from}: at most one block up or down and two blocks of room; MIN_VALUE where nobody can. */
+    private static int feet(Ground g, int x, int from, int z) {
+        for (int y = from + 1; y >= from - 1; y--) if (g.get(x, y - 1, z).blocksMotion() && open(g.get(x, y, z)) && open(g.get(x, y + 1, z))) return y;
+        return Integer.MIN_VALUE;
+    }
+
+    private static boolean open(BlockState s) {
+        return !s.blocksMotion() || s.getBlock() instanceof DoorBlock || s.getBlock() instanceof FenceGateBlock || s.getBlock() instanceof TrapDoorBlock;
+    }
+
+    /** Whether somebody can walk from the cell before a door to a street, a square or a quay. */
+    private static boolean reached(SettlementPlan p, Ground g, int x0, int y0, int z0) {
+        int y = feet(g, x0, y0, z0);
+        if (y == Integer.MIN_VALUE) return false;
+        Set<Long> seen = new HashSet<>();
+        ArrayDeque<int[]> next = new ArrayDeque<>();
+        next.add(new int[]{x0, y, z0});
+        while (!next.isEmpty() && seen.size() < 6000) {
+            int[] q = next.poll();
+            if (!seen.add(BlockPos.asLong(q[0], q[1], q[2]))) continue;
+            byte k = p.kindAt(q[0], q[2]);
+            if (k == Layout.STREET || k == Layout.SQUARE || k == Layout.QUAY || k == Layout.BRIDGE) return true;
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                int x = q[0] + d.getStepX(), z = q[2] + d.getStepZ(), e = feet(g, x, q[1], z);
+                if (e != Integer.MIN_VALUE) next.add(new int[]{x, e, z});
+            }
+        }
+        return false;
+    }
+
     /** Draws a place, {@code wide} with all that lies round it, and counts what broke off or is missing. */
     private static String draw(SettlementPlan p, boolean wide) {
         Ground g = new Ground(false);
@@ -251,6 +286,14 @@ public final class GrowthCheck {
             if (high > b.groundY()) {
                 flooded++;
                 if (runs.length() < 600) runs += " " + b.type() + " at " + b.minX() + " " + b.groundY() + " " + b.minZ() + ", water up to " + (high - 1) + ";";
+            }
+            for (int[] d : BuildingCatalogue.doors(b)) {
+                if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
+                doors++;
+                int x = b.worldX(d[0], d[1]), z = b.worldZ(d[0], d[1]);
+                if (reached(p, g, x, b.groundY(), z)) continue;
+                shut++;
+                if (closed.length() < 600) closed += " " + b.type() + " at " + x + " " + b.groundY() + " " + z + ";";
             }
             if (have >= 0.95 * want && want > 0) continue;
             thin++;
@@ -403,6 +446,7 @@ public final class GrowthCheck {
         boolean whole = broken == 0 && thin == 0 && warned == 0;
         System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
         System.out.println((flooded == 0 ? "PASS " : "FAIL ") + flooded + " of " + waterside + " houses by the water have some at their edge that stands higher than their floor" + runs);
-        System.exit(few == 0 && filled == 0 && whole && flooded == 0 ? 0 : 1);
+        System.out.println((shut == 0 ? "PASS " : "FAIL ") + shut + " of " + doors + " front doors have no way to a street, two blocks high and without a jump of more than one" + closed);
+        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && shut == 0 ? 0 : 1);
     }
 }
