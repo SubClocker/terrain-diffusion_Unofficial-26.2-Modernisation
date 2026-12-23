@@ -341,7 +341,7 @@ final class Upkeep {
                     int x = c[0] + dx, y = c[1] + dy, z = c[2] + dz;
                     if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 2 || x < 0 || z < 0 || x >= w || z >= d || y < 0 || y > top || k.free(x, y, z)) continue;
                     int i = k.index(x, y, z);
-                    if (held.get(i)) continue;
+                    if (held.get(i) || Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 2 && (thin(k.at(x, y, z)) || thin(k.at(c[0], c[1], c[2])))) continue;
                     held.set(i);
                     q.add(new int[]{x, y, z});
                 }
@@ -355,6 +355,12 @@ final class Upkeep {
             }
             if (gone == 0) return;
         }
+    }
+
+    /** Fences, walls, panes, chains and lanterns: what touches them only along an edge neither carries them nor is carried. */
+    private static boolean thin(BlockState s) {
+        Block b = s.getBlock();
+        return b instanceof net.minecraft.world.level.block.FenceBlock || b instanceof net.minecraft.world.level.block.WallBlock || b instanceof net.minecraft.world.level.block.IronBarsBlock || b instanceof net.minecraft.world.level.block.LanternBlock || Look.name(s).endsWith("chain");
     }
 
     /** Whether something fixed to a wall, a ceiling or a floor has lost it. */

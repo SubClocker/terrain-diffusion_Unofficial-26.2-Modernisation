@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.BaseTorchBlock;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.DoorBlock;
@@ -23,6 +24,7 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -52,7 +54,7 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window"};
     /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
     private static final int PATIENCE = 5;
 
@@ -368,6 +370,23 @@ public final class BuildingCheck {
             }
         }
 
+        /** Open leaves on a wall have a window or a door beside them, or go down to the floor as those of a gate do. */
+        void shutters() {
+            if (ruin) return;
+            int n = 0, first = 0;
+            for (int i = 0; i < b.length; i++) {
+                if (!(b[i].getBlock() instanceof TrapDoorBlock) || !b[i].getValue(TrapDoorBlock.OPEN) || y(i) <= GY) continue;
+                Direction o = b[i].getValue(TrapDoorBlock.FACING), a = o.getClockWise();
+                int x = x(i) - o.getStepX(), z = z(i) - o.getStepZ(), wall = at(x, y(i), z), p = at(x + a.getStepX(), y(i), z + a.getStepZ()), q = at(x - a.getStepX(), y(i), z - a.getStepZ());
+                if (wall < 0 || p < 0 || q < 0 || !b[wall].isSolidRender() || !b[p].isSolidRender() || !b[q].isSolidRender()) continue;
+                int down = i;
+                while (y(down) > GY && b[down] == b[i]) down -= nx * nz;
+                if (b[down] == b[i]) continue;   // a gate's leaf, thrown back against the wall
+                if (n++ == 0) first = i;
+            }
+            if (n > 0) add(found, 17, id + " " + n + " " + where(first) + " " + b[first].getBlock());
+        }
+
         /** Lanterns, ladders, torches, signs, banners, buttons, carpets and doors that the game would drop as soon as something beside them changes. */
         void hold() {
             var level = (net.minecraft.world.level.LevelReader) java.lang.reflect.Proxy.newProxyInstance(BuildingCheck.class.getClassLoader(), new Class<?>[]{net.minecraft.world.level.LevelReader.class}, (p, m, a) -> {
@@ -394,6 +413,7 @@ public final class BuildingCheck {
             walk(s.type() == BuildingType.ROCK_LIGHT);   // its keepers climb in by rungs and stay
             goals();
             hearths();
+            shutters();
             walk(true);
             doors();
             floors();
@@ -414,7 +434,13 @@ public final class BuildingCheck {
             if (!q.m.equals(w.m)) add(found, 2, id);
         }
 
-        /** All blocks hang together, by faces or edges, with the ground. */
+        /** Fences, walls, panes, chains and lanterns: what touches them only along an edge neither carries them nor is carried. */
+        private static boolean thin(BlockState s) {
+            Block c = s.getBlock();
+            return c instanceof FenceBlock || c instanceof WallBlock || c instanceof IronBarsBlock || c instanceof LanternBlock || Look.name(s).endsWith("chain");
+        }
+
+        /** All blocks hang together with the ground, by faces, whole ones also by edges. */
         void hanging() {
             boolean[] held = new boolean[b.length];
             int[] q = new int[b.length];
@@ -425,6 +451,7 @@ public final class BuildingCheck {
                 for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
                     if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 2) continue;
                     int j = at(x + dx, y + dy, z + dz);
+                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 2 && j >= 0 && (thin(b[i]) || thin(b[j]))) continue;
                     if (j >= 0 && !held[j] && !b[j].isAir()) { held[j] = true; q[n++] = j; }
                 }
             }

@@ -421,10 +421,10 @@ final class Church {
         if (peg) a.set(i, y1 + 2, 0, wall.at(a.px(i, 0), y1 + 2, a.pz(i, 0)));
     }
 
-    /** A window with its head in row y1: one light, a wide one with a round head, or two lights under one head. */
+    /** A window with its head in row y1: one light, a wide one with a round head, or two lights under one head ({@code half}: 0 narrow, 1 as the church has them, 2 wide). */
     private void window(Face a, int i, int y0, int y1, int half) {
         if (y1 - y0 < 1 || i < 1 || i > a.n - 2) return;
-        int kind = half == 0 ? 0 : light;
+        int kind = half == 0 ? 0 : half == 2 ? Math.max(1, light) : light;
         if (kind == 0) {
             for (int y = y0; y <= y1; y++) a.set(i, y, 0, pane(y - y0, 0));
             if (!timber && !flat) for (int y = y0; y <= y1 + 1; y++) for (int s = -1; s <= 1; s++) if (s != 0 && (y & 1) == 0 && i + s > 0 && i + s < a.n - 1 || y == y1 + 1) a.paint(i + s, y, corner);
@@ -771,8 +771,10 @@ final class Church {
             for (int y = 0; y < high; y++) k.set(px, y, pz, in ? Frame.AIR : y < (lev > 5 ? 2 : 1) ? foot.at(px, y, pz) : wall.at(px, y, pz));
             if (in) k.set(px, high, pz, bottom(beam)); else k.set(px, high, pz, timber ? Frame.log(corner.at(0, 0, 0), x == 0 ? Direction.Axis.X : Direction.Axis.Z) : corner.at(px, high, pz));
         }
+        boolean wide = main && r > 2 && high > 6 && !flat && z + r < d;
+        if (wide) window(at(cx + r, z + r, 2 * r + 1, Direction.SOUTH), r, 3, high - 2, 2);
         for (int y = 2; y < high - 1; y++) {
-            if (z + r < d) k.set(cx, y, z + r, pane(y, 0));
+            if (z + r < d && !wide) k.set(cx, y, z + r, pane(y, 0));
             if (main && r > 2) for (int s = -1; s <= 1; s += 2) k.set(cx + s * r, y, z + 1, pane(y, 0));
         }
         if (flat) { for (int x = -r; x <= r; x++) for (int q = 0; q <= r; q++) if (Math.sqrt(x * x + q * q) <= R + 0.3) k.set(cx + x, high + 1, z + q, q == 0 ? k.at(cx + x, high + 1, z + q) : bottom(l.infillSlab)); return; }
