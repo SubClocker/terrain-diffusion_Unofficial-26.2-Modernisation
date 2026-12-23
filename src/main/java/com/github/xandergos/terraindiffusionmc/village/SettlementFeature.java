@@ -1,25 +1,38 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Draws the settlements of Terrain Diffusion worlds (in place of vanilla villages): once per chunk, at the surface
- * structures step, every settlement whose footprint touches the chunk draws its part of it
+ * Draws the settlements and roads of Terrain Diffusion worlds (in place of vanilla villages): once per chunk, at the surface
+ * structures step, every settlement whose footprint touches the chunk and every road draws its part of it
  * ({@link SettlementPlacer}). The settlement list ({@link SettlementIndex}) costs nothing to query; a settlement's plan
  * is made the first time one of its chunks generates and kept for the others.
  */
@@ -28,6 +41,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
 
     public SettlementFeature() {
         super(NoneFeatureConfiguration.CODEC);
+        KeptTree.inGame();
     }
 
     @Override
@@ -36,7 +50,12 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         BlockPos o = ctx.origin();
         int chunkX = o.getX() >> 4, chunkZ = o.getZ() >> 4;
         try {
-            return SettlementPlacer.placeChunk(new LevelSink(ctx.level(), chunkX, chunkZ), chunkX, chunkZ) > 0;
+            // all plans that reach here are made now: whatever is placed in this chunk later asks them, and must get the same answer in every order of chunks
+            SettlementVeto.ready(o.getX() & ~15, o.getZ() & ~15);
+            LevelSink sink = new LevelSink(ctx.level(), chunkX, chunkZ);
+            boolean any = SettlementPlacer.placeChunk(sink, chunkX, chunkZ) > 0;
+            for (KeptTree t : sink.kept) KeptTrees.place(ctx.level(), t, chunkX << 4, chunkZ << 4);
+            return any;
         } catch (RuntimeException e) {
             LOG.warn("Settlement drawing failed in chunk {}, {}", chunkX, chunkZ, e);
             return false;
@@ -47,13 +66,17 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
     static final class LevelSink implements BlockSink {
         private final WorldGenLevel level;
         private final int chunkX, chunkZ;
+        private final Laid laid;
         private final int[] surface = new int[256], water = new int[256];
         private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        /** The living trees whose feet are in the chunk; they grow when everything else stands. */
+        final java.util.List<KeptTree> kept = new java.util.ArrayList<>();
 
         LevelSink(WorldGenLevel level, int chunkX, int chunkZ) {
             this.level = level;
             this.chunkX = chunkX;
             this.chunkZ = chunkZ;
+            laid = Laid.begin(chunkX, chunkZ);
             java.util.Arrays.fill(surface, Integer.MAX_VALUE);
         }
 
@@ -65,13 +88,55 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         @Override
         public BlockState get(int x, int y, int z) {
             if (y < level.getMinY() || y > level.getMaxY()) return Blocks.AIR.defaultBlockState();
-            return level.getBlockState(pos.set(x, y, z));
+            BlockState b = level.getBlockState(pos.set(x, y, z));
+            return !root(b, x, y, z) ? b : (y == Terrain.over(x, z) - 1 ? Blocks.GRASS_BLOCK : Blocks.DIRT).defaultBlockState();
+        }
+
+        /** Living wood in the place of soil: a root, or the foot of a trunk on a slope. The town takes it for the soil it was. */
+        private static boolean root(BlockState b, int x, int y, int z) {
+            return b.getBlock() instanceof LivingWoodBlock && y < Terrain.over(x, z);
         }
 
         @Override
         public void set(int x, int y, int z, BlockState state) {
             if (!writable(x, z) || y < level.getMinY() || y > level.getMaxY()) return;
+            // Chunks are made in any order, and a tree of the chunk next door may be there already. Then it is as if it came after: a root
+            // goes through plain soil, not through ploughland or paving, and a bough hangs where the house left air.
+            if (KeptTree.living() && (state.isAir() || state.is(BlockTags.SUBSTRATE_OVERWORLD))) {
+                BlockState b = level.getBlockState(pos.set(x, y, z));
+                if (state.isAir() ? grown(b) : root(b, x, y, z)) return;
+            }
             level.setBlock(pos.set(x, y, z), state, 2);
+            laid.set(x, y, z, state);
+            // fences, walls, panes and stairs join their neighbours when the chunk is first loaded
+            Block b = state.getBlock();
+            if (b instanceof CrossCollisionBlock || b instanceof WallBlock || b instanceof StairBlock || b instanceof FenceGateBlock) level.getChunk(pos).markPosForPostProcessing(pos);
+        }
+
+        /** Wood and leaves of a living tree. Crowns end before anything built ({@link SettlementVeto}, {@link KeptTree}), so it may hang there. */
+        private static boolean grown(BlockState s) {
+            return s.getBlock() instanceof LivingWoodBlock || s.getBlock() instanceof LeavesBlock && !s.getValue(LeavesBlock.PERSISTENT);
+        }
+
+        @Override
+        public boolean plant(KeptTree t) {
+            if (!KeptTree.living()) return false;
+            if (writable(t.p.x(), t.p.z())) kept.add(t);
+            return true;
+        }
+
+        @Override
+        public void sign(int x, int y, int z, BlockState state, String[] lines) {
+            if (!writable(x, z)) return;
+            set(x, y, z, state);
+            if (!(level.getBlockEntity(pos.set(x, y, z)) instanceof SignBlockEntity e)) return;
+            SignText t = new SignText();
+            for (int i = 0; i < Math.min(4, lines.length); i++) t = t.setMessage(i, Component.literal(lines[i]));
+            // written in as saved data: setText and setWaxed would send an update through a level, and while the chunk is being made there is none
+            TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+            out.store("front_text", SignText.DIRECT_CODEC, t);
+            out.putBoolean("is_waxed", true);
+            e.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), out.buildResult()));
         }
 
         private void scan(int x, int z) {
@@ -79,7 +144,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             if (surface[i] != Integer.MAX_VALUE) return;
             int top = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z);
             int w = Integer.MIN_VALUE;
-            int y = top - 1;
+            int y = top - 1, made = Integer.MAX_VALUE;
             for (; y > level.getMinY(); y--) {
                 BlockState b = level.getBlockState(pos.set(x, y, z));
                 if (b.isAir()) continue;
@@ -90,6 +155,11 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
                 if (b.is(BlockTags.LEAVES) || b.is(BlockTags.LOGS) || b.canBeReplaced() || b.is(BlockTags.FLOWERS)
                         || b.is(Blocks.SNOW) || b.is(Blocks.BAMBOO) || b.is(Blocks.SUGAR_CANE) || b.is(Blocks.CACTUS)) {
                     if (w != Integer.MIN_VALUE) break;
+                    // wood below the height the ground was made with is a root or a sunken trunk in the place of soil: it counts as ground
+                    if (b.is(BlockTags.LOGS)) {
+                        if (made == Integer.MAX_VALUE) made = Terrain.over(x, z);
+                        if (y < made) break;
+                    }
                     continue;
                 }
                 break;

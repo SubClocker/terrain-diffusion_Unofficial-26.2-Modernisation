@@ -5,17 +5,11 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -28,7 +22,6 @@ import java.util.regex.Pattern;
  */
 final class ExplorerWaypoints {
 
-    private static final Logger LOG = LoggerFactory.getLogger(ExplorerWaypoints.class);
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     static final int MAX_WAYPOINTS = 2000, MAX_NAME = 64, MAX_NOTE = 500;
     static final int MAX_COORD = 30_000_000;
@@ -47,16 +40,17 @@ final class ExplorerWaypoints {
     }
 
     private static void ensureLoaded(MinecraftServer server) {
-        Path f = file(server);
+        ensureLoaded(file(server));
+    }
+
+    static void ensureLoaded(Path f) {
         if (f.equals(loadedFrom)) return;
         LIST.clear();
         loadedFrom = f;
-        if (!Files.isRegularFile(f)) return;
+        JsonObject root = ExplorerFiles.read(f, "waypoints");
+        if (root == null) return;
         try {
-            JsonElement root = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8));
-            JsonArray arr = root.isJsonObject() && root.getAsJsonObject().has("waypoints")
-                    ? root.getAsJsonObject().getAsJsonArray("waypoints") : new JsonArray();
-            for (JsonElement e : arr) {
+            for (JsonElement e : root.getAsJsonArray("waypoints")) {
                 if (!e.isJsonObject() || LIST.size() >= MAX_WAYPOINTS) continue;
                 try {
                     Waypoint w = parse(e.getAsJsonObject(), null);
@@ -66,7 +60,7 @@ final class ExplorerWaypoints {
                 }
             }
         } catch (Exception e) {
-            LOG.warn("Explorer waypoints in {} could not be read; starting with none", f, e);
+            ExplorerFiles.aside(f, "waypoints", e.toString());
         }
     }
 
@@ -119,19 +113,12 @@ final class ExplorerWaypoints {
 
     private static void save(MinecraftServer server) throws IOException {
         Path f = file(server);
-        Files.createDirectories(f.getParent());
         JsonObject root = new JsonObject();
         root.addProperty("version", 1);
         JsonArray arr = new JsonArray();
         for (Waypoint w : LIST) arr.add(toJson(w));
         root.add("waypoints", arr);
-        Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
-        Files.writeString(tmp, GSON.toJson(root), StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
-            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING);
-        }
+        ExplorerFiles.write(f, GSON.toJson(root));
     }
 
     static JsonObject toJson(Waypoint w) {

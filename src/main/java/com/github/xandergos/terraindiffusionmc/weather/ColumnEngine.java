@@ -75,7 +75,7 @@ public final class ColumnEngine {
 
     /** Whether the S1 column is switched on ({@code weather.stage.1}, default on). */
     public static boolean enabled() {
-        return !"off".equals(com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.readString("weather.stage.1", "on"));
+        return com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.readSwitch("weather.stage.1", true);
     }
 
     /** The latest publication, null when off or before the first. */

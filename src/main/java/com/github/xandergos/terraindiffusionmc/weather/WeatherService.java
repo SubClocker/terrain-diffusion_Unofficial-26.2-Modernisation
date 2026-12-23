@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.weather.core.SolarTime;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
@@ -65,8 +66,8 @@ public final class WeatherService {
     private static volatile long overrideGeneration;
     /** The overworld's {@link WeatherClock}, attached at the first tick after start. */
     private static volatile WeatherClock weatherClock;
-    private static final ConcurrentHashMap<Long, Cached> CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Cached> RECENT = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Cached> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Cached> RECENT = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private record Cached(long tick, WeatherModel.Sample s) {
     }
@@ -77,9 +78,9 @@ public final class WeatherService {
      */
     private static volatile double seasonDoy = Double.NaN;
     /** The climate under each 64-block cell for {@link #temperatureAt}: {temperature, elevation, lapse}. Static. */
-    private static final ConcurrentHashMap<Long, float[]> CLIMATE_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, float[]> CLIMATE_CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     /** Annual normals per 64-block cell for {@link #normalsAt}: {temperature, elevation, lapse, precip, amplitude}. */
-    private static final ConcurrentHashMap<Long, float[]> NORMALS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, float[]> NORMALS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     /**
      * A {@code /weather} command: 0 none, 1 clear, 2 rain, 3 thunder, until a game tick. {@link #apply} is today's
@@ -214,6 +215,7 @@ public final class WeatherService {
 
     /** The weather at block (x, z) of the overworld now. */
     public static WeatherModel.Sample at(Level level, double bx, double bz) {
+        int world = WorldCaches.number();
         WeatherModel m = model;
         if (m == null) return WeatherModel.Sample.CLEAR;
         long tick = level.getGameTime();
@@ -223,7 +225,7 @@ public final class WeatherService {
         if (c != null && tick - c.tick() >= 0 && tick - c.tick() < CACHE_TICKS) return c.s();
         WeatherModel.Sample s = applyOverride(compute(m, level, bx, bz, tick), tick);
         if (CACHE.size() > 4096) CACHE.clear();
-        CACHE.put(key, new Cached(tick, s));
+        WorldCaches.put(CACHE, key, new Cached(tick, s), world);
         return s;
     }
 
@@ -428,6 +430,7 @@ public final class WeatherService {
     }
 
     private static float airAt(BlockPos pos, boolean dayMean) {
+        int world = WorldCaches.number();
         MinecraftServer srv = SERVER;
         if (!onServerThread() || srv == null) return Float.NaN;
         ServerLevel level = srv.overworld();
@@ -447,7 +450,7 @@ public final class WeatherService {
             // kept only once all four coarse cells around are solved: a blend of some of them would stay for good
             if (climateSolved(xM, zM)) {
                 if (CLIMATE_CACHE.size() > 16384) CLIMATE_CACHE.clear();
-                CLIMATE_CACHE.put(key, c);
+                WorldCaches.put(CLIMATE_CACHE, key, c, world);
             }
         }
         float altitude = (float) (Math.max(0, pos.getY() - HeightConverter.seaLevel()) * mpb);
@@ -463,6 +466,7 @@ public final class WeatherService {
      * weather. The climate of each 64-block cell is cached for good once solved.
      */
     public static float[] normalsAt(BlockPos pos) {
+        int world = WorldCaches.number();
         double mpb = metresPerBlock();
         int cx = Math.floorDiv(pos.getX(), CACHE_BLOCKS), cz = Math.floorDiv(pos.getZ(), CACHE_BLOCKS);
         long key = (((long) cx) << 32) ^ (cz & 0xffffffffL);
@@ -480,7 +484,7 @@ public final class WeatherService {
             float lapse = Math.max(-9.8f, Math.min(-4f, -6.5f + 0.0015f * precip)) / 1000f;
             c = new float[]{temp, elev, lapse, precip, climateAmplitude(xM, zM)};
             if (NORMALS.size() > 16384) NORMALS.clear();
-            NORMALS.put(key, c);
+            WorldCaches.put(NORMALS, key, c, world);
         }
         float altitude = (float) (Math.max(0, pos.getY() - HeightConverter.seaLevel()) * mpb);
         float t = c[0] + c[2] * (altitude - c[1]);
@@ -548,6 +552,7 @@ public final class WeatherService {
 
     /** Rain over the last ten minutes at a block (0..1), for how full and fast rivers run. */
     public static float recentRain(Level level, double bx, double bz) {
+        int world = WorldCaches.number();
         WeatherModel m = model;
         if (m == null) return 0f;
         long tick = level.getGameTime();
@@ -562,7 +567,7 @@ public final class WeatherService {
         }
         WeatherModel.Sample s = applyOverride(WeatherModel.Sample.CLEAR.with(sum / 4f, 0f, 0f), tick);
         if (RECENT.size() > 1024) RECENT.clear();
-        RECENT.put(key, new Cached(tick, s));
+        WorldCaches.put(RECENT, key, new Cached(tick, s), world);
         return s.rain();
     }
 

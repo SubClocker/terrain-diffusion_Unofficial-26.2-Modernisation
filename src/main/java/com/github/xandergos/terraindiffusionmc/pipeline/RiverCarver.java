@@ -276,7 +276,15 @@ final class RiverCarver {
      * @return water and current per pixel, or null when no river water lies in the window
      */
     static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, RiverRouter router) {
-        if (router == null) return null;
+        return router == null ? null : carve(elev, H, W, i0, j0, scale, router::cell);
+    }
+
+    /** The rivers of a coarse cell; null for none. */
+    interface Cells {
+        RiverRouter.CellRivers cell(int ci, int cj);
+    }
+
+    static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, Cells rivers) {
         boolean natural = WorldTerrain.naturalRivers();
         float bm = RES / scale;    // metres per block
         // half width a channel is carved at the least: a block (two blocks wide); where relief
@@ -304,7 +312,9 @@ final class RiverCarver {
         int nJunctions = 0;
         for (int ci = ci0; ci <= ci1; ci++) {
             for (int cj = cj0; cj <= cj1; cj++) {
-                RiverRouter.CellRivers cr = com.github.xandergos.terraindiffusionmc.hydro.Waterfalls.shape(router.cell(ci, cj));   // waterfalls (identity when off)
+                RiverRouter.CellRivers cr = rivers.cell(ci, cj);
+                if (cr == null) continue;
+                cr = com.github.xandergos.terraindiffusionmc.hydro.Waterfalls.shape(cr);   // waterfalls (identity when off)
                 if (cr.isEmpty()) continue;
                 // block pixels of this window inside this cell
                 int cr0 = Math.max(0, ci * HydroNetwork.CELL * scale - i0);

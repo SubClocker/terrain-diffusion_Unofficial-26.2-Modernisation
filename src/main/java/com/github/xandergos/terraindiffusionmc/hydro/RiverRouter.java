@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.hydro;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
@@ -125,6 +126,10 @@ public final class RiverRouter {
     static final float GRADE_SHARE = 0.55f;
     /** Steepest grade (m/m) a river graded to the sea keeps over its knickzone: rapids, short of a waterfall's. */
     static final float KNICK_SLOPE = 0.04f;
+    /** Farthest (m, counted longer over higher ground) a course that ends short of the sea at the coast runs on to it. */
+    private static final float STRIP_M = 600f;
+    /** Highest ground (m) of the strip it runs through: a beach ridge, sand and shingle the stream keeps open. */
+    private static final float RIDGE_M = 4f;
     /** Channel widths before the sea over which a river runs straight (and as many again easing into its bends). */
     static final float MOUTH_STRAIGHT_W = 5f;
     /** Widths of a reach that must be free to meander (about two bends) for its meander belt to grow. */
@@ -773,9 +778,34 @@ public final class RiverRouter {
         meander.SetFractalGain(0.35f);
     }
 
+    /**
+     * About the rivers of a coarse cell, from the finished ground of this cell alone: those of the drainage network as
+     * {@link #cell} has them, and the streams that rise in the cell itself. Streams that enter from the cells beside are
+     * missing, and the others are not joined up with them. {@link #cell} reads the ground of the four cells beside as
+     * well; for choosing where a settlement stands this is enough. Call on the inference thread.
+     */
+    public CellRivers sketch(int ci, int cj) {
+        forget();
+        return fineDrainage() && fineSource != null ? withStreams(ci, cj, false) : compute(ci, cj, true);
+    }
+
     /** Rivers of coarse cell (ci = row/Z, cj = column/X). Call on the inference thread. */
     public CellRivers cell(int ci, int cj) {
         long key = ((long) ci << 32) ^ (cj & 0xffffffffL);
+        forget();
+        synchronized (cache) {
+            CellRivers r = cache.get(key);
+            if (r != null) return r;
+        }
+        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, true) : compute(ci, cj, true);
+        synchronized (cache) {
+            cache.put(key, r);
+        }
+        return r;
+    }
+
+    /** Forgets what was made for another world. */
+    private void forget() {
         synchronized (cache) {
             if (madeFor != madeFor()) {   // another world, whose rivers are made differently
                 cache.clear();
@@ -796,14 +826,7 @@ public final class RiverRouter {
                 }
                 madeFor = madeFor();
             }
-            CellRivers r = cache.get(key);
-            if (r != null) return r;
         }
-        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj) : compute(ci, cj, true);
-        synchronized (cache) {
-            cache.put(key, r);
-        }
-        return r;
     }
 
     private float[] ring(int ci, int cj) {
@@ -1832,8 +1855,8 @@ public final class RiverRouter {
         return true;
     }
 
-    /** Relief version 7: a cell's rivers of the drainage network and its streams. */
-    private CellRivers withStreams(int ci, int cj) {
+    /** Relief version 7: a cell's rivers of the drainage network and its streams, with or without those the cells beside send in. */
+    private CellRivers withStreams(int ci, int cj, boolean beside) {
         CellRivers net = network(ci, cj);
         List<Reach> reaches = new ArrayList<>(net.reaches);
         List<Lake> lakes = new ArrayList<>(net.lakes);
@@ -1847,7 +1870,7 @@ public final class RiverRouter {
         StreamTable[] in = new StreamTable[4];
         // (one deep: each neighbour's table from its own ground alone, so a cell needs only its
         // four neighbours' networks and ground, not those of the cells beyond them)
-        for (int k = 0; k < 4; k++) in[k] = ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]);
+        for (int k = 0; k < 4; k++) in[k] = beside ? ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]) : NO_STREAMS;
         streams(ci, cj, fg, net, in, reaches, lakes, res.notes, null);
         int lowered = lowerToStreams(ci, cj, in, reaches);
         if (lowered > 0) res.notes.append(" [entries lowered ").append(lowered).append("]");
@@ -3241,6 +3264,48 @@ public final class RiverRouter {
             for (int row = 0; row < cells; row += 2) {
                 for (int col = 0; col < cells; col += 2) {
                     if (fine.g[(row + pad) * fine.n + col + pad] < 0f && ++wetPx >= 64) return true;
+                }
+            }
+            return false;
+        }
+
+        private FineGround shore;
+        private boolean[] dips;
+
+        /**
+         * The side of the shore the ground lies on as the blocks are drawn: below 0 for the sea
+         * ({@link CoastStep#shoreSide}).
+         */
+        FineGround shore() {
+            if (shore == null) {
+                int n = fine.n;
+                float[][] rows = new float[n][];
+                for (int r = 0; r < n; r++) rows[r] = Arrays.copyOfRange(fine.g, r * n, (r + 1) * n);
+                rows = CoastStep.shoreSide(rows, n, n);
+                float[] side = new float[n * n];
+                for (int r = 0; r < n; r++) System.arraycopy(rows[r], 0, side, r * n, n);
+                boolean[] d = new boolean[n * n];
+                CoastStep.patches(side, n, n, d);
+                dips = d;
+                shore = new FineGround(side, fine.i0, fine.j0, n);
+            }
+            return shore;
+        }
+
+        /**
+         * Whether the sea as the blocks are drawn covers native position (i, j): water joined to the
+         * open sea, not a dip in the land behind it (the shore's own test, {@link CoastStep#patches};
+         * the margin around the cell is wider than the longest dip, so one that starts in the cell
+         * lies whole in the ground looked at).
+         */
+        boolean drawnSea(float i, float j) {
+            FineGround s = shore();
+            if (s.atCubic(i, j) >= 0f) return false;
+            int y0 = (int) Math.floor(i) - s.i0, x0 = (int) Math.floor(j) - s.j0;
+            for (int y = Math.max(0, y0 - 1); y <= Math.min(s.n - 1, y0 + 1); y++) {
+                for (int x = Math.max(0, x0 - 1); x <= Math.min(s.n - 1, x0 + 1); x++) {
+                    int p = y * s.n + x;
+                    if (s.g[p] < 0f && !dips[p]) return true;
                 }
             }
             return false;
@@ -7803,7 +7868,10 @@ public final class RiverRouter {
                     return;
                 }
                 Reach rc = reachOf(end + 1, true, true, -1);
-                if (rc != null) out.add(rc);
+                if (rc == null) return;
+                out.add(rc);
+                Reach on = outToSea(end);
+                if (on != null) out.add(on);
             }
 
             /** Vertex where this course meets the sea (terrain version 4), or -1 if it does not. */
@@ -8115,6 +8183,107 @@ public final class RiverRouter {
                     interiorEnd = n - 1;
                     if (v4 ? openSea(n - 1) : fg.at(ni(n - 1), nj(n - 1)) < 0f) return;
                 }
+            }
+
+            /** Whether a channel {@code wide} times the river's width touches the sea as the blocks are drawn at vertex k ({@link Grid#drawnSea}). */
+            private boolean atSea(int k, float wide) {
+                float i = ni(k), j = nj(k);
+                if (grid.drawnSea(i, j)) return true;
+                float hw = wide * halfWidthM(q[k]) / RES;
+                if (hw < 0.25f) return false;
+                for (int a = 0; a < 8; a++) {
+                    if (grid.drawnSea(i + hw * (float) Math.cos(a * Math.PI / 4), j + hw * (float) Math.sin(a * Math.PI / 4))) return true;
+                }
+                return false;
+            }
+
+            /**
+             * A course that has come to the coast may still end short of the sea: in a dip there (ground
+             * below sea level that no water joins to the sea), or in the head of an inlet so narrow that
+             * the smoothed shore closes it ({@link Grid#drawnSea}). It then runs on into the sea in a reach
+             * of its own, at sea level and no wider than the stream itself: along its course if that gets
+             * there, else down the lowest way over the strip of land before it. Where that strip is higher
+             * than a beach ridge ({@link #RIDGE_M}) and than the stream cuts down ({@link #maxCut}), or the
+             * sea farther than {@link #STRIP_M}, the course ends where it did, in a pool behind the shore.
+             *
+             * @return the reach from vertex {@code end} on, or null if the course needs none or finds no way
+             */
+            private Reach outToSea(int end) {
+                int k = end;
+                while (k < n && !atSea(k, 1f)) k++;
+                // (a river's mouth is three widths wide, see reachOf)
+                if (k == end || atSea(end, 3f)) return null;
+                Poly on = new Poly();
+                if (k < n) for (int t = end; t <= k; t++) on.add(r[t], c[t], 0f, q[end], false);
+                else if (!lowWay(end, on)) return null;
+                int m = 1;
+                while (m < on.n - 1 && !on.atSea(m, 1f)) m++;
+                return on.reachOf(m + 1, true, false, -1);
+            }
+
+            /** The lowest way from vertex k into the sea as the blocks are drawn, into {@code on}; false if there is none. */
+            private boolean lowWay(int k, Poly on) {
+                FineGround fg = grid.fine, shore = grid.shore();
+                int w = fg.n, from = ((int) Math.floor(ni(k)) - fg.i0) * w + (int) Math.floor(nj(k)) - fg.j0;
+                float hw = halfWidthM(q[k]), top = Math.max(RIDGE_M, maxCut(q[k], 0f));
+                // the channel and its banks stay inside the cell (as {@link #room})
+                int pad = (int) Math.ceil((hw + bankM(hw)) / RES) + 2, lo = FineGround.PAD + pad, hi = FineGround.PAD + HydroNetwork.CELL - 1 - pad;
+                float[] cost = new float[w * w];
+                int[] back = new int[w * w];
+                Arrays.fill(cost, Float.MAX_VALUE);
+                PriorityQueue<long[]> pq = new PriorityQueue<>((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0]) : Long.compare(a[1], b[1]));
+                cost[from] = 0f;
+                back[from] = -1;
+                pq.add(new long[]{sortable(0f), from});
+                int sea = -1;
+                while (!pq.isEmpty()) {
+                    long[] e = pq.poll();
+                    int p = (int) e[1], y = p / w, x = p % w;
+                    if (sortable(cost[p]) != e[0]) continue;
+                    if (shore.g[p] < 0f && fg.g[p] < 0f && !grid.dips[p]) {
+                        sea = p;
+                        break;
+                    }
+                    for (int d = 0; d < 8; d++) {
+                        int yy = y + HydroNetwork.DI[d], xx = x + HydroNetwork.DJ[d], v = yy * w + xx;
+                        if (yy < lo || xx < lo || yy > hi || xx > hi || fg.g[v] > top) continue;
+                        // (through a dip or a closed inlet for next to nothing, over land the lower the better)
+                        float far = (HydroNetwork.DI[d] != 0 && HydroNetwork.DJ[d] != 0 ? 1.41421f : 1f) * RES;
+                        float c1 = cost[p] + far * (fg.g[v] < 0f ? 0.1f : 1f + fg.g[v]);
+                        if (c1 > STRIP_M || c1 >= cost[v]) continue;
+                        cost[v] = c1;
+                        back[v] = p;
+                        pq.add(new long[]{sortable(c1), v});
+                    }
+                }
+                if (sea < 0) return false;
+                int m = 0;
+                for (int p = sea; p >= 0; p = back[p]) m++;
+                if (m < 2) return false;
+                float[] a = new float[m], b = new float[m];
+                for (int p = sea, t = m - 1; p >= 0; p = back[p], t--) {
+                    a[t] = (fg.i0 - grid.ci * HydroNetwork.CELL + p / w + 0.5f) / LC;
+                    b[t] = (fg.j0 - grid.cj * HydroNetwork.CELL + p % w + 0.5f) / LC;
+                }
+                a[0] = r[k];
+                b[0] = c[k];
+                // (rounded corners, its ends kept)
+                for (int o = 0; o < 2; o++) {
+                    float pa = a[0], pb = b[0];
+                    for (int t = 1; t < m - 1; t++) {
+                        float na = 0.25f * pa + 0.5f * a[t] + 0.25f * a[t + 1], nb = 0.25f * pb + 0.5f * b[t] + 0.25f * b[t + 1];
+                        pa = a[t];
+                        pb = b[t];
+                        a[t] = na;
+                        b[t] = nb;
+                    }
+                }
+                on.add(a[0], b[0], 0f, q[k], false);
+                for (int t = 1; t < m; t++) {
+                    on.add(0.5f * (a[t - 1] + a[t]), 0.5f * (b[t - 1] + b[t]), 0f, q[k], false);
+                    on.add(a[t], b[t], 0f, q[k], false);
+                }
+                return true;
             }
 
             /**

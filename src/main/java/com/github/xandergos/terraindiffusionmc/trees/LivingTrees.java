@@ -227,7 +227,7 @@ public final class LivingTrees {
         TreeRecord.Trees all = of(chunk, true);
         all.list.removeIf(o -> o.x == t.x && o.z == t.z && o.y == t.y);
         all.list.add(t);
-        if (!(level instanceof ServerLevel)) all.home++;
+        if (!(level instanceof ServerLevel) && (flags & TreeRecord.KEPT) == 0) all.home++;
         chunk.markUnsaved();
         if (level instanceof ServerLevel s && chunk instanceof LevelChunk c) watch(s).add(c);
         return t;

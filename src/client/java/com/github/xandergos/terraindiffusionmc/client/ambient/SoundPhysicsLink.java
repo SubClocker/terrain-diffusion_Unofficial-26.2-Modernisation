@@ -236,8 +236,10 @@ public final class SoundPhysicsLink {
                     Vec3 q = clear(level, new Vec3(x, y, z), ear);
                     double b = between(level, q, ear);
                     all++;
-                    if (b == 0) free++;
-                    b += 0.01 * q.distanceTo(from) - (was != null && q.distanceToSqr(was) < 2 ? 0.1 : 0);
+                    boolean clear = b == 0;
+                    if (clear) free++;
+                    // (it stays with the opening it is heard through; with the door shut again it goes back to where it was before)
+                    b += 0.01 * q.distanceTo(from) - (clear && was != null && q.distanceToSqr(was) < 2 ? 0.1 : 0);
                     if (b < least) {
                         least = b;
                         at = q;

@@ -44,7 +44,7 @@ final class Rapids {
         NOISE.SetFrequency(1f);
     }
 
-    private static final Map<RiverRouter.Reach, Rapids> CACHE = new WeakHashMap<>();
+    private static final Map<RiverRouter.Reach, Rapids> CACHE = WorldCaches.kept(new WeakHashMap<>());
     private static final Rapids NONE = new Rapids(null, 0, 0f, null, null, null);
 
     /** The reach's own position and level along its middle (not the reach: it is the key this is kept by). */
@@ -82,10 +82,9 @@ final class Rapids {
             Rapids c = CACHE.get(r);
             if (c != null) return c == NONE ? null : c;
         }
+        int world = WorldCaches.number();
         Rapids c = build(r, all, bm);
-        synchronized (CACHE) {
-            CACHE.put(r, c == null ? NONE : c);
-        }
+        WorldCaches.put(CACHE, r, c == null ? NONE : c, world);
         return c;
     }
 

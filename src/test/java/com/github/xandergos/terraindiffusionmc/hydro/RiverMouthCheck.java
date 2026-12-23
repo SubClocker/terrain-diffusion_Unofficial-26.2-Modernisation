@@ -21,7 +21,8 @@ import java.util.Map;
  * On made-up ground ({@link StandInModels}), in cells where the drainage network brings a large river to the sea: what
  * all mouths of a river carry together is what the river above them carries. And beside a small inlet that a river's channel
  * cuts into on its way down to the sea, its water stands open over no lower ground: it leaves by its mouth, not at its side.
- * Where a river splits on a coast, all of its water goes on, however many arms find room.
+ * Where a river splits on a coast, all of its water goes on, however many arms find room. And a stream that comes to a pool
+ * or a closed inlet just before the sea runs on into the sea. In the finished tiles there every river column holds water.
  */
 public final class RiverMouthCheck {
     /** Rivers from this discharge on (m³/s) are looked at: they are the ones that build deltas. */
@@ -57,6 +58,8 @@ public final class RiverMouthCheck {
         List<RiverRouter.Reach> all = new ArrayList<>();
         for (RiverRouter.Reach r : cell.reaches) if (r.kind != RiverRouter.OXBOW && r.kind != 3 && r.n > 2 && r.discharge != null) all.add(r);
         List<float[]> out = new ArrayList<>();
+        // (a stream led on to the sea as the blocks are drawn: its last reach begins where its course ends, with all its water)
+        all.removeIf(r -> r.mouth && all.stream().anyMatch(o -> o != r && o.mouth && Math.hypot(o.i[o.n - 1] - r.i[0], o.j[o.n - 1] - r.j[0]) < 0.01));
         for (RiverRouter.Reach river : all) {
             float above = most(river), sum = river.mouth ? mouth(river) : 0f, left = river.mouth ? river.discharge[river.n - 1] : 0f;
             if (above < LARGE || river.mouth && all.stream().anyMatch(o -> o != river && most(o) >= most(river) && beginsOn(river, o))) continue;
@@ -155,6 +158,81 @@ public final class RiverMouthCheck {
         return leaks;
     }
 
+    /** An empty course to the sea in cell (ci, cj) on made-up ground: {@code fine} at 30 m, {@code low} at 240 m. */
+    private static Object course(RiverRouter router, int ci, int cj, float[] fine, float[] low, float q) throws Exception {
+        Class<?> gridOf = Class.forName(RiverRouter.class.getName() + "$Grid"), treeOf = Class.forName(RiverRouter.class.getName() + "$Tree"),
+                polyOf = Class.forName(RiverRouter.class.getName() + "$Tree$Poly");
+        int cell = HydroNetwork.CELL, pad = RiverRouter.FineGround.PAD;
+        var newGrid = gridOf.getDeclaredConstructor(RiverRouter.class, float[].class, int.class, int.class, int.class);
+        newGrid.setAccessible(true);
+        Object grid = newGrid.newInstance(router, low, 1, ci, cj);
+        Field ground = gridOf.getDeclaredField("fine"), coast = gridOf.getDeclaredField("coast");
+        ground.setAccessible(true);
+        ground.set(grid, new RiverRouter.FineGround(fine, ci * cell - pad, cj * cell - pad, cell + 2 * pad));
+        coast.setAccessible(true);
+        coast.setBoolean(grid, true);
+        var newTree = treeOf.getDeclaredConstructors()[0];
+        newTree.setAccessible(true);
+        var newPoly = polyOf.getDeclaredConstructors()[0];
+        newPoly.setAccessible(true);
+        return newPoly.newInstance(newTree.newInstance(router, grid, List.of(), null, 1, q, q));
+    }
+
+    /** Native row of the coast, and column of the stream, of the made-up shores of {@link #shortOfTheSea}. */
+    private static final int SHORE = 192, STREAM = 128;
+
+    /**
+     * Made-up ground (m) of native pixel (y, x) of a cell: a plain that rises 0.2 m a pixel from a straight coast, and before
+     * the coast, where the stream comes down, 0: a pool 4 pixels long behind a strip of 3 pixels a metre or two high; 1: an
+     * inlet one pixel wide and 8 long, which the smoothed shore closes; 2: the pool behind a ridge of 14 m; 3: a lagoon
+     * of 1.5 km along the shore.
+     */
+    private static float shore(int kind, int y, int x) {
+        int before = SHORE - 1 - y, side = Math.abs(x - STREAM);
+        if (before < 0) return Math.max(-20f, 2f * before);
+        float land = 1f + 0.2f * before;
+        if (kind == 1) return side == 0 && before < 8 ? -2f : land + 2f;
+        if (before < 3) return kind == 2 ? 14f : land;
+        return before < 7 && side <= (kind == 3 ? 25 : 2) ? -1f : land;
+    }
+
+    /**
+     * Streams that come to water below the sea's level a little before the sea: they run on to the sea as the blocks are drawn,
+     * but for one behind a ridge too high for it and one that reaches a long lagoon, which end there.
+     */
+    static int shortOfTheSea() throws Exception {
+        Method rivers = LocalTerrainProvider.class.getDeclaredMethod("rivers");
+        rivers.setAccessible(true);
+        RiverRouter router = (RiverRouter) rivers.invoke(LocalTerrainProvider.getInstance());
+        String[] what = {"a pool behind a low strip", "an inlet the shore closes", "a pool behind a high ridge", "a lagoon of 1.5 km"};
+        int bad = 0, ci = 4, cj = 4, cell = HydroNetwork.CELL, pad = RiverRouter.FineGround.PAD, w = cell + 2 * pad, samples = 32, px = cell / samples;
+        for (int kind = 0; kind < what.length; kind++) {
+            float[] fine = new float[w * w], low = new float[(samples + 2) * (samples + 2)];
+            for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) fine[y * w + x] = shore(kind, y - pad, x - pad);
+            // (the low-frequency ground meets the sea a sample earlier, as it does on real coasts)
+            for (int y = 0; y < samples + 2; y++) for (int x = 0; x < samples + 2; x++) low[y * (samples + 2) + x] = 2f * ((SHORE - 8f) / px - (y - 0.5f));
+            Object poly = course(router, ci, cj, fine, low, 0.05f);
+            Method add = poly.getClass().getDeclaredMethod("add", float.class, float.class, float.class, float.class, boolean.class),
+                    lay = poly.getClass().getDeclaredMethod("toReaches", List.class);
+            add.setAccessible(true);
+            lay.setAccessible(true);
+            int n = 0;
+            float last = kind == 1 ? SHORE - 7.5f : SHORE - 5f;
+            for (float y = 96f; y <= last + 0.01f; y += 0.5f, n++) add.invoke(poly, y / px, (STREAM + 0.5f) / px, 0.2f * (last - y), 0.05f, false);
+            Field end = poly.getClass().getDeclaredField("interiorEnd");
+            end.setAccessible(true);
+            end.setInt(poly, n - 1);
+            List<RiverRouter.Reach> out = new ArrayList<>();
+            lay.invoke(poly, out);
+            RiverRouter.Reach r = out.get(out.size() - 1);
+            float short0 = SHORE - (r.i[r.n - 1] - ci * cell);
+            boolean good = out.size() == (kind < 2 ? 2 : 1) && r.mouth && (kind < 2 ? short0 < 1.5f : short0 > 3f);
+            if (!good) bad++;
+            System.out.printf(Locale.ROOT, "%s %s: the stream ends %.0f m %s the coast%n", good ? "ok   " : "FAIL ", what[kind], 30f * Math.abs(short0), short0 > 0f ? "before" : "beyond");
+        }
+        return bad;
+    }
+
     /**
      * Lets a river of 100 m3/s come down to a straight made-up coast and split there ({@code deltaArms}), once over an open plain
      * and once in a gorge not every arm finds its way out of, and compares what its mouths carry with what it brings.
@@ -163,26 +241,14 @@ public final class RiverMouthCheck {
         Method rivers = LocalTerrainProvider.class.getDeclaredMethod("rivers");
         rivers.setAccessible(true);
         RiverRouter router = (RiverRouter) rivers.invoke(LocalTerrainProvider.getInstance());
-        Class<?> gridOf = Class.forName(RiverRouter.class.getName() + "$Grid"), treeOf = Class.forName(RiverRouter.class.getName() + "$Tree"),
-                polyOf = Class.forName(RiverRouter.class.getName() + "$Tree$Poly");
         int bad = 0, ci = KNOWN[0][0], cj = KNOWN[0][1], cell = HydroNetwork.CELL, pad = RiverRouter.FineGround.PAD, w = cell + 2 * pad, samples = 32, px = cell / samples;
         float q = 100f, coast = 24f, course = 16f;   // in samples of 240 m
         for (boolean narrow : new boolean[]{false, true}) {
             float[] fine = new float[w * w], low = new float[(samples + 2) * (samples + 2)];
             for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) fine[y * w + x] = plain((y - pad + 0.5f) / px, (x - pad + 0.5f) / px, coast, course, narrow);
             for (int y = 0; y < samples + 2; y++) for (int x = 0; x < samples + 2; x++) low[y * (samples + 2) + x] = plain(y - 0.5f, x - 0.5f, coast, course, narrow);
-            var newGrid = gridOf.getDeclaredConstructor(RiverRouter.class, float[].class, int.class, int.class, int.class);
-            newGrid.setAccessible(true);
-            Object grid = newGrid.newInstance(router, low, 1, ci, cj);
-            Field ground = gridOf.getDeclaredField("fine");
-            ground.setAccessible(true);
-            ground.set(grid, new RiverRouter.FineGround(fine, ci * cell - pad, cj * cell - pad, w));
-            var newTree = treeOf.getDeclaredConstructors()[0];
-            newTree.setAccessible(true);
-            Object tree = newTree.newInstance(router, grid, List.of(), null, 1, q, q);
-            var newPoly = polyOf.getDeclaredConstructors()[0];
-            newPoly.setAccessible(true);
-            Object poly = newPoly.newInstance(tree);
+            Object poly = course(router, ci, cj, fine, low, q);
+            Class<?> polyOf = poly.getClass();
             Method add = polyOf.getDeclaredMethod("add", float.class, float.class, float.class, float.class, boolean.class),
                     split = polyOf.getDeclaredMethod("deltaArms", int.class, List.class);
             add.setAccessible(true);
@@ -202,6 +268,35 @@ public final class RiverMouthCheck {
                     narrow ? "a gorge down to the coast" : "an open coast", q, out.size(), sum);
         }
         return bad;
+    }
+
+    /**
+     * Finished tiles, with every step the game takes, where the courses of a cell end in the sea: a river's water stands
+     * over its bed in every column, so no later step (hills, dunes, scree, the beach) has filled it up.
+     */
+    static int dryBeds(int ci, int cj, int most) throws Exception {
+        int size = 256, scale = 8;
+        java.util.Set<List<Integer>> tiles = new java.util.LinkedHashSet<>();
+        for (RiverRouter.Reach r : LocalTerrainProvider.getRiverCells(ci, cj, ci + 1, cj + 1)[0].reaches) {
+            if (!r.mouth) continue;
+            for (int k : new int[]{r.n - 1, r.n / 2}) tiles.add(List.of(Math.floorDiv(Math.round(r.i[k] * scale), size), Math.floorDiv(Math.round(r.j[k] * scale), size)));
+        }
+        int river = 0, dry = 0, looked = 0;
+        for (List<Integer> t : tiles) {
+            if (looked++ >= most) break;
+            int z = t.get(0) * size, x = t.get(1) * size;
+            LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.getInstance().fetchHeightmap(z, x, z + size, x + size);
+            if (d.water == null) continue;
+            for (int y = 0; y < size; y++) {
+                for (int c = 0; c < size; c++) {
+                    if (d.water[y][c] == LocalTerrainProvider.HeightmapData.NO_WATER) continue;
+                    river++;
+                    if (HeightConverter.convertToMinecraftHeight(d.heightmap[y][c], scale) >= HeightConverter.convertToMinecraftHeight(d.water[y][c], scale)) dry++;
+                }
+            }
+        }
+        System.out.printf("%s cell %d,%d, %d finished tiles at the coast: %d of %d river columns without water over their bed%n", dry == 0 && river > 0 ? "ok   " : "FAIL ", ci, cj, Math.min(looked, most), dry, river);
+        return river > 0 ? dry : 1;
     }
 
     /** Made-up ground (m) at a sample position: a plain a little over the river, falling to a straight coast; or a gorge 120 m wide, 30 m deep, down to the coast. */
@@ -233,7 +328,7 @@ public final class RiverMouthCheck {
         WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, 8);
         LocalTerrainProvider.init(4940325895194806924L);
 
-        int bad = 0, seen = 0, split = 0, leaks = sideLeaks() + splits();
+        int bad = 0, seen = 0, split = 0, leaks = sideLeaks() + splits() + shortOfTheSea() + dryBeds(KNOWN[0][0], KNOWN[0][1], 6);
         // the known cells, then those with a large river whose water goes to the sea from here
         List<int[]> look = new ArrayList<>(List.of(KNOWN));
         List<HydroNetwork.Cell> ends = new ArrayList<>();

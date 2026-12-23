@@ -67,6 +67,8 @@ public final class FloraCatalogue {
                 needWater, shrubEdge, oldOnly, regen, hummock, hollow, mat;
         /** Grows only in worlds with living trees; only in worlds without them. */
         public boolean living, classic;
+        /** Stands only where people planted it, never in the wild. */
+        public boolean planted;
 
         Species(String id, Layer layer, int index, Form[] cold, Form[] small, Form[] mature, Form[] old, Block[] blocks) {
             this.id = id;
@@ -77,6 +79,22 @@ public final class FloraCatalogue {
             this.mature = mature;
             this.old = old;
             this.blocks = blocks;
+        }
+
+        /**
+         * How well the species stands the climate of a place where people plant and tend it, 0..1: annual mean and swing
+         * of the year (degC), rain (mm). They water it when it is young, so that a dry summer counts for less (not at
+         * all for trees of river banks, which get their water from a ditch), and drain
+         * and weed the ground, so that rain keeps it out only far above what it bears among other plants.
+         */
+        public float tended(float mean, float swing, float rain) {
+            float w = Math.max(rain, Math.min(700f, rain * 1.5f + 150f));
+            float v = Math.min(trap(env(Axis.T), mean), Math.min(trap(env(Axis.TMIN), mean - swing), trap(env(Axis.TMAX), mean + swing)));
+            return Math.min(v, Math.min(wetter(env(Axis.P), w), riparian ? 1f : wetter(env(Axis.DRY), w / (20f * Math.max(mean, 0f) + 140f))));
+        }
+
+        private static float wetter(float[] e, float v) {
+            return e != null && v > e[2] ? trap(e, Math.max(e[2], v / 2f)) : trap(e, v);
         }
 
         public float[] env(Axis a) {
@@ -305,6 +323,7 @@ public final class FloraCatalogue {
         s.mat = s.flags.contains("mat");
         s.living = s.flags.contains("living");
         s.classic = s.flags.contains("classic");
+        s.planted = s.flags.contains("planted");
         return s;
     }
 

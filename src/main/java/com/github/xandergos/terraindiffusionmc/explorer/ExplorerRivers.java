@@ -711,7 +711,7 @@ final class ExplorerRivers {
             } catch (Throwable e) {
                 LOG.warn("The explorer's river work failed", e);
                 done = true;
-                why = String.valueOf(e.getMessage());
+                why = ExplorerServer.say(e);
             }
             if (done) {
                 t.missing.clear();   // it may be taken up again

@@ -1,17 +1,28 @@
 package com.github.xandergos.terraindiffusionmc.config;
 
 import net.fabricmc.loader.api.FabricLoader;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Properties;
 
+/**
+ * The options in {@code config/terrain-diffusion-mc.properties}, which {@link ServerOptions} describes. Two values are
+ * kept of each: the one in the file ({@link #saved}) and the one that counts now ({@link #active}, what every reader
+ * below gives). They differ for an option that waits for the next start of the game or of the world
+ * ({@link ConfigOption.When}).
+ */
 public final class TerrainDiffusionConfig {
+    private static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion-mc");
     private static final String FILE_NAME = "terrain-diffusion-mc.properties";
     private static final String RESOURCE_PATH = "/" + FILE_NAME;
-    private static final Properties PROPERTIES = new Properties();
+    private static final Properties PROPERTIES = new Properties(), SAVED = new Properties();
     private static final String BUILD_VARIANT = readBuildVariant();
     private static final boolean DEFAULT_OFFLOAD_MODELS = true;
     private static final boolean DEFAULT_VALIDATE_MODEL = true;
@@ -19,18 +30,16 @@ public final class TerrainDiffusionConfig {
     private static final int DEFAULT_TILE_SIZE = 256;
 
     static {
-        loadDefaults();
-        Path configPath = resolveConfigPath();
-        if (configPath != null) {
-            loadOverrides(configPath);
-        }
+        readFile();
+        PROPERTIES.putAll(SAVED);
     }
 
-    // Asked for at every block of a new chunk (each is part of the terrain tiles' key): looked up and parsed once. The
-    // properties do not change after the block above.
+    // Asked for at every block of a new chunk (each is part of the terrain tiles' key): looked up and parsed once here,
+    // and the last two again when a world opens.
     private static final int TILE_SIZE = checkedTileSize();
-    private static final boolean LANDSCAPE_EVOLUTION = readBoolean("worldgen.landscape_evolution", false);
-    private static final boolean BARRIER_ISLANDS = readBoolean("worldgen.barrier_islands", false);
+    private static volatile boolean landscapeEvolution = readBoolean("worldgen.landscape_evolution", false);
+    private static volatile boolean barrierIslands = readBoolean("worldgen.barrier_islands", false);
+    private static volatile int landVersion;
 
     private TerrainDiffusionConfig() {
     }
@@ -117,7 +126,7 @@ public final class TerrainDiffusionConfig {
      * walls cut back to the rock's critical slope; a port of Tadpole and Landlab). Off by default.
      */
     public static boolean landscapeEvolution() {
-        return LANDSCAPE_EVOLUTION;
+        return landscapeEvolution;
     }
 
     /**
@@ -133,7 +142,7 @@ public final class TerrainDiffusionConfig {
      * the BRIE model; see the barrier pass of the pipeline).
      */
     public static boolean barrierIslands() {
-        return BARRIER_ISLANDS;
+        return barrierIslands;
     }
 
     /**
@@ -323,7 +332,7 @@ public final class TerrainDiffusionConfig {
     }
 
     /** {@code on/true/yes} as true, {@code off/false/no} as false, anything else the default. */
-    private static boolean readSwitch(String key, boolean def) {
+    public static boolean readSwitch(String key, boolean def) {
         String v = readString(key, def ? "on" : "off");
         if (v == null) return def;
         return switch (v.trim().toLowerCase(java.util.Locale.ROOT)) {
@@ -382,29 +391,158 @@ public final class TerrainDiffusionConfig {
     private static int checkedTileSize() {
         int configuredTileSize = readInt("tile_size", DEFAULT_TILE_SIZE);
         if (configuredTileSize <= 0 || !isPowerOfTwo(configuredTileSize)) {
-            System.err.println("Invalid tile_size: " + configuredTileSize + ", using default " + DEFAULT_TILE_SIZE);
+            LOG.warn("tile_size must be a power of 2, not {}; using {}", configuredTileSize, DEFAULT_TILE_SIZE);
             return DEFAULT_TILE_SIZE;
         }
         return configuredTileSize;
     }
 
-    private static void loadDefaults() {
-        boolean loadedFromResource = false;
-        try (InputStream in = TerrainDiffusionConfig.class.getResourceAsStream(RESOURCE_PATH)) {
-            if (in != null) {
-                PROPERTIES.load(in);
-                loadedFromResource = true;
+    // ---- the file ----
+
+    /** The file as it stands, over the defaults the mod brings. A first start writes it, a later one adds what is new. */
+    private static void readFile() {
+        Properties all = new Properties();
+        try {
+            all.load(new java.io.StringReader(template()));
+            Path file = file();
+            if (file == null) {
+                // a tool outside the game: the defaults
+            } else if (Files.exists(file)) {
+                Properties own = OptionsFile.read(file);
+                java.util.Map<String, String> missing = new java.util.LinkedHashMap<>();
+                for (String key : keysInOrder()) if (!own.containsKey(key)) missing.put(key, all.getProperty(key));
+                all.putAll(own);
+                if (!missing.isEmpty()) OptionsFile.write(file, missing, TerrainDiffusionConfig::comment);
+            } else {
+                OptionsFile.replace(file, template());
             }
         } catch (IOException e) {
-            System.err.println("Failed to load default config from resource: " + e.getMessage());
+            LOG.warn("Could not read or complete {}: {}", FILE_NAME, e.toString());
         }
+        SAVED.putAll(all);
+    }
 
-        if (!loadedFromResource) {
-            PROPERTIES.setProperty("inference.device", "gpu");
-            PROPERTIES.setProperty("validate_model", String.valueOf(DEFAULT_VALIDATE_MODEL));
-            PROPERTIES.setProperty("tile_size", String.valueOf(DEFAULT_TILE_SIZE));
+    /**
+     * Writes these values into the file and has them count as soon as each can ({@link ConfigOption#when}). While a world
+     * runs in this program, call it on its server's thread. A key or a value that does not exist is left out, and
+     * what the file says already stays as it is written there.
+     *
+     * @throws IOException if the file could not be written; nothing has changed then
+     */
+    public static synchronized void change(java.util.Map<String, String> wanted) throws IOException {
+        java.util.Map<String, String> ok = new java.util.LinkedHashMap<>();
+        wanted.forEach((key, value) -> {
+            ConfigOption o = ServerOptions.get(key);
+            String v = o == null || !o.changeable() ? null : o.check(value);
+            if (v == null) LOG.warn("Not an option or not a value for it: {} = {}", key, value);
+            else if (!o.same(SAVED.getProperty(key), v)) ok.put(key, v);
+        });
+        if (ok.isEmpty()) return;
+        Path file = file();
+        if (file != null) OptionsFile.write(file, ok, TerrainDiffusionConfig::comment);
+        java.util.Set<Runnable> after = new java.util.LinkedHashSet<>();
+        ok.forEach((key, v) -> {
+            SAVED.setProperty(key, v);
+            ConfigOption o = ServerOptions.get(key);
+            if (o.when != ConfigOption.When.AT_ONCE && o.when != ConfigOption.When.NEW_CHUNKS) return;
+            boolean same = o.same(PROPERTIES.getProperty(key), v);
+            PROPERTIES.setProperty(key, v);
+            if (!same && o.after() != null) after.add(o.after());
+        });
+        after.forEach(Runnable::run);
+    }
+
+    /** {@link #change} for one option. */
+    public static void set(String key, String value) {
+        try {
+            change(java.util.Map.of(key, value));
+        } catch (IOException e) {
+            LOG.warn("Could not write {}: {}", FILE_NAME, e.toString());
         }
     }
+
+    /**
+     * A world is opened, before anything of it is made: the file is read again and everything in it counts, but for what
+     * waits for the next start of the game.
+     */
+    public static synchronized void worldOpens() {
+        readFile();
+        boolean land = false;
+        for (String key : SAVED.stringPropertyNames()) {
+            ConfigOption o = ServerOptions.get(key);
+            String was = PROPERTIES.getProperty(key), now = SAVED.getProperty(key);
+            if (o != null && o.when == ConfigOption.When.RESTART) continue;
+            land |= o != null && ServerOptions.shapesLand(o) && !o.same(was, now);
+            PROPERTIES.setProperty(key, now);
+        }
+        if (!land) return;
+        landscapeEvolution = readBoolean("worldgen.landscape_evolution", false);
+        barrierIslands = readBoolean("worldgen.barrier_islands", false);
+        landVersion++;
+    }
+
+    /** Counts how often options that shape the land came to count: what was worked out under another number is not to be used. */
+    public static int landVersion() {
+        return landVersion;
+    }
+
+    /** What the file says of an option. */
+    public static String saved(String key) {
+        return SAVED.getProperty(key, "").trim();
+    }
+
+    /** What counts now. */
+    public static String active(String key) {
+        return PROPERTIES.getProperty(key, "").trim();
+    }
+
+    /** The file the mod brings, which a first start copies. */
+    static String template() {
+        try (InputStream in = TerrainDiffusionConfig.class.getResourceAsStream(RESOURCE_PATH)) {
+            if (in != null) return new String(in.readAllBytes(), StandardCharsets.ISO_8859_1);
+        } catch (IOException e) {
+            LOG.warn("Could not read the default settings: {}", e.toString());
+        }
+        return "";
+    }
+
+    /** The comment lines over an option in the file the mod brings. */
+    private static List<String> comment(String key) {
+        return comments().getOrDefault(key, List.of());
+    }
+
+    private static java.util.Set<String> keysInOrder() {
+        return comments().keySet();
+    }
+
+    private static java.util.Map<String, List<String>> comments() {
+        java.util.Map<String, List<String>> all = new java.util.LinkedHashMap<>();
+        List<String> comment = new java.util.ArrayList<>();
+        for (String line : template().lines().toList()) {
+            String t = line.trim();
+            if (t.isEmpty()) {
+                comment.clear();
+            } else if (t.startsWith("#") || t.startsWith("!")) {
+                comment.add(line);
+            } else {
+                int eq = t.indexOf('=');
+                all.put((eq >= 0 ? t.substring(0, eq) : t).trim(), List.copyOf(comment));
+                comment.clear();
+            }
+        }
+        return all;
+    }
+
+    private static Path file() {
+        try {
+            String given = System.getProperty("terrain-diffusion.config");   // for tools: the folder
+            return (given != null ? Path.of(given) : FabricLoader.getInstance().getConfigDir()).resolve(FILE_NAME);
+        } catch (RuntimeException e) {
+            return null;   // a tool without the game
+        }
+    }
+
+    // ---- reading ----
 
     /** Every option and its value, in the order of their names. */
     public static java.util.SortedMap<String, String> all() {
@@ -416,109 +554,6 @@ public final class TerrainDiffusionConfig {
     public static String readString(String key, String defaultValue) {
         String value = PROPERTIES.getProperty(key);
         return value != null ? value.trim().toLowerCase() : defaultValue;
-    }
-
-    private static Path resolveConfigPath() {
-        try {
-            return FabricLoader.getInstance().getConfigDir().resolve(FILE_NAME);
-        } catch (RuntimeException e) {
-            System.err.println("Fabric Loader config directory unavailable: " + e.getMessage());
-            return null;
-        }
-    }
-
-    private static void loadOverrides(Path configPath) {
-        try {
-            Files.createDirectories(configPath.getParent());
-            if (Files.exists(configPath)) {
-                try (InputStream in = Files.newInputStream(configPath)) {
-                    Properties overrides = new Properties();
-                    overrides.load(in);
-                    PROPERTIES.putAll(overrides);
-                    appendMissing(configPath, overrides);
-                }
-            } else {
-                writeConfig(configPath);
-            }
-        } catch (IOException e) {
-            System.err.println("Failed to read config file: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Adds to the player's file every option of the default file it lacks (with its comment and
-     * default value), so the file always lists every option; values already set are never touched.
-     */
-    private static void appendMissing(Path configPath, Properties present) {
-        java.util.List<String> lines;
-        try (InputStream in = TerrainDiffusionConfig.class.getResourceAsStream(RESOURCE_PATH)) {
-            if (in == null) return;
-            lines = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1).lines().toList();
-        } catch (IOException e) {
-            return;
-        }
-        StringBuilder add = new StringBuilder();
-        java.util.List<String> comment = new java.util.ArrayList<>();
-        for (String line : lines) {
-            String t = line.trim();
-            if (t.isEmpty()) {
-                comment.clear();
-            } else if (t.startsWith("#") || t.startsWith("!")) {
-                comment.add(line);
-            } else {
-                int eq = t.indexOf('=');
-                String key = (eq >= 0 ? t.substring(0, eq) : t).trim();
-                if (!present.containsKey(key)) {
-                    add.append(System.lineSeparator());
-                    for (String c : comment) add.append(c).append(System.lineSeparator());
-                    add.append(line).append(System.lineSeparator());
-                }
-                comment.clear();
-            }
-        }
-        if (add.isEmpty()) return;
-        try {
-            Files.writeString(configPath, add, java.nio.charset.StandardCharsets.ISO_8859_1,
-                    java.nio.file.StandardOpenOption.APPEND);
-        } catch (IOException e) {
-            System.err.println("Failed to add new options to config file: " + e.getMessage());
-        }
-    }
-
-    private static void writeConfig(Path configPath) {
-        try (InputStream defaultConfigInputStream = TerrainDiffusionConfig.class.getResourceAsStream(RESOURCE_PATH)) {
-            if (defaultConfigInputStream != null) {
-                Files.copy(defaultConfigInputStream, configPath);
-                return;
-            }
-            System.err.println("Default config resource not found: " + RESOURCE_PATH);
-        } catch (IOException e) {
-            System.err.println("Failed to copy default config resource: " + e.getMessage());
-        }
-    }
-
-    /** Sets an option for this game and in the player's file: its line is replaced, everything else stays as it is. */
-    public static void set(String key, String value) {
-        PROPERTIES.setProperty(key, value);
-        Path path = resolveConfigPath();
-        if (path == null) return;
-        try {
-            java.util.List<String> lines = new java.util.ArrayList<>(Files.exists(path)
-                    ? Files.readAllLines(path, java.nio.charset.StandardCharsets.ISO_8859_1) : java.util.List.of());
-            boolean found = false;
-            for (int i = 0; i < lines.size(); i++) {
-                String t = lines.get(i).trim();
-                int eq = t.indexOf('=');
-                if (eq > 0 && !t.startsWith("#") && !t.startsWith("!") && t.substring(0, eq).trim().equals(key)) {
-                    lines.set(i, key + "=" + value);
-                    found = true;
-                }
-            }
-            if (!found) lines.add(key + "=" + value);
-            Files.write(path, lines, java.nio.charset.StandardCharsets.ISO_8859_1);
-        } catch (IOException e) {
-            System.err.println("Failed to save option " + key + ": " + e.getMessage());
-        }
     }
 
     public static boolean readBoolean(String key, boolean defaultValue) {
@@ -540,9 +575,9 @@ public final class TerrainDiffusionConfig {
         String value = PROPERTIES.getProperty(key);
         if (value == null) return defaultValue;
         try {
-            return Integer.parseInt(value);
+            return Integer.parseInt(value.trim());
         } catch (NumberFormatException e) {
-            System.err.println("Invalid int for " + key + ": " + value + ", using default " + defaultValue);
+            LOG.warn("Not a whole number for {}: {}; using {}", key, value, defaultValue);
             return defaultValue;
         }
     }
