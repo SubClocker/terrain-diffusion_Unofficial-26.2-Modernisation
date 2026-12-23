@@ -1121,7 +1121,10 @@ final class Church {
         if (lev > 2) r.put(c + n - 1, first, B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
         // ---- lamps
         int high = lev < 3 ? 3 : 4;
-        for (int z = first + 1; z < last; z += 5) hang(c, z, lev > 7 ? 6 : high);
+        int boat = -9;
+        if ((l.t == Tradition.COAST || l.t == Tradition.NORTH_COAST) && lev < 7 && k.roll(249) < 0.4)
+            for (int i = 0, m = first + (last - first > 14 ? 9 : 4); i < 9 && boat < 0; i++) { int z = m + ((i & 1) == 0 ? i / 2 : -(i + 1) / 2); if (z > first + 2 && z < last - 2 && boat(z)) boat = z; }
+        for (int z = first + 1; z < last; z += 5) if (Math.abs(z - boat) > 2) hang(c, z, lev > 7 ? 6 : high);
         if (n > 3) for (int s = -1; s <= 1; s += 2) for (int z = first + 3; z < last; z += 5) hang(c + s * (n - 1), z, high);
         if (aisles) for (int s = -1; s <= 1; s += 2) {
             int x = c + s * (n + H) / 2;
@@ -1132,20 +1135,27 @@ final class Church {
         if (arms && aisles) for (int s = -1; s <= 1; s += 2) for (int z = xz0 + 2; z < xz1; z += 4) hang(c + s * (H - 2), z, 5);
         for (int z = first; z < last; z++) if (k.free(c, 0, z)) k.set(c, 0, z, cloth);
         gallery(r, ship, first);
-        if ((l.t == Tradition.COAST || l.t == Tradition.NORTH_COAST) && lev < 7 && k.roll(249) < 0.4) boat(first + (last - first > 14 ? 9 : 4));
     }
 
     /** A small ship under the ceiling of a church by the sea, hung up by those who came home. */
-    private void boat(int z) {
-        int y = Math.max(4, hi - 4), up = y + 1;
-        while (up < y + 9 && k.free(c, up, z)) up++;
-        if (up < y + 2 || up > y + 8 || !Kit.full(k.at(c, up, z)) && !(k.at(c, up, z).getBlock() instanceof net.minecraft.world.level.block.StairBlock)) return;
-        for (int s = -1; s <= 1; s++) if (!k.free(c, y, z + s) || !k.free(c, y + 1, z + s) || !k.free(c, y - 1, z + s)) return;
-        k.set(c, y, z, l.board);
-        for (int s = -1; s <= 1; s += 2) k.set(c, y, z + s, stair(l.boardStair, s < 0 ? Direction.SOUTH : Direction.NORTH, true));
-        k.set(c, y + 1, z, l.fence);
-        k.set(c, y + 1, z + 1, B("white_stained_glass_pane"));
-        for (int v = y + 2; v < up; v++) k.set(c, v, z, B("iron_chain"));
+    private boolean boat(int z) {
+        int y = Math.max(3, hi - 4);
+        int[] up = new int[2];
+        for (int e = 0; e < 2; e++) {   // a chain at the bow and one at the stern
+            int q = z + 4 * e - 2, v = y + 1;
+            while (v < y + 9 && k.free(c, v, q)) v++;
+            BlockState over = k.at(c, v, q);
+            if (v < y + 2 || v > y + 8 || !over.isFaceSturdy(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO, Direction.DOWN)) return false;
+            up[e] = v;
+        }
+        for (int q = z - 2; q <= z + 2; q++) for (int v = y - 1; v < y + 3; v++) if (!k.free(c, v, q)) return false;
+        for (int q = z - 1; q <= z + 1; q++) k.set(c, y, q, l.board);
+        for (int s = -1; s <= 1; s += 2) k.set(c, y, z + 2 * s, stair(l.boardStair, s < 0 ? Direction.SOUTH : Direction.NORTH, true));
+        k.set(c, y + 1, z + 1, l.boardSlab);   // the raised deck at the stern
+        k.set(c, y - 1, z, hanging(B("lantern")));
+        k.set(c, y + 1, z, B("white_banner"));   // mast, yard and sail
+        for (int e = 0; e < 2; e++) for (int v = y + 1; v < up[e]; v++) k.set(c, v, z + 4 * e - 2, B("iron_chain"));
+        return true;
     }
 
     /** A gallery over the entrance of a wide church without aisles, with a stair along the wall. */
