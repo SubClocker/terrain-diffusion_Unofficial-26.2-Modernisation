@@ -1035,7 +1035,7 @@ public final class BiomeClassifier {
             case COLD_SEA -> 0.35f * inv(x.t, 4, 9) - 0.2f;                                                   // icebergs: coldest
             case POLAR_SEA -> polynyaBias(x);
             case SANDY_BEACH -> NO;                                                                           // dunes: see coast()
-            case SHINGLE_BEACH -> prov(x, Province.VOLCANIC) || x.volcanic > 0.3f ? 0.5f : -0.25f;            // black sand: volcanic
+            case SHINGLE_BEACH -> prov(x, Province.VOLCANIC) || x.volcanic > 0.3f ? NO : -0.25f;              // black sand by a volcano: see blackSand()
             case SEA_CLIFFS -> prov(x, Province.LIMESTONE) ? 0.4f : -0.15f;                                   // chalk
             case ALPINE_SCREE -> 0.25f * inv(x.slope, 0.5f, 0.9f) + 0.1f * inv(x.t, -6, 2) - 0.12f;          // rock glacier: cold cirques
             case ALPINE_GLACIER -> 0.3f * r(-x.tpiL, 0, 40) + 0.1f * r(x.t, -8, -2) - 0.15f;                 // debris cover: valley tongues
@@ -1114,6 +1114,7 @@ public final class BiomeClassifier {
         // the berm stands 1-2.5 m above the sea; at least a block
         if (d < wb && x.elev < Math.max(4f, Math.min(24f, blockMetres()))) {
             if (x.exposure < 0.1f) return null;   // no waves, no beach: the land's own plants reach the water
+            if (blackSand(x.mx, x.mz)) return BLACK_SAND_BEACH;
             boolean shingle = x.t < 6.5f + 2f * x.detail || x.basement == Province.GRANITE && x.detail > -0.1f
                     || x.relief > 80f && x.detail > 0.25f;
             return shingle ? SHINGLE_BEACH : SANDY_BEACH;
@@ -1121,8 +1122,19 @@ public final class BiomeClassifier {
         // dunes: sand blown inland from an open beach over low ground, in belts wider where the shore is most exposed
         float wd = Shore.duneWidth(x.exposure) * (1f + Math.max(0f, 2f * x.detail + 1.5f * x.patch));
         if (d < wb + wd && x.elev < 12f && x.relief < 25f && x.t >= 6.5f + 2f * x.detail
-                && !(x.basement == Province.GRANITE && x.detail > -0.1f)) return COASTAL_DUNE_FIELD;
+                && !(x.basement == Province.GRANITE && x.detail > -0.1f))
+            return blackSand(x.mx, x.mz) ? BLACK_SAND_BEACH : COASTAL_DUNE_FIELD;   // the wind blows black sand inland too
         return null;
+    }
+
+    /**
+     * Whether the shore at world position (metres) is of black sand: its rock is volcanic (asked once per 120 m) or a
+     * young volcano is near. The one answer for the biome of a beach ({@link #coast}) and for the ground of the shore's
+     * profile ({@link CoastStep}).
+     */
+    static boolean blackSand(double mx, double mz) {
+        return volcanicIntensity(mx, mz) > 0.55f
+                || Volcanism.rock(120 * Math.floor(mx / 120) + 60, 120 * Math.floor(mz / 120) + 60) > VOLCANIC_ROCK;
     }
 
     /** Whether a toggleable azonal biome is switched on for this world. */

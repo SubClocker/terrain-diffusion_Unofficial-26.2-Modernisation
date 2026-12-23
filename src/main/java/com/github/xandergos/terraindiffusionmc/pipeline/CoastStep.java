@@ -481,22 +481,12 @@ public final class CoastStep {
         // per native pixel parameter planes (and the slow noises, sampled once per native pixel)
         float[] pE = new float[RH * RW], pU = new float[RH * RW], pOpen = new float[RH * RW], pBack = new float[RH * RW];
         float[] pSed = new float[RH * RW], pCrest = new float[RH * RW], pVolc = new float[RH * RW];
-        long lastG = Long.MIN_VALUE;
-        boolean lastVolc = false;
         for (int r = 0; r < RH * RW; r++) {
             float mx = (nj0 + rj0 + r % RW + 0.5f) * 30f, mz = (ni0 + ri0 + r / RW + 0.5f) * 30f;
             if (Math.abs(dn[r]) <= REACH_PX + 2) {
                 pSed[r] = N_SED.GetNoise(mx, mz);
                 pCrest[r] = N_CREST.GetNoise(mx, mz);
-                // black sand where the bedrock is volcanic (the province the geology uses) or the ground is geothermal
-                // (the province, ~22 km cells, is read once per 4 x 4 native pixels)
-                int gi = (ni0 + ri0 + r / RW) >> 2, gj = (nj0 + rj0 + r % RW) >> 2;
-                long gk = ((long) gi << 32) ^ (gj & 0xffffffffL);
-                if (gk != lastG) {
-                    lastG = gk;
-                    lastVolc = BiomeClassifier.province(((gj << 2) + 2) * 30.0, ((gi << 2) + 2) * 30.0) == BiomeClassifier.Province.VOLCANIC;
-                }
-                pVolc[r] = lastVolc || BiomeClassifier.volcanicIntensity(mx, mz) > 0.55f ? 1f : 0f;
+                pVolc[r] = BiomeClassifier.blackSand(mx, mz) ? 1f : 0f;
             }
             int q = nearQ[r];
             if (q < 0) { pE[r] = 0f; pU[r] = 0.3f; pOpen[r] = 0f; pBack[r] = 99f; continue; }
