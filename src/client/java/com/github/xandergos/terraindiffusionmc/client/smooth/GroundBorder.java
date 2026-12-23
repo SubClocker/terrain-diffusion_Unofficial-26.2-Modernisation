@@ -19,6 +19,8 @@ final class GroundBorder {
     static final int[] X = {0, 0, -1, 1}, Z = {-1, 1, 0, 0};
     /** Pixels along a block. */
     private static final int N = 16, TEETH = 4;
+    /** How far the pieces reach over each other and over the edge of the block: where they only touch, single pixels stay open. */
+    private static final float OVER = 0.002f;
 
     private final @Nullable TextureAtlasSprite[] sprite = new TextureAtlasSprite[4];
     private final int[] colour = new int[4], rank = new int[4];
@@ -159,7 +161,7 @@ final class GroundBorder {
         TextureAtlasSprite s = of < 4 ? sprite[of] : null;
         for (int i = 0; i < 4; i++) {
             float x = (i < 2 ? x0 : x1) / (float) N, z = (i == 0 || i == 3 ? z0 : z1) / (float) N;
-            out.pos(i, x, 1, z);
+            out.pos(i, x + (i < 2 ? -OVER : OVER), 1, z + (i == 0 || i == 3 ? -OVER : OVER));
             if (s != null) {
                 out.uv(i, s.getU(x), s.getV(z));
                 out.color(i, colour[of]);
