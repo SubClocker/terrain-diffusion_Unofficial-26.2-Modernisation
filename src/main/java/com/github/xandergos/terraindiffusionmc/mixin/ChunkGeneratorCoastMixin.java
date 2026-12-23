@@ -24,13 +24,13 @@ public abstract class ChunkGeneratorCoastMixin {
      */
     @Inject(method = "applyBiomeDecoration", at = @At("HEAD"))
     private void terrainDiffusionMc$plans(WorldGenLevel level, ChunkAccess chunk, StructureManager structures, CallbackInfo ci) {
-        LeftUndone.begin(level.getLevel(), chunk.getPos());
+        LeftUndone.begin(chunk);
         if (SeaLevelShift.isOurs((ChunkGenerator) (Object) this)) SettlementFeature.before(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
     }
 
     @Inject(method = "applyBiomeDecoration", at = @At("RETURN"))
     private void terrainDiffusionMc$whole(WorldGenLevel level, ChunkAccess chunk, StructureManager structures, CallbackInfo ci) {
-        LeftUndone.end(level.getLevel(), chunk.getPos());
+        LeftUndone.end(chunk);
     }
 
     @Inject(method = "applyBiomeDecoration", at = @At("TAIL"))
