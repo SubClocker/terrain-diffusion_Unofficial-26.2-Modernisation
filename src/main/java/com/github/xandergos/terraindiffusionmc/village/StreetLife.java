@@ -923,7 +923,7 @@ final class StreetLife {
     /** Whether a column of a way or a yard lies free on the ground, with no door by. */
     private boolean plain(int x, int z, List<int[]> doors) {
         byte k = l.at(x, z);
-        if (!l.t.in(x, z) || l.taken(x, z) || k != Layout.STREET && k != Layout.SQUARE && k != Layout.KERB && k != Layout.PLOT && k != Layout.YARD) return false;
+        if (!l.t.in(x, z) || l.taken(x, z) || k != Layout.STREET && k != Layout.SQUARE && k != Layout.KERB && k != Layout.QUAY && k != Layout.PLOT && k != Layout.YARD) return false;
         int y = floor(x, z);
         if (k != Layout.YARD && l.stair[l.t.i(x, z)] != 0 || f.t.ground(x, z) < y - 1 || f.t.wet(x, z) || !air(x, y, z) || !air(x, y + 1, z)) return false;
         for (int[] d : doors) if (Math.max(Math.abs(d[0] - x), Math.abs(d[1] - z)) < 2) return false;
