@@ -124,6 +124,48 @@ final class SettlementStore {
     }
 
     /**
+     * The data of one file of a folder of lists, whether that world is open or not, as it stands on the disk or waits to be
+     * written; null where there is none, or a list that is decided anew because its rules or settings are others. Works out
+     * nothing and waits for nobody but the thread that writes the files. Roads of another form can not be told, so they
+     * count as a damaged file.
+     */
+    static DataInputStream look(Path folder, char kind, int rx, int rz) throws IOException {
+        Path f = folder.resolve(kind + "." + rx + "." + rz + ".dat");
+        byte[] b = null;
+        synchronized (SettlementStore.class) {   // (between the two places while it is written)
+            Writer w = WAITING.get(f);
+            if (w != null) {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream(4096);
+                w.write(new DataOutputStream(bytes));
+                b = bytes.toByteArray();
+            }
+        }
+        int end = 0;
+        if (b == null) {
+            try {
+                b = Files.readAllBytes(f);
+            } catch (NoSuchFileException e) {
+                return null;
+            }
+            end = 8;
+            if (b.length < 24) throw new IOException(f + " is too short");
+            CRC32 crc = new CRC32();
+            crc.update(b, 0, b.length - end);
+            if (new DataInputStream(new ByteArrayInputStream(b, b.length - end, end)).readLong() != crc.getValue()) throw new IOException(f + " has a wrong checksum");
+        }
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(b, 0, b.length - end));
+        if (in.readInt() != MAGIC) throw new IOException(f + " is no list of settlements");
+        int version = in.readInt();
+        long stamp = in.readLong();
+        if (version != version(kind)) {
+            if (kind == 'w') throw new IOException(f + " has roads of another form");
+            return null;
+        }
+        Home h = Home.now();   // (the settings of a world that is not open are not known: then its lists count)
+        return kind != 'w' && folder.equals(h.dir()) && h.stamp() != Long.MIN_VALUE && stamp != h.stamp() ? null : in;
+    }
+
+    /**
      * Has a region written soon; {@code writer} is asked on the saving thread. {@code h} is the world it was worked out for,
      * taken before the work began. When that one has been closed in the meantime, the region is written at once.
      */
