@@ -54,7 +54,7 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire", "water runs out", "flower pot in the open"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire", "water runs out", "flower pot in the open", "no way for a wagon"};
     /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
     private static final int PATIENCE = 5;
     /** The most animals one building may bring with it; a byre or a coop holds about four. */
@@ -381,10 +381,22 @@ public final class BuildingCheck {
 
         /** Still water spreads into the air beside it; what lies beside the plot counts as open, as the land there may be lower. */
         void water() {
+            if (s.type() == BuildingType.HARBOUR_LIGHT) return;   // it stands in the sea, and the rungs down to the boats are wet
             for (int i = 0; i < b.length; i++) if (b[i].getFluidState().getType() == net.minecraft.world.level.material.Fluids.WATER) for (Direction d : Direction.Plane.HORIZONTAL) {
                 int j = at(x(i) + d.getStepX(), y(i), z(i) + d.getStepZ());
                 if (j < 0 || inPlot(j) && !b[j].isAir() || b[i].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d)) continue;
                 add(found, 20, id + " " + where(i) + " " + b[i].getBlock() + " open to the " + d);
+                return;
+            }
+        }
+
+        /** Through a gatehouse a way five wide and four high is free, but for the leaves folded back against the piers. */
+        void wagon() {
+            if (s.type() != BuildingType.GATEHOUSE) return;
+            for (int lz = 0; lz < s.depth(); lz++) for (int lx = s.width() / 2 - 2; lx <= s.width() / 2 + 2; lx++) for (int y = 0; y < 4; y++) {
+                int i = at(s.worldX(lx, lz), GY + y, s.worldZ(lx, lz));
+                if (i < 0 || b[i].getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty() || b[i].getBlock() instanceof TrapDoorBlock) continue;
+                add(found, 22, id + " " + where(i) + " " + b[i].getBlock());
                 return;
             }
         }
@@ -458,6 +470,7 @@ public final class BuildingCheck {
             shutters();
             water();
             pots();
+            wagon();
             walk(true);
             doors();
             floors();
