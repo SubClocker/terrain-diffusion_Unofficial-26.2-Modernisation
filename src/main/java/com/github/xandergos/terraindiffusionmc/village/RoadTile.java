@@ -171,7 +171,6 @@ final class RoadTile {
                     r = build(tx, tz);
                     if (RoadNetwork.misses() == before && h.still()) RoadBook.note(h, tx, tz, r);   // (a tile that lacks something is not written down)
                 } catch (RuntimeException e) {
-                    com.github.xandergos.terraindiffusionmc.world.LeftUndone.toldLess();
                     org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {
                     if (RoadNetwork.misses() != before || !h.still()) {   // the list or the ground could not be read, or another world was opened
@@ -699,7 +698,7 @@ final class RoadTile {
         for (int k = 0; k < 60; k++) {
             int c = t.i(x + dx * k, z + dz * k);
             if (t.sea[c]) return -1;
-            if (dw[c] > 5) return k;
+            if (dw[c] > (k == 0 ? 2 : 5)) return k;   // the crossing itself may lie on the bank
         }
         return -1;
     }

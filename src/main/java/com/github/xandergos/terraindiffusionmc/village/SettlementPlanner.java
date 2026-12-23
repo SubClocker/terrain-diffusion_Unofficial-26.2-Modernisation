@@ -85,7 +85,6 @@ public final class SettlementPlanner {
                     mine.complete(plan);
                 } catch (Throwable t) {
                     LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
-                    com.github.xandergos.terraindiffusionmc.world.LeftUndone.toldLess();
                     SettlementPlan none = new SettlementPlan(s, true, "planning failed: " + t);
                     none.less = RoadNetwork.misses() != before;
                     mine.complete(none);
@@ -199,6 +198,7 @@ public final class SettlementPlanner {
             crossings.draw();
             closeGaps();
             l.smooth(24);
+            l.even();
             gatehouse(n);
             strips();
             kerbs();
@@ -244,8 +244,11 @@ public final class SettlementPlanner {
 
         SettlementPlan finish(int n) {
             l.smooth(24);
+            l.even();
             relay();
             Earthworks.run(l, pal, s.seed(), true, false);
+            l.cart = null;
+            for (Way w : ways) if (w.carts()) l.carts(w.r);
             l.emit();
             for (Plot q : plots) if (!q.gone && q.type == BuildingType.GATEHOUSE)
                 for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 3);
@@ -308,13 +311,22 @@ public final class SettlementPlanner {
             return p;
         }
 
+        /** Whether the parapet of a bridge or something on it stands in a column. */
+        private boolean pier(int x, int z) {
+            if (l.at(x, z) != Layout.BRIDGE) return false;
+            int c = t.i(x, z);
+            for (int d : new int[]{1, -1, t.w, -t.w}) if (c + d >= 0 && c + d < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && l.lv[c + d] == l.lv[c] - 2) return true;
+            net.minecraft.world.level.block.state.BlockState b = l.o.get(x, l.lv[c] + 1 >> 1, z);
+            return b != null && !b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).isEmpty();
+        }
+
         /** The rows of a quay to walk in from {@code a} to {@code e}: beside what stands on it, near the middle, and one row to the side at a time. */
         private int[] rows(Quay q, int a, int e) {
             int k = e - a + 1, m = q.deep;   // row j lies at mid + j - m / 2
             double[][] shut = new double[k][m];
             for (int i = 0; i < k; i++) for (int j = 0; j < m; j++) {
                 int w = q.mid(a + i) + j - m / 2, x = q.px(a + i, w), z = q.pz(a + i, w);
-                shut[i][j] = w >= q.frontAt(a + i) || !t.in(x, z) || !l.walkable(x, z) ? 60 : l.taken(x, z) ? 40 : 0;
+                shut[i][j] = w >= q.frontAt(a + i) || !t.in(x, z) || !l.walkable(x, z) ? 60 : l.taken(x, z) || pier(x, z) ? 40 : 0;
             }
             double[] c = new double[m];
             byte[][] from = new byte[k][m];

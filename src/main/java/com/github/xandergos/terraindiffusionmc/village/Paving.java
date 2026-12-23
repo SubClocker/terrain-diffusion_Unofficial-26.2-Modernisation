@@ -239,7 +239,7 @@ final class Paving {
         boolean track = !cart || Math.abs(a - w) < 0.62;
         if (s.kind == Kind.GRAVEL) return cart && track && Layout.noise(along, 60, 21, s.seed + 27) < 0.55 ? Blocks.DIRT_PATH : Blocks.GRAVEL;
         if (Math.abs(climb) > 0.22 && Layout.noise(along, 90, 12, s.seed + 29) > 0.3) return Blocks.GRAVEL;
-        if (!track && a < w && s.damp > 0.2 && s.wear > 0.55 && Layout.noise(along, 120, 24, s.seed + 31) > 0.35) return Blocks.GRASS_BLOCK;
+        if (!track && a < w && Math.abs(climb) < 0.08 && s.damp > 0.2 && s.wear > 0.55 && Layout.noise(along, 120, 24, s.seed + 31) > 0.35) return Blocks.GRASS_BLOCK;
         return Blocks.DIRT_PATH;
     }
 

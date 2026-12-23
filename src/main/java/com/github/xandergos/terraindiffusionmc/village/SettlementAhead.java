@@ -1,7 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
-import com.github.xandergos.terraindiffusionmc.world.LeftUndone;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -29,12 +28,8 @@ public final class SettlementAhead {
 
     public static void register() {
         ServerTickEvents.END_SERVER_TICK.register(SettlementAhead::tick);
-        ServerLifecycleEvents.SERVER_STOPPING.register(s -> {
-            LeftUndone.stop();
-            LocalTerrainProvider.Behind.drop();
-        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(s -> LocalTerrainProvider.Behind.drop());
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
-            LeftUndone.closed();
             failed = false;
             pausedUntil = 0;
         });

@@ -75,4 +75,9 @@ final class Way {
     boolean street() {
         return rank >= 0;
     }
+
+    /** Whether loaded wagons pass: the main streets and those that a road goes on from. */
+    boolean carts() {
+        return rank == 0 || rank > 0 && link != null && link.cls <= RoadNetwork.ROAD;
+    }
 }

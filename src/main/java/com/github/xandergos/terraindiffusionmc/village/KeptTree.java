@@ -96,6 +96,43 @@ public final class KeptTree {
         return k == p.kind() ? p : k == Things.Tree.NONE ? null : new Things.Planting(p.x(), p.y(), p.z(), k, p.age(), p.use(), p.room(), p.clear(), p.seed());
     }
 
+    /** Between house fronts closer together than this, in blocks, no broad crown has room. */
+    private static final int NARROW = 9;
+
+    /**
+     * A tree in proportion to its street: where the fronts stand close, one that grows slim or stays small. Walnuts, planes and
+     * limes belong on squares, greens and wide streets. One kind of these for all narrow places of a village.
+     */
+    private static Things.Planting slim(Things.Planting p, Layout l, float[] climate) {
+        if (p.old() || Things.crown(p.kind(), false) <= 2 || between(p, l) >= NARROW) return p;
+        long village = SettlementIndex.mix(l.t.x0, l.t.z0, p.kind().ordinal());
+        Things.Tree to = Things.Tree.NONE;
+        double best = 0;
+        for (Things.Tree k : SLIM) {
+            double v = KeptTrees.stands(k, climate) * (0.5 + SettlementIndex.unit(SettlementIndex.mix(village, k.ordinal(), 9)));
+            if (v > best) {
+                best = v;
+                to = k;
+            }
+        }
+        return to == Things.Tree.NONE ? p : new Things.Planting(p.x(), p.y(), p.z(), to, p.age(), p.use(), p.room(), p.clear(), p.seed());
+    }
+
+    private static final Things.Tree[] SLIM = {Things.Tree.POPLAR, Things.Tree.CYPRESS, Things.Tree.PEAR, Things.Tree.MULBERRY, Things.Tree.BIRCH};
+
+    /** Blocks from house to house through a place, the shortest way; {@link #NARROW} or more where it is wide or open to one side. */
+    private static double between(Things.Planting p, Layout l) {
+        double least = NARROW;
+        for (int d = 0; d < 4; d++) {
+            int dx = d == 1 ? 0 : 1, dz = d == 0 ? 0 : d == 3 ? -1 : 1, free = 1;
+            double len = d < 2 ? 1 : Math.sqrt(2);
+            for (int side = -1; side <= 1; side += 2)
+                for (int k = 1; free * len < NARROW && l.at(p.x() + side * k * dx, p.z() + side * k * dz) != Layout.PLOT; k++) free++;
+            least = Math.min(least, free * len);
+        }
+        return least;
+    }
+
     /** Whether a tree planted as {@code kind} grows in the climate of this place, itself or one like it; always where trees are made of blocks. */
     static boolean stands(Things.Tree kind, Layout l) {
         return kind != Things.Tree.NONE && (!living() || KeptTrees.suited(kind, climate(l.t.x0 + l.t.w / 2, l.t.z0 + l.t.h / 2)) != Things.Tree.NONE);
@@ -112,11 +149,20 @@ public final class KeptTree {
         return k;
     }
 
+    /** Whether a tree in a pit at (x, z) will be there: no house stands within two blocks, and the climate suits it or one like it. A pit without its tree is a hole in the paving. */
+    static boolean grows(Layout l, int x, int z, Things.Tree k) {
+        if (!stands(k, l)) return false;
+        if (living()) for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT) return false;
+        return true;
+    }
+
     /** A tree of a village or road; null where it has no room or the climate kills it: the ground as it is laid out, no bough over a house, four blocks free over a way, five over a country road and over a street with a tree in its paving. */
     static KeptTree of(Things.Planting p, Layout l) {
         Terrain t = l.t;
-        p = suited(p, climate(t.x0 + t.w / 2, t.z0 + t.h / 2));
+        float[] climate = climate(t.x0 + t.w / 2, t.z0 + t.h / 2);
+        p = suited(p, climate);
         if (p == null) return null;
+        if (p.use() == Things.Use.STREET) p = slim(p, l, climate);
         // no trunk close to a wall: it would stand in the light of the windows and lift the footing; trees in pits are kept small and stand closer
         boolean street = p.use() == Things.Use.STREET, pit = street && Layout.walk(l.at(p.x(), p.z()));
         int off = street && !pit || p.use() == Things.Use.AVENUE || p.use() == Things.Use.HEDGE || p.use() == Things.Use.WOOD ? 3 : 2;
@@ -139,9 +185,10 @@ public final class KeptTree {
                 boolean laid = of != Layout.NONE && l.fill[i] != null, wet = t.wy[i] != Terrain.DRY && !laid;
                 if (wet && dx * dx + dz * dz <= 30) k.water = true;
                 k.column(dx, dz, wet ? t.wy[i] : laid ? (l.lv[i] + 1) >> 1 : t.g[i], Layout.walk(of) ? of == Layout.KERB && over < 5 ? 3 : over : l.road.get(i) ? 5 : wet ? 1 : pruned && dx * dx + dz * dz > 2 ? 5 : 2, !wet && (!laid || earth(l.top[i])));
+                if (l.cart != null && l.cart[i] != Layout.NO_CART) k.raise(dx, dz, l.cart[i] - p.y());
             }
         for (int dz = -R - 2; dz <= R + 2; dz++)
-            for (int dx = -R - 2; dx <= R + 2; dx++) if (l.at(p.x() + dx, p.z() + dz) == Layout.PLOT) k.bar(dx, dz, pit ? 1 : 2);   // the eaves reach one block out
+            for (int dx = -R - 2; dx <= R + 2; dx++) if (l.at(p.x() + dx, p.z() + dz) == Layout.PLOT) k.bar(dx, dz, 2);   // the eaves reach one block out
         return k;
     }
 

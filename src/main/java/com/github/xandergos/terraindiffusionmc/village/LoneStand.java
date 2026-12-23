@@ -112,6 +112,12 @@ abstract class LoneStand {
         return use == null ? g : new Monasteries.Ground(g.x0(), g.z0(), g.step(), g.columns(), g.rows(), g.y(), use);
     }
 
+    /** Where its road ends ({x, z}), null when that is not known; and blocks round that. The way goes there, though the road may come nearer in a bend before it. */
+    int[] meets;
+    private static final int END = 5;
+    /** Columns no way may cross while one is looked for, or null. */
+    private boolean[] shut;
+
     /**
      * A way on from (gx, gy, gz), heading out as (ox, oz) says: to the road when one is near, else some way towards (px, pz),
      * as far as it is trodden.
@@ -127,7 +133,7 @@ abstract class LoneStand {
                 int i = t.i(x, z);
                 double dx = x - gx, dz = z - gz, d = Math.hypot(dx, dz), ahead = dx * ox + dz * oz;
                 if (t.wy[i] != Terrain.DRY || d < (road[i] ? 1 : 10) || takes(x, z)) continue;
-                double c = road[i] ? d - 1000 : d < 36 || d > 64 || ahead < 0 ? 1e9 : -(dx * (px - gx) + dz * (pz - gz)) / len - 0.4 * ahead + 3 * Math.abs(t.g[i] - gy);
+                double c = road[i] ? d - (meets != null && Math.max(Math.abs(x - meets[0]), Math.abs(z - meets[1])) <= END ? 2000 : 1000) : d < 36 || d > 64 || ahead < 0 ? 1e9 : -(dx * (px - gx) + dz * (pz - gz)) / len - 0.4 * ahead + 3 * Math.abs(t.g[i] - gy);
                 if (c >= least) continue;
                 least = c;
                 bx = x;
@@ -136,7 +142,14 @@ abstract class LoneStand {
             }
         if (least > 1e8) return;
         met = to;
-        if (to && least < -996) return;   // it stands on the road already
+        if (to && Math.hypot(bx - gx, bz - gz) < 4) return;   // it stands on the road already
+        if (least < -1500) {   // (not along the road, or its last blocks would lead nowhere)
+            shut = road.clone();
+            for (int z = meets[1] - END - 2; z <= meets[1] + END + 2; z++) for (int x = meets[0] - END - 2; x <= meets[0] + END + 2; x++) if (t.in(x, z)) shut[t.i(x, z)] = false;
+            boolean there = way(t, road, gx, gz, Math.atan2(oz, ox), bx, bz, Double.NaN, true, p, kind, pal, seed);
+            shut = null;
+            if (there) return;
+        }
         met = way(t, road, gx, gz, Math.atan2(oz, ox), bx, bz, Double.NaN, to, p, kind, pal, seed) && to;
     }
 
@@ -150,7 +163,7 @@ abstract class LoneStand {
         p.maxSpan = p.maxGap = 0;
         p.most = 9 * Math.hypot(bx - gx, bz - gz) + 150;
         Route r = Route.find(t, p, gx + 0.5, gz + 0.5, out, bx + 0.5, bz + 0.5, in, (x, z) ->
-                !t.in(x, z) || t.wet(x, z) || takes(x, z) && Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 ? Float.POSITIVE_INFINITY : 0.3f);
+                !t.in(x, z) || t.wet(x, z) || shut != null && shut[t.i(x, z)] || takes(x, z) && Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 ? Float.POSITIVE_INFINITY : 0.3f);
         if (r == null) return false;
         r.grade(t, Double.NaN, Double.NaN);
         int end = r.n - 1;

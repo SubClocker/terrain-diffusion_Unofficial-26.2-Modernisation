@@ -90,7 +90,7 @@ public class MonasteryRoadsCheck {
         }
         check("asked in other orders: the same " + first.size(), same && first.size() > 5);
 
-        int with = 0, sea = 0, from = 0, near = 0, ends = 0, stand = 0, found = 0, points = 0, paths = 0, big = 0, clear = 0, bare = 0, line = 0, ways = 0, on = 0, far = 0, boats = 0, lost = 0, unlike = 0;
+        int with = 0, sea = 0, from = 0, near = 0, ends = 0, stand = 0, found = 0, points = 0, paths = 0, big = 0, clear = 0, bare = 0, line = 0, ways = 0, on = 0, far = 0, boats = 0, lost = 0, unlike = 0, last = 0;
         List<Monasteries.Monastery> list = Monasteries.in(3000 - R, 3000 - R, R - 3000, R - 3000);
         for (Monasteries.Monastery m : list) {
             SettlementIndex.Placed to = MonasteryRoads.to(m);
@@ -150,6 +150,7 @@ public class MonasteryRoadsCheck {
                 ways++;
                 if (b.met) walks(tile, l.key, s, b);
                 if (b.met) on++;
+                if (b.met && Math.hypot(b.walk[0][b.walk[0].length - 1] + q.shift() - ex, b.walk[1][b.walk[1].length - 1] - ez) < 12) last++;
                 else System.out.println("     not met: " + s.place() + " " + s.size() + ", gate " + b.plan.gate() + ", road ends " + ex + " " + ez);
             }
         }
@@ -163,6 +164,7 @@ public class MonasteryRoadsCheck {
         check("where none stands there is no road, " + bare, far == 0);
         check("the ground carries the last stretch, " + line + " of " + Math.min(6, stand), line >= Math.min(6, stand) - 1);
         check("the monastery's way comes to it, " + on + " of " + ways, on >= ways - 1 && ways > 0);
+        check("where the road ends, not to a bend before that, " + last + " of " + on, last >= on - 1);
         check("somebody who walks it comes to the gate, " + there + " of " + walkers + ", and home again, " + back, walkers > 0 && there == walkers && back == walkers);
         System.out.println("steps on the ways: " + above + " of " + walkers + " gates lie 3 blocks and more above the road; " + stepped + " ways have a step of a whole block up, " + steps + " in all");
         check("nothing stands in the way or is too high to jump, " + walls + " times it is", walls == 0);
@@ -307,7 +309,7 @@ public class MonasteryRoadsCheck {
     private static int walkers, there, back, above, stepped, steps, walls;
 
     /** The height one stands at in a column that somebody comes to at {@code y}; NaN when there is no room for him. */
-    private static double level(LightStandCheck.Built w, int x, int z, double y) {
+    static double level(LightStandCheck.Built w, int x, int z, double y) {
         for (int k = (int) Math.floor(y) + 2; k > y - 6; k--) {
             double top = top(w, x, k, z);
             if (Double.isNaN(top) || top > 1 || top(w, x, k + 1, z) == top(w, x, k + 1, z) || top(w, x, k + 2, z) == top(w, x, k + 2, z)) continue;
@@ -323,6 +325,50 @@ public class MonasteryRoadsCheck {
         if (s.getBlock() instanceof net.minecraft.world.level.block.DoorBlock || s.getBlock() instanceof net.minecraft.world.level.block.FenceGateBlock) return Double.NaN;
         var v = s.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO);
         return v.isEmpty() ? Double.NaN : v.max(net.minecraft.core.Direction.Axis.Y);
+    }
+
+    /** Where somebody came to: the height, the full steps up on the way (the fewest there can be), and the columns he crossed. */
+    record Went(double y, int full, List<int[]> over) {
+    }
+
+    /** The way on foot from a place to another no farther off than {@code far}, as the game looks for one: up a block at most, down three, round what stands in between. Null when there is none. */
+    static Went go(LightStandCheck.Built w, double x, double z, double y, double tx, double tz, int far) {
+        final int x0 = (int) Math.floor(x), z0 = (int) Math.floor(z), gx = (int) Math.floor(tx), gz = (int) Math.floor(tz), n = 2 * far + 1;
+        double[] cost = new double[n * n], up = new double[n * n];
+        int[] from = new int[n * n], full = new int[n * n];
+        java.util.Arrays.fill(cost, Double.POSITIVE_INFINITY);
+        java.util.PriorityQueue<double[]> q = new java.util.PriorityQueue<>((a, b) -> Double.compare(a[0], b[0]));
+        int start = far * n + far;
+        cost[start] = 0;
+        up[start] = y;
+        from[start] = -1;
+        q.add(new double[]{0, start});
+        while (!q.isEmpty()) {
+            double[] c = q.poll();
+            int k = (int) c[1], i = k / n, j = k % n, cx = x0 + j - far, cz = z0 + i - far;
+            if (c[0] > cost[k]) continue;
+            if (Math.abs(cx - gx) + Math.abs(cz - gz) <= 1) {
+                List<int[]> over = new ArrayList<>();
+                for (int a = k; a >= 0; a = from[a]) over.add(new int[]{x0 + a % n - far, z0 + a / n - far});
+                return new Went(up[k], full[k], over);
+            }
+            for (int d = 0; d < 4; d++) {
+                int ni = i + (d == 0 ? 1 : d == 1 ? -1 : 0), nj = j + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                if (ni < 0 || nj < 0 || ni >= n || nj >= n) continue;
+                double h = level(w, x0 + nj - far, z0 + ni - far, up[k]);
+                if (Double.isNaN(h) || h - up[k] > 1.01 || up[k] - h > 3) continue;
+                boolean step = h - up[k] > 0.6;
+                double v = c[0] + (step ? 6 : 1);
+                int o = ni * n + nj;
+                if (v >= cost[o]) continue;
+                cost[o] = v;
+                up[o] = h;
+                full[o] = full[k] + (step ? 1 : 0);
+                from[o] = k;
+                q.add(new double[]{v, o});
+            }
+        }
+        return null;
     }
 
     /** Somebody comes along the finished road from 90 blocks off, block by block to where the travellers are sent next, up to the gate; and goes home again. */
@@ -344,7 +390,7 @@ public class MonasteryRoadsCheck {
                 if (cx << 4 >= tile.x0 && cz << 4 >= tile.z0 && cx << 4 < tile.x0 + Terrain.size() && cz << 4 < tile.z0 + Terrain.size()) tile.draw(sink, cx, cz);
                 MonasteryStand.draw(MonasteryStand.near(cx, cz), sink, cx, cz);
             });
-            double y = level(w, (int) Math.floor(x), (int) Math.floor(z), p.line.y == null ? height((int) x, (int) z) : p.line.y[i]), low = y;
+            double y = level(w, (int) Math.floor(x), (int) Math.floor(z), p.line.y == null ? height((int) x, (int) z) : p.line.y[i]), low = y, high = y;
             int full = 0;
             for (boolean to : new boolean[]{true, false}) {
                 Travellers.Trip t = new Travellers.Trip(e, p.link(), p.pl.shiftX(), to, "walker");
@@ -352,27 +398,27 @@ public class MonasteryRoadsCheck {
                 int n = 0;
                 while (n++ < 400 && Math.hypot(x - (to ? t.destX() : x0), z - (to ? t.destZ() : z0)) >= (to ? t.arriveRadius() : 14)) {
                     Vec3 q = Travellers.nextTarget(t, x, z, 10);
-                    double d = Math.hypot(q.x - x, q.z - z);
-                    if (d < 0.01) break;
-                    int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
-                    x += (q.x - x) / Math.max(1, d);
-                    z += (q.z - z) / Math.max(1, d);
-                    if (to && ((int) Math.floor(x) != bx || (int) Math.floor(z) != bz)) {
-                        double h = level(w, (int) Math.floor(x), (int) Math.floor(z), y);
-                        if (Double.isNaN(h) || h - y > 1.25) {
-                            walls++;
-                            System.out.println("     no way on at " + (int) Math.floor(x) + " " + (int) Math.floor(z) + ", from " + y + " to " + h + ", on the way to " + s.place() + " at " + s.x() + " " + s.z() + ", gate " + g.x() + " " + g.z());
-                        } else if (h - y > 0.6) full++;
-                        if (!Double.isNaN(h)) y = h;
+                    if (Math.hypot(q.x - x, q.z - z) < 0.01) break;
+                    // as the game has him go there: round what stands in between
+                    Went o = go(w, x, z, y, q.x, q.z, 16);
+                    if (o == null) {
+                        walls++;
+                        System.out.println("     no way on from " + (int) Math.floor(x) + " " + (int) y + " " + (int) Math.floor(z) + " to " + (int) Math.floor(q.x) + " " + (int) Math.floor(q.z) + ", " + s.place() + " at " + s.x() + " " + s.z() + ", gate " + g.x() + " " + g.z());
                     }
-                    if (b.takes((int) Math.floor(x), (int) Math.floor(z)) && Math.hypot(x - g.x(), z - g.z()) > 6) off++;
+                    if (to && o != null) full += o.full;
+                    double h = o != null ? o.y : level(w, (int) Math.floor(q.x), (int) Math.floor(q.z), y);
+                    if (!Double.isNaN(h)) y = h;
+                    x = q.x;
+                    z = q.z;
+                    if (to) high = y;
+                    if (o != null) for (int[] c : o.over) if (b.takes(c[0], c[1]) && Math.hypot(c[0] - g.x(), c[1] - g.z()) > 6) off++;
                 }
                 boolean ok = n < 400 && off == 0 && (!to || Math.hypot(x - g.x(), z - g.z()) < 8);
                 if (ok && to) there++;
                 if (ok && !to) back++;
                 if (!ok) System.out.println("     a traveller does not get " + (to ? "to the gate" : "home") + ": " + s.place() + " at " + s.x() + " " + s.z() + ", " + n + " steps, now " + (int) x + " " + (int) z + ", gate " + g.x() + " " + g.z() + ", in walls and fields " + (int) off);
             }
-            if (y - low >= 3) above++;
+            if (high - low >= 3) above++;
             if (full > 0) stepped++;
             steps += full;
             return;

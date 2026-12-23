@@ -3,7 +3,6 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
-import com.github.xandergos.terraindiffusionmc.world.LeftUndone;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -618,6 +617,14 @@ public final class LocalTerrainProvider {
         CacheEntry e = CACHE.get(new CacheKey(z0, x0, z0 + tileSize, x0 + tileSize, WorldScaleManager.getCurrentScale(),
                 instanceSeed, worldOptions()));
         return e != null ? e.data : null;
+    }
+
+    /** Whether {@link #peekTile} answers for all blocks from (x0, z0) to (x1, z1). */
+    public static boolean atHand(int x0, int z0, int x1, int z1) {
+        int shift = Integer.numberOfTrailingZeros(TerrainDiffusionConfig.tileSize());
+        for (int tz = z0 >> shift; tz <= z1 >> shift; tz++)
+            for (int tx = x0 >> shift; tx <= x1 >> shift; tx++) if (peekTile(tx << shift, tz << shift) == null) return false;
+        return true;
     }
 
     /** Tiles asked for by {@link #requestTiles} and not made yet. */
@@ -1258,7 +1265,6 @@ public final class LocalTerrainProvider {
             return toRun.get();
         } catch (Exception e) {
             PENDING.remove(key);
-            LeftUndone.toldLess();   // (plants, and the stones of rivers and hills, do without it and say no more)
             throw new RuntimeException("Terrain tile failed: " + key, e);
         }
     }
