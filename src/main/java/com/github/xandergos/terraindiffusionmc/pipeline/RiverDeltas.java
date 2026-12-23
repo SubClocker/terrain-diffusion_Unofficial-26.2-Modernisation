@@ -536,26 +536,45 @@ public final class RiverDeltas implements RiverRouter.Deltas {
      */
     private void silted(RiverDelta d, int H, int W, float i0, float j0, float step, float[] marsh, float[] trees) {
         float[] q = d.olds;
+        float per = step * RES;
+        // the nearest old arm of each point: the way (m) from its middle line, its half width, how much of its bed is marsh there
+        float[] way = null, half = null, left = null;
         for (int o = 0; o < q.length; o += RiverDelta.OLD_NUMBERS) {
-            float ai = (q[o] - i0) / step, aj = (q[o + 1] - j0) / step, bi = (q[o + 2] - i0) / step, bj = (q[o + 3] - j0) / step, hw = q[o + 4] + OLD_BANK, per = step * RES;
-            float reach = (1.6f * hw + 40f) / per;
+            float ai = (q[o] - i0) / step, aj = (q[o + 1] - j0) / step, bi = (q[o + 2] - i0) / step, bj = (q[o + 3] - j0) / step, hw = q[o + 4] + OLD_BANK;
+            float far = 1.6f * hw + 40f, reach = far / per;
             int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach));
             int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach));
+            if (y0 > y1 || x0 > x1) continue;
+            if (way == null) {
+                way = new float[H * W];
+                java.util.Arrays.fill(way, Float.MAX_VALUE);
+                half = new float[H * W];
+                left = new float[H * W];
+            }
             float di = bi - ai, dj = bj - aj, l2 = di * di + dj * dj;
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++) {
                     float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((y - ai) * di + (x - aj) * dj) / l2)) : 0f;
                     float qi = ai + t * di - y, qj = aj + t * dj - x, v = (float) Math.sqrt(qi * qi + qj * qj) * per;
-                    if (v > 1.6f * hw + 40f) continue;
-                    float left = q[o + 7] + t * (q[o + 8] - q[o + 7]), mi = (i0 + y * step) * RES, mj = (j0 + x * step) * RES;
-                    float bays = noise.GetNoise(mi / 45f + 71f, mj / 45f - 29f), frill = noise.GetNoise(mi / 16f - 13f, mj / 16f + 47f);
-                    float held = sm((left + 1.1f * (1f - left) * noise.GetNoise(mi / 90f + 5f, mj / 90f + 83f) - 0.12f) / 0.3f);
-                    float wide = held * (hw * (0.35f + 0.65f * left + 0.35f * bays) + 5f * frill);
                     int p = y * W + x;
-                    marsh[p] = Math.max(marsh[p], sm((wide - v) / 10f + 0.5f) * sm(held / 0.3f));
-                    if (trees != null) trees[p] = Math.max(trees[p], sm((Math.max(wide, 0.8f * hw) + 14f + 12f * bays + 5f * frill - v) / 10f + 0.5f) * sm(left / 0.15f));
+                    if (v > far || v >= way[p]) continue;
+                    way[p] = v;
+                    half[p] = hw;
+                    left[p] = q[o + 7] + t * (q[o + 8] - q[o + 7]);
                 }
         }
+        if (way == null) return;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                int p = y * W + x;
+                if (way[p] == Float.MAX_VALUE) continue;
+                float v = way[p], hw = half[p], open = left[p], mi = (i0 + y * step) * RES, mj = (j0 + x * step) * RES;
+                float bays = noise.GetNoise(mi / 45f + 71f, mj / 45f - 29f), frill = noise.GetNoise(mi / 16f - 13f, mj / 16f + 47f);
+                float held = sm((open + 1.1f * (1f - open) * noise.GetNoise(mi / 90f + 5f, mj / 90f + 83f) - 0.12f) / 0.3f);
+                float wide = held * (hw * (0.35f + 0.65f * open + 0.35f * bays) + 5f * frill);
+                marsh[p] = sm((wide - v) / 10f + 0.5f) * sm(held / 0.3f);
+                if (trees != null) trees[p] = sm((Math.max(wide, 0.8f * hw) + 14f + 12f * bays + 5f * frill - v) / 10f + 0.5f) * sm(open / 0.15f);
+            }
     }
 
     /** What has grown in the arms that silted up, laid into the {@code age} of the ground of H x W blocks from (i0, j0): young mud with marsh, and trees closing in on it. */
