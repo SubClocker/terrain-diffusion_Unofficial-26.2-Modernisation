@@ -29,10 +29,17 @@ import java.util.Map;
  * @param seaDist     per pixel, distance (m) to the sea ({@link Shore#FAR}: none near); null when unknown
  * @param exposure    per pixel, how open to the waves the nearest shore is (0..1, {@link Shore}); null with seaDist
  * @param highWater   per pixel, the level (m) of the spring high water there ({@link Shore#DRY}: never); null with seaDist
+ * @param delta       per pixel, how much of the ground (0..1) a river itself has built: the bars, islands and plain
+ *                    between the arms of a delta, fading over about 200 m at its edge; null when no delta is in reach
+ * @param deltaAge    per pixel, the age of that ground from 0 (the youngest bars at the mouths) to 1 (the plain at the
+ *                    delta's head); null with delta
+ * @param deltaSalt   per pixel, how salt its water is, 0 (fresh) to 1 (as the sea); null with delta
+ * @param deltaBeach  per pixel, how much of it is a strip of sand the waves built at the outer edge (0..1); null with delta
  */
 public record WaterContext(float[] riverside, float[] basin, float[] basinFloor, float[] waterNear,
                            float[] riverDist, float[] riverLevel, float[] twi, float[] till,
-                           float[] seaDist, float[] exposure, float[] highWater) {
+                           float[] seaDist, float[] exposure, float[] highWater,
+                           float[] delta, float[] deltaAge, float[] deltaSalt, float[] deltaBeach) {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(WaterContext.class);
     private static final float RES = WorldPipelineModelConfig.nativeResolution();
     /** Widest strip (m beyond the channel edge) a river waters. */
@@ -50,6 +57,14 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
     /** Without the drainage and the topographic indices. */
     public WaterContext(float[] riverside, float[] basin, float[] basinFloor, float[] waterNear) {
         this(riverside, basin, basinFloor, waterNear, null, null, null, null, null, null, null);
+    }
+
+    /** Without the ground of deltas. */
+    public WaterContext(float[] riverside, float[] basin, float[] basinFloor, float[] waterNear, float[] riverDist,
+                        float[] riverLevel, float[] twi, float[] till, float[] seaDist, float[] exposure,
+                        float[] highWater) {
+        this(riverside, basin, basinFloor, waterNear, riverDist, riverLevel, twi, till, seaDist, exposure, highWater,
+                null, null, null, null);
     }
 
     /** Strip a river of half-width {@code hw} (m) waters beyond each bank (m). */
