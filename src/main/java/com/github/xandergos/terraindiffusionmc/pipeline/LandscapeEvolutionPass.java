@@ -164,7 +164,7 @@ final class LandscapeEvolutionPass {
         in.j0 = wj0;
         in.z = z;
         // Runoff (m/yr) from the coarse climate; deserts keep flash-flood channels.
-        float[] clim = p.getClimateBase(wi0, wj0, wi0 + n, wj0 + n);
+        float[] clim = p.getReliefClimateBase(wi0, wj0, wi0 + n, wj0 + n);
         in.runoff = new float[nn];
         for (int x = 0; x < nn; x++) {
             float pr = Math.max(0f, clim[2 * nn + x]);

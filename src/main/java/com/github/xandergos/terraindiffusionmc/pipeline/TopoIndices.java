@@ -165,16 +165,17 @@ public final class TopoIndices {
         int gi = mi0 * B - M, gj = mj0 * B - M, gH = (mi1 - mi0 + 1) * B + 2 * M, gW = (mj1 - mj0 + 1) * B + 2 * M;
         float[] all = p.get(gi, gj, gi + gH, gj + gW, false)[0];
         int m = missing.size();
+        float[] open = joined(p, all, gi, gj, gH, gW);
         byte[][] lagoon = new byte[m][];
-        if (BarrierIslands.on() && hasSea(all))
+        if (BarrierIslands.on() && hasSea(open))
             for (int q = 0; q < m; q++) {
                 int k = missing.get(q), i0 = (bi0 + k / nj) * B - M, j0 = (bj0 + k % nj) * B - M;
-                if (full[k] && hasSea(crop(all, gW, i0 - gi, j0 - gj))) lagoon[q] = BarrierIslands.lagoonMask(p, i0, j0, N, N);
+                if (full[k] && hasSea(crop(open, gW, i0 - gi, j0 - gj))) lagoon[q] = BarrierIslands.lagoonMask(p, i0, j0, N, N);
             }
         java.util.List<java.util.List<Shore.Mouth>> mouths = new java.util.ArrayList<>();
         for (int q = 0; q < m; q++) {
             int k = missing.get(q), i0 = (bi0 + k / nj) * B - M, j0 = (bj0 + k % nj) * B - M;
-            mouths.add(full[k] && hasSea(crop(all, gW, i0 - gi, j0 - gj)) ? mouths(p, i0, j0) : java.util.List.of());
+            mouths.add(full[k] && hasSea(crop(open, gW, i0 - gi, j0 - gj)) ? mouths(p, i0, j0) : java.util.List.of());
         }
         boolean planet = p.planet() != null;
         long seed = p.glacialSeed();
@@ -182,7 +183,7 @@ public final class TopoIndices {
             int q = t / 2, k = missing.get(q), bi = bi0 + k / nj, bj = bj0 + k % nj;
             boolean index = t % 2 == 0;
             if (index ? out[k][0] != null : !full[k] || out[k][1] != null) return;
-            float[] ground = crop(all, gW, bi * B - M - gi, bj * B - M - gj);
+            float[] ground = crop(index ? all : open, gW, bi * B - M - gi, bj * B - M - gj);
             if (index) out[k][0] = middle(twi(ground, N));
             else out[k][1] = shore(ground, lagoon[q], BarrierIslands.tideAmplitude(
                     BarrierIslands.noisePos((bi + 0.5) * B, (bj + 0.5) * B, planet), seed), mouths.get(q));
@@ -211,6 +212,18 @@ public final class TopoIndices {
                 Shore.Mouth m = Shore.Mouth.of(0.5f * C * (ci + a.receiverI() + 1) - i0, 0.5f * C * (cj + a.receiverJ() + 1) - j0, a.discharge());
                 if (m != null) out.add(m);
             }
+        return out;
+    }
+
+    /**
+     * The ground {@code z} (first pixel gi, gj) with the dips that no water joins to the sea ({@link CoastStep#dips})
+     * filled to sea level: only the sea, and water long enough for waves of its own, has beaches, mud and salt marsh.
+     */
+    private static float[] joined(WorldPipeline p, float[] z, int gi, int gj, int gH, int gW) {
+        boolean[] dips = hasSea(z) ? CoastStep.dips(p, z, gi, gj, gH, gW) : null;
+        if (dips == null) return z;
+        float[] out = z.clone();
+        for (int k = 0; k < out.length; k++) if (dips[k]) out[k] = 0f;
         return out;
     }
 

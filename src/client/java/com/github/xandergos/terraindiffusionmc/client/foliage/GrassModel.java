@@ -21,8 +21,8 @@ import java.util.function.Predicate;
 /** A ground block's own model, and short grass on it where its top is open. */
 final class GrassModel extends WrapperBlockStateModel {
     private static final ThreadLocal<GrassCards> CARDS = ThreadLocal.withInitial(GrassCards::new);
-    /** Blades reach through this many layers of snow (each an eighth of a block), and are thinned there. */
-    private static final int MAX_SNOW = 3;
+    /** Blades reach through this many layers of snow (each an eighth of a block), and are thinned there; deeper snow buries them. */
+    private static final int MAX_SNOW = 1;
     private static final float SNOW_DENSITY = 0.40f;
     /** Height of the blades on a block that carries a plant, a torch or the like. */
     private static final float AROUND_PLANTS = 0.65f;
@@ -54,7 +54,7 @@ final class GrassModel extends WrapperBlockStateModel {
         int layers = snow ? over.getValue(SnowLayerBlock.LAYERS) : 0;
         if (snow ? layers > MAX_SNOW || stalks.length == 0 : !over.isAir() && !clear(level, above, over)) return;
         float density = DetailSections.share(pos) * o.grassDensity() * kind.density;
-        if (density <= 0f) return;
+        if (density <= 0f || !GroundSurface.get().grown(level, pos)) return;
 
         int root = colour, tip = colour, index = tint;
         float height = o.grassHeight();

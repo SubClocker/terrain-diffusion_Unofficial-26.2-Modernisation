@@ -28,6 +28,7 @@ float td_fog_outdoors(float skylight) {
 // true world here.
 float td_photon_fog_density(vec3 world_pos, vec3 eye, float step_length, float mie, float outdoors) {
     if (uWeatherActive < 0.5 || outdoors <= 0.0) return 0.0;
+    world_pos.y += td_drop(world_pos.xz - cameraPosition.xz);   // its height over the round Earth
     world_pos = td_world_unshift(world_pos, cameraPosition);
     eye = td_world_unshift(eye, cameraPosition);
     float mpb = td_mpb();

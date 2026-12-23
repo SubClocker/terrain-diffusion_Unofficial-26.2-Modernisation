@@ -149,6 +149,7 @@ final class ClientWeatherGrid {
         layers = new float[0];
         dirty = false;
         strokes = 0;
+        skyX = Double.NaN;
     }
 
     void receive(WeatherGridPayload payload) {
@@ -227,6 +228,53 @@ final class ClientWeatherGrid {
     int seaLevel() {
         Grid g = near.grid != null ? near.grid : far.grid;
         return g == null ? Integer.MIN_VALUE : g.seaLevel;
+    }
+
+    /** How far apart (metres) and how many each way the places are at which {@link #anotherSky} looks at the clouds. */
+    private static final double SKY_STEP_M = 4000;
+    private static final int SKY_N = 5;
+    /** So much may the cover of one of the three layers change at once, on average over the sky; more is another sky. */
+    private static final float SKY_CHANGE = 0.2f;
+    private final float[] skyWas = new float[3 * SKY_N * SKY_N];
+    private double skyX = Double.NaN, skyZ;
+
+    /**
+     * Whether the texels show another sky over block (x, z) than at the last call: the low, middle or high cover some 10 km
+     * round has changed by much at once (the first grid of a new place, weather changed by command). The weather's own
+     * changes are mixed in over a while (see {@link #rebuild}) and are none.
+     */
+    boolean anotherSky(double x, double z, double t) {
+        boolean known = !Double.isNaN(skyX) && Math.abs(x - skyX) + Math.abs(z - skyZ) < 2000, other = !known;
+        if (known) {
+            float[] now = new float[skyWas.length];
+            skyCover(skyX, skyZ, t, now);
+            float[] sum = new float[3];
+            for (int k = 0; k < now.length; k++) sum[k % 3] += Math.abs(now[k] - skyWas[k]);
+            for (float s : sum) other |= s > SKY_CHANGE * SKY_N * SKY_N;
+        }
+        skyX = x;
+        skyZ = z;
+        skyCover(x, z, t, skyWas);
+        return other;
+    }
+
+    /** The low, middle and high cover at the places round block (x, z), from the texels as the shaders read them. */
+    private void skyCover(double x, double z, double t, float[] out) {
+        Grid g = near.grid;
+        int n = size;
+        if (g == null || g.size != n || texels.length < 8 * n * n || layers.length < 24 * n * n) {
+            java.util.Arrays.fill(out, 0f);
+            return;
+        }
+        double step = SKY_STEP_M / Math.max(g.metresPerBlock, 0.1f), ox = g.originX(t), oz = g.originZ(t);
+        for (int k = 0; k < SKY_N * SKY_N; k++) {
+            int i = (int) Math.floor((x + (k % SKY_N - SKY_N / 2) * step - ox) / g.cell), j = (int) Math.floor((z + (k / SKY_N - SKY_N / 2) * step - oz) / g.cell);
+            i = Math.max(0, Math.min(n - 1, i));
+            j = Math.max(0, Math.min(n - 1, j));
+            out[3 * k] = texels[(j * 2 * n + i) * 4];
+            out[3 * k + 1] = layers[(j * 6 * n + i) * 4 + 1];
+            out[3 * k + 2] = layers[(j * 6 * n + i) * 4 + 2];
+        }
     }
 
     /** R and G of the near grid's texture at block (x, z) at time t (ticks), 0 outside. */

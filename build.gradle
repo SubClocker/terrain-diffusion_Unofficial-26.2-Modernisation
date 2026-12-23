@@ -75,6 +75,7 @@ sourceSets {
     // either, and the mixins apply only when Sodium is installed.
     sodiumStubs {
         java { srcDir 'stubs/sodium' }
+        compileClasspath += sourceSets.client.compileClasspath
     }
     client {
         compileClasspath += sourceSets.modmenuStubs.output
@@ -220,6 +221,16 @@ task pipelineTest(type: JavaExec, dependsOn: compileJava) {
     mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.PipelineTest'
     jvmArgs '-Xmx8g'
 }
+
+// No step that shapes the ground may read the climate of what lives on it (a second; see the class).
+def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a step that shapes the ground asks for the climate of what lives on it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ReliefClimateCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn reliefClimateCheck
 
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)

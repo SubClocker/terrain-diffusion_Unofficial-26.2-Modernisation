@@ -4,6 +4,7 @@
 #define TD_NO_CLOUD_SHADOW
 #include "/include/td/td_weather.glsl"
 
+uniform mat4 gbufferModelView;
 uniform mat4 gbufferModelViewInverse;
 uniform mat4 dhProjection;
 uniform vec3 shadowLightPosition;
@@ -20,9 +21,9 @@ void main() {
     lmcoord = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;
 
     vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
-    gl_Position = dhProjection * viewPos;
-
     vec3 playerPos = (gbufferModelViewInverse * viewPos).xyz;
+    gl_Position = dhProjection * gbufferModelView * vec4(td_sink(playerPos), 1.0);   // (on the round Earth)
+
     vec3 worldPos = td_world_pos(playerPos);   // the true world position (Iris shifts cameraPosition far out)
     vec3 normal = normalize(mat3(gbufferModelViewInverse) * (gl_NormalMatrix * gl_Normal));
     vec3 lightDir = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
