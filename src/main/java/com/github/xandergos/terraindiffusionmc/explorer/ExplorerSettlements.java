@@ -429,7 +429,7 @@ final class ExplorerSettlements {
         int n = size();
         SettlementIndex.missed();
         List<Long> l = Sights.in(b * n, a * n, (b + 1) * n, (a + 1) * n);
-        if (SettlementIndex.missed()) throw new IllegalStateException("The terrain models gave no land for the lights and monasteries.");
+        if (SettlementIndex.missed()) throw new IllegalStateException("The terrain models gave no land for the lights, monasteries and castles.");
         return l;
     }
 
