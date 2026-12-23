@@ -2269,11 +2269,14 @@ abstract class PlanGrowth extends PlanReach {
         int want = inHeart(q.midX(), q.midZ(), count()) ? 0 : Math.min(q.type.gardenMax, closed && here < 0.5 ? 4 + (int) (rand() * 5) : 6 + (int) (rand() * 8)), g = 0;
         Direction back = q.facing.getOpposite();
         rows:
-        for (; g < want; g++)
+        for (; g < want; g++) {
+            // it ends before a brook that stands higher than the floor
+            if (water(q.wx(0, q.d + g), q.wz(0, q.d + g), q.wx(q.w - 1, q.d + g), q.wz(q.w - 1, q.d + g)) > q.gy) break;
             for (int lx = 0; lx < q.w; lx++) {
                 int x = q.wx(lx, q.d - 1) + back.getStepX() * (g + 1), z = q.wz(lx, q.d - 1) + back.getStepZ() * (g + 1);
                 if (!open(q, x, z) || Math.abs(t.ground(x, z) - q.gy) > 5) break rows;
             }
+        }
         if (g < 3) return;
         for (int k = 1; k <= g; k++)
             for (int lx = 0; lx < q.w; lx++) {
@@ -2508,9 +2511,13 @@ abstract class PlanGrowth extends PlanReach {
 
     /** The first block of air above the highest water in a plot and one block round it; far below everything where there is none. */
     int water(Plot q) {
+        return water(q.minX, q.minZ, q.minX + q.sizeX() - 1, q.minZ + q.sizeZ() - 1);
+    }
+
+    private int water(int x0, int z0, int x1, int z1) {
         int high = Integer.MIN_VALUE;
-        for (int z = q.minZ - 1; z <= q.minZ + q.sizeZ(); z++)
-            for (int x = q.minX - 1; x <= q.minX + q.sizeX(); x++) if (t.wet(x, z)) high = Math.max(high, t.wy[t.i(x, z)]);
+        for (int z = Math.min(z0, z1) - 1; z <= Math.max(z0, z1) + 1; z++)
+            for (int x = Math.min(x0, x1) - 1; x <= Math.max(x0, x1) + 1; x++) if (t.wet(x, z)) high = Math.max(high, t.wy[t.near(x, z)]);
         return high;
     }
 
