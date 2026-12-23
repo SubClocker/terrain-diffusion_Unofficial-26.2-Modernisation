@@ -96,7 +96,9 @@ final class Upkeep {
             BlockState b = k.at(x, y, z);
             if (b.isAir()) continue;
             if (Kit.isShutter(b) && b.getValue(BlockStateProperties.OPEN) && open(x, y, z)) {
-                if (k.h(x, foot(x, y, z, true), z) < lost) k.set(x, y, z, Frame.AIR);
+                boolean trough = false;   // the side of a trough stays while there is water in it
+                for (Direction s : Frame.SIDES) trough |= !k.at(x + s.getStepX(), y, z + s.getStepZ()).getFluidState().isEmpty();
+                if (!trough && k.h(x, foot(x, y, z, true), z) < lost) k.set(x, y, z, Frame.AIR);
                 continue;
             }
             boolean glass = b.getBlock() instanceof IronBarsBlock, full = !glass && Kit.full(b);
