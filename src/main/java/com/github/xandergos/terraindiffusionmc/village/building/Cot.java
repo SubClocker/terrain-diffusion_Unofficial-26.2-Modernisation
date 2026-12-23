@@ -378,8 +378,11 @@ final class Cot {
         in.hall(r, false);
     }
 
-    /** The hearth at the end away from the door, on a wall without an opening, near the ridge. */
-    void fire(Room r, Box b, int y, int c, int[] at) {
+    /** The hearth at the end away from the door, on a wall without an opening, near the ridge. @return its cell and side, null where there is no place */
+    int[] fire(Room r, Box b, int y, int c, int[] at) { return fire(r, b, y, c, at, true); }
+
+    /** @param own false: no chimney through the roof, the smoke goes out through the wall behind (at the foot of a tower, in a hut of poles) */
+    int[] fire(Room r, Box b, int y, int c, int[] at, boolean own) {
         Direction far = 2 * at[0] <= b.x0() + b.x1() ? Direction.EAST : Direction.WEST;
         Direction[] order = b.d() > b.w() ? new Direction[]{Direction.SOUTH, far, far.getOpposite()} : new Direction[]{far, far.getOpposite(), Direction.SOUTH};
         for (int pass = 0; pass < 2; pass++) for (Direction q : order) {
@@ -392,10 +395,11 @@ final class Cot {
                 for (int yy = y; yy < y + 3; yy++) solid &= Kit.full(a.at(i, yy, 0)) || pass > 0 && glazed(a.at(i, yy, 0));
                 for (Box o2 : shut) solid &= !o2.in(a.px(i, 1), a.pz(i, 1)) && !o2.in(a.px(i, 0), a.pz(i, 0));
                 if (!solid || !r.fits(x, z) || !r.has(x - q.getStepX(), z - q.getStepZ())) continue;
-                in.hearth(r, x, z, q, l.flat ? c + 1 : c);
-                return;
+                in.hearth(r, x, z, q, own && l.flat ? c + 1 : c, own);
+                return new int[]{x, z, q.ordinal()};
             }
         }
+        return null;
     }
 
     void lamp(int x, int y, int z) {

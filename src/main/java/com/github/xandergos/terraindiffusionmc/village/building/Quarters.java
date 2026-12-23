@@ -142,6 +142,8 @@ final class Quarters {
             for (int j = 0; j < 4; j++) k.set(sx + dir * j, 4, z - 1, l.fence);
             Room g0 = in.room(b.grow(-1), 0, 3, at, new int[]{sx, z - 1}, new int[]{sx + dir, z - 1}), u = in.room(b.grow(-1), 4, high, new int[]{sx + 4 * dir, z}, new int[]{sx + 5 * dir, z}, new int[]{sx + 4 * dir, z - 1});
             for (int j = 0; j < 4; j++) { g0.take(sx + dir * j, z); u.take(sx + dir * j, z); u.take(sx + dir * j, z - 1); }
+            int[] fire = new Cot(sh).fire(u, b.grow(-1), 4, high, at);
+            if (fire != null && g0.fits(fire[0], fire[1])) in.hearth(g0, fire[0], fire[1], Direction.values()[fire[2]], 4, false);   // one flue for both rooms
             u.beds(beds);
             u.anywhere(B("chest"));
             u.anywhere(B("chest"));

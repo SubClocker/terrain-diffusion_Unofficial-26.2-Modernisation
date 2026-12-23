@@ -465,7 +465,10 @@ final class Mills {
         // rooms
         int ir = (int) Math.floor(r0 - 1.12 - 0.2);
         Room r = in.room(new Box(cx - ir, cz - ir, cx + ir, cz + ir), 0, 3, new int[]{cx, cz - ir}, new int[]{cx, lz - 1}, new int[]{cx, lz});
-        if (!homed) r.beds(k.s.type().beds(k.s.variant()));
+        if (!homed) {
+            r.beds(k.s.type().beds(k.s.variant()));
+            if (l.winter < 10) new Cot(sh).fire(r, new Box(cx - ir, cz - ir, cx + ir, cz + ir), 0, 3, new int[]{cx, cz - ir}, false);
+        }
         int[] at = r.wallSpot(Direction.EAST);
         if (at == null) at = r.wallSpot(Direction.WEST);
         if (at != null) r.job(at[0], at[1], B("composter").trySetValue(BlockStateProperties.LEVEL_COMPOSTER, 5), "farmer");
@@ -637,6 +640,7 @@ final class Mills {
         // inside
         Room r = in.room(b.grow(-1), floor + 1, high, new int[]{cx, z1 - 1});
         r.beds(k.s.type().beds(k.s.variant()));
+        if (l.winter < 10) new Cot(sh).fire(r, b.grow(-1), floor + 1, high, new int[]{cx, z1 - 1}, false);
         int[] at = r.wallSpot(Direction.EAST);
         if (at == null) at = r.wallSpot(Direction.WEST);
         if (at == null) at = r.wallSpot(Direction.NORTH);

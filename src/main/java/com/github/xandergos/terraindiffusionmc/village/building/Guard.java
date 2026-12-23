@@ -94,7 +94,10 @@ final class Guard {
             int y = floors[j], up = j + 1 < floors.length ? floors[j + 1] - 1 : top - 1;
             Room r = in.room(in0, y, up, j == 0 ? new int[]{doorX, in0.z0()} : new int[]{lx, lz}, new int[]{lx, lz}, new int[]{sx, sz});
             r.take(lx, lz);
-            if (j == 0) r.beds(k.s.type().beds(k.s.variant()));
+            if (j == 0) {
+                r.beds(k.s.type().beds(k.s.variant()));
+                if (l.winter < 10) new Cot(sh).fire(r, in0, y, up, new int[]{doorX, in0.z0()}, false);
+            }
             if (j == Math.min(1, floors.length - 1)) {
                 int[] c = r.wallSpot(Direction.WEST);
                 if (c == null) c = r.wallSpot(Direction.NORTH);
@@ -295,6 +298,7 @@ final class Guard {
         Room s = in.room(b.grow(-1), 0, 3, new int[]{c, b.z0() + 1}, new int[]{c, lz}, new int[]{c, lz - 1});
         s.take(c, lz);
         s.beds(k.s.type().beds(k.s.variant()));
+        if (l.winter < 10) new Cot(sh).fire(s, b.grow(-1), 0, 3, new int[]{c, b.z0() + 1}, false);
         s.anywhere(Inside.barrel());
         in.lamps(s);
         k.put(b.x1(), 2, b.z0() - 1, g.banner(Direction.NORTH));

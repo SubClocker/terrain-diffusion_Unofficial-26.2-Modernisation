@@ -83,7 +83,10 @@ final class Outwork {
         Face a = f.face(b, door);
         int[] at = c.door(a, a.n / 2);
         Room r = in.room(b.grow(-1), 0, high, at);
-        if (bed) r.beds(k.s.type().beds(k.s.variant()));
+        if (bed) {
+            r.beds(k.s.type().beds(k.s.variant()));
+            if (l.winter < 10) c.fire(r, b.grow(-1), 0, high, at);
+        }
         r.anywhere(B("chest"));
         r.anywhere(Inside.barrel());
         in.lamps(r);
@@ -400,6 +403,7 @@ final class Outwork {
             f.door(a, 0, 0, l.door, false);
             Room r = in.room(new Box(x(cx) - 1, cz - 1, x(cx) + 1, cz + 1), 0, 3, new int[]{x(cx), cz - 1});
             r.beds(k.s.type().beds(k.s.variant()));
+            if (l.winter < 10) new Cot(sh).fire(r, new Box(x(cx) - 1, cz - 1, x(cx) + 1, cz + 1), 0, 3, new int[]{x(cx), cz - 1}, false);
             r.anywhere(B("chest"));
             r.lamp(x(cx), cz);
         }
