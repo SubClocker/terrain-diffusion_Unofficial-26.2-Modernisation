@@ -506,7 +506,7 @@
   "terrain-diffusion-mc.settings.ambient_area_wind": "Wind direction",
   "terrain-diffusion-mc.settings.ambient_area_wind.tooltip": "Loudness of the wind over the land, heard from where it blows; indoors it comes through the largest opening. At 0% it has no direction.",
   "terrain-diffusion-mc.settings.ambient_max_sources": "Most at once",
-  "terrain-diffusion-mc.settings.ambient_max_sources.tooltip": "How many of these sounds may play at once (4 to 16). Fewer leaves more sound channels for other mods.",
+  "terrain-diffusion-mc.settings.ambient_max_sources.tooltip": "How many of these sounds may play at once (4 to 16), for moments a few more while one piece fades into the next. Fewer leaves more sound channels for other mods.",
   "terrain-diffusion-mc.settings.ambient_whistle": "Whistling wind",
   "terrain-diffusion-mc.settings.ambient_whistle.tooltip": "Strong wind whistles at walls near you and hums in chains, bars, fences and ropes.",
   "terrain-diffusion-mc.settings.ambient_overlap": "With AmbientSounds",

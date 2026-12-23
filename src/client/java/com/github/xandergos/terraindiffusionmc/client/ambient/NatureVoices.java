@@ -77,7 +77,7 @@ public final class NatureVoices {
             this.z = z;
         }
 
-        void step(double dt, List<Piece> gone) {
+        void step(double dt, List<Piece> gone, List<Source> all) {
             double want = ending ? 0 : wantGain;
             if (!begun) {
                 begun = true;
@@ -99,7 +99,8 @@ public final class NatureVoices {
             if (kind != null && heard) {
                 boolean change = now != null && now.kind != kind;
                 other = change ? other + 1 : 0;
-                if (now == null || now.at >= now.kind.seconds - NatureKind.FADE || change && other > 8 && now.at > 0.8 && pieces.size() < 2) {
+                // (what begins together would change pieces together from then on: a first piece waits until no other is younger than half a second)
+                if (now == null ? all.stream().noneMatch(s -> !s.pieces.isEmpty() && s.pieces.getLast().at < 0.5) : now.at >= now.kind.seconds - NatureKind.FADE || change && other > 8 && now.at > 0.8 && pieces.size() < 2) {
                     if (change && now.at < now.kind.seconds - NatureKind.FADE) now.leaving = true;
                     start();
                 }
@@ -160,7 +161,7 @@ public final class NatureVoices {
     /** After all sources were given what they are to do; {@code dt}: seconds since the last time. */
     public void step(double dt) {
         over.clear();
-        for (Source s : sources) s.step(dt, over);
+        for (Source s : sources) s.step(dt, over, sources);
         sources.removeIf(s -> s.ending && s.pieces.isEmpty());
     }
 
