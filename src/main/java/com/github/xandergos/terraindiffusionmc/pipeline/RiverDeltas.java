@@ -349,12 +349,12 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         s.years = YEARS;
         s.most = 1.19f * radius * radius / (s.dx * s.dx);
         s.lattice = 2;
-        float[] e = source.waves(fi + mi, fj + mj);
+        float[] e = source.waves(fi + (double) mi, fj + (double) mj);
         s.energy = new float[DeltaGrowth.ND * 4];
         for (int k = 0; k < DeltaGrowth.ND; k++) for (int x = 0; x < 4; x++) s.energy[4 * k + x] = e[k];
         // water of the tide through the lowest reach, against the river's: its width and depth over the way the tide gets up it
         float slope = Math.max(3e-5f, Math.min(4e-3f, r.level[0] / Math.max(1000f, r.along[r.n - 1])));
-        float range = 2f * source.tide(fi + mi, fj + mj);
+        float range = 2f * source.tide(fi + (double) mi, fj + (double) mj);
         s.tide = Math.min(16f, 1.41e-4f * range * 5f * (float) Math.sqrt(m.q) * 0.35f * (float) Math.pow(m.q, 0.4) / (4f * slope) / m.q);
         // where the waves carry off many times what the river brings, its mouth stays where it was
         float sum = 0f;
