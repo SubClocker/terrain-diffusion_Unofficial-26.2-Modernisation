@@ -93,6 +93,20 @@ public final class Castle {
 
     // ================================================================================================= one drawing
 
+    /** A stone found in the same country that does not look the same. */
+    private static Palette second(Palette p) {
+        com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province r = p.rock();
+        String stone = p.stone();
+        switch (p.rubbleStem()) {
+            case "cobblestone" -> r = com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.GRANITE;
+            case "mud_brick" -> { r = com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.SANDSTONE; stone = "sandstone"; }
+            case "sandstone", "red_sandstone" -> { r = com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY; stone = p.arid() ? "mud_bricks" : "cobblestone"; }
+            case "cobbled_deepslate" -> stone = "tuff_bricks";
+            default -> { r = com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY; stone = "cobblestone"; }
+        }
+        return new Palette(p.wood(), stone, p.arid() && !stone.equals("cobblestone"), p.cold(), p.wooded(), r, p.tradition(), p.wet(), p.south());
+    }
+
     /** Outer edge of the ditch, blocks before the wall. */
     private static final int BERM = 3, MOAT = 10;
 
@@ -165,14 +179,38 @@ public final class Castle {
         /** Level of the ground as the castle has made it. */
         int ground(int x, int z) { return land[Math.max(0, Math.min(l.d - 1, z)) * l.w + Math.max(0, Math.min(l.w - 1, x))]; }
 
+        /** The other stone of the country: what a part raised or mended later is built of. */
+        private final Palette other = second(l.pal);
+        /** The stone of the part just drawn, that of its later upper part, the row where that starts, and rows of squared stone. */
+        private Palette own = l.pal, late = other;
+        private int raised = Integer.MAX_VALUE;
+        private int[] courses = {};
+        private final int plinth = l.wealth == 0 ? 1 : 2 + l.pick(83, 3);
+
+        private void phase(Palette own, int raised, int... courses) {
+            this.own = own;
+            this.late = own == other ? pal : other;
+            this.raised = raised;
+            this.courses = courses;
+        }
+
         /** Masonry at a place; {@code foot}: level of the ground before it, {@code out}: the side it looks to. */
         BlockState stone(int x, int y, int z, int foot, Direction out, boolean squared, Stonework.Form form) {
             int above = Math.max(0, y - foot), wx = x0 + x, wz = z0 + z;
             double damp = Stonework.damp(pal, above, out, false, l.water && above < 4 ? above : 99) * (0.4 + 0.7 * age);
             if (above > 2 && Stonework.patch(wx, Math.floorDiv(y, 7), wz, 2, 1, 77) < 0.08) damp += 0.4 * pal.wet();   // where the rain runs down
             double wear = Stonework.wear(age, 0.25 * l.wealth, squared || above < 2);
+            Palette p = own;
+            // a part raised later begins at an uneven row; a breach mended is a patch of the other stone
+            if (y >= raised + (int) (2.4 * Stonework.patch(wx, 0, wz, 3, 1, 61))) p = late;
+            else if (above > 1 && age > 0.4 && Stonework.patch(wx, y, wz, 5, 4, 63) < 0.05) p = late;
+            if (!squared) {   // the foot is of large squared stones, more of them the lower
+                for (int c : courses) squared |= y == c;
+                squared |= above < plinth && Stonework.hash(wx >> 1, y, wz >> 1, 65) < 0.95 - 0.18 * above;
+                if (squared) p = own;
+            }
             boolean band = bands && !squared && !bare && above > 1 && Math.floorMod(y, 5) == 0;
-            return Stonework.block(pal, band ? Stonework.Use.BRICK : squared ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, form, wx, y, wz, above < 2 ? above : bands ? 5 : 4 + Math.floorMod(y, 4), damp, wear);
+            return Stonework.block(p, band ? Stonework.Use.BRICK : squared ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, form, wx, y, wz, squared && above < 2 ? above : 5, damp, wear);
         }
 
         BlockState stone(int x, int y, int z, int foot, Direction out) { return stone(x, y, z, foot, out, false, Stonework.Form.FULL); }
@@ -321,6 +359,7 @@ public final class Castle {
 
         void battlement(int x, int y, int z, int foot, Direction out, int n) {
             int[] m = rhythm();
+            if (n < 0) n += 1000 * (m[0] + m[1]);
             bare = true;
             set(x, y, z, stone(x, y, z, foot, out));
             if (Math.floorMod(n, m[0] + m[1]) >= m[0]) { set(x, y + 1, z, AIR); bare = false; return; }
@@ -335,9 +374,32 @@ public final class Castle {
             return false;
         }
 
+        /** Number of a column of the front in the rhythm of the battlements; on slanting sides it follows the shifts. */
+        private int beat(Ward q, Side e, int st, int x, int z) {
+            int[] n = CastleLayout.N[e.k()];
+            return (e.k() & 3) == 0 ? st - e.first() + 1 : Math.floorMod(q.c[e.k()] - n[0] * (x - q.ax) - n[1] * (z - q.az), CastleLayout.RUN);
+        }
+
+        /** Stations that carry a buttress, two or three blocks wide. */
+        private boolean[] piers(Ward q) {
+            boolean[] r = new boolean[q.stations];
+            if (arid || l.roll(84 + q.no) < 0.35) return r;
+            int gap = 9 + l.pick(86 + q.no, 4), wide = 2 + l.pick(88 + q.no, 2);
+            for (Side e : q.sides) {
+                if (e.n() < 13) continue;
+                int n = Math.max(1, (e.n() - 4) / gap), off = (e.n() - (n - 1) * gap - wide) / 2;
+                for (int i = 0; i < n; i++) for (int j = 0; j < wide; j++) r[Math.min(q.stations - 1, e.first() + off + i * gap + j)] = true;
+            }
+            return r;
+        }
+
         void edge(Ward q) {
             int[] b = q.box();
             Gate t = q.gate;
+            boolean[] piers = q.edge == Edge.CURTAIN ? piers(q) : null;
+            Palette body = q.no > 1 && l.roll(90 + q.no) < 0.4 ? other : pal;
+            boolean higher = l.roll(92 + q.no) < 0.6;
+            int over = 2 + l.pick(94 + q.no, 3);
             for (int z = b[1] - 3; z <= b[3] + 3; z++) for (int x = b[0] - 3; x <= b[2] + 3; x++) {
                 if (!l.has(x, z)) continue;
                 double p = q.depth(x, z);
@@ -347,17 +409,29 @@ public final class Castle {
                 Side e = q.side(x, z);
                 int st = q.station(e, x, z), y1 = q.walk[st], g = ground(x, z);
                 Direction o = out(e);
+                phase(body, higher && Stonework.patch(st, 0, q.no, 15, 1, 67) < 0.5 ? y1 - over : Integer.MAX_VALUE, l.wealth > 0 ? y1 - 1 : -99);
+                if (p < 0 && p >= -1.01 && piers[st] && !way && !gatedNear(q, x, z) && ground(x, z) > y1 - 13 && ground(x, z) < y1 - 5 && yard[z * l.w + x] != DITCH) {
+                    for (int y = low(x, z) - 2; y < y1 - 2; y++) set(x, y, z, stone(x, y, z, l.ground(x, z), o, true, Stonework.Form.FULL));
+                    set(x, y1 - 2, z, stair(stone(x, y1 - 2, z, 0, o, true, Stonework.Form.STAIRS), o.getOpposite(), false));
+                    continue;
+                }
                 if (p < 0) { if (!way) batter(x, z, -p, o, l.ground(x - o.getStepX() * (p < -1 ? 2 : 1), z - o.getStepZ() * (p < -1 ? 2 : 1))); continue; }
                 if (p >= q.thick) { rail(q, e, st, x, z, y1, g, o); continue; }
                 int foot = p < 1 ? l.ground(x + o.getStepX(), z + o.getStepZ()) : g;
                 for (int y = low(x, z) - 2; y < y1; y++) set(x, y, z, stone(x, y, z, foot, p < 1 ? o : o.getOpposite()));
                 for (int y = y1; y < y1 + 4; y++) set(x, y, z, AIR);
-                if (p < 1) { battlement(x, y1, z, foot, o, st); continue; }
+                if (p < 1) { battlement(x, y1, z, foot, o, beat(q, e, st, x, z)); continue; }
                 int back = q.walk[Math.floorMod(st - 1, q.stations)], on = q.walk[Math.floorMod(st + 1, q.stations)];
                 Direction up = e.alongX() ? e.sign() > 0 ? Direction.EAST : Direction.WEST : e.sign() > 0 ? Direction.SOUTH : Direction.NORTH;
                 if (back < y1 || on < y1) set(x, y1 - 1, z, stair(stone(x, y1 - 1, z, foot, o, true, Stonework.Form.STAIRS), back < y1 ? up : up.getOpposite(), false));
                 else set(x, y1 - 1, z, Stonework.hash(x0 + x, y1, z0 + z, 9) < 0.6 ? pal.dressed() : stone(x, y1 - 1, z, foot, null));
             }
+        }
+
+        private boolean gatedNear(Ward q, int x, int z) {
+            if (CastleLayout.gated(q.gate, x, z, 3)) return true;
+            for (Tower t : towers) if (t.in(x, z, t.r + 2)) return true;
+            return false;
         }
 
         /** Sloping foot of a wall, {@code far} blocks before it, where the ground does not fall away. */
@@ -457,6 +531,9 @@ public final class Castle {
 
         void tower(Tower t) {
             int[] lv = levels(t);
+            int id = l.towers.indexOf(t);
+            int[] rows = l.wealth == 0 || arid ? new int[0] : Arrays.stream(lv).skip(1).filter(y -> l.wealth > 1 || y == lv[lv.length - 1] || y == lv[1]).map(y -> y - 1).toArray();
+            phase(t.ward != null && t.ward.no > 1 && l.roll(90 + t.ward.no) < 0.4 ? other : pal, l.roll(520 + id) < 0.45 && lv.length > 2 ? lv[lv.length - 2] + 1 : Integer.MAX_VALUE, rows);
             int[] foot = new int[]{Integer.MAX_VALUE};
             // solid first, then the rooms cut out
             for (int[] c : l.cells(t, 0)) {
@@ -467,6 +544,8 @@ public final class Castle {
                 for (int y = g; y < t.top; y++) {
                     if (!t.in(x, z, rad(t, y))) { set(x, y, z, AIR); continue; }
                     boolean slim = corner || t.taper && t.form == Form.SQUARE && Math.abs(x - t.x) == rad(t, y) && Math.abs(z - t.z) == rad(t, y);
+                    // corners bonded of long and short stones in turn
+                    if (!slim && t.form == Form.SQUARE && (y & 1) == 0 && Math.abs(x - t.x) + Math.abs(z - t.z) == 2 * t.r - 1) slim = true;
                     set(x, y, z, stone(x, y, z, ground(x + o.getStepX(), z + o.getStepZ()), o, slim && !arid, Stonework.Form.FULL));
                 }
                 for (int y = t.top; y < t.top + 4; y++) set(x, y, z, AIR);
@@ -723,6 +802,7 @@ public final class Castle {
             Gate t = q.gate;
             Direction r = t.out.getClockWise();
             int h = t.half, y = t.y;
+            phase(q.no > 1 && l.roll(90 + q.no) < 0.4 ? other : pal, Integer.MAX_VALUE, q.edge == Edge.CURTAIN && l.wealth > 0 ? new int[]{q.walk[q.station(t.side, t.x, t.z)] - 1, q.walk[q.station(t.side, t.x, t.z)] + 4} : new int[0]);
             Face a = f.new Face(t.x - r.getStepX() * h, t.z - r.getStepZ() * h, 2 * h + 1, t.out);   // cells of the way: i across, o outwards
             if (t.kind == 3) {
                 for (int i : new int[]{-1, 2 * h + 1}) {
@@ -849,6 +929,7 @@ public final class Castle {
         // ================================================================================================= buildings
 
         void house(House h) {
+            phase(pal, Integer.MAX_VALUE);
             if (h.type != null) {
                 short[] g = new short[h.w * h.d];
                 BuildingSite s = new BuildingSite(h.type, h.variant, x0 + h.x, z0 + h.z, h.front, h.y, Kit.mix(l.seed, 77 + h.no), pal, 30, (char) 0, g, 0, false, false, l.wealth, ruin ? 0 : 2);

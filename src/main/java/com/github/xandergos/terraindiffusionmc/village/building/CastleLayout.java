@@ -13,16 +13,18 @@ import java.util.List;
  * Everything is worked out for the largest size the ground carries; each part knows the stage it comes with and the stage it
  * goes with, so that a castle can grow with its town without anything moving.
  *
- * <p><b>Outlines.</b> A ward is a convex figure whose sides run in one of 16 directions that make an even pattern of blocks
- * (0, 1:2, 1:1, 2:1...). It starts at the point worth holding and pushes out, block by block, the side that wins the best ground:
+ * <p><b>Outlines.</b> A ward is a convex figure whose sides run straight along the blocks or shift by one block in every four,
+ * so that no wall breaks up into ribs. It starts at the point worth holding and pushes out, block by block, the side that wins the best ground:
  * level with the ward, not steep, within the ground meant for it. So it ends by itself where a spur falls away, stretches along a
  * ridge and stays small on a crag. Wards overlap; a wall is only built where it is an outer edge, so they join without a gap.
  *
  * <p>Coordinates are columns of the castle's own rectangle, heights are those of the world.
  */
 final class CastleLayout {
-    /** Normals of the 16 directions, turning from +x towards +z. */
-    static final int[][] N = {{1, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 1}, {-1, 2}, {-1, 1}, {-2, 1}, {-1, 0}, {-2, -1}, {-1, -1}, {-1, -2}, {0, -1}, {1, -2}, {1, -1}, {2, -1}};
+    /** Blocks from one shift of a slanting side to the next. */
+    static final int RUN = 4;
+    /** Normals of 16 directions, turning from +x towards +z; those at 45 degrees are not used, they would make a saw. */
+    static final int[][] N = {{1, 0}, {RUN, 1}, {1, 1}, {1, RUN}, {0, 1}, {-1, RUN}, {-1, 1}, {-RUN, 1}, {-1, 0}, {-RUN, -1}, {-1, -1}, {-1, -RUN}, {0, -1}, {1, -RUN}, {1, -1}, {RUN, -1}};
     static final int NEVER = 99;
 
     static double len(int k) { return Math.hypot(N[k][0], N[k][1]); }
@@ -436,7 +438,7 @@ final class CastleLayout {
         if (keep.form == Form.ROUND && keep.r < 6 && want >= 2) keep.r = 6;
         keep.wall = keep.r > 5 ? 3 : 2;
         boolean[] eight = new boolean[16];
-        for (int k = 0; k < 16; k += 2) eight[k] = true;
+        for (int k = 0; k < 16; k++) eight[k] = (k & 3) != 2;
         if (a != null) {
             a.no = 1;
             a.from = 1;
@@ -514,8 +516,7 @@ final class CastleLayout {
     private boolean[] directions(boolean flat, int salt) {
         boolean[] r = new boolean[16];
         int kind = pick(salt, 4);
-        for (int k = 0; k < 16; k++) r[k] = !flat || kind == 3 ? kind != 0 || (k & 1) == 0 : (k & 3) == 0;
-        if (flat && kind < 3) for (int i = 0; i < 2 + kind; i++) r[(1 + pick(salt + 1 + i, 15)) & 15] = true;
+        for (int k = 0; k < 16; k++) r[k] = (k & 3) == 0 || (k & 3) != 2 && (!flat || roll(salt + 1 + k) < 0.12 + 0.13 * kind);
         return r;
     }
 
@@ -634,7 +635,7 @@ final class CastleLayout {
             int[] lim = new int[16];
             for (int k = 0; k < 16; k++) {
                 double b = N[k][0] * t.out.getStepX() + N[k][1] * t.out.getStepZ();
-                lim[k] = b < -0.3 ? (int) Math.round((far + 5 + (b > -1.5 && len(k) > 2 ? 2 : 0)) * len(k)) : 400;   // the back runs through the older ward
+                lim[k] = b / len(k) < -0.5 ? (int) Math.round((far + 5 + (len(k) > 1 ? 2 : 0)) * len(k)) : 400;   // the back runs through the older ward
             }
             Ward q = grow(ax, az, directions(flat, 100 + 20 * st), lim, target, ground(ax, az), 3.8, 400 + 40 * st, wards.stream().filter(o -> o.lives(st)).toList());
             if (q == null || q.area < target * 0.5) { why("area " + (q == null ? "none" : q.area + " of " + target)); continue; }
@@ -666,12 +667,14 @@ final class CastleLayout {
     /** Form and head by region. */
     private void style(Tower t, int salt) {
         double a = roll(salt), b = roll(salt + 1);
+        if (wealth == 0 || s.of().holder() == Castles.Holder.PILLAGERS) b *= 0.6;   // roofs and crowns cost money
+        if (wealth == 2) b = 0.25 + 0.75 * b;
         switch (pal.tradition()) {
             case DESERT, SAVANNA -> { t.form = Form.SQUARE; t.taper = true; t.head = Head.OPEN; }
-            case HIGHLAND -> { t.form = Form.SQUARE; t.head = b < 0.6 ? Head.CROWN_ROOFED : Head.CROWN; }
-            case BOREAL, NORTH_COAST -> { t.form = a < 0.5 ? Form.ROUND : Form.SQUARE; t.head = b < 0.65 ? Head.ROOFED : Head.OPEN; }
-            case STEPPE -> { t.form = a < 0.5 ? Form.ROUND : Form.EIGHT; t.head = b < 0.5 ? Head.ROOFED : Head.OPEN; }
-            case TROPICS -> { t.form = a < 0.5 ? Form.SQUARE : Form.EIGHT; t.head = b < 0.8 ? Head.ROOFED : Head.OPEN; }
+            case HIGHLAND -> { t.form = Form.SQUARE; t.head = b < 0.4 ? Head.CROWN : Head.CROWN_ROOFED; }
+            case BOREAL, NORTH_COAST -> { t.form = a < 0.5 ? Form.ROUND : Form.SQUARE; t.head = b < 0.35 ? Head.OPEN : Head.ROOFED; }
+            case STEPPE -> { t.form = a < 0.5 ? Form.ROUND : Form.EIGHT; t.head = b < 0.5 ? Head.OPEN : Head.ROOFED; }
+            case TROPICS -> { t.form = a < 0.5 ? Form.SQUARE : Form.EIGHT; t.head = b < 0.2 ? Head.OPEN : Head.ROOFED; }
             default -> { t.form = a < 0.4 ? Form.SQUARE : a < 0.8 ? Form.ROUND : Form.EIGHT; t.head = b < 0.35 ? Head.OPEN : b < 0.65 ? Head.CROWN : Head.ROOFED; }
         }
     }
@@ -691,7 +694,7 @@ final class CastleLayout {
         for (int i = 0; i < m; i++) {
             Side a = q.sides.get(i), b = q.sides.get((i + 1) % m);
             double nx = N[a.k][0] / len(a.k) + N[b.k][0] / len(b.k), nz = N[a.k][1] / len(a.k) + N[b.k][1] / len(b.k), h = Math.hypot(nx, nz);
-            int turn = (b.k - a.k) & 15;
+            double turn = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, cos(angle(a.k), angle(b.k)))))) / 22.5;
             l.add(new Spot(a.x1, a.z1, nx / h, nz / h, 0.55 * turn + 1.4 * cos(Math.atan2(nz, nx), neck) - 0.22 * drop(q, a.x1, a.z1, nx / h, nz / h), true));
             for (int n = (int) (a.length() / 27), j = 1; j <= n; j++) {
                 double f = j / (n + 1.0), x = a.x0 + (a.x1 - a.x0) * f, z = a.z0 + (a.z1 - a.z0) * f, ox = N[a.k][0] / len(a.k), oz = N[a.k][1] / len(a.k);
@@ -873,6 +876,7 @@ final class CastleLayout {
         if (st >= 1) {
             if (!have.contains(Use.HALL)) want.add(new Object[]{Use.HALL, in});
             if (!have.contains(Use.STORE)) want.add(new Object[]{Use.STORE, in});
+            if (!have.contains(Use.KITCHEN) && st == 1) want.add(new Object[]{Use.KITCHEN, in});
             if (!have.contains(Use.STABLE)) want.add(new Object[]{Use.STABLE, out});
         }
         if (st >= 2) {
@@ -881,7 +885,7 @@ final class CastleLayout {
         if (st >= 3) for (Use u : new Use[]{Use.QUARTERS, Use.LODGING, Use.STORE, Use.STABLE, Use.LODGING, Use.SHED}) want.add(new Object[]{u, out});
         for (Object[] o : want) {
             House h = null;
-            for (int shrink = 0; shrink < 3 && h == null; shrink++) {
+            for (int shrink = 0; shrink < 4 && h == null; shrink++) {
                 h = place((Use) o[0], (Ward) o[1], st, shrink);
                 for (Ward q : alive) if (h == null && q != o[1]) h = place((Use) o[0], q, st, shrink);
             }
@@ -904,11 +908,11 @@ final class CastleLayout {
             case STABLE -> { t.type = BuildingType.STABLE; t.variant = shrink == 0 ? 0 : 1; }
             case SMITHY -> { t.type = BuildingType.SMITHY; t.variant = 1; }
             case SHED -> { t.type = BuildingType.SHED; t.variant = shrink == 0 ? 1 : 0; }
-            case HALL -> { t.w = (big ? 17 : 13) - 2 * shrink; t.d = big && shrink == 0 ? 9 : 8; }
-            case QUARTERS -> { t.w = 13 - 2 * shrink; t.d = 7; }
-            case KITCHEN -> { t.w = 9 - shrink; t.d = 7; }
-            case LODGING -> { t.w = 11 - 2 * shrink; t.d = 7; }
-            default -> { t.w = 9 - 2 * Math.min(1, shrink); t.d = 7 - (shrink > 1 ? 1 : 0); }
+            case HALL -> { t.w = (big ? 17 : 13) - 2 * shrink; t.d = big && shrink == 0 ? 9 : shrink < 3 ? 8 : 7; }
+            case QUARTERS -> { t.w = 13 - 2 * shrink; t.d = shrink < 3 ? 7 : 6; }
+            case KITCHEN -> { t.w = 9 - Math.min(2, shrink); t.d = shrink < 2 ? 7 : 6; }
+            case LODGING -> { t.w = 11 - 2 * Math.min(2, shrink); t.d = shrink < 2 ? 7 : 6; }
+            default -> { t.w = shrink == 0 ? 9 : 7; t.d = shrink < 2 ? 7 : 6; }
         }
         if (t.type != null) {
             t.variant = Math.min(t.variant, t.type.variants() - 1);
