@@ -200,16 +200,30 @@ public final class MonasteryPlanCheck {
             for (String q : e.getValue().subList(0, Math.min(8, e.getValue().size()))) System.out.println("      " + q);
         }
         System.out.printf(Locale.ROOT, "processor time per plan %.0f ms, most %.0f (%s)%n", sum / Math.max(1, n - 6), most, slow);
+        System.out.println("chunks broken off: " + (begun - ended) + " of " + begun);
         if (FOUND.isEmpty()) System.out.println("ok");
         return FOUND.isEmpty();
     }
 
+    /** Chunks begun, and those whose drawing came to its end. */
+    private static int begun, ended;
+
+    private static void draw(MonasteryPlan p, Land wd, String id) {
+        begun++;
+        try {
+            p.draw(wd, wd.cx, wd.cz);
+            ended++;
+        } catch (RuntimeException e) {
+            add("a drawing broke off", id + " chunk " + wd.cx + " " + wd.cz + " " + e);
+        }
+    }
+
     private static void check(MonasteryPlan p, Site s, Land wd, Palette pal, String id) {
         int r = s.radius(), c0 = -r - 16 >> 4, c1 = r + 16 >> 4;
-        for (int cz = c0; cz <= c1; cz++) for (int cx = c0; cx <= c1; cx++) { wd.cx = cx; wd.cz = cz; p.draw(wd, cx, cz); }
+        for (int cz = c0; cz <= c1; cz++) for (int cx = c0; cx <= c1; cx++) { wd.cx = cx; wd.cz = cz; draw(p, wd, id); }
         Land o = new Land(wd.place, wd.seed, s.size(), wd.slope);
         MonasteryPlan q = MonasteryPlan.of(s, pal, terrain(o, s));
-        for (int cx = c1; cx >= c0; cx--) for (int cz = c0; cz <= c1; cz++) { o.cx = cx; o.cz = cz; q.draw(o, cx, cz); }
+        for (int cx = c1; cx >= c0; cx--) for (int cz = c0; cz <= c1; cz++) { o.cx = cx; o.cz = cz; draw(q, o, id); }
         if (!o.m.equals(wd.m)) add("differs by the order of the chunks", id);
         for (long k : wd.m.keySet()) if (Math.hypot(BlockPos.getX(k), BlockPos.getZ(k)) > r + 1) { add("outside its radius", id + " " + BlockPos.getX(k) + " " + BlockPos.getZ(k)); break; }
         for (int i = 0; i < p.sites.size(); i++) for (int j = i + 1; j < p.sites.size(); j++) {

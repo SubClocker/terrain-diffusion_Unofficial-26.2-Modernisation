@@ -142,7 +142,8 @@ public final class BuildingCheck {
             }
         }
         if (repair < 0) n += ruins(type, trad, found);
-        System.out.println(n + " buildings drawn");
+        int off = found.getOrDefault(RULES[10], List.of()).size() + found.getOrDefault(RULES[14], List.of()).size();
+        System.out.println(n + " buildings drawn; broken off: " + off + " of " + n);
         for (String rule : RULES) {
             List<String> l = found.get(rule);
             System.out.println((l == null ? "ok    " : "FAULT ") + rule + (l == null ? "" : ": " + l.size()));

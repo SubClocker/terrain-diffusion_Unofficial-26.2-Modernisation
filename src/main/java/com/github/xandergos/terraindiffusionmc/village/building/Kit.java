@@ -369,6 +369,10 @@ final class Kit {
         else if (up.isAir() && buf[i + 2 * row] != null && carries(buf[i + 2 * row], Direction.DOWN)) {
             buf[i + row] = B("iron_chain");
             maxRow = Math.max(maxRow, i / row + 1);
+        } else if (!up.isAir() && (buf[i - row] == null || buf[i - row].isAir())) {   // under a stair of the roof: a piece of chain, and the bell below it
+            buf[i] = B("iron_chain");
+            buf[i - row] = b;
+            minRow = Math.min(minRow, i / row - 1);
         } else if (buf[i - row] != null && carries(buf[i - row], Direction.UP)) buf[i] = b.setValue(BlockStateProperties.BELL_ATTACHMENT, BellAttachType.FLOOR);
         else buf[i] = AIR;
     }
