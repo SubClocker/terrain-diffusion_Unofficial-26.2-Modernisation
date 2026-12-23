@@ -1,8 +1,10 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.village.Livelihood;
 import com.github.xandergos.terraindiffusionmc.village.RoadNetwork;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlanner;
+import com.github.xandergos.terraindiffusionmc.village.SiteKind;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -49,7 +51,8 @@ public final class WorldCachesCheck {
                 "pipeline.BarrierIslands.LAST_ZONE", "pipeline.BiomeClassifier.COARSE", "pipeline.Volcanism.TL",
                 "pipeline.LocalTerrainProvider.WISH", "pipeline.LocalTerrainProvider.RUNNING", "worldgen.CoastDecorator.OWN",
                 "worldgen.disturbance.DisturbanceHooks.LOG", "worldgen.disturbance.DisturbanceHooks.EXEMPT",
-                "worldgen.flora.FloraFeature.GROWING", "world.RiverIce.FLOW", "world.RiverWater.FLOW", "world.RiverWater.LIP");
+                "worldgen.flora.FloraFeature.GROWING", "world.RiverIce.FLOW", "world.RiverWater.FLOW", "world.RiverWater.LIP",
+                "village.KeptTrees.PLAN", "village.KeptTrees.OTHERS");
         not("noise of a seed (and of the metres per block) alone, and compares them",
                 "pipeline.DesertDunes.noises", "pipeline.GaussianNoisePatch.TILES", "worldgen.GroundDecorFeature.patches",
                 "worldgen.periglacial.PatternedGround.shared", "worldgen.wetland.PeatBog.sampler");
@@ -67,7 +70,19 @@ public final class WorldCachesCheck {
                 "worldgen.flora.FloraCatalogue.instance", "worldgen.flora.FloraFeature.BLOCKS",
                 "worldgen.flora.FloraFeature.BY_FORM", "worldgen.flora.FloraGate.IDS", "worldgen.flora.FloraZones.instance",
                 "worldgen.flora.GroundCover.instance", "village.building.BuildingCatalogue.DESIGNS",
-                "village.building.Kit.CACHE", "world.PlanetWrap.PRELOAD", "world.PlanetWrap.CROSSING");
+                "village.building.Kit.CACHE", "world.PlanetWrap.PRELOAD", "world.PlanetWrap.CROSSING",
+                "village.Paving.LAID", "village.building.Stonework.TABLES", "world.WorldOptions.ALL");
+        not("stands for: there is nothing here; empty, and stays so",
+                "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.Overlay$Baked.NONE",
+                "village.RoadTile.EMPTY", "village.Trades$Marks.NONE");
+        not("says itself which world it is of; another one at every change of world",
+                "village.Home.now", "village.SettlementIndex.MAKING");
+        not("of the world that is open: set when it is opened, and taken away when it is closed",
+                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED");
+        not("writes files, each into the folder of the world it was made for",
+                "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver");
+        not("kept by thread; only counts how often something was left out",
+                "village.RoadNetwork.MISSES", "village.SettlementIndex.MISSED");
         not("made of a world's registry, and compares it (or asks about its entries only)",
                 "worldgen.disturbance.DisturbanceFeature.features", "worldgen.disturbance.DisturbanceFeature.featuresFor",
                 "worldgen.flora.FloraFeature.resolved", "worldgen.flora.FloraGate.resolved",
@@ -82,7 +97,8 @@ public final class WorldCachesCheck {
                 "pipeline.PipelineModels.loadDone", "pipeline.PipelineModels.loadFailure",
                 "infinitetensor.InfiniteTensor.beforeWindow");
         not("what is being made at this moment: each takes itself out when it is done",
-                "pipeline.LocalTerrainProvider.CLIMATE_REQUESTS", "pipeline.LocalTerrainProvider.TILE_REQUESTS");
+                "pipeline.LocalTerrainProvider.CLIMATE_REQUESTS", "pipeline.LocalTerrainProvider.TILE_REQUESTS",
+                "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current");
         not("about players and creatures, put away as they leave or as the server stops",
                 "world.PlanetWrap.LAST_WRAP", "world.RiverFlowSync.SENT", "world.RiverFlowSync.LAST",
                 "world.RiverFlowSync.REMOTE", "village.Travellers.TRIPS", "village.Travellers.TO_REMOVE",
@@ -93,7 +109,10 @@ public final class WorldCachesCheck {
                 "pipeline.GroundDetail.lastDebug", "pipeline.LocalTerrainProvider.floatSink", "pipeline.OnnxModel.stand",
                 "pipeline.SeaIceField.testSource", "hydro.DeltaRCM.debugH", "worldgen.flora.FloraFeature.FORMT",
                 "worldgen.flora.FloraFeature.WHY", "worldgen.flora.FloraFeature.TAB", "village.SiteClimate.source",
-                "village.Travellers.anchor");
+                "village.Travellers.anchor", "pipeline.OnnxModel.SPEED", "village.Country.source", "village.Terrain.source",
+                "village.HarbourLight.source", "village.HarbourSites.ground", "village.SiteSearch.ground", "village.SiteSurvey.source",
+                "village.Place.source", "village.PlanStreets.force", "village.SettlementPlanner.size", "village.SettlementPlanner.beyond",
+                "village.Trades.rock");
         not("this list itself",
                 "pipeline.WorldCaches.MAPS", "pipeline.WorldCaches.OTHERS");
     }
@@ -213,23 +232,29 @@ public final class WorldCachesCheck {
     }
 
     /** A worker that still holds a village of a closed world finds nothing more, and leaves nothing for the next world. */
-    private static void village(List<String> bad) {
-        SettlementIndex.Settlement old = new SettlementIndex.Settlement(5, 0, 0, 12, 1f, 60, 140, 9L, WorldCaches.number());
+    private static void village(List<String> bad) throws Exception {
+        SettlementIndex.Settlement old = village(5, 0);
         WorldCaches.empty();
         if (!RoadNetwork.neighbours(old).isEmpty()) bad.add("a village of a closed world has neighbours");
-        SettlementIndex.Settlement now = new SettlementIndex.Settlement(6, 900, 0, 12, 1f, 60, 140, 8L, WorldCaches.number());
-        if (RoadNetwork.link(old, new RoadNetwork.Nb(now, 0, false)) != null) bad.add("a road is led to a village of a closed world");
-        if (RoadNetwork.link(now, new RoadNetwork.Nb(old, 0, false)) != null) bad.add("a road is led from a village to one of a closed world");
+        SettlementIndex.Settlement now = village(6, 900);
+        if (RoadNetwork.link(old, new RoadNetwork.Nb(now, 0, false)).known()) bad.add("a road is led to a village of a closed world");
+        if (RoadNetwork.link(now, new RoadNetwork.Nb(old, 0, false)).known()) bad.add("a road is led from a village to one of a closed world");
         if (!SettlementPlanner.plan(old).rejected || SettlementPlanner.peek(old.id()) != null) bad.add("a village of a closed world is planned");
-        try {
-            for (String f : new String[]{"NBS", "LINKS"}) {
-                Field m = RoadNetwork.class.getDeclaredField(f);
-                m.setAccessible(true);
-                if (!((Map<?, ?>) m.get(null)).isEmpty()) bad.add("RoadNetwork." + f + " keeps something of a closed world");
-            }
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
+        for (String f : new String[]{"NBS", "LINES", "LINKS", "STANDING"}) {
+            Field m = RoadNetwork.class.getDeclaredField(f);
+            m.setAccessible(true);
+            if (!((Map<?, ?>) m.get(null)).isEmpty()) bad.add("RoadNetwork." + f + " keeps something of a closed world");
         }
+    }
+
+    /** A village of the world that is open. */
+    private static SettlementIndex.Settlement village(long id, int x) throws Exception {
+        java.lang.reflect.Method now = Class.forName(ROOT + "village.Home").getDeclaredMethod("now");
+        now.setAccessible(true);
+        Object home = now.invoke(null);
+        java.lang.reflect.Method world = home.getClass().getDeclaredMethod("world");
+        world.setAccessible(true);
+        return new SettlementIndex.Settlement(id, x, 0, Livelihood.FARMING, SiteKind.LAND, x, 0, 12, 1f, 60, 140, 9L, x, 0, (int) world.invoke(home));
     }
 
     /** Work that began before a change of world puts nothing in after it. */

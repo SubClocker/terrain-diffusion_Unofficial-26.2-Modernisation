@@ -1,0 +1,66 @@
+package com.github.xandergos.terraindiffusionmc.village.building;
+
+import java.util.EnumMap;
+import java.util.Map;
+
+/** Which design draws a type in which {@link Tradition}; types and traditions without one keep the general design. */
+final class Traditions {
+    private static final Map<BuildingType, Map<Tradition, BuildingDesign>> BY = new EnumMap<>(BuildingType.class);
+
+    private Traditions() {
+    }
+
+    private static void on(Tradition t, BuildingDesign d, BuildingType... types) {
+        for (BuildingType b : types) BY.computeIfAbsent(b, k -> new EnumMap<>(Tradition.class)).put(t, d);
+    }
+
+    /** A house of one storey with the given probability, else of two. */
+    private static BuildingDesign either(double low) {
+        return (s, c) -> { if (height(s) < low) Low.draw(s, c); else House.draw(s, c); };
+    }
+
+    /** The share that decides between one storey and two. */
+    private static double height(BuildingSite s) { return ((s.seed() * 0x9E3779B97F4A7C15L) >>> 11) * 0x1.0p-53; }
+
+    /** Part of the houses on cold coasts that are turf farms of one storey; the rest are of painted timber. */
+    private static final double TURF = 0.45;
+
+    static boolean turfHouse(BuildingSite s) { return height(s) < TURF; }
+
+    static void register() {
+        for (Tradition t : Tradition.values()) {
+            // earth and clay countries build in one storey; only few rich houses have two
+            boolean flatLand = t == Tradition.SAVANNA || t == Tradition.STEPPE;
+            on(t, House::draw, BuildingType.HOUSE_TALL, BuildingType.SHOP_HOUSE);
+            on(t, flatLand ? Low::draw : House::draw, BuildingType.ROW_HOUSE);
+            if (flatLand) on(t, either(0.7), BuildingType.HOUSE_TALL);
+            on(t, Low::draw, BuildingType.COTTAGE, BuildingType.HUT, BuildingType.CROFT);
+            double low = switch (t) { case STEPPE -> 0.95; case BOREAL -> 0.6; case NORTH_COAST -> TURF; case SAVANNA -> 0.95; case TROPICS -> 0.65; case DESERT -> 0.4; case HIGHLAND -> 0.2; default -> 0; };
+            on(t, either(low), BuildingType.HOUSE, BuildingType.FARMHOUSE);
+        }
+        for (Tradition t : Tradition.values()) on(t, Barn::draw, BuildingType.BARN, BuildingType.HAY_BARN, BuildingType.STABLE, BuildingType.CART_SHED);
+        for (Tradition t : Tradition.values()) on(t, Small::draw, BuildingType.COOP, BuildingType.SHED, BuildingType.DOVECOTE, BuildingType.ROOT_CELLAR, BuildingType.GRANARY);
+        on(Tradition.NORTH_COAST, Low::draw, BuildingType.FARMHOUSE);
+        for (Tradition t : Tradition.values()) on(t, Courtyard::draw, BuildingType.COURTYARD_HOUSE);
+        for (BuildingType t : new BuildingType[]{BuildingType.CHURCH, BuildingType.CHAPEL, BuildingType.TOWN_CHURCH, BuildingType.MINSTER, BuildingType.WAYSIDE_CHAPEL}) BuildingCatalogue.register(t, Worship::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.SMITHY, BuildingType.TANNERY, BuildingType.POTTERY, BuildingType.BAKEHOUSE, BuildingType.WOODCUTTER_YARD}) BuildingCatalogue.register(t, Trade::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.SMOKEHOUSE, BuildingType.WASH_HOUSE, BuildingType.KILN, BuildingType.BOAT_SHED}) BuildingCatalogue.register(t, Works::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.WATERMILL, BuildingType.WINDMILL}) BuildingCatalogue.register(t, Craft::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT, BuildingType.SMELTER, BuildingType.QUARRY, BuildingType.BRICKWORKS, BuildingType.CHARCOAL_BURNERS,
+                BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS, BuildingType.NET_SHED, BuildingType.WAREHOUSE}) BuildingCatalogue.register(t, Industry::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.BARRACKS, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Garrison::draw);
+        BuildingCatalogue.register(BuildingType.HOTEL, House::draw);
+        BuildingCatalogue.register(BuildingType.CORNER_HOUSE, House::draw);
+        BuildingCatalogue.register(BuildingType.PASSAGE_HOUSE, House::draw);
+        BuildingCatalogue.register(BuildingType.TENEMENT, Tenement::draw);
+        BuildingCatalogue.register(BuildingType.TOWN_HALL, TownHall::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.LIGHTHOUSE, BuildingType.HARBOUR_LIGHT, BuildingType.ROCK_LIGHT, BuildingType.BEACON, BuildingType.LANDING}) BuildingCatalogue.register(t, Lights::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.VILLAGE_HALL, BuildingType.INN, BuildingType.TOLL_HOUSE, BuildingType.TOWER_HOUSE, BuildingType.MARKET_HALL,
+                BuildingType.MARKET_STALL, BuildingType.WELL}) BuildingCatalogue.register(t, Civic::draw);
+        for (Tradition t : Tradition.values()) on(t, t == Tradition.SAVANNA || t == Tradition.STEPPE ? Low::draw : House::draw, BuildingType.TAVERN);
+        for (var e : BY.entrySet()) {
+            Map<Tradition, BuildingDesign> by = e.getValue();
+            BuildingCatalogue.register(e.getKey(), (s, c) -> by.get(s.palette().tradition()).build(s, c));
+        }
+    }
+}

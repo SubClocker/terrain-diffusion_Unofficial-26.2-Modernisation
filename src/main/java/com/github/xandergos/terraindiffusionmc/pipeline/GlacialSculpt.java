@@ -90,13 +90,6 @@ final class GlacialSculpt {
         return flat;
     }
 
-    static void clear() {
-        synchronized (CACHE) {
-            CACHE.clear();
-            UNTOUCHED.clear();
-        }
-    }
-
     /**
      * The deposit fields of native rows i1..i2, columns j1..j2 as (5, H, W) floats: former ice
      * extent, hummocky moraine, kettles (0..1) and the unit ice-flow vector along j and along i;

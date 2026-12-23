@@ -171,12 +171,6 @@ final class CoastEvolution {
         return a * (1f - b);
     }
 
-    static void clear() {
-        synchronized (CACHE) {
-            CACHE.clear();
-        }
-    }
-
     private static float[] block(WorldPipeline p, int bi, int bj) {
         // planet: the inputs repeat every period, so one run serves every copy of a block
         if (p.planet() != null) bj = Math.floorMod(bj, WorldPlanet.PERIOD_PX / B);

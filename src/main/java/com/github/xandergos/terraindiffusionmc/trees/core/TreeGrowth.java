@@ -33,6 +33,11 @@ public final class TreeGrowth {
 
         /** Height of the lowest free cell of a column, relative to the foot. */
         int ground(int x, int z);
+
+        /** Whether roots may show in a column: not where the ground is paved. */
+        default boolean soil(int x, int z) {
+            return true;
+        }
     }
 
     /** Open flat ground. */
@@ -183,12 +188,16 @@ public final class TreeGrowth {
         limit = 99;
         height = 0;
         bared = decay = stand = 0;
+        girth = 1f;
         upright = false;
         broken = 999;
     }
 
     /** How closed the forest round the tree is, 0..1: 0 a tree standing free, 1 closed canopy on all sides. Set after {@link #begin}. */
     public float stand;
+
+    /** Trunk radius in shares of the usual one for the height: old trees that are cut back every few years are stout and low. */
+    public float girth = 1f;
 
     private final float[] room = new float[SECTORS];
     private float crowd;
@@ -261,7 +270,14 @@ public final class TreeGrowth {
     private float trunkRadius(float h) {
         float rel = h / Math.max(1f, form.heightMid());
         return Math.max(1f, form.trunk * rel * (float) Math.sqrt(Math.sqrt(rel)) * (float) Math.sqrt(Math.sqrt(Math.sqrt(rel)))
-                * thickness(Math.max(stand, crowd)) * sizeR);
+                * thickness(Math.max(stand, crowd)) * sizeR * girth);
+    }
+
+    /** {@link #girth} of an old tree that is kept at this height: its trunk went on growing while the crown was cut back. */
+    public static float stout(TreeForm f, float height) {
+        float rel = height / Math.max(1f, f.heightMid());
+        float natural = rel * (float) Math.sqrt(Math.sqrt(rel)) * (float) Math.sqrt(Math.sqrt(Math.sqrt(rel)));
+        return Math.max(1f, Math.min(3.4f, 1.05f / Math.max(0.05f, natural)));
     }
 
     /** How thick a trunk is for its height: 1.12 standing free, two thirds of that in closed forest (1). */
@@ -1757,7 +1773,7 @@ public final class TreeGrowth {
                 gx = Math.max(nx[from] - 1, Math.min(nx[from] + 1, gx));
                 gz = Math.max(nz[from] - 1, Math.min(nz[from] + 1, gz));
                 int y = site.ground(gx, gz);
-                if (Math.abs(y - ny[from]) > 1) break;
+                if (Math.abs(y - ny[from]) > 1 || !site.soil(gx, gz)) break;
                 int q = add(gx, y, gz, from, ROOT);
                 if (q < 0) {
                     int c = inside(gx, y, gz) ? grid[cell(gx, y, gz)] : 0;

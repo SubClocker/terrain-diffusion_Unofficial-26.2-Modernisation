@@ -87,12 +87,6 @@ final class LandscapeEvolutionPass {
         return t * t * (3 - 2 * t);
     }
 
-    static void clear() {
-        synchronized (CACHE) {
-            CACHE.clear();
-        }
-    }
-
     static double strength() {
         return Math.max(0, Math.min(4, TerrainDiffusionConfig.readDouble("worldgen.landscape_evolution.strength", 1.0)));
     }

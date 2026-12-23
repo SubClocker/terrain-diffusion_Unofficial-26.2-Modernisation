@@ -54,7 +54,8 @@ final class SeaIceField {
     private SeaIceField() {
     }
 
-    private static synchronized void forget() {
+    /** The pipeline goes on to another world: what is kept is of the last one. */
+    static synchronized void forget() {
         BLOCKS.clear();
     }
 

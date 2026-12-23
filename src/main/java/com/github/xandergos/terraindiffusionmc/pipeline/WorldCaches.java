@@ -26,7 +26,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * <li>explorer tiles, the rivers' blocks and their pieces of coarse terrain: the folder is named after the world's key, taken at
  *     the start; what was made while the world changed is not kept
  * <li>explorer exports: a file of their own, given up when the world is closed
- * <li>a planet's boundary, state and climatology: the folder belongs to the worker, seed and version are in the head
+ * <li>gcm/boundary.bin, state.bin and climatology.bin of a planet: folder and seed belong to the service, which waits for its
+ *     threads when it stops
+ * <li>settlements/r.x.z.dat and l.x.z.dat (where settlements and coast lights stand): their {@code Home} is taken before the
+ *     region is made and asked after its last value; written into the home's folder
+ * <li>settlement_maps/&lt;id&gt;.dat: the planner takes the folder before it plans, and drops the map with the plan
+ * <li>the settlements' book (Minecraft's saved data): the planner holds the book of the world it plans for
  * <li>Minecraft's saved data (weather clock, snowpack, indoor melt, the world's settings): the world's own, server thread only
  * </ul>
  */

@@ -1,0 +1,20 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:rails",
+    "minecraft:redstone_wire",
+    "#minecraft:pressure_plates",
+    "#minecraft:buttons",
+    "#minecraft:beds",
+    "#minecraft:doors",
+    "#minecraft:fence_gates",
+    "minecraft:lever",
+    "minecraft:tripwire",
+    "minecraft:tripwire_hook",
+    "minecraft:nether_portal",
+    "minecraft:end_portal",
+    "minecraft:end_gateway",
+    "#minecraft:all_signs",
+    "#minecraft:banners"
+  ]
+}

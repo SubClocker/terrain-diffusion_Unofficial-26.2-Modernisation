@@ -1316,10 +1316,4 @@ final class BarrierIslands {
                         out.add(in);
         return out;
     }
-
-    static void clear() {
-        synchronized (CACHE) {
-            CACHE.clear();
-        }
-    }
 }
