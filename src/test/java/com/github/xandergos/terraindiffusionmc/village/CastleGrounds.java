@@ -165,11 +165,17 @@ public final class CastleGrounds {
         l.chunkX = Integer.MIN_VALUE;
     }
 
+    public interface Within { boolean test(int x, int z); }
+
+    /** What lies within the walls of the castle that {@link #draw} drew last. */
+    public static Within last;
+
     /** For tools of other packages: plans a castle, draws all of it onto the land and tells about it; null where none fits. {@code gate}: 4 or 8 numbers to fill in. */
     public static String draw(Land l, Castles.Site s, Palette pal, int[] gate) {
         CastlePlan p = plan(l, s, pal);
         if (p == null) return null;
         chunks(l, s, p, false);
+        last = p::yard;
         CastlePlan.Gate g = p.gate();
         gate[0] = g.x(); gate[1] = g.z(); gate[2] = g.y(); gate[3] = g.out().get2DDataValue();
         if (gate.length > 7) {   // the middle of the walls, how far they reach, and how far behind the gate the yard begins

@@ -37,7 +37,8 @@ final class CastlePlan {
     private final List<Being> beings = new ArrayList<>();
     /** Barns and stables outside the walls. */
     final List<BuildingSite> sites = new ArrayList<>();
-    private boolean[] mine;
+    /** What the castle, its way and its barns take, and of that the way and the barns alone: there the castle leaves nothing lying. */
+    private boolean[] mine, trod;
     private Gate gate;
     /** For checks: what has to be reached, how deep the walls stand; the steepest part of the way over 8 blocks. */
     Castle.Report report;
@@ -124,6 +125,7 @@ final class CastlePlan {
     private CastlePlan make() {
         mine = new boolean[t.w * t.h];
         for (int z = 0; z < t.h; z++) for (int x = 0; x < t.w; x++) mine[z * t.w + x] = castle.takes(stage, t.x0 + x, t.z0 + z);
+        trod = new boolean[mine.length];
         if (!road()) return null;
         Overlay o = new Overlay(t);
         report = castle.draw(stage, new Sheet(o));
@@ -194,7 +196,12 @@ final class CastlePlan {
         if (s.of().holder() == Castles.Holder.TOWN) outside(l, r, style);
         l.smooth(24);
         Earthworks.run(l, works, s.of().seed(), false, false);
-        for (int i = 0; i < mine.length; i++) { if (mine[i] || l.kind[i] == Layout.PLOT) { l.clear(i); mine[i] = true; } else if (l.kind[i] != Layout.NONE) mine[i] = true; }
+        for (int i = 0; i < mine.length; i++) {
+            if (l.kind[i] == Layout.NONE) continue;
+            trod[i] = !mine[i];
+            if (mine[i] || l.kind[i] == Layout.PLOT) l.clear(i);
+            mine[i] = true;
+        }
         l.emit();
         way = l.o.bake();
         for (int i = 8; i < r.n; i++) steepest = Math.max(steepest, Math.abs(r.y[i] - r.y[i - 8]) / Math.max(1, r.s[i] - r.s[i - 8]));
@@ -274,7 +281,7 @@ final class CastlePlan {
             return b != null ? b : y < t.ground(x, z) ? EARTH : AIR;
         }
 
-        public void set(int x, int y, int z, BlockState b) { o.set(x, y, z, b); }
+        public void set(int x, int y, int z, BlockState b) { if (!trod[t.i(x, z)]) o.set(x, y, z, b); }
 
         public int surface(int x, int z) { return t.ground(x, z); }
 

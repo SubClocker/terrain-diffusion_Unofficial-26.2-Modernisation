@@ -290,9 +290,9 @@ final class CastleLayout {
     private double pay(int x, int z, int ref) {
         if (!has(x, z) || x < 6 || z < 6 || x >= w - 6 || z >= d - 6) return SHUT;
         int i = z * w + x;
-        if (wet[i] || use[i] != 2) return SHUT;
+        if (wet[i] || use[i] == 0) return SHUT;
         double h = g[i] - ref;
-        return 0.055 * h * h * (h < 0 ? 1.25 : 0.8) + 5 * Math.max(0, steep[i] - 0.4);
+        return (use[i] == 2 ? 0 : 0.8) + 0.055 * h * h * (h < 0 ? 1.25 : 0.8) + 5 * Math.max(0, steep[i] - 0.4);
     }
 
     /** Grows a ward from its anchor to about {@code target} blocks; {@code within}: ground that others hold already, which costs and counts nothing. */
