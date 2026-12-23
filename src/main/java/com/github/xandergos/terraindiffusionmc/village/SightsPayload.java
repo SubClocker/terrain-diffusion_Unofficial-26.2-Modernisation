@@ -10,12 +10,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * {@code sights1}: lights and monasteries the player has discovered, for the map in the game, as {@link SettlementsPayload}
+ * {@code sights2}: lights, monasteries and castles the player has discovered, for the map in the game, as {@link SettlementsPayload}
  * for the settlements. A client is never told of any other.
  */
 public record SightsPayload(boolean first, boolean found, List<Sights.Seen> sights) implements CustomPacketPayload {
-    public static final Type<SightsPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "sights1"));
-    /** Most of them in one packet (some 45 bytes each). */
+    public static final Type<SightsPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "sights2"));
+    /** Most of them in one packet (some 55 bytes each). */
     static final int MOST = 500;
     private static final int NAME = 64;
 
@@ -33,17 +33,17 @@ public record SightsPayload(boolean first, boolean found, List<Sights.Seen> sigh
                     buf.writeBoolean(s.ruin());
                     buf.writeBoolean(s.lamp() != null);
                     if (s.lamp() != null) for (int v : new int[]{s.lamp().colour().ordinal(), s.lamp().miles(), s.lamp().flashes(), s.lamp().seconds()}) buf.writeByte(v);
-                    buf.writeUtf(s.near().length() > NAME ? s.near().substring(0, NAME) : s.near(), NAME);
+                    for (String n : new String[]{s.name(), s.near()}) buf.writeUtf(n.length() > NAME ? n.substring(0, NAME) : n, NAME);
                 }
             },
             buf -> {
                 boolean first = buf.readBoolean(), found = buf.readBoolean();
                 int n = buf.readVarInt();
-                if (n < 0 || n > MOST) throw new IllegalArgumentException("bad sights1 count");
+                if (n < 0 || n > MOST) throw new IllegalArgumentException("bad sights2 count");
                 List<Sights.Seen> l = new ArrayList<>(n);
                 for (int i = 0; i < n; i++)
                     l.add(new Sights.Seen(buf.readLong(), at(Sights.Kind.values(), buf.readByte()), buf.readInt(), buf.readInt(), buf.readByte(), buf.readBoolean(),
-                            buf.readBoolean() ? new CoastLights.Lamp(at(CoastLights.Colour.values(), buf.readByte()), buf.readByte(), buf.readByte(), buf.readByte()) : null, buf.readUtf(NAME)));
+                            buf.readBoolean() ? new CoastLights.Lamp(at(CoastLights.Colour.values(), buf.readByte()), buf.readByte(), buf.readByte(), buf.readByte()) : null, buf.readUtf(NAME), buf.readUtf(NAME)));
                 return new SightsPayload(first, found, List.copyOf(l));
             });
 

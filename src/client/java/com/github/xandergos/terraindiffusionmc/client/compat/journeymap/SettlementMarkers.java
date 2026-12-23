@@ -157,7 +157,7 @@ final class SettlementMarkers implements KnownSettlements.Listener {
         m.setDisplayOrder(90);
         m.setMinZoom(zoom);
         String name = KnownSettlements.name(s).getString();
-        m.setLabel(name);
+        m.setLabel(s.name().isEmpty() ? name : KnownSettlements.sign(s).getString());
         m.setTitle(light ? name + "\n" + shows(s.lamp()).getString() + "\n" + Component.translatable(Q + "range", s.lamp().miles()).getString() : name);
         m.setTextProperties(new TextProperties().setActiveUIs(Context.UI.Fullscreen).setMinZoom(32)
                 .setOffsetY(-(size / 2 + 7)).setColor(light ? 0xFFE6F7 : castle ? 0xFFF0DF : 0xE6F0FF).setBackgroundOpacity(0.35f));
