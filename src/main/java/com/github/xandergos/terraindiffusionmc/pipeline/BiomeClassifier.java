@@ -459,6 +459,8 @@ public final class BiomeClassifier {
         float delta, deltaAge, deltaSalt, deltaBeach;
         /** Level (m) the water of a delta's arms and basins stands at (NaN unknown). */
         float deltaWater;
+        /** Crest of an old beach on the plain of a delta: a ridge of sand that stands dry above the swales beside it. */
+        boolean ridge;
 
         void water(WaterContext w, int idx) {
             riverDist = w != null && w.riverDist() != null ? w.riverDist()[idx] : WaterContext.NEAR_MAX;
@@ -478,6 +480,15 @@ public final class BiomeClassifier {
             waterNear = w != null && w.waterNear() != null ? w.waterNear()[idx] : 0f;
             basin = w != null && w.basin() != null ? w.basin()[idx] : 0f;
             basinFloor = basin > 0f ? w.basinFloor()[idx] : 0f;
+            // rims stand beside their arm; high ground far from every arm is a beach ridge
+            ridge = onDelta() && !Float.isNaN(deltaWater) && elev - deltaWater + 0.15f * detail >= DELTA_RIM
+                    && riverDist > DELTA_LEVEE * (1f + 0.5f * detail);
+            if (ridge) province = basement = Province.SANDSTONE;   // sand, whatever the rock below
+        }
+
+        /** Whether the place lies on the plain a river has built, which ends in patches, and not on the beach at its edge. */
+        boolean onDelta() {
+            return delta > 0f && deltaBeach <= 0.5f && slope <= 0.15f && delta >= 0.5f + 0.35f * detail;
         }
 
         void set(float elev, float slope, float[] climate, float[] terrain, int idx, int n,
@@ -615,6 +626,12 @@ public final class BiomeClassifier {
             excess = 0f;
             if (slope > 0.2f || relief > 60f) return DRY;
             surplus = GroundWater.surplus(t, p);
+            if (ridge) {
+                // sand drains to the swales: between two of them 230 m apart 1500 mm of surplus raise the water 0.2 m
+                // (w a^2 / 2T with a = 115 m, 10 m of sand at 15 m a day)
+                wtd = Math.max(0f, elev - deltaWater - 0.2f);
+                return DRY;
+            }
             float tr = GroundWater.transmissivity(tMin, basement, till);
             float lam = GroundWater.ratio(surplus, tr, relief);
             float depth = GroundWater.depth(lam, tpiL, relief);
@@ -1154,16 +1171,15 @@ public final class BiomeClassifier {
      * built at their edge, which is the coast's.
      */
     static TDBiome delta(Pixel x) {
-        if (!(x.delta > 0f) || x.deltaBeach > 0.5f || x.slope > 0.15f) return null;
-        if (x.delta < 0.5f + 0.35f * x.detail) return null;   // the plain ends in patches
+        if (!x.onDelta()) return null;
         x.wetness();   // from the pixel's own climate, for the variants
         boolean arm = x.riverDist < WaterContext.NEAR_MAX;
         // (without the plain's own water level: over the arm, and far from every arm a basin)
         float h = (!Float.isNaN(x.deltaWater) ? x.elev - x.deltaWater : arm ? x.elev - x.riverLevel : 0.3f) + 0.15f * x.detail;
         boolean low = h < DELTA_MARSH, rim = h >= DELTA_RIM;
-        // rims stand beside their arm; high ground far from every arm is a ridge of an old beach, and dry
-        if (rim && !Float.isNaN(x.deltaWater) && x.riverDist > DELTA_LEVEE * (1f + 0.5f * x.detail)) return null;
         float age = x.deltaAge, salt = x.deltaSalt, patch = x.patch + 0.5f * x.detail;
+        // the crests of old beaches carry the climate's own plants of dry sand, the youngest still dune grass
+        if (x.ridge) return age < 0.15f + 0.05f * x.detail && x.t >= 6.5f ? COASTAL_DUNE_FIELD : null;
         if (age < 0.05f && h < 0.35f) return TIDAL_MUDFLATS;
 
         // ---- as far as the sea's salt comes ----
@@ -1388,7 +1404,7 @@ public final class BiomeClassifier {
      */
     static boolean blanketBog(Pixel x) {
         return x.tMax < 14.5f && x.t > PALSA_T && x.moisture() > 2.1f && x.pCv < 45f && x.slope < 0.12f && x.relief < 60f
-                && x.tStd < 6f && x.elev < 900f && x.basement != Province.LIMESTONE;
+                && x.tStd < 6f && x.elev < 900f && x.basement != Province.LIMESTONE && !x.ridge;
     }
 
     static TDBiome treeless(Pixel x) {
