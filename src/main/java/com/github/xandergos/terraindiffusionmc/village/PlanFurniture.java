@@ -592,12 +592,13 @@ abstract class PlanFurniture extends PlanSquares {
 
     /** Steps along the wall down to the water, one column wide, with a landing at the bottom. */
     boolean steps(Quay q, int a) {
-        int y = q.yAt(a), f = q.frontAt(a), drop = y - q.lvAt(a) % 2 - (waterAt(q, a) - 1);
+        int y = q.yAt(a), f = q.frontAt(a), drop = y - waterAt(q, a);
         if (drop < 1 || drop > 3) return false;
         for (int e = -1; e <= drop + 1; e++) {
             int x = q.px(a + e, f), z = q.pz(a + e, f), ox = q.px(a + e, f + 1), oz = q.pz(a + e, f + 1);
             if (!q.at(a + e) || q.frontAt(a + e) != f || q.lvAt(a + e) != 2 * y || l.at(x, z) != Layout.QUAY_EDGE || l.taken(x, z)) return false;
             if (e >= 0 && (l.at(ox, oz) != Layout.NONE || !t.wet(ox, oz) && t.ground(ox, oz) >= y - 1)) return false;
+            if (e >= 0 && waterAt(q, a + e) != waterAt(q, a)) return false;   // where the river falls a block it would run over the foot of the steps
         }
         for (int e = 0; e <= drop + 1; e++) {
             int x = q.px(a + e, f), z = q.pz(a + e, f), top = y - 1 - Math.min(e, drop);

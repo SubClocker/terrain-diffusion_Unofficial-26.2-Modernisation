@@ -402,7 +402,7 @@ final class PlazaLook {
         for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall
         int y = l.y(x, z);
-        Greens.pit(l, x, z, y, q.stage, pal);
+        Greens.pit(l, x, z, y, Greens.pit(q.stage, q.seed), false, pal, st, f.p.tAnn);
         Things.tree(l, x, z, y, k, Things.ageOf(0.05, v), Things.Use.SQUARE, v);
         return true;
     }
