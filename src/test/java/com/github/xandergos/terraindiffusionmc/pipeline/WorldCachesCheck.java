@@ -80,7 +80,7 @@ public final class WorldCachesCheck {
                 "worldgen.flora.FloraCatalogue.instance", "worldgen.flora.FloraFeature.BLOCKS",
                 "worldgen.flora.FloraFeature.BY_FORM", "worldgen.flora.FloraGate.IDS", "worldgen.flora.FloraZones.instance",
                 "worldgen.flora.GroundCover.instance", "village.building.BuildingCatalogue.DESIGNS",
-                "village.building.Kit.CACHE", "world.PlanetWrap.PRELOAD", "world.PlanetWrap.CROSSING",
+                "village.building.Kit.CACHE", "village.Monasteries.AROUND", "world.PlanetWrap.PRELOAD", "world.PlanetWrap.CROSSING",
                 "village.Paving.LAID", "village.building.Stonework.TABLES", "world.WorldOptions.ALL",
                 "body.ClothingTable.tables", "explorer.ExplorerLayers.BY_ID", "farming.FarmClimate.BY_PATH", "farming.FarmClimate.crops",
                 "farming.FarmModel.BIOME_BASE", "indoor.InsulationTable.props", "indoor.InsulationTable.classOf",
@@ -92,7 +92,7 @@ public final class WorldCachesCheck {
                 "trees.core.Wood.DISC", "weather.core.WeatherPerf.NAMES",
                 "weather.snow.SnowRules.HIDES");
         not("stands for: there is nothing here; empty, and stays so",
-                "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE",
+                "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE", "village.Monasteries.NO_SITE",
                 "village.Overlay$Baked.NONE", "village.RoadTile.EMPTY", "village.Trades$Marks.NONE", "body.HeatSources$Result.NONE",
                 "explorer.ExplorerSettlements$Eyes.ALL");
         not("says itself which world it is of; another one at every change of world",

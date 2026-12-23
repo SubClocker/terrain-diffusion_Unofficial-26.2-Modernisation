@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import java.util.List;
 
@@ -9,6 +10,10 @@ import java.util.List;
  */
 final class MonasteryStand extends LoneStand {
     private static final Kept<MonasteryStand> KEPT = new Kept<>("monastery");
+
+    static {
+        WorldCaches.also(MonasteryStand.class, "KEPT", MonasteryStand::clear);
+    }
 
     final MonasteryPlan plan;
 
