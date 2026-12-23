@@ -106,7 +106,7 @@ public final class WorldCachesCheck {
         not("made of a world's registry, and compares it (or asks about its entries only)",
                 "worldgen.disturbance.DisturbanceFeature.features", "worldgen.disturbance.DisturbanceFeature.featuresFor",
                 "worldgen.flora.FloraFeature.resolved", "worldgen.flora.FloraGate.resolved",
-                "worldgen.TDBiomeMembership.BIOMES", "worldgen.TDBiomeMembership.SEA_ICE");
+                "worldgen.TDBiomeMembership.BIOMES", "worldgen.TDBiomeMembership.SEA_ICE", "worldgen.TDBiomeMembership.OPEN_SEA");
         not("a setting of the world, set when it is opened",
                 "world.AzonalBiomeToggles.disabled", "world.ContinentSize.current", "world.WorldFarming.current",
                 "world.WorldPlanet.size", "world.WorldScaleManager.preparedContinents",
