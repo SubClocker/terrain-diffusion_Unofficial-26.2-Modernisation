@@ -229,8 +229,9 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
 Whatever the numbers round to, **every channel is at least two blocks wide and holds at least one block of water**, so
 no column of ground is left standing across a river where its level steps down a block. Depths under the sea are squeezed when
 heights become blocks, so that the oceans fit into the world (the first block is 7 m, the next 9 m); the bed of a river is not:
-at sea level too it is as many blocks deep as its depth in metres makes at the world's scale. Only the bar where the
-channel runs out over the sea bed stays a block under the water.
+at sea level too it is as many blocks deep as its depth in metres makes at the world's scale. Right beside the bank it is one
+block deep there, so that who swims can wade out, and the bar where the channel runs out over the sea bed stays a block under
+the water.
 
 ## The shape of the channel
 
@@ -415,12 +416,13 @@ Of two mouths close together the larger river has the delta.
 **Ground.** The new land is low. Natural levees one to two metres high run along the arms; the basins between them lie about at the
 water's level, lowest in the middle. Long shallow hollows follow the old shorelines, where bays were shut off, with a lake here and
 there. Where waves rule, every old shoreline is still there as a beach ridge, about 230 m from the next, with a wet hollow behind it. Arms that silted up lie on the older ground as long, bent
-lakes, filled at both ends. The valley floor behind the old coast belongs to the plain up to where the ground rises. Before the
+lakes. The rest of their course is marsh, beside the lake as wide as the arm was, further away narrower and in pieces, with willow,
+alder or swamp trees closing in from the sides; near the younger arms their mud has covered it. The valley floor behind the old coast belongs to the plain up to where the ground rises. Before the
 shore lies a shallow platform, then the delta's front. With a strong tide the arms widen towards the sea
 as funnels: at its mouth an arm is as many times wider as the tide's water is more than the river's own, and that falls to a third
 over every fifth of the delta's length further up. Long islands lie along the stream in them.
 
-**Water.** Every arm runs by its share of the river's water over its own width and depth, some 0.2 to 0.4 m/s, slower where a strong
+**Water.** The river runs on where it reaches sea level above its delta, and every arm runs by its share of the river's water over its own width and depth, some 0.2 to 0.4 m/s, slower where a strong
 tide has widened it. Over the last eight widths before the coast the sea takes over and the current falls to a quarter. Bald
 cypress, nipa and mangroves, which can stand in water, grow in an arm only within two blocks of its bank.
 

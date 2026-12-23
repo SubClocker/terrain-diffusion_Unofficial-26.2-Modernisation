@@ -32,7 +32,7 @@ import java.util.Map;
  * @param delta       per pixel, how much of the ground (0..1) a river itself has built: the bars, islands and plain
  *                    between the arms of a delta, fading over about 200 m at its edge; null when no delta is in reach
  * @param deltaAge    per pixel, the age of that ground from 0 (the youngest bars at the mouths) to 1 (the plain at the
- *                    delta's head); null with delta
+ *                    delta's head), or {@link #DELTA_SILTED}; null with delta
  * @param deltaSalt   per pixel, how salt its water is, 0 (fresh) to 1 (as the sea); null with delta
  * @param deltaBeach  per pixel, how much of it is a strip of sand the waves built at the outer edge (0..1); null with delta
  * @param deltaWater  per pixel, the level (m) the water of its arms and basins stands at there; null with delta
@@ -41,6 +41,9 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
                            float[] riverDist, float[] riverLevel, float[] twi, float[] till,
                            float[] seaDist, float[] exposure, float[] highWater,
                            float[] delta, float[] deltaAge, float[] deltaSalt, float[] deltaBeach, float[] deltaWater) {
+    /** {@link #deltaAge} of an arm that silted up where trees are closing over it; set per pixel, never averaged. */
+    public static final float DELTA_SILTED = 2f;
+
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(WaterContext.class);
     private static final float RES = WorldPipelineModelConfig.nativeResolution();
     /** Widest strip (m beyond the channel edge) a river waters. */
@@ -107,6 +110,7 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         if (b == null) return null;
         float[][] out = new float[5][];
         for (int k = 0; k < 5; k++) out[k] = upsample(b, k, nH, nW, ni0, nj0, H, W, i0, j0, scale);
+        p.deltas().grown(out[1], H, W, i0, j0, scale);
         return out;
     }
 

@@ -44,10 +44,13 @@ public final class RiverDelta {
     public final int nLines;
 
     /**
-     * Arms that silted up, where they still lie open as long bent lakes on the older plain: {@code i, j, i, j} native from the grid's
-     * corner, half width (m), and how open (0 to 1) at both ends of each segment.
+     * Arms that silted up, on the older plain: {@code i, j, i, j} native from the grid's corner, half width (m), how open (0 to 1) at both
+     * ends of each segment, where a long bent lake is left, and how much of the bed is still marsh there: all of it beside the lake (1), none at
+     * the ends of the course (0), which the mud of the younger arms has covered.
      */
     public final float[] olds;
+    /** Numbers of a segment in {@link #olds}. */
+    public static final int OLD_NUMBERS = 9;
     /** Most lakes of this kind in a delta; youngest ground (as {@link #age}) they lie on; longest (channel widths). */
     private static final int OLD_LAKES = 4;
     private static final float OLD_AGE = 0.62f, OLD_LONG = 16f;
@@ -180,21 +183,35 @@ public final class RiverDelta {
             lakes++;
             // open in the middle, silted up towards both ends
             float half = Math.min(0.5f * OLD_LONG * w, 0.36f * best * step), mid = 0.5f * best * step;
-            int skip = Math.max(1, Math.round(0.5f * w / step));
-            for (int k = 0; k + skip < best; k += skip) {
-                int u = bestFrom + k, v = u + skip;
-                out.add(new float[]{(m.r[u] + 0.5f) * px, (m.c[u] + 0.5f) * px, (m.r[v] + 0.5f) * px, (m.c[v] + 0.5f) * px, 0.5f * w,
-                        openAt(k * step, mid, half), openAt((k + skip) * step, mid, half)});
+            int skip = Math.max(1, Math.round(0.5f * w / step)), many = (best - 1) / skip + 1;
+            float[] i = new float[many], j = new float[many];
+            for (int k = 0; k < many; k++) {
+                int v = bestFrom + k * skip, b = Math.max(0, v - 2 * skip), e = Math.min(m.n - 1, v + 2 * skip);
+                float di = m.r[e] - m.r[b], dj = m.c[e] - m.c[b], l = (float) Math.hypot(di, dj) + 1e-6f, s = k * skip * step;
+                // (winding as a river of its width does, one bend in some eleven widths, and straight at its ends)
+                float side = 0.5f * w * (float) Math.sin(6.2832f * s / (11f * w) + 2.4f * a) * smooth(Math.min(s, best * step - s) / (3f * w)) / RES;
+                i[k] = (m.r[v] + 0.5f) * px - side * dj / l;
+                j[k] = (m.c[v] + 0.5f) * px + side * di / l;
+            }
+            for (int k = 0; k + 1 < many; k++) {
+                float s = k * skip * step, t = s + skip * step;
+                out.add(new float[]{i[k], j[k], i[k + 1], j[k + 1], 0.5f * w, smooth((half - Math.abs(s - mid)) / (0.35f * half)),
+                        smooth((half - Math.abs(t - mid)) / (0.35f * half)), marshAt(s, mid, half), marshAt(t, mid, half)});
             }
         }
-        float[] o = new float[7 * out.size()];
-        for (int k = 0; k < out.size(); k++) System.arraycopy(out.get(k), 0, o, 7 * k, 7);
+        float[] o = new float[OLD_NUMBERS * out.size()];
+        for (int k = 0; k < out.size(); k++) System.arraycopy(out.get(k), 0, o, OLD_NUMBERS * k, OLD_NUMBERS);
         return o;
     }
 
-    private static float openAt(float s, float mid, float half) {
-        float t = Math.max(0f, Math.min(1f, (half - Math.abs(s - mid)) / (0.35f * half)));
-        return 0.25f + 0.75f * t * t * (3f - 2f * t);
+    /** How much of an old arm's bed is marsh, a way {@code s} from one end of a course of {@code 2 mid} with a lake of {@code 2 half} in its middle. */
+    private static float marshAt(float s, float mid, float half) {
+        return Math.max(0f, Math.min(1f, (mid - Math.abs(s - mid)) / Math.max(1f, mid - half)));
+    }
+
+    private static float smooth(float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        return t * t * (3f - 2f * t);
     }
 
     /** Whether (i, j) from the corner lies further than {@code m} metres from the edge of the river and its arms. */

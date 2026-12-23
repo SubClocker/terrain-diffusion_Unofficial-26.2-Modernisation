@@ -24,8 +24,9 @@ import java.util.Map;
  *   <li>the ground and the arms are the same to the last bit whichever window is asked for, in whatever order, and also when
  *       the delta was grown ahead of time;</li>
  *   <li>the new land is low, and beaches lie where the waves rule and not where the river does;</li>
- *   <li>in the finished tiles at scale 8 and 4 every river column holds water, and a block border between two tiles has the same
- *       water on both sides.</li>
+ *   <li>in the finished tiles at scale 8 and 4 every river column holds water, a block border between two tiles has the same
+ *       water on both sides, and at sea level the water right beside the bank is one block deep;</li>
+ *   <li>the river above its first fork runs as its arms do: no still water feeds them.</li>
  * </ul>
  */
 public final class RiverDeltaCheck {
@@ -151,7 +152,7 @@ public final class RiverDeltaCheck {
         scale.setAccessible(true);
         for (int s : new int[]{8, 4}) {
             scale.set(null, s);
-            int river = 0, dry = 0, edge = 0, step = 0, seen = 0;
+            int river = 0, dry = 0, edge = 0, step = 0, seen = 0, bank = 0, wall = 0;
             for (RiverRouter.Reach r : d.arms) {
                 if (!r.mouth || seen >= 3) continue;
                 seen++;
@@ -163,7 +164,13 @@ public final class RiverDeltaCheck {
                     for (int y = 0; y < 256; y++) for (int c = 0; c < 256; c++) {
                         if (t.water[y][c] == LocalTerrainProvider.HeightmapData.NO_WATER) continue;
                         river++;
-                        if (HeightConverter.convertToMinecraftHeight(t.heightmap[y][c], s) >= HeightConverter.convertToMinecraftHeight(t.water[y][c], s)) dry++;
+                        int deep = HeightConverter.convertToMinecraftHeight(t.water[y][c], s) - HeightConverter.convertToMinecraftHeight(t.heightmap[y][c], s);
+                        if (deep <= 0) dry++;
+                        if (t.water[y][c] != 0 || y == 0 || c == 0 || y == 255 || c == 255) continue;
+                        short none = LocalTerrainProvider.HeightmapData.NO_WATER;
+                        if (t.water[y - 1][c] != none && t.water[y + 1][c] != none && t.water[y][c - 1] != none && t.water[y][c + 1] != none) continue;
+                        bank++;
+                        if (deep > 1) wall++;
                     }
                 }
                 if (l.water == null || m.water == null) continue;
@@ -174,6 +181,25 @@ public final class RiverDeltaCheck {
                 }
             }
             say(river > 0 && dry == 0 && step == 0, "%s, scale %d: %d river columns at the mouths, %d without water; %d places where water crosses a tile's border, %d with a step", name, s, river, dry, edge, step);
+            // (a bed over 7 m deep right at an undercut bank is two blocks deep by the height table alone)
+            say(wall <= 0.01f * bank, "%s, scale %d: %d columns of water at sea level beside the bank, %d deeper than a block", name, s, bank, wall);
+            RiverRouter.Reach first = d.arms.get(0);
+            int z = Math.floorDiv(Math.round(first.i[0] * s) - 128, 256) * 256, x = Math.floorDiv(Math.round(first.j[0] * s) - 128, 256) * 256, still = 0, runs = 0;
+            for (int q = 0; q < 4; q++) {
+                var t = LocalTerrainProvider.getInstance().fetchHeightmap(z + q / 2 * 256, x + q % 2 * 256, z + q / 2 * 256 + 256, x + q % 2 * 256 + 256);
+                if (t.water == null || t.flow == null) continue;
+                for (int y = 0; y < 255; y++) for (int c = 0; c < 255; c++) {
+                    if (t.water[y][c] != 0) continue;
+                    int f = t.flow[y][c] & 255;
+                    if (f > 1) runs++;
+                    for (int e = 0; e < 2; e++) {
+                        if (t.water[y + e][c + 1 - e] != 0) continue;
+                        int g = t.flow[y + e][c + 1 - e] & 255;
+                        if (Math.max(f, g) >= 76 && Math.min(f, g) == 0) still++;
+                    }
+                }
+            }
+            say(still < 25, "%s, scale %d: round the first fork %d columns at sea level run, %d places where still water lies beside a current of 0.3 m/s", name, s, runs, still);
         }
         scale.set(null, 8);
     }

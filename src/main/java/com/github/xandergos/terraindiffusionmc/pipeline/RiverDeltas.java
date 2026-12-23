@@ -453,6 +453,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
     private static final float BESIDE = 1500f;
     /** Age (0 to 1, as the ground's) of what has filled an old arm. */
     private static final float OLD_FILL = 0.12f;
+    /** What an old arm's sunken banks add to its half width (m): the lake stands over them too. */
+    private static final float OLD_BANK = 18f;
     /** Way (m) from an arm over which its level counts in full, and the weight of the sea's level far from all arms. */
     private static final float LEVEL_NEAR = 60f, LEVEL_REST = 1e-6f;
 
@@ -467,17 +469,17 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++) {
                     int p = y * W + x;
-                    flat[p] = height(d, oi + y + 0.5f, oj + x + 0.5f, flat[p], b.far[p], b.level[p], b.half[p], b.old[p], out);
+                    flat[p] = height(d, oi + y + 0.5f, oj + x + 0.5f, flat[p], b.far[p], b.level[p], b.half[p], b.old[p], b.bed[p], out);
                 }
         }
         return flat;
     }
 
-    /** For each pixel the way (m) from the edge of the nearest arm, the level (m) of the water about there and the arm's half width (m); and how open an old arm lies there (0 to 1). */
-    private record Beside(float[] far, float[] level, float[] half, float[] old) {
+    /** For each pixel the way (m) from the edge of the nearest arm, the level (m) of the water about there and the arm's half width (m); and how open an old arm lies there, and how much of its bed is marsh (0 to 1). */
+    private record Beside(float[] far, float[] level, float[] half, float[] old, float[] bed) {
     }
 
-    private static Beside beside(RiverDelta d, int H, int W, int i0, int j0) {
+    private Beside beside(RiverDelta d, int H, int W, int i0, int j0) {
         float oi = i0 - d.oi + 0.5f, oj = j0 - d.oj + 0.5f;
         float[] far = new float[H * W], level = new float[H * W], half = new float[H * W], sum = new float[H * W];
         java.util.Arrays.fill(far, BESIDE);
@@ -509,7 +511,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         }
         for (int p = 0; p < H * W; p++) level[p] /= sum[p];
         float[] old = new float[H * W], q = d.olds;
-        for (int o = 0; o < q.length; o += 7) {
+        for (int o = 0; o < q.length; o += RiverDelta.OLD_NUMBERS) {
             float ai = q[o] - oi, aj = q[o + 1] - oj, bi = q[o + 2] - oi, bj = q[o + 3] - oj, hw = q[o + 4], reach = (hw + 40f) / RES;
             int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach));
             int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach));
@@ -522,7 +524,53 @@ public final class RiverDeltas implements RiverRouter.Deltas {
                     old[y * W + x] = Math.max(old[y * W + x], (q[o + 5] + t * (q[o + 6] - q[o + 5])) * (1f - sm((v + 15f) / 50f)));
                 }
         }
-        return new Beside(far, level, half, old);
+        float[] bed = new float[H * W];
+        silted(d, H, W, oi, oj, 1f, bed, null);
+        return new Beside(far, level, half, old, bed);
+    }
+
+    /**
+     * The beds of arms that silted up, on H x W points {@code step} native pixels apart, the first at (i0, j0) from the delta's corner: in {@code marsh} how
+     * far it is marsh (0 to 1), about as wide as the arm was beside the lake that is left, with ragged edges, narrower and in pieces further away; in
+     * {@code trees} (may be null) how far trees close in on it from the sides.
+     */
+    private void silted(RiverDelta d, int H, int W, float i0, float j0, float step, float[] marsh, float[] trees) {
+        float[] q = d.olds;
+        for (int o = 0; o < q.length; o += RiverDelta.OLD_NUMBERS) {
+            float ai = (q[o] - i0) / step, aj = (q[o + 1] - j0) / step, bi = (q[o + 2] - i0) / step, bj = (q[o + 3] - j0) / step, hw = q[o + 4] + OLD_BANK, per = step * RES;
+            float reach = (1.6f * hw + 40f) / per;
+            int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach));
+            int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach));
+            float di = bi - ai, dj = bj - aj, l2 = di * di + dj * dj;
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++) {
+                    float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((y - ai) * di + (x - aj) * dj) / l2)) : 0f;
+                    float qi = ai + t * di - y, qj = aj + t * dj - x, v = (float) Math.sqrt(qi * qi + qj * qj) * per;
+                    if (v > 1.6f * hw + 40f) continue;
+                    float left = q[o + 7] + t * (q[o + 8] - q[o + 7]), mi = (i0 + y * step) * RES, mj = (j0 + x * step) * RES;
+                    float bays = noise.GetNoise(mi / 45f + 71f, mj / 45f - 29f), frill = noise.GetNoise(mi / 16f - 13f, mj / 16f + 47f);
+                    float held = sm((left + 1.1f * (1f - left) * noise.GetNoise(mi / 90f + 5f, mj / 90f + 83f) - 0.12f) / 0.3f);
+                    float wide = held * (hw * (0.35f + 0.65f * left + 0.35f * bays) + 5f * frill);
+                    int p = y * W + x;
+                    marsh[p] = Math.max(marsh[p], sm((wide - v) / 10f + 0.5f) * sm(held / 0.3f));
+                    if (trees != null) trees[p] = Math.max(trees[p], sm((Math.max(wide, 0.8f * hw) + 14f + 12f * bays + 5f * frill - v) / 10f + 0.5f) * sm(left / 0.15f));
+                }
+        }
+    }
+
+    /** What has grown in the arms that silted up, laid into the {@code age} of the ground of H x W blocks from (i0, j0): young mud with marsh, and trees closing in on it. */
+    void grown(float[] age, int H, int W, int i0, int j0, int scale) {
+        for (RiverDelta d : near(Math.floorDiv(i0, scale), Math.floorDiv(j0, scale), Math.floorDiv(i0 + H - 1, scale) + 1, Math.floorDiv(j0 + W - 1, scale) + 1)) {
+            if (d.olds.length == 0) continue;
+            float[] marsh = new float[H * W], trees = new float[H * W];
+            // origin: whole blocks from the delta's corner first, then the fraction
+            silted(d, H, W, (i0 - d.oi * scale + 0.5f) / scale, (j0 - d.oj * scale + 0.5f) / scale, 1f / scale, marsh, trees);
+            for (int p = 0; p < age.length; p++) {
+                // (whole values, nothing in between: this is the grid the biomes read)
+                if (marsh[p] > 0.5f) age[p] = OLD_FILL;
+                else if (trees[p] > 0.5f) age[p] = WaterContext.DELTA_SILTED;
+            }
+        }
     }
 
     private static float sm(float t) {
@@ -532,10 +580,10 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
     /**
      * The ground (m) at (i, j) native pixels from the corner of a delta's grid, {@code z} before the delta; {@code far} metres from the edge of an arm of
-     * half width {@code half} whose water stands at {@code level}, {@code cut} how open an old arm lies there (0 to 1). In {@code out}: how much of the ground is the river's (0 to
+     * half width {@code half} whose water stands at {@code level}, {@code cut} how open an old arm lies there, {@code bed} how much of its bed is marsh (0 to 1). In {@code out}: how much of the ground is the river's (0 to
      * 1), its age (0 youngest to 1), its salt (0 fresh to 1 sea), beach sand (0 to 1), the way to the shore (m), and the level of the plain's water (m).
      */
-    float height(RiverDelta d, float i, float j, float z, float far, float level, float half, float cut, float[] out) {
+    float height(RiverDelta d, float i, float j, float z, float far, float level, float half, float cut, float bed, float[] out) {
         out[0] = out[1] = out[2] = out[3] = out[5] = 0f;
         float away = d.at(d.away, i, j), dx = d.px * RES;
         // the delta's own country: its new land, the old plain beside its arms, the sea before it
@@ -566,15 +614,15 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             }
             // before the shore: a shallow platform, then the delta's front falling away to the floor there was
             float off = -shore + Math.min(-shore, 500f) * (0.45f * wide + 0.2f * rough), reach = 350f + 40f * (float) Math.sqrt(d.q);
-            float bed = -0.5f - 3f * Math.min(1f, off / reach) - Math.max(0f, off - reach) * 0.02f + 0.35f * rough;
+            float floor = -0.5f - 3f * Math.min(1f, off / reach) - Math.max(0f, off - reach) * 0.02f + 0.35f * rough;
             // (never land)
-            bed = Math.min(-0.3f, bed);
+            floor = Math.min(-0.3f, floor);
             if (z >= 0f) {
                 // old land the tide has opened: a shallow funnel
-                return z + (bed - z) * old;
+                return z + (floor - z) * old;
             }
             float near = 1f - sm((away - 0.2f * d.radius) / (0.5f * d.radius));
-            return bed > z ? z + (bed - z) * near : z;
+            return floor > z ? z + (floor - z) * near : z;
         }
         // (the river's own land passes into the old plain without a step)
         float fresh = Math.max(1f - sm((away + 0.1f * dx) / (0.8f * dx)), 1f - sm((z + 0.3f) / 0.6f)), time = born;
@@ -597,7 +645,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         // down to the water's edge
         float edge = sm(shore / (0.35f * dx + 25f));
         h = h * edge + (0.15f + 0.6f * waves) * (1f - edge);
-        // an arm that silted up: a long lake as wide as the arm was, narrowing to its ends, and wet ground where it has filled
+        // an arm that silted up: wet ground where it has filled, and a long lake as wide as the arm was, narrowing to its ends
+        if (bed > 0f) h += (0.3f - h) * 0.8f * bed;
         if (cut > 0f) h += (0.3f - 1.7f * cut * cut * cut * cut * cut * cut - h) * Math.min(1f, 2.5f * cut);
         // a pool is a pool, not a film of water
         if (h < 0f) h = Math.min(-0.35f, 2f * h);
@@ -611,8 +660,6 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         own += (1f - own) * fresh;
         out[0] = own;
         out[1] = 1f - born;
-        // (what filled an old arm is younger than the plain round it: marsh, not yet forest)
-        if (cut > 0f && out[1] > OLD_FILL) out[1] += (OLD_FILL - out[1]) * Math.min(1f, 8f * cut);
         out[2] = salt;
         out[3] = waves * (1f - sm((shore - 70f) / 90f));
         return z + (h - z) * own;
@@ -635,7 +682,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++) {
                     int p = y * W + x;
-                    height(d, oi + y + 0.5f, oj + x + 0.5f, before[p], b.far[p], b.level[p], b.half[p], b.old[p], out);
+                    height(d, oi + y + 0.5f, oj + x + 0.5f, before[p], b.far[p], b.level[p], b.half[p], b.old[p], b.bed[p], out);
                     if (out[0] <= o[p]) continue;
                     for (int k = 0; k < 4; k++) o[k * H * W + p] = out[k];
                     o[4 * H * W + p] = out[5];
