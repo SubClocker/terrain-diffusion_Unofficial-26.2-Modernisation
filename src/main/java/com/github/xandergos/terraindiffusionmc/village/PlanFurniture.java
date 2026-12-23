@@ -778,7 +778,7 @@ abstract class PlanFurniture extends PlanSquares {
         Direction to = Things.dir(Math.atan2(-nz, -nx));
         int mid = l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]));
         boolean narrow = w.r.halfAt(i) < 2.4;
-        if (street.onWall(w.r.x[i] + nx * w.r.halfAt(i), w.r.z[i] + nz * w.r.halfAt(i), narrow ? 5 : 3.5)) return true;
+        if (street.onWall(w.r.x[i] + nx * w.r.halfAt(i), w.r.z[i] + nz * w.r.halfAt(i), narrow ? 5 : 3.5, w.r.x[i], w.r.z[i])) return true;
         if (narrow) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5)
             if (onFence((int) Math.floor(w.r.x[i] + nx * q), (int) Math.floor(w.r.z[i] + nz * q))) return true;
         for (double q = w.r.halfAt(i) - 0.5; q < w.r.halfAt(i) + 5; q += 0.5) {

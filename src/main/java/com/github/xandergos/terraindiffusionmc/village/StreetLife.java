@@ -536,23 +536,29 @@ final class StreetLife {
     /** Whether a lantern within {@code reach} of a point throws its light there: one that hangs behind a house wall does not. */
     boolean light(double x, double z, double reach) {
         for (int[] o : lit) {
-            double dx = x - o[0] - 0.5, dz = z - o[2] - 0.5, d = Math.hypot(dx, dz);
-            if (d >= reach) continue;
-            boolean seen = true;
-            for (double s = 0.5; s < d && seen; s += 0.5) seen = !wall((int) Math.floor(o[0] + 0.5 + dx * s / d), o[1], (int) Math.floor(o[2] + 0.5 + dz * s / d));
-            if (seen) return true;
+            if (Math.hypot(x - o[0] - 0.5, z - o[2] - 0.5) < reach && shines(o, x, z)) return true;
         }
         return false;
     }
 
-    /** Hangs a lantern on a house wall near a point; true as well where one of the houses' own lamps is near enough. */
-    boolean onWall(double x, double z, double reach) {
+    /** Whether no house wall stands between a lantern and a point, at the height of the lantern. */
+    private boolean shines(int[] o, double x, double z) {
+        double dx = x - o[0] - 0.5, dz = z - o[2] - 0.5, d = Math.hypot(dx, dz);
+        for (double s = 0.5; s < d; s += 0.5) if (wall((int) Math.floor(o[0] + 0.5 + dx * s / d), o[1], (int) Math.floor(o[2] + 0.5 + dz * s / d))) return false;
+        return true;
+    }
+
+    /**
+     * Hangs a lantern on a house wall near a point at the edge of a way, whose middle lies at {@code mx}, {@code mz}: one that
+     * shines on it, and never close beside another. True as well where one of the houses' own lamps is near enough.
+     */
+    boolean onWall(double x, double z, double reach, double mx, double mz) {
         if (light(x, z, reach)) return true;
         int[] best = null;
         double bd = reach + 1.5;
         for (int[] h : hooks) {
             double d = Math.hypot(h[0] + 0.5 - x, h[2] + 0.5 - z);
-            if (d >= bd || !air(h[0], h[1], h[2]) || !air(h[0], h[1] - 1, h[2]) || !l.clears(h[0], h[2], h[1] - 1)) continue;
+            if (d >= bd || !air(h[0], h[1], h[2]) || !air(h[0], h[1] - 1, h[2]) || !l.clears(h[0], h[2], h[1] - 1) || !shines(h, mx, mz) || crowded(h)) continue;
             bd = d;
             best = h;
         }
@@ -561,6 +567,11 @@ final class StreetLife {
         l.o.set(best[0], best[1] - 1, best[2], s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
         lit.add(new int[]{best[0], best[1], best[2]});
         return true;
+    }
+
+    private boolean crowded(int[] h) {
+        for (int[] o : lit) if (Math.abs(o[1] - h[1]) < 3 && Math.hypot(o[0] - h[0], o[2] - h[2]) < 4) return true;
+        return false;
     }
 
     // ================================================================================================ in the way itself

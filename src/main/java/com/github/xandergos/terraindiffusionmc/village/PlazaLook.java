@@ -243,8 +243,13 @@ final class PlazaLook {
                         if (pocket(nx, nz) && seen.add(l.t.i(nx, nz))) part.add(new int[]{nx, nz});
                     }
                 if (!way || part.size() >= 26) continue;
-                for (int[] c : part) if (Math.abs(2 * l.t.ground(c[0], c[1]) - lv) <= 6) l.claim(c[0], c[1], Layout.SQUARE, lv, 0);
+                for (int[] c : part) if (reached(c[0], c[1]) && Math.abs(2 * l.t.ground(c[0], c[1]) - lv) <= 6) l.claim(c[0], c[1], Layout.SQUARE, lv, 0);
             }
+    }
+
+    /** Whether the paving of this square goes as far as a column: a pocket that runs on farther keeps its own ground there. */
+    private boolean reached(int x, int z) {
+        return x >= q.x0 - 3 && z >= q.z0 - 3 && x < q.x0 + q.w + 3 && z < q.z0 + q.h + 3;
     }
 
     private boolean pocket(int x, int z) {
@@ -834,7 +839,7 @@ final class PlazaLook {
         boolean flip = r.next() < 0.5, ax = Math.abs(Math.cos(q.along)) > 0.7;
         boolean[] flags = pave == Pave.COBBLES_FLAGS && q.kind != Plaza.Kind.GREEN ? flagged() : null;
         if (pave == Pave.COBBLES_FLAGS && q.kind != Plaza.Kind.GREEN && flags == null) q.look[0] = (pave = Pave.COBBLES_CROSS).name();
-        for (int z = q.z0 - 3; z < q.z0 + q.h + 3; z++)
+        for (int z = q.z0 - 3; z < q.z0 + q.h + 3; z++)   // (as far as reached() says)
             for (int x = q.x0 - 3; x < q.x0 + q.w + 3; x++) {
                 if (l.at(x, z) != Layout.SQUARE || !q.in(x, z) && !near(x, z)) continue;
                 int i = l.t.i(x, z), e = Math.max(0, q.rim(x, z)), way = q.in(x, z) ? g.near[g.i(x, z)] : 99;
