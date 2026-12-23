@@ -116,6 +116,8 @@ public final class WorldCachesCheck {
                 "pipeline.OnnxModel.activeGpuSession", "pipeline.PipelineModels.INSTANCE",
                 "pipeline.PipelineModels.loadDone", "pipeline.PipelineModels.loadFailure",
                 "infinitetensor.InfiniteTensor.beforeWindow");
+        not("the last planet's map, and compares all that it is made of",
+                "pipeline.WorldPipeline.charted");
         not("what is being made at this moment: each takes itself out when it is done",
                 "pipeline.LocalTerrainProvider.CLIMATE_REQUESTS", "pipeline.LocalTerrainProvider.TILE_REQUESTS",
                 "pipeline.LocalTerrainProvider.running", "pipeline.LocalTerrainProvider$Behind.current");

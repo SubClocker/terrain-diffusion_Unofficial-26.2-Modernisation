@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.ref.SoftReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -63,12 +64,34 @@ public final class WorldPipeline implements AutoCloseable {
             for (int i = 0; i < snr.length; i++) vals[i] = (float) Math.log(snr[i] / 8.0);
             if (planet) {
                 boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
-                PlanetMap pm = new PlanetMap(seed, size, plates);
+                PlanetMap pm = planetMap(seed, size, plates);
                 LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates ? "from plates" : "placed", pm.polarSummary());
                 return new Conditioning(pm, snr, vals, size, pm, plates);
             }
             return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size, null, false);
         }
+    }
+
+    /**
+     * The planet that was made last, as long as it is in use or there is memory for it, and all that it depends on
+     * ({@code land}: the options, {@link com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig#landVersion}).
+     * It is never changed once it is made, making it takes some tens of seconds of processor time, and who leaves a world
+     * often goes back into the same one.
+     */
+    private record Charted(SoftReference<PlanetMap> map, long seed, ContinentSize size, boolean plates, int land) {
+    }
+
+    private static Charted charted;
+
+    private static synchronized PlanetMap planetMap(long seed, ContinentSize size, boolean plates) {
+        int land = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.landVersion();
+        Charted c = charted;
+        PlanetMap map = c != null && c.seed == seed && c.size == size && c.plates == plates && c.land == land ? c.map.get() : null;
+        if (map != null) return map;
+        charted = null;   // a map takes much memory while it is made
+        map = new PlanetMap(seed, size, plates);
+        charted = new Charted(new SoftReference<>(map), seed, size, plates, land);
+        return map;
     }
 
     // mp_concat scales for 6 tensors of sizes [16, 16, 4, 16, 5, 1] → 58 total
