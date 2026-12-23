@@ -72,6 +72,16 @@ final class Overlay implements Things.Put {
     private final Long2ObjectOpenHashMap<short[]> crowns = new Long2ObjectOpenHashMap<>();
     private static final short OPEN = Short.MIN_VALUE;
 
+    /** Who looks at the single blocks of a drawing. */
+    interface Sight {
+        void block(int x, int y, int z, BlockState s);
+    }
+
+    /** Shows every single block of the drawing, in no order. */
+    void each(Sight to) {
+        for (var e : blocks.long2ObjectEntrySet()) to.block(BlockPos.getX(e.getLongKey()), BlockPos.getY(e.getLongKey()), BlockPos.getZ(e.getLongKey()), e.getValue());
+    }
+
     /** Where every lantern of the drawing hangs or stands. */
     void lanterns(List<int[]> to) {
         for (var e : blocks.long2ObjectEntrySet())
