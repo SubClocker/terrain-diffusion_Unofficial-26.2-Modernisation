@@ -87,6 +87,12 @@ final class CastleRoads {
         return h.put(LINKS, town.id(), c);
     }
 
+    /** The end of the road from a town to this castle of its own. */
+    static SettlementIndex.Settlement end(SettlementIndex.Settlement town, Castles.Site s) {
+        return new SettlementIndex.Settlement(MARK | town.id() & (1L << 56) - 1, s.road().x(), s.road().z(), Livelihood.HERDING, SiteKind.LAND, s.x(), s.z(), 0, 0, 0, 0,
+                s.of().seed(), s.x(), s.z(), town.world());
+    }
+
     private static RoadNetwork.Link make(SettlementIndex.Settlement listed, SettlementIndex.Settlement town, Castles.Site s) {
         double x = s.road().x() + 0.5, z = s.road().z() + 0.5, d = Math.hypot(x - town.x(), z - town.z());
         double h = Route.ANGLE[Route.nearestDir(Math.atan2(z - town.z(), x - town.x()))], from = Route.ANGLE[Route.nearestDir(s.road().from())];
@@ -106,8 +112,6 @@ final class CastleRoads {
             zs[i] = p.get(i)[1];
         }
         boolean path = s.of().holder() != Castles.Holder.TOWN || s.size() == 0;
-        SettlementIndex.Settlement end = new SettlementIndex.Settlement(MARK | listed.id() & (1L << 56) - 1, s.road().x(), s.road().z(), Livelihood.HERDING, SiteKind.LAND, s.x(), s.z(), 0, 0, 0, 0,
-                s.of().seed(), s.x(), s.z(), listed.world());
-        return new RoadNetwork.Link(key, listed, end, 0, path ? RoadNetwork.PATH : RoadNetwork.ROAD, path ? 2 : 3, 0, xs, zs, s.meanTemp(), s.humidity());
+        return new RoadNetwork.Link(key, listed, end(listed, s), 0, path ? RoadNetwork.PATH : RoadNetwork.ROAD, path ? 2 : 3, 0, xs, zs, s.meanTemp(), s.humidity());
     }
 }

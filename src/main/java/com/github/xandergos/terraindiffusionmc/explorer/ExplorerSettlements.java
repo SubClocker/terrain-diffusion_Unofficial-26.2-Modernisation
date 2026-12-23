@@ -598,7 +598,8 @@ final class ExplorerSettlements {
      * its {@code buildings}, whether it is a {@code ruin}, and once it is certain its {@code radius} with its fields, how the
      * ground lies ({@code place}) and what it {@code lives} from. A castle says whether it is a {@code ruin} or held by
      * {@code pillagers}, and once it is certain its {@code radius}, its {@code place} and what it {@code watches}. Both have a
-     * {@code version} once there is a map of them ({@link #plan(long, Eyes)}).
+     * {@code version} once there is a map of them ({@link #plan(long, Eyes)}), and a {@code name} if signposts
+     * give them one.
      */
     private static Map<String, Object> json(long id, Eyes eyes) {
         CoastLights.Light l = Sights.light(id);
@@ -655,6 +656,8 @@ final class ExplorerSettlements {
         if (about > 0) m.put("about", (int) Math.ceil(about * Math.sqrt(2)));
         int map = about > 0 || l != null ? 0 : TownMap.version(id);
         if (map > 0) m.put("version", map);
+        String name = NAMES == null ? null : Sights.name(id);
+        if (name != null) m.put("name", name);
         SettlementIndex.Placed at = l != null ? l.port() : c != null ? Sights.town(c) : h.near();
         SettlementIndex.Settlement p = at == null ? null : at.s();
         if (p != null && eyes.see(p) && !Now.of(p).empty()) {
@@ -1022,7 +1025,7 @@ final class ExplorerSettlements {
      * have been read. {@code open} of the others are not surveyed yet; {@code who} (null: nobody) has them surveyed, and
      * the same question again goes on from there. {@code found} counts all; {@code places} has the {@code most} nearest, or
      * the largest with {@code largest}. With {@code discovered} only the places {@code eyes} know were looked at, all at once.
-     * {@code what} (null: settlements) looks for lights or monasteries instead, which have no names.
+     * {@code what} (null: settlements) looks for lights, monasteries or castles instead; {@code text} may say what one is, too: "drisi abbey".
      */
     static Map<String, Object> search(double x, double z, double radius, int min, String text, What what, boolean largest, int most, long millis,
                                       String who, Eyes eyes) {
@@ -1056,12 +1059,12 @@ final class ExplorerSettlements {
             if (r.places == null || what != null && sights == null) todo.add(new int[]{a, bw});
             else done++;
             if (what != null) {
-                if (sights != null) for (long id : sights) find(found, id, what, shift, x, z, radius, min, eyes);
+                if (sights != null) for (long id : sights) find(found, id, what, shift, x, z, radius, min, t, eyes);
             } else for (SettlementIndex.Settlement s : in) hit(hits, s, shift, x, z, radius, min, t);
         }
         if (!eyes.all) {
             int round = around * n;
-            if (what != null) for (long id : eyes.sights) find(found, id, what, round > 0 ? round : 0, x, z, radius, min, eyes);
+            if (what != null) for (long id : eyes.sights) find(found, id, what, round > 0 ? round : 0, x, z, radius, min, t, eyes);
             else for (SettlementIndex.Settlement s : theirs(eyes)) hit(hits, s, round > 0 ? (int) Math.rint((x - s.x()) / round) * round : 0, x, z, radius, min, t);
         }
         want(who, w, todo, false, what != null, List.of());
@@ -1095,10 +1098,10 @@ final class ExplorerSettlements {
     }
 
     /** Adds a light, a monastery or a castle to what a search has found if it is what is looked for; a {@code shift} of a whole planet: the copy nearest to the searcher. */
-    private static void find(List<Found> found, long id, What what, int shift, double x, double z, double radius, int min, Eyes eyes) {
+    private static void find(List<Found> found, long id, What what, int shift, double x, double z, double radius, int min, String text, Eyes eyes) {
         if ((what == What.LIGHT ? Sights.light(id) : what == What.CASTLE ? Sights.castle(id) : Sights.monastery(id)) == null) return;
         Map<String, Object> m = json(id, eyes);
-        if (m == null) return;
+        if (m == null || text != null && !(m.get("name") + " " + m.get("kind")).toLowerCase(Locale.ROOT).contains(text)) return;
         int n = m.get("buildings") instanceof Integer k ? k : 0, sx = (int) m.get("x") + (eyes.all ? shift : shift > 0 ? (int) Math.rint((x - (int) m.get("x")) / shift) * shift : 0);
         double d = Math.hypot(sx - x, (int) m.get("z") - z);
         if (what == What.CASTLE) n = java.util.Arrays.asList(CASTLES).indexOf(m.get("kind"));   // (the larger first; the least number of houses says nothing here)

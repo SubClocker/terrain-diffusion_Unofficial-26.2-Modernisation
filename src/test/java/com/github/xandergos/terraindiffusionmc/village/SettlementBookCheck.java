@@ -109,7 +109,7 @@ public class SettlementBookCheck {
         List<Sights.Seen> sights = new ArrayList<>(), over = new ArrayList<>();
         for (int k = 0; k < 1100; k++)
             sights.add(new Sights.Seen(k * 7919L << 20 ^ 1L << 62, Sights.Kind.values()[k % 4], 900 - k * 31, k * 17 - 5000, k % 6, k % 5 == 0,
-                    k % 4 == 3 ? null : new CoastLights.Lamp(CoastLights.Colour.values()[k % CoastLights.Colour.values().length], k % 22, k % 4, k % 21), k % 3 == 0 ? "" : "Köln " + k));
+                    k % 4 == 3 ? null : new CoastLights.Lamp(CoastLights.Colour.values()[k % CoastLights.Colour.values().length], k % 22, k % 4, k % 21), k % 7 == 0 ? "" : "Drisi " + k, k % 3 == 0 ? "" : "Köln " + k));
         int first = 0;
         for (SightsPayload p : SightsPayload.whole(sights)) {
             FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
