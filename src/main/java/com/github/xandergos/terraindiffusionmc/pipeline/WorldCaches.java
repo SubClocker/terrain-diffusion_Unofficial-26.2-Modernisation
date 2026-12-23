@@ -15,6 +15,20 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * emptied with {@link #also}. What is kept by thread cannot be emptied from here: it compares {@link #number} (which is
  * part of {@link LocalTerrainProvider#cacheStamp}). {@code WorldCachesCheck}, part of the build, fails on a static field
  * that does none of this.
+ *
+ * <p>The same question for every kind of file of a world that is not written on the server's own thread: does it go into the
+ * folder of the world it was worked out from? Two rules answer it. The folder, the settings in the file's head and
+ * {@link #number} are taken when the work starts, never asked for at its end. And the work is whole only if the number is still
+ * the same once its last value is known: then it is written, into its own folder also when the world has been closed a moment
+ * later; otherwise it is dropped (half of it may be another world's) and done again the next time. How each kind does it:
+ * <ul>
+ * <li>explorer names and waypoints: the path comes from the server that got the request, list and file change under one lock
+ * <li>explorer tiles, the rivers' blocks and their pieces of coarse terrain: the folder is named after the world's key, taken at
+ *     the start; what was made while the world changed is not kept
+ * <li>explorer exports: a file of their own, given up when the world is closed
+ * <li>a planet's boundary, state and climatology: the folder belongs to the worker, seed and version are in the head
+ * <li>Minecraft's saved data (weather clock, snowpack, indoor melt, the world's settings): the world's own, server thread only
+ * </ul>
  */
 public final class WorldCaches {
     private static volatile int number = 1;

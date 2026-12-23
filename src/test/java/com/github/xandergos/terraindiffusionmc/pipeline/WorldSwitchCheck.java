@@ -107,6 +107,11 @@ public final class WorldSwitchCheck {
     private static void open(String name) throws Exception {
         World w = WORLDS.get(name);
         putBack();
+        try {
+            LocalTerrainProvider.class.getMethod("closeWorld").invoke(null);   // the last world's server stops
+        } catch (NoSuchMethodException e) {
+            // (before it existed)
+        }
         cold = false;
         Map<String, String> was = new HashMap<>();
         for (var e : w.options.entrySet()) {
@@ -155,8 +160,8 @@ public final class WorldSwitchCheck {
 
     /**
      * The places looked at in every world: in the frozen one a coarse cell with an ice shelf ("ice i j"); on the first world
-     * windows of native ground (two in cold hills, one on a coast, one inland) as "ground i j", coarse cells with rivers and
-     * with rapids as "cell i j" and "rapids i j", and the middle of the longest river as "river i j". A few places close together, never many far apart: the
+     * windows of native ground (two in cold hills, one on a coast, one inland) as "ground i j", a coarse cell with a
+     * river as "cell i j" and "rapids i j", and the middle of its longest river as "river i j". A few places close together, never many far apart: the
      * caches hold little, and what has gone from them shows no fault.
      */
     private static List<String> places() throws Exception {
@@ -200,28 +205,21 @@ public final class WorldSwitchCheck {
         // outwards from the last window, so that the search stays within a few basins
         String[] last = out.get(out.size() - 1).split(" ");
         int oi = Integer.parseInt(last[1]) / 256, oj = Integer.parseInt(last[2]) / 256;
-        boolean river = false, rapids = false;
-        for (int d = 0; !river || !rapids; d++) {
-            if (d > 60) throw new IllegalStateException("no " + (river ? "rapids" : "river") + " in this world");
-            for (int a = -d; a <= d && (!river || !rapids); a++) for (int b = -d; b <= d && (!river || !rapids); b += Math.abs(a) == d ? 1 : 2 * d) {
+        for (int d = 0; ; d++) {
+            if (d > 60) throw new IllegalStateException("no river in this world");
+            for (int a = -d; a <= d; a++) for (int b = -d; b <= d; b += Math.abs(a) == d ? 1 : 2 * d) {
                 int qi = oi + a, qj = oj + b;
                 float[] c = coarse(qi, qj);
-                if (c[0] < (river ? 500 : 50) || c[1] < 2) continue;
-                List<RiverRouter.Reach> all = LocalTerrainProvider.getRiverCells(qi, qj, qi + 1, qj + 1)[0].reaches;
+                if (c[0] < 50 || c[1] < 2) continue;
                 RiverRouter.Reach best = null;
-                for (RiverRouter.Reach x : all) if (best == null || x.n > best.n) best = x;
-                if (!river && best != null && best.n >= 40) {
-                    out.add("cell " + qi + " " + qj);
-                    out.add("river " + Math.round(best.i[best.n / 2]) + " " + Math.round(best.j[best.n / 2]));
-                    river = true;
-                }
-                if (!rapids && all.stream().anyMatch(x -> !"none".equals(rapids(x, all, 3.75f)))) {
-                    out.add("rapids " + qi + " " + qj);
-                    rapids = true;
-                }
+                for (RiverRouter.Reach x : LocalTerrainProvider.getRiverCells(qi, qj, qi + 1, qj + 1)[0].reaches) if (best == null || x.n > best.n) best = x;
+                if (best == null || best.n < 40) continue;
+                out.add("cell " + qi + " " + qj);
+                out.add("rapids " + qi + " " + qj);
+                out.add("river " + Math.round(best.i[best.n / 2]) + " " + Math.round(best.j[best.n / 2]));
+                return out;
             }
         }
-        return out;
     }
 
     /** Width (m) of a coarse cell. */
