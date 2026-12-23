@@ -389,7 +389,7 @@ final class ExplorerApi {
     }
 
     /**
-     * GET /api/settlements/search?x&z&km&min&q&sort=near|big&page: settlements round a place by size and name. While {@code done}
+     * GET /api/settlements/search?x&z&km&min&q&what=light|monastery&sort=near|big&page: settlements round a place by size and name, or with {@code what} lights or monasteries. While {@code done}
      * is less than {@code total}, the same request goes on where this one stopped ({@link ExplorerSettlements#search}). Without {@code page} it looks
      * through the land already surveyed only.
      */
@@ -402,7 +402,8 @@ final class ExplorerApi {
             return;
         }
         double blocks = Math.min(km, MAX_SEARCH_KM) * 1000 / ExplorerRaster.M_PER_NATIVE * com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.getCurrentScale();
-        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.search(x, z, blocks, min >= 0 ? (int) min : 0, q.get("q"), "big".equals(q.get("sort")), 60, SEARCH_MS, who(q, "search"), ExplorerServer.eyes(ex)));
+        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.search(x, z, blocks, min >= 0 ? (int) min : 0, q.get("q"),
+                "light".equals(q.get("what")) ? ExplorerSettlements.What.LIGHT : "monastery".equals(q.get("what")) ? ExplorerSettlements.What.MONASTERY : null, "big".equals(q.get("sort")), 60, SEARCH_MS, who(q, "search"), ExplorerServer.eyes(ex)));
     }
 
     /** GET /api/settlements/card?x&z: all that is known of the settlement whose listed centre ({@code at}) is block (x, z). */

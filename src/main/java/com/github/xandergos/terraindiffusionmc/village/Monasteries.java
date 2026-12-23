@@ -378,6 +378,47 @@ public final class Monasteries {
         return at(m, true);
     }
 
+    /** Buildings of a monastery of size 0..5. */
+    public static int buildings(int size) {
+        return BUILDINGS[size];
+    }
+
+    /** The monastery with this id, in its own frame, as far as it is listed already; else null. For maps: works out nothing. */
+    public static Monastery listed(long id) {
+        if (!SettlementIndex.enabled()) return null;
+        SettlementIndex.checkStamp();
+        int cx = (int) (id >> 32), cz = (int) id;
+        Monastery m = region(cx, cz).list.get(slot(cx, cz));
+        return m == NOTHING ? null : m;
+    }
+
+    /** Whether the finished ground has decided about one: {@link #peek} then tells where it stands, or null when there is no room for it. */
+    public static boolean decided(Monastery m) {
+        SettlementIndex.checkStamp();
+        int cx = (int) (m.id >> 32), cz = (int) m.id;
+        return region(cx, cz).sites.get(slot(cx, cz)) != null;
+    }
+
+    /**
+     * The ids of those known to stand within {@code reach} blocks of block (x, z), or with their fields within {@code edge}
+     * blocks. Works out nothing and never waits.
+     */
+    static List<Long> beside(int x, int z, int reach, int edge) {
+        List<Long> out = List.of();
+        if (!SettlementIndex.enabled()) return out;
+        SettlementIndex.checkStamp();
+        final int C = SettlementIndex.cellBlocks(), far = reach() + Math.max(reach, radius(BUILDINGS.length - 1) + edge);
+        for (int uz = Math.floorDiv(z - far, C); uz <= Math.floorDiv(z + far, C); uz++)
+            for (int ux = Math.floorDiv(x - far, C); ux <= Math.floorDiv(x + far, C); ux++) {
+                int wx = SettlementIndex.wrapCell(ux);
+                Site s = region(wx, uz).sites.get(slot(wx, uz));
+                if (s == null || s == NO_SITE || Math.hypot(s.x + (ux - wx) * C - x, s.z - z) > Math.max(reach, s.radius + edge)) continue;
+                if (out.isEmpty()) out = new ArrayList<>(1);
+                out.add(s.of.id);
+            }
+        return out;
+    }
+
     /** {@link #onGround} if that is known already, else null: for maps. */
     public static Site peek(Monastery m) {
         SettlementIndex.checkStamp();

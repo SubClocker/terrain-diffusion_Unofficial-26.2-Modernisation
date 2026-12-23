@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -39,8 +40,8 @@ import java.util.stream.LongStream;
  *
  * <p><b>Discovery.</b> Players discover a place by coming to its fields or, at a hamlet, to within {@value #NEAR} blocks of
  * its houses. Each of them is looked at once in {@value #EVERY} ticks, against the places written down near by. That
- * makes no terrain and never waits; everything one can walk into has been written down. A light on the coast
- * ({@link CoastLights}) is discovered from within {@value #SEEN} blocks of it.
+ * makes no terrain and never waits; everything one can walk into has been written down. Lights on the
+ * coast and monasteries are discovered the same way ({@link Sights}).
  *
  * <p><b>Maps.</b> A map in a player's hands shows what that player has discovered: the client is told of it when the player
  * joins, and of every discovery and change after that ({@link SettlementsPayload}), and of nothing else. {@link #showAll} says whether the explorer, a tool
@@ -51,8 +52,6 @@ public final class SettlementBook extends SavedData {
     private static final int EVERY = 60;
     /** Blocks from the houses at which a place counts as discovered where it has no fields that far out. */
     private static final int NEAR = 32;
-    /** Blocks from which a light on the coast counts as discovered: it is there to be seen from afar. */
-    private static final int SEEN = 384;
     /** Side (blocks) of the squares the places are sorted into; no place reaches further from its middle. */
     private static final int SQUARE = 1024;
 
@@ -122,7 +121,7 @@ public final class SettlementBook extends SavedData {
             Codec.BOOL.optionalFieldOf("maps_show_all", true).forGetter(b -> b.showAll),
             PLACES.optionalFieldOf("places", List.of()).forGetter(b -> List.copyOf(b.places.values())),
             IDS.optionalFieldOf("discovered", Map.of()).forGetter(b -> packed(b.known)),
-            IDS.optionalFieldOf("lights", Map.of()).forGetter(b -> packed(b.lights))
+            IDS.optionalFieldOf("sights", Map.of()).forGetter(b -> packed(b.sights))
     ).apply(i, SettlementBook::new));
 
     public static final SavedDataType<SettlementBook> TYPE = new SavedDataType<>(
@@ -135,7 +134,7 @@ public final class SettlementBook extends SavedData {
 
     // (read by the explorer's threads too)
     private final Map<Long, Place> places = new ConcurrentHashMap<>();
-    private final Map<UUID, Set<Long>> known = new ConcurrentHashMap<>(), lights = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<Long>> known = new ConcurrentHashMap<>(), sights = new ConcurrentHashMap<>();
     private volatile boolean showAll = true;
     /** The places that stand, by the square of their middle. The server's thread only. */
     private final Map<Long, List<Place>> squares = new HashMap<>();
@@ -143,11 +142,11 @@ public final class SettlementBook extends SavedData {
     SettlementBook() {
     }
 
-    private SettlementBook(boolean showAll, List<Place> places, Map<UUID, long[]> known, Map<UUID, long[]> lights) {
+    private SettlementBook(boolean showAll, List<Place> places, Map<UUID, long[]> known, Map<UUID, long[]> sights) {
         this.showAll = showAll;
         for (Place p : places) put(p);
         fill(this.known, known);
-        fill(this.lights, lights);
+        fill(this.sights, sights);
     }
 
     private static void fill(Map<UUID, Set<Long>> to, Map<UUID, long[]> from) {
@@ -168,15 +167,19 @@ public final class SettlementBook extends SavedData {
 
     public static void register() {
         PayloadTypeRegistry.clientboundPlay().register(SettlementsPayload.TYPE, SettlementsPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(SightsPayload.TYPE, SightsPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(SettlementBook::tick);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             SettlementBook b = open;
-            if (b != null) for (SettlementsPayload p : SettlementsPayload.whole(b.placesKnownTo(handler.player.getUUID()))) tell(handler.player, p);
+            if (b == null) return;
+            UUID who = handler.player.getUUID();
+            for (SettlementsPayload p : SettlementsPayload.whole(b.placesKnownTo(who))) tell(handler.player, p);
+            for (SightsPayload p : SightsPayload.whole(b.seen(who, b.sightsKnownTo(who)))) tell(handler.player, p);
         });
     }
 
-    private static void tell(ServerPlayer p, SettlementsPayload what) {
-        if (ServerPlayNetworking.canSend(p, SettlementsPayload.TYPE)) ServerPlayNetworking.send(p, what);
+    private static void tell(ServerPlayer p, CustomPacketPayload what) {
+        if (ServerPlayNetworking.canSend(p, what.type())) ServerPlayNetworking.send(p, what);
     }
 
     /** The overworld is loaded; nothing of it is made yet. */
@@ -225,7 +228,15 @@ public final class SettlementBook extends SavedData {
         for (ServerPlayer p : s.getPlayerList().getPlayers()) {
             if ((t + 7 * k++) % EVERY != 0 || p.level() != s.overworld()) continue;
             List<Place> found = b.visit(p.getUUID(), p.getX(), p.getZ());
-            if (!found.isEmpty()) tell(p, new SettlementsPayload(false, true, found));
+            if (!found.isEmpty()) {
+                tell(p, new SettlementsPayload(false, true, found));
+                // (those that belong to it get its name on the map now)
+                Set<Long> now = found.stream().map(Place::id).collect(java.util.stream.Collectors.toSet());
+                List<Sights.Seen> its = b.seen(p.getUUID(), b.sightsKnownTo(p.getUUID()).stream().filter(id -> now.contains(Sights.nearest(id))).toList());
+                if (!its.isEmpty()) tell(p, new SightsPayload(false, false, its));
+            }
+            List<Sights.Seen> seen = b.seen(p.getUUID(), b.sight(p.getUUID(), p.getX(), p.getZ()));
+            if (!seen.isEmpty()) tell(p, new SightsPayload(false, true, seen));
         }
     }
 
@@ -281,8 +292,24 @@ public final class SettlementBook extends SavedData {
                 found.add(p);
             }
         }
-        for (long id : CoastLights.beside(px, pz, SEEN)) learn(lights, who, id);
         return found;
+    }
+
+    /** The same for lights and monasteries: the ids of those discovered there now. The server's thread. */
+    List<Long> sight(UUID who, double x, double z) {
+        List<Long> found = List.of();
+        for (long id : Sights.beside(WorldPlanet.wrapBlockX((int) Math.floor(x)), (int) Math.floor(z))) {
+            if (!learn(sights, who, id)) continue;
+            if (found.isEmpty()) found = new ArrayList<>(2);
+            found.add(id);
+        }
+        return found;
+    }
+
+    /** What the map of a player is told of these lights and monasteries. */
+    private List<Sights.Seen> seen(UUID who, java.util.Collection<Long> ids) {
+        Set<Long> places = knownTo(who);
+        return ids.stream().map(id -> Sights.seen(id, places)).filter(java.util.Objects::nonNull).toList();
     }
 
     private boolean learn(Map<UUID, Set<Long>> what, UUID who, long id) {
@@ -306,9 +333,9 @@ public final class SettlementBook extends SavedData {
         return l == null ? Set.of() : java.util.Collections.unmodifiableSet(l);
     }
 
-    /** The ids ({@link CoastLights.Light#id}) of the lights on headlands a player knows. From any thread, not to be changed. */
-    public Set<Long> lightsKnownTo(UUID who) {
-        Set<Long> l = lights.get(who);
+    /** The ids ({@link Sights}) of the lights and monasteries a player knows. From any thread, not to be changed. */
+    public Set<Long> sightsKnownTo(UUID who) {
+        Set<Long> l = sights.get(who);
         return l == null ? Set.of() : java.util.Collections.unmodifiableSet(l);
     }
 

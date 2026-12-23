@@ -97,6 +97,20 @@ public class SettlementBookCheck {
             back.addAll(q.places());
         }
         check("the packets bring it over unchanged (the largest " + most / 1024 + " KB)", back.equals(many) && firsts == 1 && most < 64 * 1024);
+        List<Sights.Seen> sights = new ArrayList<>(), over = new ArrayList<>();
+        for (int k = 0; k < 1100; k++)
+            sights.add(new Sights.Seen(k * 7919L << 20 ^ 1L << 62, Sights.Kind.values()[k % 4], 900 - k * 31, k * 17 - 5000, k % 6, k % 5 == 0,
+                    k % 4 == 3 ? null : new CoastLights.Lamp(CoastLights.Colour.values()[k % CoastLights.Colour.values().length], k % 22, k % 4, k % 21), k % 3 == 0 ? "" : "Köln " + k));
+        int first = 0;
+        for (SightsPayload p : SightsPayload.whole(sights)) {
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            SightsPayload.CODEC.encode(buf, p);
+            SightsPayload q = SightsPayload.CODEC.decode(buf);
+            if (q.first()) first++;
+            over.addAll(q.sights());
+            if (buf.isReadable()) over.clear();
+        }
+        check("so do those of the lights and monasteries", over.equals(sights) && first == 1 && SightsPayload.whole(List.of()).size() == 1);
         check("a player who knows nothing gets one empty packet", SettlementsPayload.whole(List.of()).size() == 1);
 
         WorldPlanet.set(WorldPlanet.V1, ContinentSize.EARTH, 8);

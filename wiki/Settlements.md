@@ -335,8 +335,9 @@ after a few unknown parts of the world.
 counts the travellers on the roads and what became of them.
 
 **Discovering settlements.** You discover a settlement when you come to its fields, or to within 32 blocks of its houses
-where it has no fields that far out; its name appears above the hotbar. Every player has a list of their own, and
-it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
+where it has no fields that far out; its name appears above the hotbar. A lighthouse or a beacon is there to be seen
+from afar and counts from 384 blocks. A monastery counts when you come to its fields, or to within 128 blocks of it, and
+so do its ruins. Every player has a list of their own, and it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
 shows all settlements unless an operator sets `/td-village maps discovered`: then it shows each player only the
 discovered ones, and `/td-village` names no others to players who are not operators. `/td-village maps all` turns that off again.
 

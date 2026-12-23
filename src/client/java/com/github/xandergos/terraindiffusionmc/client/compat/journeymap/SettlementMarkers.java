@@ -3,7 +3,9 @@ package com.github.xandergos.terraindiffusionmc.client.compat.journeymap;
 import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.map.KnownSettlements;
+import com.github.xandergos.terraindiffusionmc.village.CoastLights;
 import com.github.xandergos.terraindiffusionmc.village.SettlementBook;
+import com.github.xandergos.terraindiffusionmc.village.Sights;
 import journeymap.api.v2.client.IClientAPI;
 import journeymap.api.v2.client.display.MarkerOverlay;
 import journeymap.api.v2.client.event.MappingEvent;
@@ -23,13 +25,13 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * JourneyMap: the settlements the player has discovered, with the signs the explorer has for them, on the full-screen map
+ * JourneyMap: the settlements, lights and monasteries the player has discovered, with the signs the explorer has for them, on the full-screen map
  * and the minimap. Their names stand on the full-screen map, those of small places only near by; the mouse over a sign
  * tells its size and what it lives from. The client's thread only.
  */
 final class SettlementMarkers implements KnownSettlements.Listener {
     private static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion");
-    private static final String MOD_ID = TerrainDiffusionMc.MOD_ID, K = "terrain-diffusion-mc.village.";
+    private static final String MOD_ID = TerrainDiffusionMc.MOD_ID, K = "terrain-diffusion-mc.village.", Q = "terrain-diffusion-mc.sight.";
     /** Side of the pictures of the signs (pixels). */
     private static final int PICTURE = 48;
 
@@ -75,7 +77,9 @@ final class SettlementMarkers implements KnownSettlements.Listener {
     @Override
     public void redraw() {
         reset();
-        if (ClientSettings.mapSettlements()) for (SettlementBook.Place p : KnownSettlements.all()) show(p);
+        if (!ClientSettings.mapSettlements()) return;
+        for (SettlementBook.Place p : KnownSettlements.all()) show(p.id(), () -> marker(p));
+        for (Sights.Seen s : KnownSettlements.sights()) show(s.id(), () -> marker(s));
     }
 
     @Override
@@ -88,7 +92,14 @@ final class SettlementMarkers implements KnownSettlements.Listener {
     public void changed(SettlementBook.Place p) {
         MarkerOverlay old = shown.remove(p.id());
         if (old != null) remove(old);
-        if (p.stands() && ClientSettings.mapSettlements()) show(p);
+        if (p.stands() && ClientSettings.mapSettlements()) show(p.id(), () -> marker(p));
+    }
+
+    @Override
+    public void changed(Sights.Seen s) {
+        MarkerOverlay old = shown.remove(s.id());
+        if (old != null) remove(old);
+        if (ClientSettings.mapSettlements()) show(s.id(), () -> marker(s));
     }
 
     private void remove(MarkerOverlay m) {
@@ -99,11 +110,12 @@ final class SettlementMarkers implements KnownSettlements.Listener {
         }
     }
 
-    private void show(SettlementBook.Place p) {
+    /** (The ids of the {@link Sights} are none of a settlement.) */
+    private void show(long id, java.util.function.Supplier<MarkerOverlay> marker) {
         try {
-            MarkerOverlay m = marker(p);
+            MarkerOverlay m = marker.get();
             api.show(m);
-            shown.put(p.id(), m);
+            shown.put(id, m);
         } catch (Throwable e) {
             warn(e);
         }
@@ -129,5 +141,29 @@ final class SettlementMarkers implements KnownSettlements.Listener {
         m.setTextProperties(new TextProperties().setActiveUIs(Context.UI.Fullscreen).setMinZoom(s.nameZoom)
                 .setOffsetY(-(s.size / 2 + 7)).setColor(0xFFF6E4).setBackgroundOpacity(0.35f));   // (a negative offset is downwards)
         return m;
+    }
+
+    private static MarkerOverlay marker(Sights.Seen s) {
+        boolean light = s.kind() != Sights.Kind.MONASTERY;
+        int size = light ? 20 : s.size() < 1 ? 13 : s.size() < 4 ? 16 : 19, zoom = light ? 2 : 4;
+        MapImage icon = new MapImage(Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/journeymap/" + (light ? "light" : s.ruin() ? "monastery_ruin" : "monastery") + ".png"), PICTURE, PICTURE)
+                .setDisplayWidth(size).setDisplayHeight(size).centerAnchors().setBlur(true);
+        MarkerOverlay m = new MarkerOverlay(MOD_ID, new BlockPos(s.x(), 64, s.z()), icon);
+        m.setDimension(Level.OVERWORLD);
+        m.setOverlayGroupName("settlements");
+        m.setDisplayOrder(90);
+        m.setMinZoom(zoom);
+        String name = KnownSettlements.name(s).getString();
+        m.setLabel(name);
+        m.setTitle(light ? name + "\n" + shows(s.lamp()).getString() + "\n" + Component.translatable(Q + "range", s.lamp().miles()).getString() : name);
+        m.setTextProperties(new TextProperties().setActiveUIs(Context.UI.Fullscreen).setMinZoom(32)
+                .setOffsetY(-(size / 2 + 7)).setColor(light ? 0xFFE6F7 : 0xE6F0FF).setBackgroundOpacity(0.35f));
+        return m;
+    }
+
+    private static Component shows(CoastLights.Lamp l) {
+        if (l.colour() == CoastLights.Colour.FIRE) return Component.translatable(Q + "fire");
+        Component c = Component.translatable(Q + l.colour().name().toLowerCase(java.util.Locale.ROOT));
+        return l.flashes() == 0 ? Component.translatable(Q + "steady", c) : l.flashes() == 1 ? Component.translatable(Q + "flash", c, l.seconds()) : Component.translatable(Q + "flashes", c, l.flashes(), l.seconds());
     }
 }

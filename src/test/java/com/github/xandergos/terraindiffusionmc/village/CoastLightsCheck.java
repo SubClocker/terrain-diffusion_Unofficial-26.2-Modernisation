@@ -188,16 +188,18 @@ public class CoastLightsCheck {
         boolean near = true, off = true;
         for (CoastLights.Site s : sites) {
             if (s == null || s.kind() == CoastLights.Kind.HARBOUR) continue;
-            book.visit(bob, s.x(), s.z() - 420);
-            off &= !book.lightsKnownTo(bob).contains(s.light().id());
-            book.visit(ann, s.x() + 350, s.z());
-            near &= seen.add(s.light().id()) && book.lightsKnownTo(ann).contains(s.light().id()) && s.light().equals(CoastLights.listed(s.light().id())) && CoastLights.decided(s.light());
+            long id = Sights.id(s.light());
+            off &= !book.sight(bob, s.x(), s.z() - 420).contains(id) && !book.sightsKnownTo(bob).contains(id);
+            near &= seen.add(id) && book.sight(ann, s.x() + 350, s.z()).contains(id) && book.sightsKnownTo(ann).contains(id) && s.light().equals(Sights.light(id)) && Sights.monastery(id) == null && CoastLights.decided(s.light());
+            near &= book.sight(ann, s.x() + 350, s.z()).isEmpty();
+            Sights.Seen told = Sights.seen(id, Set.of()), more = Sights.seen(id, Set.of(s.light().port().s().id()));
+            near &= told.x() == s.x() && told.z() == s.z() && told.lamp().equals(s.lamp()) && told.near().isEmpty() && more != null;
         }
-        check("a player discovers a light from 350 blocks, not from 420", near && off && !seen.isEmpty() && book.lightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
+        check("a player discovers a light from 350 blocks, not from 420", near && off && !seen.isEmpty() && book.sightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
         SettlementBook kept = SettlementBook.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, SettlementBook.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, book).getOrThrow()).getOrThrow();
-        check("which is kept with the world", kept.lightsKnownTo(ann).equals(seen) && kept.lightsKnownTo(bob).isEmpty());
+        check("which is kept with the world", kept.sightsKnownTo(ann).equals(seen) && kept.sightsKnownTo(bob).isEmpty());
         long t = System.nanoTime();
-        for (int k = 0; k < 20000; k++) book.visit(bob, first.x() + k % 3000, first.z() + 400);
+        for (int k = 0; k < 20000; k++) book.sight(bob, first.x() + k % 3000, first.z() + 400);
         System.out.printf("a look at a player by the coast: %.1f us%n", (System.nanoTime() - t) / 2e7);
         boolean white = true, small = true, fires = true, far1 = true;
         Set<CoastLights.Colour> ports = new java.util.HashSet<>();

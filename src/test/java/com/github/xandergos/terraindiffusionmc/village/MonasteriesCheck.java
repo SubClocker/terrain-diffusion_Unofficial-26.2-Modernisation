@@ -121,7 +121,8 @@ public class MonasteriesCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
-    private static void run(Path dir) throws Exception {
+    /** The made-up land as the world's: for other checks too. */
+    public static void world() {
         SettlementIndex.setForTools(SCALE, 42, 1);
         // nobody lives in the west: too cold for grain, but not for monks
         SiteClimate.setSource((i, j) -> new float[]{height(i + 0.5, j + 0.5), j < -4 ? -2f : 11f, 700f, j < -4 ? 90f : 800f, 30f});
@@ -132,7 +133,38 @@ public class MonasteriesCheck {
             for (int k = 0; k < e.length; k++) e[k] = ground(8 * (i + k / n) + 4, 8 * (j + k % n) + 4);
             return e;
         });
+    }
 
+    /** Players discover them, and what they and their maps are told. */
+    private static void discovered(List<Monasteries.Monastery> list) {
+        SettlementBook book = new SettlementBook();
+        java.util.UUID ann = new java.util.UUID(1, 2), bob = new java.util.UUID(3, 4);
+        Set<Long> seen = new TreeSet<>();
+        boolean near = true, off = true, told = true, apart = true;
+        for (Monasteries.Monastery m : list) {
+            long id = Sights.id(m);
+            apart &= Sights.monastery(id).equals(m) && Sights.light(id) == null && Sights.monastery(m.id()) == null && Sights.light(m.id()) == null;
+            Monasteries.Site s = Monasteries.peek(m);
+            if (s == null) {
+                off &= Sights.seen(id, Set.of()) == null;
+                continue;
+            }
+            int from = Math.max(128, s.radius() + 32);
+            off &= !book.sight(bob, s.x(), s.z() - from - 10).contains(id);
+            near &= book.sight(ann, s.x() + from - 10, s.z()).contains(id) && seen.add(id) && book.sight(ann, s.x(), s.z()).isEmpty();
+            Sights.Seen t = Sights.seen(id, Set.of());
+            told &= t.x() == s.x() && t.z() == s.z() && t.size() == s.size() && t.ruin() == m.ruin() && t.lamp() == null && t.near().isEmpty();
+        }
+        check("a player discovers one from its fields or from 128 blocks, not from farther off", near && off && book.sightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
+        check("the map is told where it stands, and not of a settlement the player does not know", told);
+        check("its id is that of no settlement and no light", apart);
+        long at = System.nanoTime();
+        for (int k = 0; k < 20000; k++) book.sight(bob, list.get(0).x() + k % 3000, list.get(0).z() + 700);
+        System.out.printf("a look at a player: %.1f us%n", (System.nanoTime() - at) / 2e7);
+    }
+
+    private static void run(Path dir) throws Exception {
+        world();
         SettlementIndex.open(dir, null);
         List<Monasteries.Monastery> list = list(0);
         Set<String> want = all(0);
@@ -236,6 +268,8 @@ public class MonasteriesCheck {
         }
         check(alike + " of " + built.size() + " in the same kind of place and with the same trade as the next one", alike <= built.size() / 5);
         check("every one is found from all sides, " + lost + " not", lost == 0);
+
+        discovered(list);
 
         // asked by many at once
         SettlementIndex.open(null, null);
