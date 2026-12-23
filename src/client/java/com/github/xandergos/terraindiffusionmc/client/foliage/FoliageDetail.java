@@ -81,7 +81,7 @@ public final class FoliageDetail {
     }
 
     /** Whether this is the view of the world that a chunk section is built from (not a falling block, a map or a far-terrain mod). */
-    static boolean building(BlockAndTintGetter level) {
+    public static boolean building(BlockAndTintGetter level) {
         return level instanceof RenderSectionRegion || SODIUM_SLICE != null && SODIUM_SLICE.isInstance(level);
     }
 

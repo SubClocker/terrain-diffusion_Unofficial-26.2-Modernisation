@@ -204,7 +204,10 @@ public enum TDBiome {
     static {
         TDBiome[] values = values();
         BY_ID = new TDBiome[values.length + 1];
-        for (TDBiome b : values) BY_ID[b.id()] = b;
+        for (TDBiome b : values) {
+            BY_ID[b.id()] = b;
+            b.base = valueOf(b.basePath.toUpperCase(java.util.Locale.ROOT));
+        }
     }
 
     public final String path;
@@ -216,6 +219,8 @@ public enum TDBiome {
     /** RGB colour used for this biome on the explorer's biome map. */
     public final int mapColor;
     private final String basePath;
+    /** Looked up once by its name: this is asked for every column of a village. */
+    private TDBiome base;
 
     TDBiome(String path, Group group, boolean ocean, String displayName, int mapColor, String basePath) {
         this.path = path;
@@ -239,7 +244,7 @@ public enum TDBiome {
 
     /** The biome this one is a regional variant of; itself for the original biomes. */
     public TDBiome base() {
-        return valueOf(basePath.toUpperCase(java.util.Locale.ROOT));
+        return base;
     }
 
     /** True for a regional variant of another biome. */

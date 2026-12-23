@@ -28,6 +28,8 @@ final class ValleyShape {
     private static final float RES = RiverRouter.RES;
     /** Furthest (m) from the channel's edge a valley side runs out. */
     static final float REACH_MAX = 420f;
+    /** How far along its course, in shares of its valley's reach, the nearest limit of that reach (a cell's edge) holds. */
+    private static final float LIMIT_SPAN = 0.7f;
     /** Slope of the levees a filled flood plain ends in ({@code RiverCarver}). */
     private static final float LEVEE_SLOPE = 0.08f;
     /** Deepest (m) a river cuts the ground beside it below its own cut: {@code OWN + OWN_W} widths, {@code OWN_MAX} at most. */
@@ -222,6 +224,15 @@ final class ValleyShape {
         for (int k = 0; k < n; k++) {
             most[k] = Math.min(r.detail[k] <= 0f ? bank[k] : Math.max(most[k], bank[k]), room[k]);
             lim[k] = limit(r, k, ci, cj);
+        }
+        // (where the nearest of its banks changes from one end of a bend to the other, inside it, the valley may not reach
+        // further from the one than from the other: it ended there in a wall)
+        float[] own = lim.clone();
+        for (int k = 0; k < n; k++) {
+            if (r.detail[k] <= 0f) continue;
+            float span = LIMIT_SPAN * Math.min(r.halfWidth[k] + most[k], own[k]), least = Math.min(own[k], r.halfWidth[k] + 15f);
+            for (int o = k - 1; o >= 0 && r.along[k] - r.along[o] <= span; o--) lim[k] = Math.min(lim[k], Math.max(least, own[o]));
+            for (int o = k + 1; o < n && r.along[o] - r.along[k] <= span; o++) lim[k] = Math.min(lim[k], Math.max(least, own[o]));
         }
         float[] depth = r.depth, half = r.halfWidth;
         if (sea) {

@@ -1,0 +1,12 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/nuts",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -3630498
+      }
+    ]
+  }
+}

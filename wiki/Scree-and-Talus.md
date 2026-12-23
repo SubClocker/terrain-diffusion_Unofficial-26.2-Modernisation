@@ -7,8 +7,8 @@ steepness. Steep ground with no cliff above keeps its soil, with rock outcrops i
 Related pages: [[Hills and Cliffs]] · [[Geology]] · [[Terrain and Scales]] · [[Ground Decorations]]
 
 Setting: `worldgen.talus` in `config/terrain-diffusion-mc.properties` (default `true`). `false` brings back the older
-rule (gravel on every slope of roughly 35-43 degrees, see [[Terrain and Scales]]). It applies to chunks generated from
-then on. Scale 1 (30 m blocks) always uses the older rule.
+rule (gravel on every slope of roughly 35-43 degrees, see [[Terrain and Scales]]). A world keeps the setting it was
+created with; a change in the config counts for new worlds only. Scale 1 (30 m blocks) always uses the older rule.
 
 ---
 

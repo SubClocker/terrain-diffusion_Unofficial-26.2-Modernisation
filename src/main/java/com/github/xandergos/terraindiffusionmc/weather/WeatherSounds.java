@@ -40,36 +40,36 @@ public final class WeatherSounds {
     public static final SoundEvent[][] THUNDER = thunder();
 
     // Positional ambient sounds (client.ambient.AmbientSoundHandler), made by scripts/generate_ambient_sounds.py; their
-    // hearing ranges are the attenuation_distance of each in sounds.json.
-    public static final SoundEvent AMBIENT_LEAVES_BROADLEAF_LIGHT = event("ambient.leaves.broadleaf_light");
-    public static final SoundEvent AMBIENT_LEAVES_BROADLEAF_STRONG = event("ambient.leaves.broadleaf_strong");
-    public static final SoundEvent AMBIENT_LEAVES_NEEDLES_LIGHT = event("ambient.leaves.needles_light");
-    public static final SoundEvent AMBIENT_LEAVES_NEEDLES_STRONG = event("ambient.leaves.needles_strong");
-    public static final SoundEvent AMBIENT_GRASS = event("ambient.grass");
-    public static final SoundEvent AMBIENT_SAND = event("ambient.sand");
-    public static final SoundEvent AMBIENT_RIVER_BABBLE = event("ambient.river.babble");
-    public static final SoundEvent AMBIENT_RIVER_RUSH = event("ambient.river.rush");
-    public static final SoundEvent AMBIENT_RIVER_RAPIDS = event("ambient.river.rapids");
-    public static final SoundEvent AMBIENT_LAKE = event("ambient.lake");
-    public static final SoundEvent AMBIENT_SURF_WASH = event("ambient.surf.wash");
-    public static final SoundEvent AMBIENT_SURF_SLAP = event("ambient.surf.slap");
-    public static final SoundEvent AMBIENT_SURF_BREAK = event("ambient.surf.break");
-    public static final SoundEvent AMBIENT_SURF_CRASH = event("ambient.surf.crash");
-    public static final SoundEvent AMBIENT_SURF_ROAR = event("ambient.surf.roar");
-    public static final SoundEvent AMBIENT_SURF_RUSH = event("ambient.surf.rush");
-    public static final SoundEvent AMBIENT_SURF_HOLLOW = event("ambient.surf.hollow");
-    public static final SoundEvent AMBIENT_SURF_RIP = event("ambient.surf.rip");
-    public static final SoundEvent AMBIENT_SURF_THUMP = event("ambient.surf.thump");
-    public static final SoundEvent AMBIENT_SURF_SPIT = event("ambient.surf.spit");
-    public static final SoundEvent AMBIENT_SURF_CLAP = event("ambient.surf.clap");
-    public static final SoundEvent AMBIENT_SHORE_HISS = event("ambient.shore.hiss");
-    public static final SoundEvent AMBIENT_SHORE_LAP = event("ambient.shore.lap");
-    public static final SoundEvent AMBIENT_SHORE_DRIP = event("ambient.shore.drip");
-    public static final SoundEvent AMBIENT_SHORE_PEBBLES = event("ambient.shore.pebbles");
-    public static final SoundEvent AMBIENT_SHORE_GURGLE = event("ambient.shore.gurgle");
-    public static final SoundEvent AMBIENT_SHORE_FAR = event("ambient.shore.far");
-    public static final SoundEvent AMBIENT_SURF_DISTANT = event("ambient.surf.distant");
-    public static final SoundEvent AMBIENT_WIND_WHISTLE = event("ambient.wind.whistle");
+    // hearing ranges are the attenuation_distance of each in sounds.json. Not named ambient.*: Sound Physics Remastered leaves such names out.
+    public static final SoundEvent AMBIENT_LEAVES_BROADLEAF_LIGHT = event("nature.leaves.broadleaf_light");
+    public static final SoundEvent AMBIENT_LEAVES_BROADLEAF_STRONG = event("nature.leaves.broadleaf_strong");
+    public static final SoundEvent AMBIENT_LEAVES_NEEDLES_LIGHT = event("nature.leaves.needles_light");
+    public static final SoundEvent AMBIENT_LEAVES_NEEDLES_STRONG = event("nature.leaves.needles_strong");
+    public static final SoundEvent AMBIENT_GRASS = event("nature.grass");
+    public static final SoundEvent AMBIENT_SAND = event("nature.sand");
+    public static final SoundEvent AMBIENT_RIVER_BABBLE = event("nature.river.babble");
+    public static final SoundEvent AMBIENT_RIVER_RUSH = event("nature.river.rush");
+    public static final SoundEvent AMBIENT_RIVER_RAPIDS = event("nature.river.rapids");
+    public static final SoundEvent AMBIENT_LAKE = event("nature.lake");
+    public static final SoundEvent AMBIENT_SURF_WASH = event("nature.surf.wash");
+    public static final SoundEvent AMBIENT_SURF_SLAP = event("nature.surf.slap");
+    public static final SoundEvent AMBIENT_SURF_BREAK = event("nature.surf.break");
+    public static final SoundEvent AMBIENT_SURF_CRASH = event("nature.surf.crash");
+    public static final SoundEvent AMBIENT_SURF_ROAR = event("nature.surf.roar");
+    public static final SoundEvent AMBIENT_SURF_RUSH = event("nature.surf.rush");
+    public static final SoundEvent AMBIENT_SURF_HOLLOW = event("nature.surf.hollow");
+    public static final SoundEvent AMBIENT_SURF_RIP = event("nature.surf.rip");
+    public static final SoundEvent AMBIENT_SURF_THUMP = event("nature.surf.thump");
+    public static final SoundEvent AMBIENT_SURF_SPIT = event("nature.surf.spit");
+    public static final SoundEvent AMBIENT_SURF_CLAP = event("nature.surf.clap");
+    public static final SoundEvent AMBIENT_SHORE_HISS = event("nature.shore.hiss");
+    public static final SoundEvent AMBIENT_SHORE_LAP = event("nature.shore.lap");
+    public static final SoundEvent AMBIENT_SHORE_DRIP = event("nature.shore.drip");
+    public static final SoundEvent AMBIENT_SHORE_PEBBLES = event("nature.shore.pebbles");
+    public static final SoundEvent AMBIENT_SHORE_GURGLE = event("nature.shore.gurgle");
+    public static final SoundEvent AMBIENT_SHORE_FAR = event("nature.shore.far");
+    public static final SoundEvent AMBIENT_SURF_DISTANT = event("nature.surf.distant");
+    public static final SoundEvent AMBIENT_WIND_WHISTLE = event("nature.wind.whistle");
 
     private static final SoundEvent[] ALL = {WIND_BREEZE, WIND_MODERATE, WIND_STRONG, WIND_GALE, WIND_GUST, LEAVES, GRASS, SAND,
             AMBIENT_LEAVES_BROADLEAF_LIGHT, AMBIENT_LEAVES_BROADLEAF_STRONG, AMBIENT_LEAVES_NEEDLES_LIGHT,

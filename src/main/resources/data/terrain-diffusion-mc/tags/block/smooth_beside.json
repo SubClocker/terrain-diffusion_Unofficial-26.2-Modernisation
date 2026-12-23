@@ -1,0 +1,14 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:leaves",
+    "#minecraft:wool_carpets",
+    "minecraft:moss_carpet",
+    "minecraft:pale_moss_carpet",
+    "minecraft:snow",
+    "minecraft:lily_pad",
+    "minecraft:big_dripleaf",
+    "#terrain-diffusion-mc:living_wood",
+    "terrain-diffusion-mc:crown"
+  ]
+}

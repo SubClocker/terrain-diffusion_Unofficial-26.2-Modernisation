@@ -1,0 +1,16 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.github.xandergos.terraindiffusionmc.mixin.dh",
+  "plugin": "com.github.xandergos.terraindiffusionmc.mixin.dh.DhMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "DhBlazeTerrainMixin",
+    "DhGlShaderMixin",
+    "DhGlTerrainMixin",
+    "ShaderManagerDhMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
