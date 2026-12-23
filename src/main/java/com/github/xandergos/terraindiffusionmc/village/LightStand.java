@@ -128,7 +128,6 @@ final class LightStand {
                 } catch (RuntimeException e) {
                     LoneStand.BROKEN.incrementAndGet();
                     CACHE.remove(id, mine);
-                    com.github.xandergos.terraindiffusionmc.world.LeftUndone.toldLess();
                     LoggerFactory.getLogger(LightStand.class).warn("Building the light at {}, {} failed", a.site().x(), a.site().z(), e);
                 } finally {
                     mine.complete(s);

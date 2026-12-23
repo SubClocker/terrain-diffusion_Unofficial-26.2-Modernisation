@@ -171,7 +171,6 @@ final class RoadTile {
                     r = build(tx, tz);
                     if (RoadNetwork.misses() == before && h.still()) RoadBook.note(h, tx, tz, r);   // (a tile that lacks something is not written down)
                 } catch (RuntimeException e) {
-                    com.github.xandergos.terraindiffusionmc.world.LeftUndone.toldLess();
                     org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {
                     if (RoadNetwork.misses() != before || !h.still()) {   // the list or the ground could not be read, or another world was opened
