@@ -271,11 +271,8 @@ public final class SurfaceShape {
         for (int i = 0; i < 4; i++) {
             int a = -(i & 1), b = -(i >> 1);
             int px = axis == 0 ? x : x + a, py = axis == 1 ? y : axis == 0 ? y + a : y + b, pz = axis == 2 ? z : z + b;
-            boolean into = full.at(px + ux * near, py + uy * near, pz + uz * near), edge = into != full.at(px + ux * back, py + uy * back, pz + uz * back);
-            if (!into && axis != 1 && most > SIDE && cave.at(x, y, z) && narrow(full, px + ux * near, py, pz + uz * near, ux * dir, uz * dir)) {
-                most = SIDE;
-            }
-            if (!edge) {
+            boolean into = full.at(px + ux * near, py + uy * near, pz + uz * near);
+            if (into == full.at(px + ux * back, py + uy * back, pz + uz * back)) {
                 continue;
             }
             boolean second = full.at(px + ux * (near + dir), py + uy * (near + dir), pz + uz * (near + dir));
@@ -286,6 +283,14 @@ public final class SurfaceShape {
             } else if (second || axis == 1 && (dir > 0 ? under(full, roof, x, py + 2, z) : over(full, x, y - 3, z))) {
                 // a way two blocks high is no higher than the largest of those who walk in it
                 return 0;
+            }
+        }
+        if (axis != 1 && most > SIDE && cave.at(x, y, z)) {
+            for (int i = 0; i < 4; i++) {
+                int px = axis == 0 ? x + near : x - (i & 1), py = axis == 0 ? y - (i & 1) : y - (i >> 1), pz = axis == 0 ? z - (i >> 1) : z + near;
+                if (!full.at(px, py, pz) && narrow(full, px, py, pz, ux * dir, uz * dir)) {
+                    return dir * SIDE;
+                }
             }
         }
         return dir * most;

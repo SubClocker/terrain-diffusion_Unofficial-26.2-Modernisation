@@ -42,6 +42,8 @@ public final class SurfaceSection {
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
     private int[] data = new int[N * 512];
     private int count;
+    /** Whether something hangs over open blocks around the corner that is worked out now: 1 yes, -1 no, 0 not looked up yet. */
+    private int cave;
     private boolean snowy, deep, drifts, hangs, anyThick, anyMixed, anyWater, leaves;
     private final int[] one = new int[N], soil = new int[4], hard = new int[4];
 
@@ -283,6 +285,7 @@ public final class SurfaceSection {
         if (rocks > 0) {
             blur(row, x, SurfaceShape.ROCK, SurfaceShape.ROCK_SLOPE, ROCK, ROCK_SLOPE, hard);
         }
+        cave = 0;
         SurfaceShape.finish(this::isFull, this::isRoof, this::isCave, x, y, z, soil, hard, rocks, solids, pinned, one);
         if (leaves) {
             SurfaceShape.leafy(this::isFull, x, y, z, soil, one);
@@ -379,14 +382,15 @@ public final class SurfaceSection {
 
     /** As {@link SurfaceShape} asks for something that hangs over open blocks around a corner. */
     private boolean isCave(int x, int y, int z) {
-        if (!hangs) {
-            return false;
+        if (!hangs || cave != 0) {
+            return cave > 0;
         }
         int any = 0;
         for (int r = (y + EDGE - 3) * SIDE + z + EDGE - 2, end = r + 5 * SIDE; r < end; r += SIDE) {
             any |= ~full[r] & full[r + SIDE] | ~full[r + 1] & full[r + SIDE + 1] | ~full[r + 2] & full[r + SIDE + 2] | ~full[r + 3] & full[r + SIDE + 3];
         }
-        return (any >> x + EDGE - 2 & 15) != 0;
+        cave = (any >> x + EDGE - 2 & 15) != 0 ? 1 : -1;
+        return cave > 0;
     }
 
     /** Where the corner's values start in {@link #data()}, or -1 or less for a corner off the surface. */
