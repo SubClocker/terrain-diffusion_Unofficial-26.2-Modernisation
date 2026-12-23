@@ -51,7 +51,7 @@ public final class BuildingCatalogue {
         if (b.type().ownGround()) return;
         int gy = b.groundY(), w = b.width(), d = b.depth();
         BlockState air = Blocks.AIR.defaultBlockState(), dirt = Blocks.DIRT.defaultBlockState();
-        int clear = b.type().height + d / 2 + 4;
+        int clear = b.type().height + d / 2 + 4 + 4 * Math.max(0, b.floors() - 2);
         for (int lz = 0; lz < d; lz++)
             for (int lx = 0; lx < w; lx++) {
                 int x = b.worldX(lx, lz), z = b.worldZ(lx, lz);

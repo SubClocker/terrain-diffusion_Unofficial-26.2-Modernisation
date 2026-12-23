@@ -109,7 +109,7 @@ final class Upkeep {
                 Direction along = side.getClockWise();
                 int gx = x, gz = z;   // the whole window is boarded or none of it
                 while (k.at(gx + along.getStepX(), y, gz + along.getStepZ()).getBlock() instanceof IronBarsBlock) { gx += along.getStepX(); gz += along.getStepZ(); }
-                if (k.h(gx, foot(gx, y, gz, false) + 40, gz) < shut && (k.free(ox, y, oz) || Kit.isShutter(k.at(ox, y, oz)))) k.set(ox, y, oz, Kit.shutter(nailed, side));
+                if (k.h(gx, foot(gx, y, gz, false) + 40, gz) < shut && !gallery(ox, y, oz) && (k.free(ox, y, oz) || Kit.isShutter(k.at(ox, y, oz)))) k.set(ox, y, oz, Kit.shutter(nailed, side));
                 else if (ruin && k.h(gx, foot(gx, y, gz, false) + 20, gz) < 0.45) k.set(x, y, z, Frame.AIR);   // broken
                 continue;
             }
@@ -153,6 +153,12 @@ final class Upkeep {
             if (!g.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK)) k.set(x, -1, z, B(dry ? "coarse_dirt" : "grass_block"));
             k.set(x, 0, z, B(dry ? "dead_bush" : ruin && q < 0.08 ? "bush" : q < 0.16 ? "fern" : "short_grass"));
         }
+    }
+
+    /** Whether people walk past a window: a gallery, a landing or outer steps lie under it. */
+    private boolean gallery(int x, int y, int z) {
+        for (int q = y - 1; q >= Math.max(0, y - 3); q--) if (!k.free(x, q, z) && !Kit.isShutter(k.at(x, q, z))) return true;
+        return false;
     }
 
     /** Lowest row of a run of shutters or panes one above the other. */

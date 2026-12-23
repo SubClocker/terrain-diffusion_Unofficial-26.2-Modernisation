@@ -17,7 +17,7 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 public enum BuildingType {
     // ---- dwellings -------------------------------------------------------------------------------------------------
     /** Small poor cottage of one or two rooms: village edge, hamlets, alone by the road. */
-    COTTAGE(Siting.ANY, 4, sizes(9, 8, 9, 10), sleeps(1, 2), plot(1, 8, true, 'B')),
+    COTTAGE(Siting.ANY, 9, sizes(9, 8, 9, 10, 11, 9, 8, 11, 13, 8, 11, 11), sleeps(1, 2, 2, 2, 2, 2), plot(1, 8, true, 'B')),
     /** The common house of the tradition, detached or joined to a neighbour, with a garden. */
     HOUSE(Siting.ANY, 7, sizes(11, 11, 13, 12, 16, 13, 19, 14), sleeps(2, 3, 3, 4), plot(2, 12, true, 'B')),
     /** Narrow, deep two-storey house between party walls, for closed street fronts. */
@@ -29,13 +29,13 @@ public enum BuildingType {
     /** House behind a street wall with a roofed gate and a yard. The wall line is the front wall. */
     COURTYARD_HOUSE(Siting.NEAR_CENTRE, 7, sizes(15, 17, 19, 20), sleeps(3, 4), plot(1, 6, true, 'B')),
     /** Stone tower with a lower house against it (snowy mountains). */
-    TOWER_HOUSE(Siting.ANY, 15, sizes(13, 13), sleeps(3), plot(1, 6, false, 'B')),
+    TOWER_HOUSE(Siting.ANY, 18, sizes(13, 13, 9, 9, 11, 15, 15, 13, 17, 15), sleeps(3, 2, 3, 3, 3), plot(1, 6, false, 'B')),
     /** Farmhouse of an outlying farmstead or the village edge. */
     FARMHOUSE(Siting.EDGE, 7, sizes(16, 13, 20, 15), sleeps(3, 4), plot(2, 12, false, 'B')),
     /** House and byre in line under one roof, long side away from the street. */
-    CROFT(Siting.EDGE, 5, sizes(9, 15, 10, 18), sleeps(2, 2), plot(1, 10, false, 'R')),
+    CROFT(Siting.EDGE, 7, sizes(9, 15, 10, 18, 9, 13, 12, 17, 8, 15), sleeps(2, 2, 2, 2, 2), plot(1, 10, false, 'R')),
     /** Hut of a shepherd or forester, far from the villages. */
-    HUT(Siting.ROADSIDE, 4, sizes(9, 9), sleeps(1), plot(1, 0, false, (char) 0)),
+    HUT(Siting.ROADSIDE, 9, sizes(9, 9, 7, 7, 8, 10, 11, 9), sleeps(1, 1, 1, 1), plot(1, 0, false, (char) 0)),
 
     // ---- the closed streets of a town --------------------------------------------------------------------------------
     /**
