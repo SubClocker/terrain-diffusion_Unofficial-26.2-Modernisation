@@ -25,9 +25,10 @@ public final class Sights {
      * @param size 0..5 of a monastery ({@link Monasteries.Site#size}), 0..3 of a castle ({@link Castles.Castle#size})
      * @param ruin whether it was given up long ago
      * @param lamp how a light shows; null: it is none
-     * @param near the settlement it belongs to, or empty when the player does not know that one
+     * @param name what the signposts call it ({@link #name(long)}), or empty
+     * @param near the settlement it belongs to, or empty when the player does not know that one or it has the same name
      */
-    public record Seen(long id, Kind kind, int x, int z, int size, boolean ruin, CoastLights.Lamp lamp, String near) {
+    public record Seen(long id, Kind kind, int x, int z, int size, boolean ruin, CoastLights.Lamp lamp, String name, String near) {
     }
 
     private Sights() {
@@ -76,6 +77,19 @@ public final class Sights {
         return c.holder() == Castles.Holder.TOWN ? c.town() : null;
     }
 
+    /**
+     * The name of a monastery or castle as signposts and boards have it ({@link SettlementNames}), or null: lights and the castles
+     * of nobody and of pillagers have none, a castle only once its place is known, and nothing before the world is ready. Never waits.
+     */
+    public static String name(long id) {
+        if (SiteClimate.at(0, 0, SettlementIndex.coarseBlocks()) == null) return null;   // (names ask for the climate)
+        Monasteries.Monastery m = monastery(id);
+        if (m != null) return SettlementNames.of(MonasteryRoads.end(m));   // (there are signposts to a ruin, too)
+        Castles.Castle c = castle(id);
+        Castles.Site s = c == null || town(c) == null ? null : Castles.peek(c);
+        return s == null ? null : SettlementNames.of(CastleRoads.end(c.town().s(), s));
+    }
+
     /** The ids of all listed in the block rectangle [x0, x1) x [z0, z1). May wait for the terrain models, like {@link SettlementIndex#in}. */
     public static List<Long> in(int x0, int z0, int x1, int z1) {
         List<Long> l = new ArrayList<>();
@@ -99,13 +113,18 @@ public final class Sights {
     static Seen seen(long id, Set<Long> places) {
         CoastLights.Light l = light(id);
         CoastLights.Site s = l == null ? null : CoastLights.peek(l);
-        if (s != null) return new Seen(id, s.kind() == CoastLights.Kind.ROCK ? Kind.ROCK_LIGHT : s.kind() == CoastLights.Kind.BEACON ? Kind.BEACON : Kind.LIGHTHOUSE, s.x(), s.z(), 0, false, s.lamp(), name(l.port(), places));
+        if (s != null) return new Seen(id, s.kind() == CoastLights.Kind.ROCK ? Kind.ROCK_LIGHT : s.kind() == CoastLights.Kind.BEACON ? Kind.BEACON : Kind.LIGHTHOUSE, s.x(), s.z(), 0, false, s.lamp(), "", name(l.port(), places));
         Castles.Castle c = castle(id);
         Castles.Site b = c == null ? null : Castles.peek(c);
-        if (b != null) return new Seen(id, c.holder() == Castles.Holder.PILLAGERS ? Kind.PILLAGER_CASTLE : Kind.CASTLE, b.x(), b.z(), b.size(), c.holder() == Castles.Holder.NOBODY, null, name(town(c), places));
+        if (b != null) return new Seen(id, c.holder() == Castles.Holder.PILLAGERS ? Kind.PILLAGER_CASTLE : Kind.CASTLE, b.x(), b.z(), b.size(), c.holder() == Castles.Holder.NOBODY, null, called(id), name(town(c), places));
         Monasteries.Monastery m = monastery(id);
         Monasteries.Site t = m == null ? null : Monasteries.peek(m);
-        return t == null ? null : new Seen(id, Kind.MONASTERY, t.x(), t.z(), t.size(), m.ruin(), null, name(m.near(), places));
+        return t == null ? null : new Seen(id, Kind.MONASTERY, t.x(), t.z(), t.size(), m.ruin(), null, called(id), name(m.near(), places));
+    }
+
+    private static String called(long id) {
+        String n = name(id);
+        return n == null ? "" : n;
     }
 
     private static String name(SettlementIndex.Placed p, Set<Long> places) {
