@@ -1,0 +1,396 @@
+package com.github.xandergos.terraindiffusionmc.client.far;
+
+import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
+import com.github.xandergos.terraindiffusionmc.far.FarTile;
+import com.github.xandergos.terraindiffusionmc.far.FarWorld;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * The rings of far land around the player, filled in the background: first the mean heights of the coarse cells for all of
+ * them, then the real ground from the middle outwards. Tiles are made one at a time, behind everything else the terrain
+ * models have to do; a thread of its own keeps the rings around the player meanwhile, however long a tile takes.
+ * <p>
+ * <b>What can be seen does not jump.</b> When better ground arrives for a place in view, it moves there by no more than
+ * {@link #STEP} a second as seen from the eye; out of view it is there at once.
+ */
+final class FarLand {
+    /** Rings, from cells of one point of the terrain model (30 m) to 64 of them (1.9 km). */
+    static final int RINGS = 7;
+    /** Up to this ring the ground is real; beyond it is the coarse cells' mean. */
+    private static final int REAL = 3;
+    private static final int ALL = (1 << RINGS) - 1;
+    /** How far the player may be from a ring's middle (cells) before it moves on; it moves by two patches of its own. */
+    private static final int LOOSE = 40, SNAP = 2 * FarRing.PATCH;
+    /** The most a place in view moves in a second (radians): about one point of a 1080-line picture at 70 degrees. */
+    private static final double STEP = 0.0011;
+    private static final long PAUSE_MILLIS = 1000, AGAIN_MILLIS = 200;
+
+    /** The player as the drawing last saw it. */
+    record Eye(double x, double y, double z, double lookX, double lookZ, double halfView) {
+        /** Whether a place may be in the picture (a wide guess: only the direction along the ground counts). */
+        boolean sees(double px, double pz, double around) {
+            double dx = px - x, dz = pz - z, d = Math.hypot(dx, dz);
+            if (d <= 2 * around) return true;
+            return dx * lookX + dz * lookZ >= d * Math.cos(Math.min(Math.PI, halfView + Math.asin(around / d)));
+        }
+    }
+
+    /** Where the tiles come from ({@link FarGround}). */
+    interface Source {
+        FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception;
+
+        /** Which world they are of now. */
+        String world();
+    }
+
+    static final Source GROUND = new Source() {
+        @Override
+        public FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
+            return FarGround.tile(level, ti, tj, wish);
+        }
+
+        @Override
+        public String world() {
+            return FarGround.world();
+        }
+    };
+
+    private final FarWorld world;
+    private final Source source;
+    private final String key;
+    private final double pixel;
+    private final Map<Long, FarTile> tiles = new ConcurrentHashMap<>();
+    /** Tiles that could not be made: not asked for again. */
+    private final Set<Long> none = new HashSet<>();
+    private final int[] ringI = new int[RINGS], ringJ = new int[RINGS];
+    /** Where the ground of each ring is to be, and where it is on the way there (before the rings are joined). */
+    private final float[][] target = new float[RINGS][], shown = new float[RINGS][];
+    private final int[][] colour = new int[RINGS][];
+    /** Rings to be filled anew, a bit each. */
+    private final AtomicInteger stale = new AtomicInteger();
+    /** Where the rings lie, for the thread that fetches: rows, columns. */
+    private volatile int[][] placed;
+    private boolean moving;
+
+    private final LocalTerrainProvider.Wish wish = LocalTerrainProvider.Wish.background();
+    private volatile boolean stopped;
+    volatile Eye eye;
+    private volatile FarRing[] rings = {};
+    /** Tiles made so far, those still missing, and how often the making gave way. */
+    volatile int made, missing, gaveWay;
+
+    FarLand(FarWorld world, Source source) {
+        this.world = world;
+        this.source = source;
+        this.key = source.world();
+        this.pixel = world.blocksPerPixel();
+    }
+
+    void start(Eye first) {
+        eye = first;
+        thread("terrain-diffusion-far", this::fetching);
+        thread("terrain-diffusion-far-rings", this::shaping);
+    }
+
+    private static void thread(String name, Runnable what) {
+        Thread t = new Thread(what, name);
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    void stop() {
+        stopped = true;
+        wish.drop();
+    }
+
+    void eye(Eye e) {
+        eye = e;
+    }
+
+    /** What is to be drawn, outermost ring last; another array each time something changed. */
+    FarRing[] rings() {
+        return rings;
+    }
+
+    private void fetching() {
+        while (!stopped) {
+            try {
+                if (!fetch()) pause(PAUSE_MILLIS);
+            } catch (LocalTerrainProvider.Unwanted e) {
+                gaveWay++;
+                pause(AGAIN_MILLIS);
+            } catch (Throwable e) {
+                if (!stopped) FarView.LOG.error("No more distant land is fetched", e);
+                return;
+            }
+        }
+    }
+
+    private void shaping() {
+        long last = System.nanoTime();
+        while (!stopped) {
+            try {
+                long now = System.nanoTime();
+                step((now - last) / 1e9);
+                last = now;
+                pause(PAUSE_MILLIS);
+            } catch (Throwable e) {
+                if (!stopped) FarView.LOG.error("The distant land stays as it is", e);
+                return;
+            }
+        }
+    }
+
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // --- the tiles -------------------------------------------------------------------------------------------------------
+
+    private static long id(int level, int ti, int tj) {
+        return (long) level << 56 ^ (ti & 0xfffffffL) << 28 ^ tj & 0xfffffffL;
+    }
+
+    /** Makes the tile that is needed most; whether there was one. */
+    boolean fetch() {
+        Eye e = eye;
+        int[][] at = placed;
+        if (at == null) return false;
+        int left = 0, bl = 0, bi = 0, bj = 0;
+        double best = Double.MAX_VALUE;
+        Set<Long> needed = new HashSet<>();
+        int[] levels = {FarGround.COARSE, 0, 1, 3, 2};
+        for (int rank = 0; rank < levels.length; rank++) {
+            int level = levels[rank], side = FarGround.side(level);
+            int first = level == FarGround.COARSE ? RINGS - 1 : level;
+            double w = pixel * (1 << level) * side;   // (blocks along a tile's side)
+            double x0 = at[1][first] * cell(first), z0 = at[0][first] * cell(first), reach = cell(first) * FarRing.CELLS;
+            double edge = 2 * pixel * (1 << level);
+            for (int ti = (int) Math.floor((z0 - edge) / w); ti <= Math.floor((z0 + reach + edge) / w); ti++) {
+                for (int tj = (int) Math.floor((x0 - edge) / w); tj <= Math.floor((x0 + reach + edge) / w); tj++) {
+                    long id = id(level, ti, tj);
+                    needed.add(id);
+                    if (tiles.containsKey(id) || none.contains(id)) continue;
+                    left++;
+                    double d = rank * 1e9 + Math.hypot(Math.max(0, Math.abs((tj + 0.5) * w - e.x) - w / 2), Math.max(0, Math.abs((ti + 0.5) * w - e.z) - w / 2));
+                    if (d < best) {
+                        best = d;
+                        bl = level;
+                        bi = ti;
+                        bj = tj;
+                    }
+                }
+            }
+        }
+        missing = left;
+        tiles.keySet().retainAll(needed);
+        if (left == 0) return false;
+        long id = id(bl, bi, bj);
+        if (!FarGround.exists(bl, bi, bj)) {
+            none.add(id);
+            return true;
+        }
+        try {
+            FarTile t = source.tile(bl, bi, bj, wish);
+            if (!key.equals(source.world())) throw new LocalTerrainProvider.Unwanted();
+            tiles.put(id, t);
+            made++;
+            // (coarse cells may show through in every ring, finished ground only in its own and those further in)
+            stale.accumulateAndGet(bl == FarGround.COARSE ? ALL : (2 << bl) - 1, (x, y) -> x | y);
+        } catch (LocalTerrainProvider.Unwanted u) {
+            throw u;
+        } catch (Exception x) {
+            if (stopped) throw new LocalTerrainProvider.Unwanted();
+            none.add(id);
+            FarView.LOG.warn("No distant land at level {}, tile {} {}: {}", bl, bj, bi, x.toString());
+        }
+        return true;
+    }
+
+    // --- the rings ------------------------------------------------------------------------------------------------------
+
+    private double cell(int ring) {
+        return pixel * (1 << ring);
+    }
+
+    /** Has the rings follow the player; whether one moved. */
+    private boolean place(Eye e, boolean all) {
+        boolean any = false;
+        for (int r = RINGS - 1; r >= 0; r--) {
+            int ci = (int) Math.floor(e.z / cell(r)), cj = (int) Math.floor(e.x / cell(r)), half = FarRing.CELLS / 2;
+            if (!all && Math.abs(ci - ringI[r] - half) <= LOOSE && Math.abs(cj - ringJ[r] - half) <= LOOSE) continue;
+            int i = Math.round((ci - half) / (float) SNAP) * SNAP, j = Math.round((cj - half) / (float) SNAP) * SNAP;
+            if (!all && i == ringI[r] && j == ringJ[r]) continue;
+            float[] before = shown[r];
+            int di = i - ringI[r], dj = j - ringJ[r], n = FarRing.CORNERS;
+            ringI[r] = i;
+            ringJ[r] = j;
+            if (before != null) {
+                // what it showed goes with it; new ground at its edge starts from what the next ring showed there
+                float[] s = new float[n * n];
+                Arrays.fill(s, Float.NaN);
+                for (int a = Math.max(0, -di); a < Math.min(n, n - di); a++) {
+                    int from = Math.max(0, -dj), to = Math.min(n, n - dj);
+                    if (to > from) System.arraycopy(before, (a + di) * n + from + dj, s, a * n + from, to - from);
+                }
+                shown[r] = s;
+            }
+            stale.accumulateAndGet(1 << r, (x, y) -> x | y);
+            any = true;
+        }
+        if (any) placed = new int[][]{ringI.clone(), ringJ.clone()};
+        return any;
+    }
+
+    /** One step of the picture: rings placed, new ground taken in, what is on its way moved on. */
+    void step(double seconds) {
+        Eye e = eye;
+        boolean change = place(e, placed == null) | moving | rings.length == 0;
+        // (before the tiles are read: one that comes in while they are is seen in the next step)
+        int anew = stale.getAndSet(0);
+        if (!change && anew == 0) return;
+        moving = false;
+        FarRing[] now = new FarRing[RINGS], before = rings;
+        int n = FarRing.CORNERS;
+        for (int r = RINGS - 1; r >= 0; r--) {
+            FarRing outer = r + 1 < RINGS ? now[r + 1] : null, ring = new FarRing(ringI[r], ringJ[r], cell(r));
+            boolean same = before.length > 0 && (anew >> r & 1) == 0 && (outer == null || outer == before[r + 1]);
+            if ((anew >> r & 1) != 0 || target[r] == null) {
+                target[r] = new float[n * n];
+                colour[r] = new int[n * n];
+                fill(r, target[r], colour[r]);
+            }
+            boolean first = shown[r] == null;
+            if (first) shown[r] = target[r].clone();
+            float[] s = shown[r], t = target[r];
+            for (int k = 0; k < n * n && outer != null; k++) if (Float.isNaN(s[k])) s[k] = outer.heightAt(ring.i0 + k / n, ring.j0 + k % n);
+            for (int k = 0; k < n * n && outer == null; k++) if (Float.isNaN(s[k])) s[k] = t[k];
+            if (!first) same &= !approach(ring, s, t, e, seconds);
+            if (same) {
+                now[r] = before[r];
+                continue;
+            }
+            ring.join(s, colour[r], outer);
+            now[r] = ring;
+        }
+        rings = now;
+    }
+
+    /** Moves the ground shown towards where it is to be; whether anything moved. */
+    private boolean approach(FarRing ring, float[] s, float[] t, Eye e, double seconds) {
+        int n = FarRing.CORNERS, w = FarRing.PATCH;
+        double around = ring.cell * w * 0.75;
+        boolean any = false;
+        for (int a = 0; a < FarRing.PATCHES; a++) {
+            for (int b = 0; b < FarRing.PATCHES; b++) {
+                double px = ring.x0() + (b + 0.5) * w * ring.cell, pz = ring.z0() + (a + 0.5) * w * ring.cell;
+                double d = Math.max(ring.cell, Math.hypot(px - e.x, pz - e.z) - around);
+                float most = e.sees(px, pz, around) ? (float) (d * STEP * Math.min(seconds, 2)) : Float.MAX_VALUE;
+                // (each corner belongs to one patch; the last row and column to the last patches)
+                for (int r = a * w; r < (a + 1) * w + (a == FarRing.PATCHES - 1 ? 1 : 0); r++) {
+                    for (int c = b * w; c < (b + 1) * w + (b == FarRing.PATCHES - 1 ? 1 : 0); c++) {
+                        int k = r * n + c;
+                        float to = t[k] - s[k];
+                        if (to == 0) continue;
+                        any = true;
+                        if (Math.abs(to) <= most) {
+                            s[k] = t[k];
+                        } else {
+                            s[k] += Math.copySign(most, to);
+                            moving = true;
+                        }
+                    }
+                }
+            }
+        }
+        return any;
+    }
+
+    /** The ground of a ring from the best tiles there are, corner by corner. */
+    private void fill(int ring, float[] height, int[] colour) {
+        int n = FarRing.CORNERS;
+        int[] levels = ring < REAL ? new int[]{ring, 3, FarGround.COARSE} : ring == REAL ? new int[]{3, FarGround.COARSE} : new int[]{FarGround.COARSE};
+        // (finer or coarser finished ground does as well while its own is not there)
+        if (ring == 1) levels = new int[]{1, 2, 3, FarGround.COARSE};
+        if (ring == 0) levels = new int[]{0, 1, 2, 3, FarGround.COARSE};
+        Sampler[] from = new Sampler[levels.length];
+        for (int l = 0; l < levels.length; l++) from[l] = new Sampler(levels[l]);
+        for (int r = 0, k = 0; r < n; r++) {
+            double pi = (double) (ringI[ring] + r) * (1 << ring);
+            for (int c = 0; c < n; c++, k++) {
+                double pj = (double) (ringJ[ring] + c) * (1 << ring);
+                for (Sampler s : from) if (s.at(pi, pj, this, height, colour, k)) break;
+            }
+        }
+    }
+
+    /** Reads one level of tiles between its points (Catmull-Rom, as the game does for its own ground). */
+    private static final class Sampler {
+        final int level, side;
+        final double step;
+        private long id = Long.MIN_VALUE;
+        private FarTile tile;
+
+        Sampler(int level) {
+            this.level = level;
+            this.side = FarGround.side(level);
+            this.step = 1 << level;
+        }
+
+        private FarTile tile(FarLand land, int i, int j) {
+            long want = id(level, Math.floorDiv(i, side), Math.floorDiv(j, side));
+            if (want != id) {
+                id = want;
+                tile = land.tiles.get(want);
+            }
+            return tile;
+        }
+
+        /** The ground at a place counted in the model's points; false where a tile is missing. */
+        boolean at(double pi, double pj, FarLand land, float[] height, int[] colour, int k) {
+            double u = pi / step - 0.5, v = pj / step - 0.5;
+            int i = (int) Math.floor(u), j = (int) Math.floor(v);
+            double fu = u - i, fv = v - j, h = 0;
+            int c = -1, river = 0;
+            double near = -1;
+            for (int a = -1; a < 3; a++) {
+                double wa = weight(a, fu);
+                for (int b = -1; b < 3; b++) {
+                    FarTile t = tile(land, i + a, j + b);
+                    if (t == null) return false;
+                    double w = wa * weight(b, fv);
+                    int p = Math.floorMod(i + a, side) * side + Math.floorMod(j + b, side);
+                    h += w * t.metres()[p];
+                    if (w > near + 1e-9 && t.colour()[p] >= 0) {
+                        near = w;
+                        c = t.colour()[p];
+                    }
+                    if (w > 0.2 && t.water() != null && t.water()[p] != 0) river++;
+                }
+            }
+            height[k] = (float) land.world.blocksOverSea(h);
+            colour[k] = FarRing.SOFT << 24 | (h <= 0 ? BED : river > 1 ? FRESH : c < 0 ? BED : c);
+            return true;
+        }
+
+        private static double weight(int a, double f) {
+            double x = Math.abs(a - f);
+            return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0;
+        }
+    }
+
+    /** The sea's bed, and lakes and rivers seen from afar (until they get a surface of their own as the sea has). */
+    private static final int BED = 0xB9AC82, FRESH = 0x2C4F63;
+}

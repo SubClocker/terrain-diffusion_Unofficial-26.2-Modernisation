@@ -1,0 +1,108 @@
+package com.github.xandergos.terraindiffusionmc.explorer;
+
+import com.github.xandergos.terraindiffusionmc.far.FarTile;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
+/**
+ * Land for the distant view, from what the explorer's map is made of and stores: whichever of the two asks first makes it
+ * for both. Every call may take long and gives way to all other ground ({@link LocalTerrainProvider.Wish#background}):
+ * {@link LocalTerrainProvider.Unwanted} then, and it can be asked for again.
+ */
+public final class FarGround {
+    /** Points along a side of a tile of finished or smooth ground. */
+    public static final int SIDE = ExplorerTiles.T;
+    /** The levels there are: finished ground of 1, 2 and 4 points of the model, smooth ground of 8, the coarse cells of 256. */
+    public static final int FINISHED = ExplorerTiles.MAX_LEVEL, SMOOTH = 3, COARSE = 8;
+    /** Smooth ground is asked for in pieces of so many points a side, so that others get their turn in between. */
+    private static final int PIECE = 64;
+
+    private FarGround() {
+    }
+
+    public static int side(int level) {
+        return level == COARSE ? ExplorerTiles.C : SIDE;
+    }
+
+    /** Whether there is ground at all so far out. */
+    public static boolean exists(int level, int ti, int tj) {
+        return level == COARSE ? ExplorerTiles.validClimateIndex(ti, tj)
+                : Math.max(Math.abs((long) ti), Math.abs((long) tj)) * SIDE <= (1L << 24) >> level;
+    }
+
+    /** Which world the tiles are of. */
+    public static String world() {
+        return ExplorerTiles.worldKey();
+    }
+
+    /** The tile of a level whose first point is ({@code tj}, {@code ti}) times its side (x, z). */
+    public static FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
+        return level == COARSE ? coarse(ti, tj, wish) : level == SMOOTH ? smooth(ti, tj, wish) : finished(level, ti, tj, wish);
+    }
+
+    private static FarTile finished(int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
+        int n = SIDE, s = ExplorerTiles.S, pad = ExplorerTiles.PAD;
+        ByteBuffer base = ByteBuffer.wrap(ExplorerTiles.quietly("b", level, ti, tj, wish)).order(ByteOrder.LITTLE_ENDIAN);
+        byte[] biome = ExplorerTiles.quietly("m", level, ti, tj, wish);
+        float[] metres = new float[n * n];
+        byte[] water = new byte[n * n];
+        int[] colour = new int[n * n];
+        for (int r = 0, p = 0; r < n; r++) {
+            for (int c = 0; c < n; c++, p++) metres[p] = base.getFloat(4 * ((r + pad) * s + c + pad));
+        }
+        base.get(4 * s * s + 2 * n * n, water);
+        for (int p = 0; p < n * n; p++) colour[p] = metres[p] <= 0 && water[p] == 0 ? -1 : ExplorerPaint.satBiome(biome[p] & 0xff, 0);
+        return new FarTile(1 << level, n, metres, water, colour);
+    }
+
+    /** The ground the decoder adds its detail to: right within a few tens of metres, made by one model instead of two. */
+    private static FarTile smooth(int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
+        int n = SIDE, cells = n * (1 << SMOOTH) / 256;
+        float[] metres = new float[n * n];
+        for (int i = 0; i < n; i += PIECE) {
+            for (int j = 0; j < n; j += PIECE) {
+                int li = ti * n + i, lj = tj * n + j;
+                float[] piece = LocalTerrainProvider.forWish(wish, () -> LocalTerrainProvider.getLowfreq(li, lj, li + PIECE, lj + PIECE));
+                for (int r = 0; r < PIECE; r++) System.arraycopy(piece, r * PIECE, metres, (i + r) * n + j, PIECE);
+            }
+        }
+        // the colour of the coarse cells around, those at sea left out
+        int[] at = new int[(cells + 2) * (cells + 2)];
+        int ci = ti * cells - 1, cj = tj * cells - 1;
+        for (int r = 0; r < cells + 2; r++) {
+            for (int c = 0; c < cells + 2; c++) {
+                FarTile t = coarse(Math.floorDiv(ci + r, ExplorerTiles.C), Math.floorDiv(cj + c, ExplorerTiles.C), wish);
+                at[r * (cells + 2) + c] = t.colour()[Math.floorMod(ci + r, ExplorerTiles.C) * ExplorerTiles.C + Math.floorMod(cj + c, ExplorerTiles.C)];
+            }
+        }
+        int[] colour = new int[n * n];
+        for (int r = 0, p = 0; r < n; r++) {
+            for (int c = 0; c < n; c++, p++) {
+                double u = (r + 0.5) * cells / n + 0.5, v = (c + 0.5) * cells / n + 0.5;
+                int a = (int) u, b = (int) v, k = a * (cells + 2) + b;
+                int mix = ExplorerVegetation.blend(at[k], at[k + 1], at[k + cells + 2], at[k + cells + 3], u - a, v - b);
+                colour[p] = metres[p] <= 0 ? -1 : mix < 0 ? GREY : mix;
+            }
+        }
+        return new FarTile(1 << SMOOTH, n, metres, null, colour);
+    }
+
+    /** (land where the coarse cells have none) */
+    private static final int GREY = 0x8A8F76;
+
+    /** Mean heights of the coarse cells. */
+    private static FarTile coarse(int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
+        int n = ExplorerTiles.C;
+        ByteBuffer b = ByteBuffer.wrap(ExplorerTiles.quietly("c", 0, ti, tj, wish)).order(ByteOrder.LITTLE_ENDIAN);
+        float[] metres = new float[n * n];
+        int[] colour = new int[n * n];
+        int sat = java.util.Arrays.asList(ExplorerTiles.CLIMATE_CHANNELS).indexOf("sat") * n * n;
+        for (int p = 0; p < n * n; p++) {
+            metres[p] = b.getFloat(4 * p);
+            colour[p] = (int) b.getFloat(4 * (sat + p));
+        }
+        return new FarTile(1 << COARSE, n, metres, null, colour);
+    }
+}

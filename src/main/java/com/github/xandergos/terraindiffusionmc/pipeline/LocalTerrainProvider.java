@@ -126,7 +126,7 @@ public final class LocalTerrainProvider {
      * Single thread for pipeline.get() so MemoryTileStore is not accessed concurrently. Its queue is
      * ordered by {@link Job#priority}, then by arrival: what a person is waiting to see (the explorer,
      * the spawn search) and a change of world go first, then the game's tiles and the weather's
-     * climate requests in the order they came. Every job is a function of the world alone, so the
+     * climate requests in the order they came; the distant view ({@link Wish#background}) comes last. Every job is a function of the world alone, so the
      * order changes how long each waits and nothing else.
      */
     private static final java.util.concurrent.ThreadPoolExecutor INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
@@ -136,7 +136,7 @@ public final class LocalTerrainProvider {
         return t;
     });
     /** {@link Job} priorities: lower runs first. */
-    private static final int INTERACTIVE = 0, TILE = 1;
+    private static final int INTERACTIVE = 0, TILE = 1, BACKGROUND = 2;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
 
     /** A task of the inference thread with its place in the queue. */
@@ -184,8 +184,30 @@ public final class LocalTerrainProvider {
      * made by then are kept.
      */
     public static final class Wish {
+        private final boolean background;
         private volatile boolean gone;
         private Job<?> job;
+
+        public Wish() {
+            this(false);
+        }
+
+        private Wish(boolean background) {
+            this.background = background;
+        }
+
+        /**
+         * A wish nobody waits for with a game standing still: it is served last, and gives way in the middle, before the
+         * next window of a model, as soon as anything else is asked for. Whoever asked gets {@link Unwanted} then too, and
+         * asks again later ({@link #dropped} tells the two apart).
+         */
+        public static Wish background() {
+            return new Wish(true);
+        }
+
+        public boolean dropped() {
+            return gone;
+        }
 
         public synchronized void drop() {
             gone = true;
@@ -204,8 +226,13 @@ public final class LocalTerrainProvider {
     static {
         com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
             Wish w = RUNNING.get();
-            if (w != null && w.gone) throw new Unwanted();
+            if (w != null && (w.gone || w.background && othersWait())) throw new Unwanted();
         };
+    }
+
+    /** Whether anything but the distant view stands in the inference thread's queue. */
+    private static boolean othersWait() {
+        return INFERENCE_EXECUTOR.getQueue().peek() instanceof Job<?> j && j.priority < BACKGROUND;
     }
 
     /** Does {@code task}; the terrain this thread asks for in it can be let go with {@link Wish#drop}. */
@@ -676,7 +703,7 @@ public final class LocalTerrainProvider {
     /** Runs a task on the inference thread ahead of the game's tiles and waits for it. */
     private static <T> T submitToInferenceThread(Callable<T> task) throws Exception {
         Wish wish = WISH.get();
-        Job<T> job = new Job<>(task, INTERACTIVE, wish);
+        Job<T> job = new Job<>(task, wish != null && wish.background ? BACKGROUND : INTERACTIVE, wish);
         if (wish == null) {
             INFERENCE_EXECUTOR.execute(job);
             return job.get();

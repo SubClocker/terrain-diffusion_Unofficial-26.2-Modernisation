@@ -177,6 +177,27 @@ final class ExplorerTiles {
         }
     }
 
+    /**
+     * A base ("b"), biome ("m") or climate ("c", level 0) tile for the distant view: what is made already, else made now under a wish of the
+     * caller's, and kept on disk like any other. It never goes into the memory cache, which is the map's.
+     */
+    static byte[] quietly(String kind, int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
+        String world = worldKey(), tile = kind.equals("c") ? "c:" + ti + ":" + tj : kind + ":" + level + ":" + ti + ":" + tj;
+        synchronized (CACHE) {
+            byte[] hit = CACHE.get(world + "|" + tile);
+            if (hit != null) return hit;
+        }
+        byte[] data = ExplorerTileStore.get(world, tile);
+        if (data != null) return data;
+        data = LocalTerrainProvider.forWish(wish, () -> switch (kind) {
+            case "b" -> computeBase(level, ti, tj);
+            case "m" -> computeBiomes(level, ti, tj);
+            default -> computeClimate(ti, tj);
+        });
+        if (world.equals(worldKey())) ExplorerTileStore.put(world, tile, data);
+        return data;
+    }
+
     /** Whether a base ("b"), biome ("m") or climate ("c") tile is made already (in memory or on disk). */
     static boolean isCached(String kind, int level, int ti, int tj) {
         String world = worldKey(), tile = kind.equals("c") ? "c:" + ti + ":" + tj : kind + ":" + level + ":" + ti + ":" + tj;

@@ -577,10 +577,10 @@ public final class ShaderPackInstaller {
                         "#elif defined TD_FAR_VIEW " + tag + "#include \"/include/td/td_photon_far.glsl\"\n#else\n#define combined_near near\n"),
                 new Edit(c1, dh + "uniform sampler2D colortex1; // distant water gbuffer\n", either + "uniform sampler2D colortex1; // distant water gbuffer\n"),
                 new Edit(c1, dh + "            uint material_mask", either + "            uint material_mask")));
-        for (String s : new String[]{"vsh", "fsh"}) {
-            String own = "#include \"/program/dh_terrain." + s + "\"\n";
-            edits.add(new Edit("shaders/world0/dh_terrain." + s, own, "#ifdef TD_FAR_VIEW " + tag + "#include \"/include/td/td_photon_far_"
-                    + (s.equals("vsh") ? "vertex" : "fragment") + ".glsl\"\n#else\n" + own + "#endif\n"));
+        for (String what : new String[]{"dh_terrain.vsh", "dh_terrain.fsh", "dh_water.vsh", "dh_water.fsh"}) {
+            String own = "#include \"/program/" + what + "\"\n";
+            edits.add(new Edit("shaders/world0/" + what, own, "#ifdef TD_FAR_VIEW " + tag + (what.contains("water") ? "#define TD_FAR_SEA\n" : "") + "#include \"/include/td/td_photon_far_"
+                    + (what.endsWith("vsh") ? "vertex" : "fragment") + ".glsl\"\n#else\n" + own + "#endif\n"));
         }
         return edits;
     }

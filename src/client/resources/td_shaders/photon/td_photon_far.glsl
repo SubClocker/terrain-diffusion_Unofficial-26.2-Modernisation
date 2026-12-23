@@ -8,7 +8,8 @@
 
 uniform sampler2D colortex15;
 
-uniform sampler2D uFarDepthTex;
+uniform sampler2D uFarDepthTex;     // the ground, and from the pack's translucent stage on the sea over it
+uniform sampler2D uFarSolidTex;     // the ground alone
 uniform mat4 uFarProjection;
 uniform mat4 uFarProjectionInv;
 uniform mat4 uFarProjectionPrev;
@@ -34,8 +35,8 @@ mat4 combined_projection_matrix_inverse = td_far_inverse(gbufferProjectionInvers
 
 #define combined_depth_tex colortex15
 #define lod_depth_tex uFarDepthTex
-#define lod_depth_tex_solid uFarDepthTex
-#define lod_depth_tex_shading lod_depth_tex
+#define lod_depth_tex_solid uFarSolidTex
+#define lod_depth_tex_shading uFarDepthTex
 #define lod_depth_tex_scale taau_render_scale
 #define lod_projection_matrix uFarProjection
 #define lod_projection_matrix_inverse uFarProjectionInv
