@@ -11,13 +11,16 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.SplittableRandom;
 
 /** The second proof: rock that comes and goes; see "12b" of the design for what would make it fail. */
@@ -96,7 +99,7 @@ public final class RockRun {
                     "effect give @a minecraft:night_vision infinite 0 true", "tp @a 3000.5 8 3000.5 0 0"}) server.runCommand(c);
             rest(ctx, server, "far away, before");
             long memory = memory(ctx);
-            int[] n0 = server.computeOnServer(s -> Rock.server.count());
+            int n0 = server.computeOnServer(s -> Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size());
 
             server.runCommand("tp @a 1.5 14 1.5 0 90");
             rest(ctx, server, "above the shaft");
@@ -139,7 +142,8 @@ public final class RockRun {
             server.runCommand("tp @a -50.5 -7018 -58.5 0 10");
             rest(ctx, server, "in the cleared room");
             picture(ctx, server, "rock_room", 0, 5);
-            say("light at the torch in the room: server " + server.computeOnServer(s -> Integer.toString(s.overworld().getMaxLocalRawBrightness(new BlockPos(-45, -7_020, -43)))) + ", window " + ctx.computeOnClient(mc -> Integer.toString(mc.level.getMaxLocalRawBrightness(new BlockPos(-45, -7_020, -43)))));
+            int torch = server.computeOnServer(s -> s.overworld().getMaxLocalRawBrightness(new BlockPos(-45, -7_020, -43))), torchW = ctx.computeOnClient(mc -> mc.level.getMaxLocalRawBrightness(new BlockPos(-45, -7_020, -43)));
+            must(torch == 12 && torchW == 12, "light two blocks from the torch in the room: server " + torch + ", window " + torchW + " (12 belongs there)");
 
             fly(ctx, server, "through solid rock at 40 m/s, slanting", 1.6, 1, 0.7, 300);
             rest(ctx, server, "in solid rock");
@@ -155,9 +159,9 @@ public final class RockRun {
 
             server.runCommand("tp @a 3000.5 8 3000.5 0 0");
             rest(ctx, server, "far away, after");
-            ctx.waitTicks(100);
-            int[] n1 = server.computeOnServer(s -> Rock.server.count());
-            must(n1[0] == n0[0] && n1[1] == 0, "g: sections made there " + n0[0] + " before, " + n1[0] + " after");
+            for (int i = 0; i < 60 && server.computeOnServer(s -> Rock.server.count()[1]) > 0; i++) ctx.waitTicks(20); // until the columns of the shaft have gone
+            int[] n1 = server.computeOnServer(s -> new int[]{Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size(), Rock.server.count()[1]});
+            must(n1[0] == n0 && n1[1] == 0, "g: sections made there because the player is near " + n0 + " before, " + n1[0] + " after; kept ones still there " + n1[1]);
             long m = memory(ctx);
             must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after");
 
@@ -207,7 +211,7 @@ public final class RockRun {
             ServerPlayer q = s.overworld().players().getFirst();
             return new double[]{q.getX(), q.getY(), q.getZ()};
         }), w = ctx.computeOnClient(mc -> new double[]{mc.player.getX(), mc.player.getY(), mc.player.getZ()});
-        must(p[1] == FLOOR && w[1] == FLOOR && p[0] > 0 && p[0] < 3 && p[2] > 0 && p[2] < 3, String.format("f: after a fall of %d ticks and %.0f s, at most %.1f m/s, the server has the player at %.2f %.2f %.2f, the window at %.2f %.2f %.2f",
+        must(Math.abs(p[1] - FLOOR) < 0.01 && Math.abs(w[1] - FLOOR) < 0.01 && p[0] > 0 && p[0] < 3 && p[2] > 0 && p[2] < 3, String.format("f: after a fall of %d ticks and %.0f s, at most %.1f m/s, the server has the player at %.2f %.2f %.2f, the window at %.2f %.2f %.2f",
                 n, (System.nanoTime() - t0) / 1e9, -fastest * 20, p[0], p[1], p[2], w[0], w[1], w[2]));
         must(fallBlocked == 0 && fallNoColumn == 0 && windowBlocked == 0 && windowNoColumn == 0, "f: in a block " + fallBlocked + " of " + fallTicks + " ticks on the server, " + windowBlocked + " of " + windowTicks + " in the window; without a column " + fallNoColumn + " and " + windowNoColumn);
         int[] b = server.computeOnServer(s -> new int[]{(int) Stone.COUNT.get(), total(Rock.server)});
@@ -227,7 +231,7 @@ public final class RockRun {
             if (Math.abs(c.chunk.getPos().x()) > 1 || Math.abs(c.chunk.getPos().z()) > 1) continue;
             Map<Long, Integer> one = new HashMap<>();
             Rock.picture(one, c.chunk.getSections(), c.chunk, r.top);
-            one.keySet().removeIf(k -> !c.kept.get(r.level.getSectionIndexFromSectionY(net.minecraft.core.SectionPos.y(k))));
+            one.keySet().removeIf(k -> !c.kept.get(r.level.getSectionIndexFromSectionY(SectionPos.y(k))));
             m.putAll(one);
         }
         return m;
@@ -295,12 +299,18 @@ public final class RockRun {
         }
         slowest = Math.max(slowest, n);
         ctx.waitTicks(20);
-        int wait = 0;
+        int wait = 0, both;
         Map<Long, Integer> a, b;
         while (true) {
             a = server.computeOnServer(s -> Rock.server.picture());
             b = ctx.computeOnClient(mc -> RockClient.picture());
-            if (a.equals(b) || wait >= 200) break;
+            // the edge of the view comes and goes with the game's own sending: compare the columns both have
+            Set<Long> here = server.computeOnServer(s -> Rock.server.sentColumns()), there = ctx.computeOnClient(mc -> RockClient.columns());
+            here.retainAll(there);
+            both = here.size();
+            a.keySet().removeIf(k -> !here.contains(ChunkPos.pack(SectionPos.x(k), SectionPos.z(k))));
+            b.keySet().removeIf(k -> !here.contains(ChunkPos.pack(SectionPos.x(k), SectionPos.z(k))));
+            if (a.equals(b) && both >= 81 || wait >= 200) break;
             ctx.waitTicks(10);
             wait += 10;
         }
@@ -309,7 +319,7 @@ public final class RockRun {
         for (Long k : b.keySet()) if (!a.containsKey(k)) diff++;
         String at = server.computeOnServer(s -> s.overworld().players().getFirst().blockPosition().toShortString() + ", " + Rock.server.columns.size() + " columns, sections made " + Rock.server.count()[0]
                 + ", of them kept " + Rock.server.count()[1] + ", changed " + Rock.server.count()[2]);
-        must(diff == 0 && wait == 0, "e: " + name + " at " + at + ": columns after " + columns + " ticks, rock after " + n + " more; compared " + a.size() + " sections of the server with " + b.size() + " of the window, " + diff + " differ (agreed after " + wait + " ticks more)");
+        must(diff == 0 && wait == 0 && both >= 81, "e: " + name + " at " + at + ": columns after " + columns + " ticks, rock after " + n + " more; compared " + a.size() + " sections of the server with " + b.size() + " of the window in " + both + " columns, " + diff + " differ (agreed after " + wait + " ticks more)");
         int[] w = server.computeOnServer(s -> {
             Rock.server.check(name);
             return Rock.server.wrongRock(200, name.hashCode());

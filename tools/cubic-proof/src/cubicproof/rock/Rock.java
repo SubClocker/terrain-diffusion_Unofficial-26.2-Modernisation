@@ -346,6 +346,17 @@ public final class Rock {
         return m;
     }
 
+    /** The columns the window should have by now. */
+    java.util.Set<Long> sentColumns() {
+        java.util.Set<Long> l = new java.util.HashSet<>();
+        ServerPlayer q = level.players().getFirst();
+        for (Column c : columns.values()) {
+            ChunkPos p = c.chunk.getPos();
+            if (q.getChunkTrackingView().contains(p.x(), p.z()) && !q.connection.chunkSender.isPending(p.pack())) l.add(p.pack());
+        }
+        return l;
+    }
+
     static void picture(Map<Long, Integer> m, LevelChunkSection[] s, LevelChunk c, int top) {
         BlockState plain = Blocks.DEEPSLATE.defaultBlockState();
         int[] ids = new int[4096];

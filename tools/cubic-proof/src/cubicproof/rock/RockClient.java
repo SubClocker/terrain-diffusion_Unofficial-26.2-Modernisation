@@ -59,6 +59,12 @@ final class RockClient {
         return m;
     }
 
+    static Set<Long> columns() {
+        Set<Long> l = new HashSet<>();
+        for (LevelChunk c : COLUMNS) l.add(c.getPos().pack());
+        return l;
+    }
+
     private RockClient() {
     }
 }
