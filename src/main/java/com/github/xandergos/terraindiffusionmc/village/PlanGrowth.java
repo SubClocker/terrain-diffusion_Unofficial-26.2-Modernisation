@@ -1935,6 +1935,7 @@ abstract class PlanGrowth extends PlanReach {
                 int x = q.wx(lx, lz), z = q.wz(lx, lz);
                 if (!open(q, x, z) || Math.abs(t.ground(x, z) - q.gy) > 6) return false;
             }
+        if (!dry(q)) return false;
         for (int e = 0; e < 2; e++) {
             int touch = 0, tight = 0;
             for (int lz = 0; lz < q.d; lz++) {
@@ -2489,8 +2490,17 @@ abstract class PlanGrowth extends PlanReach {
         return level(q, 3) && withPath(q);
     }
 
-    /** Whether a plot's ground is free, dry and within {@code most} of its floor. */
+    /** Whether a plot's ground is free, dry and within {@code most} of its floor, and no water at its edge stands higher than that. */
     boolean level(Plot q, int most) {
+        return even(q, most) && dry(q);
+    }
+
+    /** Whether no water in a plot or beside it stands higher than its floor: a brook that falls along a house would run in. */
+    private boolean dry(Plot q) {
+        return water(q) <= q.gy;
+    }
+
+    private boolean even(Plot q, int most) {
         for (int lz = 0; lz < q.d; lz++)
             for (int lx = 0; lx < q.w; lx++) if (!l.free(q.wx(lx, lz), q.wz(lx, lz)) || Math.abs(t.ground(q.wx(lx, lz), q.wz(lx, lz)) - q.gy) > most) return false;
         return true;
@@ -2539,7 +2549,7 @@ abstract class PlanGrowth extends PlanReach {
                     q.minZ = !al ? bz - q.w / 2 : w.getStepZ() > 0 ? bz - q.d + 1 : bz;
                     int back = 0;
                     for (int lx = 0; lx < q.w; lx++) if (t.wet(q.wx(lx, q.d), q.wz(lx, q.d))) back++;
-                    if (back < q.w / 2 || !level(q, 3)) continue;
+                    if (back < q.w / 2 || !even(q, 3)) continue;
                     // a brook may fall along the back of it: where it stands higher than the floor it would run in
                     int high = water(q);
                     if (high > q.gy + (b == BuildingType.WATERMILL ? 0 : 1)) continue;
