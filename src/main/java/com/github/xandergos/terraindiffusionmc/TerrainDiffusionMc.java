@@ -104,6 +104,7 @@ public class TerrainDiffusionMc implements ModInitializer {
                 GenerationStep.Decoration.LOCAL_MODIFICATIONS,
                 ResourceKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(MOD_ID, "erratics")));
         TDBiomeMembership.register();
+        com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain.init();
 
         ModelAssetManager.ensureAssetsReady();
         PipelineModels.load();
@@ -112,11 +113,9 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.village.SettlementBook.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.worldOpens();   // before anything reads an option
-            LocalTerrainProvider.clearCache();
             java.nio.file.Path kept = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).normalize().resolve("terrain-diffusion");
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.open(kept.resolve("settlements"), server.getRunningThread());
             com.github.xandergos.terraindiffusionmc.village.TownMap.open(kept.resolve("settlement_maps"));
-            com.github.xandergos.terraindiffusionmc.village.SettlementVeto.clear();
             ExplorerServer.setGameServer(server);
             WorldScaleManager.prepareForServer(server);
         });
@@ -154,6 +153,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.indoor.IndoorClimate.register();
         com.github.xandergos.terraindiffusionmc.body.BodyService.register();
         com.github.xandergos.terraindiffusionmc.weather.WindHazards.init();
+        com.github.xandergos.terraindiffusionmc.weather.snow.SnowBlocks.init();
         WeatherSounds.register();
 
         ServerLevelEvents.LOAD.register((server, world) -> {
@@ -182,6 +182,7 @@ public class TerrainDiffusionMc implements ModInitializer {
             com.github.xandergos.terraindiffusionmc.village.SettlementBook.close();
             com.github.xandergos.terraindiffusionmc.village.TownMap.open(null);
             WorldScaleManager.resetAfterServer();
+            LocalTerrainProvider.closeWorld();
             WeatherService.stop();
             WeatherService.setServer(null);
             WeatherGridService.clear();
@@ -233,7 +234,13 @@ public class TerrainDiffusionMc implements ModInitializer {
                 Math.hypot(l.wind().u(), l.wind().v()), compassFrom(l.wind().u(), l.wind().v()), l.wind().gustiness(),
                 l.wind().enclosed() ? " (enclosed)" : l.wind().roofed() ? " (under cover)" : "",
                 Math.hypot(s.windU(), s.windV()), compassFrom(s.windU(), s.windV()));
-        src.sendSuccess(() -> Component.literal(msg), false);
+        var snow = new com.github.xandergos.terraindiffusionmc.weather.snow.SnowSource.Snow();
+        boolean lies = com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack.source().at(src.getPosition().x * mpb,
+                src.getPosition().z * mpb, (src.getPosition().y - com.github.xandergos.terraindiffusionmc.world.HeightConverter
+                        .seaLevel()) * mpb, snow) && snow.sweMm >= 0.5f;
+        String lie = lies ? String.format("; snow on open ground %.0f cm deep (%.0f mm of water), %.1f mm/h melting",
+                snow.depthM * 100, snow.sweMm, snow.meltMmH) : "";
+        src.sendSuccess(() -> Component.literal(msg + lie), false);
         return 1;
     }
 

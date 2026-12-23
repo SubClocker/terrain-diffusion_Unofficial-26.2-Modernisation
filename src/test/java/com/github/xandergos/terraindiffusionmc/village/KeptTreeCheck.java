@@ -32,6 +32,7 @@ public class KeptTreeCheck {
     public static void main(String[] args) {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        GrowthCheck.tags();
         List<String> none = new ArrayList<>();
         for (Things.Tree k : Things.Tree.values()) {
             if (k == Things.Tree.NONE) continue;

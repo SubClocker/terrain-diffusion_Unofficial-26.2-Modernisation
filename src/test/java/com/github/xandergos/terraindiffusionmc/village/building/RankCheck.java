@@ -32,12 +32,18 @@ public final class RankCheck {
         System.exit(run(a) ? 0 : 1);
     }
 
+    /** Drawings begun, and those that came to their end. */
+    private static int begun, ended;
+
     private record Drawn(Kit k, BitSet out, List<int[]> doors) {
         static Drawn of(BuildingSite s) {
+            begun++;
             BuildingCanvas c = new BuildingCanvas(s, BuildingCatalogue.NOTHING);
             c.traced = true;
             BuildingCatalogue.design(s.type()).build(s, c);
-            return new Drawn(c.kit, Upkeep.outside(c.kit), c.doors);
+            Drawn all = new Drawn(c.kit, Upkeep.outside(c.kit), c.doors);
+            ended++;
+            return all;
         }
     }
 
@@ -52,13 +58,15 @@ public final class RankCheck {
             for (int v = 0; v < t.variants(); v++) for (Tradition tr : Tradition.values()) for (int i = 0; i < seeds; i++) {
                 if (!trad.isEmpty() && !tr.name().equals(trad)) continue;
                 BuildingSite s = BuildingCheck.site(new BuildingCheck.World(), t, v, tr, i);
-                Drawn base = Drawn.of(s.with(1, 2));
+                Drawn base;
+                try { base = Drawn.of(s.with(1, 2)); } catch (RuntimeException e) { faults++; first.putIfAbsent(t + " broken", s + " " + e); continue; }
                 double[] c = change.computeIfAbsent(t, q -> new double[5]);
                 c[4]++;
                 for (int w = 0; w < 3; w++) for (int r = 0; r < 4; r++) {
                     if (w == 1 && r == 2) continue;
                     n++;
-                    Drawn b = Drawn.of(s.with(w, r));
+                    Drawn b;
+                    try { b = Drawn.of(s.with(w, r)); } catch (RuntimeException e) { faults++; first.putIfAbsent(t + " broken", s + " " + e); continue; }
                     List<String> bad = new ArrayList<>();
                     int changed = compare(base, b, r == 0, bad);
                     if (r == 2) c[w == 0 ? 0 : 1] += changed;
@@ -72,7 +80,7 @@ public final class RankCheck {
                 }
             }
         }
-        System.out.println(n + " pairs of drawings compared, " + (faults == 0 ? "ok: walls, floors, doors, stairs and beds stay" : faults + " FAULTS " + count));
+        System.out.println(n + " pairs of drawings compared, " + (faults == 0 ? "ok: walls, floors, doors, stairs and beds stay" : faults + " FAULTS " + count) + "; broken off: " + (begun - ended) + " of " + begun);
         int shown = 0;
         for (String q : first.values()) if (shown++ < 24) System.out.println("  " + q);
         System.out.println("blocks changed from common and kept to: poor, rich, ruined, neglected");

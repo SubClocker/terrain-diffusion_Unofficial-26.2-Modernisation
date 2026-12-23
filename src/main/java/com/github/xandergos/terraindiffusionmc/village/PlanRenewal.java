@@ -23,7 +23,7 @@ abstract class PlanRenewal extends PlanGrowth {
     /** What one gives for a spot: most by the square and on the main street, more the bigger the place. */
     private double place(Plot q, int k) {
         double here = here(q, k);
-        return (3.3 * (1 - here) + (q.rank == 0 ? 0.5 : 0) + (q.way != null && q.way.rank < 0 ? 0.4 : 0)) * Math.max(0.65, Math.min(1.15, 0.55 + k / 70.0)) * (closed ? 1 : 0.85);
+        return (3.3 * (1 - here) + (q.rank == 0 ? 0.5 : 0) + (q.way != null && q.way.rank < 0 ? 0.4 : 0)) * Math.max(0.65, Math.min(1.15, 0.55 + k / 70.0)) * (closed || heart(k) > 0 ? 1 : 0.85);
     }
 
     /** What stands there is worth, 99 what stays for good. */
@@ -83,8 +83,9 @@ abstract class PlanRenewal extends PlanGrowth {
             b = n.type;
             v = n.variant;
         }
-        if (b == null) b = closed ? BuildingType.ROW_HOUSE : BuildingType.HOUSE;
-        if (!at(w, f, b, v) && !(v > 0 && at(w, f, b, 0)) && !(closed && b != BuildingType.ROW_HOUSE && at(w, f, BuildingType.ROW_HOUSE, 0))) {
+        boolean row = inRows(here, k);
+        if (b == null) b = row ? narrow() : BuildingType.HOUSE;
+        if (!at(w, f, b, v) && !(v > 0 && at(w, f, b, 0)) && !(row && b != narrow() && at(w, f, narrow(), 0))) {
             z.back();
             return false;
         }
@@ -92,7 +93,7 @@ abstract class PlanRenewal extends PlanGrowth {
         Front n = plots.get(plots.size() - 1).front;
         double room = f.a1 - n.a1;
         for (Front o : w.fronts) if (o != n && o.side == f.side && o.a0 >= n.a1 - 0.6 && o.a0 < f.a1 + 16) room = Math.max(room, o.a0 - n.a1);
-        boolean two = room >= 6 && closed && plot(new Cursor(w, f.side, 1, w.r.nearestArc(n.a1), n), BuildingType.ROW_HOUSE, 0, 0, 0);
+        boolean two = room >= 6 && row && plot(new Cursor(w, f.side, 1, w.r.nearestArc(n.a1), n), narrow(), 0, 0, 0);
         if (yard) due.add(new Due(k + 1, q.type));
         note(yard ? "moved out" : two ? "front divided" : "built anew", List.of(q), had);
         return true;
@@ -101,13 +102,15 @@ abstract class PlanRenewal extends PlanGrowth {
     /** A new house where a front was: against the neighbour before it if that is near, else where the old one began. */
     private boolean at(Way w, Front f, BuildingType b, int v) {
         Front before = null;
+        int mid = w.r.nearestArc((f.a0 + f.a1) / 2);
+        boolean row = inRows(here(w.r.x[mid], w.r.z[mid], count()), count());
         for (Front o : w.fronts) if (o.side == f.side && o.a1 <= f.a0 + 0.6 && (before == null || o.a1 > before.a1)) before = o;
         if (before != null && f.a0 - before.a1 < 7) {
-            boolean join = b.joinable && before.plot.type.joinable && closed;
+            boolean join = b.joinable && before.plot.type.joinable && row;
             if (plot(new Cursor(w, f.side, 1, w.r.nearestArc(before.a1), before), b, v, join ? 0 : 3, 0)) return true;
             if (join && plot(new Cursor(w, f.side, 1, w.r.nearestArc(before.a1), before), b, v, 3, 0)) return true;
         }
-        for (int e = 0; e < 5; e++) if (plot(new Cursor(w, f.side, 1, w.r.nearestArc(f.a0 + e), null), b, v, 0, closed ? 0 : 1)) return true;
+        for (int e = 0; e < 5; e++) if (plot(new Cursor(w, f.side, 1, w.r.nearestArc(f.a0 + e), null), b, v, 0, row ? 0 : 1)) return true;
         return false;
     }
 
@@ -125,7 +128,7 @@ abstract class PlanRenewal extends PlanGrowth {
                 double h = w.r.heading(j);
                 int side = Math.cos(h) * (q.midZ() - w.r.z[j]) - Math.sin(h) * (q.midX() - w.r.x[j]) > 0 ? 1 : -1, id = plots.indexOf(q), had = plots.size();
                 Razed z = yard(q, id);
-                BuildingType b = closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE;
+                BuildingType b = inRows(here(q, k), k) ? narrow() : BuildingType.COTTAGE;
                 for (int e : new int[]{-4, 0, -8, 4})
                     if (plot(new Cursor(w, side, 1, w.r.nearestArc(Math.max(1, w.r.s[j] + e)), null), b, 0, 0, 0)) {
                         note("back of a plot built over", List.of(), had);

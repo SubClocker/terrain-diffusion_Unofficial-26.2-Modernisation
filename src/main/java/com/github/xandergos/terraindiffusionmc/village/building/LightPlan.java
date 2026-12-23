@@ -42,7 +42,7 @@ public final class LightPlan {
         double q = k(a, 1), q2 = k(a, 2);
         switch (a.kind) {
             case ROCK -> all.add(on(BuildingType.ROCK_LIGHT, q < 0.5 ? 0 : 1, a.x, a.z, a.landing ? toward(a.landX - a.x, a.landZ - a.z) : land(ground, a.x, a.z), deck, up, wealth, a, p, ground));
-            case BEACON -> all.add(on(BuildingType.BEACON, wealth > 1 || q < 0.4 ? 2 : q < 0.7 ? 1 : 0, a.x, a.z, land(ground, a.x, a.z), ground.applyAsInt(a.x, a.z), up, wealth, a, p, ground));
+            case BEACON -> all.add(on(BuildingType.BEACON, wealth > 1 || q < 0.3 ? 2 : q > (p.wooded() ? 0.7 : 0.88) ? 1 : 0, a.x, a.z, land(ground, a.x, a.z), ground.applyAsInt(a.x, a.z), up, wealth, a, p, ground));
             case HARBOUR -> {
                 Direction in = land(ground, a.x, a.z), out = in.getOpposite();
                 int x = a.x, z = a.z;

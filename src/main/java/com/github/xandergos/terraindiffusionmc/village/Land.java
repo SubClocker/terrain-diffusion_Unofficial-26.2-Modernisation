@@ -125,6 +125,17 @@ final class Land {
         return false;
     }
 
+    /** Whether a field, a meadow, an orchard or a lane, but not a pasture or a wood, lies within {@code pad} blocks of (x, z). */
+    boolean tilled(int x, int z, int pad) {
+        for (int b = Math.floorDiv(z - pad, S) - z0; b <= Math.floorDiv(z + pad, S) - z0; b++)
+            for (int a = Math.floorDiv(x - pad, S) - x0; a <= Math.floorDiv(x + pad, S) - x0; a++) {
+                if (a < 0 || b < 0 || a >= w || b >= h) continue;
+                byte u = use[b * w + a];
+                if (u == LANE || u > 0 && Use.values()[u - 1] != Use.PASTURE && Use.values()[u - 1] != Use.WOOD) return true;
+            }
+        return false;
+    }
+
     private Kind kindOf(SettlementPlan p) {
         double u = SettlementIndex.unit(SettlementIndex.mix(p.settlement.seed(), 8, 1));
         return switch (p.palette.tradition()) {
@@ -219,6 +230,7 @@ final class Land {
         for (int k = 0; k < share.length; k++) share[k] /= Math.max(1, worked);
         wanted = need(p, now);
         p.radius = (int) far;
+        herds(p, now);
         net.settle();
         for (FieldNet.Road r : roads)
             for (Border.Side o : borders) {
@@ -232,6 +244,91 @@ final class Land {
                     break;
                 }
             }
+    }
+
+    /** An animal at pasture. */
+    record Beast(int x, int z, String type) {
+    }
+
+    /** What grazes. */
+    final List<Beast> beasts = new ArrayList<>();
+
+    /**
+     * The herds: a place keeps as many animals as its households can milk and shear, at most {@link #BEASTS}. Half of the
+     * enclosed pastures rest while a few animals each are on the others; where the grazing lies open, on the steppe and the
+     * savanna, there are one to five larger herds, the nearest to a farm or fold if there is one.
+     */
+    private void herds(SettlementPlan p, int now) {
+        List<FieldNet.Field> closed = new ArrayList<>(), open = new ArrayList<>();
+        for (FieldNet.Field f : net.fields) if (f.of == Use.PASTURE && !f.far) {
+            if (f.open) open.add(f);
+            else if ((f.id >>> 11 & 1) == 0) closed.add(f);
+        }
+        java.util.Comparator<FieldNet.Field> near = java.util.Comparator.<FieldNet.Field>comparingDouble(f -> f.out).thenComparingInt(f -> f.index);
+        closed.sort(near);
+        open.sort(near);
+        int left = Math.min(BEASTS, 8 + now), herds = 1 + now / 25;
+        for (int k = 0, met = 0; k < open.size() && met < herds; k++) {
+            FieldNet.Field f = open.get(k);
+            int n = Math.min(left, 5 + (int) (7 * SettlementIndex.unit(SettlementIndex.mix(f.id, 12, 1))));
+            if (n < 1) break;
+            int got = herd(p, f, n, 9);
+            if (got > 0) met++;
+            left -= got;
+        }
+        for (FieldNet.Field f : closed) {
+            int n = f.n < 60 ? 1 + (int) (f.id >>> 13 & 1) : 2 + (int) (4 * SettlementIndex.unit(SettlementIndex.mix(f.id, 12, 2)));
+            left -= herd(p, f, Math.max(1, Math.min(n, left)), 6);   // none stays empty
+        }
+    }
+
+    private static final int BEASTS = 80;
+
+    /** Puts a herd of n on a pasture, no further from its middle than {@code wide} blocks or so; returns how many found room. */
+    private int herd(SettlementPlan p, FieldNet.Field f, int n, double wide) {
+        // the middle: well inside, on the commons by a farm if one is near
+        List<Integer> in = new ArrayList<>(), rim = new ArrayList<>();
+        for (int i = 0; i < use.length; i++) {
+            if (!grazed(i, f)) continue;
+            int a = i % w, b = i / w;
+            boolean all = a > 0 && b > 0 && a < w - 1 && b < h - 1;
+            for (int d = 0; d < 9 && all; d++) all = grazed(i + d % 3 - 1 + (d / 3 - 1) * w, f);
+            (all ? in : rim).add(i);
+        }
+        List<Integer> of = in.isEmpty() ? rim : in;
+        if (of.isEmpty()) return 0;
+        double best = 1e9, mx = 0, mz = 0;
+        for (int k = 0; k < 9; k++) {
+            int i = of.get((int) Math.floorMod(SettlementIndex.mix(f.id, 13, k), (long) of.size()));
+            double x = (x0 + i % w) * S + 2, z = (z0 + i / w) * S + 2, d = f.open ? Math.hypot(x - p.centreX, z - p.centreZ) : k;
+            for (Homestead.Spot s : steads) if (f.open) d = Math.min(d, Math.max(24, Math.hypot(x - s.x(), z - s.z())) - 200);
+            if (d >= best) continue;
+            best = d;
+            mx = x;
+            mz = z;
+        }
+        double kind = SettlementIndex.unit(SettlementIndex.mix(f.id, 14, 1));
+        String type = switch (p.palette.tradition()) {
+            case STEPPE -> f.open && kind < 0.3 ? "horse" : kind < 0.85 ? "sheep" : "cow";
+            case SAVANNA -> kind < 0.7 ? "cow" : "sheep";
+            case HIGHLAND, NORTH_COAST, COAST -> kind < 0.8 ? "sheep" : "cow";
+            case INLAND, WET_HILLS, BOREAL -> kind < 0.45 ? "cow" : kind < 0.55 ? "horse" : "sheep";
+            case TROPICS -> "cow";
+            case DESERT -> "sheep";
+        };
+        int got = 0;
+        for (int k = 0; k < 12 * n && got < n; k++) {
+            double way = 2 * Math.PI * SettlementIndex.unit(SettlementIndex.mix(f.id, 15, k)), d = (wide + k / 6.0) * Math.sqrt(SettlementIndex.unit(SettlementIndex.mix(f.id, 16, k)));
+            int x = (int) Math.floor(mx + d * Math.cos(way)), z = (int) Math.floor(mz + d * Math.sin(way)), a = Math.floorDiv(x, S) - x0, b = Math.floorDiv(z, S) - z0;
+            if (a < 0 || b < 0 || a >= w || b >= h || !grazed(b * w + a, f)) continue;
+            beasts.add(new Beast(x, z, type));
+            got++;
+        }
+        return got;
+    }
+
+    private boolean grazed(int i, FieldNet.Field f) {
+        return net.at[i] == f.index + 1 && use[i] == 1 + Use.PASTURE.ordinal();
     }
 
     /** Farms by themselves out in the fields, and what became of them on the finished ground. */

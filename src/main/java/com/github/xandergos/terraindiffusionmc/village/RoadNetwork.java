@@ -1,6 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -74,6 +76,11 @@ public final class RoadNetwork {
         /** Set where it is known that no village stands at that end: the road runs to a crossroads there. */
         boolean bareA, bareB;
 
+        /** Whether villages stand at both of its ends, as far as is known. */
+        public boolean joins() {
+            return !bareA && !bareB;
+        }
+
         Link(long key, SettlementIndex.Settlement a, SettlementIndex.Settlement b, int bShift, int cls, int width,
              double traffic, double[] xs, double[] zs, float tAnn, float hi) {
             this(key, a, b, bShift, cls, width, traffic, xs, zs, null, tAnn, hi);
@@ -133,8 +140,8 @@ public final class RoadNetwork {
     public record Nb(SettlementIndex.Settlement s, int shift, boolean trunk) {
     }
 
-    private static final ConcurrentHashMap<Long, List<Nb>> NBS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Answer> LINKS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, List<Nb>> NBS = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Answer> LINKS = WorldCaches.kept(new ConcurrentHashMap<>());
     /** What is known of the road between two neighbours: nothing yet, or the road (null: there is none, the sea lies between). */
     public record Answer(boolean known, Link link) {
     }
@@ -166,14 +173,14 @@ public final class RoadNetwork {
     }
 
     /** The bare lines, before anybody has asked how much they are used. */
-    private static final ConcurrentHashMap<Long, Optional<Line>> LINES = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Optional<Line>> LINES = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private record Line(long key, SettlementIndex.Settlement a, SettlementIndex.Settlement b, int bShift, double[] xs, double[] zs, double length, float tAnn, float hi,
                         double minX, double minZ, double maxX, double maxZ) {
     }
 
     /** Links with one end or both led to where the places stand; the key holds which. */
-    private static final ConcurrentHashMap<Long, Link> STANDING = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Link> STANDING = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private RoadNetwork() {
     }
@@ -201,12 +208,13 @@ public final class RoadNetwork {
         if (s.livelihood() == Livelihood.FISHING) return List.of();
         List<Nb> c = NBS.get(s.id());
         if (c != null) return c;
+        Home h = Home.now();
+        if (s.world() != h.world()) return List.of();
         int before = misses();
         c = computeNeighbours(s);
         if (misses() != before) return c;   // not all of them are known to this thread
         if (NBS.size() > 20_000) NBS.clear();
-        NBS.put(s.id(), c);
-        return c;
+        return h.put(NBS, s.id(), c);
     }
 
     private static List<Nb> computeNeighbours(SettlementIndex.Settlement s) {
@@ -254,6 +262,8 @@ public final class RoadNetwork {
         long key = key(s, nb.s());
         Answer c = LINKS.get(key);
         if (c != null) return c;
+        Home h = Home.now();
+        if (s.world() != h.world() || nb.s().world() != h.world()) return NOT_YET;   // (nor ever: their world is closed)
         int before = misses();
         Line q = line(s, nb);
         Link l = null;
@@ -271,8 +281,7 @@ public final class RoadNetwork {
         if (misses() != before) return NOT_YET;
         c = new Answer(true, l);
         if (LINKS.size() > 20_000) LINKS.clear();
-        LINKS.put(key, c);
-        return c;
+        return h.put(LINKS, key, c);
     }
 
     private static long key(SettlementIndex.Settlement s, SettlementIndex.Settlement q) {
@@ -284,13 +293,14 @@ public final class RoadNetwork {
         long key = key(s, nb.s());
         Optional<Line> c = LINES.get(key);
         if (c != null) return c.orElse(null);
+        Home h = Home.now();
         int before = misses();
         boolean low = s.id() < nb.s().id();
         Line l = low ? makeLine(key, s, nb.s(), nb.shift()) : makeLine(key, nb.s(), s, -nb.shift());
         if (misses() != before) return null;
         if (LINES.size() > 20_000) LINES.clear();
-        LINES.put(key, Optional.ofNullable(l));
-        return l;
+        if (s.world() != h.world() || nb.s().world() != h.world()) return l;
+        return h.put(LINES, key, Optional.ofNullable(l)).orElse(null);
     }
 
     // ------------------------------------------------------------------ traffic
@@ -522,13 +532,14 @@ public final class RoadNetwork {
         long key = SettlementIndex.mix(l.key, atA ? 1 : 0, atB ? 1 : 0);
         Link c = STANDING.get(key);
         if (c != null) return c;
+        Home h = Home.now();
         int before = misses();
         SettlementIndex.Placed a = atA ? SettlementIndex.onGround(new SettlementIndex.Placed(l.a, 0)) : null, b = atB ? SettlementIndex.onGround(new SettlementIndex.Placed(l.b, l.bShift)) : null;
         if (misses() != before) return l;   // as listed, until it is decided
         c = led(l, atA, a, atB, b);
+        if (l.a.world() != h.world() || l.b.world() != h.world()) return c;
         if (STANDING.size() > 20_000) STANDING.clear();
-        STANDING.put(key, c);
-        return c;
+        return h.put(STANDING, key, c);
     }
 
     /**
@@ -628,20 +639,24 @@ public final class RoadNetwork {
         short[] dw = t.waterDistance();
         int bx = xi, bz = zi;
         double best = Double.MAX_VALUE;
-        for (int dz = -28; dz <= 28; dz += 2)
-            for (int dx = -28; dx <= 28; dx += 2) {
-                int x = xi + dx, z = zi + dz;
-                if (!t.in(x - 10, z - 10) || !t.in(x + 10, z + 10)) continue;
-                int w = dw[t.i(x, z)];
-                if (w <= 10) continue;
-                double steep = Math.max(Math.abs(t.ground(x + 3, z) - t.ground(x - 3, z)), Math.abs(t.ground(x, z + 3) - t.ground(x, z - 3)));
-                double c = Math.hypot(dx, dz) + 4 * Math.max(0, steep - 2) + (w < 20 ? 6 : 0);
-                if (c < best) {
-                    best = c;
-                    bx = x;
-                    bz = z;
+        // between two arms of a river nothing lies far from water: then nearer to it, or further off
+        for (int k = 0; k < 4 && best == Double.MAX_VALUE; k++) {
+            int far = k < 2 ? 28 : k == 2 ? 80 : T;
+            for (int dz = -far; dz <= far; dz += 2)
+                for (int dx = -far; dx <= far; dx += 2) {
+                    int x = xi + dx, z = zi + dz;
+                    if (!t.in(x - 10, z - 10) || !t.in(x + 10, z + 10)) continue;
+                    int w = dw[t.i(x, z)];
+                    if (w <= (k == 0 ? 10 : k < 3 ? 4 : 1)) continue;
+                    double steep = Math.max(Math.abs(t.ground(x + 3, z) - t.ground(x - 3, z)), Math.abs(t.ground(x, z + 3) - t.ground(x, z - 3)));
+                    double c = Math.hypot(dx, dz) + 4 * Math.max(0, steep - 2) + (w < 20 ? 6 : 0);
+                    if (c < best) {
+                        best = c;
+                        bx = x;
+                        bz = z;
+                    }
                 }
-            }
+        }
         if (best == Double.MAX_VALUE) return null;
         return new Joint(bx + 0.5, bz + 0.5, Math.round(t.mean(bx, bz, 1)), heading);
     }

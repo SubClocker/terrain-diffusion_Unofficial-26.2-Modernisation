@@ -45,6 +45,8 @@ final class Fields {
     private static final int M = 3, N = 16 + 2 * M;
     private final Field[] at = new Field[N * N];
     private final double[] us = new double[N * N], vs = new double[N * N];
+    /** The chunk's columns over which a tree of the fields has leaves. */
+    private final boolean[] crowns = new boolean[256];
     private final RoadTile roads;
     private final int shift;
     private final FieldNet net;
@@ -90,6 +92,22 @@ final class Fields {
                 else if (field(f.at[i]) && sink.writable(x0 + x, z0 + z)) f.column(x0 + x, z0 + z, i);
             }
         f.trees();
+        for (Land.Beast b : p.land.beasts) if (b.x() >> 4 == x0 >> 4 && b.z() >> 4 == z0 >> 4) f.beast(b);
+    }
+
+    /** Lets an animal graze where it was meant to, or on the next grass within a few steps in the same chunk. */
+    private void beast(Land.Beast b) {
+        for (int k = 0; k < 49; k++) {
+            int d = k == 0 ? 0 : k < 9 ? 1 : k < 25 ? 2 : 3, side = 2 * d + 1, e = k == 0 ? 0 : k - (side - 2) * (side - 2), leg = Math.max(1, 2 * d), q = e / leg, o = e % leg - d;
+            int x = b.x() + (q == 0 ? o : q == 1 ? d : q == 2 ? -o : -d), z = b.z() + (q == 0 ? -d : q == 1 ? o : q == 2 ? d : -o);
+            if (x >> 4 != x0 >> 4 || z >> 4 != z0 >> 4 || !sink.writable(x, z) || sink.waterSurface(x, z) != Integer.MIN_VALUE) continue;
+            Field f = at[(z - z0 + M) * N + x - x0 + M];
+            if (!field(f) || f.of != Use.PASTURE) continue;
+            int s = sink.surface(x, z);
+            if (!sink.get(x, s - 1, z).is(Blocks.GRASS_BLOCK) || sink.get(x, s, z).blocksMotion() || sink.get(x, s + 1, z).blocksMotion()) continue;
+            sink.spawnAnimal(x + 0.5, s, z + 0.5, b.type());
+            return;
+        }
     }
 
     /** A boundary stone beside the road where the land of the next village begins. */
@@ -294,7 +312,7 @@ final class Fields {
         if (k == Use.ARABLE || k == Use.FALLOW) {
             boolean beds = f.n < 100 && f.out < 0.3 && k == Use.ARABLE, strips = p.land.kind == Land.Kind.STRIPS || p.land.kind == Land.Kind.OPEN || p.land.kind == Land.Kind.WATERED;
             if (beds || strips) {
-                double w = beds ? 5 : 6 + 3 * SettlementIndex.unit(id >>> 29);
+                double w = beds ? 5 : 6 + 3 * SettlementIndex.unit(SettlementIndex.mix(id, 29, 297));
                 int strip = (int) Math.floor(across / w);
                 long q = SettlementIndex.mix(id, strip, 9);
                 if (across - strip * w < 1) {
@@ -318,8 +336,6 @@ final class Fields {
                     if (tuft > 0.55 && r < 26) sink.set(x, s, z, (r < 3 && p.hi > 0.7 ? Blocks.FERN : Blocks.SHORT_GRASS).defaultBlockState());
                     else if (tuft > 0.8 && r == 63) sink.set(x, s, z, p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true));   // a bush the sheep leave
                 } else if (r < (tuft > 0.72 ? 12 : 2)) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
-                // half of the pastures rest while the herd is on the others; herds of about four, so that a village's beasts cost the game little
-                if (!f.open && (id >>> 11 & 1) == 0 && SettlementIndex.unit(h >>> 9) < Math.min(0.0015, 4.0 / (f.n * 16))) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
             }
             case MEADOW -> {
                 if (g == Grows.MOWN) {
@@ -349,7 +365,7 @@ final class Fields {
         for (FieldNet.Gate g : gates) {
             double dx = us[i] - g.x(), dz = vs[i] - g.z(), a = dx * g.nx() + dz * g.nz(), b = dx * g.nz() - dz * g.nx();
             if (a < g.from() - 5 || a > g.to() + 5 || Math.abs(b) > 6) continue;
-            if (Math.hypot(Math.max(0, Math.abs(a) - 2), b) < 2.2 + 2.6 * SettlementIndex.unit(h >>> 17)) return true;
+            if (Math.hypot(Math.max(0, Math.abs(a) - 2), b) < 2.2 + 2.6 * SettlementIndex.unit(SettlementIndex.mix(h, 17, 352))) return true;
         }
         return false;
     }
@@ -514,6 +530,7 @@ final class Fields {
                 if (!sink.writable(x, z) || !sink.get(x, e, z).isAir()) return;
                 int a = (z - z0 + M) * N + x - x0 + M;
                 if (e < t.y() + t.clear() && at[a] == LANE) return;
+                crowns[(z & 15) << 4 | x & 15] = true;
                 sink.set(x, e, z, b.hasProperty(LeavesBlock.PERSISTENT) ? b.setValue(LeavesBlock.PERSISTENT, true) : b);
             }
         }, t);
@@ -704,41 +721,50 @@ final class Fields {
             return;
         }
         double wild = Layout.noise(x, z, 6, seed + 21);
+        // on a slope the beasts look over it from the higher side: there it is as much higher
+        int over = 0;
+        if (tight) for (int k = 0; k < 9; k++) over = Math.max(over, Math.min(2, sink.surface(x + k % 3 - 1, z + k / 3 - 1) - s));
         switch (style) {
             case 0 -> {
                 // near the houses it is clipped, further out it goes its own way: one to three high, of what seeded itself in
                 // it, with gaps where a rail keeps the beasts in; some stand on a bank with its ditch
-                double near = f.out, sort = Layout.noise(x, z, 9, seed + 23), high = 0.6 * Layout.noise(x, z, 13, seed + 24) + 0.4 * SettlementIndex.unit(h >>> 5);
+                double near = f.out, sort = Layout.noise(x, z, 9, seed + 23), high = 0.6 * Layout.noise(x, z, 13, seed + 24) + 0.4 * SettlementIndex.unit(SettlementIndex.mix(h, 5, 711));
                 boolean clipped = near < 0.12, azalea = p.palette.leaves().is(Blocks.OAK_LEAVES) && sort > 0.62;
                 long pair = SettlementIndex.mix(Math.min(f.id, o != null && field(o) ? o.id : 0), Math.max(f.id, o != null && field(o) ? o.id : 0), 21);
                 if (!clipped && (pair & 3) == 0 && slope(x, z) < 0.3) {
                     sink.set(x, s - 1, z, Blocks.DIRT.defaultBlockState());
                     sink.set(x, s, z, (h & 3) == 0 ? Blocks.ROOTED_DIRT.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState());
                     s++;
+                    over = Math.max(0, over - 1);
                     high -= 0.12;
                 }
                 if (!clipped && wild < (tight ? 0.12 : 0.17)) {
-                    if (tight || wild < 0.05) sink.set(x, s, z, p.palette.fence());
+                    if (tight || wild < 0.05) for (int e = 0; e <= over; e++) sink.set(x, s + e, z, p.palette.fence());
                     else if ((h & 1) == 0) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
                     return;
                 }
                 BlockState plain = p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true), b = !azalea ? plain : Blocks.AZALEA_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
                 boolean bloom = azalea && Layout.noise(x, z, 7, seed + 25) > 0.72;
                 int tall = clipped || tight && high < 0.56 ? 2 : high < 0.27 ? 1 : high < 0.56 ? 2 : 3;
+                if (over > 0) tall = Math.max(tall, 2 + over);
                 for (int e = 0; e < tall; e++)
                     sink.set(x, s + e, z, bloom && (h >>> 20 + 3 * e & 7) < 3 ? Blocks.FLOWERING_AZALEA_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true) : b);
             }
-            case 1 -> sink.set(x, s, z, corner ? p.palette.strippedLog() : p.palette.fence());
+            case 1 -> {
+                for (int e = 0; e <= over; e++) sink.set(x, s + e, z, corner ? p.palette.strippedLog() : p.palette.fence());
+                // over a post the beasts would climb
+                if (corner && tight) sink.set(x, s + over + 1, z, p.palette.fence());
+            }
             case 2 -> {
                 // cleared stones: a rough wall, tumbled here and there where no animals are kept, heaps in the corners
                 double damp = Stonework.damp(p.palette, 0, null, false, 99);
                 Stonework.Use use = p.palette.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE;
                 if (corner) {
-                    sink.set(x, s, z, Stonework.block(p.palette, use, Form.FULL, x, s, z, 0, damp, 0.6));
-                    sink.set(x, s + 1, z, Stonework.block(p.palette, use, Form.SLAB, x, s + 1, z, 1, damp, 0.6));
+                    for (int e = 0; e <= over; e++) sink.set(x, s + e, z, Stonework.block(p.palette, use, Form.FULL, x, s + e, z, e, damp, 0.6));
+                    sink.set(x, s + over + 1, z, Stonework.block(p.palette, use, Form.SLAB, x, s + over + 1, z, 1, damp, 0.6));
                 } else if (!tight && wild < 0.2) {
                     if (wild > 0.12) sink.set(x, s, z, Stonework.block(p.palette, use, Form.SLAB, x, s, z, 0, damp, 0.6));
-                } else sink.set(x, s, z, Stonework.block(p.palette, use, Form.WALL, x, s, z, 0, damp, 0.6));
+                } else for (int e = 0; e <= over; e++) sink.set(x, s + e, z, Stonework.block(p.palette, use, e < over ? Form.FULL : Form.WALL, x, s + e, z, e, damp, 0.6));
             }
             default -> {
                 if (wets(x, z, s - 1, s)) return;
@@ -833,8 +859,8 @@ final class Fields {
     private void clearPlants(int x, int s, int z) {
         for (int y = s; y < s + 3; y++) {
             BlockState b = sink.get(x, y, z);
-            // the leaves of a living tree that stands beside the field stay
-            if (KeptTree.living() && b.getBlock() instanceof LeavesBlock && !b.getValue(LeavesBlock.PERSISTENT)) continue;
+            // the leaves of the field's own trees stay, and those of a living tree beside it
+            if (b.getBlock() instanceof LeavesBlock && (b.getValue(LeavesBlock.PERSISTENT) ? crowns[(z & 15) << 4 | x & 15] : KeptTree.living())) continue;
             if (!b.isAir() && (b.canBeReplaced() || b.is(BlockTags.FLOWERS) || b.is(BlockTags.LEAVES) || b.is(BlockTags.CROPS)
                     || b.getBlock() instanceof VegetationBlock || b.getBlock() instanceof StemBlock)) sink.set(x, y, z, AIR);
         }

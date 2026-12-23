@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
@@ -38,8 +39,12 @@ final class LightStand {
     private record Seen(LightStand stand, long id, int shift) {
     }
 
-    private static final ConcurrentHashMap<Long, CompletableFuture<LightStand>> CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, CompletableFuture<LightStand>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static volatile Seen[] seen = new Seen[0];
+
+    static {
+        WorldCaches.also(LightStand.class, "seen", LightStand::clear);
+    }
 
     final List<BuildingSite> sites = new ArrayList<>();
     private Overlay.Baked work = Overlay.Baked.NONE;

@@ -92,7 +92,8 @@ final class Bridges {
     /** Builds the bridge and writes its deck level back into the route; returns its kind. */
     static String build(Layout l, Route r, Route.Span sp, Job job) {
         boolean ford = r.p.ford && Route.fordable(l.t, sp);
-        String foot = job.path && !ford ? LoneBridges.path(l, r, sp, job) : null;
+        // a hamlet that would wade also has no more than a footbridge where its stream is too deep
+        String foot = (job.path || r.p.ford) && !ford ? LoneBridges.path(l, r, sp, job) : null;
         if (foot != null) return foot;
         int ya = (int) Math.round(r.y[sp.i0()]), yb = (int) Math.round(r.y[sp.i1()]);
         Bridges b = new Bridges(l, sp, ya, yb, job);
@@ -202,6 +203,13 @@ final class Bridges {
         deck[L] = yb * 2;
         for (int u = 1; u <= L; u++) deck[u] = Math.max(deck[u - 1] - 1, Math.min(deck[u - 1] + 1, deck[u]));
         for (int u = L - 1; u >= 0; u--) deck[u] = Math.max(deck[u + 1] - 1, Math.min(deck[u + 1] + 1, deck[u]));
+        if (deck[0] == ya * 2 && deck[L] == yb * 2) return;
+        // a high crown close to a low head: the head stays where the road is
+        deck[0] = ya * 2;
+        deck[L] = yb * 2;
+        for (int u = 1; u < L; u++) deck[u] = Math.max(deck[u], Math.max(ya * 2 - u, yb * 2 - (L - u)));
+        for (int u = 1; u <= L; u++) deck[u] = Math.min(deck[u], deck[u - 1] + 1);
+        for (int u = L - 1; u >= 0; u--) deck[u] = Math.min(deck[u], deck[u + 1] + 1);
     }
 
     /** An opening under the deck: clear from {@code c0} to {@code c1} (continuous), springing at y0, rise f. */
@@ -578,21 +586,22 @@ final class Bridges {
         level();
         int w = Math.min(1, wi), side = (job.seed & 1) == 0 ? 1 : -1;
         for (int u = 0; u <= L; u++) {
-            int top = (deck[u] + 1) >> 1;
+            int top = deck[u] >> 1, half = deck[u] & 1;
             for (int v = -w; v <= w; v++) {
-                boolean over = ground(u, v) < top;
+                boolean over = half > 0 || ground(u, v) < top;
                 if (over) set(u, top - 1, v, u % 5 == 2 ? pal.strippedLog().setValue(RotatedPillarBlock.AXIS, logAcross().getValue(RotatedPillarBlock.AXIS)) : pal.planks());
                 if (over && v != 0 && ground(u, v) < top - 1) set(u, top - 2, v, logAlong());
-                for (int y = top; y < top + 3; y++) set(u, y, v, Overlay.AIR);
-                l.claim(wx(u, v), wz(u, v), Layout.BRIDGE, top * 2, -1);
+                for (int y = top; y < top + 3 + half; y++) set(u, y, v, Overlay.AIR);
+                if (half > 0) set(u, top, v, pal.woodSlab());
+                l.claim(wx(u, v), wz(u, v), Layout.BRIDGE, deck[u], -1);
             }
-            if (u >= a0 - 2 && u <= a1 + 2) set(u, top, side * w, pal.fence());
+            if (u >= a0 - 2 && u <= a1 + 2) set(u, top + half, side * w, pal.fence());
         }
         for (int u : new int[]{Math.max(0, a0 - 1), Math.min(L, a1 + 1)})
-            for (int v = -w; v <= w; v++) for (int y = ground(u, v) - 2; y < ((deck[u] + 1) >> 1) - 2; y++) set(u, y, v, rubble(u, y, v));
+            for (int v = -w; v <= w; v++) for (int y = ground(u, v) - 2; y < (deck[u] >> 1) - 1; y++) set(u, y, v, rubble(u, y, v));
         if (a1 - a0 > 7) {
             int m = (a0 + a1) / 2;
-            for (int v = -w; v <= w; v += 2 * w) for (int y = ground(m, v) - 2; y < ((deck[m] + 1) >> 1) - 2; y++) set(m, y, v, pal.log());
+            for (int v = -w; v <= w; v += 2 * w) for (int y = ground(m, v) - 2; y < (deck[m] >> 1) - 1; y++) set(m, y, v, pal.log());
         }
     }
 
@@ -609,8 +618,10 @@ final class Bridges {
             int top = deck[u] >> 1;
             boolean half = (deck[u] & 1) != 0, land = u < 2 || u > L - 2;
             for (int v = -1; v <= 1; v++) {
-                if (land) set(u, top - 1, v, pal.planks());
-                else if (half) set(u, top, v, pal.woodSlab());
+                if (land) {
+                    set(u, top - 1, v, pal.planks());
+                    if (half) set(u, top, v, pal.woodSlab());
+                } else if (half) set(u, top, v, pal.woodSlab());
                 else set(u, top - 1, v, pal.woodSlab().setValue(SlabBlock.TYPE, SlabType.TOP));
                 for (int y = top + (half ? 1 : 0); y < top + 4; y++) set(u, y, v, Overlay.AIR);
                 l.claim(wx(u, v), wz(u, v), Layout.BRIDGE, deck[u], -1);
@@ -689,6 +700,65 @@ final class Bridges {
                 }
                 l.claim(px, pz, Layout.BRIDGE, lv, -1);
             }
+        }
+    }
+
+    /** The decks of a line that wades (see {@link Route#deck}): on piles, along whatever bends the line takes, open where it comes ashore. */
+    static void boards(Layout l, Route r, int wi, boolean stone, Palette pal, long seed) {
+        if (r.deck == null) return;
+        Terrain t = l.t;
+        int R = wi + 2;
+        java.util.TreeMap<Integer, double[]> cells = new java.util.TreeMap<>();   // the sample nearest to a column, how far off
+        java.util.Set<Integer> on = new java.util.HashSet<>();   // where the road goes on behind the deck's ends: no rail across it
+        for (int i = 0; i < r.n; i++) {
+            if (r.deck[i] == Terrain.DRY) continue;
+            for (int e = -1; e < 2; e += 2) {
+                if (i + e >= 0 && i + e < r.n && r.deck[i + e] != Terrain.DRY) continue;
+                int a = Math.max(0, Math.min(r.n - 1, i - e));   // one sample back on the deck
+                for (int k = 1; k < R + 3; k++) {
+                    int j = i + e * k;
+                    double m = Math.max(1e-6, Math.hypot(r.x[i] - r.x[a], r.z[i] - r.z[a]));
+                    double x = j >= 0 && j < r.n ? r.x[j] : r.x[i] + (r.x[i] - r.x[a]) / m * k, z = j >= 0 && j < r.n ? r.z[j] : r.z[i] + (r.z[i] - r.z[a]) / m * k;
+                    for (int c = 0; c < (2 * R + 1) * (2 * R + 1); c++) {
+                        int px = (int) Math.floor(x) + c % (2 * R + 1) - R, pz = (int) Math.floor(z) + c / (2 * R + 1) - R;
+                        if (t.in(px, pz) && Math.hypot(px + 0.5 - x, pz + 0.5 - z) <= wi + 1.5) on.add(t.i(px, pz));
+                    }
+                }
+            }
+            int cx = (int) Math.floor(r.x[i]), cz = (int) Math.floor(r.z[i]);
+            for (int z = cz - R; z <= cz + R; z++)
+                for (int x = cx - R; x <= cx + R; x++) {
+                    double d = Math.hypot(x + 0.5 - r.x[i], z + 0.5 - r.z[i]);
+                    if (!t.in(x, z) || d > wi + 1.5) continue;
+                    double[] q = cells.get(t.i(x, z));
+                    if (q == null || d < q[1]) cells.put(t.i(x, z), new double[]{i, d});
+                }
+        }
+        // it ends square to the road, where the paving comes up to it
+        cells.entrySet().removeIf(e -> {
+            int i = (int) e.getValue()[0];
+            double hd = r.heading(i), al = (t.x0 + e.getKey() % t.w + 0.5 - r.x[i]) * Math.cos(hd) + (t.z0 + e.getKey() / t.w + 0.5 - r.z[i]) * Math.sin(hd);
+            return al < -0.6 && i > 0 && r.deck[i - 1] == Terrain.DRY || al > 0.6 && i < r.n - 1 && r.deck[i + 1] == Terrain.DRY;
+        });
+        int[][] step = Paving.steps(r, true);
+        for (var e : cells.entrySet()) {
+            int px = t.x0 + e.getKey() % t.w, pz = t.z0 + e.getKey() / t.w, i = (int) e.getValue()[0], lv = step[0][i], top = lv >> 1, g = t.ground(px, pz);
+            boolean ashore = i > 0 && r.deck[i - 1] == Terrain.DRY || i < r.n - 1 && r.deck[i + 1] == Terrain.DRY, half = (lv & 1) != 0, face = false;
+            // the rail runs from column to column along the side, also where that lies aslant
+            for (int k = 0; k < 9 && !ashore; k++) {
+                int x = px + k % 3 - 1, z = pz + k / 3 - 1;
+                face |= t.in(x, z) && !cells.containsKey(t.i(x, z)) && !on.contains(t.i(x, z));
+            }
+            if (ashore && e.getValue()[1] > wi + 0.6 || l.at(px, pz) == Layout.BRIDGE) continue;
+            boolean pier = stone ? Math.floorMod(px, 7) < 2 && Math.floorMod(pz, 7) < 2 : Math.floorMod(px, 4) == 0 && Math.floorMod(pz, 4) == 0;
+            l.o.set(px, top - 1, pz, stone ? face ? pal.dressed() : pal.rubble() : pal.planks());
+            if (half) l.o.set(px, top, pz, stone ? face ? pal.dressedSlab() : pal.rubbleSlab() : pal.woodSlab());
+            else if (step[1][i] != 0) l.o.set(px, top - 1, pz, (stone ? pal.rubbleStairs() : pal.woodStairs()).setValue(StairBlock.FACING, Paving.facing(r.heading(i) + (step[1][i] > 0 ? 0 : Math.PI))));
+            for (int y = top + (half ? 1 : 0); y < top + 4; y++) l.o.set(px, y, pz, Overlay.AIR);
+            if (pier || ashore) for (int y = Math.min(g, top) - 2; y < top - 1; y++) l.o.set(px, y, pz, stone || ashore ? pal.rubble() : pal.log());
+            boolean head = i < 3 || i > r.n - 4 || r.deck[i - 3] == Terrain.DRY || r.deck[i + 3] == Terrain.DRY;   // it widens there: no rail but over water or a deep drop
+            if (face && (t.wet(px, pz) || g < top - (head ? 3 : 1))) l.o.set(px, top + (half ? 1 : 0), pz, stone ? Things.wall(pal, seed, px, pz) : pal.fence());
+            l.claim(px, pz, Layout.BRIDGE, lv, -1);
         }
     }
 }

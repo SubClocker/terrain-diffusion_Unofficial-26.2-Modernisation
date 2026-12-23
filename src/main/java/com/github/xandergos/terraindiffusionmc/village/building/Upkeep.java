@@ -109,7 +109,7 @@ final class Upkeep {
                 Direction along = side.getClockWise();
                 int gx = x, gz = z;   // the whole window is boarded or none of it
                 while (k.at(gx + along.getStepX(), y, gz + along.getStepZ()).getBlock() instanceof IronBarsBlock) { gx += along.getStepX(); gz += along.getStepZ(); }
-                if (k.h(gx, foot(gx, y, gz, false) + 40, gz) < shut && (k.free(ox, y, oz) || Kit.isShutter(k.at(ox, y, oz)))) k.set(ox, y, oz, Kit.shutter(nailed, side));
+                if (k.h(gx, foot(gx, y, gz, false) + 40, gz) < shut && !gallery(ox, y, oz) && (k.free(ox, y, oz) || Kit.isShutter(k.at(ox, y, oz)))) k.set(ox, y, oz, Kit.shutter(nailed, side));
                 else if (ruin && k.h(gx, foot(gx, y, gz, false) + 20, gz) < 0.45) k.set(x, y, z, Frame.AIR);   // broken
                 continue;
             }
@@ -127,7 +127,7 @@ final class Upkeep {
         }
     }
 
-    private static final java.util.Set<String> LIMED = java.util.Set.of("smooth_quartz", "calcite", "white_terracotta", "pink_terracotta", "polished_diorite", "diorite");
+    private static final java.util.Set<String> LIMED = java.util.Set.of("smooth_quartz", "quartz_bricks", "calcite", "white_terracotta", "pink_terracotta", "polished_diorite", "diorite");
 
     /** What shows where the plaster has come off; null where there is none. */
     private BlockState bare() {
@@ -153,6 +153,12 @@ final class Upkeep {
             if (!g.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK)) k.set(x, -1, z, B(dry ? "coarse_dirt" : "grass_block"));
             k.set(x, 0, z, B(dry ? "dead_bush" : ruin && q < 0.08 ? "bush" : q < 0.16 ? "fern" : "short_grass"));
         }
+    }
+
+    /** Whether people walk past a window: a gallery, a landing or outer steps lie under it. */
+    private boolean gallery(int x, int y, int z) {
+        for (int q = y - 1; q >= Math.max(0, y - 3); q--) if (!k.free(x, q, z) && !Kit.isShutter(k.at(x, q, z))) return true;
+        return false;
     }
 
     /** Lowest row of a run of shutters or panes one above the other. */
@@ -182,7 +188,7 @@ final class Upkeep {
         if (l.turf || l.flat) return;
         Block slab = B("spruce_slab").getBlock(), stair = B("spruce_stairs").getBlock();
         boolean wood = Look.name(l.tile.slab().at(0, 0, 0)).equals("spruce_slab");
-        if (wood) { slab = B("oak_slab").getBlock(); stair = B("oak_stairs").getBlock(); }
+        if (wood) { slab = B("dark_oak_slab").getBlock(); stair = B("dark_oak_stairs").getBlock(); }   // a shade darker, damp where shingles are gone
         for (int x = 0; x < k.w; x++) for (int z = 0; z < k.d; z++) {
             int t = k.roofTopY(x, z);
             if (t == Integer.MIN_VALUE) continue;
@@ -245,6 +251,13 @@ final class Upkeep {
                 int lost = 1 + (int) (h * h * 7 + 1.6 * k.h(x, 7, z));
                 c = y == under || room ? y + 1 : Math.max(Math.max(y + 1, 2), under + 1 - lost);
                 if (y == under && !l.flat) c = under + 1;
+                // over an upper floor two rows of the wall stay: who climbs about in the ruin does not walk off its edge
+                for (Direction s : Frame.SIDES) {
+                    int over = k.loft.get(x + s.getStepX(), z + s.getStepZ(), Integer.MIN_VALUE), f = over - 1;
+                    if (over == Integer.MIN_VALUE) continue;
+                    while (f > 0 && k.free(x + s.getStepX(), f, z + s.getStepZ())) f--;
+                    if (f > 1) c = Math.max(c, f + 3);
+                }
             }
             boolean rafter = Math.floorMod((fall == Direction.Axis.X ? z : x) - first, 3) == 0 && !(q < 0.3 && k.h(fall == Direction.Axis.X ? 0 : x, 8, fall == Direction.Axis.X ? z : 0) < 0.6);
             for (int y = Math.max(0, c); y <= high; y++) if (!k.free(x, y, z)) k.set(x, y, z, Frame.AIR);
@@ -318,7 +331,7 @@ final class Upkeep {
     /** Everything that no longer hangs together with the ground, or has lost what it was fixed to, comes down. */
     private void settle() {
         int w = k.w, d = k.d + k.garden, top = k.top() + 1;
-        for (int round = 0; round < 3; round++) {
+        for (int round = 0; round < 6; round++) {
             BitSet held = new BitSet();
             java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
             for (int y = -1; y <= 0; y++) for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) if (!k.free(x, y, z)) { held.set(k.index(x, y, z)); q.add(new int[]{x, y, z}); }
@@ -328,7 +341,7 @@ final class Upkeep {
                     int x = c[0] + dx, y = c[1] + dy, z = c[2] + dz;
                     if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 2 || x < 0 || z < 0 || x >= w || z >= d || y < 0 || y > top || k.free(x, y, z)) continue;
                     int i = k.index(x, y, z);
-                    if (held.get(i)) continue;
+                    if (held.get(i) || Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 2 && (thin(k.at(x, y, z)) || thin(k.at(c[0], c[1], c[2])))) continue;
                     held.set(i);
                     q.add(new int[]{x, y, z});
                 }
@@ -344,15 +357,22 @@ final class Upkeep {
         }
     }
 
+    /** Fences, walls, panes, chains and lanterns: what touches them only along an edge neither carries them nor is carried. */
+    private static boolean thin(BlockState s) {
+        Block b = s.getBlock();
+        return b instanceof net.minecraft.world.level.block.FenceBlock || b instanceof net.minecraft.world.level.block.WallBlock || b instanceof net.minecraft.world.level.block.IronBarsBlock || b instanceof net.minecraft.world.level.block.LanternBlock || Look.name(s).endsWith("chain");
+    }
+
     /** Whether something fixed to a wall, a ceiling or a floor has lost it. */
     private boolean loose(BlockState b, int x, int y, int z) {
         Block t = b.getBlock();
+        if (t instanceof net.minecraft.world.level.block.BellBlock && b.getValue(BlockStateProperties.BELL_ATTACHMENT) == net.minecraft.world.level.block.state.properties.BellAttachType.CEILING) return k.free(x, y + 1, z);
         if (t instanceof net.minecraft.world.level.block.LanternBlock) return k.free(x, b.getValue(BlockStateProperties.HANGING) ? y + 1 : y - 1, z);
         if (t instanceof net.minecraft.world.level.block.WallTorchBlock || t instanceof LadderBlock || t instanceof net.minecraft.world.level.block.WallBannerBlock || t instanceof net.minecraft.world.level.block.TripWireHookBlock || t instanceof net.minecraft.world.level.block.WallSignBlock) {
             Direction back = b.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
             return x + back.getStepX() >= 0 && z + back.getStepZ() >= 0 && x + back.getStepX() < k.w && k.free(x + back.getStepX(), y, z + back.getStepZ());
         }
         if (t instanceof net.minecraft.world.level.block.CarpetBlock || t instanceof net.minecraft.world.level.block.FlowerPotBlock || t instanceof net.minecraft.world.level.block.CandleBlock || t instanceof net.minecraft.world.level.block.PressurePlateBlock || t instanceof net.minecraft.world.level.block.VegetationBlock) return k.free(x, y - 1, z);
-        return false;
+        return k.unheld(x, y, z);
     }
 }

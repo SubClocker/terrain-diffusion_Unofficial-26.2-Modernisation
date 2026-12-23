@@ -99,7 +99,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
                 case "VILLAGE_HALL", "TOWN_HALL" -> "hall";
                 case "MARKET_HALL" -> "market";
                 case "TAVERN", "INN", "HOTEL" -> "inn";
-                case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP" -> "watch";
+                case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP", "ARMOURY", "GUARDROOM" -> "watch";
                 case "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON" -> "light";
                 default -> null;
             };
@@ -116,7 +116,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
             case "SHOP_HOUSE", "SMITHY", "BAKEHOUSE", "SMOKEHOUSE", "WASH_HOUSE", "TANNERY", "WOODCUTTER_YARD", "KILN", "BOAT_SHED", "WATERMILL", "WINDMILL",
                  "MINE_ADIT", "MINE_SHAFT", "SMELTER", "QUARRY", "BRICKWORKS", "POTTERY", "CHARCOAL_BURNERS", "SAWMILL", "PEAT_CUTTING", "SALT_PANS",
                  "FISH_RACKS", "NET_SHED", "WAREHOUSE" -> Use.WORKSHOP;
-            case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP", "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON" -> Use.GUARD;
+            case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP", "ARMOURY", "GUARDROOM", "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON" -> Use.GUARD;
             case "SHED", "CART_SHED", "MARKET_STALL", "WELL", "LANDING" -> Use.SMALL;
             default -> null;
         };

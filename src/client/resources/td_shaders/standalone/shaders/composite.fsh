@@ -46,6 +46,8 @@ void main() {
 
     vec3 viewPos;
     float terrain = td_scene_distance(texcoord, viewPos);
+    // (how wide a pixel of these clouds sees, half the window's fineness: they are drawn no finer)
+    td_px_rad = 4.0 * gbufferProjectionInverse[1][1] / float(textureSize(depthtex0, 0).y);
     vec3 dir = normalize(mat3(gbufferModelViewInverse) * viewPos);
     vec3 origin = td_world_pos(gbufferModelViewInverse[3].xyz);   // the true world position (Iris shifts cameraPosition far out)
 
@@ -78,6 +80,7 @@ void main() {
     // take a cheaper one from the weather grid)
     if (td_cloud_shadows() && terrain >= 0.0) {
         vec3 p = origin + dir * terrain;
+        p.y += td_drop(p.xz - origin.xz);   // the terrain is drawn sunken on the round Earth
         shadow = vec4(td_ground_shadow(p, lightDir, lightSteps + 2, dither));
     }
 }

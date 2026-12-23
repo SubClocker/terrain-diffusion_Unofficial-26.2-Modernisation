@@ -270,7 +270,7 @@ final class Homestead {
         long h = s.seed;
         Direction al = SettlementPlanner.positive(s.front.getClockWise());
         // the tree in the front corner, away from the barn
-        Things.Tree k = Things.treeOf(pal, false, SettlementIndex.unit(h >>> 3));
+        Things.Tree k = Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(h, 3, 273)));
         int x = s.wx(3, 3) + shift, z = s.wz(3, 3);
         if (k != Things.Tree.NONE && !l.taken(x, z)) Things.tree(l, x, z, l.y(x, z), k, (h >>> 34 & 1) == 0 ? Things.Age.OLD : Things.Age.GROWN, Things.Use.YARD, h);
         // a trough by the barn's yard end, a cart with its shafts to the gate

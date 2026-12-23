@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.trees;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.TrunkBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.Dirs;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -250,7 +251,7 @@ public class FallingTree extends Entity {
     }
 
     private static boolean firm(ServerLevel level, BlockPos p) {
-        if (!level.isLoaded(p)) return true;
+        if (!Loaded.at(level, p)) return true;
         BlockState s = level.getBlockState(p);
         return s.isSolid() && !(s.getBlock() instanceof LeavesBlock) && !(s.getBlock() instanceof LivingWoodBlock);
     }

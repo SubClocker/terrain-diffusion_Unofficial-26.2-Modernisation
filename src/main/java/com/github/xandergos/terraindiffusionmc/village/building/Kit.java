@@ -3,16 +3,27 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
+import net.minecraft.world.level.block.WallBannerBlock;
 import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.WallHangingSignBlock;
+import net.minecraft.world.level.block.WallSignBlock;
+import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BellAttachType;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
@@ -279,6 +290,9 @@ final class Kit {
     /** A number in [0, 1) that belongs to one named choice of this building, whatever else is rolled. */
     double roll(int choice) { return (mix(s.seed() ^ 0x3C6EF372FE94F82BL, choice) >>> 11) * 0x1.0p-53; }
 
+    /** Like {@link #roll}, but every view of the plot has dice of its own: two sheds of one design differ. */
+    double rollHere(int choice) { return roll(choice + 1000 * (vx + 64 * vz)); }
+
     double rnd() { return r.nextDouble(); }
 
     boolean chance(double q) { return r.nextDouble() < q; }
@@ -319,10 +333,121 @@ final class Kit {
         for (int j = 0; j < n; j++) buf[at[j]] = to[j];
         for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
             BlockState b = buf[i];
+            if (b == null || b.isSolidRender()) continue;
+            if (b.getBlock() instanceof LanternBlock) hold(i, row); else if (b.getBlock() instanceof BellBlock) ring(i, row); else if (falls(b, i, row) || i / row > LOW && isShutter(b) && lone(b, i)) buf[i] = AIR;
+        }
+        for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
+            BlockState b = buf[i];
             if (b == null) continue;
             if (isLight(b)) lights++;
-            c.set(i % bw, i / row - LOW, i / bw % bd, b);
+            if (b.getBlock() instanceof WallHangingSignBlock) c.sign(i % bw, i / row - LOW, i / bw % bd, b, Signs.words(s, workAt(i % bw, i / row - LOW, i / bw % bd)));
+            else c.set(i % bw, i / row - LOW, i / bw % bd, b);
         }
+    }
+
+    /** Who works nearest to a place; null in a house without a work place. */
+    private String workAt(int x, int y, int z) {
+        Work best = null;
+        double least = 1e9;
+        for (Work w : works) {
+            double d = Math.abs(w.x - x) + 3 * Math.abs(w.y - y) + Math.abs(w.z - z);
+            if (d < least) { least = d; best = w; }
+        }
+        return best == null ? null : best.who;
+    }
+
+    private record Work(int x, int y, int z, String who) { }
+
+    private final List<Work> works = new ArrayList<>();
+
+    /** A lantern that nothing carries gets a full block in place of a slab, a chain where something is one block higher, or a foot; else it goes. */
+    private void hold(int i, int row) {
+        BlockState b = buf[i];
+        if (i < row || i + 2 * row >= buf.length) return;
+        if (!b.getValue(BlockStateProperties.HANGING)) {
+            BlockState down = buf[i - row];   // nothing drawn below: the ground
+            if (down != null && !down.isAir() && !carries(down, Direction.UP) && down.hasProperty(BlockStateProperties.SLAB_TYPE)) buf[i - row] = down.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+            return;
+        }
+        BlockState up = buf[i + row] == null ? AIR : buf[i + row];
+        if (carries(up, Direction.DOWN)) return;
+        if (up.hasProperty(BlockStateProperties.SLAB_TYPE)) buf[i + row] = up.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        else if (up.isAir() && buf[i + 2 * row] != null && carries(buf[i + 2 * row], Direction.DOWN)) {
+            buf[i + row] = B("iron_chain");
+            maxRow = Math.max(maxRow, i / row + 1);
+        } else if (buf[i - row] != null && carries(buf[i - row], Direction.UP)) buf[i] = b.setValue(BlockStateProperties.HANGING, false);
+        else buf[i] = AIR;
+    }
+
+    /** A bell under a ceiling holds on to it like a lantern; where there is none it stands on the floor, or goes. */
+    private void ring(int i, int row) {
+        BlockState b = buf[i];
+        BellAttachType how = b.getValue(BlockStateProperties.BELL_ATTACHMENT);
+        if (how == BellAttachType.SINGLE_WALL || how == BellAttachType.DOUBLE_WALL) { if (loose(b.getValue(BlockStateProperties.HORIZONTAL_FACING), b, i, row)) buf[i] = AIR; return; }
+        if (how != BellAttachType.CEILING || i < row || i + 2 * row >= buf.length) return;
+        BlockState up = buf[i + row] == null ? AIR : buf[i + row];
+        if (carries(up, Direction.DOWN)) return;
+        if (up.hasProperty(BlockStateProperties.SLAB_TYPE)) buf[i + row] = up.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        else if (up.isAir() && buf[i + 2 * row] != null && carries(buf[i + 2 * row], Direction.DOWN)) {
+            buf[i + row] = B("iron_chain");
+            maxRow = Math.max(maxRow, i / row + 1);
+        } else if (!up.isAir() && (buf[i - row] == null || buf[i - row].isAir())) {   // under a stair of the roof: a piece of chain, and the bell below it
+            buf[i] = B("iron_chain");
+            buf[i - row] = b;
+            minRow = Math.min(minRow, i / row - 1);
+        } else if (buf[i - row] != null && carries(buf[i - row], Direction.UP)) buf[i] = b.setValue(BlockStateProperties.BELL_ATTACHMENT, BellAttachType.FLOOR);
+        else buf[i] = AIR;
+    }
+
+    /** The same rule for a cell while drawing goes on (see {@link #falls}). */
+    boolean unheld(int x, int y, int z) {
+        int i = index(x, y, z), row = bw * bd;
+        BlockState b = i < row || i + row >= buf.length ? null : buf[i];
+        return b != null && !b.isSolidRender() && falls(b, i, row);
+    }
+
+    /** Whether something fixed to a wall, a floor or a ceiling has nothing to be fixed to: the game drops it as soon as a block beside it changes. */
+    private boolean falls(BlockState b, int i, int row) {
+        Block k = b.getBlock();
+        Direction on;   // where its hold is
+        if (k instanceof CarpetBlock) on = Direction.DOWN;
+        else if (k instanceof LadderBlock || k instanceof WallTorchBlock || k instanceof WallBannerBlock || k instanceof WallSignBlock || k instanceof TripWireHookBlock)
+            on = b.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
+        else if (k instanceof FaceAttachedHorizontalDirectionalBlock) on = switch (b.getValue(BlockStateProperties.ATTACH_FACE)) {
+            case FLOOR -> Direction.DOWN;
+            case CEILING -> Direction.UP;
+            default -> b.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
+        };
+        else return false;
+        return loose(on, b, i, row);
+    }
+
+    /**
+     * Whether an open leaf hangs on a wall that has no window beside it any more: a room wall, a post or a chimney took its place. A leaf
+     * that goes on down to the floor belongs to a gate thrown back against the wall.
+     */
+    private boolean lone(BlockState b, int i) {
+        if (!b.getValue(BlockStateProperties.OPEN)) return false;
+        for (int at = i, row = bw * bd; buf[at] == b; at -= row) if (at / row == LOW) return false;
+        Direction o = b.getValue(BlockStateProperties.HORIZONTAL_FACING), a = o.getClockWise();
+        int x = i % bw - o.getStepX(), z = i / bw % bd - o.getStepZ(), y = i / (bw * bd) - LOW;
+        return raw(x, y, z).isSolidRender() && raw(x + a.getStepX(), y, z + a.getStepZ()).isSolidRender() && raw(x - a.getStepX(), y, z - a.getStepZ()).isSolidRender();
+    }
+
+    /** Whether the block on that side does not hold it. */
+    private boolean loose(Direction on, BlockState b, int i, int row) {
+        Block k = b.getBlock();
+        int x = i % bw + on.getStepX(), y = i / row - LOW + on.getStepY(), z = i / bw % bd + on.getStepZ();
+        BlockState at = x < 0 || z < 0 || x >= bw || z >= bd ? null : buf[i + on.getStepX() + bw * on.getStepZ() + row * on.getStepY()];
+        if (at == null) return y >= ground(x, z);   // nothing drawn there: the open air, or the ground
+        if (k instanceof CarpetBlock) return at.isAir();
+        if (k instanceof WallBannerBlock || k instanceof WallSignBlock) return !at.isSolid();
+        return !at.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, on.getOpposite());
+    }
+
+    /** Whether a lantern holds on to that side of a block. */
+    private static boolean carries(BlockState b, Direction side) {
+        return !(side == Direction.DOWN && b.getBlock() instanceof FenceGateBlock) && b.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, side, net.minecraft.world.level.block.SupportType.CENTER);
     }
 
     /** The vanilla stair-shape rule (corners) worked out on the buffer, so roofs come out with their final shapes. */
@@ -424,6 +549,7 @@ final class Kit {
     void job(int x, int y, int z, BlockState state, String profession, int sx, int sz) {
         set(x, y, z, state);
         jobs++;
+        works.add(new Work(plotX(x, z), y + vy, plotZ(x, z), profession));
         if (s.type().beds(s.variant()) == 0 && !vacant) c.villager(plotX(sx, sz), vy + y, plotZ(sx, sz), profession);
     }
 
