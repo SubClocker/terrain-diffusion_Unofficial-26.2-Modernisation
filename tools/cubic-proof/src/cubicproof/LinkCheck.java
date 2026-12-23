@@ -6,6 +6,7 @@ import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 public class LinkCheck implements PreLaunchEntrypoint {
     @Override
     public void onPreLaunch() {
+        if (Boolean.getBoolean("nomodels")) keptWindows();
         String l = System.getProperty("td.link");
         if (l == null) return;
         int bad = 0;
@@ -66,5 +67,21 @@ public class LinkCheck implements PreLaunchEntrypoint {
         }
         System.out.flush();
         Runtime.getRuntime().halt(bad);
+    }
+
+    /** -Dnomodels=true -Dtdstore=folder: what the terrain models gave once is read from the disk, by a test class put before the mod's own store. */
+    private static void keptWindows() {
+        try {
+            var u = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            u.setAccessible(true);
+            var models = com.github.xandergos.terraindiffusionmc.pipeline.PipelineModels.class;
+            for (Object[] q : new Object[][]{{"INSTANCE", ((sun.misc.Unsafe) u.get(null)).allocateInstance(models)}, {"loadDone", new java.util.concurrent.CountDownLatch(0)}, {"loadStarted", true}}) {
+                var f = models.getDeclaredField((String) q[0]);
+                f.setAccessible(true);
+                f.set(null, q[1]);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

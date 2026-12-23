@@ -54,6 +54,11 @@ public class Proof implements FabricClientGameTest {
             mc.options.renderDistance().set(Integer.getInteger("td.rd", 5));
             mc.options.guiScale().set(1);
         });
+        if (System.getProperty("td.run", "").equals("ordinary")) { // first: also runs with a jar that knows no tall worlds
+            Ordinary.both(ctx, System.getProperty("name", Boolean.getBoolean("td.cubic") ? "on" : "off"));
+            say("RESULT ordinary: done");
+            return;
+        }
         if (cubicproof.rock.Rock.ON) {
             new cubicproof.rock.RockRun().run(ctx);
             return;
@@ -74,16 +79,6 @@ public class Proof implements FabricClientGameTest {
             new Worlds().reload(ctx);
             return;
         }
-        String name = Boolean.getBoolean("td.cubic") ? "on" : "off";
-        boolean ordinary = System.getProperty("td.run", "").equals("ordinary"), rest = System.getProperty("td.run", "").equals("rest");
-        if (ordinary || rest) {
-            Ordinary.run(ctx, name + "_1");
-            Ordinary.run(ctx, name + "_2");
-            if (ordinary) {
-                say("RESULT ordinary: done");
-                return;
-            }
-        }
         if (System.getProperty("td.run", "").equals("memory")) {
             MemoryRun.run(ctx);
             return;
@@ -102,13 +97,18 @@ public class Proof implements FabricClientGameTest {
             say("the world is open again");
             again(ctx, sp);
         }
-        if (rest) Ordinary.run(ctx, name + "_3_after_the_tall_world");
         say(wrong == 0 ? "RESULT pictures: pass" : "RESULT pictures: " + wrong + " wrong");
     }
 
     public static TestSingleplayerContext create(ClientGameTestContext ctx, String preset) {
+        return create(ctx, preset, "cubic", () -> {
+        });
+    }
+
+    static TestSingleplayerContext create(ClientGameTestContext ctx, String preset, String seed, Runnable first) {
         return ctx.worldBuilder().setUseConsistentSettings(false).adjustSettings(s -> {
-            s.setSeed("cubic");
+            first.run();
+            s.setSeed(seed);
             s.setGenerateStructures(preset.indexOf(':') > 0);
             s.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
             s.setWorldType(new WorldCreationUiState.WorldTypeEntry(s.getSettings().worldgenLoadContext().lookupOrThrow(Registries.WORLD_PRESET)
