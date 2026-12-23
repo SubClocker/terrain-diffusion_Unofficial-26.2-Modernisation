@@ -1457,8 +1457,10 @@ public final class PlanetMap implements HintMap {
     /**
      * Hint elevation (m) at (col, row) for true sea-level temperature tSea: cold land on the ocean pole's side
      * (continental interiors of the boreal and tundra belts) lowered by up to a quarter, because the model lifts cold
-     * hints (real-model strips 2026-12-15: cold hints at 0-500 m, median 270 m, came out at 393 m). The land pole's
-     * ice is left as it is.
+     * hints (real-model strips 2026-12-15, without this: cold hints at 0-500 m, median 270 m, came out at 393 m).
+     * With it cold ground is lifted no more than other ground (204 real coarse windows of one seed, 2026-12-23: below
+     * -6 C 175 m asked for came out at 221 m and 373 m at 397 m; at 3 to 12 C 139 m at 186 m and 437 m at 463 m), so
+     * steep cold coasts are the planet's own, not the model's. The land pole's ice is left as it is.
      */
     private float hintElevation(double col, double row, float tSea) {
         double[] cr = canon(col, row);
