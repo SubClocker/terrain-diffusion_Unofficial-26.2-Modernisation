@@ -60,6 +60,10 @@ public class Proof implements FabricClientGameTest {
         }
         if (System.getProperty("td.run", "").equals("worlds")) {
             new Worlds().run(ctx);
+            try (TestSingleplayerContext sp = create(ctx, "metre")) {
+                pictures(ctx, sp, "first", SPOTS[3], SPOTS[4], SPOTS[5]);
+            }
+            say(wrong == 0 ? "RESULT three pictures: pass" : "RESULT three pictures: " + wrong + " wrong");
             return;
         }
         String name = Boolean.getBoolean("td.cubic") ? "on" : "off";
@@ -84,7 +88,7 @@ public class Proof implements FabricClientGameTest {
         TestWorldSave save;
         try (TestSingleplayerContext sp = create(ctx, "metre")) {
             save = sp.getWorldSave();
-            pictures(ctx, sp, "a");
+            pictures(ctx, sp, "a", SPOTS);
         }
         try (TestSingleplayerContext sp = save.open()) {
             say("the world is open again");
@@ -122,14 +126,14 @@ public class Proof implements FabricClientGameTest {
     }
 
     /** Stand there, put a torch and three blocks down by hand, break one, take the picture. */
-    void pictures(ClientGameTestContext ctx, TestSingleplayerContext sp, String run) {
+    void pictures(ClientGameTestContext ctx, TestSingleplayerContext sp, String run, Spot... spots) {
         var server = sp.getServer();
         server.runCommand("gamerule advance_time false");
         server.runCommand("gamerule spawn_mobs false");
         server.runCommand("weather clear 1000000");
         server.runCommand("time set 6000");
         say("world " + server.computeOnServer(s -> s.overworld().getMinY() + " to " + s.overworld().getMaxY() + ", " + s.overworld().getSectionsCount() + " sections"));
-        for (Spot q : SPOTS) {
+        for (Spot q : spots) {
             long t0 = System.nanoTime();
             int x = q.x, y = q.y;
             stand(ctx, sp, q);
