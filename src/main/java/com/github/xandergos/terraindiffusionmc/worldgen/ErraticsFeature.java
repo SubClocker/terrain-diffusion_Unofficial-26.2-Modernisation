@@ -110,7 +110,7 @@ public class ErraticsFeature extends Feature<NoneFeatureConfiguration> {
             };
             if (u(h, 5) > Math.exp(-Math.log(2) * s * (1.0 / half - 1.0 / HALF_M))) continue;
             Rock rock = rock(src, u(h, 6));
-            if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, false)) continue;
+            if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.used(x, z, m)) continue;
             if (RiverWater.inChannel(x, z)) continue;
             int y = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
             BlockState at = level.getBlockState(pos.set(x, y, z));

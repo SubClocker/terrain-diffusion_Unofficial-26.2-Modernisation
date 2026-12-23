@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.mixin.client.SoundChannelAccessor
 import com.github.xandergos.terraindiffusionmc.mixin.client.SoundEngineAccessor;
 import com.github.xandergos.terraindiffusionmc.mixin.client.SoundManagerAccessor;
 import com.github.xandergos.terraindiffusionmc.trees.block.BranchBlock;
+import com.mojang.blaze3d.audio.Channel;
 import com.mojang.logging.LogUtils;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -17,6 +18,8 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
+import org.lwjgl.openal.AL10;
+import org.lwjgl.openal.EXTEfx;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -37,6 +40,8 @@ public final class SoundPhysicsLink {
     private static final boolean INSTALLED = FabricLoader.getInstance().isModLoaded("sound_physics_remastered");
     /** Ticks between two workings of a sound: while the ear moves, while it stands, and for one hardly heard. */
     private static final int MOVING = 10, STANDING = 20, FAINT = 60;
+    /** The filter changes by so much a tick at most (dB): a door that opens, a corner that one walks round, is no switch. */
+    private static final float SHIFT = 4;
     /** Sounds worked out in a tick at most: new ones, others. */
     private static final int NEW_A_TICK = 4, A_TICK = 1;
     /** Sounds known only by their direction (the wind over the land, far surf, thunder) are put this far away (blocks). */
@@ -44,7 +49,7 @@ public final class SoundPhysicsLink {
     private static final BlockPos.MutableBlockPos POS = new BlockPos.MutableBlockPos();
 
     private static final List<PlacedSound> playing = new ArrayList<>();
-    private static MethodHandle work, enabled, moves, far;
+    private static MethodHandle work, enabled, moves, far, filter;
     private static boolean sought, on, theirs;
     private static double reach;
     private static long ticks, nanosHere, counted;
@@ -111,12 +116,21 @@ public final class SoundPhysicsLink {
             if (ticks % 5 == 0) for (PlacedSound s : playing) start(s);
         } else if (!mc.isPaused()) {
             Vec3 ear = mc.gameRenderer.mainCamera().position();
+            if (!playing.isEmpty()) {   // (has a door opened or shut?)
+                PlacedSound s = playing.get((int) (ticks % playing.size()));
+                boolean hidden = s.hidden;
+                if (!s.isRelative() && s.asked >= 0) {
+                    way(mc.level, s, new Vec3(s.x(), s.y(), s.z()), ear);
+                    s.due |= s.hidden != hidden;
+                }
+            }
+            for (PlacedSound s : playing) if (s.shifting) channels.get(s).execute(c -> shift(s, c));
             for (int n = 0, fresh = 0; n < NEW_A_TICK; n++) {
                 PlacedSound next = null;
                 long late = -1;
                 for (PlacedSound s : playing) {
                     if (s.isRelative() || s.asked >= 0 && !s.isLooping() && s.getVolume() < 0.02f) continue;
-                    long l = s.asked < 0 ? 1000 : ticks - s.asked - (s.getVolume() < 0.01f ? FAINT : s.ear.distanceToSqr(ear) > 0.25 ? MOVING : STANDING);
+                    long l = s.asked < 0 ? 1000 : s.due ? 999 : ticks - s.asked - (s.getVolume() < 0.01f ? FAINT : s.ear.distanceToSqr(ear) > 0.25 ? MOVING : STANDING);
                     if (l > late) {
                         late = l;
                         next = s;
@@ -133,6 +147,7 @@ public final class SoundPhysicsLink {
 
     private static void ask(ClientLevel level, PlacedSound s, ChannelAccess.ChannelHandle channel, Vec3 ear) {
         s.asked = ticks;
+        s.due = false;
         s.ear = ear;
         Vec3 own = new Vec3(s.x(), s.y(), s.z()), from = way(level, s, own, ear);
         SoundSource source = s.getSource();
@@ -146,6 +161,7 @@ public final class SoundPhysicsLink {
             try {
                 Vec3 at = (Vec3) work.invokeExact(((SoundChannelAccessor) c).terrainDiffusion$source(), from.x, from.y, from.z, source, name);
                 s.found = bend(own, at == null ? from : at, ear);
+                filtered(s, c);
             } catch (Throwable e) {
                 lost(e);
             }
@@ -154,6 +170,38 @@ public final class SoundPhysicsLink {
             worked.incrementAndGet();
             most.accumulateAndGet(t, Math::max);
         });
+    }
+
+    /** That mod has set its filter for this sound at once: it is put back, and goes there in steps. */
+    private static void filtered(PlacedSound s, Channel c) throws Throwable {
+        if (filter == null) return;
+        int f = (int) filter.invoke();
+        s.wanted = new float[]{decibel(EXTEfx.alGetFilterf(f, EXTEfx.AL_LOWPASS_GAIN)), decibel(EXTEfx.alGetFilterf(f, EXTEfx.AL_LOWPASS_GAINHF))};
+        if (s.now == null) s.now = s.wanted.clone();
+        else shift(s, c);
+    }
+
+    private static void shift(PlacedSound s, Channel c) {
+        if (s.wanted == null || !c.playing()) return;
+        boolean there = true;
+        for (int i = 0; i < 2; i++) {
+            float d = s.wanted[i] - s.now[i];
+            there &= Math.abs(d) <= SHIFT;
+            s.now[i] += Math.max(-SHIFT, Math.min(SHIFT, d));
+        }
+        s.shifting = !there;
+        try {
+            int f = (int) filter.invoke();
+            EXTEfx.alFilterf(f, EXTEfx.AL_LOWPASS_GAIN, (float) Math.pow(10, s.now[0] / 20));
+            EXTEfx.alFilterf(f, EXTEfx.AL_LOWPASS_GAINHF, (float) Math.pow(10, s.now[1] / 20));
+            AL10.alSourcei(((SoundChannelAccessor) c).terrainDiffusion$source(), EXTEfx.AL_DIRECT_FILTER, f);
+        } catch (Throwable e) {
+            filter = null;
+        }
+    }
+
+    private static float decibel(float gain) {
+        return 20 * (float) Math.log10(Math.max(gain, 0.003f));
     }
 
     /** Before a sound starts, where that mod works it out by itself: has it told the place its rays are to start from. */
@@ -174,6 +222,7 @@ public final class SoundPhysicsLink {
         Vec3 from = clear(level, s.origin == null ? own : s.origin, ear), at = from, was = s.rays;
         s.seen = 1f;
         double least = between(level, from, ear);
+        s.hidden = least > 0;
         if (least > 0 && s.wide > 0) {
             boolean one = s.spots == null;
             int n = one ? 8 : 3, all = 0, free = 0;
@@ -187,14 +236,17 @@ public final class SoundPhysicsLink {
                     Vec3 q = clear(level, new Vec3(x, y, z), ear);
                     double b = between(level, q, ear);
                     all++;
-                    if (b == 0) free++;
-                    b += 0.01 * q.distanceTo(from) - (was != null && q.distanceToSqr(was) < 2 ? 0.1 : 0);
+                    boolean clear = b == 0;
+                    if (clear) free++;
+                    // (it stays with the opening it is heard through; with the door shut again it goes back to where it was before)
+                    b += 0.01 * q.distanceTo(from) - (clear && was != null && q.distanceToSqr(was) < 2 ? 0.1 : 0);
                     if (b < least) {
                         least = b;
                         at = q;
                     }
                 }
             }
+            s.hidden = free == 0;
             // (no softer than through a wall, which leaves 0.74 of it there)
             if (free > 0) s.seen = (float) Math.max(0.85, Math.min(1, Math.sqrt(2.0 * free / all)));
         }
@@ -294,6 +346,13 @@ public final class SoundPhysicsLink {
                     int.class, double.class, double.class, double.class, SoundSource.class, Identifier.class));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             lost(e);
+        }
+        try {
+            var f = Class.forName("com.sonicether.soundphysics.SoundPhysics").getDeclaredField("directFilter0");
+            f.setAccessible(true);
+            filter = MethodHandles.lookup().unreflectGetter(f);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            filter = null;   // (its filter then changes at once)
         }
         return work != null;
     }
