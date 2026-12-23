@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
@@ -65,6 +66,7 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
         if (!grid.any) return false;
 
         FastNoiseLite noise = ColumnFeatureUtil.simplex(level.getSeed(), cfg.biome().identifier().hashCode(), 3);
+        boolean town = SettlementVeto.ready(cx, cz);
         // pool mask for the chunk plus a one-block border (needed for edges)
         int S = 18;
         boolean[] pool = new boolean[S * S];
@@ -79,7 +81,7 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
                 if (!grid.inside(x, z)) continue;
                 float n = noise.at(x * (double) cfg.scale(), z * (double) cfg.scale());
                 float v = cfg.ridged() ? 1f - 12f * Math.abs(n) : n;
-                if (v <= cfg.threshold()) continue;
+                if (v <= cfg.threshold() || town && SettlementVeto.used(x, z, 2)) continue;
                 if (!contained(level, probe, x, z, h, cfg.depth())) continue;
                 pool[k] = true;
             }

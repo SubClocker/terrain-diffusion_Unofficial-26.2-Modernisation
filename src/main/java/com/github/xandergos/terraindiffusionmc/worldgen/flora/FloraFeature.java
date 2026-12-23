@@ -9,6 +9,7 @@ import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
 import com.github.xandergos.terraindiffusionmc.world.WorldDeadwood;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
+import com.github.xandergos.terraindiffusionmc.worldgen.CoastVeto;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.worldgen.wetland.PeatBog;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField;
@@ -2406,10 +2407,9 @@ public final class FloraFeature {
                 Placer p = res.configured.get(chosen.id());
                 if (p == null) return false;
                 if (s.needWater && !nearWater(x, y - 1, z)) return false;
-                boolean tall = p.configured != null && p.configured.feature() instanceof BambooFeature;
-                // canes grow as high as a house: in a settlement they keep the distance trees keep, not that of grass
-                if (tall && town && SettlementVeto.vetoed(x, z, true)) return false;
-                BlockState[] limbs = tall ? limbs(pos) : null;
+                // bamboo grows as high as a house, reeds and papyrus higher than a man: they keep more distance than grass
+                if (town && p.configured != null && CoastVeto.settled(p.configured, pos)) return false;
+                BlockState[] limbs = p.configured != null && p.configured.feature() instanceof BambooFeature ? limbs(pos) : null;
                 boolean ok = p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5)), pos);
                 if (limbs != null) for (int i = 0; i < limbs.length; i++) if (limbs[i] != null) level.setBlock(pos.above(i), limbs[i], 2);
                 return ok;

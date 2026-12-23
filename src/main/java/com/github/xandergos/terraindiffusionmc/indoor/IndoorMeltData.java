@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.indoor;
 
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
@@ -154,7 +155,7 @@ public final class IndoorMeltData extends SavedData {
             long t = newest(e.getValue());
             if (now - t <= TTL && t <= now) continue;
             BlockPos bp = BlockPos.of(k);
-            if (!level.isLoaded(bp)) continue;
+            if (!Loaded.at(level, bp)) continue;
             if (p == null || !p.consumed(Block.getId(level.getBlockState(bp)))) drop.add(k);
         }
         for (int i = 0; i < drop.size(); i++) remove(drop.getLong(i));

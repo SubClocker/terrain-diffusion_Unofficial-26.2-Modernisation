@@ -7,6 +7,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.Hei
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.mojang.serialization.Codec;
 import java.util.Optional;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -217,6 +218,8 @@ public class DunesFeature extends Feature<DunesFeature.Config> {
         Relief relief = new Relief(level.getSeed(), cfg.biome(), cfg.maxHeight(), cfg.wavelength(), cfg.coverage());
         int r = shoreRadius(cfg.maxHeight()), n = 16 + 2 * r;
         boolean[] wet = water(level, SeaLevelShift.isOurs(ctx.chunkGenerator()), cfg, cx, cz, r);
+        // towards houses, streets and fields they run out as they do towards water: people level the sand there
+        if (SettlementVeto.ready(cx, cz)) for (int i = 0; i < n * n; i++) wet[i] |= SettlementVeto.used(cx - r + i % n, cz - r + i / n, 0);
 
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         boolean placed = false;

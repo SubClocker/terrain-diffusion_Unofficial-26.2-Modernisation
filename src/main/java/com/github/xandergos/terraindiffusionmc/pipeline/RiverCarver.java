@@ -291,6 +291,11 @@ final class RiverCarver {
     }
 
     static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, Cells rivers) {
+        return carve(elev, H, W, i0, j0, scale, rivers, RES / scale);
+    }
+
+    /** @param stepM size of a block (m) the rapids are made for: another than the pixels' own where the cut is to fit a tile's river */
+    static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, Cells rivers, float stepM) {
         boolean natural = WorldTerrain.naturalRivers();
         float bm = RES / scale;    // metres per block
         // half width a channel is carved at the least: a block (two blocks wide); where relief
@@ -512,7 +517,7 @@ final class RiverCarver {
                         }
                     }
                     if (bedProf != null && near != null) {
-                        Rapids steps = Rapids.of(r, cr.reaches, bm);
+                        Rapids steps = Rapids.of(r, cr.reaches, stepM);
                         if (steps != null) {
                             if (rapids == null || rapids.length <= id) rapids = rapids == null ? new Rapids[id + 4] : Arrays.copyOf(rapids, id + 4);
                             rapids[id] = steps;
