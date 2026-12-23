@@ -26,7 +26,7 @@ import java.util.Map;
  *   <li>the new land is low, and beaches lie where the waves rule and not where the river does;</li>
  *   <li>in the finished tiles at scale 8 and 4 every river column holds water, a block border between two tiles has the same
  *       water on both sides, and at sea level the water right beside the bank is one block deep;</li>
- *   <li>the river above its first fork runs as its arms do: no still water feeds them.</li>
+ *   <li>round its first fork the river, its arms and the brooks that join them all run: no still water lies beside a current.</li>
  * </ul>
  */
 public final class RiverDeltaCheck {
@@ -184,24 +184,44 @@ public final class RiverDeltaCheck {
             // (a bed over 7 m deep right at an undercut bank is two blocks deep by the height table alone)
             say(wall <= 0.01f * bank, "%s, scale %d: %d columns of water at sea level beside the bank, %d deeper than a block", name, s, bank, wall);
             RiverRouter.Reach first = d.arms.get(0);
-            int z = Math.floorDiv(Math.round(first.i[0] * s) - 128, 256) * 256, x = Math.floorDiv(Math.round(first.j[0] * s) - 128, 256) * 256, still = 0, runs = 0;
-            for (int q = 0; q < 4; q++) {
-                var t = LocalTerrainProvider.getInstance().fetchHeightmap(z + q / 2 * 256, x + q % 2 * 256, z + q / 2 * 256 + 256, x + q % 2 * 256 + 256);
-                if (t.water == null || t.flow == null) continue;
-                for (int y = 0; y < 255; y++) for (int c = 0; c < 255; c++) {
-                    if (t.water[y][c] != 0) continue;
-                    int f = t.flow[y][c] & 255;
-                    if (f > 1) runs++;
-                    for (int e = 0; e < 2; e++) {
-                        if (t.water[y + e][c + 1 - e] != 0) continue;
-                        int g = t.flow[y + e][c + 1 - e] & 255;
-                        if (Math.max(f, g) >= 76 && Math.min(f, g) == 0) still++;
-                    }
-                }
-            }
-            say(still < 25, "%s, scale %d: round the first fork %d columns at sea level run, %d places where still water lies beside a current of 0.3 m/s", name, s, runs, still);
+            stillWater(name, s, Math.round(first.i[0] * s), Math.round(first.j[0] * s));
         }
         scale.set(null, 8);
+    }
+
+    /**
+     * Still water beside a current of 0.3 or more, where one of the two lies at sea level, in the 4 x 4 tiles round the first
+     * fork and across the borders between them. (Where a river runs into a lake higher up its current ends there, as it should.)
+     */
+    private static void stillWater(String name, int s, int fz, int fx) {
+        int T = 256, m = 4, z = Math.floorDiv(fz + T / 2, T) * T - m / 2 * T, x = Math.floorDiv(fx + T / 2, T) * T - m / 2 * T, runs = 0, still = 0, at = 0;
+        short none = LocalTerrainProvider.HeightmapData.NO_WATER;
+        short[] water = new short[m * m * T * T], flow = new short[m * m * T * T];
+        java.util.Arrays.fill(water, none);
+        for (int q = 0; q < m * m; q++) {
+            int tz = q / m * T, tx = q % m * T;
+            var t = LocalTerrainProvider.getInstance().fetchHeightmap(z + tz, x + tx, z + tz + T, x + tx + T);
+            if (t.water == null || t.flow == null) continue;
+            for (int y = 0; y < T; y++) {
+                System.arraycopy(t.water[y], 0, water, (tz + y) * m * T + tx, T);
+                System.arraycopy(t.flow[y], 0, flow, (tz + y) * m * T + tx, T);
+            }
+        }
+        StringBuilder where = new StringBuilder();
+        for (int y = 0; y < m * T; y++)
+            for (int c = 0; c < m * T; c++) {
+                int p = y * m * T + c, f = flow[p] & 255;
+                if (water[p] == none) continue;
+                if (water[p] == 0) at++;
+                if (water[p] == 0 && f > 1) runs++;
+                for (int e = 0; e < 2; e++) {
+                    if (e == 0 ? c + 1 >= m * T : y + 1 >= m * T) continue;
+                    int o = e == 0 ? p + 1 : p + m * T, g = flow[o] & 255;
+                    if (water[o] == none || water[p] != 0 && water[o] != 0 || Math.max(f, g) < 77 || Math.min(f, g) > 1) continue;
+                    if (still++ < 4) where.append(String.format(Locale.ROOT, " z %d x %d", z + y, x + c));
+                }
+            }
+        say(still == 0 && runs > 0, "%s, scale %d: round the first fork %d of %d columns at sea level run, %d places where still water lies beside a current of 0.3%s", name, s, runs, at, still, where);
     }
 
     public static void main(String[] a) throws Exception {

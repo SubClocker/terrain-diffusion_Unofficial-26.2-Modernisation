@@ -466,7 +466,11 @@ public final class RiverDelta {
             // (what led the river on from its old mouth into the sea)
             if (home && r.mouth && Math.hypot(r.i[0] - mouthI, r.j[0] - mouthJ) < 1.5f) continue;
             RiverRouter.Reach c = clipped(r, i0, j0, used);
-            if (c != null) list.add(c);
+            if (c == null) continue;
+            // what runs into an arm, or into the river above its head, runs down to it as it does
+            if (c == r && (home && r.junction || inArm(r.i[r.n - 1], r.j[r.n - 1]))) c = part(r, r.n, r.junction);
+            if (c != r) c.toArms = true;
+            list.add(c);
         }
         for (RiverRouter.Reach a : arms) {
             if (a.maxI < i0 || a.maxJ < j0 || a.minI > i0 + cells || a.minJ > j0 + cells) continue;
