@@ -49,6 +49,11 @@ final class CastleStand extends LoneStand {
         return KEPT.keepsOff(x, z, tree);
     }
 
+    /** The one with this id if it is planned already. */
+    static CastleStand peek(long id) {
+        return KEPT.peek(id);
+    }
+
     /** What stands for a castle in its own frame; null where nothing found room. */
     static CastleStand of(Castles.Standing at) {
         Castles.Site s = at.site();

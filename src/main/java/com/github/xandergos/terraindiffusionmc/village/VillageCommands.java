@@ -136,7 +136,13 @@ public final class VillageCommands {
                 int ox = o.x() + (o.id() == l.l().b.id() ? l.l().bShift : 0) + l.shiftX() + f.shift;
                 String name = SettlementNames.of(o), way = cls[l.l().cls];
                 if (RoadNetwork.lone(o)) {
-                    sb.append(String.format(Locale.ROOT, "%n  %s to the %s at %d, %d (%.0f blocks)", way, CastleRoads.is(o) ? "castle" : "monastery " + name, ox, o.z(), l.l().length()));
+                    // a monastery at its gate, as far as that is known
+                    SettlementIndex.Standing at = MonasteryRoads.is(o) ? MonasteryRoads.peek(new SettlementIndex.Placed(o, ox - o.x())) : null;
+                    if (at != null && at.place() != null) {
+                        ox = at.place().x();
+                        o = at.place().s();
+                    }
+                    sb.append(String.format(Locale.ROOT, "%n  %s to the %s at %d, %d (%s%.0f blocks)", way, CastleRoads.is(o) ? "castle" : "monastery " + name, ox, o.z(), at != null && at.decided() && at.place() == null ? "site rejected, " : "", l.l().length()));
                     continue;
                 }
                 SettlementBook.Place built = SettlementBook.of(o.id());   // (the list's number is a guess from before the ground is known)

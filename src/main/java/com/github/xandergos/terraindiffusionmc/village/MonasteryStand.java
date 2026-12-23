@@ -57,6 +57,11 @@ final class MonasteryStand extends LoneStand {
         return KEPT.keepsOff(x, z, tree);
     }
 
+    /** The one with this id if it is planned already. */
+    static MonasteryStand peek(long id) {
+        return KEPT.peek(id);
+    }
+
     /** What stands for a monastery in its own frame; null where nothing found room. */
     static MonasteryStand of(Monasteries.Standing at) {
         Monasteries.Site s = at.site();

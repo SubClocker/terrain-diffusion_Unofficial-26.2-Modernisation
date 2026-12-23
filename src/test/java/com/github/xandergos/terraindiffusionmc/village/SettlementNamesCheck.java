@@ -105,6 +105,11 @@ public class SettlementNamesCheck {
         return new SettlementIndex.Settlement(s.id(), s.x() + 700, s.z() - 900, s.livelihood(), s.kind(), s.waterX(), s.waterZ(), houses, s.suitability(), 2 * s.coreRadius(), 2 * s.radius(), s.seed(), s.guessX(), s.guessZ(), s.world());
     }
 
+    /** Places without their names, in one order. */
+    private static List<String> unnamed(List<SettlementBook.Place> l) {
+        return l.stream().map(p -> new SettlementBook.Place(p.id(), "", p.x(), p.z(), p.buildings(), p.core(), p.radius(), p.lives(), p.site(), p.marks(), p.version()).toString()).sorted().toList();
+    }
+
     @SuppressWarnings("unchecked")
     public static void main(String[] args) throws Exception {
         SettlementListCheck.game(Path.of(args[0]));
@@ -207,6 +212,28 @@ public class SettlementNamesCheck {
         check(board + " of them have no board with their own name", board == 0);
         check(posts + " names with an arrow or a distance on signs in them and along the roads, " + ways + " of the towns' own neighbours; " + wrong + " are nobody's", posts > 0 && ways > 0 && wrong == 0);
         check("the explorer finds " + found + " of them by the name", found == towns);
+
+        // a world from before the names hung on the place alone
+        SettlementBook old = new SettlementBook();
+        int was = 0;
+        for (SettlementIndex.Placed p : list) if (was < 50 && p.shiftX() == 0) {
+            old.write(new SettlementBook.Place(p.s().id(), was % 7 == 6 ? "" : "Before " + was, p.x(), p.s().z(), was % 7 == 6 ? 0 : 9, 40, 90, p.s().livelihood(), p.s().kind(), 0, 3));
+            was++;
+        }
+        old.take();
+        java.util.UUID ann = new java.util.UUID(1, 2), bob = new java.util.UUID(3, 4);
+        for (SettlementIndex.Placed p : list) old.visit(ann, p.x(), p.s().z());
+        old.visit(bob, list.get(0).x(), list.get(0).s().z());
+        List<SettlementBook.Place> before = old.placesKnownTo(ann), his = old.placesKnownTo(bob);
+        old.setDirty(false);
+        old.rename();
+        List<SettlementBook.Place> now = old.placesKnownTo(ann);
+        check("the book of an older world: " + now.size() + " places known, all with the names of today", now.size() > 30 && old.isDirty() && now.stream().allMatch(p -> p.name().equals(SettlementNames.of(p.id()))));
+        check("nothing else of them has changed, nor who knows them", unnamed(before).equals(unnamed(now)) && unnamed(his).equals(unnamed(old.placesKnownTo(bob))) && old.knownTo(ann).size() == now.size());
+        var tag = SettlementBook.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, old).getOrThrow();
+        SettlementBook again = SettlementBook.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag).getOrThrow();
+        again.rename();
+        check("opened a second time it finds nothing to change", !again.isDirty() && Set.copyOf(again.placesKnownTo(ann)).equals(Set.copyOf(now)) && again.knownTo(bob).equals(old.knownTo(bob)));
 
         int boards = 0, other = 0;
         for (Monasteries.Monastery m : Monasteries.in(-R, -R, R, R)) {

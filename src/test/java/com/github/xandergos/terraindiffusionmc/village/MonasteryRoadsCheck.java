@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -12,7 +13,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Self-checking test of the roads to the monasteries (run its main, with a folder to play in): on the made-up hills of
@@ -115,7 +119,7 @@ public class MonasteryRoadsCheck {
                     break;
                 }
             }
-            if (with > 14) continue;
+            if (with > 40) continue;
             // where it stands
             Monasteries.Site s = Monasteries.onGround(m);
             RoadNetwork.Link g = RoadNetwork.standing(listed(l, to), false, true);
@@ -129,7 +133,7 @@ public class MonasteryRoadsCheck {
             if (Math.hypot(ex - s.road().x(), ez - s.road().z()) < 60) ends++;
             int at = s.ground().at((int) ex, (int) ez);
             if (at < 0 || s.ground().use()[at] != 2) clear++;
-            if (stand > 6) continue;
+            if (stand > 6 && (stand > 30 || walkers > 13 || height(s.x(), s.z()) - height(s.road().x(), s.road().z()) < 4)) continue;   // (more of those that lie above their road)
             // the finished road and the way that comes to meet it
             int T = Terrain.size(), tx = Math.floorDiv((int) Math.floor(ex), T) * T, tz = Math.floorDiv((int) Math.floor(ez), T) * T;
             RoadTile tile = RoadTile.tile(tx, tz);
@@ -144,6 +148,7 @@ public class MonasteryRoadsCheck {
                 MonasteryStand b = q.site().of().id() == m.id() ? MonasteryStand.of(q) : null;
                 if (b == null || b.plan == null) continue;
                 ways++;
+                if (b.met) walks(tile, l.key, s, b);
                 if (b.met) on++;
                 else System.out.println("     not met: " + s.place() + " " + s.size() + ", gate " + b.plan.gate() + ", road ends " + ex + " " + ez);
             }
@@ -158,6 +163,9 @@ public class MonasteryRoadsCheck {
         check("where none stands it ends at a farm, " + bare, far == 0);
         check("the ground carries the last stretch, " + line + " of " + Math.min(6, stand), line >= Math.min(6, stand) - 1);
         check("the monastery's way comes to it, " + on + " of " + ways, on >= ways - 1 && ways > 0);
+        check("somebody who walks it comes to the gate, " + there + " of " + walkers + ", and home again, " + back, walkers > 0 && there == walkers && back == walkers);
+        System.out.println("steps on the ways: " + above + " of " + walkers + " gates lie 3 blocks and more above the road; " + stepped + " ways have a step of a whole block up, " + steps + " in all");
+        check("nothing stands in the way or is too high to jump, " + walls + " times it is", walls == 0);
 
         check(boats + " of the " + sea + " without a road have a landing, the others no place", lost == 0);
 
@@ -294,6 +302,81 @@ public class MonasteryRoadsCheck {
         check("each once in the town's list, " + asked + " asked, " + twice + " not", twice == 0);
         check("each once in the squares round the town, " + round + " not; beside the town's own square, " + alone + " not", round == 0 && alone == 0);
         check("once for the tiles there, " + ground + " not; streets of " + streets + " of " + planned + " towns lead to it", ground == 0 && planned > 0 && streets == planned);
+    }
+
+    private static int walkers, there, back, above, stepped, steps, walls;
+
+    /** The height one stands at in a column that somebody comes to at {@code y}; NaN when there is no room for him. */
+    private static double level(LightStandCheck.Built w, int x, int z, double y) {
+        for (int k = (int) Math.floor(y) + 2; k > y - 6; k--) {
+            double top = top(w, x, k, z);
+            if (Double.isNaN(top) || top > 1 || top(w, x, k + 1, z) == top(w, x, k + 1, z) || top(w, x, k + 2, z) == top(w, x, k + 2, z)) continue;
+            return k + top;
+        }
+        return Double.NaN;
+    }
+
+    /** How high a block reaches for one who walks; NaN when he walks through it. */
+    private static double top(LightStandCheck.Built w, int x, int y, int z) {
+        var s = w.put.get(net.minecraft.core.BlockPos.asLong(x, y, z));
+        if (s == null) return y < height(x, z) ? 1 : Double.NaN;
+        if (s.getBlock() instanceof net.minecraft.world.level.block.DoorBlock || s.getBlock() instanceof net.minecraft.world.level.block.FenceGateBlock) return Double.NaN;
+        var v = s.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO);
+        return v.isEmpty() ? Double.NaN : v.max(net.minecraft.core.Direction.Axis.Y);
+    }
+
+    /** Somebody comes along the finished road from 90 blocks off, block by block to where the travellers are sent next, up to the gate; and goes home again. */
+    private static void walks(RoadTile tile, long key, Monasteries.Site s, MonasteryStand b) throws ReflectiveOperationException {
+        Field u = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+        u.setAccessible(true);
+        Entity e = (Entity) u.getType().getMethod("allocateInstance", Class.class).invoke(u.get(null), Villager.class);
+        Field at = Entity.class.getDeclaredField("position");
+        at.setAccessible(true);
+        at.set(e, Vec3.ZERO);
+        for (RoadTile.Pass p : tile.passes) {
+            if (p.link().key != key || p.line == null || p.line.length() < 60) continue;
+            int i = p.line.n - 1;
+            while (i > 0 && p.line.length() - p.line.s[i] < 90) i--;
+            walkers++;
+            double x = p.line.x[i], z = p.line.z[i], x0 = x, z0 = z;
+            MonasteryPlan.Gate g = b.plan.gate();
+            LightStandCheck.Built w = LightStandCheck.draw(MonasteryRoadsCheck::height, g.x(), g.z(), 130, 1, (sink, cx, cz) -> {
+                if (cx << 4 >= tile.x0 && cz << 4 >= tile.z0 && cx << 4 < tile.x0 + Terrain.size() && cz << 4 < tile.z0 + Terrain.size()) tile.draw(sink, cx, cz);
+                MonasteryStand.draw(MonasteryStand.near(cx, cz), sink, cx, cz);
+            });
+            double y = level(w, (int) Math.floor(x), (int) Math.floor(z), p.line.y == null ? height((int) x, (int) z) : p.line.y[i]), low = y;
+            int full = 0;
+            for (boolean to : new boolean[]{true, false}) {
+                Travellers.Trip t = new Travellers.Trip(e, p.link(), p.pl.shiftX(), to, "walker");
+                double off = 0;
+                int n = 0;
+                while (n++ < 400 && Math.hypot(x - (to ? t.destX() : x0), z - (to ? t.destZ() : z0)) >= (to ? t.arriveRadius() : 14)) {
+                    Vec3 q = Travellers.nextTarget(t, x, z, 10);
+                    double d = Math.hypot(q.x - x, q.z - z);
+                    if (d < 0.01) break;
+                    int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+                    x += (q.x - x) / Math.max(1, d);
+                    z += (q.z - z) / Math.max(1, d);
+                    if (to && ((int) Math.floor(x) != bx || (int) Math.floor(z) != bz)) {
+                        double h = level(w, (int) Math.floor(x), (int) Math.floor(z), y);
+                        if (Double.isNaN(h) || h - y > 1.25) {
+                            walls++;
+                            System.out.println("     no way on at " + (int) Math.floor(x) + " " + (int) Math.floor(z) + ", from " + y + " to " + h + ", on the way to " + s.place() + " at " + s.x() + " " + s.z() + ", gate " + g.x() + " " + g.z());
+                        } else if (h - y > 0.6) full++;
+                        if (!Double.isNaN(h)) y = h;
+                    }
+                    if (b.takes((int) Math.floor(x), (int) Math.floor(z)) && Math.hypot(x - g.x(), z - g.z()) > 6) off++;
+                }
+                boolean ok = n < 400 && off == 0 && (!to || Math.hypot(x - g.x(), z - g.z()) < 8);
+                if (ok && to) there++;
+                if (ok && !to) back++;
+                if (!ok) System.out.println("     a traveller does not get " + (to ? "to the gate" : "home") + ": " + s.place() + " at " + s.x() + " " + s.z() + ", " + n + " steps, now " + (int) x + " " + (int) z + ", gate " + g.x() + " " + g.z() + ", in walls and fields " + (int) off);
+            }
+            if (y - low >= 3) above++;
+            if (full > 0) stepped++;
+            steps += full;
+            return;
+        }
     }
 
     private static long times(List<RoadNetwork.PlacedLink> l, RoadNetwork.Link k) {

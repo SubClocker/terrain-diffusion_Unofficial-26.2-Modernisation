@@ -26,6 +26,8 @@ abstract class LoneStand {
     boolean met;
     /** The name and what it is, for a board beside the way near the gate; null: there is none. */
     String[] board;
+    /** That way from the gate outwards, {x, z}; null where the gate is by the road, or none leads to it. */
+    private double[][] walk;
     /** The ground it looked at (n blocks each way), and which columns of it are in use: 2 built, planted or trodden, 1 too close for a tree. */
     private final int x0, z0, n;
     private final byte[] use;
@@ -165,7 +167,15 @@ abstract class LoneStand {
         Earthworks.run(l, Things.works(pal), seed, false, false);
         l.emit();
         way = l.o.bake();
+        if (ends) walk = new double[][]{java.util.Arrays.copyOf(r.x, end + 1), java.util.Arrays.copyOf(r.z, end + 1)};
         return true;
+    }
+
+    /** The way from the gate of the monastery or the castle at the end of a road out to it, {x, z} in its own frame; null as long as none is there. Never waits. */
+    static double[][] walk(SettlementIndex.Settlement end) {
+        long id = end.id() << 8 >> 8;   // (without its mark)
+        LoneStand s = CastleRoads.is(end) ? CastleStand.peek(id) : MonasteryRoads.is(end) ? MonasteryStand.peek(id) : null;
+        return s == null ? null : s.walk;
     }
 
     /** The board beside the first blocks of the way, read by who comes up. */
@@ -254,6 +264,12 @@ abstract class LoneStand {
             S s = f.join();
             if (s != null) see(new Seen(s, id, shift), world);
             return s;
+        }
+
+        /** The one with this id if it is there already; never waits. */
+        S peek(long id) {
+            CompletableFuture<S> f = all.get(id);
+            return f == null ? null : f.getNow(null);
         }
 
         private void see(Seen s, int world) {

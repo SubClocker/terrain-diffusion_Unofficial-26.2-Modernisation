@@ -476,9 +476,9 @@ final class ExplorerSettlements {
         };
     }
 
-    /** The way by road from the middle of one place to the middle of the other (blocks): the road between them and its ends in both. */
+    /** The way by road from the middle of one place to the middle of the other (blocks): the road between them and its ends in both; to a monastery or a castle it ends at the gate. */
     static long length(RoadNetwork.Link l) {
-        return Math.round(l.length() + Math.hypot(l.pax - l.a.x(), l.paz - l.a.z()) + Math.hypot(l.pbx - l.bx(), l.pbz - l.b.z()));
+        return Math.round(l.length() + Math.hypot(l.pax - l.a.x(), l.paz - l.a.z()) + (RoadNetwork.lone(l.b) ? 0 : Math.hypot(l.pbx - l.bx(), l.pbz - l.b.z())));
     }
 
     /** A road of the main lines, which stays in wide views. */
