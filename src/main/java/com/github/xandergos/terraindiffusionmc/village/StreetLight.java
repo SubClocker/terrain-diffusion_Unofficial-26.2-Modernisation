@@ -25,6 +25,8 @@ final class StreetLight {
     private final byte[] light;
     /** Of the seven blocks above every column: 0 not looked at yet, 1 light passes, 2 it does not. */
     private final byte[] shut;
+    /** Columns where the drawing has blocks below or above those seven that may let light through. */
+    private final boolean[] odd;
     /** The light of the lamp looked at, in a box round it, and the {@link #lit} places of the box it has reached. */
     private final byte[] box = new byte[D * D * D];
     private final int[] queue = new int[D * D * D];
@@ -37,6 +39,7 @@ final class StreetLight {
         this.t = f.t;
         light = new byte[t.w * t.h];
         shut = new byte[t.w * t.h * (HIGH + 1)];
+        odd = new boolean[t.w * t.h];
     }
 
     /** A place for a lamp: where its light comes from, and what hangs it there. */
@@ -49,6 +52,10 @@ final class StreetLight {
     /** Hangs what is missing and returns how many columns stay dark. */
     int run() {
         if (f.wealth <= 0.35) f.p.notes.add("back lanes without lamps");
+        // what the drawing sets goes before what the houses have
+        Arrays.fill(shut, (byte) 1);
+        s.houses(this::look);
+        l.o.each(this::look);
         for (int[] o : s.lamps()) add(o[0], o[1], o[2]);
         boolean[] near = near();
         List<int[]> dark = new ArrayList<>();
@@ -76,21 +83,33 @@ final class StreetLight {
     /** The place within reach of a dark column whose lamp would light that one and most of the others; null without one. */
     private Spot best(int[] c, List<int[]> dark, int reach) {
         Spot best = null;
-        double most = 0;
         List<int[]> open = new ArrayList<>();
         for (int[] d : dark) if (Math.abs(d[0] - c[0]) < reach + FULL && Math.abs(d[1] - c[1]) < reach + FULL && light[t.i(d[0], d[1])] == 0) open.add(d);
-        for (Spot p : spots(c[0], c[1], reach)) {
-            // at best it lights all that lies near enough
-            int near = 0;
-            for (int[] d : open) if (Math.abs(d[0] - p.x) + Math.abs(d[1] - p.z) < FULL) near++;
-            if (near * p.cost <= most) continue;
+        // the most a place could light is all that lies near enough; the most promising come first, and of two as good the nearer one is taken
+        List<Spot> from = spots(c[0], c[1], reach);
+        int[] most = new int[from.size()];
+        Integer[] order = new Integer[most.length];
+        for (int n = 0; n < most.length; n++) {
+            Spot p = from.get(n);
+            order[n] = n;
+            for (int[] d : open) {
+                int up = l.y(d[0], d[1]) - p.y;
+                if (Math.abs(d[0] - p.x) + Math.abs(d[1] - p.z) + (up > 0 ? up : Math.max(0, -1 - up)) < FULL) most[n]++;
+            }
+        }
+        Arrays.sort(order, (a, b) -> Double.compare(most[b] * from.get(b).cost, most[a] * from.get(a).cost));
+        double v = 0;
+        int at = -1;
+        for (int n : order) {
+            Spot p = from.get(n);
+            if (most[n] * p.cost < v || most[n] == 0) break;
             spread(p.x, p.y, p.z);
             if (glow(c[0], c[1]) == 0) continue;
-            int n = 0;
-            for (int[] d : open) if (glow(d[0], d[1]) > 0) n++;
-            double v = n * p.cost;
-            if (v <= most) continue;
-            most = v;
+            int m = 0;
+            for (int[] d : open) if (glow(d[0], d[1]) > 0) m++;
+            if (m * p.cost < v || m * p.cost == v && n > at) continue;
+            v = m * p.cost;
+            at = n;
             best = p;
         }
         return best;
@@ -167,9 +186,16 @@ final class StreetLight {
         queue[lit++] = to;
     }
 
+    private void look(int x, int y, int z, BlockState b) {
+        if (!t.in(x, z)) return;
+        int up = y - l.y(x, z);
+        if (up < 0 || up > HIGH) odd[t.i(x, z)] |= b.getLightDampening() < FULL;
+        else shut[t.i(x, z) * (HIGH + 1) + up] = (byte) (b.getLightDampening() >= FULL ? 2 : 1);
+    }
+
     private boolean shut(int x, int y, int z) {
         int i = t.i(x, z), up = y - l.y(x, z);
-        if (up < 0 || up > HIGH) return blocks(x, y, z);
+        if (up < 0 || up > HIGH) return !odd[i] || blocks(x, y, z);
         int at = i * (HIGH + 1) + up;
         if (shut[at] == 0) shut[at] = (byte) (blocks(x, y, z) ? 2 : 1);
         return shut[at] == 2;
@@ -179,7 +205,9 @@ final class StreetLight {
     private void forget(int x0, int z0) {
         for (int z = Math.max(t.z0, z0 - 4); z < Math.min(t.z0 + t.h, z0 + 5); z++) {
             int a = Math.max(t.x0, x0 - 4), b = Math.min(t.x0 + t.w, x0 + 5);
-            if (a < b) Arrays.fill(shut, t.i(a, z) * (HIGH + 1), (t.i(b - 1, z) + 1) * (HIGH + 1), (byte) 0);
+            if (a >= b) continue;
+            Arrays.fill(shut, t.i(a, z) * (HIGH + 1), (t.i(b - 1, z) + 1) * (HIGH + 1), (byte) 0);
+            Arrays.fill(odd, t.i(a, z), t.i(b - 1, z) + 1, true);
         }
     }
 

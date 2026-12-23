@@ -643,6 +643,11 @@ final class StreetLife {
         return lit;
     }
 
+    /** Shows all that is known of the houses near their outer walls, in no order. */
+    void houses(Overlay.Sight to) {
+        for (var e : built.long2ObjectEntrySet()) to.block(BlockPos.getX(e.getLongKey()), BlockPos.getY(e.getLongKey()), BlockPos.getZ(e.getLongKey()), e.getValue());
+    }
+
     /** What a house has at a place near its outer walls, null where nothing is known. */
     BlockState house(int x, int y, int z) {
         return built.get(key(x, y, z));
