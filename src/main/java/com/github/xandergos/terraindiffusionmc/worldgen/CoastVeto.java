@@ -49,6 +49,17 @@ public final class CoastVeto {
         return kind(feature, 0);
     }
 
+    /** Whether a feature sets canes, cacti or reeds, which stand higher than a man, itself or through one it may place. */
+    public static boolean tall(ConfiguredFeature<?, ?> feature) {
+        return tall(feature, 0);
+    }
+
+    private static boolean tall(ConfiguredFeature<?, ?> cf, int depth) {
+        if (cf.feature() instanceof BambooFeature || cf.feature() instanceof BlockColumnFeature) return true;
+        if (depth < 4) for (var it = cf.getSubFeatures().iterator(); it.hasNext(); ) if (tall(it.next().value(), depth + 1)) return true;
+        return false;
+    }
+
     private static int kind(ConfiguredFeature<?, ?> cf, int depth) {
         Feature<?> f = cf.feature();
         if (f instanceof TreeFeature || f instanceof PalmFeature || f instanceof CypressFeature) return 2;
