@@ -204,6 +204,7 @@ public final class RoadBookCheck {
         check(p != null && p != plan && SettlementPlanner.peek(s.id()) == null, "the place is known without being planned");
         if (p != null) {
             check(p.name.equals(plan.name) && p.centreX == plan.centreX && p.centreZ == plan.centreZ && p.centreY == plan.centreY && p.coreRadius == plan.coreRadius && p.radius == plan.radius && p.entries == plan.entries, "with its name, middle and size");
+            check(p.palette.wood().equals(plan.palette.wood()) && p.palette.arid() == plan.palette.arid() && p.palette.cold() == plan.palette.cold(), "with the wood of its land, " + p.palette.wood());
             check(RoadBook.rests(p).equals(RoadBook.rests(plan)), "with its " + RoadBook.rests(plan).size() + " inns and taverns");
             double[] v = new double[4];
             boolean ok = p.streets.size() == plan.streets.size();

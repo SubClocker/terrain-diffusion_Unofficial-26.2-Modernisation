@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -522,6 +523,10 @@ public final class RoadBook {
             if (none.length > 1) line(out, s.xs(), s.zs(), s.ys(), none);
         }
         doors(out, rests(p));
+        Palette q = p.palette;
+        out.writeUTF(q.wood());
+        out.writeUTF(q.stone());
+        out.writeByte((q.arid() ? 1 : 0) | (q.cold() ? 2 : 0) | (q.wooded() ? 4 : 0));
         return b.toByteArray();
     }
 
@@ -549,6 +554,9 @@ public final class RoadBook {
             p.streets.add(new SettlementPlan.Street(rank, q[0], q[1], q[2], link, age));
         }
         p.rests = doors(in);
+        String wood = in.readUTF(), stone = in.readUTF();
+        int is = in.readByte();
+        p.palette = new Palette(wood, stone, (is & 1) != 0, (is & 2) != 0, (is & 4) != 0);
         TownMap m = TownMap.of(s.id());
         if (m != null) ground(p, m);
         return p;
