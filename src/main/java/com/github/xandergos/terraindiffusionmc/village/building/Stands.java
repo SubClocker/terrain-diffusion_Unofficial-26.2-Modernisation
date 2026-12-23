@@ -36,7 +36,8 @@ final class Stands {
 
     static void draw(BuildingSite s, BuildingCanvas c) {
         Stands o = new Stands(new Shell(new Kit(s, c)));
-        if (s.type() == BuildingType.WELL ? !o.well() : !o.stall()) { Civic.draw(s, c); return; }
+        if (s.type() == BuildingType.MARKET_STALL) o.stall();
+        else if (!o.well()) { Civic.draw(s, c); return; }
         o.k.flush();
     }
 
@@ -167,17 +168,29 @@ final class Stands {
 
     // ================================================================================================= stalls
 
-    /** What a stall sells. */
-    private BlockState ware(int kind, int x, int z) {
+    /** What a stall sells, in heaps and tubs as high as its counter: fruit, cloth, fish, pots, honey, bread, wool. */
+    private BlockState heap(int kind, int x, int z) {
         double q = k.h(x, 31, z);
         return switch (kind) {
-            case 0 -> B(q < 0.4 ? "melon" : q < 0.75 ? "pumpkin" : "hay_block");
+            case 0 -> B(q < 0.5 ? "melon" : "pumpkin");
+            case 3 -> B("decorated_pot");
+            case 4 -> q < 0.5 ? B("honeycomb_block") : Inside.barrel();
+            case 5 -> q < 0.5 ? B("hay_block") : Inside.barrel();
+            default -> Inside.barrel();
+        };
+    }
+
+    /** What lies on the counter: never higher than half a block, so that one sees the seller. */
+    private BlockState ware(int kind, int x, int z) {
+        double q = k.h(x, 37, z);
+        return switch (kind) {
+            case 0 -> B(q < 0.6 ? "moss_carpet" : "lime_carpet");   // greens
             case 1 -> B(new String[]{"red", "blue", "yellow", "green", "white", "orange", "cyan"}[(int) (7 * q)] + "_carpet");
-            case 2 -> q < 0.5 ? B("dried_kelp_block") : Inside.barrel();
-            case 3 -> q < 0.6 ? B("decorated_pot") : B("terracotta");
-            case 4 -> B(q < 0.35 ? "honeycomb_block" : q < 0.8 ? "candle" : "honeycomb_block");
-            case 5 -> B(q < 0.5 ? "cake" : q < 0.8 ? "hay_block" : "melon");
-            default -> B(q < 0.6 ? "white_wool" : "brown_wool");
+            case 2 -> q < 0.4 && w > 3 ? B("heavy_weighted_pressure_plate") : B("light_gray_carpet");   // the scales, and fish on a cloth
+            case 3 -> B("flower_pot");
+            case 4 -> B("candle").trySetValue(BlockStateProperties.CANDLES, 1 + (int) (4 * q));
+            case 5 -> q < 0.75 || w == 3 ? B("cake") : B("light_weighted_pressure_plate");
+            default -> B(q < 0.6 ? "white_carpet" : "brown_carpet");
         };
     }
 
@@ -186,22 +199,30 @@ final class Stands {
         for (int x : new int[]{0, w - 1}) for (int z : new int[]{0, d - 1}) for (int y = 0; y < high; y++) k.set(x, y, z, w == 3 && z == 0 && y == 0 ? l.board : l.fence);
     }
 
-    private boolean stall() {
+    /** A stall: one of six stands, one of seven trades, one of seven pairs of colours. */
+    private void stall() {
         double q = k.roll(520);
         int kind = (int) (7 * k.roll(521));
-        if (q < 0.18) return false;
         String[][] pairs = {{"red", "white"}, {"blue", "white"}, {"green", "white"}, {"yellow", "white"}, {"orange", "brown"}, {"white", "light_gray"}, {"cyan", "white"}};
         String[] cloth = pairs[(int) (k.roll(522) * pairs.length)];
         double mat = warm ? 0.42 : 0.24;
         int c = w / 2;
         if (q < mat) {   // goods on a mat, the seller on a cushion under a small awning
-            for (int x = 0; x < w; x++) for (int z = 0; z < 2; z++) { boolean pile = k.h(x, 32, z) < 0.55 && kind != 1; k.set(x, 0, z, pile ? ware(kind, x, z) : B(cloth[(x + z) & 1] + "_carpet")); }
+            for (int x = 0; x < w; x++) for (int z = 0; z < 2; z++) { boolean pile = z == 1 && k.h(x, 32, z) < 0.6; k.set(x, 0, z, pile ? heap(kind, x, z) : B(cloth[(x + z) & 1] + "_carpet")); }
             for (int x : new int[]{0, w - 1}) for (int y = 0; y < 2; y++) k.set(x, y, 2, l.fence);
             for (int x = 0; x < w; x++) k.set(x, 2, 2, bottom(l.boardSlab));
             for (int x = 0; x < w; x++) k.set(x, 2, 1, top(l.boardSlab));
-            return true;
+            return;
         }
-        if (q < 0.55) {   // a ridge of cloth over a counter that runs round three sides
+        boolean slope = q >= 0.42 && q < 0.55, ridge = q < 0.42;
+        if (slope) {   // an awning that falls to the front
+            for (int x : new int[]{0, w - 1}) for (int z : new int[]{0, d - 1}) for (int y = 0; y < (z == 0 ? 2 : 3); y++) k.set(x, y, z, w == 3 && z == 0 && y == 0 ? l.board : l.fence);
+            for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) {
+                if (z == 0) { k.set(x, 2, z, B(cloth[x & 1] + "_wool")); continue; }
+                if (z < d - 1 || x > 0 && x < w - 1) k.set(x, 2, z, top(l.boardSlab));
+                k.set(x, 3, z, B(cloth[x & 1] + "_carpet"));
+            }
+        } else if (ridge) {   // a ridge of cloth over a counter that runs round three sides
             posts(2);
             for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) {
                 BlockState s = B(cloth[x & 1] + "_wool");
@@ -219,16 +240,15 @@ final class Stands {
             k.set(w - 1, 0, 0, l.fence);
             k.set(w - 1, 0, 1, l.fence);
             for (int x = w > 3 ? 1 : 0; x < w - 1; x += 2) k.set(x, 0, 2, Kit.shutter(B((l.frameWood.equals("bamboo") ? "jungle" : l.frameWood) + "_trapdoor"), Direction.SOUTH));
-            return true;
+            return;
         }
         for (int x = 0; x < w; x++) {   // the counter
-            if (k.free(x, 0, 0)) k.set(x, 0, 0, w == 3 && x != c ? l.board : x == c && w > 3 ? Inside.barrel() : top(l.boardSlab));
-            if (k.free(x, 1, 0) && (w == 3 || k.h(x, 34, 0) < 0.85)) k.set(x, 1, 0, ware(kind, x, 0));
+            boolean end = x == 0 || x == w - 1, tub = !end && (k.h(x, 38, 0) < 0.45 || w == 3 && (kind == 0 || kind == 3));
+            if (k.free(x, 0, 0)) k.set(x, 0, 0, end ? l.board : tub ? heap(kind, x, 0) : top(l.boardSlab));
+            if (k.free(x, 1, 0) && !(tub && kind == 3)) k.set(x, 1, 0, ware(kind, x, 0));
         }
         if (k.free(0, 0, 1)) { k.set(0, 0, 1, top(l.boardSlab)); if (k.free(0, 1, 1)) k.set(0, 1, 1, ware(kind, 0, 1)); }
-        if (k.free(w - 1, 0, 1)) k.set(w - 1, 0, 1, kind == 1 || kind == 6 ? B("white_wool") : Inside.barrel());
-        if (w == 3 && k.free(w - 1, 1, 1)) k.set(w - 1, 1, 1, ware(kind, w - 1, 1));
+        if (k.free(w - 1, 0, 1)) k.set(w - 1, 0, 1, heap(kind, w - 1, 1));
         if (q < 0.72 && w > 3 && k.free(c, 1, 1)) k.set(c, q < 0.55 ? 1 : 2, 1, hanging(B("lantern")));
-        return true;
     }
 }

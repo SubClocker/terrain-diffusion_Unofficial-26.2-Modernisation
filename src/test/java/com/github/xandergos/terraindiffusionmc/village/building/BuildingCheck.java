@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.BaseTorchBlock;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.DoorBlock;
@@ -414,7 +415,13 @@ public final class BuildingCheck {
             if (!q.m.equals(w.m)) add(found, 2, id);
         }
 
-        /** All blocks hang together, by faces or edges, with the ground. */
+        /** Fences, walls, panes, chains and lanterns: what touches them only along an edge neither carries them nor is carried. */
+        private static boolean thin(BlockState s) {
+            Block c = s.getBlock();
+            return c instanceof FenceBlock || c instanceof WallBlock || c instanceof IronBarsBlock || c instanceof LanternBlock || Look.name(s).endsWith("chain");
+        }
+
+        /** All blocks hang together with the ground, by faces, whole ones also by edges. */
         void hanging() {
             boolean[] held = new boolean[b.length];
             int[] q = new int[b.length];
@@ -425,6 +432,7 @@ public final class BuildingCheck {
                 for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
                     if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 2) continue;
                     int j = at(x + dx, y + dy, z + dz);
+                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 2 && j >= 0 && (thin(b[i]) || thin(b[j]))) continue;
                     if (j >= 0 && !held[j] && !b[j].isAir()) { held[j] = true; q[n++] = j; }
                 }
             }

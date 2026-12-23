@@ -70,14 +70,6 @@ final class Outwork {
 
     private Direction near() { return left ? Direction.EAST : Direction.WEST; }
 
-    /** Ground of a place people walk over: grass at its edges, bare in the middle. */
-    private void ground(String a, String b, double share) {
-        for (int i = 0; i < w; i++) for (int z = 0; z < d; z++) {
-            int e = Math.min(Math.min(i, w - 1 - i), d - 1 - z);
-            k.set(i, -1, z, B(k.h(i, 1, z) < (e == 0 ? 0.75 : e == 1 ? 0.35 : 0.08) ? turf : k.h(i, 2, z) < share ? a : b));
-        }
-    }
-
     private void job(int a, int z, BlockState bench, String who) {
         if (k.free(x(a), 0, z)) k.job(x(a), 0, z, bench, who, x(a), z > 0 && k.free(x(a), 0, z - 1) ? z - 1 : z + 1);
     }
@@ -161,21 +153,27 @@ final class Outwork {
             int b = Math.min(w - 1, a + o % 3), e = Math.min(d - 1, z + o / 3);
             if (low[b][e] > 0) { g.lantern(x(b), -low[b][e], e); break; }
         }
-        for (int z = 5; z < d - 1; z += 5) g.lantern(x(1), -low[1][z], z);
+        for (int z = 5; z < d - 1; z += 5) if (low[1][z] > 0) g.lantern(x(1), -low[1][z], z);
         // the crane
         double q = k.roll(517);
-        int c = Math.max(6, (int) cx), top = 5;
+        int c = w >= 15 ? Math.max(6, Math.min((int) cx, w - 8)) : Math.max(6, (int) cx), top = 4;
         if (q < 0.4) {   // a jib on a post, a stone as counterweight
             for (int y = 0; y <= top; y++) k.set(x(c), y, 2, y == 0 ? cut : Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.Y));
             for (int z = 1; z < 8; z++) if (z != 2) k.set(x(c), top, z, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.Z));
             k.set(x(c), top - 1, 3, stair(B(wood + "_stairs"), Direction.NORTH, true));
             k.set(x(c), top - 1, 1, B("cobbled_deepslate"));
             hook(x(c), top - 1, 7, low[c][7], cut);
-        } else if (q < 0.75) {   // two leaning legs with a windlass between them
-            for (int s = -1; s <= 1; s += 2) for (int y = 0; y <= top; y++) k.set(x(c + s * (y < 3 ? 2 : 1)), y, 3 + y / 2, y < 1 ? cut : B(wood + "_fence"));
-            for (int s = -1; s <= 1; s++) { k.set(x(c + s), top, 5, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); k.set(x(c + s), 1, 2, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); }
-            for (int s = -2; s <= 2; s += 4) for (int y = 0; y < 2; y++) k.set(x(c + s), y, 2, y == 0 ? cut : B(wood + "_fence"));
-            hook(x(c), top - 1, 5, low[c][5], cut);
+        } else if (q < 0.75) {   // a frame of two posts with a windlass between them
+            BlockState beam = B("stripped_" + wood + "_log");
+            for (int s = -2; s <= 2; s += 4) {
+                for (int y = 0; y < top; y++) k.set(x(c + s), y, 3, y == 0 ? cut : l.post);
+                for (int y = 0; y < 2; y++) k.set(x(c + s), y, 2, y == 0 ? cut : B(wood + "_fence"));
+                k.set(x(c + s / 2), top - 1, 3, stair(B(wood + "_stairs"), (s < 0) == (x(1) > x(0)) ? Direction.WEST : Direction.EAST, true));
+            }
+            for (int s = -2; s <= 2; s++) k.set(x(c + s), top, 3, Frame.log(beam, Direction.Axis.X));
+            for (int s = -1; s <= 1; s++) k.set(x(c + s), 1, 2, Frame.log(beam, Direction.Axis.X));
+            for (int z = 2; z < 7; z++) k.set(x(c), top + 1, z, Frame.log(beam, Direction.Axis.Z));   // the arm lies on the frame and reaches over the pit
+            hook(x(c), top, 6, low[c][6], cut);
         } else {   // no crane: a sledge with a block on the ramp's head
             for (int z = 1; z < 3; z++) k.set(x(2), 0, z, bottom(B(wood + "_slab")));
             k.set(x(3), 0, 1, bottom(B(wood + "_slab")));
@@ -198,9 +196,10 @@ final class Outwork {
         k.doorAt(x(2), 0, BuildingCatalogue.DOOR_CART);
     }
 
+    /** The crane's chain, its load standing on the ground below, ready to be lifted. */
     private void hook(int px, int y, int z, int low, BlockState load) {
-        for (; y > 1 - low; y--) k.set(px, y, z, B("iron_chain"));
-        g.lay(px, 1 - low, z, load);
+        for (; y > -low; y--) k.set(px, y, z, B("iron_chain"));
+        k.set(px, -low, z, load);
     }
 
     // ================================================================================================= clay
@@ -351,42 +350,37 @@ final class Outwork {
 
     // ================================================================================================= charcoal and peat
 
-    /** One to three stacks: smoking under earth, stacked but not yet covered, or raked out; the burners' hut of logs, sods or poles. */
+    /** A round stack smoking under earth, on large plots a second one, stacked and not yet covered or raked out; the burners' hut of logs, sods or poles. */
     private void charcoal() {
-        ground("coarse_dirt", "podzol", 0.6);
-        int n = w * d < 140 ? 1 + (k.roll(511) < 0.5 ? 1 : 0) : 2 + (k.roll(511) < 0.4 ? 1 : 0);
         double q = k.roll(512);
         int kind = q < 0.4 && l.single != Wall.LIME && l.single != Wall.MUD ? 2 : q < 0.6 && !l.p.arid() ? 1 : 0;   // logs or walls; sods; poles
-        int[] hut = {left ? 3 : 3, d - 4};
-        double[][] at = switch (n) { case 1 -> new double[][]{{w - 5, d / 2.0}}; case 2 -> new double[][]{{w - 4.2, 3.4}, {w - 4.6, d - 4}}; default -> new double[][]{{w - 4.2, 3.2}, {w - 4.2, d - 3.8}, {3.4, 3.4}}; };
-        Paint earth = f.mix("coarse_dirt", "podzol", 30, "rooted_dirt", 10);
-        for (int j = 0; j < at.length; j++) {
-            int cx = (int) Math.round(at[j][0]), cz = (int) Math.round(at[j][1]);
-            int state = j == 0 ? 0 : k.h(j, 31, 1) < 0.35 ? 0 : k.h(j, 31, 1) < 0.75 ? 1 : 2;
-            double r = 2.35 + (j == 2 ? 0 : 0.75) * k.h(j, 32, 1);   // the third one leaves the way to the hut
-            for (int i = -3; i <= 3; i++) for (int z = -3; z <= 3; z++) {
+        int n = w >= 16 ? 2 : 1;
+        for (int i = 0; i < w; i++) for (int z = 0; z < d; z++) k.set(i, -1, z, B(turf));
+        BlockState earth = B("coarse_dirt");
+        for (int j = 0; j < n; j++) {
+            double r = j == 0 && w >= 16 ? 3.2 : 2.3;   // the hut keeps a few blocks away from the fire
+            int cx = w - 1 - (r > 3 ? 3 : 2) - (w > 13 ? 1 : 0), cz = j == 0 ? r > 3 ? 4 : 3 : d - 4;
+            int state = j == 0 ? 0 : k.h(j, 31, 1) < 0.6 ? 1 : 2;
+            for (int i = -4; i <= 4; i++) for (int z = -4; z <= 4; z++) {
                 double e = Math.sqrt(i * i + z * z);
-                if (e > r + 0.8) continue;
-                if (e > r) { if (k.h(cx + i, 33, cz + z) < 0.6) k.set(x(cx + i), -1, cz + z, B("coarse_dirt")); continue; }
-                k.set(x(cx + i), -1, cz + z, B(state == 2 ? k.h(cx + i, 34, cz + z) < 0.5 ? "blackstone" : "coarse_dirt" : "coarse_dirt"));
-                for (int y = 0; y < 3; y++) {
-                    if (e * e + 1.1 * y * y > r * r) break;
-                    if (state == 0) k.set(x(cx + i), y, cz + z, earth.at(cx + i, y, cz + z));
-                    else if (state == 1 && !(i > 0 && z < 0 && y > 0)) k.set(x(cx + i), y, cz + z, Frame.log(B(wood + "_log"), Direction.Axis.Y));
-                    else if (state == 2 && y == 0 && k.h(cx + i, 35, cz + z) < 0.35) k.set(x(cx + i), 0, cz + z, bottom(B("blackstone_slab")));
+                if (e > r + 0.9) continue;
+                k.set(x(cx + i), -1, cz + z, B(state == 2 && e < r && k.h(cx + i, 34, cz + z) < 0.6 ? "blackstone" : "coarse_dirt"));   // bare earth round the stack and nowhere else
+                if (e > r) continue;
+                for (int y = 0; y < 4 && e * e + 1.1 * y * y <= r * r; y++) {
+                    if (state == 0) k.set(x(cx + i), y, cz + z, earth);
+                    else if (state == 1) k.set(x(cx + i), y, cz + z, Frame.log(B(wood + "_log"), Direction.Axis.Y));
+                    else if (y == 0 && k.h(cx + i, 35, cz + z) < 0.35) k.set(x(cx + i), 0, cz + z, bottom(B("blackstone_slab")));
                 }
             }
-            if (state == 0) {
-                // turf laid flat over the shoulders, brown side out where it has slipped
-                if (!l.p.arid()) for (int i = -3; i <= 3; i++) for (int z = -3; z <= 3; z++) {
-                    int y = 3;
-                    while (y >= 0 && k.free(x(cx + i), y, cz + z)) y--;
-                    if (y >= 0 && i * i + z * z > 1 && i * i + z * z <= r * r && k.h(cx + i, 36, cz + z) < 0.5) k.set(x(cx + i), y, cz + z, B("grass_block"));
-                }
-                int y = 0;
-                while (y < 5 && !k.free(x(cx), y, cz)) y++;
-                k.set(x(cx), y - 1, cz, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, false));
+            if (state != 0) continue;
+            int top = 0;
+            while (top < 5 && !k.free(x(cx), top, cz)) top++;
+            if (!l.p.arid()) for (int i = -2; i <= 2; i++) for (int z = -2; z <= 2; z++) {   // turf laid flat round the smoke hole
+                int y = 3;
+                while (y >= 0 && k.free(x(cx + i), y, cz + z)) y--;
+                if (y == (r > 3 ? 2 : 1) && i * i + z * z < (r - 0.8) * (r - 0.8)) k.set(x(cx + i), y, cz + z, B("grass_block"));
             }
+            k.set(x(cx), top - 1, cz, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, false));
         }
         if (kind == 0) hut(m(1, d - 6, 5, d - 2), Direction.NORTH, l.single == Wall.LIME || l.single == Wall.MUD ? l.single : Wall.LOGS, 3, Shell.GABLE, true);
         else {   // a round hut of poles, under sods or bark
@@ -410,8 +404,8 @@ final class Outwork {
             r.lamp(x(cx), cz);
         }
         // wood for the next stack, the place where the coal is bagged
-        if (n < 3) for (int i = 0; i < 4; i++) for (int y = 0; y < (i == 0 || i == 3 ? 1 : 2); y++) for (int z = 1; z < 3; z++) k.put(x(1 + i), y, z, Frame.log(B(wood + "_log"), Direction.Axis.Z));
-        job(w / 2 - (n == 3 ? 0 : 1), n == 3 ? d - 2 : 1, facing(B("fletching_table"), Direction.NORTH), "fletcher");
+        for (int i = 0; i < 3; i++) for (int y = 0; y < (i == 2 ? 1 : 2); y++) for (int z = 1; z < 3; z++) k.put(x(1 + i), y, z, Frame.log(B(wood + "_log"), Direction.Axis.Z));
+        job(w / 2 - 1, 1, facing(B("fletching_table"), Direction.NORTH), "fletcher");
         for (int z : new int[]{0, d - 2}) for (int i : new int[]{w / 2 + 2, w / 2 - 2, w / 2 + 3}) if (k.free(x(i), 0, z) && k.free(x(i), 2, z)) { g.lampPost(x(i), z); break; }   // beside the way in
         k.doorAt(w / 2, 0, BuildingCatalogue.DOOR_FRONT);
     }

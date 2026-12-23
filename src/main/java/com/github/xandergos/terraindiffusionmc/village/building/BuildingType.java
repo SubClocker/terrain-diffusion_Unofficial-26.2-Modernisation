@@ -125,7 +125,7 @@ public enum BuildingType {
     /** Pottery: workshop, wares and kiln under one roof. */
     POTTERY(Siting.EDGE, 9, sizes(11, 11, 9, 9, 13, 12, 16, 13), sleeps(1, 0, 1, 2), plot(1, 0, false, 'F')),
     /** Charcoal burners in the wood. */
-    CHARCOAL_BURNERS(Siting.EDGE_WOODLAND, 6, sizes(13, 13, 11, 12, 16, 14), sleeps(1), plot(1, 0, false, 'F')),
+    CHARCOAL_BURNERS(Siting.EDGE_WOODLAND, 6, sizes(13, 13, 12, 14, 17, 16), sleeps(1), plot(1, 0, false, 'F')),
     /** Sawmill: the wheel at its back stands over the water. */
     SAWMILL(Siting.RIVER_BANK, 10, sizes(13, 12, 15, 15, 11, 14, 17, 12), sleeps(0), plot(1, 0, false, 'F')),
     /** Peat cutting on wet, treeless ground. */
