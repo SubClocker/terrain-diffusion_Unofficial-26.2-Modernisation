@@ -241,6 +241,10 @@ public class MonasteriesCheck {
         }
         check(alike + " of " + built.size() + " in the same kind of place and with the same trade as the next one", alike <= built.size() / 5);
         check("every one is found from all sides, " + lost + " not", lost == 0);
+        boolean maps = true;
+        for (Monasteries.Site t : built) maps &= t == null || Monasteries.decided(t.of()) && t.of().equals(Monasteries.listed(t.of().id())) && Monasteries.beside(t.x() + 90, t.z(), 100).contains(t.of().id())
+                && !Monasteries.beside(t.x() + 130, t.z(), 100).contains(t.of().id());
+        check("maps find each by its id and near where it stands", maps);
 
         // asked by many at once
         SettlementIndex.open(null, null);
