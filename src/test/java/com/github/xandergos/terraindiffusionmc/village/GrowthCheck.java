@@ -21,6 +21,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -156,17 +157,23 @@ public final class GrowthCheck {
     private static long darkness, walked, lanes, unlit, road, steep, lips;
     private static String climbs = "", steps = "";
     private static String leaks = "";
-    private static int drawn, broken, thin, houses, warned, flooded, waterside, doors, shut, barred, noticed;
+    private static int drawn, broken, thin, houses, flooded, waterside, doors, shut, barred, noticed;
+    static int warned;
     /** More animals than this in one chunk, or in a place with its fields, would cost the game dearly. */
     private static final int CROWD = 16, HERD = 160;
     private static int animals, crowd, people, gathered, herds, bare, beds, folks;
     private static String crammed = "";
+    static int roadsIn, lostRoads;
+    private static BridgeEnds bridges;
+    private static int pens, stray;
+    private static String strays = "";
+    static String lost = "";
     private static final Map<String, Integer> bedless = new TreeMap<>();
     private static String crowded = "";
     private static String fault = "", runs = "", closed = "";
 
     /** The land with what has been put on it; {@code all}: every column may be written, not only those of the chunk being drawn. */
-    static final class Ground implements BlockSink {
+    static class Ground implements BlockSink {
         private static final BlockState STONE = Blocks.STONE.defaultBlockState(), DIRT = Blocks.DIRT.defaultBlockState(), GRASS = Blocks.GRASS_BLOCK.defaultBlockState(),
                 WATER = Blocks.WATER.defaultBlockState(), AIR = Blocks.AIR.defaultBlockState();
         final Map<Long, BlockState> put = new HashMap<>();
@@ -183,7 +190,12 @@ public final class GrowthCheck {
         }
 
         private int[] column(int x, int z) {
-            return columns.computeIfAbsent(BlockPos.asLong(x, 0, z), k -> at(x, z));
+            return columns.computeIfAbsent(BlockPos.asLong(x, 0, z), k -> land(x, z));
+        }
+
+        /** The bare ground: {height, water level}. */
+        int[] land(int x, int z) {
+            return GrowthCheck.at(x, z);
         }
 
         @Override
@@ -286,7 +298,7 @@ public final class GrowthCheck {
     static double top(Ground g, double x, double level, double z) {
         int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
         for (int y = (int) Math.floor(level) + 1; y > level - 3; y--) {
-            var s = g.get(bx, y, bz).getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            var s = g.get(bx, y, bz).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             if (!s.isEmpty()) return y + s.max(Direction.Axis.Y);
         }
         return Double.NaN;
@@ -370,12 +382,12 @@ public final class GrowthCheck {
     }
 
     /** Where the feet are of somebody who comes to a column from {@code from}: at most one block up or down and two blocks of room; MIN_VALUE where nobody can. */
-    private static int feet(Ground g, int x, int from, int z) {
+    static int feet(Ground g, int x, int from, int z) {
         for (int y = from + 1; y >= from - 1; y--) if (g.get(x, y - 1, z).blocksMotion() && open(g.get(x, y, z)) && open(g.get(x, y + 1, z))) return y;
         return Integer.MIN_VALUE;
     }
 
-    private static boolean open(BlockState s) {
+    static boolean open(BlockState s) {
         return !s.blocksMotion() || s.getBlock() instanceof DoorBlock || s.getBlock() instanceof FenceGateBlock || s.getBlock() instanceof TrapDoorBlock;
     }
 
@@ -423,6 +435,92 @@ public final class GrowthCheck {
     private static final boolean FIELDS = Boolean.getBoolean("fields");
     /** With -Dplans=true nothing is drawn. */
     private static final boolean PLANS = Boolean.getBoolean("plans");
+
+    /** How high an animal stands in a column that it comes to from {@code from}: a jump of a good block, three down, room for a sheep; NaN if it cannot. */
+    private static double hoof(Ground g, int x, double from, int z) {
+        for (int y = (int) Math.floor(from + 1.2); y >= from - 4; y--) {
+            BlockState b = g.get(x, y, z);
+            if (!b.getFluidState().isEmpty()) return Double.NaN;
+            var s = b.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            if (s.isEmpty()) continue;
+            double top = y + s.max(Direction.Axis.Y);
+            if (top > from + 1.2 || top < from - 3) return Double.NaN;
+            for (int a = y + 1; a < top + 1.3; a++) if (!g.get(x, a, z).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty()) return Double.NaN;
+            return top;
+        }
+        return Double.NaN;
+    }
+
+    /** Whether an animal of an enclosed pasture can get out of it, and where. */
+    private static void strays(SettlementPlan p, Ground g, FieldNet net, FieldNet.Field f, double[] at) {
+        int x0 = (int) Math.floor(at[0]), z0 = (int) Math.floor(at[1]);
+        Map<Long, long[]> seen = new HashMap<>();   // from where, how far outside
+        ArrayDeque<double[]> next = new ArrayDeque<>();
+        seen.put(BlockPos.asLong(x0, 0, z0), new long[]{0, 0});
+        next.add(new double[]{x0, g.surface(x0, z0), z0, 0});
+        pens++;
+        while (!next.isEmpty() && seen.size() < 30000) {
+            double[] q = next.poll();
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                int x = (int) q[0] + d.getStepX(), z = (int) q[2] + d.getStepZ();
+                long k = BlockPos.asLong(x, 0, z);
+                if (seen.containsKey(k)) continue;
+                double y = hoof(g, x, q[1], z);
+                if (Double.isNaN(y)) continue;
+                long far = net.at(x + 0.5, z + 0.5) == f ? 0 : (long) q[3] + 1;
+                seen.put(k, new long[]{BlockPos.asLong((int) q[0], 0, (int) q[2]), far});
+                next.add(new double[]{x, y, z, far});
+                if (far < 7) continue;
+                stray++;
+                long b = k;
+                while (seen.get(b)[1] > 1) b = seen.get(b)[0];
+                if (strays.length() < 500) strays += String.format(Locale.ROOT, " %d %d %d (%s);", BlockPos.getX(b), g.surface(BlockPos.getX(b), BlockPos.getZ(b)), BlockPos.getZ(b), p.land.kind);
+                if (Boolean.getBoolean("show")) hole(p, g, net, f, BlockPos.getX(b), BlockPos.getZ(b));
+                return;
+            }
+        }
+    }
+
+    /** Prints the blocks round a hole in a fence: how high the ground is, and what stands on it. */
+    private static void hole(SettlementPlan p, Ground g, FieldNet net, FieldNet.Field f, int x0, int z0) {
+        StringBuilder o = new StringBuilder("HOLE " + x0 + " " + z0 + " " + p.land.kind + "\n");
+        for (int z = z0 - 6; z <= z0 + 6; z++) {
+            for (int x = x0 - 8; x <= x0 + 8; x++) {
+                int s = g.surface(x, z), n = 0;
+                while (n < 5 && !g.get(x, s + n, z).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty()) n++;
+                String b = n == 0 ? "." : BuiltInRegistries.BLOCK.getKey(g.get(x, s, z).getBlock()).getPath();
+                o.append(String.format(Locale.ROOT, "%s%3d%-3s%d ", net.at(x + 0.5, z + 0.5) == f ? "" : "'", s, b.length() > 3 ? b.substring(b.lastIndexOf('_') + 1).substring(0, Math.min(3, b.length() - b.lastIndexOf('_') - 1)) : b, n));
+            }
+            o.append('\n');
+        }
+        System.out.println(o);
+    }
+
+    /** Whether every road that comes in ends at a street that leads on to the middle. */
+    static void ends(SettlementPlan p) {
+        if (p.rejected) return;
+        Set<Long> way = new HashSet<>();
+        ArrayDeque<int[]> next = new ArrayDeque<>();
+        for (int d = 0; d < 40 && next.isEmpty(); d++)
+            for (int z = p.centreZ - d; z <= p.centreZ + d; z++) for (int x = p.centreX - d; x <= p.centreX + d; x++) if (next.isEmpty() && Layout.walk(p.kindAt(x, z))) next.add(new int[]{x, z});
+        while (!next.isEmpty()) {
+            int[] q = next.poll();
+            if (!way.add(BlockPos.asLong(q[0], 0, q[1]))) continue;
+            for (Direction d : Direction.Plane.HORIZONTAL) if (Layout.walk(p.kindAt(q[0] + d.getStepX(), q[1] + d.getStepZ()))) next.add(new int[]{q[0] + d.getStepX(), q[1] + d.getStepZ()});
+        }
+        for (RoadNetwork.PlacedLink pl : RoadNetwork.linksOf(p.settlement)) {
+            RoadNetwork.Joint j = RoadNetwork.joint(pl.l(), p.settlement);
+            roadsIn++;
+            boolean met = false, street = false;
+            if (j != null) for (int z = -4; z <= 4; z++) for (int x = -4; x <= 4; x++) met |= way.contains(BlockPos.asLong((int) Math.floor(j.x()) + x, 0, (int) Math.floor(j.z()) + z));
+            for (SettlementPlan.Street s : p.streets) street |= s.link() == pl.l().key;
+            if (met) continue;
+            double near = 1e9;
+            if (j != null) for (long k : way) near = Math.min(near, Math.hypot(BlockPos.getX(k) + 0.5 - j.x(), BlockPos.getZ(k) + 0.5 - j.z()));
+            lostRoads++;
+            if (lost.length() < 1500) lost += String.format(Locale.ROOT, " %d %d class %d: %s;", p.centreX, p.centreZ, pl.l().cls, j == null ? "no joint" : String.format(Locale.ROOT, "%.0f %.0f, %.0f from the middle, plan %d wide, %s", j.x(), j.z(), Math.hypot(j.x() - p.centreX, j.z() - p.centreZ), p.gw, street ? "a street that leads nowhere, the nearest one of " + way.size() + " cells that does is " + Math.round(near) + " away" : p.inGrid((int) j.x(), (int) j.z()) ? "no street" : "outside the plan"));
+        }
+    }
 
     private static int beds(Ground g) {
         int n = 0;
@@ -478,6 +576,11 @@ public final class GrowthCheck {
             for (double[] q : g.at) met.add(net.at(q[0], q[1]));
             herds += grazed.size();
             for (FieldNet.Field f : grazed) if (!met.contains(f)) bare++;
+            Set<FieldNet.Field> tried = new HashSet<>();
+            for (double[] q : g.at) {
+                FieldNet.Field f = net.at(q[0], q[1]);
+                if (grazed.contains(f) && !f.open && tried.add(f)) strays(p, g, net, f, q);
+            }
         }
         if (most > CROWD || herd > HERD) crowded += " " + p.centreX + " " + p.centreZ + " has " + herd + " animals, " + most + " in one chunk;";
         int here = beds(g);   // with those of the farms and inns outside
@@ -624,6 +727,24 @@ public final class GrowthCheck {
         int over = p.rejected ? 0 : overRiver(p);
         filled += over;
         double took = (System.nanoTime() - t0) / 1e9;
+        ends(p);
+        if (!p.rejected) {
+            int T = Terrain.size();
+            BridgeEnds b = new BridgeEnds();
+            if (bridges == null) bridges = new BridgeEnds();
+            b.look(p.gx0 - 64, p.gz0 - 64, p.gx0 + p.gw + 64, p.gz0 + p.gh + 64);
+            for (int z = Math.floorDiv(p.gz0, T); z * T < p.gz0 + p.gh; z++) for (int x = Math.floorDiv(p.gx0, T); x * T < p.gx0 + p.gw; x++) b.edges(x * T, z * T);
+            bridges.open += b.open;
+            bridges.bridges += b.bridges;
+            bridges.cut += b.cut;
+            bridges.wet += b.wet;
+            bridges.edges += b.edges;
+            bridges.decks += b.decks;
+            bridges.deep += b.deep;
+            bridges.amiss += b.amiss;
+            bridges.where += b.where;
+            bridges.lost += b.lost;
+        }
         String ill = p.rejected || PLANS ? "" : draw(p, FIELDS || no % 10 == 0);
         double share = p.rejected ? 0 : p.placedBuildings / (double) Math.max(1, p.targetBuildings);
         System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
@@ -700,6 +821,9 @@ public final class GrowthCheck {
         System.out.println((filled == 0 ? "PASS " : "FAIL ") + filled + " columns of rivers are built over by something else than bridges and jetties");
         boolean whole = broken == 0 && thin == 0 && warned == 0;
         System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
+        boolean linked = bridges == null || bridges.report();
+        System.out.println((stray == 0 ? "PASS " : "FAIL ") + stray + " of " + pens + " herds can get out of their pasture" + strays);
+        System.out.println((lostRoads == 0 ? "PASS " : "FAIL ") + lostRoads + " of " + roadsIn + " roads that come in have no street to the middle" + lost);
         System.out.println((crammed.isEmpty() ? "PASS " : "FAIL ") + folks + " people for " + beds + " beds" + crammed + (bedless.isEmpty() ? "" : "; fewer beds than the type says: " + bedless));
         System.out.println((crowded.isEmpty() && bare == 0 ? "PASS " : "FAIL ") + "at most " + animals + " animals in a place, " + crowd + " in one chunk; at most " + people + " people, " + gathered + " in one chunk; " + bare + " of " + herds + " herds have no animal" + crowded);
         System.out.println((flooded == 0 ? "PASS " : "FAIL ") + flooded + " of " + waterside + " houses by the water have some at their edge that stands higher than their floor" + runs);
@@ -708,6 +832,6 @@ public final class GrowthCheck {
         System.out.println(String.format(Locale.ROOT, "%s %.2f %% of %d walked blocks near houses have no light", darkness < 0.01 * walked ? "PASS" : "DARK", 100.0 * darkness / Math.max(1, walked), walked) + (lanes == 0 ? "" : String.format(Locale.ROOT, "; of %d in the back lanes of poor places %.1f %%", lanes, 100.0 * unlit / lanes)) + shades);
         System.out.println((steep == 0 && lips == 0 ? "PASS " : "CART ") + steep + " of " + road + " samples of main roads climb more than one in six" + climbs + " " + lips + " have a step of more than half a block" + steps);
         System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
-        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && crowded.isEmpty() && bare == 0 && crammed.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
+        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && crowded.isEmpty() && bare == 0 && lostRoads == 0 && stray == 0 && linked && crammed.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
     }
 }

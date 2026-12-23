@@ -124,8 +124,10 @@ public final class WagonRoadCheck {
         GrowthCheck.prepare(args[0]);
         int most = args.length > 1 ? Integer.parseInt(args[1]) : 24, broken = 0, T = Terrain.size();
         String fault = "";
+        boolean whole = true;
         for (int air : args.length > 2 ? new int[]{Integer.parseInt(args[2])} : new int[]{1, 2, 3, 4, 6}) {
             GrowthCheck.country(air);
+            BridgeEnds ends = new BridgeEnds();
             Set<Long> seen = new HashSet<>();
             List<int[]> tiles = new ArrayList<>();
             for (RoadNetwork.PlacedLink k : RoadNetwork.linksIn(-6000, -6000, 6000, 6000, 0)) {
@@ -157,15 +159,18 @@ public final class WagonRoadCheck {
                             if (fault.length() < 400) fault += " chunk " + cx + " " + cz + ": " + e;
                         }
                     }
+                ends.edges(q[0], q[1]);
+                ends.look(q[0], q[1], q[0] + T, q[1] + T);
                 for (RoadTile.Way w : tile.ways) if (w.cls() <= RoadNetwork.TRUNK) way(g, w, q[0], q[1], T);
             }
+            whole &= ends.report();
             System.out.println("climate " + air + ": " + done + " tiles, " + samples + " places on main roads so far");
         }
         System.out.printf(Locale.ROOT, "%.1f km of main roads, %d on bridges%n", blocks / 1000, bridges);
         System.out.printf(Locale.ROOT, "%d of %d climb more than one in six%n%d have a step of more than half a block%n%d bend with less than eight blocks of radius, besides %d in hairpins on slopes%n%d have something solid less than half a block beside the paving (%.2f to its middle) %s%n%d less than four blocks of height %s%n",
                 steep, samples, lips, tight, hairpins, narrow, SIDE, beside, low, over);
         for (var e : first.entrySet()) System.out.println("     " + e.getKey() + ": " + e.getValue());
-        boolean ok = broken == 0 && samples > 0 && steep + lips + tight + narrow + low < 0.002 * samples;
+        boolean ok = broken == 0 && whole && samples > 0 && steep + lips + tight + narrow + low < 0.002 * samples;
         System.out.println((ok ? "PASS " : "FAIL ") + "drawings broken off: " + broken + fault);
         System.exit(ok ? 0 : 1);
     }

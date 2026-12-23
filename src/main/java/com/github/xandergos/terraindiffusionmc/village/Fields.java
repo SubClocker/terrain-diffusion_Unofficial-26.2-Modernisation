@@ -718,6 +718,9 @@ final class Fields {
             return;
         }
         double wild = Layout.noise(x, z, 6, seed + 21);
+        // on a slope the beasts look over it from the higher side: there it is as much higher
+        int over = 0;
+        if (tight) for (int k = 0; k < 9; k++) over = Math.max(over, Math.min(2, sink.surface(x + k % 3 - 1, z + k / 3 - 1) - s));
         switch (style) {
             case 0 -> {
                 // near the houses it is clipped, further out it goes its own way: one to three high, of what seeded itself in
@@ -729,30 +732,36 @@ final class Fields {
                     sink.set(x, s - 1, z, Blocks.DIRT.defaultBlockState());
                     sink.set(x, s, z, (h & 3) == 0 ? Blocks.ROOTED_DIRT.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState());
                     s++;
+                    over = Math.max(0, over - 1);
                     high -= 0.12;
                 }
                 if (!clipped && wild < (tight ? 0.12 : 0.17)) {
-                    if (tight || wild < 0.05) sink.set(x, s, z, p.palette.fence());
+                    if (tight || wild < 0.05) for (int e = 0; e <= over; e++) sink.set(x, s + e, z, p.palette.fence());
                     else if ((h & 1) == 0) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
                     return;
                 }
                 BlockState plain = p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true), b = !azalea ? plain : Blocks.AZALEA_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
                 boolean bloom = azalea && Layout.noise(x, z, 7, seed + 25) > 0.72;
                 int tall = clipped || tight && high < 0.56 ? 2 : high < 0.27 ? 1 : high < 0.56 ? 2 : 3;
+                if (over > 0) tall = Math.max(tall, 2 + over);
                 for (int e = 0; e < tall; e++)
                     sink.set(x, s + e, z, bloom && (h >>> 20 + 3 * e & 7) < 3 ? Blocks.FLOWERING_AZALEA_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true) : b);
             }
-            case 1 -> sink.set(x, s, z, corner ? p.palette.strippedLog() : p.palette.fence());
+            case 1 -> {
+                for (int e = 0; e <= over; e++) sink.set(x, s + e, z, corner ? p.palette.strippedLog() : p.palette.fence());
+                // over a post the beasts would climb
+                if (corner && tight) sink.set(x, s + over + 1, z, p.palette.fence());
+            }
             case 2 -> {
                 // cleared stones: a rough wall, tumbled here and there where no animals are kept, heaps in the corners
                 double damp = Stonework.damp(p.palette, 0, null, false, 99);
                 Stonework.Use use = p.palette.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE;
                 if (corner) {
-                    sink.set(x, s, z, Stonework.block(p.palette, use, Form.FULL, x, s, z, 0, damp, 0.6));
-                    sink.set(x, s + 1, z, Stonework.block(p.palette, use, Form.SLAB, x, s + 1, z, 1, damp, 0.6));
+                    for (int e = 0; e <= over; e++) sink.set(x, s + e, z, Stonework.block(p.palette, use, Form.FULL, x, s + e, z, e, damp, 0.6));
+                    sink.set(x, s + over + 1, z, Stonework.block(p.palette, use, Form.SLAB, x, s + over + 1, z, 1, damp, 0.6));
                 } else if (!tight && wild < 0.2) {
                     if (wild > 0.12) sink.set(x, s, z, Stonework.block(p.palette, use, Form.SLAB, x, s, z, 0, damp, 0.6));
-                } else sink.set(x, s, z, Stonework.block(p.palette, use, Form.WALL, x, s, z, 0, damp, 0.6));
+                } else for (int e = 0; e <= over; e++) sink.set(x, s + e, z, Stonework.block(p.palette, use, e < over ? Form.FULL : Form.WALL, x, s + e, z, e, damp, 0.6));
             }
             default -> {
                 if (wets(x, z, s - 1, s)) return;
