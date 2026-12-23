@@ -182,6 +182,7 @@ final class Quarters {
         Room o = m.floor(r);
         int deep = Math.max(2, Math.min(3, b.d() - 4)), beasts = 0;
         BlockState hay = B("hay_block");
+        java.util.List<Runnable> set = new java.util.ArrayList<>();
         for (int i = 1; i < s.n - 1; i++) for (int j = 1; j <= deep; j++) {
             int x = s.px(i, -j), z = s.pz(i, -j);
             if (!o.has(x, z)) continue;
@@ -190,8 +191,9 @@ final class Quarters {
             if ((i - 1) % 3 == 2) { k.set(x, 0, z, j == deep ? l.post : l.board); k.set(x, 1, z, j == deep ? l.post : l.fence); }
             else if (j == deep) k.set(x, 0, z, facing(l.gate, Direction.NORTH));
             else if (j == 1 && (i - 1) % 3 == 0) k.set(x, 0, z, hay);
-            else if (j == 1 && i < s.n - 2 && beasts < 2) { beasts++; k.animal(x, 0, z, "horse"); k.mark(BuildingCatalogue.PLACE_STALL, x, 0, z); }
+            else if (j == 1 && i < s.n - 2 && beasts < 2) { beasts++; int c = i; set.add(() -> k.stall(s, c, c - 1, deep, "horse")); }
         }
+        set.forEach(Runnable::run);
         for (int x = a.px(a.n / 2 - 1, -1); x <= a.px(a.n / 2, -1); x++) o.keep(x, b.z0() + 1);
         for (Direction q : new Direction[]{Direction.EAST, Direction.WEST}) { int[] c = o.wallSpot(q); if (c != null && o.put(c[0], c[1], q == Direction.EAST ? Mass.water(3) : Inside.barrel())) o.keep(c[0] + (q == Direction.EAST ? -1 : 1), c[1]); }
         m.lights(r, o);
