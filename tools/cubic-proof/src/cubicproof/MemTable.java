@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.LightChunk;
 import net.minecraft.world.level.chunk.LightChunkGetter;
+import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
 import net.minecraft.world.level.lighting.LevelLightEngine;
@@ -21,7 +22,8 @@ import java.util.Map;
 
 /**
  * -Dtd.check=table: what one loaded column holds in memory, in an ordinary world, at scale 8 and at true size, the last as the game
- * would hold it and as this trial does. Every case with the same squares of columns, 9 x 9 and 15 x 15: their difference is the
+ * would hold it and as this trial does. Sections of one block are in the small form that a saved world has after loading; a freshly
+ * made one holds 2 kB more for each until then, so "before" is the best the game can do. Every case with the same squares of columns, 9 x 9 and 15 x 15: their difference is the
  * column in the middle, without the edge of the square.
  */
 final class MemTable {
@@ -76,7 +78,7 @@ final class MemTable {
             BlockState b = y + 16 <= floor - 32 ? Blocks.DEEPSLATE.defaultBlockState() : y >= floor && y + 16 <= c.ground ? Blocks.WATER.defaultBlockState() : null;
             if (b != null) {
                 if (s[i] instanceof SharedSection h) s[i] = h.of(b);
-                else fill(s[i], b);
+                else s[i] = new LevelChunkSection(new PalettedContainer<>(b, LightCheck.FACTORY.blockStatesStrategy()), s[i].getBiomes().copy());
             }
         }
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
@@ -87,10 +89,6 @@ final class MemTable {
             for (int k = 0; k < 256; k++) p.setBlockState(q.set(pos.getMinBlockX() + (k & 15), y, pos.getMinBlockZ() + (k >> 4)), Blocks.WATER.defaultBlockState(), 0);
         }
         return p;
-    }
-
-    private static void fill(LevelChunkSection s, BlockState b) {
-        for (int k = 0; k < 4096; k++) s.setBlockState(k & 15, k >> 8, k >> 4 & 15, b, false);
     }
 
     private static double blocks(Case c, int n, boolean empty) {
