@@ -75,8 +75,8 @@ public final class SurfaceCollider {
 
     /** @param snow whether the snow on the ground lifts its faces */
     public static SurfaceCollider near(SurfaceView view, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, boolean snow) {
-        // faces reach half a block out of their block, and up to a block more with snow on them
-        int x0 = floor(minX - 0.5), y0 = floor(minY - (snow ? 1.4 : 0.5)), z0 = floor(minZ - 0.5);
+        // faces reach half a block out of their block, and up to two blocks more with snow on them
+        int x0 = floor(minX - 0.5), y0 = floor(minY - (snow ? 2.4 : 0.5)), z0 = floor(minZ - 0.5);
         int x1 = floor(maxX + 0.5), y1 = floor(maxY + 0.5), z1 = floor(maxZ + 0.5);
         if (view instanceof SurfaceStore store && !store.anyShaped(x0, y0, z0, x1, y1, z1)) {
             return null;
@@ -105,7 +105,7 @@ public final class SurfaceCollider {
 
     /** The ground with its snow within these bounds, to be kept as long as {@link #holds} says so. */
     static SurfaceCollider keep(SurfaceStore store, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
-        int x0 = floor(minX - 0.5), y0 = floor(minY - 1.4), z0 = floor(minZ - 0.5);
+        int x0 = floor(minX - 0.5), y0 = floor(minY - store.reach(minX, minY, minZ, maxX, maxZ)), z0 = floor(minZ - 0.5);
         int x1 = floor(maxX + 0.5), y1 = floor(maxY + 0.5), z1 = floor(maxZ + 0.5);
         boolean any = store.anyShaped(x0, y0, z0, x1, y1, z1);
         SurfaceCollider c = any ? gather(store, x0, y0, z0, x1, y1, z1, minX, minY, minZ, maxX, maxY, maxZ, true) : new SurfaceCollider(0, 0, 0);

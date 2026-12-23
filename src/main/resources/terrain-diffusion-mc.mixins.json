@@ -65,6 +65,7 @@
     "smooth.AbstractArrowSmoothMixin",
     "smooth.AbstractBoatSmoothMixin",
     "smooth.BlockCollisionsSmoothMixin",
+    "smooth.BlockPushSmoothMixin",
     "smooth.BlockStateSmoothMixin",
     "smooth.ClipContextAccessor",
     "smooth.EntitySmoothMixin",

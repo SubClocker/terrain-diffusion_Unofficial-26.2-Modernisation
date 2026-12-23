@@ -40,12 +40,12 @@ public final class SurfaceSection {
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
     private int[] data = new int[N * 512];
     private int count;
-    private boolean snowy, anyThick, anyMixed, anyWater;
+    private boolean snowy, deep, anyThick, anyMixed, anyWater;
     private final int[] one = new int[N], soil = new int[4], hard = new int[4];
 
     /** Forgets all blocks. */
     public void clear() {
-        snowy = anyThick = anyMixed = anyWater = false;
+        snowy = deep = anyThick = anyMixed = anyWater = false;
         Arrays.fill(full, 0);
         Arrays.fill(ground, 0);
         Arrays.fill(rock, 0);
@@ -91,11 +91,27 @@ public final class SurfaceSection {
             anyWater = true;
         }
         snowy |= SmoothCells.snow(bits) != 0;
+        deep |= SmoothCells.snow(bits) == SmoothCells.FULL;
     }
 
     /** Whether snow lies in or near the section. */
     boolean snowy() {
         return snowy;
+    }
+
+    /** Whether blocks full of snow lie in or near the section: they hide what is beside them, and may carry more. */
+    public boolean deep() {
+        return deep;
+    }
+
+    /** Whether full blocks lie close below the section: what stands on them may reach into it. */
+    public boolean near() {
+        for (int row = 0; row < EDGE * SIDE; row++) {
+            if (full[row] != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Reads all blocks of the section whose lowest block is (bx, by, bz), and those around it. */

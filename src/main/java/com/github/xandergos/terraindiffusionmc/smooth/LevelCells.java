@@ -125,7 +125,11 @@ public final class LevelCells implements SmoothCells, SurfaceStore.Reader {
         }
         SurfaceStore store = ((SmoothLevel) level).terrainDiffusion$surface();
         if (store != null) {
-            store.changed(x, y, z);
+            if ((other & ~(7 * SNOW)) == 0) {
+                store.changedSnow(x, y, z, SmoothRules.bits(now));
+            } else {
+                store.changed(x, y, z);
+            }
         } else {
             ((SmoothLevel) level).terrainDiffusion$cells().changedAll();
         }

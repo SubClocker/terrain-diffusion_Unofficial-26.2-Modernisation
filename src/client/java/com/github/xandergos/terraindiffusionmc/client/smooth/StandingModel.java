@@ -42,7 +42,8 @@ final class StandingModel extends WrapperBlockStateModel {
         if (lies && FoliageDetail.building(level) && (s = SmoothSections.of(level)) != null) {
             // the ground beside may lie lower than its cube: only the same layer going on hides a side
             SmoothSections around = s;
-            cull = d -> d == null || d.getAxis().isVertical() ? cullTest.test(d) : goesOn(around, pos, state, d);
+            boolean piled = piled(around, pos, state);
+            cull = d -> d == null || d.getAxis().isVertical() ? cullTest.test(d) : goesOn(around, pos, state, piled, d);
         }
         if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || (SmoothRules.bits(state) & (SmoothCells.SOLID | SmoothCells.PINS)) != 0
                 || !FoliageDetail.building(level) || (s = SmoothSections.of(level)) == null || !push(emitter, s, level, pos, state, cull)) {
@@ -56,15 +57,30 @@ final class StandingModel extends WrapperBlockStateModel {
         }
     }
 
-    private static boolean goesOn(SmoothSections s, BlockPos pos, BlockState state, Direction side) {
-        BlockState b = s.state(pos.getX() + side.getStepX(), pos.getY(), pos.getZ() + side.getStepZ());
-        return b == null || b.is(state.getBlock());
+    private static boolean goesOn(SmoothSections s, BlockPos pos, BlockState state, boolean piled, Direction side) {
+        int x = pos.getX() + side.getStepX(), z = pos.getZ() + side.getStepZ();
+        BlockState b = s.state(x, pos.getY(), z);
+        if (b == null) {
+            return true;
+        }
+        // of two on ground of different height, or of which one lies on a plain cube, one ends lower than the other
+        if (!b.is(state.getBlock()) || SmoothRules.piled(b, s.at(x, pos.getY() - 1, z)) != piled) {
+            return false;
+        }
+        int y = pos.getY() - (piled ? 1 : 0), ax = Math.max(x, pos.getX()), az = Math.max(z, pos.getZ());
+        return s.moved(ax, y, az) || s.moved(side.getStepX() == 0 ? ax + 1 : ax, y, side.getStepZ() == 0 ? az + 1 : az);
+    }
+
+    /** Whether this is snow that lies on a block full of snow. */
+    private static boolean piled(SmoothSections s, BlockPos pos, BlockState state) {
+        return SmoothRules.piled(state, s.at(pos.getX(), pos.getY() - 1, pos.getZ()));
     }
 
     /** Makes the quads to come follow the ground; false if they stay where they are. */
     private boolean push(QuadEmitter emitter, SmoothSections s, BlockAndTintGetter level, BlockPos pos, BlockState state, Predicate<Direction> cullTest) {
         int x = pos.getX(), y = pos.getY() - 1, z = pos.getZ();
-        BlockState below = s.state(x, y, z);
+        boolean piled = lies && piled(s, pos, state);
+        BlockState below = s.state(x, piled ? y - 1 : y, z);
         for (int i = 1; i < TALLEST && !lies && below != null && SmoothRules.stands(below); i++) {
             below = s.state(x, --y, z);
         }
@@ -74,7 +90,10 @@ final class StandingModel extends WrapperBlockStateModel {
         if (lies) {
             boolean snow = state.getBlock() instanceof SnowLayerBlock;
             SmoothFaces faces = SmoothModel.FACES.get();
-            if (!faces.prepareLayer(s, level, pos, snow ? state.getValue(SnowLayerBlock.LAYERS) / 8f : 1 / 16f, snow, cullTest)) {
+            int layers = snow ? state.getValue(SnowLayerBlock.LAYERS) : 0;
+            BlockState over = layers == 8 ? s.state(x, y + 2, z) : null;
+            if (!faces.prepareLayer(s, level, pos, snow ? layers / 8f : 1 / 16f, snow, piled ? 1 : 0,
+                    over != null && over.getBlock() instanceof SnowLayerBlock, cullTest)) {
                 return false;
             }
             emitter.pushTransform(faces);

@@ -160,6 +160,11 @@ public final class SmoothRules {
         return state.getBlock() instanceof SnowLayerBlock || state.getBlock() instanceof CarpetBlock || state.getBlock() instanceof MossyCarpetBlock;
     }
 
+    /** Whether a block is snow that lies on a block full of snow, the {@link SmoothCells} bits of the one below. */
+    public static boolean piled(BlockState state, int below) {
+        return SmoothCells.snow(below) == SmoothCells.FULL && state.getBlock() instanceof SnowLayerBlock;
+    }
+
     private static boolean is(BlockState state, TagKey<Block> tag) {
         return BuiltInRegistries.BLOCK.get(GROUND).isPresent() ? state.is(tag) : own().get(tag).contains(state.getBlock());
     }
