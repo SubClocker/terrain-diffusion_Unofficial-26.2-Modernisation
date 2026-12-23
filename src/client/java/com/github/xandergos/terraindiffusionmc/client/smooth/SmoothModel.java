@@ -46,7 +46,8 @@ final class SmoothModel extends WrapperBlockStateModel {
 
     @Override
     public void emitQuads(QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random,
-                          Predicate<Direction> cullTest) {
+                          Predicate<Direction> culled) {
+        Predicate<Direction> cullTest = culled;
         int bits;
         SmoothSections s;
         if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || ((bits = SmoothRules.bits(state)) & (SmoothCells.GROUND | SmoothCells.SOFT | SmoothCells.LEAF)) == 0
@@ -58,6 +59,12 @@ final class SmoothModel extends WrapperBlockStateModel {
         if ((bits & SmoothCells.LEAF) == 0 && SmoothSections.buried(level, pos)) {
             return;
         }
+        boolean banked = false;
+        if ((bits & SmoothCells.LEAF) == 0 && SmoothSections.deepSnow(level) && banked(level, pos, culled)) {
+            // a block full of snow may be drawn lower than its cube
+            banked = true;
+            cullTest = d -> culled.test(d) && (d.getAxis().isVertical() || !full(level, pos, d));
+        }
         if (hidden(cullTest) || (s = (bits & SmoothCells.LEAF) != 0 ? SmoothSections.ofLeaves(level) : SmoothSections.of(level)) == null) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
@@ -68,7 +75,7 @@ final class SmoothModel extends WrapperBlockStateModel {
         // beside built blocks and trunks the ground keeps its steps; their sides are turf all the same
         boolean seam = (bits & SmoothCells.GROUND) != 0 && !cullTest.test(Direction.UP) && ClientSettings.smoothBorders() && borders(faces.border, s, level, pos, state);
         boolean low = (bits & SmoothCells.GROUND) != 0 && !state.isSolidRender();
-        if (!moved && !seam && !low && !(soil && faces.sideShows())) {
+        if (!moved && !seam && !low && !banked && !(soil && faces.sideShows())) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
         }
@@ -80,7 +87,7 @@ final class SmoothModel extends WrapperBlockStateModel {
                 faces.paint(snowy(state) ? snow(turf) : turf, true, stone);
             } else {
                 Over over = above(s, pos);
-                if (over == null && !moved && !seam && stone == null) {
+                if (over == null && !moved && !seam && !banked && stone == null) {
                     super.emitQuads(emitter, level, pos, state, random, cullTest);
                     return;
                 }
@@ -105,6 +112,21 @@ final class SmoothModel extends WrapperBlockStateModel {
         if ((bits & SmoothCells.LEAF) == 0) {
             faces.water(s, emitter, level, pos);
         }
+    }
+
+    /** Whether a side of this block is hidden by nothing but a block full of snow. */
+    private static boolean banked(BlockAndTintGetter level, BlockPos pos, Predicate<Direction> culled) {
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            if (culled.test(d) && full(level, pos, d)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a block full of snow lies at a side. */
+    private static boolean full(BlockAndTintGetter level, BlockPos pos, Direction side) {
+        return SmoothCells.snow(SmoothRules.bits(level.getBlockState(pos.relative(side)))) == SmoothCells.FULL;
     }
 
     /** Finds the ground beside this block's top that reaches a little over it: grass over sand, sand over rock. False if there is none. */

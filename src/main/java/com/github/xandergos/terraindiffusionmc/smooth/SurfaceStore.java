@@ -13,7 +13,7 @@ public final class SurfaceStore extends SurfaceView {
     private static final int MOST = 1024;
     private static final long[] NO_BITS = new long[64];
     private static final short[] NO_COUNTS = new short[64];
-    private static final Corners NONE = new Corners(NO_BITS, NO_COUNTS, new int[0], NO_BITS, NO_COUNTS, new byte[0], false);
+    private static final Corners NONE = new Corners(NO_BITS, NO_COUNTS, new int[0], NO_BITS, NO_COUNTS, new byte[0], false, false);
 
     /**
      * What is known of a section. Bits go by y, z and x.
@@ -25,8 +25,9 @@ public final class SurfaceStore extends SurfaceView {
      * @param first  how many of them come before each run of 64
      * @param open   their sides that show
      * @param snowy  whether snow lies in the section or near it
+     * @param deep   whether a block full of it does
      */
-    private record Corners(long[] on, short[] before, int[] move, long[] shaped, short[] first, byte[] open, boolean snowy) {
+    private record Corners(long[] on, short[] before, int[] move, long[] shaped, short[] first, byte[] open, boolean snowy, boolean deep) {
     }
 
     private final SmoothCells cells;
@@ -110,6 +111,19 @@ public final class SurfaceStore extends SurfaceView {
         }
     }
 
+    /** How far above the ground blocks their faces may lie within these bounds: half a block, and the snow on them. */
+    double reach(double minX, double minY, double minZ, double maxX, double maxZ) {
+        int sy = (int) Math.floor(minY - 2.4) >> 4;
+        for (int sz = (int) Math.floor(minZ - 0.5) >> 4; sz <= (int) Math.floor(maxZ + 0.5) >> 4; sz++) {
+            for (int sx = (int) Math.floor(minX - 0.5) >> 4; sx <= (int) Math.floor(maxX + 0.5) >> 4; sx++) {
+                if (section(sx, sy, sz).deep) {
+                    return 2.4;
+                }
+            }
+        }
+        return 1.4;
+    }
+
     /** Whether a block within these bounds is no longer a cube. */
     public boolean anyShaped(int x0, int y0, int z0, int x1, int y1, int z1) {
         for (int sy = y0 >> 4; sy <= y1 >> 4; sy++) {
@@ -169,6 +183,27 @@ public final class SurfaceStore extends SurfaceView {
             for (int sy = y - r >> 4; sy <= y + r >> 4; sy++) {
                 for (int sz = z - r >> 4; sz <= z + r >> 4; sz++) {
                     kept.remove(key(sx, sy, sz));
+                }
+            }
+        }
+        last = null;
+    }
+
+    /** The snow in a block has changed, and nothing else: the ground under it stays as it is. */
+    void changedSnow(int x, int y, int z, int bits) {
+        version++;
+        int snow = SmoothCells.snow(bits), r = SurfaceShape.REACH;
+        if (snow == 0 || kept.isEmpty()) {
+            return;
+        }
+        for (int sx = x - r >> 4; sx <= x + r >> 4; sx++) {
+            for (int sy = y - r >> 4; sy <= y + r >> 4; sy++) {
+                for (int sz = z - r >> 4; sz <= z + r >> 4; sz++) {
+                    long key = key(sx, sy, sz);
+                    Corners c = kept.get(key);
+                    if (c != null && c.open.length > 0 && (!c.snowy || snow == SmoothCells.FULL && !c.deep)) {
+                        kept.put(key, new Corners(c.on, c.before, c.move, c.shaped, c.first, c.open, true, c.deep || snow == SmoothCells.FULL));
+                    }
                 }
             }
         }
@@ -243,6 +278,6 @@ public final class SurfaceStore extends SurfaceView {
                 open[b++] = (byte) work.open(i & 15, i >> 8, i >> 4 & 15);
             }
         }
-        return new Corners(on, before, move, shaped, first, open, work.snowy());
+        return new Corners(on, before, move, shaped, first, open, work.snowy(), work.deep());
     }
 }

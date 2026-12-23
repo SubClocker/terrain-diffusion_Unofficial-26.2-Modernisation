@@ -41,6 +41,8 @@ final class SmoothSections implements SmoothCells {
     private final SurfaceSection leaves = new SurfaceSection();
     private int leafCorners;
     private int water, lower;
+    /** Whether plants and snow may reach into the section from ground just below it. */
+    private boolean near;
     /** The light at corners, packed as the game does; -1 where it was not asked for yet. */
     private final int[] light = new int[CORNERS * CORNERS * CORNERS];
     private boolean lit;
@@ -52,11 +54,12 @@ final class SmoothSections implements SmoothCells {
     private final long[] besideAt = new long[BESIDE];
     private final boolean[] besideOn = new boolean[BESIDE];
     private final BlockPos.MutableBlockPos scratch = new BlockPos.MutableBlockPos();
+    private final int[] asked = new int[VALUES];
 
     /** The surface of the section being built; null if this is no such view of the world, or if no ground there is anything but flat. */
     static @Nullable SmoothSections of(BlockAndTintGetter level) {
         SmoothSections t = find(level);
-        return t == null || t.corners == 0 ? null : t;
+        return t == null || t.corners == 0 && !t.near ? null : t;
     }
 
     /** The same for the surface of the leaves. */
@@ -69,6 +72,12 @@ final class SmoothSections implements SmoothCells {
     static boolean buried(BlockAndTintGetter level, BlockPos pos) {
         SmoothSections t = find(level);
         return t != null && t.surface.open(pos.getX() - t.ox, pos.getY() - t.oy, pos.getZ() - t.oz) == 0 && !t.anyLower();
+    }
+
+    /** Whether blocks full of snow lie in or near the section being built: the game takes what is beside them for hidden. */
+    static boolean deepSnow(BlockAndTintGetter level) {
+        SmoothSections t = find(level);
+        return t != null && t.surface.deep();
     }
 
     private static @Nullable SmoothSections find(BlockAndTintGetter level) {
@@ -102,6 +111,7 @@ final class SmoothSections implements SmoothCells {
             }
         }
         corners = surface.solve();
+        near = corners == 0 && surface.near();
         leafCorners = -1;
         lit = false;
         water = lower = -1;
@@ -194,14 +204,25 @@ final class SmoothSections implements SmoothCells {
         return besideOn[i];
     }
 
+    /** Whether a corner of the ground lies elsewhere than on the grid. */
+    boolean moved(int x, int y, int z) {
+        return corner(x, y, z, asked) && (asked[0] | asked[1] | asked[2]) != 0;
+    }
+
+    /** The layers of snow that begin with this block: a full block of it may carry more. */
+    private int layers(int x, int y, int z) {
+        BlockState s = state(x, y, z);
+        int n = s != null && s.getBlock() instanceof SnowLayerBlock ? s.getValue(SnowLayerBlock.LAYERS) : 0;
+        return n < 8 || (s = state(x, y + 1, z)) == null || !(s.getBlock() instanceof SnowLayerBlock) ? n : 8 + s.getValue(SnowLayerBlock.LAYERS);
+    }
+
     /** How high the snow is drawn at a corner on top of the ground: the mean of the blocks around it that have ground below. */
     float snow(int x, int y, int z) {
         int sum = 0, n = 0;
         for (int i = 0; i < 4; i++) {
             int cx = x - (i & 1), cz = z - (i >> 1);
-            BlockState c = state(cx, y, cz);
-            if ((c == null || (SmoothRules.bits(c) & SOLID) == 0) && (at(cx, y - 1, cz) & SOLID) != 0) {
-                sum += c != null && c.getBlock() instanceof SnowLayerBlock ? c.getValue(SnowLayerBlock.LAYERS) : 0;
+            if ((at(cx, y, cz) & SOLID) == 0 && (at(cx, y - 1, cz) & SOLID) != 0) {
+                sum += layers(cx, y, cz);
                 n++;
             }
         }

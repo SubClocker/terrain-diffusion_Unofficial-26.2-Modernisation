@@ -21,6 +21,8 @@ public interface SmoothCells {
     int SOFT = 32;
     /** Snow that lies on the ground and lifts what walks there: its height in eighths of a block, 0 to 7, in the bits from here up. */
     int SNOW = 64;
+    /** Of that height, the one of a block full of snow: feet sink a little into it, unless more lies on it. */
+    int FULL = 7;
     /**
      * Ground that people build with as well (sandstone, terracotta): a part of the surface only where it belongs to something
      * thick, see {@link SurfaceShape#built}. Elsewhere it is a built block. Goes with {@link #GROUND}.

@@ -95,7 +95,7 @@ public final class SmoothWalk {
     /** Whether there is ground that is no longer a cube within reach of a box. */
     public static boolean near(SurfaceStore store, AABB box) {
         // with snow on it the surface reaches higher
-        return store.anyShaped(floor(box.minX - 0.5), floor(box.minY - 1.4), floor(box.minZ - 0.5),
+        return store.anyShaped(floor(box.minX - 0.5), floor(box.minY - store.reach(box.minX, box.minY, box.minZ, box.maxX, box.maxZ)), floor(box.minZ - 0.5),
                 floor(box.maxX + 0.5), floor(box.maxY + 0.5), floor(box.maxZ + 0.5));
     }
 
@@ -107,7 +107,7 @@ public final class SmoothWalk {
     /** Whether a block is part of the surface now, so that its own shape is nothing to bump into: that ground, and snow and carpets on it. */
     public static boolean gone(SurfaceStore store, BlockState state, BlockPos pos) {
         return shaped(store, state, pos)
-                || SmoothRules.lies(state) && store.open(pos.getX(), pos.getY() - 1, pos.getZ()) >= 0;
+                || SmoothRules.lies(state) && store.open(pos.getX(), pos.getY() - (SmoothRules.piled(state, store.cell(pos.getX(), pos.getY() - 1, pos.getZ())) ? 2 : 1), pos.getZ()) >= 0;
     }
 
     /** The surface within a box as something to bump into; null where all ground is cubes. */
@@ -204,6 +204,9 @@ public final class SmoothWalk {
         BlockPos.MutableBlockPos at = pos.mutable().move(0, -1, 0);
         BlockState below = level.getBlockState(at);
         for (int i = 1; i < TALLEST && SmoothRules.stands(below); i++) {
+            below = level.getBlockState(at.move(0, -1, 0));
+        }
+        if (SmoothRules.piled(state, SmoothRules.bits(below))) {
             below = level.getBlockState(at.move(0, -1, 0));
         }
         if (!shaped(store, below, at) || !SmoothRules.stands(state) && !SmoothRules.lies(state)) {

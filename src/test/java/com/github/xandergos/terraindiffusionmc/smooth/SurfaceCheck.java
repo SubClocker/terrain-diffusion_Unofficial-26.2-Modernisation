@@ -199,6 +199,7 @@ public class SurfaceCheck {
             CELL[i] = (CELL[i] & SmoothCells.SOLID) == 0 && CELL[i] != SmoothCells.WATER ? 0 : CELL[i];
         }
         walk(new SurfaceStore(cells));
+        snow(cells);
         System.exit(fails == 0 ? 0 : 1);
     }
 
@@ -281,6 +282,75 @@ public class SurfaceCheck {
         ok(lost == 0, "nothing falls through the ground (" + lost + " of 200)");
         ok(deepest < 1.0e-4, "nothing gets into the ground (deepest " + deepest + ")");
         ok(held < 0.01 * steps, "nothing stops at ground that is no higher than a step (" + held + " times in " + steps + ")");
+    }
+
+    /** Snow lifts the ground by its layers, also where more of it lies on blocks full of it, and is known as it grows. */
+    private static void snow(SmoothCells cells) {
+        SurfaceStore grown = new SurfaceStore(cells);
+        Random r = new Random(9);
+        double[] at = new double[2 * 400];
+        for (int i = 0; i < at.length; i++) {
+            at[i] = 8 + r.nextDouble() * (N - 16);
+        }
+        double[] bare = new double[400];
+        int missed = 0, other = 0, asked = 0;
+        double worst = 0;
+        for (int layers = 0; layers <= 16; layers++) {
+            for (int bx = 0; bx < N; bx++) {
+                for (int bz = 0; bz < N; bz++) {
+                    int top = highest(bx, bz);
+                    for (int k = 0; k < 2 && layers > 0; k++) {
+                        int bits = Math.clamp(layers - 8 * k, 1, 8) - 1;
+                        if (at(bx, top + 1 + k, bz) != bits * SmoothCells.SNOW) {
+                            put(bx, top + 1 + k, bz, bits * SmoothCells.SNOW);
+                            grown.changedSnow(bx, top + 1 + k, bz, bits * SmoothCells.SNOW);
+                        }
+                    }
+                }
+            }
+            SurfaceStore fresh = new SurfaceStore(cells);
+            // the lowest layer is no hindrance to feet, nor is the lowest on a block full of snow
+            double rise = (layers == 0 ? 0 : layers == 9 ? 7 : layers - 1) / 8.0;
+            for (int i = 0; i < bare.length; i++) {
+                double px = at[2 * i], pz = at[2 * i + 1], ground = highest((int) px, (int) pz) + 1;
+                if (fresh.open((int) px, (int) ground - 1, (int) pz) < 0) {
+                    continue;
+                }
+                if (layers == 0) {
+                    // snow lies on the tops of the blocks, not on the sides that lean out of a step
+                    SurfaceCollider c = SurfaceCollider.keep(fresh, px - 0.3, ground - 0.6, pz - 0.3, px + 0.3, ground + 1.8, pz + 0.3);
+                    double h = c.top(px, ground, pz, 1, null);
+                    bare[i] = !Double.isNaN(h) && c.side(c.hit()) == 1 && c.ownerY(c.hit()) == ground - 1 ? h : Double.NaN;
+                    continue;
+                }
+                if (Double.isNaN(bare[i])) {
+                    continue;
+                }
+                double foot = bare[i] + rise;
+                SurfaceCollider c = SurfaceCollider.keep(fresh, px - 0.3, foot, pz - 0.3, px + 0.3, foot + 1.8, pz + 0.3);
+                double h = c.top(px, foot, pz, 1, null);
+                asked++;
+                if (Double.isNaN(h)) {
+                    missed++;
+                    continue;
+                }
+                worst = Math.max(worst, Math.abs(h - bare[i] - rise));
+                double g = SurfaceCollider.keep(grown, px - 0.3, foot, pz - 0.3, px + 0.3, foot + 1.8, pz + 0.3).top(px, foot, pz, 1, null);
+                other += g == h ? 0 : 1;
+            }
+        }
+        ok(asked > 1000 && missed == 0, "ground under deep snow is found (" + missed + " times of " + asked + " not)");
+        ok(worst < 0.03, "snow lifts the ground by its layers, up to two blocks (" + worst + " off at most)");
+        ok(other == 0, "snow that grows is known (" + other + " times not)");
+    }
+
+    /** The highest full block of a column. */
+    private static int highest(int bx, int bz) {
+        int top = H - 3;
+        while ((at(bx, top, bz) & SmoothCells.SOLID) == 0) {
+            top--;
+        }
+        return top;
     }
 
     /** The highest ground on the next 0.9 blocks of a way, over the feet. */

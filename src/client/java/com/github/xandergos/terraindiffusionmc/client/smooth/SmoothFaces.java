@@ -109,9 +109,12 @@ final class SmoothFaces implements QuadTransform {
      * Reads the ground under a layer of snow or a carpet, whose block is pos: it lies on the surface, and snow is as high at a
      * corner as the snow of the blocks around it on the mean.
      *
+     * @param storey 0 for one that lies on the ground, 1 for snow on a block full of snow
+     * @param under  whether this is a block full of snow with more on it
      * @return false if the ground is a plain cube
      */
-    boolean prepareLayer(SmoothSections s, BlockAndTintGetter level, BlockPos pos, float height, boolean snow, Predicate<Direction> hidden) {
+    boolean prepareLayer(SmoothSections s, BlockAndTintGetter level, BlockPos pos, float height, boolean snow, int storey, boolean under,
+                         Predicate<Direction> hidden) {
         this.pos = pos;
         lighting = level.cardinalLighting();
         this.hidden = hidden;
@@ -119,17 +122,23 @@ final class SmoothFaces implements QuadTransform {
         layer = 1 / height;
         boolean moved = false;
         for (int i = 0; i < 8; i++) {
-            int x = pos.getX() + (i & 1), y = pos.getY(), z = pos.getZ() + (i >> 2);
+            int x = pos.getX() + (i & 1), y = pos.getY() - storey, z = pos.getZ() + (i >> 2);
             if (!s.corner(x, y, z, out)) {
                 // all around it is ground, or none
                 java.util.Arrays.fill(out, 0);
                 out[4] = out[7] = 1000;
             }
             moved |= (out[0] | out[1] | out[2]) != 0;
-            read(i, s.light(level, x, y, z));
-            if ((i & 2) != 0) {
-                dy[i] += snow ? s.snow(x, y, z) : height;
+            float h = snow ? s.snow(x, y, z) : height;
+            // blocks full of snow let no light through: what lies on them is lit from above them
+            int light = s.light(level, x, y + (int) h, z);
+            if ((i & 2) == 0 && h >= 1) {
+                int low = s.light(level, x, y, z);
+                light = low == 0 ? light : low;
             }
+            read(i, light);
+            boolean top = (i & 2) != 0;
+            dy[i] += top && !under ? h - storey : top || storey == 1 ? Math.min(h, 1) - storey : 0;
         }
         java.util.Arrays.fill(paint, 0);
         low = false;

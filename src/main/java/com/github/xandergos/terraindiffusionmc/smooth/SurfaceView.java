@@ -22,13 +22,19 @@ public abstract class SurfaceView {
         return true;
     }
 
+    /** Snow on the ground in eighths of a block, as feet find it. A full block of it may carry more. */
+    private int snowOn(int x, int y, int z, int bits) {
+        int snow = SmoothCells.snow(bits), over = snow == SmoothCells.FULL ? SmoothCells.snow(cell(x, y + 1, z)) : 0;
+        return over == 0 ? snow : SmoothCells.FULL + 1 + over;
+    }
+
     /** How high the snow is at a corner on top of the ground, in blocks: the mean of the blocks around it that have ground below. */
     float snow(int x, int y, int z) {
         int sum = 0, n = 0;
         for (int i = 0; i < 4; i++) {
             int cx = x - (i & 1), cz = z - (i >> 1), c = cell(cx, y, cz);
             if ((c & SmoothCells.SOLID) == 0 && (cell(cx, y - 1, cz) & SmoothCells.SOLID) != 0) {
-                sum += SmoothCells.snow(c);
+                sum += snowOn(cx, y, cz, c);
                 n++;
             }
         }
