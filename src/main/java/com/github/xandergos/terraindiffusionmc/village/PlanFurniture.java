@@ -552,7 +552,7 @@ abstract class PlanFurniture extends PlanSquares {
 
     /** Whether a street column can carry something and still leave {@code clear} columns to pass. */
     boolean room(int x, int z, int clear) {
-        if (!l.walkable(x, z) || l.taken(x, z) || (l.lv[t.i(x, z)] & 1) != 0 || l.stair[t.i(x, z)] != 0) return false;
+        if (!l.walkable(x, z) || l.taken(x, z) || over != null && over[t.i(x, z)] || (l.lv[t.i(x, z)] & 1) != 0 || l.stair[t.i(x, z)] != 0) return false;
         // on one side at least along each of the two axes, so that a way is never narrowed below that
         boolean alongX = false, alongZ = false;
         for (Direction d : Direction.Plane.HORIZONTAL) {
@@ -571,11 +571,24 @@ abstract class PlanFurniture extends PlanSquares {
     /** What the squares look like; they are paved last. */
     private final List<PlazaLook> looks = new ArrayList<>();
 
+    /** Columns of the ways over squares and quays, kept free by all that comes after. */
+    private boolean[] over;
+
+    boolean over(int x, int z) {
+        return over != null && t.in(x, z) && over[t.i(x, z)];
+    }
+
     void squareThings(int n) {
+        over = new boolean[l.kind.length];
+        // where a street comes out on a quay, its last blocks
+        for (Way w : ways) for (int i = 0; i < w.r.n; i++) if (l.at((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i])) == Layout.QUAY)
+            for (int z = (int) Math.floor(w.r.z[i] - 1.5); z <= w.r.z[i] + 1.5; z++)
+                for (int x = (int) Math.floor(w.r.x[i] - 1.5); x <= w.r.x[i] + 1.5; x++) if (l.at(x, z) == Layout.QUAY && Math.hypot(x + 0.5 - w.r.x[i], z + 0.5 - w.r.z[i]) < 1.5) over[t.i(x, z)] = true;
         for (Plaza q : plazas) {
             PlazaLook k = new PlazaLook(this, q, n);
             looks.add(k);
             k.furnish(q == plazas.get(0));
+            for (int z = q.z0; z < q.z0 + q.h; z++) for (int x = q.x0; x < q.x0 + q.w; x++) if (t.in(x, z) && k.g.way[k.g.i(x, z)]) over[t.i(x, z)] = true;
         }
     }
 
@@ -769,7 +782,7 @@ abstract class PlanFurniture extends PlanSquares {
         Direction to = Things.dir(Math.atan2(-nz, -nx));
         int mid = l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]));
         boolean narrow = w.r.halfAt(i) < 2.4;
-        if (street.onWall(w.r.x[i] + nx * w.r.halfAt(i), w.r.z[i] + nz * w.r.halfAt(i), narrow ? 5 : 3.5)) return true;
+        if (street.onWall(w.r.x[i] + nx * w.r.halfAt(i), w.r.z[i] + nz * w.r.halfAt(i), narrow ? 5 : 3.5, w.r.x[i], w.r.z[i])) return true;
         if (narrow) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5)
             if (onFence((int) Math.floor(w.r.x[i] + nx * q), (int) Math.floor(w.r.z[i] + nz * q))) return true;
         for (double q = w.r.halfAt(i) - 0.5; q < w.r.halfAt(i) + 5; q += 0.5) {

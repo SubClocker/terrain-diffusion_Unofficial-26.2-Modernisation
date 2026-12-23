@@ -251,6 +251,38 @@ final class Wares {
         Things.mark(l, x, z);
     }
 
+    /**
+     * What lies about where boats come in, one or two columns along {@code al} from (x, z): a heap of nets, weed drying
+     * for the fields, tubs, barrels, boards, firewood.
+     */
+    static void odd(Layout l, int x, int z, int y, Direction al, int len, boolean sea, int stage, Palette p, long seed) {
+        double u = SettlementIndex.unit(SettlementIndex.mix(seed, x, z));
+        if (!sea) u = 0.5 + 0.5 * u;
+        else if (stage > 2) u = 0.25 + 0.75 * u;
+        boolean high = (seed >>> 9 & 1) == 0;
+        for (int k = 0; k < len; k++) {
+            int cx = x + al.getStepX() * k, cz = z + al.getStepZ() * k;
+            boolean top = high == (k == 0);
+            if (u < 0.2) {
+                l.o.set(cx, y, cz, top ? b("brown_wool") : b("brown_carpet"));   // a heap of nets
+            } else if (u < 0.34) {
+                l.o.set(cx, y, cz, s(Blocks.DRIED_KELP_BLOCK));
+            } else if (u < 0.66) {
+                l.o.set(cx, y, cz, top ? s(Blocks.COMPOSTER) : barrel(Direction.UP));   // a tub and a barrel
+            } else if (u < 0.8) {
+                l.o.set(cx, y, cz, p.woodSlab().setValue(net.minecraft.world.level.block.SlabBlock.TYPE, net.minecraft.world.level.block.state.properties.SlabType.DOUBLE));
+                if (len > 1) l.o.set(cx, y + 1, cz, p.woodSlab());
+            } else if (u < 0.9 && p.wooded()) {
+                l.o.set(cx, y, cz, log(p, al.getAxis()));
+                if (top && len > 1) l.o.set(cx, y + 1, cz, log(p, al.getAxis()));
+            } else {
+                l.o.set(cx, y, cz, barrel(top ? Direction.UP : al));
+                if (top && len > 1) l.o.set(cx, y + 1, cz, barrel(Direction.UP));
+            }
+            Things.mark(l, cx, cz);
+        }
+    }
+
     /** Fish drying: a beam on two posts, the split fish hanging in the wind. */
     static void rack(Layout l, int x, int z, int y, Direction al, int len, Palette p, long seed) {
         for (int k = 0; k < len; k++) {

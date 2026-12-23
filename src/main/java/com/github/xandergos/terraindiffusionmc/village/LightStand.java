@@ -6,7 +6,6 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.LightPlan;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
-import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -29,6 +28,8 @@ import org.slf4j.LoggerFactory;
 final class LightStand {
     /** Blocks round the tower that are looked at, and how far a landing may lie. */
     private static final int BOX = 112, LANDING = 96;
+    /** No wild tree within so many blocks of a building, as in the villages. */
+    private static final int CLEAR = 12;
     /** A chunk asks for the lights whose ground, or whose clearing in a wood, may reach into it or its neighbours. */
     private static final int REACH = (int) (1.42 * BOX) + 40, MOST = 48;
     private static final LightStand NONE = new LightStand(0, 0);
@@ -42,7 +43,7 @@ final class LightStand {
 
     final List<BuildingSite> sites = new ArrayList<>();
     private Overlay.Baked work = Overlay.Baked.NONE;
-    /** The ground it looked at, and which columns of it are in use: 2 built or trodden, 1 within three of that. */
+    /** The ground it looked at, and which columns of it are in use: 2 built or trodden, 1 too close for a tree. */
     private final int x0, z0;
     private byte[] use = new byte[0];
 
@@ -92,7 +93,7 @@ final class LightStand {
         return true;
     }
 
-    /** Whether plants have to keep off block (x, z), as far as the lights are known; trees keep three blocks away. */
+    /** Whether plants have to keep off block (x, z), as far as the lights are known; trees keep three blocks from a path and {@value #CLEAR} from a building. */
     static boolean keepsOff(int x, int z, boolean tree) {
         for (Seen s : seen) if (s.stand.use(x - s.shift, z) >= (tree ? 1 : 2)) return true;
         return false;
@@ -104,13 +105,15 @@ final class LightStand {
     }
 
     private static LightStand of(CoastLights.Alone a) {
-        long id = a.site().light().id();
+        CoastLights.Light light = a.site().light();
+        long id = light.id();
         CompletableFuture<LightStand> f = CACHE.get(id);
         if (f == null) {
+            Home h = Home.now();
+            if (light.world() != h.world()) return NONE;   // a light of a world that is closed
             CompletableFuture<LightStand> mine = new CompletableFuture<>();
-            f = CACHE.putIfAbsent(id, mine);
-            if (f == null) {
-                f = mine;
+            f = h.put(CACHE, id, mine);
+            if (f == mine) {
                 LightStand s = NONE;
                 try {
                     s = build(a.site());
@@ -124,13 +127,14 @@ final class LightStand {
             }
         }
         LightStand s = f.join();
-        if (s != NONE) see(new Seen(s, id, a.shift()));
+        if (s != NONE) see(new Seen(s, id, a.shift()), light);
         return s;
     }
 
-    private static void see(Seen s) {
+    private static void see(Seen s, CoastLights.Light light) {
         for (Seen o : seen) if (o.equals(s)) return;
         synchronized (LightStand.class) {
+            if (!light.current()) return;
             Seen[] old = seen;
             for (Seen o : old) if (o.equals(s)) return;
             int from = old.length >= MOST ? 1 : 0;
@@ -144,17 +148,14 @@ final class LightStand {
 
     // ------------------------------------------------------------------ on the ground
 
-    /** The light on the finished ground; {@link #NONE} where a village or a road has taken the place. */
+    /** The light on the finished ground; {@link #NONE} where a village or a road has taken the place, or no sea is near. */
     static LightStand build(CoastLights.Site s) {
         LightStand h = new LightStand(s.x() - BOX, s.z() - BOX);
         Terrain t = Terrain.box(h.x0, h.z0, 2 * BOX, 2 * BOX);
         boolean[] full = taken(t);
-        int sea = HeightConverter.seaLevel() - 1;   // topmost block of water
-        for (int i = 0; i < t.sea.length; i++)
-            if (t.sea[i]) {
-                sea = t.wy[i] - 1;
-                break;
-            }
+        int sea = Integer.MIN_VALUE;   // topmost block of water
+        for (int i = 0; i < t.sea.length && sea == Integer.MIN_VALUE; i++) if (t.sea[i]) sea = t.wy[i] - 1;
+        if (sea == Integer.MIN_VALUE) return NONE;   // what looked like the sea at 30 m a pixel is a dry flat at its level
         int[] at = foot(t, full, s, sea);
         if (at == null) return NONE;
         CoastLights.Light l = s.light();
@@ -283,6 +284,13 @@ final class LightStand {
             int x = i % n, z = i / n;
             for (int b = Math.max(0, z - 3); b <= Math.min(n - 1, z + 3); b++) for (int a = Math.max(0, x - 3); a <= Math.min(n - 1, x + 3); a++) if (use[b * n + a] == 0) use[b * n + a] = 1;
         }
+        // a light has to be seen, and what falls from a tree close by would lie on its stairs
+        for (BuildingSite b : sites)
+            for (int z = Math.max(z0, b.minZ() - CLEAR); z < Math.min(z0 + n, b.minZ() + b.sizeZ() + CLEAR); z++)
+                for (int x = Math.max(x0, b.minX() - CLEAR); x < Math.min(x0 + n, b.minX() + b.sizeX() + CLEAR); x++) {
+                    int dx = Math.max(0, Math.max(b.minX() - x, x - b.minX() - b.sizeX() + 1)), dz = Math.max(0, Math.max(b.minZ() - z, z - b.minZ() - b.sizeZ() + 1)), i = (z - z0) * n + x - x0;
+                    if (use[i] == 0 && dx * dx + dz * dz <= CLEAR * CLEAR) use[i] = 1;
+                }
     }
 
     /** The column before the front door of a site, or of its yard, and the way out of it. */

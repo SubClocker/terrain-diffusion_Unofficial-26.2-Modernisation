@@ -146,7 +146,9 @@ public final class GrowthCheck {
 
     // ================================================================================================= drawing
 
-    private static int drawn, broken, thin, houses, warned, flooded, waterside, doors, shut;
+    private static final Map<String, Integer> out = new TreeMap<>();
+    private static String leaks = "";
+    private static int drawn, broken, thin, houses, warned, flooded, waterside, doors, shut, barred, noticed;
     private static String fault = "", runs = "", closed = "";
 
     /** The land with what has been put on it; {@code all}: every column may be written, not only those of the chunk being drawn. */
@@ -215,6 +217,23 @@ public final class GrowthCheck {
         }
     }
 
+    /** Counts where a river or a brook could run out of its bed: a cell beside its water that was ground before the village and is open now. */
+    private static void runs(SettlementPlan p, Ground g) {
+        Set<Long> seen = new HashSet<>();
+        for (long k : g.put.keySet()) {
+            int x = BlockPos.getX(k), y = BlockPos.getY(k), z = BlockPos.getZ(k);
+            int[] here = at(x, z);
+            if (y >= here[0] || !open(g.get(x, y, z)) || !g.get(x, y, z).getFluidState().isEmpty()) continue;   // what was open or wet before stays so
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                int[] q = at(x + d.getStepX(), z + d.getStepZ());
+                if (q[1] == Terrain.DRY || y >= q[1] || y < q[0] || !g.get(x + d.getStepX(), y, z + d.getStepZ()).is(Blocks.WATER) || !seen.add(k)) continue;
+                byte kind = p.kindAt(x, z);
+                out.merge(kind == Layout.PLOT ? "in a house" : kind == Layout.GARDEN || kind == Layout.YARD ? "in a yard or garden" : kind == Layout.QUAY || kind == Layout.QUAY_EDGE ? "at a quay" : "elsewhere, kind " + kind, 1, Integer::sum);
+                if (kind != Layout.QUAY && kind != Layout.QUAY_EDGE && leaks.length() < 600) leaks += " " + x + " " + y + " " + z + " kind " + kind + ";";
+            }
+        }
+    }
+
     /** Where the feet are of somebody who comes to a column from {@code from}: at most one block up or down and two blocks of room; MIN_VALUE where nobody can. */
     private static int feet(Ground g, int x, int from, int z) {
         for (int y = from + 1; y >= from - 1; y--) if (g.get(x, y - 1, z).blocksMotion() && open(g.get(x, y, z)) && open(g.get(x, y + 1, z))) return y;
@@ -263,6 +282,7 @@ public final class GrowthCheck {
                     if (fault.length() < 600) fault += " chunk " + x + " " + z + ": " + e + " at " + at + ";";
                 }
             }
+        runs(p, g);
         for (BuildingSite b : p.buildings) {
             Ground one = new Ground(true);
             BuildingCatalogue.place(b, one);
@@ -291,6 +311,14 @@ public final class GrowthCheck {
                 if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
                 doors++;
                 int x = b.worldX(d[0], d[1]), z = b.worldZ(d[0], d[1]);
+                if (doors % 7 == 0) {   // now and then a stone before the door: the check has to see it
+                    long at = BlockPos.asLong(x, b.groundY() + 1, z);
+                    BlockState there = g.put.put(at, Ground.STONE);
+                    barred++;
+                    if (!reached(p, g, x, b.groundY(), z)) noticed++;
+                    if (there == null) g.put.remove(at);
+                    else g.put.put(at, there);
+                }
                 if (reached(p, g, x, b.groundY(), z)) continue;
                 shut++;
                 if (closed.length() < 600) closed += " " + b.type() + " at " + x + " " + b.groundY() + " " + z + ";";
@@ -446,7 +474,9 @@ public final class GrowthCheck {
         boolean whole = broken == 0 && thin == 0 && warned == 0;
         System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
         System.out.println((flooded == 0 ? "PASS " : "FAIL ") + flooded + " of " + waterside + " houses by the water have some at their edge that stands higher than their floor" + runs);
+        System.out.println((leaks.isEmpty() ? "PASS " : "FAIL ") + "cells beside water that the villages have opened: " + out + leaks);
         System.out.println((shut == 0 ? "PASS " : "FAIL ") + shut + " of " + doors + " front doors have no way to a street, two blocks high and without a jump of more than one" + closed);
-        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && shut == 0 ? 0 : 1);
+        System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
+        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
     }
 }

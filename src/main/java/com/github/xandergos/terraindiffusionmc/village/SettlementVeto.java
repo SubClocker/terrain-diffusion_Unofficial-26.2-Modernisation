@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * Keeps the biomes' trees and plants out of settlements, decided where a feature is placed (so it does not depend
  * on the order chunks are decorated in): no wild trees between the houses, within a dozen blocks of a house or garden, close
- * beside a street ({@link SettlementPlan#cleared}) or in the fields; no other plants on built cells. Only settlements already planned
+ * beside a street ({@link SettlementPlan#cleared}), in the fields or close to their edges and lanes; no other plants on built cells. Only settlements already planned
  * are consulted (a chunk's own settlement drawing, which runs earlier in the same chunk, plans them), so this never
  * starts planning or terrain generation.
  */
@@ -25,7 +25,19 @@ public final class SettlementVeto {
      * have one answer whichever chunk was made first; false where people have nothing there. For the decoration of a chunk,
      * which knows the ground of the chunks round it already.
      */
-    public static boolean ready(int minX, int minZ, int maxX, int maxZ) {
+    public static boolean ready(int x0, int z0) {
+        return ready(x0 - 20, z0 - 20, x0 + 35, z0 + 35);
+    }
+
+    /**
+     * Whether people laid the block at (x, y, z), so that no wild plant, litter or pebble lies on it: paving, walls, lanes, stacks.
+     * Only for the chunk that is being decorated on this thread; false for all others.
+     */
+    public static boolean laid(int x, int y, int z) {
+        return Laid.at(x, y, z);
+    }
+
+    private static boolean ready(int minX, int minZ, int maxX, int maxZ) {
         if (!SettlementIndex.enabled()) return false;
         boolean any = false;
         if (RoadNetwork.enabled()) for (int c = 0; c < 4; c++) any |= RoadTile.of(((c & 1) == 0 ? minX : maxX) >> 4, ((c & 2) == 0 ? minZ : maxZ) >> 4).kind != null;
@@ -73,6 +85,23 @@ public final class SettlementVeto {
         return y;
     }
 
+    /**
+     * Whether a wild tree at (x, z) whose crown reaches {@code r} blocks would grow into a tree that people keep: in streets, yards,
+     * fields and along roads. They keep the air round theirs free, so the wild one is not there.
+     */
+    public static boolean meets(int x, int z, float r) {
+        if (!SettlementIndex.enabled() || !KeptTree.living()) return false;
+        RoadTile road = RoadTile.peek(x, z);
+        if (road != null && road.work.meets(x, z, r)) return true;
+        // the last hedge stands well inside of what bounds a settlement, and plans further off need not be made yet
+        if (nothing(x, z, 8)) return false;
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, 8)) {
+            SettlementPlan p = SettlementPlanner.peek(pl.s().id());
+            if (p != null && !p.rejected && (p.work.meets(x - pl.shiftX(), z, r) || p.land.meets(p, x, z, pl.shiftX(), r))) return true;
+        }
+        return false;
+    }
+
     /** Whether no settlement reaches within {@code pad} (at most 30) blocks of (x, z): kept by cells of 32 blocks. */
     private static boolean nothing(int x, int z, int pad) {
         if (pad > 30) return false;
@@ -104,7 +133,7 @@ public final class SettlementVeto {
             int px = x - pl.shiftX();
             if (p.land.farmNear(x, z, pl.shiftX(), tree ? 5 : 0)) return true;
             if (tree ? p.cleared(px, z) : p.builtNear(px, z, 0)) return true;
-            if (tree && p.inFarmland(px, z)) return true;
+            if (tree && (p.inFarmland(px, z) || p.land.worked(px, z, 3))) return true;
         }
         return false;
     }

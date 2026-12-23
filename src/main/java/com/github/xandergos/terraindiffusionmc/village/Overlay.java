@@ -260,6 +260,18 @@ final class Overlay implements Things.Put {
             return false;
         }
 
+        /** Whether a tree of this overlay stands so close to column (x, z) that a crown reaching {@code r} blocks from there would meet its own. */
+        boolean meets(int x, int z, float r) {
+            int far = KeptTree.R + (int) Math.ceil(r) + 1;
+            for (int cz = z - far >> 4; cz <= z + far >> 4; cz++)
+                for (int cx = x - far >> 4; cx <= x + far >> 4; cx++) {
+                    Part q = parts.get(key(cx, cz));
+                    if (q == null) continue;
+                    for (KeptTree t : q.trees) if (Math.hypot(t.p.x() - x, t.p.z() - z) < r + KeptTrees.choose(t).radius() + 1) return true;
+                }
+            return false;
+        }
+
         boolean touches(int chunkX, int chunkZ) {
             return parts.containsKey(key(chunkX, chunkZ));
         }

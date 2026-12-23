@@ -60,10 +60,14 @@ public final class SettlementPlanner {
         ToIntFunction<SettlementIndex.Settlement> now = size;
         CompletableFuture<SettlementPlan> f = CACHE.get(s.id());
         if (f == null) {
+            // the book and the folder of the world it is planned for, taken before the work begins
+            Home h = Home.now();
+            SettlementBook book = SettlementBook.get();
+            java.nio.file.Path maps = TownMap.folder();
+            if (s.world() != h.world()) return new SettlementPlan(s, true, "its world is closed");
             CompletableFuture<SettlementPlan> mine = new CompletableFuture<>();
-            f = CACHE.putIfAbsent(s.id(), mine);
-            if (f == null) {
-                f = mine;
+            f = h.put(CACHE, s.id(), mine);
+            if (f == mine) {
                 if (CACHE.size() > MAX_CACHE) {
                     for (Long k : new ArrayList<>(CACHE.keySet())) {
                         if (CACHE.size() <= MAX_CACHE) break;
@@ -80,7 +84,11 @@ public final class SettlementPlanner {
                     mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
                 }
                 if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
-                else if (plan != null) SettlementBook.note(plan);
+                else if (!h.still()) CACHE.remove(s.id(), mine);   // part of it may be of the world that was opened meanwhile
+                else if (plan != null) {
+                    if (book != null) book.note(plan);
+                    TownMap.note(plan, maps);
+                }
             }
         }
         return f.join();
@@ -277,26 +285,56 @@ public final class SettlementPlanner {
                     if (e - a >= 5) {
                         int k = e - a + 1;
                         double[] x = new double[k], z = new double[k], y = new double[k];
+                        int[] row = rows(q, a, e);
                         for (int c = 0; c < k; c++) {
-                            // round what stands on it
-                            int m = q.mid(a + c), f = q.frontAt(a + c), best = m;
-                            double bc = 1e9;
-                            for (int b = f - q.deep + 1; b < f; b++) {
-                                double d = Math.abs(b - m) + (l.taken(q.px(a + c, b), q.pz(a + c, b)) ? 20 : 0) + (c > 0 ? 0.7 * Math.abs(q.px(a + c, b) + 0.5 - x[c - 1] + q.pz(a + c, b) + 0.5 - z[c - 1]) : 0);
-                                if (d < bc) {
-                                    bc = d;
-                                    best = b;
-                                }
-                            }
-                            x[c] = q.px(a + c, best) + 0.5;
-                            z[c] = q.pz(a + c, best) + 0.5;
-                            y[c] = l.lv[t.near(q.px(a + c, best), q.pz(a + c, best))] / 2.0;
+                            int w = row[c];
+                            x[c] = q.px(a + c, w) + 0.5;
+                            z[c] = q.pz(a + c, w) + 0.5;
+                            y[c] = l.lv[t.near(q.px(a + c, w), q.pz(a + c, w))] / 2.0;
                         }
                         p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
                     }
                     a = e;
                 }
             return p;
+        }
+
+        /** The rows of a quay to walk in from {@code a} to {@code e}: beside what stands on it, near the middle, and one row to the side at a time. */
+        private int[] rows(Quay q, int a, int e) {
+            int k = e - a + 1, m = q.deep;   // row j lies at mid + j - m / 2
+            double[][] shut = new double[k][m];
+            for (int i = 0; i < k; i++) for (int j = 0; j < m; j++) {
+                int w = q.mid(a + i) + j - m / 2, x = q.px(a + i, w), z = q.pz(a + i, w);
+                shut[i][j] = w >= q.frontAt(a + i) || !t.in(x, z) || !l.walkable(x, z) ? 60 : l.taken(x, z) ? 40 : 0;
+            }
+            double[] c = new double[m];
+            byte[][] from = new byte[k][m];
+            for (int i = 0; i < k; i++) {
+                double[] o = c;
+                c = new double[m];
+                for (int j = 0; j < m; j++) {
+                    double least = i == 0 ? 0 : 1e9;
+                    int best = j;
+                    // to the side only where neither corner is in the way, and more than one row only where the front of the quay springs
+                    for (int p = 0, shift = i == 0 ? 0 : q.mid(a + i) - q.mid(a + i - 1); p < m && i > 0; p++) {
+                        int d = Math.abs(j + shift - p), here = p - shift, there = j + shift;   // the row before in this column, this row in the column before
+                        double v = o[p] + (d == 0 ? 0 : 25 * (d - 1) + 0.7 + 0.5 * ((here < 0 || here >= m ? 60 : shut[i][here]) + (there < 0 || there >= m ? 60 : shut[i - 1][there])));
+                        if (v >= least) continue;
+                        least = v;
+                        best = p;
+                    }
+                    from[i][j] = (byte) best;
+                    c[j] = least + 0.4 * Math.abs(j - m / 2) + shut[i][j];
+                }
+            }
+            int[] w = new int[k];
+            int j = 0;
+            for (int o = 1; o < m; o++) if (c[o] < c[j]) j = o;
+            for (int i = k - 1; i >= 0; i--) {
+                w[i] = q.mid(a + i) + j - m / 2;
+                j = from[i][j];
+            }
+            return w;
         }
 
         /** Whether a lane is no more than a stub that houses and the street it leaves have covered: nobody walks there. */
