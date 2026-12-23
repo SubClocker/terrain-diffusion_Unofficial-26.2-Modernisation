@@ -597,7 +597,8 @@ final class ExplorerSettlements {
      * belongs to, unless {@code eyes} do not know it. A certain light says how it shows ({@link #show}); a monastery says
      * its {@code buildings}, whether it is a {@code ruin}, and once it is certain its {@code radius} with its fields, how the
      * ground lies ({@code place}) and what it {@code lives} from. A castle says whether it is a {@code ruin} or held by
-     * {@code pillagers}, and once it is certain its {@code radius}, its {@code place} and what it {@code watches}.
+     * {@code pillagers}, and once it is certain its {@code radius}, its {@code place} and what it {@code watches}. Both have a
+     * {@code version} once there is a map of them ({@link #plan(long, Eyes)}).
      */
     private static Map<String, Object> json(long id, Eyes eyes) {
         CoastLights.Light l = Sights.light(id);
@@ -652,6 +653,8 @@ final class ExplorerSettlements {
         }
         m.put("state", about > 0 ? "possible" : "certain");
         if (about > 0) m.put("about", (int) Math.ceil(about * Math.sqrt(2)));
+        int map = about > 0 || l != null ? 0 : TownMap.version(id);
+        if (map > 0) m.put("version", map);
         SettlementIndex.Placed at = l != null ? l.port() : c != null ? Sights.town(c) : h.near();
         SettlementIndex.Settlement p = at == null ? null : at.s();
         if (p != null && eyes.see(p) && !Now.of(p).empty()) {
@@ -685,12 +688,21 @@ final class ExplorerSettlements {
     static Map<String, Object> plan(int x, int z, Eyes eyes) {
         SettlementIndex.Settlement s = listed(x, z);
         if (s == null || !eyes.see(s)) return null;
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", id(s));
         Now now = Now.of(s);
-        TownMap t = now.book == null || now.empty() ? null : TownMap.of(s.id());
+        return plan(id(s), now.book == null || now.empty() ? null : TownMap.of(s.id()), now.x(), now.z());
+    }
+
+    /** The same of a monastery or castle ({@link Sights}). Null: there is none with this id, or {@code eyes} do not know it. */
+    static Map<String, Object> plan(long sight, Eyes eyes) {
+        Map<String, Object> s = eyes.all || eyes.sights.contains(sight) ? json(sight, eyes) : null;
+        return s == null ? null : plan(Long.toHexString(sight), "certain".equals(s.get("state")) ? TownMap.of(sight) : null, ((Number) s.get("x")).intValue(), ((Number) s.get("z")).intValue());
+    }
+
+    private static Map<String, Object> plan(String id, TownMap t, int x, int z) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id);
         // (made with other settings, a map of the same number can show another place)
-        if (t == null || Math.abs(t.x() - now.x()) > 16 || Math.abs(t.z() - now.z()) > 16) return m;
+        if (t == null || Math.abs(t.x() - x) > 16 || Math.abs(t.z() - z) > 16) return m;
         m.put("version", t.version());
         m.put("ground", raster(t.ground(), 1, java.util.Arrays.stream(TownMap.Ground.values()).map(Enum::name).toList()));
         m.put("land", raster(t.land(), TownMap.CELL, TownMap.landUses()));

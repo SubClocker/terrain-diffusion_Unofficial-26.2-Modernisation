@@ -45,9 +45,12 @@ public class MonasteryStandCheck {
         Trades.rock = (x, z) -> y -> Blocks.STONE.defaultBlockState();
         final int most = args.length > 1 ? Integer.parseInt(args[1]) : 8;
 
-        int n = 0, gone = 0, outside = 0, small = 0, open = 0;
+        Path maps = java.nio.file.Files.createTempDirectory("sightmaps");
+        TownMap.open(maps);
+        int n = 0, gone = 0, outside = 0, small = 0, open = 0, edge = 0, fields = 0;
         long blocks = 0, spent = 0, worst = 0;
-        boolean same = true, dry = true, inside = true, map = true, clear = true;
+        boolean same = true, dry = true, inside = true, map = true, clear = true, drawn = true;
+        Map<Long, TownMap> plans = new java.util.HashMap<>();
         Map<String, Integer> forms = new TreeMap<>();
         List<Monasteries.Monastery> list = Monasteries.in(-R, -R, R, R);
         for (Monasteries.Monastery m : list) {
@@ -88,6 +91,12 @@ public class MonasteryStandCheck {
                 }
                 clear &= MonasteryStand.keepsOff(h.minX() - 6, h.minZ() + h.sizeZ() / 2, true);
             }
+            plans.put(Sights.id(m), b.plan.map());
+            // on its map: the houses where they stand, the edge a line, nothing in the sea
+            TownMap p = b.plan.map();
+            drawn &= p.buildings().size() == b.plan.sites.size() && p.x() == s.x() && p.z() == s.z();
+            for (byte v : p.ground().cells()) if (v == TownMap.Ground.WALL.ordinal()) edge++;
+            for (byte v : p.land().cells()) if (v != 0) fields++;
             if (passes(a, b.plan.gate(), s)) open++;
             else System.out.println("     shut: " + s.place() + " " + b.plan.form + " " + b.plan.size + " at " + s.x() + " " + s.z() + ", gate " + b.plan.gate());
         }
@@ -99,6 +108,14 @@ public class MonasteryStandCheck {
         check("where there was no room the map shows none", map);
         check("plants keep off, trees a little farther", clear);
         check(open + " of " + n + " can be walked into from outside", open == n);
+        TownMap.open(null);   // (waits for what is still to be written)
+        TownMap.open(maps);
+        boolean kept = true;
+        for (Map.Entry<Long, TownMap> e : plans.entrySet()) kept &= e.getValue().equals(TownMap.of(e.getKey())) && TownMap.version(e.getKey()) == 1;
+        TownMap.open(null);
+        LightStandCheck.delete(maps);
+        check("their maps are kept as they were planned, " + plans.size(), kept && plans.size() == n);
+        check("the maps show their houses, " + edge / Math.max(1, n) + " columns of edge and " + fields * 16 / Math.max(1, n) + " blocks of land each", drawn && edge > 0 && fields > 0);
         System.out.printf("%.2f s to plan one, %.2f s the longest%n", spent / 2e9 / Math.max(1, n + gone), worst / 1e9);
         check(LightStandCheck.broken(), LightStandCheck.whole());
         System.out.println(bad == 0 ? "all passed" : bad + " failed");

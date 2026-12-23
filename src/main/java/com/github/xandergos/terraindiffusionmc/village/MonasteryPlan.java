@@ -1356,4 +1356,26 @@ final class MonasteryPlan {
             default -> { if (q < 0.3) herb(x, y, z, Blocks.SHORT_GRASS); }
         }
     }
+
+    /** Its map ({@link TownMap}). The edge is a line one column wide, and only where it has one that can be seen. */
+    TownMap map() {
+        byte[] g = new byte[w * h];
+        for (int i = 0; i < g.length; i++) {
+            byte k = l.kind[i];
+            boolean bed = !ruin && use[i] == 2 && (k == Layout.NONE || k == Layout.BANK) && reserved(x0 + i % w, z0 + i / w);
+            g[i] = low != null && low[i] && k != Layout.NONE ? (byte) TownMap.Ground.WALL.ordinal() : bed ? (byte) TownMap.Ground.GARDEN.ordinal() : TownMap.ground(k);
+        }
+        int c = TownMap.CELL, a0 = Math.floorDiv(x0, c) + 1, b0 = Math.floorDiv(z0, c) + 1, n = w / c - 2, m = h / c - 2;   // (cells wholly inside)
+        byte[] u = new byte[n * m];
+        for (int i = 0; i < u.length && !ruin; i++) {
+            int k = t.i((a0 + i % n) * c + c / 2, (b0 + i / n) * c + c / 2);
+            if (field[k] != 0 && use[k] == 1) u[i] = (byte) (1 + (switch (outside.get(field[k] - 1).of.living()) {
+                case GRAIN -> Land.Use.ARABLE;
+                case PASTURE -> Land.Use.PASTURE;
+                case BEES -> Land.Use.MEADOW;
+                default -> Land.Use.ORCHARD;
+            }).ordinal());
+        }
+        return new TownMap(Sights.id(s.of()), 1, s.x(), s.z(), TownMap.cut(x0, z0, w, g, 1), TownMap.cut(a0 * c, b0 * c, n, u, c), TownMap.buildings(sites));
+    }
 }
