@@ -664,7 +664,7 @@ final class StreetLife {
         for (Way o : f.ways) {
             int j = o.r.nearest(x + 0.5, z + 0.5);
             // (in a bend the edge of the street itself can lie on the line of what comes after it)
-            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < (o == w ? Math.max(1.6, o.r.halfAt(j) - 1.9) : Math.min(o.r.halfAt(j), 2) + 0.8)) return true;
+            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < (o == w ? Math.max(2.1, o.r.halfAt(j) - 1.9) : Math.min(o.r.halfAt(j), 2) + 0.8)) return true;
         }
         int own = w.r.nearest(x + 0.5, z + 0.5);
         for (int j = 0; j < w.r.n; j += 2) if (Math.abs(w.r.s[j] - w.r.s[own]) < 8 && w.r.spanAt(j) != null) return true;
