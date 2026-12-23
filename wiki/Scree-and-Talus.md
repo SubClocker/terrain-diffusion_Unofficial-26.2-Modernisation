@@ -69,7 +69,9 @@ fine scree covers the upper 40 m.
 How much scree lies under a cliff follows from how much rock the cliff has lost. A wall that wears back by `R` metres
 over its height `h` drops `R · h` cubic metres of rock on every metre of its foot. That debris lies as a wedge whose
 surface falls at 34.5 degrees. On ground that itself falls by `s` (rise over run, measured over the 60 m below the
-wall) the wedge stands `T = √(2 R h (tan 34.5° − s))` high against the wall, at most 0.3 of the wall's height and 40 m.
+wall) the wedge stands `T = √(2 R h (tan 34.5° − s))` high where it touches the wall, at most 0.3 of the wall's height
+and 40 m. On ground nearly as steep as the scree itself a layer lying at one angle would never end; there it thins by at
+least 8 cm per metre, so no more lies there than came down.
 
 - **Height of the wall.** The height is added up along the fall lines, so a chute that gathers a wide piece of the wall
   has a high cone at its mouth and a spur between two chutes hardly any scree.
@@ -77,9 +79,10 @@ wall) the wedge stands `T = √(2 R h (tan 34.5° − s))` high against the wall
   little of either.
 - **Rock.** Clay, shale and tuff crumble to fines that rain washes away, so they add up to 80 % less; badlands have
   hardly any scree.
-- **Shape.** From the foot of the wall the debris spreads to all sides as cones and leans on the wall until the rock
-  stands out of it. It is a surface, not a layer: it fills the hollows and buries the small ledges it lies on, and the
-  ground above and beyond it stays as it was.
+- **Shape.** From the foot of the wall the debris spreads to all sides as round cones and leans on the wall until the
+  rock stands out of it. It is a surface, not a layer: it fills the hollows and buries the small ledges it lies on, and
+  the ground above and beyond it stays as it was. Low lobes and heaps of blocks (some half a metre high, in patches)
+  lie on it.
 
 `R` is the scree that has to be added to the ground of the terrain model, which already knows the big talus slopes at its
 30 m. It was set on two places (San Juan Mountains and Grand Canyon) and tested on the others. Measured rates give the
