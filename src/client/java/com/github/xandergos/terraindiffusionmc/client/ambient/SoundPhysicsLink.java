@@ -15,6 +15,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 import java.lang.invoke.MethodHandle;
@@ -55,6 +56,11 @@ public final class SoundPhysicsLink {
     /** Whether that mod works on this mod's sounds now. */
     public static boolean on() {
         return on;
+    }
+
+    /** How far off a sound may be for it to work on it (blocks); 0: it does not. */
+    static double reach() {
+        return on ? reach : 0;
     }
 
     /** Whether it works on a sound at this place: it leaves out what is further off than its settings say. */
@@ -128,7 +134,7 @@ public final class SoundPhysicsLink {
     private static void ask(ClientLevel level, PlacedSound s, ChannelAccess.ChannelHandle channel, Vec3 ear) {
         s.asked = ticks;
         s.ear = ear;
-        Vec3 own = new Vec3(s.x(), s.y(), s.z()), from = clear(level, own, ear);
+        Vec3 own = new Vec3(s.x(), s.y(), s.z()), from = way(level, s, own, ear);
         SoundSource source = s.getSource();
         Identifier name = s.getIdentifier();
         channel.execute(c -> {
@@ -155,20 +161,82 @@ public final class SoundPhysicsLink {
         ClientLevel level = Minecraft.getInstance().level;
         if (!on || level == null) return;
         Vec3 own = new Vec3(s.x(), s.y(), s.z()), ear = Minecraft.getInstance().gameRenderer.mainCamera().position();
-        s.begin(bend(own, clear(level, own, ear), ear));
+        Vec3 from = way(level, s, own, ear), heard = bend(own, from, ear);
+        // (what starts silent may start at the very place; what is loud at once has to be as far off as it is)
+        s.begin(heard, s.silent() && !theirs ? from.subtract(own) : heard);
+    }
+
+    /**
+     * From where that mod's rays are to start. A river, a wood, the surf or the wind is no point: where walls hide its middle
+     * it is heard from the part of it that is hidden least, through the open door.
+     */
+    private static Vec3 way(ClientLevel level, PlacedSound s, Vec3 own, Vec3 ear) {
+        Vec3 from = clear(level, s.origin == null ? own : s.origin, ear), at = from, was = s.rays;
+        s.seen = 1f;
+        double least = between(level, from, ear);
+        if (least > 0 && s.wide > 0) {
+            boolean one = s.spots == null;
+            int n = one ? 8 : 3, all = 0, free = 0;
+            for (int i = 0; i < (one ? 1 : Math.min(8, s.spots.size())); i++) {
+                double[] p = one ? new double[]{from.x, from.y, from.z} : s.spots.get(i);
+                double dx = ear.x - p[0], dz = ear.z - p[2], l = Math.max(1, Math.hypot(dx, dz)) * n / s.wide;
+                for (int k = -n; k <= n; k++) {
+                    double x = p[0] - dz / l * k, y = p[1], z = p[2] + dx / l * k;
+                    int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+                    if (one && level.hasChunk(bx >> 4, bz >> 4)) y = Math.max(y, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) + 1.5);
+                    Vec3 q = clear(level, new Vec3(x, y, z), ear);
+                    double b = between(level, q, ear);
+                    all++;
+                    if (b == 0) free++;
+                    b += 0.01 * q.distanceTo(from) - (was != null && q.distanceToSqr(was) < 2 ? 0.1 : 0);
+                    if (b < least) {
+                        least = b;
+                        at = q;
+                    }
+                }
+            }
+            if (free > 0) s.seen = (float) Math.max(0.7, Math.min(1, Math.sqrt(2.0 * free / all)));
+        }
+        s.rays = at;
+        return at;
+    }
+
+    /** Walls between two places (blocks): not leaves and living wood; doors and the like as they stand. */
+    private static int between(ClientLevel level, Vec3 a, Vec3 b) {
+        double d = a.distanceTo(b);
+        int n = 0, steps = (int) Math.ceil(2 * d);
+        long last = BlockPos.containing(a).asLong();
+        for (int k = 1; k < steps; k++) {
+            double t = k / (double) steps;
+            POS.set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+            if (POS.asLong() == last) continue;
+            last = POS.asLong();
+            BlockState s = level.getBlockState(POS);
+            if (s.isAir() || !s.blocksMotion() || s.is(BlockTags.LEAVES) || s.getBlock() instanceof BranchBlock) continue;
+            if (!s.isCollisionShapeFullBlock(level, POS)) {
+                var shape = s.getCollisionShape(level, POS);
+                if (shape.isEmpty() || shape.clip(a, b, POS) == null) continue;
+            }
+            n++;
+        }
+        return n;
     }
 
     /**
      * A place for that mod's rays: out of the ground and the water the sound was put in (what lies in a block of water is heard
-     * as from under water), and past the leaves on the way to the ear, up to the first wall. That mod counts each block of
-     * leaves as a quarter of a wall, which is right for a hedge and not for the crowns of a wood.
+     * as from under water), and past the leaves and living wood on the way to the ear, up to the first wall. That mod counts
+     * each block of leaves as a quarter of a wall, which is right for a hedge and not for the crowns of a wood.
      */
     private static Vec3 clear(ClientLevel level, Vec3 own, Vec3 ear) {
         if (!level.hasChunk((int) Math.floor(own.x) >> 4, (int) Math.floor(own.z) >> 4)) return own;
         double y = own.y;
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; ; k++) {
             BlockState s = level.getBlockState(POS.set(own.x, y, own.z));
             if (s.getFluidState().isEmpty() && (!s.blocksMotion() || s.is(BlockTags.LEAVES))) break;
+            if (k == 4) {   // (deep in the ground: that mod's rays leave out the block it lies in)
+                y = own.y;
+                break;
+            }
             y = Math.floor(y) + 1.2;
         }
         Vec3 from = new Vec3(own.x, y, own.z), way = ear.subtract(from);
@@ -178,8 +246,8 @@ public final class SoundPhysicsLink {
         int past = 0;
         for (int k = 1; k <= d - 2; k++) {
             BlockState s = level.getBlockState(POS.set(from.x + step.x * k, from.y + step.y * k, from.z + step.z * k));
-            if (s.is(BlockTags.LEAVES)) past = k;
-            else if (s.blocksMotion() && !(s.getBlock() instanceof BranchBlock)) break;
+            if (s.is(BlockTags.LEAVES) || s.getBlock() instanceof BranchBlock) past = k;
+            else if (s.blocksMotion()) break;
         }
         return past > 0 ? from.add(step.scale(past)) : y == own.y ? own : from;
     }
@@ -189,6 +257,25 @@ public final class SoundPhysicsLink {
         double d = at.distanceTo(ear);
         if (at == own || d < 0.1) return null;
         return at.subtract(ear).scale(own.distanceTo(ear) / d).add(ear).subtract(own);
+    }
+
+    /**
+     * The place of a sound of which only the direction is known: out under the sky, {@link #OUT} blocks off, over whatever
+     * stands or rises there, so that walls are between; its height changes slowly as one walks.
+     */
+    static final class Out {
+        /** It comes from as far to the sides (blocks). */
+        static final double WIDE = 0.8 * OUT;
+        /** Height over the ear. */
+        private double lift = Double.NaN;
+
+        Vec3 at(ClientLevel level, double ex, double ey, double ez, double dx, double dy, double dz) {
+            double x = ex + dx * OUT, y = ey + dy * OUT, z = ez + dz * OUT;
+            int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+            if (level.hasChunk(bx >> 4, bz >> 4)) y = Math.max(y, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) + 1.5);
+            lift = Double.isNaN(lift) ? y - ey : lift + (y - ey - lift) * 0.1;
+            return new Vec3(x, ey + lift, z);
+        }
     }
 
     // ------------------------------------------------------------------

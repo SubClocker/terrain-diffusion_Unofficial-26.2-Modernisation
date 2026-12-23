@@ -6,8 +6,9 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.List;
 
 /**
  * A sound of this mod with a place in the world. With the mod Sound Physics Remastered it is heard from where its rays find
@@ -19,13 +20,23 @@ public abstract class PlacedSound extends AbstractTickableSoundInstance {
     volatile Vec3 found;
     /** The same as told to the engine: it goes over there within a few ticks. */
     private Vec3 bend;
-    /** Height over the ear of a sound known by its direction only ({@link #outside}). */
-    private double lift = Double.NaN;
+    private final SoundPhysicsLink.Out out = new SoundPhysicsLink.Out();
+    /** Where the sound comes from when it is played nearer by, as a wide water is; null: its own place. */
+    Vec3 origin;
+    /** What it stands for lies at these places (null: at that one), and reaches this far to the sides of them (blocks). */
+    List<double[]> spots;
+    double wide;
+    /** With walls between, how much of it is seen past them or through an opening, as a loudness; 1 where nothing or all is hidden. */
+    float seen = 1f;
+    private float eased = 1f;
+    /** Where the rays started last. */
+    Vec3 rays;
     /** The tick it was last worked out, -1: not yet. */
     volatile long asked = -1;
     /** The ear's place then, and whether the link knows this sound. */
     Vec3 ear = Vec3.ZERO;
     boolean listed;
+    private boolean fresh;
 
     protected PlacedSound(SoundEvent event, SoundSource source) {
         super(event, source, SoundInstance.createUnseededRandom());
@@ -38,27 +49,41 @@ public abstract class PlacedSound extends AbstractTickableSoundInstance {
     public final void tick() {
         SoundPhysicsLink.list(this);
         move();
+        eased += (seen - eased) * 0.15f;
         Vec3 f = found;
         if (f == null && bend == null) return;
         Vec3 to = f == null ? Vec3.ZERO : f;
-        bend = bend == null || bend.distanceToSqr(to) < 0.01 ? to : bend.lerp(to, 0.35);
+        bend = fresh || bend == null || bend.distanceToSqr(to) < 0.01 ? to : bend.lerp(to, 0.35);
+        fresh = false;
     }
 
-    /** Hears it from here at once, before it starts. */
-    final void begin(Vec3 from) {
-        found = bend = from;
+    /** Where the water or the leaves are that it stands for; its own place lies nearer to the ear. */
+    final void from(double x, double y, double z, List<double[]> spots, double wide) {
+        origin = new Vec3(x, y, z);
+        this.spots = spots;
+        this.wide = wide;
     }
 
-    /**
-     * Puts a sound of which only the direction is known out under the sky ({@link SoundPhysicsLink#OUT} blocks off, over
-     * whatever stands or rises there), so that walls are between; its height changes slowly as one walks.
-     */
+    /** (The engine does not know its volume before it plays.) */
+    final boolean silent() {
+        return volume < 0.01f;
+    }
+
+    final float seen() {
+        return eased;
+    }
+
+    /** Before it starts: where it is heard from, and what the engine is told while it starts. */
+    final void begin(Vec3 heard, Vec3 told) {
+        found = heard;
+        bend = told;
+        fresh = true;
+    }
+
+    /** Puts a sound of which only the direction is known out under the sky ({@link SoundPhysicsLink.Out}). */
     protected final Vec3 outside(ClientLevel level, double ex, double ey, double ez, double dx, double dy, double dz) {
-        double px = ex + dx * SoundPhysicsLink.OUT, py = ey + dy * SoundPhysicsLink.OUT, pz = ez + dz * SoundPhysicsLink.OUT;
-        int bx = (int) Math.floor(px), bz = (int) Math.floor(pz);
-        if (level.hasChunk(bx >> 4, bz >> 4)) py = Math.max(py, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) + 1.5);
-        lift = Double.isNaN(lift) ? py - ey : lift + (py - ey - lift) * 0.1;
-        return new Vec3(px, ey + lift, pz);
+        wide = SoundPhysicsLink.Out.WIDE;
+        return out.at(level, ex, ey, ez, dx, dy, dz);
     }
 
     @Override
