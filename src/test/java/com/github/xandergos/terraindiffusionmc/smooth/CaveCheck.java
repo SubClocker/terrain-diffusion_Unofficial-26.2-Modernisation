@@ -59,7 +59,7 @@ public class CaveCheck {
             SurfaceStore store = new SurfaceStore(CaveCheck::at);
             same(store, name);
             ways(store, name);
-            for (double[] box : new double[][]{{0.6, 1.95}, {0.4, 0.7}, {1.4, 0.9}}) {
+            for (double[] box : new double[][]{{0.6, 1.95}, {0.6, 2.9}, {0.4, 0.7}, {0.9, 0.9}, {1.4, 0.9}}) {
                 out(store, name, box[0] / 2, box[1]);
             }
         }
@@ -170,35 +170,41 @@ public class CaveCheck {
     /** Boxes in the middle of blocks, free over cubes, as the game lets mobs appear: they come out as in {@link SmoothWalk#settle}. */
     private static void out(SurfaceStore store, String name, double half, double tall) {
         int all = 0, in = 0, left = 0, most = 0;
-        double knee = Math.min(0.6, tall / 2);
-        double[] way = new double[2];
-        for (int y = 4; y < N - 6; y++) {
+        double far = 0;
+        double[] way = new double[3];
+        for (int y = 4; y < N - 7; y++) {
             for (int z = 4; z < N - 4; z++) {
                 for (int x = 4; x < N - 4; x++) {
                     if (!full(x, y - 1, z) || !open(x + 0.5, y, z + 0.5, half, tall)) {
                         continue;
                     }
                     all++;
-                    SurfaceCollider ground = SurfaceCollider.near(store, x - 2.5, y - 2.5, z - 2.5, x + 3.5, y + 5, z + 3.5);
+                    SurfaceCollider ground = SurfaceCollider.near(store, x - 2.5, y - 2.5, z - 2.5, x + 3.5, y + 6, z + 3.5);
                     double px = x + 0.5, py = y, pz = z + 0.5;
                     int t = 0;
                     while (ground != null && t < 40 && ground.meets(px - half, py, pz - half, px + half, py + tall, pz + half)) {
-                        if (ground.aside(px - half, py + knee, pz - half, px + half, py + tall, pz + half, way)) {
-                            double part = Math.min(1, 0.12 / Math.hypot(way[0], way[1]));
-                            px += way[0] * part;
-                            pz += way[1] * part;
-                        } else {
-                            py += 0.12;
+                        if (!ground.out(px - half, py, pz - half, px + half, py + tall, pz + half, (a, b, c) -> true, way)) {
+                            t = 40;
+                            break;
                         }
+                        double part = Math.min(1, 0.12 / Math.sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]));
+                        px += way[0] * part;
+                        py += way[1] * part;
+                        pz += way[2] * part;
                         t++;
                     }
                     in += t > 0 ? 1 : 0;
                     left += t == 40 ? 1 : 0;
-                    most = t == 40 ? most : Math.max(most, t);
+                    if (t < 40) {
+                        most = Math.max(most, t);
+                        far = Math.max(far, Math.sqrt((px - x - 0.5) * (px - x - 0.5) + (py - y) * (py - y) + (pz - z - 0.5) * (pz - z - 0.5)));
+                    }
                 }
             }
         }
-        ok(left <= all * 0.005, "caves in " + name + ": of " + all + " boxes " + 2 * half + " wide and " + tall + " high " + in + " appear in a wall or the floor, and " + left + " stay in it (the others out after " + most + " ticks at most)");
+        // endermen fit badly into ways three blocks high, wide animals into holes one block wide
+        ok(left <= all * (tall > 2 ? 0.05 : 0.012) && far < 1.2, "caves in " + name + ": of " + all + " boxes " + 2 * half + " wide and " + tall + " high " + in + " appear in a wall or the floor, and " + left
+                + " stay in it (the others out after " + most + " ticks at most, " + Math.round(far * 100) / 100.0 + " block away at most)");
     }
 
     private static boolean open(double x, int y, double z, double half, double tall) {

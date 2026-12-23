@@ -6,7 +6,10 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
 
 /**
  * The smooth ground near a moving box: its faces, and how far the box can go before it meets them.
@@ -577,40 +580,47 @@ public final class SurfaceCollider {
         return Math.max(depthBox(x0 + wx, y0, z0 + wz, x1 - wx, y0 + lift, z1 - wz), depthBox(x0, y0 + lift, z0, x1, y1, z1));
     }
 
-    private static final double[] AWAY = {0.05, 0.12, 0.2, 0.3, 0.4, 0.5};
+    /** How far to look for a way out: too short to get through a wall. */
+    static final double WAY_ASIDE = 0.65, WAY_UP = 1;
+    /** Ways out of the ground, x, y and z of each, the shortest first; those aside count half as much again. */
+    private static final float[] WAYS = ways();
 
-    /**
-     * The way out of a wall that leans into a box, level and straight away from it.
-     *
-     * @param out gets how far to go along x and z, to a place half a block away at most
-     * @return whether there is one; false for a box that no face reaches into
-     */
-    boolean aside(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double[] out) {
-        double x0 = minX - ox, y0 = minY - oy, z0 = minZ - oz, x1 = maxX - ox, y1 = maxY - oy, z1 = maxZ - oz, sx = 0, sz = 0;
-        for (int f = 0; f < count; f++) {
-            int o = 12 * f;
-            if (outside(o, x0, x1) || outside(o + 2, z0, z1) || outside(o + 1, y0, y1)) {
-                continue;
-            }
-            for (int t = 3; t < 9; t += 3) {
-                if (cut(o, t, 1, 2, 0, z0 + SLACK, z1 - SLACK, x0 + SLACK, x1 - SLACK) && high > y0 + SLACK && low < y1 - SLACK) {
-                    double nx = facing(o, t, 1, 2), ny = facing(o, t, 2, 0), nz = facing(o, t, 0, 1), n = Math.sqrt(nx * nx + ny * ny + nz * nz);
-                    if (n > 1.0e-9) {
-                        sx += nx / n;
-                        sz += nz / n;
-                    }
+    private static float[] ways() {
+        double[] far = {0, 0.05, 0.12, 0.2, 0.3, 0.4, 0.5, WAY_ASIDE};
+        List<float[]> all = new ArrayList<>();
+        for (int up = 0; up <= 10; up++) {
+            for (double way : far) {
+                for (int i = 0; i < 16 && (way > 0 || i == 0 && up > 0); i++) {
+                    all.add(new float[]{(float) (Math.cos(i * Math.PI / 8) * way), (float) (up * WAY_UP / 10), (float) (Math.sin(i * Math.PI / 8) * way)});
                 }
             }
         }
-        double s = Math.sqrt(sx * sx + sz * sz);
-        if (s < 1.0e-3) {
-            return false;
+        all.sort(Comparator.comparingDouble(w -> 2.25 * (w[0] * w[0] + w[2] * w[2]) + w[1] * w[1]));
+        float[] ways = new float[3 * all.size()];
+        for (int i = 0; i < ways.length; i++) {
+            ways[i] = all.get(i / 3)[i % 3];
         }
-        for (double way : AWAY) {
-            double dx = sx / s * way, dz = sz / s * way;
-            if (depthBox(x0 + dx, y0, z0 + dz, x1 + dx, y1, z1 + dz) == 0) {
-                out[0] = dx;
-                out[1] = dz;
+        return ways;
+    }
+
+    /** Whether one could be at a place so far from where he is, by what is not this surface. */
+    interface Place {
+        boolean free(double x, double y, double z);
+    }
+
+    /**
+     * The nearest place out of the ground for a box that is in it.
+     *
+     * @param out gets how far to go
+     * @return whether there is one near enough
+     */
+    boolean out(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, Place other, double[] out) {
+        for (int i = 0; i < WAYS.length; i += 3) {
+            double x = WAYS[i], y = WAYS[i + 1], z = WAYS[i + 2];
+            if (!meets(minX + x, minY + y, minZ + z, maxX + x, maxY + y, maxZ + z) && other.free(x, y, z)) {
+                out[0] = x;
+                out[1] = y;
+                out[2] = z;
                 return true;
             }
         }

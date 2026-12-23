@@ -142,14 +142,14 @@ renderer, other programs running beside it):
 
 | | Building a section | Graphics memory for the 137 sections |
 |---|---|---|
-| Cubes | 1.40 ms | 9.9 MB |
-| Smooth | 1.65 ms (1.18 times) | 10.2 MB (+3%) |
-| Smooth with *Ragged Borders* | 1.80 ms (1.29 times) | 12.3 MB (+24%) |
-| Cubes with [short grass and shaggy leaves](Grass-and-Leaves.md) | 1.58 ms | 12.9 MB |
-| Smooth with *Ragged Borders*, short grass and shaggy leaves | 2.04 ms (1.29 times the cubes with grass) | 15.0 MB (+16%) |
+| Cubes | 1.43 ms | 9.9 MB |
+| Smooth | 1.73 ms (1.21 times) | 10.2 MB (+3%) |
+| Smooth with *Ragged Borders* | 1.89 ms (1.32 times) | 12.3 MB (+24%) |
+| Cubes with [short grass and shaggy leaves](Grass-and-Leaves.md) | 1.61 ms | 12.9 MB |
+| Smooth with *Ragged Borders*, short grass and shaggy leaves | 2.13 ms (1.32 times the cubes with grass) | 15.0 MB (+16%) |
 
-- **Narrow caves:** keeping them passable makes working out the surface itself 0 to 6% slower on open land and 23% slower in
-  dense caves.
+- **Narrow caves:** keeping them passable makes a section 1 to 2% slower around caves, 3% where they are densest (measured
+  with another game and a computation running beside it, fastest of 16 rounds).
 - **Drawing:** the smooth surface has as many faces as the cubes had; the borders add about a fifth where the ground is made of many
   kinds of blocks. The effect on frames per second has not been measured on a real graphics card.
 - **Walking:** 200 animals on the move cost about 1 ms more in each tick of 50 ms on slopes, on level ground about

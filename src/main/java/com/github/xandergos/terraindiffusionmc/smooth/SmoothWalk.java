@@ -20,8 +20,8 @@ import java.util.List;
 public final class SmoothWalk {
     /** Out of the ground by at most this much per tick, for one that a changed block has put into it, or that has just appeared in a cave. */
     private static final double LIFT = 0.12;
-    /** What reaches higher into someone than this is a wall and pushes him aside; the rest lifts him. */
-    private static final double KNEE = 0.6;
+    /** Ground that reaches less far into someone is no reason to look for a way out. */
+    private static final double IN = 0.01;
     /** Plants of several blocks: how far down to look for their ground. */
     private static final int TALLEST = 26;
 
@@ -136,10 +136,10 @@ public final class SmoothWalk {
      */
     public static Vec3 settle(SurfaceStore store, Entity who, Vec3 wanted, Vec3 got) {
         SurfaceCollider here = ((SmoothWalker) who).terrainDiffusion$ground();
-        if (store.sunk > 0.001 || here != null && here.changed) {
-            Vec3 aside = aside(store, who, got);
-            if (aside != null) {
-                return aside;
+        if (here != null && (here.changed || store.sunk > 0.001 && (who.tickCount + who.getId()) % 10 == 0)) {
+            Vec3 out = out(store, who, got);
+            if (out != null) {
+                return out;
             }
         }
         if (store.sunk > 0.001) {
@@ -163,23 +163,30 @@ public final class SmoothWalk {
         return fall > -down ? new Vec3(got.x, got.y + fall, got.z) : got;
     }
 
-    /** A move with a step out of the wall that leans into someone where it ends; null if there is none, or no way out. */
-    private static @Nullable Vec3 aside(SurfaceStore store, Entity who, Vec3 got) {
+    /**
+     * A move with a step towards the nearest place out of the ground that reaches into someone where it ends; null if he is in none,
+     * or no such place is near. The ground does not stop him on the way: he is in it.
+     */
+    private static @Nullable Vec3 out(SurfaceStore store, Entity who, Vec3 got) {
         AABB box = who.getBoundingBox().move(got);
         SurfaceCollider ground = ground(store, who, box);
-        double[] way = new double[2];
-        if (ground != null && ground.aside(box.minX, box.minY + Math.min(KNEE, box.getYsize() / 2), box.minZ, box.maxX, box.maxY, box.maxZ, way)) {
-            double part = Math.min(1, LIFT / Math.sqrt(way[0] * way[0] + way[1] * way[1]));
-            Vec3 step = Entity.collideBoundingBox(who, new Vec3(way[0] * part, 0, way[1] * part), box, who.level(), List.of());
-            if (step.x != 0 || step.z != 0) {
-                return got.add(step);
-            }
+        double[] way = new double[3];
+        boolean in = ground != null && ground.depth(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ) > IN;
+        if (in) {
+            double a = SurfaceCollider.WAY_ASIDE + 0.05;
+            SurfaceCollider around = SurfaceCollider.near(store, box.minX - a, box.minY - 0.05, box.minZ - a, box.maxX + a, box.maxY + SurfaceCollider.WAY_UP + 0.05, box.maxZ + a, true);
+            in = around != null && around.out(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ,
+                    (x, y, z) -> who.level().noCollision(who, box.move(x, y, z)), way);
         }
         SurfaceCollider here = ((SmoothWalker) who).terrainDiffusion$ground();
         if (here != null) {
-            here.changed = false;
+            here.changed = in;
         }
-        return null;
+        if (!in) {
+            return null;
+        }
+        double part = Math.min(1, LIFT / Math.sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]));
+        return got.add(way[0] * part, way[1] * part, way[2] * part);
     }
 
     /** How far up or down it gets from where a move ends. */
