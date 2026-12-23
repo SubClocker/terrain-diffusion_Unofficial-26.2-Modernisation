@@ -225,6 +225,7 @@ washing steps; benches; a row of trees; tavern tables; a place for anglers. Betw
 a wall, chains or a railing. Nets, tubs, barrels, boards, firewood and, by the sea, weed for the fields lie in the gaps, more
 of them on a poor quay than on a rich one. A poor sea quay always has a stretch where fish dries, and boats are drawn up
 where the bank beside it is flat. Stairs end on a landing level with the water, ladders go down into it, and rich quays have a customs booth.
+Trees stand right behind the parapet, but none where a boat lands or before the stairs.
 
 ### Along the streets
 

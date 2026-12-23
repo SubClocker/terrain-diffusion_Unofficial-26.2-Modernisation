@@ -831,7 +831,9 @@ final class StreetLife {
                 if (end - since > BARE) for (double next = since + 6 + 4 * r.next(); next < end - 4; ) {
                     while (from < w.r.n - 1 && w.r.s[from] < next) from++;
                     double side = r.next() < 0.5 ? -1 : 1;
-                    next = w.r.s[from] + (strip(w, from, side, doors, r) || strip(w, from, -side, doors, r) ? 9 + 5 * r.next() : 1);
+                    int len = strip(w, from, side, doors, r);
+                    if (len == 0) len = strip(w, from, -side, doors, r);
+                    next = w.r.s[from] + (len == 0 ? 1 : len == 1 ? 5 : 8 + 5 * r.next());
                 }
                 since = end;
                 from = Math.min(i, w.r.n - 1);
@@ -851,9 +853,15 @@ final class StreetLife {
             if (l.trunk(x, z, 1)) return true;
             for (int v = y - 1; v < y + 3; v++) if (green(l.o.get(x, v, z))) return true;
             // (a yard may be paved or trodden bare)
-            if (!way && !pal.arid() && (b == Layout.NONE || b == Layout.VERGE) && l.o.get(x, y - 1, z) == null) return true;
+            if (!way && !pal.arid() && (b == Layout.NONE || b == Layout.VERGE) && l.o.get(x, y - 1, z) == null && !shore(x, z)) return true;
             if (wall(x, y + 1, z) || solid(x, y + 1, z)) break;
         }
+        return false;
+    }
+
+    /** Whether water lies so near that the ground may be sand or gravel. */
+    private boolean shore(int x, int z) {
+        for (int k = 4; k <= 12; k += 4) for (int dz = -k; dz <= k; dz += k) for (int dx = -k; dx <= k; dx += k) if (f.t.in(x + dx, z + dz) && f.t.wet(x + dx, z + dz)) return true;
         return false;
     }
 
@@ -866,9 +874,9 @@ final class StreetLife {
         return l.walkable(x, z) || l.at(x, z) == Layout.PLOT ? l.y(x, z) : f.t.ground(x, z);
     }
 
-    /** One strip on one side of a street at a sample of it, against the first wall or fence there or in the rim of an open yard; false where there is no room. */
-    private boolean strip(Way w, int i, double side, List<int[]> doors, Plaza.Row r) {
-        if (w.r.spanAt(i) != null) return false;
+    /** One strip on one side of a street at a sample of it, against the first wall or fence there or in the rim of an open yard; how long it is, 0 where there is no room. */
+    private int strip(Way w, int i, double side, List<int[]> doors, Plaza.Row r) {
+        if (w.r.spanAt(i) != null) return 0;
         double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
         Direction out = Things.dir(Math.atan2(nz, nx)), al = SettlementPlanner.positive(out.getClockWise());
         int x = 0, z = 0;
@@ -885,13 +893,13 @@ final class StreetLife {
             x = rim[0];
             z = rim[1];
         }
-        if (!found && rim == null || Math.hypot(w.r.x[i] - x - 0.5, w.r.z[i] - z - 0.5) < 1.2) return false;
+        if (!found && rim == null || Math.hypot(w.r.x[i] - x - 0.5, w.r.z[i] - z - 0.5) < 1.2) return 0;
         int y = floor(x, z), len = 1, most = (w.stage < 2 ? 2 : 3) + (int) (r.next() * 3);
         boolean soil = (l.lv[l.t.i(x, z)] & 1) == 0 || l.at(x, z) == Layout.YARD, bare = true;   // bare: wall without windows, three blocks high
         for (int up = 1; up < 4; up++) bare &= wall(x + out.getStepX(), y + up, z + out.getStepZ()) && air(x, y + up, z);
         long v = r.own();
         boolean climber = bare && f.p.tAnn > 6 && !pal.arid() && (!soil || SettlementIndex.unit(v) < 0.55);
-        if (!soil && !climber) return false;
+        if (!soil && !climber) return 0;
         while (soil && len < most && floor(x + al.getStepX() * len, z + al.getStepZ() * len) == y && (found ? foot(x + al.getStepX() * len, z + al.getStepZ() * len, out, doors) : l.at(x + al.getStepX() * len, z + al.getStepZ() * len) == Layout.YARD && plain(x + al.getStepX() * len, z + al.getStepZ() * len, doors))) len++;
         boolean bush = !climber && w.stage >= 2 && free(x, z, -nx, -nz) >= 4 && SettlementIndex.unit(v >>> 7) < 0.6;
         for (int k = 0; k < len && soil; k++) {
@@ -908,7 +916,7 @@ final class StreetLife {
             }
             l.take(cx, cz);
         }
-        return true;
+        return len;
     }
 
     /** Whether something flat can grow in a column with a wall or a fence behind it. */
