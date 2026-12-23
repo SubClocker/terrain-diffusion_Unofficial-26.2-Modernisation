@@ -87,6 +87,22 @@ final class Route {
         for (int i = 1; i < n; i++) s[i] = s[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]);
     }
 
+    /** A road that stands, as it was written down ({@link RoadBook}): samples about a block apart, half widths below zero on bridges. */
+    static Route standing(double[] x, double[] z, double[] y, double[] half) {
+        Route r = new Route(x, z, new Params());
+        System.arraycopy(y, 0, r.y, 0, r.n);
+        r.wide = new double[r.n];
+        for (int i = 0, from = -1; i <= r.n; i++) {
+            if (i < r.n) r.wide[i] = Math.abs(half[i]);
+            if (i < r.n && half[i] < 0) from = from < 0 ? i : from;
+            else if (from >= 0) {
+                r.spans.add(new Span(from, i - 1, false, 0, 0, 0, 0));
+                from = -1;
+            }
+        }
+        return r;
+    }
+
     double length() {
         return s[n - 1];
     }

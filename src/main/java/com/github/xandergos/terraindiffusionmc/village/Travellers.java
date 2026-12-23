@@ -2,8 +2,6 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
-import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
-import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -101,17 +99,17 @@ public final class Travellers {
         }
 
         double destX() {
-            SettlementPlan p = SettlementPlanner.peek(dest.id());
+            SettlementPlan p = RoadBook.place(dest);
             return (p != null && !p.rejected ? p.centreX : dest.x()) + destShift;
         }
 
         double destZ() {
-            SettlementPlan p = SettlementPlanner.peek(dest.id());
+            SettlementPlan p = RoadBook.place(dest);
             return p != null && !p.rejected ? p.centreZ : dest.z();
         }
 
         double arriveRadius() {
-            SettlementPlan p = SettlementPlanner.peek(dest.id());
+            SettlementPlan p = RoadBook.place(dest);
             return p != null && !p.rejected ? Math.max(14, p.coreRadius * 0.55) : 10;
         }
     }
@@ -245,12 +243,12 @@ public final class Travellers {
                 continue;
             }
             if (!t.rested) {
-                BuildingSite inn = inn(m.getX(), m.getZ());
+                BlockPos inn = inn(m.getX(), m.getZ());
                 if (inn != null) {
                     t.rested = true;
                     if (RNG.nextFloat() < 0.6f) {
                         t.restUntil = tick + 400 + RNG.nextInt(800);
-                        send(m, new BlockPos(inn.worldX(inn.width() / 2, -2), inn.groundY(), inn.worldZ(inn.width() / 2, -2)));
+                        send(m, inn);
                         continue;
                     }
                 }
@@ -328,7 +326,7 @@ public final class Travellers {
 
     /** The way out of the place it goes on from: down the street that its road becomes there; null once it is on the road. */
     private static Vec3 outward(Trip t, double x, double z, int ahead) {
-        SettlementPlan p = t.leaves == null ? null : SettlementPlanner.peek(t.leaves.id());
+        SettlementPlan p = t.leaves == null ? null : RoadBook.place(t.leaves);
         if (p == null || p.rejected) return null;
         for (SettlementPlan.Street q : p.streets) {
             if (q.link() != t.link.key) continue;
@@ -356,15 +354,15 @@ public final class Travellers {
         Vec3 out = outward(t, x, z, ahead);
         if (out != null) return out;
         // 1. the street the road becomes in the destination (it runs from the edge inwards)
-        SettlementPlan plan = SettlementPlanner.peek(t.dest.id());
+        SettlementPlan plan = RoadBook.place(t.dest);
         if (plan != null) for (SettlementPlan.Street q : plan.streets) {
             if (q.link() != t.link.key) continue;
             Vec3 v = along(q.xs(), q.zs(), t.destShift, x, z, ahead, true);
             if (v != null) return v;
         }
         // 2. the road in this tile (it runs from a to b)
-        RoadTile tile = RoadTile.peek((int) Math.floor(x), (int) Math.floor(z));
-        if (tile != null) for (RoadTile.Pass q : tile.passes) {
+        RoadBook.Tile tile = RoadBook.peek((int) Math.floor(x), (int) Math.floor(z));
+        if (tile != null) for (RoadTile.Pass q : tile.passes()) {
             if (q.link().key != t.link.key || q.line == null) continue;
             Vec3 v = along(q.line.x, q.line.z, 0, x, z, ahead, t.toB);
             if (v != null) return v;
@@ -415,11 +413,10 @@ public final class Travellers {
         return null;   // off the end: the next part of the road takes over
     }
 
-    /** The inn a traveller is passing, or null. */
-    private static BuildingSite inn(double x, double z) {
-        RoadTile tile = RoadTile.peek((int) Math.floor(x), (int) Math.floor(z));
-        if (tile != null) for (BuildingSite b : tile.sites)
-            if (b.type() == BuildingType.INN && Math.hypot(b.worldX(b.width() / 2, 0) - x, b.worldZ(b.width() / 2, 0) - z) < 14) return b;
+    /** Before the door of the inn a traveller is passing, or null. */
+    private static BlockPos inn(double x, double z) {
+        RoadBook.Tile tile = RoadBook.peek((int) Math.floor(x), (int) Math.floor(z));
+        if (tile != null) for (BlockPos b : tile.inns()) if (Math.hypot(b.getX() - x, b.getZ() - z) < 12) return b;
         return null;
     }
 
@@ -468,7 +465,7 @@ public final class Travellers {
      * its house. Without a bed of his own he would stroll away, no longer be counted and make room for the next.
      */
     private static boolean settle(ServerLevel level, Trip t, Villager v) {
-        SettlementPlan p = SettlementPlanner.peek(t.dest.id());
+        SettlementPlan p = RoadBook.place(t.dest);
         double x = t.destX(), z = t.destZ(), y = t.mover.getY();
         int r = p != null && !p.rejected ? Math.min(p.radius, p.coreRadius + 32) : 48, beds = 0;
         List<BlockPos> free = new ArrayList<>();
@@ -514,12 +511,12 @@ public final class Travellers {
         n.restUntil = tick + 600 + RNG.nextInt(1200);
         TRIPS.put(n.mover.getUUID(), n);
         double x = t.destX(), z = t.destZ();
-        SettlementPlan p = SettlementPlanner.peek(t.dest.id());
+        SettlementPlan p = RoadBook.place(t.dest);
         if (p == null || p.rejected) return;
         double least = Double.MAX_VALUE;
-        for (BuildingSite b : p.buildings) {
-            double bx = b.worldX(b.width() / 2, -2) + 0.5 + t.destShift, bz = b.worldZ(b.width() / 2, -2) + 0.5, d = Math.hypot(bx - n.mover.getX(), bz - n.mover.getZ());
-            if (b.type() != BuildingType.INN || d >= least) continue;
+        for (BlockPos b : RoadBook.rests(p)) {
+            double bx = b.getX() + 0.5 + t.destShift, bz = b.getZ() + 0.5, d = Math.hypot(bx - n.mover.getX(), bz - n.mover.getZ());
+            if (d >= least) continue;
             least = d;
             x = bx;
             z = bz;
@@ -554,9 +551,9 @@ public final class Travellers {
         List<Place> places = new ArrayList<>();
         for (int tz = Math.floorDiv((int) az - 96, T) * T; tz <= az + 96; tz += T)
             for (int tx = Math.floorDiv((int) ax - 96, T) * T; tx <= ax + 96; tx += T) {
-                RoadTile r = RoadTile.peek(tx, tz);
+                RoadBook.Tile r = RoadBook.peek(tx, tz);
                 if (r == null) continue;
-                for (RoadTile.Pass p : r.passes) {
+                for (RoadTile.Pass p : r.passes()) {
                     if (p.line == null) continue;
                     for (int j = 0; j < p.line.n; j += 4) {
                         double d = Math.hypot(p.line.x[j] - ax, p.line.z[j] - az);
@@ -574,7 +571,7 @@ public final class Travellers {
         // the shift of the link in this frame: the tile's roads are in world columns; find it from the rough line
         int shift = shiftOf(l, x, z);
         boolean toB;
-        SettlementPlan pa = SettlementPlanner.peek(l.a.id()), pb = SettlementPlanner.peek(l.b.id());
+        SettlementPlan pa = RoadBook.place(l.a), pb = RoadBook.place(l.b);
         if (pa != null && pa.rejected && !(pb != null && pb.rejected)) toB = true;
         else if (pb != null && pb.rejected && !(pa != null && pa.rejected)) toB = false;
         else {
@@ -651,7 +648,7 @@ public final class Travellers {
 
     /** A resident of a place near a player who once came as a traveller and whom nobody would miss: without a name, no partner in trade, awake; or null. */
     private static Villager settled(ServerLevel level, SettlementIndex.Settlement s, int shift, double ax, double y, double az) {
-        SettlementPlan p = SettlementPlanner.peek(s.id());
+        SettlementPlan p = RoadBook.place(s);
         if (p == null || p.rejected || Math.hypot(p.centreX + shift - ax, p.centreZ - az) > p.radius + 96) return null;
         List<Villager> all = level.getEntitiesOfClass(Villager.class, new AABB(ax - 96, y - 64, az - 96, ax + 96, y + 64, az + 96),
                 v -> v.entityTags().contains(SETTLED) && !v.entityTags().contains(TAG) && v.isAlive() && !v.isSleeping() && !v.isPassenger() && !v.isLeashed() && !v.hasCustomName() && v.getVillagerXp() == 0 && v.getTradingPlayer() == null

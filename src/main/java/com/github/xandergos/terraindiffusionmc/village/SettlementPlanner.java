@@ -89,6 +89,7 @@ public final class SettlementPlanner {
                 else if (plan != null) {
                     if (book != null) book.note(plan);
                     TownMap.note(plan, maps);
+                    RoadBook.note(h, plan);
                 }
             }
         }

@@ -165,6 +165,7 @@ final class RoadTile {
                 try {
                     r = build(tx, tz);
                     if (RoadNetwork.misses() != before || !h.still()) CACHE.remove(k, mine);   // the list could not be read, or another world was opened
+                    else RoadBook.note(h, tx, tz, r);
                 } catch (RuntimeException e) {
                     org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {
@@ -533,8 +534,11 @@ final class RoadTile {
                 continue;
             }
             p.line = r;
-            // where it runs on an older road, that one's level
-            for (int i = 0; i < r.n; i++) if (on(who, r, i)) r.y[i] = lvl[cell(r, i)];
+            // where it runs on an older road, that one's level; elsewhere the ground's or the water's until it is graded below
+            for (int i = 0; i < r.n; i++) {
+                int c = cell(r, i);
+                r.y[i] = who[c] != 0 ? lvl[c] : t.wy[c] == Terrain.DRY ? t.g[c] : Math.max(t.g[c], t.wy[c]);
+            }
             double rate = (p.arc1 - p.arc0) / Math.max(1, r.length());
             boolean[] lake = r.lakes(LAKE);
             // the tile beyond the edge has seen the open water too and lays nothing over it
@@ -552,6 +556,8 @@ final class RoadTile {
                 int from = from0 ? i : Math.max(0, i - 1), to = to0 ? j : Math.min(r.n - 1, j + 1);
                 boolean first = i == 0, last = j == r.n - 1;
                 if (to - from < 4 && !(first && last)) {
+                    // (nothing is laid here: from the one road straight over to the other)
+                    if (!from0 && !to0) for (int k = i; k <= j; k++) r.y[k] = r.y[from] + (r.y[to] - r.y[from]) * (k - from) / Math.max(1, to - from);
                     i = j + 1;
                     continue;
                 }
