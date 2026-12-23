@@ -190,6 +190,9 @@ final class Mills {
         for (int z = d - 1; z > d - 3; z--) if (z > a + r + 1) k.put(x, 0, z, bottom(B(wood + "_slab")));
     }
 
+    /** Water led to the wheel above the ground, by its level in the game; no longer in a ruin, where the trough has gaps. */
+    private BlockState led(int level) { return l.repair == 0 ? Frame.AIR : B("water").trySetValue(BlockStateProperties.LEVEL, level); }
+
     /** A trough of boards or stone from the front of the plot to {@code z1}, where its water falls into the race. */
     private void flume(int x, int z0, int z1, int y) {
         z1 = Math.min(z1, d - 1);
@@ -198,17 +201,17 @@ final class Mills {
         for (int z = z0; z <= z1; z++) {
             if (z < z1) {
                 k.set(x, y, z, z == z0 && arches ? l.p.dressed() : bed);
-                k.set(x, y + 1, z, z == z0 ? arches ? l.p.dressed() : bed : B("water"));
+                k.set(x, y + 1, z, z == z0 ? arches ? l.p.dressed() : bed : led(0));
             } else {
-                k.set(x, y + 1, z, B("water").trySetValue(BlockStateProperties.LEVEL, 1));
-                for (int j = y; j >= 0; j--) if (k.free(x, j, z)) k.set(x, j, z, B("water").trySetValue(BlockStateProperties.LEVEL, 8));
+                k.set(x, y + 1, z, led(1));
+                for (int j = y; j >= 0; j--) if (k.free(x, j, z)) k.set(x, j, z, led(8));
             }
             for (int s = -1; s <= 1; s += 2) {
                 if (x + s < 0 || x + s >= w || !k.free(x + s, y + 1, z)) continue;
                 k.set(x + s, y + 1, z, arches ? l.p.dressedWall() : Kit.shutter(B(wood + "_trapdoor"), s < 0 ? Direction.WEST : Direction.EAST));
             }
         }
-        k.set(x, y + 1, Math.min(d - 1, z1 + 1), z1 + 1 < d ? arches ? l.p.dressedWall() : Kit.shutter(B(wood + "_trapdoor"), Direction.SOUTH) : B("water"));
+        if (z1 + 1 < d) k.set(x, y + 1, z1 + 1, arches ? l.p.dressedWall() : Kit.shutter(B(wood + "_trapdoor"), Direction.SOUTH));
         for (int z = z0; z < z1; z += 4) {
             boolean ground = k.free(x, 0, z) || z == z0;
             if (!ground) continue;
@@ -299,15 +302,16 @@ final class Mills {
         for (int j = -1; j <= y + 1; j++) for (int a = -1; a <= 1; a++) for (int z = tz - 1; z <= tz + 1; z++) {
             boolean mid = a == 0 && z == tz;
             if (j > y - 2 && a != 0 && z != tz) continue;
-            k.set(x + a, j, z, mid && j > y - 1 ? B("water") : l.stone.at(x + a, j, z));
+            k.set(x + a, j, z, mid && j > y - 1 ? led(0) : l.stone.at(x + a, j, z));
         }
         for (int s = -1; s <= 1; s += 2) k.put(x + s, y + 2, tz, l.p.dressedWall());
         for (int z = 1; z < tz - 1; z++) {   // the arches
             k.set(x, y, z, l.p.dressed());
-            k.set(x, y + 1, z, z == 1 ? l.p.dressed() : B("water"));
+            k.set(x, y + 1, z, z == 1 ? l.p.dressed() : led(0));
             for (int s = -1; s <= 1; s += 2) k.set(x + s, y + 1, z, l.p.dressedWall());
         }
-        k.set(x, y + 1, tz - 1, B("water"));
+        k.set(x, y + 1, tz - 1, led(0));
+        for (int s = -1; s <= 1; s += 2) k.set(x + s, y + 1, tz - 1, l.p.dressedWall());   // where the channel enters the tower
         for (int z = 1; z < tz - 1; z += 4) {
             for (int j = 0; j < y; j++) k.set(x, j, z, l.stone.at(x, j, z));
             for (int s = -1; s <= 1; s += 2) if (z + s > 0 && z + s < tz - 1) k.put(x, y - 1, z + s, stair(l.stoneStair, s < 0 ? Direction.SOUTH : Direction.NORTH, true));
@@ -319,8 +323,7 @@ final class Mills {
         for (int s = -1; s <= 1; s += 2) for (int j = 0; j < 2; j++) k.set(x + s, j, tz + 2, l.stone.at(x + s, j, tz + 2));
         k.set(x, 2, tz + 2, l.p.dressed());
         for (int s = -1; s <= 1; s++) k.put(x + s, s == 0 ? 3 : 2, tz + 2, bottom(l.stoneSlab));
-        k.put(x, 1, tz + 2, B("water").trySetValue(BlockStateProperties.LEVEL, 8));
-        k.put(x, 0, tz + 2, B("water").trySetValue(BlockStateProperties.LEVEL, 8));
+        if (l.repair > 0) for (int j = 0; j < 2; j++) k.put(x, j, tz + 2, led(8));
     }
 
     /** Eight blades round an upright shaft, just above the water. */
