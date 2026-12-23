@@ -6163,7 +6163,7 @@ const VIL_STANDS = { 'valley head': 'at the head of a valley', spur: 'on a hillt
 const VIL_WORK = { vines: 'vines', grain: 'grain', olives: 'olives', pasture: 'pasture', wood: 'the wood', fish: 'fish', dates: 'dates', orchard: 'orchards', bees: 'bees' };
 const VIL_WHAT = { '': ['Find villages', 'settlement', 'settlements'], monastery: ['Find monasteries', 'monastery', 'monasteries'], light: ['Find lights', 'light on a headland', 'lights on headlands'] };
 const VIL_HOUSE = 'M-4 3.6V-1.3L-2.75-4.8-1.5-1.3V.5L1.1-1.7 4.2.9 3.7 1.4V3.6H1.9V1.6H.5V3.6z';   // a tower and a house beside it, with a door
-const vilCloisterIcon = (wall, ink) => `<svg viewBox="-8 -8 16 16" width="17" height="17" aria-hidden="true" style="vertical-align:-4px"><path fill="#f0ecde" stroke="${wall}" stroke-width="1.3" ${ink === '#5c5c5c' ? 'stroke-dasharray="4 2"' : ''} d="M-6.4-6.4H6.4V6.4H-6.4z"/><path fill="${ink}" d="${VIL_HOUSE}"/></svg>`;
+const vilCloisterIcon = (wall, ink) => `<svg viewBox="-8 -8 16 16" width="17" height="17" aria-hidden="true" style="vertical-align:-4px"><path fill="#f0ecde" stroke="${wall}" stroke-width="0.8" ${ink === '#5c5c5c' ? 'stroke-dasharray="4 2"' : ''} d="M-6.4-6.4H6.4V6.4H-6.4z"/><path fill="${ink}" d="${VIL_HOUSE}"/></svg>`;
 /** The signs again, for the panel. */
 const VIL_ICON = { light: '<svg viewBox="-4 -4 20 20" width="15" height="15" aria-hidden="true" style="vertical-align:-3px"><path fill="#b3258e" stroke="#fff6fc" d="M1 1C3 7 6 12 10.5 13.4 14.6 14.4 15.4 9.6 12.4 7.4 9.4 5.2 5 3 1 1z"/><circle r="3" fill="#fff" stroke="#2b0c22" stroke-width="1.5"/></svg>',
   monastery: vilCloisterIcon('#264880', '#1a325e'), ruin: vilCloisterIcon('#707070', '#5c5c5c') };
@@ -6528,12 +6528,12 @@ function vilFlare(g, X, Y, k, hollow) {
   g.beginPath(); g.arc(0, 0, 3, 0, 2 * Math.PI); g.fillStyle = hollow ? '#f3d9ea' : '#ffffff'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#2b0c22'; g.stroke();
   g.restore();
 }
-/** The sign of a monastery: a small house with a tower inside a wall, grey and with gaps for a ruin; paler while only the neighbourhood is known. */
+/** The sign of a monastery: a small house with a tower in its precinct, a thin line (most have a low wall, a hedge or open edges), grey and with gaps for a ruin; paler while only the neighbourhood is known. */
 function vilCloister(g, X, Y, k, hollow, ruin) {
   g.save(); g.translate(X, Y); g.scale(k, k);
   g.fillStyle = 'rgba(255,250,238,0.92)'; g.fillRect(-8, -8, 16, 16);
   g.fillStyle = hollow ? '#e4e6ea' : '#f0ecde'; g.fillRect(-6.4, -6.4, 12.8, 12.8);
-  g.strokeStyle = ruin ? '#707070' : '#264880'; g.lineWidth = 1.5; if (ruin) g.setLineDash([4, 2.4]); g.strokeRect(-6.4, -6.4, 12.8, 12.8); g.setLineDash([]);
+  g.strokeStyle = ruin ? '#707070' : '#264880'; g.lineWidth = 0.8; if (ruin) g.setLineDash([4, 2.4]); g.strokeRect(-6.4, -6.4, 12.8, 12.8); g.setLineDash([]);
   g.fillStyle = ruin ? '#5c5c5c' : '#1a325e'; g.fill(vil.housePath || (vil.housePath = new Path2D(VIL_HOUSE)));
   g.restore();
 }

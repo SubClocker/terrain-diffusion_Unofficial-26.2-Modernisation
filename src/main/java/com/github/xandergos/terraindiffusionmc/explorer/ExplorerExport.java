@@ -2242,7 +2242,7 @@ final class ExplorerExport {
         return e != null && e.isJsonPrimitive() && e.getAsBoolean();
     }
 
-    /** The sign of a light as sea charts have it, a dot with a violet flare, or of a monastery, a house with a tower inside a wall; paler while the ground there is not known. */
+    /** The sign of a light as sea charts have it, a dot with a violet flare, or of a monastery, a house with a tower in its precinct; paler while the ground there is not known. */
     private static void sign(boolean light, boolean ruin, boolean sure, float X, float Y, float u, List<Seg> segs) {
         if (light) {
             int c = sure ? 0xffb3258e : pale(0xffb3258e);
@@ -2262,10 +2262,10 @@ final class ExplorerExport {
             float x = k == 0 ? -a : k == 1 ? a : 0, y = k == 2 ? -a : k == 3 ? a : 0, dx = x == 0 ? a : 0, dy = x == 0 ? 0 : a;
             segs.add(new Seg(X + x - dx, Y + y - dy, X + x + dx, Y + y + dy, 3.8f * u, 0xfffffaee));
         }
-        for (int k = 0; k < 4; k++) {   // the wall; that of a ruin has gaps
+        for (int k = 0; k < 4; k++) {   // the edge of its precinct, thin; that of a ruin has gaps
             float dx = k == 0 ? 1 : k == 2 ? -1 : 0, dy = k == 1 ? 1 : k == 3 ? -1 : 0, x = X + dy * a, y = Y - dx * a;
-            if (!ruin) segs.add(new Seg(x - dx * a, y - dy * a, x + dx * a, y + dy * a, 1.8f * u, wall));
-            else for (int j = -1; j < 2; j += 2) segs.add(new Seg(x + j * dx * a, y + j * dy * a, x + j * dx * 0.35f * a, y + j * dy * 0.35f * a, 1.8f * u, wall));
+            if (!ruin) segs.add(new Seg(x - dx * a, y - dy * a, x + dx * a, y + dy * a, 0.95f * u, wall));
+            else for (int j = -1; j < 2; j += 2) segs.add(new Seg(x + j * dx * a, y + j * dy * a, x + j * dx * 0.35f * a, y + j * dy * 0.35f * a, 0.95f * u, wall));
         }
         segs.add(new Seg(X - 2.7f * u, Y - 1 * u, X - 2.7f * u, Y + 2.3f * u, 2.4f * u, ink));   // the tower with its point, and the house beside it
         segs.add(new Seg(X - 2.7f * u, Y - 4 * u, X - 2.7f * u, Y - 2 * u, 1.1f * u, ink));
