@@ -206,6 +206,7 @@ vec3 td_river_water_normal(TdRiver river, vec3 flat_normal, float skylight) {
     vec3 n = flat_normal * sign(flat_normal.y);
     n = normalize(vec3(n.x / max(n.y, 0.3) - grad.x, 1.0, n.z / max(n.y, 0.3) - grad.y));
     n = normalize(mix(vec3(0.0, 1.0, 0.0), n, river.on));
+    if (td_wave_scene.y < 0.0) n = td_river_facing(n, normalize(td_wave_scene));   // (from above)
     td_wave_foam = foam * river.on * clamp(uWaveCtl.x, 0.0, 1.0);
     td_wave_foam_light = light;
     td_wave_air = clamp(1.3 * river.white + td_river_air, 0.0, 1.0) * river.on;
