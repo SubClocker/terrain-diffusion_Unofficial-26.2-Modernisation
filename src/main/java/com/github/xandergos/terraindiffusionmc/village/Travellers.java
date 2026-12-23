@@ -57,8 +57,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * traveller gets the next point a few blocks ahead along the road (the routed road where its tile is known, else the
  * road's rough line): villagers through their walk target, traders through their wander target, horses through their
  * own navigation with a goal that keeps their idle wandering off (the rider is a passenger that does not steer, see
- * the {@code non_controlling_rider} tag). A traveller that makes no progress is pushed ahead along the road; a
- * mounted one that stays stuck gets off and walks. Travellers that end up more than 160 blocks from every player are
+ * the {@code non_controlling_rider} tag). One that has cut a bend and is beside the road makes for it again;
+ * one that makes no progress steps aside, round what is in the way, and is sent farther ahead along the road when that does
+ * not help; a mounted one that stays stuck gets off and walks. Travellers that end up more than 160 blocks from every player are
  * removed, some of them rest for a while at an inn they pass, and travellers loaded from a saved world (their trip was not saved) are removed as they load.
  * Whoever goes on or is left over (a horse that is not needed, somebody who can not get any further) is removed as soon as no player sees it.
  */
@@ -79,7 +80,7 @@ public final class Travellers {
         final int destShift;
         double lastX, lastZ;
         int still, stuckTotal, pushes;
-        long started, restUntil;
+        long started, restUntil, asideUntil;
         boolean rested;
         final String kind;
         /** The place it goes on from, once it has been at one; null for one met on the road. */
@@ -270,6 +271,7 @@ public final class Travellers {
                     }
                 }
             }
+            if (tick < t.asideUntil) continue;
             // progress
             double moved = Math.hypot(m.getX() - t.lastX, m.getZ() - t.lastZ);
             t.lastX = m.getX();
@@ -301,11 +303,35 @@ public final class Travellers {
             }
             Vec3 target = nextTarget(t, m.getX(), m.getZ(), 10 + push);
             if (target == null) continue;
+            // (every other time, first on the one side and then on the other)
+            if (push > 0 && t.stuckTotal % 2 == 1 && aside(level, t, target, t.stuckTotal % 4 == 1 ? 1 : -1)) continue;
+            if (push == 0) {
+                // who has cut a bend and is beside the road goes back to it the shortest way: only there is his headroom kept free
+                Vec3 road = nextTarget(t, m.getX(), m.getZ(), 2);
+                double off = road == null ? 0 : Math.hypot(road.x - m.getX(), road.z - m.getZ());
+                if (off > 4 && off < 14) target = road;
+            }
             int tx = (int) Math.floor(target.x), tz = (int) Math.floor(target.z);
             if (!Loaded.at(level, tx, tz)) continue;
             int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
             send(m, new BlockPos(tx, ty, tz));
         }
+    }
+
+    /**
+     * Sends somebody who does not get on four blocks to the side and three ahead, for four seconds: a bough over a road with
+     * snow on it leaves less room than a way through it seems to have. False where there is no ground to walk on.
+     */
+    private static boolean aside(ServerLevel level, Trip t, Vec3 ahead, int side) {
+        Entity m = t.mover;
+        double dx = ahead.x - m.getX(), dz = ahead.z - m.getZ(), d = Math.max(1, Math.hypot(dx, dz));
+        int x = (int) Math.floor(m.getX() + (3 * dx - 4 * side * dz) / d), z = (int) Math.floor(m.getZ() + (3 * dz + 4 * side * dx) / d);
+        if (!Loaded.at(level, x, z)) return false;
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        if (Math.abs(y - m.getY()) > 2.5 || !level.getFluidState(new BlockPos(x, y - 1, z)).isEmpty()) return false;
+        t.asideUntil = tick + 80;
+        send(m, new BlockPos(x, y, z));
+        return true;
     }
 
     /** Goes on with a trip on foot. */
