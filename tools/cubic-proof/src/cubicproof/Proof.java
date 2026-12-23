@@ -79,6 +79,10 @@ public class Proof implements FabricClientGameTest {
             new Worlds().reload(ctx);
             return;
         }
+        if (System.getProperty("td.run", "").equals("around")) {
+            Around.run(ctx);
+            return;
+        }
         if (System.getProperty("td.run", "").equals("memory")) {
             MemoryRun.run(ctx);
             return;
