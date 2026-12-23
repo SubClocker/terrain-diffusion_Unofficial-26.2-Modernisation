@@ -11,6 +11,7 @@
     "DimensionTypeWideMixin",
     "LevelChunkTallMixin",
     "LightEngineTallMixin",
+    "LightQueueTallMixin",
     "MinecraftServerWideMixin",
     "NoiseSettingsWideMixin",
     "ProtoChunkLight",

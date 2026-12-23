@@ -1,0 +1,54 @@
+package cubicproof;
+
+import com.github.xandergos.terraindiffusionmc.cubic.BuriedRock;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+
+import java.util.Arrays;
+import java.util.SplittableRandom;
+
+/** -Dtd.check=queue: thousands of blocks at once under an open sky of kilometres: the same light whether the list of changes is worked through in one go or in many, and no memory of hundreds of megabytes. */
+final class QueueCheck {
+    /** Light in slices of the scene over its whole height after random blocks, a plate over them, and both taken away again. */
+    private static int[] story(int high, int blocks, int side, int most) {
+        BuriedRock.mostWaiting = most;
+        LightCheck.Scene s = new LightCheck.Scene(true, 0, 0, 0);
+        SplittableRandom r = new SplittableRandom(7);
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        s.first();
+        int[] out = new int[4];
+        long[] all = new long[blocks];
+        for (int round = 0; round < 4; round++) {
+            if (round == 0 || round == 3) for (int i = 0; i < blocks; i++) {
+                if (round == 0) all[i] = BlockPos.asLong(r.nextInt(-32, 48), 20 + (int) ((long) (high - 40) * i / blocks), r.nextInt(-32, 48));
+                s.set(p.set(all[i]), (round == 3 ? Blocks.AIR : new Block[]{Blocks.STONE, Blocks.GLOWSTONE, Blocks.OAK_LEAVES, Blocks.WATER}[i & 3]).defaultBlockState());
+            }
+            else for (int dx = 0; dx < side; dx++) for (int dz = 0; dz < side; dz++) s.set(p.set(-32 + dx, high, -32 + dz), (round == 1 ? Blocks.STONE : Blocks.AIR).defaultBlockState());
+            s.light.runLightUpdates();
+            for (int y = -20; y < high + 20; y += Math.max(1, high / 40)) out[round] = 31 * out[round] + Arrays.hashCode(s.picture(8, 8, y, y + 1));
+        }
+        return out;
+    }
+
+    static void main(String[] a) {
+        if (Boolean.getBoolean("small")) small();
+        else big();
+    }
+
+    private static void small() {
+        long t = System.nanoTime();
+        int[] one = story(200, 150, 40, Integer.MAX_VALUE);
+        long t1 = System.nanoTime();
+        int wrong = 0;
+        for (int most : new int[]{500, 30_000}) if (!Arrays.equals(one, story(200, 150, 40, most))) wrong++;
+        System.out.printf("[light] in one go %s; in goes of 500 and 30,000: %d different (%.1f s, %.1f s)%n", Arrays.toString(one), wrong, (t1 - t) / 1e9, (System.nanoTime() - t1) / 1e9);
+    }
+
+    private static void big() {
+        int high = Integer.getInteger("high", 3_000), most = Integer.getInteger("most", 4 << 20);
+        long t = System.nanoTime();
+        int[] big = story(high, high / 12, 80, most);
+        System.out.printf("[light] %d blocks up to %d m and a plate of 6,400 over them, put there and taken away: %s, %.1f s, with at most %,d waiting%n", high / 12, high, Arrays.toString(big), (System.nanoTime() - t) / 1e9, most);
+    }
+}

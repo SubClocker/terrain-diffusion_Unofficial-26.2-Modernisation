@@ -163,8 +163,12 @@ final class Worlds {
 
     /** 1,500 random blocks, a closed dark room with a lamp behind a wall, and a well. */
     static void build(TestSingleplayerContext sp, int[] c) {
+        build(sp, Level.OVERWORLD, c);
+    }
+
+    static void build(TestSingleplayerContext sp, ResourceKey<Level> where, int[] c) {
         sp.getServer().runOnServer(s -> {
-            ServerLevel l = s.overworld();
+            ServerLevel l = s.getLevel(where);
             SplittableRandom r = new SplittableRandom(99);
             for (int i = 0; i < 1500; i++)
                 l.setBlock(new BlockPos(c[0] + r.nextInt(-10, 11), c[1] + r.nextInt(0, 12), c[2] + r.nextInt(-10, 11)), KINDS[r.nextInt(KINDS.length)].defaultBlockState(), 2 | 16);
@@ -315,9 +319,20 @@ final class Worlds {
             }
             return h;
         });
-        nether.put(which, d);
-        say("the Nether of the " + which + " world: " + text(d));
-        if (compare) must(java.util.Arrays.equals(d, nether.get("ordinary")), "the Nether has the same blocks and light under both packings");
+        say("the Nether's own land in the " + which + " world: " + text(d) + "(differs from game to game with the order in which chunks are made: not compared)");
+        // above its roof there is only air: the building there must come out the same
+        int[] roof = {0, 200, 0};
+        build(sp, key, roof);
+        for (int i = 0, calm = 0; i < 600 && calm < 5; i++) {
+            ctx.waitTicks(2);
+            calm = sp.getServer().computeOnServer(s -> s.getLevel(key).getChunkSource().getLightEngine().hasLightWork()) || ctx.computeOnClient(mc -> mc.level.getLightEngine().hasLightWork()) ? 0 : calm + 1;
+        }
+        ctx.waitTicks(5);
+        long[] b = sp.getServer().computeOnServer(s -> digest(s.getLevel(key), roof)), w = ctx.computeOnClient(mc -> digest(mc.level, roof));
+        long[] both = {b[0], b[1], b[2], w[0], w[1], w[2]};
+        nether.put(which, both);
+        say("a building in the Nether of the " + which + " world: " + text(both));
+        if (compare) must(java.util.Arrays.equals(both, nether.get("ordinary")), "the building in the Nether has the same blocks and light under both packings, on both sides");
         sp.getServer().runCommand("execute in minecraft:overworld run tp @a 0.5 20 0.5");
         ctx.waitTicks(40);
     }
