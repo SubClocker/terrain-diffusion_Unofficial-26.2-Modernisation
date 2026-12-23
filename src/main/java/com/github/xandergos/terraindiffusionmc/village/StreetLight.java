@@ -34,6 +34,9 @@ final class StreetLight {
     private record Spot(int x, int y, int z, double cost, java.util.function.BooleanSupplier hang) {
     }
 
+    /** The first of the columns that stay dark. */
+    final StringBuilder where = new StringBuilder();
+
     /** Hangs what is missing and returns how many columns stay dark. */
     int run() {
         for (int[] o : s.lamps()) spread(light, o[0], o[1], o[2]);
@@ -50,6 +53,7 @@ final class StreetLight {
             Spot best = best(c, dark, 6);
             if (best == null) best = best(c, dark, 11);
             if (best == null || !best.hang.getAsBoolean()) {
+                if (left < 6) where.append(' ').append(c[0]).append(' ').append(l.y(c[0], c[1])).append(' ').append(c[1]);
                 left++;
                 continue;
             }
@@ -138,6 +142,7 @@ final class StreetLight {
                 double d = Math.hypot(x - cx, z - cz);
                 if (d > reach || !t.in(x, z)) continue;
                 int px = x, pz = z, y = l.y(x, z);
+                if (s.bracket(x, y, z)) out.add(new Spot(x, y + 2, z, 0.95, () -> s.hang(new int[]{px, y + 3, pz})));
                 Direction to = Things.dir(Math.atan2(cz - z, cx - x));
                 boolean edge = false;
                 for (Direction e : Direction.Plane.HORIZONTAL) if (l.walkable(x + e.getStepX(), z + e.getStepZ())) {

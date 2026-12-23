@@ -660,9 +660,29 @@ final class Church {
 
     /** The end wall behind the altar: one tall window, or three in a large church. */
     private void east(Face a, int top) {
-        int m = a.n / 2;
+        int m = a.n / 2, y1 = top - 1;
+        if (lev > 5 && a.n > 8 && !flat && !timber && !around && y1 > 8) {
+            if (y1 > 13 && k.roll(248) < 0.5) {   // three lights under a rose
+                for (int o = -2; o <= 2; o += 2) window(a, m + o, 3, y1 - 8, 0);
+                rose(a, m, y1 - 3);
+            } else great(a, m, 3, y1);
+            if (a.n > 13) for (int o = -5; o <= 5; o += 10) window(a, m + o, 3, top - 4, 0);
+            return;
+        }
         window(a, m, lev < 3 ? 2 : 3, around ? 3 : Math.max(4, top - 1 - (flat ? 1 : 0)), lev < 3 ? 0 : 1);
         if (lev > 6 && a.n > 9) for (int o = -4; o <= 4; o += 8) window(a, m + o, 3, top - 4, a.n > 11 ? 1 : 0);
+    }
+
+    /** A window of three lights and five wide, its head rising to the middle in steps. */
+    private void great(Face a, int i, int y0, int y1) {
+        for (int j = -2; j <= 2; j++) {
+            int up = y1 - Math.abs(j);
+            for (int y = y0; y <= up; y++) a.set(i + j, y, 0, Math.abs(j) == 1 && y < y1 - 3 ? mullion() : pane(y - y0, j));
+            if (j != 0) a.set(i + j, up + 1, 0, stair(mould, j < 0 ? Direction.WEST : Direction.EAST, true));
+            a.put(i + j, y0 - 1, 1, top(course));
+        }
+        for (int s = -3; s <= 3; s += 6) for (int y = y0; y <= y1 - 2; y += 2) a.paint(i + s, y, corner);
+        a.paint(i, y1 + 1, corner);
     }
 
     private Face at(int x, int z, int n, Direction out) { return f.new Face(x, z, n, out); }
@@ -1094,6 +1114,20 @@ final class Church {
         if (arms && aisles) for (int s = -1; s <= 1; s += 2) for (int z = xz0 + 2; z < xz1; z += 4) hang(c + s * (H - 2), z, 5);
         for (int z = first; z < last; z++) if (k.free(c, 0, z)) k.set(c, 0, z, cloth);
         gallery(r, ship, first);
+        if ((l.t == Tradition.COAST || l.t == Tradition.NORTH_COAST) && lev < 7 && k.roll(249) < 0.4) boat(first + (last - first > 14 ? 9 : 4));
+    }
+
+    /** A small ship under the ceiling of a church by the sea, hung up by those who came home. */
+    private void boat(int z) {
+        int y = Math.max(4, hi - 4), up = y + 1;
+        while (up < y + 9 && k.free(c, up, z)) up++;
+        if (up < y + 2 || up > y + 8 || !Kit.full(k.at(c, up, z)) && !(k.at(c, up, z).getBlock() instanceof net.minecraft.world.level.block.StairBlock)) return;
+        for (int s = -1; s <= 1; s++) if (!k.free(c, y, z + s) || !k.free(c, y + 1, z + s) || !k.free(c, y - 1, z + s)) return;
+        k.set(c, y, z, l.board);
+        for (int s = -1; s <= 1; s += 2) k.set(c, y, z + s, stair(l.boardStair, s < 0 ? Direction.SOUTH : Direction.NORTH, true));
+        k.set(c, y + 1, z, l.fence);
+        k.set(c, y + 1, z + 1, B("white_stained_glass_pane"));
+        for (int v = y + 2; v < up; v++) k.set(c, v, z, B("iron_chain"));
     }
 
     /** A gallery over the entrance of a wide church without aisles, with a stair along the wall. */

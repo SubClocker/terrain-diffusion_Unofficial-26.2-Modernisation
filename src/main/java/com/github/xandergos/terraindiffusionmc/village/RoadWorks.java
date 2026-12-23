@@ -173,13 +173,20 @@ final class RoadWorks {
         return out;
     }
 
+    /** The size of what stands by a road: the busier the road, the larger. */
+    private static int size(BuildingType b, int cls, long h) {
+        double die = SettlementIndex.unit(SettlementIndex.mix(h, 7, 19));
+        if (b == BuildingType.WAYSIDE_CHAPEL) return (int) (die * b.variants());
+        return b.sizeFor(cls == RoadNetwork.HIGHWAY ? 0.8 : cls == RoadNetwork.TRUNK ? 0.6 : cls == RoadNetwork.ROAD ? 0.35 : 0.15, die);
+    }
+
     private void stops(RoadTile.Way w) {
         for (Route.Span sp : w.r.spans) {
             // toll houses at the big bridges
             long h = SettlementIndex.mix(w.pass.link().key, sp.cross(), sp.to());
             if (w.cls() == RoadNetwork.PATH || sp.length() < 22 || SettlementIndex.unit(h) > 0.6) continue;
             boolean put = false;
-            for (int i = sp.i1() + 6; i < Math.min(w.r.n - 4, sp.i1() + 26) && !put; i += 3) put = beside(w, i, 1, BuildingType.TOLL_HOUSE, 0, 2, h) != null || beside(w, i, -1, BuildingType.TOLL_HOUSE, 0, 2, h) != null;
+            for (int i = sp.i1() + 6; i < Math.min(w.r.n - 4, sp.i1() + 26) && !put; i += 3) put = beside(w, i, 1, BuildingType.TOLL_HOUSE, size(BuildingType.TOLL_HOUSE, w.cls(), h), 2, h) != null || beside(w, i, -1, BuildingType.TOLL_HOUSE, size(BuildingType.TOLL_HOUSE, w.cls(), h), 2, h) != null;
         }
         for (Stop s : stops(w.pass.link())) {
             if (s.arc < w.pass.arc0 || s.arc >= w.pass.arc1) continue;
@@ -189,7 +196,7 @@ final class RoadWorks {
             for (int k = 0; k < 14 && q == null; k++) {
                 int i = at + ((k & 1) == 0 ? k : -k - 1) * 3;
                 if (i < 4 || i >= w.r.n - 4) continue;
-                int v = s.type == BuildingType.HOUSE ? (int) (s.seed >>> 9 & 1) : s.type == BuildingType.INN ? (w.cls() <= RoadNetwork.TRUNK ? 1 : 0) : (int) Math.floorMod(s.seed >>> 7, (long) s.type.variants());
+                int v = size(s.type, w.cls(), s.seed);
                 int set = s.type == BuildingType.INN && w.cls() <= RoadNetwork.TRUNK ? 7 : s.type == BuildingType.INN || s.type == BuildingType.SMITHY ? 4 : s.type == BuildingType.WAYSIDE_CHAPEL ? 2 : 3 + (int) (s.seed >>> 12 & 1);
                 q = beside(w, i, s.side, s.type, v, set, s.seed);
                 if (q == null) q = beside(w, i, -s.side, s.type, v, set, s.seed);
@@ -431,7 +438,7 @@ final class RoadWorks {
                     for (int side = -1; side <= 1 && q == null; side += 2) {
                         int i = e == 0 ? k : w.r.n - 1 - k;
                         if (i < 4 || i >= w.r.n - 4) continue;
-                        q = beside(w, i, (h & 1) == 0 ? side : -side, b, b == BuildingType.INN && big ? 1 : 0, b == BuildingType.INN && w.cls() <= RoadNetwork.TRUNK ? 7 : b == BuildingType.WAYSIDE_CHAPEL ? 2 : 4, h);
+                        q = beside(w, i, (h & 1) == 0 ? side : -side, b, b == BuildingType.WAYSIDE_CHAPEL ? (int) (h >>> 11 & 1) : size(b, w.cls(), h), b == BuildingType.INN && w.cls() <= RoadNetwork.TRUNK ? 7 : b == BuildingType.WAYSIDE_CHAPEL ? 2 : 4, h);
                         if (q != null) grounds(w, i, q, new Stop(0, b, side, h));
                     }
                 if (q == null && keep) tile.notes.add("nothing stands at the crossroads of " + SettlementNames.of(end.bare));

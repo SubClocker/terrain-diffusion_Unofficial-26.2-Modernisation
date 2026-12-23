@@ -237,16 +237,33 @@ public final class GrowthCheck {
                         if (steep % 25 == 1 && climbs.length() < 400) climbs += String.format(Locale.ROOT, " %.0f %.0f %.0f;", x[i], y[i], z[i]);
                     }
                 }
-                double h = Math.atan2(z[i + 1] - z[i - 1], x[i + 1] - x[i - 1]);
+                double h = Math.atan2(z[i + 1] - z[i], x[i + 1] - x[i]), len = Math.hypot(x[i + 1] - x[i], z[i + 1] - z[i]);
                 for (int o = -1; o <= 1; o++) {
-                    double a = top(g, x[i] - Math.sin(h) * o, y[i], z[i] + Math.cos(h) * o), b = top(g, x[i + 1] - Math.sin(h) * o, y[i + 1], z[i + 1] + Math.cos(h) * o);
-                    if (Double.isNaN(a) || Double.isNaN(b) || Math.abs(a - b) < 0.51) continue;
-                    lips++;
-                    if (steps.length() < 400) steps += String.format(Locale.ROOT, " %.0f %.0f %.0f;", x[i], y[i], z[i]);
-                    break;
+                    double lx = 0, lz = 0, was = Double.NaN;
+                    boolean lip = false;
+                    for (double d = 0; d <= len + 0.01 && !lip; d += 0.25) {
+                        double px = x[i] + Math.cos(h) * d - Math.sin(h) * o, pz = z[i] + Math.sin(h) * d + Math.cos(h) * o, level = y[i] + (y[i + 1] - y[i]) * Math.min(1, d / Math.max(0.01, len)), now = top(g, px, level, pz);
+                        if (!Double.isNaN(was) && !Double.isNaN(now) && Math.abs(now - was) > 0.6) {
+                            // over a corner one comes upon the column on either hand first
+                            double c = top(g, lx, level, pz), e = top(g, px, level, lz);
+                            lip = Math.floor(px) == Math.floor(lx) || Math.floor(pz) == Math.floor(lz) || !(Math.abs(was - c) < 0.6 && Math.abs(c - now) < 0.6 || Math.abs(was - e) < 0.6 && Math.abs(e - now) < 0.6);
+                            if (lip && steps.length() < 1600) steps += String.format(Locale.ROOT, " %.1f %.2f %.1f side %d: %.2f %s, then %.2f %s;", px, level, pz, o, was, name(g, lx, was, lz), now, name(g, px, now, pz));
+                        }
+                        lx = px;
+                        lz = pz;
+                        was = now;
+                    }
+                    if (lip) {
+                        lips++;
+                        break;
+                    }
                 }
             }
         }
+    }
+
+    private static String name(Ground g, double x, double top, double z) {
+        return BuiltInRegistries.BLOCK.getKey(g.get((int) Math.floor(x), (int) Math.ceil(top) - 1, (int) Math.floor(z)).getBlock()).getPath();
     }
 
     /** The height somebody stands at in a column near a level; NaN where there is no floor. */

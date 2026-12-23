@@ -361,8 +361,9 @@ abstract class PlanFurniture extends PlanSquares {
         if (tr != Tradition.NORTH_COAST) avenues(tr);
         signpost();
         if (KeptTree.living()) new PlanTrees(this).plant(n);
-        int dark = new StreetLight(this, street).run();
-        if (dark > 0) p.notes.add(dark + " columns of streets stay dark");
+        StreetLight light = new StreetLight(this, street);
+        int dark = light.run();
+        if (dark > 0) p.notes.add(dark + " columns of streets stay dark:" + light.where);
     }
 
     /** Takes out the humps and pits of half a block that are only a few stones wide where the levels of a square and its streets meet. */

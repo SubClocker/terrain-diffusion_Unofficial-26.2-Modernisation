@@ -204,6 +204,7 @@ public final class SettlementIndex {
         Terrain.clear();
         SettlementVeto.clear();
         CoastLights.clear();
+        Monasteries.clear();
         LightStand.clear();
     }
 
@@ -807,6 +808,12 @@ public final class SettlementIndex {
     private static double toRange(int cx, int cz, Cand c, int shift, int x, int z) {
         double[] q = range(cx, cz, c);
         return Math.hypot(Math.max(0, Math.max(q[0] + shift - x, x - q[2] - shift)), Math.max(0, Math.max(q[1] - z, z - q[3])));
+    }
+
+    /** Blocks from (x, z) to the outermost field of a listed settlement, wherever within its range that comes to stand. */
+    static double toFields(Placed p, int x, int z) {
+        double[] q = range((int) (p.s.id >> 32), (int) p.s.id, p.s.x, p.s.z, p.s.livelihood.bySea(), p.s.kind);
+        return Math.hypot(Math.max(0, Math.max(q[0] + p.shiftX - x, x - q[2] - p.shiftX)), Math.max(0, Math.max(q[1] - z, z - q[3]))) - p.s.radius;
     }
 
     private static int reachOf(Cand c) {

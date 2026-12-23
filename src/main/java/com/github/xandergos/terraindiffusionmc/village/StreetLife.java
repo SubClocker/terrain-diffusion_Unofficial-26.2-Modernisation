@@ -586,6 +586,13 @@ final class StreetLife {
         return out;
     }
 
+    /** Whether a bracket for a lantern can go from a wall of any house out over a column, three blocks above it. */
+    boolean bracket(int x, int y, int z) {
+        if (!air(x, y + 3, z) || !air(x, y + 2, z) || step(x, y, z) || !l.clears(x, z, y + 2)) return false;
+        for (Direction d : Direction.Plane.HORIZONTAL) if (wall(x + d.getStepX(), y + 3, z + d.getStepZ())) return true;
+        return false;
+    }
+
     /** All lanterns known so far: those the streets have and those of the houses' own fronts. */
     List<int[]> lamps() {
         return lit;
