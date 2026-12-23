@@ -23,9 +23,14 @@ import java.util.concurrent.CompletableFuture;
 public class FlatMixin {
     @Inject(method = "fillFromNoise", at = @At("HEAD"), cancellable = true)
     private void cubicproof$land(Blender b, RandomState rs, StructureManager sm, ChunkAccess c, CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
-        if (cubicproof.cubes.Cubes.ON) return;
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         Heightmap a = c.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG), w = c.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
+        if (cubicproof.rock.Rock.ON) { // level ground at 0, below it the stand-in for rock
+            for (int i = 0; i < c.getSectionIndexFromSectionY(-1); i++) if (c.getSections()[i] instanceof SharedSection h) c.getSections()[i] = h.of(Blocks.DEEPSLATE.defaultBlockState());
+            for (int k = 0; k < 4096; k++) cubicproof$put(c, p.set(c.getPos().getMinBlockX() + (k & 15), (k >> 8) - 16, c.getPos().getMinBlockZ() + (k >> 4 & 15)), (k >> 8 == 15 ? Blocks.GRASS_BLOCK : Blocks.DIRT).defaultBlockState(), a, w);
+            cir.setReturnValue(CompletableFuture.completedFuture(c));
+            return;
+        }
         boolean tall = c.getMinY() < -10_000;
         // solid rock down to the bottom of a tall world, as the true-size planet will have it; in the cave's strip up to the plain as well
         int x0 = c.getPos().getMinBlockX(), z0 = c.getPos().getMinBlockZ(), st = tall ? Land.strip(x0) : Land.SEA, low = Integer.MAX_VALUE;

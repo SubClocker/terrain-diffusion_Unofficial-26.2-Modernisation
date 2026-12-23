@@ -1,2 +1,2 @@
 {"schemaVersion": 1, "id": "cubicproof", "version": "1.0.0", "environment": "*",
- "entrypoints": {"preLaunch": ["cubicproof.LinkCheck"], "fabric-client-gametest": ["cubicproof.Proof"]}, "mixins": ["cubicproof.mixins.json", "cubicproof.cubes.mixins.json", "cubicproof.cost.mixins.json"]}
+ "entrypoints": {"preLaunch": ["cubicproof.LinkCheck"], "fabric-client-gametest": ["cubicproof.Proof"]}, "mixins": ["cubicproof.mixins.json", "cubicproof.rock.mixins.json", "cubicproof.cost.mixins.json"]}

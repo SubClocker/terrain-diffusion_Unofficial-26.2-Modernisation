@@ -1,4 +1,4 @@
-package cubicproof.cubes;
+package cubicproof.rock;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
@@ -7,10 +7,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
-/** One cube for the client, or, without content, the word to forget it. */
-public record CubePayload(int x, int y, int z, byte[] content) implements CustomPacketPayload {
-    public static final Type<CubePayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath("cubicproof", "cube"));
-    public static final StreamCodec<FriendlyByteBuf, CubePayload> CODEC = CustomPacketPayload.codec((p, b) -> {
+/** The true content of one section for the window, or, without content, the word to take the stand-in again. */
+public record RockPayload(int x, int y, int z, byte[] content) implements CustomPacketPayload {
+    public static final Type<RockPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath("cubicproof", "rock"));
+    public static final StreamCodec<FriendlyByteBuf, RockPayload> CODEC = CustomPacketPayload.codec((p, b) -> {
         b.writeInt(p.x);
         b.writeInt(p.y);
         b.writeInt(p.z);
@@ -18,7 +18,7 @@ public record CubePayload(int x, int y, int z, byte[] content) implements Custom
     }, b -> {
         int x = b.readInt(), y = b.readInt(), z = b.readInt();
         byte[] c = b.readByteArray();
-        return new CubePayload(x, y, z, c.length == 0 ? null : c);
+        return new RockPayload(x, y, z, c.length == 0 ? null : c);
     });
 
     static byte[] bytes(LevelChunkSection s) {
@@ -30,7 +30,7 @@ public record CubePayload(int x, int y, int z, byte[] content) implements Custom
     }
 
     @Override
-    public Type<CubePayload> type() {
+    public Type<RockPayload> type() {
         return TYPE;
     }
 }

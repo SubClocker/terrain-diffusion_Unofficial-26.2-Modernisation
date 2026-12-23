@@ -1,0 +1,2 @@
+{"required": true, "package": "cubicproof.rock.mixin", "plugin": "cubicproof.rock.RockPlugin", "compatibilityLevel": "JAVA_21",
+ "mixins": ["LevelChunkRockMixin", "SaveRockMixin"], "injectors": {"defaultRequire": 1}}

@@ -1,4 +1,4 @@
-package cubicproof.cubes;
+package cubicproof.rock;
 
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
@@ -7,8 +7,8 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import java.util.List;
 import java.util.Set;
 
-/** The second proof's hooks, only with -Dtd.cubes=true. */
-public final class CubesPlugin implements IMixinConfigPlugin {
+/** The second proof's hooks, only with -Dtd.rock=true. */
+public final class RockPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
     }
@@ -20,7 +20,7 @@ public final class CubesPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String target, String mixin) {
-        return Boolean.getBoolean("td.cubes");
+        return Boolean.getBoolean("td.rock");
     }
 
     @Override

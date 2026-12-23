@@ -38,7 +38,7 @@ import java.util.SplittableRandom;
  * game's packing at y = 0 and with the wide one at every height and at the corners of the planet. Then the time of both.
  * Run with -Dtd.check=light it uses the game's classes as all hooks leave them, so tall columns share their sections.
  */
-public class LightCheck {
+public final class LightCheck {
     static {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
@@ -49,7 +49,7 @@ public class LightCheck {
     /** Three biomes without content; what they are does not matter here. */
     static final List<Holder<Biome>> BIOMES = java.util.stream.Stream.of("a", "b", "c").<Holder<Biome>>map(n -> Holder.Reference.createStandAlone(new net.minecraft.core.HolderOwner<>() {
     }, net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME, net.minecraft.resources.Identifier.withDefaultNamespace(n)))).toList();
-    static final PalettedContainerFactory FACTORY = factory();
+    public static final PalettedContainerFactory FACTORY = factory();
 
     private static PalettedContainerFactory factory() {
         IdMap<Holder<Biome>> one = new IdMap<>() {

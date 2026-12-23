@@ -31,7 +31,7 @@ public class LinkCheck implements PreLaunchEntrypoint {
             try {
                 Class<?> c = Class.forName(n, false, LinkCheck.class.getClassLoader());
                 int own = 0;
-                for (var m : c.getDeclaredMethods()) if (m.getName().contains("td$")) own++;
+                for (var m : c.getDeclaredMethods()) if (m.getName().contains("td$") || m.getName().contains("cubicproof$")) own++;
                 System.out.println("[link] OK " + n + ", handlers of ours: " + own);
             } catch (Throwable t) {
                 bad++;
@@ -50,6 +50,7 @@ public class LinkCheck implements PreLaunchEntrypoint {
                 if (c.equals("table")) MemTable.main(null);
                 else if (c.equals("save")) SaveCheck.main(null);
                 else if (c.equals("geology")) GeoCount.main(null);
+                else if (c.equals("stone")) cubicproof.rock.StoneCheck.main(null);
                 else if (c.equals("columns")) ColumnCheck.main(null);
                 if (c.equals("light")) LightCheck.main(null);
                 if (c.equals("rock")) RockCheck.main(null);

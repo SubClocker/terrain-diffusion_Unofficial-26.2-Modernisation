@@ -54,8 +54,8 @@ public class Proof implements FabricClientGameTest {
             mc.options.renderDistance().set(Integer.getInteger("td.rd", 5));
             mc.options.guiScale().set(1);
         });
-        if (cubicproof.cubes.Cubes.ON) {
-            new cubicproof.cubes.CubesRun().run(ctx);
+        if (cubicproof.rock.Rock.ON) {
+            new cubicproof.rock.RockRun().run(ctx);
             return;
         }
         if (System.getProperty("td.run", "").equals("worlds")) {
@@ -104,7 +104,7 @@ public class Proof implements FabricClientGameTest {
         }).create();
     }
 
-    static void settle(ClientGameTestContext ctx, int most) {
+    public static void settle(ClientGameTestContext ctx, int most) {
         int n = 0;
         ctx.waitTicks(4);
         while (n < most && !ctx.computeOnClient(mc -> mc.levelRenderer.hasRenderedAllSections())) {
