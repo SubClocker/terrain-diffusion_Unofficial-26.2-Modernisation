@@ -179,6 +179,7 @@ final class PlazaLook {
             Monuments.Kind k = pick(r.next(), more);
             if (monument(k, q.seed + 17)) q.look[1] += "+" + k.name();
         }
+        for (Plot b : f.plots) if (b.type == BuildingType.MARKET_HALL && !b.gone && q.in((int) b.midX(), (int) b.midZ())) q.look[1] = monument == Monuments.Kind.NONE ? "MARKET_HALL" : "MARKET_HALL+" + q.look[1];
         if (main) board(r);
         Use use = use(r, main && n >= 14 && q.kind != Plaza.Kind.GREEN && r.next() < 0.85 ? Use.STALLS : null);
         q.look[4] = use.name();
@@ -852,7 +853,7 @@ final class PlazaLook {
                 int u = ax ? dx : dz, c = ax ? dz : dx;
                 switch (pave) {
                     case GRASS -> ground(x, z, way <= 1 ? 2 : way == 2 && v > 0.45 || d < 3.2 && monument != Monuments.Kind.NONE ? 1 : 0, v, fine);
-                    case TRODDEN -> ground(x, z, way <= 2 || w > 0.36 ? 2 : e == 0 && v > 0.4 || w < 0.2 ? 0 : 1, v, fine);
+                    case TRODDEN -> ground(x, z, way <= 2 || w > 0.36 ? 2 : w < 0.2 ? 0 : 1, v, fine);
                     case GRAVEL -> ground(x, z, way <= 2 || w > 0.34 ? 3 : v > 0.5 ? 2 : e < 2 && w < 0.24 ? 0 : 1, v, fine);
                     case GRAVEL_RING -> {
                         if (d < 3.4 && monument != Monuments.Kind.NONE) stones(x, z, v, fine);
@@ -864,7 +865,7 @@ final class PlazaLook {
                     }
                     case FIELD_RING -> {
                         if (d < 6 || e < 2 || way <= 1 && v > 0.3) stones(x, z, v, fine);
-                        else ground(x, z, v > 0.2 ? 3 : 1, v, fine);
+                        else ground(x, z, v > 0.2 || q.stage >= 3 ? 3 : 1, v, fine);
                     }
                     case COBBLES -> {
                         if (e == 0) flag(x, z);
@@ -924,7 +925,8 @@ final class PlazaLook {
                             if (rr < R + 0.4) best = (int) Math.floor(rr + 0.3);
                         }
                         if (e == 0) flag(x, z);
-                        else if (best == R) drain(x, z);   // the rim of each scale
+                        else if (best == R && tone < 2) drain(x, z);   // the rim of each scale, in the richest in the second stone
+                        else if (best == R) flag(x, z);
                         else if ((best & 1) == 0) other(x, z);
                         else sett(x, z);
                     }

@@ -671,6 +671,7 @@ final class Things {
                 for (int q = 2; q <= h; q++) {
                     double rr = 1.45 * Math.sin(Math.PI * Math.min(1, (q - 1.0) / (h - 0.5)) * 0.92 + 0.22);
                     disc(o, x, y + q, z, rr, leaf, seed, 0.12);
+                    if (rr < 0.8) o.set(x, y + q, z, leaf);   // the tip: no bare wood above the last ring of leaves
                 }
             }
             case CYPRESS -> {
