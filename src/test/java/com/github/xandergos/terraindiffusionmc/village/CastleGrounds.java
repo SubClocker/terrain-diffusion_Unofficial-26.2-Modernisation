@@ -134,12 +134,28 @@ public final class CastleGrounds {
                 new Monasteries.Road(rx, rz, l.g(rx, rz), neck, true), 11, 0.8f, 400);
     }
 
-    /** Shorthand for tools: the castle of a site drawn straight onto the land, without its path. */
-    public static com.github.xandergos.terraindiffusionmc.village.building.Castle castle(Land l, Castles.Site s, Palette pal) {
-        int R = 34 + 17 * s.most();
-        Terrain t = l.terrain(R);
-        boolean[] wet = new boolean[t.g.length];
-        for (int i = 0; i < wet.length; i++) wet[i] = t.wy[i] != Terrain.DRY;
-        return com.github.xandergos.terraindiffusionmc.village.building.Castle.of(s, pal, t.x0, t.z0, t.w, t.h, t.g, wet);
+    /** The plan of a site as the world would make it. */
+    static CastlePlan plan(Land l, Castles.Site s, Palette pal) { return CastlePlan.of(s, pal, l.terrain(s.radius() + 56)); }
+
+    /** Draws a plan chunk by chunk, in one order or another. */
+    static void chunks(Land l, Castles.Site s, CastlePlan p, boolean odd) {
+        int r = s.radius() + 56, x0 = l.cx - r >> 4, z0 = l.cz - r >> 4, n = (2 * r >> 4) + 2;
+        for (int i = 0; i < n * n; i++) {
+            int k = odd ? (int) ((i * 7919L + 13) % (n * n)) : i;   // 7919 is prime and larger than any n
+            l.chunkX = x0 + k % n;
+            l.chunkZ = z0 + k / n;
+            p.draw(l, l.chunkX, l.chunkZ);
+        }
+        l.chunkX = Integer.MIN_VALUE;
+    }
+
+    /** For tools of other packages: plans a castle, draws all of it onto the land and tells about it; null where none fits. */
+    public static String draw(Land l, Castles.Site s, Palette pal, int[] gate) {
+        CastlePlan p = plan(l, s, pal);
+        if (p == null) return null;
+        chunks(l, s, p, false);
+        CastlePlan.Gate g = p.gate();
+        gate[0] = g.x(); gate[1] = g.z(); gate[2] = g.y(); gate[3] = g.out().get2DDataValue();
+        return p.about() + (g.end() == null ? " NO WAY" : " way to " + g.end()[0] + " " + g.end()[1] + " " + g.end()[2]);
     }
 }
