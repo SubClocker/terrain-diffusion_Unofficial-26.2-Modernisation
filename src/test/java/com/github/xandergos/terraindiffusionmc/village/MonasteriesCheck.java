@@ -111,7 +111,7 @@ public class MonasteriesCheck {
         SettlementIndex.checkStamp();
         SettlementIndex.Settlement p = m.near().s();
         return new Monasteries.Monastery(m.id(), m.x(), m.z(), m.size(), m.wealth(), m.ruin(), m.shape(), m.trade(), new SettlementIndex.Placed(new SettlementIndex.Settlement(p.id(), p.x(), p.z(), p.livelihood(),
-                p.kind(), p.waterX(), p.waterZ(), p.buildings(), p.suitability(), p.coreRadius(), p.radius(), p.seed(), p.guessX(), p.guessZ(), Home.now().world()), m.near().shiftX()), m.seed());
+                p.kind(), p.waterX(), p.waterZ(), p.buildings(), p.suitability(), p.coreRadius(), p.radius(), p.seed(), p.guessX(), p.guessZ(), Home.now().world()), m.near().shiftX()), m.seed(), Home.now().world());
     }
 
     /** All that is known of a place, its ground too (arrays are not equal by what they hold). */
