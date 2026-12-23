@@ -403,7 +403,7 @@ public final class FloraFeature {
         double[] w = new double[cat.all.size()];
         int k = f == null ? 0 : f.k(x, z);
         for (Species s : cat.all) {
-            if (s.layer == Layer.F || s.layer == Layer.G || !of.test(s)) continue;
+            if (s.layer == Layer.F || s.layer == Layer.G || s.planted || !of.test(s)) continue;
             double v = 0.0001 * s.weight;
             if (f != null) {
                 Fit fit = fit(s, x, z, null);

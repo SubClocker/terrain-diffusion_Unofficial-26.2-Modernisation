@@ -1321,5 +1321,8 @@ final class BarrierIslands {
         synchronized (CACHE) {
             CACHE.clear();
         }
+        synchronized (CELL) {
+            CELL.clear();
+        }
     }
 }

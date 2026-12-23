@@ -78,7 +78,7 @@ void main() {
         vec2 share = texture(colortex4, texcoord).rg;
         float cloudLight = 1.0, ambientDim = 1.0;
         if (td_active()) {
-            vec3 world = td_world_pos((gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz);
+            vec3 world = td_world_pos(td_raise((gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz));
             vec3 lightDir = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
             cloudLight = td_cloud_shadows() ? shadow : td_sun_transmittance_fast(world, lightDir);
             ambientDim = td_ambient_dim(world.xz);

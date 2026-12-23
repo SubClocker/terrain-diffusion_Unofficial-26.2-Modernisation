@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/berry_leaf",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -4048342
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -10577350
+      }
+    ]
+  }
+}
