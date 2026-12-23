@@ -105,6 +105,8 @@
   "terrain-diffusion-mc.settings.hud_gusts.tooltip": "The strongest gust of the last moments, under the wind.",
   "terrain-diffusion-mc.settings.wind_volume": "Wind",
   "terrain-diffusion-mc.settings.wind_volume.tooltip": "Loudness of the wind itself, from breeze to gale, and of the gust swells. On top of Weather in Music & Sounds.",
+  "terrain-diffusion-mc.settings.sound_physics": "Use Sound Physics when it is installed",
+  "terrain-diffusion-mc.settings.sound_physics.tooltip": "Lets the mod Sound Physics Remastered muffle this mod's sounds behind walls and add echoes in rooms and caves. Without that mod nothing changes.",
   "terrain-diffusion-mc.settings.gust_swells": "Gust swells",
   "terrain-diffusion-mc.settings.gust_swells.tooltip": "A rising rush of air at the onset of each gust.",
   "terrain-diffusion-mc.settings.foliage_volume": "Leaves & grass",

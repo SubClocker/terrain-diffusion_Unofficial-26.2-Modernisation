@@ -118,6 +118,7 @@ The first page has a button for each kind of setting. Every change takes effect 
 | Setting | Values | Default | Notes |
 |---|---|---|---|
 | Wind sounds | on / off | on | The wind where you stand, with leaves, grass and blowing sand or snow; silent in calm and light air |
+| Use Sound Physics when it is installed | on / off | on | Lets the mod Sound Physics Remastered muffle this mod's sounds behind walls and add echoes ([Compatibility](Compatibility#sound-physics-remastered)); without that mod nothing changes |
 | Wind | 0 % to 200 % in steps of 5 % | 100 % | Loudness of the wind itself (breeze to gale) and of the gust swells |
 | Gust swells | on / off | on | A rising rush of air at the onset of each gust |
 | Leaves & grass | 0 % to 200 % in steps of 5 % | 100 % | Rustling leaves and whistling grass |
@@ -208,6 +209,7 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `calendar` | `true`, `false` | `true` |
 | `calendar_position` | `top_left`, `top_right` | `top_left` |
 | `wind_sounds` | `true`, `false` | `true` |
+| `sound_physics` | `true`, `false` | `true` |
 | `wind_volume` | 0 to 200 (percent) | `100` |
 | `gust_swells` | `true`, `false` | `true` |
 | `foliage_volume` | 0 to 200 (percent) | `100` |
