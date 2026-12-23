@@ -137,11 +137,13 @@ final class Garrison {
         Room r = in.room(b.grow(-1), 0, 4, new int[]{lx, lz}, new int[]{lx - 1, lz});
         r.take(lx, lz);
         r.beds(k.s.type().beds(k.s.variant()));
+        boolean fire = l.winter >= 10 || new Cot(sh).fire(r, b.grow(-1), 0, 4, new int[]{c, b.z0() + 1}, false) != null;
         k.set(b.x0() + 1, 3, b.z0() + 1, hanging(B("lantern")));
         Room u = in.room(b.grow(-1), 5, top - 1, new int[]{lx, lz}, new int[]{lx - 1, lz});
         u.take(lx, lz);
         u.put(b.x0() + 1, b.z0() + 1, B("chest"));
         k.mark(BuildingCatalogue.PLACE_ARMS, b.x0() + 1, 5, b.z0() + 1);
+        if (!fire) new Cot(sh).fire(u, b.grow(-1), 5, top - 1, new int[]{lx, lz}, false);
         k.set(b.x0() + 1, top - 2, b.z1() - 1, hanging(B("lantern")));
         // the look-out: a gallery round the head, a roof on posts
         Box g = b.grow(1);
