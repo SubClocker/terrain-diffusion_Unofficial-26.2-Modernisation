@@ -220,7 +220,7 @@ final class ColumnCheck {
         for (int i = 0; i < s.length; i++) {
             LevelChunkSection own = s[i] instanceof SharedSection h ? h.own() : s[i];
             own.read(buf);
-            s[i] = s[i] instanceof SharedSection h ? h.shared(own, s, i) : own;
+            s[i] = s[i] instanceof SharedSection h ? h.shared(own, i > 0 ? s[i - 1] : null) : own;
         }
         return c;
     }

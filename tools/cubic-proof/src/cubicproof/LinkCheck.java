@@ -48,6 +48,7 @@ public class LinkCheck implements PreLaunchEntrypoint {
         for (String c : System.getProperty("td.check", "").split(",")) {
             try {
                 if (c.equals("table")) MemTable.main(null);
+                else if (c.equals("save")) SaveCheck.main(null);
                 else if (c.equals("columns")) ColumnCheck.main(null);
                 if (c.equals("light")) LightCheck.main(null);
                 if (c.equals("rock")) RockCheck.main(null);

@@ -38,6 +38,6 @@ public abstract class ChunkAccessTallMixin {
         LevelChunkSection own = h.own();
         op.call(own, resolver, sampler, x, y, z);
         int i = ((ChunkAccess) (Object) this).getSectionIndexFromSectionY(y >> 2);
-        SharedSection.put(sections, i, h.shared(own, sections, i));
+        SharedSection.put(sections, i, h.shared(own, i > 0 ? sections[i - 1] : null));
     }
 }

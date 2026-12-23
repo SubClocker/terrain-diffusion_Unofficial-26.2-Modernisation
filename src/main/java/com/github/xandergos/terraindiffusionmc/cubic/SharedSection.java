@@ -11,8 +11,11 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.PalettedContainerRO;
 import net.minecraft.world.level.chunk.Strategy;
+import net.minecraft.world.level.chunk.storage.SerializableChunkData;
 
 import java.lang.invoke.VarHandle;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -82,21 +85,56 @@ public final class SharedSection extends LevelChunkSection {
         return biomes.of(other);
     }
 
-    /** Fills the gaps of a new column with air and lets it share what is one block all through. */
+    /**
+     * Lets a new or loaded column share what is one block all through, and fills its gaps: between two sections that are the
+     * same with that very content, as {@link #save} leaves them out, all others with air.
+     */
     public static void fill(PalettedContainerFactory factory, LevelChunkSection[] sections) {
-        SharedSection air = of(factory, factory.defaultBiome()).of(factory.defaultBlockState());
-        for (int i = 0; i < sections.length; i++) sections[i] = sections[i] == null ? air : air.shared(sections[i], sections, i);
+        SharedSection air = of(factory, factory.defaultBiome()).of(factory.defaultBlockState()), last = null;
+        int at = -1;
+        for (int i = 0; i < sections.length; i++) {
+            if (sections[i] == null) continue;
+            LevelChunkSection s = air.shared(sections[i], last);
+            Arrays.fill(sections, at + 1, i, at >= 0 && sections[at] == s ? s : air);
+            sections[at = i] = s;
+            if (s instanceof SharedSection h) last = h;
+        }
+        Arrays.fill(sections, at + 1, sections.length, air);
     }
 
-    /** The shared section with the same content as {@code s}, which belongs at {@code i} in the column, or {@code s} itself when it holds more than one block. */
-    public LevelChunkSection shared(LevelChunkSection s, LevelChunkSection[] column, int i) {
+    /**
+     * Adds a section to what is saved of a column, which comes from the bottom up. A column has some 700 sections of the same rock
+     * and as many of the same air; of such a run only the lowest and the highest are written, and those with light of their own.
+     *
+     * @return whether it was dealt with here; if not, the game adds it itself
+     */
+    public static boolean save(List<SerializableChunkData.SectionData> list, SerializableChunkData.SectionData d) {
+        if (!(d.chunkSection() instanceof SharedSection h)) return false;
+        if (h.isDefault() && d.blockLight() == null && d.skyLight() == null) return true;
+        SerializableChunkData.SectionData last = list.isEmpty() ? null : list.getLast();
+        if (last == null || !h.same(last.chunkSection())) return false;
+        if (last.y() + 1 != d.y()) { // air was left out between two sections that are the same: it has to be named
+            if (!h.isDefault()) list.add(new SerializableChunkData.SectionData(d.y() - 1, of(h.biomes.factory, h.biomes.factory.defaultBiome()).of(h.biomes.factory.defaultBlockState()), null, null));
+            return false;
+        }
+        if (last.blockLight() != null || last.skyLight() != null || list.size() < 2 || !h.same(list.get(list.size() - 2).chunkSection())) return false;
+        list.set(list.size() - 1, d);
+        return true;
+    }
+
+    private boolean same(LevelChunkSection o) {
+        return o == this || o instanceof SharedSection h && h.block == block && h.biomes.same(biomes.all);
+    }
+
+    /** The shared section with the same content as {@code s}, or {@code s} itself when it holds more than one block; {@code below} is the one under it, if it is shared. */
+    public LevelChunkSection shared(LevelChunkSection s, LevelChunkSection below) {
         if (s instanceof SharedSection) return s;
         BlockState b = s.getBlockState(0, 0, 0);
         if (s.maybeHas(o -> o != b)) return s;
         Holder<Biome> h = s.getNoiseBiome(0, 0, 0);
         if (!s.getBiomes().maybeHas(o -> o != h)) return of(biomes.factory, h).of(b);
         // columns are filled from the bottom up
-        if (i > 0 && column[i - 1] instanceof SharedSection below && below.biomes.same(s.getBiomes())) return below.of(b);
+        if (below instanceof SharedSection q && q.biomes.same(s.getBiomes())) return q.of(b);
         return new Biomes(biomes.factory, s.getBiomes()).of(b);
     }
 
