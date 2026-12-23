@@ -223,6 +223,7 @@ final class Inside {
         k.apart(part(r), () -> {
             if (l.repair == 0) { lamps(r); return; }
             r.anywhere(B("chest"));
+            if (beds < 1) { r.anywhere(B("bookshelf")); r.anywhere(B("crafting_table")); }   // no bed left for it: a workroom
             if (r.nx * r.nz > 11) r.anywhere(barrel());
             if (r.nx > 2 && r.nz > 3 && l.wealth > 0) r.rug(B(l.cloth + "_carpet"), 1);
             lamps(r);

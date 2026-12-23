@@ -148,7 +148,7 @@ final class Lights {
             for (int x = (int) Math.floor(bx - a); x <= bx + a; x++) for (int z = (int) Math.floor(bz - b); z <= bz + b; z++) {
                 double e = (x + 0.5 - bx) * (x + 0.5 - bx) / (a * a) + (z + 0.5 - bz) * (z + 0.5 - bz) / (b * b);
                 int g = k.ground(x, z);
-                if (e > 1 || x < 0 || z < 0 || x >= k.w || z >= k.d || k.drawn(x, g - 1, z) || k.drawn(x, g, z) || Math.abs(g - g0) > 2) continue;
+                if (e > 1 || x < 0 || z < 0 || x >= k.w || z >= k.d || k.drawn(x, g - 1, z) || k.drawn(x, g, z) || weak.contains(1000 * x + z) || Math.abs(g - g0) > 2) continue;
                 double h = g0 + up * Math.sqrt(1 - e);
                 int to = (int) Math.floor(h);
                 for (int y = g - 1; y < to; y++) k.set(x, y, z, rock(x, y, z));
@@ -220,10 +220,14 @@ final class Lights {
         }
     }
 
+    /** Cells of a dry wall that fall first: nothing else is put there. */
+    private final java.util.Set<Integer> weak = new java.util.HashSet<>();
+
     private void course(int x, int z) {
         int y = k.ground(x, z);
         if (x < 0 || z < 0 || x >= k.w || z >= k.d || k.drawn(x, y - 1, z) || k.drawn(x, y, z)) return;
         double q = Stonework.patch(k.worldX(x, z), 0, k.worldZ(x, z), 4, 1, 44);
+        if (q < 0.2) weak.add(1000 * x + z);
         if (l.repair < 2 && q < 0.2) return;
         int high = q > 0.6 ? 2 : 1;
         k.apart(155, () -> {   // a neglected one has gaps

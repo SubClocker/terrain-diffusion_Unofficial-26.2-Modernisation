@@ -109,7 +109,7 @@ final class Upkeep {
                 Direction along = side.getClockWise();
                 int gx = x, gz = z;   // the whole window is boarded or none of it
                 while (k.at(gx + along.getStepX(), y, gz + along.getStepZ()).getBlock() instanceof IronBarsBlock) { gx += along.getStepX(); gz += along.getStepZ(); }
-                if (k.h(gx, foot(gx, y, gz, false) + 40, gz) < shut && (k.free(ox, y, oz) || Kit.isShutter(k.at(ox, y, oz)))) k.set(ox, y, oz, Kit.shutter(nailed, side));
+                if (k.h(gx, foot(gx, y, gz, false) + 40, gz) < shut && !gallery(ox, y, oz) && (k.free(ox, y, oz) || Kit.isShutter(k.at(ox, y, oz)))) k.set(ox, y, oz, Kit.shutter(nailed, side));
                 else if (ruin && k.h(gx, foot(gx, y, gz, false) + 20, gz) < 0.45) k.set(x, y, z, Frame.AIR);   // broken
                 continue;
             }
@@ -155,6 +155,12 @@ final class Upkeep {
         }
     }
 
+    /** Whether people walk past a window: a gallery, a landing or outer steps lie under it. */
+    private boolean gallery(int x, int y, int z) {
+        for (int q = y - 1; q >= Math.max(0, y - 3); q--) if (!k.free(x, q, z) && !Kit.isShutter(k.at(x, q, z))) return true;
+        return false;
+    }
+
     /** Lowest row of a run of shutters or panes one above the other. */
     private int foot(int x, int y, int z, boolean shutter) {
         while (y > 0 && (shutter ? Kit.isShutter(k.at(x, y - 1, z)) : k.at(x, y - 1, z).getBlock() instanceof IronBarsBlock)) y--;
@@ -182,7 +188,7 @@ final class Upkeep {
         if (l.turf || l.flat) return;
         Block slab = B("spruce_slab").getBlock(), stair = B("spruce_stairs").getBlock();
         boolean wood = Look.name(l.tile.slab().at(0, 0, 0)).equals("spruce_slab");
-        if (wood) { slab = B("oak_slab").getBlock(); stair = B("oak_stairs").getBlock(); }
+        if (wood) { slab = B("dark_oak_slab").getBlock(); stair = B("dark_oak_stairs").getBlock(); }   // a shade darker, damp where shingles are gone
         for (int x = 0; x < k.w; x++) for (int z = 0; z < k.d; z++) {
             int t = k.roofTopY(x, z);
             if (t == Integer.MIN_VALUE) continue;
@@ -245,6 +251,13 @@ final class Upkeep {
                 int lost = 1 + (int) (h * h * 7 + 1.6 * k.h(x, 7, z));
                 c = y == under || room ? y + 1 : Math.max(Math.max(y + 1, 2), under + 1 - lost);
                 if (y == under && !l.flat) c = under + 1;
+                // over an upper floor two rows of the wall stay: who climbs about in the ruin does not walk off its edge
+                for (Direction s : Frame.SIDES) {
+                    int over = k.loft.get(x + s.getStepX(), z + s.getStepZ(), Integer.MIN_VALUE), f = over - 1;
+                    if (over == Integer.MIN_VALUE) continue;
+                    while (f > 0 && k.free(x + s.getStepX(), f, z + s.getStepZ())) f--;
+                    if (f > 1) c = Math.max(c, f + 3);
+                }
             }
             boolean rafter = Math.floorMod((fall == Direction.Axis.X ? z : x) - first, 3) == 0 && !(q < 0.3 && k.h(fall == Direction.Axis.X ? 0 : x, 8, fall == Direction.Axis.X ? z : 0) < 0.6);
             for (int y = Math.max(0, c); y <= high; y++) if (!k.free(x, y, z)) k.set(x, y, z, Frame.AIR);

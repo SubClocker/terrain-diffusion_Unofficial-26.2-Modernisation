@@ -17,7 +17,7 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 public enum BuildingType {
     // ---- dwellings -------------------------------------------------------------------------------------------------
     /** Small poor cottage of one or two rooms: village edge, hamlets, alone by the road. */
-    COTTAGE(Siting.ANY, 4, sizes(9, 8, 9, 10), sleeps(1, 2), plot(1, 8, true, 'B')),
+    COTTAGE(Siting.ANY, 9, sizes(9, 8, 9, 10, 11, 9, 8, 11, 13, 8, 11, 11), sleeps(1, 2, 2, 2, 2, 2), plot(1, 8, true, 'B')),
     /** The common house of the tradition, detached or joined to a neighbour, with a garden. */
     HOUSE(Siting.ANY, 7, sizes(11, 11, 13, 12, 16, 13, 19, 14), sleeps(2, 3, 3, 4), plot(2, 12, true, 'B')),
     /** Narrow, deep two-storey house between party walls, for closed street fronts. */
@@ -25,17 +25,17 @@ public enum BuildingType {
     /** The same with a shop or workshop open to the street on the ground floor. */
     SHOP_HOUSE(Siting.MAIN_STREET, 7, sizes(7, 12, 9, 13), sleeps(1, 2), plot(2, 6, true, 'B')),
     /** Large two-storey house of a merchant or landlord. */
-    HOUSE_TALL(Siting.NEAR_CENTRE, 8, sizes(15, 13, 19, 15), sleeps(3, 4), plot(2, 10, true, 'B')),
+    HOUSE_TALL(Siting.NEAR_CENTRE, 8, sizes(15, 13, 19, 15, 13, 19, 17, 21, 21, 14), sleeps(3, 4, 3, 4, 4), plot(2, 10, true, 'B')),
     /** House behind a street wall with a roofed gate and a yard. The wall line is the front wall. */
     COURTYARD_HOUSE(Siting.NEAR_CENTRE, 7, sizes(15, 17, 19, 20), sleeps(3, 4), plot(1, 6, true, 'B')),
     /** Stone tower with a lower house against it (snowy mountains). */
-    TOWER_HOUSE(Siting.ANY, 15, sizes(13, 13), sleeps(3), plot(1, 6, false, 'B')),
+    TOWER_HOUSE(Siting.ANY, 18, sizes(13, 13, 9, 9, 11, 15, 15, 13, 17, 15), sleeps(3, 2, 3, 3, 3), plot(1, 6, false, 'B')),
     /** Farmhouse of an outlying farmstead or the village edge. */
     FARMHOUSE(Siting.EDGE, 7, sizes(16, 13, 20, 15), sleeps(3, 4), plot(2, 12, false, 'B')),
     /** House and byre in line under one roof, long side away from the street. */
-    CROFT(Siting.EDGE, 5, sizes(9, 15, 10, 18), sleeps(2, 2), plot(1, 10, false, 'R')),
+    CROFT(Siting.EDGE, 7, sizes(9, 15, 10, 18, 9, 13, 12, 17, 8, 15), sleeps(2, 2, 2, 2, 2), plot(1, 10, false, 'R')),
     /** Hut of a shepherd or forester, far from the villages. */
-    HUT(Siting.ROADSIDE, 4, sizes(9, 9), sleeps(1), plot(1, 0, false, (char) 0)),
+    HUT(Siting.ROADSIDE, 9, sizes(9, 9, 7, 7, 8, 10, 11, 9), sleeps(1, 1, 1, 1), plot(1, 0, false, (char) 0)),
 
     // ---- the closed streets of a town --------------------------------------------------------------------------------
     /**
@@ -63,17 +63,17 @@ public enum BuildingType {
     /** The great church of a region, in one rich town only: on the main square, its towers seen from far away. */
     MINSTER(Siting.SQUARE, 74, sizes(33, 57), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Village hall: on the square. */
-    VILLAGE_HALL(Siting.SQUARE, 9, sizes(15, 13), sleeps(0), plot(2, 0, false, (char) 0)),
+    VILLAGE_HALL(Siting.SQUARE, 14, sizes(15, 13, 11, 11, 13, 16, 19, 14, 17, 17), sleeps(0), plot(2, 0, false, (char) 0)),
     /** Hall of a town, on the square: arcade with stalls, ledger, store and lock-up below, council room with its balcony above; bell or clock over it. */
     TOWN_HALL(Siting.SQUARE, 26, sizes(17, 15, 23, 19), sleeps(0, 0), plot(2, 0, false, (char) 0)),
     /** Covered market: a roof on posts or arches, open and walkable from every side; free on the square. */
-    MARKET_HALL(Siting.SQUARE, 6, sizes(9, 13, 11, 17), sleeps(0, 0), plot(0, 0, false, (char) 0)),
+    MARKET_HALL(Siting.SQUARE, 9, sizes(9, 13, 11, 17, 13, 11, 13, 13, 9, 9, 9, 19), sleeps(0), plot(0, 0, false, (char) 0)),
     /** Tavern: on the main street or the square. */
-    TAVERN(Siting.MAIN_STREET, 8, sizes(13, 13, 17, 15), sleeps(2, 3), plot(2, 8, true, 'B')),
+    TAVERN(Siting.MAIN_STREET, 8, sizes(13, 13, 17, 15, 13, 18, 15, 20, 20, 13), sleeps(2, 3, 2, 3, 3), plot(2, 8, true, 'B')),
     /** Wayside inn round a yard: house, coach gate, stables, well. */
-    INN(Siting.ROADSIDE, 9, sizes(17, 19, 23, 23), sleeps(3, 4), plot(1, 6, false, 'B')),
+    INN(Siting.ROADSIDE, 9, sizes(17, 19, 23, 23, 15, 16, 21, 18, 19, 15), sleeps(3, 4, 2, 4, 3), plot(1, 6, false, 'B')),
     /** Toll keeper's house: beside a bridge head or a village entrance. */
-    TOLL_HOUSE(Siting.BRIDGE_HEAD, 6, sizes(7, 7), sleeps(1), plot(1, 4, false, (char) 0)),
+    TOLL_HOUSE(Siting.BRIDGE_HEAD, 9, sizes(7, 7, 9, 9, 7, 10, 11, 9), sleeps(1), plot(1, 4, false, (char) 0)),
 
     // ---- crafts ----------------------------------------------------------------------------------------------------
     SMITHY(Siting.MAIN_STREET, 9, sizes(11, 11, 9, 9, 13, 12, 17, 14, 9, 13), sleeps(1, 0, 1, 2, 1), plot(1, 4, false, 'F')),
@@ -137,7 +137,7 @@ public enum BuildingType {
     /** Shed for nets and oars. */
     NET_SHED(Siting.RIVER_BANK, 6, sizes(7, 8), sleeps(0), plot(1, 0, false, 'F')),
     /** Warehouse of a trading place: the gable with the cart door and the hoist looks onto the quay. */
-    WAREHOUSE(Siting.RIVER_BANK, 13, sizes(9, 13, 11, 15), sleeps(0, 0), plot(1, 0, true, 'F')),
+    WAREHOUSE(Siting.RIVER_BANK, 17, sizes(9, 13, 11, 15, 7, 12, 14, 13, 13, 17, 19, 12), sleeps(0), plot(1, 0, true, 'F')),
 
     // ---- guests and guards ------------------------------------------------------------------------------------------
     /** Large inn of a town, on the square: common room below, guest rooms on two or three floors. */
@@ -257,6 +257,20 @@ public enum BuildingType {
     /** Number of size variants. */
     public int variants() {
         return sizes.length;
+    }
+
+    /**
+     * The size that suits a place: {@code means} from 0 (a poor hamlet) to 1 (a rich town) picks from the smallest to the largest
+     * ground plan, {@code die} (0 to 1) lets neighbours differ by a step or so.
+     */
+    public int sizeFor(double means, double die) {
+        int n = sizes.length;
+        if (n == 1) return 0;
+        Integer[] by = new Integer[n];
+        for (int i = 0; i < n; i++) by[i] = i;
+        java.util.Arrays.sort(by, java.util.Comparator.comparingInt(i -> sizes[i][0] * sizes[i][1]));
+        double span = Math.max(1.6, 0.6 * n);
+        return by[(int) Math.max(0, Math.min(n - 1, Math.round(means * (n - 1) + (die - 0.5) * span)))];
     }
 
     /** Footprint width (along the front) of a size variant. */

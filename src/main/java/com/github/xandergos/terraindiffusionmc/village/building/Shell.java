@@ -31,11 +31,20 @@ final class Shell {
         this.k = k;
         this.f = new Frame(k);
         this.l = new Look(f);
+        this.parapet = l.flat ? new int[]{0, 0, 1, 2, 3, 4}[(int) (6 * k.roll(504))] : 0;
         k.vacant = l.repair == 0;
         k.last = () -> Upkeep.run(this);
     }
 
     // ================================================================================================= walls
+
+    /** Windows two rows high under a low ceiling too, right up to the beam. */
+    boolean tall;
+    /** Width of a window bay where walls are massive; 0: as the wall has it. */
+    double bay;
+    /** The flat roofs drawn so far: their walls and the row of the beams. */
+    record Flat(Box b, int y) { }
+    final List<Flat> flats = new ArrayList<>();
 
     /** How the windows are spaced (0..3), one habit for the whole house. */
     int rhythm;
@@ -101,7 +110,7 @@ final class Shell {
                 };
             }
         } else {
-            int[] p = Frame.posts(n, (w == Wall.MUD || w == Wall.STONE || w == Wall.LIME || w == Wall.TURF ? 5 : 4) + (rhythm == 1 ? -0.8 : rhythm == 2 ? 1 : 0));
+            int[] p = Frame.posts(n, bay > 0 ? bay : (w == Wall.MUD || w == Wall.STONE || w == Wall.LIME || w == Wall.TURF ? 5 : 4) + (rhythm == 1 ? -0.8 : rhythm == 2 ? 1 : 0));
             for (int j = 0; j + 1 < p.length; j++) {
                 int s = p[j] + p[j + 1], c = 2 * j + 1 < p.length - 1 ? s / 2 : (s + 1) / 2;
                 r[c] = true;
@@ -118,7 +127,7 @@ final class Shell {
 
     /** One storey of one side. {@code win}: window cells; {@code out}: cells that look into the open; {@code blank}: a party wall. */
     void side(Face a, int y0, int y1, Wall w, boolean[] win, boolean[] out, boolean blank) {
-        int n = a.n, wy = y0 + 1, wh = y1 - y0 >= 3 && w != Wall.TURF ? 2 : 1;
+        int n = a.n, wy = y0 + 1, wh = y1 - y0 >= (tall ? 2 : 3) && w != Wall.TURF ? 2 : 1;
         if (w == Wall.TURF && l.boardFront && a.out == Direction.NORTH) w = Wall.BOARDS;
         boolean framed = w == Wall.PLASTER || w == Wall.BRICK || w == Wall.WEAVE || w == Wall.BOARDS;
         int[] posts = Frame.posts(n, l.framing == 1 || w == Wall.BOARDS && l.painted() ? n - 1 : w == Wall.BOARDS ? 5 : 3);
@@ -239,8 +248,9 @@ final class Shell {
             int half = p.ends == HALF ? halfHip(r, p.alongX) : 0;
             if (!jn && (p.alongX || hip || half > 0)) r.slope(Direction.NORTH, p.alongX ? 0 : half);
             if (!js && (p.alongX || hip || half > 0)) r.slope(Direction.SOUTH, p.alongX ? 0 : half);
-            if (!jl && (!p.alongX || hip || half > 0)) r.slope(Direction.WEST, p.alongX ? half : 0);
-            if (!jr && (!p.alongX || hip || half > 0)) r.slope(Direction.EAST, p.alongX ? half : 0);
+            boolean valley = !p.alongX && p.against == null;   // a gable to the street between joined houses: the roof falls to the common walls
+            if ((!jl || valley) && (!p.alongX || hip || half > 0)) r.slope(Direction.WEST, p.alongX ? half : 0);
+            if ((!jr || valley) && (!p.alongX || hip || half > 0)) r.slope(Direction.EAST, p.alongX ? half : 0);
             if (jl) r.noVerge = Direction.WEST;
             if (jr) r.noVerge = Direction.EAST;
             if (jn) r.noVerge = Direction.NORTH;
@@ -365,8 +375,12 @@ final class Shell {
         }
     }
 
+    /** The edge of a flat roof: horns at the corners, a level coping, merlons, a raised middle, or raised corners. */
+    private final int parapet;
+
     /** A flat roof: beams and clay at row y, a parapet above the walls, beam ends in the outer face. */
     void flat(Box b, List<Box> higher, int y, boolean railOnly) {
+        flats.add(new Flat(b, y));
         for (int x = b.x0(); x <= b.x1(); x++) for (int z = b.z0(); z <= b.z1(); z++) {
             boolean in = false;
             for (Box h : higher) in |= h.in(x, z);
@@ -381,8 +395,12 @@ final class Shell {
                 boolean corner = i == 0 || i == a.n - 1;
                 if (railOnly && !corner) a.set(i, y + 1, 0, l.fence);
                 else a.paint(i, y + 1, l.infill);
-                if (corner) a.set(i, y + 2, 0, bottom(l.infillSlab));
-                else if (!railOnly && l.t == Tradition.SAVANNA && i % 3 == 1) a.set(i, y + 2, 0, bottom(l.infillSlab));
+                int c = Math.min(i, a.n - 1 - i);
+                boolean cap = switch (parapet) { case 1 -> true; case 2 -> c % 2 == 0; case 3 -> corner || Math.abs(2 * i - a.n + 1) < 4; case 4 -> c < 2; default -> corner; };
+                if (corner || !railOnly && (cap || parapet == 0 && l.t == Tradition.SAVANNA && i % 3 == 1)) {
+                    if (parapet == 3 && !corner && !railOnly || parapet == 4 && corner) { a.paint(i, y + 2, l.infill); a.set(i, y + 3, 0, bottom(l.infillSlab)); }
+                    else a.set(i, y + 2, 0, bottom(l.infillSlab));
+                }
                 if (!party(q, b) && !corner && i % 2 == (a.n % 2 == 0 ? 1 : 0)) a.put(i, y - (l.t == Tradition.SAVANNA ? 1 : 0), 1, facing(B(l.frameWood + "_button"), Direction.NORTH).trySetValue(BlockStateProperties.ATTACH_FACE, net.minecraft.world.level.block.state.properties.AttachFace.WALL));
             }
         }
