@@ -530,7 +530,7 @@ public final class BuildingCheck {
                 if (k.getBlock() instanceof BedBlock && k.getValue(BedBlock.PART) == BedPart.FOOT) {
                     beds++;
                     Direction d = k.getValue(BedBlock.FACING);
-                    if (!beside(x, y, z, 0, 0) && !beside(x + d.getStepX(), y, z + d.getStepZ(), 0, 0)) add(found, 5, id + " " + where(i));
+                    if (!beside(x + d.getStepX(), y, z + d.getStepZ(), 0, 0)) add(found, 5, id + " " + where(i));
                 } else if ((work(k) || k.is(Blocks.WATER_CAULDRON) && s.type() == BuildingType.TANNERY) && !beside(x, y, z, -1, 0)) add(found, 6, id + " " + where(i) + " " + k.getBlock());
             }
             int want = s.type().beds(s.variant());

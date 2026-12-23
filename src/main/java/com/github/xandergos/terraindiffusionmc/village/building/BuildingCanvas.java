@@ -84,7 +84,7 @@ public final class BuildingCanvas {
         set(hx, ly, hz, foot.setValue(BedBlock.PART, BedPart.HEAD));
         if (!lived) return;
         beds++;
-        villager(lx, ly, lz, null);
+        villager(hx, ly, hz, null);   // beside the pillow the floor is always free
     }
 
     /** A job-site block; in a building without beds, also the villager who works there. */
