@@ -1,11 +1,14 @@
 package cubicproof;
 
+import com.github.xandergos.terraindiffusionmc.cubic.SharedSection;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -50,6 +53,36 @@ public final class Arrived {
         }
         if (loud || !missing.isEmpty()) Proof.say("columns in the window: " + when + (missing.isEmpty() ? "all there" : "NOT THERE AFTER 60 s: " + missing));
         return missing.isEmpty();
+    }
+
+    /** Waits until every column around one has come once more since a moment. */
+    static boolean again(ClientGameTestContext ctx, long since, int cx, int cz, int r) {
+        int n = 0;
+        while (System.nanoTime() - since < 60_000_000_000L) {
+            n = 0;
+            for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) if (WHEN.getOrDefault(ChunkPos.pack(x, z), 0L) > since) n++;
+            if (n == (2 * r + 1) * (2 * r + 1)) return true;
+            ctx.waitTicks(1);
+        }
+        Proof.say("only " + n + " columns came a second time within 60 s");
+        return false;
+    }
+
+    /** How many sections of the columns around one are such as all columns share. */
+    static int shared(Level l, int cx, int cz, int r) {
+        int n = 0;
+        for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) for (var s : l.getChunk(x, z).getSections()) if (s instanceof SharedSection) n++;
+        return n;
+    }
+
+    /** The light of the columns around one, as the very objects. @param twice counts those that stand for more than one section */
+    static java.util.Set<Object> light(Level l, int cx, int cz, int r, int[] twice) {
+        java.util.Set<Object> all = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (LightLayer k : LightLayer.values()) for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) for (int y = l.getMinSectionY() - 1; y <= l.getMaxSectionY() + 1; y++) {
+            Object d = l.getLightEngine().getLayerListener(k).getDataLayerData(SectionPos.of(x, y, z));
+            if (d != null && !all.add(d)) twice[0]++;
+        }
+        return all;
     }
 
     /** Below the test land's plain a column is solid from the bottom up: places there that are air, of one in every section. */

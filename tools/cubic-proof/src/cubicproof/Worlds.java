@@ -158,6 +158,19 @@ final class Worlds {
         must(s == 0 && w == 0, "rock under the plain " + when + ", one place in each of " + 25 * (-40 - WidePos.MIN_Y >> 4) + " sections: air on the server " + s + ", in the window " + w);
     }
 
+    /** Sections that all columns share stand in the tall world only, and no light belongs to two sections or to both sides. */
+    private void strangers(ClientGameTestContext ctx, TestSingleplayerContext sp, boolean tall) {
+        int s = sp.getServer().computeOnServer(q -> Arrived.shared(q.overworld(), 0, 0, 2)), w = ctx.computeOnClient(mc -> Arrived.shared(mc.level, 0, 0, 2));
+        must(tall ? s > 0 && w > 0 : s == 0 && w == 0, "shared sections in the " + (tall ? "tall" : "ordinary") + " world: " + s + " on the server, " + w + " in the window");
+        int[] n = sp.getServer().computeOnServer(q -> new int[]{Arrived.shared(q.getLevel(net.minecraft.world.level.Level.NETHER), 0, 0, 1), Arrived.shared(q.getLevel(net.minecraft.world.level.Level.END), 0, 0, 1)});
+        must(n[0] == 0 && n[1] == 0, "shared sections in the Nether " + n[0] + ", in the End " + n[1]);
+        int[] twice = new int[1];
+        java.util.Set<Object> a = sp.getServer().computeOnServer(q -> Arrived.light(q.overworld(), 0, 0, 2, twice)), b = ctx.computeOnClient(mc -> Arrived.light(mc.level, 0, 0, 2, twice));
+        int both = 0;
+        for (Object o : a) if (b.contains(o)) both++;
+        must(twice[0] == 0 && both == 0, "light of " + a.size() + " sections on the server and " + b.size() + " in the window: " + twice[0] + " stand for two sections, " + both + " on both sides");
+    }
+
     static void go(ClientGameTestContext ctx, TestSingleplayerContext sp, int[] p) {
         sp.getServer().runCommand("gamemode spectator @a");
         sp.getServer().runCommand("tp @a " + p[0] + ".5 " + (p[1] + 20) + " " + p[2] + ".5 0 60");
@@ -330,12 +343,14 @@ final class Worlds {
             must(java.util.Arrays.equals(house, digest(ctx, sp, PLACES[0])), "away and back: the same building");
             compare(ctx, sp, edits, "away and back");
             rock(ctx, sp, "away and back");
+            long since = System.nanoTime();
             sp.getServer().runOnServer(s -> s.overworld().getChunkSource().chunkMap.getPlayers(new net.minecraft.world.level.ChunkPos(0, 0), false).forEach(p -> {
                 for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) p.connection.chunkSender.markChunkPendingToSend(s.overworld().getChunk(x, z));
             }));
-            ctx.waitTicks(100);
+            must(Arrived.again(ctx, since, 0, 0, 2), "25 columns came a second time");
             rock(ctx, sp, "sent a second time");
             compare(ctx, sp, edits, "sent a second time");
+            strangers(ctx, sp, true);
         }
         try (TestSingleplayerContext sp = tall.open()) {
             go(ctx, sp, PLACES[0]);
@@ -358,7 +373,9 @@ final class Worlds {
             quiet(sp);
             go(ctx, sp, PLACES[0]);
             shadow(ctx, sp, 1_500);
+            strangers(ctx, sp, false);
         }
+        must(com.github.xandergos.terraindiffusionmc.cubic.SharedSection.BROKEN.get() == 0, "no shared section was ever found changed");
         say(wrong == 0 ? "RESULT outside: pass" : "RESULT outside: " + wrong + " wrong");
     }
 

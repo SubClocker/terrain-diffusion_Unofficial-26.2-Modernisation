@@ -12,11 +12,15 @@ import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.PalettedContainerRO;
 import net.minecraft.world.level.chunk.Strategy;
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+import net.minecraft.world.level.material.FluidState;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 /**
  * A section that is one block all through, air, water or solid rock, and that every column of a tall world shares.
@@ -38,11 +42,14 @@ public final class SharedSection extends LevelChunkSection {
         final Fixed<Holder<Biome>> all;
         /** The only biome, or null where there are several. */
         final Holder<Biome> one;
+        /** Where there are several: the same once more, to notice a change and to put it right. */
+        private final Fixed<Holder<Biome>> spare;
         final ConcurrentHashMap<BlockState, SharedSection> sections = new ConcurrentHashMap<>();
 
         Biomes(PalettedContainerFactory factory, Holder<Biome> one) {
             this.factory = factory;
             this.one = one;
+            spare = null;
             all = new Fixed<>(one, factory.biomeStrategy());
         }
 
@@ -50,10 +57,23 @@ public final class SharedSection extends LevelChunkSection {
             this.factory = factory;
             one = null;
             all = new Fixed<>(several, factory.biomeStrategy());
+            spare = new Fixed<>(several, factory.biomeStrategy());
         }
 
         SharedSection of(BlockState block) {
             return sections.computeIfAbsent(block, b -> new SharedSection(b, this));
+        }
+
+        boolean intact() {
+            return one != null ? all.get(0, 0, 0) == one : same(spare);
+        }
+
+        /** The section of a block made anew, for one that is no longer what it was made with. */
+        SharedSection renew(BlockState block, boolean biomesToo) {
+            if (biomesToo) return (one != null ? new Biomes(factory, one) : new Biomes(factory, spare)).of(block);
+            SharedSection s = new SharedSection(block, this);
+            sections.put(block, s);
+            return s;
         }
 
         boolean same(PalettedContainerRO<Holder<Biome>> o) {
@@ -140,6 +160,10 @@ public final class SharedSection extends LevelChunkSection {
 
     /** A new section with the same content, for the one column that asks. */
     public LevelChunkSection own() {
+        return good().ownCopy();
+    }
+
+    private LevelChunkSection ownCopy() {
         return super.copy();
     }
 
@@ -157,6 +181,62 @@ public final class SharedSection extends LevelChunkSection {
     /** At a change of worlds: the sections belong to the registries of the world that was left. */
     public static void forget() {
         ALL.clear();
+    }
+
+    private static final Logger LOG = LoggerFactory.getLogger(SharedSection.class);
+    /** How often one of them was found changed; must stay 0. */
+    public static final java.util.concurrent.atomic.AtomicInteger BROKEN = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * This section, or a new one in its place if its content is no longer what it was made with. All columns of a world hold the same
+     * section: if a mistake anywhere changes it, no column may be saved, sent or drawn with the wrong blocks.
+     */
+    private SharedSection good() {
+        boolean blocks = super.getStates().get(0, 0, 0) == block, rest = biomes.intact();
+        if (blocks && rest) return this;
+        if (BROKEN.getAndIncrement() < 20)
+            LOG.error("A section that all columns share was changed: {} in it instead of {}{}. The right content is used; please report this.",
+                    super.getStates().get(0, 0, 0), block, rest ? "" : ", and other biomes", new IllegalStateException("found here"));
+        return biomes.renew(block, !rest);
+    }
+
+    @Override
+    public BlockState getBlockState(int x, int y, int z) {
+        return block;
+    }
+
+    @Override
+    public FluidState getFluidState(int x, int y, int z) {
+        return block.getFluidState();
+    }
+
+    @Override
+    public boolean maybeHas(Predicate<BlockState> test) {
+        return test.test(block);
+    }
+
+    @Override
+    public Holder<Biome> getNoiseBiome(int x, int y, int z) {
+        return biomes.one != null ? biomes.one : super.getNoiseBiome(x, y, z);
+    }
+
+    @Override
+    public PalettedContainer<BlockState> getStates() {
+        SharedSection g = good();
+        return g == this ? super.getStates() : g.getStates();
+    }
+
+    @Override
+    public PalettedContainerRO<Holder<Biome>> getBiomes() {
+        SharedSection g = good();
+        return g == this ? super.getBiomes() : g.getBiomes();
+    }
+
+    @Override
+    public void write(FriendlyByteBuf buf) {
+        SharedSection g = good();
+        if (g == this) super.write(buf);
+        else g.write(buf);
     }
 
     @Override
