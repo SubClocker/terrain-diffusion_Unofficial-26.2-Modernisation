@@ -411,14 +411,17 @@ public final class Castle {
             grow(ruin ? cut : null, broken, lane);
         }
 
-        /** Everywhere one gets to on foot from before the gate; null where that cannot be told. */
+        /** Everywhere one gets to on foot from the gate; null where that cannot be told. */
         private Reach reach() {
             int[] c = Castle.this.gate(stage);
             int low = Integer.MAX_VALUE;
             for (int i = 0; i < land.length; i++) low = Math.min(low, Math.min(land[i], l.g[i]));
             int y0 = Math.max(low, base - 40) - 3;
             Reach r = new Reach(this::at, y0, l.w, base + k.top() + 5 - y0, l.d);
-            return r.from(c[0] - x0, c[2], c[1] - z0) ? r : null;
+            if (r.from(c[0] - x0, c[2], c[1] - z0)) return r;
+            Gate t = outer(stage).gate;   // else from behind it
+            int x = t.x - 9 * t.out.getStepX(), z = t.z - 9 * t.out.getStepZ();
+            return r.from(x, ground(x, z), z) ? r : null;
         }
 
         /**
