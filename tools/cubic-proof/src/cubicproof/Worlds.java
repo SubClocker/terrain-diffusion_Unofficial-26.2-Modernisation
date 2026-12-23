@@ -65,7 +65,7 @@ final class Worlds {
 
     private static final boolean SHADOW = Boolean.getBoolean("td.shadow");
 
-    void run(ClientGameTestContext ctx) {
+    private static void clocks(ClientGameTestContext ctx) {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_SERVER_TICK.register(s -> tickStart = System.nanoTime());
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(s -> longestTick = Math.max(longestTick, System.nanoTime() - tickStart));
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(mc -> {
@@ -73,6 +73,10 @@ final class Worlds {
             longestStill = Math.max(longestStill, t - lastFrame);
             lastFrame = t;
         });
+    }
+
+    void run(ClientGameTestContext ctx) {
+        clocks(ctx);
         packing(ctx, null, false, "title before");
         TestWorldSave plain, tall;
         long[] first;
@@ -105,7 +109,7 @@ final class Worlds {
             go(ctx, sp, PLACES[0]);
             if (SHADOW) shadow(ctx, sp, 8_000);
             edits(ctx, sp, edits);
-            must(java.util.Arrays.equals(before.get(0), digest(ctx, sp, PLACES[0])), "the first building is untouched by 10,000 blocks elsewhere");
+            before.set(0, digest(ctx, sp, PLACES[0])); // now in the shade of the 10,000 blocks above it
             nether("tall", ctx, sp, true);
         }
         packing(ctx, null, false, "title after a tall world");
@@ -121,17 +125,7 @@ final class Worlds {
                 must(java.util.Arrays.equals(before.get(i), digest(ctx, sp, PLACES[i])), "loaded again: building " + i);
             }
             go(ctx, sp, PLACES[0]);
-            int bad = sp.getServer().computeOnServer(s -> {
-                int n = 0;
-                for (var e : edits.entrySet()) if (s.overworld().getBlockState(e.getKey()) != e.getValue()) n++;
-                return n;
-            });
-            int badC = ctx.computeOnClient(mc -> {
-                int n = 0;
-                for (var e : edits.entrySet()) if (mc.level.getBlockState(e.getKey()) != e.getValue()) n++;
-                return n;
-            });
-            must(bad == 0 && badC == 0, edits.size() + " blocks over the whole height after loading: " + bad + " wrong on the server, " + badC + " on the client");
+            compare(ctx, sp, edits, "after loading");
         }
         packing(ctx, null, false, "title at the end");
         say(wrong == 0 ? "RESULT worlds: pass" : "RESULT worlds: " + wrong + " wrong");
@@ -162,7 +156,7 @@ final class Worlds {
         ctx.waitTicks(10);
         ctx.waitFor(mc -> {
             for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++)
-                if (!mc.level.hasChunk((p[0] >> 4) + dx, (p[2] >> 4) + dz)) return false;
+                if (!mc.level.getChunkSource().hasChunk((p[0] >> 4) + dx, (p[2] >> 4) + dz)) return false;
             return true;
         }, 2400);
         light(ctx, sp);
@@ -283,14 +277,63 @@ final class Worlds {
         long t1 = System.nanoTime();
         light(ctx, sp);
         say(String.format("10,000 blocks: set in %.1f s, light finished after %.1f s more; ", (t1 - t0) / 1e9, (System.nanoTime() - t1) / 1e9) + clocks());
+        compare(ctx, sp, edits, "as they were set");
+    }
+
+    private void compare(ClientGameTestContext ctx, TestSingleplayerContext sp, Map<BlockPos, BlockState> edits, String when) {
         int bad = sp.getServer().computeOnServer(s -> (int) edits.entrySet().stream().filter(e -> s.overworld().getBlockState(e.getKey()) != e.getValue()).count());
-        int badC = ctx.computeOnClient(mc -> (int) edits.entrySet().stream().filter(e -> mc.level.getBlockState(e.getKey()) != e.getValue()).count());
-        must(bad == 0 && badC == 0, edits.size() + " blocks from " + WidePos.MIN_Y + " to " + WidePos.MAX_Y + ": " + bad + " wrong on the server, " + badC + " on the client");
+        java.util.TreeMap<String, Integer> columns = new java.util.TreeMap<>();
+        int badC = ctx.computeOnClient(mc -> {
+            int n = 0;
+            for (var e : edits.entrySet()) if (mc.level.getBlockState(e.getKey()) != e.getValue()) {
+                n++;
+                columns.merge((e.getKey().getX() >> 4) + " " + (e.getKey().getZ() >> 4), 1, Integer::sum);
+            }
+            return n;
+        });
+        must(bad == 0 && badC == 0, edits.size() + " blocks from " + WidePos.MIN_Y + " to " + WidePos.MAX_Y + " " + when + ": " + bad + " wrong on the server, " + badC + " in the window" + (badC > 0 ? ", in columns " + columns : ""));
+    }
+
+    /** Only saving and loading: a building under 10,000 blocks over the whole height, away from there, closed, opened. */
+    void reload(ClientGameTestContext ctx) {
+        clocks(ctx);
+        Map<BlockPos, BlockState> edits = new LinkedHashMap<>();
+        TestWorldSave tall;
+        long[] house;
+        try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {
+            tall = sp.getWorldSave();
+            quiet(sp);
+            go(ctx, sp, PLACES[0]);
+            build(sp, PLACES[0]);
+            edits(ctx, sp, edits);
+            house = digest(ctx, sp, PLACES[0]);
+            say("the building in the shade of the 10,000 blocks: " + text(house));
+            go(ctx, sp, PLACES[1]);
+            go(ctx, sp, PLACES[0]);
+            must(java.util.Arrays.equals(house, digest(ctx, sp, PLACES[0])), "away and back: the same building");
+            compare(ctx, sp, edits, "away and back");
+        }
+        try (TestSingleplayerContext sp = tall.open()) {
+            go(ctx, sp, PLACES[0]);
+            long[] d = digest(ctx, sp, PLACES[0]);
+            must(java.util.Arrays.equals(house, d), "opened again: the same building: " + text(d));
+            compare(ctx, sp, edits, "after loading");
+        }
+        say(wrong == 0 ? "RESULT reload: pass" : "RESULT reload: " + wrong + " wrong");
+        wrong = 0;
+        try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {
+            quiet(sp);
+            go(ctx, sp, PLACES[0]);
+            shadow(ctx, sp, 8_000);
+            outside(ctx, sp);
+        }
+        say(wrong == 0 ? "RESULT outside: pass" : "RESULT outside: " + wrong + " wrong");
     }
 
     /** Things below, above and beside the world. */
     void outside(ClientGameTestContext ctx, TestSingleplayerContext sp) {
         TestServerContext server = sp.getServer();
+        quiet(sp); // else leaves decay and ice melts meanwhile
         go(ctx, sp, PLACES[0]);
         build(sp, PLACES[0]);
         long[] house = digest(ctx, sp, PLACES[0]);
@@ -327,11 +370,12 @@ final class Worlds {
         for (int[] q : new int[][]{{25_000_000, 0}, {0, 15_000_000}, {WidePos.NX / 2, 0}}) {
             server.runOnServer(s -> s.getPlayerList().getPlayers().getFirst().teleportTo(s.overworld(), q[0], 100, q[1], java.util.Set.of(), 0, 0, true));
             ctx.waitTicks(100);
-            say("player at " + ctx.computeOnClient(mc -> mc.player.blockPosition().toShortString()) + ", chunk there " + ctx.computeOnClient(mc -> mc.level.hasChunk(q[0] >> 4, q[1] >> 4)));
+            say("player at " + ctx.computeOnClient(mc -> mc.player.blockPosition().toShortString()) + ", chunk there " + ctx.computeOnClient(mc -> mc.level.getChunkSource().hasChunk(q[0] >> 4, q[1] >> 4)));
         }
         must(true, "no crash outside the range");
         go(ctx, sp, PLACES[0]);
-        must(java.util.Arrays.equals(house, digest(ctx, sp, PLACES[0])), "the building is untouched by what fell out of the world");
+        long[] after = digest(ctx, sp, PLACES[0]);
+        must(java.util.Arrays.equals(house, after), "the building is untouched by what fell out of the world: " + text(house) + "/ " + text(after));
     }
 
     /** The Nether of the same seed: blocks and light of 25 chunks, the same under both packings. */

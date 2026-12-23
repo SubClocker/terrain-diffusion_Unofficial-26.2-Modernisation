@@ -28,9 +28,6 @@ import java.util.List;
  * layer is dark for the same reason.
  */
 public final class BuriedRock {
-    /** So many blocks may wait for their new light, 8 bytes each, before they are worked through. */
-    public static int mostWaiting = 4 << 20;
-
     private BuriedRock() {
     }
 

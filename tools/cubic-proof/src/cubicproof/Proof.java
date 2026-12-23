@@ -70,6 +70,10 @@ public class Proof implements FabricClientGameTest {
             say(w.wrong == 0 ? "RESULT outside: pass" : "RESULT outside: " + w.wrong + " wrong");
             return;
         }
+        if (System.getProperty("td.run", "").equals("reload")) {
+            new Worlds().reload(ctx);
+            return;
+        }
         String name = Boolean.getBoolean("td.cubic") ? "on" : "off";
         boolean ordinary = System.getProperty("td.run", "").equals("ordinary"), rest = System.getProperty("td.run", "").equals("rest");
         if (ordinary || rest) {
@@ -108,7 +112,7 @@ public class Proof implements FabricClientGameTest {
             s.setGenerateStructures(preset.indexOf(':') > 0);
             s.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
             s.setWorldType(new WorldCreationUiState.WorldTypeEntry(s.getSettings().worldgenLoadContext().lookupOrThrow(Registries.WORLD_PRESET)
-                    .getOrThrow(ResourceKey.create(Registries.WORLD_PRESET, preset.indexOf(':') > 0 ? Identifier.parse(preset) : Identifier.fromNamespaceAndPath("cubicproof", preset)))));
+                    .getOrThrow(ResourceKey.create(Registries.WORLD_PRESET, preset.indexOf(':') > 0 ? Identifier.parse(preset) : Identifier.fromNamespaceAndPath(preset.equals("metre") ? "terrain-diffusion-mc" : "cubicproof", preset)))));
         }).create();
     }
 
@@ -184,7 +188,7 @@ public class Proof implements FabricClientGameTest {
         for (int i = 0; i < (q.first.length > 0 ? 2 : 1); i++) {
             sp.getServer().runCommand(tp);
             ctx.waitTicks(20);
-            ctx.waitFor(mc -> mc.level.hasChunk(q.x >> 4, 0), 1200);
+            ctx.waitFor(mc -> mc.level.getChunkSource().hasChunk(q.x >> 4, 0), 1200);
             if (i == 0) for (String c : q.first) sp.getServer().runCommand(c); // then back to the place the player may have fallen from
         }
         ctx.waitFor(mc -> !mc.level.getBlockState(new BlockPos(q.x, q.y - 1, 0)).isAir(), 1200);

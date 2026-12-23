@@ -38,7 +38,7 @@ final class Ordinary {
                 int cx = at[0] >> 4, cz = at[1] >> 4;
                 ctx.waitTicks(10);
                 ctx.waitFor(mc -> {
-                    for (int x = -R; x <= R; x++) for (int z = -R; z <= R; z++) if (!mc.level.hasChunk(cx + x, cz + z)) return false;
+                    for (int x = -R; x <= R; x++) for (int z = -R; z <= R; z++) if (!mc.level.getChunkSource().hasChunk(cx + x, cz + z)) return false;
                     return true;
                 }, 12_000);
                 Worlds.light(ctx, sp);

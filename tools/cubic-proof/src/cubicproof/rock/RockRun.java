@@ -83,7 +83,7 @@ public final class RockRun {
                 windowTicks++;
                 fastest = Math.min(fastest, mc.player.getDeltaMovement().y);
                 if (!mc.level.noCollision(mc.player)) windowBlocked++;
-                if (!mc.level.hasChunk(mc.player.chunkPosition().x(), mc.player.chunkPosition().z())) windowNoColumn++;
+                if (!mc.level.getChunkSource().hasChunk(mc.player.chunkPosition().x(), mc.player.chunkPosition().z())) windowNoColumn++;
             }
         });
     }
