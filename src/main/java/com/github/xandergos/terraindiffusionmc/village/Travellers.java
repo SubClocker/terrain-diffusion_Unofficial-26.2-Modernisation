@@ -79,7 +79,7 @@ public final class Travellers {
         final SettlementIndex.Settlement dest;
         final int destShift;
         double lastX, lastZ;
-        int still, stuckTotal, pushes;
+        int still, stuckTotal, pushes, frozen;
         long started, restUntil, asideUntil;
         boolean rested;
         final String kind;
@@ -239,6 +239,17 @@ public final class Travellers {
                 it.remove();
                 continue;
             }
+            // out at the edge of the world that lives: he is not stuck, he stands because nothing there moves
+            if (!level.isPositionEntityTicking(m.blockPosition())) {
+                t.still = 0;
+                if (++t.frozen > 60 && far > 48 && unseen(level, m)) {
+                    removeAll(m);
+                    STATS.despawnedFar++;
+                    it.remove();
+                }
+                continue;
+            }
+            t.frozen = 0;
             // arrived?
             double dd = Math.hypot(m.getX() - t.destX(), m.getZ() - t.destZ());
             if (dd < t.arriveRadius()) {
@@ -614,7 +625,7 @@ public final class Travellers {
         if (places.isEmpty()) return;
         Place c = places.get(RNG.nextInt(places.size()));
         int x = (int) Math.floor(c.pass.line.x[c.i]), z = (int) Math.floor(c.pass.line.z[c.i]);
-        if (!Loaded.at(level, x, z)) return;
+        if (!Loaded.at(level, x, z) || !level.isPositionEntityTicking(new BlockPos(x, 0, z))) return;
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         if (!level.getFluidState(new BlockPos(x, y - 1, z)).isEmpty()) return;
         RoadNetwork.Link l = c.pass.link();
