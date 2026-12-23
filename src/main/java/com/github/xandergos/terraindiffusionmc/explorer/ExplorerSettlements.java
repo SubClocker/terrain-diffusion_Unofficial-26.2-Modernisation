@@ -632,6 +632,7 @@ final class ExplorerSettlements {
         if (open) m.put("roads_open", true);
         else for (RoadNetwork.PlacedLink pl : RoadNetwork.linksOf(s)) {
             SettlementIndex.Settlement o = pl.l().other(s);
+            if (RoadNetwork.lone(o)) continue;   // (no place of the list)
             Now on = Now.of(o);
             if (on.empty() || !eyes.see(o)) continue;
             Map<String, Object> r = json(o, on);

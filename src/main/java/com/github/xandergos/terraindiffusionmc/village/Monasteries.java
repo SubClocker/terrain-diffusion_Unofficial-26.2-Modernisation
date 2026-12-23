@@ -222,6 +222,32 @@ public final class Monasteries {
         return out;
     }
 
+    /**
+     * The monasteries within {@code far} blocks of a block rectangle whose road, from the settlement {@link
+     * MonasteryRoads#to} names, may touch it. Of the others it looks only at the gap they would lie in.
+     */
+    static List<Monastery> leading(int x0, int z0, int x1, int z1, int far) {
+        List<Monastery> out = new ArrayList<>();
+        if (!SettlementIndex.enabled()) return out;
+        SettlementIndex.checkStamp();
+        final int C = SettlementIndex.cellBlocks();
+        for (int uz = Math.floorDiv(z0 - far, C); uz <= Math.floorDiv(z1 - 1 + far, C); uz++)
+            for (int ux = Math.floorDiv(x0 - far, C); ux <= Math.floorDiv(x1 - 1 + far, C); ux++) {
+                int wx = SettlementIndex.wrapCell(ux), shift = (ux - wx) * C;
+                if (region(wx, uz).list.get(slot(wx, uz)) == NOTHING) continue;
+                Gap g = gap(wx, uz, true);
+                if (g == null || g == NO_GAP) continue;
+                SettlementIndex.Placed to = MonasteryRoads.to(g.x, g.z, g.near);
+                if (to == null) continue;
+                // (a line keeps within a quarter of its length of the straight one, and leaves its ends by some blocks)
+                double ax = g.x + shift, az = g.z, bx = to.x() + shift, bz = to.s().z(), by = 0.25 * Math.hypot(ax - bx, az - bz) + 250;
+                if (Math.max(ax, bx) + by < x0 || Math.min(ax, bx) - by >= x1 || Math.max(az, bz) + by < z0 || Math.min(az, bz) - by >= z1) continue;
+                Monastery m = listed(wx, uz, true);
+                if (m != NOTHING) out.add(m.moved(shift));
+            }
+        return out;
+    }
+
     private static Region region(int cx, int cz) {
         int rx = Math.floorDiv(cx, RC), rz = Math.floorDiv(cz, RC);
         long k = SettlementIndex.key(rx, rz);

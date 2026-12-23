@@ -26,7 +26,7 @@ public class MonasteryStandCheck {
         if (!ok) bad++;
     }
 
-    private static int height(int x, int z) {
+    static int height(int x, int z) {
         double m = MonasteriesCheck.ground((z + 0.5) / SCALE, (x + 0.5) / SCALE);
         return HeightConverter.seaLevel() + (int) Math.floor(m / (30.0 / SCALE) + (m > 0 ? 1 : 0));
     }

@@ -202,6 +202,7 @@ public final class SettlementIndex {
         Castles.clear();
         LightStand.clear();
         MonasteryStand.clear();
+        CastleStand.clear();
     }
 
     /** Width (blocks) of the candidate cells. */
