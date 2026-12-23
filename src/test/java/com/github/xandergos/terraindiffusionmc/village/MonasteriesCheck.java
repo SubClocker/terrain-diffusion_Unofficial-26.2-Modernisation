@@ -181,14 +181,18 @@ public class MonasteriesCheck {
     }
 
     /**
-     * What is planned while something is missing, as when the world is being closed, decides nothing: here the ground of the
-     * settlements the roads lead to cannot be read, so that a tile of roads is given up.
+     * What is planned while something is missing, as when the world is being closed, decides nothing: here the settlements
+     * cannot be listed, so that a tile of roads is given up.
      */
     private static void givenUp(Path dir) throws Exception {
         java.lang.reflect.Field f = WorldScaleManager.class.getDeclaredField("currentScale");
         f.setAccessible(true);
         f.set(null, SCALE);
         world();
+        SiteSurvey.source = (i, j, n) -> {
+            if (broken) throw new IllegalStateException("(meant to fail: no more is worked out)");
+            return survey(i, j, n);
+        };
         Terrain.source = (x, z, T) -> LightStandCheck.tile(MonasteryStandCheck::height, x, z, T);
         Country.source = (x, z) -> LightStandCheck.sheet(MonasteryStandCheck::height, x, z);
         Trades.rock = (x, z) -> y -> net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
