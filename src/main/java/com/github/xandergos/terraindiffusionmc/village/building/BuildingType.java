@@ -185,7 +185,9 @@ public enum BuildingType {
     /** A small warm room for the watch. */
     GUARDROOM(Siting.PLOT, 8, sizes(7, 7, 9, 8, 8, 7), sleeps(1), plot(1, 0, true, (char) 0)),
     /** Burial ground at the edge of a village or beside its church: a plain yard, one with a chapel, a large one. {@link BuildingSite#settlementSize} says how far it has filled. */
-    BURIAL_GROUND(Siting.EDGE, 9, sizes(13, 13, 15, 19, 21, 27), sleeps(0), plot(1, 0, false, (char) 0));
+    BURIAL_GROUND(Siting.EDGE, 9, sizes(13, 13, 15, 19, 21, 27), sleeps(0), plot(1, 0, false, (char) 0)),
+    /** Chapel on the hill above a village, on natural ground that rises (or falls) up to ten blocks from the lane at its front, with a path of steps. */
+    HILL_CHAPEL(Siting.HIGH_EDGE, 14, sizes(11, 24, 13, 27), sleeps(0), plot(0, 0, false, (char) 0));
 
     /** Where in a settlement a type is sited (the planner's rule; see {@code SettlementPlanner}). */
     public enum Siting {
@@ -313,7 +315,7 @@ public enum BuildingType {
     }
 
     /** Stands on foundations of its own in the water or on a rock, so its plot is not levelled for it. */
-    public boolean ownGround() { return this == LIGHTHOUSE || this == HARBOUR_LIGHT || this == ROCK_LIGHT || this == LANDING; }
+    public boolean ownGround() { return this == LIGHTHOUSE || this == HARBOUR_LIGHT || this == ROCK_LIGHT || this == LANDING || this == HILL_CHAPEL; }
 
     /** Counted as a building of the settlement's size (street furniture and yard sheds are not). */
     public boolean counts() {
