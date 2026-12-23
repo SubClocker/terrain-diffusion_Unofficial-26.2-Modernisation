@@ -199,6 +199,7 @@ public final class SettlementIndex {
         SettlementVeto.clear();
         CoastLights.clear();
         Monasteries.clear();
+        Castles.clear();
         LightStand.clear();
         MonasteryStand.clear();
     }

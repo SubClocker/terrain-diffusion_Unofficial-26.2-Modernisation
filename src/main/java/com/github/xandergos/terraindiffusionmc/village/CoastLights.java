@@ -165,7 +165,7 @@ public final class CoastLights {
         return s.livelihood().bySea() || s.kind() == SiteKind.RIVER_MOUTH || s.kind() == SiteKind.HARBOUR;
     }
 
-    private static double wealth(int houses) {
+    static double wealth(int houses) {
         return Math.min(1, 0.1 + houses / 50.0);
     }
 

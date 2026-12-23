@@ -28,6 +28,8 @@ public class MonasteriesCheck {
     private static int bad;
     private static volatile float device = 1f;
     private static volatile boolean broken;
+    /** Height (m) of the table hills with steep sides that {@link CastlesCheck} asks for. */
+    static volatile double crags;
     private static final List<int[]> asked = Collections.synchronizedList(new ArrayList<>());
 
     private static void check(String what, boolean ok) {
@@ -64,7 +66,8 @@ public class MonasteriesCheck {
         if (h < -5) return (float) Math.max(-60, u > 0.85 ? 160 * (u - 0.85) : h);
         double knob = Math.max(0, Math.sin(row / 19 + 2) * Math.sin(col / 21 + 1) - 0.6), step = Math.min(1, Math.max(0, (Math.sin(row / 37 + col / 90) - 0.2) * 12));
         return (float) (h * 0.7 + 6 + 90 * stream(row, col) * (0.6 + 0.4 * Math.sin(row / 45)) + 10 * Math.sin(row / 11) * Math.cos(col / 13)
-                + 190 * knob + 55 * step * Math.min(1, 2 * stream(row, col)));
+                + 190 * knob + 55 * step * Math.min(1, 2 * stream(row, col))
+                + (crags == 0 ? 0 : crags * Math.min(1, 9 * Math.max(0, Math.sin(row / 17 + 1) * Math.sin(col / 19) - 0.72)) * Math.min(1, 2 * stream(row, col))));
     }
 
     private static SiteSearch.Land land(int i, int j, int n, int[] c) throws IOException {

@@ -50,7 +50,7 @@ public final class Monasteries {
     /** Where the drinking water comes from; NONE: rain, kept in cisterns. */
     public enum Water { STREAM, LAKE, SPRING, NONE }
 
-    /** Buildings of the six sizes, the ground (square blocks) within the wall, and the steepest ground (rise over run) they stand on. */
+    /** Buildings of the six sizes, the ground (square blocks) for them and the gardens between them, and the steepest ground (rise over run) they stand on. */
     static final int[] BUILDINGS = {2, 4, 8, 14, 22, 36}, AREA = {400, 900, 2025, 4225, 9000, 18200};
     static final float[] STEEPEST = {0.5f, 0.45f, 0.36f, 0.3f, 0.26f, 0.22f};
     /** Blocks between the outermost field of a settlement and that of a monastery, at least. */
@@ -79,7 +79,7 @@ public final class Monasteries {
      * The ground round a monastery, in squares of {@code step} blocks from block (x0, z0), row by row.
      *
      * @param y   height (block y) of the ground
-     * @param use 0 for no building (too steep, water, not reached on foot), 1 for gardens and fields, 2 where the walls go
+     * @param use 0 for no building (too steep, water, not reached on foot), 1 for gardens and fields, 2 for the buildings and what lies between them
      */
     public record Ground(int x0, int z0, int step, int columns, int rows, short[] y, byte[] use) {
         /** Index of the square that holds block (x, z), or -1. */
@@ -94,7 +94,7 @@ public final class Monasteries {
     }
 
     /**
-     * Where the road ends: the gate, and the direction it comes from.
+     * Where the road ends, and the direction it comes from.
      *
      * @param reached whether there is a way on foot out of the square, or to the settlement when it lies in it
      */
@@ -181,7 +181,7 @@ public final class Monasteries {
         TURNS.clear();
     }
 
-    /** Radius (blocks) of the ground within the walls of a size. */
+    /** Radius (blocks) of the ground for the buildings of a size. */
     static double walls(int size) {
         return Math.sqrt(AREA[size] / Math.PI);
     }
@@ -551,10 +551,23 @@ public final class Monasteries {
             for (int v : new int[]{p.x, p.z, p.radius}) out.writeInt(v);
             out.writeFloat(p.worth);
         }
-        Ground g = s.ground;
+        write(out, s.ground);
+    }
+
+    static void write(DataOutputStream out, Ground g) throws IOException {
         for (int v : new int[]{g.x0, g.z0, g.step, g.columns, g.rows}) out.writeInt(v);
         for (short v : g.y) out.writeShort(v);
         out.write(g.use);
+    }
+
+    static Ground ground(DataInputStream in) throws IOException {
+        int x0 = in.readInt(), z0 = in.readInt(), step = in.readInt(), columns = in.readInt(), rows = in.readInt();
+        if (columns < 1 || rows < 1 || columns > 1024 || rows > 1024) throw new IOException("a grid of " + columns + " x " + rows);
+        short[] y = new short[columns * rows];
+        for (int a = 0; a < y.length; a++) y[a] = in.readShort();
+        byte[] use = new byte[columns * rows];
+        in.readFully(use);
+        return new Ground(x0, z0, step, columns, rows, y, use);
     }
 
     private static Site site(DataInputStream in, Monastery m) throws IOException {
@@ -567,13 +580,7 @@ public final class Monasteries {
         boolean landing = in.readBoolean(), reached = in.readBoolean();
         List<Patch> living = new ArrayList<>();
         for (int n = in.readByte(); n > 0; n--) living.add(new Patch(Living.values()[in.readByte()], in.readInt(), in.readInt(), in.readInt(), in.readFloat()));
-        int x0 = in.readInt(), z0 = in.readInt(), step = in.readInt(), columns = in.readInt(), rows = in.readInt();
-        if (columns < 1 || rows < 1 || columns > 1024 || rows > 1024) throw new IOException("a grid of " + columns + " x " + rows);
-        short[] y = new short[columns * rows];
-        for (int a = 0; a < y.length; a++) y[a] = in.readShort();
-        byte[] use = new byte[columns * rows];
-        in.readFully(use);
-        return new Site(m, place, v[0], v[1], v[2], v[3], v[4], new Ground(x0, z0, step, columns, rows, y, use), f[0], f[1], f[2], f[3], f[4], water, v[5], v[6], v[7], f[5], v[8], f[6], v[9],
+        return new Site(m, place, v[0], v[1], v[2], v[3], v[4], ground(in), f[0], f[1], f[2], f[3], f[4], water, v[5], v[6], v[7], f[5], v[8], f[6], v[9],
                 landing, v[10], v[11], new Road(v[12], v[13], v[14], f[7], reached), List.copyOf(living), f[8], f[9], v[15]);
     }
 }
