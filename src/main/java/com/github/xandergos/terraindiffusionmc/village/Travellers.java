@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
@@ -279,7 +280,7 @@ public final class Travellers {
             Vec3 target = nextTarget(t, m.getX(), m.getZ(), 10 + push);
             if (target == null) continue;
             int tx = (int) Math.floor(target.x), tz = (int) Math.floor(target.z);
-            if (!level.hasChunk(tx >> 4, tz >> 4)) continue;
+            if (!Loaded.at(level, tx, tz)) continue;
             int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
             send(m, new BlockPos(tx, ty, tz));
         }
@@ -528,7 +529,7 @@ public final class Travellers {
         if (places.isEmpty()) return;
         Place c = places.get(RNG.nextInt(places.size()));
         int x = (int) Math.floor(c.pass.line.x[c.i]), z = (int) Math.floor(c.pass.line.z[c.i]);
-        if (!level.hasChunk(x >> 4, z >> 4)) return;
+        if (!Loaded.at(level, x, z)) return;
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         if (!level.getFluidState(new BlockPos(x, y - 1, z)).isEmpty()) return;
         RoadNetwork.Link l = c.pass.link();
