@@ -872,7 +872,8 @@ final class HillRelief {
 
         /** Share (0..1) by which beds at height e (m) keep sharp rims: in dry country, where no soil creeps over them. */
         float caps(float e) {
-            return beds <= 0 ? 0f : dry * one * smoothstep(-10f, 25f, e - top);
+            float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
+            return bedded <= 0f ? RIMC : (1f - bedded) * RIMC + bedded * dry * one * smoothstep(0.5f, 0.2f, RockFaces.weakness(beds, datum - e));
         }
 
         /** How readily the rock at height e (m) fails in slides (0..1). */
@@ -1078,8 +1079,8 @@ final class HillRelief {
                     slow.at(x0 + c);
                     float gx = (z[q + 2] - z[q - 2]) / (4 * bm), gz = (z[q + 2 * w] - z[q - 2 * w]) / (4 * bm);
                     float s = (float) Math.sqrt(gx * gx + gz * gz);
-                    if (s > 0.55f && RIM > 0f) {
-                        float caps = land * smoothstep(0.55f, 0.85f, s) * rocks.caps(e);
+                    if (s > 0.15f && RIM > 0f) {
+                        float caps = land * smoothstep(0.15f, 0.35f, s) * rocks.caps(e);
                         if (caps > 0f) e += caps * rim(z, w, q, gx / s, gz / s, bm);
                     }
                     float faces = smoothstep(0.85f, 1.8f, s) * Math.min(1f, 0.35f + rocks.show);
@@ -1115,7 +1116,7 @@ final class HillRelief {
         return out;
     }
 
-    static float RIM = Float.parseFloat(System.getProperty("rim", "9")), RIML = Float.parseFloat(System.getProperty("riml", "22"));
+    static float RIMC = Float.parseFloat(System.getProperty("rimc", "0")), RIM = Float.parseFloat(System.getProperty("rim", "9")), RIML = Float.parseFloat(System.getProperty("riml", "22"));
 
     /**
      * How far (m) the ground at q, on a steep face, lies under the gentle ground above the face carried on outwards:
@@ -1127,7 +1128,7 @@ final class HillRelief {
         float rise = Math.max(0f, (far - near) / 7.5f);
         float under = near - rise * RIML - z[q];
         // a rim stands over gentle ground only: on steep mountainsides nothing caps the face
-        return under <= 0f ? 0f : smoothstep(0.85f, 0.6f, rise) * RIM * (float) Math.tanh(under / RIM);
+        return under <= 0f ? 0f : smoothstep(0.85f, 0.6f, rise) * smoothstep(0.5f, 4f, under) * RIM * (float) Math.tanh(under / RIM);
     }
 
     /** Value of the grid z, w to a row, (dc, dr) cells right and down of the cell q. */

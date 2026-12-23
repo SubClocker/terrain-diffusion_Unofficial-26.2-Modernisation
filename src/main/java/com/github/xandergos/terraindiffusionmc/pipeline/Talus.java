@@ -95,7 +95,8 @@ public final class Talus {
      * its foot is this times the cliff's height. The ground of the terrain model holds the great talus slopes already:
      * this is what it lacks.
      */
-    static final float RETREAT = 1.7f;
+    static final float RETREAT = Float.parseFloat(System.getProperty("trr", "1.7"));
+    static final boolean TOUCH = Boolean.parseBoolean(System.getProperty("tct", "true"));
     /** Highest the debris stands against a cliff: part of the cliff's height, and metres. */
     static final float PART = 0.3f, MOST = 40f;
     /** On ground nearly as steep as the debris lies, it is as thick as on ground this much (rise over run) gentler. */
@@ -266,7 +267,8 @@ public final class Talus {
                     // lobes of small debris flows and heaps of blocks; none at the line where a planet's x starts anew
                     float mx = (x0 + c + 0.5f) * blockM, mz = (z0 + r + 0.5f) * blockM, lumps = Math.min(1f, (t0 - 0.5f) / 2.5f);
                     if (half > 0) lumps *= Math.min(1f, (half - Math.abs(x0 + c + 0.5f)) * blockM / 100f);
-                    t0 = Math.max(0f, t0 + lumps * (0.9f * LUMPS.GetNoise(mx / 28f, mz / 28f) + 0.4f * LUMPS.GetNoise(mx / 12f, mz / 12f + 77f)));
+                    t0 = Math.max(0f, t0 + lumps * (0.6f * LUMPS.GetNoise(mx / 41f + 9f, mz / 41f)
+                            + 0.8f * Math.max(0f, 0.3f + LUMPS.GetNoise(mx / 130f, mz / 130f - 31f)) * LUMPS.GetNoise(mx / 15f, mz / 15f + 77f)));
                 }
                 if (near != null && near[b] > 0f) {
                     float d = -WaterContext.NEAR_FOLD * (float) Math.log(Math.min(1f, near[b]));
@@ -370,8 +372,9 @@ public final class Talus {
             if (top[q] > 0f && !src[q]) {
                 // what has come down lies between its surface and the ground it fell on
                 float room = Math.max(LEAST, LIE - below(z, q, GW, GH, cs));
-                float rise = (float) Math.sqrt(2f * RETREAT * fed[q] * room);
-                repose[q] = Math.max(repose[q], zq + Math.min(MOST, Math.min(PART * top[q], rise)));
+                float rise = Math.min(MOST, Math.min(PART * top[q], (float) Math.sqrt(2f * RETREAT * fed[q] * room)));
+                if (TOUCH) rise *= Math.min(0.75f, 1f - LIE / face(z, src, q, GW, cs));
+                repose[q] = Math.max(repose[q], zq + rise);
             }
             boolean s = src[q];
             if (s) {
@@ -477,6 +480,16 @@ public final class Talus {
         return a;
     }
 
+    /** Slope (rise over run) of the face that starts next to cell q: 1 at least, the slope of a source. */
+    private static float face(float[] z, boolean[] src, int q, int GW, float cs) {
+        float best = 1f;
+        for (int i = 0; i < 8; i++) {
+            int p = q + DR[i] * GW + DC[i];
+            if (src[p]) best = Math.max(best, (z[p] - z[q]) / (DR[i] != 0 && DC[i] != 0 ? 1.41421f * cs : cs));
+        }
+        return best;
+    }
+
     /** Slope (rise over run) of the ground along the steepest way down from cell q, over some 60 m. */
     private static float below(float[] z, int q, int GW, int GH, float cs) {
         int at = q;
@@ -519,7 +532,9 @@ public final class Talus {
                     int q = p + sign * step[i], a = from[q];
                     if (a < 0 || a == from[p] || src[q] || s[q] <= z[q] - DEEP) continue;
                     int dr = p / GW - a / GW, dc = c - a % GW;
-                    float h = top[a] - LIE * cs * (float) Math.sqrt(dr * dr + dc * dc);
+                    float d = cs * (float) Math.sqrt(dr * dr + dc * dc);
+                    // on ground nearly as steep it thins out all the same: there is no more of it than came down
+                    float h = Math.min(top[a] - LIE * d, z[p] + top[a] - z[a] - LEAST * d);
                     if (h > s[p]) {
                         s[p] = h;
                         from[p] = a;
