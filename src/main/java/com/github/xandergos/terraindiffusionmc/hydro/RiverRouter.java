@@ -6508,11 +6508,11 @@ public final class RiverRouter {
                 // the width its banks give it (channelForm, which changes over kilometres: taken
                 // every few vertices and interpolated between)
                 int step = 8, prev = 0;
-                float fPrev = channelForm(ni(a), nj(a));
+                float fPrev = channelForm(grid.placeI(r[a]), grid.placeJ(c[a]));
                 w[0] = 2f * halfWidthM(q[a]) * fPrev;
                 for (int t = step; ; t += step) {
                     int u = Math.min(t, len - 1);
-                    float f = channelForm(ni(a + u), nj(a + u));
+                    float f = channelForm(grid.placeI(r[a + u]), grid.placeJ(c[a + u]));
                     for (int v = prev + 1; v <= u; v++) w[v] = 2f * halfWidthM(q[a + v]) * (fPrev + (f - fPrev) * (v - prev) / (float) (u - prev));
                     prev = u;
                     fPrev = f;
@@ -7796,12 +7796,12 @@ public final class RiverRouter {
 
             // ---------------- terrain version 3: on the finished ground ----------------
 
-            /** Native row of vertex k. */
+            /** Native row of vertex k, counted from where the cell's positions are ({@link #frame}); its place in the world is {@link Grid#placeI}. */
             float ni(int k) {
                 return (grid.fi * CL + r[k]) * LC;
             }
 
-            /** Native column of vertex k. */
+            /** Native column of vertex k, like {@link #ni}. */
             float nj(int k) {
                 return (grid.fj * CL + c[k]) * LC;
             }
