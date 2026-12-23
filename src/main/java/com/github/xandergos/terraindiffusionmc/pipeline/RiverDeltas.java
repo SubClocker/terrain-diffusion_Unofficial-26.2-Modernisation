@@ -451,6 +451,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
     /** How far (m) beside an arm its levees and its flood plain are worked out. */
     private static final float BESIDE = 1500f;
+    /** Age (0 to 1, as the ground's) of what has filled an old arm. */
+    private static final float OLD_FILL = 0.12f;
     /** Way (m) from an arm over which its level counts in full, and the weight of the sea's level far from all arms. */
     private static final float LEVEL_NEAR = 60f, LEVEL_REST = 1e-6f;
 
@@ -595,8 +597,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         // down to the water's edge
         float edge = sm(shore / (0.35f * dx + 25f));
         h = h * edge + (0.15f + 0.6f * waves) * (1f - edge);
-        // an arm that silted up: a long lake, marsh where it has filled
-        if (cut > 0f) h += (0.35f - 1.7f * cut - h) * Math.min(1f, 2.5f * cut);
+        // an arm that silted up: a long lake as wide as the arm was, narrowing to its ends, and wet ground where it has filled
+        if (cut > 0f) h += (0.3f - 1.7f * cut * cut * cut * cut * cut * cut - h) * Math.min(1f, 2.5f * cut);
         // a pool is a pool, not a film of water
         if (h < 0f) h = Math.min(-0.35f, 2f * h);
         // (the old plain beside a river that runs above the sea is flooded as it lies, not raised to the river)
@@ -609,6 +611,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         own += (1f - own) * fresh;
         out[0] = own;
         out[1] = 1f - born;
+        // (what filled an old arm is younger than the plain round it: marsh, not yet forest)
+        if (cut > 0f && out[1] > OLD_FILL) out[1] += (OLD_FILL - out[1]) * Math.min(1f, 8f * cut);
         out[2] = salt;
         out[3] = waves * (1f - sm((shore - 70f) / 90f));
         return z + (h - z) * own;
