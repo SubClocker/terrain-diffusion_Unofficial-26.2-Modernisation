@@ -28,7 +28,7 @@ The builds of the official mod (for Minecraft 1.21.x) do not run on 26.2, and th
 
 ## Optional mods it integrates with
 
-None of these are needed; each adds something when it is installed. The mod is compiled against the APIs of Iris, Distant Horizons and JourneyMap only (Voxy, which has no API, is read by reflection), and **bundles none of these mods**. Every integration is loaded only when its mod is present, so leaving a mod out changes nothing else.
+None of these are needed; each adds something when it is installed. The mod is compiled against the APIs of Iris, Distant Horizons and JourneyMap only (Voxy and Sound Physics Remastered, which have no API, are reached by reflection), and **bundles none of these mods**. Every integration is loaded only when its mod is present, so leaving a mod out changes nothing else.
 
 | Mod | Tested version (26.2) | What it adds | More |
 |---|---|---|---|
@@ -38,6 +38,7 @@ None of these are needed; each adds something when it is installed. The mod is c
 | [Distant Horizons](https://modrinth.com/mod/distanthorizons) | 3.4 | Clouds and weather reach as far as Distant Horizons draws, with cloud shadows on its terrain | [Shaders and Photon: Distant Horizons](Shaders-and-Photon#distant-horizons) |
 | [Voxy](https://modrinth.com/mod/voxy) (needs Sodium) | 0.2.19-beta | The same as Distant Horizons: the weather reaches as far as Voxy draws, with cloud shadows, storm darkening and haze on its terrain | [Shaders and Photon: Voxy](Shaders-and-Photon#voxy) |
 | [JourneyMap](https://modrinth.com/mod/journeymap) | 6.0.11 | Temperature, rain/snow and wind layers on the full-screen map | [[HUD Settings and Maps]] |
+| [Sound Physics Remastered](https://modrinth.com/mod/sound-physics-remastered) | 1.5.5 | Walls muffle the mod's sounds, rooms and caves echo, and what is hidden is heard from the way round the corner | [below](#sound-physics-remastered) |
 | Ambient sound mods (e.g. AmbientSounds, Atmosfera) | any | No code link: every biome carries the shared `c:` convention tags, so these mods pick fitting sounds | [below](#ambient-sound-mods-ambientsounds-atmosfera) |
 
 ## Built in: no extra mods needed
@@ -141,6 +142,17 @@ There is no code link. Sound mods that know nothing about these biomes work out 
 Biomes with no match fall back to AmbientSounds' generic forest and grass sounds, which it plays wherever trees or grass are near. AmbientSounds only plays jungle sounds where the biome's temperature is 0.5 or higher, so the cool temperate rainforests sit just below that and get taiga sounds instead.
 
 The mod's own **wind sounds** play in the vanilla **Weather** category and can be switched off or turned down in the settings, if your sound mod has its own wind. Its positional **Sounds around you** (leaves, grass, sand, rivers, lakes, surf) overlap AmbientSounds' forests, rivers and sea: when AmbientSounds is installed the setting *With AmbientSounds* (Auto) lowers them (Reduced); Minimal turns them down further (and the distant surf and wind direction off) but keeps wind-blown sand and the whistle at full; Full plays everything.
+
+### Sound Physics Remastered
+
+- With it installed, every sound of this mod that has a place goes through it: leaves, grass, sand, rivers, lakes, surf, the whistle at walls and thunder. The wind from its direction and the distant surf get a place too: 24 blocks out in their direction, over the ground, so that a house or the rock of a cave is between.
+- What stays with this mod is the air at your own ear: the wind all around, its gusts, and the soft bed of leaves, grass and sand. These have no place, and Sound Physics leaves out such sounds. They are muffled under cover as they are without it.
+- Sound Physics works a sound out once, as it starts. The mod's own long sounds are worked out again once or twice a second, one per tick at most, because you walk and doors open. If you have switched on its own *update moving sounds*, it does this itself.
+- Where Sound Physics works on a sound, this mod's own muffling of it is off, so nothing is muffled twice.
+- Sound Physics counts a block of leaves as a quarter of a stone wall. For the mod's own sounds the leaves on the way to you are left out: a stream behind a wood is not heard as if behind a wall.
+- Thunder from further off than its `max_sound_processing_distance` is still worked out, since it is placed 24 blocks from you towards the storm.
+- It is reached by reflection, version 1.5.5 for 26.2 was tested, and its settings file is not touched. If a later version changes the parts used, the sounds play as without it and the log says so. The switch is **With Sound Physics** on the sounds page of the settings.
+- For resource packs: the mod's placed sounds are now named `nature.*` in `sounds.json` (before: `ambient.*`, names that Sound Physics leaves out by default). The sound files keep their names.
 
 ### C2ME
 

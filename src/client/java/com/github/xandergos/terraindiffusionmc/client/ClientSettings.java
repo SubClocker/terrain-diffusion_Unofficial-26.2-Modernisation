@@ -443,6 +443,7 @@ public final class ClientSettings {
     /** Loudness of the wind itself, of the leaves and grass, and of blowing sand or snow, percent (0 to 200). */
     private static int windVolume = 100, foliageVolume = 100, sandVolume = 100;
     private static boolean gustSwells = true;
+    private static boolean soundPhysics = true;
     /** Brightness of lightning flashes, percent (0 off to 100); gentle: one slow pulse each, three peaks a second at most. */
     private static int lightningFlash = 100;
     private static boolean gentleFlashes;
@@ -861,6 +862,16 @@ public final class ClientSettings {
 
     public static void setSandVolume(int percent) {
         sandVolume = clamp(percent, 0, 200);
+        save();
+    }
+
+    /** Whether the mod Sound Physics Remastered, where it is installed, works on this mod's sounds. */
+    public static boolean soundPhysics() {
+        return soundPhysics;
+    }
+
+    public static void setSoundPhysics(boolean on) {
+        soundPhysics = on;
         save();
     }
 

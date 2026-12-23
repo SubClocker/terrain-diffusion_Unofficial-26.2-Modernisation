@@ -70,6 +70,7 @@ public final class ClientOptions {
         flag("ambient_whistle", true, SOUNDS, ClientSettings::ambientWhistle, ClientSettings::setAmbientWhistle).in("ambient");
         whole("ambient_max_sources", 10, 4, 16, 1, "", SOUNDS, ClientSettings::ambientMaxSources, ClientSettings::setAmbientMaxSources).in("ambient");
         choice("ambient_overlap", ClientSettings.AmbientOverlap.AUTO, SOUNDS, ClientSettings::ambientOverlap, ClientSettings::setAmbientOverlap).in("ambient");
+        flag("sound_physics", true, SOUNDS, ClientSettings::soundPhysics, ClientSettings::setSoundPhysics).in("ambient");
 
         flag("shader_weather", true, CLOUDS, ClientSettings::shaderWeather, ClientSettings::setShaderWeather);
         choice("cloud_quality", ClientSettings.CloudQuality.HIGH, CLOUDS, ClientSettings::cloudQuality, ClientSettings::setCloudQuality).in("clouds");
@@ -83,6 +84,7 @@ public final class ClientOptions {
         choice("surf", ClientSettings.Surf.MEDIUM, CLOUDS, ClientSettings::surf, ClientSettings::setSurf).in("waves");
         flag("waves_player_scale", true, CLOUDS, ClientSettings::wavesPlayerScale, ClientSettings::setWavesPlayerScale).in("waves");
         flag("river_wakes", true, CLOUDS, ClientSettings::riverWakes, ClientSettings::setRiverWakes).in("waves");
+        choice("world_curve", ClientSettings.WorldCurve.OFF, CLOUDS, ClientSettings::worldCurve, ClientSettings::setWorldCurve).in("horizon");
         flag("wind_slant", true, CLOUDS, ClientSettings::windSlant, ClientSettings::setWindSlant).in("weather_visuals");
         flag("leaf_drift", true, CLOUDS, ClientSettings::leafDrift, ClientSettings::setLeafDrift).in("weather_visuals");
         percent("leaf_release", 100, 0, 300, 25, CLOUDS, ClientSettings::leafRelease, ClientSettings::setLeafRelease).in("weather_visuals");

@@ -67,6 +67,7 @@ The wind, leaves, sand, water, surf and thunder around you, and how loud each is
 | Gale whistle | On, Off | On | at once | In a gale, the wind whistles round walls and corners near you. | `ambient_whistle` |
 | Most at once | 4 to 16 | 10 | at once | How many of these sounds may play at once (4 to 16). Fewer leaves more sound channels for other mods. | `ambient_max_sources` |
 | With AmbientSounds | Auto, Full, Reduced, Minimal | Auto | at once | If the AmbientSounds mod is installed it plays its own forests, rivers and sea. Auto: Reduced when it is installed, else Full. Reduced lowers the overlapping sounds here; Minimal lowers them further and keeps only wind-blown sand and the gale whistle at full. | `ambient_overlap` |
+| With Sound Physics | On, Off | On | at once | If the mod Sound Physics Remastered is installed, it muffles this mod's sounds behind walls and adds echoes in rooms and caves. Without that mod nothing changes. | `sound_physics` |
 
 ## Clouds & Shaders
 
@@ -86,6 +87,7 @@ The clouds, waves, rain, lightning and light of the weather, and the shader pack
 | Breaking Waves | Off, Low, Medium, High | Medium | at once | Waves bend round headlands, stand up and break on beaches and rocks near you, with foam, spray and the wash up the sand. Drawn without shaders and in Photon + TD Weather. Low: up to 48 blocks away, Medium 72, High 104. Costs nothing away from a shore. How strongly they push swimmers is on the page Survival. | `surf` |
 | Waves Sized to the Player | On, Off | On | at once | On: waves are drawn at 1 m per block, so they look right next to you, plants and boats. Off: true size for the terrain scale (at scale 8 a block is 3.75 m, so waves look about four times smaller). | `waves_player_scale` |
 | Wakes in Rivers | On, Off | On | at once | In Photon + TD Weather: where a river's current runs against a rock, a pier or a wall that comes through the water, waves stand round it, foam trails off it and eddies drift down the slack water behind it. Off: the river runs smoothly past everything. The current is weaker behind such things either way. | `river_wakes` |
+| World Curvature | Off, Real, Stronger | Off | at once | Far ground sinks below the horizon, as on the round Earth. Only the picture: the world stays flat. Real: 8 m at 10 km, 71 m at 30 km, so it shows with Distant Horizons or Voxy. Stronger, not real: a horizon within your view distance, only with Photon + TD Weather. Without shaders the game's own chunks stay flat. | `world_curve` |
 | Rain Slants with Wind | On, Off | On | at once | Rain and snow fall at an angle with the wind, gusts included; snow slants far more than rain. Spots in the lee of walls and under roofs and eaves stay dry, and splashes follow. Works in vanilla and in a patched Photon (which then drops its own fixed tilt). Another shader pack that tilts rain itself adds its tilt on top. | `wind_slant` |
 | Leaves Drift with Wind | On, Off | On | at once | Falling leaves are carried by the wind and flutter and lift in gusts; inside the canopy they feel less wind. In calm air they fall as in vanilla. | `leaf_drift` |
 | Leaves in Gusts | 0% to 300% | 100% | at once | How many extra leaves strong wind tears off, more in autumn for oak, birch and dark oak in temperate climates. 0%: vanilla rate only. Never more than vanilla in calm air; follows the Particles video setting. | `leaf_release` |
@@ -172,10 +174,10 @@ The shapes of rivers, coasts, hills, deserts and cold ground.
 | Valleys Cut by Rivers | On, Off | Off | after opening the world again | Rivers cut their valleys deeper and their sides slip back, before the rivers are drawn. Ridges and peaks stay. **Edge.** | `worldgen.landscape_evolution` |
 | Depth of the Cutting | 0x to 4x | 1x | after opening the world again | How deep these rivers cut. Only with Valleys Cut by Rivers. **Edge.** | `worldgen.landscape_evolution.strength` |
 | Softness of the Sides | 0x to 1x | 1x | after opening the world again | How much creeping soil rounds the sides of these valleys. Only with Valleys Cut by Rivers. **Edge.** | `worldgen.landscape_evolution.hillslopes` |
-| Fine Shapes of Hills | On, Off | On | after opening the world again | Spurs and hollows on slopes, and cliffs over ledges where hard rock lies on soft (world scale 3 and up). Off: drawn gullies and noise. **Edge.** | `worldgen.hill_relief` |
-| Scree under Cliffs | On, Off | On | after opening the world again | Broken rock lies where it falls from the cliffs: fine near the wall, blocks at the foot. Off: scree on every slope of about 35 to 43 degrees. **Edge.** | `worldgen.talus` |
+| Fine Shapes of Hills | On, Off | On | in new worlds | Spurs and hollows on slopes, and cliffs over ledges where hard rock lies on soft (world scale 3 and up). Off: drawn gullies and noise. | `worldgen.hill_relief` |
+| Scree under Cliffs | On, Off | On | in new worlds | Broken rock lies where it falls from the cliffs: fine near the wall, blocks at the foot. Off: scree on every slope of about 35 to 43 degrees. | `worldgen.talus` |
 | Stones, Sticks and Shells | On, Off | On | at once, in new land | Small things on the ground: pebbles, rocks, boulders, sticks, pinecones, shells, driftwood and bones. | `worldgen.ground_decorations` |
-| Dunes Grown by the Wind | On, Off | Off | after opening the world again | Desert dunes that a model of blown sand has grown, in the shapes the wind gives them. Off: drawn dunes. **Edge.** | `worldgen.werner_dunes` |
+| Dunes Grown by the Wind | On, Off | Off | after opening the world again | Crescent dunes and ridges that a model of blown sand has grown. Long dunes and star dunes stay drawn. Off: all dunes are drawn. **Edge.** | `worldgen.werner_dunes` |
 | Hoodoos | On, Off | Off | at once, in new land | Thin spires of rock in dry, worn country. **Edge.** | `worldgen.hoodoos` |
 | Coasts Shaped by Waves | On, Off | Off | after opening the world again | Waves shape sandy coasts into smooth bays, spits and points. **Edge.** | `worldgen.coastline_evolution` |
 | Barrier Islands | On, Off | Off | after opening the world again | Long sand islands with lagoons and marshes behind them, on gentle sandy coasts with waves. **Edge.** | `worldgen.barrier_islands` |
@@ -269,6 +271,8 @@ What belongs to the open world alone and is saved with it.
 | Continents | Archipelago, Default, Continental, Supercontinent, Earth | Default | when the world is created | How large the continents are. |
 | Planet | Yes, No | No | when the world is created | A whole round planet: walk far enough east and you come back from the west. No: land without end. |
 | Rivers and Lakes | On, Off | On | when the world is created | Whether the world has rivers and lakes. |
+| Fine Shapes of Hills | On, Off | On | when the world is created | Whether the hills of this world have spurs, hollows and rock ledges (Land & Rivers). |
+| Scree under Cliffs | On, Off | On | when the world is created | Whether broken rock lies where it falls from the cliffs of this world (Land & Rivers). |
 | Biome Borders | Natural, Classic | Natural | when the world is created | How the biomes meet. Natural: they reach into each other. Classic: sharp borders. |
 | Plants | Living trees, By climate, Classic | Living trees | when the world is created | How plants and trees are chosen. Living trees: they also grow, and fall when cut. |
 | Biomes Switched Off |  | None | when the world is created | Special biomes left out of this world. |
