@@ -123,8 +123,14 @@ public final class SettlementVeto {
     /** Whether anything that people built lies within {@code pad} blocks of (x, z): ways, houses, yards, gardens, quays and landing places. */
     public static boolean built(int x, int z, int pad) {
         if (!SettlementIndex.enabled()) return false;
-        RoadTile r = RoadTile.peek(x, z);
-        if (r != null && r.near(x, z, pad) || LightStand.keepsOff(x, z, true)) return true;
+        // a road close by may lie in the next tile
+        int T = Terrain.size();
+        for (int tz = Math.floorDiv(z - pad, T); tz <= Math.floorDiv(z + pad, T); tz++)
+            for (int tx = Math.floorDiv(x - pad, T); tx <= Math.floorDiv(x + pad, T); tx++) {
+                RoadTile r = RoadTile.peek(tx * T, tz * T);
+                if (r != null && r.near(x, z, pad)) return true;
+            }
+        if (LightStand.keepsOff(x, z, true)) return true;
         if (nothing(x, z, 14)) return false;
         for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, 14)) {
             SettlementPlan p = SettlementPlanner.peek(pl.s().id());

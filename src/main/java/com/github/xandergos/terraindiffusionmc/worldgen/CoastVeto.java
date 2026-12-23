@@ -58,13 +58,14 @@ public final class CoastVeto {
     }
 
     /** How much room a plant or pillar keeps from what people built. */
-    private static final int LOW = 0, REED = 1, TREE = 2;
+    private static final int LOW = 0, STONE = 1, REED = 2, TREE = 3;
 
     /**
      * Whether what people laid out keeps a feature away from {@code at}. Trees, bamboo (as high as a house), dead trunks, cacti and
      * needles of rock are not left between houses and in fields; reeds and papyrus may grow at the water of a village, but two
-     * blocks off everything that is built; all others, and termite mounds, only not on it. Boulders may lie in a pasture, but not
-     * where one of their blocks would lie in a street, yard or field, and no hollow opens there. The game asks this wherever a
+     * blocks off everything that is built; all other plants only not on it. Low pedestals, tussocks and termite mounds stand on no
+     * field either. Boulders may lie in a pasture, but not where one of their blocks would lie in a street, yard or field, and no
+     * hollow opens there. The game asks this wherever a
      * feature is placed ({@code ConfiguredFeatureCoastMixin}); the plans that reach a chunk are made before its first one.
      */
     public static boolean settled(ConfiguredFeature<?, ?> feature, BlockPos at) {
@@ -75,7 +76,7 @@ public final class CoastVeto {
         int kind = kind(feature);
         if (kind == 0) return false;
         int room = kind == 2 ? TREE : room(feature, 0);
-        return SettlementVeto.vetoed(x, z, room == TREE) || room == REED && SettlementVeto.built(x, z, 2);
+        return SettlementVeto.vetoed(x, z, room == TREE) || room == REED && SettlementVeto.built(x, z, 2) || room == STONE && SettlementVeto.used(x, z, 0);
     }
 
     private static int room(ConfiguredFeature<?, ?> cf, int depth) {
@@ -90,7 +91,7 @@ public final class CoastVeto {
                 plant |= s.is(Blocks.CACTUS) || s.is(BlockTags.LOGS);
                 reed &= s.is(Blocks.SUGAR_CANE);
             }
-            r = reed ? REED : high > (plant ? 2 : 4) ? TREE : LOW;
+            r = reed ? REED : high > (plant ? 2 : 4) ? TREE : plant ? LOW : STONE;
         }
         if (depth < 4) for (var it = cf.getSubFeatures().iterator(); it.hasNext() && r < TREE; ) r = Math.max(r, room(it.next().value(), depth + 1));
         return r;
