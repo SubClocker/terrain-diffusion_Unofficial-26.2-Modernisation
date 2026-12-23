@@ -6,6 +6,11 @@
 */
 
 void td_photon_shadow(inout float shadow, inout float shadow_cumulus_only, vec3 cloud_pos) {
+    if (td_awaits_weather()) {
+        // (just taken to another place, its weather a moment away: under the plain sky no shadows of the pack's clouds)
+        shadow = shadow_cumulus_only = 1.0;
+        return;
+    }
     if (!td_active()) {
         return;
     }

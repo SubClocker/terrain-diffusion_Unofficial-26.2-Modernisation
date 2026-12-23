@@ -372,20 +372,28 @@ public final class CloudCoverLayer {
         out[1] = wsum > 0f ? tops / wsum : 1000f;
     }
 
-    /** Middle cloud: dappled altocumulus where thin, a smooth grey altostratus sheet where thick or raining. */
+    /**
+     * Middle cloud: rafts of altocumulus where thin, in the same places as in the sky and none under about 5 % cover
+     * ({@link MiddleRafts}, the shader's own sums), a smooth grey altostratus sheet where thick or raining.
+     */
     private static float midCloud(float[] f, double x, double z, float pm) {
         float cover = f[MID];
-        double wx = x + (fbm(x, z, 6000f, 2, 41, pm) - 0.5f) * 6000f, wz = z + (fbm(x, z, 6000f, 2, 42, pm) - 0.5f) * 6000f;
-        float p = fbm(wx, wz, 14000f, 4, 43, pm);
-        float thr = quantile(MIDQ, 1f - cover);
-        float w = 0.05f + 0.1f * clamp01(pm / 8000f);
-        float d = smooth(thr - w, thr + w, p);
-        if (d <= 0f) return 0f;
-        float smoothness = clamp01(smooth(0.55f, 0.9f, cover) + f[RAIN]);
-        // altocumulus: rows of small cloudlets about a kilometre apart
-        float dapple = cellBlobs(wx, wz, 1100f, 51, pm);
-        float lumps = mix(0.25f + 1.2f * dapple, 0.85f + 0.3f * fbm(wx, wz, 3000f, 3, 52, pm), smoothness);
-        return d * (0.6f + 2.2f * cover) * lumps;
+        float smoothness = clamp01(smooth(0.6f, 0.92f, cover) + f[RAIN]);
+        float[] raft = new float[4];
+        MiddleRafts.raft(x, z, cover, raft);
+        float tau = 0f;
+        if (smoothness < 1f && raft[0] > 0f) {
+            // its elements, some 500 m apart, tufts 210: the share of the sky that the raft fills with them
+            float e = mix(cellBlobs(x, z, 1.35f * MiddleRafts.ELEMENT_M, 51, pm), cellBlobs(x, z, 1.35f * MiddleRafts.TUFT_M, 53, pm), raft[1]);
+            tau = raft[0] * smooth(0.05f, 0.6f, raft[2]) * (0.9f + 1.1f * cover) * (0.35f + 1.85f * e);
+        }
+        if (smoothness > 0f) {
+            // the sheet, with the sky's openings; steady rain falls from a closed one
+            float closed = Math.max(raft[3], smooth(0.22f, 0.45f, f[RAIN]));
+            float sheet = closed <= 0f ? 0f : closed * (0.6f + 2.2f * cover) * (0.85f + 0.3f * fbm(x, z, 3000f, 3, 52, pm));
+            tau = mix(tau, sheet, smoothness);
+        }
+        return tau;
     }
 
     /** High cloud: cirrus in fibrous streaks along the upper wind, a thin veil of cirrostratus where it is thick. */
@@ -677,7 +685,7 @@ public final class CloudCoverLayer {
      * Quantiles of each pattern, sampled once at full detail: the threshold above which a share {@code 1 - q} of the
      * pattern lies, so that a cover c leaves about c of the sky clouded.
      */
-    private static final float[] CU = table(0), SC = table(1), ST = table(2), MIDQ = table(3), HI = table(4);
+    private static final float[] CU = table(0), SC = table(1), ST = table(2), HI = table(3);
 
     private static float[] table(int kind) {
         int n = 6000;
@@ -688,7 +696,6 @@ public final class CloudCoverLayer {
                 case 0 -> cumulus(x, z, 20f);
                 case 1 -> scRafts(x, z, closedCells(x, z, 20f), 20f);
                 case 2 -> fbm(x * 0.6, z * 0.6, 9000f, 4, 31, 20f);
-                case 3 -> fbm(x, z, 14000f, 4, 43, 20f);
                 default -> cirrus(x, z, ridged(x * 0.1, z, 2500f, 3, 63, 20f), 20f);
             };
         }

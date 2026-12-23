@@ -498,8 +498,12 @@ public final class DisturbanceFeature {
 
         // -------------------------------------------------------------------------------- block helpers
 
-        /** Top ground block of a column (soil, rock, sand), skipping plants, logs and leaves; MIN_VALUE under water. */
+        /**
+         * Top ground block of a column (soil, rock, sand), skipping plants, logs and leaves; MIN_VALUE under water, and where people
+         * live: they clear up what burnt or came down between their houses, in their fields and on their roads.
+         */
         int groundY(int x, int z) {
+            if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, true)) return Integer.MIN_VALUE;
             int hint = s.tileTop(x, z);
             if (hint == Integer.MIN_VALUE) hint = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z) - 1;
             int lo = Math.max(level.getMinY(), hint - 12);

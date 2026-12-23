@@ -336,8 +336,8 @@ public final class BranchMesh {
                 // the part in the ground
                 c.x = b.x;
                 c.z = b.z;
-                c.y = b.y - BURY;
                 c.r = b.r * 1.15f;
+                c.y = below(b, c.r);
                 c.normal(0, 1, 0);
                 tube(c, b, n);
             } else {
@@ -566,8 +566,8 @@ public final class BranchMesh {
             if (v.solid(x, y - 1, z)) {
                 c.x = b.x;
                 c.z = b.z;
-                c.y = b.y - BURY;
                 c.r = b.r * 1.12f;
+                c.y = below(b, c.r);
                 c.normal(0, 1, 0);
                 tube(c, b, n);
             }
@@ -590,6 +590,14 @@ public final class BranchMesh {
     /** The ground's surface under a point of the cell being drawn. */
     private float ground(float px, float pz) {
         return v.ground(0, 0, 0, px, pz);
+    }
+
+    /** The lower end of a foot of radius r: in the ground, on a slope also at its lower side. */
+    private float below(Ring foot, float r) {
+        float x = foot.x, z = foot.z;
+        float dx = Math.max(0f, foot.y - Math.min(ground(x - r, z), ground(x + r, z)));
+        float dz = Math.max(0f, foot.y - Math.min(ground(x, z - r), ground(x, z + r)));
+        return foot.y - Math.max(BURY, (float) Math.sqrt(dx * dx + dz * dz) + 0.1f);
     }
 
     private static float lerpTo(float from, float to) {

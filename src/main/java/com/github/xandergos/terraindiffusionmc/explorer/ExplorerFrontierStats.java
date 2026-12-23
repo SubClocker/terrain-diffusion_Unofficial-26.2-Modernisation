@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.explorer;
 
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
@@ -301,6 +302,7 @@ final class ExplorerFrontierStats {
         Shape s = parse(req);
         boolean fine = req.has("mode") && "fine".equals(req.get("mode").getAsString());
         String key = ExplorerTiles.worldKey() + ":" + s.hash;
+        int opened = WorldCaches.number();
         synchronized (CACHE) {
             Map<String, Object> hit = CACHE.get(key + ":fine");
             if (hit == null && !fine) hit = CACHE.get(key + ":coarse");
@@ -413,7 +415,7 @@ final class ExplorerFrontierStats {
             out.put("tier", "none");
         }
         synchronized (CACHE) {
-            CACHE.put(key + (didFine ? ":fine" : ":coarse"), out);
+            if (opened == WorldCaches.number()) CACHE.put(key + (didFine ? ":fine" : ":coarse"), out);
         }
         return out;
     }
@@ -716,6 +718,7 @@ final class ExplorerFrontierStats {
     static Map<String, Object> river(JsonObject req) throws Exception {
         Shape s = parse(req);
         String key = ExplorerTiles.worldKey() + ":" + s.hash + ":river";
+        int opened = WorldCaches.number();
         synchronized (CACHE) {
             Map<String, Object> hit = CACHE.get(key);
             if (hit != null) return hit;
@@ -865,7 +868,7 @@ final class ExplorerFrontierStats {
         });
         out.putAll(res);
         synchronized (CACHE) {
-            CACHE.put(key, out);
+            if (opened == WorldCaches.number()) CACHE.put(key, out);
         }
         return out;
     }

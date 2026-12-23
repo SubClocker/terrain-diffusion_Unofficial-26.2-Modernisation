@@ -1,11 +1,11 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
-import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.Talus;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDecor;
+import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks.Rock;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.GroundDecorBlock;
@@ -157,7 +157,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
         float upper = Math.max(Math.max(land * 2.2f, 58f * cfg.river), Math.max(shore, cfg.water * 2.2f * land)) / 256f;
         // rockfall: stones and boulders where the talus model lands them (see Talus), in place of most of the
         // biome's own boulders
-        boolean talus = ours && TerrainDiffusionConfig.talus();
+        boolean talus = ours && WorldSlopes.talus();
         if (talus) upper = Math.max(upper, (land * 2.2f + TALUS_MAX) / 256f);
         if (upper <= 0f) return false;
 
@@ -172,12 +172,12 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                 if (r >= upper) continue;
 
                 // the spot: the first open block at or a little above the ground as generated; under a
-                // crown, down through its leaves (and the air or water beneath them) to the ground
+                // crown, down through its leaves and boughs (and the air or water beneath them) to the ground
                 int y0 = level.getHeight(live ? Heightmap.Types.OCEAN_FLOOR : Heightmap.Types.OCEAN_FLOOR_WG, x, z);
                 int floor = Math.max(level.getMinY() + 1, y0 - 48);
                 while (y0 > floor) {
                     BlockState below = level.getBlockState(pos.set(x, y0 - 1, z));
-                    if (!below.is(BlockTags.LEAVES) && !below.isAir() && !(below.is(Blocks.WATER) && below.getFluidState().isSource())) {
+                    if (!below.is(BlockTags.LEAVES) && !below.isAir() && !(below.getBlock() instanceof com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock) && !(below.is(Blocks.WATER) && below.getFluidState().isSource())) {
                         break;
                     }
                     y0--;
@@ -297,7 +297,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                     continue;
                 }
                 if (kind == Kind.BOULDER && !wet && !level.getBlockState(pos.set(x, y + 1, z)).isAir()) continue;
-                if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, false)) continue;
+                if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, false) || com.github.xandergos.terraindiffusionmc.village.SettlementVeto.laid(x, y - 1, z)) continue;
                 level.setBlock(pos.set(x, y, z), block.defaultBlockState().setValue(GroundDecorBlock.WATERLOGGED, wet), 2);
                 placed++;
             }

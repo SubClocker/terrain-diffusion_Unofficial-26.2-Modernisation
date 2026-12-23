@@ -100,7 +100,7 @@ final class FloraZones {
                     // woody plants grow only where listed; for the plants of the ground see GroundCover
                     for (Species s : cat.all) {
                         boolean ground = s.layer == Layer.F || s.layer == Layer.G;
-                        al[s.index] = any || ground ? 1f : 0f;
+                        al[s.index] = (any || ground) && !s.planted ? 1f : 0f;
                     }
                     for (int i = 2; i < parts.length; i++) {
                         String sec = parts[i].trim();

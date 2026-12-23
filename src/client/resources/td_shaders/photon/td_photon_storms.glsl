@@ -18,6 +18,10 @@ CloudsResult draw_clouds(
 ) {
     bool all = td_replaces_clouds();
     CloudsResult packs = clouds_not_hit;
+    // (just taken to another place, its weather a moment away: a plain sky, not the pack's clouds for that moment)
+    if (!all && td_awaits_weather()) {
+        return packs;
+    }
     if (!all) {
         packs = td_photon_draw_clouds(
             air_viewer_pos,

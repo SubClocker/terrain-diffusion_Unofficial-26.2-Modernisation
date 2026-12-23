@@ -18,13 +18,7 @@ package com.github.xandergos.terraindiffusionmc.weather.sun;
  * Without a shader pack the vanilla sky always draws the real sun.
  */
 public enum ShaderSunMode {
-    AUTO("Auto"), REAL("Real sun"), PACK("Pack's sun");
-
-    public final String label;
-
-    ShaderSunMode(String label) {
-        this.label = label;
-    }
+    AUTO, REAL, PACK;
 
     /**
      * Whether the pack's own sun convention is used.

@@ -58,8 +58,8 @@ final class GlacialSculpt {
      * made again), and blocks known to be untouched (which take no room).
      */
     private static final int CACHE_BLOCKS = 96, CACHE_NONE = 4096;
-    private static final Map<Key, SoftReference<Blk>> CACHE = lru(CACHE_BLOCKS);
-    private static final Map<Key, Blk> UNTOUCHED = lru(CACHE_NONE);
+    private static final Map<Key, SoftReference<Blk>> CACHE = WorldCaches.kept(lru(CACHE_BLOCKS));
+    private static final Map<Key, Blk> UNTOUCHED = WorldCaches.kept(lru(CACHE_NONE));
 
     private static <V> Map<Key, V> lru(int max) {
         return new LinkedHashMap<>(64, 0.75f, true) {
@@ -88,13 +88,6 @@ final class GlacialSculpt {
                 }
             }
         return flat;
-    }
-
-    static void clear() {
-        synchronized (CACHE) {
-            CACHE.clear();
-            UNTOUCHED.clear();
-        }
     }
 
     /**
@@ -164,7 +157,7 @@ final class GlacialSculpt {
     static Blk compute(WorldPipeline p, int bi, int bj, boolean deposits) {
         final int n = N, nn = n * n;
         int wi0 = bi * B - MG, wj0 = bj * B - MG;
-        float[] clim = p.getClimateBase(wi0, wj0, wi0 + n, wj0 + n);
+        float[] clim = p.getReliefClimateBase(wi0, wj0, wi0 + n, wj0 + n);
         // coarse ground bound: valley glaciers need ground above the ELA; the coarse model's
         // highest cell around a place (+2.5 km for the peaks the diffusion adds) bounds it
         float[] cmean = deposits ? new float[n * n] : null;
@@ -200,7 +193,7 @@ final class GlacialSculpt {
      */
     static float[] iceCover(WorldPipeline p, int wi0, int wj0, int n) {
         final int nn = n * n;
-        float[] clim = p.getClimateBase(wi0, wj0, wi0 + n, wj0 + n);
+        float[] clim = p.getReliefClimateBase(wi0, wj0, wi0 + n, wj0 + n);
         float[] cmax = coarseMaxField(p, wi0, wj0, n, null);
         if (!mayHoldIce(clim, cmax, nn)) return null;
         float[] z = p.computeElevRaw(wi0, wj0, wi0 + n, wj0 + n);

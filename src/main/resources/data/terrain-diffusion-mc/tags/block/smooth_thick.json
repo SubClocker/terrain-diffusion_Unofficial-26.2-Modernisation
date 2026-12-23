@@ -1,0 +1,17 @@
+{
+  "replace": false,
+  "values": [
+    "#terrain-diffusion-mc:smooth_mixed",
+    "minecraft:sandstone",
+    "minecraft:smooth_sandstone",
+    "minecraft:red_sandstone",
+    "minecraft:smooth_red_sandstone",
+    "#minecraft:badlands_terracotta",
+    "minecraft:black_terracotta",
+    "minecraft:snow_block",
+    "minecraft:packed_ice",
+    "minecraft:blue_ice",
+    "minecraft:packed_mud",
+    "minecraft:obsidian"
+  ]
+}

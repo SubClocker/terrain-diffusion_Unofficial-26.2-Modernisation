@@ -308,7 +308,8 @@ public final class LandscapeEvolution {
             for (int k = 0; k < n; k++) {
                 boolean floor = area[k] >= p.areaThreshold && Math.abs(delta[k]) > 1;
                 double beta = floor ? 0 : p.detailRestore;
-                delta[k] = (1 - beta) * delta[k] + beta * g[k];
+                // The blur never lifts ground above what the model laid down there: fill would climb the walls.
+                delta[k] = Math.min((1 - beta) * delta[k] + beta * g[k], Math.max(0, delta[k]));
             }
         }
         Result res = new Result();

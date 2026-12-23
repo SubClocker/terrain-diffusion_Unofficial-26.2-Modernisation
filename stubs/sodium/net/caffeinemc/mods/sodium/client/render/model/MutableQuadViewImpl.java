@@ -5,4 +5,8 @@ public abstract class MutableQuadViewImpl {
     public int getTag() {
         throw new AssertionError();
     }
+
+    public MutableQuadViewImpl setLight(int vertex, int light) {
+        throw new AssertionError();
+    }
 }
