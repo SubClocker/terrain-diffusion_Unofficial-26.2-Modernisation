@@ -158,8 +158,10 @@ abstract class PlanGrowth extends PlanReach {
         idle = 0;
         Present now = null;
         boolean lit = false;   // the light of a port, once all stands that it was founded with
+        boolean quay = harbour != null && Apart.quayChapel(this);   // its chapel on the quay, as long as there is room in the rows
         while (true) {
             int k = count();
+            if (quay && k >= 8) quay = k < 24 && !quayChapel(k);
             if (now == null && !lit && (k >= n || h > 3 * n || idle >= 24)) {
                 lit = true;
                 HarbourLight.place(this);
@@ -735,6 +737,12 @@ abstract class PlanGrowth extends PlanReach {
         return water != Terrain.DRY && height < water + dry;
     }
 
+    /** Whether the ground there lies above the floods of the river and the high water of the harbour. */
+    boolean high(int x, int z) {
+        int g = t.ground(x, z);
+        return (river == null || !low(t.i(x, z), g)) && (harbour == null || g > harbour.waterY);
+    }
+
     /**
      * How high the floods come: two blocks at a river, one at a stream. Where that would leave less than half of the ground
      * round the middle, the whole country lies as low as its banks; the water spreads there and people live with it, on
@@ -1211,7 +1219,10 @@ abstract class PlanGrowth extends PlanReach {
 
     /** The small chapel of a harbour town, its front to the water. */
     boolean quayChapel(int k) {
-        return inRow(k, BuildingType.CHAPEL, new int[]{3}, true);
+        whole = true;   // only this one: the other chapels turn their long side to the quay
+        boolean done = inRow(k, BuildingType.CHAPEL, 3, true);
+        whole = false;
+        return done;
     }
 
     /** Starts the row of random numbers of one thing that is placed once. */

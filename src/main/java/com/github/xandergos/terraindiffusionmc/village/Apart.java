@@ -11,8 +11,8 @@ import net.minecraft.core.Direction;
 /**
  * What belongs to a place and stands a little apart from its houses: the burial ground at its edge, a chapel on the hill
  * above it, what is left of an older church out in the fields, and the small chapel on the quay of a harbour town. They
- * find their ground once, at the moment when all the place was founded with stands, like the light of a port. The only
- * call is in {@link PlanGrowth#grow}; without it a place has none of them.
+ * find their ground once, at the moment when all the place was founded with stands, like the light of a port; only the
+ * chapel on the quay comes early. The only calls are in {@link PlanGrowth#grow}; without them a place has none of them.
  *
  * <p>How often each comes, from how many houses on and how far out are choices of the mod.
  */
@@ -46,25 +46,47 @@ final class Apart {
         return true;
     }
 
+    /** Whether a harbour town has a small chapel on its quay; built early on, before the rows there close. */
+    static boolean quayChapel(PlanGrowth r) {
+        return r.founded() >= 16 && u(r, 1) < 0.4;
+    }
+
     static void place(PlanGrowth r, int k) {
         Apart a = new Apart(r);
         int n = r.founded();
         r.begin(31);
         if (n >= 14 && !a.graves(n, k)) r.p.notes.add("no place for BURIAL_GROUND");
-        r.begin(32);
-        if (n >= 16 && r.harbour != null && a.u(1) < 0.4) r.quayChapel(k);
         boolean hill = n >= 8 && a.u(2) < 1 / 3.0 && a.hill(n);
         boolean dry = r.tr == Tradition.DESERT || r.tr == Tradition.SAVANNA;
         if (!hill && n >= 20 && a.u(3) < (dry ? 1 / 18.0 : 1 / 6.0)) a.old();
     }
 
     private double u(int salt) {
+        return u(r, salt);
+    }
+
+    private static double u(PlanGrowth r, int salt) {
         return SettlementIndex.unit(SettlementIndex.mix(r.s.seed() ^ 0x4A71L, salt, 5));
     }
 
-    /** Beside a lane at the edge, on dry ground and never by a well; the smaller yard where the larger finds no room. */
+    /**
+     * Beside a lane at the edge, on dry ground and never by a well; the smaller yard where the larger finds no room. Where
+     * every lane is built up, as in a port between the shore and the hill, a little way out with a path of its own.
+     */
     private boolean graves(int n, int k) {
-        for (int v = n < 24 ? 0 : n < 50 ? 1 : 2; v >= 0; v--) if (r.seat(BuildingType.BURIAL_GROUND, v, k)) return true;
+        int most = n < 24 ? 0 : n < 50 ? 1 : 2;
+        for (int v = most; v >= 0; v--) if (r.seat(BuildingType.BURIAL_GROUND, v, k)) return true;
+        for (int v = most; v >= 0; v--) {
+            List<Spot> all = out(BuildingType.BURIAL_GROUND, v, 0.8 * edge, edge + HILL, 2);
+            all.removeIf(s -> !r.high((int) s.at.midX(), (int) s.at.midZ()) || well(s.at));
+            if (first(all)) return true;
+        }
+        return false;
+    }
+
+    /** Whether a well stands too near a plot. */
+    private boolean well(Plot q) {
+        for (Plot w : r.plots) if (!w.gone && w.type == BuildingType.WELL && !clean(List.of(q), (int) w.midX(), (int) w.midZ())) return true;
         return false;
     }
 
@@ -117,21 +139,25 @@ final class Apart {
 
     /** On level ground out in the fields, with a footpath of its own. */
     private void old() {
-        int v = r.founded() >= 40 && u(5) < 0.6 ? 1 : 0;
+        first(out(BuildingType.OLD_CHURCH, r.founded() >= 40 && u(5) < 0.6 ? 1 : 0, edge + NEAR, edge + FAR, 1));
+    }
+
+    /** Free ground no more than {@code most} blocks uneven, {@code from} to {@code to} blocks on foot from the middle, seen from afar rather than hidden. */
+    private List<Spot> out(BuildingType b, int v, double from, double to, int most) {
         List<Spot> all = new ArrayList<>();
         for (int z = t.z0 + 30; z < t.z0 + t.h - 30; z += 5)
             for (int x = t.x0 + 30; x < t.x0 + t.w - 30; x += 5) {
                 double go = r.way(x + 0.5, z + 0.5);
-                if (!l.free(x, z) || go < edge + NEAR || go > edge + FAR) continue;
-                double[] to = r.nearest(x, z);
-                Direction f = Things.dir(Math.atan2((to == null ? r.p.centreZ : to[1]) - z, (to == null ? r.p.centreX : to[0]) - x));
-                Plot q = Plot.of(BuildingType.OLD_CHURCH, v, f, t.ground(x, z));
+                if (!l.free(x, z) || go < from || go > to) continue;
+                double[] road = r.nearest(x, z);
+                Direction f = Things.dir(Math.atan2((road == null ? r.p.centreZ : road[1]) - z, (road == null ? r.p.centreX : road[0]) - x));
+                Plot q = Plot.of(b, v, f, t.ground(x, z));
                 q.minX = x - q.wx(q.w / 2, q.d / 2);
                 q.minZ = z - q.wz(q.w / 2, q.d / 2);
-                if (!r.level(q, 1)) continue;
+                if (!r.level(q, most)) continue;
                 all.add(new Spot(q, 0.6 * Trades.commanding(t, x, z) + 0.5 * SettlementIndex.unit(SettlementIndex.mix(r.s.seed() ^ 77, x, z))));
             }
-        first(all);
+        return all;
     }
 
     /** Builds on the best spot to which a path can be laid. */
