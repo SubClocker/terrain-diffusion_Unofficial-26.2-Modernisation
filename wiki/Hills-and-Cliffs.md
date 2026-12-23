@@ -179,6 +179,29 @@ On hard rock that lay under ice (but not under its moraines), gently sloping gro
 50 to 200 m long and up to about 15 m high: smooth on the side the ice came from, plucked steep on the other (*roches
 moutonnées*). The ice direction is that of [[Glacial Landforms]].
 
+## Hollows and mounds of flat ground
+
+Flat ground is smoother than it feels. Hollows without an outlet, 1 m deep and more, were counted on lidar ground averaged to
+3.75 m (windows of 14.7 km²) and, by the same program, on the ground the mod lays on the same places' 30 m ground:
+
+| Ground | Real, per km², 25-90 m across / wider | Mod before | Mod now |
+|---|---|---|---|
+| Moraine: Becker, Minnesota | 0.9 / 0.7 | 185 / 22 | 4.9 / 7.2 |
+| Moraine: Coteau, North and South Dakota; Leaf Hills, Minnesota | 0.2-1.1 / 0.5-2.2 | 196 / 25 (North Dakota) | not run |
+| Karst: Mitchell, Indiana | 9.8 / 9.6 | 59 / 17 | 14 / 11 |
+| Karst: Park City, Kentucky | 9.3 / 7.1 | not run | not run |
+| Granite knobs (tors): Vedauwoo, Wyoming | 9.4 / 3.1 | 16 / 3.1 | 13 / 3.2 |
+
+The numbers "now" are for a typical region. Regions differ: the noise that sets the density is some 9 km long, and from one
+region to the next sinkholes stand on 2.5 to 68 % of the places where one could (every 95 m), kettle holes on 0.2 to 14 %
+(that is four fifths of the ground; the rest has fewer or more).
+In karst the middle hollow is 83 m wide and 2.0 m deep, on the real ground 89 m and 1.9 m. The ground's roughness fits as
+well: on moraine, relief narrower than 30 m varies by 0.2 m (standard deviation; real 0.15 to 0.23 m, before 1.4 m).
+
+Moraine still has more hollows than the lidar shows. That is meant: a survey from the air sees neither the hollows that have
+filled with water nor those that filled with peat and soil. Worlds made before keep their older ground
+(`feature_versions`, key `hollows`).
+
 ## No more fins
 
 Faces used to show thin fins of rock and one-block pillars. They came from the block-by-block weathering of steep faces:

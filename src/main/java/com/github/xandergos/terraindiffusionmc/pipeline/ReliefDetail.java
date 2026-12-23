@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.WorldHollows;
+
 /**
  * Small-scale relief below the diffusion model's 30 m pixel, for worlds with
  * {@link com.github.xandergos.terraindiffusionmc.world.WorldRelief#DETAILED} relief.
@@ -24,6 +26,13 @@ final class ReliefDetail {
 
     private static final FastNoiseLite SWELL = noise(51_771, FastNoiseLite.NoiseType.OpenSimplex2, 2);
     private static final FastNoiseLite HUMMOCK = noise(52_913, FastNoiseLite.NoiseType.OpenSimplex2, 2);
+    /**
+     * Counted on lidar ground of 3.75 m (Becker and Leaf Hills MN, Coteau ND and SD, Mitchell IN, Park City KY): moraine has
+     * 1 to 3 hollows of a metre and more to the km2, karst some 20; ground finer than 60 m varies by 0.2 to 0.3 m.
+     * SWELLS: the broad swells (m) of such ground; DEAD: where in the noise of regions the fields of dead ice begin
+     * (it is higher on 5.6 % of the ground, and higher than their middle on 3 %).
+     */
+    private static final float SWELLS = 1.2f, DEAD = 0.65f;
     /** Regional character (~2 km): how rough the gentle ground is, how closely gullies are spaced. */
     private static final FastNoiseLite REGION = noise(53_337, FastNoiseLite.NoiseType.OpenSimplex2, 2);
     /** Warps the swells so they are irregular, not round. */
@@ -79,6 +88,7 @@ final class ReliefDetail {
     static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
                     int z0, int x0, float bm, float[] noGully, float[] glacial, boolean gullies) {
         int bH = H + 2, bW = W + 2, pW = W + 4;
+        final boolean counted = WorldHollows.counted();
         if (noGully != null) System.arraycopy(out, 0, noGully, 0, bH * bW);
         for (int r = 0; r < bH; r++) {
             for (int c = 0; c < bW; c++) {
@@ -133,8 +143,31 @@ final class ReliefDetail {
                     float wx = (float) (mx / 420.0), wz = (float) (mz / 420.0);
                     float sx = (float) (mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
                     float sz = (float) (mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
-                    float micro = (gullies ? 3.2f : 2.4f - 1.9f * smoothstep(0.05f, 0.18f, slope)) * SWELL.GetNoise(sx, sz);
-                    if (glacial != null) {
+                    float swell = gullies ? 3.2f : 2.4f - 1.9f * smoothstep(0.05f, 0.18f, slope), micro = 0f;
+                    if (counted) {
+                        float hum = 0f, ket = 0f, wet = prov == BiomeClassifier.Province.LIMESTONE ? smoothstep(350f, 750f, p) : 0f;
+                        if (glacial != null) {
+                            int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
+                            hum = glacial[H * W + ir * W + ic];
+                            ket = glacial[2 * H * W + ir * W + ic];
+                        }
+                        if (hum > 0f || ket > 0f || wet > 0f) {
+                            // some regions have many more hollows than others
+                            float many = REGION.GetNoise((float) (mx / 9000.0) + 17.3f, (float) (mz / 9000.0) - 55.2f);
+                            swell += Math.max(smoothstep(0f, 0.3f, hum), wet) * (Math.min(swell, SWELLS) - swell);
+                            if (hum > 0f) {
+                                // hummocky moraine: low mounds with shallow hollows; where much dead ice lay, high and deep ones
+                                float dead = smoothstep(DEAD, DEAD + 0.15f, many) * smoothstep(0.1f, 0.3f, ket);
+                                float h = HUMMOCK.GetNoise((float) (mx / 95.0), (float) (mz / 95.0));
+                                micro += hum * (0.6f + 1.6f * dead) * (h > 0f ? h : (0.4f + 0.6f * dead) * h);
+                            }
+                            // kettle holes, where blocks of buried ice melted out
+                            if (ket > 0f) micro -= ket * pits(mx, mz, 110.0, Math.min(0.5, 0.015 * Math.exp(4 * many)), 12.0, 45.0, 7.0, 0x6E77, 1.6);
+                            if (wet > 0f) micro -= wet * pits(mx, mz, 95.0, Math.min(0.75, 0.13 * Math.exp(3 * many)), 12.0, 60.0, 7.0, 0x51AB, 2.0);
+                        }
+                    }
+                    micro += swell * SWELL.GetNoise(sx, sz);
+                    if (glacial != null && !counted) {
                         int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
                         float hum = glacial[H * W + ir * W + ic], ket = glacial[2 * H * W + ir * W + ic];
                         if (hum > 0f) {
@@ -145,7 +178,7 @@ final class ReliefDetail {
                         // kettle holes, where blocks of buried ice melted out: round bowls 25-90 m across
                         if (ket > 0f) micro -= ket * pits(mx, mz, 110.0, 0.45, 12.0, 45.0, 7.0, 0x6E77, 1.6);
                     }
-                    if (prov == BiomeClassifier.Province.LIMESTONE) {
+                    if (prov == BiomeClassifier.Province.LIMESTONE && !counted) {
                         float wet = smoothstep(350f, 750f, p);
                         if (wet > 0f) micro -= wet * pits(mx, mz, 95.0, 0.6, 14.0, 32.0, 7.0, 0x51AB, 2.0);
                     } else if (prov == BiomeClassifier.Province.GRANITE) {
@@ -262,11 +295,13 @@ final class ReliefDetail {
     private static float pits(double mx, double mz, double spacing, double prob, double rMin, double rMax,
                               double depth, int salt, double power) {
         int ci = (int) Math.floor(mx / spacing), cj = (int) Math.floor(mz / spacing);
+        // (before, only the 14 top bits were read as a share: every cell had a hollow or a tor)
+        final int share = WorldHollows.counted() ? 44 : 50;
         double sum = 0;
         for (int a = -1; a <= 1; a++) {
             for (int bb = -1; bb <= 1; bb++) {
                 long h = hash(ci + a, cj + bb, salt);
-                if (unit(h >>> 44) >= prob) continue;
+                if (unit(h >>> share) >= prob) continue;
                 double sz = unit(h >>> 30);
                 double rad = rMin + (rMax - rMin) * sz;
                 double px = (ci + a + 0.15 + 0.7 * unit(h)) * spacing;
