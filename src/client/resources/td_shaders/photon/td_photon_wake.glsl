@@ -13,7 +13,8 @@
                        2 texels a block: that thing's width (blocks), the speed of the water that comes to it (blocks/s), how
                        high the surface stands over still water at the texel's north-west corner (blocks), how far
                        the square has faded in 0..1
-      rows 1280..1535  from the left: the falls of the river (td_photon_fall.glsl), 1 texel a block
+      rows 1280..1535  from the left: the falls of the river (td_photon_fall.glsl), 1 texel a block; from texel 512 on what the
+                       sea does in each column (td_photon_lee.glsl), 1 texel a block
 */
 #if !defined TD_PHOTON_WAKE_INCLUDED
 #define TD_PHOTON_WAKE_INCLUDED

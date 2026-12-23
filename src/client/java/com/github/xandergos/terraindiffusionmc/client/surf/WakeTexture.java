@@ -38,8 +38,8 @@ public final class WakeTexture {
     private WakeTexture() {
     }
 
-    /** The river's own part and its falls'; {@code fresh}: the texture is made anew, empty. */
-    public static void river(int texture, float[] texels, float[] lips, int n, boolean fresh) {
+    /** The river's own part, the sea's and the falls'; {@code fresh}: the texture is made anew, empty. */
+    public static void river(int texture, float[] texels, float[] sea, float[] lips, int n, boolean fresh) {
         int[] was = begin(texture);
         try {
             if (fresh) {
@@ -61,6 +61,12 @@ public final class WakeTexture {
             for (int i = 0; i < size; i++) b.put(Float.floatToFloat16(texels[i]));
             b.flip();
             GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 1024, n, n, GL11.GL_RGBA, GL30.GL_HALF_FLOAT, b);
+            if (sea != null) {
+                b = room(size);
+                for (int i = 0; i < size; i++) b.put(Float.floatToFloat16(sea[i]));
+                b.flip();
+                GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 512, 1280, n, n, GL11.GL_RGBA, GL30.GL_HALF_FLOAT, b);
+            }
             boolean falls = false;
             if (lips != null) for (int i = 3; i < size && !falls; i += 4) falls = lips[i] != 0;
             if (falls || fallen) {

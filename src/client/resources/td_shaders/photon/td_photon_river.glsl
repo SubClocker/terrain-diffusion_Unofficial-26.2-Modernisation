@@ -23,10 +23,11 @@ struct TdRiver {
     vec2 flow;      // blocks/s
     float white;    // 0..1
     float on;       // 0..1
+    float mouth;    // 1; less where it runs out into the sea
 };
 
 TdRiver td_river(vec2 scene_xz) {
-    TdRiver r = TdRiver(vec2(0.0), 0.0, 0.0);
+    TdRiver r = TdRiver(vec2(0.0), 0.0, 0.0, 1.0);
     if (uRiverBox.z <= 0.0) return r;
     vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
     vec2 e = min(uv, 1.0 - uv);
@@ -36,16 +37,20 @@ TdRiver td_river(vec2 scene_xz) {
     if (t.w < 0.01) return r;
     r.flow = t.xy / t.w;   // (texels without running water hold zeros)
     r.white = max(t.z, 0.0) / t.w;
-    r.on = inside * smoothstep(0.05, 0.4, t.w);
+    // (in its mouth the sea's look takes over)
+    r.mouth = clamp(td_sea_texel(uv).z / t.w, 0.0, 1.0);
+    r.on = inside * smoothstep(0.05, 0.4, t.w) * r.mouth;
     return r;
 }
 
-// How much the surf's mesh covers the sea here (0..1): the still water under it lies still.
+// How far the sea's own heave is kept down here (0..1): under the surf's mesh, which has the waves in its shape, and where a
+// river has the water.
 float td_surf_cover(vec2 scene_xz) {
     if (uRiverBox.z <= 0.0) return 0.0;
     vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
     if (clamp(uv, 0.0, 1.0) != uv) return 0.0;
-    return clamp(-td_river_texel(uv).z, 0.0, 1.0);
+    vec4 t = td_sea_texel(uv);
+    return 1.0 - (1.0 - clamp(t.y, 0.0, 1.0)) * (1.0 - clamp(t.z, 0.0, 1.0));
 }
 
 // Value noise of k cells a block drawn out along the current (samples in a row along it, pace blocks apart), 0..1 with its

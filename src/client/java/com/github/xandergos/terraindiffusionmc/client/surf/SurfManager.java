@@ -590,7 +590,8 @@ public final class SurfManager {
         int ox = cx - RiverSurface.N / 2, oz = cz - RiverSurface.N / 2;
         float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
         double reach = reach(f) + 26;   // (the sheet goes with the viewer, this is made anew every 24 blocks)
-        riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f, reach));
+        int seaTop = level.getSeaLevel() - 1;
+        riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f, reach, seaTop));
     }
 
     /** What stands in the river: its waves, foam and slack ({@link Wakes}), wherever a shader pack shows the river's surface. */
@@ -624,6 +625,12 @@ public final class SurfManager {
     public static float[] riverLips(float[] texels) {
         RiverSurface r = river;
         return r == null || r.texels != texels ? null : r.lips;
+    }
+
+    /** What the sea does in the same columns ({@link RiverSurface#sea}); from the same call's array. */
+    public static float[] riverSea(float[] texels) {
+        RiverSurface r = river;
+        return r == null || r.texels != texels ? null : r.sea;
     }
 
     public static int riverSize() {

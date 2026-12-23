@@ -335,12 +335,20 @@ vec3 get_water_normal(
     // (where the sheet carries no wave of its own it is the sea itself, drawn as the blocks beside it)
     if (td_surf_on() && (td_surf0.w > 0.001 || td_surf1.w != 0.0)) return td_surf_water_normal(world_pos, flat_normal, skylight);
 #endif
+    // (a river's water where it runs out into the sea: how much of it, its look, its foam, that one's light, bubbles, roughness)
+    float runs = 0.0;
+    vec3 run = vec3(0.0);
+    vec4 ran = vec4(0.0);
     if (td_waves_on() && td_wave_has_context) {
         float y = float(cameraPositionInt.y) + cameraPositionFract.y + td_wave_scene.y;
         if (abs(flat_normal.y) > 0.5) {
             TdRiver river = td_river(td_wave_scene.xz);
             if (river.on > 0.0) {
                 TdFall fall = td_fall_at(td_wave_scene.xz, y);
+                if (river.mouth < 0.99 && td_wave_applies(flat_normal, flowing_water)) {
+                    runs = river.on;
+                    river.on = 1.0;
+                }
                 vec3 n = td_river_water_normal(river, flat_normal, skylight);
                 if (fall.on && y > max(fall.foot + 0.6, fall.lip - 0.9) && flat_normal.y > 0.0) {
                     // the top of the curtain: the river's water on its way over the lip, not the white water below it
@@ -353,7 +361,9 @@ vec3 get_water_normal(
                     td_wave_foam_light = light;
                     td_wave_air = 0.35;
                 }
-                return n;
+                if (runs <= 0.0) return n;
+                run = td_wave_tbn * n;
+                ran = vec4(td_wave_foam, td_wave_foam_light, td_wave_air, td_wave_roughness);
             }
         } else {
             TdFall fall = td_fall_at(td_wave_scene.xz - 0.5 * flat_normal.xz, y);
@@ -382,6 +392,15 @@ vec3 get_water_normal(
     if (n.y > 0.1 && s.rest > 0.0) {
         vec2 g = td_wave_seen_slope(-n.xz / n.y, s.rest, normalize(td_wave_scene), td_wave_state.wind_dir);
         td_wave_seen = normalize(vec3(-g.x, 1.0, -g.y));
+    }
+    if (runs > 0.0) {
+        n = normalize(mix(n, run, runs));
+        td_wave_seen = normalize(mix(td_wave_seen, run, runs));
+        float white = mix(td_wave_foam, ran.x, runs);
+        td_wave_foam_light = mix(td_wave_foam_light, ran.y, runs * ran.x / max(white, 1e-3));
+        td_wave_foam = white;
+        td_wave_air = mix(td_wave_air, ran.z, runs);
+        td_wave_roughness = mix(td_wave_roughness, ran.w, runs);
     }
     return n * td_wave_tbn;
 }

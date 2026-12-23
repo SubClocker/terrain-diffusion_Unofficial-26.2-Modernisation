@@ -69,7 +69,8 @@ bright line has its dark field beside it, and the bed as a whole is as bright as
 
 **Waves on a current.** On a river or in a river's mouth the wind's ripples ride on the water. Running with it they are
 longer and lower; against it shorter and steeper, by the conservation of wave action (`c = c0 (1 + sqrt(1 + 4 U / c0)) / 2`,
-Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all.
+Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all. Where a river at
+the sea's height runs out into it, as the arms of a delta do, its look goes over into the sea's within its last twelve blocks.
 
 **Behind land.** The weather's cells are 64 blocks wide, wider than many an inlet. Around you (256 × 256 blocks) the mod
 therefore looks from every 4 blocks of water over 11 directions what land stands in the waves' way: a cove or an inlet gets
