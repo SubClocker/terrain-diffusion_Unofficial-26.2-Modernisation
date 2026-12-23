@@ -64,7 +64,7 @@ public final class FloraCatalogue {
         public final Set<String> flags = new HashSet<>();
         /** Flags as booleans, for the hot paths. */
         public boolean pioneer, fire, clone, riparian, open, under, clump, flower, coastal, snowOk, sandOk,
-                needWater, shrubEdge, oldOnly, regen, hummock, hollow;
+                needWater, shrubEdge, oldOnly, regen, hummock, hollow, mat;
         /** Grows only in worlds with living trees; only in worlds without them. */
         public boolean living, classic;
 
@@ -302,6 +302,7 @@ public final class FloraCatalogue {
         s.regen = s.flags.contains("regen");
         s.hummock = s.flags.contains("hummock");
         s.hollow = s.flags.contains("hollow");
+        s.mat = s.flags.contains("mat");
         s.living = s.flags.contains("living");
         s.classic = s.flags.contains("classic");
         return s;

@@ -208,19 +208,21 @@ public final class ShaderPackInstaller {
                         "    // Get maximum depth from area covered by this fragment\n"
                                 + "    " + tag
                                 + "    // (under the weather: the depth of the pixel drawn this frame)\n"
-                                + "    float depth_max = td_active()\n"
+                                + "    float depth_max = td_weather_sky()\n"
                                 + "        ? texelFetch(depthtex1, min(checkerboard_pos, ivec2(view_res) - 1), 0).x\n"
-                                + "        : depth_max_4x4(depthtex1, taau_render_scale);\n"),
+                                + "        : depth_max_4x4(depthtex1, taau_render_scale);\n"
+                                + "    // (how wide a pixel sees: the clouds are drawn no finer)\n"
+                                + "    td_px_rad = 2.0 * gbufferProjectionInverse[1][1] * view_pixel_size.y / float(taau_render_scale);\n"),
                 new Edit("shaders/program/d1_clouds.fsh",
                         "    float depth_lod\n        = depth_max_4x4(lod_depth_tex_shading, lod_depth_tex_scale);\n",
-                        "    float depth_lod = td_active() " + "/* " + "Terrain Diffusion */\n"
+                        "    float depth_lod = td_weather_sky() " + "/* " + "Terrain Diffusion */\n"
                                 + "        ? texelFetch(lod_depth_tex_shading, min(checkerboard_pos, ivec2(view_res) - 1), 0).x\n"
                                 + "        : depth_max_4x4(lod_depth_tex_shading, lod_depth_tex_scale);\n"),
                 new Edit("shaders/program/d1_clouds.fsh",
                         "    clouds.xyz += draw_aurora(ray_dir, dither) * clouds.w;\n",
                         "    " + tag
                                 + "    // (not on terrain: the weather lays this pixel over terrain whatever it holds)\n"
-                                + "    if (!td_active() || distance_to_terrain < 0.0)\n"
+                                + "    if (!td_weather_sky() || distance_to_terrain < 0.0)\n"
                                 + "    clouds.xyz += draw_aurora(ray_dir, dither) * clouds.w;\n"),
                 new Edit("shaders/program/d2_clouds_upscaling.fsh",
                         "#include \"/include/utility/space_conversion.glsl\"\n",
@@ -229,14 +231,19 @@ public final class ShaderPackInstaller {
                 new Edit("shaders/program/d2_clouds_upscaling.fsh",
                         "#if !defined WORLD_OVERWORLD\n    return;\n#endif\n",
                         "#if !defined WORLD_OVERWORLD\n    return;\n#endif\n\n    " + tag
-                                + "    if (td_active()) {\n"
+                                + "    if (td_weather_sky()) {\n"
                                 + "        vec4 td_history;\n"
                                 + "        vec3 td_data;\n"
                                 + "        td_upscale_clouds(uv, dst_texel, src_texel, is_hand, td_history, td_data);\n"
                                 + "        clouds_history = td_history;\n"
                                 + "        clouds_data = td_data;\n"
                                 + "        return;\n"
-                                + "    }\n"))));
+                                + "    }\n"),
+                // (Photon's own clouds after a jump: at the picture's edge its box also takes what lies outside, which is
+                // empty sky, and the old place's sky stayed there as a frame)
+                new Edit("shaders/program/d2_clouds_upscaling.fsh",
+                        "    disocclusion = disocclusion || world_age_changed;\n",
+                        "    disocclusion = disocclusion || world_age_changed || td_new_sky(); " + tag))));
         // The sun's disc is about 260 times as bright as the sky around it, and the weather's clouds
         // leave up to 1 % of it (they stop marching there): a crisp sun showed through any deck.
         // Behind them, the discs of the sun and moon fade as behind Photon's own clouds.
@@ -254,7 +261,8 @@ public final class ShaderPackInstaller {
         // bright sky, while the clouds faded out behind. Their amount came from Photon's own
         // coverage, which with the weather's humidity is high in any humid climate however clear
         // the sky. While the weather draws the clouds: the shafts stop at its cloud base, and come
-        // with its cover over the player (Photon's thresholds).
+        // with its cover over the player (Photon's thresholds). In the moment between a jump and the new place's
+        // weather there are none: Photon's own amount made the plain sky a white one there, a flash.
         patches.add(new Patch("light shafts below the weather's clouds", List.of(
                 new Edit("shaders/include/sky/crepuscular_rays.glsl",
                         "    const float volume_outer_radius\n        = clouds_cumulus_radius + clouds_cumulus_thickness * 0.5;\n",
@@ -269,6 +277,8 @@ public final class ShaderPackInstaller {
                                 + "    if (td_replaces_clouds()) {\n"
                                 + "        params.crepuscular_rays_amount = dampen(clamp01(2.0 * weather.humidity))\n"
                                 + "            * linear_step(0.45, 0.7, uWeatherHere.x);\n"
+                                + "    } else if (td_awaits_weather()) {\n"
+                                + "        params.crepuscular_rays_amount = 0.0;\n"
                                 + "    }\n"
                                 + "\n    return params;\n}\n"))));
         // Photon's puddles follow Iris' wetness, which follows the rain level and dries in a fixed
@@ -467,9 +477,9 @@ public final class ShaderPackInstaller {
                 Edit.absent(gv, "at_midBlock"),
                 new Edit(gv, "flat out mat3 tbn;\n",
                         "flat out mat3 tbn;\n\n#if defined PROGRAM_GBUFFERS_WATER " + tag
-                                + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\n#endif\n"),
+                                + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\nout vec3 td_surf_bed;\n#endif\n"),
                 new Edit(gv, "attribute vec2 mc_midTexCoord;\n",
-                        "attribute vec2 mc_midTexCoord;\n#if defined PROGRAM_GBUFFERS_WATER " + tag + "attribute vec3 at_midBlock;\n#endif\n"),
+                        "attribute vec2 mc_midTexCoord;\n#if defined PROGRAM_GBUFFERS_WATER " + tag + "attribute vec4 at_midBlock;\n#endif\n"),
                 new Edit(gv, "    tbn = get_tbn_matrix();\n",
                         "    tbn = get_tbn_matrix();\n#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "#include \"/include/td/td_photon_surf_vertex.glsl\"\n#endif\n"),

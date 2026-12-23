@@ -12,6 +12,7 @@ This page explains what the weather does and how the numbers you see are worked 
 - [Planet worlds: the whole-planet weather model](#planet-worlds-the-whole-planet-weather-model)
 - [The weather simulation (300 km around you)](#the-weather-simulation-300-km-around-you)
 - [Rain, snow and thunder](#rain-snow-and-thunder)
+- [Snow on the ground](#snow-on-the-ground)
 - [Clouds](#clouds)
 - [Seasons](#seasons)
 - [Temperature where you stand](#temperature-where-you-stand)
@@ -42,7 +43,7 @@ Regional weather runs when **all** of these are true:
 
 The server works the weather out and sends each player the weather where they stand **once a second** (every 20 ticks). If the client hears nothing for 100 ticks (5 seconds) it falls back to vanilla weather and the weather display hides itself.
 
-Nothing about the weather is saved. After a restart the weather starts again from the large-scale pattern, which is the same for the same world seed and game time.
+Apart from the snow on the ground, nothing about the weather is saved. After a restart the weather starts again from the large-scale pattern, which is the same for the same world seed and game time.
 
 ## The layers of the weather
 
@@ -103,7 +104,7 @@ The weather is made of moving, evolving noise fields of different sizes:
 The moving systems carry the climate's water: over time, **as much rain falls at a place as its climate map says, never more** (the long-run precipitation is what the air brings in plus what evaporates there, and the climate map is that, observed). Each day that water falls on rain areas of the moving field whose size and intensities follow observed rain statistics:
 
 - **How hard: the wet-hour intensity.** The mean rate of an hour with rain (at least 0.1 mm) is **I = 1.2 mm/h × e^(0.06 (T − 15 °C))**, with T the day's mean temperature (climate plus season, kept between −15 and 30 °C). The rain rates grow with the water a saturated column holds, by Clausius-Clapeyron's 6-7 %/K (Trenberth et al. 2003): about 0.5 mm/h on a 0 °C winter day, 1.2 mm/h at 15 °C, 2 mm/h at 24 °C.
-- **How often: the share of wet hours** is the day's mean rate (annual precipitation × the season's share / 8766 h; on a planet the GCM's bias-corrected rate now) divided by I, at most 60 %. At the same amount it rains more often and more lightly in winter, less often and harder in summer, as stations record (KNMI: in winter it rains more often and longer but lightly, in summer shorter and harder).
+- **How often: the share of wet hours** is the day's mean rate (annual precipitation × the season's share / 8766 h; on a planet the GCM's bias-corrected rate now) divided by I, at most 90 %; where the year's water needs more than that, it rains harder instead. At the same amount it rains more often and more lightly in winter, less often and harder in summer, as stations record (KNMI: in winter it rains more often and longer but lightly, in summer shorter and harder).
 - **Inside the rain areas** the rates follow a stretched exponential (Weibull, exponent 2/3, the form Wilson & Toumi 2005 derive for heavy rain), from nothing at the edges to the cores: a few heavy hours carry much of the water. The field's moisture ranks each place inside the rain area, so the pattern stays smooth and moves with the systems; the area is just large enough that the hours of at least 0.1 mm/h are the share above. Rain level and rate are tied as everywhere in the mod: rain = √(P / 8 mm/h), level 1 = 8 mm/h and more.
 
 **The rule against observations** (the share of hours with measurable rain, ≥ 0.02-0.1 mm/h):
@@ -418,11 +419,54 @@ On the client the rain you see rises from 0 at the 0.15 threshold to full streng
 
 **Rain or snow** is decided by vanilla's rule for the biome: snow when the biome's temperature is below 0.15. For the mod's biomes the biome temperature is the **real air temperature** with the season: `0.15 + 0.045 × (T − 1 °C)`, so snow falls at about **1 °C and below**. On the server `T` is worked out at each block (the climate carried to the block's height by the lapse rate, plus today's weather); on your client it is the temperature the weather display shows, for whether you see rain or snow. Permanent ice and sea ice (biomes whose own temperature is 0 or below, and the five sea-ice biomes with vanilla's frozen-sea patches) take the colder of the air and their own temperature shifted by today's weather, so they are never warmer than the land beside them. **Lakes and rivers freeze only on cold days**: the day's mean at or below −2 °C, or the air at or below −5 °C (and the air below the snow line, as vanilla asks); a frosty night in a mild winter brings snow but leaves the water open. Vanilla's cooling with altitude is switched off for the mod's biomes, because the model's climate already includes altitude.
 
-**Thaw.** Vanilla melts snow and ice only by block light, so snow from a cold winter would stay all year. Where the air at the ground is at least 3 °C, each column vanilla picks for snowfall (the same columns at the same rate) loses one snow layer; its ice turns back to water when, in addition, the day's mean is above 0 °C. Only plain snow layers, and plain ice lying on water or with water beside it (what freezing makes: ice placed on dry ground stays), in the mod's biomes that are neither permanent ice nor sea ice; snow blocks, packed ice and blue ice are left alone.
+**Thaw.** Snow on the ground follows the snowpack ([[#Snow on the ground]]). Ice, and snow layers where no snowpack runs or lies, thaw like this: where the air at the ground is at least 3 °C, each column vanilla picks for snowfall (the same columns at the same rate) loses one snow layer; its ice turns back to water when, in addition, the day's mean is above 0 °C. Only plain snow layers, and plain ice lying on water or with water beside it (what freezing makes: ice placed on dry ground stays), in the mod's biomes that are neither permanent ice nor sea ice; snow blocks, packed ice and blue ice are left alone.
 
 **Running water.** Rivers and streams faster than 0.6 m/s never freeze, and ice on them melts in any frost: see [[Rivers and Lakes]].
 
 **Rivers** run faster after rain upstream: the current is increased by up to 60 % by the rain of the last ten minutes at that place.
+
+## Snow on the ground
+
+Snow deepens through a storm, settles over the following days, and melts from the valleys up as the year warms, so the snowline climbs in spring. A mountain in March has its winter's snow whether anyone has been there or not.
+
+**The model.** SNOW-17, the snow model of the US National Weather Service (Anderson 1973, 2006), translated from the Fortran of [NOAA-OWP/snow17](https://github.com/NOAA-OWP/snow17). It needs only temperature and precipitation. It keeps the water in the snow, the cold that has to be warmed before the snow melts, the melt water the snow holds back, how much of the ground is still covered, and the depth. The translation was checked against the results published with the original for its own example (16,801 days, 99.9 % of the values identical); the original itself was not run.
+
+| | How |
+|---|---|
+| Where it runs | At points 3.8 km apart, every 100 m of height, for six kinds of ground: shaded slopes, level ground and sunny slopes, each in the open and under trees. Between them the snow is interpolated. |
+| When | Every model hour (50 seconds) near players. After sleeping, `/time add` or a long absence it runs through the hours missed. |
+| Weather | The mod's own: temperature at that height, precipitation, wind (rain on snow melts more in wind). It snows at 1 °C and below. |
+| Land nobody has seen | The weather of the past winter is run through first, from the end of last summer to today (a year more where snow outlives the summer), so new land and land you live in carry the same snow. |
+| Sun and shade | Slopes towards the sun melt faster and slopes away from it more slowly, by the sunshine they get. |
+| Trees | Branches catch part of the snow (it shows as a white layer on the leaves, falls off in a day or two of mild weather or wind, and partly evaporates). Under trees there is less snow, and it melts later. |
+| `/td-date` | Moving the date by hand gives the snow of the new date. |
+
+**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most on even ground. Snow evens the ground out: a block that stands out carries less than the flat around it, a hollow and the foot of a step carry more (up to a second block on top of a full one), and what one column loses its neighbours get. The wind of the winter storms scours the tops of boulders and humps, leaves a shallow moat before them and drifts the snow up behind them. Ledges in steep rock keep a thin cover, and snow slopes down towards buildings. Where the bare ground can be walked up, the snow on it can be too. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
+
+- Snow never replaces anything but air and small wild plants, low shrubs (heather, bilberry, dwarf birch), stones and litter. Those vanish under snow as deep as they are high and come back when it melts.
+- Crops and farmland get no snow. On and against anything built the snow is one layer deep and rises from there; the block before a door counts as built whatever the walls are made of, so the way out of a house is never steep. Against a tree trunk it is two layers.
+- It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow (from about 39°, over at least six blocks).
+- A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
+- Grass lives on under deep snow.
+
+The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying; snow that lies still melts. `weather.snowpack.max_layers` sets a lower limit than 8, which then holds in hollows too. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
+
+`/td-weather` gives the depth of the snow, the water in it and how fast it melts.
+
+**Against measured snow.** Mean winters at 123 weather stations with snow (GHCN-Daily, 1981-2020), and the snowpack in the mod's own weather at places with the stations' climates (with the land up the wind known, as on a planet; without it, as in endless worlds, the figures differ by 2 days and 4 cm at most):
+
+| Climate | Stations | Days with snow, measured / mod | Deepest snow | Last day with snow |
+|---|---|---|---|---|
+| Tundra | 17 | 245 / 237 | 56 / 60 cm | 21 / 21 Jun |
+| Subarctic | 28 | 179 / 177 | 81 / 77 cm | 6 / 6 May |
+| Continental | 26 | 125 / 128 | 75 / 78 cm | 19 / 14 Apr |
+| Maritime, mild winters | 12 | 71 / 72 | 69 / 79 cm | 29 / 24 Mar |
+| Winters near 0 °C | 9 | 30 / 39 | 23 / 46 cm | 9 / 10 Mar |
+| Mild lowland | 17 | 2 / 5 | 4 / 9 cm | |
+| Cold steppe | 1 | 14 / 2 | 11 / 5 cm | |
+| High mountains | 13 | 187 / 144 | 165 / 148 cm | 22 May / 26 Apr |
+
+The differences come mostly from the mod's weather, not from the snowpack. High mountains get the right rain and snowfall in winter but too little snow in spring and autumn: at 20 of them 43 % of April's precipitation falls as snow and in the mod 21 %. The excess at winters near 0 °C is that of two stations on the coast of Alaska with 1,470 and 3,870 mm of precipitation a year. Run with the stations' own daily weather, the same snowpack gives high mountains 158 days and 182 cm, and winters near 0 °C 31 days and 23 cm. Single stations differ from the model by 25 days and 30 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations, with their own daily weather.
 
 ## Wind-driven rain, snow and leaves
 
@@ -495,15 +539,15 @@ Within each layer the shader picks the cloud's species and features from the air
 
 | Type or feature | When it appears | Reference |
 |---|---|---|
-| Altocumulus (rafts some tens of kilometres across of soft elements about 350 m apart, thin at their rims, with narrow gaps: perlucidus; in rolls across the shear where the wind changes by 9-18 m/s through the layer: undulatus; under about 40 % cover smaller cottony tufts, 210 m apart and gathered in fields: floccus; under about 5 % cover none) | Middle cover in patches (not thick, no steady rain) | WMO International Cloud Atlas (2017); the elements' pattern from the model of an overturning moist layer, see *Shapes* |
+| Altocumulus (rafts some tens of kilometres across of soft elements about 500 m apart, two to three times as large in one place as in another, close or grown together in the middle of a raft and thinning away towards its edge, with narrow gaps: perlucidus; in rolls across the shear where the wind changes by 9-18 m/s through the layer: undulatus; under about 40 % cover smaller cottony tufts, 210 m apart and gathered in fields: floccus; under about 5 % cover none; seen from straight below or above, the clouds cover as much of the sky as the weather's middle cover says, the gaps between the elements counted as sky) | Middle cover in patches (not thick, no steady rain) | WMO International Cloud Atlas (2017); the elements' pattern from the model of an overturning moist layer, see *Shapes* |
 | Altocumulus castellanus (turrets of two sizes, up to about 1.2 km tall, in lines on a common base) | Mid-level conditional instability: d(theta)/dz below about 3.5-4 K/km with free-air humidity above about 0.55-0.8; or towering cumulus in the cell reaching the middle levels. Never under a full altostratus sheet. With the default weather d(theta)/dz is an estimate, not a column: the region's seasonal value, 1.5 K/km more stable under clear sinking air and up to 2.5 K/km less where warm moist air holds a middle layer or storms stand, so castellanus comes with warm-season systems and storms | WMO Atlas; Ludlam (1948) |
-| Virga and fall streaks under altocumulus (up to 1.5 km long, trailing behind with the shear) | The layer glaciated (its temperature below about -8 to -20 °C, Wegener-Bergeron-Findeisen) and the air under it dry (free-air humidity below about 0.75-0.9, no rain at the ground); about half the elements shed; the lag is the shear times the fall height squared over twice the fall speed | Heymsfield (1975); WMO Atlas |
-| Altostratus (translucidus: the sun shows as through ground glass) | Middle cover above about 0.6-0.9, or steady rain from a deep cloud under it; optical depth about 2-10, more over steady rain (then opaque: nimbostratus above) | WMO Atlas |
+| Virga and fall streaks under altocumulus (up to 1.5 km long, trailing behind with the shear) | The layer glaciated (its temperature below about -8 to -20 °C, Wegener-Bergeron-Findeisen) and the air under it dry (free-air humidity below about 0.75-0.9, no rain at the ground); groups of elements shed, some ten kilometres wide, each streak falling from the element it belongs to, thinning as its ice sublimates (half of it gone after some 360 m); the lag is the shear times the fall height squared over twice the fall speed | Heymsfield (1975); WMO Atlas |
+| Altostratus (translucidus: the sun shows as through ground glass; wide openings until the cover is about 95 %, none in steady rain) | Middle cover above about 0.6-0.9, or steady rain from a deep cloud under it; optical depth about 2-10, more over steady rain (then opaque: nimbostratus above) | WMO Atlas |
 | Kelvin-Helmholtz billows on a continuous middle layer or in cirrus | Bulk Richardson number between 850 and 500 hPa (middle) or 500 and 250 hPa (high) below about 1-2, and only where the layer is continuous | Miles (1961), Howard (1961); WMO Atlas (fluctus) |
 | Cirrus fibratus (patches combed into long fibres along the upper wind, gently splayed: each fibre is a trail of falling ice) | High cover with weak shear between the high and middle layers | WMO Atlas; Heymsfield (1975) |
 | Cirrus uncinus (tufts with hooked trails of falling ice some kilometres long) | Shear between the high and middle layer winds above about 6-18 m/s: the falling ice trails behind | Heymsfield (1975); WMO Atlas |
 | Cirrostratus with 22° and 46° halos | Thick high cover (a veil); the halos from hexagonal ice, with their red inner edge | Baum et al. (2005); Yang et al. (2013) |
-| Cirrus spissatus, cirrocumulus | Dense high cover in patches; small cells in patches | WMO Atlas |
+| Cirrus spissatus, cirrocumulus | Dense high cover in patches; small cells in patches (like altocumulus, cells narrower than two or three pixels of your window are drawn as the even veil they are to the eye) | WMO Atlas |
 | Pileus (a smooth cap over a rising tower) | Towering cumulus (tops 0.32-0.66 of the way to the tropopause) pushing into a layer within a few hundred metres' lift of saturation: middle cover above about 0.3-0.6, or free-air humidity above about 0.88-0.97; on about one tall tower in five (a cap lasts minutes before the tower punches through) | WMO Atlas |
 | Mammatus (rounded pouches about 1.5 km apart and 300-650 m deep, packed so that each meets the next in a cusp, under a smooth part of the anvil's underside) | The anvil's thick underside some way out from the storm's core, where ice-laden air sinks and cools as the ice sublimates | Schultz et al. (2006); WMO Atlas |
 | Noctilucent cloud (thin blue-white bands at about 83 km, in the twilight) | Latitudes about 50-70°, within about 30-55 days of their season's peak (mid-July in the north, early January in the south), the sun 6-16° below the horizon, lit above the Earth's shadow; some nights none | Gadsden & Schröder (1989) |
@@ -527,13 +571,63 @@ The weather follows the 365-day calendar (`Seasons`). **The world has one hemisp
 |---|---|
 | Temperature cycle | The day's mean temperature runs `A × −cos(2π (day − coldest day) / 365)` around the annual mean. The half-range starts from `1.43 × BIO4 / 100` (for a sine-shaped year). The terrain model's BIO4 depends almost only on the mean temperature (14 °C SD in the cold, 7.6 at 10-15 °C, about 5 above 26 °C), right in cold and temperate climates but too high in the wet tropics and too low in hot deserts, so it is corrected: warm and humid places (sea-level mean 20-25 °C and up, P/PET 0.7-1.4 and up) keep down to 15 % of it (rainforests about 1 K); hot dry places (P/PET under 0.25-0.5) get up to 1.4 times it, but no warmest month above a 38 °C mean; wet temperate places (P/PET 0.8-1.5, mean 4-8 °C and up) keep 65 %. The result: about 13 K in a continental interior, 9-10 K around the Mediterranean, 10 K in a hot desert, 8 K on a wet temperate coast, 1 K in a rainforest. **On a planet** nothing is corrected: the planet map's own BIO4 is put back after the terrain model, so the half-range is simply `1.43 × BIO4 / 100` (at most 30 K; see *The seasons of a planet* below). The coldest day is 27 days after the winter solstice inland, up to 37 days in maritime and tropical climates. |
 | Sea surface | The sea's half-range comes from its own mean temperature, `0.45 × (27 − T)` between 0.7 and 5.5 K (the model's seasonality is a land climate's), coldest on 3 March and warmest in early September; air off the sea damps coasts. |
-| Warm and cold spells | Away from the tropics they swing up to 1.4 times as far in midwinter and 0.6 times in midsummer; the upside of a hot summer's spells is damped (by up to half above a 28-36 °C day mean). |
-| Rain season | The share of the time it rains is multiplied by a seasonal factor whose yearly mean is 1. Its strength comes from BIO15, its timing from the climate: winter rain (peak mid-December) where the rain is strongly seasonal (BIO15 45-65 % and up) and it is warm-temperate, sub-humid and not too continental (Mediterranean, hot ones included); spring rain (mid-March) in warm deserts; summer rain (20 July) where it is warm, humid enough and the rain strongly seasonal (monsoon, savanna); summer showers (5 July) where the year is continental; late autumn (10 November) elsewhere (oceanic, rainforest). Mixed climates blend smoothly. A wet season may rain up to 85 % of the time and a dry season down to 0.2 %; a precomputed gain keeps the year's mean share of rainy time at the climate's (totals within about 10 %). |
+| Warm and cold spells | How far a day strays from its month (standard deviation) is `1.05 × (1 + A)^0.489 × e^(−0.0117 T)` K, with T the season's mean temperature and 13 % less in midsummer: about 1 K in the wet tropics, 3 K in a mild climate, 6-7 K in a Siberian winter. The upside of a hot summer's spells is damped (by up to half above a 28-36 °C day mean). |
+| Mild air brings the snow | Where it is cold it snows and rains when mild, moist air comes in; where it is warm, rain falls on the cooler days. So the spells go with the moist air below 15 °C, the more the colder it is (a correlation of up to 0.6). |
+| Rain season | The share of the time it rains is multiplied by a seasonal factor whose yearly mean is 1. Its strength comes from BIO15, its timing from the climate (`RainSeason`): winter rain where the rain is seasonal and it is warm-temperate and not too continental (Mediterranean); summer rain where it is warm (monsoon, savanna) and, the larger the yearly swing of the temperature, inland; around the turn of the year in mild oceanic climates. A place is a mixture of five kinds of year, each with its wettest day; the weights come from the sea-level temperature, the half-range, P/PET and BIO15 and are fitted to weather stations. **On a planet** the weather also knows how much land the winds from the west and from the east have come over (`LandWind`: along the parallel, land within about 1500 km counts most). That tells the west side of a continent, where storms bring the rain in winter, from the east side with its summer monsoon. In endless worlds what lies so far up the wind is not known before someone goes there, so they use a rule without it. Neither rule uses the latitude. A wet season may rain up to 85 % of the time and a dry season down to 0.2 %; a precomputed gain keeps the year's mean share of rainy time at the climate's. |
 | Dry and wet seasons | Humidity and thunderstorms follow the season's rain; a dry season gives the day-night swing of a drier climate. |
 | Sun | An effective latitude (from the sea-level temperature and `A`, 0 to 90°) makes the day-night swing up to 30 % larger in summer and smaller in winter (up to 70 % smaller from 50-70°, where winter days are short), and places the climate sun: day length, polar day and night, twilight (see [[#Sun, day length and twilight]]). |
 | Underground | Caves keep nearly the annual mean: 10 % of the season reaches them. |
 
-Examples from the model with the terrain model's own seasonality (mean daily maximum, January / July): Mediterranean lowland about 13 / 37 °C (16 / 32 on the coast with the sea air), with summer rain under 6 % of the year's; humid continental about −4 / 23 °C; subarctic about −25 / 19 °C; temperate with 600 mm about 4 / 28 °C; hot desert about 23 / 45 °C with its rain in spring; rainforest 27 / 30 °C all year. A monsoon climate gets 60-75 % of its rain from June to September.
+Examples from the model with the terrain model's own seasonality (mean daily maximum, January / July): Mediterranean lowland about 13 / 37 °C (16 / 32 on the coast with the sea air), with 7 to 10 % of the year's rain from June to August; humid continental about −4 / 23 °C; subarctic about −25 / 19 °C; temperate with 600 mm about 4 / 28 °C; hot desert about 23 / 45 °C with most of its rain in winter; rainforest 27 / 30 °C all year. A savanna gets about two thirds of its rain from June to September, a monsoon climate about 80 %.
+
+**Checked against weather stations.** The rules of the last three weather rows are fitted to stations of NOAA's GHCN-Daily all over the Earth. The stations' own temperature and rain (yearly means, BIO4 and BIO15) go in, the months come out.
+
+*When it rains*: 901 stations, in ten groups made of whole blocks of 10 degrees. Each group is told by a rule fitted to the other nine, so every number below is from places the rule had not seen. This is a cross-validation, not a sealed test: the form of the rule was chosen with the same ten groups.
+
+| | Before | Planets | Endless worlds |
+|---|---|---|---|
+| Rain in the wrong month, share of the year's | 20.8 % | 14.1 % | 15.4 % |
+| Share of the rain from November to March, mean error | 11.6 points | 6.9 | 8.9 |
+| Rain in the wrong month with whole parts of the world left out (8 of them) | 20.8 % | 15.2 % | 16.7 % |
+
+Share of the rain from November to March (May to September in the south), by climate and latitude:
+
+| Climate | Latitude | Stations | Measured | Before | Planets | Endless worlds |
+|---|---|---|---|---|---|---|
+| Humid tropics | 0-15° | 112 | 27 % | 31 | 24 | 23 |
+| Humid tropics | 15-30° | 66 | 23 % | 34 | 23 | 22 |
+| Desert | 15-30° | 48 | 38 % | 63 | 38 | 44 |
+| Steppe | 15-30° | 34 | 17 % | 33 | 18 | 17 |
+| Temperate | 15-30° | 64 | 20 % | 24 | 19 | 20 |
+| Desert | 30-45° | 47 | 43 % | 49 | 41 | 42 |
+| Steppe | 30-45° | 53 | 47 % | 45 | 46 | 47 |
+| Temperate | 30-45° | 109 | 44 % | 42 | 44 | 44 |
+| Winters below −3 °C | 30-45° | 45 | 28 % | 29 | 30 | 32 |
+| Temperate | 45-60° | 27 | 45 % | 45 | 46 | 47 |
+| Winters below −3 °C | 45-60° | 96 | 27 % | 22 | 27 | 25 |
+| Winters below −3 °C | 60-90° | 67 | 27 % | 22 | 26 | 26 |
+| Polar, high peaks | 60-90° | 73 | 33 % | 27 | 31 | 32 |
+
+**Two weak spots of endless worlds.** The two sides of a continent can have the same yearly numbers and rain at opposite times of the year, and without the land up the wind the rule takes the mean of both. The means of the table are right, but a single temperate place at 30-45° is off by 14 points (before: 12) and a single Mediterranean one by 15 (before: 13). On planets it is 5 and 8.
+
+**Biomes do not follow the rain season yet.** The Mediterranean biomes are chosen by temperature, yearly rain, BIO15 and, on a planet, latitude 28-47°, so they stand on both sides of a continent. On a planet 38 % of their ground gets more than half of its rain in winter (62 % of the rain on the average where the sea lies to the west, 36-39 % where land does).
+
+*How the days differ*: fitted to 564 of the stations and tested once on the other 337.
+
+| On the 337 stations | Before | Now | Measured |
+|---|---|---|---|
+| Year's rain, places below −10 °C with less than 300 mm | 1.25 times too much | 0.99 | 1 |
+| Year's rain, places of −10 to 0 °C with 700 mm and more (4 stations) | 0.77-0.84 | 0.94-1.02 | 1 |
+| How far a winter day strays from its month at −25 to −15 °C | 3.1 K | 6.1 K | 6.9 K |
+| The same at 1 to 5 °C | 2.3 K | 3.6 K | 3.9 K |
+| How much milder than its month a day with precipitation is, at −25 to −15 °C | −0.1 K | 3.9 K | 4.3 K |
+| The same in March to May at −3 to 12 °C | 0.1 K | −0.2 K | −0.9 K |
+| The same in June to August at 5 to 15 °C | −0.4 K | −0.7 K | −0.9 K |
+| The same in December to February at −3 to 12 °C | 0.1 K | 0.5 K | 0.0 K |
+
+Wet days are the milder ones in the cold and in winter, when clouds keep the ground warm, and the cooler ones in spring and summer, when clouds take the sun away, and high in the mountains (`Seasons.mildRain`). A known cost: in mild winters (−3 to 12 °C) wet days are now half a degree too mild against their month, where they were right to 0.1 °C before. The snowfall of the stations left out is still a little closer with it (39 mm off on the average, 40 before).
+
+In the tropics it rains on fewer days than measured, but harder.
 
 `weather.seasons.scale` in `config/terrain-diffusion-mc.properties` scales the temperature cycle (1 = the climate's own, 0 = none, up to 2). `/time set` moves the season with the calendar; the simulation takes the new season at once after a jump of more than two days.
 
@@ -860,7 +954,7 @@ It gives the date, the temperature and its departure from the annual mean (and h
 |---|---|
 | Sky darkening, rain and snow you see | Follow the weather where you stand |
 | Thunder darkening | Follows the thunder level where you stand |
-| Snow layers | Settle only where it snows at that place (air at about 1 °C or below); melt a layer at a time above about 3 °C |
+| Snow layers | As deep as the snow lies at that place and height (see [[#Snow on the ground]]) |
 | Water freezing | On days with a mean of −2 °C or below (or air at −5 °C); the ice melts again above about 3 °C once the day's mean is above 0 °C |
 | Lightning strikes | Only in chunks under a thunderstorm |
 | The game's "is it raining here" check | Asked of the weather at that block |
@@ -875,6 +969,7 @@ It gives the date, the temperature and its departure from the annual mean (and h
 These are **not** on this branch:
 
 - **Seasons are a first version.** The terrain model's seasonality hardly tells oceanic from continental climates of the same mean temperature, so a dry-ish temperate place gets central-European winters and the coldest interiors stop near −25 °C in January; monsoons peak in July rather than before the rains; monsoon and desert rain totals can run up to about 10 % above the climate's; leaf colours do not change.
+- **Melting snow does not raise the rivers yet**, and there are no avalanches.
 - **No felt temperature, wind chill or temperature effects on players.** The display shows the air temperature.
 - **No wind hazards.** The wind does not push, slow or blind players or mobs (only river water carries things).
 - **Rain does not put out fires locally.** Fire still asks vanilla's world-wide rain flag, which under regional weather is only set by `/weather rain` or `/weather thunder`.
@@ -894,7 +989,7 @@ Known quirk: wind on exposed summits and in canyons can read unrealistically hig
 | Rain falls above rain level | 0.15 |
 | Rain level and rate | rain = √(P / 8 mm/h): 0.15 = 0.18 mm/h, 0.35 = 1 mm/h, 0.5 = 2 mm/h, 1 = 8 mm/h |
 | Wet-hour intensity (default rain) | 1.2 mm/h × e^(0.06 (T − 15 °C)), T the day's mean between −15 and 30 °C |
-| Share of wet hours (default rain) | day's rate / wet-hour intensity, at most 60 % |
+| Share of wet hours (default rain) | day's rate / wet-hour intensity, at most 90 % |
 | Rain follows its source within | ~2000 model s (28 game s) |
 | Storms build / die over | 2 / 6 model hours; showers 36 model minutes, at 4 × the wet-hour intensity |
 | Thunderstorm above thunder level | 0.3 |
@@ -904,7 +999,8 @@ Known quirk: wind on exposed summits and in canyons can read unrealistically hig
 | Warm and cold spells | up to about 6 °C either way |
 | Rain cooling | -2.5 °C at full rain |
 | Minecraft temperature (mod biomes) | 0.15 + 0.045 × (T − 1 °C): snow and ice at 1 °C and below |
-| Freezing / thaw | water freezes on days with a mean ≤ −2 °C; snow layers melt above 3 °C, ice above 3 °C with a day's mean above 0 °C |
+| Freezing / thaw | water freezes on days with a mean ≤ −2 °C; ice melts above 3 °C with a day's mean above 0 °C |
+| Snow layer | 12.5 cm of snow; at most 8 on even ground |
 | Seasons | one hemisphere, coldest day ~18-28 Jan, warmest ~mid/late July; amplitude from BIO4 (endless worlds: bias-corrected; planets: as the planet map has it); sea coldest 3 Mar |
 | Steering wind changes every | 1800 game seconds (1.5 game days) |
 | Local wind scan | 16 directions, 2 to 192 blocks |
