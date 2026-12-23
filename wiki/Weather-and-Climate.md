@@ -635,21 +635,21 @@ In the tropics it rains on fewer days than measured, but harder.
 
 Until preview 35 the weather took the terrain model's error off on planets too, where it is no longer in the climate. Now `Seasons.ownSd` decides that in one place for the weather, the snow, the biomes and the plants, so all of them have the same warmest and coldest month (only the biomes and plants roughen it by up to 1 °C of noise, so that their borders do not run straight). Half-range of the day's mean over land, median and the middle 80 %, in K:
 
-| Latitude or climate | Earth (ERA5 1990-2019) | Planets, before | Planets, now |
-|---|---|---|---|
-| 0-10° | 1.1 (0.5-2.2) | 0.5 (0.2-2.0) | 1.3 (0.8-2.5) |
-| 10-20° | 3.2 (1.4-7.3) | 3.7 (0.9-7.9) | 3.9 (1.9-6.0) |
-| 20-30° | 8.1 (4.2-11.0) | 8.5 (2.6-12.7) | 7.6 (3.8-10.6) |
-| 30-40° | 11.2 (6.7-13.8) | 10.6 (3.7-16.6) | 10.8 (4.3-16.8) |
-| 40-50° | 14.7 (8.4-19.5) | 17.3 (4.6-22.0) | 17.3 (5.6-22.0) |
-| 50-60° | 17.4 (9.9-21.9) | 22.2 (7.7-26.4) | 22.2 (7.8-26.4) |
-| 60-70° | 18.9 (8.8-25.0) | 27.6 (21.2-30.0) | 27.6 (21.2-30.0) |
-| Wet tropics (T > 22 °C, P > 1500 mm) | 1.0 | 0.4 | 1.2 |
-| Wet tropical mountains (above 2000 m) | 1.5 | 0.3 | 1.7 |
-| Hot deserts (T > 22 °C, P < 250 mm) | 9.2 | 10.9 | 7.8 |
-| Wet temperate (T 8-14 °C, P > 900 mm) | 9.8 | 3.4 | 4.9 |
+| Latitude or climate | Earth (ERA5 1990-2019) | Planets to preview 35 | With `ownSd` | And the planet's own year |
+|---|---|---|---|---|
+| 0-10° | 1.1 (0.5-2.2) | 0.5 (0.2-2.0) | 1.3 (0.8-2.5) | 1.3 (0.8-2.5) |
+| 10-20° | 3.2 (1.4-7.3) | 3.7 (0.9-7.9) | 3.9 (1.9-6.0) | 3.9 (1.9-6.0) |
+| 20-30° | 8.1 (4.2-11.0) | 8.5 (2.6-12.7) | 7.6 (3.8-10.6) | 7.6 (3.8-10.6) |
+| 30-40° | 11.2 (6.7-13.8) | 10.6 (3.7-16.6) | 10.8 (4.3-16.8) | 11.0 (5.0-14.7) |
+| 40-50° | 14.7 (8.4-19.5) | 17.3 (4.6-22.0) | 17.3 (5.6-22.0) | 15.0 (9.1-17.5) |
+| 50-60° | 17.4 (9.9-21.9) | 22.2 (7.7-26.4) | 22.2 (7.8-26.4) | 18.1 (11.5-20.4) |
+| 60-70° | 18.9 (8.8-25.0) | 27.6 (21.2-30.0) | 27.6 (21.2-30.0) | 19.7 (14.0-22.3) |
+| Wet tropics (T > 22 °C, P > 1500 mm) | 1.0 | 0.4 | 1.2 | 1.2 |
+| Wet tropical mountains (above 2000 m) | 1.5 | 0.3 | 1.7 | 1.7 |
+| Hot deserts (T > 22 °C, P < 250 mm) | 9.2 | 10.9 | 7.8 | 7.8 |
+| Wet temperate (T 8-14 °C, P > 900 mm) | 9.8 | 3.4 | 4.9 | 6.9 |
 
-The planets' far north and south are more continental than Earth's, and their wet temperate coasts milder: that is the planet map's climate, not the weather's.
+The last column is the planet map's own year, described next. Wet temperate coasts stay milder than Earth's.
 
 ### The year of a planet, fitted on Earth
 
@@ -694,13 +694,44 @@ Warmest / coldest month at sea level (°C), Earth's coastlines, a cell of about 
 
 Typical error over the 16 places: warmest month 6.9 → 3.2 °C, coldest 11.2 → 6.0 °C. They were part of the fit. Fitted on one side of the Earth and tested on the other, the swing is off by 2.7-2.9 °C (before 5.3-6.2). The mean carries over less well: from America to Eurasia 6.7 → 4.8 °C, from Eurasia to America no gain (3.9 → 4.0).
 
-**What the terrain keeps.** The terrain model is told the old climate, and whatever carves the ground (glaciers, erosion, rivers, coasts, dunes, the ground's fine detail) reads it too, so the relief does not move (`PlanetMap.reliefCorrection`). Everything that lives on the ground reads the new one: biomes, plants, sea ice, weather, farming, villages, the explorer. Rain is unchanged, as the terrain model needs it.
+**Against weather stations** (monthly means of 342 stations of NOAA's GHCN-Daily at 30-74°, at sea level; the rule on Earth's coastlines, typical error in °C). The stations were not part of the fit. ERA5, which the rule was fitted to, is shown as the best a map of 30 km cells can do:
+
+| | Before: warmest / coldest month | Now | ERA5 |
+|---|---|---|---|
+| 94 stations on coasts at 50-74° | 6.2 / 12.4 | 1.8 / 5.7 | 1.4 / 2.0 |
+| 187 stations on coasts at 30-74° | 5.7 / 9.0 | 3.3 / 4.9 | 1.3 / 1.8 |
+| 155 stations inland | 5.1 / 8.5 | 3.8 / 5.0 | 1.6 / 2.9 |
+
+The coasts at 50-74° were 3 °C too warm in summer and 8 °C too cold in winter on average; both are now within 0.2 °C. The largest errors left are winters 11-16 °C too cold round the Norwegian Sea (Iceland, East Greenland, Jan Mayen, Vardø) and 10-13 °C too warm on Hudson Bay, in the Ussuri valley and on Hokkaido.
+
+**What the terrain keeps.** The terrain model is told the old climate, and whatever carves the ground (glaciers, erosion, rivers, coasts, dunes, the ground's fine detail) reads it too, so the relief does not move (`PlanetMap.reliefCorrection`). Such a step gets ground and climate from `WorldPipeline.getRelief`. `ReliefClimateCheck` runs with every build (`gradlew reliefClimateCheck`) and fails when a method around the ground asks for the new climate without being on its list; started with places, it also makes the ground there with two other climates and compares it bit by bit. Everything that lives on the ground reads the new one: biomes, plants, sea ice, weather, farming, villages, the explorer. Rain is unchanged, as the terrain model needs it.
+
+**What changes on the ground.** The game's rules for frost, snow, ice and farming on the climate of two planets (Earth-like, scale 8; ground, rain and rain season unchanged), and on Earth's climate as the yardstick:
+
+| | Planet 1669... | Planet 3997... | Earth |
+|---|---|---|---|
+| Land 50-58°: warmest / coldest month (°C) | 16 / −24 → 17 / −18 | 18 / −24 → 17 / −18 | 18 / −16 |
+| Land 58-66°: warmest / coldest month | 16 / −36 → 15 / −24 | 15 / −37 → 13 / −25 | 15 / −23 |
+| Coasts 50-74°: warmest / coldest month | 8 / −40 → 5 / −25 | 8 / −41 → 6 / −27 | 9 / −22 |
+| Days with frost, land 50-58° | 217 → 210 | 213 → 206 | 179 |
+| Days with frost, land 58-66° | 247 → 236 | 256 → 244 | 223 |
+| Days on which still water freezes, land 58-66° | 221 → 201 | 229 → 211 | 189 |
+| Snow line 50-60° (m) | 3130 → 3170 | 3150 → 3080 | 3130 |
+| Snow line 60-70° (m) | 2350 → 1930 | 2310 → 1830 | 2170 |
+| Land under lasting snow (%) | 11.9 → 12.7 | 10.1 → 10.8 | 10.2 |
+| Sea with ice in winter (% of all sea) | 13.0 → 11.1 | 13.0 → 11.1 | 10.2 |
+| Sea with ice in winter, 58-66° (%) | 81 → 68 | 87 → 68 | 57 |
+| Fit for farming, land 50-58° (0-100) | 28 → 41 | 27 → 45 | 54 |
+| Fit for farming, land 58-66° | 10 → 21 | 7 → 16 | 26 |
+
+Winters become much milder. Summers grow cooler on the coasts and change little inland. The snow line comes down by about 450 m at 60-70° and 130 m at 30-50°. Between 30° N and 30° S nothing changes. The coasts at 50-74° stay cooler in summer than Earth's because about a third of them belong to the polar continent (18 % on Earth). On Earth's own coastline the rule gives a warmest month of 15.6, 13.2 and 8.8 °C at 50-58, 58-66 and 66-74° on the side without a polar continent, where 16.8, 13.9 and 9.2 were measured (sea level). (Rain spread evenly over the year, 4 mm of melt per degree and day, no warm or cold spells.)
 
 **Known gaps.**
 
 - **Northern Norway and Iceland** stay 3-6 °C too cold in summer and 8-11 °C in winter. The Atlantic's overturning warms them, and no rule about the shape of the land knows that. An idea for later: a deep ocean that reaches from the tropics to a sea at the ice edge, on the east side of its basin.
 - **Eastern Siberia** is 4-5 °C short in its swing. Cold air pools in its basins under the winter high.
 - **Land on a polar continent's side at 40-60°** (Patagonia) stays about 3 °C off in its yearly mean, as before; only its swing is better.
+- **The shores of a polar continent** at 66-74° have summers that are too warm at sea level: 3.5 °C with Earth's coastline, where −4.2 was measured (before: 9.8).
 - **Sea at 62-70°** still swings by about 13 °C where Earth has 8.
 - A simple wind-driven ocean (Stommel's) was tried for the currents and matched Earth's sea temperatures worse than the rule it was to replace.
 

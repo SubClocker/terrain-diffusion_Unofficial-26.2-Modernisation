@@ -205,8 +205,12 @@ quantile regression (pooling adjacent violators) and smoothed over a few channel
 
 Channel width and depth follow hydraulic geometry laws of real rivers, scaled up so they show in blocks.
 
-- **Width (bankfull):** `W = 8 x Q^0.5` metres up to 100 m³/s, and `W = 8 x Q^0.5 x (Q/100)^0.3` above, so wide
-  lowland rivers keep spreading as tributaries join.
+- **Width (bankfull):** `W = 8 x Q^0.5` metres up to 100 m³/s, and `W = 8 x Q^0.5 x (Q/100)^0.15` above, so wide
+  lowland rivers keep spreading as tributaries join. The banks change it: 0.6 times as wide between firm clay and roots,
+  up to 2.2 times in loose sand, gravel or bare ground, and shallower to match. A figure to hold it against: over 5,269
+  reaches in the United States the width at each gauge's median flow is `7.09 x Q^0.42` (R² 0.61, all kinds of bed
+  together; Chang and others 2023, [arXiv:2312.11476](https://arxiv.org/abs/2312.11476), table 9). That is the ordinary flow, not the bankfull one this law gives, so it does not test the law; a
+  comparison with measured bankfull widths of rivers in sand and gravel is still to be made.
 - **Depth at the centre line:** `D = Q^0.45` metres.
 - **Valley:** the ground beside the channel is reshaped out to where the valley's sides meet it, at most 420 m (see
   [Flood plain and valley sides](#flood-plain-and-valley-sides)).
@@ -217,10 +221,10 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
 | 10 | 25 | 2.8 | 2 | 7 | 0.8 |
 | 40 | 51 | 5.3 | 3 | 14 | 1.4 |
 | 100 (deltas from 120) | 80 | 7.9 | 5 | 21 | 2.1 |
-| 200 | 139 | 10.9 | 9 | 37 | 2.9 |
-| 500 | 290 | 16.4 | 19 | 77 | 4.4 |
-| 1000 | 505 | 22.4 | 34 | 135 | 6.0 |
-| 5000 | 1829 | 46.2 | 122 | 488 | 12.3 |
+| 200 | 126 | 10.9 | 8 | 33 | 2.9 |
+| 500 | 228 | 16.4 | 15 | 61 | 4.4 |
+| 1000 | 357 | 22.4 | 24 | 95 | 6.0 |
+| 5000 | 1017 | 46.2 | 68 | 271 | 12.3 |
 
 Whatever the numbers round to, **every channel is at least two blocks wide and holds at least one block of water**, so
 no column of ground is left standing across a river where its level steps down a block.
