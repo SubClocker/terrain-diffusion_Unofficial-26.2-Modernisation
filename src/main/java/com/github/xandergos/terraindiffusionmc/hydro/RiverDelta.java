@@ -439,7 +439,11 @@ public final class RiverDelta {
         boolean[] used = new boolean[n * n];   // by the creeks of this cell
         for (RiverRouter.Reach r : b.reaches) {
             if (home && r == river) {
-                if (head >= 2) list.add(part(r, head + 1, false));
+                if (head >= 2) {
+                    RiverRouter.Reach t = part(r, head + 1, false);
+                    t.toArms = true;
+                    list.add(t);
+                }
                 continue;
             }
             // (what led the river on from its old mouth into the sea)

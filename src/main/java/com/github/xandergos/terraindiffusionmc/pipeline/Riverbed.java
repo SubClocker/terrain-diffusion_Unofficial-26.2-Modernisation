@@ -116,7 +116,7 @@ public final class Riverbed {
         /** Free riffle-pool wavelength, in half widths (10 to 14: five to seven widths). */
         final float freeWave;
         final boolean still;
-        /** Whether it is an arm of a delta, whose water runs at sea level too. */
+        /** Whether it is an arm of a delta or the river that feeds them, whose water runs at sea level too. */
         final boolean arm;
 
         Profile(int n, float freeWave, boolean still, boolean arm) {
@@ -137,7 +137,7 @@ public final class Riverbed {
         int n = r.n;
         float freeWave = 2f * (5f + 2f * ((salt * 0.618034f) % 1f));
         boolean still = r.kind == RiverRouter.OXBOW;
-        Profile pr = new Profile(n, freeWave, still, r.kind == com.github.xandergos.terraindiffusionmc.hydro.RiverDelta.ARM);
+        Profile pr = new Profile(n, freeWave, still, r.toArms || r.kind == com.github.xandergos.terraindiffusionmc.hydro.RiverDelta.ARM);
         float[] al = r.along;
         // phase lag (pyRiverBed planform.phase_lag): C_lag(s) = sum w(xi) C(s - xi), w falling
         // linearly from the node to zero LAG_WIDTHS channel widths upstream; the continuous
