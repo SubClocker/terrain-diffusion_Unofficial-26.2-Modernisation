@@ -185,6 +185,11 @@ final class Route {
         return null;
     }
 
+    /** Whether a sample lies on a low deck over water. */
+    boolean wades(int i) {
+        return deck != null && deck[i] != Terrain.DRY;
+    }
+
     /** Which samples lie on a deck over more than {@code most} blocks of water: too far for that, the road ends at the shore. */
     boolean[] lakes(double most) {
         boolean[] out = new boolean[n];

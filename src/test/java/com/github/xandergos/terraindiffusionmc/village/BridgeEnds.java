@@ -19,7 +19,7 @@ import net.minecraft.core.BlockPos;
 final class BridgeEnds {
     /** No bridge may be longer than this. */
     static final int MOST = 130;
-    int bridges, open, edges, cut, wet, decks, deep, amiss, longest;
+    int bridges, open, edges, cut, wet, shores, decks, deep, amiss, longest;
     String where = "", lost = "";
     private final Set<Long> seen = new HashSet<>(), drawn = new HashSet<>(), asked = new HashSet<>();
     private final Map<Long, List<SettlementIndex.Placed>> near = new HashMap<>();
@@ -108,7 +108,7 @@ final class BridgeEnds {
             if (deck.contains(c)) continue;
             byte k = kind(q[0], q[1]);
             if (k != Layout.BRIDGE) {
-                if (way(k)) ends.add(c);
+                if (way(k) || shore(q[0], q[1])) ends.add(c);
                 continue;
             }
             deck.add(c);
@@ -144,9 +144,11 @@ final class BridgeEnds {
                     met.add(c);
                     left.remove(c);
                 }
-                for (int i = 1; i < 9; i += 2) {
+                for (int i = 0; i < 9; i++) {
                     int x = q[0] + i % 3 - 1, z = q[2] + i / 3 - 1, y = GrowthCheck.feet(g, x, q[1], z);
-                    if (y != Integer.MIN_VALUE && (deck.contains(BlockPos.asLong(x, 0, z)) || ends.contains(BlockPos.asLong(x, 0, z)))) walk.add(new int[]{x, y, z});
+                    long to = BlockPos.asLong(x, 0, z);
+                    if (i % 2 == 0 && deck.contains(to) == deck.contains(c)) continue;   // over a corner only from land onto the deck
+                    if (y != Integer.MIN_VALUE && (deck.contains(to) || ends.contains(to))) walk.add(new int[]{x, y, z});
                 }
             }
             if (over(met, deck, 0.6 * length)) return;   // from one way over the water to another
@@ -156,13 +158,23 @@ final class BridgeEnds {
         if (where.length() < 900) where += String.format(Locale.ROOT, " %d %d, %d columns, %d columns of ways beside it;", px, pz, deck.size(), ends.size());
     }
 
-    /** Whether two of the columns lie on either side of water under the deck, most of its length apart. */
+    /** Whether a column lies on the bank where a road ends at a wide water. */
+    private boolean shore(int x, int z) {
+        int T = Terrain.size();
+        if (Terrain.tile(Math.floorDiv(x, T) * T, Math.floorDiv(z, T) * T).wet(x, z)) return false;
+        for (RoadTile.Way w : RoadTile.tile(Math.floorDiv(x, T) * T, Math.floorDiv(z, T) * T).ways)
+            for (int e = 0; e < 2; e++) if ((e == 0 ? w.shore0 : w.shore1) && Math.hypot(x + 0.5 - w.r.x[e == 0 ? 0 : w.r.n - 1], z + 0.5 - w.r.z[e == 0 ? 0 : w.r.n - 1]) < 6) return true;
+        return false;
+    }
+
+    /** Whether two of the columns lie most of the deck's length apart, on a short one also on either side of water: a deck in a bend may have none on the line between. */
     private boolean over(List<Long> met, Set<Long> deck, double far) {
         int by = Math.max(1, met.size() / 300);
         for (int i = 0; i < met.size(); i += by)
             for (int j = 0; j < i; j += by) {
                 int x = BlockPos.getX(met.get(i)), z = BlockPos.getZ(met.get(i)), dx = BlockPos.getX(met.get(j)) - x, dz = BlockPos.getZ(met.get(j)) - z, n = Math.max(Math.abs(dx), Math.abs(dz));
                 if (Math.hypot(dx, dz) < far) continue;
+                if (Math.hypot(dx, dz) >= 12) return true;   // more than the breadth of any deck
                 for (int k = 1; k < n; k++) {
                     int px = x + Math.round((float) dx * k / n), pz = z + Math.round((float) dz * k / n);
                     if (deck.contains(BlockPos.asLong(px, 0, pz)) && g.waterSurface(px, pz) != Integer.MIN_VALUE) return true;
@@ -223,12 +235,17 @@ final class BridgeEnds {
                 amiss++;
                 if (lost.length() < 900) lost += " a deck in the way at " + x + " " + z + ";";
             }
+            shores += (w.shore0 ? 1 : 0) + (w.shore1 ? 1 : 0);
             for (RoadTile.End e : Arrays.asList(w.in, w.out)) {
                 if (e == null || e.edge < 0) continue;
                 edges++;
                 int x = (int) Math.floor(e.x) + (e.edge == 0 ? -1 : e.edge == 1 ? 1 : 0), z = (int) Math.floor(e.z) + (e.edge == 2 ? -1 : e.edge == 3 ? 1 : 0);
                 RoadTile r = RoadTile.tile(Math.floorDiv(x, T) * T, Math.floorDiv(z, T) * T);
                 if (r.kind != null && r.kind[(z - r.z0) * T + x - r.x0] != Layout.NONE) continue;
+                if (e.wet == 0 && RoadTile.bank(Terrain.tile(Math.floorDiv(x, T) * T, Math.floorDiv(z, T) * T), e, e.edge ^ 1) < 0) {   // on dry ground, before a wide water
+                    shores++;
+                    continue;
+                }
                 cut++;
                 if (e.wet > 0) wet++;
                 if (lost.length() < 900) lost += String.format(Locale.ROOT, " %d %d class %d%s %s;", x, z, w.cls(), e.wet > 0 ? " on a bridge" : "", r.notes);
@@ -239,7 +256,7 @@ final class BridgeEnds {
     /** One line for a report; true where nothing is wrong. */
     boolean report() {
         System.out.println((open == 0 && cut == 0 && amiss == 0 && longest <= MOST ? "PASS " : "FAIL ") + open + " of " + bridges + " bridges have an open end" + where + ", the longest is " + longest + " blocks," + " " + cut + " of " + edges + " roads stop at the edge of a terrain tile, " + wet
-                + " of them on a bridge; low decks: " + decks + " blocks, " + deep + " of them over more than four blocks of water, " + amiss + " in a plot" + lost);
+                + " of them on a bridge, " + shores + " end on the shore of a wide water; low decks: " + decks + " blocks, " + deep + " of them over more than four blocks of water, " + amiss + " in a plot" + lost);
         return open == 0 && cut == 0 && amiss == 0 && longest <= MOST;
     }
 }
