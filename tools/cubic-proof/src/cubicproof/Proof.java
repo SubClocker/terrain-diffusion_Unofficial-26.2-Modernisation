@@ -59,6 +59,11 @@ public class Proof implements FabricClientGameTest {
             say("RESULT ordinary: done");
             return;
         }
+        if (System.getProperty("td.run", "").equals("fixed")) { // also with a jar that knows no tall worlds
+            FixedOrder.run(ctx, System.getProperty("name", "fixed"));
+            say("RESULT fixed: done");
+            return;
+        }
         if (cubicproof.rock.Rock.ON) {
             new cubicproof.rock.RockRun().run(ctx);
             return;
@@ -77,6 +82,10 @@ public class Proof implements FabricClientGameTest {
         }
         if (System.getProperty("td.run", "").equals("reload")) {
             new Worlds().reload(ctx);
+            return;
+        }
+        if (System.getProperty("td.run", "").equals("feel")) {
+            Feel.run(ctx);
             return;
         }
         if (System.getProperty("td.run", "").equals("around")) {
@@ -110,6 +119,11 @@ public class Proof implements FabricClientGameTest {
     }
 
     static TestSingleplayerContext create(ClientGameTestContext ctx, String preset, String seed, Runnable first) {
+        return create(ctx, preset, seed, first, s -> {
+        });
+    }
+
+    static TestSingleplayerContext create(ClientGameTestContext ctx, String preset, String seed, Runnable first, java.util.function.Consumer<WorldCreationUiState> last) {
         return ctx.worldBuilder().setUseConsistentSettings(false).adjustSettings(s -> {
             first.run();
             s.setSeed(seed);
@@ -117,6 +131,7 @@ public class Proof implements FabricClientGameTest {
             s.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
             s.setWorldType(new WorldCreationUiState.WorldTypeEntry(s.getSettings().worldgenLoadContext().lookupOrThrow(Registries.WORLD_PRESET)
                     .getOrThrow(ResourceKey.create(Registries.WORLD_PRESET, preset.indexOf(':') > 0 ? Identifier.parse(preset) : Identifier.fromNamespaceAndPath(preset.equals("metre") ? "terrain-diffusion-mc" : "cubicproof", preset)))));
+            last.accept(s);
         }).create();
     }
 

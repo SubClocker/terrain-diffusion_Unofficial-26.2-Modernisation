@@ -29,7 +29,7 @@ import java.util.zip.GZIPOutputStream;
  * world of the mod at scale 8 (with the kept windows of the terrain models), otherwise it is the game's own land.
  */
 final class Ordinary {
-    private static final boolean OURS = System.getProperty("kind", "").equals("ours");
+    static final boolean OURS = System.getProperty("kind", "").equals("ours");
     private static final int R = OURS ? 1 : 3;
     /** The two places of old, and one that the kept world has never seen. */
     private static final int[][] AT = OURS ? new int[][]{{256, 0}, {256, 256}, {0, -384}} : new int[][]{{2_000, 2_000}, {-3_000, 1_000}, {2_000, -2_000}};
@@ -60,12 +60,28 @@ final class Ordinary {
         }
     }
 
-    private static TestSingleplayerContext create(ClientGameTestContext ctx) {
+    static TestSingleplayerContext create(ClientGameTestContext ctx) {
         if (!OURS) return Proof.create(ctx, "minecraft:normal");
-        return Proof.create(ctx, "terrain-diffusion-mc:terrain_diffusion", "4940325895194806924", () -> com.github.xandergos.terraindiffusionmc.world.WorldScaleSelectionState.setPendingScale(8));
+        return Proof.create(ctx, "terrain-diffusion-mc:terrain_diffusion", "4940325895194806924", () -> com.github.xandergos.terraindiffusionmc.world.WorldScaleSelectionState.setPendingScale(8), s -> s.updateDimensions((r, d) -> scale8(r, d)));
     }
 
-    private static int[] place(TestSingleplayerContext sp, int i) {
+    /** What the mod's own screen does when somebody chooses scale 8: its build height, sea level and generator. */
+    private static net.minecraft.world.level.levelgen.WorldDimensions scale8(net.minecraft.core.HolderLookup.Provider r, net.minecraft.world.level.levelgen.WorldDimensions d) {
+        try {
+            Class<?> c = com.github.xandergos.terraindiffusionmc.client.WorldScaleSettingsScreen.class;
+            var u = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            u.setAccessible(true);
+            for (var m : c.getDeclaredMethods()) if (m.getName().equals("updateOverworld")) {
+                m.setAccessible(true);
+                return (net.minecraft.world.level.levelgen.WorldDimensions) m.invoke(((sun.misc.Unsafe) u.get(null)).allocateInstance(c), r.lookup(Registries.DIMENSION_TYPE).orElseThrow(), r.lookup(Registries.NOISE_SETTINGS).orElseThrow(), d, 8);
+            }
+            throw new IllegalStateException("updateOverworld has gone");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static int[] place(TestSingleplayerContext sp, int i) {
         BlockPos p = OURS ? sp.getServer().computeOnServer(s -> s.overworld().getRespawnData().pos()) : BlockPos.ZERO;
         return new int[]{p.getX() + AT[i][0], p.getZ() + AT[i][1]};
     }
@@ -84,6 +100,12 @@ final class Ordinary {
                 ctx.waitTicks(10);
                 for (int i = 0; !Arrived.all(ctx, cx, cz, R, false); i++) if (i == 9) throw new IllegalStateException("columns did not come");
                 Worlds.light(ctx, sp);
+                int dark = ctx.computeOnClient(mc -> { // light that the window knows nothing of yet
+                    int n = 0;
+                    for (int x = cx - R; x <= cx + R; x++) for (int z = cz - R; z <= cz + R; z++) if (!mc.level.getLightEngine().lightOnInColumn(net.minecraft.core.SectionPos.getZeroNode(x, z))) n++;
+                    return n;
+                });
+                if (dark > 0) Proof.say(dark + " columns are still without light in the window");
                 for (int x = cx - R; x <= cx + R; x++) for (int z = cz - R; z <= cz + R; z++) {
                     int px = x, pz = z;
                     long[] s = sp.getServer().computeOnServer(q -> sums(q.overworld(), px, pz)), c = ctx.computeOnClient(mc -> sums(mc.level, px, pz));
@@ -96,8 +118,7 @@ final class Ordinary {
                 }
             }
             Files.write(Path.of("ordinary_" + name + ".txt"), all.entrySet().stream().map(e -> e.getKey() + " " + String.join(" ", java.util.Arrays.stream(e.getValue()).mapToObj(Long::toHexString).toList())).toList());
-            if (!Files.exists(Path.of("ordinary_names.txt")))
-                Files.write(Path.of("ordinary_names.txt"), java.util.stream.IntStream.range(0, Block.BLOCK_STATE_REGISTRY.size()).mapToObj(i -> Block.stateById(i).toString()).toList());
+            names();
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -113,6 +134,11 @@ final class Ordinary {
         Proof.say("world " + name + ": " + all.size() + " chunks written down, " + kinds + " of them different from each other");
         if (first == null) first = all;
         else Proof.say("world " + name + " against the first of this game: " + compare(first, all));
+    }
+
+    static void names() throws IOException {
+        if (!Files.exists(Path.of("ordinary_names.txt")))
+            Files.write(Path.of("ordinary_names.txt"), java.util.stream.IntStream.range(0, Block.BLOCK_STATE_REGISTRY.size()).mapToObj(i -> Block.stateById(i).toString()).toList());
     }
 
     private static String compare(Map<String, long[]> a, Map<String, long[]> b) {

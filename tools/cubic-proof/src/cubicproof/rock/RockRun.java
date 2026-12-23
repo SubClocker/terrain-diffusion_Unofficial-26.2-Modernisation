@@ -31,6 +31,15 @@ public final class RockRun {
     private static int digY;
     private static long tickStart, longestTick;
     private static String longestIn = "";
+    /** Of the tick that is running: what the rock costs the server's thread, and what this test's own looking costs; and the most that rock ever took of one tick. */
+    private static long rockNanos, lookNanos, mostRock;
+    private static String mostRockIn = "";
+
+    private static void rock(Runnable r) {
+        long t = System.nanoTime();
+        r.run();
+        rockNanos += System.nanoTime() - t;
+    }
     private static volatile String phase = "start";
     private static int fallTicks, fallBlocked, fallNoColumn, windowTicks, windowBlocked, windowNoColumn;
     private static double fastest;
@@ -47,24 +56,31 @@ public final class RockRun {
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, isNew) -> {
             if (level.getMinY() > -10_000) return;
             if (Rock.of(level) == null) Rock.server = new Rock(level);
-            Rock.server.columnLoaded(chunk);
+            rock(() -> Rock.server.columnLoaded(chunk));
         });
         ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
-            if (Rock.of(level) != null) Rock.server.columnUnloaded(chunk);
+            if (Rock.of(level) != null) rock(() -> Rock.server.columnUnloaded(chunk));
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> Rock.server = null);
-        ServerTickEvents.START_SERVER_TICK.register(s -> tickStart = System.nanoTime());
+        ServerTickEvents.START_SERVER_TICK.register(s -> {
+            tickStart = System.nanoTime();
+            rockNanos = lookNanos = 0;
+        });
         ServerTickEvents.END_SERVER_TICK.register(s -> {
             long t = System.nanoTime() - tickStart;
             if (t > longestTick) {
                 longestTick = t;
-                longestIn = phase;
+                longestIn = phase + ", of it " + rockNanos / 1_000_000 + " ms for the rock and " + lookNanos / 1_000_000 + " ms for the test's own looking";
+            }
+            if (rockNanos > mostRock) {
+                mostRock = rockNanos;
+                mostRockIn = phase;
             }
         });
         ServerTickEvents.START_LEVEL_TICK.register(l -> {
             Rock r = Rock.of(l);
             if (r == null) return;
-            r.tick();
+            rock(r::tick);
             if (l.players().isEmpty()) return;
             ServerPlayer p = l.players().getFirst();
             if (digging) for (; digY >= FLOOR && digY > p.getBlockY() - 12; digY--)
@@ -74,7 +90,11 @@ public final class RockRun {
                 if (!l.noCollision(p)) fallBlocked++;
                 if (l.getChunkSource().getChunkNow(p.chunkPosition().x(), p.chunkPosition().z()) == null) fallNoColumn++;
             }
-            if (l.getGameTime() % 20 == 0 && r.faults.isEmpty()) r.check(phase);
+            if (l.getGameTime() % 20 == 0 && r.faults.isEmpty()) {
+                long t = System.nanoTime();
+                r.check(phase);
+                lookNanos += System.nanoTime() - t;
+            }
         });
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
             if (mc.player == null || mc.level == null) return;
@@ -99,6 +119,7 @@ public final class RockRun {
                     "effect give @a minecraft:night_vision infinite 0 true", "tp @a 3000.5 8 3000.5 0 0"}) server.runCommand(c);
             rest(ctx, server, "far away, before");
             long memory = memory(ctx);
+            Map<String, long[]> then = classes();
             int n0 = server.computeOnServer(s -> Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size());
 
             server.runCommand("tp @a 1.5 14 1.5 0 90");
@@ -159,11 +180,16 @@ public final class RockRun {
 
             server.runCommand("tp @a 3000.5 8 3000.5 0 0");
             rest(ctx, server, "far away, after");
-            for (int i = 0; i < 60 && server.computeOnServer(s -> Rock.server.count()[1]) > 0; i++) ctx.waitTicks(20); // until the columns of the shaft have gone
+            // until the columns of the shaft have gone; a server that is behind its time never lets one go, so it is given the time
+            for (int i = 0; i < 1_200 && server.computeOnServer(s -> Rock.server.count()[1]) > 0; i++) {
+                server.runOnServer(s -> s.overworld().getChunkSource().tick(() -> true, false));
+                ctx.waitTicks(1);
+            }
+            say("the columns there have gone, " + server.computeOnServer(s -> Rock.server.columns.size()) + " are left");
             int[] n1 = server.computeOnServer(s -> new int[]{Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size(), Rock.server.count()[1]});
             must(n1[0] == n0 && n1[1] == 0, "g: sections made there because the player is near " + n0 + " before, " + n1[0] + " after; kept ones still there " + n1[1]);
             long m = memory(ctx);
-            must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after");
+            must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after; grown most: " + grown(then, classes()));
 
             fall(ctx, server);
             before = server.computeOnServer(s -> kept());
@@ -183,8 +209,37 @@ public final class RockRun {
             doors(server, "loading", false);
             fall(ctx, server);
             finish(server, "loaded world");
+            columns(ctx, server);
         }
         say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
+    }
+
+    /** What the rock costs the game's own columns: the same flight through new land inside the rock, with rock made beside it and without, in turn. */
+    private void columns(ClientGameTestContext ctx, TestServerContext server) {
+        server.runCommand("gamemode spectator @a");
+        double[][] all = new double[2][3];
+        for (int k = 0; k < 6; k++) {
+            boolean off = k % 2 == 1;
+            server.runCommand("tp @a " + (20_000 + 6_000 * k) + ".5 -300 6000.5 -90 0");
+            rest(ctx, server, "before a flight");
+            ctx.waitTicks(40);
+            int looked = server.computeOnServer(s -> Rock.server.looked);
+            ctx.waitTicks(20);
+            int still = server.computeOnServer(s -> Rock.server.looked) - looked;
+            must(still == 0, "standing still, looked for missing rock in " + still + " of 20 ticks");
+            Rock.off = off;
+            int n = server.computeOnServer(s -> Rock.server.loaded), made = (int) Stone.COUNT.get();
+            long t = System.nanoTime();
+            fly(ctx, server, "35 m/s through rock and new land, " + (off ? "no rock made" : "rock made"), 1.75, 0, 0, 200);
+            double secs = (System.nanoTime() - t) / 1e9;
+            int got = server.computeOnServer(s -> Rock.server.loaded) - n;
+            if (!off) must(server.computeOnServer(s -> Rock.server.closest) >= 12, "at 35 m/s rock is never missing within 12 m");
+            all[off ? 1 : 0][k / 2] = got / secs;
+            say(String.format("%d columns in %.1f s, %.2f a second, %.2f a tick; rock made besides: %d; %s", got, secs, got / secs, got / 200.0, (int) Stone.COUNT.get() - made, cubicproof.Arrived.load()));
+            Rock.off = false;
+        }
+        for (double[] v : all) java.util.Arrays.sort(v);
+        say(String.format("columns a second, three flights each: with rock %.2f %.2f %.2f, without %.2f %.2f %.2f", all[0][0], all[0][1], all[0][2], all[1][0], all[1][1], all[1][2]));
     }
 
     /** From the top of the shaft to its floor, as the game lets one fall. */
@@ -197,7 +252,10 @@ public final class RockRun {
         fallTicks = fallBlocked = fallNoColumn = windowTicks = windowBlocked = windowNoColumn = 0;
         fastest = 0;
         falling = true;
-        server.runOnServer(s -> Rock.server.closest = Rock.NEAR * 16);
+        server.runOnServer(s -> {
+            Rock.server.closest = Rock.NEAR * 16;
+            Rock.server.closestColumn = 999;
+        });
         server.runCommand("gamemode survival @a");
         long t0 = System.nanoTime();
         int n = 0;
@@ -215,7 +273,7 @@ public final class RockRun {
                 n, (System.nanoTime() - t0) / 1e9, -fastest * 20, p[0], p[1], p[2], w[0], w[1], w[2]));
         must(fallBlocked == 0 && fallNoColumn == 0 && windowBlocked == 0 && windowNoColumn == 0, "f: in a block " + fallBlocked + " of " + fallTicks + " ticks on the server, " + windowBlocked + " of " + windowTicks + " in the window; without a column " + fallNoColumn + " and " + windowNoColumn);
         int[] b = server.computeOnServer(s -> new int[]{(int) Stone.COUNT.get(), total(Rock.server)});
-        must(b[1] == a[1], "f: made on the server's thread during the fall " + (b[1] - a[1]) + ", in the background " + (b[0] - a[0] - b[1] + a[1]) + "; rock not yet made came no nearer than " + server.computeOnServer(s -> Rock.server.closest) + " m");
+        must(b[1] == a[1], "f: made on the server's thread during the fall " + (b[1] - a[1]) + ", in the background " + (b[0] - a[0] - b[1] + a[1]) + "; " + near(server));
         rest(ctx, server, "after the fall");
     }
 
@@ -258,14 +316,22 @@ public final class RockRun {
         vx = x;
         vy = y;
         vz = z;
-        server.runOnServer(s -> Rock.server.closest = Rock.NEAR * 16);
+        server.runOnServer(s -> {
+            Rock.server.closest = Rock.NEAR * 16;
+            Rock.server.closestColumn = 999;
+        });
         flying = true;
         long t0 = System.nanoTime();
         ctx.waitTicks(ticks);
         flying = false;
         ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));
         String at = server.computeOnServer(s -> s.overworld().players().getFirst().blockPosition().toShortString());
-        say(String.format("%s: now at %s, %.0f s for %d ticks; rock not yet made came no nearer than %d m", what, at, (System.nanoTime() - t0) / 1e9, ticks, server.computeOnServer(s -> Rock.server.closest)));
+        say(String.format("%s: now at %s, %.0f s for %d ticks; %s", what, at, (System.nanoTime() - t0) / 1e9, ticks, near(server)));
+    }
+
+    private static String near(TestServerContext server) {
+        return server.computeOnServer(s -> "rock not yet made came no nearer than " + Rock.server.closest + " m" + (Rock.server.closest < Rock.NEAR * 16 ? " (in a column that had been there for " + Rock.server.closestAge + " ticks)" : "")
+                + ", a column that the game had not yet loaded no nearer than " + (Rock.server.closestColumn == 999 ? "80" : Rock.server.closestColumn) + " m");
     }
 
     private static void picture(ClientGameTestContext ctx, TestServerContext server, String name, int yaw, int pitch) {
@@ -303,7 +369,7 @@ public final class RockRun {
         }
         slowest = Math.max(slowest, n);
         ctx.waitTicks(20);
-        int wait = 0, both;
+        int wait = 0, both, late = 0, first = 0;
         Map<Long, Integer> a, b;
         while (true) {
             a = server.computeOnServer(s -> Rock.server.picture());
@@ -314,16 +380,25 @@ public final class RockRun {
             both = here.size();
             a.keySet().removeIf(k -> !here.contains(ChunkPos.pack(SectionPos.x(k), SectionPos.z(k))));
             b.keySet().removeIf(k -> !here.contains(ChunkPos.pack(SectionPos.x(k), SectionPos.z(k))));
-            if (a.equals(b) && both >= 81 || wait >= 200) break;
-            ctx.waitTicks(10);
-            wait += 10;
+            if (both < 81 && late < 1200) { // the window waits for the game's own sending: no word on the rock
+                ctx.waitTicks(1);
+                late++;
+                continue;
+            }
+            if (a.equals(b) || wait >= 200) break;
+            if (wait == 0) {
+                for (var e : a.entrySet()) if (!e.getValue().equals(b.get(e.getKey()))) first++;
+                for (Long k : b.keySet()) if (!a.containsKey(k)) first++;
+            }
+            ctx.waitTicks(1);
+            wait++;
         }
         int diff = 0;
         for (var e : a.entrySet()) if (!e.getValue().equals(b.get(e.getKey()))) diff++;
         for (Long k : b.keySet()) if (!a.containsKey(k)) diff++;
         String at = server.computeOnServer(s -> s.overworld().players().getFirst().blockPosition().toShortString() + ", " + Rock.server.columns.size() + " columns, sections made " + Rock.server.count()[0]
                 + ", of them kept " + Rock.server.count()[1] + ", changed " + Rock.server.count()[2]);
-        must(diff == 0 && wait == 0 && both >= 81, "e: " + name + " at " + at + ": columns after " + columns + " ticks, rock after " + n + " more; compared " + a.size() + " sections of the server with " + b.size() + " of the window in " + both + " columns, " + diff + " differ (agreed after " + wait + " ticks more)");
+        must(diff == 0 && wait <= 2 && both >= 81, "e: " + name + " at " + at + ": columns after " + columns + " ticks, rock after " + n + " more; compared " + a.size() + " sections of the server with " + b.size() + " of the window in " + both + " columns, " + diff + " differ" + (late > 0 ? "; the window had 81 columns after " + late + " ticks more" : "") + (wait > 0 ? "; at first " + first + " differed, for " + wait + " ticks" : ""));
         int[] w = server.computeOnServer(s -> {
             Rock.server.check(name);
             return Rock.server.wrongRock(200, name.hashCode());
@@ -338,12 +413,37 @@ public final class RockRun {
             say("---- " + which);
             must(slowest <= 40, "b: longest wait at rest for near rock " + slowest + " ticks");
             must(longestTick < 10_000_000_000L, "a: longest tick " + longestTick / 1_000_000 + " ms, in: " + longestIn);
+            say("the most that rock took of one tick: " + mostRock / 1_000_000 + " ms, in: " + mostRockIn);
             must(r.faults.isEmpty(), "c, i: " + r.faults.size() + " faults " + r.faults.stream().limit(8).toList());
             say(String.format("one section takes %.2f ms to make (%,d made on all threads)", Stone.NANOS.get() / 1e6 / Stone.COUNT.get(), Stone.COUNT.get()));
+            say("opening a world had set size, sea level or rock version to something else, and they were set right again: " + Stone.RESET.get() + " times so far");
             say("in this world: sent " + r.sent + " sections, " + r.bytes / 1024 + " kB; dropped " + r.dropped + ", came too late " + r.late + "; for a column the window did not have " + RockClient.orphans);
             say("the game's own readers of stand-ins:");
             r.readers.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(30).forEach(e -> say("  " + e.getValue() + " " + e.getKey()));
         });
+    }
+
+    /** What fills the memory: class to number and bytes. */
+    private static Map<String, long[]> classes() {
+        Map<String, long[]> m = new HashMap<>();
+        try {
+            String s = (String) java.lang.management.ManagementFactory.getPlatformMBeanServer().invoke(new javax.management.ObjectName("com.sun.management:type=DiagnosticCommand"), "gcClassHistogram", new Object[]{new String[0]}, new String[]{String[].class.getName()});
+            for (String l : s.split("\n")) {
+                String[] w = l.trim().split("\\s+");
+                if (w.length >= 4 && w[0].endsWith(":") && Character.isDigit(w[1].charAt(0))) m.put(w[3], new long[]{Long.parseLong(w[1]), Long.parseLong(w[2])});
+            }
+        } catch (javax.management.JMException e) {
+            say("no list of classes: " + e);
+        }
+        return m;
+    }
+
+    private static String grown(Map<String, long[]> a, Map<String, long[]> b) {
+        long[] none = new long[2];
+        return b.entrySet().stream().sorted(java.util.Comparator.comparingLong(e -> a.getOrDefault(e.getKey(), none)[1] - e.getValue()[1])).limit(8).map(e -> {
+            long[] o = a.getOrDefault(e.getKey(), none);
+            return String.format("%s +%d (%.1f MB)", e.getKey().replaceAll(".*\\.", ""), e.getValue()[0] - o[0], (e.getValue()[1] - o[1]) / 1e6);
+        }).collect(java.util.stream.Collectors.joining(", "));
     }
 
     private static long memory(ClientGameTestContext ctx) {

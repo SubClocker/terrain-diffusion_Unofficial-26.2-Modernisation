@@ -52,22 +52,62 @@ final class Worlds {
     static final int[][] PLACES = {{0, 0, 0}, {1024, 8_000, 0}, {2048, -10_000, 0}, {19_902_464 + 1024, 8_000, 9_952_256}, {-19_902_464 + 2048, -10_000, -9_952_256}};
 
     /** The longest tick of the server and the longest time the window stood still, since the last {@link #clock()}. */
-    private static volatile long tickStart, longestTick, lastFrame, longestStill;
+    static volatile long tickStart, longestTick, lastFrame, longestStill;
+    private static final Map<String, Integer> STILL = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private static void clock() {
+    private static long cleaned;
+
+    /** Milliseconds spent with cleaning up memory so far. */
+    private static long cleaning() {
+        return java.lang.management.ManagementFactory.getGarbageCollectorMXBeans().stream().mapToLong(java.lang.management.GarbageCollectorMXBean::getCollectionTime).sum();
+    }
+
+    static void clock() {
         longestTick = longestStill = 0;
+        cleaned = cleaning();
+        STILL.clear();
         lastFrame = System.nanoTime();
     }
 
-    private static String clocks() {
-        return String.format("longest tick of the server %.2f s, the window stood still for at most %.2f s (%s)", longestTick / 1e9, longestStill / 1e9, Arrived.load());
+    static String clocks() {
+        StringBuilder b = new StringBuilder();
+        STILL.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(6).forEach(e -> b.append(String.format("; %.1f s in %s", e.getValue() / 10.0, e.getKey())));
+        return String.format("longest tick of the server %.2f s, the window stood still for at most %.2f s (%s, memory clean-ups %.1f s together)%s", longestTick / 1e9, longestStill / 1e9, Arrived.load(), (cleaning() - cleaned) / 1e3, b.isEmpty() ? "" : "; stops over 0.5 s" + b);
     }
 
     private static final boolean SHADOW = Boolean.getBoolean("td.shadow");
 
-    private static void clocks(ClientGameTestContext ctx) {
+    static void clocks(ClientGameTestContext ctx) {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_SERVER_TICK.register(s -> tickStart = System.nanoTime());
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(s -> longestTick = Math.max(longestTick, System.nanoTime() - tickStart));
+        // what the window does whenever it stands still for more than half a second
+        Thread window = ctx.computeOnClient(mc -> Thread.currentThread());
+        Thread look = new Thread(() -> {
+            for (long woke = System.nanoTime(); ; ) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                long late = System.nanoTime() - woke - 100_000_000;
+                woke += late + 100_000_000;
+                if (late > 300_000_000) STILL.merge("the whole program (memory clean-up, or no processor for it)", (int) (late / 100_000_000), Integer::sum);
+                if (System.nanoTime() - lastFrame < 500_000_000L) continue;
+                StringBuilder b = new StringBuilder();
+                int n = 0;
+                String before = "";
+                for (StackTraceElement e : window.getStackTrace()) {
+                    String c = e.getClassName().substring(e.getClassName().lastIndexOf('.') + 1);
+                    if (!e.getClassName().startsWith("net.minecraft") && !e.getClassName().startsWith("com.github") && !e.getClassName().startsWith("com.mojang") || c.equals(before)) continue;
+                    before = c;
+                    b.append(n == 0 ? "" : " < ").append(c).append('.').append(e.getMethodName());
+                    if (++n == 5) break;
+                }
+                STILL.merge(b.toString(), 1, Integer::sum);
+            }
+        }, "what holds the window");
+        look.setDaemon(true);
+        look.start();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             long t = System.nanoTime();
             longestStill = Math.max(longestStill, t - lastFrame);
@@ -180,11 +220,25 @@ final class Worlds {
     }
 
     /** Until the light engine has nothing left to do, and the client has heard of it. */
-    static void light(ClientGameTestContext ctx, TestSingleplayerContext sp) {
-        for (int i = 0, calm = 0; i < 1200 && calm < 5; i++) {
-            ctx.waitTicks(2);
-            calm = sp.getServer().computeOnServer(s -> s.overworld().getChunkSource().getLightEngine().hasLightWork()) || ctx.computeOnClient(mc -> mc.level.getLightEngine().hasLightWork()) ? 0 : calm + 1;
+    /** Columns whose light has arrived in the window, but which it has not yet looked at: it takes a few of them in every picture. */
+    private static int waiting(net.minecraft.client.multiplayer.ClientLevel l) {
+        try {
+            var f = net.minecraft.client.multiplayer.ClientLevel.class.getDeclaredField("lightUpdateQueue");
+            f.setAccessible(true);
+            return ((java.util.Collection<?>) f.get(l)).size();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
+    }
+
+    static void light(ClientGameTestContext ctx, TestSingleplayerContext sp) {
+        long t0 = System.nanoTime();
+        int calm = 0;
+        while (calm < 5 && System.nanoTime() - t0 < 900_000_000_000L) {
+            ctx.waitTicks(2);
+            calm = sp.getServer().computeOnServer(s -> s.overworld().getChunkSource().getLightEngine().hasLightWork()) || ctx.computeOnClient(mc -> mc.level.getLightEngine().hasLightWork() || waiting(mc.level) > 0) ? 0 : calm + 1;
+        }
+        if (calm < 5) Proof.say("WRONG the light is not finished after 15 minutes");
         ctx.waitTicks(5);
     }
 
@@ -459,7 +513,7 @@ final class Worlds {
         build(sp, key, roof);
         for (int i = 0, calm = 0; i < 600 && calm < 5; i++) {
             ctx.waitTicks(2);
-            calm = sp.getServer().computeOnServer(s -> s.getLevel(key).getChunkSource().getLightEngine().hasLightWork()) || ctx.computeOnClient(mc -> mc.level.getLightEngine().hasLightWork()) ? 0 : calm + 1;
+            calm = sp.getServer().computeOnServer(s -> s.getLevel(key).getChunkSource().getLightEngine().hasLightWork()) || ctx.computeOnClient(mc -> mc.level.getLightEngine().hasLightWork() || waiting(mc.level) > 0) ? 0 : calm + 1;
         }
         ctx.waitTicks(5);
         long[] b = sp.getServer().computeOnServer(s -> digest(s.getLevel(key), roof)), w = ctx.computeOnClient(mc -> digest(mc.level, roof));

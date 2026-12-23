@@ -2,7 +2,7 @@
 """Compares the worlds that Ordinary.java wrote down: ordinary.py <run folder> <name> <name> [<name> <name> ...], pair by pair.
 A name is that of one world, for instance base_1. With -s <name> <name> first: only chunks that are equal in these two (what the
 game itself keeps the same from world to world) count as steady. Where blocks differ, the kinds of block and the height are named."""
-import collections, gzip, re, sys
+import collections, gzip, os, re, sys
 import numpy as np
 a = sys.argv[1:]; d = a.pop(0); steady = None
 WHAT = ['blocks', 'biomes', 'sky light', 'block light', 'blocks (client)', 'biomes (client)', 'sky light (client)', 'block light (client)']
@@ -16,8 +16,9 @@ def blocks(n):
 def against(a, b):
     A, B = sums(a), sums(b); keys = [k for k in A if k in B]; use = [k for k in keys if steady is None or k in steady]
     for name, ks in (('all', keys), ('steady', use)) if steady is not None else (('all', keys),):
-        n = [sum(A[k][i] != B[k][i] for k in ks) for i in range(8)]
-        print(f'{a} against {b}: {len(ks)} {name} chunks;', ', '.join(f'{x} differ in {w}' for x, w in zip(n, WHAT)))
+        w8 = WHAT if not keys or len(A[keys[0]]) == 8 else WHAT[:4] + ['blocks before decorations', 'biomes before decorations']  # -Dtd.run=fixed
+        n = [sum(A[k][i] != B[k][i] for k in ks) for i in range(len(w8))]
+        print(f'{a} against {b}: {len(ks)} {name} chunks;', ', '.join(f'{x} differ in {w}' for x, w in zip(n, w8)))
     bad = {k for k in keys if A[k][0] != B[k][0]}
     if bad:
         c = collections.Counter(); ys = []; P = {k: q for k, _, q in blocks(a) if k in bad}
@@ -29,3 +30,5 @@ def against(a, b):
 if a[0] == '-s':
     steady = against(a[1], a[2]); a = a[3:]; print(f'steady: {len(steady)} chunks')
 for x, y in zip(a[::2], a[1::2]): against(x, y)
+for n in dict.fromkeys(a):  # what each run wrote about its world
+    if os.path.exists(f'{d}/ordinary_{n}.info'): print(n, '|', ' | '.join(l.strip() for l in open(f'{d}/ordinary_{n}.info')))

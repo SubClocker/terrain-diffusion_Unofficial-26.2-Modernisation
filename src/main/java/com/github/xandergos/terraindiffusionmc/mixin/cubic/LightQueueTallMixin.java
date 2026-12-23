@@ -44,6 +44,8 @@ public abstract class LightQueueTallMixin {
     /** The places of this go, or none when the game's own order is kept. */
     @Unique
     private LightInGoes td$go;
+    @Unique
+    private long td$began;
 
     @Shadow
     private int propagateDecreases() {
@@ -59,7 +61,9 @@ public abstract class LightQueueTallMixin {
     private LongIterator td$inOrder(LongOpenHashSet changed, Operation<LongIterator> op) {
         td$go = null;
         if (!WidePos.on || changed.size() < 2) return op.call(changed);
-        return td$go = new LightInGoes(changed, chunkSource.getLevel() instanceof Level l && l.isClientSide());
+        td$go = new LightInGoes(changed, chunkSource.getLevel() instanceof Level l && l.isClientSide(), td$began);
+        td$began = System.nanoTime();
+        return td$go;
     }
 
     @Inject(method = {"enqueueIncrease", "enqueueDecrease"}, at = @At("HEAD"), cancellable = true)

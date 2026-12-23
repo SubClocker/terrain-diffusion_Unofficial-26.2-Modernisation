@@ -7,6 +7,7 @@ public class LinkCheck implements PreLaunchEntrypoint {
     @Override
     public void onPreLaunch() {
         if (Boolean.getBoolean("nomodels")) keptWindows();
+        if (Boolean.getBoolean("td.standin")) com.github.xandergos.terraindiffusionmc.pipeline.StandInModels.use();
         String l = System.getProperty("td.link");
         if (l == null) return;
         int bad = 0;
@@ -55,6 +56,7 @@ public class LinkCheck implements PreLaunchEntrypoint {
                 else if (c.equals("saved")) SavedCheck.main(null);
                 else if (c.equals("save")) SaveCheck.main(null);
                 else if (c.equals("geology")) GeoCount.main(null);
+                else if (c.equals("savedrock")) cubicproof.rock.SavedRock.main(null);
                 else if (c.equals("stone")) cubicproof.rock.StoneCheck.main(null);
                 else if (c.equals("columns")) ColumnCheck.main(null);
                 if (c.equals("light")) LightCheck.main(null);

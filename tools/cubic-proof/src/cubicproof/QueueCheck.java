@@ -45,9 +45,33 @@ final class QueueCheck {
     }
 
     static void main(String[] a) {
-        if (Boolean.getBoolean("edge")) edge();
+        if (Boolean.getBoolean("plate")) plate();
+        else if (Boolean.getBoolean("edge")) edge();
         else if (Boolean.getBoolean("small")) small();
         else big();
+    }
+
+    /** -Dplate=true: what a plate of 48 x 48 blocks far above costs, put there and taken away: processor time, and sections that hold light. */
+    private static void plate() {
+        var cpu = java.lang.management.ManagementFactory.getThreadMXBean();
+        System.out.println("[light] begins at " + java.time.LocalTime.now());
+        for (int[] w : new int[][]{{0, 1_500}, {1, 1_500}, {1, 8_000}}) {
+            if (Integer.getInteger("only", w[0] * 10_000 + w[1]) != w[0] * 10_000 + w[1]) continue;
+            LightCheck.Scene s = new LightCheck.Scene(w[0] == 1, 0, 0, 0);
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            s.first();
+            StringBuilder b = new StringBuilder();
+            for (int round = 0; round < Integer.getInteger("rounds", 4); round++) {
+                for (int dx = 0; dx < 48; dx++) for (int dz = 0; dz < 48; dz++) s.set(p.set(-16 + dx, w[1], -16 + dz), (round % 2 == 0 ? Blocks.STONE : Blocks.AIR).defaultBlockState());
+                long t = cpu.getCurrentThreadCpuTime();
+                s.light.runLightUpdates();
+                t = cpu.getCurrentThreadCpuTime() - t;
+                int n = 0;
+                for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = -48; y < 520; y++) if (s.light.getLayerListener(net.minecraft.world.level.LightLayer.SKY).getDataLayerData(net.minecraft.core.SectionPos.of(x, y, z)) != null) n++;
+                b.append(String.format("%s %.0f ms, %d sections with sky light; ", round % 2 == 0 ? "put" : "taken away", t / 1e6, n));
+            }
+            System.out.println("[light] plate at " + w[1] + " m, " + (w[0] == 1 ? "tall" : "the game's own") + ": " + b);
+        }
     }
 
     /** Chunks past the end of the numbers and across it: no light there, but no stop either, and light as usual just inside. */
