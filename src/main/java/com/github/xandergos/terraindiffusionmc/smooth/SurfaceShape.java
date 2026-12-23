@@ -74,7 +74,7 @@ public final class SurfaceShape {
      *
      * @param bits what counts as full: {@link SmoothCells#SOLID} for the ground, with {@link SmoothCells#LEAF} for leaves
      * @param out  0 to 2: the move in 1/{@value #UNIT} block. 3 to 5: the direction out of the ground, of length 1000.
-     *             6: how far the corner is left inside the blurred ground, in thousandths of the whole field, above 0 in a hollow.
+     *             6: how deep in a hollow the corner is and what touches it, see {@link #hollow} and {@link #touching}.
      *             7: how much the wider ground here faces up, in thousandths
      */
     public static void corner(SmoothCells cells, int x, int y, int z, int bits, int[] out) {
@@ -228,8 +228,18 @@ public final class SurfaceShape {
         out[3] = (int) Math.round(nx * n);
         out[4] = (int) Math.round(ny * n);
         out[5] = (int) Math.round(nz * n);
-        out[6] = (int) (((long) (soil[0] - SOIL_HALF) * UNIT + (long) soil[1] * out[0] + (long) soil[2] * out[1] + (long) soil[3] * out[2]) * 1000 / (2L * SOIL_HALF * UNIT));
+        out[6] = (int) (((long) (soil[0] - SOIL_HALF) * UNIT + (long) soil[1] * out[0] + (long) soil[2] * out[1] + (long) soil[3] * out[2]) * 1000 / (2L * SOIL_HALF * UNIT)) << 4 | solid;
         out[7] = up;
+    }
+
+    /** Of the value 6 of a corner: how far it is left inside the blurred ground, in thousandths of the whole field, above 0 in a hollow. */
+    public static int hollow(int value) {
+        return value >> 4;
+    }
+
+    /** Of the value 6 of a corner: how many of the eight blocks around it are full. */
+    public static int touching(int value) {
+        return value & 15;
     }
 
     /** After {@link #finish}: the move of a corner of a crown, smaller than on the ground and straight towards the surface. */

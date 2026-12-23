@@ -79,6 +79,19 @@ public class CaveCheck {
                 }
             }
         }
+        int wrong = 0;
+        int[] out = new int[8];
+        for (int i = 0; i < CELL.length; i += 7) {
+            int x = i % N, z = i / N % N, y = i / N / N, touching = 0;
+            for (int k = 0; k < 8; k++) {
+                touching += full(x - (k & 1), y - (k >> 1 & 1), z - (k >> 2)) ? 1 : 0;
+            }
+            if (touching > 0 && touching < 8) {
+                SurfaceShape.corner(CaveCheck::at, x, y, z, SmoothCells.SOLID, out);
+                wrong += SurfaceShape.touching(out[6]) != touching || Math.abs(SurfaceShape.hollow(out[6])) > 1000 ? 1 : 0;
+            }
+        }
+        ok(wrong == 0, "caves in " + name + ": corners know how many full blocks touch them (" + wrong + " do not)");
         ok(differ == 0, "caves in " + name + ": kept and plain answers agree (" + differ + " of " + asked + " differ)");
     }
 

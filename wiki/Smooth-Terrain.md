@@ -148,6 +148,8 @@ renderer, other programs running beside it):
 | Cubes with [short grass and shaggy leaves](Grass-and-Leaves.md) | 1.58 ms | 12.9 MB |
 | Smooth with *Ragged Borders*, short grass and shaggy leaves | 2.04 ms (1.29 times the cubes with grass) | 15.0 MB (+16%) |
 
+- **Narrow caves:** keeping them passable makes working out the surface itself 0 to 6% slower on open land and 23% slower in
+  dense caves.
 - **Drawing:** the smooth surface has as many faces as the cubes had; the borders add about a fifth where the ground is made of many
   kinds of blocks. The effect on frames per second has not been measured on a real graphics card.
 - **Walking:** 200 animals on the move cost about 1 ms more in each tick of 50 ms on slopes, on level ground about
@@ -162,7 +164,8 @@ renderer, other programs running beside it):
   one face: textures, tint and resource packs work as before, there are no more faces than with cubes (except on tops
   that other ground reaches over), and no face can cross another.
 - **Rock** is blurred less and moves a quarter of a block at most, except on walls.
-- **Light:** the shade of a slope comes from the smooth surface and runs evenly across the faces.
+- **Light:** the shade of a slope comes from the smooth surface and runs evenly across the faces. Hollows are darker, tunnels
+  only where floor, walls and ceiling meet.
 - **Collision** is worked out against the surface itself, not against small boxes. Ground whose corners have not moved
   keeps the game's own collision.
 - **Server and client** use whole numbers and nothing but the blocks within three blocks' reach, so both get the same

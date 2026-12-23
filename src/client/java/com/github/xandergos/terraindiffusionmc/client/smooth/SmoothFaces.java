@@ -159,18 +159,25 @@ final class SmoothFaces implements QuadTransform {
         nz[i] = out[5] / 1000f;
         shade[i] = shade(out[6]);
         up[i] = out[7] / 1000f;
-        hollow[i] = out[6];
+        hollow[i] = SurfaceShape.hollow(out[6]);
         block[i] = LightCoordsUtil.smoothBlock(light);
         sky[i] = LightCoordsUtil.smoothSky(light);
     }
 
-    /** The shade in a hollow: none on open ground and in the hollows that single steps leave. */
-    static float shade(int hollow) {
+    /**
+     * The shade in a hollow: none on open ground and in the hollows that single steps leave.
+     *
+     * @param value the value 6 that {@link SurfaceShape#corner} gives
+     */
+    static float shade(int value) {
         if (!Minecraft.getInstance().options.ambientOcclusion().get()) {
             return 1;
         }
-        float t = Math.clamp((hollow - 45) / 200f, 0f, 1f);
-        return 1 - 0.5f * t * (2 - t);
+        float t = Math.clamp((SurfaceShape.hollow(value) - 45) / 200f, 0f, 1f);
+        // a tunnel is one single hollow: there only the corners between floor and wall are dark, as the game has it
+        int touching = SurfaceShape.touching(value);
+        float least = touching <= 4 ? 0.92f : touching == 5 ? 0.8f : touching == 6 ? 0.65f : 0.5f;
+        return Math.max(least, 1 - 0.5f * t * (2 - t));
     }
 
     void low(boolean low) {
