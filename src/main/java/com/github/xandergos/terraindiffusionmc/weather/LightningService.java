@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
 import com.github.xandergos.terraindiffusionmc.mixin.ServerLevelLightningAccessor;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample;
 import com.github.xandergos.terraindiffusionmc.weather.core.RegionalView;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
@@ -43,7 +44,7 @@ public final class LightningService {
     /** Ticks between empty reports, so a client knows the server sends lightning (it then makes none of its own). */
     static final int HEARTBEAT = 200;
 
-    private static final Map<UUID, LightningField.Lattice> LATTICES = new ConcurrentHashMap<>();
+    private static final Map<UUID, LightningField.Lattice> LATTICES = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final java.util.Set<UUID> BUSY = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Long> LAST_SENT = new ConcurrentHashMap<>();
     /** Ids of flashes that struck (or will strike) a bolt, and the tick they did (forgotten after 200 ticks). */
@@ -90,6 +91,7 @@ public final class LightningService {
     }
 
     private static void refresh(ServerLevel level, long t) {
+        int world = WorldCaches.number();
         double mpb = WeatherService.metresPerBlock();
         float day = WeatherService.dayPhase(level);
         for (ServerPlayer p : level.players()) {
@@ -98,7 +100,7 @@ public final class LightningService {
             double cx = p.getX() * mpb, cz = p.getZ() * mpb;
             WeatherGridService.execute(() -> {
                 try {
-                    LATTICES.put(id, LightningField.build(source(t, day), cx, cz));
+                    WorldCaches.put(LATTICES, id, LightningField.build(source(t, day), cx, cz), world);
                 } catch (Throwable e) {
                     LOG.warn("Could not read the thunder field", e);
                 } finally {
