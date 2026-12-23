@@ -209,7 +209,7 @@ All of these numbers are design values of the mod.
 - Every tree in the paving has a pit one can see, three blocks wide: trodden earth in plain places, then turf (with moss in
   the wet hills, with needles in the cold), turf in a kerb of another stone, and in the richest streets a grate over the roots.
 - Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.
-- Signposts, boards, lamps, benches and wells keep two free blocks from every trunk.
+- Signposts, boards, lamps, benches and wells keep two free blocks from every trunk, market stalls three.
 
 ### Quays
 
