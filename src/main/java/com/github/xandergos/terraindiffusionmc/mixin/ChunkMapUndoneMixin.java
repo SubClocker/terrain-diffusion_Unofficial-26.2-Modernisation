@@ -20,6 +20,6 @@ public class ChunkMapUndoneMixin {
 
     @Inject(method = "save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z", at = @At("HEAD"), cancellable = true)
     private void terrainDiffusionMc$notHalfDone(ChunkAccess chunk, CallbackInfoReturnable<Boolean> cir) {
-        if (LeftUndone.is(this.level, chunk.getPos())) cir.setReturnValue(false);
+        if (LeftUndone.refuse(this.level, chunk)) cir.setReturnValue(false);
     }
 }
