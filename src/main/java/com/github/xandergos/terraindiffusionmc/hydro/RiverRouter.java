@@ -326,11 +326,6 @@ public final class RiverRouter {
      */
     static final float STREAM_THALWEG_COST = 0.02f;
     /**
-     * Relief version 7: sinuosity a stream winds with on level ground, falling with its slope
-     * ({@code streamSinuosity}).
-     */
-    static final float STREAM_SINUOSITY = 1.45f;
-    /**
      * Relief version 7: how far (m) a stream's wandering course may move onto ground higher than
      * where it was laid, beyond its incision: a low cut bank, never the valley's side.
      */
@@ -408,15 +403,6 @@ public final class RiverRouter {
     /** Relief version 7: wavelength (m) of a stream's wander: {@link #PLAN_WAVE} widths, at least {@link #STREAM_WAVE_MIN_M}. */
     static float streamWave(float q) {
         return Math.max(STREAM_WAVE_MIN_M, PLAN_WAVE * HydroNetwork.width(q));
-    }
-
-    /**
-     * Relief version 7: the sinuosity a stream winds with at a slope s (m/m), after Rosgen's
-     * (1994) stream types: 1.45 on level valley floors (C, E), 1.2 at 2 % (B), 1.1 at 5 %
-     * and 1.06 at 10 % (A).
-     */
-    static float streamSinuosity(float s) {
-        return 1f + (STREAM_SINUOSITY - 1f) / (1f + Math.max(0f, s) / 0.015f);
     }
 
     /**
@@ -2730,6 +2716,11 @@ public final class RiverRouter {
             o.owners = polys;
         }
         for (Tree.Poly o : polys) if (o.joins >= 0) o.snapToEased(polys.get(o.joins));
+        if (ExactPlaces.on()) {
+            boolean[] toRiver = new boolean[polys.size()];
+            for (int i = 0; i < toRiver.length; i++) toRiver[i] = endType[byRank[i]] == OUT && river[paths[byRank[i]][paths[byRank[i]].length - 1]];
+            bendStreams(ci, cj, polys, toRiver, outReaches, fg);
+        }
         int made = 0;
         for (int i = 0; i < polys.size(); i++) {
             Tree.Poly o = polys.get(i);
@@ -2794,6 +2785,60 @@ public final class RiverRouter {
                             + " below %d held %d riseOut %d qLost %.2f lifted %d liftMax %.1f unsettled %d stubCut %d snapped %d pools %d]", ns, made, ponds.size(), sinks, cutThrough, cutMax, orphans, edgeHeads,
                     intoWater, returned, below, held, riseOut, qLost, lifted, liftMax, unsettled, stubCut, snapped, pools));
         }
+    }
+
+    /**
+     * Metre worlds: lays a cell's streams bend by bend about the courses they have ({@link StreamBends}).
+     *
+     * @param toRiver which of them end in a river
+     * @param laid    the cell's rivers, which stay where they are
+     */
+    private void bendStreams(int ci, int cj, List<Tree.Poly> polys, boolean[] toRiver, List<Reach> laid, FineGround fg) {
+        List<StreamBends.Course> all = new ArrayList<>(polys.size() + laid.size());
+        for (Tree.Poly o : polys) {
+            StreamBends.Course a = new StreamBends.Course();
+            a.n = o.n;
+            a.y = new float[o.n];
+            a.x = new float[o.n];
+            a.width = new float[o.n];
+            for (int k = 0; k < o.n; k++) {
+                a.y[k] = o.r[k] * SAMPLE_M;
+                a.x[k] = o.c[k] * SAMPLE_M;
+                a.width[k] = HydroNetwork.width(o.q[k]);
+            }
+            a.level = Arrays.copyOf(o.lv, o.n);
+            a.q = Arrays.copyOf(o.q, o.n);
+            if (o.n > 1 && o.fix[0] && o.fix[1]) a.corridorIn = (float) Math.hypot(a.y[1] - a.y[0], a.x[1] - a.x[0]);
+            if (o.n > 1 && o.fix[o.n - 1] && o.fix[o.n - 2]) a.corridorOut = (float) Math.hypot(a.y[o.n - 1] - a.y[o.n - 2], a.x[o.n - 1] - a.x[o.n - 2]);
+            int hi = Math.round((ci * CL + (float) Math.floor(o.r[0])) * LC) + Math.round((o.r[0] - (float) Math.floor(o.r[0])) * LC),
+                    hj = Math.round((cj * CL + (float) Math.floor(o.c[0])) * LC) + Math.round((o.c[0] - (float) Math.floor(o.c[0])) * LC);
+            a.dice = salt -> hash01(hi, hj, 0x5b1d0000 + salt);
+            a.joins = o.joins;
+            all.add(a);
+        }
+        for (Reach r : laid) {
+            if (r.kind == OXBOW) continue;
+            StreamBends.Course a = new StreamBends.Course();
+            a.river = true;
+            a.n = r.n;
+            a.y = new float[r.n];
+            a.x = new float[r.n];
+            a.width = new float[r.n];
+            for (int k = 0; k < r.n; k++) {
+                a.y[k] = (r.i[k] - in(ci) * HydroNetwork.CELL) * RES;
+                a.x[k] = (r.j[k] - in(cj) * HydroNetwork.CELL) * RES;
+                a.width[k] = 2f * r.halfWidth[k];
+            }
+            all.add(a);
+        }
+        for (int i = 0; i < toRiver.length; i++) if (toRiver[i]) all.get(i).joins = StreamBends.near(all, i);
+        StreamBends.lay(all, CL * SAMPLE_M, (y, x) -> fg.atCubic(in(ci) * HydroNetwork.CELL + y / RES, in(cj) * HydroNetwork.CELL + x / RES));
+        for (int i = 0; i < polys.size(); i++) {
+            Tree.Poly o = polys.get(i);
+            o.take(all.get(i));
+            if (o.joins >= 0 && all.get(i).joins < polys.size()) o.joins = all.get(i).joins;
+        }
+        for (Tree.Poly o : polys) if (o.joins >= 0) o.snapToEased(polys.get(o.joins));
     }
 
     /**
@@ -6076,7 +6121,7 @@ public final class RiverRouter {
              *       {@link #STREAM_WAVE_MIN_M}; the spread of the angle gives the stream its
              *       sinuosity (K = 1 / E[cos theta] = exp(sigma^2 / 2) for a Gaussian angle), which
              *       falls with the slope as Rosgen's (1994) stream types do:
-             *       K = 1 + ({@link #STREAM_SINUOSITY} - 1) / (1 + S / 0.015): 1.45 on a
+             *       K = 1 + ({@link StreamBends#LEVEL_SINUOSITY} - 1) / (1 + S / 0.015): 1.45 on a
              *       flat floor (types C, E), 1.2 at 2 % (B), 1.1 at 5 % and 1.06 at 10 % (A),
              *       so steep mountain streams run nearly straight down their thalweg.</li>
              * </ol>
@@ -6168,7 +6213,7 @@ public final class RiverRouter {
                     while (k0 > 0 && S[k] - S[k0] < win) k0--;
                     while (k1 < N && S[k1] - S[k] < win) k1++;
                     float slope = S[k1] > S[k0] ? Math.max(0f, L[k0] - L[k1]) / (S[k1] - S[k0]) : 0f;
-                    sig[k] = (float) Math.sqrt(2.0 * Math.log(streamSinuosity(slope)))
+                    sig[k] = (float) Math.sqrt(2.0 * Math.log(StreamBends.sinuosity(slope)))
                             * (STREAM_SWING_LEAST + (1.2f - STREAM_SWING_LEAST) * (0.5f + 0.5f * vary(si, sj, 2, turn / 2.3)));
                 }
                 int hi = Math.round((grid.ci * CL + r[a]) * LC), hj = Math.round((grid.cj * CL + c[a]) * LC);
@@ -6277,7 +6322,7 @@ public final class RiverRouter {
                 // running straight down a steep slope keeps few vertices for the carver
                 boolean[] keep = new boolean[N + 1];
                 keep[0] = keep[N] = true;
-                simplify(R, C, L, 0, N, keep);
+                simplify(R, C, L, 0, N, keep, 1f);
                 Poly o = new Poly();
                 for (int k = 0; k < a; k++) o.add(r[k], c[k], lv[k], q[k], fix[k]);
                 o.interiorStart = o.size();
@@ -6290,16 +6335,40 @@ public final class RiverRouter {
                 copyFrom(o);
             }
 
+            /** Metre worlds: the course as {@link StreamBends} laid it, less the points a straight line comes near enough to. */
+            private void take(StreamBends.Course a) {
+                int m = a.n;
+                float[] R = new float[m], C = new float[m];
+                for (int k = 0; k < m; k++) {
+                    R[k] = a.y[k] / SAMPLE_M;
+                    C[k] = a.x[k] / SAMPLE_M;
+                }
+                boolean[] keep = new boolean[m];
+                keep[0] = keep[m - 1] = true;
+                simplify(R, C, a.level, 0, m - 1, keep, StreamBends.LINE_M / STREAM_SIMPLIFY_M);
+                Poly o = new Poly();
+                boolean in = a.corridorIn >= 0f, off = a.corridorOut >= 0f;
+                for (int k = 0; k < m; k++) if (keep[k]) o.add(R[k], C[k], a.level[k], a.q[k], a.corridor[k] || k == 0 && in || k == m - 1 && off);
+                o.r[0] = r[0];
+                o.c[0] = c[0];
+                o.r[o.n - 1] = r[n - 1];
+                o.c[o.n - 1] = c[n - 1];
+                while (o.interiorStart < o.n - 1 && o.fix[o.interiorStart]) o.interiorStart++;
+                o.interiorEnd = o.n - 1;
+                while (o.interiorEnd > o.interiorStart && o.fix[o.interiorEnd]) o.interiorEnd--;
+                copyFrom(o);
+            }
+
             /**
              * Marks in {@code keep} the points between k0 and k1 a course needs (Douglas and
              * Peucker 1973): those further than {@link #STREAM_SIMPLIFY_M} across from the line
              * between the kept points either side, or whose water would stand more than 0.25 m off
              * the level drawn straight between them.
              */
-            private void simplify(float[] R, float[] C, float[] L, int k0, int k1, boolean[] keep) {
+            private void simplify(float[] R, float[] C, float[] L, int k0, int k1, boolean[] keep, float fine) {
                 if (k1 - k0 < 2) return;
                 float dr = R[k1] - R[k0], dc = C[k1] - C[k0], len = (float) Math.hypot(dr, dc);
-                float tol = STREAM_SIMPLIFY_M / SAMPLE_M;
+                float tol = fine == 1f ? STREAM_SIMPLIFY_M / SAMPLE_M : fine * STREAM_SIMPLIFY_M / SAMPLE_M;
                 int worst = -1;
                 float most = 0f;
                 for (int k = k0 + 1; k < k1; k++) {
@@ -6315,8 +6384,8 @@ public final class RiverRouter {
                 }
                 if (most <= 1f) return;
                 keep[worst] = true;
-                simplify(R, C, L, k0, worst, keep);
-                simplify(R, C, L, worst, k1, keep);
+                simplify(R, C, L, k0, worst, keep, fine);
+                simplify(R, C, L, worst, k1, keep, fine);
             }
 
             /** Unit normals (left of the way down, in sample units) of a resampled course, over about 10 m either way. */
