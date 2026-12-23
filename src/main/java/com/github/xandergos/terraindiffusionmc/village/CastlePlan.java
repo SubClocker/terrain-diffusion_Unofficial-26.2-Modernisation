@@ -41,7 +41,10 @@ final class CastlePlan {
     private Gate gate;
     /** For checks: what has to be reached, how deep the walls stand; the steepest part of the way over 8 blocks. */
     Castle.Report report;
+    static final boolean DEBUG = Boolean.getBoolean("castle.debug");
     double steepest;
+    /** A place on the way a little before the gate. */
+    int[] foot;
 
     private CastlePlan(Castles.Site s, int stage, Palette pal, Terrain t, Castle castle) {
         this.s = s;
@@ -138,13 +141,14 @@ final class CastlePlan {
             q.sideCost = 1;
             q.maxSpan = q.maxGap = 0;
             q.maxWork = k == 0 ? 6 : 4;   // the first piece before the gate may need a ramp
-            q.most = 60 * far + 2000;
+            q.most = (k == 0 ? 150 : 60) * far + (k == 0 ? 6000 : 2000);
             Route c = Route.find(t, q, sx + 0.5, sz + 0.5, Math.atan2(out.getStepZ(), out.getStepX()), to.x() + 0.5, to.z() + 0.5, Double.NaN, (x, z) ->
                     !t.in(x, z) || t.wet(x, z) || mine[t.i(x, z)] && Math.max(Math.abs(x - sx), Math.abs(z - sz)) > 2 ? Float.POSITIVE_INFINITY : 0.2f);
-            if (c == null) continue;
+            if (c == null) { if (DEBUG) System.out.println("way " + k + " none"); continue; }
             c.grade(t, g[2], Double.NaN);
             double steep = 0;
             for (int i = 8; i < c.n; i++) steep = Math.max(steep, Math.abs(c.y[i] - c.y[i - 8]) / Math.max(1, c.s[i] - c.s[i - 8]));
+            if (DEBUG) { StringBuilder q1 = new StringBuilder("way " + k + " len " + (int) c.length() + " far " + (int) far + " steep " + steep + ": "); for (int i = 0; i < c.n; i += 6) q1.append((int) c.x[i] - sx).append(',').append((int) c.z[i] - sz).append(',').append(Math.round(c.y[i])).append('/').append(t.ground((int) c.x[i], (int) c.z[i])).append(' '); System.out.println(q1); }
             if (k < 2 && steep > (k == 0 ? 0.26 : 0.45)) continue;
             half = q.half;
             r = c;
@@ -160,7 +164,8 @@ final class CastlePlan {
         l.emit();
         way = l.o.bake();
         for (int i = 8; i < r.n; i++) steepest = Math.max(steepest, Math.abs(r.y[i] - r.y[i - 8]) / Math.max(1, r.s[i] - r.s[i - 8]));
-        int e = r.n - 1;
+        int e = r.n - 1, a = Math.min(14, e);
+        foot = new int[]{(int) Math.floor(r.x[a]), (int) Math.round(r.y[a]), (int) Math.floor(r.z[a])};
         gate = new Gate(g[0], g[2], g[1], out, new int[]{(int) Math.floor(r.x[e]), (int) Math.round(r.y[e]), (int) Math.floor(r.z[e])});
     }
 

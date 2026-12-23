@@ -267,7 +267,17 @@ final class Kit {
      * Starts a part of the design with dice of its own, so that what one part rolls never shifts another: a house keeps its walls,
      * doors and stairs whatever wealth or repair changes in its fittings.
      */
-    void stage(int n) { r = new SplittableRandom(mix(s.seed() ^ 0x5DEECE66DL, n)); }
+    void stage(int n) { r = new SplittableRandom(mix(s.seed() ^ salt ^ 0x5DEECE66DL, n)); }
+
+    private long salt;
+
+    /** Draws a part with all dice, those of {@link #roll} too, of its own: several of the same design stand on one plot. */
+    void own(int n, Runnable part) {
+        long keep = salt;
+        salt = mix(n, 0x5A17L);
+        part.run();
+        salt = keep;
+    }
 
     /** Furnishes with dice of its own (part {@code n}); the dice of the design go on afterwards as if nothing had been rolled. */
     void apart(int n, Runnable part) {
@@ -287,7 +297,7 @@ final class Kit {
     }
 
     /** A number in [0, 1) that belongs to one named choice of this building, whatever else is rolled. */
-    double roll(int choice) { return (mix(s.seed() ^ 0x3C6EF372FE94F82BL, choice) >>> 11) * 0x1.0p-53; }
+    double roll(int choice) { return (mix(s.seed() ^ salt ^ 0x3C6EF372FE94F82BL, choice) >>> 11) * 0x1.0p-53; }
 
     double rnd() { return r.nextDouble(); }
 

@@ -196,7 +196,7 @@ final class CastleLayout {
     }
 
     /** What a building in the ward is for. */
-    enum Use { HALL, CHAPEL, QUARTERS, STABLE, KITCHEN, STORE, SMITHY, WELL, SHED, LODGING }
+    enum Use { HALL, CHAPEL, QUARTERS, STABLE, KITCHEN, STORE, SMITHY, WELL, SHED, LODGING, ARMOURY, GUARDROOM }
 
     /** A building in a ward: its rectangle, front, level. */
     static final class House {
@@ -452,6 +452,10 @@ final class CastleLayout {
         if (yard == null || yard.area < 150) { if (a == null) return false; yard = null; }
         if (yard != null) {
             prune(yard, 6, -1);
+            // people go round the tower and carts stand in the yard: no side comes close to it
+            int[] lim = limits(a, keep);
+            for (int k = 0; k < 16; k++) if (yard.on[k]) yard.c[k] = Math.max(yard.c[k], Math.min(lim[k], (int) Math.ceil((keep.r + 4.5) * len(k))));
+            yard.corners();
             if (!widen(yard, kg, 7)) { if (a == null) return false; yard = null; }
         }
         if (yard != null) {
@@ -880,7 +884,7 @@ final class CastleLayout {
             if (!have.contains(Use.STABLE)) want.add(new Object[]{Use.STABLE, out});
         }
         if (st >= 2) {
-            for (Use u : new Use[]{Use.CHAPEL, Use.QUARTERS, Use.KITCHEN, Use.SMITHY}) if (!have.contains(u)) want.add(new Object[]{u, u == Use.SMITHY || u == Use.QUARTERS ? out : in});
+            for (Use u : new Use[]{Use.CHAPEL, Use.QUARTERS, Use.KITCHEN, Use.SMITHY, Use.ARMOURY, Use.GUARDROOM}) if (!have.contains(u)) want.add(new Object[]{u, u == Use.CHAPEL || u == Use.KITCHEN || u == Use.ARMOURY ? in : out});
         }
         if (st >= 3) for (Use u : new Use[]{Use.QUARTERS, Use.LODGING, Use.STORE, Use.STABLE, Use.LODGING, Use.SHED}) want.add(new Object[]{u, out});
         for (Object[] o : want) {
@@ -905,11 +909,13 @@ final class CastleLayout {
         switch (u) {
             case WELL -> { t.type = BuildingType.WELL; t.variant = shrink > 0 || !big ? 0 : 1; }
             case CHAPEL -> { t.type = BuildingType.CHAPEL; t.variant = shrink > 0 ? 1 : a < 0.4 ? 2 : 1; }
-            case STABLE -> { t.type = BuildingType.STABLE; t.variant = shrink == 0 ? 0 : 1; }
+            case STABLE -> { t.w = (big ? 14 : 11) - 3 * Math.min(shrink, big ? 2 : 1); t.d = 7; }
+            case ARMOURY -> { t.w = shrink == 0 ? 9 : 7; t.d = shrink < 2 ? 7 : 6; }
+            case GUARDROOM -> { t.w = shrink == 0 ? 8 : 6; t.d = 6; }
             case SMITHY -> { t.type = BuildingType.SMITHY; t.variant = 1; }
             case SHED -> { t.type = BuildingType.SHED; t.variant = shrink == 0 ? 1 : 0; }
             case HALL -> { t.w = (big ? 17 : 13) - 2 * shrink; t.d = big && shrink == 0 ? 9 : shrink < 3 ? 8 : 7; }
-            case QUARTERS -> { t.w = 13 - 2 * shrink; t.d = shrink < 3 ? 7 : 6; }
+            case QUARTERS -> { t.w = shrink < 2 ? 13 : 9; t.d = shrink == 0 ? 8 : 7; }
             case KITCHEN -> { t.w = 9 - Math.min(2, shrink); t.d = shrink < 2 ? 7 : 6; }
             case LODGING -> { t.w = 11 - 2 * Math.min(2, shrink); t.d = shrink < 2 ? 7 : 6; }
             default -> { t.w = shrink == 0 ? 9 : 7; t.d = shrink < 2 ? 7 : 6; }
@@ -963,6 +969,7 @@ final class CastleLayout {
         c += 3 * noise(t.x >> 2, t.z >> 2, salt);
         double gate = Math.hypot(hx - q.gate.x, hz - q.gate.z);
         if (t.use == Use.STABLE || t.use == Use.SMITHY || t.use == Use.QUARTERS) c += 0.12 * gate;
+        if (t.use == Use.GUARDROOM) c += 0.6 * gate;
         if (t.use == Use.HALL || t.use == Use.CHAPEL || t.use == Use.LODGING) c -= 0.12 * gate;
         if (t.use == Use.KITCHEN) for (House h : houses) if (h.use == Use.HALL && h.lives(st)) c += 0.25 * Math.hypot(h.x + h.sx() / 2.0 - hx, h.z + h.sz() / 2.0 - hz);
         if (c > 40) return 1e9;

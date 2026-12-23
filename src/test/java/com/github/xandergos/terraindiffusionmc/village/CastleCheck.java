@@ -28,7 +28,7 @@ import java.util.TreeMap;
 
 /**
  * Castles on all kinds of made-up ground, in all sizes, regions and hands: whether they find room, whether every room, tower
- * and piece of wall walk can be reached on foot from the end of the way outside, whether nothing hangs in the air or drops, whether
+ * and piece of wall walk can be reached on foot from the way outside, whether nothing hangs in the air or drops, whether
  * it is light enough inside held ones, whether every chunk order gives the same, how deep walls stand and how steep the way is.
  *
  * <p>{@code CastleCheck part of} runs a share of all cases; {@code -v} tells every case.
@@ -80,10 +80,18 @@ public final class CastleCheck {
             this.l = l;
             this.p = p;
             int r = s.radius() + 56, ax = Integer.MAX_VALUE, az = ax, bx = Integer.MIN_VALUE, bz = bx, lo = 999, hi = 0;
-            for (int z = l.cz - r; z < l.cz + r; z++) for (int x = l.cx - r; x < l.cx + r; x++) if (p.takes(x, z)) { ax = Math.min(ax, x); az = Math.min(az, z); bx = Math.max(bx, x); bz = Math.max(bz, z); lo = Math.min(lo, l.g(x, z)); }
-            for (long k : l.m.keySet()) { hi = Math.max(hi, BlockPos.getY(k)); lo = Math.min(lo, BlockPos.getY(k)); }
-            x0 = ax - 3; z0 = az - 3; y0 = lo - 3;
-            nx = bx + 4 - x0; nz = bz + 4 - z0; ny = hi + 5 - y0;
+            for (int z = l.cz - r; z < l.cz + r; z++) for (int x = l.cx - r; x < l.cx + r; x++) if (p.walled(x, z)) { ax = Math.min(ax, x); az = Math.min(az, z); bx = Math.max(bx, x); bz = Math.max(bz, z); lo = Math.min(lo, l.g(x, z)); }
+            final int M = 24;   // wall, ditch and the first piece of the way
+            x0 = ax - M; z0 = az - M;
+            nx = bx + M + 1 - x0; nz = bz + M + 1 - z0;
+            for (long k : l.m.keySet()) {
+                int x = BlockPos.getX(k), y = BlockPos.getY(k), z = BlockPos.getZ(k);
+                if (x < x0 || z < z0 || x >= x0 + nx || z >= z0 + nz) continue;
+                hi = Math.max(hi, y);
+                lo = Math.min(lo, y);
+            }
+            y0 = lo - 3;
+            ny = hi + 5 - y0;
             b = new BlockState[nx * ny * nz];
             f = new double[b.length][];
             for (int i = 0; i < b.length; i++) { b[i] = l.get(x(i), y(i), z(i)); f[i] = facts(b[i]); }
@@ -107,7 +115,7 @@ public final class CastleCheck {
                     : f[i][1] == 0 ? y(i) + f[i][0] : f[i - up][3] == 0 ? Double.NaN : y(i) - 1 + f[i - up][0];
             int[] q = new int[b.length];
             CastlePlan.Gate g = p.gate();
-            int[] e = g.end() != null ? g.end() : new int[]{g.x(), g.y(), g.z()};
+            int[] e = p.foot != null ? p.foot : new int[]{g.x(), g.y(), g.z()};
             for (int r = 0; r < 4 && n == 0; r++) for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) for (int dy = -2; dy <= 2; dy++) {
                 int i = at(e[0] + dx, e[1] + dy, e[2] + dz);
                 if (i >= 0 && n == 0 && !Double.isNaN(feet[i])) { seen[i] = true; q[n++] = i; }

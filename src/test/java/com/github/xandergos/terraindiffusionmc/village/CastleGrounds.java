@@ -6,9 +6,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Made-up ground for castles: a spur, a hilltop, a ridge, a crag and a river bend, with the unevenness of real ground, and the site on it. */
 public final class CastleGrounds {
@@ -21,11 +19,12 @@ public final class CastleGrounds {
         final long seed;
         final int cx, cz, size;
         final double turn;
-        public final Map<Long, BlockState> m = new HashMap<>();
+        public final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<BlockState> m = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>(1 << 16);
         public final List<String> beings = new ArrayList<>();
         /** Only this chunk is drawn, when set. */
         public int chunkX = Integer.MIN_VALUE, chunkZ;
-        private final Map<Long, Integer> heights = new HashMap<>();
+        private static final int R = 300;
+        private final short[] heights = new short[4 * R * R];
         public static final int WATER = 66;
 
         public Land(Castles.Place place, long seed, int size, int cx, int cz) {
@@ -53,7 +52,12 @@ public final class CastleGrounds {
         private static double ramp(double x, double a, double b) { double t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 
         /** Walking level of the bare ground. */
-        public int g(int x, int z) { return heights.computeIfAbsent(BlockPos.asLong(x, 0, z), k -> (int) Math.round(height(x - cx, z - cz))); }
+        public int g(int x, int z) {
+            int a = x - cx + R, b = z - cz + R;
+            if (a < 0 || b < 0 || a >= 2 * R || b >= 2 * R) return (int) Math.round(height(x - cx, z - cz));
+            int i = b * 2 * R + a;
+            return heights[i] != 0 ? heights[i] : (heights[i] = (short) Math.round(height(x - cx, z - cz)));
+        }
 
         /** Angle of the side where one comes on level ground, in the land's frame turned by {@link #turn}. */
         private double height(double x, double z) {
@@ -65,7 +69,10 @@ public final class CastleGrounds {
                     double out = Math.max(Math.abs(b) - half, a < -wide * 0.4 ? Math.hypot(Math.max(0, -a - wide * 0.4) * 1.05, b) - half : -99);
                     yield 118 + 0.06 * a + n * 0.55 - 46 * ramp(out, -4, 62) - (out > 0 ? Math.min(6, out * 0.5) : 0);
                 }
-                case HILLTOP -> { double r = Math.hypot(a / 1.35, b); yield 122 - 0.0055 * r * r * 30 / wide - 30 * ramp(r, wide * 0.8, wide * 0.8 + 75) + 0.7 * n; }
+                case HILLTOP -> {   // steep on three sides, gentler where one comes up
+                    double r = Math.hypot(a / 1.35, b), soft = r < 1 ? 0 : Math.max(0, (a / 1.35 * 0.76 + b * 0.64) / r), far = 75 + 70 * soft * soft;
+                    yield 122 - 0.0055 * Math.min(r * r, 60 * r - 900) * 30 / wide * (1 - 0.6 * soft) - 30 * ramp(r, wide * 0.8, wide * 0.8 + far) + 0.7 * n;
+                }
                 case RIDGE -> 120 + 3.5 * Math.cos(a / (0.9 * wide)) - 44 * ramp(Math.abs(b + 7 * soft(a, 9, 45, 4)), wide * 0.42, wide * 0.42 + 58) + 0.5 * n - 0.02 * Math.abs(a);
                 case CRAG -> { double r = Math.hypot(a, b) + 5 * soft(x, z, 17, 6); yield 104 + 22 * (1 - ramp(r, 11 + 4 * size, 27 + 5 * size)) - 18 * ramp(r, 30, 90) + 0.5 * n; }
                 case WATER -> {   // level ground in a bend of a river

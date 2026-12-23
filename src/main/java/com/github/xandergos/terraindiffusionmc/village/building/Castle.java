@@ -1302,7 +1302,10 @@ public final class Castle {
                 k.stage(4000 + h.no);
                 switch (h.use) {
                     case HALL -> hall(h);
-                    case QUARTERS -> quarters(h);
+                    case QUARTERS -> k.own(h.no, () -> Quarters.range(k, Quarters.Use.BARRACKS, 2 * ((h.w - 5) / 4), h.d > 7 ? 0 : 1, false, false, false));
+                    case STABLE -> k.own(h.no, () -> Quarters.range(k, Quarters.Use.STABLE, 0, 1, false, false, false));
+                    case ARMOURY -> k.own(h.no, () -> Quarters.range(k, Quarters.Use.ARMOURY, 0, 1, false, false, false));
+                    case GUARDROOM -> k.own(h.no, () -> Quarters.range(k, Quarters.Use.GUARDROOM, h.w > 6 ? 2 : 0, 1, false, false, false));
                     case KITCHEN -> kitchen(h);
                     case LODGING -> lodging(h);
                     default -> store(h);
@@ -1332,23 +1335,6 @@ public final class Castle {
             }
             for (int z : new int[]{2, h.d - 3}) if (k.free(h.w - 2, 3, z)) k.set(h.w - 2, 3, z, facing(B(colour + "_wall_banner"), Direction.WEST));
             for (int x = 3; x < h.w - 2; x += 5) r.lamp(x, mz);
-        }
-
-        /** Beds of the garrison, a table, arms on the wall. */
-        private void quarters(House h) {
-            Box b = new Box(0, 0, h.w - 1, h.d - 1);
-            sh.simple(b, 4, wall(), true, true, 1);
-            Face a = f.face(b, Direction.NORTH);
-            int c = h.w / 2;
-            sh.clear(a, c, c, 0, 2);
-            sh.door(a, c, false);
-            Room r = in.room(new Box(1, 1, h.w - 2, h.d - 2), 0, 5);
-            in.hearth(r, 1, h.d / 2, Direction.WEST, 5);
-            r.beds(h.w / 2);
-            in.table(r);
-            r.anywhere(B("chest"));
-            r.anywhere(B("fletching_table"));
-            in.lamps(r);
         }
 
         private void kitchen(House h) {
