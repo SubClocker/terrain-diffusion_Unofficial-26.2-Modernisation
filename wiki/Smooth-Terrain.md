@@ -149,8 +149,8 @@ running beside it):
 
 - **Drawing:** the smooth surface has as many faces as the cubes had; the borders add about a fifth where the ground is made of many
   kinds of blocks. The effect on frames per second has not been measured on a real graphics card.
-- **Walking:** 200 animals on slopes cost the server about 0.6 to 0.8 ms more in each tick of 50 ms, on level ground
-  less than 0.1 ms.
+- **Walking:** 200 animals on the move cost about 1 ms more in each tick of 50 ms on slopes, on level ground about
+  0.1 ms (measured in single player, other programs running beside it).
 - Switched off, the game builds the ground as before.
 
 ## How it works
