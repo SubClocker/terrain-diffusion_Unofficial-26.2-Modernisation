@@ -246,7 +246,8 @@ final class Cloister {
         yard();
         k.stage(5);
         for (int j = 0; j < most; j++) for (Part q : parts) if (q.floor == j) furnish(q);
-        for (Room r : beds) { if (want <= 0) break; want -= r.beds(want); }
+        // (an empty house has less in its rooms: a bed would find a place there that it does not have when people live in it)
+        if (l.repair > 0) for (Room r : beds) { if (want <= 0) break; want -= r.beds(want); }
         k.stage(6);
         lanterns();
     }

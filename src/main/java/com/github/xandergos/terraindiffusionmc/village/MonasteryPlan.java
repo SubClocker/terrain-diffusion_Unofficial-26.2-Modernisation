@@ -713,6 +713,9 @@ final class MonasteryPlan {
         if (at < 0) return size < 2 && open();   // a hermit needs no gate
         at = straight(in, at, dir, size < 2 ? 3 : 5);
         int x = x0 + at % w, z = z0 + at / w, gy = Math.max(Math.min(t.ground(x + 2 * dir.getStepX(), z + 2 * dir.getStepZ()), t.g[at] + 1), t.g[at] - 1);
+        // not so far below the ground inside, nor above it, that the way to the door would need a leap
+        int within = t.ground(x - 3 * dir.getStepX(), z - 3 * dir.getStepZ());
+        gy = Math.max(Math.min(gy, Math.max(within + 2, t.g[at] - 1)), Math.min(within - 2, t.g[at] + 1));
         gateway(x, z, gy, dir);
         gate = new Gate(x + 3 * dir.getStepX(), z + 3 * dir.getStepZ(), gy, dir);
         inner = new int[]{x - 3 * dir.getStepX(), z - 3 * dir.getStepZ()};
