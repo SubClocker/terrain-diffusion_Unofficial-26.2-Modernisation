@@ -31,6 +31,13 @@ public final class WagonRoadCheck {
         first.merge(rule, String.format(Locale.ROOT, "%.0f %.0f %.0f", x, y, z), (a, b) -> a.length() > 160 ? a : a + "; " + b);
     }
 
+    /** What lies near a sample that may be the reason. */
+    private static String why(Route r, int i) {
+        String q = i < 20 ? " near the start" : i > r.n - 21 ? " near the end" : "";
+        for (Route.Span b : r.spans) if (i > b.i0() - 20 && i < b.i1() + 20) return " by a bridge" + q;
+        return q;
+    }
+
     private static boolean solid(BlockState s) {
         return !s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
     }
@@ -49,13 +56,17 @@ public final class WagonRoadCheck {
             double len = r.s[e] - r.s[i];
             double y0 = GrowthCheck.top(g, r.x[i], r.y[i] + 1, r.z[i]), y1 = GrowthCheck.top(g, r.x[e], r.y[e] + 1, r.z[e]);
             if (len >= 7.5 && Math.abs(y1 - y0) > len / 6 + 0.5) {
-                steep++;
-                note("steep", r.x[i], y0, r.z[i]);
+                if (steep++ % 7 == 0) {
+                    StringBuilder q = new StringBuilder("     climb at " + (int) r.x[i] + " " + (int) r.z[i] + ", level/floor:");
+                    for (int k = Math.max(0, i - 6); k < Math.min(r.n, i + 14); k++) q.append(String.format(Locale.ROOT, " %.2f/%.1f%s", r.y[k], GrowthCheck.top(g, r.x[k], r.y[k] + 1, r.z[k]), r.spanAt(k) != null ? "b" : ""));
+                    System.out.println(q);
+                }
+                note("steep" + why(r, i), r.x[i], y0, r.z[i]);
             }
             double turn = Math.abs(Math.IEEEremainder(r.heading(Math.min(r.n - 3, e)) - r.heading(i), 2 * Math.PI));
             if (len >= 7.5 && turn > 0.3 && len / turn < 8) {
                 tight++;
-                note("bend", r.x[i], y0, r.z[i]);
+                note("bend" + why(r, i), r.x[i], y0, r.z[i]);
             }
             double h = r.heading(i);
             boolean lip = false, wall = false, roof = false;

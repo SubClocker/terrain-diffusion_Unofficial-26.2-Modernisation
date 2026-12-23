@@ -1802,7 +1802,7 @@ abstract class PlanGrowth extends PlanReach {
         for (int q = 0; q < f.n; q++) if (f.s[q] > half + 3 && l.walkable((int) Math.floor(f.x[q]), (int) Math.floor(f.z[q]))) {
             // the terrace it is meant to lead to: it ends at its edge
             if (Double.isNaN(arriving) || q < 8 || Math.hypot(f.x[q] - x, f.z[q] - z) > 14 || Math.abs(levelAt(f.x[q], f.z[q]) - arriving) > 0.1) return null;
-            f = f.part(0, q + 1);
+            f = f.part(0, Math.min(q + 1, f.n - 1));
             break;
         }
         Way lane = lay(end && w.rank > 0 ? w.rank : Math.max(1, Math.min(2, w.rank + 1)), f, levelAt(sx, sz), arriving, false, 0, null, RoadNetwork.PATH);

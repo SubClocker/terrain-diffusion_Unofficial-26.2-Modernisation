@@ -451,6 +451,7 @@ final class RoadTile {
                 q.slopeCost = 9;
                 q.turnCost = 10;
                 q.maxWork = 7;
+                q.bend = 8;
             }
             case RoadNetwork.TRUNK -> {
                 q.half = 2.7;
@@ -461,6 +462,7 @@ final class RoadTile {
                 q.slopeCost = 8;
                 q.turnCost = 9;
                 q.maxWork = 6;
+                q.bend = 8;
             }
             case RoadNetwork.ROAD -> {
                 q.half = 1.6;

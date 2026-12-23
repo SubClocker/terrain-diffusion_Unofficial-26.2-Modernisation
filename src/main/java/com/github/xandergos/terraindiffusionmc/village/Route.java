@@ -41,6 +41,8 @@ final class Route {
         double maxWork = 3.5;
         /** The steepest climb a cart manages, and how deep a cut or how high a bank is dug before the way becomes steeper than that. */
         double cart = 1e9, deep;
+        /** The tightest bend a wagon with its team gets round, as a radius; 0 where nobody drives. */
+        double bend;
         /** How far the line may stray to either side of its shortest way on easy ground, and what draws that. */
         double wander;
         long seed;
@@ -489,6 +491,7 @@ final class Route {
         c.add(new double[]{gx, gz, 1});
         relaxPoints(t, p, c);
         if (p.wander > 0) wander(t, p, c);
+        if (p.bend > 0) widen(t, p, c);
         // uniform cubic B-spline, the ends met by threefold points
         List<double[]> v = new ArrayList<>();
         v.add(c.get(0));
@@ -557,6 +560,39 @@ final class Route {
                 q[0] = nx;
                 q[1] = nz;
             }
+    }
+
+    /** Draws bends that are too tight for a wagon out into wider ones: their points move towards the chord, up to nine blocks. */
+    private static void widen(Terrain t, Params p, List<double[]> c) {
+        int n = c.size();
+        double[][] o = new double[n][];
+        for (int i = 0; i < n; i++) o[i] = c.get(i).clone();
+        short[] dw = t.waterDistance();
+        int near = (int) Math.round((p.half + 0.8) * 2);
+        for (int pass = 0; pass < 24; pass++) {
+            boolean moved = false;
+            for (int i = 1; i < n - 1; i++) {
+                double[] q = c.get(i), a = c.get(i - 1), b = c.get(i + 1);
+                double la = Math.hypot(q[0] - a[0], q[1] - a[1]), lb = Math.hypot(b[0] - q[0], b[1] - q[1]);
+                if (la < 0.5 || lb < 0.5) continue;
+                double turn = Math.abs(Math.IEEEremainder(Math.atan2(b[1] - q[1], b[0] - q[0]) - Math.atan2(q[1] - a[1], q[0] - a[0]), 2 * Math.PI));
+                if (turn < 0.05 || (la + lb) / 2 / turn >= 1.5 * p.bend) continue;
+                // the point itself, and its neighbours outward, so that the bend grows longer
+                for (int k = -1; k <= 1; k++) {
+                    int j = i + k;
+                    if (j < 1 || j >= n - 1 || c.get(j)[2] != 0) continue;
+                    double[] v = c.get(j), l = c.get(j - 1), r = c.get(j + 1);
+                    double nx = v[0] + (k == 0 ? 0.5 : 0.2) * ((l[0] + r[0]) / 2 - v[0]), nz = v[1] + (k == 0 ? 0.5 : 0.2) * ((l[1] + r[1]) / 2 - v[1]);
+                    int xi = (int) Math.floor(nx), zi = (int) Math.floor(nz);
+                    if (Math.hypot(nx - o[j][0], nz - o[j][1]) > 9 || !t.in(xi, zi) || dw[t.i(xi, zi)] <= near) continue;
+                    if (Math.abs(t.ground(xi, zi) - t.ground((int) Math.floor(o[j][0]), (int) Math.floor(o[j][1]))) > 3) continue;
+                    v[0] = nx;
+                    v[1] = nz;
+                    moved = true;
+                }
+            }
+            if (!moved) break;
+        }
     }
 
     /** Lets a line stray from side to side, as a street does that was trodden before it was built along; it keeps to its level. */
