@@ -62,6 +62,20 @@ public class Proof implements FabricClientGameTest {
             new Worlds().run(ctx);
             return;
         }
+        String name = Boolean.getBoolean("td.cubic") ? "on" : "off";
+        boolean ordinary = System.getProperty("td.run", "").equals("ordinary"), rest = System.getProperty("td.run", "").equals("rest");
+        if (ordinary || rest) {
+            Ordinary.run(ctx, name + "_1");
+            Ordinary.run(ctx, name + "_2");
+            if (ordinary) {
+                say("RESULT ordinary: done");
+                return;
+            }
+        }
+        if (System.getProperty("td.run", "").equals("memory")) {
+            MemoryRun.run(ctx);
+            return;
+        }
         if (Boolean.getBoolean("td.cost")) {
             new cubicproof.cost.CostRun().run(ctx);
             return;
@@ -76,16 +90,17 @@ public class Proof implements FabricClientGameTest {
             say("the world is open again");
             again(ctx, sp);
         }
+        if (rest) Ordinary.run(ctx, name + "_3_after_the_tall_world");
         say(wrong == 0 ? "RESULT pictures: pass" : "RESULT pictures: " + wrong + " wrong");
     }
 
     public static TestSingleplayerContext create(ClientGameTestContext ctx, String preset) {
         return ctx.worldBuilder().setUseConsistentSettings(false).adjustSettings(s -> {
             s.setSeed("cubic");
-            s.setGenerateStructures(false);
+            s.setGenerateStructures(preset.indexOf(':') > 0);
             s.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
             s.setWorldType(new WorldCreationUiState.WorldTypeEntry(s.getSettings().worldgenLoadContext().lookupOrThrow(Registries.WORLD_PRESET)
-                    .getOrThrow(ResourceKey.create(Registries.WORLD_PRESET, Identifier.fromNamespaceAndPath("cubicproof", preset)))));
+                    .getOrThrow(ResourceKey.create(Registries.WORLD_PRESET, preset.indexOf(':') > 0 ? Identifier.parse(preset) : Identifier.fromNamespaceAndPath("cubicproof", preset)))));
         }).create();
     }
 

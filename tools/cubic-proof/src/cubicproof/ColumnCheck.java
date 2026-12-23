@@ -32,6 +32,14 @@ final class ColumnCheck {
         int bad = 0;
         weigh(null, 50, 0); // classes and tables loaded
         double surface = 0;
+        {
+            Object[] keep = new Object[100];
+            LevelChunkSection[] one = column(new ChunkPos(0, 0), 0).getSections();
+            long before = used();
+            for (int i = 0; i < keep.length; i++) keep[i] = java.util.Arrays.stream(one).map(q -> q instanceof SharedSection h ? h.own() : q.copy()).toArray();
+            System.out.printf("[columns] sections as the game holds them: %.1f kB a column%n", (used() - before) / 1000.0 / keep.length);
+            keep[0] = null;
+        }
         for (int ground : new int[]{0, 8_000}) for (String kind : new String[]{"made", "given on", "copied for saving", "received"}) {
             if (kind.equals("made")) surface = surface();
             double b = weigh(kind, N, ground) - (kind.equals("received") ? surface : kind.equals("given on") ? 0 : surface);
@@ -43,6 +51,8 @@ final class ColumnCheck {
             System.out.println("[columns] light: TOO MUCH, most is " + MOST / 1000 + " kB");
             bad++;
         }
+        // the same columns as the game would hold them, every section one of its own and every one reported
+        for (int[] q : new int[][]{{0, 0}, {8_000, 0}, {0, 10_900}}) light(q[0], q[1], true);
         System.out.println("[columns] open: rock of one kind only. Ores, caves and borders of rock layers need sections of their own, some 2.5 kB each, until cubes load by distance.");
         System.out.println("[columns] RESULT " + (bad == 0 ? "pass" : bad + " too heavy"));
         WidePos.on = false;
@@ -127,7 +137,11 @@ final class ColumnCheck {
 
     /** The light engine keeps a record for each section that is not air. */
     private static double light(int ground, int sea) {
-        int n = 15; // columns square
+        return light(ground, sea, false);
+    }
+
+    private static double light(int ground, int sea, boolean game) {
+        int n = game ? 9 : 15; // columns square
         Map<ChunkPos, ProtoChunk> all = new HashMap<>();
         for (int i = 0; i < n * n; i++) {
             ChunkPos p = new ChunkPos(i % n, i / n);
@@ -152,14 +166,17 @@ final class ColumnCheck {
         long before = used(), t = System.nanoTime();
         LevelLightEngine light = new LevelLightEngine(g, true, true);
         for (ProtoChunk c : all.values()) {
-            LightCheck.report(light, c);
+            if (game) {
+                for (int k = 0; k < c.getSectionsCount(); k++)
+                    if (!c.getSection(k).hasOnlyAir()) light.updateSectionStatus(net.minecraft.core.SectionPos.of(c.getPos(), c.getSectionYFromSectionIndex(k)), false);
+            } else LightCheck.report(light, c);
             light.setLightEnabled(c.getPos(), true);
             light.propagateLightSources(c.getPos());
         }
         light.runLightUpdates();
         double ms = (System.nanoTime() - t) / 1e6 / (n * n);
         double b = (used() - before) / (double) (n * n);
-        System.out.printf("[columns] light, %s at %,d: %.1f kB a column (%d x %d columns, %d sections with blocks each), %.1f ms each%n", sea > 0 ? "sea of " + sea + " blocks" : "ground", ground, b / 1000, n, n, column(new ChunkPos(0, 0), ground).getSectionIndex(ground), ms);
+        System.out.printf("[columns] light%s, %s at %,d: %.1f kB a column (%d x %d columns, %d sections with blocks each), %.1f ms each%n", game ? " as the game does it" : "", sea > 0 ? "sea of " + sea + " blocks" : "ground", ground, b / 1000, n, n, column(new ChunkPos(0, 0), ground).getSectionIndex(ground), ms);
         if (light.getRawBrightness(new BlockPos(100, ground, 100), 0) != 15) System.out.println("[columns] and it is dark on the ground");
         return b;
     }
