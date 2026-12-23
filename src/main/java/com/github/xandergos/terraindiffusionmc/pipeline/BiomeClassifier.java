@@ -206,6 +206,7 @@ public final class BiomeClassifier {
         Pixel p = new Pixel();
         float[] clim = new float[4], terr = new float[4], d = new float[2];
         float seaK = field.seaWarpFraction();
+        EcotoneField.Spread spread = field.spread;
         for (int a = 0; a < QH; a++) {
             int bz = 4 * (qz0 + a) + 2;
             int r = Math.max(0, Math.min(HE - 1, bz - i0E));
@@ -227,7 +228,7 @@ public final class BiomeClassifier {
                 // regression (t = tBase + beta * elev) is read there, so a displacement never carries a
                 // valley's warmth onto a ridge or back (that would bias every curved slope), nor another
                 // lapse rate onto high ground.
-                EcotoneField.displacement(bz, bx, d);
+                EcotoneField.displacement(spread, bz, bx, d);
                 double wz = bz + d[0], wx = bx + d[1];
                 float betaHere = field.base(EcotoneField.C_BETA, bz, bx);
                 float tW = clim[0] + field.base(EcotoneField.C_TBASE, wz, wx) - field.base(EcotoneField.C_TBASE, bz, bx);
@@ -236,7 +237,7 @@ public final class BiomeClassifier {
                 float cvW = field.base(EcotoneField.C_PCV, wz, wx);
                 float seaW = field.land(EcotoneField.L_LAND + 3, bz + seaK * d[0], bx + seaK * d[1]);
 
-                // Local terms, bounded by how far they may move a border (LOCAL_REACH_BLOCKS along the
+                // Local terms, bounded by how far they may move a border (the reach along the
                 // local temperature gradient), so they ruffle borders and belts but never scatter a
                 // neighbouring zone over plains where the climate hardly changes:
                 // - a height dither: ragged tree line and altitudinal belts;
@@ -246,14 +247,14 @@ public final class BiomeClassifier {
                 //   (sea-level) temperature gradient; its moisture only by the local reach.
                 float gT = gradient(field, true, EcotoneField.L_CLIMATE, bz, bx);
                 float gBase = gradient(field, false, EcotoneField.C_TBASE, bz, bx);
-                float localCap = gT * EcotoneField.LOCAL_REACH_BLOCKS;
-                float dJit = clampAbs(betaHere * EcotoneField.elevationJitter(bz, bx), localCap);
+                float localCap = gT * spread.reach();
+                float dJit = clampAbs(betaHere * EcotoneField.elevationJitter(spread, bz, bx), localCap);
                 int rn = Math.max(0, r - 2), rs = Math.min(HE - 1, r + 2);
                 float gz = (elevE[rs * WE + c] - elevE[rn * WE + c]) / ((rs - rn) * pixelSizeM);
                 float north = Math.max(-1f, Math.min(1f, 2.5f * gz));
                 float gP = gradient(field, false, EcotoneField.C_P, bz, bx) / Math.max(50f, clim[2]);
-                float dT = clampAbs(-EcotoneField.TOPO_T * north, localCap + gBase * EcotoneField.WARP_BLOCKS);
-                float pf = 1f + clampAbs(EcotoneField.TOPO_P * north, gP * EcotoneField.LOCAL_REACH_BLOCKS);
+                float dT = clampAbs(-EcotoneField.TOPO_T * north, localCap + gBase * spread.warp());
+                float pf = 1f + clampAbs(EcotoneField.TOPO_P * north, gP * spread.reach());
                 p.eco(tW + dJit, sW, pW, cvW, seaW, wx * pixelSizeM, wz * pixelSizeM, dT, pf);
 
                 int k = a * QW + b;

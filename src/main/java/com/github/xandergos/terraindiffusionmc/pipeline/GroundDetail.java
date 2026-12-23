@@ -736,10 +736,10 @@ final class GroundDetail {
         float[] node = new float[na * nb];
         for (int b = 0; b < nb; b++) {
             for (int a = 0; a < na; a++) {
-                float mx = (la0 + a) * L * bm, mz = (lb0 + b) * L * bm;
-                float wx = mx + 22f * UNEVEN_WARP.GetNoise(mx / 120f, mz / 120f);
-                float wz = mz + 22f * UNEVEN_WARP.GetNoise(mx / 120f + 37.1f, mz / 120f - 11.7f);
-                node[b * na + a] = amp * UNEVEN.GetNoise(wx / 55f, wz / 55f);
+                double mx = ExactPlaces.of((la0 + a) * L * (double) bm), mz = ExactPlaces.of((lb0 + b) * L * (double) bm);
+                double wx = ExactPlaces.of(mx + 22f * UNEVEN_WARP.at(mx / 120.0, mz / 120.0));
+                double wz = ExactPlaces.of(mz + 22f * UNEVEN_WARP.at(ExactPlaces.of(mx / 120.0) + 37.1f, ExactPlaces.of(mz / 120.0) - 11.7f));
+                node[b * na + a] = amp * UNEVEN.at(wx / 55.0, wz / 55.0);
             }
         }
         float[] tex = new float[H2 * W2];

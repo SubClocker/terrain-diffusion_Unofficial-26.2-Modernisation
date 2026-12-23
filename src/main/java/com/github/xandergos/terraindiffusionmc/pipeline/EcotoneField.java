@@ -23,12 +23,37 @@ import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
  * for every tile), so tiles join without seams.
  */
 final class EcotoneField {
-    /** Typical displacement scale (blocks): borders wander by up to about 1.6 times this. */
-    static final float WARP_BLOCKS = 96f;
-    /** Largest displacement the field can produce (blocks); the climate grid is padded by it. */
-    static final float WARP_MAX = 1.6f * WARP_BLOCKS + 1f;
-    /** Wavelengths (blocks) of the displacement octaves (lobes, then fingers along them). */
-    private static final float[] WARP_OCTAVES = {256f, 64f};
+    /**
+     * How far borders wander, all in blocks.
+     *
+     * @param warp   typical displacement: borders wander by up to about 1.6 times this
+     * @param most   largest displacement the field can produce; the climate grid is padded by it
+     * @param reach  the local terms (height dither, slope aspect) may move a border by at most this many blocks
+     *               along the temperature gradient where they act: on the plains, where the climate hardly changes,
+     *               they can not scatter islands of a neighbouring zone far from its border
+     * @param lobes  wavelengths of the displacement octaves (lobes, then fingers along them)
+     * @param dither wavelengths of the height dither
+     */
+    record Spread(float warp, float most, float reach, float[] lobes, float[] dither) {
+        /** Worlds of scale 1 to 8: the same blocks at every scale. */
+        private static final Spread BLOCKS = of(96f, 12f, new float[]{256f, 64f}, new float[]{64f, 24f});
+
+        /** A metre world: what those are in metres at scale 8 (3.75 m a block), and one finer octave, for whoever walks along. */
+        private static Spread metres(float perBlock) {
+            return of(360f / perBlock, 45f / perBlock, new float[]{960f / perBlock, 240f / perBlock, 60f / perBlock},
+                    new float[]{240f / perBlock, 90f / perBlock, 30f / perBlock});
+        }
+
+        private static Spread of(float warp, float reach, float[] lobes, float[] dither) {
+            return new Spread(warp, 1.6f * warp + 1f, reach, lobes, dither);
+        }
+
+        /** For a grid of {@code scale} cells to a native pixel of 30 m. */
+        static Spread at(int scale) {
+            return ExactPlaces.on() ? metres(30f / scale) : BLOCKS;
+        }
+    }
+
     /** Weight of each displacement octave relative to the one before. */
     static final float WARP_FALLOFF = 0.35f;
     /**
@@ -45,14 +70,6 @@ final class EcotoneField {
      * get a ragged edge (tongues of forest up the slope, meadow down it).
      */
     static final float ELEV_JITTER_M = 40f;
-    /**
-     * The local terms (height dither, slope aspect) may move a border by at most this many blocks
-     * along the temperature gradient where they act: on the plains, where the climate hardly changes,
-     * they can not scatter islands of a neighbouring zone far from its border.
-     */
-    static final float LOCAL_REACH_BLOCKS = 12f;
-    /** Wavelengths (blocks) of the height dither. */
-    private static final float[] JITTER_OCTAVES = {64f, 24f};
 
     private static final FastNoiseLite WARP_X = simplex(424242), WARP_Z = simplex(434343);
     private static final FastNoiseLite JITTER = simplex(454545);
@@ -64,6 +81,7 @@ final class EcotoneField {
 
     private final Grid climate, land;
     private final int scale;
+    final Spread spread;
 
     private record Grid(float[] data, int channels, int nH, int nW, int i0n, int j0n) {
     }
@@ -77,6 +95,7 @@ final class EcotoneField {
     EcotoneField(float[] base, int cH, int cW, int ci0, int cj0,
                  float[] elev, float[] landf, int lH, int lW, int li0, int lj0, int scale) {
         this.scale = scale;
+        this.spread = Spread.at(scale);
         this.climate = new Grid(base, C_CHANNELS, cH, cW, ci0, cj0);
         int n = lH * lW, cn = cH * cW;
         float[] d = new float[L_CHANNELS * n];
@@ -99,7 +118,7 @@ final class EcotoneField {
 
     /** Native pixels the climate window must reach beyond the tile (each side) for a margin of {@code marginBlocks}. */
     static int climatePad(int scale, int marginBlocks) {
-        return (int) Math.ceil((WARP_MAX + marginBlocks + 16f) / scale) + 2;
+        return (int) Math.ceil((Spread.at(scale).most + marginBlocks + 16f) / scale) + 2;
     }
 
     /** Native pixels the land window must reach beyond the tile (each side) for a margin of {@code marginBlocks}. */
@@ -109,12 +128,12 @@ final class EcotoneField {
 
     /** Largest displacement (blocks) of the sea fraction at this scale. */
     static float seaWarpBlocks(int scale) {
-        return Math.min(WARP_MAX, SEA_WARP_NATIVE * (float) scale);
+        return Math.min(Spread.at(scale).most, SEA_WARP_NATIVE * (float) scale);
     }
 
     /** The share of the displacement the sea fraction is read through (it is shorter at small scales). */
     float seaWarpFraction() {
-        return seaWarpBlocks(scale) / WARP_MAX;
+        return seaWarpBlocks(scale) / spread.most;
     }
 
     /** Climate grid channel {@code ch} (C_*) at block row bz, column bx. */
@@ -149,29 +168,29 @@ final class EcotoneField {
 
     /**
      * The displacement (blocks) at a block position, into {@code out} as {dz, dx}: fractal simplex noise
-     * with octaves {@link #WARP_OCTAVES}, so a border moves by at most {@link #WARP_MAX} blocks however
+     * with the octaves {@link Spread#lobes}, so a border moves by at most {@link Spread#most} blocks however
      * slowly the climate changes there, and wanders in lobes and fingers on several scales.
      */
-    static void displacement(double bz, double bx, float[] out) {
+    static void displacement(Spread spread, double bz, double bx, float[] out) {
         float dx = 0f, dz = 0f, amp = 1f, norm = 0f;
-        for (int o = 0; o < WARP_OCTAVES.length; o++) {
-            float wl = WARP_OCTAVES[o];
+        for (int o = 0; o < spread.lobes.length; o++) {
+            float wl = spread.lobes[o];
             double x = ExactPlaces.of(bx / wl), z = ExactPlaces.of(bz / wl);
             dx += amp * WARP_X.at(x + 17.1f * o, z - 3.7f * o);
             dz += amp * WARP_Z.at(x - 9.3f * o, z + 21.4f * o);
             norm += amp;
             amp *= WARP_FALLOFF;
         }
-        float k = 1.6f * WARP_BLOCKS / norm;
+        float k = 1.6f * spread.warp / norm;
         out[0] = dz * k;
         out[1] = dx * k;
     }
 
     /** Height dither (m) at a block position, within about +-{@link #ELEV_JITTER_M}. */
-    static float elevationJitter(double bz, double bx) {
+    static float elevationJitter(Spread spread, double bz, double bx) {
         float v = 0f, amp = 1f, norm = 0f;
-        for (int o = 0; o < JITTER_OCTAVES.length; o++) {
-            float wl = JITTER_OCTAVES[o];
+        for (int o = 0; o < spread.dither.length; o++) {
+            float wl = spread.dither[o];
             v += amp * JITTER.at(ExactPlaces.of(bx / wl) + 5.3f * o, ExactPlaces.of(bz / wl) - 11.9f * o);
             norm += amp;
             amp *= 0.5f;
