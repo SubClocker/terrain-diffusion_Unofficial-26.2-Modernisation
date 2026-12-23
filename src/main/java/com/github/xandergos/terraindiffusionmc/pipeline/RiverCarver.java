@@ -123,8 +123,6 @@ final class RiverCarver {
         final float[] cut, cut2;
         /** Relief version 7: the mean speed (m/s) of the nearest channel ({@link RiverHydraulics}). */
         final float[] speed;
-        /** Relief version 7: whether the nearest channel is an arm of a delta. */
-        final boolean[] arm;
 
         Near(int size, boolean v4, boolean v7) {
             level2 = v7 ? new float[size] : null;
@@ -146,7 +144,6 @@ final class RiverCarver {
             slope2 = v7 ? new float[size] : null;
             outer2 = v7 ? new float[size] : null;
             speed = v7 ? new float[size] : null;
-            arm = v7 ? new boolean[size] : null;
             best = new float[size];
             Arrays.fill(best, Float.MAX_VALUE);
             d = new float[size];
@@ -494,7 +491,6 @@ final class RiverCarver {
                                     near.meanDepth[p] = lerp(bedProf.h[k], bedProf.h[k + 1], t);
                                     near.freeWave[p] = bedProf.still ? -1f : bedProf.freeWave;
                                     near.speed[p] = lerp(bedProf.speed[k], bedProf.speed[k + 1], t);
-                                    near.arm[p] = bedProf.arm;
                                 } else if (v7) {
                                     near.d50[p] = near.speed[p] = 0f;
                                 }
@@ -645,13 +641,12 @@ final class RiverCarver {
                         }
                         anyWater = true;
                     } else if (v4 && yw == sea && ground0[p] >= 0f && yOf(toShort(h), scale) < sea) {
-                        // a channel at sea level cut into land by the coast is the sea's: its water
-                        // stands at sea level (still, but in the arms of a delta), so no dry trench
-                        // lies below the sea inland
+                        // a channel at sea level cut into land by the coast: its water stands at sea
+                        // level, so no dry trench lies below the sea inland, and runs on to the coast
                         water[p] = toShort(0f);
                         flow[p] = 0;
                         speed[p] = 0;
-                        if (bed != null && near.arm[p]) armCurrent(near, p, depth, u, bm, bed, flow, speed);
+                        if (bed != null) currentAtSeaLevel(near, p, depth, u, bm, bed, flow, speed);
                         anyWater = true;
                     }
                 } else {
@@ -845,8 +840,11 @@ final class RiverCarver {
         return RiverHydraulics.local(near.speed[p], narrow ? 1f : depth / Math.max(0.05f, near.meanDepth[p]), narrow ? 0f : u, pool);
     }
 
-    /** The current of a delta's arm at sea level: by its share of the river's water. */
-    private static void armCurrent(Near near, int p, float depth, float u, float bm, byte[] bed, short[] flow, byte[] speed) {
+    /**
+     * The current of a river at sea level, where the fall of its water says nothing any more: by the water it carries and its
+     * section there ({@link RiverHydraulics#meanSpeed}). None in an oxbow, whose speed is 0.
+     */
+    private static void currentAtSeaLevel(Near near, int p, float depth, float u, float bm, byte[] bed, short[] flow, byte[] speed) {
         if (!(near.speed[p] > 0f)) return;
         float v = speedAt(near, p, bed[p], depth, u, bm);
         int angle = Math.floorMod(Math.round((float) Math.atan2(near.di[p], near.dj[p]) / (2f * (float) Math.PI) * 256f), 256);

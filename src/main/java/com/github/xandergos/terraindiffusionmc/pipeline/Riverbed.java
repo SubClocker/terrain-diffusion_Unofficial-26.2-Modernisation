@@ -116,11 +116,8 @@ public final class Riverbed {
         /** Free riffle-pool wavelength, in half widths (10 to 14: five to seven widths). */
         final float freeWave;
         final boolean still;
-        /** Whether it is an arm of a delta or the river that feeds them, whose water runs at sea level too. */
-        final boolean arm;
 
-        Profile(int n, float freeWave, boolean still, boolean arm) {
-            this.arm = arm;
+        Profile(int n, float freeWave, boolean still) {
             cLag = new float[n];
             bendEnv = new float[n];
             slope = new float[n];
@@ -137,7 +134,7 @@ public final class Riverbed {
         int n = r.n;
         float freeWave = 2f * (5f + 2f * ((salt * 0.618034f) % 1f));
         boolean still = r.kind == RiverRouter.OXBOW;
-        Profile pr = new Profile(n, freeWave, still, r.toArms || r.kind == com.github.xandergos.terraindiffusionmc.hydro.RiverDelta.ARM);
+        Profile pr = new Profile(n, freeWave, still);
         float[] al = r.along;
         // phase lag (pyRiverBed planform.phase_lag): C_lag(s) = sum w(xi) C(s - xi), w falling
         // linearly from the node to zero LAG_WIDTHS channel widths upstream; the continuous
@@ -209,7 +206,7 @@ public final class Riverbed {
                 pr.speed[k] = RiverHydraulics.meanSpeed(q, 2f * r.halfWidth[k], s, d, r.mouth ? end - al[k] : -1.0, 0.667 * r.depth[k]);
             }
         }
-        if (pr.arm && r.mouth) seaTakesOver(pr, r);
+        if (r.mouth && !still) seaTakesOver(pr, r);
         if (!still) graded(pr.d50, r);
         // Where the course goes on in the next cell (its corridor at the edge, laid alike from both sides) the slope is
         // known on one side only, and the corridor's water stands level: over the stretch the slope is averaged on, the
@@ -226,12 +223,20 @@ public final class Riverbed {
         return pr;
     }
 
-    /** Where the sea takes an arm's water over: over the last eight widths before the coast the current falls to a quarter, and to nothing out in the sea. */
+    private static final float TIDAL_M = 2f;
+
+    /**
+     * Where the sea takes a river's water over: over the last eight widths before the coast, as far as its water stands less
+     * than {@link #TIDAL_M} over the sea, the current falls to a quarter; an arm of a delta goes on some way into the sea, where it falls to nothing.
+     */
     private static void seaTakesOver(Profile pr, RiverRouter.Reach r) {
-        int n = r.n, shore = Math.max(0, n - 1 - com.github.xandergos.terraindiffusionmc.hydro.RiverDelta.OUT);
-        float coast = r.along[shore], end = r.along[n - 1];
-        for (int k = 0; k < n; k++) {
-            float way = 8f * com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.width(r.discharge[k]);
+        int n = r.n, shore = r.kind == com.github.xandergos.terraindiffusionmc.hydro.RiverDelta.ARM
+                ? Math.max(0, n - 1 - com.github.xandergos.terraindiffusionmc.hydro.RiverDelta.OUT) : n - 1, low = shore;
+        while (low > 0 && r.level[low - 1] <= TIDAL_M) low--;
+        float coast = r.along[shore], end = r.along[n - 1], level = coast - r.along[low];
+        for (int k = low; k < n; k++) {
+            float q = r.discharge != null ? r.discharge[k] : r.halfWidth[k] * r.halfWidth[k] / 16f;
+            float way = Math.max(1f, Math.min(level, 8f * com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.width(q)));
             float t = Math.max(0f, Math.min(1f, (coast - r.along[k]) / way));
             pr.speed[k] *= k > shore ? 0.25f * (end - r.along[k]) / Math.max(1f, end - coast) : 0.25f + 0.75f * t * t * (3f - 2f * t);
         }

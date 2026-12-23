@@ -507,8 +507,6 @@ public final class RiverRouter {
         public float oxbowAge;
         /** Relief version 7 with meanders: whether the reach was laid along a meander belt (diagnostics). */
         public boolean meandered;
-        /** Whether it leads to a delta ({@link RiverDelta}), to its head or into an arm: its water runs on at sea level, as that of the arms. */
-        public boolean toArms;
 
         Reach(float[] i, float[] j, float[] level, float[] halfWidth, float[] depth, float[] bank, float[] reachLimit,
               boolean mouth) {

@@ -422,8 +422,8 @@ shore lies a shallow platform, then the delta's front. With a strong tide the ar
 as funnels: at its mouth an arm is as many times wider as the tide's water is more than the river's own, and that falls to a third
 over every fifth of the delta's length further up. Long islands lie along the stream in them.
 
-**Water.** The river runs on where it reaches sea level above its delta, and every arm runs by its share of the river's water over its own width and depth, some 0.2 to 0.4 m/s, slower where a strong
-tide has widened it. Over the last eight widths before the coast the sea takes over and the current falls to a quarter. Bald
+**Water.** Every arm runs by its share of the river's water over its own width and depth, some 0.2 to 0.4 m/s, slower where a strong
+tide has widened it, and slows to the coast as every river does (see [The river current](#the-river-current)). Bald
 cypress, nipa and mangroves, which can stand in water, grow in an arm only within two blocks of its bank.
 
 **Plants** follow the height above the arm, the age, the salt and the climate: see [[Biome Selection|Biome-Selection]], *Deltas*.
@@ -531,6 +531,9 @@ mobs, in main rivers, tributaries and small streams alike.
   the banks; riffles run quicker than the mean, pools slower. With height above the bed it follows a one-sixth power
   law.
 - **Near the sea** a large river slows: the sea's level reaches inland and the section grows (the backwater).
+- **At sea level** a river runs on to the coast. Its water does not fall there any more, so its speed follows from the water it
+  carries and its width and depth alone. Over the last eight widths before the coast the sea takes over and the current falls to a
+  quarter. Only the open sea, lakes and cut-off loops stand still.
 - **After rain** the discharge rises, up to 12 times in a brook and 3 times in a large river, and the speed with its
   power 0.34 (Leopold and Maddock 1953). The rain of the last ten minutes where you are counts.
 - **Lakes are still.**
