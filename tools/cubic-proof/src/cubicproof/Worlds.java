@@ -51,7 +51,26 @@ final class Worlds {
     /** x, y, z of the middle of each building in the tall world: the three heights near 0, and two corners of the planet. */
     static final int[][] PLACES = {{0, 0, 0}, {1024, 8_000, 0}, {2048, -10_000, 0}, {19_902_464 + 1024, 8_000, 9_952_256}, {-19_902_464 + 2048, -10_000, -9_952_256}};
 
+    /** The longest tick of the server and the longest time the window stood still, since the last {@link #clock()}. */
+    private static volatile long tickStart, longestTick, lastFrame, longestStill;
+
+    private static void clock() {
+        longestTick = longestStill = 0;
+        lastFrame = System.nanoTime();
+    }
+
+    private static String clocks() {
+        return String.format("longest tick of the server %.2f s, the window stood still for at most %.2f s", longestTick / 1e9, longestStill / 1e9);
+    }
+
     void run(ClientGameTestContext ctx) {
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_SERVER_TICK.register(s -> tickStart = System.nanoTime());
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(s -> longestTick = Math.max(longestTick, System.nanoTime() - tickStart));
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            long t = System.nanoTime();
+            longestStill = Math.max(longestStill, t - lastFrame);
+            lastFrame = t;
+        });
         packing(ctx, null, false, "title before");
         TestWorldSave plain, tall;
         long[] first;
@@ -213,14 +232,22 @@ final class Worlds {
         int[] c = {64, 0, 0};
         go(ctx, sp, c);
         String open = sky(ctx, sp, c);
+        clock();
+        light(ctx, sp);
+        String idle = clocks();
+        clock();
         long t0 = System.nanoTime();
         plate(sp, c, y, Blocks.STONE.defaultBlockState());
+        say(String.format("the plate of 2,304 blocks at %d was set in %.2f s", y, (System.nanoTime() - t0) / 1e9));
         light(ctx, sp);
         long t1 = System.nanoTime();
+        say("while it went dark: " + clocks() + "; with nothing to do: " + idle);
+        clock();
         String shade = sky(ctx, sp, c);
         plate(sp, c, y, Blocks.AIR.defaultBlockState());
         light(ctx, sp);
         String again = sky(ctx, sp, c);
+        say("while it grew light again: " + clocks());
         // full shade under the middle: 24 blocks from the edge, light falls by one a block from 15 past the edge
         must(open.equals("15 15 15 / 15 15 15") && shade.equals("0 4 15 / 0 4 15") && again.equals(open),
                 String.format("shadow of a plate at %d on the ground at 0 (middle, 10 inside the edge, outside; server / client): %s, before %s, after %s; %.1f s and %.1f s", y, shade, open, again, (t1 - t0) / 1e9, (System.nanoTime() - t1) / 1e9));
@@ -251,8 +278,12 @@ final class Worlds {
             if (y > -40 && y < 60) y += 200;
             edits.put(new BlockPos(r.nextInt(-32, 48), y, r.nextInt(-32, 48)), KINDS[r.nextInt(KINDS.length)].defaultBlockState());
         }
+        clock();
+        long t0 = System.nanoTime();
         sp.getServer().runOnServer(s -> edits.forEach((p, b) -> s.overworld().setBlock(p, b, 2 | 16)));
+        long t1 = System.nanoTime();
         light(ctx, sp);
+        say(String.format("10,000 blocks: set in %.1f s, light finished after %.1f s more; ", (t1 - t0) / 1e9, (System.nanoTime() - t1) / 1e9) + clocks());
         int bad = sp.getServer().computeOnServer(s -> (int) edits.entrySet().stream().filter(e -> s.overworld().getBlockState(e.getKey()) != e.getValue()).count());
         int badC = ctx.computeOnClient(mc -> (int) edits.entrySet().stream().filter(e -> mc.level.getBlockState(e.getKey()) != e.getValue()).count());
         must(bad == 0 && badC == 0, edits.size() + " blocks from " + WidePos.MIN_Y + " to " + WidePos.MAX_Y + ": " + bad + " wrong on the server, " + badC + " on the client");
