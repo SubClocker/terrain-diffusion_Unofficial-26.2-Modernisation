@@ -170,14 +170,27 @@ public final class WorldPipeline implements AutoCloseable {
 
     /** {@link #setWorld(long, ContinentSize)} for a planet world when {@code planet}. */
     public void setWorld(long newSeed, ContinentSize continents, boolean planet) {
+        setWorld(newSeed, continents, planet, false);
+    }
+
+    /** {@code anew}: also when it is the same world (an option that shapes the land was changed). */
+    void setWorld(long newSeed, ContinentSize continents, boolean planet, boolean anew) {
         long s = newSeed & 0xFFFFFFFFFFFFFFFFL;
-        if (s == this.seed && continents == conditioning.size() && planet == (conditioning.planet() != null)
+        if (!anew && s == this.seed && continents == conditioning.size() && planet == (conditioning.planet() != null)
                 && (!planet || conditioning.plates() == com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on())) return;
         this.seed = s;
         // what is kept of the last world goes first: a planet's map takes much memory while it is made
         tileStore.clearAllCaches();
         detailCondCache.clear();
         Volcanism.forget();
+        SeaIceField.forget();
+        PolynyaField.forget();
+        if (anew) {   // (these know a world by its seed)
+            LandscapeEvolutionPass.clear();
+            CoastEvolution.clear();
+            BarrierIslands.clear();
+            GlacialSculpt.clear();
+        }
         this.conditioning = Conditioning.of(s, continents, planet);
         applyPeriods();
         this.hydro = new HydroNetwork(this::getHydroCoarse, s);

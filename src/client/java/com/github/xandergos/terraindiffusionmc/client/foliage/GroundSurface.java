@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.foliage;
 
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
@@ -39,6 +40,25 @@ public interface GroundSurface {
 
     /** Whether the ground goes on past this side of the block at much the same height, so that blades may stand across the edge. */
     boolean continues(BlockGetter level, BlockPos pos, BlockPos.MutableBlockPos scratch, Direction side);
+
+    /** Whether the ground reaches to (x, z), which may lie a little past the block's sides. */
+    default boolean carries(BlockGetter level, BlockPos pos, float x, float z) {
+        return true;
+    }
+
+    /** Whether anything grows on this block's top: not where it is so steep that soil shows. */
+    default boolean grown(BlockGetter level, BlockPos pos) {
+        return true;
+    }
+
+    /**
+     * The light on the block's top at its corners (x, z) = (0,0), (1,0), (0,1), (1,1): block and sky light 0 to 240, shade 0 to 1.
+     *
+     * @return false to take the light of the game's cube
+     */
+    default boolean light(BlockAndTintGetter level, BlockPos pos, float[] block, float[] sky, float[] shade) {
+        return false;
+    }
 
     /** The surface in use. */
     static GroundSurface get() {

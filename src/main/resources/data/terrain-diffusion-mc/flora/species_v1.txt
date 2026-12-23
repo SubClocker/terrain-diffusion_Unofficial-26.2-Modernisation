@@ -20,6 +20,7 @@
 #   that one stands among the carpet and makes up the border).
 #   Ground plants (F, G) grow only in the biomes that ground_v1.txt lists them for, with the cover given there (h is not used).
 #   living: only in worlds with living trees; classic: only in worlds without them.
+#   planted: stands only where people planted it (villages, gardens, orchards, a player's seed), never in the wild.
 # Living trees (trees/, tree_forms_v1.txt): a form grows as the living form of the same name; "x@y" grows as the
 #   living form x, and as the feature y in worlds without living trees. "crown:x" in blocks: a low shrub (CrownKind).
 
@@ -189,6 +190,17 @@ C ulmus | small=elm mature=elm | t=4,7,13,16 tMin=-14,-8,5,8 tMax=16,18,24,27 p=
 C fraxinus | small=ash mature=ash | t=4,6,12,14 tMin=-10,-5,5,8 tMax=14,16,21,24 p=550,650,1600,2400 dry=1,1.3,_,_ | c=0.8 tau=0.5 phi=0.6 w=0.4 r=3 o=0.7 log=pale_oak_log living
 C castanea | small=chestnut mature=chestnut | t=7,9,14,16 tMin=-4,-1,6,8 tMax=17,19,24,26 p=600,750,1600,2200 dry=1,1.3,_,_ | c=0.85 tau=0.6 phi=0.1 w=0.35 r=3 o=0.9 log=oak_log prov=GRANITE:1.6,SANDSTONE:1.4,LIMESTONE:0.3 living
 C platanus | small=plane mature=plane | t=11,13,19,22 tMin=1,3,11,14 tMax=21,23,29,31 p=350,500,1400,2000 dry=0.8,1.1,_,_ W=0.4,0.65,_,_ | c=0.7 tau=0.3 phi=1 w=0.9 r=4 o=0.8 log=stripped_birch_log riparian living
+# planted by people: orchard trees and the poplar of avenues. The envelopes are estimates from the countries where the trees are
+#   grown without protection; checked against FAO Ecocrop: apple (900-1000 hours under 7 C in winter), orange (350-2000 mm of
+#   rain), fig (dormant trees stand -12 C, poor in the wet tropics).
+C malus | small=apple mature=apple | t=3,6,14,17 tMin=-17,-10,6,9 tMax=14,16,25,28 p=450,600,1400,2200 dry=0.7,1,_,_ | c=0.5 tau=0.3 phi=0.2 w=0.1 r=2 o=0.8 log=oak_log living planted
+C pyrus | small=pear mature=pear | t=5,8,15,18 tMin=-15,-8,7,10 tMax=15,18,27,30 p=400,550,1400,2000 dry=0.6,0.9,_,_ | c=0.5 tau=0.3 phi=0.2 w=0.1 r=2 o=0.8 log=oak_log living planted
+C prunus_dulcis | mature=almond | t=11,13,18,20 tMin=1,4,12,14 tMax=21,23,31,34 p=200,300,750,1100 dry=0.3,0.45,1.3,1.8 | c=0.4 tau=0.2 phi=0.1 w=0.1 r=2 o=0.7 log=dark_oak_log living planted
+C citrus | mature=orange | t=14,16,24,27 tMin=5,8,18,21 tMax=22,24,32,36 p=350,600,2000,2800 dry=0.5,0.8,_,_ | c=0.5 tau=0.4 phi=0.2 w=0.1 r=2 o=0.9 log=oak_log living planted
+C morus | small=mulberry mature=mulberry | t=7,10,18,22 tMin=-10,-5,9,13 tMax=19,21,30,34 p=300,450,1300,1900 dry=0.5,0.8,_,_ | c=0.5 tau=0.3 phi=0.3 w=0.1 r=3 o=0.85 log=oak_log living planted
+C juglans | small=walnut mature=walnut | t=7,9,16,18 tMin=-9,-4,7,10 tMax=17,19,27,30 p=450,650,1400,2000 dry=0.8,1.05,_,_ | c=0.6 tau=0.3 phi=0.2 w=0.1 r=4 o=0.8 log=pale_oak_log living planted
+C populus_italica | small=lombardy_poplar mature=lombardy_poplar | t=5,8,17,20 tMin=-18,-10,8,11 tMax=17,19,30,33 p=150,300,1300,1900 dry=0.7,1,_,_ | c=0.6 tau=0.15 phi=1 w=0.1 r=1 o=0.8 log=oak_log living planted
+C ficus_carica | mature=fig_tree | t=12,14,22,25 tMin=1,4,14,17 tMax=22,24,34,38 p=150,300,1000,1500 dry=0.3,0.5,1.7,2.4 | c=0.4 tau=0.3 phi=0.6 w=0.1 r=2 o=0.85 log=pale_oak_log living planted
 C liquidambar | small=sweetgum mature=sweetgum | t=12,14,21,23 tMin=1,3,13,16 tMax=23,24,28,30 p=900,1050,1700,2200 dry=1.1,1.3,_,_ | c=0.8 tau=0.3 phi=0.5 w=0.7 r=3 o=0.8 log=oak_log pioneer living
 E liriodendron | small=tulip_tree mature=tulip_tree | t=9,11,17,20 tMin=-5,-2,8,11 tMax=21,23,27,29 p=900,1050,1600,2100 dry=1.2,1.5,_,_ | c=0.35 tau=0.25 phi=0.3 w=0.6 r=3 o=0.8 log=pale_oak_log living
 C magnolia | small=magnolia mature=magnolia | t=14,16,21,23 tMin=4,6,14,17 p=1000,1200,1800,2400 dry=1.2,1.5,_,_ | c=0.7 tau=0.85 phi=0.3 w=0.35 r=3 o=0.9 log=oak_log living

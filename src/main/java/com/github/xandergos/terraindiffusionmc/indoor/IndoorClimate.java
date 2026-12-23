@@ -221,6 +221,13 @@ public final class IndoorClimate {
         ServerTickEvents.END_SERVER_TICK.register(IndoorClimate::tick);
     }
 
+    /** The options of rooms were changed (server thread): the table of blocks holds some of them. */
+    public static void rebuild() {
+        if (InsulationTable.props() == null) return;   // no world yet: made when one starts
+        InsulationTable.build();
+        clear();
+    }
+
     /** Forgets every room (server thread). */
     public static void clear() {
         BY_CELL.clear();
