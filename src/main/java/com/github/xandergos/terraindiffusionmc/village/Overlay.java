@@ -233,9 +233,14 @@ final class Overlay implements Things.Put {
 
         /** Copies the blocks of chunk (chunkX, chunkZ) into the world. */
         void draw(BlockSink sink, int chunkX, int chunkZ) {
+            for (int d = 0; d < 4; d++) {   // a way close to the edge of the next chunk
+                Part q = parts.get(key(chunkX + SIDE[d], chunkZ + SIDE[d + 1]));
+                if (q != null) for (Column c : q.columns) if (sink.writable(c.x - SIDE[d], c.z - SIDE[d + 1])) bank(sink, c, -SIDE[d], -SIDE[d + 1]);
+            }
             Part p = parts.get(key(chunkX, chunkZ));
             if (p == null) return;
             for (Column c : p.columns) grade(sink, c);
+            for (Column c : p.columns) for (int d = 0; d < 4; d++) bank(sink, c, SIDE[d], SIDE[d + 1]);
             for (int i = 0; i < p.pos.length; i++) {
                 long k = p.pos[i];
                 int x = BlockPos.getX(k), y = BlockPos.getY(k), z = BlockPos.getZ(k);
@@ -274,6 +279,17 @@ final class Overlay implements Things.Put {
 
         boolean touches(int chunkX, int chunkZ) {
             return parts.containsKey(key(chunkX, chunkZ));
+        }
+
+        private static final int[] SIDE = {1, 0, -1, 0, 1};
+
+        /** Where a way lies lower than the pool of a bog beside it, the pool ends one block earlier, on its own bed; else it would run onto the way. */
+        private static void bank(BlockSink sink, Column c, int dx, int dz) {
+            int x = c.x + dx, z = c.z + dz;
+            if (c.clear < 0 || !c.dry || !sink.writable(x, z)) return;
+            int water = sink.waterSurface(x, z);
+            if (water <= c.level || water != sink.surface(x, z) + 1 || !sink.get(x, water - 1, z).is(Blocks.WATER)) return;
+            sink.set(x, water - 1, z, sink.get(x, water - 2, z));
         }
 
         private static void grade(BlockSink sink, Column c) {

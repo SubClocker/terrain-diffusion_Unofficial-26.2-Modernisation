@@ -20,8 +20,8 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Self-checking test (run its main with a game folder that holds the terrain models; only their settings are read): roads
- * through a bog on made-up land. Wherever a pool one block deep was there before the road, the road goes over it; a pond that
- * is deeper stays.
+ * through a bog on made-up land. Wherever a pool one block deep was there before the road, the road goes over it, and no
+ * water stands beside it so high that it would run onto it; a pond that is deeper stays.
  */
 public final class BogRoadsCheck {
     /** The bog a tile is drawn into: moss on mud, with pools {@code deep} blocks deep. */
@@ -129,7 +129,10 @@ public final class BogRoadsCheck {
         Country.source = (x, z) -> BrookLand.sheet(land::at, x, z);
 
         int T = Terrain.size(), columns = 0, free = 0;
-        int[] logs = new int[3], wet = new int[3];
+        int[] logs = new int[3], wet = new int[3], beside = new int[3], level = new int[5];
+        Map<String, Integer> laid = new java.util.TreeMap<>();
+        Set<Long> roads = new HashSet<>();
+        Bog[] bogs = {new Bog(0), new Bog(1), new Bog(2)};
         for (int tj = -3; tj <= 3; tj++) for (int ti = -3; ti <= 3; ti++) {
             int tx = (Math.floorDiv(s.x(), T) + ti) * T, tz = (Math.floorDiv(s.z(), T) + tj) * T;
             RoadTile r = RoadTile.tile(tx, tz);
@@ -143,31 +146,45 @@ public final class BogRoadsCheck {
                             && t.wy[t.i(x, z)] == Terrain.DRY) road.add(BlockPos.asLong(x, 0, z));
             }
             columns += road.size();
+            roads.addAll(road);
             for (int q = 0; q < 3; q++) {
-                Bog w = new Bog(q);
+                Bog w = bogs[q];
                 for (int c = 0; c < T / 16 * (T / 16); c++) {
                     w.chunkX = (tx >> 4) + c % (T / 16);
                     w.chunkZ = (tz >> 4) + c / (T / 16);
                     r.draw(w, w.chunkX, w.chunkZ);
                 }
-                for (long k : road) {
-                    int x = BlockPos.getX(k), z = BlockPos.getZ(k);
-                    if (q == 0 && !r.near(x, z, 0)) free++;
-                    for (int y = Bog.ground(x, z) + 3; y > Bog.ground(x, z) - 5; y--) {
-                        BlockState b = w.get(x, y, z);
-                        if (b.isAir()) continue;
-                        if (b.is(BlockTags.LOGS)) logs[q]++;
-                        if (b.is(Blocks.WATER)) wet[q]++;
-                        break;
-                    }
-                }
+                if (q == 0) for (long k : road) if (!r.near(BlockPos.getX(k), BlockPos.getZ(k), 0)) free++;
             }
         }
+        for (int q = 0; q < 3; q++) for (long k : roads) {
+            Bog w = bogs[q];
+            int x = BlockPos.getX(k), z = BlockPos.getZ(k), g = Bog.ground(x, z), y = g + 3;
+            while (y > g - 5 && w.get(x, y, z).isAir()) y--;
+            BlockState b = w.get(x, y, z);
+            if (b.is(BlockTags.LOGS)) logs[q]++;
+            if (b.is(Blocks.WATER)) {
+                wet[q]++;
+                continue;
+            }
+            // (a half step counts with the block it lies on)
+            int feet = b.isCollisionShapeFullBlock(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO) ? y + 1 : y;
+            if (q == 1 && w.pool(x, z)) {
+                level[Math.max(-2, Math.min(2, feet - g)) + 2]++;
+                if (!b.is(BlockTags.LOGS)) laid.merge(b.getBlock().getName().getString(), 1, Integer::sum);
+            }
+            boolean runs = false;
+            for (int d = 0; d < 4; d++) for (int up = 0; up < 3; up++) runs |= w.get(x + (d == 0 ? 1 : d == 1 ? -1 : 0), feet + up, z + (d == 2 ? 1 : d == 3 ? -1 : 0)).is(Blocks.WATER);
+            if (runs) beside[q]++;
+        }
         System.out.println(columns + " columns in the middle of roads through a bog; the tiles do not claim " + free + " of them for the road");
+        System.out.println("the way against the surface of the pool it goes over: 2 or more lower " + level[0] + ", 1 lower " + level[1] + ", as high " + level[2] + ", 1 higher " + level[3] + ", more " + level[4]
+                + "; other than logs there: " + laid);
         boolean ok = true;
         for (String[] c : new String[][]{
                 {"" + (columns > 5000 && logs[0] > columns / 2 && free < columns / 200), "without pools " + logs[0] + " of them are logs, " + wet[0] + " water"},
                 {"" + (logs[1] == logs[0] && wet[1] <= free), "with pools one block deep there before, " + logs[1] + " are logs, " + wet[1] + " water"},
+                {"" + (beside[1] == 0), "water that would run onto the road stands beside " + beside[1] + " of them"},
                 {"" + (wet[2] > columns / 10), "a pond two blocks deep stays: " + wet[2] + " water"}}) {
             System.out.println((c[0].equals("true") ? "PASS " : "FAIL ") + c[1]);
             ok &= c[0].equals("true");
