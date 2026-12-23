@@ -4,7 +4,8 @@ package com.github.xandergos.terraindiffusionmc.client.surf;
  * A river at the sea's height that runs out into it (a delta's arm): its look must change to the sea's step by step along
  * its own water, not across the land beside it, and every column of water must know how much of the sea's waves come to it.
  *
- * <p>The sea lies west of x 0; a spit three blocks wide parts a lagoon from an arm; a second arm runs a block higher.
+ * <p>The sea lies west of x 0; a spit three blocks wide parts a lagoon from an arm; a second arm runs a block higher; a brook
+ * two blocks wide comes down to the sea's height eight blocks before the coast.
  */
 public final class RiverMouthCheck {
     private static int failed;
@@ -13,21 +14,23 @@ public final class RiverMouthCheck {
     private static boolean lagoon(int x, int z) { return x >= 30 && x < 60 && z >= 9 && z < 40; }
     private static boolean high(int x, int z) { return x >= 0 && z >= -40 && z < -30; }
 
+    private static boolean brook(int x, int z) { return x >= 0 && z >= 60 && z < 62; }
+
     public static void main(String[] a) {
         int n = SurfField.N, ox = -n / 2, oz = -n / 2;
         float[] ground = new float[n * n];
         for (int k = 0; k < n * n; k++) {
             int x = ox + k % n, z = oz + k / n;
-            ground[k] = (x < 0 ? Math.max(-9, x / 8 - 1) : arm(x, z) || lagoon(x, z) ? -2 : 3) + 0.111f;
+            ground[k] = (x < 0 ? Math.max(-9, x / 8 - 1) : arm(x, z) || lagoon(x, z) || brook(x, z) && x < 8 ? -2 : 3) + 0.111f;
         }
         SurfField f = new SurfField(ox, oz, ground, new SurfField.Sea(1.5, 8, 0, 6, 9.81, 3.75), null, 0.8, 0, 0, 100);
         RiverSurface r = new RiverSurface(-RiverSurface.N / 2, -RiverSurface.N / 2, (x, z, o) -> {
             boolean up = high(x, z);
-            if (!arm(x, z) && !up) return false;
+            if (!arm(x, z) && !up && !brook(x, z)) return false;
             o.dx = -1;
             o.dz = 0;
             o.speed = 0.5f;
-            o.level = up ? 64 : 63;
+            o.level = up || brook(x, z) && x >= 8 ? 64 : 63;
             o.ground = o.level - 2;
             o.flood = 1;
             return true;
@@ -40,6 +43,8 @@ public final class RiverMouthCheck {
         say("and is all river from twelve blocks on", at(r, 13, 0, 2) == 1 && at(r, 13, 5, 2) == 1);
         say("a lagoon behind a spit changes nothing", at(r, 45, 5, 2) == 1);
         say("nor does the sea before a river that stands higher", at(r, 0, -35, 2) == 1);
+        say("a brook two blocks wide: the same, over the blocks it has", at(r, 0, 60, 2) < 0.02 && at(r, 7, 61, 2) > 0.5 && at(r, 7, 61, 2) < 1 && at(r, 8, 60, 2) == 1);
+        say("its last step down is a fall", r.falls.stream().anyMatch(e -> r.ox + e[0] == 8 && r.oz + e[1] == 60 && e[5] == 1));
         double out = at(r, -20, 0, 0), in = at(r, 3, 0, 0), up = at(r, 40, 0, 0), pond = at(r, 45, 20, 0);
         System.out.printf("waves that come there: sea %.2f, mouth %.2f, 40 blocks up %.2f, lagoon %.2f%n", out, in, up, pond);
         say("the waves are told in running water too, fewer inland", out > in && in > up && up < 0.35 && pond < 0.1);
