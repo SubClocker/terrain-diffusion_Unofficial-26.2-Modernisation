@@ -48,13 +48,19 @@ public final class HarbourSites {
      * {@code {x, z}} in blocks, or null when the cell is all land or all sea.
      */
     static int[] coast(SiteSurvey land, int cx, int cz) {
+        return coast(land, cx, cz, 0);
+    }
+
+    /** The same, for a seed other than 0 of points that stand somewhere in their fifth of the cell each. */
+    static int[] coast(SiteSurvey land, int cx, int cz, long seed) {
         int C = SettlementIndex.cellBlocks(), cb = SettlementIndex.coarseBlocks();
         final int N = 5;
         float low = Float.MAX_VALUE, best = Float.MAX_VALUE;
         int[] at = null;
         for (int j = 0; j < N; j++)
             for (int i = 0; i < N; i++) {
-                double x = (cx + (i + 0.5) / N) * C, z = (cz + (j + 0.5) / N) * C;
+                double u = seed == 0 ? 0.5 : SettlementIndex.unit(SettlementIndex.mix(seed, i, j)), v = seed == 0 ? 0.5 : SettlementIndex.unit(SettlementIndex.mix(seed, i + N, j));
+                double x = (cx + (i + u) / N) * C, z = (cz + (j + v) / N) * C;
                 float e = land.elevation(z / cb, x / cb);
                 low = Math.min(low, e);
                 if (e > 0f && e < best) {

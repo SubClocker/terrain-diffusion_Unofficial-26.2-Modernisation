@@ -212,7 +212,8 @@ public final class ExplorerServer {
             resp.putAll(ExplorerPlanet.info());
             sendJson(ex, 200, resp);
         } catch (Exception e) {
-            sendError(ex, 500, e.getMessage());
+            LOG.warn("Terrain explorer request failed", e);
+            sendError(ex, 500, say(e));
         }
     }
 
@@ -825,7 +826,7 @@ public final class ExplorerServer {
             return;
         } catch (Exception e) {
             LOG.error("explorer tile error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
             return;
         }
         if (ExplorerWants.waiting()) sendBinary(ex, data, q);
@@ -847,7 +848,7 @@ public final class ExplorerServer {
             return;
         } catch (Exception e) {
             LOG.error("explorer climate tile error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
             return;
         }
         if (ExplorerWants.waiting()) sendBinary(ex, data, q);
@@ -1021,7 +1022,7 @@ public final class ExplorerServer {
             sendBinary(ex, g, parseQuery(ex.getRequestURI()));
         } catch (Exception e) {
             LOG.error("explorer planet grid error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
         }
     }
 
@@ -1208,7 +1209,7 @@ public final class ExplorerServer {
             sendError(ex, 400, String.valueOf(e.getMessage()));
         } catch (Exception e) {
             LOG.error("explorer frontier river error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
         }
     }
 
@@ -1222,7 +1223,7 @@ public final class ExplorerServer {
             sendError(ex, 400, String.valueOf(e.getMessage()));
         } catch (Exception e) {
             LOG.error("explorer frontier stats error", e);
-            sendError(ex, 500, String.valueOf(e.getMessage()));
+            sendError(ex, 500, say(e));
         }
     }
 
@@ -1364,6 +1365,18 @@ public final class ExplorerServer {
         ex.sendResponseHeaders(status, body.length);
         try (OutputStream os = ex.getResponseBody()) { os.write(body); }
         ex.close();
+    }
+
+    /**
+     * What a player is told of a failure: the message, where it was written for people; else that the game's log has the
+     * details. Every caller logs the exception.
+     */
+    static String say(Throwable e) {
+        while ((e instanceof java.util.concurrent.ExecutionException || e instanceof java.util.concurrent.CompletionException) && e.getCause() != null) e = e.getCause();
+        if (e instanceof OutOfMemoryError) return "the game ran out of memory";
+        boolean ours = e instanceof IllegalStateException || e instanceof IllegalArgumentException || e instanceof IOException;
+        String m = ours ? e.getMessage() : null;
+        return m == null || m.contains("Exception") || m.contains("java.") ? "something went wrong in the game; its log has the details" : m;
     }
 
     static void sendError(HttpExchange ex, int status, String msg) throws IOException {

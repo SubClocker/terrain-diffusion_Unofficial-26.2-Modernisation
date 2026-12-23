@@ -110,6 +110,16 @@ public class RoadNetworkCheck {
         SettlementIndex.clear();
         check("in small squares and another order", roads(squares(half, 1000, 2), 1000).equals(all));
 
+        int off = 0, broken = 0;
+        for (RoadNetwork.PlacedLink p : RoadNetwork.linksIn(-half, -half, half, half, 60)) {   // nobody knows yet where a place stands
+            RoadNetwork.Link l = p.l(), m = RoadNetwork.asKnown(l);
+            SettlementIndex.About f = SettlementIndex.about(l.a), t = SettlementIndex.about(l.b);
+            int e = m.xs.length - 1;
+            if (Math.hypot(m.xs[0] - f.x(), m.zs[0] - f.z()) > l.a.coreRadius() + 100 || Math.hypot(m.xs[e] - t.x() - l.bShift, m.zs[e] - t.z()) > l.b.coreRadius() + 100) off++;
+            if (longest(m) > Math.max(700, longest(l))) broken++;
+        }
+        check("on a map they lead to where it shows the places, " + off + " not, " + broken + " with a gap", off == 0 && broken == 0);
+
         int most = 0, sum = 0, n = 40;
         Random u = new Random(5);
         for (int k = 0; k < n; k++) {   // each time in new country
@@ -123,6 +133,13 @@ public class RoadNetworkCheck {
         System.out.printf("a tile of 256 blocks in new country reads %.1f regions of the list, at most %d%n", sum / (double) n, most);
         check("at most 9", most <= 9);
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
+    }
+
+    /** The longest straight piece of a road. */
+    private static double longest(RoadNetwork.Link l) {
+        double d = 0;
+        for (int i = 1; i < l.xs.length; i++) d = Math.max(d, Math.hypot(l.xs[i] - l.xs[i - 1], l.zs[i] - l.zs[i - 1]));
+        return d;
     }
 
     private static void there(Runnable r) throws InterruptedException {

@@ -978,7 +978,7 @@
   "terrain-diffusion-mc.settings.worldgen.forest_fires": "Burnt Forests",
   "terrain-diffusion-mc.settings.worldgen.forest_fires.tooltip": "Stands of dead, charred trunks where forest fires were, in forests that burn easily.",
   "terrain-diffusion-mc.settings.worldgen.villages": "Villages",
-  "terrain-diffusion-mc.settings.worldgen.villages.tooltip": "Villages of 3 to 50 buildings where the climate, the soil and the water are good, in place of the game's own villages.",
+  "terrain-diffusion-mc.settings.worldgen.villages.tooltip": "From hamlets of 3 houses to towns of 100 buildings, where the climate, the soil and the water are good, in place of the game's own villages.",
   "terrain-diffusion-mc.settings.worldgen.village_rarity": "Distance Between Villages",
   "terrain-diffusion-mc.settings.worldgen.village_rarity.tooltip": "How far apart they are. 1x: in good farmland about 400 blocks at world scale 1, 1,300 at scale 4 and 2,350 at scale 8. 2x: twice as far, so a quarter as many. All villages not yet built move.",
   "terrain-diffusion-mc.settings.worldgen.village_roads": "Roads Between Villages",

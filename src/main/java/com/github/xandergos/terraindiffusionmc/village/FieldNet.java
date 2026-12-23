@@ -1,7 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.Land.Use;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -106,12 +105,13 @@ final class FieldNet {
             if (walk.cost[c] > 1e8 || walk.water(c) != Country.DRY) continue;
             // the walk was counted from cell to cell, its rounds have straight sides: they are bent here
             double x = x(i), z = z(i), end = 0.72 * BEYOND + 0.56 * BEYOND * (0.65 * Layout.noise(x, z, 74, seed + 31) + 0.35 * Layout.noise(x, z, 31, seed + 32));
-            if (walk.at(x, z) > core + end * most) continue;
+            double way = walk.at(x, z);
+            if (way > core + end * most) continue;
             boolean mine = true;
             for (Border.Side o : borders) if (o.at(x, z) > -Border.GAP) mine = false;
             if (!mine) continue;
             who[i] = NONE;
-            out[i] = Math.min(BEYOND, Math.max(0, walk.at(x, z) - core) / most);
+            out[i] = Math.min(BEYOND, Math.max(0, way - core) / most);
         }
         first = before == null ? 0 : before.fields.size();
         if (before != null) keep(before);
@@ -390,6 +390,7 @@ final class FieldNet {
         double best = 1e9, a = 0;
         for (Road r : roads)
             for (int i = 1; i < r.xs.length; i++) {
+                if (beyond(x, z, r.xs[i - 1], r.zs[i - 1], r.xs[i], r.zs[i], best)) continue;
                 double[] q = segment(x, z, r.xs[i - 1], r.zs[i - 1], r.xs[i], r.zs[i]);
                 if (q[0] < best) {
                     best = q[0];
@@ -403,6 +404,15 @@ final class FieldNet {
     static double[] segment(double x, double z, double ax, double az, double bx, double bz) {
         double dx = bx - ax, dz = bz - az, q = dx * dx + dz * dz, u = q < 1e-9 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / q));
         return new double[]{Math.hypot(x - ax - u * dx, z - az - u * dz), u};
+    }
+
+    /**
+     * Whether a piece of a line lies at least {@code d} away by its extent in x or in z alone, with room for rounding:
+     * most pieces are ruled out by this before the distance itself is worked out.
+     */
+    static boolean beyond(double x, double z, double ax, double az, double bx, double bz, double d) {
+        d += 1e-6;
+        return x - Math.max(ax, bx) > d || Math.min(ax, bx) - x > d || z - Math.max(az, bz) > d || Math.min(az, bz) - z > d;
     }
 
     private void field(int[] c, int n, long k) {
@@ -688,17 +698,20 @@ final class FieldNet {
                 road[b * W + a] = false;
             }
         }
-        List<ArrayDeque<Integer>> bucket = new ArrayList<>();
-        for (int i = 0; i < 16; i++) bucket.add(new ArrayDeque<>());
+        // one queue for each cost, first in first out; a step costs 2 to 12, so sixteen of them go round
+        int[][] bucket = new int[16][256];
+        int[] size = new int[16];
         for (int i = 0; i < N; i++) if (road[i]) {
             cost[i] = 0;
-            bucket.get(0).add(i);
+            push(bucket, size, 0, i);
         }
         int left = 1;
         for (int c = 0; left > 0 && c < 6000; c++) {
-            ArrayDeque<Integer> q = bucket.get(c & 15);
-            while (!q.isEmpty()) {
-                int i = q.poll();
+            int[] q = bucket[c & 15];
+            int end = size[c & 15];
+            size[c & 15] = 0;
+            for (int o = 0; o < end; o++) {
+                int i = q[o];
                 if (cost[i] != c) continue;
                 int a = i % W, b = i / W;
                 for (int d = 0; d < 4; d++) {
@@ -712,11 +725,11 @@ final class FieldNet {
                     if (e >= cost[j]) continue;
                     cost[j] = e;
                     back[j] = i;
-                    bucket.get(e & 15).add(j);
+                    push(bucket, size, e & 15, j);
                 }
             }
             left = 0;
-            for (ArrayDeque<Integer> o : bucket) left += o.size();
+            for (int o : size) left += o;
         }
         // who has a way already, and the nearest corner of those who have not
         boolean[] reached = new boolean[fields.size()], lane = new boolean[N];
@@ -753,6 +766,11 @@ final class FieldNet {
             if (p.size() > 5) lanes.add(smooth(p));
         }
         for (Field f : fields) f.behind = f.index < reached.length && !reached[f.index];
+    }
+
+    private static void push(int[][] bucket, int[] size, int b, int i) {
+        if (size[b] == bucket[b].length) bucket[b] = Arrays.copyOf(bucket[b], 2 * size[b]);
+        bucket[b][size[b]++] = i;
     }
 
     interface Village {
@@ -941,6 +959,7 @@ final class FieldNet {
         double best = 1e9, px = 0, pz = 0;
         for (Road r : roads)
             for (int i = 1; i < r.xs.length; i++) {
+                if (beyond(x, z, r.xs[i - 1], r.zs[i - 1], r.xs[i], r.zs[i], best)) continue;
                 double[] q = segment(x, z, r.xs[i - 1], r.zs[i - 1], r.xs[i], r.zs[i]);
                 if (q[0] >= best) continue;
                 best = q[0];
@@ -949,6 +968,7 @@ final class FieldNet {
             }
         for (double[] l : lanes)
             for (int i = 2; i < l.length; i += 2) {
+                if (beyond(x, z, l[i - 2], l[i - 1], l[i], l[i + 1], best)) continue;
                 double[] q = segment(x, z, l[i - 2], l[i - 1], l[i], l[i + 1]);
                 if (q[0] >= best) continue;
                 best = q[0];

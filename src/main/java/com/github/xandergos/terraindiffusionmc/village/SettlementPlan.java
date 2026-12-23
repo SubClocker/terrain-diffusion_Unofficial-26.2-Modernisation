@@ -106,6 +106,8 @@ public final class SettlementPlan {
 
     public final List<Street> streets = new ArrayList<>();
     public final List<BuildingSite> buildings = new ArrayList<>();
+    /** The light of a port, or null; the last of {@link #buildings}. */
+    public BuildingSite light;
     /** What will be built next if the settlement grows, in this order; their ground is kept open. */
     public final List<BuildingSite> next = new ArrayList<>();
     /** Bridges in the settlement, by kind (for tools). */
@@ -134,11 +136,65 @@ public final class SettlementPlan {
         return inGrid(x, z) ? kind[(z - gz0) * gw + (x - gx0)] : Layout.NONE;
     }
 
-    /** Whether column (x, z) is built on (streets, plots, yards, gardens, quays...) or within {@code pad} of it. */
+    /** Whether column (x, z) is built on (streets, plots, yards, gardens, quays...) or within {@code pad} of it (at most 60). */
     public boolean builtNear(int x, int z, int pad) {
-        for (int dz = -pad; dz <= pad; dz++)
-            for (int dx = -pad; dx <= pad; dx++) if (kindAt(x + dx, z + dz) != Layout.NONE) return true;
+        int a = Math.max(0, x - pad - gx0), b = Math.min(gw - 1, x + pad - gx0), c = Math.max(0, z - pad - gz0), d = Math.min(gh - 1, z + pad - gz0);
+        if (a > b || c > d) return false;
+        byte[] far = lazyFar;
+        if (far == null) lazyFar = far = far();
+        for (int i = c * gw + a, end = d * gw + a; i <= end; i += gw) if (far[i] <= b - a) return true;
         return false;
+    }
+
+    /** How far round houses, squares and gardens the wood is cleared, and how far beside everything else that is laid out. */
+    private static final int CLEARING = 12, VERGES = 5;
+    private volatile java.util.BitSet cleared;
+
+    /** Whether a place lies in the clearing of the settlement: between its houses or close round them, where no wild tree is left. */
+    public boolean cleared(int x, int z) {
+        if (!inGrid(x, z)) return false;
+        java.util.BitSet c = cleared;
+        if (c == null) cleared = c = clearing();
+        return c.get((z - gz0) * gw + x - gx0);
+    }
+
+    /** Distances in thirds of a block, swept over the grid once each way. */
+    private java.util.BitSet clearing() {
+        int[] d = new int[gw * gh];
+        for (int i = 0; i < d.length; i++) {
+            byte k = kind[i];
+            d[i] = k == Layout.NONE || k == Layout.BANK || k == Layout.VERGE ? 3 * CLEARING + 9
+                    : k == Layout.PLOT || k == Layout.SQUARE || k == Layout.YARD || k == Layout.GARDEN ? 0 : 3 * (CLEARING - VERGES);
+        }
+        for (int pass = 0; pass < 2; pass++)
+            for (int n = 0; n < d.length; n++) {
+                int i = pass == 0 ? n : d.length - 1 - n, x = i % gw, z = i / gw, s = pass == 0 ? -1 : 1, v = d[i];
+                boolean row = z + s >= 0 && z + s < gh, left = x + s >= 0 && x + s < gw, right = x - s >= 0 && x - s < gw;
+                if (left) v = Math.min(v, d[i + s] + 3);
+                if (row) v = Math.min(v, d[i + s * gw] + 3);
+                if (row && left) v = Math.min(v, d[i + s * gw + s] + 4);
+                if (row && right) v = Math.min(v, d[i + s * gw - s] + 4);
+                d[i] = v;
+            }
+        java.util.BitSet b = new java.util.BitSet(d.length);
+        for (int i = 0; i < d.length; i++) if (d[i] <= 3 * CLEARING) b.set(i);
+        return b;
+    }
+
+    /**
+     * From each column eastwards to the next one built on, at most 127: fields and lanes ask for some hundred thousand
+     * squares, and a row of one is settled by this at one look. Made when first asked for, after {@link #kind}.
+     */
+    private volatile byte[] lazyFar;
+
+    private byte[] far() {
+        byte[] f = new byte[kind.length];
+        for (int i = f.length - 1, n = 127; i >= 0; i--) {
+            if (i % gw == gw - 1) n = 127;
+            n = kind[i] != Layout.NONE ? 0 : Math.min(127, n + 1);
+            f[i] = (byte) n;
+        }
+        return f;
     }
 
     /** Whether (x, z) is worked land, more than {@link #VILLAGE_PAD} blocks from anything built. */

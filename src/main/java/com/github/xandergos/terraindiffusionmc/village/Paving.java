@@ -390,6 +390,16 @@ final class Paving {
                     l.flat[i] = false;
                 }
         }
+        // where two ways meet a half step left out would make the next one a whole block: it is laid after all
+        for (int i = w; i < l.kind.length - w; i++) {
+            if (!l.flat[i] || (l.lv[i] & 1) == 0 || l.stair[i] != 0 || !Layout.walk(l.kind[i])) continue;
+            for (int j : new int[]{i + 1, i - 1, i + w, i - w})
+                if (Layout.walk(l.kind[j]) && l.stair[j] == 0 && l.lv[j] - (l.flat[j] ? 1 : 0) == l.lv[i] + 1) {
+                    l.half[i] = slab;
+                    l.flat[i] = false;
+                    break;
+                }
+        }
     }
 
     /** 1 in the hollows of the grade line, 0 on its slopes and crests. */
