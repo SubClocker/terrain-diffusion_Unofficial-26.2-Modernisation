@@ -55,6 +55,8 @@ public final class SurfaceCollider {
     private @Nullable SurfaceStore store;
     private int version;
     private boolean any;
+    /** Whether the ground is another one than at the last look, so that the box may be in it. */
+    boolean changed;
     /** Whether nothing else is there to bump into: 1 yes, -1 no, 0 not known yet. */
     private int alone;
     private double fromX, fromY, fromZ, toX, toY, toZ;
@@ -119,6 +121,11 @@ public final class SurfaceCollider {
         c.toY = maxY;
         c.toZ = maxZ;
         return c;
+    }
+
+    /** Whether the ground may have changed since that one was gathered. */
+    boolean newer(@Nullable SurfaceCollider than) {
+        return than == null || than.version != version || than.store != store;
     }
 
     /** Whether there is ground here that is no longer a cube, be its faces near enough or not. */
@@ -568,6 +575,46 @@ public final class SurfaceCollider {
         double x0 = minX - ox, y0 = minY - oy, z0 = minZ - oz, x1 = maxX - ox, y1 = maxY - oy, z1 = maxZ - oz;
         double wx = (x1 - x0) / 4, wz = (z1 - z0) / 4, lift = lift(Math.min(x1 - x0, z1 - z0), y1 - y0);
         return Math.max(depthBox(x0 + wx, y0, z0 + wz, x1 - wx, y0 + lift, z1 - wz), depthBox(x0, y0 + lift, z0, x1, y1, z1));
+    }
+
+    private static final double[] AWAY = {0.05, 0.12, 0.2, 0.3, 0.4, 0.5};
+
+    /**
+     * The way out of a wall that leans into a box, level and straight away from it.
+     *
+     * @param out gets how far to go along x and z, to a place half a block away at most
+     * @return whether there is one; false for a box that no face reaches into
+     */
+    boolean aside(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double[] out) {
+        double x0 = minX - ox, y0 = minY - oy, z0 = minZ - oz, x1 = maxX - ox, y1 = maxY - oy, z1 = maxZ - oz, sx = 0, sz = 0;
+        for (int f = 0; f < count; f++) {
+            int o = 12 * f;
+            if (outside(o, x0, x1) || outside(o + 2, z0, z1) || outside(o + 1, y0, y1)) {
+                continue;
+            }
+            for (int t = 3; t < 9; t += 3) {
+                if (cut(o, t, 1, 2, 0, z0 + SLACK, z1 - SLACK, x0 + SLACK, x1 - SLACK) && high > y0 + SLACK && low < y1 - SLACK) {
+                    double nx = facing(o, t, 1, 2), ny = facing(o, t, 2, 0), nz = facing(o, t, 0, 1), n = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                    if (n > 1.0e-9) {
+                        sx += nx / n;
+                        sz += nz / n;
+                    }
+                }
+            }
+        }
+        double s = Math.sqrt(sx * sx + sz * sz);
+        if (s < 1.0e-3) {
+            return false;
+        }
+        for (double way : AWAY) {
+            double dx = sx / s * way, dz = sz / s * way;
+            if (depthBox(x0 + dx, y0, z0 + dz, x1 + dx, y1, z1 + dz) == 0) {
+                out[0] = dx;
+                out[1] = dz;
+                return true;
+            }
+        }
+        return false;
     }
 
     private double depthBox(double x0, double y0, double z0, double x1, double y1, double z1) {

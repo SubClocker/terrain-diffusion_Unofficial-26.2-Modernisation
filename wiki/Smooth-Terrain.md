@@ -53,7 +53,8 @@ needed.
 - **Leaves** move a third of a block at most, a single block of them an eighth, so bushes and small crowns do not shrink away.
 - What stands on the ground is told in [Things on a slope](#things-on-a-slope).
 - Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
-- Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.
+- Tunnels and caves stay passable: a gap one block wide is never narrowed, a passage two blocks high keeps its height, and in a
+  narrow winding cave the walls lean in by three sixteenths of a block at most. Who appears in a leaning wall is pushed out of it.
   Under leaves and fences that hang two blocks over the ground it does not rise either.
 
 ### Things on a slope

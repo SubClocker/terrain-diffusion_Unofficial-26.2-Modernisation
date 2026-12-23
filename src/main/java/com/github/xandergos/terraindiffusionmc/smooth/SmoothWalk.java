@@ -18,8 +18,10 @@ import java.util.List;
 
 /** What moves on the smooth ground, and how. Everything here is for the level's own thread. */
 public final class SmoothWalk {
-    /** Out of the ground by at most this much per tick, for one that a changed block has put into it. */
+    /** Out of the ground by at most this much per tick, for one that a changed block has put into it, or that has just appeared in a cave. */
     private static final double LIFT = 0.12;
+    /** What reaches higher into someone than this is a wall and pushes him aside; the rest lifts him. */
+    private static final double KNEE = 0.6;
     /** Plants of several blocks: how far down to look for their ground. */
     private static final int TALLEST = 26;
 
@@ -54,8 +56,10 @@ public final class SmoothWalk {
                     && own.getXsize() < 3 && box.intersects(own.inflate(0.5));
             if (slow) {
                 own = box.minmax(own);
+                SurfaceCollider last = known;
                 known = SurfaceCollider.keep(store, own.minX - MARGIN, own.minY - MARGIN, own.minZ - MARGIN,
                         own.maxX + MARGIN, own.maxY + who.maxUpStep() + 0.1, own.maxZ + MARGIN);
+                known.changed = known.newer(last) || last.changed;
                 walker.terrainDiffusion$ground(known);
             } else {
                 known = SurfaceCollider.keep(store, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
@@ -131,6 +135,13 @@ public final class SmoothWalk {
      * @param got    the move the game allows
      */
     public static Vec3 settle(SurfaceStore store, Entity who, Vec3 wanted, Vec3 got) {
+        SurfaceCollider here = ((SmoothWalker) who).terrainDiffusion$ground();
+        if (store.sunk > 0.001 || here != null && here.changed) {
+            Vec3 aside = aside(store, who, got);
+            if (aside != null) {
+                return aside;
+            }
+        }
         if (store.sunk > 0.001) {
             if (got.y > 0 || store.sunk > 1.5) {
                 return got;
@@ -150,6 +161,25 @@ public final class SmoothWalk {
         double fall = ground.alone(who.level()) ? ground.slide(1, there.minX, there.minY, there.minZ, there.maxX, there.maxY, there.maxZ, -down)
                 : free(who, got, -down);
         return fall > -down ? new Vec3(got.x, got.y + fall, got.z) : got;
+    }
+
+    /** A move with a step out of the wall that leans into someone where it ends; null if there is none, or no way out. */
+    private static @Nullable Vec3 aside(SurfaceStore store, Entity who, Vec3 got) {
+        AABB box = who.getBoundingBox().move(got);
+        SurfaceCollider ground = ground(store, who, box);
+        double[] way = new double[2];
+        if (ground != null && ground.aside(box.minX, box.minY + Math.min(KNEE, box.getYsize() / 2), box.minZ, box.maxX, box.maxY, box.maxZ, way)) {
+            double part = Math.min(1, LIFT / Math.sqrt(way[0] * way[0] + way[1] * way[1]));
+            Vec3 step = Entity.collideBoundingBox(who, new Vec3(way[0] * part, 0, way[1] * part), box, who.level(), List.of());
+            if (step.x != 0 || step.z != 0) {
+                return got.add(step);
+            }
+        }
+        SurfaceCollider here = ((SmoothWalker) who).terrainDiffusion$ground();
+        if (here != null) {
+            here.changed = false;
+        }
+        return null;
     }
 
     /** How far up or down it gets from where a move ends. */

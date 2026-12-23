@@ -42,7 +42,7 @@ public final class SurfaceSection {
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
     private int[] data = new int[N * 512];
     private int count;
-    private boolean snowy, deep, drifts, anyThick, anyMixed, anyWater, leaves;
+    private boolean snowy, deep, drifts, hangs, anyThick, anyMixed, anyWater, leaves;
     private final int[] one = new int[N], soil = new int[4], hard = new int[4];
 
     /** Forgets all blocks. */
@@ -156,6 +156,7 @@ public final class SurfaceSection {
             sort();
         }
         drifts = snowy && !leaves && drift();
+        hangs = !leaves && hang();
         for (int y = 0; y < CORNERS; y++) {
             for (int z = 0; z < CORNERS; z++) {
                 int r = (y + EDGE) * SIDE + z + EDGE;
@@ -175,6 +176,15 @@ public final class SurfaceSection {
             }
         }
         return count;
+    }
+
+    /** Whether something hangs over open blocks anywhere. */
+    private boolean hang() {
+        int any = 0;
+        for (int r = 0; r < SIDE * (SIDE - 1); r++) {
+            any |= ~full[r] & full[r + SIDE];
+        }
+        return any != 0;
     }
 
     /** Finds the corners at which the snow on the ground is not of the same height in all blocks, as {@link SurfaceView#drift} does. */
@@ -273,7 +283,7 @@ public final class SurfaceSection {
         if (rocks > 0) {
             blur(row, x, SurfaceShape.ROCK, SurfaceShape.ROCK_SLOPE, ROCK, ROCK_SLOPE, hard);
         }
-        SurfaceShape.finish(this::isFull, this::isRoof, x, y, z, soil, hard, rocks, solids, pinned, one);
+        SurfaceShape.finish(this::isFull, this::isRoof, this::isCave, x, y, z, soil, hard, rocks, solids, pinned, one);
         if (leaves) {
             SurfaceShape.leafy(this::isFull, x, y, z, soil, one);
         }
@@ -365,6 +375,18 @@ public final class SurfaceSection {
 
     private boolean isRoof(int x, int y, int z) {
         return (roof[(y + EDGE) * SIDE + z + EDGE] >> x + EDGE & 1) != 0;
+    }
+
+    /** As {@link SurfaceShape} asks for something that hangs over open blocks around a corner. */
+    private boolean isCave(int x, int y, int z) {
+        if (!hangs) {
+            return false;
+        }
+        int any = 0;
+        for (int r = (y + EDGE - 3) * SIDE + z + EDGE - 2, end = r + 5 * SIDE; r < end; r += SIDE) {
+            any |= ~full[r] & full[r + SIDE] | ~full[r + 1] & full[r + SIDE + 1] | ~full[r + 2] & full[r + SIDE + 2] | ~full[r + 3] & full[r + SIDE + 3];
+        }
+        return (any >> x + EDGE - 2 & 15) != 0;
     }
 
     /** Where the corner's values start in {@link #data()}, or -1 or less for a corner off the surface. */
