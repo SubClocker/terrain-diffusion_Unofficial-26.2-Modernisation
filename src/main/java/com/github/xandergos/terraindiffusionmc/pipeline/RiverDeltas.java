@@ -238,7 +238,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             }
         }
         if (best == null) return NONE;
-        float i = best.i[best.n - 1] - ci * CELL, j = best.j[best.n - 1] - cj * CELL;   // origin
+        float i = best.i[best.n - 1] - (ci * CELL - RiverRouter.origin(ci)), j = best.j[best.n - 1] - (cj * CELL - RiverRouter.origin(cj));
         if (i < -OUTSIDE || j < -OUTSIDE || i > CELL + OUTSIDE || j > CELL + OUTSIDE) return NONE;
         float sand = sand(q, hydro.basin(ci, cj)), r = Math.min(most, radius(sand));
         return r <= 0f ? NONE : new Mouth(ci, cj, best, q, sand, r);
@@ -279,6 +279,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
     private RiverDelta grow(int ci, int cj) {
         Mouth m = mouth(ci, cj);
         if (m == NONE) return null;
+        // positions here are counted as the river's, from (fi, fj)
+        int fi = RiverRouter.origin(ci), fj = RiverRouter.origin(cj), i0 = ci * CELL - fi, j0 = cj * CELL - fj;
         float mi = m.river.i[m.river.n - 1], mj = m.river.j[m.river.n - 1], radius = m.radius;
         // room between it and the deltas beside it: a mouth within a larger river's delta has none of its own
         for (int a = -3; a <= 3; a++)
@@ -287,12 +289,12 @@ public final class RiverDeltas implements RiverRouter.Deltas {
                 // (too far off for its size, whatever its rivers look like)
                 float g = guess(ci + a, cj + b);
                 if (g <= 0f) continue;
-                float ri = Math.max(0f, Math.max((ci + a) * CELL - mi, mi - (ci + a + 1) * CELL) - OUTSIDE);
-                float rj = Math.max(0f, Math.max((cj + b) * CELL - mj, mj - (cj + b + 1) * CELL) - OUTSIDE);
+                float ri = Math.max(0f, Math.max(i0 + a * CELL - mi, mi - (i0 + (a + 1) * CELL)) - OUTSIDE);
+                float rj = Math.max(0f, Math.max(j0 + b * CELL - mj, mj - (j0 + (b + 1) * CELL)) - OUTSIDE);
                 if (0.9f * RES * (float) Math.hypot(ri, rj) >= m.radius + g) continue;
                 Mouth o = mouth(ci + a, cj + b);
                 if (o == NONE) continue;
-                float d = (float) Math.hypot(o.river.i[o.river.n - 1] - mi, o.river.j[o.river.n - 1] - mj) * RES;   // other cell
+                float d = (float) Math.hypot(o.river.i[o.river.n - 1] + (RiverRouter.origin(ci + a) - fi) - mi, o.river.j[o.river.n - 1] + (RiverRouter.origin(cj + b) - fj) - mj) * RES;
                 if (before(o, m) && d < 0.8f * o.radius) return null;
                 if (!before(m, o) || d >= 0.8f * m.radius) radius = Math.min(radius, 0.9f * d * m.radius / (m.radius + o.radius));
             }
@@ -300,7 +302,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
         // the way out to sea: towards the middle of the water round the mouth
         int lc = 8, lr = Math.max(4, (int) Math.ceil(radius / RES / lc));
-        int li = Math.floorDiv((int) mi, lc), lj = Math.floorDiv((int) mj, lc), ln = 2 * lr + 1;
+        int li = Math.floorDiv(fi + (int) mi, lc), lj = Math.floorDiv(fj + (int) mj, lc), ln = 2 * lr + 1;
         float[] low = source.lowfreq(li - lr, lj - lr, li + lr + 1, lj + lr + 1);
         double di = 0, dj = 0;
         int wet = 0, all = 0;
@@ -325,7 +327,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         s.n = N;
         s.dx = Math.max(45f, SPAN * radius / N);
         float px = s.dx / RES;
-        int oi = Math.round(mi + (float) di * 0.35f * radius / RES - 0.5f * N * px), oj = Math.round(mj + (float) dj * 0.35f * radius / RES - 0.5f * N * px);
+        int oi = fi + Math.round(mi + (float) di * 0.35f * radius / RES - 0.5f * N * px), oj = fj + Math.round(mj + (float) dj * 0.35f * radius / RES - 0.5f * N * px);
         s.z = ground(oi, oj, px);
         // the river's course from the delta's head down: on the last flat stretch, at most a third of the delta's reach up
         RiverRouter.Reach r = m.river;
@@ -336,8 +338,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         s.courseR = new float[r.n - head];
         s.courseC = new float[r.n - head];
         for (int k = head; k < r.n; k++) {
-            s.courseR[k - head] = (r.i[k] - oi) / px - 0.5f;
-            s.courseC[k - head] = (r.j[k] - oj) / px - 0.5f;
+            s.courseR[k - head] = (r.i[k] - (oi - fi)) / px - 0.5f;
+            s.courseC[k - head] = (r.j[k] - (oj - fj)) / px - 0.5f;
         }
         s.dirR = (float) di;
         s.dirC = (float) dj;
@@ -347,12 +349,12 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         s.years = YEARS;
         s.most = 1.19f * radius * radius / (s.dx * s.dx);
         s.lattice = 2;
-        float[] e = source.waves(mi, mj);
+        float[] e = source.waves(fi + mi, fj + mj);
         s.energy = new float[DeltaGrowth.ND * 4];
         for (int k = 0; k < DeltaGrowth.ND; k++) for (int x = 0; x < 4; x++) s.energy[4 * k + x] = e[k];
         // water of the tide through the lowest reach, against the river's: its width and depth over the way the tide gets up it
         float slope = Math.max(3e-5f, Math.min(4e-3f, r.level[0] / Math.max(1000f, r.along[r.n - 1])));
-        float range = 2f * source.tide(mi, mj);
+        float range = 2f * source.tide(fi + mi, fj + mj);
         s.tide = Math.min(16f, 1.41e-4f * range * 5f * (float) Math.sqrt(m.q) * 0.35f * (float) Math.pow(m.q, 0.4) / (4f * slope) / m.q);
         // where the waves carry off many times what the river brings, its mouth stays where it was
         float sum = 0f;
@@ -400,7 +402,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
                 Mouth m = mouth(a, b);
                 if (m == NONE) continue;
                 float mi = m.river.i[m.river.n - 1], mj = m.river.j[m.river.n - 1], far = far(m.radius);
-                if (mi + far < i0 || mi - far > i1 || mj + far < j0 || mj - far > j1) continue;
+                int fi = RiverRouter.origin(a), fj = RiverRouter.origin(b);
+                if (mi + far < i0 - fi || mi - far > i1 - fi || mj + far < j0 - fj || mj - far > j1 - fj) continue;
                 RiverDelta d = delta(a, b);
                 if (d == null || !d.touches(i0, j0, i1, j1)) continue;
                 if (out == null) out = new ArrayList<>(2);

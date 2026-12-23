@@ -181,6 +181,15 @@ public final class RiverDeltaCheck {
         int a0 = Math.floorDiv(i0, HydroNetwork.CELL), a1 = Math.floorDiv(i0 + w, HydroNetwork.CELL), b0 = Math.floorDiv(j0, HydroNetwork.CELL), b1 = Math.floorDiv(j0 + w, HydroNetwork.CELL);
         List<Long> cells = new ArrayList<>();
         for (int a = a0; a <= a1; a++) for (int b = b0; b <= b1; b++) cells.add(hash(p.rivers().cell(a, b)));
+        // (let go of by the router, laid once more, and joined to the delta that is still there)
+        for (String f : new String[]{"cache", "beforeMemo"}) {
+            Field memo = RiverRouter.class.getDeclaredField(f);
+            memo.setAccessible(true);
+            ((Map<?, ?>) memo.get(p.rivers())).clear();
+        }
+        int anew = 0;
+        for (int a = a0, k = 0; a <= a1; a++) for (int b = b0; b <= b1; b++, k++) if (cells.get(k) != hash(p.rivers().cell(a, b))) anew++;
+        say(anew == 0, "%s: the rivers of %d cells laid once more for the same delta, %d differ", name, cells.size(), anew);
         float[] plain = p.getElevationBeforeDeltas(i0, j0, i0 + w, j0 + w);
         float[] land = all.biomes(w, w, i0, j0, plain);
         RiverDeltas again = forced(p, sand, waves, tide);

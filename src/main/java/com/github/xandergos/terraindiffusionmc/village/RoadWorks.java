@@ -113,6 +113,7 @@ final class RoadWorks {
             Bridges.causeway(l, (int) Math.floor(end.x), (int) Math.floor(end.z), end.edge == 0 ? 1 : end.edge == 1 ? -1 : 0, end.edge == 2 ? 1 : end.edge == 3 ? -1 : 0, len,
                     q -> (int) Math.round(2 * (end.own + (y1 - end.own) * q / len + (end.y - end.own) * Math.max(0, 1 - q / 10.0))), wi, stone, pal, k.key);
         }
+        Bridges.boards(l, w.r, wi, stone, pal, k.key);
         for (Route.Span sp : w.r.spans) {
             Bridges.Job job = new Bridges.Job(pal, 2 * wi + 1, w.cls() == RoadNetwork.PATH, w.cls() <= RoadNetwork.TRUNK, wealth, SettlementIndex.mix(k.key, sp.cross(), sp.from()));
             String s = Bridges.build(l, w.r, sp, job) + " " + sp.length();
@@ -304,9 +305,9 @@ final class RoadWorks {
         return q;
     }
 
-    /** Finds a plot's floor level near {@code want}; false where the ground is taken, wet or uneven. */
+    /** Finds a plot's floor level near {@code want}; false where the ground is taken, wet or uneven, or water beside it stands higher. */
     private boolean settle(Plot q, int want, int slack) {
-        int n = 0;
+        int n = 0, water = Integer.MIN_VALUE;
         int[] hs = new int[q.w * q.d];
         for (int lz = -1; lz <= q.d; lz++)
             for (int lx = -1; lx <= q.w; lx++) {
@@ -314,10 +315,11 @@ final class RoadWorks {
                 boolean in = lx >= 0 && lz >= 0 && lx < q.w && lz < q.d;
                 if (!inner(x, z, KEEP) || in && !l.free(x, z) || !in && lz >= 0 && l.at(x, z) == Layout.PLOT) return false;
                 if (in) hs[n++] = t.ground(x, z);
+                else if (t.wet(x, z)) water = Math.max(water, t.wy[t.i(x, z)]);
             }
         java.util.Arrays.sort(hs);
         q.gy = Math.max(want - slack, Math.min(want + slack, hs[n / 2]));
-        return hs[n - 1] - q.gy <= 5 && q.gy - hs[0] <= 4;
+        return hs[n - 1] - q.gy <= 5 && q.gy - hs[0] <= 4 && water <= q.gy;
     }
 
     private void enter(Plot q, Palette pal) {
@@ -456,7 +458,7 @@ final class RoadWorks {
     private void junction(RoadTile.Way w) {
         RoadNetwork.Link k = w.pass.link();
         for (int e = 0; e < 2; e++) {
-            if ((e == 0 ? w.in : w.out) != null) continue;
+            if ((e == 0 ? w.in : w.out) != null || (e == 0 ? w.shore0 : w.shore1)) continue;
             int i = e == 0 ? 0 : w.r.n - 1;
             RoadTile.Way o = null;
             int oi = 0;

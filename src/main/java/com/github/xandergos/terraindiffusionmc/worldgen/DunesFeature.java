@@ -4,8 +4,10 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.HeightmapData;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.mojang.serialization.Codec;
 import java.util.Optional;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -100,7 +102,7 @@ public class DunesFeature extends Feature<DunesFeature.Config> {
 
         public float height(int x, int z) {
             // dune field mask: bare flats between dune fields
-            float f = field.GetNoise((float) (x / (wl * 6.0)), (float) (z / (wl * 6.0))) * 0.5f + 0.5f;
+            float f = field.at(x / (wl * 6.0), z / (wl * 6.0)) * 0.5f + 0.5f;
             float lo = 1f - coverage;
             float mask = ColumnFeatureUtil.smoothstep(lo - 0.12f, lo + 0.12f, f);
             if (mask <= 0f) return 0f;
@@ -108,13 +110,13 @@ public class DunesFeature extends Feature<DunesFeature.Config> {
             // a fixed prevailing direction, bent by a smooth domain warp: the crest direction
             // wanders and the spacing varies, but the phase gradient stays near 1/wavelength
             // everywhere, however far from the origin
-            float dx = x / DRIFT_SCALE, dz = z / DRIFT_SCALE;
-            double px = x + DRIFT * drift.GetNoise(dx, dz);
-            double pz = z + DRIFT * drift.GetNoise(dx + 57.3f, dz - 31.9f);
+            double dx = ExactPlaces.of(x / (double) DRIFT_SCALE), dz = ExactPlaces.of(z / (double) DRIFT_SCALE);
+            double px = x + DRIFT * drift.at(dx, dz);
+            double pz = z + DRIFT * drift.at(dx + 57.3f, dz - 31.9f);
             double along = px * c0 + pz * s0;
             double across = -px * s0 + pz * c0;
             // sinuous crests
-            double w = warp.GetNoise((float) (across / (wl * 2.2)), (float) (along / (wl * 3.0))) * wl * 0.45;
+            double w = warp.at(across / (wl * 2.2), along / (wl * 3.0)) * wl * 0.45;
             double phase = (along + w) / wl;
             phase -= Math.floor(phase);
             // asymmetric profile: windward 0..0.72 rising, slip face 0.72..1 falling
@@ -122,7 +124,7 @@ public class DunesFeature extends Feature<DunesFeature.Config> {
             float prof = ph < 0.72f ? ph / 0.72f : (1f - ph) / 0.28f;
             prof = prof * prof * (3f - 2f * prof);
             // crest height varies along the crest line
-            float crest = 0.65f + 0.35f * field.GetNoise((float) (across / (wl * 1.5)) + 100f, (float) (along / (wl * 1.5)));
+            float crest = 0.65f + 0.35f * field.at(ExactPlaces.of(across / (wl * 1.5)) + 100f, along / (wl * 1.5));
             return maxHeight * prof * crest * mask;
         }
     }
@@ -193,7 +195,7 @@ public class DunesFeature extends Feature<DunesFeature.Config> {
                 }
                 if (!w && pools != null) {
                     Lakes l = cfg.lakes().get();
-                    w = pools.GetNoise(x * l.scale(), z * l.scale()) > l.threshold();
+                    w = pools.at(x * (double) l.scale(), z * (double) l.scale()) > l.threshold();
                 }
                 wet[j * n + i] = w;
             }
@@ -216,6 +218,8 @@ public class DunesFeature extends Feature<DunesFeature.Config> {
         Relief relief = new Relief(level.getSeed(), cfg.biome(), cfg.maxHeight(), cfg.wavelength(), cfg.coverage());
         int r = shoreRadius(cfg.maxHeight()), n = 16 + 2 * r;
         boolean[] wet = water(level, SeaLevelShift.isOurs(ctx.chunkGenerator()), cfg, cx, cz, r);
+        // towards houses, streets and fields they run out as they do towards water: people level the sand there
+        if (SettlementVeto.ready(cx, cz)) for (int i = 0; i < n * n; i++) wet[i] |= SettlementVeto.used(cx - r + i % n, cz - r + i / n, 0);
 
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         boolean placed = false;

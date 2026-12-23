@@ -535,6 +535,13 @@ public final class ClientSettings {
     /** How the drawn ground sinks below the horizon with distance: not at all, as on the Earth, or more than that. */
     public enum WorldCurve { OFF, REAL, STRONGER }
 
+    /**
+     * Whether World Curvature is offered. False: it is not on the settings page, a value in the file is left there unread
+     * and counts as Off, and the shaders of Voxy and Distant Horizons stay as they are. After a change, write the wiki's
+     * page of all settings again (ConfigOptionsCheck with the argument wiki).
+     */
+    public static final boolean WORLD_CURVE_OFFERED = false;
+
     private static WorldCurve worldCurve = WorldCurve.OFF;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;

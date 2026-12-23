@@ -84,7 +84,9 @@ public final class ClientOptions {
         choice("surf", ClientSettings.Surf.MEDIUM, CLOUDS, ClientSettings::surf, ClientSettings::setSurf).in("waves");
         flag("waves_player_scale", true, CLOUDS, ClientSettings::wavesPlayerScale, ClientSettings::setWavesPlayerScale).in("waves");
         flag("river_wakes", true, CLOUDS, ClientSettings::riverWakes, ClientSettings::setRiverWakes).in("waves");
-        choice("world_curve", ClientSettings.WorldCurve.OFF, CLOUDS, ClientSettings::worldCurve, ClientSettings::setWorldCurve).in("horizon");
+        if (ClientSettings.WORLD_CURVE_OFFERED) {
+            choice("world_curve", ClientSettings.WorldCurve.OFF, CLOUDS, ClientSettings::worldCurve, ClientSettings::setWorldCurve).in("horizon");
+        }
         flag("wind_slant", true, CLOUDS, ClientSettings::windSlant, ClientSettings::setWindSlant).in("weather_visuals");
         flag("leaf_drift", true, CLOUDS, ClientSettings::leafDrift, ClientSettings::setLeafDrift).in("weather_visuals");
         percent("leaf_release", 100, 0, 300, 25, CLOUDS, ClientSettings::leafRelease, ClientSettings::setLeafRelease).in("weather_visuals");

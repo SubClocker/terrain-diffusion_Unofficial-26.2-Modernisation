@@ -34,6 +34,7 @@ public final class SurfaceCollider {
     static final byte[][] FACES = {
             {0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1}, {0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0}, {1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0},
             {0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1}, {0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1}, {1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0}};
+    // of the four upright sides the corners 0 and 3 are the upper ones, over 1 and 2
     static final int[] SX = {0, 0, 0, 0, -1, 1}, SY = {-1, 1, 0, 0, 0, 0}, SZ = {0, 0, -1, 1, 0, 0};
 
     /** Where the coordinates of the faces start: whole blocks, so that they are exact as floats. */
@@ -93,7 +94,7 @@ public final class SurfaceCollider {
         view.each(x0, y0, z0, x1, y1, z1, (x, y, z, open) -> {
             for (; open != 0; open &= open - 1) {
                 int side = Integer.numberOfTrailingZeros(open);
-                c.add(view, x, y, z, side, snow && side == 1 && view.snowy(x, y, z));
+                c.add(view, x, y, z, side, snow && side != 0 && view.snowy(x, y, z));
                 int o = 12 * (c.count - 1);
                 if (c.outside(o, ax, bx) || c.outside(o + 1, ay, by) || c.outside(o + 2, az, bz)) {
                     c.count--;
@@ -189,6 +190,11 @@ public final class SurfaceCollider {
             at[o + i] = cx - ox + SurfaceView.moveX(move);
             at[o + i + 1] = cy - oy + SurfaceView.moveY(move) + (snow ? view.snow(cx, cy, cz) : 0);
             at[o + i + 2] = cz - oz + SurfaceView.moveZ(move);
+        }
+        if (snow && side != 1) {
+            // the lower edge of a side is the rim of the snow in front of it, which may lie higher than what is on the block
+            at[o + 4] = Math.min(at[o + 4], at[o + 1]);
+            at[o + 7] = Math.min(at[o + 7], at[o + 10]);
         }
         if (span(o, 3, 9) < span(o, 0, 6)) {
             // folded along the shorter diagonal, as it is drawn

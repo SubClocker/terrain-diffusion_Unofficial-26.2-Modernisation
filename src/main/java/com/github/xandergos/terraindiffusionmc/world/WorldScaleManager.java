@@ -50,6 +50,7 @@ public final class WorldScaleManager {
                 .flatMap(Holder::unwrapKey)
                 .map(WorldScaleManager::scaleFromKey)
                 .orElse(null);
+        ExactPlaces.set(settings.dimensions().get(LevelStem.OVERWORLD).map(s -> ExactPlaces.metres(s.type().value())).orElse(false));
         // the creation screen's choices belong to a world being created, never to one already played
         startingNewWorld = !hasOverworldChunks(server);
         Integer pending = startingNewWorld ? WorldScaleSelectionState.peekPendingScale() : null;
@@ -164,6 +165,7 @@ public final class WorldScaleManager {
     /** Forgets the per-world limits when a server stops, so nothing carries over to the next world. */
     public static void resetAfterServer() {
         HeightConverter.clearWorldLimits();
+        ExactPlaces.set(false);
         RiverWater.setActive(false);
         // the explorer, used with no world open, shows the original continents
         ContinentSize.set(ContinentSize.DEFAULT);

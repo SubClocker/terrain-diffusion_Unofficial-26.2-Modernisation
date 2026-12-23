@@ -59,6 +59,9 @@ final class FieldNet {
     record Tree(int x, int z, double kind, boolean old, boolean wood, long seed) {
     }
 
+    /** The living trees among {@link #trees} as their neighbours see them, by column; one without a kind stands for none. */
+    final java.util.concurrent.ConcurrentHashMap<Long, KeptTree> outlines = new java.util.concurrent.ConcurrentHashMap<>();
+
     static final int S = 4;
     /** The land is cut this much further out than anybody goes, so that the last fields end at a cut like all others. */
     static final double BEYOND = 1.45;

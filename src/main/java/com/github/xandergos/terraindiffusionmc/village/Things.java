@@ -28,7 +28,7 @@ final class Things {
     }
 
     /** Reserves a column for a thing; street columns keep their kind. */
-    private static void mark(Layout l, int x, int z) {
+    static void mark(Layout l, int x, int z) {
         if (l.t.in(x, z) && l.kind[l.t.i(x, z)] == Layout.NONE) {
             l.kind[l.t.i(x, z)] = Layout.THING;
             l.lv[l.t.i(x, z)] = (short) (2 * l.t.g[l.t.i(x, z)]);
@@ -83,22 +83,39 @@ final class Things {
 
     // ================================================================================================= light and seats
 
-    /** Street lamp: 0 post with an arm, 1 post with the lantern on top, 2 stone pillar. */
+    /** Street lamp: 0 post with an arm, 1 post with the lantern on top, 2 stone pillar, 3 post with two arms, 4 iron post on a stone foot, 5 the same with two arms. */
     static void lamp(Layout l, int x, int z, int y, Direction toStreet, Palette p, int style) {
         Overlay o = l.o;
         switch (style) {
             case 0 -> {
                 o.set(x, y, z, p.dressedWall());
-                for (int k = 1; k < 4; k++) o.set(x, y + k, z, p.fence());
+                for (int k = 1; k < 5; k++) o.set(x, y + k, z, p.fence());
                 int ax = x + toStreet.getStepX(), az = z + toStreet.getStepZ();
-                o.set(ax, y + 3, az, p.fence());
-                o.set(ax, y + 2, az, s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
+                o.set(ax, y + 4, az, p.fence());
+                o.set(ax, y + 3, az, s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
             }
             case 1 -> {
                 o.set(x, y, z, p.dressedWall());
                 o.set(x, y + 1, z, p.fence());
                 o.set(x, y + 2, z, p.fence());
                 o.set(x, y + 3, z, s(Blocks.LANTERN));
+            }
+            case 3, 5 -> {
+                boolean iron = style == 5;
+                Direction r = toStreet.getClockWise();
+                o.set(x, y, z, iron ? p.dressed() : p.dressedWall());
+                for (int k = 1; k < 5; k++) o.set(x, y + k, z, iron ? b("nether_brick_fence") : p.fence());
+                if (iron) o.set(x, y + 1, z, p.dressedWall());
+                for (int e = -1; e <= 1; e += 2) {
+                    o.set(x + r.getStepX() * e, y + 4, z + r.getStepZ() * e, iron ? b("nether_brick_fence") : p.fence());
+                    o.set(x + r.getStepX() * e, y + 3, z + r.getStepZ() * e, s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
+                }
+            }
+            case 4 -> {
+                o.set(x, y, z, p.dressed());
+                o.set(x, y + 1, z, p.dressedWall());
+                for (int k = 2; k < 4; k++) o.set(x, y + k, z, b("nether_brick_fence"));
+                o.set(x, y + 4, z, s(Blocks.LANTERN));
             }
             default -> {
                 o.set(x, y, z, p.dressed());
@@ -187,19 +204,7 @@ final class Things {
         }
     }
 
-    /** Boxed plants along a wall: earth in a frame of boards, {@code len} long. */
-    static void planter(Layout l, int x, int z, int y, Direction along, Direction out, int len, Palette p, long h) {
-        for (int k = 0; k < len; k++) {
-            int bx = x + along.getStepX() * k, bz = z + along.getStepZ() * k;
-            l.o.set(bx, y, bz, s(Blocks.ROOTED_DIRT));
-            l.o.set(bx, y + 1, bz, flower(SettlementIndex.mix(h, k, 3)));
-            mark(l, bx, bz);
-            int fx = bx + out.getStepX(), fz = bz + out.getStepZ();
-            l.o.soft(fx, y, fz, p.trapdoor().setValue(TrapDoorBlock.FACING, out).setValue(TrapDoorBlock.OPEN, true).setValue(TrapDoorBlock.HALF, Half.BOTTOM));
-            l.take(fx, fz);
-        }
-    }
-
+    /** A flower for the joints and meadows of a square. */
     static BlockState flower(long h) {
         return s(switch ((int) Math.floorMod(h, 9L)) {
             case 0, 1 -> Blocks.POPPY;
@@ -211,32 +216,6 @@ final class Things {
             case 7 -> Blocks.AZURE_BLUET;
             default -> Blocks.DANDELION;
         });
-    }
-
-    /**
-     * A bed in the paving along a wall, {@code len} long: soil in place of the stones and bushes of one kind that the climate
-     * lets live, the tall one in the middle where three stand together.
-     */
-    static void bed(Layout l, int x, int z, int y, Direction along, int len, Palette p, float mean, long h) {
-        boolean dry = p.arid() || p.tradition() == Tradition.DESERT || p.tradition() == Tradition.SAVANNA;
-        double v = u(h, 5, 8);
-        Block low, tall = null;
-        if (mean < 3) low = v < 0.6 ? Blocks.SPRUCE_LEAVES : Blocks.BUSH;                                // dwarf pine, crowberry
-        else if (dry) low = v < 0.6 ? Blocks.FLOWERING_AZALEA : Blocks.AZALEA;                           // oleander, myrtle
-        else {
-            low = v < 0.4 || mean < 7 ? Blocks.AZALEA : Blocks.FLOWERING_AZALEA;                         // box, rhododendron
-            if (len > 1 && v > 0.3) tall = v < 0.62 ? Blocks.ROSE_BUSH : v < 0.84 ? Blocks.LILAC : Blocks.PEONY;
-        }
-        BlockState soil = s(dry ? Blocks.COARSE_DIRT : mean < 3 ? Blocks.PODZOL : Blocks.GRASS_BLOCK);
-        for (int k = 0; k < len; k++) {
-            int bx = x + along.getStepX() * k, bz = z + along.getStepZ() * k;
-            l.o.set(bx, y - 1, bz, soil);
-            if (tall != null && k == len / 2) {
-                l.o.set(bx, y, bz, s(tall).setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER));
-                l.o.set(bx, y + 1, bz, s(tall).setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
-            } else l.o.set(bx, y, bz, low == Blocks.SPRUCE_LEAVES ? leaves("spruce_leaves") : s(low));
-            mark(l, bx, bz);
-        }
     }
 
     /** Rail to tie horses to: two posts and a bar, {@code len} long. */
@@ -330,9 +309,9 @@ final class Things {
      */
     static void signpost(Layout l, int x, int z, int y, Direction front, java.util.List<Way> ways, Palette p) {
         int boards = Math.min(2, (ways.size() + 1) / 2), top = y + 1 + boards;
-        l.o.set(x, y, z, p.dressedWall());
+        l.o.set(x, y, z, p.dressed());   // as thick as the post it carries, else that reads as a box on a stick
         for (int k = 1; k <= boards; k++) l.o.set(x, y + k, z, p.strippedLog());
-        l.o.set(x, top, z, p.woodSlab());
+        l.o.set(x, top, z, p.roofSlab());
         for (Direction f : new Direction[]{front, front.getOpposite()})
             for (int k = 0; k < boards; k++) {
                 String[] t = {"", "", "", ""};
@@ -354,11 +333,11 @@ final class Things {
         return d > 0 ? name + " \u2192" : "\u2190 " + name;
     }
 
-    /** Standing name board at the way into a small place: two posts, a board, facing {@code f}. */
+    /** Name board at the way into a small place: a post on a stone, a board, facing {@code f}. */
     static void nameBoard(Layout l, int x, int z, int y, Direction f, String name, Palette p) {
-        l.o.set(x, y, z, p.dressedWall());
+        l.o.set(x, y, z, p.dressed());
         l.o.set(x, y + 1, z, p.strippedLog());
-        l.o.set(x, y + 2, z, p.woodSlab());
+        l.o.set(x, y + 2, z, p.roofSlab());
         BlockState w = b(wood(p) + "_wall_sign");
         l.o.sign(x + f.getStepX(), y + 1, z + f.getStepZ(), w.setValue(WallSignBlock.FACING, f), "", name, "", "");
         mark(l, x, z);
@@ -642,8 +621,20 @@ final class Things {
     }
 
     /** The same tree at the same place whoever asks, so that each chunk can draw its own part of it. */
-    static void tree(Put o, Planting t) {
+    static void tree(Put to, Planting t) {
         int x = t.x, y = t.y, z = t.z;
+        boolean street = (t.use == Use.STREET || t.use == Use.SQUARE) && !t.old();
+        // over a street the lowest boughs hang five blocks up, on a square four, those of slender trees three
+        int bare = street ? t.kind.plain() == Tree.POPLAR || t.kind.plain() == Tree.CYPRESS ? 3 : t.use == Use.SQUARE ? 4 : 5 : 0;
+        Put o = bare == 0 ? to : new Put() {
+            public void set(int bx, int by, int bz, BlockState s) {
+                if (by - y >= bare || bx == x && bz == z && !(s.getBlock() instanceof net.minecraft.world.level.block.LeavesBlock)) to.set(bx, by, bz, s);
+            }
+
+            public void soft(int bx, int by, int bz, BlockState s) {
+                if (by - y >= bare) to.soft(bx, by, bz, s);
+            }
+        };
         Tree k = t.kind.plain();
         long seed = t.seed;
         boolean old = t.old();
@@ -661,7 +652,7 @@ final class Things {
             case WALNUT -> "dark_oak_log";
             default -> "oak_log";
         };
-        BlockState trunk = b(log), leaf = leaves(switch (k) {
+        BlockState trunk = b(log), bough = b(log.replace("_log", "_wood")), leaf = leaves(switch (k) {
             case PLANE, OLIVE -> "oak_leaves";
             case LINDEN -> "azalea_leaves";
             case WALNUT -> "dark_oak_leaves";
@@ -680,6 +671,7 @@ final class Things {
                 for (int q = 2; q <= h; q++) {
                     double rr = 1.45 * Math.sin(Math.PI * Math.min(1, (q - 1.0) / (h - 0.5)) * 0.92 + 0.22);
                     disc(o, x, y + q, z, rr, leaf, seed, 0.12);
+                    if (rr < 0.8) o.set(x, y + q, z, leaf);   // the tip: no bare wood above the last ring of leaves
                 }
             }
             case CYPRESS -> {
@@ -694,7 +686,7 @@ final class Things {
                 o.set(x, y + h, z, leaf);
             }
             case PALM -> {
-                int h = 5 + (int) (r1 * 3);
+                int h = (street ? 6 : 5) + (int) (r1 * 3);
                 for (int q = 0; q < h; q++) o.set(x, y + q, z, trunk);
                 o.set(x, y + h, z, leaf);
                 for (Direction d : Direction.Plane.HORIZONTAL) {
@@ -712,13 +704,13 @@ final class Things {
                 disc(o, x, y + h + 1, z, 2.2, leaf, seed, 0.1);
             }
             case BIRCH -> {
-                int h = 6 + (int) (r1 * 3);
+                int h = (street ? 8 : 6) + (int) (r1 * 2);
                 for (int q = 0; q < h; q++) o.set(x, y + q, z, trunk);
                 blob(o, x, y + h - 1, z, 2.1, 2.6, leaf, seed);
             }
             default -> {
                 boolean big = old && k == Tree.PLANE;
-                int stem = k == Tree.OLIVE || k == Tree.FRUIT ? 2 : old ? 4 + (int) (r1 * 2) : 3 + (int) (r1 * 2);
+                int stem = street ? (k == Tree.OLIVE || k == Tree.FRUIT ? 4 : 6) - (t.use == Use.SQUARE ? 1 : 0) : k == Tree.OLIVE || k == Tree.FRUIT ? 2 : old ? 4 + (int) (r1 * 2) : 3 + (int) (r1 * 2);
                 double rad = k == Tree.PLANE ? (old ? 4.6 : 3.2) : k == Tree.OLIVE || k == Tree.FRUIT ? 1.9 : old ? 4.0 : 2.7;
                 for (int q = 0; q <= stem + 1; q++) {
                     o.set(x, y + q, z, trunk);
@@ -735,7 +727,7 @@ final class Things {
                     double a = a0 + q * 2 * Math.PI / lobes + (u(seed, 2, q) - 0.5) * 0.7, out = rad * 0.5;
                     double ex = x + 0.5 + Math.cos(a) * out, ez = z + 0.5 + Math.sin(a) * out;
                     int ey = y + stem + 1 + (int) (u(seed, 3, q) * 2);
-                    for (int m = 1; m <= 3; m++) o.set((int) Math.floor(x + 0.5 + (ex - x - 0.5) * m / 3), y + stem - 1 + (ey - y - stem + 1) * m / 3, (int) Math.floor(z + 0.5 + (ez - z - 0.5) * m / 3), trunk.setValue(RotatedPillarBlock.AXIS, Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)) ? Direction.Axis.X : Direction.Axis.Z));
+                    for (int m = 1; m <= 3; m++) o.set((int) Math.floor(x + 0.5 + (ex - x - 0.5) * m / 3), y + stem - 1 + (ey - y - stem + 1) * m / 3, (int) Math.floor(z + 0.5 + (ez - z - 0.5) * m / 3), bough);
                     blob(o, (int) Math.floor(ex), ey + 1, (int) Math.floor(ez), rad * 0.62, rad * 0.45, leaf, seed + q);
                 }
                 blob(o, x, y + stem + (int) Math.round(rad * 0.55), z, rad * (lobes > 0 ? 0.75 : 1), rad * (lobes > 0 ? 0.6 : 0.8), leaf, seed + 9);

@@ -72,6 +72,9 @@ public final class BlockPicture {
     /** Samples per pixel edge, and rays for the sky light of each sample. */
     public int samples = 2, skyRays = 4;
     public float exposure = 1.0f;
+    /** A clear night with a moon: day light is taken down to {@value #MOON} of itself, lamps stay as they are. */
+    public boolean night;
+    private static final float MOON = 0.03f;
 
     // ================================================================================================= volume
 
@@ -386,7 +389,8 @@ public final class BlockPicture {
             r /= skyRays; g /= skyRays; b /= skyRays;
             float lampL = sample(lamp, ex, ey, ez, nxx, nyy, nzz) / 15f;
             float lv = (float) Math.pow(lampL, 2.2) * 0.95f + (h.glow > 0 ? 0.6f * h.glow / 15f : 0);
-            float lr = 1.25f * sun + r + lv * 1.0f, lg = 1.18f * sun + g + lv * 0.74f, lb = 1.02f * sun + b + lv * 0.46f;
+            float day = night ? MOON : 1, blue = night ? 1.5f * MOON : 1;
+            float lr = day * (1.25f * sun + r) + lv * 1.0f, lg = day * (1.18f * sun + g) + lv * 0.74f, lb = blue * (1.02f * sun + b) + lv * 0.46f;
             float al = h.a, fog = (float) (1 - Math.exp(-Math.max(0, h.t - 40) / haze));
             float[] s = fog > 0.01f ? skyColour(dx, 0.02, dz) : null;
             float cr = h.r * lr, cg = h.g * lg, cb = h.b * lb;
@@ -408,7 +412,8 @@ public final class BlockPicture {
         float k = (float) Math.pow(1 - u, 2.2);
         double s = Math.max(0, dx * sx + dy * sy + dz * sz);
         float g = (float) (0.10 * Math.pow(s, 12) + (s > 0.9995 ? 3 : 0));
-        return new float[]{0.17f + 0.42f * k + g, 0.33f + 0.35f * k + g, 0.72f + 0.13f * k + g * 0.8f};
+        float m = night ? 0.018f : 1;
+        return new float[]{m * (0.17f + 0.42f * k + g), m * (0.33f + 0.35f * k + g), m * (0.72f + 0.13f * k + g * 0.8f)};
     }
 
     /** How much of the sun reaches a point (glass and water let some through). */

@@ -48,6 +48,23 @@ public final class SettlementPlan {
     }
 
     public final List<Stand> stands = new ArrayList<>();
+
+    /**
+     * A square: its corners clockwise, its walking level in the middle, with which entry of the history it was laid out, and
+     * how far it has come. {@code stage}: 0 grass and trodden earth, 1 gravel, 2 field stones where people walk, 3 cobbles
+     * with a gutter, 4 laid patterns, 5 the finest; {@code upkeep}: 0 let go to 1 well kept. What it looks like follows from
+     * these two, its seed and the tradition of the place; {@code look} names paving, monument, edge, trees and use.
+     */
+    public record Square(String kind, double[] xs, double[] zs, int x, int y, int z, int area, int stage, double upkeep, int age, List<String> look) {
+    }
+
+    public final List<Square> squares = new ArrayList<>();
+
+    /** A quay: how it is built, its length, its stage of development and upkeep as with a square, and what goes on along it. */
+    public record Waterfront(String kind, int length, int stage, double upkeep, List<String> reaches) {
+    }
+
+    public final List<Waterfront> waterfronts = new ArrayList<>();
     /** Present entry of its history. */
     public int entries;
 

@@ -150,13 +150,83 @@ All of these numbers are design values of the mod.
 
 - A **main street** follows the terrain (contour-friendly, no steep climbs), paved more often the larger the place
   (dirt path, gravel, cobbles, stone bricks in villages of 25+). Arteries and lanes branch off it.
-- A **square** in villages of 12+ buildings, with a well and, from 20 buildings, market stalls.
-- **Bridges** where a street crosses water and **quays** along the river bank or the coast in some waterside villages.
+- **Squares** of many shapes from about 5 buildings on, and more of them as the place grows (see [Squares](#squares)).
+- **Bridges** where a street crosses water, [footbridges](#roads-and-travellers) over small streams, and **quays** along
+  the river bank or the coast in some waterside villages (see [Quays](#quays)).
 - About 80 % of a settlement's area is **farmland**: fields, pasture, orchards, fenced or walled (dry-stone walls in
   cold uplands, hedges elsewhere), and outlying **farmsteads** (a farmhouse, a barn and a coop, stable or granary
   round a yard). Larger villages sprawl further. Fields stop at a farmstead's yard (grass and trodden earth round the
   buildings) and leave a grass verge along every farm track, so no crops grow under houses or on paths.
 - Every building faces a street, the square, a quay or (for farmsteads) its yard; its door opens onto that frontage.
+
+### Squares
+
+| Kind | Where |
+|---|---|
+| Fork | A triangle where two roads part |
+| Lens | The street widens for the market and closes again |
+| Funnel | Narrow at one end, wide at the other |
+| Long market | A market street with a middle row of stalls, trees and fountains; in close-built towns the stalls may have become houses |
+| Old square | Irregular, with corners closed by houses |
+| Linked | Two squares that open into each other |
+| Hall square | Straight-sided, in planned towns and rich ones |
+| Green | Grass round a tree, a well or a pond |
+| Terrace | On a slope, in two levels with a wall and stairs between them |
+| Church square | From 28 houses, on a main street some way from the market |
+| Quay square | Open to the water, in ports from 22 houses and river towns from 26 |
+| Court | A small place for the neighbours in the lanes, now and then where a poor house was pulled down |
+| Passage court | Behind the houses, reached only through a passage in one of them |
+| Beast market | At the edge, on the busiest road |
+
+- **Size.** The main square is measured by the houses that live from it: about 85 m² at 6 houses, 270
+  at 16, 520 at 30, 760 at 45, 1,250 at 70 and 1,800 at 100, a quarter more or less, and never more than 70 + 14 for
+  every house up to 60 and 26 for every one after that. Greens may be 40 % larger. On a hillside it is about 60 % of that. The short side is 30 blocks at most.
+- **Outline.** Sides bend, corners are cut where a lane comes in, and houses line all sides but the open
+  ones. Carts three blocks wide can cross from every main street to every other.
+- **More with time.** A place begins with its main square; towns also with a church square and a quay square. The others
+  come in as it grows, one at a time; a town of 100 houses may have nine. In rich towns halls and shops open to the main
+  square with an arcade.
+- **Development** goes in six steps, by wealth, number of houses, paving of the place and rank of the square: trodden earth
+  or grass; gravel; field stones round a well; cobbles with a gutter and an edge of flagstones; laid patterns (bands,
+  lattice, diagonal, fans, frames, checker, herringbone, rays, rings, carpet) in two kinds of stone; and the same with
+  fountains, columns and statues. How well a square is kept is a second value: where it is low there is moss, gravel in
+  the gaps and grass where nobody walks.
+- **In the middle** stands what the climate and the wealth allow: open, roofed or great wells, sweep wells on the plains,
+  covered cisterns in dry country, troughs, basins, fountain houses, a bell, a sundial, columns, obelisks, statues, a
+  shelter, a flower bed, an old tree with a seat round it, or the pond of a green.
+- **Use.** Stalls, potters' ware, timber, hay, cloth, tables of a tavern, a stage, washing lines, carts, pens for beasts, a
+  game board. A quay square has a customs booth.
+
+### Greenery
+
+- No flower pots or tubs stand about on streets, squares or quays. A pair of small trees in tubs stands only beside the
+  door of an inn, a hall or a rich house.
+- Where three blocks of a street stay free, a bed is let into the ground along the wall, one to three blocks long, with
+  bushes of the climate. Narrow and poor streets have none.
+- Where five blocks stay free, streets that are well off have trees in pits. The first bough of a street tree hangs five
+  blocks above the paving.
+- Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.
+
+### Quays
+
+A quay is a trodden bank held by posts, gravel behind boulders, timber or dressed stone, by the wealth of the place. It is
+divided into stretches with a use of their own: landing place with goods, a crane and scales; boats; nets and drying racks;
+washing steps; benches; a row of trees; tavern tables; a place for anglers. Between them the edge has bollards, a kerb,
+a wall, chains or a railing. Nets, tubs, barrels, boards, firewood and, by the sea, weed for the fields lie in the gaps, more
+of them on a poor quay than on a rich one. A poor sea quay always has a stretch where fish dries, and boats are drawn up
+where the bank beside it is flat. Stairs and ladders go down to the water, and rich quays have a customs booth.
+
+### Along the streets
+
+- Door steps, cellar flaps, benches, stacks of firewood, handcarts, wares before a shop, climbing plants, wall fountains,
+  corner stones, small shrines, gratings in the gutter, washing lines, arches between two houses and shades of laths in
+  dry country. Things stand in the row before the wall, never in the walking line, and at least two blocks of every
+  street stay free.
+- How much there is goes by the rank of the street, the wealth of the place and its size, in six steps as with the squares.
+- Lanes narrower than about five blocks have their lanterns on the house walls.
+- Leftover corners beside a street may have a well for the quarter, a tree with a bench, an arbour or a group of bushes.
+
+All sizes, shares and steps in these four sections are choices of the mod.
 
 ## What a settlement contains
 
@@ -271,6 +341,26 @@ plots and farmsteads. The walking level follows a running mean of the ground, at
 and stone bricks, mud bricks in dry country) with slab half-steps. Rivers are crossed on plank decks just above the
 water with fence rails and posts that let the water through (nothing is dammed); high embankments get a guard fence.
 
+**Footbridges.** People on foot cross small streams (1 to 10 blocks wide) on footbridges. There are eleven kinds: one log or
+two, planks on beams with or without a rail, a railed bridge, a humped one a boat passes under, a low walk on stakes for
+wet ground, stone slabs on piers, a small stone arch, stepping stones, a roofed one, and a rope bridge between high banks.
+Which one is built depends on the building tradition of the region, on how rich the place is, on the width of the stream and
+on the height of its banks; the bridges of one village resemble each other. Bare logs lie at poor places and on field lanes,
+not in a village that can pay a carpenter or a mason. Every one is walked without a jump (steps are half a block high) and only
+its posts or piers stand in the water, so the stream runs on.
+
+- **In villages** a footbridge joins two streets that have houses near them, with a trodden or gravel path to both its ends,
+  where it saves at least 40 blocks of the way round on foot; less is enough by a watermill, a wash-house, a church, a chapel
+  or a tavern, and where a lane ends at the water. They stand at least 22 blocks apart along a stream (10 where one is the only
+  way to a house), and there are at most 2 and one more for every 4 houses. Yards give up a strip for a path only where there
+  is no other way; gardens never do.
+- **Field lanes** have one where they cross a small stream, for people on foot; carts drive through the water beside it. A lane
+  that crosses the same brook again within 48 blocks fords it there.
+- **Footpaths between hamlets** cross small streams on a footbridge instead of a bridge for carts. A poor hamlet has a ford with
+  stepping stones in its street. Wide roads keep their own bridges.
+
+The kinds, distances and numbers are choices of the mod, not measured from real villages.
+
 **Along the roads.** Milestones every 500 blocks, a wayside cross on some long roads, a cross and a signpost where a
 road meets a site that could not hold a village (a crossroads, or a lone farmstead at a dead end), an inn at
 crossroads of trunk roads, and one or two outlying houses or farmhouses beside each road near villages of 15+
@@ -278,10 +368,13 @@ buildings.
 
 **Travellers.** Near players (40-96 blocks away, on a road already generated) a few travellers set out: villagers on
 foot, some riding a saddled horse, and the odd wandering trader, at most 3 within 160 blocks of a player and 24 in all.
-They follow the routed road towards one of its two settlements; on arrival villagers stay as residents (a rider gets
-off; the horse stays if the village has few horses) and traders go about their trade. One that makes no progress is
-pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every player are
-removed, and travellers saved with a world are removed when they load (their trip is not saved), so they never pile up.
+They follow the routed road towards one of its two settlements. A villager who arrives stays as a resident while the
+place has more beds than villagers (a rider gets off; the horse stays if the village has few horses); otherwise he rests
+at the inn or on the square and goes on along another road. Some of those who set out are villagers who came as
+travellers before, never one with a name or one you have traded with. Traders go about their trade. One that makes no
+progress is pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every
+player are removed, those who only pass through as soon as nobody sees them, and travellers saved with a world when they
+load (their trip is not saved), so they never pile up.
 
 ## Configuration and commands
 

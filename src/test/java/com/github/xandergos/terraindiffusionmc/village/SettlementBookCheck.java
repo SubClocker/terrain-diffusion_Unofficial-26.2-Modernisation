@@ -16,7 +16,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Self-checking test (run its main): the book of the settlements of a world, without a game. Who discovers what, across the
+ * Self-checking test (run its main with a game folder): the book of the settlements of a world, without a game. Who discovers what, across the
  * seam of a planet too, what is kept with the world, a town that grows, a place only heard of, and the time it takes with
  * 20 players.
  */
@@ -42,7 +42,8 @@ public class SettlementBookCheck {
         b.take();
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        SettlementListCheck.game(java.nio.file.Path.of(args[0]));   // (the lights on the coast ask for the world's settings)
         UUID ann = new UUID(1, 2), bob = new UUID(3, 4);
         SettlementBook b = new SettlementBook();
         write(b, place(1, 0, 0, 40, 100, 220, 5), place(2, 300, 0, 3, 20, 25, 1), place(3, 0, 500, 0, 0, 0, 1), place(4, -1500, -1500, 12, 60, 130, 1));
@@ -60,6 +61,15 @@ public class SettlementBookCheck {
         check("it is built elsewhere: that counts, and it is discovered already", b.visit(bob, 9100, 190).isEmpty() && ids(b.visit(ann, 9100, 190)).equals(List.of(9L)));
         write(b, place(1, 0, 0, 44, 110, 260, 9));
         check("a town that has grown is found further out", ids(b.visit(new UUID(5, 6), -255, 0)).equals(List.of(1L)));
+        var open = SettlementBook.class.getDeclaredField("open");
+        open.setAccessible(true);
+        open.set(null, b);
+        write(b, place(2, 300, 0, 0, 0, 0, 1), place(4, -1500, -1500, 9, 50, 110, 1));
+        check("a place that stands stays though a later plan of it fails, and follows one that does not", b.placesKnownTo(ann).contains(place(2, 300, 0, 3, 20, 25, 1)) && b.placesKnownTo(ann).contains(place(4, -1500, -1500, 9, 50, 110, 1)));
+        b.reveal(bob, place(10, 20000, 0, 8, 30, 60, 0));
+        write(b, place(10, 20000, 0, 0, 0, 0, 1));
+        check("one that was only heard of goes when nothing comes of it", ids(b.placesKnownTo(bob)).equals(List.of(1L, 9L)));
+        open.set(null, null);
 
         b.setShowAll(false);
         var saved = SettlementBook.CODEC.encodeStart(JsonOps.INSTANCE, b).getOrThrow();

@@ -88,7 +88,6 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs** (or with the set
 | Replace Pack Clouds | `cloud_replace_pack` | on | In Photon + TD Weather: the weather's clouds replace Photon's own while the regional weather is on. Off: Photon draws its own clouds (taking their cover from the weather) and the weather adds only storms, anvils and rain shafts. |
 | Temperature Colour | `temperature_colour` | 60 % | How strongly the light follows the air temperature where you stand (see [Colour and temperature](#colour-and-temperature)). 0 %: off. Photon + TD Weather and the standalone pack. |
 | Heat Shimmer | `heat_shimmer` | on | In Photon + TD Weather: the air shimmers over hot ground far off on clear, dry days around noon. |
-| World Curvature | `world_curve` | Off | How far ground sinks below the horizon with distance: **Off**; **Real**, as on the Earth; **Stronger**, not real, so that you see a horizon within your view distance (needs Photon + TD Weather). See [World Curvature](#world-curvature). |
 | Rain Slants with Wind | `wind_slant` | on | Rain and snow slant with the wind (vanilla and every pack); the patched Photon drops its own fixed tilt. See [[Weather and Climate]]. |
 | Leaves Drift with Wind | `leaf_drift` | on | Falling leaves drift and flutter with the wind. |
 | Leaves in Gusts | `leaf_release` | 100 % | Extra leaves torn off in gusts, more in autumn (0 %: vanilla rate). |
@@ -213,6 +212,8 @@ In the patched Photon, puddles no longer follow Iris' wetness (which follows the
 How fast the ground dries in different weather is on [Weather and Climate: Wet ground and puddles](Weather-and-Climate#wet-ground-and-puddles).
 
 ## World Curvature
+
+> **Not in this version yet.** The setting is not on the settings page and far ground is drawn flat, whatever the settings file says. This section describes what is prepared.
 
 On the Earth the ground at a distance *d* lies *d*² / (2 *R*) below your horizontal (*R* = 6371 km), which is why the foot of a far mountain is hidden behind the sea. The setting draws far ground lower by that much, on the same sphere as the weather's clouds. Only the picture changes: the world, its collisions, its generation and the maps stay flat.
 

@@ -531,7 +531,7 @@ Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page
 - **Roads between settlements** that follow the terrain (valley floors, contours, zig-zags on hills, bridges where
   rivers are narrow): footpaths to hamlets, dirt and gravel roads, wider trunk roads between large villages, paved near
   large ones; milestones, wayside crosses, signposts, the odd inn at a crossroads and outlying houses near larger
-  villages. **Travellers** walk or ride the roads near players and stay in the village they reach.
+  villages. **Travellers** walk or ride the roads near players and stay in the village they reach while it has a free bed.
 - `/td-village` finds the nearest settlement (`/td-village roads` lists its roads); `worldgen.villages`,
   `worldgen.village_rarity`, `worldgen.village_roads` and `worldgen.travellers` in the configuration.
 

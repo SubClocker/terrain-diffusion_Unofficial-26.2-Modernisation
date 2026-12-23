@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+
 // MIT License
 //
 // Copyright(c) 2023 Jordan Peck (jordan.me2@gmail.com)
@@ -400,6 +402,105 @@ public class FastNoiseLite
             case PingPong:
                 return GenFractalPingPong(x, y, z);
         }
+    }
+
+
+    /// <summary>
+    /// 2D noise at a place in the world: in worlds of scale 1 to 8 GetNoise of the place as floats, in a metre world
+    /// reckoned in doubles up to the lattice (ExactPlaces). A single product or quotient formed in double and
+    /// handed over here gives, for whole numbers of up to 2^24, the very floats that the same product or quotient of
+    /// floats gave.
+    /// </summary>
+    public float at(double x, double y)
+    {
+        return ExactPlaces.on() ? exact(x, y) : GetNoise((float) x, (float) y);
+    }
+
+    /// <summary>
+    /// 3D noise at a place in the world, see at(x, y)
+    /// </summary>
+    public float at(double x, double y, double z)
+    {
+        return ExactPlaces.on() ? exact(x, y, z) : GetNoise((float) x, (float) y, (float) z);
+    }
+
+    // The place in doubles, only what is left within a lattice cell as floats: the same pattern as GetNoise, without its
+    // rounding. For the kinds of noise that shape land from block coordinates (OpenSimplex2, and Perlin in 2D).
+
+    float exact(double x, double y)
+    {
+        x *= mFrequency;
+        y *= mFrequency;
+        final boolean perlin = mNoiseType == NoiseType.Perlin;
+        if (!perlin)
+        {
+            if (mNoiseType != NoiseType.OpenSimplex2) throw new IllegalStateException("no exact places for " + mNoiseType);
+            final float SQRT3 = 1.7320508075688772935274463415059f;
+            final double t = (x + y) * (0.5f * (SQRT3 - 1));
+            x += t;
+            y += t;
+        }
+        if (mFractalType == FractalType.None) return exactSingle(perlin, mSeed, x, y);
+        if (mFractalType != FractalType.FBm) throw new IllegalStateException("no exact places for " + mFractalType);
+        int seed = mSeed;
+        float sum = 0;
+        float amp = mFractalBounding;
+        for (int i = 0; i < mOctaves; i++)
+        {
+            float noise = exactSingle(perlin, seed++, x, y);
+            sum += noise * amp;
+            amp *= Lerp(1.0f, FastMin(noise + 1, 2) * 0.5f, mWeightedStrength);
+            x *= mLacunarity;
+            y *= mLacunarity;
+            amp *= mGain;
+        }
+        return sum;
+    }
+
+    float exact(double x, double y, double z)
+    {
+        if (mNoiseType != NoiseType.OpenSimplex2 || mTransformType3D != TransformType3D.DefaultOpenSimplex2)
+            throw new IllegalStateException("no exact places for " + mNoiseType + " in 3D");
+        x *= mFrequency;
+        y *= mFrequency;
+        z *= mFrequency;
+        final double r = (x + y + z) * (float) (2.0 / 3.0);
+        x = r - x;
+        y = r - y;
+        z = r - z;
+        if (mFractalType == FractalType.None) return exactSingle(mSeed, x, y, z);
+        if (mFractalType != FractalType.FBm) throw new IllegalStateException("no exact places for " + mFractalType);
+        int seed = mSeed;
+        float sum = 0;
+        float amp = mFractalBounding;
+        for (int i = 0; i < mOctaves; i++)
+        {
+            float noise = exactSingle(seed++, x, y, z);
+            sum += noise * amp;
+            amp *= Lerp(1.0f, (noise + 1) * 0.5f, mWeightedStrength);
+            x *= mLacunarity;
+            y *= mLacunarity;
+            z *= mLacunarity;
+            amp *= mGain;
+        }
+        return sum;
+    }
+
+    // (FastFloor and FastRound as they are for floats, so that both ways put a place on the lattice's lines into the same cell)
+
+    private static float exactSingle(boolean perlin, int seed, double x, double y)
+    {
+        int i = x >= 0 ? (int) x : (int) x - 1, j = y >= 0 ? (int) y : (int) y - 1;
+        float xi = (float) (x - i), yi = (float) (y - j);
+        return perlin ? perlinIn(seed, i, j, xi, yi) : simplexIn(seed, i, j, xi, yi);
+    }
+
+    private static float exactSingle(int seed, double x, double y, double z)
+    {
+        int i = x >= 0 ? (int) (x + 0.5) : (int) (x - 0.5);
+        int j = y >= 0 ? (int) (y + 0.5) : (int) (y - 0.5);
+        int k = z >= 0 ? (int) (z + 0.5) : (int) (z - 0.5);
+        return openSimplex2In(seed, i, j, k, (float) (x - i), (float) (y - j), (float) (z - k));
     }
 
 
@@ -921,9 +1022,6 @@ public class FastNoiseLite
     {
         // 2D OpenSimplex2 case uses the same algorithm as ordinary Simplex.
 
-        final float SQRT3 = 1.7320508075688772935274463415059f;
-        final float G2 = (3 - SQRT3) / 6;
-
         /*
          * --- Skew moved to switch statements before fractal evaluation ---
          * final FNLfloat F2 = 0.5f * (SQRT3 - 1);
@@ -933,8 +1031,14 @@ public class FastNoiseLite
 
         int i = FastFloor(x);
         int j = FastFloor(y);
-        float xi = (float)(x - i);
-        float yi = (float)(y - j);
+        return simplexIn(seed, i, j, (float)(x - i), (float)(y - j));
+    }
+
+    /** The noise in the lattice cell (i, j), at (xi, yi) within it. */
+    private static float simplexIn(int seed, int i, int j, float xi, float yi)
+    {
+        final float SQRT3 = 1.7320508075688772935274463415059f;
+        final float G2 = (3 - SQRT3) / 6;
 
         float t = (xi + yi) * G2;
         float x0 = (float)(xi - t);
@@ -1001,10 +1105,12 @@ public class FastNoiseLite
         int i = FastRound(x);
         int j = FastRound(y);
         int k = FastRound(z);
-        float x0 = (float)(x - i);
-        float y0 = (float)(y - j);
-        float z0 = (float)(z - k);
+        return openSimplex2In(seed, i, j, k, (float)(x - i), (float)(y - j), (float)(z - k));
+    }
 
+    /** The noise at (x0, y0, z0) from the lattice point (i, j, k). */
+    private static float openSimplex2In(int seed, int i, int j, int k, float x0, float y0, float z0)
+    {
         int xNSign = (int)(-1.0f - x0) | 1;
         int yNSign = (int)(-1.0f - y0) | 1;
         int zNSign = (int)(-1.0f - z0) | 1;
@@ -1698,9 +1804,12 @@ public class FastNoiseLite
     {
         int x0 = FastFloor(x);
         int y0 = FastFloor(y);
+        return perlinIn(seed, x0, y0, (float)(x - x0), (float)(y - y0));
+    }
 
-        float xd0 = (float)(x - x0);
-        float yd0 = (float)(y - y0);
+    /** The noise in the lattice cell (x0, y0), at (xd0, yd0) within it. */
+    private static float perlinIn(int seed, int x0, int y0, float xd0, float yd0)
+    {
         float xd1 = xd0 - 1;
         float yd1 = yd0 - 1;
 

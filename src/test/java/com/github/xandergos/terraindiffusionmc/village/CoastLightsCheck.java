@@ -109,7 +109,7 @@ public class CoastLightsCheck {
     }
 
     /** The made-up coast, its climate and its ground, from now on. */
-    static void world() {
+    public static void world() {
         SettlementIndex.setForTools(SCALE, 42, 1);
         // nobody lives in the west: the coast there is as good, but cold and empty
         SiteClimate.setSource((i, j) -> new float[]{height(i + 0.5, j + 0.5) / device, j < -4 ? -25f : 11f, 700f, 800f, 30f});
@@ -193,6 +193,23 @@ public class CoastLightsCheck {
         check("with a tower of a sensible height", steps);
         check("and know what they belong to", port);
         check("every light is found from all sides, " + lost + " not", lost == 0);
+        SettlementBook book = new SettlementBook();
+        java.util.UUID ann = new java.util.UUID(1, 2), bob = new java.util.UUID(3, 4);
+        Set<Long> seen = new java.util.HashSet<>();
+        boolean near = true, off = true;
+        for (CoastLights.Site s : sites) {
+            if (s == null || s.kind() == CoastLights.Kind.HARBOUR) continue;
+            book.visit(bob, s.x(), s.z() - 420);
+            off &= !book.lightsKnownTo(bob).contains(s.light().id());
+            book.visit(ann, s.x() + 350, s.z());
+            near &= seen.add(s.light().id()) && book.lightsKnownTo(ann).contains(s.light().id()) && s.light().equals(CoastLights.listed(s.light().id())) && CoastLights.decided(s.light());
+        }
+        check("a player discovers a light from 350 blocks, not from 420", near && off && !seen.isEmpty() && book.lightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
+        SettlementBook kept = SettlementBook.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, SettlementBook.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, book).getOrThrow()).getOrThrow();
+        check("which is kept with the world", kept.lightsKnownTo(ann).equals(seen) && kept.lightsKnownTo(bob).isEmpty());
+        long t = System.nanoTime();
+        for (int k = 0; k < 20000; k++) book.visit(bob, first.x() + k % 3000, first.z() + 400);
+        System.out.printf("a look at a player by the coast: %.1f us%n", (System.nanoTime() - t) / 2e7);
         boolean white = true, small = true, fires = true, far1 = true;
         Set<CoastLights.Colour> ports = new java.util.HashSet<>();
         for (CoastLights.Site s : sites) {

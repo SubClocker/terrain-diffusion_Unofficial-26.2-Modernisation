@@ -61,12 +61,12 @@ public final class CoastShore {
 
     /** Patch noise (-1..1) of the grey dune and shingle mixes, ~14 blocks. */
     public static float patch(int x, int z) {
-        return PATCH.GetNoise((float) x, (float) z);
+        return PATCH.at(x, z);
     }
 
     /** Where the drift line holds anything (about half of it: real wrack lies in broken lengths). */
     public static boolean wrackPatch(int x, int z) {
-        return WRACK.GetNoise((float) x, (float) z) > 0.0f;
+        return WRACK.at(x, z) > 0.0f;
     }
 
     /** A hash in [0, 1) of a column and a salt. */

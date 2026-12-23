@@ -209,6 +209,8 @@ public final class ConfigOptionsCheck {
         for (String k : TEXTS.keySet()) {
             if (!k.startsWith(K) || used.contains(k)) continue;
             String s = k.substring(K.length());
+            // (its texts stay while it is not offered)
+            if (!ClientSettings.WORLD_CURVE_OFFERED && s.matches("world_curve(\\..*)?|section\\.horizon")) continue;
             ok(sources.indexOf('"' + s + '"') >= 0 || s.matches("page\\.overview(\\..*)?|counts|(when|waits|counts)\\..*"), "the text " + k + " belongs to no option and is not used");
         }
         for (When w : When.values()) need(used, "when." + w.name().toLowerCase(java.util.Locale.ROOT));
@@ -330,11 +332,13 @@ public final class ConfigOptionsCheck {
         Properties old = new Properties();
         for (ClientOptions.Entry e : ClientOptions.all()) old.setProperty(e.option().key, other(e.option(), e.option().def));
         old.setProperty("of_another_version", "x=y: \u00e4#");
+        if (!ClientSettings.WORLD_CURVE_OFFERED) old.setProperty("world_curve", "stronger");   // (from a version that offered it)
         old.setProperty("short_grass", "FALSE");   // (as somebody may have typed it)
         try (var out = Files.newOutputStream(file)) {
             old.store(out, "Terrain Diffusion: settings of this game");
         }
         ClientSettings.read(OptionsFile.read(file));
+        ok(ClientSettings.WORLD_CURVE_OFFERED || ClientSettings.worldCurve() == ClientSettings.WorldCurve.OFF, "World Curvature is not offered, and the file switched it on");
         Map<String, String> now = ClientSettings.snapshot();
         for (ClientOptions.Entry e : ClientOptions.all())
             ok(e.option().same(now.get(e.option().key), old.getProperty(e.option().key)), e.option().key + ": the player's " + old.getProperty(e.option().key) + " was read as " + now.get(e.option().key));

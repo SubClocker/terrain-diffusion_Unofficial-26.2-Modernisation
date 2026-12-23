@@ -19,6 +19,8 @@ public final class RiverDelta {
     public final int ci, cj;
     /** Native pixel of the grid's corner; native pixels a cell of the grid. */
     public final int oi, oj;
+    /** The native pixel the positions of the river and of its arms are counted from, as those of its cell ({@link RiverRouter#origin}: 0 at scales 1 to 8); and the grid's corner counted from there. */
+    private final int fi, fj, li, lj;
     public final float px;
     public final int n;
     public final DeltaGrowth growth;
@@ -32,12 +34,12 @@ public final class RiverDelta {
     public static final float RIDGE_M = 230f;
     /** Furthest the delta reaches from the old mouth (m), as planned; discharge (m^3/s). */
     public final float radius, q;
-    /** Native position of the old mouth. */
+    /** Position of the old mouth, counted as the river's. */
     public final float mouthI, mouthJ;
     /** The river it grew from (as laid before it), and the vertex where its delta begins. */
     final RiverRouter.Reach river;
     final int head;
-    /** The arms, each from its fork to its end. */
+    /** The arms, each from its fork to its end, counted as the river. */
     public final List<RiverRouter.Reach> arms = new ArrayList<>();
     /** The river's last stretch above the head and the arms, from the grid's corner: native {@code i, j}, half width (m) and level (m) of each segment's ends. */
     public final float[] lines;
@@ -64,6 +66,10 @@ public final class RiverDelta {
         this.cj = cj;
         this.oi = oi;
         this.oj = oj;
+        fi = RiverRouter.origin(ci);
+        fj = RiverRouter.origin(cj);
+        li = oi - fi;
+        lj = oj - fj;
         this.px = s.dx / RES;
         this.n = s.n;
         this.river = r;
@@ -228,10 +234,10 @@ public final class RiverDelta {
 
     private int line(float[] l, int k, RiverRouter.Reach r, int v) {
         int o = 8 * k;
-        l[o] = r.i[v - 1] - oi;
-        l[o + 1] = r.j[v - 1] - oj;
-        l[o + 2] = r.i[v] - oi;
-        l[o + 3] = r.j[v] - oj;
+        l[o] = r.i[v - 1] - li;
+        l[o + 1] = r.j[v - 1] - lj;
+        l[o + 2] = r.i[v] - li;
+        l[o + 3] = r.j[v] - lj;
         l[o + 4] = r.halfWidth[v - 1];
         l[o + 5] = r.halfWidth[v];
         l[o + 6] = r.level[v - 1];
@@ -357,9 +363,8 @@ public final class RiverDelta {
             if (k >= core - 1) v = m.n - 1;
             float width;
             if (k < core) {
-                // origin: these are world positions; from here on they belong to the origin of the mouth's cell
-                i[k] = oi + (m.r[v] + 0.5f) * px;
-                j[k] = oj + (m.c[v] + 0.5f) * px;
+                i[k] = li + (m.r[v] + 0.5f) * px;
+                j[k] = lj + (m.c[v] + 0.5f) * px;
                 width = growth.width(id, v);
             } else {
                 // on into the sea: opening, and fading into the sea's bed
@@ -447,33 +452,40 @@ public final class RiverDelta {
     // ------------------------------------------------------------------ the cells' rivers
 
     /** The rivers of a cell with this delta's arms, given those before it. */
-    public RiverRouter.CellRivers join(RiverRouter.CellRivers b) {
+    public RiverRouter.CellRivers join(RiverRouter.CellRivers cell) {
         int cells = HydroNetwork.CELL;
-        int i0 = b.ci * cells, j0 = b.cj * cells;
-        if (!touches(i0, j0, i0 + cells, j0 + cells)) return b;
+        if (!touches(cell.ci * cells, cell.cj * cells, (cell.ci + 1) * cells, (cell.cj + 1) * cells)) return cell;
+        // (a cell may count its rivers from elsewhere than the mouth's cell does: put side by side here, and put back below)
+        RiverRouter.CellRivers b = cell.from(fi, fj);
+        int i0 = b.ci * cells - fi, j0 = b.cj * cells - fj, bi = fi - cell.oi, bj = fj - cell.oj;
         List<RiverRouter.Reach> list = new ArrayList<>();
         boolean home = b.ci == ci && b.cj == cj;
         boolean[] used = new boolean[n * n];   // by the creeks of this cell
-        for (RiverRouter.Reach r : b.reaches) {
-            if (home && r == river) {
-                if (head >= 2) list.add(part(r, head + 1, false));
+        for (int k = 0; k < b.reaches.size(); k++) {
+            RiverRouter.Reach r = b.reaches.get(k);
+            if (home && same(r)) {
+                if (head >= 2) list.add(part(r, head + 1, false).moved(bi, bj));
                 continue;
             }
             // (what led the river on from its old mouth into the sea)
             if (home && r.mouth && Math.hypot(r.i[0] - mouthI, r.j[0] - mouthJ) < 1.5f) continue;
             RiverRouter.Reach c = clipped(r, i0, j0, used);
-            if (c != null) list.add(c);
+            if (c != null) list.add(c == r ? cell.reaches.get(k) : c.moved(bi, bj));
         }
         for (RiverRouter.Reach a : arms) {
             if (a.maxI < i0 || a.maxJ < j0 || a.minI > i0 + cells || a.minJ > j0 + cells) continue;
-            // origin: the arm belongs to the mouth's cell (ci, cj), the list to cell (b.ci, b.cj)
-            list.add(a);
+            list.add(a.moved(bi, bj));
         }
-        RiverRouter.CellRivers o = new RiverRouter.CellRivers(b.ci, b.cj, list, b.lakes, b.pondRise, b.info);
-        o.gorges = b.gorges;
-        o.turns = b.turns;
-        o.notes.append(b.notes).append(String.format(" [delta of cell %d,%d: %.0f m3/s, %d arms, %.0f years]", ci, cj, q, arms.size(), growth.years));
+        RiverRouter.CellRivers o = new RiverRouter.CellRivers(cell.ci, cell.cj, list, cell.lakes, cell.pondRise, cell.info);
+        o.gorges = cell.gorges;
+        o.turns = cell.turns;
+        o.notes.append(cell.notes).append(String.format(" [delta of cell %d,%d: %.0f m3/s, %d arms, %.0f years]", ci, cj, q, arms.size(), growth.years));
         return o;
+    }
+
+    /** Whether this is the delta's river, or the same laid once more (the router lets go of cells not asked for a while). */
+    private boolean same(RiverRouter.Reach r) {
+        return r == river || r.mouth && r.n == river.n && r.i[r.n - 1] == mouthI && r.j[r.n - 1] == mouthJ && r.i[0] == river.i[0] && r.j[0] == river.j[0];
     }
 
     /** The first {@code m} vertices of a reach. */
@@ -502,7 +514,7 @@ public final class RiverDelta {
      * on the delta's land, it runs on as a creek to the nearest arm or the sea.
      */
     private RiverRouter.Reach clipped(RiverRouter.Reach r, float i0, float j0, boolean[] used) {
-        if (r.maxI < oi || r.maxJ < oj || r.minI > oi + n * px || r.minJ > oj + n * px) return r;
+        if (r.maxI < li || r.maxJ < lj || r.minI > li + n * px || r.minJ > lj + n * px) return r;
         int n = r.n;
         for (int k = 0; k < n; k++) {
             if (!inArm(r.i[k], r.j[k])) continue;
@@ -511,11 +523,11 @@ public final class RiverDelta {
             return narrowed(part(r, k + 1, true), r.mouth);
         }
         if (!r.mouth) return r;
-        float e = at(shore, r.i[n - 1] - oi, r.j[n - 1] - oj);
+        float e = at(shore, r.i[n - 1] - li, r.j[n - 1] - lj);
         if (e < 40f) return r;
         // down the grid to water
         if (down == null) down = drains();
-        int a = Math.max(0, Math.min(this.n - 1, (int) ((r.i[n - 1] - oi) / px))), b = Math.max(0, Math.min(this.n - 1, (int) ((r.j[n - 1] - oj) / px)));
+        int a = Math.max(0, Math.min(this.n - 1, (int) ((r.i[n - 1] - li) / px))), b = Math.max(0, Math.min(this.n - 1, (int) ((r.j[n - 1] - lj) / px)));
         int x = a * this.n + b;
         float[] ci = new float[64], cj = new float[64];
         int m = 0;
@@ -524,8 +536,8 @@ public final class RiverDelta {
             x = down[x];
             // (off the grid's straight lines; to the middle of the water it ends in)
             float off = down[x] >= 0 ? 0.7f : 0f;
-            float i = oi + (x / this.n + 0.5f + off * (chance(x, 41) - 0.5f)) * px;
-            float j = oj + (x % this.n + 0.5f + off * (chance(x, 43) - 0.5f)) * px;
+            float i = li + (x / this.n + 0.5f + off * (chance(x, 41) - 0.5f)) * px;
+            float j = lj + (x % this.n + 0.5f + off * (chance(x, 43) - 0.5f)) * px;
             if (i - i0 < lo || j - j0 < lo || i - i0 > hi || j - j0 > hi) break;   // (it stays in its cell, and ends in the marsh there)
             ci[m] = i;
             cj[m++] = j;
@@ -614,7 +626,7 @@ public final class RiverDelta {
         java.util.PriorityQueue<long[]> queue = new java.util.PriorityQueue<>((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0]) : Long.compare(a[1], b[1]));
         for (int x = 0; x < nn; x++) {
             int r = x / n, c = x % n;
-            if (growth.land[x] <= 0.5f || inArm(oi + (r + 0.5f) * px, oj + (c + 0.5f) * px)) {
+            if (growth.land[x] <= 0.5f || inArm(li + (r + 0.5f) * px, lj + (c + 0.5f) * px)) {
                 to[x] = -1;
                 way[x] = 0f;
                 queue.add(new long[]{0, x});
