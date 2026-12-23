@@ -75,6 +75,13 @@ final class Terrain {
         return h.put(TILES, k, t);
     }
 
+    /** First block of air above the water in a column, {@link #DRY} without any. */
+    static int water(int x, int z) {
+        int n = size();
+        Terrain t = tile(Math.floorDiv(x, n) * n, Math.floorDiv(z, n) * n);
+        return t.wy[t.i(x, z)];
+    }
+
     /** The ground of any block rectangle, put together from its tiles. */
     static Terrain box(int x0, int z0, int w, int h) {
         return box(null, x0, z0, w, h);

@@ -319,7 +319,7 @@ final class Fields {
                     else if (tuft > 0.8 && r == 63) sink.set(x, s, z, p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true));   // a bush the sheep leave
                 } else if (r < (tuft > 0.72 ? 12 : 2)) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
                 // half of the pastures rest while the herd is on the others; herds of about four, so that a village's beasts cost the game little
-                if (!f.open && (id >>> 11 & 1) == 0 && SettlementIndex.unit(h >>> 9) < Math.min(0.0015, 4.0 / (f.n * 16))) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
+                if (!f.open && (id >>> 11 & 1) == 0 && SettlementIndex.unit(SettlementIndex.mix(h, 9, 322)) < Math.min(0.0015, 4.0 / (f.n * 16))) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
             }
             case MEADOW -> {
                 if (g == Grows.MOWN) {
@@ -741,6 +741,7 @@ final class Fields {
                 } else sink.set(x, s, z, Stonework.block(p.palette, use, Form.WALL, x, s, z, 0, damp, 0.6));
             }
             default -> {
+                if (wets(x, z, s - 1, s)) return;
                 sink.set(x, s - 1, z, AIR);
                 sink.set(x, s - 2, z, Blocks.MUD.defaultBlockState());
             }
@@ -778,6 +779,10 @@ final class Fields {
         int low = Math.min(Math.min(step(x + 1, z), step(x - 1, z)), Math.min(step(x, z + 1), step(x, z - 1)));
         clearPlants(x, s, z);
         boolean riser = low < lv;
+        if (wets(x, z, lv - 1, s)) {   // the bank of a river stays as it is
+            sink.set(x, s - 1, z, Blocks.GRASS_BLOCK.defaultBlockState());
+            return true;
+        }
         for (int y = lv; y <= Math.max(s, lv) + 1; y++) if (!sink.get(x, y, z).isAir()) sink.set(x, y, z, AIR);
         // up and down the slope, winding, with gaps
         boolean alongX = Math.abs(gx) < Math.abs(gz);
@@ -805,6 +810,11 @@ final class Fields {
             sink.set(x, lv, z, crop(SettlementIndex.mix(f, lv, 4), h));   // a crop to each step
         }
         return true;
+    }
+
+    /** Whether water beside a column would run into it if it were dug out from its ground {@code s} down to {@code low}. */
+    private static boolean wets(int x, int z, int low, int s) {
+        return low < s && Math.max(Math.max(Terrain.water(x - 1, z), Terrain.water(x + 1, z)), Math.max(Terrain.water(x, z - 1), Terrain.water(x, z + 1))) > low;
     }
 
     // ================================================================================================ what grows

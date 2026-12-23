@@ -1961,7 +1961,7 @@ abstract class PlanGrowth extends PlanReach {
 
     /** Free ground, and not the frontage of a quay unless the plot faces it. */
     private boolean open(Plot q, int x, int z) {
-        return l.free(x, z) && !held[t.i(x, z)] && (q.way != null && q.way.rank == -2 || strand == null || !strand[t.i(x, z)]);
+        return l.free(x, z) && (held == null || !held[t.i(x, z)]) && (q.way != null && q.way.rank == -2 || strand == null || !strand[t.i(x, z)]);
     }
 
     /** A gap in the fronts of a street, through which people drive to the fields behind: a sample and a side. */
