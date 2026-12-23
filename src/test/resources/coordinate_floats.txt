@@ -31,10 +31,12 @@ client/trees/FallingTreeRenderer.java | mesh | 2 | counted from the tree's foot
 client/weather/LeafWind.java | extraRelease | 1 | no place: a rate of leaves
 hydro/BendShaper.java | leave | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/BendShaper.java | rebuild | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/BrookBeds.java | draw | 4 | which courses lie near: counted from the corner of the cell's rivers, two pixels to spare
 hydro/EndLake.java | shaped | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/HydroNetwork.java | roughness | 2 | a wave of 2.3 cells of 256 pixels
 hydro/RiverRouter.java | <init> | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | aroundHills | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | bendStreams | 6 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | covers | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | deltaRcm | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | densifyEnds | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
@@ -109,6 +111,7 @@ pipeline/PlanetCliffs.java | n | 3 | waves of several hundred metres and more, o
 pipeline/PlanetMap.java | cliffedCoast | 1 | no place: a weight or a height
 pipeline/PlanetMap.java | field | 1 | no place: a weight or a height
 pipeline/PlanetMap.java | reliefWeight | 1 | no place: a weight or a height
+pipeline/PlanetTectonics.java | plumes | 2 | no place: a share that falls with the distance from a middle
 pipeline/ReliefDetail.java | add | 4 | waves of 420 m and more
 pipeline/RiverCarver.java | carve | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
 pipeline/RiverCarver.java | nearestJunction | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
@@ -132,6 +135,7 @@ pipeline/WorldPipeline.java | polarCap | 1 | numbers of model pixels of 30 m and
 pipeline/WorldPipeline.java | polarIce | 1 | numbers of model pixels of 30 m and more, exact far beyond the edge
 village/FieldNet.java | split | 1 | a distance from the field's middle or the road's axis, taken in double before
 village/KeptTrees.java | place | 2 | a distance between two trees
+village/KeptTrees.java | theirs | 1 | no place: distances from two trees
 village/Land.java | soil | 1 | no place: a value of a noise that reckons in double
 village/Paving.java | way | 3 | a distance from the field's middle or the road's axis, taken in double before
 village/PlanStreets.java | streetCost | 1 | no place: a value of a noise that reckons in double
