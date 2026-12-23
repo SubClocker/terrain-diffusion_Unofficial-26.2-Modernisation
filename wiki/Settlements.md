@@ -151,7 +151,8 @@ All of these numbers are design values of the mod.
 - A **main street** follows the terrain (contour-friendly, no steep climbs), paved more often the larger the place
   (dirt path, gravel, cobbles, stone bricks in villages of 25+). Arteries and lanes branch off it.
 - A **square** in villages of 12+ buildings, with a well and, from 20 buildings, market stalls.
-- **Bridges** where a street crosses water and **quays** along the river bank or the coast in some waterside villages.
+- **Bridges** where a street crosses water, [footbridges](#roads-and-travellers) over small streams, and **quays** along
+  the river bank or the coast in some waterside villages.
 - About 80 % of a settlement's area is **farmland**: fields, pasture, orchards, fenced or walled (dry-stone walls in
   cold uplands, hedges elsewhere), and outlying **farmsteads** (a farmhouse, a barn and a coop, stable or granary
   round a yard). Larger villages sprawl further. Fields stop at a farmstead's yard (grass and trodden earth round the
@@ -270,6 +271,26 @@ plots and farmsteads. The walking level follows a running mean of the ground, at
 (gravel and coarse dirt, packed mud in dry country). Near villages of 25+ buildings the roads are paved (cobblestone
 and stone bricks, mud bricks in dry country) with slab half-steps. Rivers are crossed on plank decks just above the
 water with fence rails and posts that let the water through (nothing is dammed); high embankments get a guard fence.
+
+**Footbridges.** People on foot cross small streams (1 to 10 blocks wide) on footbridges. There are eleven kinds: one log or
+two, planks on beams with or without a rail, a railed bridge, a humped one a boat passes under, a low walk on stakes for
+wet ground, stone slabs on piers, a small stone arch, stepping stones, a roofed one, and a rope bridge between high banks.
+Which one is built depends on the building tradition of the region, on how rich the place is, on the width of the stream and
+on the height of its banks; the bridges of one village resemble each other. Bare logs lie at poor places and on field lanes,
+not in a village that can pay a carpenter or a mason. Every one is walked without a jump (steps are half a block high) and only
+its posts or piers stand in the water, so the stream runs on.
+
+- **In villages** a footbridge joins two streets that have houses near them, with a trodden or gravel path to both its ends,
+  where it saves at least 40 blocks of the way round on foot; less is enough by a watermill, a wash-house, a church, a chapel
+  or a tavern, and where a lane ends at the water. They stand at least 22 blocks apart along a stream (10 where one is the only
+  way to a house), and there are at most 2 and one more for every 4 houses. Yards give up a strip for a path only where there
+  is no other way; gardens never do.
+- **Field lanes** have one where they cross a small stream, for people on foot; carts drive through the water beside it. A lane
+  that crosses the same brook again within 48 blocks fords it there.
+- **Footpaths between hamlets** cross small streams on a footbridge instead of a bridge for carts. A poor hamlet has a ford with
+  stepping stones in its street. Wide roads keep their own bridges.
+
+The kinds, distances and numbers are choices of the mod, not measured from real villages.
 
 **Along the roads.** Milestones every 500 blocks, a wayside cross on some long roads, a cross and a signpost where a
 road meets a site that could not hold a village (a crossroads, or a lone farmstead at a dead end), an inn at

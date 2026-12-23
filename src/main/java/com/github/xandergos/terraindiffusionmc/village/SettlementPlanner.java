@@ -176,6 +176,7 @@ public final class SettlementPlanner {
             grow(n, size, tr);
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
+            crossings.draw();
             closeGaps();
             l.smooth(24);
             gatehouse(n);
@@ -214,6 +215,8 @@ public final class SettlementPlanner {
             relay();
             Earthworks.run(l, pal, s.seed(), true, false);
             l.emit();
+            for (Plot q : plots) if (!q.gone && q.type == BuildingType.GATEHOUSE)
+                for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 3);
             p.gx0 = t.x0;
             p.gz0 = t.z0;
             p.gw = t.w;
@@ -232,6 +235,7 @@ public final class SettlementPlanner {
             for (Step e : history) p.history.add(new SettlementPlan.Entry(e.number(), e.why(), sites(e.gone(), n), sites(e.came(), n)));
             p.parcel = parcel == null ? p.parcel : parcel;
             for (Way w : ways) {
+                if (buried(w)) continue;
                 int k = Math.max(2, w.r.n / 3);
                 double[] x = new double[k], z = new double[k], y = new double[k];
                 for (int i = 0; i < k; i++) {
@@ -242,6 +246,7 @@ public final class SettlementPlanner {
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
             }
+            for (Crossings.Path c : crossings.paths) p.streets.add(new SettlementPlan.Street(2, c.x(), c.z(), c.y(), 0, c.age()));
             for (Plaza q : plazas) {
                 int x = (int) Math.floor(q.cx), z = (int) Math.floor(q.cz);
                 p.squares.add(new SettlementPlan.Square(q.kind.name(), q.xs, q.zs, x, (q.lv(x, z) + 1) >> 1, z, q.area, q.stage, q.upkeep, q.born, List.of(q.look)));
@@ -266,6 +271,13 @@ public final class SettlementPlanner {
                     a = e;
                 }
             return p;
+        }
+
+        /** Whether a lane is no more than a stub that houses and the street it leaves have covered: nobody walks there. */
+        private boolean buried(Way w) {
+            if (w.rank < 1 || w.r.length() > 12) return false;
+            for (int i = 0; i < w.r.n; i++) if (t.in((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i])) && l.owner[t.i((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))] == w.owner) return false;
+            return true;
         }
 
         private List<BuildingSite> sites(List<Plot> ps, int n) {

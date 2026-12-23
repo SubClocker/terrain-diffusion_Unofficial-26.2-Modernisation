@@ -135,15 +135,22 @@ final class Layout {
     void claim(int x, int z, byte k, int level2, int own) {
         if (!t.in(x, z)) return;
         int i = t.i(x, z);
+        if (river(i) && (k == KERB || k == YARD || k == GARDEN || k == FENCE || k == VERGE || k == WALL || k == THING)) return;
         kind[i] = k;
         lv[i] = (short) level2;
         owner[i] = (short) own;
         age[i] = (short) now;
     }
 
+    /** Water of a river, a stream or a lake: it stays as wide as it was, and only bridges, stages and fords stand in it. */
+    boolean river(int i) {
+        return t.wy[i] != Terrain.DRY && !t.sea[i];
+    }
+
     void surface(int x, int z, BlockState top, BlockState half, BlockState fill) {
         if (!t.in(x, z)) return;
         int i = t.i(x, z);
+        if (kind[i] == NONE && river(i)) return;
         this.top[i] = top;
         this.half[i] = half;
         this.fill[i] = fill;
@@ -163,6 +170,13 @@ final class Layout {
 
     boolean walkable(int x, int z) {
         return walk(at(x, z));
+    }
+
+    /** Whether who walks at a column or beside it has two and a half blocks clear below something that hangs there at {@code y}. */
+    boolean clears(int x, int z, int y) {
+        for (int c = z - 1; c <= z + 1; c++)
+            for (int a = x - 1; a <= x + 1; a++) if (t.in(a, c) && walkable(a, c) && 2 * y < lv[t.i(a, c)] + 5) return false;
+        return true;
     }
 
     /** Neighbouring walking columns of one paved surface differ by half a block at most where neither is a stair or a bridge. */

@@ -79,6 +79,8 @@ abstract class PlanGrowth extends PlanReach {
     final List<Plot> later = new ArrayList<>();
     final List<Step> history = new ArrayList<>();
     final List<Due> due = new ArrayList<>();
+    /** The footbridges over its streams. */
+    final Crossings crossings = new Crossings(this);
     /** Seeds that share the lane of an earlier one and wait for their house. */
     private final List<Spot> waiting = new ArrayList<>();
     /** The parcel of each column: 1 + the plot's number, 0 for none. */
@@ -129,6 +131,7 @@ abstract class PlanGrowth extends PlanReach {
         if (!hasSquare()) middle();
         for (Quay q : quays) quaySide(q);
         reach();
+        if (river != null) floods(n);
         for (Plot q : plots) q.out = way(q.midX(), q.midZ());
         strands();
         for (int q = 0; q < 16 && heart(n) > 0; q++) {
@@ -184,6 +187,7 @@ abstract class PlanGrowth extends PlanReach {
                 if (!done && retry(d.type)) due.add(new Due(k + 2, d.type));
             } else done = plaza(k) || rand() < (heart(k) > 0 ? 0.4 : 0.12) && corner(k) || rand() < renewal(k) && renew(k) || house(k) || renew(k);
             link(k);
+            crossings.look(k);
             for (int q = had; q < plots.size(); q++) conquer(plots.get(q), q);
             if (!done) {
                 idle++;
@@ -195,6 +199,7 @@ abstract class PlanGrowth extends PlanReach {
         }
         gates();
         now.back();
+        crossings.back(p.entries);
         courts();
         l.now = 0;
         if (size == 0 && count() < n) p.notes.add("room for " + count() + " of " + n + " houses");
@@ -669,7 +674,7 @@ abstract class PlanGrowth extends PlanReach {
             }
         if (hi - lo > 7) return -1;
         // above the floods
-        if (!quayside && (river != null && lo < river.wl() + 2 || harbour != null && lo < harbour.waterY)) return -1;
+        if (!quayside && (river != null && low(i, lo) || harbour != null && lo < harbour.waterY)) return -1;
         double bias = 0;
         if (bank != null) {
             if (bank[i] == 0) return -1;
@@ -698,6 +703,36 @@ abstract class PlanGrowth extends PlanReach {
         double sum = 0.7 * Math.max(-1, Math.min(1, soc / 3)) + (p.form == Form.HAMLET ? 0.5 : founded > 24 ? 1.9 : 1.2) * Math.max(-1.5, centre) + 0.8 * access + 0.6 * (1 - (hi - lo) / 3.5) + 0.25 * water + bias;
         if (b == BuildingType.WINDMILL || b == BuildingType.CHURCH || b == BuildingType.TOWER_HOUSE) sum += (b == BuildingType.WINDMILL ? 1.5 : 0.5) * commanding(xi, zi);
         return Math.max(0.001, sum + 3);
+    }
+
+    /** How many blocks above the nearest river a house has to stand here. */
+    private int dry = 2;
+
+    /** Whether a height at a column is within reach of the floods. The water falls along its way: what counts is the stretch near by. */
+    private boolean low(int i, int height) {
+        short water = t.freshLevel()[i];
+        return water != Terrain.DRY && height < water + dry;
+    }
+
+    /**
+     * How high the floods come: two blocks at a river, one at a stream. Where that would leave less than half of the ground
+     * round the middle, the whole country lies as low as its banks; the water spreads there and people live with it, on
+     * the ground that is not below the river itself.
+     */
+    private void floods(int n) {
+        dry = river.width() > 8 ? 2 : 1;
+        double reach = span(Math.max(8, n));
+        for (; dry > 0; dry--) {
+            int all = 0, good = 0;
+            for (int z = t.z0 + 4; z < t.z0 + t.h - 4; z += 5)
+                for (int x = t.x0 + 4; x < t.x0 + t.w - 4; x += 5) {
+                    int i = t.i(x, z);
+                    if (t.wy[i] != Terrain.DRY || bank[i] != 1 || way(x, z) > reach) continue;
+                    all++;
+                    if (!low(i, t.g[i])) good++;
+                }
+            if (2 * good >= all) break;
+        }
     }
 
     /** Height over the ground around, -1 to 1. */
@@ -1626,8 +1661,8 @@ abstract class PlanGrowth extends PlanReach {
             }
         }
         for (int w = 0; w < lines.size(); w++) {
-            Route r = lines.get(w).r;
-            if (lines.get(w).rank == -2) for (int i = 4; i < r.n - 4; i += 2) {
+            Route r = lines.get(w).r;   // a lane begins at a square or a quay as well as at a street
+            for (int i = 4; i < r.n - 4; i += 2) {
                 double d = Math.hypot(r.x[i] - x, r.z[i] - z);
                 if (d < 64 && d > 8 && standing(lines.get(w), i)) from.add(new double[]{d + 0.7 * Math.abs(r.y[i] - t.ground((int) x, (int) z)), -1 - w, i});
             }
@@ -2213,7 +2248,7 @@ abstract class PlanGrowth extends PlanReach {
         for (int k = 0; k < q.w; k++)
             for (int e = edge[k]; (front - e) * os > 0; e += os) {
                 int pc = p0 + sg * k, x = ax ? pc : e, z = ax ? e : pc;
-                if (l.at(x, z) != Layout.NONE) continue;
+                if (l.at(x, z) != Layout.NONE || t.wet(x, z)) continue;
                 q.court.add(new int[]{x, z});
                 if (stone || Math.abs(k - (q.w - 1) / 2.0) <= 1.2) {
                     l.claim(x, z, Layout.KERB, lev[k], w.owner);

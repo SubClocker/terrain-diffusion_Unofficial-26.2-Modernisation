@@ -51,6 +51,12 @@ final class Overlay implements Things.Put {
         columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, level, top == null ? null : Paving.laid(top), Paving.laid(fill), clear));
     }
 
+    /** What a house has over a way that leads through it stays: nothing is cleared at {@code y} or above over column (x, z). */
+    void under(int x, int z, int y) {
+        Column c = columnAt(x, z);
+        if (c != null && c.clear > 0 && c.level + c.clear >= y) columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, c.level, c.top, c.fill, Math.max(0, y - 1 - c.level)));
+    }
+
     /** Boughs of trees stay at {@code y} or above over column (x, z), so that people and wagons pass under them. */
     void crown(int x, int z, int y) {
         if (!t.in(x, z)) return;
@@ -65,6 +71,12 @@ final class Overlay implements Things.Put {
     /** By chunk, for the columns of ways: the lowest block a bough may fill. */
     private final Long2ObjectOpenHashMap<short[]> crowns = new Long2ObjectOpenHashMap<>();
     private static final short OPEN = Short.MIN_VALUE;
+
+    /** Where every lantern of the drawing hangs or stands. */
+    void lanterns(List<int[]> to) {
+        for (var e : blocks.long2ObjectEntrySet())
+            if (e.getValue().getBlock() instanceof net.minecraft.world.level.block.LanternBlock) to.add(new int[]{BlockPos.getX(e.getLongKey()), BlockPos.getY(e.getLongKey()), BlockPos.getZ(e.getLongKey())});
+    }
 
     void dropColumn(int x, int z) {
         columns.remove(BlockPos.asLong(x, 0, z));

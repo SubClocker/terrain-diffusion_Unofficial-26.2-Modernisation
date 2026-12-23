@@ -133,6 +133,18 @@ abstract class PlanStreets extends PlanMarket {
             }
         if (a1 - a0 < 14) return null;
         Quay q = new Quay(p.centreX, p.centreZ, sea, a0, a1, wy, wy + 1, all.deep, all.kind, false);
+        if (!t.sea[t.i(all.px(0, sh[A]), all.pz(0, sh[A]))]) {
+            // a river keeps its width: the wall stands on the last dry columns
+            for (int a = a0, last = sh[A] - 1; a <= a1; a++) {
+                int m = 999;
+                for (int e = -2; e <= 2; e++) if (a + e >= a0 && a + e <= a1 && on[a + e + A]) m = Math.min(m, sh[a + e + A]);
+                q.front[a - a0] = m == 999 ? last : m - 1;
+                q.ok[a - a0] = on[a + A] && (a == a0 || Math.abs(q.front[a - a0] - last) <= 2);
+                last = q.front[a - a0];
+            }
+            firm(q);
+            return q;
+        }
         // straight pieces standing on the bed, worked out from the middle to either side
         for (int dir = -1; dir <= 1; dir += 2)
             for (int a = dir < 0 ? -1 : 0, f = sh[A]; a >= a0 && a <= a1; ) {
@@ -182,6 +194,11 @@ abstract class PlanStreets extends PlanMarket {
     private void firm(Quay q) {
         for (int a = q.a0; a <= q.a1; a++) {
             int f = q.frontAt(a), y = q.yAt(a), back = t.ground(q.px(a, f - q.deep), q.pz(a, f - q.deep)) - y;
+            // a stream that comes out here, or an arm of the river behind the bank, stays open
+            for (int k = f - q.deep + 1; k <= f; k++) {
+                int i = t.near(q.px(a, k), q.pz(a, k));
+                if (t.wy[i] != Terrain.DRY && !t.sea[i]) q.ok[a - q.a0] = false;
+            }
             q.ok[a - q.a0] = q.ok[a - q.a0] && back <= (q.river ? 4 : 9) && back >= -4 && t.ground(q.px(a, f), q.pz(a, f)) > q.waterY - 11 && t.in(q.px(a, f + 6), q.pz(a, f + 6)) && t.in(q.px(a, f - 16), q.pz(a, f - 16));
         }
     }
