@@ -343,7 +343,7 @@ final class Layout {
             if (!walk(kind[i]) || stair[i] != 0 || i % w == 0 || i % w == w - 1 || i < w || i >= n - w) continue;
             on[i] = true;
             hold[i] = kind[i] != STREET && kind[i] != SQUARE && kind[i] != KERB;
-            for (int d : by) hold[i] |= stair[i + d] != 0 && (lv[i] == lv[i + d] || lv[i] == lv[i + d] - 2);
+            for (int d : by) hold[i] |= stair[i + d] != 0 && (lv[i] == lv[i + d] || lv[i] == lv[i + d] - 2) || kind[i] == KERB && kind[i + d] == PLOT;   // a doorstep keeps to its house
         }
         short[] over = lv.clone(), under = lv.clone();
         java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
