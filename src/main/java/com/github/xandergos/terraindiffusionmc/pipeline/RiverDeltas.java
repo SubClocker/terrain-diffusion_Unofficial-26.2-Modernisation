@@ -480,6 +480,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
     }
 
     private Beside beside(RiverDelta d, int H, int W, int i0, int j0) {
+        // (all from the delta's corner and from the point itself: to the last bit the same whichever window asks)
         float oi = i0 - d.oi + 0.5f, oj = j0 - d.oj + 0.5f;
         float[] far = new float[H * W], level = new float[H * W], half = new float[H * W], sum = new float[H * W];
         java.util.Arrays.fill(far, BESIDE);
@@ -487,15 +488,15 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         float[] l = d.lines;
         for (int s = 0; s < d.nLines; s++) {
             int o = 8 * s;
-            float ai = l[o] - oi, aj = l[o + 1] - oj, bi = l[o + 2] - oi, bj = l[o + 3] - oj;
+            float ai = l[o], aj = l[o + 1], bi = l[o + 2], bj = l[o + 3];
             float reach = (BESIDE + Math.max(l[o + 4], l[o + 5])) / RES;
-            int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach));
-            int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach));
+            int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach - oi)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach - oi));
+            int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach - oj)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach - oj));
             float di = bi - ai, dj = bj - aj, l2 = di * di + dj * dj;
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++) {
-                    float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((y - ai) * di + (x - aj) * dj) / l2)) : 0f;
-                    float qi = ai + t * di - y, qj = aj + t * dj - x, hw = l[o + 4] + t * (l[o + 5] - l[o + 4]);
+                    float ci = ai - (oi + y), cj = aj - (oj + x), t = l2 > 0f ? Math.max(0f, Math.min(1f, -(ci * di + cj * dj) / l2)) : 0f;
+                    float qi = ci + t * di, qj = cj + t * dj, hw = l[o + 4] + t * (l[o + 5] - l[o + 4]);
                     float v = (float) Math.sqrt(qi * qi + qj * qj) * RES - hw;
                     int p = y * W + x;
                     if (v < BESIDE) {
@@ -512,38 +513,37 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         for (int p = 0; p < H * W; p++) level[p] /= sum[p];
         float[] old = new float[H * W], q = d.olds;
         for (int o = 0; o < q.length; o += RiverDelta.OLD_NUMBERS) {
-            float ai = q[o] - oi, aj = q[o + 1] - oj, bi = q[o + 2] - oi, bj = q[o + 3] - oj, hw = q[o + 4], reach = (hw + 40f) / RES;
-            int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach));
-            int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach));
+            float ai = q[o], aj = q[o + 1], bi = q[o + 2], bj = q[o + 3], hw = q[o + 4], reach = (hw + 40f) / RES;
+            int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach - oi)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach - oi));
+            int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach - oj)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach - oj));
             float di = bi - ai, dj = bj - aj, l2 = di * di + dj * dj;
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++) {
-                    float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((y - ai) * di + (x - aj) * dj) / l2)) : 0f;
-                    float qi = ai + t * di - y, qj = aj + t * dj - x;
+                    float ci = ai - (oi + y), cj = aj - (oj + x), t = l2 > 0f ? Math.max(0f, Math.min(1f, -(ci * di + cj * dj) / l2)) : 0f;
+                    float qi = ci + t * di, qj = cj + t * dj;
                     float v = (float) Math.sqrt(qi * qi + qj * qj) * RES - hw;
                     old[y * W + x] = Math.max(old[y * W + x], (q[o + 5] + t * (q[o + 6] - q[o + 5])) * (1f - sm((v + 15f) / 50f)));
                 }
         }
         float[] bed = new float[H * W];
-        silted(d, H, W, oi, oj, 1f, bed, null);
+        silted(d, H, W, i0 - d.oi, j0 - d.oj, 1, bed, null);
         return new Beside(far, level, half, old, bed);
     }
 
     /**
-     * The beds of arms that silted up, on H x W points {@code step} native pixels apart, the first at (i0, j0) from the delta's corner: in {@code marsh} how
+     * The beds of arms that silted up, on H x W blocks, {@code scale} to a native pixel, the first (i0, j0) blocks from the delta's corner: in {@code marsh} how
      * far it is marsh (0 to 1), about as wide as the arm was beside the lake that is left, with ragged edges, narrower and in pieces further away; in
      * {@code trees} (may be null) how far trees close in on it from the sides.
      */
-    private void silted(RiverDelta d, int H, int W, float i0, float j0, float step, float[] marsh, float[] trees) {
+    private void silted(RiverDelta d, int H, int W, int i0, int j0, int scale, float[] marsh, float[] trees) {
         float[] q = d.olds;
-        float per = step * RES;
         // the nearest old arm of each point: the way (m) from its middle line, its half width, how much of its bed is marsh there
         float[] way = null, half = null, left = null;
         for (int o = 0; o < q.length; o += RiverDelta.OLD_NUMBERS) {
-            float ai = (q[o] - i0) / step, aj = (q[o + 1] - j0) / step, bi = (q[o + 2] - i0) / step, bj = (q[o + 3] - j0) / step, hw = q[o + 4] + OLD_BANK;
-            float far = 1.6f * hw + 40f, reach = far / per;
-            int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach));
-            int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach));
+            float ai = q[o], aj = q[o + 1], bi = q[o + 2], bj = q[o + 3], hw = q[o + 4] + OLD_BANK;
+            float far = 1.6f * hw + 40f, reach = far / RES;
+            int y0 = Math.max(0, (int) Math.floor((Math.min(ai, bi) - reach) * scale) - i0), y1 = Math.min(H - 1, (int) Math.ceil((Math.max(ai, bi) + reach) * scale) - i0);
+            int x0 = Math.max(0, (int) Math.floor((Math.min(aj, bj) - reach) * scale) - j0), x1 = Math.min(W - 1, (int) Math.ceil((Math.max(aj, bj) + reach) * scale) - j0);
             if (y0 > y1 || x0 > x1) continue;
             if (way == null) {
                 way = new float[H * W];
@@ -554,9 +554,9 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             float di = bi - ai, dj = bj - aj, l2 = di * di + dj * dj;
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++) {
-                    float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((y - ai) * di + (x - aj) * dj) / l2)) : 0f;
                     // (from the point itself, so the last bit is the same whichever window asks)
-                    float qi = (ai - y) + t * di, qj = (aj - x) + t * dj, v = (float) Math.sqrt(qi * qi + qj * qj) * per;
+                    float ci = ai - (i0 + y + 0.5f) / scale, cj = aj - (j0 + x + 0.5f) / scale, t = l2 > 0f ? Math.max(0f, Math.min(1f, -(ci * di + cj * dj) / l2)) : 0f;
+                    float qi = ci + t * di, qj = cj + t * dj, v = (float) Math.sqrt(qi * qi + qj * qj) * RES;
                     int p = y * W + x;
                     if (v > far || v >= way[p]) continue;
                     way[p] = v;
@@ -569,7 +569,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             for (int x = 0; x < W; x++) {
                 int p = y * W + x;
                 if (way[p] == Float.MAX_VALUE) continue;
-                float v = way[p], hw = half[p], open = left[p], mi = (i0 + y * step) * RES, mj = (j0 + x * step) * RES;
+                float v = way[p], hw = half[p], open = left[p], mi = (i0 + y + 0.5f) / scale * RES, mj = (j0 + x + 0.5f) / scale * RES;
                 float bays = noise.GetNoise(mi / 45f + 71f, mj / 45f - 29f), frill = noise.GetNoise(mi / 16f - 13f, mj / 16f + 47f);
                 float held = sm((open + 1.1f * (1f - open) * noise.GetNoise(mi / 90f + 5f, mj / 90f + 83f) - 0.12f) / 0.3f);
                 float wide = held * (hw * (0.35f + 0.65f * open + 0.35f * bays) + 5f * frill);
@@ -583,8 +583,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         for (RiverDelta d : near(Math.floorDiv(i0, scale), Math.floorDiv(j0, scale), Math.floorDiv(i0 + H - 1, scale) + 1, Math.floorDiv(j0 + W - 1, scale) + 1)) {
             if (d.olds.length == 0) continue;
             float[] marsh = new float[H * W], trees = new float[H * W];
-            // origin: whole blocks from the delta's corner first, then the fraction
-            silted(d, H, W, (i0 - d.oi * scale + 0.5f) / scale, (j0 - d.oj * scale + 0.5f) / scale, 1f / scale, marsh, trees);
+            silted(d, H, W, i0 - d.oi * scale, j0 - d.oj * scale, scale, marsh, trees);
             for (int p = 0; p < age.length; p++) {
                 // (whole values, nothing in between: this is the grid the biomes read)
                 if (marsh[p] > 0.5f) age[p] = OLD_FILL;

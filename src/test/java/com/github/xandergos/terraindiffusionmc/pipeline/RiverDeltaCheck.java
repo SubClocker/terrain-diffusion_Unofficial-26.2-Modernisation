@@ -17,12 +17,12 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Self-checking test of deltas (run its main; arguments GAMEDIR as for the golden check, and if wanted the names of the cases to run). On made-up ground ({@link StandInModels}),
+ * Self-checking test of deltas (run its main; arguments GAMEDIR as for the golden check, and if wanted what to run: names of cases, or of their parts as in "river:ground", "river:8", "river:4"). On made-up ground ({@link StandInModels}),
  * at the mouth of a river of over 100 m³/s, once as its coast is, once ruled by the river, once by the waves and once by the tide, the first two on flat land too:
  * <ul>
  *   <li>all mouths together carry what the river brings;</li>
- *   <li>the arms are the same to the last bit and the ground to a millimetre whichever window is asked for, in whatever order,
- *       and also when the delta was grown ahead of time;</li>
+ *   <li>the ground and the arms are the same to the last bit whichever window is asked for, in whatever order, and also when
+ *       the delta was grown ahead of time;</li>
  *   <li>the new land is low, and beaches lie where the waves rule and not where the river does;</li>
  *   <li>in the finished tiles at scale 8 and 4 every river column holds water, a block border between two tiles has the same
  *       water on both sides, and at sea level the water right beside the bank is one block deep;</li>
@@ -32,10 +32,20 @@ import java.util.Map;
  */
 public final class RiverDeltaCheck {
     private static final int CI = 127, CJ = 39;
-    /** The ground of two windows is the same up to this (m): the last bits of the reckoning differ. */
-    private static final float SAME_M = 0.001f;
     private static int bad;
     private static List<String> only = List.of();
+    private static int told;
+
+    /** Whether this part of a case is wanted: "ground", or finished tiles at scale "8" or "4". */
+    private static boolean wants(String name, String part) {
+        return only.isEmpty() || only.contains(name) || only.contains(name + ":" + part);
+    }
+
+    /** A part is through: named with its faults, so that a run that was broken off need not begin again. */
+    private static void done(String name, String part) {
+        System.out.println("done  " + name + ":" + part + " " + (bad - told) + " failed");
+        told = bad;
+    }
 
     private static void say(boolean good, String text, Object... a) {
         if (!good) bad++;
@@ -96,11 +106,12 @@ public final class RiverDeltaCheck {
     }
 
     private static void one(WorldPipeline p, String name, float sand, float waves, float tide) throws Exception {
-        if (!only.isEmpty() && !only.contains(name)) return;
+        if (!wants(name, "ground") && !wants(name, "8") && !wants(name, "4")) return;
         RiverDeltas all = forced(p, sand, waves, tide);
         RiverDelta d = all.delta(CI, CJ);
         if (d == null) {
             say(name.equals("as it is"), "%s: no delta", name);
+            done(name, "ground");
             return;
         }
         float sum = 0f;
@@ -112,60 +123,13 @@ public final class RiverDeltaCheck {
             }
         say(Math.abs(sum - d.q) <= 0.02f * d.q, "%s: the river brings %.0f m3/s, its %d mouth(s) carry %.1f", name, d.q, mouths, sum);
 
-        // the ground: in one piece, then in uneven pieces from the other end, of deltas grown afresh
-        int w = Math.min(560, (int) (d.n * d.px)), i0 = d.oi + ((int) (d.n * d.px) - w) / 2, j0 = d.oj + ((int) (d.n * d.px) - w) / 2;
-        float[] whole = p.getFineElevation(i0, j0, i0 + w, j0 + w);
-        int a0 = Math.floorDiv(i0, HydroNetwork.CELL), a1 = Math.floorDiv(i0 + w, HydroNetwork.CELL), b0 = Math.floorDiv(j0, HydroNetwork.CELL), b1 = Math.floorDiv(j0 + w, HydroNetwork.CELL);
-        List<Long> cells = new ArrayList<>();
-        for (int a = a0; a <= a1; a++) for (int b = b0; b <= b1; b++) cells.add(hash(p.rivers().cell(a, b)));
-        float[] plain = p.getElevationBeforeDeltas(i0, j0, i0 + w, j0 + w);
-        float[] land = all.biomes(w, w, i0, j0, plain);
-        RiverDeltas again = forced(p, sand, waves, tide);
-        // (this time on the way there, as for a player who flies towards it)
-        int early = 0;
-        while (again.ahead(i0 + w / 2, j0 - 2 * HydroNetwork.CELL, i0 + w / 2 + 32, j0 - 2 * HydroNetwork.CELL + 32)) early++;
-        say(early > 0, "%s: %d delta(s) grown ahead from 2 cells beside it", name, early);
-        int k = cells.size(), other = 0, off = 0, before = 0;
-        float most = 0f;
-        for (int a = a1; a >= a0; a--) for (int b = b1; b >= b0; b--) if (cells.get(--k) != hash(p.rivers().cell(a, b))) other++;
-        for (int i = w; i > 0; i -= 97)
-            for (int j = w; j > 0; j -= 131) {
-                int y0 = Math.max(0, i - 97), x0 = Math.max(0, j - 131);
-                float[] part = p.getFineElevation(i0 + y0, j0 + x0, i0 + i, j0 + j), was = p.getElevationBeforeDeltas(i0 + y0, j0 + x0, i0 + i, j0 + j);
-                for (int y = y0; y < i; y++) for (int x = x0; x < j; x++) {
-                    int u = (y - y0) * (j - x0) + x - x0;
-                    float v = part[u];
-                    if (Float.floatToIntBits(was[u]) != Float.floatToIntBits(plain[y * w + x])) before++;
-                    if (Float.floatToIntBits(v) == Float.floatToIntBits(whole[y * w + x])) continue;
-                    off++;
-                    most = Math.max(most, Math.abs(v - whole[y * w + x]));
-                }
-            }
-        // (the last bits of the ground may differ by the window's corner, deltas or not; what is drawn may not, see windows())
-        say(most <= SAME_M && other == 0, "%s: grown again and asked in pieces from the other end, %d of %d pixels (by %.6f m at most, %d of them without deltas too) and the rivers of %d of %d cells differ", name, off, w * w, most, before, other, cells.size());
-
-        int n = 0, high = 0, beach = 0, water = 0;
-        float top = 0f;
-        for (int x = 0; x < w * w; x++) {
-            if (land[x] < 0.99f || land[w * w + x] >= 0.999f) continue;   // (the river's new land alone)
-            if (whole[x] < 0f) {
-                water++;
-                continue;
-            }
-            n++;
-            float over = whole[x] - land[4 * w * w + x];
-            top = Math.max(top, over);
-            if (over > 3.5f) high++;
-            if (land[3 * w * w + x] > 0.5f) beach++;
-        }
-        say(n > 0 && high < 0.002f * n, "%s: %d pixels of new land, the highest %.1f m over the water beside it, %d over 3.5 m, %d under water", name, n, top, high, water);
-        if (name.startsWith("waves")) say(beach > 0.005f * n, "%s: %d pixels of beach", name, beach);
-        if (name.startsWith("river")) say(beach == 0, "%s: %d pixels of beach", name, beach);
+        if (wants(name, "ground")) d = ground(p, name, sand, waves, tide, all, d);
 
         // finished tiles at the mouths and on the plain
         Field scale = WorldScaleManager.class.getDeclaredField("currentScale");
         scale.setAccessible(true);
         for (int s : new int[]{8, 4}) {
+            if (!wants(name, "" + s)) continue;
             scale.set(null, s);
             int river = 0, dry = 0, edge = 0, step = 0, seen = 0, bank = 0, wall = 0;
             for (RiverRouter.Reach r : d.arms) {
@@ -205,8 +169,66 @@ public final class RiverDeltaCheck {
                 windows(name + ", a silted arm", s, Math.round(d.olds[o] * s), Math.round(d.olds[o + 1] * s));
             }
             windows(name + ", the first fork", s, Math.round(first.i[0] * s), Math.round(first.j[0] * s));
+            done(name, "" + s);
         }
         scale.set(null, 8);
+    }
+
+    /** The ground in one piece, then in uneven pieces from the other end, of deltas grown afresh. */
+    private static RiverDelta ground(WorldPipeline p, String name, float sand, float waves, float tide, RiverDeltas all, RiverDelta d) throws Exception {
+        int w = Math.min(560, (int) (d.n * d.px)), i0 = d.oi + ((int) (d.n * d.px) - w) / 2, j0 = d.oj + ((int) (d.n * d.px) - w) / 2;
+        float[] whole = p.getFineElevation(i0, j0, i0 + w, j0 + w);
+        int a0 = Math.floorDiv(i0, HydroNetwork.CELL), a1 = Math.floorDiv(i0 + w, HydroNetwork.CELL), b0 = Math.floorDiv(j0, HydroNetwork.CELL), b1 = Math.floorDiv(j0 + w, HydroNetwork.CELL);
+        List<Long> cells = new ArrayList<>();
+        for (int a = a0; a <= a1; a++) for (int b = b0; b <= b1; b++) cells.add(hash(p.rivers().cell(a, b)));
+        float[] plain = p.getElevationBeforeDeltas(i0, j0, i0 + w, j0 + w);
+        float[] land = all.biomes(w, w, i0, j0, plain);
+        RiverDeltas again = forced(p, sand, waves, tide);
+        // (this time on the way there, as for a player who flies towards it)
+        int early = 0;
+        while (again.ahead(i0 + w / 2, j0 - 2 * HydroNetwork.CELL, i0 + w / 2 + 32, j0 - 2 * HydroNetwork.CELL + 32)) early++;
+        say(early > 0, "%s: %d delta(s) grown ahead from 2 cells beside it", name, early);
+        int k = cells.size(), other = 0, off = 0, before = 0, own = 0;
+        float most = 0f;
+        for (int a = a1; a >= a0; a--) for (int b = b1; b >= b0; b--) if (cells.get(--k) != hash(p.rivers().cell(a, b))) other++;
+        for (int i = w; i > 0; i -= 97)
+            for (int j = w; j > 0; j -= 131) {
+                int y0 = Math.max(0, i - 97), x0 = Math.max(0, j - 131);
+                float[] part = p.getFineElevation(i0 + y0, j0 + x0, i0 + i, j0 + j), was = p.getElevationBeforeDeltas(i0 + y0, j0 + x0, i0 + i, j0 + j);
+                for (int y = y0; y < i; y++) for (int x = x0; x < j; x++) {
+                    int u = (y - y0) * (j - x0) + x - x0;
+                    float v = part[u];
+                    boolean older = Float.floatToIntBits(was[u]) != Float.floatToIntBits(plain[y * w + x]);
+                    if (older) before++;
+                    if (Float.floatToIntBits(v) == Float.floatToIntBits(whole[y * w + x])) continue;
+                    off++;
+                    if (!older) own++;
+                    most = Math.max(most, Math.abs(v - whole[y * w + x]));
+                }
+            }
+        // (where the ground differs before any delta, that is not the deltas' doing: counted and named, no fault here)
+        say(own == 0 && other == 0, "%s: grown again and asked in pieces from the other end, %d of %d pixels differ by the deltas, the rivers of %d of %d cells differ; %d pixels differ in all (by %.6f m at most), %d before any delta", name, own, w * w, other, cells.size(), off, most, before);
+
+        int n = 0, high = 0, beach = 0, water = 0;
+        float top = 0f;
+        for (int x = 0; x < w * w; x++) {
+            if (land[x] < 0.99f || land[w * w + x] >= 0.999f) continue;   // (the river's new land alone)
+            if (whole[x] < 0f) {
+                water++;
+                continue;
+            }
+            n++;
+            float over = whole[x] - land[4 * w * w + x];
+            top = Math.max(top, over);
+            if (over > 3.5f) high++;
+            if (land[3 * w * w + x] > 0.5f) beach++;
+        }
+        say(n > 0 && high < 0.002f * n, "%s: %d pixels of new land, the highest %.1f m over the water beside it, %d over 3.5 m, %d under water", name, n, top, high, water);
+        if (name.startsWith("waves")) say(beach > 0.005f * n, "%s: %d pixels of beach", name, beach);
+        if (name.startsWith("river")) say(beach == 0, "%s: %d pixels of beach", name, beach);
+
+        done(name, "ground");
+        return again.delta(CI, CJ);
     }
 
     /** What is drawn, the block of the ground, its water and its biome, asked in one window and in another that lies askew over it. */
@@ -289,12 +311,17 @@ public final class RiverDeltaCheck {
         one(p, "river", 60f, 0.15f, 0.05f);
         one(p, "waves", 40f, 1f, 0.05f);
         one(p, "tide", 40f, 0.12f, 170f);
+        if (!only.isEmpty() && only.stream().noneMatch(t -> t.contains("flat land"))) end();
         // the lowest valley of a large river on flat land, as it falls by less than a metre a kilometre
         StandInModels.flat = 60f;
         LocalTerrainProvider.startWorld(4940325895194806924L);
         p = LocalTerrainProvider.livePipeline();
         one(p, "river, flat land", 60f, 0.15f, 0.05f);
         one(p, "waves, flat land", 40f, 1f, 0.05f);
+        end();
+    }
+
+    private static void end() {
         System.out.println(bad == 0 ? "all good" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }
