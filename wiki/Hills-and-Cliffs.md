@@ -212,6 +212,23 @@ distance over the fifteen places grows from 0.136 to 0.154, most of all in the O
 test fourteen of the fifteen come closer and Yosemite Valley moves away (0.079 to 0.089). The dip-slope rule could not be tested
 this way, since the rock layers of the mod do not follow those of the real places.
 
+### Why landscape evolution is off
+
+`worldgen.landscape_evolution` lets rivers cut the 30 m ground before the hills are made. It was tested in December 2026 on
+six real places (Great Smoky Mountains, Oregon Coast Range, Gabilan Range, Valley and Ridge, San Juan Mountains, West
+Virginia). Their relief below about 200 m was first lowered to 35 %, so that the models had to put it back. Distance to the
+lidar ground over 16 measures, mean of the six (0 = the same). The longer run of this table is an earlier setting of the
+one the mod now uses, which comes to 0.276:
+
+| Neither | Landscape evolution | The hill model, run longer | Both |
+|---|---|---|---|
+| 0.324 | 0.319 | 0.279 | 0.278 |
+
+At its default strength it hardly changes such ground. At strength 4 it puts back up to about half of the missing spread
+of slope, but in the wrong places: the correlation with the real relief falls from 0.97 to between 0.95 and 0.86. In very
+high and steep mountains of the mod it does cut many new valleys (up to 40 m deep), for which there is no real ground to
+compare. The places are only 3.84 km wide, so large rivers had no part in the test.
+
 ## Cost
 
 In the Canyonlands and the Great Smoky Mountains a tile of 256 by 256 blocks took 0.57 and 0.71 s with the model, and 1.1
