@@ -137,6 +137,7 @@ final class RoadWorks {
         RoadNetwork.Link k = w.pass.link();
         double damp = Math.max(0, Math.min(1, (k.hi - 0.4) / 0.9));
         if (w.cls() >= RoadNetwork.ROAD) w.r.loosen(k.key, w.cls() == RoadNetwork.PATH ? 0.5 : 0.7, w.in != null && w.in.edge < 0, w.out != null && w.out.edge < 0);
+        else w.r.broaden();
         for (int i = 0; i < w.r.n; ) {
             Paving.Kind q = kind(k, w.arcAt(i));
             int j = i;

@@ -294,6 +294,8 @@ abstract class PlanStreets extends PlanMarket {
 
     /** Builds what stands of a quay, as one would: its wall or piles from the bed up, the fill behind, then the surface. */
     void wall(Quay q) {
+        // light stone does not darken where it is wet: there the foot of the wall is laid of a harder, darker one
+        boolean light = pal.rubbleStem().contains("sandstone") || pal.rubbleStem().contains("mud") || pal.rubbleStem().equals("diorite");
         for (int a = q.a0; a <= q.a1; a++) {
             if (!q.at(a)) continue;
             int f = q.frontAt(a);
@@ -309,7 +311,7 @@ abstract class PlanStreets extends PlanMarket {
                     int over = y - q.waterY + 1;
                     double wetness = Stonework.damp(pal, over + 1, q.sea, false, 0);
                     l.o.set(x, y, z, switch (q.kind) {
-                        case STONE -> edge || open ? Stonework.block(pal, edge && over >= 0 ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.3) : pal.rubble();
+                        case STONE -> light && edge && over <= 1 && y >= q.waterY - 3 ? foot(x, y, z, over) : edge || open ? Stonework.block(pal, edge && over >= 0 ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.3) : pal.rubble();
                         case RUBBLE -> edge || open ? Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.5) : pal.rubble();
                         case TIMBER -> !edge ? pal.rubble() : post ? pal.log() : pal.planks();
                         default -> !edge ? Things.s(Blocks.DIRT) : post ? pal.log() : Things.s(Blocks.PACKED_MUD);
@@ -322,6 +324,12 @@ abstract class PlanStreets extends PlanMarket {
             }
         }
         l.o.stage = 0;
+    }
+
+    /** A stone of the dark foot of a quay wall, mossy at the water's level. */
+    private BlockState foot(int x, int y, int z, int over) {
+        double u = SettlementIndex.unit(SettlementIndex.mix(s.seed() + 17 + y, x, z));
+        return over < 1 && u < 0.45 * damp ? stones.mossy() : u > 0.72 ? stones.other() : stones.sett();
     }
 
     // ================================================================================================ the crossing

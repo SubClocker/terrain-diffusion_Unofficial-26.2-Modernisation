@@ -125,6 +125,26 @@ final class Route {
         }
     }
 
+    /** Gives tight bends more width, so that a wagon with its team gets round; not at bridges nor close to the ends. */
+    void broaden() {
+        double[] more = new double[n];
+        boolean any = false;
+        for (int i = 5; i < n - 5; i++) {
+            double turn = Math.abs(Math.IEEEremainder(heading(i + 4) - heading(i - 4), 2 * Math.PI)), r = turn < 0.2 ? 99 : (s[i + 4] - s[i - 4]) / turn;
+            if (r > 11) continue;
+            double room = Math.min(1, Math.min(s[i], s[n - 1] - s[i]) / 14 - 0.7);
+            for (Span q : spans) room = Math.min(room, Math.max(q.i0 - i, i - q.i1) / 8.0 - 0.5);
+            for (int k = -5; k <= 5; k++) more[i + k] = Math.max(more[i + k], Math.max(0, room) * Math.min(1.2, (11 - r) * 0.3) * (1 - Math.abs(k) / 6.0));
+            any = true;
+        }
+        if (!any) return;
+        if (wide == null) {
+            wide = new double[n];
+            Arrays.fill(wide, p.half);
+        }
+        for (int i = 0; i < n; i++) wide[i] += more[i];
+    }
+
     /** Widens or narrows the first blocks from a width that leads up to them to the own one. */
     void easeFrom(double half, double over) {
         if (wide == null) {
@@ -562,7 +582,10 @@ final class Route {
             }
     }
 
-    /** Draws bends that are too tight for a wagon out into wider ones: their points move towards the chord, up to nine blocks. */
+    /**
+     * Draws bends that are too tight for a wagon out into wider ones: their points move towards the chord, up to nine blocks.
+     * Where the way climbs, a hairpin is what gets it up the slope, and it may be as tight as a team can just turn.
+     */
     private static void widen(Terrain t, Params p, List<double[]> c) {
         int n = c.size();
         double[][] o = new double[n][];
@@ -576,7 +599,9 @@ final class Route {
                 double la = Math.hypot(q[0] - a[0], q[1] - a[1]), lb = Math.hypot(b[0] - q[0], b[1] - q[1]);
                 if (la < 0.5 || lb < 0.5) continue;
                 double turn = Math.abs(Math.IEEEremainder(Math.atan2(b[1] - q[1], b[0] - q[0]) - Math.atan2(q[1] - a[1], q[0] - a[0]), 2 * Math.PI));
-                if (turn < 0.05 || (la + lb) / 2 / turn >= 1.5 * p.bend) continue;
+                double[] e = c.get(Math.max(0, i - 2)), f = c.get(Math.min(n - 1, i + 2));
+                double rise = Math.abs(t.ground((int) Math.floor(f[0]), (int) Math.floor(f[1])) - t.ground((int) Math.floor(e[0]), (int) Math.floor(e[1]))) / Math.max(4, Math.hypot(f[0] - e[0], f[1] - e[1]));
+                if (turn < 0.05 || (la + lb) / 2 / turn >= 1.5 * (rise > 1 / 12.0 ? 0.7 : 1) * p.bend) continue;
                 // the point itself, and its neighbours outward, so that the bend grows longer
                 for (int k = -1; k <= 1; k++) {
                     int j = i + k;

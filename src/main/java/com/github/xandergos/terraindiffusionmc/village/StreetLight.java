@@ -153,9 +153,9 @@ final class StreetLight {
                 byte k = l.at(x, z);
                 if (k == Layout.YARD || k == Layout.GARDEN) {
                     if (edge && l.taken(x, z)) out.add(new Spot(x, y + 2, z, 0.9, () -> f.onFence(px, pz)));
-                } else if (edge && l.free(x, z) && !l.taken(x, z) && Math.abs(t.ground(x, z) - l.y(x + to.getStepX(), z + to.getStepZ())) <= 1) {
+                } else if (edge && l.free(x, z) && !l.taken(x, z) && !l.trunk(x, z) && Math.abs(t.ground(x, z) - l.y(x + to.getStepX(), z + to.getStepZ())) <= 1) {
                     out.add(new Spot(x, y + 3, z, 0.8, () -> post(px, pz, 1)));
-                } else if ((k == Layout.STREET || k == Layout.SQUARE || k == Layout.QUAY) && !l.walkable(x - to.getStepX(), z - to.getStepZ()) && f.room(x, z, 3)) {
+                } else if ((k == Layout.STREET || k == Layout.SQUARE || k == Layout.QUAY) && !l.walkable(x - to.getStepX(), z - to.getStepZ()) && f.room(x, z, 3) && !l.trunk(x, z)) {
                     out.add(new Spot(x, y + 3, z, 0.6, () -> post(px, pz, 1)));
                 }
             }

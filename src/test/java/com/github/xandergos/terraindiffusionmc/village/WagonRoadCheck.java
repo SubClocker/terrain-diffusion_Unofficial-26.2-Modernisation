@@ -17,14 +17,14 @@ import net.minecraft.world.level.block.state.BlockState;
  * Self-checking test of the main roads between settlements (run its main with a game folder that holds the terrain models,
  * only their settings are read, and with the number of tiles for each climate, 24 if left out): made-up hills and rivers in
  * five climates. A wagon three blocks wide and eight long has to pass: no climb of more than one in six over eight blocks, no
- * step of more than half a block, no bend with less than eight blocks of radius, nothing solid within 2.7 blocks of the
+ * step of more than half a block, no bend with less than eight blocks of radius (five in a hairpin on a slope), nothing solid within 2.7 blocks of the
  * middle and four blocks of free height above it. What breaks a rule is counted and named.
  */
 public final class WagonRoadCheck {
     private static final double SIDE = 2.7, HIGH = 4;
     private static final Map<String, Integer> beside = new TreeMap<>(), over = new TreeMap<>();
     private static final Map<String, String> first = new TreeMap<>();
-    private static long samples, steep, lips, tight, narrow, low, bridges;
+    private static long samples, steep, lips, tight, hairpins, narrow, low, bridges;
     private static double blocks;
 
     private static void note(String rule, double x, double y, double z) {
@@ -64,8 +64,15 @@ public final class WagonRoadCheck {
                 note("steep" + why(r, i), r.x[i], y0, r.z[i]);
             }
             double turn = Math.abs(Math.IEEEremainder(r.heading(Math.min(r.n - 3, e)) - r.heading(i), 2 * Math.PI));
-            if (len >= 7.5 && turn > 0.3 && len / turn < 8) {
-                tight++;
+            double rise = Math.abs(Terrain.tile(x0, z0).ground((int) r.x[e], (int) r.z[e]) - Terrain.tile(x0, z0).ground((int) r.x[i], (int) r.z[i])) / Math.max(1, len);
+            boolean hairpin = rise > 1 / 12.0 && len / turn >= 5;
+            if (len >= 7.5 && turn > 0.3 && len / turn < 8 && hairpin) hairpins++;
+            else if (len >= 7.5 && turn > 0.3 && len / turn < 8) {
+                if (tight++ % 9 == 0) {
+                    StringBuilder q = new StringBuilder(String.format(Locale.ROOT, "     bend of %.1f at %d %d, ground:", len / turn, (int) r.x[i], (int) r.z[i]));
+                    for (int k = Math.max(0, i - 12); k < Math.min(r.n, i + 24); k += 3) q.append(String.format(Locale.ROOT, " %.0f,%.0f:%d", r.x[k] - r.x[i], r.z[k] - r.z[i], Terrain.tile(x0, z0).ground((int) r.x[k], (int) r.z[k])));
+                    System.out.println(q);
+                }
                 note("bend" + why(r, i), r.x[i], y0, r.z[i]);
             }
             double h = r.heading(i);
@@ -153,8 +160,8 @@ public final class WagonRoadCheck {
             System.out.println("climate " + air + ": " + done + " tiles, " + samples + " places on main roads so far");
         }
         System.out.printf(Locale.ROOT, "%.1f km of main roads, %d on bridges%n", blocks / 1000, bridges);
-        System.out.printf(Locale.ROOT, "%d of %d climb more than one in six%n%d have a step of more than half a block%n%d bend with less than eight blocks of radius%n%d have something solid within %.1f of the middle %s%n%d less than four blocks of height %s%n",
-                steep, samples, lips, tight, narrow, SIDE, beside, low, over);
+        System.out.printf(Locale.ROOT, "%d of %d climb more than one in six%n%d have a step of more than half a block%n%d bend with less than eight blocks of radius, besides %d in hairpins on slopes%n%d have something solid within %.1f of the middle %s%n%d less than four blocks of height %s%n",
+                steep, samples, lips, tight, hairpins, narrow, SIDE, beside, low, over);
         for (var e : first.entrySet()) System.out.println("     " + e.getKey() + ": " + e.getValue());
         boolean ok = broken == 0 && samples > 0 && steep + lips + tight + narrow + low < 0.002 * samples;
         System.out.println((ok ? "PASS " : "FAIL ") + "drawings broken off: " + broken + fault);
