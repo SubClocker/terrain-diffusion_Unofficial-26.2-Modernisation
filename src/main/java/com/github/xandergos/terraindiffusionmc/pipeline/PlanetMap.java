@@ -1313,21 +1313,24 @@ public final class PlanetMap implements HintMap {
 
     /** Reach (km) of the land to the west and to the east that makes a place's yearly mean mild or cold. */
     private static final double MEAN_REACH = 2000;
-    /** Sea-level mean (degC) at latitude 40, 50, ... 90 before the land's part. */
-    private static final double[] MEAN_LAT = {40, 50, 60, 70, 80, 90}, MEAN_T = {15.374, 7.706, 3.596, -5.820, -13.293, -13.293};
+    /** Sea-level mean (degC) at latitude 40, 50, ... 90 before the land's part and the warm streams. */
+    private static final double[] MEAN_LAT = {40, 50, 60, 70, 80, 90}, MEAN_T = {15.142, 6.446, 1.553, -9.403, -14.914, -14.914};
     /**
-     * What the sea on a polar continent's side has less (K), at the same latitudes: its current runs round the
-     * continent and no warm water comes through (Earth south of 38 S: 4 K at 60 degrees). Gone where two thirds of the
-     * ground within {@link #NEAR_KM} is land.
+     * What the sea on a polar continent's side has less (K), at the same latitudes: a ring of cold water round the
+     * continent (Earth south of 38 S). Gone where two thirds of the ground within {@link #NEAR_KM} is land.
      */
-    private static final double[] MEAN_POLAR = {-1.49, -1.87, -3.94, -5.09, -5.09, -5.09};
+    private static final double[] MEAN_POLAR = {-1.32, -2.39, -2.0, 0, 0, 0};
     /**
      * The land's part (K) in the yearly mean, all fitted on Earth's coastlines (ERA5 1990-2019): land westward W, land
      * eastward E, land close by N x sin2, W x E, open sea west with land east, land west with open sea east, N x (1 - W).
      */
-    private static final double[] MEAN_LAND = {-3.532, 3.417, -4.041, 0.026, 4.847, -4.458, -1.486};
+    private static final double[] MEAN_LAND = {-2.925, 3.507, -2.135, 0.303, 4.412, -4.177, -0.513};
     /** Amplitude (K of SD), power of sin(latitude), share left over open sea, power of the continentality, share of the land upwind. */
-    private static final double[] SWING = {17.548, 1.260, 0.113, 1.321, 0.492};
+    private static final double[] SWING = {17.526, 1.302, 0.121, 1.156, 0.554};
+    /** Half-range of the monthly means over a sine-shaped year for each K of their SD. */
+    private static final double SD_TO_HALF_RANGE = 1.414;
+    /** How much less (share of the stream's yearly warmth) a place's half-range is: the stream warms the winter more than the summer. */
+    private static final double DRIFT_WINTER = 0.4;
     /** How much a sea that freezes counts as land for the swing: 0.7 while it is frozen, nothing while it melts. */
     private static final double ICE_LAND = 0.35;
     /** Land within about this distance (km) in every direction counts for a place's continentality. */
@@ -1343,6 +1346,8 @@ public final class PlanetMap implements HintMap {
      *   round, over whole continents rather than the nearest shore.</li>
      *   <li>Swing, eased in from 30 to 42 degrees: half from the land upwind, half from the land close by in every
      *   direction; a sea that freezes counts for a third.</li>
+     *   <li>The warm stream along the east side of an ocean ({@link SeaStreams}) on top of both, by 40 % more in
+     *   winter than in summer.</li>
      * </ul>
      * The side of a polar continent has a colder sea, and keeps its own cold poleward of 66-74 degrees.
      */
@@ -1370,6 +1375,10 @@ public final class PlanetMap implements HintMap {
                 yT[k] = (float) (gT[k] + f * (t - gT[k]));
             }
         }
+        float[] calm = new float[n];   // without the waves of the air: the water does not follow each of them
+        for (int k = 0; k < n; k++) calm[k] = yT[k] - waves[k];
+        float[] drift = SeaStreams.warmth(gLand, calm, lat, GW);
+        for (int k = 0; k < n; k++) yT[k] += drift[k];
         // the swing: land, and the seas that freeze with the mean just found
         float[] cold = new float[n];
         for (int k = 0; k < n; k++) cold[k] = gLand[k] == 1 ? 1 : yT[k] < -2 ? (float) ICE_LAND : 0;
@@ -1384,7 +1393,7 @@ public final class PlanetMap implements HintMap {
             double a = bent[k], f = smooth(30, 42, a) * (polarSide(lat[k / GW]) ? 1 - smooth(66, 74, a) : 1);
             double c = Math.max(0, Math.min(1, SWING[4] * up[k] + (1 - SWING[4]) * by[k]));
             double sd = 0.5 + SWING[0] * Math.pow(Math.sin(Math.toRadians(a)), SWING[1]) * (SWING[2] + (1 - SWING[2]) * Math.pow(c, SWING[3]));
-            yS[k] = (float) (gS[k] + f * (100 * sd - gS[k]));
+            yS[k] = (float) Math.max(30, gS[k] + f * (100 * sd - gS[k]) - 100 * DRIFT_WINTER / SD_TO_HALF_RANGE * drift[k]);
         }
     }
 
@@ -1439,19 +1448,23 @@ public final class PlanetMap implements HintMap {
 
     /** Box blur of a grid field, +-rx columns (periodic) and +-ry rows (clamped), twice (about a tent). */
     static void blur(float[] f, int rx, int ry) {
+        blur(f, GW, GH, rx, ry);
+    }
+
+    static void blur(float[] f, int w, int h, int rx, int ry) {
         for (int pass = 0; pass < 2; pass++) {
             float[] t = new float[f.length];
-            for (int g = 0; g < GH; g++)
-                for (int c = 0; c < GW; c++) {
+            for (int g = 0; g < h; g++)
+                for (int c = 0; c < w; c++) {
                     double sum = 0;
-                    for (int k = -rx; k <= rx; k++) sum += f[g * GW + Math.floorMod(c + k, GW)];
-                    t[g * GW + c] = (float) (sum / (2 * rx + 1));
+                    for (int k = -rx; k <= rx; k++) sum += f[g * w + Math.floorMod(c + k, w)];
+                    t[g * w + c] = (float) (sum / (2 * rx + 1));
                 }
-            for (int g = 0; g < GH; g++)
-                for (int c = 0; c < GW; c++) {
+            for (int g = 0; g < h; g++)
+                for (int c = 0; c < w; c++) {
                     double sum = 0;
-                    for (int k = -ry; k <= ry; k++) sum += t[Math.max(0, Math.min(GH - 1, g + k)) * GW + c];
-                    f[g * GW + c] = (float) (sum / (2 * ry + 1));
+                    for (int k = -ry; k <= ry; k++) sum += t[Math.max(0, Math.min(h - 1, g + k)) * w + c];
+                    f[g * w + c] = (float) (sum / (2 * ry + 1));
                 }
         }
     }

@@ -231,6 +231,16 @@ def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
 }
 check.dependsOn reliefClimateCheck
 
+// The warm streams of the planets have no seam and no jumps (about 10 seconds; see the class).
+def seaStreamsCheck = tasks.register('seaStreamsCheck', JavaExec) {
+    group = 'verification'
+    description = "Checks the warm streams along the planets' oceans: no seam, both hemispheres alike, no jumps."
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SeaStreamsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn seaStreamsCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)
