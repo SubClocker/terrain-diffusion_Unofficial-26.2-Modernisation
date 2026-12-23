@@ -5,7 +5,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -14,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.zip.CRC32;
 import org.slf4j.LoggerFactory;
 
@@ -24,7 +28,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>A file holds a head (magic number, version, the settings the list depends on), its data and a checksum. One that is
  * missing, damaged or made with other settings is left out, and the region is decided anew. Files are written by a
- * thread of their own, first beside the old one and then in its place.
+ * thread of their own, first beside the old one and then in its place; what a game stopped in between has left beside
+ * them is deleted when the world is opened again.
  */
 final class SettlementStore {
     /** A region's data as bytes, for {@link SettlementIndex}. */
@@ -50,10 +55,27 @@ final class SettlementStore {
     private SettlementStore() {
     }
 
+    /** The files written beside those they are to replace. */
+    private static final Pattern FRESH = Pattern.compile("[lmr]\\.-?\\d+\\.-?\\d+\\.dat\\.new");
+
     /** Keeps the list in {@code folder} from now on; null: nowhere. Writes what is waiting for the folder before first. */
     static synchronized void open(Path folder) {
         flush();
         dir = folder;
+        tidy(folder, FRESH);
+    }
+
+    /**
+     * Takes out of {@code folder} what a game that was stopped while it wrote has left there: the files whose whole name is
+     * {@code fresh}, and nothing else. They were never read; what they were to replace is still there or is made again.
+     */
+    static void tidy(Path folder, Pattern fresh) {
+        if (folder == null || !Files.isDirectory(folder)) return;
+        try (DirectoryStream<Path> all = Files.newDirectoryStream(folder, "*.new")) {
+            for (Path f : all) if (fresh.matcher(f.getFileName().toString()).matches() && Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) Files.deleteIfExists(f);
+        } catch (IOException | DirectoryIteratorException e) {
+            LoggerFactory.getLogger(SettlementStore.class).warn("Unfinished files in {} could not be deleted: {}", folder, e.toString());
+        }
     }
 
     private static Path file(char kind, int rx, int rz) {
