@@ -131,7 +131,7 @@ public final class WorldCachesCheck {
         not("only which pipeline the blocks beside it are of; they are emptied",
                 "pipeline.PolynyaField.owner", "pipeline.SeaIceField.owner");
         not("emptied when the server stops, and only its thread puts anything in",
-                "world.LeftUndone.REFUSED", "farming.FarmClimate.CLIMATE", "farming.FarmClimate.SOIL", "farming.FarmClimate.SHELTER",
+                "world.LeftUndone.REFUSED", "farming.FarmClimate.CLIMATE", "farming.FarmClimate.SOIL", "farming.FarmClimate.SHELTER", "farming.FarmClimate.WAITING",
                 "farming.FarmClimate.TD_BIOMES", "farming.FarmClimate.NOT_TD", "farming.FarmInfoService.LAST",
                 "indoor.IndoorClimate.BY_CELL", "indoor.IndoorClimate.ROOMS", "indoor.IndoorClimate.OUTDOOR",
                 "indoor.IndoorClimate.GHOSTS", "indoor.IndoorClimate.PLAYERS", "indoor.IndoorClimate.lastOutdoors",

@@ -49,12 +49,12 @@ import java.util.TreeMap;
  * outside the plot; all blocks hang together with the ground; every door is walked through from the street; every bed,
  * and workplace is reached on foot by a villager (no ladders, no shut gates, no step of more than a block), every floor by a
  * player who opens gates; each has the beds its type promises; no hole in a floor to fall through; no floor under a roof without lamp light, so no monster
- * appears indoors. At the end the time per building, after warming up.
+ * appears indoors; no still water with air at its side, which would run out into the yard. At the end the time per building, after warming up.
  */
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire", "water runs out"};
     /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
     private static final int PATIENCE = 5;
     /** The most animals one building may bring with it; a byre or a coop holds about four. */
@@ -379,6 +379,16 @@ public final class BuildingCheck {
             }
         }
 
+        /** Still water spreads into the air beside it; what lies beside the plot counts as open, as the land there may be lower. */
+        void water() {
+            for (int i = 0; i < b.length; i++) if (b[i].getFluidState().getType() == net.minecraft.world.level.material.Fluids.WATER) for (Direction d : Direction.Plane.HORIZONTAL) {
+                int j = at(x(i) + d.getStepX(), y(i), z(i) + d.getStepZ());
+                if (j < 0 || inPlot(j) && !b[j].isAir() || b[i].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d)) continue;
+                add(found, 20, id + " " + where(i) + " " + b[i].getBlock() + " open to the " + d);
+                return;
+            }
+        }
+
         /** Open leaves on a wall have a window or a door beside them, or go down to the floor as those of a gate do. */
         void shutters() {
             if (ruin) return;
@@ -423,6 +433,7 @@ public final class BuildingCheck {
             goals();
             hearths();
             shutters();
+            water();
             walk(true);
             doors();
             floors();
