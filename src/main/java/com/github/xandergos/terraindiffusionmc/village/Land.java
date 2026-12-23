@@ -125,14 +125,29 @@ final class Land {
         return false;
     }
 
-    /** Whether a field, a meadow, an orchard or a lane, but not a pasture or a wood, lies within {@code pad} blocks of (x, z). */
+    /**
+     * Whether a field, a meadow, an orchard or a lane, but not a pasture or a wood, lies within {@code pad} blocks of (x, z);
+     * of a fenced pasture its rim as well: a rock by the fence is a stair for the beasts, a pool under it a gap.
+     */
     boolean tilled(int x, int z, int pad) {
         for (int b = Math.floorDiv(z - pad, S) - z0; b <= Math.floorDiv(z + pad, S) - z0; b++)
             for (int a = Math.floorDiv(x - pad, S) - x0; a <= Math.floorDiv(x + pad, S) - x0; a++) {
                 if (a < 0 || b < 0 || a >= w || b >= h) continue;
                 byte u = use[b * w + a];
                 if (u == LANE || u > 0 && Use.values()[u - 1] != Use.PASTURE && Use.values()[u - 1] != Use.WOOD) return true;
+                if (u == 1 + Use.PASTURE.ordinal() && rim(a, b)) return true;
             }
+        return false;
+    }
+
+    /** Whether a cell of a fenced field lies within two cells of its edge. */
+    private boolean rim(int a, int b) {
+        int id = net.at[b * w + a];
+        if (id < 1 || id > shut.length || !shut[id - 1]) return false;
+        for (int k = 0; k < 25; k++) {
+            int c = a + k % 5 - 2, d = b + k / 5 - 2;
+            if (c < 0 || d < 0 || c >= w || d >= h || net.at[d * w + c] != id) return true;
+        }
         return false;
     }
 
