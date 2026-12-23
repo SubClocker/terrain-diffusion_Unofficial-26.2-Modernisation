@@ -72,7 +72,7 @@ public final class Travellers {
     static final class Trip {
         final Entity mover;      // the walker, or the horse
         Entity rider;            // the villager on the horse
-        final RoadNetwork.Link link;
+        RoadNetwork.Link link;
         final int shift;         // link geometry is at x + shift in the world
         final boolean toB;
         final SettlementIndex.Settlement dest;
@@ -387,6 +387,7 @@ public final class Travellers {
         RoadBook.Tile tile = RoadBook.peek((int) Math.floor(x), (int) Math.floor(z));
         if (tile != null) for (RoadTile.Pass q : tile.passes()) {
             if (q.link().key != t.link.key || q.line == null) continue;
+            if (RoadNetwork.lone(q.link().b)) t.link = q.link();   // (only the last tile knows where on the ground it ends)
             Vec3 v = along(q.line.x, q.line.z, 0, x, z, ahead, t.toB);
             if (v != null) return v;
         }

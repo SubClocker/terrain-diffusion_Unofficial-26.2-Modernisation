@@ -55,7 +55,7 @@ final class SettlementStore {
     }
 
     /** The files written beside those they are to replace. */
-    private static final Pattern FRESH = Pattern.compile("[lmrw]\\.-?\\d+\\.-?\\d+\\.dat\\.new");
+    private static final Pattern FRESH = Pattern.compile("[clmrw]\\.-?\\d+\\.-?\\d+\\.dat\\.new");
 
     /** Keeps the list in {@code folder} from now on; null: nowhere. Writes what is waiting for the folder before first. */
     static synchronized void open(Path folder) {
@@ -86,6 +86,12 @@ final class SettlementStore {
         return kind == 'w' ? RoadBook.VERSION : VERSION;
     }
 
+    /** Whether there is a file for a region, read or not. */
+    static boolean kept(char kind, int rx, int rz, Home h) {
+        Path f = file(h, kind, rx, rz);
+        return f != null && Files.exists(f);
+    }
+
     private static long stamp(char kind, Home h) {
         return kind == 'w' ? 0 : h.stamp();
     }
@@ -108,7 +114,7 @@ final class SettlementStore {
         } catch (NoSuchFileException e) {
             return null;
         } catch (IOException | RuntimeException e) {
-            LoggerFactory.getLogger(SettlementStore.class).warn((kind == 'w' ? "The roads kept in {} are damaged; nobody travels there until they are made again: {}" : "The list of settlements in {} is damaged and is made anew: {}"), f, e.toString());
+            LoggerFactory.getLogger(SettlementStore.class).warn((kind == 'w' ? "The roads kept in {} are damaged and left as they are; nobody travels there once the world is opened again: {}" : "The list of settlements in {} is damaged and is made anew: {}"), f, e.toString());
             return null;
         }
     }

@@ -93,6 +93,11 @@ final class CastleRoads {
                 s.of().seed(), s.x(), s.z(), town.world());
     }
 
+    /** That end as it was written down with its road ({@link RoadBook}). */
+    static SettlementIndex.Settlement end(long id, int x, int z, int world) {
+        return new SettlementIndex.Settlement(id, x, z, Livelihood.HERDING, SiteKind.LAND, x, z, 0, 0, 0, 0, id, x, z, world);
+    }
+
     private static RoadNetwork.Link make(SettlementIndex.Settlement listed, SettlementIndex.Settlement town, Castles.Site s) {
         double x = s.road().x() + 0.5, z = s.road().z() + 0.5, d = Math.hypot(x - town.x(), z - town.z());
         double h = Route.ANGLE[Route.nearestDir(Math.atan2(z - town.z(), x - town.x()))], from = Route.ANGLE[Route.nearestDir(s.road().from())];

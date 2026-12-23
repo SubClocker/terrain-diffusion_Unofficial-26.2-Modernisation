@@ -24,10 +24,12 @@ abstract class LoneStand {
     private Overlay.Baked way = Overlay.Baked.NONE;
     /** Whether its way comes out on a road. */
     boolean met;
+    /** The end of the road that leads here, or null: nobody comes by road. */
+    SettlementIndex.Settlement end;
     /** The name and what it is, for a board beside the way near the gate; null: there is none. */
     String[] board;
     /** That way from the gate outwards, {x, z}; null where the gate is by the road, or none leads to it. */
-    private double[][] walk;
+    double[][] walk;
     /** The ground it looked at (n blocks each way), and which columns of it are in use: 2 built, planted or trodden, 1 too close for a tree. */
     private final int x0, z0, n;
     private final byte[] use;
@@ -171,8 +173,13 @@ abstract class LoneStand {
         return true;
     }
 
-    /** The way from the gate of the monastery or the castle at the end of a road out to it, {x, z} in its own frame; null as long as none is there. Never waits. */
+    /**
+     * The way from the gate of the monastery or the castle at the end of a road out to it, {x, z} in its own frame; null as
+     * long as none is known. Never waits. In land that is finished nobody plans it again: then it is as it was written down.
+     */
     static double[][] walk(SettlementIndex.Settlement end) {
+        double[][] w = RoadBook.walk(end);
+        if (w != null) return w;
         long id = end.id() << 8 >> 8;   // (without its mark)
         LoneStand s = CastleRoads.is(end) ? CastleStand.peek(id) : MonasteryRoads.is(end) ? MonasteryStand.peek(id) : null;
         return s == null ? null : s.walk;
@@ -260,6 +267,7 @@ abstract class LoneStand {
                         s = plan.get();
                         known = RoadNetwork.misses() == before && h.still();
                         if (known && s == null) none.run();
+                        else if (known && s.end != null) RoadBook.note(h, s.end, s.walk);   // (not where a road was left out)
                     } catch (RuntimeException e) {
                         known = false;
                         BROKEN.incrementAndGet();
