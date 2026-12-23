@@ -1,0 +1,999 @@
+package com.github.xandergos.terraindiffusionmc.village.building;
+
+import com.github.xandergos.terraindiffusionmc.village.Castles;
+import com.github.xandergos.terraindiffusionmc.village.Castles.Place;
+import net.minecraft.core.Direction;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Where the parts of a castle stand on its ground: wards with their walls, gates, towers, stairs to the wall walk, buildings.
+ * Everything is worked out for the largest size the ground carries; each part knows the stage it comes with and the stage it
+ * goes with, so that a castle can grow with its town without anything moving.
+ *
+ * <p><b>Outlines.</b> A ward is a convex figure whose sides run in one of 16 directions that make an even pattern of blocks
+ * (0, 1:2, 1:1, 2:1...). It starts at the point worth holding and pushes out, block by block, the side that wins the best ground:
+ * level with the ward, not steep, within the ground meant for it. So it ends by itself where a spur falls away, stretches along a
+ * ridge and stays small on a crag. Wards overlap; a wall is only built where it is an outer edge, so they join without a gap.
+ *
+ * <p>Coordinates are columns of the castle's own rectangle, heights are those of the world.
+ */
+final class CastleLayout {
+    /** Normals of the 16 directions, turning from +x towards +z. */
+    static final int[][] N = {{1, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 1}, {-1, 2}, {-1, 1}, {-2, 1}, {-1, 0}, {-2, -1}, {-1, -1}, {-1, -2}, {0, -1}, {1, -2}, {1, -1}, {2, -1}};
+    static final int NEVER = 99;
+
+    static double len(int k) { return Math.hypot(N[k][0], N[k][1]); }
+
+    /** How the edge of a ward is built. */
+    enum Edge { CURTAIN, PALISADE, FENCE }
+
+    /** One straight side: from (x0, z0) to (x1, z1), stations {@code first} to {@code first + n - 1} counted along the longer axis. */
+    record Side(int k, double x0, double z0, double x1, double z1, int first, int n) {
+        boolean alongX() { return Math.abs(N[k][1]) >= Math.abs(N[k][0]); }
+
+        /** Way along the side in which the stations count. */
+        int sign() { return alongX() ? -Integer.signum(N[k][1]) : Integer.signum(N[k][0]); }
+
+        double length() { return Math.hypot(x1 - x0, z1 - z0); }
+    }
+
+    /** The way in through a side: middle column of the wall line, half width of the passage, direction out, level of the way. */
+    static final class Gate {
+        int x, z, half, y, from, until = NEVER;
+        /** 0 an arch in the wall, 1 a square tower over the way, 2 between two round towers, 3 posts in a palisade. */
+        int kind;
+        Direction out;
+        Side side;
+
+        int at(int dx, int dz) { return dx * out.getStepX() + dz * out.getStepZ(); }
+
+        /** Blocks before the wall line (outwards) and to the right of the middle, of a column. */
+        int o(int px, int pz) { return at(px - x, pz - z); }
+
+        int a(int px, int pz) { Direction r = out.getClockWise(); return (px - x) * r.getStepX() + (pz - z) * r.getStepZ(); }
+
+        /** Outer half width of the whole gate. */
+        int wide() { return switch (kind) { case 0 -> half + 1; case 1 -> half + 3; case 2 -> half + 9; default -> half + 1; }; }
+    }
+
+    static final class Ward {
+        int no, from, until = NEVER, ax, az, area, thick = 3, high = 9, ref;
+        Edge edge = Edge.CURTAIN;
+        final int[] c = new int[16];
+        final boolean[] on = new boolean[16];
+        List<Side> sides = List.of();
+        Gate gate;
+        /** Walking level of the wall by station. */
+        int[] walk;
+        int stations;
+        final List<Flight> flights = new ArrayList<>();
+
+        /** Blocks from a column inwards to the nearest side; below 0 outside. */
+        double depth(int x, int z) {
+            double m = 1e9;
+            for (Side s : sides) m = Math.min(m, (c[s.k] - N[s.k][0] * (x - ax) - N[s.k][1] * (z - az)) / len(s.k));
+            return m;
+        }
+
+        boolean in(int x, int z) {
+            for (Side s : sides) if (N[s.k][0] * (x - ax) + N[s.k][1] * (z - az) > c[s.k]) return false;
+            return true;
+        }
+
+        Side side(int x, int z) {
+            Side b = null;
+            double m = 1e9;
+            for (Side s : sides) {
+                double q = (c[s.k] - N[s.k][0] * (x - ax) - N[s.k][1] * (z - az)) / len(s.k);
+                if (q < m - 1e-9) { m = q; b = s; }
+            }
+            return b;
+        }
+
+        int station(int x, int z) { return station(side(x, z), x, z); }
+
+        int station(Side s, int x, int z) {
+            int i = s.alongX() ? (x - (int) Math.round(s.x0)) * s.sign() : (z - (int) Math.round(s.z0)) * s.sign();
+            return s.first + Math.max(0, Math.min(s.n - 1, i));
+        }
+
+        int walk(int x, int z) { return walk[station(x, z)]; }
+
+        boolean lives(int stage) { return stage >= from && stage < until; }
+
+        /** Works out the corners from the half planes; sides that no longer show are dropped. */
+        void corners() {
+            while (true) {
+                List<Integer> ks = new ArrayList<>();
+                for (int k = 0; k < 16; k++) if (on[k]) ks.add(k);
+                int m = ks.size();
+                double[][] v = new double[m][];
+                for (int i = 0; i < m; i++) v[i] = cross(ks.get(i), ks.get((i + 1) % m));
+                int gone = -1;
+                for (int i = 0; i < m && gone < 0; i++) {
+                    double[] p = v[(i + m - 1) % m], q = v[i];
+                    int k = ks.get(i);
+                    if (p == null || q == null) continue;
+                    if ((q[0] - p[0]) * -N[k][1] + (q[1] - p[1]) * N[k][0] < 0.5) gone = k;
+                }
+                if (gone >= 0 && m > 3) { on[gone] = false; continue; }
+                List<Side> l = new ArrayList<>();
+                int at = 0;
+                for (int i = 0; i < m; i++) {
+                    double[] p = v[(i + m - 1) % m], q = v[i];
+                    Side s = new Side(ks.get(i), p[0] + ax, p[1] + az, q[0] + ax, q[1] + az, at, 0);
+                    int n = 1 + (int) Math.abs(s.alongX() ? Math.round(s.x1) - Math.round(s.x0) : Math.round(s.z1) - Math.round(s.z0));
+                    l.add(new Side(s.k, s.x0, s.z0, s.x1, s.z1, at, n));
+                    at += n;
+                }
+                sides = l;
+                stations = at;
+                return;
+            }
+        }
+
+        private double[] cross(int i, int j) {
+            double det = N[i][0] * N[j][1] - N[i][1] * N[j][0];
+            if (Math.abs(det) < 1e-9) return null;
+            return new double[]{(c[i] * N[j][1] - c[j] * N[i][1]) / det, (N[i][0] * c[j] - N[j][0] * c[i]) / det};
+        }
+
+        Side of(int k) {
+            for (Side s : sides) if (s.k == k) return s;
+            return null;
+        }
+
+        int[] box() {
+            double a = 1e9, b = 1e9, e = -1e9, f = -1e9;
+            for (Side s : sides) { a = Math.min(a, s.x0); b = Math.min(b, s.z0); e = Math.max(e, s.x0); f = Math.max(f, s.z0); }
+            return new int[]{(int) Math.floor(a), (int) Math.floor(b), (int) Math.ceil(e), (int) Math.ceil(f)};
+        }
+    }
+
+    enum Form { ROUND, SQUARE, EIGHT }
+
+    /** What a tower ends in: battlements under the sky, a roof over them, a jutting crown on corbels. */
+    enum Head { OPEN, ROOFED, CROWN, CROWN_ROOFED }
+
+    static final class Tower {
+        int x, z, r, wall = 2, from, until = NEVER;
+        Form form = Form.ROUND;
+        Head head = Head.OPEN;
+        /** The one that was there first, where the holder lives. */
+        boolean great;
+        Ward ward;
+        /** Level of the door to the yard, of the wall walk it joins (or -1), and of its platform. */
+        int floor, walk = Integer.MIN_VALUE, top;
+        /** Leans in towards the top (mud brick); stands beside a gate. */
+        boolean taper, gate;
+
+        boolean in(int px, int pz) { return in(px, pz, r); }
+
+        boolean in(int px, int pz, double q) {
+            int dx = Math.abs(px - x), dz = Math.abs(pz - z);
+            return switch (form) {
+                case SQUARE -> Math.max(dx, dz) <= q;
+                case EIGHT -> Math.max(dx, dz) <= q && dx + dz <= q * 1.45 + 0.2;
+                default -> dx * dx + dz * dz <= (q + 0.45) * (q + 0.45);
+            };
+        }
+
+        /** The room within the walls. */
+        boolean inner(int px, int pz) { return in(px, pz, r - wall); }
+
+        boolean lives(int stage) { return stage >= from && stage < until; }
+    }
+
+    /** Stairs from the yard up to the wall walk: along a side from station {@code s0} in steps of {@code dir}, {@code n} steps from level {@code y}. */
+    record Flight(Side side, int s0, int dir, int n, int y) {
+        /** Step number of a station, or -1. {@code n} and {@code n + 1} are the landing. */
+        int step(int st) { int i = (st - s0) * dir; return i < 0 || i > n + 1 ? -1 : i; }
+    }
+
+    /** What a building in the ward is for. */
+    enum Use { HALL, CHAPEL, QUARTERS, STABLE, KITCHEN, STORE, SMITHY, WELL, SHED, LODGING }
+
+    /** A building in a ward: its rectangle, front, level. */
+    static final class House {
+        Use use;
+        int x, z, w, d, y, from, until = NEVER, variant, floors = 1;
+        /** The design it is drawn with, or null for one of the castle's own. */
+        BuildingType type;
+        Direction front;
+        Ward ward;
+
+        int sx() { return front.getAxis() == Direction.Axis.Z ? w : d; }
+
+        int sz() { return front.getAxis() == Direction.Axis.Z ? d : w; }
+
+        boolean in(int px, int pz, int m) { return px >= x - m && pz >= z - m && px < x + sx() + m && pz < z + sz() + m; }
+
+        boolean lives(int stage) { return stage >= from && stage < until; }
+
+        int no;
+    }
+
+    // ================================================================================================= input
+
+    final Castles.Site s;
+    final Palette pal;
+    final int w, d, cx, cz;
+    /** Walking level of the natural ground, and whether a column holds water. */
+    final short[] g;
+    final boolean[] wet;
+    private final byte[] use;
+    private final float[] steep;
+    final long seed;
+    /** Largest stage there is room for. */
+    int most;
+    final List<Ward> wards = new ArrayList<>();
+    final List<Tower> towers = new ArrayList<>();
+    final List<House> houses = new ArrayList<>();
+    Tower keep;
+    /** Direction (of the 16) that looks to the neck, on an axis. */
+    final double neck;
+    /** 0 poor, 1 common, 2 rich. */
+    final int wealth;
+    final boolean water;
+
+    CastleLayout(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] g, boolean[] wet) {
+        this.s = s;
+        this.pal = pal;
+        this.w = w;
+        this.d = d;
+        this.g = g;
+        this.wet = wet;
+        this.cx = s.x() - x0;
+        this.cz = s.z() - z0;
+        this.seed = s.of().seed();
+        this.neck = s.neck();
+        this.wealth = s.of().wealth() < 0.33 ? 0 : s.of().wealth() < 0.7 ? 1 : 2;
+        this.water = s.place() == Place.WATER;
+        use = new byte[w * d];
+        steep = new float[w * d];
+        for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
+            int i = z * w + x, q = s.ground() == null ? 0 : s.ground().at(x + x0, z + z0);
+            use[i] = s.ground() == null ? 2 : q < 0 ? 0 : s.ground().use()[q];
+            steep[i] = Math.max(Math.abs(ground(x + 2, z) - ground(x - 2, z)), Math.abs(ground(x, z + 2) - ground(x, z - 2))) / 4f;
+        }
+    }
+
+    boolean has(int x, int z) { return x >= 0 && z >= 0 && x < w && z < d; }
+
+    int ground(int x, int z) { return g[Math.max(0, Math.min(d - 1, z)) * w + Math.max(0, Math.min(w - 1, x))]; }
+
+    double roll(int n) { return (Kit.mix(seed ^ 0x43A57L, n) >>> 11) * 0x1.0p-53; }
+
+    int pick(int n, int of) { return (int) (roll(n) * of); }
+
+    static double cos(double a, double b) { return Math.cos(a - b); }
+
+    static double angle(int k) { return Math.atan2(N[k][1], N[k][0]); }
+
+    static Direction axis(int k) { return switch (k) { case 0 -> Direction.EAST; case 4 -> Direction.SOUTH; case 8 -> Direction.WEST; default -> Direction.NORTH; }; }
+
+    // ================================================================================================= outlines
+
+    private static final double SHUT = 1e6;
+
+    private double pay(int x, int z, int ref) {
+        if (!has(x, z) || x < 6 || z < 6 || x >= w - 6 || z >= d - 6) return SHUT;
+        int i = z * w + x;
+        if (wet[i] || use[i] != 2) return SHUT;
+        double h = g[i] - ref;
+        return 0.055 * h * h * (h < 0 ? 1.25 : 0.8) + 5 * Math.max(0, steep[i] - 0.4);
+    }
+
+    /** Grows a ward from its anchor to about {@code target} blocks; {@code within}: ground that others hold already, which costs and counts nothing. */
+    private Ward grow(int ax, int az, boolean[] may, int[] most, int target, int ref, double limit, int salt, List<Ward> within) {
+        Ward q = new Ward();
+        q.ax = ax;
+        q.az = az;
+        q.ref = ref;
+        double[] bias = new double[16];
+        boolean[] shut = new boolean[16];
+        for (int k = 0; k < 16; k++) {
+            q.on[k] = may[k];
+            q.c[k] = (int) Math.round(4 * len(k));
+            bias[k] = 1.6 * roll(salt + k);
+        }
+        int area = 0;
+        for (int z = -5; z <= 5; z++) for (int x = -5; x <= 5; x++) if (holds(q, ax + x, az + z, -1) && free(within, ax + x, az + z)) { area++; if (pay(ax + x, az + z, ref) >= SHUT) return null; }
+        double round = Math.sqrt(target / Math.PI);
+        double[] cost = new double[16];
+        int[] wins = new int[16];
+        boolean[] stale = new boolean[16];
+        Arrays.fill(stale, true);
+        while (area < target) {
+            int best = -1;
+            for (int k = 0; k < 16; k++) {
+                if (!q.on[k] || shut[k]) continue;
+                int step = Math.max(1, (int) Math.round(len(k)));
+                if (q.c[k] + step > most[k]) { shut[k] = true; continue; }
+                if (stale[k]) {
+                    double sum = 0;
+                    int n = 0, bad = 0, all = 0, own = 0;
+                    for (int t = 1 - step; t <= step; t++) {
+                        int v = q.c[k] + t, a = N[k][0], b = N[k][1], px = Math.abs(a) == 1 ? a * v : 0, pz = Math.abs(a) == 1 ? 0 : b * v;
+                        for (int j = -90; j <= 90; j++) {
+                            int x = ax + px - b * j, z = az + pz + a * j;
+                            if (!holds(q, x, z, k)) continue;
+                            if (t <= 0) { own++; continue; }
+                            all++;
+                            if (!free(within, x, z)) continue;
+                            double e = pay(x, z, ref);
+                            n++;
+                            if (e >= SHUT) bad++; else sum += Math.min(e, 25);
+                        }
+                    }
+                    if (all == 0 && own == 0) { cost[k] = SHUT; stale[k] = false; continue; }   // cuts nothing off, until a neighbour moves
+                    if (bad * 8 > n && n > 0 || n > 0 && sum / n > limit) { shut[k] = true; if (area < 90) why("shut " + k + " n" + n + " bad" + bad + " cost" + (int) (10 * sum / n)); continue; }
+                    cost[k] = n == 0 ? 0.3 : sum / n;
+                    wins[k] = n;
+                    stale[k] = false;
+                }
+                double far = q.c[k] / len(k) / round, c = cost[k] + bias[k] + 1.1 * far * far;
+                if (c < SHUT && (best < 0 || c < cost(best, cost, bias, q, round))) best = k;
+            }
+            if (best < 0) break;
+            q.c[best] += Math.max(1, (int) Math.round(len(best)));
+            area += wins[best];
+            for (int o = -4; o <= 4; o++) stale[(best + o) & 15] = true;
+        }
+        q.area = area;
+        q.corners();
+        return q;
+    }
+
+    private static double cost(int k, double[] cost, double[] bias, Ward q, double round) {
+        double far = q.c[k] / len(k) / round;
+        return cost[k] + bias[k] + 1.1 * far * far;
+    }
+
+    private static boolean holds(Ward q, int x, int z, int but) {
+        for (int k = 0; k < 16; k++) if (k != but && q.on[k] && N[k][0] * (x - q.ax) + N[k][1] * (z - q.az) > q.c[k]) return false;
+        return true;
+    }
+
+    private static boolean free(List<Ward> l, int x, int z) {
+        for (Ward o : l) if (o.in(x, z)) return false;
+        return true;
+    }
+
+    /** Drops short sides; a neighbour then reaches a little further out. */
+    private void prune(Ward q, double least, int keep) {
+        for (int guard = 0; guard < 16 && q.sides.size() > 4; guard++) {
+            Side b = null;
+            int n = q.sides.size();
+            for (int i = 0; i < n; i++) {
+                Side s = q.sides.get(i);
+                if (s.k == keep || s.length() >= least || b != null && s.length() >= b.length()) continue;
+                if (((q.sides.get((i + 1) % n).k - q.sides.get((i + n - 1) % n).k) & 15) < 7) b = s;   // else its neighbours would meet far away
+            }
+            if (b == null) return;
+            q.on[b.k] = false;
+            q.corners();
+        }
+    }
+
+    /** Makes the side of the gate long enough by moving it inwards; false where the ward is too small for that. */
+    private static boolean widen(Ward q, int k, double need) {
+        if (!q.on[k]) {   // a new face cut into the outline
+            q.on[k] = true;
+            q.c[k] = 200;
+            int hi = 0;
+            for (Side s : q.sides) hi = Math.max(hi, (int) Math.floor(Math.max(N[k][0] * (s.x0 - q.ax) + N[k][1] * (s.z0 - q.az), 0)));
+            q.c[k] = hi;
+        }
+        for (int i = 0; i < 40; i++) {
+            Ward t = new Ward();
+            t.ax = q.ax; t.az = q.az;
+            System.arraycopy(q.c, 0, t.c, 0, 16);
+            System.arraycopy(q.on, 0, t.on, 0, 16);
+            t.corners();
+            Side s = t.of(k);
+            if (s != null && s.length() >= need) { System.arraycopy(t.on, 0, q.on, 0, 16); q.corners(); return true; }
+            if (--q.c[k] < 5) return false;
+        }
+        return false;
+    }
+
+    // ================================================================================================= the whole
+
+    /** Lays out all stages up to the largest; false where not even the first finds room. */
+    boolean plan() {
+        int want = Math.max(s.most(), s.size());
+        boolean flat = water || relief(cx, cz, 14) < 1.5 && relief(cx, cz, 28) < 3;
+        boolean widens = want >= 2 && roll(1) < (water || flat ? 0.55 : 0.25) && s.place() != Place.RIDGE;
+        boolean[] may = directions(flat, 100);
+        int[] free = new int[16];
+        Arrays.fill(free, 400);
+        int[] target = {230 + pick(2, 90), 850 + pick(3, 450), widens ? 1700 + pick(4, 900) : 1150 + pick(4, 750), 2300 + pick(5, 2000)};
+        int ref = s.y();
+        Ward a = null;
+        if (want >= 1) {
+            a = grow(cx, cz, may, free, target[1], ref, 3.4, 200, List.of());
+            why("first ward " + (a == null ? "none" : a.area + " of " + target[1] + " sides " + a.sides.size()));
+            if (a != null && a.area < 330) a = null;
+        }
+        if (a == null) want = 0;
+        int kg = 0;
+        if (a != null) {
+            prune(a, 6.5, -1);
+            kg = gateSide(a);
+            if (!widen(a, kg, 13)) { why("gate side " + kg + " short"); a = null; want = 0; }
+            else prune(a, 7, kg);
+        }
+        if (a == null) kg = gateSide(null);
+        // the first tower and its yard
+        keep = new Tower();
+        keep.great = true;
+        style(keep, 10);
+        keep.r = want >= 2 || wealth == 2 ? 5 + pick(6, 2) : 5;
+        if (keep.form == Form.ROUND && keep.r < 6 && want >= 2) keep.r = 6;
+        keep.wall = keep.r > 5 ? 3 : 2;
+        boolean[] eight = new boolean[16];
+        for (int k = 0; k < 16; k += 2) eight[k] = true;
+        if (a != null) {
+            a.no = 1;
+            a.from = 1;
+            gate(a, kg, 1);
+            if (!stand(a)) return false;
+        } else {
+            keep.x = cx;
+            keep.z = cz;
+        }
+        Ward yard = grow(keep.x, keep.z, flat ? may : eight, limits(a, keep), target[0], ground(keep.x, keep.z), a == null ? 4.5 : 9, 300, List.of());
+        if (yard == null || yard.area < 150) { if (a == null) return false; yard = null; }
+        if (yard != null) {
+            prune(yard, 6, -1);
+            if (!widen(yard, kg, 7)) { if (a == null) return false; yard = null; }
+        }
+        if (yard != null) {
+            yard.edge = wealth == 0 || roll(7) < 0.4 && pal.wooded() ? Edge.PALISADE : Edge.FENCE;
+            yard.thick = 1;
+            yard.high = 3;
+            yard.until = a == null ? NEVER : 1;
+            gate(yard, kg, 3);
+            wards.add(yard);
+        } else a.from = 0;   // no room for a yard of its own: the ward stands from the beginning
+        towers.add(keep);
+        if (a != null) wards.add(a);
+        Ward last = a;
+        if (want >= 2 && widens) {   // a wider ward in place of the first
+            Ward b = grow(cx, cz, directions(flat, 120), free, target[2], ref, 3.4, 400, List.of());
+            if (b != null && b.area > 1100) {
+                prune(b, 9, -1);
+                int kb = gateSide(b);
+                if (widen(b, kb, 21)) {
+                    prune(b, 8, kb);
+                    b.no = 2;
+                    b.from = 2;
+                    a.until = 2;
+                    gate(b, kb, 2);
+                    if (gateFree(b)) { wards.add(b); last = b; } else { a.until = NEVER; widens = false; }
+                } else widens = false;
+            } else widens = false;
+        }
+        for (int st = widens ? 3 : 2; st <= want; st++) {
+            Ward b = before(last, st, target[st], flat);
+            if (b == null) { want = st - 1; break; }
+            wards.add(b);
+            last = b;
+        }
+        most = want;
+        for (Ward q : wards) {
+            if (q.edge != Edge.CURTAIN) continue;
+            if (q.gate.kind == 2) for (int e = -1; e <= 1; e += 2) {   // the towers beside the way
+                Tower t = new Tower();
+                Direction r = q.gate.out.getClockWise();
+                style(t, 90 + q.no);
+                if (t.form == Form.EIGHT) t.form = Form.ROUND;
+                t.r = 4;
+                t.gate = true;
+                t.ward = q;
+                t.from = q.from;
+                t.until = q.until;
+                t.x = q.gate.x + r.getStepX() * e * (q.gate.half + 5);
+                t.z = q.gate.z + r.getStepZ() * e * (q.gate.half + 5);
+                towers.add(t);
+            }
+            corners(q);
+            walks(q);
+            climbs(q);
+        }
+        great();
+        for (int st = 0; st <= most; st++) fill(st);
+        return true;
+    }
+
+    /** Which directions a ward's sides may have: all on uneven ground, a few of them where the ground does not say anything. */
+    private boolean[] directions(boolean flat, int salt) {
+        boolean[] r = new boolean[16];
+        int kind = pick(salt, 4);
+        for (int k = 0; k < 16; k++) r[k] = !flat || kind == 3 ? kind != 0 || (k & 1) == 0 : (k & 3) == 0;
+        if (flat && kind < 3) for (int i = 0; i < 2 + kind; i++) r[(1 + pick(salt + 1 + i, 15)) & 15] = true;
+        return r;
+    }
+
+    private double relief(int x, int z, int r) {
+        int lo = 999, hi = -999;
+        for (int a = 0; a < 16; a++) for (int q = r / 2; q <= r; q += r / 2) {
+            int y = ground(x + (int) Math.round(q * Math.cos(a * Math.PI / 8)), z + (int) Math.round(q * Math.sin(a * Math.PI / 8)));
+            lo = Math.min(lo, y);
+            hi = Math.max(hi, y);
+        }
+        return (hi - lo) / 2.0;
+    }
+
+    /** The axis side for the gate: towards the neck, where the ground outside goes on without a drop. */
+    private int gateSide(Ward q) {
+        int best = 0;
+        double most = -1e9;
+        for (int k = 0; k < 16; k += 4) {
+            Direction o = axis(k);
+            double r = 8;
+            if (q != null) { r = 0; for (Side e : q.sides) r = Math.max(r, N[k][0] * (e.x0 - q.ax) + N[k][1] * (e.z0 - q.az)); }
+            int x = (q == null ? cx : q.ax) + (int) (o.getStepX() * r), z = (q == null ? cz : q.az) + (int) (o.getStepZ() * r), y = ground(x, z);
+            double c = 2.2 * cos(angle(k), neck) + 0.3 * roll(20 + k);
+            for (int i = 3; i <= 12; i += 3) {
+                int px = x + o.getStepX() * i, pz = z + o.getStepZ() * i;
+                c -= has(px, pz) && !wet[pz * w + px] ? Math.max(0, Math.abs(ground(px, pz) - y) - 0.35 * i) * 0.12 : 0.6;
+            }
+            if (c > most) { most = c; best = k; }
+        }
+        return best;
+    }
+
+    private void gate(Ward q, int k, int kind) {
+        Side e = q.of(k);
+        Gate t = new Gate();
+        t.side = e;
+        t.out = axis(k);
+        t.kind = q.edge != Edge.CURTAIN ? 3 : kind;
+        t.half = t.kind == 3 ? 1 : 2;
+        t.from = q.from;
+        t.until = q.until;
+        double lo = Math.min(e.alongX() ? e.x0 : e.z0, e.alongX() ? e.x1 : e.z1), hi = Math.max(e.alongX() ? e.x0 : e.z0, e.alongX() ? e.x1 : e.z1), room = (hi - lo) / 2 - t.wide() - 2;
+        double mid = (lo + hi) / 2 + (room > 0 ? (roll(30 + q.no) - 0.5) * 2 * Math.min(room, 9) : 0);
+        int line = q.c[k];
+        t.x = e.alongX() ? (int) Math.round(mid) : q.ax + N[k][0] * line;
+        t.z = e.alongX() ? q.az + N[k][1] * line : (int) Math.round(mid);
+        int sum = 0, n = 0;
+        for (int a = -t.half; a <= t.half; a++) for (int o = -3; o <= 3; o++) {
+            Direction r = t.out.getClockWise();
+            sum += ground(t.x + r.getStepX() * a + t.out.getStepX() * o, t.z + r.getStepZ() * a + t.out.getStepZ() * o);
+            n++;
+        }
+        t.y = (int) Math.round(sum / (double) n);
+        q.gate = t;
+    }
+
+    /** Whether the first tower leaves the way through a later gate open. */
+    private boolean gateFree(Ward b) {
+        for (int o = -14; o < 4; o++) for (int a = -b.gate.wide() - 1; a <= b.gate.wide() + 1; a++) {
+            Direction r = b.gate.out.getClockWise();
+            if (keep.in(b.gate.x + r.getStepX() * a + b.gate.out.getStepX() * o, b.gate.z + r.getStepZ() * a + b.gate.out.getStepZ() * o)) return false;
+        }
+        for (int[] c : cells(keep, 1)) if (b.depth(c[0], c[1]) < 4) return false;
+        return true;
+    }
+
+    List<int[]> cells(Tower t, int more) {
+        List<int[]> l = new ArrayList<>();
+        for (int z = t.z - t.r - more; z <= t.z + t.r + more; z++) for (int x = t.x - t.r - more; x <= t.x + t.r + more; x++) if (t.in(x, z, t.r + more)) l.add(new int[]{x, z});
+        return l;
+    }
+
+    /** Finds the place of the first tower in its ward: on the wall towards the neck, or free on the highest ground. */
+    private boolean stand(Ward a) {
+        boolean wall = a.area < 900 || roll(8) < 0.6;
+        double best = -1e9;
+        int[] b = a.box();
+        for (int pass = 0; pass < 2 && best < -1e8; pass++) {
+            for (int z = b[1]; z <= b[3]; z++) for (int x = b[0]; x <= b[2]; x++) {
+                double p = a.depth(x, z);
+                if (p < keep.r - 3 || !wall && pass == 0 && p < keep.r + a.thick + 3 || a.side(x, z).length() < 2 * keep.r) continue;
+                int o = a.gate.o(x, z), q = Math.abs(a.gate.a(x, z));
+                if (q < keep.r + a.gate.wide() + 1 && o > -14 - keep.r) continue;
+                Side e = a.side(x, z);
+                double c = 0.55 * (ground(x, z) - a.ref) + (wall || pass == 1 ? -1.3 * Math.abs(p - keep.r + 2.5) : 0)
+                        + (s.place() == Place.HILLTOP || s.place() == Place.CRAG ? 0.6 : 2.6) * cos(Math.atan2(z - a.az, x - a.ax), neck) + (keep.form == Form.SQUARE && e.k % 4 != 0 && wall ? -3 : 0) + 0.8 * noise(x, z, 9);
+                if (relief(x, z, keep.r) > 4) c -= 3;
+                if (c > best) { best = c; keep.x = x; keep.z = z; }
+            }
+        }
+        keep.ward = a;
+        return best > -1e8;
+    }
+
+    private double noise(int x, int z, int n) { return (Kit.mix(Kit.mix(seed + n, x), z) >>> 11) * 0x1.0p-53; }
+
+    /** How far the first yard may reach in each direction: within the ward that comes after it. */
+    private static int[] limits(Ward a, Tower t) {
+        int[] m = new int[16];
+        for (int k = 0; k < 16; k++) {
+            m[k] = 400;
+            if (a == null) continue;
+            double hi = 0;
+            for (Side e : a.sides) hi = Math.max(hi, N[k][0] * (e.x0 - t.x) + N[k][1] * (e.z0 - t.z));
+            m[k] = Math.max((int) Math.round(4 * len(k)), (int) hi);
+        }
+        return m;
+    }
+
+    /** A ward before the gate of the last one. */
+    private Ward before(Ward last, int st, int target, boolean flat) {
+        Gate t = last.gate;
+        for (int far : new int[]{11, 9, 14}) {
+            int ax = t.x + t.out.getStepX() * far, az = t.z + t.out.getStepZ() * far;
+            if (!has(ax, az)) continue;
+            int[] lim = new int[16];
+            for (int k = 0; k < 16; k++) {
+                double b = N[k][0] * t.out.getStepX() + N[k][1] * t.out.getStepZ();
+                lim[k] = b < -0.3 ? (int) Math.round((far + 5 + (b > -1.5 && len(k) > 2 ? 2 : 0)) * len(k)) : 400;   // the back runs through the older ward
+            }
+            Ward q = grow(ax, az, directions(flat, 100 + 20 * st), lim, target, ground(ax, az), 3.8, 400 + 40 * st, wards.stream().filter(o -> o.lives(st)).toList());
+            if (q == null || q.area < target * 0.5) { why("area " + (q == null ? "none" : q.area + " of " + target)); continue; }
+            prune(q, 9, -1);
+            int kg = gateSide(q);
+            if (axis(kg) == t.out.getOpposite()) { why("gate looks back"); continue; }
+            if (!widen(q, kg, st == 3 || wealth > 0 ? 21 : 15)) { why("gate side short"); continue; }
+            prune(q, 8, kg);
+            q.no = st;
+            q.from = st;
+            q.high = st == 3 ? 8 : 9;
+            gate(q, kg, wealth > 0 && (st == 3 || roll(40 + st) < 0.6) ? 2 : 1);
+            // the gate looks out of all wards, and the older gate opens into this one
+            Direction r = q.gate.out.getClockWise();
+            boolean ok = q.depth(t.x + 5 * t.out.getStepX(), t.z + 5 * t.out.getStepZ()) > 3;
+            for (int a = -q.gate.wide(); a <= q.gate.wide() && ok; a += 2) for (int o = -9; o <= 9; o += 3)
+                if (!free(wards, q.gate.x + r.getStepX() * a + q.gate.out.getStepX() * o, q.gate.z + r.getStepZ() * a + q.gate.out.getStepZ() * o)) ok = false;
+            if (ok) return q;
+            why("gate not free " + q.area);
+        }
+        return null;
+    }
+
+    static final StringBuilder WHY = new StringBuilder();
+    private static void why(String s) { WHY.append(s).append("; "); }
+
+    // ================================================================================================= towers
+
+    /** Form and head by region. */
+    private void style(Tower t, int salt) {
+        double a = roll(salt), b = roll(salt + 1);
+        switch (pal.tradition()) {
+            case DESERT, SAVANNA -> { t.form = Form.SQUARE; t.taper = true; t.head = Head.OPEN; }
+            case HIGHLAND -> { t.form = Form.SQUARE; t.head = b < 0.6 ? Head.CROWN_ROOFED : Head.CROWN; }
+            case BOREAL, NORTH_COAST -> { t.form = a < 0.5 ? Form.ROUND : Form.SQUARE; t.head = b < 0.65 ? Head.ROOFED : Head.OPEN; }
+            case STEPPE -> { t.form = a < 0.5 ? Form.ROUND : Form.EIGHT; t.head = b < 0.5 ? Head.ROOFED : Head.OPEN; }
+            case TROPICS -> { t.form = a < 0.5 ? Form.SQUARE : Form.EIGHT; t.head = b < 0.8 ? Head.ROOFED : Head.OPEN; }
+            default -> { t.form = a < 0.4 ? Form.SQUARE : a < 0.8 ? Form.ROUND : Form.EIGHT; t.head = b < 0.35 ? Head.OPEN : b < 0.65 ? Head.CROWN : Head.ROOFED; }
+        }
+    }
+
+    /** Whether the ground falls away outside a point of the outline. */
+    private double drop(Ward q, double x, double z, double nx, double nz) {
+        int y = ground((int) Math.round(x), (int) Math.round(z)), lo = 0;
+        for (int i = 4; i <= 10; i += 3) lo = Math.max(lo, y - ground((int) Math.round(x + nx * i), (int) Math.round(z + nz * i)));
+        return lo;
+    }
+
+    /** Wall towers of a ward at corners and in long sides, the exposed ones first. */
+    private void corners(Ward q) {
+        record Spot(double x, double z, double nx, double nz, double worth, boolean corner) { }
+        List<Spot> l = new ArrayList<>();
+        int m = q.sides.size();
+        for (int i = 0; i < m; i++) {
+            Side a = q.sides.get(i), b = q.sides.get((i + 1) % m);
+            double nx = N[a.k][0] / len(a.k) + N[b.k][0] / len(b.k), nz = N[a.k][1] / len(a.k) + N[b.k][1] / len(b.k), h = Math.hypot(nx, nz);
+            int turn = (b.k - a.k) & 15;
+            l.add(new Spot(a.x1, a.z1, nx / h, nz / h, 0.55 * turn + 1.4 * cos(Math.atan2(nz, nx), neck) - 0.22 * drop(q, a.x1, a.z1, nx / h, nz / h), true));
+            for (int n = (int) (a.length() / 27), j = 1; j <= n; j++) {
+                double f = j / (n + 1.0), x = a.x0 + (a.x1 - a.x0) * f, z = a.z0 + (a.z1 - a.z0) * f, ox = N[a.k][0] / len(a.k), oz = N[a.k][1] / len(a.k);
+                l.add(new Spot(x, z, ox, oz, 0.8 + 1.4 * cos(Math.atan2(oz, ox), neck) - 0.22 * drop(q, x, z, ox, oz), false));
+            }
+        }
+        l.sort((a, b) -> Double.compare(b.worth, a.worth));
+        int most = q.no == 1 ? 4 : q.no == 2 ? 6 : 7, have = 0;
+        Tower like = new Tower();
+        style(like, 50 + 10 * q.no);
+        for (Spot p : l) {
+            if (have == most || p.worth < -0.6 && have > 1) break;
+            Tower t = new Tower();
+            t.form = like.form;
+            t.head = roll(60 + 10 * q.no + have) < 0.75 ? like.head : like.head == Head.ROOFED ? Head.OPEN : Head.ROOFED;
+            t.taper = like.taper;
+            if (pal.tradition() == Tradition.HIGHLAND && t.head == Head.OPEN) t.head = Head.CROWN;
+            t.r = wealth == 0 || q.no == 1 ? 4 : 5;
+            double in = t.r - (t.form == Form.ROUND ? 3 : 2.4);
+            t.x = (int) Math.round(p.x - p.nx * in);
+            t.z = (int) Math.round(p.z - p.nz * in);
+            t.ward = q;
+            t.from = q.no == 1 ? 2 : q.from;   // the first ward gets its towers later
+            t.until = q.until;
+            if (t.from >= t.until || t.from > this.most) continue;
+            boolean ok = true;
+            for (Tower o : towers) if (o.from < t.until && t.from < o.until && Math.hypot(o.x - t.x, o.z - t.z) < o.r + t.r + (o.great ? 3 : 7)) ok = false;
+            for (Ward o : wards) {
+                if (o.until <= t.from) continue;
+                Gate a = o.gate;
+                if (Math.abs(a.a(t.x, t.z)) < a.wide() + t.r + 2 && a.o(t.x, t.z) > -9 - t.r && a.o(t.x, t.z) < 14 + t.r) ok = false;
+                if (o != q && o.no < q.no && o.edge == Edge.CURTAIN && o.lives(q.from) && o.depth(t.x, t.z) > -t.r - 1) ok = false;   // swallowed by the older ward
+            }
+            for (int[] c : cells(t, 0)) if (!has(c[0], c[1]) || wet[c[1] * w + c[0]] || ground(c[0], c[1]) < q.ref - 14) ok = false;
+            if (!ok) continue;
+            towers.add(t);
+            have++;
+        }
+    }
+
+    // ================================================================================================= wall walks
+
+    /** A level for every station of the wall: high enough over the ground on both sides, level in runs, no step within a tower or gate. */
+    private void walks(Ward q) {
+        int n = q.stations;
+        double[] want = new double[n];
+        int[] many = new int[n];
+        boolean[] tied = new boolean[n];
+        int[] b = q.box();
+        for (int z = b[1] - 2; z <= b[3] + 2; z++) for (int x = b[0] - 2; x <= b[2] + 2; x++) {
+            double p = q.depth(x, z);
+            if (p < -2.5 || p > q.thick + 2) continue;
+            int st = q.station(x, z);
+            double t = p < 0 ? ground(x, z) + q.high : p > q.thick ? ground(x, z) + q.high - 3 : 0;
+            if (t == 0) continue;
+            want[st] += t;
+            many[st]++;
+            for (Tower o : towers) if (o.ward == q && o.in(x, z, o.r + 2)) tied[st] = true;
+            if (Math.abs(q.gate.a(x, z)) <= q.gate.wide() + 1 && Math.abs(q.gate.o(x, z)) < 5) { tied[st] = true; want[st] += 3; }
+        }
+        double last = q.ref + q.high;
+        for (int r = 0; r < 2; r++) for (int i = 0; i < n; i++) if (many[i] > 0) { want[i] /= many[i]; many[i] = -1; last = want[i]; } else if (many[i] == 0) want[i] = last;
+        for (Side e : q.sides) for (int i : new int[]{e.first, e.first + 1, e.first + e.n - 1}) tied[Math.floorMod(i, n)] = true;
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (double v : want) { lo = Math.min(lo, (int) Math.floor(v)); hi = Math.max(hi, (int) Math.ceil(v)); }
+        int m = hi - lo + 1;
+        // least cost round the ring: from every level of the first station and back to it
+        double all = 1e18;
+        int[] best = null;
+        for (int a = 0; a < m; a++) {
+            double[] c = new double[m];
+            Arrays.fill(c, 1e15);
+            c[a] = 0;
+            byte[][] from = new byte[n][m];
+            for (int i = 0; i < n; i++) {
+                double[] e = new double[m];
+                boolean step = i > 0 && !tied[i] && !tied[i - 1];
+                for (int v = 0; v < m; v++) {
+                    double u = c[v];
+                    byte f = 0;
+                    if (step) {
+                        if (v > 0 && c[v - 1] + 5 < u) { u = c[v - 1] + 5; f = -1; }
+                        if (v < m - 1 && c[v + 1] + 5 < u) { u = c[v + 1] + 5; f = 1; }
+                    }
+                    double off = lo + v - want[i];
+                    e[v] = u + off * off * (off < 0 ? 0.5 : 0.25);
+                    from[i][v] = f;
+                }
+                c = e;
+            }
+            if (c[a] >= all) continue;
+            all = c[a];
+            best = new int[n];
+            for (int i = n - 1, v = a; i >= 0; i--) { best[i] = lo + v; v += from[i][v]; }
+        }
+        q.walk = best;
+        q.gate.y = Math.min(q.gate.y, best[q.station(q.gate.side, q.gate.x, q.gate.z)] - 7);
+        for (Tower t : towers) if (t.ward == q && !t.great) t.walk = best[q.station(t.x, t.z)];
+        if (keep.ward == q) for (int[] c : cells(keep, 0)) { double p = q.depth(c[0], c[1]); if (p >= 1 && p < q.thick) keep.walk = best[q.station(c[0], c[1])]; }
+    }
+
+    /** Whether a column belongs to a gate's own building. */
+    static boolean gated(Gate t, int x, int z, int more) { return t.kind != 3 && Math.abs(t.a(x, z)) <= t.wide() + more && t.o(x, z) <= 3 + more && t.o(x, z) >= -5 - more; }
+
+    /** Stairs from the yard to the wall walk: one near the gate, in a large ward another far from it. */
+    private void climbs(Ward q) {
+        record Spot(Flight f, double x, double z, double worth) { }
+        List<Spot> l = new ArrayList<>();
+        for (Side e : q.sides) for (int dir = -1; dir <= 1; dir += 2) for (int st = e.first + 2; st < e.first + e.n - 2; st++) {
+            int px = e.alongX() ? (int) Math.round(e.x0) + (st - e.first) * e.sign() : 0, pz = e.alongX() ? 0 : (int) Math.round(e.z0) + (st - e.first) * e.sign();
+            int[] c = at(q, e, st, q.thick + 0.3);
+            if (c == null) continue;
+            int y = ground(c[0], c[1]), n = q.walk[st] - y;
+            if (n < 4 || n > 13) continue;
+            int end = st + dir * (n + 1);
+            if (end < e.first + 1 || end > e.first + e.n - 2) continue;
+            boolean ok = true;
+            double low = 0;
+            for (int i = 0; i <= n + 1 && ok; i++) {
+                int at = st + dir * i;
+                if (q.walk[at] != q.walk[st]) ok = false;
+                for (double p = q.thick + 0.3; p < q.thick + 3 && ok; p++) {
+                    int[] f = at(q, e, at, p);
+                    if (f == null || q.side(f[0], f[1]) != e || gated(q.gate, f[0], f[1], 2) || Math.abs(ground(f[0], f[1]) - y) > 4) { ok = false; break; }
+                    for (Tower t : towers) if (t.until > q.from && t.from < q.until && t.in(f[0], f[1], t.r + 2)) ok = false;
+                    for (Ward o : wards) if (o != q && o.no < q.no && o.until > q.from && o.edge == Edge.CURTAIN && o.depth(f[0], f[1]) > -3) ok = false;
+                }
+            }
+            if (!ok) continue;
+            int[] mid = at(q, e, st + dir * n / 2, q.thick);
+            if (mid == null) continue;
+            double far = Math.hypot(mid[0] - q.gate.x, mid[1] - q.gate.z);
+            l.add(new Spot(new Flight(e, st, dir, n, y), mid[0], mid[1], -far * 0.15 - 0.4 * n + 2 * noise(px + 7, pz + st, 31)));
+        }
+        l.sort((a, b) -> Double.compare(b.worth, a.worth));
+        for (Spot p : l) {
+            boolean ok = q.flights.size() < (q.area > 1300 ? 2 : 1);
+            for (Flight f : q.flights) { int[] o = at(q, f.side, f.s0, q.thick); if (o != null && Math.hypot(o[0] - p.x, o[1] - p.z) < 30) ok = false; }
+            if (ok) q.flights.add(p.f);
+        }
+    }
+
+    /** The column of a side at a station, {@code in} blocks behind its line; null when it belongs to another side. */
+    static int[] at(Ward q, Side e, int st, double in) {
+        int i = (st - e.first) * e.sign(), a = N[e.k][0], b = N[e.k][1];
+        double v = q.c[e.k] - in * len(e.k);
+        int x, z;
+        if (e.alongX()) { x = (int) Math.round(e.x0) + i; z = q.az + (int) Math.round((v - a * (x - q.ax)) / b); }
+        else { z = (int) Math.round(e.z0) + i; x = q.ax + (int) Math.round((v - b * (z - q.az)) / a); }
+        return new int[]{x, z};
+    }
+
+    /** Levels and height of the first tower. */
+    private void great() {
+        for (Tower t : towers) {
+            int sum = 0, n = 0;
+            for (int[] c : cells(t, 2)) if (!t.in(c[0], c[1]) && (t.ward == null || t.ward.depth(c[0], c[1]) > t.ward.thick)) { sum += ground(c[0], c[1]); n++; }
+            t.floor = t.gate ? t.ward.gate.y : n == 0 ? ground(t.x, t.z) : (int) Math.round(sum / (double) n);
+            int storeys = t.great ? 3 + (wealth > 0 ? 1 : 0) + (pal.tradition() == Tradition.HIGHLAND ? 1 : 0) + (t.r > 5 ? 0 : pick(12, 2)) : 0;
+            t.top = t.great ? t.floor + 5 * storeys : t.walk + 5;
+            if (t.great && t.walk > Integer.MIN_VALUE) t.top = Math.max(t.top, t.walk + 10);
+        }
+    }
+
+    // ================================================================================================= buildings
+
+    /** Puts the buildings of a stage where there is room, the most needed first. */
+    private void fill(int st) {
+        List<Ward> alive = new ArrayList<>();
+        for (Ward q : wards) if (q.lives(st)) alive.add(q);
+        if (alive.isEmpty()) return;
+        for (House h : houses) if (h.until > st && h.ward.until <= st) h.until = st;   // what stood in a ward that goes is built anew
+        Ward in = alive.get(0), out = alive.get(alive.size() - 1);
+        List<Use> have = new ArrayList<>();
+        for (House h : houses) if (h.lives(st)) have.add(h.use);
+        List<Object[]> want = new ArrayList<>();   // use, ward
+        if (st >= 0 && !have.contains(Use.WELL)) want.add(new Object[]{Use.WELL, in});
+        if (st == 0) want.add(new Object[]{Use.SHED, in});
+        if (st >= 1) {
+            if (!have.contains(Use.HALL)) want.add(new Object[]{Use.HALL, in});
+            if (!have.contains(Use.STORE)) want.add(new Object[]{Use.STORE, in});
+            if (!have.contains(Use.STABLE)) want.add(new Object[]{Use.STABLE, out});
+        }
+        if (st >= 2) {
+            for (Use u : new Use[]{Use.CHAPEL, Use.QUARTERS, Use.KITCHEN, Use.SMITHY}) if (!have.contains(u)) want.add(new Object[]{u, u == Use.SMITHY || u == Use.QUARTERS ? out : in});
+        }
+        if (st >= 3) for (Use u : new Use[]{Use.QUARTERS, Use.LODGING, Use.STORE, Use.STABLE, Use.LODGING, Use.SHED}) want.add(new Object[]{u, out});
+        for (Object[] o : want) {
+            House h = null;
+            for (int shrink = 0; shrink < 3 && h == null; shrink++) {
+                h = place((Use) o[0], (Ward) o[1], st, shrink);
+                for (Ward q : alive) if (h == null && q != o[1]) h = place((Use) o[0], q, st, shrink);
+            }
+            if (h != null) { h.no = houses.size(); houses.add(h); }
+        }
+    }
+
+    private House place(Use u, Ward q, int st, int shrink) {
+        House t = new House();
+        t.use = u;
+        t.ward = q;
+        t.from = st;
+        t.until = q.until;
+        int salt = 700 + 31 * st + u.ordinal() * 7;
+        double a = roll(salt);
+        boolean big = st >= 2;
+        switch (u) {
+            case WELL -> { t.type = BuildingType.WELL; t.variant = shrink > 0 || !big ? 0 : 1; }
+            case CHAPEL -> { t.type = BuildingType.CHAPEL; t.variant = shrink > 0 ? 1 : a < 0.4 ? 2 : 1; }
+            case STABLE -> { t.type = BuildingType.STABLE; t.variant = shrink == 0 ? 0 : 1; }
+            case SMITHY -> { t.type = BuildingType.SMITHY; t.variant = 1; }
+            case SHED -> { t.type = BuildingType.SHED; t.variant = shrink == 0 ? 1 : 0; }
+            case HALL -> { t.w = (big ? 17 : 13) - 2 * shrink; t.d = big && shrink == 0 ? 9 : 8; }
+            case QUARTERS -> { t.w = 13 - 2 * shrink; t.d = 7; }
+            case KITCHEN -> { t.w = 9 - shrink; t.d = 7; }
+            case LODGING -> { t.w = 11 - 2 * shrink; t.d = 7; }
+            default -> { t.w = 9 - 2 * Math.min(1, shrink); t.d = 7 - (shrink > 1 ? 1 : 0); }
+        }
+        if (t.type != null) {
+            t.variant = Math.min(t.variant, t.type.variants() - 1);
+            t.w = t.type.width(t.variant);
+            t.d = t.type.depth(t.variant);
+        }
+        int[] b = q.box();
+        double best = 1e9;
+        House r = null;
+        double mx = 0, mz = 0;
+        for (Side e : q.sides) { mx += (e.x0 + e.x1) / 2 / q.sides.size(); mz += (e.z0 + e.z1) / 2 / q.sides.size(); }
+        for (Direction f : Frame.SIDES) {
+            t.front = f;
+            int sx = t.sx(), sz = t.sz();
+            for (int z = b[1] + 2; z + sz <= b[3]; z++) for (int x = b[0] + 2; x + sx <= b[2]; x++) {
+                t.x = x;
+                t.z = z;
+                double c = cost(t, q, st, mx, mz, salt);
+                if (c >= best) continue;
+                best = c;
+                r = new House();
+                r.x = x;
+                r.z = z;
+                r.front = f;
+            }
+        }
+        if (r == null) return null;
+        t.x = r.x;
+        t.z = r.z;
+        t.front = r.front;
+        int[] ys = new int[t.sx() * t.sz()];
+        for (int j = 0, z = t.z; z < t.z + t.sz(); z++) for (int x = t.x; x < t.x + t.sx(); x++) ys[j++] = ground(x, z);
+        Arrays.sort(ys);
+        t.y = ys[ys.length / 2];
+        return t;
+    }
+
+    private double cost(House t, Ward q, int st, double mx, double mz, int salt) {
+        int sx = t.sx(), sz = t.sz(), x1 = t.x + sx - 1, z1 = t.z + sz - 1;
+        boolean free = t.use == Use.WELL;
+        double least = q.edge == Edge.CURTAIN ? q.thick + 0.9 : 2;
+        double[] p = {q.depth(t.x, t.z), q.depth(x1, t.z), q.depth(x1, z1), q.depth(t.x, z1)};   // corners clockwise from north-west
+        for (double v : p) if (v < least + (free ? 2 : 0)) return 1e9;
+        int k = switch (t.front) { case NORTH -> 2; case EAST -> 3; case SOUTH -> 0; default -> 1; };   // the back runs from corner k to k + 1
+        double back = (p[k] + p[(k + 1) & 3]) / 2 - least, hx = t.x + (sx - 1) / 2.0, hz = t.z + (sz - 1) / 2.0, far = Math.hypot(mx - hx, mz - hz);
+        double look = ((mx - hx) * t.front.getStepX() + (mz - hz) * t.front.getStepZ()) / Math.max(4, far);
+        double c = free ? 0.5 * far : 1.5 * back + 0.25 * Math.abs(p[k] - p[(k + 1) & 3]) - 3 * look;
+        c += 3 * noise(t.x >> 2, t.z >> 2, salt);
+        double gate = Math.hypot(hx - q.gate.x, hz - q.gate.z);
+        if (t.use == Use.STABLE || t.use == Use.SMITHY || t.use == Use.QUARTERS) c += 0.12 * gate;
+        if (t.use == Use.HALL || t.use == Use.CHAPEL || t.use == Use.LODGING) c -= 0.12 * gate;
+        if (t.use == Use.KITCHEN) for (House h : houses) if (h.use == Use.HALL && h.lives(st)) c += 0.25 * Math.hypot(h.x + h.sx() / 2.0 - hx, h.z + h.sz() / 2.0 - hz);
+        if (c > 40) return 1e9;
+        int lo = 999, hi = -999;
+        for (int z = t.z - 1; z <= z1 + 1; z++) for (int x = t.x - 1; x <= x1 + 1; x++) {
+            int o = (x - (int) hx) * t.front.getStepX() + (z - (int) hz) * t.front.getStepZ();
+            boolean own = x >= t.x && z >= t.z && x <= x1 && z <= z1;
+            if (taken(x, z, q, st, own ? 1 : 0)) return 1e9;
+            if (own) { lo = Math.min(lo, ground(x, z)); hi = Math.max(hi, ground(x, z)); }
+        }
+        // three free cells before the front
+        Direction f = t.front;
+        for (int i = 1; i <= 3; i++) for (int a = 0; a < (f.getAxis() == Direction.Axis.Z ? sx : sz); a++) {
+            int x = f == Direction.EAST ? x1 + i : f == Direction.WEST ? t.x - i : t.x + a, z = f == Direction.SOUTH ? z1 + i : f == Direction.NORTH ? t.z - i : t.z + a;
+            if (q.depth(x, z) < least || taken(x, z, q, st, 0)) return 1e9;
+        }
+        if (hi - lo > 6) return 1e9;
+        return c + 0.35 * (hi - lo) * (hi - lo);
+    }
+
+    /** Whether something stands or has to stay free there at a stage or any later one. */
+    private boolean taken(int x, int z, Ward q, int st, int more) {
+        for (House h : houses) if (h.lives(st) && (h.in(x, z, more) || h.in(x - h.front.getStepX(), z - h.front.getStepZ(), 0) || h.in(x - 2 * h.front.getStepX(), z - 2 * h.front.getStepZ(), 0))) return true;
+        for (Tower t : towers) if (t.until > st && t.from < q.until && t.in(x, z, t.r + 1 + more)) return true;
+        for (Ward o : wards) {
+            if (o.until <= st || o.from >= q.until) continue;
+            if (o != q && o.edge == Edge.CURTAIN) { double p = o.depth(x, z); if (p > -1.5 - more && (p < o.thick + 1 || o.no < q.no)) return true; }
+            Gate t = o.gate;
+            if (Math.abs(t.a(x, z)) <= t.half + 1 && t.o(x, z) >= -10 && t.o(x, z) <= 12) return true;
+            if (gated(t, x, z, 1 + more)) return true;
+            for (Flight f : o.flights) {
+                double p = o.depth(x, z);
+                if (p < o.thick + 3.2 && p > 0 && o.side(x, z) == f.side) { int i = (o.station(x, z) - f.s0) * f.dir; if (i >= -3 && i <= f.n + 2) return true; }
+            }
+        }
+        return false;
+    }
+}

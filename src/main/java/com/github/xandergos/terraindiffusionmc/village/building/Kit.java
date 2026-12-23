@@ -59,14 +59,21 @@ final class Kit {
     final List<int[]> stacks = new ArrayList<>();
     int fallen = Integer.MAX_VALUE;
 
-    Kit(BuildingSite s, BuildingCanvas c) {
+    Kit(BuildingSite s, BuildingCanvas c) { this(s, c, s.width(), s.depth(), null); }
+
+    /** Walking levels of the ground in the world, row by row, where the drawing is larger than the site's type (a castle); else null. */
+    private final short[] land;
+
+    /** A drawing of any size; the site gives its corner, floor and materials. */
+    Kit(BuildingSite s, BuildingCanvas c, int w, int d, short[] land) {
         this.s = s;
+        this.land = land;
         this.c = c;
         if (c.traced) { c.kit = this; loose = new java.util.BitSet(); }
         this.p = s.palette();
         stage(0);
-        this.w = s.width();
-        this.d = s.depth();
+        this.w = w;
+        this.d = d;
         this.garden = s.garden();
         this.bw = w;
         this.bd = d + garden;
@@ -179,7 +186,10 @@ final class Kit {
     Direction world(Direction d) { return d == null ? null : c.turn(vr.rotate(d)); }
 
     /** Natural ground (walking level) under a cell of the current view, relative to the floor. */
-    int ground(int x, int z) { return s.terrain(plotX(x, z), plotZ(x, z)) - vy; }
+    int ground(int x, int z) {
+        int px = plotX(x, z), pz = plotZ(x, z);
+        return (land == null ? s.terrain(px, pz) : land[Math.max(0, Math.min(bd - 1, pz)) * bw + Math.max(0, Math.min(bw - 1, px))] - s.groundY()) - vy;
+    }
 
     /** A door's or gate's outer walking cell (see {@link BuildingCatalogue#doors}); not from inside a view. */
     void doorAt(int x, int z, int kind) {
