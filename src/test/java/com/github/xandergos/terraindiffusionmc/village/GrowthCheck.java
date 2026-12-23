@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogu
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -781,8 +782,21 @@ public final class GrowthCheck {
         if (!net.minecraft.world.level.block.Blocks.OAK_DOOR.defaultBlockState().is(net.minecraft.tags.BlockTags.DOORS)) throw new IllegalStateException("the block tags are not bound: an oak door is no door");
     }
 
+    /** A game folder with empty files in place of the terrain models, which are never asked here: else the game would fetch them, two gigabytes. */
+    private static void standIns(Path game) throws java.io.IOException {
+        Path models = Files.createDirectories(game.resolve("terrain-diffusion-models")), config = Files.createDirectories(game.resolve("config")).resolve("terrain-diffusion-mc.properties");
+        if (!Files.exists(config)) Files.writeString(config, "validate_model=false\n");
+        for (String n : new String[]{"base_model.onnx", "coarse_model.onnx", "decoder_model.onnx", "pipeline_data.json"}) if (!Files.exists(models.resolve(n))) Files.createFile(models.resolve(n));
+        Path numbers = models.resolve("world_pipeline_config.json");
+        if (!Files.exists(numbers)) Files.writeString(numbers, """
+                {"coarse_means": [0, 0, 0, 0, 0, 0], "coarse_stds": [1, 1, 1, 1, 1, 1], "coarse_pooling": 1, "cond_snr": [0.5, 0.5, 0.5, 0.5, 0.5],
+                 "frequency_mult": [1, 1, 1, 1, 1], "latent_compression": 8, "native_resolution": 30, "residual_mean": 0, "residual_std": 1}
+                """);
+    }
+
     /** The game's lists, and a world whose list of places does not need the terrain models. */
     static void prepare(String game) throws Exception {
+        standIns(Path.of(game));
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         tags();

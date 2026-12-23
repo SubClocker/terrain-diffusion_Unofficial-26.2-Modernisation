@@ -790,7 +790,7 @@ final class Fields {
         // on a slope the beasts look over it from the higher side: there it is as much higher
         int over = 0;
         if (tight) for (int k = 0; k < 9; k++) over = Math.max(over, Math.min(2, ground(x + k % 3 - 1, z + k / 3 - 1) - ground(x, z)));
-        if (tight && slope(x, z) > 0.15 && !(p.inGrid(x - 1, z - 1) && p.inGrid(x + 1, z + 1)) && rim(x, z)) over = Math.max(over, 1);   // the ground beyond this tile is not known
+        if (tight && !(p.inGrid(x - 1, z - 1) && p.inGrid(x + 1, z + 1)) && rim(x, z)) over = Math.max(over, 1);   // the ground beyond this tile is not known
         switch (style) {
             case 0 -> {
                 // near the houses it is clipped, further out it goes its own way: one to three high, of what seeded itself in
