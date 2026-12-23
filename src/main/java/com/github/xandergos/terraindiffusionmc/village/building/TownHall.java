@@ -545,7 +545,7 @@ final class TownHall {
         if (l.flat) {
             sh.flat(b, List.of(), plate, false);
             for (int i = m - 3; i <= m + 3; i++) { a.paint(i, plate + 2, l.infill); a.set(i, plate + 3, 0, Math.abs(i - m) == 3 || Math.abs(i - m) == 1 ? l.infill.at(a.px(i, 0), 9, 2) : bottom(l.infillSlab)); }
-            belfry(x(half - 1), b.z1() - 2, big ? 5 : 3, false, 0);
+            belfry(x(half - 1), b.z1() - 2, big ? 5 : 3, false, big ? 20 : 0);   // over all roofs of the town
         } else {
             sh.cover(plate + 1, true, new Shell.Part(b, true, Shell.HIP, 1, 1));
             sh.ceiling(b, plate);
