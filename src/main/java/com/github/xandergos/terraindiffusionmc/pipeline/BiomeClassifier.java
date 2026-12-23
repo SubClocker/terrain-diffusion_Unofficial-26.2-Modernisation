@@ -44,6 +44,8 @@ public final class BiomeClassifier {
     static final float STEPPE_RATIO = 1.0f;
     static final float SEMIHUMID_RATIO = 1.6f;
     static final float ALPINE_ELEV = 1400f;
+    /** Share of the rain that a planet's Mediterranean climate has in its five winter months (evenly spread: 0.41). */
+    static final float WINTER_RAIN = 0.45f;
 
     private static final FastNoiseLite TEMP_NOISE = fbm(12345, 3);
     private static final FastNoiseLite MOIST_NOISE = fbm(23456, 3);
@@ -664,15 +666,16 @@ public final class BiomeClassifier {
 
         /**
          * Mediterranean climate signature: mild, frost-free winters, moderate seasonality and
-         * strongly seasonal rain of moderate total. (The model gives no rain timing, so
-         * monsoon climates are kept out by the frost-free/moderate-total limits only.)
+         * strongly seasonal rain of moderate total. Endless worlds do not know when the rain falls, so there monsoon
+         * climates are kept out by the frost-free/moderate-total limits only.
          */
         boolean mediterranean() {
             if (t < 11f || t > 21f || tMin <= 1f || tStd < 2f || tStd > 7.5f || p <= 250f || p >= 1100f) return false;
             if (Double.isNaN(latitude)) return pCv >= 55f;
-            // a planet has latitudes: winter rain falls between the subtropical highs and the westerlies; towards the
-            // equator the same seasonality is the summer rain of the monsoon
-            return pCv >= 45f && Math.abs(latitude) > 28.0 && Math.abs(latitude) < 47.0;
+            // a planet has latitudes: winter rain falls between the subtropical highs and the westerlies, on the west side
+            // of the land; the same seasonality on the east side and towards the equator is the summer rain of the monsoon
+            return pCv >= 45f && Math.abs(latitude) > 28.0 && Math.abs(latitude) < 47.0
+                    && Seasons.winterRainShare(mx, mz, t, tStd, p, pCv, elev) > WINTER_RAIN;
         }
 
         boolean tropical() {

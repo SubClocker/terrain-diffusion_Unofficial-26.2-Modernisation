@@ -322,6 +322,21 @@ public final class Seasons {
     }
 
     /**
+     * Share of the year's rain that falls in the cold half of a planet's year, November to March (May to September in the
+     * south), from the same regime as the weather's: above 0.41 it rains more in winter than on the average day.
+     *
+     * @param xM, zM world metres
+     * @param sd     SD of the monthly temperatures over the year (K)
+     */
+    public static float winterRainShare(double xM, double zM, float t, float sd, float p, float cvPct, float elev) {
+        float[] land = LandWind.at(xM, zM);
+        float regime = regime(t0(t, elev), Math.min(30f, DAYS_PER_SD * sd), p, t, cvPct, land[0], land[1]);
+        float sum = 0f;
+        for (int month = 0; month < 5; month++) sum += precipFactor(319 + 30.2 * month, regime);
+        return sum / 5f * 151f / 365f;
+    }
+
+    /**
      * The share of the time it rains on day doy, from the share without seasons (frac, clamped to the floor and
      * {@link #FRAC_CAP} as without seasons), the seasonal factor sP ({@link #precipFactor}) and the regime: the factor
      * moves the rain within the year, a monsoon's wet season may rain up to 85% of the time, a dry season down to
