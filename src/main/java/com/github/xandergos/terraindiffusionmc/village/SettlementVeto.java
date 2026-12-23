@@ -1,17 +1,19 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
+
 import java.util.List;
 
 /**
  * Keeps the biomes' trees and plants out of settlements, decided where a feature is placed (so it does not depend
- * on the order chunks are decorated in): no trees on or within 3 blocks of anything built (streets, plots, yards,
- * gardens, quays) nor in the farmland ring's fields; no other plants on built cells. Only settlements already planned
+ * on the order chunks are decorated in): no wild trees between the houses, within a dozen blocks of a house or garden, close
+ * beside a street ({@link SettlementPlan#cleared}), in the fields or close to their edges and lanes; no other plants on built cells. Only settlements already planned
  * are consulted (a chunk's own settlement drawing, which runs earlier in the same chunk, plans them), so this never
  * starts planning or terrain generation.
  */
 public final class SettlementVeto {
     /** 32-block cells with no settlement footprint near them (the index is fixed per world, so this is too). */
-    private static final java.util.concurrent.ConcurrentHashMap<Long, Boolean> EMPTY = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Boolean> EMPTY = WorldCaches.kept(new java.util.concurrent.ConcurrentHashMap<>());
 
     private SettlementVeto() {
     }
@@ -21,29 +23,120 @@ public final class SettlementVeto {
     }
 
     /**
+     * Makes the plans and roads that reach into a box round a chunk (some 20 blocks beyond it), so that the questions below
+     * have one answer whichever chunk was made first; false where people have nothing there. For the decoration of a chunk,
+     * which knows the ground of the chunks round it already.
+     */
+    public static boolean ready(int x0, int z0) {
+        return ready(x0 - 20, z0 - 20, x0 + 35, z0 + 35);
+    }
+
+    /**
+     * Whether people laid the block at (x, y, z), so that no wild plant, litter or pebble lies on it: paving, walls, lanes, stacks.
+     * Only for the chunk that is being decorated on this thread; false for all others.
+     */
+    public static boolean laid(int x, int y, int z) {
+        return Laid.at(x, y, z);
+    }
+
+    private static boolean ready(int minX, int minZ, int maxX, int maxZ) {
+        if (!SettlementIndex.enabled()) return false;
+        boolean any = false;
+        if (RoadNetwork.enabled()) for (int c = 0; c < 4; c++) any |= RoadTile.of(((c & 1) == 0 ? minX : maxX) >> 4, ((c & 2) == 0 ? minZ : maxZ) >> 4).kind != null;
+        int x = minX + maxX >> 1, z = minZ + maxZ >> 1, pad = Math.max(maxX - minX, maxZ - minZ) * 3 / 4 + 1;
+        any |= !LightStand.near(x >> 4, z >> 4).isEmpty();
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, pad)) {
+            SettlementPlan p = SettlementPlanner.plan(pl.s());
+            if (p.rejected) continue;
+            any = true;
+            p.land.steads(p, x - 8, z - 8, pl.shiftX());
+        }
+        return any;
+    }
+
+    /**
+     * Whether a street of a settlement or a country road runs through a box (at most a chunk or two wide): the quick
+     * question before {@link #crownFloor}. Like that one it looks only at plans and roads that are there already, makes
+     * nothing and may be asked by any thread.
+     */
+    public static boolean ways(int minX, int minZ, int maxX, int maxZ) {
+        if (!SettlementIndex.enabled()) return false;
+        for (int c = 0; c < 4; c++) {
+            RoadTile r = RoadTile.peek((c & 1) == 0 ? minX : maxX, (c & 2) == 0 ? minZ : maxZ);
+            if (r != null && r.work.ways(minX, minZ, maxX, maxZ)) return true;
+        }
+        int x = minX + maxX >> 1, z = minZ + maxZ >> 1, pad = Math.max(maxX - minX, maxZ - minZ) * 3 / 4 + 1;
+        if (nothing(x, z, pad)) return false;
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, pad)) {
+            SettlementPlan p = SettlementPlanner.peek(pl.s().id());
+            if (p != null && !p.rejected && p.work.ways(minX - pl.shiftX(), minZ, maxX - pl.shiftX(), maxZ)) return true;
+        }
+        return false;
+    }
+
+    /** The lowest block a bough of a tree may fill over column (x, z), so that people and wagons pass; {@link Integer#MIN_VALUE} where no way runs. */
+    public static int crownFloor(int x, int z) {
+        if (!SettlementIndex.enabled()) return Integer.MIN_VALUE;
+        RoadTile r = RoadTile.peek(x, z);
+        int y = r == null ? Integer.MIN_VALUE : r.work.crownFloor(x, z);
+        if (nothing(x, z, 0)) return y;
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, 0)) {
+            SettlementPlan p = SettlementPlanner.peek(pl.s().id());
+            if (p != null && !p.rejected) y = Math.max(y, p.work.crownFloor(x - pl.shiftX(), z));
+        }
+        return y;
+    }
+
+    /**
+     * Whether a wild tree at (x, z) whose crown reaches {@code r} blocks would grow into a tree that people keep: in streets, yards,
+     * fields and along roads. They keep the air round theirs free, so the wild one is not there.
+     */
+    public static boolean meets(int x, int z, float r) {
+        if (!SettlementIndex.enabled() || !KeptTree.living()) return false;
+        RoadTile road = RoadTile.peek(x, z);
+        if (road != null && road.work.meets(x, z, r)) return true;
+        // the last hedge stands well inside of what bounds a settlement, and plans further off need not be made yet
+        if (nothing(x, z, 8)) return false;
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, 8)) {
+            SettlementPlan p = SettlementPlanner.peek(pl.s().id());
+            if (p != null && !p.rejected && (p.work.meets(x - pl.shiftX(), z, r) || p.land.meets(p, x, z, pl.shiftX(), r))) return true;
+        }
+        return false;
+    }
+
+    /** Whether no settlement reaches within {@code pad} (at most 30) blocks of (x, z): kept by cells of 32 blocks. */
+    private static boolean nothing(int x, int z, int pad) {
+        if (pad > 30) return false;
+        long cell = ((long) (x >> 5) << 32) ^ ((z >> 5) & 0xffffffffL);
+        Boolean empty = EMPTY.get(cell);
+        if (empty == null) {
+            Home h = Home.now();
+            SettlementIndex.missed();
+            empty = SettlementPlacer.near((x & ~31) + 16, (z & ~31) + 16, 30).isEmpty();
+            if (EMPTY.size() > 65536) EMPTY.clear();
+            if (!SettlementIndex.missed()) h.put(EMPTY, cell, empty);
+        }
+        return empty;
+    }
+
+    /**
      * Whether a feature at block (x, z) must not be placed.
      *
      * @param tree whether the feature is (or may place) a tree; otherwise a plant or ground decoration
      */
     public static boolean vetoed(int x, int z, boolean tree) {
         if (!SettlementIndex.enabled()) return false;
-        if (RoadRouter.nearRoad(x, z, tree)) return true;
-        long cell = ((long) (x >> 5) << 32) ^ ((z >> 5) & 0xffffffffL);
-        Boolean empty = EMPTY.get(cell);
-        if (empty == null) {
-            empty = SettlementIndex.near((x & ~31) + 16, (z & ~31) + 16, 30 + SettlementIndex.PLAN_SLACK).isEmpty();
-            if (EMPTY.size() > 65536) EMPTY.clear();
-            EMPTY.put(cell, empty);
-        }
-        if (empty) return false;
-        List<SettlementIndex.Placed> near = SettlementIndex.near(x, z, 8 + SettlementIndex.PLAN_SLACK);
+        if (RoadTile.keepsOff(x, z, tree) || LightStand.keepsOff(x, z, tree)) return true;
+        if (nothing(x, z, tree ? 14 : 8)) return false;
+        List<SettlementIndex.Placed> near = SettlementPlacer.near(x, z, tree ? 14 : 8);
         if (near.isEmpty()) return false;
         for (SettlementIndex.Placed pl : near) {
             SettlementPlan p = SettlementPlanner.peek(pl.s().id());
             if (p == null || p.rejected) continue;
             int px = x - pl.shiftX();
-            if (p.builtNear(px, z, tree ? 3 : 0)) return true;
-            if (tree && p.inFarmland(px, z) && Math.hypot(px - p.centreX, z - p.centreZ) < p.radius * 0.8) return true;
+            if (p.land.farmNear(x, z, pl.shiftX(), tree ? 5 : 0)) return true;
+            if (tree ? p.cleared(px, z) : p.builtNear(px, z, 0)) return true;
+            if (tree && (p.inFarmland(px, z) || p.land.worked(px, z, 3))) return true;
         }
         return false;
     }

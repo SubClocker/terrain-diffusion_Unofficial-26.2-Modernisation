@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.explorer;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 
 import java.nio.ByteBuffer;
@@ -72,6 +73,7 @@ final class ExplorerPlanet {
         if (pm == null || !LocalTerrainProvider.isPlanet()) return null;
         String key = ExplorerTiles.worldKey() + ":p" + WorldPlanet.version();
         if (key.equals(cachedKey) && cached != null) return cached;
+        int opened = WorldCaches.number();
         int n = GW * GH;
         short[][] out = new short[CHANNELS.length][n];
         float[] mul = {1f, 100f, 1f, 1f, 100f};
@@ -96,8 +98,11 @@ final class ExplorerPlanet {
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
         }
-        cached = bos.toByteArray();
-        cachedKey = key;
-        return cached;
+        byte[] made = bos.toByteArray();
+        if (opened == WorldCaches.number()) {
+            cached = made;
+            cachedKey = key;
+        }
+        return made;
     }
 }

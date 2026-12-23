@@ -495,6 +495,12 @@ final class ExplorerExport {
         String geoNote;
         /** Which of the picture's rivers are the world's own (null: none asked for). */
         String riverNote;
+        /** The settlements whoever asked for the picture may see. */
+        ExplorerSettlements.Eyes eyes = ExplorerSettlements.Eyes.ALL;
+        /** What the exported settlements are, or why there are none. */
+        String villageNote;
+        /** What the picture lacks, said in the dialog too (null: nothing). */
+        volatile String lacks;
         /** Placed names per category, for the metadata. */
         final Map<String, Integer> geoCounts = new java.util.TreeMap<>();
         /** The labels' colour set used on the composite or the first labelled picture. */
@@ -571,6 +577,7 @@ final class ExplorerExport {
             m.put("state", state);
             m.put("progress", Math.round(progress * 1000) / 1000.0);
             m.put("message", message);
+            if (lacks != null) m.put("lacks", lacks);
             m.put("width", width);
             m.put("height", height);
             m.put("detail", detailName());
@@ -677,7 +684,7 @@ final class ExplorerExport {
         return e.getAsString();
     }
 
-    static Job start(JsonObject in) {
+    static Job start(JsonObject in, ExplorerSettlements.Eyes eyes) {
         sweep();
         long active = JOBS.values().stream().filter(Job::running).count();
         if (active >= 2) throw new IllegalStateException("An export is already running; wait for it or cancel it.");
@@ -688,6 +695,7 @@ final class ExplorerExport {
             old.delete();
         }
         Job job = configure(in);
+        job.eyes = eyes;
         try {
             job.dir = Files.createTempDirectory("td-explorer-export-");
         } catch (IOException e) {
@@ -1242,10 +1250,13 @@ final class ExplorerExport {
             }
             ExplorerFeatures.Features feats = planet ? mapFeatures(job, pr, segs, features, rivers, riverMin, riverKm) : null;
             if (rivers != null) worldRivers(job, pr, rivers, segs, features, riverLayer || job.detail != ExplorerRaster.Detail.NATIVE, riverKm, riverScale, planet);
+            List<ExplorerGeoLabels.Cand> villageNames = new ArrayList<>();
+            if (job.vectorsOn("villages")) villages(job, pr, segs, features, villageNames, riverKm, riverScale, planet);
             if (wantsWind && wg != null) windArrows(pr, wg, segs, features, planet);
             // ---- names: the page's (frontiers, waypoints, ruler) and the planet's, placed once for every picture
             List<ExplorerGeoLabels.Cand> cands = new ArrayList<>();
             cands.addAll(job.frontierNames);
+            if (job.names) cands.addAll(villageNames);
             if (job.names) for (Label l : job.labels) {
                 ExplorerGeoLabels.Cand c = new ExplorerGeoLabels.Cand();
                 c.text = l.text(); c.size = l.size(); c.fill = l.fill(); c.halo = l.halo(); c.bold = l.bold();
@@ -2219,6 +2230,126 @@ final class ExplorerExport {
         }
     }
 
+    /** Halfway between a colour and the paper's. */
+    private static int pale(int argb) {
+        int c = 0xff000000;
+        for (int k = 0; k < 24; k += 8) c |= ((argb >> k & 255) + (0xfffaee >> k & 255)) / 2 << k;
+        return c;
+    }
+
+    /**
+     * The settlements and roads of the picture: drawn as on the page, their names among those to place, and all in the
+     * GeoJSON (a point per settlement, a line per road). {@code kmPx}: km per pixel of type.
+     */
+    private static void villages(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features, List<ExplorerGeoLabels.Cand> names,
+                                 double kmPx, float u, boolean planet) throws InterruptedException {
+        JsonElement e = job.vectors.get("village_min");
+        int min = kmPx > 4 ? 30 : kmPx > 2.5 ? 20 : kmPx > 1.2 ? 8 : 0;
+        if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) min = Math.max(0, Math.min(1000, e.getAsInt()));
+        job.message = "Reading the settlements";
+        ExplorerSettlements.Picture v = ExplorerSettlements.picture(job.box, min, kmPx <= 4, job.eyes, () -> job.cancelled);
+        if (job.cancelled) throw new InterruptedException();
+        if (v == null) {
+            job.villageNote = "left out: the picture is too large for them (choose a smaller part of the world).";
+            return;
+        }
+        double sc = WorldScaleManager.getCurrentScale(), per = planet ? WorldPlanet.periodBlocks() : 0;
+        // on a block map the copy round the planet that is on the picture
+        double mid = p instanceof Plane pl && planet ? (pl.j0 + pl.j1) / 2 * sc : Double.NaN;
+        java.util.function.DoubleUnaryOperator shift = x -> Double.isNaN(mid) ? 0 : Math.rint((mid - x) / per) * per;
+        int dark = 0xcc26180a, places = 0, roads = 0;
+        for (int pass = 0; pass < 2; pass++) for (com.github.xandergos.terraindiffusionmc.village.RoadNetwork.Link l : v.roads()) {
+            String rank = ExplorerSettlements.rank(l);
+            boolean path = "path".equals(rank), road = "road".equals(rank);
+            double off = shift.applyAsDouble(l.xs[0]);
+            List<double[]> pts = new ArrayList<>();
+            boolean in = false;
+            for (int i = 0; i < l.xs.length; i++) {
+                double[] q = place(p, l.xs[i] + off, l.zs[i], planet), s = p.fwd(q[0], q[1]);
+                pts.add(q);
+                in |= s != null && s[0] >= 0 && s[1] >= 0 && s[0] <= p.w && s[1] <= p.h;
+            }
+            if (!in) continue;
+            if (!(path && kmPx > 0.7 || road && kmPx > 1.6)) {
+                float w = (float) (u * Math.max(l.width / (kmPx * 1000 / ExplorerRaster.M_PER_NATIVE * sc), path ? 1.2 : road ? 1.5 : "highway".equals(rank) ? 3.6 : 2.4));
+                if (path) dashed(p, pts, pass == 0 ? w + 2 * u : w + 0.5f * u, pass == 0 ? dark : 0xfffdf6e3, 2.2f * u, segs);
+                else polyline(p, pts, pass == 0 ? w + 1.8f * u : w, pass == 0 ? dark : road ? 0xfffdf6e3 : 0xffffdf8e, segs);
+            }
+            if (pass > 0) continue;
+            roads++;
+            List<Object> c = new ArrayList<>();
+            for (int i = 0; i < l.xs.length; i++) c.add(coord(pts.get(i), Math.round(l.xs[i]), Math.round(l.zs[i]), planet, p));
+            Map<String, Object> props = new LinkedHashMap<>();
+            props.put("kind", "road");
+            props.put("rank", rank);
+            props.put("width_blocks", l.width);
+            props.put("length_blocks", ExplorerSettlements.length(l));
+            props.put("length_km", Math.round(ExplorerSettlements.length(l) / sc * ExplorerRaster.M_PER_NATIVE / 100) / 10.0);
+            props.put("from", ExplorerSettlements.id(l.a));
+            props.put("to", ExplorerSettlements.id(l.b));
+            props.put("course", "rough: the road itself bends round the ground");
+            Map<String, Object> geom = new LinkedHashMap<>();
+            geom.put("type", "LineString");
+            geom.put("coordinates", c);
+            features.add(feature(geom, props));
+        }
+        List<com.github.xandergos.terraindiffusionmc.village.SettlementIndex.Settlement> byList = new ArrayList<>(v.places());
+        byList.sort(java.util.Comparator.comparingInt(ExplorerSettlements::buildings));   // the large ones on top
+        int from = kmPx > 2.5 ? 30 : kmPx > 1.2 ? 20 : kmPx > 0.5 ? 8 : 0;
+        for (com.github.xandergos.terraindiffusionmc.village.SettlementIndex.Settlement st : byList) {
+            Map<String, Object> m = ExplorerSettlements.json(st);
+            double x = ((Number) m.get("x")).doubleValue(), z = ((Number) m.get("z")).doubleValue();
+            int n = ((Number) m.get("buildings")).intValue();
+            double[] q = place(p, x + shift.applyAsDouble(x), z, planet), s = p.fwd(q[0], q[1]);
+            if (s == null || s[0] < 0 || s[1] < 0 || s[0] > p.w || s[1] > p.h) continue;
+            places++;
+            float r = u * (n >= ExplorerSettlements.TOWN ? 6.4f : n >= ExplorerSettlements.LARGE ? 5.4f : n >= ExplorerSettlements.VILLAGE ? 4f : 2.6f),
+                    X = (float) s[0], Y = (float) s[1];
+            int fill = n >= ExplorerSettlements.TOWN ? 0xffd9482b : n >= ExplorerSettlements.LARGE ? 0xffef8a3c : n >= ExplorerSettlements.VILLAGE ? 0xfff6c667 : 0xfff4ecd8;
+            boolean sure = !"possible".equals(m.get("state"));   // paler: the ground there is not known yet
+            segs.add(new Seg(X, Y, X, Y, 2 * r + (sure ? 2.8f : 2.2f) * u, sure ? 0xff26180a : 0xff857a68));   // a line without length: a disc
+            segs.add(new Seg(X, Y, X, Y, 2 * r, sure ? fill : pale(fill)));
+            if ("built".equals(m.get("state")) && r > 3 * u) segs.add(new Seg(X, Y, X, Y, 0.68f * r, 0xff26180a));
+            if (m.get("name") instanceof String name && n >= from) {
+                ExplorerGeoLabels.Cand c = new ExplorerGeoLabels.Cand();
+                c.text = name; c.size = u * (n >= 30 ? 13 : n >= 20 ? 12 : n >= 8 ? 11 : 10); c.bold = n >= 20;
+                c.fill = 0xfffff6e4; c.halo = 0xd21e1206; c.x = X + r + 3 * u; c.y = Y; c.anchor = 1; c.prio = 560 + 4 * n; c.category = "villages";
+                names.add(c);
+            }
+            Map<String, Object> props = new LinkedHashMap<>(m);
+            props.keySet().removeAll(List.of("x", "z", "at", "kind", "core", "radius", "about", "version"));
+            props.put("kind", "settlement");
+            props.put("size", m.get("kind"));
+            props.put("radius_blocks", m.get("radius"));
+            if (m.containsKey("about")) props.put("within_blocks", m.get("about"));   // it stands somewhere inside
+            props.put("x", Math.round(x));
+            props.put("z", Math.round(z));
+            Map<String, Object> geom = new LinkedHashMap<>();
+            geom.put("type", "Point");
+            geom.put("coordinates", coord(q, x, z, planet, p));
+            features.add(feature(geom, props));
+        }
+        if (!job.eyes.all()) {
+            job.villageNote = places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads: this world shows only those the player has discovered."
+                    + (job.eyes.why() != null ? " " + job.eyes.why() : v.open() > 0 ? " NOT COMPLETE: the roads of " + v.open() + " settlements are not worked out yet. Look at them on the map with the layer on, then export again." : "");
+            if (job.eyes.why() != null) job.lacks = "Villages: " + job.eyes.why();
+            else if (v.open() > 0) job.lacks = "Villages: some of their roads are not worked out yet and are missing. Look at the area on the map with the layer on, then export again.";
+            return;
+        }
+        if (v.open() > 0) job.lacks = "Villages: " + v.open() + " of the " + v.squares() + " areas in the picture are not surveyed yet, so villages or roads are missing there."
+                + " Look at the area on the map with the layer on, then export again.";
+        job.villageNote = (v.open() > 0 ? "NOT COMPLETE: " + v.open() + " of the " + v.squares() + " areas in the picture are not surveyed yet, so their villages or roads are missing."
+                + " Look at them on the map with the layer on, then export again. " : "") + places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads, from the world's list. \"possible\": the"
+                + " land there is not made yet; it decides the exact spot, or that nothing stands there. \"certain\": it stands there; the number of buildings is about right until it is \"built\", so a large village can still become a town. Roads show the rough course.";
+    }
+
+    /** Longitude and latitude on a planet whatever the projection, else blocks. */
+    private static List<Object> coord(double[] pl, double x, double z, boolean planet, Proj p) {
+        if (!planet || p.geo) return coord(pl, x, z, planet);
+        double[] c = WorldPlanet.canonical(x, z);
+        return List.of(Math.round(WorldPlanet.longitudeDeg(c[0]) * 1e5) / 1e5, Math.round(WorldPlanet.latitudeDeg(c[1]) * 1e5) / 1e5);
+    }
+
     /** A dashed line, dash and gap dash pixels long. */
     private static void dashed(Proj p, List<double[]> pts, float width, int argb, float dash, List<Seg> out) {
         double[] prev = null;
@@ -2425,6 +2556,7 @@ final class ExplorerExport {
         if (job.labelTheme != null) lb.put("colours", job.labelTheme);
         if (job.lakeSource != null) lb.put("lakes_from", job.lakeSource);
         if (job.riverNote != null) lb.put("rivers_from", job.riverNote);
+        if (job.villageNote != null) lb.put("villages", job.villageNote);
         lb.put("placed", job.geoCounts);
         if ((job.composite.isEmpty() && !job.geoCounts.isEmpty()) || (job.frontierDraw && job.frontierCount > 0 && !job.layers.isEmpty()))
             lb.put("pictures", "labelled/<id>.png (the layers/<id>.png stay without names and frontiers)");
@@ -2448,8 +2580,10 @@ final class ExplorerExport {
                 + (job.geoCounts.isEmpty() ? "" : "legends/labels.svg the name styles and symbols\n")
                 + (job.geoNote != null ? "Names: " + job.geoNote + "\n" : "")
                 + (job.riverNote != null ? "Rivers: " + job.riverNote + "\n" : "")
+                + (job.villageNote != null ? "Villages: " + job.villageNote + "\n" : "")
                 + "legends/<id>.svg  a legend per layer; legends.json the same as data\n"
-                + "vectors.geojson   frontiers, waypoints, players, wind arrows and the ruler's path\n"
+                + "vectors.geojson   frontiers, waypoints, players, wind arrows and the ruler's path"
+                + (job.riverNote != null ? ", rivers" : "") + (job.villageNote != null ? ", villages and roads" : "") + "\n"
                 + "ruler.txt         the ruler's measurements (when its path was included)\n"
                 + "features.json     the planet's named features (landmasses, summits, basins, watersheds, rivers, volcanoes,\n"
                 + "                  mountain ranges, lakes, seas, gulfs and bays)\n"

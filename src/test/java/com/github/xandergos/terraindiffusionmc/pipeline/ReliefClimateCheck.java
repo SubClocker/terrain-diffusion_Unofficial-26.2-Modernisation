@@ -322,7 +322,7 @@ public final class ReliefClimateCheck {
                 dc.setAccessible(true);
                 ((com.github.xandergos.terraindiffusionmc.infinitetensor.MemoryTileStore) ts.get(p)).clearAllCaches();
                 ((Map<?, ?>) dc.get(p)).clear();
-                Volcanism.forget();
+                WorldCaches.empty();
                 HydroNetwork net = new HydroNetwork(p::getHydroCoarse, seed);
                 set(WorldPipeline.class, "hydro", p, net);
                 set(WorldPipeline.class, "rivers", p, new RiverRouter(net, p::getLowfreqElevation, p::getFineElevation, seed));

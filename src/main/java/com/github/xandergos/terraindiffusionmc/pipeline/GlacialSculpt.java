@@ -58,8 +58,8 @@ final class GlacialSculpt {
      * made again), and blocks known to be untouched (which take no room).
      */
     private static final int CACHE_BLOCKS = 96, CACHE_NONE = 4096;
-    private static final Map<Key, SoftReference<Blk>> CACHE = lru(CACHE_BLOCKS);
-    private static final Map<Key, Blk> UNTOUCHED = lru(CACHE_NONE);
+    private static final Map<Key, SoftReference<Blk>> CACHE = WorldCaches.kept(lru(CACHE_BLOCKS));
+    private static final Map<Key, Blk> UNTOUCHED = WorldCaches.kept(lru(CACHE_NONE));
 
     private static <V> Map<Key, V> lru(int max) {
         return new LinkedHashMap<>(64, 0.75f, true) {
@@ -88,13 +88,6 @@ final class GlacialSculpt {
                 }
             }
         return flat;
-    }
-
-    static void clear() {
-        synchronized (CACHE) {
-            CACHE.clear();
-            UNTOUCHED.clear();
-        }
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -8,6 +9,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Comparator;
@@ -114,14 +116,23 @@ public final class LocalTerrainProvider {
      * the key, so a tile made before the world's scale and seed were known (vanilla starts its
      * stronghold search while the level is still loading) can never be served afterwards.
      */
-    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options) {}
+    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options, int world) {
+        /** Of the world that is open ({@link WorldCaches#number}). */
+        CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options) {
+            this(i1, j1, i2, j2, scale, seed, options, WorldCaches.number());
+        }
+
+        boolean ofThisWorld() {
+            return world == WorldCaches.number();
+        }
+    }
     private static record CacheEntry(HeightmapData data, AtomicLong lastAccessed) {}
 
     private static final int MAX_CACHE_SIZE = 64;
     private static final int MAX_CACHE_SIZE_HEADROOM = 8;
-    private static final Map<CacheKey, CacheEntry> CACHE = new ConcurrentHashMap<>();
+    private static final Map<CacheKey, CacheEntry> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final AtomicLong CACHE_CLOCK = new AtomicLong();
-    private static final Map<CacheKey, Future<HeightmapData>> PENDING = new ConcurrentHashMap<>();
+    private static final Map<CacheKey, Future<HeightmapData>> PENDING = WorldCaches.kept(new ConcurrentHashMap<>());
     /**
      * Single thread for pipeline.get() so MemoryTileStore is not accessed concurrently. Its queue is
      * ordered by {@link Job#priority}, then by arrival: what a person is waiting to see (the explorer,
@@ -136,12 +147,14 @@ public final class LocalTerrainProvider {
         return t;
     });
     /** {@link Job} priorities: lower runs first. */
-    private static final int INTERACTIVE = 0, TILE = 1;
+    private static final int INTERACTIVE = 0, TILE = 1, BEHIND = 2;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
+    /** The task the inference thread is at; no other thread looks at it. */
+    private static Job<?> running;
 
     /** A task of the inference thread with its place in the queue. */
     private static final class Job<T> extends FutureTask<T> implements Comparable<Job<?>> {
-        final int priority;
+        volatile int priority;   // (changed only while it is not in the queue)
         final long order = JOB_CLOCK.incrementAndGet();
         private final Wish wish;
 
@@ -158,9 +171,11 @@ public final class LocalTerrainProvider {
         @Override
         public void run() {
             RUNNING.set(wish);
+            running = this;
             try {
                 super.run();
             } finally {
+                running = null;
                 RUNNING.remove();
             }
         }
@@ -205,6 +220,7 @@ public final class LocalTerrainProvider {
         com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
             Wish w = RUNNING.get();
             if (w != null && w.gone) throw new Unwanted();
+            Behind.giveWay();
         };
     }
 
@@ -228,6 +244,8 @@ public final class LocalTerrainProvider {
     private static volatile boolean instancePlanet = false;
     /** Whether the planet the pipeline is built for has its relief from the plates. */
     private static volatile boolean instanceTectonics = false;
+    /** {@link TerrainDiffusionConfig#landVersion()} the pipeline is built for. */
+    private static volatile int instanceLand = TerrainDiffusionConfig.landVersion();
 
     private final WorldPipeline pipeline;
 
@@ -238,41 +256,85 @@ public final class LocalTerrainProvider {
     }
 
     /**
-     * Seed is 64-bit world seed; the continent size is the current world's ({@link ContinentSize#current()}).
-     * Creates provider once; later worlds only update seed and continent size and clear caches (lightweight).
-     * They are switched on the inference thread, between tiles, never under a tile being computed.
+     * Builds the terrain for the world's seed, continent size and planet, all but the seed from the settings that are set
+     * by now; does nothing when it is built for them already. The pipeline is made once; later worlds reuse it
+     * ({@link #open}). A world that is being opened goes through {@link #startWorld}.
      */
     public static synchronized void init(long seed) {
-        PipelineModels.awaitLoad();
-        PipelineModels models = PipelineModels.getInstance();
-        if (models == null) throw new IllegalStateException("PipelineModels failed to load");
         ContinentSize continents = ContinentSize.current();
         boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
         boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+        if (INSTANCE == null || instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
+                || planet && instanceTectonics != plates || instanceLand != TerrainDiffusionConfig.landVersion()) startWorld(seed);
+    }
+
+    /**
+     * A world is opened, its settings are set: builds the terrain for it and drops everything worked out before, always,
+     * also when it is the world that was open last. Every setting and every option of the file may have changed since then,
+     * and few of the caches know them all ({@link WorldCaches}).
+     */
+    public static synchronized void startWorld(long seed) {
+        PipelineModels.awaitLoad();
+        PipelineModels models = PipelineModels.getInstance();
+        if (models == null) throw new IllegalStateException("PipelineModels failed to load");
         if (INSTANCE == null) {
-            INSTANCE = new LocalTerrainProvider(seed, continents, planet, models);
+            instancePlanet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+            instanceContinents = ContinentSize.current();
             instanceSeed = seed;
-            instanceContinents = continents;
-            instancePlanet = planet;
-            instanceTectonics = plates;
-        } else if (instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
-                || planet && instanceTectonics != plates) {
-            LocalTerrainProvider provider = INSTANCE;
-            try {
-                submitToInferenceThread(() -> {
-                    provider.pipeline.setWorld(seed, continents, planet);
-                    return null;
-                });
-            } catch (Exception e) {
-                throw new RuntimeException("Failed to switch the terrain seed", e);
-            }
-            instanceSeed = seed;
-            instanceContinents = continents;
-            instancePlanet = planet;
-            instanceTectonics = plates;
-            CACHE.clear();
-            PENDING.clear();
+            instanceLand = TerrainDiffusionConfig.landVersion();
+            modelDetailMode = TerrainDiffusionConfig.experimentalModelDetail();
+            INSTANCE = new LocalTerrainProvider(seed, instanceContinents, instancePlanet, models);
+            WorldCaches.empty();
+            return;
         }
+        LocalTerrainProvider provider = INSTANCE;
+        try {
+            submitToInferenceThread(() -> {
+                provider.open(seed);
+                return null;
+            });
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to switch the terrain seed", e);
+        }
+    }
+
+    /**
+     * The world is closed: whoever is still at work for it (chunks, villages, the explorer) puts nothing in from here on,
+     * and nothing of it is left for the next one. The terrain then follows the settings that are set with no world open, as
+     * soon as the tile being made is done; the server does not wait for that.
+     */
+    public static void closeWorld() {
+        LocalTerrainProvider provider = INSTANCE;
+        if (provider == null) return;
+        WorldCaches.empty();
+        int closed = WorldCaches.number();
+        INFERENCE_EXECUTOR.execute(new Job<Void>(() -> {
+            if (WorldCaches.open(closed)) provider.open(instanceSeed);
+            return null;
+        }, INTERACTIVE));
+    }
+
+    /**
+     * Switches to the world with this seed and the settings that are set. On the inference thread, between tiles, never
+     * under a tile being computed.
+     */
+    private void open(long seed) {
+        ContinentSize continents = ContinentSize.current();
+        boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+        boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+        int land = TerrainDiffusionConfig.landVersion();
+        long t0 = System.nanoTime();
+        modelDetailMode = TerrainDiffusionConfig.experimentalModelDetail();
+        pipeline.setWorld(seed, continents, planet);
+        instanceSeed = seed;
+        instanceContinents = continents;
+        instancePlanet = planet;
+        instanceTectonics = plates;
+        instanceLand = land;
+        // once more: another thread may have asked about the last world while this one was made
+        WorldCaches.empty();
+        LOG.info("Terrain Diffusion: terrain ready for another world in {} ms", (System.nanoTime() - t0) / 1_000_000);
     }
 
     /** The live pipeline or null, without building one (SeaIceField, open seas). */
@@ -335,6 +397,40 @@ public final class LocalTerrainProvider {
     }
 
     /**
+     * Drainage of n x n coarse cells ({@link com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork#survey}): needs
+     * the coarse step of the terrain models only. In a world without rivers the discharge is 0 and no cell is a river.
+     */
+    public static float[][] getHydroSurvey(int ci0, int cj0, int n) throws Exception {
+        return submitToInferenceThread(() -> {
+            float[][] s = getInstance().pipeline.hydro().survey(ci0, cj0, n);
+            if (!com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled())
+                for (int k = 0; k < n * n; k++) {
+                    s[3][k] = 0f;
+                    s[5][k] = (int) s[5][k] & com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.SEA;
+                }
+            return s;
+        });
+    }
+
+    /**
+     * The world's settings that decide where land, climate and rivers are, as one number that is the same whenever this
+     * world is opened (unlike {@link #cacheStamp}, which counts changes within a session).
+     */
+    public static long landStamp() {
+        long o = (((com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? 1 : 0) * 64L
+                + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 64
+                + ContinentSize.current().ordinal()) * 4
+                + (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on() ? 2 : 0)
+                + (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() ? 1 : 0);
+        return (instanceSeed * 31L + WorldScaleManager.getCurrentScale()) * 1_000_003L + o;
+    }
+
+    /** Whether the calling thread is the one that runs the terrain models: it must never wait for what it makes itself. */
+    public static boolean onInferenceThread() {
+        return Thread.currentThread().getName().equals("terrain-diffusion-inference");
+    }
+
+    /**
      * The climate of a window of native pixels without the local elevation term ({@link WorldPipeline#getClimateBase}):
      * (5, H, W) flat, sea-level temperature, temperature SD, precipitation, precipitation CV and lapse rate. For the
      * explorer; runs on the inference thread and only reads.
@@ -358,17 +454,8 @@ public final class LocalTerrainProvider {
      */
     public static void changeSeedFromExplorer(long newSeed) throws Exception {
         submitToInferenceThread(() -> {
-            LocalTerrainProvider provider = getInstance();
-            // the open world's continent size (Default with no world open)
-            ContinentSize continents = ContinentSize.current();
-            boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
-            provider.pipeline.setWorld(newSeed, continents, planet);
-            instanceSeed = newSeed;
-            instanceContinents = continents;
-            instancePlanet = planet;
-            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
-            CACHE.clear();
-            PENDING.clear();
+            // (with the open world's continent size; the default with no world open)
+            getInstance().open(newSeed);
             return null;
         });
     }
@@ -524,7 +611,7 @@ public final class LocalTerrainProvider {
      */
     public static HeightmapData peekTile(int x, int z) {
         if (instancePlanet) x = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrapBlockX(x);
-        int tileSize = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int tileSize = TerrainDiffusionConfig.tileSize();
         int shift = Integer.numberOfTrailingZeros(tileSize);
         int x0 = (x >> shift) << shift, z0 = (z >> shift) << shift;
         CacheEntry e = CACHE.get(new CacheKey(z0, x0, z0 + tileSize, x0 + tileSize, WorldScaleManager.getCurrentScale(),
@@ -559,7 +646,7 @@ public final class LocalTerrainProvider {
         LocalTerrainProvider p = INSTANCE;
         if (p == null) return false;
         if (System.nanoTime() - tileRequestsFrom < 0) return true;
-        int size = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int size = TerrainDiffusionConfig.tileSize();
         int shift = Integer.numberOfTrailingZeros(size);
         for (int tz = z0 >> shift; tz <= z1 >> shift; tz++) {
             for (int tx = x0 >> shift; tx <= x1 >> shift; tx++) {
@@ -570,7 +657,7 @@ public final class LocalTerrainProvider {
                 TILE_REQUESTER.execute(() -> {
                     try {
                         // (the world may have changed since)
-                        if (INSTANCE == p && instanceSeed == key.seed()) p.fetchHeightmap(key.i1(), key.j1(), key.i2(), key.j2());
+                        if (INSTANCE == p && key.ofThisWorld()) p.fetchHeightmap(key.i1(), key.j1(), key.i2(), key.j2());
                     } catch (Throwable e) {
                         tileRequestsFrom = System.nanoTime() + 60_000_000_000L;
                         LOG.warn("Could not make the terrain tile at x={} z={} again; next try in a minute at the earliest", key.j1(), key.i1(), e);
@@ -586,7 +673,7 @@ public final class LocalTerrainProvider {
     /** Has the nearest missing tile within {@code reach} blocks of (x, z) made in the background, unless one is being made ({@link #requestTiles}). */
     public static void requestAround(int x, int z, int reach) {
         if (!TILE_REQUESTS.isEmpty()) return;
-        int size = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int size = TerrainDiffusionConfig.tileSize();
         int shift = Integer.numberOfTrailingZeros(size), bx = 0, bz = 0;
         long best = Long.MAX_VALUE;
         for (int tz = z - reach >> shift; tz <= z + reach >> shift; tz++) {
@@ -608,7 +695,13 @@ public final class LocalTerrainProvider {
      * toggles), so callers may keep the last tile they fetched while it stays the same.
      */
     public static long cacheStamp() {
-        return instanceSeed * 31L + WorldScaleManager.getCurrentScale() * 1_000_003L + worldOptions();
+        return instanceSeed * 31L + WorldScaleManager.getCurrentScale() * 1_000_003L + worldOptions()
+                + WorldCaches.number() * 0x9E3779B97F4A7C15L;
+    }
+
+    /** The settings of the open world that change its ground, as one number. */
+    public static long settings() {
+        return worldOptions();
     }
 
     /**
@@ -673,8 +766,13 @@ public final class LocalTerrainProvider {
         return com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? pipeline.rivers() : null;
     }
 
-    /** Runs a task on the inference thread ahead of the game's tiles and waits for it. */
+    /**
+     * Runs a task on the inference thread and waits for it: ahead of the game's tiles, or behind them when the calling
+     * thread works for later ({@link Behind}).
+     */
     private static <T> T submitToInferenceThread(Callable<T> task) throws Exception {
+        Behind b = Behind.current;
+        if (b != null && b.thread == Thread.currentThread()) return b.submit(task);
         Wish wish = WISH.get();
         Job<T> job = new Job<>(task, INTERACTIVE, wish);
         if (wish == null) {
@@ -692,6 +790,100 @@ public final class LocalTerrainProvider {
             throw e.getCause() instanceof Unwanted u ? u : e;
         } finally {
             wish.waitsFor(null);
+        }
+    }
+
+    /**
+     * Work done ahead of time: everything its thread asks of the terrain models waits until no tile of the game is
+     * waiting, and is laid aside between two windows of the models as soon as one comes, unless somebody needs it at once
+     * ({@link #hurry}). One at a time.
+     */
+    public static final class Behind implements AutoCloseable {
+        private static volatile Behind current;
+        private final Thread thread;
+        private volatile Job<?> job;
+        private volatile boolean hurried, dropped;
+
+        private Behind(Thread thread) {
+            this.thread = thread;
+        }
+
+        /** @param worker the thread that works ahead of time, not started yet; it closes this at its end */
+        public static synchronized Behind open(Thread worker) {
+            if (current != null) throw new IllegalStateException("something is made ahead of time already");
+            return current = new Behind(worker);
+        }
+
+        /** Whether the calling thread works ahead of time. */
+        public static boolean isCurrent() {
+            Behind b = current;
+            return b != null && b.thread == Thread.currentThread();
+        }
+
+        /** Somebody waits for what is being made ahead of time: it no longer lets the tiles go first. */
+        public static void hurry() {
+            Behind b = current;
+            if (b == null) return;
+            b.hurried = true;
+            b.raise();
+        }
+
+        /** The world is closed: what is being made ahead of time ends with an exception. */
+        public static void drop() {
+            Behind b = current;
+            if (b == null) return;
+            b.dropped = true;
+            Job<?> j = b.job;
+            if (j != null && INFERENCE_EXECUTOR instanceof java.util.concurrent.ThreadPoolExecutor e && e.getQueue().remove(j)) j.cancel(false);
+        }
+
+        private void raise() {
+            Job<?> j = job;
+            // (one that is running already, or done, is not in the queue any more)
+            if (j == null || j.priority != BEHIND || !((java.util.concurrent.ThreadPoolExecutor) INFERENCE_EXECUTOR).getQueue().remove(j)) return;
+            j.priority = INTERACTIVE;
+            INFERENCE_EXECUTOR.execute(j);
+        }
+
+        /** Ends a task made ahead of time; it is asked for again and finds the windows made so far. */
+        private static final class GaveWay extends Error {
+            GaveWay() {
+                super("a tile goes first", null, false, false);
+            }
+        }
+
+        /** Before every window of the models. */
+        private static void giveWay() {
+            if (!Thread.currentThread().getName().equals("terrain-diffusion-inference")) return;
+            Job<?> r = running;
+            Behind b = current;
+            if (r == null || r.priority != BEHIND || b == null) return;
+            if (b.dropped) throw new java.util.concurrent.CancellationException("the world is closed");
+            if (!b.hurried && ((java.util.concurrent.ThreadPoolExecutor) INFERENCE_EXECUTOR).getQueue().peek() instanceof Job<?> n && n.priority < BEHIND) throw new GaveWay();
+        }
+
+        private <T> T submit(Callable<T> task) throws Exception {
+            while (true) {
+                if (dropped) throw new java.util.concurrent.CancellationException("the world is closed");
+                Job<T> j = new Job<>(task, hurried ? INTERACTIVE : BEHIND);
+                INFERENCE_EXECUTOR.execute(j);
+                job = j;
+                // (asked for between the lines above)
+                if (hurried) raise();
+                if (dropped) drop();
+                try {
+                    return j.get();
+                } catch (java.util.concurrent.ExecutionException e) {
+                    if (!(e.getCause() instanceof GaveWay)) throw e;
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            synchronized (Behind.class) {
+                if (current == this) current = null;
+            }
         }
     }
 
@@ -776,7 +968,7 @@ public final class LocalTerrainProvider {
             data = list.size() == 1 ? list.get(0) : stackRows(list.toArray(parts));
         }
         if (pipeline.getSeed() == key.seed() && worldOptions() == key.options()) {
-            CACHE.put(key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())));
+            WorldCaches.put(CACHE, key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())), key.world());
             evictLruTo(MAX_CACHE_SIZE);
         }
         return data;
@@ -1012,9 +1204,9 @@ public final class LocalTerrainProvider {
     private HeightmapData genHeightmap(CacheKey key, int i1, int j1, int i2, int j2) {
         int scale = key.scale();
         FutureTask<HeightmapData> task = new Job<>(() -> {
-            // the seed may have been switched since this tile was asked for: then it belongs to
+            // another world may have been opened since this tile was asked for: then it belongs to
             // no world any more, so it is computed for the caller but not kept
-            boolean current = pipeline.getSeed() == key.seed()
+            boolean current = key.ofThisWorld() && pipeline.getSeed() == key.seed()
                     && pipeline.getContinentSize() == instanceContinents
                     && worldOptions() == (key.options() & ~RAW_BIT);
             long computedWindowCountBefore = pipeline.getTotalComputedWindowCount();
@@ -1218,11 +1410,40 @@ public final class LocalTerrainProvider {
         });
     }
 
+    /**
+     * What the place of a settlement is chosen on: a window of native pixels and the rivers of the coarse cells it may
+     * stand in ({@link com.github.xandergos.terraindiffusionmc.hydro.RiverRouter#sketch}). Beyond those cells no water
+     * is shown.
+     */
+    public record SiteGround(NativeWater ground, List<com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers> rivers) {}
+
+    /**
+     * {@link SiteGround} of a window, with the rivers of cells ci0..ci1 and cj0..cj1 (without the last). For one cell it
+     * reads no more than this cell's finished ground and 40 pixels round it, which every tile of the game in the cell and
+     * in the four cells beside reads too. Waits for the terrain models.
+     */
+    public static SiteGround getSiteGround(int i1, int j1, int i2, int j2, int ci0, int cj0, int ci1, int cj1) throws Exception {
+        return submitToInferenceThread(() -> {
+            LocalTerrainProvider p = getInstance();
+            var router = p.rivers();
+            List<com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers> all = new java.util.ArrayList<>();
+            if (router != null) for (int ci = ci0; ci < ci1; ci++) for (int cj = cj0; cj < cj1; cj++) all.add(router.sketch(ci, cj));
+            NativeWater w = p.waterNative(i1, j1, i2, j2, (a, b) -> a < ci0 || a >= ci1 || b < cj0 || b >= cj1 || router == null
+                    ? null : all.get((a - ci0) * (cj1 - cj0) + b - cj0));
+            return new SiteGround(w, all);
+        });
+    }
+
     private NativeWater waterNative(int i1, int j1, int i2, int j2) {
+        var router = rivers();
+        return waterNative(i1, j1, i2, j2, router == null ? (a, b) -> null : router::cell);
+    }
+
+    private NativeWater waterNative(int i1, int j1, int i2, int j2, RiverCarver.Cells rivers) {
         int H = i2 - i1, W = j2 - j1;
         // one pixel wider, as for a tile, so the banks beside every channel are known
         float[] big = pipeline.get(i1 - 1, j1 - 1, i2 + 1, j2 + 1, false)[0].clone();
-        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers());
+        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers);
         float[] elev = cropInner(big, H, W);
         byte[] kind = null;
         if (r != null) {
@@ -1269,7 +1490,7 @@ public final class LocalTerrainProvider {
      * gullies); 2: model detail, drainage gullies kept. From {@code worldgen.experimental_model_detail}.
      */
     private static volatile int modelDetailMode =
-            com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.experimentalModelDetail();
+            TerrainDiffusionConfig.experimentalModelDetail();
     /** Test hook: gets every upsampled tile's finished ground in metres ({i1, j1, H, W}, row-major). */
     private static volatile java.util.function.BiConsumer<int[], float[]> floatSink;
 
@@ -1522,27 +1743,10 @@ public final class LocalTerrainProvider {
     // =========================================================================
 
     /**
-     * Elevations beyond this many metres from sea level count alike when the shore is smoothed,
-     * so a cliff does not pull the smoothed shoreline out to sea (nor a deep trench pull it inland).
-     */
-    private static final float COAST_CAP = 8f;
-
-    /** Gaussian weights (sigma 0.8 px) at offsets -2..2: about one model pixel of blur. */
-    private static final float[] COAST_BLUR = coastBlur();
-
-    private static float[] coastBlur() {
-        float[] k = new float[5];
-        float sum = 0f;
-        for (int i = 0; i < 5; i++) sum += k[i] = (float) Math.exp(-0.5 * (i - 2) * (i - 2) / (0.8 * 0.8));
-        for (int i = 0; i < 5; i++) k[i] /= sum;
-        return k;
-    }
-
-    /**
      * Smooth coastlines (terrain version 2). The model draws a shore as a sharp land-sea edge
      * sampled every 30 m, so whatever the interpolation the shoreline keeps one step per model
      * pixel: from above, a staircase of steps {@code scale} blocks long. Here the side of the
-     * shore a block lies on is taken from the model elevation, capped at {@link #COAST_CAP} metres
+     * shore a block lies on is taken from the model elevation, capped at {@link CoastStep#COAST_CAP} metres
      * either side of the sea and blurred by about one pixel, whose zero line is a smooth curve
      * through the middle of the staircase. Blocks on the wrong side of that curve (within about a model
      * pixel of the shore) are brought to just above or just below the sea; every other height,
@@ -1559,25 +1763,7 @@ public final class LocalTerrainProvider {
             }
         }
         if (!land || !sea) return;   // no shore in this window
-        float[][] tmp = new float[nH][nW], blurred = new float[nH][nW];
-        for (int r = 0; r < nH; r++) {
-            for (int c = 0; c < nW; c++) {
-                float v = 0f;
-                for (int k = 0; k < 5; k++) {
-                    float e = nat[r][Math.max(0, Math.min(nW - 1, c + k - 2))];
-                    v += COAST_BLUR[k] * Math.max(-COAST_CAP, Math.min(COAST_CAP, e));
-                }
-                tmp[r][c] = v;
-            }
-        }
-        for (int r = 0; r < nH; r++) {
-            for (int c = 0; c < nW; c++) {
-                float v = 0f;
-                for (int k = 0; k < 5; k++) v += COAST_BLUR[k] * tmp[Math.max(0, Math.min(nH - 1, r + k - 2))][c];
-                blurred[r][c] = v;
-            }
-        }
-        float[][] side = LaplacianUtils.bicubicResize(blurred, up.length, up[0].length);
+        float[][] side = LaplacianUtils.bicubicResize(CoastStep.shoreSide(nat, nH, nW), up.length, up[0].length);
         for (int r = 0; r < up.length; r++) {
             for (int c = 0; c < up[0].length; c++) {
                 float e = up[r][c], s = side[r][c];

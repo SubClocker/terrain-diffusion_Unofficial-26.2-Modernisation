@@ -98,7 +98,7 @@ final class ExplorerTileStore {
                 fast.end();
             }
             Files.createDirectories(f.getParent());
-            Path tmp = Files.createTempFile(f.getParent(), "t", ".tmp");
+            Path tmp = Files.createTempFile(f.getParent().getParent().getParent(), "t", ".tmp");   // (in the top folder, where unfinished ones are found)
             try {
                 Files.write(tmp, bytes.toByteArray());
                 Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING);
@@ -194,8 +194,12 @@ final class ExplorerTileStore {
                     d = root.resolve(digest(world + "\n" + b + "\n" + settings()));
                     Files.createDirectories(d);
                     Path note = d.resolve("world.txt");
-                    if (!Files.exists(note)) Files.writeString(note, world);
-                    dropReplaced(root, d, world);
+                    String land = world.substring(0, world.lastIndexOf('-'));   // (without its settings)
+                    if (!Files.exists(note) || !Files.readString(note).equals(land)) Files.writeString(note, land);
+                    try (DirectoryStream<Path> left = Files.newDirectoryStream(d, "t*.tmp")) {   // of a game that was stopped while it wrote
+                        for (Path p : left) if (p.getFileName().toString().matches("t\\d+\\.tmp")) Files.deleteIfExists(p);
+                    }
+                    dropReplaced(root, d, land);
                 } catch (IOException | RuntimeException e) {
                     LOG.warn("The explorer cannot keep its tiles on disk: {}", e.toString());
                     d = null;
@@ -214,7 +218,7 @@ final class ExplorerTileStore {
     }
 
     /** The settings that shape the ground (all of the world generation's, and the seasons' scale the tiles hold). */
-    private static String settings() {
+    static String settings() {
         StringBuilder s = new StringBuilder();
         TerrainDiffusionConfig.all().forEach((k, v) -> {
             if (k.startsWith("worldgen.") || k.equals("tile_size") || k.equals("weather.seasons.scale")) s.append(k).append('=').append(v).append('\n');

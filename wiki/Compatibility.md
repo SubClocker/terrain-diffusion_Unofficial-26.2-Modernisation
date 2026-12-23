@@ -21,7 +21,7 @@ What Terrain Diffusion (unofficial 26.2 modernisation) needs, which other mods i
 | **Fabric API** | 0.152.2+26.2 or newer for 26.2, **required** |
 | **Java** | **25** or newer (Minecraft 26.x requires it) |
 | RAM | about 2.8 GB for the models, on top of Minecraft's memory allocation and outside it (measured with the models on the CPU). Only with `inference.offload_models=true`, about 1.1 GB inside the allocation |
-| VRAM | about 1.5 to 2.5 GB on GPU builds (see `inference.offload_models` on [[HUD Settings and Maps]]) |
+| VRAM | about 1.5 to 2.5 GB on GPU builds (see `inference.offload_models` on [[All Settings]]) |
 | Disk / network | the models (about 2.3 GB) are downloaded on the first launch, so start the game online at least once |
 
 The builds of the official mod (for Minecraft 1.21.x) do not run on 26.2, and this fork does not run on 1.21.x.
@@ -64,10 +64,15 @@ Many things that usually take a separate mod each come with this fork:
 | Denser, natural forests | Tree density recalibrated per biome (closed forests have 80-93 % canopy) | [[Trees and Vegetation]] |
 | Ground clutter / decoration | Pebbles, rocks, boulders, sticks, pinecones, shells, driftwood and bones on the ground and on river beds (new chunks only) | [[Ground Decorations]] |
 | Short grass on blocks, fuller leaves | Blades on every grass block and tufts sticking out of leaves, from the resource pack's own textures, swaying with the wind in the shader packs | [[Grass and Leaves]] |
+| Smooth terrain | Natural ground drawn and walked on as one rounded surface; built blocks stay cubes; no block is changed | [[Smooth Terrain]] |
 
-If you already use a mod for one of these, expect the two to overlap or disagree (two weather HUDs, two weather systems, two sets of wind sounds). The mod's own versions can each be switched off: the weather display, calendar and wind sounds in the settings screen, regional weather with `weather.regional=false` in `config/terrain-diffusion-mc.properties`, short grass and shaggy leaves in the settings screen (**Grass and Leaves**), ground decorations with `worldgen.ground_decorations=false`, and rivers and the azonal biomes when creating the world.
+If you already use a mod for one of these, expect the two to overlap or disagree (two weather HUDs, two weather systems, two sets of wind sounds). The mod's own versions can each be switched off: the weather display, calendar and wind sounds in the settings screen, regional weather with `weather.regional=false` in `config/terrain-diffusion-mc.properties`, short grass, shaggy leaves and smooth terrain in the settings screen (**Grass and Leaves**), ground decorations with `worldgen.ground_decorations=false`, and rivers and the azonal biomes when creating the world.
 
 ## Mod-by-mod notes
+
+### Lithium
+
+- Smooth terrain needs two parts of the game that Lithium replaces, so its options `mixin.entity.collisions.movement` and `mixin.entity.collisions.intersection` are switched off; the log says so once. Everything else of Lithium stays on.
 
 ### Iris and Sodium
 
@@ -147,7 +152,7 @@ The mod's own **wind sounds** play in the vanilla **Weather** category and can b
 - Sound Physics counts a block of leaves as a quarter of a stone wall, and a trunk as a whole one. For the mod's own sounds the leaves and living trunks on the way to you are left out: a stream behind a wood is not heard as if behind a wall.
 - A river, a wood, the surf or the wind is no single point. Where walls hide its middle, it is heard from the part of it that is hidden least: indoors the stream comes in by the open door, hardly softer than outside; shut the door and its high sounds are gone.
 - Thunder from further off than its `max_sound_processing_distance` is still worked out, since it is placed 24 blocks from you towards the storm.
-- It is reached by reflection, version 1.5.5 for 26.2 was tested, and its settings file is not touched. If a later version changes the parts used, the sounds play as without it and the log says so. The switch is **Use Sound Physics when it is installed** on the sounds page of the settings.
+- It is reached by reflection, version 1.5.5 for 26.2 was tested, and its settings file is not touched. If a later version changes the parts used, the sounds play as without it and the log says so. The switch is **With Sound Physics** on the sounds page of the settings.
 - For resource packs: the mod's placed sounds are now named `nature.*` in `sounds.json` (before: `ambient.*`, names that Sound Physics leaves out by default). The sound files keep their names.
 
 ### C2ME

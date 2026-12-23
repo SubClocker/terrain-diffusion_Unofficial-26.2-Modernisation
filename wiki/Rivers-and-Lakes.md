@@ -360,6 +360,12 @@ Where a river reaches the open sea:
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along
   a sine-generated curve (Langbein and Leopold 1966) about twelve widths long, each bend with a length and swing of its
   own, not in a straight line.
+- **Pools behind the beach.** A stream that comes to a small hollow below sea level just before the coast, or to an inlet
+  so narrow that the smoothed shoreline closes it, does not end there. It keeps a narrow channel open at sea level, no
+  wider than the stream itself, down the lowest way through the strip of land before the sea. The strip may be up to
+  600 m wide (less where it is higher) and 4 m high, or as high as the stream cuts down on a steep coast. Behind
+  a higher or wider strip the stream ends in its pool. Water below sea level that reaches the sea, or is at least 960 m long
+  (a lagoon), is a river's end like the sea itself, by the same test that beaches and mudflats use.
 - **Inland deltas.** A river of at least 15 m³/s that ends in a lake or on a salt pan sometimes (about one in three)
   spreads into braided threads fanning out over its last kilometre or so.
 - Where a river still standing over the sea passes a small inlet that its channel cuts into, a bank as high as its water

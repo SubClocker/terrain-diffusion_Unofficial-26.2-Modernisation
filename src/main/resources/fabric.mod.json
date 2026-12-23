@@ -43,6 +43,14 @@
     {
       "config": "terrain-diffusion-mc.journeymap.mixins.json",
       "environment": "client"
+    },
+    {
+      "config": "terrain-diffusion-mc.voxy.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "terrain-diffusion-mc.dh.mixins.json",
+      "environment": "client"
     }
   ],
   "depends": {
@@ -50,6 +58,12 @@
     "fabric-api": "*",
     "minecraft": "${minecraft_version}",
     "java": ">=25"
+  },
+  "custom": {
+    "lithium:options": {
+      "mixin.entity.collisions.movement": false,
+      "mixin.entity.collisions.intersection": false
+    }
   },
   "suggests": {
     "modmenu": "*",
