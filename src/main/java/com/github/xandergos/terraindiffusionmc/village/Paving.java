@@ -232,9 +232,10 @@ final class Paving {
         boolean cart = s.half >= 1.4;
         // each edge has its own line, one block deep at most
         double line = Layout.noise(along, side * 40, 9, s.seed + 21);
-        if (s.half > 1 && edge < (s.half < 1.7 ? line > 0.58 ? 0.6 : 0 : 0.2 + 0.65 * line)) return s.damp > 0.12 ? Blocks.GRASS_BLOCK : Blocks.COARSE_DIRT;
+        // where it climbs the edge is kept up: turf between the steps looks like holes in them
+        if (s.half > 1 && Math.abs(climb) < 0.25 && edge < (s.half < 1.7 ? line > 0.58 ? 0.6 : 0 : 0.2 + 0.65 * line)) return s.damp > 0.12 ? Blocks.GRASS_BLOCK : Blocks.COARSE_DIRT;
         boolean wet = low > 0.25 && Layout.noise(along, 7, 14, s.seed + 23) > 0.62 - 0.12 * s.damp && a < Math.max(1.2, w + 0.7);
-        if (wet) return low > 0.6 && s.damp > 0.5 && a < 0.8 && Layout.noise(along, 3, 5, s.seed + 25) > 0.5 ? Blocks.PACKED_MUD : Blocks.COARSE_DIRT;   // mud lies an eighth lower: too deep for a step onto a slab
+        if (wet) return Blocks.COARSE_DIRT;   // no mud: it lies an eighth lower, too deep for a step onto a slab
         boolean track = !cart || Math.abs(a - w) < 0.62;
         if (s.kind == Kind.GRAVEL) return cart && track && Layout.noise(along, 60, 21, s.seed + 27) < 0.55 ? Blocks.DIRT_PATH : Blocks.GRAVEL;
         if (Math.abs(climb) > 0.22 && Layout.noise(along, 90, 12, s.seed + 29) > 0.3) return Blocks.GRAVEL;

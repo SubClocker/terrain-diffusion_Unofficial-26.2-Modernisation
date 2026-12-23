@@ -92,7 +92,7 @@ public final class WorldCachesCheck {
                 "trees.core.Wood.DISC", "weather.core.WeatherPerf.NAMES",
                 "weather.snow.SnowRules.HIDES");
         not("stands for: there is nothing here; empty, and stays so",
-                "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE",
+                "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE", "village.Monasteries.NO_SITE",
                 "village.Overlay$Baked.NONE", "village.RoadTile.EMPTY", "village.Trades$Marks.NONE", "body.HeatSources$Result.NONE",
                 "explorer.ExplorerSettlements$Eyes.ALL");
         not("says itself which world it is of; another one at every change of world",
