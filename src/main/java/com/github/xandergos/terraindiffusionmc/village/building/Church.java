@@ -1139,22 +1139,17 @@ final class Church {
 
     /** A small ship under the ceiling of a church by the sea, hung up by those who came home. */
     private boolean boat(int z) {
-        int y = Math.max(3, hi - 4);
+        int y = Math.max(4, hi - 4), half = n > 3 ? 2 : 1;   // no larger than the room bears
         int[] up = new int[2];
         for (int e = 0; e < 2; e++) {   // a chain at the bow and one at the stern
-            int q = z + 4 * e - 2, v = y + 1;
+            int q = z + (e == 0 ? -half : half), v = y + 1;
             while (v < y + 9 && k.free(c, v, q)) v++;
             BlockState over = k.at(c, v, q);
             if (v < y + 2 || v > y + 8 || !over.isFaceSturdy(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO, Direction.DOWN)) return false;
             up[e] = v;
         }
-        for (int q = z - 2; q <= z + 2; q++) for (int v = y - 1; v < y + 3; v++) if (!k.free(c, v, q)) return false;
-        for (int q = z - 1; q <= z + 1; q++) k.set(c, y, q, l.board);
-        for (int s = -1; s <= 1; s += 2) k.set(c, y, z + 2 * s, stair(l.boardStair, s < 0 ? Direction.SOUTH : Direction.NORTH, true));
-        k.set(c, y + 1, z + 1, l.boardSlab);   // the raised deck at the stern
-        k.set(c, y - 1, z, hanging(B("lantern")));
-        k.set(c, y + 1, z, B("white_banner"));   // mast, yard and sail
-        for (int e = 0; e < 2; e++) for (int v = y + 1; v < up[e]; v++) k.set(c, v, z + 4 * e - 2, B("iron_chain"));
+        for (int q = z - half; q <= z + half; q++) for (int v = y - 1; v < y + 3; v++) if (!k.free(c, v, q)) return false;
+        Chapels.ship(k, l, c, y, z, half, up[0], up[1], true);
         return true;
     }
 

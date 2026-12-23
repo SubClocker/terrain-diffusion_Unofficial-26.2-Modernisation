@@ -81,8 +81,8 @@ public final class BuildingCatalogue {
         return canvas.doors.toArray(new int[0][]);
     }
 
-    /** Kinds of {@link #places}: a fire that heats a room, the household's firewood, where a guard stands, the chest with the arms, a horse's stand, the light of a lighthouse, the ledger of a town hall. */
-    public static final int PLACE_HEARTH = 0, PLACE_WOOD = 1, PLACE_GUARD = 2, PLACE_ARMS = 3, PLACE_STALL = 4, PLACE_LIGHT = 5, PLACE_LEDGER = 6;
+    /** Kinds of {@link #places}: a fire that heats a room, the household's firewood, where a guard stands, the chest with the arms, a horse's stand, the light of a lighthouse, the ledger of a town hall, a free grave of a burial ground (the cell of its stone). */
+    public static final int PLACE_HEARTH = 0, PLACE_WOOD = 1, PLACE_GUARD = 2, PLACE_ARMS = 3, PLACE_STALL = 4, PLACE_LIGHT = 5, PLACE_LEDGER = 6, PLACE_GRAVE = 7;
 
     /**
      * The places in and at a building that have a use, {@code {lx, ly, lz, kind}} in its own frame; the hearth and the arms are the
