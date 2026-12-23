@@ -62,10 +62,10 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         float[] lowfreq(int li0, int lj0, int li1, int lj1);
 
         /** Energy of the waves from each of {@link DeltaGrowth#ND} directions round native position (i, j), over open water. */
-        float[] waves(float i, float j);
+        float[] waves(double i, double j);
 
         /** Half the range of the tide (m) at native position (i, j). */
-        float tide(float i, float j);
+        float tide(double i, double j);
 
         /** A river's load (kg/s), given the one its basin sends down (tests set their own). */
         default float load(float kg) {
@@ -118,12 +118,12 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             }
 
             @Override
-            public float[] waves(float i, float j) {
+            public float[] waves(double i, double j) {
                 return openWaves(p, i, j);
             }
 
             @Override
-            public float tide(float i, float j) {
+            public float tide(double i, double j) {
                 return BarrierIslands.tideAmplitude(BarrierIslands.noisePos(i, j, p.planet() != null), p.glacialSeed());
             }
         }, hydro, rivers, seed, p.planet() != null);
@@ -141,7 +141,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
     }
 
     /** The waves' energy by direction over the open water within some kilometres of a mouth. */
-    private static float[] openWaves(WorldPipeline p, float i, float j) {
+    private static float[] openWaves(WorldPipeline p, double i, double j) {
         int lc = CoastEvolution.LC, ln = CoastEvolution.LN;
         int wi0 = Math.floorDiv((int) i - CoastEvolution.N / 2, lc) * lc, wj0 = Math.floorDiv((int) j - CoastEvolution.N / 2, lc) * lc;
         float[] e = CoastEvolution.waveEnergy(p, wi0, wj0);

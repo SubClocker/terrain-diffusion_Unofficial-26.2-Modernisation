@@ -76,14 +76,14 @@ public final class RiverDeltaCheck {
         }
 
         @Override
-        public float[] waves(float i, float j) {
+        public float[] waves(double i, double j) {
             float[] e = own.waves(i, j).clone();
             for (int k = 0; k < e.length; k++) e[k] *= wave;
             return e;
         }
 
         @Override
-        public float tide(float i, float j) {
+        public float tide(double i, double j) {
             return half >= 0f ? half : own.tide(i, j);
         }
 
