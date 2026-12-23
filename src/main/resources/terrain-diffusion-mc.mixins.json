@@ -57,6 +57,8 @@
     "PlacedFeatureFloraMixin",
     "ConfiguredFeatureCoastMixin",
     "ChunkGeneratorCoastMixin",
+    "ChunkMapUndoneMixin",
+    "EntityStorageUndoneMixin",
     "TreeFeatureDisturbanceMixin",
     "SnowAndFreezeDisturbanceMixin",
     "VerticalAnchorAbsoluteMixin",

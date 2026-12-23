@@ -169,6 +169,7 @@ final class RoadTile {
                     if (RoadNetwork.misses() != before || !h.still()) CACHE.remove(k, mine);   // the list could not be read, or another world was opened
                     else RoadBook.note(h, tx, tz, r);
                 } catch (RuntimeException e) {
+                    com.github.xandergos.terraindiffusionmc.world.LeftUndone.toldLess();
                     org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {
                     mine.complete(r);
