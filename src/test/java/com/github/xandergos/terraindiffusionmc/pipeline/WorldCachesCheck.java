@@ -131,7 +131,7 @@ public final class WorldCachesCheck {
         not("only which pipeline the blocks beside it are of; they are emptied",
                 "pipeline.PolynyaField.owner", "pipeline.SeaIceField.owner");
         not("emptied when the server stops, and only its thread puts anything in",
-                "world.LeftUndone.REFUSED", "farming.FarmClimate.CLIMATE", "farming.FarmClimate.SOIL", "farming.FarmClimate.SHELTER",
+                "world.LeftUndone.REFUSED", "farming.FarmClimate.CLIMATE", "farming.FarmClimate.SOIL", "farming.FarmClimate.SHELTER", "farming.FarmClimate.WAITING",
                 "farming.FarmClimate.TD_BIOMES", "farming.FarmClimate.NOT_TD", "farming.FarmInfoService.LAST",
                 "indoor.IndoorClimate.BY_CELL", "indoor.IndoorClimate.ROOMS", "indoor.IndoorClimate.OUTDOOR",
                 "indoor.IndoorClimate.GHOSTS", "indoor.IndoorClimate.PLAYERS", "indoor.IndoorClimate.lastOutdoors",
@@ -191,7 +191,7 @@ public final class WorldCachesCheck {
                 "pipeline.SeaIceField.testSource", "hydro.DeltaRCM.debugH", "worldgen.flora.FloraFeature.FORMT",
                 "worldgen.flora.FloraFeature.WHY", "worldgen.flora.FloraFeature.TAB", "village.SiteClimate.source",
                 "village.Travellers.anchor", "pipeline.OnnxModel.SPEED", "village.Country.source", "village.Terrain.source",
-                "village.HarbourLight.source", "village.HarbourSites.ground", "village.SiteSearch.ground", "village.SiteSurvey.source",
+                "village.HarbourLight.source", "village.MonasterySearch.room", "village.HarbourSites.ground", "village.SiteSearch.ground", "village.SiteSurvey.source",
                 "village.Place.source", "village.PlanStreets.force", "village.SettlementPlanner.size", "village.SettlementPlanner.beyond",
                 "village.Trades.rock", "explorer.MapFrontiersBridge.testStore");
         not("this list itself",

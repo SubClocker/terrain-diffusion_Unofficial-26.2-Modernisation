@@ -620,6 +620,14 @@ public final class LocalTerrainProvider {
         return e != null ? e.data : null;
     }
 
+    /** Whether {@link #peekTile} answers for all blocks from (x0, z0) to (x1, z1). */
+    public static boolean atHand(int x0, int z0, int x1, int z1) {
+        int shift = Integer.numberOfTrailingZeros(TerrainDiffusionConfig.tileSize());
+        for (int tz = z0 >> shift; tz <= z1 >> shift; tz++)
+            for (int tx = x0 >> shift; tx <= x1 >> shift; tx++) if (peekTile(tx << shift, tz << shift) == null) return false;
+        return true;
+    }
+
     /** Tiles asked for by {@link #requestTiles} and not made yet. */
     private static final java.util.Set<CacheKey> TILE_REQUESTS = ConcurrentHashMap.newKeySet();
     /** At most this many at once, made one after the other, so that new ground never waits for more than one of them. */

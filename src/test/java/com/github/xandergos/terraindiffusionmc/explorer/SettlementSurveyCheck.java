@@ -188,7 +188,7 @@ public class SettlementSurveyCheck {
             Monasteries.Site s = Monasteries.onGround(m);
             Map<String, Object> o = lit(all).stream().filter(q -> q.get("id").equals(Long.toHexString(Sights.id(m)))).findFirst().orElse(null);
             if (s != null) one = m;
-            right &= s == null ? o == null : o != null && o.get("state").equals("certain") && o.get("x").equals(s.x()) && o.get("z").equals(s.z()) && o.get("buildings").equals(Monasteries.buildings(s.size())) && o.containsKey("ruin") == m.ruin();
+            right &= s == null ? o == null : o != null && o.get("state").equals("certain") && o.get("x").equals(s.x()) && o.get("z").equals(s.z()) && o.get("buildings").equals(Monasteries.buildings(s.gate().size())) && o.containsKey("ruin") == m.ruin();
         }
         check("where the ground is made they stand where it has them", right && one != null);
         long id = Sights.id(one);

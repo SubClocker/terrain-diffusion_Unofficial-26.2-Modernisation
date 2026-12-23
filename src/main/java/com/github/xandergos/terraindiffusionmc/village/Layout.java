@@ -105,9 +105,14 @@ final class Layout {
 
     /** Whether a trunk stands nearer to a column than {@link #CLEAR}. */
     boolean trunk(int x, int z) {
+        return trunk(x, z, CLEAR);
+    }
+
+    /** Whether a trunk stands fewer than {@code far} columns away. */
+    boolean trunk(int x, int z, int far) {
         for (Things.Planting p : trees) {
             int in = p.thick() ? 1 : 0, dx = Math.max(p.x() - x, x - p.x() - in), dz = Math.max(p.z() - z, z - p.z() - in);
-            if (Math.max(dx, dz) < CLEAR) return true;
+            if (Math.max(dx, dz) < far) return true;
         }
         return false;
     }

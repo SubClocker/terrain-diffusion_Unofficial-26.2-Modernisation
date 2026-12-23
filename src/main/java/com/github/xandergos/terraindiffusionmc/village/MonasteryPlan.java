@@ -102,6 +102,8 @@ final class MonasteryPlan {
     /** 0 poor, 1 common, 2 rich. */
     private final int wealth;
     private final boolean ruin, dry;
+    /** Whether only the room for it is asked for; and whether nothing but the one house has room that is cell and chapel in one. */
+    private boolean only, alone;
     private final List<Piece> pieces = new ArrayList<>();
     private Layout l;
 
@@ -119,13 +121,24 @@ final class MonasteryPlan {
 
     /** The monastery of a site; of a smaller size where the ground does not carry what it wants; null where nothing fits. */
     static MonasteryPlan of(Site s, Palette pal, Terrain t) {
-        for (int size = s.size(); size >= 0; size--) {
+        return of(s, pal, t, false);
+    }
+
+    /** What {@link #of} plans there as far as its houses, its {@link #size} and its gate, null where that is nothing: the same search, without the rest of the plan. */
+    static MonasteryPlan room(Site s, Palette pal, Terrain t) {
+        return of(s, pal, t, true);
+    }
+
+    private static MonasteryPlan of(Site s, Palette pal, Terrain t, boolean only) {
+        for (int size = s.size(); size >= -1; size--) {
             // a hermit's door looks to whoever comes up the way, a larger house looks out over the land
             Direction view = Things.dir(s.facing()), road = size > 1 || s.road() == null ? view : Things.dir((float) Math.atan2(s.road().z() - s.z(), s.road().x() - s.x()));
             for (Direction front : road == view ? new Direction[]{view} : new Direction[]{road, view}) for (Form f : forms(s, pal, size)) {
                 MonasteryPlan p = new MonasteryPlan(s, pal, t, front);
-                p.size = size;
+                p.size = Math.max(0, size);
+                p.alone = size < 0;
                 p.form = f;
+                p.only = only;
                 if (p.core() && p.finish()) return p;
             }
         }
@@ -266,7 +279,7 @@ final class MonasteryPlan {
     /** One, two or three who live by themselves. */
     private void hermits() {
         boolean bare = pal.tradition() == Tradition.NORTH_COAST || s.place() == Place.ISLAND && pal.tradition() != Tradition.BOREAL, flip = roll(4) < 0.5;
-        int kind = Math.floorMod(s.of().shape(), 3);
+        int kind = alone ? 0 : Math.floorMod(s.of().shape(), 3);
         if (size == 0) {
             if (bare && kind != 0) { add(BuildingType.HERMITAGE, 1, 0, 0, 0, 0); add(BuildingType.CHAPEL, 1, flip ? 10 : -10, 1, 0, 1); }
             else if (kind == 1) { add(BuildingType.HERMITAGE, 2, 0, 0, 0, 0); add(BuildingType.CHAPEL, 1, flip ? 11 : -11, 0, 0, 1); }
@@ -396,6 +409,7 @@ final class MonasteryPlan {
         for (Piece p : pieces) site(p);
         boolean[] in = inside();
         if (!wall(in)) return false;
+        if (only) return true;
         forecourt(in);
         paths();
         layFields(in);

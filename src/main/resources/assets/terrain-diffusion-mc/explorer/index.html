@@ -6548,7 +6548,7 @@ function drawPlaces(g) {
     g.globalAlpha = alpha * (l.about ? 0.7 : 1); if (keep) vilCastle(g, X, Y, k * (VIL_KEEP[l.kind] || 1), l); else (lit ? vilFlare : vilCloister)(g, X, Y, lit ? k : 1.12 * k, l.about, l.ruin); g.globalAlpha = alpha;
     vil.hits.push([l, X, Y, 9]); signs.push(lit ? [{ id: l.id, buildings: 25 }, X + 3 * k, Y + 3 * k, 6 * k] : [{ id: l.id, buildings: 25 }, X, Y, 8 * k]);
     if (km <= 0.5 || sel) addLabel({ o: Object.assign({ group: 'sight' }, l), text: vilSight(l), x: X, y: Y, anchor: 'l', symR: (lit ? 12 : 8) * k, sym: () => {}, signs, of: { buildings: 0 }, size: 11, bold: false, spacing: 0, prio: sel ? 950 : 556,
-      fill: lit ? '#ffe6f7' : keep ? '#fff0df' : '#e6f0ff', halo: lit ? 'rgba(44,8,36,0.85)' : keep ? 'rgba(38,22,10,0.88)' : 'rgba(10,22,44,0.85)', sub: R > 80 ? 'about here' : '', subFill: lit ? '#f0cfe4' : keep ? '#ecd6bf' : '#c8d6ec' });
+      fill: lit ? '#ffe6f7' : keep ? '#fff0df' : '#e6f0ff', halo: lit ? 'rgba(44,8,36,0.85)' : keep ? 'rgba(38,22,10,0.88)' : 'rgba(10,22,44,0.85)', sub: l.about && !lit && !keep ? 'may stand here' : R > 80 ? 'about here' : '', subFill: lit ? '#f0cfe4' : keep ? '#ecd6bf' : '#c8d6ec' });
   }
   g.restore();
 }
@@ -6641,7 +6641,7 @@ function vilLook(l) {
     (keep ? (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.watches && !l.ruin ? kv(l.pillagers ? 'Built to watch' : 'Watches', VIL_WATCH[l.watches] || l.watches) : '') : '') +
     (lit || keep ? '' : kv('Buildings', l.about ? `about ${l.buildings}` : l.buildings) + (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.lives && l.lives.length && !l.ruin ? kv('Lives from', l.lives.map(w => VIL_WORK[w] || w).join(', ')) : '')) +
     kv(l.about ? 'Position, roughly' : 'Position', `x ${l.x} · z ${l.z}` + (l.about ? `<br>within ${l.about.toLocaleString('en-US')} blocks` : '')) +
-    (l.about ? '<div class="hint">The land here is not made yet. It decides the exact spot, ' + (lit ? 'how the light shows, or that there is no room for one' : keep ? 'how large it is, or that there is no room for one' : 'how many buildings there are, or that none stand here') + '.</div>' : '') +
+    (l.about ? `<div class="hint">${lit || keep ? '' : 'A monastery may stand here. '}` + 'The land here is not made yet. It decides the exact spot, ' + (lit ? 'how the light shows, or that there is no room for one' : keep ? 'how large it is, or that there is no room for one' : 'its name and how many buildings there are, or that there is no room for one') + '.</div>' : '') +
     `<div class="row rc-btns"><button data-v="go">Go there</button>${near ? `<button data-v="near">Show ${escapeHtml(near)}</button>` : ''}<button data-v="wp" ${state.wpAvailable ? '' : 'disabled title="Waypoints need an open world"'}>Make waypoint</button>` +
     `<button data-v="tp" ${state.canTeleport ? '' : `disabled title="${escapeHtml(state.tpReason || '')}"`}>Teleport</button><button data-v="close">Close</button></div>`;
   el.style.display = 'block';

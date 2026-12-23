@@ -111,7 +111,7 @@ public class MonasteryStandCheck {
                 else System.out.println("     shut: " + s.place() + " " + b.plan.form + " " + b.plan.size + " at " + s.x() + " " + s.z() + ", gate " + b.plan.gate());
             }
         }
-        check(n + " of " + (n + gone) + " monasteries are built, " + small + " smaller than their ground allows: " + forms, n > 0 && gone <= n / 4);
+        check(n + " of " + (n + gone) + " monasteries that have a place are built, " + small + " smaller than their ground allows: " + forms, n > 0 && gone == 0);
         check("the same blocks in another order of the chunks, " + blocks / Math.max(1, n) + " each", same && blocks > 1000L * n);
         check("no chunk looks into another, " + outside, outside == 0);
         check("on dry land", dry);

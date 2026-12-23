@@ -68,28 +68,86 @@ final class MonasteryStand extends LoneStand {
         return KEPT.of(s.of().id(), s.of().world(), at.shift(), () -> plan(s), () -> Monasteries.none(s.of()));
     }
 
-    private static MonasteryStand plan(Monasteries.Site s) {
+    /** Blocks round the ground for the houses which a road goes round too, for what stands at its edge. */
+    private static final int EDGE = 8;
+
+    /** The columns of a tile that are kept for the houses and gardens of monasteries, so that roads go round them; null: none. Waits until it is decided where they stand. */
+    static boolean[] quiet(Terrain t) {
+        boolean[] q = null;
+        for (Monasteries.Site s : Monasteries.near(t.x0 + t.w / 2, t.z0 + t.h / 2, 3 * t.w / 4)) {
+            Monasteries.Ground g = s.ground();
+            for (int k = 0; k < g.use().length; k++) {
+                if (g.use()[k] != 2) continue;
+                int x = g.x0() + k % g.columns() * g.step(), z = g.z0() + k / g.columns() * g.step();
+                for (int b = Math.max(t.z0, z - EDGE); b < Math.min(t.z0 + t.h, z + g.step() + EDGE); b++)
+                    for (int a = Math.max(t.x0, x - EDGE); a < Math.min(t.x0 + t.w, x + g.step() + EDGE); a++) {
+                        if (q == null) q = new boolean[t.w * t.h];
+                        q[t.i(a, b)] = true;
+                    }
+            }
+        }
+        return q;
+    }
+
+    private static Terrain ground(Monasteries.Site s) {
         int r = s.radius() + ROUND;
-        Terrain t = Terrain.box(s.x() - r, s.z() - r, 2 * r, 2 * r);
+        return Terrain.box(s.x() - r, s.z() - r, 2 * r, 2 * r);
+    }
+
+    /**
+     * The place with the gate its road leads to, when a church or chapel and a house have room there; else null. {@link
+     * Monasteries} asks this before it takes a place, so whatever is taken can be built: {@link #plan} asks the same
+     * question on the same ground.
+     */
+    static Monasteries.Site fits(Monasteries.Site s) {
+        Terrain t = ground(s);
+        Palette pal = LightStand.palette(t, s.of().near().s());
+        MonasteryPlan p = s.road().reached() ? MonasteryPlan.room(s, pal, t) : MonasteryPlan.of(s, pal, t);
+        // (without a road there has to be a landing one gets to)
+        if (p == null || !s.road().reached() && !new MonasteryStand(p, t).lands(t, new boolean[t.w * t.h], s, pal)) return null;
+        MonasteryPlan.Gate g = p.gate();
+        return s.with(new Monasteries.Gate(g.x(), g.z(), (float) Math.atan2(g.out().getStepZ(), g.out().getStepX()), p.size));
+    }
+
+    private static MonasteryStand plan(Monasteries.Site s) {
+        Terrain t = ground(s);
         boolean[] road = roads(t);
         Palette pal = LightStand.palette(t, s.of().near().s());
-        Monasteries.Ground g = without(s.ground(), t, road);
+        // no field lies on a road; the houses stand as they were planned when the place was chosen, for the road leads to that gate
+        Monasteries.Ground g = without(s.ground(), t, road, 1);
         MonasteryPlan plan = MonasteryPlan.of(g == s.ground() ? s : s.on(g), pal, t);
+        if (plan != null && crossed(plan, t, road)) {   // (where a road could not go round, they make way for it as far as they can)
+            MonasteryPlan o = MonasteryPlan.of(s.on(without(s.ground(), t, road, 2)), pal, t);
+            if (o != null) plan = o;
+        }
         if (plan == null) return null;
         MonasteryStand m = new MonasteryStand(plan, t);
         if (s.road().reached()) m.end = MonasteryRoads.end(s.of());
         // the name the signposts give the end of its road, with what it is
         if (!s.of().ruin()) m.board = new String[]{SettlementNames.of(MonasteryRoads.end(s.of())), plan.size == 0 ? "Hermitage" : plan.size < 4 ? "Monastery" : "Abbey"};
         MonasteryPlan.Gate o = plan.gate();
-        Route.Params how = path(plan.size < 2 ? 0.6 : plan.size < 4 ? 1.1 : 1.6);
-        Paving.Kind kind = plan.size > 1 ? Paving.Kind.EARTH : Paving.Kind.TRAIL;
         if (!s.road().reached()) {
-            if (o == null || !m.lands(t, road, s, o, how, kind, pal)) return null;
-        } else if (o != null) m.way(t, road, o.x(), o.y(), o.z(), o.out().getStepX(), o.out().getStepZ(), s.of().near().x(), s.of().near().s().z(), how, kind, pal, s.of().seed());
+            if (!m.lands(t, road, s, pal) && !m.lands(t, new boolean[road.length], s, pal)) return null;
+        } else if (o != null) m.way(t, road, o.x(), o.y(), o.z(), o.out().getStepX(), o.out().getStepZ(), s.of().near().x(), s.of().near().s().z(), m.how(), m.kind(), pal, s.of().seed());
         List<BuildingSite> all = new ArrayList<>(plan.sites);
         if (m.pier != null) all.add(m.pier);
         m.mark(all, 3);
         return m;
+    }
+
+    /** How its own way is laid. */
+    private Route.Params how() {
+        return path(plan.size < 2 ? 0.6 : plan.size < 4 ? 1.1 : 1.6);
+    }
+
+    private Paving.Kind kind() {
+        return plan.size > 1 ? Paving.Kind.EARTH : Paving.Kind.TRAIL;
+    }
+
+    /** Whether a road runs over what is built. */
+    private static boolean crossed(MonasteryPlan p, Terrain t, boolean[] road) {
+        for (int i = 0; i < road.length; i++) if (road[i] && p.takes(t.x0 + i % t.w, t.z0 + i / t.w)) return true;
+        return false;
     }
 
     @Override
@@ -109,7 +167,9 @@ final class MonasteryStand extends LoneStand {
     private static final int ALONG = 48, STEP = 7;
 
     /** Sets a landing on the shore near the place found for it and lays the way from the gate down to it; false where neither goes. */
-    private boolean lands(Terrain t, boolean[] road, Monasteries.Site s, MonasteryPlan.Gate o, Route.Params how, Paving.Kind kind, Palette pal) {
+    private boolean lands(Terrain t, boolean[] road, Monasteries.Site s, Palette pal) {
+        MonasteryPlan.Gate o = plan.gate();
+        if (o == null) return false;
         List<int[]> shore = new ArrayList<>();
         for (int z = Math.max(t.z0 + 1, s.landZ() - ALONG); z < Math.min(t.z0 + t.h - 1, s.landZ() + ALONG); z++)
             for (int x = Math.max(t.x0 + 1, s.landX() - ALONG); x < Math.min(t.x0 + t.w - 1, s.landX() + ALONG); x++) {
@@ -136,7 +196,7 @@ final class MonasteryStand extends LoneStand {
                 int[] d = LightStand.door(b);
                 if (!t.in(d[0], d[1]) || t.wet(d[0], d[1]) || takes(d[0], d[1]) || Math.abs(t.ground(d[0], d[1]) - b.groundY()) > 3) continue;
                 pier = b;
-                if (way(t, road, o.x(), o.z(), Math.atan2(o.out().getStepZ(), o.out().getStepX()), d[0], d[1], Math.atan2(-d[3], -d[2]), true, how, kind, pal, s.of().seed())) return true;
+                if (way(t, road, o.x(), o.z(), Math.atan2(o.out().getStepZ(), o.out().getStepX()), d[0], d[1], Math.atan2(-d[3], -d[2]), true, how(), kind(), pal, s.of().seed())) return true;
                 pier = null;
                 if (++ways > 5) return false;
             }

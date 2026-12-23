@@ -125,12 +125,12 @@ public class MonasteryRoadsCheck {
             RoadNetwork.Link g = RoadNetwork.standing(listed(l, to), false, true);
             double ex = g.pbx + to.shiftX(), ez = g.pbz;
             if (s == null || !s.road().reached()) {
-                if (g.bareB) bare++;
+                if (RoadNetwork.gone(g)) bare++;
                 else far++;
                 continue;
             }
             stand++;
-            if (Math.hypot(ex - s.road().x(), ez - s.road().z()) < 60) ends++;
+            if (Math.hypot(ex - s.gate().x(), ez - s.gate().z()) < 28) ends++;
             int at = s.ground().at((int) ex, (int) ez);
             if (at < 0 || s.ground().use()[at] != 2) clear++;
             if (stand > 6 && (stand > 30 || walkers > 13 || height(s.x(), s.z()) - height(s.road().x(), s.road().z()) < 4)) continue;   // (more of those that lie above their road)
@@ -158,9 +158,9 @@ public class MonasteryRoadsCheck {
         check("from a settlement with roads, " + near + " of them from the nearest", from == with);
         check(paths + " are footpaths, those to abbeys country roads", big == with);
         check("every place along it knows the road, " + found + " of " + points, found == points);
-        check("where one stands the road ends beside it, " + ends + " of " + stand, ends == stand && stand > 0);
+        check("where one stands the road ends before its gate, " + ends + " of " + stand, ends == stand && stand > 0);
         check("outside its walls, " + clear, clear >= stand - 1);
-        check("where none stands it ends at a farm, " + bare, far == 0);
+        check("where none stands there is no road, " + bare, far == 0);
         check("the ground carries the last stretch, " + line + " of " + Math.min(6, stand), line >= Math.min(6, stand) - 1);
         check("the monastery's way comes to it, " + on + " of " + ways, on >= ways - 1 && ways > 0);
         check("somebody who walks it comes to the gate, " + there + " of " + walkers + ", and home again, " + back, walkers > 0 && there == walkers && back == walkers);
@@ -205,7 +205,7 @@ public class MonasteryRoadsCheck {
         // where the ground carries none after all
         SettlementIndex.clear();
         list = Monasteries.in(3000 - R, 3000 - R, R - 3000, R - 3000);   // (nothing is known of them before the list is asked for)
-        int told = 0, left = 0, farms = 0;
+        int told = 0, left = 0, laid2 = 0, named = 0;
         for (Monasteries.Monastery m : list) {
             if (told > 3 || !MonasteryRoads.leads(m)) continue;
             Monasteries.none(m);
@@ -213,15 +213,15 @@ public class MonasteryRoadsCheck {
             SettlementIndex.Placed to = MonasteryRoads.to(m);
             for (RoadNetwork.Link l : MonasteryRoads.of(to.s())) {
                 if (MonasteryRoads.monastery(l.b).id() != m.id()) continue;
-                if (RoadNetwork.standing(l, false, true).bareB) left++;
-                RoadTile tile = end(l, to);
-                boolean farm = false;
-                for (com.github.xandergos.terraindiffusionmc.village.building.BuildingSite b : tile.sites) farm |= b.type() == com.github.xandergos.terraindiffusionmc.village.building.BuildingType.FARMHOUSE;
-                if (farm) farms++;
-                else System.out.println("     no farm at the end near " + m.x() + " " + m.z() + " " + tile.notes);
+                if (RoadNetwork.gone(l) && RoadNetwork.linksOf(to.s()).stream().noneMatch(p -> p.l().key == l.key)) left++;
+                // (both ends, and the middle)
+                int T = Terrain.size(), k = l.xs.length / 2;
+                for (double[] q : new double[][]{{l.pax, l.paz}, {l.xs[k], l.zs[k]}, {l.pbx, l.pbz}})
+                    for (RoadTile.Pass p : RoadTile.tile(Math.floorDiv((int) Math.floor(q[0] + to.shiftX()), T) * T, Math.floorDiv((int) Math.floor(q[1]), T) * T).passes) if (p.link().key == l.key) laid2++;
+                if (Sights.name(Sights.id(m)) != null) named++;
             }
         }
-        check("where nothing found room for " + told + " the road ends bare, " + left + ", at a farm, " + farms, told > 0 && left == told && farms > 0);
+        check("where nothing has room for " + told + " the town knows of no road, " + left + "; tiles with one of them " + laid2 + ", maps with their names " + named, told > 0 && left == told && laid2 == 0 && named == 0);
 
         // a thread that may not wait
         SettlementIndex.clear();

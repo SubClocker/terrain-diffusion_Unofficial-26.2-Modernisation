@@ -17,7 +17,7 @@ import net.minecraft.server.level.ServerPlayer;
  * wait behind the game's own tiles, until somebody comes to need the region being made.
  */
 public final class SettlementAhead {
-    private static final int EVERY = 40, SITES = 3000;
+    private static final int EVERY = 40, SITES = 3000, ROADS = 1500;
     /** Ticks without a new attempt after one that failed. */
     private static final int PAUSE = 1200;
     private static volatile boolean failed;
@@ -72,6 +72,7 @@ public final class SettlementAhead {
             if (more == null && p.level() == ow) more = CoastLights.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
             if (more == null && p.level() == ow) more = Monasteries.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
             if (more == null && p.level() == ow) more = Castles.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
+            if (more == null && p.level() == ow) more = MonasteryRoads.undecidedNear(p.getBlockX(), p.getBlockZ(), ROADS);
         }
         SettlementIndex.missed();   // (what these did not know is nobody else's question)
         if (at == null && site == null && more == null || !BUSY.compareAndSet(false, true)) return;

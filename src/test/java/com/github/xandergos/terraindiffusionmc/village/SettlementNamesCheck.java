@@ -282,7 +282,7 @@ public class SettlementNamesCheck {
             if (s == null) continue;
             maps++;
             if (m.ruin()) ruins++;
-            String n = names.get(MonasteryRoads.end(m).id()), kind = s.size() == 0 ? "Hermitage" : s.size() < 4 ? "Monastery" : "Abbey", whole = (m.ruin() ? "Ruins of " : "") + n + " " + kind;
+            String n = names.get(MonasteryRoads.end(m).id()), kind = s.gate().size() == 0 ? "Hermitage" : s.gate().size() < 4 ? "Monastery" : "Abbey", whole = (m.ruin() ? "Ruins of " : "") + n + " " + kind;
             long sight = Sights.id(m);
             Object one = eyes.newInstance(false, Set.of(), Set.of(sight), null);
             if (!n.equals(((Map<String, Object>) card.invoke(null, sight, one)).get("name"))) cards++;

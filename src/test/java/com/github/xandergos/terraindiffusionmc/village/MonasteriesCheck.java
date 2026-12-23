@@ -138,9 +138,16 @@ public class MonasteriesCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
-    /** Hills with valleys, a sea here and there, and a west where nobody but monks can live: the made-up land of other checks too. */
-    public static void world() {
+    /** Hills with valleys, a sea here and there, and a west where nobody but monks can live: the made-up land of other checks too, with its finished ground. */
+    public static void world() throws ReflectiveOperationException {
+        SettlementListCheck.blocks();
+        java.lang.reflect.Field f = WorldScaleManager.class.getDeclaredField("currentScale");
+        f.setAccessible(true);
+        f.set(null, SCALE);
         SettlementIndex.setForTools(SCALE, 42, 1);
+        Terrain.source = (x, z, T) -> LightStandCheck.tile(MonasteryStandCheck::height, x, z, T);
+        Country.source = (x, z) -> LightStandCheck.sheet(MonasteryStandCheck::height, x, z);
+        Trades.rock = (x, z) -> y -> net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
         // nobody lives in the west: too cold for grain, but not for monks
         SiteClimate.setSource((i, j) -> new float[]{height(i + 0.5, j + 0.5), j < -4 ? -2f : 11f, 700f, j < -4 ? 90f : 800f, 30f});
         SiteSurvey.source = MonasteriesCheck::survey;
@@ -170,7 +177,7 @@ public class MonasteriesCheck {
             off &= !book.sight(bob, s.x(), s.z() - from - 10).contains(id);
             near &= book.sight(ann, s.x() + from - 10, s.z()).contains(id) && seen.add(id) && book.sight(ann, s.x(), s.z()).isEmpty();
             Sights.Seen t = Sights.seen(id, Set.of());
-            told &= t.x() == s.x() && t.z() == s.z() && t.size() == s.size() && t.ruin() == m.ruin() && t.lamp() == null && t.near().isEmpty();
+            told &= t.x() == s.x() && t.z() == s.z() && t.size() == s.gate().size() && t.ruin() == m.ruin() && t.lamp() == null && t.near().isEmpty();
         }
         check("a player discovers one from its fields or from 128 blocks, not from farther off", near && off && book.sightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
         check("the map is told where it stands, and not of a settlement the player does not know", told);
@@ -185,17 +192,11 @@ public class MonasteriesCheck {
      * cannot be listed, so that a tile of roads is given up.
      */
     private static void givenUp(Path dir) throws Exception {
-        java.lang.reflect.Field f = WorldScaleManager.class.getDeclaredField("currentScale");
-        f.setAccessible(true);
-        f.set(null, SCALE);
         world();
         SiteSurvey.source = (i, j, n) -> {
             if (broken) throw new IllegalStateException("(meant to fail: no more is worked out)");
             return survey(i, j, n);
         };
-        Terrain.source = (x, z, T) -> LightStandCheck.tile(MonasteryStandCheck::height, x, z, T);
-        Country.source = (x, z) -> LightStandCheck.sheet(MonasteryStandCheck::height, x, z);
-        Trades.rock = (x, z) -> y -> net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
         SettlementIndex.open(dir, null);
         Monasteries.Site s = null;
         String want = null;

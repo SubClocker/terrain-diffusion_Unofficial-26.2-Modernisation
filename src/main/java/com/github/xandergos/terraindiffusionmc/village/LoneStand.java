@@ -96,11 +96,16 @@ abstract class LoneStand {
 
     /** The ground with that of the roads taken out of it; the same where none crosses. */
     static Monasteries.Ground without(Monasteries.Ground g, Terrain t, boolean[] road) {
+        return without(g, t, road, 2);
+    }
+
+    /** The same, but where more than {@code most} may be done with the ground it stays as it is. */
+    static Monasteries.Ground without(Monasteries.Ground g, Terrain t, boolean[] road, int most) {
         byte[] use = null;
         for (int i = 0; i < road.length; i++) {
             if (!road[i]) continue;
             int at = g.at(t.x0 + i % t.w, t.z0 + i / t.w);
-            if (at < 0 || g.use()[at] == 0) continue;
+            if (at < 0 || g.use()[at] == 0 || g.use()[at] > most) continue;
             if (use == null) use = g.use().clone();
             use[at] = 0;
         }

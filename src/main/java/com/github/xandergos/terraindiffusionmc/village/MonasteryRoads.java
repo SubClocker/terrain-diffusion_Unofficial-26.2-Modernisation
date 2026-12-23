@@ -12,8 +12,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Such a road is a {@link RoadNetwork.Link} like any other, so the tiles, the plans of the settlements and the travellers
  * need not know about it. Its end b is a made-up settlement without buildings ({@link #is}), which is not in the list: it
- * stands where the monastery is listed, and its road ends where the monastery's own way comes out to meet it
- * ({@link #arrives}). Where no ground carries the monastery a farm stands at the end of the road, as RoadWorks has it.
+ * stands where the monastery is listed, and its road ends before the gate that was planned for it on the finished ground
+ * ({@link Monasteries.Gate}). Where no ground carries the monastery there is no road either ({@link #gone}): whoever lays
+ * a stretch of it, plans the settlement it begins at or writes a signpost has that decided first.
  *
  * <p>A road follows from the list alone, so it is the same for every tile. The questions reach {@value #FAR_KM} km round
  * a tile for the gaps between the settlements ({@link Monasteries#leading}) and further only for the few whose road may
@@ -22,8 +23,8 @@ import java.util.concurrent.ConcurrentHashMap;
 final class MonasteryRoads {
     /** Km from a monastery to the settlement its road leads to, at most: the list has none farther out. */
     static final int FAR_KM = 44;
-    /** Blocks from the edge of the monastery to the end of the road; the way between is the monastery's own. */
-    private static final double OUT = 26;
+    /** Blocks from the gate of the monastery to the end of the road; the way between is the monastery's own. */
+    private static final double OUT = 23;
     /** Blocks of a square for which the roads are kept together. */
     private static final int SQUARE = 1024;
     private static final long MARK = 1L << 62;
@@ -90,15 +91,28 @@ final class MonasteryRoads {
 
     private static SettlementIndex.Placed at(Monasteries.Monastery m, Monasteries.Site s, int shift) {
         if (s == null || !s.road().reached()) return null;
-        double h = s.road().from();
-        return new SettlementIndex.Placed(end(m, (int) Math.floor(s.road().x() + 0.5 + OUT * Math.cos(h)), (int) Math.floor(s.road().z() + 0.5 + OUT * Math.sin(h))), shift);
+        double h = s.gate().out();
+        return new SettlementIndex.Placed(end(m, (int) Math.floor(s.gate().x() + 0.5 + OUT * Math.cos(h)), (int) Math.floor(s.gate().z() + 0.5 + OUT * Math.sin(h))), shift);
+    }
+
+    /** Whether it is decided that this is the end of a road to a monastery that does not stand, or cannot be reached on foot: then there is no road. Never waits. */
+    static boolean gone(SettlementIndex.Settlement end) {
+        if (!is(end)) return false;
+        SettlementIndex.Standing s = peek(new SettlementIndex.Placed(end, 0));
+        return s.decided() && s.place() == null;
+    }
+
+    /** Has it decided whether the monasteries stand that a settlement has roads to. May wait for their ground. */
+    static void decide(SettlementIndex.Settlement s) {
+        SettlementIndex.Placed p = RoadNetwork.enabled() ? SettlementIndex.listed(new SettlementIndex.Placed(s, 0)) : null;
+        if (p != null) for (RoadNetwork.Link l : of(p.s())) onGround(new SettlementIndex.Placed(l.b, 0));
     }
 
     /** The direction (away from the monastery) in which the road leaves the end that {@link #onGround} gave; NaN when it is not known. */
     static double arrives(SettlementIndex.Settlement end) {
         Monasteries.Monastery m = monastery(end);
         Monasteries.Site s = m == null || !Monasteries.decided(m) ? null : Monasteries.peek(m);
-        return s == null ? Double.NaN : s.road().from();
+        return s == null ? Double.NaN : s.gate().out();
     }
 
     // ------------------------------------------------------------------ the roads
@@ -136,6 +150,25 @@ final class MonasteryRoads {
         c = List.copyOf(c);
         if (SQUARES.size() > 20_000) SQUARES.clear();
         return h.put(SQUARES, k, c);
+    }
+
+    /**
+     * What is still to be worked out so that every road within {@code within} blocks (each way) of block (x, z) that leads to
+     * a monastery is known to lead somewhere, one step of it, for a thread that may wait; or null. Makes nothing itself.
+     */
+    static Runnable undecidedNear(int x, int z, int within) {
+        if (!RoadNetwork.enabled()) return null;
+        for (int uz = Math.floorDiv(z - within, SQUARE); uz <= Math.floorDiv(z + within, SQUARE); uz++)
+            for (int ux = Math.floorDiv(x - within, SQUARE); ux <= Math.floorDiv(x + within, SQUARE); ux++) {
+                List<RoadNetwork.PlacedLink> c = SQUARES.get(SettlementIndex.key(ux, uz));
+                final int fx = ux, fz = uz;
+                if (c == null) return () -> square(fx, fz);
+                for (RoadNetwork.PlacedLink p : c) {
+                    SettlementIndex.Placed end = new SettlementIndex.Placed(p.l().b, 0);
+                    if (!peek(end).decided()) return () -> onGround(end);
+                }
+            }
+        return null;
     }
 
     /** The roads from a settlement to monasteries, as listed, in its own frame. */
