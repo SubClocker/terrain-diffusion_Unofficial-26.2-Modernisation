@@ -177,7 +177,7 @@ final class Halls {
         entrance(a, i, wall);
         for (int o = -1; o <= 1; o += 2) if (h.b.w() > 8) m.pane(wall, a, i + 3 * o, 1, 3);
         if (porch != null) porchFloor(porch);
-        else if (k.roll(554) < 0.5 && !l.flat) balcony(a, i);
+        else if (k.roll(554) < 0.5 && !l.flat) banner(a);
         Room r = in.room(h.inner(), 0, high, new int[]{cx, h.b.z0() + 1});
         if (aisle != null) {
             Direction q = left ? Direction.EAST : Direction.WEST;
@@ -285,13 +285,12 @@ final class Halls {
         }
     }
 
-    /** A balcony for proclamations is a sill of boards on brackets with a door high in the gable in richer regions; here a painted shield and cloth. */
-    private void balcony(Face a, int i) { banner(a); }
-
+    /** Two cloths in the colour of the place, where the wall is solid behind them. */
     private void banner(Face a) {
         for (int s = -1; s <= 1; s += 2) {
             int i = a.n / 2 + 2 * s;
-            for (int y = 3; y > 1; y--) if (Kit.full(a.at(i, y, 0)) && a.free(i, y, 1) && a.free(i, y - 1, 1)) { a.set(i, y, 1, facing(B(l.cloth + "_wall_banner"), Direction.NORTH)); break; }
+            for (int y = 3; y > 1; y--) if (Kit.full(a.at(i, y, 0)) && Kit.full(a.at(i, y - 1, 0)) && a.free(i, y, 1) && a.free(i, y - 1, 1)) {   // on the wall, not over a pane
+                a.set(i, y, 1, facing(B(l.cloth + "_wall_banner"), Direction.NORTH)); break; }
         }
     }
 

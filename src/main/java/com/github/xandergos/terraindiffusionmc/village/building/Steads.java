@@ -240,7 +240,7 @@ final class Steads {
             Wall wall = l.single == Wall.LATTICE ? Wall.BOARDS : l.single;
             int high = Math.min(b.w(), b.d()) > 9 ? 5 : 4;
             Wing g = m.add(b, high, wall).roof(porch ? new Box(b.x0(), zf, b.x1(), b.z1()) : b, !gable, sh.ends()).floor(l.t == Tradition.STEPPE || l.t == Tradition.SAVANNA || l.t == Tradition.DESERT ? l.floor : m.work());
-            g.ceiling = false;
+            g.ceiling = l.winter < 2 && !l.flat;   // open to the roof only where the winters are mild: the heat would go up there
             m.build();
             // ---- the end with the chambers and the store
             int deep = 4;
@@ -250,7 +250,7 @@ final class Steads {
             for (int i = 1; i < n - 1; i++) for (int y = 0; y < high; y++) set(gable, end, i, 0, y);
             for (int j = 1; j < deep; j++) for (int y = 0; y < high; y++) set(gable, end, cut, j, y);
             if (!l.flat) sh.ceiling(end, high);
-            if (!l.flat) for (int i = 1; i < n - 1; i++) {   // the boards go up to the roof
+            if (!l.flat && !g.ceiling) for (int i = 1; i < n - 1; i++) {   // the boards go up to the roof
                 int x = gable ? b.x0() + i : left ? end.x0() : end.x1(), z = gable ? end.z0() : b.z0() + i, u = k.roofUnderY(x, z);
                 if (u != Integer.MAX_VALUE) for (int y = high; y < u && y < high + 9; y++) if (k.free(x, y, z)) k.set(x, y, z, in.boarding(x, y, z));
             }

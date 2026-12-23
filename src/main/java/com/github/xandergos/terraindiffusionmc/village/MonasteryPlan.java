@@ -17,6 +17,7 @@ import java.util.List;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -104,12 +105,12 @@ final class MonasteryPlan {
     private final List<Piece> pieces = new ArrayList<>();
     private Layout l;
 
-    private MonasteryPlan(Site s, Palette pal, Terrain t) {
+    private MonasteryPlan(Site s, Palette pal, Terrain t, Direction front) {
         this.s = s;
         this.pal = pal;
         this.t = t;
         this.seed = s.of().seed();
-        this.front = Things.dir(s.facing());
+        this.front = front;
         this.along = front.getClockWise();
         this.wealth = s.of().wealth() < 0.3 ? 0 : s.of().wealth() < 0.7 ? 1 : 2;
         this.ruin = s.of().ruin();
@@ -119,8 +120,10 @@ final class MonasteryPlan {
     /** The monastery of a site; of a smaller size where the ground does not carry what it wants; null where nothing fits. */
     static MonasteryPlan of(Site s, Palette pal, Terrain t) {
         for (int size = s.size(); size >= 0; size--) {
-            for (Form f : forms(s, pal, size)) {
-                MonasteryPlan p = new MonasteryPlan(s, pal, t);
+            // a hermit's door looks to whoever comes up the way, a larger house looks out over the land
+            Direction view = Things.dir(s.facing()), road = size > 1 || s.road() == null ? view : Things.dir((float) Math.atan2(s.road().z() - s.z(), s.road().x() - s.x()));
+            for (Direction front : road == view ? new Direction[]{view} : new Direction[]{road, view}) for (Form f : forms(s, pal, size)) {
+                MonasteryPlan p = new MonasteryPlan(s, pal, t, front);
                 p.size = size;
                 p.form = f;
                 if (p.core() && p.finish()) return p;
@@ -698,16 +701,17 @@ final class MonasteryPlan {
         Direction dir = front;
         for (int i : rim) for (Direction q : SIDES) {
             int x = x0 + i % w, z = z0 + i / w;
-            double c = Math.hypot(x - tx, z - tz) + 0.35 * Math.hypot(x - s.x() - 20 * front.getStepX(), z - s.z() - 20 * front.getStepZ());
+            double c = Math.hypot(x - tx, z - tz) + 0.35 * Math.hypot(x - s.x() - 20 * front.getStepX(), z - s.z() - 20 * front.getStepZ())
+                    + (q == front ? 0 : (q == front.getOpposite() ? 2 : 1) * (size < 3 ? 16 : 7));   // in at the front, not round the house
             if (c >= least) continue;
-            int bend = opens(in, x, z, q, 5, 1);
+            int bend = opens(in, x, z, q, size < 2 ? 3 : 5, size < 2 ? 2 : 5);
             if (bend < 0 || (c += 3 * bend) >= least) continue;
             least = c;
             at = i;
             dir = q;
         }
         if (at < 0) return size < 2 && open();   // a hermit needs no gate
-        at = straight(in, at, dir, 5);
+        at = straight(in, at, dir, size < 2 ? 3 : 5);
         int x = x0 + at % w, z = z0 + at / w, gy = Math.max(Math.min(t.ground(x + 2 * dir.getStepX(), z + 2 * dir.getStepZ()), t.g[at] + 1), t.g[at] - 1);
         gateway(x, z, gy, dir);
         gate = new Gate(x + 3 * dir.getStepX(), z + 3 * dir.getStepZ(), gy, dir);
@@ -716,30 +720,33 @@ final class MonasteryPlan {
         return true;
     }
 
-    /** A simple gate over the way: two stone posts, a small roof on four posts, or a plain arch. */
+    /** A simple gate over the way: two stone posts, at a hermit's garden with a gate between them, a small roof on four posts, or a plain arch. */
     private void gateway(int x, int z, int y, Direction out) {
         double q = roll(7);
         Gateway of = ruin || wealth == 0 || size < 2 && q < 0.6 ? Gateway.POSTS : size < 4 ? q < 0.3 ? Gateway.POSTS : q < 0.75 || dry ? Gateway.ROOFED : Gateway.ARCH : dry || q < 0.45 ? Gateway.ARCH : Gateway.ROOFED;
         Direction r = out.getClockWise();
         Palette p = Things.works(pal);
         Paving.Style st = style(1.6, true);
+        boolean narrow = of == Gateway.POSTS && size < 2;
         for (int b = -3; b <= 2; b++) for (int a = -1; a <= 1; a++) {
+            if (narrow && b == 0 && a != 0) continue;
             int gx = x + r.getStepX() * a + out.getStepX() * b, gz = z + r.getStepZ() * a + out.getStepZ() * b;
             l.claim(gx, gz, Layout.STREET, 2 * y, 0);
             Paving.lay(l, gx, gz, st, b, a, 0, 0);
             l.fill[t.i(gx, gz)] = p.rubble();
         }
         for (int side = -1; side <= 1; side += 2) for (int b = of == Gateway.ROOFED ? -1 : 0; b <= (of == Gateway.ROOFED ? 1 : 0); b++) {
-            int px = x + r.getStepX() * 2 * side + out.getStepX() * b, pz = z + r.getStepZ() * 2 * side + out.getStepZ() * b;
+            int px = x + r.getStepX() * (narrow ? 1 : 2) * side + out.getStepX() * b, pz = z + r.getStepZ() * (narrow ? 1 : 2) * side + out.getStepZ() * b;
             l.claim(px, pz, Layout.THING, 2 * y, 0);
             for (int k = Math.min(t.ground(px, pz), y) - 2; k < y; k++) l.o.set(px, k, pz, p.dressed());
             int high = of == Gateway.POSTS ? 2 : of == Gateway.ARCH ? 4 : 0;
             for (int k = 0; k < 6; k++) l.o.set(px, y + k, pz, k < high ? p.dressed() : Things.s(Blocks.AIR));
-            if (of == Gateway.POSTS) { if (!(ruin && side > 0)) l.o.set(px, y + 2, pz, !ruin && (side > 0 || wealth == 2) ? Things.s(Blocks.LANTERN) : p.dressedSlab()); }
+            if (of == Gateway.POSTS && !(ruin && side > 0)) l.o.set(px, y + 2, pz, !ruin && wealth > 0 ? Things.s(Blocks.LANTERN) : p.dressedSlab());
             if (of != Gateway.ROOFED) continue;
             if (b == 0) l.o.set(px, y, pz, pal.woodStairs().setValue(StairBlock.FACING, side > 0 ? r : r.getOpposite()));   // a seat in the shade
             else { l.o.set(px, y, pz, p.dressed()); l.o.set(px, y + 1, pz, pal.fence()); l.o.set(px, y + 2, pz, pal.fence()); }
         }
+        if (narrow && !ruin) l.o.set(x, y, z, pal.fenceGate().setValue(FenceGateBlock.FACING, out).setValue(FenceGateBlock.OPEN, true));   // it stands open all day
         if (of == Gateway.ARCH) {
             for (int a = -2; a <= 2; a++) {
                 int px = x + r.getStepX() * a, pz = z + r.getStepZ() * a;
@@ -802,7 +809,7 @@ final class MonasteryPlan {
     }
 
     /** How far the wall bends within {@code half} cells to both sides; -1 where it bends too much or the ground before and behind is not open and even. */
-    private int opens(boolean[] in, int x, int z, Direction q, int half, int deep) {
+    private int opens(boolean[] in, int x, int z, Direction q, int half, int inside) {
         Direction r = q.getClockWise();
         int g = t.ground(x, z), lo = 9, hi = -9;
         for (int a = -half; a <= half; a++) {
@@ -810,7 +817,7 @@ final class MonasteryPlan {
             if (e > 5) return -1;
             lo = Math.min(lo, e);
             hi = Math.max(hi, e);
-            for (int b = -deep - 4; b <= deep + 6; b++) {
+            for (int b = -inside; b <= 7; b++) {
                 int px = ax + q.getStepX() * b, pz = az + q.getStepZ() * b;
                 if (!t.in(px - 1, pz - 1) || !t.in(px + 1, pz + 1)) return -1;
                 int i = t.i(px, pz);
@@ -1235,12 +1242,13 @@ final class MonasteryPlan {
             }
         }
         if (ruin) return;
-        for (Field f : outside) {   // from the nearest way, through a gap in the edge
+        for (Field f : outside) {   // from the nearest way, through a gap in the edge; a hermit goes out by his gate
             int[] to = f.mouth(gate.x, gate.z);
             if (to == null) continue;
+            boolean round = size < 2 && !rim.isEmpty();
             int x = gate.x, z = gate.z;
             double far = Math.hypot(to[0] - x, to[1] - z);
-            for (int i = 0; i < w * h; i++) if (l.kind[i] == Layout.STREET && Math.hypot(x0 + i % w - to[0], z0 + i / w - to[1]) < far) { far = Math.hypot(x0 + i % w - to[0], z0 + i / w - to[1]); x = x0 + i % w; z = z0 + i / w; }
+            for (int i = 0; i < w * h && !round; i++) if (l.kind[i] == Layout.STREET && Math.hypot(x0 + i % w - to[0], z0 + i / w - to[1]) < far) { far = Math.hypot(x0 + i % w - to[0], z0 + i / w - to[1]); x = x0 + i % w; z = z0 + i / w; }
             if (far < 3) continue;
             Route.Params q = lane(0.7);
             q.most = 6 * far + 200;
@@ -1248,7 +1256,7 @@ final class MonasteryPlan {
                 if (!t.in(a, b) || t.wet(a, b)) return Float.POSITIVE_INFINITY;
                 int i = t.i(a, b);
                 byte k = l.kind[i];
-                return low[i] ? 2f : k == Layout.PLOT || k == Layout.THING || l.taken[i] || field[i] != 0 || reserved(a, b) ? Float.POSITIVE_INFINITY : k == Layout.STREET ? 0f : 0.2f;
+                return low[i] ? round ? Float.POSITIVE_INFINITY : 2f : k == Layout.PLOT || k == Layout.THING || l.taken[i] || field[i] != 0 || reserved(a, b) ? Float.POSITIVE_INFINITY : k == Layout.STREET ? 0f : 0.2f;
             });
             if (r == null) continue;
             for (int i : rim) if (low[i]) for (int k = 0; k < r.n; k++) if (Math.hypot(r.x[k] - x0 - i % w - 0.5, r.z[k] - z0 - i / w - 0.5) < 1.6) { low[i] = false; l.kind[i] = Layout.NONE; break; }

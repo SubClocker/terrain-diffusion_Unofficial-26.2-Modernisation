@@ -46,6 +46,11 @@ public final class BuildingCanvas {
         sink.set(site.worldX(lx, lz), site.groundY() + ly, site.worldZ(lx, lz), state.rotate(rotation));
     }
 
+    /** A sign with up to four lines of text, the same frame as {@link #set}. */
+    public void sign(int lx, int ly, int lz, BlockState state, String[] lines) {
+        sink.sign(site.worldX(lx, lz), site.groundY() + ly, site.worldZ(lx, lz), state.rotate(rotation), lines);
+    }
+
     /** The block at local (lx, ly, lz), turned back to the north-facing frame (air outside the chunk). */
     public BlockState get(int lx, int ly, int lz) {
         int wx = site.worldX(lx, lz), wz = site.worldZ(lx, lz);
