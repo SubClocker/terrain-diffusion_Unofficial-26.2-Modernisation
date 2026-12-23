@@ -4,8 +4,6 @@ import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import java.nio.file.Path;
 import java.util.List;
-import net.minecraft.SharedConstants;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 
 /**
@@ -24,8 +22,8 @@ public class CastleStandCheck {
 
     public static void main(String[] args) throws Exception {
         SettlementListCheck.game(Path.of(args[0]));
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
+        SettlementListCheck.castles(true);
+        SettlementListCheck.blocks();
         java.lang.reflect.Field f = WorldScaleManager.class.getDeclaredField("currentScale");
         f.setAccessible(true);
         f.set(null, SCALE);

@@ -60,6 +60,7 @@ public class CastlesCheck {
         Path tmp = Files.createTempDirectory("castles");
         try {
             SettlementListCheck.game(Path.of(args[0]));
+            SettlementListCheck.castles(true);
             run(tmp.resolve("list"));
         } finally {
             SettlementIndex.close();

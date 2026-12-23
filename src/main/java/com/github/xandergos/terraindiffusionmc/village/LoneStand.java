@@ -24,6 +24,8 @@ abstract class LoneStand {
     private Overlay.Baked way = Overlay.Baked.NONE;
     /** Whether its way comes out on a road. */
     boolean met;
+    /** The name and what it is, for a board beside the way near the gate; null: there is none. */
+    String[] board;
     /** The ground it looked at (n blocks each way), and which columns of it are in use: 2 built, planted or trodden, 1 too close for a tree. */
     private final int x0, z0, n;
     private final byte[] use;
@@ -153,6 +155,7 @@ abstract class LoneStand {
             l.claim(x, z, Layout.VERGE, 2 * t.ground(x, z), 3);
             l.surface(x, z, Things.s(Blocks.DIRT_PATH), null, Things.s(Blocks.DIRT));
         }
+        if (board != null) board(l, t, road, r, end, p.half, pal);
         for (int i = 0; i < l.kind.length; i++) {
             if (l.kind[i] == Layout.NONE) continue;
             if (road[i] || takes(t.x0 + i % t.w, t.z0 + i / t.w)) l.clear(i);   // the road's own ground stays the road's
@@ -163,6 +166,24 @@ abstract class LoneStand {
         l.emit();
         way = l.o.bake();
         return true;
+    }
+
+    /** The board beside the first blocks of the way, read by who comes up. */
+    private void board(Layout l, Terrain t, boolean[] road, Route r, int end, double half, Palette pal) {
+        for (int i = Math.min(4, end); i <= Math.min(24, end); i += 2) {
+            double h = r.heading(i);
+            for (double off = half + 1.4; off < half + 4; off += 0.7)
+                for (int side = -1; side <= 1; side += 2) {
+                    int x = (int) Math.floor(r.x[i] - Math.sin(h) * side * off), z = (int) Math.floor(r.z[i] + Math.cos(h) * side * off);
+                    net.minecraft.core.Direction f = Things.dir(h);
+                    int sx = x + f.getStepX(), sz = z + f.getStepZ();
+                    if (!t.in(x - 2, z - 2) || !t.in(x + 2, z + 2) || t.wet(x, z) || road[t.i(x, z)] || takes(x, z) || takes(sx, sz) || !l.free(x, z) || l.taken(x, z) || !l.free(sx, sz)) continue;
+                    int y = t.ground(x, z);
+                    if (Math.abs(y - r.y[i]) > 1.6 || t.ground(sx, sz) > y + 1) continue;
+                    Things.nameBoard(l, x, z, y, f, board[0], board[1], pal);
+                    return;
+                }
+        }
     }
 
     /** Whether a chunk lies within so many blocks each way of (x, z), or so close that trees in it would be kept away from there. */

@@ -491,6 +491,9 @@ road meets a site that could not hold a village (a crossroads, or a lone farmste
 crossroads of trunk roads, and one or two outlying houses or farmhouses beside each road near villages of 15+
 buildings.
 
+**Names.** A place has one name from the start and keeps it, also when it grows: on its own board, on the signposts of
+its neighbours, on the maps and in the commands. A monastery has a board beside the way near its gate.
+
 **Travellers.** Near players (40-96 blocks away, on a road already generated) a few travellers set out: villagers on
 foot, some riding a saddled horse, and the odd wandering trader, at most 3 within 160 blocks of a player and 24 in all.
 They follow the routed road towards one of its two settlements. A villager who arrives stays as a resident while the

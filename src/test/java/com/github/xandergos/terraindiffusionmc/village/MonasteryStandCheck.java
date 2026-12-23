@@ -7,9 +7,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 
 /**
@@ -35,8 +33,7 @@ public class MonasteryStandCheck {
 
     public static void main(String[] args) throws Exception {
         SettlementListCheck.game(Path.of(args[0]));
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
+        SettlementListCheck.blocks();
         java.lang.reflect.Field f = WorldScaleManager.class.getDeclaredField("currentScale");
         f.setAccessible(true);
         f.set(null, SCALE);

@@ -72,6 +72,8 @@ final class MonasteryStand extends LoneStand {
         MonasteryPlan plan = MonasteryPlan.of(g == s.ground() ? s : s.on(g), pal, t);
         if (plan == null) return null;
         MonasteryStand m = new MonasteryStand(plan, t);
+        // the name the signposts give the end of its road, with what it is
+        if (!s.of().ruin()) m.board = new String[]{SettlementNames.of(MonasteryRoads.end(s.of())), plan.size == 0 ? "Hermitage" : plan.size < 4 ? "Monastery" : "Abbey"};
         MonasteryPlan.Gate o = plan.gate();
         Route.Params how = path(plan.size < 2 ? 0.6 : plan.size < 4 ? 1.1 : 1.6);
         Paving.Kind kind = plan.size > 1 ? Paving.Kind.EARTH : Paving.Kind.TRAIL;

@@ -12,8 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
-import net.minecraft.SharedConstants;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 
 /**
@@ -58,8 +56,7 @@ public class MonasteryRoadsCheck {
 
     public static void main(String[] args) throws Exception {
         SettlementListCheck.game(Path.of(args[0]));
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
+        SettlementListCheck.blocks();
         java.lang.reflect.Field f = WorldScaleManager.class.getDeclaredField("currentScale");
         f.setAccessible(true);
         f.set(null, SCALE);
@@ -241,6 +238,12 @@ public class MonasteryRoadsCheck {
             }
         }
         check("maps may ask for each, " + keys.size(), !keys.isEmpty());
+        // castles, if the world has any
+        int keeps = Castles.in(-R, -R, R, R).size(), up = 0, stood = 0;
+        for (SettlementIndex.Placed p : SettlementIndex.in(3000 - R, 3000 - R, R - 3000, R - 3000)) if (p.shiftX() == 0) up += RoadNetwork.linksOf(p.s()).stream().anyMatch(l -> CastleRoads.is(l.l().b)) ? 1 : 0;
+        for (int[] q : squares) if ((q[0] / SIDE + q[1] / SIDE) % 5 == 0) for (RoadNetwork.PlacedLink p : RoadNetwork.onGround(q[0], q[1], q[0] + 256, q[1] + 256, 60)) stood += CastleRoads.is(p.l().b) ? 1 : 0;
+        System.out.println("castles " + (Castles.enabled() ? "on" : "off") + ": " + keeps + " listed, " + up + " towns with a road to one, " + stood + " of these on the ground");
+        check("the switch decides about them", Castles.enabled() ? keeps > 0 : keeps + up + stood == 0 && !Sights.castles() && Sights.in(-R, -R, R, R).stream().noneMatch(id -> Sights.castle(id) != null));
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

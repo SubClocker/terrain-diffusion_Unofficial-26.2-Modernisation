@@ -57,6 +57,11 @@ final class MonasteryRoads {
         return new SettlementIndex.Settlement(id, x, z, Livelihood.HERDING, SiteKind.LAND, x, z, 0, 0, r, r, m.seed(), x, z, m.world());
     }
 
+    /** The end of the road of a monastery where that is listed. */
+    static SettlementIndex.Settlement end(Monasteries.Monastery m) {
+        return end(m, m.x(), m.z());
+    }
+
     /** The monastery at the end of a road, or null when it is not known (any more). */
     static Monasteries.Monastery monastery(SettlementIndex.Settlement s) {
         return s.world() != Home.now().world() ? null : Monasteries.listed((s.id() >> 32 << 40 >> 40) << 32 | s.id() & 0xFFFFFFFFL);
