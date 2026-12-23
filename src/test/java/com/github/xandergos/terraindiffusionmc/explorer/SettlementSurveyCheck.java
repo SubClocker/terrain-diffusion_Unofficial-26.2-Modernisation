@@ -226,12 +226,15 @@ public class SettlementSurveyCheck {
         check("it shows " + monks + " monasteries and no castle, nor a road to one", monks > 0 && keeps == 0 && ways(all, "castle").isEmpty());
         check("the page is told that there are none", Boolean.FALSE.equals(ExplorerSettlements.areas(List.of(new int[]{0, 0}), 0, true, 1000, null, all).get("castles")));
         check("a search for castles ends and finds none", within(60, () -> look(ExplorerSettlements.What.CASTLE, "page search", all).get("open").equals(0)) && ((List<?>) look(ExplorerSettlements.What.CASTLE, null, all).get("places")).isEmpty());
-        ((java.util.Properties) f.get(null)).remove("worldgen.castles");
+        ((java.util.Properties) f.get(null)).setProperty("worldgen.castles", "true");
         check("and told nothing where there are some", !ExplorerSettlements.areas(List.of(new int[]{0, 0}), 0, true, 1000, null, all).containsKey("castles"));
     }
 
     @SuppressWarnings("unchecked")
     private static void castles() throws Exception {
+        java.lang.reflect.Field f = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.class.getDeclaredField("PROPERTIES");
+        f.setAccessible(true);
+        ((java.util.Properties) f.get(null)).setProperty("worldgen.castles", "true");   // (not saved; they are off by default)
         SettlementIndex.close();
         MonasteriesCheck.crags = 70;
         MonasteriesCheck.world();

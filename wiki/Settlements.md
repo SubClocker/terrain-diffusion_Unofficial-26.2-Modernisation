@@ -515,7 +515,7 @@ load (their trip is not saved), so they never pile up.
 | `worldgen.villages` | `true` | Generate settlements at all |
 | `worldgen.village_rarity` | `1.0` | Distance factor between settlements (2 = a quarter as many, 0.5 = four times as many); 0.05-20 |
 | `worldgen.village_roads` | `true` | Roads between settlements |
-| `worldgen.castles` | `true` | Castles of towns, of pillagers and in ruins |
+| `worldgen.castles` | `false` | Castles of towns, of pillagers and in ruins |
 | `worldgen.pillager_castles` | `true` | Those held by pillagers; `false` leaves them out |
 | `worldgen.travellers` | `true` | Travellers on the roads near players |
 

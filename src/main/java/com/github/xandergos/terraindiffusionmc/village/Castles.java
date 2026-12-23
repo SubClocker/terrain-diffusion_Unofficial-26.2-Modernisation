@@ -127,7 +127,7 @@ public final class Castles {
 
     /** Whether the world has castles; castles already built stay. */
     static boolean enabled() {
-        return SettlementIndex.enabled() && TerrainDiffusionConfig.readBoolean("worldgen.castles", true);
+        return SettlementIndex.enabled() && TerrainDiffusionConfig.readBoolean("worldgen.castles", false);
     }
 
     /** Those of pillagers can be left out; the list keeps them, so that nothing else moves. */

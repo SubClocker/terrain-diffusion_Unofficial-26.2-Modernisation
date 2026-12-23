@@ -208,7 +208,7 @@ Villages, how far apart they are, the roads between them and who walks there.
 | Villages | On, Off | On | at once, in new land | From hamlets of 3 houses to towns of 100 buildings, where the climate, the soil and the water are good, in place of the game's own villages. **Edge.** | `worldgen.villages` |
 | Distance Between Villages | 0.05x to 20x | 1x | after opening the world again | How far apart they are. 1x: in good farmland about 400 blocks at world scale 1, 1,300 at scale 4 and 2,350 at scale 8. 2x: twice as far, so a quarter as many. All villages not yet built move. **Edge.** | `worldgen.village_rarity` |
 | Roads Between Villages | On, Off | On | at once, in new land | Paths and roads with bridges, milestones and signposts join the villages to their neighbours. **Edge.** | `worldgen.village_roads` |
-| Castles | On, Off | On | at once, in new land | A few larger towns run a castle on a height or by the water near by. The larger and richer the town, the larger the castle. **Edge.** | `worldgen.castles` |
+| Castles | On, Off | Off | at once, in new land | A few larger towns run a castle on a height or by the water near by. The larger and richer the town, the larger the castle. **Edge.** | `worldgen.castles` |
 | Castles Held by Pillagers | On, Off | On | at once, in new land | Far from every town, pillagers have settled in a few half ruined castles. **Edge.** | `worldgen.pillager_castles` |
 | Travellers | On, Off | On | at once | Villagers on foot and on horses and a few traders walk the roads near you: at most 3 near each player, 24 in all. | `worldgen.travellers` |
 
