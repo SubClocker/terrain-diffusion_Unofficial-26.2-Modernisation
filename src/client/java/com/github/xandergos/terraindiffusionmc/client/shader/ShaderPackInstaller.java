@@ -54,6 +54,8 @@ public final class ShaderPackInstaller {
      * all of it; the standalone pack, only what its own programs draw (entities and particles are drawn by Iris').
      */
     private static final String CURVE = "far ground sinks on the round Earth", CURVE_REAL = CURVE + " (the real curve only)";
+    /** The mod's own distant view, by the name it has in the list of patches. */
+    static final String FAR = "the mod's own distant land";
 
     /** How much of World Curvature a pack can draw. */
     public enum Curve { NONE, REAL_ONLY, FULL }
@@ -66,7 +68,8 @@ public final class ShaderPackInstaller {
             "photon/td_photon_grade.glsl", "photon/td_photon_fog.glsl", "photon/td_photon_waves.glsl",
             "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl", "photon/td_photon_surf.glsl",
             "photon/td_photon_river.glsl", "photon/td_photon_lee.glsl", "photon/td_photon_wake.glsl",
-            "photon/td_photon_surf_vertex.glsl", "photon/td_photon_water_colour.glsl", "photon/td_photon_caustics.glsl"};
+            "photon/td_photon_surf_vertex.glsl", "photon/td_photon_water_colour.glsl", "photon/td_photon_caustics.glsl",
+            "photon/td_photon_far.glsl", "photon/td_photon_far_vertex.glsl", "photon/td_photon_far_fragment.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {
@@ -547,6 +550,7 @@ public final class ShaderPackInstaller {
                 "    const float max_ray_length = 2e4;\n",
                 "    float max_ray_length = td_active() ? max(2e4, td_cloud_reach() * CLOUDS_SCALE) : 2e4; " + tag))));
         patches.add(new Patch(CURVE, curveEdits(tag)));
+        patches.add(new Patch(FAR, farEdits(tag)));
         // the world's scale and sea level as Photon's defaults (both stay options in its menu)
         String scale = String.format(Locale.ROOT, "%.1f", Math.max(1f, Math.min(60f, metresPerBlock)));
         String sea = String.format(Locale.ROOT, "%.1f", (float) seaLevel);
@@ -556,6 +560,29 @@ public final class ShaderPackInstaller {
                 new Edit("shaders/settings.glsl", "  #define SEA_LEVEL 63.0 // [",
                         "  #define SEA_LEVEL " + sea + " // [" + (" -60.0 4.0 63.0 ".contains(" " + sea + " ") ? "" : sea + " ")))));
         return patches;
+    }
+
+    /**
+     * The mod's own distant view (client/far), on while TD_FAR_VIEW is defined, never beside Distant Horizons or Voxy
+     * (client/far/FarView): one more far-land mod where the pack asks for one, and the program that draws it under the
+     * one name Iris loads for far land from every pack. Written by the mod; nothing of either mod is in it.
+     */
+    private static List<Edit> farEdits(String tag) {
+        String c1 = "shaders/program/c1_blend_layers.fsh", support = "shaders/include/misc/lod_mod_support.glsl", dh = "#ifdef DISTANT_HORIZONS\n";
+        String either = "#if defined DISTANT_HORIZONS || defined TD_FAR_VIEW " + tag;
+        List<Edit> edits = new ArrayList<>(List.of(
+                new Edit("shaders/include/global.glsl", "#if defined DISTANT_HORIZONS || defined VOXY\n#define LOD_MOD_ACTIVE\n",
+                        "#if defined DISTANT_HORIZONS || defined VOXY || defined TD_FAR_VIEW " + tag + "#define LOD_MOD_ACTIVE\n"),
+                new Edit(support, "#else\n#define combined_near near\n",
+                        "#elif defined TD_FAR_VIEW " + tag + "#include \"/include/td/td_photon_far.glsl\"\n#else\n#define combined_near near\n"),
+                new Edit(c1, dh + "uniform sampler2D colortex1; // distant water gbuffer\n", either + "uniform sampler2D colortex1; // distant water gbuffer\n"),
+                new Edit(c1, dh + "            uint material_mask", either + "            uint material_mask")));
+        for (String s : new String[]{"vsh", "fsh"}) {
+            String own = "#include \"/program/dh_terrain." + s + "\"\n";
+            edits.add(new Edit("shaders/world0/dh_terrain." + s, own, "#ifdef TD_FAR_VIEW " + tag + "#include \"/include/td/td_photon_far_"
+                    + (s.equals("vsh") ? "vertex" : "fragment") + ".glsl\"\n#else\n" + own + "#endif\n"));
+        }
+        return edits;
     }
 
     /**
