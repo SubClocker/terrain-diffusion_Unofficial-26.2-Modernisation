@@ -57,9 +57,13 @@ public final class WorldCachesCheck {
                 "pipeline.ModelAssetManager.HASHES", "pipeline.SyntheticMapFactory.cachedDataQuantiles",
                 "pipeline.WernerDunes.templates", "worldgen.CliffRelief.HARDNESS", "worldgen.SeaWater.BY_KEY",
                 "worldgen.soil.SoilCatalogue.BY_PATH", "worldgen.soil.SoilCatalogue.METRES",
-                "worldgen.soil.SoilCatalogue.BY_NAME", "worldgen.decor.DecorBlocks$Rock.BY_ID",
+                "worldgen.soil.SoilCatalogue.BY_NAME", "worldgen.soil.SoilCatalogue.BY_ID", "worldgen.TDBiome.BY_ID",
+                "pipeline.BiomeClassifier.VARIANT_OF", "worldgen.disturbance.DisturbanceField$Window.CHANNELS",
+                "worldgen.disturbance.DisturbanceRegimes.BY_ID", "worldgen.decor.DecorBlocks$Rock.BY_ID",
                 "worldgen.decor.DecorBlocks.ROCKS", "worldgen.decor.DecorBlocks.STICKS", "worldgen.decor.DecorBlocks.ALL",
-                "worldgen.decor.DecorBlocks.ITEMS", "worldgen.periglacial.PatternTemplates.templates",
+                "worldgen.decor.DecorBlocks.ITEMS", "worldgen.decor.DecorBlocks.PINECONE", "worldgen.decor.DecorBlocks.SEASHELL",
+                "worldgen.decor.DecorBlocks.DRIFTWOOD", "worldgen.decor.DecorBlocks.BONES",
+                "worldgen.periglacial.PatternTemplates.templates",
                 "worldgen.flora.FloraCatalogue.instance", "worldgen.flora.FloraFeature.BLOCKS",
                 "worldgen.flora.FloraFeature.BY_FORM", "worldgen.flora.FloraGate.IDS", "worldgen.flora.FloraZones.instance",
                 "worldgen.flora.GroundCover.instance", "village.building.BuildingCatalogue.DESIGNS",
@@ -95,15 +99,13 @@ public final class WorldCachesCheck {
     }
 
     public static void main(String[] a) throws Exception {
+        java.io.PrintStream out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);   // (Minecraft sends System.out to its log)
+        game();
         List<String> bad = new ArrayList<>();
         TreeSet<String> used = new TreeSet<>();
         int seen = 0, emptied = 0;
-        Path at = Path.of(WorldCaches.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-        List<String> names;
-        try (Stream<Path> all = Files.walk(at.resolve(ROOT.replace('.', '/')))) {
-            names = all.filter(p -> p.toString().endsWith(".class")).map(p -> at.relativize(p).toString().replace('/', '.').replace('\\', '.'))
-                    .map(n -> n.substring(0, n.length() - 6)).filter(WorldCachesCheck::ours).sorted().toList();
-        }
+        List<String> closed = new ArrayList<>(), full = new ArrayList<>();
+        List<String> names = names();
         for (String n : names) {
             Class<?> c = Class.forName(n, false, WorldCachesCheck.class.getClassLoader());
             for (Field f : c.getDeclaredFields()) {
@@ -124,22 +126,67 @@ public final class WorldCachesCheck {
                 }
                 if (WorldCaches.knows(c, f.getName(), v)) emptied++;
                 else if (v == null || !fixed(v)) bad.add(name + ": " + f.getType().getSimpleName());
+                else (v instanceof Object[] ? full : closed).add(name);
             }
         }
         for (String e : EXCEPTIONS.keySet()) if (!used.contains(e)) bad.add(e + ": in the list of exceptions, but there is no such field");
         late(bad);
         village(bad);
-        System.out.println(names.size() + " classes, " + seen + " static fields that can hold something: " + emptied + " emptied at a change of world, "
-                + used.size() + " that need not be");
+        out.println(names.size() + " classes, " + seen + " static fields that can hold something: " + emptied + " emptied at a change of world, "
+                + used.size() + " that need not be, " + closed.size() + " that nothing can be added to, " + full.size() + " full tables");
+        if (Boolean.getBoolean("worldcaches.all")) {
+            out.println("  nothing can be added to: " + closed);
+            out.println("  full tables: " + full);
+        }
         if (!bad.isEmpty()) {
-            bad.forEach(b -> System.out.println("  " + b));
-            System.out.println(bad.size() + " static fields may keep something of the world before: make the map with WorldCaches.kept, tell "
+            bad.forEach(b -> out.println("  " + b));
+            out.println(bad.size() + " static fields may keep something of the world before: make the map with WorldCaches.kept, tell "
                     + "WorldCaches.also how to empty it, or name it with a reason in WorldCachesCheck");
             System.exit(1);
         }
     }
 
-    private static boolean ours(String name) {
+    /**
+     * The game's lists of blocks, a folder for the mod's settings, and the few numbers of the terrain models that classes ask
+     * for as they load (the shape of the real file; no model is there, and none is run).
+     */
+    private static void game() throws Exception {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        Path dir = Files.createTempDirectory("worldcaches");
+        Class<?> fl = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
+        Object loader = fl.getField("INSTANCE").get(null);
+        java.lang.reflect.Method m = fl.getDeclaredMethod("setGameDir", Path.class);
+        m.setAccessible(true);
+        m.invoke(loader, dir);
+        Field config = fl.getDeclaredField("configDir");
+        config.setAccessible(true);
+        config.set(loader, Files.createDirectories(dir.resolve("config")));
+        Files.writeString(Files.createDirectories(dir.resolve("terrain-diffusion-models")).resolve("world_pipeline_config.json"), """
+                {"coarse_means": [0, 0, 0, 0, 0, 0], "coarse_stds": [1, 1, 1, 1, 1, 1], "cond_snr": [1, 1, 1, 1, 1], "frequency_mult": [1, 1, 1, 1, 1],
+                "coarse_pooling": 1, "latent_compression": 8, "native_resolution": 30, "residual_std": 1}""");
+        Field ready = ModelAssetManager.class.getDeclaredField("READY");   // (else it would fetch the models)
+        ready.setAccessible(true);
+        ((java.util.concurrent.atomic.AtomicBoolean) ready.get(null)).set(true);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try (Stream<Path> all = Files.walk(dir)) {
+                for (Path f : all.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(f);
+            } catch (java.io.IOException e) {
+                e.printStackTrace();
+            }
+        }));
+    }
+
+    /** The classes that make land, water, plants and villages. */
+    static List<String> names() throws Exception {
+        Path at = Path.of(LocalTerrainProvider.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        try (Stream<Path> all = Files.walk(at.resolve(ROOT.replace('.', '/')))) {
+            return all.filter(p -> p.toString().endsWith(".class")).map(p -> at.relativize(p).toString().replace('/', '.').replace('\\', '.'))
+                    .map(n -> n.substring(0, n.length() - 6)).filter(WorldCachesCheck::ours).sorted().toList();
+        }
+    }
+
+    static boolean ours(String name) {
         for (String p : PACKAGES) if (name.startsWith(ROOT + p + ".")) return true;
         return false;
     }

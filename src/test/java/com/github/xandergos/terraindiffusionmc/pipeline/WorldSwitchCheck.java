@@ -20,7 +20,7 @@ import java.util.*;
  * with ice and coasts, ice shelves, rivers, steps in rivers, a tile, rocks, mires) at the same few places of a world and of
  * worlds that differ from it in one setting each. {@code fresh} does it for each world with the mod's classes loaded anew,
  * so that nothing is left of the one before; {@code switch} opens them one after the other with the same classes, as a game
- * does, and compares. The diffusion models are stood in for by arithmetic ({@link StandInModels}).
+ * does, and compares; it also names every table of the mod that was written to meanwhile. The diffusion models are stood in for by arithmetic ({@link StandInModels}).
  *
  * <pre>
  * java -Xmx560m -cp (test classes, main classes, resources, Minecraft and libraries) \
@@ -107,6 +107,9 @@ public final class WorldSwitchCheck {
     private static void open(String name) throws Exception {
         World w = WORLDS.get(name);
         putBack();
+        Method clear = Class.forName(EXPLORER).getDeclaredMethod("clear");   // as when the explorer's server stops, just before the world does
+        clear.setAccessible(true);
+        clear.invoke(null);
         try {
             LocalTerrainProvider.class.getMethod("closeWorld").invoke(null);   // the last world's server stops
         } catch (NoSuchMethodException e) {
@@ -191,6 +194,7 @@ public final class WorldSwitchCheck {
             });
         }
         out.add(ice);
+        out.add(ice.replace("ice", "explorer"));
         open("first");
         for (int k = 0; k < 4; k++) {
             int ci, cj;
@@ -246,6 +250,11 @@ public final class WorldSwitchCheck {
                     for (RiverRouter.Reach q : all) out.add(rapids(q, all, 30f / WorldScaleManager.getCurrentScale()));
                     return out;
                 }));
+                case "explorer" -> {
+                    // what the explorer's page shows of the cell: biomes with their sea ice, and the ground
+                    put(sums, "explorer-biomes-" + sums.size(), () -> explorer("biomeTile", i, j));
+                    put(sums, "explorer-ground-" + sums.size(), () -> explorer("baseTile", i, j));
+                }
                 default -> put(sums, "tile", () -> tile(i, j, w.scale));
             }
         }
@@ -276,6 +285,27 @@ public final class WorldSwitchCheck {
             return type.get(region);
         });
         return sums;
+    }
+
+    private static Object explorer(String tile, int i, int j) throws Exception {
+        Method m = Class.forName(EXPLORER).getDeclaredMethod(tile, int.class, int.class, int.class);
+        m.setAccessible(true);
+        return m.invoke(null, 0, i, j);
+    }
+
+    private static final String EXPLORER = "com.github.xandergos.terraindiffusionmc.explorer.ExplorerTiles", KEPT = "terrain-diffusion.explorer.cache";
+
+    /** The explorer keeps its tiles in a new folder from here on. */
+    private static void explorerFolder() throws Exception {
+        System.setProperty("terrain-diffusion.explorer.build", "check");
+        System.setProperty(KEPT, Files.createTempDirectory(Path.of(System.getProperty("worldswitch.game")), "explorer").toString());
+    }
+
+    private static void explorerFolderGone() throws Exception {
+        Path d = Path.of(System.getProperty(KEPT));
+        try (var all = Files.walk(d)) {
+            for (Path f : all.sorted(Comparator.reverseOrder()).toList()) Files.delete(f);
+        }
     }
 
     /** The game's own tile over a native pixel: heights, water, biomes and all. */
@@ -367,6 +397,7 @@ public final class WorldSwitchCheck {
             Files.write(at, places());
             return;
         }
+        explorerFolder();
         open(name);
         StringBuilder b = new StringBuilder();
         try {
@@ -374,6 +405,7 @@ public final class WorldSwitchCheck {
             Files.writeString(Path.of(sums, name), b);
         } finally {
             putBack();
+            explorerFolderGone();
             // (its thread would keep these classes, and all they hold)
             Field f = LocalTerrainProvider.class.getDeclaredField("INFERENCE_EXECUTOR");
             f.setAccessible(true);
@@ -393,6 +425,7 @@ public final class WorldSwitchCheck {
         Field cfd = fl.getDeclaredField("configDir");
         cfd.setAccessible(true);
         cfd.set(loader, gameDir.resolve("config"));
+        System.setProperty("worldswitch.game", gameDir.toString());
         worlds();
         Files.createDirectories(sums);
         List<String> to = new ArrayList<>(List.of(a).subList(3, a.length));
@@ -429,6 +462,8 @@ public final class WorldSwitchCheck {
         PipelineModels.load();
         List<String> places = Files.readAllLines(sums.resolve("places.txt"));
         int bad = 0;
+        explorerFolder();
+        Map<Field, Long> tables = tables();
         try {
             for (int k = 0; k < to.size(); k++) {
                 // "explorer:NAME": the seed of that world shown by the explorer, with the settings of the world that was open
@@ -438,12 +473,66 @@ public final class WorldSwitchCheck {
                 else open(name);
                 bad += tell(k == 0 ? name : (shown ? "explorer on " : "") + name + " after " + before, read(sums, name), parts(name, places),
                         k == 0 ? Map.of() : read(sums, before));
+                for (var e : tables.entrySet()) {
+                    long now = state(e.getKey().get(null), 0);
+                    if (now == e.getValue()) continue;
+                    e.setValue(now);
+                    if (written.add(e.getKey())) say("      written to: " + e.getKey().getDeclaringClass().getName().substring(38) + "." + e.getKey().getName());
+                }
             }
         } finally {
             putBack();
+            explorerFolderGone();
         }
         say(bad == 0 ? "ALL AS IF OPENED FIRST" : bad + " PARTS ARE NOT THE WORLD'S OWN");
         Runtime.getRuntime().halt(bad == 0 ? 0 : 1);
+    }
+
+    private static final Set<Field> written = new HashSet<>();
+
+    /**
+     * The final static fields that look like tables (arrays, and objects of the mod with fields of their own), each with a
+     * sum of what is in it: one that is written to while worlds are worked out is no table, and somebody has to say what it is.
+     */
+    private static Map<Field, Long> tables() throws Exception {
+        Map<Field, Long> all = new LinkedHashMap<>();
+        for (String n : WorldCachesCheck.names()) {
+            try {
+                for (Field f : Class.forName(n).getDeclaredFields()) {
+                    Class<?> t = f.getType();
+                    int m = f.getModifiers();
+                    if (!java.lang.reflect.Modifier.isStatic(m) || !java.lang.reflect.Modifier.isFinal(m) || f.isSynthetic()
+                            || !t.isArray() && (!WorldCachesCheck.ours(t.getName()) || t.isEnum())) continue;
+                    f.setAccessible(true);
+                    all.put(f, state(f.get(null), 0));
+                }
+            } catch (LinkageError e) {
+                // (does not load without the game: nothing of it is used here either)
+            }
+        }
+        say("  " + all.size() + " tables watched");
+        return all;
+    }
+
+    private static long state(Object o, int depth) throws IllegalAccessException {
+        if (o == null) return 0;
+        long h = 17;
+        if (o instanceof Object[] all) {
+            for (Object x : all) h = h * 31 + state(x, depth);
+            return h;
+        }
+        if (o.getClass().isArray()) {
+            for (int k = 0, n = java.lang.reflect.Array.getLength(o); k < n; k++) h = h * 31 + java.lang.reflect.Array.get(o, k).hashCode();
+            return h;
+        }
+        h = System.identityHashCode(o);
+        if (depth < 2 && !(o instanceof Enum) && WorldCachesCheck.ours(o.getClass().getName())) for (Field f : o.getClass().getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+            f.setAccessible(true);
+            Object v = f.get(o);
+            h = h * 31 + (f.getType().isPrimitive() ? v.hashCode() : state(v, depth + 1));
+        }
+        return h;
     }
 
     /** (Minecraft sends System.out to its log.) */
