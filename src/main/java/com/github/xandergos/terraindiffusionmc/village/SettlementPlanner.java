@@ -233,6 +233,7 @@ public final class SettlementPlanner {
             for (Step e : history) p.history.add(new SettlementPlan.Entry(e.number(), e.why(), sites(e.gone(), n), sites(e.came(), n)));
             p.parcel = parcel == null ? p.parcel : parcel;
             for (Way w : ways) {
+                if (buried(w)) continue;
                 int k = Math.max(2, w.r.n / 3);
                 double[] x = new double[k], z = new double[k], y = new double[k];
                 for (int i = 0; i < k; i++) {
@@ -268,6 +269,13 @@ public final class SettlementPlanner {
                     a = e;
                 }
             return p;
+        }
+
+        /** Whether a lane is no more than a stub that houses and the street it leaves have covered: nobody walks there. */
+        private boolean buried(Way w) {
+            if (w.rank < 1 || w.r.length() > 12) return false;
+            for (int i = 0; i < w.r.n; i++) if (t.in((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i])) && l.owner[t.i((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))] == w.owner) return false;
+            return true;
         }
 
         private List<BuildingSite> sites(List<Plot> ps, int n) {

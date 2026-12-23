@@ -89,10 +89,10 @@ final class Things {
         switch (style) {
             case 0 -> {
                 o.set(x, y, z, p.dressedWall());
-                for (int k = 1; k < 4; k++) o.set(x, y + k, z, p.fence());
+                for (int k = 1; k < 5; k++) o.set(x, y + k, z, p.fence());
                 int ax = x + toStreet.getStepX(), az = z + toStreet.getStepZ();
-                o.set(ax, y + 3, az, p.fence());
-                o.set(ax, y + 2, az, s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
+                o.set(ax, y + 4, az, p.fence());
+                o.set(ax, y + 3, az, s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
             }
             case 1 -> {
                 o.set(x, y, z, p.dressedWall());

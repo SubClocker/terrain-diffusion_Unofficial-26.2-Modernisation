@@ -552,7 +552,7 @@ final class StreetLife {
         double bd = reach + 1.5;
         for (int[] h : hooks) {
             double d = Math.hypot(h[0] + 0.5 - x, h[2] + 0.5 - z);
-            if (d >= bd || !air(h[0], h[1], h[2]) || !air(h[0], h[1] - 1, h[2])) continue;
+            if (d >= bd || !air(h[0], h[1], h[2]) || !air(h[0], h[1] - 1, h[2]) || !l.clears(h[0], h[2], h[1] - 1)) continue;
             bd = d;
             best = h;
         }
@@ -586,13 +586,13 @@ final class StreetLife {
                 boolean put = false;
                 for (double off = w.r.halfAt(i) - 0.6; off > w.r.halfAt(i) - 1.7 && !put; off -= 0.5) {
                     int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
-                    if (!spare(x, z, 5) || amid(w, x, z) || !roomy(x, l.y(x, z), z, k)) continue;
+                    if (!spare(x, z, 5) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !roomy(x, l.y(x, z), z, k)) continue;
                     long v = r.own();
                     Greens.pit(l, x, z, l.y(x, z), w.stage, pal);
                     Things.tree(l, x, z, l.y(x, z), k, Things.ageOf(0.1 * w.upkeep, v), Things.Use.STREET, v);
                     Direction al = SettlementPlanner.positive(Things.dir(Math.atan2(Math.sin(h), Math.cos(h)))), look = Things.dir(Math.atan2(-nz, -nx));
                     int bx = x + al.getStepX() * 2, bz = z + al.getStepZ() * 2;
-                    if (w.stage >= 3 && r.next() < 0.4 && look.getAxis() != al.getAxis() && spare(bx, bz, 4) && spare(bx + al.getStepX(), bz + al.getStepZ(), 4) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.lv[l.t.i(bx + al.getStepX(), bz + al.getStepZ())] == l.lv[l.t.i(x, z)])
+                    if (w.stage >= 3 && r.next() < 0.4 && look.getAxis() != al.getAxis() && bench(w, bx, bz) && bench(w, bx + al.getStepX(), bz + al.getStepZ()) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.lv[l.t.i(bx + al.getStepX(), bz + al.getStepZ())] == l.lv[l.t.i(x, z)])
                         Things.bench(l, bx, bz, l.y(x, z), al, look, 2, pal, w.stage >= 5);
                     put = true;
                 }
@@ -606,13 +606,25 @@ final class StreetLife {
         for (Way o : f.ways) {
             int j = o.r.nearest(x + 0.5, z + 0.5);
             // (in a bend the edge of the street itself can lie on the line of what comes after it)
-            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < (o == w ? o.r.halfAt(j) - 1.9 : Math.min(o.r.halfAt(j), 2) + 0.8)) return true;
+            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < (o == w ? Math.max(1.6, o.r.halfAt(j) - 1.9) : Math.min(o.r.halfAt(j), 2) + 0.8)) return true;
         }
+        int own = w.r.nearest(x + 0.5, z + 0.5);
+        for (int j = 0; j < w.r.n; j += 2) if (Math.abs(w.r.s[j] - w.r.s[own]) < 8 && w.r.spanAt(j) != null) return true;
         for (Quay q : f.quays) {
             int c = q.along(x + 0.5, z + 0.5), k = (x - q.cx) * q.sea.getStepX() + (z - q.cz) * q.sea.getStepZ();
             if (q.at(c) && Math.abs(k - q.mid(c)) <= 1) return true;
         }
         return false;
+    }
+
+    /** Whether the trunk of an old plane tree, two blocks thick, would reach the walked line. */
+    private boolean broad(Way w, int x, int z) {
+        return amid(w, x + 1, z) || amid(w, x, z + 1) || amid(w, x + 1, z + 1);
+    }
+
+    /** Whether half a bench can stand on a column of a way and nobody walks into it. */
+    private boolean bench(Way w, int x, int z) {
+        return spare(x, z, 4) && !amid(w, x, z);
     }
 
     /** Whether a crown has air round it: no wall within two blocks, no other tree close by. */

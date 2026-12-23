@@ -772,7 +772,8 @@ abstract class PlanFurniture extends PlanSquares {
             int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
             if (l.free(x, z) && !l.taken(x, z)) {
                 if (Math.abs(t.ground(x, z) - mid) > 1) return false;
-                Things.lamp(l, x, z, t.ground(x, z), to, pal, 0);
+                int y = t.ground(x, z);
+                Things.lamp(l, x, z, y, to, pal, l.clears(x + to.getStepX(), z + to.getStepZ(), y + 3) ? 0 : 1);
                 street.lit(x, t.ground(x, z) + 3, z);
                 return true;
             }

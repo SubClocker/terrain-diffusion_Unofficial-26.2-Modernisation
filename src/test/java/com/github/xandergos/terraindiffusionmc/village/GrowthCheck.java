@@ -1,11 +1,14 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -13,15 +16,25 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 
 /**
  * Self-checking test of the growth of settlements (run its main with a game folder that holds the terrain models, only their
  * settings are read, and with the number of places, 220 if left out; numbers after that pick single ones): made-up places
  * on every kind of ground, in nine climates and of 10 to 100 buildings are planned. Each has to find room for at least 70 %
  * of its buildings and to leave the rivers as wide as they were. The first is a town between small streams that once stopped
- * after its fourth house.
+ * after its fourth house. Then each is drawn chunk by chunk, every tenth with the roads, farms and fields round it: no drawing may
+ * end with an error, nothing may be written to the log as a warning, and of each house as it is drawn by itself all but a
+ * twentieth has to stand.
  */
 public final class GrowthCheck {
     private static final double LEAST = 0.7;
@@ -126,6 +139,128 @@ public final class GrowthCheck {
         return s;
     }
 
+    // ================================================================================================= drawing
+
+    private static int drawn, broken, thin, houses, warned;
+    private static String fault = "";
+
+    /** The land with what has been put on it; {@code all}: every column may be written, not only those of the chunk being drawn. */
+    private static final class Ground implements BlockSink {
+        private static final BlockState STONE = Blocks.STONE.defaultBlockState(), DIRT = Blocks.DIRT.defaultBlockState(), GRASS = Blocks.GRASS_BLOCK.defaultBlockState(),
+                WATER = Blocks.WATER.defaultBlockState(), AIR = Blocks.AIR.defaultBlockState();
+        final Map<Long, BlockState> put = new HashMap<>();
+        final Map<Long, int[]> columns = new HashMap<>();
+        final boolean all;
+        int chunkX, chunkZ, folk;
+
+        Ground(boolean all) {
+            this.all = all;
+        }
+
+        private int[] column(int x, int z) {
+            return columns.computeIfAbsent(BlockPos.asLong(x, 0, z), k -> at(x, z));
+        }
+
+        @Override
+        public boolean writable(int x, int z) {
+            return all || x >> 4 == chunkX && z >> 4 == chunkZ;
+        }
+
+        @Override
+        public BlockState get(int x, int y, int z) {
+            BlockState s = put.get(BlockPos.asLong(x, y, z));
+            if (s != null) return s;
+            int[] q = column(x, z);
+            return y < q[0] - 4 ? STONE : y < q[0] - 1 ? DIRT : y < q[0] ? GRASS : q[1] != Terrain.DRY && y < q[1] ? WATER : AIR;
+        }
+
+        @Override
+        public void set(int x, int y, int z, BlockState state) {
+            if (writable(x, z)) put.put(BlockPos.asLong(x, y, z), state);
+        }
+
+        @Override
+        public int surface(int x, int z) {
+            return column(x, z)[0];
+        }
+
+        @Override
+        public int waterSurface(int x, int z) {
+            return column(x, z)[1] == Terrain.DRY ? Integer.MIN_VALUE : column(x, z)[1];
+        }
+
+        @Override
+        public int minY() {
+            return -64;
+        }
+
+        @Override
+        public int maxY() {
+            return 511;
+        }
+
+        @Override
+        public void spawnVillager(double x, double y, double z, String profession) {
+            folk++;
+        }
+
+        @Override
+        public void spawnAnimal(double x, double y, double z, String type) {
+            folk++;
+        }
+    }
+
+    /** Draws a place, {@code wide} with all that lies round it, and counts what broke off or is missing. */
+    private static String draw(SettlementPlan p, boolean wide) {
+        Ground g = new Ground(false);
+        int was = broken, less = thin, said = warned;
+        for (int z = p.gz0 >> 4; z <= p.gz0 + p.gh - 1 >> 4; z++)
+            for (int x = p.gx0 >> 4; x <= p.gx0 + p.gw - 1 >> 4; x++) {
+                g.chunkX = x;
+                g.chunkZ = z;
+                drawn++;
+                try {
+                    if (wide) SettlementPlacer.placeChunk(g, x, z);
+                    else SettlementPlacer.draw(p, g, x, z);
+                } catch (Throwable e) {
+                    broken++;
+                    StackTraceElement at = e.getStackTrace().length > 0 ? e.getStackTrace()[0] : null;
+                    if (fault.length() < 600) fault += " chunk " + x + " " + z + ": " + e + " at " + at + ";";
+                }
+            }
+        for (BuildingSite b : p.buildings) {
+            Ground one = new Ground(true);
+            BuildingCatalogue.place(b, one);
+            int want = 0, have = 0;
+            Map<String, Integer> gone = new TreeMap<>();
+            for (var e : one.put.entrySet()) {
+                if (e.getValue().isAir() || !e.getValue().blocksMotion()) continue;
+                want++;
+                if (g.put.containsKey(e.getKey()) && !g.put.get(e.getKey()).isAir()) have++;
+                else gone.merge(BuiltInRegistries.BLOCK.getKey(e.getValue().getBlock()).getPath(), 1, Integer::sum);
+            }
+            houses++;
+            if (have >= 0.95 * want && want > 0) continue;
+            thin++;
+            if (fault.length() < 600) fault += " " + b.type() + " at " + b.minX() + " " + b.minZ() + " has " + have + " of " + want + " blocks, without " + gone + ";";
+        }
+        return broken == was && thin == less && warned == said ? "" : ", DRAWING BROKEN OFF in " + (broken - was) + " chunks, " + (thin - less) + " houses not whole, " + (warned - said) + " warnings";
+    }
+
+    /** What the game would write to its log as a warning or an error: some code goes on without a road or a light it could not make. */
+    private static void listen() {
+        var a = new AbstractAppender("growth", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent e) {
+                if (!e.getLevel().isMoreSpecificThan(Level.WARN) || !e.getLoggerName().contains("terraindiffusion")) return;
+                warned++;
+                if (fault.length() < 600) fault += " " + e.getMessage().getFormattedMessage() + (e.getThrown() == null ? "" : " " + e.getThrown()) + ";";
+            }
+        };
+        a.start();
+        ((org.apache.logging.log4j.core.Logger) LogManager.getRootLogger()).addAppender(a);
+    }
+
     // ================================================================================================= places
 
     private static void climate(Object[] c) {
@@ -193,15 +328,18 @@ public final class GrowthCheck {
         SettlementPlan p = SettlementPlanner.plan(s);
         int over = p.rejected ? 0 : overRiver(p);
         filled += over;
+        double took = (System.nanoTime() - t0) / 1e9;
+        String ill = p.rejected ? "" : draw(p, no % 10 == 0);
         double share = p.rejected ? 0 : p.placedBuildings / (double) Math.max(1, p.targetBuildings);
         System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
-                p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), (System.nanoTime() - t0) / 1e9, over > 0 ? ", RIVER BUILT OVER" + where : "", share < LEAST ? " " + p.notes : "");
+                p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), took, ill + (over > 0 ? ", RIVER BUILT OVER" + where : ""), share < LEAST ? " " + p.notes : "");
         return share;
     }
 
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        listen();
         SettlementListCheck.game(Path.of(args[0]));
         int places = args.length > 1 ? Integer.parseInt(args[1]) : 220;
         SiteSurvey.source = (i, j, n) -> {
@@ -246,6 +384,8 @@ public final class GrowthCheck {
         for (var e : by.entrySet()) System.out.printf(Locale.ROOT, "     %-12s %3.0f places, %.0f %% of their buildings stand, %.0f under %.0f %%%n", e.getKey(), e.getValue()[0], 100 * e.getValue()[1] / e.getValue()[0], e.getValue()[2], 100 * LEAST);
         System.out.printf(Locale.ROOT, "%s %d of %d places found room for less than %.0f %% of their buildings; %.1f %% stand on average%n", few == 0 ? "PASS" : "FAIL", few, (int) by.values().stream().mapToDouble(g -> g[0]).sum(), 100 * LEAST, 100 * sum / Math.max(1, by.values().stream().mapToDouble(g -> g[0]).sum()));
         System.out.println((filled == 0 ? "PASS " : "FAIL ") + filled + " columns of rivers are built over by something else than bridges and jetties");
-        System.exit(few == 0 && filled == 0 ? 0 : 1);
+        boolean whole = broken == 0 && thin == 0 && warned == 0;
+        System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
+        System.exit(few == 0 && filled == 0 && whole ? 0 : 1);
     }
 }
