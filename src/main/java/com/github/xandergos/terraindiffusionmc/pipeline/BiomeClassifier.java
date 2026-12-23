@@ -1194,6 +1194,10 @@ public final class BiomeClassifier {
             return x.t < 14f ? SALINE_STEPPE : FLOODED_GRASSLAND;
         }
 
+        // willow, alder or swamp forest closing in on the marsh in an arm that silted up
+        if (age >= WaterContext.DELTA_SILTED && (x.t >= 15f ? x.p > 1100f && !(x.tropical() && x.pCv > 60f && x.p < 1500f) : x.tMax >= ECOTONE_TMAX))
+            return x.t >= 15f ? DEEPWATER_SWAMP : ALDER_CARR;
+
         // ---- the tropics ----
         if (x.tropical()) {
             // a long dry season without much rain lets grass and fire in (Okavango, Zambezi)

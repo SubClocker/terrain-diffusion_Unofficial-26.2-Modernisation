@@ -169,6 +169,8 @@ The coast biomes are as wide as the coast that makes them. Behind them the fores
 
 The height counts from the level the plain's own water stands at: that of the arms beside them and, between them, a smooth surface falling from the head of the delta to the sea. High ground further than about 400 m from every arm is no levee but the ridge of an old beach or a rise of the old plain; it is dry and carries the biome its climate has elsewhere, while the wet hollows between the ridges follow the table (in the Danube delta oak and ash stand on the old beach ridges, marsh between them).
 
+An arm that silted up keeps its own ground for long: marsh in its bed, ragged and in pieces away from the lake that is left of it, and trees closing in from the sides, Deepwater Swamp where T ≥ 15 °C and P > 1100 mm, Alder Carr (willow and alder) in cooler forest country. In dry country and north of the trees the table holds there too.
+
 Sand that the waves built at the outer edge stays with the coast's rule. Outside deltas nothing changes.
 
 The rule was set against 35 real deltas (ESA WorldCover 2021 in boxes drawn by hand, climate from ERA5, water, fields and towns left out). The game's column is the rule on **one made-up plain** 15 km long, with arms every 1.7 km, under each delta's climate; the real shapes differ in age, salt and height, so only the order of size can agree. Share of the land in %, woods and scrub / marsh / grass / bare / mangrove:
