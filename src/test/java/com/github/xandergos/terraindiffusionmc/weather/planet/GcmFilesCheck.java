@@ -105,9 +105,11 @@ public final class GcmFilesCheck {
         open(w, 6000);
         check("cut state: the climatology and the boundary are left alone", same(w, "first", C) && same(w, "first", B));
         check("cut state: rain is corrected at once", rain());
+        // (it then goes on from there; a world that was closed and opened in between has taken a step more at each opening)
+        check("cut state: spun up again to the very state of the first start", same(w, "first", S));
         goOn(12000);
         GcmService.stop();
-        check("cut state: a whole one is there again, as in a world never hurt", same(w, "opened", S));
+        check("cut state: the weather went on and was kept", !same(w, "first", S));
         clean(w);
     }
 
@@ -142,9 +144,9 @@ public final class GcmFilesCheck {
         for (int i = 0; i < 3; i++) cut(w, i, 0);
         open(w, 6000);
         check("all three empty: boundary and climatology as they were", same(w, "first", B) && same(w, "first", C) && rain());
+        check("all three empty: spun up again to the very state of the first start", same(w, "first", S));
         goOn(12000);
         GcmService.stop();
-        check("all three empty: the weather as in a world never hurt", same(w, "opened", S));
         clean(w);
     }
 
