@@ -47,7 +47,6 @@ final class SettlementStore {
     /** Seconds after which changes are written. */
     private static final int DELAY = 3;
 
-    private static volatile Path dir;
     private static final Map<Path, Writer> WAITING = new ConcurrentHashMap<>();
     private static ScheduledExecutorService saver;
     private static boolean planned;
@@ -61,7 +60,7 @@ final class SettlementStore {
     /** Keeps the list in {@code folder} from now on; null: nowhere. Writes what is waiting for the folder before first. */
     static synchronized void open(Path folder) {
         flush();
-        dir = folder;
+        Home.next(folder, Long.MIN_VALUE);
         tidy(folder, FRESH);
     }
 
@@ -78,14 +77,13 @@ final class SettlementStore {
         }
     }
 
-    private static Path file(char kind, int rx, int rz) {
-        Path d = dir;
-        return d == null ? null : d.resolve(kind + "." + rx + "." + rz + ".dat");
+    private static Path file(Home h, char kind, int rx, int rz) {
+        return h.dir() == null ? null : h.dir().resolve(kind + "." + rx + "." + rz + ".dat");
     }
 
-    /** What is kept of a region, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast. */
-    static <T> T load(char kind, int rx, int rz, long settings, Reader<T> reader) {
-        Path f = file(kind, rx, rz);
+    /** What is kept of a region of world {@code h}, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast. */
+    static <T> T load(char kind, int rx, int rz, Home h, Reader<T> reader) {
+        Path f = file(h, kind, rx, rz);
         if (f == null) return null;
         try {
             byte[] b = Files.readAllBytes(f);
@@ -94,7 +92,7 @@ final class SettlementStore {
             crc.update(b, 0, b.length - 8);
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(b));
             if (in.readInt() != MAGIC) throw new IOException("not a list of settlements");
-            if (in.readInt() != VERSION || in.readLong() != settings) return null;   // other rules or settings
+            if (in.readInt() != VERSION || in.readLong() != h.stamp()) return null;   // other rules or settings
             DataInputStream end = new DataInputStream(new ByteArrayInputStream(b, b.length - 8, 8));
             if (end.readLong() != crc.getValue()) throw new IOException("wrong checksum");
             return reader.read(in);
@@ -106,16 +104,25 @@ final class SettlementStore {
         }
     }
 
-    /** Has a region written soon; {@code writer} is asked on the saving thread. */
-    static synchronized void save(char kind, int rx, int rz, long settings, Writer writer) {
-        Path f = file(kind, rx, rz);
+    /**
+     * Has a region written soon; {@code writer} is asked on the saving thread. {@code h} is the world it was worked out for,
+     * taken before the work began. When that one has been closed in the meantime, the region is written at once.
+     */
+    static synchronized void save(char kind, int rx, int rz, Home h, Writer writer) {
+        Path f = file(h, kind, rx, rz);
         if (f == null) return;
-        WAITING.put(f, out -> {
+        Writer all = out -> {
             out.writeInt(MAGIC);
             out.writeInt(VERSION);
-            out.writeLong(settings);
+            out.writeLong(h.stamp());
             writer.write(out);
-        });
+        };
+        if (h != Home.now()) {
+            // (the same world opened again works its list out itself, and may know more by now)
+            if (!h.dir().equals(Home.now().dir())) write(f, all);
+            return;
+        }
+        WAITING.put(f, all);
         if (planned) return;
         if (saver == null) saver = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "settlement-list");
@@ -131,21 +138,26 @@ final class SettlementStore {
         planned = false;
         for (Path f : WAITING.keySet()) {
             Writer w = WAITING.remove(f);
-            if (w == null) continue;
-            try {
-                ByteArrayOutputStream bytes = new ByteArrayOutputStream(4096);
-                DataOutputStream out = new DataOutputStream(bytes);
-                w.write(out);
-                CRC32 crc = new CRC32();
-                crc.update(bytes.toByteArray());
-                out.writeLong(crc.getValue());
-                Files.createDirectories(f.getParent());
-                Path t = f.resolveSibling(f.getFileName() + ".new");
-                Files.write(t, bytes.toByteArray());
-                Files.move(t, f, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException | RuntimeException e) {
-                LoggerFactory.getLogger(SettlementStore.class).warn("The list of settlements could not be kept in {}", f, e);
-            }
+            if (w != null) write(f, w);
+        }
+    }
+
+    private static void write(Path f, Writer w) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(4096);
+            DataOutputStream out = new DataOutputStream(bytes);
+            w.write(out);
+            CRC32 crc = new CRC32();
+            crc.update(bytes.toByteArray());
+            out.writeLong(crc.getValue());
+            Path d = f.getParent();
+            if (d.equals(Home.now().dir())) Files.createDirectories(d);
+            else if (!Files.isDirectory(d)) return;   // (a closed world may have been deleted)
+            Path t = f.resolveSibling(f.getFileName() + ".new");
+            Files.write(t, bytes.toByteArray());
+            Files.move(t, f, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | RuntimeException e) {
+            LoggerFactory.getLogger(SettlementStore.class).warn("The list of settlements could not be kept in {}", f, e);
         }
     }
 }
