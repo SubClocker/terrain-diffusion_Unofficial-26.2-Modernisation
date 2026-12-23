@@ -40,6 +40,7 @@ public final class VarietyCheck {
 
     public static boolean run(String[] a) {
         WarmthCheck.tags();
+        com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         int n = a.length > 0 ? Integer.parseInt(a[0]) : 150;
         System.out.println("different fronts of " + n + " houses (bodies only, with materials), by tradition");
         for (BuildingType t : new BuildingType[]{BuildingType.HOUSE, BuildingType.HOUSE_TALL, BuildingType.ROW_HOUSE, BuildingType.SHOP_HOUSE, BuildingType.COTTAGE, BuildingType.FARMHOUSE, BuildingType.TAVERN}) {

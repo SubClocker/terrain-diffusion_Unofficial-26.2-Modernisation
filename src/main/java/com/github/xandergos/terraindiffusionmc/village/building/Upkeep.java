@@ -42,7 +42,7 @@ final class Upkeep {
         u.skin();
         u.roof();
         u.weeds();
-        if (u.ruin) u.collapse();
+        if (u.ruin) { u.collapse(); u.pots(); }
     }
 
     // ================================================================================================= outside
@@ -96,7 +96,9 @@ final class Upkeep {
             BlockState b = k.at(x, y, z);
             if (b.isAir()) continue;
             if (Kit.isShutter(b) && b.getValue(BlockStateProperties.OPEN) && open(x, y, z)) {
-                if (k.h(x, foot(x, y, z, true), z) < lost) k.set(x, y, z, Frame.AIR);
+                boolean trough = false;   // the side of a trough stays while there is water in it
+                for (Direction s : Frame.SIDES) trough |= !k.at(x + s.getStepX(), y, z + s.getStepZ()).getFluidState().isEmpty();
+                if (!trough && k.h(x, foot(x, y, z, true), z) < lost) k.set(x, y, z, Frame.AIR);
                 continue;
             }
             boolean glass = b.getBlock() instanceof IronBarsBlock, full = !glass && Kit.full(b);
@@ -355,6 +357,21 @@ final class Upkeep {
             }
             if (gone == 0) return;
         }
+    }
+
+    /** Nobody tends flowers where the roof has gone: no pot is left on such a floor, nor beside it. */
+    private void pots() {
+        for (int y = 0; y < 3; y++) for (int z = 0; z < k.d; z++) for (int x = 0; x < k.w; x++) {
+            if (!(k.at(x, y, z).getBlock() instanceof net.minecraft.world.level.block.FlowerPotBlock) || k.at(x, y - 1, z).getBlock() instanceof net.minecraft.world.level.block.TrapDoorBlock) continue;
+            boolean open = sky(x, y, z);
+            for (Direction s : Frame.SIDES) open |= k.free(x + s.getStepX(), y, z + s.getStepZ()) && sky(x + s.getStepX(), y, z + s.getStepZ());
+            if (open) k.set(x, y, z, Frame.AIR);
+        }
+    }
+
+    private boolean sky(int x, int y, int z) {
+        for (int q = y + 1; q <= k.top() + 1; q++) if (k.at(x, q, z).blocksMotion()) return false;
+        return true;
     }
 
     /** Fences, walls, panes, chains and lanterns: what touches them only along an edge neither carries them nor is carried. */
