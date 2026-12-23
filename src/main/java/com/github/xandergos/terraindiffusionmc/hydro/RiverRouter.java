@@ -709,6 +709,14 @@ public final class RiverRouter {
             return size() > 256;
         }
     };
+    /** Worlds with deltas: each cell's rivers before its deltas grew. */
+    private final Map<Long, CellRivers> beforeMemo = new LinkedHashMap<>(128, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, CellRivers> e) {
+            return size() > 128;
+        }
+    };
+    private int beforeFor = madeFor();
     /** Where each cell's rivers leave it, as decided by the cell. */
     private final Map<Long, ExitInfo> exitMemo = new LinkedHashMap<>(512, 0.75f, true) {
         @Override
@@ -804,9 +812,48 @@ public final class RiverRouter {
             CellRivers r = cache.get(key);
             if (r != null) return r;
         }
-        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj) : compute(ci, cj, true);
+        CellRivers r = before(ci, cj);
+        if (deltas != null) r = deltas.finish(r);
         synchronized (cache) {
             cache.put(key, r);
+        }
+        return r;
+    }
+
+    /** What changes a cell's rivers where a delta has grown (see {@link RiverDelta}). */
+    public interface Deltas {
+        CellRivers finish(CellRivers before);
+    }
+
+    private Deltas deltas;
+
+    /** Sets what grows the deltas of this world; its rivers then end at the coast as it was before the deltas grew. */
+    public void setDeltas(Deltas d) {
+        deltas = d;
+        synchronized (cache) {
+            cache.clear();
+        }
+        synchronized (beforeMemo) {
+            beforeMemo.clear();
+        }
+    }
+
+    /** The rivers of a cell on the ground as it was before its deltas grew. Call on the inference thread. */
+    public CellRivers before(int ci, int cj) {
+        long key = ((long) ci << 32) ^ (cj & 0xffffffffL);
+        synchronized (beforeMemo) {
+            if (beforeFor != madeFor()) {
+                beforeMemo.clear();
+                beforeFor = madeFor();
+            }
+            CellRivers r = beforeMemo.get(key);
+            if (r != null) return r;
+        }
+        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj) : compute(ci, cj, true);
+        if (deltas != null) {
+            synchronized (beforeMemo) {
+                beforeMemo.put(key, r);
+            }
         }
         return r;
     }
@@ -7844,7 +7891,7 @@ public final class RiverRouter {
                     }
                     return;
                 }
-                if (q[end] >= DELTA_MIN_Q && joins < 0
+                if (deltas == null && q[end] >= DELTA_MIN_Q && joins < 0
                         && hash01(Math.round(grid.ci * CL + r[end]), wc(Math.round(grid.cj * CL + c[end]), CL), 11) < 0.7f) {
                     delta(end, out);
                     return;
