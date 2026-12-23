@@ -86,6 +86,8 @@ public final class RockFaces {
         final float[] steep, moderate, steepThin, moderateThin;
         /** How much of the rock within some 15 m of each depth is weak enough to slide (0..1). */
         final float[] weak;
+        /** How strong the rock is as the cap of a cliff at each depth (0..1): limestone, sandstone and lava, not red beds or shale. */
+        final float[] cap;
 
         Pile(Sequence seq, double[][] units, long salt) {
             this(seq, units, salt, CONTRAST_STEEP, CONTRAST_MODERATE);
@@ -144,7 +146,8 @@ public final class RockFaces {
                 }
             }
             weak = new float[n + 1];
-            double[] soft = new double[n];
+            cap = new float[n + 1];
+            double[] soft = new double[n], hard = new double[n];
             if (seq != null) {
                 top = 0;
                 for (int c = 0, i = 0; c < cycles; c++) {
@@ -153,12 +156,18 @@ public final class RockFaces {
                         // clay and shale fail in slides, hard beds only ride on them; old rock is hardened
                         double q = u[1] <= CLAYEY[0] ? 1 : u[1] <= WEAK[0] ? 0.8 : u[1] <= FAIR[0] ? 0.25 : 0;
                         if (seq == OLD) q = 0;
-                        for (; i < n && i < top; i++) soft[i] = q;
+                        double strong = u[1] >= STRONG[0] && seq != OLD ? 1 : 0;
+                        for (; i < n && i < top; i++) {
+                            soft[i] = q;
+                            hard[i] = strong;
+                        }
                     }
                 }
                 soft = blur(soft, 14.0);
+                hard = blur(hard, 2.0);
             }
             for (int i = 0; i <= n; i++) weak[i] = (float) soft[i % n];
+            for (int i = 0; i <= n; i++) cap[i] = (float) hard[i % n];
             double less = seq == null ? 0.85 : 1.0;   // walls of one rock are less even in their steepness than beds
             double onSteep = less * contrastSteep, onModerate = less * contrastModerate;
             steep = spend(plain, onSteep);
@@ -300,6 +309,14 @@ public final class RockFaces {
     /** How weak the rock is (0..1) about a depth below the datum of a pile: clay, shale and tuff fail in slides. */
     public static float weakness(int pile, double depth) {
         return Pile.at(PILES[pile].weak, depth);
+    }
+
+    /**
+     * How well the rock about a depth below the datum of a pile stands as a sharp rim over gentle ground (0..1): strong
+     * limestone, sandstone and lava cap the beds under them; red beds, marl, mudstone and shale wear round.
+     */
+    public static float cap(int pile, double depth) {
+        return Pile.at(PILES[pile].cap, depth);
     }
 
     /** Least thickness (m) of a formation of sandstone whose joints stand far apart, as in the Navajo Sandstone of Zion. */

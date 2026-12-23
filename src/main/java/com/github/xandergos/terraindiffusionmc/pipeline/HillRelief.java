@@ -896,7 +896,7 @@ final class HillRelief {
         /** Share (0..1) by which beds at height e (m) keep sharp rims: in dry country, where no soil creeps over them. */
         float caps(float e) {
             float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
-            return bedded <= 0f ? RIMC : (1f - bedded) * RIMC + bedded * dry * one * smoothstep(0.5f, 0.2f, RockFaces.weakness(beds, datum - e));
+            return bedded <= 0f ? RIMC : (1f - bedded) * RIMC + bedded * dry * one * RockFaces.cap(beds, datum - e);
         }
 
         /** Moves the ground at height e (m) by d (m), but not into the valley floor or over the summit near by. */
