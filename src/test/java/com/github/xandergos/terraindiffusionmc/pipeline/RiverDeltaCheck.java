@@ -34,7 +34,9 @@ import java.util.Map;
  * </ul>
  */
 public final class RiverDeltaCheck {
-    private static final int CI = 127, CJ = 39;
+    /** The cell of the mouth looked at, and the seed its arms grow from (set anew for a run over recorded ground of the models). */
+    private static int ci = 127, cj = 39;
+    private static long seed = 7L;
     private static int bad;
     private static List<String> only = List.of();
     private static int told;
@@ -61,7 +63,7 @@ public final class RiverDeltaCheck {
         source.setAccessible(true);
         RiverDeltas.Source o = (RiverDeltas.Source) source.get(p.deltas());
         if (o instanceof Forced f) o = f.own;
-        RiverDeltas d = new RiverDeltas(new Forced(o, sand, waves, tide), p.hydro(), p.rivers(), 7L, false);
+        RiverDeltas d = new RiverDeltas(new Forced(o, sand, waves, tide), p.hydro(), p.rivers(), seed, false);
         Field deltas = WorldPipeline.class.getDeclaredField("deltas");
         deltas.setAccessible(true);
         deltas.set(p, d);
@@ -111,7 +113,7 @@ public final class RiverDeltaCheck {
     private static void one(WorldPipeline p, String name, float sand, float waves, float tide) throws Exception {
         if (!wants(name, "ground") && !wants(name, "8") && !wants(name, "4")) return;
         RiverDeltas all = forced(p, sand, waves, tide);
-        RiverDelta d = all.delta(CI, CJ);
+        RiverDelta d = all.delta(ci, cj);
         if (d == null) {
             say(name.equals("as it is"), "%s: no delta", name);
             done(name, "ground");
@@ -240,7 +242,7 @@ public final class RiverDeltaCheck {
         if (name.startsWith("river")) say(beach == 0, "%s: %d pixels of beach", name, beach);
 
         done(name, "ground");
-        return again.delta(CI, CJ);
+        return again.delta(ci, cj);
     }
 
     /** A metre world (its cells 128 and up count from another square than the mouth's cell): are the arms where they belong in every cell, and in the ground? */
@@ -249,8 +251,8 @@ public final class RiverDeltaCheck {
         ExactPlaces.set(true);
         LocalTerrainProvider.startWorld(4940325895194806924L);
         WorldPipeline p = LocalTerrainProvider.livePipeline();
-        RiverDelta d = forced(p, sand, waves, tide).delta(CI, CJ);
-        int n = 0, lost = 0, high = 0, beyond = 0, fi = RiverRouter.origin(CI), fj = RiverRouter.origin(CJ);
+        RiverDelta d = forced(p, sand, waves, tide).delta(ci, cj);
+        int n = 0, lost = 0, high = 0, beyond = 0, fi = RiverRouter.origin(ci), fj = RiverRouter.origin(cj);
         if (d != null) for (RiverRouter.Reach a : d.arms)
             for (int k = 0; k < a.n; k += 3) {
                 double i = fi + (double) a.i[k], j = fj + (double) a.j[k];
