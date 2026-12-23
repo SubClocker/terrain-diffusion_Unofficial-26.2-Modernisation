@@ -81,7 +81,7 @@ public final class Sights {
         return b == null || !b.stands() ? "" : b.name();
     }
 
-    /** The settlement one belongs to, or null. */
+    /** The id of the settlement one belongs to, or 0. */
     static long nearest(long id) {
         CoastLights.Light l = light(id);
         Monasteries.Monastery m = l == null ? monastery(id) : null;
