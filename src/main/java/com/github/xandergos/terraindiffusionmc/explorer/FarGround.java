@@ -32,6 +32,11 @@ public final class FarGround {
                 : Math.max(Math.abs((long) ti), Math.abs((long) tj)) * SIDE <= (1L << 24) >> level;
     }
 
+    /** The satellite colour of a biome (sRGB). */
+    public static int satellite(int biome) {
+        return ExplorerPaint.satBiome(biome, 0);
+    }
+
     /** The tile of a level whose first point is ({@code tj}, {@code ti}) times its side (x, z). */
     public static FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
         return level == COARSE ? coarse(ti, tj, wish) : level == SMOOTH ? smooth(ti, tj, wish) : finished(level, ti, tj, wish);
@@ -49,7 +54,7 @@ public final class FarGround {
         }
         base.get(4 * s * s + 2 * n * n, water);
         for (int p = 0; p < n * n; p++) colour[p] = metres[p] <= 0 && water[p] == 0 ? -1 : ExplorerPaint.satBiome(biome[p] & 0xff, 0);
-        return new FarTile(1 << level, n, metres, water, colour);
+        return new FarTile(1 << level, n, metres, water, colour, biome);
     }
 
     /** The ground the decoder adds its detail to: right within a few tens of metres, made by one model instead of two. */
@@ -81,7 +86,7 @@ public final class FarGround {
                 colour[p] = metres[p] <= 0 ? -1 : mix < 0 ? GREY : mix;
             }
         }
-        return new FarTile(1 << SMOOTH, n, metres, null, colour);
+        return new FarTile(1 << SMOOTH, n, metres, null, colour, null);
     }
 
     /** (land where the coarse cells have none) */
@@ -98,6 +103,6 @@ public final class FarGround {
             metres[p] = b.getFloat(4 * p);
             colour[p] = (int) b.getFloat(4 * (sat + p));
         }
-        return new FarTile(1 << COARSE, n, metres, null, colour);
+        return new FarTile(1 << COARSE, n, metres, null, colour, null);
     }
 }

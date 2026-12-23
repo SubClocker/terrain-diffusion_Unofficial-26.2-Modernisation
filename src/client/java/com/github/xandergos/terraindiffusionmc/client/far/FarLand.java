@@ -83,6 +83,8 @@ final class FarLand {
     private final LocalTerrainProvider.Wish wish = LocalTerrainProvider.Wish.background();
     private volatile boolean stopped;
     volatile Eye eye;
+    /** The colours of the ground near the player; null as long as nothing was looked at. */
+    private volatile FarColours.Paint paint;
     private volatile FarRing[] rings = {};
     /** Tiles made so far, those still missing, and how often the making gave way. */
     volatile int made, missing, gaveWay;
@@ -119,6 +121,14 @@ final class FarLand {
 
     void eye(Eye e) {
         eye = e;
+    }
+
+    /** Other colours for all of it, unless nobody could tell them apart. */
+    void paint(FarColours.Paint p) {
+        FarColours.Paint before = paint;
+        if (before != null && before.like(p)) return;
+        paint = p;
+        stale.accumulateAndGet(ALL, (x, y) -> x | y);
     }
 
     /** What is to be drawn, outermost ring last; another array each time something changed. */
@@ -346,8 +356,9 @@ final class FarLand {
         // (finer or coarser finished ground does as well while its own is not there)
         if (ring == 1) levels = new int[]{1, 2, 3, FarGround.COARSE};
         if (ring == 0) levels = new int[]{0, 1, 2, 3, FarGround.COARSE};
+        FarColours.Paint colours = paint;
         Sampler[] from = new Sampler[levels.length];
-        for (int l = 0; l < levels.length; l++) from[l] = new Sampler(levels[l]);
+        for (int l = 0; l < levels.length; l++) from[l] = new Sampler(levels[l], colours);
         for (int r = 0, k = 0; r < n; r++) {
             double pi = (double) (ringI[ring] + r) * (1 << ring);
             for (int c = 0; c < n; c++, k++) {
@@ -363,8 +374,10 @@ final class FarLand {
         final double step;
         private long id = Long.MIN_VALUE;
         private FarTile tile;
+        private final FarColours.Paint paint;
 
-        Sampler(int level) {
+        Sampler(int level, FarColours.Paint paint) {
+            this.paint = paint;
             this.level = level;
             this.side = FarGround.side(level);
             this.step = 1 << level;
@@ -396,7 +409,7 @@ final class FarLand {
                     h += w * t.metres()[p];
                     if (w > near + 1e-9 && t.colour()[p] >= 0) {
                         near = w;
-                        c = t.colour()[p];
+                        c = paint == null ? t.colour()[p] : paint.of(t.biome() == null ? -1 : t.biome()[p] & 255, t.colour()[p]);
                     }
                     if (w > 0.2 && t.water() != null && t.water()[p] != 0) river++;
                 }

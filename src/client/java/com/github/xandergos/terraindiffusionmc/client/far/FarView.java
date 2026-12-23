@@ -36,10 +36,13 @@ public final class FarView {
     private static boolean broken, failed;
     private static ClientLevel level;
     private static volatile FarLand land;
+    private static FarColours colours;
     /** The world is being closed: no land is asked for until the next one starts. */
     private static volatile boolean closing;
     private static FarRing[] hill;
-    private static int ticks, water = 0x3F76E4;
+    private static int ticks, looked, water = 0x3F76E4;
+    /** Ticks from the start of the land to its first painting in the colours around the player, and between two later ones. */
+    private static final int FIRST_PAINT = 100, PAINT_EVERY = 1200;
 
     private FarView() {
     }
@@ -116,9 +119,17 @@ public final class FarView {
         FarLand.Eye eye = new FarLand.Eye(p.x, p.y, p.z, -Math.sin(yaw), Math.cos(yaw), half, chunks() - 32);
         if (land == null) {
             land = new FarLand(ScaleWorld.current(), FarLand.GROUND);
+            colours = new FarColours(FarGround::satellite);
+            looked = 0;
             land.start(eye);
         } else {
             land.eye(eye);
+            FarLand l = land;
+            guarded(() -> {
+                colours.look(now, (int) Math.floor(p.x), (int) Math.floor(p.z), client.options.getEffectiveRenderDistance());
+                // (soon after the start, then seldom: every ring is painted anew)
+                if (++looked == FIRST_PAINT || looked % PAINT_EVERY == 0) l.paint(colours.paint());
+            });
             if (ticks % REPORT_EVERY == 0 && land.missing > 0) LOG.info("Distant land: {} tiles made, {} to go, gave way {} times", land.made, land.missing, land.gaveWay);
         }
     }

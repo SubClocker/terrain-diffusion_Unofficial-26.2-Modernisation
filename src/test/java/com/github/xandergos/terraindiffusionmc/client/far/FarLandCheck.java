@@ -57,7 +57,7 @@ public final class FarLandCheck {
                     h[k] = (float) (level == FarGround.COARSE ? 900 + 1200 * Math.sin(x / 41000) : metres(x, z));
                     colour[k] = h[k] <= 0 ? -1 : 0x406030;
                 }
-                return new FarTile(1 << level, n, h, null, colour);
+                return new FarTile(1 << level, n, h, null, colour, null);
             }
 
             @Override

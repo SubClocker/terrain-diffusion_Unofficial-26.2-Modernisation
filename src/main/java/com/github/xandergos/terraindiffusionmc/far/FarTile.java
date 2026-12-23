@@ -8,6 +8,7 @@ package com.github.xandergos.terraindiffusionmc.far;
  * @param metres height over the sea; below it the sea's bed
  * @param water  0 dry, 1 river, 2 lake; null where nothing is known of it
  * @param colour sRGB as seen from above; -1 at sea
+ * @param biome  the biome there ({@link com.github.xandergos.terraindiffusionmc.worldgen.TDBiome#id}); null where it is not known yet
  */
-public record FarTile(int step, int side, float[] metres, byte[] water, int[] colour) {
+public record FarTile(int step, int side, float[] metres, byte[] water, int[] colour, byte[] biome) {
 }
