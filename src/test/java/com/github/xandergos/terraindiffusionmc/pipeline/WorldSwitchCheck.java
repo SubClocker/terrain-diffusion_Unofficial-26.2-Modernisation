@@ -122,7 +122,11 @@ public final class WorldSwitchCheck {
             TerrainDiffusionConfig.set(e.getKey(), e.getValue());
         }
         asWas = was;
-        LocalTerrainProvider.clearCache();   // the mod does this when a server starts
+        try {
+            TerrainDiffusionConfig.class.getMethod("worldOpens").invoke(null);   // from here on they count
+        } catch (NoSuchMethodException e) {
+            LocalTerrainProvider.clearCache();   // before it existed they counted at once, and the mod did this when a server started
+        }
         Field cs = WorldScaleManager.class.getDeclaredField("currentScale");
         cs.setAccessible(true);
         cs.set(null, w.scale);
