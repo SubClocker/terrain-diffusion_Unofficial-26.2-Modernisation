@@ -106,6 +106,10 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
     static final java.util.concurrent.atomic.LongAdder NANOS = new java.util.concurrent.atomic.LongAdder(), RUNS = new java.util.concurrent.atomic.LongAdder();
 
+    /** Whether this world has deltas: asked once, when it is opened, as its rivers are laid with them or without. */
+    private final boolean active = on();
+
+    /** Whether a world opened now gets them. */
     static boolean on() {
         return com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.riverDeltas() && com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled();
     }
@@ -445,7 +449,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
     @Override
     public RiverRouter.CellRivers finish(RiverRouter.CellRivers b) {
-        if (!on()) return b;
+        if (!active) return b;
         for (RiverDelta d : near(b.ci * CELL, b.cj * CELL, (b.ci + 1) * CELL, (b.cj + 1) * CELL)) b = d.join(b);
         return b;
     }
@@ -463,7 +467,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
     /** Lays the deltas into the ground of native rows i1..i2, columns j1..j2. */
     float[] apply(int i1, int j1, int i2, int j2, float[] flat) {
-        if (!on()) return flat;
+        if (!active) return flat;
         int W = j2 - j1, H = i2 - i1;
         for (RiverDelta d : near(i1, j1, i2, j2)) {
             Beside b = beside(d, H, W, i1, j1);
@@ -694,7 +698,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
      * @param before the ground (m) there before the deltas
      */
     float[] biomes(int H, int W, int i0, int j0, float[] before) {
-        if (!on()) return null;
+        if (!active) return null;
         List<RiverDelta> all = near(i0, j0, i0 + H, j0 + W);
         if (all.isEmpty()) return null;
         float[] o = new float[5 * H * W], out = new float[6];
@@ -715,7 +719,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
     /** Adds the water before a delta's muddy shores to that behind barrier islands: waves lose their force on the mud. {@code lagoon} may be null, and the result too. */
     byte[] sheltered(byte[] lagoon, int i0, int j0, int H, int W) {
-        if (!on() || near(i0, j0, i0 + H, j0 + W).isEmpty()) return lagoon;
+        if (!active || near(i0, j0, i0 + H, j0 + W).isEmpty()) return lagoon;
         float[] b = biomes(H, W, i0, j0, new float[H * W]);
         if (b == null) return lagoon;
         byte[] o = lagoon != null ? lagoon.clone() : new byte[H * W];
