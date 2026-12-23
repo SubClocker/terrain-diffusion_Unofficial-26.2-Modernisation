@@ -6,9 +6,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -16,9 +18,10 @@ import net.minecraft.world.level.block.Blocks;
 
 /**
  * Self-checking test of the growth of settlements (run its main with a game folder that holds the terrain models, only their
- * settings are read, and with the number of places, 220 if left out): made-up places on every kind of ground, in nine
- * climates and of 10 to 100 buildings are planned, and each has to find room for at least 70 % of its buildings. The first is
- * a town between small streams that once stopped after its fourth house.
+ * settings are read, and with the number of places, 220 if left out; numbers after that pick single ones): made-up places
+ * on every kind of ground, in nine climates and of 10 to 100 buildings are planned. Each has to find room for at least 70 %
+ * of its buildings and to leave the rivers as wide as they were. The first is a town between small streams that once stopped
+ * after its fourth house.
  */
 public final class GrowthCheck {
     private static final double LEAST = 0.7;
@@ -147,6 +150,29 @@ public final class GrowthCheck {
         throw new IllegalStateException("no settlement");
     }
 
+    /** Columns of rivers that a place has built over, and where the first is: streets, quays, houses and yards; bridges and jetties stand in them. */
+    private static int filled;
+    private static String where;
+
+    private static int overRiver(SettlementPlan p) {
+        int n = 0;
+        Map<Byte, String> first = new TreeMap<>();
+        Map<Byte, Integer> many = new TreeMap<>();
+        for (int z = p.gz0; z < p.gz0 + p.gh; z++)
+            for (int x = p.gx0; x < p.gx0 + p.gw; x++) {
+                byte k = p.kindAt(x, z);
+                if (k == Layout.NONE || k == Layout.BRIDGE || k == Layout.JETTY) continue;
+                int[] q = at(x, z);
+                if (q[1] == Terrain.DRY || q[2] != 0) continue;
+                n++;
+                first.putIfAbsent(k, x + " " + z);
+                many.merge(k, 1, Integer::sum);
+            }
+        where = "";
+        for (var e : many.entrySet()) where += ", " + e.getValue() + " of kind " + e.getKey() + " from " + first.get(e.getKey());
+        return n;
+    }
+
     /** Plans a place; the share of its buildings that stand. */
     private static double plan(int no, String on, Object[] air, int n, long of, double degrees) {
         ground = on;
@@ -165,9 +191,11 @@ public final class GrowthCheck {
         RoadTile.clear();
         long t0 = System.nanoTime();
         SettlementPlan p = SettlementPlanner.plan(s);
+        int over = p.rejected ? 0 : overRiver(p);
+        filled += over;
         double share = p.rejected ? 0 : p.placedBuildings / (double) Math.max(1, p.targetBuildings);
-        System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
-                p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), (System.nanoTime() - t0) / 1e9, share < LEAST ? " " + p.notes : "");
+        System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
+                p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), (System.nanoTime() - t0) / 1e9, over > 0 ? ", RIVER BUILT OVER" + where : "", share < LEAST ? " " + p.notes : "");
         return share;
     }
 
@@ -196,10 +224,13 @@ public final class GrowthCheck {
         scale.set(null, 4);
         SettlementIndex.setForTools(4, 11, 1.0);
         SettlementIndex.clear();
+        Set<Integer> only = new HashSet<>();
+        for (int i = 2; i < args.length; i++) only.add(Integer.parseInt(args[i]));
         int few = 0;
         double sum = 0;
         Map<String, double[]> by = new TreeMap<>();
         for (int i = 0; i < places; i++) {
+            if (!only.isEmpty() && !only.contains(i)) continue;
             String on = i == 0 ? "brook" : GROUND[i % GROUND.length];
             // every ground meets every climate and size: the three counts share no factor in step
             Object[] air = CLIMATE[i == 0 ? 2 : (i / GROUND.length * 2 + i) % CLIMATE.length];
@@ -213,7 +244,8 @@ public final class GrowthCheck {
             if (share < LEAST) g[2]++;
         }
         for (var e : by.entrySet()) System.out.printf(Locale.ROOT, "     %-12s %3.0f places, %.0f %% of their buildings stand, %.0f under %.0f %%%n", e.getKey(), e.getValue()[0], 100 * e.getValue()[1] / e.getValue()[0], e.getValue()[2], 100 * LEAST);
-        System.out.printf(Locale.ROOT, "%s %d of %d places found room for less than %.0f %% of their buildings; %.1f %% stand on average%n", few == 0 ? "PASS" : "FAIL", few, places, 100 * LEAST, 100 * sum / Math.max(1, places));
-        System.exit(few == 0 ? 0 : 1);
+        System.out.printf(Locale.ROOT, "%s %d of %d places found room for less than %.0f %% of their buildings; %.1f %% stand on average%n", few == 0 ? "PASS" : "FAIL", few, (int) by.values().stream().mapToDouble(g -> g[0]).sum(), 100 * LEAST, 100 * sum / Math.max(1, by.values().stream().mapToDouble(g -> g[0]).sum()));
+        System.out.println((filled == 0 ? "PASS " : "FAIL ") + filled + " columns of rivers are built over by something else than bridges and jetties");
+        System.exit(few == 0 && filled == 0 ? 0 : 1);
     }
 }
