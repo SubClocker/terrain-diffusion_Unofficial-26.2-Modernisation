@@ -876,6 +876,9 @@ public final class Castle {
         private void shelters() {
             for (int[] c : roofed) {
                 if (!free(c[0], c[1], c[2])) continue;
+                boolean box = false;   // the latrine has a roof of its own
+                for (Spot v : spots) box |= v.name.startsWith("latrine") && Math.max(Math.abs(v.x - x0 - c[0]), Math.abs(v.z - z0 - c[2])) < 2 && c[1] < c[5] + 2;
+                if (box) continue;
                 BlockState b = look.tile.slab().at(c[0], c[1] - base, c[2]);
                 set(c[0], c[1], c[2], c[3] == 1 ? top(b) : bottom(b));
                 if (c[4] == 2) for (int y = c[5]; y < c[1]; y++) if (free(c[0], y, c[2])) set(c[0], y, c[2], look.fence);

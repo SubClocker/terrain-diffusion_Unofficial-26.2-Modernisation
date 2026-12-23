@@ -83,6 +83,9 @@ final class CastlePlan {
     /** Whether a column lies within the walls. */
     boolean walled(int x, int z) { return castle.walled(stage, x, z); }
 
+    /** Whether a block lies within the walls. */
+    boolean yard(int x, int z) { return castle.yard(stage, x, z); }
+
     /** Castles have no fields of their own; those of the town feed them. */
     boolean fields(int x, int z) { return false; }
 

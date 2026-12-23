@@ -338,8 +338,9 @@ final class CastleLayout {
                         }
                     }
                     if (all == 0 && own == 0) { cost[k] = SHUT; stale[k] = false; continue; }   // cuts nothing off, until a neighbour moves
-                    if (bad * 8 > n && n > 0 || n > 0 && sum / n > limit) { shut[k] = true; if (area < 90) why("shut " + k + " n" + n + " bad" + bad + " cost" + (int) (10 * sum / n)); continue; }
-                    cost[k] = n == 0 ? 0.3 : sum / n;
+                    boolean poor = bad * 8 > n || n > 0 && sum / n > limit;
+                    if (poor && (n > 6 || bad > 2)) { shut[k] = true; continue; }
+                    cost[k] = n == 0 ? 0.3 : poor ? 2 * limit : sum / n;   // a few bad blocks do not end a side that has hardly begun
                     wins[k] = n;
                     stale[k] = false;
                 }
@@ -710,7 +711,7 @@ final class CastleLayout {
                 lim[k] = b / len(k) < -0.5 ? (int) Math.round((far + 5 + (len(k) > 1 ? 2 : 0)) * len(k)) : 400;   // the back runs through the older ward
             }
             Ward q = grow(ax, az, directions(flat, 100 + 20 * st), lim, target, ground(ax, az), 3.8, 400 + 40 * st, wards.stream().filter(o -> o.lives(st)).toList());
-            if (q == null || q.area < target * 0.5) { why("area " + (q == null ? "none" : q.area + " of " + target)); continue; }
+            if (q == null || q.area < (st == 3 ? Math.min(1000, 0.4 * target) : 0.5 * target)) { why("area " + (q == null ? "none" : q.area + " of " + target)); continue; }
             prune(q, 9, -1);
             int kg = gateSide(q);
             if (axis(kg) == t.out.getOpposite()) { why("gate looks back"); continue; }
@@ -789,7 +790,7 @@ final class CastleLayout {
             t.x = (int) Math.round(p.x - p.nx * in);
             t.z = (int) Math.round(p.z - p.nz * in);
             t.ward = q;
-            t.from = q.no == 1 ? 2 : q.from;   // the first ward gets its towers later
+            t.from = q.no == 1 && have > wealth ? 2 : q.from;   // the first ward gets most of its towers later
             t.until = q.until;
             if (t.from >= t.until || t.from > this.most) continue;
             boolean ok = true;

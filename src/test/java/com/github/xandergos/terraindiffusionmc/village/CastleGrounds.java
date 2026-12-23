@@ -165,13 +165,19 @@ public final class CastleGrounds {
         l.chunkX = Integer.MIN_VALUE;
     }
 
-    /** For tools of other packages: plans a castle, draws all of it onto the land and tells about it; null where none fits. */
+    /** For tools of other packages: plans a castle, draws all of it onto the land and tells about it; null where none fits. {@code gate}: 4 or 8 numbers to fill in. */
     public static String draw(Land l, Castles.Site s, Palette pal, int[] gate) {
         CastlePlan p = plan(l, s, pal);
         if (p == null) return null;
         chunks(l, s, p, false);
         CastlePlan.Gate g = p.gate();
         gate[0] = g.x(); gate[1] = g.z(); gate[2] = g.y(); gate[3] = g.out().get2DDataValue();
+        if (gate.length > 7) {   // the middle of the walls, how far they reach, and how far behind the gate the yard begins
+            int ax = Integer.MAX_VALUE, az = ax, bx = Integer.MIN_VALUE, bz = bx, r = s.radius() + 20;
+            for (int z = l.cz - r; z < l.cz + r; z++) for (int x = l.cx - r; x < l.cx + r; x++) if (p.walled(x, z)) { ax = Math.min(ax, x); az = Math.min(az, z); bx = Math.max(bx, x); bz = Math.max(bz, z); }
+            gate[4] = (ax + bx) / 2; gate[5] = (az + bz) / 2; gate[6] = Math.max(bx - ax, bz - az) / 2;
+            for (int k = 0; k < 60 && !p.yard(g.x() - k * g.out().getStepX(), g.z() - k * g.out().getStepZ()); k++) gate[7] = k + 7;
+        }
         return p.about() + (g.end() == null ? " NO WAY" : " way to " + g.end()[0] + " " + g.end()[1] + " " + g.end()[2]);
     }
 }
