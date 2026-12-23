@@ -76,22 +76,25 @@ final class Wayside {
         }
         // a foot, a ledge in front of the opening, the light behind it, a gable on top
         boolean clay = l.flat || l.single == Wall.MUD;
+        // one kind of stone and one of tile: so small a thing was put up in one go
         Paint body = l.infill == null ? l.stone : clay ? Frame.plain(l.infill.at(1, 1, 1)) : l.single == Wall.LIME && k.roll(1) < 0.5 ? l.infill : l.stone;
+        body = Frame.plain(body.at(1, 1, 2));
+        BlockState foot = l.plinth.at(1, 0, 2), post = l.quoin.at(0, 1, 1), tiles = l.tile.stair().at(1, 3, 1), ridge = l.tile.slab().at(1, 4, 1);
         boolean columns = !clay && k.roll(2) < 0.5;   // slim pillars stand at the opening, or the sides are solid
-        for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) k.set(x, y, 2, (y == 0 ? l.plinth : body).at(x, y, 2));
-        for (int x = 0; x < 3; x += 2) for (int y = 0; y < 3; y++) k.set(x, y, 1, y == 0 ? l.plinth.at(x, y, 1) : columns ? l.stoneWall : l.quoin.at(x, y, 1));
+        for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) k.set(x, y, 2, y == 0 ? foot : body.at(x, y, 2));
+        for (int x = 0; x < 3; x += 2) for (int y = 0; y < 3; y++) k.set(x, y, 1, y == 0 ? foot : columns ? l.stoneWall : clay ? body.at(x, y, 1) : post);
         k.set(1, 0, 1, l.p.dressed());
         k.set(1, 1, 1, candles(3));
-        k.set(1, 0, 0, stair(l.p.dressedStairs(), Direction.SOUTH, false));
+        for (int x = 0; x < 3; x++) k.set(x, 0, 0, stair(l.p.dressedStairs(), Direction.SOUTH, false));
         if (clay) {
             for (int z = 1; z < 3; z++) for (int x = 0; x < 3; x++) k.set(x, 3, z, x == 1 ? body.at(1, 3, z) : bottom(l.infillSlab));
             for (int z = 1; z < 3; z++) k.set(1, 4, z, bottom(l.infillSlab));
             return;
         }
         for (int z = 1; z < 3; z++) {
-            for (int s = -1; s <= 1; s += 2) k.set(1 + s, 3, z, stair(l.tile.stair().at(1 + s, 3, z), s < 0 ? Direction.EAST : Direction.WEST, false));
+            for (int s = -1; s <= 1; s += 2) k.set(1 + s, 3, z, stair(tiles, s < 0 ? Direction.EAST : Direction.WEST, false));
             k.set(1, 3, z, body.at(1, 3, z));
-            k.set(1, 4, z, bottom(l.tile.slab().at(1, 4, z)));
+            k.set(1, 4, z, bottom(ridge));
         }
     }
 

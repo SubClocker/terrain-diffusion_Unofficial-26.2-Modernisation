@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.WallBannerBlock;
 import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.WallHangingSignBlock;
 import net.minecraft.world.level.block.WallSignBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -336,9 +337,25 @@ final class Kit {
             BlockState b = buf[i];
             if (b == null) continue;
             if (isLight(b)) lights++;
-            c.set(i % bw, i / row - LOW, i / bw % bd, b);
+            if (b.getBlock() instanceof WallHangingSignBlock) c.sign(i % bw, i / row - LOW, i / bw % bd, b, Signs.words(s, workAt(i % bw, i / row - LOW, i / bw % bd)));
+            else c.set(i % bw, i / row - LOW, i / bw % bd, b);
         }
     }
+
+    /** Who works nearest to a place; null in a house without a work place. */
+    private String workAt(int x, int y, int z) {
+        Work best = null;
+        double least = 1e9;
+        for (Work w : works) {
+            double d = Math.abs(w.x - x) + 3 * Math.abs(w.y - y) + Math.abs(w.z - z);
+            if (d < least) { least = d; best = w; }
+        }
+        return best == null ? null : best.who;
+    }
+
+    private record Work(int x, int y, int z, String who) { }
+
+    private final List<Work> works = new ArrayList<>();
 
     /** A lantern that nothing carries gets a full block in place of a slab, a chain where something is one block higher, or a foot; else it goes. */
     private void hold(int i, int row) {
@@ -517,6 +534,7 @@ final class Kit {
     void job(int x, int y, int z, BlockState state, String profession, int sx, int sz) {
         set(x, y, z, state);
         jobs++;
+        works.add(new Work(plotX(x, z), y + vy, plotZ(x, z), profession));
         if (s.type().beds(s.variant()) == 0 && !vacant) c.villager(plotX(sx, sz), vy + y, plotZ(sx, sz), profession);
     }
 

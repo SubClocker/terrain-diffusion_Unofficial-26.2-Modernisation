@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.village.building.Signs;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -9,6 +10,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -16,6 +18,7 @@ import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.WallHangingSignBlock;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
@@ -107,10 +110,13 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             set(x, y, z, state);
             if (!(level.getBlockEntity(pos.set(x, y, z)) instanceof SignBlockEntity e)) return;
             SignText t = new SignText();
-            for (int i = 0; i < Math.min(4, lines.length); i++) t = t.setMessage(i, Component.literal(lines[i]));
+            for (int i = 0; i < Math.min(4, lines.length); i++) t = t.setMessage(i, lines[i].startsWith(Signs.KEY) ? Component.translatable(lines[i]) : Component.literal(lines[i]));
+            String wood = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+            if (wood.startsWith("spruce") || wood.startsWith("dark_oak") || wood.startsWith("mangrove")) t = t.setColor(DyeColor.WHITE);
             // written in as saved data: setText and setWaxed would send an update through a level, and while the chunk is being made there is none
             TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
             out.store("front_text", SignText.DIRECT_CODEC, t);
+            if (state.getBlock() instanceof WallHangingSignBlock) out.store("back_text", SignText.DIRECT_CODEC, t);   // it is read from both ends of the street
             out.putBoolean("is_waxed", true);
             e.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), out.buildResult()));
         }

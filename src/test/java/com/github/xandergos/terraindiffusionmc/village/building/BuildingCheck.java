@@ -52,7 +52,7 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words"};
     /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
     private static final int PATIENCE = 5;
 
@@ -60,7 +60,7 @@ public final class BuildingCheck {
     static final class World implements BlockSink {
         final Map<Long, BlockState> m = new HashMap<>();
         final List<double[]> people = new ArrayList<>();
-        int cx = Integer.MIN_VALUE, cz, slope, outside;
+        int cx = Integer.MIN_VALUE, cz, slope, outside, blank;
         BuildingSite site;
 
         /** The ground rises or falls behind the front wall. */
@@ -86,7 +86,16 @@ public final class BuildingCheck {
 
         public void set(int x, int y, int z, BlockState s) {
             if (x < site.minX() || z < site.minZ() || x >= site.minX() + site.sizeX() || z >= site.minZ() + site.sizeZ()) outside++;
+            if (s.getBlock() instanceof net.minecraft.world.level.block.WallHangingSignBlock) blank++;
             if (writable(x, z)) m.put(BlockPos.asLong(x, y, z), s);
+        }
+
+        /** Every line has its words in the language file. */
+        public void sign(int x, int y, int z, BlockState s, String[] lines) {
+            set(x, y, z, s);
+            boolean any = false, known = true;
+            for (String l : lines) if (!l.isEmpty()) { any = true; known &= words().contains('"' + l + '"'); }
+            if (any && known) blank--;
         }
 
         public int surface(int x, int z) { return g(x, z); }
@@ -94,6 +103,15 @@ public final class BuildingCheck {
         public int minY() { return 0; }
         public int maxY() { return 320; }
         public void spawnVillager(double x, double y, double z, String p) { people.add(new double[]{x, y, z}); }
+    }
+
+    private static String words;
+
+    /** The language file. */
+    private static String words() {
+        if (words == null) try (var in = BuildingCheck.class.getResourceAsStream("/assets/terrain-diffusion-mc/lang/en_us.json")) { words = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); }
+        catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        return words;
     }
 
     static Palette palette(Tradition t, int seed) {
@@ -369,6 +387,7 @@ public final class BuildingCheck {
         void check(boolean twice) {
             hold();
             if (w.outside > 0) add(found, 0, id + " " + w.outside);
+            if (w.blank > 0) add(found, 16, id + " " + w.blank);
             if (twice) again();
             hanging();
             ruin = new Look(new Frame(new Kit(s, new BuildingCanvas(s, w)))).repair == 0;
