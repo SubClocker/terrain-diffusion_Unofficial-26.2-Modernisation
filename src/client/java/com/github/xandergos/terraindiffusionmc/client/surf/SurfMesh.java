@@ -734,7 +734,7 @@ public final class SurfMesh {
 
     /** The path each row of a sheet is, or the first of the two between which it lies. */
     private int[] of = new int[256];
-    /** So close to the viewer the sheet has twice as many rows (blocks). */
+    /** So close to the viewer the sheet has twice as many rows, and four times as many still closer (blocks). */
     private static final double CLOSE = 10;
 
     /**
@@ -743,43 +743,14 @@ public final class SurfMesh {
      * on top with creases between them. Returns how many rows there are.
      */
     private int split(int first, int cols, int rows, int a, int sea, List<SurfField.Ray> rays, double t) {
-        int more = 0;
-        boolean near = near(rays.get(use[a])), rolls = false;
+        boolean rolls = false;
         for (int i = first * STRIDE + KIND, end = (first + cols * rows) * STRIDE; i < end && !rolls; i += STRIDE) rolls = vertices[i] > 0.52f && vertices[i] < 1;
         if (!rolls) return rows;
-        for (int row = 0; row + 1 < rows; row++) {
-            boolean next = near(rays.get(use[a + row + 1]));
-            if (near && next && rays.get(use[a + row]).cliff == rays.get(use[a + row + 1]).cliff) more++;
-            near = next;
-        }
-        if (more == 0) return rows;
-        int all = rows + more;
-        need(cols * all, (cols - 1) * (all - 1) * 6);
-        if (way.length < cols * all) way = java.util.Arrays.copyOf(way, cols * all * 3 / 2);
-        if (ahead.length < 2 * cols * all) ahead = java.util.Arrays.copyOf(ahead, 3 * cols * all);
+        for (int row = 0; row < rows; row++) of[row] = use[a + row];
+        int all = between(first, cols, rows, rays, CLOSE, 1);
+        if (all == rows) return rows;
+        all = between(first, cols, all, rays, 0.6 * CLOSE, 2);
         float[] v = vertices;
-        int to = all - 1;
-        near = near(rays.get(use[a + rows - 1]));
-        for (int row = rows - 1; row >= 0; row--) {
-            System.arraycopy(v, (first + row * cols) * STRIDE, v, (first + to * cols) * STRIDE, cols * STRIDE);
-            System.arraycopy(way, row * cols, way, to * cols, cols);
-            System.arraycopy(ahead, 2 * row * cols, ahead, 2 * to * cols, 2 * cols);
-            of[to--] = use[a + row];
-            if (row == 0) break;
-            boolean before = near(rays.get(use[a + row - 1]));
-            if (near && before && rays.get(use[a + row]).cliff == rays.get(use[a + row - 1]).cliff) {
-                int low = (first + (row - 1) * cols) * STRIDE, high = (first + (to + 1) * cols) * STRIDE, mid = (first + to * cols) * STRIDE;
-                for (int i = 0; i < cols * STRIDE; i++) v[mid + i] = 0.5f * (v[low + i] + v[high + i]);
-                for (int col = 0; col < cols; col++) {
-                    // (a path of its own, but where the two beside it are one)
-                    int one = way[(row - 1) * cols + col];
-                    way[to * cols + col] = one == way[(to + 1) * cols + col] ? one : -2 - row;
-                    for (int q = 0; q < 2; q++) ahead[2 * (to * cols + col) + q] = 0.5f * (ahead[2 * ((row - 1) * cols + col) + q] + ahead[2 * ((to + 1) * cols + col) + q]);
-                }
-                of[to--] = use[a + row - 1];
-            }
-            near = before;
-        }
         for (int row = 0; row < all; row++) {
             SurfField.Ray r = rays.get(of[row]);
             double here = 1 - smooth01((nearest(r, eyeX, eyeZ) - 0.55 * CLOSE) / (0.45 * CLOSE));
@@ -795,6 +766,8 @@ public final class SurfMesh {
                 bz = oz;
                 double much = here * smooth01((v[o + FOAM] - 0.5) / 0.3) * smooth01((oy + originY - surfaceY - 0.05) / 0.4) * smooth01((v[o + KIND] - 0.45) / 0.15);
                 if (much <= 0 || flat < 1e-4 || v[o + KIND] >= 1) continue;
+                // (right before the eye the corners between two rows would show)
+                much *= 0.3 + 0.7 * smooth01((Math.hypot(ox + originX - eyeX, oz + originZ - eyeZ) - 1.5) / 3);
                 double out = much * (0.18 * (Math.abs(SurfField.noise(v[o + U] / 0.95, v[o + V] / 0.8 + 1.3 * t, 40)) - 0.22) + 0.15 * (Math.abs(SurfField.noise(v[o + U] / 0.6 + 9, v[o + V] / 0.5 - 1.9 * t, 43)) - 0.22));
                 v[o + X] -= (float) (out * ty / tl * tx / flat);
                 v[o + Y] += (float) (out * flat / tl);
@@ -804,9 +777,53 @@ public final class SurfMesh {
         return all;
     }
 
-    private boolean near(SurfField.Ray r) {
-        return nearest(r, eyeX, eyeZ) < CLOSE;
+    /** Lays a row between every two that are nearer to the viewer than this, on the curve through them and the next on either side. */
+    private int between(int first, int cols, int rows, List<SurfField.Ray> rays, double within, int time) {
+        int more = 0;
+        if (nears.length < rows) nears = new boolean[2 * rows];
+        for (int row = 0; row < rows; row++) {
+            nears[row] = row > 0 && of[row] == of[row - 1] ? nears[row - 1] : nearest(rays.get(of[row]), eyeX, eyeZ) < within;
+            if (row > 0 && nears[row] && nears[row - 1] && rays.get(of[row]).cliff == rays.get(of[row - 1]).cliff) more++;
+        }
+        if (more == 0) return rows;
+        int all = rows + more;
+        need(cols * all, (cols - 1) * (all - 1) * 6);
+        if (way.length < cols * all) way = java.util.Arrays.copyOf(way, cols * all * 3 / 2);
+        if (ahead.length < 2 * cols * all) ahead = java.util.Arrays.copyOf(ahead, 3 * cols * all);
+        if (of.length < all) of = java.util.Arrays.copyOf(of, 2 * all);
+        float[] v = vertices;
+        int to = all - 1, next = -1;
+        for (int row = rows - 1; row >= 0; row--) {
+            int here = to--, high = (first + here * cols) * STRIDE;
+            System.arraycopy(v, (first + row * cols) * STRIDE, v, high, cols * STRIDE);
+            System.arraycopy(way, row * cols, way, here * cols, cols);
+            System.arraycopy(ahead, 2 * row * cols, ahead, 2 * here * cols, 2 * cols);
+            of[here] = of[row];
+            boolean cliff = rays.get(of[row]).cliff;
+            if (row > 0 && nears[row] && nears[row - 1] && cliff == rays.get(of[row - 1]).cliff) {
+                int low = (first + (row - 1) * cols) * STRIDE, mid = (first + to * cols) * STRIDE;
+                for (int i = 0; i < cols * STRIDE; i++) v[mid + i] = 0.5f * (v[low + i] + v[high + i]);
+                if (row > 1 && next >= 0 && rays.get(of[row - 2]).cliff == cliff && rays.get(of[next]).cliff == cliff) {
+                    int before = low - cols * STRIDE, after = (first + next * cols) * STRIDE;
+                    for (int o = 0; o < cols * STRIDE; o += STRIDE) {
+                        float far = 0.1f * (Math.abs(v[high + o + X] - v[low + o + X]) + Math.abs(v[high + o + Y] - v[low + o + Y]) + Math.abs(v[high + o + Z] - v[low + o + Z]));
+                        for (int q = X; q <= Z; q++) v[mid + o + q] += Math.clamp((v[low + o + q] + v[high + o + q] - v[before + o + q] - v[after + o + q]) / 16, -far, far);
+                    }
+                }
+                for (int col = 0; col < cols; col++) {
+                    // (a path of its own, but where the two beside it are one)
+                    int one = way[(row - 1) * cols + col];
+                    way[to * cols + col] = one == way[here * cols + col] ? one : -2 - 65536 * time - row;
+                    for (int q = 0; q < 2; q++) ahead[2 * (to * cols + col) + q] = 0.5f * (ahead[2 * ((row - 1) * cols + col) + q] + ahead[2 * (here * cols + col) + q]);
+                }
+                of[to--] = of[row - 1];
+            }
+            next = here;
+        }
+        return all;
     }
+
+    private boolean[] nears = new boolean[128];
 
     /** A face of still water that lies the wrong way round, between places far apart on two paths: others cover the water there. */
     private boolean turned(int a, int b, int c) {
@@ -1041,10 +1058,13 @@ public final class SurfMesh {
         double moved = held >= 1 ? 0 : carriedAll(r, s, time, past, ps, j, t);
         if (held > 0) moved += (heldAt - moved) * held;
         moved *= on;
-        // (foam is drawn out to twice its length at most: where one wave reaches further than the next its threads would
-        // become straight bars)
+        // (foam is drawn out to twice its length at most and pushed together to two thirds: where one wave reaches further than
+        // the next its threads would become straight bars, and between the foam behind a roller and the roller long hairs)
         double flat = s - slip;
-        if (col > 0) moved = Math.min(moved, drawnTo + 0.5 * Math.max(0, flat - drawnAt));
+        if (col > 0) {
+            double on2 = Math.max(0, flat - drawnAt);
+            moved = Math.max(drawnTo - 0.5 * on2, Math.min(drawnTo + 0.5 * on2, moved));
+        }
         if (col == 0 || flat > drawnAt) {
             drawnAt = flat;
             drawnTo = moved;
