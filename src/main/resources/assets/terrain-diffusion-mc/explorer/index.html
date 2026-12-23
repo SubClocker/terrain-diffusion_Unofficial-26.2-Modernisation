@@ -384,6 +384,7 @@
   .ex-foot { display: flex; align-items: center; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; flex-wrap: wrap; }
   .ex-foot .grow { flex: 1; }
   .selbar { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 8; display: none; gap: 8px; align-items: center; padding: 6px 10px; font-size: var(--fs-s); border-color: var(--brass); }
+  #damaged { bottom: auto; top: 12px; width: max-content; z-index: 301; align-items: center; gap: 12px; }
   .toast { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); background: var(--glass-2); border: 1px solid var(--line-2); border-radius: var(--r-m); padding: 9px 15px; z-index: 300; display: none; max-width: 80vw; box-shadow: var(--shadow); }
   .help { width: min(860px, 95vw); max-height: 90vh; overflow-y: auto; }
   .help-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
@@ -663,6 +664,7 @@
   </div>
 </div>
 <div class="toast" id="toast" role="status"></div>
+<div class="toast" id="damaged" role="alert"></div>
 <div class="dialog-bg" id="ex-dialog-bg">
   <div class="dialog wide" id="ex-dialog">
     <div class="dh"><h2>Export map</h2><button class="iconbtn" id="ex-x" aria-label="Close">×</button></div>
@@ -6885,6 +6887,20 @@ function applyStatus(d) {
   ['seed-input', 'btn-set-seed', 'btn-new-seed'].forEach(id => $(id).disabled = !!d.world_open);
 }
 
+/** Tells of a file with the players' own names or waypoints that could not be read, until it is clicked away, and then never again. */
+function tellDamaged(list) {
+  const el = $('damaged');
+  let seen = []; try { seen = JSON.parse(localStorage.getItem('tdx-damaged') || '[]'); } catch (_) {}
+  const l = (list || []).filter(d => !seen.includes(d.id));
+  el.style.display = l.length ? 'flex' : 'none';
+  if (!l.length) return;
+  el.innerHTML = `<span>${l.map(d => `The file with this world's ${d.what === 'names' ? 'place names' : 'waypoints'} was damaged; it was kept as ${d.kept ? escapeHtml(d.kept) : escapeHtml(d.file) + ' until the next change'}.`).join('<br>')}</span><button>OK</button>`;
+  el.querySelector('button').onclick = () => {
+    el.style.display = 'none';
+    try { localStorage.setItem('tdx-damaged', JSON.stringify(seen.concat(l.map(d => d.id)).slice(-20))); } catch (_) {}
+  };
+}
+
 async function init() {
   const m = location.hash.match(/k=([0-9a-f]{32})/);
   if (m) { state.key = m[1]; try { sessionStorage.setItem('tdx-key', m[1]); } catch (_) {} }
@@ -6895,6 +6911,7 @@ async function init() {
     const d = await (await fetch('/api/status')).json();
     applyStatus(d);
     status(`Connected — seed ${d.seed} · scale ${d.scale}×`);
+    tellDamaged(d.damaged);
   } catch (e) { netDown(); status('Could not reach the explorer: is the game or the explorer server running?', true); setTimeout(init, 4000); return; }
   netUp();
   try {
