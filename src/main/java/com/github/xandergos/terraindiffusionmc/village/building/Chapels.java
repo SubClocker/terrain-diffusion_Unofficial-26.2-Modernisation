@@ -130,6 +130,7 @@ final class Chapels {
         sh.simple(b, 3, q, false, false, 1, false, true);
         Face front = f.face(b, Direction.NORTH);
         sh.door(front, front.n / 2, k.roll(1) < 0.5);
+        if (q == Wall.LOGS) front.set(front.n / 2, 2, 0, Frame.log(l.log, Direction.Axis.X));   // no white block under the white plate: the two would make a sign
         k.doorAt(c, 0, BuildingCatalogue.DOOR_FRONT);
         for (Direction e : new Direction[]{Direction.EAST, Direction.WEST}) f.face(b, e).set(2, 1, 0, l.flat ? l.bars : l.pane);
         Room r = new Inside(sh).room(b.grow(-1), 0, 3, new int[]{c, 13});
