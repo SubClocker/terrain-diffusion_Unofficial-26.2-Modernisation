@@ -164,6 +164,8 @@ then threads. Most of it is gone after some three seconds, the rest after some t
 part of it; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
 bubbles, pale and green. In the shade white water is grey, not blue: the sun's light goes through the froth and from one
 heap to the next.
+Its front is steep; its back runs out long and low, over about nine times its height, and along its crest it swells and sinks by
+up to a third within some metres (both numbers are our choice).
 
 Old foam goes with the water it lies on. A wave carries the water forward by its volume over the depth (the solitary wave of
 Munk 1949), and once it has broken, up to a few blocks further. Until the next wave all of it runs back, faster and

@@ -69,6 +69,8 @@ public final class SurfMesh {
         final float[] lead;
         /** Seconds from the vertical face to the lip's touching the water. */
         final float[] touch;
+        /** How much higher the broken wave stands here than on the mean along its crest: it swells and sinks within some metres. */
+        final float[] swell;
         /** How quickly its foam goes: high waves stir bubbles down that come up for longer. */
         final float[] quick;
         /** The wind at the crest when it breaks: 0 none, towards 1 off the land, towards -1 onto it ({@link #blown}). */
@@ -82,6 +84,7 @@ public final class SurfMesh {
             hb = new float[n];
             tb = new float[n];
             touch = new float[n];
+            swell = new float[n];
             quick = new float[n];
             wind = new float[n];
             db = new float[n];
@@ -136,6 +139,7 @@ public final class SurfMesh {
             double var = 1 + 0.16 * SurfField.noise(q / 19 + w.id * 7.31, w.id * 3.7, 11) + 0.10 * SurfField.noise(q / 7 + w.id * 1.7, w.id * 5.1, 12);
             float h0 = (float) (crest[0] * var * r.edge);
             f.late[j] = (float) crest[1];
+            f.swell[j] = (float) (1 + 0.26 * SurfField.noise(q / 8 + w.id * 4.3, w.id * 2.9, 13) + 0.13 * SurfField.noise(q / 3.2 + w.id * 2.3, w.id * 6.1, 14));
             f.h0[j] = h0;
             int k = 0;
             while (k < r.shore && r.load[k] * h0 < 1f) k++;
@@ -278,6 +282,7 @@ public final class SurfMesh {
             double gone = p * table.touch * Math.sqrt(f.hb[j] / field.sea.g());   // seconds since the face stood
             float keep = (float) Math.exp(-Math.max(0, gone - 0.6 * Math.sqrt(f.hb[j])) / (1.0 * Math.sqrt(Math.max(0.2, f.hb[j]))));
             h = stable + (f.hb[j] - stable) * keep;
+            h = Math.min(f.hb[j] * 1.1f, h * (float) (1 + (f.swell[j] - 1) * smooth01((p - 0.9) / 1.2)));
         }
         return h;
     }
@@ -2163,7 +2168,7 @@ public final class SurfMesh {
             // the crest's water, and how the surface rises before it and falls behind it
             if (s <= r.shore + 1) {
                 float hh = height(f, r.index, r, s, p, tb);
-                double l = Math.max(1.0, p > 1 ? (bs > s ? 1.4 : 3.5) * Math.max(hh, 0.4) : 2.2 * h), d = Math.max(-20, Math.min(20, (bs - s) / l));
+                double l = Math.max(1.0, p > 1 ? (bs > s ? 1.4 : 4.0) * Math.max(hh, 0.4) : 2.2 * h), d = Math.max(-20, Math.min(20, (bs - s) / l));
                 double e = hh / Math.pow(Math.cosh(d), 2), c = Math.sqrt(g * (h + hh));
                 eta += (float) e;
                 u += c * e / (h + e) * (p > 1 ? 1.3 : 1);
@@ -2174,7 +2179,7 @@ public final class SurfMesh {
             if (since > 0) {
                 double pb = (r.time[Math.min(bs, r.shore)] - f.tb[r.index]) / tb;
                 float was = height(f, r.index, r, Math.min(bs, r.shore), pb, tb);
-                double brought = was * (pb > 1 ? 4.9 * Math.max(was, 0.4) : 4.4 * h);
+                double brought = was * (pb > 1 ? 5.4 * Math.max(was, 0.4) : 4.4 * h);
                 u -= 0.8 * brought / (h * back) * (1 - Math.exp(-since / 0.8)) * Math.exp(-since / back);
             }
         }
