@@ -543,7 +543,7 @@ public final class RoadNetwork {
 
     private static SettlementIndex.Placed shown(SettlementIndex.Settlement s, int shift) {
         SettlementIndex.About at = SettlementIndex.about(s);
-        return new SettlementIndex.Placed(new SettlementIndex.Settlement(s.id(), at.x(), at.z(), s.livelihood(), s.kind(), s.waterX(), s.waterZ(), s.buildings(), s.suitability(), s.coreRadius(), s.radius(), s.seed(), at.x(), at.z()), shift);
+        return new SettlementIndex.Placed(new SettlementIndex.Settlement(s.id(), at.x(), at.z(), s.livelihood(), s.kind(), s.waterX(), s.waterZ(), s.buildings(), s.suitability(), s.coreRadius(), s.radius(), s.seed(), at.x(), at.z(), s.world()), shift);
     }
 
     private static Link led(Link l, boolean atA, SettlementIndex.Placed a, boolean atB, SettlementIndex.Placed b) {

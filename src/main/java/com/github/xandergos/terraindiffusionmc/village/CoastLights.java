@@ -42,9 +42,14 @@ public final class CoastLights {
      * @param wealth of those who pay for it, 0..1
      * @param port   the settlement it belongs to (a harbour light), or the nearest one, whose style it has
      */
-    public record Light(long id, Kind kind, int x, int z, double wealth, SettlementIndex.Placed port, long seed) {
+    public record Light(long id, Kind kind, int x, int z, double wealth, SettlementIndex.Placed port, long seed, int world) {
         private Light moved(int by) {
-            return by == 0 ? this : new Light(id, kind, x + by, z, wealth, new SettlementIndex.Placed(port.s(), port.shiftX() + by), seed);
+            return by == 0 ? this : new Light(id, kind, x + by, z, wealth, new SettlementIndex.Placed(port.s(), port.shiftX() + by), seed, world);
+        }
+
+        /** Whether its world is the one that is open. */
+        boolean current() {
+            return world == Home.now().world();
         }
     }
 
@@ -102,7 +107,7 @@ public final class CoastLights {
 
     private static final Head NO_HEAD = new Head(0, 0, 0, 0, 0, 0);
     private static final Trade NO_TRADE = new Trade(0, 0, 0, null);
-    private static final Light NO_LIGHT = new Light(0, Kind.BEACON, 0, 0, 0, null, 0);
+    private static final Light NO_LIGHT = new Light(0, Kind.BEACON, 0, 0, 0, null, 0, 0);
     private static final Site NO_SITE = new Site(NO_LIGHT, Kind.BEACON, 0, 0, 0, 0, 0, 0, 0, false, false, null);
 
     /** What is known of a region of the list; null: not decided yet. */
@@ -175,18 +180,17 @@ public final class CoastLights {
         if (s.buildings() < SMALL || !port(s)) return null;
         double chance = 0.1 + 0.9 * SiteClimate.smooth(s.buildings(), SMALL, LARGE);
         if (SettlementIndex.unit(SettlementIndex.mix(s.seed(), 0x11647, 1)) >= chance) return null;
-        return new Light(s.id(), Kind.HARBOUR, p.x(), s.z(), wealth(s.buildings()), p, SettlementIndex.mix(s.seed(), 0x11647, 2));
+        return new Light(s.id(), Kind.HARBOUR, p.x(), s.z(), wealth(s.buildings()), p, SettlementIndex.mix(s.seed(), 0x11647, 2), s.world());
     }
 
     private static Region region(int cx, int cz) {
         int rx = Math.floorDiv(cx, RC), rz = Math.floorDiv(cz, RC);
         long k = SettlementIndex.key(rx, rz);
+        Home h = Home.now();
         Region r = REGIONS.get(k);
         if (r != null) return r;
-        Region mine = SettlementStore.load('l', rx, rz, SettlementIndex.stamp(), CoastLights::read);
-        if (mine == null) mine = new Region();
-        r = REGIONS.putIfAbsent(k, mine);
-        return r != null ? r : mine;
+        Region mine = SettlementStore.load('l', rx, rz, h, in -> read(in, h));
+        return h.put(REGIONS, k, mine != null ? mine : new Region());
     }
 
     private static int slot(int cx, int cz) {
@@ -195,6 +199,7 @@ public final class CoastLights {
 
     /** The point of the coast in wrapped cell (cx, cz) that may carry a light, NO_HEAD, or null for who may not wait. */
     private static Head head(int cx, int cz, boolean wait) {
+        Home home = Home.now();
         Region r = region(cx, cz);
         Head[] h = r.heads;
         if (h == null) {
@@ -205,7 +210,14 @@ public final class CoastLights {
             r.coast.take();
             try {
                 h = r.heads;
-                if (h == null) r.heads = h = heads(Math.floorDiv(cx, RC), Math.floorDiv(cz, RC));
+                if (h == null) {
+                    h = heads(Math.floorDiv(cx, RC), Math.floorDiv(cz, RC));
+                    if (!home.still()) {
+                        SettlementIndex.miss();
+                        return null;
+                    }
+                    r.heads = h;
+                }
             } catch (Exception e) {
                 SettlementIndex.miss();   // (the world was closed, or the terrain models failed: asked again the next time)
                 return null;
@@ -250,6 +262,7 @@ public final class CoastLights {
 
     /** What passes the head of a cell; null when it is not known. */
     private static Trade trade(int cx, int cz, boolean wait) {
+        Home home = Home.now();
         Head h = head(cx, cz, wait);
         if (h == null) return null;
         if (h == NO_HEAD) return NO_TRADE;
@@ -292,12 +305,17 @@ public final class CoastLights {
         trade /= thin;
         t = trade < TRADE || lit ? NO_TRADE : new Trade(trade * (0.2 + 0.8 * SiteClimate.smooth(h.open, 0.4f, 0.65f)) * (1 + 0.3 * h.shoal)
                 * (0.9 + 0.2 * SettlementIndex.unit(SettlementIndex.mix(h.seed, 1, 2))), trade, wealth, near);
+        if (!home.still()) {
+            SettlementIndex.miss();
+            return null;
+        }
         r.trades.set(slot(cx, cz), t);
         return t;
     }
 
     /** The headland light of wrapped cell (cx, cz), or NO_LIGHT (also when it is not known). */
     private static Light light(int cx, int cz, boolean wait) {
+        Home home = Home.now();
         Region r = region(cx, cz);
         Light l = r.lights.get(slot(cx, cz));
         if (l != null) return l;
@@ -307,11 +325,16 @@ public final class CoastLights {
         if (k == null) return NO_LIGHT;
         if (k) {
             Head h = head(cx, cz, wait);
+            if (h == null) return NO_LIGHT;
             Kind kind = t.wealth < 0.3 && t.trade < MUCH ? Kind.BEACON : Kind.HEADLAND;
-            l = new Light(SettlementIndex.key(cx, cz) ^ 1L << 62, kind, h.x, h.z, t.wealth, t.near, h.seed);
+            l = new Light(SettlementIndex.key(cx, cz) ^ 1L << 62, kind, h.x, h.z, t.wealth, t.near, h.seed, home.world());
         } else l = NO_LIGHT;
+        if (!home.still()) {
+            SettlementIndex.miss();
+            return NO_LIGHT;
+        }
         r.lights.set(slot(cx, cz), l);
-        save(cx, cz, r);
+        save(cx, cz, r, home);
         return l;
     }
 
@@ -320,6 +343,7 @@ public final class CoastLights {
         final int C = SettlementIndex.cellBlocks();
         final double cap = WIDE * 7.68, S = (t.trade >= MUCH ? BUSY : QUIET) / Math.sqrt(SettlementIndex.thinned()), s = Math.min(cap, S), km = 3.84 / C;
         Head h = head(cx, cz, wait);
+        if (h == null) return null;
         // where they shall stand further apart than is looked for others, only a part of them is taken
         if (SettlementIndex.unit(SettlementIndex.mix(h.seed, 3, 4)) >= s / S) return false;
         final int reach = (int) Math.ceil(s / 3.84) + 1;
@@ -360,13 +384,15 @@ public final class CoastLights {
      * where there was no room for it after all.
      */
     static void built(Light l, Site s) {
+        Home home = Home.now();
         boolean harbour = l.kind == Kind.HARBOUR;
         long id = harbour ? l.id : l.id ^ 1L << 62;
         int cx = (int) (id >> 32), cz = (int) id;
         Region r = region(cx, cz);
         AtomicReferenceArray<Site> kept = harbour ? r.harbours : r.sites;
         Site now = s == null ? NO_SITE : s;
-        if (!now.equals(kept.getAndSet(slot(cx, cz), now))) save(cx, cz, r);
+        if (l.world != home.world() || !home.still()) return;   // (found on the ground of a world that is closed)
+        if (!now.equals(kept.getAndSet(slot(cx, cz), now))) save(cx, cz, r, home);
     }
 
     /**
@@ -444,6 +470,11 @@ public final class CoastLights {
     }
 
     private static Site at(Light l, boolean wait) {
+        Home home = Home.now();
+        if (l.world != home.world()) {
+            SettlementIndex.miss();
+            return null;
+        }
         boolean harbour = l.kind == Kind.HARBOUR;
         long id = harbour ? l.id : l.id ^ 1L << 62;
         int cx = (int) (id >> 32), cz = (int) id, at = slot(cx, cz);   // (see SettlementIndex.key)
@@ -460,8 +491,9 @@ public final class CoastLights {
             SettlementIndex.Placed port = harbour ? SettlementIndex.onGround(own.port) : null;
             if (harbour && port == null) {
                 if (!SettlementIndex.peek(own.port).decided()) return null;   // (nothing could be read)
+                if (!home.still()) return null;
                 s = NO_SITE;
-                if (kept.compareAndSet(at, null, s)) save(cx, cz, r);
+                if (kept.compareAndSet(at, null, s)) save(cx, cz, r, home);
             } else {
                 Head h = harbour ? null : head(cx, cz, true);
                 if (!harbour && h == null) return null;
@@ -471,7 +503,11 @@ public final class CoastLights {
                     s = kept.get(at);
                     if (s == null) s = LightSearch.best(own, port, harbour ? -1 : h.rays);
                     if (s == null) s = NO_SITE;
-                    if (kept.compareAndSet(at, null, s)) save(cx, cz, r);
+                    if (!home.still()) {
+                        SettlementIndex.miss();
+                        return null;
+                    }
+                    if (kept.compareAndSet(at, null, s)) save(cx, cz, r, home);
                 } catch (SiteSearch.NoGround e) {
                     SettlementIndex.miss();
                     return null;
@@ -485,8 +521,8 @@ public final class CoastLights {
 
     // ------------------------------------------------------------------ kept with the world
 
-    private static void save(int cx, int cz, Region r) {
-        SettlementStore.save('l', Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), SettlementIndex.stamp(), out -> {
+    private static void save(int cx, int cz, Region r, Home home) {
+        SettlementStore.save('l', Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), home, out -> {
             for (int k = 0; k < RC * RC; k++) {
                 Light l = r.lights.get(k);
                 out.writeByte(l == null ? 0 : l == NO_LIGHT ? 1 : 2);
@@ -507,13 +543,13 @@ public final class CoastLights {
         SettlementIndex.write(out, l.port);
     }
 
-    private static Light light(DataInputStream in) throws IOException {
+    private static Light light(DataInputStream in, Home h) throws IOException {
         long id = in.readLong();
         Kind k = Kind.values()[in.readByte()];
         int x = in.readInt(), z = in.readInt();
         double w = in.readDouble();
         long seed = in.readLong();
-        return new Light(id, k, x, z, w, SettlementIndex.placed(in), seed);
+        return new Light(id, k, x, z, w, SettlementIndex.placed(in, h), seed, h.world());
     }
 
     private static void write(DataOutputStream out, Site s) throws IOException {
@@ -527,23 +563,23 @@ public final class CoastLights {
         for (int v : new int[]{s.lamp.colour.ordinal(), s.lamp.miles, s.lamp.flashes, s.lamp.seconds}) out.writeByte(v);
     }
 
-    private static Site site(DataInputStream in) throws IOException {
+    private static Site site(DataInputStream in, Home h) throws IOException {
         int is = in.readByte();
         if (is < 2) return is == 0 ? null : NO_SITE;
-        Light l = light(in);
+        Light l = light(in, h);
         Kind k = Kind.values()[in.readByte()];
         int[] v = new int[7];
         for (int a = 0; a < 7; a++) v[a] = in.readInt();
         return new Site(l, k, v[0], v[1], v[2], v[3], v[4], v[5], v[6], in.readBoolean(), in.readBoolean(), new Lamp(Colour.values()[in.readByte()], in.readByte(), in.readByte(), in.readByte()));
     }
 
-    private static Region read(DataInputStream in) throws IOException {
+    private static Region read(DataInputStream in, Home h) throws IOException {
         Region r = new Region();
         for (int k = 0; k < RC * RC; k++) {
             int is = in.readByte();
-            if (is > 0) r.lights.set(k, is == 1 ? NO_LIGHT : light(in));
-            r.sites.set(k, site(in));
-            r.harbours.set(k, site(in));
+            if (is > 0) r.lights.set(k, is == 1 ? NO_LIGHT : light(in, h));
+            r.sites.set(k, site(in, h));
+            r.harbours.set(k, site(in, h));
         }
         return r;
     }
