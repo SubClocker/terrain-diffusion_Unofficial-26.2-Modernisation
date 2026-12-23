@@ -82,6 +82,7 @@ public final class SettlementPlanner {
                     mine.complete(plan);
                 } catch (Throwable t) {
                     LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
+                    com.github.xandergos.terraindiffusionmc.world.LeftUndone.toldLess();
                     mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
                 }
                 if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
