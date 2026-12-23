@@ -1,7 +1,7 @@
 /*
  * The mod's own distant land into the pack's surface buffer (see td_photon_far_vertex): colour, what it is, slope, full
  * sky light. The game's ground covers it wherever there is some; near the edge of the drawn chunks it fades in by a
- * pattern of points. With TD_FAR_SEA it is the sea's surface: the pack draws its own distant water where it finds it.
+ * pattern of points. With TD_FAR_SEA it is the water's surface: the pack draws its own distant water where it finds it.
  */
 #include "/include/global.glsl"
 

@@ -67,6 +67,38 @@ final class RiverCarver {
     record Result(short[] water, short[] flow, byte[] bed, byte[] speed) {
     }
 
+    /**
+     * The water of a window of native pixels as it is in the game. A pixel is a block of 30 m to {@link #carve} there, also
+     * upwards: a lake shallower than that, and all water less than that over the sea, is lost or lies at the sea's level.
+     * Written beside the carving, which it does not change.
+     */
+    static final class Exact {
+        /** The game's blocks, by which water has a surface of its own or is the sea's. */
+        final int scale;
+        /** Height of the water's surface (whole m), {@link #NO_WATER} where none; 0 where it is the sea's in the game. */
+        final short[] surface;
+        /** Half the width (m) of the channel here, one of the game's blocks across at the least; more than a pixel in a lake. */
+        final float[] half;
+
+        Exact(int size, int scale) {
+            this.scale = scale;
+            surface = new short[size];
+            Arrays.fill(surface, NO_WATER);
+            half = new float[size];
+        }
+
+        private void lake(int p, short level, short ground) {
+            int y = yOf(level, scale);
+            if (y <= yOf((short) 0, scale) || yOf(ground, scale) >= y) return;
+            surface[p] = level;
+            half[p] = RES;
+        }
+
+        private void channel(int p, short level) {
+            surface[p] = yOf(level, scale) > yOf((short) 0, scale) ? level : 0;
+        }
+    }
+
     /** What the nearest channel says about each pixel. */
     private static final class Near {
         final float[] best, d, n, level, hw, depth, reach, di, dj, slope, along, curv, braid, detail;
@@ -285,6 +317,11 @@ final class RiverCarver {
     }
 
     static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, Cells rivers) {
+        return carve(elev, H, W, i0, j0, scale, rivers, null);
+    }
+
+    /** @param exact filled with the water as it is, for native pixels ({@code scale} 1); null for none */
+    static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, Cells rivers, Exact exact) {
         boolean natural = WorldTerrain.naturalRivers();
         float bm = RES / scale;    // metres per block
         // half width a channel is carved at the least: a block (two blocks wide); where relief
@@ -465,6 +502,7 @@ final class RiverCarver {
                                 near.n[p] = ((pi - ai) * dj - (pj - aj) * di) >= 0f ? d : -d;
                                 near.level[p] = lerp(r.level[k], r.level[k + 1], t);
                                 near.hw[p] = Math.min(hw, reach);
+                                if (exact != null) exact.half[p] = Math.max(lerp(r.halfWidth[k], r.halfWidth[k + 1], t), 0.5f * RES / exact.scale);
                                 near.depth[p] = Math.max(lerp(r.depth[k], r.depth[k + 1], t), 1.05f * bm);
                                 near.reach[p] = reach;
                                 near.di[p] = ui;
@@ -542,6 +580,7 @@ final class RiverCarver {
                     h = Math.min(h, Math.min(lake[p], near.level[p]) - Math.max(1.05f * bm, near.depth[p] * (1f - u * u)));
                 }
                 short ws = toShort(lake[p]);
+                if (exact != null) exact.lake(p, ws, toShort(h));
                 int yw = yOf(ws, scale);
                 if (yw > sea && yOf(toShort(h), scale) < yw) {
                     water[p] = ws;
@@ -626,6 +665,7 @@ final class RiverCarver {
                         h = Math.max(h, Math.min(ground, -0.05f) - left);
                         if (bed != null && left < 0.6f * bm) bed[p] = 0;
                     }
+                    if (exact != null && !(v4 && ground0[p] < 0f)) exact.channel(p, toShort(L));
                     if (yw > sea && !(v4 && ground0[p] < 0f)) {
                         water[p] = toShort(L);
                         // current: along the channel, faster on steeper reaches and mid-stream

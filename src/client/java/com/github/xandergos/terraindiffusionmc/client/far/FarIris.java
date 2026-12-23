@@ -43,6 +43,7 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
+import java.util.Arrays;
 import java.util.Optional;
 
 /**
@@ -50,7 +51,8 @@ import java.util.Optional;
  * file every pack may have for far land), Iris gives its finished text, the pack's values and the buffer the ground's surface
  * goes into; the mod compiles it, draws a grid with it before the game's own ground, and keeps the depth in a texture of its
  * own: Iris hands the packs the game's depth turned around, too coarse beyond a few kilometres. The sea comes later in the
- * frame, once the pack has lit the ground: a flat sheet marked as water, which the pack turns into its own distant water.
+ * frame, once the pack has lit the ground, and lakes and wide rivers with it: a sheet marked as water, which the pack turns into
+ * its own distant water.
  * Touched only with Iris.
  */
 public final class FarIris {
@@ -70,11 +72,15 @@ public final class FarIris {
     private static boolean seaDue;
     private static int width, height;
     private static int depthTex, solidTex, heightTex, colourTex, grid, patches;
-    /** What the textures hold, ring by ring. */
+    /** What is drawn of the textures, ring by ring, and in which of its two places each ring lies. */
     private static final FarRing[] held = new FarRing[FarLand.RINGS];
+    private static final int[] place = new int[FarLand.RINGS];
+    /** The rings on their way into the textures (null: none), and the one whose turn it is. */
+    private static FarRing[] coming;
+    private static int arriving;
+    private static final float[] at = new float[4 * FarLand.RINGS], GRID = new float[3];
     private static final IntBuffer list = MemoryUtil.memAllocInt(2 * 3 * FarLand.RINGS * FarRing.PATCHES * FarRing.PATCHES);
     private static final IntBuffer SEA_LIST = MemoryUtil.memAllocInt(3 * FarLand.RINGS * FarRing.PATCHES * FarRing.PATCHES);
-    private static final FloatBuffer places = MemoryUtil.memAllocFloat(4 * FarLand.RINGS);
     private static final FrustumIntersection view = new FrustumIntersection();
 
     private static int matricesAt = Integer.MIN_VALUE;
@@ -278,7 +284,8 @@ public final class FarIris {
         float sea = com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge.seaLevelY();
         GL20C.glUniform4f(p.frame, (float) (sea - eye.y), FarRing.CELLS, half ? 0.5f : 1, half ? 0.5f : 0);
         GL20C.glUniform1f(p.curve, (float) (metres() / WorldCurvature.TWICE_RADIUS));
-        GL20C.glUniform4fv(p.ring, places);
+        GL20C.glUniform4fv(p.ring, at);
+        GL20C.glUniform3fv(p.cells, GRID);
         int water = FarView.waterColour();
         GL20C.glUniform3f(p.sea, (water >> 16 & 255) / 255f, (water >> 8 & 255) / 255f, (water & 255) / 255f);
         GL30C.glBindVertexArray(grid);
@@ -346,18 +353,15 @@ public final class FarIris {
     private static void list(Vec3 eye) {
         list.clear();
         SEA_LIST.clear();
-        places.clear();
+        FarRing.places(held, eye.x, eye.z, at, GRID);
         float sea = com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge.seaLevelY();
         double near = join().x, curve = metres() / WorldCurvature.TWICE_RADIUS;
         view.set(new Matrix4f(matrices(PROJECTION)).mul(CapturedRenderingState.INSTANCE.getGbufferModelView()));
         for (int k = 0; k < held.length; k++) {
             FarRing r = held[k];
-            if (r == null) {
-                places.put(0).put(0).put(1).put(0);
-                continue;
-            }
+            if (r == null) continue;
             double x0 = r.x0() - eye.x, z0 = r.z0() - eye.z, w = r.cell * FarRing.PATCH;
-            places.put((float) x0).put((float) z0).put((float) r.cell).put(k * FarRing.CORNERS);
+            at[4 * k + 3] = (2 * k + place[k]) * FarRing.CORNERS;
             for (int a = 0; a < FarRing.PATCHES; a++) {
                 for (int b = 0; b < FarRing.PATCHES; b++) {
                     if (r.covered(k == 0 ? null : held[k - 1], a, b)) continue;
@@ -369,11 +373,10 @@ public final class FarIris {
                     if (!view.testAab((float) x, (float) (y + r.low[a * FarRing.PATCHES + b] - drop), (float) z,
                             (float) (x + w), (float) (y + Math.max(0, r.high[a * FarRing.PATCHES + b])), (float) (z + w))) continue;
                     list.put(b).put(a).put(k);
-                    if (r.low[a * FarRing.PATCHES + b] < 0) SEA_LIST.put(b).put(a).put(k);
+                    if (r.wet[a * FarRing.PATCHES + b]) SEA_LIST.put(b).put(a).put(k);
                 }
             }
         }
-        places.flip();
         groundPatches = list.position() / 3;
         seaPatches = SEA_LIST.position() / 3;
         list.put(SEA_LIST.flip());
@@ -382,11 +385,16 @@ public final class FarIris {
     }
 
     /**
-     * Takes one changed ring into the textures, the outermost first (more would hold up the picture); all of them when there
-     * are none yet.
+     * Takes one changed ring into the textures (more would hold up the picture); all of them when there are none yet. They
+     * fit together only as they were made, so they are drawn once all are there: a changed one goes beside the one still drawn.
      */
     private static void hold(FarRing[] rings) {
         if (grid == 0) make();
+        if (coming == null) {
+            if (Arrays.equals(rings, held)) return;
+            coming = rings;
+            arriving = held.length;
+        }
         int before = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D), unpack = GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING);
         if (unpack != 0) GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
         GL11C.glPixelStorei(GL11C.GL_UNPACK_ROW_LENGTH, 0);
@@ -394,21 +402,28 @@ public final class FarIris {
         GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
         GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, 4);
         int n = FarRing.CORNERS;
-        for (int k = held.length - 1; k >= 0; k--) {
-            FarRing r = k < rings.length ? rings[k] : null;
-            if (r == held[k]) continue;
-            boolean first = held[k] == null;
-            held[k] = r;
-            if (r == null) continue;
-            FloatBuffer h = MemoryUtil.memAllocFloat(n * n);
+        while (--arriving >= 0) {
+            int k = arriving, column = (2 * k + 1 - place[k]) * n;
+            FarRing r = k < coming.length ? coming[k] : null;
+            if (r == null || r == held[k]) continue;
+            FloatBuffer h = MemoryUtil.memAllocFloat(2 * n * n);
             IntBuffer c = MemoryUtil.memAllocInt(n * n);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, heightTex);
-            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, k * n, 0, n, n, GL11C.GL_RED, GL11C.GL_FLOAT, h.put(r.height).flip());
+            for (int i = 0; i < n * n; i++) h.put(r.height[i]).put(r.water[i]);
+            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, column, 0, n, n, GL30C.GL_RG, GL11C.GL_FLOAT, h.flip());
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, colourTex);
-            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, k * n, 0, n, n, GL12C.GL_BGRA, GL12C.GL_UNSIGNED_INT_8_8_8_8_REV, c.put(r.colour).flip());
+            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, column, 0, n, n, GL12C.GL_BGRA, GL12C.GL_UNSIGNED_INT_8_8_8_8_REV, c.put(r.colour).flip());
             MemoryUtil.memFree(h);
             MemoryUtil.memFree(c);
-            if (!first) break;
+            if (held[k] != null) break;
+        }
+        if (arriving <= 0) {
+            for (int k = 0; k < held.length; k++) {
+                FarRing r = k < coming.length ? coming[k] : null;
+                if (r != null && r != held[k]) place[k] = 1 - place[k];
+                held[k] = r;
+            }
+            coming = null;
         }
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, before);
         if (unpack != 0) GL15C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, unpack);
@@ -436,11 +451,11 @@ public final class FarIris {
         GL33C.glVertexAttribDivisor(0, 1);
         heightTex = GL11C.glGenTextures();
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, heightTex);
-        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_R32F, n * held.length, n, 0, GL11C.GL_RED, GL11C.GL_FLOAT, (ByteBuffer) null);
+        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_RG32F, 2 * n * held.length, n, 0, GL30C.GL_RG, GL11C.GL_FLOAT, (ByteBuffer) null);
         plain();
         colourTex = GL11C.glGenTextures();
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, colourTex);
-        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA8, n * held.length, n, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA8, 2 * n * held.length, n, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (ByteBuffer) null);
         plain();
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, before);
     }
@@ -448,7 +463,7 @@ public final class FarIris {
     /** The pack's program for far land, compiled by the mod; its values and textures come from Iris as for any program of the pack. */
     private static final class Program {
         final ProgramSource source;
-        final int id, ring, frame, curve, sea;
+        final int id, ring, cells, frame, curve, sea;
         private final ProgramUniforms uniforms;
         private final ProgramSamplers samplers;
         private final ProgramImages images;
@@ -465,6 +480,7 @@ public final class FarIris {
             GL20C.glDeleteShader(f);
             if (GL20C.glGetProgrami(id, GL20C.GL_LINK_STATUS) == 0) throw new IllegalStateException("the far land's program: " + GL20C.glGetProgramInfoLog(id));
             ring = GL20C.glGetUniformLocation(id, "uFarRing");
+            cells = GL20C.glGetUniformLocation(id, "uFarGrid");
             frame = GL20C.glGetUniformLocation(id, "uFarFrame");
             curve = GL20C.glGetUniformLocation(id, "uFarCurve");
             sea = GL20C.glGetUniformLocation(id, "uFarSea");

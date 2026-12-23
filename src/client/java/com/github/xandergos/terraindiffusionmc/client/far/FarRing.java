@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.far;
 
+import com.github.xandergos.terraindiffusionmc.far.FarWorld;
+
 import java.util.Arrays;
 
 /**
@@ -21,8 +23,15 @@ final class FarRing {
     final float[] height = new float[CORNERS * CORNERS];
     /** sRGB colour in the lower three bytes (red highest), over it what lies there. */
     final int[] colour = new int[CORNERS * CORNERS];
-    /** The lowest and highest ground of each patch, row by row. */
+    /**
+     * Blocks over the sea of the water's surface: a sheet of its own through the same corners, to be seen where it lies higher than
+     * the ground. Away from lakes and rivers it is the sea's, which lies under all land.
+     */
+    final float[] water = new float[CORNERS * CORNERS];
+    /** The lowest ground of each patch and the highest of ground and water, row by row. */
     final float[] low = new float[PATCHES * PATCHES], high = new float[PATCHES * PATCHES];
+    /** Whether any water of the patch can be seen. */
+    final boolean[] wet = new boolean[PATCHES * PATCHES];
 
     FarRing(int i0, int j0, double cell) {
         this.i0 = i0;
@@ -38,7 +47,7 @@ final class FarRing {
         return i0 * cell;
     }
 
-    /** Fills {@link #low} and {@link #high}. */
+    /** Fills {@link #low}, {@link #high} and {@link #wet}. */
     void bounds() {
         Arrays.fill(low, Float.MAX_VALUE);
         Arrays.fill(high, -Float.MAX_VALUE);
@@ -47,9 +56,10 @@ final class FarRing {
                 int k = a * PATCHES + b;
                 for (int r = a * PATCH; r <= (a + 1) * PATCH; r++) {
                     for (int c = b * PATCH; c <= (b + 1) * PATCH; c++) {
-                        float h = height[r * CORNERS + c];
+                        float h = height[r * CORNERS + c], w = water[r * CORNERS + c];
                         low[k] = Math.min(low[k], h);
-                        high[k] = Math.max(high[k], h);
+                        high[k] = Math.max(high[k], Math.max(h, w));
+                        wet[k] |= w > h;
                     }
                 }
             }
@@ -65,29 +75,32 @@ final class FarRing {
 
     /**
      * Joins the land of this ring to the next one out: at the edge the ground is exactly the outer one's as it is drawn,
-     * {@link #JOIN} cells further in it is this one's own.
+     * {@link #JOIN} cells further in it is this one's own. The water is the outer one's at the edge alone: what is seen of it
+     * between is settled by the ground, and a lake has one height in every ring.
      */
-    void join(float[] own, int[] ownColour, FarRing outer) {
+    void join(float[] own, float[] ownWater, int[] ownColour, FarRing outer) {
         for (int r = 0, k = 0; r < CORNERS; r++) {
             int er = Math.min(r, CELLS - r);
             for (int c = 0; c < CORNERS; c++, k++) {
                 int e = Math.min(er, Math.min(c, CELLS - c));
                 if (outer == null || e >= JOIN) {
                     height[k] = own[k];
+                    water[k] = ownWater[k];
                     colour[k] = ownColour[k];
                     continue;
                 }
                 double w = (double) e / JOIN;
                 w = w * w * (3 - 2 * w);
-                height[k] = (float) (w * own[k] + (1 - w) * outer.heightAt(i0 + r, j0 + c));
+                height[k] = (float) (w * own[k] + (1 - w) * outer.at(outer.height, i0 + r, j0 + c));
+                water[k] = e == 0 ? outer.at(outer.water, i0 + r, j0 + c) : ownWater[k];
                 colour[k] = mix(outer.colour[outer.nearest(i0 + r, j0 + c)], ownColour[k], w);
             }
         }
         bounds();
     }
 
-    /** The ground of this ring at a corner of the ring inside it (counted in its cells): there every second one is on this ring's lines. */
-    float heightAt(int i, int j) {
+    /** The ground or water of this ring at a corner of the ring inside it (counted in its cells): there every second one is on this ring's lines. */
+    private float at(float[] height, int i, int j) {
         int a = Math.floorDiv(i, 2) - i0, b = Math.floorDiv(j, 2) - j0, k = a * CORNERS + b;
         boolean oi = (i & 1) != 0, oj = (j & 1) != 0;
         if (oi && oj) return (height[k + 1] + height[k + CORNERS]) / 2;   // (the triangles' common side)
@@ -100,6 +113,36 @@ final class FarRing {
         double a = u - i, b = v - j;
         float h = height[k], x = height[k + 1], z = height[k + CORNERS], d = height[k + CORNERS + 1];
         return (float) (a + b <= 1 ? h + b * (x - h) + a * (z - h) : d + (1 - b) * (z - d) + (1 - a) * (x - d));
+    }
+
+    /**
+     * The corners of all rings from the eye, as the programs take them: counted in cells of the innermost ring they are whole
+     * numbers, so a corner two rings have in common lies in both at the same place to the last bit.
+     *
+     * @param at  {@code uFarRing}: for each ring its first corner (x, z) from the corner before the eye, its cells' width, and the last of the four left alone
+     * @param eye {@code uFarGrid}: width of the innermost ring's cells in blocks, the eye's place in its own (x, z)
+     */
+    static void places(FarRing[] rings, double x, double z, float[] at, float[] eye) {
+        double unit = 0;
+        for (int k = 0; k < rings.length && unit == 0; k++) if (rings[k] != null) unit = rings[k].cell / (1 << k);
+        if (unit == 0) return;
+        long ex = (long) Math.floor(x / unit), ez = (long) Math.floor(z / unit);
+        eye[0] = (float) unit;
+        eye[1] = (float) (x - ex * unit);
+        eye[2] = (float) (z - ez * unit);
+        for (int k = 0; k < rings.length; k++) {
+            if (rings[k] == null) continue;
+            at[4 * k] = ((long) rings[k].j0 << k) - ex;
+            at[4 * k + 1] = ((long) rings[k].i0 << k) - ez;
+            at[4 * k + 2] = 1 << k;
+        }
+    }
+
+    /** The sea alone: the water's surface away from lakes and rivers. */
+    static float[] sea() {
+        float[] s = new float[CORNERS * CORNERS];
+        Arrays.fill(s, (float) FarWorld.SEA);
+        return s;
     }
 
     int nearest(int i, int j) {

@@ -1387,9 +1387,18 @@ public final class LocalTerrainProvider {
      * @param elev elevation (m) with the channels and lake beds cut in
      * @param kind per pixel 0 dry, 1 river, 2 lake; null when no water lies in the window or the
      *             world has no rivers
+     * @param surface height of the water's surface as it is in the game (whole m), {@link #NONE} where there is none; it also
+     *                knows what {@code kind} misses: water less than 30 m deep or over the sea. Null with {@code kind}
+     * @param share   how much of the pixel that water covers (255: all of it); null with {@code kind}
      */
-    public record NativeWater(float[] elev, byte[] kind, int height, int width) {
+    public record NativeWater(float[] elev, byte[] kind, short[] surface, byte[] share, int height, int width) {
+        public static final short NONE = RiverCarver.NO_WATER;
         public static final byte RIVER = 1, LAKE = 2;
+
+        /** The share of a pixel under water, by half the width (m) of the channel through it: never none. */
+        static byte share(float halfWidth) {
+            return (byte) Math.max(1, Math.min(255, Math.round(255 * 2 * halfWidth / WorldPipelineModelConfig.nativeResolution())));
+        }
     }
 
     /** See {@link NativeWater}. Runs on the inference thread. */
@@ -1470,17 +1479,18 @@ public final class LocalTerrainProvider {
         int H = i2 - i1, W = j2 - j1;
         // one pixel wider, as for a tile, so the banks beside every channel are known
         float[] big = pipeline.get(i1 - 1, j1 - 1, i2 + 1, j2 + 1, false)[0].clone();
-        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers);
+        RiverCarver.Exact exact = new RiverCarver.Exact((H + 2) * (W + 2), WorldScaleManager.getCurrentScale());
+        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers, exact);
         float[] elev = cropInner(big, H, W);
-        byte[] kind = null;
-        if (r != null) {
-            kind = new byte[H * W];
-            short[] wf = cropInner(r.water(), H, W), ff = cropInner(r.flow(), H, W);
-            for (int p = 0; p < H * W; p++) {
-                if (wf[p] != RiverCarver.NO_WATER) kind[p] = (ff[p] & 0xff) == 0 ? NativeWater.LAKE : NativeWater.RIVER;
-            }
+        if (r == null) return new NativeWater(elev, null, null, null, H, W);
+        byte[] kind = new byte[H * W], share = new byte[H * W];
+        short[] wf = cropInner(r.water(), H, W), ff = cropInner(r.flow(), H, W), surface = cropInner(exact.surface, H, W);
+        float[] half = cropInner(exact.half, H, W);
+        for (int p = 0; p < H * W; p++) {
+            if (wf[p] != RiverCarver.NO_WATER) kind[p] = (ff[p] & 0xff) == 0 ? NativeWater.LAKE : NativeWater.RIVER;
+            if (surface[p] != NativeWater.NONE) share[p] = NativeWater.share(half[p]);
         }
-        return new NativeWater(elev, kind, H, W);
+        return new NativeWater(elev, kind, surface, share, H, W);
     }
 
     private NativeBiomes classifyNative(int i1, int j1, int i2, int j2) {

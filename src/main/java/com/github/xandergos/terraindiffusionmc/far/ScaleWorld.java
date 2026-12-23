@@ -18,4 +18,9 @@ public record ScaleWorld(int scale) implements FarWorld {
     public double blocksOverSea(double metres) {
         return HeightConverter.blocksOverSea(metres, scale);
     }
+
+    @Override
+    public double waterOverSea(int metres) {
+        return HeightConverter.convertToMinecraftHeight((short) metres, scale) - HeightConverter.convertToMinecraftHeight((short) 0, scale) + SEA;
+    }
 }

@@ -75,6 +75,8 @@ final class FarLand {
     /** Where the ground of each ring is to be, and where it is on the way there (before the rings are joined). */
     private final float[][] target = new float[RINGS][], shown = new float[RINGS][];
     private final int[][] colour = new int[RINGS][];
+    /** The water's surface ({@link FarRing#water}). */
+    private final float[][] water = new float[RINGS][];
     /** Rings to be filled anew, a bit each. */
     private final AtomicInteger stale = new AtomicInteger();
     /** Where the rings lie, for the thread that fetches: rows, columns. */
@@ -280,11 +282,12 @@ final class FarLand {
             FarRing outer = r + 1 < RINGS ? now[r + 1] : null, ring = new FarRing(ringI[r], ringJ[r], cell(r));
             boolean same = !moved && before.length > 0 && (outer == null || outer == before[r + 1]);
             if ((anew >> r & 1) != 0 || target[r] == null) {
-                float[] h = new float[n * n];
+                float[] h = new float[n * n], w = FarRing.sea();
                 int[] c = new int[n * n];
-                fill(r, h, c);
-                same &= Arrays.equals(h, target[r]) && Arrays.equals(c, colour[r]);
+                fill(r, h, w, c);
+                same &= Arrays.equals(h, target[r]) && Arrays.equals(w, water[r]) && Arrays.equals(c, colour[r]);
                 target[r] = h;
+                water[r] = w;
                 colour[r] = c;
             }
             boolean first = shown[r] == null;
@@ -296,7 +299,7 @@ final class FarLand {
                 now[r] = before[r];
                 continue;
             }
-            ring.join(s, colour[r], outer);
+            ring.join(s, water[r], colour[r], outer);
             now[r] = ring;
         }
         rings = now;
@@ -358,7 +361,7 @@ final class FarLand {
     }
 
     /** The ground of a ring from the best tiles there are, corner by corner. */
-    private void fill(int ring, float[] height, int[] colour) {
+    private void fill(int ring, float[] height, float[] water, int[] colour) {
         int n = FarRing.CORNERS;
         int[] levels = ring < REAL ? new int[]{ring, 3, FarGround.COARSE} : ring == REAL ? new int[]{3, FarGround.COARSE} : new int[]{FarGround.COARSE};
         // (finer or coarser finished ground does as well while its own is not there)
@@ -376,7 +379,7 @@ final class FarLand {
             for (int c = 0; c < n; c++, k++) {
                 double pj = (double) (ringJ[ring] + c) * (1 << ring);
                 for (Sampler s : from) {
-                    if (!s.at(pi, pj, this, height, colour, k)) continue;
+                    if (!s.at(pi, pj, this, height, water, colour, k)) continue;
                     if (white != null && s.dry) {
                         double share = white.cover(pj * metres, pi * metres, s.metres, cold.at(pi, pj));
                         if (share > 0.01) colour[k] = whiten(colour[k], snowRgb, share);
@@ -435,7 +438,7 @@ final class FarLand {
         private long id = Long.MIN_VALUE;
         private FarTile tile;
         private final FarColours.Paint paint;
-        /** What {@link #at} found last: metres over the sea, and whether it is land without water. */
+        /** What {@link #at} found last: metres over the sea, and whether it is land, for the most part without water. */
         double metres;
         boolean dry;
 
@@ -456,12 +459,13 @@ final class FarLand {
         }
 
         /** The ground at a place counted in the model's points; false where a tile is missing. */
-        boolean at(double pi, double pj, FarLand land, float[] height, int[] colour, int k) {
+        boolean at(double pi, double pj, FarLand land, float[] height, float[] water, int[] colour, int k) {
             double u = pi / step - 0.5, v = pj / step - 0.5;
             int i = (int) Math.floor(u), j = (int) Math.floor(v);
             double fu = u - i, fv = v - j, h = 0;
-            int c = -1, river = 0;
-            double near = -1;
+            int c = -1;
+            // how much of the land here is under water, how much in the wider square around, and the water's surface
+            double near = -1, wet = 0, wide = 0, top = 0, has = 0;
             for (int a = -1; a < 3; a++) {
                 double wa = weight(a, fu);
                 for (int b = -1; b < 3; b++) {
@@ -470,17 +474,42 @@ final class FarLand {
                     double w = wa * weight(b, fv);
                     int p = Math.floorMod(i + a, side) * side + Math.floorMod(j + b, side);
                     h += w * t.metres()[p];
-                    if (w > near + 1e-9 && t.colour()[p] >= 0) {
-                        near = w;
+                    FarTile.Water of = t.water();
+                    double under = of == null ? 0 : (of.share()[p] & 255) / 255.0;
+                    if (under > 0) {
+                        wide += under / 16;
+                        double mine = a >> 1 != 0 || b >> 1 != 0 ? 0 : (a == 0 ? 1 - fu : fu) * (b == 0 ? 1 - fv : fv), part = mine * under;
+                        has += mine;
+                        wet += part;
+                        top += part * land.world.waterOverSea(of.surface()[p]);
+                    }
+                    // (the colour of dry land, if there is some)
+                    if (w * (1.01 - under) > near + 1e-9 && t.colour()[p] >= 0) {
+                        near = w * (1.01 - under);
                         c = paint == null ? t.colour()[p] : paint.of(t.biome() == null ? -1 : t.biome()[p] & 255, t.colour()[p]);
                     }
-                    if (w > 0.2 && t.water() != null && t.water()[p] != 0) river++;
                 }
             }
             metres = h;
-            dry = h > 0 && river <= 1;
-            height[k] = (float) land.world.blocksOverSea(h);
-            colour[k] = FarRing.SOFT << 24 | (h <= 0 ? BED : river > 1 ? FRESH : c < 0 ? BED : c);
+            dry = h > 0 && wet < 0.5;
+            double ground = land.world.blocksOverSea(h);
+            int seen = h <= 0 || c < 0 ? BED : c;
+            if (wet > 1e-6) {
+                float level = (float) (top / wet);
+                water[k] = level;
+                if (wet >= 0.5 && wide >= WIDE) {
+                    // a lake, or a river at least about two cells across: its surface over its bed
+                    ground = Math.min(ground, level - DEPTH);
+                    seen = MUD;
+                } else if (h > 0 || has >= 0.5) {
+                    // beside it, or a river too narrow for corners so far apart: painted, no lower than the water (its channel is
+                    // cut down to the sea's level in the 30 m blocks of the tiles; at a river's mouth the sea's bed stays as it is)
+                    ground = Math.max(ground, level + ASHORE);
+                    seen = FarRing.mix(seen, FRESH, wet);
+                }
+            }
+            height[k] = (float) ground;
+            colour[k] = FarRing.SOFT << 24 | seen;
             return true;
         }
 
@@ -490,6 +519,10 @@ final class FarLand {
         }
     }
 
-    /** The sea's bed, and lakes and rivers seen from afar (until they get a surface of their own as the sea has). */
-    private static final int BED = 0xB9AC82, FRESH = 0x2C4F63;
+    /** The beds of the sea and of lakes, and the water of rivers too narrow to have a surface of their own. */
+    private static final int BED = 0xB9AC82, MUD = 0x6E6850, FRESH = 0x2C4F63;
+    /** From which share of the 4 x 4 cells around a corner its water is wide enough to be drawn as such. */
+    private static final double WIDE = 0.37;
+    /** A lake's bed is so far under its surface at least, dry land beside it so far over it (blocks). */
+    private static final double DEPTH = 0.5, ASHORE = 0.3;
 }

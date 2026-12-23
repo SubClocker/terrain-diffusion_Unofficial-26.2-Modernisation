@@ -44,16 +44,25 @@ public final class FarGround {
 
     private static FarTile finished(int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
         int n = SIDE, s = ExplorerTiles.S, pad = ExplorerTiles.PAD;
-        ByteBuffer base = ByteBuffer.wrap(ExplorerTiles.quietly("b", level, ti, tj, wish)).order(ByteOrder.LITTLE_ENDIAN);
+        byte[] bytes = ExplorerTiles.quietly("b", level, ti, tj, wish);
+        ByteBuffer base = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         byte[] biome = ExplorerTiles.quietly("m", level, ti, tj, wish);
         float[] metres = new float[n * n];
-        byte[] water = new byte[n * n];
         int[] colour = new int[n * n];
         for (int r = 0, p = 0; r < n; r++) {
             for (int c = 0; c < n; c++, p++) metres[p] = base.getFloat(4 * ((r + pad) * s + c + pad));
         }
-        base.get(4 * s * s + 2 * n * n, water);
-        for (int p = 0; p < n * n; p++) colour[p] = metres[p] <= 0 && water[p] == 0 ? -1 : ExplorerPaint.satBiome(biome[p] & 0xff, 0);
+        int kind = 4 * s * s + 2 * n * n, has = ExplorerTiles.SURFACE_AT, at = has + n * n / 8, wet = (bytes.length - at) / 3;
+        FarTile.Water water = wet <= 0 ? null : new FarTile.Water(new byte[n * n], new short[n * n]);
+        for (int p = 0, k = 0; p < n * n; p++) {
+            boolean dry = bytes[kind + p] == 0;
+            if (water != null && (bytes[has + (p >> 3)] >> (p & 7) & 1) != 0) {
+                water.surface()[p] = base.getShort(at + 2 * k);
+                water.share()[p] = bytes[at + 2 * wet + k++];
+                dry = false;
+            }
+            colour[p] = metres[p] <= 0 && dry ? -1 : ExplorerPaint.satBiome(biome[p] & 0xff, 0);
+        }
         return new FarTile(1 << level, n, metres, water, colour, biome, null);
     }
 
