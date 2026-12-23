@@ -71,6 +71,36 @@ public class CastlesCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
+    /** Players discover them, and what they and their maps are told; the roads end at what a map knows. */
+    private static void discovered(List<Castles.Site> built) {
+        SettlementBook book = new SettlementBook();
+        java.util.UUID ann = new java.util.UUID(1, 2), bob = new java.util.UUID(3, 4);
+        boolean apart = true, near = true, off = true, told = true, ends = true;
+        int roads = 0, houses = 0;
+        for (Castles.Site s : built) {
+            Castles.Castle c = s.of();
+            long id = Sights.id(c);
+            apart &= c.equals(Sights.castle(id)) && Sights.light(id) == null && Sights.monastery(id) == null && Sights.castle(c.id()) == null && Sights.castle(c.id() ^ 1L << 61) == null;
+            off &= !book.sight(bob, s.x() + 266, s.z()).contains(id);
+            near &= book.sight(ann, s.x() - 250, s.z()).contains(id) && !book.sight(ann, s.x(), s.z()).contains(id);
+            Sights.Seen t = Sights.seen(id, Set.of());
+            told &= t.kind() == (c.holder() == Castles.Holder.PILLAGERS ? Sights.Kind.PILLAGER_CASTLE : Sights.Kind.CASTLE) && t.x() == s.x() && t.z() == s.z() && t.size() == s.size()
+                    && t.ruin() == (c.holder() == Castles.Holder.NOBODY) && t.lamp() == null && t.near().isEmpty() && (Sights.nearest(id) == c.town().s().id()) == (c.holder() == Castles.Holder.TOWN);
+            if (!c.ofTown()) continue;
+            CastleRoads.decide(c.town().s());
+            RoadNetwork.Link l = RoadNetwork.toCastle(c.town().s());
+            if (l != null && ++roads > 0) ends &= RoadNetwork.lone(l.b) && Sights.id(l.b) == id;
+            for (RoadNetwork.Link q : RoadNetwork.toMonasteries(c.town().s())) {
+                houses++;
+                ends &= RoadNetwork.lone(q.b) && Sights.monastery(Sights.id(q.b)) != null && Sights.castle(Sights.id(q.b)) == null;
+            }
+        }
+        check("a player discovers one from 256 blocks, not from farther off", near && off && !book.sightsKnownTo(ann).isEmpty() && book.knownTo(ann).isEmpty());
+        check("the map is told where it stands, how large and whose it is, and of no town the player does not know", told);
+        check("its id is that of no light, no monastery and no settlement", apart);
+        check(roads + " roads to castles and " + houses + " to monasteries end at what a map finds by its id", ends && roads > 0);
+    }
+
     private static void run(Path dir) throws Exception {
         MonasteriesCheck.crags = 70;
         MonasteriesCheck.world();
@@ -204,6 +234,7 @@ public class CastlesCheck {
         boolean maps = true;
         for (Castles.Site s : built) maps &= Castles.decided(s.of()) && s.of().equals(Castles.listed(s.of().id())) && told(Castles.peek(s.of())).equals(told(s)) && Castles.beside(s.x() + 90, s.z(), 100).contains(s.of().id()) && !Castles.beside(s.x() + 130, s.z(), 100).contains(s.of().id());
         check("maps find each by its id and near where it stands", maps);
+        discovered(built);
         boolean asks = true;
         for (Castles.Site s : built) if (s.of().ofTown()) asks &= told(s).equals(told(Castles.ofTown(SettlementIndex.onGround(s.of().town()).s())));
         check("and a town finds its own", asks);

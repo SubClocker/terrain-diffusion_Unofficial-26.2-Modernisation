@@ -144,7 +144,7 @@ final class SettlementMarkers implements KnownSettlements.Listener {
     }
 
     private static MarkerOverlay marker(Sights.Seen s) {
-        boolean light = s.kind() != Sights.Kind.MONASTERY;
+        boolean light = s.lamp() != null;
         int size = light ? 20 : s.size() < 1 ? 13 : s.size() < 4 ? 16 : 19, zoom = light ? 2 : 4;
         MapImage icon = new MapImage(Identifier.fromNamespaceAndPath(MOD_ID, "textures/gui/journeymap/" + (light ? "light" : s.ruin() ? "monastery_ruin" : "monastery") + ".png"), PICTURE, PICTURE)
                 .setDisplayWidth(size).setDisplayHeight(size).centerAnchors().setBlur(true);

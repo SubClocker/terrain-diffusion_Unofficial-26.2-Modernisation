@@ -64,9 +64,12 @@ public final class KnownSettlements {
             Minecraft.getInstance().player.sendOverlayMessage(Component.translatable("terrain-diffusion-mc.village.discovered", String.join(", ", names)));
     }
 
-    /** What a light or a monastery is called: they have no names of their own. */
+    private static final String[] CASTLES = {"watch_tower", "small_castle", "castle", "large_castle"};
+
+    /** What a light, a monastery or a castle is called: they have no names of their own. */
     public static Component name(Sights.Seen s) {
-        String k = s.kind() != Sights.Kind.MONASTERY ? s.kind().name().toLowerCase(java.util.Locale.ROOT) : (s.ruin() ? "ruin." : "") + (s.size() == 0 ? "hermitage" : s.size() < 4 ? "monastery" : "abbey");
+        boolean castle = s.kind() == Sights.Kind.CASTLE || s.kind() == Sights.Kind.PILLAGER_CASTLE;
+        String k = castle ? (s.ruin() ? "ruin." : s.kind() == Sights.Kind.PILLAGER_CASTLE ? "pillagers." : "") + CASTLES[Math.clamp(s.size(), 0, 3)] : s.kind() != Sights.Kind.MONASTERY ? s.kind().name().toLowerCase(java.util.Locale.ROOT) : (s.ruin() ? "ruin." : "") + (s.size() == 0 ? "hermitage" : s.size() < 4 ? "monastery" : "abbey");
         Component c = Component.translatable("terrain-diffusion-mc.sight." + k);
         return s.near().isEmpty() ? c : Component.translatable("terrain-diffusion-mc.sight.near", c, s.near());
     }

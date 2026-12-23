@@ -330,7 +330,7 @@ public final class Castles {
     // ------------------------------------------------------------------ where they stand
 
     /** How far (blocks, each way) from its place in the list one may stand. */
-    static int reach(Castle c) {
+    public static int reach(Castle c) {
         return c.ofTown() ? SettlementIndex.reach(c.town.s()) + SettlementIndex.coreRadius(c.town.s().buildings()) + CastleSearch.far() : SettlementIndex.cellBlocks() * 3 / 4;
     }
 
@@ -397,6 +397,7 @@ public final class Castles {
      * it, for a thread that may wait; or null. Makes nothing itself.
      */
     static Runnable undecidedNear(int x, int z, int within) {
+        if (!enabled()) return null;
         SettlementIndex.checkStamp();
         final int C = SettlementIndex.cellBlocks();
         Runnable site = null;

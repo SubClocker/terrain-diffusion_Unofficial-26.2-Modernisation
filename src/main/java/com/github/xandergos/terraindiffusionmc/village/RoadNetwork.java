@@ -739,6 +739,16 @@ public final class RoadNetwork {
         return out;
     }
 
+    /** The roads from a settlement to monasteries, as listed, in its own frame. May wait for the terrain models. For maps. */
+    public static List<Link> toMonasteries(SettlementIndex.Settlement s) {
+        return enabled() ? MonasteryRoads.of(s) : List.of();
+    }
+
+    /** The road from a settlement to its castle, or null, also as long as that is not decided. Never waits. For maps. */
+    public static Link toCastle(SettlementIndex.Settlement s) {
+        return enabled() ? CastleRoads.of(s) : null;
+    }
+
     /** {@link #linksOf} without the road to its castle. */
     static List<PlacedLink> away(SettlementIndex.Settlement s) {
         List<PlacedLink> out = new ArrayList<>();

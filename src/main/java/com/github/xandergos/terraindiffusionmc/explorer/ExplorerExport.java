@@ -2324,7 +2324,7 @@ final class ExplorerExport {
             props.put("length_blocks", ExplorerSettlements.length(l));
             props.put("length_km", Math.round(ExplorerSettlements.length(l) / sc * ExplorerRaster.M_PER_NATIVE / 100) / 10.0);
             props.put("from", ExplorerSettlements.id(l.a));
-            props.put("to", ExplorerSettlements.id(l.b));
+            props.put("to", ExplorerSettlements.end(l));
             props.put("course", "rough: the road itself bends round the ground");
             Map<String, Object> geom = new LinkedHashMap<>();
             geom.put("type", "LineString");
