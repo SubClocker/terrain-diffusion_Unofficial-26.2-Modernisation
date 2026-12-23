@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.explorer;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.weather.Seasons;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
@@ -57,13 +58,16 @@ final class ExplorerFeatures {
         synchronized (ExplorerFeatures.class) {
             f = cached;
             if (f != null && key.equals(cachedKey)) return f;
+            int opened = WorldCaches.number();
             ExplorerRaster.PlanetGrid g = ExplorerRaster.PlanetGrid.get();
             if (g == null) return null;
             long t0 = System.nanoTime();
             f = new Features(g, key);
             f.millis = (System.nanoTime() - t0) / 1_000_000;
-            cached = f;
-            cachedKey = key;
+            if (opened == WorldCaches.number()) {
+                cached = f;
+                cachedKey = key;
+            }
             return f;
         }
     }
@@ -1434,7 +1438,7 @@ final class ExplorerFeatures {
 
     /** A pronounceable generated name from the world and a feature id. */
     static String baseName(String fid) {
-        long s = mix(ExplorerTiles.worldKey().hashCode() * 0x9E3779B97F4A7C15L ^ fid.hashCode());
+        long s = mix(ExplorerTiles.landKey().hashCode() * 0x9E3779B97F4A7C15L ^ fid.hashCode());
         int syl = 1 + (int) ((s >>> 60) % 2);
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < syl; i++) {

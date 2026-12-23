@@ -60,7 +60,7 @@ public final class Hangings {
                 float u = LivingTreePlacer.speck(plan.seed, i + 17000);
                 int want = 1 + (int) (4.4f * u * u), n = 0;
                 // the last block over the ground stays free
-                while (n <= want && open(level, p.set(x, y - n - 1, z))) n++;
+                while (n <= want && !plan.low(x, y - n - 1, z) && open(level, p.set(x, y - n - 1, z))) n++;
                 n = Math.min(want, n - 1);
                 for (int k = 1; k <= n; k++, made++) level.setBlock(p.set(x, y - k, z), beard.setValue(HangingMossBlock.TIP, k == n), FLAGS);
             }
@@ -71,7 +71,7 @@ public final class Hangings {
             BlockState vine = Blocks.VINE.defaultBlockState().setValue(VineBlock.getPropertyForFace(d.getOpposite()), true);
             float u = LivingTreePlacer.speck(plan.seed, i + 47000);
             int want = 2 + (int) (Math.min(14f, 0.45f * plan.height) * u * u);
-            for (int k = 0; k < want && open(level, p.set(vx, y - k, vz)); k++, made++) level.setBlock(p, vine, FLAGS);
+            for (int k = 0; k < want && !plan.low(vx, y - k, vz) && open(level, p.set(vx, y - k, vz)); k++, made++) level.setBlock(p, vine, FLAGS);
         }
         return made;
     }

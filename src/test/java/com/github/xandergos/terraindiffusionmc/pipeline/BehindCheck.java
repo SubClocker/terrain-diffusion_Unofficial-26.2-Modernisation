@@ -1,0 +1,190 @@
+package com.github.xandergos.terraindiffusionmc.pipeline;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+
+/**
+ * Self-checking test (run its main with a game folder that holds the terrain models; only their settings are read): the
+ * queue of the terrain models. Work done ahead of time waits behind the game's tiles, goes first once somebody waits for
+ * it, and ends when the world is closed.
+ */
+public class BehindCheck {
+    private static int bad;
+    private static final List<String> ran = Collections.synchronizedList(new ArrayList<>());
+    private static ExecutorService queue;
+    private static Constructor<?> job;
+    private static Method submit;
+
+    private static void check(String what, boolean ok) {
+        System.out.println((ok ? "PASS " : "FAIL ") + what);
+        if (!ok) bad++;
+    }
+
+    private static Callable<Void> note(String s) {
+        return () -> {
+            ran.add(s);
+            return null;
+        };
+    }
+
+    private static void tile(Callable<Void> c) throws Exception {
+        queue.execute((Runnable) job.newInstance(c, 1));
+    }
+
+    private static int waiting() {
+        return ((java.util.concurrent.ThreadPoolExecutor) queue).getQueue().size();
+    }
+
+    /** A thread working ahead of time that asks for {@code n} things one after the other; what ended it goes to {@code end}. */
+    private static Thread ahead(int n, List<Throwable> end) {
+        LocalTerrainProvider.Behind[] b = new LocalTerrainProvider.Behind[1];
+        Thread t = new Thread(() -> {
+            try {
+                for (int k = 0; k < n; k++) submit.invoke(null, note("ahead" + k));
+            } catch (InvocationTargetException e) {
+                end.add(e.getCause());
+            } catch (IllegalAccessException e) {
+                end.add(e);
+            } finally {
+                b[0].close();
+            }
+        });
+        b[0] = LocalTerrainProvider.Behind.open(t);
+        return t;
+    }
+
+    /** The queue's thread is held until the returned latch opens. */
+    private static CountDownLatch hold() throws Exception {
+        CountDownLatch go = new CountDownLatch(1), in = new CountDownLatch(1);
+        tile(() -> {
+            in.countDown();
+            go.await();
+            return null;
+        });
+        in.await();
+        ran.clear();   // (now nothing of the step before is left in the queue)
+        return go;
+    }
+
+    private static void until(int n) throws Exception {
+        for (int k = 0; k < 500 && waiting() != n; k++) Thread.sleep(10);
+    }
+
+    /** The loader's folders, which the config asks for. */
+    private static void game(java.nio.file.Path dir) throws ReflectiveOperationException {
+        Class<?> loader = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
+        Object it = loader.getField("INSTANCE").get(null);
+        java.lang.reflect.Method m = loader.getDeclaredMethod("setGameDir", java.nio.file.Path.class);
+        m.setAccessible(true);
+        m.invoke(it, dir);
+        java.lang.reflect.Field f = loader.getDeclaredField("configDir");
+        f.setAccessible(true);
+        f.set(it, dir.resolve("config"));
+    }
+
+    public static void main(String[] a) throws Exception {
+        game(java.nio.file.Path.of(a[0]));
+        var f = LocalTerrainProvider.class.getDeclaredField("INFERENCE_EXECUTOR");
+        f.setAccessible(true);
+        queue = (ExecutorService) f.get(null);
+        for (Class<?> c : LocalTerrainProvider.class.getDeclaredClasses()) if (c.getSimpleName().equals("Job")) job = c.getDeclaredConstructors()[0];
+        job.setAccessible(true);
+        submit = LocalTerrainProvider.class.getDeclaredMethod("submitToInferenceThread", Callable.class);
+        submit.setAccessible(true);
+        List<Throwable> end = Collections.synchronizedList(new ArrayList<>());
+
+        CountDownLatch go = hold();
+        Thread t = ahead(2, end);
+        t.start();
+        until(1);
+        for (int k = 0; k < 3; k++) tile(note("tile" + k));
+        go.countDown();
+        t.join(5000);
+        check("tiles asked for later go first: " + ran, ran.equals(List.of("tile0", "tile1", "tile2", "ahead0", "ahead1")) && end.isEmpty());
+
+        go = hold();
+        t = ahead(2, end);
+        t.start();
+        until(1);
+        for (int k = 0; k < 3; k++) tile(note("tile" + k));
+        LocalTerrainProvider.Behind.hurry();
+        go.countDown();
+        t.join(5000);
+        check("needed at once: it goes first: " + ran, ran.get(0).equals("ahead0") && ran.contains("ahead1") && end.isEmpty());
+
+        go = hold();
+        t = ahead(2, end);
+        t.start();
+        until(1);
+        LocalTerrainProvider.Behind.drop();
+        t.join(5000);
+        go.countDown();
+        check("world closed: it ends without waiting", !t.isAlive() && end.size() == 1 && end.get(0) instanceof CancellationException && ran.isEmpty());
+        end.clear();
+
+        t = ahead(2, end);
+        LocalTerrainProvider.Behind.drop();   // closed before the thread began
+        t.start();
+        t.join(5000);
+        check("world closed before it began: nothing is asked", end.size() == 1 && end.get(0) instanceof CancellationException && ran.isEmpty());
+
+        // a tile comes while something made ahead is under way: it goes in between two windows of the models
+        ran.clear();
+        CountDownLatch first = new CountDownLatch(1), come = new CountDownLatch(1);
+        List<String> kept = Collections.synchronizedList(new ArrayList<>());
+        LocalTerrainProvider.Behind[] b = new LocalTerrainProvider.Behind[1];
+        t = new Thread(() -> {
+            try {
+                submit.invoke(null, (Callable<Void>) () -> {
+                    for (int k = 0; k < 3; k++) {
+                        if (kept.contains("window" + k)) continue;   // (the store of the windows)
+                        com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow.run();
+                        ran.add("window" + k);
+                        kept.add("window" + k);
+                        first.countDown();
+                        come.await();
+                    }
+                    return null;
+                });
+            } catch (Exception e) {
+                end.add(e);
+            } finally {
+                b[0].close();
+            }
+        });
+        end.clear();
+        b[0] = LocalTerrainProvider.Behind.open(t);
+        t.start();
+        first.await();
+        tile(note("tile"));
+        come.countDown();
+        t.join(5000);
+        check("a tile that comes later goes in between two windows: " + ran, ran.equals(List.of("window0", "tile", "window1", "window2")) && end.isEmpty());
+        ran.clear();
+
+        go = hold();
+        for (int k = 0; k < 2; k++) tile(note("tile" + k));
+        Thread chunk = new Thread(() -> {
+            try {
+                submit.invoke(null, note("wanted"));
+            } catch (Exception e) {
+                end.add(e);
+            }
+        });
+        chunk.start();
+        until(3);
+        go.countDown();
+        chunk.join(5000);
+        check("everybody else asks as before", ran.get(0).equals("wanted"));
+        System.out.println(bad == 0 ? "ALL PASS" : bad + " FAILED");
+        System.exit(bad == 0 ? 0 : 1);
+    }
+}

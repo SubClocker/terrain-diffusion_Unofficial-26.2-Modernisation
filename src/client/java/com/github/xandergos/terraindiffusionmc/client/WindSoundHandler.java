@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
+import com.github.xandergos.terraindiffusionmc.client.ambient.SoundPhysicsLink;
 import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherSounds;
 import net.minecraft.client.Minecraft;
@@ -83,6 +84,8 @@ public final class WindSoundHandler {
     private static float diffuseScale = 1f, leavesBed = 1f, grassBed = 1f, sandBed = 1f;
     /** The wind layers' volumes and pitches this tick before the diffuse scale (for the directional wind). */
     private static final float[] rawWind = new float[4], rawPitch = new float[4];
+    /** The same for an ear out in the open (all layers), for a wind that Sound Physics brings in through walls. */
+    private static final float[] outWind = new float[WindMix.LAYERS], outPitch = new float[WindMix.LAYERS];
     private static boolean underwater;
 
     private static long ticks;
@@ -108,6 +111,7 @@ public final class WindSoundHandler {
         if (!on) {
             java.util.Arrays.fill(vol, 0f);
             java.util.Arrays.fill(rawWind, 0f);
+            java.util.Arrays.fill(outWind, 0f);
             for (Loop g : gusts) g.target = 0f;
             update(sounds);
             if (player == null) primed = false;
@@ -146,6 +150,10 @@ public final class WindSoundHandler {
             rawWind[k] = vol[k];
             rawPitch[k] = pitch[k];
             vol[k] *= diffuseScale;
+        }
+        if (SoundPhysicsLink.on()) {
+            WindMix.layers(speed, new WindMix.Place(1f, 1f, exposure, 0f, 0f, 0f, 0f, underwater), outWind, outPitch);
+            for (int k = WindMix.BREEZE; k <= WindMix.GALE; k++) outWind[k] = Math.min(1f, outWind[k] * windGain);
         }
         vol[WindMix.LEAVES] *= leavesBed;
         vol[WindMix.GRASS] *= grassBed;
@@ -277,6 +285,15 @@ public final class WindSoundHandler {
 
     public static float windLayerPitch(int k) {
         return rawPitch[k];
+    }
+
+    /** Volume and pitch of wind layer k this tick for an ear out in the open here (kept while Sound Physics is used). */
+    public static float outsideVolume(int k) {
+        return outWind[k];
+    }
+
+    public static float outsidePitch(int k) {
+        return outPitch[k];
     }
 
     public static int rayCount() {

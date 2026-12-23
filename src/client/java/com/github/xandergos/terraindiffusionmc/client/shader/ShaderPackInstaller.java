@@ -49,6 +49,15 @@ public final class ShaderPackInstaller {
     private static final String MARKER = "shaders/td_weather_patch.txt";
     private static final String RESOURCES = "/td_shaders/";
 
+    /**
+     * What the marker says of a pack that draws the ground sunken on the round Earth (World Curvature): a patched Photon,
+     * all of it; the standalone pack, only what its own programs draw (entities and particles are drawn by Iris').
+     */
+    private static final String CURVE = "far ground sinks on the round Earth", CURVE_REAL = CURVE + " (the real curve only)";
+
+    /** How much of World Curvature a pack can draw. */
+    public enum Curve { NONE, REAL_ONLY, FULL }
+
     /** The files bundled with the mod: shared include, Photon glue, standalone pack. */
     private static final String[] INCLUDE = {"include/td/td_weather.glsl"};
     private static final String[] PHOTON_GLUE = {
@@ -121,7 +130,7 @@ public final class ShaderPackInstaller {
         Map<String, byte[]> files = new LinkedHashMap<>();
         for (String f : list("standalone/files.txt")) files.put(f, resource("standalone/" + f));
         files.put("shaders/include/td/td_weather.glsl", resource(INCLUDE[0]));
-        files.put(MARKER, marker("standalone", List.of(), List.of()));
+        files.put(MARKER, marker("standalone", List.of(CURVE_REAL), List.of()));
         writeZip(out, files);
         return new Result(STANDALONE_NAME, STANDALONE_NAME, "installed", List.of());
     }
@@ -537,6 +546,7 @@ public final class ShaderPackInstaller {
         patches.add(new Patch("clouds to the edge of the drawn world", List.of(new Edit("shaders/include/sky/clouds/cumulus.glsl",
                 "    const float max_ray_length = 2e4;\n",
                 "    float max_ray_length = td_active() ? max(2e4, td_cloud_reach() * CLOUDS_SCALE) : 2e4; " + tag))));
+        patches.add(new Patch(CURVE, curveEdits(tag)));
         // the world's scale and sea level as Photon's defaults (both stay options in its menu)
         String scale = String.format(Locale.ROOT, "%.1f", Math.max(1f, Math.min(60f, metresPerBlock)));
         String sea = String.format(Locale.ROOT, "%.1f", (float) seaLevel);
@@ -546,6 +556,91 @@ public final class ShaderPackInstaller {
                 new Edit("shaders/settings.glsl", "  #define SEA_LEVEL 63.0 // [",
                         "  #define SEA_LEVEL " + sea + " // [" + (" -60.0 4.0 63.0 ".contains(" " + sea + " ") ? "" : sea + " ")))));
         return patches;
+    }
+
+    /**
+     * World Curvature: what is far away is drawn lower, as on the round Earth (td_drop in td_weather.glsl has the one
+     * formula). Photon's own positions stay those of the flat world, so its shadow map, light volume, waves and noises
+     * need no change. Only the way to the screen sinks: every vertex program that draws something in the world (not the
+     * hand, not the sky). A position read back from the depth buffer is the sunken one: right for directions, the
+     * screen-space reflections, shadows and occlusion; raised again where Photon asks what lies there (shadow map,
+     * puddles, waves, sea level, the height of the fog). The frame before had another eye and so another drop: the
+     * reprojection takes the drop out and puts the other in, so nothing smears. All of it or nothing.
+     */
+    private static List<Edit> curveEdits(String tag) {
+        String p = "shaders/program/", i = "shaders/include/";
+        String solid = p + "gbuffers_all_solid", transl = p + "gbuffers_all_translucent", conv = i + "utility/space_conversion.glsl";
+        String toView = "    vec3 view_pos = scene_to_view_space(pos);\n", clip = "    vec4 clip_pos = project(gl_ProjectionMatrix, view_pos);\n";
+        String plain = "    vec3 view_pos = transform(gl_ModelViewMatrix, gl_Vertex.xyz);\n";
+        String sunk = "    vec3 view_pos = td_sink_view(transform(gl_ModelViewMatrix, gl_Vertex.xyz), gbufferModelView);\n";
+        String taa = "uniform vec2 taa_offset;\n", view = "uniform vec2 taa_offset;\nuniform mat4 gbufferModelView;\n";
+        String dhClip = "    vec4 clip_pos = dhProjection * vec4(pos, 1.0);\n";
+        String dhSunk = "    vec4 clip_pos = dhProjection * vec4(td_sink_view(pos, gbufferModelView), 1.0);\n";
+        String line = "        = projectionMatrix * view_scale * modelViewMatrix * line_pos_%s;\n";
+        String lineSunk = "        = projectionMatrix * view_scale * vec4(td_sink_view((modelViewMatrix * line_pos_%s).xyz, gbufferModelView), 1.0);\n";
+        String d4 = p + "d4_deferred_shading.fsh", c1 = p + "c1_blend_layers.fsh", rm = i + "fog/overworld/raymarched.glsl";
+        String an = i + "fog/overworld/analytic.glsl", basic = p + "gbuffers_basic.vsh", damaged = p + "gbuffers_damagedblock.vsh";
+        return List.of(
+                // drawn on the round Earth
+                new Edit(solid + ".vsh", toView, "#if defined PROGRAM_GBUFFERS_HAND " + tag + toView + "#else\n"
+                        + "    vec3 view_pos = scene_to_view_space(td_sink(pos));\n#endif\n"),
+                new Edit(transl + ".vsh", "    position_view = scene_to_view_space(position_scene);\n",
+                        "#if defined PROGRAM_GBUFFERS_HAND_WATER " + tag + "    position_view = scene_to_view_space(position_scene);\n#else\n"
+                                + "    position_view = scene_to_view_space(td_sink(position_scene));\n#endif\n"),
+                new Edit(p + "gbuffers_armor_glint.vsh", toView, "    vec3 view_pos = scene_to_view_space(td_sink(pos)); " + tag),
+                Edit.absent(basic, "gbufferModelView"),
+                new Edit(basic, taa, view + tag),
+                new Edit(basic, String.format(line, "start"), String.format(lineSunk, "start")),
+                new Edit(basic, String.format(line, "end"), String.format(lineSunk, "end")),
+                new Edit(basic, plain, sunk),
+                Edit.absent(damaged, "gbufferModelView"),
+                new Edit(damaged, taa, view + tag),
+                new Edit(damaged, plain, sunk),
+                new Edit(p + "gbuffers_weather.vsh", clip, "    view_pos = td_sink_view(view_pos, gbufferModelView); " + tag + clip),
+                Edit.present(p + "dh_terrain.vsh", "uniform mat4 gbufferModelView;\n"),
+                new Edit(p + "dh_terrain.vsh", dhClip, dhSunk),
+                Edit.present(p + "dh_water.vsh", "uniform mat4 gbufferModelView;\n"),
+                new Edit(p + "dh_water.vsh", dhClip, dhSunk),
+                // the blocks a ray is traced through (Photonics): the ray in the flat world, its depth on the screen
+                new Edit(solid + ".fsh", "        world_pos - world_offset - 0.001f * block_normal, // Ray origin\n",
+                        "        td_raise(scene_pos) + cameraPosition - world_offset - 0.001f * block_normal, " + tag),
+                new Edit(solid + ".fsh", "    view_pos = scene_to_view_space(scene_pos);\n",
+                        "    view_pos = scene_to_view_space(td_sink(scene_pos)); " + tag),
+                // seen on the round Earth: directions from the sunken position, all else from the true one
+                new Edit(d4, "        = normalize(position_scene - gbufferModelViewInverse[3].xyz);\n",
+                        "        = normalize(position_scene - gbufferModelViewInverse[3].xyz);\n    " + tag
+                                + "    position_scene = td_raise(position_scene);\n    position_world = position_scene + cameraPosition;\n"),
+                new Edit(transl + ".fsh", "        = normalize(position_scene - gbufferModelViewInverse[3].xyz);\n",
+                        "        = normalize(td_sink(position_scene) - gbufferModelViewInverse[3].xyz); " + tag),
+                new Edit(transl + ".fsh", "    vec3 scene_back_pos = view_to_scene_space(view_back_pos);\n",
+                        "    vec3 scene_back_pos = td_raise(view_to_scene_space(view_back_pos)); " + tag),
+                new Edit(p + "dh_water.fsh", "    vec3 world_dir = normalize(scene_pos - gbufferModelViewInverse[3].xyz);\n",
+                        "    vec3 world_dir = normalize(td_sink(scene_pos) - gbufferModelViewInverse[3].xyz); " + tag),
+                new Edit(p + "dh_water.fsh", "    vec3 scene_back_pos = view_to_scene_space(view_back_pos);\n",
+                        "    vec3 scene_back_pos = td_raise(view_to_scene_space(view_back_pos)); " + tag),
+                new Edit(c1, "    vec3 front_position_world = front_position_scene + cameraPosition;\n",
+                        "    vec3 front_position_world = (min(front_depth, front_depth_lod) < 1.0 ? td_raise(front_position_scene)\n"
+                                + "        : front_position_scene) + cameraPosition; " + tag),
+                new Edit(c1, "        = view_to_scene_space(back_position_view) + cameraPosition;\n",
+                        "        = (is_sky ? view_to_scene_space(back_position_view) : td_raise(view_to_scene_space(back_position_view)))\n"
+                                + "        + cameraPosition; " + tag),
+                new Edit(c1, "                    = view_to_scene_space(lod_position_view) + cameraPosition;\n",
+                        "                    = td_raise(view_to_scene_space(lod_position_view)) + cameraPosition; " + tag),
+                new Edit(i + "lighting/specular_lighting.glsl", "            hit_pos_scene + cameraPosition,\n",
+                        "            td_raise(hit_pos_scene) + cameraPosition, " + tag),
+                new Edit(i + "surface/edge_highlight.glsl", "    vec3 sample_pos = scene_to_view_space(center_pos + offset);\n",
+                        "    vec3 sample_pos = scene_to_view_space(td_sink(center_pos + offset)); " + tag),
+                new Edit(conv, "        = transform(gbufferPreviousModelView, scene_pos + camera_offset);\n",
+                        "        = transform(gbufferPreviousModelView, td_sink(td_raise(scene_pos) + camera_offset)); " + tag),
+                // the air: its density by the height over the round Earth
+                new Edit(rm, "vec2 air_fog_density(vec3 world_pos) {\n",
+                        "vec2 air_fog_density(vec3 world_pos) {\n    world_pos.y += td_drop(world_pos.xz - cameraPosition.xz); " + tag),
+                new Edit(rm, "    float distance_to_lower_plane\n        = (air_fog_volume_bottom - eyeAltitude) / world_dir.y;\n",
+                        "    " + tag + "#ifdef LOD_MOD_ACTIVE\n    float td_edge = float(lod_render_distance);\n#else\n    float td_edge = far;\n#endif\n"
+                                + "    float distance_to_lower_plane\n        = (air_fog_volume_bottom - td_drop(vec2(td_edge, 0.0)) - eyeAltitude) / world_dir.y;\n"),
+                new Edit(an, "    ray_length = sky ? fog_end : ray_length;\n",
+                        "    ray_length = sky ? fog_end : ray_length;\n    " + tag
+                                + "    if (sky) ray_direction_world.y += td_drop(ray_direction_world.xz * ray_length) / ray_length;\n"));
     }
 
     static Result patchPhoton(Path pack, float metresPerBlock, int seaLevel) throws IOException {
@@ -689,6 +784,19 @@ public final class ShaderPackInstaller {
         }
         String name = pack.getFileName() == null ? "" : pack.getFileName().toString();
         return name.equals(STANDALONE_NAME) || name.endsWith(SUFFIX);
+    }
+
+    /** How much of World Curvature a shader pack (zip or folder) draws, by the marker this installer wrote into it. */
+    public static Curve curve(Path pack) {
+        try {
+            String marker = Files.isDirectory(pack) ? (Files.isRegularFile(pack.resolve(MARKER)) ? Files.readString(pack.resolve(MARKER)) : null)
+                    : Files.isRegularFile(pack) ? readMarker(pack) : null;
+            if (marker == null) return Curve.NONE;
+            if (marker.contains("\napplied: " + CURVE + "\n")) return Curve.FULL;
+            return marker.contains("\napplied: " + CURVE_REAL + "\n") ? Curve.REAL_ONLY : Curve.NONE;
+        } catch (IOException | RuntimeException e) {
+            return Curve.NONE;
+        }
     }
 
     private static String readMarker(Path zip) throws IOException {

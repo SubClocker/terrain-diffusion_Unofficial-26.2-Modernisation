@@ -129,3 +129,11 @@ cytisus broom_pod ceanothus
 fouquieria ocotillo_seeds larrea
 opuntia prickly_pear_fruit cylindropuntia
 agave agave_seeds cactaceae
+malus orchard_apple corylus
+pyrus pear corylus
+prunus_dulcis almond corylus
+citrus orange laurus
+morus mulberries corylus
+juglans walnut quercus
+populus_italica poplar_cutting populus
+ficus_carica common_fig corylus

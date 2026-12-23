@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.weather.snow;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.weather.SnowWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherModel;
@@ -38,9 +39,9 @@ public final class Snowpack {
     private static volatile boolean on;
     private static volatile SnowTime now;
     private static volatile ServerLevel level;
-    private static final ConcurrentHashMap<Long, SnowNode> NODES = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, SnowNode> NODES = WorldCaches.kept(new ConcurrentHashMap<>());
     /** Bands asked for and not there yet, per point: {@code lo << 16 | hi}. */
-    private static final ConcurrentHashMap<Long, Integer> WANTED = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Integer> WANTED = WorldCaches.kept(new ConcurrentHashMap<>());
     /** Moves when any picture changed: whoever follows the snow looks again. */
     private static final AtomicInteger EPOCH = new AtomicInteger();
     private static volatile SnowpackData data;
@@ -125,8 +126,10 @@ public final class Snowpack {
             boolean hourly = t.hour() != lastHour;
             lastHour = t.hour();
             ExecutorService w = worker;
+            int world = WorldCaches.number();
+            SnowpackData d = data;
             try {
-                w.execute(() -> pass(t, hourly));
+                w.execute(() -> pass(t, hourly, world, d));
             } catch (RuntimeException e) {
                 BUSY.set(false);
             }
@@ -134,8 +137,11 @@ public final class Snowpack {
         SnowBlocks.tick(overworld);
     }
 
-    /** The worker: brings the points in use to now, makes the missing ones, packs them for saving. */
-    private static void pass(SnowTime t, boolean hourly) {
+    /**
+     * The worker: brings the points in use to now, makes the missing ones, packs them for saving. It ends when its world is
+     * closed: what is in use from then on, and the save, are another world's.
+     */
+    private static void pass(SnowTime t, boolean hourly, int world, SnowpackData d) {
         long t0 = System.nanoTime();
         int done = 0;
         try {
@@ -144,8 +150,9 @@ public final class Snowpack {
             SnowNode.Sky sky = sky(t);
             boolean changed = false;
             for (var e : WANTED.entrySet()) {
+                if (!WorldCaches.open(world)) return;
                 int w = e.getValue();
-                SnowNode n = node(e.getKey(), t.gameTime());
+                SnowNode n = node(e.getKey(), t.gameTime(), world, d);
                 if (n == null) continue;   // its climate is on its way
                 WANTED.remove(e.getKey(), w);
                 n.bring(m, t, w >> 16, w & 0xffff, sky);
@@ -153,11 +160,12 @@ public final class Snowpack {
                 done++;
             }
             if (hourly) {
-                List<Long> idle = new ArrayList<>();
+                List<SnowNode> idle = new ArrayList<>();
                 for (var e : NODES.entrySet()) {
+                    if (!WorldCaches.open(world)) return;
                     SnowNode n = e.getValue();
                     if (t.gameTime() - n.used > IDLE_TICKS) {
-                        idle.add(e.getKey());
+                        idle.add(n);
                         continue;
                     }
                     SnowNode.View v = n.view();
@@ -168,11 +176,11 @@ public final class Snowpack {
                         done++;
                     }
                 }
-                for (Long k : idle) {
-                    save(NODES.get(k));
-                    NODES.remove(k);
+                for (SnowNode n : idle) {
+                    save(n, d);
+                    NODES.remove(key(n.i, n.j), n);
                 }
-                for (SnowNode n : NODES.values()) save(n);
+                for (SnowNode n : NODES.values()) save(n, d);
             }
             if (changed) EPOCH.incrementAndGet();
         } catch (Throwable e) {
@@ -185,7 +193,7 @@ public final class Snowpack {
                 passMostNs = Math.max(passMostNs, ns);
                 passNodes = done;
             }
-            BUSY.set(false);
+            if (WorldCaches.open(world)) BUSY.set(false);   // (else it is the next world's by now)
         }
     }
 
@@ -193,8 +201,7 @@ public final class Snowpack {
         return (x, z, out) -> SnowWeather.sky(x, z, t.clock(), t.gameTime(), out);
     }
 
-    private static void save(SnowNode n) {
-        SnowpackData d = data;
+    private static void save(SnowNode n, SnowpackData d) {
         if (n == null || d == null) return;
         SnowNode.View v = n.view();
         if (v == null) return;
@@ -215,31 +222,29 @@ public final class Snowpack {
     }
 
     /** The point of a key, made (from the save where it is known) when missing; null while its climate is not solved. */
-    private static SnowNode node(long key, long gameTime) {
+    private static SnowNode node(long key, long gameTime, int world, SnowpackData d) {
         SnowNode n = NODES.get(key);
         if (n == null) {
             int i = (int) (key >> 32), j = (int) key;
             WeatherModel.Place p = SnowWeather.place((i + 0.5) * SnowNode.SPACING_M, (j + 0.5) * SnowNode.SPACING_M);
             if (p == null) return null;
             SnowNode made = new SnowNode(i, j, p);
-            SnowpackData d = data;
             SnowNode.Saved s = d == null ? null : d.get(key);
             if (s != null) made.unpack(s);
-            if (NODES.size() >= NODES_MAX) shrink();
-            SnowNode there = NODES.putIfAbsent(key, made);
-            n = there != null ? there : made;
+            if (NODES.size() >= NODES_MAX) shrink(d);
+            n = WorldCaches.putIfAbsent(NODES, key, made, world);
         }
         n.used = Math.max(n.used, gameTime);
         return n;
     }
 
     /** Lets a quarter of the points go, the longest unused first. */
-    private static void shrink() {
+    private static void shrink(SnowpackData d) {
         List<SnowNode> all = new ArrayList<>(NODES.values());
         all.sort(java.util.Comparator.comparingLong(a -> a.used));
         for (int q = 0; q < all.size() / 4; q++) {
-            save(all.get(q));
-            NODES.remove(key(all.get(q).i, all.get(q).j));
+            save(all.get(q), d);
+            NODES.remove(key(all.get(q).i, all.get(q).j), all.get(q));
         }
     }
 
@@ -251,7 +256,9 @@ public final class Snowpack {
      * @return null while nothing is known here
      */
     static SnowField field(double xM, double zM, float lo, float hi, boolean compute) {
+        int world = WorldCaches.number();
         SnowTime t = now;
+        SnowpackData d = data;
         if (!on || t == null) return null;
         int k0 = SnowNode.bandBelow(lo), k1 = Math.min(SnowNode.K_MAX, SnowNode.bandBelow(hi) + 1);
         double u = xM / SnowNode.SPACING_M - 0.5, v = zM / SnowNode.SPACING_M - 0.5;
@@ -270,7 +277,7 @@ public final class Snowpack {
             if (p != null && p.has(k0, k1) && t.hour() - p.hour() <= 2) {
                 pic[q] = p;
             } else if (compute && m != null) {
-                n = node(key, t.gameTime());
+                n = node(key, t.gameTime(), world, d);
                 if (n != null) pic[q] = n.bring(m, t, k0, k1, sky(t));
                 else want(key, k0, k1);
             } else {

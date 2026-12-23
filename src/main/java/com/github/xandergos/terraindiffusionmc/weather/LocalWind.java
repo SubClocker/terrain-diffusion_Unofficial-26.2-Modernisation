@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.weather.core.LocalWindKernel;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -71,7 +72,7 @@ public final class LocalWind {
                 int r = Math.floorMod(z, t.height), c = Math.floorMod(x, t.width);
                 return Math.max(HeightConverter.convertToMinecraftHeight(t.heightmap[r][c], scale) + 1, seaY);
             }
-            if (level.hasChunk(x >> 4, z >> 4)) {
+            if (Loaded.at(level, x, z)) {
                 fallback = true;
                 return Math.max(level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), seaY);
             }
@@ -85,7 +86,7 @@ public final class LocalWind {
 
         @Override
         public float canopyTopY(int x, int z) {
-            if (!level.hasChunk(x >> 4, z >> 4)) return Float.NaN;
+            if (!Loaded.at(level, x, z)) return Float.NaN;
             int withLeaves = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
             int without = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             return withLeaves > without + 1 ? withLeaves : Float.NaN;
@@ -102,7 +103,7 @@ public final class LocalWind {
 
     public static Roof roof(ServerLevel level, double ex, double ey, double ez) {
         int bx = (int) Math.floor(ex), bz = (int) Math.floor(ez), by = (int) Math.floor(ey);
-        float surface = level.hasChunk(bx >> 4, bz >> 4) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) : Float.NaN;
+        float surface = Loaded.at(level, bx, bz) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) : Float.NaN;
         boolean roofed = !Float.isNaN(surface) && surface > ey;
         int sky = roofed ? level.getBrightness(LightLayer.SKY, new BlockPos(bx, by, bz)) : 15;
         float f = roofed ? (sky / 15f) * (sky / 15f) : 1f;
