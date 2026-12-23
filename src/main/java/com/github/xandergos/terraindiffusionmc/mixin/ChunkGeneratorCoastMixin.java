@@ -30,6 +30,7 @@ public abstract class ChunkGeneratorCoastMixin {
 
     @Inject(method = "applyBiomeDecoration", at = @At("RETURN"))
     private void terrainDiffusionMc$whole(WorldGenLevel level, ChunkAccess chunk, StructureManager structures, CallbackInfo ci) {
+        if (SeaLevelShift.isOurs((ChunkGenerator) (Object) this)) SettlementFeature.after(chunk);
         LeftUndone.end(chunk);
     }
 

@@ -25,6 +25,7 @@ import net.minecraft.world.level.block.WallHangingSignBlock;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
@@ -55,6 +56,16 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         } catch (RuntimeException e) {
             LeftUndone.toldLess();
             LOG.warn("Settlement planning failed at chunk {}, {}", minX >> 4, minZ >> 4, e);
+        }
+    }
+
+    /** At the end of a chunk's decoration: what trees that grow there later must know is written down with the chunk. */
+    public static void after(ChunkAccess chunk) {
+        if (!SettlementIndex.enabled()) return;
+        try {
+            ClearAir.note(chunk);
+        } catch (RuntimeException e) {
+            LOG.warn("The ways in chunk {}, {} could not be written down", chunk.getPos().x(), chunk.getPos().z(), e);
         }
     }
 
