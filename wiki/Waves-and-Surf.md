@@ -335,6 +335,12 @@ Crests above the horizon in a storm, and boats that ride the waves, need the sea
 
 ## Sources
 
+Of the papers below on breaking waves, run-up, foam and the sound of the surf, Gemmrich and others (2008), Leibovich (1983)
+and Zhao and Toba (2001) were looked up, as far as a web search shows them. These are quoted from memory, and neither their
+formulas nor their numbers have been compared with the papers: Battjes, Blum, Bolin and Abom, Carey and others, Loewen and
+Melville, Minnaert, Deane and Stokes, Means and Heitmeyer, Douglass and Weggel, Douglass, King and Baker, Feddersen and
+others, Longuet-Higgins (1970), Munk, Saville, Shen and Meyer, Stockdon and others, Whitlock and others.
+
 - Barber, N.F. and Ursell, F. (1948), *The generation and propagation of ocean waves and swell*, Philosophical Transactions
   of the Royal Society A 240, 527-560.
 - Battjes, J.A. (1974), *Surf similarity*, Proceedings of the 14th Coastal Engineering Conference, 466-480.
