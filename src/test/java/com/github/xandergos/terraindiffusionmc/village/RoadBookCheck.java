@@ -323,6 +323,7 @@ public final class RoadBookCheck {
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        com.github.xandergos.terraindiffusionmc.village.building.WarmthCheck.tags();
         SettlementListCheck.game(Path.of(args[0]));
         SiteSurvey.source = (i, j, n) -> {
             float[][] d = new float[6][n * n];
