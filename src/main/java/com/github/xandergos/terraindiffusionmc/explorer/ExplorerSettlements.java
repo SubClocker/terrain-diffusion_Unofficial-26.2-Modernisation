@@ -3,10 +3,12 @@ package com.github.xandergos.terraindiffusionmc.explorer;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.village.CoastLights;
 import com.github.xandergos.terraindiffusionmc.village.Livelihood;
+import com.github.xandergos.terraindiffusionmc.village.Monasteries;
 import com.github.xandergos.terraindiffusionmc.village.RoadNetwork;
 import com.github.xandergos.terraindiffusionmc.village.SettlementBook;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.village.SiteClimate;
+import com.github.xandergos.terraindiffusionmc.village.Sights;
 import com.github.xandergos.terraindiffusionmc.village.SiteKind;
 import com.github.xandergos.terraindiffusionmc.village.TownMap;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
@@ -27,8 +29,8 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /**
- * The world's settlements, the roads between them and the lights on its coasts for the explorer: the game's own list
- * ({@link SettlementIndex}, {@link RoadNetwork}, {@link CoastLights}). It is made region by region from the coarse terrain and the rivers, so land that nobody has
+ * The world's settlements, the roads between them, the lights on its coasts and its monasteries for the explorer: the
+ * game's own list ({@link SettlementIndex}, {@link RoadNetwork}, {@link Sights}). It is made region by region from the coarse terrain and the rivers, so land that nobody has
  * surveyed yet is not empty but unknown; every answer says which land that is.
  *
  * <p><b>Possible, certain, built.</b> The list says where settlements are meant to be. The ground has the last word: it
@@ -60,8 +62,8 @@ final class ExplorerSettlements {
     static final int VILLAGE = 8, LARGE = RoadNetwork.BIG, TOWN = 30;
     private static final int MAX_AREAS = 4000;
 
-    /** What a page may see: {@code all} settlements and lights, or those {@code known} to its player ({@code why} there are none, when it is not known who that is). */
-    record Eyes(boolean all, Set<Long> known, Set<Long> lights, String why) {
+    /** What a page may see: {@code all} settlements and {@link Sights}, or those {@code known} to its player ({@code why} there are none, when it is not known who that is). */
+    record Eyes(boolean all, Set<Long> known, Set<Long> sights, String why) {
         static final Eyes ALL = new Eyes(true, Set.of(), Set.of(), null);
 
         boolean see(SettlementIndex.Settlement s) {
@@ -73,14 +75,14 @@ final class ExplorerSettlements {
         }
     }
 
-    /** A square: its settlements, the roads that start at them (each road belongs to its lower-id end), and the lights on its headlands. */
+    /** A square: its settlements, the roads that start at them (each road belongs to its lower-id end), and the ids of its {@link Sights}. */
     private static final class Area {
         /** The world it is of ({@link #key}): nothing read in another one goes in here. */
         final String of;
         /** Null: not surveyed yet. */
         volatile List<SettlementIndex.Settlement> places;
         volatile List<RoadNetwork.Link> roads;
-        volatile List<CoastLights.Light> lights;
+        volatile List<Long> sights;
         /** The survey failed: not tried again before this ({@link System#nanoTime}). */
         volatile long notBefore = System.nanoTime();
 
@@ -191,10 +193,10 @@ final class ExplorerSettlements {
     // =========================================================================
 
     /**
-     * Squares {row, column} a page needs, the most wanted first, with their roads and lights or not, until a time ({@link System#nanoTime});
+     * Squares {row, column} a page needs, the most wanted first, with their roads and sights or not, until a time ({@link System#nanoTime});
      * and single settlements whose roads it needs ({@link #lone}).
      */
-    private record Wish(String world, List<int[]> squares, boolean roads, List<Area> lone, long until) {
+    private record Wish(String world, List<int[]> squares, boolean roads, boolean sights, List<Area> lone, long until) {
     }
 
     /** How long (s) a wish stands when it is not renewed; the pages ask every second or so. */
@@ -221,12 +223,12 @@ final class ExplorerSettlements {
     private static int turn;
 
     /** What {@code who} (the map or the search of one page) needs now; it takes the place of what it needed before. */
-    private static void want(String who, String w, List<int[]> squares, boolean roads, List<Area> lone) {
+    private static void want(String who, String w, List<int[]> squares, boolean roads, boolean sights, List<Area> lone) {
         if (who == null) return;
         synchronized (WISHES) {
             WISHES.remove(who);
             if (squares.isEmpty() && lone.isEmpty()) return;
-            WISHES.put(who, new Wish(w, List.copyOf(squares), roads, List.copyOf(lone), System.nanoTime() + WISH_S * 1_000_000_000L));
+            WISHES.put(who, new Wish(w, List.copyOf(squares), roads, sights, List.copyOf(lone), System.nanoTime() + WISH_S * 1_000_000_000L));
             if (surveyor == null) begin();
             WISHES.notifyAll();
         }
@@ -251,7 +253,7 @@ final class ExplorerSettlements {
         }
     }
 
-    private enum Of { PLACES, ROADS, LIGHTS }
+    private enum Of { PLACES, ROADS, SIGHTS }
 
     /** One square, and what of it is to be worked out. */
     private record Task(Area area, int a, int b, Of what) {
@@ -293,12 +295,12 @@ final class ExplorerSettlements {
             if (r.places == null && r.may()) return new Task(r, s[0], wrap(s[1]), Of.PLACES);
         }
         if (RoadNetwork.enabled()) for (Area r : q.lone) if (r.roads == null && r.may()) return new Task(r, 0, 0, Of.ROADS);
-        if (!q.roads) return null;
+        if (!q.roads && !q.sights) return null;
         int[] rows = rows();
-        for (Of what : new Of[]{Of.ROADS, Of.LIGHTS}) for (int[] s : q.squares) {
+        for (Of what : new Of[]{Of.ROADS, Of.SIGHTS}) for (int[] s : q.squares) {
             Area r = area(w, s[0], wrap(s[1]));
-            if (r.places == null || (what == Of.LIGHTS ? r.lights != null : r.roads != null || !RoadNetwork.enabled()) || !r.may()) continue;
-            // a road's rank and whether a headland has a light follow from the places round it: the squares beside this one come first
+            if (r.places == null || (what == Of.SIGHTS ? r.sights != null || !q.sights : r.roads != null || !q.roads || !RoadNetwork.enabled()) || !r.may()) continue;
+            // a road's rank and whether a headland has a light or a valley a monastery follow from the places round it: the squares beside this one come first
             boolean all = true;
             for (int a = Math.max(rows[0], s[0] - 1); a <= Math.min(rows[1], s[0] + 1); a++) for (int b = s[1] - 1; b <= s[1] + 1; b++) {
                 Area o = area(w, a, wrap(b));
@@ -328,9 +330,9 @@ final class ExplorerSettlements {
                 if (t.what == Of.ROADS) {
                     List<RoadNetwork.Link> l = roads(t.area.places);
                     if (w.equals(key())) t.area.roads = l;
-                } else if (t.what == Of.LIGHTS) {
-                    List<CoastLights.Light> l = lights(t.a, t.b);
-                    if (w.equals(key())) t.area.lights = l;
+                } else if (t.what == Of.SIGHTS) {
+                    List<Long> l = sights(t.a, t.b);
+                    if (w.equals(key())) t.area.sights = l;
                 } else {
                     if (look(t.area, t.a, t.b) != null && t.area.places != null) continue;   // the game has surveyed it, or the world's folder has it
                     int[] run = run(t.a, t.b, made);
@@ -407,17 +409,16 @@ final class ExplorerSettlements {
         return l;
     }
 
-    /** The lights listed on the headlands of square (a, b); those of the ports belong to their settlements. */
-    private static List<CoastLights.Light> lights(int a, int b) {
+    private static List<Long> sights(int a, int b) {
         int n = size();
         SettlementIndex.missed();
-        List<CoastLights.Light> l = CoastLights.in(b * n, a * n, (b + 1) * n, (a + 1) * n).stream().filter(q -> q.kind() != CoastLights.Kind.HARBOUR).toList();
-        if (SettlementIndex.missed()) throw new IllegalStateException("The terrain models gave no land for the lights.");
+        List<Long> l = Sights.in(b * n, a * n, (b + 1) * n, (a + 1) * n);
+        if (SettlementIndex.missed()) throw new IllegalStateException("The terrain models gave no land for the lights and monasteries.");
         return l;
     }
 
     // =========================================================================
-    // One settlement, one road, one light
+    // One settlement, one road, one light or monastery
     // =========================================================================
 
     private static final MethodHandle NAMES = names();
@@ -562,24 +563,57 @@ final class ExplorerSettlements {
         return m;
     }
 
+    /** What one of the {@link Sights} is called in a search: a light or a monastery. */
+    enum What { LIGHT, MONASTERY }
+
     /**
-     * A light on a headland, or null when the ground has no room for it: {@code id}, {@code kind} (headland, rock, beacon),
-     * {@code x}, {@code z}, {@code state} (certain, or possible with {@code about}, the blocks round (x, z) within which it
-     * stands), once it is certain how it shows ({@link #show}), and {@code near}: the settlement whose light it is, unless
-     * {@code eyes} do not know it.
+     * One of the {@link Sights}, or null when the ground has no room for it: {@code id}, {@code what} (light, monastery),
+     * {@code kind} (lighthouse, rock light, beacon; hermitage, monastery, abbey), {@code x}, {@code z}, {@code state} (certain,
+     * or possible with {@code about}, the blocks round (x, z) within which it stands), and {@code near}: the settlement it
+     * belongs to, unless {@code eyes} do not know it. A certain light says how it shows ({@link #show}); a monastery says
+     * its {@code buildings}, whether it is a {@code ruin}, and once it is certain its {@code radius} with its fields, how the
+     * ground lies ({@code place}) and what it {@code lives} from.
      */
-    private static Map<String, Object> json(CoastLights.Light l, Eyes eyes) {
-        CoastLights.Site s = CoastLights.peek(l);
-        if (s == null && CoastLights.decided(l)) return null;
+    private static Map<String, Object> json(long id, Eyes eyes) {
+        CoastLights.Light l = Sights.light(id);
+        Monasteries.Monastery h = l == null ? Sights.monastery(id) : null;
+        if (l == null && h == null) return null;
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", Long.toHexString(l.id()));
-        m.put("kind", (s == null ? l.kind() : s.kind()).name().toLowerCase(Locale.ROOT));
-        m.put("x", s == null ? l.x() : s.x());
-        m.put("z", s == null ? l.z() : s.z());
-        m.put("state", s == null ? "possible" : "certain");
-        if (s == null) m.put("about", (int) Math.ceil(CoastLights.reach() * Math.sqrt(2)));
-        else show(m, s);
-        SettlementIndex.Settlement p = l.port() == null ? null : l.port().s();
+        m.put("id", Long.toHexString(id));
+        m.put("what", (l != null ? What.LIGHT : What.MONASTERY).name().toLowerCase(Locale.ROOT));
+        int about;
+        if (l != null) {
+            CoastLights.Site s = CoastLights.peek(l);
+            if (s == null && CoastLights.decided(l)) return null;
+            m.put("kind", switch (s == null ? l.kind() : s.kind()) {
+                case ROCK -> "rock light";
+                case BEACON -> "beacon";
+                default -> "lighthouse";
+            });
+            m.put("x", s == null ? l.x() : s.x());
+            m.put("z", s == null ? l.z() : s.z());
+            about = s == null ? CoastLights.reach() : 0;
+            if (s != null) show(m, s);
+        } else {
+            Monasteries.Site s = Monasteries.peek(h);
+            if (s == null && Monasteries.decided(h)) return null;
+            int size = s == null ? h.size() : s.size();
+            m.put("kind", size == 0 ? "hermitage" : size < 4 ? "monastery" : "abbey");
+            m.put("x", s == null ? h.x() : s.x());
+            m.put("z", s == null ? h.z() : s.z());
+            m.put("buildings", Monasteries.buildings(size));
+            if (h.ruin()) m.put("ruin", true);
+            about = s == null ? Monasteries.reach() : 0;
+            if (s != null) {
+                m.put("radius", s.radius());
+                m.put("place", s.place().name().toLowerCase(Locale.ROOT).replace('_', ' '));
+                m.put("lives", s.living().stream().map(p -> p.living().name().toLowerCase(Locale.ROOT)).toList());
+            }
+        }
+        m.put("state", about > 0 ? "possible" : "certain");
+        if (about > 0) m.put("about", (int) Math.ceil(about * Math.sqrt(2)));
+        SettlementIndex.Placed at = l != null ? l.port() : h.near();
+        SettlementIndex.Settlement p = at == null ? null : at.s();
         if (p != null && eyes.see(p) && !Now.of(p).empty()) {
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("id", id(p));
@@ -814,9 +848,9 @@ final class ExplorerSettlements {
 
     /**
      * The squares {@code want} ({row, column} pairs), as far as {@code millis} allow (at least one): for each {@code "row:column"}
-     * its places of {@code min} buildings or more and, with {@code roads}, the roads that start there and the lights on its
-     * headlands. {@code open} marks a square that is not surveyed yet (what is known of it is there), {@code roads_open} one
-     * whose roads, {@code lights_open} one whose lights are not worked out;
+     * its places of {@code min} buildings or more and, with {@code roads}, the roads that start there and its {@code sights}
+     * (lights and monasteries). {@code open} marks a square that is not surveyed yet (what is known of it is there), {@code roads_open} one
+     * whose roads, {@code sights_open} one whose sights are not worked out;
      * {@code who} (null: nobody) has them surveyed. With {@code discovered}, these are only the places {@code eyes} know and
      * the roads between them; {@code why} says so when there cannot be any.
      */
@@ -838,24 +872,24 @@ final class ExplorerSettlements {
                     if (!now.empty() && now.buildings() >= min) pl.add(json(s, now));
                 }
                 List<RoadNetwork.Link> rd = a.roads;
-                List<CoastLights.Light> lt = a.lights;
+                List<Long> lt = a.sights;
                 boolean open = a.places == null, way = roads && rd == null && RoadNetwork.enabled(), dark = roads && lt == null && SettlementIndex.enabled();
                 if (roads && rd != null) for (RoadNetwork.Link l : rd) if (shown(l, min)) rl.add(json(l));
-                if (roads && lt != null) for (CoastLights.Light l : lt) {
-                    Map<String, Object> o = json(l, eyes);
+                if (roads && lt != null) for (long id : lt) {
+                    Map<String, Object> o = json(id, eyes);
                     if (o != null) ll.add(o);
                 }
                 if (open) m.put("open", true);
                 if (way) m.put("roads_open", true);
-                if (dark) m.put("lights_open", true);
+                if (dark) m.put("sights_open", true);
                 if (open || way || dark) todo.add(q);
             }
             m.put("places", pl);
             m.put("roads", rl);
-            if (roads) m.put("lights", ll);
+            if (roads) m.put("sights", ll);
             sq.put(q[0] + ":" + wrap(q[1]), m);
         }
-        want(who, w, todo, roads, List.of());
+        want(who, w, todo, roads, roads, List.of());
         out.put("key", w);
         out.put("size", size());
         out.put("around", around());
@@ -873,10 +907,9 @@ final class ExplorerSettlements {
             by.computeIfAbsent(q[0] + ":" + q[1], k -> new ArrayList<>()).add(s);
         }
         Map<String, List<Map<String, Object>>> lit = new java.util.HashMap<>();
-        if (roads) for (long id : eyes.lights) {
-            CoastLights.Light l = CoastLights.listed(id);
-            Map<String, Object> o = l == null ? null : json(l, eyes);
-            if (o != null) lit.computeIfAbsent(Math.floorDiv(l.z(), size()) + ":" + wrap(Math.floorDiv(l.x(), size())), k -> new ArrayList<>()).add(o);
+        if (roads) for (long id : eyes.sights) {
+            Map<String, Object> o = json(id, eyes);
+            if (o != null) lit.computeIfAbsent(Math.floorDiv((int) o.get("z"), size()) + ":" + wrap(Math.floorDiv((int) o.get("x"), size())), k -> new ArrayList<>()).add(o);
         }
         Map<String, Object> out = new LinkedHashMap<>(), sq = new LinkedHashMap<>();
         List<Area> todo = new ArrayList<>();
@@ -901,10 +934,10 @@ final class ExplorerSettlements {
             if (way) m.put("roads_open", true);
             m.put("places", pl);
             m.put("roads", rl);
-            if (roads) m.put("lights", lit.getOrDefault(k, List.of()));
+            if (roads) m.put("sights", lit.getOrDefault(k, List.of()));
             sq.put(k, m);
         }
-        want(who, w, List.of(), false, todo);
+        want(who, w, List.of(), false, false, todo);
         out.put("key", w + "-discovered");
         out.put("size", size());
         out.put("around", around());
@@ -919,6 +952,10 @@ final class ExplorerSettlements {
     // Search
     // =========================================================================
 
+    /** What was found, as the page is told of it, {@code away} blocks from the searcher; {@code buildings} for the order by size. */
+    private record Found(Map<String, Object> json, double away, int buildings) {
+    }
+
     /** A place found: the settlement, what is known of it, how far its frame is from the searcher's, and how far away it is. */
     private record Hit(SettlementIndex.Settlement s, Now now, int shift, double away) {
         int buildings() {
@@ -932,8 +969,9 @@ final class ExplorerSettlements {
      * have been read. {@code open} of the others are not surveyed yet; {@code who} (null: nobody) has them surveyed, and
      * the same question again goes on from there. {@code found} counts all; {@code places} has the {@code most} nearest, or
      * the largest with {@code largest}. With {@code discovered} only the places {@code eyes} know were looked at, all at once.
+     * {@code what} (null: settlements) looks for lights or monasteries instead, which have no names.
      */
-    static Map<String, Object> search(double x, double z, double radius, int min, String text, boolean largest, int most, long millis,
+    static Map<String, Object> search(double x, double z, double radius, int min, String text, What what, boolean largest, int most, long millis,
                                       String who, Eyes eyes) {
         String w = key(), t = text == null || text.isBlank() ? null : text.trim().toLowerCase(Locale.ROOT);
         int n = size(), around = around();
@@ -953,6 +991,7 @@ final class ExplorerSettlements {
         sq.sort(Comparator.comparingDouble(q -> q[0]));
         long end = System.nanoTime() + millis * 1_000_000L;
         List<Hit> hits = new ArrayList<>();
+        List<Found> found = new ArrayList<>();
         int done = 0;
         List<int[]> todo = new ArrayList<>();
         for (double[] q : sq) {
@@ -960,18 +999,25 @@ final class ExplorerSettlements {
             int a = (int) q[1], b = (int) q[2], bw = wrap(b), shift = (b - bw) * n;
             Area r = area(w, a, bw);
             List<SettlementIndex.Settlement> in = look(r, a, bw);
-            if (r.places == null) todo.add(new int[]{a, bw});
+            List<Long> sights = r.sights;
+            if (r.places == null || what != null && sights == null) todo.add(new int[]{a, bw});
             else done++;
-            for (SettlementIndex.Settlement s : in) hit(hits, s, shift, x, z, radius, min, t);
+            if (what != null) {
+                if (sights != null) for (long id : sights) find(found, id, what, shift, x, z, radius, min, eyes);
+            } else for (SettlementIndex.Settlement s : in) hit(hits, s, shift, x, z, radius, min, t);
         }
         if (!eyes.all) {
             int round = around * n;
-            for (SettlementIndex.Settlement s : theirs(eyes)) hit(hits, s, round > 0 ? (int) Math.rint((x - s.x()) / round) * round : 0, x, z, radius, min, t);
+            if (what != null) for (long id : eyes.sights) find(found, id, what, round > 0 ? round : 0, x, z, radius, min, eyes);
+            else for (SettlementIndex.Settlement s : theirs(eyes)) hit(hits, s, round > 0 ? (int) Math.rint((x - s.x()) / round) * round : 0, x, z, radius, min, t);
         }
-        want(who, w, todo, false, List.of());
+        want(who, w, todo, false, what != null, List.of());
         Comparator<Hit> near = Comparator.comparingDouble(Hit::away);
         hits.sort(largest ? Comparator.comparingInt((Hit h) -> -h.buildings()).thenComparing(near) : near);
         List<Map<String, Object>> l = new ArrayList<>();
+        Comparator<Found> close = Comparator.comparingDouble(Found::away);
+        found.sort(largest ? Comparator.comparingInt((Found h) -> -h.buildings).thenComparing(close) : close);
+        for (Found f : found.subList(0, Math.min(most, found.size()))) l.add(f.json);
         for (Hit h : hits.subList(0, Math.min(most, hits.size()))) {
             Map<String, Object> m = json(h.s, h.now);
             m.put("x", ((Number) m.get("x")).intValue() + h.shift);
@@ -988,11 +1034,24 @@ final class ExplorerSettlements {
         out.put("done", done);
         out.put("open", todo.size());
         out.put("total", sq.size());
-        out.put("found", hits.size());
+        out.put("found", hits.size() + found.size());
         out.put("places", l);
         if (!eyes.all) out.put("discovered", true);
         if (eyes.why != null) out.put("why", eyes.why);
         return out;
+    }
+
+    /** Adds a light or monastery to what a search has found if it is what is looked for; a {@code shift} of a whole planet: the copy nearest to the searcher. */
+    private static void find(List<Found> found, long id, What what, int shift, double x, double z, double radius, int min, Eyes eyes) {
+        if (what == What.LIGHT ? Sights.light(id) == null : Sights.monastery(id) == null) return;
+        Map<String, Object> m = json(id, eyes);
+        if (m == null) return;
+        int n = m.get("buildings") instanceof Integer k ? k : 0, sx = (int) m.get("x") + (eyes.all ? shift : shift > 0 ? (int) Math.rint((x - (int) m.get("x")) / shift) * shift : 0);
+        double d = Math.hypot(sx - x, (int) m.get("z") - z);
+        if (d > radius || n < min) return;
+        m.put("x", sx);
+        m.put("away", Math.round(d));
+        found.add(new Found(m, d, n));
     }
 
     /** Adds settlement s, in the frame {@code shift} away, to what a search has found if it is what is looked for. */
@@ -1015,21 +1074,24 @@ final class ExplorerSettlements {
     /**
      * The settlements and roads of a picture, in the canonical frame: places of {@code min} buildings or more. Of its
      * {@code squares}, {@code open} are not surveyed yet: what stands there is not known. For {@link Eyes} that do not see
-     * all, these are the known places themselves, and those whose roads are not worked out.
+     * all, these are the known places themselves, and those whose roads are not worked out. {@code sights}: lights and
+     * monasteries as the page is told of them, and {@code dark} the squares where they are not worked out.
      */
-    record Picture(List<SettlementIndex.Settlement> places, List<RoadNetwork.Link> roads, int min, int squares, int open) {
+    record Picture(List<SettlementIndex.Settlement> places, List<RoadNetwork.Link> roads, List<Map<String, Object>> sights, int min, int squares, int open, int dark) {
     }
 
     /** Squares an export reads at most. */
     private static final int MAX_EXPORT = 3000;
 
     /**
-     * The places of {@code min} buildings or more and, with {@code roads}, their roads in the native box {i0, j0, i1, j1}
+     * The places of {@code min} buildings or more and, with {@code roads}, their roads and with {@code sights} the
+     * {@link Sights} in the native box {i0, j0, i1, j1}
      * (null: the whole planet), as far as they are known: an export has nothing surveyed. Null when the box is too large, settlements are off or {@code cancelled}.
      */
-    static Picture picture(double[] box, int min, boolean roads, Eyes eyes, BooleanSupplier cancelled) {
+    static Picture picture(double[] box, int min, boolean roads, boolean sights, Eyes eyes, BooleanSupplier cancelled) {
         if (!SettlementIndex.enabled()) return null;
         String w = key();
+        List<Map<String, Object>> sl = new ArrayList<>();
         if (!eyes.all) {   // (what lies outside the picture is left out where it is drawn)
             List<SettlementIndex.Settlement> pl = new ArrayList<>();
             List<RoadNetwork.Link> rl = new ArrayList<>();
@@ -1040,7 +1102,8 @@ final class ExplorerSettlements {
                 if (rd == null) open++;
                 else for (RoadNetwork.Link l : rd) if (eyes.see(l) && shown(l, min)) rl.add(RoadNetwork.asKnown(l));
             }
-            return new Picture(pl, rl, min, pl.size(), open);
+            if (sights) for (long id : eyes.sights) add(sl, json(id, eyes));
+            return new Picture(pl, rl, sl, min, pl.size(), open, 0);
         }
         int n = size(), around = around(), scale = WorldScaleManager.getCurrentScale();
         int[] rows = rows();
@@ -1056,7 +1119,7 @@ final class ExplorerSettlements {
         if ((long) (a1 - a0 + 1) * (b1 - b0 + 1) > MAX_EXPORT) return null;
         List<SettlementIndex.Settlement> pl = new ArrayList<>();
         List<RoadNetwork.Link> rl = new ArrayList<>();
-        int all = 0, open = 0;
+        int all = 0, open = 0, dark = 0;
         double p0 = box == null ? 0 : box[0] * scale, p1 = box == null ? 0 : box[2] * scale, q0 = box == null ? 0 : box[1] * scale, q1 = box == null ? 0 : box[3] * scale;
         for (int a = a0; a <= a1; a++) for (int b = b0; b <= b1; b++) {
             if (cancelled.getAsBoolean()) return null;
@@ -1067,8 +1130,15 @@ final class ExplorerSettlements {
             // (the squares beside the picture are read for their roads only)
             if (box != null && ((a + 1.0) * n <= p0 || (double) a * n >= p1 || (b + 1.0) * n <= q0 || (double) b * n >= q1)) continue;
             all++;
+            List<Long> st = q.sights;
+            if (sights && st != null) for (long id : st) add(sl, json(id, eyes));
+            if (sights && st == null) dark++;
             if (q.places == null || roads && rd == null && RoadNetwork.enabled()) open++;
         }
-        return new Picture(pl, rl, min, all, open);
+        return new Picture(pl, rl, sl, min, all, open, dark);
+    }
+
+    private static void add(List<Map<String, Object>> l, Map<String, Object> m) {
+        if (m != null) l.add(m);
     }
 }
