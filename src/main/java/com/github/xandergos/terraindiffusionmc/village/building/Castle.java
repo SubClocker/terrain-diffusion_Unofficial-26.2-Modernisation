@@ -36,7 +36,6 @@ import static com.github.xandergos.terraindiffusionmc.village.building.Kit.top;
  */
 public final class Castle {
     private static final BlockState AIR = Frame.AIR;
-    static int[] WATCH;
 
     private final CastleLayout l;
     private final int x0, z0;
@@ -674,7 +673,6 @@ public final class Castle {
         // ------------------------------------------------------------------------------------------------- blocks
 
         void set(int x, int y, int z, BlockState b) {
-            if (WATCH != null && x + x0 == WATCH[0] && y == WATCH[1] && z + z0 == WATCH[2]) System.out.println("WATCH " + b + " " + StackWalker.getInstance().walk(q -> q.skip(1).limit(3).map(e -> e.getMethodName() + ":" + e.getLineNumber()).toList()));
             k.set(x, y - base, z, b);
         }
 

@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -15,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 final class CastleRoads {
     private static final long MARK = 5L << 60;
     /** By castle, in the frame of its town; null in the answer where there is none. */
-    private static final ConcurrentHashMap<Long, RoadNetwork.Answer> LINKS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, RoadNetwork.Answer> LINKS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private CastleRoads() {
     }
