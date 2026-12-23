@@ -16,6 +16,8 @@ final class StreetLight {
     private static final int FULL = 15, HIGH = 6;
     /** How far the light of one lamp reaches, and the side of the box it fills. */
     private static final int R = FULL - 1, D = 2 * R + 1;
+    /** No post stands nearer than this to another lamp, in blocks. */
+    private static final int APART = 6;
 
     private final PlanFurniture f;
     private final StreetLife s;
@@ -27,6 +29,10 @@ final class StreetLight {
     private final byte[] shut;
     /** Columns where the drawing has blocks below or above those seven that may let light through. */
     private final boolean[] odd;
+    /** Columns with a lamp nearer than {@link #APART}. */
+    private final boolean[] beside;
+    /** The owners of the ways that loaded wagons pass: no post stands on these. */
+    private final java.util.Set<Long> carts = new java.util.HashSet<>();
     /** The light of the lamp looked at, in a box round it, and the {@link #lit} places of the box it has reached. */
     private final byte[] box = new byte[D * D * D];
     private final int[] queue = new int[D * D * D];
@@ -40,6 +46,8 @@ final class StreetLight {
         light = new byte[t.w * t.h];
         shut = new byte[t.w * t.h * (HIGH + 1)];
         odd = new boolean[t.w * t.h];
+        beside = new boolean[t.w * t.h];
+        for (Way w : f.ways) if (w.carts()) carts.add((long) w.owner);
     }
 
     /** A place for a lamp: where its light comes from, and what hangs it there. */
@@ -150,6 +158,7 @@ final class StreetLight {
     /** Lets a lamp that hangs shine on the streets. */
     private void add(int x0, int y0, int z0) {
         spread(x0, y0, z0);
+        for (int z = z0 - APART; z <= z0 + APART; z++) for (int x = x0 - APART; x <= x0 + APART; x++) if (t.in(x, z) && Math.hypot(x - x0, z - z0) < APART) beside[t.i(x, z)] = true;
         for (int n = 0; n < lit; n++) {
             int at = queue[n], x = bx + at % D, z = bz + at / D % D, y = by + at / (D * D);
             if (!t.in(x, z)) continue;
@@ -239,9 +248,11 @@ final class StreetLight {
                 byte k = l.at(x, z);
                 if (k == Layout.YARD || k == Layout.GARDEN) {
                     if (edge && l.taken(x, z)) out.add(new Spot(x, y + 2, z, 0.9, () -> f.onFence(px, pz)));
+                } else if (beside[t.i(x, z)]) {
+                    // (two posts side by side light little more than one)
                 } else if (edge && l.free(x, z) && !l.taken(x, z) && !l.trunk(x, z) && Math.abs(t.ground(x, z) - l.y(x + to.getStepX(), z + to.getStepZ())) <= 1) {
                     out.add(new Spot(x, y + 3, z, 0.8, () -> post(px, pz, 1)));
-                } else if ((k == Layout.STREET || k == Layout.SQUARE || k == Layout.QUAY) && !l.walkable(x - to.getStepX(), z - to.getStepZ()) && f.room(x, z, 3) && !l.trunk(x, z)) {
+                } else if ((k == Layout.STREET && !carts.contains((long) l.owner[t.i(x, z)]) || k == Layout.SQUARE || k == Layout.QUAY) && !l.walkable(x - to.getStepX(), z - to.getStepZ()) && f.room(x, z, 3) && !l.trunk(x, z)) {
                     out.add(new Spot(x, y + 3, z, 0.6, () -> post(px, pz, 1)));
                 }
             }

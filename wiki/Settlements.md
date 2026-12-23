@@ -405,8 +405,10 @@ Where a slanting bank leaves no room for what a stretch is for, single bushes or
   dry country. Things stand in the row before the wall, never in the walking line, and at least two blocks of every
   street stay free.
 - How much there is goes by the rank of the street, the wealth of the place and its size, in six steps as with the squares.
-- Lanes narrower than about five blocks have their lanterns on the house walls. Lamps reach twelve blocks round every house;
-  quays, squares and the main streets of the core have them everywhere. Back lanes of poor places stay dark.
+- Lanes narrower than about five blocks have their lanterns on the house walls. Where loaded wagons pass, lamp posts stand
+  beside the paving as long as the ground there is free. A post that fills a dark gap keeps six blocks from the next lamp.
+  Lamps reach twelve blocks round every house; quays, squares and the main streets of the core have them everywhere. Back
+  lanes of poor places stay dark.
 - A terrace street on a slope is furnished as a street, not as a quay: benches that look out over the slope, firewood and
   barrels at the foot of the houses, climbers and low bushes at the wall. The row at the parapet and the way stay free, and
   no trees, bollards or cranes stand there.

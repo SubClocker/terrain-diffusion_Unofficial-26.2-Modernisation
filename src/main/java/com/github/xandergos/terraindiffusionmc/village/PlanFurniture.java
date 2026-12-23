@@ -848,7 +848,7 @@ abstract class PlanFurniture extends PlanSquares {
         }
     }
 
-    /** In a narrow lane a lamp hangs on a wall or stands beyond the edge; only a street of five blocks and more has posts on it. */
+    /** In a narrow lane a lamp hangs on a wall or stands beyond the edge; only a street of five blocks and more has posts on it, and where loaded wagons pass they stand beside the paving as long as the ground there is free. */
     boolean lamp(Way w, int i, int side) {
         double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
         Direction to = Things.dir(Math.atan2(-nz, -nx));
@@ -857,14 +857,18 @@ abstract class PlanFurniture extends PlanSquares {
         if (street.onWall(w.r.x[i] + nx * w.r.halfAt(i), w.r.z[i] + nz * w.r.halfAt(i), narrow ? 5 : 3.5, w.r.x[i], w.r.z[i])) return true;
         if (narrow) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5)
             if (onFence((int) Math.floor(w.r.x[i] + nx * q), (int) Math.floor(w.r.z[i] + nz * q))) return true;
+        if (w.carts()) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5) {
+            int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
+            if (l.trunk(x, z) || !l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - mid) > 1) continue;
+            beside(x, z, to, true);
+            return true;
+        }
         for (double q = w.r.halfAt(i) - 0.5; q < w.r.halfAt(i) + 5; q += 0.5) {
             int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
             if (l.trunk(x, z)) continue;
             if (l.free(x, z) && !l.taken(x, z)) {
                 if (Math.abs(t.ground(x, z) - mid) > 1) return false;
-                int y = t.ground(x, z);
-                Things.lamp(l, x, z, y, to, pal, l.clears(x + to.getStepX(), z + to.getStepZ(), y + 3) ? 0 : 1);
-                street.lit(x, t.ground(x, z) + 3, z);
+                beside(x, z, to, w.carts());
                 return true;
             }
             if (narrow) continue;
@@ -883,6 +887,13 @@ abstract class PlanFurniture extends PlanSquares {
             }
         }
         return false;
+    }
+
+    /** A lamp post on the ground beside a way, with an arm where that hangs over no door and not over the paving of a way for wagons. */
+    private void beside(int x, int z, Direction to, boolean carts) {
+        int y = t.ground(x, z), ax = x + to.getStepX(), az = z + to.getStepZ();
+        Things.lamp(l, x, z, y, to, pal, l.clears(ax, az, y + 3) && !(carts && l.walkable(ax, az)) ? 0 : 1);
+        street.lit(x, y + 3, z);
     }
 
     /** Where the yards come up to a narrow lane: a lantern on a post of the fence, or on the wall. */
