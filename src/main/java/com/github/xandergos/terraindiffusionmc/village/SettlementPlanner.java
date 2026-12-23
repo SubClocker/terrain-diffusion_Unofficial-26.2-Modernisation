@@ -176,12 +176,16 @@ public final class SettlementPlanner {
             grow(n, size, tr);
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
+            crossings.draw();
             closeGaps();
             l.smooth(24);
             gatehouse(n);
             strips();
             kerbs();
             bridgeheads();
+            country(0.8, (x, z) -> {   // the road beyond the first houses is not ours to shape or to put things on
+                if (t.in(x, z) && l.at(x, z) == Layout.NONE) l.take(x, z);
+            });
             Earthworks.run(l, pal, s.seed(), true, true);
             furnish(n, tr);
             finish(n);
@@ -191,7 +195,8 @@ public final class SettlementPlanner {
         }
 
         /** How well off a house is and how well kept: better by the square and the main street, poorer in the back lanes and at the edge. */
-        private void standing(Plot q) {
+        @Override
+        void standing(Plot q) {
             double here = Math.min(1.3, q.out / span(Math.max(8, founded()))), u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 1)), v = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 2));
             double rich = wealth + 0.4 * (0.5 - here) + (q.rank == 0 ? 0.1 : -0.12) + 0.5 * (u - 0.5);
             q.wealth = rich < 0.3 ? 0 : rich > 0.78 ? 2 : 1;
@@ -210,6 +215,8 @@ public final class SettlementPlanner {
             relay();
             Earthworks.run(l, pal, s.seed(), true, false);
             l.emit();
+            for (Plot q : plots) if (!q.gone && q.type == BuildingType.GATEHOUSE)
+                for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 3);
             p.gx0 = t.x0;
             p.gz0 = t.z0;
             p.gw = t.w;
@@ -228,6 +235,7 @@ public final class SettlementPlanner {
             for (Step e : history) p.history.add(new SettlementPlan.Entry(e.number(), e.why(), sites(e.gone(), n), sites(e.came(), n)));
             p.parcel = parcel == null ? p.parcel : parcel;
             for (Way w : ways) {
+                if (buried(w)) continue;
                 int k = Math.max(2, w.r.n / 3);
                 double[] x = new double[k], z = new double[k], y = new double[k];
                 for (int i = 0; i < k; i++) {
@@ -237,6 +245,11 @@ public final class SettlementPlanner {
                     y[i] = w.r.y[j];
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
+            }
+            for (Crossings.Path c : crossings.paths) p.streets.add(new SettlementPlan.Street(2, c.x(), c.z(), c.y(), 0, c.age()));
+            for (Plaza q : plazas) {
+                int x = (int) Math.floor(q.cx), z = (int) Math.floor(q.cz);
+                p.squares.add(new SettlementPlan.Square(q.kind.name(), q.xs, q.zs, x, (q.lv(x, z) + 1) >> 1, z, q.area, q.stage, q.upkeep, q.born, List.of(q.look)));
             }
             // the streets along the water, for people to walk on
             for (Quay q : quays)
@@ -248,16 +261,63 @@ public final class SettlementPlanner {
                     if (e - a >= 5) {
                         int k = e - a + 1;
                         double[] x = new double[k], z = new double[k], y = new double[k];
+                        int[] row = rows(q, a, e);
                         for (int c = 0; c < k; c++) {
-                            x[c] = q.px(a + c, q.mid(a + c)) + 0.5;
-                            z[c] = q.pz(a + c, q.mid(a + c)) + 0.5;
-                            y[c] = l.lv[t.near(q.px(a + c, q.mid(a + c)), q.pz(a + c, q.mid(a + c)))] / 2.0;
+                            int w = row[c];
+                            x[c] = q.px(a + c, w) + 0.5;
+                            z[c] = q.pz(a + c, w) + 0.5;
+                            y[c] = l.lv[t.near(q.px(a + c, w), q.pz(a + c, w))] / 2.0;
                         }
                         p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
                     }
                     a = e;
                 }
             return p;
+        }
+
+        /** The rows of a quay to walk in from {@code a} to {@code e}: beside what stands on it, near the middle, and one row to the side at a time. */
+        private int[] rows(Quay q, int a, int e) {
+            int k = e - a + 1, m = q.deep;   // row j lies at mid + j - m / 2
+            double[][] shut = new double[k][m];
+            for (int i = 0; i < k; i++) for (int j = 0; j < m; j++) {
+                int w = q.mid(a + i) + j - m / 2, x = q.px(a + i, w), z = q.pz(a + i, w);
+                shut[i][j] = w >= q.frontAt(a + i) || !t.in(x, z) || !l.walkable(x, z) ? 60 : l.taken(x, z) ? 40 : 0;
+            }
+            double[] c = new double[m];
+            byte[][] from = new byte[k][m];
+            for (int i = 0; i < k; i++) {
+                double[] o = c;
+                c = new double[m];
+                for (int j = 0; j < m; j++) {
+                    double least = i == 0 ? 0 : 1e9;
+                    int best = j;
+                    // to the side only where neither corner is in the way, and more than one row only where the front of the quay springs
+                    for (int p = 0, shift = i == 0 ? 0 : q.mid(a + i) - q.mid(a + i - 1); p < m && i > 0; p++) {
+                        int d = Math.abs(j + shift - p), here = p - shift, there = j + shift;   // the row before in this column, this row in the column before
+                        double v = o[p] + (d == 0 ? 0 : 25 * (d - 1) + 0.7 + 0.5 * ((here < 0 || here >= m ? 60 : shut[i][here]) + (there < 0 || there >= m ? 60 : shut[i - 1][there])));
+                        if (v >= least) continue;
+                        least = v;
+                        best = p;
+                    }
+                    from[i][j] = (byte) best;
+                    c[j] = least + 0.4 * Math.abs(j - m / 2) + shut[i][j];
+                }
+            }
+            int[] w = new int[k];
+            int j = 0;
+            for (int o = 1; o < m; o++) if (c[o] < c[j]) j = o;
+            for (int i = k - 1; i >= 0; i--) {
+                w[i] = q.mid(a + i) + j - m / 2;
+                j = from[i][j];
+            }
+            return w;
+        }
+
+        /** Whether a lane is no more than a stub that houses and the street it leaves have covered: nobody walks there. */
+        private boolean buried(Way w) {
+            if (w.rank < 1 || w.r.length() > 12) return false;
+            for (int i = 0; i < w.r.n; i++) if (t.in((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i])) && l.owner[t.i((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))] == w.owner) return false;
+            return true;
         }
 
         private List<BuildingSite> sites(List<Plot> ps, int n) {
