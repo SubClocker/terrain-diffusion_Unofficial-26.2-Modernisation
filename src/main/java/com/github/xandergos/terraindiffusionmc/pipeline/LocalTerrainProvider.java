@@ -116,7 +116,7 @@ public final class LocalTerrainProvider {
      * the key, so a tile made before the world's scale and seed were known (vanilla starts its
      * stronghold search while the level is still loading) can never be served afterwards.
      */
-    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, int options) {}
+    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options) {}
     private static record CacheEntry(HeightmapData data, AtomicLong lastAccessed) {}
 
     private static final int MAX_CACHE_SIZE = 64;
@@ -665,7 +665,7 @@ public final class LocalTerrainProvider {
      * tile's cache key. Each setting has its own digit (relief, once packed in a base-4 digit, has
      * long outgrown it and ran into the continent size).
      */
-    private static int worldOptions() {
+    private static long worldOptions() {
         int o = (((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
                 + (com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? 1 : 0)) * 8
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
@@ -673,15 +673,13 @@ public final class LocalTerrainProvider {
                 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
                 + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version()) * 2
                 + com.github.xandergos.terraindiffusionmc.world.WorldGround.version();
-        // the later features: nothing changes while all of them are classic, so worlds made before keep the
-        // number (and the caches) they had; bits 14-28 only, below the planet and raw-tile bits
-        o ^= (laterOptions() & 0x7FFF) << 14;
-        // planet worlds: the top bit, so every other world keeps its value
-        return o | (instancePlanet ? 0x40000000 : 0);
+        // bit 29 is for raw tiles (RAW_BIT), bit 30 for planets, the upper half for the later features
+        return o | (instancePlanet ? 0x40000000 : 0) | (long) laterOptions() << 32;
     }
 
     /**
-     * The versions of the features added after the ground version that change a tile, packed (0 = all classic).
+     * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
+     * bits of its own; 16 to 30 are free.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -694,6 +692,10 @@ public final class LocalTerrainProvider {
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;   // 1 bit
         f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.hills() ? 0 : 1) << 12;   // 1 bit (off: they are on by default)
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus() ? 0 : 1) << 13;   // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 14; // 1 bit
+        f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
         return f;
     }
 
@@ -863,7 +865,7 @@ public final class LocalTerrainProvider {
     }
 
     /** Cache-key bit of a planet tile as the generator made it, before the ground over the pole is joined in. */
-    private static final int RAW_BIT = 0x20000000;
+    private static final long RAW_BIT = 0x20000000L;
     /** Blocks before a pole over which the ground is blended with the ground on the same row half way round. */
     public static final int POLE_BAND = 256;
 
@@ -1280,6 +1282,7 @@ public final class LocalTerrainProvider {
             float[] elevPadE = pipeline.get(i1 - m - 1, j1 - m - 1, i2 + m + 1, j2 + m + 1, false)[0];
             float[] elevE = cropChannels(elevPadE, 1, H + 2 * m + 2, W + 2 * m + 2, 1, 1, H + 2 * m, W + 2 * m);
             short[] eco = classifyEcotones(elevE, elevPadE, i1, j1, H, W, 1, NATIVE_RESOLUTION);
+            if (BarrierIslands.on()) BarrierIslands.biomes(pipeline, eco, nb.elev(), nb.climate(), i1, j1, H, W, 1);
             planetPolarBiomes(eco, nb.elev(), i1, j1, H, W, 1);
             nb = new NativeBiomes(nb.elev(), eco, nb.regional(), nb.height(), nb.width(), nb.elevPadded(),
                     nb.climate(), nb.terrain());
@@ -1427,6 +1430,7 @@ public final class LocalTerrainProvider {
 
         WaterContext water = WaterContext.compute(H, W, i1, j1, 1, rivers(), pipeline.hydro());
         short[] biomeFlat = BiomeClassifier.classify(elevFlat, climate, terrain, i1, j1, elevPadded, H, W, NATIVE_RESOLUTION, water);
+        if (BarrierIslands.on()) BarrierIslands.biomes(pipeline, biomeFlat, elevFlat, climate, i1, j1, H, W, 1);
         planetPolarBiomes(biomeFlat, elevFlat, i1, j1, H, W, 1);
         return new NativeBiomes(elevFlat, biomeFlat, regionalElevation(elevFlat, terrain, H * W), H, W, elevPadded,
                 climate, terrain);
@@ -1574,14 +1578,17 @@ public final class LocalTerrainProvider {
         if (groundDetail) {
             long tg = System.nanoTime();
             int gp = GroundDetail.HALO_NATIVE;
-            float[][] gw = pipeline.get(i1n - gp, j1n - gp, i2n + gp, j2n + gp, true);
-            GroundDetail.Field field = new GroundDetail.Field(gw[0], pipeline.reliefClimate(i1n - gp, j1n - gp, i2n + gp, j2n + gp, gw[0], gw[1]), i1n - gp, j1n - gp,
+            float[][] gw = pipeline.getRelief(i1n - gp, j1n - gp, i2n + gp, j2n + gp);
+            GroundDetail.Field field = new GroundDetail.Field(gw[0], gw[1], i1n - gp, j1n - gp,
                     (i2n - i1n) + 2 * gp, (j2n - j1n) + 2 * gp);
             GroundDetail.TIMES[4] += System.nanoTime() - tg;
+            float[][] plain = elevNoCliffs;
+            GroundDetail.Hills over = !hills ? null : (dug, level) -> HillRelief.change(pipeline, elevUp, plain, cropI1 - 1, cropJ1 - 1,
+                    H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p,
+                    new HillRelief.Rivers(rivers(), dug, level));
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink(),
-                    hills ? HillRelief.change(pipeline, elevUp, elevNoCliffs, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, i1 - 1, j1 - 1, scale,
-                            cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p) : null);
+                    over);
         }
         // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise
         // be cut and fanned over the sand); biomes still use elevSmooth
@@ -1593,14 +1600,16 @@ public final class LocalTerrainProvider {
                 for (int b = 0; b < carved.length; b++) carved[b] = preCarve[b] + (elevOutBig[b] - carved[b]);
                 before = carved;
             }
+            float[] sand = upsampleChannels(cropChannels(DesertDunes.landform(elevBig, bH, bW), LandformMetrics.CHANNELS,
+                    bH, bW, P - pad, P - pad, nH, nW), LandformMetrics.CHANNELS, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale);
             desert = DesertDunes.apply(elevOutBig, before, elevSmoothBig, rivers == null ? null : rivers.water(),
-                    climateRelief, terrain, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
+                    climateRelief, sand, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
         Talus.Tile talus = null;
-        if (scale >= 2 && TerrainDiffusionConfig.talus()) {
+        if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
             talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
-                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, z, gh, gw, r0, c0, per, scale, cacheStamp()));
+                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()));
             if (talus.raises()) {
                 float[] near = rivers() == null ? null
                         : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
@@ -1610,8 +1619,9 @@ public final class LocalTerrainProvider {
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
                 ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
-                        elevBig, bH, bW, i1n - P, j1n - P, climateRelief, H, W, i1, j1, scale,
-                        BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null) : null;
+                        elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale,
+                        BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null,
+                        scale < 2 ? null : CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW)) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
         if (sink != null) sink.accept(new int[]{i1, j1, H, W}, elevOut);
@@ -1626,6 +1636,8 @@ public final class LocalTerrainProvider {
             WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
             biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
         }
+        // a barrier island's biomes follow its cross-section
+        if (BarrierIslands.on()) BarrierIslands.biomes(pipeline, biomeFlat, elevOut, climate, i1, j1, H, W, scale);
         if (coast != null) coast.overrideBiomes(biomeFlat);
         // after the beaches: a polar ice sheet reaches the sea as ice, not as a beach biome
         planetPolarBiomes(biomeFlat, elevSmooth, i1, j1, H, W, scale);
