@@ -49,6 +49,8 @@ final class CastleLayout {
         int kind;
         Direction out;
         Side side;
+        /** Whether a small walled court lies before it, beyond the ditch. */
+        boolean fore;
 
         int at(int dx, int dz) { return dx * out.getStepX() + dz * out.getStepZ(); }
 
@@ -68,6 +70,8 @@ final class CastleLayout {
         final boolean[] on = new boolean[16];
         List<Side> sides = List.of();
         Gate gate;
+        /** Whether the wall walk has a roof. */
+        boolean covered;
         /** Walking level of the wall by station. */
         int[] walk;
         int stations;
@@ -530,11 +534,13 @@ final class CastleLayout {
                 t.z = q.gate.z + r.getStepZ() * e * (q.gate.half + 5);
                 towers.add(t);
             }
+            q.covered = wealth > 0 && s.of().holder() == Castles.Holder.TOWN && roll(550 + q.no) < switch (pal.tradition()) { case BOREAL, NORTH_COAST -> 0.6; case HIGHLAND, INLAND, WET_HILLS -> 0.35; case COAST, TROPICS -> 0.2; default -> 0; };
             corners(q);
             walks(q);
             climbs(q);
         }
         great();
+        for (Ward q : wards) q.gate.fore = q.until == NEVER && most == 3 && q == last && q.edge == Edge.CURTAIN && roll(82) < 0.75 && foreland(q);
         for (int st = 0; st <= most; st++) fill(st);
         return true;
     }
@@ -598,6 +604,19 @@ final class CastleLayout {
         }
         t.y = (int) Math.round(sum / (double) n);
         q.gate = t;
+    }
+
+    /** Outer edge of a ditch, blocks before the wall; a court before the gate begins there and reaches {@link #FORE} blocks further. */
+    static final int MOAT = 10, FORE = 11, FORE_HALF = 6;
+
+    /** Whether the ground beyond the ditch is level enough for a court before the gate. */
+    private boolean foreland(Ward q) {
+        Direction r = q.gate.out.getClockWise();
+        for (int o = MOAT; o <= MOAT + FORE + 3; o++) for (int a = -FORE_HALF - 1; a <= FORE_HALF + 1; a++) {
+            int x = q.gate.x + r.getStepX() * a + q.gate.out.getStepX() * o, z = q.gate.z + r.getStepZ() * a + q.gate.out.getStepZ() * o;
+            if (!has(x, z) || wet[z * w + x] || Math.abs(ground(x, z) - q.gate.y) > 4 || !free(wards, x, z)) return false;
+        }
+        return true;
     }
 
     /** Whether the first tower leaves the way through a later gate open. */
@@ -907,7 +926,7 @@ final class CastleLayout {
             for (int[] c : cells(t, 2)) if (!t.in(c[0], c[1]) && (t.ward == null || t.ward.depth(c[0], c[1]) > t.ward.thick)) { sum += ground(c[0], c[1]); n++; }
             t.floor = t.gate ? t.ward.gate.y : n == 0 ? ground(t.x, t.z) : (int) Math.round(sum / (double) n);
             int storeys = t.great ? 3 + (wealth > 0 ? 1 : 0) + (pal.tradition() == Tradition.HIGHLAND ? 1 : 0) + (t.r > 5 ? 0 : pick(12, 2)) : 0;
-            t.top = t.great ? t.floor + 5 * storeys : t.walk + 5;
+            t.top = t.great ? t.floor + 5 * storeys : t.walk + (!t.gate && roll(540 + towers.indexOf(t)) < 0.35 ? 10 : 5);
             if (t.great && t.walk > Integer.MIN_VALUE) t.top = Math.max(t.top, t.walk + 10);
         }
     }

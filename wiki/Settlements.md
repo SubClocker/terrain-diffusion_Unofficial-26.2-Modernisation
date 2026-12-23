@@ -215,7 +215,37 @@ follow, and no road runs through them. Where nothing is good enough there is no 
 Water comes from a stream beside the wall, else from a well, in dry country and on bare rock from a cistern. The gate is
 on the side where the ground is most level, and a path leads from there towards the town.
 
-All of these numbers are design values of the mod.
+### What stands there
+
+| Size | What it has |
+|---|---|
+| Watch tower | a tower of three to five floors, a yard behind a low stone wall or a palisade, a well, a store |
+| Small | the same tower, now in a ward with a curtain wall, a gate, wall towers, a hall, a stable, a kitchen |
+| Middle | a gate with a room over it or between two round towers, more wall towers, a chapel, quarters for the men, a smithy, an armoury, a guardroom; here and there a new and wider wall in place of the first |
+| Large | a second ward before the first with a gate of its own, a lodging for the lord, often a small court beyond the ditch |
+
+- **It grows.** The whole castle is laid out once for the largest size the ground can carry. A smaller one is the first part
+  of that plan, and the next size only adds walls, towers and houses or puts a new wall in place of an old one. The first
+  tower stays from the first day to the last, and later work often shows in another stone.
+- **The walls follow the ground.** Every ward is an outline of straight sides that takes in the level ground of its place,
+  so no two are the same. The walls are three blocks thick with a sloping foot. The wall walk goes up and down in steps with
+  the hill, and the battlements with it. Where one can come on level ground a ditch lies before the wall, filled with
+  water in river country.
+- **The way up** climbs 1 in 6 or less wherever the hill allows it, in bends if need be. Up a crag it may be steeper.
+- **By country.** Rubble with bands of brick, round, square and eight-sided towers, some with a crown on corbels, in the hills
+  and on the coast; square tower houses in the highlands; roofed towers and roofed wall walks in the north; mud brick with
+  leaning walls in dry country. The stone is that of the ground below, with moss where it stays damp, and patches where
+  it was mended. A town's wealth decides on roofs, crowns, dressed stone and glass.
+- **Inside** every floor, tower top and wall walk is reached on foot, and all of it is lit, so that nothing spawns there.
+  There are fires with chimneys, stores, beds, a well, a latrine on the wall, wood and hay in the yard, a kitchen garden.
+- **Before the walls** the trees are cut, with scree and nettles at the foot of the wall, a trodden path round it, and a barn or a
+  stable beside the way.
+
+**Who is there.** Villagers live and work in the castle of a town, with one to three iron golems, and its banners hang at the gate.
+Pillagers hold castles that are half fallen down: a breach closed with logs, planks over the gap, dark banners, camp fires in
+the yard, and 4 to 16 of them with a captain. A ruin belongs to nobody, and grass, bushes and vines grow on its walls.
+
+Shapes, sizes and numbers are a choice of the mod.
 
 ## Layout
 

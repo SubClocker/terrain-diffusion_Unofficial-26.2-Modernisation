@@ -31,7 +31,9 @@ import java.util.TreeMap;
  * and piece of wall walk can be reached on foot from the way outside, whether nothing hangs in the air or drops, whether
  * it is light enough inside held ones, whether every chunk order gives the same, how deep walls stand and how steep the way is.
  *
- * <p>{@code CastleCheck part of} runs a share of all cases; {@code -v} tells every case.
+ * <p>{@code CastleCheck part of} runs a share of all cases; {@code -v} tells every case. {@code CastleCheck stages} lets castles
+ * grow from the watch tower to the largest and looks at every stage; {@code CastleCheck broken} breaks a castle in six ways and
+ * expects the check to notice each.
  */
 public final class CastleCheck {
     static final Tradition[] REGIONS = Tradition.values();
@@ -218,11 +220,87 @@ public final class CastleCheck {
         }
     }
 
+    /** Everything the check finds wrong with a castle as it stands on a land. */
+    private static Case look(CastleGrounds.Land l, Castles.Site s, CastlePlan p) {
+        Case c = new Case(l, s, p);
+        c.walk();
+        c.loose();
+        c.dark();
+        return c;
+    }
+
+    /** One castle of every kind of ground from its first stage to the largest: each stage is whole, and the first tower stays as it was built. */
+    private static int stages(java.io.PrintStream out, int n) {
+        int wrong = 0;
+        for (int i = 0; i < n; i++) {
+            Castles.Place place = Castles.Place.values()[i % Castles.Place.values().length];
+            Tradition t = REGIONS[(3 * i + 1) % REGIONS.length];
+            CastleGrounds.Land l = new CastleGrounds.Land(place, 300 + i, 3, -5_000_000, 2_000_000 + 1000 * i);
+            Castles.Site s = CastleGrounds.site(l, 0, 3, 0.6, Castles.Holder.TOWN);
+            CastlePlan p = CastleGrounds.plan(l, s, palette(t, i));
+            if (p == null) { out.println(place + " " + t + ": no room"); wrong++; continue; }
+            CastleGrounds.Land before = null;
+            StringBuilder b = new StringBuilder();
+            boolean ok = true;
+            for (int st = 0; st <= p.most(); st++) {
+                CastleGrounds.Land q = new CastleGrounds.Land(place, l.seed, 3, l.cx, l.cz);
+                CastlePlan g = p.stage(st);
+                CastleGrounds.chunks(q, s, g, false);
+                Case c = look(q, s, g);
+                int same = 0, all = 0;
+                if (before != null) {
+                    int x0 = 1 << 30, x1 = -x0, z0 = x0, z1 = -x0, y0 = x0, y1 = -x0;
+                    for (Castle.Spot v : g.report.spots()) if (v.name().startsWith("tower 0 ")) { x0 = Math.min(x0, v.x()); x1 = Math.max(x1, v.x()); z0 = Math.min(z0, v.z()); z1 = Math.max(z1, v.z()); y0 = Math.min(y0, v.y()); y1 = Math.max(y1, v.y()); }
+                    for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) for (int y = y0; y < y1; y++) { all++; if (q.get(x, y, z) == before.get(x, y, z)) same++; }
+                }
+                double share = all == 0 ? 1 : same / (double) all;
+                b.append(String.format(java.util.Locale.ROOT, " | %d: %d blocks, first tower %.0f%% as before%s", st, q.m.size(), 100 * share, c.bad.isEmpty() ? "" : " " + c.bad));
+                ok &= c.bad.isEmpty() && share > 0.9;
+                before = q;
+            }
+            out.println(place + ":" + l.seed + ":0:3:0.60:" + t + b);
+            if (!ok) wrong++;
+        }
+        out.println(n + " castles grown stage by stage, " + wrong + " with something wrong");
+        return wrong > 0 ? 1 : 0;
+    }
+
+    /** Whether the check notices what it is there for. */
+    private static int broken(java.io.PrintStream out) {
+        String[] want = {"", "out of reach", "dark", "hanging", "falling", "half a door", "water runs out"};
+        int missed = 0;
+        for (int i = 0; i < want.length; i++) {
+            CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 401, 1, 7000, -9000);
+            Castles.Site s = CastleGrounds.site(l, 1, 1, 0.6, Castles.Holder.TOWN);
+            CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.COAST, 1));
+            CastleGrounds.chunks(l, s, p, false);
+            Castle.Spot top = null;
+            for (Castle.Spot v : p.report.spots()) if (v.name().equals("tower 0 top")) top = v;
+            for (long k : l.m.keySet().toLongArray()) {
+                BlockState b = l.m.get(k);
+                if (i == 1 && b.getBlock() instanceof DoorBlock) l.m.put(k, Blocks.STONE.defaultBlockState());
+                if (i == 2 && b.getLightEmission() > 0) l.m.put(k, Blocks.AIR.defaultBlockState());
+                if (i == 5 && b.getBlock() instanceof DoorBlock && b.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER) l.m.put(k, Blocks.AIR.defaultBlockState());
+            }
+            if (i == 3) l.m.put(BlockPos.asLong(top.x(), top.y() + 8, top.z()), Blocks.STONE.defaultBlockState());
+            if (i == 4) { l.m.put(BlockPos.asLong(top.x(), top.y() + 2, top.z()), Blocks.GRAVEL.defaultBlockState()); for (int y = 0; y < 3; y++) l.m.put(BlockPos.asLong(top.x() + 1, top.y() + y, top.z()), Blocks.STONE.defaultBlockState()); }
+            if (i == 6) l.m.put(BlockPos.asLong(top.x(), top.y(), top.z()), Blocks.WATER.defaultBlockState());
+            List<String> bad = look(l, s, p).bad;
+            String w = want[i];
+            boolean seen = i == 0 ? bad.isEmpty() : bad.stream().anyMatch(b -> b.startsWith(w));
+            out.println((i == 0 ? "as built" : "made: " + want[i]) + ": " + (seen ? "as expected" : "NOT NOTICED") + " " + bad);
+            if (!seen) missed++;
+        }
+        return missed > 0 ? 1 : 0;
+    }
+
     public static void main(String[] a) {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         SiteClimate.setSource((i, j) -> null);
         java.io.PrintStream out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
+        if (a.length > 0 && a[0].equals("stages")) System.exit(stages(out, a.length > 1 ? Integer.parseInt(a[1]) : 5));
+        if (a.length > 0 && a[0].equals("broken")) System.exit(broken(out));
         int part = a.length > 0 ? Integer.parseInt(a[0]) : 0, of = a.length > 1 ? Integer.parseInt(a[1]) : 10;
         boolean all = a.length > 2 && a[2].equals("-v");
         int n = 0, none = 0, wrong = 0, small = 0, no = 0, most = 0, deep = 0, tops = 0;
