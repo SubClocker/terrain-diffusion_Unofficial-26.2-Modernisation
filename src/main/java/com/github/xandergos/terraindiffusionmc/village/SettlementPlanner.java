@@ -220,7 +220,9 @@ public final class SettlementPlanner {
             if (!q.type.dwelling() || !q.type.joinable || then < 40) return;
             double near = Math.max(0, 1 - q.out / Math.max(24, heart(then) + 12));
             double want = (q.rank <= 0 ? 1.7 : 1.4) + (then >= 60 ? 1.9 : 1.1) * near + 0.25 * (wealth - 0.5) + 0.9 * (SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 3)) - 0.5) + (q.type == BuildingType.TENEMENT ? 1 : 0);
-            q.floors = (int) Math.max(1, Math.min(Math.min(then >= 90 && wealth > 0.6 ? 5 : then >= 60 ? 4 : 3, most(q)), Math.round(want)));
+            // five only on the square of a large town, four in its closed middle
+            int cap = then >= 80 && wealth > 0.5 && q.way != null && q.way.rank == -1 ? 5 : then >= 60 && q.out < heart(then) ? 4 : 3;
+            q.floors = (int) Math.max(q.type == BuildingType.TENEMENT ? 3 : 1, Math.min(Math.min(cap, most(q)), Math.round(want)));
         }
 
         /** Storeys that are built in a region: snow and timber, or mud brick, set limits. */
