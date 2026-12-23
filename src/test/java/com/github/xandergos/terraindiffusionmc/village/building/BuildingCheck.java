@@ -43,7 +43,9 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends"};
+    /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
+    private static final int PATIENCE = 5;
 
     /** Flat or sloping ground with the drawn blocks on it. */
     static final class World implements BlockSink {
@@ -130,6 +132,7 @@ public final class BuildingCheck {
                 }
             }
         }
+        if (repair < 0) n += ruins(type, trad, found);
         System.out.println(n + " buildings drawn");
         for (String rule : RULES) {
             List<String> l = found.get(rule);
@@ -145,6 +148,46 @@ public final class BuildingCheck {
         return found.isEmpty();
     }
 
+    /**
+     * Two ruins of every type, size and tradition: whatever a town lets fall, its drawing comes to an end, stays on its plot and is
+     * empty of people. Each is drawn on a thread of its own, so that a loop shows as a fault and not as a check that hangs.
+     */
+    private static int ruins(String type, String trad, Map<String, List<String>> found) {
+        int n = 0, stuck = 0;
+        for (BuildingType t : BuildingType.values()) {
+            if (!type.isEmpty() && !List.of(type.split(",")).contains(t.name())) continue;
+            for (int v = 0; v < t.variants(); v++) for (Tradition tr : Tradition.values()) for (int i = 0; i < 2; i++) {
+                if (!trad.isEmpty() && !tr.name().equals(trad) || stuck > 2) continue;
+                String id = t + ":" + v + ":" + tr + " i=" + i + " ruin";
+                Map<String, List<String>> own = new TreeMap<>();
+                int seed = i;
+                BuildingSite plan = site(new World(), t, v, tr, i);
+                Thread worker = new Thread(() -> {
+                    World w = new World();
+                    BuildingSite s = w.site = site(w, plan.type(), plan.variant(), plan.palette().tradition(), seed).with(-1, 0);
+                    try {
+                        BuildingCatalogue.place(s, w);
+                        new Case(s, w, id, own).check(seed == 0);
+                    } catch (RuntimeException e) {
+                        add(own, 10, id + " " + e + " " + Arrays.toString(Arrays.copyOf(e.getStackTrace(), Math.min(4, e.getStackTrace().length))));
+                    }
+                }, "ruin");
+                worker.setDaemon(true);
+                worker.start();
+                n++;
+                // its own time counts, not the clock's: a busy machine is no fault
+                var clock = java.lang.management.ManagementFactory.getThreadMXBean();
+                try { while (worker.isAlive() && clock.getThreadCpuTime(worker.threadId()) < 1_000_000_000L * PATIENCE) worker.join(200); } catch (InterruptedException e) { return n; }
+                if (worker.isAlive()) {
+                    stuck++;
+                    StackTraceElement[] at = worker.getStackTrace();
+                    add(found, 14, id + " " + Arrays.toString(Arrays.copyOf(at, Math.min(6, at.length))));
+                } else own.forEach((rule, l) -> found.computeIfAbsent(rule, k -> new ArrayList<>()).addAll(l));
+            }
+        }
+        return n;
+    }
+
     /** The {@code i}-th case of a type: facing, garden, neighbours, slope and seed all change with it. */
     static BuildingSite site(World w, BuildingType t, int v, Tradition tr, int i) {
         Direction[] dirs = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
@@ -156,10 +199,11 @@ public final class BuildingCheck {
     static BuildingSite site(World w, BuildingType t, int v, int x, int z, Direction f, long seed, Palette p, int garden, boolean left, boolean right) {
         int wd = t.width(v), d = t.depth(v) + garden;
         BuildingSite s = new BuildingSite(t, v, x, z, f, GY, seed * 0x9E3779B97F4A7C15L, p, 25, (char) 0, new short[wd * d], garden, left, right);
-        if (t == BuildingType.CORNER_HOUSE || t == BuildingType.PASSAGE_HOUSE) {   // the second street never lies on a joined side
+        if (t == BuildingType.CORNER_HOUSE || t == BuildingType.PASSAGE_HOUSE || t == BuildingType.TAVERN && !(left && right) && (seed & 4) == 0) {   // the second street never lies on a joined side
             s = s.side(left ? 'R' : right ? 'L' : (seed & 1) == 0 ? 'L' : 'R');
-            if (t == BuildingType.CORNER_HOUSE) s = s.joinBack((seed & 2) == 0);
+            if (t != BuildingType.PASSAGE_HOUSE) s = s.joinBack((seed & 2) == 0 && garden == 0);
         }
+        if ((t == BuildingType.STABLE || t == BuildingType.BARRACKS || t == BuildingType.ARMOURY || t == BuildingType.GUARDROOM) && garden == 0 && (seed & 2) != 0) s = s.joinBack(true);   // against a castle's wall
         int n = Math.floorMod((int) seed, 12);
         s = s.arcade(n % 4 == 3).floors(n > 7 ? n - 7 : 0);
         w.site = s;
@@ -468,10 +512,10 @@ public final class BuildingCheck {
                     if (!pass(x, y, z) || !pass(x, y + 1, z) || climb(at(x, y, z)) || climb(at(x, y - 1, z))) continue;
                     int drop = 0;
                     while (drop < 12 && pass(x, y - drop - 1, z)) drop++;
-                    if (drop >= 4 && indoors(i)) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
+                    if (drop >= 4 && !ruin && indoors(i)) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
                 }
             }
-            if (up - reached > 6) add(found, 11, id + " " + (up - reached) + " of " + up + " cells, " + where(miss));
+            if (!ruin && up - reached > 6) add(found, 11, id + " " + (up - reached) + " of " + up + " cells, " + where(miss));
         }
 
         /** Floors in the dark: neither lamp light nor the sky's. */
