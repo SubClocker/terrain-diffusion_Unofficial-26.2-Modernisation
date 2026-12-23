@@ -122,6 +122,17 @@ public class SettlementNamesCheck {
         return new SettlementIndex.Settlement(s.id(), s.x() + 700, s.z() - 900, s.livelihood(), s.kind(), s.waterX(), s.waterZ(), houses, s.suitability(), 2 * s.coreRadius(), 2 * s.radius(), s.seed(), s.guessX(), s.guessZ(), s.world());
     }
 
+    /** So many monasteries in ruins that stand, the nearest to the middle: they are few. */
+    static List<Monasteries.Monastery> ruins(int most) {
+        List<Monasteries.Monastery> l = new ArrayList<>();
+        for (int d = 0; d < 9 && l.size() < most; d++)
+            for (int i = -d - 1; i <= d; i++) for (int j = -d - 1; j <= d; j++) {
+                if (l.size() >= most || Math.max(Math.abs(2 * i + 1), Math.abs(2 * j + 1)) != 2 * d + 1) continue;
+                for (Monasteries.Monastery m : Monasteries.in(j * R, i * R, j * R + R, i * R + R)) if (m.ruin() && Monasteries.onGround(m) != null) l.add(m);
+            }
+        return l;
+    }
+
     /** Places without their names, in one order. */
     private static List<String> unnamed(List<SettlementBook.Place> l) {
         return l.stream().map(p -> new SettlementBook.Place(p.id(), "", p.x(), p.z(), p.buildings(), p.core(), p.radius(), p.lives(), p.site(), p.marks(), p.version()).toString()).sorted().toList();
@@ -178,7 +189,7 @@ public class SettlementNamesCheck {
         check("the explorer's page: " + shown + " have another one", shown == 0);
         check("names have 3 to 12 letters, " + odd + " not, and most are told apart", odd == 0 && all.size() > 0.8 * list.size());
 
-        for (Monasteries.Monastery m : Monasteries.in(-R, -R, R, R)) names.put(MonasteryRoads.end(m).id(), SettlementNames.of(MonasteryRoads.end(m)));
+        for (Monasteries.Monastery m : Monasteries.in(-2 * R, -2 * R, 2 * R, 2 * R)) names.put(MonasteryRoads.end(m).id(), SettlementNames.of(MonasteryRoads.end(m)));
         for (SettlementIndex.Placed p : SettlementIndex.in(-2 * R, -2 * R, 2 * R, 2 * R)) names.put(p.s().id(), SettlementNames.of(p.s()));
         for (SettlementIndex.Placed p : list) for (RoadNetwork.PlacedLink l : RoadNetwork.linksOf(p.s())) if (CastleRoads.is(l.l().b)) names.put(l.l().b.id(), SettlementNames.of(l.l().b));
         Set<String> known = new HashSet<>(names.values());
@@ -275,14 +286,16 @@ public class SettlementNamesCheck {
         card.setAccessible(true);
         Object house = java.util.Arrays.stream(what.getEnumConstants()).filter(o -> o.toString().equals("MONASTERY")).findFirst().orElseThrow();
         Map<String, String> words = words();
-        int maps = 0, ruins = 0, signed = 0, cards = 0, labels = 0, searched = 0;
-        for (Monasteries.Monastery m : Monasteries.in(-R, -R, R, R)) {
-            if (maps >= 8 && ruins >= 2 || !m.ruin() && maps >= 8) continue;
+        int maps = 0, ruins = 0, signed = 0, crowded = 0, asked = 0, cards = 0, labels = 0, searched = 0;
+        List<Monasteries.Monastery> some = new ArrayList<>(Monasteries.in(-2 * R, -2 * R, 2 * R, 2 * R).stream().filter(m -> !m.ruin()).toList());
+        some.addAll(ruins(2));
+        for (Monasteries.Monastery m : some) {
+            if (!m.ruin() && maps >= 6) continue;
             Monasteries.Site s = Monasteries.onGround(m);
             if (s == null) continue;
             maps++;
             if (m.ruin()) ruins++;
-            String n = names.get(MonasteryRoads.end(m).id()), kind = s.gate().size() == 0 ? "Hermitage" : s.gate().size() < 4 ? "Monastery" : "Abbey", whole = (m.ruin() ? "Ruins of " : "") + n + " " + kind;
+            String n = SettlementNames.of(MonasteryRoads.end(m)), kind = s.gate().size() == 0 ? "Hermitage" : s.gate().size() < 4 ? "Monastery" : "Abbey", whole = (m.ruin() ? "Ruins of " : "") + n + " " + kind;
             long sight = Sights.id(m);
             Object one = eyes.newInstance(false, Set.of(), Set.of(sight), null);
             if (!n.equals(((Map<String, Object>) card.invoke(null, sight, one)).get("name"))) cards++;
@@ -298,23 +311,27 @@ public class SettlementNamesCheck {
                 labels++;
                 System.out.println("     " + whole + " is called " + said(KnownSettlements.sign(told1), words) + ", " + said(KnownSettlements.name(told1), words));
             }
-            // the posts along its road
-            SettlementIndex.Placed from = MonasteryRoads.to(m);
-            for (RoadNetwork.Link l : from == null || signed >= 3 && !m.ruin() ? List.<RoadNetwork.Link>of() : MonasteryRoads.of(from.s())) if (l.b.id() == MonasteryRoads.end(m).id()) {
+            // the posts where its road begins: in the settlement, or where it leaves another road
+            SettlementIndex.Placed from = MonasteryRoads.to(m), stands = from == null || asked >= 5 ? null : SettlementIndex.onGround(new SettlementIndex.Placed(from.s(), 0));
+            if (stands == null || !s.road().reached()) continue;
+            for (RoadNetwork.Link l : MonasteryRoads.of(from.s())) if (l.b.id() == MonasteryRoads.end(m).id()) {
+                SettlementPlan t = SettlementPlanner.plan(stands.s());
+                if (t == null || t.rejected) continue;
+                asked++;
                 Signs w = new Signs();
-                int T = Terrain.size();
-                Set<Long> tiles = new HashSet<>();
-                for (double[] q : new double[][]{{l.pax, l.paz}, {l.pbx, l.pbz}}) if (tiles.add(SettlementIndex.key(Math.floorDiv((int) q[0], T), Math.floorDiv((int) q[1], T)))) {
-                    int x = Math.floorDiv((int) q[0], T) * T, z = Math.floorDiv((int) q[1], T) * T;
-                    RoadTile r = RoadTile.tile(x, z);
-                    for (w.cz = z >> 4; w.cz < z + T >> 4; w.cz++) for (w.cx = x >> 4; w.cx < x + T >> 4; w.cx++) r.draw(w, w.cx, w.cz);
-                }
+                for (w.cz = t.gz0 >> 4; w.cz <= t.gz0 + t.gh >> 4; w.cz++) for (w.cx = t.gx0 >> 4; w.cx <= t.gx0 + t.gw >> 4; w.cx++) SettlementPlacer.draw(t, w, w.cx, w.cz);
+                int T = Terrain.size(), x = Math.floorDiv((int) l.pax, T) * T, z = Math.floorDiv((int) l.paz, T) * T;
+                RoadTile r = RoadTile.tile(x, z);
+                for (w.cz = z >> 4; w.cz < z + T >> 4; w.cz++) for (w.cx = x >> 4; w.cx < x + T >> 4; w.cx++) r.draw(w, w.cx, w.cz);
+                int leave = RoadNetwork.linksOf(from.s()).size();
                 if (pointed(w.read).contains(n)) signed++;
+                else if (leave > 4) crowded++;   // (a post has room for four)
+                else System.out.println("     no post in or by " + t.name + " at " + t.centreX + " " + t.centreZ + ", from where " + leave + " roads leave, points to " + whole + " at " + s.x() + " " + s.z() + "; they name " + pointed(w.read));
             }
         }
         check("of " + maps + " monasteries, " + ruins + " of them ruins, " + cards + " have another name on the explorer's card, " + searched + " searches by name go wrong, " + labels + " are called otherwise in JourneyMap or when they are discovered",
                 maps > 3 && ruins > 0 && cards + searched + labels == 0);
-        check(signed + " of them have that name on a post by their road", signed > 0);
+        check("of " + asked + " settlements with a road to one " + signed + " have a post that points to it, " + crowded + " have more roads than a post has room for", signed > 1 && signed + crowded == asked);
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }
