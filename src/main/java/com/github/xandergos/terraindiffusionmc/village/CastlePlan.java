@@ -78,7 +78,7 @@ final class CastlePlan {
     boolean takes(int x, int z) { return t.in(x, z) && mine[t.i(x, z)]; }
 
     /** Whether a column lies within the walls. */
-    boolean yard(int x, int z) { return castle.yard(stage, x, z); }
+    boolean walled(int x, int z) { return castle.walled(stage, x, z); }
 
     /** Castles have no fields of their own; those of the town feed them. */
     boolean fields(int x, int z) { return false; }
@@ -119,7 +119,7 @@ final class CastlePlan {
         Monasteries.Road to = s.road();
         if (to == null || !t.in(to.x(), to.z())) return;
         Layout l = new Layout(t);
-        for (int i = 0; i < mine.length; i++) if (mine[i]) l.claim(t.x0 + i % t.w, t.z0 + i / t.w, Layout.PLOT, 2 * t.g[i], 1);
+        for (int i = 0; i < mine.length; i++) if (mine[i]) l.claim(t.x0 + i % t.w, t.z0 + i / t.w, Layout.THING, 2 * t.g[i], 1);
         Palette works = Things.works(pal);
         Paving.Stones st = Paving.Stones.of(works);
         int sx = g[0], sz = g[1];
@@ -137,7 +137,7 @@ final class CastlePlan {
             q.turnCost = 2;
             q.sideCost = 1;
             q.maxSpan = q.maxGap = 0;
-            q.maxWork = 3;
+            q.maxWork = k == 0 ? 6 : 4;   // the first piece before the gate may need a ramp
             q.most = 60 * far + 2000;
             Route c = Route.find(t, q, sx + 0.5, sz + 0.5, Math.atan2(out.getStepZ(), out.getStepX()), to.x() + 0.5, to.z() + 0.5, Double.NaN, (x, z) ->
                     !t.in(x, z) || t.wet(x, z) || mine[t.i(x, z)] && Math.max(Math.abs(x - sx), Math.abs(z - sz)) > 2 ? Float.POSITIVE_INFINITY : 0.2f);

@@ -36,6 +36,7 @@ import static com.github.xandergos.terraindiffusionmc.village.building.Kit.top;
  */
 public final class Castle {
     private static final BlockState AIR = Frame.AIR;
+    static int[] WATCH;
 
     private final CastleLayout l;
     private final int x0, z0;
@@ -78,6 +79,13 @@ public final class Castle {
         if (!l.has(x, z)) return false;
         for (Ward q : l.wards) if (q.lives(stage) && q.depth(x, z) > (q == outer(stage) && ditched(q) ? -MOAT - 1 : -3)) return true;
         for (Tower t : l.towers) if (t.lives(stage) && t.in(x, z, t.r + 2)) return true;
+        return false;
+    }
+
+    /** Whether a column of the world belongs to walls, towers or yards of a stage. */
+    public boolean walled(int stage, int wx, int wz) {
+        for (Ward q : l.wards) if (q.lives(stage) && q.depth(wx - x0, wz - z0) >= 0) return true;
+        for (Tower t : l.towers) if (t.lives(stage) && t.in(wx - x0, wz - z0, t.r + 1)) return true;
         return false;
     }
 
@@ -182,7 +190,7 @@ public final class Castle {
         Drawing(int stage, BlockSink to) {
             this.stage = stage;
             this.land = l.g.clone();
-            BuildingSite s = new BuildingSite(BuildingType.WATCHTOWER, 0, x0, z0, Direction.NORTH, base, l.seed, pal, 30, (char) 0, new short[0], 0, false, false, l.wealth, ruin ? 0 : wild ? 1 : 2);
+            BuildingSite s = new BuildingSite(BuildingType.WATCHTOWER, 0, x0, z0, Direction.NORTH, base, l.seed, pal, 30, (char) 0, new short[0], 0, false, false, l.wealth, 2);   // it falls to ruin in its own way (decay)
             k = new Kit(s, new BuildingCanvas(s, to), l.w, l.d, land);
             sh = new Shell(k);
             f = sh.f;
@@ -419,7 +427,10 @@ public final class Castle {
 
         // ------------------------------------------------------------------------------------------------- blocks
 
-        void set(int x, int y, int z, BlockState b) { k.set(x, y - base, z, b); }
+        void set(int x, int y, int z, BlockState b) {
+            if (WATCH != null && x + x0 == WATCH[0] && y == WATCH[1] && z + z0 == WATCH[2]) System.out.println("WATCH " + b + " " + StackWalker.getInstance().walk(q -> q.skip(1).limit(3).map(e -> e.getMethodName() + ":" + e.getLineNumber()).toList()));
+            k.set(x, y - base, z, b);
+        }
 
         BlockState at(int x, int y, int z) {
             if (k.drawn(x, y - base, z)) return k.at(x, y - base, z);
@@ -545,6 +556,9 @@ public final class Castle {
                 if (!l.has(x, z) || yard[z * l.w + x] != 0) continue;
                 double p = -q.depth(x, z);
                 if (p <= BERM || p >= MOAT || l.wet[z * l.w + x]) continue;
+                boolean bank = false;   // a dam stays between the ditch and open water
+                for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) bank |= l.has(x + i, z + j) && l.wet[(z + j) * l.w + x + i];
+                if (bank) continue;
                 Side e = q.side(x, z);
                 double turn = Math.cos(CastleLayout.angle(e.k()) - l.neck);
                 if (turn < (wetDitch ? -2 : 0.25)) continue;
@@ -718,7 +732,7 @@ public final class Castle {
                 if (p < 0 || p >= q.thick || older(q, x, z)) continue;
                 int st = q.station(x, z), y = q.walk[st];
                 if (p < 1) deepest = Math.max(deepest, y - q.high - low(x, z));
-                else if (deck(q, x, z, y) && !CastleLayout.gated(q.gate, x, z, 0)) spot("wall walk " + q.no + "/" + st / 3, x, y, z);
+                else if (deck(q, x, z, y) && !gatedNear(q, x, z)) spot("wall walk " + q.no + "/" + st / 3, x, y, z);
             }
         }
 
@@ -1035,7 +1049,12 @@ public final class Castle {
                     if (c == null) continue;
                     int x = c.x + o.getStepX() * c.n, z = c.z + o.getStepZ() * c.n;
                     boolean blind = !free(x, y + 1, z) || !free(x, y + 2, z) || no == 0 && yard[z * l.w + x] != 0 && !t.great;
-                    for (Door d : doors) if (d.out == o && Math.abs(d.y - y) < 4 && Math.abs((d.x - c.x) + (d.z - c.z)) < 2) blind = true;
+                    for (Door d : doors) {
+                        if (Math.abs(d.y - y) > 3) continue;
+                        if (d.out == o && Math.abs((d.x - c.x) + (d.z - c.z)) < 2) blind = true;
+                        for (int i = 0; i < c.n; i++) for (int j = 0; j < d.n; j++)   // the two ways through the wall must not meet
+                            if (Math.max(Math.abs(c.x + o.getStepX() * i - d.x - d.out.getStepX() * j), Math.abs(c.z + o.getStepZ() * i - d.z - d.out.getStepZ() * j)) < 2) blind = true;
+                    }
                     if (blind || no == 0 && t.great) continue;
                     int m = 0;
                     for (int i = 0; i < c.n; i++) if (!free(c.x + o.getStepX() * i, y + 1, c.z + o.getStepZ() * i)) m = i;
@@ -1270,7 +1289,7 @@ public final class Castle {
             if (h.use != Use.WELL) for (int z = h.z + 1; z < h.z + h.sz() - 1; z++) for (int x = h.x + 1; x < h.x + h.sx() - 1; x++) spot("house " + h.no + " " + h.use, x, h.y, z);
             if (h.type != null) {
                 short[] g = new short[h.w * h.d];
-                BuildingSite s = new BuildingSite(h.type, h.variant, x0 + h.x, z0 + h.z, h.front, h.y, Kit.mix(l.seed, 77 + h.no), pal, 30, (char) 0, g, 0, false, false, l.wealth, ruin ? 0 : 2);
+                BuildingSite s = new BuildingSite(h.type, h.variant, x0 + h.x, z0 + h.z, h.front, h.y, Kit.mix(l.seed, 77 + h.no), pal, 30, (char) 0, g, 0, false, false, l.wealth, ruin ? 0 : wild ? 1 : 2);
                 for (int j = 0; j < h.d; j++) for (int i = 0; i < h.w; i++) g[j * h.w + i] = (short) ground(s.worldX(i, j) - x0, s.worldZ(i, j) - z0);
                 BuildingCatalogue.place(s, new Onto());
                 return;

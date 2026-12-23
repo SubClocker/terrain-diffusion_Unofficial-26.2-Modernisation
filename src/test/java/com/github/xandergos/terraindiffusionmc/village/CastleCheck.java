@@ -74,6 +74,7 @@ public final class CastleCheck {
         boolean[] seen;
         final List<String> bad = new ArrayList<>();
         int darkTops;
+        String begin = "";
 
         Case(CastleGrounds.Land l, Castles.Site s, CastlePlan p) {
             this.l = l;
@@ -112,6 +113,7 @@ public final class CastleCheck {
                 if (i >= 0 && n == 0 && !Double.isNaN(feet[i])) { seen[i] = true; q[n++] = i; }
             }
             if (n == 0) { bad.add("no way to begin at"); return; }
+            begin = where(q[0]);
             for (int h = 0; h < n; h++) {
                 int i = q[h], x = x(i), y = y(i), z = z(i);
                 for (Direction d : Direction.Plane.HORIZONTAL) for (int yy = y - 3; yy <= y + 1; yy++) {
@@ -131,6 +133,7 @@ public final class CastleCheck {
                 got.merge(s.name(), ok, Boolean::logicalOr);
                 of.putIfAbsent(s.name(), s);
             }
+            if (!got.containsValue(true)) { got.clear(); bad.add("nothing can be reached from " + begin); }
             int walks = 0;
             String first = "";
             for (var g1 : got.entrySet()) if (!g1.getValue()) {
@@ -170,7 +173,7 @@ public final class CastleCheck {
                     if (j >= 0 && (k instanceof WallBannerBlock ? b[j].isAir() : !b[j].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, o.getOpposite()))) w = "no hold for " + k;
                 }
                 if (k instanceof LanternBlock && b[s.getValue(BlockStateProperties.HANGING) ? i + up : i - up].isAir()) w = "no hold for " + k;
-                if (k instanceof DoorBlock) { boolean low = s.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER; if (!(b[low ? i + up : i - up].getBlock() instanceof DoorBlock) || low && f[i - up][3] == 0) w = "half a door"; }
+                if (k instanceof DoorBlock) { boolean low = s.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER; if (!(b[low ? i + up : i - up].getBlock() instanceof DoorBlock) || low && f[i - up][3] == 0) w = "half a door over " + b[i - up].getBlock() + " under " + b[i + up].getBlock(); }
                 if (w != null) { drop.merge(w, 1, Integer::sum); spot.putIfAbsent(w, where(i)); }
                 if (!s.getFluidState().isEmpty() && s.getFluidState().isSource() && k == Blocks.WATER) for (Direction d : Direction.Plane.HORIZONTAL) {
                     int j = at(x(i) + d.getStepX(), y(i), z(i) + d.getStepZ());
@@ -197,20 +200,12 @@ public final class CastleCheck {
             }
             int c = 0, first = -1;
             for (int i = up; i + up < b.length; i++) {
-                if (t[i] > 0 || f[i][1] == 0 || f[i + up][1] == 0 || f[i - up][2] == 0 || !b[i - up].canOcclude() || !inside(x(i), z(i)) || y(i) < l.g(x(i), z(i)) - 1 && !seen[i]) continue;
+                if (t[i] > 0 || f[i][1] == 0 || f[i + up][1] == 0 || f[i - up][2] == 0 || !b[i - up].canOcclude() || !p.walled(x(i), z(i)) || y(i) < l.g(x(i), z(i)) - 1 && !seen[i]) continue;
                 if (!b[i].isAir() && b[i].getLightEmission() == 0 && !b[i].getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty()) continue;
                 if (!seen[i]) { darkTops++; continue; }
                 if (c++ == 0) first = i;
             }
             if (c > 0) bad.add("dark: " + c + " places where one walks, " + where(first));
-        }
-
-        private java.util.Set<Long> in;
-
-        /** Columns of rooms, walks and yards. */
-        boolean inside(int x, int z) {
-            if (in == null) { in = new java.util.HashSet<>(); for (Castle.Spot s : p.report.spots()) in.add(BlockPos.asLong(s.x(), 0, s.z())); }
-            return in.contains(BlockPos.asLong(x, 0, z)) || p.yard(x, z);
         }
     }
 
@@ -226,12 +221,13 @@ public final class CastleCheck {
         Map<String, Integer> kinds = new TreeMap<>();
         for (int seed = 1; seed <= 2; seed++) for (Castles.Place place : Castles.Place.values()) for (int size = 0; size < 4; size++) for (Tradition t : REGIONS) {
             if (no++ % of != part) continue;
-            Castles.Holder who = no % 7 == 3 ? Castles.Holder.PILLAGERS : no % 7 == 5 ? Castles.Holder.NOBODY : Castles.Holder.TOWN;
-            double wealth = 0.15 + 0.35 * (no % 3);
+            int h = (int) Math.floorMod(SettlementIndex.mix(9, no, 1), 7L);
+            Castles.Holder who = h == 0 ? Castles.Holder.PILLAGERS : h == 1 ? Castles.Holder.NOBODY : Castles.Holder.TOWN;
+            double wealth = 0.15 + 0.35 * Math.floorMod(SettlementIndex.mix(9, no, 2), 3L);
             CastleGrounds.Land l = new CastleGrounds.Land(place, 100L * seed + t.ordinal(), size, 4_000_000 + 1000 * no, -3_000_000);
             Castles.Site s = CastleGrounds.site(l, size, size, wealth, who);
             Palette pal = palette(t, seed);
-            String id = place + " " + size + " " + t + " " + pal.rock() + " " + who + " seed " + l.seed;
+            String id = place + ":" + l.seed + ":" + size + ":" + size + ":" + String.format(java.util.Locale.ROOT, "%.2f", wealth) + ":" + t + ":" + pal.rock() + ":" + who;
             long c0 = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
             CastlePlan p = CastleGrounds.plan(l, s, pal);
             double ms = (java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() - c0) / 1e6;
