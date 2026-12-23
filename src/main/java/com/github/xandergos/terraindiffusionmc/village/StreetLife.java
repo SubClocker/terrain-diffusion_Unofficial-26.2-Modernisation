@@ -111,6 +111,12 @@ final class StreetLife {
         return s != null && s.isSolidRender();
     }
 
+    /** Whether a house has a doorstep there: who stands on it needs the room a lantern would take. */
+    private boolean step(int x, int y, int z) {
+        BlockState s = built.get(key(x, y, z));
+        return s != null && (s.isSolidRender() || s.getBlock() instanceof StairBlock || s.getBlock() instanceof SlabBlock);
+    }
+
     private boolean air(int x, int y, int z) {
         BlockState s = l.o.get(x, y, z);
         return !built.containsKey(key(x, y, z)) && (s == null || s.isAir());
@@ -176,7 +182,7 @@ final class StreetLife {
                     if (built.containsKey(key(x, q.gy + 3, z))) break;
                     continue;
                 }
-                if (air(hx, q.gy + 3, hz) && air(hx, q.gy + 2, hz) && lx > 0 && lx < w - 1) hooks.add(new int[]{hx, q.gy + 3, hz, q.facing.get2DDataValue(), 0});
+                if (air(hx, q.gy + 3, hz) && air(hx, q.gy + 2, hz) && !step(hx, q.gy, hz) && lx > 0 && lx < w - 1) hooks.add(new int[]{hx, q.gy + 3, hz, q.facing.get2DDataValue(), 0});
                 break;
             }
         }

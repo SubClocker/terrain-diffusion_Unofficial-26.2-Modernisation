@@ -2340,7 +2340,7 @@ final class ExplorerExport {
                 + " Look at the area on the map with the layer on, then export again.";
         job.villageNote = (v.open() > 0 ? "NOT COMPLETE: " + v.open() + " of the " + v.squares() + " areas in the picture are not surveyed yet, so their villages or roads are missing."
                 + " Look at them on the map with the layer on, then export again. " : "") + places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads, from the world's list. \"possible\": the"
-                + " land there is not made yet; it decides the exact spot, or that nothing stands there. \"certain\": it stands there; the number of buildings is final once it is \"built\". Roads show the rough course.";
+                + " land there is not made yet; it decides the exact spot, or that nothing stands there. \"certain\": it stands there; the number of buildings is about right until it is \"built\", so a large village can still become a town. Roads show the rough course.";
     }
 
     /** Longitude and latitude on a planet whatever the projection, else blocks. */

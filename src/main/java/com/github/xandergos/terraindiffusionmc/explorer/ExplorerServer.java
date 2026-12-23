@@ -155,6 +155,7 @@ public final class ExplorerServer {
             ExplorerTiles.clear();
             ExplorerWaypoints.forget();
             ExplorerNames.forget();
+            ExplorerFiles.forget();
             LOG.info("Terrain explorer stopped.");
         }
     }
@@ -210,6 +211,11 @@ public final class ExplorerServer {
             resp.put("sea_level", HeightConverter.seaLevel());
             resp.put("frontiers", MapFrontiersBridge.status());
             resp.putAll(ExplorerPlanet.info());
+            if (GAME_SERVER != null) {   // (they are read now at the latest, so that the page can tell of a damaged one)
+                ExplorerNames.all(GAME_SERVER);
+                ExplorerWaypoints.list(GAME_SERVER);
+                resp.put("damaged", ExplorerFiles.damaged());
+            }
             sendJson(ex, 200, resp);
         } catch (Exception e) {
             LOG.warn("Terrain explorer request failed", e);
@@ -741,9 +747,9 @@ public final class ExplorerServer {
         com.github.xandergos.terraindiffusionmc.village.SettlementBook b = com.github.xandergos.terraindiffusionmc.village.SettlementBook.get();
         if (b == null || b.showAll()) return ExplorerSettlements.Eyes.ALL;
         Owner o = ownerOf(ex);
-        if (o == null) return new ExplorerSettlements.Eyes(false, java.util.Set.of(),
+        if (o == null) return new ExplorerSettlements.Eyes(false, java.util.Set.of(), java.util.Set.of(),
                 "This world shows only the villages you have discovered. Open the explorer from the link /td-explore gives you in game, so that it knows who you are.");
-        return o.player() == null ? ExplorerSettlements.Eyes.ALL : new ExplorerSettlements.Eyes(false, b.knownTo(o.player()), null);
+        return o.player() == null ? ExplorerSettlements.Eyes.ALL : new ExplorerSettlements.Eyes(false, b.knownTo(o.player()), b.lightsKnownTo(o.player()), null);
     }
 
     /**
