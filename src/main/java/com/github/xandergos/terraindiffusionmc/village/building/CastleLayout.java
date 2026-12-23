@@ -222,7 +222,9 @@ final class CastleLayout {
 
     final Castles.Site s;
     final Palette pal;
-    final int w, d, cx, cz;
+    final int w, d;
+    /** The point it grows from. */
+    private int cx, cz;
     /** Walking level of the natural ground, and whether a column holds water. */
     final short[] g;
     final boolean[] wet;
@@ -405,9 +407,29 @@ final class CastleLayout {
 
     // ================================================================================================= the whole
 
+    /** Moves the middle to the best ground near by that has room for {@code half} blocks to every side: high, level, not far off. */
+    private boolean anchor(int half) {
+        int R = 44, n = 2 * (R + half) + 2, x0 = cx - R - half - 1, z0 = cz - R - half - 1;
+        int[] bad = new int[n * n];   // sums over all cells before
+        for (int z = 1; z < n; z++) for (int x = 1; x < n; x++) bad[z * n + x] = (pay(x0 + x, z0 + z, s.y()) >= SHUT ? 1 : 0) + bad[z * n + x - 1] + bad[(z - 1) * n + x] - bad[(z - 1) * n + x - 1];
+        double best = -1e9;
+        int bx = 0, bz = 0;
+        for (int z = half + 1; z < n - half; z++) for (int x = half + 1; x < n - half; x++) {
+            int a = x - half - 1, b = z - half - 1, e = x + half, f = z + half;
+            if (bad[f * n + e] - bad[f * n + a] - bad[b * n + e] + bad[b * n + a] > 0) continue;
+            double q = 0.4 * (ground(x0 + x, z0 + z) - s.y()) - 0.1 * Math.hypot(x0 + x - cx, z0 + z - cz) - 2 * steep[(z0 + z) * w + x0 + x];
+            if (q > best) { best = q; bx = x0 + x; bz = z0 + z; }
+        }
+        if (best < -1e8) return false;
+        cx = bx;
+        cz = bz;
+        return true;
+    }
+
     /** Lays out all stages up to the largest; false where not even the first finds room. */
     boolean plan() {
         int want = Math.max(s.most(), s.size());
+        if (!anchor(want > 0 ? 8 : 6) && !anchor(5)) { why("no level ground"); return false; }
         boolean flat = water || relief(cx, cz, 14) < 1.5 && relief(cx, cz, 28) < 3;
         boolean widens = want >= 2 && roll(1) < (water || flat ? 0.55 : 0.25) && s.place() != Place.RIDGE;
         boolean[] may = directions(flat, 100);
@@ -443,20 +465,21 @@ final class CastleLayout {
             a.no = 1;
             a.from = 1;
             gate(a, kg, 1);
-            if (!stand(a)) return false;
-        } else {
+            if (!stand(a)) { why("no place for the first tower"); a = null; want = 0; keep.r = 5; keep.wall = 2; }
+        }
+        if (a == null) {
             keep.x = cx;
             keep.z = cz;
         }
         Ward yard = grow(keep.x, keep.z, flat ? may : eight, limits(a, keep), target[0], ground(keep.x, keep.z), a == null ? 4.5 : 9, 300, List.of());
-        if (yard == null || yard.area < 150) { if (a == null) return false; yard = null; }
+        if (yard == null || yard.area < 150) { if (a == null) { why("yard " + (yard == null ? "none" : "" + yard.area)); return false; } yard = null; }
         if (yard != null) {
             prune(yard, 6, -1);
             // people go round the tower and carts stand in the yard: no side comes close to it
             int[] lim = limits(a, keep);
             for (int k = 0; k < 16; k++) if (yard.on[k]) yard.c[k] = Math.max(yard.c[k], Math.min(lim[k], (int) Math.ceil((keep.r + 4.5) * len(k))));
             yard.corners();
-            if (!widen(yard, kg, 7)) { if (a == null) return false; yard = null; }
+            if (!widen(yard, kg, 7)) { if (a == null) { why("yard gate"); return false; } yard = null; }
         }
         if (yard != null) {
             yard.edge = wealth == 0 || roll(7) < 0.4 && pal.wooded() ? Edge.PALISADE : Edge.FENCE;
@@ -597,22 +620,48 @@ final class CastleLayout {
     private boolean stand(Ward a) {
         boolean wall = a.area < 900 || roll(8) < 0.6;
         double best = -1e9;
+        int bx = 0, bz = 0;
         int[] b = a.box();
-        for (int pass = 0; pass < 2 && best < -1e8; pass++) {
+        for (int pass = 0; pass < 3 && best < -1e8; pass++) {
             for (int z = b[1]; z <= b[3]; z++) for (int x = b[0]; x <= b[2]; x++) {
                 double p = a.depth(x, z);
-                if (p < keep.r - 3 || !wall && pass == 0 && p < keep.r + a.thick + 3 || a.side(x, z).length() < 2 * keep.r) continue;
+                if (p < keep.r - 3 || !wall && pass == 0 && p < keep.r + a.thick + 3 || pass < 2 && a.side(x, z).length() < 2 * keep.r) continue;
                 int o = a.gate.o(x, z), q = Math.abs(a.gate.a(x, z));
-                if (q < keep.r + a.gate.wide() + 1 && o > -14 - keep.r) continue;
+                if (q < keep.r + a.gate.wide() + (pass < 2 ? 1 : 0) && o > (pass < 2 ? -14 : -8) - keep.r) continue;
                 Side e = a.side(x, z);
-                double c = 0.55 * (ground(x, z) - a.ref) + (wall || pass == 1 ? -1.3 * Math.abs(p - keep.r + 2.5) : 0)
+                double c = 0.55 * (ground(x, z) - a.ref) + (wall || pass > 0 ? -1.3 * Math.abs(p - keep.r + 2.5) : 0)
                         + (s.place() == Place.HILLTOP || s.place() == Place.CRAG ? 0.6 : 2.6) * cos(Math.atan2(z - a.az, x - a.ax), neck) + (keep.form == Form.SQUARE && e.k % 4 != 0 && wall ? -3 : 0) + 0.8 * noise(x, z, 9);
                 if (relief(x, z, keep.r) > 4) c -= 3;
-                if (c > best) { best = c; keep.x = x; keep.z = z; }
+                if (c + 4 < best) continue;
+                keep.x = x;
+                keep.z = z;
+                int ways = p < keep.r + a.thick ? contacts(a) : 2;
+                c += ways == 0 ? -12 : 2.0 * ways;
+                if (c > best) { best = c; bx = x; bz = z; }
             }
         }
         keep.ward = a;
+        keep.x = bx;
+        keep.z = bz;
         return best > -1e8;
+    }
+
+    /** On how many of its faces a door of the first tower could open straight onto the wall walk of its ward. */
+    private int contacts(Ward a) {
+        int n = 0;
+        for (int k = 0; k < 16; k += 4) {
+            Direction o = axis(k), r = o.getClockWise();
+            boolean any = false;
+            for (int i = keep.wall - keep.r; i <= keep.r - keep.wall && !any; i++) {
+                int x = keep.x + r.getStepX() * i, z = keep.z + r.getStepZ() * i;
+                if (!keep.inner(x, z)) continue;
+                while (keep.in(x, z)) { x += o.getStepX(); z += o.getStepZ(); }
+                double p = a.depth(x, z);
+                any = p >= 1 && p < a.thick;
+            }
+            if (any) n++;
+        }
+        return n;
     }
 
     private double noise(int x, int z, int n) { return (Kit.mix(Kit.mix(seed + n, x), z) >>> 11) * 0x1.0p-53; }

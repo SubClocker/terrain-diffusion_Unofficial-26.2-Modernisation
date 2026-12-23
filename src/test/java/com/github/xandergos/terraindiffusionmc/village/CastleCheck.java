@@ -156,7 +156,8 @@ public final class CastleCheck {
             boolean[] held = new boolean[b.length];
             int[] q = new int[b.length];
             int n = 0;
-            for (int i = 0; i < b.length; i++) if (y(i) < l.g(x(i), z(i)) && l.m.get(BlockPos.asLong(x(i), y(i), z(i))) == null || i < nx * nz) { held[i] = true; q[n++] = i; }
+            // (what lies on the rim may hang on something outside)
+            for (int i = 0; i < b.length; i++) if (y(i) < l.g(x(i), z(i)) && l.m.get(BlockPos.asLong(x(i), y(i), z(i))) == null || i < nx * nz || !b[i].isAir() && (i % nx == 0 || i % nx == nx - 1 || i / nx % nz == 0 || i / nx % nz == nz - 1)) { held[i] = true; q[n++] = i; }
             for (int h = 0; h < n; h++) {
                 int i = q[h], x = x(i), y = y(i), z = z(i);
                 for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {

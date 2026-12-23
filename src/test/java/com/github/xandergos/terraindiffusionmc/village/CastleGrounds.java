@@ -27,6 +27,14 @@ public final class CastleGrounds {
         private final short[] heights = new short[4 * R * R];
         public static final int WATER = 66;
 
+        private java.util.function.IntBinaryOperator given;
+
+        /** Ground from elsewhere, for instance recorded in the game. */
+        public Land(Castles.Place place, long seed, int size, int cx, int cz, java.util.function.IntBinaryOperator ground) {
+            this(place, seed, size, cx, cz);
+            given = ground;
+        }
+
         public Land(Castles.Place place, long seed, int size, int cx, int cz) {
             this.place = place;
             this.seed = seed;
@@ -53,6 +61,7 @@ public final class CastleGrounds {
 
         /** Walking level of the bare ground. */
         public int g(int x, int z) {
+            if (given != null) return given.applyAsInt(x, z);
             int a = x - cx + R, b = z - cz + R;
             if (a < 0 || b < 0 || a >= 2 * R || b >= 2 * R) return (int) Math.round(height(x - cx, z - cz));
             int i = b * 2 * R + a;
@@ -98,7 +107,7 @@ public final class CastleGrounds {
 
         public int surface(int x, int z) { return g(x, z); }
 
-        public int waterSurface(int x, int z) { return place == Castles.Place.WATER && g(x, z) < WATER ? WATER : Integer.MIN_VALUE; }
+        public int waterSurface(int x, int z) { return given == null && place == Castles.Place.WATER && g(x, z) < WATER ? WATER : Integer.MIN_VALUE; }
 
         public int minY() { return 0; }
 
@@ -114,7 +123,7 @@ public final class CastleGrounds {
             for (int z = 0; z < 2 * r; z++) for (int x = 0; x < 2 * r; x++) {
                 int i = z * 2 * r + x, g = g(cx - r + x, cz - r + z);
                 t.g[i] = (short) g;
-                if (place == Castles.Place.WATER && g < WATER) t.wy[i] = WATER;
+                if (given == null && place == Castles.Place.WATER && g < WATER) t.wy[i] = WATER;
             }
             return t;
         }

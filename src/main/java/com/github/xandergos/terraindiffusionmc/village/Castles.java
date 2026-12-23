@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -117,6 +118,16 @@ public final class Castles {
     private Castles() {
     }
 
+    /** Whether the world has castles; castles already built stay. */
+    static boolean enabled() {
+        return SettlementIndex.enabled() && TerrainDiffusionConfig.readBoolean("worldgen.castles", true);
+    }
+
+    /** Those of pillagers can be left out; the list keeps them, so that nothing else moves. */
+    private static boolean wanted(Castle c) {
+        return c.holder() != Holder.PILLAGERS || TerrainDiffusionConfig.readBoolean("worldgen.pillager_castles", true);
+    }
+
     static void clear() {
         REGIONS.clear();
         TURNS.clear();
@@ -149,7 +160,7 @@ public final class Castles {
 
     private static List<Castle> in(int x0, int z0, int x1, int z1, boolean wait) {
         List<Castle> out = new ArrayList<>();
-        if (!SettlementIndex.enabled()) return out;
+        if (!enabled()) return out;
         SettlementIndex.checkStamp();
         int C = SettlementIndex.cellBlocks();
         // (a harbour may be listed a little outside its cell)
@@ -272,7 +283,7 @@ public final class Castles {
     private static Castle listed(int cx, int cz, boolean wait) {
         Region r = region(cx, cz);
         Castle c = r.list.get(slot(cx, cz));
-        if (c != null) return c;
+        if (c != null) return wanted(c) ? c : NOTHING;
         Wish w = wish(cx, cz, wait);
         if (w == null) return NOTHING;
         Boolean k = w == NO_WISH ? Boolean.FALSE : first(cx, cz, w, wait);
@@ -280,7 +291,7 @@ public final class Castles {
         c = k ? new Castle(SettlementIndex.key(cx, cz), w.x, w.z, w.size, w.wealth, w.holder, w.town, w.seed) : NOTHING;
         r.list.set(slot(cx, cz), c);
         save(cx, cz, r);
-        return c;
+        return wanted(c) ? c : NOTHING;
     }
 
     /** Whether no other one near goes before it; null when that is not known. */
@@ -328,7 +339,7 @@ public final class Castles {
     /** {@link #near} for whoever keeps what is built there. */
     static List<Standing> standing(int x, int z, int reach) {
         List<Standing> out = new ArrayList<>(1);
-        if (!SettlementIndex.enabled()) return out;
+        if (!enabled()) return out;
         SettlementIndex.checkStamp();
         final int C = SettlementIndex.cellBlocks(), rim = reach + radius(AREA.length - 1), far = mostReach() + rim + C;
         for (int uz = Math.floorDiv(z - far, C); uz <= Math.floorDiv(z + far, C); uz++)
@@ -359,7 +370,7 @@ public final class Castles {
 
     /** The castle that a settlement runs or that lies in ruins above it, in the settlement's own frame; null when it has none. It waits like {@link #onGround}. */
     static Site ofTown(SettlementIndex.Settlement s) {
-        if (s.buildings() < LEAST || !SettlementIndex.enabled()) return null;
+        if (s.buildings() < LEAST || !enabled()) return null;
         SettlementIndex.checkStamp();
         Castle c = listed((int) (s.id() >> 32), (int) s.id(), true);
         return c == NOTHING || !c.ofTown() ? null : onGround(c);
@@ -387,14 +398,14 @@ public final class Castles {
     /** The ids of those known to stand within {@code reach} blocks of block (x, z). Works out nothing and never waits. */
     static List<Long> beside(int x, int z, int reach) {
         List<Long> out = List.of();
-        if (!SettlementIndex.enabled()) return out;
+        if (!enabled()) return out;
         SettlementIndex.checkStamp();
         final int C = SettlementIndex.cellBlocks(), far = mostReach() + reach + C;
         for (int uz = Math.floorDiv(z - far, C); uz <= Math.floorDiv(z + far, C); uz++)
             for (int ux = Math.floorDiv(x - far, C); ux <= Math.floorDiv(x + far, C); ux++) {
                 int wx = SettlementIndex.wrapCell(ux);
                 Site s = region(wx, uz).sites.get(slot(wx, uz));
-                if (s == null || s == NO_SITE || Math.hypot(s.x + (ux - wx) * C - x, s.z - z) > reach) continue;
+                if (s == null || s == NO_SITE || !wanted(s.of) || Math.hypot(s.x + (ux - wx) * C - x, s.z - z) > reach) continue;
                 if (out.isEmpty()) out = new ArrayList<>(1);
                 out.add(s.of.id);
             }
@@ -403,11 +414,11 @@ public final class Castles {
 
     /** The castle with this id, in its own frame, as far as it is listed already; else null. For maps: works out nothing. The castle of a town has the town's id. */
     public static Castle listed(long id) {
-        if (!SettlementIndex.enabled()) return null;
+        if (!enabled()) return null;
         SettlementIndex.checkStamp();
         int cx = (int) (id >> 32), cz = (int) id;
         Castle c = region(cx, cz).list.get(slot(cx, cz));
-        return c == NOTHING ? null : c;
+        return c == null || c == NOTHING || !wanted(c) ? null : c;
     }
 
     /** Whether the finished ground has decided about one: {@link #peek} then tells where it stands, or null when there is no place for it. */
