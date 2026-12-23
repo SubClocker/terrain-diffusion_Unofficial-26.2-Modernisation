@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.explorer;
 
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.weather.Seasons;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherModel;
@@ -56,8 +57,22 @@ final class ExplorerTiles {
     private static volatile long windSeed = Long.MIN_VALUE;
     private static volatile double[] windBase;
 
-    /** What the tiles depend on besides their position: a different world gives different tiles. */
+    private record SettingsKey(int world, String key) {
+    }
+
+    private static volatile SettingsKey settingsKey;
+
+    /** What the tiles depend on besides their position: a different world gives different tiles, and so do other settings. */
     static String worldKey() {
+        int world = WorldCaches.number();   // (the settings of a world are read when it is opened)
+        SettingsKey s = settingsKey;
+        if (s == null || s.world != world) settingsKey = s = new SettingsKey(world, Integer.toHexString(
+                ExplorerTileStore.settings().hashCode() * 31 + Long.hashCode(LocalTerrainProvider.settings())));
+        return landKey() + "-" + s.key;
+    }
+
+    /** The world by itself: whatever its settings are, places keep their names. */
+    static String landKey() {
         return Long.toUnsignedString(LocalTerrainProvider.getSeed()) + "-" + LocalTerrainProvider.getContinentSize().id
                 + "-" + WorldScaleManager.getCurrentScale() + "-" + (WorldRivers.enabled() ? 1 : 0) + "-"
                 + Integer.toHexString(AzonalBiomeToggles.disabledSet().hashCode())
@@ -120,6 +135,7 @@ final class ExplorerTiles {
         String key = world + "|" + tile;
         ExplorerWants.Want want = ExplorerWants.current();
         ExplorerWants.Making mine;
+        int opened = WorldCaches.number();
         while (true) {
             synchronized (CACHE) {
                 byte[] hit = CACHE.get(key);
@@ -150,10 +166,11 @@ final class ExplorerTiles {
                 long t0 = System.nanoTime();
                 data = LocalTerrainProvider.forWish(mine.wish, compute::get);
                 timed(tile, (System.nanoTime() - t0) / 1e6);
-                if (world.equals(worldKey())) ExplorerTileStore.put(world, tile, data);   // (not when the world changed meanwhile)
+                if (opened == WorldCaches.number()) ExplorerTileStore.put(world, tile, data);   // (not when the world changed meanwhile)
             }
-            synchronized (CACHE) {
-                CACHE.put(key, data);
+            if (opened == WorldCaches.number()) synchronized (CACHE) {
+                byte[] was = CACHE.put(key, data);
+                if (was != null) cacheBytes -= was.length;
                 cacheBytes += data.length;
                 Iterator<Map.Entry<String, byte[]>> it = CACHE.entrySet().iterator();
                 while (cacheBytes > CACHE_BYTES && it.hasNext()) {

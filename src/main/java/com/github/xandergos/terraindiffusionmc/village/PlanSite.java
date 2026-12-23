@@ -34,10 +34,8 @@ abstract class PlanSite {
     Paving.Stones stones;
     /** What streets, walls and bridges are built from. */
     Palette pal;
-    /** The square: corner, size and level ({@code qy} = MIN_VALUE: none). */
+    /** The rectangle round the main square and its level ({@code qy} = MIN_VALUE: none); its shape is in {@link PlanMarket#plazas}. */
     int qx0, qz0, qw, qh, qy = Integer.MIN_VALUE;
-    /** Offsets of the square's corners from its rectangle, two for each side (north, east, south, west, each clockwise). */
-    final int[] skew = new int[8];
     /** Waterfronts, the harbour's first. */
     final List<Quay> quays = new ArrayList<>();
     /** What the place is about, if the site choice said so. */

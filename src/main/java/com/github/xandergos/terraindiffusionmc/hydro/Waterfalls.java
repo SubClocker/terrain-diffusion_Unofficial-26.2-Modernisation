@@ -69,12 +69,12 @@ public final class Waterfalls {
     }
 
     /** Bounded, thread-safe LRU keyed by cell; an entry is valid for one source cell and version. */
-    private static final Map<Long, Shaped> CACHE = new LinkedHashMap<>(128, 0.75f, true) {
+    private static final Map<Long, Shaped> CACHE = com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches.kept(new LinkedHashMap<Long, Shaped>(128, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, Shaped> e) {
             return size() > 256;
         }
-    };
+    });
 
     /** The cell's reaches with their waterfalls (the cell itself when the world has none). */
     public static RiverRouter.CellRivers shape(RiverRouter.CellRivers cr) {
@@ -95,10 +95,9 @@ public final class Waterfalls {
             Shaped e = CACHE.get(key);
             if (e != null && e.src == cr && e.version == v && e.scale == scale) return e;
         }
+        int world = com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches.number();
         Shaped e = build(cr, v, scale);
-        synchronized (CACHE) {
-            CACHE.put(key, e);
-        }
+        com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches.put(CACHE, key, e, world);
         return e;
     }
 

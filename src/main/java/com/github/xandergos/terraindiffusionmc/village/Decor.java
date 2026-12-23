@@ -50,44 +50,6 @@ final class Decor {
         return b("iron_chain").setValue(RotatedPillarBlock.AXIS, a);
     }
 
-    // ================================================================================================= trees in tubs
-
-    /** Whether trees can stand in tubs all the year: not where the soil in them would freeze through for months. */
-    static boolean tubs(Palette p, float mean) {
-        return mean > 4 && p.tradition() != Tradition.STEPPE;
-    }
-
-    /**
-     * A small clipped tree in a tub of boards with real soil: bay, olive or cypress in the south, box and little firs
-     * further north. {@code h} picks one, the same for both of a pair.
-     */
-    static void tub(Layout l, int x, int z, int y, Palette p, float mean, long h) {
-        l.o.set(x, y, z, s(Blocks.ROOTED_DIRT));
-        for (Direction d : Direction.Plane.HORIZONTAL) {
-            // boards only where nobody walks into them: open against the soil they take no room
-            int fx = x + d.getStepX(), fz = z + d.getStepZ();
-            if (l.t.in(fx, fz) && !l.taken[l.t.i(fx, fz)] && l.walkable(fx, fz) && l.y(fx, fz) == y) l.o.soft(fx, y, fz, p.trapdoor().setValue(TrapDoorBlock.FACING, d).setValue(TrapDoorBlock.OPEN, true).setValue(TrapDoorBlock.HALF, Half.BOTTOM));
-        }
-        int k = (int) Math.floorMod(h >>> 7, 4L);
-        if (mean > 11) switch (k) {
-            case 0 -> {   // cypress
-                for (int q = 1; q < 5; q++) l.o.set(x, y + q, z, leaf("spruce_leaves"));
-            }
-            case 1 -> ball(l, x, y, z, b("oak_fence"), leaf("azalea_leaves"), 2);      // bay
-            case 2 -> ball(l, x, y, z, b("oak_fence"), leaf("oak_leaves"), 2);         // olive
-            default -> ball(l, x, y, z, b("jungle_fence"), leaf((h & 1) == 0 ? "flowering_azalea_leaves" : "azalea_leaves"), 1);   // orange
-        }
-        else if (k < 2) ball(l, x, y, z, null, leaf("azalea_leaves"), 2);               // box
-        else for (int q = 1; q < 4; q++) l.o.set(x, y + q, z, leaf("spruce_leaves"));  // fir
-        mark(l, x, z);
-    }
-
-    private static void ball(Layout l, int x, int y, int z, BlockState stem, BlockState leaf, int n) {
-        int q = y + 1;
-        if (stem != null) l.o.set(x, q++, z, stem);
-        for (int k = 0; k < n; k++) l.o.set(x, q++, z, leaf);
-    }
-
     // ================================================================================================= water
 
     /** Fountain under a roof on six posts, 5 x 5, with seats between the posts; open towards {@code f}. */

@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Column;
@@ -104,17 +105,20 @@ final class StrataStyle {
     private static final class ProvinceCache {
         final long[] key = new long[PROV_CACHE_SIZE];
         final byte[] val = new byte[PROV_CACHE_SIZE];
-
-        ProvinceCache() {
-            Arrays.fill(key, Long.MIN_VALUE);
-        }
+        /** The world the provinces are of ({@link WorldCaches#number}). */
+        int world;
     }
 
-    /** Per-thread cache of the province at lattice points (a pure function of position, any world). */
+    /** Per-thread cache of the province at lattice points. */
     private static final ThreadLocal<ProvinceCache> PROV_CACHE = ThreadLocal.withInitial(ProvinceCache::new);
 
     private static Province latticeProvince(int ix, int iz) {
         ProvinceCache pc = PROV_CACHE.get();
+        int world = WorldCaches.number();
+        if (pc.world != world) {   // (never 0: also for a new cache)
+            Arrays.fill(pc.key, Long.MIN_VALUE);
+            pc.world = world;
+        }
         long key = ((long) ix << 32) ^ (iz & 0xffffffffL);
         int slot = (int) (mix(key) & (PROV_CACHE_SIZE - 1));
         if (pc.key[slot] != key) {

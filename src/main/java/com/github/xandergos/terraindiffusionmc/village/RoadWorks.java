@@ -304,9 +304,9 @@ final class RoadWorks {
         return q;
     }
 
-    /** Finds a plot's floor level near {@code want}; false where the ground is taken, wet or uneven. */
+    /** Finds a plot's floor level near {@code want}; false where the ground is taken, wet or uneven, or water beside it stands higher. */
     private boolean settle(Plot q, int want, int slack) {
-        int n = 0;
+        int n = 0, water = Integer.MIN_VALUE;
         int[] hs = new int[q.w * q.d];
         for (int lz = -1; lz <= q.d; lz++)
             for (int lx = -1; lx <= q.w; lx++) {
@@ -314,10 +314,11 @@ final class RoadWorks {
                 boolean in = lx >= 0 && lz >= 0 && lx < q.w && lz < q.d;
                 if (!inner(x, z, KEEP) || in && !l.free(x, z) || !in && lz >= 0 && l.at(x, z) == Layout.PLOT) return false;
                 if (in) hs[n++] = t.ground(x, z);
+                else if (t.wet(x, z)) water = Math.max(water, t.wy[t.i(x, z)]);
             }
         java.util.Arrays.sort(hs);
         q.gy = Math.max(want - slack, Math.min(want + slack, hs[n / 2]));
-        return hs[n - 1] - q.gy <= 5 && q.gy - hs[0] <= 4;
+        return hs[n - 1] - q.gy <= 5 && q.gy - hs[0] <= 4 && water <= q.gy;
     }
 
     private void enter(Plot q, Palette pal) {

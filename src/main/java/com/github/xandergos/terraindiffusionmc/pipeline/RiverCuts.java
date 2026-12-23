@@ -29,12 +29,12 @@ final class RiverCuts {
     }
 
     private static final Window NONE = new Window(null, null);
-    private static final Map<Key, Window> BLOCKS = new LinkedHashMap<>(64, 0.75f, true) {
+    private static final Map<Key, Window> BLOCKS = WorldCaches.kept(new LinkedHashMap<Key, Window>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Key, Window> e) {
             return size() > 32;
         }
-    };
+    });
     /** Nanoseconds spent and blocks carved, for the probes. */
     static final long[] TIMES = new long[2];
 

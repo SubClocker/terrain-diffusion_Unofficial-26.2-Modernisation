@@ -56,17 +56,36 @@ final class Paving {
         static Stones of(Palette p) {
             String s = p.rubbleStem();
             return switch (s) {
-                case "diorite" -> of("andesite", "stone", "polished_diorite", "stone_brick", "stone_brick", "mossy_cobblestone");
-                case "sandstone" -> of("smooth_sandstone", "cut_sandstone", "sandstone", "smooth_sandstone", "sandstone", null);
-                case "red_sandstone" -> of("smooth_red_sandstone", "cut_red_sandstone", "red_sandstone", "smooth_red_sandstone", "red_sandstone", null);
+                case "diorite" -> of("andesite", "cobblestone", "stone", "stone_brick", "stone_brick", "mossy_cobblestone");
+                // all sandstone looks the same from above: the setts are another stone, so that a street can be told from the sand
+                case "sandstone" -> p.arid() ? of("mud_brick", "granite", "smooth_sandstone", "polished_granite", "sandstone", null)
+                        : of("cobblestone", "andesite", "sandstone", "stone_brick", "sandstone", "mossy_cobblestone");
+                case "red_sandstone" -> of("granite", "mud_brick", "smooth_red_sandstone", "polished_granite", "red_sandstone", null);
                 case "cobbled_deepslate" -> of("cobbled_deepslate", "deepslate_brick", "polished_deepslate", "deepslate_tile", "deepslate_brick", null);
-                case "tuff" -> of("tuff_brick", "andesite", "polished_tuff", "polished_andesite", "tuff_brick", "mossy_cobblestone");
-                case "andesite" -> of("andesite", "cobblestone", "polished_andesite", "stone_brick", "stone_brick", "mossy_cobblestone");
+                case "tuff" -> of("tuff_brick", "andesite", "polished_tuff", "stone_brick", "tuff_brick", "mossy_cobblestone");
+                case "andesite" -> of("andesite", "cobblestone", "stone", "stone_brick", "stone_brick", "mossy_cobblestone");
                 case "mud_brick" -> of("mud_brick", "mud_brick", "smooth_sandstone", "smooth_sandstone", "mud_brick", null);
                 default -> p.rock().name().equals("SOFT_SEDIMENT")
                         ? of("cobblestone", "andesite", "brick", "stone_brick", "stone_brick", "mossy_cobblestone")
                         : of("cobblestone", "andesite", "stone", "stone_brick", "stone_brick", "mossy_cobblestone");
             };
+        }
+
+        /**
+         * The same with another stone for bands, frames and rims, as a place buys it for its finest squares: a shade lighter,
+         * darker or redder than its field. {@code u} from 0 to 1 picks it.
+         */
+        Stones accent(Palette p, double u) {
+            String[] k = switch (p.rubbleStem()) {
+                case "sandstone" -> p.arid() ? new String[]{"smooth_sandstone", "polished_granite", "brick"} : new String[]{"sandstone", "polished_granite", "brick"};
+                case "red_sandstone" -> new String[]{"smooth_sandstone", "polished_granite", "brick"};
+                case "cobbled_deepslate" -> new String[]{"polished_tuff", "tuff_brick", "stone_brick"};
+                case "tuff" -> new String[]{"stone_brick", "polished_granite", "brick"};
+                case "mud_brick" -> new String[]{"smooth_sandstone", "polished_granite", "brick"};
+                default -> new String[]{"stone_brick", "polished_granite", "brick", "stone"};
+            };
+            String a = k[(int) (u * k.length)];
+            return new Stones(sett, settSlab, other, otherSlab, full(a), Palette.b(a + "_slab"), drain, drainSlab, step, mossy, mossySlab);
         }
 
         private static Stones of(String sett, String other, String flag, String drain, String step, String mossy) {
@@ -145,7 +164,7 @@ final class Paving {
                     second = Math.floorMod((int) Math.floor(along + sag), 3) == 0;
                 } else if (s.kind == Kind.COURSES) second = Math.floorMod((int) Math.floor(along), 2) == 0;
                 else if (s.kind == Kind.FLAGS) second = Math.floorMod((int) Math.floor(along) + 2 * Math.floorMod((int) Math.floor(off), 2), 4) < 2;
-                else second = patch > 0.66;
+                else second = mixed(patch, fine);
                 top = second ? q.other : q.sett;
                 half = second ? q.otherSlab : q.settSlab;
                 if (s.kind == Kind.FLAGS) {
@@ -166,7 +185,7 @@ final class Paving {
                     half = q.mossySlab;
                 } else if (s.kind == Kind.COBBLES && edge < 1 && patch < 0.4 * s.wear) {
                     top = st(big > 0.55 ? Blocks.GRAVEL : Blocks.COARSE_DIRT);   // the edge has gone in places; the middle is kept up
-                } else if (!s.footway(off) && patch < 0.1 && big > 0.6) {
+                } else if (s.kind != Kind.COBBLES && !s.footway(off) && patch < 0.1 && big > 0.6) {
                     top = second ? q.sett : q.other;   // mended once with what was at hand
                     half = second ? q.settSlab : q.otherSlab;
                 }
@@ -179,6 +198,22 @@ final class Paving {
         if (top != null && top.isAir()) top = q.sett;
         if (half != null && half.isAir()) half = q.settSlab;
         l.surface(x, z, top, half, fill);
+    }
+
+    /**
+     * Whether a field stone is one of the second sort: they lie singly among the others, more of them where a load of them
+     * was used up, and never as a patch with an edge.
+     */
+    static boolean mixed(double patch, double fine) {
+        double t = Math.max(0, Math.min(1, (patch - 0.4) / 0.4));
+        return 1 - fine < 0.07 + 0.3 * t * t * (3 - 2 * t);
+    }
+
+    /** What a column is laid with: 0 nothing, 1 earth and gravel, 2 the stones of gutters, 3 setts, 4 flags. */
+    static int cover(BlockState top, Stones q) {
+        if (top == null) return 0;
+        if (top.is(Blocks.GRAVEL) || top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.COARSE_DIRT) || top.is(Blocks.DIRT_PATH) || top.is(Blocks.DIRT) || top.is(Blocks.MUD)) return 1;
+        return top == q.sett || top == q.other || top == q.mossy ? 3 : top == q.drain ? 2 : 4;
     }
 
     /**
@@ -230,11 +265,12 @@ final class Paving {
             else if (y2 < cur - 0.6) cur--;
             v[i] = cur;
         }
-        // fixed ends
-        int e = (int) Math.round(2 * r.y[n - 1]);
-        for (int i = n - 1; i > 0 && Math.abs(v[i] - e) > 0 && n - 1 - i < 3; i--) {
-            v[i] = e;
-            if (Math.abs(v[i - 1] - e) <= 1) break;
+        // the end is fixed, and what lies before it comes up to it step by step
+        v[n - 1] = (int) Math.round(2 * r.y[n - 1]);
+        for (int i = n - 2; i > 0; i--) {
+            int most = steep[i] || steep[i + 1] ? 2 : 1, to = Math.max(v[i + 1] - most, Math.min(v[i + 1] + most, v[i]));
+            if (to == v[i]) break;
+            v[i] = to;
         }
         level(v);
         for (int i = 1; i < n; i++) {

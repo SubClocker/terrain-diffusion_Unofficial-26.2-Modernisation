@@ -45,10 +45,7 @@ final class OptionRow extends OptionList.Row {
         when = counts == null ? List.of() : font.split(counts, text);
         control = control(controlWidth);
         control.active = values.locked(option) == null;
-        reset = Button.builder(Component.literal("↺"), b -> {
-            values.set(option, option.def);
-            show();
-        }).size(RESET, 20).tooltip(Tooltip.create(Component.translatable(OptionTexts.K + "reset_option", OptionTexts.value(option, option.def)))).build();
+        reset = Button.builder(Component.literal("↺"), b -> putBack()).size(RESET, 20).tooltip(Tooltip.create(Component.translatable(OptionTexts.K + "reset_option", OptionTexts.value(option, option.def)))).build();
         state = state();
         show();
     }
@@ -70,6 +67,13 @@ final class OptionRow extends OptionList.Row {
     void show() {
         if (control instanceof Showing s) s.show(values.get(option));
         reset.visible = values.locked(option) == null && !values.isDefault(option);
+    }
+
+    /** Back to the default. A field that is being typed in shows it too: it would save the typed value again as soon as it is left. */
+    private void putBack() {
+        values.set(option, option.def);
+        if (control instanceof Field f) f.put(values.get(option));
+        show();
     }
 
     /** Takes what is typed, if it is a value. */
@@ -234,7 +238,10 @@ final class OptionRow extends OptionList.Row {
         @Override
         public void show(String v) {
             setEditable(values.locked(option) == null);
-            if (isFocused()) return;
+            if (!isFocused()) put(v);
+        }
+
+        private void put(String v) {
             setValue(option.isNumber() ? option.write(ConfigOption.parse(v)) : v);
             moveCursorToStart(false);
         }

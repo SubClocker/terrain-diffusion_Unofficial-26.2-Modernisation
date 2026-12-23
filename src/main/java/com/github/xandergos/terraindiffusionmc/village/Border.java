@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -10,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * long way round, so the line comes to lie there by itself. Both villages ask the same object, so their fields never lap.
  */
 final class Border {
-    private static final ConcurrentHashMap<Long, Border> BORDERS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Border> BORDERS = WorldCaches.kept(new ConcurrentHashMap<>());
     /** How near to the line a field may come, in blocks of way. */
     static final double GAP = 3;
 
@@ -49,6 +51,7 @@ final class Border {
     /** The borders with all villages whose land could meet that of {@code s}, which reaches {@code own} blocks at most. */
     static List<Side> of(SettlementIndex.Settlement s, double own) {
         List<Side> out = new ArrayList<>();
+        Home h = Home.now();
         for (SettlementIndex.Placed o : SettlementIndex.near(s.x(), s.z(), (int) own + Land.SLACK)) {
             SettlementIndex.Settlement q = o.s();
             if (q.id() == s.id() || Math.hypot(o.x() - s.x(), q.z() - s.z()) >= own + Land.bound(q)) continue;
@@ -58,7 +61,7 @@ final class Border {
             if (b == null) {
                 b = low ? new Border(s, q, o.x() + 0.5) : new Border(q, s, s.x() - o.shiftX() + 0.5);
                 if (BORDERS.size() > 200) BORDERS.clear();
-                BORDERS.put(key(s.id(), q.id()), b);
+                if (s.world() == h.world() && q.world() == h.world()) b = h.put(BORDERS, key(s.id(), q.id()), b);
             }
             out.add(new Side(b, low ? 0 : -o.shiftX(), low ? 1 : -1, q));
         }

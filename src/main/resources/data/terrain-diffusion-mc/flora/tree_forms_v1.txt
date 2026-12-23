@@ -196,7 +196,7 @@ cholla like=heather crown=cholla stems=1,2 years=25 life=40
 # ---------------- trees of villages, gardens and fields: only where people planted them ----------------
 # Orchard trees on a clear stem as high as a grazing sheep, or a cart under the walnuts; pollards are cut back to the same
 # heads every few winters, so that a thick short stem carries a small dense crown.
-lombardy_poplar like=aspen outline=flame wood=oak h=15,23 trunk=6 base=0.05,0.1 radius=0.115,0.09 up=1.6 crooked=0.03 lean=0.1 leaf=0.8,1.4,0.7 spacing=1.3 depth=6 ragged=0.07 full=0.8 roots=2,1 years=30 life=90
+lombardy_poplar like=aspen outline=flame wood=oak leaves=oak_leaves h=15,23 trunk=6 base=0.05,0.1 radius=0.115,0.09 up=1.6 crooked=0.03 lean=0.1 leaf=0.8,1.4,0.7 spacing=1.3 depth=6 ragged=0.07 full=0.8 roots=2,1 years=30 life=90
 walnut like=oak_big outline=dome wood=pale_oak leaves=dark_oak_leaves h=10,14.5 trunk=9 base=0.24,0.4 radius=0.5,0.32 leader=0.15 crooked=0.25 leaf=1.3,0.8,0.7 years=70 life=250
 linden_pollard like=linden outline=round h=6.5,8.5 trunk=8 base=0.42,0.5 radius=0.36,0.3 leader=0 up=0.1 crooked=0.3 spacing=2 leaf=1.2,1.0,0.88 ragged=0.04 depth=5 full=0.96 roots=4,1.3 years=60 life=500
 plane_pollard like=linden_pollard outline=dome wood=stripped_birch h=7,10 trunk=10 base=0.4,0.46 radius=0.46,0.36 crooked=0.45 ragged=0.1 years=70 life=600

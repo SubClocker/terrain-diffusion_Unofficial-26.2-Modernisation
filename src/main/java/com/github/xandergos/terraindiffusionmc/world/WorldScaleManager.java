@@ -123,7 +123,7 @@ public final class WorldScaleManager {
             WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, currentScale);
         }
         preparedContinents = ContinentSize.current();
-        com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.init(settings.options().seed());
+        com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.startWorld(settings.options().seed());
     }
 
     /**
@@ -290,7 +290,8 @@ public final class WorldScaleManager {
         }
 
         int stored = clampScale(worldScaleSettingsState.getScale());
-        if (stored != currentScale) {
+        boolean scaleChanged = stored != currentScale;
+        if (scaleChanged) {
             LOGGER.info("Terrain Diffusion: world scale {} (server start assumed {})", stored, currentScale);
         }
         currentScale = stored;
@@ -340,8 +341,8 @@ public final class WorldScaleManager {
                     ContinentSize.current().id, preparedContinents.id);
         }
         if (biomesChanged || riversChanged || terrainChanged || reliefChanged || bordersChanged || groundChanged || planetChanged
-                || featuresChanged) {
-            com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.clearCache();
+                || featuresChanged || scaleChanged) {
+            com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.startWorld(serverWorld.getSeed());
         }
         LOGGER.info("Terrain Diffusion: rivers and lakes {}, terrain version {}, decor version {} (ground decorations {}), "
                         + "strata version {}, relief version {}, biome version {}, ground version {}, flora version {}, continents {}, calendar offset {} days (today {}), farming {}",

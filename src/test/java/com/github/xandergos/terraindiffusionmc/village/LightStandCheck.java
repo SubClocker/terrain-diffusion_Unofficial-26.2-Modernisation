@@ -37,7 +37,7 @@ public class LightStandCheck {
         return HeightConverter.seaLevel() + (int) Math.floor(m / (30f / SCALE) + (m > 0 ? 1 : 0));
     }
 
-    private static Terrain tile(int tx, int tz, int T) {
+    static Terrain tile(int tx, int tz, int T) {
         Terrain t = new Terrain(tx, tz, T, T);
         for (int i = 0; i < T * T; i++) {
             t.g[i] = (short) height(tx + i % T, tz + i / T);
@@ -48,7 +48,7 @@ public class LightStandCheck {
         return t;
     }
 
-    private static Country.Sheet sheet(int x0, int z0) {
+    static Country.Sheet sheet(int x0, int z0) {
         Country.Sheet s = new Country.Sheet();
         int K = Country.K, C = Country.C;
         for (int o = 0; o < K * K; o++) {

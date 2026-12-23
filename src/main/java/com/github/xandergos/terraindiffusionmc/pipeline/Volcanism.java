@@ -129,6 +129,10 @@ public final class Volcanism {
 
     private static volatile Object[] planetCache;
 
+    static {
+        WorldCaches.also(Volcanism.class, "planetCache", () -> planetCache = null);
+    }
+
     /** The current world's field: its planet's, or the endless one. */
     public static Field field() {
         PlanetMap pm = LocalTerrainProvider.planetMap();
@@ -143,11 +147,6 @@ public final class Volcanism {
             planetCache = new Object[]{pm, f};
             return f;
         }
-    }
-
-    /** Lets go of the last planet and its field: another world is opened. (No lock: a field may just be in the making.) */
-    static void forget() {
-        planetCache = null;
     }
 
     /** The field of a planet (built now; callers keep it). */

@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
@@ -32,7 +33,7 @@ final class Country {
 
     static final Source WORLD = Country::fromWorld;
     static volatile Source source = WORLD;
-    private static final ConcurrentHashMap<Long, Sheet> SHEETS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Sheet> SHEETS = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int MAX_SHEETS = 256;
     /** Sheets made since the start (for tools). */
     static final AtomicInteger MADE = new AtomicInteger();
@@ -48,11 +49,11 @@ final class Country {
         long k = ((long) sx << 32) ^ (sz & 0xffffffffL);
         Sheet s = SHEETS.get(k);
         if (s != null) return s;
+        Home h = Home.now();
         s = source.sheet(sx * SHEET, sz * SHEET);
         MADE.incrementAndGet();
         if (SHEETS.size() >= MAX_SHEETS) SHEETS.clear();
-        SHEETS.put(k, s);
-        return s;
+        return h.put(SHEETS, k, s);
     }
 
     private static Sheet fromWorld(int x0, int z0) {

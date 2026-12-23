@@ -34,6 +34,10 @@ final class PolynyaField {
         }
     };
 
+    static {
+        WorldCaches.also(PolynyaField.class, "BLOCKS", PolynyaField::forget);
+    }
+
     private PolynyaField() {
     }
 

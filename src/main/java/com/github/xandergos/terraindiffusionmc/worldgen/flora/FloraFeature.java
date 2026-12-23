@@ -22,6 +22,7 @@ import com.github.xandergos.terraindiffusionmc.trees.LivingTreePlacer;
 import com.github.xandergos.terraindiffusionmc.trees.LivingTrees;
 import com.github.xandergos.terraindiffusionmc.trees.TreeLife;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
+import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
@@ -38,6 +39,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -1215,8 +1217,11 @@ public final class FloraFeature {
 
         boolean run() {
             long t0 = DBG ? System.nanoTime() : 0L;
+            // what people laid out is known before the first plant asks for its place
+            town = SettlementVeto.ready(cx, cz);
             if (lives) gather();
             else decideWoody();
+            if (town && !lives) trees.removeIf(t -> SettlementVeto.vetoed(t.x, t.z, true));
             lightMap();
             long t1 = DBG ? System.nanoTime() : 0L;
             boolean any = false;
@@ -1241,6 +1246,7 @@ public final class FloraFeature {
             }
             long t2 = DBG ? System.nanoTime() : 0L;
             any |= deadwood();
+            if (!lives) overWays();
             long t3 = DBG ? System.nanoTime() : 0L;
             boolean g = ground();
             any |= g;
@@ -1262,6 +1268,22 @@ public final class FloraFeature {
             return any;
         }
 
+        /** Trees made of blocks are written whole: their leaves low over a street or road go again, whichever was made first. */
+        private void overWays() {
+            final int r = 8;
+            if (!SettlementVeto.ways(cx - r, cz - r, cx + 15 + r, cz + 15 + r)) return;
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            for (int z = cz - r; z <= cz + 15 + r; z++)
+                for (int x = cx - r; x <= cx + 15 + r; x++) {
+                    int floor = SettlementVeto.crownFloor(x, z);
+                    if (floor == Integer.MIN_VALUE) continue;
+                    for (int y = floor - 1; y >= floor - 4; y--) {
+                        BlockState s = level.getBlockState(p.set(x, y, z));
+                        if (s.is(Blocks.VINE) || s.getBlock() instanceof LeavesBlock && !s.getValue(LeavesBlock.PERSISTENT)) level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+                    }
+                }
+        }
+
         // ------------------------------------------------------------------ living trees
 
         /**
@@ -1277,6 +1299,8 @@ public final class FloraFeature {
                     all.addAll(FloraFeature.stand(provider, seed, res, cat, dx == 0 && dz == 0 ? f : null, cx + dx, cz + dz).trees);
                 }
             }
+            // where people live no wild tree stands, and none that is gone shades or thins the others
+            if (town) all.removeIf(t -> t.x < cx - 16 || t.x > cx + 31 || t.z < cz - 16 || t.z > cz + 31 || SettlementVeto.vetoed(t.x, t.z, true) || SettlementVeto.meets(t.x, t.z, t.radius));
             int x0 = cx - DM_LIVING, z0 = cz - DM_LIVING, x1 = cx + 15 + DM_LIVING, z1 = cz + 15 + DM_LIVING;
             for (Tree t : all) {
                 if (t.x < x0 || t.x > x1 || t.z < z0 || t.z > z1) continue;
@@ -1470,7 +1494,9 @@ public final class FloraFeature {
             // it may lie into the next chunk, not further
             float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
             float mx = cos > 0 ? (cx + 30 - x) / cos : cos < 0 ? (cx - 15 - x) / cos : 99f, mz = sin > 0 ? (cz + 30 - z) / sin : sin < 0 ? (cz - 15 - z) / sin : 99f;
-            return LivingTreePlacer.fallen(level, new BlockPos(x, y, z), wood, angle, Math.min(length, Math.min(mx, mz) - 1f), radius, rot, roots, mossy, h,
+            length = Math.min(length, Math.min(mx, mz) - 1f);
+            if (town) for (float d = 0; d <= length; d += 1.5f) if (SettlementVeto.vetoed(x + Math.round(cos * d), z + Math.round(sin * d), false)) return false;
+            return LivingTreePlacer.fallen(level, new BlockPos(x, y, z), wood, angle, length, radius, rot, roots, mossy, h,
                     (gx, gz) -> f.inside(gx, gz) ? groundY(gx, gz) : NO_GROUND);
         }
 
@@ -1836,6 +1862,9 @@ public final class FloraFeature {
 
         final java.util.Map<String, Integer> why = new java.util.TreeMap<>();
 
+        /** Settlements, their fields or roads lie in or close round the chunk. */
+        private boolean town;
+
         private boolean placeWoody(Tree t) {
             int x = t.x, z = t.z;
             int y = groundY(x, z);
@@ -2077,6 +2106,7 @@ public final class FloraFeature {
                 int kk = f.k(x, z);
                 Species s = pick(spC, x, z, kk, u(seed, x, z, L_D * 16 + 12), 2.5f);
                 if (s == null) continue;
+                if (town && SettlementVeto.vetoed(x, z, true)) continue;
                 int y = groundY(x, z);
                 if (y == NO_GROUND || waterDepth(x, y, z) > 0) continue;
                 BlockState below = level.getBlockState(mp.set(x, y - 1, z));
@@ -2153,8 +2183,13 @@ public final class FloraFeature {
 
         private boolean groundColumn(int lx, int lz) {
             int x = cx + lx, z = cz + lz, k = f.k(x, z);
+            if (town && SettlementVeto.vetoed(x, z, false)) return false;
             int y = groundY(x, z);
             if (y == NO_GROUND) return false;
+            if (town) {
+                BlockState soil = level.getBlockState(mp.set(x, y - 1, z));
+                if (soil.is(Blocks.FARMLAND) || soil.is(Blocks.DIRT_PATH) || SettlementVeto.laid(x, y - 1, z)) return false;
+            }
             BlockPos pos = new BlockPos(x, y, z);
             BlockState at = level.getBlockState(pos);
             if (DBG) tab("col|" + f.biome[k]);
@@ -2205,7 +2240,7 @@ public final class FloraFeature {
         private boolean sapling(int x, int z, int k, float l, float site, BlockPos pos) {
             float c = coverC(k);
             float gapLight = smooth(0.2f, 0.5f, l) * (1f - smooth(0.75f, 0.95f, l));
-            if (c > 0.2f && u(seed, x, z, L_F * 16 + 6) < 0.035f * c * gapLight * site) {
+            if (c > 0.2f && u(seed, x, z, L_F * 16 + 6) < 0.035f * c * gapLight * site && !(town && SettlementVeto.vetoed(x, z, true))) {
                 // the light at the spot decides which saplings get on: pioneers in the open, shade-tolerant ones under crowns
                 succession(l, StandMosaic.HORIZON, false);
                 Species sp = pick(spC, x, z, k, u(seed, x, z, L_F * 16 + 7), 2.5f);
@@ -2372,6 +2407,8 @@ public final class FloraFeature {
                 if (p == null) return false;
                 if (s.needWater && !nearWater(x, y - 1, z)) return false;
                 boolean tall = p.configured != null && p.configured.feature() instanceof BambooFeature;
+                // canes grow as high as a house: in a settlement they keep the distance trees keep, not that of grass
+                if (tall && town && SettlementVeto.vetoed(x, z, true)) return false;
                 BlockState[] limbs = tall ? limbs(pos) : null;
                 boolean ok = p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5)), pos);
                 if (limbs != null) for (int i = 0; i < limbs.length; i++) if (limbs[i] != null) level.setBlock(pos.above(i), limbs[i], 2);

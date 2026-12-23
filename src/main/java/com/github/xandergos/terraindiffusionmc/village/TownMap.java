@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
 
@@ -268,7 +269,8 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
 
     /** Null when it is of another {@link #FORMAT}. */
     static TownMap of(byte[] b) throws IOException {
-        if (b.length < 5 || b[0] != FORMAT) return null;
+        if (b.length < 5) throw new IOException("too short");
+        if (b[0] != FORMAT) return null;
         int version = version(b);
         try (DataInputStream in = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(b, 5, b.length - 5)))) {
             long id = in.readLong();
@@ -290,6 +292,8 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         return b.length < 5 || b[0] != FORMAT ? 0 : (b[1] & 255) << 24 | (b[2] & 255) << 16 | (b[3] & 255) << 8 | b[4] & 255;
     }
 
+    /** The files written beside those they are to replace. */
+    private static final Pattern FRESH = Pattern.compile("[0-9a-f]{1,16}\\.dat\\.new");
     private static volatile Path dir;
     private static ExecutorService saver;
     /** Said once. */
@@ -309,6 +313,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
             saver = null;
         }
         if (folder == null) return;
+        SettlementStore.tidy(folder, FRESH);
         saver = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "settlement-maps");
             t.setDaemon(true);
@@ -322,17 +327,31 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         return d.resolve(Long.toHexString(id) + ".dat");
     }
 
-    /** A settlement is planned: its map is written by a thread of its own. From any thread. */
-    static synchronized void note(SettlementPlan p) {
-        Path d = dir;
+    /** The folder the maps are kept in, or null. */
+    static Path folder() {
+        return dir;
+    }
+
+    /**
+     * A settlement is planned: its map is written by a thread of its own, or at once when the world has been closed in the
+     * meantime. {@code d}: the {@link #folder} before the planning began. From any thread.
+     */
+    static void note(SettlementPlan p, Path d) {
         if (d == null || p.rejected) return;
-        saver.execute(() -> {
+        Runnable keep = () -> {
             try {
                 keep(d, of(p));
             } catch (IOException | RuntimeException e) {
                 LoggerFactory.getLogger(TownMap.class).warn("The map of {} could not be kept", p.name, e);
             }
-        });
+        };
+        synchronized (TownMap.class) {
+            if (d.equals(dir)) {
+                saver.execute(keep);
+                return;
+            }
+        }
+        if (Files.isDirectory(d)) keep.run();   // (a closed world may have been deleted)
     }
 
     /** Writes a map unless the one there is newer or the same. */
@@ -344,11 +363,19 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         } catch (NoSuchFileException e) {
             old = new byte[0];
         }
-        if (version(old) > m.version || Arrays.equals(old, b)) return;
+        if (Arrays.equals(old, b) || version(old) > m.version && whole(old)) return;
         Files.createDirectories(d);
         Path t = f.resolveSibling(f.getFileName() + ".new");
         Files.write(t, b);
         Files.move(t, f, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static boolean whole(byte[] b) {
+        try {
+            return of(b) != null;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /** The map of a settlement as last planned, or null: none is known. Reads a small file, and never has anything planned. From any thread. */

@@ -162,7 +162,8 @@ public final class WorldPipeline implements AutoCloseable {
 
     /**
      * Switches to another world (seed and continent size): new synthetic map, tile caches and
-     * drainage. Models stay loaded. Nothing happens when both are unchanged.
+     * drainage, and everything else worked out for the last one goes ({@link WorldCaches}). Models stay loaded.
+     * All of it also when both are unchanged: other settings of the world may not be.
      */
     public void setWorld(long newSeed, ContinentSize continents) {
         setWorld(newSeed, continents, false);
@@ -170,27 +171,12 @@ public final class WorldPipeline implements AutoCloseable {
 
     /** {@link #setWorld(long, ContinentSize)} for a planet world when {@code planet}. */
     public void setWorld(long newSeed, ContinentSize continents, boolean planet) {
-        setWorld(newSeed, continents, planet, false);
-    }
-
-    /** {@code anew}: also when it is the same world (an option that shapes the land was changed). */
-    void setWorld(long newSeed, ContinentSize continents, boolean planet, boolean anew) {
         long s = newSeed & 0xFFFFFFFFFFFFFFFFL;
-        if (!anew && s == this.seed && continents == conditioning.size() && planet == (conditioning.planet() != null)
-                && (!planet || conditioning.plates() == com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on())) return;
         this.seed = s;
         // what is kept of the last world goes first: a planet's map takes much memory while it is made
         tileStore.clearAllCaches();
         detailCondCache.clear();
-        Volcanism.forget();
-        SeaIceField.forget();
-        PolynyaField.forget();
-        if (anew) {   // (these know a world by its seed)
-            LandscapeEvolutionPass.clear();
-            CoastEvolution.clear();
-            BarrierIslands.clear();
-            GlacialSculpt.clear();
-        }
+        WorldCaches.empty();
         this.conditioning = Conditioning.of(s, continents, planet);
         applyPeriods();
         this.hydro = new HydroNetwork(this::getHydroCoarse, s);

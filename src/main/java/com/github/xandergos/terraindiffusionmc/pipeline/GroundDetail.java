@@ -344,7 +344,6 @@ final class GroundDetail {
     private static final float[] NO_GULLY = new float[0];
     /** Most gullies (and empty head cells) remembered between tiles. */
     private static final int CACHE_MAX = 120_000;
-    private static final Object CACHE_LOCK = new Object();
     private static long cacheStamp = Long.MIN_VALUE;
     /**
      * Gullies traced for neighbouring tiles, by head cell: each is a function of its head alone,
@@ -352,12 +351,12 @@ final class GroundDetail {
      * depth, then x, z (see {@link #from}), depth, half width per vertex). Only gullies traced wholly over real
      * pixels are kept.
      */
-    private static final java.util.LinkedHashMap<Long, float[]> CACHE = new java.util.LinkedHashMap<>(1 << 16, 0.75f, true) {
+    private static final java.util.LinkedHashMap<Long, float[]> CACHE = WorldCaches.kept(new java.util.LinkedHashMap<Long, float[]>(1 << 16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(java.util.Map.Entry<Long, float[]> e) {
             return size() > CACHE_MAX;
         }
-    };
+    });
 
     /** Where the remembered vertices of a gully heading in grid row or column {@code cell} are counted from (m). */
     private static double from(int cell) {
@@ -365,7 +364,7 @@ final class GroundDetail {
     }
 
     private static float[] cached(long key, long stamp) {
-        synchronized (CACHE_LOCK) {
+        synchronized (CACHE) {
             if (stamp != cacheStamp) {
                 CACHE.clear();
                 cacheStamp = stamp;
@@ -376,7 +375,7 @@ final class GroundDetail {
     }
 
     private static void remember(long key, long stamp, float[] g) {
-        synchronized (CACHE_LOCK) {
+        synchronized (CACHE) {
             if (stamp == cacheStamp) CACHE.put(key, g);
         }
     }

@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.farming.FarmModel;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.weather.Seasons;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -39,7 +40,7 @@ public final class SiteClimate {
     };
 
     private static volatile Source source = WORLD;
-    private static final ConcurrentHashMap<Long, float[]> CELLS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, float[]> CELLS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private SiteClimate() {
     }
@@ -58,11 +59,11 @@ public final class SiteClimate {
         long k = ((long) ci << 32) ^ (cj & 0xffffffffL);
         float[] v = CELLS.get(k);
         if (v != null) return v;
+        Home h = Home.now();
         v = source.cell(ci, cj);
         if (v == null) return null;
         if (CELLS.size() > 65536) CELLS.clear();
-        CELLS.put(k, v);
-        return v;
+        return h.put(CELLS, k, v);
     }
 
     /**
