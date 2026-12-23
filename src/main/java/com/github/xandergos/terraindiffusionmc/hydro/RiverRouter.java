@@ -801,7 +801,33 @@ public final class RiverRouter {
         synchronized (cache) {
             cache.put(key, r);
         }
+        // for the maps: what the cell has, and what of the network it has not
+        FinishedRivers f = FinishedRivers.of(r, hydro);
+        synchronized (finished) {
+            finished.put(((long) f.ci() << 32) ^ (f.cj() & 0xffffffffL), f);
+        }
+        f.tell();
         return r;
+    }
+
+    /** Most records kept for the maps ({@link #finished(int, int)}): a kilobyte or two each. */
+    private static final int MOST_FINISHED = 2048;
+    /** The records of the cells worked out last. */
+    private final Map<Long, FinishedRivers> finished = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, FinishedRivers> e) {
+            return size() > MOST_FINISHED;
+        }
+    };
+
+    /**
+     * The rivers of a cell as they lie on the finished ground, or null where the cell has not been worked out (or so long ago
+     * that its record is gone; {@link FinishedRivers#listen} tells of every one). Never works anything out; any thread.
+     */
+    public FinishedRivers finished(int ci, int cj) {
+        synchronized (finished) {
+            return finished.get(((long) ci << 32) ^ (wc(cj, 1) & 0xffffffffL));
+        }
     }
 
     /** Forgets what was made for another world. */
@@ -820,6 +846,9 @@ public final class RiverRouter {
                 }
                 synchronized (baseMemo) {
                     baseMemo.clear();
+                }
+                synchronized (finished) {
+                    finished.clear();
                 }
                 synchronized (fines) {   // glacial (feat-glacial): the finished ground differs too
                     fines.clear();

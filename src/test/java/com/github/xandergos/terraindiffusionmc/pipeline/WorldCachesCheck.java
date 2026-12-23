@@ -110,6 +110,8 @@ public final class WorldCachesCheck {
                 "worldgen.disturbance.DisturbanceFeature.features", "worldgen.disturbance.DisturbanceFeature.featuresFor",
                 "worldgen.flora.FloraFeature.resolved", "worldgen.flora.FloraGate.resolved",
                 "worldgen.TDBiomeMembership.BIOMES", "worldgen.TDBiomeMembership.SEA_ICE");
+        not("whom to tell of finished cells: set once by the map's side, and holds nothing of a world itself",
+                "hydro.FinishedRivers.listener");
         not("a setting of the world, set when it is opened",
                 "world.AzonalBiomeToggles.disabled", "world.ContinentSize.current", "world.WorldFarming.current",
                 "world.WorldPlanet.size", "world.WorldScaleManager.preparedContinents",
