@@ -355,11 +355,12 @@ public final class BuildingCheck {
                 if (m.isDefault()) return java.lang.reflect.InvocationHandler.invokeDefault(p, m, a);
                 throw new UnsupportedOperationException(m.toString());
             });
+            Set<Block> told = new HashSet<>();   // each kind of block once in a building
             for (int i = 0; i < b.length; i++) {
                 Block k = b[i].getBlock();
                 if (!(k instanceof LanternBlock || k instanceof LadderBlock || k instanceof BaseTorchBlock || k instanceof SignBlock || k instanceof AbstractBannerBlock || k instanceof FaceAttachedHorizontalDirectionalBlock
                         || k instanceof CarpetBlock || k instanceof AbstractCandleBlock || k instanceof BellBlock || k instanceof DoorBlock || k instanceof TripWireHookBlock)) continue;
-                if (!b[i].canSurvive(level, new BlockPos(x(i), y(i), z(i)))) { add(found, 15, id + " " + where(i) + " " + b[i]); return; }
+                if (!b[i].canSurvive(level, new BlockPos(x(i), y(i), z(i)))) { if (told.add(k)) add(found, 15, id + " " + where(i) + " " + b[i]); }
             }
         }
 

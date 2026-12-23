@@ -3,17 +3,26 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
+import net.minecraft.world.level.block.WallBannerBlock;
 import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.WallSignBlock;
+import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BellAttachType;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
@@ -318,7 +327,11 @@ final class Kit {
             to[n++] = c;
         }
         for (int j = 0; j < n; j++) buf[at[j]] = to[j];
-        for (int i = minRow * row; i < (maxRow + 1) * row; i++) if (buf[i] != null && buf[i].getBlock() instanceof LanternBlock) hold(i, row);
+        for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
+            BlockState b = buf[i];
+            if (b == null || b.canOcclude()) continue;
+            if (b.getBlock() instanceof LanternBlock) hold(i, row); else if (b.getBlock() instanceof BellBlock) ring(i, row); else if (falls(b, i, row)) buf[i] = AIR;
+        }
         for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
             BlockState b = buf[i];
             if (b == null) continue;
@@ -344,6 +357,41 @@ final class Kit {
             maxRow = Math.max(maxRow, i / row + 1);
         } else if (buf[i - row] != null && carries(buf[i - row], Direction.UP)) buf[i] = b.setValue(BlockStateProperties.HANGING, false);
         else buf[i] = AIR;
+    }
+
+    /** A bell under a ceiling holds on to it like a lantern; where there is none it stands on the floor, or goes. */
+    private void ring(int i, int row) {
+        BlockState b = buf[i];
+        if (b.getValue(BlockStateProperties.BELL_ATTACHMENT) != BellAttachType.CEILING || i < row || i + 2 * row >= buf.length) return;
+        BlockState up = buf[i + row] == null ? AIR : buf[i + row];
+        if (carries(up, Direction.DOWN)) return;
+        if (up.hasProperty(BlockStateProperties.SLAB_TYPE)) buf[i + row] = up.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        else if (up.isAir() && buf[i + 2 * row] != null && carries(buf[i + 2 * row], Direction.DOWN)) {
+            buf[i + row] = B("iron_chain");
+            maxRow = Math.max(maxRow, i / row + 1);
+        } else if (buf[i - row] != null && carries(buf[i - row], Direction.UP)) buf[i] = b.setValue(BlockStateProperties.BELL_ATTACHMENT, BellAttachType.FLOOR);
+        else buf[i] = AIR;
+    }
+
+    /** Whether something fixed to a wall, a floor or a ceiling has nothing to be fixed to: the game drops it as soon as a block beside it changes. */
+    private boolean falls(BlockState b, int i, int row) {
+        Block k = b.getBlock();
+        Direction on;   // where its hold is
+        if (k instanceof CarpetBlock) on = Direction.DOWN;
+        else if (k instanceof LadderBlock || k instanceof WallTorchBlock || k instanceof WallBannerBlock || k instanceof WallSignBlock || k instanceof TripWireHookBlock)
+            on = b.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
+        else if (k instanceof FaceAttachedHorizontalDirectionalBlock) on = switch (b.getValue(BlockStateProperties.ATTACH_FACE)) {
+            case FLOOR -> Direction.DOWN;
+            case CEILING -> Direction.UP;
+            default -> b.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
+        };
+        else return false;
+        int x = i % bw + on.getStepX(), y = i / row - LOW + on.getStepY(), z = i / bw % bd + on.getStepZ();
+        BlockState at = x < 0 || z < 0 || x >= bw || z >= bd ? null : buf[i + on.getStepX() + bw * on.getStepZ() + row * on.getStepY()];
+        if (at == null) return y >= ground(x, z);   // nothing drawn there: the open air, or the ground
+        if (k instanceof CarpetBlock) return at.isAir();
+        if (k instanceof WallBannerBlock || k instanceof WallSignBlock) return !at.isSolid();
+        return !at.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, on.getOpposite());
     }
 
     /** Whether a lantern holds on to that side of a block. */

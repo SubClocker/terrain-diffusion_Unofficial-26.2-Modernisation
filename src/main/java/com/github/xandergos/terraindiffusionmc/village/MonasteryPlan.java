@@ -920,8 +920,21 @@ final class MonasteryPlan {
             double far = Math.hypot(to[0] - d[0], to[1] - d[1]);
             q.most = 14 * far + 200;
             if (far < 1.5) continue;
+            // a way leaves a door straight for seven blocks; where there is less room it turns after two
+            boolean room = true;
+            for (int k = 1; k < 10; k++) { int x = d[0] + f.getStepX() * k, z = d[1] + f.getStepZ() * k; byte o = t.in(x, z) ? l.at(x, z) : Layout.PLOT; room &= o != Layout.PLOT && o != Layout.THING; }
+            if (!room && far >= 6) {
+                int x = d[0] + 2 * f.getStepX(), z = d[1] + 2 * f.getStepZ();
+                if (l.at(x, z) == Layout.PLOT || l.at(x, z) == Layout.THING) continue;
+                Route r = Route.through(t, q, new double[]{d[0] + 0.5, d[1] + 0.5}, new double[]{x + 0.5, z + 0.5});
+                r.grade(t, d[2], Double.NaN);
+                Paving.way(l, r, style(q.half, main), 0, r.n - 1, Layout.STREET, main ? 0 : 1);
+                d[0] = x;
+                d[1] = z;
+                d[2] = l.y(x, z);
+            }
             Route r = far < 6 ? Route.through(t, q, new double[]{d[0] + 0.5, d[1] + 0.5}, new double[]{to[0] + 0.5, to[1] + 0.5})
-                    : Route.find(t, q, d[0] + 0.5, d[1] + 0.5, Math.atan2(f.getStepZ(), f.getStepX()), to[0] + 0.5, to[1] + 0.5, Double.NaN, (x, z) -> {
+                    : Route.find(t, q, d[0] + 0.5, d[1] + 0.5, room ? Math.atan2(f.getStepZ(), f.getStepX()) : Double.NaN, to[0] + 0.5, to[1] + 0.5, Double.NaN, (x, z) -> {
                 if (!t.in(x, z) || t.wet(x, z)) return Float.POSITIVE_INFINITY;
                 byte k = l.at(x, z);
                 return k == Layout.PLOT || k == Layout.THING || byEdge(x, z) ? Float.POSITIVE_INFINITY : Layout.walk(k) ? 0f : 0.4f;
