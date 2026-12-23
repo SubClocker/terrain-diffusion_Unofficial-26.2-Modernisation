@@ -12,8 +12,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
-import java.util.ArrayList;
-import java.util.List;
 
 import static com.github.xandergos.terraindiffusionmc.village.building.Kit.B;
 import static com.github.xandergos.terraindiffusionmc.village.building.Kit.facing;
