@@ -209,10 +209,11 @@ public final class BuildingCheck {
     static BuildingSite site(World w, BuildingType t, int v, int x, int z, Direction f, long seed, Palette p, int garden, boolean left, boolean right) {
         int wd = t.width(v), d = t.depth(v) + garden;
         BuildingSite s = new BuildingSite(t, v, x, z, f, GY, seed * 0x9E3779B97F4A7C15L, p, 25, (char) 0, new short[wd * d], garden, left, right);
-        if (t == BuildingType.CORNER_HOUSE || t == BuildingType.PASSAGE_HOUSE) {   // the second street never lies on a joined side
+        if (t == BuildingType.CORNER_HOUSE || t == BuildingType.PASSAGE_HOUSE || t == BuildingType.TAVERN && !(left && right) && (seed & 4) == 0) {   // the second street never lies on a joined side
             s = s.side(left ? 'R' : right ? 'L' : (seed & 1) == 0 ? 'L' : 'R');
-            if (t == BuildingType.CORNER_HOUSE) s = s.joinBack((seed & 2) == 0);
+            if (t != BuildingType.PASSAGE_HOUSE) s = s.joinBack((seed & 2) == 0 && garden == 0);
         }
+        if ((t == BuildingType.STABLE || t == BuildingType.BARRACKS || t == BuildingType.ARMOURY || t == BuildingType.GUARDROOM) && garden == 0 && (seed & 2) != 0) s = s.joinBack(true);   // against a castle's wall
         int n = Math.floorMod((int) seed, 12);
         s = s.arcade(n % 4 == 3).floors(n > 7 ? n - 7 : 0);
         w.site = s;

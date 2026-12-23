@@ -451,11 +451,20 @@ final class Cot {
     void terrace(Box b, int high) {
         Face s = f.face(b, left ? Direction.WEST : Direction.EAST);
         int i = left ? s.n - 3 : 2, y = high + 1;
-        for (int q = 0; q <= high; q++) s.put(i, q, 1, Kit.facing(B("ladder"), Direction.NORTH));
+        rungs(s, i, high);
         s.set(i, y, 0, Frame.AIR);
         if (k.roll(461) < 0.5) shade(new Box(b.x0() + 1, b.z1() - 3, b.x0() + 3, b.z1() - 1), y);
         k.put(b.x1() - 1, y, b.z1() - 1, B("decorated_pot"));
         k.put((b.x0() + b.x1()) / 2, y, b.z0() + 1, B("lantern"));
+    }
+
+    /** A ladder up a wall, which has no window behind it. */
+    private void rungs(Face s, int i, int high) {
+        BlockState low = s.at(i, 0, 0);
+        for (int q = 0; q <= high; q++) {
+            if (!Kit.full(s.at(i, q, 0))) s.set(i, q, 0, Kit.full(low) ? low : l.p.rubble());
+            s.put(i, q, 1, Kit.facing(B("ladder"), Direction.NORTH));
+        }
     }
 
     /** Poles with mats over a part of a flat roof. */
@@ -1035,7 +1044,7 @@ final class Cot {
         k.stage(6);
         Face s = f.face(a, left ? Direction.WEST : Direction.EAST);
         int j = left ? 2 : s.n - 3;
-        for (int y = 0; y <= lo; y++) s.put(j, y, 1, Kit.facing(B("ladder"), Direction.NORTH));
+        rungs(s, j, lo);
         s.set(j, lo + 1, 0, Frame.AIR);
         if (a.d() >= 6 && k.roll(461) < 0.6) shade(new Box(a.x0() + 1, a.z1() - 3, a.x1() - 1, a.z1() - 1), lo + 1);
         else k.put(left ? a.x0() + 1 : a.x1() - 1, lo + 1, a.z1() - 1, B("decorated_pot"));
