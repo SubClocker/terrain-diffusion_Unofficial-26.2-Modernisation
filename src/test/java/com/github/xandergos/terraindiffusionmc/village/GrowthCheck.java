@@ -462,15 +462,22 @@ public final class GrowthCheck {
         return Double.NaN;
     }
 
+    /** The fields of a place as they are drawn. */
+    private record Drawn(SettlementPlan p, Map<Long, FieldNet.Field[]> chunks) {
+        FieldNet.Field at(int x, int z) {
+            return chunks.computeIfAbsent(BlockPos.asLong(x >> 4, 0, z >> 4), k -> Fields.shown(p, x & ~15, z & ~15, RoadTile.of(x >> 4, z >> 4), 0))[(z & 15) << 4 | x & 15];
+        }
+    }
+
     /** Whether an animal of an enclosed pasture can get out of it, and where. */
-    private static void strays(SettlementPlan p, Ground g, FieldNet net, FieldNet.Field f, double[] at) {
+    private static void strays(SettlementPlan p, Ground g, Drawn net, FieldNet.Field f, double[] at) {
         int x0 = (int) Math.floor(at[0]), z0 = (int) Math.floor(at[1]);
         Map<Long, long[]> seen = new HashMap<>();   // from where, how far outside
         ArrayDeque<double[]> next = new ArrayDeque<>();
         seen.put(BlockPos.asLong(x0, 0, z0), new long[]{0, 0});
         next.add(new double[]{x0, g.surface(x0, z0), z0, 0});
         pens++;
-        while (!next.isEmpty() && seen.size() < 30000) {
+        while (!next.isEmpty() && seen.size() < 200000) {
             double[] q = next.poll();
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 int x = (int) q[0] + d.getStepX(), z = (int) q[2] + d.getStepZ();
@@ -478,7 +485,7 @@ public final class GrowthCheck {
                 if (seen.containsKey(k)) continue;
                 double y = hoof(g, x, q[1], z);
                 if (Double.isNaN(y)) continue;
-                long far = net.at(x + 0.5, z + 0.5) == f ? 0 : (long) q[3] + 1;
+                long far = net.at(x, z) == f ? 0 : (long) q[3] + 1;
                 seen.put(k, new long[]{BlockPos.asLong((int) q[0], 0, (int) q[2]), far});
                 next.add(new double[]{x, y, z, far});
                 if (far < 7) continue;
@@ -493,14 +500,14 @@ public final class GrowthCheck {
     }
 
     /** Prints the blocks round a hole in a fence: how high the ground is, and what stands on it. */
-    private static void hole(SettlementPlan p, Ground g, FieldNet net, FieldNet.Field f, int x0, int z0) {
-        StringBuilder o = new StringBuilder("HOLE " + x0 + " " + z0 + " " + p.land.kind + "\n");
+    private static void hole(SettlementPlan p, Ground g, Drawn net, FieldNet.Field f, int x0, int z0) {
+        StringBuilder o = new StringBuilder("HOLE " + x0 + " " + z0 + " " + p.land.kind + (f.common ? ", between the houses" : "") + ", fenced " + p.land.shut(f) + ", style " + p.boundaryStyle + ", ground " + g.get(x0, g.surface(x0, z0) - 1, z0) + "\n");
         for (int z = z0 - 6; z <= z0 + 6; z++) {
             for (int x = x0 - 8; x <= x0 + 8; x++) {
                 int s = g.surface(x, z), n = 0;
                 while (n < 5 && !g.get(x, s + n, z).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty()) n++;
                 String b = n == 0 ? "." : BuiltInRegistries.BLOCK.getKey(g.get(x, s, z).getBlock()).getPath();
-                o.append(String.format(Locale.ROOT, "%s%3d%-3s%d ", net.at(x + 0.5, z + 0.5) == f ? "" : "'", s, b.length() > 3 ? b.substring(b.lastIndexOf('_') + 1).substring(0, Math.min(3, b.length() - b.lastIndexOf('_') - 1)) : b, n));
+                o.append(String.format(Locale.ROOT, "%s%3d%-3s%d ", net.at(x, z) == f ? "" : Fields.kind(net.at(x, z)) == ' ' ? "'" : "" + Fields.kind(net.at(x, z)), s, b.length() > 3 ? b.substring(b.lastIndexOf('_') + 1).substring(0, Math.min(3, b.length() - b.lastIndexOf('_') - 1)) : b, n));
             }
             o.append('\n');
         }
@@ -590,9 +597,10 @@ public final class GrowthCheck {
             herds += grazed.size();
             for (FieldNet.Field f : grazed) if (!met.contains(f)) bare++;
             Set<FieldNet.Field> tried = new HashSet<>();
+            Drawn drawn = new Drawn(p, new HashMap<>());
             for (double[] q : g.at) {
-                FieldNet.Field f = net.at(q[0], q[1]);
-                if (grazed.contains(f) && !f.open && tried.add(f)) strays(p, g, net, f, q);
+                FieldNet.Field f = drawn.at((int) Math.floor(q[0]), (int) Math.floor(q[1]));
+                if (grazed.contains(f) && !f.open && tried.add(f)) strays(p, g, drawn, f, q);
             }
         }
         if (most > CROWD || herd > HERD) crowded += " " + p.centreX + " " + p.centreZ + " has " + herd + " animals, " + most + " in one chunk;";

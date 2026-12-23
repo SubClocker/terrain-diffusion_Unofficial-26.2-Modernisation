@@ -14,7 +14,9 @@ import java.util.Set;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FarmlandBlock;
+import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -81,6 +83,7 @@ final class RoadWorks {
         for (RoadTile.Way w : ways) surface(w);
         l.smooth(24);
         l.even();
+        for (RoadTile.Way w : ways) gaps(w);
         for (RoadTile.Way w : ways) for (int e = 0; e < 2; e++) if (e == 0 ? w.shore0 : w.shore1) landing(w, e);
         for (RoadTile.Way w : ways) stops(w);
         crossroads();
@@ -123,6 +126,20 @@ final class RoadWorks {
             Bridges.Job job = new Bridges.Job(pal, 2 * wi + 1, w.cls() == RoadNetwork.PATH, w.cls() <= RoadNetwork.TRUNK, wealth, SettlementIndex.mix(k.key, sp.cross(), sp.from()));
             String s = Bridges.build(l, w.r, sp, job) + " " + sp.length();
             if (keep) tile.bridges.add(s + " at " + (sp.alongX() ? (sp.from() + sp.to()) / 2 + "," + sp.cross() : sp.cross() + "," + (sp.from() + sp.to()) / 2));
+        }
+    }
+
+    /** Where a way comes to another one's deck from the side, the rail lets it through. */
+    private void gaps(RoadTile.Way w) {
+        for (int i = 0; i < w.r.n; i++) {
+            int cx = (int) Math.floor(w.r.x[i]), cz = (int) Math.floor(w.r.z[i]);
+            for (int z = cz - 1; z <= cz + 1; z++)
+                for (int x = cx - 1; x <= cx + 1; x++) {
+                    if (!t.in(x, z) || l.at(x, z) != Layout.BRIDGE || Math.hypot(x + 0.5 - w.r.x[i], z + 0.5 - w.r.z[i]) > 0.9) continue;
+                    int y = l.lv[t.i(x, z)] + 1 >> 1;
+                    BlockState b = l.o.get(x, y, z);
+                    if (b != null && (b.getBlock() instanceof WallBlock || b.getBlock() instanceof FenceBlock)) l.o.set(x, y, z, Overlay.AIR);
+                }
         }
     }
 
