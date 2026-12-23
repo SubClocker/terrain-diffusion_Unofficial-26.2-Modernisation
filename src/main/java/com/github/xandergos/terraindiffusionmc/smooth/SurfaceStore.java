@@ -38,6 +38,8 @@ public final class SurfaceStore extends SurfaceView {
     private Corners last;
     /** How deep a box was in the ground when it last tried to move down; for whoever moves it, who sets it back to 0. */
     double sunk;
+    /** While a mob plans its way, which goes over cubes: they are what it asks for then. */
+    private boolean planning;
     /** Goes up with each change of the ground anywhere in the level. */
     private int version;
 
@@ -232,6 +234,15 @@ public final class SurfaceStore extends SurfaceView {
         version++;
         kept.clear();
         last = null;
+    }
+
+    /** Whether a mob plans its way now, see {@link SmoothWalk#of}. */
+    boolean planning() {
+        return planning;
+    }
+
+    public void planning(boolean planning) {
+        this.planning = planning;
     }
 
     int version() {

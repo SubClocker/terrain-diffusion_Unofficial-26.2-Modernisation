@@ -33,7 +33,8 @@ public final class SmoothWalk {
                 || who instanceof FallingBlockEntity || !SmoothTerrain.takesPart(who)) {
             return null;
         }
-        return l.terrainDiffusion$surface();
+        SurfaceStore store = l.terrainDiffusion$surface();
+        return store == null || store.planning() ? null : store;
     }
 
     public static @Nullable Entity who(CollisionContext context) {
