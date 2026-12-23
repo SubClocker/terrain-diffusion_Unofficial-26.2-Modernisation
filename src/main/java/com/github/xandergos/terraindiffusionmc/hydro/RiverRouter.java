@@ -549,7 +549,16 @@ public final class RiverRouter {
                 mi[k] += di;
                 mj[k] += dj;
             }
-            Reach o = new Reach(mi, mj, level, halfWidth, depth, bank, reachLimit, mouth, along, curvature, braid, detail);
+            return rest(new Reach(mi, mj, level, halfWidth, depth, bank, reachLimit, mouth, along, curvature, braid, detail));
+        }
+
+        /** The same reach with its water at other levels. */
+        Reach at(float[] level) {
+            return rest(new Reach(i, j, level, halfWidth, depth, bank, reachLimit, mouth, along, curvature, braid, detail));
+        }
+
+        /** Gives a copy of this reach what the constructor does not take. */
+        private Reach rest(Reach o) {
             o.junction = junction;
             o.discharge = discharge;
             o.floor = floor;
@@ -1123,7 +1132,17 @@ public final class RiverRouter {
 
     /** How far (m) a river's water stands below the ground under its channel: deeper for larger rivers. */
     static float incision(float q) {
-        return Math.min(6f, 1.5f + 0.02f * HydroNetwork.width(q));
+        float w = HydroNetwork.width(q), river = Math.min(6f, 1.5f + 0.02f * w);
+        return ExactPlaces.on() && w < BrookBeds.RIVER_M ? brookBank(w, river) : river;
+    }
+
+    /**
+     * Metre worlds: a brook's water stands 0.4 to 1 m below its meadow, not 1.5 m as where a block is several metres high:
+     * that would be a ditch. From 7 m of width to {@link BrookBeds#RIVER_M} it goes over to what rivers have.
+     */
+    private static float brookBank(float w, float river) {
+        float bank = Math.min(1f, 0.35f + 0.1f * w);
+        return bank + (river - bank) * smoothstep(Math.max(0f, (w - 7f) / (BrookBeds.RIVER_M - 7f)));
     }
 
     /** How much steeper than a valley's side the ground above a cut may stand. */
@@ -1985,6 +2004,7 @@ public final class RiverRouter {
         settleOnGround(reaches, lakes, fg, res.notes);
         int hung = meetRivers(reaches);
         if (hung > 0) res.notes.append(" [hanging ").append(hung).append("]");
+        if (ExactPlaces.on()) BrookLevels.lower(reaches, lakes, fg, res.notes);
         // the valleys the rivers now lie in, once their levels are settled
         int backed = LongProfile.backwater(reaches, fg);
         if (backed > 0) res.notes.append(" [backed up ").append(backed).append("]");

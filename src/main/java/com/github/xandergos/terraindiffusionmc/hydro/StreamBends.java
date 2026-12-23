@@ -62,6 +62,10 @@ final class StreamBends {
         /**
          * Blocks of {@code b} metres: a brook is one block wide whatever its flow, and nature's bends of two or three
          * blocks would be square steps. So the shortest wave is {@link #ROUND} blocks, evener and with fewer riffles.
+         *
+         * <p>Steep brooks still run straight, as they do in nature. Measured on 13 recorded cells at scale 8, in pieces of more
+         * than 25 blocks: 14 of 22 on slopes over 10 % and 5 on 2 to 5 % (the longest 41 blocks), which is meant to be so;
+         * under 2 % only 3 in 191 km, of 26 to 28 blocks, each the flank between two bends.
          */
         static Look blocks(float b) {
             return new Look(ROUND * b / WAVE, b, 7f, 12f, Math.min(1.5f, 0.4f * b), Math.min(0.9f, 0.25f * b), 1.5f * b, Math.max(0.12f, 0.1f * b),

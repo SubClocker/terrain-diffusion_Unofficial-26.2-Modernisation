@@ -29,6 +29,11 @@ public final class BrookBeds {
     private BrookBeds() {
     }
 
+    /** How far a channel of this width (m) is drawn here and not by the carver: 1 for a brook, falling to 0 for a river. */
+    public static float share(float width) {
+        return 1f - RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (width - BROOK_M) / (RIVER_M - BROOK_M))));
+    }
+
     /**
      * Draws the small streams of a tile.
      *
@@ -41,10 +46,12 @@ public final class BrookBeds {
      * @param level  out: the water's level there (m)
      * @param depth  out: how deep the bed lies under it (m): 0 at the bank and beyond
      * @param share  out, or null: how far the stream is drawn here, 1 for a brook, falling to 0 for a river
+     * @param bend   out, or null: which side of a bend this is, -1 inside to 1 outside, by how sharp it is; 0 on the middle
+     *               line and where the stream runs straight. Beyond the banks too, up to the rim
      * @return false where no small stream is near: then nothing was written
      */
     public static boolean draw(RiverRouter.CellRivers[] cells, int ci0, int cj0, int ci1, int cj1, int z0, int x0, int rows, int cols,
-                               float rim, float[] beyond, float[] level, float[] depth, float[] share) {
+                               float rim, float[] beyond, float[] level, float[] depth, float[] share, float[] bend) {
         boolean any = false;
         for (int c = 0; c < cells.length; c++) {
             RiverRouter.CellRivers cr = cells[c];
@@ -76,6 +83,7 @@ public final class BrookBeds {
                         Arrays.fill(level, 0, rows * cols, 0f);
                         Arrays.fill(depth, 0, rows * cols, 0f);
                         if (share != null) Arrays.fill(share, 0, rows * cols, 0f);
+                        if (bend != null) Arrays.fill(bend, 0, rows * cols, 0f);
                         any = true;
                     }
                     double dy = by - ay, dx = bx - ax, l2 = dy * dy + dx * dx, l = Math.sqrt(l2);
@@ -91,14 +99,15 @@ public final class BrookBeds {
                             if (out > rim || out >= beyond[p]) continue;
                             beyond[p] = out;
                             level[p] = (float) (r.level[k] + t * (r.level[k + 1] - r.level[k]));
-                            if (share != null) share[p] = 1f - RiverRouter.smoothstep(Math.max(0f, (2f * hw - BROOK_M) / (RIVER_M - BROOK_M)));
+                            if (share != null) share[p] = share(2f * hw);
+                            double u = d / half, side = l > 0 ? Math.signum(py * dx - px * dy) * Math.min(1, u) : 0;
+                            double turn = Math.max(-1, Math.min(1, (r.curvature[k] + t * (r.curvature[k + 1] - r.curvature[k])) * 4 * half));
+                            if (bend != null) bend[p] = (float) (turn * side);
                             if (out >= 0f) {
                                 depth[p] = 0f;
                                 continue;
                             }
                             // a hollow across, deeper towards the outer bank of a bend
-                            double u = d / half, side = l > 0 ? Math.signum(py * dx - px * dy) * u : 0;
-                            double turn = Math.max(-1, Math.min(1, (r.curvature[k] + t * (r.curvature[k + 1] - r.curvature[k])) * 4 * half));
                             double deep = r.depth[k] + t * (r.depth[k + 1] - r.depth[k]);
                             depth[p] = (float) (deep * (1 - u * u) * (1 + 0.5 * turn * side));
                         }

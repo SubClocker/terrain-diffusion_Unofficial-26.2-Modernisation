@@ -842,7 +842,25 @@ final class RiverCarver {
         }
 
         keepIn(elev, water, flow, near, v4 ? ground0 : null, H, W, scale, sea, v7);
+        if (ExactPlaces.on() && near != null) leaveBrooks(elev, water, near, lake);
         return new Result(water, flow, bed, speed);
+    }
+
+    /**
+     * Metre worlds: leaves the channels of small streams to the last pass, which draws them a metre to the column
+     * ({@link com.github.xandergos.terraindiffusionmc.hydro.BrookBeds}). Their valley stays as carved and their pixels keep
+     * their water, which marks them for what grows and lives there; but the ground in them reaches just over it. Channels
+     * between its two widths keep part of their bed.
+     */
+    private static void leaveBrooks(float[] elev, short[] water, Near near, float[] lake) {
+        for (int p = 0; p < elev.length; p++) {
+            if (water[p] == NO_WATER || !near.has(p) || lake != null && !Float.isNaN(lake[p])) continue;
+            boolean second = near.d[p] >= near.hw[p] && near.best2[p] != Float.MAX_VALUE && near.d2[p] < near.hw2[p];
+            float share = com.github.xandergos.terraindiffusionmc.hydro.BrookBeds.share(2f * (second ? near.hw2[p] : near.hw[p]));
+            if (share <= 0f) continue;
+            float top = Math.min(second ? near.level2[p] : near.level[p], water[p] + 0.5f) + 0.15f;
+            if (top > elev[p]) elev[p] = lerp(elev[p], top, share);
+        }
     }
 
     /** Keeps the water in: ground beside a channel reaches at least the water's surface. */
