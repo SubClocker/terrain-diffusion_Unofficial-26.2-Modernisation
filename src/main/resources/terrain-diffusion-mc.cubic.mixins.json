@@ -1,0 +1,30 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.github.xandergos.terraindiffusionmc.mixin.cubic",
+  "plugin": "com.github.xandergos.terraindiffusionmc.cubic.CubicMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "BlockPosWideMixin",
+    "ChunkAccessTallMixin",
+    "ChunkDataWideMixin",
+    "DimensionTypeWideMixin",
+    "LevelChunkTallMixin",
+    "LightEngineTallMixin",
+    "MinecraftServerWideMixin",
+    "NoiseSettingsWideMixin",
+    "ProtoChunkLight",
+    "SectionPosWideMixin",
+    "ServerLightTallMixin",
+    "SetBlockTallMixin"
+  ],
+  "client": [
+    "ClientLightTallMixin",
+    "MinecraftWideMixin",
+    "RotatingSectionStorageWideMixin",
+    "ViewAreaWideMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

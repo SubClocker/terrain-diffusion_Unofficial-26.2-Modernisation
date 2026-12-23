@@ -1,0 +1,44 @@
+package cubicproof;
+
+import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
+
+/** -Dtd.link=class,class: loads and links (verifies) each class as the mixins leave it, says how it went, and ends. -Dtd.check=columns,light: those checks too, on the same classes. */
+public class LinkCheck implements PreLaunchEntrypoint {
+    @Override
+    public void onPreLaunch() {
+        String l = System.getProperty("td.link");
+        if (l == null) return;
+        int bad = 0;
+        for (String n : l.split(",")) {
+            try {
+                Class<?> c = Class.forName(n, false, LinkCheck.class.getClassLoader());
+                int own = 0;
+                for (var m : c.getDeclaredMethods()) if (m.getName().contains("td$")) own++;
+                System.out.println("[link] OK " + n + ", handlers of ours: " + own);
+            } catch (Throwable t) {
+                bad++;
+                Throwable r = t;
+                while (r.getCause() != null) r = r.getCause();
+                System.out.println("[link] FAIL " + n + ": " + t.toString().lines().findFirst().orElse("") + " / " + r.toString().lines().limit(6).toList());
+            }
+        }
+        System.out.println("[link] " + bad + " bad");
+        if (System.getProperty("td.check") != null) {
+            net.minecraft.SharedConstants.tryDetectVersion();
+            net.minecraft.server.Bootstrap.bootStrap();
+        }
+        for (String c : System.getProperty("td.check", "").split(",")) {
+            try {
+                if (c.equals("columns")) ColumnCheck.main(null);
+                if (c.equals("light")) LightCheck.main(null);
+                if (c.equals("rock")) RockCheck.main(null);
+            } catch (Throwable t) {
+                bad++;
+                System.out.print("[link] " + c + " ended with ");
+                t.printStackTrace(System.out);
+            }
+        }
+        System.out.flush();
+        Runtime.getRuntime().halt(bad);
+    }
+}

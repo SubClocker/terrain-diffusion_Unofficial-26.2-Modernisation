@@ -1,0 +1,2 @@
+{"required": true, "package": "cubicproof.cubes.mixin", "plugin": "cubicproof.cubes.CubesPlugin", "compatibilityLevel": "JAVA_21",
+ "mixins": ["LevelChunkCubesMixin", "LevelCubesMixin", "PlayerChunkSenderCubesMixin", "ServerLevelCubesMixin"], "injectors": {"defaultRequire": 1}}

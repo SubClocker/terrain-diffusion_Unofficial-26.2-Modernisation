@@ -1,0 +1,324 @@
+package cubicproof;
+
+import com.github.xandergos.terraindiffusionmc.cubic.WidePos;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Util;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.SplittableRandom;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The rest of the first proof: the same random building in an ordinary world (the game's own packing) and at five places of the tall
+ * one must have the same blocks and the same light, on both sides, before and after saving; both kinds of world in turn in one
+ * session, with their Nether; places outside the range; a shadow from 8,000 blocks up; edits over the whole height.
+ */
+final class Worlds {
+    private static final int R = 12;
+    private static final long USUAL = 1L << 38 | 3L << 12 | 2L;
+    private int wrong;
+    private long[] ground;
+    private final Map<String, long[]> nether = new LinkedHashMap<>();
+
+    static void say(String s) {
+        System.out.println("[proof] " + s);
+    }
+
+    void must(boolean ok, String what) {
+        if (!ok) wrong++;
+        say((ok ? "ok    " : "WRONG ") + what);
+    }
+
+    /** x, y, z of the middle of each building in the tall world: the three heights near 0, and two corners of the planet. */
+    static final int[][] PLACES = {{0, 0, 0}, {1024, 8_000, 0}, {2048, -10_000, 0}, {19_902_464 + 1024, 8_000, 9_952_256}, {-19_902_464 + 2048, -10_000, -9_952_256}};
+
+    void run(ClientGameTestContext ctx) {
+        packing(ctx, null, false, "title before");
+        TestWorldSave plain, tall;
+        long[] first;
+        try (TestSingleplayerContext sp = Proof.create(ctx, "plain")) {
+            plain = sp.getWorldSave();
+            packing(ctx, sp, false, "ordinary world");
+            quiet(sp);
+            go(ctx, sp, PLACES[0]);
+            build(sp, PLACES[0]);
+            ground = digest(ctx, sp, PLACES[0]);
+            say("the ordinary world's building: " + text(ground));
+            shadow(ctx, sp, 1_500);
+            first = digest(ctx, sp, PLACES[0]);
+            nether("ordinary", ctx, sp, false);
+        }
+        packing(ctx, null, false, "title after an ordinary world");
+        List<long[]> before = new ArrayList<>();
+        Map<BlockPos, BlockState> edits = new LinkedHashMap<>();
+        try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {
+            tall = sp.getWorldSave();
+            packing(ctx, sp, true, "tall world");
+            quiet(sp);
+            for (int[] p : PLACES) {
+                go(ctx, sp, p);
+                build(sp, p);
+                long[] d = digest(ctx, sp, p);
+                before.add(d);
+                must(java.util.Arrays.equals(d, ground), "building at " + p[0] + " " + p[1] + " " + p[2] + " as in the ordinary world: " + text(d));
+            }
+            go(ctx, sp, PLACES[0]);
+            shadow(ctx, sp, 8_000);
+            must(java.util.Arrays.equals(before.get(0), digest(ctx, sp, PLACES[0])), "the first building is untouched by the shadow test");
+            edits(ctx, sp, edits);
+            outside(ctx, sp);
+            go(ctx, sp, PLACES[0]);
+            must(java.util.Arrays.equals(before.get(0), digest(ctx, sp, PLACES[0])), "the first building is untouched by what fell out of the world");
+            nether("tall", ctx, sp, true);
+        }
+        packing(ctx, null, false, "title after a tall world");
+        try (TestSingleplayerContext sp = plain.open()) {
+            packing(ctx, sp, false, "ordinary world opened after a tall one");
+            go(ctx, sp, PLACES[0]);
+            must(java.util.Arrays.equals(first, digest(ctx, sp, PLACES[0])), "the ordinary world is as it was");
+        }
+        try (TestSingleplayerContext sp = tall.open()) {
+            packing(ctx, sp, true, "tall world opened after an ordinary one");
+            for (int i = 0; i < PLACES.length; i++) {
+                go(ctx, sp, PLACES[i]);
+                must(java.util.Arrays.equals(before.get(i), digest(ctx, sp, PLACES[i])), "loaded again: building " + i);
+            }
+            go(ctx, sp, PLACES[0]);
+            int bad = sp.getServer().computeOnServer(s -> {
+                int n = 0;
+                for (var e : edits.entrySet()) if (s.overworld().getBlockState(e.getKey()) != e.getValue()) n++;
+                return n;
+            });
+            int badC = ctx.computeOnClient(mc -> {
+                int n = 0;
+                for (var e : edits.entrySet()) if (mc.level.getBlockState(e.getKey()) != e.getValue()) n++;
+                return n;
+            });
+            must(bad == 0 && badC == 0, edits.size() + " blocks over the whole height after loading: " + bad + " wrong on the server, " + badC + " on the client");
+        }
+        packing(ctx, null, false, "title at the end");
+        say(wrong == 0 ? "RESULT pass" : "RESULT " + wrong + " wrong");
+    }
+
+    static void quiet(TestSingleplayerContext sp) {
+        for (String c : new String[]{"gamerule advance_time false", "gamerule spawn_mobs false", "gamerule random_tick_speed 0", "weather clear 1000000", "time set 6000"}) sp.getServer().runCommand(c);
+    }
+
+    /** How each thread of the game packs (1, 2, 3) now. */
+    void packing(ClientGameTestContext ctx, TestSingleplayerContext sp, boolean wide, String when) {
+        long want = wide ? WidePos.pack(1, 2, 3) : USUAL;
+        Map<String, Long> got = new LinkedHashMap<>();
+        got.put("window", ctx.computeOnClient(mc -> BlockPos.asLong(1, 2, 3)));
+        try {
+            for (int i = 0; i < 4; i++) got.put("worker " + i, CompletableFuture.supplyAsync(() -> BlockPos.asLong(1, 2, 3), Util.backgroundExecutor()).get(20, TimeUnit.SECONDS));
+            got.put("disk", CompletableFuture.supplyAsync(() -> BlockPos.asLong(1, 2, 3), Util.ioPool()).get(20, TimeUnit.SECONDS));
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+        if (sp != null) got.put("server", sp.getServer().computeOnServer(s -> BlockPos.asLong(1, 2, 3)));
+        must(got.values().stream().allMatch(v -> v == want), when + ": packed " + (wide ? "wide" : "as usual") + " on " + got.keySet());
+    }
+
+    static void go(ClientGameTestContext ctx, TestSingleplayerContext sp, int[] p) {
+        sp.getServer().runCommand("gamemode spectator @a");
+        sp.getServer().runCommand("tp @a " + p[0] + ".5 " + (p[1] + 20) + " " + p[2] + ".5 0 60");
+        ctx.waitTicks(10);
+        ctx.waitFor(mc -> {
+            for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++)
+                if (!mc.level.hasChunk((p[0] >> 4) + dx, (p[2] >> 4) + dz)) return false;
+            return true;
+        }, 2400);
+        light(ctx, sp);
+    }
+
+    /** Until the light engine has nothing left to do, and the client has heard of it. */
+    static void light(ClientGameTestContext ctx, TestSingleplayerContext sp) {
+        for (int i = 0, calm = 0; i < 1200 && calm < 5; i++) {
+            ctx.waitTicks(2);
+            calm = sp.getServer().computeOnServer(s -> s.overworld().getChunkSource().getLightEngine().hasLightWork()) || ctx.computeOnClient(mc -> mc.level.getLightEngine().hasLightWork()) ? 0 : calm + 1;
+        }
+        ctx.waitTicks(5);
+    }
+
+    private static final Block[] KINDS = {Blocks.STONE, Blocks.STONE, Blocks.GLASS, Blocks.GLOWSTONE, Blocks.OAK_LEAVES, Blocks.ICE, Blocks.SMOOTH_STONE_SLAB, Blocks.REDSTONE_LAMP, Blocks.SHROOMLIGHT};
+
+    /** 1,500 random blocks, a closed dark room with a lamp behind a wall, and a well. */
+    static void build(TestSingleplayerContext sp, int[] c) {
+        sp.getServer().runOnServer(s -> {
+            ServerLevel l = s.overworld();
+            SplittableRandom r = new SplittableRandom(99);
+            for (int i = 0; i < 1500; i++)
+                l.setBlock(new BlockPos(c[0] + r.nextInt(-10, 11), c[1] + r.nextInt(0, 12), c[2] + r.nextInt(-10, 11)), KINDS[r.nextInt(KINDS.length)].defaultBlockState(), 2 | 16);
+            for (int x = -4; x <= 4; x++) for (int y = 0; y <= 5; y++) for (int z = -4; z <= 4; z++) {
+                boolean wall = Math.abs(x) == 4 || Math.abs(z) == 4 || y == 0 || y == 5 || x == 0 && z < 3;
+                l.setBlock(new BlockPos(c[0] + x, c[1] + y, c[2] + z), (wall ? Blocks.STONE : x == -2 && y == 2 && z == -2 ? Blocks.GLOWSTONE : Blocks.AIR).defaultBlockState(), 2 | 16);
+            }
+            // broken again: the light must go back
+            for (int i = 0; i < 300; i++) l.setBlock(new BlockPos(c[0] + r.nextInt(-10, 11), c[1] + r.nextInt(6, 12), c[2] + r.nextInt(-10, 11)), Blocks.AIR.defaultBlockState(), 2 | 16);
+        });
+    }
+
+    /** Blocks, sky light and block light of the box around a building, on the server and on the client. */
+    static long[] digest(ClientGameTestContext ctx, TestSingleplayerContext sp, int[] c) {
+        light(ctx, sp);
+        long[] a = sp.getServer().computeOnServer(s -> digest(s.overworld(), c)), b = ctx.computeOnClient(mc -> digest(mc.level, c));
+        return new long[]{a[0], a[1], a[2], b[0], b[1], b[2]};
+    }
+
+    static long[] digest(Level l, int[] c) {
+        long[] h = new long[3];
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int y = -4; y <= 18; y++) for (int z = -R; z <= R; z++) for (int x = -R; x <= R; x++) {
+            p.set(c[0] + x, c[1] + y, c[2] + z);
+            BlockState b = l.getBlockState(p);
+            // the ground's own kind differs from place to place
+            h[0] = h[0] * 1_000_003 + (y < 0 ? b.isAir() ? 1 : 2 : Block.getId(b));
+            h[1] = h[1] * 1_000_003 + l.getBrightness(LightLayer.SKY, p);
+            h[2] = h[2] * 1_000_003 + l.getBrightness(LightLayer.BLOCK, p);
+        }
+        return h;
+    }
+
+    static String text(long[] d) {
+        StringBuilder b = new StringBuilder();
+        for (long v : d) b.append(String.format("%08x ", (int) (v ^ v >>> 32)));
+        return b.toString();
+    }
+
+    /** A plate of 48 x 48 blocks high up: its shadow on the ground, and the light again once it is gone. */
+    void shadow(ClientGameTestContext ctx, TestSingleplayerContext sp, int y) {
+        int[] c = {64, 0, 0};
+        go(ctx, sp, c);
+        String open = sky(ctx, sp, c);
+        long t0 = System.nanoTime();
+        plate(sp, c, y, Blocks.STONE.defaultBlockState());
+        light(ctx, sp);
+        long t1 = System.nanoTime();
+        String shade = sky(ctx, sp, c);
+        plate(sp, c, y, Blocks.AIR.defaultBlockState());
+        light(ctx, sp);
+        String again = sky(ctx, sp, c);
+        // full shade under the middle: 24 blocks from the edge, light falls by one a block from 15 past the edge
+        must(open.equals("15 15 15 / 15 15 15") && shade.equals("0 4 15 / 0 4 15") && again.equals(open),
+                String.format("shadow of a plate at %d on the ground at 0 (middle, 10 inside the edge, outside; server / client): %s, before %s, after %s; %.1f s and %.1f s", y, shade, open, again, (t1 - t0) / 1e9, (System.nanoTime() - t1) / 1e9));
+    }
+
+    private static void plate(TestSingleplayerContext sp, int[] c, int y, BlockState b) {
+        sp.getServer().runOnServer(s -> {
+            for (int x = -24; x < 24; x++) for (int z = -24; z < 24; z++) s.overworld().setBlock(new BlockPos(c[0] + x, y, c[2] + z), b, 2 | 16);
+        });
+    }
+
+    private static String sky(ClientGameTestContext ctx, TestSingleplayerContext sp, int[] c) {
+        int[][] at = {{0, 20, 0}, {-14, 20, 0}, {-40, 20, 0}}; // above every hill
+        String a = "", b = "";
+        for (int[] o : at) {
+            BlockPos p = new BlockPos(c[0] + o[0], o[1], c[2]);
+            a += sp.getServer().computeOnServer(s -> s.overworld().getBrightness(LightLayer.SKY, p)) + " ";
+            b += ctx.computeOnClient(mc -> mc.level.getBrightness(LightLayer.SKY, p)) + " ";
+        }
+        return a + "/ " + b.trim();
+    }
+
+    /** 10,000 blocks at random heights over the whole world, read back on both sides. */
+    void edits(ClientGameTestContext ctx, TestSingleplayerContext sp, Map<BlockPos, BlockState> edits) {
+        SplittableRandom r = new SplittableRandom(5);
+        for (int i = 0; i < 10_000; i++) {
+            int y = i < 20 ? WidePos.MIN_Y + i % 10 : i < 40 ? WidePos.MAX_Y - i % 10 : r.nextInt(WidePos.MIN_Y, WidePos.MAX_Y + 1);
+            if (y > -40 && y < 60) y += 200;
+            edits.put(new BlockPos(r.nextInt(-32, 48), y, r.nextInt(-32, 48)), KINDS[r.nextInt(KINDS.length)].defaultBlockState());
+        }
+        sp.getServer().runOnServer(s -> edits.forEach((p, b) -> s.overworld().setBlock(p, b, 2 | 16)));
+        light(ctx, sp);
+        int bad = sp.getServer().computeOnServer(s -> (int) edits.entrySet().stream().filter(e -> s.overworld().getBlockState(e.getKey()) != e.getValue()).count());
+        int badC = ctx.computeOnClient(mc -> (int) edits.entrySet().stream().filter(e -> mc.level.getBlockState(e.getKey()) != e.getValue()).count());
+        must(bad == 0 && badC == 0, edits.size() + " blocks from " + WidePos.MIN_Y + " to " + WidePos.MAX_Y + ": " + bad + " wrong on the server, " + badC + " on the client");
+    }
+
+    /** Things below, above and beside the world. */
+    void outside(ClientGameTestContext ctx, TestSingleplayerContext sp) {
+        TestServerContext server = sp.getServer();
+        String made = server.computeOnServer(s -> {
+            ServerLevel l = s.overworld();
+            StringBuilder b = new StringBuilder();
+            for (int y : new int[]{WidePos.MIN_Y - 20, WidePos.MIN_Y - 60, -13_000, WidePos.MAX_Y + 3, WidePos.MAX_Y + 60, 14_000, 60_000, 5_000_000}) {
+                var e = EntityTypes.PIG.create(l, EntitySpawnReason.COMMAND);
+                e.snapTo(8.5, y, 8.5);
+                b.append(y).append(l.addFreshEntity(e) ? " made, " : " refused, ");
+                BlockPos p = new BlockPos(8, y, 8);
+                l.setBlock(p, Blocks.GLOWSTONE.defaultBlockState(), 3);
+                l.getChunkSource().getLightEngine().checkBlock(p);
+                l.updateNeighborsAt(p, Blocks.STONE);
+                l.scheduleTick(p, Blocks.STONE, 1);
+            }
+            return b.toString();
+        });
+        ctx.waitTicks(60);
+        say("things outside the height: " + made);
+        for (int y : new int[]{13_000, 200_000, -11_140}) {
+            server.runCommand("gamemode spectator @a");
+            server.runCommand("tp @a 0.5 " + y + " 0.5");
+            ctx.waitTicks(30);
+            say("player at y " + ctx.computeOnClient(mc -> (int) mc.player.getY()));
+        }
+        // past the side: the game lets a command go to +-30 million
+        for (int[] q : new int[][]{{25_000_000, 0}, {0, 15_000_000}}) {
+            server.runCommand("tp @a " + q[0] + " 100 " + q[1]);
+            ctx.waitTicks(100);
+            say("player at " + ctx.computeOnClient(mc -> mc.player.blockPosition().toShortString()) + ", chunk there " + ctx.computeOnClient(mc -> mc.level.hasChunk(q[0] >> 4, q[1] >> 4)));
+        }
+        must(true, "no crash outside the range");
+    }
+
+    /** The Nether of the same seed: blocks and light of 25 chunks, the same under both packings. */
+    void nether(String which, ClientGameTestContext ctx, TestSingleplayerContext sp, boolean compare) {
+        ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("the_nether"));
+        sp.getServer().runCommand("gamemode spectator @a");
+        sp.getServer().runCommand("execute in minecraft:the_nether run tp @a 0.5 60 0.5");
+        ctx.waitTicks(40);
+        for (int i = 0, calm = 0; i < 900 && calm < 5; i++) {
+            ctx.waitTicks(2);
+            calm = sp.getServer().computeOnServer(s -> {
+                ServerLevel l = s.getLevel(key);
+                for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) if (l.getChunkSource().getChunkNow(x, z) == null) return true;
+                return l.getChunkSource().getLightEngine().hasLightWork();
+            }) ? 0 : calm + 1;
+        }
+        long[] d = sp.getServer().computeOnServer(s -> {
+            ServerLevel l = s.getLevel(key);
+            long[] h = new long[3];
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            for (int x = -32; x < 48; x++) for (int z = -32; z < 48; z++) for (int y = 0; y < 128; y++) {
+                BlockState b = l.getBlockState(p.set(x, y, z));
+                h[0] = h[0] * 1_000_003 + Block.getId(b);
+                h[1] += b.getLightEmission();
+                h[2] = h[2] * 1_000_003 + l.getBrightness(LightLayer.BLOCK, p);
+            }
+            return h;
+        });
+        nether.put(which, d);
+        say("the Nether of the " + which + " world: " + text(d));
+        if (compare) must(java.util.Arrays.equals(d, nether.get("ordinary")), "the Nether has the same blocks and light under both packings");
+        sp.getServer().runCommand("execute in minecraft:overworld run tp @a 0.5 20 0.5");
+        ctx.waitTicks(40);
+    }
+}
