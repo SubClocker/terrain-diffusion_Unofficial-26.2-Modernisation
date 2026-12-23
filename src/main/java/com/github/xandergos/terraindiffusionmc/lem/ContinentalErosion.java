@@ -133,6 +133,11 @@ public final class ContinentalErosion {
         public double freeboard = 0;
         /** How much (either way) the grain of the rocks favours one way down over another. */
         public double grain = 0.4;
+        /**
+         * What the air takes from open water in a year (m), on the plates' grid: lakes and the plains rivers cross lose
+         * it, so dry basins keep no way out. Null: no lake loses anything and every basin overflows.
+         */
+        public float[] lakeEvap;
         /** Crust and mantle density ratio. */
         public double rhoRatio = 2700.0 / 3300.0;
         /**
@@ -173,6 +178,8 @@ public final class ContinentalErosion {
         public short[] surface;
         /** On the plates' grid: mean surface (m) over its land, erosion rate (m/Myr) now, drainage (m3/yr, the largest). */
         public float[] mean, erosionRate, drainage;
+        /** Share of each cell of the plates' grid whose water never reaches the sea. */
+        public float[] closed;
         /** On the plates' grid: how much the ground changes the rain (1 = not at all). */
         public float[] rain;
     }
@@ -194,6 +201,8 @@ public final class ContinentalErosion {
         final short[] we, wn;
         /** Rock cut in the last step (m), then the sediment on its way down (m3); its share of the river's volume. */
         final float[] sed, conc;
+        /** The discharge (m3/yr) below which a river's bed is as steep as at this one: those that dry up. */
+        float leastQ;
         /** The hollow a cell lies in (their number), or -1: hollows are numbered as the flood finds them. */
         final int[] hollow;
         int hollows;
@@ -350,12 +359,13 @@ public final class ContinentalErosion {
                 L = refine(L, fine, g, start, str, s, p);
                 means(L, fine, g, L.z, zc, landShare);
                 // (the discharge, for the alluvial grade of the first flood)
-                discharge(L, fine, g, precip, rain);
+                discharge(L, fine, g, precip, rain, p, null);
                 Arrays.fill(L.zf, 0f);
                 flood(L, 1e-7, 1, 0);
                 receivers(L, p.grain, (int) p.seed);
                 order(L);
-                accumulate(L);
+                accumulate(L, false);
+                L.leastQ = p.lakeEvap == null ? 0 : 2e7f;
             }
             final Level l = L;
             long c1 = System.nanoTime();
@@ -419,8 +429,8 @@ public final class ContinentalErosion {
             if (p.windU != null && t0 >= p.rainFrom - 1e-6) rain = rain(l, fine, g, p);
             long c4 = System.nanoTime();
             tm[3] += c4 - c3;
-            discharge(l, fine, g, precip, rain);
-            accumulate(l);
+            discharge(l, fine, g, precip, rain, p, p.lakeEvap);
+            accumulate(l, p.lakeEvap != null);
             // ---- 4. the rock cut in the last step fills the hollows on its way down
             deposit(l, fine, g, precip, p.weather, prev > 0 ? dt / prev : 1, dt * 1e6);
             prev = dt;
@@ -477,9 +487,22 @@ public final class ContinentalErosion {
             int k = coarseOf(l, fine, g, l.cell[i]);
             if (k >= 0) res.drainage[k] = Math.max(res.drainage[k], l.q[i]);
         }
+        // (receivers first: a cell's water ends on the way when its own river or one further down dries up)
+        res.closed = new float[gn];
+        double shut = 0, all = 0;
+        for (int a = 0; a < l.n; a++) {
+            int i = l.stack[a], r = l.rec[i], k = coarseOf(l, fine, g, l.cell[i]), row = l.cell[i] / l.w;
+            boolean ends = l.q[i] <= 1.01f * DRY || r >= 0 && l.mark[r] != 0;
+            l.mark[i] = (byte) (ends ? 1 : 0);
+            double area = l.dx[row] * l.dy;
+            all += area;
+            if (!ends) continue;
+            shut += area;
+            if (k >= 0) res.closed[k] += (float) (area / g.area[k / g.w]);
+        }
         res.rain = rain;
-        if (p.debug) System.out.printf(java.util.Locale.ROOT, "erosion: land cells %d; freeboard kept by %.2f m/Myr; set-up %.1f uplift %.1f flood %.1f route+rain %.1f incise %.1f s%n",
-                l.n, given / Math.max(1, p.freeboardTo - p.times[0]), tm[0] / 1e9, tm[1] / 1e9, tm[2] / 1e9, tm[3] / 1e9, tm[4] / 1e9);
+        if (p.debug) System.out.printf(java.util.Locale.ROOT, "erosion: land cells %d; without outlet to the sea %.1f %%; freeboard kept by %.2f m/Myr; set-up %.1f uplift %.1f flood %.1f route+rain %.1f incise %.1f s%n",
+                l.n, 100 * shut / all, given / Math.max(1, p.freeboardTo - p.times[0]), tm[0] / 1e9, tm[1] / 1e9, tm[2] / 1e9, tm[3] / 1e9, tm[4] / 1e9);
         return res;
     }
 
@@ -640,7 +663,7 @@ public final class ContinentalErosion {
 
     /** The grade a cell needs to drain, from its discharge and the sediment in it in the last step. */
     private static double grade(Level l, int i, double agrade, double load, int seed) {
-        double q = l.q[i] > 0 ? l.q[i] : 2e7;
+        double q = l.q[i] > 0 ? Math.max(l.q[i], l.leastQ) : 2e7;
         double u = (LandscapeEvolution.mix(seed, l.cell[i] / l.w * l.s, l.cell[i] % l.w * l.s) & 4095) / 4095.0;
         double steep = Math.max(0.7, Math.min(5, Math.sqrt(l.conc[i] / load)));
         return agrade * steep / Math.cbrt(q / 5e12) * (0.15 + 1.7 * u);
@@ -723,26 +746,78 @@ public final class ContinentalErosion {
         l.slices = Arrays.copyOf(cut, cuts);
     }
 
-    /** Runoff of each cell (m3/yr): a Budyko-like share of the rain, little in dry country, most in wet. */
-    private static void discharge(Level l, Fine f, Grid g, float[] precip, float[] rain) {
+    /** What the air takes from land in a year at most (m): of the rain P, P^2 / (P + this) runs off. */
+    static final double EVAP = 0.7;
+
+    /** Floodplain a river waters (m) over the root of its discharge (m3/yr): 300 m for 1 m3/s, 10 km for 1000. */
+    static final double PLAIN = 300 / Math.sqrt(3.156e7);
+
+    /** What is left (m3/yr) in a river that dries up. */
+    static final float DRY = 1e4f;
+
+    /**
+     * Runoff of each cell (m3/yr): a Budyko-like share of the rain, little in dry country, most in wet. With
+     * {@code lake} (m/yr) also what open water loses beyond that (in {@link Level#conc} until {@link #deposit} writes
+     * it): in hollows, and where a river runs at the grade of its own sediment.
+     */
+    private static void discharge(Level l, Fine f, Grid g, float[] precip, float[] rain, Params prm, float[] lake) {
         IntStream.range(0, l.h).parallel().forEach(r -> {
             double area = l.dx[r] * l.dy;
             for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
                 double x = (double) ((l.cell[i] - r * l.w) * l.s) / f.stride, y = (double) (r * l.s - f.row0) / f.stride;
                 double p = bilinear(precip, g, x, y);
                 if (rain != null) p *= bilinear(rain, g, x, y);
-                l.q[i] = (float) (p * p / (p + 0.7) * area);
+                if (lake != null) {
+                    boolean wet = l.hollow[i] >= 0;
+                    if (!wet) {
+                        int to = l.rec[i];
+                        double q = Math.max(l.q[i], 2e7), steep = Math.max(0.7, Math.min(5, Math.sqrt(l.conc[i] / prm.gradeLoad)));
+                        wet = l.zf[i] - (to < 0 ? 0f : l.zf[to]) <= 2 * prm.agrade * steep / Math.cbrt(q / 5e12) * l.len(r, l.dir[i]);
+                    }
+                    l.conc[i] = wet ? (float) Math.max(0, bilinear(lake, g, x, y) - EVAP * p / (p + EVAP)) : 0f;
+                }
+                l.q[i] = (float) (p * p / (p + EVAP) * area);
             }
         });
     }
 
-    private static void accumulate(Level l) {
-        IntStream.range(0, l.slices.length).parallel().forEach(t -> {
-            for (int a = l.slices[t] - 1, e = t == 0 ? 0 : l.slices[t - 1]; a >= e; a--) {
-                int i = l.stack[a], r = l.rec[i];
-                if (r >= 0) l.q[r] += l.q[i];
+    /**
+     * The runoff down the rivers. With {@code lakes} a hollow lets out only what the air over its water at the outlet's
+     * level cannot take up: one with too little inflow for that has no outlet, however high it lies (Tibet's and the
+     * Altiplano's lakes), its pass is not cut, and it stays the base level of the ground around it. A river on a plain
+     * of its own sediment loses water along the way and can end there (the Tarim, the Okavango).
+     */
+    private static void accumulate(Level l, boolean lakes) {
+        if (!lakes) {
+            IntStream.range(0, l.slices.length).parallel().forEach(t -> {
+                for (int a = l.slices[t] - 1, e = t == 0 ? 0 : l.slices[t - 1]; a >= e; a--) {
+                    int i = l.stack[a], r = l.rec[i];
+                    if (r >= 0) l.q[r] += l.q[i];
+                }
+            });
+            return;
+        }
+        final double[] thirst = new double[l.hollows];
+        for (int r = 0; r < l.h; r++) {
+            double area = l.dx[r] * l.dy;
+            for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) if (l.hollow[i] >= 0) thirst[l.hollow[i]] += l.conc[i] * area;
+        }
+        for (int a = l.n - 1; a >= 0; a--) {
+            int i = l.stack[a], r = l.rec[i], b = l.hollow[i];
+            double q = l.q[i];
+            if (b < 0) {
+                if (l.conc[i] > 0) {
+                    int row = l.cell[i] / l.w;
+                    q -= l.conc[i] * l.len(row, l.dir[i]) * Math.min(l.dx[row], PLAIN * Math.sqrt(q));
+                }
+            } else if (r < 0 || l.hollow[r] != b) {
+                double loss = Math.min(q, thirst[b]);
+                thirst[b] -= loss;
+                q -= loss;
             }
-        });
+            l.q[i] = (float) Math.max(DRY, q);
+            if (r >= 0) l.q[r] += l.q[i];
+        }
     }
 
     /**
@@ -753,6 +828,7 @@ public final class ContinentalErosion {
     private static void deposit(Level l, Fine fine, Grid g, float[] precip, double weather, double scale, double dtYr) {
         final float[] sed = l.sed;
         final double[] room = new double[l.hollows], in = new double[l.hollows], out = new double[l.hollows];
+        final boolean[] open = new boolean[l.hollows];
         // weathering takes a little everywhere above the plains
         IntStream.range(0, l.h).parallel().forEach(r -> {
             double area = l.dx[r] * l.dy, y = (double) (r * l.s - fine.row0) / fine.stride;
@@ -776,12 +852,13 @@ public final class ContinentalErosion {
         for (int a = l.n - 1; a >= 0; a--) {
             int i = l.stack[a], r = l.rec[i], b = l.hollow[i];
             double v = sed[i];
-            l.conc[i] = (float) (v / (l.q[i] * dtYr));
+            l.conc[i] = (float) (v / (Math.max(l.q[i], l.leastQ) * dtYr));
             if (b >= 0) {
                 in[b] += v;
                 v = 0;
                 // (what the hollow cannot take leaves with the water)
                 if (r < 0 || l.hollow[r] != b) {
+                    if (l.q[i] > 1.01f * DRY) open[b] = true;
                     v = Math.max(0, in[b] - room[b] - out[b]);
                     out[b] += v;
                 }
@@ -807,7 +884,10 @@ public final class ContinentalErosion {
                 float full = bilinear(num, g, x, y) / Math.max(1e-6f, bilinear(den, g, x, y)), zf = l.zf[i], z = l.z[i];
                 // however little the rivers bring, dust, salt and the shores' own waste leave no wide basin deep below
                 // its outlet (the Caspian and Chad about 50 m, Lake Eyre 120 m, the Great Salt Lake 270 m)
-                float deep = (1 - Math.min(1f, full)) * (zf - z), d = zf - z - DEEPEST * (float) (1 - Math.exp(-deep / DEEPEST));
+                float deep = (1 - Math.min(1f, full)) * (zf - z);
+                // (where no water leaves the outlet is not cut, and the basin gets what its rivers bring, no more: the
+                // Qaidam's and the Tarim's floors lie about 500 m below their outlets)
+                float d = zf - z - (open[l.hollow[i]] ? DEEPEST * (float) (1 - Math.exp(-deep / DEEPEST)) : deep);
                 // (and a floor below the sea's level holds water or salt up to a little above it)
                 d = Math.max(d, Math.min(zf, 5 + 0.25f * zf) - z);
                 if (d <= 0) continue;

@@ -2344,9 +2344,10 @@ final class PlanetTectonics {
 
     /**
      * On the grid: mean surface (m) of the land after uplift and erosion, relief above the isostatic platform (m),
-     * erosion rate now (m/Myr), drainage (m3/yr) and how much the ground changes the rain (1 = not at all).
+     * erosion rate now (m/Myr), drainage (m3/yr), how much the ground changes the rain (1 = not at all), and
+     * the share of each cell whose water never reaches the sea.
      */
-    float[] surface, relief, erosionRate, drainage, rain;
+    float[] surface, relief, erosionRate, drainage, rain, closed;
     /** The same surface (m) on every coarse cell of the hint (rows -ZP..ZP x {@link PlanetMap#NC}); 0 where it is not computed. */
     short[] fine;
     /** The continents' platform, swells, dynamic topography and stretched basins ({@link ContinentalIsostasy}). */
@@ -2442,6 +2443,13 @@ final class PlanetTectonics {
             p.hot = new float[N];
             for (int k = 0; k < N; k++) p.hot[k] = Math.min(1f, Math.max(hotArc[k], Math.max(gRoll[k], 0.7f * flatPast[k])));
         }
+        if (Boolean.getBoolean("td.planet.lemLakes")) {
+            // the evaporation of the rivers' lakes ({@link HydroNetwork}: 1.25 times the potential), but at the sea-level
+            // temperature: it goes with the sunshine, which height does not take away (Titicaca at 3,800 m loses about
+            // 1.7 m a year)
+            p.lakeEvap = new float[N];
+            for (int k = 0; k < N; k++) p.lakeEvap[k] = 1.25f * com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.pet(gT[k]) / 1000f;
+        }
         p.debug = Boolean.getBoolean("td.planet.lemDebug");
         String watch = System.getProperty("td.planet.lemWatch");
         if (watch != null) p.watch = java.util.Arrays.stream(watch.split(",")).mapToInt(Integer::parseInt).toArray();
@@ -2462,6 +2470,7 @@ final class PlanetTectonics {
         surface = r.mean;
         erosionRate = r.erosionRate;
         drainage = r.drainage;
+        closed = r.closed;
         rain = r.rain;
         relief = new float[N];
         for (int k = 0; k < N; k++) {
