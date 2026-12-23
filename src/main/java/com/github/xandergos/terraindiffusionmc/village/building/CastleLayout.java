@@ -483,14 +483,14 @@ final class CastleLayout {
             int[] lim = limits(a, keep);
             for (int k = 0; k < 16; k++) if (yard.on[k]) yard.c[k] = Math.max(yard.c[k], Math.min(lim[k], (int) Math.ceil((keep.r + 4.5) * len(k))));
             yard.corners();
-            if (!widen(yard, kg, 7)) { if (a == null) return false; yard = null; }
+            yard.edge = wealth == 0 || roll(7) < 0.4 && pal.wooded() ? Edge.PALISADE : Edge.FENCE;
+            if (!yardGate(yard, kg)) { if (a == null) return false; yard = null; }
         }
         if (yard != null) {
-            yard.edge = wealth == 0 || roll(7) < 0.4 && pal.wooded() ? Edge.PALISADE : Edge.FENCE;
             yard.thick = 1;
             yard.high = 3;
             yard.until = a == null ? NEVER : 1;
-            gate(yard, kg, 3);
+            yard.gate.until = yard.until;
             wards.add(yard);
         } else a.from = 0;   // no room for a yard of its own: the ward stands from the beginning
         towers.add(keep);
@@ -580,6 +580,28 @@ final class CastleLayout {
             if (c > most) { most = c; best = k; }
         }
         return best;
+    }
+
+    /** The gate of the first yard: on the side it should have, or on another one where the tower does not stand right behind it; false where there is none. */
+    private boolean yardGate(Ward q, int first) {
+        int[] c = q.c.clone();
+        boolean[] on = q.on.clone();
+        for (int turn : new int[]{0, 4, 12, 8}) {
+            int k = first + turn & 15;
+            System.arraycopy(c, 0, q.c, 0, 16);
+            System.arraycopy(on, 0, q.on, 0, 16);
+            q.corners();
+            if (!widen(q, k, 7)) continue;
+            gate(q, k, 3);
+            Direction r = q.gate.out.getClockWise();
+            boolean ok = true;
+            for (int o = -4; o <= 5 && ok; o++) for (int a = -2; a <= 2; a++) {
+                int x = q.gate.x + r.getStepX() * a + q.gate.out.getStepX() * o, z = q.gate.z + r.getStepZ() * a + q.gate.out.getStepZ() * o;
+                if (!has(x, z) || wet[z * w + x] || keep.in(x, z, keep.r + 1)) ok = false;
+            }
+            if (ok) return true;
+        }
+        return false;
     }
 
     private void gate(Ward q, int k, int kind) {

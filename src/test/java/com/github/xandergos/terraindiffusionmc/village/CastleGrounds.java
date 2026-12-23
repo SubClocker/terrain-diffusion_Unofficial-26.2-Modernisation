@@ -155,7 +155,10 @@ public final class CastleGrounds {
     }
 
     /** The plan of a site as the world would make it. */
-    static CastlePlan plan(Land l, Castles.Site s, Palette pal) { return CastlePlan.of(s, pal, l.terrain(s.radius() + 56)); }
+    static CastlePlan plan(Land l, Castles.Site s, Palette pal) { return CastlePlan.of(s, pal, l.terrain(s.radius() + 56), CAUGHT); }
+
+    /** What was drawn and not taken since something in it cannot be reached: the plan looks for that itself. */
+    static final List<String> CAUGHT = new ArrayList<>();
 
     /** Draws a plan chunk by chunk, in one order or another. */
     static void chunks(Land l, Castles.Site s, CastlePlan p, boolean odd) {
