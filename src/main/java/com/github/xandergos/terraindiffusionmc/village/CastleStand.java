@@ -47,7 +47,7 @@ final class CastleStand extends LoneStand {
     /** What stands for a castle in its own frame; null where nothing found room. */
     static CastleStand of(Castles.Standing at) {
         Castles.Site s = at.site();
-        return KEPT.of(s.of().id(), at.shift(), () -> plan(s), () -> Castles.none(s.of()));
+        return KEPT.of(s.of().id(), s.of().world(), at.shift(), () -> plan(s), () -> Castles.none(s.of()));
     }
 
     private static CastleStand plan(Castles.Site s) {

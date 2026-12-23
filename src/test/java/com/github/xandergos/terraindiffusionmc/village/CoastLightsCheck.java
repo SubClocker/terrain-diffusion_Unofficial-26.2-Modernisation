@@ -57,7 +57,7 @@ public class CoastLightsCheck {
         return (float) (Math.max(-60, Math.min(90, h)) * 0.5 + 9 * Math.sin(row / 9) * Math.cos(col / 11) + 4);
     }
 
-    private static SiteSearch.Land land(int i, int j, int n, int[] c) throws IOException {
+    static SiteSearch.Land land(int i, int j, int n, int[] c) throws IOException {
         asked.add(c);
         if (broken) throw new IOException("a passing failure");
         float[] e = new float[n * n];
@@ -80,8 +80,17 @@ public class CoastLightsCheck {
 
     private static Set<String> all(int order) {
         Set<String> s = new TreeSet<>();
-        for (CoastLights.Light l : lights(order)) s.add(l.toString());
+        for (CoastLights.Light l : lights(order)) s.add(SettlementListCheck.text(l));
         return s;
+    }
+
+    /** A light found in a world that has been closed since, as the world that is open now would find it. */
+    private static CoastLights.Light here(CoastLights.Light l) {
+        SettlementIndex.checkStamp();
+        int w = Home.now().world();
+        SettlementIndex.Settlement p = l.port().s();
+        return new CoastLights.Light(l.id(), l.kind(), l.x(), l.z(), l.wealth(), new SettlementIndex.Placed(new SettlementIndex.Settlement(p.id(), p.x(), p.z(), p.livelihood(), p.kind(), p.waterX(), p.waterZ(),
+                p.buildings(), p.suitability(), p.coreRadius(), p.radius(), p.seed(), p.guessX(), p.guessZ(), w), l.port().shiftX()), l.seed(), w);
     }
 
     public static void main(String[] args) throws Exception {
@@ -100,7 +109,7 @@ public class CoastLightsCheck {
     }
 
     /** The made-up coast, its climate and its ground, from now on. */
-    static void world() {
+    public static void world() {
         SettlementIndex.setForTools(SCALE, 42, 1);
         // nobody lives in the west: the coast there is as good, but cold and empty
         SiteClimate.setSource((i, j) -> new float[]{height(i + 0.5, j + 0.5) / device, j < -4 ? -25f : 11f, 700f, 800f, 30f});
@@ -127,7 +136,7 @@ public class CoastLightsCheck {
         SettlementIndex.open(null, null);
         ExecutorService pool = Executors.newFixedThreadPool(6);
         Set<String> got = Collections.synchronizedSet(new TreeSet<>());
-        for (int[] r : regions(7)) pool.execute(() -> CoastLights.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).forEach(l -> got.add(l.toString())));
+        for (int[] r : regions(7)) pool.execute(() -> CoastLights.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).forEach(l -> got.add(SettlementListCheck.text(l))));
         pool.shutdown();
         check("6 threads at once: the same lights", pool.awaitTermination(60, TimeUnit.SECONDS) && got.equals(want));
 
@@ -151,12 +160,14 @@ public class CoastLightsCheck {
         SettlementIndex.open(dir, null);
         broken = true;
         CoastLights.Light first = list.stream().filter(l -> l.kind() != CoastLights.Kind.HARBOUR).findFirst().orElseThrow();
-        check("ground that cannot be read decides nothing", CoastLights.onGround(first) == null && SettlementIndex.missed());
+        check("a light of a world that is closed has no place in this one", CoastLights.onGround(first) == null && SettlementIndex.missed());
+        check("ground that cannot be read decides nothing", CoastLights.onGround(here(first)) == null && SettlementIndex.missed());
         broken = false;
         int stand = 0, lost = 0;
         boolean dry = true, within = true, one = true, steps = true, port = true;
         List<CoastLights.Site> sites = new ArrayList<>();
-        for (CoastLights.Light l : list) {
+        for (CoastLights.Light old : list) {
+            CoastLights.Light l = here(old);
             boolean harbour = l.kind() == CoastLights.Kind.HARBOUR;
             SettlementIndex.Placed p = harbour ? SettlementIndex.onGround(l.port()) : null;
             asked.clear();
@@ -182,6 +193,23 @@ public class CoastLightsCheck {
         check("with a tower of a sensible height", steps);
         check("and know what they belong to", port);
         check("every light is found from all sides, " + lost + " not", lost == 0);
+        SettlementBook book = new SettlementBook();
+        java.util.UUID ann = new java.util.UUID(1, 2), bob = new java.util.UUID(3, 4);
+        Set<Long> seen = new java.util.HashSet<>();
+        boolean near = true, off = true;
+        for (CoastLights.Site s : sites) {
+            if (s == null || s.kind() == CoastLights.Kind.HARBOUR) continue;
+            book.visit(bob, s.x(), s.z() - 420);
+            off &= !book.lightsKnownTo(bob).contains(s.light().id());
+            book.visit(ann, s.x() + 350, s.z());
+            near &= seen.add(s.light().id()) && book.lightsKnownTo(ann).contains(s.light().id()) && s.light().equals(CoastLights.listed(s.light().id())) && CoastLights.decided(s.light());
+        }
+        check("a player discovers a light from 350 blocks, not from 420", near && off && !seen.isEmpty() && book.lightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
+        SettlementBook kept = SettlementBook.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, SettlementBook.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, book).getOrThrow()).getOrThrow();
+        check("which is kept with the world", kept.lightsKnownTo(ann).equals(seen) && kept.lightsKnownTo(bob).isEmpty());
+        long t = System.nanoTime();
+        for (int k = 0; k < 20000; k++) book.visit(bob, first.x() + k % 3000, first.z() + 400);
+        System.out.printf("a look at a player by the coast: %.1f us%n", (System.nanoTime() - t) / 2e7);
         boolean white = true, small = true, fires = true, far1 = true;
         Set<CoastLights.Colour> ports = new java.util.HashSet<>();
         for (CoastLights.Site s : sites) {
@@ -223,11 +251,12 @@ public class CoastLightsCheck {
         // worked out ahead of a player
         CoastLights.Light one1 = list.stream().filter(l -> l.kind() != CoastLights.Kind.HARBOUR).findFirst().orElseThrow();
         SettlementIndex.open(null, null);
+        CoastLights.Light two1 = here(one1);
         SettlementIndex.in(-R, -R, 2 * R, 2 * R);
         int rounds = 0;
         for (Runnable w; rounds < 200 && (w = CoastLights.undecidedNear(one1.x(), one1.z(), 3000)) != null; rounds++) w.run();
         asked.clear();
-        check("the lights near a player are worked out ahead, in " + rounds + " steps", rounds > 1 && rounds < 200 && CoastLights.peek(one1) != null && asked.isEmpty());
+        check("the lights near a player are worked out ahead, in " + rounds + " steps", rounds > 1 && rounds < 200 && CoastLights.peek(two1) != null && asked.isEmpty());
 
         // kept with the world
         SettlementIndex.close();
@@ -236,8 +265,8 @@ public class CoastLightsCheck {
         check("other values of the models: the kept lights stay", want.equals(all(2)));
         broken = true;
         List<CoastLights.Site> again = new ArrayList<>();
-        for (CoastLights.Light l : list) again.add(CoastLights.onGround(l));
-        check("and stand where they stood, without looking at the ground", again.equals(sites));
+        for (CoastLights.Light l : list) again.add(CoastLights.onGround(here(l)));
+        check("and stand where they stood, without looking at the ground", SettlementListCheck.text(again).equals(SettlementListCheck.text(sites)));
         SettlementIndex.close();
         SettlementIndex.open(null, null);
         check("(without the folder they would not)", !want.equals(all(2)));

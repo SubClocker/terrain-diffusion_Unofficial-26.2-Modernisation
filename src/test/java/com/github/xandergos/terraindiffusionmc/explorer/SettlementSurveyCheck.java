@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.explorer;
 
+import com.github.xandergos.terraindiffusionmc.village.CoastLights;
+import com.github.xandergos.terraindiffusionmc.village.CoastLightsCheck;
 import com.github.xandergos.terraindiffusionmc.village.MadeUpLand;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -93,6 +95,58 @@ public class SettlementSurveyCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
+    /** The answer for square (0, 0) with its roads and lights. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> coast(String who, ExplorerSettlements.Eyes eyes) {
+        return ((Map<String, Map<String, Object>>) ExplorerSettlements.areas(List.of(new int[]{0, 0}), 0, true, 1000, who, eyes).get("squares")).get("0:0");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> lit(ExplorerSettlements.Eyes eyes) {
+        return (List<Map<String, Object>>) coast(null, eyes).get("lights");
+    }
+
+    private static void lights() throws Exception {
+        SettlementIndex.close();
+        CoastLightsCheck.world();
+        Path dir = java.nio.file.Files.createTempDirectory("lit");
+        SettlementIndex.open(dir, null);
+        world = "C";
+        ExplorerSettlements.Eyes all = ExplorerSettlements.Eyes.ALL;
+        check("the lights are not known at first, and the answer says so", coast("page map", all).containsKey("lights_open") && lit(all).isEmpty());
+        check("they are worked out while the page asks", within(60, () -> !coast("page map", all).containsKey("lights_open")));
+        int n = ExplorerSettlements.size();
+        TreeSet<String> want = new TreeSet<>(), got = new TreeSet<>();
+        List<CoastLights.Light> list = CoastLights.in(0, 0, n, n).stream().filter(l -> l.kind() != CoastLights.Kind.HARBOUR).toList();
+        for (CoastLights.Light l : list) want.add(Long.toHexString(l.id()));
+        for (Map<String, Object> m : lit(all)) got.add((String) m.get("id"));
+        check(got.size() + " lights, those of the headlands and none of a port", !got.isEmpty() && got.equals(want));
+        check("possible, with how far off they may stand", lit(all).stream().allMatch(m -> m.get("state").equals("possible") && m.containsKey("about") && !m.containsKey("colour")));
+        int gone = 0;
+        boolean right = true;
+        CoastLights.Light one = null;
+        for (CoastLights.Light l : list) {
+            CoastLights.Site s = CoastLights.onGround(l);
+            Map<String, Object> m = lit(all).stream().filter(q -> q.get("id").equals(Long.toHexString(l.id()))).findFirst().orElse(null);
+            if (s == null) gone++;
+            else one = l;
+            right &= s == null ? m == null : m != null && m.get("state").equals("certain") && m.get("x").equals(s.x()) && m.get("z").equals(s.z()) && m.get("miles").equals(s.lamp().miles());
+        }
+        check("where the ground is made they stand where it has them, and " + gone + " without room are gone", right && one != null);
+        check("who has discovered nothing sees none", lit(new ExplorerSettlements.Eyes(false, java.util.Set.of(), java.util.Set.of(), null)).isEmpty());
+        List<Map<String, Object>> mine = lit(new ExplorerSettlements.Eyes(false, java.util.Set.of(), java.util.Set.of(one.id()), null));
+        check("who has discovered one sees that one, and is not told of the port it belongs to", mine.size() == 1 && mine.get(0).get("id").equals(Long.toHexString(one.id())) && !mine.get(0).containsKey("near"));
+        check("who knows the port too is told", lit(new ExplorerSettlements.Eyes(false, java.util.Set.of(one.port().s().id()), java.util.Set.of(one.id()), null)).get(0).containsKey("near"));
+        String was = new com.google.gson.Gson().toJson(lit(all));
+        SettlementIndex.close();
+        SettlementIndex.open(dir, null);
+        check("the same world closed and opened again shows the same lights", within(20, () -> !coast("page map", all).containsKey("lights_open") && new com.google.gson.Gson().toJson(lit(all)).equals(was)));
+        SettlementIndex.close();
+        try (java.util.stream.Stream<Path> l = java.nio.file.Files.walk(dir)) {
+            for (Path p : l.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(p);
+        }
+    }
+
     private static void run() throws Exception {
         ExplorerSettlements.coarse = (i, j) -> runs.incrementAndGet();
         play("A", 42);
@@ -149,6 +203,7 @@ public class SettlementSurveyCheck {
         TreeSet<String> a = new TreeSet<>();
         for (Object o : (List<?>) square(-3, 7, null).get("places")) a.add(o.toString());
         check("(the two worlds differ there)", !a.equals(b));
+        lights();
         ExplorerSettlements.close();
     }
 }

@@ -40,7 +40,7 @@ public final class SurfaceSection {
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
     private int[] data = new int[N * 512];
     private int count;
-    private boolean snowy, deep, anyThick, anyMixed, anyWater;
+    private boolean snowy, deep, anyThick, anyMixed, anyWater, leaves;
     private final int[] one = new int[N], soil = new int[4], hard = new int[4];
 
     /** Forgets all blocks. */
@@ -132,6 +132,12 @@ public final class SurfaceSection {
 
     /** Works out the corners after the blocks are set. Returns how many lie on the surface. */
     public int solve() {
+        return solve(false);
+    }
+
+    /** @param leaves whether the blocks are the ones of the surface of the leaves */
+    public int solve(boolean leaves) {
+        this.leaves = leaves;
         Arrays.fill(slot, 0);
         Arrays.fill(moved, 0);
         count = 0;
@@ -234,6 +240,9 @@ public final class SurfaceSection {
             blur(row, x, SurfaceShape.ROCK, SurfaceShape.ROCK_SLOPE, ROCK, ROCK_SLOPE, hard);
         }
         SurfaceShape.finish(this::isFull, this::isRoof, x, y, z, soil, hard, rocks, solids, pinned, one);
+        if (leaves) {
+            SurfaceShape.leafy(this::isFull, x, y, z, soil, one);
+        }
         if (anyWater && one[1] < SurfaceShape.SHORE && shore(row, x)) {
             int wet = 0, solid = 0;
             for (int i = 0; i < 4; i++) {

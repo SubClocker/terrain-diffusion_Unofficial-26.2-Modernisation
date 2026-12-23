@@ -1935,6 +1935,7 @@ abstract class PlanGrowth extends PlanReach {
                 int x = q.wx(lx, lz), z = q.wz(lx, lz);
                 if (!open(q, x, z) || Math.abs(t.ground(x, z) - q.gy) > 6) return false;
             }
+        if (!dry(q)) return false;
         for (int e = 0; e < 2; e++) {
             int touch = 0, tight = 0;
             for (int lz = 0; lz < q.d; lz++) {
@@ -2268,11 +2269,14 @@ abstract class PlanGrowth extends PlanReach {
         int want = inHeart(q.midX(), q.midZ(), count()) ? 0 : Math.min(q.type.gardenMax, closed && here < 0.5 ? 4 + (int) (rand() * 5) : 6 + (int) (rand() * 8)), g = 0;
         Direction back = q.facing.getOpposite();
         rows:
-        for (; g < want; g++)
+        for (; g < want; g++) {
+            // it ends before a brook that stands higher than the floor
+            if (water(q.wx(0, q.d + g), q.wz(0, q.d + g), q.wx(q.w - 1, q.d + g), q.wz(q.w - 1, q.d + g)) > q.gy) break;
             for (int lx = 0; lx < q.w; lx++) {
                 int x = q.wx(lx, q.d - 1) + back.getStepX() * (g + 1), z = q.wz(lx, q.d - 1) + back.getStepZ() * (g + 1);
                 if (!open(q, x, z) || Math.abs(t.ground(x, z) - q.gy) > 5) break rows;
             }
+        }
         if (g < 3) return;
         for (int k = 1; k <= g; k++)
             for (int lx = 0; lx < q.w; lx++) {
@@ -2489,11 +2493,32 @@ abstract class PlanGrowth extends PlanReach {
         return level(q, 3) && withPath(q);
     }
 
-    /** Whether a plot's ground is free, dry and within {@code most} of its floor. */
+    /** Whether a plot's ground is free, dry and within {@code most} of its floor, and no water at its edge stands higher than that. */
     boolean level(Plot q, int most) {
+        return even(q, most) && dry(q);
+    }
+
+    /** Whether no water in a plot or beside it stands higher than its floor: a brook that falls along a house would run in. */
+    private boolean dry(Plot q) {
+        return water(q) <= q.gy;
+    }
+
+    private boolean even(Plot q, int most) {
         for (int lz = 0; lz < q.d; lz++)
             for (int lx = 0; lx < q.w; lx++) if (!l.free(q.wx(lx, lz), q.wz(lx, lz)) || Math.abs(t.ground(q.wx(lx, lz), q.wz(lx, lz)) - q.gy) > most) return false;
         return true;
+    }
+
+    /** The first block of air above the highest water in a plot and one block round it; far below everything where there is none. */
+    int water(Plot q) {
+        return water(q.minX, q.minZ, q.minX + q.sizeX() - 1, q.minZ + q.sizeZ() - 1);
+    }
+
+    private int water(int x0, int z0, int x1, int z1) {
+        int high = Integer.MIN_VALUE;
+        for (int z = Math.min(z0, z1) - 1; z <= Math.max(z0, z1) + 1; z++)
+            for (int x = Math.min(x0, x1) - 1; x <= Math.max(x0, x1) + 1; x++) if (t.wet(x, z)) high = Math.max(high, t.wy[t.near(x, z)]);
+        return high;
     }
 
     /** Watermill, wash-house or tannery with its back on a river bank, where there is one. */
@@ -2531,7 +2556,11 @@ abstract class PlanGrowth extends PlanReach {
                     q.minZ = !al ? bz - q.w / 2 : w.getStepZ() > 0 ? bz - q.d + 1 : bz;
                     int back = 0;
                     for (int lx = 0; lx < q.w; lx++) if (t.wet(q.wx(lx, q.d), q.wz(lx, q.d))) back++;
-                    if (back < q.w / 2 || !level(q, 3)) continue;
+                    if (back < q.w / 2 || !even(q, 3)) continue;
+                    // a brook may fall along the back of it: where it stands higher than the floor it would run in
+                    int high = water(q);
+                    if (high > q.gy + (b == BuildingType.WATERMILL ? 0 : 1)) continue;
+                    q.gy = Math.max(q.gy, high);
                     int at = 0;
                     while (at < rank.size() && rank.get(at) < k) at++;
                     if (at > 7) continue;

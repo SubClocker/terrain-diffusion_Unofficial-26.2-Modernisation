@@ -195,16 +195,18 @@ abstract class LoneStand {
         /**
          * The one with this id in its own frame, planned now if it is not there; null where nothing found room.
          *
+         * @param world the opened world it was found in
          * @param shift how far west of the caller's frame its own lies
          * @param none  is told once that nothing did
          */
-        S of(long id, int shift, Supplier<S> plan, Runnable none) {
+        S of(long id, int world, int shift, Supplier<S> plan, Runnable none) {
             CompletableFuture<S> f = all.get(id);
             if (f == null) {
+                Home h = Home.now();
+                if (world != h.world()) return null;   // one of a world that is closed
                 CompletableFuture<S> mine = new CompletableFuture<>();
-                f = all.putIfAbsent(id, mine);
-                if (f == null) {
-                    f = mine;
+                f = h.put(all, id, mine);
+                if (f == mine) {
                     S s = null;
                     try {
                         s = plan.get();
@@ -219,13 +221,14 @@ abstract class LoneStand {
                 }
             }
             S s = f.join();
-            if (s != null) see(new Seen(s, id, shift));
+            if (s != null) see(new Seen(s, id, shift), world);
             return s;
         }
 
-        private void see(Seen s) {
+        private void see(Seen s, int world) {
             for (Seen o : seen) if (o.equals(s)) return;
             synchronized (this) {
+                if (world != Home.now().world()) return;
                 Seen[] old = seen;
                 for (Seen o : old) if (o.equals(s)) return;
                 int from = old.length >= MOST ? 1 : 0;

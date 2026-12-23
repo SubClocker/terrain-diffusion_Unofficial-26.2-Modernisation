@@ -45,7 +45,7 @@ final class MonasteryStand extends LoneStand {
     /** What stands for a monastery in its own frame; null where nothing found room. */
     static MonasteryStand of(Monasteries.Standing at) {
         Monasteries.Site s = at.site();
-        return KEPT.of(s.of().id(), at.shift(), () -> plan(s), () -> Monasteries.none(s.of()));
+        return KEPT.of(s.of().id(), s.of().world(), at.shift(), () -> plan(s), () -> Monasteries.none(s.of()));
     }
 
     private static MonasteryStand plan(Monasteries.Site s) {

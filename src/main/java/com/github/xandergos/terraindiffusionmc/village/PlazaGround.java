@@ -9,8 +9,8 @@ import java.util.List;
  * can stand. What stands on a square stands beside these ways, seldom in its middle.
  */
 final class PlazaGround {
-    /** A place where people come onto the square: a column, and whether carts use it. */
-    record Mouth(int x, int z, boolean main, int wide) {
+    /** A place where people come onto the square: a column, whether carts use it, and the open row of the edge it belongs to with its length. */
+    record Mouth(int x, int z, boolean main, int wide, int row) {
     }
 
     final Plaza q;
@@ -34,16 +34,37 @@ final class PlazaGround {
             for (int b = a + 1; b < n; b++) {
                 Mouth m = mouths.get(a), o = mouths.get(b);
                 boolean main = m.main && o.main;
+                // a street along a side joins the places on it by itself, and one crosses from it straight over
+                if (m.row == o.row || !first(m, o) && !first(o, m)) continue;
                 // on a small square with many mouths a lane leads to the main way and to the lane farthest off
                 if (!main && n > 4 && !pair(m, o) && !pair(o, m)) continue;
                 boolean large = !main && q.area > 420;   // where there is room all round, lanes fall in with the main way
                 path(m, o, main ? 2.2 : 1.3, large);
             }
+        entering(ways);
         count();
+    }
+
+    /** The first blocks of each street on the square are kept free along its own line. */
+    private void entering(List<Way> ways) {
+        for (Way w : ways)
+            for (int k = 0; k < w.r.n; k++) {
+                int cx = (int) Math.floor(w.r.x[k]), cz = (int) Math.floor(w.r.z[k]);
+                if (!q.in(cx, cz) || q.rim(cx, cz) > 6) continue;
+                for (int z = cz - 2; z <= cz + 2; z++)
+                    for (int x = cx - 2; x <= cx + 2; x++) if (q.in(x, z) && Math.hypot(x + 0.5 - w.r.x[k], z + 0.5 - w.r.z[k]) < 1.6) way[i(x, z)] = true;
+            }
     }
 
     int i(int x, int z) {
         return (z - q.z0) * q.w + x - q.x0;
+    }
+
+    /** Whether {@code o} is of its row the nearest to {@code m}. */
+    private boolean first(Mouth m, Mouth o) {
+        double d = Math.hypot(o.x - m.x, o.z - m.z);
+        for (Mouth e : mouths) if (e != o && e.row == o.row && Math.hypot(e.x - m.x, e.z - m.z) < d) return false;
+        return true;
     }
 
     private boolean pair(Mouth m, Mouth o) {
@@ -97,7 +118,7 @@ final class PlazaGround {
             mx /= part.size();
             mz /= part.size();
             int a = far(part, mx, mz), b = far(part, a % q.w, a / q.w), len = part.size();
-            double[] at = len <= 11 ? new double[]{0.5} : len <= 22 ? new double[]{0.22, 0.78} : new double[]{0.14, 0.5, 0.86};
+            double[] at = len <= 11 ? new double[]{0.5} : len <= 22 ? new double[]{0.22, 0.78} : new double[]{0.14, 0.86};
             for (double f : at) {
                 double tx = a % q.w + (b % q.w - a % q.w) * f, tz = a / q.w + (b / q.w - a / q.w) * f, bd = 1e9;
                 int to = s;
@@ -108,7 +129,7 @@ final class PlazaGround {
                         to = c;
                     }
                 }
-                mouths.add(new Mouth(q.x0 + to % q.w, q.z0 + to / q.w, best == 0, len));
+                mouths.add(new Mouth(q.x0 + to % q.w, q.z0 + to / q.w, best == 0, len, s));
             }
         }
     }

@@ -70,6 +70,11 @@ final class Emitter extends PlacedSound {
         tz = p.z;
     }
 
+    /** Where the water or the leaves are that it stands for: its own place lies nearer to the ear. */
+    void from(AmbientClusters.Cluster k) {
+        if (k != null) from(k.x, k.y, k.z, k.spots, 4);
+    }
+
     /** A one-shot at a fixed volume. */
     void fixed(float v) {
         this.volume = Math.max(0f, Math.min(1f, v));
@@ -83,7 +88,7 @@ final class Emitter extends PlacedSound {
 
     /** What walls and shelter leave of it, as far as this mod sees to that. */
     float walled() {
-        return physics ? 1f : occGain;
+        return physics ? seen() : occGain;
     }
 
     float walledPitch() {

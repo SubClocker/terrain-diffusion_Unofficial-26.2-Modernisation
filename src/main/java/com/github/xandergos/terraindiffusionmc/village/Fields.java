@@ -519,6 +519,35 @@ final class Fields {
         }, t);
     }
 
+    /**
+     * Whether a crown reaching {@code r} blocks from (x, z), in the plan's frame, would meet that of a tree in a hedge, a small wood or
+     * an orchard of the land. Asked by the wild trees, for which it has to be the same in whatever order the chunks are made.
+     */
+    static boolean meets(SettlementPlan p, int x, int z, int shift, float r) {
+        FieldNet net = p.land.net;
+        if (net == null) return false;
+        int far = KeptTree.R + (int) Math.ceil(r) + 1;
+        Fields f = null;
+        for (FieldNet.Tree o : net.trees) {
+            if (Math.abs(o.x() - x) > far || Math.abs(o.z() - z) > far) continue;
+            KeptTree k = net.outlines.get((long) o.x() << 32 | o.z() & 0xffffffffL);
+            if (k == null) {
+                if (f == null) f = new Fields(p, null, x & ~15, z & ~15, RoadNetwork.enabled() ? RoadTile.of(x + shift >> 4, z >> 4) : null, shift);
+                k = f.outline(o);
+            } else if (k == NO_TREE) k = null;
+            if (k != null && Math.hypot(o.x() - x, o.z() - z) < r + KeptTrees.choose(k).radius() + 1) return true;
+        }
+        // the trees of an orchard are small and stand two blocks and more inside it
+        double reach = r + 1;
+        for (double dz = -reach; dz <= reach; dz += 2)
+            for (double dx = -reach; dx <= reach; dx += 2) {
+                if (dx * dx + dz * dz > reach * reach) continue;
+                Field of = net.at(x + 0.5 + dx, z + 0.5 + dz);
+                if (of != null && of.of == Use.ORCHARD) return true;
+            }
+        return false;
+    }
+
     /** The living tree with those round it: neighbours share the air between them. */
     private KeptTree kept(Things.Planting t) {
         KeptTree k = alone(t);
@@ -712,6 +741,7 @@ final class Fields {
                 } else sink.set(x, s, z, Stonework.block(p.palette, use, Form.WALL, x, s, z, 0, damp, 0.6));
             }
             default -> {
+                if (wets(x, z, s - 1, s)) return;
                 sink.set(x, s - 1, z, AIR);
                 sink.set(x, s - 2, z, Blocks.MUD.defaultBlockState());
             }
@@ -749,6 +779,10 @@ final class Fields {
         int low = Math.min(Math.min(step(x + 1, z), step(x - 1, z)), Math.min(step(x, z + 1), step(x, z - 1)));
         clearPlants(x, s, z);
         boolean riser = low < lv;
+        if (wets(x, z, lv - 1, s)) {   // the bank of a river stays as it is
+            sink.set(x, s - 1, z, Blocks.GRASS_BLOCK.defaultBlockState());
+            return true;
+        }
         for (int y = lv; y <= Math.max(s, lv) + 1; y++) if (!sink.get(x, y, z).isAir()) sink.set(x, y, z, AIR);
         // up and down the slope, winding, with gaps
         boolean alongX = Math.abs(gx) < Math.abs(gz);
@@ -776,6 +810,11 @@ final class Fields {
             sink.set(x, lv, z, crop(SettlementIndex.mix(f, lv, 4), h));   // a crop to each step
         }
         return true;
+    }
+
+    /** Whether water beside a column would run into it if it were dug out from its ground {@code s} down to {@code low}. */
+    private static boolean wets(int x, int z, int low, int s) {
+        return low < s && Math.max(Math.max(Terrain.water(x - 1, z), Terrain.water(x + 1, z)), Math.max(Terrain.water(x, z - 1), Terrain.water(x, z + 1))) > low;
     }
 
     // ================================================================================================ what grows

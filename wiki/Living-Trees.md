@@ -107,6 +107,13 @@ them when they are young, so a dry summer counts for less.
   the windows of the floor above.
 - **The planner knows, not the world**: what stands round a tree comes from the plan of the village, so a tree is the same
   in whatever order the chunks are made, and one that reaches over a border comes out whole.
+- **Wild trees keep out**: no wild tree stands within a dozen blocks of a house or garden, within five of a street, three of
+  a country road, in the fields or within three blocks of their edges and lanes, and none grows into the crown of a tree that
+  people keep. A wood beside a way hangs over it no lower than four blocks, neither when the land is made nor when the trees
+  grow on; fallen stems do not lie across. Burns, landslides and windthrow end where people live.
+- **Nothing wild on what people laid**: no wild plant, moss, litter, stick or pebble lies on paving, walls, lanes and
+  bridges, in yards or gardens. The village notes for every column of a chunk how high it has built, and whatever is placed
+  there later asks that note.
 - **Care**: these trees grow and age like all others, but they drop no seedlings into streets and gardens, and new
   boughs stay out of walls and off the way that players build next to them. One that dies of age stays standing dead until
   somebody fells it: nothing comes down on a house.

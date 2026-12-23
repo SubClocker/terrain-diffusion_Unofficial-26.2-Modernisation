@@ -46,14 +46,14 @@ public class CastlesCheck {
 
     private static Set<String> all(int order) {
         Set<String> s = new TreeSet<>();
-        for (Castles.Castle c : list(order)) s.add(c.toString());
+        for (Castles.Castle c : list(order)) s.add(SettlementListCheck.text(c));
         return s;
     }
 
     /** All that is known of a place, its ground too (arrays are not equal by what they hold). */
     private static String told(Castles.Site s) {
         if (s == null) return "none";
-        return s.toString().replaceAll("\\[[SB]@[0-9a-f]+", "") + Arrays.hashCode(s.ground().y()) + " " + Arrays.hashCode(s.ground().use());
+        return SettlementListCheck.text(s).replaceAll("\\[[SB]@[0-9a-f]+", "") + Arrays.hashCode(s.ground().y()) + " " + Arrays.hashCode(s.ground().use());
     }
 
     public static void main(String[] args) throws Exception {
@@ -94,7 +94,7 @@ public class CastlesCheck {
         SettlementIndex.open(null, null);
         ExecutorService pool = Executors.newFixedThreadPool(6);
         Set<String> got = Collections.synchronizedSet(new TreeSet<>());
-        for (int[] r : regions(7)) pool.execute(() -> Castles.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).forEach(m -> got.add(m.toString())));
+        for (int[] r : regions(7)) pool.execute(() -> Castles.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).forEach(m -> got.add(SettlementListCheck.text(m))));
         pool.shutdown();
         check("6 threads at once: the same", pool.awaitTermination(120, TimeUnit.SECONDS) && got.equals(want));
         double km = 7.68 / CB;
@@ -112,6 +112,8 @@ public class CastlesCheck {
         SettlementIndex.missed();
         check("the main thread is told that nothing is known yet", Castles.in(0, 0, R, R).isEmpty() && SettlementIndex.missed());
         SettlementIndex.open(dir, null);
+        check("one of a world that is closed has no place in this one", Castles.onGround(list.get(0)) == null && SettlementIndex.missed());
+        list = list(0);
         int stand = 0, ways = 0, sees = 0, sides = 0, lost = 0, others = 0, cut = 0;
         boolean near = true, dry = true, room = true, level = true, high = true, free = true;
         Map<String, Integer> places = new TreeMap<>(), sizes = new TreeMap<>();
@@ -213,13 +215,14 @@ public class CastlesCheck {
         Collections.shuffle(turn, new Random(5));
         boolean same = true;
         list(3);
+        list = list(0);
         for (int k : turn) same &= told(Castles.onGround(list.get(k))).equals(sites.get(k));
         check("looked for in another order they stand where they stood", same);
         SettlementIndex.close();
         SiteSearch.setGround((i, j, n, c) -> null);
         SettlementIndex.open(dir, null);
         List<String> again = new ArrayList<>();
-        for (Castles.Castle c : list) again.add(told(Castles.onGround(c)));
+        for (Castles.Castle c : list(0)) again.add(told(Castles.onGround(c)));
         check("kept with the world, they need no ground to be looked at again", want.equals(all(2)) && again.equals(sites));
     }
 }

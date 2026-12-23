@@ -178,6 +178,7 @@ public final class LivingTreePlacer {
             boolean mid = plan.limits != null && g.wx[i] == 0 && g.wz[i] == 0 && g.wy[i] >= 0;
             boolean ground = mid || g.wy[i] <= 0 && old.is(BlockTags.SUBSTRATE_OVERWORLD) && Wood.kind(g.w[i]) != Wood.BRANCH;
             if (!ground && !replaceable(old) && !(old.is(Blocks.BAMBOO) && lop(level, p))) continue;
+            if (!mid && planted(old)) continue;
             // the bark peels from the top down
             LivingWood w = plan.dead && !plan.charred && g.wy[i] > 0 && g.wy[i] / plan.height + 0.3f * (speck(plan.seed, g.wy[i] >> 1) - 0.5f) > plan.bark ? bare : wood;
             boolean water = old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER);
@@ -188,7 +189,7 @@ public final class LivingTreePlacer {
         for (int i = 0; crown != null && i < g.crownCount; i++) {
             p.set(fx + g.kx[i], fy + g.ky[i], fz + g.kz[i]);
             BlockState old = level.getBlockState(p);
-            if (level.isOutsideBuildHeight(p) || !replaceable(old) || plan.low(p.getX(), p.getY(), p.getZ())) continue;
+            if (level.isOutsideBuildHeight(p) || !replaceable(old) || planted(old) || plan.low(p.getX(), p.getY(), p.getZ())) continue;
             if (old.is(BlockTags.LEAVES) || Hangings.hangs(old)) s.changed.add(p.asLong());
             level.setBlock(p, LivingBlocks.crown(crown, g.ks[i], old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER)), FLAGS);
         }
@@ -293,6 +294,11 @@ public final class LivingTreePlacer {
         }
         p.set(x, y, z);
         return true;
+    }
+
+    /** Leaves that people set: a hedge or a clipped bush. No tree grows through them. */
+    private static boolean planted(BlockState s) {
+        return s.getBlock() instanceof LeavesBlock && s.getValue(LeavesBlock.PERSISTENT);
     }
 
     /** What a tree may take the place of. */

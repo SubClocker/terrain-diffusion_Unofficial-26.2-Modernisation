@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
@@ -38,8 +39,12 @@ final class LightStand {
     private record Seen(LightStand stand, long id, int shift) {
     }
 
-    private static final ConcurrentHashMap<Long, CompletableFuture<LightStand>> CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, CompletableFuture<LightStand>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static volatile Seen[] seen = new Seen[0];
+
+    static {
+        WorldCaches.also(LightStand.class, "seen", LightStand::clear);
+    }
 
     final List<BuildingSite> sites = new ArrayList<>();
     private Overlay.Baked work = Overlay.Baked.NONE;
@@ -105,13 +110,15 @@ final class LightStand {
     }
 
     private static LightStand of(CoastLights.Alone a) {
-        long id = a.site().light().id();
+        CoastLights.Light light = a.site().light();
+        long id = light.id();
         CompletableFuture<LightStand> f = CACHE.get(id);
         if (f == null) {
+            Home h = Home.now();
+            if (light.world() != h.world()) return NONE;   // a light of a world that is closed
             CompletableFuture<LightStand> mine = new CompletableFuture<>();
-            f = CACHE.putIfAbsent(id, mine);
-            if (f == null) {
-                f = mine;
+            f = h.put(CACHE, id, mine);
+            if (f == mine) {
                 LightStand s = NONE;
                 try {
                     s = build(a.site());
@@ -126,13 +133,14 @@ final class LightStand {
             }
         }
         LightStand s = f.join();
-        if (s != NONE) see(new Seen(s, id, a.shift()));
+        if (s != NONE) see(new Seen(s, id, a.shift()), light);
         return s;
     }
 
-    private static void see(Seen s) {
+    private static void see(Seen s, CoastLights.Light light) {
         for (Seen o : seen) if (o.equals(s)) return;
         synchronized (LightStand.class) {
+            if (!light.current()) return;
             Seen[] old = seen;
             for (Seen o : old) if (o.equals(s)) return;
             int from = old.length >= MOST ? 1 : 0;

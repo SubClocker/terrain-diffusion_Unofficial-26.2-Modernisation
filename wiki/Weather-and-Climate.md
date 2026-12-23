@@ -189,7 +189,7 @@ The land temperature has SPEEDY's land model on top: a 1 m soil layer whose depa
 
 **Bias correction.** The GCM's rain at each moment is multiplied by the ratio of the place's own mean (the climate map) to the GCM's own long-term mean there, kept between 1/4 and 4. So the GCM decides *when* and *where in the region* it rains, and the climate map how much falls over a year. The GCM's long-term mean comes from its spin-up.
 
-**Spin-up.** At a world's first start the model runs 400 model days from rest in the background (about 3 to 4 minutes on one low-priority core; the last 365 days give its rain climatology). Meanwhile the old noise steering is used. The boundary, the model's state and its rain climatology are saved in `<world>/terrain-diffusion/gcm/`, and a world that has them starts at once. Forward clock jumps of up to 10 days (sleeping, `/time add`) are integrated; longer jumps keep the model's weather and move its date.
+**Spin-up.** At a world's first start the model runs 400 model days from rest in the background (about 3 to 4 minutes on one low-priority core; the last 365 days give its rain climatology). Meanwhile the old noise steering is used. The boundary, the model's state and its rain climatology are saved in `<world>/terrain-diffusion/gcm/`, and a world that has them starts at once. The rain climatology is always that of the 400 days before the world's first day, so a world has the same one whenever it is made. If a file is lost or cut short (a power cut), only that one is made again: the boundary from the planet map, the climatology by a second run in the background while the weather goes on (the rain is not corrected until it is ready; the log names its start and its end), the state by a new run up to the present date. Forward clock jumps of up to 10 days (sleeping, `/time add`) are integrated; longer jumps keep the model's weather and move its date.
 
 **Cost.** One 40-minute step takes about 13 ms on one core, about 0.5 s of CPU per model day. In play that is 36 steps per 20-minute game day: about 0.04 % of one core, plus a small cost to interpolate the published state. Memory: a few MB.
 
@@ -725,6 +725,10 @@ The coasts at 50-74° were 3 °C too warm in summer and 8 °C too cold in winter
 | Fit for farming, land 58-66° | 10 → 21 | 7 → 16 | 26 |
 
 Winters become much milder. Summers grow cooler on the coasts and change little inland. The snow line comes down by about 450 m at 60-70° and 130 m at 30-50°. Between 30° N and 30° S nothing changes. The coasts at 50-74° stay cooler in summer than Earth's because about a third of them belong to the polar continent (18 % on Earth). On Earth's own coastline the rule gives a warmest month of 15.6, 13.2 and 8.8 °C at 50-58, 58-66 and 66-74° on the side without a polar continent, where 16.8, 13.9 and 9.2 were measured (sea level). (Rain spread evenly over the year, 4 mm of melt per degree and day, no warm or cold spells.)
+
+**On the map.** The biomes of planet 1669759442707265981 before and after, round an island at 63-81° S and once round the globe. South of 60° the scattered trees and the tundra of the big continents move north by a few hundred kilometres, the conifer forest gives way to mixed forest at its warm edge, and the seas there stay open longer. The island loses its fringe of trees: its shores used to have the summers of an inland place (warmest month 13 °C at 63-66°, now 8) and winters of −26 °C (now −9).
+
+![Biomes before and after the new seasons: a subarctic island and one zone round the globe](../docs/maps/seasons-before-after.png)
 
 **Known gaps.**
 
