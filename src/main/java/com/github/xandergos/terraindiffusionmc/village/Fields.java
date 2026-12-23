@@ -353,7 +353,8 @@ final class Fields {
             if (!grazed(g) || g == at[i] || place(x, z, 0, false) != g) continue;
             boolean crosses = false;   // there both sides close it themselves
             for (int e = -2; e <= 2 && !crosses; e++) crosses = roads.near(x + shift + (ns ? 0 : e), z + (ns ? e : 0), 0);
-            if (!crosses) return g;
+            // the other side knows nothing of a road that only runs along the edge
+            if (!crosses || !roads.crosses(x + shift, z, k)) return g;
         }
         return null;
     }

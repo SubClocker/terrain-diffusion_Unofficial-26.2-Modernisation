@@ -400,7 +400,7 @@ public class MonasteryRoadsCheck {
                     Vec3 q = Travellers.nextTarget(t, x, z, 10);
                     if (Math.hypot(q.x - x, q.z - z) < 0.01) break;
                     // as the game has him go there: round what stands in between
-                    Went o = go(w, x, z, y, q.x, q.z, 16);
+                    Went o = go(w, x, z, y, q.x, q.z, 12 + (int) Math.max(Math.abs(q.x - x), Math.abs(q.z - z)));
                     if (o == null) {
                         walls++;
                         System.out.println("     no way on from " + (int) Math.floor(x) + " " + (int) y + " " + (int) Math.floor(z) + " to " + (int) Math.floor(q.x) + " " + (int) Math.floor(q.z) + ", " + s.place() + " at " + s.x() + " " + s.z() + ", gate " + g.x() + " " + g.z());
