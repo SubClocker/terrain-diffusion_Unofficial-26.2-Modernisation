@@ -282,8 +282,10 @@ public final class Castles {
         // travellers pass: that is what the ones live from, and what the others were built for once
         int by = (int) (2 / km);
         double road = 0;
+        boolean out = SettlementIndex.missed();   // (in the settlements round it; the roads count for themselves)
+        int misses = RoadNetwork.misses();
         for (RoadNetwork.PlacedLink l : RoadNetwork.linksIn(best.x - by, best.z - by, best.x + by, best.z + by, 0)) road = Math.max(road, l.l().cls <= RoadNetwork.TRUNK ? 1 : l.l().cls == RoadNetwork.ROAD ? 0.7 : 0.4);
-        if (RoadNetwork.missed()) SettlementIndex.miss();
+        if (out || RoadNetwork.misses() != misses) SettlementIndex.miss();
         double p = most * (0.2 + 0.8 * road);
         if (roll(seed, 6) >= p) return NO_WISH;
         double u = roll(seed, 7), wealth = 0.1 + 0.4 * roll(seed, 8);

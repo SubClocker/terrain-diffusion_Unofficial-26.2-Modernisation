@@ -253,9 +253,13 @@ final class CastleSearch {
         int x0 = j0 * s, z0 = i0 * s;
         java.util.HashSet<Long> had = new java.util.HashSet<>();
         List<RoadNetwork.PlacedLink> all = new ArrayList<>();
+        // (what was left out before says nothing about these roads, and whoever asks for it later still has to hear of it)
+        boolean before = SettlementIndex.missed();
+        int misses = RoadNetwork.misses();
         if (town != null) for (RoadNetwork.PlacedLink l : RoadNetwork.away(town)) if (had.add(l.l().key)) all.add(l);
         for (RoadNetwork.PlacedLink l : RoadNetwork.linksIn(x0, z0, x0 + n * s, z0 + n * s, 0)) if (had.add(l.l().key)) all.add(l);
-        if (RoadNetwork.missed()) throw new SiteSearch.NoGround(null);
+        if (RoadNetwork.misses() != misses) throw new SiteSearch.NoGround(null);
+        if (before) SettlementIndex.miss();
         byte[] on = new byte[n * n];
         for (RoadNetwork.PlacedLink l : all) road(l.l(), l.shiftX(), on);
         street = SiteSearch.distance(on, n, 1);

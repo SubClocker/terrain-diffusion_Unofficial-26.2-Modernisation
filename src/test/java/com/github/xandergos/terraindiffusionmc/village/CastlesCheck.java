@@ -249,6 +249,28 @@ public class CastlesCheck {
         list = list(0);
         for (int k : turn) same &= told(Castles.onGround(list.get(k))).equals(sites.get(k));
         check("looked for in another order they stand where they stood", same);
+
+        // what a thread was not told some time before hinders nothing later, and is not forgotten
+        int[] roads = new int[2];
+        boolean stale = true, kept = true;
+        for (int pass = 0; pass < 2; pass++) {
+            SettlementIndex.open(null, null);
+            list = list(0);
+            RoadNetwork.missed();
+            for (int k = 0; k < Math.min(10, list.size()); k++) {
+                Castles.Castle c = list.get(k);
+                if (pass == 1) SettlementIndex.miss();
+                if (k % 2 == 0) {
+                    stale &= told(Castles.onGround(c)).equals(sites.get(k));
+                    kept &= SettlementIndex.missed() == (pass == 1);
+                } else if (c.ofTown()) {
+                    if (pass == 1) RoadNetwork.misses();   // (the roads have counted it already)
+                    CastleRoads.decide(c.town().s());
+                    if (RoadNetwork.toCastle(c.town().s()) != null) roads[pass]++;
+                }
+            }
+        }
+        check("what was left out before keeps no castle and no road to one from being decided (" + roads[1] + " of " + roads[0] + " roads), and is told to who asks", stale && kept && roads[0] == roads[1]);
         SettlementIndex.close();
         SiteSearch.setGround((i, j, n, c) -> null);
         SettlementIndex.open(dir, null);
