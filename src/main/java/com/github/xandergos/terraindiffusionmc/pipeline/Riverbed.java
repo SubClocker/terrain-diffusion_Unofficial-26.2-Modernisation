@@ -116,8 +116,11 @@ public final class Riverbed {
         /** Free riffle-pool wavelength, in half widths (10 to 14: five to seven widths). */
         final float freeWave;
         final boolean still;
+        /** Whether it is an arm of a delta, whose water runs at sea level too. */
+        final boolean arm;
 
-        Profile(int n, float freeWave, boolean still) {
+        Profile(int n, float freeWave, boolean still, boolean arm) {
+            this.arm = arm;
             cLag = new float[n];
             bendEnv = new float[n];
             slope = new float[n];
@@ -134,7 +137,7 @@ public final class Riverbed {
         int n = r.n;
         float freeWave = 2f * (5f + 2f * ((salt * 0.618034f) % 1f));
         boolean still = r.kind == RiverRouter.OXBOW;
-        Profile pr = new Profile(n, freeWave, still);
+        Profile pr = new Profile(n, freeWave, still, r.kind == com.github.xandergos.terraindiffusionmc.hydro.RiverDelta.ARM);
         float[] al = r.along;
         // phase lag (pyRiverBed planform.phase_lag): C_lag(s) = sum w(xi) C(s - xi), w falling
         // linearly from the node to zero LAG_WIDTHS channel widths upstream; the continuous
@@ -206,6 +209,7 @@ public final class Riverbed {
                 pr.speed[k] = RiverHydraulics.meanSpeed(q, 2f * r.halfWidth[k], s, d, r.mouth ? end - al[k] : -1.0, 0.667 * r.depth[k]);
             }
         }
+        if (pr.arm && r.mouth) seaTakesOver(pr, r);
         if (!still) graded(pr.d50, r);
         // Where the course goes on in the next cell (its corridor at the edge, laid alike from both sides) the slope is
         // known on one side only, and the corridor's water stands level: over the stretch the slope is averaged on, the
@@ -220,6 +224,17 @@ public final class Riverbed {
             }
         }
         return pr;
+    }
+
+    /** Where the sea takes an arm's water over: over the last eight widths before the coast the current falls to a quarter, and to nothing out in the sea. */
+    private static void seaTakesOver(Profile pr, RiverRouter.Reach r) {
+        int n = r.n, shore = Math.max(0, n - 1 - com.github.xandergos.terraindiffusionmc.hydro.RiverDelta.OUT);
+        float coast = r.along[shore], end = r.along[n - 1];
+        for (int k = 0; k < n; k++) {
+            float way = 8f * com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.width(r.discharge[k]);
+            float t = Math.max(0f, Math.min(1f, (coast - r.along[k]) / way));
+            pr.speed[k] *= k > shore ? 0.25f * (end - r.along[k]) / Math.max(1f, end - coast) : 0.25f + 0.75f * t * t * (3f - 2f * t);
+        }
     }
 
     /**

@@ -123,6 +123,8 @@ final class RiverCarver {
         final float[] cut, cut2;
         /** Relief version 7: the mean speed (m/s) of the nearest channel ({@link RiverHydraulics}). */
         final float[] speed;
+        /** Relief version 7: whether the nearest channel is an arm of a delta. */
+        final boolean[] arm;
 
         Near(int size, boolean v4, boolean v7) {
             level2 = v7 ? new float[size] : null;
@@ -144,6 +146,7 @@ final class RiverCarver {
             slope2 = v7 ? new float[size] : null;
             outer2 = v7 ? new float[size] : null;
             speed = v7 ? new float[size] : null;
+            arm = v7 ? new boolean[size] : null;
             best = new float[size];
             Arrays.fill(best, Float.MAX_VALUE);
             d = new float[size];
@@ -491,6 +494,7 @@ final class RiverCarver {
                                     near.meanDepth[p] = lerp(bedProf.h[k], bedProf.h[k + 1], t);
                                     near.freeWave[p] = bedProf.still ? -1f : bedProf.freeWave;
                                     near.speed[p] = lerp(bedProf.speed[k], bedProf.speed[k + 1], t);
+                                    near.arm[p] = bedProf.arm;
                                 } else if (v7) {
                                     near.d50[p] = near.speed[p] = 0f;
                                 }
@@ -635,23 +639,19 @@ final class RiverCarver {
                         if (near.slope[p] < 0f) {
                             speed[p] = 0;
                         } else if (bed != null && near.speed[p] > 0f) {
-                            // the reach's mean speed, spread over the section by its depth (a brook one or two
-                            // blocks wide has no section to speak of: the mean)
-                            int unit = Riverbed.unit(bed[p] & 0xff);
-                            float pool = unit == Riverbed.POOL ? 1f : unit == Riverbed.RIFFLE || unit == Riverbed.STEP || unit == Riverbed.CASCADE ? -1f : 0f;
-                            boolean narrow = hw < 1.5f * bm;
-                            speed[p] = RiverHydraulics.code(RiverHydraulics.local(near.speed[p],
-                                    narrow ? 1f : depth / Math.max(0.05f, near.meanDepth[p]), narrow ? 0f : u, pool));
+                            speed[p] = RiverHydraulics.code(speedAt(near, p, bed[p], depth, u, bm));
                         } else {
                             speed[p] = RiverHydraulics.code(2f * strength);   // (older worlds: no bed model)
                         }
                         anyWater = true;
                     } else if (v4 && yw == sea && ground0[p] >= 0f && yOf(toShort(h), scale) < sea) {
                         // a channel at sea level cut into land by the coast is the sea's: its water
-                        // stands at sea level (still), so no dry trench lies below the sea inland
+                        // stands at sea level (still, but in the arms of a delta), so no dry trench
+                        // lies below the sea inland
                         water[p] = toShort(0f);
                         flow[p] = 0;
                         speed[p] = 0;
+                        if (bed != null && near.arm[p]) armCurrent(near, p, depth, u, bm, bed, flow, speed);
                         anyWater = true;
                     }
                 } else {
@@ -807,7 +807,7 @@ final class RiverCarver {
             // out of the gorge's wall; the stream comes down with the ground instead
             short[] w0 = water.clone();
             for (int p = 0; p < H * W; p++) {
-                if (w0[p] == NO_WATER || (flow[p] & 0xff) == 0) continue;   // (a lake's still water: its basin holds it)
+                if (w0[p] == NO_WATER || (flow[p] & 0xff) == 0 || w0[p] <= 0) continue;   // (a lake's still water: its basin holds it; at sea level the sea does)
                 int y = p / W, x = p % W;
                 float cap = Float.MAX_VALUE;
                 for (int k = 0; k < 4; k++) {
@@ -835,6 +835,24 @@ final class RiverCarver {
 
         keepIn(elev, water, flow, near, v4 ? ground0 : null, H, W, scale, sea, v7);
         return new Result(water, flow, bed, speed);
+    }
+
+    /** The speed of the water (m/s) in a column: the reach's mean speed, spread over the section by its depth (a brook one or two blocks wide has no section to speak of: the mean). */
+    private static float speedAt(Near near, int p, byte bed, float depth, float u, float bm) {
+        int unit = Riverbed.unit(bed & 0xff);
+        float pool = unit == Riverbed.POOL ? 1f : unit == Riverbed.RIFFLE || unit == Riverbed.STEP || unit == Riverbed.CASCADE ? -1f : 0f;
+        boolean narrow = near.hw[p] < 1.5f * bm;
+        return RiverHydraulics.local(near.speed[p], narrow ? 1f : depth / Math.max(0.05f, near.meanDepth[p]), narrow ? 0f : u, pool);
+    }
+
+    /** The current of a delta's arm at sea level: by its share of the river's water. */
+    private static void armCurrent(Near near, int p, float depth, float u, float bm, byte[] bed, short[] flow, byte[] speed) {
+        if (!(near.speed[p] > 0f)) return;
+        float v = speedAt(near, p, bed[p], depth, u, bm);
+        int angle = Math.floorMod(Math.round((float) Math.atan2(near.di[p], near.dj[p]) / (2f * (float) Math.PI) * 256f), 256);
+        // (never 1, which is a bar)
+        flow[p] = (short) ((angle << 8) | Math.max(2, Math.round(255f * Math.min(0.35f, v))));
+        speed[p] = RiverHydraulics.code(v);
     }
 
     /** Keeps the water in: ground beside a channel reaches at least the water's surface. */

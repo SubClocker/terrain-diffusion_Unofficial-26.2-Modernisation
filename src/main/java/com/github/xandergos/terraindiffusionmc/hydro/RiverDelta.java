@@ -330,7 +330,7 @@ public final class RiverDelta {
         int core = 1;
         for (int k = skip; k < m.n - 1; k += skip) core++;
         core++;
-        int out = m.mouth ? 4 : 0, len = core + out;
+        int out = m.mouth ? OUT : 0, len = core + out;
         float[] i = new float[len], j = new float[len], level = new float[len], hw = new float[len], depth = new float[len], q = new float[len],
                 bank = new float[len], lim = new float[len], along = new float[len], detail = new float[len], cut = new float[len], islands = new float[len];
         float share = m.share * s.q, left = m.given >= 2 ? givenLeft(id) + m.given - 1 : 0f;
@@ -401,6 +401,8 @@ public final class RiverDelta {
 
     /** {@link RiverRouter.Reach#kind} of a delta's arm. */
     public static final int ARM = 6;
+    /** Vertices by which an arm that reaches the coast goes on into the sea. */
+    public static final int OUT = 4;
 
     /** Curvature (1/m) of a course, over a few vertices. */
     private static float[] turns(float[] i, float[] j) {
