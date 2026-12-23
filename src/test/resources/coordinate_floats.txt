@@ -31,7 +31,6 @@ client/trees/FallingTreeRenderer.java | mesh | 2 | counted from the tree's foot
 client/weather/LeafWind.java | extraRelease | 1 | no place: a rate of leaves
 hydro/BendShaper.java | leave | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/BendShaper.java | rebuild | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
-hydro/BrookBeds.java | draw | 4 | which courses lie near: counted from the corner of the cell's rivers, two pixels to spare
 hydro/EndLake.java | shaped | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/HydroNetwork.java | roughness | 2 | a wave of 2.3 cells of 256 pixels
 hydro/RiverRouter.java | <init> | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
@@ -184,7 +183,7 @@ worldgen/RockFaces.java | sheeting | 2 | waves of 190 m and more; distances acro
 worldgen/StrataStyle.java | metamorphic | 4 | waves of 190 m and more; distances across the strike to a vein
 worldgen/StrataStyle.java | setUp | 14 | waves of 190 m and more; distances across the strike to a vein
 worldgen/disturbance/DisturbanceHooks.java | static | 1 | no place: a height read from the tile, or a place within it
-worldgen/flora/FloraFeature.java | decideOnly | 2 | no place: a height read from the tile, or a place within it
+worldgen/flora/FloraFeature.java | decideOnly | 4 | a measuring hook without a world: whole blocks near the middle
 worldgen/flora/FloraFields.java | compute | 2 | no place: a height read from the tile, or a place within it
 worldgen/flora/FloraFields.java | groundM | 1 | no place: a height read from the tile, or a place within it
 worldgen/periglacial/PatternedGround.java | patch | 2 | no place: a chance from the hash of a patch number

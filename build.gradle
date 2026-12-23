@@ -271,6 +271,16 @@ def brookLevelsCheck = tasks.register('brookLevelsCheck', JavaExec) {
 }
 check.dependsOn brookLevelsCheck
 
+// The store of river cells is large enough for a flight straight ahead, also with the far view (a second).
+def riverStoreCheck = tasks.register('riverStoreCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the store of river cells lets a cell go that is still in view, or keeps more than it may.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.RiverStoreCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn riverStoreCheck
+
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
     group = 'verification'
