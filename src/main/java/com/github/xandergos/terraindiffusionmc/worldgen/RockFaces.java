@@ -41,6 +41,8 @@ public final class RockFaces {
     private static final double REPEAT = 3500.0;
     /** How unevenly a hillside's run is spent between hard and soft beds, on steep and on moderate hillsides. */
     private static final double CONTRAST_STEEP = 2.1, CONTRAST_MODERATE = 2.2;
+    /** The same in sandstone country (see the walls measured in the wiki, Hills and Cliffs). */
+    private static final double SANDSTONE_STEEP = Double.parseDouble(System.getProperty("cst", "2.1")), SANDSTONE_MODERATE = Double.parseDouble(System.getProperty("csm", "2.2"));
     /** Half width (m, standard deviation) of the window of rock over which the mean slope is kept. */
     private static final double KEEP = 85.0;
 
@@ -152,11 +154,13 @@ public final class RockFaces {
                 soft = blur(soft, 14.0);
             }
             for (int i = 0; i <= n; i++) weak[i] = (float) soft[i % n];
+            boolean sand = seq == Geology.sequenceFor(BiomeClassifier.Province.SANDSTONE);
             double less = seq == null ? 0.85 : 1.0;   // walls of one rock are less even in their steepness than beds
-            steep = spend(plain, CONTRAST_STEEP * less);
-            moderate = spend(plain, CONTRAST_MODERATE * less);
-            steepThin = spend(g, CONTRAST_STEEP * less);
-            moderateThin = spend(g, CONTRAST_MODERATE * less);
+            double onSteep = less * (sand ? SANDSTONE_STEEP : CONTRAST_STEEP), onModerate = less * (sand ? SANDSTONE_MODERATE : CONTRAST_MODERATE);
+            steep = spend(plain, onSteep);
+            moderate = spend(plain, onModerate);
+            steepThin = spend(g, onSteep);
+            moderateThin = spend(g, onModerate);
         }
 
         /**

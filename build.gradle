@@ -242,6 +242,17 @@ def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
 }
 check.dependsOn worldCachesCheck
 
+// A random number read from the bits of a hash must reach from 0 to 1: a shift may not take the bits it is made of (a second; see the class).
+def drawBitsCheck = tasks.register('drawBitsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a random draw is left with too few bits of its hash.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.DrawBitsCheck'
+    args 'src/main/java', 'src/client/java'
+    maxHeapSize = '128m'
+}
+check.dependsOn drawBitsCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)
