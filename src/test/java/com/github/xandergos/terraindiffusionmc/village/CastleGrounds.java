@@ -27,6 +27,14 @@ public final class CastleGrounds {
         private final short[] heights = new short[4 * R * R];
         public static final int WATER = 66;
 
+        private java.util.function.IntBinaryOperator given;
+
+        /** Ground from elsewhere, for instance recorded in the game. */
+        public Land(Castles.Place place, long seed, int size, int cx, int cz, java.util.function.IntBinaryOperator ground) {
+            this(place, seed, size, cx, cz);
+            given = ground;
+        }
+
         public Land(Castles.Place place, long seed, int size, int cx, int cz) {
             this.place = place;
             this.seed = seed;
@@ -53,6 +61,7 @@ public final class CastleGrounds {
 
         /** Walking level of the bare ground. */
         public int g(int x, int z) {
+            if (given != null) return given.applyAsInt(x, z);
             int a = x - cx + R, b = z - cz + R;
             if (a < 0 || b < 0 || a >= 2 * R || b >= 2 * R) return (int) Math.round(height(x - cx, z - cz));
             int i = b * 2 * R + a;
@@ -98,7 +107,7 @@ public final class CastleGrounds {
 
         public int surface(int x, int z) { return g(x, z); }
 
-        public int waterSurface(int x, int z) { return place == Castles.Place.WATER && g(x, z) < WATER ? WATER : Integer.MIN_VALUE; }
+        public int waterSurface(int x, int z) { return given == null && place == Castles.Place.WATER && g(x, z) < WATER ? WATER : Integer.MIN_VALUE; }
 
         public int minY() { return 0; }
 
@@ -114,7 +123,7 @@ public final class CastleGrounds {
             for (int z = 0; z < 2 * r; z++) for (int x = 0; x < 2 * r; x++) {
                 int i = z * 2 * r + x, g = g(cx - r + x, cz - r + z);
                 t.g[i] = (short) g;
-                if (place == Castles.Place.WATER && g < WATER) t.wy[i] = WATER;
+                if (given == null && place == Castles.Place.WATER && g < WATER) t.wy[i] = WATER;
             }
             return t;
         }
@@ -156,13 +165,25 @@ public final class CastleGrounds {
         l.chunkX = Integer.MIN_VALUE;
     }
 
-    /** For tools of other packages: plans a castle, draws all of it onto the land and tells about it; null where none fits. */
+    public interface Within { boolean test(int x, int z); }
+
+    /** What lies within the walls of the castle that {@link #draw} drew last. */
+    public static Within last;
+
+    /** For tools of other packages: plans a castle, draws all of it onto the land and tells about it; null where none fits. {@code gate}: 4 or 8 numbers to fill in. */
     public static String draw(Land l, Castles.Site s, Palette pal, int[] gate) {
         CastlePlan p = plan(l, s, pal);
         if (p == null) return null;
         chunks(l, s, p, false);
+        last = p::yard;
         CastlePlan.Gate g = p.gate();
         gate[0] = g.x(); gate[1] = g.z(); gate[2] = g.y(); gate[3] = g.out().get2DDataValue();
+        if (gate.length > 7) {   // the middle of the walls, how far they reach, and how far behind the gate the yard begins
+            int ax = Integer.MAX_VALUE, az = ax, bx = Integer.MIN_VALUE, bz = bx, r = s.radius() + 20;
+            for (int z = l.cz - r; z < l.cz + r; z++) for (int x = l.cx - r; x < l.cx + r; x++) if (p.walled(x, z)) { ax = Math.min(ax, x); az = Math.min(az, z); bx = Math.max(bx, x); bz = Math.max(bz, z); }
+            gate[4] = (ax + bx) / 2; gate[5] = (az + bz) / 2; gate[6] = Math.max(bx - ax, bz - az) / 2;
+            for (int k = 0; k < 60 && !p.yard(g.x() - k * g.out().getStepX(), g.z() - k * g.out().getStepZ()); k++) gate[7] = k + 7;
+        }
         return p.about() + (g.end() == null ? " NO WAY" : " way to " + g.end()[0] + " " + g.end()[1] + " " + g.end()[2]);
     }
 }

@@ -36,7 +36,6 @@ import static com.github.xandergos.terraindiffusionmc.village.building.Kit.top;
  */
 public final class Castle {
     private static final BlockState AIR = Frame.AIR;
-    static int[] WATCH;
 
     private final CastleLayout l;
     private final int x0, z0;
@@ -63,7 +62,7 @@ public final class Castle {
     public int[] gate(int stage) {
         Ward q = outer(stage);
         Gate t = q.gate;
-        int o = ditched(q) ? MOAT + 1 : 5;
+        int o = t.fore && ditched(q) ? MOAT + FORE + 2 : ditched(q) ? MOAT + 1 : 5;
         return new int[]{x0 + t.x + t.out.getStepX() * o, z0 + t.z + t.out.getStepZ() * o, t.y, t.out.get2DDataValue(), t.half};
     }
 
@@ -79,14 +78,20 @@ public final class Castle {
         if (!l.has(x, z)) return false;
         for (Ward q : l.wards) if (q.lives(stage) && q.depth(x, z) > (q == outer(stage) && ditched(q) ? -MOAT - 1 : -3)) return true;
         for (Tower t : l.towers) if (t.lives(stage) && t.in(x, z, t.r + 2)) return true;
-        return false;
+        return fore(outer(stage), x, z, 2);
+    }
+
+    /** Whether a column lies in the court before the gate of a ward, or {@code more} blocks round it. */
+    private boolean fore(Ward q, int x, int z, int more) {
+        Gate t = q.gate;
+        return t.fore && ditched(q) && Math.abs(t.a(x, z)) <= FORE_HALF + more && t.o(x, z) >= MOAT && t.o(x, z) <= MOAT + FORE + more;
     }
 
     /** Whether a column of the world belongs to walls, towers or yards of a stage. */
     public boolean walled(int stage, int wx, int wz) {
         for (Ward q : l.wards) if (q.lives(stage) && q.depth(wx - x0, wz - z0) >= 0) return true;
         for (Tower t : l.towers) if (t.lives(stage) && t.in(wx - x0, wz - z0, t.r + 1)) return true;
-        return false;
+        return fore(outer(stage), wx - x0, wz - z0, 0);
     }
 
     /** Whether a column of the world lies within the walls of a stage. */
@@ -103,6 +108,12 @@ public final class Castle {
         b.append(';');
         for (House h : l.houses) if (h.lives(stage)) b.append(' ').append(h.use).append(' ').append(h.w).append('x').append(h.d);
         return b.toString();
+    }
+
+    /** How many guards or pillagers, townspeople and animals there are at most in a castle of a stage. */
+    public static int[] beings(Castles.Holder holder, int stage) {
+        boolean town = holder == Castles.Holder.TOWN;
+        return new int[]{CastleGuards.guards(holder, stage), town ? CastleGuards.people(stage) : 0, town ? CastleGuards.animals(stage) : 0};
     }
 
     // ================================================================================================= one drawing
@@ -122,29 +133,38 @@ public final class Castle {
     }
 
     /** Outer edge of the ditch, blocks before the wall. */
-    private static final int BERM = 3, MOAT = 10;
+    private static final int BERM = 3, MOAT = CastleLayout.MOAT, FORE = CastleLayout.FORE, FORE_HALF = CastleLayout.FORE_HALF;
 
     /** Whether the ward has a ditch: stone castles where one can come on level ground. */
     private boolean ditched(Ward q) { return q.edge == Edge.CURTAIN && q.no >= 1 && (l.roll(80) < 0.8 || l.water); }
 
     /** Draws the castle at a stage into the world. */
     public Report draw(int stage, BlockSink to) {
-        BlockSink held = l.s.of().holder() == Castles.Holder.TOWN ? to : new Empty(to);
-        Drawing d = new Drawing(stage, held);
+        boolean town = l.s.of().holder() == Castles.Holder.TOWN;
+        Drawing d = new Drawing(stage, new Few(to, town ? CastleGuards.people(stage) : 0, town ? CastleGuards.animals(stage) : 0));
         d.all(to);
-        return new Report(d.spots, d.deepest);
+        return new Report(d.spots, d.deepest, d.dug, d.filled, d.lost);
     }
 
     /** A cell people have to get to; of those with the same name one is enough. */
     public record Spot(String name, int x, int y, int z) {
     }
 
-    /** What a check wants to know: cells to be reached, and how far a wall's foot lies below the yard behind it at most. */
-    public record Report(List<Spot> spots, int deepest) {
+    /** What a check wants to know: cells to be reached, how far a wall's foot lies below the yard behind it at most, and how many parts nobody gets to any more because they are broken. */
+    public record Report(List<Spot> spots, int deepest, int[] dug, int[] filled, int lost) {
     }
 
-    /** Takes the blocks but nobody: for castles where no townspeople live. */
-    private record Empty(BlockSink to) implements BlockSink {
+    /** Takes the blocks, but of those who live there only a number: none where no townspeople live. */
+    private static final class Few implements BlockSink {
+        private final BlockSink to;
+        private int people, animals;
+
+        Few(BlockSink to, int people, int animals) {
+            this.to = to;
+            this.people = people;
+            this.animals = animals;
+        }
+
         public boolean writable(int x, int z) { return to.writable(x, z); }
 
         public BlockState get(int x, int y, int z) { return to.get(x, y, z); }
@@ -159,9 +179,9 @@ public final class Castle {
 
         public int maxY() { return to.maxY(); }
 
-        public void spawnVillager(double x, double y, double z, String profession) { }
+        public void spawnVillager(double x, double y, double z, String profession) { if (people-- > 0) to.spawnVillager(x, y, z, profession); }
 
-        public void spawnAnimal(double x, double y, double z, String type) { }
+        public void spawnAnimal(double x, double y, double z, String type) { if (animals-- > 0) to.spawnAnimal(x, y, z, type); }
     }
 
     private final class Drawing {
@@ -181,14 +201,22 @@ public final class Castle {
         final double age;
         final List<Spot> spots = new ArrayList<>();
         int deepest;
+        /** The most the yard lies below and above the ground that was there, {blocks, x, z}. */
+        final int[] dug = new int[3], filled = new int[3];
 
         private void spot(String name, int x, int y, int z) { spots.add(new Spot(name, x0 + x, y, z0 + z)); }
 
         /** Columns inside a wall of some ward at this stage. */
         final byte[] yard;
+        /** Columns before doors and stairs, which rubble leaves free. */
+        final boolean[] path;
+        /** Parts of a broken castle that nobody gets to any more. */
+        int lost;
+        private final BlockSink sink;
 
         Drawing(int stage, BlockSink to) {
             this.stage = stage;
+            this.sink = to;
             this.land = l.g.clone();
             BuildingSite s = new BuildingSite(BuildingType.WATCHTOWER, 0, x0, z0, Direction.NORTH, base, l.seed, pal, 30, (char) 0, new short[0], 0, false, false, l.wealth, 2);   // it falls to ruin in its own way (decay)
             k = new Kit(s, new BuildingCanvas(s, to), l.w, l.d, land);
@@ -202,6 +230,7 @@ public final class Castle {
             colour = wild ? "black" : look.cloth.equals("light_gray") || look.cloth.equals("brown") ? "red" : look.cloth;
             age = ruin ? 1 : wild ? 0.9 : 0.75 - 0.2 * l.wealth;
             yard = new byte[l.w * l.d];
+            path = new boolean[l.w * l.d];
         }
 
         void all(BlockSink to) {
@@ -212,8 +241,10 @@ public final class Castle {
             for (Ward q : wards) gate(q);
             for (Tower t : towers) if (t.gate) tower(t);
             for (Ward q : wards) for (Flight e : q.flights) flight(q, e);
+            for (Ward q : wards) latrine(q);
+            shelters();
             for (House h : l.houses) if (h.lives(stage)) house(h);
-            if (ditched(wards.get(wards.size() - 1))) bridge(wards.get(wards.size() - 1));
+            if (ditched(wards.get(wards.size() - 1))) { court(wards.get(wards.size() - 1)); bridge(wards.get(wards.size() - 1)); }
             if (ruin || wild) decay();
             things();
             if (!ruin) lights();
@@ -239,30 +270,33 @@ public final class Castle {
             int[] cut = new int[w * d];
             Arrays.fill(cut, Integer.MAX_VALUE);
             int[] heap = new int[w * d];
-            boolean[] logs = new boolean[w * d];
+            byte[] logs = new byte[w * d];   // height of the palisade
+            boolean[] lane = new boolean[w * d], broken = new boolean[w * d];
+            List<int[]> gates = new ArrayList<>(), flags = new ArrayList<>(), planks = new ArrayList<>();   // x, z, walking level, row of the wall
             for (Ward q : wards) {
                 if (q.edge != Edge.CURTAIN) continue;
                 // breaches: far from gate and towers, the first where the enemy came
                 List<int[]> gaps = new ArrayList<>();
                 int want = ruin ? 2 + l.pick(600 + q.no, 2) : q == wards.get(wards.size() - 1) ? 1 : 0;
-                for (int i = 0; i < 60 && gaps.size() < want; i++) {
-                    int st = l.pick(610 + 70 * q.no + i, q.stations), r = 5 + l.pick(611 + 70 * q.no + i, ruin ? 5 : 2);
+                if (wild && want > 0) { int[] e = weak(q); if (e != null) gaps.add(e); }
+                for (int i = 0; ruin && i < 60 && gaps.size() < want; i++) {
+                    int st = l.pick(610 + 70 * q.no + i, q.stations), r = 5 + l.pick(611 + 70 * q.no + i, 5);
                     boolean ok = true;
                     for (int[] g : gaps) ok &= Math.min(Math.floorMod(st - g[0], q.stations), Math.floorMod(g[0] - st, q.stations)) > g[1] + r + 6;
                     int gs = q.station(q.gate.side, q.gate.x, q.gate.z);
                     ok &= Math.min(Math.floorMod(st - gs, q.stations), Math.floorMod(gs - st, q.stations)) > r + q.gate.wide() + 2;
-                    for (Flight e : q.flights) if (wild) ok &= Math.min(Math.floorMod(st - e.s0(), q.stations), Math.floorMod(e.s0() - st, q.stations)) > r + e.n() + 4;
-                    for (Tower t : towers) if (t.ward == q) { int ts = q.station(t.x, t.z); ok &= Math.min(Math.floorMod(st - ts, q.stations), Math.floorMod(ts - st, q.stations)) > r + (wild ? t.r + 1 : 0); }
+                    for (Tower t : towers) if (t.ward == q) { int ts = q.station(t.x, t.z); ok &= Math.min(Math.floorMod(st - ts, q.stations), Math.floorMod(ts - st, q.stations)) > r; }
                     if (ok) gaps.add(new int[]{st, r});
                 }
-                int[] b = q.box();
-                for (int z = b[1] - 6; z <= b[3] + 6; z++) for (int x = b[0] - 6; x <= b[2] + 6; x++) {
+                int[] b = q.box(), level = new int[gaps.size()];   // of the yard behind each breach
+                for (int i = 0; i < level.length; i++) for (Side e : q.sides) if (gaps.get(i)[0] >= e.first() && gaps.get(i)[0] < e.first() + e.n()) { int[] c = CastleLayout.at(q, e, gaps.get(i)[0], q.thick + 1); level[i] = ground(c[0], c[1]); }
+                for (int z = b[1] - 12; z <= b[3] + 12; z++) for (int x = b[0] - 12; x <= b[2] + 12; x++) {
                     if (!l.has(x, z) || older(q, x, z)) continue;
                     boolean tower = false;   // those fall in a way of their own
                     for (Tower t : towers) tower |= t.in(x, z, t.r + 1);
                     if (tower) continue;
                     double p = q.depth(x, z);
-                    if (p < -5 || p > q.thick + 5) continue;
+                    if (p < -12 || p > q.thick + 5) continue;
                     int st = q.station(x, z), i = z * w + x, g = ground(x, z);
                     boolean wall = p >= -2 && p < q.thick + 1;
                     if (wall && !CastleLayout.gated(q.gate, x, z, 1)) {
@@ -270,39 +304,63 @@ public final class Castle {
                         int gone = ruin ? (int) (5 * Math.max(0, worn - 0.25)) : worn > 0.75 ? 1 : 0;
                         cut[i] = Math.min(cut[i], q.walk[st] + 2 - gone);
                     }
-                    for (int[] e : gaps) {
-                        double far = Math.min(Math.floorMod(st - e[0], q.stations), Math.floorMod(e[0] - st, q.stations)) / (double) e[1], rough = Stonework.patch(x0 + x, 0, z0 + z, 2, 1, 93);
-                        if (far > 1.05) continue;
-                        if (wall) cut[i] = Math.min(cut[i], g + 1 + (int) (2 * rough + 11 * Math.pow(far, 2.2)));
-                        double out = p < 0 ? -p : Math.max(0, p - q.thick);
-                        int high = (int) Math.round((wall ? 1.6 : 3.2 - 0.75 * out) * (1.15 - far) * (0.55 + 0.9 * rough));
-                        heap[i] = Math.max(heap[i], high);
-                        if (wild && p >= 1 && p < 2) logs[i] = true;
+                    if (CastleLayout.gated(q.gate, x, z, 1)) continue;
+                    for (int j = 0; j < gaps.size(); j++) {
+                        int[] e = gaps.get(j);
+                        int off = Math.floorMod(st - e[0] + q.stations / 2, q.stations) - q.stations / 2;
+                        double far = Math.abs(off) / (double) e[1], rough = Stonework.patch(x0 + x, 0, z0 + z, 2, 1, 93), out = p < 0 ? -p : Math.max(0, p - q.thick);
+                        if (far > 1.05 || p < -6 && !(wild && Math.abs(off) < 2)) continue;
+                        broken[i] = true;
+                        if (wild && Math.abs(off) < 2) {   // the way over the stones, which fill the ditch there; the band uses it as well
+                            lane[i] = true;
+                            int bump = p > -6 && rough > 0.6 ? 1 : 0, up = p < 0 ? Math.max(0, Math.min(level[j] - (int) out, yard[i] == DITCH ? l.g[i] : 999) - g) : 0;
+                            if (wall) cut[i] = Math.min(cut[i], Math.max(g, p >= 0 ? level[j] : g) + bump);
+                            heap[i] = Math.max(up, wall ? 0 : bump);
+                        } else {
+                            if (wall) cut[i] = Math.min(cut[i], g + 1 + (int) (2 * rough + 11 * Math.pow(far, 2.2)));
+                            int up = p < 0 ? (int) Math.max(0, level[j] - g - out) : 0;
+                            int high = (int) Math.round((wall ? 1.6 : 3.4 - 0.7 * out) * (1.15 - far) * (0.55 + 0.9 * rough) + 0.7 * up * (1.15 - far));
+                            heap[i] = Math.max(heap[i], high);
+                        }
+                        if (wild && p >= 1 && p < 2) { if (off == 0) gates.add(new int[]{x, z, out(q.side(x, z)).get2DDataValue()}); else logs[i] = (byte) (Math.abs(off) == 2 ? 6 : Stonework.hash(x0 + x, 1, z0 + z, 105) < 0.6 ? 4 : 3); }
+                        if (wild && Math.abs(off) == 2 && p >= 1 && p < 2) flags.add(new int[]{x, z, out(q.side(x, z)).get2DDataValue()});
+                        if (wild && e[1] > 5 && p >= 1 && p < q.thick && cut[i] <= q.walk[st]) planks.add(new int[]{x, z, q.walk[st], (int) p, st});
                     }
                 }
             }
+            Tower worst = null;   // of a band's towers one at least stands open to one side
+            for (Tower t : towers) if (wild && !t.great && !t.gate && t.ward != null && (worst == null || CastleLayout.cos(Math.atan2(t.z - t.ward.az, t.x - t.ward.ax), l.neck) > CastleLayout.cos(Math.atan2(worst.z - worst.ward.az, worst.x - worst.ward.ax), l.neck))) worst = t;
             for (Tower t : towers) {
                 int id = l.towers.indexOf(t);
-                double lost = ruin ? 0.15 + 0.6 * l.roll(700 + id) : !t.great && !t.gate && l.roll(700 + id) < 0.35 ? 0.35 : 0;
+                double lost = ruin ? 0.15 + 0.6 * l.roll(700 + id) : t == worst ? 0.55 : !t.great && !t.gate && l.roll(700 + id) < 0.4 ? 0.35 : 0;
+                if (wild && t.great) { corner(t, cut, heap, worst == null); continue; }
                 if (lost == 0) continue;
-                double a = 2 * Math.PI * l.roll(740 + id);
+                if (wild) spots.removeIf(v -> v.name.startsWith("tower " + id + " ") && v.y > t.floor);   // its stair may be gone
+                double a = t == worst ? Math.atan2(t.z - t.ward.az, t.x - t.ward.ax) + 0.8 * (l.roll(740 + id) - 0.5) : 2 * Math.PI * l.roll(740 + id);
                 int foot = t.floor;
                 for (int[] c : l.cells(t, 2)) {
                     int i = c[1] * w + c[0];
+                    broken[i] = true;
                     double side = ((c[0] - t.x) * Math.cos(a) + (c[1] - t.z) * Math.sin(a)) / t.r;
                     int y = (int) (t.top + 2 - (t.top - foot) * lost * Math.max(0, 0.9 + 0.9 * side) - 2.5 * Stonework.patch(x0 + c[0], 0, z0 + c[1], 2, 1, 95));
-                    cut[i] = Math.min(cut[i], Math.max(foot + 1, y));
+                    cut[i] = Math.min(cut[i], t.in(c[0], c[1]) ? Math.max(foot + 1, y) : t.top - 2);   // beside it only what juts out from it
                     if (!t.in(c[0], c[1]) || t.inner(c[0], c[1])) heap[i] = Math.max(heap[i], side > 0.3 || t.inner(c[0], c[1]) ? (int) (3 * lost * Stonework.patch(x0 + c[0], 0, z0 + c[1], 2, 1, 97) + 0.3) : 0);
                 }
             }
+            List<House> bare = new ArrayList<>(), roofed = new ArrayList<>();
+            for (House h : l.houses) if (h.lives(stage) && h.use != Use.WELL) (l.roll(780 + h.no) < (wild ? 0.5 : 0.35) ? bare : roofed).add(h);
+            if (wild && bare.isEmpty() && roofed.size() > 1) bare.add(roofed.get(roofed.size() - 1));
+            for (House h : bare) rafters(h);
             for (House h : l.houses) if (h.lives(stage) && h.use != Use.WELL) {
-                if (wild && l.roll(780 + h.no) > 0.4) continue;
-                boolean burnt = wild || l.roll(780 + h.no) < 0.8;
+                if (wild || bare.contains(h)) continue;
+                boolean burnt = l.roll(780 + h.no) < 0.85;
                 for (int z = h.z - 2; z < h.z + h.sz() + 2; z++) for (int x = h.x - 2; x < h.x + h.sx() + 2; x++) {
                     int y = h.y + 1 + (int) (5 * Stonework.patch(x0 + x, 0, z0 + z, 3, 1, 99));
-                    if (burnt && l.has(x, z) && (h.in(x, z, 0) || wards.get(wards.size() - 1).depth(x, z) > 5)) cut[z * w + x] = Math.min(cut[z * w + x], Math.min(y, h.y + 5));
+                    if (burnt && l.has(x, z) && !strong(x, z)) cut[z * w + x] = Math.min(cut[z * w + x], Math.min(y, h.y + 5));
                 }
             }
+            for (House h : l.houses) if (h.lives(stage)) for (int z = h.z; z < h.z + h.sz(); z++) for (int x = h.x; x < h.x + h.sx(); x++) for (int i = 1; i <= 2; i++) free(x + h.front.getStepX() * i, z + h.front.getStepZ() * i);
+            for (int i = 0; i < heap.length; i++) if (path[i]) heap[i] = 0;
             int high = base + k.top() + 2;
             for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
                 int i = z * w + x, g = ground(x, z);
@@ -312,21 +370,195 @@ public final class Castle {
                     BlockState b = k.at(x, y - base, z);
                     if (b.isAir()) continue;
                     boolean soft = y >= g && (timber(b) && Stonework.patch(x0 + x, y >> 2, z0 + z, 3, 1, 101) < 0.8 || b.is(net.minecraft.tags.BlockTags.WOODEN_DOORS) || b.hasBlockEntity() || b.is(net.minecraft.tags.BlockTags.BEDS));
-                    if (y >= Math.max(cut[i], g) || ruin && soft) set(x, y, z, AIR);
+                    boolean leaf = broken[i] && b.is(net.minecraft.tags.BlockTags.WOODEN_DOORS) && strong(x, z);   // no door is left in a broken tower
+                    if (y >= Math.max(cut[i], g) || ruin && soft || leaf) set(x, y, z, AIR);
                 }
-                if (heap[i] > 0 && yard[i] != DITCH && !l.wet[i]) {
+                if (heap[i] > 0 && (yard[i] != DITCH || lane[i]) && !l.wet[i]) {
                     int y = g;
                     while (y < g + heap[i] && (free(x, y, z) || !Kit.full(at(x, y, z)))) { set(x, y, z, stone(x, y, z, y - 5, null)); y++; }
-                    if (y > g && free(x, y, z) && Stonework.hash(x0 + x, y, z0 + z, 103) < 0.5) set(x, y, z, bottom(stone(x, y, z, y - 5, null, false, Stonework.Form.SLAB)));
+                    if (y > g && !lane[i] && free(x, y, z) && Stonework.hash(x0 + x, y, z0 + z, 103) < 0.5) set(x, y, z, bottom(stone(x, y, z, y - 5, null, false, Stonework.Form.SLAB)));
                 }
-                if (logs[i]) {
-                    int n = 4 + (Stonework.hash(x0 + x, 1, z0 + z, 105) < 0.5 ? 1 : 0), y = low(x, z);
+                if (logs[i] > 0) {
+                    int n = logs[i], y = low(x, z);
                     for (int v = y; v < g + n; v++) if (free(x, v, z) || v < g + heap[i] + 1) set(x, v, z, look.log);
                     if (free(x, g + n, z)) set(x, g + n, z, look.fence);
                 }
             }
+            for (int[] c : gates) {   // a wicket in the palisade
+                int x = c[0], z = c[1], y = ground(x, z) + 3;
+                while (y > ground(x, z) - 3 && free(x, y - 1, z)) y--;
+                set(x, y, z, facing(B("dark_oak_fence_gate"), Direction.from2DDataValue(c[2])));
+                set(x, y + 1, z, AIR);
+                spot("wicket", x, y, z);
+                set(x, y + 2, z, Frame.log(look.log, Direction.from2DDataValue(c[2]).getClockWise().getAxis()));
+            }
+            for (int[] c : flags) {
+                Direction o = Direction.from2DDataValue(c[2]);
+                int x = c[0] + o.getStepX(), z = c[1] + o.getStepZ(), y = ground(c[0], c[1]) + 7;
+                while (y > ground(c[0], c[1]) && !at(c[0], y, c[1]).is(net.minecraft.tags.BlockTags.LOGS)) y--;
+                if (y > ground(c[0], c[1]) && free(x, y, z) && free(x, y - 1, z)) set(x, y, z, facing(B("black_wall_banner"), o));
+            }
+            for (int[] c : planks) {   // a gangway of planks over the breach
+                int x = c[0], z = c[1], y = c[2];
+                if (c[3] == 1 && c[4] % 3 == 0) for (int v = low(x, z); v < y - 1; v++) if (free(x, v, z) || v >= ground(x, z)) set(x, v, z, look.log);
+                set(x, y - 1, z, look.board);
+                set(x, y, z, AIR);
+                set(x, y + 1, z, AIR);
+            }
+            spots.removeIf(v -> { int x = v.x - x0, z = v.z - z0; return l.has(x, z) && v.y >= cut[z * l.w + x] && !Kit.full(at(x, v.y - 1, z)); });
             settle();
-            if (ruin) grow(cut);
+            climb();
+            grow(ruin ? cut : null, broken, lane);
+        }
+
+        /** Everywhere one gets to on foot from the gate; null where that cannot be told. */
+        private Reach reach() {
+            int[] c = Castle.this.gate(stage);
+            int low = Integer.MAX_VALUE;
+            for (int i = 0; i < land.length; i++) low = Math.min(low, Math.min(land[i], l.g[i]));
+            int y0 = Math.max(low, base - 40) - 3;
+            Reach r = new Reach(this::at, y0, l.w, base + k.top() + 5 - y0, l.d);
+            if (r.from(c[0] - x0, c[2], c[1] - z0)) return r;
+            Gate t = outer(stage).gate;   // else from behind it
+            int x = t.x - 9 * t.out.getStepX(), z = t.z - 9 * t.out.getStepZ();
+            return r.from(x, ground(x, z), z) ? r : null;
+        }
+
+        /**
+         * A breach or a fallen tower cuts pieces of wall walk off from their stairs. A band sets ladders against the wall; what
+         * nobody gets to after that, and in a ruin at once, is given up.
+         */
+        private void climb() {
+            for (int turn = 0; turn < 9; turn++) {
+                Reach r = reach();
+                if (r == null) return;
+                java.util.Set<String> got = new java.util.HashSet<>(), off = new java.util.TreeSet<>();
+                for (Spot v : spots) if (r.has(v.x - x0, v.y, v.z - z0)) got.add(v.name);
+                for (Spot v : spots) if (!got.contains(v.name)) off.add(v.name);
+                if (off.isEmpty()) return;
+                if (wild && turn < 8 && ladder(r, off)) continue;
+                off.removeIf(v -> !v.startsWith("wall walk") && !v.startsWith("tower") && !v.startsWith("gate") && !v.startsWith("latrine"));
+                if (wild) off.removeIf(v -> !v.startsWith("wall walk"));   // rooms a band holds have to be reached
+                spots.removeIf(v -> off.contains(v.name));
+                lost += off.size();
+                return;
+            }
+        }
+
+        private boolean ladder(Reach r, java.util.Set<String> off) {
+            int[] best = null;
+            double least = 1e9;
+            for (Spot v : spots) {
+                if (!v.name.startsWith("wall walk") || !off.contains(v.name)) continue;
+                int x = v.x - x0, z = v.z - z0;
+                for (Direction o : Frame.SIDES) {
+                    int cx = x + o.getStepX(), cz = z + o.getStepZ();
+                    if (!l.has(cx, cz)) continue;
+                    boolean yard = false;
+                    for (Ward q : wards) yard |= !older(q, cx, cz) && q.depth(cx, cz) >= q.thick;
+                    if (!yard) continue;
+                    int y = v.y - 2;
+                    while (y > v.y - 14 && free(cx, y - 1, cz)) y--;
+                    if (!r.has(cx, y, cz)) continue;
+                    boolean ok = v.y - y > 1 && free(x, v.y, z) && free(x, v.y + 1, z);
+                    for (int h = y; h < v.y && ok; h++) ok = Kit.full(at(x, h, z)) && (free(cx, h, cz) || h == v.y - 1 && !Kit.full(at(cx, h, cz)));
+                    double c = Stonework.hash(v.x, 1, v.z, 161) + (at(cx, v.y - 2, cz).isAir() ? 0 : 1);
+                    if (ok && c < least) { least = c; best = new int[]{cx, cz, y, v.y, o.get2DDataValue()}; }
+                }
+            }
+            if (best == null) return false;
+            for (int y = best[2]; y < best[3]; y++) set(best[0], y, best[1], facing(B("ladder"), Direction.from2DDataValue(best[4])));
+            for (int y = best[3]; y < best[3] + 2; y++) set(best[0], y, best[1], AIR);
+            return true;
+        }
+
+        /** The weakest place of a wall where a breach finds room beside gate, stairs and towers, {station, half its length}; null where there is none. */
+        private int[] weak(Ward q) {
+            int n = q.stations, gs = q.station(q.gate.side, q.gate.x, q.gate.z);
+            int[] best = null;
+            double most = 0;
+            for (int st = 0; st < n; st++) {
+                int room = Math.min(Math.floorMod(st - gs, n), Math.floorMod(gs - st, n)) - q.gate.wide() - 2;
+                for (Flight e : q.flights) for (int i = 0; i <= e.n() + 1; i++) { int o = e.s0() + e.dir() * i; room = Math.min(room, Math.min(Math.floorMod(st - o, n), Math.floorMod(o - st, n)) - 2); }
+                for (Tower t : towers) if (t.ward == q || t.great) { int o = q.station(t.x, t.z); if (q.depth(t.x, t.z) < t.r + q.thick) room = Math.min(room, Math.min(Math.floorMod(st - o, n), Math.floorMod(o - st, n)) - t.r + (t.great ? 0 : 1)); }
+                if (room < 2) continue;
+                double dx = 0, dz = 0;
+                for (Side e : q.sides) if (st >= e.first() && st < e.first() + e.n()) { int[] c = CastleLayout.at(q, e, st, 1); if (older(q, c[0], c[1])) room = 0; dx = c[0] - q.ax; dz = c[1] - q.az; }
+                if (room < 2) continue;
+                double v = Math.min(room, 7) + 2.5 * CastleLayout.cos(Math.atan2(dz, dx), l.neck) + 2 * Stonework.hash(st, 0, q.no, 611);
+                if (best == null || v > most) { most = v; best = new int[]{st, Math.max(5, Math.min(7, room + 1))}; }
+            }
+            return best;
+        }
+
+        /**
+         * The top of a band's great tower has come down on the side where its stair does not end, and the stones lie at its foot.
+         * {@code far}: two storeys of it, where no other tower stands open.
+         */
+        private void corner(Tower t, int[] cut, int[] heap, boolean far) {
+            double hx = 0, hz = 0;
+            for (int[] c : l.cells(t, 0)) if (t.inner(c[0], c[1]) && !Kit.full(at(c[0], t.top - 1, c[1]))) { hx += c[0] - t.x; hz += c[1] - t.z; }
+            double a = Math.hypot(hx, hz) < 1 ? 2 * Math.PI * l.roll(740) : Math.atan2(-hz, -hx) + 0.9 * (l.roll(741) - 0.5), deep = (far ? 9 : 5) + 3 * l.roll(742);
+            for (int[] c : l.cells(t, 2)) {
+                int i = c[1] * l.w + c[0];
+                double side = ((c[0] - t.x) * Math.cos(a) + (c[1] - t.z) * Math.sin(a)) / t.r, rough = Stonework.patch(x0 + c[0], 0, z0 + c[1], 2, 1, 95);
+                if (side < 0.2) continue;
+                cut[i] = Math.min(cut[i], t.in(c[0], c[1]) ? Math.max(t.floor + 4, (int) Math.round(t.top + 2.5 - deep * (1.3 * side - 0.2) - 2 * rough)) : t.top - 2);
+                if (!t.in(c[0], c[1]) && side > 0.5) heap[i] = Math.max(heap[i], (int) (1.4 + 2 * rough));
+            }
+        }
+
+        /** A roof that has burnt or been stripped: every third row of its rafters stays with the ridge, charred. */
+        private void rafters(House h) {
+            int ax = h.x - 2, az = h.z - 2, w = h.sx() + 4, d = h.sz() + 4;
+            int[] top = new int[w * d];
+            int high = 0;
+            for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
+                int px = ax + x, pz = az + z, y = h.y + 20;
+                top[z * w + x] = -1;
+                if (!l.has(px, pz) || strong(px, pz)) continue;
+                boolean of = true;
+                for (House o : l.houses) of &= o == h || !o.lives(stage) || !o.in(px, pz, 1);
+                if (!of) continue;
+                while (y > h.y + 2 && at(px, y, pz).isAir()) y--;
+                BlockState b = at(px, y, pz);
+                boolean roof = b.is(net.minecraft.tags.BlockTags.STAIRS) || b.is(net.minecraft.tags.BlockTags.SLABS) || b == look.tile.full().at(px, y - base, pz);
+                if (y <= h.y + 2 || !roof) continue;
+                top[z * w + x] = y;
+                high = Math.max(high, y);
+            }
+            int along = 0, across = 0;   // the ridge runs where the tops stay level
+            for (int z = 1; z < d; z++) for (int x = 1; x < w; x++) {
+                int y = top[z * w + x], a = top[z * w + x - 1], b = top[(z - 1) * w + x];
+                if (y < 0) continue;
+                if (a >= 0) along += Math.abs(y - a);
+                if (b >= 0) across += Math.abs(y - b);
+            }
+            boolean ridgeX = along <= across;
+            for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
+                int y = top[z * w + x], px = ax + x, pz = az + z;
+                if (y < 0) continue;
+                BlockState b = at(px, y, pz);
+                for (int v = y - 1; v > h.y + 2; v--) {   // what lies under the tiles
+                    BlockState u = at(px, v, pz);
+                    if (!(timber(u) || u.is(net.minecraft.tags.BlockTags.STAIRS) || u.is(net.minecraft.tags.BlockTags.SLABS) || u == look.tile.full().at(px, v - base, pz))) break;
+                    set(px, v, pz, AIR);
+                }
+                boolean row = Math.floorMod((ridgeX ? x : z) - 1, 3) == 0 && Stonework.hash(x0 + px, 7, z0 + pz, 113) > 0.06;
+                if (y == high && Stonework.patch(x0 + px, 0, z0 + pz, 3, 1, 115) < 0.7) b = Frame.log(B("stripped_dark_oak_log"), ridgeX ? Direction.Axis.X : Direction.Axis.Z);
+                else if (!row) b = AIR;
+                else if (b.is(net.minecraft.tags.BlockTags.STAIRS)) b = B("dark_oak_stairs").trySetValue(BlockStateProperties.HORIZONTAL_FACING, b.getValue(BlockStateProperties.HORIZONTAL_FACING)).trySetValue(BlockStateProperties.HALF, b.getValue(BlockStateProperties.HALF));
+                else if (b.is(net.minecraft.tags.BlockTags.SLABS)) b = B("dark_oak_slab").trySetValue(BlockStateProperties.SLAB_TYPE, b.getValue(BlockStateProperties.SLAB_TYPE));
+                else b = B("dark_oak_planks");
+                set(px, y, pz, b);
+            }
+        }
+
+        /** Whether a column belongs to a wall, a gate or a tower. */
+        private boolean strong(int x, int z) {
+            for (Tower t : towers) if (t.in(x, z, t.r + 1)) return true;
+            for (Ward q : wards) if (!older(q, x, z) && (q.depth(x, z) < q.thick + 1 || CastleLayout.gated(q.gate, x, z, 1))) return true;
+            return false;
         }
 
         /** Takes away what no longer hangs together with the ground. */
@@ -341,8 +573,9 @@ public final class Castle {
             }
             for (int head = 0; head < end; head++) {
                 int c = q[head], x = c % w, z = c / w % d, y = c / n;
-                for (int s = 0; s < 6; s++) {
-                    int nx = x + (s == 0 ? 1 : s == 1 ? -1 : 0), nz = z + (s == 2 ? 1 : s == 3 ? -1 : 0), ny = y + (s == 4 ? 1 : s == 5 ? -1 : 0);
+                for (int s = 0; s < 27; s++) {   // edges hold too: the steps of a stair past a loophole
+                    int nx = x + s % 3 - 1, nz = z + s / 3 % 3 - 1, ny = y + s / 9 - 1;
+                    if (Math.abs(nx - x) + Math.abs(nz - z) + Math.abs(ny - y) > 2) continue;
                     if (nx < 0 || nz < 0 || ny < 0 || nx >= w || nz >= d || ny >= h) continue;
                     int i = ny * n + nz * w + nx;
                     if (held[i] || at(nx, ny + y0, nz).isAir()) continue;
@@ -360,13 +593,14 @@ public final class Castle {
             }
         }
 
-        /** What grows on a ruin: grass and bushes in the yard and on the tops of the walls, vines and moss down their sides. */
-        private void grow(int[] cut) {
+        /** What grows on a ruin, or on the {@code broken} parts of what a band holds: grass and bushes in the yard and on the tops of the walls, vines and moss down their sides. */
+        private void grow(int[] cut, boolean[] broken, boolean[] lane) {
             boolean dry = pal.arid();
+            int trees = 0;
             for (int z = 2; z < l.d - 2; z++) for (int x = 2; x < l.w - 2; x++) {
                 int i = z * l.w + x;
                 boolean in = yard[i] != 0 && yard[i] < DITCH;
-                if (!in && cut[i] == Integer.MAX_VALUE) continue;
+                if (cut == null ? !broken[i] || lane[i] || path[i] : !in && cut[i] == Integer.MAX_VALUE) continue;   // where a band lives only what is broken is overgrown
                 int y = base + k.top() + 1;
                 while (y > ground(x, z) && free(x, y - 1, z)) y--;
                 BlockState under = at(x, y - 1, z);
@@ -374,9 +608,10 @@ public final class Castle {
                 double u = Stonework.hash(x0 + x, y, z0 + z, 107), p = Stonework.patch(x0 + x, 0, z0 + z, 4, 1, 109);
                 boolean earth = under.is(net.minecraft.tags.BlockTags.DIRT) || under.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK);
                 if (dry) { if (earth && u < 0.05) set(x, y, z, B("dead_bush")); continue; }
+                if (cut == null && yard[i] == 0 && trees < 3 && u < 0.12 && y <= ground(x, z) + 1 && young(x, y, z)) { trees++; continue; }
                 if (earth) {
                     if (u < 0.3 * p + 0.05) set(x, y, z, B(u < 0.03 ? "fern" : "short_grass"));
-                    else if (p > 0.8 && u > 0.8) set(x, y, z, B(pal.wood().equals("bamboo") || pal.wood().equals("cherry") ? "oak_leaves" : pal.wood() + "_leaves").trySetValue(BlockStateProperties.PERSISTENT, true));
+                    else if (p > 0.8 && u > 0.8 && !path[i]) set(x, y, z, B(pal.wood().equals("bamboo") || pal.wood().equals("cherry") ? "oak_leaves" : pal.wood() + "_leaves").trySetValue(BlockStateProperties.PERSISTENT, true));
                 } else if (p < 0.4 * pal.wet() && u < 0.6) set(x, y, z, B("moss_carpet"));
                 // vines from the top down the face
                 if (!earth && u > 1 - 0.3 * pal.wet()) for (Direction o : Frame.SIDES) {
@@ -385,6 +620,21 @@ public final class Castle {
                         set(vx, v, vz, B("vine").trySetValue(switch (o) { case NORTH -> BlockStateProperties.SOUTH; case SOUTH -> BlockStateProperties.NORTH; case EAST -> BlockStateProperties.WEST; default -> BlockStateProperties.EAST; }, true));
                 }
             }
+        }
+
+        /** A young tree or bush of a few leaves that has taken root in the rubble; false where it has no room. */
+        private boolean young(int x, int y, int z) {
+            int h = 1 + (int) (2.6 * Stonework.hash(x0 + x, 5, z0 + z, 163));
+            for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) for (int v = h - 1; v <= h + 1; v++) if (!free(x + a, y + v, z + b) || path[(z + b) * l.w + x + a]) return false;
+            for (int v = 0; v < h; v++) if (!free(x, y + v, z)) return false;
+            String wood = pal.wood().equals("bamboo") || pal.wood().equals("cherry") || pal.wood().equals("spruce") && Stonework.hash(x0 + x, 6, z0 + z, 163) < 0.6 ? "birch" : pal.wood();
+            BlockState leaf = B(wood + "_leaves").trySetValue(BlockStateProperties.PERSISTENT, true);
+            set(x, y - 1, z, B("rooted_dirt"));
+            for (int v = 0; v < h; v++) set(x, y + v, z, B(wood + "_log"));
+            for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) for (int v = h - 1; v <= h; v++)
+                if ((a != 0 || b != 0 || v == h) && (a == 0 || b == 0 || v < h && Stonework.hash(x + a, v, z + b, 165) < 0.5)) set(x + a, y + v, z + b, leaf);
+            set(x, y + h + 1, z, leaf);
+            return true;
         }
 
         // ================================================================================================= posts
@@ -428,7 +678,6 @@ public final class Castle {
         // ------------------------------------------------------------------------------------------------- blocks
 
         void set(int x, int y, int z, BlockState b) {
-            if (WATCH != null && x + x0 == WATCH[0] && y == WATCH[1] && z + z0 == WATCH[2]) System.out.println("WATCH " + b + " " + StackWalker.getInstance().walk(q -> q.skip(1).limit(3).map(e -> e.getMethodName() + ":" + e.getLineNumber()).toList()));
             k.set(x, y - base, z, b);
         }
 
@@ -466,7 +715,7 @@ public final class Castle {
             if (wild && !squared && form == Stonework.Form.FULL && above > 3 && Stonework.patch(wx, y, wz, 3, 3, 111) < 0.03) return look.board;
             Palette p = own;
             // a part raised later begins at an uneven row; a breach mended is a patch of the other stone
-            if (y >= raised + (int) (2.4 * Stonework.patch(wx, 0, wz, 3, 1, 61))) p = late;
+            if (y >= raised && y >= raised + (int) (2.4 * Stonework.patch(wx, 0, wz, 3, 1, 61))) p = late;
             else if (above > 1 && age > 0.4 && Stonework.patch(wx, y, wz, 5, 4, 63) < 0.05) p = late;
             if (!squared) {   // the foot is of large squared stones, more of them the lower
                 for (int c : courses) squared |= y == c;
@@ -498,6 +747,8 @@ public final class Castle {
             float[] h = new float[w * d], lo = new float[w * d], hi = new float[w * d];
             for (int i = 0; i < h.length; i++) h[i] = l.g[i];
             for (Ward q : wards) { int[] b = q.box(); for (int z = b[1]; z <= b[3]; z++) for (int x = b[0]; x <= b[2]; x++) if (l.has(x, z) && q.in(x, z)) yard[z * w + x] = (byte) Math.max(yard[z * w + x], q.no + 1); }
+            Ward front = wards.get(wards.size() - 1);
+            for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) if (fore(front, x, z, 0)) yard[z * w + x] = (byte) (front.no + 1);
             for (int r = 0; r < 4; r++) {
                 float[] n = h.clone();
                 for (int z = 1; z < d - 1; z++) for (int x = 1; x < w - 1; x++) {
@@ -520,16 +771,32 @@ public final class Castle {
                 for (int o = q.edge == Edge.CURTAIN ? -8 : -2; o <= 4; o++) for (int a = -t.half - 1; a <= t.half + 1; a++) pin(lo, hi, t.x + r.getStepX() * a + t.out.getStepX() * o, t.z + r.getStepZ() * a + t.out.getStepZ() * o, t.y);
                 for (Flight e : q.flights) for (int i = -2; i <= 0; i++) for (int p = 0; p < 3; p++) { int[] c = CastleLayout.at(q, e.side(), e.s0() + e.dir() * i, q.thick + 0.3 + p); pin(lo, hi, c[0], c[1], e.y()); }
             }
+            for (House t : l.houses) if (t.lives(stage) && t.use != Use.WELL) {   // before a door the ground lies as high as the floor, whatever stands beside it
+                Direction o = t.front;
+                for (int z = t.z; z < t.z + t.sz(); z++) for (int x = t.x; x < t.x + t.sx(); x++) {
+                    int px = x + o.getStepX(), pz = z + o.getStepZ();
+                    if (t.in(px, pz, 0)) continue;
+                    boolean other = false;
+                    for (House v : l.houses) other |= v != t && v.lives(stage) && v.in(px, pz, 0);
+                    if (!other) pin(lo, hi, px, pz, t.y);
+                }
+            }
+            for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) if (fore(front, x, z, 0)) pin(lo, hi, x, z, front.gate.y);
             // away from what is fixed the ground may rise and fall by half a block each step
             for (int pass = 0; pass < 2; pass++) {
-                for (int z = 1; z < d - 1; z++) for (int x = 1; x < w - 1; x++) { int i = z * w + x; lo[i] = Math.max(lo[i], Math.max(lo[i - 1], lo[i - w]) - 0.5f); hi[i] = Math.min(hi[i], Math.min(hi[i - 1], hi[i - w]) + 0.5f); }
-                for (int z = d - 2; z > 0; z--) for (int x = w - 2; x > 0; x--) { int i = z * w + x; lo[i] = Math.max(lo[i], Math.max(lo[i + 1], lo[i + w]) - 0.5f); hi[i] = Math.min(hi[i], Math.min(hi[i + 1], hi[i + w]) + 0.5f); }
+                for (int z = 1; z < d - 1; z++) for (int x = 1; x < w - 1; x++) { int i = z * w + x; if (lo[i] == hi[i]) continue; lo[i] = Math.max(lo[i], Math.max(lo[i - 1], lo[i - w]) - 0.5f); hi[i] = Math.min(hi[i], Math.min(hi[i - 1], hi[i - w]) + 0.5f); }
+                for (int z = d - 2; z > 0; z--) for (int x = w - 2; x > 0; x--) { int i = z * w + x; if (lo[i] == hi[i]) continue; lo[i] = Math.max(lo[i], Math.max(lo[i + 1], lo[i + w]) - 0.5f); hi[i] = Math.min(hi[i], Math.min(hi[i + 1], hi[i + w]) + 0.5f); }
             }
             for (int i = 0; i < h.length; i++) if (yard[i] != 0) land[i] = (short) Math.round(lo[i] > hi[i] ? (lo[i] + hi[i]) / 2 : Math.max(lo[i], Math.min(hi[i], h[i])));
             for (Ward q : wards) {   // the way before the gate
                 Gate t = q.gate;
                 Direction r = t.out.getClockWise();
-                for (int o = 0; o <= 4; o++) for (int a = -t.half - 1; a <= t.half + 1; a++) { int x = t.x + r.getStepX() * a + t.out.getStepX() * o, z = t.z + r.getStepZ() * a + t.out.getStepZ() * o; if (l.has(x, z)) land[z * w + x] = (short) t.y; }
+                for (int o = 0; o <= (fore(q, t.x + t.out.getStepX() * MOAT, t.z + t.out.getStepZ() * MOAT, 0) ? MOAT + FORE + 2 : 4); o++) for (int a = -t.half - 1; a <= t.half + 1; a++) { if (o > 4 && o < MOAT) continue; int x = t.x + r.getStepX() * a + t.out.getStepX() * o, z = t.z + r.getStepZ() * a + t.out.getStepZ() * o; if (l.has(x, z)) land[z * w + x] = (short) t.y; }
+            }
+            for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
+                int o = yard[z * w + x] == 0 ? 0 : land[z * w + x] - l.g[z * w + x], m = Math.abs(o);
+                int[] to = o < 0 ? dug : filled;
+                if (m > to[0]) { to[0] = m; to[1] = x0 + x; to[2] = z0 + z; }
             }
             Ward last = wards.get(wards.size() - 1);
             if (ditched(last)) ditch(last);
@@ -608,11 +875,13 @@ public final class Castle {
                 for (int z = cz - 4; z <= cz + 4; z++) for (int x = cx - 4; x <= cx + 4; x++) {
                     int q = z * l.w + x, g = land[q];
                     if (yard[q] != 0 || l.wet[q] || last.depth(x, z) > -3) continue;
-                    for (int y = g - 2; y < g + 3; y++) {
+                    int to = g - 1, from = g;
+                    for (int y = g - 2; y < g + 4; y++) {
                         double dx = x - cx, dy = (y - cy + 0.8) * 1.3, dz = z - cz, rough = 0.75 + 0.5 * Stonework.patch(x0 + x, y, z0 + z, 2, 2, 143);
-                        if (dx * dx + dy * dy + dz * dz < r * r * rough * rough && (y < g || k.drawn(x, y - 1 - base, z) || y == g)) set(x, y, z, B(rock(Stonework.patch(x0 + x, y, z0 + z, 3, 2, 145))));
-                        else if (y >= g) break;
+                        if (dx * dx + dy * dy + dz * dz < r * r * rough * rough) { to = y; from = Math.min(from, y); }
                     }
+                    if (to < g ? to < g - 1 : from > g + 1) continue;   // under the turf, or high over the slope below
+                    for (int y = Math.min(from, g - 1); y <= to; y++) set(x, y, z, B(rock(Stonework.patch(x0 + x, y, z0 + z, 3, 2, 145))));
                 }
             }
             for (int z = 2; z < l.d - 2; z++) for (int x = 2; x < l.w - 2; x++) {
@@ -632,7 +901,7 @@ public final class Castle {
                 if (!arid && earth && steep < 1.5) {
                     double nettles = p > -4 ? 0.3 * n : p > -12 ? 0.10 * n : 0.03;
                     double v = Stonework.hash(x0 + x, 3, z0 + z, 151);
-                    if (v < nettles) on = v < 0.25 * nettles ? "fern" : v < 0.32 * nettles && p > -5 ? "sweet_berry_bush" : "short_grass";
+                    if (v < nettles) on = v < 0.25 * nettles ? "fern" : v < 0.32 * nettles && p > -5 ? "bush" : "short_grass";
                     else if (pal.wooded() && p < -9 && Stonework.hash(x0 + x, 4, z0 + z, 153) < 0.006) { set(x, g, z, look.log); continue; }   // a stump
                 } else if (arid && earth && Stonework.hash(x0 + x, 3, z0 + z, 151) < 0.02) { on = "dead_bush"; if (top == null) set(x, g - 1, z, B("coarse_dirt")); }
                 else if (top != null && !top.equals("dirt_path") && u > 0.0 && u < 0.03 && p > -7) { set(x, g, z, bottom(stone(x, g, z, g, null, false, Stonework.Form.SLAB))); continue; }
@@ -759,6 +1028,7 @@ public final class Castle {
                     set(x, y1 - 2, z, stair(stone(x, y1 - 2, z, 0, o, true, Stonework.Form.STAIRS), o.getOpposite(), false));
                     continue;
                 }
+                if (q.covered && !ruin) shelter(q, st, x, z, p, y1);
                 if (p < 0) { if (!way) batter(x, z, -p, o, l.ground(x - o.getStepX() * (p < -1 ? 2 : 1), z - o.getStepZ() * (p < -1 ? 2 : 1))); continue; }
                 if (p >= q.thick) { rail(q, e, st, x, z, y1, g, o); continue; }
                 int foot = p < 1 ? l.ground(x + o.getStepX(), z + o.getStepZ()) : g;
@@ -769,6 +1039,81 @@ public final class Castle {
                 Direction up = e.alongX() ? e.sign() > 0 ? Direction.EAST : Direction.WEST : e.sign() > 0 ? Direction.SOUTH : Direction.NORTH;
                 if (back < y1 || on < y1) set(x, y1 - 1, z, stair(stone(x, y1 - 1, z, foot, o, true, Stonework.Form.STAIRS), back < y1 ? up : up.getOpposite(), false));
                 else set(x, y1 - 1, z, Stonework.hash(x0 + x, y1, z0 + z, 9) < 0.6 ? pal.dressed() : stone(x, y1 - 1, z, foot, null));
+            }
+        }
+
+        /** A small box on corbels that juts out from the wall walk, open below: the latrine, as far from the gate as may be. */
+        private void latrine(Ward q) {
+            if (q.edge != Edge.CURTAIN) return;
+            Side best = null;
+            int at = 0;
+            double far = 0;
+            for (Side e : q.sides) {
+                if ((e.k() & 3) != 0) continue;
+                for (int st = e.first() + 3; st < e.first() + e.n() - 3; st++) {
+                    boolean ok = true;
+                    int y = q.walk[st];
+                    for (int i = -3; i <= 3 && ok; i++) {
+                        int[] c = CastleLayout.at(q, e, st + i, 0), v = CastleLayout.at(q, e, st + i, -2);
+                        ok = q.walk[st + i] == y && !gatedNear(q, c[0], c[1]) && !gatedNear(q, v[0], v[1]) && l.has(v[0], v[1]) && ground(v[0], v[1]) < y - 5 && !older(q, v[0], v[1]);
+                    }
+                    if (!ok) continue;
+                    int[] c = CastleLayout.at(q, e, st, 0);
+                    double d = Math.hypot(c[0] - q.gate.x, c[1] - q.gate.z) + 3 * Stonework.hash(x0 + c[0], 5, z0 + c[1], 137);
+                    if (d > far) { far = d; best = e; at = st; }
+                }
+            }
+            if (best == null) return;
+            Direction o = out(best);
+            int y = q.walk[at];
+            phase(pal, Integer.MAX_VALUE);
+            int[] m = CastleLayout.at(q, best, at, 0);
+            Face a = f.new Face(m[0] - o.getClockWise().getStepX(), m[1] - o.getClockWise().getStepZ(), 3, o);   // three cells wide, row 0 is the parapet
+            for (int i = 0; i < 3; i++) for (int v = 1; v <= 2; v++) {
+                int x = a.px(i, v), z = a.pz(i, v);
+                if (i == 1 && v == 1) {
+                    for (int w = low(x, z); w < y - 1; w++) if (yard[z * l.w + x] != DITCH && !free(x, w, z) && w >= l.ground(x, z)) set(x, w, z, AIR);
+                    a.set(i, y - 1 - base, v, B(pal.wood().equals("bamboo") ? "jungle_trapdoor" : pal.wood() + "_trapdoor").trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.TOP));
+                    for (int w = y; w < y + 2; w++) set(x, w, z, AIR);
+                } else {
+                    a.set(i, y - 2 - base, v, stair(arid ? pal.rubbleStairs() : pal.dressedStairs(), Direction.SOUTH, true));
+                    for (int w = y - 1; w < y + 2; w++) set(x, w, z, stone(x, w, z, y - 9, o));
+                    if (i == 1) set(x, y + 1, z, AIR);
+                }
+                a.set(i, y + 2 - base, v, bottom(pal.dressedSlab()));
+            }
+            for (int w = y; w < y + 2; w++) a.set(1, w - base, 0, AIR);
+            for (int i = 0; i < 3; i += 2) for (int w = y; w < y + 2; w++) set(a.px(i, 0), w, a.pz(i, 0), stone(a.px(i, 0), w, a.pz(i, 0), y - 9, o));
+            for (int i = 0; i < 3; i++) a.set(i, y + 2 - base, 0, bottom(pal.dressedSlab()));
+            for (int w = y - 2; w > y - 12; w--) {   // what runs down the wall below it
+                int x = a.px(1, 0), z = a.pz(1, 0);
+                if (free(x, w, z) || w < ground(a.px(1, 1), a.pz(1, 1)) - 1) break;
+                if (Stonework.hash(x0 + x, w, z0 + z, 139) < 0.75) set(x, w, z, arid ? B("mud_bricks") : B(Stonework.hash(x0 + x, w, z0 + z, 141) < 0.5 ? "mossy_cobblestone" : "mossy_stone_bricks"));
+            }
+            spot("latrine " + q.no, a.px(1, 1), y, a.pz(1, 1));
+        }
+
+        /** The roof over a wall walk: it falls outwards over the battlements, on posts along the yard. */
+        private void shelter(Ward q, int st, int x, int z, double p, int y1) {
+            if (p < -1.01 || p < 0 && gatedNear(q, x, z) || q.gate.kind > 0 && CastleLayout.gated(q.gate, x, z, 0)) return;
+            for (Tower t : towers) if (t.in(x, z)) return;
+            boolean step = q.walk[Math.floorMod(st - 1, q.stations)] != y1 || q.walk[Math.floorMod(st + 1, q.stations)] != y1;
+            int half = p < 0 ? 3 : p < 1 ? 4 : p < 2 && !step ? 5 : 6;
+            roofed.add(new int[]{x, y1 + half / 2, z, half & 1, p >= q.thick ? st % 4 == 1 ? 2 : 1 : 0, y1});
+        }
+
+        private final List<int[]> roofed = new ArrayList<>();
+
+        /** Sets the roofs of the wall walks once towers and gates stand. */
+        private void shelters() {
+            for (int[] c : roofed) {
+                if (!free(c[0], c[1], c[2])) continue;
+                boolean box = false;   // the latrine has a roof of its own
+                for (Spot v : spots) box |= v.name.startsWith("latrine") && Math.max(Math.abs(v.x - x0 - c[0]), Math.abs(v.z - z0 - c[2])) < 2 && c[1] < c[5] + 2;
+                if (box) continue;
+                BlockState b = look.tile.slab().at(c[0], c[1] - base, c[2]);
+                set(c[0], c[1], c[2], c[3] == 1 ? top(b) : bottom(b));
+                if (c[4] == 2) for (int y = c[5]; y < c[1]; y++) if (free(c[0], y, c[2])) set(c[0], y, c[2], look.fence);
             }
         }
 
@@ -817,6 +1162,7 @@ public final class Castle {
             Side s = e.side();
             Direction up = s.alongX() ? s.sign() * e.dir() > 0 ? Direction.EAST : Direction.WEST : s.sign() * e.dir() > 0 ? Direction.SOUTH : Direction.NORTH, o = out(s);
             int[] b = q.box();
+            for (int i = -3; i < 0; i++) for (int p = 0; p < 3; p++) { int[] c = CastleLayout.at(q, s, e.s0() + e.dir() * i, q.thick + 0.3 + p); free(c[0], c[1]); }
             for (int z = b[1]; z <= b[3]; z++) for (int x = b[0]; x <= b[2]; x++) {
                 double p = q.depth(x, z);
                 if (p < q.thick || p >= q.thick + 3 || q.side(x, z) != s) continue;
@@ -831,6 +1177,7 @@ public final class Castle {
                     if (i > e.n()) continue;
                 }
                 if (edge) continue;
+                free(x, z);
                 int g = low(x, z);
                 for (int v = g - 1; v < y; v++) set(x, v, z, stone(x, v, z, ground(x, z), o.getOpposite()));
                 for (int v = y; v < y1 + 3; v++) if (i < e.n() || v >= y1) { if (v < y + 4 || i >= e.n()) set(x, v, z, AIR); }
@@ -917,6 +1264,7 @@ public final class Castle {
         }
 
         private void cut(Door q) {
+            for (int i = -2; i < q.n + 3; i++) for (int a = -1; a <= 1; a++) free(q.x + q.out.getStepX() * i + q.out.getStepZ() * a, q.z + q.out.getStepZ() * i + q.out.getStepX() * a);
             for (int i = 0; i < q.n; i++) {
                 int x = q.x + q.out.getStepX() * i, z = q.z + q.out.getStepZ() * i;
                 for (int y = 0; y < 2; y++) set(x, q.y + y, z, AIR);
@@ -927,6 +1275,8 @@ public final class Castle {
             }
             if (q.leaf) f.door(f.new Face(q.x, q.z, 1, q.out), 0, q.y - base, look.door, false);
         }
+
+        private void free(int x, int z) { if (l.has(x, z)) path[z * l.w + x] = true; }
 
         /** Door from a tower's lowest room to the yard. */
         private Door toYard(Tower t) {
@@ -1032,6 +1382,13 @@ public final class Castle {
             if (ruin || !t.great && l.roll(500 + t.x) > 0.4) return;
             int y = t.top, h = t.great ? 6 : 5;
             int x = t.x, z = t.z;
+            Castles.Watch w = l.s.watch();
+            if (t.great && !wild && (w == Castles.Watch.HARBOUR || w == Castles.Watch.PASS || w == Castles.Watch.CROSSING && l.roll(501) < 0.5)) {   // a signal fire that is seen from far off
+                set(x, y - 1, z, pal.dressed());
+                set(x, y, z, B("hay_block"));
+                set(x, y + 1, z, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, true));
+                return;
+            }
             set(x, y - 1, z, look.log);
             for (int i = 0; i < h; i++) set(x, y + i, z, look.fence);
             Direction o = Direction.EAST;
@@ -1282,6 +1639,38 @@ public final class Castle {
             }
         }
 
+        /** A court of its own beyond the ditch: low walls with a fire step, an arch, and the way through it to the bridge. */
+        private void court(Ward q) {
+            Gate t = q.gate;
+            if (!fore(q, t.x + t.out.getStepX() * MOAT, t.z + t.out.getStepZ() * MOAT, 0)) return;
+            Direction r = t.out.getClockWise();
+            int y = t.y, F = FORE_HALF, far = MOAT + FORE, h = t.half;
+            phase(l.roll(83) < 0.5 ? other : pal, Integer.MAX_VALUE);
+            Face a = f.new Face(t.x - r.getStepX() * F, t.z - r.getStepZ() * F, 2 * F + 1, t.out);
+            for (int i = 0; i <= 2 * F; i++) for (int o = MOAT; o <= far; o++) {
+                int x = a.px(i, o), z = a.pz(i, o), side = F - Math.abs(i - F), front = far - o, deep = Math.min(side, front);
+                for (int v = y; v < y + 7; v++) set(x, v, z, AIR);
+                if (deep > 1) continue;
+                boolean arch = Math.abs(i - F) <= h && front <= 1;
+                Direction to = front < side ? t.out : i < F ? r.getOpposite() : r;
+                for (int v = low(x, z) - 2; v < y + 4; v++) set(x, v, z, stone(x, v, z, deep == 0 ? Math.min(y, l.ground(x, z)) : y, to, side == 0 && front == 0, Stonework.Form.FULL));
+                if (arch) {
+                    for (int v = y; v < y + 3; v++) set(x, v, z, AIR);
+                    set(x, y - 1, z, pal.rubble());
+                    if (Math.abs(i - F) == h) a.set(i, y + 2 - base, o, stair(arid ? pal.rubbleStairs() : pal.dressedStairs(), i < F ? Direction.WEST : Direction.EAST, true));
+                }
+                if (deep == 0) battlement(x, y + 4, z, y, to, front == 0 ? Math.abs(i - F) : o - MOAT);
+                else if (!arch) set(x, y + 3, z, pal.dressed());
+                if (deep == 1) spot("court before the gate", x, y + 4, z);
+            }
+            for (int n = 0; n < 4; n++) {   // steps up to it along one side
+                int x = a.px(2, MOAT + 2 + n), z = a.pz(2, MOAT + 2 + n);
+                for (int v = y; v < y + n; v++) set(x, v, z, stone(x, v, z, y, r));
+                a.set(2, y + n - base, MOAT + 2 + n, stair(stone(x, y + n, z, y, r, true, Stonework.Form.STAIRS), Direction.NORTH, false));
+            }
+            for (int i : new int[]{F - h - 1, F + h + 1}) if (!ruin) a.set(i, y + 2 - base, far + 1, facing(B(colour + "_wall_banner"), Direction.NORTH));
+        }
+
         // ================================================================================================= buildings
 
         void house(House h) {
@@ -1319,8 +1708,12 @@ public final class Castle {
         private void hall(House h) {
             Box b = new Box(0, 0, h.w - 1, h.d - 1);
             int high = 5, c = h.w / 2;
-            sh.simple(b, high, wall(), true, true, 1);
+            sh.simple(b, high, wall(), false, true, 1);
             Face a = f.face(b, Direction.NORTH);
+            tall(a, 1, c - 3);
+            tall(a, c + 2, h.w - 2);
+            tall(f.face(b, Direction.SOUTH), 2, h.w - 3);
+            tall(f.face(b, Direction.EAST), 1, h.d - 2);
             sh.clear(a, c - 1, c, 0, 2);
             f.doubleDoor(a, c - 1, 0, look.door);
             Room r = in.room(new Box(1, 1, h.w - 2, h.d - 2), 0, high + 1);
@@ -1335,6 +1728,15 @@ public final class Castle {
             }
             for (int z : new int[]{2, h.d - 3}) if (k.free(h.w - 2, 3, z)) k.set(h.w - 2, 3, z, facing(B(colour + "_wall_banner"), Direction.WEST));
             for (int x = 3; x < h.w - 2; x += 5) r.lamp(x, mz);
+        }
+
+        /** Tall windows in pairs, a stone post between the two; what is behind them can afford glass, for the walls keep the enemy off. */
+        private void tall(Face a, int from, int to) {
+            int n = (to - from + 3) / 5;
+            if (n < 1) return;
+            int i = from + (to - from + 1 - (5 * n - 2)) / 2;
+            for (int j = 0; j < n; j++, i += 5) for (int s = 0; s <= 2; s += 2) for (int y = 1; y <= 3; y++)
+                a.set(i + s, y, 0, arid && y == 1 ? pal.dressed() : l.wealth == 2 && y == 3 ? B(colour + "_stained_glass_pane") : look.pane);
         }
 
         private void kitchen(House h) {
@@ -1406,6 +1808,15 @@ public final class Castle {
             boolean rich = l.wealth == 2;
             House kitchen = find(Use.KITCHEN), stable = find(Use.STABLE), men = find(Use.QUARTERS), smith = find(Use.SMITHY), hall = find(Use.HALL), shed = find(Use.SHED);
             int s = 5000;
+            if (wild) {   // the band's own things first, so that a small yard has them
+                s = 5100;
+                fire(s++);
+                tent(s++);
+                shed(s++);
+                if (stage > 1) { tent(s++); fire(s++); }
+                camp(s++, stage < 2 ? 2 : 3);
+                s = 5000;
+            }
             pile(kitchen != null ? kitchen : hall, 4, 1, s++, (x, g, z, o, i, j) -> {
                 boolean end = i == 0 || i == 3;
                 set(x, g, z, Frame.log(look.log, o.getAxis()));
@@ -1425,7 +1836,7 @@ public final class Castle {
             pile(smith, 2, 1, s++, (x, g, z, o, i, j) -> { set(x, g, z, B(i == 0 ? "coal_block" : "barrel")); });
             pile(null, 2, 2, s++, (x, g, z, o, i, j) -> { double h = Stonework.hash(x0 + x, 0, z0 + z, 123); set(x, g, z, h < 0.6 ? Inside.barrel() : B("composter")); if (h < 0.25) set(x, g + 1, z, Inside.barrel()); });
             if (!wild && !arid) garden(kitchen != null ? kitchen : hall, s++);
-            if (wild) { fire(s++); cage(s++); if (stage > 1) fire(s++); }
+            if (wild) cage(s++);
             for (int i = 0; i < (wild ? 1 : stage); i++) {
                 int[] c = open(s++, 2, null);
                 if (c == null) continue;
@@ -1515,13 +1926,96 @@ public final class Castle {
         private void fire(int salt) {
             int[] c = open(salt, 2, null);
             if (c == null) return;
-            int g = ground(c[0], c[1]);
-            set(c[0], g - 1, c[1], pal.rubble());
-            set(c[0], g, c[1], B("campfire").trySetValue(BlockStateProperties.LIT, true));
+            fire(c, ground(c[0], c[1]));
+        }
+
+        /** Straw under the fire makes its smoke rise high: one sees from afar that somebody is there. */
+        private void fire(int[] c, int g) {
+            set(c[0], g - 1, c[1], B("hay_block"));
+            set(c[0], g, c[1], B("campfire").trySetValue(BlockStateProperties.LIT, true).trySetValue(BlockStateProperties.SIGNAL_FIRE, true));
             set(c[0] + 2, g, c[1], Frame.log(look.log, Direction.Axis.Z));
             set(c[0] - 1, g, c[1] + 2, Frame.log(look.log, Direction.Axis.X));
             keep(c[0], c[1], 2);
         }
+
+        /** A lean-to of poles and rough boards against a wall, with bedding under it. */
+        private void shed(int salt) {
+            String[] cloth = {"brown_carpet", "gray_carpet", "red_carpet"};
+            BlockState slab = B("dark_oak_slab"), pole = B("dark_oak_fence");
+            pile(null, 5, 3, salt, (x, g, z, o, i, j) -> {
+                boolean post = j == 2 && (i == 0 || i == 4);
+                if (post) for (int v = 0; v < 2; v++) set(x, g + v, z, pole);
+                set(x, g + 2, z, j == 0 ? top(slab) : post ? B("dark_oak_planks") : Stonework.hash(x0 + x, 0, z0 + z, 157) < 0.25 ? B("brown_wool") : bottom(slab));
+                if (j < 2 && (i == 1 || i == 3)) set(x, g, z, j == 0 ? B("hay_block") : B(cloth[(salt + i) % 3]));
+                if (i == 4 && j == 0) set(x, g, z, Inside.barrel());
+            });
+        }
+
+        /** A tent of coarse cloth, a man's length long. */
+        private void tent(int salt) {
+            int[] c = open(salt, 3, null);
+            boolean big = c != null;
+            if (!big) c = open(salt, 2, null);
+            if (c == null) return;
+            tent(c, ground(c[0], c[1]), big ? 2 : 1, salt);
+        }
+
+        private void tent(int[] c, int g, int r, int salt) {
+            boolean turn = l.roll(salt) < 0.5;
+            BlockState cloth = B(l.roll(salt + 1) < 0.5 ? "light_gray_wool" : "brown_wool"), old = B(l.roll(salt + 1) < 0.5 ? "gray_wool" : "white_wool");
+            for (int b = -r; b <= r; b++) for (int a = -r; a <= r; a++) {
+                int x = c[0] + (turn ? b : a), z = c[1] + (turn ? a : b), y = g + r - Math.abs(a);
+                set(x, y, z, Stonework.hash(x0 + x, y, z0 + z, 159) < 0.2 ? old : cloth);
+                if (b == -r) for (int v = g; v < y; v++) set(x, v, z, cloth);   // closed at the back
+                else if (a == 0 && b < r) set(x, g, z, B(b == 1 - r ? "white_carpet" : "red_carpet"));
+            }
+            keep(c[0], c[1], r);
+            busy[(c[1] + (turn ? 0 : r + 1)) * l.w + c[0] + (turn ? r + 1 : 0)] = true;
+        }
+
+        /** Tents of the band that find no room within the walls, round a fire on the slope before the gate, their floors cut into it. */
+        private void camp(int salt, int n) {
+            Gate t = wards.get(wards.size() - 1).gate;
+            int[] fire = null;
+            for (int i = 0; i <= n; i++) {
+                int[] best = null;
+                double least = 1e9;
+                for (int z = 4; z < l.d - 4; z++) for (int x = 4; x < l.w - 4; x++) {
+                    double far = Math.hypot(x - t.x, z - t.z);
+                    if (t.o(x, z) < 6 || Math.abs(t.a(x, z)) < 5 || far > 34) continue;
+                    double c = 0.12 * far + 2.5 * Stonework.hash(x, salt + i, z, 167) + (fire == null ? 0 : 0.35 * Math.max(0, Math.hypot(x - fire[0], z - fire[1]) - 6));
+                    if (c >= least) continue;
+                    int lo = 9999, hi = -9999;
+                    boolean ok = true;
+                    for (int b = -3; b <= 3 && ok; b++) for (int a = -3; a <= 3 && ok; a++) {
+                        int j = (z + b) * l.w + x + a;
+                        ok = yard[j] == 0 && !l.wet[j] && !camped[j] && sink.writable(x0 + x + a, z0 + z + b);
+                        for (Ward q : wards) ok &= q.depth(x + a, z + b) < -4;
+                        lo = Math.min(lo, land[j]);
+                        hi = Math.max(hi, land[j]);
+                    }
+                    c += 1.5 * (hi - lo);
+                    if (!ok || hi - lo > 4 || c >= least) continue;
+                    least = c;
+                    best = new int[]{x, z};
+                }
+                if (best == null) return;
+                int g = ground(best[0], best[1]);
+                for (int b = -3; b <= 3; b++) for (int a = -3; a <= 3; a++) {
+                    int x = best[0] + a, z = best[1] + b, j = z * l.w + x;
+                    camped[j] = true;
+                    if (Math.max(Math.abs(a), Math.abs(b)) == 3) continue;
+                    for (int y = Math.min(land[j], g) - 1; y < g; y++) set(x, y, z, y == g - 1 ? B(Stonework.hash(x0 + x, 1, z0 + z, 169) < 0.5 ? "coarse_dirt" : arid ? "packed_mud" : "dirt_path") : B("dirt"));
+                    for (int y = g; y < Math.max(land[j], g) + 3; y++) set(x, y, z, AIR);
+                    land[j] = (short) g;
+                }
+                if (fire == null) { fire = best; fire(best, g); }
+                else tent(best, g, 2, salt + 7 * i);
+            }
+        }
+
+        /** Places outside the walls that are taken. */
+        private final boolean[] camped = new boolean[l.w * l.d];
 
         /** A cage of dark timber for prisoners, empty but for straw. */
         private void cage(int salt) {

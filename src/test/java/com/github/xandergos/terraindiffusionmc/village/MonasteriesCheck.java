@@ -29,7 +29,7 @@ public class MonasteriesCheck {
     private static volatile float device = 1f;
     private static volatile boolean broken;
     /** Height (m) of the table hills with steep sides that {@link CastlesCheck} asks for. */
-    static volatile double crags;
+    public static volatile double crags;
     /** By how much (m) the sea stands higher: from 300 on the hills are islands. */
     static volatile double flood;
     private static final List<int[]> asked = Collections.synchronizedList(new ArrayList<>());
@@ -104,6 +104,14 @@ public class MonasteriesCheck {
         return s;
     }
 
+    /** One found in a world that has been closed since, as the world that is open now would find it. */
+    private static Monasteries.Monastery here(Monasteries.Monastery m) {
+        SettlementIndex.checkStamp();
+        SettlementIndex.Settlement p = m.near().s();
+        return new Monasteries.Monastery(m.id(), m.x(), m.z(), m.size(), m.wealth(), m.ruin(), m.shape(), m.trade(), new SettlementIndex.Placed(new SettlementIndex.Settlement(p.id(), p.x(), p.z(), p.livelihood(),
+                p.kind(), p.waterX(), p.waterZ(), p.buildings(), p.suitability(), p.coreRadius(), p.radius(), p.seed(), p.guessX(), p.guessZ(), Home.now().world()), m.near().shiftX()), m.seed());
+    }
+
     /** All that is known of a place, its ground too (arrays are not equal by what they hold). */
     private static String told(Monasteries.Site s) {
         if (s == null) return "none";
@@ -126,8 +134,8 @@ public class MonasteriesCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
-    /** Hills with valleys, a sea here and there, and a west where nobody but monks can live. */
-    static void world() {
+    /** Hills with valleys, a sea here and there, and a west where nobody but monks can live: the made-up land of other checks too. */
+    public static void world() {
         SettlementIndex.setForTools(SCALE, 42, 1);
         // nobody lives in the west: too cold for grain, but not for monks
         SiteClimate.setSource((i, j) -> new float[]{height(i + 0.5, j + 0.5), j < -4 ? -2f : 11f, 700f, j < -4 ? 90f : 800f, 30f});
@@ -140,9 +148,36 @@ public class MonasteriesCheck {
         });
     }
 
+    /** Players discover them, and what they and their maps are told. */
+    private static void discovered(List<Monasteries.Monastery> list) {
+        SettlementBook book = new SettlementBook();
+        java.util.UUID ann = new java.util.UUID(1, 2), bob = new java.util.UUID(3, 4);
+        Set<Long> seen = new TreeSet<>();
+        boolean near = true, off = true, told = true, apart = true;
+        for (Monasteries.Monastery m : list) {
+            long id = Sights.id(m);
+            apart &= Sights.monastery(id).equals(m) && Sights.light(id) == null && Sights.monastery(m.id()) == null && Sights.light(m.id()) == null;
+            Monasteries.Site s = Monasteries.peek(m);
+            if (s == null) {
+                off &= Sights.seen(id, Set.of()) == null;
+                continue;
+            }
+            int from = Math.max(128, s.radius() + 32);
+            off &= !book.sight(bob, s.x(), s.z() - from - 10).contains(id);
+            near &= book.sight(ann, s.x() + from - 10, s.z()).contains(id) && seen.add(id) && book.sight(ann, s.x(), s.z()).isEmpty();
+            Sights.Seen t = Sights.seen(id, Set.of());
+            told &= t.x() == s.x() && t.z() == s.z() && t.size() == s.size() && t.ruin() == m.ruin() && t.lamp() == null && t.near().isEmpty();
+        }
+        check("a player discovers one from its fields or from 128 blocks, not from farther off", near && off && book.sightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
+        check("the map is told where it stands, and not of a settlement the player does not know", told);
+        check("its id is that of no settlement and no light", apart);
+        long at = System.nanoTime();
+        for (int k = 0; k < 20000; k++) book.sight(bob, list.get(0).x() + k % 3000, list.get(0).z() + 700);
+        System.out.printf("a look at a player: %.1f us%n", (System.nanoTime() - at) / 2e7);
+    }
+
     private static void run(Path dir) throws Exception {
         world();
-
         SettlementIndex.open(dir, null);
         List<Monasteries.Monastery> list = list(0);
         Set<String> want = all(0);
@@ -185,7 +220,8 @@ public class MonasteriesCheck {
         check("one of a world that is closed has no place in this one", Monasteries.onGround(list.get(0)) == null && SettlementIndex.missed());
         list = list(0);
         broken = true;
-        Monasteries.Monastery first = list.get(0);
+        check("one of a world that is closed has no place in this one", Monasteries.onGround(list.get(0)) == null && SettlementIndex.missed());
+        Monasteries.Monastery first = here(list.get(0));
         check("ground that cannot be read decides nothing", Monasteries.onGround(first) == null && SettlementIndex.missed());
         broken = false;
         int stand = 0, lost = 0, full = 0, ways = 0, led = 0, on = 0, boats = 0;
@@ -194,7 +230,8 @@ public class MonasteriesCheck {
         List<Monasteries.Site> built = new ArrayList<>();
         Set<Monasteries.Place> places = new TreeSet<>();
         Set<Monasteries.Living> trades = new TreeSet<>();
-        for (Monasteries.Monastery m : list) {
+        for (Monasteries.Monastery old : list) {
+            Monasteries.Monastery m = here(old);
             asked.clear();
             Monasteries.Site s = Monasteries.onGround(m);
             ground &= asked.size() == 1 && asked.get(0)[2] - asked.get(0)[0] == 1;
@@ -255,9 +292,11 @@ public class MonasteriesCheck {
         check(alike + " of " + built.size() + " in the same kind of place and with the same trade as the next one", alike <= built.size() / 5);
         check("every one is found from all sides, " + lost + " not", lost == 0);
         boolean maps = true;
-        for (Monasteries.Site t : built) maps &= t == null || Monasteries.decided(t.of()) && t.of().equals(Monasteries.listed(t.of().id())) && Monasteries.beside(t.x() + 90, t.z(), 100).contains(t.of().id())
-                && !Monasteries.beside(t.x() + 130, t.z(), 100).contains(t.of().id());
+        for (Monasteries.Site t : built) maps &= t == null || Monasteries.decided(t.of()) && t.of().equals(Monasteries.listed(t.of().id())) && Monasteries.beside(t.x() + 90, t.z(), 100, -t.radius()).contains(t.of().id())
+                && !Monasteries.beside(t.x() + 130, t.z(), 100, -t.radius()).contains(t.of().id());
         check("maps find each by its id and near where it stands", maps);
+
+        discovered(list.stream().map(MonasteriesCheck::here).toList());
 
         // asked by many at once
         SettlementIndex.open(null, null);
@@ -284,7 +323,7 @@ public class MonasteriesCheck {
         check("other values of the models: the kept ones stay", want.equals(all(2)));
         broken = true;
         List<String> again = new ArrayList<>();
-        for (Monasteries.Monastery m : list(0)) again.add(told(Monasteries.onGround(m)));
+        for (Monasteries.Monastery m : list) again.add(told(Monasteries.onGround(here(m))));
         check("and stand where they stood, without looking at the ground", again.equals(sites));
         SettlementIndex.close();
         SettlementIndex.open(null, null);

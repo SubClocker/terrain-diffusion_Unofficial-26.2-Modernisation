@@ -31,7 +31,9 @@ import java.util.TreeMap;
  * and piece of wall walk can be reached on foot from the way outside, whether nothing hangs in the air or drops, whether
  * it is light enough inside held ones, whether every chunk order gives the same, how deep walls stand and how steep the way is.
  *
- * <p>{@code CastleCheck part of} runs a share of all cases; {@code -v} tells every case.
+ * <p>{@code CastleCheck part of} runs a share of all cases; {@code -v} tells every case. {@code CastleCheck stages} lets castles
+ * grow from the watch tower to the largest and looks at every stage; {@code CastleCheck broken} breaks a castle in six ways and
+ * expects the check to notice each.
  */
 public final class CastleCheck {
     static final Tradition[] REGIONS = Tradition.values();
@@ -58,7 +60,7 @@ public final class CastleCheck {
         return SHAPES.computeIfAbsent(b, k -> {
             VoxelShape v = k.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             double top = v.isEmpty() ? 0 : v.max(Direction.Axis.Y);
-            boolean open = v.isEmpty() || k.getBlock() instanceof DoorBlock || k.getBlock() instanceof FenceGateBlock || k.is(net.minecraft.tags.BlockTags.TRAPDOORS) && k.getValue(BlockStateProperties.OPEN);
+            boolean open = v.isEmpty() || k.getBlock() instanceof DoorBlock || k.getBlock() instanceof FenceGateBlock || k.is(Blocks.LADDER) || k.is(net.minecraft.tags.BlockTags.TRAPDOORS) && k.getValue(BlockStateProperties.OPEN);
             boolean fluid = !k.getFluidState().isEmpty();
             return new double[]{top, open && !fluid ? 1 : 0, Block.isShapeFullBlock(v) ? 1 : 0, !open && top <= 1 && !fluid ? 1 : 0};
         });
@@ -112,7 +114,7 @@ public final class CastleCheck {
             feet = new double[b.length];
             seen = new boolean[b.length];
             for (int i = 0; i < b.length; i++) feet[i] = i < up || i + up >= b.length || f[i][1] == 0 && !(f[i][0] <= 0.5 && f[i][3] > 0) || f[i + up][1] == 0 ? Double.NaN
-                    : f[i][1] == 0 ? y(i) + f[i][0] : f[i - up][3] == 0 ? Double.NaN : y(i) - 1 + f[i - up][0];
+                    : f[i][1] == 0 ? y(i) + f[i][0] : b[i].is(Blocks.LADDER) || b[i - up].is(Blocks.LADDER) ? y(i) : f[i - up][3] == 0 ? Double.NaN : y(i) - 1 + f[i - up][0];
             int[] q = new int[b.length];
             CastlePlan.Gate g = p.gate();
             int[] e = p.foot != null ? p.foot : new int[]{g.x(), g.y(), g.z()};
@@ -124,6 +126,8 @@ public final class CastleCheck {
             begin = where(q[0]);
             for (int h = 0; h < n; h++) {
                 int i = q[h], x = x(i), y = y(i), z = z(i);
+                if (b[i].is(Blocks.LADDER) && !seen[i + up] && !Double.isNaN(feet[i + up])) { seen[i + up] = true; q[n++] = i + up; }
+                if (i >= up && b[i - up].is(Blocks.LADDER) && !seen[i - up] && !Double.isNaN(feet[i - up])) { seen[i - up] = true; q[n++] = i - up; }
                 for (Direction d : Direction.Plane.HORIZONTAL) for (int yy = y - 3; yy <= y + 1; yy++) {
                     int j = at(x + d.getStepX(), yy, z + d.getStepZ());
                     if (j < 0 || seen[j] || Double.isNaN(feet[j]) || feet[j] - feet[i] > 1.01) continue;
@@ -152,11 +156,30 @@ public final class CastleCheck {
             if (walks > 0) bad.add("out of reach: " + walks + " pieces of wall walk, " + first);
         }
 
+        /** Who lives and stands there: never more than the fixed number for the size of the castle. */
+        void beings(Castles.Holder who) {
+            int guards = 0, people = 0, animals = 0;
+            for (String s : l.beings) if (s.startsWith("villager ")) people++; else if (s.startsWith("iron_golem ") || s.startsWith("pillager")) guards++; else animals++;
+            int[] most = Castle.beings(who, p.stage);
+            count = new int[]{guards, people, animals};
+            for (int i = 0; i < 3; i++) if (count[i] > most[i]) bad.add("too many " + new String[]{"guards", "people", "animals"}[i] + ": " + count[i] + " of " + most[i]);
+        }
+
+        int[] count = new int[3];
+
+        /** A town's castle has a road for wagons, but for the watch tower; bands and ruins may have a footpath with steps. */
+        void way(Castles.Holder who) {
+            if (p.gate().end() == null) bad.add("no way to the road");
+            else if (p.wagons && p.steepest > CastlePlan.WAGON + 0.02) bad.add("wagon road too steep");
+            else if (!p.wagons && who == Castles.Holder.TOWN && p.stage > 0) bad.add("only a footpath to a town's castle");
+        }
+
         void loose() {
             boolean[] held = new boolean[b.length];
             int[] q = new int[b.length];
             int n = 0;
-            for (int i = 0; i < b.length; i++) if (y(i) < l.g(x(i), z(i)) && l.m.get(BlockPos.asLong(x(i), y(i), z(i))) == null || i < nx * nz) { held[i] = true; q[n++] = i; }
+            // (what lies on the rim may hang on something outside)
+            for (int i = 0; i < b.length; i++) if (y(i) < l.g(x(i), z(i)) && l.m.get(BlockPos.asLong(x(i), y(i), z(i))) == null || i < nx * nz || !b[i].isAir() && (i % nx == 0 || i % nx == nx - 1 || i / nx % nz == 0 || i / nx % nz == nz - 1)) { held[i] = true; q[n++] = i; }
             for (int h = 0; h < n; h++) {
                 int i = q[h], x = x(i), y = y(i), z = z(i);
                 for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
@@ -217,16 +240,93 @@ public final class CastleCheck {
         }
     }
 
+    /** Everything the check finds wrong with a castle as it stands on a land. */
+    private static Case look(CastleGrounds.Land l, Castles.Site s, CastlePlan p) {
+        Case c = new Case(l, s, p);
+        c.walk();
+        c.loose();
+        c.dark();
+        return c;
+    }
+
+    /** One castle of every kind of ground from its first stage to the largest: each stage is whole, and the first tower stays as it was built. */
+    private static int stages(java.io.PrintStream out, int n) {
+        int wrong = 0;
+        for (int i = 0; i < n; i++) {
+            Castles.Place place = Castles.Place.values()[i % Castles.Place.values().length];
+            Tradition t = REGIONS[(3 * i + 1) % REGIONS.length];
+            CastleGrounds.Land l = new CastleGrounds.Land(place, 300 + i, 3, -5_000_000, 2_000_000 + 1000 * i);
+            Castles.Site s = CastleGrounds.site(l, 0, 3, 0.6, Castles.Holder.TOWN);
+            CastlePlan p = CastleGrounds.plan(l, s, palette(t, i));
+            if (p == null) { out.println(place + " " + t + ": no room"); wrong++; continue; }
+            CastleGrounds.Land before = null;
+            StringBuilder b = new StringBuilder();
+            boolean ok = true;
+            for (int st = 0; st <= p.most(); st++) {
+                CastleGrounds.Land q = new CastleGrounds.Land(place, l.seed, 3, l.cx, l.cz);
+                CastlePlan g = p.stage(st);
+                CastleGrounds.chunks(q, s, g, false);
+                Case c = look(q, s, g);
+                int same = 0, all = 0;
+                if (before != null) {
+                    int x0 = 1 << 30, x1 = -x0, z0 = x0, z1 = -x0, y0 = x0, y1 = -x0;
+                    for (Castle.Spot v : g.report.spots()) if (v.name().startsWith("tower 0 ")) { x0 = Math.min(x0, v.x()); x1 = Math.max(x1, v.x()); z0 = Math.min(z0, v.z()); z1 = Math.max(z1, v.z()); y0 = Math.min(y0, v.y()); y1 = Math.max(y1, v.y()); }
+                    for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) for (int y = y0; y < y1; y++) { all++; if (q.get(x, y, z) == before.get(x, y, z)) same++; }
+                }
+                double share = all == 0 ? 1 : same / (double) all;
+                b.append(String.format(java.util.Locale.ROOT, " | %d: %d blocks, first tower %.0f%% as before%s", st, q.m.size(), 100 * share, c.bad.isEmpty() ? "" : " " + c.bad));
+                ok &= c.bad.isEmpty() && share > 0.9;
+                before = q;
+            }
+            out.println(place + ":" + l.seed + ":0:3:0.60:" + t + b);
+            if (!ok) wrong++;
+        }
+        out.println(n + " castles grown stage by stage, " + wrong + " with something wrong");
+        return wrong > 0 ? 1 : 0;
+    }
+
+    /** Whether the check notices what it is there for. */
+    private static int broken(java.io.PrintStream out) {
+        String[] want = {"", "out of reach", "dark", "hanging", "falling", "half a door", "water runs out"};
+        int missed = 0;
+        for (int i = 0; i < want.length; i++) {
+            CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 401, 1, 7000, -9000);
+            Castles.Site s = CastleGrounds.site(l, 1, 1, 0.6, Castles.Holder.TOWN);
+            CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.COAST, 1));
+            CastleGrounds.chunks(l, s, p, false);
+            Castle.Spot top = null;
+            for (Castle.Spot v : p.report.spots()) if (v.name().equals("tower 0 top")) top = v;
+            for (long k : l.m.keySet().toLongArray()) {
+                BlockState b = l.m.get(k);
+                if (i == 1 && b.getBlock() instanceof DoorBlock) l.m.put(k, Blocks.STONE.defaultBlockState());
+                if (i == 2 && b.getLightEmission() > 0) l.m.put(k, Blocks.AIR.defaultBlockState());
+                if (i == 5 && b.getBlock() instanceof DoorBlock && b.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER) l.m.put(k, Blocks.AIR.defaultBlockState());
+            }
+            if (i == 3) l.m.put(BlockPos.asLong(top.x(), top.y() + 8, top.z()), Blocks.STONE.defaultBlockState());
+            if (i == 4) { l.m.put(BlockPos.asLong(top.x(), top.y() + 2, top.z()), Blocks.GRAVEL.defaultBlockState()); for (int y = 0; y < 3; y++) l.m.put(BlockPos.asLong(top.x() + 1, top.y() + y, top.z()), Blocks.STONE.defaultBlockState()); }
+            if (i == 6) l.m.put(BlockPos.asLong(top.x(), top.y(), top.z()), Blocks.WATER.defaultBlockState());
+            List<String> bad = look(l, s, p).bad;
+            String w = want[i];
+            boolean seen = i == 0 ? bad.isEmpty() : bad.stream().anyMatch(b -> b.startsWith(w));
+            out.println((i == 0 ? "as built" : "made: " + want[i]) + ": " + (seen ? "as expected" : "NOT NOTICED") + " " + bad);
+            if (!seen) missed++;
+        }
+        return missed > 0 ? 1 : 0;
+    }
+
     public static void main(String[] a) {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         SiteClimate.setSource((i, j) -> null);
         java.io.PrintStream out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
+        if (a.length > 0 && a[0].equals("stages")) System.exit(stages(out, a.length > 1 ? Integer.parseInt(a[1]) : 5));
+        if (a.length > 0 && a[0].equals("broken")) System.exit(broken(out));
         int part = a.length > 0 ? Integer.parseInt(a[0]) : 0, of = a.length > 1 ? Integer.parseInt(a[1]) : 10;
         boolean all = a.length > 2 && a[2].equals("-v");
-        int n = 0, none = 0, wrong = 0, small = 0, no = 0, most = 0, deep = 0, tops = 0;
+        int n = 0, broken = 0, none = 0, wrong = 0, small = 0, no = 0, deep = 0, tops = 0, lost = 0;
+        int[] most = new int[3];
         double steep = 0, slowest = 0, total = 0;
-        Map<String, Integer> kinds = new TreeMap<>();
+        Map<String, Integer> kinds = new TreeMap<>(), ways = new TreeMap<>();
         for (int seed = 1; seed <= 2; seed++) for (Castles.Place place : Castles.Place.values()) for (int size = 0; size < 4; size++) for (Tradition t : REGIONS) {
             if (no++ % of != part) continue;
             int h = (int) Math.floorMod(SettlementIndex.mix(9, no, 1), 7L);
@@ -237,18 +337,29 @@ public final class CastleCheck {
             Palette pal = palette(t, seed);
             String id = place + ":" + l.seed + ":" + size + ":" + size + ":" + String.format(java.util.Locale.ROOT, "%.2f", wealth) + ":" + t + ":" + pal.rock() + ":" + who;
             long c0 = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
-            CastlePlan p = CastleGrounds.plan(l, s, pal);
+            CastlePlan p;
+            try {
+                p = CastleGrounds.plan(l, s, pal);
+                if (p != null) CastleGrounds.chunks(l, s, p, false);
+            } catch (RuntimeException e) {
+                n++;
+                broken++;
+                out.println(id + ": broken off, " + e + " at " + java.util.Arrays.stream(e.getStackTrace()).limit(4).toList());
+                continue;
+            }
             double ms = (java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() - c0) / 1e6;
             n++;
             if (p == null) { none++; out.println(id + ": no room"); continue; }
             total += ms;
             slowest = Math.max(slowest, ms);
             if (p.stage < size) small++;
-            CastleGrounds.chunks(l, s, p, false);
             Case c = new Case(l, s, p);
             c.walk();
-            if (who == Castles.Holder.PILLAGERS) c.bad.removeIf(b -> b.contains("wall walk"));   // the breach parts the walk
-            if (who == Castles.Holder.NOBODY) c.bad.removeIf(b -> b.startsWith("out of reach"));
+            c.beings(who);
+            c.way(who);
+            ways.merge(p.kind(), 1, Integer::sum);
+            lost += p.report.lost();
+            for (int i = 0; i < 3; i++) most[i] = Math.max(most[i], c.count[i]);
             c.loose();
             if (who != Castles.Holder.NOBODY) c.dark();
             if (n % 4 == 0) {
@@ -258,15 +369,16 @@ public final class CastleCheck {
             }
             deep = Math.max(deep, p.report.deepest());
             if (p.report.deepest() > 13) c.bad.add("a wall stands " + p.report.deepest() + " blocks below its yard");
-            if (p.gate().end() == null) c.bad.add("no way to the road");
-            if (place != Castles.Place.CRAG) steep = Math.max(steep, p.steepest);
+            if (p.wagons) steep = Math.max(steep, p.steepest);
             tops += c.darkTops;
             if (all || !c.bad.isEmpty()) out.printf("%s: %.0f ms, stage %d, way %.2f, dark tops %d %s%n", id, ms, p.stage, p.steepest, c.darkTops, c.bad);
             if (!c.bad.isEmpty()) wrong++;
             for (String b : c.bad) kinds.merge(b.replaceAll("[:,(].*", "").replaceAll("\\d+", "#"), 1, Integer::sum);
         }
         out.printf("%d castles on made-up ground, %d without room, %d smaller than asked, %d with something wrong %s%n", n, none, small, wrong, kinds);
-        out.printf("planned in %.0f ms on average, %.0f ms at most; walls at most %d blocks below their yard; ways at most 1 in %.1f (crags left out); %d dark spots on tops where nobody walks%n", total / Math.max(1, n - none), slowest, deep, 1 / Math.max(0.01, steep), tops);
-        System.exit(wrong + none > 0 ? 1 : 0);
+        out.printf("planned and drawn in %.0f ms on average, %.0f ms at most; walls at most %d blocks below their yard; ways for wagons at most 1 in %.1f; %d dark spots on tops where nobody walks%n", total / Math.max(1, n - none - broken), slowest, deep, 1 / Math.max(0.01, steep), tops);
+        out.printf("ways %s; at most %d guards or pillagers, %d people, %d animals in one castle; %d parts of ruins and bands' castles are broken and given up%n", ways, most[0], most[1], most[2], lost);
+        out.println("broken off: " + broken + " of " + n);
+        System.exit(wrong + none + broken > 0 ? 1 : 0);
     }
 }

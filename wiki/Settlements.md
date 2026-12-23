@@ -219,7 +219,48 @@ Water comes from a stream beside the wall, else from a well, in dry country and 
 on the side where the ground is most level. A road leads there from the town, no steeper than 1 in 6 so that wagons get
 up, with bends where the hill is steeper; to a watch tower it is a path.
 
-All of these numbers are design values of the mod.
+### What stands there
+
+| Size | What it has |
+|---|---|
+| Watch tower | a tower of three to five floors, a yard behind a low stone wall or a palisade, a well, a store |
+| Small | the same tower, now in a ward with a curtain wall, a gate, a wall tower or more, a hall, a stable, a kitchen |
+| Middle | a gate with a room over it or between two round towers, more wall towers, a chapel, quarters for the men, a smithy, an armoury, a guardroom; here and there a new and wider wall in place of the first |
+| Large | a second ward before the first with a gate of its own, a lodging for the lord, often a small court beyond the ditch |
+
+- **It grows.** The whole castle is laid out once for the largest size the ground can carry. A smaller one is the first part
+  of that plan, and the next size only adds walls, towers and houses or puts a new wall in place of an old one. The first
+  tower stays from the first day to the last, and later work often shows in another stone.
+- **The walls follow the ground.** Every ward is an outline of straight sides that takes in the level ground of its place,
+  so no two are the same. The walls are three blocks thick with a sloping foot. The wall walk goes up and down in steps with
+  the hill, and the battlements with it. Where one can come on level ground a ditch lies before the wall, filled with
+  water in river country.
+- **The way up** climbs 1 in 6 or less, in bends if need be, so that wagons get up. Where the hill allows no such way the castle
+  stays a watch tower with a stepped path, and where not even that finds a way there is none.
+- **By country.** Rubble with bands of brick, round, square and eight-sided towers, some with a crown on corbels, in the hills
+  and on the coast; square tower houses in the highlands; roofed towers and roofed wall walks in the north; mud brick with
+  leaning walls in dry country. The stone is that of the ground below, with moss where it stays damp, and patches where
+  it was mended. A town's wealth decides on roofs, crowns, dressed stone and glass.
+- **Inside** every floor, tower top and wall walk is reached on foot, and all of it is lit, so that nothing spawns there.
+  There are fires with chimneys, stores, beds, a well, a latrine on the wall, wood and hay in the yard, a kitchen garden.
+- **Before the walls** the trees are cut, with scree and nettles at the foot of the wall, a trodden path round it, and a barn or a
+  stable beside the way.
+
+**Who is there.** Villagers live and work in the castle of a town, iron golems guard it, and its banners hang at the gate.
+Pillagers hold castles that are half fallen down: a breach one can walk through, with its stones below it and a palisade with a
+wicket across the gap, a tower open on one side, burnt rafters, bushes and moss on the broken walls. They live there: dark banners,
+tents and a lean-to in the yard, more tents before the gate, fires whose smoke is seen from afar, and ladders where the
+breach has cut the wall off from its stairs. Often only a footpath with steps leads up. A ruin belongs to nobody, and grass, bushes
+and vines grow on its walls. No castle has more than these:
+
+| Size | Villagers | Iron golems | Animals | Pillagers, their captain among them |
+|---|---|---|---|---|
+| Watch tower | 2 | 1 | 2 | 4 |
+| Small | 6 | 1 | 5 | 7 |
+| Middle | 12 | 2 | 9 | 11 |
+| Large | 18 | 3 | 13 | 16 |
+
+Shapes, sizes and numbers are a choice of the mod.
 
 ## Layout
 
@@ -355,37 +396,46 @@ the same building (designs are drawn chunk by chunk and agree across chunk borde
 - **Stairs** inside two-storey houses rise half a block per step, the last step level with the upper floor, with
   headroom kept and the way onto the bottom step kept free of furniture.
 - **Ground floors** of two-storey houses in stone; plinths on sloping plots; mossy and cracked stone here and there.
-- **Details**: shutters (open trapdoors), window boxes and flower pots, door lanterns on brackets, benches, firewood
+- **Details**: shutters (open trapdoors), window boxes on the sills, door lanterns on brackets, benches, firewood
   stacks, barrels, composters, laundry lines, lantern posts, chimneys with smoking campfires.
 - **Interiors**: beds, tables and chairs, stoves, rugs, chests, bookshelves, hanging lanterns. Every enclosed floor is
   lit (no hostile spawns indoors).
 
 ### Types
 
+Every type has several plans and sizes. The plan depends on the region, the size of the plot and the seed, never on wealth
+or repair: those change materials, wear and ornament only. The mixture of plans per region is a choice of the mod, after
+common kinds of rural building.
+
 | Type | Design |
 |---|---|
-| House | Cottage or longhouse (living end and byre with hay and a cow or sheep), one or two storeys, sizes 9x8 to 15x9 (footprint with eaves), walls 4-5 blocks high |
-| Tall house | Two storeys, stone ground floor, stair, often a jetty |
-| Farmhouse | Larger house with a composter (farmer) outside, often with a byre |
-| Tavern | Two storeys, double doors, taproom with counter, barrels and tables, sign and lantern, rooms upstairs |
-| Village hall | Stone arcade and office below (librarian lectern, cartographer table), timber-framed hall above with a long table, outside stair, bell turret |
+| Cottage, hut, croft | One room under a gable, hip or turf roof; with a porch, a lean-to, an open passage between two rooms, on legs over a store, dug into the slope, with a rounded end; round huts, domes, vaults, stepped mud houses and a room on the roof in dry country. A croft puts the byre in line with the house |
+| House, farmhouse | Low ones as a long range, in L, T, U or court form, two ranges side by side or in line, groups of round huts; others with an upper floor, jetty, gallery or bay. In dry country walls of clay with painted bands, limewash, wind towers, domes and shades on the roof. The farmhouse adds a byre and a composter (farmer) |
+| Row house, shop house | Closed fronts with gable or eaves to the street, jetties, arcades, up to four floors; a shop shows its trade in the window and by its sign. In dry country the house may lie behind a wall with a gate |
+| Tall house | Two to four storeys, stone or arcaded ground floor, stair, often a jetty; beside a yard with a gate or behind a forecourt; low and spreading in savanna and steppe |
+| Tower house | High and narrow, square or round, one or two towers, with a low house at its foot, battlements, a hoarding or a pitched roof; living rooms one above the other |
+| Tavern | Two storeys with a taproom below and rooms above, a long hall with its gable to the street, a hall behind a covered walk, beside a yard with a gate, behind a forecourt with tables, or with its door at a street corner |
+| Inn | Ranges round a closed or open yard with a gateway, rooms along an upper gallery with an outside stair, stables, a well |
+| Village hall | Hall with a tower, a nave, a loft over an open ground floor, a yard, or one round room; bell, long table, lectern (librarian) and cartographer's table |
+| Market hall | Open hall on posts or piers, with aisles, crossing ridges, a lantern on the roof, a round one, or a spine of stalls under a long roof |
+| Toll house | In the forms of the cottages, with a barred window where carters pay |
+| Warehouse | Two or three floors with loading doors under a hoist, or gables side by side; carts drive in below |
 | Chapel | Nave and narrower chancel, tall windows, bell-cote with a bell on the west gable, pews, altar (cleric's brewing stand) |
 | Parish church | West tower with string courses, belfry with louvres and bell, spire or battlements; buttressed nave with tall windows, lower chancel, pews, aisle carpet, lectern. Stone, or timber in cold wooded country, adobe-coloured in the dry south. Larger villages: walled churchyard with lych-gate, path, graves and a yew |
-| Smithy | Open forge front, hearth with chimney, blast furnace (armorer), smithing table (toolsmith), grindstone (weaponsmith), anvil |
-| Bakehouse | Brick dome oven at the back, smoker (butcher), furnaces, flour sacks, woodpile |
-| Smokehouse | Tall shed with vents, smouldering campfire, hanging chains, smoker (butcher) |
-| Tannery | Open shed with vats, drying racks, cauldron (leatherworker) |
-| Woodcutter's yard | Fenced yard, open log shed, log piles, sawhorse, chopping block, hut with a fletching table (fletcher) |
-| Kiln | Charcoal clamp (earth mound with fires) or brick bottle kiln; stonecutter (mason), clay and bricks |
-| Granary | Raised on staddle stones, steps up, hay, sacks and barrels, composter (farmer) |
-| Root cellar | Earth mound or hillside with a stone vault below ground, stair down, stores, vent |
-| Barn | Stone plinth, board walls, gambrel or gable roof, big doors, hay loft with ladder and hoist beam, stalls with cows or sheep |
-| Stable | Aisle with stalls and gates, hay and water, horses or donkeys (12+ buildings), loom (shepherd) |
-| Coop | Fenced run and raised hen house, 2-4 chickens |
-| Watermill | Stone ground floor on the bank, wheel on a water race, millstone and hopper |
-| Windmill | Octagonal tower, turning cap, four sails with cloth, millstone, ladder to the upper floor |
-| Market stall | Wool canopy and counter with wares |
-| Well | Stone shaft with water, posts, roof, chain |
+| Smithy, bakehouse, tannery, pottery, woodcutter | Workshop and dwelling side by side, in line, under one roof with a lean-to, round a court, behind a porch or one above the other; each with its fire, vats, wheel or log store and its work block |
+| Smokehouse, wash house, kiln, boat shed | Small working buildings in several forms: tower, shed or dug into the bank; open or closed wash houses over a basin; charcoal clamps, bottle kilns, lime kilns and pits; boat sheds open to the water |
+| Granary, root cellar, dovecote, coop, shed | Granaries on staddle stones, posts or walls, round or square; cellars under an earth mound, in the slope or as a vaulted house; dovecotes as towers, on a post or on a roof; hen houses with a run |
+| Barn, hay barn, stable, cart shed | Cart doors in the gable or in the long side, aisled, on two levels against a slope, steep-roofed, round a yard, round, with a lean-to; hay under movable roofs, on racks or in ricks; stalls in one row, on both sides of an aisle or open to a yard |
+| Watermill | On the bank, a cut leads the river under the wheel: behind the house, beside it, under a flume on posts or arches, two wheels in a row, a drop tower at the end of an aqueduct, or a lying wheel below a small house on legs. The house takes the forms of cottages and houses |
+| Sawmill | Open shed with a saw frame and a log on its carriage, the wheel behind it or at its side, some under a flume; logs come in on one end, boards leave on the other |
+| Windmill | Round tower, tower with a stage, eight-sided smock mill, post mill with its steps, small white tower with four arms of cloth and thin spars between them, tower beside the miller's house, and in dry country upright sails between walls on a flat roof. Sails of four lengths, upright or stopped slantwise, spread, half furled or bare |
+| Quarry, mine, smelter, brickworks, charcoal burners, peat cutting, salt pans, fish racks, net shed | Each in a few layouts: pits of uneven outline with a crane, adits and shafts with a winding frame, halls with one or two furnaces, drying sheds round a kiln, clamps in the wood, cut banks of peat, pans with a boiling house, racks and nets by the water |
+| Watchtower | Square with a gallery under a roof or with battlements, round, of timber on four legs with a room at its foot, or low and wide |
+| Gatehouse | A room over the passage, two towers, a high one of several floors, of timber, or an arch with a bell |
+| Barracks, army camp | Quarters round or beside a drill yard with a gate, or a single range; camps of round, ridged or flat tents inside a palisade, a bank or a dry wall |
+| Armoury, guardroom | Small ranges that stand alone or lean on a wall; racks, chests and a grindstone (weaponsmith), or a table by the fire |
+| Market stall | Cloth over a counter, a ridge of cloth, boards on posts, a parasol, a hand cart or a mat on the ground; one kind of goods at each |
+| Well | Open shaft with a kerb, a wheel or a sweep over it, a roof on posts, or a closed well house |
 
 ### Villagers and animals
 
@@ -443,10 +493,13 @@ buildings.
 
 **Travellers.** Near players (40-96 blocks away, on a road already generated) a few travellers set out: villagers on
 foot, some riding a saddled horse, and the odd wandering trader, at most 3 within 160 blocks of a player and 24 in all.
-They follow the routed road towards one of its two settlements; on arrival villagers stay as residents (a rider gets
-off; the horse stays if the village has few horses) and traders go about their trade. One that makes no progress is
-pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every player are
-removed, and travellers saved with a world are removed when they load (their trip is not saved), so they never pile up.
+They follow the routed road towards one of its two settlements. A villager who arrives stays as a resident while the
+place has more beds than villagers (a rider gets off; the horse stays if the village has few horses); otherwise he rests
+at the inn or on the square and goes on along another road. Some of those who set out are villagers who came as
+travellers before, never one with a name or one you have traded with. Traders go about their trade. One that makes no
+progress is pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every
+player are removed, those who only pass through as soon as nobody sees them, and travellers saved with a world when they
+load (their trip is not saved), so they never pile up.
 
 ## Configuration and commands
 
@@ -455,6 +508,8 @@ removed, and travellers saved with a world are removed when they load (their tri
 | `worldgen.villages` | `true` | Generate settlements at all |
 | `worldgen.village_rarity` | `1.0` | Distance factor between settlements (2 = a quarter as many, 0.5 = four times as many); 0.05-20 |
 | `worldgen.village_roads` | `true` | Roads between settlements |
+| `worldgen.castles` | `true` | Castles of towns, of pillagers and in ruins |
+| `worldgen.pillager_castles` | `true` | Those held by pillagers; `false` leaves them out |
 | `worldgen.travellers` | `true` | Travellers on the roads near players |
 
 `/td-village` reports the nearest settlement: where it is, how many buildings, what it lives from and why it was founded,
@@ -465,8 +520,9 @@ after a few unknown parts of the world.
 counts the travellers on the roads and what became of them.
 
 **Discovering settlements.** You discover a settlement when you come to its fields, or to within 32 blocks of its houses
-where it has no fields that far out; its name appears above the hotbar. Every player has a list of their own, and
-it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
+where it has no fields that far out; its name appears above the hotbar. A lighthouse or a beacon is there to be seen
+from afar and counts from 384 blocks. A monastery counts when you come to its fields, or to within 128 blocks of it, and
+so do its ruins. Every player has a list of their own, and it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
 shows all settlements unless an operator sets `/td-village maps discovered`: then it shows each player only the
 discovered ones, and `/td-village` names no others to players who are not operators. `/td-village maps all` turns that off again.
 

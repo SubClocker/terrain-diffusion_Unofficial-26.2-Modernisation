@@ -58,14 +58,19 @@ final class Inside {
 
     /**
      * Open fires a room needs to be warm (17 degrees) on a cold winter day; a stove counts for two. By the heat a room of its size loses
-     * in the mod's room model, about 75 watts per degree and 0.7 more for each cubic metre.
+     * in the mod's room model with its doors and the walls to cold rooms beside it, measured on the plans of 80 houses: about 90 watts per
+     * degree and 1.15 more for each cubic metre, less in the log and turf houses of the cold countries.
      */
-    int fires(Room r) { return Math.max(1, (int) Math.round((17 - l.winter) * (75 + 0.7 * r.volume()) / 1500)); }
+    int fires(Room r) { return Math.max(1, (int) Math.round((17 - l.winter) * (l.winter < -2 ? 75 + 0.7 * r.volume() : 90 + 1.15 * r.volume()) / 1500)) + (stairs ? (int) Math.round((17 - l.winter) / 15.0) : 0); }
+
+    /** Whether a flight of steps to a cold floor goes on up through the room: air passes between the steps. */
+    boolean stairs;
 
     /** @param own whether it has a chimney of its own; otherwise it burns under one that is already there */
     void hearth(Room r, int x, int z, Direction out, int top, boolean own) {
         if (!r.fits(x, z)) return;
-        if (l.stove && !mild) { stove(r, x, z, out, top, own); return; }
+        // also in a big room in a cool country, which an open fire cannot warm
+        if (!mild && (l.stove || l.smoke && l.winter < 3 && fires(r) > most)) { stove(r, x, z, out, top, own); return; }
         int more = Math.min(most, fires(r)) - 1;
         String s = l.t == Tradition.STEPPE ? "smooth_quartz" : Look.name(l.chimney.at(x, 0, z));
         BlockState brick = B(s), hood = B(s.equals("smooth_quartz") ? "smooth_quartz_stairs" : s.endsWith("bricks") ? s.substring(0, s.length() - 1) + "_stairs" : s + "_stairs");

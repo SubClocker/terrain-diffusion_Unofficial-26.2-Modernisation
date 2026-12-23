@@ -117,6 +117,16 @@ final class Frame {
     /** The side the cell being painted looks to (in the current view's frame), for {@link Paint}s that weather; null: unknown. */
     Direction looks;
 
+    /** Limewash that has come off the bricks in patches near the ground, where rain splashes: {@code share} per cent there. */
+    Paint limed(double share) {
+        BlockState m = B("smooth_quartz"), bare = B("quartz_bricks");
+        return (x, y, z) -> {
+            if (y > 2 || x == 0 && y == 0 && z == 0) return m;   // (the cell 0,0,0 stands for the wall as such)
+            int wx = k.worldX(x, z), wy = k.s.groundY() + y, wz = k.worldZ(x, z);
+            return Stonework.patch(wx, wy, wz, 4, 2, 61) < share / 100 * (y < 1 ? 1.6 : y < 2 ? 1 : 0.5) * (0.7 + 0.6 * Stonework.hash(wx, wy, wz, 3)) ? bare : m;
+        };
+    }
+
     /** A main material with patches of others: {@code share} per cent of each, a few blocks wide, soft at the edges. */
     Paint mix(String main, Object... others) {
         BlockState m = B(main);

@@ -76,6 +76,11 @@ public final class RoadNetwork {
         /** Set where it is known that no village stands at that end: the road runs to a crossroads there. */
         boolean bareA, bareB;
 
+        /** Whether villages stand at both of its ends, as far as is known. */
+        public boolean joins() {
+            return !bareA && !bareB;
+        }
+
         Link(long key, SettlementIndex.Settlement a, SettlementIndex.Settlement b, int bShift, int cls, int width,
              double traffic, double[] xs, double[] zs, float tAnn, float hi) {
             this(key, a, b, bShift, cls, width, traffic, xs, zs, null, tAnn, hi);
@@ -732,6 +737,16 @@ public final class RoadNetwork {
         Link castle = enabled() ? CastleRoads.of(s) : null;
         if (castle != null) out.add(new PlacedLink(castle, 0));
         return out;
+    }
+
+    /** The roads from a settlement to monasteries, as listed, in its own frame. May wait for the terrain models. For maps. */
+    public static List<Link> toMonasteries(SettlementIndex.Settlement s) {
+        return enabled() ? MonasteryRoads.of(s) : List.of();
+    }
+
+    /** The road from a settlement to its castle, or null, also as long as that is not decided. Never waits. For maps. */
+    public static Link toCastle(SettlementIndex.Settlement s) {
+        return enabled() ? CastleRoads.of(s) : null;
     }
 
     /** {@link #linksOf} without the road to its castle. */

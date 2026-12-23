@@ -80,7 +80,8 @@ public final class WorldCachesCheck {
                 "worldgen.flora.FloraCatalogue.instance", "worldgen.flora.FloraFeature.BLOCKS",
                 "worldgen.flora.FloraFeature.BY_FORM", "worldgen.flora.FloraGate.IDS", "worldgen.flora.FloraZones.instance",
                 "worldgen.flora.GroundCover.instance", "village.building.BuildingCatalogue.DESIGNS",
-                "village.building.Kit.CACHE", "village.Monasteries.AROUND", "world.PlanetWrap.PRELOAD", "world.PlanetWrap.CROSSING",
+                "village.building.Kit.CACHE", "village.building.Reach.FACTS", "village.Monasteries.AROUND", "world.PlanetWrap.PRELOAD",
+                "world.PlanetWrap.CROSSING",
                 "village.Paving.LAID", "village.building.Stonework.TABLES", "world.WorldOptions.ALL",
                 "body.ClothingTable.tables", "explorer.ExplorerLayers.BY_ID", "farming.FarmClimate.BY_PATH", "farming.FarmClimate.crops",
                 "farming.FarmModel.BIOME_BASE", "indoor.InsulationTable.props", "indoor.InsulationTable.classOf",
@@ -122,7 +123,7 @@ public final class WorldCachesCheck {
         not("about players and creatures, put away as they leave or as the server stops",
                 "world.PlanetWrap.LAST_WRAP", "world.RiverFlowSync.SENT", "world.RiverFlowSync.LAST",
                 "world.RiverFlowSync.REMOTE", "village.Travellers.TRIPS", "village.Travellers.TO_REMOVE",
-                "village.Travellers.OWN", "body.BodyService.RUNTIME");
+                "village.Travellers.OWN", "village.Travellers.LEFT", "body.BodyService.RUNTIME");
         not("only which pipeline the blocks beside it are of; they are emptied",
                 "pipeline.PolynyaField.owner", "pipeline.SeaIceField.owner");
         not("emptied when the server stops, and only its thread puts anything in",

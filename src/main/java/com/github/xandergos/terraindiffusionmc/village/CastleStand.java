@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import java.util.List;
 import net.minecraft.core.Direction;
@@ -11,6 +12,10 @@ import net.minecraft.core.Direction;
  */
 final class CastleStand extends LoneStand {
     private static final Kept<CastleStand> KEPT = new Kept<>("castle");
+
+    static {
+        WorldCaches.also(CastleStand.class, "KEPT", CastleStand::clear);
+    }
 
     final CastlePlan plan;
 

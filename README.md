@@ -511,7 +511,7 @@ with bubbling overshooting tops; cumulus, cloud streets, open and closed cells a
 them; shadows away from the sun; stacks over a colour fill), and **Wind** draws arrows, longer and
 redder in stronger wind. A panel in the bottom right shows the legend and the weather under the mouse. The layers show
 fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves. A fifth button,
-**Villages**, is for the settlements you have discovered: they stand on the full-screen map and the minimap with their names.
+**Villages**, is for the villages, towns, lighthouses, monasteries and castles you have discovered: they stand on the full-screen map and the minimap.
 
 ### Settlements in place of vanilla villages *(fork)*
 Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page for every rule and number.
@@ -531,7 +531,7 @@ Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page
 - **Roads between settlements** that follow the terrain (valley floors, contours, zig-zags on hills, bridges where
   rivers are narrow): footpaths to hamlets, dirt and gravel roads, wider trunk roads between large villages, paved near
   large ones; milestones, wayside crosses, signposts, the odd inn at a crossroads and outlying houses near larger
-  villages. **Travellers** walk or ride the roads near players and stay in the village they reach.
+  villages. **Travellers** walk or ride the roads near players and stay in the village they reach while it has a free bed.
 - `/td-village` finds the nearest settlement (`/td-village roads` lists its roads); `worldgen.villages`,
   `worldgen.village_rarity`, `worldgen.village_roads` and `worldgen.travellers` in the configuration.
 

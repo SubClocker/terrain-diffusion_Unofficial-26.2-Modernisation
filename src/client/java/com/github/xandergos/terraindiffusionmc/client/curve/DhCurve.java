@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.curve;
 
+import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,6 +30,7 @@ public final class DhCurve {
 
     /** Distant Horizons' OpenGL terrain vertex shader with the step in it, or as it was. */
     public static String openGl(String source) {
+        if (!ClientSettings.WORLD_CURVE_OFFERED) return source;
         String out = apply(source);
         gl = out != null;
         return gl ? out : source;
@@ -36,6 +38,7 @@ public final class DhCurve {
 
     /** The same for the one it hands to the game's own renderer; there the radius must be the third of the block's floats. */
     public static String blaze(String source) {
+        if (!ClientSettings.WORLD_CURVE_OFFERED) return source;
         String out = BLOCK.matcher(source).find() ? apply(source) : null;
         blaze = out != null;
         return blaze ? out : source;

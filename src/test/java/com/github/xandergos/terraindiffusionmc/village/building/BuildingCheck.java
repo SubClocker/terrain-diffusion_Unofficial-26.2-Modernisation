@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.BaseTorchBlock;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.DoorBlock;
@@ -23,6 +24,7 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -52,15 +54,19 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire"};
     /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
     private static final int PATIENCE = 5;
+    /** The most animals one building may bring with it; a byre or a coop holds about four. */
+    private static final int HERD = 6;
+    /** The most animals and people met at each type, {animals, people}. */
+    private static final Map<BuildingType, int[]> CROWD = new TreeMap<>();
 
     /** Flat or sloping ground with the drawn blocks on it. */
-    static final class World implements BlockSink {
+    static class World implements BlockSink {
         final Map<Long, BlockState> m = new HashMap<>();
         final List<double[]> people = new ArrayList<>();
-        int cx = Integer.MIN_VALUE, cz, slope, outside;
+        int cx = Integer.MIN_VALUE, cz, slope, outside, blank, beasts;
         BuildingSite site;
 
         /** The ground rises or falls behind the front wall. */
@@ -86,7 +92,16 @@ public final class BuildingCheck {
 
         public void set(int x, int y, int z, BlockState s) {
             if (x < site.minX() || z < site.minZ() || x >= site.minX() + site.sizeX() || z >= site.minZ() + site.sizeZ()) outside++;
+            if (s.getBlock() instanceof net.minecraft.world.level.block.WallHangingSignBlock) blank++;
             if (writable(x, z)) m.put(BlockPos.asLong(x, y, z), s);
+        }
+
+        /** Every line has its words in the language file. */
+        public void sign(int x, int y, int z, BlockState s, String[] lines) {
+            set(x, y, z, s);
+            boolean any = false, known = true;
+            for (String l : lines) if (!l.isEmpty()) { any = true; known &= words().contains('"' + l + '"'); }
+            if (any && known) blank--;
         }
 
         public int surface(int x, int z) { return g(x, z); }
@@ -94,6 +109,16 @@ public final class BuildingCheck {
         public int minY() { return 0; }
         public int maxY() { return 320; }
         public void spawnVillager(double x, double y, double z, String p) { people.add(new double[]{x, y, z}); }
+        @Override public void spawnAnimal(double x, double y, double z, String kind) { beasts++; }
+    }
+
+    private static String words;
+
+    /** The language file. */
+    private static String words() {
+        if (words == null) try (var in = BuildingCheck.class.getResourceAsStream("/assets/terrain-diffusion-mc/lang/en_us.json")) { words = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); }
+        catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        return words;
     }
 
     static Palette palette(Tradition t, int seed) {
@@ -154,6 +179,9 @@ public final class BuildingCheck {
             System.out.println("      " + by);
             for (String q : l) if (seen.add(type.isEmpty() ? q.substring(0, q.indexOf(':')) : q.substring(0, q.indexOf(' '))) && seen.size() <= 14) System.out.println("      " + q);
         }
+        StringBuilder crowd = new StringBuilder("most creatures in one building, animals + people:");
+        CROWD.forEach((t, most) -> { if (most[0] + most[1] > 0) crowd.append(' ').append(t).append(' ').append(most[0]).append('+').append(most[1]); });
+        System.out.println(crowd);
         if (type.isEmpty()) System.out.println(speed());
         return found.isEmpty();
     }
@@ -350,6 +378,23 @@ public final class BuildingCheck {
             }
         }
 
+        /** Open leaves on a wall have a window or a door beside them, or go down to the floor as those of a gate do. */
+        void shutters() {
+            if (ruin) return;
+            int n = 0, first = 0;
+            for (int i = 0; i < b.length; i++) {
+                if (!(b[i].getBlock() instanceof TrapDoorBlock) || !b[i].getValue(TrapDoorBlock.OPEN) || y(i) <= GY) continue;
+                Direction o = b[i].getValue(TrapDoorBlock.FACING), a = o.getClockWise();
+                int x = x(i) - o.getStepX(), z = z(i) - o.getStepZ(), wall = at(x, y(i), z), p = at(x + a.getStepX(), y(i), z + a.getStepZ()), q = at(x - a.getStepX(), y(i), z - a.getStepZ());
+                if (wall < 0 || p < 0 || q < 0 || !b[wall].isSolidRender() || !b[p].isSolidRender() || !b[q].isSolidRender()) continue;
+                int down = i;
+                while (y(down) > GY && b[down] == b[i]) down -= nx * nz;
+                if (b[down] == b[i]) continue;   // a gate's leaf, thrown back against the wall
+                if (n++ == 0) first = i;
+            }
+            if (n > 0) add(found, 17, id + " " + n + " " + where(first) + " " + b[first].getBlock());
+        }
+
         /** Lanterns, ladders, torches, signs, banners, buttons, carpets and doors that the game would drop as soon as something beside them changes. */
         void hold() {
             var level = (net.minecraft.world.level.LevelReader) java.lang.reflect.Proxy.newProxyInstance(BuildingCheck.class.getClassLoader(), new Class<?>[]{net.minecraft.world.level.LevelReader.class}, (p, m, a) -> {
@@ -369,12 +414,14 @@ public final class BuildingCheck {
         void check(boolean twice) {
             hold();
             if (w.outside > 0) add(found, 0, id + " " + w.outside);
+            if (w.blank > 0) add(found, 16, id + " " + w.blank);
             if (twice) again();
             hanging();
             ruin = new Look(new Frame(new Kit(s, new BuildingCanvas(s, w)))).repair == 0;
             walk(s.type() == BuildingType.ROCK_LIGHT);   // its keepers climb in by rungs and stay
             goals();
             hearths();
+            shutters();
             walk(true);
             doors();
             floors();
@@ -395,7 +442,13 @@ public final class BuildingCheck {
             if (!q.m.equals(w.m)) add(found, 2, id);
         }
 
-        /** All blocks hang together, by faces or edges, with the ground. */
+        /** Fences, walls, panes, chains and lanterns: what touches them only along an edge neither carries them nor is carried. */
+        private static boolean thin(BlockState s) {
+            Block c = s.getBlock();
+            return c instanceof FenceBlock || c instanceof WallBlock || c instanceof IronBarsBlock || c instanceof LanternBlock || Look.name(s).endsWith("chain");
+        }
+
+        /** All blocks hang together with the ground, by faces, whole ones also by edges. */
         void hanging() {
             boolean[] held = new boolean[b.length];
             int[] q = new int[b.length];
@@ -406,6 +459,7 @@ public final class BuildingCheck {
                 for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
                     if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 2) continue;
                     int j = at(x + dx, y + dy, z + dz);
+                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 2 && j >= 0 && (thin(b[i]) || thin(b[j]))) continue;
                     if (j >= 0 && !held[j] && !b[j].isAir()) { held[j] = true; q[n++] = j; }
                 }
             }
@@ -463,6 +517,10 @@ public final class BuildingCheck {
         private boolean ruin;
 
         void goals() {
+            int[] most = CROWD.computeIfAbsent(s.type(), t -> new int[2]);
+            most[0] = Math.max(most[0], w.beasts);
+            most[1] = Math.max(most[1], w.people.size());
+            if (w.beasts > (ruin ? 0 : HERD)) add(found, 18, id + " " + w.beasts);
             if (ruin) { if (!w.people.isEmpty()) add(found, 7, id + " people in a ruin"); return; }
             int beds = 0;
             for (int i = 0; i < b.length; i++) {
@@ -476,6 +534,9 @@ public final class BuildingCheck {
                 } else if ((work(k) || k.is(Blocks.WATER_CAULDRON) && s.type() == BuildingType.TANNERY) && !beside(x, y, z, -1, 0)) add(found, 6, id + " " + where(i) + " " + k.getBlock());
             }
             int want = s.type().beds(s.variant());
+            // tents have their fire between them; a small watchtower and the room over a gate have no wall for one
+            if (want > 0 && s.type() != BuildingType.ARMY_CAMP && s.type() != BuildingType.WATCHTOWER && s.type() != BuildingType.ABBEY_GATE && s.palette().tradition() != Tradition.DESERT && s.palette().tradition() != Tradition.SAVANNA && s.palette().tradition() != Tradition.TROPICS
+                    && Arrays.stream(BuildingCatalogue.places(s)).noneMatch(p -> p[3] == BuildingCatalogue.PLACE_HEARTH)) add(found, 19, id);
             if (beds != want) add(found, 7, id + " " + beds + " of " + want);
             if (want > 0 ? w.people.size() != want : w.people.size() > 2) add(found, 7, id + " " + w.people.size() + " people for " + want + " beds");
             for (double[] p : w.people) {

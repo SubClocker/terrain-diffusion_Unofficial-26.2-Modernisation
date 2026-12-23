@@ -47,7 +47,7 @@ final class Quarters {
         this.west = west;
         this.east = east;
         this.b = new Box(west ? 0 : 1, 1, k.w - 1 - (east ? 0 : 1), k.d - 1 - (back ? 0 : 1));
-        this.left = k.roll(451) < 0.5;
+        this.left = k.rollHere(451) < 0.5;
     }
 
     /** A range on a plot of its own. */
@@ -123,7 +123,7 @@ final class Quarters {
 
     /** Beds along the walls, a hearth, a long table; the men sleep upstairs where there is a second floor. */
     private void barracks(int beds, int floors) {
-        boolean two = b.d() >= 7 && b.w() >= 8 && (floors == 0 ? k.roll(542) < 0.35 : floors > 1) && !(back && !l.flat && b.d() <= 7);
+        boolean two = b.d() >= 7 && b.w() >= 8 && (floors == 0 ? k.rollHere(542) < 0.35 : floors > 1) && !(back && !l.flat && b.d() <= 7);
         Wall wall = wall(0.55);
         int high = two ? 8 : 4;
         Wing r = shell(high, wall, false);
@@ -142,6 +142,8 @@ final class Quarters {
             for (int j = 0; j < 4; j++) k.set(sx + dir * j, 4, z - 1, l.fence);
             Room g0 = in.room(b.grow(-1), 0, 3, at, new int[]{sx, z - 1}, new int[]{sx + dir, z - 1}), u = in.room(b.grow(-1), 4, high, new int[]{sx + 4 * dir, z}, new int[]{sx + 5 * dir, z}, new int[]{sx + 4 * dir, z - 1});
             for (int j = 0; j < 4; j++) { g0.take(sx + dir * j, z); u.take(sx + dir * j, z); u.take(sx + dir * j, z - 1); }
+            int[] fire = new Cot(sh).fire(u, b.grow(-1), 4, high, at);
+            if (fire != null && g0.fits(fire[0], fire[1])) in.hearth(g0, fire[0], fire[1], Direction.values()[fire[2]], 4, false);   // one flue for both rooms
             u.beds(beds);
             u.anywhere(B("chest"));
             u.anywhere(B("chest"));
@@ -171,7 +173,7 @@ final class Quarters {
 
     /** Stalls along the back behind an open front, or behind doors where winters are long. */
     private void stable() {
-        boolean open = l.winter > -3 && k.roll(543) < 0.75;
+        boolean open = l.winter > -3 && k.rollHere(543) < 0.75;
         Wall wall = wall(0.4);
         Wing r = shell(b.d() > 7 ? 5 : 4, wall, open);
         Face a = r.face(Direction.NORTH), s = r.face(Direction.SOUTH);
@@ -200,7 +202,7 @@ final class Quarters {
         Wing r = shell(4, g.earth || l.single == Wall.TURF ? l.single : Wall.STONE, false);
         for (Direction q : Frame.SIDES) { Face s = r.face(q); for (int i = 1; i < s.n - 1; i++) for (int y = 0; y < 4; y++) if (Cot.glazed(s.at(i, y, 0))) s.set(i, y, 0, y == 1 && r.high > 3 ? s.at(i, 2, 0).isAir() || Cot.glazed(s.at(i, 2, 0)) ? g.stone().at(s.px(i, 0), y, s.pz(i, 0)) : l.bars : l.bars); }
         Face a = r.face(Direction.NORTH);
-        int di = k.roll(544) < 0.5 ? a.n / 2 : left ? 2 : a.n - 3;
+        int di = k.rollHere(544) < 0.5 ? a.n / 2 : left ? 2 : a.n - 3;
         int[] at = door(r, di);
         for (int s = -1; s <= 1; s += 2) for (int y = 0; y < 3; y++) if (Kit.full(a.at(di + s, y, 0))) a.paint(di + s, y, g.corner());
         Room o = in.room(b.grow(-1), 0, 4, at);
@@ -225,7 +227,7 @@ final class Quarters {
     /** A small warm room by a gate: hearth, table, a bench under the window, the horn and the keys. */
     private void guardroom(int beds) {
         Wall wall = wall(0.75);
-        Wing r = shell(k.roll(545) < 0.5 ? 3 : 4, wall, false);
+        Wing r = shell(k.rollHere(545) < 0.5 ? 3 : 4, wall, false);
         Face a = r.face(Direction.NORTH);
         int di = b.w() < 6 ? a.n / 2 : left ? 2 : a.n - 3;
         int[] at = door(r, di);

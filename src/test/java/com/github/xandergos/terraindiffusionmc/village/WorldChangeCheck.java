@@ -151,6 +151,7 @@ public final class WorldChangeCheck {
      */
     private static void all() {
         for (SettlementIndex.Placed p : SettlementIndex.in(0, 0, R, R)) SettlementIndex.onGround(p);
+        for (Monasteries.Monastery m : Monasteries.in(0, 0, R, R)) Monasteries.onGround(m);
         CoastLights.Light l = head();
         CoastLights.Site s = CoastLights.onGround(l);
         LightStand.near(s.x() >> 4, s.z() >> 4);
