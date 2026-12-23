@@ -166,9 +166,10 @@ public final class SettlementPlanner {
             Tradition tr = pal.tradition();
             wealth = Math.max(0, Math.min(1, 0.15 + n / 45.0 + 0.35 * (rand() - 0.4)));
             closed = (tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.DESERT) && (s.livelihood() == Livelihood.FARMING || s.livelihood() == Livelihood.HARBOUR);
+            courts = tr == Tradition.STEPPE || tr == Tradition.SAVANNA;
             paved = switch (tr) {
                 case COAST, INLAND -> n >= 7 || rand() < 0.4;
-                case STEPPE, SAVANNA, TROPICS, BOREAL, NORTH_COAST -> n >= 24 && rand() < 0.4;
+                case STEPPE, SAVANNA, TROPICS, BOREAL, NORTH_COAST -> n >= 24 && rand() < (n >= 60 ? 0.9 : 0.4);
                 default -> n >= 12 && rand() < 0.4 + 0.5 * wealth;
             };
             chooseForm(n, tr);
@@ -207,7 +208,17 @@ public final class SettlementPlanner {
             if (!q.type.dwelling() || !q.type.joinable || then < 40) return;
             double near = Math.max(0, 1 - q.out / Math.max(24, heart(then) + 12));
             double want = (q.rank <= 0 ? 1.7 : 1.4) + (then >= 60 ? 1.9 : 1.1) * near + 0.25 * (wealth - 0.5) + 0.9 * (SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 3)) - 0.5) + (q.type == BuildingType.TENEMENT ? 1 : 0);
-            q.floors = (int) Math.max(1, Math.min(then >= 90 && wealth > 0.6 ? 5 : then >= 60 ? 4 : 3, Math.round(want)));
+            q.floors = (int) Math.max(1, Math.min(Math.min(then >= 90 && wealth > 0.6 ? 5 : then >= 60 ? 4 : 3, most(q)), Math.round(want)));
+        }
+
+        /** Storeys that are built in a region: snow and timber, or mud brick, set limits. */
+        private int most(Plot q) {
+            return switch (p.palette.tradition()) {
+                case STEPPE, SAVANNA -> 3;
+                case BOREAL -> q.way != null && q.way.rank == -1 ? 4 : 3;
+                case WET_HILLS, HIGHLAND -> 4;
+                default -> 5;
+            };
         }
 
         SettlementPlan finish(int n) {

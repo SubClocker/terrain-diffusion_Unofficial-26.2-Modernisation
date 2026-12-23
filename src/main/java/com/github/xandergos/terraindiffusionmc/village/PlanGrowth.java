@@ -230,7 +230,7 @@ abstract class PlanGrowth extends PlanReach {
 
     /** How often something is built anew rather than besides: seldom in a village, one time in three in a big old town. */
     private double renewal(int k) {
-        return k < 14 ? 0 : Math.min(0.36, 0.1 + (k - 14) / 160.0) * (closed ? 1 : 0.5);
+        return k < 14 ? 0 : Math.min(0.36, 0.1 + (k - 14) / 160.0) * (closed || heart(k) > 0 ? 1 : 0.5);
     }
 
     /** Whether the place comes near the edge of the ground it knows. */
@@ -396,7 +396,7 @@ abstract class PlanGrowth extends PlanReach {
             if (turn[5] < (hold ? 0.12 : 0.04)) on(k, 15, 0, BuildingType.ARMY_CAMP);
             on(k, 42, 60, BuildingType.HOTEL);
             // a few houses let by the floor and a lane under a house, on top of those that come by themselves
-            if (founded >= 50 && closed) {
+            if (founded >= 50 && (closed || heart(k) > 0)) {
                 on(k, 36, 15, BuildingType.TENEMENT);
                 on(k, 30, 26, BuildingType.PASSAGE_HOUSE);
             }
@@ -408,7 +408,7 @@ abstract class PlanGrowth extends PlanReach {
             on(k, 10, 32, BuildingType.BAKEHOUSE);
             if (founded < 40) on(k, founded >= 20 ? 2 : 16, 0, BuildingType.VILLAGE_HALL);
             on(k, founded >= 40 ? 2 : 44, 0, BuildingType.TOWN_HALL);
-            on(k, 9, closed ? 4 : 8, BuildingType.SHOP_HOUSE);
+            on(k, 9, closed || heart(k) > 0 ? 4 : 8, BuildingType.SHOP_HOUSE);
             if (k >= 2 && (k - 2) % fields == 0) due.add(new Due(k, farm[((k - 2) / fields + (int) (turn[0] * farm.length)) % farm.length]));
             on(k, 14, 36, turn[1] < 0.5 ? BuildingType.KILN : BuildingType.WOODCUTTER_YARD);
             if (pal.cold()) on(k, 11, 30, BuildingType.SMOKEHOUSE);
@@ -760,17 +760,35 @@ abstract class PlanGrowth extends PlanReach {
 
     /** Whether houses stand wall to wall there: round the square and along the first stretch of the main streets of a town. */
     boolean tight(double here, int k) {
-        return closed && k >= 16 && here < 0.5;
+        return closed && k >= 16 && here < 0.5 || core(here, k);
+    }
+
+    /** The same in the middle of a large town of a region whose villages stand open: what {@link #closed} says there of the whole place. */
+    boolean core(double here, int k) {
+        return !closed && heart(k) > 0 && here * span(Math.max(8, k)) < heart(k);
+    }
+
+    /** Whether the houses there are of the kind that stands in rows. */
+    boolean inRows(double here, int k) {
+        return closed || core(here, k);
+    }
+
+    /** What stands in a row where the ground is dear: narrow houses, on the steppe and in the savanna shops, for people live round courts there. */
+    BuildingType narrow() {
+        return courts ? BuildingType.SHOP_HOUSE : BuildingType.ROW_HOUSE;
     }
 
     /**
      * How far on foot from the heart of a town its houses stand wall to wall, with paved courts behind them; gardens begin
      * beyond. 0 for a place without such a middle: towns have one from 60 buildings on, on a hillside and in dry lands,
-     * where ground and shade are dear, from 30.
+     * where ground and shade are dear, from 30. Where villages stand open it begins as the square and the houses round it and
+     * is as wide as elsewhere at 100.
      */
     double heart(int k) {
         k = Math.max(k, founded);
-        return closed && k >= (p.form == Form.HILL || tr == Tradition.DESERT ? 30 : 60) ? 8 + 4.5 * Math.sqrt(k) : 0;
+        double all = 8 + 4.5 * Math.sqrt(k);
+        if (closed) return k >= (p.form == Form.HILL || tr == Tradition.DESERT ? 30 : 60) ? all : 0;
+        return k < 60 || p.form == Form.HAMLET ? 0 : all * (0.45 + 0.55 * Math.min(1, (k - 60) / 40.0));
     }
 
     boolean inHeart(double x, double z, int k) {
@@ -804,7 +822,7 @@ abstract class PlanGrowth extends PlanReach {
 
     /** 0 for a village, 1 for a town, which fills the ground round its square with back lanes and yards before it goes on along the roads. */
     private double town(int k) {
-        return closed ? Math.max(0, Math.min(1, (k - 20) / 10.0)) : 0;
+        return closed || heart(k) > 0 ? (closed ? 1 : 0.7) * Math.max(0, Math.min(1, (k - 20) / 10.0)) : 0;
     }
 
     /** One house in ten stands along the roads outside all the same. */
@@ -823,7 +841,7 @@ abstract class PlanGrowth extends PlanReach {
             int[] h = atWater(k);
             if (inRow(k, BuildingType.values()[h[0]], h[1], true)) return true;
         }
-        if (closed && k >= 16 && rand() < 0.86) {
+        if (k >= 16 && (closed || heart(k) > 0) && rand() < (closed ? 0.86 : 0.5 + 0.34 * Math.min(1, (Math.max(k, founded) - 60) / 40.0))) {
             int[] h = heart(k) > 0 ? null : dwelling(0.2, k);
             if (inRow(k, h == null ? null : BuildingType.values()[h[0]], h == null ? 0 : h[1], false)) return true;
         }
@@ -840,7 +858,7 @@ abstract class PlanGrowth extends PlanReach {
                     continue;
                 }
                 if (front(o.way, o.i, o.side, b, h[1], here, k)) return true;
-                if (front(o.way, o.i, o.side, closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE, 0, here, k)) return true;
+                if (front(o.way, o.i, o.side, inRows(here, k) ? narrow() : BuildingType.COTTAGE, 0, here, k)) return true;
             }
         }
         return false;
@@ -861,7 +879,7 @@ abstract class PlanGrowth extends PlanReach {
             }
         }
         if (b == BuildingType.TAVERN && harbour != null && inRow(k, b, 0, true)) return true;
-        if (b == BuildingType.SHOP_HOUSE && closed && k >= 12 && inRow(k, b, rand() < 0.6 ? 0 : 1, harbour != null && rand() < 0.4)) return true;
+        if (b == BuildingType.SHOP_HOUSE && (closed || heart(k) > 0) && k >= 12 && inRow(k, b, rand() < 0.6 ? 0 : 1, harbour != null && rand() < 0.4)) return true;
         if (b == BuildingType.WAREHOUSE) return inRow(k, b, k > 40 && rand() < 0.5 ? 1 : 0, true);
         if (b == BuildingType.TENEMENT || b == BuildingType.PASSAGE_HOUSE) return inRow(k, b, rand() < 0.6 ? 0 : 1, false);
         boolean first = true;
@@ -970,7 +988,10 @@ abstract class PlanGrowth extends PlanReach {
         for (Plot o : plots) if (!o.gone && o.type == BuildingType.TENEMENT) flats++;
         double let = Math.max(k, founded) >= 60 && !square && flats < 0.09 * k ? main ? 0.09 : 0.16 : 0, tall = (square ? 0.24 : main ? 0.12 : 0.03) * (0.4 + wealth), shop = square ? 0.36 : main ? 0.16 + 0.12 * near : 0.04;
         BuildingType b = u < let ? BuildingType.TENEMENT : u < let + tall ? BuildingType.HOUSE_TALL : u < let + tall + shop ? BuildingType.SHOP_HOUSE : u < let + tall + shop + 0.08 ? BuildingType.HOUSE : BuildingType.ROW_HOUSE;
+        // (people of the steppe and the savanna live round a court; its wall and gate are the front, shops stand between)
+        if (courts && near > 0.25 && (b == BuildingType.ROW_HOUSE || b == BuildingType.HOUSE || b == BuildingType.HOUSE_TALL)) b = u < let + tall + shop + 0.08 || q < 0.65 ? BuildingType.COURTYARD_HOUSE : BuildingType.SHOP_HOUSE;
         return new int[]{b.ordinal(), switch (b) {
+            case COURTYARD_HOUSE -> 0;
             case TENEMENT -> q < 0.5 ? 0 : q < 0.85 || k < 90 ? 1 : 2;
             case HOUSE_TALL -> q < 0.75 ? 0 : 1;
             case HOUSE -> q < 0.6 ? 0 : 1;
@@ -1076,9 +1097,10 @@ abstract class PlanGrowth extends PlanReach {
                 for (int q = 0; q < (b.width(v0) > b.width(v1) ? 2 : 1); q++)
                     if (plot(new Cursor(e.w, e.side, e.step, e.i, e.f), b, q == 0 ? v0 : v1, gap, 0)) return true;
             if (mid && want == null) {
-                int n = fits(BuildingType.ROW_HOUSE, (int) (rand() * 3), e.room);
+                BuildingType c = narrow();
+                int n = fits(c, (int) (rand() * c.variants()), e.room);
                 for (int gap : gaps)
-                    for (int q = 0; q < 3; q++) if (plot(new Cursor(e.w, e.side, e.step, e.i, e.f), BuildingType.ROW_HOUSE, (n + q) % 3, gap, 0)) return true;
+                    for (int q = 0; q < c.variants(); q++) if (plot(new Cursor(e.w, e.side, e.step, e.i, e.f), c, (n + q) % c.variants(), gap, 0)) return true;
             }
             // where a row cannot begin at the very corner it begins a little further along
             if (e.f == null) for (int q = mid ? 1 : 3; q < 45; q += mid ? 1 : 3) {
@@ -1280,7 +1302,7 @@ abstract class PlanGrowth extends PlanReach {
             if (go > limit || !suits(b, a, here(x, z, k), go, round) || !l.free((int) Math.floor(x), (int) Math.floor(z))) continue;
             double v = interest(b, x, z, a.rank < 0 ? 1.3 : a.rank == 0 ? 1 : 0.8, k, a.rank == -2);
             // rows close up before the next plot along the road is taken
-            if (v > 0 && closed && b.joinable) for (Front f : a.fronts) if (f.side == side && f.plot.type.joinable && Math.min(Math.abs(a.r.s[i] - f.a0), Math.abs(a.r.s[i] - f.a1)) < 9) {
+            if (v > 0 && (closed || go < heart(k)) && b.joinable) for (Front f : a.fronts) if (f.side == side && f.plot.type.joinable && Math.min(Math.abs(a.r.s[i] - f.a0), Math.abs(a.r.s[i] - f.a1)) < 9) {
                 v += 0.9 * (1.1 - here(x, z, k));
                 break;
             }
@@ -1593,7 +1615,7 @@ abstract class PlanGrowth extends PlanReach {
             lane = branch(stem, stem.r.n - 1, o.x, o.z, Double.NaN, true, Math.atan2(o.z - fork[1], o.x - fork[0]));
         }
         double here = here(o.x, o.z, k);
-        if (lane == null || !atEnd(lane, b, v, here, k) && !atEnd(lane, closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE, 0, here, k)) {
+        if (lane == null || !atEnd(lane, b, v, here, k) && !atEnd(lane, inRows(here, k) ? narrow() : BuildingType.COTTAGE, 0, here, k)) {
             if (lane != null) undo(lane);
             if (stem != null) undo(stem);
             return false;
@@ -1868,7 +1890,7 @@ abstract class PlanGrowth extends PlanReach {
             int gap = join ? 0 : gap(b, v, here);
             if (plot(c, b, v, gap, join ? Math.min(set, 1) : set)) return true;
             if (!join && plot(c, b, v, gap + 3, set)) return true;
-            if (!join && could && closed && plot(c, b, v, 0, 0)) return true;
+            if (!join && could && inRows(here, count()) && plot(c, b, v, 0, 0)) return true;
         }
         if (Math.min(da, db) < b.width(v) / 2.0) return false;
         int start = w.r.nearestArc(at - b.width(v) / 2.0);
@@ -1878,7 +1900,7 @@ abstract class PlanGrowth extends PlanReach {
 
     /** Chance that a house joins its neighbour. */
     private double row(double here) {
-        return p.form == Form.HAMLET ? 0.15 : closed ? 1.2 - here : tr == Tradition.STEPPE || tr == Tradition.BOREAL ? 0.25 - 0.3 * here : 0.35 - 0.4 * here;
+        return p.form == Form.HAMLET ? 0.15 : inRows(here, count()) ? 1.2 - here : tr == Tradition.STEPPE || tr == Tradition.BOREAL ? 0.25 - 0.3 * here : 0.35 - 0.4 * here;
     }
 
     /**
@@ -1886,7 +1908,7 @@ abstract class PlanGrowth extends PlanReach {
      * 8.5 blocks, as the frontages of old burgage plots do (Conzen 1960 found 28 to 32 feet and its fractions in Alnwick).
      */
     private int gap(BuildingType b, int v, double here) {
-        if (closed || p.form == Form.PLANNED) {
+        if (inRows(here, count()) || p.form == Form.PLANNED) {
             double q = 8.5 / 4;
             int w = b.width(v), g = (int) Math.round(Math.ceil((w + 2) / q) * q) - w;
             return here > 0.55 ? g + (int) Math.round(q * (1 + (int) (rand() * (here > 0.75 ? 6 : 3)))) : g;
@@ -1895,7 +1917,7 @@ abstract class PlanGrowth extends PlanReach {
     }
 
     private int setback(BuildingType b, double here) {
-        if (closed && here < 0.7 || b == BuildingType.SHOP_HOUSE || b == BuildingType.COURTYARD_HOUSE) return 0;
+        if (closed && here < 0.7 || core(here, count()) || b == BuildingType.SHOP_HOUSE || b == BuildingType.COURTYARD_HOUSE) return 0;
         if (b.farm() || !b.dwelling()) return 1;
         return (tr == Tradition.STEPPE ? 3 : 1) + (int) (rand() * 3);
     }
@@ -2287,7 +2309,7 @@ abstract class PlanGrowth extends PlanReach {
     /** A dwelling for this distance from the centre: {type, variant}. */
     int[] dwelling(double here, int k) {
         double u = rand(), q = rand();
-        BuildingType b = tight(here, k) ? (u < 0.84 ? BuildingType.ROW_HOUSE : u < 0.93 || wealth < 0.4 ? BuildingType.HOUSE : BuildingType.HOUSE_TALL) : switch (tr) {
+        BuildingType b = courts && core(here, k) ? (u < 0.6 ? BuildingType.COURTYARD_HOUSE : BuildingType.SHOP_HOUSE) : tight(here, k) ? (u < 0.84 ? BuildingType.ROW_HOUSE : u < 0.93 || wealth < 0.4 ? BuildingType.HOUSE : BuildingType.HOUSE_TALL) : switch (tr) {
             case COAST -> here < 0.5 ? (u < 0.6 ? BuildingType.ROW_HOUSE : u < 0.75 ? BuildingType.HOUSE : u < 0.87 && k > 14 ? BuildingType.HOUSE_TALL : BuildingType.ROW_HOUSE)
                     : here < 0.8 ? (u < 0.4 ? BuildingType.HOUSE : u < 0.6 ? BuildingType.COURTYARD_HOUSE : u < 0.85 ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE)
                     : u < 0.5 ? BuildingType.HOUSE : u < 0.85 ? BuildingType.COTTAGE : BuildingType.CROFT;
@@ -2321,7 +2343,7 @@ abstract class PlanGrowth extends PlanReach {
         double here = Math.min(1, here(q, count()));
         boolean farm = q.type.farm() || q.type == BuildingType.FARMHOUSE || q.type == BuildingType.CROFT, home = q.type.dwelling();
         // in the middle of a town the ground beside a house stays free for the next one of the row
-        boolean tight = closed && here < 0.6, mid = inHeart(q.midX(), q.midZ(), count());
+        boolean mid = inHeart(q.midX(), q.midZ(), count()), tight = closed && here < 0.6 || mid;
         int side = farm ? 7 : tight && q.type.joinable ? 0 : !home ? 2 : closed ? 5 : 5 + (int) (4 * here), own = q.d + q.garden;
         int deep = own + (farm ? 16 : !home ? 2 : mid ? 5 : tight(here, count()) ? 6 : closed && here < 0.5 ? 3 : 5 + (int) (7 * here)), W = q.w + 2 * side, D = deep + 1;
         double[] cost = new double[W * D];
@@ -2397,9 +2419,9 @@ abstract class PlanGrowth extends PlanReach {
     private void closeUp(int k) {
         for (int id = 0; id < plots.size(); id++) {
             Plot q = plots.get(id);
-            if (q.gone || q.kept || q.water != 0 || q.front == null || q.type.farm() || here(q, k) > 0.6) continue;
-            for (int lz = 0; lz < q.d + q.garden + 8; lz++)
-                for (int lx = -8; lx < q.w + 8; lx++) {
+            if (q.gone || q.kept || q.water != 0 || q.front == null || q.type.farm() || (closed ? here(q, k) > 0.6 : !inHeart(q.midX(), q.midZ(), k))) continue;
+            for (int lz = 0; lz < q.d + q.garden + 13; lz++)
+                for (int lx = -10; lx < q.w + 10; lx++) {
                     if (lx >= 0 && lx < q.w) continue;
                     int x = q.wx(lx, lz), z = q.wz(lx, lz);
                     if (!t.in(x, z)) continue;
