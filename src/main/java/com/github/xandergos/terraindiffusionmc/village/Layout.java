@@ -135,15 +135,22 @@ final class Layout {
     void claim(int x, int z, byte k, int level2, int own) {
         if (!t.in(x, z)) return;
         int i = t.i(x, z);
+        if (river(i) && (k == KERB || k == YARD || k == GARDEN || k == FENCE || k == VERGE || k == WALL || k == THING)) return;
         kind[i] = k;
         lv[i] = (short) level2;
         owner[i] = (short) own;
         age[i] = (short) now;
     }
 
+    /** Water of a river, a stream or a lake: it stays as wide as it was, and only bridges, stages and fords stand in it. */
+    boolean river(int i) {
+        return t.wy[i] != Terrain.DRY && !t.sea[i];
+    }
+
     void surface(int x, int z, BlockState top, BlockState half, BlockState fill) {
         if (!t.in(x, z)) return;
         int i = t.i(x, z);
+        if (kind[i] == NONE && river(i)) return;
         this.top[i] = top;
         this.half[i] = half;
         this.fill[i] = fill;

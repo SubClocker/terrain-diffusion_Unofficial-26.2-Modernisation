@@ -524,9 +524,30 @@ final class StreetLife {
 
     // ================================================================================================ light
 
+    /** Takes in the lanterns that squares, quays and bridges have been given. */
+    void lights() {
+        l.o.lanterns(lit);
+    }
+
+    void lit(int x, int y, int z) {
+        lit.add(new int[]{x, y, z});
+    }
+
+    /** Whether a lantern within {@code reach} of a point throws its light there: one that hangs behind a house wall does not. */
+    boolean light(double x, double z, double reach) {
+        for (int[] o : lit) {
+            double dx = x - o[0] - 0.5, dz = z - o[2] - 0.5, d = Math.hypot(dx, dz);
+            if (d >= reach) continue;
+            boolean seen = true;
+            for (double s = 0.5; s < d && seen; s += 0.5) seen = !wall((int) Math.floor(o[0] + 0.5 + dx * s / d), o[1], (int) Math.floor(o[2] + 0.5 + dz * s / d));
+            if (seen) return true;
+        }
+        return false;
+    }
+
     /** Hangs a lantern on a house wall near a point; true as well where one of the houses' own lamps is near enough. */
     boolean onWall(double x, double z, double reach) {
-        for (int[] o : lit) if (Math.hypot(o[0] + 0.5 - x, o[2] + 0.5 - z) < reach) return true;
+        if (light(x, z, reach)) return true;
         int[] best = null;
         double bd = reach + 1.5;
         for (int[] h : hooks) {
@@ -580,11 +601,16 @@ final class StreetLife {
         }
     }
 
-    /** Whether a column lies on the walked line of another street, as where two of them meet. */
+    /** Whether a column lies on the walked line of a street: of another where two of them meet, of its own in a bend, or of a quay it runs along. */
     private boolean amid(Way w, int x, int z) {
-        for (Way o : f.ways) if (o != w) {
+        for (Way o : f.ways) {
             int j = o.r.nearest(x + 0.5, z + 0.5);
-            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < Math.min(o.r.halfAt(j), 2) + 0.8) return true;
+            // (in a bend the edge of the street itself can lie on the line of what comes after it)
+            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < (o == w ? o.r.halfAt(j) - 1.9 : Math.min(o.r.halfAt(j), 2) + 0.8)) return true;
+        }
+        for (Quay q : f.quays) {
+            int c = q.along(x + 0.5, z + 0.5), k = (x - q.cx) * q.sea.getStepX() + (z - q.cz) * q.sea.getStepZ();
+            if (q.at(c) && Math.abs(k - q.mid(c)) <= 1) return true;
         }
         return false;
     }

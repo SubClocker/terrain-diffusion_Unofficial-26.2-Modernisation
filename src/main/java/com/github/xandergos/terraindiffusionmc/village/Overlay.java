@@ -66,6 +66,12 @@ final class Overlay implements Things.Put {
     private final Long2ObjectOpenHashMap<short[]> crowns = new Long2ObjectOpenHashMap<>();
     private static final short OPEN = Short.MIN_VALUE;
 
+    /** Where every lantern of the drawing hangs or stands. */
+    void lanterns(List<int[]> to) {
+        for (var e : blocks.long2ObjectEntrySet())
+            if (e.getValue().getBlock() instanceof net.minecraft.world.level.block.LanternBlock) to.add(new int[]{BlockPos.getX(e.getLongKey()), BlockPos.getY(e.getLongKey()), BlockPos.getZ(e.getLongKey())});
+    }
+
     void dropColumn(int x, int z) {
         columns.remove(BlockPos.asLong(x, 0, z));
     }

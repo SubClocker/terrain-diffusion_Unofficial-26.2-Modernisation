@@ -2248,7 +2248,7 @@ abstract class PlanGrowth extends PlanReach {
         for (int k = 0; k < q.w; k++)
             for (int e = edge[k]; (front - e) * os > 0; e += os) {
                 int pc = p0 + sg * k, x = ax ? pc : e, z = ax ? e : pc;
-                if (l.at(x, z) != Layout.NONE) continue;
+                if (l.at(x, z) != Layout.NONE || t.wet(x, z)) continue;
                 q.court.add(new int[]{x, z});
                 if (stone || Math.abs(k - (q.w - 1) / 2.0) <= 1.2) {
                     l.claim(x, z, Layout.KERB, lev[k], w.owner);

@@ -490,8 +490,12 @@ abstract class PlanFurniture extends PlanSquares {
             Direction in = Things.dir(w.r.heading(i));
             for (int k = -10; k <= 10; k++)
                 for (int d = -2; d <= 2; d++) keep(x + in.getStepX() * d + in.getClockWise().getStepX() * k, z + in.getStepZ() * d + in.getClockWise().getStepZ() * k, false);
-            if (n >= 13 && w.link.cls != RoadNetwork.PATH && w.level) Things.gate(l, x, z, y, in, half, p.name, pal, paved || pal.tradition() == Tradition.HIGHLAND, n >= 30, s.seed() + i);
-            else if (n >= 7 && w.level) Things.gateposts(l, x, z, y, in, half, p.name, pal);
+            // no pillar of it in a stream beside the road
+            boolean dry = true;
+            for (int k = -half - 3; k <= half + 3 && dry; k++)
+                for (int d = -1; d <= 1; d++) dry &= Math.abs(k) < half || !t.wet(x + in.getStepX() * d + in.getClockWise().getStepX() * k, z + in.getStepZ() * d + in.getClockWise().getStepZ() * k);
+            if (dry && n >= 13 && w.link.cls != RoadNetwork.PATH && w.level) Things.gate(l, x, z, y, in, half, p.name, pal, paved || pal.tradition() == Tradition.HIGHLAND, n >= 30, s.seed() + i);
+            else if (dry && n >= 7 && w.level) Things.gateposts(l, x, z, y, in, half, p.name, pal);
             else for (int k = half + 1; k < half + 4; k++) {
                 int bx = x + in.getClockWise().getStepX() * k, bz = z + in.getClockWise().getStepZ() * k;
                 if (!l.free(bx, bz) || Math.abs(t.ground(bx, bz) - y) > 1) continue;
@@ -727,18 +731,30 @@ abstract class PlanFurniture extends PlanSquares {
         return false;
     }
 
-    /** Lamps along the streets, now on one side and now on the other. */
+    /**
+     * Lamps along the streets, now on one side and now on the other: one where a street leaves another, then so many that a
+     * street that is kept up has none of its length farther than half a dozen blocks from the next. A lane nobody looks after
+     * makes do with fewer.
+     */
     void lamps() {
+        street.lights();
         for (Way w : ways) {
             if (w.rank > 1 && w.fronts.isEmpty()) continue;
             draw(4, w.owner);
-            double next = w.begins + 8, end = track(w) || w.rank > 1 ? last(w) + 3 : 1e9;
-            int side = 1;
-            for (int i = 4; i < w.r.n - 3; i++) {
-                if (w.r.s[i] < next || w.r.s[i] > end || w.r.spanAt(i) != null) continue;
-                boolean done = lamp(w, i, side) || lamp(w, i, -side);
+            double reach = w.stage >= 2 ? 6.3 : w.stage == 1 ? 8 : 11, end = track(w) || w.rank > 1 ? last(w) + 3 : 1e9;
+            int side = rand() < 0.5 ? 1 : -1;
+            if (w.rank > 0) for (int i = 1; i < w.r.n - 1 && w.r.s[i] < w.begins + 5; i++) {
+                if (w.r.s[i] < w.begins + 0.5) continue;
+                if (street.light(w.r.x[i], w.r.z[i], 5) || w.r.spanAt(i) == null && (lamp(w, i, side) || lamp(w, i, -side))) break;
+            }
+            for (int i = 2; i < w.r.n - 2 && w.r.s[i] <= end; i++) {
+                if (w.r.s[i] < w.begins || w.r.spanAt(i) != null || street.light(w.r.x[i], w.r.z[i], reach)) continue;
+                // as far on as its light still reaches back to here
+                int far = i;
+                while (far < w.r.n - 3 && w.r.s[far + 1] < Math.min(end, w.r.s[i] + reach - 1)) far++;
+                boolean done = false;
+                for (int k = far; k >= Math.max(2, i - 2) && !done; k--) done = w.r.spanAt(k) == null && (lamp(w, k, side) || lamp(w, k, -side));
                 side = -side;
-                next = w.r.s[i] + (done ? 15 + rand() * 7 : 3);
             }
         }
     }
@@ -757,6 +773,7 @@ abstract class PlanFurniture extends PlanSquares {
             if (l.free(x, z) && !l.taken(x, z)) {
                 if (Math.abs(t.ground(x, z) - mid) > 1) return false;
                 Things.lamp(l, x, z, t.ground(x, z), to, pal, 0);
+                street.lit(x, t.ground(x, z) + 3, z);
                 return true;
             }
             if (narrow) continue;
@@ -770,6 +787,7 @@ abstract class PlanFurniture extends PlanSquares {
             if (amid) continue;
             if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, 3)) {
                 Things.lamp(l, x, z, l.y(x, z), to, pal, 1);
+                street.lit(x, l.y(x, z) + 3, z);
                 return true;
             }
         }
@@ -790,6 +808,7 @@ abstract class PlanFurniture extends PlanSquares {
         if (!wall) for (int q = y; q < top; q++) l.o.set(x, q, z, pal.fence());
         for (; top < y + 2; top++) l.o.set(x, top, z, wall ? pal.dressedWall() : pal.fence());
         l.o.set(x, top, z, Things.s(Blocks.LANTERN));
+        street.lit(x, top, z);
         return true;
     }
 
