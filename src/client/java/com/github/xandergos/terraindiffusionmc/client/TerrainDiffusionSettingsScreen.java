@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import com.github.xandergos.terraindiffusionmc.client.shader.ShaderPackSetup;
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.weather.sun.ShaderSunMode;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
@@ -55,6 +56,9 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                             .build();
                     this.list.addBig(b);
                 }
+                // of the world rather than of the display: written to the mod's options file, read when a world opens
+                this.list.addBig(toggle("snowpack", TerrainDiffusionConfig.snowpack(),
+                        on -> TerrainDiffusionConfig.set("weather.snowpack", on.toString())));
             }
             case DISPLAY -> {
                 this.list.addBig(toggle("weather_display", ClientSettings.weatherDisplay(), ClientSettings::setWeatherDisplay));

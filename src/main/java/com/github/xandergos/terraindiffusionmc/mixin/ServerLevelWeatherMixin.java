@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.weather.WeatherConfig;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiomeMembership;
 import com.github.xandergos.terraindiffusionmc.weather.WorldHooks;
+import com.github.xandergos.terraindiffusionmc.weather.snow.SnowBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -80,8 +81,10 @@ public abstract class ServerLevelWeatherMixin {
             s = self.getBlockState(below);
         }
         if (s.is(Blocks.SNOW)) {
+            if (SnowBlocks.lies(self, snowPos)) return;   // the snowpack melts its own
             int n = s.getValue(SnowLayerBlock.LAYERS);
             self.setBlockAndUpdate(snowPos, n > 1 ? s.setValue(SnowLayerBlock.LAYERS, n - 1) : Blocks.AIR.defaultBlockState());
+            if (n == 1) SnowBlocks.bare(self, snowPos);
         } else if (s.is(Blocks.ICE) && onWater(self, below) && WeatherService.iceThawsAt(top, THAW_C)) {
             self.setBlockAndUpdate(below, Blocks.WATER.defaultBlockState());
         }

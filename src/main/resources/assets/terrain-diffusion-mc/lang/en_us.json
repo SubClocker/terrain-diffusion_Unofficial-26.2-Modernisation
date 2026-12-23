@@ -82,6 +82,8 @@
   "terrain-diffusion-mc.month.november": "November",
   "terrain-diffusion-mc.month.december": "December",
   "terrain-diffusion-mc.settings.title": "Terrain Diffusion Settings",
+  "terrain-diffusion-mc.settings.snowpack": "Deep snow",
+  "terrain-diffusion-mc.settings.snowpack.tooltip": "Snow deepens through storms, settles, and melts from the valleys up in spring. Off: a thin layer where it snows. Applies the next time a world is opened.",
   "terrain-diffusion-mc.settings.weather_display": "Weather display",
   "terrain-diffusion-mc.settings.weather_display.tooltip": "Temperature, wind and humidity where you stand, shown left of the hotbar in Terrain Diffusion worlds.",
   "terrain-diffusion-mc.settings.temperature_unit": "Temperature",

@@ -76,38 +76,6 @@ public final class WernerDunes {
             relaxAll();
         }
 
-        /**
-         * A lattice whose sand starts as a random sheet of {@code meanSlabs} per cell plus {@code piles} conical
-         * heaps of about {@code height} slabs at the angle of repose, centred on a jittered grid: the start for
-         * isolated dunes (star dunes grow from such heaps under winds from several directions; Zhang et al. 2012).
-         */
-        public Sim(int n, long seed, double meanSlabs, int piles, int height) {
-            this.n = n;
-            h = new short[n * n];
-            rnd = new SplittableRandom(seed);
-            long total = Math.round(meanSlabs * n * n);
-            for (long k = 0; k < total; k++) h[rnd.nextInt(n * n)]++;
-            int g = (int) Math.round(Math.sqrt(piles));
-            double cell = n / (double) g;
-            double R = height * 1.5;
-            for (int a = 0; a < g; a++) {
-                for (int b = 0; b < g; b++) {
-                    double cx = (a + 0.5 + 0.5 * (rnd.nextDouble() - 0.5)) * cell;
-                    double cy = (b + 0.5 + 0.5 * (rnd.nextDouble() - 0.5)) * cell;
-                    double hh = height * (0.7 + 0.6 * rnd.nextDouble());
-                    for (int y = (int) (cy - R - 1); y <= cy + R + 1; y++) {
-                        for (int x = (int) (cx - R - 1); x <= cx + R + 1; x++) {
-                            double r = Math.hypot(x - cx, y - cy);
-                            int v = (int) Math.round(hh - r / 1.5);
-                            if (v > 0) h[wrap(y) * n + wrap(x)] += (short) v;
-                        }
-                    }
-                }
-            }
-            for (int c = 0; c < n * n; c++) hmax = Math.max(hmax, h[c]);
-            relaxAll();
-        }
-
         void wind(double deg) {
             cos = Math.cos(Math.toRadians(deg));
             sin = Math.sin(Math.toRadians(deg));
@@ -236,40 +204,36 @@ public final class WernerDunes {
     /** The dune types grown as templates; the x axis of each is the resultant (or only) sand-moving wind. */
     public enum Kind {
         /** Unidirectional wind, low supply: barchans on bare ground. */
-        BARCHAN(512, 1.5, 0, 0, 250, new Wind[]{new Wind(0, 1)}),
+        BARCHAN(1024, 1.5, 250, new Wind[]{new Wind(0, 1)}),
         /** Unidirectional wind, high supply: transverse (crescentic) ridges. */
-        TRANSVERSE(512, 4.0, 0, 0, 250, new Wind[]{new Wind(0, 1)}),
-        /** Bimodal wind (two winds 135 degrees apart): linear dunes along the resultant. */
-        LINEAR(512, 4.0, 0, 0, 600, new Wind[]{new Wind(67.5, 1), new Wind(-67.5, 1)}),
-        /** Three winds 120 degrees apart, high supply: star dunes, peaks with arms, grown from heaps on a sheet. */
-        STAR(512, 1.0, 64, 20, 150, new Wind[]{new Wind(10, 1), new Wind(130, 0.9), new Wind(250, 0.9)}),
-        /** The same winds on low supply: small pyramidal (dome-like) dunes on bare ground. */
-        DOME(512, 0.0, 144, 10, 200, new Wind[]{new Wind(10, 1), new Wind(130, 0.9), new Wind(250, 0.9)});
+        TRANSVERSE(1024, 4.0, 250, new Wind[]{new Wind(0, 1)});
 
         final int n;
         final double mean;
-        final int piles, pileHeight;
         final double iterations;
         final Wind[] winds;
 
-        Kind(int n, double mean, int piles, int pileHeight, double iterations, Wind[] winds) {
+        Kind(int n, double mean, double iterations, Wind[] winds) {
             this.n = n;
             this.mean = mean;
-            this.piles = piles;
-            this.pileHeight = pileHeight;
             this.iterations = iterations;
             this.winds = winds;
         }
     }
 
-    /** A grown template: the time-averaged surface in slabs, periodic in both directions. */
+    /** A grown template: the time-averaged surface in quarter slabs, periodic in both directions. */
     public static final class Template {
         public final int n;
-        public final float[] h;
+        final byte[] h;
 
-        Template(int n, float[] h) {
+        Template(int n, byte[] h) {
             this.n = n;
             this.h = h;
+        }
+
+        Template(int n, float[] slabs) {
+            this(n, new byte[n * n]);
+            for (int c = 0; c < h.length; c++) h[c] = (byte) Math.max(0, Math.min(255, Math.round(slabs[c] * Q)));
         }
 
         /** Bilinear height in slabs at lattice position (u, v) in cells, wrapped. */
@@ -278,9 +242,9 @@ public final class WernerDunes {
             int x0 = Math.floorMod((long) fu, n), y0 = Math.floorMod((long) fv, n);
             int x1 = x0 + 1 == n ? 0 : x0 + 1, y1 = y0 + 1 == n ? 0 : y0 + 1;
             float tx = (float) (u - fu), ty = (float) (v - fv);
-            float a = h[y0 * n + x0] + tx * (h[y0 * n + x1] - h[y0 * n + x0]);
-            float b = h[y1 * n + x0] + tx * (h[y1 * n + x1] - h[y1 * n + x0]);
-            return a + ty * (b - a);
+            float a0 = h[y0 * n + x0] & 0xff, a1 = h[y0 * n + x1] & 0xff, b0 = h[y1 * n + x0] & 0xff, b1 = h[y1 * n + x1] & 0xff;
+            float a = a0 + tx * (a1 - a0), b = b0 + tx * (b1 - b0);
+            return (a + ty * (b - a)) / Q;
         }
     }
 
@@ -289,11 +253,12 @@ public final class WernerDunes {
 
     /**
      * Grows a template from its fixed seed (deterministic): the run, the time average of the last four iterations,
-     * a 3 x 3 binomial filter and a soft floor that turns the streaks of slabs in transit into a thin sheet.
+     * a 3 x 3 binomial filter, a soft floor that turns the streaks of slabs in transit into a thin sheet and gentle
+     * windward sides ({@link #stoss}).
      */
     public static Template grow(Kind k) {
         long seed = 0x5EED_D00EL + k.ordinal() * 7919L;
-        Sim s = k.piles > 0 ? new Sim(k.n, seed, k.mean, k.piles, k.pileHeight) : new Sim(k.n, seed, k.mean);
+        Sim s = new Sim(k.n, seed, k.mean);
         s.run(k.winds, k.iterations, 1.0);
         int nn = k.n * k.n;
         float[] acc = new float[nn];
@@ -320,7 +285,45 @@ public final class WernerDunes {
                 out[y * n + x] = v < 2f ? v * v / 4f : v - 1f;
             }
         }
-        return new Template(n, out);
+        return new Template(n, stoss(out, n));
+    }
+
+    /** Slope (degrees) of the ramp on the windward side of the crescentic dunes. */
+    static final double STOSS_DEG = 10.0;
+
+    /**
+     * The windward side of the dunes of a single wind (towards +x) eased to {@link #STOSS_DEG}: the slab rules leave it
+     * at 16-22 degrees, where the faster wind over a real dune wears it down to 5-12 (Momiji et al. 2000). Every column
+     * rises at least to the ramp up to the crests downwind of it; slip faces and horns stay the model's.
+     */
+    static float[] stoss(float[] h, int n) {
+        float s = (float) (Math.tan(Math.toRadians(STOSS_DEG)) * CELL_IN_SLABS);
+        float[] g = h.clone();
+        for (int y = 0; y < n; y++)
+            for (int x = 2 * n - 1; x >= 0; x--) {
+                int c = y * n + x % n, d = y * n + (x + 1) % n;
+                g[c] = Math.max(g[c], g[d] - s);
+            }
+        // the ramps of neighbouring rows run into one another: a Gaussian across the wind (3 cells) and along it (1.5)
+        float[] t = gauss(gauss(g, n, 3.0, n), n, 1.5, 1);
+        for (int c = 0; c < n * n; c++) t[c] = Math.max(h[c], t[c]);
+        return t;
+    }
+
+    private static float[] gauss(float[] a, int n, double sigma, int step) {
+        int r = (int) Math.ceil(3 * sigma);
+        float[] o = new float[n * n];
+        double[] k = new double[2 * r + 1];
+        double sum = 0;
+        for (int i = -r; i <= r; i++) sum += k[i + r] = Math.exp(-0.5 * i * i / (sigma * sigma));
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                double v = 0;
+                for (int i = -r; i <= r; i++)
+                    v += k[i + r] * (step == 1 ? a[y * n + Math.floorMod(x + i, n)] : a[Math.floorMod(y + i, n) * n + x]);
+                o[y * n + x] = (float) (v / sum);
+            }
+        return o;
     }
 
     static final String RESOURCE = "/assets/terrain-diffusion-mc/dunes/werner.bin.gz";
@@ -351,9 +354,7 @@ public final class WernerDunes {
                     int n = in.readInt();
                     byte[] b = new byte[n * n];
                     in.readFully(b);
-                    float[] h = new float[n * n];
-                    for (int c = 0; c < h.length; c++) h[c] = (b[c] & 0xff) / Q;
-                    t[k.ordinal()] = new Template(n, h);
+                    t[k.ordinal()] = new Template(n, b);
                 }
                 return t;
             }
@@ -370,9 +371,7 @@ public final class WernerDunes {
         DataOutputStream out = new DataOutputStream(gz);
         for (Template x : t) {
             out.writeInt(x.n);
-            byte[] b = new byte[x.n * x.n];
-            for (int c = 0; c < b.length; c++) b[c] = (byte) Math.max(0, Math.min(255, Math.round(x.h[c] * Q)));
-            out.write(b);
+            out.write(x.h);
         }
         out.flush();
         gz.finish();
