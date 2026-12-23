@@ -83,6 +83,8 @@ public final class FarmClimate {
     private static final Map<Long, long[]> WAITING = lru(4096);
     /** Ticks after which a crop waits no longer (half a day): whatever is not known by then may never be. */
     private static final int PATIENCE = 12000;
+    /** The log says once in a world that crops have waited in vain. */
+    private static boolean told;
     private static final Map<Biome, TDBiome> TD_BIOMES = new IdentityHashMap<>();
     private static final Map<Biome, Boolean> NOT_TD = new IdentityHashMap<>();
     private static final Map<String, TDBiome> BY_PATH = new HashMap<>();
@@ -107,6 +109,7 @@ public final class FarmClimate {
         SOIL.clear();
         SHELTER.clear();
         WAITING.clear();
+        told = false;
         TD_BIOMES.clear();
         NOT_TD.clear();
     }
@@ -251,7 +254,13 @@ public final class FarmClimate {
         long[] w = WAITING.get(chunk);
         if (w == null || tick < w[1] || tick - w[1] > PATIENCE) WAITING.put(chunk, w = new long[]{tick, tick});
         w[1] = tick;
-        return tick - w[0] < PATIENCE;
+        if (tick - w[0] < PATIENCE) return true;
+        if (!told) {
+            told = true;
+            org.slf4j.LoggerFactory.getLogger("terrain-diffusion-mc").warn("Farming: soil or climate in chunk {} {} is still not known after {} s; crops there grow by the game's own rule",
+                    BlockPos.getX(chunk), BlockPos.getZ(chunk), (tick - w[0]) / 20);
+        }
+        return false;
     }
 
     /** The soil of farmland at {@code farmland} (with its bone-meal bonus), for the HUD; null where farming does not apply. */
