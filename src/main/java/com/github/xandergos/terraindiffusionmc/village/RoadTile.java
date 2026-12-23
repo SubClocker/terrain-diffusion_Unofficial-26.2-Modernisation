@@ -514,12 +514,14 @@ final class RoadTile {
         float[][] dear = new float[1][];
         List<SettlementIndex.Placed> near = SettlementIndex.near(x0 + T / 2, z0 + T / 2, T);
         double[] reach = near.stream().mapToDouble(s -> s.s().coreRadius() + RoadNetwork.JOINT - 12).toArray();
+        boolean[] quiet = MonasteryStand.quiet(t);
         for (Pass p : passes) {
             Route.Params q = CastleRoads.is(p.link().b) ? CastleRoads.params(p.link().cls) : params(p.link().cls);
             Route.Cost cost = (x, z) -> {
                 float c = who[t.i(x, z)] != 0 ? 0f : ways.isEmpty() ? 0f : 0.45f;
                 if (rail[t.i(x, z)]) c = force[0] ? 12f : Float.POSITIVE_INFINITY;
                 if (dear[0] != null) c += dear[0][t.i(x, z)];
+                if (quiet != null && quiet[t.i(x, z)]) c += 6;
                 for (int k = 0; k < reach.length; k++) {
                     double dx = x - near.get(k).x(), dz = z - near.get(k).s().z(), r = reach[k];
                     if (Math.abs(dx) >= r || Math.abs(dz) >= r) continue;   // so is the distance

@@ -78,6 +78,7 @@ public final class SettlementPlanner {
                 int before = RoadNetwork.misses();
                 SettlementPlan plan = null;
                 try {
+                    MonasteryRoads.decide(s);
                     CastleRoads.decide(s);
                     plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
                     plan.less = RoadNetwork.misses() != before || !h.still();

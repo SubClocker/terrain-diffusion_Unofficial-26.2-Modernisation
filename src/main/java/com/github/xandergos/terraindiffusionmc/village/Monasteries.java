@@ -101,6 +101,13 @@ public final class Monasteries {
     }
 
     /**
+     * What was planned on the finished ground ({@link MonasteryPlan}): the column before the gate and the direction out of
+     * it, where the road ends, and the size there was room for, at most that of the place.
+     */
+    public record Gate(int x, int z, float out, int size) {
+    }
+
+    /**
      * Where the road ends, or the way up from the landing, and the direction it comes from.
      *
      * @param reached whether the road of the list leads there on foot; otherwise boats do, and there is a landing
@@ -125,21 +132,35 @@ public final class Monasteries {
      * @param meanTemp   mean temperature of the year there (degC)
      * @param humidity   rain over what the air could take up, below about 0.3 dry
      * @param settlement blocks to the nearest settlement of the list
+     * @param gate       its gate; null as long as nobody has looked for room on the finished ground
      */
     public record Site(Monastery of, Place place, int x, int z, int y, int size, int radius, Ground ground, float facing, float down, float fall, float sun,
                        float weather, Water water, int waterX, int waterZ, int waterY, float wall, int wallHigh, float drop, int dropDeep, boolean landing,
-                       int landX, int landZ, Road road, List<Patch> living, float meanTemp, float humidity, int settlement) {
+                       int landX, int landZ, Road road, List<Patch> living, float meanTemp, float humidity, int settlement, Gate gate) {
+        /** One of which only the ground is known. */
+        public Site(Monastery of, Place place, int x, int z, int y, int size, int radius, Ground ground, float facing, float down, float fall, float sun, float weather, Water water, int waterX, int waterZ, int waterY,
+                    float wall, int wallHigh, float drop, int dropDeep, boolean landing, int landX, int landZ, Road road, List<Patch> living, float meanTemp, float humidity, int settlement) {
+            this(of, place, x, z, y, size, radius, ground, facing, down, fall, sun, weather, water, waterX, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX, landZ, road, living, meanTemp, humidity,
+                    settlement, null);
+        }
+
         /** The same place with other ground. */
         Site on(Ground g) {
             return new Site(of, place, x, z, y, size, radius, g, facing, down, fall, sun, weather, water, waterX, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX, landZ, road, living, meanTemp,
-                    humidity, settlement);
+                    humidity, settlement, gate);
+        }
+
+        /** The same place with the gate that was planned there. */
+        Site with(Gate g) {
+            return new Site(of, place, x, z, y, size, radius, ground, facing, down, fall, sun, weather, water, waterX, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX, landZ, road, living, meanTemp,
+                    humidity, settlement, g);
         }
 
         private Site moved(int by) {
             return by == 0 ? this : new Site(of.moved(by), place, x + by, z, y, size, radius, new Ground(ground.x0 + by, ground.z0, ground.step, ground.columns, ground.rows, ground.y, ground.use),
                     facing, down, fall, sun, weather, water, waterX + by, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX + by, landZ,
                     new Road(road.x + by, road.z, road.y, road.from, road.reached), living.stream().map(p -> new Patch(p.living, p.x + by, p.z, p.radius, p.worth)).toList(),
-                    meanTemp, humidity, settlement);
+                    meanTemp, humidity, settlement, gate == null ? null : new Gate(gate.x + by, gate.z, gate.out, gate.size));
         }
     }
 
@@ -618,6 +639,7 @@ public final class Monasteries {
         out.writeByte(s.place.ordinal());
         for (int v : new int[]{s.x, s.z, s.y, s.size, s.radius, s.waterX, s.waterZ, s.waterY, s.wallHigh, s.dropDeep, s.landX, s.landZ, s.road.x, s.road.z, s.road.y, s.settlement}) out.writeInt(v);
         for (float v : new float[]{s.facing, s.down, s.fall, s.sun, s.weather, s.wall, s.drop, s.road.from, s.meanTemp, s.humidity}) out.writeFloat(v);
+        for (int v : new int[]{s.gate.x, s.gate.z, Float.floatToRawIntBits(s.gate.out), s.gate.size}) out.writeInt(v);
         out.writeByte(s.water.ordinal());
         out.writeBoolean(s.landing);
         out.writeBoolean(s.road.reached);
@@ -652,11 +674,12 @@ public final class Monasteries {
         for (int a = 0; a < v.length; a++) v[a] = in.readInt();
         float[] f = new float[10];
         for (int a = 0; a < f.length; a++) f[a] = in.readFloat();
+        Gate gate = new Gate(in.readInt(), in.readInt(), Float.intBitsToFloat(in.readInt()), in.readInt());
         Water water = Water.values()[in.readByte()];
         boolean landing = in.readBoolean(), reached = in.readBoolean();
         List<Patch> living = new ArrayList<>();
         for (int n = in.readByte(); n > 0; n--) living.add(new Patch(Living.values()[in.readByte()], in.readInt(), in.readInt(), in.readInt(), in.readFloat()));
         return new Site(m, place, v[0], v[1], v[2], v[3], v[4], ground(in), f[0], f[1], f[2], f[3], f[4], water, v[5], v[6], v[7], f[5], v[8], f[6], v[9],
-                landing, v[10], v[11], new Road(v[12], v[13], v[14], f[7], reached), List.copyOf(living), f[8], f[9], v[15]);
+                landing, v[10], v[11], new Road(v[12], v[13], v[14], f[7], reached), List.copyOf(living), f[8], f[9], v[15], gate);
     }
 }

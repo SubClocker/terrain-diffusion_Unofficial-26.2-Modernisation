@@ -191,7 +191,7 @@ public final class WorldCachesCheck {
                 "pipeline.SeaIceField.testSource", "hydro.DeltaRCM.debugH", "worldgen.flora.FloraFeature.FORMT",
                 "worldgen.flora.FloraFeature.WHY", "worldgen.flora.FloraFeature.TAB", "village.SiteClimate.source",
                 "village.Travellers.anchor", "pipeline.OnnxModel.SPEED", "village.Country.source", "village.Terrain.source",
-                "village.HarbourLight.source", "village.HarbourSites.ground", "village.SiteSearch.ground", "village.SiteSurvey.source",
+                "village.HarbourLight.source", "village.MonasterySearch.room", "village.HarbourSites.ground", "village.SiteSearch.ground", "village.SiteSurvey.source",
                 "village.Place.source", "village.PlanStreets.force", "village.SettlementPlanner.size", "village.SettlementPlanner.beyond",
                 "village.Trades.rock", "explorer.MapFrontiersBridge.testStore");
         not("this list itself",

@@ -43,7 +43,7 @@ final class SettlementStore {
 
     private static final int MAGIC = 0x54445356;
     /** Counted up whenever the rules of the list or this format change. */
-    private static final int VERSION = 6;
+    private static final int VERSION = 7;
     /** Seconds after which changes are written. */
     private static final int DELAY = 3;
 

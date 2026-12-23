@@ -638,7 +638,7 @@ final class ExplorerSettlements {
         } else {
             Monasteries.Site s = Monasteries.peek(h);
             if (s == null && Monasteries.decided(h)) return null;
-            int size = s == null ? h.size() : s.size();
+            int size = s == null ? h.size() : s.gate().size();
             m.put("kind", size == 0 ? "hermitage" : size < 4 ? "monastery" : "abbey");
             m.put("x", s == null ? h.x() : s.x());
             m.put("z", s == null ? h.z() : s.z());
@@ -886,7 +886,7 @@ final class ExplorerSettlements {
 
     /** Whether a road is drawn where only places of {@code min} buildings or more are: both its ends are, or it is a main line. */
     private static boolean shown(RoadNetwork.Link l, int min) {
-        return major(l) || (RoadNetwork.lone(l.b) ? l.a.buildings() : Math.min(l.a.buildings(), l.b.buildings())) >= min;
+        return !RoadNetwork.gone(l) && (major(l) || (RoadNetwork.lone(l.b) ? l.a.buildings() : Math.min(l.a.buildings(), l.b.buildings())) >= min);
     }
 
     /**
