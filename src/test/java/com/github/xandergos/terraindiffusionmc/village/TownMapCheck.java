@@ -84,6 +84,9 @@ public class TownMapCheck {
                 }
             }
             check("300 damaged files end nothing", wrong == 0);
+            Files.write(f, Arrays.copyOf(good, good.length / 2));   // (its version can still be read, and is the higher one)
+            TownMap.keep(dir, a);
+            check("a damaged map of the grown town makes room for the one planned now", a.equals(TownMap.of(77)));
             byte[] other = good.clone();
             other[0]++;
             Files.write(f, other);
