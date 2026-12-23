@@ -138,7 +138,7 @@ public final class Castle {
         BlockSink held = l.s.of().holder() == Castles.Holder.TOWN ? to : new Empty(to);
         Drawing d = new Drawing(stage, held);
         d.all(to);
-        return new Report(d.spots, d.deepest);
+        return new Report(d.spots, d.deepest, d.dug, d.filled);
     }
 
     /** A cell people have to get to; of those with the same name one is enough. */
@@ -146,7 +146,7 @@ public final class Castle {
     }
 
     /** What a check wants to know: cells to be reached, and how far a wall's foot lies below the yard behind it at most. */
-    public record Report(List<Spot> spots, int deepest) {
+    public record Report(List<Spot> spots, int deepest, int[] dug, int[] filled) {
     }
 
     /** Takes the blocks but nobody: for castles where no townspeople live. */
@@ -187,6 +187,8 @@ public final class Castle {
         final double age;
         final List<Spot> spots = new ArrayList<>();
         int deepest;
+        /** The most the yard lies below and above the ground that was there, {blocks, x, z}. */
+        final int[] dug = new int[3], filled = new int[3];
 
         private void spot(String name, int x, int y, int z) { spots.add(new Spot(name, x0 + x, y, z0 + z)); }
 
@@ -658,6 +660,11 @@ public final class Castle {
                 Gate t = q.gate;
                 Direction r = t.out.getClockWise();
                 for (int o = 0; o <= (fore(q, t.x + t.out.getStepX() * MOAT, t.z + t.out.getStepZ() * MOAT, 0) ? MOAT + FORE + 2 : 4); o++) for (int a = -t.half - 1; a <= t.half + 1; a++) { if (o > 4 && o < MOAT) continue; int x = t.x + r.getStepX() * a + t.out.getStepX() * o, z = t.z + r.getStepZ() * a + t.out.getStepZ() * o; if (l.has(x, z)) land[z * w + x] = (short) t.y; }
+            }
+            for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
+                int o = yard[z * w + x] == 0 ? 0 : land[z * w + x] - l.g[z * w + x], m = Math.abs(o);
+                int[] to = o < 0 ? dug : filled;
+                if (m > to[0]) { to[0] = m; to[1] = x0 + x; to[2] = z0 + z; }
             }
             Ward last = wards.get(wards.size() - 1);
             if (ditched(last)) ditch(last);
