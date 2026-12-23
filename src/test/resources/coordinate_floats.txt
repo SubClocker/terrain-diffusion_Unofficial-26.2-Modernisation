@@ -53,7 +53,7 @@ hydro/RiverRouter.java | lowerToStreams | 2 | counted from the corner of a squar
 hydro/RiverRouter.java | markLake | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | meanderBelt | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | meetEntries | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
-hydro/RiverRouter.java | moved | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame): a delta's arm handed from the mouth's square to the next one, a whole number of pixels on
+hydro/RiverRouter.java | moved | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame): a delta's arm handed from the mouth's square to the next one, whole pixels on; exact, as the constructor rounded it to 1/2048 pixel
 hydro/RiverRouter.java | ni | 1 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | nj | 1 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | onFloor | 6 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
