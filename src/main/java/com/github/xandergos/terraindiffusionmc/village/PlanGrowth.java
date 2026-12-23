@@ -2518,6 +2518,14 @@ abstract class PlanGrowth extends PlanReach {
         return true;
     }
 
+    /** The first block of air above the highest water in a plot and one block round it; far below everything where there is none. */
+    int water(Plot q) {
+        int high = Integer.MIN_VALUE;
+        for (int z = q.minZ - 1; z <= q.minZ + q.sizeZ(); z++)
+            for (int x = q.minX - 1; x <= q.minX + q.sizeX(); x++) if (t.wet(x, z)) high = Math.max(high, t.wy[t.i(x, z)]);
+        return high;
+    }
+
     /** Watermill, wash-house or tannery with its back on a river bank, where there is one. */
     private boolean bankPlot(BuildingType b) {
         for (Quay q : quays) strip(q, false);
@@ -2554,6 +2562,10 @@ abstract class PlanGrowth extends PlanReach {
                     int back = 0;
                     for (int lx = 0; lx < q.w; lx++) if (t.wet(q.wx(lx, q.d), q.wz(lx, q.d))) back++;
                     if (back < q.w / 2 || !level(q, 3)) continue;
+                    // a brook may fall along the back of it: where it stands higher than the floor it would run in
+                    int high = water(q);
+                    if (high > q.gy + (b == BuildingType.WATERMILL ? 0 : 1)) continue;
+                    q.gy = Math.max(q.gy, high);
                     int at = 0;
                     while (at < rank.size() && rank.get(at) < k) at++;
                     if (at > 7) continue;
