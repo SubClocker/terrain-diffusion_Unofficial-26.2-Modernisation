@@ -49,6 +49,7 @@ final class Fields {
     private final int shift;
     private final FieldNet net;
     private final List<Homestead> farms;
+    private final LoneBridges lone;
     /** Pieces of the lanes near the chunk: ax, az, bx, bz, distance from the lane's far end at a, length of the lane, its number. */
     private final List<double[]> lanes = new ArrayList<>();
     private final List<FieldNet.Gate> gates = new ArrayList<>();
@@ -62,6 +63,7 @@ final class Fields {
         this.shift = shift;
         this.net = p.land.net;
         this.farms = p.land.steads(p, x0 + shift, z0, shift);
+        this.lone = p.land.crossings(p, x0 + shift, z0, shift);
         this.seed = p.settlement.seed();
         for (int k = 0; k < net.lanes.size(); k++) {
             double[] l = net.lanes.get(k);
@@ -122,6 +124,7 @@ final class Fields {
                 at[i] = NONE;
                 boolean farm = false;
                 for (Homestead f : farms) farm |= f.takes(wx + shift, wz);
+                farm |= lone.takes(wx + shift, wz);
                 farm |= LightStand.keepsOff(wx + shift, wz, false);
                 if (farm) at[i] = FARM;
                 if (farm || p.kindAt(wx, wz) != Layout.NONE || roads != null && roads.near(wx + shift, wz, lanes.isEmpty() ? 2 : 0)) continue;
@@ -498,7 +501,7 @@ final class Fields {
     /** Every tree of the land comes through here; the part of it that lies in the chunk is drawn. */
     private void plant(Things.Planting t) {
         if (KeptTree.living()) {
-            KeptTree k = sink.writable(t.x(), t.z()) ? kept(t, true) : null;
+            KeptTree k = sink.writable(t.x(), t.z()) ? kept(t) : null;
             if (k != null) sink.plant(k);
             return;
         }
@@ -516,8 +519,40 @@ final class Fields {
         }, t);
     }
 
-    /** The living tree: its boughs keep off roads, farms and houses, three blocks over everything else that people walk on. */
-    private KeptTree kept(Things.Planting t, boolean first) {
+    /** The living tree with those round it: neighbours share the air between them. */
+    private KeptTree kept(Things.Planting t) {
+        KeptTree k = alone(t);
+        if (k == null || t.use() == Things.Use.ORCHARD) return k;
+        final int R = 2 * KeptTree.R;
+        List<KeptTree.Near> near = new ArrayList<>();
+        for (FieldNet.Tree o : net.trees) {
+            int dx = o.x() - t.x(), dz = o.z() - t.z();
+            if (Math.abs(dx) > R || Math.abs(dz) > R || (dx | dz) == 0) continue;
+            KeptTree b = outline(o);
+            if (b != null && (Math.abs(dx) <= 8 && Math.abs(dz) <= 8 || KeptTrees.touch(k, b, Math.hypot(dx, dz)))) near.add(new KeptTree.Near(dx, b.p.y() - t.y(), dz, b));
+        }
+        k.near = near.toArray(new KeptTree.Near[0]);
+        return k;
+    }
+
+    private static final KeptTree NO_TREE = new KeptTree(new Things.Planting(0, 0, 0, Things.Tree.NONE, Things.Age.GROWN, Things.Use.HEDGE, 0, 0, 0), null, null, null);
+
+    /** What the neighbours of a tree need to know of it, the same whichever chunk asks: worked out once, from its own chunk. */
+    private KeptTree outline(FieldNet.Tree o) {
+        long key = (long) o.x() << 32 | o.z() & 0xffffffffL;
+        KeptTree k = net.outlines.get(key);
+        if (k == null) {
+            int cx = o.x() & ~15, cz = o.z() & ~15;
+            Fields f = cx == x0 && cz == z0 ? this : new Fields(p, sink, cx, cz, RoadNetwork.enabled() ? RoadTile.of(cx + shift >> 4, cz >> 4) : null, shift);
+            Things.Planting n = f.planting(o);
+            k = n == null ? null : f.alone(n);
+            net.outlines.put(key, k = k == null ? NO_TREE : k.outline());
+        }
+        return k == NO_TREE ? null : k;
+    }
+
+    /** The living tree: its boughs keep off roads, farms and houses, over orchards and three blocks over everything else that people walk on; null where its crown would meet that of a tree of the village, a farm or a road. */
+    private KeptTree alone(Things.Planting t) {
         Things.Tree kind = KeptTrees.suited(t.kind(), KeptTree.climate(p.centreX, p.centreZ));
         if (kind == Things.Tree.NONE) return null;
         KeptTree k = new KeptTree(kind == t.kind() ? t : new Things.Planting(t.x(), t.y(), t.z(), kind, t.age(), t.use(), t.room(), t.clear(), t.seed()));
@@ -547,17 +582,32 @@ final class Fields {
                 for (Homestead f : farms) no |= f.takes(wx + dx, t.z() + dz);
                 if (no || house) k.bar(dx, dz, house ? 2 : 1);
             }
-        if (!first) return k;
-        List<KeptTree.Near> near = new ArrayList<>();
-        for (FieldNet.Tree o : net.trees) {
-            int dx = o.x() - t.x(), dz = o.z() - t.z();
-            if (Math.abs(dx) > 8 || Math.abs(dz) > 8 || (dx | dz) == 0) continue;
-            Things.Planting n = planting(o);
-            KeptTree b = n == null ? null : kept(n, false);
-            if (b != null) near.add(new KeptTree.Near(dx, n.y() - t.y(), dz, b));
-        }
-        k.near = near.toArray(new KeptTree.Near[0]);
+        orchards(k);
+        if (p.work.meets(k, 0) || roads != null && roads.work.meets(k, shift)) return null;
+        for (Homestead f : farms) if (f.meets(k, shift)) return null;
         return k;
+    }
+
+    /** Over an orchard the boughs begin above its trees; where those are palms or acacias they stay away. */
+    private void orchards(KeptTree k) {
+        final int R = KeptTree.R, S = FieldNet.S;
+        boolean any = false;
+        for (int dz = -R - 4; dz <= R + 4 && !any; dz += S) for (int dx = -R - 4; dx <= R + 4 && !any; dx += S) any = orchard(k.p.x() + dx, k.p.z() + dz);
+        if (!any) return;
+        Tradition tr = p.palette.tradition();
+        boolean high = tr == Tradition.DESERT || tr == Tradition.SAVANNA || tr == Tradition.TROPICS;
+        for (int dz = -R; dz <= R; dz++)
+            for (int dx = -R; dx <= R; dx++) {
+                int x = k.p.x() + dx, z = k.p.z() + dz;
+                if (!orchard(x, z) && !orchard(x - 3, z) && !orchard(x + 3, z) && !orchard(x, z - 3) && !orchard(x, z + 3)) continue;
+                if (high) k.bar(dx, dz, 0);
+                else k.raise(dx, dz, k.ground[KeptTree.i(dx, dz)] + KeptTrees.ORCHARD_TOP + 1);
+            }
+    }
+
+    private boolean orchard(int x, int z) {
+        Field f = net.at(x + 0.5, z + 0.5);
+        return f != null && f.of == Use.ORCHARD;
     }
 
     /** What stands in the hedges and small woods of a region. */
@@ -744,6 +794,8 @@ final class Fields {
     private void clearPlants(int x, int s, int z) {
         for (int y = s; y < s + 3; y++) {
             BlockState b = sink.get(x, y, z);
+            // the leaves of a living tree that stands beside the field stay
+            if (KeptTree.living() && b.getBlock() instanceof LeavesBlock && !b.getValue(LeavesBlock.PERSISTENT)) continue;
             if (!b.isAir() && (b.canBeReplaced() || b.is(BlockTags.FLOWERS) || b.is(BlockTags.LEAVES) || b.is(BlockTags.CROPS)
                     || b.getBlock() instanceof VegetationBlock || b.getBlock() instanceof StemBlock)) sink.set(x, y, z, AIR);
         }

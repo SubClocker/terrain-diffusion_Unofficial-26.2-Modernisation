@@ -33,6 +33,14 @@ abstract class PlanSquares extends PlanRenewal {
         double u = rand(), v = rand();
         if (harbour != null && n >= 22 && (main == null || main.kind != Kind.QUAY) && u < 0.75) quaySquare(harbour, harbour.first + (int) ((v - 0.5) * 20), n, false);
         if (harbour == null && river != null && !quays.isEmpty() && n >= 26 && u < 0.7) for (int e = 0; e < 4 && !quaySquare(quays.get(0), (e % 2 == 0 ? 1 : -1) * (v < 0.5 ? 1 : -1) * (13 + 5 * e), n, false); e++) ;
+        // the point between two rivers is kept open as well: the ferries came in there before the bridges were built
+        if (tipBank == 1 && n >= 24)
+            point:
+            for (Quay q : quays) {
+                int at = q.along(tipX, tipZ), in = at > (q.a0 + q.a1) / 2 ? -1 : 1;
+                if (bankAt(q.px(0, q.frontAt(0) - q.deep), q.pz(0, q.frontAt(0) - q.deep)) != 1) continue;
+                for (int e = 0; e < 5; e++) if (quaySquare(q, Math.max(q.a0, Math.min(q.a1, at)) + in * (10 + 6 * e), n, false)) break point;
+            }
         if ((n >= 28 && p.form != Form.HILL || n >= 44) && (n >= 58 || chance(1) < 0.75)) churchSquare(n);
     }
 
@@ -138,7 +146,9 @@ abstract class PlanSquares extends PlanRenewal {
     private Plaza beside(Kind k, double area, Way w, int i, int side, double yards, long seed) {
         Route r = w.r;
         double h = r.heading(i) + (side > 0 ? 0 : Math.PI), snap = Math.round(h / (Math.PI / 2)) * (Math.PI / 2), half = r.halfAt(i);
-        if (Math.abs(Math.IEEEremainder(h - snap, 2 * Math.PI)) < 0.3) h = snap;
+        // a church stands square to its place, and houses stand along the axes
+        if (k == Kind.CHURCH && Math.abs(Math.IEEEremainder(h - snap, 2 * Math.PI)) > 0.62) return null;
+        if (k == Kind.CHURCH || Math.abs(Math.IEEEremainder(h - snap, 2 * Math.PI)) < 0.3) h = snap;
         double x = r.x[i] - Math.sin(h) * half, z = r.z[i] + Math.cos(h) * half;
         Plaza q = Plaza.place(k, Plaza.shape(k, area, k == Kind.CHURCH ? 0.5 : 0.3, new Plaza.Row(seed)), x, z, h, false, seed);
         Plaza.Fit f = q.fit(t, (a, b) -> give(q, a, b, yards > 0));
@@ -182,10 +192,10 @@ abstract class PlanSquares extends PlanRenewal {
                 if (w.rank != 0) continue;
                 for (int i = 8; i < w.r.n - 8; i += 4)
                     for (int side = -1; side <= 1; side += 2) {
-                        if (w.r.spanAt(i) != null || bankAt(w.r.x[i], w.r.z[i]) == 2) continue;
+                        if (w.r.spanAt(i) != null || bankAt(w.r.x[i], w.r.z[i]) > 1) continue;
                         double off = plazas.isEmpty() ? way(w.r.x[i], w.r.z[i]) : toPlaza(w.r.x[i], w.r.z[i]);
                         if (off < 16 || off > 62) continue;
-                        double c = Math.abs(off - 30) / 14 + 0.6 * r.next();
+                        double c = Math.abs(off - 30) / 14 + 0.6 * r.next() - (tipBank == 1 ? 1.5 * Math.max(0, 1 - Math.hypot(w.r.x[i] - tipX, w.r.z[i] - tipZ) / 80) : 0);
                         if (c >= bc) continue;
                         Plaza q = beside(Kind.CHURCH, area, w, i, side, 0, SettlementIndex.mix(s.seed(), 0xC8, 64 * i + 2 * w.owner + side));
                         // behind it the church itself needs ground

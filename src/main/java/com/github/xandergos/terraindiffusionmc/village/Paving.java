@@ -265,11 +265,12 @@ final class Paving {
             else if (y2 < cur - 0.6) cur--;
             v[i] = cur;
         }
-        // fixed ends
-        int e = (int) Math.round(2 * r.y[n - 1]);
-        for (int i = n - 1; i > 0 && Math.abs(v[i] - e) > 0 && n - 1 - i < 3; i--) {
-            v[i] = e;
-            if (Math.abs(v[i - 1] - e) <= 1) break;
+        // the end is fixed, and what lies before it comes up to it step by step
+        v[n - 1] = (int) Math.round(2 * r.y[n - 1]);
+        for (int i = n - 2; i > 0; i--) {
+            int most = steep[i] || steep[i + 1] ? 2 : 1, to = Math.max(v[i + 1] - most, Math.min(v[i + 1] + most, v[i]));
+            if (to == v[i]) break;
+            v[i] = to;
         }
         level(v);
         for (int i = 1; i < n; i++) {

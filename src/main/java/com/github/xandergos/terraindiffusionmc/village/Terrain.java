@@ -153,6 +153,29 @@ final class Terrain {
         return dsea;
     }
 
+    private short[] fresh;
+
+    /** Per column the first block of air above the river or lake nearest to it, {@link #DRY} where there is none on this ground. */
+    short[] freshLevel() {
+        if (fresh != null) return fresh;
+        short[] d = freshDistance(), v = new short[w * h];
+        // the nearest water of a column is that of a neighbour one step closer
+        for (int i = 0; i < v.length; i++) v[i] = d[i] == 0 ? wy[i] : DRY;
+        for (int turn = 0; turn < 2; turn++)
+            for (int k = 0; k < v.length; k++) {
+                int i = turn == 0 ? k : v.length - 1 - k;
+                if (d[i] == 0) continue;
+                int x = i % w, z = i / w;
+                for (int e = 0; e < 9; e++) {
+                    int a = x + e % 3 - 1, b = z + e / 3 - 1, j = b * w + a;
+                    if (e == 4 || a < 0 || b < 0 || a >= w || b >= h || v[j] == DRY || d[j] + (e % 2 == 0 ? 3 : 2) != d[i]) continue;
+                    v[i] = v[j];
+                    break;
+                }
+            }
+        return fresh = v;
+    }
+
     private short[] chamfer(boolean fresh, boolean salt) {
         short[] d = new short[w * h];
         for (int i = 0; i < d.length; i++) d[i] = wy[i] != DRY && (sea[i] ? salt : fresh) ? 0 : (short) 16000;

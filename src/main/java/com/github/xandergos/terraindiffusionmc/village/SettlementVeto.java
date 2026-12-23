@@ -21,13 +21,61 @@ public final class SettlementVeto {
     }
 
     /**
-     * Whether a feature at block (x, z) must not be placed.
-     *
-     * @param tree whether the feature is (or may place) a tree; otherwise a plant or ground decoration
+     * Makes the plans and roads that reach into a box round a chunk (some 20 blocks beyond it), so that the questions below
+     * have one answer whichever chunk was made first; false where people have nothing there. For the decoration of a chunk,
+     * which knows the ground of the chunks round it already.
      */
-    public static boolean vetoed(int x, int z, boolean tree) {
+    public static boolean ready(int minX, int minZ, int maxX, int maxZ) {
         if (!SettlementIndex.enabled()) return false;
-        if (RoadTile.keepsOff(x, z, tree) || LightStand.keepsOff(x, z, tree)) return true;
+        boolean any = false;
+        if (RoadNetwork.enabled()) for (int c = 0; c < 4; c++) any |= RoadTile.of(((c & 1) == 0 ? minX : maxX) >> 4, ((c & 2) == 0 ? minZ : maxZ) >> 4).kind != null;
+        int x = minX + maxX >> 1, z = minZ + maxZ >> 1, pad = Math.max(maxX - minX, maxZ - minZ) * 3 / 4 + 1;
+        any |= !LightStand.near(x >> 4, z >> 4).isEmpty();
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, pad)) {
+            SettlementPlan p = SettlementPlanner.plan(pl.s());
+            if (p.rejected) continue;
+            any = true;
+            p.land.steads(p, x - 8, z - 8, pl.shiftX());
+        }
+        return any;
+    }
+
+    /**
+     * Whether a street of a settlement or a country road runs through a box (at most a chunk or two wide): the quick
+     * question before {@link #crownFloor}. Like that one it looks only at plans and roads that are there already, makes
+     * nothing and may be asked by any thread.
+     */
+    public static boolean ways(int minX, int minZ, int maxX, int maxZ) {
+        if (!SettlementIndex.enabled()) return false;
+        for (int c = 0; c < 4; c++) {
+            RoadTile r = RoadTile.peek((c & 1) == 0 ? minX : maxX, (c & 2) == 0 ? minZ : maxZ);
+            if (r != null && r.work.ways(minX, minZ, maxX, maxZ)) return true;
+        }
+        int x = minX + maxX >> 1, z = minZ + maxZ >> 1, pad = Math.max(maxX - minX, maxZ - minZ) * 3 / 4 + 1;
+        if (nothing(x, z, pad)) return false;
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, pad)) {
+            SettlementPlan p = SettlementPlanner.peek(pl.s().id());
+            if (p != null && !p.rejected && p.work.ways(minX - pl.shiftX(), minZ, maxX - pl.shiftX(), maxZ)) return true;
+        }
+        return false;
+    }
+
+    /** The lowest block a bough of a tree may fill over column (x, z), so that people and wagons pass; {@link Integer#MIN_VALUE} where no way runs. */
+    public static int crownFloor(int x, int z) {
+        if (!SettlementIndex.enabled()) return Integer.MIN_VALUE;
+        RoadTile r = RoadTile.peek(x, z);
+        int y = r == null ? Integer.MIN_VALUE : r.work.crownFloor(x, z);
+        if (nothing(x, z, 0)) return y;
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, 0)) {
+            SettlementPlan p = SettlementPlanner.peek(pl.s().id());
+            if (p != null && !p.rejected) y = Math.max(y, p.work.crownFloor(x - pl.shiftX(), z));
+        }
+        return y;
+    }
+
+    /** Whether no settlement reaches within {@code pad} (at most 30) blocks of (x, z): kept by cells of 32 blocks. */
+    private static boolean nothing(int x, int z, int pad) {
+        if (pad > 30) return false;
         long cell = ((long) (x >> 5) << 32) ^ ((z >> 5) & 0xffffffffL);
         Boolean empty = EMPTY.get(cell);
         if (empty == null) {
@@ -36,13 +84,25 @@ public final class SettlementVeto {
             if (EMPTY.size() > 65536) EMPTY.clear();
             if (!SettlementIndex.missed()) EMPTY.put(cell, empty);
         }
-        if (empty) return false;
+        return empty;
+    }
+
+    /**
+     * Whether a feature at block (x, z) must not be placed.
+     *
+     * @param tree whether the feature is (or may place) a tree; otherwise a plant or ground decoration
+     */
+    public static boolean vetoed(int x, int z, boolean tree) {
+        if (!SettlementIndex.enabled()) return false;
+        if (RoadTile.keepsOff(x, z, tree) || LightStand.keepsOff(x, z, tree)) return true;
+        if (nothing(x, z, tree ? 14 : 8)) return false;
         List<SettlementIndex.Placed> near = SettlementPlacer.near(x, z, tree ? 14 : 8);
         if (near.isEmpty()) return false;
         for (SettlementIndex.Placed pl : near) {
             SettlementPlan p = SettlementPlanner.peek(pl.s().id());
             if (p == null || p.rejected) continue;
             int px = x - pl.shiftX();
+            if (p.land.farmNear(x, z, pl.shiftX(), tree ? 5 : 0)) return true;
             if (tree ? p.cleared(px, z) : p.builtNear(px, z, 0)) return true;
             if (tree && p.inFarmland(px, z)) return true;
         }
