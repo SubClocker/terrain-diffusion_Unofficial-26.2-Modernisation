@@ -67,8 +67,13 @@ public class SettlementListCheck {
 
     private static String region(int[] r) {
         StringBuilder s = new StringBuilder();
-        for (SettlementIndex.Placed p : SettlementIndex.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R)) s.append(p.s()).append('\n');
+        for (SettlementIndex.Placed p : SettlementIndex.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R)) s.append(text(p.s())).append('\n');
         return s.toString();
+    }
+
+    /** What a settlement is, without which of the opened worlds it was found in. */
+    static String text(Object o) {
+        return String.valueOf(o).replaceAll(", world=\\d+", "");
     }
 
     private static List<int[]> regions(int order) {
@@ -256,11 +261,11 @@ public class SettlementListCheck {
             SettlementIndex.close();
             SettlementIndex.open(dir, null);
             check(by + ": and is not written", !SettlementIndex.peek(p).decided());
-            check(by + ": the next time the settlement stands where it belongs", right.equals(SettlementIndex.onGround(p)));
+            check(by + ": the next time the settlement stands where it belongs", text(right).equals(text(SettlementIndex.onGround(p))));
             SettlementIndex.close();
             failing(Integer.MAX_VALUE);
             SettlementIndex.open(dir, null);
-            check(by + ": its site is read from the folder", right.equals(SettlementIndex.onGround(p)));
+            check(by + ": its site is read from the folder", text(right).equals(text(SettlementIndex.onGround(p))));
             SettlementIndex.close();
         }
         // what one place costs, and in which order they are worked out ahead of a player
