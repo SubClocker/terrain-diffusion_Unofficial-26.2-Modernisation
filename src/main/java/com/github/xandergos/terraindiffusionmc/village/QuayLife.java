@@ -40,6 +40,8 @@ final class QuayLife {
     private final Direction al, sea;
     /** Along the quay: the edge is open towards the water, for steps, ladders, jetties and boats. */
     private final boolean[] open;
+    /** Where a lamp stands in the line of the edge. */
+    private final boolean[] lamp;
     private final Reach[] reach;
     private int cranes, scales, jetties;
 
@@ -55,6 +57,7 @@ final class QuayLife {
         sea = q.sea;
         open = new boolean[q.a1 - q.a0 + 1];
         reach = new Reach[open.length];
+        lamp = new boolean[open.length];
     }
 
     /** Stage and upkeep of a quay; the only place where they are set. */
@@ -438,6 +441,7 @@ final class QuayLife {
             // at the edge itself, so that the way behind stays wide
             if (open[a - q.a0] || !fits(a, 1, 0, 1) || l.trunk(x(a, q.frontAt(a)), z(a, q.frontAt(a)))) continue;
             Things.lamp(l, x(a, q.frontAt(a)), z(a, q.frontAt(a)), q.yAt(a), sea.getOpposite(), pal, style == 0 && q.deep < 4 ? 1 : style);
+            lamp[a - q.a0] = true;
             a += 10 + (int) (r.next() * 4);
         }
     }
@@ -451,18 +455,28 @@ final class QuayLife {
             case RUBBLE -> u < 0.4 ? Edge.WALL : u < 0.6 ? Edge.RAIL : Edge.NONE;
             default -> u < 0.24 ? Edge.CURB : u < 0.5 ? Edge.CHAINS : u < 0.74 ? Edge.WALL : Edge.IRON;
         };
+        // where a line of it stands at all, asked before the first block of it is put up
+        boolean[] line = new boolean[hi - lo + 3], shut = new boolean[hi - lo + 3];
+        int steps = 0;
+        for (int a = lo; a <= hi; a++) {
+            Reach k = reach[a - q.a0];
+            line[a - lo + 1] = q.kind != Quay.Kind.BANK && e != Edge.NONE && k != Reach.LANDING && k != Reach.BOATS && k != Reach.FISH && k != Reach.WASH
+                    && is(a, q.frontAt(a)) && !open[a - q.a0] && (q.lvAt(a) & 1) == 0;
+            shut[a - lo + 1] = line[a - lo + 1] || lamp[a - q.a0] && q.kind != Quay.Kind.BANK && e != Edge.NONE;
+            if (a > lo && q.frontAt(a) != q.frontAt(a - 1)) steps++;
+        }
+        // chains and bars hang only along straight pieces; a bank that runs askew has a kerb or a low wall all along
+        Edge bent = e == Edge.IRON ? Edge.WALL : e == Edge.CHAINS ? Edge.CURB : e;
+        if (steps * 6 > hi - lo) e = bent;
         boolean ok = q.upkeep > 0.35;
         for (int a = lo; a <= hi; a++) {
-            int w = q.frontAt(a), cx = x(a, w), cz = z(a, w), y = q.yAt(a);
+            int w = q.frontAt(a), cx = x(a, w), cz = z(a, w), y = q.yAt(a), i = a - lo + 1;
             if (!is(a, w) || open[a - q.a0] || (q.lvAt(a) & 1) != 0) continue;
-            Reach k = reach[a - q.a0];
-            boolean work = k == Reach.LANDING || k == Reach.BOATS || k == Reach.FISH || k == Reach.WASH;
-            int m = Math.floorMod(a, 4);
             if (q.kind == Quay.Kind.BANK) {
-                if (m == 0 && q.stage > 0) post(cx, cz, y);
+                if (Math.floorMod(a, 4) == 0 && q.stage > 0) post(cx, cz, y);
                 continue;
             }
-            if (work || e == Edge.NONE) {
+            if (!line[i]) {
                 if (Math.floorMod(a, 5) == 0) {
                     if (q.kind == Quay.Kind.STONE || (q.cx & 2) == 0) Things.bollard(l, cx, cz, y, pal);
                     else post(cx, cz, y);
@@ -470,16 +484,36 @@ final class QuayLife {
                 continue;
             }
             if (!ok && SettlementIndex.unit(SettlementIndex.mix(f.s.seed(), cx, cz)) < 0.18) continue;   // broken away
-            boolean pier = m == 0 || !is(a - 1, w) && m != 1 || !is(a + 1, w) && m != 3;
-            switch (e) {
-                case CURB -> l.o.set(cx, y, cz, Stonework.block(pal, Stonework.Use.DRESSED, Stonework.Form.SLAB, cx, y, cz, 2, 0.4, 0.5 - 0.3 * q.upkeep));
-                case WALL -> l.o.set(cx, y, cz, q.kind == Quay.Kind.STONE ? pier ? pal.dressed() : pal.dressedWall() : Things.wall(pal, f.s.seed(), cx, cz));
-                case CHAINS -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_CHAIN).setValue(RotatedPillarBlock.AXIS, al.getAxis()));
-                case IRON -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_BARS));
-                default -> l.o.set(cx, y, cz, pal.fence());
-            }
-            l.take(cx, cz);
+            int from = a, to = a;
+            while (line[from - 1 - lo + 1] && q.frontAt(from - 1) == w) from--;
+            while (line[to + 1 - lo + 1] && q.frontAt(to + 1) == w) to++;
+            boolean straight = to - from >= 5, end = !shut[i - 1] || !shut[i + 1] || Math.abs(q.frontAt(a - 1) - w) > 2 || Math.abs(q.frontAt(a + 1) - w) > 2;
+            Edge here = straight ? e : bent;
+            boolean pier = here == Edge.WALL ? end || straight && (a - from) % 5 == 2 && to - a > 1 : end || a == from || a == to || (a - from) % 4 == 0 && to - a > 1;
+            rim(here, pier, cx, cz, y);
         }
+        // where the bank steps in or out, the line goes round the corner block by block
+        for (int a = lo; a < hi; a++) {
+            int w = q.frontAt(a), next = q.frontAt(a + 1), out = next > w ? a + 1 : a, less = Math.min(w, next), more = Math.max(w, next);
+            if (!shut[a - lo + 1] || !shut[a - lo + 2] || more == less || more - less > 2 || q.lvAt(a + 1) != q.lvAt(a)) continue;
+            if (!ok && SettlementIndex.unit(SettlementIndex.mix(f.s.seed(), x(out, less), z(out, less))) < 0.18) continue;
+            boolean walk = true;
+            for (int k = 1; k < 3; k++) walk &= l.walkable(x(out, less - k), z(out, less - k)) && !l.taken(x(out, less - k), z(out, less - k));
+            for (int k = less; k < more; k++) walk &= is(out, k) && l.lv[l.t.i(x(out, k), z(out, k))] == q.lvAt(out);
+            if (walk) for (int k = less; k < more; k++) rim(bent, false, x(out, k), z(out, k), q.yAt(out));
+        }
+    }
+
+    /** One column of what guards the edge. */
+    private void rim(Edge e, boolean pier, int cx, int cz, int y) {
+        switch (e) {
+            case CURB -> l.o.set(cx, y, cz, Stonework.block(pal, Stonework.Use.DRESSED, Stonework.Form.SLAB, cx, y, cz, 2, 0.4, 0.5 - 0.3 * q.upkeep));
+            case WALL -> l.o.set(cx, y, cz, q.kind == Quay.Kind.STONE ? pier ? pal.dressed() : pal.dressedWall() : Things.wall(pal, f.s.seed(), cx, cz));
+            case CHAINS -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_CHAIN).setValue(RotatedPillarBlock.AXIS, al.getAxis()));
+            case IRON -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_BARS));
+            default -> l.o.set(cx, y, cz, pal.fence());
+        }
+        l.take(cx, cz);
     }
 
     /** A mooring post of oak, tarred at the top. */
