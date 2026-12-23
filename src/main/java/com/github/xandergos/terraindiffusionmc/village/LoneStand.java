@@ -169,6 +169,9 @@ abstract class LoneStand {
 
     // ------------------------------------------------------------------ those that are there
 
+    /** How many plans have broken off with an error since the game started; for the checks. */
+    static final java.util.concurrent.atomic.AtomicInteger BROKEN = new java.util.concurrent.atomic.AtomicInteger();
+
     /** The stands of one sort that have been planned, by their id. */
     static final class Kept<S extends LoneStand> {
         private static final int MOST = 24;
@@ -208,6 +211,7 @@ abstract class LoneStand {
                         if (s == null) none.run();
                     } catch (RuntimeException e) {
                         all.remove(id, mine);
+                        BROKEN.incrementAndGet();
                         LoggerFactory.getLogger(LoneStand.class).warn("Planning the {} {} failed", what, id, e);
                     } finally {
                         mine.complete(s);

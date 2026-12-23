@@ -123,6 +123,7 @@ public class CastleStandCheck {
         check("the way down from the gate comes to it, " + met, met >= roads - 1 && met > 0);
         System.out.println("     " + passing + " of " + (n - towns) + " in the empty land lie by a road");
         System.out.printf("%.2f s to plan one with its roads%n", spent / 2e9 / Math.max(1, n + gone));
+        check(LightStandCheck.broken(), LightStandCheck.whole());
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

@@ -100,6 +100,7 @@ public class MonasteryStandCheck {
         check("plants keep off, trees a little farther", clear);
         check(open + " of " + n + " can be walked into from outside", open == n);
         System.out.printf("%.2f s to plan one, %.2f s the longest%n", spent / 2e9 / Math.max(1, n + gone), worst / 1e9);
+        check(LightStandCheck.broken(), LightStandCheck.whole());
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

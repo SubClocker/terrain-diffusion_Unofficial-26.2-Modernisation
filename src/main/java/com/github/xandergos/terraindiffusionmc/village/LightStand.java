@@ -117,6 +117,7 @@ final class LightStand {
                     s = build(a.site());
                     if (s == NONE) CoastLights.built(a.site().light(), null);
                 } catch (RuntimeException e) {
+                    LoneStand.BROKEN.incrementAndGet();
                     CACHE.remove(id, mine);
                     LoggerFactory.getLogger(LightStand.class).warn("Building the light at {}, {} failed", a.site().x(), a.site().z(), e);
                 } finally {

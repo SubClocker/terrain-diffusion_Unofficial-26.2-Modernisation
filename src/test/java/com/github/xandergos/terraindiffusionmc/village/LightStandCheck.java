@@ -110,6 +110,17 @@ public class LightStandCheck {
         void chunk(BlockSink sink, int cx, int cz);
     }
 
+    static int drawn, broken;
+
+    /** What a check says at its end about plans and drawings that broke off with an error. */
+    static String broken() {
+        return "broken off: " + broken + " of " + drawn + " chunks, " + LoneStand.BROKEN + " plans";
+    }
+
+    static boolean whole() {
+        return broken == 0 && LoneStand.BROKEN.get() == 0;
+    }
+
     /** Draws the chunks within r blocks of (x, z) in some order. */
     static Built draw(IntBinaryOperator height, int x, int z, int r, long order, Drawer d) {
         Built w = new Built(height);
@@ -119,7 +130,12 @@ public class LightStandCheck {
         for (int[] q : c) {
             w.cx = q[0];
             w.cz = q[1];
-            d.chunk(w, q[0], q[1]);
+            drawn++;
+            try {
+                d.chunk(w, q[0], q[1]);
+            } catch (RuntimeException e) {   // (the game goes on without the rest of the chunk and only writes it down)
+                if (broken++ == 0) e.printStackTrace(System.out);
+            }
         }
         return w;
     }
@@ -233,6 +249,7 @@ public class LightStandCheck {
         check("a mole out in the water, as high as the quay", quay);
         check("and on the map where it stands", map);
         check("a light stays where it is when the port grows", stays);
+        check(broken(), whole());
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

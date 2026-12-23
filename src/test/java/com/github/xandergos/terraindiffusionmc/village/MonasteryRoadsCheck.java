@@ -22,7 +22,7 @@ import net.minecraft.world.level.block.Blocks;
  * same whoever asks and in whatever order; and it ends where the monastery's own way begins.
  */
 public class MonasteryRoadsCheck {
-    private static final int SCALE = 8, R = 8 * 256 * SCALE;
+    private static final int SCALE = 8, SIDE = 2048, R = 20 * SIDE;
     private static int bad;
 
     private static void check(String what, boolean ok) {
@@ -48,7 +48,7 @@ public class MonasteryRoadsCheck {
     /** The roads of all squares of the country by their key. */
     private static Map<Long, String> all(List<int[]> squares) {
         Map<Long, String> m = new HashMap<>();
-        for (int[] q : squares) for (RoadNetwork.PlacedLink p : ours(RoadNetwork.linksIn(q[0], q[1], q[0] + 1024, q[1] + 1024, 60))) {
+        for (int[] q : squares) for (RoadNetwork.PlacedLink p : ours(RoadNetwork.linksIn(q[0], q[1], q[0] + SIDE, q[1] + SIDE, 60))) {
             String s = says(p), o = m.put(p.l().key, s);
             if (o != null && !o.equals(s)) m.put(p.l().key, "two answers");
         }
@@ -69,15 +69,15 @@ public class MonasteryRoadsCheck {
         Trades.rock = (x, z) -> y -> Blocks.STONE.defaultBlockState();
 
         // the time of a question, with the list of the settlements there already
-        SettlementIndex.in(-3 * R, -3 * R, 3 * R, 3 * R);
+        SettlementIndex.in(-2 * R, -2 * R, 2 * R, 2 * R);
         List<int[]> squares = new ArrayList<>();
-        for (int z = -R; z < R; z += 1024) for (int x = -R; x < R; x += 1024) squares.add(new int[]{x, z});
+        for (int z = -R; z < R; z += SIDE) for (int x = -R; x < R; x += SIDE) squares.add(new int[]{x, z});
         long t = System.nanoTime();
         Map<Long, String> first = all(squares);
         double once = (System.nanoTime() - t) / 1e6 / squares.size();
         t = System.nanoTime();
         all(squares);
-        System.out.printf("%d roads; %.1f ms for a square of 1024 blocks the first time, all roads and the monasteries included, %.3f ms later%n", first.size(), once, (System.nanoTime() - t) / 1e6 / squares.size());
+        System.out.printf("%d roads; %.1f ms for a square of 2048 blocks the first time, all roads and the monasteries included, %.3f ms later%n", first.size(), once, (System.nanoTime() - t) / 1e6 / squares.size());
 
         boolean same = true;
         for (int o = 1; o < 4; o++) {
@@ -89,7 +89,7 @@ public class MonasteryRoadsCheck {
         check("asked in other orders: the same " + first.size(), same && first.size() > 5);
 
         int with = 0, sea = 0, from = 0, near = 0, ends = 0, stand = 0, found = 0, points = 0, paths = 0, big = 0, clear = 0, bare = 0, line = 0, ways = 0, on = 0, far = 0;
-        List<Monasteries.Monastery> list = Monasteries.in(-R / 2, -R / 2, R / 2, R / 2);
+        List<Monasteries.Monastery> list = Monasteries.in(3000 - R, 3000 - R, R - 3000, R - 3000);
         for (Monasteries.Monastery m : list) {
             SettlementIndex.Placed to = MonasteryRoads.to(m);
             RoadNetwork.PlacedLink mine = null;
@@ -113,6 +113,7 @@ public class MonasteryRoadsCheck {
                     break;
                 }
             }
+            if (with > 14) continue;
             // where it stands
             Monasteries.Site s = Monasteries.onGround(m);
             RoadNetwork.Link g = RoadNetwork.standing(listed(l, to), false, true);
