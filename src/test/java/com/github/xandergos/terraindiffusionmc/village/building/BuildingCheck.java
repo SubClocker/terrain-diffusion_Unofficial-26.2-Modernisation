@@ -379,11 +379,11 @@ public final class BuildingCheck {
             }
         }
 
-        /** Still water spreads into the air beside it unless it can fall; only behind the plot, where a mill meets its river, it may be open. */
+        /** Still water spreads into the air beside it; what lies beside the plot counts as open, as the land there may be lower. */
         void water() {
             for (int i = 0; i < b.length; i++) if (b[i].getFluidState().getType() == net.minecraft.world.level.material.Fluids.WATER) for (Direction d : Direction.Plane.HORIZONTAL) {
                 int j = at(x(i) + d.getStepX(), y(i), z(i) + d.getStepZ());
-                if (j < 0 || !b[j].isAir() || !inPlot(j) && y(i) < GY && d == s.facing().getOpposite() || b[i].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d)) continue;
+                if (j < 0 || inPlot(j) && !b[j].isAir() || b[i].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d)) continue;
                 add(found, 20, id + " " + where(i) + " " + b[i].getBlock() + " open to the " + d);
                 return;
             }
