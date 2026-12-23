@@ -2232,6 +2232,22 @@ abstract class PlanGrowth extends PlanReach {
         }
     }
 
+    /** A guard's post on each waterfront where boats land: on the free strip by the landing, looking out over the water. */
+    List<Trades.Post> watch(int n) {
+        List<Trades.Post> out = new ArrayList<>();
+        if (n < 13) return out;
+        for (Quay q : quays) {
+            if (q.land || q.kind == Quay.Kind.BANK || q.length() < 12) continue;
+            for (int k = 0; k < 24; k++) {
+                int a = landing(q) + ((k & 1) == 0 ? k / 2 : -(k + 1) / 2), d = q.mid(a), x = q.px(a, d), z = q.pz(a, d);
+                if (!q.at(a) || !t.in(x, z) || !l.walkable(x, z) || l.taken(x, z)) continue;
+                out.add(new Trades.Post("quay", x + 0.5, q.lvAt(a) / 2.0, z + 0.5, Math.atan2(q.sea.getStepZ(), q.sea.getStepX())));
+                break;
+            }
+        }
+        return out;
+    }
+
     /** Where a quay began. */
     private int landing(Quay q) {
         return q.river ? 0 : q.first;

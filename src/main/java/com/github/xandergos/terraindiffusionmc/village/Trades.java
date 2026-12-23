@@ -197,7 +197,7 @@ public final class Trades {
     }
 
     /** Where guards stand and the round they walk, for places large enough to pay some. */
-    static Marks guards(SettlementPlan p, List<Way> ways, Layout l, List<Mark> marks, int n) {
+    static Marks guards(SettlementPlan p, List<Way> ways, Layout l, List<Mark> marks, int n, List<Post> quays) {
         List<Post> posts = new ArrayList<>();
         List<double[]> round = new ArrayList<>();
         if (n >= 9) for (Way w : ways) {
@@ -215,7 +215,31 @@ public final class Trades {
             for (int i = 1; i < way.size(); i++) round.add(way.get(i));
         }
         if (n >= 20) posts.add(new Post("square", p.centreX + 0.5, l.y(p.centreX, p.centreZ), p.centreZ + 0.5, 0));
+        // who watches a bridge by the landing watches the landing too
+        for (Post q : quays) if (posts.stream().noneMatch(o -> Math.hypot(o.x - q.x, o.z - q.z) < 10)) posts.add(q);
+        posts.replaceAll(q -> beside(q, l));
         return new Marks(marks, posts, round);
+    }
+
+    /** A post on the nearest column where somebody can stand: a gate's pillar or a fountain may be in the way. */
+    private static Post beside(Post q, Layout l) {
+        Terrain t = l.t;
+        int x = (int) Math.floor(q.x), z = (int) Math.floor(q.z);
+        double least = 1e9;
+        Post best = q;
+        for (int b = -4; b <= 4; b++)
+            for (int a = -4; a <= 4; a++) {
+                int nx = x + a, nz = z + b;
+                double d = Math.hypot(a, b);
+                if (d >= least || !t.in(nx, nz) || l.taken(nx, nz) || t.wet(nx, nz) && !l.walkable(nx, nz)) continue;
+                byte k = l.at(nx, nz);
+                if (!l.walkable(nx, nz) && k != Layout.NONE && k != Layout.VERGE) continue;
+                double y = l.walkable(nx, nz) ? l.lv[t.i(nx, nz)] / 2.0 : t.ground(nx, nz);
+                if (Math.abs(y - q.y) > 1.6) continue;
+                least = d;
+                best = d == 0 ? q : new Post(q.at, nx + 0.5, y, nz + 0.5, q.heading);
+            }
+        return best;
     }
 
     /** Share of woodland within about 60 blocks, per square of 16 blocks. */

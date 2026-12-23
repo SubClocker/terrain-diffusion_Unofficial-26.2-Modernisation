@@ -211,7 +211,7 @@ public final class SettlementPlanner {
             furnish(n, tr);
             finish(n);
             land(n);
-            p.trades = Trades.guards(p, ways, l, trades(), p.placedBuildings);
+            p.trades = Trades.guards(p, ways, l, trades(), p.placedBuildings, watch(p.placedBuildings));
             return p;
         }
 
