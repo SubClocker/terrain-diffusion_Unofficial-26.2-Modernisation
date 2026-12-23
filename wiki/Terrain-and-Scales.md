@@ -268,6 +268,10 @@ all of it within 250 m. The shoreline can move by up to 1.8 km, but most of it m
 
 Rivers are routed on the finished coast. The beach itself (its slope, dunes and sand) is still made by the beach pass.
 
+**On planets it reaches only a small part of the coast.** Measured on the planet map of two Earth-sized worlds, the pass can
+shape 13 % and 21 % of the shore cells. The rest is frozen (47 % and 37 %) or marked as cliffs by the planet's own relief
+(40 % and 42 %).
+
 ## Steep surfaces and rocky slopes
 
 Steep ground loses its soil. Each biome has two slope limits:
