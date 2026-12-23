@@ -79,12 +79,12 @@ public final class Sights {
 
     /**
      * The name of a monastery or castle as signposts and boards have it ({@link SettlementNames}), or null: lights and the castles
-     * of nobody and of pillagers have none, a castle only once its place is known, and nothing before the world is ready. Never waits.
+     * of nobody and of pillagers have none, a monastery and a castle only once it is known that they stand, and nothing before the world is ready. Never waits.
      */
     public static String name(long id) {
         if (SiteClimate.at(0, 0, SettlementIndex.coarseBlocks()) == null) return null;   // (names ask for the climate)
         Monasteries.Monastery m = monastery(id);
-        if (m != null) return SettlementNames.of(MonasteryRoads.end(m));   // (there are signposts to a ruin, too)
+        if (m != null) return Monasteries.peek(m) == null ? null : SettlementNames.of(MonasteryRoads.end(m));   // (there are signposts to a ruin, too)
         Castles.Castle c = castle(id);
         Castles.Site s = c == null || town(c) == null ? null : Castles.peek(c);
         return s == null ? null : SettlementNames.of(CastleRoads.end(c.town().s(), s));
@@ -119,7 +119,7 @@ public final class Sights {
         if (b != null) return new Seen(id, c.holder() == Castles.Holder.PILLAGERS ? Kind.PILLAGER_CASTLE : Kind.CASTLE, b.x(), b.z(), b.size(), c.holder() == Castles.Holder.NOBODY, null, called(id), name(town(c), places));
         Monasteries.Monastery m = monastery(id);
         Monasteries.Site t = m == null ? null : Monasteries.peek(m);
-        return t == null ? null : new Seen(id, Kind.MONASTERY, t.x(), t.z(), t.size(), m.ruin(), null, called(id), name(m.near(), places));
+        return t == null ? null : new Seen(id, Kind.MONASTERY, t.x(), t.z(), t.gate().size(), m.ruin(), null, called(id), name(m.near(), places));
     }
 
     private static String called(long id) {

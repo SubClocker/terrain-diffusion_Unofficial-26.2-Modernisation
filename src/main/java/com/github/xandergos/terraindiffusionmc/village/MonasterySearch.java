@@ -24,6 +24,9 @@ import java.util.PriorityQueue;
  * <p>Somebody has to get there: where a road leads towards it ({@link MonasteryRoads#leads}) it stands where one walks on
  * from that road; where the sea lies between, or nothing serves on this side of the water, it stands beside a low shore on
  * which boats land. Without either there is none.
+ *
+ * <p>The pixels say how the land lies, not whether houses fit on it. So of the best rated the first is taken on which the
+ * monastery finds room when it is planned on the finished ground, block by block ({@link Room}).
  */
 final class MonasterySearch {
     private static final int CELL = 256, RAYS = 32;
@@ -302,6 +305,17 @@ final class MonasterySearch {
     private record Spot(int k, Place place, double q, int most) {
     }
 
+    /** Whether there is room at a place, on the ground as it will be found by whoever builds there; replaceable for tools. */
+    interface Room {
+        /** The same place with the gate of what is built there, or null when nothing has room. */
+        Monasteries.Site in(Monasteries.Site s);
+    }
+
+    static final Room BUILT = MonasteryStand::fits;
+    static volatile Room room = BUILT;
+    /** Places tried on the finished ground before one is given up. */
+    private static final int TRIES = 12;
+
     private Monasteries.Site search() {
         final int may = Monasteries.reach(), cb = SettlementIndex.coarseBlocks(), step = Math.max(2, 16 / s), edge = (n - CELL) / 2;
         final int rim = Monasteries.radius(m.size());
@@ -366,35 +380,52 @@ final class MonasterySearch {
         return s != null ? s : choose(spots, feeds, true, all);
     }
 
-    /** The best of the spots, the best rated first: of those the road leads to, or, {@code boat}, of those beside a landing. */
+    /** A spot with the ground that is reached from it, and what that is worth. */
+    private record Seat(Spot at, int[] ground, int size, double q, int order) {
+    }
+
+    /**
+     * The best of the spots with room for it: of those the road leads to, or, {@code boat}, of those beside a landing. The
+     * spots come with the best rated first; what one is worth with the ground round it is never more than its rating.
+     */
     private Monasteries.Site choose(List<Spot> spots, int feeds, boolean boat, List<SettlementIndex.Placed> all) {
-        double most = 0;
-        Spot best = null;
-        int[] room = null;
-        int size = 0, tried = 0;
-        for (Spot p : spots) {
-            if (p.q <= most) break;
-            if (boat ? open[p.k] * s > pier(m.size()) + Monasteries.walls(m.size()) : !leads[part[p.k]]) continue;
-            if (tried++ > 400) break;
-            int[] walls = walls(p.k, p.place);
-            int carries = -1;
-            while (carries < Math.min(m.size(), Math.min(p.most, feeds)) && walls.length >= need(carries + 1)) carries++;
-            if (carries < 0) continue;
-            float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
-            for (int c = 0; c < need(carries); c++) {
-                lo = Math.min(lo, z[walls[c]]);
-                hi = Math.max(hi, z[walls[c]]);
+        PriorityQueue<Seat> seats = new PriorityQueue<>((a, b) -> a.q != b.q ? Double.compare(b.q, a.q) : Integer.compare(a.order, b.order));
+        List<Seat> had = new ArrayList<>();
+        int next = 0, looked = 0, tried = 0;
+        while (tried < TRIES) {
+            while (next < spots.size() && looked <= 400 && (seats.isEmpty() || spots.get(next).q > seats.peek().q)) {
+                Spot p = spots.get(next++);
+                if (boat ? open[p.k] * s > pier(m.size()) + Monasteries.walls(m.size()) : !leads[part[p.k]]) continue;
+                looked++;
+                Seat t = seat(p, feeds, next);
+                if (t != null) seats.add(t);
             }
-            double v = p.q / share(p.most) * share(carries) * (1 - 0.6 * smooth((hi - lo) * up, 14, 45));
-            if (v <= most) continue;
-            int[] in = Arrays.copyOf(walls, need(carries));
-            if (boat && landing(middle(in), pier(carries)) < 0) continue;
-            most = v;
-            best = p;
-            room = in;
-            size = carries;
+            Seat t = seats.poll();
+            if (t == null) return null;
+            if (boat && landing(middle(t.ground), pier(t.size)) < 0) continue;
+            boolean same = false;   // (hardly any other ground than one that was too small)
+            for (Seat o : had) same |= o.size <= t.size && Math.hypot(o.at.k / n - t.at.k / n, o.at.k % n - t.at.k % n) * s < Math.max(12, 0.6 * Monasteries.walls(t.size));
+            if (same) continue;
+            Monasteries.Site site = room.in(site(t.at.place, t.size, t.ground, all, boat));
+            if (site != null) return site;
+            had.add(t);
+            tried++;
         }
-        return best == null ? null : site(best.place, size, room, all, boat);
+        return null;
+    }
+
+    /** What stands on a spot: the largest size its ground carries; null where that is none. */
+    private Seat seat(Spot p, int feeds, int order) {
+        int[] walls = walls(p.k, p.place);
+        int carries = -1;
+        while (carries < Math.min(m.size(), Math.min(p.most, feeds)) && walls.length >= need(carries + 1)) carries++;
+        if (carries < 0) return null;
+        float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+        for (int c = 0; c < need(carries); c++) {
+            lo = Math.min(lo, z[walls[c]]);
+            hi = Math.max(hi, z[walls[c]]);
+        }
+        return new Seat(p, Arrays.copyOf(walls, need(carries)), carries, p.q / share(p.most) * share(carries) * (1 - 0.6 * smooth((hi - lo) * up, 14, 45)), order);
     }
 
     /** Blocks each way from the middle of one of a size within which the landing has to lie, so that the way down belongs to it. */

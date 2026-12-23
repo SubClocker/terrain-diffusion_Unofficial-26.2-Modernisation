@@ -142,7 +142,8 @@ public final class VillageCommands {
                         ox = at.place().x();
                         o = at.place().s();
                     }
-                    sb.append(String.format(Locale.ROOT, "%n  %s to the %s at %d, %d (%s%.0f blocks)", way, CastleRoads.is(o) ? "castle" : "monastery " + name, ox, o.z(), at != null && at.decided() && at.place() == null ? "site rejected, " : "", l.l().length()));
+                    boolean open = at != null && at.place() == null;   // (it is not told as long as nobody knows whether it stands)
+                    sb.append(String.format(Locale.ROOT, "%n  %s to %s %d, %d (%.0f blocks)", way, CastleRoads.is(o) ? "the castle at" : open ? "a monastery, if there is room for one near" : "the monastery " + name + " at", ox, o.z(), l.l().length()));
                     continue;
                 }
                 SettlementBook.Place built = SettlementBook.of(o.id());   // (the list's number is a guess from before the ground is known)

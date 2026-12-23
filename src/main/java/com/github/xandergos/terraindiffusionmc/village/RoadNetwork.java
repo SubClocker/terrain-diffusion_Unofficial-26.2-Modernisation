@@ -706,6 +706,8 @@ public final class RoadNetwork {
     static List<PlacedLink> onGround(int x0, int z0, int x1, int z1, int pad) {
         List<PlacedLink> out = new ArrayList<>();
         for (PlacedLink pl : roughly(x0, z0, x1, z1, pad)) {
+            // a road to a monastery is laid once that is known to stand, wherever one comes upon the road first
+            if (MonasteryRoads.is(pl.l.b) && touches(pl, x0 - pad, z0 - pad, x1 + pad, z1 + pad) && MonasteryRoads.onGround(new SettlementIndex.Placed(pl.l.b, 0)) == null && MonasteryRoads.gone(pl.l.b)) continue;
             boolean[] at = new boolean[2];
             for (int e = 0; e < 2; e++) {
                 double[] q = last(pl.l, e == 0);
@@ -717,6 +719,18 @@ public final class RoadNetwork {
         }
         if (enabled()) CastleRoads.in(x0 - pad, z0 - pad, x1 + pad, z1 + pad, out);
         return out;
+    }
+
+    /** Whether a road as listed, or its last stretch wherever its place will stand, may come into the rectangle [x0, x1) x [z0, z1). */
+    private static boolean touches(PlacedLink pl, int x0, int z0, int x1, int z1) {
+        Link l = pl.l;
+        for (int e = 0; e < 2; e++) {
+            double[] q = last(l, e == 0);
+            if (q[0] + pl.shiftX < x1 && q[2] + pl.shiftX > x0 && q[1] < z1 && q[3] > z0) return true;
+        }
+        for (int i = 1; i < l.xs.length; i++)
+            if (Math.min(l.xs[i], l.xs[i - 1]) + pl.shiftX < x1 && Math.max(l.xs[i], l.xs[i - 1]) + pl.shiftX > x0 && Math.min(l.zs[i], l.zs[i - 1]) < z1 && Math.max(l.zs[i], l.zs[i - 1]) > z0) return true;
+        return false;
     }
 
     /**
@@ -746,11 +760,12 @@ public final class RoadNetwork {
 
     /**
      * The links of a settlement, that to its castle as soon as this is decided too, each with the shift that puts it in s's own frame and led to where s stands, if that is
-     * decided already. None for a
+     * decided already. Not those to a monastery that is known not to stand: {@link MonasteryRoads#decide} has that decided. None for a
      * place that no road goes to; on the main and the render thread only those known so far, see {@link #missed}.
      */
     public static List<PlacedLink> linksOf(SettlementIndex.Settlement s) {
         List<PlacedLink> out = away(s);
+        out.removeIf(l -> gone(l.l));
         Link castle = enabled() ? CastleRoads.of(s) : null;
         if (castle != null) out.add(new PlacedLink(castle, 0));
         return out;
@@ -761,12 +776,17 @@ public final class RoadNetwork {
         return enabled() ? MonasteryRoads.of(s) : List.of();
     }
 
+    /** Whether a road of the list is known by now to lead to a monastery that does not stand, and so was never built. Never waits. For maps. */
+    public static boolean gone(Link l) {
+        return MonasteryRoads.gone(l.b);
+    }
+
     /** The road from a settlement to its castle, or null, also as long as that is not decided. Never waits. For maps. */
     public static Link toCastle(SettlementIndex.Settlement s) {
         return enabled() ? CastleRoads.of(s) : null;
     }
 
-    /** {@link #linksOf} without the road to its castle. */
+    /** {@link #linksOf} without the road to its castle, but with those to every monastery of the list. */
     static List<PlacedLink> away(SettlementIndex.Settlement s) {
         List<PlacedLink> out = new ArrayList<>();
         if (!enabled() || s.livelihood() == Livelihood.FISHING) return out;

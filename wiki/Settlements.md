@@ -155,7 +155,7 @@ In the empty land between the settlements stand hermitages, monasteries and abbe
   country far apart.
 - **How far from a town.** Always at least 300 blocks beyond the outermost field of every settlement. Most lie a few
   hours on foot from the next one, a few a day and more.
-- **How large.** Six sizes, from one cell with a chapel (2 buildings) to a great abbey (36). The larger ones are rare
+- **How large.** Six sizes, from one cell with a chapel (one or two buildings) to a great abbey (36). The larger ones are rare
   and need gentler ground; a rich country has more of them. If the ground carries less, the house is smaller.
 - **Ruins.** About one in ten was given up long ago, more in poor country.
 
@@ -180,13 +180,16 @@ the shore or from ponds by a stream. Each has up to three.
 No high wall surrounds them: a hedge, a low dry wall, a fence, or nothing at all, with a simple gate towards the side the
 road comes from.
 
-**In the world** each is planned once on the finished ground, and every chunk draws its part, in any order. Where a road
-already crosses its ground nothing is built. A road of its own leads to it from the nearest settlement that has roads: a
+**In the world** a place counts only once the house and its church or chapel have been fitted onto the finished ground
+there, block by block. If they do not fit, the next best spot is tried, up to twelve. So a road, a signpost or a mark on
+the map never leads to a monastery that is not there. Roads go round the houses. A road of its own leads to it from the nearest settlement that has roads: a
 trodden path to a hermitage, a small house or a ruin, a country road to an abbey. Travellers walk
 it too: they rest at the gate and go back. Where the sea lies between, or only fishing places without roads are near, the
 monastery stands beside a low shore instead, with a landing for boats and a path from there up to the gate. Fields, trees
-and plants keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves no room the house is
-smaller. Where nothing fits, or neither a road nor a boat gets there, there is none, on the map neither.
+and plants keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves little room the house is
+smaller, down to a single cell with a chapel under one roof. Where nothing fits, or neither a road nor a boat gets there,
+there is none. As long as nobody has come near and none of this is worked out, the explorer shows a pale sign, "a monastery
+may stand here", without a name.
 
 All of these numbers are design values of the mod.
 
