@@ -455,7 +455,7 @@ public final class RiverDelta {
         boolean home = b.ci == ci && b.cj == cj;
         boolean[] used = new boolean[n * n];   // by the creeks of this cell
         for (RiverRouter.Reach r : b.reaches) {
-            if (home && r == river) {
+            if (home && same(r)) {
                 if (head >= 2) list.add(part(r, head + 1, false));
                 continue;
             }
@@ -474,6 +474,11 @@ public final class RiverDelta {
         o.turns = b.turns;
         o.notes.append(b.notes).append(String.format(" [delta of cell %d,%d: %.0f m3/s, %d arms, %.0f years]", ci, cj, q, arms.size(), growth.years));
         return o;
+    }
+
+    /** Whether this is the delta's river, or the same laid once more (the router lets go of cells not asked for a while). */
+    private boolean same(RiverRouter.Reach r) {
+        return r == river || r.mouth && r.n == river.n && r.i[r.n - 1] == mouthI && r.j[r.n - 1] == mouthJ && r.i[0] == river.i[0] && r.j[0] == river.j[0];
     }
 
     /** The first {@code m} vertices of a reach. */
