@@ -125,9 +125,10 @@ all, for one or a few hundred metres.
 - **Rims follow the joints.** A joint block that stands forward carries the edge of its cliff with it, so rims run in
   corners from joint to joint, not along a smooth contour.
 - **Caprock breaks off sharply.** Where beds lie flat and the country is dry, the top bed of a cliff ends in an edge, not in a
-  curve: there is little soil to round it, and frost and salt take whole joint blocks. The ground just outside such a rim is
-  taken down by up to 9 m, most where gentle ground meets a steep face. Soft clay and shale have no such rims, and neither
-  have wet hills, crystalline rock, or mountainsides that are steep above the cliff too.
+  curve: there is little soil to round it, and frost and salt take whole joint blocks. The gentle
+  ground above such a rim is carried on outwards to its edge, over the curve, by at most 9 m of height. It needs a wall
+  below and ground flatter than 31° above. Soft clay and shale have no such rims, and neither have wet hills or
+  mountainsides that are steep above the cliff too.
 - **Steep mountainsides** keep their ledges on the ribs; the chutes between are full of what fell.
 - **Soil hides beds.** In dry country they begin to show on slopes of 13° and stand out fully from 27°; under forest from
   27° and 45°; where frost keeps the ground bare from 20° and 37°. The old, folded rock of ordinary hills keeps its soil

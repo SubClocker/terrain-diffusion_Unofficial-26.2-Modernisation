@@ -59,7 +59,9 @@ On a cliff face the falling block keeps its height (free fall), and a block roll
 falls again. Rolling blocks are capped at an energy head of 45 m (about 30 m/s, the top of measured rockfall speeds).
 
 Each column takes the **finest class still moving there**: fine scree at the apex under the cliff, cobble scree below
-it, coarse blocks at the foot, and beyond them single boulders out on the ground. With these values, below a 100 m
+it, coarse blocks at the foot, and beyond them single boulders out on the ground. On slopes of 32 to 37.6 degrees no
+boulder comes to rest but smaller blocks do, so there the ground below a cliff is covered with blocks as far as the
+boulders roll; steeper slopes are swept bare. With these values, below a 100 m
 cliff over a 25° slope the fine scree reaches about 20 m, the cobble scree 35 m, the blocks 80 m and the boulders
 about 290 m from the foot; on a 35° slope (a talus at its angle of repose) the blocks run most of its length and the
 fine scree covers the upper 40 m.
@@ -89,12 +91,13 @@ least 8 cm per metre, so no more lies there than came down.
 order of size: 0.45 m in a thousand years for the Redwall limestone of the Grand Canyon (Cole and Mayer 1982), some 5 m
 since the last ice age.
 
-The wedge thins out to nothing over the last 60 m towards rivers and lakes (a river carries the debris off, and no bank
-gets a step), is never raised in or next to carved water, and near the sea rises at most 2 m per metre of height, so sea
+The wedge thins out to nothing over the last 60 m towards rivers, which carry the debris off. Beside a lake it rises from
+the shore no steeper than 34.5 degrees. So no bank gets a step. It is never raised in or next to carved water, and near the sea rises at most 2 m per metre of height, so sea
 cliffs keep their foot at the shore. The raise is the last height step before the beaches, so the slope rules, snow and
 everything else see the talus surface.
 
-The loose debris under the top block is 1.5 m plus the raise thick (at least one block).
+The loose debris under the top block is 1.5 m plus the raise thick (at least one block). Debris of 0.3 m or more hides
+the ground.
 
 ## What you see
 

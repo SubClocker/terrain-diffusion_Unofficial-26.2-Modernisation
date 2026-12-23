@@ -1,13 +1,17 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
+import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Comparator;
@@ -912,6 +916,18 @@ public final class LocalTerrainProvider {
         return a;
     }
 
+    /** The lakes of the cells within four pixels of native pixels (i1, j1) to (i2, j2). */
+    private List<RiverRouter.Lake> lakesNear(int i1, int j1, int i2, int j2) {
+        List<RiverRouter.Lake> lakes = new ArrayList<>();
+        if (rivers() == null) return lakes;
+        for (int ci = Math.floorDiv(i1 - 4, HydroNetwork.CELL); ci <= Math.floorDiv(i2 + 4, HydroNetwork.CELL); ci++) {
+            for (int cj = Math.floorDiv(j1 - 4, HydroNetwork.CELL); cj <= Math.floorDiv(j2 + 4, HydroNetwork.CELL); cj++) {
+                lakes.addAll(rivers().cell(ci, cj).lakes);
+            }
+        }
+        return lakes;
+    }
+
     /**
      * Blends a tile {@code a} near a pole with {@code b}, the same rows half way round the planet: heights by
      * {@link com.github.xandergos.terraindiffusionmc.world.WorldPlanet#poleOwnWeight}, biomes and water from one or
@@ -1433,7 +1449,8 @@ public final class LocalTerrainProvider {
         Talus.Tile talus = null;
         if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
             talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
-                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()));
+                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()),
+                    lakesNear(i1n, j1n, i2n, j2n));
             if (talus.raises()) {
                 float[] near = rivers() == null ? null
                         : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();

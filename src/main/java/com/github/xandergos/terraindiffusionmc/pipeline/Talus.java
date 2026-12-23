@@ -1,6 +1,10 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
+import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Rockfall talus: where the debris of cliffs lands, how it is sorted, and how thick it lies.
@@ -128,6 +132,8 @@ public final class Talus {
          * (H + 2) x (W + 2) row-major (the tile and a ring of one block).
          */
         final float[] thick, surface;
+        /** Same layout: the height (m) the debris may reach at a lake, or null where none is near. */
+        float[] shore;
         /** Number of source cells, of talus columns and of raised talus columns, for the log. */
         public int sources, talus, raised;
 
@@ -161,7 +167,7 @@ public final class Talus {
      * pixels past the tile's native pixels.
      */
     public static Tile compute(float[] elevNative, int bH, int bW, int oi, int oj, int scale, int i1, int j1, int H, int W) {
-        return compute(elevNative, bH, bW, oi, oj, scale, i1, j1, H, W, null);
+        return compute(elevNative, bH, bW, oi, oj, scale, i1, j1, H, W, null, List.of());
     }
 
     /** Shapes the grid of ground heights before the cliffs are looked for on it, as a pure function of position. */
@@ -174,7 +180,8 @@ public final class Talus {
     }
 
     /** As above, on the ground as {@code shape} (may be null) makes it. */
-    static Tile compute(float[] elevNative, int bH, int bW, int oi, int oj, int scale, int i1, int j1, int H, int W, Shape shape) {
+    static Tile compute(float[] elevNative, int bH, int bW, int oi, int oj, int scale, int i1, int j1, int H, int W, Shape shape,
+                        List<RiverRouter.Lake> lakes) {
         long t0 = System.nanoTime();
         float px = WorldPipelineModelConfig.nativeResolution();
         int k = cellsPerPixel(scale), g = scale / k;
@@ -199,11 +206,13 @@ public final class Talus {
         float[] coarse = shape == null ? null : shape.apply(z, wi * k, wj * k, GH, GW, k);
         // grid cell (0, 0) is world cell (wi * k, wj * k); a cell is g x g blocks
         Grid grid = run(z, coarse, GH, GW, cs, 2 * k);
+        float[][] shores = shores(z, GH, GW, wi * k, wj * k, k, cs, pad * k, lakes);
 
         // per block: the margins of the cells around, bilinear
         int WB = W + 2, HB = H + 2;
         short[] cls = new short[H * W];
         float[] thick = new float[HB * WB], surface = new float[HB * WB], lie = grid.surface;
+        float[] shore = shores == null ? null : new float[HB * WB];
         int talus = 0, raised = 0;
         for (int r = 0; r < HB; r++) {
             float u = (i1 - 1 + r + 0.5f) / g - 0.5f - wi * k;
@@ -224,6 +233,13 @@ public final class Talus {
                 thick[r * WB + c] = t;
                 surface[r * WB + c] = w00 * lie[q00] + w01 * lie[q01] + w10 * lie[q10] + w11 * lie[q11];
                 float zb = w00 * z[q00] + w01 * z[q01] + w10 * z[q10] + w11 * z[q11];
+                if (shore != null) {
+                    float[] h = shores[0], d = shores[1];
+                    float away = w00 * d[q00] + w01 * d[q01] + w10 * d[q10] + w11 * d[q11];
+                    float free = Math.max(0f, 2f * away / SHORE_M - 1f);      // from half way on it holds less and less
+                    shore[r * WB + c] = w00 * h[q00] + w01 * h[q01] + w10 * h[q10] + w11 * h[q11]
+                            + (free >= 1f ? 1e6f : MOST * free / (1f - free));
+                }
                 if (r == 0 || c == 0 || r == HB - 1 || c == WB - 1) continue;
                 int nearest = (fu < 0.5f ? r0 : r0 + 1) * GW + (fv < 0.5f ? c0 : c0 + 1);
                 // debris lying on the foot of the face is fine, what spreads beyond the fall lines is coarse
@@ -239,6 +255,7 @@ public final class Talus {
             }
         }
         Tile out = new Tile(cls, thick, surface);
+        out.shore = shore;
         out.sources = grid.sources;
         out.talus = talus;
         out.raised = raised;
@@ -247,13 +264,73 @@ public final class Talus {
         return out;
     }
 
-    /** Distance (m) beyond the edge of the nearest river or lake over which the wedge thins out to nothing. */
+    /** Distance (m) from a lake within which its shore holds the debris down. */
+    private static final float SHORE_M = 90f;
+
+    /**
+     * Debris that comes down to a lake lies from its shore upwards, no steeper than debris can: per cell the height (m)
+     * it may reach, and the distance (m) to the lake, at most {@link #SHORE_M}. Null where no lake is near the tile.
+     *
+     * @param r0   world row and column of cell (0, 0), {@code k} cells to a native pixel
+     * @param pad  cells of the grid beyond the tile on each side
+     */
+    private static float[][] shores(float[] z, int GH, int GW, int r0, int c0, int k, float cs, int pad,
+                                    List<RiverRouter.Lake> lakes) {
+        int R = (int) Math.ceil(SHORE_M / cs), cell = HydroNetwork.CELL * k;
+        int lo = Math.max(0, pad - R - 2), hiR = Math.min(GH, GH - lo), hiC = Math.min(GW, GW - lo);
+        float[] level = null;
+        for (RiverRouter.Lake l : lakes) {
+            // a lake stands in its own cell alone
+            int a0 = Math.max(lo, Math.max(l.ci * cell, (int) Math.floor(l.minI * k)) - r0);
+            int a1 = Math.min(hiR, Math.min((l.ci + 1) * cell, (int) Math.ceil(l.maxI * k) + 1) - r0);
+            int b0 = Math.max(lo, Math.max(l.cj * cell, (int) Math.floor(l.minJ * k)) - c0);
+            int b1 = Math.min(hiC, Math.min((l.cj + 1) * cell, (int) Math.ceil(l.maxJ * k) + 1) - c0);
+            for (int r = a0; r < a1; r++) {
+                for (int c = b0; c < b1; c++) {
+                    int q = r * GW + c;
+                    if (z[q] >= l.level || !l.covers((r0 + r + 0.5f) / k, (c0 + c + 0.5f) / k)) continue;
+                    if (level == null) {
+                        level = new float[GH * GW];
+                        Arrays.fill(level, Float.POSITIVE_INFINITY);
+                    }
+                    level[q] = Math.min(level[q], l.level);
+                }
+            }
+        }
+        if (level == null) return null;
+        float[] height = new float[GH * GW], away = new float[GH * GW];
+        Arrays.fill(height, 1e4f);
+        Arrays.fill(away, SHORE_M);
+        for (int r = lo; r < hiR; r++) {
+            for (int c = lo; c < hiC; c++) {
+                int q = r * GW + c;
+                float lv = level[q];
+                if (lv == Float.POSITIVE_INFINITY) continue;
+                boolean inner = r > lo && c > lo && r < hiR - 1 && c < hiC - 1 && level[q - 1] == lv && level[q + 1] == lv
+                        && level[q - GW] == lv && level[q + GW] == lv;
+                int reach = inner ? 0 : R;
+                for (int y = Math.max(lo, r - reach); y <= Math.min(hiR - 1, r + reach); y++) {
+                    for (int x = Math.max(lo, c - reach); x <= Math.min(hiC - 1, c + reach); x++) {
+                        float d = cs * (float) Math.sqrt((y - r) * (y - r) + (x - c) * (x - c));
+                        if (d >= SHORE_M) continue;
+                        int p = y * GW + x;
+                        away[p] = Math.min(away[p], d);
+                        height[p] = Math.min(height[p], lv + LIE * Math.max(0f, d - cs));
+                    }
+                }
+            }
+        }
+        return new float[][]{height, away};
+    }
+
+    /** Distance (m) beyond the edge of the nearest river over which the wedge thins out to nothing. */
     static final float WATER_FADE_M = 60f;
 
     /**
      * Raises the ground {@code big} ((H + 2) x (W + 2), metres) by the tile's talus wedge. The wedge thins out towards
-     * rivers and lakes over {@link #WATER_FADE_M} (from {@code near}, nearness to open water {@code exp(-d / 250 m)} per
-     * column as {@link WaterContext#waterNear()}, may be null), so no bank gets a step; it is never raised in or next
+     * rivers over {@link #WATER_FADE_M} (from {@code near}, nearness to rivers {@code exp(-d / 250 m)} per column as
+     * {@link WaterContext#waterNear()}, may be null) and rises from the shore of a lake no steeper than debris can lie, so
+     * no bank gets a step; it is never raised in or next
      * to carved water ({@code waterBig}, may be null), and near the sea it rises at most two metres per metre of
      * height, so sea cliffs keep their foot at the shore.
      */
@@ -281,6 +358,7 @@ public final class Talus {
                     float u = Math.min(1f, d / WATER_FADE_M);
                     t0 *= u * u * (3f - 2f * u);
                 }
+                if (t.shore != null) t0 = Math.min(t0, t.shore[b] - big[b]);
                 t0 = Math.min(t0, 2f * (big[b] - 1f));
                 if (t0 <= 0f) continue;
                 if (waterBig != null) {
