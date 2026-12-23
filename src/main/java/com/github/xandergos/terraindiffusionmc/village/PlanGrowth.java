@@ -401,6 +401,8 @@ abstract class PlanGrowth extends PlanReach {
             on(k, 80, 0, BuildingType.GUARDROOM);
             on(k, turn[4] < (hold ? 0.35 : 0.1) ? 27 : 49, 0, BuildingType.ARMOURY);
             on(k, 42, 60, BuildingType.HOTEL);
+            // merchants' houses at the square and the main street, on top of those that come by themselves
+            if (founded >= 24 && wealth > 0.3) on(k, 12, wealth > 0.5 && (waterside() || p.riverSite) ? 14 : 24, BuildingType.HOUSE_TALL);
             // a few houses let by the floor and a lane under a house, on top of those that come by themselves
             if (founded >= 50 && (closed || heart(k) > 0)) {
                 on(k, 36, 15, BuildingType.TENEMENT);
@@ -897,7 +899,8 @@ abstract class PlanGrowth extends PlanReach {
         }
         if (b == BuildingType.TAVERN && harbour != null && inRow(k, b, size(b, rand()), true)) return true;
         if (b == BuildingType.SHOP_HOUSE && (closed || heart(k) > 0) && k >= 12 && inRow(k, b, rand() < 0.6 ? 0 : 1, harbour != null && rand() < 0.4)) return true;
-        if (b == BuildingType.WAREHOUSE) return inRow(k, b, size(b, rand()), true);
+        if (b == BuildingType.WAREHOUSE) return inRow(k, b, down(b, stores(rand())), true);
+        if (b == BuildingType.TENEMENT && Math.max(k, founded) >= 70 && rand() < 0.3) return inRow(k, b, new int[]{2, 1, 0}, false);
         if (b == BuildingType.TENEMENT || b == BuildingType.PASSAGE_HOUSE) return inRow(k, b, rand() < 0.6 ? 0 : 1, false);
         boolean first = true;
         for (Plot q : plots) if (!q.gone && (q.type == b || b == BuildingType.CHURCH && (q.type == BuildingType.TOWN_CHURCH || q.type == BuildingType.MINSTER))) first = false;
@@ -914,6 +917,7 @@ abstract class PlanGrowth extends PlanReach {
             case CHURCH -> rand() < 0.5 ? 1 : 0;
             case CHAPEL -> founded >= 14 ? 0 : rand() < 0.5 ? 1 : 2;
             case TOWN_HALL -> founded >= 80 ? 1 : 0;
+            case HOUSE_TALL -> merchants(rand());
             default -> size(b, rand());
         };
         return seat(b, v, k);
@@ -922,6 +926,21 @@ abstract class PlanGrowth extends PlanReach {
     /** A size that suits the place: larger where more people live and where they are better off. */
     private int size(BuildingType b, double die) {
         return b.sizeFor(0.5 * wealth + 0.5 * Math.max(0, Math.min(1, (founded - 6) / 60.0)), die);
+    }
+
+    /** A size and all smaller ones, the largest first. */
+    private static int[] down(BuildingType b, int v) {
+        int[] all = new int[b.variants()];
+        int n = 0;
+        for (int e = v; e >= 0; e = smaller(b, e)) all[n++] = e;
+        return Arrays.copyOf(all, n);
+    }
+
+    /** The size of a warehouse: rich merchants and long quays fill the large ones. */
+    private int stores(double die) {
+        int shore = 0;
+        for (Quay q : quays) if (!q.land) shore += q.length();
+        return BuildingType.WAREHOUSE.sizeFor(Math.min(1, 0.45 * wealth + 0.55 * shore / 160.0), die);
     }
 
     /** The next smaller size of a building, -1 for the smallest. */
@@ -1036,7 +1055,7 @@ abstract class PlanGrowth extends PlanReach {
         double u = rand(), q = rand(), rich = (harbour != null ? 0.16 : 0.1) * (0.5 + wealth) * Math.min(1, k / 20.0);
         BuildingType b = u < rich ? BuildingType.HOUSE_TALL : u < rich + 0.18 ? BuildingType.HOUSE : u < rich + 0.32 ? BuildingType.SHOP_HOUSE : BuildingType.ROW_HOUSE;
         return new int[]{b.ordinal(), switch (b) {
-            case HOUSE_TALL -> q < 0.75 ? 0 : 1;
+            case HOUSE_TALL -> merchants(q);
             case HOUSE -> q < 0.6 ? 0 : 1;
             case SHOP_HOUSE -> q < 0.5 ? 0 : 1;
             default -> (int) (q * 3);
@@ -1059,8 +1078,8 @@ abstract class PlanGrowth extends PlanReach {
         return new int[]{b.ordinal(), switch (b) {
             case COURTYARD_HOUSE -> 0;
             case ROW_HOUSE -> courts ? 1 + (int) (rand() * 2) : (int) (q * 3);   // a court takes a plot of thirteen blocks
-            case TENEMENT -> q < 0.5 ? 0 : q < 0.85 || k < 90 ? 1 : 2;
-            case HOUSE_TALL -> q < 0.75 ? 0 : 1;
+            case TENEMENT -> q < 0.5 ? 0 : q < 0.85 || Math.max(k, founded) < 70 ? 1 : 2;
+            case HOUSE_TALL -> merchants(q);
             case HOUSE -> q < 0.6 ? 0 : 1;
             case SHOP_HOUSE -> q < 0.5 ? 0 : 1;
             default -> (int) (q * 3);
@@ -1142,7 +1161,7 @@ abstract class PlanGrowth extends PlanReach {
             int[] gaps = {0};
             boolean mid = heart > 0 && e.w.rank != -2 && way(e.w.r.x[e.i], e.w.r.z[e.i]) < heart;
             BuildingType b = want;
-            int v0 = v, v1 = 0;
+            int v0 = v, v1 = whole ? v : 0;
             if (b == null) {
                 int[] h = mid ? middle(e.w, way(e.w.r.x[e.i], e.w.r.z[e.i]), k) : dwelling(0.2, k);
                 b = BuildingType.values()[h[0]];
@@ -1174,11 +1193,34 @@ abstract class PlanGrowth extends PlanReach {
                 int i = e.i + e.step * q;
                 if (i > 2 && i < e.w.r.n - 3 && plot(new Cursor(e.w, e.side, e.step, i, null), b, v0, 0, 0)) return true;
             }
+            if (whole) continue;   // it is asked again for a smaller size
             int[] f = spent.computeIfAbsent(end(e.w, e.side, e.step, e.f == null ? e.w.r.s[e.i] : e.step < 0 ? e.f.a0 : e.f.a1), o -> new int[2]);
             f[0]++;
             f[1] = l.now;
         }
+        // a large store stands by itself where the quay is still free; the rows grow towards it
+        if (whole && water) for (Way w : all) for (int i = 3 + (int) (3 * rand()); i < w.r.n - 3; i += 3)
+            if (standing(w, i) && plot(new Cursor(w, w.only != 0 ? w.only : 1, 1, i, null), want, v, 0, 0)) return true;
         return false;
+    }
+
+    /** Set while only the size drawn for a building will do. */
+    private boolean whole;
+
+    /** Asks every end of a row for the first of these sizes before the next is taken anywhere. */
+    private boolean inRow(int k, BuildingType b, int[] sizes, boolean water) {
+        for (int e = 0; e < sizes.length; e++) {
+            whole = e < sizes.length - 1;
+            boolean done = inRow(k, b, sizes[e], water);
+            whole = false;
+            if (done) return true;
+        }
+        return false;
+    }
+
+    /** The size of a merchants' house: room for a narrow front is found more often than for a wide one. */
+    private static int merchants(double die) {
+        return die < 0.35 ? 0 : die < 0.65 ? 2 : die < 0.8 ? 1 : die < 0.9 ? 4 : 3;
     }
 
     /** How far the end of a lane looks for another street, and how much longer the way round has to be before a path is worn. */
@@ -1302,7 +1344,7 @@ abstract class PlanGrowth extends PlanReach {
                 yield !first ? here < 0.95 && here > 0.3 : hasSquare() && round < 2 ? w.rank == -1 : here < 0.7 && main && w.rank != -2;
             }
             case MAIN_STREET -> main && here < (round < 1 ? 0.8 : 1.2);
-            case NEAR_CENTRE -> b.dwelling() || here < 0.7;
+            case NEAR_CENTRE -> b == BuildingType.HOUSE_TALL ? here < 0.7 + 0.15 * round && (round < 1 ? w.rank == -1 || w.rank == 0 : main || round > 1) : b.dwelling() || here < 0.7;
             case EDGE, EDGE_WOODLAND, HIGH_EDGE, SLOPE, PLOT -> share(outer(), go) > (round < 1 ? 0.6 : 0.45) && here > 0.3 && w.street();
             default -> true;
         };

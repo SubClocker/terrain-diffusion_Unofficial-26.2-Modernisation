@@ -89,12 +89,17 @@ abstract class PlanSquares extends PlanRenewal {
     private void buildOn(Plaza q, int n) {
         if (n < 18 || q.kind == Kind.GREEN) return;
         if (q.kind == Kind.LONG && closed && n >= 34 && row(q)) return;
-        int v = n >= 60 && q.area > 900 ? 1 : 0;
-        for (; v >= 0; v--) {
+        BuildingType hall = BuildingType.MARKET_HALL;
+        // one of the sizes the square has room for, by its seed, then the smaller ones
+        int most = n >= 60 && q.area > 900 ? 999 : q.area > 700 ? 171 : 143;
+        int[] sizes = java.util.stream.IntStream.range(0, hall.variants()).filter(e -> hall.width(e) * hall.depth(e) <= most).boxed()
+                .sorted(java.util.Comparator.comparingInt(e -> -hall.width(e) * hall.depth(e))).mapToInt(e -> e).toArray();
+        for (int e = (int) (SettlementIndex.unit(SettlementIndex.mix(q.seed, 97, 3)) * sizes.length); e < sizes.length; e++) {
+            int v = sizes[e];
             PlazaGround g = new PlazaGround(l, q, ways);
             for (int o = 0; o < 2; o++) {
                 boolean wide = (Math.abs(Math.cos(q.along)) > 0.7) == (o == 0);
-                Plot b = Plot.of(BuildingType.MARKET_HALL, v, wide ? Direction.EAST : Direction.SOUTH, 0);
+                Plot b = Plot.of(hall, v, wide ? Direction.EAST : Direction.SOUTH, 0);
                 int[] at = g.spot(b.sizeX(), b.sizeZ(), 3, 0.35, q.seed + 5);
                 if (at == null) continue;
                 b.minX = at[0];
