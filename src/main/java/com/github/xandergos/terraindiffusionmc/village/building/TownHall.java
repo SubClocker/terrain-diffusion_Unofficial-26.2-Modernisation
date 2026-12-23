@@ -288,6 +288,7 @@ final class TownHall {
             high = Math.max(high, from[i][j]);
         }
         if (bell == 0) bell = high + (n == 5 ? 5 : 2); else bell = Math.max(bell, high + 4);
+        if (n == 5) bell += 1;   // the dial over the gable of the front
         if (sheer) for (int x = cx - r; x <= cx + r; x++) for (int y = plate; y < plate + 4; y++) if (cz - r > 0) k.set(x, y, cz - r - 1, Frame.AIR);
         boolean stone = wall == Wall.STONE && form == Form.TOWER, clay = form == Form.COURT || form == Form.TOWER && !stone;
         Paint skin = stone ? l.stone : clay ? l.infill : form == Form.BOARDS ? l.boards : n == 5 && form == Form.FRAME ? l.infill : l.boards;
@@ -306,12 +307,13 @@ final class TownHall {
             boolean seen = true;
             for (int i = 1; i < 4; i++) { int t = k.roofTopY(a.px(i, 1), a.pz(i, 1)); seen &= Kit.full(a.at(i, bell - 4, 0)) && k.free(a.px(i, 1), bell - 4, a.pz(i, 1)) && (t < bell - 4 || t > 90); }
             if (!seen) continue;
-            for (int i = 1; i < 4; i++) for (int y = bell - 4; y < bell - 1; y++) a.set(i, y, 0, B("smooth_quartz"));
+            for (int i = 1; i < 4; i++) for (int y = bell - 4; y < bell - 1; y++) a.set(i, y, 0, B("polished_blackstone"));   // dark, in a light frame, with hands of copper: that is still a clock from the far side of the square
+            for (int i = 0; i < 5; i++) for (int y = bell - 5; y < bell; y += i % 4 == 0 ? 1 : 4) if (Kit.full(a.at(i, y, 0))) a.set(i, y, 0, B("smooth_quartz"));
             // two hands, the hour the same on every side: one up or down, one to the left or right
             boolean up = k.roll(205) < 0.6, right = k.roll(206) < 0.5;
-            a.set(2, bell - 3, 1, facing(B("polished_blackstone_button"), Direction.NORTH).trySetValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL));
-            a.set(2, up ? bell - 2 : bell - 4, 1, B("iron_chain"));
-            a.set(right ? 3 : 1, bell - 3, 1, Frame.log(B("iron_chain"), Direction.Axis.X));
+            a.set(2, bell - 3, 1, facing(B("birch_button"), Direction.NORTH).trySetValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL));
+            a.set(2, up ? bell - 2 : bell - 4, 1, hand(up ? 1 : -1, 0));
+            a.set(right ? 3 : 1, bell - 3, 1, hand(0, right ? 1 : -1));
         }
         k.set(cx, bell - 2, cz, hanging(B("lantern")));
         k.set(cx, bell + open - 1, cz, B("bell").trySetValue(BlockStateProperties.BELL_ATTACHMENT, net.minecraft.world.level.block.state.properties.BellAttachType.CEILING));
@@ -331,6 +333,11 @@ final class TownHall {
     // ================================================================================================= stair
 
     /** A stair {@code wide} cells wide from offset {@code start} away from the axis, up to the floor above row {@code ceiling}. */
+    /** A hand of the clock, from the middle up (1) or down (-1), or along the face: a rod of copper, its thick end outwards. */
+    private static BlockState hand(int up, int along) {
+        return B("waxed_lightning_rod").trySetValue(BlockStateProperties.FACING, up > 0 ? Direction.UP : up < 0 ? Direction.DOWN : along > 0 ? Direction.WEST : Direction.EAST);
+    }
+
     private void flight(int start, int z, int wide, int y, int ceiling) {
         for (int i = 0; i < wide; i++) f.flight(x(start), y, z + i, on().getOpposite(), ceiling + 1 - y, l.boardStair, y == 0 ? l.board : null);
     }

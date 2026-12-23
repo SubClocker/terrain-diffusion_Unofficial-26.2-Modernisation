@@ -98,7 +98,7 @@ final class Tenement {
         if (face == null) face = jut > 0 ? Front.JUT : (!l.flat || l.t == Tradition.SAVANNA) && k.roll(185) < 0.6 ? Front.BALCONIES : Front.PLAIN;
         gabled = !l.flat && !l.turf && w < 14 && k.roll(187) < (l.t == Tradition.INLAND || l.t == Tradition.NORTH_COAST || l.t == Tradition.HIGHLAND || l.t == Tradition.BOREAL ? 0.45 : 0.22);
         int n = v + 2 - (v == 2 ? 1 : 0);
-        if (v == 2 && k.roll(182) < 0.4) n++;
+        if (v == 2 && k.roll(182) < 0.4 && k.s.settlementSize() >= 80) n++;   // five storeys only in the heart of a large town
         if (v == 0 && k.roll(182) < 0.3 && k.s.settlementSize() > 60) n++;
         if (k.s.floors() > 0) n = Math.max(2, Math.min(4, k.s.floors() - 1));   // beds for six families need two floors of flats
         terrace = l.flat;
@@ -126,9 +126,9 @@ final class Tenement {
             flats.add(new int[]{x1 - 3, x0 + 1, x1 - 4, 0});
         }
         want = BuildingType.TENEMENT.beds(v);
-        sh.rhythm = k.ri(0, 3);
+        rhythm = k.ri(0, 3);
+        windows(0);
         sh.bay = 4;
-        sh.tall = k.roll(184) < (l.winter < 5 ? 0.35 : 0.65);
         sh.gable = switch (l.above) { case BOARDS, LATTICE, LOGS -> l.boards; case PLASTER -> l.gableBoards ? l.boards : l.infill; case WEAVE -> l.infill; default -> null; };
     }
 
@@ -139,6 +139,23 @@ final class Tenement {
         boolean low = face != Front.JUT && l.above != Wall.STONE && k.roll(241) < 0.4;
         if (low) return i > 0 ? l.above : l.above == Wall.BOARDS && l.t == Tradition.BOREAL ? Wall.LOGS : Wall.STONE;
         return i < n - 1 ? l.above : l.above == Wall.BOARDS ? l.t == Tradition.BOREAL ? Wall.LOGS : l.above : Wall.BOARDS;
+    }
+
+    /** The windows of a floor: large ones where the best flats are, one flight up, small ones under the roof, on the same axes or on fewer. */
+    private void windows(int i) {
+        int n = rows.size();
+        double q = k.roll(184);
+        sh.tall = i == 0 ? q < (l.winter < 5 ? 0.6 : 0.9) : (i < n - 1 || n < 3 && !(face == Front.PLAIN || face == Front.JUT)) && q < (l.winter < 5 ? 0.35 : 0.5);
+        sh.rhythm = i > 0 && i == n - 1 && k.roll(243) < 0.6 ? (rhythm + 2) % 4 : rhythm;
+        sh.bay = i == 0 || k.roll(243) >= 0.6 ? 4 : i == n - 1 ? 5 : 4;
+    }
+
+    private int rhythm;
+
+    /** The floor whose chambers have an oriel each, of a tall front that is otherwise plain; -1 for none. */
+    private int oriels() {
+        int n = rows.size();
+        return arcade || n < 3 || terrace || face != Front.JUT && face != Front.PLAIN || k.roll(244) > 0.7 ? -1 : k.roll(244) < 0.3 ? 0 : 1;
     }
 
     private Wall wallAt(int y) {
@@ -170,6 +187,7 @@ final class Tenement {
                 for (int x : new int[]{b.x0(), b.x1()}) for (int z = b.z0(); z < under.z0(); z++) k.set(x, floor - 1, z, Frame.log(l.post, Direction.Axis.Z));
             } else if (i == 0) sh.course(b, floor - 1);
             f.hollow(b, floor, beam);
+            windows(i);
             if (terrace && i == boxes.size() - 1 && i > 0) {   // the top flats stand back, the stair hall does not
                 List<Box> all = new ArrayList<>();
                 all.add(hall(b));
@@ -195,7 +213,8 @@ final class Tenement {
         if (gallery) gallery();
         if (arcade) arcade();
         if (face == Front.LOGGIA) loggia();
-        if (face == Front.ORIELS) for (int i = 0; i < rows.size() - (terrace && rows.size() > 1 ? 1 : 0); i++) for (int[] a : flats) oriel((a[1] + a[2]) / 2, i);
+        if (face == Front.ORIELS) for (int i = 0; i < rows.size() - (terrace && rows.size() > 1 || rows.size() > 2 ? 1 : 0); i++) for (int[] a : flats) oriel((a[1] + a[2]) / 2, i);
+        if (oriels() >= 0) for (int[] a : flats) oriel((a[1] + a[2]) / 2, oriels());
     }
 
     private void post(int x, int y, int z) {
@@ -253,10 +272,11 @@ final class Tenement {
 
     /** An oriel three wide before the bedchamber of a flat: glass in timber or stone, turned lattice in hot countries; a seat in it. */
     private void oriel(int c, int i) {
-        int y0 = rows.get(i)[0], y1 = rows.get(i)[1], z = z0 - 1;
+        int y0 = rows.get(i)[0], y1 = rows.get(i)[1], z0 = boxes.get(i).z0(), z = z0 - 1;
+        boolean single = face != Front.ORIELS, top = i == rows.size() - 1 || single || rows.size() > 2 && i == rows.size() - 2;
         boolean screen = l.flat || l.t == Tradition.TROPICS, stone = l.above == Wall.LIME && !screen || l.above == Wall.STONE;
         for (int x = c - 1; x <= c + 1; x++) {
-            if (i == 0) k.set(x, y0 - 1, z, stair(stone ? step() : l.bracket, x < c ? Direction.EAST : x > c ? Direction.WEST : Direction.SOUTH, true));
+            if (i == 0 || single) k.set(x, y0 - 1, z, stair(stone ? step() : l.bracket, x < c ? Direction.EAST : x > c ? Direction.WEST : Direction.SOUTH, true));
             k.set(x, y0, z, stone ? l.infill.at(x, y0, z) : screen ? l.board : l.boards.at(x, y0, z));
             for (int y = y0 + 1; y < y1; y++) k.set(x, y, z, screen ? l.fence : l.pane);
             k.set(x, y1, z, stone ? l.p.dressed() : Frame.log(l.post, Direction.Axis.X));
@@ -267,6 +287,7 @@ final class Tenement {
             k.set(c, y, z0, y == y0 ? stair(l.boardStair, Direction.NORTH, false) : Frame.AIR);
         }
         if (i == rows.size() - 1 - (terrace && rows.size() > 1 ? 1 : 0) && terrace) for (int x = c - 1; x <= c + 1; x++) k.set(x, y1 + 1, z, bottom(l.boardSlab));
+        else if (top && i < rows.size() - 1) for (int x = c - 1; x <= c + 1; x++) k.put(x, y1 + 1, z, bottom(l.boardSlab));
     }
 
     /** Open galleries along the back of the flats, reached from the stair. */
@@ -494,7 +515,7 @@ final class Tenement {
             sh.sign(s, a[3] == 1 ? door - 1 : door + 1, 2);
         }
         if (l.t == Tradition.SAVANNA && l.flat) shaded();
-        if (face == Front.BALCONIES) for (int i = 0; i < rows.size() - (terrace && rows.size() > 1 ? 1 : 0); i++) for (int[] a : flats) {   // narrow balconies with an iron rail
+        if (face == Front.BALCONIES) for (int i = 0; i < rows.size() - (terrace && rows.size() > 1 || rows.size() > 2 ? 1 : 0); i++) for (int[] a : flats) {   // narrow balconies with an iron rail
             int mid = (a[1] + a[2]) / 2, y = rows.get(i)[0], c = mid;
             for (int o = 0; o < 3; o++) {   // before the window nearest to the middle
                 boolean m = !Kit.full(k.at(mid + o, y + 1, z0)), n = !Kit.full(k.at(mid - o, y + 1, z0));
