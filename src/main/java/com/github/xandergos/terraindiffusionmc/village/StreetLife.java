@@ -639,7 +639,7 @@ final class StreetLife {
                 boolean put = false;
                 for (double off = w.r.halfAt(i) - 0.6; off > 1.5 && !put; off -= 0.5) {
                     int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
-                    if (!spare(x, z, 4) || !l.alone(x, z) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !aside(x, z, out) || kept(kept, x, z) || !roomy(x, l.y(x, z), z, k)) continue;
+                    if (!spare(x, z, 4) || !l.alone(x, z) || f.stall(x, z) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !aside(x, z, out) || kept(kept, x, z) || !roomy(x, l.y(x, z), z, k)) continue;
                     long v = r.own();
                     Things.Age age = Things.ageOf(0.1 * w.upkeep, v);
                     Greens.pit(l, x, z, l.y(x, z), pit, k == Things.Tree.PLANE && age == Things.Age.OLD, pal, f.stones, f.p.tAnn);
@@ -784,7 +784,7 @@ final class StreetLife {
         if (far(waters, x, z, 34) && u < 0.45 && !l.trunk(x - 1, z - 1) && !l.trunk(x + 1, z + 1) && !l.trunk(x - 1, z + 1) && !l.trunk(x + 1, z - 1)) {
             Monuments.openWell(l, x, z, y, pal, al == Direction.EAST, w.stage >= 2);
             waters.add(new int[]{x, z});
-        } else if (u < 0.75 && k != Things.Tree.NONE && roomy(gx, y, gz, k) && l.alone(gx, gz)) {
+        } else if (u < 0.75 && k != Things.Tree.NONE && roomy(gx, y, gz, k) && l.alone(gx, gz) && !f.stall(gx, gz)) {
             Things.tree(l, gx, gz, y, k, Things.ageOf(0.15, h), Things.Use.STREET, h);
             int bx = x + to.getStepX(), bz = z + to.getStepZ();
             if (w.stage >= 2 && deep == 2) Things.bench(l, bx, bz, y, r.next() < 0.5 ? al : al.getOpposite(), to, 2, pal, w.stage >= 5);

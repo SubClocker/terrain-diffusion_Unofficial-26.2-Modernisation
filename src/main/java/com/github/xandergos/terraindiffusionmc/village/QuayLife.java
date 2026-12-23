@@ -322,7 +322,7 @@ final class QuayLife {
             // between the benches a tree with room to pass behind it, else a bush in the ground
             if (q.stage >= 2 && r.next() < 0.6 && fits(c + 4, 1, rows > 1 ? 1 : 0, 1)) {
                 int w = q.frontAt(c + 4) - (rows > 1 ? 1 : 0), y = q.yAt(c + 4);
-                if (q.stage >= 3 && Things.treeOf(pal, false, 0.5) != Things.Tree.NONE && f.room(x(c + 4, w), z(c + 4, w), 4)) {
+                if (q.stage >= 3 && Things.treeOf(pal, false, 0.5) != Things.Tree.NONE && f.room(x(c + 4, w), z(c + 4, w), 4) && l.alone(x(c + 4, w), z(c + 4, w)) && !f.stall(x(c + 4, w), z(c + 4, w))) {
                     Greens.pit(l, x(c + 4, w), z(c + 4, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
                     Things.tree(l, x(c + 4, w), z(c + 4, w), y, Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)), Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
                 } else Greens.bed(l, x(c + 4, w), z(c + 4, w), y, al, 1, pal, f.p.tAnn, r.own());
@@ -336,7 +336,7 @@ final class QuayLife {
         if (k == Things.Tree.FRUIT) k = Things.treeOf(pal, true, 0.5);
         int gap = 7 + (int) (r.next() * 3);
         for (int c = a + 2; c < b - 1; c += gap) {
-            if (fits(c, 1, rows > 1 ? 1 : 0, 1) && l.alone(x(c, q.frontAt(c) - (rows > 1 ? 1 : 0)), z(c, q.frontAt(c) - (rows > 1 ? 1 : 0)))) {
+            if (fits(c, 1, rows > 1 ? 1 : 0, 1) && l.alone(x(c, q.frontAt(c) - (rows > 1 ? 1 : 0)), z(c, q.frontAt(c) - (rows > 1 ? 1 : 0))) && !f.stall(x(c, q.frontAt(c) - (rows > 1 ? 1 : 0)), z(c, q.frontAt(c) - (rows > 1 ? 1 : 0)))) {
                 int w = q.frontAt(c) - (rows > 1 ? 1 : 0), y = q.yAt(c);
                 Greens.pit(l, x(c, w), z(c, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
                 Things.tree(l, x(c, w), z(c, w), y, k, Things.ageOf(0, r.own()), Things.Use.STREET, r.own());

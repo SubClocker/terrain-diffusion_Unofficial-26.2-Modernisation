@@ -398,13 +398,28 @@ final class PlazaLook {
 
     /** A young or grown tree in a pit of its own; true where it found room. */
     private boolean small(int x, int z, Things.Tree k, long v) {
-        if (!g.fits(x, z, 1, 1, 1) || k == Things.Tree.NONE || !l.alone(x, z)) return false;
+        if (!g.fits(x, z, 1, 1, 1) || k == Things.Tree.NONE || !l.alone(x, z) || f.stall(x, z)) return false;
         for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall
         int y = l.y(x, z);
         Greens.pit(l, x, z, y, Greens.pit(q.stage, q.seed), false, pal, st, f.p.tAnn);
-        Things.tree(l, x, z, y, k, Things.ageOf(0.05, v), Things.Use.SQUARE, v);
+        Things.Age age = Things.ageOf(0.05, v);
+        // an old plane is two blocks thick: it has a seat of its own ({@link #tree}) or none
+        Things.tree(l, x, z, y, k, k == Things.Tree.PLANE && age == Things.Age.OLD ? Things.Age.GROWN : age, Things.Use.SQUARE, v);
         return true;
+    }
+
+    /** Takes the free columns round the old trees of the square, so that no stall comes to stand before a trunk; gives back which. */
+    private List<int[]> shade() {
+        List<int[]> all = new ArrayList<>();
+        for (Things.Planting p : l.trees) if (q.in(p.x(), p.z()))
+            for (int dz = -PlanFurniture.STALL; dz <= PlanFurniture.STALL + 1; dz++) for (int dx = -PlanFurniture.STALL; dx <= PlanFurniture.STALL + 1; dx++) {
+                int x = p.x() + dx, z = p.z() + dz;
+                if (l.taken(x, z)) continue;
+                l.take(x, z);
+                all.add(new int[]{x, z});
+            }
+        return all;
     }
 
     /** The trees of the square: an arrangement by its kind and size, another where that finds no room, two on the largest. */
@@ -522,6 +537,7 @@ final class PlazaLook {
                 boolean rows = q.stage >= 3 && r.next() < 0.6 || q.kind == Plaza.Kind.LONG;
                 Direction face = Direction.from2DDataValue((int) (r.next() * 4));
                 int[] last = null;
+                List<int[]> shade = shade();
                 for (int e = 0; e < most; e++) {
                     Plot b = Plot.of(BuildingType.MARKET_STALL, (int) (r.next() * 2), rows ? face : Direction.from2DDataValue((int) (r.next() * 4)), 0);
                     int[] at = null;
@@ -543,6 +559,7 @@ final class PlazaLook {
                     done++;
                     g.count();
                 }
+                for (int[] c : shade) l.taken[l.t.i(c[0], c[1])] = false;
             }
             case POTS, TIMBER, HAY, CLOTH, WAGONS -> {
                 int most = Math.max(1, Math.min(4, q.area / 150));

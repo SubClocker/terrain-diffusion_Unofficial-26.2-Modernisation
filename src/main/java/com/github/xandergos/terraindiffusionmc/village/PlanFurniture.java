@@ -553,6 +553,15 @@ abstract class PlanFurniture extends PlanSquares {
         return false;
     }
 
+    /** How many blocks between a trunk and a market stall stay free. */
+    static final int STALL = 3;
+
+    /** Whether a market stall stands too near for a tree in a column. */
+    boolean stall(int x, int z) {
+        for (Plot b : plots) if (b.type == BuildingType.MARKET_STALL && !b.gone && x >= b.minX - STALL && x < b.minX + b.sizeX() + STALL && z >= b.minZ - STALL && z < b.minZ + b.sizeZ() + STALL) return true;
+        return false;
+    }
+
     /** Whether a street column can carry something and still leave {@code clear} columns to pass. */
     boolean room(int x, int z, int clear) {
         if (!l.walkable(x, z) || l.taken(x, z) || over != null && over[t.i(x, z)] || (l.lv[t.i(x, z)] & 1) != 0 || l.stair[t.i(x, z)] != 0) return false;
