@@ -388,6 +388,25 @@ public final class GrowthCheck {
         return false;
     }
 
+    /** With -Dshow=true: the ground round a door that nobody reaches, as kind and height of the floor against the door's. */
+    private static void show(SettlementPlan p, Ground g, int x0, int y0, int z0) {
+        for (int z = z0 - 9; z <= z0 + 9; z++) {
+            StringBuilder o = new StringBuilder();
+            for (int x = x0 - 9; x <= x0 + 9; x++) {
+                int y = y0 + 6;
+                while (y > y0 - 9 && !g.get(x, y - 1, z).blocksMotion()) y--;
+                o.append(x == x0 && z == z0 ? " *" : " ").append("-SQPYGFUEBJKbvWT".charAt(p.kindAt(x, z))).append(y - y0);
+            }
+            System.out.println("MAP" + o);
+        }
+        for (int z = z0 - 4; z <= z0 + 4; z++)
+            for (int x = x0 - 4; x <= x0 + 4; x++) {
+                StringBuilder o = new StringBuilder("AT " + (x - x0) + " " + (z - z0) + ":");
+                for (int y = y0 - 1; y <= y0 + 2; y++) o.append(' ').append(BuiltInRegistries.BLOCK.getKey(g.get(x, y, z).getBlock()).getPath());
+                System.out.println(o);
+            }
+    }
+
     /** Draws a place, {@code wide} with all that lies round it, and counts what broke off or is missing. */
     /** With -Dfields=true every place is drawn with its fields and roads, not only one in ten. */
     private static final boolean FIELDS = Boolean.getBoolean("fields");
@@ -452,6 +471,11 @@ public final class GrowthCheck {
                 }
                 if (reached(p, g, x, b.groundY(), z)) continue;
                 shut++;
+                if (Boolean.getBoolean("show")) {
+                    show(p, g, x, b.groundY(), z);
+                    System.out.println("AT " + b.type() + " variant " + b.variant() + " facing " + b.facing() + " corner " + b.minX() + " " + b.groundY() + " " + b.minZ() + " seed " + b.seed() + "L " + b.palette().tradition() + " wealth " + b.wealth() + " repair " + b.repair() + " floors " + b.floors()
+                            + " garden " + b.garden() + " joined " + b.joinLeft() + " " + b.joinRight() + " side " + b.side() + " land " + java.util.Arrays.toString(b.terrainLocal()));
+                }
                 if (closed.length() < 600) closed += " " + b.type() + " at " + x + " " + b.groundY() + " " + z + ";";
             }
             if (have >= 0.95 * want && want > 0) continue;
