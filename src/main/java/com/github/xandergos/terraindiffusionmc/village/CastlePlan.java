@@ -115,7 +115,7 @@ final class CastlePlan {
 
     void draw(BlockSink sink, int chunkX, int chunkZ) {
         if (work.touches(chunkX, chunkZ)) work.draw(sink, chunkX, chunkZ);
-        for (BuildingSite b : sites) if (SettlementPlacer.touches(b, chunkX << 4, chunkZ << 4)) BuildingCatalogue.place(b, new Paving.Mason(sink));
+        for (BuildingSite b : sites) if (SettlementPlacer.touches(b, chunkX << 4, chunkZ << 4)) BuildingCatalogue.place(b, new Paving.Mason(new Barns(sink)));
         if (way.touches(chunkX, chunkZ)) way.draw(sink, chunkX, chunkZ);
         for (Being b : beings) {
             if ((int) Math.floor(b.x) >> 4 != chunkX || (int) Math.floor(b.z) >> 4 != chunkZ) continue;
@@ -135,7 +135,19 @@ final class CastlePlan {
         Overlay o = new Overlay(t);
         report = castle.draw(stage, new Sheet(o));
         work = o.bake();
+        beasts();
         return this;
+    }
+
+    /** Those who live in the barns outside: as many as the number for the size of the castle leaves over ({@link Castle#beings}). */
+    private void beasts() {
+        int[] left = Castle.beings(s.of().holder(), stage);
+        for (Being b : beings) if (b.villager) left[1]--; else if (!b.kind.equals("iron_golem")) left[2]--;
+        for (BuildingSite b : sites) BuildingCatalogue.place(b, new Sheet(new Overlay(t)) {
+            @Override public void spawnVillager(double x, double y, double z, String profession) { if (left[1]-- > 0) super.spawnVillager(x, y, z, profession); }
+
+            @Override public void spawnAnimal(double x, double y, double z, String type) { if (left[2]-- > 0) super.spawnAnimal(x, y, z, type); }
+        });
     }
 
     /** How a way is tried: half width, grade aimed at and steepest, deepest cut and highest fill, what a steep block costs and what a bend. */
@@ -274,7 +286,7 @@ final class CastlePlan {
     }
 
     /** What the castle is drawn on: the ground of the plan with everything set so far. */
-    private final class Sheet implements BlockSink {
+    private class Sheet implements BlockSink {
         private static final BlockState AIR = Blocks.AIR.defaultBlockState(), EARTH = Blocks.DIRT.defaultBlockState();
         private final Overlay o;
 
@@ -300,5 +312,28 @@ final class CastlePlan {
         public void spawnVillager(double x, double y, double z, String profession) { beings.add(new Being(x, y, z, profession, true)); }
 
         public void spawnAnimal(double x, double y, double z, String type) { beings.add(new Being(x, y, z, type, false)); }
+    }
+
+    /** Takes the blocks of the barns; their animals come with the others ({@link #beasts}). */
+    private record Barns(BlockSink to) implements BlockSink {
+        public boolean writable(int x, int z) { return to.writable(x, z); }
+
+        public BlockState get(int x, int y, int z) { return to.get(x, y, z); }
+
+        public void set(int x, int y, int z, BlockState b) { to.set(x, y, z, b); }
+
+        public int surface(int x, int z) { return to.surface(x, z); }
+
+        public int waterSurface(int x, int z) { return to.waterSurface(x, z); }
+
+        public int minY() { return to.minY(); }
+
+        public int maxY() { return to.maxY(); }
+
+        public void spawnVillager(double x, double y, double z, String profession) { }
+
+        public boolean plant(KeptTree tree) { return to.plant(tree); }
+
+        public void sign(int x, int y, int z, BlockState state, String[] lines) { to.sign(x, y, z, state, lines); }
     }
 }
