@@ -234,35 +234,45 @@ abstract class LoneStand {
         }
 
         /**
-         * The one with this id in its own frame, planned now if it is not there; null where nothing found room.
+         * The one with this id in its own frame, planned now if it is not there; null where nothing found room. Null too,
+         * with {@link SettlementIndex#missed}, where the plan lacked something of the ground, the roads or the houses, as when the
+         * world is being closed: nothing of that is kept, and it is planned again for the next who asks.
          *
          * @param world the opened world it was found in
          * @param shift how far west of the caller's frame its own lies
-         * @param none  is told once that nothing did
+         * @param none  is told once that nothing did, which is written down for good
          */
         S of(long id, int world, int shift, Supplier<S> plan, Runnable none) {
             CompletableFuture<S> f = all.get(id);
             if (f == null) {
                 Home h = Home.now();
-                if (world != h.world()) return null;   // one of a world that is closed
+                if (world != h.world()) {   // one of a world that is closed
+                    SettlementIndex.miss();
+                    return null;
+                }
                 CompletableFuture<S> mine = new CompletableFuture<>();
                 f = h.put(all, id, mine);
                 if (f == mine) {
+                    int before = RoadNetwork.misses();
                     S s = null;
+                    boolean known = false;
                     try {
                         s = plan.get();
-                        if (s == null) none.run();
+                        known = RoadNetwork.misses() == before && h.still();
+                        if (known && s == null) none.run();
                     } catch (RuntimeException e) {
-                        all.remove(id, mine);
+                        known = false;
                         BROKEN.incrementAndGet();
                         LoggerFactory.getLogger(LoneStand.class).warn("Planning the {} {} failed", what, id, e);
                     } finally {
-                        mine.complete(s);
+                        if (!known) all.remove(id, mine);
+                        mine.complete(known ? s : null);
                     }
                 }
             }
             S s = f.join();
             if (s != null) see(new Seen(s, id, shift), world);
+            else if (all.get(id) != f) SettlementIndex.miss();   // it was given up, by whichever thread
             return s;
         }
 

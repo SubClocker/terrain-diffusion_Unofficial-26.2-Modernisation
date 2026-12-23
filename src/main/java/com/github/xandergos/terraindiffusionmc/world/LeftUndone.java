@@ -4,6 +4,8 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ImposterProtoChunk;
 import org.slf4j.LoggerFactory;
 
 import java.util.Set;
@@ -16,13 +18,23 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Plans and roads are worked out by one thread and shared by all, so once a single chunk was told less than there is,
  * every chunk whose decoration ends after that is left out.
+ *
+ * <p>The chunk itself carries the mark, not its place: Distant Horizons decorates chunks of its own, which may lie where the
+ * world has one that somebody has built in. Nobody has been in a marked one, as it is not finished before the players are gone.
  */
 public final class LeftUndone {
+    /** What every chunk has: whether it is being decorated, or is left as it is. */
+    public interface Mark {
+        boolean terrainDiffusionMc$undone();
+
+        void terrainDiffusionMc$undone(boolean undone);
+    }
+
     private record Place(ResourceKey<Level> level, long chunk) {
     }
 
-    /** Those that are being decorated, and those that are left as they are. */
-    private static final Set<Place> CHUNKS = ConcurrentHashMap.newKeySet();
+    /** Those that were not saved. */
+    private static final Set<Place> REFUSED = ConcurrentHashMap.newKeySet();
     private static final ThreadLocal<boolean[]> DECORATING = ThreadLocal.withInitial(() -> new boolean[1]);
     private static volatile boolean stopping, doubt;
 
@@ -35,9 +47,9 @@ public final class LeftUndone {
     }
 
     /** This thread begins to decorate a chunk. */
-    public static void begin(ServerLevel level, ChunkPos chunk) {
+    public static void begin(ChunkAccess chunk) {
         DECORATING.get()[0] = true;
-        CHUNKS.add(new Place(level.dimension(), chunk.pack()));
+        ((Mark) chunk).terrainDiffusionMc$undone(true);
     }
 
     /** This thread was told less than there is, or gave something up. */
@@ -45,21 +57,30 @@ public final class LeftUndone {
         if (stopping && DECORATING.get()[0]) doubt = true;
     }
 
-    /** This thread has decorated a chunk. One where it fails on the way stays in the list: it is half done. */
-    public static void end(ServerLevel level, ChunkPos chunk) {
+    /** This thread has decorated a chunk. One where it fails on the way keeps its mark: it is half done. */
+    public static void end(ChunkAccess chunk) {
         DECORATING.get()[0] = false;
-        if (!doubt) CHUNKS.remove(new Place(level.dimension(), chunk.pack()));
+        if (!doubt) ((Mark) chunk).terrainDiffusionMc$undone(false);
     }
 
-    /** Whether a chunk must not be saved, nor the creatures in it. */
-    public static boolean is(ServerLevel level, ChunkPos chunk) {
-        return stopping && CHUNKS.contains(new Place(level.dimension(), chunk.pack()));
+    /** Whether a chunk must not be saved; its creatures are then not saved either ({@link #refused}). */
+    public static boolean refuse(ServerLevel level, ChunkAccess chunk) {
+        if (!stopping) return false;
+        ChunkAccess c = chunk instanceof ImposterProtoChunk i ? i.getWrapped() : chunk;
+        if (!((Mark) c).terrainDiffusionMc$undone()) return false;
+        REFUSED.add(new Place(level.dimension(), chunk.getPos().pack()));
+        return true;
+    }
+
+    /** Whether the chunk there was not saved. */
+    public static boolean refused(ServerLevel level, ChunkPos chunk) {
+        return stopping && REFUSED.contains(new Place(level.dimension(), chunk.pack()));
     }
 
     /** The server has stopped. */
     public static void closed() {
-        if (!CHUNKS.isEmpty()) LoggerFactory.getLogger(LeftUndone.class).info("{} chunks were not saved, as not everything in them could be worked out while the world was closed. They are made anew the next time", CHUNKS.size());
-        CHUNKS.clear();
+        if (!REFUSED.isEmpty()) LoggerFactory.getLogger(LeftUndone.class).info("{} chunks were not saved, as not everything in them could be worked out while the world was closed. They are made anew the next time", REFUSED.size());
+        REFUSED.clear();
         stopping = doubt = false;
     }
 }

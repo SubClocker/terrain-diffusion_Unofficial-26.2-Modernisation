@@ -21,6 +21,6 @@ public class EntityStorageUndoneMixin {
 
     @Inject(method = "storeEntities", at = @At("HEAD"), cancellable = true)
     private void terrainDiffusionMc$withItsChunk(ChunkEntities<Entity> entities, CallbackInfo ci) {
-        if (LeftUndone.is(this.level, entities.getPos())) ci.cancel();
+        if (LeftUndone.refused(this.level, entities.getPos())) ci.cancel();
     }
 }

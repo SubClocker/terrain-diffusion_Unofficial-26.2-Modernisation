@@ -130,6 +130,8 @@ public final class SettlementPlan {
     List<net.minecraft.core.BlockPos> rests;
     /** The light of a port, or null; the last of {@link #buildings}. */
     public BuildingSite light;
+    /** Whether something was missing: the plan is not kept, and nothing that is made of it either. */
+    boolean less;
     /** What will be built next if the settlement grows, in this order; their ground is kept open. */
     public final List<BuildingSite> next = new ArrayList<>();
     /** Bridges in the settlement, by kind (for tools). */
