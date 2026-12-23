@@ -8,8 +8,9 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
  *
  * <p>A wall that stands aslant to the grid of the world cannot be even in blocks: it comes out as pillars one block wide. So
  * its faces are turned into the grid here: each piece of the wall, as wide as the joints are apart, takes over its whole width
- * the heights of the ground at its middle, and the corners between the pieces make up for the slant. Where the wall stands and
- * how high it is stays the same. Some pieces also break into ledges a few metres deep.
+ * the heights of the ground at its middle, and the corners between the pieces make up for the slant. The pieces differ in width
+ * and in how far they stand out, so a slanting wall does not become a stair of equal corners. Where the wall stands and how
+ * high it is stays the same. Some pieces also break into ledges a few metres deep.
  *
  * <p>All lengths are metres; the pattern is a pure function of the block's place.
  */
@@ -27,6 +28,8 @@ public final class JointFaces {
     private static final double WIDE = sw("jfw", 19), VARIES = sw("jfs", 0.9);
     /** Share of the pieces with ledges, and the mean depth (m) of a ledge with the face above it. */
     private static final double LEDGED = sw("jfl", 0.3), DEEP = sw("jfd", 9.4);
+    /** How far (m) a face stands before or behind the line of the wall at most: some joint blocks have gone, others not yet. */
+    private static final double SETBACK = sw("jfb", 4);
     /** How far (m) from a block, at most, the place lies whose height it takes. */
     public static final double REACH = 40;
     private static final long SEED = 0x71F3;
@@ -60,6 +63,7 @@ public final class JointFaces {
             int of = (int) (Geology.mix(h + 1) >>> 40), l = cell(t, of, s + 6);
             step = (joint(l, of, s + 6) + joint(l + 1, of, s + 6)) / 2 * deep;
         }
+        step += SETBACK * (2 * Geology.u01(Geology.hash(SEED, key, k, 0, s + 7)) - 1);
         int along = (int) Math.floor((q + Math.max(-REACH, Math.min(REACH, mid - q))) / bm);
         int up = (int) Math.floor(step / bm);
         to[0] = alongX ? along : up;

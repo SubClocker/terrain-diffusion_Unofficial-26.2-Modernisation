@@ -142,6 +142,30 @@ their spacing (9 to 30 m) and how far the pieces stand apart differ from block t
 whole. The face of a block is a facet that leans between its joints, so walls show buttresses, corners and flutes but no
 ruled lines; joints are close in some stretches of a wall and rare in others.
 
+**Even faces.** A wall that stands aslant to the grid of the world cannot be even in blocks: it breaks into pillars one block
+wide, and lidar walls turned into blocks do the same. So on slopes of more than some 40° the wall is parted into pieces as
+wide as its joints stand apart. Each piece runs along the grid and takes over its whole width the heights of the ground at
+its middle; between two pieces is a sharp corner, which makes up for the slant. The pieces differ in width and stand up to
+4 m before or behind the line of the wall, and some break into ledges a few metres deep. Where the wall stands, its height and
+its mean slope stay the same. Clay and shale, gentle ground and the banks a river cut keep their shape. The width is from
+lidar ground of 1 m (windows of 900 m, walls of 50 to 62°): how far one can go along a face before it has turned by 20°.
+
+| Place | Rock | Middle | Middle half |
+|---|---|---|---|
+| Longs Peak | granite | 22 m | 13-39 m |
+| Teton Range | gneiss and granite | 19 m | 12-31 m |
+| Black Canyon of the Gunnison | gneiss | 23 m | 14-45 m |
+| Mount Whitney | granite | 24 m | 13-42 m |
+| Grand Canyon | bedded | 21 m | 13-33 m |
+| Canyonlands | sandstone, bedded | 23 m | 14-60 m |
+| Zion | massive sandstone | 52 m | 26-113 m |
+
+The mod uses a mean of 19 m, and never less than three blocks. Zion's far wider faces are not made yet.
+
+**Great faces.** In granite and gneiss, and more weakly in thick hard beds, the even slope between two ledges is taken up by
+one tall sheer face, 30 to 75 % of the height of a strip some 75 m wide and 200 m long, with slabs above and below it. The
+faces follow whichever of four joint directions runs nearest to the wall.
+
 **Weathering of the face**, block by block: soft beds are cut back and hard ones overhang a little, as before; blocks one
 block thick are no longer left standing (see [Fins](#no-more-fins)).
 
