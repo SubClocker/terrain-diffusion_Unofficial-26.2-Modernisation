@@ -1276,8 +1276,8 @@ public final class LocalTerrainProvider {
         if (groundDetail) {
             long tg = System.nanoTime();
             int gp = GroundDetail.HALO_NATIVE;
-            float[][] gw = pipeline.get(i1n - gp, j1n - gp, i2n + gp, j2n + gp, true);
-            GroundDetail.Field field = new GroundDetail.Field(gw[0], pipeline.reliefClimate(i1n - gp, j1n - gp, i2n + gp, j2n + gp, gw[0], gw[1]), i1n - gp, j1n - gp,
+            float[][] gw = pipeline.getRelief(i1n - gp, j1n - gp, i2n + gp, j2n + gp);
+            GroundDetail.Field field = new GroundDetail.Field(gw[0], gw[1], i1n - gp, j1n - gp,
                     (i2n - i1n) + 2 * gp, (j2n - j1n) + 2 * gp);
             GroundDetail.TIMES[4] += System.nanoTime() - tg;
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),

@@ -105,7 +105,7 @@ final class HillRelief {
         double dx = RES / per;
         int i0 = bi * B + SHIFT - O - M, j0 = bj * B + SHIFT - O - M;
         int pad = 2, nn = N + 2 * pad;
-        float[][] g = p.get(i0 - pad, j0 - pad, i0 + N + pad, j0 + N + pad, true);
+        float[][] g = p.getRelief(i0 - pad, j0 - pad, i0 + N + pad, j0 + N + pad);
         float hi = -Float.MAX_VALUE, lo = Float.MAX_VALUE;
         for (float v : g[0]) {
             hi = Math.max(hi, v);
@@ -383,7 +383,7 @@ final class HillRelief {
         int edge = 2 * S;   // lattice points around, to see where the pile of beds changes
         int R = LandformMetrics.R_LARGE, pad = Math.max(R, SMOOTH) + edge + 1;
         int i0 = bi * RB * S, j0 = bj * RB * S, n = RB * S + 2 * pad;
-        float[][] g = p.get(i0 - pad, j0 - pad, i0 - pad + n, j0 - pad + n, true);
+        float[][] g = p.getRelief(i0 - pad, j0 - pad, i0 - pad + n, j0 - pad + n);
         float[] e = g[0];
         float[] smooth = blur(e, n, 1.5);
         double[] sum = new double[(n + 1) * (n + 1)];
