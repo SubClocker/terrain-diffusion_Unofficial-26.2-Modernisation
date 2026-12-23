@@ -129,7 +129,7 @@ public final class LocalTerrainProvider {
      * climate requests in the order they came. Every job is a function of the world alone, so the
      * order changes how long each waits and nothing else.
      */
-    private static final ExecutorService INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
+    private static final java.util.concurrent.ThreadPoolExecutor INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
             0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.PriorityBlockingQueue<>(), r -> {
         Thread t = new Thread(r, "terrain-diffusion-inference");
         t.setDaemon(true);
@@ -143,15 +143,80 @@ public final class LocalTerrainProvider {
     private static final class Job<T> extends FutureTask<T> implements Comparable<Job<?>> {
         final int priority;
         final long order = JOB_CLOCK.incrementAndGet();
+        private final Wish wish;
 
         Job(Callable<T> task, int priority) {
+            this(task, priority, null);
+        }
+
+        Job(Callable<T> task, int priority, Wish wish) {
             super(task);
             this.priority = priority;
+            this.wish = wish;
+        }
+
+        @Override
+        public void run() {
+            RUNNING.set(wish);
+            try {
+                super.run();
+            } finally {
+                RUNNING.remove();
+            }
         }
 
         @Override
         public int compareTo(Job<?> o) {
             return priority != o.priority ? Integer.compare(priority, o.priority) : Long.compare(order, o.order);
+        }
+    }
+
+    /** Terrain asked for that nobody waits for any more ({@link Wish#drop}). */
+    public static final class Unwanted extends RuntimeException {
+        public Unwanted() {
+            super("no longer wanted", null, false, false);
+        }
+    }
+
+    /**
+     * What the terrain asked for in {@link #forWish} is needed for. When it is dropped, whoever asked gets {@link Unwanted}:
+     * work that waits for its turn is not begun, and work under way ends before the next window of a model. The windows
+     * made by then are kept.
+     */
+    public static final class Wish {
+        private volatile boolean gone;
+        private Job<?> job;
+
+        public synchronized void drop() {
+            gone = true;
+            if (job != null) INFERENCE_EXECUTOR.remove(job);
+            if (job != null) job.cancel(false);
+        }
+
+        private synchronized void waitsFor(Job<?> j) {
+            if (gone && j != null) throw new Unwanted();
+            job = j;
+        }
+    }
+
+    private static final ThreadLocal<Wish> WISH = new ThreadLocal<>(), RUNNING = new ThreadLocal<>();
+
+    static {
+        com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
+            Wish w = RUNNING.get();
+            if (w != null && w.gone) throw new Unwanted();
+        };
+    }
+
+    /** Does {@code task}; the terrain this thread asks for in it can be let go with {@link Wish#drop}. */
+    public static <T> T forWish(Wish wish, Callable<T> task) throws Exception {
+        Wish before = WISH.get();
+        WISH.set(wish);
+        try {
+            return task.call();
+        } finally {
+            if (before == null) WISH.remove();
+            else WISH.set(before);
         }
     }
 
@@ -396,7 +461,14 @@ public final class LocalTerrainProvider {
         if (p == null) return null;
         var h = p.pipeline.hydro();
         if (instancePlanet) cj = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(cj, com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS);
-        return h != null ? h.peekClimate(ci, cj) : null;
+        float[] c = h != null ? h.peekClimate(ci, cj) : null;
+        PlanetMap pm = c != null && instancePlanet ? p.pipeline.planet() : null;
+        if (pm != null) {   // the rivers' cells keep the climate that carves the ground; the world's own is asked for here
+            float[] y = pm.yearShift(cj, ci);
+            c[1] += y[0];
+            c[3] = Math.max(0f, c[3] + y[1]);
+        }
+        return c;
     }
 
     /** Regions of the drainage network asked for by {@link #requestClimate} and not solved yet. */
@@ -574,6 +646,8 @@ public final class LocalTerrainProvider {
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;   // 1 bit
         f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.hills() ? 0 : 1) << 12;   // 1 bit (off: they are on by default)
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus() ? 0 : 1) << 13;   // 1 bit
         return f;
     }
 
@@ -601,9 +675,24 @@ public final class LocalTerrainProvider {
 
     /** Runs a task on the inference thread ahead of the game's tiles and waits for it. */
     private static <T> T submitToInferenceThread(Callable<T> task) throws Exception {
-        Job<T> job = new Job<>(task, INTERACTIVE);
-        INFERENCE_EXECUTOR.execute(job);
-        return job.get();
+        Wish wish = WISH.get();
+        Job<T> job = new Job<>(task, INTERACTIVE, wish);
+        if (wish == null) {
+            INFERENCE_EXECUTOR.execute(job);
+            return job.get();
+        }
+        wish.waitsFor(job);
+        try {
+            INFERENCE_EXECUTOR.execute(job);
+            return job.get();
+        } catch (java.util.concurrent.CancellationException e) {
+            throw new Unwanted();
+        } catch (java.util.concurrent.ExecutionException e) {
+            // (the job came to its next window between the two steps of Wish.drop, and ended by itself)
+            throw e.getCause() instanceof Unwanted u ? u : e;
+        } finally {
+            wish.waitsFor(null);
+        }
     }
 
     /**
@@ -1265,6 +1354,10 @@ public final class LocalTerrainProvider {
 
         // Upsample climate (4, nH, nW) → (4, H, W)
         float[] climate = upsampleClimate(climateNativeFlat, nH, nW, cropI1, cropJ1, H, W, scale, nH * scale, nW * scale);
+        // planet worlds: what shapes the ground reads the climate the relief was made with
+        float[] carving = pipeline.reliefClimate(i1p, j1p, i2p, j2p, elevNativeFlat, climateNativeFlat);
+        float[] climateRelief = carving == climateNativeFlat ? climate
+                : upsampleClimate(carving, nH, nW, cropI1, cropJ1, H, W, scale, nH * scale, nW * scale);
 
         // Landform metrics on a wider native window, cropped to the 2-pixel window above and upsampled alike.
         int bH = (i2n - i1n) + 2 * P, bW = (j2n - j1n) + 2 * P;
@@ -1294,7 +1387,7 @@ public final class LocalTerrainProvider {
             // the model's relief has no striped gullies to swap for the drainage gullies
             if (noGully != null) System.arraycopy(elevOutBig, 0, noGully, 0, noGully.length);
         } else if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
-            ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
+            ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climateRelief, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
                     noGully, glacial == null ? null
                             : upsampleChannels(glacial, 3, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale), !hills);
         }
@@ -1308,13 +1401,16 @@ public final class LocalTerrainProvider {
             long tg = System.nanoTime();
             int gp = GroundDetail.HALO_NATIVE;
             float[][] gw = pipeline.get(i1n - gp, j1n - gp, i2n + gp, j2n + gp, true);
-            GroundDetail.Field field = new GroundDetail.Field(gw[0], gw[1], i1n - gp, j1n - gp,
+            GroundDetail.Field field = new GroundDetail.Field(gw[0], pipeline.reliefClimate(i1n - gp, j1n - gp, i2n + gp, j2n + gp, gw[0], gw[1]), i1n - gp, j1n - gp,
                     (i2n - i1n) + 2 * gp, (j2n - j1n) + 2 * gp);
             GroundDetail.TIMES[4] += System.nanoTime() - tg;
+            float[][] plain = elevNoCliffs;
+            GroundDetail.Hills over = !hills ? null : (dug, level) -> HillRelief.change(pipeline, elevUp, plain, cropI1 - 1, cropJ1 - 1,
+                    H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p,
+                    new HillRelief.Rivers(rivers(), dug, level));
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink(),
-                    hills ? HillRelief.change(pipeline, elevUp, elevNoCliffs, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, i1 - 1, j1 - 1, scale,
-                            cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p) : null);
+                    over);
         }
         // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise
         // be cut and fanned over the sand); biomes still use elevSmooth
@@ -1327,13 +1423,13 @@ public final class LocalTerrainProvider {
                 before = carved;
             }
             desert = DesertDunes.apply(elevOutBig, before, elevSmoothBig, rivers == null ? null : rivers.water(),
-                    climate, terrain, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
+                    climateRelief, terrain, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
         Talus.Tile talus = null;
-        if (scale >= 2 && com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.talus()) {
+        if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
             talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
-                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, z, gh, gw, r0, c0, per, scale, cacheStamp()));
+                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()));
             if (talus.raises()) {
                 float[] near = rivers() == null ? null
                         : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
@@ -1343,7 +1439,7 @@ public final class LocalTerrainProvider {
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
                 ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
-                        elevBig, bH, bW, i1n - P, j1n - P, climate, H, W, i1, j1, scale,
+                        elevBig, bH, bW, i1n - P, j1n - P, climateRelief, H, W, i1, j1, scale,
                         BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
@@ -1540,6 +1636,8 @@ public final class LocalTerrainProvider {
     private float[] topoIndices(int i1, int j1, int i2, int j2) {
         try {
             return TopoIndices.window(pipeline, cacheStamp(), i1, j1, i2, j2);
+        } catch (Unwanted e) {
+            throw e;
         } catch (RuntimeException e) {
             LOG.warn("Topographic indices failed at native ({}, {})", i1, j1, e);
             return null;

@@ -71,6 +71,7 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec4 uCloudDriftVelMH</td><td>how fast the middle (xy) and high (zw) layers drift now (blocks per second), for the sky's reprojection</td></tr>
  *   <tr><td>vec2 uCloudDriftStep</td><td>how far the low layer has drifted since the last frame (blocks)</td></tr>
  *   <tr><td>vec4 uCloudDriftStepMH</td><td>the same of the middle (xy) and high (zw) layers</td></tr>
+ *   <tr><td>float uCloudSkyBreak</td><td>1 in the one frame in which the clouds are others at once (the first weather of a new place, weather changed by command), else 0: a pack that builds its clouds up from the frames before starts anew</td></tr>
  *   <tr><td>vec2 uAirDriftXZ</td><td>how far the air near the ground has moved (blocks), like uWindOffsetXZ but wrapping only every 2^20 blocks (streaks of wind-blown rain mist, wisps of ground fog)</td></tr>
  *   <tr><td>vec2 uDew</td><td>x dew on open surfaces around the player 0..1 (a wet sheen at dawn after a clear, calm night; it dries as the sun rises), y the share of it that is hoar frost 0..1; see {@link ClientWeather#dew}</td></tr>
  *   <tr><td>sampler2D uRiverTex</td><td>RGBA32F, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs (negative: minus the share of the sea's wave energy that land keeps from there); see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}</td></tr>
@@ -103,7 +104,7 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec4 uWaveCtl</td><td>x foam 0/1, y gust contrast (gust excess over the mean wind, 0..1), z heave 0/1, w unused</td></tr>
  *   <tr><td>vec4 uWaveAnchor</td><td>the integer block position A the waves' phases are relative to (near the camera), exact at any distance: A = zw * 4096 + xy (xy in 0..4095)</td></tr>
  *   <tr><td>vec4 uWaveNoise</td><td>offsets of the foam's lattice noises, so they are exact far from the origin: x, y ((A - drift) / 2.5 m) and z, w ((A - drift) / 0.8 m) modulo 65536 cells, drift the whitecaps' travel with the crests; uWaveNoise2 x, y the cat's-paws' ((A - air drift) / 220 m) modulo 65536, z, w unused</td></tr>
- *   <tr><td>vec4 uCloudOptions</td><td>x cloud shadows on the ground 0/1, y how far clouds are drawn (blocks, 0 to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1</td></tr>
+ *   <tr><td>vec4 uCloudOptions</td><td>x cloud shadows on the ground 0/1, y how far clouds are drawn (blocks, 0 to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 (2: they do, but the grid of the place the player was just taken to has not come yet)</td></tr>
  * </table>
  */
 public final class WeatherShaderBridge {
@@ -194,6 +195,9 @@ public final class WeatherShaderBridge {
                         context.client().level == null ? -1 : context.client().level.getGameTime());
             }
             GRID.receive(payload);
+            // (at once: up to a tick of frames is drawn before the next upload, and a new place's grid lay over the old one's
+            // texels: after every jump the old place's clouds stood there for them)
+            if (GRID.takeDirty()) uploadTexture();
             ShaderPackSetup.worldScale(payload.metresPerBlock(), payload.seaLevel());
         });
         ClientTickEvents.END_CLIENT_TICK.register(WeatherShaderBridge::tick);
@@ -209,6 +213,7 @@ public final class WeatherShaderBridge {
         seaPage = null;
         seaFrom = seaTo = seaShown = null;
         wavesFailed = false;
+        weatherTick = Long.MIN_VALUE / 2;
         WeatherMapLayers.clear();
         sentRadius = 0;
         groundMetres = Float.NaN;
@@ -621,6 +626,9 @@ public final class WeatherShaderBridge {
         if (textureId() == 0) return;
         int n = GRID.size();
         if (n <= 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        Entity eye = mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
+        if (eye != null && GRID.anotherSky(eye.getX(), eye.getZ(), time())) skyBroke = true;
         uploadTo(texture, GRID.texels(), 2 * n, n, textureSize != n);
         textureSize = n;
         if (layersTextureId() != 0) {
@@ -689,10 +697,41 @@ public final class WeatherShaderBridge {
         return new Vector2f(GRID.originX(t), GRID.originZ(t));
     }
 
+    // (the clouds are others at once: in the next frame, and in this one; and whether the last frame had weather, near and far)
+    private static boolean skyBroke, hadWeather, hadFar;
+    private static float skyBreak;
+    private static int skyFrame = Integer.MIN_VALUE;
+
+    /** uCloudSkyBreak, see the table above; frame as {@link #cloudDriftStep}'s. */
+    public static float cloudSkyBreak(int frame) {
+        if (frame != skyFrame) {
+            skyFrame = frame;
+            boolean has = gridWorldSize() > 0f, far = farWorldSize() > 0f;
+            skyBreak = skyBroke || has != hadWeather || far != hadFar ? 1f : 0f;
+            skyBroke = false;
+            hadWeather = has;
+            hadFar = far;
+        }
+        return skyBreak;
+    }
+
+    /** So long (ticks) after a jump the next grid is waited for with a plain sky; without one the pack draws its own clouds. */
+    private static final int WAIT_TICKS = 200;
+    private static long weatherTick = Long.MIN_VALUE / 2;
+
+    /** Whether the player has just been taken out of the grid: the next one is on its way. */
+    private static boolean waitsForWeather() {
+        if (gridWorldSize() > 0f) {
+            weatherTick = ticks;
+            return false;
+        }
+        return wanted && ClientWeather.active() && ticks - weatherTick < WAIT_TICKS;
+    }
+
     /**
      * The grid's width (blocks), or 0 while there is none, or while the camera is far off the
      * grid's middle (after a teleport, until the server's next grid arrives a tick or two later):
-     * then the shaders draw no regional weather, and a patched pack its own clouds.
+     * then the shaders draw no regional weather, and a patched pack its own clouds if it takes longer.
      */
     public static float gridWorldSize() {
         if (!wanted || !GRID.present()) return 0f;
@@ -1042,7 +1081,7 @@ public final class WeatherShaderBridge {
         detailTextureId();
         float reach = ClientSettings.cloudDistanceKm() * 1000f / metresPerBlock();
         return new Vector4f(ClientSettings.cloudShadows() ? 1f : 0f, reach, noiseReady() ? 1f : 0f,
-                ClientSettings.cloudReplacePack() ? 1f : 0f);
+                ClientSettings.cloudReplacePack() ? waitsForWeather() ? 2f : 1f : 0f);
     }
 
     /** The wind's slant of rain and snow (uPrecipSlant), see the table above. */

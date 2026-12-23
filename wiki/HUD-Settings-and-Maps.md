@@ -85,7 +85,7 @@ Open **Terrain Diffusion Settings**:
 - from **Mod Menu**: the mod is listed as **terrain-diffusion-mc**; click **Configure**;
 - or with the key bind **Open Terrain Diffusion settings** (unbound by default, see [Key binds](#key-binds)).
 
-The first page has a button for each kind of setting. Every change takes effect at once and is saved straight away to `config/terrain-diffusion-mc-client.properties`. These settings belong to your game only; they do not change the world or the server.
+The first page has a button for each kind of setting. Every change takes effect at once and is saved straight away to `config/terrain-diffusion-mc-client.properties`. These settings belong to your game only; they do not change the world or the server. The exception is **Deep snow**, below the buttons: it is kept in `config/terrain-diffusion-mc.properties` and counts for the worlds you open next (see [[Weather and Climate]]).
 
 ### Weather Display
 
@@ -173,6 +173,7 @@ Short grass drawn on grass blocks and leaves that stick out of the trees, in eve
 |---|---|---|---|
 | Map Colours | None, Temperature, Precipitation | None | The same as the Temperature and Rain and snow buttons on the map |
 | Wind Arrows | on / off | off | The same as the Wind button on the map |
+| Cloud Cover | on / off | off | The same as the Cloud cover button on the map |
 | Colour Opacity | 10 % to 100 % in steps of 5 % | 55 % | How strongly the colours cover the map |
 
 ## Key binds
@@ -251,6 +252,8 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `spawn_search.initial_size` | `16` | Spawn search: starts with a square this many coarse pixels wide around (0, 0)... |
 | `spawn_search.max_size` | `128` | ...and grows by 8 each try up to this size, looking for land |
 | `weather.regional` | `true` | Regional weather in Terrain Diffusion worlds. `false`: vanilla's single world-wide weather (no weather display, no shader weather, no map layers). |
+| `weather.snowpack` | `true` | Snow as deep as a snowpack model has it for the place and date. `false`: a thin layer where it snows. Also **Deep snow** on the first page of the settings; read when a world is opened. |
+| `weather.snowpack.max_layers` | `8` | The most snow layers on even ground (1 to 8; with 8, a full block, hollows hold up to twice as much). |
 | `weather.stage.3` | `on` | Layered winds of the weather simulation (thermal wind, Ekman boundary layer); `off`: the middle and high cloud move 1.3 and 1.7 times as fast as the low cloud, as before. See [[Weather and Climate]]. |
 | `weather.stage.4` | `off` | **Experimental.** `on`: cloud and precipitation physics of the weather simulation and the cloud type from the air's state, instead of the earlier relaxation rules (5 and 6 need it). Its rain does not yet match the climate maps region by region, see [[Weather and Climate]]. |
 | `weather.stage.5` | `off` | **Experimental** (needs 4). Orographic rain and rain shadows from the Smith-Barstad model. |
@@ -272,15 +275,16 @@ World options (scale, rivers, azonal biome switches) are not in either file: the
 
 ## JourneyMap weather layers
 
-With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets three buttons on the left, in a column just right of JourneyMap's zoom buttons:
+With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets four buttons on the left, in a column just right of JourneyMap's zoom buttons:
 
 | Button | What it does |
 |---|---|
 | **Temperature** | Colours the map by the air temperature |
 | **Rain and snow** | Colours where it rains or snows now, and how hard |
 | **Wind** | Draws arrows the way the wind blows, longer and redder in stronger wind |
+| **Cloud cover** | Draws the clouds as a satellite sees them: thick cloud white, thin cirrus faint, storm anvils brightest. The rafts of altocumulus stand where the sky of a patched shader pack has them |
 
-Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind can be added to either. The buttons and the Map page of the settings change the same settings.
+Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind and Cloud cover can be added to either. The buttons and the Map page of the settings change the same settings.
 
 **Temperature colours** (in your temperature unit on the legend):
 
@@ -312,7 +316,7 @@ Along the top run the **Go** box (x z, or a feature's name on a planet) and, on 
 
 Everything you set (open tab, tools, layers, display modes, the preset, the readout size, the export choices) is kept in the browser and comes back next time. Press **?** for every key and the common tasks.
 
-**Moving around.** Drag to pan, turn the mouse wheel to zoom smoothly (towards the mouse), double-click to zoom in, or use the arrow keys, **+** / **−** and the buttons on the right. **◎** / **F** (*Find me*) centres the map on you. Far out, the map is drawn from the coarse climate grid (one pixel = 256 native pixels); closer in, it loads detailed tiles at three resolutions (1, 2 and 4 native pixels per map pixel) as you need them. The view is remembered per world.
+**Moving around.** Drag to pan, turn the mouse wheel to zoom smoothly (towards the mouse), double-click to zoom in, or use the arrow keys, **+** / **−** and the buttons on the right. **◎** / **F** (*Find me*) centres the map on you. Far out, the map is drawn from the coarse climate grid (one pixel = 256 native pixels); closer in, it loads detailed tiles at three resolutions (1, 2 and 4 native pixels per map pixel) as you need them. What you look at is made first: when you move on or close the page, tiles that have left the view and are not begun yet are dropped. The view is remembered per world.
 
 **Layers.** Every view (the block map, the globe, the flat and Robinson maps, the polar maps) and the export read **one layer list**, the server's registry (`/api/layers`). The panel groups it into **Terrain, Geography, Climate, Weather now, Geology and Human** (click a group to fold it; the count shows how many are on), with a search box (**/** jumps to it, **Esc** clears it). Above the groups, **Pinned** holds the layers you starred (☆ on a row) and **Recent** the last few you switched; each row has a switch, the name, and on hover **only** (show this layer alone with the base map; click again to go back). The legend of a layer that is on folds out under its row with its opacity slider, its options and, for the feature layers, its display mode. A layer a view cannot show is greyed out with a dotted name, and its tooltip says why (for example *Rivers are carved in the detail tiles only: the planet grid has no river network*, *Plates exist only on planet worlds with worldgen.planet_tectonics on*). The choice is remembered. Layers that the page cannot draw from its own tiles (satellite, Köppen, rock, ice, plates, the weather now, the derived climate layers, the planet features) are rendered by the server as tiles on the block map and as planet textures on the world views, with the same colours everywhere, and every layer with a scale or classes has a legend in the bottom right.
 
@@ -361,7 +365,7 @@ Each layer that has a scale shows a legend in the bottom right. Temperatures, ra
 
 **Weather now.** The *Weather now* section shows the game date and time the weather layers show, where they come from, a **Refresh** button (**Shift+R**) and **Auto-update** (every 30 s). Without an open world the clock runs from a fixed start and the **−6 h … +1 d** buttons step it.
 
-- **Clouds now**: low, mid and high cloud cover as seen from space (white by optical thickness), by level (low orange, mid green, high blue) or by cloud type (the WMO genus: cumulus, stratocumulus, cumulonimbus, cirrus…), chosen under the layer.
+- **Clouds now**: low, mid and high cloud cover as seen from space (white by optical thickness), by level (low orange, mid green, high blue) or by cloud type (the WMO genus: cumulus, stratocumulus, cumulonimbus, cirrus…), chosen under the layer. The amount of cloud is the weather's, the same as in the sky; single clouds and rafts do not stand exactly where the sky has them (the rafts of altocumulus under the Cloud cover button of the in-game map do).
 - **Temperature now (2 m)**, **Wind now (10 m)** (speed in colour plus arrows pointing downwind, coloured by speed), **Precipitation now** (rain and snow in mm/h, sleet and freezing rain pink, thunderstorms magenta).
 - **Day & night**: the day side clear, the terminator orange, then civil (0 to −6°), nautical (−6 to −12°) and astronomical (−12 to −18°) twilight and night, from the mod's sun (`SunModel`). On a planet the sun stands at each place's latitude and **local solar time = world clock + longitude / 15 hours** (east ahead; longitude 0 keeps the clock's time), so the terminator is a real one that sweeps west as the day goes on. On an endless world the sun uses the climate's effective latitude and the one world clock.
 - **Time zones** (planet worlds): 24 nautical zones of 15°, centred on multiples of 15°, in alternating tints, offset = round(longitude / 15) hours (UTC−12 … UTC+12; +12 and −12 share the zone at the date line). The date line at ±180° is red; each zone is labelled with its offset and its clock now (and its date where it differs from UTC's). The day, twilights and night of the moment are drawn over the zones. The date changes at local 06:00, when Minecraft's day starts. An endless world has no longitude, so the layer is disabled there: one clock is shared everywhere.
@@ -469,7 +473,7 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 **Find rivers.** In the *Places* tab, choose a size (from *Any size* to *Giant*, over 1 km wide), whether to search from your player or the map centre, and how far, then press **Find rivers**. It works in every world with rivers.
 
 - On a planet, *Expected, not checked yet* shows at once what the planet grid expects, marked **?** on the map. These are estimates: each goes when the search has been there, and the real rivers take its place. An endless world has no such grid, so there the first result takes longer than the next ones.
-- The first search in an area nobody has looked at has to work out its land first. The progress line says how many areas are done and how long the rest will take at least at the speed of your computer so far. Large rivers take longer, because they are followed to where their water comes from. What is worked out is kept, so the next search there is quick.
+- The first search in an area nobody has looked at has to work out its land first. The progress line says how many areas are done and how long the rest will take at least at the speed of your computer so far. Large rivers take longer, because they are followed to where their water comes from. What is worked out is kept, so the next search there is quick, even while other terrain is still being made.
 - Results appear while the search runs, nearest areas first. **Stop** ends it early, **Go on** continues, **Search … km** widens it.
 - **Largest** or **Nearest** puts that first in the list. Each river shows its name, width in metres and blocks, depth, discharge, distance and direction, and how long it is.
 - **Click a river** to highlight its known course and centre the map on its widest point. From there you can copy the `/tp` or teleport to its bank.
@@ -548,7 +552,7 @@ The explorer runs inside the game (or server) and only while it is running.
 
 **Plugging in a global model.** The weather layers read the interface `weather.GlobalWeatherField`: `sample(xM, zM, point)` fills a `Point` (2 m temperature, 10 m wind, low/mid/high cloud cover, convective form, precipitation and its type, thunder, humidity, sea-level pressure, fog) and names its source (`SIM`, `MODEL`, `GCM`). The explorer's own provider (`ExplorerWeather.Today`) asks the regional simulation first, then an installed global field, then the large-scale model. A planet-wide circulation model plugs in with `GlobalWeatherField.install(field)` (and `install(null)` to remove it): from then on the explorer draws its fields wherever the regional simulation has no tile, the hover readout names it *planet GCM*, and **Pressure** becomes available (the registry checks `GlobalWeatherField.installed()`). Nothing in the explorer depends on a particular model.
 
-**Explorer endpoints** (all on localhost; GET unless noted): `/api/layers` (the registry: groups, layers, availability per view, legends), `/api/weather_status` (with every zone's clock on planets), `/api/layer_tile?layers=a,b&kind=c|n&L&ti&tj` (server-rendered map tiles, several layers in one answer), `/api/world_layers?layers=&w=` (planet textures), `/api/point?i&j` or `?lat&lon` (the hover readout), `/api/sun?i&j` or `?lat&lon` (the day at a place: local time and zone, sunrise, sunset, day length or polar day / night, civil twilight), `/api/wind_now`, `/api/features`, `/api/rivers/search` (POST `x, z, km, w`; also `/state`, `/stop` (POST), `/course`), `/api/rivers/spot?ci&cj` (the exact place at a river cell), `/api/rivers/map`, `/api/rivers/named`, `/api/rivers/planet` (GET and POST), `/api/names` (GET; POST `{id, name}` renames, an empty name resets), `/api/export/start` (POST), `/api/export/status?job`, `/api/export/cancel?job` (POST), `/api/export/download?job`.
+**Explorer endpoints** (all on localhost; GET unless noted): `/api/layers` (the registry: groups, layers, availability per view, legends), `/api/weather_status` (with every zone's clock on planets), `/api/layer_tile?layers=a,b&kind=c|n&L&ti&tj` (server-rendered map tiles, several layers in one answer), `/api/world_layers?layers=&w=` (planet textures), `/api/point?i&j` or `?lat&lon` (the hover readout), `/api/sun?i&j` or `?lat&lon` (the day at a place: local time and zone, sunrise, sunset, day length or polar day / night, civil twilight), `/api/wind_now`, `/api/features`, `/api/rivers/search` (POST `x, z, km, w`; also `/state`, `/stop` (POST), `/course`), `/api/rivers/spot?ci&cj` (the exact place at a river cell), `/api/rivers/map`, `/api/rivers/named`, `/api/rivers/planet` (GET and POST), `/api/drop?page&n=1,2` (POST: requests sent with the header `X-TD-Want: page.number` that the page no longer waits for), `/api/names` (GET; POST `{id, name}` renames, an empty name resets), `/api/export/start` (POST), `/api/export/status?job`, `/api/export/cancel?job` (POST), `/api/export/download?job`.
 
 **References.** Barnes, Lehman & Mulla (2014) *Priority-flood*, Computers & Geosciences 62; Budyko (1974) *Climate and Life*; Conrad (1946) *Usual formulas of continentality*, Trans. AGU 27; Grace, Berninger & Nagy (2002) *Impacts of climate change on the tree line*, Ann. Bot. 90; Köppen (1936); Kottek et al. (2006) *World map of the Köppen-Geiger climate classification updated*, Meteorol. Z. 15; Müller et al. (2008) *Age, spreading rates and spreading asymmetry of the world's ocean crust*, G-cubed 9; Ohmura, Kasser & Funk (1992) *Climate at the equilibrium line of glaciers*, J. Glaciol. 38; Riley, DeGloria & Elliot (1999) *A terrain ruggedness index*, Intermountain J. Sci. 5; Strahler (1957) *Quantitative analysis of watershed geomorphology*, Trans. AGU 38; Thornthwaite (1948) *An approach toward a rational classification of climate*, Geogr. Rev. 38; Willmott, Rowe & Mintz (1985) on Thornthwaite above 26.5 °C; NASA Blue Marble and ESA Sentinel-2 for the satellite tones.
 

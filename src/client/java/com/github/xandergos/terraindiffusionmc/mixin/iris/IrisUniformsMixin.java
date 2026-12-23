@@ -47,6 +47,7 @@ public abstract class IrisUniformsMixin {
                 .uniform4f(f, "uCloudDriftVelMH", WeatherShaderBridge::cloudDriftVelocityMH)
                 .uniform2f(f, "uCloudDriftStep", () -> WeatherShaderBridge.cloudDriftStep(SystemTimeUniforms.COUNTER.getAsInt()))
                 .uniform4f(f, "uCloudDriftStepMH", () -> WeatherShaderBridge.cloudDriftStepMH(SystemTimeUniforms.COUNTER.getAsInt()))
+                .uniform1f(f, "uCloudSkyBreak", () -> WeatherShaderBridge.cloudSkyBreak(SystemTimeUniforms.COUNTER.getAsInt()))
                 .uniform4f(f, "uCloudTurnLow", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_LOW))
                 .uniform4f(f, "uCloudTurnMid", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_MID))
                 .uniform4f(f, "uCloudTurnHigh", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_HIGH))

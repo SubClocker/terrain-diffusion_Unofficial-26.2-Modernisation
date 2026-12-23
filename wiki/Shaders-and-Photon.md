@@ -152,7 +152,7 @@ Where the cloud base and tops are:
 | **Near** | As far as you see, and at least **40 km** each way (storms stand on the horizon from that far); cells are a multiple of 16 blocks | Every 100 ticks (5 s) |
 | **Far** | The whole simulated area, about **300 km** each way | Every 400 ticks (20 s) |
 
-   A player who moved far (a teleport) or just asked gets new grids at the next tick.
+   A player who moved far (a teleport) or just asked gets new grids at the next tick. Until they arrive the old clouds fade out into a plain sky, without light shafts or cloud shadows (for at most ten seconds, then a patched pack draws its own clouds).
 3. Between grids the client carries each grid along with the wind, and blends each new grid in over **2 seconds** (40 ticks).
 4. The grids become textures and uniforms that Iris gives to every program of the pack that declares them. Packs that do not declare them are not affected.
 
@@ -180,7 +180,7 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 2 | Photon's low cloud layer takes its coverage from the weather, blending into Photon's own at the edge of the weather grids (about 300 km out) | `include/sky/clouds/coverage_map.glsl` |
 | 3 | The weather's clouds: all of them in place of Photon's (with **Replace Pack Clouds** on), or only the storm cells, anvils, shelf clouds and rain shafts over Photon's own; and noctilucent and nacreous clouds in the open twilight sky | `include/sky/clouds.glsl` |
 | 4 | Cloud shadows: the weather's clouds and storms darken Photon's cloud shadow map, so their shadows move over vanilla and Distant Horizons terrain | `include/lighting/cloud_shadows.glsl` |
-| 5 | Light shafts stop at the weather's cloud base, and their amount follows the cloud cover over you, while the weather draws the clouds | `include/sky/crepuscular_rays.glsl`, `include/weather/clouds.glsl` |
+| 5 | Light shafts stop at the weather's cloud base, and their amount follows the cloud cover over you, while the weather draws the clouds (none for the moment after a teleport until the new place's weather is there) | `include/sky/crepuscular_rays.glsl`, `include/weather/clouds.glsl` |
 | 6 | Wet ground and puddles that dry after the rain (see below) | `include/surface/rain_puddles.glsl`, `program/d4_deferred_shading.fsh` |
 | 7 | Sky light is dimmer under thick cloud and storms | `program/d0_sky_map.vsh` |
 | 8 | Photon's temperature, humidity and wind follow the weather where you stand | `include/weather/core.glsl` |
@@ -191,7 +191,7 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 13 | Photon's own fixed rain tilt is skipped while the mod slants rain and snow by the wind (`uPrecipSlant.w`) | `program/gbuffers_weather.vsh` |
 | 14 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
 | 15 | Breaking waves and running rivers: the mod's surf goes through Photon's water with its own foam and the light through thin crests, and the ripples on rivers run with the water, white over riffles, rapids and falls (see [[Waves and Surf]] and [[Rivers and Lakes]]) | `program/gbuffers_all_translucent.vsh`, `.fsh` |
-| 16 | The clouds are drawn one pixel in sixteen a frame, as Photon draws its own, and the frames before are carried along by how far each cloud is (or the nearest cloud beside the pixel; the open sky only turns with your head), so no cloud trails behind as you move; rain in front of terrain follows the terrain, a cloud in front of it the cloud | `program/d1_clouds.fsh`, `program/d2_clouds_upscaling.fsh` |
+| 16 | The clouds are drawn one pixel in sixteen a frame, as Photon draws its own, and the frames before are carried along by how far each cloud is (or the nearest cloud beside the pixel; the open sky only turns with your head), so no cloud trails behind as you move; rain in front of terrain follows the terrain, a cloud in front of it the cloud. After a teleport, or when the weather is another at once, nothing of the old picture is kept: the new sky fills the whole picture coarsely in its first frame, sharpens over the next sixteen, and each pixel is from then on the mean of its last samples, up to eight, each with the same share | `program/d1_clouds.fsh`, `program/d2_clouds_upscaling.fsh` |
 | 17 | Far ground sinks on the round Earth (see [World Curvature](#world-curvature)) | the vertex programs that draw the world (`gbuffers_all_solid`, `gbuffers_all_translucent`, `gbuffers_basic`, `gbuffers_damagedblock`, `gbuffers_armor_glint`, `gbuffers_weather`, `dh_terrain`, `dh_water`), and where Photon looks up what lies at a pixel (`d4_deferred_shading.fsh`, `c1_blend_layers.fsh`, `gbuffers_all_translucent.fsh`, `dh_water.fsh`, `include/utility/space_conversion.glsl`, the fog) |
 
 Change 8 in numbers: while the regional weather runs, Photon's temperature is `(°C + 5) / 40` (0 at -5 °C, 1 at 35 °C), its humidity the relative humidity where you stand, and its wind the mean wind speed divided by 14 m/s (full at 14 m/s and above).
@@ -352,6 +352,7 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uCloudDriftXZ` | How far the low clouds have drifted (blocks), to move cloud noise with them |
 | `vec2 uCloudDriftVel` | How fast the low clouds drift now (blocks per second) |
 | `vec2 uCloudDriftStep` | How far the low clouds have drifted since the last frame (blocks) |
+| `float uCloudSkyBreak` | 1 in the one frame in which the clouds are others at once (the first weather of a place the player was taken to, weather changed by command), else 0. A pack that builds its clouds up from earlier frames should start anew in that frame |
 | `vec2 uCloudDriftMidXZ`, `vec2 uCloudDriftHighXZ` | The same as `uCloudDriftXZ` for the middle (Ac/As) and high (Ci/Cs) layers, each moved by its own wind |
 | `vec2 uWindOffsetXZ` | How far the air near the ground has moved (blocks), wrapping every 4608 |
 | `float uWindPhase` | Plant flutter phase in cycles, quicker in more wind, wrapping every 1000 |
@@ -360,7 +361,7 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uCloudMidWind` | Wind of the middle cloud layer (m/s): altocumulus rows, altostratus and their virga follow it; 0 before the server's first column |
 | `vec4 uCloudAir` | The free troposphere over the player: x d(theta)/dz (K/km), y free-air relative humidity 0..1, z bulk Richardson number 850-500 hPa, w the same 500-250 hPa; held through a late server and eased over about 10 s; all 0 before the first column (the shader then takes neutral air) |
 | `vec4 uCloudQuality` | x raymarch steps, y light steps, z fine detail 0..1 (from the Cloud Quality setting), w the simulated clouds (`uCloudHeapTex`, `uCloudCellsTex`) are ready 0/1 |
-| `vec4 uCloudOptions` | x cloud shadows on the ground 0/1, y cloud distance in blocks (0: to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 |
+| `vec4 uCloudOptions` | x cloud shadows on the ground 0/1, y cloud distance in blocks (0: to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 (2: they do, but the grid of the place the player was just taken to has not come yet: plain sky for a moment) |
 | `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
 | `vec4 uSkyContext` | x the camera's latitude (degrees, + north), y the day of the year (0-365), z the sun's altitude (degrees), w 1 once a world is loaded (0 before: the middle atmosphere is then not drawn) |
 | `vec4 uRiverBox` | x, y the north-west corner of `uRiverTex` in the world, relative to the camera's block; z its size in blocks (0: nothing there); w the waves' clock in cycles of 3.2 s (wraps at 256) |

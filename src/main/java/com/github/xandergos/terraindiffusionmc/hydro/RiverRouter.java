@@ -117,6 +117,8 @@ public final class RiverRouter {
     static final float CUT_MAX = 20f;
     /** Deepest a river's way out of a lake, or down from where it enters a cell, is cut (m); deeper, it is barred. */
     static final float OUTLET_MAX_CUT = 60f;
+    /** Share of a river's water each distributary of its delta carries (where {@link DeltaRCM} grew none). */
+    static final float ARM_SHARE = 0.25f;
     /** Steepest grade (m/m) of a river's water over its way down to the sea (one not graded by {@code gradeToSea}). */
     static final float MOUTH_GRADE = 0.008f;
     /** Share of its braiding threshold slope a river graded to the sea runs at (a meandering channel). */
@@ -995,6 +997,20 @@ public final class RiverRouter {
     /** How far (m) a river's water stands below the ground under its channel: deeper for larger rivers. */
     static float incision(float q) {
         return Math.min(6f, 1.5f + 0.02f * HydroNetwork.width(q));
+    }
+
+    /** How much steeper than a valley's side the ground above a cut may stand. */
+    public static final float STEEP = 1.2f;
+
+    /**
+     * Relief version 7: how high (m) over the water's edge the ground a river has not cut down may
+     * stand {@code out} metres from it: at {@link #STEEP} times the slope of the valley's side
+     * there, and steeper farther out (over some 30 m), so a bank is laid back and the mountain
+     * above it left as it is.
+     */
+    public static float laidBack(float slope, float out, float hw) {
+        float far = out / (30f + 0.1f * hw);
+        return STEEP * slope * out * (1f + far * far);
     }
 
     /** The level a crossing beyond a ridge takes: where the river gets to, less the fall of its rapids. */
@@ -8104,8 +8120,8 @@ public final class RiverRouter {
             /**
              * A delta: the river splits where it nears the sea into two or three distributaries
              * that fan out across the plain to their own mouths, and every mouth runs on into the
-             * sea between low banks of its own sediment (a lobe), as the Mississippi's do. The
-             * river keeps half its water; each distributary takes a quarter or less.
+             * sea between low banks of its own sediment (a lobe), as the Mississippi's do. Together
+             * the mouths carry all of the river's water, however many of them there is room for.
              */
             void delta(int end, List<Reach> out) {
                 if (TerrainDiffusionConfig.riverDeltasRcm()) {
@@ -8125,7 +8141,8 @@ public final class RiverRouter {
 
             /**
              * A delta grown by {@link DeltaRCM}: the river ends at its apex and the distributaries the
-             * model traces carry its water on to the sea, each with its share and a lobe at its mouth.
+             * model traces carry its water on to the sea, each with its share and a lobe at its mouth
+             * (a channel that finds no way to the sea leaves its share to the others).
              * Returns false (nothing added) if the model found no channel reaching the sea.
              */
             boolean deltaRcm(int end, List<Reach> out) {
@@ -8163,10 +8180,11 @@ public final class RiverRouter {
                 List<DeltaRCM.Channel> chans = DeltaRCM.grow(r[ka], c[ka], br, bc, 2.2f * apexDist / SAMPLE_M, qMain,
                         exposure, mouthSeed, g);
                 float step = 30f / SAMPLE_M;
-                List<Reach> made = new ArrayList<>();
+                List<Poly> found = new ArrayList<>();
+                float carried = 0f;
                 for (DeltaRCM.Channel ch : chans) {
                     Poly d = new Poly();
-                    float qq = Math.max(0.05f, ch.share) * qMain;
+                    float share = Math.max(0.05f, ch.share), qq = share * qMain;
                     d.add(ch.r[0], ch.c[0], lv[ka], qq, false);
                     boolean cut = false;
                     for (int k = 1; k < ch.r.length && !cut; k++) {
@@ -8192,8 +8210,14 @@ public final class RiverRouter {
                     for (int k = 0; k < dm; k++) d.lv[k] = lv[ka] * (1f - k / (float) (dm - 1));
                     d.interiorEnd = dm - 1;
                     d.smooth(2);
+                    carried += share;
+                    found.add(d);
+                }
+                List<Reach> made = new ArrayList<>();
+                for (Poly d : found) {
+                    for (int k = 0; k < d.n; k++) d.q[k] /= carried;
                     int dEnd = d.n - 1;
-                    d.lobe(dEnd, 0.4f + 0.6f * ch.share);
+                    d.lobe(dEnd, 0.4f + 0.6f * d.q[dEnd] / qMain);
                     Reach rc = d.reachOf(d.n, true, false, dEnd + 1);
                     if (rc != null) made.add(rc);
                 }
@@ -8206,23 +8230,31 @@ public final class RiverRouter {
             }
 
             void deltaArms(int end, List<Reach> out) {
-                FineGround fg = grid.fine;
                 float[] s = new float[n];
                 for (int k = 1; k < n; k++) s[k] = s[k - 1] + (float) Math.hypot(r[k] - r[k - 1], c[k] - c[k - 1]) * SAMPLE_M;
                 float widthM = HydroNetwork.width(q[end]);
                 float apexDist = Math.max(1200f, Math.min(5000f, 18f * widthM));
                 int ka = end;
                 while (ka > interiorStart + 1 && s[end] - s[ka] < apexDist && !fix[ka - 1]) ka--;
-                // the river past the apex keeps half its water
-                float qMain = q[end];
+                List<Reach> arms = new ArrayList<>();
+                distributaries(end, ka, apexDist, arms);
+                // the river past the apex keeps what the arms do not carry: all of it where there was room for none
+                float given = ARM_SHARE * arms.size();
                 for (int k = ka; k < n; k++) {
                     float u = Math.max(0f, Math.min(1f, (s[k] - s[ka]) / 200f));
-                    q[k] *= 1f - 0.5f * smoothstep(u);
+                    q[k] *= 1f - given * smoothstep(u);
                 }
                 lobe(end, 1f);
                 Reach main = reachOf(n, true, false, end + 1);
                 if (main != null) out.add(main);
+                out.addAll(arms);
+            }
+
+            /** The distributaries of a delta with its apex at vertex ka, each with {@link #ARM_SHARE} of the water: those that find a way to the sea. */
+            private void distributaries(int end, int ka, float apexDist, List<Reach> out) {
                 if (ka >= end - 1) return;
+                FineGround fg = grid.fine;
+                float qMain = q[end];
                 // the bearing at the apex
                 int k0 = Math.max(0, ka - 2), k1 = Math.min(end, ka + 2);
                 float br = r[k1] - r[k0], bc = c[k1] - c[k0];
@@ -8237,7 +8269,7 @@ public final class RiverRouter {
                     float dr = br * (float) Math.cos(ang) - bc * (float) Math.sin(ang);
                     float dc = br * (float) Math.sin(ang) + bc * (float) Math.cos(ang);
                     Poly d = new Poly();
-                    d.add(r[ka], c[ka], lv[ka], 0.25f * qMain, false);
+                    d.add(r[ka], c[ka], lv[ka], ARM_SHARE * qMain, false);
                     float rr = r[ka], cc = c[ka], step = 30f / SAMPLE_M;
                     boolean sea = false;
                     for (int t = 0; t < (int) (3f * apexDist / 30f) && !sea; t++) {
@@ -8256,7 +8288,7 @@ public final class RiverRouter {
                         }
                         rr += dr * step;
                         cc += dc * step;
-                        d.add(rr, cc, 0f, 0.25f * qMain, false);
+                        d.add(rr, cc, 0f, ARM_SHARE * qMain, false);
                         if (d.room(d.n - 1) <= 0f || fg.at(d.ni(d.n - 1), d.nj(d.n - 1)) > lv[ka] + 2f) {
                             d = null;
                             break;
@@ -8493,6 +8525,31 @@ public final class RiverRouter {
                 return new float[][]{xr, xc};
             }
 
+            /**
+             * Relief version 7: a river comes down to the sea no deeper in the ground than one of
+             * its size cuts ({@link #maxCut}: the power to cut down grows with discharge and slope,
+             * E = K Q^m S^n), and falls the rest of the way over its cliff, as streams do on steep
+             * coasts, whose valleys hang over the shore. Held to {@link #MOUTH_GRADE} whatever it
+             * carried, a brook of 0.05 m^3/s down a steep coast lay in a canyon cut to sea level,
+             * up to 148 m deep, with sheer walls round its head.
+             *
+             * @param run the levels before the fall to the sea
+             */
+            private void overCliff(int m, float[] oi, float[] oj, float[] ol, float[] run, float[] along, float[] detail) {
+                for (int k = 0; k < m - 1; k++) {
+                    ol[k] = Math.max(ol[k], run[k] - maxCut(q[k], 0.05f));
+                    if (k > 0) ol[k] = Math.min(ol[k], ol[k - 1]);
+                }
+                // over the last stretch, where the ground may fall away between two vertices, the
+                // water keeps to the ground, or it would stand in the air short of the sea
+                for (int k = m - 2; k >= 0 && detail[k] > 0f && along[m - 1] - along[k] < 200f; k--) {
+                    for (int e = 1; e < 8; e++) {
+                        float t = e / 8f, g = Math.max(0f, grid.fine.at(oi[k] + t * (oi[k + 1] - oi[k]), oj[k] + t * (oj[k + 1] - oj[k])));
+                        ol[k] = Math.min(ol[k], Math.max(ol[k + 1], (g - t * ol[k + 1]) / (1f - t)));
+                    }
+                }
+            }
+
             Reach reachOf(int m, boolean mouth, boolean estuary, int lobe) {
                 if (m < 2) return null;
                 float[] oi = new float[m], oj = new float[m], ol = new float[m], hw = new float[m], dp = new float[m],
@@ -8562,6 +8619,7 @@ public final class RiverRouter {
                         float cap = Math.max(0f, (endAlong - along[k]) * MOUTH_GRADE);
                         if (ol[k] > cap && !graded) ol[k] -= (ol[k] - cap) * detail[k];
                     }
+                    if (!graded && lobe < 0 && fineDrainage()) overCliff(m, oi, oj, ol, olRun, along, detail);
                 }
                 // (relief version 7) the width and depth each vertex would take from its banks and
                 // slope, as a share of what its discharge gives, eased along the river below
