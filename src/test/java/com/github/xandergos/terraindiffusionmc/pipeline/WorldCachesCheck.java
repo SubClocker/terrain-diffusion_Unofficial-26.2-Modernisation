@@ -123,7 +123,7 @@ public final class WorldCachesCheck {
         not("about players and creatures, put away as they leave or as the server stops",
                 "world.PlanetWrap.LAST_WRAP", "world.RiverFlowSync.SENT", "world.RiverFlowSync.LAST",
                 "world.RiverFlowSync.REMOTE", "village.Travellers.TRIPS", "village.Travellers.TO_REMOVE",
-                "village.Travellers.OWN", "body.BodyService.RUNTIME");
+                "village.Travellers.OWN", "village.Travellers.LEFT", "body.BodyService.RUNTIME");
         not("only which pipeline the blocks beside it are of; they are emptied",
                 "pipeline.PolynyaField.owner", "pipeline.SeaIceField.owner");
         not("emptied when the server stops, and only its thread puts anything in",

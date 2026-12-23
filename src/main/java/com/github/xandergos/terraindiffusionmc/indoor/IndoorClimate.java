@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.indoor.core.RoomScanner;
 import com.github.xandergos.terraindiffusionmc.indoor.core.RoomShell;
 import com.github.xandergos.terraindiffusionmc.indoor.core.ThermalProps;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -574,7 +575,7 @@ public final class IndoorClimate {
             long pos = MELT_QUEUE.dequeueLong();
             MELT_QUEUED.remove(pos);
             BlockPos bp = BlockPos.of(pos);
-            if (!level.isLoaded(bp)) continue;
+            if (!Loaded.at(level, bp)) continue;
             BlockState cur = level.getBlockState(bp);
             int id = Block.getId(cur);
             if (!p.consumed(id) || !data.has(pos)) {

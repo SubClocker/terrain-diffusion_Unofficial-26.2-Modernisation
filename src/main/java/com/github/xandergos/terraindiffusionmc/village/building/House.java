@@ -922,6 +922,7 @@ final class House {
         List<Flight> up = new ArrayList<>();
         for (int i = 0, y = 0; i < levels.size(); y = levels.get(i++).floor()) up.add(flight(y, levels.get(i).floor() - y, i == levels.size() - 1));
         Flight a = up.get(0), b = up.size() > 1 ? up.get(1) : null;
+        flights = up;
         // ---- ways through between the parts
         if (annex != null && annex.use != Annex.Use.WOOD && body != Body.REAR || up2 != null || body == Body.TERRACE) {
             int wx = left ? low.x0() : low.x1(), wz = low2.z0() + 2;
@@ -975,8 +976,46 @@ final class House {
         return px;
     }
 
-    /** The column of the chimney. */
+    /** The column of the chimney, and the wall the hearth stands at. */
     private int[] stack;
+    private Direction at;
+
+    /** The flights of the house from below; those above the living floor must not meet the chimney. */
+    private List<Flight> flights;
+
+    /**
+     * Finds a place for the hearth of the living floor: where it should be, else along that wall, the wall opposite or the back one, where
+     * the floor stays in one piece, no door is near and nothing stands in the way of the flue up to the roof. Walls without a window first.
+     * Every house has one: null only where the room has no such cell at all.
+     */
+    private int[] hearthPlace(Room h, Box hall, Level v, int cx, int cz, Direction to) {
+        for (int pass = 0; pass < 3; pass++) for (Direction q : new Direction[]{to, to.getOpposite(), Direction.SOUTH}) {
+            boolean back = q == Direction.SOUTH;
+            int n = back ? hall.w() : hall.d(), from = back ? (n - 1) / 2 : cz - hall.z0();
+            for (int j = 0; j < 2 * n; j++) {
+                int i = from + ((j & 1) == 0 ? -j / 2 : (j + 1) / 2);
+                if (i < 0 || i >= n || pass < 2 && i == 0 && !back) continue;   // the corner at the front window last
+                int x = back ? hall.x0() + i : q == Direction.EAST ? hall.x1() : hall.x0(), z = back ? hall.z1() : hall.z0() + i;
+                if (pass == 0 && (q != to || i != from)) continue;   // the place of old
+                if (pass == 1 && !Kit.full(k.at(x + q.getStepX(), v.floor() + 1, z + q.getStepZ()))) continue;
+                if (h.fits(x, z) && clear(x, z, v) && h.has(x - q.getStepX(), z - q.getStepZ())) return new int[]{x, z, q.get3DDataValue()};
+            }
+        }
+        return null;
+    }
+
+    /** Whether a flue may go up here from a floor to the roof: past no stair, no board wall of a stair, and not before a door. */
+    private boolean clear(int x, int z, Level v) {
+        for (int i = levels.indexOf(v); i < levels.size(); i++) {
+            Level u = levels.get(i);
+            for (int y = u.floor(); y < u.beam(); y++) if (!k.free(x, y, z)) return false;
+            if (!Kit.full(k.at(x, u.floor() - 1, z))) return false;   // the hole over a stair
+            for (int[] e : k.doors) if (e[1] == u.floor() && Math.abs(x - e[0]) + Math.abs(z - e[2]) < 2) return false;
+            if (i + 1 < flights.size() && Arrays.equals(new int[]{x, z}, flights.get(i + 1).foot)) return false;
+            if (i < flights.size() && (Arrays.equals(new int[]{x, z}, flights.get(i).head) || Arrays.equals(new int[]{x, z}, flights.get(i).top))) return false;
+        }
+        return true;
+    }
 
     private Runnable livingFloor(Level v, Flight a, Flight b, List<Runnable> later) {
         int floor = v.floor(), beam = v.beam();
@@ -998,8 +1037,12 @@ final class House {
         Direction hw = toRight ? Direction.EAST : Direction.WEST;
         int cx = toRight ? hall.x1() : hall.x0(), cz = hall.z0() + (wide ? Math.max(1, hall.d() / 2 - 1) : Math.max(1, Math.min(2, hall.d() - 1 - floor - 1)));
         if (body == Body.TERRACE && left == !toRight) cz = hall.z0() + 3;
-        this.in.hearth(h, cx, cz, hw, last().beam());
-        stack = new int[]{cx, cz};
+        int[] fire = hearthPlace(h, hall, v, cx, cz, hw);
+        if (fire != null) {
+            at = Direction.from3DDataValue(fire[2]);
+            this.in.hearth(h, fire[0], fire[1], at, last().beam());
+            stack = new int[]{fire[0], fire[1]};
+        }
         for (Box q : bays) for (int x = q.x0() + 1; x < q.x1(); x++) k.set(x, floor, low.z0() - (low.z0() - q.z0() > 1 ? 1 : 0), stair(l.boardStair, Direction.NORTH, false));   // a seat in the bay
         later.add(() -> this.in.hall(h, bays.isEmpty() && balcony == null && gallery == null));
         Box chamber = sleep;
@@ -1014,10 +1057,10 @@ final class House {
         Room g = this.in.room(in, 0, ground, s.foot);
         if (want > 0) want -= g.beds(want);
         // cold winters: a second fireplace under the same chimney where guests sit below
-        if (l.winter < 2 && inn() && stack != null) for (int gz = Math.max(in.z0() + 1, stack[1]), i = 0; i < 3; i++) {
-            int gx = toRight ? in.x1() : in.x0(), z = gz + (i == 2 ? -1 : i);
+        if (l.winter < 2 && inn() && stack != null && at != Direction.SOUTH) for (int gz = Math.max(in.z0() + 1, stack[1]), i = 0; i < 3; i++) {
+            int gx = at == Direction.EAST ? in.x1() : in.x0(), z = gz + (i == 2 ? -1 : i);
             if (!g.fits(gx, z)) continue;
-            this.in.hearth(g, gx, z, toRight ? Direction.EAST : Direction.WEST, ground, false);
+            this.in.hearth(g, gx, z, at, ground, false);
             break;
         }
         if (shopHouse()) shop(g);
