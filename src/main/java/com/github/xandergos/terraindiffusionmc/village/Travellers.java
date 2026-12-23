@@ -32,6 +32,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -468,7 +469,8 @@ public final class Travellers {
                 for (PoiRecord b : poi.getInChunk(h -> h.is(PoiTypes.HOME), new ChunkPos(cx, cz), PoiManager.Occupancy.ANY).toList()) {
                     beds++;
                     double d = b.getPos().distToCenterSqr(x, y, z);
-                    if (!b.hasSpace() || d >= least) continue;
+                    // (Minecraft takes a bed that is marked as slept in from whoever is awake)
+                    if (!b.hasSpace() || d >= least || level.getBlockState(b.getPos()).getOptionalValue(BedBlock.OCCUPIED).orElse(true)) continue;
                     least = d;
                     free = b.getPos();
                 }
