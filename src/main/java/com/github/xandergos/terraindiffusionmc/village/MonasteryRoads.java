@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,9 +28,9 @@ final class MonasteryRoads {
     private static final int SQUARE = 1024;
     private static final long MARK = 1L << 62;
 
-    private static final ConcurrentHashMap<Long, List<RoadNetwork.PlacedLink>> SQUARES = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, List<RoadNetwork.PlacedLink>> SQUARES = WorldCaches.kept(new ConcurrentHashMap<>());
     /** By monastery: its road, or null in the answer where the sea lies between. */
-    private static final ConcurrentHashMap<Long, RoadNetwork.Answer> LINKS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, RoadNetwork.Answer> LINKS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private MonasteryRoads() {
     }
