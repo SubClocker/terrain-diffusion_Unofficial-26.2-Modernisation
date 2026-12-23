@@ -275,8 +275,11 @@ public final class GrowthCheck {
         }
     }
 
-    private static SettlementIndex.Settlement find(int n) {
-        List<SettlementIndex.Placed> all = new ArrayList<>(SettlementIndex.inland(-12000, -12000, 12000, 12000));
+    /** The settlements of each climate: listing them takes longer than planning one. */
+    private static final Map<Object, List<SettlementIndex.Placed>> LISTED = new HashMap<>();
+
+    private static SettlementIndex.Settlement find(int n, Object climate) {
+        List<SettlementIndex.Placed> all = new ArrayList<>(LISTED.computeIfAbsent(climate, c -> SettlementIndex.inland(-12000, -12000, 12000, 12000)));
         all.sort(Comparator.<SettlementIndex.Placed>comparingInt(p -> Math.abs(p.s().buildings() - n)).thenComparingLong(p -> Math.abs((long) p.s().x()) + Math.abs(p.s().z())));
         for (SettlementIndex.Placed p : all) {
             SettlementIndex.Placed q = SettlementIndex.onGround(p);
@@ -315,7 +318,7 @@ public final class GrowthCheck {
         turn = Math.toRadians(degrees);
         climate(air);
         SettlementIndex.clear();
-        SettlementIndex.Settlement s = find(n);
+        SettlementIndex.Settlement s = find(n, air[0]);
         ox = s.x();
         oz = s.z();
         brook = new BrookLand(s.x(), s.z(), of, turn, 1.0, 70, 0);
