@@ -359,6 +359,7 @@ abstract class PlanFurniture extends PlanSquares {
             life.run();
             p.waterfronts.add(new SettlementPlan.Waterfront(q.kind.name(), q.length(), q.stage, q.upkeep, life.reaches()));
         }
+        ends();
         street = new StreetLife(this, n);
         street.probe();
         street.run();
@@ -370,6 +371,44 @@ abstract class PlanFurniture extends PlanSquares {
         StreetLight light = new StreetLight(this, street);
         int dark = light.run();
         if (dark > 0) p.notes.add(dark + " columns of streets stay dark:" + light.where);
+    }
+
+    /**
+     * Where the middle of a street passes over the end of a parapet, or over the pier with the lantern at the head of a
+     * bridge, that ends one column earlier, and the street goes on over its place.
+     */
+    private void ends() {
+        List<int[]> heads = new ArrayList<>(), walls = new ArrayList<>();
+        for (Way w : ways)
+            for (int e = 0; w.r.n > 1 && e <= 10 * (w.r.n - 1); e++) {   // (from one point of the line to the next it may cut a corner)
+                int i = Math.min(e / 10, w.r.n - 2);
+                double f = e / 10.0 - i;
+                int x = (int) Math.floor(w.r.x[i] + f * (w.r.x[i + 1] - w.r.x[i])), z = (int) Math.floor(w.r.z[i] + f * (w.r.z[i + 1] - w.r.z[i]));
+                if (!t.in(x, z)) continue;
+                byte k = l.at(x, z);
+                if (k != Layout.BRIDGE && k != Layout.QUAY && k != Layout.QUAY_EDGE) continue;
+                int c = t.i(x, z), lv = l.lv[c], in = -1;
+                // the face of a stone bridge is a course higher than the carriageway: what is laid beside it is laid here
+                if (k == Layout.BRIDGE) for (int d : new int[]{1, -1, t.w, -t.w}) if (c + d >= 0 && c + d < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && l.lv[c + d] == lv - 2) in = c + d;
+                boolean stands = in >= 0;
+                for (int y = lv + 1 >> 1; y <= (lv + 1 >> 1) + 2; y++) {
+                    BlockState b = l.o.get(x, y, z);
+                    if (b == null || b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).isEmpty()) continue;
+                    l.o.set(x, y, z, Overlay.AIR);
+                    stands = true;
+                }
+                if (in >= 0) {
+                    int deck = l.lv[in] >> 1, nx = t.x0 + in % t.w, nz = t.z0 + in / t.w;
+                    for (int y = deck - 1; y < deck + 4; y++) {
+                        BlockState b = l.o.get(nx, y, nz);
+                        l.o.set(x, y, z, b != null ? b : Overlay.AIR);
+                    }
+                    l.lv[c] = l.lv[in];
+                }
+                List<int[]> of = k == Layout.BRIDGE ? heads : walls;
+                if (stands && of.stream().noneMatch(q -> Math.hypot(q[0] - x, q[1] - z) < 7)) of.add(new int[]{x, z});
+            }
+        if (!heads.isEmpty() || !walls.isEmpty()) p.notes.add("a street passes over the parapets of " + heads.size() + " bridge heads and of " + walls.size() + " quays and terraces");
     }
 
     /** Takes out the humps and pits of half a block that are only a few stones wide where the levels of a square and its streets meet. */

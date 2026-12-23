@@ -322,8 +322,9 @@ heart (the square, the bridge or the landing) along the streets it already has, 
   anything on the steppe. Ploughed hillsides of some regions are terraced.
 - Lanes lead to fields that nothing else reaches, and lone **farmsteads** stand beside them: a house at the back of a yard,
   a barn, a kitchen garden, a tree and a trough. A stream crossing a field cuts it.
-- **Pastures** with animals in them are shut all round, by a fence, a wall or a hedge that is high enough on a slope too. A
-  gate leads in.
+- **Pastures** with animals in them are shut all round, by a fence, a wall or a hedge that is high enough on a slope too. One
+  gate leads in from the lane, where the lane first touches the pasture. Before the first animal is let in, the mod walks
+  round each pasture as an animal would and closes every way out it still finds. A pasture that can't be closed stays empty.
 
 ### Squares
 

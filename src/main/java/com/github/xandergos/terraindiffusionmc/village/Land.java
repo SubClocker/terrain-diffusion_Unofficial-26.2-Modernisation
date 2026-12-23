@@ -80,7 +80,7 @@ final class Land {
      * its outer houses and its fields can be from the middle, for the most buildings the ground may add to the listed number.
      */
     static double bound(SettlementIndex.Settlement s) {
-        return bound((int) Math.min(100, Math.ceil(s.buildings() * 1.36)));
+        return bound(listed(s.buildings()));
     }
 
     static double bound(int n) {
@@ -91,19 +91,51 @@ final class Land {
         return 12 + 15 * Math.sqrt(n);
     }
 
-    /** What {@link #bound} may be beyond {@link SettlementIndex.Settlement#radius()}. */
-    static final int SLACK = 250;
+    /** What {@link #bound} may be beyond {@link SettlementIndex.Settlement#radius()}, for a place of any size. */
+    static final int SLACK = slack();
+
+    private static int slack() {
+        double most = 0;
+        for (int n = 1; n <= SettlementIndex.MAX_BUILDINGS; n++) most = Math.max(most, bound(listed(n)) - SettlementIndex.footprint(SettlementIndex.coreRadius(n)));
+        return (int) Math.ceil(most);
+    }
+
+    /** The most buildings that a place listed with n may have on its ground. */
+    private static int listed(int n) {
+        return (int) Math.min(100, Math.ceil(n * 1.36));
+    }
 
     /** Whether a field has a hedge, wall or fence of its own. */
     boolean shut(FieldNet.Field f) {
         return f != null && f.index < shut.length && shut[f.index];
     }
 
-    /** Whether worked land may lie in the chunk that begins at a column. */
-    boolean touches(int cx, int cz) {
-        for (int z = Math.floorDiv(cz, S) - 1 - z0; z <= Math.floorDiv(cz + 15, S) + 1 - z0; z++)
-            for (int x = Math.floorDiv(cx, S) - 1 - x0; x <= Math.floorDiv(cx + 15, S) + 1 - x0; x++) if (x >= 0 && z >= 0 && x < w && z < h && use[z * w + x] != 0) return true;
+    /** Whether worked land lies in the chunk that begins at a column, or within {@code pad} blocks of it, by the net; roads may push it on ({@link Fields#near}). */
+    boolean touches(int cx, int cz, int pad) {
+        for (int z = Math.max(0, Math.floorDiv(cz - pad, S) - z0), z1 = Math.min(h - 1, Math.floorDiv(cz + 15 + pad, S) - z0); z <= z1; z++)
+            for (int x = Math.max(0, Math.floorDiv(cx - pad, S) - x0), x1 = Math.min(w - 1, Math.floorDiv(cx + 15 + pad, S) - x0); x <= x1; x++) if (use[z * w + x] != 0) return true;
         return false;
+    }
+
+    /** What keeps the herds in. */
+    final Pens pens = new Pens();
+    /** By terrain tile: the points of its roads, x and z, and how far from each the net of the fields has that road. */
+    final java.util.concurrent.ConcurrentHashMap<Long, double[][]> pushed = new java.util.concurrent.ConcurrentHashMap<>();
+    /** By number of a field: whether a herd is kept there behind a fence. */
+    private volatile boolean[] herded;
+
+    boolean herded(FieldNet.Field f) {
+        if (f == null || net == null || f.open || f.of != Use.PASTURE) return false;
+        boolean[] h = herded;
+        if (h == null) {
+            h = new boolean[net.fields.size()];
+            for (Beast b : beasts) {
+                FieldNet.Field q = net.at(b.x + 0.5, b.z + 0.5);
+                if (q != null && q.index < h.length) h[q.index] = true;
+            }
+            herded = h;
+        }
+        return f.index < h.length && h[f.index];
     }
 
     /** The use of the land at a column, to 4 blocks; null for none. */
