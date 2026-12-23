@@ -266,7 +266,7 @@ final class ReliefDetail {
         for (int a = -1; a <= 1; a++) {
             for (int bb = -1; bb <= 1; bb++) {
                 long h = hash(ci + a, cj + bb, salt);
-                if (unit(h >>> 50) >= prob) continue;
+                if (unit(h >>> 44) >= prob) continue;
                 double sz = unit(h >>> 30);
                 double rad = rMin + (rMax - rMin) * sz;
                 double px = (ci + a + 0.15 + 0.7 * unit(h)) * spacing;

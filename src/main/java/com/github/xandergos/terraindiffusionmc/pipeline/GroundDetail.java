@@ -809,7 +809,7 @@ final class GroundDetail {
                     float len = (6f + 9f * (float) unit(hk >>> 40)) * size;
                     float wid = len * (0.45f + 0.35f * (float) unit(hk >>> 5));
                     float ht = (2.5f + 4.5f * (float) unit(hk >>> 25)) * size * (0.6f + 0.4f * hard);
-                    float ka = ang + (float) ((unit(hk >>> 45) - 0.5) * 0.8);
+                    float ka = ang + (float) ((unit(hk >>> 44) - 0.5) * 0.8);
                     stampKnob(rock, kx, kz, len, wid, ht, ka, H2, W2, wx0, wz0, bm);
                 }
             }
