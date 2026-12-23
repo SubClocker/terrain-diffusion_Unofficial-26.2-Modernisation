@@ -242,7 +242,7 @@ public final class SurfaceStore extends SurfaceView {
             for (int gx = x - 1; gx <= x + 1; gx++) {
                 long key = key(gx >> 4, y - below >> 4, gz >> 4);
                 Corners c = kept.get(key);
-                if (c == null || c.on.length == 0) {
+                if (c == null) {
                     continue;
                 }
                 int gy = y - below, i = (gy & 15) << 8 | (gz & 15) << 4 | gx & 15;
