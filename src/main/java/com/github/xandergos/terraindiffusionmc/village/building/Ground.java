@@ -17,10 +17,23 @@ final class Ground {
     private final Kit k;
     private final Look l;
 
-    Ground(Kit k, Look l) {
+    /** Paths of trodden earth with steps only where they rise, or of stone and gravel. */
+    private final boolean soft;
+    /** What was laid: {x, row somebody walks on, z}. */
+    final List<int[]> laid = new ArrayList<>();
+
+    Ground(Kit k, Look l) { this(k, l, false); }
+
+    Ground(Kit k, Look l, boolean soft) {
         this.k = k;
         this.l = l;
+        this.soft = soft;
     }
+
+    /** The ground's own cover, where earth has been moved. */
+    BlockState cover() { return B(l.t == Tradition.DESERT ? "sand" : "grass_block"); }
+
+    BlockState earth() { return B(l.t == Tradition.DESERT ? "sandstone" : "dirt"); }
 
     /** Levels a rectangle for a house at row 0: earth and rough stone below, open above. */
     void level(int x0, int z0, int x1, int z1) {
@@ -28,7 +41,7 @@ final class Ground {
             int g = k.ground(x, z);
             boolean edge = x == x0 || z == z0 || x == x1 || z == z1;
             for (int y = Math.max(-30, g - 1); y < -1; y++) k.set(x, y, z, edge ? l.stone.at(x, y, z) : B("dirt"));
-            if (g != 0) k.set(x, -1, z, B("grass_block"));
+            if (g != 0) k.set(x, -1, z, cover());
             for (int y = 0; y <= g; y++) k.set(x, y, z, Frame.AIR);
         }
     }
@@ -69,7 +82,9 @@ final class Ground {
         double q = Stonework.patch(k.worldX(x, z), 0, k.worldZ(x, z), 3, 1, 43);
         int g = k.ground(x, z);
         for (int j = Math.max(-30, g - 1); j < y - 1; j++) k.set(x, j, z, l.stone.at(x, j, z));
-        k.set(x, y - 1, z, q < 0.4 || l.t == Tradition.DESERT ? l.p.rubble() : q < 0.7 ? B("gravel") : B(l.p.arid() ? "coarse_dirt" : "dirt_path"));
+        if (soft) k.set(x, y - 1, z, B(l.t == Tradition.DESERT ? q < 0.5 ? "smooth_sandstone" : "sandstone" : q < 0.5 && !l.p.arid() ? "dirt_path" : q < 0.8 ? "coarse_dirt" : "gravel"));
+        else k.set(x, y - 1, z, q < 0.4 || l.t == Tradition.DESERT ? l.p.rubble() : q < 0.7 ? B("gravel") : B(l.p.arid() ? "coarse_dirt" : "dirt_path"));
+        laid.add(new int[]{x, y, z});
         for (int j = y; j <= Math.max(y + 1, g); j++) if (j > y || !(k.at(x, j, z).getBlock() instanceof net.minecraft.world.level.block.StairBlock)) k.set(x, j, z, Frame.AIR);
     }
 }
