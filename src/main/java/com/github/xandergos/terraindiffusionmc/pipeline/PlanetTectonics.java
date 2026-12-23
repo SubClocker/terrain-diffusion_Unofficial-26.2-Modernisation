@@ -756,6 +756,9 @@ final class PlanetTectonics {
         return p < q ? ((long) p << 32) | q : ((long) q << 32) | p;
     }
 
+    /** Odds that two pieces of one continental block close on each other (the others rift apart). */
+    private static final double COLLIDE_SHARE = 0.7;
+
     /** Weight of a colliding suture among the boundaries that set the plates' motions (a choice, not measured). */
     private static final double COLLIDE_WEIGHT = 4;
 
@@ -791,7 +794,7 @@ final class PlanetTectonics {
         splitPairs.sort((x, y) -> Double.compare(suture.get(y), suture.get(x)));
         boolean anyCollision = false;
         for (long pk : splitPairs) {
-            boolean col = rnd.nextDouble() < 0.5;
+            boolean col = rnd.nextDouble() < COLLIDE_SHARE;
             anyCollision |= col;
             splitMode.put(pk, col ? M_COLLIDE : M_RIFT);
         }
