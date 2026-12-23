@@ -21,12 +21,8 @@ public class ConfiguredFeatureCoastMixin {
             cir.setReturnValue(false);
             return;
         }
-        // settlements: no trees or plants on streets, plots and gardens, no trees or canes in the yards and fields
-        if (com.github.xandergos.terraindiffusionmc.world.SeaLevelShift.isOurs(generator)) {
-            int kind = CoastVeto.kind((ConfiguredFeature<?, ?>) (Object) this);
-            if (kind != 0 && com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(origin.getX(), origin.getZ(),
-                    kind == 2 || CoastVeto.tall((ConfiguredFeature<?, ?>) (Object) this)))
-                cir.setReturnValue(false);
-        }
+        // settlements: no trees or plants on streets, plots and gardens, no trees, bamboo or needles of rock in the yards and fields
+        if (com.github.xandergos.terraindiffusionmc.world.SeaLevelShift.isOurs(generator)
+                && CoastVeto.settled((ConfiguredFeature<?, ?>) (Object) this, origin)) cir.setReturnValue(false);
     }
 }

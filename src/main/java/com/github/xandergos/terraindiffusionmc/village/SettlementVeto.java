@@ -3,12 +3,13 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 
 import java.util.List;
+import net.minecraft.core.BlockPos;
 
 /**
  * Keeps the biomes' trees and plants out of settlements, decided where a feature is placed (so it does not depend
  * on the order chunks are decorated in): no wild trees between the houses, within a dozen blocks of a house or garden, close
  * beside a street ({@link SettlementPlan#cleared}), in the fields or close to their edges and lanes; no other plants on built cells. Only settlements already planned
- * are consulted (a chunk's own settlement drawing, which runs earlier in the same chunk, plans them), so this never
+ * are consulted (all that reach a chunk are made before its first feature: {@link #ready}), so this never
  * starts planning or terrain generation.
  */
 public final class SettlementVeto {
@@ -117,6 +118,36 @@ public final class SettlementVeto {
             if (!SettlementIndex.missed()) h.put(EMPTY, cell, empty);
         }
         return empty;
+    }
+
+    /** Whether anything that people built lies within {@code pad} blocks of (x, z): ways, houses, yards, gardens, quays and landing places. */
+    public static boolean built(int x, int z, int pad) {
+        if (!SettlementIndex.enabled()) return false;
+        RoadTile r = RoadTile.peek(x, z);
+        if (r != null && r.near(x, z, pad) || LightStand.keepsOff(x, z, true)) return true;
+        if (nothing(x, z, 14)) return false;
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, 14)) {
+            SettlementPlan p = SettlementPlanner.peek(pl.s().id());
+            if (p != null && !p.rejected && (p.builtNear(x - pl.shiftX(), z, pad) || p.land.farmNear(x, z, pl.shiftX(), pad))) return true;
+        }
+        return false;
+    }
+
+    /** Whether a place lies so deep in the rock that nobody above notices what opens there. */
+    public static boolean deep(BlockPos at) {
+        int ground = Terrain.over(at.getX(), at.getZ());
+        return ground != Integer.MIN_VALUE && at.getY() < ground - 12;
+    }
+
+    /** The same, or a field, meadow or orchard: where no rock lies and no water or crack opens. In a pasture and a wood they may. */
+    public static boolean used(int x, int z, int pad) {
+        if (built(x, z, pad)) return true;
+        if (!SettlementIndex.enabled() || nothing(x, z, 14)) return false;
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, 14)) {
+            SettlementPlan p = SettlementPlanner.peek(pl.s().id());
+            if (p != null && !p.rejected && p.land.tilled(x - pl.shiftX(), z, pad)) return true;
+        }
+        return false;
     }
 
     /**

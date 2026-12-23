@@ -2401,9 +2401,8 @@ public final class FloraFeature {
                 Placer p = res.configured.get(chosen.id());
                 if (p == null) return false;
                 if (s.needWater && !nearWater(x, y - 1, z)) return false;
-                // bamboo grows as high as a house, reeds, papyrus and cacti higher than a man: in a settlement they keep the
-                // distance trees keep, not that of grass
-                if (town && p.configured != null && CoastVeto.tall(p.configured) && SettlementVeto.vetoed(x, z, true)) return false;
+                // bamboo grows as high as a house, reeds and papyrus higher than a man: they keep more distance than grass
+                if (town && p.configured != null && CoastVeto.settled(p.configured, pos)) return false;
                 BlockState[] limbs = p.configured != null && p.configured.feature() instanceof BambooFeature ? limbs(pos) : null;
                 boolean ok = p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5)), pos);
                 if (limbs != null) for (int i = 0; i < limbs.length; i++) if (limbs[i] != null) level.setBlock(pos.above(i), limbs[i], 2);
