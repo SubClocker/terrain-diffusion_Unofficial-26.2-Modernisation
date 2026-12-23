@@ -112,7 +112,9 @@ public class TerrainDiffusionMc implements ModInitializer {
 
         com.github.xandergos.terraindiffusionmc.village.SettlementAhead.register();
         com.github.xandergos.terraindiffusionmc.village.SettlementBook.register();
+        com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.opening();
             com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.worldOpens();   // before anything reads an option
             java.nio.file.Path kept = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).normalize().resolve("terrain-diffusion");
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.open(kept.resolve("settlements"), server.getRunningThread());
@@ -161,6 +163,7 @@ public class TerrainDiffusionMc implements ModInitializer {
             if (world.dimension() == Level.OVERWORLD) {
                 WorldScaleManager.initializeForWorld(world);
                 LocalTerrainProvider.init(world.getSeed());
+                com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.open();
                 com.github.xandergos.terraindiffusionmc.village.SettlementBook.open(world);
                 WeatherService.setServer(server);
                 if (RiverWater.isActive()) WeatherService.start(world.getSeed());
@@ -176,6 +179,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             ExplorerServer.stop();
             ExplorerServer.setGameServer(null);
+            com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.close();
         });
 
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {

@@ -99,6 +99,7 @@ public final class WorldCachesCheck {
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
+                "explorer.ExplorerCourses.world", "explorer.ExplorerCourses.EARLY",
                 "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED");
         not("writes files, each into the folder of the world it was made for",
                 "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver");
@@ -159,7 +160,7 @@ public final class WorldCachesCheck {
         not("the explorer's: its key names the world with its settings, or the world's number",
                 "explorer.ExplorerFeatures.cached", "explorer.ExplorerFrontierStats.CACHE", "explorer.ExplorerPlanet.cached",
                 "explorer.ExplorerRaster$PlanetGrid.cached", "explorer.ExplorerRender.planetWeather",
-                "explorer.ExplorerRivers.atlas", "explorer.ExplorerRivers.SEARCHES", "explorer.ExplorerRivers.guess",
+                "explorer.ExplorerCourses.kept", "explorer.ExplorerRivers.atlas", "explorer.ExplorerRivers.SEARCHES", "explorer.ExplorerRivers.guess",
                 "explorer.ExplorerRivers.largest", "explorer.ExplorerRivers.view", "explorer.ExplorerServer.detailCache",
                 "explorer.ExplorerSettlements.AREAS", "explorer.ExplorerSettlements.LONE", "explorer.ExplorerSettlements.WISHES",
                 "explorer.ExplorerSettlements.spot", "explorer.ExplorerTiles.CACHE", "explorer.ExplorerTiles.PENDING",

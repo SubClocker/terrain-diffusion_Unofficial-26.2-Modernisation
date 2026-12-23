@@ -553,6 +553,35 @@ final class ExplorerGeoLabels {
         return out;
     }
 
+    /** A line (x, y, x, y, ...) evened out six times, but for its ends and the points {@code fixed}. */
+    private static float[] calm(float[] P, boolean[] fixed) {
+        for (int n = 0; n < 6; n++) {
+            float[] Q = P.clone();
+            for (int i = 2; i + 3 < P.length; i++) if (fixed == null || !fixed[i / 2]) Q[i] = (P[i - 2] + 2 * P[i] + P[i + 2]) / 4;
+            P = Q;
+        }
+        return P;
+    }
+
+    /** Points of a line at equal steps along it, and its last one. */
+    private static float[] spaced(float[] P, float step) {
+        List<Float> out = new ArrayList<>(List.of(P[0], P[1]));
+        double left = step;
+        for (int i = 2; i + 1 < P.length; i += 2) {
+            double dx = P[i] - P[i - 2], dy = P[i + 1] - P[i - 1], len = Math.hypot(dx, dy), t = left;
+            for (; t <= len; t += step) {
+                out.add((float) (P[i - 2] + dx * t / len));
+                out.add((float) (P[i - 1] + dy * t / len));
+            }
+            left = t - len;
+        }
+        out.add(P[P.length - 2]);
+        out.add(P[P.length - 1]);
+        float[] r = new float[out.size()];
+        for (int i = 0; i < r.length; i++) r[i] = out.get(i);
+        return r;
+    }
+
     /** The names of the world's own rivers, along the part of their course the picture shows at their size. */
     static void collectWorldRivers(ExplorerExport.Proj p, ExplorerRivers.Picture world, java.util.function.BiFunction<Double, Double, double[]> place,
                                    float u, float riverMin, List<Cand> out) {
@@ -563,9 +592,10 @@ final class ExplorerGeoLabels {
             float[] prev = null;
             for (Object v : (List<?>) r.get("points")) {
                 List<?> q = (List<?>) v;
-                if (((Number) q.get(2)).doubleValue() < riverMin) continue;
+                boolean laid = q.size() > 3 && q.get(3).equals(1);
+                if (((Number) q.get(2)).doubleValue() < riverMin || q.size() > 3 && !laid) continue;   // (too small, or not there on the ground)
                 double[] s = p.fwd2(place.apply(((Number) q.get(0)).doubleValue(), ((Number) q.get(1)).doubleValue()));
-                float[] t = s == null || s[0] < 0 || s[1] < 0 || s[0] > p.w || s[1] > p.h ? null : new float[]{(float) s[0], (float) s[1]};
+                float[] t = s == null || s[0] < 0 || s[1] < 0 || s[0] > p.w || s[1] > p.h ? null : new float[]{(float) s[0], (float) s[1], laid ? 1f : 0f};
                 if (t == null || prev != null && Math.hypot(t[0] - prev[0], t[1] - prev[1]) > lim) {
                     if (cur.size() > best.size()) best = cur;
                     cur = new ArrayList<>();
@@ -575,14 +605,19 @@ final class ExplorerGeoLabels {
             }
             if (cur.size() > best.size()) best = cur;
             if (best.size() < 2) continue;
-            // the network's steps evened out: a name needs a calm line
+            // the network's steps evened out: a name needs a calm line. Where the river's course on the ground is known, the
+            // steps stay clear of it, and its bends are then evened out at the size of the letters
             float[] P = new float[best.size() * 2];
-            for (int i = 0; i < best.size(); i++) { P[2 * i] = best.get(i)[0]; P[2 * i + 1] = best.get(i)[1]; }
-            for (int n = 0; n < 6; n++) {
-                float[] Q = P.clone();
-                for (int i = 2; i + 3 < P.length; i++) Q[i] = (P[i - 2] + 2 * P[i] + P[i + 2]) / 4;
-                P = Q;
+            boolean[] fixed = new boolean[best.size()];
+            boolean any = false;
+            for (int i = 0; i < best.size(); i++) {
+                P[2 * i] = best.get(i)[0];
+                P[2 * i + 1] = best.get(i)[1];
+                any |= fixed[i] = best.get(i)[2] > 0;
             }
+            P = calm(P, fixed);
+            if (any) P = calm(spaced(P, 9 * u), null);
+            if (P.length < 4) continue;
             double len = 0;
             for (int i = 2; i + 1 < P.length; i += 2) len += Math.hypot(P[i] - P[i - 2], P[i + 1] - P[i - 1]);
             if (len < 60 * u) continue;

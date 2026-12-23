@@ -276,7 +276,8 @@ All names go through **one placement** for every layer: continents first, then o
 - The wider the river, the thicker the line. **Show**, under the layer, sets the smallest river drawn; *what fits the zoom* hides small streams until you zoom in.
 - The areas you look at are worked out one after another in the background and then kept. On a planet a **dashed** line shows the planet grid's estimate until the real rivers of that area are known.
 - Hover over a river for its width and discharge, click its name for a card. The card also gives the **Strahler order**, which counts how often branches of equal rank have joined. It says how branched a river is, not how wide.
-- The lines follow the network's 7.7 km cells, so they give the course roughly. The *Rivers & lakes* layer shows the exact banks once you zoom in.
+- Where the land is made already, the rivers are drawn as they lie on the ground. Elsewhere the lines follow the network's 7.7 km cells and give only the **rough course**, which can be up to 5 km off; the readout says so, and the line moves into place by itself once somebody has been there. The *Rivers & lakes* layer shows the exact banks once you zoom in.
+- Now and then a river of the network finds no way through the land when it is made. It is then left out of the map there, and the list says *not on the ground here*; the course of a river you chose is dotted along such a stretch.
 
 **Villages and roads.** The layer (under *Human*) shows the settlements of the world, also where nobody has been.
 

@@ -1242,11 +1242,11 @@ final class ExplorerExport {
             float riverMin = riverMin(job, riverKm);
             if (riverLayer || riverNames) {
                 job.message = "Reading the rivers";
-                rivers = ExplorerRivers.picture(job.box, riverMin, () -> job.cancelled);
+                rivers = ExplorerRivers.picture(job.box, riverMin, pixelMetres(job) / 1000.0, () -> job.cancelled);
                 if (job.cancelled) throw new InterruptedException();
                 if (rivers != null) job.riverNote = (rivers.any() ? "the game's own where the explorer has worked them out already" : "none of the game's own are worked out here yet")
                         + (planet ? "; elsewhere the planet grid's estimate" + (riverLayer ? " (dashed)" : "") : "; the rest is left out: open the area with the layer Rivers by size first")
-                        + "; at least " + Math.round(riverMin) + " m wide.";
+                        + (rivers.laid ? "; as they lie on the ground where the land is made already" : "") + "; at least " + Math.round(riverMin) + " m wide.";
             }
             ExplorerFeatures.Features feats = planet ? mapFeatures(job, pr, segs, features, rivers, riverMin, riverKm) : null;
             if (rivers != null) worldRivers(job, pr, rivers, segs, features, riverLayer || job.detail != ExplorerRaster.Detail.NATIVE, riverKm, riverScale, planet);
@@ -2207,10 +2207,12 @@ final class ExplorerExport {
             if (pts.size() < 2) continue;
             List<Object> c = new ArrayList<>();
             for (Object v : pts) {
+                if (((List<?>) v).size() > 3 && ((List<?>) v).get(3).equals(2)) continue;   // the ground there has it not
                 double x = ((Number) ((List<?>) v).get(0)).doubleValue(), z = ((Number) ((List<?>) v).get(1)).doubleValue();
                 double[] on = planet ? WorldPlanet.canonical(x, z) : null;   // longitude and latitude on a planet, as its other features
                 c.add(on == null ? List.of(x, z) : List.of(Math.round(WorldPlanet.longitudeDeg(on[0]) * 1e5) / 1e5, Math.round(WorldPlanet.latitudeDeg(on[1]) * 1e5) / 1e5));
             }
+            if (c.size() < 2) continue;
             Map<String, Object> props = new LinkedHashMap<>();
             props.put("kind", "river");
             props.put("name", r.get("name"));

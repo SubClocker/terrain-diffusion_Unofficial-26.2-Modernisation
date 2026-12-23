@@ -44,6 +44,11 @@ import java.util.Set;
  * <h2>What is kept</h2>
  * Blocks of {@value #B} x {@value #B} finished cells ({@link Block}), and the coarse terrain they were made from, in memory
  * and with the explorer's tiles on disk ({@link ExplorerTileStore}): an area is worked out once.
+ *
+ * <h2>Where the land is made</h2>
+ * The network knows a river's place to a cell. Once a cell's ground is finished, the terrain tells how its rivers lie there,
+ * and which of them it does not have ({@link ExplorerCourses}): the lines shown follow that. How long a river is, what it
+ * carries and which one is found stay the network's.
  */
 final class ExplorerRivers {
     private ExplorerRivers() {}
@@ -140,7 +145,7 @@ final class ExplorerRivers {
     }
 
     /** One cell of the network, from a finished block or the network itself. */
-    private record Node(int dir, int flags, float q) {
+    record Node(int dir, int flags, float q) {
         boolean river() {
             return (flags & HydroNetwork.RIVER) != 0 && (flags & HydroNetwork.SEA) == 0;
         }
@@ -851,7 +856,7 @@ final class ExplorerRivers {
         private volatile String state = "running", error;
         private volatile Map<String, Object> snapshot = Map.of();
         /** The courses of the rivers listed, by their key ({@link River#source}). */
-        private volatile Map<Long, Map<String, Object>> courses = Map.of();
+        private volatile Map<Long, Stem> courses = Map.of();
         private long snapAt;
         private boolean dirty = true;
         private final long started = System.currentTimeMillis();
@@ -1023,10 +1028,10 @@ final class ExplorerRivers {
             keep.addAll(rows.subList(0, Math.min(40, rows.size())));
             Map<String, String> names = ExplorerNames.all(ExplorerServer.gameServer());
             List<Object> list = new ArrayList<>();
-            Map<Long, Map<String, Object>> c = new HashMap<>();
+            Map<Long, Stem> c = new HashMap<>();
             for (Row w : keep) {
                 list.add(w.json(names));
-                c.put(w.r.source(), course(at, w.r));
+                c.put(w.r.source(), Stem.of(w.r));
             }
             courses = c;
             Map<String, Object> m = new LinkedHashMap<>();
@@ -1083,17 +1088,16 @@ final class ExplorerRivers {
             List<int[]> l = todo;
             int n = next;
             if (g == null || n >= l.size()) return List.of();
-            Map<Long, Map<String, Object>> known = courses;
+            Map<Long, Stem> known = courses;
             Object[] now = {g, l, n, minW, known, radiusKm};
             if (java.util.Arrays.equals(now, maybeFor)) return maybe;
             Set<Long> open = new HashSet<>();
             for (int[] p : l.subList(n, l.size())) open.add(key(p[0], at.wrapBlock(p[1])));
             // where the rivers found already run (squares of 4 cells, about 30 km): those are no longer a guess
             Set<Long> sure = new HashSet<>();
-            for (Map<String, Object> c : known.values()) for (Object o : (List<?>) c.get("points")) {
-                List<?> p = (List<?>) o;
-                sure.add(key(Math.floorDiv((int) Math.floor(((Number) p.get(1)).doubleValue() / at.cs), 4),
-                        Math.floorDiv(at.wrap((int) Math.floor(((Number) p.get(0)).doubleValue() / at.cs)), 4)));
+            for (Stem c : known.values()) {
+                for (long k : c.cells) sure.add(key(Math.floorDiv(hi(k), 4), Math.floorDiv(at.wrap(lo(k)), 4)));
+                if (c.into != Long.MIN_VALUE) sure.add(key(Math.floorDiv(hi(c.into), 4), Math.floorDiv(at.wrap(lo(c.into)), 4)));
             }
             Map<Integer, int[]> stems = new HashMap<>();   // stem: its widest and its nearest place (indices of g)
             Set<Integer> found = new HashSet<>();
@@ -1174,6 +1178,7 @@ final class ExplorerRivers {
                 m.put("x", at.blockX(lo(k)));
                 m.put("z", at.blockZ(hi(k)));
                 m.put("away", Math.round(d * at.cs));   // blocks
+                if (gone(at, hi(k), lo(k), v)) m.put("gone", true);
                 return m;
             }
 
@@ -1379,8 +1384,8 @@ final class ExplorerRivers {
 
     /** The course of a river a search found (blocks x, z and width in m), from its source down; null when it is not known. */
     static Map<String, Object> course(Search s, long source) {
-        Map<String, Object> c = s.courses.get(source);
-        if (c != null && Boolean.FALSE.equals(c.get("whole"))) {
+        Stem c = s.courses.get(source);
+        if (c != null && !c.whole) {
             s.shown.add(source);
             boolean again;
             synchronized (TASKS) {
@@ -1389,29 +1394,67 @@ final class ExplorerRivers {
             }
             if (again) submit(s);
         }
-        return c;
+        return c == null ? null : course(s.at, c);
     }
 
-    private static Map<String, Object> course(Atlas at, River r) {
-        List<Object> pts = new ArrayList<>();
-        long per = at.planet ? WorldPlanet.periodBlocks() : 0, px = 0;
-        List<Long> all = new ArrayList<>(r.cells);
-        if (r.into != Long.MIN_VALUE) all.add(r.into);
-        float w = 0;
-        for (int i = 0; i < all.size(); i++) {
-            int ci = hi(all.get(i)), cj = lo(all.get(i));
-            long x = at.blockX(cj), z = at.blockZ(ci);
-            if (per > 0 && i > 0) x += Math.round((px - x) / (double) per) * per;   // on over the seam
-            px = x;
-            if (i < r.cells.size()) w = HydroNetwork.width(r.nodes.get(i).q);
-            pts.add(List.of(x, z, Math.round(w)));
+    /** A river as far as it was known at one moment: what a page that asks for its line gets, on the ground as it is known by then. */
+    record Stem(List<Long> cells, List<Node> nodes, long into, boolean whole, double km, String end) {
+        static Stem of(River r) {
+            return new Stem(List.copyOf(r.cells), List.copyOf(r.nodes), r.into, r.whole, r.km, r.end);
         }
+    }
+
+    private static Map<String, Object> course(Atlas at, Stem r) {
+        List<Object> pts = line(at, r, true, k -> true);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("points", pts);
+        int gone = 0;
+        for (Object p : pts) if (((List<?>) p).size() > 3 && ((List<?>) p).get(3).equals(2)) gone++;
+        if (gone > 0) m.put("gone", gone);   // cells
         m.put("whole", r.whole);
         m.put("km", Math.round(r.km));
         if (r.end != null) m.put("end", r.end);
         return m;
+    }
+
+    /**
+     * A river's places for a map (blocks x, z and width in m), from its source down, in the cells {@code in} takes: a cell's
+     * middle where the network alone knows it; with a 1 behind, its course where the ground is finished; with a 2 behind, a
+     * cell's middle where the ground is finished and the river is not there. {@code on}: on over the planet's seam.
+     */
+    static List<Object> line(Atlas at, Stem r, boolean on, java.util.function.LongPredicate in) {
+        List<Object> pts = new ArrayList<>();
+        long per = at.planet ? WorldPlanet.periodBlocks() : 0, px = 0;
+        List<Long> all = new ArrayList<>(r.cells);
+        if (on && r.into != Long.MIN_VALUE) all.add(r.into);
+        float w = 0;
+        int from = -1;   // the side the river comes into the cell by
+        for (int i = 0; i < all.size(); i++) {
+            int ci = hi(all.get(i)), cj = lo(all.get(i));
+            boolean own = i < r.cells.size();
+            int out = own ? ExplorerCourses.side(r.nodes.get(i).dir) : -1, came = from;
+            from = ExplorerCourses.across(out);
+            if (!in.test(all.get(i))) continue;
+            long x = at.blockX(cj), z = at.blockZ(ci), over = 0;
+            if (on && per > 0 && !pts.isEmpty()) over = Math.round((px - x) / (double) per) * per;
+            px = x += over;
+            if (own) w = HydroNetwork.width(r.nodes.get(i).q);
+            ExplorerCourses.Cell c = ExplorerCourses.cell(at.key, ci, at.wrap(cj));
+            List<double[]> way = c == null ? null : ExplorerCourses.way(c.courses(), came, out, own);
+            if (way != null) {
+                for (double[] p : way) pts.add(List.of(Math.round((cj + p[1]) * at.cs) + over, Math.round((ci + p[0]) * at.cs), Math.round(p[2]), 1));
+            } else if (c != null && own) pts.add(List.of(x, z, Math.round(w), 2));
+            else if (c == null) pts.add(List.of(x, z, Math.round(w)));
+        }
+        return pts;
+    }
+
+    /** Whether the ground of cell (ci, cj) is finished and has no river there of anything like q m3/s. */
+    private static boolean gone(Atlas at, int ci, int cj, float q) {
+        ExplorerCourses.Cell c = ExplorerCourses.cell(at.key, ci, at.wrap(cj));
+        if (c == null) return false;
+        for (var o : c.courses()) for (float v : o.discharge()) if (v > q / 3) return false;
+        return true;
     }
 
     // =========================================================================
@@ -1433,7 +1476,7 @@ final class ExplorerRivers {
         private final Map<String, River> found = new java.util.concurrent.ConcurrentHashMap<>();
         private final Set<String> none = java.util.concurrent.ConcurrentHashMap.newKeySet();
         private final Map<String, Map<String, Object>> rows = new java.util.concurrent.ConcurrentHashMap<>();
-        private volatile Map<Long, Map<String, Object>> courses = new java.util.concurrent.ConcurrentHashMap<>();
+        private final Map<Long, Stem> courses = new java.util.concurrent.ConcurrentHashMap<>();
         /** The one the page asked for first; the one being looked up. */
         private volatile String first, now;
         private volatile String error;
@@ -1466,7 +1509,7 @@ final class ExplorerRivers {
             for (int i = 0; i < 200; i++) if (follow(at, r, owner)) {
                 at.featured.putIfAbsent(r.source(), v);
                 rows.put(v.fid, row(r));
-                courses.put(r.source(), course(at, r));
+                courses.put(r.source(), Stem.of(r));
                 found.put(v.fid, r);
                 break;
             }
@@ -1488,6 +1531,7 @@ final class ExplorerRivers {
             m.put("cj", lo(k));
             m.put("x", at.blockX(lo(k)));
             m.put("z", at.blockZ(hi(k)));
+            if (gone(at, hi(k), lo(k), r.nodes.get(best).q)) m.put("gone", true);
             return m;
         }
 
@@ -1578,7 +1622,8 @@ final class ExplorerRivers {
     }
 
     static Map<String, Object> course(Largest l, long source) {
-        return l.courses.get(source);
+        Stem c = l.courses.get(source);
+        return c == null ? null : course(l.at, c);
     }
 
     // =========================================================================
@@ -1699,6 +1744,7 @@ final class ExplorerRivers {
         private volatile List<int[]> namedFor;
         private volatile float namedW;
         private int namedAt;
+        private volatile int namedGround;
         private Map<Long, River> owner = new HashMap<>();
 
         View(Atlas at) {
@@ -1714,19 +1760,21 @@ final class ExplorerRivers {
             }
             List<int[]> r = range;
             float w = nameW;
-            if (r != namedFor || w != namedW || at.rev != namedAt) {
+            int ground = ExplorerCourses.rev();
+            if (r != namedFor || w != namedW || at.rev != namedAt || ground != namedGround) {
                 if (owner.size() > 300_000) owner = new HashMap<>();
                 named = largest(at, r, w, NAMED, owner);
                 namedFor = r;
                 namedW = w;
                 namedAt = at.rev;
+                namedGround = ground;
             }
             return true;
         }
 
-        /** Whether {@link #named} is of the range and width asked for. */
+        /** Whether {@link #named} is of the range and width asked for, and of the land as it is made by now. */
         boolean ready() {
-            return range == namedFor && nameW == namedW;
+            return range == namedFor && nameW == namedW && namedGround == ExplorerCourses.rev();
         }
 
     }
@@ -1817,6 +1865,12 @@ final class ExplorerRivers {
         return out.array();
     }
 
+    /** For a page: how the rivers lie in the finished cells of blocks {a, b, rev} ({@link ExplorerCourses#answer}). */
+    static byte[] ground(List<int[]> of, int stamp) {
+        Atlas at = atlas();
+        return at == null ? new byte[8] : ExplorerCourses.answer(at.key, of, stamp);
+    }
+
     /**
      * The {@code most} largest rivers of at least width w in the known ones of blocks r: their names, sizes and courses
      * there, largest first (worker only).
@@ -1841,12 +1895,11 @@ final class ExplorerRivers {
         for (River v : l.subList(0, Math.min(most, l.size()))) {
             Map<String, Object> m = identity(at, v, names);
             m.putAll(size(at, flow.get(v)));
-            List<Object> pts = new ArrayList<>();
+            List<Object> pts = line(at, Stem.of(v), false, c -> in.contains(key(Math.floorDiv(hi(c), B), Math.floorDiv(lo(c), B))));
             int order = 0;
             for (int i = 0; i < v.cells.size(); i++) {
                 int ci = hi(v.cells.get(i)), cj = lo(v.cells.get(i));
                 if (!in.contains(key(Math.floorDiv(ci, B), Math.floorDiv(cj, B)))) continue;
-                pts.add(List.of(at.blockX(cj), at.blockZ(ci), Math.round(HydroNetwork.width(v.nodes.get(i).q))));
                 Block k = at.peek(Math.floorDiv(ci, B), Math.floorDiv(cj, B));
                 if (k != null) order = Math.max(order, k.order[Math.floorMod(ci, B) * B + Math.floorMod(cj, B)]);
             }
@@ -1870,12 +1923,16 @@ final class ExplorerRivers {
         /** The named ones, largest first, as {@link #largest} writes them. */
         List<Object> rivers = List.of();
         private final Map<String, double[]> memo = new HashMap<>();
+        /** Whether the picture shows how the rivers lie where the land is made ({@link ExplorerCourses}); whether any do. */
+        private final boolean fine;
+        boolean laid;
 
         /** The picture's middle column (blocks); NaN: it shows the whole planet. */
         private final double midX;
 
-        private Picture(Atlas at, double midX) {
+        private Picture(Atlas at, double midX, boolean fine) {
             this.at = at;
+            this.fine = fine;
             this.midX = midX;
         }
 
@@ -1939,25 +1996,79 @@ final class ExplorerRivers {
             return m;
         }
 
+        /** The rivers of cell (ci, cj) on its finished ground; null: not finished, or not shown so finely. */
+        private List<com.github.xandergos.terraindiffusionmc.hydro.FinishedRivers.Course> ground(int ci, int cj) {
+            ExplorerCourses.Cell c = fine ? ExplorerCourses.cell(at.key, ci, at.wrap(cj)) : null;
+            return c == null ? null : c.courses();
+        }
+
+        /**
+         * Where a river of the network goes over from cell (ci, cj) to the next one (cells): halfway between the places they
+         * are drawn at (p, n), but where one of them is finished, where the ground has it cross their side; that side's
+         * middle where the ground has no river there.
+         */
+        private double[] over(int ci, int cj, int d, double[] p, double[] n,
+                              List<com.github.xandergos.terraindiffusionmc.hydro.FinishedRivers.Course> own,
+                              List<com.github.xandergos.terraindiffusionmc.hydro.FinishedRivers.Course> next) {
+            if (own == null && next == null) return new double[]{(p[0] + n[0]) / 2, (p[1] + n[1]) / 2};
+            int ni = ci + HydroNetwork.DI[d], nj = cj + HydroNetwork.DJ[d], side = ExplorerCourses.side(d);
+            int[] x = own != null ? ExplorerCourses.crossing(own, side, true) : ExplorerCourses.crossing(next, ExplorerCourses.across(side), false);
+            if (x == null) return new double[]{(ci + ni + 1) / 2.0, (cj + nj + 1) / 2.0};
+            var c = (own != null ? own : next).get(x[0]);
+            return new double[]{(own != null ? ci : ni) + c.row()[x[1]] / (double) ExplorerCourses.SIDE,
+                    (own != null ? cj : nj) + c.col()[x[1]] / (double) ExplorerCourses.SIDE};
+        }
+
+        /** The rivers of a finished cell, b unwrapped. */
+        private void lay(int ci, int cj, List<com.github.xandergos.terraindiffusionmc.hydro.FinishedRivers.Course> l, float minW) {
+            laid = true;
+            double c = HydroNetwork.CELL, s = c / ExplorerCourses.SIDE;
+            for (var o : l) {
+                int last = o.row().length - 1;
+                double[] m = null;
+                for (int i = 0; i <= last && last > 0; i++) {
+                    double[] p = {ci * c + o.row()[i] * s, cj * c + o.col()[i] * s};
+                    double[] e = i == last ? p : new double[]{(p[0] + ci * c + o.row()[i + 1] * s) / 2, (p[1] + cj * c + o.col()[i + 1] * s) / 2};
+                    if (m == null) m = p;
+                    if (o.width()[i] >= minW) bends.add(new double[]{o.width()[i], m[0], m[1], p[0], p[1], e[0], e[1]});
+                    m = e;
+                }
+            }
+        }
+
         /** The bends of block (a, b), b unwrapped. */
         private void draw(int a, int b, float minW) {
             Block k = at.peek(a, at.wrapBlock(b));
             if (k == null) return;
             double c = HydroNetwork.CELL;
+            if (fine) for (int i = 0; i < B * B; i++) {
+                var l = ground(a * B + i / B, b * B + i % B);
+                if (l != null) lay(a * B + i / B, b * B + i % B, l, minW);
+            }
             for (int i = 0; i < B * B; i++) {
                 if (!k.river(i) || k.dir[i] < 0) continue;
                 double w = HydroNetwork.width(k.q[i]);
                 if (w < minW) continue;
                 int ci = a * B + i / B, cj = b * B + i % B, d = k.dir[i], ni = ci + HydroNetwork.DI[d], nj = cj + HydroNetwork.DJ[d];
-                double[] p = pos(ci, cj, 3), n = pos(ni, nj, 3);
-                double mi = (p[0] + n[0]) / 2, mj = (p[1] + n[1]) / 2;
-                if (donor(ci, cj) == null) bends.add(new double[]{w, p[0] * c, p[1] * c, mi * c, mj * c, mi * c, mj * c});
+                var own = ground(ci, cj);
+                var next = ground(ni, nj);
+                if (own != null && next != null) continue;
+                double[] p = pos(ci, cj, 3), n = pos(ni, nj, 3), m = over(ci, cj, d, p, n, own, next);
+                double mi = m[0], mj = m[1];
+                if (own == null && donor(ci, cj) == null) bends.add(new double[]{w, p[0] * c, p[1] * c, mi * c, mj * c, mi * c, mj * c});
+                if (next != null) continue;   // on from here it lies as the ground has it
                 int f = dir(ni, nj);
                 double ei, ej;
                 if (f >= 0) {
-                    double[] e = pos(ni + HydroNetwork.DI[f], nj + HydroNetwork.DJ[f], 3);
-                    ei = (n[0] + e[0]) / 2;
-                    ej = (n[1] + e[1]) / 2;
+                    int ui = ni + HydroNetwork.DI[f], uj = nj + HydroNetwork.DJ[f];
+                    double[] e = over(ni, nj, f, n, pos(ui, uj, 3), null, ground(ui, uj));
+                    ei = e[0];
+                    ej = e[1];
+                } else if (own != null) {
+                    if (ExplorerCourses.crossing(own, ExplorerCourses.side(d), true) == null) continue;   // it ended before
+                    ei = mi + 0.35 * HydroNetwork.DI[d];
+                    ej = mj + 0.35 * HydroNetwork.DJ[d];
+                    n = new double[]{ei, ej};
                 } else {
                     ei = p[0] + 0.85 * (n[0] - p[0]);
                     ej = p[1] + 0.85 * (n[1] - p[1]);
@@ -1967,6 +2078,9 @@ final class ExplorerRivers {
             }
         }
     }
+
+    /** Pixels a cell of the network takes at least where a picture shows how its rivers lie, as on the page (RIV_FINE). */
+    private static final double FINE = 8;
 
     /** Names an area's rivers for an export. */
     private static final class Naming extends Task {
@@ -1994,12 +2108,13 @@ final class ExplorerRivers {
 
     /**
      * The known rivers of at least width minW in a native box (i0, j0, i1, j1; null: the whole planet), drawn and named;
-     * null when this world has none. Works nothing out but the names, for which it waits up to a minute.
+     * null when this world has none. Works nothing out but the names, for which it waits up to a minute. kmPx: the picture's
+     * scale (km per pixel), which decides whether it shows how a river lies within a cell of the network.
      */
-    static Picture picture(double[] box, float minW, java.util.function.BooleanSupplier cancelled) {
+    static Picture picture(double[] box, float minW, double kmPx, java.util.function.BooleanSupplier cancelled) {
         Atlas at = atlas();
         if (at == null) return null;
-        Picture p = new Picture(at, box == null ? Double.NaN : (box[1] + box[3]) / 2 * at.scale);
+        Picture p = new Picture(at, box == null ? Double.NaN : (box[1] + box[3]) / 2 * at.scale, at.cellKm / kmPx >= FINE);
         at.readKept();
         double px = B * (double) HydroNetwork.CELL;
         int half = WorldPlanet.PERIOD_CELLS / B / 2, a0, b0, a1, b1;
