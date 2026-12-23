@@ -186,7 +186,7 @@ final class Cot {
     // ================================================================================================= choice
 
     private boolean fits(Form q) {
-        if (mill() && (q == Form.ROUNDS || q == Form.TROT || q == Form.COURT || q == Form.TALL || q == Form.CORNER && w < 9)) return false;
+        if (mill() && (q == Form.ROUNDS || q == Form.TROT || q == Form.COURT || q == Form.TALL || q == Form.CORNER && w < 9 || q == Form.SLIDE && d < 13)) return false;
         if (toll() && (q == Form.TALL || q == Form.ROUNDS || q == Form.STILTS || q == Form.BANKED)) return false;
         if (shop() && q != Form.ROW && q != Form.PORCH && q != Form.SLIDE && q != Form.LEAN) return false;
         boolean joined = jl || jr, sods = l.single == Wall.TURF, cold = l.t == Tradition.BOREAL || l.t == Tradition.HIGHLAND || l.t == Tradition.NORTH_COAST || l.t == Tradition.STEPPE;
@@ -372,7 +372,7 @@ final class Cot {
         }
         Room r = in.room(hall, y, c, at, clear);
         if (shop()) counterRoom(r);
-        if (mill()) gear(r);
+        if (mill()) { if (want > 0) want -= r.beds(want); gear(r); }
         fire(r, hall, y, c, at);
         if (want > 0) want -= r.beds(want);
         in.hall(r, false);
@@ -991,6 +991,34 @@ final class Cot {
         rooms(bays, at, high, cut);
     }
 
+    /** What a row of court houses shows to the street: a roofed gate, a door in a portal higher than the wall, or a low wall with two pillars. */
+    private void street(Yard y, int gx) {
+        double q = k.roll(609);
+        int high = q < 0.7 ? 3 : 2;
+        if (q < 0.36) y.gate(gx, 1);
+        else if (q < 0.7) {
+            Frame.Paint p = l.quoin == null ? mass() : l.quoin;
+            for (int x = gx - 1; x <= gx + 1; x++) for (int r = -1; r < 4; r++) k.set(x, r, 1, (x == gx ? mass() : p).at(x, r, 1));
+            for (int x = gx - 1; x <= gx + 1; x += 2) k.set(x, 4, 1, p.at(x, 4, 1));
+            k.set(gx, 4, 1, bottom(l.infillSlab));
+            f.door(f.new Face(gx, 1, 1, Direction.NORTH), 0, 0, l.door, false);
+            k.set(gx, 2, 1, Frame.log(l.post, Direction.Axis.X));
+            k.put(gx - 1, 2, 2, Kit.facing(B("wall_torch"), Direction.SOUTH));
+        } else {
+            for (int x : new int[]{gx - 1, gx + 2}) {
+                for (int r = -1; r < 3; r++) k.set(x, r, 1, l.quoin == null ? mass().at(x, r, 1) : l.quoin.at(x, r, 1));
+                k.set(x, 3, 1, bottom(l.infillSlab));
+            }
+            f.doubleDoor(f.new Face(gx, 1, 2, Direction.NORTH), 0, 0, l.door);
+            k.put(gx - 1, 2, 2, Kit.facing(B("wall_torch"), Direction.SOUTH));
+        }
+        if (k.roll(610) < 0.5) for (int x = x0; x <= x1; x += Math.max(3, (x1 - x0) / 3)) if (k.free(x, 0, 1)) {   // pinnacles
+            for (int r = -1; r <= high; r++) k.set(x, r, 1, mass().at(x, r, 1));
+            k.set(x, high + 1, 1, bottom(l.infillSlab));
+        }
+        y.wall(x0, 1, x1, 1, high);
+    }
+
     private void court() {
         int high = high(), rd = d >= 13 ? 5 : 4, zr = z1 - rd;
         Box b = new Box(x0, zr, x1, z1);
@@ -1000,9 +1028,9 @@ final class Cot {
         Yard y = new Yard(sh);
         y.paving(x0 + 1, 2, x1 - 1, zr - 1);
         for (int x = x0; x <= x1; x++) k.set(x, -1, 1, l.p.rubble());
-        int gx = left ? x0 + 2 : x1 - 3;
-        y.gate(gx, 1);
-        y.wall(x0, 1, x1, 1, closed() ? 3 : 2);
+        double at0 = k.roll(608);
+        int gx = at0 < 0.38 ? left ? x0 + 2 : x1 - 3 : at0 < 0.7 ? (x0 + x1) / 2 : left ? x1 - 3 : x0 + 2;
+        if (closed()) street(y, gx); else { y.gate(gx, 1); y.wall(x0, 1, x1, 1, 2); }
         y.wall(x0, 2, x0, zr - 1, 2);
         y.wall(x1, 2, x1, zr - 1, 2);
         Face a = f.face(b, Direction.NORTH);

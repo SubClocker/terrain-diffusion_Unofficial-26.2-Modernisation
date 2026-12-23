@@ -107,35 +107,35 @@ public enum BuildingType {
     CART_SHED(Siting.PLOT, 6, sizes(9, 6, 6, 7, 13, 7), sleeps(0), plot(1, 0, false, 'F')),
     DOVECOTE(Siting.PLOT, 10, sizes(5, 5, 7, 7, 9, 9), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Watermill: on a river or stream bank, the wheel side (its back) over the water. */
-    WATERMILL(Siting.RIVER_BANK, 8, sizes(11, 11), sleeps(1), plot(1, 0, false, 'F')),
+    WATERMILL(Siting.RIVER_BANK, 10, sizes(11, 11, 13, 13, 9, 11, 15, 12, 13, 15), sleeps(1), plot(1, 0, false, 'F')),
     /** Windmill: exposed higher ground at the edge; the sails turn before the front, above head height. */
-    WINDMILL(Siting.HIGH_EDGE, 15, sizes(13, 13), sleeps(1), plot(3, 0, false, (char) 0)),
+    WINDMILL(Siting.HIGH_EDGE, 19, sizes(13, 13, 9, 11, 11, 13, 15, 15, 17, 17), sleeps(1), plot(3, 0, false, (char) 0)),
 
     // ---- industry: where rock, clay, timber or the sea give a living beside the fields ------------------------------------
     /** Mine with an adit: into a slope, the ground rising behind its yard; on level ground it brings its own mound. */
-    MINE_ADIT(Siting.SLOPE, 9, sizes(11, 15), sleeps(0), plot(0, 0, false, 'F')),
+    MINE_ADIT(Siting.SLOPE, 9, sizes(11, 15, 15, 17, 13, 15), sleeps(0), plot(0, 0, false, 'F')),
     /** Mine with a shaft and winding gear, for level ground over ore. */
-    MINE_SHAFT(Siting.EDGE, 9, sizes(13, 13), sleeps(0), plot(1, 0, false, 'F')),
+    MINE_SHAFT(Siting.EDGE, 12, sizes(13, 13, 15, 14), sleeps(0), plot(1, 0, false, 'F')),
     /** Smelting house with its slag heap: near a mine, away from the houses. */
-    SMELTER(Siting.EDGE, 10, sizes(13, 11), sleeps(0), plot(1, 0, false, 'F')),
+    SMELTER(Siting.EDGE, 11, sizes(13, 11, 15, 15, 12, 9), sleeps(0), plot(1, 0, false, 'F')),
     /** Quarry in low benches. */
-    QUARRY(Siting.EDGE, 7, sizes(15, 15), sleeps(0), plot(1, 0, false, 'F')),
+    QUARRY(Siting.EDGE, 7, sizes(15, 15, 17, 19, 13, 15, 19, 17), sleeps(0), plot(1, 0, false, 'F')),
     /** Clay pit, drying roof and brick kiln. */
-    BRICKWORKS(Siting.EDGE, 7, sizes(15, 13), sleeps(0), plot(1, 0, false, 'F')),
+    BRICKWORKS(Siting.EDGE, 9, sizes(15, 13, 17, 16, 15, 15), sleeps(0), plot(1, 0, false, 'F')),
     /** Pottery: workshop, wares and kiln under one roof. */
     POTTERY(Siting.EDGE, 9, sizes(11, 11, 9, 9, 13, 12, 16, 13), sleeps(1, 0, 1, 2), plot(1, 0, false, 'F')),
     /** Charcoal burners in the wood. */
-    CHARCOAL_BURNERS(Siting.EDGE_WOODLAND, 6, sizes(13, 13), sleeps(1), plot(1, 0, false, 'F')),
+    CHARCOAL_BURNERS(Siting.EDGE_WOODLAND, 6, sizes(13, 13, 11, 12, 16, 14), sleeps(1), plot(1, 0, false, 'F')),
     /** Sawmill: the wheel at its back stands over the water. */
-    SAWMILL(Siting.RIVER_BANK, 8, sizes(13, 12), sleeps(0), plot(1, 0, false, 'F')),
+    SAWMILL(Siting.RIVER_BANK, 10, sizes(13, 12, 15, 15, 11, 14, 17, 12), sleeps(0), plot(1, 0, false, 'F')),
     /** Peat cutting on wet, treeless ground. */
-    PEAT_CUTTING(Siting.EDGE, 3, sizes(13, 9), sleeps(0), plot(1, 0, false, 'F')),
+    PEAT_CUTTING(Siting.EDGE, 6, sizes(13, 9, 17, 10, 12, 12), sleeps(0), plot(1, 0, false, 'F')),
     /** Salt pans on a dry, warm shore. */
-    SALT_PANS(Siting.RIVER_BANK, 5, sizes(15, 12), sleeps(0), plot(1, 0, false, 'F')),
+    SALT_PANS(Siting.RIVER_BANK, 7, sizes(15, 12, 19, 13, 12, 14), sleeps(0), plot(1, 0, false, 'F')),
     /** Racks for drying fish on a cold or windy shore. */
-    FISH_RACKS(Siting.RIVER_BANK, 5, sizes(11, 8), sleeps(0), plot(1, 0, false, 'F')),
+    FISH_RACKS(Siting.RIVER_BANK, 7, sizes(11, 8, 15, 9, 9, 11), sleeps(0), plot(1, 0, false, 'F')),
     /** Shed for nets and oars. */
-    NET_SHED(Siting.RIVER_BANK, 6, sizes(7, 8), sleeps(0), plot(1, 0, false, 'F')),
+    NET_SHED(Siting.RIVER_BANK, 9, sizes(7, 8, 12, 9, 8, 10), sleeps(0), plot(1, 0, false, 'F')),
     /** Warehouse of a trading place: the gable with the cart door and the hoist looks onto the quay. */
     WAREHOUSE(Siting.RIVER_BANK, 17, sizes(9, 13, 11, 15, 7, 12, 14, 13, 13, 17, 19, 12), sleeps(0), plot(1, 0, true, 'F')),
 
@@ -143,13 +143,13 @@ public enum BuildingType {
     /** Large inn of a town, on the square: common room below, guest rooms on two or three floors. */
     HOTEL(Siting.SQUARE, 13, sizes(19, 15, 21, 16), sleeps(5, 6), plot(2, 6, false, 'B')),
     /** Gate over a street, which runs through it from front to back, five wide between the piers ({@code lx} 3 to 7). */
-    GATEHOUSE(Siting.BRIDGE_HEAD, 12, sizes(11, 7), sleeps(0), plot(1, 0, false, (char) 0)),
+    GATEHOUSE(Siting.BRIDGE_HEAD, 17, sizes(11, 7), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Watchtower with a look-out; the guard sleeps on the ground floor. */
-    WATCHTOWER(Siting.HIGH_EDGE, 15, sizes(7, 7), sleeps(1), plot(1, 0, false, (char) 0)),
+    WATCHTOWER(Siting.HIGH_EDGE, 19, sizes(7, 7, 9, 9, 11, 10, 8, 8), sleeps(1), plot(1, 0, false, (char) 0)),
     /** Barracks round a drill yard. */
-    BARRACKS(Siting.NEAR_CENTRE, 8, sizes(21, 17), sleeps(6), plot(1, 0, false, 'F')),
+    BARRACKS(Siting.NEAR_CENTRE, 13, sizes(21, 17, 25, 19, 18, 18, 13, 8, 17, 9), sleeps(6, 6, 6, 4, 6), plot(1, 0, false, 'F')),
     /** Tents of a company behind ditch and palisade, on open ground away from the houses. */
-    ARMY_CAMP(Siting.EDGE, 6, sizes(23, 21), sleeps(6), plot(0, 0, false, 'F')),
+    ARMY_CAMP(Siting.EDGE, 6, sizes(23, 21, 19, 21), sleeps(6), plot(0, 0, false, 'F')),
 
     // ---- lights for ships -------------------------------------------------------------------------------------------
     /** Light on a headland or a flat shore with its keepers' house and yard: the front looks inland, the back to the sea ({@link BuildingSite#light} sets the height). */

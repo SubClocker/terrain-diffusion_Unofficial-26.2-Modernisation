@@ -88,8 +88,8 @@ final class Look {
     /** Brackets under jetties (upturned stairs), shutters, the blank wall against a neighbour, the foot of a limed wall. */
     BlockState bracket, shutter;
     Paint party, foot;
-    /** Level timbers laid into the rubble walls. */
-    boolean tie;
+    /** A course of bricks laid level through the rubble walls above the openings. */
+    Paint courses;
     /** Frame of a plastered wall: 0 posts between the windows, 1 corner posts only, 2 posts and a rail under the windows. */
     int framing;
     /** The gables of a plastered house are boarded. */
@@ -328,7 +328,7 @@ final class Look {
         floor = floorUp = Frame.plain(B("spruce_planks"));
         boardStair = B("spruce_stairs");
         party = f.mix("cobblestone", "bricks", 22, "andesite", 15);
-        tie = chance(14, 0.45);
+        if (chance(14, 0.45)) courses = f.mix("bricks", "granite", 12);
     }
 
     private void inland() {

@@ -257,5 +257,8 @@ final class Room {
         if (!k.free(x, ly, z)) return;
         k.set(x, ly, z, Kit.hanging(B("lantern")));
         for (int yy = ly + 1; yy < c; yy++) k.set(x, yy, z, B("iron_chain"));
+        int vault = c;   // no ceiling but a dome or a vault above: a longer chain
+        while (vault < c + 9 && k.free(x, vault, z)) vault++;
+        if (vault < c + 9) for (int yy = Math.max(c, ly + 1); yy < vault; yy++) k.set(x, yy, z, B("iron_chain"));
     }
 }

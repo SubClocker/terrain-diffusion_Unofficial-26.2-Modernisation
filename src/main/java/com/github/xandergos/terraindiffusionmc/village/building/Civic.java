@@ -207,7 +207,7 @@ final class Civic {
         yard.wall(0, d - 1, w - 1, d - 1, 2);
         if (left) yard.wall(0, hd, 0, d - 1, 2); else yard.wall(w - 1, hd, w - 1, d - 1, 2);
         int sw = d - hd, sd = big ? 10 : 9;   // the stable stands behind the house, open to the yard
-        k.view(left ? 0 : w - sd, hd, sd, sw, left ? Direction.EAST : Direction.WEST, () -> Farm.part(sh, BuildingType.STABLE));
+        k.view(left ? 0 : w - sd, hd, sd, sw, left ? Direction.EAST : Direction.WEST, () -> Farm.stable(sh));
         int yx = left ? w - 4 : 3;
         yard.well(yx, d - 4);
         if (big) yard.arbour(left ? sd + 2 : w - sd - 6, d - 5, left ? sd + 5 : w - sd - 3, d - 3);

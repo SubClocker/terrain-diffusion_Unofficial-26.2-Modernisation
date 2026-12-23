@@ -51,12 +51,16 @@ final class Traditions {
         for (BuildingType t : new BuildingType[]{BuildingType.CHURCH, BuildingType.CHAPEL, BuildingType.TOWN_CHURCH, BuildingType.MINSTER, BuildingType.WAYSIDE_CHAPEL}) BuildingCatalogue.register(t, Worship::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.SMITHY, BuildingType.TANNERY, BuildingType.POTTERY, BuildingType.BAKEHOUSE, BuildingType.WOODCUTTER_YARD}) BuildingCatalogue.register(t, Trade::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.SMOKEHOUSE, BuildingType.WASH_HOUSE, BuildingType.KILN, BuildingType.BOAT_SHED}) BuildingCatalogue.register(t, Works::draw);
-        for (BuildingType t : new BuildingType[]{BuildingType.WATERMILL, BuildingType.WINDMILL}) BuildingCatalogue.register(t, Craft::draw);
-        for (BuildingType t : new BuildingType[]{BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT, BuildingType.SMELTER, BuildingType.QUARRY, BuildingType.BRICKWORKS, BuildingType.CHARCOAL_BURNERS,
-                BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS, BuildingType.NET_SHED}) BuildingCatalogue.register(t, Industry::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.WATERMILL, BuildingType.WINDMILL, BuildingType.SAWMILL}) BuildingCatalogue.register(t, Mills::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT}) BuildingCatalogue.register(t, Industry::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.SMELTER, BuildingType.QUARRY, BuildingType.BRICKWORKS, BuildingType.CHARCOAL_BURNERS, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS,
+                BuildingType.FISH_RACKS, BuildingType.NET_SHED}) BuildingCatalogue.register(t, Outwork::draw);
+        BuildingCatalogue.register(BuildingType.WAREHOUSE, Depot::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.ARMOURY, BuildingType.GUARDROOM}) BuildingCatalogue.register(t, Quarters::draw);
-        BuildingCatalogue.register(BuildingType.BARRACKS, (s, c) -> { if (s.joinBack()) Quarters.draw(s, c); else Garrison.draw(s, c); });
-        for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Garrison::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.BARRACKS, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Guard::draw);
+        BuildingCatalogue.register(BuildingType.INN, Hostels::draw);
+        BuildingCatalogue.register(BuildingType.TOLL_HOUSE, Cot::draw);
+        BuildingCatalogue.register(BuildingType.TOWER_HOUSE, ClanTower::draw);
         BuildingCatalogue.register(BuildingType.HOTEL, House::draw);
         BuildingCatalogue.register(BuildingType.CORNER_HOUSE, House::draw);
         BuildingCatalogue.register(BuildingType.PASSAGE_HOUSE, House::draw);
@@ -65,12 +69,8 @@ final class Traditions {
         BuildingCatalogue.register(BuildingType.CLOISTER, Cloister::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.HERMITAGE, BuildingType.ABBEY_GATE, BuildingType.PRESS_HOUSE, BuildingType.BEE_HOUSE}) BuildingCatalogue.register(t, Hermitage::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.LIGHTHOUSE, BuildingType.HARBOUR_LIGHT, BuildingType.ROCK_LIGHT, BuildingType.BEACON, BuildingType.LANDING}) BuildingCatalogue.register(t, Lights::draw);
-        for (BuildingType t : new BuildingType[]{BuildingType.MARKET_STALL, BuildingType.WELL}) BuildingCatalogue.register(t, Civic::draw);
-        BuildingCatalogue.register(BuildingType.INN, Hostels::draw);
-        BuildingCatalogue.register(BuildingType.TOLL_HOUSE, Cot::draw);
-        BuildingCatalogue.register(BuildingType.WAREHOUSE, Depot::draw);
-        BuildingCatalogue.register(BuildingType.TOWER_HOUSE, ClanTower::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.VILLAGE_HALL, BuildingType.MARKET_HALL}) BuildingCatalogue.register(t, Halls::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.MARKET_STALL, BuildingType.WELL}) BuildingCatalogue.register(t, Stands::draw);
         for (Tradition t : Tradition.values()) on(t, Steads::draw, BuildingType.TAVERN);
         for (var e : BY.entrySet()) {
             Map<Tradition, BuildingDesign> by = e.getValue();
