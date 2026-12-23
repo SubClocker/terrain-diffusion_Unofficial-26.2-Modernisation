@@ -141,8 +141,8 @@ public final class GrowthCheck {
 
     // ================================================================================================= drawing
 
-    private static int drawn, broken, thin, houses, warned;
-    private static String fault = "";
+    private static int drawn, broken, thin, houses, warned, flooded, waterside;
+    private static String fault = "", runs = "";
 
     /** The land with what has been put on it; {@code all}: every column may be written, not only those of the chunk being drawn. */
     private static final class Ground implements BlockSink {
@@ -233,16 +233,28 @@ public final class GrowthCheck {
             BuildingCatalogue.place(b, one);
             int want = 0, have = 0;
             Map<String, Integer> gone = new TreeMap<>();
+            StringBuilder where = new StringBuilder();
             for (var e : one.put.entrySet()) {
                 if (e.getValue().isAir() || !e.getValue().blocksMotion()) continue;
                 want++;
                 if (g.put.containsKey(e.getKey()) && !g.put.get(e.getKey()).isAir()) have++;
-                else gone.merge(BuiltInRegistries.BLOCK.getKey(e.getValue().getBlock()).getPath(), 1, Integer::sum);
+                else if (gone.merge(BuiltInRegistries.BLOCK.getKey(e.getValue().getBlock()).getPath(), 1, Integer::sum) == 1) {
+                    int x = BlockPos.getX(e.getKey()), z = BlockPos.getZ(e.getKey());
+                    where.append(" ").append(x).append(" ").append(BlockPos.getY(e.getKey())).append(" ").append(z).append(" in ground of kind ").append(p.kindAt(x, z));
+                }
             }
             houses++;
+            int high = Integer.MIN_VALUE;
+            for (int z = b.minZ() - 1; z <= b.minZ() + b.sizeZ(); z++)
+                for (int x = b.minX() - 1; x <= b.minX() + b.sizeX(); x++) high = Math.max(high, at(x, z)[1] == Terrain.DRY ? high : at(x, z)[1]);
+            if (high != Integer.MIN_VALUE) waterside++;
+            if (high > b.groundY()) {
+                flooded++;
+                if (runs.length() < 600) runs += " " + b.type() + " at " + b.minX() + " " + b.groundY() + " " + b.minZ() + ", water up to " + (high - 1) + ";";
+            }
             if (have >= 0.95 * want && want > 0) continue;
             thin++;
-            if (fault.length() < 600) fault += " " + b.type() + " at " + b.minX() + " " + b.minZ() + " has " + have + " of " + want + " blocks, without " + gone + ";";
+            if (fault.length() < 600) fault += " " + b.type() + " at " + b.minX() + " " + b.minZ() + " has " + have + " of " + want + " blocks, without " + gone + where + ";";
         }
         return broken == was && thin == less && warned == said ? "" : ", DRAWING BROKEN OFF in " + (broken - was) + " chunks, " + (thin - less) + " houses not whole, " + (warned - said) + " warnings";
     }
@@ -390,6 +402,7 @@ public final class GrowthCheck {
         System.out.println((filled == 0 ? "PASS " : "FAIL ") + filled + " columns of rivers are built over by something else than bridges and jetties");
         boolean whole = broken == 0 && thin == 0 && warned == 0;
         System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
-        System.exit(few == 0 && filled == 0 && whole ? 0 : 1);
+        System.out.println((flooded == 0 ? "PASS " : "FAIL ") + flooded + " of " + waterside + " houses by the water have some at their edge that stands higher than their floor" + runs);
+        System.exit(few == 0 && filled == 0 && whole && flooded == 0 ? 0 : 1);
     }
 }
