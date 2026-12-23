@@ -49,6 +49,7 @@ public class LinkCheck implements PreLaunchEntrypoint {
             try {
                 if (c.equals("table")) MemTable.main(null);
                 else if (c.equals("save")) SaveCheck.main(null);
+                else if (c.equals("geology")) GeoCount.main(null);
                 else if (c.equals("columns")) ColumnCheck.main(null);
                 if (c.equals("light")) LightCheck.main(null);
                 if (c.equals("rock")) RockCheck.main(null);
