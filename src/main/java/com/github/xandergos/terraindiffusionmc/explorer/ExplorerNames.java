@@ -4,17 +4,11 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -29,7 +23,6 @@ import java.util.regex.Pattern;
 final class ExplorerNames {
     private ExplorerNames() {}
 
-    private static final Logger LOG = LoggerFactory.getLogger(ExplorerNames.class);
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     static final int MAX_NAME = 48, MAX_NAMES = 5000;
     static final Pattern ID = Pattern.compile("(land|peak|sea|shed|sink|river|volcano|range|lake|gulf):-?\\d{1,10}:-?\\d{1,10}");
@@ -49,22 +42,24 @@ final class ExplorerNames {
     }
 
     private static void ensureLoaded(MinecraftServer server) {
-        Path f = file(server);
+        ensureLoaded(file(server));
+    }
+
+    static void ensureLoaded(Path f) {
         if (f.equals(loadedFrom)) return;
         NAMES.clear();
         loadedFrom = f;
-        if (!Files.isRegularFile(f)) return;
+        JsonObject root = ExplorerFiles.read(f, "names");
+        if (root == null) return;
         try {
-            JsonElement root = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8));
-            if (!root.isJsonObject() || !root.getAsJsonObject().has("names")) return;
-            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject().getAsJsonObject("names").entrySet()) {
+            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("names").entrySet()) {
                 if (NAMES.size() >= MAX_NAMES) break;
                 if (!ID.matcher(e.getKey()).matches() || !e.getValue().isJsonPrimitive()) continue;
                 String v = clean(e.getValue().getAsString());
                 if (v != null) NAMES.put(e.getKey(), v);
             }
         } catch (Exception e) {
-            LOG.warn("Could not read {}: {}", f, e.toString());
+            ExplorerFiles.aside(f, e.toString());
         }
     }
 
@@ -85,19 +80,12 @@ final class ExplorerNames {
             NAMES.put(id, name);
         }
         Path f = file(server);
-        Files.createDirectories(f.getParent());
         JsonObject root = new JsonObject();
         root.addProperty("version", 1);
         JsonObject m = new JsonObject();
         for (Map.Entry<String, String> e : NAMES.entrySet()) m.addProperty(e.getKey(), e.getValue());
         root.add("names", m);
-        Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
-        Files.writeString(tmp, GSON.toJson(root), StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
-            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING);
-        }
+        ExplorerFiles.write(f, GSON.toJson(root));
     }
 
     static synchronized void forget() {
