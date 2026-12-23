@@ -6375,8 +6375,11 @@ public final class RiverRouter {
                 for (int k = 0; k < m; k++) if (keep[k]) o.add(R[k], C[k], a.level[k], a.q[k], a.corridor[k] || k == 0 && in || k == m - 1 && off);
                 o.r[0] = r[0];
                 o.c[0] = c[0];
-                o.r[o.n - 1] = r[n - 1];
-                o.c[o.n - 1] = c[n - 1];
+                // (an end that was not moved keeps its place to the last bit; a side stream's ends where it now meets its water)
+                if (Math.hypot(o.r[o.n - 1] - r[n - 1], o.c[o.n - 1] - c[n - 1]) * SAMPLE_M < 0.05) {
+                    o.r[o.n - 1] = r[n - 1];
+                    o.c[o.n - 1] = c[n - 1];
+                }
                 while (o.interiorStart < o.n - 1 && o.fix[o.interiorStart]) o.interiorStart++;
                 o.interiorEnd = o.n - 1;
                 while (o.interiorEnd > o.interiorStart && o.fix[o.interiorEnd]) o.interiorEnd--;

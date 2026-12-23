@@ -13,7 +13,7 @@ import java.util.List;
  *
  * <ul>
  *   <li>A side stream never ends below the stream it joins: that one comes down with it. Where a stream was lowered past
- *   the end of a side stream, the side stream's last stretch follows, no steeper than {@link #FALL}.</li>
+ *   the end of a side stream, the side stream's last stretch follows, steeper than before by {@link #FALL} at most.</li>
  *   <li>The level where a stream crosses the cell's edge stays, because the cell beside has it too, and so does the level
  *   of the river, the pond or the pool it ends in. The water above them is not lowered below them.</li>
  *   <li>In a lake or pond the banks are not asked.</li>
@@ -22,7 +22,7 @@ import java.util.List;
 final class BrookLevels {
     /** How far (m) the water stays below the lower bank. */
     static final float BELOW_M = 0.15f;
-    /** Steepest (m/m) the water comes down behind the cell's edge, and to a stream that was lowered. */
+    /** How much steeper (m/m) than before the water comes down behind the cell's edge, and to a stream that was lowered. */
     static final float FALL = 0.3f;
     /** The bank is looked at this far (m) beyond the water's edge, every so many metres down the stream. */
     private static final float BESIDE_M = 1f, EVERY_M = 6f;
@@ -59,6 +59,7 @@ final class BrookLevels {
                 order[n++] = id;
             }
         }
+        for (int id = 0; id < m; id++) if (stream[id] && !in[id]) order[n++] = id;   // (none left over is known; none is left out)
         float[][] level = new float[m][];
         for (int id = 0; id < m; id++) level[id] = reaches.get(id).level;
         for (int t = 0; t < n; t++) {
@@ -76,7 +77,7 @@ final class BrookLevels {
             boolean edge = onEdge(r, 0);
             for (int k = 0; k < r.n; k++) {
                 float bank = Math.min(k > 0 ? banks(r, k - 1, lakes, fg) : Float.MAX_VALUE, k + 1 < r.n ? banks(r, k, lakes, fg) : Float.MAX_VALUE) - BELOW_M;
-                if (edge) bank = Math.max(bank, r.level[0] - FALL * (r.along[k] - r.along[0]));
+                if (edge) bank = Math.max(bank, r.level[k] - FALL * (r.along[k] - r.along[0]));
                 run = Math.min(run, bank);
                 for (int o = 0; o < m; o++) if (stream[o] && onto[o] == id && at[o] == k) run = Math.min(run, level[o][level[o].length - 1]);
                 lv[k] = Math.min(lv[k], Math.max(floor, run));
@@ -97,14 +98,19 @@ final class BrookLevels {
                 float di = to.i[k + 1] - to.i[k], dj = to.j[k + 1] - to.j[k], l2 = di * di + dj * dj;
                 float f = l2 > 0f ? Math.max(0f, Math.min(1f, ((r.i[r.n - 1] - to.i[k]) * di + (r.j[r.n - 1] - to.j[k]) * dj) / l2)) : 0f;
                 float end = level[o][k] + f * (level[o][k + 1] - level[o][k]);
-                for (int v = r.n - 1; v >= 0 && !(v == 0 && onEdge(r, 0)); v--) lv[v] = Math.min(lv[v], end + FALL * (r.along[r.n - 1] - r.along[v]));
+                float by = lv[r.n - 1] - end;
+                for (int v = r.n - 1; v >= 0 && !(v == 0 && onEdge(r, 0)); v--) {
+                    float cut = by - FALL * (r.along[r.n - 1] - r.along[v]);
+                    if (cut <= 0f) break;
+                    lv[v] -= cut;
+                }
             }
-            float by = 0f;
-            for (int v = 0; v < r.n; v++) by = Math.max(by, r.level[v] - lv[v]);
-            if (by <= 0f) continue;
+            float deepest = 0f;
+            for (int v = 0; v < r.n; v++) deepest = Math.max(deepest, r.level[v] - lv[v]);
+            if (deepest <= 0f) continue;
             reaches.set(id, r.at(lv));
             lowered++;
-            most = Math.max(most, by);
+            most = Math.max(most, deepest);
         }
         if (notes != null) notes.append(String.format(" [brooks lowered %d most %.1f]", lowered, most));
     }
@@ -138,7 +144,7 @@ final class BrookLevels {
         return low;
     }
 
-    /** Which course a stream ends on, and between which of its vertices ({@code at} and the next). */
+    /** Which course a stream ends on (or at whose head), and between which of its vertices ({@code at} and the next). */
     private static void join(List<RiverRouter.Reach> reaches, int id, int[] onto, int[] at) {
         RiverRouter.Reach r = reaches.get(id);
         float ei = r.i[r.n - 1], ej = r.j[r.n - 1], best = ON_M / RES;
@@ -146,10 +152,11 @@ final class BrookLevels {
         for (int o = 0; o < reaches.size(); o++) {
             RiverRouter.Reach p = reaches.get(o);
             if (o == id || p.kind == RiverRouter.OXBOW || p.n < 2 || ei < p.minI || ei > p.maxI || ej < p.minJ || ej > p.maxJ) continue;
+            // (two that end at one place, in one pond or river, do not join each other)
+            if (Math.hypot(p.i[p.n - 1] - ei, p.j[p.n - 1] - ej) * RES < ON_M + p.halfWidth[p.n - 1]) continue;
             for (int k = 0; k + 1 < p.n; k++) {
                 float di = p.i[k + 1] - p.i[k], dj = p.j[k + 1] - p.j[k], l2 = di * di + dj * dj;
                 float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((ei - p.i[k]) * di + (ej - p.j[k]) * dj) / l2)) : 0f;
-                if (k == 0 && t == 0f) continue;   // (the head of a course that begins where this one ends)
                 float d = (float) Math.hypot(p.i[k] + t * di - ei, p.j[k] + t * dj - ej) - (p.halfWidth[k] + t * (p.halfWidth[k + 1] - p.halfWidth[k])) / RES;
                 if (d >= best) continue;
                 best = d;
