@@ -1,0 +1,219 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+
+/**
+ * Self-checking test of the growth of settlements (run its main with a game folder that holds the terrain models, only their
+ * settings are read, and with the number of places, 220 if left out): made-up places on every kind of ground, in nine
+ * climates and of 10 to 100 buildings are planned, and each has to find room for at least 70 % of its buildings. The first is
+ * a town between small streams that once stopped after its fourth house.
+ */
+public final class GrowthCheck {
+    private static final double LEAST = 0.7;
+    private static final String[] GROUND = {"plain", "brook", "river", "coast", "meet", "gentle slope", "slope", "steep slope", "hill", "valley", "wide river", "ridges"};
+    private static final int[] SIZE = {10, 16, 24, 32, 45, 61, 80, 100};
+    /** {name, mean, swing, rain, wood}. */
+    private static final Object[][] CLIMATE = {
+            {"coast", 14, 9, 950, "temperate_deciduous_forest"}, {"wet hills", 13.5, 9, 2000, "temperate_deciduous_forest"}, {"inland", 11, 11, 560, "temperate_deciduous_forest"},
+            {"steppe", 9.5, 13, 480, "shortgrass_prairie"}, {"boreal", 2, 13, 600, "boreal_forest"}, {"desert", 23, 8, 330, "warm_steppe"},
+            {"tropics", 26, 2, 2400, "tropical_rainforest"}, {"savanna", 25, 3, 1100, "open_savanna"}, {"high", 7, 10, 1000, "montane_chaparral"}};
+
+    private static short biome;
+    private static double ox, oz, turn;
+    private static long seed;
+    private static String ground;
+    private static BrookLand brook;
+
+    // ================================================================================================= land
+
+    private static double noise(double x, double z, double cell, long s) {
+        x /= cell;
+        z /= cell;
+        long i = (long) Math.floor(x), j = (long) Math.floor(z);
+        double u = x - i, v = z - j;
+        u = u * u * (3 - 2 * u);
+        v = v * v * (3 - 2 * v);
+        return (h(i, j, s) * (1 - u) + h(i + 1, j, s) * u) * (1 - v) + (h(i, j + 1, s) * (1 - u) + h(i + 1, j + 1, s) * u) * v - 0.5;
+    }
+
+    private static double h(long i, long j, long s) {
+        return SettlementIndex.unit(SettlementIndex.mix(i, j, s + 1000 * seed));
+    }
+
+    private static double sm(double x, double a, double b) {
+        double u = Math.max(0, Math.min(1, (x - a) / (b - a)));
+        return u * u * (3 - 2 * u);
+    }
+
+    /** First block above the ground, first block of air above the water or DRY, 1 for the sea. */
+    private static int[] at(int px, int pz) {
+        if (ground.equals("brook")) {
+            int[] q = brook.at(px, pz);
+            return new int[]{q[0], q[1], 0};
+        }
+        double x = px + 0.5, z = pz + 0.5, dx = x - ox, dz = z - oz, a = dx * Math.cos(turn) + dz * Math.sin(turn), b = dz * Math.cos(turn) - dx * Math.sin(turn);
+        double roll = 5 * noise(x, z, 160, 1) + 3 * noise(x, z, 70, 2) + 1.4 * noise(x, z, 24, 3), y;
+        switch (ground) {
+            case "coast" -> {
+                double d = 58 + 18 * noise(b, 0, 70, 4) + 6 * noise(b, 0, 22, 5) - a;
+                y = d < 0 ? Math.max(48, 63 + d * 0.22) : 64.2 + 0.09 * d + roll * sm(d, 6, 60);
+                return new int[]{(int) Math.floor(y), y < 63 ? 63 : Terrain.DRY, y < 63 ? 1 : 0};
+            }
+            case "gentle slope", "slope", "steep slope" -> y = 220 - a * (ground.equals("slope") ? 0.18 : ground.equals("steep slope") ? 0.28 : 0.1) + roll;
+            case "hill" -> y = 74 + 46 * Math.exp(-(dx * dx + dz * dz) / (2 * 85 * 85)) + roll;
+            case "ridges" -> y = 90 + 46 * noise(x, z, 210, 6) + roll;
+            case "river", "wide river", "valley", "meet" -> {
+                double wide = ground.equals("wide river") ? 26 : 12, d, level, reach;
+                if (ground.equals("meet")) {
+                    d = 1e9;
+                    level = 70;
+                    reach = wide;
+                    for (int k = 0; k < 3; k++) {
+                        double g = k == 0 ? Math.PI / 2 : k == 1 ? -0.9 : -2.3, t = Math.max(0, a * Math.cos(g) + (b - 58) * Math.sin(g));
+                        double w = k == 0 ? 24 : k == 1 ? 18 : 12, e = Math.hypot(a - t * Math.cos(g), b - 58 - t * Math.sin(g)), side = 12 * noise(t, 900 * k, 90, 7) * sm(t, 10, 90);
+                        double c = Math.abs((b - 58) * Math.cos(g) - a * Math.sin(g) - side);
+                        if (t > 0) e = c;
+                        if (e - w / 2 < d - reach / 2) {
+                            d = e;
+                            reach = w;
+                        }
+                    }
+                    wide = reach;
+                } else {
+                    d = Math.abs(a - (ground.equals("valley") ? 0 : 46) - 28 * noise(b, 0, 120, 4) - 10 * noise(b, 0, 40, 5));
+                    level = 70 - Math.floor(b / 90);
+                }
+                if (d < wide / 2) return new int[]{(int) (level - 1 - (int) (2 * Math.sqrt(1 - 2 * d / wide))), (int) level, 0};
+                double e = d - wide / 2;
+                y = level + 1.3 + (ground.equals("valley") ? 0.2 * Math.max(0, e - 14) : Math.min(8, 0.06 * Math.max(0, e - 4))) + roll * sm(e, 12, 40);
+                y = Math.max(y, level + 0.6);
+            }
+            default -> y = 80 + roll;
+        }
+        return new int[]{(int) Math.floor(y), Terrain.DRY, 0};
+    }
+
+    private static Terrain tile(int tx, int tz, int n) {
+        Terrain t = new Terrain(tx, tz, n, n);
+        for (int i = 0; i < n * n; i++) {
+            int[] q = at(tx + i % n, tz + i / n);
+            t.g[i] = (short) q[0];
+            t.wy[i] = (short) q[1];
+            t.sea[i] = q[2] > 0;
+            t.biome[i] = biome;
+        }
+        return t;
+    }
+
+    private static Country.Sheet sheet(int x0, int z0) {
+        Country.Sheet s = BrookLand.sheet((x, z) -> at(x, z), x0, z0);
+        for (int i = 0; i < s.water.length; i++) if (s.water[i] != Country.DRY && at(x0 + i % Country.K * Country.C + Country.C / 2, z0 + i / Country.K * Country.C + Country.C / 2)[2] > 0) s.water[i] = Country.OPEN;
+        return s;
+    }
+
+    // ================================================================================================= places
+
+    private static void climate(Object[] c) {
+        float t = ((Number) c[1]).floatValue(), a = (float) (((Number) c[2]).doubleValue() / Math.sqrt(2) * 100), p = ((Number) c[3]).floatValue();
+        SiteClimate.setSource((i, j) -> new float[]{100, t + 0.65f, a, p, 30});
+        for (int i = 1; i < 0x3FFF; i++) {
+            TDBiome b = TDBiome.byId(i);
+            if (b != null && b.path.equals(c[4])) {
+                biome = (short) i;
+                break;
+            }
+        }
+    }
+
+    private static SettlementIndex.Settlement find(int n) {
+        List<SettlementIndex.Placed> all = new ArrayList<>(SettlementIndex.inland(-12000, -12000, 12000, 12000));
+        all.sort(Comparator.<SettlementIndex.Placed>comparingInt(p -> Math.abs(p.s().buildings() - n)).thenComparingLong(p -> Math.abs((long) p.s().x()) + Math.abs(p.s().z())));
+        for (SettlementIndex.Placed p : all) {
+            SettlementIndex.Placed q = SettlementIndex.onGround(p);
+            if (q != null) return q.s();
+        }
+        throw new IllegalStateException("no settlement");
+    }
+
+    /** Plans a place; the share of its buildings that stand. */
+    private static double plan(int no, String on, Object[] air, int n, long of, double degrees) {
+        ground = on;
+        seed = of;
+        turn = Math.toRadians(degrees);
+        climate(air);
+        SettlementIndex.Settlement s = find(n);
+        ox = s.x();
+        oz = s.z();
+        brook = new BrookLand(s.x(), s.z(), of, turn, 1.0, 70, 0);
+        Terrain.source = GrowthCheck::tile;
+        Country.source = GrowthCheck::sheet;
+        Terrain.clear();
+        RoadNetwork.clear();
+        SettlementPlanner.clearCache();
+        RoadTile.clear();
+        long t0 = System.nanoTime();
+        SettlementPlan p = SettlementPlanner.plan(s);
+        double share = p.rejected ? 0 : p.placedBuildings / (double) Math.max(1, p.targetBuildings);
+        System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
+                p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), (System.nanoTime() - t0) / 1e9, share < LEAST ? " " + p.notes : "");
+        return share;
+    }
+
+    public static void main(String[] args) throws Exception {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        SettlementListCheck.game(Path.of(args[0]));
+        int places = args.length > 1 ? Integer.parseInt(args[1]) : 220;
+        SiteSurvey.source = (i, j, n) -> {
+            float[][] d = new float[6][n * n];
+            Arrays.fill(d[0], 100);
+            Arrays.fill(d[1], 95);
+            Arrays.fill(d[2], 90);
+            Arrays.fill(d[4], -1);
+            return d;
+        };
+        SiteSearch.setGround((i, j, n, c) -> {
+            float[] e = new float[n * n];
+            Arrays.fill(e, 100);
+            return new SiteSearch.Land(e, null);
+        });
+        Trades.rock = (x, z) -> y -> Blocks.STONE.defaultBlockState();
+        // (at scale 4: heights of a hundred blocks are not yet mountains)
+        var scale = WorldScaleManager.class.getDeclaredField("currentScale");
+        scale.setAccessible(true);
+        scale.set(null, 4);
+        SettlementIndex.setForTools(4, 11, 1.0);
+        SettlementIndex.clear();
+        int few = 0;
+        double sum = 0;
+        Map<String, double[]> by = new TreeMap<>();
+        for (int i = 0; i < places; i++) {
+            String on = i == 0 ? "brook" : GROUND[i % GROUND.length];
+            // every ground meets every climate and size: the three counts share no factor in step
+            Object[] air = CLIMATE[i == 0 ? 2 : (i / GROUND.length * 2 + i) % CLIMATE.length];
+            int n = i == 0 ? 60 : SIZE[(i / GROUND.length * 3 + i) % SIZE.length];
+            double share = plan(i, on, air, n, i == 0 ? 10 : 100 + i, i == 0 ? 150 : i * 47 % 360);
+            if (share < LEAST) few++;
+            sum += Math.min(1, share);
+            double[] g = by.computeIfAbsent(on, k -> new double[3]);
+            g[0]++;
+            g[1] += Math.min(1, share);
+            if (share < LEAST) g[2]++;
+        }
+        for (var e : by.entrySet()) System.out.printf(Locale.ROOT, "     %-12s %3.0f places, %.0f %% of their buildings stand, %.0f under %.0f %%%n", e.getKey(), e.getValue()[0], 100 * e.getValue()[1] / e.getValue()[0], e.getValue()[2], 100 * LEAST);
+        System.out.printf(Locale.ROOT, "%s %d of %d places found room for less than %.0f %% of their buildings; %.1f %% stand on average%n", few == 0 ? "PASS" : "FAIL", few, places, 100 * LEAST, 100 * sum / Math.max(1, places));
+        System.exit(few == 0 ? 0 : 1);
+    }
+}
