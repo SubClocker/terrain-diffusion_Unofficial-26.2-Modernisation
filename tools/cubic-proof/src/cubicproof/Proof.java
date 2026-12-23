@@ -59,11 +59,15 @@ public class Proof implements FabricClientGameTest {
             return;
         }
         if (System.getProperty("td.run", "").equals("worlds")) {
-            new Worlds().run(ctx);
+            Worlds w = new Worlds();
+            w.run(ctx);
             try (TestSingleplayerContext sp = create(ctx, "metre")) {
                 pictures(ctx, sp, "first", SPOTS[3], SPOTS[4], SPOTS[5]);
+                say(wrong == 0 ? "RESULT three pictures: pass" : "RESULT three pictures: " + wrong + " wrong");
+                w.wrong = 0;
+                w.outside(ctx, sp);
             }
-            say(wrong == 0 ? "RESULT three pictures: pass" : "RESULT three pictures: " + wrong + " wrong");
+            say(w.wrong == 0 ? "RESULT outside: pass" : "RESULT outside: " + w.wrong + " wrong");
             return;
         }
         String name = Boolean.getBoolean("td.cubic") ? "on" : "off";

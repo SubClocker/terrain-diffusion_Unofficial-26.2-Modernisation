@@ -1,6 +1,7 @@
 package cubicproof;
 
 import com.github.xandergos.terraindiffusionmc.cubic.BuriedRock;
+import com.github.xandergos.terraindiffusionmc.cubic.WidePos;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -32,8 +33,44 @@ final class QueueCheck {
     }
 
     static void main(String[] a) {
-        if (Boolean.getBoolean("small")) small();
+        if (Boolean.getBoolean("edge")) edge();
+        else if (Boolean.getBoolean("small")) small();
         else big();
+    }
+
+    /** Chunks past the end of the numbers and across it: no light there, but no stop either, and light as usual just inside. */
+    private static void edge() {
+        int ex = WidePos.NX / 2, ez = WidePos.NZ / 2, bad = 0;
+        int[][] at = {{25_000_000, 0}, {-25_000_000, 0}, {0, 15_000_000}, {0, -15_000_000}, {ex, 0}, {-ex, 0}, {0, ez}, {0, -ez}, {ex, ez}, {-ex, -ez}, {ex - 48, ez - 48}, {48 - ex, 48 - ez}};
+        int from = Integer.getInteger("from", 0), to = Math.min(at.length, from + 4);
+        for (int n = from; n < to; n++) {
+            int[] q = at[n];
+            String what;
+            try {
+                LightCheck.Scene s = new LightCheck.Scene(true, q[0], 0, q[1]);
+                BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+                s.first();
+                for (int i = 0; i < 40; i++) s.set(p.set(q[0] - 20 + i, 20 + i % 5, q[1] + i % 7), (i % 3 == 0 ? Blocks.GLOWSTONE : Blocks.STONE).defaultBlockState());
+                s.light.runLightUpdates();
+                for (int i = 0; i < 40; i++) s.set(p.set(q[0] - 20 + i, 20 + i % 5, q[1] + i % 7), Blocks.AIR.defaultBlockState());
+                s.light.runLightUpdates();
+                byte[] b = s.picture(q[0], q[1], -20, 40);
+                what = "no crash";
+                if (Math.abs(q[0]) == ex - 48) {
+                    LightCheck.Scene o = new LightCheck.Scene(true, q[0] & 15, 0, q[1] & 15);
+                    o.first();
+                    boolean same = Arrays.equals(b, o.picture(q[0] & 15, q[1] & 15, -20, 40));
+                    what += same ? ", light as at 0 0" : ", LIGHT OTHER THAN AT 0 0";
+                    if (!same) bad++;
+                }
+            }
+            catch (RuntimeException e) {
+                bad++;
+                what = e + " at " + e.getStackTrace()[0];
+            }
+            System.out.printf("[light] at %d %d: %s%n", q[0], q[1], what);
+        }
+        System.out.printf("[light] ends of the world: %d of %d places wrong%n", bad, to - from);
     }
 
     private static void small() {

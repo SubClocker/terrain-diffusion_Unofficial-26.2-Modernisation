@@ -61,6 +61,11 @@ public final class WidePos {
         return (int) ((key + HALF >>> 4) / CUBES % NZ) - Z0;
     }
 
+    /** Whether a player may be there: with 1,024 blocks to spare, so that every chunk around him still has numbers. */
+    public static boolean inWorld(int x, int z) {
+        return x >= 1_024 - X0 && x < X0 - 1_024 && z >= 1_024 - Z0 && z < Z0 - 1_024;
+    }
+
     /** One step along an axis; from {@link #NOWHERE} it leads nowhere. */
     public static long step(long key, int dx, int dy, int dz) {
         return key + dx * DX + dz * DZ + dy;

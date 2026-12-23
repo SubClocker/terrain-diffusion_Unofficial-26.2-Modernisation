@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit;
 final class Worlds {
     private static final int R = 12;
     private static final long USUAL = 1L << 38 | 3L << 12 | 2L;
-    private int wrong;
+    int wrong;
     private long[] ground;
     private final Map<String, long[]> nether = new LinkedHashMap<>();
 
@@ -63,6 +63,8 @@ final class Worlds {
         return String.format("longest tick of the server %.2f s, the window stood still for at most %.2f s", longestTick / 1e9, longestStill / 1e9);
     }
 
+    private static final boolean SHADOW = Boolean.getBoolean("td.shadow");
+
     void run(ClientGameTestContext ctx) {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_SERVER_TICK.register(s -> tickStart = System.nanoTime());
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(s -> longestTick = Math.max(longestTick, System.nanoTime() - tickStart));
@@ -82,7 +84,7 @@ final class Worlds {
             build(sp, PLACES[0]);
             ground = digest(ctx, sp, PLACES[0]);
             say("the ordinary world's building: " + text(ground));
-            shadow(ctx, sp, 1_500);
+            if (SHADOW) shadow(ctx, sp, 1_500);
             first = digest(ctx, sp, PLACES[0]);
             nether("ordinary", ctx, sp, false);
         }
@@ -101,12 +103,9 @@ final class Worlds {
                 must(java.util.Arrays.equals(d, ground), "building at " + p[0] + " " + p[1] + " " + p[2] + " as in the ordinary world: " + text(d));
             }
             go(ctx, sp, PLACES[0]);
-            shadow(ctx, sp, 8_000);
-            must(java.util.Arrays.equals(before.get(0), digest(ctx, sp, PLACES[0])), "the first building is untouched by the shadow test");
+            if (SHADOW) shadow(ctx, sp, 8_000);
             edits(ctx, sp, edits);
-            outside(ctx, sp);
-            go(ctx, sp, PLACES[0]);
-            must(java.util.Arrays.equals(before.get(0), digest(ctx, sp, PLACES[0])), "the first building is untouched by what fell out of the world");
+            must(java.util.Arrays.equals(before.get(0), digest(ctx, sp, PLACES[0])), "the first building is untouched by 10,000 blocks elsewhere");
             nether("tall", ctx, sp, true);
         }
         packing(ctx, null, false, "title after a tall world");
@@ -292,6 +291,9 @@ final class Worlds {
     /** Things below, above and beside the world. */
     void outside(ClientGameTestContext ctx, TestSingleplayerContext sp) {
         TestServerContext server = sp.getServer();
+        go(ctx, sp, PLACES[0]);
+        build(sp, PLACES[0]);
+        long[] house = digest(ctx, sp, PLACES[0]);
         String made = server.computeOnServer(s -> {
             ServerLevel l = s.overworld();
             StringBuilder b = new StringBuilder();
@@ -315,13 +317,21 @@ final class Worlds {
             ctx.waitTicks(30);
             say("player at y " + ctx.computeOnClient(mc -> (int) mc.player.getY()));
         }
-        // past the side: the game lets a command go to +-30 million
-        for (int[] q : new int[][]{{25_000_000, 0}, {0, 15_000_000}}) {
-            server.runCommand("tp @a " + q[0] + " 100 " + q[1]);
+        // past the side: the game lets a command go to +-30 million, here it refuses earlier; whoever gets there all the same must do no harm
+        server.runCommand("tp @a 0.5 200 0.5");
+        ctx.waitTicks(20);
+        server.runCommand("tp @a 25000000 100 0");
+        server.runCommand("tp @a 0 100 15000000");
+        ctx.waitTicks(20);
+        must(server.computeOnServer(s -> s.getPlayerList().getPlayers().getFirst().blockPosition()).equals(new BlockPos(0, 200, 0)), "commands past the side are refused");
+        for (int[] q : new int[][]{{25_000_000, 0}, {0, 15_000_000}, {WidePos.NX / 2, 0}}) {
+            server.runOnServer(s -> s.getPlayerList().getPlayers().getFirst().teleportTo(s.overworld(), q[0], 100, q[1], java.util.Set.of(), 0, 0, true));
             ctx.waitTicks(100);
             say("player at " + ctx.computeOnClient(mc -> mc.player.blockPosition().toShortString()) + ", chunk there " + ctx.computeOnClient(mc -> mc.level.hasChunk(q[0] >> 4, q[1] >> 4)));
         }
         must(true, "no crash outside the range");
+        go(ctx, sp, PLACES[0]);
+        must(java.util.Arrays.equals(house, digest(ctx, sp, PLACES[0])), "the building is untouched by what fell out of the world");
     }
 
     /** The Nether of the same seed: blocks and light of 25 chunks, the same under both packings. */
