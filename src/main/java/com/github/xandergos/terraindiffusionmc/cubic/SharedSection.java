@@ -19,7 +19,10 @@ import org.slf4j.LoggerFactory;
 import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
 /**
@@ -184,8 +187,10 @@ public final class SharedSection extends LevelChunkSection {
     }
 
     private static final Logger LOG = LoggerFactory.getLogger(SharedSection.class);
+    private static final AtomicLong NEXT_REPORT = new AtomicLong(System.nanoTime());
+    private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
     /** How often one of them was found changed; must stay 0. */
-    public static final java.util.concurrent.atomic.AtomicInteger BROKEN = new java.util.concurrent.atomic.AtomicInteger();
+    public static final AtomicInteger BROKEN = new AtomicInteger();
 
     /**
      * This section, or a new one in its place if its content is no longer what it was made with. All columns of a world hold the same
@@ -194,10 +199,19 @@ public final class SharedSection extends LevelChunkSection {
     private SharedSection good() {
         boolean blocks = super.getStates().get(0, 0, 0) == block, rest = biomes.intact();
         if (blocks && rest) return this;
-        if (BROKEN.getAndIncrement() < 20)
-            LOG.error("A section that all columns share was changed: {} in it instead of {}{}. The right content is used; please report this.",
-                    super.getStates().get(0, 0, 0), block, rest ? "" : ", and other biomes", new IllegalStateException("found here"));
+        BROKEN.incrementAndGet();
+        report(super.getStates().get(0, 0, 0), rest);
         return biomes.renew(block, !rest);
+    }
+
+    /** Each place in the code that finds one is named once, and at most three in a minute: a real fault would find it many times a second. */
+    private void report(BlockState inside, boolean rest) {
+        long now = System.nanoTime(), next = NEXT_REPORT.get();
+        if (now - next < 0 || !NEXT_REPORT.compareAndSet(next, now + 20_000_000_000L)) return;
+        String place = StackWalker.getInstance().walk(f -> f.filter(q -> !q.getClassName().startsWith(SharedSection.class.getName())).findFirst()).map(Object::toString).orElse("");
+        if (REPORTED.size() < 100 && REPORTED.add(place))
+            LOG.error("A section that all columns share was changed: {} in it instead of {}{}. The right content is used; please report this.",
+                    inside, block, rest ? "" : ", and other biomes", new IllegalStateException("found here"));
     }
 
     @Override
