@@ -18,7 +18,7 @@ and great faces and sharper rims of rock walls, the stronger ledges of sandstone
 In a world made before, villages, roads and brooks stand on the ground as it was, and a cliff would change in
 the middle where the generated land ends. So such a world keeps the older shapes everywhere, also in land it generates
 later (`feature_versions`, key `shapes`). The page *This World* of the
-mod's settings tells which of the two an open world has ("Shapes of Cliffs and Flat Ground"). To see a place you know with the new shapes, make a new world with the same seed.
+mod's settings tells which of the two an open world has ("Shapes of Cliffs and Flat Ground": new or as before). To see a place you know with the new shapes, make a new world with the same seed.
 
 ---
 
