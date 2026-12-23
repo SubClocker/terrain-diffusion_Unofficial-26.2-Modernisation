@@ -76,7 +76,7 @@ A small date in a top corner, for example **14 Mar, Year 1**.
 - The date stays in the **current year**, so an earlier month moves the calendar **back** (in December, `/td-date month january` goes back 334 days to 1 January of the same year). The command says how many days the date moved. Going back can put the world's first day before 1 January of Year 1; that only shows if the vanilla clock is later set back past it with `/time set`, as **Year 0** (or earlier).
 - Only the calendar moves. The time of day and the vanilla world clock stay as they are, so local difficulty and other vanilla day counts are not affected. The new date is saved with the world and sent to every player; the seasons follow it.
 
-The seasons (temperature, rain, snow) follow this calendar, so the start month and `/td-date` change them too (see [[Weather and Climate]]).
+The seasons (temperature, rain, snow) follow this calendar, so the start month and `/td-date` change them too (see [[Weather and Climate]]). On a planet, a rain climatology that is lost after `/td-date` is made again for the 400 days before the world's first day in the new calendar, so it can differ a little from the first one.
 
 ## The settings screen
 
