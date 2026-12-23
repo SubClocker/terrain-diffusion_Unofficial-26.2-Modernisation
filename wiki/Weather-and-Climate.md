@@ -449,6 +449,16 @@ Snow deepens through a storm, settles over the following days, and melts from th
 - A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
 - Grass lives on under deep snow.
 
+**On roofs and paths.** Stairs, lower slabs, paths and tilled ground cannot carry the game's snow layers, so the snow on them is drawn only: there is no block, and you walk through it.
+
+| Surface | Snow drawn on it |
+|---|---|
+| Lower slabs (flat roofs) | 0.8 of the depth on open ground |
+| Stairs (roofs of 45°) | 0.4 of it: snow slides off steep roofs. Between 30° and 60° the share falls to nothing. This is the rule used by engineers for roof snow, from general knowledge |
+| Paths, tilled ground | As much as one snow layer beside them |
+
+It needs open sky, stays off near lamps and other light, and follows the winter as it deepens and melts. The server tells each player how deep the snow lies around them, so a server without the mod's weather shows bare roofs. Where a resource pack gives a stair or slab another shape, nothing is drawn. Switch: **Snow on Roofs and Paths** in the settings under Grass and Leaves.
+
 The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying; snow that lies still melts. `weather.snowpack.max_layers` sets a lower limit than 8, which then holds in hollows too. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
 
 `/td-weather` gives the depth of the snow, the water in it and how fast it melts.
