@@ -1313,20 +1313,25 @@ public final class PlanetMap implements HintMap {
 
     /** Reach (km) of the land to the west and to the east that makes a place's yearly mean mild or cold. */
     private static final double MEAN_REACH = 2000;
-    /** Sea-level mean (degC) at latitude 40, 50, ... 90 before the land's part and the warm streams. */
-    private static final double[] MEAN_LAT = {40, 50, 60, 70, 80, 90}, MEAN_T = {15.142, 6.446, 1.553, -9.403, -14.914, -14.914};
+    /** Sea-level mean (degC) at latitude 30, 40, ... 90 before the land's part and the streams of the sea. */
+    private static final double[] MEAN_LAT = {30, 40, 50, 60, 70, 80, 90},
+            MEAN_T = {22.689, 14.768, 5.977, 1.664, -9.463, -14.841, -14.841};
     /**
      * What the sea on a polar continent's side has less (K), at the same latitudes: a ring of cold water round the
      * continent (Earth south of 38 S). Gone where two thirds of the ground within {@link #NEAR_KM} is land.
      */
-    private static final double[] MEAN_POLAR = {-1.32, -2.39, -2.0, 0, 0, 0};
+    private static final double[] MEAN_POLAR = {-1.33, -1.33, -2.21, -2.07, 0, 0, 0};
     /**
      * The land's part (K) in the yearly mean, all fitted on Earth's coastlines (ERA5 1990-2019): land westward W, land
      * eastward E, land close by N x sin2, W x E, open sea west with land east, land west with open sea east, N x (1 - W).
      */
-    private static final double[] MEAN_LAND = {-2.925, 3.507, -2.135, 0.303, 4.412, -4.177, -0.513};
+    private static final double[] MEAN_LAND = {-2.700, 3.251, -2.079, 0.151, 3.839, -3.485, -0.259};
+    /** The same between 28 and 53 degrees, on top: W, E, open sea west with land east, land west with open sea east, N. */
+    private static final double[] MEAN_LAND_MID = {-1.004, 2.476, 1.505, -1.975, 0.790};
+    /** The cold stream along the west side of the continents ({@link SeaStreams#coldShare}), K; from seven west coasts at 28-54 degrees. */
+    private static final double MEAN_COLD_STREAM = -5.00;
     /** Amplitude (K of SD), power of sin(latitude), share left over open sea, power of the continentality, share of the land upwind. */
-    private static final double[] SWING = {17.526, 1.302, 0.121, 1.156, 0.554};
+    private static final double[] SWING = {17.549, 1.303, 0.121, 1.154, 0.559};
     /** Half-range of the monthly means over a sine-shaped year for each K of their SD. */
     private static final double SD_TO_HALF_RANGE = 1.414;
     /** How much less (share of the stream's yearly warmth) a place's half-range is: the stream warms the winter more than the summer. */
@@ -1342,12 +1347,12 @@ public final class PlanetMap implements HintMap {
      * once by the continentality) and gives a shore the swing of the land upwind of it: on Earth's own coastlines
      * 24 K where shores at 62-70 degrees have 16.
      * <ul>
-     *   <li>Mean, eased in from 40 to 50 degrees: mild where open sea lies west and land east, cold the other way
+     *   <li>Mean, eased in from 28 to 36 degrees: mild where open sea lies west and land east, cold the other way
      *   round, over whole continents rather than the nearest shore.</li>
      *   <li>Swing, eased in from 30 to 42 degrees: half from the land upwind, half from the land close by in every
      *   direction; a sea that freezes counts for a third.</li>
      *   <li>The warm stream along the east side of an ocean ({@link SeaStreams}) on top of both, by 40 % more in
-     *   winter than in summer.</li>
+     *   winter than in summer, and the cold one along the west side of the continents nearer the equator.</li>
      * </ul>
      * The side of a polar continent has a colder sea, and keeps its own cold poleward of 66-74 degrees.
      */
@@ -1358,19 +1363,23 @@ public final class PlanetMap implements HintMap {
         float[] west = fetch(land, kmE, false, a -> MEAN_REACH), east = fetch(land, kmE, true, a -> MEAN_REACH), near = near(land, kmE);
         blur(west, 2, 5);
         blur(east, 2, 5);
+        float[] cool = SeaStreams.coldShare(gLand, lat, GW);
         for (int g = 0; g < GH; g++) {
             boolean landSide = polarSide(lat[g]);
             for (int c = 0; c < GW; c++) {
                 int k = g * GW + c;
-                double a = bent[k], s = Math.sin(Math.toRadians(a)), f = smooth(40, 50, a) * (landSide ? 1 - smooth(66, 74, a) : 1);
+                double a = bent[k], s = Math.sin(Math.toRadians(a)), f = smooth(28, 36, a) * (landSide ? 1 - smooth(66, 74, a) : 1);
                 yT[k] = gT[k];
                 if (f <= 0) continue;
                 double W = west[k], E = east[k], N = near[k];
                 double belt = smooth(42, 52, a) * (1 - smooth(72, 85, a));
                 double shore = a < 55 ? Math.max(0, (a - 40) / 15) : a <= 65 ? 1 : Math.max(0, (80 - a) / 15);
-                double[] m = MEAN_LAND;
+                double mid = a < 43 ? Math.max(0, Math.min(1, (a - 28) / 9)) : Math.max(0, (53 - a) / 10);
+                double[] m = MEAN_LAND, q = MEAN_LAND_MID;
                 double t = table(MEAN_LAT, MEAN_T, a) + belt * (m[0] * W + m[1] * E + m[3] * W * E + m[6] * N * (1 - W))
-                        + m[2] * N * s * s + shore * (m[4] * (1 - W) * E + m[5] * W * (1 - E)) + waves[k];
+                        + m[2] * N * s * s + shore * (m[4] * (1 - W) * E + m[5] * W * (1 - E))
+                        + mid * (q[0] * W + q[1] * E + q[2] * (1 - W) * E + q[3] * W * (1 - E) + q[4] * N)
+                        + MEAN_COLD_STREAM * cool[k] + waves[k];
                 if (landSide) t += table(MEAN_LAT, MEAN_POLAR, a) * Math.max(0, 1 - 1.5 * N);
                 yT[k] = (float) (gT[k] + f * (t - gT[k]));
             }

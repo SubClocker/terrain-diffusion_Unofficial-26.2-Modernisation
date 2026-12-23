@@ -4,10 +4,12 @@ import java.util.Arrays;
 import java.util.stream.IntStream;
 
 /**
- * The warm water that westerly winds drive poleward along the east side of an ocean (the North Atlantic Drift, the
- * Alaska Current), on a planet's own land and sea: how much warmer than its latitude it keeps the sea and the shores.
+ * The streams of the sea on a planet's own land and sea. The warm water that westerly winds drive poleward along the east
+ * side of an ocean (the North Atlantic Drift, the Alaska Current): how much warmer than its latitude it keeps the sea and
+ * the shores ({@link #warmth}). And the cold water along the west side of the continents nearer the equator
+ * ({@link #coldShare}).
  * <p>
- * The water leaves with the temperature of the place it comes from, one row nearer the equator and as far to the west,
+ * The warm water leaves with the temperature of the place it comes from, one row nearer the equator and as far to the west,
  * or the next cell to the west, and fades towards the temperature of the place it reaches. How far it lasts is the
  * length {@link #reach}: the area of sea on the pole side that is joined to the opening, over the opening's width. Water
  * can only stream in where there is a sea beyond that cools it and takes it: wide seas reaching far poleward through a
@@ -35,6 +37,8 @@ final class SeaStreams {
     private static final double MIX_KM = 300;
     /** How far the air takes the warmth over land (km). */
     private static final double LAND_KM = 1100;
+    /** How far from land the cold stream runs, how much open sea it needs to its west and how far inland it is felt (km). */
+    private static final double COLD_KM = 800, COLD_OPEN_KM = 2000, COLD_INLAND_KM = 250;
     private static final double EARTH_KM = 6371;
 
     private final byte[] land;
@@ -69,6 +73,45 @@ final class SeaStreams {
     /** {@link #warmth}'s length (km) alone, for the checks. */
     static float[] reach(byte[] land, double[] lat, int width) {
         return new SeaStreams(land, lat, width).reach();
+    }
+
+    /**
+     * The cold stream along the west side of a continent in the trade winds and the horse latitudes (the California,
+     * Humboldt, Canary and Benguela Currents, and the deep water that rises beside them): how much of it a cell feels, 0
+     * to 1. At sea it is the share of land to the east times the share of open sea to the west, each fading with
+     * distance, so a small island counts for little. Land has what the sea to the west of it has, fading inland.
+     */
+    static float[] coldShare(byte[] land, double[] lat, int width) {
+        SeaStreams p = new SeaStreams(land, lat, width);
+        int w = p.w;
+        float[] east = new float[w * p.h], west = new float[w * p.h], out = new float[w * p.h];
+        for (int r = 0; r < p.h; r++) {
+            double toEast = Math.exp(-p.dx[r] / COLD_KM), toWest = Math.exp(-p.dx[r] / COLD_OPEN_KM), v = 0;
+            for (int i = 3 * w - 1; i >= 0; i--) east[r * w + i % w] = (float) (v = toEast * v + (1 - toEast) * land[r * w + i % w]);
+            v = 0;
+            for (int i = 0; i < 3 * w; i++) west[r * w + i % w] = (float) (v = toWest * v + (1 - toWest) * land[r * w + i % w]);
+        }
+        PlanetMap.blur(east, w, p.h, 2, 5);
+        PlanetMap.blur(west, w, p.h, 2, 5);
+        float[] sea = new float[w * p.h];
+        for (int r = 0; r < p.h; r++) {
+            double a = Math.abs(lat[r]), belt = smooth(12, 20, a) * (1 - smooth(36, 46, a)), inland = Math.exp(-p.dx[r] / COLD_INLAND_KM), v = 0;
+            if (belt <= 0) continue;
+            for (int i = 0; i < 3 * w; i++) {
+                int k = r * w + i % w;
+                if (land[k] == 0) sea[k] = (float) (belt * east[k] * (1 - west[k]));
+                v = land[k] == 1 ? v * inland : sea[k];
+                out[k] = (float) v;
+            }
+        }
+        PlanetMap.blur(out, w, p.h, 1, 2);
+        for (int k = 0; k < out.length; k++) if (land[k] == 0) out[k] = sea[k];
+        return out;
+    }
+
+    private static double smooth(double a, double b, double x) {
+        double t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
     }
 
     // ---------------------------------------------------------------- how far a stream lasts

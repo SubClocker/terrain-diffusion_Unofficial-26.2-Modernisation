@@ -3,13 +3,15 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 import java.util.Arrays;
 
 /**
- * Checks the warm streams of {@link SeaStreams} on a planet made of plain shapes: two continents from pole to pole
+ * Checks the streams of {@link SeaStreams} on a planet made of plain shapes: two continents from pole to pole
  * with an ocean between them, open to the pole's sea.
  * <ul>
  *   <li>The same answer whichever column the map starts with, and with north and south changed over.</li>
  *   <li>The west shore of a continent is warmed, its east shore is not.</li>
  *   <li>A sea lane round the globe stops the stream, and closing the lane or an opening bit by bit changes the shore's
  *   temperature in small steps, never at once.</li>
+ *   <li>The cold stream runs along the west shore nearer the equator, not along the east shore, and an island a few
+ *   cells wide has next to none.</li>
  * </ul>
  */
 public final class SeaStreamsCheck {
@@ -69,6 +71,21 @@ public final class SeaStreamsCheck {
         }
         say(first > 2 && prev < 0.5 * first && step < 0.35 * (first - prev),
                 String.format("an opening closes: %.1f K falls to %.1f K, at most %.1f K at a time", first, prev, step));
+
+        float[] cold = SeaStreams.coldShare(land, LAT, W), ca = SeaStreams.coldShare(turned, LAT, W), cb = SeaStreams.coldShare(over, LAT, W);
+        da = db = 0;
+        for (int k = 0; k < land.length; k++) {
+            da = Math.max(da, Math.abs(cold[k] - ca[k / W * W + (k + 500) % W]));
+            db = Math.max(db, Math.abs(cold[k] - cb[(H - 1 - k / W) * W + k % W]));
+        }
+        say(da < 1e-4 && db < 1e-4, "the cold stream, first column 500 further on and north and south changed over: " + da + ", " + db);
+        for (int r = 0; r < H; r++) if (Math.abs(LAT[r] - 28) < 1) for (int c = 398; c < 402; c++) land[r * W + c] = 1;
+        float[] isle = SeaStreams.coldShare(land, LAT, W);
+        double isles = 0;
+        for (int r = 0; r < H; r++) for (int c = 201; c < 398; c++) isles = Math.max(isles, isle[r * W + c] - cold[r * W + c]);
+        say(at(cold, 28, 598) > 0.5 && at(cold, 28, 602) > 0.4 && at(cold, 28, 902) < 0.05 && at(cold, 5, 598) == 0 && at(cold, 50, 598) == 0 && isles < 0.15,
+                String.format("at 28 degrees: share of the cold stream %.2f off a west shore, %.2f on it, %.2f off an east shore; an island adds %.2f",
+                        at(cold, 28, 598), at(cold, 28, 602), at(cold, 28, 902), isles));
         System.out.println(bad == 0 ? "PASS" : bad + " FAILED");
         if (bad > 0) System.exit(1);
     }
