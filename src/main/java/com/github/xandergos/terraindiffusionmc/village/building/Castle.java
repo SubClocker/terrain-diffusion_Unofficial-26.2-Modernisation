@@ -988,7 +988,7 @@ public final class Castle {
             for (int i = 0; i < land.length; i++) if (yard[i] != 0 && yard[i] < DITCH) y0 = Math.min(y0, land[i]);
             y0 -= 3;
             int h = y1 - y0, n = w * d;
-            byte[] light = new byte[n * h], clear = new byte[n * h];
+            byte[] light = new byte[n * h], clear = new byte[n * h];   // clear: 0 stone, 1 air, 2 something light passes
             int[] queue = new int[n * h];
             int tail = 0;
             for (int y = 0; y < h; y++) for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
@@ -998,38 +998,39 @@ public final class Castle {
                 if (Kit.isLight(b)) { light[i] = (byte) b.getLightEmission(); queue[tail++] = i; }
             }
             flood(light, clear, queue, tail, w, d, h);
-            for (int y = 1; y < h - 2; y++) for (int z = 2; z < d - 2; z++) for (int x = 2; x < w - 2; x++) {
+            int[] seen = new int[n * h], back = new int[4000];
+            int turn = 0;
+            for (int pass = 0; pass < 2; pass++) for (int y = 2; y < h - 2; y++) for (int z = 2; z < d - 2; z++) for (int x = 2; x < w - 2; x++) {
                 int i = y * n + z * w + x;
-                if (light[i] > 0 || clear[i] == 0 || clear[i + n] == 0 || clear[i - n] != 0 || yard[z * w + x] == 0 || yard[z * w + x] >= DITCH || y + y0 < ground(x, z)) continue;
-                if (Kit.full(at(x, y + y0, z))) continue;
-                int j = torch(x, y + y0, z);
-                if (j < 0) continue;
+                byte in = yard[z * w + x];
+                if (light[i] > 0 || clear[i] == 0 || clear[i + n] == 0 || clear[i - n] != 0 || y + y0 < ground(x, z)) continue;
+                if (in == 0 || in >= DITCH) { boolean tower = false; for (Tower t : towers) tower |= t.in(x, z, t.r + 1); if (!tower) continue; }
+                turn++;
+                int j = -1, head = 0, end = 0;   // the nearest place at head height with a wall behind it, as light goes
+                back[end++] = i;
+                seen[i] = turn;
+                while (head < end && j < 0) {
+                    int c = back[head++], cx = c % w, cz = c / w % d, cy = c / n;
+                    if (cy > 2 && clear[c] == 1 && clear[c - n] == 1 && clear[c - 2 * n] == 0) for (Direction o : Frame.SIDES) {
+                        int p = c + o.getStepX() + o.getStepZ() * w, py = cy + y0;
+                        if (j >= 0 || clear[p] != 0 || k.at(cx + o.getStepX(), py - base, cz + o.getStepZ()).isAir()) continue;
+                        set(cx, py, cz, facing(B("wall_torch"), o.getOpposite()));
+                        j = c;
+                    }
+                    if (end > back.length - 8 || Math.abs(cx - x) + Math.abs(cy - y) + Math.abs(cz - z) > (pass == 0 ? 6 : 9)) continue;
+                    for (int s : new int[]{1, -1, w, -w, n, -n}) { int p = c + s; if (p >= 0 && p < clear.length && clear[p] != 0 && seen[p] != turn) { seen[p] = turn; back[end++] = p; } }
+                }
+                if (j < 0) {   // no wall near: a post, in the yard only
+                    if (pass == 0 && y + y0 == ground(x, z) && clear[i] == 1 && clear[i + n] == 1 && clear[i + 1] == 1 && clear[i - 1] == 1 && clear[i + w] == 1 && clear[i - w] == 1) {
+                        set(x, y + y0, z, look.fence);
+                        set(x, y + 1 + y0, z, B("lantern"));
+                        j = i + n;
+                    } else continue;
+                }
                 light[j] = 14;
                 queue[0] = j;
                 flood(light, clear, queue, 1, w, d, h);
             }
-        }
-
-        private int torch(int x, int y, int z) {
-            int w = l.w, n = w * l.d, y0 = Integer.MAX_VALUE;
-            for (int i = 0; i < land.length; i++) if (yard[i] != 0 && yard[i] < DITCH) y0 = Math.min(y0, land[i]);
-            y0 -= 3;
-            for (int r = 0; r <= 4; r++) for (int b = -r; b <= r; b++) for (int a = -r; a <= r; a++) {
-                if (Math.abs(a) + Math.abs(b) != r) continue;
-                int px = x + a, pz = z + b;
-                if (!l.has(px, pz) || !free(px, y + 1, pz) || !free(px, y, pz) || free(px, y - 1, pz)) continue;
-                boolean open = true;   // nothing between the dark place and the torch
-                for (int s = 1; s < r; s++) if (!free(x + a * s / r, y + 1, z + b * s / r)) open = false;
-                if (!open) continue;
-                for (Direction o : Frame.SIDES) {
-                    if (!Kit.full(at(px + o.getStepX(), y + 1, pz + o.getStepZ())) || k.at(px + o.getStepX(), y + 1 - base, pz + o.getStepZ()).isAir()) continue;
-                    set(px, y + 1, pz, facing(B("wall_torch"), o.getOpposite()));
-                    return (y + 1 - y0) * n + pz * w + px;
-                }
-            }
-            set(x, y, z, look.fence);
-            set(x, y + 1, z, B("lantern"));
-            return (y + 1 - y0) * n + z * w + x;
         }
 
         private static void flood(byte[] light, byte[] clear, int[] q, int tail, int w, int d, int h) {
