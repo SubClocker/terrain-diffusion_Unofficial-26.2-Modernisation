@@ -174,6 +174,41 @@ public final class CastleCheck {
             else if (!p.wagons && who == Castles.Holder.TOWN && p.stage > 0) bad.add("only a footpath to a town's castle");
         }
 
+        private static final java.util.Set<Block> EARTH = java.util.Set.of(Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.COARSE_DIRT, Blocks.ROOTED_DIRT, Blocks.PODZOL, Blocks.MUD, Blocks.DIRT_PATH, Blocks.GRAVEL, Blocks.SAND, Blocks.RED_SAND);
+
+        /** The top of the ground or of what stands on it as one full block. */
+        private int top(int x, int z) {
+            int y = l.g(x, z) + 14;
+            while (y > 0 && !Block.isShapeFullBlock(l.get(x, y - 1, z).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) && !l.get(x, y - 1, z).is(Blocks.DIRT_PATH)) y--;
+            return y;
+        }
+
+        int bare;
+
+        /** Along the way up, outside the walls, no step of bare earth is higher than one block that was not there before. */
+        void steps(int reach) {
+            java.util.Set<Long> near = new java.util.HashSet<>();
+            for (int z = l.cz - reach; z < l.cz + reach; z++) for (int x = l.cx - reach; x < l.cx + reach; x++) if (p.walled(x, z)) near.add(SettlementIndex.key(x >> 2, z >> 2));
+            int most = 0;
+            StringBuilder at = new StringBuilder();
+            for (int z = l.cz - reach; z < l.cz + reach; z++) for (int x = l.cx - reach; x < l.cx + reach; x++) {
+                if (!p.takes(x, z)) continue;
+                boolean by = false;
+                for (int b = -3; b <= 3 && !by; b++) for (int a = -3; a <= 3 && !by; a++) by = near.contains(SettlementIndex.key((x >> 2) + a, (z >> 2) + b));
+                if (by) continue;
+                int h = top(x, z);
+                for (Direction d : Direction.Plane.HORIZONTAL) {
+                    int ax = x + d.getStepX(), az = z + d.getStepZ(), h2 = top(ax, az), hi = Math.max(h, h2), lo = Math.min(h, h2), c = 0;
+                    if (hi - lo < 2 || hi - lo > 14 || hi - lo <= Math.abs(l.g(x, z) - l.g(ax, az))) continue;
+                    for (int y = lo; y < hi; y++) if (EARTH.contains((h > h2 ? l.get(x, y, z) : l.get(ax, y, az)).getBlock())) c++;
+                    if (c < 2) continue;
+                    most = Math.max(most, c);
+                    if (bare++ < 6) at.append(at.isEmpty() ? "" : ", ").append(x - l.cx).append(' ').append(lo).append(' ').append(z - l.cz);
+                }
+            }
+            if (bare > 0) bad.add("bare steps of earth along the way: " + bare + ", up to " + most + " blocks, " + at);
+        }
+
         void loose() {
             boolean[] held = new boolean[b.length];
             int[] q = new int[b.length];
@@ -244,6 +279,7 @@ public final class CastleCheck {
     private static Case look(CastleGrounds.Land l, Castles.Site s, CastlePlan p) {
         Case c = new Case(l, s, p);
         c.walk();
+        c.steps(s.radius() + 40);
         c.loose();
         c.dark();
         return c;
@@ -357,6 +393,7 @@ public final class CastleCheck {
             c.walk();
             c.beings(who);
             c.way(who);
+            c.steps(s.radius() + 40);
             ways.merge(p.kind(), 1, Integer::sum);
             lost += p.report.lost();
             for (int i = 0; i < 3; i++) most[i] = Math.max(most[i], c.count[i]);
