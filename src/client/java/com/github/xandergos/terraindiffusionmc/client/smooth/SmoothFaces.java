@@ -317,6 +317,9 @@ final class SmoothFaces implements QuadTransform {
                 }
             }
         }
+        if (piece) {
+            Overlap.widen(px, py, pz);
+        }
         // the plane of the quad, by its diagonals
         float ax = px[2] - px[0], ay = py[2] - py[0], az = pz[2] - pz[0], bx = px[3] - px[1], by = py[3] - py[1], bz = pz[3] - pz[1];
         float gx = ay * bz - az * by, gy = az * bx - ax * bz, gz = ax * by - ay * bx;
