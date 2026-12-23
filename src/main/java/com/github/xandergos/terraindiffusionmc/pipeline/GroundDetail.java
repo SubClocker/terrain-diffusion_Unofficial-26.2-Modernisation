@@ -205,12 +205,17 @@ final class GroundDetail {
         apply(ground, preCarve, noGully, water, field, router, H2, W2, z0, x0, scale, stamp, debug, null);
     }
 
+    /** The hills over a tile: what they change (m) given how far the rivers cut its blocks and the lowest they may go by the water. */
+    interface Hills {
+        float[] change(float[] cut, float[] level);
+    }
+
     /**
-     * As above; {@code hill}, if not null, is the shape {@link HillRelief} gives the ground (m of change per block),
+     * As above; {@code hills}, if not null, is the shape {@link HillRelief} gives the ground (m of change per block),
      * laid on instead of the traced gullies and their fans.
      */
     static void apply(float[] ground, float[] preCarve, float[] noGully, short[] water, Field field,
-                      RiverRouter router, int H2, int W2, int z0, int x0, int scale, long stamp, float[] debug, float[] hill) {
+                      RiverRouter router, int H2, int W2, int z0, int x0, int scale, long stamp, float[] debug, Hills hills) {
         float bm = RES / scale;
         int n = H2 * W2;
         if (debug != null) debug = lastDebug = new float[4 * n];
@@ -224,12 +229,12 @@ final class GroundDetail {
         Lattice lat = new Lattice(field, wx0 - MAX_LEN - MAX_FAN - 40.0, wz0 - MAX_LEN - MAX_FAN - 40.0,
                 wx1 + MAX_LEN + MAX_FAN + 40.0, wz1 + MAX_LEN + MAX_FAN + 40.0);
         long t1 = System.nanoTime();
-        if (hill == null) traceGullies(field, lat, cut, fan, H2, W2, wx0, wz0, wx1, wz1, bm, stamp);
+        if (hills == null) traceGullies(field, lat, cut, fan, H2, W2, wx0, wz0, wx1, wz1, bm, stamp);
         long t2 = System.nanoTime();
         float[] rock = new float[n];
-        if (hill == null) placeOutcrops(field, lat, rock, H2, W2, wx0, wz0, wx1, wz1, bm);
+        if (hills == null) placeOutcrops(field, lat, rock, H2, W2, wx0, wz0, wx1, wz1, bm);
         // (with the hills, the talus of the cliffs is {@link Talus})
-        if (hill == null) placeTalus(field, lat, rock, H2, W2, wx0, wz0, wx1, wz1, bm);
+        if (hills == null) placeTalus(field, lat, rock, H2, W2, wx0, wz0, wx1, wz1, bm);
         long t3 = System.nanoTime();
 
         float[] fade = new float[n];
@@ -241,6 +246,19 @@ final class GroundDetail {
         TIMES[2] += t3 - t2;
         TIMES[3] += t4 - t3;
         TIMES[5]++;
+
+        float[] hill = null;
+        if (hills != null) {
+            float[] dug = new float[n];
+            for (int p = 0; p < n; p++) dug[p] = ground[p] - preCarve[p];
+            hill = hills.change(dug, floorMin);
+            // the wall of a gorge is a hillside like any other: only the water, its banks and its flood plain are left
+            for (int p = 0; p < n; p++) {
+                if (fade[p] < 1f && floorMin[p] > -1e6f && (water == null || water[p] == RiverCarver.NO_WATER)) {
+                    fade[p] = Math.max(fade[p], smoothstep(1.5f * bm, 5f * bm, ground[p] - floorMin[p] + 1f));
+                }
+            }
+        }
 
         long t5 = System.nanoTime();
         float[] tex = hill == null ? unevenness(H2, W2, z0, x0, bm) : null;
@@ -325,7 +343,6 @@ final class GroundDetail {
     private static final float[] NO_GULLY = new float[0];
     /** Most gullies (and empty head cells) remembered between tiles. */
     private static final int CACHE_MAX = 120_000;
-    private static final Object CACHE_LOCK = new Object();
     private static long cacheStamp = Long.MIN_VALUE;
     /**
      * Gullies traced for neighbouring tiles, by head cell: each is a function of its head alone,
@@ -333,15 +350,15 @@ final class GroundDetail {
      * depth, then x, z, depth, half width per vertex). Only gullies traced wholly over real
      * pixels are kept.
      */
-    private static final java.util.LinkedHashMap<Long, float[]> CACHE = new java.util.LinkedHashMap<>(1 << 16, 0.75f, true) {
+    private static final java.util.LinkedHashMap<Long, float[]> CACHE = WorldCaches.kept(new java.util.LinkedHashMap<Long, float[]>(1 << 16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(java.util.Map.Entry<Long, float[]> e) {
             return size() > CACHE_MAX;
         }
-    };
+    });
 
     private static float[] cached(long key, long stamp) {
-        synchronized (CACHE_LOCK) {
+        synchronized (CACHE) {
             if (stamp != cacheStamp) {
                 CACHE.clear();
                 cacheStamp = stamp;
@@ -352,7 +369,7 @@ final class GroundDetail {
     }
 
     private static void remember(long key, long stamp, float[] g) {
-        synchronized (CACHE_LOCK) {
+        synchronized (CACHE) {
             if (stamp == cacheStamp) CACHE.put(key, g);
         }
     }
@@ -931,15 +948,24 @@ final class GroundDetail {
         int i0 = Math.floorDiv(z0 + r0, scale) - ring, i1 = Math.floorDiv(z0 + r1 - 1, scale) + ring + 1;
         int j0 = Math.floorDiv(x0 + c0, scale) - ring, j1 = Math.floorDiv(x0 + c1 - 1, scale) + ring + 1, w = j1 - j0;
         boolean[] at = new boolean[(i1 - i0) * w];
-        for (int i = i0; i < i1; i++) for (int j = j0; j < j1; j++) at[(i - i0) * w + j - j0] = lk.covers(i + 0.5f, j + 0.5f);
+        boolean[] near = new boolean[at.length];   // pixels no farther than the reach from one the lake may stand on
+        for (int i = i0; i < i1; i++) {
+            for (int j = j0; j < j1; j++) {
+                if (!(at[(i - i0) * w + j - j0] = lk.covers(i + 0.5f, j + 0.5f))) continue;
+                for (int a = Math.max(i0, i - ring); a <= Math.min(i1 - 1, i + ring); a++) {
+                    java.util.Arrays.fill(near, (a - i0) * w + Math.max(0, j - j0 - ring), (a - i0) * w + Math.min(w, j - j0 + ring + 1), true);
+                }
+            }
+        }
         for (int r = r0; r < r1; r++) {
             float u = (z0 + r + 0.5f) / scale;
             int i = (int) Math.floor(u);
             for (int c = c0; c < c1; c++) {
                 float v = (x0 + c + 0.5f) / scale;
                 int j = (int) Math.floor(v);
-                float d2 = Float.MAX_VALUE;
-                for (int a = i - ring; a <= i + ring; a++) {
+                if (!near[(i - i0) * w + j - j0]) continue;
+                float d2 = at[(i - i0) * w + j - j0] ? 0f : Float.MAX_VALUE;
+                for (int a = i - ring; a <= i + ring && d2 > 0f; a++) {
                     float di = Math.max(0f, Math.max(a - u, u - a - 1f));
                     for (int b = j - ring; b <= j + ring; b++) {
                         if (!at[(a - i0) * w + b - j0]) continue;

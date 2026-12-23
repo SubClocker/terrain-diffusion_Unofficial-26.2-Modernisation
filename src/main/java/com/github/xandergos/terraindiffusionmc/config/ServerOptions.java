@@ -29,6 +29,8 @@ public final class ServerOptions {
         add(ConfigOption.flag("weather.regional", true, WEATHER, WORLD));
         add(ConfigOption.number("weather.seasons.scale", "1.0", 0, 2, 0.05, "x", WEATHER, WORLD));
         add(ConfigOption.whole("weather.sim.radiusKm", 300, 50, 600, 10, " km", WEATHER, AT_ONCE));
+        add(ConfigOption.flag("weather.snowpack", true, WEATHER, WORLD).in("snow"));
+        add(ConfigOption.whole("weather.snowpack.max_layers", 8, 1, 8, 1, "", WEATHER, AT_ONCE).in("snow"));
         add(ConfigOption.choice("weather.lightning", "scheduled", WEATHER, AT_ONCE, "scheduled", "vanilla").in("lightning"));
         add(ConfigOption.number("weather.lightning.rate", "1.0", 0, 10, 0.25, "x", WEATHER, AT_ONCE).in("lightning"));
 
@@ -43,8 +45,8 @@ public final class ServerOptions {
         add(ConfigOption.flag("worldgen.landscape_evolution", false, LAND, WORLD).in("valleys").mark(SEAMS));
         add(ConfigOption.number("worldgen.landscape_evolution.strength", "1.0", 0, 4, 0.1, "x", LAND, WORLD).in("valleys").mark(SEAMS));
         add(ConfigOption.number("worldgen.landscape_evolution.hillslopes", "1.0", 0, 1, 0.05, "x", LAND, WORLD).in("valleys").mark(SEAMS));
-        add(ConfigOption.flag("worldgen.hill_relief", true, LAND, WORLD).in("hills").mark(SEAMS));
-        add(ConfigOption.flag("worldgen.talus", true, LAND, WORLD).in("hills").mark(SEAMS));
+        add(ConfigOption.flag("worldgen.hill_relief", true, LAND, NEW_WORLD).in("hills"));
+        add(ConfigOption.flag("worldgen.talus", true, LAND, NEW_WORLD).in("hills"));
         add(ConfigOption.flag("worldgen.ground_decorations", true, LAND, NEW_CHUNKS).in("hills"));
         add(ConfigOption.flag("worldgen.werner_dunes", false, LAND, WORLD).in("desert").mark(SEAMS));
         add(ConfigOption.flag("worldgen.hoodoos", false, LAND, NEW_CHUNKS).in("desert").mark(SEAMS));
@@ -55,6 +57,9 @@ public final class ServerOptions {
         add(ConfigOption.flag("worldgen.peat_bogs", true, LAND, NEW_CHUNKS).in("cold").mark(SEAMS));
         add(ConfigOption.flag("worldgen.glacial_landforms", true, LAND, WORLD).in("planet").mark(SEAMS));
         add(ConfigOption.flag("worldgen.planet_tectonics", true, LAND, NEW_WORLD).in("planet"));
+
+        // (beside the player's own setting: that one counts in single player)
+        add(ConfigOption.choice("terrain.smooth", "off", FOLIAGE, RESTART, "off", "solid").alias("off", "drawn").in("smooth_terrain").mark(EXPERIMENTAL));
 
         // ---- trees & plants ----
         add(ConfigOption.number("trees.growth_speed", "1.0", 0, 100, 0, "x", TREES, AT_ONCE).in("living"));

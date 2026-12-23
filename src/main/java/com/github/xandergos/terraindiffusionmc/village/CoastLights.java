@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
+
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -119,8 +121,8 @@ public final class CoastLights {
         final AtomicReferenceArray<Trade> trades = new AtomicReferenceArray<>(RC * RC);
     }
 
-    private static final ConcurrentHashMap<Long, Region> REGIONS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, SettlementIndex.Turn> TURNS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Region> REGIONS = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, SettlementIndex.Turn> TURNS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private CoastLights() {
     }

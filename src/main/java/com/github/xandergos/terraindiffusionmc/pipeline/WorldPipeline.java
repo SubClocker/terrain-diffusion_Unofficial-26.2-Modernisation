@@ -162,7 +162,8 @@ public final class WorldPipeline implements AutoCloseable {
 
     /**
      * Switches to another world (seed and continent size): new synthetic map, tile caches and
-     * drainage. Models stay loaded. Nothing happens when both are unchanged.
+     * drainage, and everything else worked out for the last one goes ({@link WorldCaches}). Models stay loaded.
+     * All of it also when both are unchanged: other settings of the world may not be.
      */
     public void setWorld(long newSeed, ContinentSize continents) {
         setWorld(newSeed, continents, false);
@@ -170,27 +171,12 @@ public final class WorldPipeline implements AutoCloseable {
 
     /** {@link #setWorld(long, ContinentSize)} for a planet world when {@code planet}. */
     public void setWorld(long newSeed, ContinentSize continents, boolean planet) {
-        setWorld(newSeed, continents, planet, false);
-    }
-
-    /** {@code anew}: also when it is the same world (an option that shapes the land was changed). */
-    void setWorld(long newSeed, ContinentSize continents, boolean planet, boolean anew) {
         long s = newSeed & 0xFFFFFFFFFFFFFFFFL;
-        if (!anew && s == this.seed && continents == conditioning.size() && planet == (conditioning.planet() != null)
-                && (!planet || conditioning.plates() == com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on())) return;
         this.seed = s;
         // what is kept of the last world goes first: a planet's map takes much memory while it is made
         tileStore.clearAllCaches();
         detailCondCache.clear();
-        Volcanism.forget();
-        SeaIceField.forget();
-        PolynyaField.forget();
-        if (anew) {   // (these know a world by its seed)
-            LandscapeEvolutionPass.clear();
-            CoastEvolution.clear();
-            BarrierIslands.clear();
-            GlacialSculpt.clear();
-        }
+        WorldCaches.empty();
         this.conditioning = Conditioning.of(s, continents, planet);
         applyPeriods();
         this.hydro = new HydroNetwork(this::getHydroCoarse, s);
@@ -218,11 +204,20 @@ public final class WorldPipeline implements AutoCloseable {
     }
 
     /**
-     * Coarse slices for the drainage network: in a planet world with the planet's true temperature and
-     * temperature SD put back (the model saw them compressed), so runoff, evaporation and the weather see the
-     * real cold.
+     * Coarse slices for the drainage network: in a planet world with the temperature and temperature SD put back
+     * that the relief was made with (the model saw them compressed), so runoff and evaporation see the real cold.
+     * The rivers cut the ground, so they keep to the climate that carves it ({@link PlanetMap#reliefCorrection}).
      */
     FloatTensor getHydroCoarse(int ci0, int cj0, int ci1, int cj1) {
+        return coarseClimate(ci0, cj0, ci1, cj1, true);
+    }
+
+    /** {@link #getHydroCoarse} with the climate of the world itself ({@link PlanetMap#correction}): sea ice, polynyas. */
+    FloatTensor getClimateCoarse(int ci0, int cj0, int ci1, int cj1) {
+        return coarseClimate(ci0, cj0, ci1, cj1, false);
+    }
+
+    private FloatTensor coarseClimate(int ci0, int cj0, int ci1, int cj1, boolean relief) {
         FloatTensor t = getCoarseSlice(ci0, cj0, ci1, cj1);
         PlanetMap pm = conditioning.planet();
         if (pm == null) return t;
@@ -233,7 +228,7 @@ public final class WorldPipeline implements AutoCloseable {
             for (int c = 0; c < w; c++) {
                 int px = r * w + c;
                 float wt = out.data[6 * n + px];
-                float[] corr = pm.correction(ci0 + r, cj0 + c);
+                float[] corr = relief ? pm.reliefCorrection(ci0 + r, cj0 + c) : pm.correction(ci0 + r, cj0 + c);
                 out.data[2 * n + px] += corr[0] * wt;
                 out.data[3 * n + px] += corr[1] * wt;
             }
@@ -958,8 +953,17 @@ public final class WorldPipeline implements AutoCloseable {
     public float[][] get(int i1, int j1, int i2, int j2, boolean withClimate) {
         float[] elevFlat = computeElev(i1, j1, i2, j2);
         int H = i2 - i1, W = j2 - j1;
-        float[] climate = withClimate ? computeClimate(i1, j1, i2, j2, elevFlat, H, W) : null;
+        float[] climate = withClimate ? computeClimate(i1, j1, i2, j2, elevFlat, H, W, false) : null;
         return new float[][]{elevFlat, climate};
+    }
+
+    /**
+     * {@link #get} for what shapes the ground (hills, rock faces, gullies): the climate is the one the relief was made with
+     * ({@link PlanetMap#reliefCorrection}). What lives on the ground reads {@link #get}.
+     */
+    float[][] getRelief(int i1, int j1, int i2, int j2) {
+        float[] elev = computeElev(i1, j1, i2, j2);
+        return new float[][]{elev, computeClimate(i1, j1, i2, j2, elev, i2 - i1, j2 - j1, true)};
     }
 
     /**
@@ -970,7 +974,29 @@ public final class WorldPipeline implements AutoCloseable {
      */
     public float[] getClimateBase(int i1, int j1, int i2, int j2) {
         int H = i2 - i1, W = j2 - j1;
-        return computeClimate(i1, j1, i2, j2, new float[H * W], H, W);
+        return computeClimate(i1, j1, i2, j2, new float[H * W], H, W, false);
+    }
+
+    /**
+     * {@link #getClimateBase} for what carves the ground (glaciers, rivers, coasts): on a planet the climate its relief
+     * was made with ({@link PlanetMap#reliefCorrection}); everywhere else the same.
+     */
+    float[] getReliefClimateBase(int i1, int j1, int i2, int j2) {
+        int H = i2 - i1, W = j2 - j1;
+        return computeClimate(i1, j1, i2, j2, new float[H * W], H, W, true);
+    }
+
+    /**
+     * The climate {@code climate} of a window ({@link #get}) as the passes that shape the ground must read it: the same
+     * array where the two do not differ.
+     */
+    float[] reliefClimate(int i1, int j1, int i2, int j2, float[] elev, float[] climate) {
+        if (conditioning.planet() == null || climate == null) return climate;
+        double cell = 32.0 * LATENT_COMPRESSION;
+        // (the regression of the lapse rate reads eight cells round the window)
+        if (!PlanetMap.yearShifts(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeOfRow(i1 / cell - 9),
+                com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeOfRow(i2 / cell + 9))) return climate;
+        return computeClimate(i1, j1, i2, j2, elev, i2 - i1, j2 - j1, true);
     }
 
     // =========================================================================
@@ -979,16 +1005,21 @@ public final class WorldPipeline implements AutoCloseable {
 
     // --- glacial (feat-glacial) ---
     private float[] computeElev(int i1, int j1, int i2, int j2) {
+        float[] flat = groundBeforeCoast(i1, j1, i2, j2);
+        // wave-driven sandy coastlines (CoastEvolution)
+        if (CoastEvolution.on()) flat = CoastEvolution.apply(this, i1, j1, i2, j2, flat);
+        // barrier islands, lagoons and inlets on gentle sandy coasts (BarrierIslands, after BRIE)
+        return BarrierIslands.on() ? BarrierIslands.apply(this, i1, j1, i2, j2, flat) : flat;
+    }
+
+    /** The elevation with every landform pass but those of the coast, which start from it. */
+    float[] groundBeforeCoast(int i1, int j1, int i2, int j2) {
         float[] flat = computeElevRaw(i1, j1, i2, j2);
         // planet worlds: the plates' structure below the model's reach (valley and ridge, young folds, volcanic fields)
         if (conditioning.planet() != null) flat = TectonicRelief.apply(this, i1, j1, i2, j2, flat);
         if (com.github.xandergos.terraindiffusionmc.world.WorldGlacial.on())
             flat = GlacialSculpt.apply(this, i1, j1, i2, j2, flat);
-        if (LandscapeEvolutionPass.on()) flat = LandscapeEvolutionPass.apply(this, i1, j1, i2, j2, flat);
-        // wave-driven sandy coastlines (CoastEvolution)
-        if (CoastEvolution.on()) flat = CoastEvolution.apply(this, i1, j1, i2, j2, flat);
-        // barrier islands, lagoons and inlets on gentle sandy coasts (BarrierIslands, after BRIE)
-        return BarrierIslands.on() ? BarrierIslands.apply(this, i1, j1, i2, j2, flat) : flat;
+        return LandscapeEvolutionPass.on() ? LandscapeEvolutionPass.apply(this, i1, j1, i2, j2, flat) : flat;
     }
 
     long glacialSeed() {
@@ -1154,7 +1185,7 @@ public final class WorldPipeline implements AutoCloseable {
     // =========================================================================
 
     private float[] computeClimate(int i1, int j1, int i2, int j2,
-                                    float[] elevFlat, int H, int W) {
+                                    float[] elevFlat, int H, int W, boolean relief) {
         int lc = LATENT_COMPRESSION;
         int S = 32 * lc;  // native pixels per coarse pixel in stride sense
 
@@ -1183,7 +1214,7 @@ public final class WorldPipeline implements AutoCloseable {
         if (pm != null) {
             for (int r = 0; r < cH; r++)
                 for (int c = 0; c < cW; c++) {
-                    float[] corr = pm.correction(ci1 - pad + r, cj1 - pad + c);
+                    float[] corr = relief ? pm.reliefCorrection(ci1 - pad + r, cj1 - pad + c) : pm.correction(ci1 - pad + r, cj1 - pad + c);
                     coarseMap[2][r * cW + c] += corr[0];
                     coarseMap[3][r * cW + c] += corr[1];
                 }

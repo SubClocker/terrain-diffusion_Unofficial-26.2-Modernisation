@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -164,8 +165,8 @@ public final class Monasteries {
         final AtomicReferenceArray<Site> sites = new AtomicReferenceArray<>(RC * RC);
     }
 
-    private static final ConcurrentHashMap<Long, Region> REGIONS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, SettlementIndex.Turn> TURNS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Region> REGIONS = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, SettlementIndex.Turn> TURNS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private Monasteries() {
     }

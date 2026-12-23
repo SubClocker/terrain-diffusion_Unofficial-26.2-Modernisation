@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.Talus;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -69,7 +70,7 @@ public final class TalusSurfaceRule extends SurfaceRules {
         @Override
         public SurfaceRule apply(Context context) {
             SurfaceRule legacyRule = legacy.isPresent() ? legacy.get().apply(context) : TDSurfaceRules.StrataRuleSource.NONE;
-            if (!TerrainDiffusionConfig.talus()) return legacyRule;
+            if (!WorldSlopes.talus()) return legacyRule;
             SurfaceRule ownRule = own.isPresent() ? own.get().apply(context) : null;
             return new Rule(layer, humid, ownRule, legacyRule, context);
         }

@@ -196,6 +196,18 @@ final class Route {
             bx -= lead * Math.cos(gdir);
             bz -= lead * Math.sin(gdir);
         }
+        if (p.most < 4 * Math.max(t.w, t.h)) {
+            // no block of a way costs less than one: what lies too far from both ends is never looked at
+            double cx = (ax + bx) / 2, cz = (az + bz) / 2, r = p.most / 2 + 2 * STEP;
+            int i0 = Math.max(0, (int) Math.floor((cx - r - ox) / STEP)), i1 = Math.min(nw, (int) Math.ceil((cx + r - ox) / STEP) + 1);
+            int j0 = Math.max(0, (int) Math.floor((cz - r - oz) / STEP)), j1 = Math.min(nh, (int) Math.ceil((cz + r - oz) / STEP) + 1);
+            if (i1 - i0 > 2 && j1 - j0 > 2) {
+                ox += i0 * STEP;
+                oz += j0 * STEP;
+                nw = i1 - i0;
+                nh = j1 - j0;
+            }
+        }
         int sn = node(ax, az, ox, oz, nw, nh), gn = node(bx, bz, ox, oz, nw, nh);
         List<double[]> cp = new ArrayList<>();
         if (sn != gn) {
