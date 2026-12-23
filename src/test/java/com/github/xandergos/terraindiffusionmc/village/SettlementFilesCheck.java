@@ -19,7 +19,7 @@ public class SettlementFilesCheck {
     }
 
     private static String load(char kind, int x, int z) {
-        return SettlementStore.load(kind, x, z, 7, in -> in.readUTF());
+        return SettlementStore.load(kind, x, z, Home.now(), in -> in.readUTF());
     }
 
     private static List<String> names(Path d) throws IOException {
@@ -33,7 +33,7 @@ public class SettlementFilesCheck {
         SettlementStore.open(d);
         for (char k : "rlm".toCharArray()) for (int x = -1; x < 2; x++) {
             String what = "kind " + k + " " + x + " with some words, so that there is something to cut";
-            SettlementStore.save(k, x, -3, 7, out -> out.writeUTF(what));
+            SettlementStore.save(k, x, -3, Home.now(), out -> out.writeUTF(what));
         }
         SettlementStore.open(d);
         List<String> all = names(d);
@@ -65,6 +65,23 @@ public class SettlementFilesCheck {
         check("unfinished files are gone when the world is opened", Stream.of(ours).noneMatch(left::contains));
         check("nothing else is: " + left.size(), left.containsAll(all) && left.containsAll(List.of(others)) && left.contains("r.9.9.dat.new") && left.size() == 9 + others.length + 1);
         check("a world without a folder opens", opens(d.resolve("none")));
+
+        // finished when another world is open already: each into its own folder, and at once
+        Path one = Files.createDirectory(d.resolve("one")), two = d.resolve("two"), gone = d.resolve("gone");
+        SettlementStore.open(one);
+        Home was = Home.now();
+        SettlementStore.save('r', 1, 1, was, out -> out.writeUTF("early"));
+        SettlementStore.open(two);
+        SettlementStore.save('r', 2, 2, was, out -> out.writeUTF("late"));
+        check("a region that is ready when its world is closed goes to its own folder", names(one).equals(List.of("r.1.1.dat", "r.2.2.dat")) && !Files.exists(two));
+        SettlementStore.open(one);
+        SettlementStore.save('r', 1, 1, was, out -> out.writeUTF("too late"));
+        check("the same world opened again is not written over", "early".equals(load('r', 1, 1)) && "late".equals(load('r', 2, 2)));
+        SettlementStore.open(gone);
+        was = Home.now();
+        SettlementStore.open(two);
+        SettlementStore.save('r', 3, 3, was, out -> out.writeUTF("deleted"));
+        check("a world that was deleted does not come back", !Files.exists(gone));
 
         Path maps = Files.createDirectory(d.resolve("maps"));
         for (String f : List.of("4d.dat.new", "fffffff0a0b1c2d3.dat.new", "4d.dat", "4d.dat.new.bak", "zz.dat.new")) Files.write(maps.resolve(f), new byte[3]);

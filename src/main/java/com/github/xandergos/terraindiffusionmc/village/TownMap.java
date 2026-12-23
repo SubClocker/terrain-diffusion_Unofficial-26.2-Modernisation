@@ -327,17 +327,31 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         return d.resolve(Long.toHexString(id) + ".dat");
     }
 
-    /** A settlement is planned: its map is written by a thread of its own. From any thread. */
-    static synchronized void note(SettlementPlan p) {
-        Path d = dir;
+    /** The folder the maps are kept in, or null. */
+    static Path folder() {
+        return dir;
+    }
+
+    /**
+     * A settlement is planned: its map is written by a thread of its own, or at once when the world has been closed in the
+     * meantime. {@code d}: the {@link #folder} before the planning began. From any thread.
+     */
+    static void note(SettlementPlan p, Path d) {
         if (d == null || p.rejected) return;
-        saver.execute(() -> {
+        Runnable keep = () -> {
             try {
                 keep(d, of(p));
             } catch (IOException | RuntimeException e) {
                 LoggerFactory.getLogger(TownMap.class).warn("The map of {} could not be kept", p.name, e);
             }
-        });
+        };
+        synchronized (TownMap.class) {
+            if (d.equals(dir)) {
+                saver.execute(keep);
+                return;
+            }
+        }
+        if (Files.isDirectory(d)) keep.run();   // (a closed world may have been deleted)
     }
 
     /** Writes a map unless the one there is newer or the same. */

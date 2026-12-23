@@ -109,7 +109,8 @@ public class SettlementSurveyCheck {
     private static void lights() throws Exception {
         SettlementIndex.close();
         CoastLightsCheck.world();
-        SettlementIndex.open(null, null);
+        Path dir = java.nio.file.Files.createTempDirectory("lit");
+        SettlementIndex.open(dir, null);
         world = "C";
         ExplorerSettlements.Eyes all = ExplorerSettlements.Eyes.ALL;
         check("the lights are not known at first, and the answer says so", coast("page map", all).containsKey("lights_open") && lit(all).isEmpty());
@@ -136,6 +137,14 @@ public class SettlementSurveyCheck {
         List<Map<String, Object>> mine = lit(new ExplorerSettlements.Eyes(false, java.util.Set.of(), java.util.Set.of(one.id()), null));
         check("who has discovered one sees that one, and is not told of the port it belongs to", mine.size() == 1 && mine.get(0).get("id").equals(Long.toHexString(one.id())) && !mine.get(0).containsKey("near"));
         check("who knows the port too is told", lit(new ExplorerSettlements.Eyes(false, java.util.Set.of(one.port().s().id()), java.util.Set.of(one.id()), null)).get(0).containsKey("near"));
+        String was = new com.google.gson.Gson().toJson(lit(all));
+        SettlementIndex.close();
+        SettlementIndex.open(dir, null);
+        check("the same world closed and opened again shows the same lights", within(20, () -> !coast("page map", all).containsKey("lights_open") && new com.google.gson.Gson().toJson(lit(all)).equals(was)));
+        SettlementIndex.close();
+        try (java.util.stream.Stream<Path> l = java.nio.file.Files.walk(dir)) {
+            for (Path p : l.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(p);
+        }
     }
 
     private static void run() throws Exception {
