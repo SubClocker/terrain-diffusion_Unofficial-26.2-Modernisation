@@ -79,6 +79,10 @@ public final class FarmClimate {
     private static final Map<Long, ClimateAt> CLIMATE = new HashMap<>();
     private static final Map<Long, SoilAt> SOIL = lru(8192);
     private static final Map<Long, ShelterAt> SHELTER = lru(16384);
+    /** Since when the crops of a chunk wait for soil or climate to be known, and when one asked last ({@link #waits}). */
+    private static final Map<Long, long[]> WAITING = lru(4096);
+    /** Ticks after which a crop waits no longer (half a day): whatever is not known by then may never be. */
+    private static final int PATIENCE = 12000;
     private static final Map<Biome, TDBiome> TD_BIOMES = new IdentityHashMap<>();
     private static final Map<Biome, Boolean> NOT_TD = new IdentityHashMap<>();
     private static final Map<String, TDBiome> BY_PATH = new HashMap<>();
@@ -102,6 +106,7 @@ public final class FarmClimate {
         CLIMATE.clear();
         SOIL.clear();
         SHELTER.clear();
+        WAITING.clear();
         TD_BIOMES.clear();
         NOT_TD.clear();
     }
@@ -171,8 +176,8 @@ public final class FarmClimate {
     }
 
     /**
-     * The verdict on the crop at {@code pos} (state {@code state}); null for vanilla growth (farming does not apply here
-     * or the climate is not known yet).
+     * The verdict on the crop at {@code pos} (state {@code state}); null where farming does not apply (vanilla growth) or
+     * where soil and climate are not known yet ({@link #waits}). Never waits for either.
      *
      * @param fresh bypass the shelter cache (commands)
      */
@@ -214,7 +219,7 @@ public final class FarmClimate {
         float tMean = Float.NaN, tAir = Float.NaN;
         if (climateOn) {
             ClimateAt c = climateAt(level, pos);
-            if (c == null) return null;   // the climate here is not solved yet: vanilla
+            if (c == null) return null;   // the climate here is not solved yet
             tMean = room != null ? room.dayMeanC() : c.tMean();
             tAir = room != null ? room.tempC() : c.tAir();
             float rh = room != null ? Math.max(c.rh(), 0.6f) : c.rh();
@@ -229,6 +234,24 @@ public final class FarmClimate {
                     r.water(), r.heat());
         }
         return new Eval(crop, r, score, flags, worked, shelter, climateOn, tMean, tAir, room != null && room.glass());
+    }
+
+    /**
+     * Whether a crop {@link #evaluate} knows nothing about is to stay as it is for now: soil and climate count here and are
+     * being worked out, which takes a while after a world is opened. Growing by the game's own rule meanwhile, a melon would
+     * ripen in January. After half a day of it the crop goes by the game's rule all the same.
+     */
+    public static boolean waits(ServerLevel level, BlockPos pos, BlockState state) {
+        if (cropOf(state.getBlock()) == null || !applies(level)) return false;
+        return patient(BlockPos.asLong(pos.getX() >> 4, 0, pos.getZ() >> 4), level.getGameTime());
+    }
+
+    /** Whether half a day has not passed yet since crops of the chunk began to ask in vain; nobody asked for as long: it begins anew. */
+    static boolean patient(long chunk, long tick) {
+        long[] w = WAITING.get(chunk);
+        if (w == null || tick < w[1] || tick - w[1] > PATIENCE) WAITING.put(chunk, w = new long[]{tick, tick});
+        w[1] = tick;
+        return tick - w[0] < PATIENCE;
     }
 
     /** The soil of farmland at {@code farmland} (with its bone-meal bonus), for the HUD; null where farming does not apply. */
@@ -270,7 +293,7 @@ public final class FarmClimate {
 
     /**
      * The soil at a ground block (farmland or the block a crop stands in), cached per 8x8 patch and 16-block height band;
-     * null where the chunk is not loaded or the climate there is not solved yet.
+     * null where the chunk is not loaded, or where the climate there is not solved or the terrain not at hand yet.
      */
     public static Soil soilAt(ServerLevel level, BlockPos ground) {
         long key = BlockPos.asLong(ground.getX() >> 3, ground.getY() >> 4, ground.getZ() >> 3);
@@ -279,16 +302,18 @@ public final class FarmClimate {
         if (s != null && tick - s.tick() < SOIL_TTL && tick >= s.tick()) return s.soil();
         LevelChunk chunk = level.getChunkSource().getChunkNow(ground.getX() >> 4, ground.getZ() >> 4);
         if (chunk == null) return null;
-        // the climate here not solved yet (a region just loaded): vanilla until it is, and nothing kept
+        // the climate here not solved yet (a region just loaded): nothing kept until it is
         float[] normals = WeatherService.normalsAt(ground);
         if (normals == null) return null;
         // the patch's centre (same chunk), so every block of the patch gets the same soil whichever ticks first
         BlockPos centre = new BlockPos((ground.getX() & ~7) + 4, ground.getY(), (ground.getZ() & ~7) + 4);
         Soil soil = computeSoil(level, chunk, centre, normals);
+        if (soil == null) return s != null ? s.soil() : null;   // (what it was a while ago does as well)
         SOIL.put(key, new SoilAt(tick, soil));
         return soil;
     }
 
+    /** Null while the terrain there is not at hand: it is asked for, but the server does not stand still until it is made. */
     private static Soil computeSoil(ServerLevel level, LevelChunk chunk, BlockPos ground, float[] normals) {
         int x = ground.getX(), y = ground.getY(), z = ground.getZ();
         TDBiome td = tdBiome(chunk.getNoiseBiome(x >> 2, y >> 2, z >> 2));
@@ -297,6 +322,7 @@ public final class FarmClimate {
         float base = td != null ? FarmModel.soilBase(td.path, group, td.ocean) : FarmModel.soilBaseFromClimate(tAnn, hi);
         // --- soils (feat-soils): the soil order drawn in the ground, in soil-version worlds only ---
         if (td != null && com.github.xandergos.terraindiffusionmc.world.WorldSoils.profiles()) {
+            if (!com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilColumn.known(x, z)) return null;
             var se = com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilCatalogue.of(td);
             var so = com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilColumn.at(x, z, se).order();
             if (so != com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilOrder.NONE) base = 0.5f * base + 0.5f * so.fertility;
