@@ -187,7 +187,7 @@ final class Stands {
             case 0 -> B(q < 0.6 ? "moss_carpet" : "lime_carpet");   // greens
             case 1 -> B(new String[]{"red", "blue", "yellow", "green", "white", "orange", "cyan"}[(int) (7 * q)] + "_carpet");
             case 2 -> q < 0.4 && w > 3 ? B("heavy_weighted_pressure_plate") : B("light_gray_carpet");   // the scales, and fish on a cloth
-            case 3 -> B("flower_pot");
+            case 3 -> B(q < 0.6 ? "brown_carpet" : "orange_carpet");   // a cloth; the pots stand beside the counter
             case 4 -> B("candle").trySetValue(BlockStateProperties.CANDLES, 1 + (int) (4 * q));
             case 5 -> q < 0.75 || w == 3 ? B("cake") : B("light_weighted_pressure_plate");
             default -> B(q < 0.6 ? "white_carpet" : "brown_carpet");
