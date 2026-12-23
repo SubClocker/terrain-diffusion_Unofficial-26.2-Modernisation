@@ -132,6 +132,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         PlanetClient.init();
         // the weather to shader packs (Iris, Distant Horizons, Photon)
         WeatherShaderBridge.init();
+        com.github.xandergos.terraindiffusionmc.client.curve.WorldCurvature.init();
         com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.init();
         com.github.xandergos.terraindiffusionmc.client.storm.LightningClient.init();
         ClientSettings.load();

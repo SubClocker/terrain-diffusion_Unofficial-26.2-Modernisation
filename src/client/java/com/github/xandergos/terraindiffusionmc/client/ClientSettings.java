@@ -530,6 +530,11 @@ public final class ClientSettings {
     }
 
     private static Surf surf = Surf.MEDIUM;
+
+    /** How the drawn ground sinks below the horizon with distance: not at all, as on the Earth, or more than that. */
+    public enum WorldCurve { OFF, REAL, STRONGER }
+
+    private static WorldCurve worldCurve = WorldCurve.OFF;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
@@ -570,6 +575,15 @@ public final class ClientSettings {
 
     public static void setOceanWaves(OceanWaves w) {
         oceanWaves = w;
+        save();
+    }
+
+    public static WorldCurve worldCurve() {
+        return worldCurve;
+    }
+
+    public static void setWorldCurve(WorldCurve c) {
+        worldCurve = c;
         save();
     }
 

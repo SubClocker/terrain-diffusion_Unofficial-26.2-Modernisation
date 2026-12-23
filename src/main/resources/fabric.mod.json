@@ -43,6 +43,14 @@
     {
       "config": "terrain-diffusion-mc.journeymap.mixins.json",
       "environment": "client"
+    },
+    {
+      "config": "terrain-diffusion-mc.voxy.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "terrain-diffusion-mc.dh.mixins.json",
+      "environment": "client"
     }
   ],
   "depends": {
