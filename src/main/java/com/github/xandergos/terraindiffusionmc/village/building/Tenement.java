@@ -495,7 +495,11 @@ final class Tenement {
         }
         if (l.t == Tradition.SAVANNA && l.flat) shaded();
         if (face == Front.BALCONIES) for (int i = 0; i < rows.size() - (terrace && rows.size() > 1 ? 1 : 0); i++) for (int[] a : flats) {   // narrow balconies with an iron rail
-            int c = (a[1] + a[2]) / 2, y = rows.get(i)[0];
+            int mid = (a[1] + a[2]) / 2, y = rows.get(i)[0], c = mid;
+            for (int o = 0; o < 3; o++) {   // before the window nearest to the middle
+                boolean m = !Kit.full(k.at(mid + o, y + 1, z0)), n = !Kit.full(k.at(mid - o, y + 1, z0));
+                if (m || n) { c = Math.max(x0 + 1, Math.min(x1 - 1, m ? mid + o : mid - o)); break; }
+            }
             for (int x = c - 1; x <= c + 1; x++) {
                 k.set(x, y - 1, z0 - 1, Kit.top(l.p.dressedSlab()));
                 k.set(x, y, z0 - 1, l.wealth > 0 ? B("iron_bars") : l.fence);
