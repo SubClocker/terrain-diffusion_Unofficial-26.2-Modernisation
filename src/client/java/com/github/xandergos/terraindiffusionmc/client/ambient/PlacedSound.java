@@ -33,6 +33,11 @@ public abstract class PlacedSound extends AbstractTickableSoundInstance {
     Vec3 rays;
     /** The tick it was last worked out, -1: not yet. */
     volatile long asked = -1;
+    /** Whether walls hid all of it then, and whether that has changed since. */
+    boolean hidden, due;
+    /** What that mod's filter leaves of it, loudness and high sounds (dB): as it is now, and as it is to be; for the sound thread. */
+    float[] now, wanted;
+    volatile boolean shifting;
     /** The ear's place then, and whether the link knows this sound. */
     Vec3 ear = Vec3.ZERO;
     boolean listed;
