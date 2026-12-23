@@ -343,7 +343,7 @@ public final class ContinentalErosion {
         // (a load bends the plate it stands on: one part of it a cold stiff plate, the other a hot weak one)
         final Flexure flexHot = p.hot == null ? null : new Flexure(g, p.alphaHotKm * 1000, 1);
         final double[] loadHot = p.hot == null ? null : new double[gn];
-        final float[] th = new float[gn], sub = new float[gn], ePrev = new float[gn], zc = new float[gn], landShare = new float[gn];
+        final float[] th = new float[gn], sub = new float[gn], ePrev = new float[gn], zc = new float[gn], landShare = new float[gn], high = new float[gn];
         final double[] load = new double[gn];
         float[] rain = null;
         // the freeboard: how fully each cell shares it (margins stretched thin do less), and the cells never thickened
@@ -396,6 +396,14 @@ public final class ContinentalErosion {
             }
             for (int k = 0; k < gn; k++)
                 sub[k] += (float) ((lift > 0 ? lift * Math.min(1, Math.max(0, start[k] / p.freeboard)) : 0) - p.rhoRatio * defl[k]);
+            Arrays.fill(high, 0f);
+            for (int k = 0; k < gn; k++) {
+                double up = zc[k] + th[k] * dt + sub[k];
+                if (th[k] > 0 && up > p.zMax) up = Math.max(zc[k], p.zMax);   // (thickening is held back cell by cell)
+                high[k] = (float) (up - ePrev[k] * dt);   // (this step's rivers taken to cut what the last one's did)
+            }
+            spread(g, p, high, ePrev, landShare);
+            for (int k = 0; k < gn; k++) sub[k] -= high[k];
             IntStream.range(0, l.h).parallel().forEach(r -> {
                 for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
                     int c = l.cell[i] - r * l.w;
@@ -403,11 +411,10 @@ public final class ContinentalErosion {
                     float t = bilinear(th, g, (fc + 4 * l.we[i] / fine.dx[r * l.s]) / gs, (fr - 4 * l.wn[i] / fine.dy) / gs);
                     float z0 = l.z[i], z = z0 + (float) (t * dt) * l.um[i] + bilinear(sub, g, fc / gs, fr / gs);
                     l.ero[i] = 0f;
-                    // nothing pushes the surface past the plateau limit within a step: a narrow belt is not held down by
-                    // the plate as a wide one is (the cap above credits it with full Airy compensation), and a plateau
-                    // that has stopped thickening rises with the rebound of the valleys cut into its edges (to 9-11 km
-                    // without this); the crust that would stand higher spreads away, and leaves the load with it
-                    if (z > p.zMax && z > z0) {
+                    // thickening never pushes the surface past the plateau limit within a step: a narrow belt is not held
+                    // down by the plate as a wide one is (the cap above credits it with full Airy compensation), and the
+                    // crust that would stand higher spreads away, and leaves the load with it
+                    if (t > 0 && z > p.zMax && z > z0) {
                         float cap = Math.max(z0, (float) p.zMax);
                         l.ero[i] = z - cap;
                         z = cap;
@@ -437,9 +444,17 @@ public final class ContinentalErosion {
             prev = dt;
             // ---- 5. incision, receivers first
             incise(l, dt * 1e6, p, t1 >= 0 ? -p.lowstand : 0);
-            if (t1 >= 0) drown(l, p, (int) (p.seed * 31 + step));
             means(l, fine, g, l.ero, ePrev, landShare);
             for (int k = 0; k < gn; k++) ePrev[k] /= (float) dt;
+            // (what the guess at the rivers' cut left too high)
+            means(l, fine, g, l.z, high, landShare);
+            spread(g, p, high, ePrev, landShare);
+            IntStream.range(0, l.h).parallel().forEach(r -> {
+                double y = (double) (r * l.s - fine.row0) / gs;
+                for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++)
+                    l.z[i] -= bilinear(high, g, (double) ((l.cell[i] - r * l.w) * l.s) / gs, y);
+            });
+            if (t1 >= 0) drown(l, p, (int) (p.seed * 31 + step));
             means(l, fine, g, l.z, zc, landShare);
             final double lifted = lift;
             lift = 0;
@@ -505,6 +520,26 @@ public final class ContinentalErosion {
         if (p.debug) System.out.printf(java.util.Locale.ROOT, "erosion: land cells %d; without outlet to the sea %.1f %%; freeboard kept by %.2f m/Myr; set-up %.1f uplift %.1f flood %.1f route+rain %.1f incise %.1f s%n",
                 l.n, 100 * shut / all, given / Math.max(1, p.freeboardTo - p.times[0]), tm[0] / 1e9, tm[1] / 1e9, tm[2] / 1e9, tm[3] / 1e9, tm[4] / 1e9);
         return res;
+    }
+
+    /**
+     * Crust too high for its own strength flows out from under a plateau, whatever lifts it: a plateau that has stopped
+     * thickening still rises with the rebound of the valleys cut into its edges, to 10 km without this. It is the mean
+     * height over about 100 km that counts, so ranges and valleys stay as they are; the way it settles towards
+     * {@link Params#zMax} is that of today's Tibet (over 100 km nowhere above 5,520 m in the mean, over 5,300 m on 67,000
+     * km2, over 5,000 m on 570,000). The crust leaves in balance with the mantle, so no load changes.
+     * Takes the mean heights (m) at the rivers and the erosion (m/Myr), and leaves how far the ground sinks (m).
+     */
+    private static void spread(Grid g, Params p, float[] mean, float[] ero, float[] share) {
+        final double from = p.zMax - 500;
+        final float[] s = share.clone();
+        for (int k = 0; k < mean.length; k++) mean[k] = share[k] * (float) (mean[k] + HILLSLOPE_SHARE * localRelief(ero[k]));
+        blur(mean, g.w, g.h, 1);
+        blur(s, g.w, g.h, 1);
+        for (int k = 0; k < mean.length; k++) {
+            double over = s[k] > 0.01f ? mean[k] / s[k] - from : 0;
+            mean[k] = over > 0 ? (float) (over - 500 * (1 - Math.exp(-over / 500))) : 0f;
+        }
     }
 
     /** How far (m) the floor of a closed basin can lie below its outlet. */
