@@ -17,12 +17,14 @@ import java.util.List;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Half;
 
 /**
  * The plan of one monastery on its ground: church and ranges first, in one of several forms that suit the place, then what its
- * monks live from round them, a wall about all with a gate towards the road, paths, gardens, and the fields outside.
+ * monks live from round them, a low edge about all with a simple gate towards the road, paths, gardens, and the fields outside.
  *
  * <p>It is a pure function of the site, the materials and the ground it is handed, and asks nobody else for anything: every
  * chunk gets the same answer and draws its own part. The ground must hold everything within the site's radius.
@@ -79,8 +81,8 @@ final class MonasteryPlan {
 
     /** Most rise of the ground under the main buildings that share a level. */
     private static final int CUT = 8;
-    /** Outbuildings by size, and rows of the wall. */
-    private static final int[] OUTS = {0, 1, 4, 6, 10, 16}, HIGH = {1, 1, 3, 4, 4, 5};
+    /** Outbuildings by size. */
+    private static final int[] OUTS = {0, 1, 4, 6, 10, 16};
 
     final List<BuildingSite> sites = new ArrayList<>();
     Form form;
@@ -98,7 +100,7 @@ final class MonasteryPlan {
     private final Direction front, along;
     /** 0 poor, 1 common, 2 rich. */
     private final int wealth;
-    private final boolean ruin, dry, fort;
+    private final boolean ruin, dry;
     private final List<Piece> pieces = new ArrayList<>();
     private Layout l;
 
@@ -112,7 +114,6 @@ final class MonasteryPlan {
         this.wealth = s.of().wealth() < 0.3 ? 0 : s.of().wealth() < 0.7 ? 1 : 2;
         this.ruin = s.of().ruin();
         this.dry = pal.arid();
-        this.fort = pal.tradition() == Tradition.STEPPE || pal.tradition() == Tradition.HIGHLAND || pal.tradition() == Tradition.COAST && s.place() != Place.CLEARING;
     }
 
     /** The monastery of a site; of a smaller size where the ground does not carry what it wants; null where nothing fits. */
@@ -223,19 +224,19 @@ final class MonasteryPlan {
                     Piece q = add(BuildingType.CLOISTER, v, 0, 0, 0, 0);
                     q.floors = size > 3 ? 3 : 0;
                     if (v == 7) { q.side = 'C'; Kind k = new Kind(BuildingType.CHURCH, 0); add(k.type, k.variant, (q.a() - k.w()) / 2, 13, 0, 0); }
-                    else add(c.type, c.variant, flip ? -cw - 1 : q.a() + 1, 2, 0, 1);
+                    else add(c.type, c.variant, flip ? -cw - 3 : q.a() + 3, 2, 0, 1);
                     if (size == 5) { add(BuildingType.CLOISTER, 3, q.a() + 4, 3, 0, 2); add(BuildingType.CHURCH, 2, -19, 6, 0, 3); }
                 }
                 case OPEN -> {
                     int v = size < 4 ? 4 : 5;
                     Piece q = add(BuildingType.CLOISTER, v, 0, 0, 0, 0);
-                    add(c.type, c.variant, flip ? -cw - 1 : q.a() + 1, Math.max(0, q.b() - cd), 0, 1);
+                    add(c.type, c.variant, flip ? -cw - 3 : q.a() + 3, Math.max(-4, q.b() - cd - 6), 0, 1);
                     if (size == 5) add(BuildingType.CLOISTER, 3, flip ? q.a() + 3 : -36, 2, 0, 2);
                 }
                 case ANGLE -> {
                     int v = size < 3 || size == 3 && roll(5) < 0.4 ? 2 : 3;
                     Piece q = add(BuildingType.CLOISTER, v, 0, 0, 0, 0);
-                    add(c.type, c.variant, q.a() + 1, -Math.min(6, cd / 4), 0, 1);
+                    add(c.type, c.variant, q.a() + 2, -Math.min(6, cd / 4), 0, 1);
                     if (size > 3) add(BuildingType.CLOISTER, size == 4 ? 0 : 4, q.a() + cw + 3, 2, 0, 2);
                 }
                 case ROW -> {
@@ -270,11 +271,12 @@ final class MonasteryPlan {
             return;
         }
         Kind c = church();
-        add(c.type, c.variant, -c.w() / 2, 9, 0, 0);
-        int n = kind == 2 || roll(5) < 0.5 ? 3 : 2;
-        add(BuildingType.HERMITAGE, bare ? 1 : kind == 0 ? 3 : 0, -c.w() / 2 - (bare ? 11 : 15), 4, kind == 0 && !bare ? 1 : 0, 1);
-        add(BuildingType.HERMITAGE, bare ? 1 : 0, c.w() / 2 + 5, flip ? 5 : 2, 0, 2);
-        if (n > 2) add(BuildingType.HERMITAGE, bare ? 1 : 3, flip ? -15 : 4, -8, 2, 3);
+        // round a small yard, the church at its back
+        int left = -c.w() / 2 - 2, right = left + c.w() + 4, own = bare ? 7 : 9;
+        add(c.type, c.variant, left + 2, 6, 0, 0);
+        add(BuildingType.HERMITAGE, bare ? 1 : kind == 0 ? 3 : 0, flip ? right : left - own, flip ? 1 : 3, kind == 0 && !bare ? flip ? 3 : 1 : 0, 1);
+        add(BuildingType.HERMITAGE, bare ? 1 : 0, flip ? left - own : right, flip ? 4 : 1, 0, 2);
+        if (kind == 2 || roll(5) < 0.5) add(BuildingType.HERMITAGE, bare ? 1 : 3, flip ? -14 : 1, bare ? -7 : -9, 2, 3);
     }
 
     /** Single ranges about a church that stands free, set back and forth so that the ring is many-sided. */
@@ -325,7 +327,7 @@ final class MonasteryPlan {
         for (int dv = -R; dv <= R; dv += 3) for (int du = -R; du <= R; du += 3) {
             double c = 0.12 * Math.hypot(du, dv);
             for (Piece p : pieces) {
-                c += cost(p, du - mu, dv - mv);
+                c += cost(p.u + du - mu, p.v + dv - mv, p.a(), p.b());
                 if (c >= best) break;
             }
             if (c >= best) continue;
@@ -349,12 +351,12 @@ final class MonasteryPlan {
         return true;
     }
 
-    /** Cost of a piece where it would stand; infinite off the ground meant for the walls. */
-    private double cost(Piece p, int du, int dv) {
-        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE, off = 0, n = 0, a = p.a(), b = p.b();
+    /** Cost of building on a piece of ground; infinite off the ground meant for the walls. */
+    private double cost(int u0, int v0, int a, int b) {
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE, off = 0, n = 0;
         for (int v = 0; ; v = Math.min(b - 1, v + 4)) {
             for (int u = 0; ; u = Math.min(a - 1, u + 4)) {
-                int x = wx(p.u + du + u, p.v + dv + v), z = wz(p.u + du + u, p.v + dv + v);
+                int x = wx(u0 + u, v0 + v), z = wz(u0 + u, v0 + v);
                 if (!t.in(x, z) || t.wet(x, z)) return Double.MAX_VALUE;
                 int g = t.ground(x, z), c = s.ground() == null ? -1 : s.ground().at(x, z);
                 lo = Math.min(lo, g);
@@ -386,19 +388,25 @@ final class MonasteryPlan {
         h = t.h;
         use = new byte[w * h];
         l = new Layout(t);
+        if (!ruin) reserve();
         outs();
         for (Piece p : pieces) site(p);
         boolean[] in = inside();
         if (!wall(in)) return false;
-        forecourt();
+        forecourt(in);
         paths();
+        layFields(in);
         l.smooth(24);
+        boolean[] was = l.taken.clone();   // the slope outside the wall stays as it is
+        for (int i = 0; i < in.length; i++) l.taken[i] |= !in[i];
         Earthworks.run(l, Things.works(pal), seed, true, true);
-        raise(in);
+        for (int i = 0; i < in.length; i++) if (!in[i]) l.taken[i] = was[i];
+        border();
+        for (BuildingSite b : sites) plinth(b);
         for (Piece p : pieces) if (p.type == BuildingType.CLOISTER) yard(p);
         if (!ruin) gardens(in);
         planted(in);
-        fields(in);
+        fields();
         for (int i = 0; i < use.length; i++) if (in[i] || l.kind[i] != Layout.NONE && use[i] == 0) use[i] = 2;
         l.emit();
         work = l.o.bake();
@@ -435,7 +443,7 @@ final class MonasteryPlan {
         if (size > 1) out.add(new Kind(BuildingType.STABLE, big ? 2 : 1));
         for (Living v : from) switch (v) {
             case VINES -> { out.add(new Kind(BuildingType.PRESS_HOUSE, big ? 1 : 0)); if (big) out.add(new Kind(BuildingType.ROOT_CELLAR, 1)); }
-            case GRAIN -> { out.add(new Kind(BuildingType.BARN, big ? 0 : 2)); if (size > 2 && r != Tradition.DESERT && r != Tradition.SAVANNA) out.add(new Kind(BuildingType.PRESS_HOUSE, 2)); out.add(new Kind(BuildingType.GRANARY, big ? 1 : 0)); }
+            case GRAIN -> { out.add(new Kind(BuildingType.BARN, big ? 0 : 2)); if (size > 2 && r != Tradition.DESERT && r != Tradition.SAVANNA) out.add(new Kind(BuildingType.PRESS_HOUSE, 2)); out.add(new Kind(BuildingType.GRANARY, big ? 1 : 0)); if (big && r != Tradition.TROPICS) out.add(new Kind(BuildingType.WINDMILL, 0)); }
             case OLIVES -> out.add(new Kind(BuildingType.PRESS_HOUSE, 3));
             case PASTURE -> { out.add(new Kind(BuildingType.HAY_BARN, big ? 0 : 1)); out.add(new Kind(BuildingType.SHED, 1)); }
             case WOOD -> out.add(new Kind(BuildingType.WOODCUTTER_YARD, 1));
@@ -455,7 +463,6 @@ final class MonasteryPlan {
             out.add(new Kind(BuildingType.CHAPEL, 1));
             for (int i = 1; i < 5; i++) out.add(trades[(k + 2 * i) % trades.length]);
         }
-        if (fort && size > 2) out.add(new Kind(BuildingType.WATCHTOWER, 0));
         if (size == 5) {
             out.add(new Kind(BuildingType.INN, 0));
             out.add(new Kind(BuildingType.BARN, 4));
@@ -467,6 +474,73 @@ final class MonasteryPlan {
         return ruin ? out.subList(0, Math.min(out.size(), most / 2)) : out.subList(0, Math.min(out.size(), most));
     }
 
+    /** What a garden is for. */
+    private enum Bed { HERBS, KITCHEN, BURIAL, POND, FORECOURT }
+
+    /** Ground kept for a garden within the wall, in the plan's frame. */
+    private record Garden(Bed of, int u, int v, int a, int b) {
+    }
+
+    private final List<Garden> gardens = new ArrayList<>();
+
+    /** Keeps ground for the gardens before the outbuildings take it: the dead by the church, herbs and vegetables near the ranges, a pond where they fish. */
+    private void reserve() {
+        for (Piece p : pieces) if (size > 1 && p.core && sacred(p.type)) {   // nothing stands before the church
+            int deep = 7 + size, wide = (p.face & 1) == 0 ? p.a() : p.b();
+            gardens.add(switch (p.face) {
+                case 0 -> new Garden(Bed.FORECOURT, p.u, p.v - deep, wide, deep);
+                case 1 -> new Garden(Bed.FORECOURT, p.u + p.a(), p.v, deep, wide);
+                case 2 -> new Garden(Bed.FORECOURT, p.u, p.v + p.b(), wide, deep);
+                default -> new Garden(Bed.FORECOURT, p.u - deep, p.v, deep, wide);
+            });
+        }
+        boolean fish = false;
+        for (Patch p : s.living()) fish |= p.living() == Living.FISH;
+        if (size > 1) garden(Bed.BURIAL, size < 4 ? 13 : 19, size < 4 ? 11 : 16, true);
+        garden(Bed.KITCHEN, size < 2 ? 9 : 12, size < 2 ? 6 : 8, false);
+        if (size > 1) garden(Bed.HERBS, 9, 7, false);
+        if (size > 1 && fish) garden(Bed.POND, 10, 7, false);
+        if (size > 2) garden(Bed.KITCHEN, 12, 8, false);
+        if (size > 4) garden(Bed.KITCHEN, 15, 11, false);
+    }
+
+    /** The most level free spot near the church or near the ranges, on the side away from the road. */
+    private void garden(Bed of, int la, int lb, boolean church) {
+        Piece at = pieces.get(0);
+        for (Piece p : pieces) if (sacred(p.type) == church) { at = p; break; }
+        double au = at.u + at.a() / 2.0, av = at.v + at.b() / 2.0, least = 1e9;
+        int R = (int) (Monasteries.walls(s.size()) * 1.1), n = gardens.size();
+        Garden best = null;
+        for (int turn = 0; turn < 2; turn++) {
+            int a = turn == 0 ? la : lb, b = turn == 0 ? lb : la;
+            for (int v = -R; v <= R; v += 2) for (int u = -R; u <= R; u += 2) {
+                double c = Math.hypot(u + a / 2.0 - au, v + b / 2.0 - av) + 5 * noise(u, v, 70 + n) + toRoad(u + a / 2, v + b / 2) * 4;
+                if (c >= least || !clear(u, v, a, b, 3) || !near(u + a / 2, v + b / 2)) continue;
+                double g = cost(u, v, a, b);
+                if (g > 6) continue;
+                c += 3 * g;
+                if (c >= least) continue;
+                least = c;
+                best = new Garden(of, u, v, a, b);
+            }
+        }
+        if (best != null) gardens.add(best);
+    }
+
+    /** Not on top of the rock wall or at the foot of the drop: within a few steps of the level of church or ranges. */
+    private boolean near(int u, int v) {
+        int x = wx(u, v), z = wz(u, v), g = t.in(x, z) ? t.ground(x, z) : Integer.MIN_VALUE;
+        for (Piece p : pieces) if (p.core && g > p.gy - 8 && g < p.gy + 8) return true;
+        return false;
+    }
+
+    /** 1 on the side of the road, -1 on the other. */
+    private double toRoad(int u, int v) {
+        if (s.road() == null) return 0;
+        double rx = s.road().x() - s.x(), rz = s.road().z() - s.z(), x = wx(u, v) - s.x(), z = wz(u, v) - s.z();
+        return (x * rx + z * rz) / Math.max(1, Math.hypot(rx, rz) * Math.hypot(x, z));
+    }
+
     /** Places them round church and ranges, their fronts to the middle; one that finds no level spot is left out. */
     private void outs() {
         double mu = 0, mv = 0;
@@ -474,7 +548,6 @@ final class MonasteryPlan {
             mu += (p.u + p.a() / 2.0) / pieces.size();
             mv += (p.v + p.b() / 2.0) / pieces.size();
         }
-        double road = Math.atan2(s.road() == null ? front.getStepZ() : s.road().z() - s.z(), s.road() == null ? front.getStepX() : s.road().x() - s.x());
         int R = (int) (Monasteries.walls(s.size()) * 1.15), n = 0;
         for (Kind k : wanted()) {
             // beasts, carts and guests near the road, the sick and the quiet trades away from it
@@ -488,11 +561,9 @@ final class MonasteryPlan {
                 // the front looks to the middle
                 double fu = f == 1 ? 1 : f == 3 ? -1 : 0, fv = f == 0 ? -1 : f == 2 ? 1 : 0, look = (fu * du + fv * dv) / Math.max(1, far);
                 if (look < 0.65 || far + 8 > Monasteries.walls(s.size()) * 1.35) continue;
-                int x = wx((int) cu, (int) cv), z = wz((int) cu, (int) cv);
-                double toRoad = Math.cos(Math.atan2(z - s.z(), x - s.x()) - road);
-                double c = far * 0.9 + 9 * noise(u, v, 10 + n) - 6 * look + (quiet ? 9 : -9) * toRoad;
-                if (c >= least || !clear(p, k.type == BuildingType.BEE_HOUSE ? 2 : 4)) continue;
-                double g = cost(p, 0, 0);
+                double c = far * (k.type == BuildingType.WINDMILL ? -0.6 : 0.9) + 9 * noise(u, v, 10 + n) - 6 * look + (quiet ? 9 : -9) * toRoad((int) cu, (int) cv);
+                if (c >= least || !clear(u, v, p.a(), p.b(), k.type == BuildingType.BEE_HOUSE ? 2 : 4) || !near((int) cu, (int) cv)) continue;
+                double g = cost(u, v, p.a(), p.b());
                 if (g > 9) continue;
                 c += 2 * g;
                 if (c >= least) continue;
@@ -509,10 +580,11 @@ final class MonasteryPlan {
     }
 
     /** Whether a piece keeps its distance from the others and from the ground before their doors. */
-    private boolean clear(Piece p, int gap) {
+    private boolean clear(int u, int v, int a, int b, int gap) {
+        for (Garden q : gardens) if (u < q.u + q.a + 2 && u + a > q.u - 2 && v < q.v + q.b + 2 && v + b > q.v - 2) return false;
         for (Piece q : pieces) {
             int f = q.core ? 7 : 4, u0 = q.u - (q.face == 3 ? f : gap), v0 = q.v - (q.face == 0 ? f : gap), u1 = q.u + q.a() + (q.face == 1 ? f : gap), v1 = q.v + q.b() + (q.face == 2 ? f : gap);
-            if (p.u < u1 && p.u + p.a() > u0 && p.v < v1 && p.v + p.b() > v0) return false;
+            if (u < u1 && u + a > u0 && v < v1 && v + b > v0) return false;
         }
         return true;
     }
@@ -530,18 +602,29 @@ final class MonasteryPlan {
             for (BuildingSite b : sites) for (int i = 0; i < 4; i++) r = Math.max(r, Math.hypot(b.minX() + (i & 1) * b.sizeX() - cx, b.minZ() + (i >> 1) * b.sizeZ() - cz));
             for (int i = 0; i < in.length; i++) in[i] = Math.hypot(x0 + i % w + 0.5 - cx, z0 + i / w + 0.5 - cz) < r + 3;
         } else {
-            for (BuildingSite b : sites) for (int z = b.minZ() - pad; z < b.minZ() + b.sizeZ() + pad; z++) for (int x = b.minX() - pad; x < b.minX() + b.sizeX() + pad; x++) if (t.in(x, z)) in[t.i(x, z)] = true;
-            in = grown(in, 7, false);
-            in = grown(in, 7, true);
+            List<double[]> about = new ArrayList<>();
+            for (BuildingSite b : sites) for (int i = 0; i < 4; i++) about.add(new double[]{b.minX() - pad + (i & 1) * (b.sizeX() + 2 * pad), b.minZ() - pad + (i >> 1) * (b.sizeZ() + 2 * pad)});
+            for (Garden g : gardens) for (int i = 0; i < 4; i++) about.add(new double[]{wx(g.u - 3 + (i & 1) * (g.a + 5), g.v - 3 + (i >> 1) * (g.b + 5)) + 0.5, wz(g.u - 3 + (i & 1) * (g.a + 5), g.v - 3 + (i >> 1) * (g.b + 5)) + 0.5});
+            List<double[]> corners = CurtainWall.outline(about, size < 2 ? 5 : size < 4 ? 6 : 8, size < 2 ? 8 : 14);
+            for (int i = 0; i < in.length; i++) in[i] = CurtainWall.within(corners, x0 + i % w + 0.5, z0 + i / w + 0.5);
         }
         int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
         for (Piece p : pieces) { lo = Math.min(lo, p.gy); hi = Math.max(hi, p.gy); }
         boolean[] bad = new boolean[in.length];
         for (int i = 0; i < in.length; i++) bad[i] = t.wy[i] != Terrain.DRY || t.g[i] < lo - 9 || t.g[i] > hi + 9;
         bad = grown(bad, 1, false);
+        boolean cut = false;
         for (int i = 0; i < in.length; i++) {
             int x = i % w, z = i / w;
-            in[i] &= (!bad[i] || l.kind[i] == Layout.PLOT) && x > 4 && z > 4 && x < w - 5 && z < h - 5;
+            boolean off = bad[i] || Math.hypot(x0 + x - s.x(), z0 + z - s.z()) > s.radius() - 4;
+            cut |= off && in[i];
+            in[i] &= (!off || l.kind[i] == Layout.PLOT) && x > 6 && z > 6 && x < w - 7 && z < h - 7;
+        }
+        if (cut) {   // no crumbs and tongues along a shore or an edge
+            boolean[] was = in;
+            in = grown(grown(in, 4, true), 4, false);
+            for (BuildingSite b : sites) for (int z = b.minZ() - 3; z < b.minZ() + b.sizeZ() + 3; z++) for (int x = b.minX() - 3; x < b.minX() + b.sizeX() + 3; x++) if (t.in(x, z)) in[t.i(x, z)] = true;
+            for (int i = 0; i < in.length; i++) in[i] &= was[i];
         }
         return in;
     }
@@ -570,118 +653,205 @@ final class MonasteryPlan {
         return false;
     }
 
-    private final List<Integer> walls = new ArrayList<>();
+    /** Whether the hill rises steeply behind the edge: there the rock is the edge. */
+    private boolean rock(boolean[] in, int i) {
+        for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) { int j = i + b * w + a; if (!in[j] && t.g[j] - t.g[i] > 2) return true; }
+        return false;
+    }
 
-    /** Claims the line of the wall and opens the gate where the road comes nearest. */
+    /** What marks the edge of the precinct. Nothing of it is higher than one block: a monastery is no castle. */
+    private enum Edge { WALL, HEDGE, PALING, OPEN }
+
+    private enum Gateway { POSTS, ROOFED, ARCH }
+
+    /** The columns of the edge, {x, z, first block over the ground}, for the check. */
+    List<int[]> edgeColumns() {
+        List<int[]> all = new ArrayList<>();
+        for (int i : rim) if (low != null && low[i]) all.add(new int[]{x0 + i % w, z0 + i / w, t.g[i]});
+        return all;
+    }
+
+    /** The cells of the edge, and the same as a map. */
+    private final List<Integer> rim = new ArrayList<>();
+    private boolean[] low;
+
+    private Edge edge() {
+        double q = roll(44);
+        if (s.place() == Place.LEDGE || s.place() == Place.GORGE || s.place() == Place.ISLAND || s.place() == Place.CAPE) return Edge.WALL;   // over the drop and in the wind
+        return switch (pal.tradition()) {
+            case HIGHLAND, NORTH_COAST -> q < 0.75 ? Edge.WALL : Edge.OPEN;
+            case COAST -> q < 0.65 ? Edge.WALL : q < 0.85 ? Edge.HEDGE : Edge.OPEN;
+            case DESERT -> Edge.WALL;
+            case STEPPE, SAVANNA -> q < 0.5 ? Edge.WALL : Edge.PALING;
+            case BOREAL -> q < 0.6 ? Edge.PALING : q < 0.8 ? Edge.WALL : Edge.OPEN;
+            case TROPICS -> q < 0.45 ? Edge.HEDGE : q < 0.75 ? Edge.PALING : Edge.OPEN;
+            default -> q < 0.4 ? Edge.HEDGE : q < 0.8 ? Edge.WALL : Edge.OPEN;
+        };
+    }
+
+    /** Claims the line of the edge and opens the gate where the road comes nearest. */
     private boolean wall(boolean[] in) {
-        for (int i = 0; i < in.length; i++) if (rim(in, i) && l.kind[i] != Layout.PLOT) walls.add(i);
-        double tx = s.road() == null ? s.x() + 60 * front.getStepX() : s.road().x(), tz = s.road() == null ? s.z() + 60 * front.getStepZ() : s.road().z();
-        int variant = size < 2 ? -1 : size == 2 ? 0 : size == 3 || wealth == 0 ? roll(7) < 0.5 ? 1 : 0 : wealth == 2 && fort ? 2 : 1;
-        for (; ; variant = 0) {
-            int gw = variant < 0 ? 5 : BuildingType.ABBEY_GATE.width(variant), gd = variant < 0 ? 1 : BuildingType.ABBEY_GATE.depth(variant), at = -1;
-            Direction dir = front;
-            double least = 1e9;
-            for (int i : walls) for (Direction q : SIDES) {
-                int x = x0 + i % w, z = z0 + i / w;
-                double c = Math.hypot(x - tx, z - tz) + 0.35 * Math.hypot(x - s.x() - 20 * front.getStepX(), z - s.z() - 20 * front.getStepZ());
-                if (c >= least || !opens(in, x, z, q, gw / 2 + 1, gd / 2)) continue;
-                least = c;
-                at = i;
-                dir = q;
-            }
-            if (at < 0 && variant > 0) continue;
-            if (at < 0) return size < 2 && open();   // a hermit needs no gate
-            int x = x0 + at % w, z = z0 + at / w, gy = t.g[t.i(x + 2 * dir.getStepX(), z + 2 * dir.getStepZ())], low = t.g[at];
-            gy = Math.max(Math.min(gy, low + 1), low - 1);
-            if (variant < 0) {
-                Direction r = dir.getClockWise();
-                List<Integer> gone = new ArrayList<>();
-                for (int k = -1; k <= 1; k++) gone.add(t.i(x + r.getStepX() * k, z + r.getStepZ() * k));
-                walls.removeAll(gone);
-                gate = new Gate(x + dir.getStepX(), z + dir.getStepZ(), gy, dir);
-                Things.gateposts(l, x, z, gy, dir.getOpposite(), 1, "", pal);
-                inner = new int[]{x - dir.getStepX(), z - dir.getStepZ()};
-            } else {
-                Plot q = Plot.of(BuildingType.ABBEY_GATE, variant, dir, gy);
-                int mid = variant == 2 ? 4 : q.w / 2;
-                q.minX = 0;
-                q.minZ = 0;
-                q.minX = x - q.wx(mid, gd / 2);
-                q.minZ = z - q.wz(mid, gd / 2);
-                q.seed = SettlementIndex.mix(seed, 991, 3);
-                q.wealth = wealth;
-                q.repair = ruin ? 0 : 2;
-                for (int b = q.minZ; b < q.minZ + q.sizeZ(); b++) for (int a = q.minX; a < q.minX + q.sizeX(); a++) { l.claim(a, b, Layout.PLOT, 2 * gy, 1); walls.remove((Integer) t.i(a, b)); }
-                sites.add(q.site(t, pal, 12 + 8 * size));
-                gate = new Gate(q.wx(mid, -1), q.wz(mid, -1), gy, dir);
-                inner = new int[]{q.wx(mid, gd), q.wz(mid, gd)};
-            }
-            break;
+        line(in);
+        low = new boolean[w * h];
+        double tx = s.road() == null ? s.x() + 60 * front.getStepX() : s.road().x(), tz = s.road() == null ? s.z() + 60 * front.getStepZ() : s.road().z(), least = 1e9;
+        int at = -1;
+        Direction dir = front;
+        for (int i : rim) for (Direction q : SIDES) {
+            int x = x0 + i % w, z = z0 + i / w;
+            double c = Math.hypot(x - tx, z - tz) + 0.35 * Math.hypot(x - s.x() - 20 * front.getStepX(), z - s.z() - 20 * front.getStepZ());
+            if (c >= least) continue;
+            int bend = opens(in, x, z, q, 5, 1);
+            if (bend < 0 || (c += 3 * bend) >= least) continue;
+            least = c;
+            at = i;
+            dir = q;
         }
-        for (int i : walls) l.claim(x0 + i % w, z0 + i / w, Layout.THING, 2 * t.g[i], 1);
+        if (at < 0) return size < 2 && open();   // a hermit needs no gate
+        at = straight(in, at, dir, 5);
+        int x = x0 + at % w, z = z0 + at / w, gy = Math.max(Math.min(t.ground(x + 2 * dir.getStepX(), z + 2 * dir.getStepZ()), t.g[at] + 1), t.g[at] - 1);
+        gateway(x, z, gy, dir);
+        gate = new Gate(x + 3 * dir.getStepX(), z + 3 * dir.getStepZ(), gy, dir);
+        inner = new int[]{x - 3 * dir.getStepX(), z - 3 * dir.getStepZ()};
+        for (int i : rim) if (l.kind[i] == Layout.NONE && !l.taken[i]) { l.claim(x0 + i % w, z0 + i / w, Layout.THING, 2 * t.g[i], 1); low[i] = true; }
         return true;
+    }
+
+    /** A simple gate over the way: two stone posts, a small roof on four posts, or a plain arch. */
+    private void gateway(int x, int z, int y, Direction out) {
+        double q = roll(7);
+        Gateway of = ruin || wealth == 0 || size < 2 && q < 0.6 ? Gateway.POSTS : size < 4 ? q < 0.3 ? Gateway.POSTS : q < 0.75 || dry ? Gateway.ROOFED : Gateway.ARCH : dry || q < 0.45 ? Gateway.ARCH : Gateway.ROOFED;
+        Direction r = out.getClockWise();
+        Palette p = Things.works(pal);
+        Paving.Style st = style(1.6, true);
+        for (int b = -3; b <= 2; b++) for (int a = -1; a <= 1; a++) {
+            int gx = x + r.getStepX() * a + out.getStepX() * b, gz = z + r.getStepZ() * a + out.getStepZ() * b;
+            l.claim(gx, gz, Layout.STREET, 2 * y, 0);
+            Paving.lay(l, gx, gz, st, b, a, 0, 0);
+            l.fill[t.i(gx, gz)] = p.rubble();
+        }
+        for (int side = -1; side <= 1; side += 2) for (int b = of == Gateway.ROOFED ? -1 : 0; b <= (of == Gateway.ROOFED ? 1 : 0); b++) {
+            int px = x + r.getStepX() * 2 * side + out.getStepX() * b, pz = z + r.getStepZ() * 2 * side + out.getStepZ() * b;
+            l.claim(px, pz, Layout.THING, 2 * y, 0);
+            for (int k = Math.min(t.ground(px, pz), y) - 2; k < y; k++) l.o.set(px, k, pz, p.dressed());
+            int high = of == Gateway.POSTS ? 2 : of == Gateway.ARCH ? 4 : 0;
+            for (int k = 0; k < 6; k++) l.o.set(px, y + k, pz, k < high ? p.dressed() : Things.s(Blocks.AIR));
+            if (of == Gateway.POSTS) { if (!(ruin && side > 0)) l.o.set(px, y + 2, pz, !ruin && (side > 0 || wealth == 2) ? Things.s(Blocks.LANTERN) : p.dressedSlab()); }
+            if (of != Gateway.ROOFED) continue;
+            if (b == 0) l.o.set(px, y, pz, pal.woodStairs().setValue(StairBlock.FACING, side > 0 ? r : r.getOpposite()));   // a seat in the shade
+            else { l.o.set(px, y, pz, p.dressed()); l.o.set(px, y + 1, pz, pal.fence()); l.o.set(px, y + 2, pz, pal.fence()); }
+        }
+        if (of == Gateway.ARCH) {
+            for (int a = -2; a <= 2; a++) {
+                int px = x + r.getStepX() * a, pz = z + r.getStepZ() * a;
+                if (Math.abs(a) == 1) l.o.set(px, y + 3, pz, p.dressedStairs().setValue(StairBlock.FACING, a > 0 ? r : r.getOpposite()).setValue(StairBlock.HALF, Half.TOP));
+                l.o.set(px, y + 4, pz, p.dressed());
+                l.o.set(px, y + 5, pz, a == 0 ? p.dressed() : p.dressedSlab());
+            }
+            l.o.set(x, y + 6, z, p.dressedSlab());
+        } else if (of == Gateway.ROOFED) {
+            Direction.Axis along = r.getAxis();
+            for (int a = -3; a <= 3; a++) for (int b = -2; b <= 2; b++) {
+                int px = x + r.getStepX() * a + out.getStepX() * b, pz = z + r.getStepZ() * a + out.getStepZ() * b;
+                if (b == 0) l.o.set(px, y + 5, pz, pal.roofSlab());
+                else l.o.set(px, y + 5 - Math.abs(b), pz, pal.roofStairs().setValue(StairBlock.FACING, b > 0 ? out.getOpposite() : out));
+                if (Math.abs(b) == 1 && Math.abs(a) < 3) l.o.set(px, y + 3, pz, pal.strippedLog().setValue(BlockStateProperties.AXIS, along));
+                if (b == 0 && Math.abs(a) < 3) l.o.set(px, y + 4, pz, pal.roofPlanks());
+            }
+            l.o.set(x, y + 3, z, Things.s(Blocks.LANTERN).setValue(BlockStateProperties.HANGING, true));
+        }
+    }
+
+    /** Draws the edge: a dry wall, a hedge or a fence of one block, or a row of trees with nothing between them. */
+    private void border() {
+        Edge e = edge();
+        Tradition tr = pal.tradition();
+        Palette p = Things.works(pal);
+        List<int[]> trees = new ArrayList<>();
+        for (int i : rim) {
+            if (!low[i]) continue;
+            int x = x0 + i % w, z = z0 + i / w, y = t.g[i];
+            double q = noise(x, z, 15);
+            if (e == Edge.OPEN) {
+                l.kind[i] = Layout.NONE;
+                boolean free = true;
+                for (int[] o : trees) free &= Math.hypot(o[0] - x, o[1] - z) > 7;
+                for (int b = -3; b <= 3 && free; b++) for (int a = -3; a <= 3; a++) free &= l.kind[i + b * w + a] == Layout.NONE || low[i + b * w + a];
+                if (!free) continue;
+                trees.add(new int[]{x, z});
+                Things.tree(l, x, z, y, Things.treeOf(pal, false, roll(45)), Things.ageOf(0.2, SettlementIndex.mix(seed, x, z)), Things.Use.HEDGE, SettlementIndex.mix(seed, x, z));
+                continue;
+            }
+            l.take(x, z);
+            if (ruin && Layout.noise(x, z, 7, seed + 7) < (e == Edge.WALL ? 0.45 : 0.62)) continue;   // the rest is gone
+            l.o.set(x, y, z, switch (e) {
+                case HEDGE -> Things.leaves(q < 0.12 ? "azalea_leaves" : tr == Tradition.TROPICS ? "jungle_leaves" : "oak_leaves");
+                case PALING -> pal.fence();
+                default -> wealth == 2 && Math.floorMod(x + z, 9) == 0 ? p.dressed() : Things.wall(p, seed, x, z);
+            });
+        }
     }
 
     /** The column inside the gate. */
     private int[] inner;
 
     private boolean open() {
-        walls.clear();
+        rim.clear();
         inner = new int[]{s.x() + 8 * front.getStepX(), s.z() + 8 * front.getStepZ()};
         gate = new Gate(inner[0], inner[1], t.ground(inner[0], inner[1]), front);
         return true;
     }
 
-    /** Whether the wall runs straight for {@code half} cells to both sides, with even open ground before and behind. */
-    private boolean opens(boolean[] in, int x, int z, Direction q, int half, int deep) {
+    /** How far the wall bends within {@code half} cells to both sides; -1 where it bends too much or the ground before and behind is not open and even. */
+    private int opens(boolean[] in, int x, int z, Direction q, int half, int deep) {
         Direction r = q.getClockWise();
-        int g = t.ground(x, z);
+        int g = t.ground(x, z), lo = 9, hi = -9;
         for (int a = -half; a <= half; a++) {
-            int ax = x + r.getStepX() * a, az = z + r.getStepZ() * a;
-            for (int b = -deep - 3; b <= deep + 5; b++) {
+            int ax = x + r.getStepX() * a, az = z + r.getStepZ() * a, e = edge(in, ax, az, q);
+            if (e > 5) return -1;
+            lo = Math.min(lo, e);
+            hi = Math.max(hi, e);
+            for (int b = -deep - 4; b <= deep + 6; b++) {
                 int px = ax + q.getStepX() * b, pz = az + q.getStepZ() * b;
-                if (!t.in(px - 1, pz - 1) || !t.in(px + 1, pz + 1)) return false;
+                if (!t.in(px - 1, pz - 1) || !t.in(px + 1, pz + 1)) return -1;
                 int i = t.i(px, pz);
-                if (t.wy[i] != Terrain.DRY || l.kind[i] == Layout.PLOT || in[i] != b <= 0 || Math.abs(t.g[i] - g) > (Math.abs(a) < 2 ? 3 : 5)) return false;
+                if (t.wy[i] != Terrain.DRY || l.kind[i] == Layout.PLOT || Math.abs(t.g[i] - g) > (Math.abs(a) < 2 ? 3 : 5)) return -1;
             }
         }
-        return true;
+        return hi - lo > 3 || edge(in, x, z, q) != 0 ? -1 : hi - lo;
     }
 
-    /** Puts up the wall, now that the ground on both sides has its level. */
-    private void raise(boolean[] in) {
-        int n = walls.size(), high = HIGH[size];
-        if (n == 0) return;
-        int[] foot = new int[n], top = new int[n];
-        boolean[] line = new boolean[w * h];
-        int[] tops = new int[w * h];
-        for (int k = 0; k < n; k++) {
-            int i = walls.get(k), lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
-            line[i] = true;
-            for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) { int y = t.g[i + b * w + a]; lo = Math.min(lo, y); hi = Math.max(hi, y); }
-            foot[k] = lo;
-            tops[i] = hi + high;
+    /** How many steps outwards the last cell inside lies, -3 to 3; 9 where the edge is not near. */
+    private int edge(boolean[] in, int x, int z, Direction q) {
+        for (int e = -3; e <= 3; e++) {
+            int px = x + q.getStepX() * e, pz = z + q.getStepZ() * e;
+            if (!t.in(px, pz) || !t.in(px + q.getStepX(), pz + q.getStepZ()) || !in[t.i(px, pz)]) return 9;
+            if (!in[t.i(px + q.getStepX(), pz + q.getStepZ())]) return e;
         }
-        for (int k = 0; k < n; k++) {   // level stretches with steps between them
-            int i = walls.get(k), y = tops[i];
-            for (int b = -3; b <= 3; b++) for (int a = -3; a <= 3; a++) if (line[i + b * w + a] && (a == 0 || b == 0)) y = Math.max(y, tops[i + b * w + a]);
-            top[k] = high < 2 ? tops[i] : y;
-        }
-        double damp = Stonework.damp(pal, 1, null, false, 99);
-        boolean tiled = high > 2 && !dry && wealth > 0 && pal.tradition() != Tradition.NORTH_COAST, crown = fort && size > 2 || dry && size > 1;
-        Stonework.Use of = dry ? Stonework.Use.BRICK : Stonework.Use.RUBBLE;
-        for (int k = 0; k < n; k++) {
-            int i = walls.get(k), x = x0 + i % w, z = z0 + i / w, y1 = top[k];
-            if (ruin) {   // fallen in stretches
-                double e = Layout.noise(x, z, 9, seed + 7);
-                y1 = foot[k] + (int) Math.round((y1 - foot[k]) * Math.max(0, Math.min(1, 1.7 * e - 0.2)));
-            }
-            boolean pier = high > 2 && (x + z) % 7 == 0;
-            for (int y = foot[k] - 2; y < y1; y++) l.o.set(x, y, z, Stonework.block(pal, of, high < 2 && y == y1 - 1 ? Stonework.Form.WALL : Stonework.Form.FULL, x, y, z, y - foot[k], damp, 0.4));
-            if (ruin || high < 2) continue;
-            BlockState cope = crown ? (x + z) % 3 == 0 ? null : Stonework.block(pal, of, Stonework.Form.FULL, x, y1, z, 9, damp, 0.4) : tiled ? Things.b(pal.tradition() == Tradition.BOREAL ? "spruce_slab" : pal.tradition() == Tradition.INLAND || pal.tradition() == Tradition.COAST ? "brick_slab" : "cobbled_deepslate_slab") : pal.rubbleSlab();
-            if (cope != null) l.o.set(x, y1, z, cope);
-            if (pier && !crown) l.o.set(x, y1, z, pal.dressed());
+        return 9;
+    }
+
+    /** Lays the wall straight before the gate, on the outermost line it touches there, and returns the cell of the gate on it. */
+    private int straight(boolean[] in, int at, Direction q, int half) {
+        Direction r = q.getClockWise();
+        int x = x0 + at % w, z = z0 + at / w, most = 0;
+        for (int a = -half; a <= half; a++) most = Math.max(most, edge(in, x + r.getStepX() * a, z + r.getStepZ() * a, q));
+        for (int a = -half; a <= half; a++) for (int b = 0; b <= most; b++) in[t.i(x + r.getStepX() * a + q.getStepX() * b, z + r.getStepZ() * a + q.getStepZ() * b)] = true;
+        rim.clear();
+        line(in);
+        return t.i(x + q.getStepX() * most, z + q.getStepZ() * most);
+    }
+
+    private void line(boolean[] in) {
+        for (int i = 0; i < in.length; i++) if (rim(in, i) && l.kind[i] != Layout.PLOT && !rock(in, i)) rim.add(i);
+    }
+
+    /** Stones under the edge of a plot that stands above the ground beside it. */
+    private void plinth(BuildingSite b) {
+        for (int z = b.minZ(); z < b.minZ() + b.sizeZ(); z++) for (int x = b.minX(); x < b.minX() + b.sizeX(); x++) {
+            if (x > b.minX() && z > b.minZ() && x < b.minX() + b.sizeX() - 1 && z < b.minZ() + b.sizeZ() - 1) continue;
+            int low = b.groundY();
+            for (Direction d : SIDES) { int j = t.i(x + d.getStepX(), z + d.getStepZ()); if (l.kind[j] != Layout.PLOT) low = Math.min(low, t.g[j]); }
+            for (int y = low - 1; y < b.groundY() - 1; y++) l.o.set(x, y, z, CurtainWall.stone(pal, seed, Stonework.Form.FULL, x, y, z, y - low, null, ruin));
         }
     }
 
@@ -696,20 +866,34 @@ final class MonasteryPlan {
     private static boolean sacred(BuildingType k) { return k == BuildingType.CHAPEL || k == BuildingType.CHURCH || k == BuildingType.TOWN_CHURCH || k == BuildingType.MINSTER; }
 
     /** A paved place before the church. */
-    private void forecourt() {
+    private void forecourt(boolean[] in) {
         if (size < 2) return;
         for (Piece p : pieces) {
             if (!sacred(p.type) || !p.core) continue;
-            int deep = 4 + size, half = Math.max(3, (p.face & 1) == 0 ? p.a() / 2 : p.b() / 2);
+            int deep = 5 + size, half = Math.max(4, ((p.face & 1) == 0 ? p.a() / 2 : p.b() / 2) + (size > 3 ? 2 : 1));
             double cu = p.u + p.a() / 2.0, cv = p.v + p.b() / 2.0;
             Direction f = way(p.face), r = f.getClockWise();
             int mx = wx((int) cu, (int) cv), mz = wz((int) cu, (int) cv), out = ((p.face & 1) == 0 ? p.b() : p.a()) / 2;
             Paving.Style st = style(half, true);
             for (int b = 0; b <= deep + 1; b++) for (int a = -half; a <= half; a++) {
                 int x = mx + f.getStepX() * (out + b) + r.getStepX() * a, z = mz + f.getStepZ() * (out + b) + r.getStepZ() * a;
-                if (!t.in(x, z) || l.kind[t.i(x, z)] != Layout.NONE || t.wet(x, z) || Math.abs(t.ground(x, z) - p.gy) > 4) continue;
+                if (!t.in(x, z) || !in[t.i(x, z)] || l.kind[t.i(x, z)] != Layout.NONE || t.wet(x, z) || Math.abs(t.ground(x, z) - p.gy) > 4) continue;
                 l.claim(x, z, Layout.SQUARE, 2 * p.gy, 0);
                 Paving.lay(l, x, z, st, b, a, 0, 0);
+                l.fill[t.i(x, z)] = pal.rubble();
+            }
+            if (ruin) continue;
+            // a tree to one side of the way to the door, or a fountain where there is money
+            boolean water = wealth == 2 && half > 6 && !dry;
+            int a = (roll(8) < 0.5 ? -1 : 1) * (half - (water ? 3 : 2)), b = deep - (water ? 3 : 2), x = mx + f.getStepX() * (out + b) + r.getStepX() * a, z = mz + f.getStepZ() * (out + b) + r.getStepZ() * a;
+            boolean free = t.in(x - 5, z - 5) && t.in(x + 5, z + 5);
+            for (int j = water ? -3 : -1; j <= (water ? 3 : 1) && free; j++) for (int i = water ? -3 : -1; i <= (water ? 3 : 1); i++) free &= l.at(x + i, z + j) == Layout.SQUARE && !l.taken(x + i, z + j);
+            if (!free) continue;
+            if (water) Things.fountain(l, x, z, p.gy, 2, Things.works(pal));
+            else {
+                l.top[t.i(x, z)] = Things.s(dry ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK);
+                Things.tree(l, x, z, p.gy, Things.treeOf(pal, true, roll(9)), Things.Age.GROWN, Things.Use.SQUARE, SettlementIndex.mix(seed, x, z));
+                Things.bench(l, x + f.getStepX() - r.getStepX(), z + f.getStepZ() - r.getStepZ(), p.gy, r, f, 2, pal, wealth == 2);
             }
         }
     }
@@ -718,7 +902,6 @@ final class MonasteryPlan {
     private void paths() {
         List<int[]> doors = new ArrayList<>();   // x, z, level, facing
         for (BuildingSite b : sites) {
-            if (b.type() == BuildingType.ABBEY_GATE) continue;
             int lx = b.width() / 2, lz = -1;
             for (int[] d : BuildingCatalogue.doors(b)) if (d[1] <= 0) { lx = d[0]; lz = Math.min(-1, d[1]); if (d[2] == BuildingCatalogue.DOOR_FRONT) break; }
             doors.add(new int[]{b.worldX(lx, lz), b.worldZ(lx, lz), b.groundY(), b.facing().get2DDataValue(), sacred(b.type()) ? 0 : 1});
@@ -733,15 +916,7 @@ final class MonasteryPlan {
             first = false;
             if (to == null) continue;
             Direction f = Direction.from2DDataValue(d[3]);
-            Route.Params q = new Route.Params();
-            q.half = main ? size < 2 ? 0.8 : 1.6 : size < 2 ? 0.6 : 1.1;
-            q.grade = 0.34;
-            q.gradeLimit = 1;
-            q.offAxis = 0.1;
-            q.slopeCost = 2.5;
-            q.turnCost = 2;
-            q.maxSpan = q.maxGap = 0;
-            q.maxWork = 2.5;
+            Route.Params q = lane(main ? size < 2 ? 0.8 : 1.6 : size < 2 ? 0.6 : 1.1);
             double far = Math.hypot(to[0] - d[0], to[1] - d[1]);
             q.most = 14 * far + 200;
             if (far < 1.5) continue;
@@ -749,12 +924,31 @@ final class MonasteryPlan {
                     : Route.find(t, q, d[0] + 0.5, d[1] + 0.5, Math.atan2(f.getStepZ(), f.getStepX()), to[0] + 0.5, to[1] + 0.5, Double.NaN, (x, z) -> {
                 if (!t.in(x, z) || t.wet(x, z)) return Float.POSITIVE_INFINITY;
                 byte k = l.at(x, z);
-                return k == Layout.PLOT || k == Layout.THING ? Float.POSITIVE_INFINITY : Layout.walk(k) ? 0f : 0.4f;
+                return k == Layout.PLOT || k == Layout.THING || byEdge(x, z) ? Float.POSITIVE_INFINITY : Layout.walk(k) ? 0f : 0.4f;
             });
             if (r == null) continue;
             r.grade(t, d[2], to[2]);
             Paving.way(l, r, style(q.half, main), 0, r.n - 1, Layout.STREET, main ? 0 : 1);
         }
+    }
+
+    /** Beside the edge; its line alone is so thin that a way would step over it. */
+    private boolean byEdge(int x, int z) {
+        for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) if (t.in(x + a, z + b) && low != null && low[t.i(x + a, z + b)]) return true;
+        return false;
+    }
+
+    private static Route.Params lane(double half) {
+        Route.Params q = new Route.Params();
+        q.half = half;
+        q.grade = 0.34;
+        q.gradeLimit = 1;
+        q.offAxis = 0.1;
+        q.slopeCost = 2.5;
+        q.turnCost = 2;
+        q.maxSpan = q.maxGap = 0;
+        q.maxWork = 2.5;
+        return q;
     }
 
     /** The nearest paved column that can be reached on foot from a door, and its level. */
@@ -790,7 +984,7 @@ final class MonasteryPlan {
         if (b == null) return;
         int bw = b.width(), bd = b.depth(), ux0 = 11, ux1 = v < 4 ? bw - 1 : bw - 12, vz0 = v == 7 ? 11 : 0, vz1 = bd - 12, cx = (ux0 + ux1) / 2, cz = (vz0 + vz1) / 2;
         Paving.Stones st = Paving.Stones.of(Things.works(pal));
-        BlockState grass = Things.s(Blocks.GRASS_BLOCK);
+        BlockState grass = dry ? st.other() : Things.s(Blocks.GRASS_BLOCK);
         for (int z = vz0; z <= vz1; z++) for (int x = ux0; x <= ux1; x++) {
             int X = b.worldX(x, z), Z = b.worldZ(x, z);
             boolean built = false;
@@ -799,7 +993,7 @@ final class MonasteryPlan {
             boolean path = x == ux0 || z == vz1 || v > 3 && x == ux1 || Math.abs(x - cx) < 2 || z == cz || v == 7 && z == vz0;
             double n = noise(X, Z, 3);
             l.o.set(X, b.groundY() - 1, Z, path ? n < 0.12 && pal.wet() > 0.4 ? st.mossy() : n < 0.4 ? st.other() : st.sett() : grass);
-            if (!path && n < 0.3) l.o.soft(X, b.groundY(), Z, Things.s(n < 0.05 ? Blocks.OXEYE_DAISY : n < 0.08 ? Blocks.AZURE_BLUET : Blocks.SHORT_GRASS));
+            if (!path && !dry && n < 0.3) l.o.soft(X, b.groundY(), Z, Things.s(n < 0.05 ? Blocks.OXEYE_DAISY : n < 0.08 ? Blocks.AZURE_BLUET : Blocks.SHORT_GRASS));
         }
         if (v == 7) return;
         // the well where the ways cross, a tree in the shade of which one sits
@@ -839,31 +1033,23 @@ final class MonasteryPlan {
     }
 
     private void gardens(boolean[] in) {
-        int cx = s.x(), cz = s.z(), qx = cx - 12 * front.getStepX(), qz = cz - 12 * front.getStepZ();
-        // herbs by the sick, vegetables behind the kitchen, the dead under fruit trees by the church
-        for (int n = 0; n < (size < 2 ? 1 : size < 4 ? 2 : 4); n++) {
-            boolean turn = roll(40 + n) < 0.5;
-            int a = size < 2 ? 7 : 11, b = size < 2 ? 5 : 8;
-            if (turn) { int e = a; a = b; b = e; }
-            int[] at = room(in, a, b, qx, qz, 2);
-            if (at != null) beds(at[0], at[1], a, b, n == 0 && size > 1);
-        }
-        if (size > 1) {
-            int a = size < 4 ? 13 : 19, b = size < 4 ? 11 : 15;
-            int[] at = room(in, a, b, cx, cz, 4);
-            if (at != null) burial(at[0], at[1], a, b);
-        }
-        boolean pond = false;
-        for (Patch p : s.living()) pond |= p.living() == Living.FISH;
-        if (pond && size > 1) {
-            int[] at = room(in, 9, 7, gate.x, gate.z, 1);
-            if (at != null) pond(at[0], at[1], 9, 7);
+        for (Garden g : gardens) {
+            if (g.of == Bed.FORECOURT) continue;
+            int ax = wx(g.u, g.v), az = wz(g.u, g.v), bx = wx(g.u + g.a - 1, g.v + g.b - 1), bz = wz(g.u + g.a - 1, g.v + g.b - 1), x = Math.min(ax, bx), z = Math.min(az, bz), a = Math.abs(bx - ax) + 1, b = Math.abs(bz - az) + 1;
+            switch (g.of) {
+                case BURIAL -> burial(x, z, a, b);
+                case POND -> pond(x, z, a, b);
+                default -> beds(x, z, a, b, g.of == Bed.HERBS);
+            }
         }
         if (size > 2 && wealth > 0) {
-            int[] at = room(in, 5, 5, cx, cz, 0);
+            int[] at = room(in, 5, 5, s.x(), s.z(), 0);
             if (at != null) { Decor.pavilion(l, at[0] + 2, at[1] + 2, t.ground(at[0] + 2, at[1] + 2), front, pal); mark(at[0], at[1], 5, 5); }
         }
     }
+
+    /** Whether nothing stands or leads over a column yet. */
+    private boolean open(int x, int z) { return t.in(x, z) && !l.taken(x, z) && (l.at(x, z) == Layout.NONE || l.at(x, z) == Layout.BANK) && !t.wet(x, z); }
 
     private void mark(int x, int z, int a, int b) { for (int j = z; j < z + b; j++) for (int i = x; i < x + a; i++) if (t.in(i, j)) { use[t.i(i, j)] = 2; l.take(i, j); } }
 
@@ -874,11 +1060,12 @@ final class MonasteryPlan {
         String[] crops = {"carrots", "potatoes", "beetroots", "wheat"};
         for (int j = 0; j < b; j++) for (int i = 0; i < a; i++) {
             int X = x + i, Z = z + j, y = t.ground(X, Z), row = alongX ? j : i, at = alongX ? i : j;
+            if (!open(X, Z)) continue;
             boolean rim = i == 0 || j == 0 || i == a - 1 || j == b - 1, path = row % 3 == 1 || at == (alongX ? a : b) / 2;
             double n = noise(X, Z, 5);
             if (rim) {
                 boolean gap = at == (alongX ? a : b) / 2;
-                l.o.set(X, y - 1, Z, Things.s(gap ? Blocks.DIRT_PATH : Blocks.GRASS_BLOCK));
+                l.o.set(X, y - 1, Z, Things.s(gap ? Blocks.DIRT_PATH : dry ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK));
                 if (!gap) l.o.set(X, y, Z, herbs ? dry ? Things.wall(pal, seed, X, Z) : Things.s(Blocks.AZALEA) : (i + j) % 2 == 0 || (i == 0 || i == a - 1) && (j == 0 || j == b - 1) ? pal.fence() : pal.fence());
                 continue;
             }
@@ -900,6 +1087,7 @@ final class MonasteryPlan {
         for (int j = 0; j < b; j++) for (int i = 0; i < a; i++) {
             int X = x + i, Z = z + j, y = t.ground(X, Z);
             double n = noise(X, Z, 6);
+            if (!open(X, Z)) continue;
             if (i % 6 == 3 && j % 5 == 2) {
                 Things.tree(l, X, Z, y, Things.fruit(pal.tradition(), s.meanTemp(), roll(50 + i)), Things.ageOf(0.2, SettlementIndex.mix(seed, X, Z)), Things.Use.ORCHARD, SettlementIndex.mix(seed, X, Z));
                 continue;
@@ -907,7 +1095,7 @@ final class MonasteryPlan {
             if (i % 6 == 0 && j % 3 == 1 && n < 0.75) {
                 l.o.set(X, y, Z, n < 0.25 ? pal.dressedWall() : n < 0.5 ? pal.rubbleWall() : pal.dressedSlab());
                 l.take(X, Z);
-            } else if (n < 0.35) l.o.soft(X, y, Z, Things.s(n < 0.05 ? Blocks.OXEYE_DAISY : n < 0.1 ? Blocks.POPPY : Blocks.SHORT_GRASS));
+            } else if (n < 0.35) herb(X, y, Z, n < 0.05 ? Blocks.OXEYE_DAISY : n < 0.1 ? Blocks.POPPY : Blocks.SHORT_GRASS);
         }
         mark(x, z, a, b);
     }
@@ -948,60 +1136,203 @@ final class MonasteryPlan {
                 }
             }
             if (plot == 2 && n < 0.09 && !dry) l.o.soft(X, t.g[k], Z, n < 0.05 ? Things.s(Blocks.AZALEA) : Things.leaves("oak_leaves"));
-            else if (n < (ruin ? 0.55 : 0.25)) l.o.soft(X, t.g[k], Z, Things.s(n < 0.02 ? Blocks.OXEYE_DAISY : n < 0.04 ? Blocks.DANDELION : n < 0.08 ? Blocks.FERN : Blocks.SHORT_GRASS));
+            else if (n < (ruin ? 0.55 : 0.25)) herb(X, t.g[k], Z, n < 0.02 ? Blocks.OXEYE_DAISY : n < 0.04 ? Blocks.DANDELION : n < 0.08 ? Blocks.FERN : Blocks.SHORT_GRASS);
         }
+    }
+
+    /** Something green on earth that carries it; next to nothing grows by itself in dry land. */
+    private void herb(int x, int y, int z, Block of) {
+        if (dry && noise(x, z, 14) < 0.8) return;
+        l.o.soft(x, y - 1, z, Things.s(dry ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK));
+        l.o.soft(x, y, z, Things.s(dry ? Blocks.DEAD_BUSH : of));
     }
 
     // ------------------------------------------------------------------------------------------------- what it lives from
 
-    /** The fields outside: rows of vines and trees along the slope, corn, a fold on the pasture. */
-    private void fields(boolean[] in) {
-        boolean[] near = grown(in, 4, false);
-        int n = 0;
-        for (Patch p : s.living()) {
-            n++;
-            if (p.living() == Living.WOOD || p.living() == Living.FISH) continue;
-            int r = Math.min(p.radius(), size < 2 ? 9 : 26);
-            double gx = t.mean(p.x() + r / 2.0, p.z(), 2) - t.mean(p.x() - r / 2.0, p.z(), 2), gz = t.mean(p.x(), p.z() + r / 2.0, 2) - t.mean(p.x(), p.z() - r / 2.0, 2);
-            boolean level = Math.hypot(gx, gz) < 1.5, alongX = level ? roll(60 + n) < 0.5 : Math.abs(gz) > Math.abs(gx);   // rows run across the slope
-            for (int z = p.z() - r; z <= p.z() + r; z++) for (int x = p.x() - r; x <= p.x() + r; x++) {
-                if (!t.in(x - 2, z - 2) || !t.in(x + 2, z + 2)) continue;
-                int i = t.i(x, z), row = alongX ? z : x, at = alongX ? x : z;
-                double e = Math.max(Math.abs(x - p.x()), Math.abs(z - p.z())) + 3 * Layout.noise(row, 0, 6, seed + n);
-                if (e > r || near[i] || t.wy[i] != Terrain.DRY || l.kind[i] != Layout.NONE || use[i] != 0 || l.taken[i]) continue;
-                int y = t.g[i];
-                double q = noise(x, z, 13);
-                use[i] = 1;
-                if (ruin) continue;
-                BlockState grass = Things.s(Blocks.GRASS_BLOCK);
-                switch (p.living()) {
-                    case VINES -> {
-                        boolean vine = Math.floorMod(row, 3) == 0;
-                        l.o.set(x, y - 1, z, Things.s(vine ? Blocks.COARSE_DIRT : q < 0.25 ? Blocks.DIRT_PATH : Blocks.GRASS_BLOCK));
-                        if (!vine || Math.floorMod(at, 17) == 0) continue;
-                        boolean post = Math.floorMod(at, 4) == 0;
-                        l.o.set(x, y, z, post ? pal.fence() : Things.leaves(q < 0.2 ? "azalea_leaves" : "oak_leaves"));
-                        if (!post && q < 0.45) l.o.set(x, y + 1, z, Things.leaves("oak_leaves"));
-                        else if (post) l.o.set(x, y + 1, z, pal.fence());
-                    }
-                    case GRAIN -> {
-                        boolean strip = Math.floorMod(row, 11) == 0;
-                        l.o.set(x, y - 1, z, strip ? grass : Things.s(Blocks.FARMLAND).setValue(BlockStateProperties.MOISTURE, 7));
-                        if (!strip) l.o.set(x, y, z, Things.b("wheat").trySetValue(BlockStateProperties.AGE_7, 5 + (int) (3 * q)));
-                    }
-                    case OLIVES, ORCHARD, DATES -> {
-                        if (Math.floorMod(row, 6) == 0 && Math.floorMod(at + (Math.floorMod(row, 12) == 0 ? 3 : 0), 6) == 0)
-                            Things.tree(l, x, z, y, p.living() == Living.OLIVES ? Things.Tree.OLIVE : p.living() == Living.DATES ? Things.Tree.PALM : Things.fruit(pal.tradition(), s.meanTemp(), q), Things.ageOf(0.25, SettlementIndex.mix(seed, x, z)), Things.Use.ORCHARD, SettlementIndex.mix(seed, x, z));
-                        else if (q < 0.2) l.o.soft(x, y, z, Things.s(Blocks.SHORT_GRASS));
-                    }
-                    case BEES -> { if (q < 0.4) l.o.soft(x, y, z, Things.s(q < 0.1 ? Blocks.CORNFLOWER : q < 0.18 ? Blocks.ALLIUM : q < 0.25 ? Blocks.POPPY : Blocks.SHORT_GRASS)); }
-                    default -> {   // pasture: a fold of rough stones in its middle
-                        int a = Math.abs(x - p.x()), b = Math.abs(z - p.z());
-                        if (Math.max(a, b) == 5 && !(x == p.x() + 5 && b < 2)) { l.o.set(x, y - 1, z, Things.rubble(pal, seed, x, y - 1, z)); l.o.set(x, y, z, Things.wall(pal, seed, x, z)); use[i] = 2; l.take(x, z); }
-                        else if (q < 0.3) l.o.soft(x, y, z, Things.s(Blocks.SHORT_GRASS));
-                    }
-                }
+    /** One of the grounds outside: four crooked sides, one to four plots in it with lanes between, a hedge, wall or fence round it. */
+    private final class Field {
+        final Patch of;
+        final int r, no;
+        final double[] in = new double[8];
+        /** Whether a lane runs along z (u = 0) and along x (v = 0). */
+        final boolean alongZ, alongX;
+        /** Rows run along x. */
+        boolean rows;
+
+        Field(Patch of, int no) {
+            this.of = of;
+            this.no = no;
+            this.r = Math.min(of.radius(), 30);
+            for (int i = 0; i < 8; i++) in[i] = SettlementIndex.unit(SettlementIndex.mix(seed, 80 + no, i));
+            boolean beasts = of.living() == Living.PASTURE || of.living() == Living.BEES;
+            boolean one = SettlementIndex.unit(SettlementIndex.mix(seed, 90 + no, 0)) < 0.5;
+            alongZ = r > 15 && !beasts || r > 9 && one;
+            alongX = r > 15 && !beasts || r > 9 && !one || r <= 9;
+        }
+
+        /** Within its four sides. */
+        boolean has(int x, int z) {
+            double u = x - of.x(), v = z - of.z(), k = r * 0.24;
+            return u >= -r + k * in[0] + k * in[1] * v / r && u <= r - k * in[2] + k * in[3] * v / r && v >= -r + k * in[4] + k * in[5] * u / r && v <= r - k * in[6] + k * in[7] * u / r;
+        }
+
+        /** 0 outside, 1 its edge, 2 a lane, from 3 on the plots. */
+        int part(int x, int z) {
+            if (!has(x, z)) return 0;
+            int u = x - of.x(), v = z - of.z(), wide = r > 15 ? 1 : 0;
+            if (alongZ && u >= 0 && u <= wide || alongX && v >= 0 && v <= wide) return 2;
+            if (!has(x - 1, z) || !has(x + 1, z) || !has(x, z - 1) || !has(x, z + 1)) return 1;
+            return 3 + (alongZ && u > 0 ? 1 : 0) + (alongX && v > 0 ? 2 : 0);
+        }
+
+        /** The mouth of a lane that lies nearest to a point, just outside: {x, z}. */
+        int[] mouth(int x, int z) {
+            int[] best = null;
+            double least = 1e9;
+            for (int side = 0; side < 4; side++) {
+                if (side < 2 ? !alongX : !alongZ) continue;
+                int dx = side == 0 ? 1 : side == 1 ? -1 : 0, dz = side == 2 ? 1 : side == 3 ? -1 : 0, a = of.x(), b = of.z();
+                while (has(a + dx, b + dz)) { a += dx; b += dz; }
+                a += 2 * dx;
+                b += 2 * dz;
+                double c = Math.hypot(a - x, b - z);
+                if (c < least && t.in(a, b) && !t.wet(a, b) && l.at(a, b) == Layout.NONE) { least = c; best = new int[]{a, b}; }
             }
+            return best;
+        }
+    }
+
+    private final List<Field> outside = new ArrayList<>();
+    /** Which field a column belongs to, plus one; 0 none. */
+    private byte[] field;
+
+    /** Marks out the fields, and treads a path to each. */
+    private void layFields(boolean[] in) {
+        field = new byte[w * h];
+        boolean[] near = grown(in, 4, false);
+        for (Patch p : s.living()) {
+            if (p.living() == Living.WOOD || p.living() == Living.FISH) continue;
+            Field f = new Field(p, outside.size());
+            outside.add(f);
+            for (int z = p.z() - f.r; z <= p.z() + f.r; z++) for (int x = p.x() - f.r; x <= p.x() + f.r; x++) {
+                if (!t.in(x - 2, z - 2) || !t.in(x + 2, z + 2) || !f.has(x, z)) continue;
+                int i = t.i(x, z);
+                if (near[i] || t.wy[i] != Terrain.DRY || l.kind[i] != Layout.NONE || steep(i)) continue;
+                field[i] = (byte) outside.size();
+            }
+        }
+        if (ruin) return;
+        for (Field f : outside) {   // from the nearest way, through a gap in the edge
+            int[] to = f.mouth(gate.x, gate.z);
+            if (to == null) continue;
+            int x = gate.x, z = gate.z;
+            double far = Math.hypot(to[0] - x, to[1] - z);
+            for (int i = 0; i < w * h; i++) if (l.kind[i] == Layout.STREET && Math.hypot(x0 + i % w - to[0], z0 + i / w - to[1]) < far) { far = Math.hypot(x0 + i % w - to[0], z0 + i / w - to[1]); x = x0 + i % w; z = z0 + i / w; }
+            if (far < 3) continue;
+            Route.Params q = lane(0.7);
+            q.most = 6 * far + 200;
+            Route r = Route.find(t, q, to[0] + 0.5, to[1] + 0.5, Double.NaN, x + 0.5, z + 0.5, Double.NaN, (a, b) -> {
+                if (!t.in(a, b) || t.wet(a, b)) return Float.POSITIVE_INFINITY;
+                int i = t.i(a, b);
+                byte k = l.kind[i];
+                return low[i] ? 2f : k == Layout.PLOT || k == Layout.THING || l.taken[i] || field[i] != 0 || reserved(a, b) ? Float.POSITIVE_INFINITY : k == Layout.STREET ? 0f : 0.2f;
+            });
+            if (r == null) continue;
+            for (int i : rim) if (low[i]) for (int k = 0; k < r.n; k++) if (Math.hypot(r.x[k] - x0 - i % w - 0.5, r.z[k] - z0 - i / w - 0.5) < 1.6) { low[i] = false; l.kind[i] = Layout.NONE; break; }
+            r.grade(t, Double.NaN, Double.NaN);
+            Paving.way(l, r, new Paving.Style(Paving.Kind.TRAIL, 0.7, false, false, 0.5, Math.max(0, Math.min(1, pal.wet())), Paving.Stones.of(Things.works(pal)), Things.works(pal), seed), 0, r.n - 1, Layout.STREET, 2);
+            for (int i = 0; i < w * h; i++) if (l.owner[i] == 2 && l.kind[i] == Layout.STREET && !in[i]) use[i] = 1;   // whoever leads a road to the gate may cross it
+        }
+    }
+
+    private boolean reserved(int x, int z) {
+        for (Garden g : gardens) {
+            int ax = wx(g.u, g.v), az = wz(g.u, g.v), bx = wx(g.u + g.a - 1, g.v + g.b - 1), bz = wz(g.u + g.a - 1, g.v + g.b - 1);
+            if (x >= Math.min(ax, bx) && x <= Math.max(ax, bx) && z >= Math.min(az, bz) && z <= Math.max(az, bz)) return true;
+        }
+        return false;
+    }
+
+    private boolean steep(int i) { return Math.abs(t.g[i + 1] - t.g[i - 1]) > 2 || Math.abs(t.g[i + w] - t.g[i - w]) > 2; }
+
+    /** What grows outside: vines and trees in rows along the slope, corn in strips, a walled pasture, a meadow for the bees. */
+    private void fields() {
+        for (Field f : outside) {
+            Patch p = f.of;
+            int r = f.r;
+            double gx = t.mean(p.x() + r / 2.0, p.z(), 2) - t.mean(p.x() - r / 2.0, p.z(), 2), gz = t.mean(p.x(), p.z() + r / 2.0, 2) - t.mean(p.x(), p.z() - r / 2.0, 2);
+            f.rows = Math.hypot(gx, gz) < 1.5 ? roll(60 + f.no) < 0.5 : Math.abs(gz) > Math.abs(gx);   // across the slope
+            Tradition tr = pal.tradition();
+            boolean stones = p.living() == Living.PASTURE && tr != Tradition.BOREAL || tr == Tradition.HIGHLAND || tr == Tradition.NORTH_COAST || dry, fence = tr == Tradition.BOREAL || tr == Tradition.STEPPE && p.living() == Living.PASTURE;
+            for (int z = p.z() - r; z <= p.z() + r; z++) for (int x = p.x() - r; x <= p.x() + r; x++) {
+                int i = t.in(x, z) ? t.i(x, z) : -1;
+                if (i < 0 || field[i] != f.no + 1 || use[i] == 2 || l.kind[i] != Layout.NONE || l.taken[i]) continue;
+                use[i] = 1;
+                int y = t.g[i], part = f.part(x, z);
+                double q = noise(x, z, 13);
+                if (ruin) {   // grown over; the walls still show
+                    if (part == 1 && stones && Layout.noise(x, z, 6, seed + 9) > 0.5) l.o.set(x, y, z, Things.wall(pal, seed, x, z));
+                    else if (q < 0.4) herb(x, y, z, q < 0.1 ? Blocks.FERN : Blocks.SHORT_GRASS);
+                    continue;
+                }
+                if (part == 2) l.o.set(x, y - 1, z, Things.s(q < 0.12 ? Blocks.COARSE_DIRT : q < 0.3 && !dry ? Blocks.GRASS_BLOCK : Blocks.DIRT_PATH));
+                else if (part == 1) {
+                    if (stones) { l.o.set(x, y - 1, z, Things.rubble(pal, seed, x, y - 1, z)); l.o.set(x, y, z, Things.wall(pal, seed, x, z)); }
+                    else if (fence) l.o.set(x, y, z, pal.fence());
+                    else if (q < 0.93) l.o.set(x, y, z, Things.leaves(q < 0.12 ? "azalea_leaves" : tr == Tradition.TROPICS ? "jungle_leaves" : "oak_leaves"));
+                    l.take(x, z);
+                } else grow(f, p.living(), part - 3, x, y, z, i, q);
+            }
+            if (ruin) continue;
+            if (p.living() == Living.BEES) thing(p.x() + 2, p.z() + 2, (x, y, z) -> Decor.hives(l, x, z, y, front, size < 2 ? 3 : 5, pal), size < 2 ? 3 : 5, along);
+            else if (p.living() == Living.PASTURE) thing(p.x() + 3, p.z() + 3, (x, y, z) -> Things.trough(l, x, z, y, along, 2, pal), 2, along);
+        }
+    }
+
+    private interface Put { void at(int x, int y, int z); }
+
+    /** Puts a thing of some length on level ground of a field. */
+    private void thing(int x, int z, Put put, int len, Direction to) {
+        for (int k = 0; k < len; k++) {
+            int a = x + to.getStepX() * k, b = z + to.getStepZ() * k;
+            if (!t.in(a, b) || field[t.i(a, b)] == 0 || l.taken(a, b) || t.ground(a, b) != t.ground(x, z)) return;
+        }
+        for (int k = 0; k < len; k++) l.o.remove(x + to.getStepX() * k, t.ground(x, z), z + to.getStepZ() * k);
+        put.at(x, t.ground(x, z), z);
+    }
+
+    private static final String[] CROPS = {"wheat", "beetroots", "wheat", "potatoes", "wheat", "carrots"};
+
+    private void grow(Field f, Living of, int plot, int x, int y, int z, int i, double q) {
+        int row = f.rows ? z - f.of.z() : x - f.of.x(), at = f.rows ? x - f.of.x() : z - f.of.z();
+        int turn = (int) (6 * SettlementIndex.unit(SettlementIndex.mix(seed, 100 + f.no, plot)));
+        switch (of) {
+            case VINES -> {
+                boolean vine = Math.floorMod(row, 3) == 1, post = Math.floorMod(at, 4) == 0;
+                l.o.set(x, y - 1, z, Things.s(vine ? Blocks.COARSE_DIRT : q < 0.25 ? Blocks.DIRT_PATH : dry ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK));
+                if (!vine) return;
+                l.o.set(x, y, z, post ? pal.fence() : Things.leaves(q < 0.2 ? "azalea_leaves" : "oak_leaves"));
+                if (post) l.o.set(x, y + 1, z, pal.fence());
+                else if (q < 0.45) l.o.set(x, y + 1, z, Things.leaves("oak_leaves"));
+            }
+            case GRAIN -> {
+                if (plot > 0 && turn == 5) {   // this year it rests
+                    if (q < 0.45) herb(x, y, z, q < 0.04 ? Blocks.POPPY : q < 0.08 ? Blocks.CORNFLOWER : Blocks.SHORT_GRASS);
+                    return;
+                }
+                boolean strip = Math.floorMod(row, 9) == 4, holds = strip;
+                for (int b = -1; b <= 1 && holds; b++) for (int a = -1; a <= 1; a++) holds &= t.g[i + b * w + a] >= y && t.wy[i + b * w + a] == Terrain.DRY && l.kind[i + b * w + a] == Layout.NONE;
+                if (strip) { l.o.set(x, y - 1, z, holds ? Things.s(Blocks.WATER) : Things.s(dry ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK)); return; }
+                l.o.set(x, y - 1, z, Things.s(Blocks.FARMLAND).setValue(BlockStateProperties.MOISTURE, 7));
+                l.o.set(x, y, z, Things.b(CROPS[turn]).trySetValue(BlockStateProperties.AGE_7, 5 + (int) (3 * q)).trySetValue(BlockStateProperties.AGE_3, 2 + (int) (2 * q)));
+            }
+            case OLIVES, ORCHARD, DATES -> {
+                if (Math.floorMod(row, 6) == 3 && Math.floorMod(at + (Math.floorMod(row, 12) == 3 ? 3 : 0), 6) == 0)
+                    Things.tree(l, x, z, y, of == Living.OLIVES ? Things.Tree.OLIVE : of == Living.DATES ? Things.Tree.PALM : Things.fruit(pal.tradition(), s.meanTemp(), SettlementIndex.unit(SettlementIndex.mix(seed, 110 + f.no, plot))), Things.ageOf(0.25, SettlementIndex.mix(seed, x, z)), Things.Use.ORCHARD, SettlementIndex.mix(seed, x, z));
+                else if (q < 0.2) herb(x, y, z, Blocks.SHORT_GRASS);
+            }
+            case BEES -> { if (q < 0.45) herb(x, y, z, q < 0.1 ? Blocks.CORNFLOWER : q < 0.18 ? Blocks.ALLIUM : q < 0.25 ? Blocks.POPPY : q < 0.3 ? Blocks.OXEYE_DAISY : Blocks.SHORT_GRASS); }
+            default -> { if (q < 0.3) herb(x, y, z, Blocks.SHORT_GRASS); }
         }
     }
 }

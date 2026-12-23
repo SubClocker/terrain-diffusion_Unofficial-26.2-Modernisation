@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
@@ -317,12 +318,37 @@ final class Kit {
             to[n++] = c;
         }
         for (int j = 0; j < n; j++) buf[at[j]] = to[j];
+        for (int i = minRow * row; i < (maxRow + 1) * row; i++) if (buf[i] != null && buf[i].getBlock() instanceof LanternBlock) hold(i, row);
         for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
             BlockState b = buf[i];
             if (b == null) continue;
             if (isLight(b)) lights++;
             c.set(i % bw, i / row - LOW, i / bw % bd, b);
         }
+    }
+
+    /** A lantern that nothing carries gets a full block in place of a slab, a chain where something is one block higher, or a foot; else it goes. */
+    private void hold(int i, int row) {
+        BlockState b = buf[i];
+        if (i < row || i + 2 * row >= buf.length) return;
+        if (!b.getValue(BlockStateProperties.HANGING)) {
+            BlockState down = buf[i - row];   // nothing drawn below: the ground
+            if (down != null && !down.isAir() && !carries(down, Direction.UP) && down.hasProperty(BlockStateProperties.SLAB_TYPE)) buf[i - row] = down.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+            return;
+        }
+        BlockState up = buf[i + row] == null ? AIR : buf[i + row];
+        if (carries(up, Direction.DOWN)) return;
+        if (up.hasProperty(BlockStateProperties.SLAB_TYPE)) buf[i + row] = up.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        else if (up.isAir() && buf[i + 2 * row] != null && carries(buf[i + 2 * row], Direction.DOWN)) {
+            buf[i + row] = B("iron_chain");
+            maxRow = Math.max(maxRow, i / row + 1);
+        } else if (buf[i - row] != null && carries(buf[i - row], Direction.UP)) buf[i] = b.setValue(BlockStateProperties.HANGING, false);
+        else buf[i] = AIR;
+    }
+
+    /** Whether a lantern holds on to that side of a block. */
+    private static boolean carries(BlockState b, Direction side) {
+        return !(side == Direction.DOWN && b.getBlock() instanceof FenceGateBlock) && b.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, side, net.minecraft.world.level.block.SupportType.CENTER);
     }
 
     /** The vanilla stair-shape rule (corners) worked out on the buffer, so roofs come out with their final shapes. */
