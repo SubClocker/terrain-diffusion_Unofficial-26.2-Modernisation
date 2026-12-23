@@ -187,12 +187,12 @@ final class Shell {
 
     private void lattice(Face a, int y0, int y1, boolean[] win, boolean[] out, int wy, int wh) {
         int n = a.n;
-        boolean ladder = l.lattice.is(Blocks.LADDER);
-        BlockState lat = ladder ? facing(l.lattice, Direction.NORTH) : l.lattice;
+        boolean ladder = l.lattice.is(Blocks.LADDER) || y0 < 2;   // the strong grid is a cell deep: beside a yard it would shut the way out
+        BlockState lat = ladder ? facing(Blocks.LADDER.defaultBlockState(), Direction.NORTH) : l.lattice;
         for (int i = 0; i < n; i++)
             for (int y = y0; y <= y1; y++) {
                 if (win[i] && y >= wy && y < wy + wh || !out[i] && i > 0 && i < n - 1) continue;
-                if (ladder && a.at(i, y, 0).is(l.post.getBlock())) continue;
+                if (ladder && (a.at(i, y, 0).is(l.post.getBlock()) || y > y0 && (i + (wy < 9 ? 0 : 1)) % 4 > 1)) continue;   // a row under the windows, above it only here and there
                 a.put(i, y, 1, lat);
             }
         if (!ladder && out[0]) for (int y = y0; y <= y1; y++) a.put(-1, y, 1, lat);

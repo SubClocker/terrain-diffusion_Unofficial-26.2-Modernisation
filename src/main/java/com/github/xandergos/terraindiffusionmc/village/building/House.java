@@ -1122,6 +1122,6 @@ final class House {
         for (int y = floor; y < floor + 2; y++) k.set(end, y, z, Frame.AIR);
         f.door(w, 0, floor, l.door, false);
         w.set(0, floor + 2, 0, l.post);
-        k.c.doorAt(sx - up.getStepX(), z, BuildingCatalogue.DOOR_FRONT);
+        k.c.doorAt(sx - up.getStepX(), z - 1, BuildingCatalogue.DOOR_FRONT);   // the outer row of the steps: log ends of the wing reach into the inner one
     }
 }

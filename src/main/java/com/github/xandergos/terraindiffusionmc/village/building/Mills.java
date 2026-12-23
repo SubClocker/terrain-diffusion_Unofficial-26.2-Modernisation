@@ -420,7 +420,7 @@ final class Mills {
         double r0 = R + 0.4, r1 = Math.max(2.6, r0 * (1 - lean));
         boolean stone = !eight && (cloth || l.t != Tradition.BOREAL && k.roll(593) < 0.75);
         Paint base = l.single == Wall.MUD ? l.infill : l.stone, body = l.single == Wall.LIME || l.single == Wall.MUD || cloth && l.t == Tradition.COAST ? l.single == Wall.STONE ? l.stone : l.infill : stone ? l.stone : l.boards;
-        if (cloth && !l.flat && l.single != Wall.MUD) { body = k.roll(593) < 0.7 ? f.mix("calcite", "smooth_quartz", 18) : l.stone; foot = 1; }   // white towers
+        if (cloth && !l.flat && l.single != Wall.MUD) { body = k.roll(593) < 0.7 ? Frame.plain(B("calcite")) : l.stone; foot = 1; }   // white towers
         boolean timber = body == l.boards;
         int[] floors = stage ? new int[]{3, 7, hub - 2} : tall < 9 ? new int[]{3} : hub < 13 ? new int[]{3, 7} : new int[]{3, 7, hub - 2};
         double top = r1;

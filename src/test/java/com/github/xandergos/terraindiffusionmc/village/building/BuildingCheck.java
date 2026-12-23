@@ -59,7 +59,7 @@ public final class BuildingCheck {
     private static final int PATIENCE = 5;
 
     /** Flat or sloping ground with the drawn blocks on it. */
-    static final class World implements BlockSink {
+    static class World implements BlockSink {
         final Map<Long, BlockState> m = new HashMap<>();
         final List<double[]> people = new ArrayList<>();
         int cx = Integer.MIN_VALUE, cz, slope, outside, blank;

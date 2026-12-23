@@ -123,7 +123,7 @@ final class Church {
     }
 
     /** Limewash: clean on a church that is kept, worn on a poor one. */
-    private Paint limed() { return l.repair > 1 && l.wealth > 0 ? Frame.plain(B("smooth_quartz")) : f.mix("smooth_quartz", "calcite", 10 + l.age * 12); }
+    private Paint limed() { return l.repair > 1 && l.wealth > 0 ? Frame.plain(B("smooth_quartz")) : f.limed(10 + l.age * 12); }
 
     private void materials() {
         String copper = l.wealth == 2 ? "waxed_oxidized_cut_copper" : "waxed_weathered_cut_copper";
@@ -149,7 +149,7 @@ final class Church {
                 paving = f.mix(Look.name(l.p.dressed()), "bricks", 14);
             }
             case INLAND -> {
-                if (chance(2, 0.65)) wall = l.wealth == 0 ? f.mix("calcite", "smooth_quartz", 20) : chance(3, 0.4) ? Frame.plain(B("smooth_sandstone")) : limed();
+                if (chance(2, 0.65)) wall = l.wealth == 0 ? Frame.plain(B("calcite")) : chance(3, 0.4) ? Frame.plain(B("smooth_sandstone")) : limed();
                 caps = l.wealth == 0 ? of("dark_oak") : chance(4, 0.5) ? of(copper) : of("deepslate_tile");
             }
             case WET_HILLS -> { pitch = chance(3, 0.5) ? 1 : 2; caps = of("dark_oak"); }
@@ -591,6 +591,7 @@ final class Church {
         ceiling(ship, false, hi);
         if (arms) ceiling(arm, true, hi);
         if (choir) ceiling(quire, false, hc);
+        if (aisles && !flat && hi - ha > 4 && n > 2) nave(ship, arms);
         // ---- chancel arch
         if (choir) {
             int o = quire.x1() - c - 1;
@@ -707,7 +708,7 @@ final class Church {
             case COAST, STEPPE -> lev > 5 ? q < 0.6 ? 3 : 2 : 2;
             default -> lev > 5 ? q < 0.65 ? 3 : 2 : q < 0.5 ? 2 : 1;
         };
-        vaulting = l.t == Tradition.HIGHLAND ? paving : timber || l.t == Tradition.WET_HILLS ? Frame.plain(l.board) : f.mix("smooth_quartz", "calcite", 18);
+        vaulting = l.t == Tradition.HIGHLAND ? paving : timber || l.t == Tradition.WET_HILLS ? Frame.plain(l.board) : Frame.plain(B("smooth_quartz"));
     }
 
     /** The ceiling over a part of the church whose walls end in row {@code y}, its ridge along x or z. */
@@ -756,6 +757,21 @@ final class Church {
             int x = alongX ? from + i : mid + o * (half - 1), z = alongX ? mid + o * (half - 1) : from + i;
             if ((plan == Plan.CROSS || cross) && (alongX ? Math.abs(x - c) <= n : z >= xz0 && z <= xz1)) continue;
             if (k.free(x, y - 1, z) && !k.free(alongX ? x : x + o, y - 1, alongX ? z + o : z)) k.set(x, y - 1, z, stair(l.boardStair, alongX ? o < 0 ? Direction.NORTH : Direction.SOUTH : o < 0 ? Direction.WEST : Direction.EAST, true));
+        }
+    }
+
+    /** What leads the eye along the high walls of a nave: a ledge over the arches, and a slender shaft from it to every rib of the vault. */
+    private void nave(Box ship, boolean arms) {
+        int y = ha + 1;
+        int[] ps = Frame.posts(ship.d(), bay());
+        for (int s = -1; s <= 1; s += 2) for (int z = ship.z0() + 1; z < ship.z1(); z++) {
+            if (arms && z >= xz0 && z <= xz1) continue;
+            int x = c + s * (n - 1);
+            if (!Kit.full(k.at(x + s, y, z)) || !k.free(x, y, z)) continue;
+            k.set(x, y, z, bottom(course));
+            if (!Frame.has(ps, z - ship.z0())) continue;
+            if (k.free(x, y - 1, z)) k.set(x, y - 1, z, stair(mould, s < 0 ? Direction.WEST : Direction.EAST, true));
+            for (int v = y + 1; v < hi && k.free(x, v, z) && Kit.full(k.at(x + s, v, z)); v++) k.set(x, v, z, mullion());
         }
     }
 
@@ -1298,7 +1314,11 @@ final class Church {
             }
             Face s = f.face(y > waist ? bu : b, q);
             if (way && q == Direction.NORTH && y < fl - 6 && y < hi + 4) continue;
-            if (open(s, r, y) || !s.plot(r, 1)) for (int o = 0; o < r - t + wt; o++) for (int v = 0; v < high2; v++) if (!bands.contains(y + v)) s.set(r, y + v, -o, o == 0 ? clear() : Frame.AIR);
+            if (open(s, r, y) || !s.plot(r, 1)) for (int v = 0; v < high2; v++) if (!bands.contains(y + v)) {
+                int g = r - t + wt, first = 0;
+                while (first < g - 1 && s.free(r, y + v, -first)) first++;   // the glass stands in the wall, also behind a sunken field
+                for (int o = first; o < g; o++) s.set(r, y + v, -o, o == first ? clear() : Frame.AIR);
+            }
         }
         climb(cx, cz, fl, t > 2 ? 3 : 0, in);
         t = up;
