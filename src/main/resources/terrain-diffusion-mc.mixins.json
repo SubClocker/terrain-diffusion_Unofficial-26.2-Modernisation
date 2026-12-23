@@ -45,6 +45,7 @@
     "OpenSeaFreezeMixin",
     "SaplingBlockLivingMixin",
     "SeaNoFreezeMixin",
+    "SlimeSpawnMixin",
     "SpringFeatureMixin",
     "StemBlockFarmingMixin",
     "SurfaceBiomeWarpMixin",
