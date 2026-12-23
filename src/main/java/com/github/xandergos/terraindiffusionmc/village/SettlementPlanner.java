@@ -283,11 +283,10 @@ public final class SettlementPlanner {
                 for (int j = 0; j < m; j++) {
                     double least = i == 0 ? 0 : 1e9;
                     int best = j;
-                    // to the side only where neither corner is in the way; the rows shift with the front of the quay
-                    for (int d = -1; d <= 1 && i > 0; d++) {
-                        int p = j + d;
-                        if (p < 0 || p >= m) continue;
-                        double v = o[p] + (d == 0 ? 0 : 0.7 + 0.5 * (shut[i][p] + shut[i - 1][j]));
+                    // to the side only where neither corner is in the way, and more than one row only where the front of the quay springs
+                    for (int p = 0, shift = i == 0 ? 0 : q.mid(a + i) - q.mid(a + i - 1); p < m && i > 0; p++) {
+                        int d = Math.abs(j + shift - p), here = p - shift, there = j + shift;   // the row before in this column, this row in the column before
+                        double v = o[p] + (d == 0 ? 0 : 25 * (d - 1) + 0.7 + 0.5 * ((here < 0 || here >= m ? 60 : shut[i][here]) + (there < 0 || there >= m ? 60 : shut[i - 1][there])));
                         if (v >= least) continue;
                         least = v;
                         best = p;
