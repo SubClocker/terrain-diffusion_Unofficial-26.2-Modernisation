@@ -2,6 +2,10 @@ package com.github.xandergos.terraindiffusionmc.client.far;
 
 import com.github.xandergos.terraindiffusionmc.far.ScaleWorld;
 import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
+import com.github.xandergos.terraindiffusionmc.far.FarSnow;
+import com.github.xandergos.terraindiffusionmc.weather.Season;
+import com.github.xandergos.terraindiffusionmc.weather.snow.SnowSource;
+import com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
@@ -121,6 +125,7 @@ public final class FarView {
             land = new FarLand(ScaleWorld.current(), FarLand.GROUND);
             colours = new FarColours(FarGround::satellite);
             looked = 0;
+            land.paint(null, snow(now, p));
             land.start(eye);
         } else {
             land.eye(eye);
@@ -128,10 +133,17 @@ public final class FarView {
             guarded(() -> {
                 colours.look(now, (int) Math.floor(p.x), (int) Math.floor(p.z), client.options.getEffectiveRenderDistance());
                 // (soon after the start, then seldom: every ring is painted anew)
-                if (++looked == FIRST_PAINT || looked % PAINT_EVERY == 0) l.paint(colours.paint());
+                if (++looked == FIRST_PAINT || looked % PAINT_EVERY == 0) l.paint(colours.paint(), snow(now, p));
             });
             if (ticks % REPORT_EVERY == 0 && land.missing > 0) LOG.info("Distant land: {} tiles made, {} to go, gave way {} times", land.made, land.missing, land.gaveWay);
         }
+    }
+
+    private static FarSnow snow(ClientLevel level, Vec3 p) {
+        SnowSource source = Snowpack.source();
+        if (source == SnowSource.NONE) return null;   // (no seasons on the ground near the player either)
+        double m = ScaleWorld.current().metresPerBlock();
+        return new FarSnow(source, p.x * m, p.z * m, Season.doyContinuous(level.getOverworldClockTime()));
     }
 
     private static FarRing[] rings() {

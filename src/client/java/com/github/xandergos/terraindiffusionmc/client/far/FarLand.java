@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.far;
 
 import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
+import com.github.xandergos.terraindiffusionmc.far.FarSnow;
 import com.github.xandergos.terraindiffusionmc.far.FarTile;
 import com.github.xandergos.terraindiffusionmc.far.FarWorld;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
@@ -85,6 +86,8 @@ final class FarLand {
     volatile Eye eye;
     /** The colours of the ground near the player; null as long as nothing was looked at. */
     private volatile FarColours.Paint paint;
+    /** The snow of the last look at it; null where there is none to show. */
+    private volatile FarSnow snow;
     private volatile FarRing[] rings = {};
     /** Tiles made so far, those still missing, and how often the making gave way. */
     volatile int made, missing, gaveWay;
@@ -123,11 +126,13 @@ final class FarLand {
         eye = e;
     }
 
-    /** Other colours for all of it, unless nobody could tell them apart. */
-    void paint(FarColours.Paint p) {
+    /** Other colours for all of it (null: as they were), and the snow of now. */
+    void paint(FarColours.Paint p, FarSnow white) {
         FarColours.Paint before = paint;
-        if (before != null && before.like(p)) return;
-        paint = p;
+        boolean other = p != null && (before == null || !before.like(p));
+        if (!other && white == null && snow == null) return;
+        if (other) paint = p;
+        snow = white;
         stale.accumulateAndGet(ALL, (x, y) -> x | y);
     }
 
@@ -273,11 +278,14 @@ final class FarLand {
         if (moved && before.length > 0) for (int r = 0; r < RINGS; r++) shown[r] = drawn(before, r);
         for (int r = RINGS - 1; r >= 0; r--) {
             FarRing outer = r + 1 < RINGS ? now[r + 1] : null, ring = new FarRing(ringI[r], ringJ[r], cell(r));
-            boolean same = !moved && before.length > 0 && (anew >> r & 1) == 0 && (outer == null || outer == before[r + 1]);
+            boolean same = !moved && before.length > 0 && (outer == null || outer == before[r + 1]);
             if ((anew >> r & 1) != 0 || target[r] == null) {
-                target[r] = new float[n * n];
-                colour[r] = new int[n * n];
-                fill(r, target[r], colour[r]);
+                float[] h = new float[n * n];
+                int[] c = new int[n * n];
+                fill(r, h, c);
+                same &= Arrays.equals(h, target[r]) && Arrays.equals(c, colour[r]);
+                target[r] = h;
+                colour[r] = c;
             }
             boolean first = shown[r] == null;
             if (first) shown[r] = target[r].clone();
@@ -359,12 +367,64 @@ final class FarLand {
         FarColours.Paint colours = paint;
         Sampler[] from = new Sampler[levels.length];
         for (int l = 0; l < levels.length; l++) from[l] = new Sampler(levels[l], colours);
+        FarSnow white = snow;
+        Cold cold = new Cold(white);
+        int snowRgb = colours == null ? FarColours.SNOW : colours.snow();
+        double metres = world.metresPerPixel();
         for (int r = 0, k = 0; r < n; r++) {
             double pi = (double) (ringI[ring] + r) * (1 << ring);
             for (int c = 0; c < n; c++, k++) {
                 double pj = (double) (ringJ[ring] + c) * (1 << ring);
-                for (Sampler s : from) if (s.at(pi, pj, this, height, colour, k)) break;
+                for (Sampler s : from) {
+                    if (!s.at(pi, pj, this, height, colour, k)) continue;
+                    if (white != null && s.dry) {
+                        double share = white.cover(pj * metres, pi * metres, s.metres, cold.at(pi, pj));
+                        if (share > 0.01) colour[k] = whiten(colour[k], snowRgb, share);
+                    }
+                    break;
+                }
             }
+        }
+    }
+
+    /** Ground under snow; woods hold less of it in view (shares as on the explorer's satellite map). */
+    private static int whiten(int colour, int snow, double share) {
+        double dark = 0.3 * (colour >> 16 & 255) + 0.59 * (colour >> 8 & 255) + 0.11 * (colour & 255);
+        float w = (float) (share * (dark < 0.22 * 255 ? 0.45 : 0.92)), g = 1 - w;
+        return colour & 0xff000000 | FarColours.pack(g * FarColours.linear(colour >> 16) + w * FarColours.linear(snow >> 16),
+                g * FarColours.linear(colour >> 8) + w * FarColours.linear(snow >> 8), g * FarColours.linear(colour) + w * FarColours.linear(snow));
+    }
+
+    /** The day's temperature taken down to the sea, between the coarse cells. */
+    private final class Cold {
+        private final FarSnow snow;
+        private final int side = FarGround.side(FarGround.COARSE);
+        private long id = Long.MIN_VALUE;
+        private float[] cells;
+
+        Cold(FarSnow snow) {
+            this.snow = snow;
+        }
+
+        /** NaN where no climate is known. */
+        double at(double pi, double pj) {
+            double step = 1 << FarGround.COARSE, u = pi / step - 0.5, v = pj / step - 0.5, sum = 0, weight = 0;
+            int i = (int) Math.floor(u), j = (int) Math.floor(v);
+            for (int q = 0; q < 4; q++) {
+                int a = i + (q >> 1), b = j + (q & 1), ti = Math.floorDiv(a, side), tj = Math.floorDiv(b, side);
+                long want = id(FarGround.COARSE, ti, tj);
+                if (want != id) {
+                    id = want;
+                    FarTile t = tiles.get(want);
+                    double cell = step * world.metresPerPixel();
+                    cells = t == null ? null : snow.seaLevel(want, t, ti * side * cell, cell);
+                }
+                double w = ((q & 2) == 0 ? 1 - u + i : u - i) * ((q & 1) == 0 ? 1 - v + j : v - j);
+                if (cells == null || w <= 0) continue;
+                weight += w;
+                sum += w * cells[Math.floorMod(a, side) * side + Math.floorMod(b, side)];
+            }
+            return weight > 0 ? sum / weight : Double.NaN;
         }
     }
 
@@ -375,6 +435,9 @@ final class FarLand {
         private long id = Long.MIN_VALUE;
         private FarTile tile;
         private final FarColours.Paint paint;
+        /** What {@link #at} found last: metres over the sea, and whether it is land without water. */
+        double metres;
+        boolean dry;
 
         Sampler(int level, FarColours.Paint paint) {
             this.paint = paint;
@@ -414,6 +477,8 @@ final class FarLand {
                     if (w > 0.2 && t.water() != null && t.water()[p] != 0) river++;
                 }
             }
+            metres = h;
+            dry = h > 0 && river <= 1;
             height[k] = (float) land.world.blocksOverSea(h);
             colour[k] = FarRing.SOFT << 24 | (h <= 0 ? BED : river > 1 ? FRESH : c < 0 ? BED : c);
             return true;

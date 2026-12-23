@@ -54,7 +54,7 @@ public final class FarGround {
         }
         base.get(4 * s * s + 2 * n * n, water);
         for (int p = 0; p < n * n; p++) colour[p] = metres[p] <= 0 && water[p] == 0 ? -1 : ExplorerPaint.satBiome(biome[p] & 0xff, 0);
-        return new FarTile(1 << level, n, metres, water, colour, biome);
+        return new FarTile(1 << level, n, metres, water, colour, biome, null);
     }
 
     /** The ground the decoder adds its detail to: right within a few tens of metres, made by one model instead of two. */
@@ -86,7 +86,7 @@ public final class FarGround {
                 colour[p] = metres[p] <= 0 ? -1 : mix < 0 ? GREY : mix;
             }
         }
-        return new FarTile(1 << SMOOTH, n, metres, null, colour, null);
+        return new FarTile(1 << SMOOTH, n, metres, null, colour, null, null);
     }
 
     /** (land where the coarse cells have none) */
@@ -98,11 +98,18 @@ public final class FarGround {
         ByteBuffer b = ByteBuffer.wrap(ExplorerTiles.quietly("c", 0, ti, tj, wish)).order(ByteOrder.LITTLE_ENDIAN);
         float[] metres = new float[n * n];
         int[] colour = new int[n * n];
-        int sat = java.util.Arrays.asList(ExplorerTiles.CLIMATE_CHANNELS).indexOf("sat") * n * n;
+        int sat = channel("sat"), mean = channel("temp"), swing = channel("amp");
+        FarTile.Climate climate = new FarTile.Climate(new float[n * n], new float[n * n]);
         for (int p = 0; p < n * n; p++) {
             metres[p] = b.getFloat(4 * p);
             colour[p] = (int) b.getFloat(4 * (sat + p));
+            climate.mean()[p] = b.getFloat(4 * (mean + p));
+            climate.swing()[p] = b.getFloat(4 * (swing + p));
         }
-        return new FarTile(1 << COARSE, n, metres, null, colour, null);
+        return new FarTile(1 << COARSE, n, metres, null, colour, null, climate);
+    }
+
+    private static int channel(String name) {
+        return java.util.Arrays.asList(ExplorerTiles.CLIMATE_CHANNELS).indexOf(name) * ExplorerTiles.C * ExplorerTiles.C;
     }
 }

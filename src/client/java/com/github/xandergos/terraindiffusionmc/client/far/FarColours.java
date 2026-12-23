@@ -46,9 +46,11 @@ final class FarColours {
      * smooth face, so nothing in it does this shading by itself.
      */
     private static final float CROWNS = 0.6f;
+    /** Snow, until its texture was looked at. */
+    static final int SNOW = 0xE6EBF0;
 
     /** The colours to draw with: of each biome (sRGB, -1 not measured), and by how much satellite colours are off (linear light). */
-    record Paint(int[] measured, float[] off) {
+    record Paint(int[] measured, float[] off, int snow) {
         int of(int biome, int satellite) {
             if (biome >= 0 && biome < measured.length && measured[biome] >= 0) return measured[biome];
             return satellite < 0 ? satellite : pack(linear(satellite >> 16) * off[0], linear(satellite >> 8) * off[1], linear(satellite) * off[2]);
@@ -58,7 +60,7 @@ final class FarColours {
         boolean like(Paint o) {
             for (int k = 0; k < measured.length; k++) if (far(measured[k], o.measured[k])) return false;
             for (int c = 0; c < 3; c++) if (Math.abs(off[c] / o.off[c] - 1) > 0.05) return false;
-            return true;
+            return !far(snow, o.snow);
         }
 
         private static boolean far(int a, int b) {
@@ -188,7 +190,7 @@ final class FarColours {
         }
         float[] off = {1, 1, 1};
         for (int c = 0; c < 3; c++) if (was[c] > 0) off[c] = (float) Math.max(0.3, Math.min(2, (is[c] + 0.02) / (was[c] + 0.02)));
-        Paint general = new Paint(new int[0], off);
+        Paint general = new Paint(new int[0], off, SNOW);
         for (int id = 0; id < sums.length; id++) {
             double[] s = sums[id];
             if (s[3] == 0) {
@@ -201,7 +203,8 @@ final class FarColours {
             measured[id] = pack((float) (share * s[0] / s[3] + (1 - share) * linear(guess >> 16)), (float) (share * s[1] / s[3] + (1 - share) * linear(guess >> 8)),
                     (float) (share * s[2] / s[3] + (1 - share) * linear(guess)));
         }
-        return new Paint(measured, off);
+        Texture white = texture(Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(Blocks.SNOW_BLOCK.defaultBlockState()).particleMaterial().sprite());
+        return new Paint(measured, off, white.cover == 0 ? SNOW : pack(white.r, white.g, white.b));
     }
 
     private static boolean bright(int rgb) {

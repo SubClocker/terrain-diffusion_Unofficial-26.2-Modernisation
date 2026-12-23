@@ -9,6 +9,10 @@ package com.github.xandergos.terraindiffusionmc.far;
  * @param water  0 dry, 1 river, 2 lake; null where nothing is known of it
  * @param colour sRGB as seen from above; -1 at sea
  * @param biome  the biome there ({@link com.github.xandergos.terraindiffusionmc.worldgen.TDBiome#id}); null where it is not known yet
+ * @param climate of the coarse cells only, else null
  */
-public record FarTile(int step, int side, float[] metres, byte[] water, int[] colour, byte[] biome) {
+public record FarTile(int step, int side, float[] metres, byte[] water, int[] colour, byte[] biome, Climate climate) {
+    /** The year's mean temperature (deg C) at the cell's mean height, and how far the seasons move it either way. */
+    public record Climate(float[] mean, float[] swing) {
+    }
 }
