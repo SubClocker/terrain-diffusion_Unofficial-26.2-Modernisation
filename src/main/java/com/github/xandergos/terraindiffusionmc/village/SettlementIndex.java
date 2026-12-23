@@ -261,6 +261,15 @@ public final class SettlementIndex {
         }
     }
 
+    /**
+     * Which of the worlds opened in this game it is, counted up also when settings change. What was found in one of them is
+     * not to be used in the next, though both may be the same world.
+     */
+    public static int opened() {
+        checkStamp();
+        return Home.now().world();
+    }
+
     // ------------------------------------------------------------------ candidates
 
     static long key(int cx, int cz) {

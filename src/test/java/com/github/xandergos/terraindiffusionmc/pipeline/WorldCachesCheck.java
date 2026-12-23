@@ -48,6 +48,8 @@ public final class WorldCachesCheck {
                 "worldgen.StrataStyle.PROV_CACHE");
         not("kept by thread for the columns of one pass over one chunk, and compares the pass",
                 "worldgen.TalusSurfaceRule.SLOT", "worldgen.soil.SoilRuleSource.SLOT");
+        not("kept by thread for one chunk, and begun anew for each by SettlementFeature before anything asks it",
+                "village.Laid.HERE");
         not("room to work in, or a flag for the time of one call: written before it is read",
                 "pipeline.BarrierIslands.LAST_ZONE", "pipeline.BiomeClassifier.COARSE", "pipeline.Volcanism.TL",
                 "pipeline.LocalTerrainProvider.WISH", "pipeline.LocalTerrainProvider.RUNNING", "worldgen.CoastDecorator.OWN",
@@ -90,8 +92,8 @@ public final class WorldCachesCheck {
                 "trees.core.Wood.DISC", "weather.core.WeatherPerf.NAMES",
                 "weather.snow.SnowRules.HIDES");
         not("stands for: there is nothing here; empty, and stays so",
-                "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.Overlay$Baked.NONE",
-                "village.RoadTile.EMPTY", "village.Trades$Marks.NONE", "body.HeatSources$Result.NONE",
+                "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE",
+                "village.Overlay$Baked.NONE", "village.RoadTile.EMPTY", "village.Trades$Marks.NONE", "body.HeatSources$Result.NONE",
                 "explorer.ExplorerSettlements$Eyes.ALL");
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
