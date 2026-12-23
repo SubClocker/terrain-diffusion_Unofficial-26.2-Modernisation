@@ -525,6 +525,11 @@ public final class GrowthCheck {
         System.out.println(o);
     }
 
+    private static boolean field(FieldNet.Field[] of) {
+        for (FieldNet.Field f : of) if (f != null && Fields.kind(f) == ' ') return true;
+        return false;
+    }
+
     /** How many gates stand side by side in the fences of the fields, and whether fields are left out where nobody thinks of their village. */
     private static void edges(SettlementPlan p, Ground g) {
         Set<Long> open = new HashSet<>(), seen = new HashSet<>();
@@ -551,7 +556,7 @@ public final class GrowthCheck {
         FieldNet net = p.land.net;
         for (int z = (net.z0 * FieldNet.S >> 4) - 4; z <= ((net.z0 + net.h) * FieldNet.S >> 4) + 4; z++)
             for (int x = (net.x0 * FieldNet.S >> 4) - 4; x <= ((net.x0 + net.w) * FieldNet.S >> 4) + 4; x++) {
-                if (!p.land.touches(x << 4, z << 4, 64) || !Fields.near(p, x << 4, z << 4, RoadTile.of(x, z), 0)) continue;
+                if (!p.land.touches(x << 4, z << 4, 64) || !field(Fields.shown(p, x << 4, z << 4, RoadTile.of(x, z), 0))) continue;
                 fields++;
                 if (SettlementPlacer.near((x << 4) + 8, (z << 4) + 8, 12).stream().anyMatch(q -> q.s().id() == p.settlement.id())) continue;
                 cut++;
