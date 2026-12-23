@@ -517,6 +517,8 @@ public final class RiverRouter {
         Reach(float[] i, float[] j, float[] level, float[] halfWidth, float[] depth, float[] bank, float[] reachLimit,
               boolean mouth, float[] along, float[] curvature, float[] braid, float[] detail) {
             this.n = i.length;
+            if (ExactPlaces.on()) settle(i);
+            if (ExactPlaces.on()) settle(j);
             this.along = along != null ? along : new float[i.length];
             this.curvature = curvature != null ? curvature : new float[i.length];
             this.braid = braid != null ? braid : new float[i.length];
@@ -543,8 +545,17 @@ public final class RiverRouter {
             this.maxJ = d;
         }
 
-        /** The same reach with its positions {@code di} rows and {@code dj} columns farther on. */
-        private Reach moved(int di, int dj) {
+        /**
+         * Rounds positions to 1/2048 of a native pixel (15 mm). Every such place within 8,192 pixels of where it is counted
+         * from is a float of its own, so a reach {@link #moved} to another square's corner has the very same course there.
+         */
+        private static void settle(float[] a) {
+            for (int k = 0; k < a.length; k++) a[k] = Math.round(a[k] * 2048f) / 2048f;
+        }
+
+        /** The same reach with its positions {@code di} rows and {@code dj} columns farther on: exactly, by whole pixels. */
+        Reach moved(int di, int dj) {
+            if (di == 0 && dj == 0) return this;
             float[] mi = i.clone(), mj = j.clone();
             for (int k = 0; k < n; k++) {
                 mi[k] += di;
