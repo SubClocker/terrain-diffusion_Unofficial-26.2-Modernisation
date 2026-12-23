@@ -7,9 +7,16 @@ import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -19,23 +26,27 @@ import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.Deflater;
+import java.util.zip.DeflaterOutputStream;
+import java.util.zip.InflaterInputStream;
 
 /**
  * The rivers of the land that has been made, as they lie on its finished ground ({@link FinishedRivers}), kept for the maps.
  * The drainage network ({@link ExplorerRivers}) knows a river's place to a cell of some 8 km and nothing of what the ground
  * does to it; where a cell is finished, the maps draw what is kept here instead.
  *
- * <p>The terrain tells of every cell as it finishes it ({@link #take}); a thread of its own writes it with the explorer's
- * tiles ({@link ExplorerTileStore}, kind {@code f}), also while no map is open. Only what a page has asked for is held in
- * memory as well. A record goes to the world the terrain was opened for ({@link #open}); what is finished after the world is
- * closed goes nowhere.
+ * <p>The terrain tells of every cell as it finishes it ({@link #take}), and never again: ground that stands is not made a
+ * second time. So a record is kept with the world itself, in a folder of its own beside the players' names and waypoints, not
+ * with the explorer's tiles, which are thrown away and made again. A thread of its own writes it, also while no map is open.
+ * A record goes to the world the terrain was opened for ({@link #open}); what is finished after the world is closed goes
+ * nowhere, and with no world open there is only what the terrain still knows of.
  */
 public final class ExplorerCourses {
     private ExplorerCourses() {}
 
     private static final Logger LOG = LoggerFactory.getLogger(ExplorerCourses.class);
-    /** Cells per side of the blocks they are kept and sent in: those of {@link ExplorerRivers}, and of the store's folders. */
-    static final int B = ExplorerTileStore.BLOCK;
+    /** Cells per side of the blocks they are kept (a file each) and sent in: those of {@link ExplorerRivers}. */
+    static final int B = 32;
     /** Places in a record per cell side. */
     static final int SIDE = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.CELL * FinishedRivers.PARTS;
     /** Bytes of records held in memory; a cell with rivers takes one or two thousand. */
@@ -47,15 +58,17 @@ public final class ExplorerCourses {
     // What the terrain tells
     // =========================================================================
 
-    /** The world whose terrain is being made: {@link WorldCaches#number} and {@link ExplorerTiles#worldKey} when it was opened. */
-    private record World(int number, String key) {
+    /** The world whose terrain is being made: {@link WorldCaches#number} and {@link ExplorerTiles#worldKey} when it was opened, and its folder. */
+    private record World(int number, String key, Path dir) {
     }
 
     private record Early(int number, FinishedRivers rivers) {
     }
 
     private static final List<Early> EARLY = new ArrayList<>();
-    private static World world;
+    private static volatile World world;
+    /** The folder of the world that opens or is open. */
+    private static Path folder;
     private static boolean opening;
 
     private static final ThreadPoolExecutor KEEPING = new ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
@@ -74,32 +87,47 @@ public final class ExplorerCourses {
         FinishedRivers.listen(ExplorerCourses::take);
     }
 
-    /** A world is about to be opened: what is finished from here on may be its own. */
-    public static void opening() {
+    /** A world is about to be opened: what is finished from here on may be its own. {@code dir}: the folder in it for them. */
+    public static void opening(Path dir) {
         synchronized (EARLY) {
             EARLY.clear();
             world = null;
+            folder = dir;
             opening = true;
         }
     }
 
     /** The world's settings are read and its terrain is ready for it (server thread). */
     public static void open() {
-        World w = new World(WorldCaches.number(), ExplorerTiles.worldKey());
+        World w = new World(WorldCaches.number(), ExplorerTiles.worldKey(), folder);
+        try {
+            if (folder != null) Files.createDirectories(folder);
+        } catch (IOException e) {
+            LOG.warn("The rivers on the finished ground cannot be kept with this world: {}", e.toString());
+        }
         synchronized (EARLY) {
             world = w;
             opening = false;
             for (Early e : EARLY) if (e.number == w.number) keep(w, e.rivers);
             EARLY.clear();
         }
+        synchronized (LOCK) {   // a map may have asked before the folder was known
+            kept(w.key, w.dir);
+        }
     }
 
-    /** The world is closed. What it finished so far is still written. */
+    /** The world is closed (server thread): what it finished so far is written before its files are let go of. */
     public static void close() {
         synchronized (EARLY) {
             world = null;
+            folder = null;
             opening = false;
             EARLY.clear();
+        }
+        try {
+            settle();
+        } catch (Exception e) {
+            LOG.warn("The rivers of the cells finished last may not be kept: {}", e.toString());
         }
         forget();
     }
@@ -109,8 +137,8 @@ public final class ExplorerCourses {
         int number = WorldCaches.number();
         synchronized (EARLY) {
             if (world != null) {
-                // the terrain was made anew for this world (an option of the file has changed): its records go with the new key
-                if (world.number != number) world = new World(number, ExplorerTiles.worldKey());
+                // the terrain was made anew for this world (an option of the file has changed): its maps have a new key
+                if (world.number != number) world = new World(number, ExplorerTiles.worldKey(), world.dir);
                 keep(world, f);
             } else if (opening && EARLY.size() < MOST_EARLY) EARLY.add(new Early(number, f));
         }
@@ -119,31 +147,38 @@ public final class ExplorerCourses {
     private static void keep(World w, FinishedRivers f) {
         KEEPING.execute(() -> {
             try {
-                keep(w.key, f.ci(), f.cj(), bytes(f));
+                keep(w.key, w.dir, f.ci(), f.cj(), bytes(f));
+                // one after the other while the ground is made; many at once, as when a map is moved, together
+                if (KEEPING.getQueue().isEmpty() || System.nanoTime() - written > 2_000_000_000L) write();
             } catch (RuntimeException e) {
                 LOG.warn("The rivers of a finished cell are not kept for the maps: {}", e.toString());
             }
         });
     }
 
-    /** Writes a record, and has the pages that show its place told of it. The same record again changes nothing. */
-    static void keep(String key, int ci, int cj, byte[] data) {
-        String tile = tile(ci, cj);
-        if (!Arrays.equals(data, ExplorerTileStore.get(key, tile))) ExplorerTileStore.put(key, tile, data);
-        // the disk first: whoever reads this block for the first time from here on finds the record there
+    /** Makes a record known to the pages that show its place; {@link #write} writes it. The same record again changes nothing. */
+    static void keep(String key, Path dir, int ci, int cj, byte[] data) {
         synchronized (LOCK) {
-            Part p = kept == null || !kept.key.equals(key) ? null : kept.parts.get(ExplorerRivers.key(Math.floorDiv(ci, B), Math.floorDiv(cj, B)));
-            if (p != null) kept.put(p, ci, cj, data);
+            Kept k = kept(key, dir);
+            Part p = k.part(Math.floorDiv(ci, B), Math.floorDiv(cj, B));
+            if (k.put(p, ci, cj, data)) p.toWrite = true;
+            k.letGo(p);
         }
     }
 
-    private static String tile(int ci, int cj) {
-        return "f:" + ci + ":" + cj;
+    private static volatile long written;
+
+    /** Writes the blocks that have changed. */
+    static void write() {
+        written = System.nanoTime();
+        synchronized (LOCK) {
+            if (kept != null) kept.write();
+        }
     }
 
-    /** Waits until everything told so far is written (for the checks). */
+    /** Waits until everything told so far is written. */
     static void settle() throws Exception {
-        KEEPING.submit(() -> { }).get(30, TimeUnit.SECONDS);
+        KEEPING.submit(ExplorerCourses::write).get(10, TimeUnit.SECONDS);
     }
 
     // =========================================================================
@@ -153,14 +188,14 @@ public final class ExplorerCourses {
     /** The rivers of one finished cell. */
     static final class Cell {
         final int ci, cj;
-        private final String world;
-        /** Its record ({@link ExplorerCourses#bytes}); null: read again from the disk when it is wanted. */
-        private volatile byte[] data;
+        private final Part part;
+        /** Its record ({@link ExplorerCourses#bytes}), under {@link #LOCK}; null: read again from the disk when it is wanted. */
+        private byte[] data;
         /** When it became known here, counted in cells ({@link #rev}). */
         private final int rev;
 
-        private Cell(String world, int ci, int cj, byte[] data, int rev) {
-            this.world = world;
+        private Cell(Part part, int ci, int cj, byte[] data, int rev) {
+            this.part = part;
             this.ci = ci;
             this.cj = cj;
             this.data = data;
@@ -168,57 +203,146 @@ public final class ExplorerCourses {
         }
 
         private byte[] data() {
-            byte[] d = data;
-            return d != null ? d : ExplorerTileStore.get(world, tile(ci, cj));
+            synchronized (LOCK) {
+                if (data == null) {
+                    part.read();
+                    part.in.letGo(part);
+                }
+                Cell now = part.cells.get(slot(ci, cj));   // (finished anew in the meantime)
+                return data != null || now == null ? data : now.data;
+            }
         }
 
         List<Course> courses() {
             byte[] d = data();
-            return whole(d) ? ExplorerCourses.courses(ci, cj, d) : List.of();
+            return d == null ? List.of() : ExplorerCourses.courses(ci, cj, d);
         }
     }
 
-    /** {@value #B} x {@value #B} cells, those that are finished. */
+    /** A cell's place in its block. */
+    private static int slot(int ci, int cj) {
+        return Math.floorMod(ci, B) * B + Math.floorMod(cj, B);
+    }
+
+    /** {@value #B} x {@value #B} cells, those that are finished; under {@link #LOCK}. */
     private static final class Part {
+        final Kept in;
+        final int a, b;
         final Map<Integer, Cell> cells = new HashMap<>();
         int rev, bytes;
-    }
+        boolean toWrite;
 
-    /** Which cells of one world are finished, and the records of those asked for last, under {@link #LOCK}. */
-    private static final class Kept {
-        final String key;
-        final Map<Long, Part> parts = new LinkedHashMap<>(16, 0.75f, true);   // the one not asked for the longest first
-        int bytes;
-
-        Kept(String key) {
-            this.key = key;
+        Part(Kept in, int a, int b) {
+            this.in = in;
+            this.a = a;
+            this.b = b;
         }
 
-        void put(Part p, int ci, int cj, byte[] data) {
-            int at = Math.floorMod(ci, B) * B + Math.floorMod(cj, B);
+        Path file() {
+            return in.dir.resolve(a + "_" + b + ".bin");
+        }
+
+        /** Its records from the disk: new ones are added, those let go of are held again. */
+        void read() {
+            if (in.dir == null || !Files.isRegularFile(file())) return;
+            try (DataInputStream d = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(Files.readAllBytes(file()))))) {
+                if (d.readInt() != FILE) return;
+                byte[][] all = new byte[B * B][];
+                for (int n = d.readInt(); n > 0; n--) {
+                    int at = d.readUnsignedShort();
+                    all[at] = d.readNBytes(d.readInt());
+                }
+                if (d.read() != -1) return;   // to the end, where the file's checksum is
+                for (int at = 0; at < all.length; at++) {
+                    if (!whole(all[at])) continue;
+                    Cell had = cells.get(at);
+                    if (had == null) in.put(this, a * B + at / B, b * B + at % B, all[at]);
+                    else if (had.data == null) {
+                        had.data = all[at];
+                        bytes += all[at].length;
+                        in.bytes += all[at].length;
+                    }
+                }
+            } catch (IOException | RuntimeException e) {   // damaged: its cells have rough lines again
+                LOG.warn("{} cannot be read, the maps lack the rivers on the ground there: {}", file(), e.toString());
+            }
+        }
+
+        void write() {
+            if (!toWrite || in.dir == null || !Files.isDirectory(in.dir)) return;
+            if (cells.values().stream().anyMatch(c -> c.data == null)) {
+                read();
+                cells.values().removeIf(c -> c.data == null);   // (the file has come to harm)
+            }
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            Deflater fast = new Deflater(Deflater.BEST_SPEED);
+            try (DataOutputStream d = new DataOutputStream(new DeflaterOutputStream(bytes, fast, 1 << 13))) {
+                d.writeInt(FILE);
+                d.writeInt(cells.size());
+                for (Cell c : cells.values()) {
+                    d.writeShort(slot(c.ci, c.cj));
+                    d.writeInt(c.data.length);
+                    d.write(c.data);
+                }
+                d.close();
+                ExplorerFiles.write(file(), bytes.toByteArray());
+                toWrite = false;
+            } catch (IOException e) {
+                if (!in.said) LOG.warn("The rivers on the finished ground cannot be written: {}", e.toString());
+                in.said = true;
+            } finally {
+                fast.end();
+            }
+        }
+    }
+
+    /** What a file begins with. */
+    private static final int FILE = 0x54445201;
+
+    /** Which cells of one world are finished, and the records of those asked for last; under {@link #LOCK}. */
+    private static final class Kept {
+        final String key;
+        /** Where they are kept; null: nowhere, no world is open. */
+        final Path dir;
+        final Map<Long, Part> parts = new LinkedHashMap<>(16, 0.75f, true);   // the one not asked for the longest first
+        int bytes;
+        boolean said;
+
+        Kept(String key, Path dir) {
+            this.key = key;
+            this.dir = dir;
+        }
+
+        /** Adds a record to what is held; whether that is something new. */
+        boolean put(Part p, int ci, int cj, byte[] data) {
+            int at = slot(ci, cj);
             Cell had = p.cells.get(at);
-            if (had != null && Arrays.equals(had.data(), data)) return;
+            if (had != null && had.data == null) p.read();
+            if (had != null && Arrays.equals(had.data, data)) return false;
             p.rev = ++rev;
-            p.cells.put(at, new Cell(key, ci, cj, data, p.rev));
+            p.cells.put(at, new Cell(p, ci, cj, data, p.rev));
             int more = data.length - (had == null || had.data == null ? 0 : had.data.length);
             p.bytes += more;
             bytes += more;
-            if (bytes > MOST_BYTES) letGo(p);
+            return true;
         }
 
-        /** Lets go of the records of other blocks that can be read again, those not asked for the longest first, down to half of what may be held. */
-        private void letGo(Part but) {
+        /** When there are too many: lets go of the records of other blocks that can be read again, those not asked for the longest first, down to half of what may be held. */
+        void letGo(Part but) {
+            if (bytes <= MOST_BYTES || dir == null) return;
             for (Part o : parts.values()) {
                 if (bytes <= MOST_BYTES / 2) return;
                 if (o == but || o.bytes == 0) continue;
-                for (Cell c : o.cells.values()) {
-                    byte[] d = c.data;
-                    if (d == null || !ExplorerTileStore.has(key, tile(c.ci, c.cj))) continue;
-                    c.data = null;
-                    o.bytes -= d.length;
-                    bytes -= d.length;
-                }
+                o.write();
+                if (o.toWrite) continue;
+                for (Cell c : o.cells.values()) c.data = null;
+                bytes -= o.bytes;
+                o.bytes = 0;
             }
+        }
+
+        void write() {
+            for (Part p : parts.values()) p.write();
         }
 
         /** The finished cells of block (a, b), read from the disk the first time. */
@@ -226,11 +350,8 @@ public final class ExplorerCourses {
             long k = ExplorerRivers.key(a, b);
             Part p = parts.get(k);
             if (p != null) return p;
-            parts.put(k, p = new Part());
-            for (int[] at : ExplorerTileStore.list(key, 'f', a, b)) {
-                byte[] d = ExplorerTileStore.get(key, tile(at[0], at[1]));
-                if (whole(d)) put(p, at[0], at[1], d);
-            }
+            parts.put(k, p = new Part(this, a, b));
+            p.read();
             // those the terrain still knows of, should there be no room to keep them
             int number = WorldCaches.number();
             if (key.equals(ExplorerTiles.worldKey())) {
@@ -240,8 +361,9 @@ public final class ExplorerCourses {
                     FinishedRivers f = LocalTerrainProvider.finishedRivers(a * B + i / B, b * B + i % B);
                     if (f != null) known.add(f);
                 }
-                if (WorldCaches.open(number)) for (FinishedRivers f : known) put(p, f.ci(), f.cj(), bytes(f));
+                if (WorldCaches.open(number)) for (FinishedRivers f : known) p.toWrite |= put(p, f.ci(), f.cj(), bytes(f));
             }
+            letGo(p);
             return p;
         }
     }
@@ -266,13 +388,17 @@ public final class ExplorerCourses {
     /** Lets go of what is held in memory; the files stay. */
     static void forget() {
         synchronized (LOCK) {
+            if (kept != null) kept.write();
             kept = null;
         }
     }
 
-    private static Kept kept(String key) {
-        if (kept == null || !kept.key.equals(key)) {
-            kept = new Kept(key);
+    /** {@code dir}: where they are kept, null if that is not known here. */
+    private static Kept kept(String key, Path dir) {
+        if (kept == null || !kept.key.equals(key) || dir != null && !dir.equals(kept.dir)) {
+            if (kept != null) kept.write();
+            World w = world;
+            kept = new Kept(key, dir != null ? dir : w != null && w.key.equals(key) ? w.dir : null);
             stamp = stamp();
         }
         return kept;
@@ -280,8 +406,12 @@ public final class ExplorerCourses {
 
     /** The rivers of cell (ci, cj) of a world (cj as {@link ExplorerRivers.Atlas#wrap} gives it) where it is finished, else null. */
     static Cell cell(String key, int ci, int cj) {
+        return cell(key, null, ci, cj);
+    }
+
+    static Cell cell(String key, Path dir, int ci, int cj) {
         synchronized (LOCK) {
-            return kept(key).part(Math.floorDiv(ci, B), Math.floorDiv(cj, B)).cells.get(Math.floorMod(ci, B) * B + Math.floorMod(cj, B));
+            return kept(key, dir).part(Math.floorDiv(ci, B), Math.floorDiv(cj, B)).cells.get(slot(ci, cj));
         }
     }
 
@@ -295,13 +425,13 @@ public final class ExplorerCourses {
      * others again.
      */
     static byte[] answer(String key, List<int[]> of, int had) {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         int now = 0, blocks = 0;
         for (int[] q : of) {
             List<Cell> l = new ArrayList<>();
             int upTo;
             synchronized (LOCK) {   // block by block: reading one from the disk takes a moment
-                Kept k = kept(key);
+                Kept k = kept(key, null);
                 if (blocks > 0 && now != stamp) break;
                 now = stamp;
                 Part p = k.part(q[0], q[1]);
@@ -309,11 +439,11 @@ public final class ExplorerCourses {
                 for (Cell c : p.cells.values()) if (now != had || c.rev > q[2]) l.add(c);
             }
             int n = 0;
-            java.io.ByteArrayOutputStream cells = new java.io.ByteArrayOutputStream();
+            ByteArrayOutputStream cells = new ByteArrayOutputStream();
             for (Cell c : l) {
                 byte[] d = c.data();
-                if (!whole(d)) continue;
-                cells.writeBytes(ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN).putShort((short) (Math.floorMod(c.ci, B) * B + Math.floorMod(c.cj, B))).putInt(d.length).array());
+                if (d == null) continue;
+                cells.writeBytes(ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN).putShort((short) slot(c.ci, c.cj)).putInt(d.length).array());
                 cells.writeBytes(d);
                 n++;
             }

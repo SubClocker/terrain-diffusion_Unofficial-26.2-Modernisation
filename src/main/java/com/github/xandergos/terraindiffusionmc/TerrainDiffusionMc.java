@@ -114,9 +114,9 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.village.SettlementBook.register();
         com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
-            com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.opening();
             com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.worldOpens();   // before anything reads an option
             java.nio.file.Path kept = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).normalize().resolve("terrain-diffusion");
+            com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.opening(kept.resolve("finished_rivers"));
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.open(kept.resolve("settlements"), server.getRunningThread());
             com.github.xandergos.terraindiffusionmc.village.TownMap.open(kept.resolve("settlement_maps"));
             ExplorerServer.setGameServer(server);

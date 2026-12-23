@@ -69,10 +69,35 @@ public final class ExplorerCoursesCheck {
         m.invoke(null);
     }
 
-    private static int files(Path root) throws IOException {
-        try (Stream<Path> s = Files.walk(root)) {
-            return (int) s.filter(f -> Files.isRegularFile(f) && f.toString().contains("/f0/")).count();
+    /** The cells kept in a world's folder, as a game that opens it finds them. */
+    private static List<String> there(Path dir) throws Exception {
+        ExplorerCourses.forget();
+        List<String> l = new ArrayList<>();
+        try (Stream<Path> s = Files.list(dir)) {
+            for (Path f : s.sorted().toList()) {
+                String[] n = f.getFileName().toString().replace(".bin", "").split("_");
+                int a = Integer.parseInt(n[0]), b = Integer.parseInt(n[1]);
+                for (int i = 0; i < 1024; i++) if (ExplorerCourses.cell("there" + dir, dir, a * 32 + i / 32, b * 32 + i % 32) != null) l.add(a * 32 + i / 32 + ":" + (b * 32 + i % 32));
+            }
         }
+        ExplorerCourses.forget();
+        return l;
+    }
+
+    private static boolean none(String key) {
+        ExplorerCourses.close();
+        boolean none = ExplorerCourses.cell(key, -3, 41) == null;
+        return none;
+    }
+
+    private static boolean seen(int ci, int cj) throws Exception {
+        for (int i = 0; i < 100; i++, Thread.sleep(20)) if (ExplorerCourses.cell(ExplorerTiles.worldKey(), ci, cj) != null) return true;
+        return false;
+    }
+
+    private static void opened(Path dir) {
+        ExplorerCourses.opening(dir);
+        ExplorerCourses.open();
     }
 
     /** Blocks of an answer: {a, b, rev, cells}; its stamp first. */
@@ -100,9 +125,11 @@ public final class ExplorerCoursesCheck {
 
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("courses");
-        System.setProperty("terrain-diffusion.explorer.cache", root.toString());
+        Path dir = root.resolve("world").resolve("finished_rivers"), other = root.resolve("other").resolve("finished_rivers");
+        System.setProperty("terrain-diffusion.explorer.cache", root.resolve("tiles").toString());
         System.setProperty("terrain-diffusion.explorer.build", "check");
         WorldCachesCheck.game();
+        opened(dir);
         String key = ExplorerTiles.worldKey();
 
         // ---- a record as bytes
@@ -110,11 +137,18 @@ public final class ExplorerCoursesCheck {
                 river(FinishedRivers.EAST, -1, FinishedRivers.WEST, -1, 0.4, 1, 0.6, 0, 33, 500, 300),
                 river(FinishedRivers.NOTHING, -1, FinishedRivers.COURSE, 0, 0.1, 0.2, 0.55, 0.25, 9, 5, 20));
         byte[] b = ExplorerCourses.bytes(f);
-        ExplorerCourses.keep(key, -3, 41, b);
+        ExplorerCourses.keep(key, dir, -3, 41, b);
         ExplorerCourses.Cell c = ExplorerCourses.cell(key, -3, 41);
         check("a record comes back from the disk as it was", c != null && same(c.courses(), f.courses()), b.length + " bytes");
         check("the cell beside is not finished", ExplorerCourses.cell(key, -3, 42) == null, "");
-        check("nor is it in another world", ExplorerCourses.cell("1" + key, -3, 41) == null, "");
+        ExplorerCourses.write();
+        ExplorerCourses.forget();
+        c = ExplorerCourses.cell(key, -3, 41);
+        check("also by another game", c != null && same(c.courses(), f.courses()), there(dir));
+        check("nor is it in another world", ExplorerCourses.cell("1" + key, -3, 41) == null && ExplorerCourses.cell(key, other, -3, 41) == null, "");
+        check("nor when none is open", none(key), "");
+
+        opened(dir);
 
         // ---- what a page is sent
         int[] far = {5, 5, 0}, here = {-1, 1, 0};
@@ -124,10 +158,10 @@ public final class ExplorerCoursesCheck {
         check("a page gets the finished cells of the blocks it asks for", h.size() == 3 && h.get(1)[3] == 1 && h.get(2)[3] == 0, all.length + " bytes");
         h = heads(ExplorerCourses.answer(key, List.of(new int[]{-1, 1, rev}), stamp));
         check("and then nothing more", h.size() == 2 && h.get(1)[3] == 0, "");
-        ExplorerCourses.keep(key, -3, 41, b);
+        ExplorerCourses.keep(key, dir, -3, 41, b);
         h = heads(ExplorerCourses.answer(key, List.of(new int[]{-1, 1, rev}), stamp));
         check("also when the cell is finished again as it was", h.get(1)[3] == 0, "");
-        ExplorerCourses.keep(key, -4, 40, ExplorerCourses.bytes(cell(-4, 40)));
+        ExplorerCourses.keep(key, dir, -4, 40, ExplorerCourses.bytes(cell(-4, 40)));
         h = heads(ExplorerCourses.answer(key, List.of(new int[]{-1, 1, rev}), stamp));
         check("a cell finished since then comes alone", h.get(1)[3] == 1 && h.get(1)[2] > rev, "");
         check("a finished cell without a river is known as that", ExplorerCourses.cell(key, -4, 40).courses().isEmpty(), "");
@@ -138,66 +172,68 @@ public final class ExplorerCoursesCheck {
         check("and so does every page after the server let go of them", h.get(0)[0] != stamp && h.get(1)[3] == 2, "");
 
         // ---- damaged files, and records of another kind
-        try (Stream<Path> s = Files.walk(root)) {
-            Path file = s.filter(p -> p.toString().endsWith("-3_41")).findFirst().orElseThrow();
-            byte[] d = Files.readAllBytes(file);
-            int none = 0;
-            for (int cut : new int[]{0, 1, d.length / 2, d.length - 1}) {
-                Files.write(file, Arrays.copyOf(d, cut));
-                ExplorerCourses.forget();
-                if (ExplorerCourses.cell(key, -3, 41) == null) none++;
-            }
-            check("a file cut short is no finished cell", none == 4, none + " of 4");
-        }
-        int odd = 0;
-        for (int cut : new int[]{0, 5, 6, 20, b.length / 2, b.length - 1, b.length + 1}) {
-            ExplorerTileStore.put(key, "f:-3:41", Arrays.copyOf(b, cut));
+        ExplorerCourses.forget();
+        Path file = dir.resolve("-1_1.bin");
+        byte[] d = Files.readAllBytes(file);
+        int none = 0;
+        for (int cut : new int[]{0, 1, d.length / 2, d.length - 1}) {
+            Files.write(file, Arrays.copyOf(d, cut));
             ExplorerCourses.forget();
-            if (ExplorerCourses.cell(key, -3, 41) == null) odd++;
+            if (ExplorerCourses.cell(key, -3, 41) == null) none++;
         }
-        check("nor is a record that is shorter or longer than it says", odd == 7, odd + " of 7");
-        byte[] o = b.clone();
-        o[0]++;
-        ExplorerTileStore.put(key, "f:-3:41", o);
+        check("a file cut short has no finished cells", none == 4, none + " of 4");
+        ExplorerCourses.keep(key, dir, -3, 40, b);
         ExplorerCourses.forget();
-        check("nor is a record of another form", ExplorerCourses.cell(key, -3, 41) == null, "");
-        o = b.clone();
-        o[1]++;
-        ExplorerTileStore.put(key, "f:-3:41", o);
-        ExplorerCourses.forget();
-        check("nor one of rivers laid by other rules", ExplorerCourses.cell(key, -3, 41) == null, "");
-        ExplorerCourses.keep(key, -3, 41, b);
-        check("made again it is one", ExplorerCourses.cell(key, -3, 41) != null, "");
+        check("it is written anew with the next one", ExplorerCourses.cell(key, -3, 40) != null, there(dir));
+        byte[] form = b.clone(), free = b.clone();
+        form[0]++;
+        free[1]++;
+        List<byte[]> wrong = new ArrayList<>(List.of(form, free));
+        for (int cut : new int[]{0, 5, 6, 20, b.length / 2, b.length - 1, b.length + 1}) wrong.add(Arrays.copyOf(b, cut));
+        for (int i = 0; i < wrong.size(); i++) ExplorerCourses.keep(key, dir, -20, 40 + i, wrong.get(i));
+        ExplorerCourses.keep(key, dir, -3, 41, b);
+        List<String> l0 = there(dir);
+        check("records of another form are left out, and those that are shorter or longer than they say", l0.equals(List.of("-3:40", "-3:41")), l0);
 
         // ---- whose world
-        int before = files(root);
+        ExplorerCourses.close();
         ExplorerCourses.take(cell(100, 1));
         ExplorerCourses.settle();
-        check("with no world open nothing is kept", files(root) == before, "");
-        ExplorerCourses.opening();
+        check("with no world open nothing is kept", there(dir).equals(l0), "");
+        ExplorerCourses.opening(other);
         ExplorerCourses.take(cell(100, 2));   // a straggler of the world before
         otherWorld();
         ExplorerCourses.take(cell(100, 3));   // the search for the spawn
         ExplorerCourses.open();
         ExplorerCourses.take(cell(100, 4));
         ExplorerCourses.settle();
-        String now = ExplorerTiles.worldKey();
-        check("what was finished while the world opened is kept, but not what belonged to the last one",
-                files(root) == before + 2 && !ExplorerTileStore.has(now, "f:100:2") && ExplorerTileStore.has(now, "f:100:3") && ExplorerTileStore.has(now, "f:100:4"), files(root) - before);
+        check("what was finished while the world opened is kept, but not what belonged to the last one", there(other).equals(List.of("100:3", "100:4")), there(other));
         otherWorld();
         ExplorerCourses.take(cell(100, 5));
-        ExplorerCourses.settle();
-        check("terrain made anew for the open world goes on being kept", ExplorerTileStore.has(ExplorerTiles.worldKey(), "f:100:5"), "");
+        check("a map sees it at once, whatever is on the disk", seen(100, 5), "");
+        otherWorld();   // an option of the world has changed: its maps have another key, its ground stands
+        ExplorerCourses.take(cell(200, 5));
         ExplorerCourses.close();
         ExplorerCourses.take(cell(100, 6));
         ExplorerCourses.settle();
-        check("after the world is closed nothing is", files(root) == before + 3, "");
+        List<String> l1 = there(other);
+        check("terrain made anew for the open world goes on being kept, but nothing after the world is closed", l1.equals(List.of("100:3", "100:4", "100:5", "200:5")), l1);
+        check("and the first world is as it was", there(dir).equals(l0), "");
+        opened(dir);
+
+        // ---- many at once
+        for (int i = 0; i < 900; i++) ExplorerCourses.take(cell(3000 + i / 30, 3000 + i % 30, f.courses().toArray(new Course[0])));
+        long t = System.nanoTime();
+        ExplorerCourses.settle();
+        int all900 = 0;
+        for (String x : there(dir)) if (x.startsWith("30")) all900++;
+        check("900 cells at once are written", all900 == 900, (System.nanoTime() - t) / 1_000_000 + " ms, " + Files.size(dir.resolve("93_93.bin")) / 1024 + " KB in one file");
 
         // ---- memory
         Course wide = river(FinishedRivers.WEST, -1, FinishedRivers.EAST, -1, 0.5, 0, 0.5, 1, 6000, 9, 40);
         for (int i = 0; i < 160; i++) {
             ExplorerCourses.cell(key, 1000 + 32 * i, 0);
-            ExplorerCourses.keep(key, 1000 + 32 * i, 0, ExplorerCourses.bytes(cell(1000 + 32 * i, 0, wide)));
+            ExplorerCourses.keep(key, dir, 1000 + 32 * i, 0, ExplorerCourses.bytes(cell(1000 + 32 * i, 0, wide)));
         }
         var kf = ExplorerCourses.class.getDeclaredField("kept");
         kf.setAccessible(true);
@@ -230,9 +266,9 @@ public final class ExplorerCoursesCheck {
         // ---- a river's line: the network's cells, and between them its course on the ground
         ExplorerRivers.Atlas at = new ExplorerRivers.Atlas(key, 0, false, 8, null);
         double cs = CELLS * 8;
-        for (int j : new int[]{202, 203}) ExplorerCourses.keep(key, 200, j, ExplorerCourses.bytes(cell(200, j,
+        for (int j : new int[]{202, 203}) ExplorerCourses.keep(key, dir, 200, j, ExplorerCourses.bytes(cell(200, j,
                 river(FinishedRivers.WEST, -1, FinishedRivers.EAST, -1, 0.25, 0, 0.25, 1, 9, 400, 170))));
-        ExplorerCourses.keep(key, 200, 205, ExplorerCourses.bytes(cell(200, 205, small)));
+        ExplorerCourses.keep(key, dir, 200, 205, ExplorerCourses.bytes(cell(200, 205, small)));
         List<Long> cells = new ArrayList<>();
         List<ExplorerRivers.Node> nodes = new ArrayList<>();
         for (int j = 200; j < 208; j++) {
@@ -265,7 +301,7 @@ public final class ExplorerCoursesCheck {
             cells.add(ExplorerRivers.key(40, pl.wrap(j)));
             nodes.add(new ExplorerRivers.Node(EAST_STEP, HydroNetwork.RIVER, 400));
         }
-        ExplorerCourses.keep(key, 40, pl.wrap(half), ExplorerCourses.bytes(cell(40, pl.wrap(half), river(FinishedRivers.WEST, -1, FinishedRivers.EAST, -1, 0.25, 0, 0.25, 1, 9, 400, 170))));
+        ExplorerCourses.keep(key, dir, 40, pl.wrap(half), ExplorerCourses.bytes(cell(40, pl.wrap(half), river(FinishedRivers.WEST, -1, FinishedRivers.EAST, -1, 0.25, 0, 0.25, 1, 9, 400, 170))));
         line = ExplorerRivers.line(pl, new ExplorerRivers.Stem(cells, nodes, Long.MIN_VALUE, true, 1, "sea"), true, k -> true);
         double step = 0, was = ((Number) ((List<?>) line.get(0)).get(0)).doubleValue();
         for (Object p : line) {
@@ -290,9 +326,9 @@ public final class ExplorerCoursesCheck {
         }
         for (int i = 0; i < 32; i++) for (int j = 20; j < 32; j++) k.flags[i * 32 + j] = (byte) HydroNetwork.SEA;
         ExplorerTileStore.put(world, "r:0:0", k.bytes());
-        ExplorerCourses.keep(world, 16, 9, ExplorerCourses.bytes(cell(16, 9, river(FinishedRivers.WEST, -1, FinishedRivers.EAST, -1, 0.1, 0, 0.9, 1, 17, 400, 170))));
-        ExplorerCourses.keep(world, 16, 10, ExplorerCourses.bytes(cell(16, 10, river(FinishedRivers.WEST, -1, FinishedRivers.EAST, -1, 0.9, 0, 0.7, 1, 17, 400, 170))));
-        ExplorerCourses.keep(world, 16, 14, ExplorerCourses.bytes(cell(16, 14)));
+        ExplorerCourses.keep(world, dir, 16, 9, ExplorerCourses.bytes(cell(16, 9, river(FinishedRivers.WEST, -1, FinishedRivers.EAST, -1, 0.1, 0, 0.9, 1, 17, 400, 170))));
+        ExplorerCourses.keep(world, dir, 16, 10, ExplorerCourses.bytes(cell(16, 10, river(FinishedRivers.WEST, -1, FinishedRivers.EAST, -1, 0.9, 0, 0.7, 1, 17, 400, 170))));
+        ExplorerCourses.keep(world, dir, 16, 14, ExplorerCourses.bytes(cell(16, 14)));
         double[] box = {0, 0, 32 * CELLS, 32 * CELLS};
         double whole = 0;
         for (int turn = 0; turn < 2; turn++) {
