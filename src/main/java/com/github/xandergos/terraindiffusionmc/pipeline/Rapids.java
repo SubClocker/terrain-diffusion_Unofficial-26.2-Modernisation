@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -44,7 +45,8 @@ final class Rapids {
         NOISE.SetFrequency(1f);
     }
 
-    private static final Map<RiverRouter.Reach, Rapids> CACHE = WorldCaches.kept(new WeakHashMap<>());
+    /** By the size of a block (m): the ground of the tiles and that of the 30 m maps is made of the same reaches. */
+    private static final Map<Float, Map<RiverRouter.Reach, Rapids>> CACHE = WorldCaches.kept(new HashMap<>());
     private static final Rapids NONE = new Rapids(null, 0, 0f, null, null, null);
 
     /** The reach's own position and level along its middle (not the reach: it is the key this is kept by). */
@@ -76,15 +78,23 @@ final class Rapids {
         }
     }
 
+    /** For checks. */
+    boolean sameAs(Rapids o) {
+        return lanes == o.lanes && ds == o.ds && Arrays.equals(to, o.to) && Arrays.equals(share, o.share) && Arrays.equals(pile, o.pile);
+    }
+
     /** The shape of a reach's steps, or null for a narrow one, an old channel or one without fall. */
     static Rapids of(RiverRouter.Reach r, List<RiverRouter.Reach> all, float bm) {
         synchronized (CACHE) {
-            Rapids c = CACHE.get(r);
+            Map<RiverRouter.Reach, Rapids> made = CACHE.get(bm);
+            Rapids c = made == null ? null : made.get(r);
             if (c != null) return c == NONE ? null : c;
         }
         int world = WorldCaches.number();
         Rapids c = build(r, all, bm);
-        WorldCaches.put(CACHE, r, c == null ? NONE : c, world);
+        synchronized (CACHE) {
+            if (WorldCaches.open(world)) CACHE.computeIfAbsent(bm, k -> new WeakHashMap<>()).put(r, c == null ? NONE : c);
+        }
         return c;
     }
 

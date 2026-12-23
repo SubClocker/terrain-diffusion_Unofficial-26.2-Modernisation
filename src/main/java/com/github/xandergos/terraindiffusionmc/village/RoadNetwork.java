@@ -665,20 +665,24 @@ public final class RoadNetwork {
         short[] dw = t.waterDistance();
         int bx = xi, bz = zi;
         double best = Double.MAX_VALUE;
-        for (int dz = -28; dz <= 28; dz += 2)
-            for (int dx = -28; dx <= 28; dx += 2) {
-                int x = xi + dx, z = zi + dz;
-                if (!t.in(x - 10, z - 10) || !t.in(x + 10, z + 10)) continue;
-                int w = dw[t.i(x, z)];
-                if (w <= 10) continue;
-                double steep = Math.max(Math.abs(t.ground(x + 3, z) - t.ground(x - 3, z)), Math.abs(t.ground(x, z + 3) - t.ground(x, z - 3)));
-                double c = Math.hypot(dx, dz) + 4 * Math.max(0, steep - 2) + (w < 20 ? 6 : 0);
-                if (c < best) {
-                    best = c;
-                    bx = x;
-                    bz = z;
+        // between two arms of a river nothing lies far from water: then nearer to it, or further off
+        for (int k = 0; k < 4 && best == Double.MAX_VALUE; k++) {
+            int far = k < 2 ? 28 : k == 2 ? 80 : T;
+            for (int dz = -far; dz <= far; dz += 2)
+                for (int dx = -far; dx <= far; dx += 2) {
+                    int x = xi + dx, z = zi + dz;
+                    if (!t.in(x - 10, z - 10) || !t.in(x + 10, z + 10)) continue;
+                    int w = dw[t.i(x, z)];
+                    if (w <= (k == 0 ? 10 : k < 3 ? 4 : 1)) continue;
+                    double steep = Math.max(Math.abs(t.ground(x + 3, z) - t.ground(x - 3, z)), Math.abs(t.ground(x, z + 3) - t.ground(x, z - 3)));
+                    double c = Math.hypot(dx, dz) + 4 * Math.max(0, steep - 2) + (w < 20 ? 6 : 0);
+                    if (c < best) {
+                        best = c;
+                        bx = x;
+                        bz = z;
+                    }
                 }
-            }
+        }
         if (best == Double.MAX_VALUE) return null;
         return new Joint(bx + 0.5, bz + 0.5, Math.round(t.mean(bx, bz, 1)), heading);
     }
