@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.lem.HillslopeEvolution;
 import com.github.xandergos.terraindiffusionmc.world.WorldGround;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
+import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
 import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
 import com.github.xandergos.terraindiffusionmc.worldgen.JointFaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.RockFaces;
@@ -1055,7 +1056,8 @@ final class HillRelief {
         float bm = RES / scale;
         // blocks of a wall take heights from places up to 'past' blocks off (see JointFaces; blocks of 12 m and more are
         // wider than the joints stand apart)
-        final int past = JOINTS > 0f && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 : 0, all = W2 + 2 * past;
+        final boolean measured = WorldShapes.measured();   // rims, great faces and even faces: not in older worlds
+        final int past = measured && JOINTS > 0f && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 : 0, all = W2 + 2 * past;
         final int around = Math.max(1, Math.round(30f / bm)), mg = Math.max(3, around) + past, h = H2 + 2 * mg, w = W2 + 2 * mg;
         float[] known = new float[h * w];
         float[] hill = hillWindow(p, rivers, known, z0 - mg, x0 - mg, h, w, scale, scale, stamp);
@@ -1129,13 +1131,13 @@ final class HillRelief {
                     slow.at(x0 + c);
                     float gx = (z[q + 2] - z[q - 2]) / (4 * bm), gz = (z[q + 2 * w] - z[q - 2 * w]) / (4 * bm);
                     float s = (float) Math.sqrt(gx * gx + gz * gz);
-                    if (s > 0.15f && RIM > 0f) {
+                    if (measured && s > 0.15f && RIM > 0f) {
                         float caps = land * smoothstep(0.15f, 0.35f, s) * rocks.caps(e);
                         if (caps > 0f) e += caps * rim(z, w, q, gx / s, gz / s, bm);
                     }
                     float faces = smoothstep(0.85f, 1.8f, s) * Math.min(1f, 0.35f + rocks.show);
                     float k = land * share(rocks, slow.v[Slow.SIDE]);
-                    float block = faces > 0f || k > 0f || WFM + WFB > 0f && rocks.hillside > WF0 ? RockFaces.jointOffset(rocks.along, rocks.across, slow.v) : 0f;
+                    float block = faces > 0f || k > 0f || measured && WFM + WFB > 0f && rocks.hillside > WF0 ? RockFaces.jointOffset(rocks.along, rocks.across, slow.v) : 0f;
                     float moved = 0.38f * land * faces * Math.min(s, 2.2f) * block;
                     e += moved;
                     // slides: on weak rock, from some 7 to 25 degrees, here and there; hummocks of till where ice has lain
@@ -1157,7 +1159,7 @@ final class HillRelief {
                         e += k * (1f - 0.8f * smoothstep(0.65f, 1f, rocks.hillside) * smoothstep(0.02f, 0.16f, hollow))
                                 * rocks.bench(e, smoothstep(0.1f, 0.3f, near), ahead);
                     }
-                    float great = WFM + WFB > 0f ? land * smoothstep(0.4f, 1f, s) * rocks.massive(e) : 0f;
+                    float great = measured && WFM + WFB > 0f ? land * smoothstep(0.4f, 1f, s) * rocks.massive(e) : 0f;
                     if (great > 0.01f) {
                         e += rocks.within(e, great * (float) WallFaces.move(
                                 rocks.along + 0.6 * slow.v[0], rocks.across + 0.6 * slow.v[1], rocks.ga, rocks.gb, block));
@@ -1318,6 +1320,35 @@ final class HillRelief {
             }
         }
         return coarse;
+    }
+
+    /** The same as it was up to preview 38, for {@link TalusBefore}: cliffs and benches without the hills. Not to be changed. */
+    static void benchesBefore(WorldPipeline p, RiverRouter rivers, float[] z, int H, int W, int r0, int c0, int per, int scale, long stamp) {
+        Rocks rocks = new Rocks(p, r0 / (double) per, c0 / (double) per, (r0 + H) / (double) per, (c0 + W) / (double) per, scale, stamp);
+        float cs = RES / per;
+        float[] cut = RiverCuts.cut(p, rivers, r0, c0, H, W, per, stamp), cutGround = null;
+        if (cut != null) {
+            for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] = Math.max(0.1f, z[q] + cut[q]);
+            cutGround = z.clone();
+        }
+        for (int r = 0; r < H; r++) {
+            for (int c = 0; c < W; c++) {
+                int q = r * W + c;
+                float land = smoothstep(4f, 22f, z[q]);
+                if (land <= 0f) continue;
+                rocks.at((r0 + r + 0.5) / per, (c0 + c + 0.5) / per);
+                if (cut != null && r >= per && c >= per && r < H - per && c < W - per) {
+                    float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - per]), Math.abs(cut[q + per])),
+                            Math.max(Math.abs(cut[q - per * W]), Math.abs(cut[q + per * W]))));
+                    if (most > 1f) {
+                        float nx = cutGround[q + per] - cutGround[q - per], nz = cutGround[q + per * W] - cutGround[q - per * W];
+                        rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * RES), smoothstep(1f, 9f, most), lowest(cutGround, H, W, r, c, per));
+                    }
+                }
+                float k = land * share(rocks, lateral((c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs));
+                if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f, 0f));
+            }
+        }
     }
 
     private static float[] benchesAt(WorldPipeline p, RiverRouter rivers, float[] z, int H, int W, int r0, int c0, int per, int scale, long stamp) {

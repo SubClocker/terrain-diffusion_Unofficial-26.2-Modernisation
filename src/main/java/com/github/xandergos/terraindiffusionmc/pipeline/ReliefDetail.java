@@ -1,6 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
-import com.github.xandergos.terraindiffusionmc.world.WorldHollows;
+import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
 
 /**
  * Small-scale relief below the diffusion model's 30 m pixel, for worlds with
@@ -88,7 +88,7 @@ final class ReliefDetail {
     static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
                     int z0, int x0, float bm, float[] noGully, float[] glacial, boolean gullies) {
         int bH = H + 2, bW = W + 2, pW = W + 4;
-        final boolean counted = WorldHollows.counted();
+        final boolean counted = WorldShapes.measured();
         if (noGully != null) System.arraycopy(out, 0, noGully, 0, bH * bW);
         for (int r = 0; r < bH; r++) {
             for (int c = 0; c < bW; c++) {
@@ -296,7 +296,7 @@ final class ReliefDetail {
                               double depth, int salt, double power) {
         int ci = (int) Math.floor(mx / spacing), cj = (int) Math.floor(mz / spacing);
         // (before, only the 14 top bits were read as a share: every cell had a hollow or a tor)
-        final int share = WorldHollows.counted() ? 44 : 50;
+        final int share = WorldShapes.measured() ? 44 : 50;
         double sum = 0;
         for (int a = -1; a <= 1; a++) {
             for (int bb = -1; bb <= 1; bb++) {

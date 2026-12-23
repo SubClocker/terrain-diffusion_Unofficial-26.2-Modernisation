@@ -62,7 +62,7 @@ public final class WorldSwitchCheck {
         setting("older_terrain", () -> WorldTerrain.set(WorldTerrain.NATURAL_RIVERS));
         setting("older_relief", () -> WorldRelief.set(WorldRelief.CHANNELS));
         setting("no_troughs", () -> WorldGlacial.set(WorldGlacial.CLASSIC));
-        setting("older_hollows", () -> WorldHollows.set(WorldHollows.BEFORE));
+        setting("older_shapes", () -> WorldShapes.set(WorldShapes.BEFORE));
         setting("closed_seas", () -> WorldSeaIce.set(WorldSeaIce.CLASSIC));
         setting("no_beaches", () -> WorldCoast.set(WorldCoast.CLASSIC));
         setting("no_falls", () -> WorldFalls.set(WorldFalls.NONE));

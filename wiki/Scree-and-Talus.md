@@ -10,6 +10,9 @@ Setting: `worldgen.talus` in `config/terrain-diffusion-mc.properties` (default `
 rule (gravel on every slope of roughly 35-43 degrees, see [[Terrain and Scales]]). A world keeps the setting it was
 created with; a change in the config counts for new worlds only. Scale 1 (30 m blocks) always uses the older rule.
 
+This page describes the scree of **new worlds**. Worlds made up to preview 38 keep the thinner scree they have (a wedge of up to 8 m, spread more evenly
+along the foot of a cliff), also in land they generate later, so that new land meets the old (`feature_versions`, key `shapes`).
+
 ---
 
 ## The model

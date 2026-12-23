@@ -744,7 +744,7 @@ public final class LocalTerrainProvider {
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus() ? 0 : 1) << 13;   // 1 bit
         f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 14; // 1 bit
         f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldHollows.version() << 16;     // 1 bit
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldShapes.version() << 16;     // 1 bit
         return f;
     }
 
@@ -1106,6 +1106,11 @@ public final class LocalTerrainProvider {
         short[] a = new short[n];
         java.util.Arrays.fill(a, v);
         return a;
+    }
+
+    /** Nearness to open water of the columns of a tile and a ring of one block (see {@link WaterContext#waterNear()}), or null without rivers. */
+    private float[] waterNear(int i1, int j1, int H, int W, int scale) {
+        return rivers() == null ? null : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
     }
 
     /** The lakes of the cells within four pixels of native pixels (i1, j1) to (i2, j2). */
@@ -1667,15 +1672,24 @@ public final class LocalTerrainProvider {
                     climateRelief, sand, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
-        Talus.Tile talus = null;
+        short[] talus = null;
         if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
-            talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
-                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()),
-                    lakesNear(i1n, j1n, i2n, j2n));
-            if (talus.raises()) {
-                float[] near = rivers() == null ? null
-                        : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
-                Talus.applyRaise(elevOutBig, talus, rivers == null ? null : rivers.water(), rivers == null ? null : rivers.flow(), near, H, W, i1 - 1, j1 - 1, pixelSizeM);
+            if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
+                Talus.Tile t = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
+                        : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()),
+                        lakesNear(i1n, j1n, i2n, j2n));
+                if (t.raises()) {
+                    Talus.applyRaise(elevOutBig, t, rivers == null ? null : rivers.water(), rivers == null ? null : rivers.flow(),
+                            waterNear(i1, j1, H, W, scale), H, W, i1 - 1, j1 - 1, pixelSizeM);
+                }
+                talus = t.cls;
+            } else {
+                TalusBefore.Tile t = TalusBefore.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
+                        : (z, r0, c0, gh, gw, per) -> HillRelief.benchesBefore(pipeline, rivers(), z, gh, gw, r0, c0, per, scale, cacheStamp()));
+                if (t.raises()) {
+                    TalusBefore.applyRaise(elevOutBig, t, rivers == null ? null : rivers.water(), waterNear(i1, j1, H, W, scale), H, W);
+                }
+                talus = t.cls;
             }
         }
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
@@ -1712,7 +1726,7 @@ public final class LocalTerrainProvider {
         if (desert != null) data.desert = desert.classes(biomeFlat);   // feat-desert
         if (talus != null) {
             data.talus = new short[H][W];
-            for (int r = 0; r < H; r++) System.arraycopy(talus.cls, r * W, data.talus[r], 0, W);
+            for (int r = 0; r < H; r++) System.arraycopy(talus, r * W, data.talus[r], 0, W);
         }
         if (glacial != null) data.glacial = new GlacialDeposits.Tile(glacial, i1p, j1p, nH, nW, scale, i1, j1);
         return data;

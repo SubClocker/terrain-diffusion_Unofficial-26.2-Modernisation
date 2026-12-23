@@ -13,6 +13,12 @@ relief version 8 or newer at **scale 3 and up** (at scales 1 and 2 a block is 30
 created with (`feature_versions.hill_relief` in its saved settings), so its chunks always join; a change in the config
 counts for new worlds only.
 
+**Only in new worlds** (made after preview 38): the scree at the foot of cliffs as [[Scree and Talus]] describes it, the even
+and great faces and sharper rims of rock walls, the stronger ledges of sandstone, and the rarer, wider hollows of moraine and karst.
+In a world made before, villages, roads and brooks stand on the ground as it was, and a cliff would change in
+the middle where the generated land ends. So such a world keeps the older shapes everywhere, also in land it generates
+later (`feature_versions`, key `shapes`). To see a place you know with the new shapes, make a new world with the same seed.
+
 ---
 
 ## Hills: soil creep against running water
@@ -199,8 +205,7 @@ In karst the middle hollow is 83 m wide and 2.0 m deep, on the real ground 89 m 
 well: on moraine, relief narrower than 30 m varies by 0.2 m (standard deviation; real 0.15 to 0.23 m, before 1.4 m).
 
 Moraine still has more hollows than the lidar shows. That is meant: a survey from the air sees neither the hollows that have
-filled with water nor those that filled with peat and soil. Worlds made before keep their older ground
-(`feature_versions`, key `hollows`).
+filled with water nor those that filled with peat and soil. Worlds made before keep their older ground.
 
 ## No more fins
 

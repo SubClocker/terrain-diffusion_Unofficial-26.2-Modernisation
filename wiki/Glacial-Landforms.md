@@ -99,7 +99,7 @@ Only inside the former ice extent (before, this fine relief followed today's tem
   belt and on the tongues. In most regions there are one or two to the km², in the fields of dead ice some 17 to 40.
 
 How often they stand was counted on real ground: see "Hollows and mounds of flat ground" in [[Hills and Cliffs]]. Worlds made
-before have the older ones, up to 5 m high every 50 m.
+up to preview 38 keep the older ones, up to 5 m high every 50 m.
 
 These are part of the block-scale relief (worlds with detailed relief).
 

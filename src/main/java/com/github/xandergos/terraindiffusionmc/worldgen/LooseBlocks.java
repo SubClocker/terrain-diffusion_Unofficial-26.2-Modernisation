@@ -48,6 +48,7 @@ public final class LooseBlocks {
         }
         if (lo > hi) return;
         Scan s = new Scan(chunk, x0, z0, lo - 1, hi + 1);
+        final boolean single = com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured();
         int[] knobs = new int[16];
         int n = 0;
         for (int k = 0; k < 256; k++) {
@@ -56,7 +57,7 @@ public final class LooseBlocks {
                 if (b == OPEN || s.at(k & 15, y - 1, k >> 4) != OPEN) continue;
                 // the lowest block of a loose piece has nothing under it
                 if (b == ROCK) s.follow(k & 15, y, k >> 4);
-                if (s.knob(k & 15, y, k >> 4)) {
+                if (single && s.knob(k & 15, y, k >> 4)) {
                     if (n == knobs.length) knobs = java.util.Arrays.copyOf(knobs, 2 * n);
                     knobs[n++] = (y - s.lo) << 8 | k;
                 }

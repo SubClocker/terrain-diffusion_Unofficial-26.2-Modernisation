@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Formation;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Sequence;
@@ -41,7 +42,7 @@ public final class RockFaces {
     private static final double REPEAT = 3500.0;
     /** How unevenly a hillside's run is spent between hard and soft beds, on steep and on moderate hillsides. */
     private static final double CONTRAST_STEEP = 2.1, CONTRAST_MODERATE = 2.2;
-    /** The same in sandstone country (see the walls measured in the wiki, Hills and Cliffs). */
+    /** The same in sandstone country of new worlds (see the walls measured in the wiki, Hills and Cliffs). */
     private static final double SANDSTONE_STEEP = Double.parseDouble(System.getProperty("cst", "2.1")), SANDSTONE_MODERATE = Double.parseDouble(System.getProperty("csm", "2.2"));
     /** Half width (m, standard deviation) of the window of rock over which the mean slope is kept. */
     private static final double KEEP = 85.0;
@@ -87,6 +88,10 @@ public final class RockFaces {
         final float[] weak;
 
         Pile(Sequence seq, double[][] units, long salt) {
+            this(seq, units, salt, CONTRAST_STEEP, CONTRAST_MODERATE);
+        }
+
+        Pile(Sequence seq, double[][] units, long salt, double contrastSteep, double contrastModerate) {
             this.seq = seq;
             double period = 0, mean = 0, lava = seq == Geology.VOLCANIC_V1_SEQ ? 2 : 1;
             for (double[] u : units) {
@@ -154,9 +159,8 @@ public final class RockFaces {
                 soft = blur(soft, 14.0);
             }
             for (int i = 0; i <= n; i++) weak[i] = (float) soft[i % n];
-            boolean sand = seq == Geology.sequenceFor(BiomeClassifier.Province.SANDSTONE);
             double less = seq == null ? 0.85 : 1.0;   // walls of one rock are less even in their steepness than beds
-            double onSteep = less * (sand ? SANDSTONE_STEEP : CONTRAST_STEEP), onModerate = less * (sand ? SANDSTONE_MODERATE : CONTRAST_MODERATE);
+            double onSteep = less * contrastSteep, onModerate = less * contrastModerate;
             steep = spend(plain, onSteep);
             moderate = spend(plain, onModerate);
             steepThin = spend(g, onSteep);
@@ -251,6 +255,9 @@ public final class RockFaces {
 
     /** The piles by index; 0 is unbedded rock. */
     private static final Pile[] PILES;
+    /** Index of the pile of sandstone country, and that pile as new worlds have it (see {@link WorldShapes}). */
+    private static final int SANDSTONE = 1;
+    private static final Pile SANDSTONE_MEASURED;
     /** Index of the pile that holds the ramps of unbedded rock. */
     public static final int RAMPS;
 
@@ -265,6 +272,11 @@ public final class RockFaces {
         RAMPS = s.length;
         for (int i = 0; i < s.length; i++) PILES[i] = new Pile(s[i], s[i] == null ? CRYSTALLINE : units(s[i]), 0x51A7 + i);
         PILES[RAMPS] = new Pile(null, PANELS, 0x51C9);
+        SANDSTONE_MEASURED = new Pile(s[SANDSTONE], units(s[SANDSTONE]), 0x51A7 + SANDSTONE, SANDSTONE_STEEP, SANDSTONE_MODERATE);
+    }
+
+    private static Pile pile(int i) {
+        return i == SANDSTONE && WorldShapes.measured() ? SANDSTONE_MEASURED : PILES[i];
     }
 
     /** Whether soil covers a pile's beds even in dry country. */
@@ -282,7 +294,7 @@ public final class RockFaces {
      * {@code pile}, on a hillside of mean gradient {@code hillside}, the thin beds showing by {@code thin} (0..1).
      */
     public static float displacement(int pile, double depth, float hillside, float thin) {
-        return PILES[pile].at(depth, hillside, thin);
+        return pile(pile).at(depth, hillside, thin);
     }
 
     /** How weak the rock is (0..1) about a depth below the datum of a pile: clay, shale and tuff fail in slides. */
