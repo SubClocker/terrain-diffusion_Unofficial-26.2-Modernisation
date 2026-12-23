@@ -261,6 +261,16 @@ def exactPlacesCheck = tasks.register('exactPlacesCheck', JavaExec) {
 }
 check.dependsOn exactPlacesCheck
 
+// The water of a metre world's small streams lies below both banks, whichever way they end (a second, on made-up ground).
+def brookLevelsCheck = tasks.register('brookLevelsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when small streams that share a pond, end on each other or come from the cell\'s edge keep their water over a bank.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.BrookLevelsCheck'
+    maxHeapSize = '192m'
+}
+check.dependsOn brookLevelsCheck
+
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
     group = 'verification'

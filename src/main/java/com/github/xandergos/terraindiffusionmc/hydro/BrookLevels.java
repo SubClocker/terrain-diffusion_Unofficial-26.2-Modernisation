@@ -67,18 +67,23 @@ final class BrookLevels {
             RiverRouter.Reach r = reaches.get(id);
             // no lower than the water it ends in
             float floor = r.level[r.n - 1];
-            for (int o = onto[id], go = 0; o >= 0 && go < m; o = onto[o], go++) {
+            int go = 0;
+            for (int o = onto[id]; o >= 0 && go < m; o = onto[o], go++) {
                 RiverRouter.Reach to = reaches.get(o);
                 floor = Math.min(floor, stream[o] ? to.level[to.n - 1] : to.level[Math.min(to.n - 1, at[id] + 1)]);
                 if (!stream[o]) break;
             }
+            if (go == m) floor = -Float.MAX_VALUE;   // (round in a ring, into nothing)
             float[] lv = r.level.clone();
             float run = Float.MAX_VALUE;
             boolean edge = onEdge(r, 0);
+            float before = -Float.MAX_VALUE;
             for (int k = 0; k < r.n; k++) {
-                float bank = Math.min(k > 0 ? banks(r, k - 1, lakes, fg) : Float.MAX_VALUE, k + 1 < r.n ? banks(r, k, lakes, fg) : Float.MAX_VALUE) - BELOW_M;
-                if (edge) bank = Math.max(bank, r.level[k] - FALL * (r.along[k] - r.along[0]));
-                run = Math.min(run, bank);
+                float after = k + 1 < r.n ? over(r, k, lakes, fg) : -Float.MAX_VALUE;
+                float cut = Math.max(before, after) + BELOW_M;
+                before = after;
+                if (edge) cut = Math.min(cut, FALL * (r.along[k] - r.along[0]));
+                if (cut > 0f) run = Math.min(run, r.level[k] - cut);
                 for (int o = 0; o < m; o++) if (stream[o] && onto[o] == id && at[o] == k) run = Math.min(run, level[o][level[o].length - 1]);
                 lv[k] = Math.min(lv[k], Math.max(floor, run));
             }
@@ -128,10 +133,10 @@ final class BrookLevels {
         return Math.abs(c - Math.round(c)) * HydroNetwork.CELL * RES < 0.75f;
     }
 
-    /** The lowest ground beside a course between vertex k and the next: both banks and the middle. */
-    private static float banks(RiverRouter.Reach r, int k, List<RiverRouter.Lake> lakes, RiverRouter.FineGround fg) {
-        float di = r.i[k + 1] - r.i[k], dj = r.j[k + 1] - r.j[k], l = (float) Math.hypot(di, dj), low = Float.MAX_VALUE;
-        if (l <= 0f) return low;
+    /** How far (m) the water between vertex k and the next stands over the lowest ground beside it, both banks and the middle, at most (place by place: on a slope the ground falls with the water). */
+    private static float over(RiverRouter.Reach r, int k, List<RiverRouter.Lake> lakes, RiverRouter.FineGround fg) {
+        float di = r.i[k + 1] - r.i[k], dj = r.j[k + 1] - r.j[k], l = (float) Math.hypot(di, dj), most = -Float.MAX_VALUE;
+        if (l <= 0f) return most;
         int parts = Math.max(1, (int) Math.ceil(l * RES / EVERY_M));
         for (int s = 0; s <= parts; s++) {
             float f = (float) s / parts, i = r.i[k] + f * di, j = r.j[k] + f * dj;
@@ -139,9 +144,10 @@ final class BrookLevels {
             for (int q = 0; q < lakes.size() && !lake; q++) lake = lakes.get(q).covers(i, j);
             if (lake) continue;
             float off = (r.halfWidth[k] + f * (r.halfWidth[k + 1] - r.halfWidth[k]) + BESIDE_M) / RES / l;
-            low = Math.min(low, Math.min(fg.atCubic(i, j), Math.min(fg.atCubic(i - off * dj, j + off * di), fg.atCubic(i + off * dj, j - off * di))));
+            float bank = Math.min(fg.atCubic(i, j), Math.min(fg.atCubic(i - off * dj, j + off * di), fg.atCubic(i + off * dj, j - off * di)));
+            most = Math.max(most, r.level[k] + f * (r.level[k + 1] - r.level[k]) - bank);
         }
-        return low;
+        return most;
     }
 
     /** Which course a stream ends on (or at whose head), and between which of its vertices ({@code at} and the next). */
