@@ -422,9 +422,13 @@ final class Kit {
         return loose(on, b, i, row);
     }
 
-    /** Whether an open leaf hangs on a wall that has no window beside it any more: a room wall, a post or a chimney took its place. */
+    /**
+     * Whether an open leaf hangs on a wall that has no window beside it any more: a room wall, a post or a chimney took its place. A leaf
+     * that goes on down to the floor belongs to a gate thrown back against the wall.
+     */
     private boolean lone(BlockState b, int i) {
         if (!b.getValue(BlockStateProperties.OPEN)) return false;
+        for (int at = i, row = bw * bd; buf[at] == b; at -= row) if (at / row == LOW) return false;
         Direction o = b.getValue(BlockStateProperties.HORIZONTAL_FACING), a = o.getClockWise();
         int x = i % bw - o.getStepX(), z = i / bw % bd - o.getStepZ(), y = i / (bw * bd) - LOW;
         return raw(x, y, z).isSolidRender() && raw(x + a.getStepX(), y, z + a.getStepZ()).isSolidRender() && raw(x - a.getStepX(), y, z - a.getStepZ()).isSolidRender();

@@ -370,7 +370,7 @@ public final class BuildingCheck {
             }
         }
 
-        /** Open leaves on a wall have a window or a door beside them. */
+        /** Open leaves on a wall have a window or a door beside them, or go down to the floor as those of a gate do. */
         void shutters() {
             if (ruin) return;
             int n = 0, first = 0;
@@ -379,6 +379,9 @@ public final class BuildingCheck {
                 Direction o = b[i].getValue(TrapDoorBlock.FACING), a = o.getClockWise();
                 int x = x(i) - o.getStepX(), z = z(i) - o.getStepZ(), wall = at(x, y(i), z), p = at(x + a.getStepX(), y(i), z + a.getStepZ()), q = at(x - a.getStepX(), y(i), z - a.getStepZ());
                 if (wall < 0 || p < 0 || q < 0 || !b[wall].isSolidRender() || !b[p].isSolidRender() || !b[q].isSolidRender()) continue;
+                int down = i;
+                while (y(down) > GY && b[down] == b[i]) down -= nx * nz;
+                if (b[down] == b[i]) continue;   // a gate's leaf, thrown back against the wall
                 if (n++ == 0) first = i;
             }
             if (n > 0) add(found, 17, id + " " + n + " " + where(first) + " " + b[first].getBlock());
