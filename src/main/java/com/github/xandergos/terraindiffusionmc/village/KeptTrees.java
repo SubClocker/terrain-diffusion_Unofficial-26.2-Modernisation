@@ -75,7 +75,7 @@ final class KeptTrees {
 
     /** Trees that can stand for each other. */
     private static final Things.Tree[][] LIKE = {
-            {Things.Tree.APPLE, Things.Tree.PEAR, Things.Tree.CHERRY, Things.Tree.MULBERRY, Things.Tree.ALMOND, Things.Tree.FIG, Things.Tree.ORANGE, Things.Tree.HAZEL, Things.Tree.OLIVE},
+            {Things.Tree.APPLE, Things.Tree.PEAR, Things.Tree.CHERRY, Things.Tree.MULBERRY, Things.Tree.ALMOND, Things.Tree.FIG, Things.Tree.ORANGE, Things.Tree.HAZEL, Things.Tree.OLIVE, Things.Tree.FRUIT},
             {Things.Tree.POPLAR, Things.Tree.CYPRESS, Things.Tree.PINE, Things.Tree.STONE_PINE, Things.Tree.BIRCH, Things.Tree.PALM, Things.Tree.COCONUT},
             {Things.Tree.LINDEN, Things.Tree.PLANE, Things.Tree.OAK, Things.Tree.WALNUT, Things.Tree.CHESTNUT, Things.Tree.BIRCH, Things.Tree.ACACIA, Things.Tree.SHADE}};
 
@@ -124,8 +124,9 @@ final class KeptTrees {
         float wide = Math.min(sum / 8, least + 2f) + 0.6f, lowest = Math.min(full, p.clear() + (p.old() ? 5f : 2.6f));
         while (full > lowest && f.crown(full, f.radiusOpen) > wide) full = Math.max(lowest, full * 0.95f);
         boolean stout = p.old() && full < 0.8f * f.hLo && f.arch == TreeForm.Arch.SPREADING;
+        if (p.use() == Things.Use.ORCHARD && !palm(p.kind())) full = Math.min(full, ORCHARD_TOP - 0.5f);
         // trained against a wall: as high as the eaves let it, never long in the stem
-        if (p.use() == Things.Use.WALL) full = Math.min(p.room() - 0.3f, 3.3f + 1.4f * (float) u);
+        if (p.use() == Things.Use.WALL) full = Math.min(p.room() - 0.6f, 3.3f + 1.4f * (float) u);
         float height = full, years;
         if (p.age() == Things.Age.YOUNG) {
             height = Math.max(Math.min(full, 2.5f), full * (float) (0.4 + 0.25 * v));
@@ -138,15 +139,56 @@ final class KeptTrees {
     private static final ThreadLocal<LivingTreePlacer.Plan> PLAN = ThreadLocal.withInitial(LivingTreePlacer.Plan::new);
     private static final ThreadLocal<Neighbours> OTHERS = ThreadLocal.withInitial(Neighbours::new);
 
+    /** How high the fruit trees of an orchard get at the most, so that ladders reach. */
+    static final int ORCHARD_TOP = 7;
+
+    private static boolean palm(Things.Tree k) {
+        return k == Things.Tree.PALM || k == Things.Tree.COCONUT || k == Things.Tree.ACACIA;
+    }
+
+    /** Whether two trees, {@code d} blocks apart, can touch. */
+    static boolean touch(KeptTree a, KeptTree b, double d) {
+        return d < choose(a).radius() + choose(b).radius() + 3;
+    }
+
+    /**
+     * How high the air of each column belongs to another kept tree: to the one whose trunk is nearer in terms of its own
+     * reach. Both trees draw the same border, so no bough grows through another and it does not matter which stands first.
+     */
+    private static byte[] theirs(KeptTree k) {
+        if (k.near.length == 0) return null;
+        final int R = KeptTree.R;
+        byte[] to = new byte[KeptTree.W * KeptTree.W];
+        java.util.Arrays.fill(to, Byte.MIN_VALUE);
+        float r = choose(k).radius();
+        for (KeptTree.Near n : k.near) {
+            Choice o = choose(n.tree());
+            float mine = r * r, his = o.radius() * o.radius();
+            boolean first = n.dx() < 0 || n.dx() == 0 && n.dz() < 0;
+            int up = Math.max(-100, Math.min(100, n.dy() + (int) Math.ceil(o.height) + 2));
+            for (int z = -R; z <= R; z++)
+                for (int x = -R; x <= R; x++) {
+                    int ex = x - n.dx(), ez = z - n.dz();
+                    float a = (x * x + z * z) * his, b = (ex * ex + ez * ez) * mine;
+                    if ((b < a || b == a && first) && to[KeptTree.i(x, z)] < up) to[KeptTree.i(x, z)] = (byte) up;
+                }
+        }
+        return to;
+    }
+
     /** Where the tree may not grow: near walls, over ways, under paving. */
     static LivingTreePlacer.Limits limits(KeptTree k) {
+        // the windows of the floor above; the trees of an orchard stay below the boughs of the hedge
+        int top = k.p.use() == Things.Use.WALL ? k.p.room() : k.p.use() == Things.Use.ORCHARD && !palm(k.p.kind()) ? ORCHARD_TOP : Integer.MAX_VALUE;
+        // the trunk and the feet of the limbs stand in the clear way under the crown, but not in a street, where carts pass close by
+        boolean feet = !k.pit;
+        byte[] theirs = theirs(k);
         return new LivingTreePlacer.Limits() {
             @Override
             public boolean open(int x, int y, int z, boolean wood) {
-                if (!KeptTree.in(x, z)) return false;
+                if (!KeptTree.in(x, z) || y >= top || theirs != null && y <= theirs[KeptTree.i(x, z)]) return false;
                 int l = k.low[KeptTree.i(x, z)];
-                // the trunk and the feet of the limbs stand in the clear way under the crown
-                return y >= l || wood && l != KeptTree.NEVER && (y == l - 1 || Math.abs(x) <= 1 && Math.abs(z) <= 1) || x == 0 && z == 0;
+                return y >= l || feet && wood && l != KeptTree.NEVER && (y == l - 1 || Math.abs(x) <= 1 && Math.abs(z) <= 1) || x == 0 && z == 0;
             }
 
             @Override
