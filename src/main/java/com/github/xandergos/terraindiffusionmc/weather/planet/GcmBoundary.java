@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.weather.planet;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap;
+import com.github.xandergos.terraindiffusionmc.weather.SeaSurface;
 import com.github.xandergos.terraindiffusionmc.weather.Seasons;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 
@@ -9,7 +10,7 @@ import java.util.stream.IntStream;
 /**
  * The GCM's lower boundary, built from the planet's own large-scale climate map ({@link PlanetMap#trueClimate}) on the
  * GCM's Gaussian grid: land fraction, mean orography, the land-temperature and sea-surface climatologies through the
- * year (the mod's own seasonal cycles: {@link Seasons#tempOffset} on land, {@link Seasons#seaOffset} at sea, half a year
+ * year (the mod's own seasonal cycles: {@link Seasons#tempOffset} on land, {@link SeaSurface} at sea, half a year
  * apart in the south), sea ice, snow cover, the bare-land albedo and the soil-water availability.
  *
  * <p>SPEEDY reads all of these from observed climatologies. The planet has none, so the last three are priors from the
@@ -18,8 +19,8 @@ import java.util.stream.IntStream;
  * sheets (annual mean below -12 degC) are snow-covered all year;</li>
  * <li>bare-land albedo: 0.13 (forest) to 0.33 (desert) from the humidity index P/PET (Seasons#humidityIndex);</li>
  * <li>soil-water availability (SPEEDY's SWAV, 0 at the wilting point, 1 at field capacity) from the same index;</li>
- * <li>the sea-surface temperature is the map's sea-level air temperature (at least -1.8 degC), sea ice covering the sea
- * as that falls from -1 to -5 degC (SPEEDY: ice albedo 0.6, its surface at the air temperature).</li></ul>
+ * <li>the sea's surface temperature and ice are those of {@link SeaSurface} under the map's sea-level air (SPEEDY: ice
+ * albedo 0.6).</li></ul>
  */
 public final class GcmBoundary {
     /** Pentads in the seasonal tables. */
@@ -31,8 +32,8 @@ public final class GcmBoundary {
     final boolean[] landIce;
     /** Spectrally truncated orography (set by the model). */
     double[] phis, phisR, phisI;
-    /** Land temperature at the GCM's orography height (K) and the sea surface (degC, before ice), per pentad. */
-    final float[][] tLand, tSea;
+    /** Land temperature at the GCM's orography height (K), the sea's surface (degC, water and ice) and share of ice, per pentad. */
+    final float[][] tLand, tSea, seaIce;
     /** Annual-mean map near-surface air temperature (degC, at the GCM's orography) and precipitation (mm/yr). */
     final double[] tAirAnn, precipAnn;
     /** Near-surface air temperature the optional nudging relaxes to (K), refreshed with the surface. */
@@ -50,6 +51,7 @@ public final class GcmBoundary {
         landIce = new boolean[ngp];
         tLand = new float[NPENT][ngp];
         tSea = new float[NPENT][ngp];
+        seaIce = new float[NPENT][ngp];
         tAirAnn = new double[ngp];
         precipAnn = new double[ngp];
         t2Target = new double[ngp];
@@ -57,7 +59,7 @@ public final class GcmBoundary {
 
     /** A boundary from its stored fields (the cache written at world creation). */
     static GcmBoundary restore(int nlon, double[] latDeg, double[] fmask, double[] phi0, double[] swav, double[] alb0,
-                               boolean[] landIce, float[][] tLand, float[][] tSea, double[] tAirAnn, double[] precipAnn) {
+                               boolean[] landIce, float[][] tLand, float[][] tSea, float[][] seaIce, double[] tAirAnn, double[] precipAnn) {
         GcmBoundary b = new GcmBoundary(nlon, latDeg);
         System.arraycopy(fmask, 0, b.fmask, 0, b.ngp);
         System.arraycopy(phi0, 0, b.phi0, 0, b.ngp);
@@ -69,6 +71,7 @@ public final class GcmBoundary {
         for (int k = 0; k < NPENT; k++) {
             System.arraycopy(tLand[k], 0, b.tLand[k], 0, b.ngp);
             System.arraycopy(tSea[k], 0, b.tSea[k], 0, b.ngp);
+            System.arraycopy(seaIce[k], 0, b.seaIce[k], 0, b.ngp);
         }
         return b;
     }
@@ -135,7 +138,7 @@ public final class GcmBoundary {
         phi0[j] = g * zMean;
         precipAnn[j] = pMean;
         // land climate at the cell's mean orography (the map's own lapse rate from each sample's ground)
-        double[] land = new double[NPENT], sea = new double[NPENT];
+        double[] land = new double[NPENT], sea = new double[NPENT], ice = new double[NPENT];
         double tLandAnn = 0, tSeaAnn = 0, hiSum = 0;
         int nl = 0, ns = 0;
         for (int q = 0; q < n; q++) {
@@ -154,13 +157,13 @@ public final class GcmBoundary {
                 hiSum += Seasons.humidityIndex(p, t);
                 nl++;
             } else {
-                float tsl = t;
+                float air = Seasons.climateAmplitude(sd[q], t, p, 0);
                 for (int k = 0; k < NPENT; k++) {
-                    double doy = 5.0 * k + 2.5;
-                    double off = (1 - wS[q]) * Seasons.seaOffset(doy, tsl) + wS[q] * Seasons.seaOffset((doy + 182.5) % 365, tsl);
-                    sea[k] += tsl + off;
+                    double doy = 5.0 * k + 2.5, south = (doy + 182.5) % 365;
+                    sea[k] += (1 - wS[q]) * SeaSurface.surface(doy, t, air) + wS[q] * SeaSurface.surface(south, t, air);
+                    ice[k] += (1 - wS[q]) * SeaSurface.ice(doy, t, air) + wS[q] * SeaSurface.ice(south, t, air);
                 }
-                tSeaAnn += tsl;
+                tSeaAnn += t;
                 ns++;
             }
         }
@@ -177,12 +180,16 @@ public final class GcmBoundary {
             for (int k = 0; k < NPENT; k++) sea[k] = land[k] + 0.0065 * zMean;
             tSeaAnn = tLandAnn + 0.0065 * zMean;
         } else {
-            for (int k = 0; k < NPENT; k++) sea[k] /= ns;
+            for (int k = 0; k < NPENT; k++) {
+                sea[k] /= ns;
+                ice[k] /= ns;
+            }
             tSeaAnn /= ns;
         }
         for (int k = 0; k < NPENT; k++) {
             tLand[k][j] = (float) (land[k] + 273.15);
             tSea[k][j] = (float) sea[k];
+            seaIce[k][j] = (float) ice[k];
         }
         double hi = hiSum / nl;
         alb0[j] = 0.13 + 0.20 * (1 - sm(hi, 0.12, 0.65));
@@ -201,9 +208,8 @@ public final class GcmBoundary {
         for (int j = 0; j < ngp; j++) {
             double tl = tLand[k0][j] * (1 - f) + tLand[k1][j] * f;
             double ts = tSea[k0][j] * (1 - f) + tSea[k1][j] * f;   // degC
-            double sice = sm(-ts, 1.0, 5.0);
-            double sst = Math.max(-1.8, ts);
-            tsea[j] = 273.15 + (1 - sice) * sst + sice * ts;
+            double sice = seaIce[k0][j] * (1 - f) + seaIce[k1][j] * f;
+            tsea[j] = 273.15 + ts;
             albS[j] = SpeedyPhysics.ALBSEA + sice * (SpeedyPhysics.ALBICE - SpeedyPhysics.ALBSEA);
             tland[j] = tl;
             double sn = landIce[j] ? 1.0 : Math.max(0, Math.min(1, (-(tl - 273.15) + 2.0) / 5.0));
