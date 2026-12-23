@@ -107,8 +107,8 @@ public final class Digest {
             for (float j = l.minJ - 1.5f; j <= l.maxJ + 2; j++) mix(l.covers(i, j) ? 1 : 0);
     }
 
-    /** Where a cell's rivers are counted from: the middle of the world at scales 1 to 8, so no part of the sums made before it was kept. */
-    private static final java.util.Set<String> COUNTED_FROM = java.util.Set.of("oi", "oj", "seen");
+    /** Where a cell's rivers are counted from: the middle of the world at scales 1 to 8, so no part of the sums made before it was kept; and how much of the store it takes. */
+    private static final java.util.Set<String> COUNTED_FROM = java.util.Set.of("oi", "oj", "seen", "kept");
 
     private static List<Field> fields(Class<?> c) {
         List<Field> out = new ArrayList<>();
