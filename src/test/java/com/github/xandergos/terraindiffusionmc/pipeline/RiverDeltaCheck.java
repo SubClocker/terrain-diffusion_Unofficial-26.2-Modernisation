@@ -29,7 +29,7 @@ import java.util.Map;
  *       water on both sides, and at sea level the water right beside the bank is one block deep;</li>
  *   <li>the blocks of the ground, the water and the biomes are the same in two windows that overlap, at a silted arm and at the first fork;</li>
  *   <li>in a metre world, where a cell counts its rivers from the corner of a square of cells, every arm lies in the cell it
- *       runs through and on ground below its water;</li>
+ *       runs through and holds water in the finished tile;</li>
  *   <li>round its first fork the river, its arms and the brooks that join them all run: no still water lies beside a current.</li>
  * </ul>
  */
@@ -245,14 +245,21 @@ public final class RiverDeltaCheck {
         return again.delta(ci, cj);
     }
 
-    /** A metre world (its cells 128 and up count from another square than the mouth's cell): are the arms where they belong in every cell, and in the ground? */
+    /**
+     * A metre world (its cells 128 and up count from another square than the mouth's cell): are the arms where they belong in every
+     * cell, and does each run as water in the finished tiles, on both sides of that border?
+     */
     private static void metres(String name, float sand, float waves, float tide) throws Exception {
         if (!wants(name, "metres")) return;
         ExactPlaces.set(true);
         LocalTerrainProvider.startWorld(4940325895194806924L);
         WorldPipeline p = LocalTerrainProvider.livePipeline();
         RiverDelta d = forced(p, sand, waves, tide).delta(ci, cj);
-        int n = 0, lost = 0, high = 0, beyond = 0, fi = RiverRouter.origin(ci), fj = RiverRouter.origin(cj);
+        Field scale = WorldScaleManager.class.getDeclaredField("currentScale");
+        scale.setAccessible(true);
+        int s = 8, n = 0, lost = 0, beyond = 0, near = 0, far = 0, asked = 0, askedBeyond = 0, dry = 0, level = 0, fi = RiverRouter.origin(ci), fj = RiverRouter.origin(cj);
+        scale.set(null, s);
+        java.util.Set<Long> tiles = new java.util.HashSet<>();
         if (d != null) for (RiverRouter.Reach a : d.arms)
             for (int k = 0; k < a.n; k += 3) {
                 double i = fi + (double) a.i[k], j = fj + (double) a.j[k];
@@ -265,10 +272,20 @@ public final class RiverDeltaCheck {
                 }
                 n++;
                 if (!there) lost++;
-                if (c.oi != fi || c.oj != fj) beyond++;
-                if (k < a.n - 8 && p.getFineElevation(row, col, row + 1, col + 1)[0] > a.level[k]) high++;
+                boolean other = c.oi != fi || c.oj != fj;
+                if (other) beyond++;
+                if (k >= a.n - 8) continue;
+                int z = (int) Math.floor(i * s), x = (int) Math.floor(j * s), tz = Math.floorDiv(z, 256) * 256, tx = Math.floorDiv(x, 256) * 256;
+                if (!tiles.contains(((long) tz << 32) ^ (tx & 0xffffffffL)) && (other ? far++ : near++) >= 4) continue;
+                tiles.add(((long) tz << 32) ^ (tx & 0xffffffffL));
+                var t = LocalTerrainProvider.getInstance().fetchHeightmap(tz, tx, tz + 256, tx + 256);
+                asked++;
+                if (other) askedBeyond++;
+                if (t.water == null || t.water[z - tz][x - tx] == LocalTerrainProvider.HeightmapData.NO_WATER || t.heightmap[z - tz][x - tx] >= t.water[z - tz][x - tx]) dry++;
+                else if (Math.abs(t.water[z - tz][x - tx] - a.level[k]) > 30f / s) level++;   // (the water stands at a whole block)
             }
-        say(n > 0 && beyond > 0 && lost == 0 && high <= 0.02f * n, "%s, metre world: %d places on the arms, %d of them in cells that count from elsewhere, %d not in the cell they lie in, %d on ground over their water", name, n, beyond, lost, high);
+        say(n > 0 && beyond > 0 && lost == 0, "%s, metre world: %d places on the arms, %d of them in cells that count from elsewhere, %d not in the cell they lie in", name, n, beyond, lost);
+        say(askedBeyond > 0 && asked > askedBeyond && dry == 0 && level == 0, "%s, metre world: in %d finished tiles %d places on the arms, %d of them in cells that count from elsewhere: %d without water, %d with their water more than a block off", name, tiles.size(), asked, askedBeyond, dry, level);
         ExactPlaces.set(false);
         LocalTerrainProvider.startWorld(4940325895194806924L);
         done(name, "metres");
