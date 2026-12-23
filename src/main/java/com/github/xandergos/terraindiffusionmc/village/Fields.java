@@ -90,6 +90,22 @@ final class Fields {
                 else if (field(f.at[i]) && sink.writable(x0 + x, z0 + z)) f.column(x0 + x, z0 + z, i);
             }
         f.trees();
+        for (Land.Beast b : p.land.beasts) if (b.x() >> 4 == x0 >> 4 && b.z() >> 4 == z0 >> 4) f.beast(b);
+    }
+
+    /** Lets an animal graze where it was meant to, or on the next grass within a few steps in the same chunk. */
+    private void beast(Land.Beast b) {
+        for (int k = 0; k < 49; k++) {
+            int d = k == 0 ? 0 : k < 9 ? 1 : k < 25 ? 2 : 3, side = 2 * d + 1, e = k == 0 ? 0 : k - (side - 2) * (side - 2), leg = Math.max(1, 2 * d), q = e / leg, o = e % leg - d;
+            int x = b.x() + (q == 0 ? o : q == 1 ? d : q == 2 ? -o : -d), z = b.z() + (q == 0 ? -d : q == 1 ? o : q == 2 ? d : -o);
+            if (x >> 4 != x0 >> 4 || z >> 4 != z0 >> 4 || !sink.writable(x, z) || sink.waterSurface(x, z) != Integer.MIN_VALUE) continue;
+            Field f = at[(z - z0 + M) * N + x - x0 + M];
+            if (!field(f) || f.of != Use.PASTURE) continue;
+            int s = sink.surface(x, z);
+            if (!sink.get(x, s - 1, z).is(Blocks.GRASS_BLOCK) || sink.get(x, s, z).blocksMotion() || sink.get(x, s + 1, z).blocksMotion()) continue;
+            sink.spawnAnimal(x + 0.5, s, z + 0.5, b.type());
+            return;
+        }
     }
 
     /** A boundary stone beside the road where the land of the next village begins. */
@@ -318,8 +334,6 @@ final class Fields {
                     if (tuft > 0.55 && r < 26) sink.set(x, s, z, (r < 3 && p.hi > 0.7 ? Blocks.FERN : Blocks.SHORT_GRASS).defaultBlockState());
                     else if (tuft > 0.8 && r == 63) sink.set(x, s, z, p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true));   // a bush the sheep leave
                 } else if (r < (tuft > 0.72 ? 12 : 2)) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
-                // half of the pastures rest while the herd is on the others; herds of about four, so that a village's beasts cost the game little
-                if (!f.open && (id >>> 11 & 1) == 0 && SettlementIndex.unit(SettlementIndex.mix(h, 9, 322)) < Math.min(0.0015, 4.0 / (f.n * 16))) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
             }
             case MEADOW -> {
                 if (g == Grows.MOWN) {

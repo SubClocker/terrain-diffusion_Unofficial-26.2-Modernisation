@@ -48,6 +48,9 @@ public final class SettlementPlan {
     }
 
     public final List<Stand> stands = new ArrayList<>();
+    /** Beds in the houses, and by place (packed) those people of the houses who are not there at the start. */
+    public int beds;
+    final it.unimi.dsi.fastutil.longs.LongOpenHashSet away = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
 
     /**
      * A square: its corners clockwise, its walking level in the middle, with which entry of the history it was laid out, and

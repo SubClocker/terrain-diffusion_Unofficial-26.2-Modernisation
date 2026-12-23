@@ -60,6 +60,36 @@ final class StreetLife {
         return BlockPos.asLong(x, y, z);
     }
 
+    /** Somebody the houses are drawn with: where he stands and whose house it is. */
+    private record Person(long at, Plot of) {
+    }
+
+    /** One for each bed, and those who work in a building without beds. */
+    private final List<Person> asleep = new ArrayList<>(), working = new ArrayList<>();
+
+    /**
+     * Not every bed is taken: a place starts with nine people for ten beds, those who work in a mill or a hall counted, so
+     * that travellers can settle and families can grow. The others are left out, first one of a larger household.
+     */
+    private void census() {
+        int beds = asleep.size(), people = beds == 0 ? working.size() : Math.max(1, beds * 9 / 10), stay = Math.min(beds, Math.max((beds + 1) / 2, people - working.size()));
+        f.p.beds = beds;
+        java.util.Comparator<Person> lot = java.util.Comparator.<Person>comparingLong(a -> SettlementIndex.mix(a.at, 9, 10)).thenComparingLong(a -> a.at);
+        asleep.sort(lot);
+        working.sort(lot);
+        java.util.Map<Plot, Integer> left = new java.util.IdentityHashMap<>();
+        for (Person a : asleep) left.merge(a.of, 1, Integer::sum);
+        for (int most = 4; most >= 0; most--)   // from the largest households first
+            for (Person a : asleep) {
+                if (beds <= stay) break;
+                if (left.get(a.of) <= most || f.p.away.contains(a.at)) continue;
+                f.p.away.add(a.at);
+                left.merge(a.of, -1, Integer::sum);
+                beds--;
+            }
+        for (int k = 0; k < working.size() - Math.max(0, people - stay); k++) f.p.away.add(working.get(k).at);
+    }
+
     void probe() {
         for (Plot q : f.plots) {
             if (q.gone || q.type.ownGround()) continue;
@@ -68,7 +98,7 @@ final class StreetLife {
             int x0 = q.minX - 1, z0 = q.minZ - 1, x1 = q.minX + q.sizeX(), z1 = q.minZ + q.sizeZ(), y0 = q.gy, y1 = q.gy + 8;
             BuildingCatalogue.build(b, new BlockSink() {
                 public boolean writable(int x, int z) {
-                    return x >= x0 && x <= x1 && z >= z0 && z <= z1 && (x < x0 + 5 || x > x1 - 5 || z < z0 + 5 || z > z1 - 5);
+                    return x >= x0 && x <= x1 && z >= z0 && z <= z1;
                 }
 
                 public BlockState get(int x, int y, int z) {
@@ -77,7 +107,7 @@ final class StreetLife {
                 }
 
                 public void set(int x, int y, int z, BlockState s) {
-                    if (y < y0 || y > y1 || !writable(x, z)) return;
+                    if (y < y0 || y > y1 || !writable(x, z) || x >= x0 + 5 && x <= x1 - 5 && z >= z0 + 5 && z <= z1 - 5) return;
                     if (s.isAir()) built.remove(key(x, y, z));
                     else built.put(key(x, y, z), s);
                 }
@@ -99,9 +129,11 @@ final class StreetLife {
                 }
 
                 public void spawnVillager(double x, double y, double z, String profession) {
+                    (profession == null ? asleep : working).add(new Person(key((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z)), q));
                 }
             });
         }
+        census();
         for (var e : built.long2ObjectEntrySet()) if (e.getValue().getBlock() instanceof LanternBlock) lit.add(new int[]{BlockPos.getX(e.getLongKey()), BlockPos.getY(e.getLongKey()), BlockPos.getZ(e.getLongKey())});
         lit.sort((a, c) -> a[0] != c[0] ? a[0] - c[0] : a[2] != c[2] ? a[2] - c[2] : a[1] - c[1]);
     }

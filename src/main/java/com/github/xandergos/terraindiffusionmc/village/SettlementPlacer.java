@@ -49,7 +49,7 @@ public final class SettlementPlacer {
 
     /** Buildings and streets of one plan in one chunk of the plan's own frame. */
     static void draw(SettlementPlan p, BlockSink sink, int chunkX, int chunkZ) {
-        BlockSink mason = new Paving.Mason(sink);
+        BlockSink mason = new Paving.Mason(sink, p.away);
         yards(p, sink, chunkX << 4, chunkZ << 4);
         for (BuildingSite b : p.buildings) if (touches(b, chunkX << 4, chunkZ << 4)) BuildingCatalogue.place(b, mason);
         p.work.draw(sink, chunkX, chunkZ);

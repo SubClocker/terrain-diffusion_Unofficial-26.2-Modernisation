@@ -122,8 +122,12 @@ final class Paving {
         LAID.put(Blocks.PACKED_MUD, Blocks.MUD_BRICKS.defaultBlockState());
     }
 
-    /** A world into which stone is only ever laid ({@link #laid}). */
-    record Mason(BlockSink w) implements BlockSink {
+    /** A world into which stone is only ever laid ({@link #laid}); {@code away}: people of the houses who are not there, by place. */
+    record Mason(BlockSink w, it.unimi.dsi.fastutil.longs.LongSet away) implements BlockSink {
+        Mason(BlockSink w) {
+            this(w, it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET);
+        }
+
         public boolean writable(int x, int z) { return w.writable(x, z); }
         public BlockState get(int x, int y, int z) { return w.get(x, y, z); }
         public void set(int x, int y, int z, BlockState s) { w.set(x, y, z, laid(s)); }
@@ -131,7 +135,7 @@ final class Paving {
         public int waterSurface(int x, int z) { return w.waterSurface(x, z); }
         public int minY() { return w.minY(); }
         public int maxY() { return w.maxY(); }
-        public void spawnVillager(double x, double y, double z, String prof) { w.spawnVillager(x, y, z, prof); }
+        public void spawnVillager(double x, double y, double z, String prof) { if (!away.contains(net.minecraft.core.BlockPos.containing(x, y, z).asLong())) w.spawnVillager(x, y, z, prof); }
         public void spawnAnimal(double x, double y, double z, String type) { w.spawnAnimal(x, y, z, type); }
         public boolean plant(KeptTree t) { return w.plant(t); }
         public void sign(int x, int y, int z, BlockState s, String[] lines) { w.sign(x, y, z, s, lines); }

@@ -159,7 +159,9 @@ public final class GrowthCheck {
     private static int drawn, broken, thin, houses, warned, flooded, waterside, doors, shut, barred, noticed;
     /** More animals than this in one chunk, or in a place with its fields, would cost the game dearly. */
     private static final int CROWD = 16, HERD = 160;
-    private static int animals, crowd, people, gathered;
+    private static int animals, crowd, people, gathered, herds, bare, beds, folks;
+    private static String crammed = "";
+    private static final Map<String, Integer> bedless = new TreeMap<>();
     private static String crowded = "";
     private static String fault = "", runs = "", closed = "";
 
@@ -173,6 +175,7 @@ public final class GrowthCheck {
         /** Animals and people by chunk. */
         final Map<Long, Integer> beasts = new HashMap<>();
         final Map<Long, Integer> people = new HashMap<>();
+        final List<double[]> at = new ArrayList<>();
         int chunkX, chunkZ;
 
         Ground(boolean all) {
@@ -228,6 +231,7 @@ public final class GrowthCheck {
 
         @Override
         public void spawnAnimal(double x, double y, double z, String type) {
+            at.add(new double[]{x, z});
             beasts.merge(BlockPos.asLong((int) Math.floor(x) >> 4, 0, (int) Math.floor(z) >> 4), 1, Integer::sum);
         }
     }
@@ -420,6 +424,12 @@ public final class GrowthCheck {
     /** With -Dplans=true nothing is drawn. */
     private static final boolean PLANS = Boolean.getBoolean("plans");
 
+    private static int beds(Ground g) {
+        int n = 0;
+        for (BlockState b : g.put.values()) if (b.getBlock() instanceof net.minecraft.world.level.block.BedBlock && b.getValue(net.minecraft.world.level.block.BedBlock.PART) == net.minecraft.world.level.block.state.properties.BedPart.FOOT) n++;
+        return n;
+    }
+
     private static int sum(Map<Long, Integer> n) {
         return n.values().stream().mapToInt(i -> i).sum();
     }
@@ -462,12 +472,24 @@ public final class GrowthCheck {
         crowd = Math.max(crowd, most);
         people = Math.max(people, folk);
         gathered = Math.max(gathered, together);
+        if (wide && net != null) {   // every herd that was planned has somebody on its pasture
+            Set<FieldNet.Field> grazed = new HashSet<>(), met = new HashSet<>();
+            for (Land.Beast b : p.land.beasts) grazed.add(net.at(b.x() + 0.5, b.z() + 0.5));
+            for (double[] q : g.at) met.add(net.at(q[0], q[1]));
+            herds += grazed.size();
+            for (FieldNet.Field f : grazed) if (!met.contains(f)) bare++;
+        }
         if (most > CROWD || herd > HERD) crowded += " " + p.centreX + " " + p.centreZ + " has " + herd + " animals, " + most + " in one chunk;";
+        int here = beds(g);   // with those of the farms and inns outside
+        beds += here;
+        folks += folk;
+        if (folk > here) crammed += " " + p.centreX + " " + p.centreZ + " has " + folk + " people for " + here + " beds;";
         if (together > CROWD || folk > 5 * p.buildings.size() + 20) crowded += " " + p.centreX + " " + p.centreZ + " has " + folk + " people, " + together + " in one chunk;";
         for (BuildingSite b : p.buildings) {
             Ground one = new Ground(true);
             BuildingCatalogue.place(b, one);
-            int want = 0, have = 0;
+            int want = 0, have = 0, sleep = beds(one);
+            if (sleep < b.type().beds(b.variant()) && b.repair() > 0) bedless.merge(b.type() + " " + b.variant(), b.type().beds(b.variant()) - sleep, Integer::sum);
             Map<String, Integer> gone = new TreeMap<>();
             StringBuilder where = new StringBuilder();
             for (var e : one.put.entrySet()) {
@@ -678,13 +700,14 @@ public final class GrowthCheck {
         System.out.println((filled == 0 ? "PASS " : "FAIL ") + filled + " columns of rivers are built over by something else than bridges and jetties");
         boolean whole = broken == 0 && thin == 0 && warned == 0;
         System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
-        System.out.println((crowded.isEmpty() ? "PASS " : "FAIL ") + "at most " + animals + " animals in a place, " + crowd + " in one chunk; at most " + people + " people, " + gathered + " in one chunk" + crowded);
+        System.out.println((crammed.isEmpty() ? "PASS " : "FAIL ") + folks + " people for " + beds + " beds" + crammed + (bedless.isEmpty() ? "" : "; fewer beds than the type says: " + bedless));
+        System.out.println((crowded.isEmpty() && bare == 0 ? "PASS " : "FAIL ") + "at most " + animals + " animals in a place, " + crowd + " in one chunk; at most " + people + " people, " + gathered + " in one chunk; " + bare + " of " + herds + " herds have no animal" + crowded);
         System.out.println((flooded == 0 ? "PASS " : "FAIL ") + flooded + " of " + waterside + " houses by the water have some at their edge that stands higher than their floor" + runs);
         System.out.println((leaks.isEmpty() ? "PASS " : "FAIL ") + "cells beside water that the villages have opened: " + out + leaks);
         System.out.println((shut == 0 ? "PASS " : "FAIL ") + shut + " of " + doors + " front doors have no way to a street, two blocks high and without a jump of more than one" + closed);
         System.out.println(String.format(Locale.ROOT, "%s %.2f %% of %d walked blocks near houses have no light", darkness < 0.01 * walked ? "PASS" : "DARK", 100.0 * darkness / Math.max(1, walked), walked) + (lanes == 0 ? "" : String.format(Locale.ROOT, "; of %d in the back lanes of poor places %.1f %%", lanes, 100.0 * unlit / lanes)) + shades);
         System.out.println((steep == 0 && lips == 0 ? "PASS " : "CART ") + steep + " of " + road + " samples of main roads climb more than one in six" + climbs + " " + lips + " have a step of more than half a block" + steps);
         System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
-        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && crowded.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
+        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && crowded.isEmpty() && bare == 0 && crammed.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
     }
 }
