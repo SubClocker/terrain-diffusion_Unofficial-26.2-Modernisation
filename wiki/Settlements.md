@@ -88,9 +88,10 @@ Where grain does not ripen people live from stock or from the sea. Each settleme
 follows it: hay meadows and pasture instead of wheat, a harbour instead of roads.
 
 - **Farming** as above: it needs a warmest month of 10 to 16 degC and more.
-- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, best from
-  900, and enough rain for grass. Slopes that no plough can use still count. Hamlets at least twice as far apart as
-  villages in the best farmland.
+- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, and with
+  enough rain for grass. A few farms stand just above that limit, in warm valleys and on inner shores; from there their
+  number grows evenly up to 500 degree-days. Slopes that no plough can use still count. Hamlets at least twice as far
+  apart as villages in the best farmland.
 - **Fishing** (fish, seals, birds): on cold coasts whose warmest month reaches at least 3 degC at the shore, more of
   them the longer the sea is free of ice.
 
@@ -180,8 +181,9 @@ No high wall surrounds them: a hedge, a low dry wall, a fence, or nothing at all
 road comes from, that of the nearest settlement. An island is reached by boat.
 
 **In the world** each is planned once on the finished ground, and every chunk draws its part, in any order. Where a road
-already crosses its ground nothing is built. A path leads from the gate to the nearest road if there is one within about
-60 blocks; otherwise it runs some 45 blocks towards the settlement and is overgrown further out. Fields, trees and plants
+already crosses its ground nothing is built. A road of its own leads to it from the nearest settlement that has roads: a
+trodden path to a hermitage, a small house or a ruin, a country road to an abbey. Where the sea lies between there is
+none. Travellers walk it too: they rest at the gate and go back. Fields, trees and plants
 keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves no room the house is smaller, and
 where nothing fits there is none, on the map neither.
 
@@ -213,7 +215,8 @@ things more than far ones. The walls then need ground that is gentle enough and 
 follow, and no road runs through them. Where nothing is good enough there is no castle.
 
 Water comes from a stream beside the wall, else from a well, in dry country and on bare rock from a cistern. The gate is
-on the side where the ground is most level, and a path leads from there towards the town.
+on the side where the ground is most level. A road leads there from the town, no steeper than 1 in 6 so that wagons get
+up, with bends where the hill is steeper; to a watch tower it is a path.
 
 All of these numbers are design values of the mod.
 
