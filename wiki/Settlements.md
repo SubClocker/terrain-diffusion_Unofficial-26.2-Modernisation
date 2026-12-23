@@ -329,7 +329,7 @@ Shapes, sizes and numbers are a choice of the mod.
 - Every tree in the paving has a bed one can see, three blocks wide: trodden earth in plain places, then turf (with moss in
   the wet hills, with needles in the cold) with stones across its corners, turf in a kerb of another stone, and in the richest
   streets a grate over the roots. The grate lies only where there is paving on all sides; at the green edge of a way the grass
-  runs in round the trunk.
+  runs in round the trunk. A tree stands only where at least three sides of its trunk are open earth.
 - Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.
 - Signposts, boards, lamps, benches and wells keep two free blocks from every trunk, market stalls three.
 
@@ -342,6 +342,7 @@ a wall, chains or a railing. Nets, tubs, barrels, boards, firewood and, by the s
 of them on a poor quay than on a rich one. A poor sea quay always has a stretch where fish dries, and boats are drawn up
 where the bank beside it is flat. Stairs end on a landing level with the water, ladders go down into it, and rich quays have a customs booth.
 Trees stand right behind the parapet, but none where a boat lands or before the stairs.
+Where a slanting bank leaves no room for what a stretch is for, single bushes or goods break the long empty row.
 
 ### Along the streets
 
@@ -350,7 +351,11 @@ Trees stand right behind the parapet, but none where a boat lands or before the 
   dry country. Things stand in the row before the wall, never in the walking line, and at least two blocks of every
   street stay free.
 - How much there is goes by the rank of the street, the wealth of the place and its size, in six steps as with the squares.
-- Lanes narrower than about five blocks have their lanterns on the house walls.
+- Lanes narrower than about five blocks have their lanterns on the house walls. Lamps reach twelve blocks round every house;
+  quays, squares and the main streets of the core have them everywhere. Back lanes of poor places stay dark.
+- A terrace street on a slope is furnished as a street, not as a quay: benches that look out over the slope, firewood and
+  barrels at the foot of the houses, climbers and low bushes at the wall. The row at the parapet and the way stay free, and
+  no trees, bollards or cranes stand there.
 - Leftover corners beside a street may have a well for the quarter, a tree with a bench, an arbour or a group of bushes.
 
 All sizes, shares and steps in these four sections are choices of the mod.

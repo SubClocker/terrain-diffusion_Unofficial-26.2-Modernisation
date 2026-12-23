@@ -81,7 +81,7 @@ final class StreetLight {
         return best;
     }
 
-    /** Columns within twelve blocks of a house, and all quays and squares. */
+    /** Columns within twelve blocks of a house, all quays and squares, and the main streets of the core also where no house stands at them. */
     private boolean[] near() {
         boolean[] near = new boolean[t.w * t.h];
         for (Plot q : f.plots) {
@@ -89,7 +89,13 @@ final class StreetLight {
             for (int z = Math.max(t.z0, q.minZ - 12); z < Math.min(t.z0 + t.h, q.minZ + q.sizeZ() + 12); z++)
                 for (int x = Math.max(t.x0, q.minX - 12); x < Math.min(t.x0 + t.w, q.minX + q.sizeX() + 12); x++) near[t.i(x, z)] = true;
         }
-        for (int i = 0; i < near.length; i++) near[i] |= l.kind[i] == Layout.QUAY || l.kind[i] == Layout.SQUARE;
+        java.util.Set<Long> main = new java.util.HashSet<>();
+        for (Way w : f.ways) if (w.rank <= 1) main.add((long) w.owner);
+        for (int i = 0; i < near.length; i++) {
+            byte k = l.kind[i];
+            near[i] |= k == Layout.QUAY || k == Layout.SQUARE || (k == Layout.STREET || k == Layout.KERB) && main.contains((long) l.owner[i])
+                    && Math.hypot(t.x0 + i % t.w - f.p.centreX, t.z0 + i / t.w - f.p.centreZ) <= f.p.coreRadius;
+        }
         return near;
     }
 
