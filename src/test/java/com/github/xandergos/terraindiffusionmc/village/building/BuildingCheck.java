@@ -49,12 +49,12 @@ import java.util.TreeMap;
  * outside the plot; all blocks hang together with the ground; every door is walked through from the street; every bed,
  * and workplace is reached on foot by a villager (no ladders, no shut gates, no step of more than a block), every floor by a
  * player who opens gates; each has the beds its type promises; no hole in a floor to fall through; no floor under a roof without lamp light, so no monster
- * appears indoors; no still water with air at its side, which would run out into the yard. At the end the time per building, after warming up.
+ * appears indoors; no still water with air at its side, which would run out into the yard; no flower pots standing about outdoors. At the end the time per building, after warming up.
  */
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire", "water runs out"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire", "water runs out", "flower pot in the open"};
     /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
     private static final int PATIENCE = 5;
     /** The most animals one building may bring with it; a byre or a coop holds about four. */
@@ -389,6 +389,29 @@ public final class BuildingCheck {
             }
         }
 
+        /** Pots stand indoors, on a shelf before a window or up on a roof, never in the yard or by the street, not even under the eaves. */
+        void pots() {
+            for (int i = 0; i < b.length; i++) {
+                if (!(b[i].getBlock() instanceof net.minecraft.world.level.block.FlowerPotBlock) || y(i) > Math.max(GY, w.g(x(i), z(i))) + 1) continue;
+                int under = at(x(i), y(i) - 1, z(i));
+                if (under >= 0 && b[under].getBlock() instanceof TrapDoorBlock) continue;   // the shelf
+                boolean open = sky(i);
+                for (Direction d : Direction.Plane.HORIZONTAL) {
+                    int j = at(x(i) + d.getStepX(), y(i), z(i) + d.getStepZ());
+                    open |= j >= 0 && b[j].isAir() && sky(j);
+                }
+                if (!open) continue;
+                add(found, 21, id + " " + where(i) + " " + b[i].getBlock());
+                return;
+            }
+        }
+
+        /** Nothing but leaves and small things above the cell. */
+        private boolean sky(int i) {
+            for (i += nx * nz; i < b.length; i += nx * nz) if (b[i].blocksMotion() && !(b[i].getBlock() instanceof net.minecraft.world.level.block.LeavesBlock)) return false;
+            return true;
+        }
+
         /** Open leaves on a wall have a window or a door beside them, or go down to the floor as those of a gate do. */
         void shutters() {
             if (ruin) return;
@@ -434,6 +457,7 @@ public final class BuildingCheck {
             hearths();
             shutters();
             water();
+            pots();
             walk(true);
             doors();
             floors();
