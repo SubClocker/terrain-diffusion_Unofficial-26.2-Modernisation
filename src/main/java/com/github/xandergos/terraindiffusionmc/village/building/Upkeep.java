@@ -331,7 +331,7 @@ final class Upkeep {
     /** Everything that no longer hangs together with the ground, or has lost what it was fixed to, comes down. */
     private void settle() {
         int w = k.w, d = k.d + k.garden, top = k.top() + 1;
-        for (int round = 0; round < 3; round++) {
+        for (int round = 0; round < 6; round++) {
             BitSet held = new BitSet();
             java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
             for (int y = -1; y <= 0; y++) for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) if (!k.free(x, y, z)) { held.set(k.index(x, y, z)); q.add(new int[]{x, y, z}); }
@@ -366,6 +366,6 @@ final class Upkeep {
             return x + back.getStepX() >= 0 && z + back.getStepZ() >= 0 && x + back.getStepX() < k.w && k.free(x + back.getStepX(), y, z + back.getStepZ());
         }
         if (t instanceof net.minecraft.world.level.block.CarpetBlock || t instanceof net.minecraft.world.level.block.FlowerPotBlock || t instanceof net.minecraft.world.level.block.CandleBlock || t instanceof net.minecraft.world.level.block.PressurePlateBlock || t instanceof net.minecraft.world.level.block.VegetationBlock) return k.free(x, y - 1, z);
-        return false;
+        return k.unheld(x, y, z);
     }
 }

@@ -329,7 +329,7 @@ final class Kit {
         for (int j = 0; j < n; j++) buf[at[j]] = to[j];
         for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
             BlockState b = buf[i];
-            if (b == null || b.canOcclude()) continue;
+            if (b == null || b.isSolidRender()) continue;
             if (b.getBlock() instanceof LanternBlock) hold(i, row); else if (b.getBlock() instanceof BellBlock) ring(i, row); else if (falls(b, i, row)) buf[i] = AIR;
         }
         for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
@@ -362,7 +362,9 @@ final class Kit {
     /** A bell under a ceiling holds on to it like a lantern; where there is none it stands on the floor, or goes. */
     private void ring(int i, int row) {
         BlockState b = buf[i];
-        if (b.getValue(BlockStateProperties.BELL_ATTACHMENT) != BellAttachType.CEILING || i < row || i + 2 * row >= buf.length) return;
+        BellAttachType how = b.getValue(BlockStateProperties.BELL_ATTACHMENT);
+        if (how == BellAttachType.SINGLE_WALL || how == BellAttachType.DOUBLE_WALL) { if (loose(b.getValue(BlockStateProperties.HORIZONTAL_FACING), b, i, row)) buf[i] = AIR; return; }
+        if (how != BellAttachType.CEILING || i < row || i + 2 * row >= buf.length) return;
         BlockState up = buf[i + row] == null ? AIR : buf[i + row];
         if (carries(up, Direction.DOWN)) return;
         if (up.hasProperty(BlockStateProperties.SLAB_TYPE)) buf[i + row] = up.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
@@ -375,6 +377,13 @@ final class Kit {
             minRow = Math.min(minRow, i / row - 1);
         } else if (buf[i - row] != null && carries(buf[i - row], Direction.UP)) buf[i] = b.setValue(BlockStateProperties.BELL_ATTACHMENT, BellAttachType.FLOOR);
         else buf[i] = AIR;
+    }
+
+    /** The same rule for a cell while drawing goes on (see {@link #falls}). */
+    boolean unheld(int x, int y, int z) {
+        int i = index(x, y, z), row = bw * bd;
+        BlockState b = i < row || i + row >= buf.length ? null : buf[i];
+        return b != null && !b.isSolidRender() && falls(b, i, row);
     }
 
     /** Whether something fixed to a wall, a floor or a ceiling has nothing to be fixed to: the game drops it as soon as a block beside it changes. */
@@ -390,6 +399,12 @@ final class Kit {
             default -> b.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
         };
         else return false;
+        return loose(on, b, i, row);
+    }
+
+    /** Whether the block on that side does not hold it. */
+    private boolean loose(Direction on, BlockState b, int i, int row) {
+        Block k = b.getBlock();
         int x = i % bw + on.getStepX(), y = i / row - LOW + on.getStepY(), z = i / bw % bd + on.getStepZ();
         BlockState at = x < 0 || z < 0 || x >= bw || z >= bd ? null : buf[i + on.getStepX() + bw * on.getStepZ() + row * on.getStepY()];
         if (at == null) return y >= ground(x, z);   // nothing drawn there: the open air, or the ground
