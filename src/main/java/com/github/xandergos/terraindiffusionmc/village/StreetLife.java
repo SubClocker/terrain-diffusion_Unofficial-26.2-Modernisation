@@ -821,7 +821,6 @@ final class StreetLife {
         List<int[]> doors = new ArrayList<>();
         for (Plot q : f.plots) if (!q.gone) for (int[] d : f.doorsOf(q)) doors.add(new int[]{q.wx(d[0], d[1]), q.wz(d[0], d[1])});
         for (Way w : f.ways) {
-            if (!w.street()) continue;
             Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x5F, w.owner));
             double since = w.r.s[0];   // where the last green was
             int from = 0;
