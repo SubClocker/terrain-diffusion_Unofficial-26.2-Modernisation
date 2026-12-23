@@ -74,6 +74,7 @@
     "smooth.LevelClipSmoothMixin",
     "smooth.LevelSmoothMixin",
     "smooth.MoveControlSmoothMixin",
+    "smooth.NaturalSpawnerSmoothMixin",
     "smooth.ServerMoveSmoothMixin",
     "smooth.WalkNodeEvaluatorSmoothMixin",
     "sun.AttributeTrackSamplerAccessor",

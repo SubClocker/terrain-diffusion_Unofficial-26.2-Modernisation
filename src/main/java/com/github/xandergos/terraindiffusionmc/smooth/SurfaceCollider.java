@@ -60,6 +60,8 @@ public final class SurfaceCollider {
     private boolean any;
     /** Whether the ground is another one than at the last look, so that the box may be in it. */
     boolean changed;
+    /** What is left of the way out of the ground for the one whose surroundings these are. */
+    final double[] rest = new double[3];
     /** Whether nothing else is there to bump into: 1 yes, -1 no, 0 not known yet. */
     private int alone;
     private double fromX, fromY, fromZ, toX, toY, toZ;
@@ -611,10 +613,15 @@ public final class SurfaceCollider {
     /**
      * The nearest place out of the ground for a box that is in it.
      *
-     * @param out gets how far to go
+     * @param out gets how far to go; holds what is left of the way found before, or nothing but zeros
      * @return whether there is one near enough
      */
     boolean out(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, Place other, double[] out) {
+        // the rest of a way found before comes first: from halfway there the places looked at below can all miss a tight spot
+        if ((out[0] != 0 || out[1] != 0 || out[2] != 0) && !meets(minX + out[0], minY + out[1], minZ + out[2], maxX + out[0], maxY + out[1], maxZ + out[2])
+                && other.free(out[0], out[1], out[2])) {
+            return true;
+        }
         for (int i = 0; i < WAYS.length; i += 3) {
             double x = WAYS[i], y = WAYS[i + 1], z = WAYS[i + 2];
             if (!meets(minX + x, minY + y, minZ + z, maxX + x, maxY + y, maxZ + z) && other.free(x, y, z)) {
