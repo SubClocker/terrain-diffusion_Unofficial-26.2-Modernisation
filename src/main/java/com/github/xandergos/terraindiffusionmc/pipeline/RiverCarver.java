@@ -858,7 +858,8 @@ final class RiverCarver {
     /**
      * The heights are stored so that the deep sea fits into the world: under sea level the first block is 7 m, the next 9 m.
      * The bed of a river there would lie one block under the water whatever the river's depth. It gets the depth it has in
-     * blocks above the sea. The last step on a tile's heights, so nothing that reads slopes takes a bed for a cliff.
+     * blocks above the sea, but a single one right beside the bank, so that who swims there can wade out. The last step on a
+     * tile's heights, so nothing that reads slopes takes a bed for a cliff.
      *
      * @param elev heights (m) of H x W blocks
      * @param r    the rivers of these blocks and one more all round
@@ -870,7 +871,9 @@ final class RiverCarver {
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++) {
                 int p = y * W + x, q = (y + 1) * (W + 2) + x + 1;
-                if (!(elev[p] < 0f) || r.water()[q] == NO_WATER || r.bed()[q] == 0) continue;
+                short[] w = r.water();
+                if (!(elev[p] < 0f) || w[q] == NO_WATER || r.bed()[q] == 0) continue;
+                if (w[q - 1] == NO_WATER || w[q + 1] == NO_WATER || w[q - W - 2] == NO_WATER || w[q + W + 2] == NO_WATER) continue;
                 int bed = sea + (int) Math.floor(elev[p] / bm);
                 if (yOf(toShort(elev[p]), scale) <= bed) continue;
                 if (bed != last) {
