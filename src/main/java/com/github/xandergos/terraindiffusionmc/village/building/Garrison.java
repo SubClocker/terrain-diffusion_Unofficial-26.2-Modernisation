@@ -48,7 +48,6 @@ final class Garrison {
     static void draw(BuildingSite s, BuildingCanvas c) {
         Garrison b = new Garrison(new Kit(s, c));
         switch (s.type()) {
-            case GATEHOUSE -> b.gatehouse();
             case WATCHTOWER -> b.watchtower();
             case BARRACKS -> b.barracks();
             default -> b.camp();
@@ -75,51 +74,6 @@ final class Garrison {
     BlockState banner(Direction out) { return facing(B(colour + "_wall_banner"), out); }
 
     // ================================================================================================= gate and tower
-
-    /**
-     * A gate over the street, which runs through it from front to back five blocks wide and three high: two solid piers, a
-     * portcullis drawn up, a guard room over the arch with slits to both sides, reached by a ladder in the left pier.
-     */
-    private void gatehouse() {
-        int w = k.w, z0 = 1, z1 = k.d - 2, room = 5, c = w / 2;
-        Box all = new Box(0, z0, w - 1, z1);
-        for (int x0 : new int[]{0, w - 3}) for (int x = x0; x < x0 + 3; x++) for (int z = z0; z <= z1; z++) for (int y = -1; y < room; y++) {
-            boolean corner = (x == 0 || x == w - 1 || x == x0 || x == x0 + 2) && (z == z0 || z == z1);
-            k.set(x, y, z, (corner ? corner() : stone()).at(x, y, z));
-        }
-        for (int x = 3; x < w - 3; x++) for (int z = z0; z <= z1; z++) {
-            for (int y = 0; y < 4; y++) k.set(x, y, z, Frame.AIR);
-            k.set(x, 4, z, z == z0 || z == z1 ? corner().at(x, 4, z) : l.board);
-        }
-        BlockState arch = earth ? l.arch : l.p.dressedStairs();
-        for (int z : new int[]{z0, z1}) { k.set(3, 3, z, stair(arch, Direction.WEST, true)); k.set(w - 4, 3, z, stair(arch, Direction.EAST, true)); }
-        for (int x = 4; x < w - 4; x++) k.set(x, 3, z0 + 1, B("iron_bars"));
-        k.set(c, 3, (z0 + z1) / 2, hanging(B("lantern")));
-        // the ladder in the left pier, its door to the passage
-        int lz = (z0 + z1) / 2;
-        for (int y = 0; y <= room; y++) k.set(1, y, lz, y < room ? facing(B("ladder"), Direction.EAST) : Frame.AIR);
-        for (int y = 0; y < 2; y++) k.set(2, y, lz, Frame.AIR);
-        Face p = f.new Face(2, lz, 1, Direction.EAST);
-        for (int y = 2; y < room; y++) k.set(2, y, lz, stone().at(2, y, lz));
-        f.door(p, 0, 0, l.door, false);
-        // the room
-        walls(all, room, room + 3);
-        for (int x = 1; x < w - 1; x++) for (int z = z0 + 1; z < z1; z++) { if (x != 1 || z != lz) k.set(x, room - 1, z, l.board); for (int y = room; y < room + 4; y++) k.set(x, y, z, Frame.AIR); }
-        for (Direction q : new Direction[]{Direction.NORTH, Direction.SOUTH}) { Face a = f.face(all, q); for (int i : new int[]{2, a.n / 2, a.n - 3}) a.set(i, room + 1, 0, l.bars); }
-        Room r = in.room(new Box(1, z0 + 1, w - 2, z1 - 1), room, room + 4, new int[]{1, lz}, new int[]{2, lz}, new int[]{1, lz - 1}, new int[]{1, lz + 1});
-        r.put(w - 2, z0 + 1, B("chest"));
-        r.put(w - 2, z1 - 1, Inside.barrel());
-        in.table(r);
-        in.lamps(r);
-        k.mark(BuildingCatalogue.PLACE_GUARD, c, room, lz);
-        k.mark(BuildingCatalogue.PLACE_GUARD, c - 1, 0, 0);
-        k.mark(BuildingCatalogue.PLACE_ARMS, w - 2, room, z0 + 1);
-        if (l.flat || k.chance(0.45)) { for (int x = 1; x < w - 1; x++) for (int z = z0 + 1; z < z1; z++) k.set(x, room + 4, z, l.flat ? l.floor.at(x, 0, z) : l.p.dressed()); walls(all, room + 4, room + 4); crown(all, room + 5); }
-        else { sh.gable = stone(); sh.cover(room + 4, false, new Shell.Part(all, true, sh.ends(), 1, 1)); sh.ceiling(all, room + 3); }
-        Face front = f.face(all, Direction.NORTH);
-        for (int i : new int[]{1, front.n - 2}) front.put(i, 3, 1, banner(Direction.NORTH));
-        k.doorAt(c, 0, BuildingCatalogue.DOOR_CART);
-    }
 
     /** A square tower of three floors with a roofed look-out on top. */
     private void watchtower() {
