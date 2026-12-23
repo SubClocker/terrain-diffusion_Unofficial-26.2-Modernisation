@@ -6,8 +6,10 @@ import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -18,6 +20,8 @@ import net.minecraft.world.phys.Vec3;
  */
 final class WinterSections {
     private static final int PER_TICK = 12;
+    /** What the server told last, and what holds in the world the player is in: nothing outside the overworld. */
+    private static SnowCoverPayload told;
     private static volatile SnowCoverPayload snow;
     /** A number for every change, so that threads that build sections look again. */
     private static volatile int epoch;
@@ -30,6 +34,7 @@ final class WinterSections {
     private static final float FIRST_OUT = 8.5f, LAST_OUT = 11.5f;
     /** What each section was last built with, a byte for each kind ({@link #of}), all ones in those it has nothing of; also a guard for itself. */
     private static final Long2IntOpenHashMap BUILT = new Long2IntOpenHashMap();
+    private static ClientLevel level;
     private static boolean pending;
 
     private static final class Last {
@@ -44,9 +49,7 @@ final class WinterSections {
 
     /** Client thread: the server told of the snow; null when it no longer does. */
     static void told(SnowCoverPayload s) {
-        snow = s;
-        epoch++;
-        pending = true;
+        told = s;
     }
 
     /** What there is of one kind in the section of this block: pixels of snow, or eighths of the flowers; notes that the section has some. */
@@ -99,14 +102,19 @@ final class WinterSections {
 
     /** Client thread, each tick. */
     static void tick(Minecraft mc) {
-        if (mc.level == null || mc.player == null) {
-            if (snow == null) return;
-            told(null);
+        if (mc.level != level) {
+            level = mc.level;
             synchronized (BUILT) {
                 BUILT.clear();
             }
-            return;
         }
+        SnowCoverPayload here = level != null && level.dimension() == Level.OVERWORLD ? told : null;
+        if (here != snow) {
+            snow = here;
+            epoch++;
+            pending = true;
+        }
+        if (level == null || mc.player == null) return;
         if (pending) pending = refresh(mc, mc.player.getEyePosition());
     }
 
