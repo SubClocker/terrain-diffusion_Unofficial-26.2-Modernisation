@@ -54,7 +54,7 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire"};
     /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
     private static final int PATIENCE = 5;
     /** The most animals one building may bring with it; a byre or a coop holds about four. */
@@ -534,6 +534,9 @@ public final class BuildingCheck {
                 } else if ((work(k) || k.is(Blocks.WATER_CAULDRON) && s.type() == BuildingType.TANNERY) && !beside(x, y, z, -1, 0)) add(found, 6, id + " " + where(i) + " " + k.getBlock());
             }
             int want = s.type().beds(s.variant());
+            // tents have their fire between them; a small watchtower and the room over a gate have no wall for one
+            if (want > 0 && s.type() != BuildingType.ARMY_CAMP && s.type() != BuildingType.WATCHTOWER && s.type() != BuildingType.ABBEY_GATE && s.palette().tradition() != Tradition.DESERT && s.palette().tradition() != Tradition.SAVANNA && s.palette().tradition() != Tradition.TROPICS
+                    && Arrays.stream(BuildingCatalogue.places(s)).noneMatch(p -> p[3] == BuildingCatalogue.PLACE_HEARTH)) add(found, 19, id);
             if (beds != want) add(found, 7, id + " " + beds + " of " + want);
             if (want > 0 ? w.people.size() != want : w.people.size() > 2) add(found, 7, id + " " + w.people.size() + " people for " + want + " beds");
             for (double[] p : w.people) {
