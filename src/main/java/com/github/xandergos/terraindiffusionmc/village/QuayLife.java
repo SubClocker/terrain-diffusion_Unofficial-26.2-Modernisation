@@ -317,28 +317,28 @@ final class QuayLife {
             if (c == NO) return;
             bench(c);
             // between the benches a tree with room to pass behind it, else a bush in the ground
-            if (q.stage >= 2 && r.next() < 0.6 && fits(c + 3, 1, rows > 1 ? 1 : 0, 1)) {
-                int w = q.frontAt(c + 3) - (rows > 1 ? 1 : 0), y = q.yAt(c + 3);
-                if (q.stage >= 3 && Things.treeOf(pal, false, 0.5) != Things.Tree.NONE && f.room(x(c + 3, w), z(c + 3, w), 4)) {
-                    Greens.pit(l, x(c + 3, w), z(c + 3, w), y, q.stage, pal);
-                    Things.tree(l, x(c + 3, w), z(c + 3, w), y, Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)), Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
-                } else Greens.bed(l, x(c + 3, w), z(c + 3, w), y, al, 1, pal, f.p.tAnn, r.own());
+            if (q.stage >= 2 && r.next() < 0.6 && fits(c + 4, 1, rows > 1 ? 1 : 0, 1)) {
+                int w = q.frontAt(c + 4) - (rows > 1 ? 1 : 0), y = q.yAt(c + 4);
+                if (q.stage >= 3 && Things.treeOf(pal, false, 0.5) != Things.Tree.NONE && f.room(x(c + 4, w), z(c + 4, w), 4)) {
+                    Greens.pit(l, x(c + 4, w), z(c + 4, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
+                    Things.tree(l, x(c + 4, w), z(c + 4, w), y, Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)), Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
+                } else Greens.bed(l, x(c + 4, w), z(c + 4, w), y, al, 1, pal, f.p.tAnn, r.own());
             }
-            from = c + 6 + (int) (r.next() * 4);
+            from = c + 7 + (int) (r.next() * 4);
         }
     }
 
     private void trees(int a, int b) {
         Things.Tree k = Things.treeOf(pal, r.next() < 0.5, r.next());
         if (k == Things.Tree.FRUIT) k = Things.treeOf(pal, true, 0.5);
-        int gap = 6 + (int) (r.next() * 3);
+        int gap = 7 + (int) (r.next() * 3);
         for (int c = a + 2; c < b - 1; c += gap) {
-            if (fits(c, 1, rows > 1 ? 1 : 0, 1)) {
+            if (fits(c, 1, rows > 1 ? 1 : 0, 1) && l.alone(x(c, q.frontAt(c) - (rows > 1 ? 1 : 0)), z(c, q.frontAt(c) - (rows > 1 ? 1 : 0)))) {
                 int w = q.frontAt(c) - (rows > 1 ? 1 : 0), y = q.yAt(c);
-                Greens.pit(l, x(c, w), z(c, w), y, q.stage, pal);
+                Greens.pit(l, x(c, w), z(c, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
                 Things.tree(l, x(c, w), z(c, w), y, k, Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
             }
-            if (c + 3 < b && fits(c + 2, 2, rows > 1 ? 1 : 0, 1)) bench(c + 2);
+            if (c + 4 < b && fits(c + 3, 2, rows > 1 ? 1 : 0, 1)) bench(c + 3);
         }
     }
 
@@ -371,13 +371,13 @@ final class QuayLife {
     private void steps(int a, int b, int foot) {
         for (int e = a; e < b; e++) {
             if (!f.steps(q, e)) continue;
-            int y = q.yAt(e), drop = y - (water(e) - 1), w = q.frontAt(e);
+            int y = q.yAt(e), drop = y - water(e), w = q.frontAt(e);
             gap(e - 1, e + drop + 1);
             boolean stage = foot == 0 && !(q.stage < 2) && r.next() < 0.4;
             if (foot == 0 && !stage) return;
             // a shelf of flags or boards along the foot of the wall
             int top = water(e) - 1, len = 5 + (int) (r.next() * 3), from = e + drop;
-            for (int c = from; c < from + len; c++) if (!q.at(c) || q.frontAt(c) != w || !l.t.wet(x(c, w + 1), z(c, w + 1)) || !l.t.wet(x(c, w + 2), z(c, w + 2)) || l.taken(x(c, w + 1), z(c, w + 1)) || l.at(x(c, w + 1), z(c, w + 1)) != Layout.NONE || l.taken(x(c, w + 2), z(c, w + 2)) || l.at(x(c, w + 2), z(c, w + 2)) != Layout.NONE) return;
+            for (int c = from; c < from + len; c++) if (!q.at(c) || q.frontAt(c) != w || water(c) != water(e) || !l.t.wet(x(c, w + 1), z(c, w + 1)) || !l.t.wet(x(c, w + 2), z(c, w + 2)) || l.taken(x(c, w + 1), z(c, w + 1)) || l.at(x(c, w + 1), z(c, w + 1)) != Layout.NONE || l.taken(x(c, w + 2), z(c, w + 2)) || l.at(x(c, w + 2), z(c, w + 2)) != Layout.NONE) return;
             for (int c = from; c < from + len; c++)
                 for (int k = 1; k <= (stage ? 2 : 1); k++) {
                     int cx = x(c, w + k), cz = z(c, w + k);
@@ -436,7 +436,7 @@ final class QuayLife {
         int style = q.stage < 2 ? 1 : q.stage < 4 ? u < 0.6 ? 1 : u < 0.8 ? 0 : 4 : u < 0.5 ? 4 : u < 0.8 ? 5 : 2;
         for (int a = lo + 3 + (int) (r.next() * 4); a < hi - 1; a++) {
             // at the edge itself, so that the way behind stays wide
-            if (open[a - q.a0] || !fits(a, 1, 0, 1)) continue;
+            if (open[a - q.a0] || !fits(a, 1, 0, 1) || l.trunk(x(a, q.frontAt(a)), z(a, q.frontAt(a)))) continue;
             Things.lamp(l, x(a, q.frontAt(a)), z(a, q.frontAt(a)), q.yAt(a), sea.getOpposite(), pal, style == 0 && q.deep < 4 ? 1 : style);
             a += 10 + (int) (r.next() * 4);
         }

@@ -97,6 +97,33 @@ final class Layout {
         if (t.in(x, z)) taken[t.i(x, z)] = true;
     }
 
+    /** How far a column keeps from every trunk that people must walk round, read past or sit by: two free blocks at least. */
+    static final int CLEAR = 3;
+
+    /** Whether a trunk stands nearer to a column than {@link #CLEAR}. */
+    boolean trunk(int x, int z) {
+        for (Things.Planting p : trees) {
+            int in = p.thick() ? 1 : 0, dx = Math.max(p.x() - x, x - p.x() - in), dz = Math.max(p.z() - z, z - p.z() - in);
+            if (Math.max(dx, dz) < CLEAR) return true;
+        }
+        return false;
+    }
+
+    /** Whether nothing that was put up stands nearer than that to a column where a tree is to grow; bushes do not count. */
+    boolean alone(int x, int z) {
+        for (int dz = 1 - CLEAR; dz < CLEAR; dz++)
+            for (int dx = 1 - CLEAR; dx < CLEAR; dx++) {
+                int cx = x + dx, cz = z + dz;
+                if (!t.in(cx, cz) || !taken[t.i(cx, cz)] || kind[t.i(cx, cz)] == PLOT) continue;
+                int y = y(cx, cz);
+                for (int v = y; v < y + 2; v++) {
+                    BlockState s = o.get(cx, v, cz);
+                    if (s != null && s.blocksMotion() && !(s.getBlock() instanceof net.minecraft.world.level.block.LeavesBlock)) return false;
+                }
+            }
+        return true;
+    }
+
     boolean taken(int x, int z) {
         return !t.in(x, z) || taken[t.i(x, z)];
     }

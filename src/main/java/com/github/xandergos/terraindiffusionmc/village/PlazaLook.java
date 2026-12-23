@@ -398,11 +398,11 @@ final class PlazaLook {
 
     /** A young or grown tree in a pit of its own; true where it found room. */
     private boolean small(int x, int z, Things.Tree k, long v) {
-        if (!g.fits(x, z, 1, 1, 1) || k == Things.Tree.NONE) return false;
+        if (!g.fits(x, z, 1, 1, 1) || k == Things.Tree.NONE || !l.alone(x, z)) return false;
         for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall
         int y = l.y(x, z);
-        Greens.pit(l, x, z, y, q.stage, pal);
+        Greens.pit(l, x, z, y, Greens.pit(q.stage, q.seed), false, pal, st, f.p.tAnn);
         Things.tree(l, x, z, y, k, Things.ageOf(0.05, v), Things.Use.SQUARE, v);
         return true;
     }
@@ -637,7 +637,7 @@ final class PlazaLook {
                     if (q.rim(x, z) > 2 || !g.free(x, z)) continue;
                     for (Direction d : Direction.Plane.HORIZONTAL) {
                         Direction a = d.getClockWise();
-                        boolean ok = true;
+                        boolean ok = !l.trunk(x, z);
                         for (int k = -1; k <= 1 && ok; k++) {
                             int bx = x + a.getStepX() * k, bz = z + a.getStepZ() * k;
                             ok = g.free(bx, bz) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.walkable(bx + d.getStepX(), bz + d.getStepZ()) && !l.taken(bx + d.getStepX(), bz + d.getStepZ()) && !l.walkable(bx - 2 * d.getStepX(), bz - 2 * d.getStepZ());
@@ -715,7 +715,7 @@ final class PlazaLook {
                     wait = 5 + (int) (r.next() * 5);
                 }
                 case BENCHES -> {
-                    if (!two || !wall && !q.open[c[2]]) continue;
+                    if (!two || !wall && !q.open[c[2]] || l.trunk(x, z) || l.trunk(x + al.getStepX(), z + al.getStepZ())) continue;
                     Things.bench(l, x, z, y, al, in, 2, pal, q.stage >= 4 && (q.seed & 8) == 0);
                     wait = 7 + (int) (r.next() * 5);
                 }

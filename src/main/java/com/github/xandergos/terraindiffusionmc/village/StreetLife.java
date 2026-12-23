@@ -615,8 +615,13 @@ final class StreetLife {
         return l.at(x, z) == Layout.STREET && f.room(x, z, clear);
     }
 
-    /** Trees in pits at the edge of wide streets, all of one kind and on one side, a bench between two of them now and then. */
+    /**
+     * Trees in pits along wide streets, all of one kind and on one side, a bench between two of them now and then. They stand
+     * where the way for feet and the way for carts part: two blocks stay free between a trunk and the houses, four on the other
+     * side of it, or it stands at the very edge where no house is. None before a door or the middle of a shop.
+     */
     private void trees() {
+        List<double[]> kept = null;
         for (Way w : f.ways) {
             if (w.stage < 2 || w.r.p.half < 2.9) continue;
             Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x5D, w.owner));
@@ -624,19 +629,23 @@ final class StreetLife {
             Things.Tree k = Things.treeOf(pal, false, r.next());
             if (k == Things.Tree.FRUIT) k = Things.treeOf(pal, true, r.next());
             if (k == Things.Tree.NONE) continue;
+            if (kept == null) kept = fronts();
+            Greens.Pit pit = Greens.pit(w.stage, SettlementIndex.mix(f.s.seed(), w.owner, 7));
             double side = r.next() < 0.5 ? -1 : 1, gap = 8 + (int) (r.next() * 5), next = Math.max(5, w.begins + 4);
             for (int i = 3; i < w.r.n - 3; i++) {
                 if (w.r.s[i] < next || w.r.spanAt(i) != null) continue;
                 double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
+                Direction out = Things.dir(Math.atan2(nz, nx));
                 boolean put = false;
-                for (double off = w.r.halfAt(i) - 0.6; off > w.r.halfAt(i) - 1.7 && !put; off -= 0.5) {
+                for (double off = w.r.halfAt(i) - 0.6; off > 1.5 && !put; off -= 0.5) {
                     int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
-                    if (!spare(x, z, 5) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !roomy(x, l.y(x, z), z, k)) continue;
+                    if (!spare(x, z, 4) || !l.alone(x, z) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !aside(x, z, out) || kept(kept, x, z) || !roomy(x, l.y(x, z), z, k)) continue;
                     long v = r.own();
-                    Greens.pit(l, x, z, l.y(x, z), w.stage, pal);
-                    Things.tree(l, x, z, l.y(x, z), k, Things.ageOf(0.1 * w.upkeep, v), Things.Use.STREET, v);
+                    Things.Age age = Things.ageOf(0.1 * w.upkeep, v);
+                    Greens.pit(l, x, z, l.y(x, z), pit, k == Things.Tree.PLANE && age == Things.Age.OLD, pal, f.stones, f.p.tAnn);
+                    Things.tree(l, x, z, l.y(x, z), k, age, Things.Use.STREET, v);
                     Direction al = SettlementPlanner.positive(Things.dir(Math.atan2(Math.sin(h), Math.cos(h)))), look = Things.dir(Math.atan2(-nz, -nx));
-                    int bx = x + al.getStepX() * 2, bz = z + al.getStepZ() * 2;
+                    int bx = x + al.getStepX() * 3, bz = z + al.getStepZ() * 3;
                     if (w.stage >= 3 && r.next() < 0.4 && look.getAxis() != al.getAxis() && bench(w, bx, bz) && bench(w, bx + al.getStepX(), bz + al.getStepZ()) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.lv[l.t.i(bx + al.getStepX(), bz + al.getStepZ())] == l.lv[l.t.i(x, z)])
                         Things.bench(l, bx, bz, l.y(x, z), al, look, 2, pal, w.stage >= 5);
                     put = true;
@@ -646,12 +655,50 @@ final class StreetLife {
         }
     }
 
+    /** Whether two blocks stay free to walk on the outer side of a trunk; or none at all, where no house stands behind it. */
+    private boolean aside(int x, int z, Direction out) {
+        int y = l.y(x, z);
+        for (int k = 1; k < 3; k++) {
+            int cx = x + out.getStepX() * k, cz = z + out.getStepZ() * k;
+            if (!l.t.in(cx, cz)) return false;
+            boolean house = built.containsKey(key(cx, y, cz)) || built.containsKey(key(cx, y + 1, cz));
+            boolean shut = house || solid(cx, y, cz) || solid(cx, y + 1, cz) || Math.abs((l.walkable(cx, cz) || l.at(cx, cz) == Layout.PLOT ? l.y(cx, cz) : f.t.ground(cx, cz)) - y) > 1;
+            if (shut) return k == 1 && !house;
+        }
+        return true;
+    }
+
+    private boolean solid(int x, int y, int z) {
+        BlockState s = l.o.get(x, y, z);
+        return s != null && s.blocksMotion();
+    }
+
+    /** What must be seen and reached from the street: x, z, the way it looks, half its width; doors, and the middle of shops and inns. */
+    private List<double[]> fronts() {
+        List<double[]> all = new ArrayList<>();
+        for (Plot q : f.plots) {
+            if (q.gone) continue;
+            for (int[] d : f.doorsOf(q)) if (d[2] == BuildingCatalogue.DOOR_FRONT) all.add(new double[]{q.wx(d[0], d[1]) + 0.5, q.wz(d[0], d[1]) + 0.5, q.facing.getStepX(), q.facing.getStepZ(), 1.6});
+            if (q.type == BuildingType.SHOP_HOUSE || q.type == BuildingType.BAKEHOUSE || q.type == BuildingType.CORNER_HOUSE || q.type == BuildingType.TAVERN || q.type == BuildingType.INN || q.type == BuildingType.HOTEL)
+                all.add(new double[]{(q.wx(0, 0) + q.wx(q.w - 1, 0)) / 2.0 + 0.5, (q.wz(0, 0) + q.wz(q.w - 1, 0)) / 2.0 + 0.5, q.facing.getStepX(), q.facing.getStepZ(), q.w / 6.0 + 0.6});
+        }
+        return all;
+    }
+
+    private static boolean kept(List<double[]> fronts, int x, int z) {
+        for (double[] q : fronts) {
+            double dx = x + 0.5 - q[0], dz = z + 0.5 - q[1], ahead = dx * q[2] + dz * q[3], beside = Math.abs(dx * q[3] - dz * q[2]);
+            if (ahead > -2 && ahead < 7 && beside < q[4]) return true;
+        }
+        return false;
+    }
+
     /** Whether a column lies on the walked line of a street: of another where two of them meet, of its own in a bend or before a bridge, or of a quay it runs along. */
     private boolean amid(Way w, int x, int z) {
         for (Way o : f.ways) {
             int j = o.r.nearest(x + 0.5, z + 0.5);
             // (in a bend the edge of the street itself can lie on the line of what comes after it)
-            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < (o == w ? Math.max(1.6, o.r.halfAt(j) - 1.9) : Math.min(o.r.halfAt(j), 2) + 0.8)) return true;
+            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < (o == w ? Math.max(2.1, o.r.halfAt(j) - 1.9) : Math.min(o.r.halfAt(j), 2) + 0.8)) return true;
         }
         int own = w.r.nearest(x + 0.5, z + 0.5);
         for (int j = 0; j < w.r.n; j += 2) if (Math.abs(w.r.s[j] - w.r.s[own]) < 8 && w.r.spanAt(j) != null) return true;
@@ -669,7 +716,7 @@ final class StreetLife {
 
     /** Whether half a bench can stand on a column of a way and nobody walks into it. */
     private boolean bench(Way w, int x, int z) {
-        return spare(x, z, 4) && !amid(w, x, z);
+        return spare(x, z, 4) && !amid(w, x, z) && !l.trunk(x, z);
     }
 
     /** Whether a crown has air round it: no wall within two blocks, no other tree close by. */
@@ -730,13 +777,17 @@ final class StreetLife {
         long h = r.own();
         double u = r.next();
         Things.Tree k = Things.treeOf(pal, false, r.next());
-        if (far(waters, x, z, 34) && u < 0.45) {
+        // a trunk two blocks behind its bench where the ground goes on level, else no bench
+        int deep = 1;
+        if (l.free(x - to.getStepX() * 2, z - to.getStepZ() * 2) && !l.taken(x - to.getStepX() * 2, z - to.getStepZ() * 2) && f.t.ground(x - to.getStepX() * 2, z - to.getStepZ() * 2) == y) deep = 2;
+        int gx = x - to.getStepX() * deep, gz = z - to.getStepZ() * deep;
+        if (far(waters, x, z, 34) && u < 0.45 && !l.trunk(x - 1, z - 1) && !l.trunk(x + 1, z + 1) && !l.trunk(x - 1, z + 1) && !l.trunk(x + 1, z - 1)) {
             Monuments.openWell(l, x, z, y, pal, al == Direction.EAST, w.stage >= 2);
             waters.add(new int[]{x, z});
-        } else if (u < 0.75 && k != Things.Tree.NONE && roomy(x - to.getStepX(), y, z - to.getStepZ(), k)) {
-            Things.tree(l, x - to.getStepX(), z - to.getStepZ(), y, k, Things.ageOf(0.15, h), Things.Use.STREET, h);
+        } else if (u < 0.75 && k != Things.Tree.NONE && roomy(gx, y, gz, k) && l.alone(gx, gz)) {
+            Things.tree(l, gx, gz, y, k, Things.ageOf(0.15, h), Things.Use.STREET, h);
             int bx = x + to.getStepX(), bz = z + to.getStepZ();
-            if (w.stage >= 2) Things.bench(l, bx, bz, y, r.next() < 0.5 ? al : al.getOpposite(), to, 2, pal, w.stage >= 5);
+            if (w.stage >= 2 && deep == 2) Things.bench(l, bx, bz, y, r.next() < 0.5 ? al : al.getOpposite(), to, 2, pal, w.stage >= 5);
         } else if (u < 0.87 && w.stage >= 3 && (tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.WET_HILLS || tr == Tradition.DESERT)) {
             Decor.arbour(l, x + to.getStepX(), z + to.getStepZ(), y, to, pal, h);
         } else {   // three to five bushes in a loose group

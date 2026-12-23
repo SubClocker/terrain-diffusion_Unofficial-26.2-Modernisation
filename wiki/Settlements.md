@@ -238,9 +238,13 @@ All of these numbers are design values of the mod.
   door of an inn, a hall or a rich house.
 - Where three blocks of a street stay free, a bed is let into the ground along the wall, one to three blocks long, with
   bushes of the climate. Narrow and poor streets have none.
-- Where five blocks stay free, streets that are well off have trees in pits. The first bough of a street tree hangs five
-  blocks above the paving.
+- Streets that are well off have trees where two blocks stay free between the trunk and the houses and four on the other
+  side of it, or at an edge without houses. None stands before a door or the middle of a shop. The first bough of a street
+  tree hangs five blocks above the paving.
+- Every tree in the paving has a pit one can see, three blocks wide: trodden earth in plain places, then turf (with moss in
+  the wet hills, with needles in the cold), turf in a kerb of another stone, and in the richest streets a grate over the roots.
 - Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.
+- Signposts, boards, lamps, benches and wells keep two free blocks from every trunk.
 
 ### Quays
 
@@ -249,7 +253,7 @@ divided into stretches with a use of their own: landing place with goods, a cran
 washing steps; benches; a row of trees; tavern tables; a place for anglers. Between them the edge has bollards, a kerb,
 a wall, chains or a railing. Nets, tubs, barrels, boards, firewood and, by the sea, weed for the fields lie in the gaps, more
 of them on a poor quay than on a rich one. A poor sea quay always has a stretch where fish dries, and boats are drawn up
-where the bank beside it is flat. Stairs and ladders go down to the water, and rich quays have a customs booth.
+where the bank beside it is flat. Stairs end on a landing level with the water, ladders go down into it, and rich quays have a customs booth.
 
 ### Along the streets
 

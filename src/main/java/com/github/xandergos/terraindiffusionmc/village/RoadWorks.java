@@ -454,7 +454,7 @@ final class RoadWorks {
         for (double off = w.r.p.half + 1.4; off < w.r.p.half + 6; off += 0.7)
             for (int side = -1; side <= 1; side += 2) {
                 int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * side * off), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * side * off);
-                if (!inner(x, z, KEEP) || !open(x, z, 0, t.ground(x, z)) || Math.abs(t.ground(x, z) - w.r.y[i]) > 1.6) continue;
+                if (!inner(x, z, KEEP) || !open(x, z, 0, t.ground(x, z)) || Math.abs(t.ground(x, z) - w.r.y[i]) > 1.6 || l.trunk(x, z)) continue;
                 Things.nameBoard(l, x, z, t.ground(x, z), Things.dir(h + Math.PI), name, pals[w.order]);
                 return;
             }
@@ -496,7 +496,7 @@ final class RoadWorks {
         for (int r = 3; r < 9; r++)
             for (int a = 0; a < 16; a++) {
                 int x = (int) Math.floor(w.r.x[i] + Math.cos(a * Math.PI / 8) * r), z = (int) Math.floor(w.r.z[i] + Math.sin(a * Math.PI / 8) * r);
-                if (!l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 1) continue;
+                if (!l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 1 || l.trunk(x, z)) continue;
                 Direction f = null;
                 for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + 2 * d.getStepX(), z + 2 * d.getStepZ()) || l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
                 if (f == null) continue;
