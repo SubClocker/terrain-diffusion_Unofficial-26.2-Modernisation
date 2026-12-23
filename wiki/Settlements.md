@@ -305,6 +305,21 @@ heart (the square, the bridge or the landing) along the streets it already has, 
   the river bank or the coast, which serve as streets (see [Quays](#quays)).
 - Every building faces a street, a square, a quay or its yard, and its door can be reached from there without a jump.
 
+### The models behind it
+
+The way a place grows follows published models of old towns and villages. What was changed, and why:
+
+| From | Taken | Changed |
+|---|---|---|
+| Emilien, Bernhardt, Peytavie, Cani and Galin 2012, *Procedural generation of villages on arbitrary terrains* | a house is seeded where company, access, slope, water and a commanding place please it, joins the streets by the cheapest path, then takes its parcel | houses have fixed sizes on the block grid, so the seed is accepted together with its house; seeds are drawn along the streets more often than on open ground |
+| Courtat, Gloaguen and Douady 2011, *Mathematics and morphogenesis of the city* | the best of several draws is taken, and how many are compared stands for how orderly a place is; a second number for how often lanes close to blocks | one pair of numbers for each place, drawn when it is founded |
+| Barthelemy and Flammini 2008, *Modeling urban street patterns* | two houses near each other share one lane that forks between them | only in places of more than 30 houses, and the path follows the ground instead of a straight line |
+| Conzen 1960, *Alnwick, Northumberland* | long narrow plots, filled from the back lanes and later divided | from memory, the book was not at hand |
+| Hillier and Hanson 1984, *The social logic of space* | in hamlets, houses that join their open ground instead of standing on a street | after the idea, from memory |
+| von Thünen 1826; Chisholm 1962; Vita-Finzi and Higgs 1970 | each field gets the use that pays best after the way to it, and the way is measured in walking time | from memory; the figures are choices of the mod |
+
+Widths, distances, the numbers of houses and how often something comes are choices of the mod where no source is named.
+
 ### Walls, hedges and fences
 
 - Between two parcels stands one boundary, joined to the house corners, with a gate towards the street. Which kind it is
@@ -436,6 +451,16 @@ Houses fill most plots. Special buildings come at a number of buildings and agai
 | Hotel | 42 | 60 | |
 | Tenements, houses with a passage under them | 30 to 36 | 15 to 26 | closed hearts of towns founded for 50 and more |
 
+**A little apart from the houses** stand
+
+- the **burial ground**, one at every place of 14 buildings and more: at the edge, on a lane, dry, above the reach of floods and
+  at least 24 blocks from any well;
+- a **chapel on a hill** at about a third of the places that have a hill 4 to 10 blocks high within 60 blocks of the outer
+  houses, with a path up to it;
+- what is left of an **older church** out in the fields, at about one in six places from 20 buildings on, rarely in the desert and
+  the savanna, and never where a hill chapel, a monastery or a castle ruin stands near;
+- a small **chapel on the quay** of some harbour towns.
+
 **Trades.** A place takes up to six, at 5, 11, 19, 28, 36 and 46 buildings, and only what its ground feeds: a mine where the
 rock below really holds ore (with a smelter beside it), a quarry on a slope of hard rock, a brickworks or a pottery in
 soft ground by a river, a sawmill where a stream runs out of a wood, charcoal burners in the woods, peat cutting in cold
@@ -554,7 +579,8 @@ parapet. In very steep country a road may still end or climb by a full step.
 half the span where the banks allow it), a row of an odd number of arches over wide rivers with pointed piers, timber
 trestles in the north, the tropics and poor country, now and then a roofed one, planks over brooks, rope bridges over gorges
 for footpaths, and fords where the water is knee deep. Abutments
-stand in the bank and rivers run on between the piers. Some large ones have a toll house. Masonry proportions follow old
+stand in the bank and rivers run on between the piers. Where a raised road stands in the water between two bridges its sides are
+stone. A road that comes to water too wide for a bridge ends on the shore, most often at a landing stage with a boat. Some large ones have a toll house. Masonry proportions follow old
 stone bridges round the Black Sea.
 
 **Footbridges.** People on foot cross small streams (1 to 10 blocks wide) on footbridges. There are eleven kinds: one log or
