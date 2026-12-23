@@ -51,13 +51,14 @@ final class Life {
             Face front = f.face(low, Direction.NORTH), high = f.face(up, Direction.NORTH);
             int di = door - low.x0();
             if (k.roll(63) < 0.22 && (l.t == Tradition.COAST || l.t == Tradition.INLAND || l.t == Tradition.WET_HILLS || l.t == Tradition.STEPPE)) pergola(front, di);
-            trade(front, low);
+            trade(front, low, di);
             if (l.wealth > 0 && l.repair > 1 && k.roll(64) < (l.flat ? 0.12 : l.wealth == 2 ? 0.75 : 0.42)) sills(high, row);
             else if (k.roll(64) > 0.86) airing(high, row);
             if (l.wealth > 0) lamp(front, di);
             if (k.s.type() == BuildingType.SHOP_HOUSE) awning(front, di);
             if (l.repair == 3 && k.roll(69) < 0.3) scaffold(low);
             if (stack && l.smoke) firewood(low);
+            if (herbs >= 0 && walk(front, herbs, di)) front.set(herbs, 0, 1, B("composter"));
             if (k.roll(65) < 0.07) for (int i = 1; i < front.n - 1; i++) if (front.at(i, 0, 1).getBlock() instanceof net.minecraft.world.level.block.StairBlock) { k.animal(front.px(i, 1), 1, front.pz(i, 1), "cat"); break; }
         });
     }
@@ -138,7 +139,17 @@ final class Life {
         return s;
     }
 
-    private void trade(Face front, Box low) {
+    /** Where the herb grower's bin may stand on the front wall, nearest the door; -1 for none. */
+    private int herbs = -1;
+
+    /** Whether one gets along the wall from the door to a cell before it. */
+    private boolean walk(Face a, int i, int di) {
+        if (di < 1 || di > a.n - 2 || i == di) return false;
+        for (int s = Integer.signum(di - i), c = i + s; c != di + s; c += s) if (!a.free(c, 0, 1) || !a.free(c, 1, 1)) return false;
+        return true;
+    }
+
+    private void trade(Face front, Box low, int di) {
         double q = k.roll(60) * 16;
         Trade t = q < Trade.values().length - 1 ? Trade.values()[1 + (int) q] : Trade.NONE;
         if (t == Trade.NONE || k.s.type() == BuildingType.TAVERN || k.s.type() == BuildingType.INN || !k.s.type().dwelling()) return;
@@ -158,7 +169,7 @@ final class Life {
                 case WEAVER -> { a.put(i, 0, 1, l.fence); a.put(i, 1, 1, B((j == 1 ? "white" : l.cloth) + "_carpet")); }   // lengths of cloth over a rail
                 case CARPENTER -> { a.put(i, 0, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); if (j > 0) a.put(i, 1, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); }
                 case CARTER -> a.put(i, 0, 1, j == 1 ? Inside.barrel() : B("hay_block"));
-                case HERBS -> a.put(i, 0, 1, j == 0 && a.plot(i, 2) && a.free(i, 0, 2) ? B("composter") : Inside.barrel());
+                case HERBS -> { a.put(i, 0, 1, Inside.barrel()); if (a == front && (herbs < 0 || Math.abs(i - di) < Math.abs(herbs - di))) herbs = i; }
                 case BEES -> { if (j < 2) a.put(i, 0, 1, facing(B("beehive"), Direction.NORTH)); }
                 default -> { }
             }
