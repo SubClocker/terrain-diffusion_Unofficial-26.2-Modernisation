@@ -155,7 +155,7 @@ In the empty land between the settlements stand hermitages, monasteries and abbe
   country far apart.
 - **How far from a town.** Always at least 300 blocks beyond the outermost field of every settlement. Most lie a few
   hours on foot from the next one, a few a day and more.
-- **How large.** Six sizes, from one cell with a chapel (2 buildings) to a great abbey (36). The larger ones are rare
+- **How large.** Six sizes, from one cell with a chapel (one or two buildings) to a great abbey (36). The larger ones are rare
   and need gentler ground; a rich country has more of them. If the ground carries less, the house is smaller.
 - **Ruins.** About one in ten was given up long ago, more in poor country.
 
@@ -180,13 +180,16 @@ the shore or from ponds by a stream. Each has up to three.
 No high wall surrounds them: a hedge, a low dry wall, a fence, or nothing at all, with a simple gate towards the side the
 road comes from.
 
-**In the world** each is planned once on the finished ground, and every chunk draws its part, in any order. Where a road
-already crosses its ground nothing is built. A road of its own leads to it from the nearest settlement that has roads: a
+**In the world** a place counts only once the house and its church or chapel have been fitted onto the finished ground
+there, block by block. If they do not fit, the next best spot is tried, up to twelve. So a road, a signpost or a mark on
+the map never leads to a monastery that is not there. Roads go round the houses. A road of its own leads to it from the nearest settlement that has roads: a
 trodden path to a hermitage, a small house or a ruin, a country road to an abbey. Travellers walk
 it too: they rest at the gate and go back. Where the sea lies between, or only fishing places without roads are near, the
 monastery stands beside a low shore instead, with a landing for boats and a path from there up to the gate. Fields, trees
-and plants keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves no room the house is
-smaller. Where nothing fits, or neither a road nor a boat gets there, there is none, on the map neither.
+and plants keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves little room the house is
+smaller, down to a single cell with a chapel under one roof. Where nothing fits, or neither a road nor a boat gets there,
+there is none. As long as nobody has come near and none of this is worked out, the explorer shows a pale sign, "a monastery
+may stand here", without a name.
 
 All of these numbers are design values of the mod.
 
@@ -319,9 +322,13 @@ Shapes, sizes and numbers are a choice of the mod.
   door of an inn, a hall or a rich house.
 - Where three blocks of a street stay free, a bed is let into the ground along the wall, one to three blocks long, with
   bushes of the climate. Narrow and poor streets have none.
-- Where five blocks stay free, streets that are well off have trees in pits. The first bough of a street tree hangs five
-  blocks above the paving.
+- Streets that are well off have trees where two blocks stay free between the trunk and the houses and four on the other
+  side of it, or at an edge without houses. None stands before a door or the middle of a shop. The first bough of a street
+  tree hangs five blocks above the paving.
+- Every tree in the paving has a pit one can see, three blocks wide: trodden earth in plain places, then turf (with moss in
+  the wet hills, with needles in the cold), turf in a kerb of another stone, and in the richest streets a grate over the roots.
 - Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.
+- Signposts, boards, lamps, benches and wells keep two free blocks from every trunk, market stalls three.
 
 ### Quays
 
@@ -330,7 +337,7 @@ divided into stretches with a use of their own: landing place with goods, a cran
 washing steps; benches; a row of trees; tavern tables; a place for anglers. Between them the edge has bollards, a kerb,
 a wall, chains or a railing. Nets, tubs, barrels, boards, firewood and, by the sea, weed for the fields lie in the gaps, more
 of them on a poor quay than on a rich one. A poor sea quay always has a stretch where fish dries, and boats are drawn up
-where the bank beside it is flat. Stairs and ladders go down to the water, and rich quays have a customs booth.
+where the bank beside it is flat. Stairs end on a landing level with the water, ladders go down into it, and rich quays have a customs booth.
 
 ### Along the streets
 
@@ -511,7 +518,7 @@ load (their trip is not saved), so they never pile up.
 | `worldgen.villages` | `true` | Generate settlements at all |
 | `worldgen.village_rarity` | `1.0` | Distance factor between settlements (2 = a quarter as many, 0.5 = four times as many); 0.05-20 |
 | `worldgen.village_roads` | `true` | Roads between settlements |
-| `worldgen.castles` | `true` | Castles of towns, of pillagers and in ruins |
+| `worldgen.castles` | `false` | Castles of towns, of pillagers and in ruins |
 | `worldgen.pillager_castles` | `true` | Those held by pillagers; `false` leaves them out |
 | `worldgen.travellers` | `true` | Travellers on the roads near players |
 

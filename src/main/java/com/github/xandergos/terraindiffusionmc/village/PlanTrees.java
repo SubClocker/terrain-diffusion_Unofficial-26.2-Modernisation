@@ -125,7 +125,7 @@ final class PlanTrees {
                     int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * sd * o), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * sd * o);
                     boolean near = false;
                     for (Things.Planting p : there) if (Math.hypot(p.x() - x, p.z() - z) < 6) near = true;
-                    if (near || !l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 2 || off(x, z, 4, true) < 3) continue;
+                    if (near || !l.free(x, z) || l.taken(x, z) || !l.alone(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 2 || off(x, z, 4, true) < 3) continue;
                     Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(seed, x, z)), Things.Use.AVENUE, SettlementIndex.mix(seed, x, z));
                 }
             }
@@ -153,7 +153,7 @@ final class PlanTrees {
                 if (wy == Integer.MIN_VALUE || wy == Integer.MAX_VALUE || near < 2 || y < wy || y > wy + 2) continue;
                 boolean room = true;
                 for (int[] o : at) if (Math.hypot(o[0] - x, o[1] - z) < 7 + 6 * u(o[0] * 31L + o[1], 6)) room = false;
-                if (!room || off(x, z, 4, true) < 3.5 || off(x, z, 2, false) < 1.5) continue;
+                if (!room || !l.alone(x, z) || off(x, z, 4, true) < 3.5 || off(x, z, 2, false) < 1.5) continue;
                 at.add(new int[]{x, z});
                 Things.tree(l, x, z, y, Things.Tree.WILLOW, Things.ageOf(0, SettlementIndex.mix(seed, x, z)), Things.Use.STREET, SettlementIndex.mix(seed, x, z));
             }

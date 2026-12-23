@@ -283,7 +283,8 @@ final class Garrison {
         for (int y = 0; y < 1 + c; y++) if (y > 1) k.set(c, y, 0, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X));
         for (int i = 0; i < beds; i++) k.bed(i == 0 ? 1 : w - 2, 0, d - 3, Direction.SOUTH);
         k.set(c, 1 + c - 1, d - 3, hanging(B("lantern")));
-        if (beds > 0) k.set(c, 0, d - 2, B("chest"));
+        if (beds == 1) k.set(w - 2, 0, d - 2, B("chest"));   // the way to the pillows stays free
+        else if (beds > 1) k.set(1, 0, d - 4, B("chest"));
     }
 
     /** A rail with horses, hay and a trough. */

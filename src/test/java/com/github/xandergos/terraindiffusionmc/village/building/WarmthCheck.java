@@ -143,6 +143,7 @@ public final class WarmthCheck {
             var bind = net.minecraft.core.Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
             bind.setAccessible(true);
             for (Block b : net.minecraft.core.registries.BuiltInRegistries.BLOCK) bind.invoke(b.builtInRegistryHolder(), by.getOrDefault(b, java.util.Set.of()));
+            if (!net.minecraft.world.level.block.Blocks.OAK_DOOR.defaultBlockState().is(net.minecraft.tags.BlockTags.DOORS)) throw new IllegalStateException("the block tags are not bound: a door is no door");
         } catch (java.io.IOException | ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }

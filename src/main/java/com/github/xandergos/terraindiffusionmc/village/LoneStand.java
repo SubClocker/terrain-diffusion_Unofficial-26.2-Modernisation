@@ -24,8 +24,12 @@ abstract class LoneStand {
     private Overlay.Baked way = Overlay.Baked.NONE;
     /** Whether its way comes out on a road. */
     boolean met;
+    /** The end of the road that leads here, or null: nobody comes by road. */
+    SettlementIndex.Settlement end;
     /** The name and what it is, for a board beside the way near the gate; null: there is none. */
     String[] board;
+    /** That way from the gate outwards, {x, z}; null where the gate is by the road, or none leads to it. */
+    double[][] walk;
     /** The ground it looked at (n blocks each way), and which columns of it are in use: 2 built, planted or trodden, 1 too close for a tree. */
     private final int x0, z0, n;
     private final byte[] use;
@@ -92,11 +96,16 @@ abstract class LoneStand {
 
     /** The ground with that of the roads taken out of it; the same where none crosses. */
     static Monasteries.Ground without(Monasteries.Ground g, Terrain t, boolean[] road) {
+        return without(g, t, road, 2);
+    }
+
+    /** The same, but where more than {@code most} may be done with the ground it stays as it is. */
+    static Monasteries.Ground without(Monasteries.Ground g, Terrain t, boolean[] road, int most) {
         byte[] use = null;
         for (int i = 0; i < road.length; i++) {
             if (!road[i]) continue;
             int at = g.at(t.x0 + i % t.w, t.z0 + i / t.w);
-            if (at < 0 || g.use()[at] == 0) continue;
+            if (at < 0 || g.use()[at] == 0 || g.use()[at] > most) continue;
             if (use == null) use = g.use().clone();
             use[at] = 0;
         }
@@ -165,7 +174,20 @@ abstract class LoneStand {
         Earthworks.run(l, Things.works(pal), seed, false, false);
         l.emit();
         way = l.o.bake();
+        if (ends) walk = new double[][]{java.util.Arrays.copyOf(r.x, end + 1), java.util.Arrays.copyOf(r.z, end + 1)};
         return true;
+    }
+
+    /**
+     * The way from the gate of the monastery or the castle at the end of a road out to it, {x, z} in its own frame; null as
+     * long as none is known. Never waits. In land that is finished nobody plans it again: then it is as it was written down.
+     */
+    static double[][] walk(SettlementIndex.Settlement end) {
+        double[][] w = RoadBook.walk(end);
+        if (w != null) return w;
+        long id = end.id() << 8 >> 8;   // (without its mark)
+        LoneStand s = CastleRoads.is(end) ? CastleStand.peek(id) : MonasteryRoads.is(end) ? MonasteryStand.peek(id) : null;
+        return s == null ? null : s.walk;
     }
 
     /** The board beside the first blocks of the way, read by who comes up. */
@@ -224,36 +246,53 @@ abstract class LoneStand {
         }
 
         /**
-         * The one with this id in its own frame, planned now if it is not there; null where nothing found room.
+         * The one with this id in its own frame, planned now if it is not there; null where nothing found room. Null too,
+         * with {@link SettlementIndex#missed}, where the plan lacked something of the ground, the roads or the houses, as when the
+         * world is being closed: nothing of that is kept, and it is planned again for the next who asks.
          *
          * @param world the opened world it was found in
          * @param shift how far west of the caller's frame its own lies
-         * @param none  is told once that nothing did
+         * @param none  is told once that nothing did, which is written down for good
          */
         S of(long id, int world, int shift, Supplier<S> plan, Runnable none) {
             CompletableFuture<S> f = all.get(id);
             if (f == null) {
                 Home h = Home.now();
-                if (world != h.world()) return null;   // one of a world that is closed
+                if (world != h.world()) {   // one of a world that is closed
+                    SettlementIndex.miss();
+                    return null;
+                }
                 CompletableFuture<S> mine = new CompletableFuture<>();
                 f = h.put(all, id, mine);
                 if (f == mine) {
+                    int before = RoadNetwork.misses();
                     S s = null;
+                    boolean known = false;
                     try {
                         s = plan.get();
-                        if (s == null) none.run();
+                        known = RoadNetwork.misses() == before && h.still();
+                        if (known && s == null) none.run();
+                        else if (known && s.end != null) RoadBook.note(h, s.end, s.walk);   // (not where a road was left out)
                     } catch (RuntimeException e) {
-                        all.remove(id, mine);
+                        known = false;
                         BROKEN.incrementAndGet();
                         LoggerFactory.getLogger(LoneStand.class).warn("Planning the {} {} failed", what, id, e);
                     } finally {
-                        mine.complete(s);
+                        if (!known) all.remove(id, mine);
+                        mine.complete(known ? s : null);
                     }
                 }
             }
             S s = f.join();
             if (s != null) see(new Seen(s, id, shift), world);
+            else if (all.get(id) != f) SettlementIndex.miss();   // it was given up, by whichever thread
             return s;
+        }
+
+        /** The one with this id if it is there already; never waits. */
+        S peek(long id) {
+            CompletableFuture<S> f = all.get(id);
+            return f == null ? null : f.getNow(null);
         }
 
         private void see(Seen s, int world) {

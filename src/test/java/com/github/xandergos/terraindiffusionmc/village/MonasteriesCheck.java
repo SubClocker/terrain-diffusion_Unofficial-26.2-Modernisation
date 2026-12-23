@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -123,7 +125,9 @@ public class MonasteriesCheck {
         Path tmp = Files.createTempDirectory("monasteries");
         try {
             SettlementListCheck.game(Path.of(args[0]));
+            SettlementListCheck.blocks();
             run(tmp.resolve("list"));
+            givenUp(tmp.resolve("short"));
         } finally {
             SettlementIndex.close();
             try (Stream<Path> s = Files.walk(tmp)) {
@@ -134,9 +138,16 @@ public class MonasteriesCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
-    /** Hills with valleys, a sea here and there, and a west where nobody but monks can live: the made-up land of other checks too. */
-    public static void world() {
+    /** Hills with valleys, a sea here and there, and a west where nobody but monks can live: the made-up land of other checks too, with its finished ground. */
+    public static void world() throws ReflectiveOperationException {
+        SettlementListCheck.blocks();
+        java.lang.reflect.Field f = WorldScaleManager.class.getDeclaredField("currentScale");
+        f.setAccessible(true);
+        f.set(null, SCALE);
         SettlementIndex.setForTools(SCALE, 42, 1);
+        Terrain.source = (x, z, T) -> LightStandCheck.tile(MonasteryStandCheck::height, x, z, T);
+        Country.source = (x, z) -> LightStandCheck.sheet(MonasteryStandCheck::height, x, z);
+        Trades.rock = (x, z) -> y -> net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
         // nobody lives in the west: too cold for grain, but not for monks
         SiteClimate.setSource((i, j) -> new float[]{height(i + 0.5, j + 0.5), j < -4 ? -2f : 11f, 700f, j < -4 ? 90f : 800f, 30f});
         SiteSurvey.source = MonasteriesCheck::survey;
@@ -166,7 +177,7 @@ public class MonasteriesCheck {
             off &= !book.sight(bob, s.x(), s.z() - from - 10).contains(id);
             near &= book.sight(ann, s.x() + from - 10, s.z()).contains(id) && seen.add(id) && book.sight(ann, s.x(), s.z()).isEmpty();
             Sights.Seen t = Sights.seen(id, Set.of());
-            told &= t.x() == s.x() && t.z() == s.z() && t.size() == s.size() && t.ruin() == m.ruin() && t.lamp() == null && t.near().isEmpty();
+            told &= t.x() == s.x() && t.z() == s.z() && t.size() == s.gate().size() && t.ruin() == m.ruin() && t.lamp() == null && t.near().isEmpty();
         }
         check("a player discovers one from its fields or from 128 blocks, not from farther off", near && off && book.sightsKnownTo(ann).equals(seen) && book.knownTo(ann).isEmpty());
         check("the map is told where it stands, and not of a settlement the player does not know", told);
@@ -174,6 +185,117 @@ public class MonasteriesCheck {
         long at = System.nanoTime();
         for (int k = 0; k < 20000; k++) book.sight(bob, list.get(0).x() + k % 3000, list.get(0).z() + 700);
         System.out.printf("a look at a player: %.1f us%n", (System.nanoTime() - at) / 2e7);
+    }
+
+    /**
+     * What is planned while something is missing, as when the world is being closed, decides nothing: here the settlements
+     * cannot be listed, so that a tile of roads is given up.
+     */
+    private static void givenUp(Path dir) throws Exception {
+        world();
+        SiteSurvey.source = (i, j, n) -> {
+            if (broken) throw new IllegalStateException("(meant to fail: no more is worked out)");
+            return survey(i, j, n);
+        };
+        SettlementIndex.open(dir, null);
+        Monasteries.Site s = null;
+        String want = null;
+        for (Monasteries.Monastery m : list(0)) {
+            s = MonasteryRoads.leads(m) ? Monasteries.onGround(m) : null;
+            MonasteryStand b = s == null ? null : MonasteryStand.of(new Monasteries.Standing(s, 0));
+            if (b != null && b.met) want = built(b, m);
+            if (want != null) break;
+        }
+        if (want == null) throw new IllegalStateException("no monastery with a road to try it with");
+
+        // opened again, the monasteries as they were written down, but nothing known of the settlements
+        SettlementIndex.close();
+        int gone = 0;
+        try (Stream<Path> l = Files.list(dir)) {
+            for (Path p : l.filter(q -> q.getFileName().toString().startsWith("r.")).toList()) {
+                Files.delete(p);
+                gone++;
+            }
+        }
+        SettlementIndex.open(dir, null);
+        broken = true;
+        long id = s.of().id();
+        Monasteries.Site t = Monasteries.onGround(listedAgain(id));
+        SettlementIndex.missed();
+        check("(the place is known from the world's folder, " + gone + " files of settlements are gone)", gone > 0 && told(t).equals(told(s)));
+        MonasteryStand.clear();
+        Count none = new Count();
+        int T = Terrain.size(), r = t.radius() + LoneStand.ROUND, broke = LoneStand.BROKEN.get();
+        int[] at = null;
+        for (int z = Math.floorDiv(t.z() - r, T) * T; z < t.z() + r && at == null; z += T)
+            for (int x = Math.floorDiv(t.x() - r, T) * T; x < t.x() + r && at == null; x += T) {
+                RoadTile.tile(x, z);
+                if (SettlementIndex.missed()) at = new int[]{x, z};
+            }
+        check("a tile of roads that is given up says so", at != null);
+        if (at == null) return;
+        int tx = at[0], tz = at[1];
+        MonasteryStand b = MonasteryStand.of(new Monasteries.Standing(t, 0));
+        check("a monastery planned with a tile of roads missing is not known yet", b == null && SettlementIndex.missed() && MonasteryStand.peek(id) == null);
+
+        // the same where nothing found room, which would be written down for good; and for one that waits for the plan of another
+        LoneStand.Kept<MonasteryStand> kept = new LoneStand.Kept<>("monastery");
+        CountDownLatch in = new CountDownLatch(1), go = new CountDownLatch(1);
+        boolean[] first = new boolean[1], second = new boolean[1];
+        int world = Home.now().world();
+        Thread one = new Thread(() -> first[0] = kept.of(1, world, 0, () -> {
+            in.countDown();
+            try {
+                go.await();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            RoadTile.tile(tx, tz);
+            return null;
+        }, none) == null && SettlementIndex.missed());
+        Thread two = new Thread(() -> second[0] = kept.of(1, world, 0, () -> null, none) == null && SettlementIndex.missed());
+        one.start();
+        in.await();
+        two.start();
+        for (int k = 0; k < 2000 && two.getState() != Thread.State.WAITING; k++) Thread.sleep(5);
+        go.countDown();
+        one.join();
+        two.join();
+        check("'no room' found with a tile of roads missing is not written down, and who waits for it is told too", first[0] && second[0] && none.n == 0);
+        kept.of(2, world, 0, () -> {
+            throw new IllegalStateException("(meant to fail: the ground cannot be read)");
+        }, none);
+        check("nor is that of a plan that fails", SettlementIndex.missed() && none.n == 0 && LoneStand.BROKEN.get() == broke + 1);
+
+        broken = false;
+        SettlementIndex.missed();
+        b = MonasteryStand.of(new Monasteries.Standing(t, 0));
+        check("the second question gives the monastery, and it is what it would have been", b != null && !SettlementIndex.missed() && built(b, t.of()).equals(want) && told(Monasteries.peek(t.of())).equals(told(s)));
+        MonasteryStand c = kept.of(1, world, 0, () -> null, none);
+        check("and 'no room' once nothing is missing, told once", c == null && !SettlementIndex.missed() && kept.of(1, world, 0, () -> null, none) == null && !SettlementIndex.missed() && none.n == 1);
+        SettlementIndex.close();
+    }
+
+    /** Counts how often it is run. */
+    private static final class Count implements Runnable {
+        volatile int n;
+
+        @Override
+        public synchronized void run() {
+            n++;
+        }
+    }
+
+    private static Monasteries.Monastery listedAgain(long id) {
+        return list(0).stream().filter(m -> m.id() == id).findFirst().orElseThrow();
+    }
+
+    /** What is built of one, as a number. */
+    private static String built(MonasteryStand b, Monasteries.Monastery m) {
+        StringBuilder w = new StringBuilder(b.plan.form + " " + b.plan.size + " " + b.plan.gate());
+        for (com.github.xandergos.terraindiffusionmc.village.building.BuildingSite h : b.plan.sites) w.append(' ').append(h.type()).append(' ').append(h.minX()).append(' ').append(h.minZ()).append(' ').append(h.groundY());
+        double[][] way = LoneStand.walk(MonasteryRoads.end(m));
+        return w + " " + Arrays.deepToString(way);
     }
 
     private static void run(Path dir) throws Exception {

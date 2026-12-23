@@ -476,9 +476,9 @@ final class ExplorerSettlements {
         };
     }
 
-    /** The way by road from the middle of one place to the middle of the other (blocks): the road between them and its ends in both. */
+    /** The way by road from the middle of one place to the middle of the other (blocks): the road between them and its ends in both; to a monastery or a castle it ends at the gate. */
     static long length(RoadNetwork.Link l) {
-        return Math.round(l.length() + Math.hypot(l.pax - l.a.x(), l.paz - l.a.z()) + Math.hypot(l.pbx - l.bx(), l.pbz - l.b.z()));
+        return Math.round(l.length() + Math.hypot(l.pax - l.a.x(), l.paz - l.a.z()) + (RoadNetwork.lone(l.b) ? 0 : Math.hypot(l.pbx - l.bx(), l.pbz - l.b.z())));
     }
 
     /** A road of the main lines, which stays in wide views. */
@@ -639,7 +639,7 @@ final class ExplorerSettlements {
         } else {
             Monasteries.Site s = Monasteries.peek(h);
             if (s == null && Monasteries.decided(h)) return null;
-            int size = s == null ? h.size() : s.size();
+            int size = s == null ? h.size() : s.gate().size();
             m.put("kind", size == 0 ? "hermitage" : size < 4 ? "monastery" : "abbey");
             m.put("x", s == null ? h.x() : s.x());
             m.put("z", s == null ? h.z() : s.z());
@@ -898,7 +898,7 @@ final class ExplorerSettlements {
 
     /** Whether a road is drawn where only places of {@code min} buildings or more are: both its ends are, or it is a main line. */
     private static boolean shown(RoadNetwork.Link l, int min) {
-        return major(l) || (RoadNetwork.lone(l.b) ? l.a.buildings() : Math.min(l.a.buildings(), l.b.buildings())) >= min;
+        return !RoadNetwork.gone(l) && (major(l) || (RoadNetwork.lone(l.b) ? l.a.buildings() : Math.min(l.a.buildings(), l.b.buildings())) >= min);
     }
 
     /**

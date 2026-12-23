@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.village.building.Signs;
+import com.github.xandergos.terraindiffusionmc.world.LeftUndone;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -52,6 +53,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         try {
             SettlementVeto.ready(minX, minZ);
         } catch (RuntimeException e) {
+            LeftUndone.toldLess();
             LOG.warn("Settlement planning failed at chunk {}, {}", minX >> 4, minZ >> 4, e);
         }
     }
@@ -69,6 +71,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             for (KeptTree t : sink.kept) KeptTrees.place(ctx.level(), t, chunkX << 4, chunkZ << 4);
             return any;
         } catch (RuntimeException e) {
+            LeftUndone.toldLess();
             LOG.warn("Settlement drawing failed in chunk {}, {}", chunkX, chunkZ, e);
             return false;
         }

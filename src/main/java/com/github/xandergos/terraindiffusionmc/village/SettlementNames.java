@@ -31,15 +31,23 @@ public final class SettlementNames {
 
     /** The name of a settlement, or of the monastery or castle at the end of a road (at most 12 letters). */
     public static String of(SettlementIndex.Settlement s) {
-        long world = SettlementIndex.worldSeed(), cell = s.id();
-        if (RoadNetwork.lone(s)) cell = cell << 8 >> 8;   // (without its mark)
+        return of(s.id(), RoadNetwork.lone(s));
+    }
+
+    /** The name of the settlement with this id. */
+    static String of(long id) {
+        return of(id, false);
+    }
+
+    private static String of(long id, boolean lone) {
+        long world = SettlementIndex.worldSeed(), cell = lone ? id << 8 >> 8 : id;   // (without its mark)
         double reg = 3600 * Math.pow(SettlementIndex.scale(), 0.85), wide = SettlementIndex.cellBlocks();
         long rx = (long) Math.floor(((int) (cell >> 32) + 0.5) * wide / reg), rz = (long) Math.floor(((int) cell + 0.5) * wide / reg);
         float[] c = SiteClimate.at((rx + 0.5) * reg, (rz + 0.5) * reg, SettlementIndex.coarseBlocks());
         float tAnn = c != null ? c[1] : 10f;
         String[][] group = tAnn < 4.5f ? COLD : tAnn > 20f ? WARM : MILD;
         String[] ends = group[(int) Math.floorMod(SettlementIndex.mix(world ^ 0x4A3EL, rx, rz), (long) group.length)];
-        long h = SettlementIndex.mix(world ^ 0x5E77L, s.id(), 0x3A3E);
+        long h = SettlementIndex.mix(world ^ 0x5E77L, id, 0x3A3E);
         StringBuilder b = new StringBuilder();
         int syl = SettlementIndex.unit(h) < 0.45 ? 2 : 1;
         for (int i = 0; i < syl; i++) {
