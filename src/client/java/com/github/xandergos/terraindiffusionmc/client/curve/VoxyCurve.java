@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.curve;
 
+import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import org.lwjgl.opengl.GL20;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,6 +78,7 @@ public final class VoxyCurve {
 
     /** Voxy's shader as it is about to be compiled, with the step in it if it is one of the four. */
     public static String shader(String id, String source) {
+        if (!ClientSettings.WORLD_CURVE_OFFERED) return source;
         for (Step step : STEPS) {
             if (!step.shader.equals(id)) continue;
             try {

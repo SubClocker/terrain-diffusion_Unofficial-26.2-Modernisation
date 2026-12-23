@@ -149,6 +149,10 @@ public final class GrowthCheck {
     private static final Map<String, Integer> out = new TreeMap<>();
     private static String leaks = "";
     private static int drawn, broken, thin, houses, warned, flooded, waterside, doors, shut, barred, noticed;
+    /** More animals than this in one chunk, or in a place with its fields, would cost the game dearly. */
+    private static final int CROWD = 16, HERD = 160;
+    private static int animals, crowd;
+    private static String crowded = "";
     private static String fault = "", runs = "", closed = "";
 
     /** The land with what has been put on it; {@code all}: every column may be written, not only those of the chunk being drawn. */
@@ -158,6 +162,8 @@ public final class GrowthCheck {
         final Map<Long, BlockState> put = new HashMap<>();
         final Map<Long, int[]> columns = new HashMap<>();
         final boolean all;
+        /** Animals by chunk. */
+        final Map<Long, Integer> beasts = new HashMap<>();
         int chunkX, chunkZ, folk;
 
         Ground(boolean all) {
@@ -214,6 +220,7 @@ public final class GrowthCheck {
         @Override
         public void spawnAnimal(double x, double y, double z, String type) {
             folk++;
+            beasts.merge(BlockPos.asLong((int) Math.floor(x) >> 4, 0, (int) Math.floor(z) >> 4), 1, Integer::sum);
         }
     }
 
@@ -265,6 +272,9 @@ public final class GrowthCheck {
     }
 
     /** Draws a place, {@code wide} with all that lies round it, and counts what broke off or is missing. */
+    /** With -Dfields=true every place is drawn with its fields and roads, not only one in ten. */
+    private static final boolean FIELDS = Boolean.getBoolean("fields");
+
     private static String draw(SettlementPlan p, boolean wide) {
         Ground g = new Ground(false);
         int was = broken, less = thin, said = warned;
@@ -283,6 +293,10 @@ public final class GrowthCheck {
                 }
             }
         runs(p, g);
+        int herd = g.beasts.values().stream().mapToInt(i -> i).sum(), most = g.beasts.values().stream().mapToInt(i -> i).max().orElse(0);
+        animals = Math.max(animals, herd);
+        crowd = Math.max(crowd, most);
+        if (most > CROWD || herd > HERD) crowded += " " + p.centreX + " " + p.centreZ + " has " + herd + ", " + most + " in one chunk;";
         for (BuildingSite b : p.buildings) {
             Ground one = new Ground(true);
             BuildingCatalogue.place(b, one);
@@ -416,7 +430,7 @@ public final class GrowthCheck {
         int over = p.rejected ? 0 : overRiver(p);
         filled += over;
         double took = (System.nanoTime() - t0) / 1e9;
-        String ill = p.rejected ? "" : draw(p, no % 10 == 0);
+        String ill = p.rejected ? "" : draw(p, FIELDS || no % 10 == 0);
         double share = p.rejected ? 0 : p.placedBuildings / (double) Math.max(1, p.targetBuildings);
         System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
                 p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), took, ill + (over > 0 ? ", RIVER BUILT OVER" + where : ""), share < LEAST ? " " + p.notes : "");
@@ -473,10 +487,11 @@ public final class GrowthCheck {
         System.out.println((filled == 0 ? "PASS " : "FAIL ") + filled + " columns of rivers are built over by something else than bridges and jetties");
         boolean whole = broken == 0 && thin == 0 && warned == 0;
         System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
+        System.out.println((crowded.isEmpty() ? "PASS " : "FAIL ") + "at most " + animals + " animals in a place, " + crowd + " in one chunk" + crowded);
         System.out.println((flooded == 0 ? "PASS " : "FAIL ") + flooded + " of " + waterside + " houses by the water have some at their edge that stands higher than their floor" + runs);
         System.out.println((leaks.isEmpty() ? "PASS " : "FAIL ") + "cells beside water that the villages have opened: " + out + leaks);
         System.out.println((shut == 0 ? "PASS " : "FAIL ") + shut + " of " + doors + " front doors have no way to a street, two blocks high and without a jump of more than one" + closed);
         System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
-        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
+        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && crowded.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
     }
 }
