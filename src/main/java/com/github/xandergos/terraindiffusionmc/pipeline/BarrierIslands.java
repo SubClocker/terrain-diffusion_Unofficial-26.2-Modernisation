@@ -133,12 +133,12 @@ final class BarrierIslands {
     private record Key(long seed, int continents, boolean planet, int ri, int rj) {
     }
 
-    private static final Map<Key, Region> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
+    private static final Map<Key, Region> CACHE = WorldCaches.kept(new LinkedHashMap<Key, Region>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Key, Region> e) {
             return size() > 96;
         }
-    };
+    });
 
     private static Region region(WorldPipeline p, int ri, int rj) {
         Key k = new Key(p.glacialSeed(), p.glacialContinents(), p.planet() != null, ri, rj);
@@ -973,12 +973,12 @@ final class BarrierIslands {
     private record Coarse(float[] t, float[] h, float[] a0, float[] cliff) {
     }
 
-    private static final Map<Long, float[]> CELL = new LinkedHashMap<>(256, 0.75f, true) {
+    private static final Map<Long, float[]> CELL = WorldCaches.kept(new LinkedHashMap<Long, float[]>(256, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, float[]> e) {
             return size() > 1024;
         }
-    };
+    });
     private static volatile long cellSeed = Long.MIN_VALUE;
 
     /**

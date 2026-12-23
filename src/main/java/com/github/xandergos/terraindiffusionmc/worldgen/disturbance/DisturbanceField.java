@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.worldgen.disturbance;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceRegimes.Regime;
 
@@ -110,9 +111,9 @@ public final class DisturbanceField {
 
     // ------------------------------------------------------------------------------------------------ cache
 
-    private static final ConcurrentHashMap<Long, Sample> CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Sample> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int CACHE_MAX = 8192;
-    private static final ConcurrentHashMap<FireKey, Fire[]> FIRE_CELLS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<FireKey, Fire[]> FIRE_CELLS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private record FireKey(long seed, long stamp, int k, long ci, long cj) {
     }
@@ -132,10 +133,11 @@ public final class DisturbanceField {
         long key = ((long) (x0 >> 4) << 32) ^ ((z0 >> 4) & 0xFFFFFFFFL);
         Sample s = CACHE.get(key);
         if (s != null && s.stamp == stamp) return s;
+        int world = WorldCaches.number();
         s = compute(seed, stamp, x0, z0, terrain, mpb);
         if (CACHE.size() > CACHE_MAX) CACHE.clear();
         if (FIRE_CELLS.size() > 4096) FIRE_CELLS.clear();
-        CACHE.put(key, s);
+        WorldCaches.put(CACHE, key, s, world);
         return s;
     }
 
@@ -543,7 +545,7 @@ public final class DisturbanceField {
     private record CellKey(long seed, long salt, int mpbBits, long ci, long cj) {
     }
 
-    private static final ConcurrentHashMap<CellKey, Strip[]> STRIP_CELLS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<CellKey, Strip[]> STRIP_CELLS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private static List<Strip> strips(long seed, long salt, int x0, int z0, float mpb, double cellM, int perCell, boolean chute) {
         int cell = Math.max(24, (int) Math.round(cellM / mpb));

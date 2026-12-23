@@ -114,14 +114,23 @@ public final class LocalTerrainProvider {
      * the key, so a tile made before the world's scale and seed were known (vanilla starts its
      * stronghold search while the level is still loading) can never be served afterwards.
      */
-    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options) {}
+    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options, int world) {
+        /** Of the world that is open ({@link WorldCaches#number}). */
+        CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options) {
+            this(i1, j1, i2, j2, scale, seed, options, WorldCaches.number());
+        }
+
+        boolean ofThisWorld() {
+            return world == WorldCaches.number();
+        }
+    }
     private static record CacheEntry(HeightmapData data, AtomicLong lastAccessed) {}
 
     private static final int MAX_CACHE_SIZE = 64;
     private static final int MAX_CACHE_SIZE_HEADROOM = 8;
-    private static final Map<CacheKey, CacheEntry> CACHE = new ConcurrentHashMap<>();
+    private static final Map<CacheKey, CacheEntry> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final AtomicLong CACHE_CLOCK = new AtomicLong();
-    private static final Map<CacheKey, Future<HeightmapData>> PENDING = new ConcurrentHashMap<>();
+    private static final Map<CacheKey, Future<HeightmapData>> PENDING = WorldCaches.kept(new ConcurrentHashMap<>());
     /**
      * Single thread for pipeline.get() so MemoryTileStore is not accessed concurrently. Its queue is
      * ordered by {@link Job#priority}, then by arrival: what a person is waiting to see (the explorer,
@@ -238,41 +247,80 @@ public final class LocalTerrainProvider {
     }
 
     /**
-     * Seed is 64-bit world seed; the continent size is the current world's ({@link ContinentSize#current()}).
-     * Creates provider once; later worlds only update seed and continent size and clear caches (lightweight).
-     * They are switched on the inference thread, between tiles, never under a tile being computed.
+     * Builds the terrain for the world's seed, continent size and planet, all but the seed from the settings that are set
+     * by now; does nothing when it is built for them already. The pipeline is made once; later worlds reuse it
+     * ({@link #open}). A world that is being opened goes through {@link #startWorld}.
      */
     public static synchronized void init(long seed) {
-        PipelineModels.awaitLoad();
-        PipelineModels models = PipelineModels.getInstance();
-        if (models == null) throw new IllegalStateException("PipelineModels failed to load");
         ContinentSize continents = ContinentSize.current();
         boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
         boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+        if (INSTANCE == null || instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
+                || planet && instanceTectonics != plates) startWorld(seed);
+    }
+
+    /**
+     * A world is opened, its settings are set: builds the terrain for it and drops everything worked out before, always,
+     * also when it is the world that was open last. Every setting and every option of the file may have changed since then,
+     * and few of the caches know them all ({@link WorldCaches}).
+     */
+    public static synchronized void startWorld(long seed) {
+        PipelineModels.awaitLoad();
+        PipelineModels models = PipelineModels.getInstance();
+        if (models == null) throw new IllegalStateException("PipelineModels failed to load");
         if (INSTANCE == null) {
-            INSTANCE = new LocalTerrainProvider(seed, continents, planet, models);
+            instancePlanet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+            instanceContinents = ContinentSize.current();
             instanceSeed = seed;
-            instanceContinents = continents;
-            instancePlanet = planet;
-            instanceTectonics = plates;
-        } else if (instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
-                || planet && instanceTectonics != plates) {
-            LocalTerrainProvider provider = INSTANCE;
-            try {
-                submitToInferenceThread(() -> {
-                    provider.pipeline.setWorld(seed, continents, planet);
-                    return null;
-                });
-            } catch (Exception e) {
-                throw new RuntimeException("Failed to switch the terrain seed", e);
-            }
-            instanceSeed = seed;
-            instanceContinents = continents;
-            instancePlanet = planet;
-            instanceTectonics = plates;
-            CACHE.clear();
-            PENDING.clear();
+            INSTANCE = new LocalTerrainProvider(seed, instanceContinents, instancePlanet, models);
+            WorldCaches.empty();
+            return;
         }
+        LocalTerrainProvider provider = INSTANCE;
+        try {
+            submitToInferenceThread(() -> {
+                provider.open(seed);
+                return null;
+            });
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to switch the terrain seed", e);
+        }
+    }
+
+    /**
+     * The world is closed: whoever is still at work for it (chunks, villages, the explorer) puts nothing in from here on,
+     * and nothing of it is left for the next one. The terrain then follows the settings that are set with no world open, as
+     * soon as the tile being made is done; the server does not wait for that.
+     */
+    public static void closeWorld() {
+        LocalTerrainProvider provider = INSTANCE;
+        if (provider == null) return;
+        WorldCaches.empty();
+        int closed = WorldCaches.number();
+        INFERENCE_EXECUTOR.execute(new Job<Void>(() -> {
+            if (WorldCaches.open(closed)) provider.open(instanceSeed);
+            return null;
+        }, INTERACTIVE));
+    }
+
+    /**
+     * Switches to the world with this seed and the settings that are set. On the inference thread, between tiles, never
+     * under a tile being computed.
+     */
+    private void open(long seed) {
+        ContinentSize continents = ContinentSize.current();
+        boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+        boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+        long t0 = System.nanoTime();
+        pipeline.setWorld(seed, continents, planet);
+        instanceSeed = seed;
+        instanceContinents = continents;
+        instancePlanet = planet;
+        instanceTectonics = plates;
+        // once more: another thread may have asked about the last world while this one was made
+        WorldCaches.empty();
+        LOG.info("Terrain Diffusion: terrain ready for another world in {} ms", (System.nanoTime() - t0) / 1_000_000);
     }
 
     /** The live pipeline or null, without building one (SeaIceField, open seas). */
@@ -358,17 +406,8 @@ public final class LocalTerrainProvider {
      */
     public static void changeSeedFromExplorer(long newSeed) throws Exception {
         submitToInferenceThread(() -> {
-            LocalTerrainProvider provider = getInstance();
-            // the open world's continent size (Default with no world open)
-            ContinentSize continents = ContinentSize.current();
-            boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
-            provider.pipeline.setWorld(newSeed, continents, planet);
-            instanceSeed = newSeed;
-            instanceContinents = continents;
-            instancePlanet = planet;
-            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
-            CACHE.clear();
-            PENDING.clear();
+            // (with the open world's continent size; the default with no world open)
+            getInstance().open(newSeed);
             return null;
         });
     }
@@ -570,7 +609,7 @@ public final class LocalTerrainProvider {
                 TILE_REQUESTER.execute(() -> {
                     try {
                         // (the world may have changed since)
-                        if (INSTANCE == p && instanceSeed == key.seed()) p.fetchHeightmap(key.i1(), key.j1(), key.i2(), key.j2());
+                        if (INSTANCE == p && key.ofThisWorld()) p.fetchHeightmap(key.i1(), key.j1(), key.i2(), key.j2());
                     } catch (Throwable e) {
                         tileRequestsFrom = System.nanoTime() + 60_000_000_000L;
                         LOG.warn("Could not make the terrain tile at x={} z={} again; next try in a minute at the earliest", key.j1(), key.i1(), e);
@@ -608,7 +647,13 @@ public final class LocalTerrainProvider {
      * toggles), so callers may keep the last tile they fetched while it stays the same.
      */
     public static long cacheStamp() {
-        return instanceSeed * 31L + WorldScaleManager.getCurrentScale() * 1_000_003L + worldOptions();
+        return instanceSeed * 31L + WorldScaleManager.getCurrentScale() * 1_000_003L + worldOptions()
+                + WorldCaches.number() * 0x9E3779B97F4A7C15L;
+    }
+
+    /** The settings of the open world that change its ground, as one number. */
+    public static long settings() {
+        return worldOptions();
     }
 
     /**
@@ -776,7 +821,7 @@ public final class LocalTerrainProvider {
             data = list.size() == 1 ? list.get(0) : stackRows(list.toArray(parts));
         }
         if (pipeline.getSeed() == key.seed() && worldOptions() == key.options()) {
-            CACHE.put(key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())));
+            WorldCaches.put(CACHE, key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())), key.world());
             evictLruTo(MAX_CACHE_SIZE);
         }
         return data;
@@ -1012,9 +1057,9 @@ public final class LocalTerrainProvider {
     private HeightmapData genHeightmap(CacheKey key, int i1, int j1, int i2, int j2) {
         int scale = key.scale();
         FutureTask<HeightmapData> task = new Job<>(() -> {
-            // the seed may have been switched since this tile was asked for: then it belongs to
+            // another world may have been opened since this tile was asked for: then it belongs to
             // no world any more, so it is computed for the caller but not kept
-            boolean current = pipeline.getSeed() == key.seed()
+            boolean current = key.ofThisWorld() && pipeline.getSeed() == key.seed()
                     && pipeline.getContinentSize() == instanceContinents
                     && worldOptions() == (key.options() & ~RAW_BIT);
             long computedWindowCountBefore = pipeline.getTotalComputedWindowCount();

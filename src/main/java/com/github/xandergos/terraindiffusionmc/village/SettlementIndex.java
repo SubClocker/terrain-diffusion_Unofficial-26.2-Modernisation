@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import java.util.ArrayList;
@@ -49,9 +50,15 @@ public final class SettlementIndex {
      * @param radius      radius (blocks) of the whole footprint, farmland included (about sqrt(5) x the core:
      *                    80 % farmland, 20 % village)
      * @param seed        seed of everything about this settlement
+     * @param world       the world it was found in ({@link WorldCaches#number}): when that one is closed, nothing more is
+     *                    planned, linked or routed from this settlement
      */
     public record Settlement(long id, int x, int z, int buildings, float suitability, int coreRadius, int radius,
-                             long seed) {
+                             long seed, int world) {
+        /** Whether its world is the one that is open. */
+        boolean current() {
+            return WorldCaches.open(world);
+        }
     }
 
     /** A settlement in a caller's frame: it stands at {@code (s.x + shiftX, s.z)}. */
@@ -65,8 +72,8 @@ public final class SettlementIndex {
     }
 
     private static final Cand NONE = new Cand(0, 0, 0, 0, 0, 0, 0, Long.MIN_VALUE);
-    private static final ConcurrentHashMap<Long, Cand> CANDS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Boolean> KEPT = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Cand> CANDS = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Boolean> KEPT = WorldCaches.kept(new ConcurrentHashMap<>());
     private static volatile long stamp = Long.MIN_VALUE;
     /** Scale and rarity used when no world is loaded (tools). */
     private static volatile int toolScale = 0;
@@ -175,9 +182,10 @@ public final class SettlementIndex {
         long k = key(cx, cz);
         Cand c = CANDS.get(k);
         if (c != null) return c;
+        int world = WorldCaches.number();
         c = computeCand(cx, cz);
         if (CANDS.size() > 200_000) CANDS.clear();
-        CANDS.put(k, c);
+        WorldCaches.put(CANDS, k, c, world);
         return c;
     }
 
@@ -205,6 +213,7 @@ public final class SettlementIndex {
 
     /** Whether the candidate of wrapped cell (cx, cz) survives the minimum distances to its neighbours. */
     private static boolean kept(int cx, int cz) {
+        int world = WorldCaches.number();
         Cand c = cand(cx, cz);
         if (c == NONE) return false;
         long k = key(cx, cz);
@@ -226,7 +235,7 @@ public final class SettlementIndex {
                 if (d < f * (c.radius + o.radius)) keep = false;
             }
         if (KEPT.size() > 200_000) KEPT.clear();
-        KEPT.put(k, keep);
+        WorldCaches.put(KEPT, k, keep, world);
         return keep;
     }
 
@@ -236,6 +245,7 @@ public final class SettlementIndex {
     public static List<Placed> near(int x, int z, int reach) {
         List<Placed> out = new ArrayList<>(2);
         if (!enabled()) return out;
+        int world = WorldCaches.number();
         checkStamp();
         int C = cellBlocks();
         int r = (maxRadius() + reach) / C + 1;
@@ -248,7 +258,7 @@ public final class SettlementIndex {
                 int shift = (ux - wx) * C;
                 if (Math.hypot(c.x + shift - x, c.z - z) > c.radius + reach) continue;
                 if (!kept(wx, uz)) continue;
-                out.add(new Placed(toSettlement(wx, uz, c), shift));
+                out.add(new Placed(toSettlement(wx, uz, c, world), shift));
             }
         return out;
     }
@@ -257,6 +267,7 @@ public final class SettlementIndex {
     public static List<Placed> in(int x0, int z0, int x1, int z1) {
         List<Placed> out = new ArrayList<>();
         if (!enabled()) return out;
+        int world = WorldCaches.number();
         checkStamp();
         int C = cellBlocks();
         for (int uz = Math.floorDiv(z0, C); uz <= Math.floorDiv(z1 - 1, C); uz++)
@@ -267,7 +278,7 @@ public final class SettlementIndex {
                 int shift = (ux - wx) * C, px = c.x + shift;
                 if (px < x0 || px >= x1 || c.z < z0 || c.z >= z1) continue;
                 if (!kept(wx, uz)) continue;
-                out.add(new Placed(toSettlement(wx, uz, c), shift));
+                out.add(new Placed(toSettlement(wx, uz, c, world), shift));
             }
         return out;
     }
@@ -288,8 +299,8 @@ public final class SettlementIndex {
         }
     }
 
-    private static Settlement toSettlement(int cx, int cz, Cand c) {
-        return new Settlement(key(cx, cz), c.x, c.z, c.n, c.suit, c.core, c.radius, c.seed);
+    private static Settlement toSettlement(int cx, int cz, Cand c, int world) {
+        return new Settlement(key(cx, cz), c.x, c.z, c.n, c.suit, c.core, c.radius, c.seed, world);
     }
 
     // ------------------------------------------------------------------ hashing

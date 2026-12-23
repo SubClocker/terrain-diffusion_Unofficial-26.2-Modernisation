@@ -34,7 +34,15 @@ final class PolynyaField {
         }
     };
 
+    static {
+        WorldCaches.also(PolynyaField.class, "BLOCKS", PolynyaField::forget);
+    }
+
     private PolynyaField() {
+    }
+
+    private static synchronized void forget() {
+        BLOCKS.clear();
     }
 
     /** Distance (km) against the winter wind to the coast or shelf front it leaves, {@link #REACH_KM} for none. */

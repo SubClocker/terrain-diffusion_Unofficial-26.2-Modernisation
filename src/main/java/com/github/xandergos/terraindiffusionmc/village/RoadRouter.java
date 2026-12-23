@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
@@ -45,6 +46,8 @@ public final class RoadRouter {
         final short[] g, wy, biome;
         final boolean[] ocean;
         final byte[] rough;
+        /** The world it is of ({@link WorldCaches#number}). */
+        int world = WorldCaches.number();
 
         Ground(int x0, int z0, int T) {
             this.x0 = x0;
@@ -128,11 +131,11 @@ public final class RoadRouter {
         }
     }
 
-    private static final ConcurrentHashMap<Long, Ground> GROUND = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Part> TILES = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Part> INNER = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Ground> GROUND = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Part> TILES = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Part> INNER = WorldCaches.kept(new ConcurrentHashMap<>());
     /** Per tile: bit 0 road column, bit 1 within 2 columns of one (for the tree veto). */
-    private static final ConcurrentHashMap<Long, byte[]> MASK = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, byte[]> MASK = WorldCaches.kept(new ConcurrentHashMap<>());
 
     static void clear() {
         GROUND.clear();
@@ -155,9 +158,10 @@ public final class RoadRouter {
         long k = tileKey(tx, tz);
         Ground g = GROUND.get(k);
         if (g != null) return g;
-        int T = T();
+        int T = T(), world = WorldCaches.number();
         LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.getInstance().fetchHeightmap(tz, tx, tz + T, tx + T);
         g = new Ground(tx, tz, T);
+        g.world = world;
         int sea = HeightConverter.seaLevel();
         for (int lz = 0; lz < T; lz++)
             for (int lx = 0; lx < T; lx++) {
@@ -186,7 +190,7 @@ public final class RoadRouter {
                 g.rough[i] = (byte) Math.min(100, r);
             }
         if (GROUND.size() > 12) GROUND.clear();
-        GROUND.put(k, g);
+        WorldCaches.put(GROUND, k, g, world);
         return g;
     }
 
@@ -450,6 +454,7 @@ public final class RoadRouter {
     }
 
     private static void markMask(Ground G, Leg leg) {
+        if (G.world != WorldCaches.number()) return;   // (routed for the last world)
         long k = tileKey(G.x0, G.z0);
         byte[] m = MASK.computeIfAbsent(k, q -> new byte[G.T * G.T]);
         if (MASK.size() > 256) {
@@ -482,10 +487,10 @@ public final class RoadRouter {
         long k = tileKey(tx, tz);
         Part p = TILES.get(k);
         if (p != null) return p;
+        int world = WorldCaches.number();
         p = computeTile(tx, tz);
         if (TILES.size() > 1024) TILES.clear();
-        Part prev = TILES.putIfAbsent(k, p);
-        return prev != null ? prev : p;
+        return WorldCaches.putIfAbsent(TILES, k, p, world);
     }
 
     /** The outer legs of tile (tx, tz) if already routed, else null (never routes). */
@@ -568,10 +573,10 @@ public final class RoadRouter {
         long k = SettlementIndex.mix(pl.s().id() ^ pl.shiftX(), tx, tz);
         Part p = INNER.get(k);
         if (p != null) return p;
+        if (!pl.s().current()) return new Part();
         p = computeInner(pl, tx, tz);
         if (INNER.size() > 512) INNER.clear();
-        Part prev = INNER.putIfAbsent(k, p);
-        return prev != null ? prev : p;
+        return WorldCaches.putIfAbsent(INNER, k, p, pl.s().world());
     }
 
     private static Part computeInner(SettlementIndex.Placed pl, int tx, int tz) {

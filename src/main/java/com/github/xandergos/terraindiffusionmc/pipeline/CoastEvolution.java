@@ -109,12 +109,12 @@ final class CoastEvolution {
     }
 
     private static final float[] NONE = new float[0];
-    private static final Map<Key, float[]> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
+    private static final Map<Key, float[]> CACHE = WorldCaches.kept(new LinkedHashMap<Key, float[]>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Key, float[]> e) {
             return size() > 128;
         }
-    };
+    });
 
     private static final float[] DX = new float[ND], DZ = new float[ND], QT = new float[1024], DQT = new float[1024];
 

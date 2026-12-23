@@ -109,9 +109,6 @@ public class TerrainDiffusionMc implements ModInitializer {
         PipelineModels.load();
 
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
-            LocalTerrainProvider.clearCache();
-            com.github.xandergos.terraindiffusionmc.village.SettlementIndex.clear();
-            com.github.xandergos.terraindiffusionmc.village.SettlementVeto.clear();
             ExplorerServer.setGameServer(server);
             WorldScaleManager.prepareForServer(server);
         });
@@ -173,6 +170,7 @@ public class TerrainDiffusionMc implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             WorldScaleManager.resetAfterServer();
+            LocalTerrainProvider.closeWorld();
             WeatherService.stop();
             WeatherService.setServer(null);
             WeatherGridService.clear();

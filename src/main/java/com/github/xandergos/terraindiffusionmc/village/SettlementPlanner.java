@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.farming.FarmModel;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.PropKind;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Street;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
@@ -46,7 +47,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * </ol>
  */
 public final class SettlementPlanner {
-    private static final ConcurrentHashMap<Long, CompletableFuture<SettlementPlan>> CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, CompletableFuture<SettlementPlan>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int MAX_CACHE = 24;
     /** Blocks the site may move from the nominal centre. */
     private static final int SITE_SEARCH = 32;
@@ -66,7 +67,10 @@ public final class SettlementPlanner {
         CompletableFuture<SettlementPlan> f = CACHE.get(s.id());
         if (f == null) {
             CompletableFuture<SettlementPlan> mine = new CompletableFuture<>();
-            f = CACHE.putIfAbsent(s.id(), mine);
+            synchronized (CACHE) {
+                if (!s.current()) return new SettlementPlan(s, true, "its world is closed");
+                f = CACHE.putIfAbsent(s.id(), mine);
+            }
             if (f == null) {
                 f = mine;
                 if (CACHE.size() > MAX_CACHE) {
@@ -79,7 +83,7 @@ public final class SettlementPlanner {
                     mine.complete(new SettlementPlanner.Run(s).run());
                 } catch (Throwable t) {
                     mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
-                    CACHE.remove(s.id());
+                    CACHE.remove(s.id(), mine);
                 }
             }
         }

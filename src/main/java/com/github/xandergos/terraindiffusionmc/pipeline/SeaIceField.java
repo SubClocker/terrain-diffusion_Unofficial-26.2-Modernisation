@@ -47,7 +47,15 @@ final class SeaIceField {
         }
     };
 
+    static {
+        WorldCaches.also(SeaIceField.class, "BLOCKS", SeaIceField::forget);
+    }
+
     private SeaIceField() {
+    }
+
+    private static synchronized void forget() {
+        BLOCKS.clear();
     }
 
     private static FastNoiseLite noise() {

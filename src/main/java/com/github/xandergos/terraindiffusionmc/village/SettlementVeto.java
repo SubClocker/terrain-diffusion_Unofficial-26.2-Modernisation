@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import java.util.List;
 
 /**
@@ -11,7 +12,7 @@ import java.util.List;
  */
 public final class SettlementVeto {
     /** 32-block cells with no settlement footprint near them (the index is fixed per world, so this is too). */
-    private static final java.util.concurrent.ConcurrentHashMap<Long, Boolean> EMPTY = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Boolean> EMPTY = WorldCaches.kept(new java.util.concurrent.ConcurrentHashMap<>());
 
     private SettlementVeto() {
     }
@@ -31,9 +32,10 @@ public final class SettlementVeto {
         long cell = ((long) (x >> 5) << 32) ^ ((z >> 5) & 0xffffffffL);
         Boolean empty = EMPTY.get(cell);
         if (empty == null) {
+            int world = WorldCaches.number();
             empty = SettlementIndex.near((x & ~31) + 16, (z & ~31) + 16, 30 + SettlementIndex.PLAN_SLACK).isEmpty();
             if (EMPTY.size() > 65536) EMPTY.clear();
-            EMPTY.put(cell, empty);
+            WorldCaches.put(EMPTY, cell, empty, world);
         }
         if (empty) return false;
         List<SettlementIndex.Placed> near = SettlementIndex.near(x, z, 8 + SettlementIndex.PLAN_SLACK);

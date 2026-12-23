@@ -194,8 +194,9 @@ final class ExplorerTileStore {
                     d = root.resolve(digest(world + "\n" + b + "\n" + settings()));
                     Files.createDirectories(d);
                     Path note = d.resolve("world.txt");
-                    if (!Files.exists(note)) Files.writeString(note, world);
-                    dropReplaced(root, d, world);
+                    String land = world.substring(0, world.lastIndexOf('-'));   // (without its settings)
+                    if (!Files.exists(note)) Files.writeString(note, land);
+                    dropReplaced(root, d, land);
                 } catch (IOException | RuntimeException e) {
                     LOG.warn("The explorer cannot keep its tiles on disk: {}", e.toString());
                     d = null;
@@ -214,7 +215,7 @@ final class ExplorerTileStore {
     }
 
     /** The settings that shape the ground (all of the world generation's, and the seasons' scale the tiles hold). */
-    private static String settings() {
+    static String settings() {
         StringBuilder s = new StringBuilder();
         TerrainDiffusionConfig.all().forEach((k, v) -> {
             if (k.startsWith("worldgen.") || k.equals("tile_size") || k.equals("weather.seasons.scale")) s.append(k).append('=').append(v).append('\n');

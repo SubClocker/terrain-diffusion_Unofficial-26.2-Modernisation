@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -103,8 +104,8 @@ public final class RoadNetwork {
     public record Nb(SettlementIndex.Settlement s, int shift, boolean trunk) {
     }
 
-    private static final ConcurrentHashMap<Long, List<Nb>> NBS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Optional<Link>> LINKS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, List<Nb>> NBS = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Optional<Link>> LINKS = WorldCaches.kept(new ConcurrentHashMap<>());
 
     private RoadNetwork() {
     }
@@ -139,9 +140,10 @@ public final class RoadNetwork {
     public static List<Nb> neighbours(SettlementIndex.Settlement s) {
         List<Nb> c = NBS.get(s.id());
         if (c != null) return c;
+        if (!s.current()) return List.of();
         c = computeNeighbours(s);
         if (NBS.size() > 20_000) NBS.clear();
-        NBS.put(s.id(), c);
+        WorldCaches.put(NBS, s.id(), c, s.world());
         return c;
     }
 
@@ -179,7 +181,7 @@ public final class RoadNetwork {
         return out;
     }
 
-    /** The link between s and its neighbour nb (null when the line would cross the sea). */
+    /** The link between s and its neighbour nb (null when the line would cross the sea, or their world is closed). */
     public static Link link(SettlementIndex.Settlement s, Nb nb) {
         SettlementIndex.Settlement a, b;
         int bShift;
@@ -195,9 +197,10 @@ public final class RoadNetwork {
         long key = SettlementIndex.mix(a.id(), b.id(), 0x70AD);
         Optional<Link> c = LINKS.get(key);
         if (c != null) return c.orElse(null);
+        if (!s.current() || !nb.s().current()) return null;
         Link l = makeLink(key, a, b, bShift, nb.trunk());
         if (LINKS.size() > 20_000) LINKS.clear();
-        LINKS.put(key, Optional.ofNullable(l));
+        WorldCaches.put(LINKS, key, Optional.ofNullable(l), s.world());
         return l;
     }
 
