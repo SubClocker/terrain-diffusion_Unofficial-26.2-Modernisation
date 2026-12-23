@@ -45,7 +45,7 @@ final class Overlay implements Things.Put {
 
     // ------------------------------------------------------------------------------------------------- writing
 
-    /** Brings column (x, z) to {@code level}: {@code top} just below it, {@code fill} down to the ground, {@code clear} blocks of air (below 0: only ground that stands higher). */
+    /** Brings column (x, z) to {@code level}: {@code top} just below it, {@code fill} down to the ground, {@code clear} blocks of air (below 0: what stands above it stays). */
     void column(int x, int z, int level, BlockState top, BlockState fill, int clear) {
         if (!t.in(x, z)) return;
         columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, level, top == null ? null : Paving.laid(top), Paving.laid(fill), clear));
@@ -283,14 +283,8 @@ final class Overlay implements Things.Put {
             BlockState natural = c.top != null ? c.top : sink.get(c.x, s - 1, c.z);
             for (int y = Math.min(s - 1, c.level - 2); y < c.level - 1; y++) if (y >= s - 1) sink.set(c.x, y, c.z, c.fill);
             sink.set(c.x, c.level - 1, c.z, natural);
-            if (c.clear < 0) {
-                // under a front only the ground itself goes: what the house hangs out over it stays
-                for (int y = c.level; y <= Math.min(s, c.level + 2); y++) {
-                    BlockState b = sink.get(c.x, y, c.z);
-                    if (!b.isAir() && (b.canOcclude() || b.canBeReplaced())) sink.set(c.x, y, c.z, AIR);
-                }
-                return;
-            }
+            // under a front: the ground there went when the house was built, what is left above the paving is the house's own
+            if (c.clear < 0) return;
             int top = Math.max(s + 1, c.level + c.clear), crown = KeptTree.living() ? c.level + (c.clear > 2 ? 4 : 2) : Integer.MAX_VALUE;
             for (int y = c.level; y <= top; y++) {
                 BlockState b = sink.get(c.x, y, c.z);
