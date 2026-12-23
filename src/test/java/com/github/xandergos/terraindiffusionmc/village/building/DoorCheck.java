@@ -14,7 +14,8 @@ import java.util.*;
 /**
  * Whether somebody can walk out of every front door of every building to the edge of its plot, two blocks high and without a
  * jump of more than one, on flat ground and on ground that falls or rises in all directions. It draws far more houses than
- * {@link BuildingCheck}, which walks through every room: some designs are rare. Arguments: types or - for all, seeds, land (0..8, - for all).
+ * {@link BuildingCheck}, which walks through every room: some designs are rare. Where a house stands across a yard and has no door to the
+ * street, one of its other doors has to lead out. Arguments: types or - for all, seeds, land (0..8, - for all).
  */
 public final class DoorCheck {
     private static final int GY = 64;
@@ -109,7 +110,15 @@ public final class DoorCheck {
                     if (shown++ < 12) System.out.println("      " + t + ":" + v + ":" + tr + " i=" + i + " land " + kind + ", door " + d[0] + "," + d[1]);
                 }
                 doors += front;
-                if (front == 0 && t.dwelling()) none++;
+                if (front > 0 || !t.dwelling()) continue;
+                // a house across a yard: one of its doors has to lead out all the same
+                none++;
+                boolean out = false;
+                for (int[] d : BuildingCatalogue.doors(b)) out |= w.leaves(b.worldX(d[0], d[1]), b.worldZ(d[0], d[1]));
+                if (out) continue;
+                shut++;
+                by.merge(t + ":" + v + ":" + tr + " yard", 1, Integer::sum);
+                if (shown++ < 12) System.out.println("      " + t + ":" + v + ":" + tr + " i=" + i + " land " + kind + ", no door leads out of the yard");
             }
         }
         System.out.println((shut == 0 ? "ok    " : "FAULT ") + shut + " of " + doors + " front doors of " + houses + " buildings have no way to the edge of the plot " + by + "; dwellings without a front door: " + none);

@@ -78,7 +78,7 @@ public final class BuildingCheck {
                 case EAST -> site.minX() + site.plotDepth() - 1 - x;
                 default -> x - site.minX();
             };
-            return GY + Math.max(-4, Math.min(5, back <= 0 ? 0 : back * slope / 7));
+            return GY + Math.max(-4, Math.min(slope > 1 ? 9 : 5, back <= 0 ? 0 : back * slope / 7));
         }
 
         public boolean writable(int x, int z) { return cx == Integer.MIN_VALUE || x >> 4 == cx && z >> 4 == cz; }
@@ -231,7 +231,7 @@ public final class BuildingCheck {
     static BuildingSite site(World w, BuildingType t, int v, Tradition tr, int i) {
         Direction[] dirs = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
         int garden = i % 2 == 1 ? t.gardenMax : 0, joins = t.joinable ? i % 4 : 0;
-        w.slope = t == BuildingType.ROOT_CELLAR ? 1 : i % 3 == 1 ? 1 : i % 3 == 2 ? -1 : 0;
+        w.slope = t == BuildingType.HILL_CHAPEL ? 1 + i % 3 : t == BuildingType.ROOT_CELLAR ? 1 : i % 3 == 1 ? 1 : i % 3 == 2 ? -1 : 0;
         return site(w, t, v, 5, 7, dirs[(i + v + tr.ordinal()) & 3], 7919L * i + 31L * tr.ordinal() + v, palette(tr, i + tr.ordinal()), garden, (joins & 1) == 1, joins >= 2);
     }
 
@@ -535,8 +535,8 @@ public final class BuildingCheck {
                 } else if ((work(k) || k.is(Blocks.WATER_CAULDRON) && s.type() == BuildingType.TANNERY) && !beside(x, y, z, -1, 0)) add(found, 6, id + " " + where(i) + " " + k.getBlock());
             }
             int want = s.type().beds(s.variant());
-            // tents have their fire between them; a small watchtower and the room over a gate have no wall for one
-            if (want > 0 && s.type() != BuildingType.ARMY_CAMP && s.type() != BuildingType.WATCHTOWER && s.type() != BuildingType.ABBEY_GATE && s.palette().tradition() != Tradition.DESERT && s.palette().tradition() != Tradition.SAVANNA && s.palette().tradition() != Tradition.TROPICS
+            // tents have their fire between them; the room over a gate has no wall for one
+            if (want > 0 && s.type() != BuildingType.ARMY_CAMP && s.type() != BuildingType.ABBEY_GATE && s.palette().tradition() != Tradition.DESERT && s.palette().tradition() != Tradition.SAVANNA && s.palette().tradition() != Tradition.TROPICS
                     && Arrays.stream(BuildingCatalogue.places(s)).noneMatch(p -> p[3] == BuildingCatalogue.PLACE_HEARTH)) add(found, 19, id);
             if (beds != want) add(found, 7, id + " " + beds + " of " + want);
             if (want > 0 ? w.people.size() != want : w.people.size() > 2) add(found, 7, id + " " + w.people.size() + " people for " + want + " beds");

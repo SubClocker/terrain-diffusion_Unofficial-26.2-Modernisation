@@ -472,7 +472,7 @@ common kinds of rural building.
 |---|---|
 | Cottage, hut, croft | One room under a gable, hip or turf roof; with a porch, a lean-to, an open passage between two rooms, on legs over a store, dug into the slope, with a rounded end; round huts, domes, vaults, stepped mud houses and a room on the roof in dry country. A croft puts the byre in line with the house |
 | House, farmhouse | Low ones as a long range, in L, T, U or court form, two ranges side by side or in line, groups of round huts; others with an upper floor, jetty, gallery or bay. In dry country walls of clay with painted bands, limewash, wind towers, domes and shades on the roof. The farmhouse adds a byre and a composter (farmer) |
-| Row house, shop house | Closed fronts with gable or eaves to the street, jetties, arcades, up to four floors; a shop shows its trade in the window and by its sign. In dry country the house may lie behind a wall with a gate |
+| Row house, shop house | Closed fronts with gable or eaves to the street, jetties, arcades, up to four floors; a shop shows its trade in the window and by its sign. In dry country the house may lie behind a wall, with a gate under a small roof, under a gable or between two high pillars |
 | Tall house | Two to four storeys, stone or arcaded ground floor, stair, often a jetty; beside a yard with a gate or behind a forecourt; low and spreading in savanna and steppe |
 | Tower house | High and narrow, square or round, one or two towers, with a low house at its foot, battlements, a hoarding or a pitched roof; living rooms one above the other |
 | Tavern | Two storeys with a taproom below and rooms above, a long hall with its gable to the street, a hall behind a covered walk, beside a yard with a gate, behind a forecourt with tables, or with its door at a street corner |
@@ -490,12 +490,13 @@ common kinds of rural building.
 | Watermill | On the bank, a cut leads the river under the wheel: behind the house, beside it, under a flume on posts or arches, two wheels in a row, a drop tower at the end of an aqueduct, or a lying wheel below a small house on legs. The house takes the forms of cottages and houses |
 | Sawmill | Open shed with a saw frame and a log on its carriage, the wheel behind it or at its side, some under a flume; logs come in on one end, boards leave on the other |
 | Windmill | Round tower, tower with a stage, eight-sided smock mill, post mill with its steps, small white tower with four arms of cloth and thin spars between them, tower beside the miller's house, and in dry country upright sails between walls on a flat roof. Sails of four lengths, upright or stopped slantwise, spread, half furled or bare |
-| Quarry, mine, smelter, brickworks, charcoal burners, peat cutting, salt pans, fish racks, net shed | Each in a few layouts: pits of uneven outline with a crane, adits and shafts with a winding frame, halls with one or two furnaces, drying sheds round a kiln, clamps in the wood, cut banks of peat, pans with a boiling house, racks and nets by the water |
-| Watchtower | Square with a gallery under a roof or with battlements, round, of timber on four legs with a room at its foot, or low and wide |
-| Gatehouse | A room over the passage, two towers, a high one of several floors, of timber, or an arch with a bell |
-| Barracks, army camp | Quarters round or beside a drill yard with a gate, or a single range; camps of round, ridged or flat tents inside a palisade, a bank or a dry wall |
+| Quarry | An uneven pit with benches, steps cut dead straight for squared blocks, a trench beside its heap of waste, a small pit beside an old one full of water, or a shallow bowl of loose stone; a ramp down one side, a crane or a sledge, the mason's place |
+| Mine, smelter, brickworks, charcoal burners, peat cutting, salt pans, fish racks, net shed | Each in a few layouts: adits and shafts with a winding frame, halls with one or two furnaces, drying sheds round a kiln, round stacks, long clamps or a stone oven in the wood, cut banks, narrow cuts or a flooded pit of peat, pans with a boiling house, racks and nets by the water |
+| Watchtower | Square with a gallery under a roof or with battlements, round, of timber on four legs with a room at its foot, or low and wide; the watch has a bed and, where winters are cold, a fire |
+| Gatehouse | A room over the passage, two towers, a high one of several floors, of timber, or an arch with a bell; the arch low or tall, the passage flat or vaulted; before the wall buttresses, a cornice, a small roof or a bay over the arch; roofs along the street or with a gable to it, or battlements, some on brackets |
+| Barracks, army camp | Quarters round or beside a drill yard with a gate, or a single range, with a ceiling and a second fireplace in large ones where winters are cold; camps of round, ridged or flat tents inside a palisade, a bank or a dry wall |
 | Armoury, guardroom | Small ranges that stand alone or lean on a wall; racks, chests and a grindstone (weaponsmith), or a table by the fire |
-| Market stall | Cloth over a counter, a ridge of cloth, boards on posts, a parasol, a hand cart or a mat on the ground; one kind of goods at each |
+| Market stall | Cloth over a counter, a ridge of cloth, boards on posts, a parasol, a tent, a booth with shelves, a hooded wagon, open tables, a hand cart or a mat on the ground; one kind of goods at each |
 | Well | Open shaft with a kerb, a wheel or a sweep over it, a roof on posts, or a closed well house |
 
 ### Villagers and animals
