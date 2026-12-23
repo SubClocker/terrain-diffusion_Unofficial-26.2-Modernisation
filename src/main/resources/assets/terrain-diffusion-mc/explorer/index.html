@@ -1050,15 +1050,22 @@ function schedule() {
   requestAnimationFrame(() => { scheduled = false; pump(); });
 }
 
+/** Whether the overview says something at this zoom: a layer shows it, and the view is at least four of its cells wide. */
+function overviewHelps() {
+  return Math.max(W, H) >= 4 * CELL * state.z && LAYERS.some(l => l.on && l.op > 0 && l.coarse && !isServerOnMap(l) && !whyOff(l, 'map'));
+}
+
 function pump() {
   tick++;
   const wanted = [];
   const ccx = state.cx, ccz = state.cz;
   // climate tiles: always, for the whole view (they are small)
-  const cs = C * CELL, cr = visibleRange(cs, CELL);
+  const cs = C * CELL, cr = visibleRange(cs, CELL), seen = visibleRange(cs);
+  const helps = overviewHelps();
+  let ahead = false;   // whether an overview tile of the view itself is still to come (one that failed is not waited for)
   for (let ti = cr.i0; ti <= cr.i1; ti++) for (let tj = cr.j0; tj <= cr.j1; tj++) {
-    const d = Math.hypot((tj + 0.5) * cs - ccx, (ti + 0.5) * cs - ccz);
-    wantTile('c', 0, ti, tj, d, wanted);
+    const d = Math.hypot((tj + 0.5) * cs - ccx, (ti + 0.5) * cs - ccz), t = wantTile('c', 0, ti, tj, d, wanted);
+    if (t.state !== 'ok' && !t.errAt && ti >= seen.i0 && ti <= seen.i1 && tj >= seen.j0 && tj <= seen.j1) ahead = helps;
   }
   if (nativeOn()) {
     const L = nativeLevel(), ns = T << L, r = visibleRange(ns);
@@ -1076,7 +1083,8 @@ function pump() {
   for (const [, t] of wanted) {
     if (t.kind === 's') { if (inflightServer < MAX_INFLIGHT_SERVER) fetchServer(t); }
     else if (t.kind === 'c') { if (inflightClimate < MAX_INFLIGHT_CLIMATE) fetchTile(t); }
-    else if (inflightNative < MAX_INFLIGHT_NATIVE) fetchTile(t);
+    // (the overview first: a ground tile once begun is not laid aside for it, and with its rivers it can take long)
+    else if (!ahead && inflightNative < MAX_INFLIGHT_NATIVE) fetchTile(t);
   }
   $('spin').classList.toggle('on', inflightNative + inflightClimate + inflightServer > 0);
   progressUpdate(wanted.length);
