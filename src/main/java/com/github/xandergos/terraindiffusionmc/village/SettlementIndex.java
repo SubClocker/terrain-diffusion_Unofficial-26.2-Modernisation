@@ -498,7 +498,7 @@ public final class SettlementIndex {
         return r;
     }
 
-    private static int footprint(int core) {
+    static int footprint(int core) {
         return (int) Math.round(core * Math.sqrt(5.0));
     }
 
