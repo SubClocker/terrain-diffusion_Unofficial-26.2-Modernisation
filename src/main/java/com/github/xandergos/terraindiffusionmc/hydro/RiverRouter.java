@@ -786,9 +786,36 @@ public final class RiverRouter {
         meander.SetFractalGain(0.35f);
     }
 
+    /**
+     * About the rivers of a coarse cell, from the finished ground of this cell alone: those of the drainage network as
+     * {@link #cell} has them, and the streams that rise in the cell itself. Streams that enter from the cells beside are
+     * missing, and the others are not joined up with them; a delta near by is there with all its arms. {@link #cell} reads the ground of the four cells beside as
+     * well; for choosing where a settlement stands this is enough. Call on the inference thread.
+     */
+    public CellRivers sketch(int ci, int cj) {
+        forget();
+        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, false) : compute(ci, cj, true);
+        return deltas != null ? deltas.finish(r) : r;
+    }
+
     /** Rivers of coarse cell (ci = row/Z, cj = column/X). Call on the inference thread. */
     public CellRivers cell(int ci, int cj) {
         long key = ((long) ci << 32) ^ (cj & 0xffffffffL);
+        forget();
+        synchronized (cache) {
+            CellRivers r = cache.get(key);
+            if (r != null) return r;
+        }
+        CellRivers r = before(ci, cj);
+        if (deltas != null) r = deltas.finish(r);
+        synchronized (cache) {
+            cache.put(key, r);
+        }
+        return r;
+    }
+
+    /** Forgets what was made for another world. */
+    private void forget() {
         synchronized (cache) {
             if (madeFor != madeFor()) {   // another world, whose rivers are made differently
                 cache.clear();
@@ -809,15 +836,7 @@ public final class RiverRouter {
                 }
                 madeFor = madeFor();
             }
-            CellRivers r = cache.get(key);
-            if (r != null) return r;
         }
-        CellRivers r = before(ci, cj);
-        if (deltas != null) r = deltas.finish(r);
-        synchronized (cache) {
-            cache.put(key, r);
-        }
-        return r;
     }
 
     /** What changes a cell's rivers where a delta has grown (see {@link RiverDelta}). */
@@ -849,7 +868,7 @@ public final class RiverRouter {
             CellRivers r = beforeMemo.get(key);
             if (r != null) return r;
         }
-        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj) : compute(ci, cj, true);
+        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, true) : compute(ci, cj, true);
         if (deltas != null) {
             synchronized (beforeMemo) {
                 beforeMemo.put(key, r);
@@ -1884,8 +1903,8 @@ public final class RiverRouter {
         return true;
     }
 
-    /** Relief version 7: a cell's rivers of the drainage network and its streams. */
-    private CellRivers withStreams(int ci, int cj) {
+    /** Relief version 7: a cell's rivers of the drainage network and its streams, with or without those the cells beside send in. */
+    private CellRivers withStreams(int ci, int cj, boolean beside) {
         CellRivers net = network(ci, cj);
         List<Reach> reaches = new ArrayList<>(net.reaches);
         List<Lake> lakes = new ArrayList<>(net.lakes);
@@ -1899,7 +1918,7 @@ public final class RiverRouter {
         StreamTable[] in = new StreamTable[4];
         // (one deep: each neighbour's table from its own ground alone, so a cell needs only its
         // four neighbours' networks and ground, not those of the cells beyond them)
-        for (int k = 0; k < 4; k++) in[k] = ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]);
+        for (int k = 0; k < 4; k++) in[k] = beside ? ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]) : NO_STREAMS;
         streams(ci, cj, fg, net, in, reaches, lakes, res.notes, null);
         int lowered = lowerToStreams(ci, cj, in, reaches);
         if (lowered > 0) res.notes.append(" [entries lowered ").append(lowered).append("]");

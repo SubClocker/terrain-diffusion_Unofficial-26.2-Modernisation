@@ -31,6 +31,15 @@ public final class LivingTreePlacer {
         int at(int x, int z);
     }
 
+    /** Where a tree that people keep may not grow; places relative to its foot. */
+    public interface Limits {
+        /** Whether leaves may be there, or, for {@code wood}, a branch. */
+        boolean open(int x, int y, int z, boolean wood);
+
+        /** Whether roots may show there. */
+        boolean soil(int x, int z);
+    }
+
     /** One tree to be placed. */
     public static final class Plan {
         public TreeForm form;
@@ -51,6 +60,10 @@ public final class LivingTreePlacer {
         public Ground ground;
         /** Share of its leaves that a sick tree still has; 0 for a sound (or a dead) one. */
         public float thin;
+        /** Set for a tree that people keep; it then also takes the place of what stands in the column of its foot. */
+        public Limits limits;
+        /** {@link TreeGrowth#girth}. */
+        public float girth = 1f;
         /** The columns a tree may fill (new land: the chunks round the one being made). */
         public int minX = Integer.MIN_VALUE, minZ = Integer.MIN_VALUE, maxX = Integer.MAX_VALUE, maxZ = Integer.MAX_VALUE;
         /** Blocks of lianas, moss and pods that came with the tree placed last. */
@@ -64,7 +77,8 @@ public final class LivingTreePlacer {
             dead = charred = false;
             decay = bared = stand = leanX = leanZ = thin = 0f;
             broken = 999f;
-            bark = 1f;
+            bark = girth = 1f;
+            limits = null;
         }
     }
 
@@ -105,7 +119,7 @@ public final class LivingTreePlacer {
         TreeGrowth.Site site = new TreeGrowth.Site() {
             @Override
             public boolean free(int x, int y, int z) {
-                return (y >= ground(x, z) || x == 0 && z == 0) && plan.within(fx + x, fz + z);
+                return (y >= ground(x, z) || x == 0 && z == 0) && plan.within(fx + x, fz + z) && (plan.limits == null || plan.limits.open(x, y, z, false));
             }
 
             @Override
@@ -118,6 +132,11 @@ public final class LivingTreePlacer {
                 if (x >= -2 && x <= 2 && z >= -2 && z <= 2) return s.ground[(z + 2) * 5 + x + 2];
                 return groundFar(plan, x, z, fy);
             }
+
+            @Override
+            public boolean soil(int x, int z) {
+                return plan.limits == null || plan.limits.soil(x, z);
+            }
         };
         others.room(s.room);
         TreeGrowth g = s.growth;
@@ -126,6 +145,7 @@ public final class LivingTreePlacer {
         g.begin(plan.form, plan.seed, site, s.room, plan.leanX, plan.leanZ);
         g.bared = plan.bared;
         g.stand = plan.stand;
+        g.girth = plan.girth;
         g.decay = plan.decay;
         g.upright = plan.dead;
         g.broken = plan.broken;
@@ -135,7 +155,7 @@ public final class LivingTreePlacer {
         BlockPos.MutableBlockPos p = s.p;
         // the way up must be free: a tree does not start inside a house or a neighbour's trunk
         for (int i = 0; i < g.woodCount; i++) {
-            if (g.wx[i] != 0 || g.wz[i] != 0 || g.wy[i] > 3 || g.wy[i] < 0) continue;
+            if (plan.limits != null || g.wx[i] != 0 || g.wz[i] != 0 || g.wy[i] > 3 || g.wy[i] < 0) continue;
             if (!replaceable(level.getBlockState(p.set(fx, fy + g.wy[i], fz)))) return false;
         }
         LivingWood own = LivingWood.get(plan.form.wood), bare = LivingWood.get("weathered");
@@ -143,8 +163,10 @@ public final class LivingTreePlacer {
         for (int i = 0; i < g.woodCount; i++) {
             p.set(fx + g.wx[i], fy + g.wy[i], fz + g.wz[i]);
             if (level.isOutsideBuildHeight(p)) continue;
+            if (plan.limits != null && !plan.limits.open(g.wx[i], g.wy[i], g.wz[i], true)) continue;
             BlockState old = level.getBlockState(p);
-            boolean ground = g.wy[i] <= 0 && old.is(BlockTags.SUBSTRATE_OVERWORLD) && Wood.kind(g.w[i]) != Wood.BRANCH;
+            boolean mid = plan.limits != null && g.wx[i] == 0 && g.wz[i] == 0 && g.wy[i] >= 0;
+            boolean ground = mid || g.wy[i] <= 0 && old.is(BlockTags.SUBSTRATE_OVERWORLD) && Wood.kind(g.w[i]) != Wood.BRANCH;
             if (!ground && !replaceable(old) && !(old.is(Blocks.BAMBOO) && lop(level, p))) continue;
             // the bark peels from the top down
             LivingWood w = plan.dead && !plan.charred && g.wy[i] > 0 && g.wy[i] / plan.height + 0.3f * (speck(plan.seed, g.wy[i] >> 1) - 0.5f) > plan.bark ? bare : wood;
@@ -179,7 +201,7 @@ public final class LivingTreePlacer {
             }
         }
         if (!s.changed.isEmpty()) Hangings.settle(level, s.changed);
-        if (!plan.dead && plan.thin == 0f) plan.hung = Hangings.add(level, plan, g);
+        if (!plan.dead && plan.thin == 0f && plan.limits == null) plan.hung = Hangings.add(level, plan, g);
         return true;
     }
 

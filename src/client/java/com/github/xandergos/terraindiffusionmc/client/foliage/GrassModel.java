@@ -54,7 +54,7 @@ final class GrassModel extends WrapperBlockStateModel {
         int layers = snow ? over.getValue(SnowLayerBlock.LAYERS) : 0;
         if (snow ? layers > MAX_SNOW || stalks.length == 0 : !over.isAir() && !clear(level, above, over)) return;
         float density = DetailSections.share(pos) * o.grassDensity() * kind.density;
-        if (density <= 0f) return;
+        if (density <= 0f || !GroundSurface.get().grown(level, pos)) return;
 
         int root = colour, tip = colour, index = tint;
         float height = o.grassHeight();

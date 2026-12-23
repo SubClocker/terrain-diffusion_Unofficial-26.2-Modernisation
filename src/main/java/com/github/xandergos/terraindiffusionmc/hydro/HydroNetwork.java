@@ -283,6 +283,30 @@ public final class HydroNetwork {
         return new float[]{r.elev[k], r.temp[k], r.precip[k], r.tStd[k], r.pCv[k]};
     }
 
+    /**
+     * Drainage of the n x n cells from row {@code ci0} and column {@code cj0} (n at most 64), all of them as the one
+     * region sees it that owns the middle cell: {mean elevation m, valley floor (5th percentile) m, water level m,
+     * discharge m3/s, {@link #DI} index of the receiver or -1, flags with {@link #RIVER} set}. The discharge counts the
+     * water of the region's own window (at least 40 cells upstream), so it is less than {@link #cell}'s for the largest
+     * rivers, but no basin has to be followed to its end. For the list of settlements; on the coarse source's thread.
+     */
+    public float[][] survey(int ci0, int cj0, int n) {
+        float[][] out = new float[6][n * n];
+        Region r = region(ownerOf(ci0 + n / 2), ownerOf(cj0 + n / 2));
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++) {
+                int o = i * n + j, k = r.index(ci0 + i, cj0 + j), f = r.flags[k] & ~RIVER;
+                if ((r.q[k] >= riverMinQ() || (f & TRUNK) != 0 && r.q[k] >= 0.3f * riverMinQ()) && (f & SEA) == 0) f |= RIVER;
+                out[0][o] = r.elev[k];
+                out[1][o] = r.p5[k];
+                out[2][o] = r.level[k];
+                out[3][o] = r.q[k];
+                out[4][o] = r.dir[k];
+                out[5][o] = f;
+            }
+        return out;
+    }
+
     /** Key of the region holding coarse cell (ci, cj), as {@link #peekClimate} looks it up. */
     public static long regionKey(int ci, int cj) {
         return ((long) Math.floorDiv(ci, R) << 32) ^ (Math.floorDiv(cj, R) & 0xffffffffL);

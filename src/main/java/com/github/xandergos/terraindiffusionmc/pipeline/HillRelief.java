@@ -66,8 +66,8 @@ final class HillRelief {
     private record Block(float[] ground, float[] rills) {
     }
 
-    private static final Map<Key, Block> HILLS = lru(32);
-    private static final Map<Key, RockBlock> ROCKS = lru(64);
+    private static final Map<Key, Block> HILLS = WorldCaches.kept(lru(32));
+    private static final Map<Key, RockBlock> ROCKS = WorldCaches.kept(lru(64));
     /** Nanoseconds in the hill model, its inputs, the rock lattice and the block-scale step, and tiles made (for probes). */
     static final long[] TIMES = new long[5];
 
