@@ -340,7 +340,7 @@ public final class WorldPipeline implements AutoCloseable {
         // channel holds the known ground plus that level's share of the starting noise, which is where the solver's path
         // to that ground runs, and the model draws the other channels (valley floors, climate) to match: imputation with
         // a diffusion model (Song et al. 2021; Lugmayr et al. 2022, RePaint, without its resampling)
-        float[] known = cond.planet() == null || !cond.plates() ? null : cond.planet().knownGround(j1, i1, S, S);
+        float[] known = cond.planet() == null || cond.plates() == 0 ? null : cond.planet().knownGround(j1, i1, S, S);
         float[] eps = known == null ? null : new float[S * S];
         if (known != null)
             for (int px = 0; px < S * S; px++) {
