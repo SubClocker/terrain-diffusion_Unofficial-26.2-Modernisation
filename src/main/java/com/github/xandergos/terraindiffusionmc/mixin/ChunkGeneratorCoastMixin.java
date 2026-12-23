@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.mixin;
 
 import com.github.xandergos.terraindiffusionmc.village.SettlementFeature;
+import com.github.xandergos.terraindiffusionmc.world.LeftUndone;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldCoast;
 import com.github.xandergos.terraindiffusionmc.worldgen.CoastDecorator;
@@ -23,7 +24,13 @@ public abstract class ChunkGeneratorCoastMixin {
      */
     @Inject(method = "applyBiomeDecoration", at = @At("HEAD"))
     private void terrainDiffusionMc$plans(WorldGenLevel level, ChunkAccess chunk, StructureManager structures, CallbackInfo ci) {
+        LeftUndone.begin(level.getLevel(), chunk.getPos());
         if (SeaLevelShift.isOurs((ChunkGenerator) (Object) this)) SettlementFeature.before(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
+    }
+
+    @Inject(method = "applyBiomeDecoration", at = @At("RETURN"))
+    private void terrainDiffusionMc$whole(WorldGenLevel level, ChunkAccess chunk, StructureManager structures, CallbackInfo ci) {
+        LeftUndone.end(level.getLevel(), chunk.getPos());
     }
 
     @Inject(method = "applyBiomeDecoration", at = @At("TAIL"))
