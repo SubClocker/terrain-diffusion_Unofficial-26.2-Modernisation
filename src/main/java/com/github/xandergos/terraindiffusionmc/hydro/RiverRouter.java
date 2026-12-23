@@ -8244,8 +8244,8 @@ public final class RiverRouter {
                 if (m < 2) return false;
                 float[] a = new float[m], b = new float[m];
                 for (int p = sea, t = m - 1; p >= 0; p = back[p], t--) {
-                    a[t] = (fg.i0 + p / w + 0.5f) / LC - grid.ci * CL;
-                    b[t] = (fg.j0 + p % w + 0.5f) / LC - grid.cj * CL;
+                    a[t] = (fg.i0 - grid.ci * HydroNetwork.CELL + p / w + 0.5f) / LC;
+                    b[t] = (fg.j0 - grid.cj * HydroNetwork.CELL + p % w + 0.5f) / LC;
                 }
                 a[0] = r[k];
                 b[0] = c[k];
