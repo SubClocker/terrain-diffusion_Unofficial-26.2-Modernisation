@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen.flora;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
@@ -1818,6 +1819,18 @@ public final class FloraFeature {
             return d;
         }
 
+        /** Whether dry ground that is no part of a river's channel lies within two blocks, by the terrain's tiles. */
+        private boolean byBank(int x, int z) {
+            int shore = HeightConverter.convertToMinecraftHeight((short) 0) - 1;
+            for (int dz = -2; dz <= 2; dz++)
+                for (int dx = -2; dx <= 2; dx++) {
+                    if (!f.inside(x + dx, z + dz)) continue;
+                    int k = f.k(x + dx, z + dz);
+                    if (f.waterTop[k] == Integer.MIN_VALUE && f.ground[k] >= shore && !RiverWater.inChannel(x + dx, z + dz)) return true;
+                }
+            return false;
+        }
+
         private static String groundClass(BlockState s) {
             if (s.is(BlockTags.SAND)) return "sand";
             if (s.is(Blocks.GRAVEL) || s.is(Blocks.SUSPICIOUS_GRAVEL)) return "gravel";
@@ -1836,7 +1849,8 @@ public final class FloraFeature {
             if (y == NO_GROUND) { if (DBG) { int hh = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z); BlockState bs = level.getBlockState(new BlockPos(x, hh - 1, z)); why.merge("noground-" + bs.getBlock(), 1, Integer::sum); } return false; }
             int depth = waterDepth(x, y, z);
             if (depth > t.sp.maxWater) { if (DBG) why.merge("water", 1, Integer::sum); return false; }
-            if (RiverWater.inChannel(x, z) && t.sp.maxWater == 0) { if (DBG) why.merge("river", 1, Integer::sum); return false; }
+            // (in a river's channel only what can stand in water, and in the water only by the bank)
+            if (RiverWater.inChannel(x, z) && (t.sp.maxWater == 0 || depth > 0 && !byBank(x, z))) { if (DBG) why.merge("river", 1, Integer::sum); return false; }
             BlockState below = level.getBlockState(mp.set(x, y - 1, z));
             String ground = groundClass(below);
             float keep = t.sp.keep(ground);
