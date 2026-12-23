@@ -555,7 +555,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++) {
                     float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((y - ai) * di + (x - aj) * dj) / l2)) : 0f;
-                    float qi = ai + t * di - y, qj = aj + t * dj - x, v = (float) Math.sqrt(qi * qi + qj * qj) * per;
+                    // (from the point itself, so the last bit is the same whichever window asks)
+                    float qi = (ai - y) + t * di, qj = (aj - x) + t * dj, v = (float) Math.sqrt(qi * qi + qj * qj) * per;
                     int p = y * W + x;
                     if (v > far || v >= way[p]) continue;
                     way[p] = v;

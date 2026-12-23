@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Self-checking test of deltas (run its main; argument GAMEDIR as for the golden check). On made-up ground ({@link StandInModels}),
+ * Self-checking test of deltas (run its main; arguments GAMEDIR as for the golden check, and if wanted the names of the cases to run). On made-up ground ({@link StandInModels}),
  * at the mouth of a river of over 100 m³/s, once as its coast is, once ruled by the river, once by the waves and once by the tide, the first two on flat land too:
  * <ul>
  *   <li>all mouths together carry what the river brings;</li>
@@ -26,12 +26,14 @@ import java.util.Map;
  *   <li>the new land is low, and beaches lie where the waves rule and not where the river does;</li>
  *   <li>in the finished tiles at scale 8 and 4 every river column holds water, a block border between two tiles has the same
  *       water on both sides, and at sea level the water right beside the bank is one block deep;</li>
+ *   <li>the blocks of the ground, the water and the biomes are the same in two windows that overlap, at a silted arm and at the first fork;</li>
  *   <li>round its first fork the river, its arms and the brooks that join them all run: no still water lies beside a current.</li>
  * </ul>
  */
 public final class RiverDeltaCheck {
     private static final int CI = 127, CJ = 39;
     private static int bad;
+    private static List<String> only = List.of();
 
     private static void say(boolean good, String text, Object... a) {
         if (!good) bad++;
@@ -92,6 +94,7 @@ public final class RiverDeltaCheck {
     }
 
     private static void one(WorldPipeline p, String name, float sand, float waves, float tide) throws Exception {
+        if (!only.isEmpty() && !only.contains(name)) return;
         RiverDeltas all = forced(p, sand, waves, tide);
         RiverDelta d = all.delta(CI, CJ);
         if (d == null) {
@@ -120,14 +123,20 @@ public final class RiverDeltaCheck {
         while (again.ahead(i0 + w / 2, j0 - 2 * HydroNetwork.CELL, i0 + w / 2 + 32, j0 - 2 * HydroNetwork.CELL + 32)) early++;
         say(early > 0, "%s: %d delta(s) grown ahead from 2 cells beside it", name, early);
         int k = cells.size(), other = 0, off = 0;
+        float most = 0f;
         for (int a = a1; a >= a0; a--) for (int b = b1; b >= b0; b--) if (cells.get(--k) != hash(p.rivers().cell(a, b))) other++;
         for (int i = w; i > 0; i -= 97)
             for (int j = w; j > 0; j -= 131) {
                 int y0 = Math.max(0, i - 97), x0 = Math.max(0, j - 131);
                 float[] part = p.getFineElevation(i0 + y0, j0 + x0, i0 + i, j0 + j);
-                for (int y = y0; y < i; y++) for (int x = x0; x < j; x++) if (Float.floatToIntBits(part[(y - y0) * (j - x0) + x - x0]) != Float.floatToIntBits(whole[y * w + x])) off++;
+                for (int y = y0; y < i; y++) for (int x = x0; x < j; x++) {
+                    float v = part[(y - y0) * (j - x0) + x - x0];
+                    if (Float.floatToIntBits(v) == Float.floatToIntBits(whole[y * w + x])) continue;
+                    off++;
+                    most = Math.max(most, Math.abs(v - whole[y * w + x]));
+                }
             }
-        say(off == 0 && other == 0, "%s: grown again and asked in pieces from the other end, %d of %d pixels and the rivers of %d of %d cells differ", name, off, w * w, other, cells.size());
+        say(off == 0 && other == 0, "%s: grown again and asked in pieces from the other end, %d of %d pixels (by %.6f m at most) and the rivers of %d of %d cells differ", name, off, w * w, most, other, cells.size());
 
         int n = 0, high = 0, beach = 0, water = 0;
         float top = 0f;
@@ -181,12 +190,36 @@ public final class RiverDeltaCheck {
                 }
             }
             say(river > 0 && dry == 0 && step == 0, "%s, scale %d: %d river columns at the mouths, %d without water; %d places where water crosses a tile's border, %d with a step", name, s, river, dry, edge, step);
-            // (a bed over 7 m deep right at an undercut bank is two blocks deep by the height table alone)
+            // (but where the channel runs out over the bed of the sea, which stays as it is)
             say(wall <= 0.01f * bank, "%s, scale %d: %d columns of water at sea level beside the bank, %d deeper than a block", name, s, bank, wall);
             RiverRouter.Reach first = d.arms.get(0);
             stillWater(name, s, Math.round(first.i[0] * s), Math.round(first.j[0] * s));
+            if (d.olds.length > 0) {
+                int o = d.olds.length / RiverDelta.OLD_NUMBERS / 2 * RiverDelta.OLD_NUMBERS;
+                windows(name + ", a silted arm", s, Math.round(d.olds[o] * s), Math.round(d.olds[o + 1] * s));
+            }
+            windows(name + ", the first fork", s, Math.round(first.i[0] * s), Math.round(first.j[0] * s));
         }
         scale.set(null, 8);
+    }
+
+    /** What is drawn, the block of the ground, its water and its biome, asked in one window and in another that lies askew over it. */
+    private static void windows(String name, int s, int z, int x) {
+        int T = 256, dz = 88, dx = -56, ground = 0, water = 0, biome = 0, n = 0;
+        z -= T / 2;
+        x -= T / 2;
+        var a = LocalTerrainProvider.getInstance().fetchHeightmap(z, x, z + T, x + T);
+        var b = LocalTerrainProvider.getInstance().fetchHeightmap(z + dz, x + dx, z + dz + T, x + dx + T);
+        short none = LocalTerrainProvider.HeightmapData.NO_WATER;
+        for (int y = dz; y < T; y++)
+            for (int c = 0; c < T + dx; c++) {
+                int v = y - dz, u = c - dx;
+                n++;
+                if (HeightConverter.convertToMinecraftHeight(a.heightmap[y][c], s) != HeightConverter.convertToMinecraftHeight(b.heightmap[v][u], s)) ground++;
+                if ((a.water == null ? none : a.water[y][c]) != (b.water == null ? none : b.water[v][u])) water++;
+                if (a.biomeIds[y][c] != b.biomeIds[v][u]) biome++;
+            }
+        say(ground + water + biome == 0, "%s, scale %d: of %d columns asked in two windows %d differ in their ground, %d in their water, %d in their biome", name, s, n, ground, water, biome);
     }
 
     /**
@@ -226,6 +259,7 @@ public final class RiverDeltaCheck {
 
     public static void main(String[] a) throws Exception {
         Path gameDir = Path.of(a[0]);
+        only = List.of(a).subList(1, a.length);
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         Class<?> fl = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
