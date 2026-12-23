@@ -168,16 +168,52 @@ In the empty land between the settlements stand hermitages, monasteries and abbe
 | Slope | an even slope, best towards the sun |
 | Clearing, open land | level ground in a wood or in open country |
 
-Every spot in reach is rated as each of these. Room for the walls counts, and drinking water (a stream, a lake or a
+Every spot in reach is rated as each of these. Room for the buildings and the gardens between them counts, and drinking water (a stream, a lake or a
 spring; in dry places only rain in cisterns), a few metres above the stream, and no slope above that stones or snow
 come down from. Each monastery prefers other places and other work than its neighbours.
 
-**What they live from** follows from the climate and the ground beside the walls: vines (warm summers, sunny slopes),
+**What they live from** follows from the climate and the ground round the buildings: vines (warm summers, sunny slopes),
 olives (mild winters, dry summers), dates (hot and dry, with water), grain, orchards, pasture, wood, bees, and fish from
 the shore or from ponds by a stream. Each has up to three.
 
-The road comes to the gate from the side of the nearest settlement, over ground that can be walked. An island is reached
-by boat.
+No high wall surrounds them: a hedge, a low dry wall, a fence, or nothing at all, with a simple gate towards the side the
+road comes from, that of the nearest settlement. An island is reached by boat.
+
+**In the world** each is planned once on the finished ground, and every chunk draws its part, in any order. Where a road
+already crosses its ground nothing is built. A path leads from the gate to the nearest road if there is one within about
+60 blocks; otherwise it runs some 45 blocks towards the settlement and is overgrown further out. Fields, trees and plants
+keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves no room the house is smaller, and
+where nothing fits there is none, on the map neither.
+
+All of these numbers are design values of the mod.
+
+## Castles
+
+A castle stands only where a height commands the land round it. Most towns have none.
+
+- **Of a town.** A town of 15 houses and more may run one, the likelier the larger and richer it is and the hillier the
+  land. It lies outside the houses, at most 2.6 km from them (700 blocks at the most), and at least 15 km from the next.
+- **Of pillagers, and ruins.** A few lie in empty land, more than 6.5 km beyond the outermost field of every settlement
+  and 26 km from any other castle, most of them above a road.
+- **How large.** Four sizes: a watch tower with a yard, a small, a middle and a large castle. The town decides what it can
+  pay for, the ground how much it carries. A castle that a town runs keeps the room to grow.
+
+| Place | How the ground lies |
+|---|---|
+| Spur | the end of a hill, steep on most sides, joined to it by a neck |
+| Hilltop | falls away on all sides |
+| Ridge | a long back, to be come to from two ends |
+| Crag | steep rock |
+| Water | low ground with a river, a lake or the sea on most sides, where a large town has no height near |
+
+Every spot in reach is rated by how far it stands above the mean ground 150 blocks round it, on how many sides the ground
+falls away or water lies, whether higher ground looks down on it, and what one sees from it: the roads, their crossings
+over rivers, the passes, the meeting of two rivers, the harbour and the town. What lies in sight within 3 km counts, near
+things more than far ones. The walls then need ground that is gentle enough and does not fall by more than they can
+follow, and no road runs through them. Where nothing is good enough there is no castle.
+
+Water comes from a stream beside the wall, else from a well, in dry country and on bare rock from a cistern. The gate is
+on the side where the ground is most level, and a path leads from there towards the town.
 
 All of these numbers are design values of the mod.
 

@@ -28,6 +28,8 @@ public class MonasteriesCheck {
     private static int bad;
     private static volatile float device = 1f;
     private static volatile boolean broken;
+    /** Height (m) of the table hills with steep sides that {@link CastlesCheck} asks for. */
+    static volatile double crags;
     private static final List<int[]> asked = Collections.synchronizedList(new ArrayList<>());
 
     private static void check(String what, boolean ok) {
@@ -58,13 +60,14 @@ public class MonasteriesCheck {
     }
 
     // the coarse land, with valleys, knolls, rock steps and small islands of its own
-    private static float ground(double row, double col) {
+    static float ground(double row, double col) {
         float h = height(row / 256, col / 256);
         double u = Math.sin(row / 23) * Math.sin(col / 29);
         if (h < -5) return (float) Math.max(-60, u > 0.85 ? 160 * (u - 0.85) : h);
         double knob = Math.max(0, Math.sin(row / 19 + 2) * Math.sin(col / 21 + 1) - 0.6), step = Math.min(1, Math.max(0, (Math.sin(row / 37 + col / 90) - 0.2) * 12));
         return (float) (h * 0.7 + 6 + 90 * stream(row, col) * (0.6 + 0.4 * Math.sin(row / 45)) + 10 * Math.sin(row / 11) * Math.cos(col / 13)
-                + 190 * knob + 55 * step * Math.min(1, 2 * stream(row, col)));
+                + 190 * knob + 55 * step * Math.min(1, 2 * stream(row, col))
+                + (crags == 0 ? 0 : crags * Math.min(1, 9 * Math.max(0, Math.sin(row / 17 + 1) * Math.sin(col / 19) - 0.72)) * Math.min(1, 2 * stream(row, col))));
     }
 
     private static SiteSearch.Land land(int i, int j, int n, int[] c) throws IOException {
@@ -121,7 +124,8 @@ public class MonasteriesCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
-    private static void run(Path dir) throws Exception {
+    /** Hills with valleys, a sea here and there, and a west where nobody but monks can live. */
+    static void world() {
         SettlementIndex.setForTools(SCALE, 42, 1);
         // nobody lives in the west: too cold for grain, but not for monks
         SiteClimate.setSource((i, j) -> new float[]{height(i + 0.5, j + 0.5), j < -4 ? -2f : 11f, 700f, j < -4 ? 90f : 800f, 30f});
@@ -132,6 +136,10 @@ public class MonasteriesCheck {
             for (int k = 0; k < e.length; k++) e[k] = ground(8 * (i + k / n) + 4, 8 * (j + k % n) + 4);
             return e;
         });
+    }
+
+    private static void run(Path dir) throws Exception {
+        world();
 
         SettlementIndex.open(dir, null);
         List<Monasteries.Monastery> list = list(0);
@@ -236,6 +244,10 @@ public class MonasteriesCheck {
         }
         check(alike + " of " + built.size() + " in the same kind of place and with the same trade as the next one", alike <= built.size() / 5);
         check("every one is found from all sides, " + lost + " not", lost == 0);
+        boolean maps = true;
+        for (Monasteries.Site t : built) maps &= t == null || Monasteries.decided(t.of()) && t.of().equals(Monasteries.listed(t.of().id())) && Monasteries.beside(t.x() + 90, t.z(), 100).contains(t.of().id())
+                && !Monasteries.beside(t.x() + 130, t.z(), 100).contains(t.of().id());
+        check("maps find each by its id and near where it stands", maps);
 
         // asked by many at once
         SettlementIndex.open(null, null);

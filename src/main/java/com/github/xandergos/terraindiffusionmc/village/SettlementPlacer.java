@@ -21,6 +21,7 @@ public final class SettlementPlacer {
         List<SettlementIndex.Placed> near = near(cx, cz, 12);
         RoadTile roads = RoadNetwork.enabled() ? RoadTile.of(chunkX, chunkZ) : null;
         List<CoastLights.Alone> lights = LightStand.near(chunkX, chunkZ);
+        List<Monasteries.Standing> monasteries = MonasteryStand.near(chunkX, chunkZ);
         for (SettlementIndex.Placed pl : near) {
             SettlementPlan plan = SettlementPlanner.plan(pl.s());
             if (!plan.rejected) for (Homestead h : plan.land.steads(plan, chunkX << 4, chunkZ << 4, pl.shiftX())) h.draw(sink, chunkX, chunkZ);
@@ -32,6 +33,7 @@ public final class SettlementPlacer {
             n++;
         }
         if (LightStand.draw(lights, sink, chunkX, chunkZ)) n++;
+        if (MonasteryStand.draw(monasteries, sink, chunkX, chunkZ)) n++;
         return n;
     }
 
