@@ -56,6 +56,7 @@ public final class DoorCheck {
         boolean out(int x, int z) { return x < site.minX() || z < site.minZ() || x >= site.minX() + site.sizeX() || z >= site.minZ() + site.sizeZ(); }
 
         boolean leaves(int x0, int z0) {
+            if (out(x0, z0)) return true;   // the gate of a light on natural ground lies in the lane itself
             int y0 = feet(x0, GY, z0);
             if (y0 == Integer.MIN_VALUE) return false;
             Set<Long> seen = new HashSet<>();
