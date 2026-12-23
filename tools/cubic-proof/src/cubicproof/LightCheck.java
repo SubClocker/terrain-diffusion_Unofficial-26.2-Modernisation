@@ -46,33 +46,35 @@ public class LightCheck {
 
     private static final int N = 5;
     private static final Block[] KINDS = {Blocks.STONE, Blocks.STONE, Blocks.GLASS, Blocks.GLOWSTONE, Blocks.OAK_LEAVES, Blocks.ICE, Blocks.SMOOTH_STONE_SLAB, Blocks.SHROOMLIGHT, Blocks.OAK_STAIRS, Blocks.WATER};
+    /** Three biomes without content; what they are does not matter here. */
+    static final List<Holder<Biome>> BIOMES = java.util.stream.Stream.of("a", "b", "c").<Holder<Biome>>map(n -> Holder.Reference.createStandAlone(new net.minecraft.core.HolderOwner<>() {
+    }, net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME, net.minecraft.resources.Identifier.withDefaultNamespace(n)))).toList();
     static final PalettedContainerFactory FACTORY = factory();
 
-    @SuppressWarnings("unchecked")
     private static PalettedContainerFactory factory() {
-        Holder<Biome> none = Holder.direct(null);
         IdMap<Holder<Biome>> one = new IdMap<>() {
             @Override
             public int getId(Holder<Biome> h) {
-                return 0;
+                for (int i = 0; i < 3; i++) if (BIOMES.get(i) == h) return i;
+                return -1;
             }
 
             @Override
             public Holder<Biome> byId(int i) {
-                return none;
+                return BIOMES.get(i);
             }
 
             @Override
             public int size() {
-                return 1;
+                return 3;
             }
 
             @Override
             public java.util.Iterator<Holder<Biome>> iterator() {
-                return List.of(none).iterator();
+                return BIOMES.iterator();
             }
         };
-        return new PalettedContainerFactory(Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), Blocks.AIR.defaultBlockState(), null, Strategy.createForBiomes(one), none, null);
+        return new PalettedContainerFactory(Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), Blocks.AIR.defaultBlockState(), null, Strategy.createForBiomes(one), BIOMES.getFirst(), null);
     }
 
     /** Tells the light which sections of a new column count, as the game does or, in a tall world with our hooks, as they do. */

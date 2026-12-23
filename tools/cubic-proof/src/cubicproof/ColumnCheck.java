@@ -31,6 +31,10 @@ final class ColumnCheck {
         WidePos.on = true;
         int bad = 0;
         weigh(null, 50, 0); // classes and tables loaded
+        if (Boolean.getBoolean("td.border")) {
+            System.out.println("[columns] RESULT border " + (border() == 0 ? "pass" : "not ok"));
+            return;
+        }
         double surface = 0;
         {
             Object[] keep = new Object[100];
@@ -51,6 +55,7 @@ final class ColumnCheck {
             System.out.println("[columns] light: TOO MUCH, most is " + MOST / 1000 + " kB");
             bad++;
         }
+        bad += border();
         // the same columns as the game would hold them, every section one of its own and every one reported
         for (int[] q : new int[][]{{0, 0}, {8_000, 0}, {0, 10_900}}) light(q[0], q[1], true);
         System.out.println("[columns] open: rock of one kind only. Ores, caves and borders of rock layers need sections of their own, some 2.5 kB each, until cubes load by distance.");
@@ -123,6 +128,91 @@ final class ColumnCheck {
         return b;
     }
 
+    /** Columns with a border of biomes running through them, a third kind above 5,000 in every other one: their weight, their biomes, and reading by many threads at once. */
+    private static int border() {
+        var kinds = LightCheck.BIOMES;
+        int n = 300, bad = 0;
+        Object[] keep = new Object[n];
+        net.minecraft.world.level.biome.BiomeResolver[] at = new net.minecraft.world.level.biome.BiomeResolver[2];
+        for (int k = 0; k < 2; k++) {
+            boolean high = k == 1;
+            at[k] = (x, y, z, sampler) -> high && y > 1_250 ? kinds.get(2) : kinds.get(x + (z >> 1) & 1);
+        }
+        FriendlyByteBuf buf = null;
+        for (String kind : new String[]{"made", "received"}) {
+            java.util.Arrays.fill(keep, null);
+            long before = used();
+            for (int i = 0; i < n; i++) {
+                ProtoChunk c;
+                if (kind.equals("made")) {
+                    c = new ProtoChunk(new ChunkPos(i, 0), UpgradeData.EMPTY, TALL, LightCheck.FACTORY, null);
+                    c.fillBiomesFromNoise(at[i & 1], null);
+                    LevelChunkSection[] s = c.getSections();
+                    for (int k = 0; k < c.getSectionIndex(-32); k++) s[k] = s[k] instanceof SharedSection h ? h.of(Blocks.DEEPSLATE.defaultBlockState()) : s[k];
+                    c.setBlockState(new BlockPos(i << 4, 0, 0), Blocks.STONE.defaultBlockState(), 0);
+                    if (i == 1) {
+                        buf = new FriendlyByteBuf(Unpooled.buffer());
+                        for (LevelChunkSection q : s) q.write(buf);
+                        System.out.printf("[columns] a packet of a column with a border of biomes: %,d bytes%n", buf.writerIndex());
+                    }
+                } else c = receive(new ProtoChunk(new ChunkPos(1, 0), UpgradeData.EMPTY, TALL, LightCheck.FACTORY, null), buf);
+                keep[i] = c;
+            }
+            double b = (used() - before) / (double) n;
+            int wrong = 0;
+            for (int i = 0; i < n; i += 37) {
+                ProtoChunk c = (ProtoChunk) keep[i];
+                for (int y = TALL.getMinY() >> 2; y <= TALL.getMaxY() >> 2; y++) for (int q = 0; q < 16; q++)
+                    if (c.getSection(c.getSectionIndex(y << 2)).getNoiseBiome(q & 3, y & 3, q >> 2) != at[kind.equals("made") ? i & 1 : 1].getNoiseBiome(q & 3, y, q >> 2, null)) wrong++;
+                if (c.getBlockState(new BlockPos(c.getPos().getMinBlockX(), 0, 0)).getBlock() != Blocks.STONE || c.getBlockState(new BlockPos(c.getPos().getMinBlockX(), -5_000, 0)).getBlock() != Blocks.DEEPSLATE) wrong++;
+            }
+            boolean ok = b <= MOST && wrong == 0;
+            if (!ok) bad++;
+            System.out.printf("[columns] a border of biomes, %s: %.1f kB a column, %d biomes wrong, %s%n", kind, b / 1000, wrong, ok ? "ok" : "NOT OK, most is " + MOST / 1000 + " kB");
+        }
+        LevelChunkSection[] s = ((ProtoChunk) keep[1]).getSections();
+        Object[] game = new Object[40];
+        long before = used();
+        for (int i = 0; i < game.length; i++) game[i] = java.util.Arrays.stream(s).map(q -> q instanceof SharedSection h ? h.own() : q).toArray();
+        double weight = (used() - before) / 1000.0 / game.length;
+        java.lang.ref.Reference.reachabilityFence(game);
+        System.out.printf("[columns] a border of biomes, every section one of its own: %.0f kB a column%n", weight);
+        // sending and saving read the same section at the same time; the game's own sections must fail here, or the check sees nothing
+        String shared = together(java.util.Arrays.stream(s).filter(q -> q instanceof SharedSection).toArray(LevelChunkSection[]::new)), own = together(new LevelChunkSection[]{((SharedSection) s[0]).own(), ((SharedSection) s[1]).own()});
+        System.out.println("[columns] four threads sending and saving the same shared sections: " + (shared == null ? "no conflict" : "STOPPED, " + shared) + "; sections as the game makes them: " + (own == null ? "NO CONFLICT SEEN" : "stopped, as it must be"));
+        return bad + (shared == null && own != null ? 0 : 1);
+    }
+
+    private static String together(LevelChunkSection[] s) {
+        var failed = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        Thread[] t = new Thread[4];
+        for (int k = 0; k < t.length; k++) {
+            boolean save = k % 2 == 0;
+            t[k] = new Thread(() -> {
+                FriendlyByteBuf o = new FriendlyByteBuf(Unpooled.buffer());
+                try {
+                    for (int i = 0; i < 80_000 / s.length && failed.isEmpty(); i++) {
+                        o.clear();
+                        for (LevelChunkSection q : s) {
+                            if (save) q.getBiomes().pack(LightCheck.FACTORY.biomeStrategy());
+                            else q.write(o);
+                        }
+                    }
+                } catch (Throwable e) {
+                    failed.add(e.getClass().getSimpleName());
+                }
+            });
+            t[k].setDaemon(true);
+            t[k].start();
+        }
+        for (Thread q : t) try {
+            while (q.isAlive() && failed.isEmpty()) q.join(20); // after a conflict the game's lock may hold the others for ever
+        } catch (InterruptedException e) {
+            throw new RuntimeException(e);
+        }
+        return failed.peek();
+    }
+
     /** As LevelChunk.replaceWithPacketData does for a client. */
     private static ProtoChunk receive(ProtoChunk c, FriendlyByteBuf buf) {
         buf.readerIndex(0);
@@ -130,7 +220,7 @@ final class ColumnCheck {
         for (int i = 0; i < s.length; i++) {
             LevelChunkSection own = s[i] instanceof SharedSection h ? h.own() : s[i];
             own.read(buf);
-            s[i] = s[i] instanceof SharedSection h ? h.shared(own) : own;
+            s[i] = s[i] instanceof SharedSection h ? h.shared(own, s, i) : own;
         }
         return c;
     }

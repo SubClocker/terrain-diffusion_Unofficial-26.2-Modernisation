@@ -34,8 +34,9 @@ public abstract class LevelChunkTallMixin {
         }
         LevelChunkSection own = spare == null || spare.get() == null ? h.own() : spare.get();
         op.call(own, buf);
-        LevelChunkSection now = h.shared(own);
+        LevelChunkSection[] column = ((LevelChunk) (Object) this).getSections();
+        LevelChunkSection now = h.shared(own, column, k);
         if (spare != null) spare.set(now == own ? null : own); // not used in the column: good for the next one
-        SharedSection.put(((LevelChunk) (Object) this).getSections(), k, now);
+        SharedSection.put(column, k, now);
     }
 }
