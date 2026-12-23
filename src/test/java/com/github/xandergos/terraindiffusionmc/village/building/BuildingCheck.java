@@ -534,8 +534,8 @@ public final class BuildingCheck {
                 } else if ((work(k) || k.is(Blocks.WATER_CAULDRON) && s.type() == BuildingType.TANNERY) && !beside(x, y, z, -1, 0)) add(found, 6, id + " " + where(i) + " " + k.getBlock());
             }
             int want = s.type().beds(s.variant());
-            // tents have their fire between them; a small watchtower and the room over a gate have no wall for one
-            if (want > 0 && s.type() != BuildingType.ARMY_CAMP && s.type() != BuildingType.WATCHTOWER && s.type() != BuildingType.ABBEY_GATE && s.palette().tradition() != Tradition.DESERT && s.palette().tradition() != Tradition.SAVANNA && s.palette().tradition() != Tradition.TROPICS
+            // tents have their fire between them; the room over a gate has no wall for one
+            if (want > 0 && s.type() != BuildingType.ARMY_CAMP && s.type() != BuildingType.ABBEY_GATE && s.palette().tradition() != Tradition.DESERT && s.palette().tradition() != Tradition.SAVANNA && s.palette().tradition() != Tradition.TROPICS
                     && Arrays.stream(BuildingCatalogue.places(s)).noneMatch(p -> p[3] == BuildingCatalogue.PLACE_HEARTH)) add(found, 19, id);
             if (beds != want) add(found, 7, id + " " + beds + " of " + want);
             if (want > 0 ? w.people.size() != want : w.people.size() > 2) add(found, 7, id + " " + w.people.size() + " people for " + want + " beds");
