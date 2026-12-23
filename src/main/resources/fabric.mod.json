@@ -59,6 +59,12 @@
     "minecraft": "${minecraft_version}",
     "java": ">=25"
   },
+  "custom": {
+    "lithium:options": {
+      "mixin.entity.collisions.movement": false,
+      "mixin.entity.collisions.intersection": false
+    }
+  },
   "suggests": {
     "modmenu": "*",
     "iris": "*",

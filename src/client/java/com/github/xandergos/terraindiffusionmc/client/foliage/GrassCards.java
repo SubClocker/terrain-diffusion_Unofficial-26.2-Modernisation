@@ -113,6 +113,8 @@ final class GrassCards {
             to = piece[1];
             if (to - from < 0.12f) return;
         }
+        float x0 = cx + from * along, z0 = cz + from * across, x1 = cx + to * along, z1 = cz + to * across;
+        if (!ground.carries(level, pos, x0, z0) || !ground.carries(level, pos, x1, z1)) return;
         int variant = Math.min((int) (pick * look.pictures() * DetailImages.ROWS), look.pictures() * DetailImages.ROWS - 1);
         int row = variant % DetailImages.ROWS;
         DetailQuads.Quad q = quad;
@@ -120,7 +122,6 @@ final class GrassCards {
         q.tinted = look.tinted();
         q.plant = true;
         float u0 = 0.5f + from, u1 = 0.5f + to;
-        float x0 = cx + from * along, z0 = cz + from * across, x1 = cx + to * along, z1 = cz + to * across;
         foot(level, pos, ground, 0, 1, x0, z0, drop, height, leanX, leanZ);
         foot(level, pos, ground, 3, 2, x1, z1, drop, height, leanX, leanZ);
         q.u[0] = q.u[1] = u0;

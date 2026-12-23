@@ -32,11 +32,6 @@ public final class FarGround {
                 : Math.max(Math.abs((long) ti), Math.abs((long) tj)) * SIDE <= (1L << 24) >> level;
     }
 
-    /** Which world the tiles are of. */
-    public static String world() {
-        return ExplorerTiles.worldKey();
-    }
-
     /** The tile of a level whose first point is ({@code tj}, {@code ti}) times its side (x, z). */
     public static FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
         return level == COARSE ? coarse(ti, tj, wish) : level == SMOOTH ? smooth(ti, tj, wish) : finished(level, ti, tj, wish);

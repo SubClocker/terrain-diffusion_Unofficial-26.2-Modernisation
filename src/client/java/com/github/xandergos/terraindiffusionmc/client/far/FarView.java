@@ -35,7 +35,6 @@ public final class FarView {
     /** Something went wrong: no more land; and again while the last of it was cleared away: nothing at all any more. */
     private static boolean broken, failed;
     private static ClientLevel level;
-    private static String world;
     private static volatile FarLand land;
     /** The world is being closed: no land is asked for until the next one starts. */
     private static volatile boolean closing;
@@ -96,7 +95,7 @@ public final class FarView {
     private static void tick(Minecraft client) {
         ClientLevel now = client.level;
         // (another world, or the same one with other ground)
-        if (land != null && (closing || now != level || broken || ticks % 20 == 0 && !FarGround.world().equals(world))) {
+        if (land != null && (closing || now != level || broken || !land.current())) {
             land.stop();
             land = null;
         }
@@ -116,7 +115,6 @@ public final class FarView {
         double half = Math.abs(c.xRot()) > 45 ? Math.PI : Math.atan(Math.tan(Math.toRadians(Math.min(150, client.options.fov().get() * 1.2)) / 2) * aspect) + 0.15;
         FarLand.Eye eye = new FarLand.Eye(p.x, p.y, p.z, -Math.sin(yaw), Math.cos(yaw), half, chunks() - 32);
         if (land == null) {
-            world = FarGround.world();
             land = new FarLand(ScaleWorld.current(), FarLand.GROUND);
             land.start(eye);
         } else {

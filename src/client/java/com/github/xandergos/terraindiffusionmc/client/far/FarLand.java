@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.explorer.FarGround;
 import com.github.xandergos.terraindiffusionmc.far.FarTile;
 import com.github.xandergos.terraindiffusionmc.far.FarWorld;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 
 import java.util.Arrays;
 import java.util.HashSet;
@@ -46,8 +47,8 @@ final class FarLand {
     interface Source {
         FarTile tile(int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception;
 
-        /** Which world they are of now. */
-        String world();
+        /** The number of the world they are of now ({@link WorldCaches#number}). */
+        int world();
     }
 
     static final Source GROUND = new Source() {
@@ -57,14 +58,14 @@ final class FarLand {
         }
 
         @Override
-        public String world() {
-            return FarGround.world();
+        public int world() {
+            return WorldCaches.number();
         }
     };
 
     private final FarWorld world;
     private final Source source;
-    private final String key;
+    private final int opened;
     private final double pixel;
     private final Map<Long, FarTile> tiles = new ConcurrentHashMap<>();
     /** Tiles that could not be made: not asked for again. */
@@ -89,7 +90,7 @@ final class FarLand {
     FarLand(FarWorld world, Source source) {
         this.world = world;
         this.source = source;
-        this.key = source.world();
+        this.opened = source.world();
         this.pixel = world.blocksPerPixel();
     }
 
@@ -109,6 +110,11 @@ final class FarLand {
     void stop() {
         stopped = true;
         wish.drop();
+    }
+
+    /** Whether the world it was made for is still the open one. */
+    boolean current() {
+        return opened == source.world();
     }
 
     void eye(Eye e) {
@@ -204,7 +210,7 @@ final class FarLand {
         }
         try {
             FarTile t = source.tile(bl, bi, bj, wish);
-            if (!key.equals(source.world())) throw new LocalTerrainProvider.Unwanted();
+            if (opened != source.world()) throw new LocalTerrainProvider.Unwanted();
             tiles.put(id, t);
             made++;
             // (coarse cells may show through in every ring, finished ground only in its own and those further in)

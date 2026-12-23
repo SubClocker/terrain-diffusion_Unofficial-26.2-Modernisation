@@ -61,8 +61,8 @@ public final class FarLandCheck {
             }
 
             @Override
-            public String world() {
-                return "check";
+            public int world() {
+                return 0;
             }
         });
         double x = 1234.5, z = -40321.25;

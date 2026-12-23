@@ -1,6 +1,6 @@
 # HUD, Settings and Maps
 
-This page covers everything you see and set on your own screen: the **weather display**, the **calendar**, the **settings screen** (Mod Menu) with every option, the **key binds**, the **configuration files** with every key and its default, the **JourneyMap weather layers**, the **terrain explorer** (`/td-explore`) and the `/td-weather` report.
+This page covers everything you see and set on your own screen: the **weather display**, the **calendar**, the **settings screen** (Mod Menu; every option is listed in [[All Settings]]), the **key binds**, the **configuration files**, the **JourneyMap weather layers**, the **terrain explorer** (`/td-explore`) and the `/td-weather` report.
 
 How the numbers on the display are worked out is on [[Weather and Climate]]; the cloud and shader options are explained in more depth on [[Shaders and Photon]].
 
@@ -76,7 +76,7 @@ A small date in a top corner, for example **14 Mar, Year 1**.
 - The date stays in the **current year**, so an earlier month moves the calendar **back** (in December, `/td-date month january` goes back 334 days to 1 January of the same year). The command says how many days the date moved. Going back can put the world's first day before 1 January of Year 1; that only shows if the vanilla clock is later set back past it with `/time set`, as **Year 0** (or earlier).
 - Only the calendar moves. The time of day and the vanilla world clock stay as they are, so local difficulty and other vanilla day counts are not affected. The new date is saved with the world and sent to every player; the seasons follow it.
 
-The seasons (temperature, rain, snow) follow this calendar, so the start month and `/td-date` change them too (see [[Weather and Climate]]).
+The seasons (temperature, rain, snow) follow this calendar, so the start month and `/td-date` change them too (see [[Weather and Climate]]). On a planet, a rain climatology that is lost after `/td-date` is made again for the 400 days before the world's first day in the new calendar, so it can differ a little from the first one.
 
 ## The settings screen
 
@@ -85,96 +85,38 @@ Open **Terrain Diffusion Settings**:
 - from **Mod Menu**: the mod is listed as **terrain-diffusion-mc**; click **Configure**;
 - or with the key bind **Open Terrain Diffusion settings** (unbound by default, see [Key binds](#key-binds)).
 
-The first page has a button for each kind of setting. Every change takes effect at once and is saved straight away to `config/terrain-diffusion-mc-client.properties`. These settings belong to your game only; they do not change the world or the server. The exception is **Deep snow**, below the buttons: it is kept in `config/terrain-diffusion-mc.properties` and counts for the worlds you open next (see [[Weather and Climate]]).
+Every option of the mod is there. **[[All Settings]]** lists them all, page by page, with their values, their defaults and what they do.
 
-### Weather Display
+**Turning the pages.** The first page has a button for each of the others. On every page there is a row of tabs at the top (in a small window it shows some of them, « and » move it along) and **< Previous**, the page number and **Next >** at the bottom; Page Up and Page Down do the same. The field at the top right **searches** all pages.
 
-| Setting | Values | Default | Notes |
-|---|---|---|---|
-| Weather display | on / off | on | The whole display |
-| Position | Left of hotbar, Right of hotbar, Top left, Top right, Bottom left, Bottom right | Left of hotbar | See *Where it sits* above |
-| Size | 50 % to 200 % in steps of 25 % | 100 % | Relative to the GUI scale |
-| Backdrop | 0 % to 100 % in steps of 5 % | 35 % | Darkness of the panel behind the text; 0 % shows the text alone |
-| Wind arrow | Follows view, North up | Follows view | |
-| Temperature | °C, °F | °C | Also used by the JourneyMap layers |
-| Wind speed | km/h, m/s, mph, knots, Beaufort | km/h | Also used by the JourneyMap readout |
-| Thermometer | on / off | on | |
-| Humidity | on / off | on | |
-| Gusts | on / off | on | The gust line under the wind |
-| Feels like | on / off | on | " · feels −14°C" after the temperature, when what your body feels differs from it by a degree or more ([[Body Temperature]]) |
-| Body meter | Off, Bar, Bar + number | Bar | The body temperature thermometer above the hearts ([[Body Temperature]]) |
-| Body screen effects | Full, Reduced, Off | Full | Frost, heat vignette, dark edges, view sway and hand tremor when too cold or hot. Reduced: fainter, steady, no camera motion. Distortion Effects also applies |
-| Body state label | on / off | on | Icon and word next to the meter (Shivering, Hypothermia, Heat exhaustion…) |
+| Page | What is on it |
+|---|---|
+| Weather Display, Calendar | The weather display, the body meter and the date on your screen |
+| Sounds | Wind, thunder and the sounds placed around you |
+| Clouds & Shader Packs | The mod's clouds, light and water in shader packs (needs Iris; see [Shaders and Photon: Settings](Shaders-and-Photon#settings)) |
+| Colours | Smooth colour borders between biomes |
+| Grass & Leaves | Short grass and shaggy leaves ([[Grass and Leaves]]) |
+| Map & Explorer | The JourneyMap layers, discovered villages, the terrain explorer |
+| Weather & Seasons, Sun & Climate | The weather, the seasons, the height of the sun, the planet's own climate |
+| Land & Rivers, Trees & Plants, Villages & Roads | What new land is made of |
+| Survival | Body temperature, wind hazards, rooms, crops |
+| Speed & Models | The terrain models, the search for a place to start |
+| This World | What was chosen for the open world, and what of it can still be changed |
+| Advanced | For testing and for people who bring their own models |
 
-### Calendar
+**What one sees.** An option that is not at its default has a gold name and a button **↺** that puts it back; pages with such options have a gold tab. **Reset page** (click twice) puts back the whole page. Rest the mouse on an option to read what it does, its default and range, the key it has in the file, and **when a change counts**:
 
-| Setting | Values | Default |
-|---|---|---|
-| Calendar | on / off | on |
-| Position | Top left, Top right | Top left |
+- *at once*;
+- *only in new land*: what is built already stays;
+- *when the world is opened again*: until then the option shows what still holds. Options that change the shape of the land show an edge between old and new land in a world already played;
+- *only in new worlds*;
+- *after a restart of the game*.
 
-### Wind Sounds
+All but the first also stand under the option's name, and when the screen is closed after such a change a note at the top right says it once more.
 
-| Setting | Values | Default | Notes |
-|---|---|---|---|
-| Wind sounds | on / off | on | The wind where you stand, with leaves, grass and blowing sand or snow; silent in calm and light air |
-| Wind | 0 % to 200 % in steps of 5 % | 100 % | Loudness of the wind itself (breeze to gale) and of the gust swells |
-| Gust swells | on / off | on | A rising rush of air at the onset of each gust |
-| Leaves & grass | 0 % to 200 % in steps of 5 % | 100 % | Rustling leaves and whistling grass |
-| Blowing sand | 0 % to 200 % in steps of 5 % | 100 % | Hiss of blowing sand or dry snow in strong wind |
+**Who may change what.** Your own options (display, sounds, shader packs, grass, map colours) are yours everywhere. The rules of the worlds (weather, land, villages, survival...) are kept in the file of the computer the world runs on: in single-player and in the main menu that is yours, on a server its operators change them in this screen (permission level 3; the options of *This World* need level 2) and everybody else sees them in grey. Every change is saved at once.
 
-All of these sit on top of the vanilla **Weather** slider in Music & Sounds: nothing plays when Weather or Master is at 0. How the sounds work is on [Weather and Climate: Wind sounds](Weather-and-Climate#wind-sounds).
-
-**Sounds around you** (same page): positional sounds placed where they come from ([Weather and Climate: Sounds around you](Weather-and-Climate#sounds-around-you-positional)).
-
-| Setting | Values | Default | Notes |
-|---|---|---|---|
-| Sounds around you | on / off | on | Leaves, grass, sand, rivers, lakes, surf and the wind from its direction, placed in the world |
-| Trees, Grass & crops, Drifting sand | 0 % to 200 % | 100 % | On top of the vanilla **Weather** slider |
-| Rivers & lakes, Surf | 0 % to 200 % | 100 % | On top of the vanilla **Ambient/Environment** slider |
-| Wind direction | 0 % to 200 % | 100 % | The share of the wind heard from where it blows (and the gale whistle) |
-| Most at once | 4 to 16 | 10 | Sound channels these may use |
-| Gale whistle | on / off | on | Wind whistling round walls near you in a gale |
-| With AmbientSounds | Auto, Full, Reduced, Minimal | Auto | Auto is Reduced when the AmbientSounds mod is installed, else Full |
-
-With them on, **Leaves & grass** and **Blowing sand** above set the soft all-around bed between the placed sounds.
-
-### Clouds & Shader Packs
-
-| Setting | Values | Default |
-|---|---|---|
-| Weather in Shader Packs | on / off | on |
-| Cloud Quality | Low, Medium, High, Ultra | High |
-| Cloud Distance | Horizon, or 10 to 300 km in steps of 10 | Horizon |
-| Detailed Cloud Shadows | on / off | on |
-| Replace Pack Clouds | on / off | on |
-| Shader Sun & Shadows | Auto, Real sun, Pack's sun | Auto |
-| Auto-Install Packs | on / off | on |
-| Patch compatible shaderpacks | button | |
-
-These only matter with Iris; each is explained on [Shaders and Photon: Settings](Shaders-and-Photon#settings).
-
-### Grass and Leaves
-
-| Setting | Values | Default |
-|---|---|---|
-| Short Grass | on / off | on |
-| Density | 25 % to 250 % in steps of 25 % | 100 % |
-| Height | 40 % to 200 % in steps of 10 % | 100 % |
-| Shaggy Leaves | on / off | on |
-| Leaf Density | 25 % to 200 % in steps of 25 % | 100 % |
-| Distance | 2 to 32 chunks | 8 chunks |
-
-Short grass drawn on grass blocks and leaves that stick out of the trees, in every world; see [[Grass and Leaves]].
-
-### Map (JourneyMap)
-
-| Setting | Values | Default | Notes |
-|---|---|---|---|
-| Map Colours | None, Temperature, Precipitation | None | The same as the Temperature and Rain and snow buttons on the map |
-| Wind Arrows | on / off | off | The same as the Wind button on the map |
-| Cloud Cover | on / off | off | The same as the Cloud cover button on the map |
-| Colour Opacity | 10 % to 100 % in steps of 5 % | 55 % | How strongly the colours cover the map |
+**Volumes.** *Wind*, *Leaves & grass*, *Blowing sand*, *Trees*, *Grass & crops* and *Drifting sand* sit on top of the vanilla **Weather** slider in Music & Sounds, *Rivers & lakes* and *Surf* on top of **Ambient/Environment**: nothing plays when that or Master is at 0. With **Sounds around you** on, *Leaves & grass* and *Blowing sand* set the soft all-around bed between the placed sounds. How the sounds work: [Wind sounds](Weather-and-Climate#wind-sounds), [Sounds around you](Weather-and-Climate#sounds-around-you-positional).
 
 ## Key binds
 
@@ -187,104 +129,31 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 
 ## Client settings file (`terrain-diffusion-mc-client.properties`)
 
-`config/terrain-diffusion-mc-client.properties` holds the settings above. It is written the first time you change a setting. You can edit it with the game closed; a value it cannot read falls back to the default, and numbers outside their range are clamped.
-
-| Key | Values | Default |
-|---|---|---|
-| `weather_display` | `true`, `false` | `true` |
-| `hud_position` | `left_of_hotbar`, `right_of_hotbar`, `top_left`, `top_right`, `bottom_left`, `bottom_right` | `left_of_hotbar` |
-| `hud_scale` | 50 to 200 (percent) | `100` |
-| `hud_background` | 0 to 100 (percent) | `35` |
-| `wind_arrow` | `view`, `north` | `view` |
-| `temperature_unit` | `celsius`, `fahrenheit` | `celsius` |
-| `wind_unit` | `kmh`, `ms`, `mph`, `knots`, `beaufort` | `kmh` |
-| `hud_thermometer` | `true`, `false` | `true` |
-| `hud_humidity` | `true`, `false` | `true` |
-| `hud_gusts` | `true`, `false` | `true` |
-| `hud_feels_like` | `true`, `false` | `true` |
-| `body_meter` | `off`, `bar`, `bar_number` | `bar` |
-| `body_effects` | `full`, `reduced`, `off` | `full` |
-| `body_label` | `true`, `false` | `true` |
-| `calendar` | `true`, `false` | `true` |
-| `calendar_position` | `top_left`, `top_right` | `top_left` |
-| `wind_sounds` | `true`, `false` | `true` |
-| `wind_volume` | 0 to 200 (percent) | `100` |
-| `gust_swells` | `true`, `false` | `true` |
-| `foliage_volume` | 0 to 200 (percent) | `100` |
-| `sand_volume` | 0 to 200 (percent) | `100` |
-| `ambient_sounds` | `true`, `false` | `true` |
-| `ambient_trees`, `ambient_grass`, `ambient_sand`, `ambient_water`, `ambient_surf`, `ambient_area_wind` | 0 to 200 (percent) | `100` |
-| `ambient_max_sources` | 4 to 16 | `10` |
-| `ambient_whistle` | `true`, `false` | `true` |
-| `ambient_overlap` | `auto`, `full`, `reduced`, `minimal` | `auto` |
-| `shader_weather` | `true`, `false` | `true` |
-| `cloud_quality` | `low`, `medium`, `high`, `ultra` | `high` |
-| `cloud_distance_km` | `0` (to the horizon) or 10 to 300 | `0` |
-| `cloud_shadows` | `true`, `false` | `true` |
-| `cloud_replace_pack` | `true`, `false` | `true` |
-| `shader_sun` | `auto`, `real`, `pack` | `auto` |
-| `auto_patch_photon` | `true`, `false` | `true` |
-| `short_grass` | `true`, `false` | `true` |
-| `short_grass_density` | 25 to 250 (percent) | `100` |
-| `short_grass_height` | 40 to 200 (percent) | `100` |
-| `shaggy_leaves` | `true`, `false` | `true` |
-| `shaggy_leaves_density` | 25 to 200 (percent) | `100` |
-| `foliage_detail_distance` | 2 to 32 (chunks) | `8` |
-| `map_fill` | `none`, `temperature`, `precipitation` | `none` |
-| `map_wind` | `true`, `false` | `false` |
-| `map_opacity` | 10 to 100 (percent) | `55` |
-| `pack_scale` | metres per block, 0.5 to 60 | `5` |
-| `pack_sea_level` | block y | `63` |
+`config/terrain-diffusion-mc-client.properties` holds your own options. It is written the first time you change one. You can edit it with the game closed: [[All Settings]] has the keys and their values. A value it cannot read falls back to the default, and numbers outside their range are clamped. The screen writes single values and leaves comments and keys it does not know alone.
 
 `pack_scale` and `pack_sea_level` are not settings: the mod records there the world scale and sea level the Photon copies were last patched for, and updates them itself when you join a world of another scale.
 
 ## Main configuration file (`terrain-diffusion-mc.properties`)
 
-`config/terrain-diffusion-mc.properties` is created on the first launch. It holds the settings of the mod itself (terrain generation and the weather), which on a server are the server's.
+`config/terrain-diffusion-mc.properties` is created on the first launch. It holds the rules of the worlds (terrain generation, weather, survival), which on a server are the server's. [[All Settings]] has every key with its values and its default, and the file itself explains each in a comment. Options that a newer version of the mod adds are added at its end with their comments; what you have set stays as it is.
 
-| Key | Default in the file | What it does |
-|---|---|---|
-| `inference.device` | `gpu` | `cpu`, `gpu` or `auto` (try the GPU first, then fall back to the CPU). `gpu` uses DirectML on the Windows build and CUDA on the CUDA build; the CPU build always uses `auto`. |
-| `inference.offload_models` | `false` | `true` offloads inactive models from video memory so only one is on the GPU at a time (keeps peak VRAM to 1.5-2 GB). On the Windows build re-creating a session after offloading can fail ("no GPU provider available"), so keep it `false` if you have the memory. (A key missing from your file takes the value of the file bundled with the mod, shown here.) |
-| `validate_model` | `true` | Checks the SHA-256 of model files already in `.minecraft/terrain-diffusion-models`. `false` allows your own models without hash checks. |
-| `explorer.port` | `19801` | Port of the terrain explorer web page (`/td-explore`) |
-| `tile_size` | `256` | Side of a terrain generation region in blocks; must be a power of 2 (128, 256, 512, 1024...). Larger: more chunks per second; smaller: more responsive. An invalid value falls back to 256. |
-| `spawn_search.initial_size` | `16` | Spawn search: starts with a square this many coarse pixels wide around (0, 0)... |
-| `spawn_search.max_size` | `128` | ...and grows by 8 each try up to this size, looking for land |
-| `weather.regional` | `true` | Regional weather in Terrain Diffusion worlds. `false`: vanilla's single world-wide weather (no weather display, no shader weather, no map layers). |
-| `weather.snowpack` | `true` | Snow as deep as a snowpack model has it for the place and date. `false`: a thin layer where it snows. Also **Deep snow** on the first page of the settings; read when a world is opened. |
-| `weather.snowpack.max_layers` | `8` | The most snow layers on even ground (1 to 8; with 8, a full block, hollows hold up to twice as much). |
-| `weather.stage.3` | `on` | Layered winds of the weather simulation (thermal wind, Ekman boundary layer); `off`: the middle and high cloud move 1.3 and 1.7 times as fast as the low cloud, as before. See [[Weather and Climate]]. |
-| `weather.stage.4` | `off` | **Experimental.** `on`: cloud and precipitation physics of the weather simulation and the cloud type from the air's state, instead of the earlier relaxation rules (5 and 6 need it). Its rain does not yet match the climate maps region by region, see [[Weather and Climate]]. |
-| `weather.stage.5` | `off` | **Experimental** (needs 4). Orographic rain and rain shadows from the Smith-Barstad model. |
-| `weather.stage.6` | `off` | **Experimental** (needs 4). Convection from CAPE and CIN (showers, thunderstorms, anvils, cold pools). |
-| `worldgen.ground_decorations` | `true` | Ground decorations (pebbles, rocks, boulders, sticks, pinecones, shells, driftwood, bones) in new chunks of worlds created with this version or later; `false` stops placing them in chunks generated from now on. See [[Ground Decorations]]. |
-
-Keys read by the code but **not** in the file, for weather work still in development. On this branch they have **no effect**, except `weather.sim.radiusKm` and `weather.micro`:
-
-| Key | Default |
-|---|---|
-| `weather.physics` | `legacy` |
-| `weather.micro` | `off` (`diagnostic`: experimental micro-climate in the new open-air weather; see [[Weather and Climate]]) |
-| `weather.fine` | `off` |
-| `weather.sim.radiusKm` | `300` (the one with an effect: how far the coarse weather pages sent to the client reach, 50..600 km) |
-| `weather.calibration` | `offline` |
-| `weather.debug.perf` | `false` |
-
-World options (scale, rivers, azonal biome switches) are not in either file: they are chosen when you create the world and saved in it. See [[Terrain and Scales]] and [[Biome Selection]].
+World options (scale, rivers, continents, planet...) are not in either file: they are chosen when you create the world and saved in it. The page *This World* of the settings screen shows them. See [[Terrain and Scales]] and [[Biome Selection]].
 
 ## JourneyMap weather layers
 
-With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets four buttons on the left, in a column just right of JourneyMap's zoom buttons:
+With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets these buttons on the left, in a column just right of JourneyMap's zoom buttons:
 
 | Button | What it does |
 |---|---|
 | **Temperature** | Colours the map by the air temperature |
 | **Rain and snow** | Colours where it rains or snows now, and how hard |
 | **Wind** | Draws arrows the way the wind blows, longer and redder in stronger wind |
+| **Villages** | Shows the villages and towns you have discovered (on at first) |
 | **Cloud cover** | Draws the clouds as a satellite sees them: thick cloud white, thin cirrus faint, storm anvils brightest. The rafts of altocumulus stand where the sky of a patched shader pack has them |
 
 Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind and Cloud cover can be added to either. The buttons and the Map page of the settings change the same settings.
+
+**Villages** appear on the full-screen map and the minimap as soon as you discover them (see [[Settlements]]), also on a server: it tells your game only of the places you know. The signs are those of the explorer: the larger the place, the larger the sign, towns square. Names stand on the full-screen map, those of small places once you zoom in; point at a sign for the number of buildings and what the place lives from.
 
 **Temperature colours** (in your temperature unit on the legend):
 
@@ -360,6 +229,7 @@ Each layer that has a scale shows a legend in the bottom right. Temperatures, ra
 | Geology | **Ice & sea ice** | Ice sheets, ice shelves and sea ice |
 | Geology | **Tectonic plates**, **Ocean-floor age** | Plates (continental bright, oceanic pale) with convergent, divergent and transform boundaries, and the age of the oceanic crust (Müller et al. 2008 colours). Only on planet worlds with `worldgen.planet_tectonics=true` |
 | Geology | **Volcanoes & seismic hazard** | Arc volcanoes 120–260 km inside the overriding plate of subduction zones, rift volcanoes on spreading ridges above the sea, and a seismic hazard index from the distance to the nearest plate boundary and its rate (a heuristic for orientation, not a hazard model). Planet worlds with plates only |
+| Human | **Villages and roads** | Every settlement of the world and the roads between them, on the block map. See *Villages and roads* below |
 | Human | **Ruler path** | The ruler's path (see *Ruler*) |
 | Human | **Latitude lines**, **Names**, **Players**, **Waypoints**, **Frontiers** | As before, now ordinary layers in every view |
 
@@ -407,6 +277,18 @@ All names go through **one placement** for every layer: continents first, then o
 - The areas you look at are worked out one after another in the background and then kept. On a planet a **dashed** line shows the planet grid's estimate until the real rivers of that area are known.
 - Hover over a river for its width and discharge, click its name for a card. The card also gives the **Strahler order**, which counts how often branches of equal rank have joined. It says how branched a river is, not how wide.
 - The lines follow the network's 7.7 km cells, so they give the course roughly. The *Rivers & lakes* layer shows the exact banks once you zoom in.
+
+**Villages and roads.** The layer (under *Human*) shows the settlements of the world, also where nobody has been.
+
+- The larger the sign, the larger the place: hamlets have up to 7 buildings, villages 8 to 19, large villages 20 to 29, and towns (square signs) 30 or more. **Show**, under the layer, sets the smallest place drawn; *what fits the zoom* leaves the small ones out in very wide views.
+- Thick yellow lines are highways, thinner yellow ones main roads, white ones country roads, dotted lines footpaths. They give the rough course; the road itself bends round the ground.
+- **Click a place** for its card: buildings, position, climate, farmland, what it lives from, why it was founded there (where two rivers meet, in a sheltered bay, at the foot of the mountains and so on), and where its roads lead. From the card you can go there, make a waypoint or teleport.
+- **Hatched land is not surveyed yet.** What stands there is not known, so do not take it for empty. It is surveyed while you look at it, nearest to the middle of the view first, and the box at the bottom of the map says how many areas are missing. Land you leave before its turn is let go; land once surveyed is kept with the world. An export draws only what is surveyed, and says when something is missing. The roads follow after the places.
+- The list is worked out from the climate, the rough lie of the land and the rivers, so where the land is not made yet it says where places are *possible*. From afar these signs are **paler**; nearer, a possible place is a **wide pale ring** with "about here": it stands somewhere inside, and at scale 8 that can be 1,400 blocks from the middle, by the sea or at a river's mouth even more. The land decides the exact spot, or that nothing stands there because the ground is too steep or in the sea. In hilly country by the coast that is a large part of the list, so not every pale sign is a village. **Full colour** means that the land is made and the spot is certain. The number of buildings is final once the place is built. **With a dot** means that the game has built the place.
+- **Find the exact spot**, on the card of a possible place, makes the land there and then shows where the place stands, or that there is none. Where nobody has been this can take a few minutes. The card shows how long it has been at it and **Stop looking** ends it. The game also finds the spots near players by itself; an open map then replaces the ring with the sign, and the roads follow.
+- **Close to a place the game has planned you see the place itself**: streets, squares, quays and bridges, yards and gardens, the fields round it, and every house in the colour of its use (home, craft or shop, farm building, church, hall or inn, watch or light). Churches, halls, market halls, inns, watches and lights also carry a symbol. The legend names colours and symbols, and the dark mark on a house is its front. **Click a house** for what it is; the card of the place also lists all that stands there. Wells, market stalls and sheds are drawn but not counted as buildings. A place is planned when somebody first comes near, and the map is read from what was planned then: looking at it never makes one.
+- **Only what you have discovered.** The explorer shows every settlement. An operator can change that for the world with `/td-village maps discovered` (and back with `/td-village maps all`): the map, the search, the cards and exports then show players only the places they have been to and the roads between those, and nothing is surveyed for it. Open the explorer from the link `/td-explore` gives you, so that it knows who you are.
+- See [[Settlements]] for how settlements come about and what counts as discovered.
 
 **Ruler (R) and area (A).** The ruler tool on the rail (or **R**) measures in every view; the area tool (**A**) is the same ruler that closes the path by itself, so it shows the area from the third point on. *Measure from here* in the click card or the right-click menu starts a path at that place.
 
@@ -479,7 +361,9 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 - **Click a river** to highlight its known course and centre the map on its widest point. From there you can copy the `/tp` or teleport to its bank.
 - **Largest rivers of the planet** (planet worlds) takes the planet grid's largest rivers and looks each one up in the game's own network. Rivers not looked up yet are marked as estimates.
 
-**Waypoints.** Right-click the map (or use **Add at map centre** / **Add at my player**) to add a waypoint with a name, a note and a colour. Waypoints are stored per world in `<world>/terrain-diffusion/explorer_waypoints.json`. Click one in the list to centre it; edit, delete or teleport with its buttons. **Export JourneyMap** downloads a zip with one JourneyMap waypoint file per waypoint (unzip its `waypoints` folder into `journeymap/data/<sp or mp>/<world>/` while the game is closed; JourneyMap 6 imports them at the next start). **Export Xaero** downloads a Xaero's Minimap waypoint file (copy it over `mw$default_1.txt` in the world's `XaeroWaypoints/<world>/dim%0/` folder, or merge the lines).
+**Find villages.** In the *Places* tab, choose a size, whether to search from your player or the map centre, and how far, then press **Find villages**. The list shows the nearest or the largest first, with distance, direction and position; click one to see it on the map. Land that is not surveyed yet is surveyed on the way, area by area from the nearest on, and the places show up as they are found; **Stop** ends it and keeps what was found. In a wide search over new land this can take a long time. *Possible* marks places whose land is not made yet (see *Villages and roads* above). *Name* searches for part of a name, and so does the *Go to* box at the top (only in land already surveyed). Two places can share a name, so look at the position too.
+
+**Waypoints.** Right-click the map (or use **Add at map centre** / **Add at my player**) to add a waypoint with a name, a note and a colour. Waypoints are stored per world in `<world>/terrain-diffusion/explorer_waypoints.json`. If this file or the one with the names cannot be read (after a power cut, for example), it is kept beside as `….json.damaged`, the explorer starts without it and tells you so once. Click one in the list to centre it; edit, delete or teleport with its buttons. **Export JourneyMap** downloads a zip with one JourneyMap waypoint file per waypoint (unzip its `waypoints` folder into `journeymap/data/<sp or mp>/<world>/` while the game is closed; JourneyMap 6 imports them at the next start). **Export Xaero** downloads a Xaero's Minimap waypoint file (copy it over `mw$default_1.txt` in the world's `XaeroWaypoints/<world>/dim%0/` folder, or merge the lines).
 
 **Teleport.** The right-click menu, the search results and the waypoint list can teleport you. It works like `/tp`: you need operator rights (permission level 2), or cheats enabled in single player. The explorer only teleports the player whose `/td-explore` link is open, on the server thread, to the ground (or water surface) at the chosen x/z. Without the right, the buttons are greyed out and the right-click menu still offers **Copy /tp command**.
 
@@ -552,7 +436,7 @@ The explorer runs inside the game (or server) and only while it is running.
 
 **Plugging in a global model.** The weather layers read the interface `weather.GlobalWeatherField`: `sample(xM, zM, point)` fills a `Point` (2 m temperature, 10 m wind, low/mid/high cloud cover, convective form, precipitation and its type, thunder, humidity, sea-level pressure, fog) and names its source (`SIM`, `MODEL`, `GCM`). The explorer's own provider (`ExplorerWeather.Today`) asks the regional simulation first, then an installed global field, then the large-scale model. A planet-wide circulation model plugs in with `GlobalWeatherField.install(field)` (and `install(null)` to remove it): from then on the explorer draws its fields wherever the regional simulation has no tile, the hover readout names it *planet GCM*, and **Pressure** becomes available (the registry checks `GlobalWeatherField.installed()`). Nothing in the explorer depends on a particular model.
 
-**Explorer endpoints** (all on localhost; GET unless noted): `/api/layers` (the registry: groups, layers, availability per view, legends), `/api/weather_status` (with every zone's clock on planets), `/api/layer_tile?layers=a,b&kind=c|n&L&ti&tj` (server-rendered map tiles, several layers in one answer), `/api/world_layers?layers=&w=` (planet textures), `/api/point?i&j` or `?lat&lon` (the hover readout), `/api/sun?i&j` or `?lat&lon` (the day at a place: local time and zone, sunrise, sunset, day length or polar day / night, civil twilight), `/api/wind_now`, `/api/features`, `/api/rivers/search` (POST `x, z, km, w`; also `/state`, `/stop` (POST), `/course`), `/api/rivers/spot?ci&cj` (the exact place at a river cell), `/api/rivers/map`, `/api/rivers/named`, `/api/rivers/planet` (GET and POST), `/api/drop?page&n=1,2` (POST: requests sent with the header `X-TD-Want: page.number` that the page no longer waits for), `/api/names` (GET; POST `{id, name}` renames, an empty name resets), `/api/export/start` (POST), `/api/export/status?job`, `/api/export/cancel?job` (POST), `/api/export/download?job`.
+**Explorer endpoints** (all on localhost; GET unless noted): `/api/layers` (the registry: groups, layers, availability per view, legends), `/api/weather_status` (with every zone's clock on planets), `/api/layer_tile?layers=a,b&kind=c|n&L&ti&tj` (server-rendered map tiles, several layers in one answer), `/api/world_layers?layers=&w=` (planet textures), `/api/point?i&j` or `?lat&lon` (the hover readout), `/api/sun?i&j` or `?lat&lon` (the day at a place: local time and zone, sunrise, sunset, day length or polar day / night, civil twilight), `/api/wind_now`, `/api/features`, `/api/settlements/area?t=row:column,...&min&roads&page`, `/api/settlements/search?x&z&km&min&q&sort&page` (`open`: land not surveyed yet, which a request with `page` has surveyed), `/api/settlements/card?x&z`, `/api/settlements/plan?x&z` (the streets, houses and fields of a planned place; read, never made), `/api/settlements/spot?x&z` (POST; makes the land there: ask again until it is done, `stop=1` ends it) (settlements and roads), `/api/rivers/search` (POST `x, z, km, w`; also `/state`, `/stop` (POST), `/course`), `/api/rivers/spot?ci&cj` (the exact place at a river cell), `/api/rivers/map`, `/api/rivers/named`, `/api/rivers/planet` (GET and POST), `/api/drop?page&n=1,2` (POST: requests sent with the header `X-TD-Want: page.number` that the page no longer waits for), `/api/names` (GET; POST `{id, name}` renames, an empty name resets), `/api/export/start` (POST), `/api/export/status?job`, `/api/export/cancel?job` (POST), `/api/export/download?job`.
 
 **References.** Barnes, Lehman & Mulla (2014) *Priority-flood*, Computers & Geosciences 62; Budyko (1974) *Climate and Life*; Conrad (1946) *Usual formulas of continentality*, Trans. AGU 27; Grace, Berninger & Nagy (2002) *Impacts of climate change on the tree line*, Ann. Bot. 90; Köppen (1936); Kottek et al. (2006) *World map of the Köppen-Geiger climate classification updated*, Meteorol. Z. 15; Müller et al. (2008) *Age, spreading rates and spreading asymmetry of the world's ocean crust*, G-cubed 9; Ohmura, Kasser & Funk (1992) *Climate at the equilibrium line of glaciers*, J. Glaciol. 38; Riley, DeGloria & Elliot (1999) *A terrain ruggedness index*, Intermountain J. Sci. 5; Strahler (1957) *Quantitative analysis of watershed geomorphology*, Trans. AGU 38; Thornthwaite (1948) *An approach toward a rational classification of climate*, Geogr. Rev. 38; Willmott, Rowe & Mintz (1985) on Thornthwaite above 26.5 °C; NASA Blue Marble and ESA Sentinel-2 for the satellite tones.
 
