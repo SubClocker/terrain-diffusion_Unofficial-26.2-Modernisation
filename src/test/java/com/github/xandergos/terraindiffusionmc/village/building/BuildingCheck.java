@@ -381,6 +381,7 @@ public final class BuildingCheck {
 
         /** Still water spreads into the air beside it; what lies beside the plot counts as open, as the land there may be lower. */
         void water() {
+            if (s.type() == BuildingType.HARBOUR_LIGHT) return;   // it stands in the sea, and the rungs down to the boats are wet
             for (int i = 0; i < b.length; i++) if (b[i].getFluidState().getType() == net.minecraft.world.level.material.Fluids.WATER) for (Direction d : Direction.Plane.HORIZONTAL) {
                 int j = at(x(i) + d.getStepX(), y(i), z(i) + d.getStepZ());
                 if (j < 0 || inPlot(j) && !b[j].isAir() || b[i].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d)) continue;
