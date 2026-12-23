@@ -121,6 +121,9 @@ final class Mills {
         });
     }
 
+    /** Water of a race below the ground; at the back edge of the plot a sluice of boards holds it, as the land or the river there may lie lower. */
+    private BlockState race(int z) { return z < d - 1 ? B("water") : Kit.shutter(B(wood + "_trapdoor"), Direction.NORTH).trySetValue(BlockStateProperties.WATERLOGGED, true); }
+
     /** Water from the river in a cut between walls. */
     private void cut(int x0, int z0, int x1, int z1) {
         x0 = Math.max(1, x0);
@@ -129,8 +132,8 @@ final class Mills {
             boolean in = x >= x0 && x <= x1 && z >= z0;
             if (!in && Kit.full(k.at(x, 0, z))) continue;
             k.set(x, -3, z, l.p.rubble());
-            k.set(x, -2, z, in ? B("water") : l.p.rubble());
-            k.set(x, -1, z, in ? B("water") : l.p.dressed());
+            k.set(x, -2, z, in ? race(z) : l.p.rubble());
+            k.set(x, -1, z, in ? race(z) : l.p.dressed());
         }
     }
 
@@ -343,8 +346,8 @@ final class Mills {
         for (int z = 4; z < d; z++) for (int a = x - 1; a <= x + 1; a++) {
             if (!k.free(a, 0, z)) { if (!Kit.full(k.at(a, 0, z)) || k.at(a, 0, z).is(net.minecraft.tags.BlockTags.SLABS) || z > 5 && k.at(a, 0, z).is(B("hay_block").getBlock())) k.set(a, 0, z, Frame.AIR); else continue; }
             k.set(a, -3, z, l.p.rubble());
-            k.set(a, -2, z, B("water"));
-            k.set(a, -1, z, B("water"));
+            k.set(a, -2, z, race(z));
+            k.set(a, -1, z, race(z));
         }
         int m = d / 2 + 1;
         for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) if (k.free(x + a, 0, m + b)) k.set(x + a, 0, m + b, a == 0 && b == 0 ? Frame.log(B("stripped_spruce_log"), Direction.Axis.Y) : bottom(B("spruce_slab")));
