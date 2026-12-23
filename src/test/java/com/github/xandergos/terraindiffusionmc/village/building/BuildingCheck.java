@@ -54,7 +54,7 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire", "water runs out", "flower pot in the open"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire", "water runs out", "flower pot in the open", "no way for a wagon"};
     /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
     private static final int PATIENCE = 5;
     /** The most animals one building may bring with it; a byre or a coop holds about four. */
@@ -390,6 +390,17 @@ public final class BuildingCheck {
             }
         }
 
+        /** Through a gatehouse a way five wide and four high is free, but for the leaves folded back against the piers. */
+        void wagon() {
+            if (s.type() != BuildingType.GATEHOUSE) return;
+            for (int lz = 0; lz < s.depth(); lz++) for (int lx = s.width() / 2 - 2; lx <= s.width() / 2 + 2; lx++) for (int y = 0; y < 4; y++) {
+                int i = at(s.worldX(lx, lz), GY + y, s.worldZ(lx, lz));
+                if (i < 0 || b[i].getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty() || b[i].getBlock() instanceof TrapDoorBlock) continue;
+                add(found, 22, id + " " + where(i) + " " + b[i].getBlock());
+                return;
+            }
+        }
+
         /** Pots stand indoors, on a shelf before a window or up on a roof, never in the yard or by the street, not even under the eaves. */
         void pots() {
             for (int i = 0; i < b.length; i++) {
@@ -459,6 +470,7 @@ public final class BuildingCheck {
             shutters();
             water();
             pots();
+            wagon();
             walk(true);
             doors();
             floors();

@@ -362,15 +362,16 @@ final class Guard {
     // ================================================================================================= gates
 
     /**
-     * The street always runs through five wide between two piers, three high or four under a round arch. Over it one room or two, two
-     * towers, or a walk; before it buttresses, pilasters under a cornice, a small roof over the arch or a bay in which the guard looks out.
+     * The street always runs through five wide between two piers, with four blocks of air below whatever hangs or springs there, so that
+     * a loaded wagon passes. Over it one room or two, two towers, or a walk; before it buttresses, pilasters under a cornice, a small roof
+     * over the arch or a bay in which the guard looks out.
      */
     private boolean gate() {
         double q = k.roll(520);
         boolean wood = !g.earth && (l.t == Tradition.BOREAL || l.t == Tradition.TROPICS || l.t == Tradition.STEPPE || l.t == Tradition.WET_HILLS);
         Gate form = wood ? q < 0.45 ? Gate.TIMBER : q < 0.65 ? Gate.OLD : q < 0.85 ? Gate.HIGH : Gate.ARCH : q < 0.25 ? Gate.OLD : q < 0.5 ? Gate.TOWERS : q < 0.75 ? Gate.HIGH : q < 0.9 ? Gate.ARCH : g.earth ? Gate.TOWERS : Gate.TIMBER;
         boolean tall = form != Gate.HIGH && form != Gate.TOWERS && k.roll(560) < 0.5;
-        int z0 = 1, z1 = d - 2, room = tall ? 6 : 5, span = room - 2, c = w / 2, lz = (z0 + z1) / 2, walk = room + (form == Gate.HIGH ? 9 : form == Gate.ARCH ? 0 : 4);
+        int z0 = 1, z1 = d - 2, room = tall ? 7 : 6, span = room - 2, c = w / 2, lz = (z0 + z1) / 2, walk = room + (form == Gate.HIGH ? 9 : form == Gate.ARCH ? 0 : 4);
         boolean timber = form == Gate.TIMBER;
         Box all = new Box(0, z0, w - 1, z1);
         Paint up = timber ? l.boards != null ? l.boards : l.infill : form == Gate.HIGH && k.roll(521) < 0.35 && !g.earth && l.boards != null ? l.boards : wall(), corner = up == wall() ? g.corner() : Frame.plain(l.post);
