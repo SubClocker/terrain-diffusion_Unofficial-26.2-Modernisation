@@ -665,7 +665,7 @@ In summer the two partly hid each other; a coast at 66° still had a warmest mon
 | | From | Eased in |
 |---|---|---|
 | **Mean** | a table by latitude, and the land over about 2000 km to the west and to the east: mild with open sea west and land east (Norway, southern Alaska), cold the other way round (Labrador, the Sea of Okhotsk) | 28-36° (preview 38: 40-50°) |
-| **Streams of the sea** | [warm along the east side of an ocean](#warm-and-cold-streams-of-the-sea), cold along the west side of the continents nearer the equator (since preview 39) | warm from 38° on, cold at 12-46° |
+| **Streams of the sea** | [warm along the east side of an ocean](#warm-and-cold-streams-of-the-sea), cold along the west side of the continents nearer the equator (since preview 39) | warm from 38° on, cold at 28-46° |
 | **Swing** | a continentality that is half the land upwind (reach 1500 km, west winds up to 68-78°) and half the land close by in every direction (a bell of 250 km); a sea that freezes counts 0.35: 0.7 while it is frozen, nothing while it melts | 30-42° |
 
 One number for the swing is enough: at all 16 places below the warm and the cold half of the real year are equal within about 1 °C. Ice lowers the yearly mean; it does not make the year lopsided. The side of a polar continent keeps its own cold poleward of 66-74°.
@@ -720,7 +720,7 @@ The column before the last is the honest one for a planet: the numbers for Ameri
 
 The stream is worked out once for the whole planet map, with no seam and no start point: turned by 400 columns or mirrored north to south it differs by less than 0.00001 °C. Simple oceans of climate models leave such currents out: the one of the [Generic PCM](https://arxiv.org/html/2604.14342v1), made for other planets, carries heat by the wind's drift and by eddies, but has no gyres and no circumpolar current.
 
-**The cold stream** runs along the west side of the continents at 12-46° (California, Peru and Chile, the Canaries, Benguela), where the trade winds draw the water away from the shore and deep water comes up. It takes up to 5 °C off the sea next to a wide continent with a wide ocean west of it, fading within 800 km out to sea and 250 km inland. Its strength comes from seven west coasts at 28-54°, sea and shore each: typical error of the yearly mean 2.5 °C in preview 38, 2.0 without the cold stream, 1.4 with it, 1.6 for a coast left out of the fit.
+**The cold stream** runs along the west side of the continents at 28-46° (California, Chile, Morocco, the Cape), where the trade winds draw the water away from the shore and deep water comes up. It takes up to 5 °C off the sea next to a wide continent with a wide ocean west of it, fading within 800 km out to sea and 250 km inland. Its strength comes from seven west coasts at 28-54°, sea and shore each: typical error of the yearly mean 2.5 °C in preview 38, 2.0 without the cold stream, 1.4 with it, 1.6 for a coast left out of the fit. Nearer the equator the living climate is the one the terrain model is told, which has cool west coasts of its own from the place in the gyres.
 
 | Yearly mean against ERA5 (°C), shore / sea | Preview 38 | Now |
 |---|---|---|
@@ -752,25 +752,35 @@ These places still work out a sea temperature of their own, on purpose: the sea 
 
 **What changes on the ground.** The game's rules for frost, snow, ice and farming on the climate of two planets (Earth-like, scale 8; ground, rain and rain season unchanged), and on Earth's climate as the yardstick:
 
-| | Planet 1669... | Planet 3997... | Earth |
+| Before preview 38 → preview 38 → now | Planet 1669... | Planet 3997... | Earth |
 |---|---|---|---|
-| Land 50-58°: warmest / coldest month (°C) | 16 / −24 → 17 / −18 | 18 / −24 → 17 / −18 | 18 / −16 |
-| Land 58-66°: warmest / coldest month | 16 / −36 → 15 / −24 | 15 / −37 → 13 / −25 | 15 / −23 |
-| Coasts 50-74°: warmest / coldest month | 8 / −40 → 5 / −25 | 8 / −41 → 6 / −27 | 9 / −22 |
-| Days with frost, land 50-58° | 217 → 210 | 213 → 206 | 179 |
-| Days with frost, land 58-66° | 247 → 236 | 256 → 244 | 223 |
-| Days on which still water freezes, land 58-66° | 221 → 201 | 229 → 211 | 189 |
-| Snow line 50-60° (m) | 3130 → 3170 | 3150 → 3080 | 3130 |
-| Snow line 60-70° (m) | 2350 → 1930 | 2310 → 1830 | 2170 |
-| Land under lasting snow (%) | 11.9 → 12.7 | 10.1 → 10.8 | 10.2 |
-| Sea with ice in winter (% of all sea) | 13.0 → 11.1 | 13.0 → 11.1 | 10.2 |
-| Sea with ice in winter, 58-66° (%) | 81 → 68 | 87 → 68 | 57 |
-| Fit for farming, land 50-58° (0-100) | 28 → 41 | 27 → 45 | 54 |
-| Fit for farming, land 58-66° | 10 → 21 | 7 → 16 | 26 |
+| Land 30-40°: warmest month (°C) | 23 → 23 → 26 | 24 → 24 → 26 | 26 |
+| Land 30-40°: coldest month | 1 → 1 → 4 | 1 → 1 → 4 | 5 |
+| Land 40-50°: warmest month | 21 → 20 → 22 | 20 → 20 → 22 | 22 |
+| Land 40-50°: coldest month | −12 → −10 → −7 | −12 → −9 → −6 | −7 |
+| Land 50-58°: warmest month | 16 → 17 → 18 | 18 → 17 → 18 | 18 |
+| Land 50-58°: coldest month | −24 → −18 → −18 | −24 → −18 → −18 | −16 |
+| Land 58-66°: warmest month | 16 → 15 → 15 | 15 → 13 → 13 | 15 |
+| Land 58-66°: coldest month | −36 → −24 → −23 | −37 → −25 → −25 | −23 |
+| Coasts 50-74°: warmest month | 8 → 5 → 6 | 8 → 6 → 6 | 9 |
+| Coasts 50-74°: coldest month | −40 → −25 → −26 | −41 → −27 → −27 | −22 |
+| Days with frost, all land | 122 → 122 → 116 | 117 → 116 → 110 | 106 |
+| Days with frost, land 30-40° | 89 → 90 → 66 | 83 → 82 → 59 | 64 |
+| Days with frost, land 50-58° | 217 → 210 → 207 | 213 → 206 → 204 | 179 |
+| Days on which still water freezes, land 58-66° | 221 → 201 → 198 | 229 → 211 → 207 | 189 |
+| Snow line 30-40° (m) | 4360 → 4250 → 4740 | 4520 → 4380 → 4790 | 5190 |
+| Snow line 40-50° (m) | 3810 → 3680 → 4050 | 3800 → 3680 → 4070 | 4180 |
+| Snow line 60-70° (m) | 2350 → 1930 → 1920 | 2310 → 1830 → 1860 | 2170 |
+| Land under lasting snow (%) | 11.9 → 12.7 → 12.5 | 10.1 → 10.8 → 10.5 | 10.2 |
+| Sea with ice in winter (% of all sea) | 13.0 → 11.1 → 10.5 | 13.0 → 11.1 → 10.8 | 10.2 |
+| Sea with ice in winter, 58-66° (%) | 81 → 68 → 61 | 87 → 68 → 68 | 57 |
+| Fit for farming, land 30-40° (0-100) | 57 → 57 → 53 | 54 → 55 → 50 | 41 |
+| Fit for farming, land 50-58° | 28 → 41 → 43 | 27 → 45 → 48 | 54 |
+| Fit for farming, land 58-66° | 10 → 21 → 24 | 7 → 16 → 17 | 26 |
 
-Winters become much milder. Summers grow cooler on the coasts and change little inland. The snow line comes down by about 450 m at 60-70° and 130 m at 30-50°. Between 30° N and 30° S nothing changes. The coasts at 50-74° stay cooler in summer than Earth's because about a third of them belong to the polar continent (18 % on Earth). On Earth's own coastlines the rule gives the northern coasts a warmest month of 14.7, 13.3 and 7.8 °C at 50-58, 58-66 and 66-74°, where ERA5 has 15.4, 12.8 and 8.7 (sea level). (Rain spread evenly over the year, 4 mm of melt per degree and day, no warm or cold spells.)
+Preview 38 made the winters poleward of 50° much milder and the summers of the coasts there cooler. The rule from 30° on does the same for the land at 30-50°, which was about 2-4 °C too cold: frost, snow line and both months there now come close to Earth's. Between 28° N and 28° S nothing changes on land. The coasts at 50-74° stay cooler than Earth's, in summer because about a third of them belong to the polar continent (18 % on Earth). On Earth's own coastlines preview 38's rule gave the northern coasts a warmest month of 14.7, 13.3 and 7.8 °C at 50-58, 58-66 and 66-74°, where ERA5 has 15.4, 12.8 and 8.7 (sea level). (Rain spread evenly over the year, 4 mm of melt per degree and day, no warm or cold spells.)
 
-**On the map.** The biomes of planet 1669759442707265981 before and after, round an island at 63-81° S and once round the globe. South of 60° the scattered trees and the tundra of the big continents move north by a few hundred kilometres, the conifer forest gives way to mixed forest at its warm edge, and the seas there stay open longer. The island loses its fringe of trees: its shores used to have the summers of an inland place (warmest month 13 °C at 63-66°, now 8) and winters of −26 °C (now −9).
+**On the map.** The biomes of planet 1669759442707265981 before preview 38 and with it, round an island at 63-81° S and once round the globe. South of 60° the scattered trees and the tundra of the big continents move north by a few hundred kilometres, the conifer forest gives way to mixed forest at its warm edge, and the seas there stay open longer. The island loses its fringe of trees: its shores used to have the summers of an inland place (warmest month 13 °C at 63-66°, now 8) and winters of −26 °C (now −9).
 
 ![Biomes before and after the new seasons: a subarctic island and one zone round the globe](../docs/maps/seasons-before-after.png)
 
