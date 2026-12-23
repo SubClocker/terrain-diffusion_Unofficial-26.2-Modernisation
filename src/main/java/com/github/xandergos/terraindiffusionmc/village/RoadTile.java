@@ -8,6 +8,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -48,6 +49,8 @@ final class RoadTile {
         double y = Double.NaN, own;
         /** Blocks of causeway between the edge and the start of the road proper (0: none). */
         int wet;
+        /** Whether it lies in water with no bank ahead on one side: then the road ends on the shore on both sides. Both tiles know. */
+        boolean open;
         /** Class and key of the road whose crossing this is, for the order of claims. */
         int cls;
         long key;
@@ -534,6 +537,9 @@ final class RoadTile {
             for (int i = 0; i < r.n; i++) if (on(who, r, i)) r.y[i] = lvl[cell(r, i)];
             double rate = (p.arc1 - p.arc0) / Math.max(1, r.length());
             boolean[] lake = r.lakes(LAKE);
+            // the tile beyond the edge has seen the open water too and lays nothing over it
+            if (p.in.open) for (int i = 0; i < r.n && r.wades(i); i++) lake[i] = true;
+            if (p.out.open) for (int i = r.n - 1; i >= 0 && r.wades(i); i--) lake[i] = true;
             // the stretches that run on ground of their own
             for (int i = 0; i < r.n; ) {
                 if (on(who, r, i) || lake[i]) {
@@ -551,10 +557,10 @@ final class RoadTile {
                 }
                 Route s = r.part(from, to);
                 s.grade(t, first ? a[2] : from0 ? Double.NaN : Math.round(2 * lvl[cell(r, from)]) / 2.0, last ? b[2] : to0 ? Double.NaN : Math.round(2 * lvl[cell(r, to)]) / 2.0);
-                Way w = new Way(p, s, first ? p.in : null, last ? p.out : null, p.arc0 + r.s[from] * rate, rate, ways.size());
+                Way w = new Way(p, s, first && !p.in.open ? p.in : null, last && !p.out.open ? p.out : null, p.arc0 + r.s[from] * rate, rate, ways.size());
                 w.at = from;
-                w.shore0 = from0;
-                w.shore1 = to0;
+                w.shore0 = from0 || first && p.in.open;
+                w.shore1 = to0 || last && p.out.open;
                 ways.add(w);
                 paint(who, lvl, w);
                 i = j + 1;
@@ -594,24 +600,37 @@ final class RoadTile {
         if (e.edge < 0) return new double[]{e.x, e.z, e.y};
         double[] lv = edgeLevel(t, e, e.edge);
         e.y = lv[1] > 0 ? lv[0] : Math.round(2 * lv[0]) / 2.0;
-        int dx = e.edge == 0 ? 1 : e.edge == 1 ? -1 : 0, dz = e.edge == 2 ? 1 : e.edge == 3 ? -1 : 0, xi = (int) Math.floor(e.x), zi = (int) Math.floor(e.z);
+        int dx = inward(e.edge, 0), dz = inward(e.edge, 2), xi = (int) Math.floor(e.x), zi = (int) Math.floor(e.z), k = bank(t, e, e.edge), T = t.w;
+        e.open = k < 0 || k > 0 && bank(Terrain.tile(x0 - dx * T, z0 - dz * T), e, e.edge ^ 1) < 0;
+        if (k < 0) return null;
+        e.own = e.y;
+        if (k == 0) return new double[]{e.x, e.z, e.y};
+        e.heading = Math.atan2(dz * sg, dx * sg);
+        double land = Math.round(t.mean(xi + dx * k, zi + dz * k, 1));
+        if (e.open) return new double[]{e.x + dx * k, e.z + dz * k, land};
+        e.wet = k;
+        if (lv[1] == 0) {   // the edge is dry, the water comes after it
+            int wl = Terrain.DRY;
+            for (int j = 0; j <= k; j++) wl = Math.max(wl, t.wy[t.i(xi + dx * j, zi + dz * j)]);
+            if (wl != Terrain.DRY) e.own = e.y = Math.max(e.y, wl + 1);
+        }
+        return new double[]{e.x + dx * k, e.z + dz * k, Math.max(land, e.y - k * 0.3)};
+    }
+
+    /** One step from an edge into its tile, along x (axis 0) or z (axis 2). */
+    private static int inward(int edge, int axis) {
+        return edge == axis ? 1 : edge == axis + 1 ? -1 : 0;
+    }
+
+    /** Blocks from a crossing straight into the tile on one side of it to the first ground clear of water; -1 at the sea and where there is none near. */
+    static int bank(Terrain t, End e, int edge) {
+        int dx = inward(edge, 0), dz = inward(edge, 2), x = Math.max(t.x0, Math.min(t.x0 + t.w - 1, (int) Math.floor(e.x))), z = Math.max(t.z0, Math.min(t.z0 + t.h - 1, (int) Math.floor(e.z)));
         short[] dw = t.waterDistance();
         for (int k = 0; k < 60; k++) {
-            int c = t.i(xi + dx * k, zi + dz * k);
-            if (t.sea[c]) return null;
-            if (dw[c] <= 5) continue;
-            e.wet = k;
-            e.own = e.y;
-            if (k > 0) {
-                e.heading = Math.atan2(dz * sg, dx * sg);
-                if (lv[1] == 0) {   // the edge is dry, the water comes after it
-                    int wl = Terrain.DRY;
-                    for (int j = 0; j <= k; j++) wl = Math.max(wl, t.wy[t.i(xi + dx * j, zi + dz * j)]);
-                    if (wl != Terrain.DRY) e.own = e.y = Math.max(e.y, wl + 1);
-                }
-            }
-            return new double[]{e.x + dx * k, e.z + dz * k, k == 0 ? e.y : Math.max(Math.round(t.mean(xi + dx * k, zi + dz * k, 1)), e.y - k * 0.3)};
+            int c = t.i(x + dx * k, z + dz * k);
+            if (t.sea[c]) return -1;
+            if (dw[c] > 5) return k;
         }
-        return null;
+        return -1;
     }
 }
