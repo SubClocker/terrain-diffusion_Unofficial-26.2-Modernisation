@@ -37,7 +37,7 @@ needed.
 |---|---|
 | Soil, sand, gravel, clay, snow, mud, moss, trodden paths, white and black concrete powder (the mod's white and black sand) | Flow: a step of one block becomes a slope about six blocks long |
 | Natural stone, ores, sandstone, terracotta of the badlands, ice | Keep their edges: ledges and boulders get a bevel. Walls run through as planes, whatever the steps behind them |
-| Leaves | Round crowns (drawn only; walked on as blocks) |
+| Leaves | Crowns with round edges, of about the size they had (drawn only; walked on as blocks). The picture of the leaves stays upright |
 | Sandstone, terracotta, packed ice, snow blocks, packed mud | Both: ground where they belong to something at least three blocks thick, cubes in walls, floors and pillars |
 | Cobblestone, mossy cobblestone | Both: ground in scree, stream beds and moraines, where other ground is mixed in, and as a stone that lies alone; cubes in walls, pillars and floors above the ground |
 | Everything else that is built: planks, bricks, polished stone, slabs (laid double too), doors, chests, farmland | Cubes, as before |
@@ -50,6 +50,7 @@ needed.
   a low edge instead, or it would go under.
 - **Rocks stay angular.** Single boulders and columns of rock lose a quarter of a block at their edges and no more, so a
   rock one or two blocks wide still looks like a block. Where the ground meets it, it runs up to the rock without a gap.
+- **Leaves** move a third of a block at most, a single block of them an eighth, so bushes and small crowns do not shrink away.
 - What stands on the ground is told in [Things on a slope](#things-on-a-slope).
 - Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
 - Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.
@@ -60,7 +61,7 @@ needed.
 | What | On a slope |
 |---|---|
 | Plants, saplings, torches, short grass, the mod's pebbles, sticks and driftwood | Stand on the surface and follow it along their width |
-| Snow layers, carpets, moss carpets, leaf litter, petals | Lie on it |
+| Snow layers, carpets, moss carpets, leaf litter, petals | Lie on it. Deep snow follows the slope too, also where it is more than a block deep; between two depths it runs over evenly |
 | Vines, lichen, fire, torches on a wall, hanging roots | Follow the ground they cling to, and are aimed at there |
 | Everything with a body: fences, gates, walls, doors, beds, chests, lanterns, bells, farmland with its crops, slabs, stairs | Keep the ground under them level. They stand as on cubes, on a small level place in the slope |
 | Rails, redstone, levers, pressure plates, signs, banners, portals | The same |
@@ -148,8 +149,8 @@ running beside it):
 
 - **Drawing:** the smooth surface has as many faces as the cubes had; the borders add about a fifth where the ground is made of many
   kinds of blocks. The effect on frames per second has not been measured on a real graphics card.
-- **Walking:** 200 animals on slopes cost the server about 0.6 to 0.8 ms more in each tick of 50 ms, on level ground
-  less than 0.1 ms.
+- **Walking:** 200 animals on the move cost about 1 ms more in each tick of 50 ms on slopes, on level ground about
+  0.1 ms (measured in single player, other programs running beside it).
 - Switched off, the game builds the ground as before.
 
 ## How it works
