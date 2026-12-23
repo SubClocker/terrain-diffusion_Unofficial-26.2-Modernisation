@@ -289,6 +289,9 @@ final class Kit {
     /** A number in [0, 1) that belongs to one named choice of this building, whatever else is rolled. */
     double roll(int choice) { return (mix(s.seed() ^ 0x3C6EF372FE94F82BL, choice) >>> 11) * 0x1.0p-53; }
 
+    /** Like {@link #roll}, but every view of the plot has dice of its own: two sheds of one design differ. */
+    double rollHere(int choice) { return roll(choice + 1000 * (vx + 64 * vz)); }
+
     double rnd() { return r.nextDouble(); }
 
     boolean chance(double q) { return r.nextDouble() < q; }

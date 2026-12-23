@@ -151,7 +151,7 @@ final class Shell {
                 else a.set(i, y, 0, cell(a, i, y, w, y0));
             }
         }
-        if (w == Wall.STONE && l.tie && y0 == 0) for (int i = 1; i < n - 1; i++) if (out[i] || blank) a.set(i, 1, 0, Frame.log(l.post, Direction.Axis.X));
+        if (w == Wall.STONE && l.courses != null && y0 == 0 && y1 > 1) for (int i = 1; i < n - 1; i++) if (out[i] || blank) a.set(i, 2, 0, l.courses.at(a.px(i, 0), 2, a.pz(i, 0)));
         if (w == Wall.BRICK && y1 - y0 >= 3) for (int i = 1; i < n - 1; i++) if (!win[i] && out[i] && !Frame.has(posts, i) && (i == 1 || i == n - 2)) a.set(i, y0 + 2, 0, Frame.log(l.post, Direction.Axis.X));
         if (w == Wall.LOGS && !blank && y0 == 0) for (int y = y0; y <= y1; y++) {   // crossed log ends
             if ((y & 1) != (a.out.getAxis() == Direction.Axis.Z ? 0 : 1)) continue;
@@ -481,8 +481,11 @@ final class Shell {
     void solid(int x, int z, Direction out, int y0, int y1, BlockState s) {
         Direction a = out.getClockWise();
         for (int y = y0; y < y1; y++) {
-            boolean pane = !Kit.full(k.at(x, y, z));
-            k.set(x, y, z, s);
+            BlockState now = k.at(x, y, z);
+            boolean pane = !Kit.full(now);
+            if (!pane && !now.ignitedByLava()) continue;   // plaster and masonry do not burn: no patch of another stone in the front
+            BlockState beside = k.at(x + a.getStepX(), y, z + a.getStepZ()), other = k.at(x - a.getStepX(), y, z - a.getStepZ());
+            k.set(x, y, z, !pane ? s : Kit.full(beside) && !beside.ignitedByLava() ? beside : Kit.full(other) && !other.ignitedByLava() ? other : s);
             if (!pane) continue;
             for (int i = -1; i <= 1; i += 2) {
                 int sx = x + a.getStepX() * i, sz = z + a.getStepZ() * i;

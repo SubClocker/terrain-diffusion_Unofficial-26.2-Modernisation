@@ -26,7 +26,7 @@ import static com.github.xandergos.terraindiffusionmc.village.building.Kit.top;
  * living floor is walled comes from {@link Look}:
  * <ul>
  *   <li>wet hills (Rize, Trabzon, Adjara): a fine dark lattice filled with stone and lime, long rows of tall windows;</li>
- *   <li>warm coast (Nessebar, Sozopol, Sinop): dark weatherboard on brackets over rubble with level tie beams;</li>
+ *   <li>warm coast (Nessebar, Sozopol, Sinop): dark weatherboard on brackets over rubble with courses of brick;</li>
  *   <li>inland (Safranbolu, Amasya, Kastamonu): limewashed or brick-filled frame, bays on brackets, shutters.</li>
  * </ul>
  *
@@ -560,12 +560,17 @@ final class House {
             if (s == 0 ? endL : endR) continue;
             for (int y = floor; y < beam; y++) { k.set(x, y, z0, l.post); k.set(x, y, z0 + 1, l.above == Wall.LOGS ? l.board : l.infill.at(x, y, z0 + 1)); }
         }
-        int[] ps = Frame.posts(gallery.w(), 3);
+        // a plain rail; a parapet of boards under shallow arches; one end closed with a window; close posts
+        double form = k.roll(608);
+        boolean boarded = form >= 0.3 && form < 0.55, shutEnd = form >= 0.55 && form < 0.8 && gallery.w() >= 7 && l.above != Wall.LOGS;
+        int[] ps = Frame.posts(gallery.w(), boarded ? 4 : form >= 0.8 ? 2 : 3);
         for (int i = 0; i < gallery.w(); i++) {
-            int x = g0 + i;
+            int x = g0 + i, e = left ? gallery.w() - 1 - i : i;
             boolean corner = i == 0 && endL || i == gallery.w() - 1 && endR;
             if (corner && (i == 0 ? wallL : wallR)) continue;
-            for (int y = floor; y < beam; y++) if (y == floor || Frame.has(ps, i)) k.set(x, y, z0, corner ? l.post : l.fence);
+            for (int y = floor; y < beam; y++) if (y == floor || Frame.has(ps, i)) k.set(x, y, z0, corner ? l.post : boarded ? y == floor ? l.boards != null ? l.boards.at(x, y, z0) : l.board : l.post : l.fence);
+            if (boarded && !Frame.has(ps, i) && !corner && beam - floor > 2) for (int s = -1; s <= 1; s += 2) if (Frame.has(ps, i + s)) k.set(x, beam - 1, z0, stair(l.boardStair, s < 0 ? Direction.WEST : Direction.EAST, true));
+            if (shutEnd && e > 0 && e < 4) for (int y = floor; y < beam; y++) k.set(x, y, z0, e == 3 ? l.post : e == 1 || y == floor || y > floor + 1 && beam - floor > 3 ? l.infill.at(x, y, z0) : l.pane);
             if (l.galleryArch && !corner && Frame.has(ps, i) && l.pitch == 1) k.set(x, beam - 1, z0, l.post);
         }
         if (endL && !wallL) k.set(g0, floor, z0 + 1, l.fence);
@@ -886,7 +891,8 @@ final class House {
         int dx = dir.getStepX(), dz = dir.getStepZ(), rx = wide ? 0 : toRight ? -1 : 1, rz = wide ? -1 : 0;   // towards the room
         f.flight(sx, y, sz, dir, n, l.boardStair, null);
         boolean boxed = l.winter < 10;
-        if (boxed) well(sx, sz, dir, rx, rz, y + n, n, levels.get(levelAt(y + n)).beam(), last);
+        int at = levelAt(y + n);
+        if (boxed) well(sx, sz, dir, rx, rz, y + n, n, levels.get(at).beam(), last, last ? 0 : levels.get(at + 1).floor() - (y + n) - n);
         else for (int j = n - 4; j < n - 1; j++) k.set(sx + dx * j + rx, y + n, sz + dz * j + rz, l.fence);
         if (last && !boxed) k.set(sx + dx * (n - 4), y + n, sz + dz * (n - 4), l.fence);
         if (y == 0) {   // casks under the stair
@@ -900,12 +906,13 @@ final class House {
 
     /**
      * Cold winters: the stair is boarded in on the floor it leads to, with a door at its head, so that the fire warms one floor and not
-     * the whole house. Under a second flight the boards end below its steps.
+     * the whole house. Under a second flight the boards end below its steps; {@code more}: steps it has more than the one below, as
+     * its first step stands so much further out.
      */
-    private void well(int sx, int sz, Direction dir, int rx, int rz, int floor, int n, int ceiling, boolean last) {
+    private void well(int sx, int sz, Direction dir, int rx, int rz, int floor, int n, int ceiling, boolean last, int more) {
         int dx = dir.getStepX(), dz = dir.getStepZ();
-        for (int j = last ? n - 4 : 1; j <= n; j++) {
-            int x = sx + dx * j + rx, z = sz + dz * j + rz, to = last ? ceiling : Math.min(floor + j, ceiling);
+        for (int j = last ? n - 4 : 1 - more; j <= n; j++) {
+            int x = sx + dx * j + rx, z = sz + dz * j + rz, to = last ? ceiling : Math.min(floor + j + more, ceiling);
             for (int y = floor; y < to; y++) k.set(x, y, z, this.in.boarding(x, y, z));
             if (j == n - 1) f.door(f.new Face(x, z, 1, Direction.getNearest(rx, 0, rz, Direction.NORTH)), 0, floor, l.door, false);
         }
@@ -963,17 +970,31 @@ final class House {
     /** Where the board wall between hall and chamber stands: clear of the stair, the bays and the balcony's door. */
     private int partitionAt(Box in, Level v) {
         int want = 3 + (in.w() > 11 ? 1 : 0), px = NONE, next = levels.indexOf(v) + 1, steps = next < levels.size() ? levels.get(next).floor() - v.floor() + 2 : 5, room = (toRight ? low.x1() - 1 - steps - in.x0() : in.x1() - low.x0() - 1 - steps);
-        for (int j : new int[]{0, -1, 1, 2}) {   // {@code n} cells for the chamber, at most up to the stairwell
+        int[] fronts = {up.z0(), up.z1(), gallery != null && v == last() ? up.z0() + 2 : up.z0()};
+        // {@code n} cells for the chamber, at most up to the stairwell; first where the wall ends between two windows
+        for (int pass = 0; pass < 2 && px == NONE; pass++) for (int j : pass == 0 ? new int[]{0, -1, 1, 2, -2, 3} : new int[]{0, -1, 1, 2}) {
             int n = want + j, x = toRight ? in.x0() + n : in.x1() - n;
             boolean ok = n >= 2 && n <= room && x != balconyDoor;
             for (Box b : bays) ok &= x <= b.x0() || x >= b.x1();
+            if (pass == 0) for (int z : fronts) for (int y = v.floor(); y < v.beam(); y++) ok &= !glass(x, y, z);
             if (ok) { px = x; break; }
         }
         if (px == NONE) return NONE;
-        for (int z : new int[]{up.z0(), up.z1(), gallery != null && v == last() ? up.z0() + 2 : up.z0()}) for (int y = v.floor(); y < v.beam(); y++)   // it meets the front in a post, not in a pane
-            if (!Kit.full(k.at(px, y, z)) && !k.free(px, y, z) && !(k.at(px, y, z).getBlock() instanceof net.minecraft.world.level.block.DoorBlock)) k.set(px, y, z, l.above == Wall.LIME || l.above == Wall.MUD ? l.infill.at(px, y, z) : l.above == Wall.LOGS ? l.log : l.post);
+        for (int z : fronts) for (int y = v.floor(); y < v.beam(); y++) {   // where it meets a window all the same, the whole window goes, not half of it
+            if (!glass(px, y, z)) continue;
+            int x0 = px, x1 = px;
+            while (glass(x0 - 1, y, z)) x0--;
+            while (glass(x1 + 1, y, z)) x1++;
+            BlockState wall = k.at(x0 - 1, y, z);   // of what the wall beside it is made
+            if (!Kit.full(wall) || wall.is(l.post.getBlock())) wall = k.at(x1 + 1, y, z);
+            if (!Kit.full(wall) || wall.is(l.post.getBlock())) wall = l.above == Wall.LOGS ? l.log : l.infill.at(px, y, z);
+            for (int x = x0; x <= x1; x++) k.set(x, y, z, wall);
+            for (int x : new int[]{x0 - 1, x1 + 1}) for (int o : new int[]{z - 1, z + 1}) if (Kit.isShutter(k.at(x, y, o))) k.set(x, y, o, Frame.AIR);
+        }
         return px;
     }
+
+    private boolean glass(int x, int y, int z) { return !Kit.full(k.at(x, y, z)) && !k.free(x, y, z) && !(k.at(x, y, z).getBlock() instanceof net.minecraft.world.level.block.DoorBlock); }
 
     /** The column of the chimney. */
     private int[] stack;
@@ -998,7 +1019,9 @@ final class House {
         Direction hw = toRight ? Direction.EAST : Direction.WEST;
         int cx = toRight ? hall.x1() : hall.x0(), cz = hall.z0() + (wide ? Math.max(1, hall.d() / 2 - 1) : Math.max(1, Math.min(2, hall.d() - 1 - floor - 1)));
         if (body == Body.TERRACE && left == !toRight) cz = hall.z0() + 3;
+        this.in.stairs = b != null;
         this.in.hearth(h, cx, cz, hw, last().beam());
+        this.in.stairs = false;
         stack = new int[]{cx, cz};
         for (Box q : bays) for (int x = q.x0() + 1; x < q.x1(); x++) k.set(x, floor, low.z0() - (low.z0() - q.z0() > 1 ? 1 : 0), stair(l.boardStair, Direction.NORTH, false));   // a seat in the bay
         later.add(() -> this.in.hall(h, bays.isEmpty() && balcony == null && gallery == null));

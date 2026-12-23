@@ -360,6 +360,7 @@ final class Upkeep {
     /** Whether something fixed to a wall, a ceiling or a floor has lost it. */
     private boolean loose(BlockState b, int x, int y, int z) {
         Block t = b.getBlock();
+        if (t instanceof net.minecraft.world.level.block.BellBlock && b.getValue(BlockStateProperties.BELL_ATTACHMENT) == net.minecraft.world.level.block.state.properties.BellAttachType.CEILING) return k.free(x, y + 1, z);
         if (t instanceof net.minecraft.world.level.block.LanternBlock) return k.free(x, b.getValue(BlockStateProperties.HANGING) ? y + 1 : y - 1, z);
         if (t instanceof net.minecraft.world.level.block.WallTorchBlock || t instanceof LadderBlock || t instanceof net.minecraft.world.level.block.WallBannerBlock || t instanceof net.minecraft.world.level.block.TripWireHookBlock || t instanceof net.minecraft.world.level.block.WallSignBlock) {
             Direction back = b.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
