@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,6 +15,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
@@ -82,16 +84,33 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         @Override
         public BlockState get(int x, int y, int z) {
             if (y < level.getMinY() || y > level.getMaxY()) return Blocks.AIR.defaultBlockState();
-            return level.getBlockState(pos.set(x, y, z));
+            BlockState b = level.getBlockState(pos.set(x, y, z));
+            return root(b, x, y, z) ? Blocks.ROOTED_DIRT.defaultBlockState() : b;
+        }
+
+        /** Living wood in the place of soil: a root, or the foot of a trunk on a slope. The town takes it for the soil it was. */
+        private static boolean root(BlockState b, int x, int y, int z) {
+            return b.getBlock() instanceof LivingWoodBlock && y < Terrain.over(x, z);
         }
 
         @Override
         public void set(int x, int y, int z, BlockState state) {
             if (!writable(x, z) || y < level.getMinY() || y > level.getMaxY()) return;
+            // Chunks are made in any order, and a tree of the chunk next door may be there already. Then it is as if it came after: a root
+            // goes through plain soil, not through ploughland or paving, and a bough hangs where the house left air.
+            if (KeptTree.living() && (state.isAir() || state.is(BlockTags.SUBSTRATE_OVERWORLD))) {
+                BlockState b = level.getBlockState(pos.set(x, y, z));
+                if (state.isAir() ? grown(b) : root(b, x, y, z)) return;
+            }
             level.setBlock(pos.set(x, y, z), state, 2);
             // fences, walls, panes and stairs join their neighbours when the chunk is first loaded
             Block b = state.getBlock();
             if (b instanceof CrossCollisionBlock || b instanceof WallBlock || b instanceof StairBlock || b instanceof FenceGateBlock) level.getChunk(pos).markPosForPostProcessing(pos);
+        }
+
+        /** Wood and leaves of a living tree. Crowns end before anything built ({@link SettlementVeto}, {@link KeptTree}), so it may hang there. */
+        private static boolean grown(BlockState s) {
+            return s.getBlock() instanceof LivingWoodBlock || s.getBlock() instanceof LeavesBlock && !s.getValue(LeavesBlock.PERSISTENT);
         }
 
         @Override
@@ -120,7 +139,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             if (surface[i] != Integer.MAX_VALUE) return;
             int top = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z);
             int w = Integer.MIN_VALUE;
-            int y = top - 1;
+            int y = top - 1, made = Integer.MAX_VALUE;
             for (; y > level.getMinY(); y--) {
                 BlockState b = level.getBlockState(pos.set(x, y, z));
                 if (b.isAir()) continue;
@@ -131,6 +150,11 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
                 if (b.is(BlockTags.LEAVES) || b.is(BlockTags.LOGS) || b.canBeReplaced() || b.is(BlockTags.FLOWERS)
                         || b.is(Blocks.SNOW) || b.is(Blocks.BAMBOO) || b.is(Blocks.SUGAR_CANE) || b.is(Blocks.CACTUS)) {
                     if (w != Integer.MIN_VALUE) break;
+                    // wood below the height the ground was made with is a root or a sunken trunk in the place of soil: it counts as ground
+                    if (b.is(BlockTags.LOGS)) {
+                        if (made == Integer.MAX_VALUE) made = Terrain.over(x, z);
+                        if (y < made) break;
+                    }
                     continue;
                 }
                 break;

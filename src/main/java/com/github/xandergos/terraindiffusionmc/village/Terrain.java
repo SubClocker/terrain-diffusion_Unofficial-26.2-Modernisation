@@ -53,6 +53,16 @@ final class Terrain {
         return TerrainDiffusionConfig.tileSize();
     }
 
+    /** The first free block over the ground of a column, as the terrain was made; {@code Integer.MIN_VALUE} where that is not at hand: nothing is made for the asking. */
+    static int over(int x, int z) {
+        int n = size(), tx = Math.floorDiv(x, n) * n, tz = Math.floorDiv(z, n) * n;
+        Terrain t = TILES.get(((long) tx << 32) ^ (tz & 0xffffffffL));
+        if (t != null) return t.g[t.i(x, z)];
+        if (source != WORLD) return Integer.MIN_VALUE;
+        LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.peekTile(x, z);
+        return d == null ? Integer.MIN_VALUE : HeightConverter.convertToMinecraftHeight(d.heightmap[Math.min(d.height - 1, z - tz)][Math.min(d.width - 1, x - tx)]);
+    }
+
     /** The terrain tile whose north-west column is (tx, tz). */
     static Terrain tile(int tx, int tz) {
         long k = ((long) tx << 32) ^ (tz & 0xffffffffL);
