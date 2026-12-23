@@ -54,15 +54,19 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals"};
     /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
     private static final int PATIENCE = 5;
+    /** The most animals one building may bring with it; a byre or a coop holds about four. */
+    private static final int HERD = 6;
+    /** The most animals and people met at each type, {animals, people}. */
+    private static final Map<BuildingType, int[]> CROWD = new TreeMap<>();
 
     /** Flat or sloping ground with the drawn blocks on it. */
     static class World implements BlockSink {
         final Map<Long, BlockState> m = new HashMap<>();
         final List<double[]> people = new ArrayList<>();
-        int cx = Integer.MIN_VALUE, cz, slope, outside, blank;
+        int cx = Integer.MIN_VALUE, cz, slope, outside, blank, beasts;
         BuildingSite site;
 
         /** The ground rises or falls behind the front wall. */
@@ -105,6 +109,7 @@ public final class BuildingCheck {
         public int minY() { return 0; }
         public int maxY() { return 320; }
         public void spawnVillager(double x, double y, double z, String p) { people.add(new double[]{x, y, z}); }
+        @Override public void spawnAnimal(double x, double y, double z, String kind) { beasts++; }
     }
 
     private static String words;
@@ -174,6 +179,9 @@ public final class BuildingCheck {
             System.out.println("      " + by);
             for (String q : l) if (seen.add(type.isEmpty() ? q.substring(0, q.indexOf(':')) : q.substring(0, q.indexOf(' '))) && seen.size() <= 14) System.out.println("      " + q);
         }
+        StringBuilder crowd = new StringBuilder("most creatures in one building, animals + people:");
+        CROWD.forEach((t, most) -> { if (most[0] + most[1] > 0) crowd.append(' ').append(t).append(' ').append(most[0]).append('+').append(most[1]); });
+        System.out.println(crowd);
         if (type.isEmpty()) System.out.println(speed());
         return found.isEmpty();
     }
@@ -509,6 +517,10 @@ public final class BuildingCheck {
         private boolean ruin;
 
         void goals() {
+            int[] most = CROWD.computeIfAbsent(s.type(), t -> new int[2]);
+            most[0] = Math.max(most[0], w.beasts);
+            most[1] = Math.max(most[1], w.people.size());
+            if (w.beasts > (ruin ? 0 : HERD)) add(found, 18, id + " " + w.beasts);
             if (ruin) { if (!w.people.isEmpty()) add(found, 7, id + " people in a ruin"); return; }
             int beds = 0;
             for (int i = 0; i < b.length; i++) {
