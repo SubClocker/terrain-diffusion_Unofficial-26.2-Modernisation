@@ -134,7 +134,9 @@ public final class VillageCommands {
             for (RoadNetwork.PlacedLink l : links) {
                 SettlementIndex.Settlement o = l.l().other(f.s);
                 int ox = o.x() + (o.id() == l.l().b.id() ? l.l().bShift : 0) + l.shiftX() + f.shift;
-                sb.append(String.format(Locale.ROOT, "%n  %s to %s at %d, %d (%d buildings, %.0f blocks)", cls[l.l().cls], SettlementNames.of(o), ox, o.z(), o.buildings(), l.l().length()));
+                SettlementBook.Place built = SettlementBook.of(o.id());   // (the list's number is a guess from before the ground is known)
+                String size = built == null || !built.built() ? "about " + o.buildings() + " buildings" : built.stands() ? built.buildings() + " buildings" : "site rejected";
+                sb.append(String.format(Locale.ROOT, "%n  %s to %s at %d, %d (%s, %.0f blocks)", cls[l.l().cls], SettlementNames.of(o), ox, o.z(), size, l.l().length()));
             }
             return sb.toString();
         });
@@ -165,8 +167,8 @@ public final class VillageCommands {
     /** {@code /td-village travellers}: how many travellers are on the roads and what became of them. */
     private static int travellers(CommandContext<CommandSourceStack> ctx) {
         Travellers.Stats s = Travellers.STATS;
-        String out = String.format(Locale.ROOT, "Travellers: %d on the roads; spawned %d (%d on foot, %d riding, %d traders), arrived %d (joined %d), pushed on %d, dismounted %d, gave up %d, removed far from players %d, removed on load %d",
-                Travellers.active(), s.spawned, s.walkers, s.riders, s.traders, s.arrived, s.joined, s.pushes, s.dismounts, s.gaveUp, s.despawnedFar, s.removedOnLoad);
+        String out = String.format(Locale.ROOT, "Travellers: %d on the roads; spawned %d (%d on foot, %d riding, %d traders), arrived %d (stayed %d, no bed and went on %d), set out %d, left unseen %d, pushed on %d, dismounted %d, gave up %d, removed far from players %d, removed on load %d",
+                Travellers.active(), s.spawned, s.walkers, s.riders, s.traders, s.arrived, s.joined, s.wentOn, s.setOut, s.ledAway, s.pushes, s.dismounts, s.gaveUp, s.despawnedFar, s.removedOnLoad);
         ctx.getSource().sendSuccess(() -> Component.literal(out), false);
         return 1;
     }

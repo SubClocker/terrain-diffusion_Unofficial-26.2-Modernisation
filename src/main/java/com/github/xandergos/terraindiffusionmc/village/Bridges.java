@@ -89,12 +89,15 @@ final class Bridges {
 
     // ================================================================================================= choice
 
-    /** Builds the bridge and writes its deck level back into the route. */
-    static Kind build(Layout l, Route r, Route.Span sp, Job job) {
+    /** Builds the bridge and writes its deck level back into the route; returns its kind. */
+    static String build(Layout l, Route r, Route.Span sp, Job job) {
+        boolean ford = r.p.ford && Route.fordable(l.t, sp);
+        String foot = job.path && !ford ? LoneBridges.path(l, r, sp, job) : null;
+        if (foot != null) return foot;
         int ya = (int) Math.round(r.y[sp.i0()]), yb = (int) Math.round(r.y[sp.i1()]);
         Bridges b = new Bridges(l, sp, ya, yb, job);
         Kind k = b.choose();
-        if (r.p.ford && Route.fordable(l.t, sp)) k = Kind.FORD;
+        if (ford) k = Kind.FORD;
         switch (k) {
             case ARCH -> b.arch();
             case ARCHES -> b.arches();
@@ -111,7 +114,7 @@ final class Bridges {
             double u = Math.abs((b.alongX ? r.x[i] : r.z[i]) - 0.5 - b.from);
             r.y[i] = b.deck[Math.max(0, Math.min(b.L, (int) Math.round(u)))] / 2.0;
         }
-        return k;
+        return k.name();
     }
 
     /** First and last column of the opening: the water, or where the ground lies 3 blocks below the deck. */

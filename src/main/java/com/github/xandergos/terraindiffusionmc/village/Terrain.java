@@ -54,6 +54,16 @@ final class Terrain {
         return TerrainDiffusionConfig.tileSize();
     }
 
+    /** The first free block over the ground of a column, as the terrain was made; {@code Integer.MIN_VALUE} where that is not at hand: nothing is made for the asking. */
+    static int over(int x, int z) {
+        int n = size(), tx = Math.floorDiv(x, n) * n, tz = Math.floorDiv(z, n) * n;
+        Terrain t = TILES.get(((long) tx << 32) ^ (tz & 0xffffffffL));
+        if (t != null) return t.g[t.i(x, z)];
+        if (source != WORLD) return Integer.MIN_VALUE;
+        LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.peekTile(x, z);
+        return d == null ? Integer.MIN_VALUE : HeightConverter.convertToMinecraftHeight(d.heightmap[Math.min(d.height - 1, z - tz)][Math.min(d.width - 1, x - tx)]);
+    }
+
     /** The terrain tile whose north-west column is (tx, tz). */
     static Terrain tile(int tx, int tz) {
         long k = ((long) tx << 32) ^ (tz & 0xffffffffL);
@@ -63,6 +73,13 @@ final class Terrain {
         t = source.tile(tx, tz, size());
         if (TILES.size() >= MAX_TILES) TILES.clear();
         return h.put(TILES, k, t);
+    }
+
+    /** First block of air above the water in a column, {@link #DRY} without any. */
+    static int water(int x, int z) {
+        int n = size();
+        Terrain t = tile(Math.floorDiv(x, n) * n, Math.floorDiv(z, n) * n);
+        return t.wy[t.i(x, z)];
     }
 
     /** The ground of any block rectangle, put together from its tiles. */
@@ -152,6 +169,29 @@ final class Terrain {
     short[] seaDistance() {
         if (dsea == null) dsea = chamfer(false, true);
         return dsea;
+    }
+
+    private short[] fresh;
+
+    /** Per column the first block of air above the river or lake nearest to it, {@link #DRY} where there is none on this ground. */
+    short[] freshLevel() {
+        if (fresh != null) return fresh;
+        short[] d = freshDistance(), v = new short[w * h];
+        // the nearest water of a column is that of a neighbour one step closer
+        for (int i = 0; i < v.length; i++) v[i] = d[i] == 0 ? wy[i] : DRY;
+        for (int turn = 0; turn < 2; turn++)
+            for (int k = 0; k < v.length; k++) {
+                int i = turn == 0 ? k : v.length - 1 - k;
+                if (d[i] == 0) continue;
+                int x = i % w, z = i / w;
+                for (int e = 0; e < 9; e++) {
+                    int a = x + e % 3 - 1, b = z + e / 3 - 1, j = b * w + a;
+                    if (e == 4 || a < 0 || b < 0 || a >= w || b >= h || v[j] == DRY || d[j] + (e % 2 == 0 ? 3 : 2) != d[i]) continue;
+                    v[i] = v[j];
+                    break;
+                }
+            }
+        return fresh = v;
     }
 
     private short[] chamfer(boolean fresh, boolean salt) {

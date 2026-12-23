@@ -73,6 +73,25 @@ public final class WorldSwitchCheck {
         option("hill_relief", "false");
         option("talus", "false");
         option("werner_dunes", "true");
+        // many at once: a chain of worlds then takes minutes; the ones above tell which it is
+        add("options_a", SEED, ContinentSize.SUPERCONTINENT, false, 8, turned("coastline_evolution", "glacial_deposits", "talus"),
+                () -> WorldRivers.set(false));
+        add("options_b", SEED, ContinentSize.SUPERCONTINENT, false, 8, turned("river_meanders", "river_deltas_rcm", "hill_relief", "werner_dunes"),
+                () -> { });
+        setting("older", () -> {
+            WorldTerrain.set(WorldTerrain.NATURAL_RIVERS);
+            WorldRelief.set(WorldRelief.CHANNELS);
+            WorldSeaIce.set(WorldSeaIce.CLASSIC);
+            WorldCoast.set(WorldCoast.CLASSIC);
+            WorldFalls.set(WorldFalls.NONE);
+        });
+    }
+
+    /** These options, each the other way round than the options' file has it. */
+    private static Map<String, String> turned(String... keys) {
+        Map<String, String> out = new HashMap<>();
+        for (String k : keys) out.put("worldgen." + k, Boolean.parseBoolean(TerrainDiffusionConfig.all().get("worldgen." + k)) ? "false" : "true");
+        return out;
     }
 
     // ---------------------------------------------------------------- opening a world, as the game does
