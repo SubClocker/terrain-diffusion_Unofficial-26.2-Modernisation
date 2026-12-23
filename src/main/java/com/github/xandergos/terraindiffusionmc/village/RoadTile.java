@@ -234,10 +234,8 @@ final class RoadTile {
                 any = true;
             }
         Overlay.Baked o = version(cx, cz);
-        if (o.touches(chunkX, chunkZ)) {
-            o.draw(sink, chunkX, chunkZ);
-            any = true;
-        }
+        o.draw(sink, chunkX, chunkZ);   // (also where the road only comes close: a pool there may not run onto it)
+        any |= o.touches(chunkX, chunkZ);
         for (Spawn s : spawns) if (sink.writable(s.x, s.z)) sink.spawnAnimal(s.x + 0.5, s.y, s.z + 0.5, s.type);
         return any;
     }

@@ -31,8 +31,8 @@ final class Overlay implements Things.Put {
     private final Long2ObjectOpenHashMap<Column> columns = new Long2ObjectOpenHashMap<>();
     private final List<Sign> signs = new ArrayList<>();
 
-    /** One graded column: {@code level} is the first free block above {@code top} (null: the ground's own surface block). */
-    record Column(int x, int z, int level, BlockState top, BlockState fill, int clear) {
+    /** One graded column: {@code level} is the first free block above {@code top} (null: the ground's own surface block); {@code dry}: no river, lake or sea there when it was planned. */
+    record Column(int x, int z, int level, BlockState top, BlockState fill, int clear, boolean dry) {
     }
 
     /** A sign with its lines of text. */
@@ -48,13 +48,13 @@ final class Overlay implements Things.Put {
     /** Brings column (x, z) to {@code level}: {@code top} just below it, {@code fill} down to the ground, {@code clear} blocks of air (below 0: what stands above it stays). */
     void column(int x, int z, int level, BlockState top, BlockState fill, int clear) {
         if (!t.in(x, z)) return;
-        columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, level, top == null ? null : Paving.laid(top), Paving.laid(fill), clear));
+        columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, level, top == null ? null : Paving.laid(top), Paving.laid(fill), clear, t.wy[t.i(x, z)] == Terrain.DRY));
     }
 
     /** What a house has over a way that leads through it stays: nothing is cleared at {@code y} or above over column (x, z). */
     void under(int x, int z, int y) {
         Column c = columnAt(x, z);
-        if (c != null && c.clear > 0 && c.level + c.clear >= y) columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, c.level, c.top, c.fill, Math.max(0, y - 1 - c.level)));
+        if (c != null && c.clear > 0 && c.level + c.clear >= y) columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, c.level, c.top, c.fill, Math.max(0, y - 1 - c.level), c.dry));
     }
 
     /** Boughs of trees stay at {@code y} or above over column (x, z), so that people and wagons pass under them. */
@@ -233,9 +233,14 @@ final class Overlay implements Things.Put {
 
         /** Copies the blocks of chunk (chunkX, chunkZ) into the world. */
         void draw(BlockSink sink, int chunkX, int chunkZ) {
+            for (int d = 0; d < 4; d++) {   // a way close to the edge of the next chunk
+                Part q = parts.get(key(chunkX + SIDE[d], chunkZ + SIDE[d + 1]));
+                if (q != null) for (Column c : q.columns) if (sink.writable(c.x - SIDE[d], c.z - SIDE[d + 1])) bank(sink, c, -SIDE[d], -SIDE[d + 1]);
+            }
             Part p = parts.get(key(chunkX, chunkZ));
             if (p == null) return;
             for (Column c : p.columns) grade(sink, c);
+            for (Column c : p.columns) for (int d = 0; d < 4; d++) bank(sink, c, SIDE[d], SIDE[d + 1]);
             for (int i = 0; i < p.pos.length; i++) {
                 long k = p.pos[i];
                 int x = BlockPos.getX(k), y = BlockPos.getY(k), z = BlockPos.getZ(k);
@@ -276,10 +281,23 @@ final class Overlay implements Things.Put {
             return parts.containsKey(key(chunkX, chunkZ));
         }
 
+        private static final int[] SIDE = {1, 0, -1, 0, 1};
+
+        /** Where a way lies lower than the pool of a bog beside it, the pool ends one block earlier, on its own bed; else it would run onto the way. */
+        private static void bank(BlockSink sink, Column c, int dx, int dz) {
+            int x = c.x + dx, z = c.z + dz;
+            if (c.clear < 0 || !c.dry || !sink.writable(x, z)) return;
+            int water = sink.waterSurface(x, z);
+            if (water <= c.level || water != sink.surface(x, z) + 1 || !sink.get(x, water - 1, z).is(Blocks.WATER)) return;
+            sink.set(x, water - 1, z, sink.get(x, water - 2, z));
+        }
+
         private static void grade(BlockSink sink, Column c) {
             if (!sink.writable(c.x, c.z)) return;
             int s = sink.surface(c.x, c.z);
-            if (sink.waterSurface(c.x, c.z) != Integer.MIN_VALUE) return;
+            int water = sink.waterSurface(c.x, c.z);
+            // rivers, lakes and the sea are known when a way is planned; the pool of a bog, a block deep, is not, and the way goes over it
+            if (water != Integer.MIN_VALUE && (!c.dry || water != s + 1 || Math.abs(c.level - water) > 1)) return;
             BlockState natural = c.top != null ? c.top : sink.get(c.x, s - 1, c.z);
             for (int y = Math.min(s - 1, c.level - 2); y < c.level - 1; y++) if (y >= s - 1) sink.set(c.x, y, c.z, c.fill);
             sink.set(c.x, c.level - 1, c.z, natural);
@@ -329,7 +347,7 @@ final class Overlay implements Things.Put {
             Column c = e.getValue();
             if (c.top == null || !c.top.is(Blocks.DIRT_PATH)) continue;
             BlockState on = blocks.get(BlockPos.asLong(c.x, c.level, c.z));
-            if (on != null && on.isSolid()) e.setValue(new Column(c.x, c.z, c.level, Blocks.COARSE_DIRT.defaultBlockState(), c.fill, c.clear));
+            if (on != null && on.isSolid()) e.setValue(new Column(c.x, c.z, c.level, Blocks.COARSE_DIRT.defaultBlockState(), c.fill, c.clear, c.dry));
         }
         for (Column c : columns.values()) cs.computeIfAbsent(key(c.x >> 4, c.z >> 4), q -> new ArrayList<>()).add(c);
         for (var e : cs.long2ObjectEntrySet())
