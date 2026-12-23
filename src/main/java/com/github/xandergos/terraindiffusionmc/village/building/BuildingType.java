@@ -52,8 +52,8 @@ public enum BuildingType {
     PASSAGE_HOUSE(Siting.NEAR_CENTRE, 12, sizes(9, 11, 11, 13), sleeps(2, 3), plot(2, 0, true, (char) 0)),
 
     // ---- worship and civic -----------------------------------------------------------------------------------------
-    /** Tiny chapel by the road. */
-    WAYSIDE_CHAPEL(Siting.ROADSIDE, 6, sizes(5, 7), sleeps(0), plot(1, 0, false, (char) 0)),
+    /** What stands by a road to stop at: 0 an open chapel, 1 a light in a niche, 2 a chapel with a porch, 3 a round one, 4 a spring under a roof. */
+    WAYSIDE_CHAPEL(Siting.ROADSIDE, 9, sizes(5, 7, 3, 3, 5, 9, 9, 10, 5, 5), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Small chapel (hamlets and small villages). */
     CHAPEL(Siting.CENTRE, 15, sizes(9, 13, 7, 9, 9, 11), sleeps(0, 0, 0), plot(1, 6, false, (char) 0)),
     /** Parish church; the larger one stands in a walled churchyard. Fronts the square or the main street. */

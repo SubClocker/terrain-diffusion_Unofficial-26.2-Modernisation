@@ -64,7 +64,7 @@ final class Life {
 
     /** A window on a side or at the back that was walled up long ago, in some houses; at every rank the same one. */
     private void walledUp(Box b, int row) {
-        if (k.roll(61) > 0.17) return;
+        if (k.roll(61) > 0.17 || k.s.side() != 0) return;   // at a corner the sides are fronts too
         for (Direction q : k.roll(66) < 0.5 ? new Direction[]{Direction.EAST, Direction.WEST, Direction.SOUTH} : new Direction[]{Direction.WEST, Direction.SOUTH, Direction.EAST}) {
             Face a = f.face(b, q);
             List<Integer> at = new ArrayList<>();

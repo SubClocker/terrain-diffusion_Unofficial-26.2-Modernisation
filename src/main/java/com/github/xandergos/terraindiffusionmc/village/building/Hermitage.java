@@ -99,7 +99,7 @@ final class Hermitage {
         for (int j = 1; j < back.n - 1; j++) back.paint(j, 1, l.stone);
         back.set(back.n / 2, 1, 0, l.pane);
         back.set(back.n / 2, 2, 0, l.pane);
-        cell(room(new Box(2, 2, w - 3, z - 1), 3), left ? Direction.EAST : Direction.WEST, left ? w - 3 : 2, 3, 5);
+        cell(room(new Box(2, 2, w - 3, z - 1), 3), Direction.SOUTH, w / 2, z - 1, 5);   // against the wall between the two
         chapel(new Box(2, z + 1, w - 3, d - 3));
         wallBell(front, front.n / 2 + (left ? 2 : -2), 2);
         for (int x : new int[]{left ? 1 : w - 2, left ? 2 : w - 3}) if (k.free(x, 0, 0) && !k.nearDoor(x, 0)) k.set(x, 0, 0, stair(l.stoneStair, Direction.SOUTH, false));
