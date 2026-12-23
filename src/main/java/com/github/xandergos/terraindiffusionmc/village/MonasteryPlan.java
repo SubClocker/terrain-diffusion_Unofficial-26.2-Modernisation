@@ -278,7 +278,50 @@ final class MonasteryPlan {
                 default -> cells(c, flip);
             }
         }
+        apart();
         return settle();
+    }
+
+    /**
+     * No building of the middle stands in another: of two that would, the one laid out later, which is the lesser, moves off to
+     * the nearest side where it is clear of all before it and still stands beside one, and is left out where there is none.
+     */
+    private void apart() {
+        for (int j = 1; j < pieces.size(); j++) {
+            Piece q = pieces.get(j);
+            int u = q.u, v = q.v, best = Integer.MAX_VALUE, bu = 0, bv = 0;
+            if (clear(q, j)) continue;
+            for (Piece p : pieces.subList(0, j)) for (int side = 0; side < 4; side++) {
+                q.u = side == 0 ? p.u + p.a() + 3 : side == 1 ? p.u - q.a() - 3 : u;
+                q.v = side == 2 ? p.v + p.b() + 3 : side == 3 ? p.v - q.b() - 3 : v;
+                int far = Math.abs(q.u - u) + Math.abs(q.v - v);
+                if (far >= best || !clear(q, j) || !beside(q, j)) continue;
+                best = far;
+                bu = q.u;
+                bv = q.v;
+            }
+            if (best > 24) pieces.remove(j--);
+            else {
+                q.u = bu;
+                q.v = bv;
+            }
+        }
+    }
+
+    /** Whether a building stands a few blocks from one of the first {@code n}, and not only corner to corner. */
+    private boolean beside(Piece q, int n) {
+        for (Piece p : pieces.subList(0, n)) {
+            int du = Math.max(p.u - q.u - q.a(), q.u - p.u - p.a()), dv = Math.max(p.v - q.v - q.b(), q.v - p.v - p.b());
+            if (Math.max(du, dv) < 5 && Math.min(du, dv) < -3) return true;
+        }
+        return false;
+    }
+
+    /** Whether a building stands in none of the first {@code n}; a church may stand in the yard made for one. */
+    private boolean clear(Piece q, int n) {
+        for (Piece p : pieces.subList(0, n))
+            if (q.u < p.u + p.a() && p.u < q.u + q.a() && q.v < p.v + p.b() && p.v < q.v + q.b() && !(p.type == BuildingType.CLOISTER && p.variant == 7 && q.type == BuildingType.CHURCH)) return false;
+        return true;
     }
 
     /** One, two or three who live by themselves. */
