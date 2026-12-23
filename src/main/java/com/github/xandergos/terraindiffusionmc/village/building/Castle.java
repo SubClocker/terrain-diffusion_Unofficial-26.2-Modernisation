@@ -270,7 +270,8 @@ public final class Castle {
             int[] cut = new int[w * d];
             Arrays.fill(cut, Integer.MAX_VALUE);
             int[] heap = new int[w * d];
-            boolean[] logs = new boolean[w * d], lane = new boolean[w * d], broken = new boolean[w * d];
+            byte[] logs = new byte[w * d];   // height of the palisade
+            boolean[] lane = new boolean[w * d], broken = new boolean[w * d];
             List<int[]> gates = new ArrayList<>(), flags = new ArrayList<>(), planks = new ArrayList<>();   // x, z, walking level, row of the wall
             for (Ward q : wards) {
                 if (q.edge != Edge.CURTAIN) continue;
@@ -289,13 +290,13 @@ public final class Castle {
                 }
                 int[] b = q.box(), level = new int[gaps.size()];   // of the yard behind each breach
                 for (int i = 0; i < level.length; i++) for (Side e : q.sides) if (gaps.get(i)[0] >= e.first() && gaps.get(i)[0] < e.first() + e.n()) { int[] c = CastleLayout.at(q, e, gaps.get(i)[0], q.thick + 1); level[i] = ground(c[0], c[1]); }
-                for (int z = b[1] - 6; z <= b[3] + 6; z++) for (int x = b[0] - 6; x <= b[2] + 6; x++) {
+                for (int z = b[1] - 12; z <= b[3] + 12; z++) for (int x = b[0] - 12; x <= b[2] + 12; x++) {
                     if (!l.has(x, z) || older(q, x, z)) continue;
                     boolean tower = false;   // those fall in a way of their own
                     for (Tower t : towers) tower |= t.in(x, z, t.r + 1);
                     if (tower) continue;
                     double p = q.depth(x, z);
-                    if (p < -6 || p > q.thick + 5) continue;
+                    if (p < -12 || p > q.thick + 5) continue;
                     int st = q.station(x, z), i = z * w + x, g = ground(x, z);
                     boolean wall = p >= -2 && p < q.thick + 1;
                     if (wall && !CastleLayout.gated(q.gate, x, z, 1)) {
@@ -308,11 +309,11 @@ public final class Castle {
                         int[] e = gaps.get(j);
                         int off = Math.floorMod(st - e[0] + q.stations / 2, q.stations) - q.stations / 2;
                         double far = Math.abs(off) / (double) e[1], rough = Stonework.patch(x0 + x, 0, z0 + z, 2, 1, 93), out = p < 0 ? -p : Math.max(0, p - q.thick);
-                        if (far > 1.05) continue;
+                        if (far > 1.05 || p < -6 && !(wild && Math.abs(off) < 2)) continue;
                         broken[i] = true;
-                        if (wild && Math.abs(off) < 2) {   // the way over the stones, which the band uses as well
+                        if (wild && Math.abs(off) < 2) {   // the way over the stones, which fill the ditch there; the band uses it as well
                             lane[i] = true;
-                            int bump = rough > 0.6 ? 1 : 0, up = p < 0 ? Math.max(0, level[j] - g - (int) out) : 0;
+                            int bump = p > -6 && rough > 0.6 ? 1 : 0, up = p < 0 ? Math.max(0, Math.min(level[j] - (int) out, yard[i] == DITCH ? l.g[i] : 999) - g) : 0;
                             if (wall) cut[i] = Math.min(cut[i], Math.max(g, p >= 0 ? level[j] : g) + bump);
                             heap[i] = Math.max(up, wall ? 0 : bump);
                         } else {
@@ -321,7 +322,7 @@ public final class Castle {
                             int high = (int) Math.round((wall ? 1.6 : 3.4 - 0.7 * out) * (1.15 - far) * (0.55 + 0.9 * rough) + 0.7 * up * (1.15 - far));
                             heap[i] = Math.max(heap[i], high);
                         }
-                        if (wild && p >= 1 && p < 2) { if (off == 0) gates.add(new int[]{x, z, out(q.side(x, z)).get2DDataValue()}); else logs[i] = true; }
+                        if (wild && p >= 1 && p < 2) { if (off == 0) gates.add(new int[]{x, z, out(q.side(x, z)).get2DDataValue()}); else logs[i] = (byte) (Math.abs(off) == 2 ? 6 : Stonework.hash(x0 + x, 1, z0 + z, 105) < 0.6 ? 4 : 3); }
                         if (wild && Math.abs(off) == 2 && p >= 1 && p < 2) flags.add(new int[]{x, z, out(q.side(x, z)).get2DDataValue()});
                         if (wild && e[1] > 5 && p >= 1 && p < q.thick && cut[i] <= q.walk[st]) planks.add(new int[]{x, z, q.walk[st], (int) p, st});
                     }
@@ -372,13 +373,13 @@ public final class Castle {
                     boolean leaf = broken[i] && b.is(net.minecraft.tags.BlockTags.WOODEN_DOORS) && strong(x, z);   // no door is left in a broken tower
                     if (y >= Math.max(cut[i], g) || ruin && soft || leaf) set(x, y, z, AIR);
                 }
-                if (heap[i] > 0 && yard[i] != DITCH && !l.wet[i]) {
+                if (heap[i] > 0 && (yard[i] != DITCH || lane[i]) && !l.wet[i]) {
                     int y = g;
                     while (y < g + heap[i] && (free(x, y, z) || !Kit.full(at(x, y, z)))) { set(x, y, z, stone(x, y, z, y - 5, null)); y++; }
-                    if (y > g && free(x, y, z) && Stonework.hash(x0 + x, y, z0 + z, 103) < 0.5) set(x, y, z, bottom(stone(x, y, z, y - 5, null, false, Stonework.Form.SLAB)));
+                    if (y > g && !lane[i] && free(x, y, z) && Stonework.hash(x0 + x, y, z0 + z, 103) < 0.5) set(x, y, z, bottom(stone(x, y, z, y - 5, null, false, Stonework.Form.SLAB)));
                 }
-                if (logs[i]) {
-                    int n = 3 + (Stonework.hash(x0 + x, 1, z0 + z, 105) < 0.6 ? 1 : 0), y = low(x, z);
+                if (logs[i] > 0) {
+                    int n = logs[i], y = low(x, z);
                     for (int v = y; v < g + n; v++) if (free(x, v, z) || v < g + heap[i] + 1) set(x, v, z, look.log);
                     if (free(x, g + n, z)) set(x, g + n, z, look.fence);
                 }
@@ -388,11 +389,12 @@ public final class Castle {
                 while (y > ground(x, z) - 3 && free(x, y - 1, z)) y--;
                 set(x, y, z, facing(B("dark_oak_fence_gate"), Direction.from2DDataValue(c[2])));
                 set(x, y + 1, z, AIR);
+                spot("wicket", x, y, z);
                 set(x, y + 2, z, Frame.log(look.log, Direction.from2DDataValue(c[2]).getClockWise().getAxis()));
             }
             for (int[] c : flags) {
                 Direction o = Direction.from2DDataValue(c[2]);
-                int x = c[0] + o.getStepX(), z = c[1] + o.getStepZ(), y = ground(c[0], c[1]) + 5;
+                int x = c[0] + o.getStepX(), z = c[1] + o.getStepZ(), y = ground(c[0], c[1]) + 7;
                 while (y > ground(c[0], c[1]) && !at(c[0], y, c[1]).is(net.minecraft.tags.BlockTags.LOGS)) y--;
                 if (y > ground(c[0], c[1]) && free(x, y, z) && free(x, y - 1, z)) set(x, y, z, facing(B("black_wall_banner"), o));
             }
