@@ -201,8 +201,13 @@ public final class SettlementBook extends SavedData {
         TownMap.note(p);
     }
 
+    /**
+     * Writes down what came of a settlement, unless nothing came of it where a place was built before: its houses are
+     * there, though a later plan of it fails (the climate or the rules may have changed since), and it stays what it was.
+     */
     static void write(Place p) {
-        NEW.put(p.id(), p);
+        Place old = p.stands() ? null : of(p.id());
+        if (old == null || !old.stands() || !old.built()) NEW.put(p.id(), p);
     }
 
     /** What is written of a settlement (see {@link Place#stands}), or null: nobody has come near it yet. From any thread. */

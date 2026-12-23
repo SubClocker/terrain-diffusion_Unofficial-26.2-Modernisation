@@ -61,6 +61,15 @@ public class SettlementBookCheck {
         check("it is built elsewhere: that counts, and it is discovered already", b.visit(bob, 9100, 190).isEmpty() && ids(b.visit(ann, 9100, 190)).equals(List.of(9L)));
         write(b, place(1, 0, 0, 44, 110, 260, 9));
         check("a town that has grown is found further out", ids(b.visit(new UUID(5, 6), -255, 0)).equals(List.of(1L)));
+        var open = SettlementBook.class.getDeclaredField("open");
+        open.setAccessible(true);
+        open.set(null, b);
+        write(b, place(2, 300, 0, 0, 0, 0, 1), place(4, -1500, -1500, 9, 50, 110, 1));
+        check("a place that stands stays though a later plan of it fails, and follows one that does not", b.placesKnownTo(ann).contains(place(2, 300, 0, 3, 20, 25, 1)) && b.placesKnownTo(ann).contains(place(4, -1500, -1500, 9, 50, 110, 1)));
+        b.reveal(bob, place(10, 20000, 0, 8, 30, 60, 0));
+        write(b, place(10, 20000, 0, 0, 0, 0, 1));
+        check("one that was only heard of goes when nothing comes of it", ids(b.placesKnownTo(bob)).equals(List.of(1L, 9L)));
+        open.set(null, null);
 
         b.setShowAll(false);
         var saved = SettlementBook.CODEC.encodeStart(JsonOps.INSTANCE, b).getOrThrow();
