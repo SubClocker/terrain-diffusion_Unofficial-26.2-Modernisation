@@ -1207,8 +1207,10 @@ final class MonasteryPlan {
             alongX = r > 15 && !beasts || r > 9 && !one || r <= 9;
         }
 
-        /** Within its four sides. */
+        /** Within its four sides, and not where the way comes up to the gate. */
         boolean has(int x, int z) {
+            int out = (x - gate.x) * gate.out.getStepX() + (z - gate.z) * gate.out.getStepZ(), off = Math.abs((x - gate.x) * gate.out.getStepZ()) + Math.abs((z - gate.z) * gate.out.getStepX());
+            if (off <= 2 && out >= 0 && out <= (s.road().reached() ? MonasteryRoads.OUT + 3 : 12)) return false;
             double u = x - of.x(), v = z - of.z(), k = r * 0.24;
             return u >= -r + k * in[0] + k * in[1] * v / r && u <= r - k * in[2] + k * in[3] * v / r && v >= -r + k * in[4] + k * in[5] * u / r && v <= r - k * in[6] + k * in[7] * u / r;
         }
