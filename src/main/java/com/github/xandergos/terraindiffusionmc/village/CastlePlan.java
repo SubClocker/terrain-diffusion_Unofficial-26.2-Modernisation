@@ -46,6 +46,8 @@ final class CastlePlan {
     /** For checks: what has to be reached, how deep the walls stand; the steepest part of the way over 8 blocks. */
     Castle.Report report;
     double steepest;
+    /** Why nobody would get about in it, though it is drawn; null where all is well. */
+    String wrong;
     /** Steepest way for wagons. */
     static final double WAGON = 1 / 6.0;
     /** A place on the way a little before the gate. */
@@ -64,7 +66,10 @@ final class CastlePlan {
     }
 
     /** The castle of a site on its finished ground, at the size it has now; null where it finds no room. */
-    static CastlePlan of(Castles.Site s, Palette pal, Terrain t) {
+    static CastlePlan of(Castles.Site s, Palette pal, Terrain t) { return of(s, pal, t, null); }
+
+    /** @param caught gets a line for every size that was drawn and then not taken because something in it cannot be reached; may be null */
+    static CastlePlan of(Castles.Site s, Palette pal, Terrain t, List<String> caught) {
         // the piece of ground the castle may use: it reaches out towards the neck
         int r = 44 + 22 * s.most(), mx = s.x() + (int) Math.round(9 * s.most() * Math.cos(s.neck())), mz = s.z() + (int) Math.round(9 * s.most() * Math.sin(s.neck()));
         int x0 = Math.max(t.x0, mx - r), z0 = Math.max(t.z0, mz - r), w = Math.min(t.x0 + t.w, mx + r) - x0, h = Math.min(t.z0 + t.h, mz + r) - z0;
@@ -78,10 +83,14 @@ final class CastlePlan {
         }
         Castle c = Castle.of(s, pal, x0, z0, w, h, g, wet);
         if (c == null) return null;
-        int n = Math.min(s.size(), c.most());
-        CastlePlan p = new CastlePlan(s, n, pal, t, c, c.most()).make();
-        // where no wagon can get up it stays a watch tower, and where not even a stepped path does there is nothing
-        return p != null || n == 0 || s.of().holder() != Castles.Holder.TOWN ? p : new CastlePlan(s, 0, pal, t, c, 0).make();
+        int most = Math.min(s.size(), c.most());
+        for (int n = most; n >= 0; n--) {
+            CastlePlan p = new CastlePlan(s, n, pal, t, c, n == most ? c.most() : n).make();
+            if (p != null && p.wrong == null) return p;
+            // where no way fits its gate, or somebody would stand before a door that leads nowhere: the next smaller one, at last none
+            if (p != null && caught != null) caught.add("size " + n + ": " + p.wrong);
+        }
+        return null;
     }
 
     /** The largest stage there is room for. */
@@ -91,7 +100,7 @@ final class CastlePlan {
     CastlePlan stage(int n) {
         int m = Math.max(0, Math.min(n, most()));
         CastlePlan p = m == stage ? this : new CastlePlan(s, m, pal, t, castle, limit).make();
-        return p == null ? this : p;
+        return p == null || p.wrong != null ? this : p;
     }
 
     /** What leads up to it. */
@@ -135,8 +144,31 @@ final class CastlePlan {
         Overlay o = new Overlay(t);
         report = castle.draw(stage, new Sheet(o));
         work = o.bake();
+        if (!report.missed().isEmpty()) wrong = "not reached: " + String.join(", ", report.missed());
         beasts();
         return this;
+    }
+
+    /** Null when one gets from the road's end to the gate on the way as it is laid, never up or down more than a block at once; else where one stops. */
+    private String walked(Layout l, int ex, int ez, int[] g) {
+        int[] q = new int[t.w * t.h];
+        boolean[] seen = new boolean[q.length];
+        int n = 0, last = -1;
+        double near = 1e9;
+        for (int z = ez - 1; z <= ez + 1; z++) for (int x = ex - 1; x <= ex + 1; x++) if (t.in(x, z) && Layout.walk(l.kind[t.i(x, z)])) { seen[t.i(x, z)] = true; q[n++] = t.i(x, z); }
+        for (int h = 0; h < n; h++) {
+            int i = q[h], x = i % t.w, z = i / t.w;
+            if (Math.max(Math.abs(t.x0 + x - g[0]), Math.abs(t.z0 + z - g[1])) <= 1 && Math.abs(l.lv[i] - 2 * g[2]) <= 2) return null;
+            double c = Math.hypot(t.x0 + x - g[0], t.z0 + z - g[1]);
+            if (c < near) { near = c; last = i; }
+            for (int d = 0; d < 4; d++) {
+                int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), nz = z + (d == 2 ? 1 : d == 3 ? -1 : 0), j = nz * t.w + nx;
+                if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h || seen[j] || !Layout.walk(l.kind[j]) || Math.abs(l.lv[j] - l.lv[i]) > 2) continue;
+                seen[j] = true;
+                q[n++] = j;
+            }
+        }
+        return last < 0 ? "no way before the gate" : "the way stops at " + (t.x0 + last % t.w - s.x()) + " " + (l.lv[last] / 2.0) + " " + (t.z0 + last / t.w - s.z()) + ", " + Math.round(near) + " blocks before the gate at " + g[2];
     }
 
     /** Those who live in the barns outside: as many as the number for the size of the castle leaves over ({@link Castle#beings}). */
@@ -171,6 +203,8 @@ final class CastlePlan {
         int sx = g[0], sz = g[1];
         double far = Math.hypot(to.x() - sx, to.z() - sz);
         if (far < 6) return true;
+        boolean[] close = new boolean[mine.length];   // the way keeps its whole width clear of walls and ditch
+        for (int z = 2; z < t.h - 2; z++) for (int x = 2; x < t.w - 2; x++) if (mine[z * t.w + x]) for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) close[(z + b) * t.w + x + a] = true;
         Route r = null;
         double half = stage == 0 ? 1.1 : stage == 1 ? 1.6 : 2;
         List<Try> tries = new ArrayList<>();
@@ -192,7 +226,7 @@ final class CastlePlan {
             q.maxWork = k.work;
             q.most = k.most;
             Route c = Route.find(t, q, sx + 0.5, sz + 0.5, Math.atan2(out.getStepZ(), out.getStepX()), to.x() + 0.5, to.z() + 0.5, Double.NaN, (x, z) ->
-                    !t.in(x, z) || t.wet(x, z) || mine[t.i(x, z)] && Math.max(Math.abs(x - sx), Math.abs(z - sz)) > 2 ? Float.POSITIVE_INFINITY : 0.2f);
+                    !t.in(x, z) || t.wet(x, z) || mine[t.i(x, z)] && Math.max(Math.abs(x - sx), Math.abs(z - sz)) > 2 || close[t.i(x, z)] && Math.max(Math.abs(x - sx), Math.abs(z - sz)) > 6 ? Float.POSITIVE_INFINITY : 0.2f);
             if (c == null) continue;
             c.grade(t, g[2], Double.NaN);
             double steep = 0, dug = 0;
@@ -213,6 +247,7 @@ final class CastlePlan {
         if (s.of().holder() == Castles.Holder.TOWN) outside(l, r, style);
         l.smooth(24);
         Earthworks.run(l, works, s.of().seed(), false, false);
+        wrong = walked(l, (int) Math.floor(r.x[r.n - 1]), (int) Math.floor(r.z[r.n - 1]), g);
         int[] level = new int[mine.length];
         for (int i = 0; i < level.length; i++) level[i] = l.kind[i] == Layout.NONE || mine[i] ? t.g[i] : l.lv[i] >> 1;
         for (int i = 0; i < mine.length; i++) {
@@ -249,8 +284,8 @@ final class CastlePlan {
             if (Layout.walk(l.kind[i])) {   // the way itself keeps what it is paved with
                 l.fill[i] = stone;
                 top--;
-            } else {
-                if (trod[i] && l.kind[i] == Layout.NONE) continue;   // a barn stands on walls of its own
+            } else if (trod[i] && l.kind[i] == Layout.NONE) top--;   // a barn keeps its floor
+            else {
                 l.claim(wx, wz, Layout.WALL, 2 * top, 0);
                 l.surface(wx, wz, null, null, stone);
             }

@@ -179,8 +179,14 @@ public final class CastleCheck {
         /** The top of the ground or of what stands on it as one full block. */
         private int top(int x, int z) {
             int y = l.g(x, z) + 14;
-            while (y > 0 && !Block.isShapeFullBlock(l.get(x, y - 1, z).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) && !l.get(x, y - 1, z).is(Blocks.DIRT_PATH)) y--;
+            while (y > 0 && !Block.isShapeFullBlock(l.get(x, y - 1, z).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) && !l.get(x, y - 1, z).is(Blocks.DIRT_PATH) && !l.get(x, y - 1, z).is(Blocks.MUD)) y--;
             return y;
+        }
+
+        /** Level of the floor of the barn that stands on a column: walls of turf, a ramp of earth above it are its own. */
+        private int barn(int x, int z) {
+            for (var s : p.sites) if (x >= s.minX() && z >= s.minZ() && x < s.minX() + s.sizeX() && z < s.minZ() + s.sizeZ()) return s.groundY();
+            return Integer.MAX_VALUE;
         }
 
         int bare;
@@ -200,7 +206,8 @@ public final class CastleCheck {
                 for (Direction d : Direction.Plane.HORIZONTAL) {
                     int ax = x + d.getStepX(), az = z + d.getStepZ(), h2 = top(ax, az), hi = Math.max(h, h2), lo = Math.min(h, h2), c = 0;
                     if (hi - lo < 2 || hi - lo > 14 || hi - lo <= Math.abs(l.g(x, z) - l.g(ax, az))) continue;
-                    for (int y = lo; y < hi; y++) if (EARTH.contains((h > h2 ? l.get(x, y, z) : l.get(ax, y, az)).getBlock())) c++;
+                    int own = h > h2 ? barn(x, z) : barn(ax, az);
+                    for (int y = lo; y < Math.min(hi, own); y++) if (EARTH.contains((h > h2 ? l.get(x, y, z) : l.get(ax, y, az)).getBlock())) c++;
                     if (c < 2) continue;
                     most = Math.max(most, c);
                     if (bare++ < 6) at.append(at.isEmpty() ? "" : ", ").append(x - l.cx).append(' ').append(lo).append(' ').append(z - l.cz);
@@ -321,6 +328,35 @@ public final class CastleCheck {
         return wrong > 0 ? 1 : 0;
     }
 
+    /** The same castle asked for ten times, as when its world is loaded again: the same blocks and the same beings each time, never more than its number. */
+    private static int again(java.io.PrintStream out) {
+        int wrong = 0;
+        for (Castles.Holder who : Castles.Holder.values()) for (int size = 0; size < 4; size++) {
+            Map<Long, BlockState> blocks = null;
+            java.util.Set<String> live = null;
+            String bad = "", had = "";
+            for (int turn = 0; turn < 10; turn++) {
+                CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 501 + size, size, -7_000_000, 3_000_000);
+                Castles.Site s = CastleGrounds.site(l, size, size, 0.6, who);
+                CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.COAST, size));
+                if (p == null) { bad = "no room"; break; }
+                CastleGrounds.chunks(l, s, p, turn % 2 == 1);
+                Case c = new Case(l, s, p);
+                c.beings(who);
+                if (!c.bad.isEmpty()) bad = c.bad.toString();
+                java.util.Set<String> b = new java.util.HashSet<>(l.beings);
+                if (b.size() != l.beings.size()) bad = "two beings at one place";
+                if (blocks != null && (!blocks.equals(l.m) || !live.equals(b))) bad = "another castle at time " + (turn + 1);
+                blocks = l.m;
+                live = b;
+                had = java.util.Arrays.toString(c.count) + " of " + java.util.Arrays.toString(Castle.beings(who, p.stage));
+            }
+            out.println(who + " size " + size + ": guards, people, animals " + had + (bad.isEmpty() ? ", ten times the same" : " WRONG: " + bad));
+            if (!bad.isEmpty()) wrong++;
+        }
+        return wrong > 0 ? 1 : 0;
+    }
+
     /** Whether the check notices what it is there for. */
     private static int broken(java.io.PrintStream out) {
         String[] want = {"", "out of reach", "dark", "hanging", "falling", "half a door", "water runs out"};
@@ -357,6 +393,7 @@ public final class CastleCheck {
         java.io.PrintStream out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
         if (a.length > 0 && a[0].equals("stages")) System.exit(stages(out, a.length > 1 ? Integer.parseInt(a[1]) : 5));
         if (a.length > 0 && a[0].equals("broken")) System.exit(broken(out));
+        if (a.length > 0 && a[0].equals("again")) System.exit(again(out));
         int part = a.length > 0 ? Integer.parseInt(a[0]) : 0, of = a.length > 1 ? Integer.parseInt(a[1]) : 10;
         boolean all = a.length > 2 && a[2].equals("-v");
         int n = 0, broken = 0, none = 0, wrong = 0, small = 0, no = 0, deep = 0, tops = 0, lost = 0;
@@ -415,6 +452,7 @@ public final class CastleCheck {
         out.printf("%d castles on made-up ground, %d without room, %d smaller than asked, %d with something wrong %s%n", n, none, small, wrong, kinds);
         out.printf("planned and drawn in %.0f ms on average, %.0f ms at most; walls at most %d blocks below their yard; ways for wagons at most 1 in %.1f; %d dark spots on tops where nobody walks%n", total / Math.max(1, n - none - broken), slowest, deep, 1 / Math.max(0.01, steep), tops);
         out.printf("ways %s; at most %d guards or pillagers, %d people, %d animals in one castle; %d parts of ruins and bands' castles are broken and given up%n", ways, most[0], most[1], most[2], lost);
+        out.println("drawn and not taken by the plan itself, for something in it cannot be reached: " + CastleGrounds.CAUGHT.size() + " " + CastleGrounds.CAUGHT);
         out.println("broken off: " + broken + " of " + n);
         System.exit(wrong + none + broken > 0 ? 1 : 0);
     }

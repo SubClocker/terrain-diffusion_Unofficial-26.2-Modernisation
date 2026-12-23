@@ -143,15 +143,18 @@ public final class Castle {
         boolean town = l.s.of().holder() == Castles.Holder.TOWN;
         Drawing d = new Drawing(stage, new Few(to, town ? CastleGuards.people(stage) : 0, town ? CastleGuards.animals(stage) : 0));
         d.all(to);
-        return new Report(d.spots, d.deepest, d.dug, d.filled, d.lost);
+        return new Report(d.spots, d.deepest, d.dug, d.filled, d.lost, d.missed);
     }
 
     /** A cell people have to get to; of those with the same name one is enough. */
     public record Spot(String name, int x, int y, int z) {
     }
 
-    /** What a check wants to know: cells to be reached, how far a wall's foot lies below the yard behind it at most, and how many parts nobody gets to any more because they are broken. */
-    public record Report(List<Spot> spots, int deepest, int[] dug, int[] filled, int lost) {
+    /**
+     * What the plan and a check want to know: cells to be reached, how far a wall's foot lies below the yard behind it at most, how many
+     * parts nobody gets to any more because they are broken, and the names of those one should get to from the gate but does not.
+     */
+    public record Report(List<Spot> spots, int deepest, int[] dug, int[] filled, int lost, List<String> missed) {
     }
 
     /** Takes the blocks, but of those who live there only a number: none where no townspeople live. */
@@ -212,6 +215,8 @@ public final class Castle {
         final boolean[] path;
         /** Parts of a broken castle that nobody gets to any more. */
         int lost;
+        /** Parts one should get to on foot from the gate, but does not. */
+        final List<String> missed = new ArrayList<>();
         private final BlockSink sink;
 
         Drawing(int stage, BlockSink to) {
@@ -247,7 +252,10 @@ public final class Castle {
             if (ditched(wards.get(wards.size() - 1))) { court(wards.get(wards.size() - 1)); bridge(wards.get(wards.size() - 1)); }
             if (ruin || wild) decay();
             things();
+            if (ruin || wild) climb();   // (what grows or stands there now may have shut a step)
+            loose();
             if (!ruin) lights();
+            missed();
             posts();
             k.flush();
             CastleGuards.place(l.s.of().holder(), stage, posts, to);
@@ -458,6 +466,16 @@ public final class Castle {
             }
         }
 
+        /** Looks once more at the finished castle: what one does not get to is told to the plan, which then takes a smaller one. */
+        private void missed() {
+            Reach r = reach();
+            if (r == null) { missed.add("the yard"); return; }
+            java.util.Set<String> got = new java.util.HashSet<>(), off = new java.util.TreeSet<>();
+            for (Spot v : spots) if (r.has(v.x - x0, v.y, v.z - z0)) got.add(v.name);
+            for (Spot v : spots) if (!got.contains(v.name)) off.add(v.name);
+            missed.addAll(off);
+        }
+
         private boolean ladder(Reach r, java.util.Set<String> off) {
             int[] best = null;
             double least = 1e9;
@@ -496,7 +514,18 @@ public final class Castle {
                 for (Tower t : towers) if (t.ward == q || t.great) { int o = q.station(t.x, t.z); if (q.depth(t.x, t.z) < t.r + q.thick) room = Math.min(room, Math.min(Math.floorMod(st - o, n), Math.floorMod(o - st, n)) - t.r + (t.great ? 0 : 1)); }
                 if (room < 2) continue;
                 double dx = 0, dz = 0;
-                for (Side e : q.sides) if (st >= e.first() && st < e.first() + e.n()) { int[] c = CastleLayout.at(q, e, st, 1); if (older(q, c[0], c[1])) room = 0; dx = c[0] - q.ax; dz = c[1] - q.az; }
+                for (Side e : q.sides) if (st >= e.first() && st < e.first() + e.n()) {
+                    int[] c = CastleLayout.at(q, e, st, 1);
+                    if (older(q, c[0], c[1])) room = 0;
+                    dx = c[0] - q.ax;
+                    dz = c[1] - q.az;
+                    // one has to come out in the yard, not behind a house that leans on the wall or a tower at its corner
+                    for (int i = -2; i <= 2 && room > 0; i++) for (int p = -1; p < q.thick + 4; p++) {
+                        int[] in = CastleLayout.at(q, e, st + i, p + 0.3);
+                        for (Tower t : towers) if (t.in(in[0], in[1], t.r + 1)) room = 0;
+                        for (House h : l.houses) if (Math.abs(i) < 2 && p >= q.thick && h.lives(stage) && h.in(in[0], in[1], 0)) room = 0;
+                    }
+                }
                 if (room < 2) continue;
                 double v = Math.min(room, 7) + 2.5 * CastleLayout.cos(Math.atan2(dz, dx), l.neck) + 2 * Stonework.hash(st, 0, q.no, 611);
                 if (best == null || v > most) { most = v; best = new int[]{st, Math.max(5, Math.min(7, room + 1))}; }
@@ -625,7 +654,7 @@ public final class Castle {
                 if (earth) {
                     if (u < 0.3 * p + 0.05) set(x, y, z, B(u < 0.03 ? "fern" : "short_grass"));
                     else if (p > 0.8 && u > 0.8 && !path[i]) set(x, y, z, B(pal.wood().equals("bamboo") || pal.wood().equals("cherry") ? "oak_leaves" : pal.wood() + "_leaves").trySetValue(BlockStateProperties.PERSISTENT, true));
-                } else if (p < 0.4 * pal.wet() && u < 0.6) set(x, y, z, B("moss_carpet"));
+                } else if (p < 0.4 * pal.wet() && u < 0.6 && !step(x, y, z)) set(x, y, z, B("moss_carpet"));
                 // vines from the top down the face
                 if (!earth && u > 1 - 0.3 * pal.wet()) for (Direction o : Frame.SIDES) {
                     int vx = x + o.getStepX(), vz = z + o.getStepZ(), n = 1 + (int) (5 * p);
@@ -633,6 +662,12 @@ public final class Castle {
                         set(vx, v, vz, B("vine").trySetValue(switch (o) { case NORTH -> BlockStateProperties.SOUTH; case SOUTH -> BlockStateProperties.NORTH; case EAST -> BlockStateProperties.WEST; default -> BlockStateProperties.EAST; }, true));
                 }
             }
+        }
+
+        /** Whether one steps up here from a block lower: a carpet on it would make the step too high. */
+        private boolean step(int x, int y, int z) {
+            for (Direction o : Frame.SIDES) if (!Kit.full(at(x + o.getStepX(), y - 1, z + o.getStepZ())) && free(x + o.getStepX(), y, z + o.getStepZ())) return true;
+            return false;
         }
 
         /** A young tree or bush of a few leaves that has taken root in the rubble; false where it has no room. */
@@ -1331,6 +1366,7 @@ public final class Castle {
             double p = q.depth(x, z);
             if (p < 1 || p >= q.thick || q.walk(x, z) != y) return false;
             for (Tower o : towers) if (o.in(x, z)) return false;
+            for (Ward o : wards) if (o != q && o.gate.kind > 0 && CastleLayout.gated(o.gate, x, z, 0)) return false;   // the gatehouse of the older ward stands in it
             return !older(q, x, z);
         }
 
@@ -2066,6 +2102,24 @@ public final class Castle {
         }
 
         // ================================================================================================= light
+
+        /** Takes away lamps and torches that nothing holds any more: they would fall when the blocks are set, and nobody would have put another light there. */
+        private void loose() {
+            for (int y = base + k.top() + 1; y > base - 28; y--) for (int z = 0; z < l.d; z++) for (int x = 0; x < l.w; x++) {
+                if (!k.drawn(x, y - base, z)) continue;
+                BlockState b = k.at(x, y - base, z);
+                if (!Kit.isLight(b)) continue;
+                if (b.getBlock() instanceof net.minecraft.world.level.block.LanternBlock) {
+                    if (!b.getValue(BlockStateProperties.HANGING) || holds(at(x, y + 1, z), Direction.DOWN) || slab(at(x, y + 1, z)) || at(x, y + 1, z).isAir() && holds(at(x, y + 2, z), Direction.DOWN)) continue;
+                    set(x, y, z, holds(at(x, y - 1, z), Direction.UP) ? b.setValue(BlockStateProperties.HANGING, false) : AIR);
+                } else if (k.unheld(x, y - base, z)) set(x, y, z, AIR);
+            }
+        }
+
+        /** Whether a lamp holds on to that side of a block (as {@link Kit#flush} sees it). */
+        private static boolean holds(BlockState b, Direction side) {
+            return !(b.getBlock() instanceof net.minecraft.world.level.block.FenceGateBlock) && b.isFaceSturdy(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO, side, net.minecraft.world.level.block.SupportType.CENTER);
+        }
 
         /** Puts torches where it would be dark enough for monsters: on floors, walks and yards inside the walls. */
         private void lights() {
