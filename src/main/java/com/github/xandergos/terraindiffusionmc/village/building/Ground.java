@@ -69,7 +69,7 @@ final class Ground {
         double q = Stonework.patch(k.worldX(x, z), 0, k.worldZ(x, z), 3, 1, 43);
         int g = k.ground(x, z);
         for (int j = Math.max(-30, g - 1); j < y - 1; j++) k.set(x, j, z, l.stone.at(x, j, z));
-        k.set(x, y - 1, z, q < 0.4 ? l.p.rubble() : q < 0.7 ? B("gravel") : B(l.p.arid() ? "coarse_dirt" : "dirt_path"));
+        k.set(x, y - 1, z, q < 0.4 || l.t == Tradition.DESERT ? l.p.rubble() : q < 0.7 ? B("gravel") : B(l.p.arid() ? "coarse_dirt" : "dirt_path"));
         for (int j = y; j <= Math.max(y + 1, g); j++) if (j > y || !(k.at(x, j, z).getBlock() instanceof net.minecraft.world.level.block.StairBlock)) k.set(x, j, z, Frame.AIR);
     }
 }
