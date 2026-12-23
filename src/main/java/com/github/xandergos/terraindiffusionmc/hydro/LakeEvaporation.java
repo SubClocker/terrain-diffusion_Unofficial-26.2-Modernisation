@@ -19,7 +19,12 @@ public final class LakeEvaporation {
 
     /** Evaporation (mm/yr) of a lake at {@code height} m above the sea, where the air's yearly mean is {@code t} degC. */
     public static double at(double t, double height) {
-        return fromSeaLevel(t + LAPSE * Math.max(0, height), height);
+        return at(t, height, LAPSE);
+    }
+
+    /** The same where the temperature given falls by {@code lapse} K per m of height. */
+    public static double at(double t, double height, double lapse) {
+        return fromSeaLevel(t + lapse * Math.max(0, height), height);
     }
 
     /** The same from the temperature at sea level. */
