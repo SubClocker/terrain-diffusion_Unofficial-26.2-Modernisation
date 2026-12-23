@@ -275,9 +275,9 @@ abstract class PlanStreets extends PlanMarket {
                 boolean edge = q.edge(a, k);
                 l.claim(x, z, edge ? Layout.QUAY_EDGE : Layout.QUAY, L, 0);
                 double u = SettlementIndex.unit(SettlementIndex.mix(s.seed() + 9, x, z)), v = Layout.noise(x, z, 5, s.seed());
-                boolean slab = !edge && u < 0.5;
+                boolean slab = !edge && u < (v < 0.42 ? 0.06 : v < 0.5 ? 0.45 : 0.9);   // relaid here and there with the second stone, in patches; light stone in the kerb only
                 BlockState top = switch (q.kind) {
-                    case STONE -> edge || Math.floorMod(a, 6) == 0 ? stones.flag() : Math.floorMod(a + (k & 1) * 3, 6) == 3 ? stones.other() : u < 0.08 * damp ? stones.mossy() : stones.sett();
+                    case STONE -> edge ? stones.flag() : slab ? stones.other() : u > 1 - 0.1 * damp ? stones.mossy() : stones.sett();
                     case TIMBER -> edge || k == f - 1 ? pal.planks() : paved ? stones.sett() : Things.s(Blocks.GRAVEL);
                     case RUBBLE -> edge ? stones.sett() : v < 0.3 ? Things.s(Blocks.DIRT_PATH) : u < 0.12 ? Things.s(Blocks.COBBLESTONE) : Things.s(Blocks.GRAVEL);
                     default -> edge ? Things.s(Blocks.COARSE_DIRT) : v < 0.4 ? Things.s(Blocks.GRAVEL) : Things.s(Blocks.DIRT_PATH);

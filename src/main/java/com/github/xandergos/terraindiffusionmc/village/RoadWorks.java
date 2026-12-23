@@ -496,13 +496,23 @@ final class RoadWorks {
         for (int r = 3; r < 9; r++)
             for (int a = 0; a < 16; a++) {
                 int x = (int) Math.floor(w.r.x[i] + Math.cos(a * Math.PI / 8) * r), z = (int) Math.floor(w.r.z[i] + Math.sin(a * Math.PI / 8) * r);
-                if (!l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 1 || l.trunk(x, z)) continue;
+                if (!l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 1 || l.trunk(x, z) || !clear(x, z)) continue;
                 Direction f = null;
                 for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + 2 * d.getStepX(), z + 2 * d.getStepZ()) || l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
                 if (f == null) continue;
                 Things.signpost(l, x, z, t.ground(x, z), f, all, pals[w.order]);
                 return;
             }
+    }
+
+    /** Whether a wagon on a main road passes a thing in this column with room to spare. */
+    private boolean clear(int x, int z) {
+        for (RoadTile.Way q : ways) {
+            if (q.cls() > RoadNetwork.TRUNK) continue;
+            int j = q.r.nearest(x + 0.5, z + 0.5);
+            if (Math.hypot(q.r.x[j] - x - 0.5, q.r.z[j] - z - 0.5) < Math.max(3.5, q.r.p.half + 1)) return false;
+        }
+        return true;
     }
 
     private static double rest(SettlementIndex.Settlement s, double arc) {

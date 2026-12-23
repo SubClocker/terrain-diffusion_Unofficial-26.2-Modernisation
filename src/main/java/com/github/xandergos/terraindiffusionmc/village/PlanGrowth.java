@@ -787,9 +787,9 @@ abstract class PlanGrowth extends PlanReach {
         return closed || core(here, k);
     }
 
-    /** What stands in a row where the ground is dear: narrow houses, on the steppe and in the savanna shops, for people live round courts there. */
+    /** What stands in a row where the ground is dear: narrow houses, on the steppe and in the savanna shops between houses that turn the wall of a court to the street. */
     BuildingType narrow() {
-        return courts ? BuildingType.SHOP_HOUSE : BuildingType.ROW_HOUSE;
+        return courts && plots.size() % 3 == 0 ? BuildingType.SHOP_HOUSE : BuildingType.ROW_HOUSE;
     }
 
     /**
@@ -1055,9 +1055,10 @@ abstract class PlanGrowth extends PlanReach {
         double let = Math.max(k, founded) >= 60 && !square && flats < 0.09 * k ? main ? 0.09 : 0.16 : 0, tall = (square ? 0.24 : main ? 0.12 : 0.03) * (0.4 + wealth), shop = square ? 0.36 : main ? 0.16 + 0.12 * near : 0.04;
         BuildingType b = u < let ? BuildingType.TENEMENT : u < let + tall ? BuildingType.HOUSE_TALL : u < let + tall + shop ? BuildingType.SHOP_HOUSE : u < let + tall + shop + 0.08 ? BuildingType.HOUSE : BuildingType.ROW_HOUSE;
         // (people of the steppe and the savanna live round a court; its wall and gate are the front, shops stand between)
-        if (courts && near > 0.25 && (b == BuildingType.ROW_HOUSE || b == BuildingType.HOUSE || b == BuildingType.HOUSE_TALL)) b = u < let + tall + shop + 0.08 || q < 0.65 ? BuildingType.COURTYARD_HOUSE : BuildingType.SHOP_HOUSE;
+        if (courts && near > 0.25 && (b == BuildingType.ROW_HOUSE || b == BuildingType.HOUSE || b == BuildingType.HOUSE_TALL)) b = u < let + tall + shop + 0.08 || q < 0.4 ? BuildingType.COURTYARD_HOUSE : q < 0.72 ? BuildingType.ROW_HOUSE : BuildingType.SHOP_HOUSE;
         return new int[]{b.ordinal(), switch (b) {
             case COURTYARD_HOUSE -> 0;
+            case ROW_HOUSE -> courts ? 1 + (int) (rand() * 2) : (int) (q * 3);   // a court takes a plot of thirteen blocks
             case TENEMENT -> q < 0.5 ? 0 : q < 0.85 || k < 90 ? 1 : 2;
             case HOUSE_TALL -> q < 0.75 ? 0 : 1;
             case HOUSE -> q < 0.6 ? 0 : 1;

@@ -854,6 +854,16 @@ abstract class PlanFurniture extends PlanSquares {
         }
     }
 
+    /** Whether a thing in this column would stand in the way of a wagon that drives through on one of the main streets. */
+    private boolean inTheWay(int x, int z) {
+        for (Way w : ways) {
+            if (w.rank != 0) continue;
+            int j = w.r.nearest(x + 0.5, z + 0.5);
+            if (Math.hypot(w.r.x[j] - x - 0.5, w.r.z[j] - z - 0.5) < 3.5) return true;
+        }
+        return false;
+    }
+
     /** Where the roads part: names, distances and arrows. */
     void signpost() {
         if (entries.isEmpty()) return;
@@ -861,13 +871,13 @@ abstract class PlanFurniture extends PlanSquares {
         List<Things.Way> all = new ArrayList<>();
         for (Entry e : entries) all.add(new Things.Way(SettlementNames.of(e.link().other(s)), e.link().length() + Math.hypot(e.x() - cx, e.z() - cz) + e.link().other(s).coreRadius() + RoadNetwork.JOINT, Math.atan2(e.z() - cz, e.x() - cx)));
         int mid = l.y((int) Math.floor(cx), (int) Math.floor(cz));
-        for (int r = 2; r < 24; r++)
+        for (int r = 2; r < 32; r++)
             for (int a = 0; a < 16; a++) {
                 double g = a * Math.PI / 8 + 0.2;
                 int x = (int) Math.floor(cx + Math.cos(g) * r), z = (int) Math.floor(cz + Math.sin(g) * r), y = l.y(x, z);
                 Direction f = null;   // the boards face the way
                 for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
-                if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4)) || l.trunk(x, z)) continue;
+                if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4)) || l.trunk(x, z) || inTheWay(x, z)) continue;
                 Things.signpost(l, x, z, y, f, all, pal);
                 return;
             }

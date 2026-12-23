@@ -39,6 +39,7 @@ final class StreetLight {
 
     /** Hangs what is missing and returns how many columns stay dark. */
     int run() {
+        if (f.wealth <= 0.35) f.p.notes.add("back lanes without lamps");
         for (int[] o : s.lamps()) spread(light, o[0], o[1], o[2]);
         boolean[] near = near();
         List<int[]> dark = new ArrayList<>();
