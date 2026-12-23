@@ -457,6 +457,8 @@ public final class BiomeClassifier {
         float highWater;
         /** Ground a river has built (0..1), its age (0 youngest .. 1), its salt (0..1) and its wave-built sand (0..1). */
         float delta, deltaAge, deltaSalt, deltaBeach;
+        /** Level (m) the water of a delta's arms and basins stands at (NaN unknown). */
+        float deltaWater;
 
         void water(WaterContext w, int idx) {
             riverDist = w != null && w.riverDist() != null ? w.riverDist()[idx] : WaterContext.NEAR_MAX;
@@ -470,6 +472,7 @@ public final class BiomeClassifier {
             deltaAge = delta > 0f && w.deltaAge() != null ? w.deltaAge()[idx] : 1f;
             deltaSalt = delta > 0f && w.deltaSalt() != null ? w.deltaSalt()[idx] : 0f;
             deltaBeach = delta > 0f && w.deltaBeach() != null ? w.deltaBeach()[idx] : 0f;
+            deltaWater = delta > 0f && w.deltaWater() != null ? w.deltaWater()[idx] : Float.NaN;
             wetKnown = false;
             river = w != null && w.riverside() != null ? w.riverside()[idx] : 0f;
             waterNear = w != null && w.waterNear() != null ? w.waterNear()[idx] : 0f;
@@ -1136,6 +1139,9 @@ public final class BiomeClassifier {
     /** Height (m) above its arm from which the rims (natural levees) of a delta carry forest. */
     static final float DELTA_RIM = 0.9f;
 
+    /** Farthest (m) from its arm a natural levee reaches. */
+    static final float DELTA_LEVEE = 400f;
+
     /**
      * Ground a river has built, the bars, islands and plain between the arms of a delta: the river's own floods keep it
      * wet, so its plants follow the height above the arm, the age and the salt of the ground and only then the rain.
@@ -1152,9 +1158,11 @@ public final class BiomeClassifier {
         if (x.delta < 0.5f + 0.35f * x.detail) return null;   // the plain ends in patches
         x.wetness();   // from the pixel's own climate, for the variants
         boolean arm = x.riverDist < WaterContext.NEAR_MAX;
-        // rims stand beside their arm: ground far from every arm is a basin
-        float h = (arm ? x.elev - x.riverLevel : 0.3f) + 0.15f * x.detail;
+        // (without the plain's own water level: over the arm, and far from every arm a basin)
+        float h = (!Float.isNaN(x.deltaWater) ? x.elev - x.deltaWater : arm ? x.elev - x.riverLevel : 0.3f) + 0.15f * x.detail;
         boolean low = h < DELTA_MARSH, rim = h >= DELTA_RIM;
+        // rims stand beside their arm; high ground far from every arm is a ridge of an old beach, and dry
+        if (rim && !Float.isNaN(x.deltaWater) && x.riverDist > DELTA_LEVEE * (1f + 0.5f * x.detail)) return null;
         float age = x.deltaAge, salt = x.deltaSalt, patch = x.patch + 0.5f * x.detail;
         if (age < 0.05f && h < 0.35f) return TIDAL_MUDFLATS;
 

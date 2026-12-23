@@ -167,6 +167,8 @@ The coast biomes are as wide as the coast that makes them. Behind them the fores
 | Dry country (A < 0.65) | | reeds and a gallery of trees along the arms; behind them steppe or grassland, and in the desert bare clay |
 | North of the trees | | Wet Sedge Tundra, Shrub Tundra on the rims |
 
+The height counts from the level the plain's own water stands at: that of the arms beside them and, between them, a smooth surface falling from the head of the delta to the sea. High ground further than about 400 m from every arm is no levee but the ridge of an old beach or a rise of the old plain; it is dry and carries the biome its climate has elsewhere, while the wet hollows between the ridges follow the table (in the Danube delta oak and ash stand on the old beach ridges, marsh between them).
+
 Sand that the waves built at the outer edge stays with the coast's rule. Outside deltas nothing changes.
 
 The rule was set against 35 real deltas (ESA WorldCover 2021 in boxes drawn by hand, climate from ERA5, water, fields and towns left out). The game's column is the rule on **one made-up plain** 15 km long, with arms every 1.7 km, under each delta's climate; the real shapes differ in age, salt and height, so only the order of size can agree. Share of the land in %, woods and scrub / marsh / grass / bare / mangrove:
