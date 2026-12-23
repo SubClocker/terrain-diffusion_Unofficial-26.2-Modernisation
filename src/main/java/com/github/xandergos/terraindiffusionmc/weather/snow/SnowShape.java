@@ -34,7 +34,7 @@ final class SnowShape {
     private static final float SCOURS = 0.45f, MOAT = 0.2f, DRIFT = 0.5f;
     /**
      * Layers of difference that a step up can be and still be walked (1.25 blocks), and how many such steps in a row, away
-     * from something built, are looked at.
+     * from something built or a trunk, are looked at.
      */
     private static final int WALKED = 10, STAIRS = 4;
 
@@ -60,8 +60,8 @@ final class SnowShape {
     private final short[] h = new short[SIDE * SIDE];
     private final byte[] kind = new byte[SIDE * SIDE];
     private int base = Integer.MIN_VALUE;
-    /** Whether anything built is near. */
-    private boolean built;
+    /** Whether anything built is near, and any trunk. */
+    private boolean built, wood;
     /** Whether snow holds on a column. */
     private final boolean[] holds = new boolean[SIDE * SIDE];
     private float[] d = new float[SIDE * SIDE], o = new float[SIDE * SIDE];
@@ -103,8 +103,8 @@ final class SnowShape {
             for (int i = 0; i < SIDE; i++) {
                 int v = g.at(x0 - RIM + i, z0 - RIM + j), at = j * SIDE + i;
                 kind[at] = (byte) (v & 3);
-                if ((v & 3) == NONE) continue;
                 if ((v & 3) == BUILT) built = true;
+                else if ((v & 3) != LAND) wood = true;
                 if (base == Integer.MIN_VALUE) base = v >> 2;
                 h[at] = (short) Math.max(-30000, Math.min(30000, (v >> 2) - base));
             }
@@ -251,14 +251,14 @@ final class SnowShape {
 
     /**
      * The fewest layers a column has when much snow lies and it may carry {@code m}: a street can be bare and a path is a
-     * little lower than a block, and against a wall lies one layer.
+     * little lower than a block; against a wall lies one layer, against a trunk two.
      */
     private int fewest(int at, int m) {
         if (kind[at] == BUILT) return 0;
-        if (m > 3 || !built) return m;
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; (built || wood) && k < 4; k++) {
             int q = at + around(k);
             if (kind[q] == BUILT && h[q] > h[at]) return 1;
+            if (kind[q] == NONE && h[q] > h[at] || kind[q] == TAKEN && h[q] == h[at]) m = Math.min(m, 2);
         }
         return m;
     }
@@ -270,9 +270,9 @@ final class SnowShape {
     }
 
     private void finish() {
-        // the most layers by itself, and then where the ground lets one walk up, step by step away from streets and walls
+        // the most layers by itself, and then where the ground lets one walk up, step by step away from streets, walls and trunks
         byte[] m = new byte[SIDE * SIDE], n = new byte[SIDE * SIDE];
-        boolean less = false;
+        boolean less = wood;
         for (int j = RIM - STAIRS; j < RIM + 16 + STAIRS; j++) {
             for (int i = RIM - STAIRS; i < RIM + 16 + STAIRS; i++) {
                 int at = j * SIDE + i;

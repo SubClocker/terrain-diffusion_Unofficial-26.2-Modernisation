@@ -234,7 +234,15 @@ public class SnowpackCheck {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         System.setOut(out);
-        village(hills);
+        walked("a village on hills", (x, z) -> {
+            int y = hills.at(x, z) >> 2;
+            boolean house = (x & 31) > 12 && (x & 31) < 20 && (z & 15) > 4 && (z & 15) < 11;
+            return house ? y + 6 << 2 | SnowShape.BUILT : y << 2 | ((x & 31) == 4 || (x & 31) == 5 || (z & 63) == 30 ? SnowShape.BUILT : SnowShape.LAND);
+        });
+        walked("a forest on hills", (x, z) -> {
+            int y = hills.at(x, z) >> 2, tree = (x * 73 + z * 151 & 127);
+            return tree == 7 ? y + 14 << 2 | SnowShape.NONE : y << 2 | (tree == 50 ? SnowShape.TAKEN : SnowShape.LAND);
+        });
         // a boulder three blocks high on flat ground, the wind blowing to +X
         SnowShape.Grounds stone = (x, z) -> (x >= 6 && x <= 7 && z >= 6 && z <= 7 ? 73 : 70) << 2 | SnowShape.LAND;
         SnowShape b = SnowShape.of(stone, 0, 0, 0);
@@ -257,37 +265,33 @@ public class SnowpackCheck {
         ok(bare > 100 && walked > 300 && shut == 0, "snow on a mountainside shuts none of " + walked + " steps that were walked before (" + shut + "), " + bare + " columns are too steep for it");
     }
 
-    /** Paths and houses on hills: from a bare path and from the thin snow at a wall one walks up all the way one could before. */
-    private static void village(SnowShape.Grounds hills) {
-        SnowShape.Grounds g = (x, z) -> {
-            int y = hills.at(x, z) >> 2;
-            boolean house = (x & 31) > 12 && (x & 31) < 20 && (z & 15) > 4 && (z & 15) < 11;
-            return house ? y + 6 << 2 | SnowShape.BUILT : y << 2 | ((x & 31) == 4 || (x & 31) == 5 || (z & 63) == 30 ? SnowShape.BUILT : SnowShape.LAND);
-        };
+    /** From a bare path, from the thin snow at a wall and from that at a trunk one walks up all the way one could before. */
+    private static void walked(String where, SnowShape.Grounds g) {
         int[][] stands = new int[128][128];
         for (int c = 0; c < 64; c++) {
             SnowShape a = SnowShape.of(g, 16 * (c & 7), 16 * (c >> 3), 0.6);
             for (int q = 0; q < 256; q++) {
                 int x = 16 * (c & 7) + (q & 15), z = 16 * (c >> 3) + (q >> 4), v = g.at(x, z);
                 int l = SnowField.layers(a.depth(1.2f, q & 15, q >> 4), a.most(q & 15, q >> 4));
-                boolean wall = false;
+                boolean wall = false, trunk = false;
                 for (int k = 0; k < 4; k++) {
                     int w = g.at(x + (k == 0 ? 1 : k == 1 ? -1 : 0), z + (k == 2 ? 1 : k == 3 ? -1 : 0));
                     wall |= (w & 3) == SnowShape.BUILT && w >> 2 > v >> 2;
+                    trunk |= (w & 3) == SnowShape.NONE || (w & 3) == SnowShape.TAKEN && w >> 2 == v >> 2;
                 }
                 // in sixteenths; the game's snow bears one a layer lower than it looks, and a path is a sixteenth lower than a block
-                stands[x][z] = 16 * (v >> 2) + ((v & 3) == SnowShape.BUILT ? -1 : 2 * Math.max(0, (wall ? Math.min(1, l) : l) - 1));
+                stands[x][z] = 16 * (v >> 2) + ((v & 3) == SnowShape.BUILT ? -1 : 2 * Math.max(0, (wall ? Math.min(1, l) : trunk ? Math.min(2, l) : l) - 1));
             }
         }
         int steps = 0, shut = 0, deep = 0;
         for (int x = 0; x < 127; x++) for (int z = 0; z < 127; z++) for (int k = 0; k < 2; k++) {
             int u = g.at(x, z), v = g.at(x + 1 - k, z + k);
-            if (Math.abs((u >> 2) - (v >> 2)) > 1) continue;
+            if (Math.abs((u >> 2) - (v >> 2)) > 1 || (u & 3) == SnowShape.TAKEN || (v & 3) == SnowShape.TAKEN) continue;
             steps++;
             if (Math.abs(stands[x][z] - stands[x + 1 - k][z + k]) > 20) shut++;
             if (stands[x][z] - 16 * (u >> 2) >= 12) deep++;
         }
-        ok(steps > 20000 && shut == 0 && deep > 5000, "a village on hills in deep snow: " + shut + " of " + steps + " steps between path, wall and field are shut (" + deep + " in seven layers and more)");
+        ok(steps > 20000 && shut == 0 && deep > 5000, where + " in deep snow: " + shut + " of " + steps + " steps are shut (" + deep + " in seven layers and more)");
     }
 
     /** The height one stands at, in eighths of a block. */
