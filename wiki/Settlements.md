@@ -245,9 +245,19 @@ up, with bends where the hill is steeper; to a watch tower it is a path.
 - **Before the walls** the trees are cut, with scree and nettles at the foot of the wall, a trodden path round it, and a barn or a
   stable beside the way.
 
-**Who is there.** Villagers live and work in the castle of a town, with one to three iron golems, and its banners hang at the gate.
-Pillagers hold castles that are half fallen down: a breach with its stones below it, closed with logs, a tower open on one side,
-burnt rafters, dark banners, tents, a lean-to and a camp fire in the yard, and 4 to 16 of them with a captain. A ruin belongs to nobody, and grass, bushes and vines grow on its walls.
+**Who is there.** Villagers live and work in the castle of a town, iron golems guard it, and its banners hang at the gate.
+Pillagers hold castles that are half fallen down: a breach one can walk through, with its stones below it and a palisade with a
+wicket across the gap, a tower open on one side, burnt rafters, bushes and moss on the broken walls. They live there: dark banners,
+tents and a lean-to in the yard, more tents before the gate, fires whose smoke is seen from afar, and ladders where the
+breach has cut the wall off from its stairs. Often only a footpath with steps leads up. A ruin belongs to nobody, and grass, bushes
+and vines grow on its walls. No castle has more than these:
+
+| Size | Villagers | Iron golems | Animals | Pillagers, their captain among them |
+|---|---|---|---|---|
+| Watch tower | 2 | 1 | 2 | 4 |
+| Small | 6 | 1 | 5 | 7 |
+| Middle | 12 | 2 | 9 | 11 |
+| Large | 18 | 3 | 13 | 16 |
 
 Shapes, sizes and numbers are a choice of the mod.
 
