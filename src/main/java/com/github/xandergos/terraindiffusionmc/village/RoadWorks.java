@@ -113,6 +113,7 @@ final class RoadWorks {
             Bridges.causeway(l, (int) Math.floor(end.x), (int) Math.floor(end.z), end.edge == 0 ? 1 : end.edge == 1 ? -1 : 0, end.edge == 2 ? 1 : end.edge == 3 ? -1 : 0, len,
                     q -> (int) Math.round(2 * (end.own + (y1 - end.own) * q / len + (end.y - end.own) * Math.max(0, 1 - q / 10.0))), wi, stone, pal, k.key);
         }
+        Bridges.boards(l, w.r, wi, stone, pal, k.key);
         for (Route.Span sp : w.r.spans) {
             Bridges.Job job = new Bridges.Job(pal, 2 * wi + 1, w.cls() == RoadNetwork.PATH, w.cls() <= RoadNetwork.TRUNK, wealth, SettlementIndex.mix(k.key, sp.cross(), sp.from()));
             String s = Bridges.build(l, w.r, sp, job) + " " + sp.length();
@@ -457,7 +458,7 @@ final class RoadWorks {
     private void junction(RoadTile.Way w) {
         RoadNetwork.Link k = w.pass.link();
         for (int e = 0; e < 2; e++) {
-            if ((e == 0 ? w.in : w.out) != null) continue;
+            if ((e == 0 ? w.in : w.out) != null || (e == 0 ? w.shore0 : w.shore1)) continue;
             int i = e == 0 ? 0 : w.r.n - 1;
             RoadTile.Way o = null;
             int oi = 0;

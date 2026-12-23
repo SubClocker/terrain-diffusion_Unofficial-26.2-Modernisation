@@ -95,6 +95,11 @@ public final class GrowthCheck {
             case "gentle slope", "slope", "steep slope" -> y = 220 - a * (ground.equals("slope") ? 0.18 : ground.equals("steep slope") ? 0.28 : 0.1) + roll;
             case "hill" -> y = 74 + 46 * Math.exp(-(dx * dx + dz * dz) / (2 * 85 * 85)) + roll;
             case "ridges" -> y = 90 + 46 * noise(x, z, 210, 6) + roll;
+            case "country" -> {   // hills and valleys as the roads between places meet them, a river across them every 1,100 blocks
+                double m = z + 120 * noise(x, 0, 500, 8) + 30 * noise(x, 0, 130, 9), d = Math.abs(m - 1100 * Math.floor(m / 1100) - 550), hills = 70 * (noise(x, z, 620, 6) + 0.5) + 34 * noise(x, z, 210, 7);
+                if (d < 9) return new int[]{(int) (69 - (int) (2 * Math.sqrt(1 - d / 9))), 70, 0};
+                y = Math.max(70.6, 71.3 + (Math.max(0, hills) + roll) * sm(d, 20, 260) + 0.03 * Math.min(60, d - 9));
+            }
             case "river", "wide river", "valley", "meet" -> {
                 double wide = ground.equals("wide river") ? 26 : 12, d, level, reach;
                 if (ground.equals("meet")) {
@@ -148,15 +153,17 @@ public final class GrowthCheck {
 
     private static final Map<String, Integer> out = new TreeMap<>();
     private static String leaks = "";
-    private static int drawn, broken, thin, houses, warned, flooded, waterside, doors, shut, barred, noticed;
+    private static int drawn, broken, thin, houses, flooded, waterside, doors, shut, barred, noticed;
+    static int warned;
     /** More animals than this in one chunk, or in a place with its fields, would cost the game dearly. */
     private static final int CROWD = 16, HERD = 160;
     private static int animals, crowd;
+    private static BridgeEnds bridges;
     private static String crowded = "";
     private static String fault = "", runs = "", closed = "";
 
     /** The land with what has been put on it; {@code all}: every column may be written, not only those of the chunk being drawn. */
-    private static final class Ground implements BlockSink {
+    static class Ground implements BlockSink {
         private static final BlockState STONE = Blocks.STONE.defaultBlockState(), DIRT = Blocks.DIRT.defaultBlockState(), GRASS = Blocks.GRASS_BLOCK.defaultBlockState(),
                 WATER = Blocks.WATER.defaultBlockState(), AIR = Blocks.AIR.defaultBlockState();
         final Map<Long, BlockState> put = new HashMap<>();
@@ -171,7 +178,12 @@ public final class GrowthCheck {
         }
 
         private int[] column(int x, int z) {
-            return columns.computeIfAbsent(BlockPos.asLong(x, 0, z), k -> at(x, z));
+            return columns.computeIfAbsent(BlockPos.asLong(x, 0, z), k -> land(x, z));
+        }
+
+        /** The bare ground: {height, water level}. */
+        int[] land(int x, int z) {
+            return GrowthCheck.at(x, z);
         }
 
         @Override
@@ -242,12 +254,12 @@ public final class GrowthCheck {
     }
 
     /** Where the feet are of somebody who comes to a column from {@code from}: at most one block up or down and two blocks of room; MIN_VALUE where nobody can. */
-    private static int feet(Ground g, int x, int from, int z) {
+    static int feet(Ground g, int x, int from, int z) {
         for (int y = from + 1; y >= from - 1; y--) if (g.get(x, y - 1, z).blocksMotion() && open(g.get(x, y, z)) && open(g.get(x, y + 1, z))) return y;
         return Integer.MIN_VALUE;
     }
 
-    private static boolean open(BlockState s) {
+    static boolean open(BlockState s) {
         return !s.blocksMotion() || s.getBlock() instanceof DoorBlock || s.getBlock() instanceof FenceGateBlock || s.getBlock() instanceof TrapDoorBlock;
     }
 
@@ -430,6 +442,24 @@ public final class GrowthCheck {
         int over = p.rejected ? 0 : overRiver(p);
         filled += over;
         double took = (System.nanoTime() - t0) / 1e9;
+        if (!p.rejected) {
+            int T = Terrain.size();
+            BridgeEnds b = new BridgeEnds();
+            if (bridges == null) bridges = new BridgeEnds();
+            b.look(p.gx0 - 64, p.gz0 - 64, p.gx0 + p.gw + 64, p.gz0 + p.gh + 64);
+            for (int z = Math.floorDiv(p.gz0, T); z * T < p.gz0 + p.gh; z++) for (int x = Math.floorDiv(p.gx0, T); x * T < p.gx0 + p.gw; x++) b.edges(x * T, z * T);
+            bridges.open += b.open;
+            bridges.longest = Math.max(bridges.longest, b.longest);
+            bridges.bridges += b.bridges;
+            bridges.cut += b.cut;
+            bridges.wet += b.wet;
+            bridges.edges += b.edges;
+            bridges.decks += b.decks;
+            bridges.deep += b.deep;
+            bridges.amiss += b.amiss;
+            bridges.where += b.where;
+            bridges.lost += b.lost;
+        }
         String ill = p.rejected ? "" : draw(p, FIELDS || no % 10 == 0);
         double share = p.rejected ? 0 : p.placedBuildings / (double) Math.max(1, p.targetBuildings);
         System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
@@ -437,12 +467,12 @@ public final class GrowthCheck {
         return share;
     }
 
-    public static void main(String[] args) throws Exception {
+    /** The game's lists, and a world whose list of places does not need the terrain models. */
+    static void prepare(String game) throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         listen();
-        SettlementListCheck.game(Path.of(args[0]));
-        int places = args.length > 1 ? Integer.parseInt(args[1]) : 220;
+        SettlementListCheck.game(Path.of(game));
         SiteSurvey.source = (i, j, n) -> {
             float[][] d = new float[6][n * n];
             Arrays.fill(d[0], 100);
@@ -463,6 +493,25 @@ public final class GrowthCheck {
         scale.set(null, 4);
         SettlementIndex.setForTools(4, 11, 1.0);
         SettlementIndex.clear();
+    }
+
+    /** The rolling country with its rivers, in a climate by its number, far and wide. */
+    static void country(int air) {
+        ground = "country";
+        seed = 100 + air;
+        climate(CLIMATE[air]);
+        SettlementIndex.clear();
+        Terrain.source = GrowthCheck::tile;
+        Country.source = GrowthCheck::sheet;
+        Terrain.clear();
+        RoadNetwork.clear();
+        SettlementPlanner.clearCache();
+        RoadTile.clear();
+    }
+
+    public static void main(String[] args) throws Exception {
+        prepare(args[0]);
+        int places = args.length > 1 ? Integer.parseInt(args[1]) : 220;
         Set<Integer> only = new HashSet<>();
         for (int i = 2; i < args.length; i++) only.add(Integer.parseInt(args[i]));
         int few = 0;
@@ -487,11 +536,12 @@ public final class GrowthCheck {
         System.out.println((filled == 0 ? "PASS " : "FAIL ") + filled + " columns of rivers are built over by something else than bridges and jetties");
         boolean whole = broken == 0 && thin == 0 && warned == 0;
         System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
+        boolean linked = bridges == null || bridges.report();
         System.out.println((crowded.isEmpty() ? "PASS " : "FAIL ") + "at most " + animals + " animals in a place, " + crowd + " in one chunk" + crowded);
         System.out.println((flooded == 0 ? "PASS " : "FAIL ") + flooded + " of " + waterside + " houses by the water have some at their edge that stands higher than their floor" + runs);
         System.out.println((leaks.isEmpty() ? "PASS " : "FAIL ") + "cells beside water that the villages have opened: " + out + leaks);
         System.out.println((shut == 0 ? "PASS " : "FAIL ") + shut + " of " + doors + " front doors have no way to a street, two blocks high and without a jump of more than one" + closed);
         System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
-        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && crowded.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
+        System.exit(few == 0 && filled == 0 && whole && linked && flooded == 0 && crowded.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
     }
 }
