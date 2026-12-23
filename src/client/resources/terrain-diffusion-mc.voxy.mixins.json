@@ -1,0 +1,14 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.github.xandergos.terraindiffusionmc.mixin.voxy",
+  "plugin": "com.github.xandergos.terraindiffusionmc.mixin.voxy.VoxyMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "VoxyShaderLoaderMixin",
+    "VoxyShaderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

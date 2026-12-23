@@ -95,6 +95,12 @@ public final class SunWorld {
     private static void start(MinecraftServer s) {
         server = s;
         SunField.reset();
+        optionsChanged();
+    }
+
+    /** The options of the sun were changed, or a world starts (server thread): every player gets the sun they give. Without a world nothing is to do. */
+    public static void optionsChanged() {
+        if (server == null) return;
         SunField.setMaxLatitude(TerrainDiffusionConfig.readDouble("weather.sun.max_latitude", SunModel.PHI_MAX));
         applyMode();
     }
@@ -154,13 +160,21 @@ public final class SunWorld {
                 snap || !overworld));
     }
 
-    private static int setMode(CommandContext<CommandSourceStack> c, String mode) {
-        MinecraftServer s = c.getSource().getServer();
+    /** The world's own choice: climate, vanilla, or default (the option {@code weather.sun}). */
+    public static String mode(MinecraftServer s) {
+        return s.overworld().getDataStorage().computeIfAbsent(Settings.TYPE).mode;
+    }
+
+    public static void setMode(MinecraftServer s, String mode) {
         Settings st = s.overworld().getDataStorage().computeIfAbsent(Settings.TYPE);
         st.mode = mode;
         st.setDirty();
         server = s;
         applyMode();
+    }
+
+    private static int setMode(CommandContext<CommandSourceStack> c, String mode) {
+        setMode(c.getSource().getServer(), mode);
         c.getSource().sendSuccess(() -> Component.literal("Sun mode: " + mode + " -> "
                 + (LocalSun.serverClimate() ? "climate sun (local day length)" : "vanilla day")), true);
         return 1;

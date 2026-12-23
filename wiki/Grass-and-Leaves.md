@@ -47,7 +47,7 @@ restart is needed.
 | Distance | 2 to 32 chunks | 8 chunks | See [Distance](#distance) |
 
 In the settings file these are `short_grass`, `short_grass_density`, `short_grass_height`, `shaggy_leaves`,
-`shaggy_leaves_density` and `foliage_detail_distance` (see [[HUD Settings and Maps]]).
+`shaggy_leaves_density` and `foliage_detail_distance` (see [[All Settings]]).
 
 ## Resource packs
 

@@ -70,12 +70,12 @@ public final class TopoIndices {
 
     private static final int CACHE_BLOCKS = 128;
     /** Per block its wetness index ({@link #WB} wide) and, once a window needed them, the other channels. */
-    private static final Map<Key, float[][]> CACHE = new LinkedHashMap<>(128, 0.75f, true) {
+    private static final Map<Key, float[][]> CACHE = WorldCaches.kept(new LinkedHashMap<Key, float[][]>(128, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Key, float[][]> e) {
             return size() > CACHE_BLOCKS;
         }
-    };
+    });
 
     private TopoIndices() {
     }

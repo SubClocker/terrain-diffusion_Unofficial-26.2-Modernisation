@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.weather.sun;
 
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.weather.Seasons;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
@@ -49,9 +50,9 @@ public final class SunField {
     private static final double W0 = 0.01 * (Math.PI * RADIUS_M * RADIUS_M / 4.0) / (NODE_M * NODE_M);
 
     /** Node key → {land-mean φ (deg), land fraction}. */
-    private static final ConcurrentHashMap<Long, float[]> NODES = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, float[]> NODES = WorldCaches.kept(new ConcurrentHashMap<>());
     /** Lattice key → smoothed φ (deg). */
-    private static final ConcurrentHashMap<Long, Float> LATTICE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Float> LATTICE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int LATTICE_MAX = 400_000;
 
     private static volatile double override = Double.NaN;
@@ -126,6 +127,7 @@ public final class SunField {
         long k = key(ix, iz);
         Float f = LATTICE.get(k);
         if (f != null) return f;
+        int world = WorldCaches.number();
         long t0 = System.nanoTime();
         double x = ix * CELL_M, z = iz * CELL_M;
         long nx = (long) Math.floor(x / NODE_M), nz = (long) Math.floor(z / NODE_M);
@@ -148,7 +150,7 @@ public final class SunField {
         double val = s / sw;
         if (any) {   // nothing known yet (no pipeline): don't cache the sea default
             if (LATTICE.size() > LATTICE_MAX) LATTICE.clear();
-            LATTICE.put(k, (float) val);
+            WorldCaches.put(LATTICE, k, (float) val, world);
             latticeBuilt++;
         }
         nanos += System.nanoTime() - t0;
@@ -160,11 +162,12 @@ public final class SunField {
         long k = key(i, j);
         float[] n = NODES.get(k);
         if (n != null) return n;
+        int world = WorldCaches.number();
         int ci0 = (int) (j * NODE_CELLS), cj0 = (int) (i * NODE_CELLS);
         float[][] c = LocalTerrainProvider.conditioningClimate(ci0, cj0, ci0 + NODE_CELLS, cj0 + NODE_CELLS);
         if (c == null) return null;
         n = nodeValue(c);
-        NODES.put(k, n);
+        WorldCaches.put(NODES, k, n, world);
         nodesBuilt++;
         return n;
     }

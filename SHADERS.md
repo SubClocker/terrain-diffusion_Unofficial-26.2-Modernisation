@@ -139,6 +139,7 @@ All positions are world block coordinates, all heights block y.
 | `float uCloudTopAltitudeY` | tropopause, the highest storm tops (8–16 km, higher in warm air) |
 | `float uSeaLevelY` | sea level |
 | `float uDhRenderDistanceBlocks` | how far the world is drawn: the farthest of Distant Horizons', Voxy's and the view distance |
+| `vec2 uWorldCurve` | World Curvature: x 1 / (2 R) per block (0 flat), y the squared distance where the drop ends; see `td_sink` in `td_weather.glsl` and the wiki |
 | `vec2 uWindVector` | mean wind where the player is, m/s (x towards east, y towards south) |
 | `float uWindGust` | how far the gust now exceeds the mean wind, m/s |
 | `vec3 uLightningFlashPos` | where the last lightning flash lit the cloud |
