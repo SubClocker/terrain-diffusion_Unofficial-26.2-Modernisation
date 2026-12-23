@@ -82,7 +82,7 @@ public final class AmbientSoundHandler {
 
     /** One candidate's plan, carried through the budget. */
     private record Plan(AmbientMix.Cat cat, long key, SoundEvent event, float vol, float pitch, double x, double y, double z,
-                        Emitter existing, int variant, Surf surf) {
+                        Emitter existing, int variant, Surf surf, AmbientClusters.Cluster from) {
     }
 
     // ------------------------------------------------------------------
@@ -295,7 +295,7 @@ public final class AmbientSoundHandler {
                 boolean active = old != null && old.quiet < 60;
                 cands.add(new AmbientBudget.Candidate(cat, old != null ? old.key : k.key, audible, active,
                         old != null ? old.age : 0,
-                        new Plan(cat, old != null ? old.key : k.key, event, vol, pitch, px, py, pz, old, variant, sf)));
+                        new Plan(cat, old != null ? old.key : k.key, event, vol, pitch, px, py, pz, old, variant, sf, physics ? k : null)));
             }
         }
 
@@ -311,7 +311,7 @@ public final class AmbientSoundHandler {
             cands.add(new AmbientBudget.Candidate(AmbientMix.Cat.SURF_FAR, 1L, vol, old != null && old.quiet < 60,
                     old != null ? old.age : 0, new Plan(AmbientMix.Cat.SURF_FAR, 1L, WeatherSounds.AMBIENT_SURF_DISTANT, vol,
                     AmbientMix.clampPitch((1.0f - 0.05f * AmbientMix.clamp01(ht[0] / 3f)) * underPitch),
-                    ex, ey + 2, ez, old, 0, null)));
+                    ex, ey + 2, ez, old, 0, null, null)));
         }
 
         // the wind from its direction, and a gale whistling round a wall
@@ -375,7 +375,7 @@ public final class AmbientSoundHandler {
         Emitter old = first(AmbientMix.Cat.WIND, claimed);
         SoundEvent event = windEvent(windLayer);
         cands.add(new AmbientBudget.Candidate(AmbientMix.Cat.WIND, 2L, vol, old != null && old.quiet < 60, old != null ? old.age : 0,
-                new Plan(AmbientMix.Cat.WIND, 2L, event, vol, 1f, ex, ey, ez, old, windLayer, null)));
+                new Plan(AmbientMix.Cat.WIND, 2L, event, vol, 1f, ex, ey, ez, old, windLayer, null, null)));
         dTarget = vol > AmbientMix.MIN_AUDIBLE ? d : 0f;   // corrected in apply() if it does not get a channel
 
         // whistle: a windward ray meeting a wall 2 to 6 blocks off, partly sheltered
@@ -414,7 +414,7 @@ public final class AmbientSoundHandler {
         float aud = wv * AmbientMix.distGain((float) dist(hx, hy, hz, ex, ey, ez), AmbientMix.Cat.WHISTLE.range);
         cands.add(new AmbientBudget.Candidate(AmbientMix.Cat.WHISTLE, 3L, aud, wOld != null && wOld.quiet < 60,
                 wOld != null ? wOld.age : 0, new Plan(AmbientMix.Cat.WHISTLE, 3L, WeatherSounds.AMBIENT_WIND_WHISTLE, wv,
-                AmbientMix.whistlePitch(s, AmbientMix.detune(3L)), hx, hy, hz, wOld, 0, null)));
+                AmbientMix.whistlePitch(s, AmbientMix.detune(3L)), hx, hy, hz, wOld, 0, null, null)));
     }
 
     private static SoundEvent windEvent(int layer) {
@@ -458,6 +458,7 @@ public final class AmbientSoundHandler {
                 e.targetPitch = p.pitch();
                 e.target = p.vol();
                 e.physics = SoundPhysicsLink.at(p.x(), p.y(), p.z());
+                e.from(p.from());
                 e.snap(p.x(), p.y(), p.z());
                 if (e.positional) SoundPhysicsLink.start(e);
                 if (sounds.play(e) == SoundEngine.PlayResult.NOT_STARTED) {
@@ -474,6 +475,7 @@ public final class AmbientSoundHandler {
                 e.tx = p.x();
                 e.ty = p.y();
                 e.tz = p.z();
+                e.from(p.from());
             }
             e.quiet = c.audible < AmbientMix.MIN_AUDIBLE ? e.quiet + SELECT_EVERY : 0;
             keep.add(e);

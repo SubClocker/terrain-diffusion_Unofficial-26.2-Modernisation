@@ -45,7 +45,7 @@ final class MonasteryStand extends LoneStand {
     /** What stands for a monastery in its own frame; null where nothing found room. */
     static MonasteryStand of(Monasteries.Standing at) {
         Monasteries.Site s = at.site();
-        return KEPT.of(s.of().id(), at.shift(), () -> plan(s), () -> Monasteries.none(s.of()));
+        return KEPT.of(s.of().id(), s.of().world(), at.shift(), () -> plan(s), () -> Monasteries.none(s.of()));
     }
 
     private static MonasteryStand plan(Monasteries.Site s) {
@@ -60,7 +60,7 @@ final class MonasteryStand extends LoneStand {
         MonasteryPlan.Gate o = plan.gate();
         if (o != null) m.way(t, road, o.x(), o.y(), o.z(), o.out().getStepX(), o.out().getStepZ(), s.of().near().x(), s.of().near().s().z(), path(plan.size < 2 ? 0.6 : plan.size < 4 ? 1.1 : 1.6),
                 plan.size > 1 ? Paving.Kind.EARTH : Paving.Kind.TRAIL, pal, s.of().seed());
-        m.mark(plan.sites);
+        m.mark(plan.sites, 3);
         return m;
     }
 

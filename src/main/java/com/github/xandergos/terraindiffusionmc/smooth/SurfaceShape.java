@@ -35,6 +35,8 @@ public final class SurfaceShape {
     private static final int DIP_LEAST = -UNIT / 5, DIP_MOST = -UNIT * 3 / 10;
     /** The most a corner moves into ground that is one block thick. */
     private static final int THIN = UNIT / 4;
+    /** For leaves: a crown gets round edges and keeps its size, and a single block of leaves stays one. */
+    private static final int LEAF_MOST = UNIT * 5 / 16, LEAF_THIN = UNIT / 8;
     /** Weights of the six blocks across a corner along each axis, for soil and for rock, and how the blur changes along the axis. */
     static final int[] SOIL = {1, 2, 3, 3, 2, 1}, SOIL_SLOPE = {-1, -1, -1, 1, 1, 1};
     static final int[] ROCK = {0, 1, 3, 3, 1, 0}, ROCK_SLOPE = {-1, -3, -2, 2, 3, 1};
@@ -210,7 +212,7 @@ public final class SurfaceShape {
                 long s = g2 == 0 || hardly == all ? 0 : part((long) (SOIL_HALF - soil[0]) * UNIT * soil[a + 1], g2, MOST);
                 // the slope is taken twice here, so this is half of the way
                 long r = h2 == 0 ? 0 : part((long) (ROCK_HALF - hard[0]) * UNIT * hard[a + 1], h2, ROCK_MOST);
-                move = limit(full, roof, x, y, z, a, (int) Math.floorDiv(2 * (s * (all - hardly) + r * hardly) + all, 2L * all));
+                move = limit(full, roof, x, y, z, a, (int) Math.floorDiv(2 * (s * (all - hardly) + r * hardly) + all, 2L * all), THIN);
             }
             out[a] = move;
         }
@@ -229,6 +231,20 @@ public final class SurfaceShape {
         out[7] = up;
     }
 
+    /** After {@link #finish}: the move of a corner of a crown, smaller than on the ground and straight towards the surface. */
+    static void leafy(Full full, int x, int y, int z, int[] soil, int[] out) {
+        long g2 = square(soil);
+        if (g2 == 0) {
+            return;
+        }
+        int most = Math.max(Math.abs(soil[1]), Math.max(Math.abs(soil[2]), Math.abs(soil[3])));
+        double way = (double) (SOIL_HALF - soil[0]) * UNIT / g2, end = (double) LEAF_MOST / most;
+        way = Math.clamp(way, -end, end);
+        for (int a = 0; a < 3; a++) {
+            out[a] = limit(full, full, x, y, z, a, (int) Math.round(way * soil[a + 1]), LEAF_THIN);
+        }
+    }
+
     /** How much rock keeps its edges, in thousandths: on level ground and slopes, but not on walls and under overhangs. By how much the wider ground faces up, in thousandths. */
     public static int keeps(int up) {
         return Math.clamp((up - 350) * 4L, 0, 1000);
@@ -242,8 +258,8 @@ public final class SurfaceShape {
         return Math.max(-most, Math.min(most, Math.floorDiv(2 * a + b, 2 * b)));
     }
 
-    /** Keeps thin ground from vanishing and narrow ways from closing. */
-    private static int limit(Full full, Full roof, int x, int y, int z, int axis, int move) {
+    /** Keeps thin ground from vanishing, by moving at most {@code thin} into it, and narrow ways from closing. */
+    private static int limit(Full full, Full roof, int x, int y, int z, int axis, int move, int thin) {
         if (move == 0) {
             return 0;
         }
@@ -261,7 +277,7 @@ public final class SurfaceShape {
             boolean second = full.at(px + ux * (near + dir), py + uy * (near + dir), pz + uz * (near + dir));
             if (into) {
                 if (!second) {
-                    most = Math.min(most, THIN);
+                    most = Math.min(most, thin);
                 }
             } else if (second) {
                 return 0;

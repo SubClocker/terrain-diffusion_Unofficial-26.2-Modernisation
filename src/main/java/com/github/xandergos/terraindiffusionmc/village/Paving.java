@@ -56,12 +56,14 @@ final class Paving {
         static Stones of(Palette p) {
             String s = p.rubbleStem();
             return switch (s) {
-                case "diorite" -> of("andesite", "stone", "polished_diorite", "stone_brick", "stone_brick", "mossy_cobblestone");
-                case "sandstone" -> of("smooth_sandstone", "cut_sandstone", "sandstone", "stone_brick", "sandstone", null);
-                case "red_sandstone" -> of("smooth_red_sandstone", "cut_red_sandstone", "red_sandstone", "smooth_sandstone", "red_sandstone", null);
+                case "diorite" -> of("andesite", "cobblestone", "stone", "stone_brick", "stone_brick", "mossy_cobblestone");
+                // all sandstone looks the same from above: the setts are another stone, so that a street can be told from the sand
+                case "sandstone" -> p.arid() ? of("mud_brick", "granite", "smooth_sandstone", "polished_granite", "sandstone", null)
+                        : of("cobblestone", "andesite", "sandstone", "stone_brick", "sandstone", "mossy_cobblestone");
+                case "red_sandstone" -> of("granite", "mud_brick", "smooth_red_sandstone", "polished_granite", "red_sandstone", null);
                 case "cobbled_deepslate" -> of("cobbled_deepslate", "deepslate_brick", "polished_deepslate", "deepslate_tile", "deepslate_brick", null);
-                case "tuff" -> of("tuff_brick", "andesite", "polished_tuff", "polished_andesite", "tuff_brick", "mossy_cobblestone");
-                case "andesite" -> of("andesite", "cobblestone", "polished_andesite", "stone_brick", "stone_brick", "mossy_cobblestone");
+                case "tuff" -> of("tuff_brick", "andesite", "polished_tuff", "stone_brick", "tuff_brick", "mossy_cobblestone");
+                case "andesite" -> of("andesite", "cobblestone", "stone", "stone_brick", "stone_brick", "mossy_cobblestone");
                 case "mud_brick" -> of("mud_brick", "mud_brick", "smooth_sandstone", "smooth_sandstone", "mud_brick", null);
                 default -> p.rock().name().equals("SOFT_SEDIMENT")
                         ? of("cobblestone", "andesite", "brick", "stone_brick", "stone_brick", "mossy_cobblestone")
@@ -75,13 +77,12 @@ final class Paving {
          */
         Stones accent(Palette p, double u) {
             String[] k = switch (p.rubbleStem()) {
-                case "sandstone" -> new String[]{"polished_granite", "brick", "polished_andesite"};
+                case "sandstone" -> p.arid() ? new String[]{"smooth_sandstone", "polished_granite", "brick"} : new String[]{"sandstone", "polished_granite", "brick"};
                 case "red_sandstone" -> new String[]{"smooth_sandstone", "polished_granite", "brick"};
-                case "diorite" -> new String[]{"polished_andesite", "stone_brick", "polished_granite"};
-                case "cobbled_deepslate" -> new String[]{"polished_tuff", "tuff_brick", "polished_andesite"};
-                case "tuff" -> new String[]{"polished_andesite", "polished_granite", "brick"};
+                case "cobbled_deepslate" -> new String[]{"polished_tuff", "tuff_brick", "stone_brick"};
+                case "tuff" -> new String[]{"stone_brick", "polished_granite", "brick"};
                 case "mud_brick" -> new String[]{"smooth_sandstone", "polished_granite", "brick"};
-                default -> new String[]{"polished_andesite", "polished_granite", "brick", "stone_brick"};
+                default -> new String[]{"stone_brick", "polished_granite", "brick", "stone"};
             };
             String a = k[(int) (u * k.length)];
             return new Stones(sett, settSlab, other, otherSlab, full(a), Palette.b(a + "_slab"), drain, drainSlab, step, mossy, mossySlab);
@@ -264,11 +265,12 @@ final class Paving {
             else if (y2 < cur - 0.6) cur--;
             v[i] = cur;
         }
-        // fixed ends
-        int e = (int) Math.round(2 * r.y[n - 1]);
-        for (int i = n - 1; i > 0 && Math.abs(v[i] - e) > 0 && n - 1 - i < 3; i--) {
-            v[i] = e;
-            if (Math.abs(v[i - 1] - e) <= 1) break;
+        // the end is fixed, and what lies before it comes up to it step by step
+        v[n - 1] = (int) Math.round(2 * r.y[n - 1]);
+        for (int i = n - 2; i > 0; i--) {
+            int most = steep[i] || steep[i + 1] ? 2 : 1, to = Math.max(v[i + 1] - most, Math.min(v[i + 1] + most, v[i]));
+            if (to == v[i]) break;
+            v[i] = to;
         }
         level(v);
         for (int i = 1; i < n; i++) {

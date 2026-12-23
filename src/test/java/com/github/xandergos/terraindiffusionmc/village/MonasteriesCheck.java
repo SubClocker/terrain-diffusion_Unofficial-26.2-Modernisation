@@ -98,7 +98,7 @@ public class MonasteriesCheck {
 
     private static Set<String> all(int order) {
         Set<String> s = new TreeSet<>();
-        for (Monasteries.Monastery m : list(order)) s.add(m.toString());
+        for (Monasteries.Monastery m : list(order)) s.add(SettlementListCheck.text(m));
         return s;
     }
 
@@ -106,7 +106,7 @@ public class MonasteriesCheck {
     private static String told(Monasteries.Site s) {
         if (s == null) return "none";
         Monasteries.Ground g = s.ground();
-        return s.toString().replaceAll("\\[[SB]@[0-9a-f]+", "") + Arrays.hashCode(g.y()) + " " + Arrays.hashCode(g.use());
+        return SettlementListCheck.text(s).replaceAll("\\[[SB]@[0-9a-f]+", "") + Arrays.hashCode(g.y()) + " " + Arrays.hashCode(g.use());
     }
 
     public static void main(String[] args) throws Exception {
@@ -154,7 +154,7 @@ public class MonasteriesCheck {
         SettlementIndex.open(null, null);
         ExecutorService pool = Executors.newFixedThreadPool(6);
         Set<String> got = Collections.synchronizedSet(new TreeSet<>());
-        for (int[] r : regions(7)) pool.execute(() -> Monasteries.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).forEach(m -> got.add(m.toString())));
+        for (int[] r : regions(7)) pool.execute(() -> Monasteries.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).forEach(m -> got.add(SettlementListCheck.text(m))));
         pool.shutdown();
         check("6 threads at once: the same", pool.awaitTermination(90, TimeUnit.SECONDS) && got.equals(want));
 
@@ -180,6 +180,8 @@ public class MonasteriesCheck {
         SettlementIndex.missed();
         check("the main thread is told that nothing is known yet", Monasteries.in(0, 0, R, R).isEmpty() && SettlementIndex.missed());
         SettlementIndex.open(dir, null);
+        check("one of a world that is closed has no place in this one", Monasteries.onGround(list.get(0)) == null && SettlementIndex.missed());
+        list = list(0);
         broken = true;
         Monasteries.Monastery first = list.get(0);
         check("ground that cannot be read decides nothing", Monasteries.onGround(first) == null && SettlementIndex.missed());
@@ -264,7 +266,7 @@ public class MonasteriesCheck {
         int rounds = 0;
         for (Runnable r; rounds < 60 && (r = Monasteries.undecidedNear(busy.x() + 500, busy.z() - 700, 3000)) != null; rounds++) r.run();
         asked.clear();
-        check("those near a player are worked out ahead, in " + rounds + " steps", rounds > 1 && rounds < 60 && Monasteries.peek(busy) != null && asked.isEmpty());
+        check("those near a player are worked out ahead, in " + rounds + " steps", rounds > 1 && rounds < 60 && Monasteries.peek(Monasteries.listed(busy.id())) != null && asked.isEmpty());
 
         // kept with the world
         SettlementIndex.close();
@@ -273,7 +275,7 @@ public class MonasteriesCheck {
         check("other values of the models: the kept ones stay", want.equals(all(2)));
         broken = true;
         List<String> again = new ArrayList<>();
-        for (Monasteries.Monastery m : list) again.add(told(Monasteries.onGround(m)));
+        for (Monasteries.Monastery m : list(0)) again.add(told(Monasteries.onGround(m)));
         check("and stand where they stood, without looking at the ground", again.equals(sites));
         SettlementIndex.close();
         SettlementIndex.open(null, null);

@@ -53,12 +53,12 @@ final class MonasteryRoads {
     private static SettlementIndex.Settlement end(Monasteries.Monastery m, int x, int z) {
         long id = MARK | ((m.id() >> 32 & 0xFFFFFFL) << 32) | m.id() & 0xFFFFFFFFL;
         int r = Monasteries.radius(m.size());
-        return new SettlementIndex.Settlement(id, x, z, Livelihood.HERDING, SiteKind.LAND, x, z, 0, 0, r, r, m.seed(), x, z);
+        return new SettlementIndex.Settlement(id, x, z, Livelihood.HERDING, SiteKind.LAND, x, z, 0, 0, r, r, m.seed(), x, z, m.world());
     }
 
     /** The monastery at the end of a road, or null when it is not known (any more). */
     static Monasteries.Monastery monastery(SettlementIndex.Settlement s) {
-        return Monasteries.listed((s.id() >> 32 << 40 >> 40) << 32 | s.id() & 0xFFFFFFFFL);
+        return s.world() != Home.now().world() ? null : Monasteries.listed((s.id() >> 32 << 40 >> 40) << 32 | s.id() & 0xFFFFFFFFL);
     }
 
     /** Blocks from its middle at which the road ends, about. */
@@ -114,6 +114,7 @@ final class MonasteryRoads {
         long k = SettlementIndex.key(ux, uz);
         List<RoadNetwork.PlacedLink> c = SQUARES.get(k);
         if (c != null) return c;
+        Home h = Home.now();
         int before = RoadNetwork.misses(), x0 = ux * SQUARE, z0 = uz * SQUARE;
         c = new ArrayList<>();
         for (Monasteries.Monastery m : Monasteries.leading(x0, z0, x0 + SQUARE, z0 + SQUARE, far())) {
@@ -126,8 +127,7 @@ final class MonasteryRoads {
         if (RoadNetwork.misses() != before) return c;   // not all of them are known to this thread
         c = List.copyOf(c);
         if (SQUARES.size() > 20_000) SQUARES.clear();
-        SQUARES.put(k, c);
-        return c;
+        return h.put(SQUARES, k, c);
     }
 
     /** The roads from a settlement to monasteries, as listed, in its own frame. */
@@ -161,8 +161,10 @@ final class MonasteryRoads {
     private static RoadNetwork.Answer link(Monasteries.Monastery m, SettlementIndex.Placed to) {
         RoadNetwork.Answer c = LINKS.get(m.id());
         if (c != null) return c;
+        Home h = Home.now();
         int before = RoadNetwork.misses(), cls = m.ruin() || m.size() < 4 ? RoadNetwork.PATH : RoadNetwork.ROAD;
         Monasteries.Monastery own = Monasteries.listed(m.id());   // (in its own frame, whatever frame was asked in)
+        if (own == null || own.world() != h.world() || to.s().world() != h.world()) return new RoadNetwork.Answer(false, null);   // (their world is closed)
         int shift = own.near().shiftX() + to.shiftX() - m.near().shiftX();
         SettlementIndex.Settlement end = end(own, own.x(), own.z());
         long key = SettlementIndex.mix(to.s().id(), end.id(), 0x70AD);
@@ -171,7 +173,6 @@ final class MonasteryRoads {
         c = new RoadNetwork.Answer(true, q == null ? null
                 : new RoadNetwork.Link(key, q.a(), q.b(), q.bShift(), cls, cls == RoadNetwork.ROAD ? 3 : m.size() < 2 || m.ruin() ? 1 : 2, 0, q.xs(), q.zs(), q.tAnn(), q.hi()));
         if (LINKS.size() > 20_000) LINKS.clear();
-        LINKS.put(m.id(), c);
-        return c;
+        return h.put(LINKS, m.id(), c);
     }
 }

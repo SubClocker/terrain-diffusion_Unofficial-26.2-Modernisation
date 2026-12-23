@@ -130,7 +130,7 @@ final class SmoothSections implements SmoothCells {
                     LevelCells.copy(leaves, states[i], 0, (i % 3 - 1) << 4, (i / 9 - 1) << 4, (i / 3 % 3 - 1) << 4, true);
                 }
             }
-            leafCorners = leaves.solve();
+            leafCorners = leaves.solve(true);
         }
         return leafCorners > 0;
     }

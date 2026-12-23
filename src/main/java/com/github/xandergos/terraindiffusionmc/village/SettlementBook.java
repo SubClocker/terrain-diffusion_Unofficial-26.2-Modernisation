@@ -39,7 +39,8 @@ import java.util.stream.LongStream;
  *
  * <p><b>Discovery.</b> Players discover a place by coming to its fields or, at a hamlet, to within {@value #NEAR} blocks of
  * its houses. Each of them is looked at once in {@value #EVERY} ticks, against the places written down near by. That
- * makes no terrain and never waits; everything one can walk into has been written down.
+ * makes no terrain and never waits; everything one can walk into has been written down. A light on the coast
+ * ({@link CoastLights}) is discovered from within {@value #SEEN} blocks of it.
  *
  * <p><b>Maps.</b> A map in a player's hands shows what that player has discovered: the client is told of it when the player
  * joins, and of every discovery and change after that ({@link SettlementsPayload}), and of nothing else. {@link #showAll} says whether the explorer, a tool
@@ -50,6 +51,8 @@ public final class SettlementBook extends SavedData {
     private static final int EVERY = 60;
     /** Blocks from the houses at which a place counts as discovered where it has no fields that far out. */
     private static final int NEAR = 32;
+    /** Blocks from which a light on the coast counts as discovered: it is there to be seen from afar. */
+    private static final int SEEN = 384;
     /** Side (blocks) of the squares the places are sorted into; no place reaches further from its middle. */
     private static final int SQUARE = 1024;
 
@@ -113,10 +116,13 @@ public final class SettlementBook extends SavedData {
         }
     }
 
+    private static final Codec<Map<UUID, long[]>> IDS = Codec.unboundedMap(UUIDUtil.STRING_CODEC, Codec.LONG_STREAM.xmap(LongStream::toArray, LongStream::of));
+
     static final Codec<SettlementBook> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.BOOL.optionalFieldOf("maps_show_all", true).forGetter(b -> b.showAll),
             PLACES.optionalFieldOf("places", List.of()).forGetter(b -> List.copyOf(b.places.values())),
-            Codec.unboundedMap(UUIDUtil.STRING_CODEC, Codec.LONG_STREAM.xmap(LongStream::toArray, LongStream::of)).optionalFieldOf("discovered", Map.of()).forGetter(SettlementBook::packed)
+            IDS.optionalFieldOf("discovered", Map.of()).forGetter(b -> packed(b.known)),
+            IDS.optionalFieldOf("lights", Map.of()).forGetter(b -> packed(b.lights))
     ).apply(i, SettlementBook::new));
 
     public static final SavedDataType<SettlementBook> TYPE = new SavedDataType<>(
@@ -124,12 +130,12 @@ public final class SettlementBook extends SavedData {
 
     /** Of the world being played; null: none. */
     private static volatile SettlementBook open;
-    /** Written by the threads that make chunks, taken into the book by the server's own. */
-    private static final Map<Long, Place> NEW = new ConcurrentHashMap<>();
 
+    /** Written by the threads that make chunks, taken into the book by the server's own. */
+    private final Map<Long, Place> fresh = new ConcurrentHashMap<>();
     // (read by the explorer's threads too)
     private final Map<Long, Place> places = new ConcurrentHashMap<>();
-    private final Map<UUID, Set<Long>> known = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<Long>> known = new ConcurrentHashMap<>(), lights = new ConcurrentHashMap<>();
     private volatile boolean showAll = true;
     /** The places that stand, by the square of their middle. The server's thread only. */
     private final Map<Long, List<Place>> squares = new HashMap<>();
@@ -137,19 +143,24 @@ public final class SettlementBook extends SavedData {
     SettlementBook() {
     }
 
-    private SettlementBook(boolean showAll, List<Place> places, Map<UUID, long[]> known) {
+    private SettlementBook(boolean showAll, List<Place> places, Map<UUID, long[]> known, Map<UUID, long[]> lights) {
         this.showAll = showAll;
         for (Place p : places) put(p);
-        known.forEach((who, ids) -> {
+        fill(this.known, known);
+        fill(this.lights, lights);
+    }
+
+    private static void fill(Map<UUID, Set<Long>> to, Map<UUID, long[]> from) {
+        from.forEach((who, ids) -> {
             Set<Long> l = ConcurrentHashMap.newKeySet();
             for (long id : ids) l.add(id);
-            this.known.put(who, l);
+            to.put(who, l);
         });
     }
 
-    private Map<UUID, long[]> packed() {
+    private static Map<UUID, long[]> packed(Map<UUID, Set<Long>> of) {
         Map<UUID, long[]> m = new HashMap<>();
-        known.forEach((who, ids) -> m.put(who, ids.stream().mapToLong(Long::longValue).toArray()));
+        of.forEach((who, ids) -> m.put(who, ids.stream().mapToLong(Long::longValue).toArray()));
         return m;
     }
 
@@ -170,13 +181,11 @@ public final class SettlementBook extends SavedData {
 
     /** The overworld is loaded; nothing of it is made yet. */
     public static void open(ServerLevel overworld) {
-        NEW.clear();
         open = overworld.getDataStorage().computeIfAbsent(TYPE);
     }
 
     public static void close() {
         open = null;
-        NEW.clear();
     }
 
     /** The book of the world being played, or null. */
@@ -184,26 +193,30 @@ public final class SettlementBook extends SavedData {
         return open;
     }
 
-    /** A settlement is planned: what came of it. From any thread. */
-    static void note(SettlementPlan p) {
+    /** A settlement of this book's world is planned: what came of it. From any thread. */
+    void note(SettlementPlan p) {
         write(Place.of(p));
-        TownMap.note(p);
     }
 
     /**
      * Writes down what came of a settlement, unless nothing came of it where a place was built before: its houses are
      * there, though a later plan of it fails (the climate or the rules may have changed since), and it stays what it was.
      */
-    static void write(Place p) {
-        Place old = p.stands() ? null : of(p.id());
-        if (old == null || !old.stands() || !old.built()) NEW.put(p.id(), p);
+    void write(Place p) {
+        Place old = p.stands() ? null : place(p.id());
+        if (old == null || !old.stands() || !old.built()) fresh.put(p.id(), p);
     }
 
     /** What is written of a settlement (see {@link Place#stands}), or null: nobody has come near it yet. From any thread. */
     public static Place of(long id) {
-        Place p = NEW.get(id);
         SettlementBook b = open;
-        return p != null || b == null ? p : b.places.get(id);
+        if (b == null) return null;
+        return b.place(id);
+    }
+
+    private Place place(long id) {
+        Place p = fresh.get(id);
+        return p != null ? p : places.get(id);
     }
 
     private static void tick(MinecraftServer s) {
@@ -227,16 +240,16 @@ public final class SettlementBook extends SavedData {
 
     /** Takes in what the threads that make chunks have written: what is new or has changed. The server's thread. */
     List<Place> take() {
-        if (NEW.isEmpty()) return List.of();
+        if (fresh.isEmpty()) return List.of();
         List<Place> changed = new ArrayList<>();
-        for (Map.Entry<Long, Place> e : NEW.entrySet()) {
+        for (Map.Entry<Long, Place> e : fresh.entrySet()) {
             Place p = e.getValue();
             if (!p.equals(places.get(p.id()))) {
                 put(p);
                 setDirty();
                 changed.add(p);
             }
-            NEW.remove(e.getKey(), p);
+            fresh.remove(e.getKey(), p);
         }
         return changed;
     }
@@ -270,16 +283,17 @@ public final class SettlementBook extends SavedData {
             if (l != null) for (Place p : l) {
                 double dx = Math.abs((double) p.x() - px), r = p.reach();
                 if (period > 0) dx = Math.min(dx, period - dx);
-                if (Math.hypot(dx, p.z() - pz) > r || !learn(who, p.id())) continue;
+                if (Math.hypot(dx, p.z() - pz) > r || !learn(known, who, p.id())) continue;
                 if (found.isEmpty()) found = new ArrayList<>(2);
                 found.add(p);
             }
         }
+        for (long id : CoastLights.beside(px, pz, SEEN)) learn(lights, who, id);
         return found;
     }
 
-    private boolean learn(UUID who, long id) {
-        if (!known.computeIfAbsent(who, k -> ConcurrentHashMap.newKeySet()).add(id)) return false;
+    private boolean learn(Map<UUID, Set<Long>> what, UUID who, long id) {
+        if (!what.computeIfAbsent(who, k -> ConcurrentHashMap.newKeySet()).add(id)) return false;
         setDirty();
         return true;
     }
@@ -290,12 +304,18 @@ public final class SettlementBook extends SavedData {
      */
     public boolean reveal(UUID who, Place p) {
         if (places.get(p.id()) == null) put(p);
-        return learn(who, p.id());
+        return learn(known, who, p.id());
     }
 
     /** The ids of the places a player knows; some may turn out empty ({@link Place#stands}). From any thread, not to be changed. */
     public Set<Long> knownTo(UUID who) {
         Set<Long> l = known.get(who);
+        return l == null ? Set.of() : java.util.Collections.unmodifiableSet(l);
+    }
+
+    /** The ids ({@link CoastLights.Light#id}) of the lights on headlands a player knows. From any thread, not to be changed. */
+    public Set<Long> lightsKnownTo(UUID who) {
+        Set<Long> l = lights.get(who);
         return l == null ? Set.of() : java.util.Collections.unmodifiableSet(l);
     }
 

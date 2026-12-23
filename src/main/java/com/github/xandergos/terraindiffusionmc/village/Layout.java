@@ -172,6 +172,13 @@ final class Layout {
         return walk(at(x, z));
     }
 
+    /** Whether who walks at a column or beside it has two and a half blocks clear below something that hangs there at {@code y}. */
+    boolean clears(int x, int z, int y) {
+        for (int c = z - 1; c <= z + 1; c++)
+            for (int a = x - 1; a <= x + 1; a++) if (t.in(a, c) && walkable(a, c) && 2 * y < lv[t.i(a, c)] + 5) return false;
+        return true;
+    }
+
     /** Neighbouring walking columns of one paved surface differ by half a block at most where neither is a stair or a bridge. */
     void smooth(int rounds) {
         int w = t.w, h = t.h;

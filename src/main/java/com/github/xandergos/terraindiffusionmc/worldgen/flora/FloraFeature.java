@@ -1212,7 +1212,7 @@ public final class FloraFeature {
         boolean run() {
             long t0 = DBG ? System.nanoTime() : 0L;
             // what people laid out is known before the first plant asks for its place
-            town = SettlementVeto.ready(cx - 20, cz - 20, cx + 35, cz + 35);
+            town = SettlementVeto.ready(cx, cz);
             if (lives) gather();
             else decideWoody();
             if (town && !lives) trees.removeIf(t -> SettlementVeto.vetoed(t.x, t.z, true));
@@ -1294,7 +1294,7 @@ public final class FloraFeature {
                 }
             }
             // where people live no wild tree stands, and none that is gone shades or thins the others
-            if (town) all.removeIf(t -> t.x < cx - 16 || t.x > cx + 31 || t.z < cz - 16 || t.z > cz + 31 || SettlementVeto.vetoed(t.x, t.z, true));
+            if (town) all.removeIf(t -> t.x < cx - 16 || t.x > cx + 31 || t.z < cz - 16 || t.z > cz + 31 || SettlementVeto.vetoed(t.x, t.z, true) || SettlementVeto.meets(t.x, t.z, t.radius));
             int x0 = cx - DM_LIVING, z0 = cz - DM_LIVING, x1 = cx + 15 + DM_LIVING, z1 = cz + 15 + DM_LIVING;
             for (Tree t : all) {
                 if (t.x < x0 || t.x > x1 || t.z < z0 || t.z > z1) continue;
@@ -2182,7 +2182,7 @@ public final class FloraFeature {
             if (y == NO_GROUND) return false;
             if (town) {
                 BlockState soil = level.getBlockState(mp.set(x, y - 1, z));
-                if (soil.is(Blocks.FARMLAND) || soil.is(Blocks.DIRT_PATH)) return false;
+                if (soil.is(Blocks.FARMLAND) || soil.is(Blocks.DIRT_PATH) || SettlementVeto.laid(x, y - 1, z)) return false;
             }
             BlockPos pos = new BlockPos(x, y, z);
             BlockState at = level.getBlockState(pos);
@@ -2401,6 +2401,8 @@ public final class FloraFeature {
                 if (p == null) return false;
                 if (s.needWater && !nearWater(x, y - 1, z)) return false;
                 boolean tall = p.configured != null && p.configured.feature() instanceof BambooFeature;
+                // canes grow as high as a house: in a settlement they keep the distance trees keep, not that of grass
+                if (tall && town && SettlementVeto.vetoed(x, z, true)) return false;
                 BlockState[] limbs = tall ? limbs(pos) : null;
                 boolean ok = p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5)), pos);
                 if (limbs != null) for (int i = 0; i < limbs.length; i++) if (limbs[i] != null) level.setBlock(pos.above(i), limbs[i], 2);

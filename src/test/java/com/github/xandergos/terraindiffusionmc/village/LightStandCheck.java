@@ -38,6 +38,14 @@ public class LightStandCheck {
         return HeightConverter.seaLevel() + (int) Math.floor(m / (30f / SCALE) + (m > 0 ? 1 : 0));
     }
 
+    static Terrain tile(int tx, int tz, int T) {
+        return tile(LightStandCheck::height, tx, tz, T);
+    }
+
+    static Country.Sheet sheet(int x0, int z0) {
+        return sheet(LightStandCheck::height, x0, z0);
+    }
+
     /** A tile of made-up ground: grass and the sea. */
     static Terrain tile(IntBinaryOperator height, int tx, int tz, int T) {
         Terrain t = new Terrain(tx, tz, T, T);

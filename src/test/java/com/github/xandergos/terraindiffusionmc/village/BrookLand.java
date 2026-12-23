@@ -3,9 +3,10 @@ package com.github.xandergos.terraindiffusionmc.village;
 /**
  * A made-up country of small streams for checks: gentle ground with one winding stream, one to six blocks wide, and a brook
  * that joins it. Their banks lie flush with the water and their beds one or two blocks below it, as the streams of recorded
- * worlds do; every sixty blocks or so the water drops by a block.
+ * worlds do; every sixty blocks or so the water drops by a block, with {@code -Ddrop=12} every twelve.
  */
 final class BrookLand {
+    private static final double DROP = Double.parseDouble(System.getProperty("drop", "63"));
     final double ox, oz, turn, wide;
     final long seed;
     final int level, cut;
@@ -50,8 +51,8 @@ final class BrookLand {
         double dx = x + 0.5 - ox, dz = z + 0.5 - oz, a = dx * Math.cos(turn) + dz * Math.sin(turn), b = dz * Math.cos(turn) - dx * Math.sin(turn);
         double c = 24 + 34 * noise(b, 0, 75, 3) + 9 * noise(b, 0, 21, 4), w = wide * (1 + 5.5 * Math.max(0, 0.45 + noise(b, 0, 60, 5))), d = Math.abs(a - c);
         double c2 = -26 + 30 * noise(a, 0, 64, 6) + 7 * noise(a, 0, 19, 7), w2 = wide * (1 + 2.4 * Math.max(0, 0.4 + noise(a, 0, 50, 8))), d2 = a < c ? Math.abs(b - c2) : Math.hypot(a - c, b - c2);
-        int l = level - (int) Math.floor(b / 63), l2 = level - (int) Math.floor(c2 / 63) + (int) Math.max(0, Math.floor((c - a) / 58));
-        double roll = level + cut - b / 63 + 1.2 + 0.03 * Math.max(0, d - 10) + 5 * noise(x, z, 70, 9) + 1.6 * noise(x, z, 24, 10);
+        int l = level - (int) Math.floor(b / DROP), l2 = level - (int) Math.floor(c2 / DROP) + (int) Math.max(0, Math.floor((c - a) / (DROP - 5)));
+        double roll = level + cut - b / DROP + 1.2 + 0.03 * Math.max(0, d - 10) + 5 * noise(x, z, 70, 9) + 1.6 * noise(x, z, 24, 10);
         double g = l + cut + 0.5 + (Math.max(l + cut + 0.5, roll) - l - cut - 0.5) * sm(d - w / 2, 2.5, 20);
         g = l2 + cut + 0.5 + (Math.max(l2 + cut + 0.5, g) - l2 - cut - 0.5) * sm(d2 - w2 / 2, 2.5, 18);
         if (d < w / 2) return new int[]{l - (w > 4 && d < w / 4 ? 2 : 1), l};

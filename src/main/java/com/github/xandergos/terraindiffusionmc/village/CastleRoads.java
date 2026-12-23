@@ -73,6 +73,8 @@ final class CastleRoads {
     private static RoadNetwork.Answer link(SettlementIndex.Settlement town) {
         RoadNetwork.Answer c = LINKS.get(town.id());
         if (c != null) return c;
+        Home h = Home.now();
+        if (town.world() != h.world()) return new RoadNetwork.Answer(false, null);   // (its world is closed)
         int before = RoadNetwork.misses();
         SettlementIndex.Settlement listed = SettlementIndex.listed(town.id());   // (it may stand with fewer houses than it is listed with)
         Castles.Site s = listed == null ? null : Castles.ofTown(listed);
@@ -81,8 +83,7 @@ final class CastleRoads {
         if (RoadNetwork.misses() != before) return new RoadNetwork.Answer(false, null);
         c = new RoadNetwork.Answer(true, l);
         if (LINKS.size() > 20_000) LINKS.clear();
-        LINKS.put(town.id(), c);
-        return c;
+        return h.put(LINKS, town.id(), c);
     }
 
     private static RoadNetwork.Link make(SettlementIndex.Settlement listed, SettlementIndex.Settlement town, Castles.Site s) {
@@ -105,7 +106,7 @@ final class CastleRoads {
         }
         boolean path = s.of().holder() != Castles.Holder.TOWN || s.size() == 0;
         SettlementIndex.Settlement end = new SettlementIndex.Settlement(MARK | listed.id() & (1L << 56) - 1, s.road().x(), s.road().z(), Livelihood.HERDING, SiteKind.LAND, s.x(), s.z(), 0, 0, 0, 0,
-                s.of().seed(), s.x(), s.z());
+                s.of().seed(), s.x(), s.z(), listed.world());
         return new RoadNetwork.Link(key, listed, end, 0, path ? RoadNetwork.PATH : RoadNetwork.ROAD, path ? 2 : 3, 0, xs, zs, s.meanTemp(), s.humidity());
     }
 }

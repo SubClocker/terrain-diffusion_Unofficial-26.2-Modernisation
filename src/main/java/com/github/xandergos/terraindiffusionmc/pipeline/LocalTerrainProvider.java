@@ -116,14 +116,23 @@ public final class LocalTerrainProvider {
      * the key, so a tile made before the world's scale and seed were known (vanilla starts its
      * stronghold search while the level is still loading) can never be served afterwards.
      */
-    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options) {}
+    private static record CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options, int world) {
+        /** Of the world that is open ({@link WorldCaches#number}). */
+        CacheKey(int i1, int j1, int i2, int j2, int scale, long seed, long options) {
+            this(i1, j1, i2, j2, scale, seed, options, WorldCaches.number());
+        }
+
+        boolean ofThisWorld() {
+            return world == WorldCaches.number();
+        }
+    }
     private static record CacheEntry(HeightmapData data, AtomicLong lastAccessed) {}
 
     private static final int MAX_CACHE_SIZE = 64;
     private static final int MAX_CACHE_SIZE_HEADROOM = 8;
-    private static final Map<CacheKey, CacheEntry> CACHE = new ConcurrentHashMap<>();
+    private static final Map<CacheKey, CacheEntry> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final AtomicLong CACHE_CLOCK = new AtomicLong();
-    private static final Map<CacheKey, Future<HeightmapData>> PENDING = new ConcurrentHashMap<>();
+    private static final Map<CacheKey, Future<HeightmapData>> PENDING = WorldCaches.kept(new ConcurrentHashMap<>());
     /**
      * Single thread for pipeline.get() so MemoryTileStore is not accessed concurrently. Its queue is
      * ordered by {@link Job#priority}, then by arrival: what a person is waiting to see (the explorer,
@@ -247,45 +256,85 @@ public final class LocalTerrainProvider {
     }
 
     /**
-     * Seed is 64-bit world seed; the continent size is the current world's ({@link ContinentSize#current()}).
-     * Creates provider once; later worlds only update seed and continent size and clear caches (lightweight).
-     * They are switched on the inference thread, between tiles, never under a tile being computed.
+     * Builds the terrain for the world's seed, continent size and planet, all but the seed from the settings that are set
+     * by now; does nothing when it is built for them already. The pipeline is made once; later worlds reuse it
+     * ({@link #open}). A world that is being opened goes through {@link #startWorld}.
      */
     public static synchronized void init(long seed) {
+        ContinentSize continents = ContinentSize.current();
+        boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+        boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+        if (INSTANCE == null || instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
+                || planet && instanceTectonics != plates || instanceLand != TerrainDiffusionConfig.landVersion()) startWorld(seed);
+    }
+
+    /**
+     * A world is opened, its settings are set: builds the terrain for it and drops everything worked out before, always,
+     * also when it is the world that was open last. Every setting and every option of the file may have changed since then,
+     * and few of the caches know them all ({@link WorldCaches}).
+     */
+    public static synchronized void startWorld(long seed) {
         PipelineModels.awaitLoad();
         PipelineModels models = PipelineModels.getInstance();
         if (models == null) throw new IllegalStateException("PipelineModels failed to load");
+        if (INSTANCE == null) {
+            instancePlanet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
+            instanceContinents = ContinentSize.current();
+            instanceSeed = seed;
+            instanceLand = TerrainDiffusionConfig.landVersion();
+            modelDetailMode = TerrainDiffusionConfig.experimentalModelDetail();
+            INSTANCE = new LocalTerrainProvider(seed, instanceContinents, instancePlanet, models);
+            WorldCaches.empty();
+            return;
+        }
+        LocalTerrainProvider provider = INSTANCE;
+        try {
+            submitToInferenceThread(() -> {
+                provider.open(seed);
+                return null;
+            });
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to switch the terrain seed", e);
+        }
+    }
+
+    /**
+     * The world is closed: whoever is still at work for it (chunks, villages, the explorer) puts nothing in from here on,
+     * and nothing of it is left for the next one. The terrain then follows the settings that are set with no world open, as
+     * soon as the tile being made is done; the server does not wait for that.
+     */
+    public static void closeWorld() {
+        LocalTerrainProvider provider = INSTANCE;
+        if (provider == null) return;
+        WorldCaches.empty();
+        int closed = WorldCaches.number();
+        INFERENCE_EXECUTOR.execute(new Job<Void>(() -> {
+            if (WorldCaches.open(closed)) provider.open(instanceSeed);
+            return null;
+        }, INTERACTIVE));
+    }
+
+    /**
+     * Switches to the world with this seed and the settings that are set. On the inference thread, between tiles, never
+     * under a tile being computed.
+     */
+    private void open(long seed) {
         ContinentSize continents = ContinentSize.current();
         boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
         boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
         int land = TerrainDiffusionConfig.landVersion();
-        boolean anew = instanceLand != land;
-        if (anew) modelDetailMode = TerrainDiffusionConfig.experimentalModelDetail();
-        if (INSTANCE == null) {
-            INSTANCE = new LocalTerrainProvider(seed, continents, planet, models);
-            instanceSeed = seed;
-            instanceContinents = continents;
-            instancePlanet = planet;
-            instanceTectonics = plates;
-        } else if (anew || instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
-                || planet && instanceTectonics != plates) {
-            LocalTerrainProvider provider = INSTANCE;
-            try {
-                submitToInferenceThread(() -> {
-                    provider.pipeline.setWorld(seed, continents, planet, anew);
-                    return null;
-                });
-            } catch (Exception e) {
-                throw new RuntimeException("Failed to switch the terrain seed", e);
-            }
-            instanceSeed = seed;
-            instanceContinents = continents;
-            instancePlanet = planet;
-            instanceTectonics = plates;
-            CACHE.clear();
-            PENDING.clear();
-        }
+        long t0 = System.nanoTime();
+        modelDetailMode = TerrainDiffusionConfig.experimentalModelDetail();
+        pipeline.setWorld(seed, continents, planet);
+        instanceSeed = seed;
+        instanceContinents = continents;
+        instancePlanet = planet;
+        instanceTectonics = plates;
         instanceLand = land;
+        // once more: another thread may have asked about the last world while this one was made
+        WorldCaches.empty();
+        LOG.info("Terrain Diffusion: terrain ready for another world in {} ms", (System.nanoTime() - t0) / 1_000_000);
     }
 
     /** The live pipeline or null, without building one (SeaIceField, open seas). */
@@ -405,17 +454,8 @@ public final class LocalTerrainProvider {
      */
     public static void changeSeedFromExplorer(long newSeed) throws Exception {
         submitToInferenceThread(() -> {
-            LocalTerrainProvider provider = getInstance();
-            // the open world's continent size (Default with no world open)
-            ContinentSize continents = ContinentSize.current();
-            boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
-            provider.pipeline.setWorld(newSeed, continents, planet);
-            instanceSeed = newSeed;
-            instanceContinents = continents;
-            instancePlanet = planet;
-            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
-            CACHE.clear();
-            PENDING.clear();
+            // (with the open world's continent size; the default with no world open)
+            getInstance().open(newSeed);
             return null;
         });
     }
@@ -617,7 +657,7 @@ public final class LocalTerrainProvider {
                 TILE_REQUESTER.execute(() -> {
                     try {
                         // (the world may have changed since)
-                        if (INSTANCE == p && instanceSeed == key.seed()) p.fetchHeightmap(key.i1(), key.j1(), key.i2(), key.j2());
+                        if (INSTANCE == p && key.ofThisWorld()) p.fetchHeightmap(key.i1(), key.j1(), key.i2(), key.j2());
                     } catch (Throwable e) {
                         tileRequestsFrom = System.nanoTime() + 60_000_000_000L;
                         LOG.warn("Could not make the terrain tile at x={} z={} again; next try in a minute at the earliest", key.j1(), key.i1(), e);
@@ -656,7 +696,12 @@ public final class LocalTerrainProvider {
      */
     public static long cacheStamp() {
         return instanceSeed * 31L + WorldScaleManager.getCurrentScale() * 1_000_003L + worldOptions()
-                + instanceLand * 0x9E3779B97F4A7C15L;
+                + WorldCaches.number() * 0x9E3779B97F4A7C15L;
+    }
+
+    /** The settings of the open world that change its ground, as one number. */
+    public static long settings() {
+        return worldOptions();
     }
 
     /**
@@ -923,7 +968,7 @@ public final class LocalTerrainProvider {
             data = list.size() == 1 ? list.get(0) : stackRows(list.toArray(parts));
         }
         if (pipeline.getSeed() == key.seed() && worldOptions() == key.options()) {
-            CACHE.put(key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())));
+            WorldCaches.put(CACHE, key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())), key.world());
             evictLruTo(MAX_CACHE_SIZE);
         }
         return data;
@@ -1159,9 +1204,9 @@ public final class LocalTerrainProvider {
     private HeightmapData genHeightmap(CacheKey key, int i1, int j1, int i2, int j2) {
         int scale = key.scale();
         FutureTask<HeightmapData> task = new Job<>(() -> {
-            // the seed may have been switched since this tile was asked for: then it belongs to
+            // another world may have been opened since this tile was asked for: then it belongs to
             // no world any more, so it is computed for the caller but not kept
-            boolean current = pipeline.getSeed() == key.seed()
+            boolean current = key.ofThisWorld() && pipeline.getSeed() == key.seed()
                     && pipeline.getContinentSize() == instanceContinents
                     && worldOptions() == (key.options() & ~RAW_BIT);
             long computedWindowCountBefore = pipeline.getTotalComputedWindowCount();
@@ -1698,27 +1743,10 @@ public final class LocalTerrainProvider {
     // =========================================================================
 
     /**
-     * Elevations beyond this many metres from sea level count alike when the shore is smoothed,
-     * so a cliff does not pull the smoothed shoreline out to sea (nor a deep trench pull it inland).
-     */
-    private static final float COAST_CAP = 8f;
-
-    /** Gaussian weights (sigma 0.8 px) at offsets -2..2: about one model pixel of blur. */
-    private static final float[] COAST_BLUR = coastBlur();
-
-    private static float[] coastBlur() {
-        float[] k = new float[5];
-        float sum = 0f;
-        for (int i = 0; i < 5; i++) sum += k[i] = (float) Math.exp(-0.5 * (i - 2) * (i - 2) / (0.8 * 0.8));
-        for (int i = 0; i < 5; i++) k[i] /= sum;
-        return k;
-    }
-
-    /**
      * Smooth coastlines (terrain version 2). The model draws a shore as a sharp land-sea edge
      * sampled every 30 m, so whatever the interpolation the shoreline keeps one step per model
      * pixel: from above, a staircase of steps {@code scale} blocks long. Here the side of the
-     * shore a block lies on is taken from the model elevation, capped at {@link #COAST_CAP} metres
+     * shore a block lies on is taken from the model elevation, capped at {@link CoastStep#COAST_CAP} metres
      * either side of the sea and blurred by about one pixel, whose zero line is a smooth curve
      * through the middle of the staircase. Blocks on the wrong side of that curve (within about a model
      * pixel of the shore) are brought to just above or just below the sea; every other height,
@@ -1735,25 +1763,7 @@ public final class LocalTerrainProvider {
             }
         }
         if (!land || !sea) return;   // no shore in this window
-        float[][] tmp = new float[nH][nW], blurred = new float[nH][nW];
-        for (int r = 0; r < nH; r++) {
-            for (int c = 0; c < nW; c++) {
-                float v = 0f;
-                for (int k = 0; k < 5; k++) {
-                    float e = nat[r][Math.max(0, Math.min(nW - 1, c + k - 2))];
-                    v += COAST_BLUR[k] * Math.max(-COAST_CAP, Math.min(COAST_CAP, e));
-                }
-                tmp[r][c] = v;
-            }
-        }
-        for (int r = 0; r < nH; r++) {
-            for (int c = 0; c < nW; c++) {
-                float v = 0f;
-                for (int k = 0; k < 5; k++) v += COAST_BLUR[k] * tmp[Math.max(0, Math.min(nH - 1, r + k - 2))][c];
-                blurred[r][c] = v;
-            }
-        }
-        float[][] side = LaplacianUtils.bicubicResize(blurred, up.length, up[0].length);
+        float[][] side = LaplacianUtils.bicubicResize(CoastStep.shoreSide(nat, nH, nW), up.length, up[0].length);
         for (int r = 0; r < up.length; r++) {
             for (int c = 0; c < up[0].length; c++) {
                 float e = up[r][c], s = side[r][c];

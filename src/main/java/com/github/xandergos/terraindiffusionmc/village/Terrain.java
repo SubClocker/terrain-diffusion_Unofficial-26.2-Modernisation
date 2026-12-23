@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -20,7 +21,7 @@ final class Terrain {
 
     static final Source WORLD = Terrain::fromWorld;
     static volatile Source source = WORLD;
-    private static final ConcurrentHashMap<Long, Terrain> TILES = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Terrain> TILES = WorldCaches.kept(new ConcurrentHashMap<>());
     private static final int MAX_TILES = 16;
 
     final int x0, z0, w, h;
@@ -53,15 +54,32 @@ final class Terrain {
         return TerrainDiffusionConfig.tileSize();
     }
 
+    /** The first free block over the ground of a column, as the terrain was made; {@code Integer.MIN_VALUE} where that is not at hand: nothing is made for the asking. */
+    static int over(int x, int z) {
+        int n = size(), tx = Math.floorDiv(x, n) * n, tz = Math.floorDiv(z, n) * n;
+        Terrain t = TILES.get(((long) tx << 32) ^ (tz & 0xffffffffL));
+        if (t != null) return t.g[t.i(x, z)];
+        if (source != WORLD) return Integer.MIN_VALUE;
+        LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.peekTile(x, z);
+        return d == null ? Integer.MIN_VALUE : HeightConverter.convertToMinecraftHeight(d.heightmap[Math.min(d.height - 1, z - tz)][Math.min(d.width - 1, x - tx)]);
+    }
+
     /** The terrain tile whose north-west column is (tx, tz). */
     static Terrain tile(int tx, int tz) {
         long k = ((long) tx << 32) ^ (tz & 0xffffffffL);
         Terrain t = TILES.get(k);
         if (t != null) return t;
+        Home h = Home.now();
         t = source.tile(tx, tz, size());
         if (TILES.size() >= MAX_TILES) TILES.clear();
-        TILES.put(k, t);
-        return t;
+        return h.put(TILES, k, t);
+    }
+
+    /** First block of air above the water in a column, {@link #DRY} without any. */
+    static int water(int x, int z) {
+        int n = size();
+        Terrain t = tile(Math.floorDiv(x, n) * n, Math.floorDiv(z, n) * n);
+        return t.wy[t.i(x, z)];
     }
 
     /** The ground of any block rectangle, put together from its tiles. */

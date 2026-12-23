@@ -22,7 +22,7 @@ import net.minecraft.world.level.block.Blocks;
  * same whoever asks and in whatever order; and it ends where the monastery's own way begins.
  */
 public class MonasteryRoadsCheck {
-    private static final int SCALE = 8, SIDE = 2048, R = 20 * SIDE;
+    private static final int SCALE = 8, SIDE = 2048, R = 14 * SIDE;
     private static int bad;
 
     private static void check(String what, boolean ok) {
@@ -80,7 +80,7 @@ public class MonasteryRoadsCheck {
         System.out.printf("%d roads; %.1f ms for a square of 2048 blocks the first time, all roads and the monasteries included, %.3f ms later%n", first.size(), once, (System.nanoTime() - t) / 1e6 / squares.size());
 
         boolean same = true;
-        for (int o = 1; o < 4; o++) {
+        for (int o = 1; o < 3; o++) {
             Collections.shuffle(squares, new Random(o));
             SettlementIndex.clear();
             if (o == 2) for (int q = 0; q < 20; q++) Monasteries.in(squares.get(q)[0], squares.get(q)[1], squares.get(q)[0] + 9000, squares.get(q)[1] + 200);

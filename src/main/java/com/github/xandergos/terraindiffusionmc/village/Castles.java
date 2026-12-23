@@ -45,10 +45,16 @@ public final class Castles {
      * @param size   0 a watch tower with a yard, 1 small, 2 middle, 3 large: what its lord can pay for
      * @param wealth 0..1
      * @param town   the town that runs it; for pillagers and ruins far out the nearest one, whose style it has
+     * @param world  the opened world it was found in ({@link Home#world})
      */
-    public record Castle(long id, int x, int z, int size, double wealth, Holder holder, SettlementIndex.Placed town, long seed) {
+    public record Castle(long id, int x, int z, int size, double wealth, Holder holder, SettlementIndex.Placed town, long seed, int world) {
+        /** One of no world, for tools. */
+        Castle(long id, int x, int z, int size, double wealth, Holder holder, SettlementIndex.Placed town, long seed) {
+            this(id, x, z, size, wealth, holder, town, seed, 0);
+        }
+
         private Castle moved(int by) {
-            return by == 0 ? this : new Castle(id, x + by, z, size, wealth, holder, new SettlementIndex.Placed(town.s(), town.shiftX() + by), seed);
+            return by == 0 ? this : new Castle(id, x + by, z, size, wealth, holder, new SettlementIndex.Placed(town.s(), town.shiftX() + by), seed, world);
         }
 
         /** Whether it belongs to a town near by, and not to the empty land. */
@@ -102,7 +108,7 @@ public final class Castles {
     }
 
     private static final Wish NO_WISH = new Wish(0, 0, 0, 0, null, 0, 0, null, 0);
-    private static final Castle NOTHING = new Castle(0, 0, 0, 0, 0, null, null, 0);
+    private static final Castle NOTHING = new Castle(0, 0, 0, 0, 0, null, null, 0, 0);
     private static final Site NO_SITE = new Site(NOTHING, null, null, 0, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, null, 0, 0, 0, 0, 0, null, 0, 0, 0);
 
     /** What is known of a region of the list; null: not decided yet. */
@@ -178,12 +184,11 @@ public final class Castles {
     private static Region region(int cx, int cz) {
         int rx = Math.floorDiv(cx, RC), rz = Math.floorDiv(cz, RC);
         long k = SettlementIndex.key(rx, rz);
+        Home h = Home.now();
         Region r = REGIONS.get(k);
         if (r != null) return r;
-        Region mine = SettlementStore.load('c', rx, rz, SettlementIndex.stamp(), Castles::read);
-        if (mine == null) mine = new Region();
-        r = REGIONS.putIfAbsent(k, mine);
-        return r != null ? r : mine;
+        Region mine = SettlementStore.load('c', rx, rz, h, in -> read(in, h));
+        return h.put(REGIONS, k, mine != null ? mine : new Region());
     }
 
     private static int slot(int cx, int cz) {
@@ -192,6 +197,7 @@ public final class Castles {
 
     /** What wrapped cell (cx, cz) asks for, NO_WISH, or null when that is not known. */
     private static Wish wish(int cx, int cz, boolean wait) {
+        Home home = Home.now();
         Region r = region(cx, cz);
         Wish w = r.wishes.get(slot(cx, cz));
         if (w != null) return w;
@@ -208,6 +214,10 @@ public final class Castles {
             return null;
         }
         if (before) SettlementIndex.miss();
+        if (!home.still()) {   // (another world has been opened: part of it may be that one's)
+            SettlementIndex.miss();
+            return null;
+        }
         r.wishes.set(slot(cx, cz), w);
         return w;
     }
@@ -281,6 +291,7 @@ public final class Castles {
 
     /** The castle of wrapped cell (cx, cz), or NOTHING (also when it is not known). */
     private static Castle listed(int cx, int cz, boolean wait) {
+        Home home = Home.now();
         Region r = region(cx, cz);
         Castle c = r.list.get(slot(cx, cz));
         if (c != null) return wanted(c) ? c : NOTHING;
@@ -288,9 +299,13 @@ public final class Castles {
         if (w == null) return NOTHING;
         Boolean k = w == NO_WISH ? Boolean.FALSE : first(cx, cz, w, wait);
         if (k == null) return NOTHING;
-        c = k ? new Castle(SettlementIndex.key(cx, cz), w.x, w.z, w.size, w.wealth, w.holder, w.town, w.seed) : NOTHING;
+        c = k ? new Castle(SettlementIndex.key(cx, cz), w.x, w.z, w.size, w.wealth, w.holder, w.town, w.seed, home.world()) : NOTHING;
+        if (!home.still()) {   // (another world has been opened: part of it may be that one's)
+            SettlementIndex.miss();
+            return NOTHING;
+        }
         r.list.set(slot(cx, cz), c);
-        save(cx, cz, r);
+        save(cx, cz, r, home);
         return wanted(c) ? c : NOTHING;
     }
 
@@ -430,15 +445,23 @@ public final class Castles {
 
     /** Tells that one found no room after all, once that is decided on the finished ground, so that no map shows it. */
     static void none(Castle c) {
+        Home home = Home.now();
         int cx = (int) (c.id >> 32), cz = (int) c.id;
         Region r = region(cx, cz);
-        if (r.sites.getAndSet(slot(cx, cz), NO_SITE) != NO_SITE) save(cx, cz, r);
+        if (c.world != home.world() || !home.still()) return;   // (found on the ground of a world that is closed)
+        if (r.sites.getAndSet(slot(cx, cz), NO_SITE) != NO_SITE) save(cx, cz, r, home);
     }
 
     private static Site at(Castle c, boolean wait) {
+        Home home = Home.now();
         int cx = (int) (c.id >> 32), cz = (int) c.id, at = slot(cx, cz);   // (see SettlementIndex.key)
-        int shift = c.x - region(cx, cz).list.get(at).x;
         Region r = region(cx, cz);
+        Castle own = r.list.get(at);
+        if (c.world != home.world() || own == null) {
+            SettlementIndex.miss();
+            return null;
+        }
+        int shift = c.x - own.x;
         Site s = r.sites.get(at);
         if (s == null) {
             if (!wait || !SettlementIndex.mayWait()) {
@@ -452,7 +475,11 @@ public final class Castles {
                 if (s == null) {
                     s = CastleSearch.best(c.moved(-shift));
                     if (s == null) s = NO_SITE;
-                    if (r.sites.compareAndSet(at, null, s)) save(cx, cz, r);
+                    if (!home.still()) {
+                        SettlementIndex.miss();
+                        return null;
+                    }
+                    if (r.sites.compareAndSet(at, null, s)) save(cx, cz, r, home);
                     else s = r.sites.get(at);
                 }
             } catch (SiteSearch.NoGround e) {
@@ -467,8 +494,8 @@ public final class Castles {
 
     // ------------------------------------------------------------------ kept with the world
 
-    private static void save(int cx, int cz, Region r) {
-        SettlementStore.save('c', Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), SettlementIndex.stamp(), out -> {
+    private static void save(int cx, int cz, Region r, Home home) {
+        SettlementStore.save('c', Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), home, out -> {
             for (int k = 0; k < RC * RC; k++) {
                 Castle c = r.list.get(k);
                 Site s = r.sites.get(k);
@@ -479,12 +506,12 @@ public final class Castles {
         });
     }
 
-    private static Region read(DataInputStream in) throws IOException {
+    private static Region read(DataInputStream in, Home h) throws IOException {
         Region r = new Region();
         for (int k = 0; k < RC * RC; k++) {
             int is = in.readByte();
             if (is == 0) continue;
-            Castle c = is == 1 ? NOTHING : castle(in);
+            Castle c = is == 1 ? NOTHING : castle(in, h);
             r.list.set(k, c);
             if (is >= 3) r.sites.set(k, is == 3 ? NO_SITE : site(in, c));
         }
@@ -502,8 +529,8 @@ public final class Castles {
         out.writeLong(c.seed);
     }
 
-    private static Castle castle(DataInputStream in) throws IOException {
-        return new Castle(in.readLong(), in.readInt(), in.readInt(), in.readByte(), in.readDouble(), Holder.values()[in.readByte()], SettlementIndex.placed(in), in.readLong());
+    private static Castle castle(DataInputStream in, Home h) throws IOException {
+        return new Castle(in.readLong(), in.readInt(), in.readInt(), in.readByte(), in.readDouble(), Holder.values()[in.readByte()], SettlementIndex.placed(in, h), in.readLong(), h.world());
     }
 
     private static void write(DataOutputStream out, Site s) throws IOException {
