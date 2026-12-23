@@ -21,21 +21,25 @@ import java.util.Map;
  * On made-up ground ({@link StandInModels}), in cells where the drainage network brings a large river to the sea: what
  * all mouths of a river carry together is what the river above them carries. And beside a small inlet that a river's channel
  * cuts into on its way down to the sea, its water stands open over no lower ground: it leaves by its mouth, not at its side.
+ * Where a river splits on a coast, all of its water goes on, however many arms find room.
  */
 public final class RiverMouthCheck {
     /** Rivers from this discharge on (m³/s) are looked at: they are the ones that build deltas. */
     private static final float LARGE = 30f;
-    /** A cell where a river of over 100 m³/s builds a delta and the coast leaves no room for a distributary: half its water was lost there. */
+    /** A cell where two large rivers of over 100 and over 30 m³/s reach the sea. */
     private static final int[][] KNOWN = {{127, 39}};
     /** How far (native pixels) from the river's course a distributary may begin (courses are smoothed one by one). */
     private static final float NEAR = 4f;
 
-    /** What reach r carries into the sea: its discharge where its lobe (which runs on into the sea and thins out) begins. */
+    /** What reach r carries to the sea: its discharge where its water comes down to the sea's level. */
     static float mouth(RiverRouter.Reach r) {
         int k = r.n - 1;
-        while (k > 0 && r.discharge[k - 1] > r.discharge[k] * 1.0001f) k--;
+        while (k > 0 && r.level[k - 1] <= 0.05f) k--;
         return r.discharge[k];
     }
+
+    /** The least share of its water a river has left at the end of its lobe, which thins it out by 40 %. */
+    private static final float LOBE_LEAVES = 0.59f;
 
     static float most(RiverRouter.Reach r) {
         float q = 0f;
@@ -48,21 +52,22 @@ public final class RiverMouthCheck {
         return false;
     }
 
-    /** The large rivers of a cell that end in the sea, as {what the river carries, what its mouths carry, how many mouths}. */
+    /** The large rivers of a cell that end in the sea, as {what the river carries, what its mouths carry, how many mouths, what is left at the ends of their lobes}. */
     static List<float[]> rivers(RiverRouter.CellRivers cell) {
         List<RiverRouter.Reach> all = new ArrayList<>();
         for (RiverRouter.Reach r : cell.reaches) if (r.kind != RiverRouter.OXBOW && r.kind != 3 && r.n > 2 && r.discharge != null) all.add(r);
         List<float[]> out = new ArrayList<>();
         for (RiverRouter.Reach river : all) {
-            float above = most(river), sum = river.mouth ? mouth(river) : 0f;
+            float above = most(river), sum = river.mouth ? mouth(river) : 0f, left = river.mouth ? river.discharge[river.n - 1] : 0f;
             if (above < LARGE || river.mouth && all.stream().anyMatch(o -> o != river && most(o) >= most(river) && beginsOn(river, o))) continue;
             int mouths = river.mouth ? 1 : 0;
             for (RiverRouter.Reach arm : all) {
                 if (arm == river || !arm.mouth || !beginsOn(arm, river)) continue;
                 sum += mouth(arm);
+                left += arm.discharge[arm.n - 1];
                 mouths++;
             }
-            if (mouths > 0) out.add(new float[]{above, sum, mouths});
+            if (mouths > 0) out.add(new float[]{above, sum, mouths, left});
         }
         return out;
     }
@@ -150,6 +155,62 @@ public final class RiverMouthCheck {
         return leaks;
     }
 
+    /**
+     * Lets a river of 100 m3/s come down to a straight made-up coast and split there ({@code deltaArms}), once over an open plain
+     * and once in a gorge not every arm finds its way out of, and compares what its mouths carry with what it brings.
+     */
+    static int splits() throws Exception {
+        Method rivers = LocalTerrainProvider.class.getDeclaredMethod("rivers");
+        rivers.setAccessible(true);
+        RiverRouter router = (RiverRouter) rivers.invoke(LocalTerrainProvider.getInstance());
+        Class<?> gridOf = Class.forName(RiverRouter.class.getName() + "$Grid"), treeOf = Class.forName(RiverRouter.class.getName() + "$Tree"),
+                polyOf = Class.forName(RiverRouter.class.getName() + "$Tree$Poly");
+        int bad = 0, ci = KNOWN[0][0], cj = KNOWN[0][1], cell = HydroNetwork.CELL, pad = RiverRouter.FineGround.PAD, w = cell + 2 * pad, samples = 32, px = cell / samples;
+        float q = 100f, coast = 24f, course = 16f;   // in samples of 240 m
+        for (boolean narrow : new boolean[]{false, true}) {
+            float[] fine = new float[w * w], low = new float[(samples + 2) * (samples + 2)];
+            for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) fine[y * w + x] = plain((y - pad + 0.5f) / px, (x - pad + 0.5f) / px, coast, course, narrow);
+            for (int y = 0; y < samples + 2; y++) for (int x = 0; x < samples + 2; x++) low[y * (samples + 2) + x] = plain(y - 0.5f, x - 0.5f, coast, course, narrow);
+            var newGrid = gridOf.getDeclaredConstructor(RiverRouter.class, float[].class, int.class, int.class, int.class);
+            newGrid.setAccessible(true);
+            Object grid = newGrid.newInstance(router, low, 1, ci, cj);
+            Field ground = gridOf.getDeclaredField("fine");
+            ground.setAccessible(true);
+            ground.set(grid, new RiverRouter.FineGround(fine, ci * cell - pad, cj * cell - pad, w));
+            var newTree = treeOf.getDeclaredConstructors()[0];
+            newTree.setAccessible(true);
+            Object tree = newTree.newInstance(router, grid, List.of(), null, 1, q, q);
+            var newPoly = polyOf.getDeclaredConstructors()[0];
+            newPoly.setAccessible(true);
+            Object poly = newPoly.newInstance(tree);
+            Method add = polyOf.getDeclaredMethod("add", float.class, float.class, float.class, float.class, boolean.class),
+                    split = polyOf.getDeclaredMethod("deltaArms", int.class, List.class);
+            add.setAccessible(true);
+            split.setAccessible(true);
+            int n = 0;
+            for (float r = 4f; r <= coast + 0.1f; r += 0.125f, n++) add.invoke(poly, r, course, Math.max(0f, coast - r), q, false);
+            Field end = polyOf.getDeclaredField("interiorEnd");
+            end.setAccessible(true);
+            end.setInt(poly, n - 1);
+            List<RiverRouter.Reach> out = new ArrayList<>();
+            split.invoke(poly, n - 1, out);
+            float sum = 0f;
+            for (RiverRouter.Reach r : out) if (r.mouth) sum += mouth(r);
+            boolean good = Math.abs(sum - q) <= 0.02f * q;
+            if (!good) bad++;
+            System.out.printf(Locale.ROOT, "%s %s: the river brings %.0f m3/s, its %d mouth(s) carry %.1f%n", good ? "ok   " : "FAIL ",
+                    narrow ? "a gorge down to the coast" : "an open coast", q, out.size(), sum);
+        }
+        return bad;
+    }
+
+    /** Made-up ground (m) at a sample position: a plain a little over the river, falling to a straight coast; or a gorge 120 m wide, 30 m deep, down to the coast. */
+    private static float plain(float r, float c, float coast, float course, boolean narrow) {
+        if (r > coast) return Math.max(-20f, -8f * (r - coast));
+        float land = 1f + coast - r;
+        return narrow && Math.abs(c - course) > 0.25f ? land + 30f : land;
+    }
+
     public static void main(String[] a) throws Exception {
         Path gameDir = Path.of(a[0]);
         int want = a.length > 1 ? Integer.parseInt(a[1]) : 6;
@@ -172,7 +233,7 @@ public final class RiverMouthCheck {
         WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, 8);
         LocalTerrainProvider.init(4940325895194806924L);
 
-        int bad = 0, seen = 0, split = 0, leaks = sideLeaks();
+        int bad = 0, seen = 0, split = 0, leaks = sideLeaks() + splits();
         // the known cells, then those with a large river whose water goes to the sea from here
         List<int[]> look = new ArrayList<>(List.of(KNOWN));
         List<HydroNetwork.Cell> ends = new ArrayList<>();
@@ -192,11 +253,11 @@ public final class RiverMouthCheck {
         }
         for (int[] c : look) {
             for (float[] r : rivers(LocalTerrainProvider.getRiverCells(c[0], c[1], c[0] + 1, c[1] + 1)[0])) {
-                boolean good = Math.abs(r[1] - r[0]) <= 0.02f * r[0];
+                boolean good = Math.abs(r[1] - r[0]) <= 0.02f * r[0] && r[3] >= LOBE_LEAVES * r[0];
                 seen++;
                 if (r[2] > 1) split++;
                 if (!good) bad++;
-                System.out.printf(Locale.ROOT, "%s cell %d,%d: the river carries %.1f m3/s, its %d mouth(s) %.1f%n", good ? "ok   " : "FAIL ", c[0], c[1], r[0], (int) r[2], r[1]);
+                System.out.printf(Locale.ROOT, "%s cell %d,%d: the river carries %.1f m3/s, its %d mouth(s) %.1f, %.1f at the ends of the lobes%n", good ? "ok   " : "FAIL ", c[0], c[1], r[0], (int) r[2], r[1], r[3]);
             }
         }
         System.out.printf("%d rivers, %d of them with several mouths, %d do not carry their water to the sea%n", seen, split, bad);

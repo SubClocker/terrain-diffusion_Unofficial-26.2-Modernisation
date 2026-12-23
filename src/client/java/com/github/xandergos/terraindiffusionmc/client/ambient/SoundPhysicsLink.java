@@ -195,7 +195,8 @@ public final class SoundPhysicsLink {
                     }
                 }
             }
-            if (free > 0) s.seen = (float) Math.max(0.7, Math.min(1, Math.sqrt(2.0 * free / all)));
+            // (no softer than through a wall, which leaves 0.74 of it there)
+            if (free > 0) s.seen = (float) Math.max(0.85, Math.min(1, Math.sqrt(2.0 * free / all)));
         }
         s.rays = at;
         return at;
