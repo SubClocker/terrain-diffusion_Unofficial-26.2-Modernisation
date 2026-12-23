@@ -128,6 +128,9 @@ final class RoadTile {
     /** The version of the tile for the row of chunks along each edge, made when the first of them is drawn. */
     private final Overlay.Baked[] rows = new Overlay.Baked[4];
 
+    /** Whether something was missing when it was made; no other tile is made of it, and it is not kept. */
+    private boolean less;
+
     private RoadTile(int x0, int z0) {
         this.x0 = x0;
         this.z0 = z0;
@@ -166,15 +169,23 @@ final class RoadTile {
                 int before = RoadNetwork.misses();
                 try {
                     r = build(tx, tz);
-                    if (RoadNetwork.misses() != before || !h.still()) CACHE.remove(k, mine);   // the list could not be read, or another world was opened
+                    if (RoadNetwork.misses() == before && h.still()) RoadBook.note(h, tx, tz, r);   // (a tile that lacks something is not written down)
                 } catch (RuntimeException e) {
+                    com.github.xandergos.terraindiffusionmc.world.LeftUndone.toldLess();
                     org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {
+                    if (RoadNetwork.misses() != before || !h.still()) {   // the list or the ground could not be read, or another world was opened
+                        CACHE.remove(k, mine);
+                        if (r == EMPTY) r = new RoadTile(tx, tz);
+                        r.less = true;
+                    }
                     mine.complete(r);
                 }
             }
         }
-        return f.join();
+        RoadTile r = f.join();
+        if (r.less) SettlementIndex.miss();   // whoever made it: what is worked out from it is not to be kept either
+        return r;
     }
 
     /** The roads around a block if their tile is known, else null (never makes it). */
@@ -223,10 +234,8 @@ final class RoadTile {
                 any = true;
             }
         Overlay.Baked o = version(cx, cz);
-        if (o.touches(chunkX, chunkZ)) {
-            o.draw(sink, chunkX, chunkZ);
-            any = true;
-        }
+        o.draw(sink, chunkX, chunkZ);   // (also where the road only comes close: a pool there may not run onto it)
+        any |= o.touches(chunkX, chunkZ);
         for (Spawn s : spawns) if (sink.writable(s.x, s.z)) sink.spawnAnimal(s.x + 0.5, s.y, s.z + 0.5, s.type);
         return any;
     }
@@ -506,7 +515,7 @@ final class RoadTile {
         List<SettlementIndex.Placed> near = SettlementIndex.near(x0 + T / 2, z0 + T / 2, T);
         double[] reach = near.stream().mapToDouble(s -> s.s().coreRadius() + RoadNetwork.JOINT - 12).toArray();
         for (Pass p : passes) {
-            Route.Params q = params(p.link().cls);
+            Route.Params q = CastleRoads.is(p.link().b) ? CastleRoads.params(p.link().cls) : params(p.link().cls);
             Route.Cost cost = (x, z) -> {
                 float c = who[t.i(x, z)] != 0 ? 0f : ways.isEmpty() ? 0f : 0.45f;
                 if (rail[t.i(x, z)]) c = force[0] ? 12f : Float.POSITIVE_INFINITY;
@@ -550,8 +559,11 @@ final class RoadTile {
                 r = o;
             }
             p.line = r;
-            // where it runs on an older road, that one's level
-            for (int i = 0; i < r.n; i++) if (on(who, r, i)) r.y[i] = lvl[cell(r, i)];
+            // where it runs on an older road, that one's level; elsewhere the ground's or the water's until it is graded below
+            for (int i = 0; i < r.n; i++) {
+                int c = cell(r, i);
+                r.y[i] = who[c] != 0 ? lvl[c] : t.wy[c] == Terrain.DRY ? t.g[c] : Math.max(t.g[c], t.wy[c]);
+            }
             double rate = (p.arc1 - p.arc0) / Math.max(1, r.length());
             boolean[] lake = r.lakes(LAKE);
             // the tile beyond the edge has seen the open water too and lays nothing over it
@@ -569,6 +581,8 @@ final class RoadTile {
                 int from = from0 ? i : Math.max(0, i - 1), to = to0 ? j : Math.min(r.n - 1, j + 1);
                 boolean first = i == 0, last = j == r.n - 1;
                 if (to - from < 4 && !(first && last)) {
+                    // (nothing is laid here: from the one road straight over to the other)
+                    if (!from0 && !to0) for (int k = i; k <= j; k++) r.y[k] = r.y[from] + (r.y[to] - r.y[from]) * (k - from) / Math.max(1, to - from);
                     i = j + 1;
                     continue;
                 }

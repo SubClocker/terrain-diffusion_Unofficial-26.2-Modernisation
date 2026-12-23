@@ -144,6 +144,7 @@ public final class BuildingCheck {
 
     /** Runs the check and prints what it finds; true when every rule holds. */
     public static boolean run(String[] a) {
+        WarmthCheck.tags();
         com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 4, n = 0;
         String type = a.length > 1 && !a[1].equals("all") ? a[1] : "", trad = a.length > 2 && !a[2].equals("all") ? a[2] : "";
@@ -530,7 +531,7 @@ public final class BuildingCheck {
                 if (k.getBlock() instanceof BedBlock && k.getValue(BedBlock.PART) == BedPart.FOOT) {
                     beds++;
                     Direction d = k.getValue(BedBlock.FACING);
-                    if (!beside(x, y, z, 0, 0) && !beside(x + d.getStepX(), y, z + d.getStepZ(), 0, 0)) add(found, 5, id + " " + where(i));
+                    if (!beside(x + d.getStepX(), y, z + d.getStepZ(), 0, 0)) add(found, 5, id + " " + where(i));
                 } else if ((work(k) || k.is(Blocks.WATER_CAULDRON) && s.type() == BuildingType.TANNERY) && !beside(x, y, z, -1, 0)) add(found, 6, id + " " + where(i) + " " + k.getBlock());
             }
             int want = s.type().beds(s.variant());

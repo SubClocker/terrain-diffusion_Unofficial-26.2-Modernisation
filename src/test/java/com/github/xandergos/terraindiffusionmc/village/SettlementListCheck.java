@@ -164,6 +164,24 @@ public class SettlementListCheck {
         java.lang.reflect.Field f = loader.getDeclaredField("configDir");
         f.setAccessible(true);
         f.set(it, dir.resolve("config"));
+        String castles = System.getProperty("castles");
+        if (castles != null) castles(castles.equals("on"));
+    }
+
+    /** The game's blocks with their tags, which it binds itself only when it loads a world: without them no door is in the tag of the doors. */
+    static void blocks() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        com.github.xandergos.terraindiffusionmc.village.building.WarmthCheck.tags();
+        if (!net.minecraft.world.level.block.Blocks.OAK_DOOR.defaultBlockState().is(net.minecraft.tags.BlockTags.DOORS)) throw new IllegalStateException("the tags of the blocks are not bound");
+    }
+
+    /** Whether worlds have castles, whatever the default is; not saved. For checks of castles, which would find none and nothing wrong; -Dcastles=on or off for the others. */
+    static void castles(boolean on) throws ReflectiveOperationException {
+        java.lang.reflect.Field f = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.class.getDeclaredField("PROPERTIES");
+        f.setAccessible(true);
+        ((java.util.Properties) f.get(null)).setProperty("worldgen.castles", String.valueOf(on));
+        if (Castles.enabled() != on) throw new IllegalStateException("the world has castles: " + Castles.enabled());
     }
 
     public static void main(String[] args) throws Exception {

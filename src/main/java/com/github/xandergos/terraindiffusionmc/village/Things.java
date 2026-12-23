@@ -353,11 +353,16 @@ final class Things {
 
     /** Name board at the way into a small place: a post on a stone, a board, facing {@code f}. */
     static void nameBoard(Layout l, int x, int z, int y, Direction f, String name, Palette p) {
+        nameBoard(l, x, z, y, f, name, "", p);
+    }
+
+    /** The same with a word below the name on what stands there. */
+    static void nameBoard(Layout l, int x, int z, int y, Direction f, String name, String what, Palette p) {
         l.o.set(x, y, z, p.dressed());
         l.o.set(x, y + 1, z, p.strippedLog());
         l.o.set(x, y + 2, z, p.roofSlab());
         BlockState w = b(wood(p) + "_wall_sign");
-        l.o.sign(x + f.getStepX(), y + 1, z + f.getStepZ(), w.setValue(WallSignBlock.FACING, f), "", name, "", "");
+        l.o.sign(x + f.getStepX(), y + 1, z + f.getStepZ(), w.setValue(WallSignBlock.FACING, f), "", name, what, "");
         mark(l, x, z);
     }
 

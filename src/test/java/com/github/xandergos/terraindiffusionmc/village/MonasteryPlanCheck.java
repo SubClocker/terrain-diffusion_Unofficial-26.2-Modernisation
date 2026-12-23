@@ -161,6 +161,7 @@ public final class MonasteryPlanCheck {
     private static void add(String rule, String what) { FOUND.computeIfAbsent(rule, k -> new ArrayList<>()).add(what); }
 
     public static boolean run(String[] a) {
+        com.github.xandergos.terraindiffusionmc.village.building.WarmthCheck.tags();
         SiteClimate.setSource((i, j) -> null);
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 2, n = 0;
         String only = a.length > 1 ? a[1] : "";

@@ -78,21 +78,29 @@ public final class SettlementPlanner {
                 int before = RoadNetwork.misses();
                 SettlementPlan plan = null;
                 try {
+                    CastleRoads.decide(s);
                     plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
+                    plan.less = RoadNetwork.misses() != before || !h.still();
                     mine.complete(plan);
                 } catch (Throwable t) {
                     LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
-                    mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
+                    com.github.xandergos.terraindiffusionmc.world.LeftUndone.toldLess();
+                    SettlementPlan none = new SettlementPlan(s, true, "planning failed: " + t);
+                    none.less = RoadNetwork.misses() != before;
+                    mine.complete(none);
                 }
                 if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
                 else if (!h.still()) CACHE.remove(s.id(), mine);   // part of it may be of the world that was opened meanwhile
                 else if (plan != null) {
                     if (book != null) book.note(plan);
                     TownMap.note(plan, maps);
+                    RoadBook.note(h, plan);
                 }
             }
         }
-        return f.join();
+        SettlementPlan p = f.join();
+        if (p.less) SettlementIndex.miss();   // whoever made it: what is worked out from it is not to be kept either
+        return p;
     }
 
     /** A plan already made, else null (never plans). */

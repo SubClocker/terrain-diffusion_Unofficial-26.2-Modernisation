@@ -46,6 +46,8 @@ public final class SettlementVeto {
         if (RoadNetwork.enabled()) for (int c = 0; c < 4; c++) any |= RoadTile.of(((c & 1) == 0 ? minX : maxX) >> 4, ((c & 2) == 0 ? minZ : maxZ) >> 4).kind != null;
         int x = minX + maxX >> 1, z = minZ + maxZ >> 1, pad = Math.max(maxX - minX, maxZ - minZ) * 3 / 4 + 1;
         any |= !LightStand.near(x >> 4, z >> 4).isEmpty();
+        any |= !MonasteryStand.near(x >> 4, z >> 4).isEmpty();
+        any |= !CastleStand.near(x >> 4, z >> 4).isEmpty();
         for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, pad)) {
             SettlementPlan p = SettlementPlanner.plan(pl.s());
             if (p.rejected) continue;
@@ -163,7 +165,7 @@ public final class SettlementVeto {
      */
     public static boolean vetoed(int x, int z, boolean tree) {
         if (!SettlementIndex.enabled()) return false;
-        if (RoadTile.keepsOff(x, z, tree) || LightStand.keepsOff(x, z, tree)) return true;
+        if (RoadTile.keepsOff(x, z, tree) || LightStand.keepsOff(x, z, tree) || MonasteryStand.keepsOff(x, z, tree) || CastleStand.keepsOff(x, z, tree)) return true;
         if (nothing(x, z, tree ? 14 : 8)) return false;
         List<SettlementIndex.Placed> near = SettlementPlacer.near(x, z, tree ? 14 : 8);
         if (near.isEmpty()) return false;

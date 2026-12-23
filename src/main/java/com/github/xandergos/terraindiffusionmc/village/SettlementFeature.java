@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.village.building.Signs;
+import com.github.xandergos.terraindiffusionmc.world.LeftUndone;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -52,6 +53,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         try {
             SettlementVeto.ready(minX, minZ);
         } catch (RuntimeException e) {
+            LeftUndone.toldLess();
             LOG.warn("Settlement planning failed at chunk {}, {}", minX >> 4, minZ >> 4, e);
         }
     }
@@ -69,6 +71,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             for (KeptTree t : sink.kept) KeptTrees.place(ctx.level(), t, chunkX << 4, chunkZ << 4);
             return any;
         } catch (RuntimeException e) {
+            LeftUndone.toldLess();
             LOG.warn("Settlement drawing failed in chunk {}, {}", chunkX, chunkZ, e);
             return false;
         }
@@ -222,12 +225,14 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
 
         @Override
         public void spawnAnimal(double x, double y, double z, String type) {
-            var et = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.fromNamespaceAndPath("minecraft", type));
+            boolean leads = type.equals("pillager_captain");
+            var et = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.fromNamespaceAndPath("minecraft", leads ? "pillager" : type));
             if (et == null) return;
             var e = et.create(level.getLevel(), EntitySpawnReason.STRUCTURE);
             if (!(e instanceof net.minecraft.world.entity.Mob m)) return;
             BlockPos at = BlockPos.containing(x, y, z);
             m.snapTo(x, y, z, (float) (Math.floorMod((long) (x * 37 + z * 11), 360L)), 0f);
+            if (leads && m instanceof net.minecraft.world.entity.monster.PatrollingMonster p) p.setPatrolLeader(true);   // finalizeSpawn gives a leader his banner
             m.finalizeSpawn(level, level.getCurrentDifficultyAt(at), EntitySpawnReason.STRUCTURE, null);
             m.setPersistenceRequired();
             level.addFreshEntityWithPassengers(m);
