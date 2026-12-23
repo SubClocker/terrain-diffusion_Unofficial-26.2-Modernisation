@@ -44,6 +44,30 @@ abstract class LoneStand {
     /** Whether it is built on a column, or has planted or trodden it. */
     abstract boolean takes(int x, int z);
 
+    /** What a way of its own costs over a column, beyond its length; infinite where none may lead. */
+    float over(int x, int z) {
+        return takes(x, z) ? Float.POSITIVE_INFINITY : 0.3f;
+    }
+
+    /** Has {@link #over} keep a way so many blocks farther off from what stands there; false when it does not. */
+    boolean farther(int blocks) {
+        return false;
+    }
+
+    /** Whether the middle of a way leads over nothing that is barred to it, but for the first blocks at the gate. */
+    private boolean free(Route r, int gx, int gz) {
+        for (int i = 0; i < r.n; i++) {
+            int x = (int) Math.floor(r.x[i]), z = (int) Math.floor(r.z[i]);
+            if (Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 && takes(x, z) && over(x, z) == Float.POSITIVE_INFINITY) return false;
+        }
+        return true;
+    }
+
+    private Route find(Terrain t, int gx, int gz, double out, int bx, int bz, double in, Route.Params p) {
+        return Route.find(t, p, gx + 0.5, gz + 0.5, out, bx + 0.5, bz + 0.5, in, (x, z) ->
+                !t.in(x, z) || t.wet(x, z) || shut != null && shut[t.i(x, z)] ? Float.POSITIVE_INFINITY : Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 ? over(x, z) : 0.3f);
+    }
+
     /** What is built, in one chunk. */
     abstract void build(BlockSink w, int chunkX, int chunkZ);
 
@@ -162,8 +186,14 @@ abstract class LoneStand {
         Layout l = new Layout(t);
         p.maxSpan = p.maxGap = 0;
         p.most = 9 * Math.hypot(bx - gx, bz - gz) + 150;
-        Route r = Route.find(t, p, gx + 0.5, gz + 0.5, out, bx + 0.5, bz + 0.5, in, (x, z) ->
-                !t.in(x, z) || t.wet(x, z) || shut != null && shut[t.i(x, z)] || takes(x, z) && Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 ? Float.POSITIVE_INFINITY : 0.3f);
+        Route r = null;
+        for (int k = 0; k < 3; k++) {   // (between the points where the ground is looked at a way may still cut a corner)
+            if (k > 0 && !farther(k)) break;
+            Route q = find(t, gx, gz, out, bx, bz, in, p);
+            if (q != null && (r == null || free(q, gx, gz))) r = q;
+            if (q == null || r == q && free(q, gx, gz)) break;
+        }
+        farther(0);
         if (r == null) return false;
         r.grade(t, Double.NaN, Double.NaN);
         int end = r.n - 1;

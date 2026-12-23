@@ -148,8 +148,13 @@ final class MonasteryPlan {
     /** Whether it has built on, paved or planted the column: walls, buildings, yards, paths, beds. */
     boolean takes(int x, int z) { return at(x, z) == 2; }
 
-    /** Whether it is one of its fields, orchards or vineyards outside. */
-    boolean fields(int x, int z) { return at(x, z) == 1; }
+    /** Whether it is one of its fields, orchards or vineyards outside, or a lane to one. */
+    boolean fields(int x, int z) { int k = at(x, z); return k == 1 || k == LANE; }
+
+    /** Whether it is one of the lanes to its fields, which the way to the gate may use. */
+    boolean lane(int x, int z) { return at(x, z) == LANE; }
+
+    private static final byte LANE = 3;
 
     Gate gate() { return gate; }
 
@@ -1281,7 +1286,7 @@ final class MonasteryPlan {
             for (int i : rim) if (low[i]) for (int k = 0; k < r.n; k++) if (Math.hypot(r.x[k] - x0 - i % w - 0.5, r.z[k] - z0 - i / w - 0.5) < 1.6) { low[i] = false; l.kind[i] = Layout.NONE; break; }
             r.grade(t, Double.NaN, Double.NaN);
             Paving.way(l, r, new Paving.Style(Paving.Kind.TRAIL, 0.7, false, false, 0.5, Math.max(0, Math.min(1, pal.wet())), Paving.Stones.of(Things.works(pal)), Things.works(pal), seed), 0, r.n - 1, Layout.STREET, 2);
-            for (int i = 0; i < w * h; i++) if (l.owner[i] == 2 && l.kind[i] == Layout.STREET && !in[i]) use[i] = 1;   // whoever leads a road to the gate may cross it
+            for (int i = 0; i < w * h; i++) if (l.owner[i] == 2 && l.kind[i] == Layout.STREET && !in[i]) use[i] = LANE;
         }
     }
 

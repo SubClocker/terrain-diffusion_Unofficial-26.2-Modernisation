@@ -159,6 +159,30 @@ final class MonasteryStand extends LoneStand {
         return plan.takes(x, z) || plan.fields(x, z) || pier != null && x >= pier.minX() && z >= pier.minZ() && x < pier.minX() + pier.sizeX() && z < pier.minZ() + pier.sizeZ();
     }
 
+    /** Blocks between a way and what stands beside it. */
+    private int apart;
+
+    @Override
+    boolean farther(int blocks) {
+        apart = blocks;
+        return true;
+    }
+
+    /** The lanes to the fields begin at the gate too; and rather not so close to a wall or a hedge that the edge of the way lies in it. */
+    @Override
+    float over(int x, int z) {
+        if (plan.lane(x, z)) return 0.3f;
+        if (takes(x, z)) return Float.POSITIVE_INFINITY;
+        float c = 0.3f;
+        for (int b = -apart - 1; b <= apart + 1; b++)
+            for (int a = -apart - 1; a <= apart + 1; a++) {
+                if (!takes(x + a, z + b) || plan.lane(x + a, z + b)) continue;
+                if (Math.max(Math.abs(a), Math.abs(b)) <= apart) return Float.POSITIVE_INFINITY;
+                c = 3f;
+            }
+        return c;
+    }
+
     @Override
     void build(BlockSink w, int chunkX, int chunkZ) {
         plan.draw(w, chunkX, chunkZ);
