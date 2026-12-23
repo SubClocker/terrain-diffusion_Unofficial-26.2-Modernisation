@@ -94,6 +94,11 @@ blocks over the level routed there and at most 3 blocks under it. The shift fade
 cell's edges and the mouths of other rivers, so all levels meet as they did. The amounts (0.32 widths for the whole step,
 0.45 for the bend, 0.24 for its raggedness, a quarter of rock) are our own choice, not measured values.
 
+The shape depends on the size of a block, because the steps are a block high and only rivers over six blocks wide have them. The
+tiles and the hillsides beside the river use the blocks of the world, the overview maps blocks of 30 m, and each keeps its own
+shape. In preview 37 all of them shared the one that was asked for first: in rivers under 45 m wide (180 m after a look at the
+map) the rapids could be missing from tiles made later. The build checks this (`rapidsCheck`).
+
 ## Bed material: the Shields criterion and downstream fining
 
 The median grain size of the bed (D50) is the size that the bankfull flow can only just move. This is the mobile

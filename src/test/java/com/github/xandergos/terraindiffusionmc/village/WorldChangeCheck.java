@@ -14,15 +14,13 @@ import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
-import net.minecraft.SharedConstants;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 
 /**
  * Self-checking test (run its main with a game folder): work on the settlements of one world that ends after another one has
  * been opened leaves no trace there. A worker of world A is held at the last ground it reads, B is opened, the worker goes on,
  * and B's folder, its maps and its book are byte for byte those of a B opened alone; A, opened again, is what it would have been.
- * On the made-up coast of {@link CoastLightsCheck}.
+ * On the made-up coast of {@link CoastLightsCheck}, with hills for castles.
  */
 public final class WorldChangeCheck {
     private static final int SCALE = 8, R = 16 * 256 * SCALE;
@@ -51,6 +49,7 @@ public final class WorldChangeCheck {
     }
 
     private static void land() {
+        CoastLightsCheck.crags = 70;
         CoastLightsCheck.world();
         SiteSurvey.Source survey = SiteSurvey.source;
         SiteSurvey.source = (i, j, n) -> {
@@ -138,6 +137,25 @@ public final class WorldChangeCheck {
     private static SettlementIndex.Settlement port(int k) {
         return CoastLights.in(0, 0, R, R).stream().filter(l -> l.kind() == CoastLights.Kind.HARBOUR).map(l -> SettlementIndex.onGround(l.port())).filter(p -> p != null)
                 .skip(k).findFirst().orElseThrow().s();
+    }
+
+    /** The next seed on whose coast there is one of everything that is asked for here. */
+    private static long seed(long from) {
+        for (long s = from; s < from + 60; s++) {
+            SettlementIndex.setForTools(SCALE, s, 1);
+            SettlementIndex.open(null, null);
+            if (Castles.in(0, 0, R, R).isEmpty()) continue;
+            try {
+                castle();
+                monastery();
+                head();
+                port(0);
+                return s;
+            } catch (java.util.NoSuchElementException e) {
+                // the next one
+            }
+        }
+        throw new IllegalStateException("no coast with everything from " + from + " on");
     }
 
     private interface Work {
@@ -238,19 +256,21 @@ public final class WorldChangeCheck {
         long t0 = System.nanoTime();
         try {
             SettlementListCheck.game(Path.of(args[0]));
-            SharedConstants.tryDetectVersion();
-            Bootstrap.bootStrap();
+            SettlementListCheck.castles(true);
+            SettlementListCheck.blocks();
             Field f = WorldScaleManager.class.getDeclaredField("currentScale");
             f.setAccessible(true);
             f.set(null, SCALE);
             land();
+            final long A = seed(42), B = seed(A + 1);
+            System.out.println("   world A has the seed " + A + ", B " + B);
             Path alone = tmp.resolve("alone");
-            open(alone, 43);
+            open(alone, B);
             all();
             close(alone);
             Map<String, String> want = files(alone);
             Path first = tmp.resolve("first");
-            open(first, 42);
+            open(first, A);
             all();
             close(first);
             Map<String, String> wantA = files(first);
@@ -260,18 +280,18 @@ public final class WorldChangeCheck {
 
             for (int kind = 0; kind < KINDS.length; kind++) {
                 Path x = tmp.resolve("count" + kind);
-                open(x, 42);
+                open(x, A);
                 Thread t = worker(one(kind), -1);
                 t.join();
                 int last = steps;
                 close(x);
                 for (boolean before : new boolean[]{false, true}) {   // B's own work before the worker goes on, and after it
                     Path a = tmp.resolve("a" + kind + before), b = tmp.resolve("b" + kind + before);
-                    open(a, 42);
+                    open(a, A);
                     t = worker(one(kind), last);
                     boolean at = held.await(60, TimeUnit.SECONDS);
                     close(a);
-                    open(b, 43);
+                    open(b, B);
                     if (!before) all();
                     go.countDown();
                     t.join(60_000);
@@ -280,7 +300,7 @@ public final class WorldChangeCheck {
                     String d = difference(want, files(b));
                     check(KINDS[kind] + ", held at step " + last + ", ended " + (before ? "before" : "after") + " B's own work: B is as if alone" + d, last > 0 && at && !t.isAlive() && d.isEmpty());
                     if (before) continue;
-                    open(a, 42);
+                    open(a, A);
                     all();
                     close(a);
                     d = difference(wantA, files(a));

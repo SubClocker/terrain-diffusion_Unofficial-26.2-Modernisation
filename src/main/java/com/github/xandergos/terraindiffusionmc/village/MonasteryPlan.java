@@ -1357,8 +1357,8 @@ final class MonasteryPlan {
         }
     }
 
-    /** Its map ({@link TownMap}). The edge is a line one column wide, and only where it has one that can be seen. */
-    TownMap map() {
+    /** Its map ({@link TownMap}). The edge is a line one column wide, and only where it has one that can be seen. {@code built}: what stands there, its landing too. */
+    TownMap map(List<BuildingSite> built) {
         byte[] g = new byte[w * h];
         for (int i = 0; i < g.length; i++) {
             byte k = l.kind[i];
@@ -1376,6 +1376,6 @@ final class MonasteryPlan {
                 default -> Land.Use.ORCHARD;
             }).ordinal());
         }
-        return new TownMap(Sights.id(s.of()), 1, s.x(), s.z(), TownMap.cut(x0, z0, w, g, 1), TownMap.cut(a0 * c, b0 * c, n, u, c), TownMap.buildings(sites));
+        return new TownMap(Sights.id(s.of()), 1, s.x(), s.z(), TownMap.cut(x0, z0, w, g, 1), TownMap.cut(a0 * c, b0 * c, n, u, c), TownMap.buildings(built));
     }
 }

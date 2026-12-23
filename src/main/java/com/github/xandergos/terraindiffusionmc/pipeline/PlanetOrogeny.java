@@ -67,7 +67,9 @@ final class PlanetOrogeny {
     final boolean fromPlates;
     /** With the plates: a compact read-only copy of them for maps (plate of each cell, crust age, boundaries); else null. */
     PlanetMap.Tectonics tectonics;
-    /** With the plates: the plates themselves (null without). */
+    /** Whether {@link #tect} is kept, for probes only: the working grids of the plates take about 210 MB for as long as the world is open. */
+    static final boolean KEEP_PLATES = Boolean.getBoolean("td.planet.keepPlates");
+    /** With the plates: the plates themselves, only with {@link #KEEP_PLATES} (else null, also with the plates). */
     PlanetTectonics tect;
     /** With the plates: how rugged their eroded relief is (0-1, from its local relief), and their sea floor (m). */
     private float[] gRug, gFloor;
@@ -236,7 +238,7 @@ final class PlanetOrogeny {
         this.fromPlates = plates;
         this.tectGrids = tect != null ? new TectonicRelief.Grids(tect) : null;
         this.tectonics = tect == null ? null : PlanetMap.Tectonics.of(tect);
-        this.tect = tect;
+        if (KEEP_PLATES) this.tect = tect;
         final PlanetTectonics tc = tect;
 
         // ---- landmasses and their true areas (M km2)

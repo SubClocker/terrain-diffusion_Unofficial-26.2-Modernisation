@@ -299,7 +299,7 @@ final class LightStand {
     }
 
     /** The column before the front door of a site, or of its yard, and the way out of it. */
-    private static int[] door(BuildingSite b) {
+    static int[] door(BuildingSite b) {
         int lx = b.width() / 2;
         for (int[] d : BuildingCatalogue.doors(b))
             if (d[2] == BuildingCatalogue.DOOR_FRONT && d[1] <= 0) {
