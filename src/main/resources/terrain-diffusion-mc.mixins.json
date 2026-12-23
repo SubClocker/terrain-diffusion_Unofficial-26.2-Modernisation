@@ -47,6 +47,7 @@
     "LightningRodWaitMixin",
     "SimpleBlockFeatureSnowMixin",
     "SnowAndFreezeFeatureMixin",
+    "SnowStepMixin",
     "SpreadingSnowyBlockSnowMixin",
     "OpenSeaFeaturesMixin",
     "OpenSeaFreezeMixin",
