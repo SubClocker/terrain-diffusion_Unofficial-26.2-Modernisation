@@ -19,7 +19,7 @@ final class Traditions {
      * ({@link BuildingSite#floors()}) or for a walk along a square, that decides.
      */
     private static BuildingDesign storeys(BuildingDesign flat, double low) {
-        return (s, c) -> { if (s.floors() == 1 || s.floors() == 0 && !s.arcade() && height(s) < low) flat.build(s, c); else House.draw(s, c); };
+        return (s, c) -> { if (s.floors() == 1 || s.floors() == 0 && !s.arcade() && height(s) < low) flat.build(s, c); else if (s.type() == BuildingType.HOUSE_TALL) Steads.draw(s, c); else House.draw(s, c); };
     }
 
     /** The share that decides between one storey and two. */
@@ -34,7 +34,7 @@ final class Traditions {
         for (Tradition t : Tradition.values()) {
             // earth and clay countries build in one storey; only few rich houses have two
             boolean flatLand = t == Tradition.SAVANNA || t == Tradition.STEPPE;
-            on(t, storeys(flatLand ? Low::draw : House::draw, flatLand ? 0.7 : 0), BuildingType.HOUSE_TALL);
+            on(t, storeys(flatLand ? Ranges::draw : Steads::draw, flatLand ? 0.7 : 0), BuildingType.HOUSE_TALL);
             on(t, storeys(Cot::draw, flatLand ? 0.35 : 0), BuildingType.SHOP_HOUSE);
             on(t, storeys(Cot::draw, flatLand ? 1 : 0), BuildingType.ROW_HOUSE);
             on(t, Cot::draw, BuildingType.COTTAGE, BuildingType.HUT);
@@ -51,7 +51,7 @@ final class Traditions {
         for (BuildingType t : new BuildingType[]{BuildingType.SMOKEHOUSE, BuildingType.WASH_HOUSE, BuildingType.KILN, BuildingType.BOAT_SHED}) BuildingCatalogue.register(t, Works::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.WATERMILL, BuildingType.WINDMILL}) BuildingCatalogue.register(t, Craft::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT, BuildingType.SMELTER, BuildingType.QUARRY, BuildingType.BRICKWORKS, BuildingType.CHARCOAL_BURNERS,
-                BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS, BuildingType.NET_SHED, BuildingType.WAREHOUSE}) BuildingCatalogue.register(t, Industry::draw);
+                BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS, BuildingType.NET_SHED}) BuildingCatalogue.register(t, Industry::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.BARRACKS, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Garrison::draw);
         BuildingCatalogue.register(BuildingType.HOTEL, House::draw);
         BuildingCatalogue.register(BuildingType.CORNER_HOUSE, House::draw);
@@ -59,10 +59,13 @@ final class Traditions {
         BuildingCatalogue.register(BuildingType.TENEMENT, Tenement::draw);
         BuildingCatalogue.register(BuildingType.TOWN_HALL, TownHall::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.LIGHTHOUSE, BuildingType.HARBOUR_LIGHT, BuildingType.ROCK_LIGHT, BuildingType.BEACON, BuildingType.LANDING}) BuildingCatalogue.register(t, Lights::draw);
-        for (BuildingType t : new BuildingType[]{BuildingType.VILLAGE_HALL, BuildingType.INN, BuildingType.TOLL_HOUSE, BuildingType.MARKET_HALL,
+        for (BuildingType t : new BuildingType[]{BuildingType.MARKET_STALL, BuildingType.WELL}) BuildingCatalogue.register(t, Civic::draw);
+        BuildingCatalogue.register(BuildingType.INN, Hostels::draw);
+        BuildingCatalogue.register(BuildingType.TOLL_HOUSE, Cot::draw);
+        BuildingCatalogue.register(BuildingType.WAREHOUSE, Depot::draw);
         BuildingCatalogue.register(BuildingType.TOWER_HOUSE, ClanTower::draw);
-                BuildingType.MARKET_STALL, BuildingType.WELL}) BuildingCatalogue.register(t, Civic::draw);
-        for (Tradition t : Tradition.values()) on(t, t == Tradition.SAVANNA || t == Tradition.STEPPE ? storeys(Low::draw, 1) : House::draw, BuildingType.TAVERN);
+        for (BuildingType t : new BuildingType[]{BuildingType.VILLAGE_HALL, BuildingType.MARKET_HALL}) BuildingCatalogue.register(t, Halls::draw);
+        for (Tradition t : Tradition.values()) on(t, Steads::draw, BuildingType.TAVERN);
         for (var e : BY.entrySet()) {
             Map<Tradition, BuildingDesign> by = e.getValue();
             BuildingCatalogue.register(e.getKey(), (s, c) -> by.get(s.palette().tradition()).build(s, c));

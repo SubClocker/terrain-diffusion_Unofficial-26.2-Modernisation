@@ -511,7 +511,7 @@ public final class BuildingCheck {
                     if (!pass(x, y, z) || !pass(x, y + 1, z) || climb(at(x, y, z)) || climb(at(x, y - 1, z))) continue;
                     int drop = 0;
                     while (drop < 12 && pass(x, y - drop - 1, z)) drop++;
-                    if (drop >= 4 && indoors(i)) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
+                    if (drop >= 4 && !ruin && indoors(i)) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
                 }
             }
             if (!ruin && up - reached > 6) add(found, 11, id + " " + (up - reached) + " of " + up + " cells, " + where(miss));

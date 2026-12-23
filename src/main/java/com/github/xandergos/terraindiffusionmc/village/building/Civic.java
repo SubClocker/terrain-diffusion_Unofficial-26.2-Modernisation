@@ -361,7 +361,7 @@ final class Civic {
         int kind = k.r.nextInt(9);
         return switch (kind) {
             case 0 -> B("decorated_pot");
-            case 1 -> k.flowerPot();
+            case 1 -> B("honeycomb_block");
             case 2 -> facing(B("barrel"), Direction.NORTH);
             case 3 -> B("melon");
             case 4 -> B("pumpkin");
@@ -385,7 +385,7 @@ final class Civic {
             k.set(x, y, z, cloth ? z == 0 ? s : B(stripes[x & 1] + "_carpet") : bottom(l.boardSlab));
             if (cloth && z > 0) k.set(x, 2, z, x == 0 || x == w - 1 || z == d - 1 ? z == d - 1 && (x == 0 || x == w - 1) ? l.fence : top(l.boardSlab) : top(l.boardSlab));
         }
-        for (int x = 1; x < w - 1; x++) { k.set(x, 0, 0, x == 1 ? Inside.barrel() : top(l.boardSlab)); k.set(x, 1, 0, x == 1 && w > 3 ? k.flowerPot() : ware(x, 0)); }
+        for (int x = 1; x < w - 1; x++) { k.set(x, 0, 0, x == 1 ? Inside.barrel() : top(l.boardSlab)); k.set(x, 1, 0, x == 1 && w > 3 ? Inside.barrel() : ware(x, 0)); }
         k.set(0, 0, 1, facing(B("barrel"), Direction.NORTH));
         if (w > 3) { k.set(w - 1, 0, 1, B(k.pick("hay_block", "melon", "pumpkin", "composter"))); }
         k.set(w / 2, 1, d - 1, Frame.AIR);

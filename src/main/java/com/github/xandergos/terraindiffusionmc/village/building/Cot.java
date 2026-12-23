@@ -207,7 +207,7 @@ final class Cot {
             case ROUND -> !joined && Math.abs(w - d) < 4;
             case ROUNDS -> !joined && w >= 13;
             case DOME, VAULT -> !joined;
-            case COURT -> !joined && d >= 10 && w >= 9;
+            case COURT -> d >= 10 && (!joined && w >= 9 || closed());
             case STEPPED -> l.flat && w >= 11 && !joined;
             case ROOFROOM -> l.flat && w >= 9 && d >= 10 && !joined;
         };
@@ -230,11 +230,16 @@ final class Cot {
         };
     }
 
+    /** Houses in closed rows of dry and open country, where a wall with a gate makes the street front as often as a house. */
+    private boolean closed() { return type == BuildingType.ROW_HOUSE && d > 11 && (l.t == Tradition.STEPPE || l.t == Tradition.SAVANNA || l.t == Tradition.DESERT); }
+
+    private double wish(Form q) { return q == Form.COURT && closed() ? 3 : liking(q); }
+
     private Form choose() {
         double sum = 0;
-        for (Form q : Form.values()) if (fits(q)) sum += liking(q);
+        for (Form q : Form.values()) if (fits(q)) sum += wish(q);
         double r = k.roll(450) * sum;
-        for (Form q : Form.values()) if (fits(q) && (r -= liking(q)) < 0) return q;
+        for (Form q : Form.values()) if (fits(q) && (r -= wish(q)) < 0) return q;
         return Form.ROW;
     }
 
@@ -294,7 +299,7 @@ final class Cot {
         }
     }
 
-    private void pane(Wall w, Face a, int i, int y, int n) {
+    void pane(Wall w, Face a, int i, int y, int n) {
         for (int j = y; j < y + n; j++) {
             a.set(i, j, 0, l.pane);
             if (w == Wall.LATTICE) a.set(i, j, 1, Frame.AIR);
@@ -986,8 +991,9 @@ final class Cot {
         Yard y = new Yard(sh);
         y.paving(x0 + 1, 2, x1 - 1, zr - 1);
         for (int x = x0; x <= x1; x++) k.set(x, -1, 1, l.p.rubble());
-        y.gate(left ? x0 + 2 : x1 - 3, 1);
-        y.wall(x0, 1, x1, 1, 2);
+        int gx = left ? x0 + 2 : x1 - 3;
+        y.gate(gx, 1);
+        y.wall(x0, 1, x1, 1, closed() ? 3 : 2);
         y.wall(x0, 2, x0, zr - 1, 2);
         y.wall(x1, 2, x1, zr - 1, 2);
         Face a = f.face(b, Direction.NORTH);
@@ -997,15 +1003,14 @@ final class Cot {
         dwell(b.grow(-1), 0, high, at);
         k.stage(6);
         int sx = left ? x1 - 1 : x0 + 1;
-        k.put(sx, 0, 2, Inside.barrel());
-        k.put(sx, 1, 2, B("lantern"));
+        if (sx < gx || sx > gx + 1) { k.put(sx, 0, 2, Inside.barrel()); k.put(sx, 1, 2, B("lantern")); }
         if (zr >= 5 && k.roll(461) < 0.7) {   // mats on two poles before the house
             int s0 = left ? x0 + 1 : x1 - 3;
             for (int x = s0; x <= s0 + 2; x++) for (int z = zr - 2; z < zr; z++) k.put(x, 2, z, bottom(B(l.t == Tradition.DESERT ? "birch_slab" : "bamboo_mosaic_slab")));
             for (int x : new int[]{s0, s0 + 2}) for (int q = 0; q < 2; q++) k.put(x, q, zr - 2, l.fence);
         }
         k.put(left ? x0 + 1 : x1 - 1, 0, zr - 1, stair(l.boardStair, Direction.SOUTH, false));
-        if (l.flat) terrace(b, high);
+        if (l.flat && !jl && !jr) terrace(b, high);
     }
 
     private void stepped() {

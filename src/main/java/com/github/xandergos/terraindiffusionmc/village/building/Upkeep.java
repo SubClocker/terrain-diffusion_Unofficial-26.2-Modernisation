@@ -188,7 +188,7 @@ final class Upkeep {
         if (l.turf || l.flat) return;
         Block slab = B("spruce_slab").getBlock(), stair = B("spruce_stairs").getBlock();
         boolean wood = Look.name(l.tile.slab().at(0, 0, 0)).equals("spruce_slab");
-        if (wood) { slab = B("oak_slab").getBlock(); stair = B("oak_stairs").getBlock(); }
+        if (wood) { slab = B("dark_oak_slab").getBlock(); stair = B("dark_oak_stairs").getBlock(); }   // a shade darker, damp where shingles are gone
         for (int x = 0; x < k.w; x++) for (int z = 0; z < k.d; z++) {
             int t = k.roofTopY(x, z);
             if (t == Integer.MIN_VALUE) continue;
