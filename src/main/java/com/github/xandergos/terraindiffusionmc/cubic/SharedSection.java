@@ -191,18 +191,31 @@ public final class SharedSection extends LevelChunkSection {
 
     /** Content that never changes, so that readers need no lock: the game would stop with an error if a column were sent while another thread saves it. */
     private static final class Fixed<T> extends PalettedContainer<T> {
+        private final Strategy<T> strategy;
+        /** The only content, or null where there are several. */
+        private final T one;
         private boolean filled;
 
         Fixed(T value, Strategy<T> strategy) {
             super(value, strategy);
+            this.strategy = strategy;
+            one = value;
             filled = true;
         }
 
         /** Biomes, 4 x 4 x 4 of them. */
         Fixed(PalettedContainerRO<T> from, Strategy<T> strategy) {
             super(from.get(0, 0, 0), strategy);
+            this.strategy = strategy;
+            one = null;
             for (int i = 1; i < 64; i++) super.getAndSetUnchecked(i & 3, i >> 4, i >> 2 & 3, from.get(i & 3, i >> 4, i >> 2 & 3));
             filled = true;
+        }
+
+        /** The game's own copy of a container of one kind keeps the very same palette, and reading a packet into that copy changes it. */
+        @Override
+        public PalettedContainer<T> copy() {
+            return one == null ? super.copy() : new PalettedContainer<>(one, strategy);
         }
 
         @Override

@@ -112,7 +112,7 @@ public final class CostRun {
         l0 = Meter.LIGHT.get();
         sp.getServer().runCommand("tp @a " + (3_000 + 1_024 * round) + " 60 " + 4_096);
         ctx.waitTicks(60);
-        ctx.waitFor(mc -> mc.level.getChunkSource().hasChunk(mc.player.chunkPosition().x() + 4, mc.player.chunkPosition().z() + 4) && mc.level.getChunkSource().hasChunk(mc.player.chunkPosition().x() - 4, mc.player.chunkPosition().z() - 4), 4000);
+        ctx.waitFor(mc -> cubicproof.Arrived.here(mc, mc.player.chunkPosition().x() + 4, mc.player.chunkPosition().z() + 4) && cubicproof.Arrived.here(mc, mc.player.chunkPosition().x() - 4, mc.player.chunkPosition().z() - 4), 4000);
         light(ctx, sp);
         ctx.waitTicks(100);
         light(ctx, sp);

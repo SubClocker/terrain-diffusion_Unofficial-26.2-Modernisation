@@ -138,6 +138,7 @@ public class Proof implements FabricClientGameTest {
         var server = sp.getServer();
         server.runCommand("gamerule advance_time false");
         server.runCommand("gamerule spawn_mobs false");
+        server.runCommand("gamerule random_tick_speed 0");
         server.runCommand("weather clear 1000000");
         server.runCommand("time set 6000");
         say("world " + server.computeOnServer(s -> s.overworld().getMinY() + " to " + s.overworld().getMaxY() + ", " + s.overworld().getSectionsCount() + " sections"));
@@ -188,7 +189,7 @@ public class Proof implements FabricClientGameTest {
         for (int i = 0; i < (q.first.length > 0 ? 2 : 1); i++) {
             sp.getServer().runCommand(tp);
             ctx.waitTicks(20);
-            ctx.waitFor(mc -> mc.level.getChunkSource().hasChunk(q.x >> 4, 0), 1200);
+            ctx.waitFor(mc -> Arrived.here(mc, q.x >> 4, 0), 1200);
             if (i == 0) for (String c : q.first) sp.getServer().runCommand(c); // then back to the place the player may have fallen from
         }
         ctx.waitFor(mc -> !mc.level.getBlockState(new BlockPos(q.x, q.y - 1, 0)).isAir(), 1200);

@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit;
  * session, with their Nether; places outside the range; a shadow from 8,000 blocks up; edits over the whole height.
  */
 final class Worlds {
-    private static final int R = 12;
+    static final int R = 12;
     private static final long USUAL = 1L << 38 | 3L << 12 | 2L;
     int wrong;
     private long[] ground;
@@ -60,7 +60,7 @@ final class Worlds {
     }
 
     private static String clocks() {
-        return String.format("longest tick of the server %.2f s, the window stood still for at most %.2f s", longestTick / 1e9, longestStill / 1e9);
+        return String.format("longest tick of the server %.2f s, the window stood still for at most %.2f s (%s)", longestTick / 1e9, longestStill / 1e9, Arrived.load());
     }
 
     private static final boolean SHADOW = Boolean.getBoolean("td.shadow");
@@ -150,15 +150,19 @@ final class Worlds {
         must(got.values().stream().allMatch(v -> v == want), when + ": packed " + (wide ? "wide" : "as usual") + " on " + got.keySet());
     }
 
+    private static final boolean LOUD = System.getProperty("td.run", "").equals("reload");
+
+    /** The rock under the plain, on both sides: none of it may be air. */
+    private void rock(ClientGameTestContext ctx, TestSingleplayerContext sp, String when) {
+        int s = sp.getServer().computeOnServer(q -> Arrived.hollow(q.overworld(), 0, 0, 2)), w = ctx.computeOnClient(mc -> Arrived.hollow(mc.level, 0, 0, 2));
+        must(s == 0 && w == 0, "rock under the plain " + when + ", one place in each of " + 25 * (-40 - WidePos.MIN_Y >> 4) + " sections: air on the server " + s + ", in the window " + w);
+    }
+
     static void go(ClientGameTestContext ctx, TestSingleplayerContext sp, int[] p) {
         sp.getServer().runCommand("gamemode spectator @a");
         sp.getServer().runCommand("tp @a " + p[0] + ".5 " + (p[1] + 20) + " " + p[2] + ".5 0 60");
         ctx.waitTicks(10);
-        ctx.waitFor(mc -> {
-            for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++)
-                if (!mc.level.getChunkSource().hasChunk((p[0] >> 4) + dx, (p[2] >> 4) + dz)) return false;
-            return true;
-        }, 2400);
+        if (!Arrived.all(ctx, p[0] >> 4, p[2] >> 4, 2, LOUD)) throw new IllegalStateException("columns did not come");
         light(ctx, sp);
     }
 
@@ -181,16 +185,20 @@ final class Worlds {
     static void build(TestSingleplayerContext sp, ResourceKey<Level> where, int[] c) {
         sp.getServer().runOnServer(s -> {
             ServerLevel l = s.getLevel(where);
-            SplittableRandom r = new SplittableRandom(99);
-            for (int i = 0; i < 1500; i++)
-                l.setBlock(new BlockPos(c[0] + r.nextInt(-10, 11), c[1] + r.nextInt(0, 12), c[2] + r.nextInt(-10, 11)), KINDS[r.nextInt(KINDS.length)].defaultBlockState(), 2 | 16);
-            for (int x = -4; x <= 4; x++) for (int y = 0; y <= 5; y++) for (int z = -4; z <= 4; z++) {
-                boolean wall = Math.abs(x) == 4 || Math.abs(z) == 4 || y == 0 || y == 5 || x == 0 && z < 3;
-                l.setBlock(new BlockPos(c[0] + x, c[1] + y, c[2] + z), (wall ? Blocks.STONE : x == -2 && y == 2 && z == -2 ? Blocks.GLOWSTONE : Blocks.AIR).defaultBlockState(), 2 | 16);
-            }
-            // broken again: the light must go back
-            for (int i = 0; i < 300; i++) l.setBlock(new BlockPos(c[0] + r.nextInt(-10, 11), c[1] + r.nextInt(6, 12), c[2] + r.nextInt(-10, 11)), Blocks.AIR.defaultBlockState(), 2 | 16);
+            building(c, (p, b) -> l.setBlock(p, b, 2 | 16));
         });
+    }
+
+    static void building(int[] c, java.util.function.BiConsumer<BlockPos, BlockState> l) {
+        SplittableRandom r = new SplittableRandom(99);
+        for (int i = 0; i < 1500; i++)
+            l.accept(new BlockPos(c[0] + r.nextInt(-10, 11), c[1] + r.nextInt(0, 12), c[2] + r.nextInt(-10, 11)), KINDS[r.nextInt(KINDS.length)].defaultBlockState());
+        for (int x = -4; x <= 4; x++) for (int y = 0; y <= 5; y++) for (int z = -4; z <= 4; z++) {
+            boolean wall = Math.abs(x) == 4 || Math.abs(z) == 4 || y == 0 || y == 5 || x == 0 && z < 3;
+            l.accept(new BlockPos(c[0] + x, c[1] + y, c[2] + z), (wall ? Blocks.STONE : x == -2 && y == 2 && z == -2 ? Blocks.GLOWSTONE : Blocks.AIR).defaultBlockState());
+        }
+        // broken again: the light must go back
+        for (int i = 0; i < 300; i++) l.accept(new BlockPos(c[0] + r.nextInt(-10, 11), c[1] + r.nextInt(6, 12), c[2] + r.nextInt(-10, 11)), Blocks.AIR.defaultBlockState());
     }
 
     /** Blocks, sky light and block light of the box around a building, on the server and on the client. */
@@ -264,13 +272,19 @@ final class Worlds {
     }
 
     /** 10,000 blocks at random heights over the whole world, read back on both sides. */
-    void edits(ClientGameTestContext ctx, TestSingleplayerContext sp, Map<BlockPos, BlockState> edits) {
+    static Map<BlockPos, BlockState> scattered() {
+        Map<BlockPos, BlockState> edits = new LinkedHashMap<>();
         SplittableRandom r = new SplittableRandom(5);
         for (int i = 0; i < 10_000; i++) {
             int y = i < 20 ? WidePos.MIN_Y + i % 10 : i < 40 ? WidePos.MAX_Y - i % 10 : r.nextInt(WidePos.MIN_Y, WidePos.MAX_Y + 1);
             if (y > -40 && y < 60) y += 200;
             edits.put(new BlockPos(r.nextInt(-32, 48), y, r.nextInt(-32, 48)), KINDS[r.nextInt(KINDS.length)].defaultBlockState());
         }
+        return edits;
+    }
+
+    void edits(ClientGameTestContext ctx, TestSingleplayerContext sp, Map<BlockPos, BlockState> edits) {
+        edits.putAll(scattered());
         clock();
         long t0 = System.nanoTime();
         sp.getServer().runOnServer(s -> edits.forEach((p, b) -> s.overworld().setBlock(p, b, 2 | 16)));
@@ -305,27 +319,45 @@ final class Worlds {
             quiet(sp);
             go(ctx, sp, PLACES[0]);
             build(sp, PLACES[0]);
+            must(Arrived.honest(ctx), "a column a thousand columns away counts as not arrived");
+            rock(ctx, sp, "as it was made");
             edits(ctx, sp, edits);
+            rock(ctx, sp, "after 10,000 blocks");
             house = digest(ctx, sp, PLACES[0]);
             say("the building in the shade of the 10,000 blocks: " + text(house));
             go(ctx, sp, PLACES[1]);
             go(ctx, sp, PLACES[0]);
             must(java.util.Arrays.equals(house, digest(ctx, sp, PLACES[0])), "away and back: the same building");
             compare(ctx, sp, edits, "away and back");
+            rock(ctx, sp, "away and back");
+            sp.getServer().runOnServer(s -> s.overworld().getChunkSource().chunkMap.getPlayers(new net.minecraft.world.level.ChunkPos(0, 0), false).forEach(p -> {
+                for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) p.connection.chunkSender.markChunkPendingToSend(s.overworld().getChunk(x, z));
+            }));
+            ctx.waitTicks(100);
+            rock(ctx, sp, "sent a second time");
+            compare(ctx, sp, edits, "sent a second time");
         }
         try (TestSingleplayerContext sp = tall.open()) {
             go(ctx, sp, PLACES[0]);
             long[] d = digest(ctx, sp, PLACES[0]);
             must(java.util.Arrays.equals(house, d), "opened again: the same building: " + text(d));
             compare(ctx, sp, edits, "after loading");
+            rock(ctx, sp, "after loading");
         }
         say(wrong == 0 ? "RESULT reload: pass" : "RESULT reload: " + wrong + " wrong");
         wrong = 0;
         try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {
             quiet(sp);
             go(ctx, sp, PLACES[0]);
+            rock(ctx, sp, "in a second tall world");
             shadow(ctx, sp, 8_000);
             outside(ctx, sp);
+            rock(ctx, sp, "at the end");
+        }
+        try (TestSingleplayerContext sp = Proof.create(ctx, "plain")) { // the same plate in an ordinary world, to compare the times
+            quiet(sp);
+            go(ctx, sp, PLACES[0]);
+            shadow(ctx, sp, 1_500);
         }
         say(wrong == 0 ? "RESULT outside: pass" : "RESULT outside: " + wrong + " wrong");
     }
@@ -370,7 +402,7 @@ final class Worlds {
         for (int[] q : new int[][]{{25_000_000, 0}, {0, 15_000_000}, {WidePos.NX / 2, 0}}) {
             server.runOnServer(s -> s.getPlayerList().getPlayers().getFirst().teleportTo(s.overworld(), q[0], 100, q[1], java.util.Set.of(), 0, 0, true));
             ctx.waitTicks(100);
-            say("player at " + ctx.computeOnClient(mc -> mc.player.blockPosition().toShortString()) + ", chunk there " + ctx.computeOnClient(mc -> mc.level.getChunkSource().hasChunk(q[0] >> 4, q[1] >> 4)));
+            say("player at " + ctx.computeOnClient(mc -> mc.player.blockPosition().toShortString()) + ", chunk there " + ctx.computeOnClient(mc -> Arrived.here(mc, q[0] >> 4, q[1] >> 4)));
         }
         must(true, "no crash outside the range");
         go(ctx, sp, PLACES[0]);

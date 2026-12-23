@@ -83,7 +83,7 @@ public final class RockRun {
                 windowTicks++;
                 fastest = Math.min(fastest, mc.player.getDeltaMovement().y);
                 if (!mc.level.noCollision(mc.player)) windowBlocked++;
-                if (!mc.level.getChunkSource().hasChunk(mc.player.chunkPosition().x(), mc.player.chunkPosition().z())) windowNoColumn++;
+                if (!cubicproof.Arrived.here(mc, mc.player.chunkPosition().x(), mc.player.chunkPosition().z())) windowNoColumn++;
             }
         });
     }
@@ -95,7 +95,7 @@ public final class RockRun {
         try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {
             save = sp.getWorldSave();
             TestServerContext server = sp.getServer();
-            for (String c : new String[]{"gamerule advance_time false", "gamerule spawn_mobs false", "gamerule fall_damage false", "weather clear 1000000", "time set 6000", "gamemode spectator @a",
+            for (String c : new String[]{"gamerule advance_time false", "gamerule spawn_mobs false", "gamerule random_tick_speed 0", "gamerule fall_damage false", "weather clear 1000000", "time set 6000", "gamemode spectator @a",
                     "effect give @a minecraft:night_vision infinite 0 true", "tp @a 3000.5 8 3000.5 0 0"}) server.runCommand(c);
             rest(ctx, server, "far away, before");
             long memory = memory(ctx);
@@ -275,7 +275,11 @@ public final class RockRun {
             mc.gui.hud.getChat().clearMessages(false);
         });
         Proof.settle(ctx, 200);
-        say("picture " + ctx.takeScreenshot(name));
+        String plain = ctx.takeScreenshot(name).toString();
+        ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
+        ctx.waitTicks(4);
+        say("pictures " + plain + " and " + ctx.takeScreenshot(name + "_f3"));
+        ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
     }
 
     /** Stands still until everything near is there, then compares both sides. */

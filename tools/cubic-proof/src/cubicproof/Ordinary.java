@@ -37,10 +37,7 @@ final class Ordinary {
                 sp.getServer().runCommand("tp @a " + at[0] + ".5 200 " + at[1] + ".5 0 60");
                 int cx = at[0] >> 4, cz = at[1] >> 4;
                 ctx.waitTicks(10);
-                ctx.waitFor(mc -> {
-                    for (int x = -R; x <= R; x++) for (int z = -R; z <= R; z++) if (!mc.level.getChunkSource().hasChunk(cx + x, cz + z)) return false;
-                    return true;
-                }, 12_000);
+                for (int i = 0; !Arrived.all(ctx, cx, cz, R, false); i++) if (i == 9) throw new IllegalStateException("columns did not come");
                 Worlds.light(ctx, sp);
                 for (int x = cx - R; x <= cx + R; x++) for (int z = cz - R; z <= cz + R; z++) {
                     int px = x, pz = z;

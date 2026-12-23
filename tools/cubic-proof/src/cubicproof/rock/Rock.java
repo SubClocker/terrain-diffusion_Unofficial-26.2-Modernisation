@@ -363,7 +363,7 @@ public final class Rock {
         Arrays.fill(ids, net.minecraft.world.level.block.Block.getId(plain));
         int none = Arrays.hashCode(ids);
         for (int i = 0; i < top; i++) {
-            if (s[i] instanceof SharedSection h && h.block == plain) continue;
+            if (s[i] instanceof SharedSection h && h.block == plain && h.getBlockState(i & 15, 5, 5) == plain) continue;
             for (int k = 0; k < 4096; k++) ids[k] = net.minecraft.world.level.block.Block.getId(s[i].getBlockState(k & 15, k >> 8, k >> 4 & 15));
             int h = Arrays.hashCode(ids);
             if (h != none) m.put(SectionPos.asLong(c.getPos().x(), c.getSectionYFromSectionIndex(i), c.getPos().z()), h);
