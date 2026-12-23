@@ -51,6 +51,21 @@ final class Overlay implements Things.Put {
         columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, level, top == null ? null : Paving.laid(top), Paving.laid(fill), clear));
     }
 
+    /** Boughs of trees stay at {@code y} or above over column (x, z), so that people and wagons pass under them. */
+    void crown(int x, int z, int y) {
+        if (!t.in(x, z)) return;
+        short[] c = crowns.get(key(x >> 4, z >> 4));
+        if (c == null) {
+            crowns.put(key(x >> 4, z >> 4), c = new short[256]);
+            Arrays.fill(c, OPEN);
+        }
+        c[(z & 15) << 4 | x & 15] = (short) y;
+    }
+
+    /** By chunk, for the columns of ways: the lowest block a bough may fill. */
+    private final Long2ObjectOpenHashMap<short[]> crowns = new Long2ObjectOpenHashMap<>();
+    private static final short OPEN = Short.MIN_VALUE;
+
     void dropColumn(int x, int z) {
         columns.remove(BlockPos.asLong(x, 0, z));
     }
@@ -182,6 +197,28 @@ final class Overlay implements Things.Put {
         /** The step of the work in which a block of a bridge or quay is set; 0 for all others. */
         Long2ByteOpenHashMap stages = new Long2ByteOpenHashMap();
 
+        private Long2ObjectOpenHashMap<short[]> crowns = new Long2ObjectOpenHashMap<>();
+
+        /** The lowest block a bough of a tree may fill over column (x, z), {@link Integer#MIN_VALUE} where no way runs. */
+        int crownFloor(int x, int z) {
+            short[] c = crowns.get(key(x >> 4, z >> 4));
+            int y = c == null ? OPEN : c[(z & 15) << 4 | x & 15];
+            return y == OPEN ? Integer.MIN_VALUE : y;
+        }
+
+        /** Whether a way runs through a box. */
+        boolean ways(int minX, int minZ, int maxX, int maxZ) {
+            if (crowns.isEmpty()) return false;
+            for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++)
+                for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
+                    short[] c = crowns.get(key(cx, cz));
+                    if (c == null) continue;
+                    for (int z = Math.max(minZ, cz << 4); z <= Math.min(maxZ, (cz << 4) + 15); z++)
+                        for (int x = Math.max(minX, cx << 4); x <= Math.min(maxX, (cx << 4) + 15); x++) if (c[(z & 15) << 4 | x & 15] != OPEN) return true;
+                }
+            return false;
+        }
+
         /** Copies the blocks of chunk (chunkX, chunkZ) into the world. */
         void draw(BlockSink sink, int chunkX, int chunkZ) {
             Part p = parts.get(key(chunkX, chunkZ));
@@ -197,6 +234,18 @@ final class Overlay implements Things.Put {
             }
             for (Sign s : p.signs) sink.sign(s.x, s.y, s.z, s.state, s.lines);
             for (KeptTree t : p.trees) sink.plant(t);
+        }
+
+        /** Whether a tree of this overlay stands so close that its crown and that of {@code k} meet; k stands {@code shift} blocks further west in this frame. */
+        boolean meets(KeptTree k, int shift) {
+            int x = k.p.x() + shift, z = k.p.z(), r = 2 * KeptTree.R;
+            for (int cz = z - r >> 4; cz <= z + r >> 4; cz++)
+                for (int cx = x - r >> 4; cx <= x + r >> 4; cx++) {
+                    Part q = parts.get(key(cx, cz));
+                    if (q == null) continue;
+                    for (KeptTree t : q.trees) if (KeptTrees.touch(k, t, Math.hypot(t.p.x() - x, t.p.z() - z))) return true;
+                }
+            return false;
         }
 
         boolean touches(int chunkX, int chunkZ) {
@@ -218,7 +267,7 @@ final class Overlay implements Things.Put {
                 }
                 return;
             }
-            int top = Math.max(s + 1, c.level + c.clear), crown = KeptTree.living() ? c.level + (c.clear > 2 ? 3 : 2) : Integer.MAX_VALUE;
+            int top = Math.max(s + 1, c.level + c.clear), crown = KeptTree.living() ? c.level + (c.clear > 2 ? 4 : 2) : Integer.MAX_VALUE;
             for (int y = c.level; y <= top; y++) {
                 BlockState b = sink.get(c.x, y, c.z);
                 // boughs of a tree in the chunk beside this one, made before it, hang over the way as they would if made after it
@@ -236,6 +285,7 @@ final class Overlay implements Things.Put {
         if (isEmpty()) return b;
         stages.trim();
         b.stages = stages;
+        b.crowns = crowns;
         Long2ObjectOpenHashMap<LongArrayList> by = new Long2ObjectOpenHashMap<>();
         for (long k : blocks.keySet())
             by.computeIfAbsent(key(BlockPos.getX(k) >> 4, BlockPos.getZ(k) >> 4), q -> new LongArrayList()).add(k);
@@ -256,6 +306,13 @@ final class Overlay implements Things.Put {
             b.blockCount += ks.length;
         }
         Long2ObjectOpenHashMap<List<Column>> cs = new Long2ObjectOpenHashMap<>();
+        // a trodden path does not last under a post, a wall or a barrel
+        for (var e : columns.entrySet()) {
+            Column c = e.getValue();
+            if (c.top == null || !c.top.is(Blocks.DIRT_PATH)) continue;
+            BlockState on = blocks.get(BlockPos.asLong(c.x, c.level, c.z));
+            if (on != null && on.isSolid()) e.setValue(new Column(c.x, c.z, c.level, Blocks.COARSE_DIRT.defaultBlockState(), c.fill, c.clear));
+        }
         for (Column c : columns.values()) cs.computeIfAbsent(key(c.x >> 4, c.z >> 4), q -> new ArrayList<>()).add(c);
         for (var e : cs.long2ObjectEntrySet())
             b.parts.computeIfAbsent(e.getLongKey(), q -> new Baked.Part()).columns = e.getValue().toArray(new Column[0]);

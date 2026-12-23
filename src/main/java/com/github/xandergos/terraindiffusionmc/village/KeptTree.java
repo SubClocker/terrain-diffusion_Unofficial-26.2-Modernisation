@@ -41,7 +41,7 @@ public final class KeptTree {
         this(p, new byte[W * W], new byte[W * W], new boolean[W * W]);
     }
 
-    private KeptTree(Things.Planting p, byte[] low, byte[] ground, boolean[] soil) {
+    KeptTree(Things.Planting p, byte[] low, byte[] ground, boolean[] soil) {
         this.p = p;
         this.low = low;
         this.ground = ground;
@@ -112,7 +112,7 @@ public final class KeptTree {
         return k;
     }
 
-    /** A tree of a village or road; null where it has no room or the climate kills it: the ground as it is laid out, no bough over a house, three blocks free over a way, four over a square with a tree on it, five over a street with a tree in its paving. */
+    /** A tree of a village or road; null where it has no room or the climate kills it: the ground as it is laid out, no bough over a house, four blocks free over a way, five over a country road and over a street with a tree in its paving. */
     static KeptTree of(Things.Planting p, Layout l) {
         Terrain t = l.t;
         p = suited(p, climate(t.x0 + t.w / 2, t.z0 + t.h / 2));
@@ -123,8 +123,8 @@ public final class KeptTree {
         for (int dz = -off; dz <= off; dz++) for (int dx = -off; dx <= off; dx++) if (l.at(p.x() + dx, p.z() + dz) == Layout.PLOT) return null;
         KeptTree k = new KeptTree(p);
         k.pit = pit;
-        // over a street loaded carts and awnings go under the boughs, over a square people and stalls
-        int over = pit && !p.old() && Things.crown(p.kind(), false) > 2 ? 5 : p.use() == Things.Use.SQUARE ? 4 : 3;
+        // a loaded wagon needs four blocks; where trees stand in the paving itself awnings and signs hang beside them
+        int over = pit && !p.old() && Things.crown(p.kind(), false) > 2 ? 5 : 4;
         // the road outside is not in this layout: trees along it are pruned up so far that carts pass
         boolean pruned = p.use() == Things.Use.AVENUE && Things.crown(p.kind(), false) > 2;
         for (int dz = -R; dz <= R; dz++)
@@ -138,7 +138,7 @@ public final class KeptTree {
                 byte of = l.kind[i];
                 boolean laid = of != Layout.NONE && l.fill[i] != null, wet = t.wy[i] != Terrain.DRY && !laid;
                 if (wet && dx * dx + dz * dz <= 30) k.water = true;
-                k.column(dx, dz, wet ? t.wy[i] : laid ? (l.lv[i] + 1) >> 1 : t.g[i], Layout.walk(of) ? over : wet ? 1 : pruned && dx * dx + dz * dz > 2 ? 5 : 2, !wet && (!laid || earth(l.top[i])));
+                k.column(dx, dz, wet ? t.wy[i] : laid ? (l.lv[i] + 1) >> 1 : t.g[i], Layout.walk(of) ? of == Layout.KERB && over < 5 ? 3 : over : l.road.get(i) ? 5 : wet ? 1 : pruned && dx * dx + dz * dz > 2 ? 5 : 2, !wet && (!laid || earth(l.top[i])));
             }
         for (int dz = -R - 2; dz <= R + 2; dz++)
             for (int dx = -R - 2; dx <= R + 2; dx++) if (l.at(p.x() + dx, p.z() + dz) == Layout.PLOT) k.bar(dx, dz, pit ? 1 : 2);   // the eaves reach one block out
@@ -173,6 +173,13 @@ public final class KeptTree {
 
     static boolean earth(BlockState s) {
         return s == null || s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.DIRT) || s.is(Blocks.COARSE_DIRT) || s.is(Blocks.ROOTED_DIRT) || s.is(Blocks.PODZOL) || s.is(Blocks.MOSS_BLOCK) || s.is(Blocks.MUD);
+    }
+
+    /** What its neighbours need to know of it: kind, height and reach. */
+    KeptTree outline() {
+        KeptTree k = new KeptTree(p, null, null, null);
+        k.choice = KeptTrees.choose(this);
+        return k;
     }
 
     /** The same tree in a frame {@code shift} blocks further west. */

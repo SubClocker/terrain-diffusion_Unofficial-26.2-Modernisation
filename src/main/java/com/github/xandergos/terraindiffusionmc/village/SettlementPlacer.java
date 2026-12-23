@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import java.util.List;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -20,6 +21,7 @@ public final class SettlementPlacer {
         int cx = (chunkX << 4) + 8, cz = (chunkZ << 4) + 8, n = 0;
         List<SettlementIndex.Placed> near = near(cx, cz, 12);
         RoadTile roads = RoadNetwork.enabled() ? RoadTile.of(chunkX, chunkZ) : null;
+        List<CoastLights.Alone> lights = LightStand.near(chunkX, chunkZ);
         for (SettlementIndex.Placed pl : near) {
             SettlementPlan plan = SettlementPlanner.plan(pl.s());
             if (!plan.rejected) for (Homestead h : plan.land.steads(plan, chunkX << 4, chunkZ << 4, pl.shiftX())) h.draw(sink, chunkX, chunkZ);
@@ -30,6 +32,7 @@ public final class SettlementPlacer {
             draw(SettlementPlanner.plan(pl.s()), at(sink, pl), (chunkX << 4) - pl.shiftX() >> 4, chunkZ);
             n++;
         }
+        if (LightStand.draw(lights, sink, chunkX, chunkZ)) n++;
         return n;
     }
 
@@ -46,8 +49,23 @@ public final class SettlementPlacer {
     /** Buildings and streets of one plan in one chunk of the plan's own frame. */
     static void draw(SettlementPlan p, BlockSink sink, int chunkX, int chunkZ) {
         BlockSink mason = new Paving.Mason(sink);
+        yards(p, sink, chunkX << 4, chunkZ << 4);
         for (BuildingSite b : p.buildings) if (touches(b, chunkX << 4, chunkZ << 4)) BuildingCatalogue.place(b, mason);
         p.work.draw(sink, chunkX, chunkZ);
+    }
+
+    /** The ground of yards and gardens is kept: grass, worn to earth in patches, not the woodland floor or the silt it was made from. */
+    private static void yards(SettlementPlan p, BlockSink sink, int x0, int z0) {
+        if (p.palette == null || p.palette.arid() || x0 + 16 <= p.gx0 || z0 + 16 <= p.gz0 || x0 >= p.gx0 + p.gw || z0 >= p.gz0 + p.gh) return;
+        for (int z = z0; z < z0 + 16; z++)
+            for (int x = x0; x < x0 + 16; x++) {
+                byte k = p.kindAt(x, z);
+                if (k != Layout.YARD && k != Layout.GARDEN || !sink.writable(x, z) || sink.waterSurface(x, z) != Integer.MIN_VALUE) continue;
+                int y = sink.surface(x, z) - 1;
+                BlockState s = sink.get(x, y, z);
+                if (s.is(Blocks.MOSS_BLOCK) || s.is(Blocks.MUD) || s.is(Blocks.ROOTED_DIRT) || s.is(Blocks.SAND) || s.is(Blocks.PODZOL) || s.is(Blocks.COARSE_DIRT) || s.is(Blocks.GRAVEL) || s.is(Blocks.CLAY))
+                    sink.set(x, y, z, (Layout.noise(x, z, 6, p.settlement.seed() + 71) > 0.68 ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK).defaultBlockState());
+            }
     }
 
     static boolean touches(BuildingSite b, int x0, int z0) {
@@ -55,7 +73,11 @@ public final class SettlementPlacer {
     }
 
     private static BlockSink at(BlockSink w, SettlementIndex.Placed pl) {
-        return pl.shiftX() == 0 ? w : new Shifted(w, pl.shiftX());
+        return at(w, pl.shiftX());
+    }
+
+    static BlockSink at(BlockSink w, int shift) {
+        return shift == 0 ? w : new Shifted(w, shift);
     }
 
     /** The world seen from a plan's own frame. */

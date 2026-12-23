@@ -94,10 +94,18 @@ public final class SettlementPlanner {
 
     /** Bog and swamp by a terrain tile's biome id: roads there lie on logs. */
     static boolean marsh(short biome) {
-        TDBiome b = TDBiome.byId(biome & 0x3FFF);
-        if (b == null) return false;
-        String q = b.base().path;
-        return b.base().group == TDBiome.Group.WETLAND || q.contains("swamp") || q.contains("bog") || q.contains("marsh") || q.contains("fen") || q.contains("muskeg");
+        int id = biome & 0x3FFF;
+        return id < MARSH.length && MARSH[id];
+    }
+
+    /** By biome id: asked for every column of a place, so the names are read once. */
+    private static final boolean[] MARSH = new boolean[TDBiome.count() + 1];
+
+    static {
+        for (TDBiome b : TDBiome.values()) {
+            String q = b.base().path;
+            MARSH[b.id()] = b.base().group == TDBiome.Group.WETLAND || q.contains("swamp") || q.contains("bog") || q.contains("marsh") || q.contains("fen") || q.contains("muskeg");
+        }
     }
 
     static Direction positive(Direction d) {
@@ -174,6 +182,9 @@ public final class SettlementPlanner {
             strips();
             kerbs();
             bridgeheads();
+            country(0.8, (x, z) -> {   // the road beyond the first houses is not ours to shape or to put things on
+                if (t.in(x, z) && l.at(x, z) == Layout.NONE) l.take(x, z);
+            });
             Earthworks.run(l, pal, s.seed(), true, true);
             furnish(n, tr);
             finish(n);
@@ -183,7 +194,8 @@ public final class SettlementPlanner {
         }
 
         /** How well off a house is and how well kept: better by the square and the main street, poorer in the back lanes and at the edge. */
-        private void standing(Plot q) {
+        @Override
+        void standing(Plot q) {
             double here = Math.min(1.3, q.out / span(Math.max(8, founded()))), u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 1)), v = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 2));
             double rich = wealth + 0.4 * (0.5 - here) + (q.rank == 0 ? 0.1 : -0.12) + 0.5 * (u - 0.5);
             q.wealth = rich < 0.3 ? 0 : rich > 0.78 ? 2 : 1;
@@ -215,6 +227,7 @@ public final class SettlementPlanner {
             plots.forEach(this::standing);
             later.forEach(this::standing);
             for (Plot q : plots) p.buildings.add(q.site(t, p.palette, n));
+            if (p.light != null) p.buildings.add(p.light);
             for (Plot q : later) p.next.add(q.site(t, p.palette, n));
             for (Step e : history) p.history.add(new SettlementPlan.Entry(e.number(), e.why(), sites(e.gone(), n), sites(e.came(), n)));
             p.parcel = parcel == null ? p.parcel : parcel;
@@ -228,6 +241,10 @@ public final class SettlementPlanner {
                     y[i] = w.r.y[j];
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
+            }
+            for (Plaza q : plazas) {
+                int x = (int) Math.floor(q.cx), z = (int) Math.floor(q.cz);
+                p.squares.add(new SettlementPlan.Square(q.kind.name(), q.xs, q.zs, x, (q.lv(x, z) + 1) >> 1, z, q.area, q.stage, q.upkeep, q.born, List.of(q.look)));
             }
             // the streets along the water, for people to walk on
             for (Quay q : quays)

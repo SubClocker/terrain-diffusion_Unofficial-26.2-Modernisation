@@ -51,6 +51,16 @@ final class Way {
     int age;
     Way from;
     boolean onward;
+    /**
+     * How far the life of the street has come, as with squares and quays: 0 a trodden lane with nothing on it, 3 benches, beds
+     * and lamps, 5 trees in pits, fountains and gratings; upkeep from 0, let go, to 1.
+     */
+    int stage;
+    double upkeep = 0.7;
+    /** A side of the main square on which only halls and churches are built at first. */
+    boolean held;
+    /** Rank -1: the square whose side this is. */
+    Plaza plaza;
 
     Way(int rank, int owner, Route r, RoadNetwork.Link link, int only) {
         this.rank = rank;

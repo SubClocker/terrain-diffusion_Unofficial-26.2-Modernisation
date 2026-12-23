@@ -43,7 +43,7 @@ import java.util.TreeMap;
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire"};
 
     /** Flat or sloping ground with the drawn blocks on it. */
     static final class World implements BlockSink {
@@ -103,12 +103,12 @@ public final class BuildingCheck {
     public static void main(String[] a) throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
-        com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         System.exit(run(a) ? 0 : 1);
     }
 
     /** Runs the check and prints what it finds; true when every rule holds. */
     public static boolean run(String[] a) {
+        com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 4, n = 0;
         String type = a.length > 1 && !a[1].equals("all") ? a[1] : "", trad = a.length > 2 && !a[2].equals("all") ? a[2] : "";
         int repair = a.length > 3 ? Integer.parseInt(a[3]) : -1;
@@ -160,6 +160,8 @@ public final class BuildingCheck {
             s = s.side(left ? 'R' : right ? 'L' : (seed & 1) == 0 ? 'L' : 'R');
             if (t == BuildingType.CORNER_HOUSE) s = s.joinBack((seed & 2) == 0);
         }
+        int n = Math.floorMod((int) seed, 12);
+        s = s.arcade(n % 4 == 3).floors(n > 7 ? n - 7 : 0);
         w.site = s;
         for (int lz = 0; lz < d; lz++) for (int lx = 0; lx < wd; lx++) s.terrainLocal()[lz * wd + lx] = (short) w.g(s.worldX(lx, lz), s.worldZ(lx, lz));
         return s;
@@ -286,13 +288,22 @@ public final class BuildingCheck {
             return n;
         }
 
+        /** Every hearth has its fire, open or in a stove. */
+        void hearths() {
+            if (!ruin) for (int[] p : BuildingCatalogue.places(s)) if (p[3] == BuildingCatalogue.PLACE_HEARTH) {
+                int i = at(s.worldX(p[0], p[2]), s.groundY() + p[1], s.worldZ(p[0], p[2]));
+                if (i < 0 || !b[i].hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT)) add(found, 13, id + " " + (i < 0 ? "?" : where(i) + " " + b[i].getBlock()));
+            }
+        }
+
         void check(boolean twice) {
             if (w.outside > 0) add(found, 0, id + " " + w.outside);
             if (twice) again();
             hanging();
             ruin = new Look(new Frame(new Kit(s, new BuildingCanvas(s, w)))).repair == 0;
-            walk(false);
+            walk(s.type() == BuildingType.ROCK_LIGHT);   // its keepers climb in by rungs and stay
             goals();
+            hearths();
             walk(true);
             doors();
             floors();
@@ -432,6 +443,15 @@ public final class BuildingCheck {
             return n.equals("hay_block") || n.equals("moss_block") || n.equals("melon") || n.equals("pumpkin") || n.equals("barrel") || n.endsWith("_wool") || n.endsWith("bookshelf") || n.equals("crafting_table");
         }
 
+        /** Not only under the edge of a roof: every column around is covered too. */
+        private boolean indoors(int i) {
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                int j = at(x(i) + dx, y(i), z(i) + dz);
+                if (j < 0 || f[j][0] <= 0 && !covered(j, 9)) return false;
+            }
+            return true;
+        }
+
         /** Holes beside the ways indoors, and floors nobody gets to. */
         void floors() {
             int up = 0, reached = 0, miss = -1;
@@ -448,7 +468,7 @@ public final class BuildingCheck {
                     if (!pass(x, y, z) || !pass(x, y + 1, z) || climb(at(x, y, z)) || climb(at(x, y - 1, z))) continue;
                     int drop = 0;
                     while (drop < 12 && pass(x, y - drop - 1, z)) drop++;
-                    if (drop >= 4) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
+                    if (drop >= 4 && indoors(i)) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
                 }
             }
             if (up - reached > 6) add(found, 11, id + " " + (up - reached) + " of " + up + " cells, " + where(miss));

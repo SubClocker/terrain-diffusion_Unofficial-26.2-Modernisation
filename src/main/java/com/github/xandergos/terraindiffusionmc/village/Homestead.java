@@ -71,6 +71,11 @@ final class Homestead {
     private int x0, z0, w, d;
     private boolean[] takes = new boolean[0];
 
+    /** Whether the crown of a tree would meet that of one of the farm's own; {@code shift}: from its frame into the world's. */
+    boolean meets(KeptTree k, int shift) {
+        return work.meets(k, shift);
+    }
+
     /** Whether the column belongs to the farm; in the world's own frame. */
     boolean takes(int x, int z) {
         return x >= x0 && z >= z0 && x < x0 + w && z < z0 + d && takes[(z - z0) * w + x - x0];

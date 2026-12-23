@@ -124,6 +124,7 @@ final class KeptTrees {
         float wide = Math.min(sum / 8, least + 2f) + 0.6f, lowest = Math.min(full, p.clear() + (p.old() ? 5f : 2.6f));
         while (full > lowest && f.crown(full, f.radiusOpen) > wide) full = Math.max(lowest, full * 0.95f);
         boolean stout = p.old() && full < 0.8f * f.hLo && f.arch == TreeForm.Arch.SPREADING;
+        if (p.use() == Things.Use.ORCHARD && !palm(p.kind())) full = Math.min(full, ORCHARD_TOP - 0.5f);
         // trained against a wall: as high as the eaves let it, never long in the stem
         if (p.use() == Things.Use.WALL) full = Math.min(p.room() - 0.6f, 3.3f + 1.4f * (float) u);
         float height = full, years;
@@ -137,6 +138,13 @@ final class KeptTrees {
 
     private static final ThreadLocal<LivingTreePlacer.Plan> PLAN = ThreadLocal.withInitial(LivingTreePlacer.Plan::new);
     private static final ThreadLocal<Neighbours> OTHERS = ThreadLocal.withInitial(Neighbours::new);
+
+    /** How high the fruit trees of an orchard get at the most, so that ladders reach. */
+    static final int ORCHARD_TOP = 7;
+
+    private static boolean palm(Things.Tree k) {
+        return k == Things.Tree.PALM || k == Things.Tree.COCONUT || k == Things.Tree.ACACIA;
+    }
 
     /** Whether two trees, {@code d} blocks apart, can touch. */
     static boolean touch(KeptTree a, KeptTree b, double d) {
@@ -170,7 +178,8 @@ final class KeptTrees {
 
     /** Where the tree may not grow: near walls, over ways, under paving. */
     static LivingTreePlacer.Limits limits(KeptTree k) {
-        int top = k.p.use() == Things.Use.WALL ? k.p.room() : Integer.MAX_VALUE;   // the windows of the floor above
+        // the windows of the floor above; the trees of an orchard stay below the boughs of the hedge
+        int top = k.p.use() == Things.Use.WALL ? k.p.room() : k.p.use() == Things.Use.ORCHARD && !palm(k.p.kind()) ? ORCHARD_TOP : Integer.MAX_VALUE;
         // the trunk and the feet of the limbs stand in the clear way under the crown, but not in a street, where carts pass close by
         boolean feet = !k.pit;
         byte[] theirs = theirs(k);

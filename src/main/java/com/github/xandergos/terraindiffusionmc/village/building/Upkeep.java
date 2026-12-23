@@ -238,7 +238,7 @@ final class Upkeep {
             boolean room = c != Integer.MIN_VALUE;
             if (!room) {
                 int under = l.flat ? t - 1 : k.roofUnderY(x, z);
-                if (under == Integer.MIN_VALUE) under = t - 1;   // a roof of slabs laid by hand
+                if (under == Integer.MIN_VALUE || under > t) under = t - 1;   // a roof of slabs laid by hand, or one whose underside nobody noted
                 int y = under;
                 while (y > 1 && !k.free(x, y, z)) y--;
                 room = l.flat && y > 1 && y >= t - 3;
@@ -255,6 +255,7 @@ final class Upkeep {
         }
         for (int[] s : k.stacks) {
             int t = top[s[0]][s[1]], c = k.loft.get(s[0], s[1], t);
+            if (t == Integer.MIN_VALUE) continue;   // no roof noted round this flue: it stays
             boolean bare = Math.pow((s[0] - cx) / a, 2) + Math.pow((s[1] - cz) / b, 2) < 1;
             for (int y = bare && c != Integer.MIN_VALUE ? Math.min(c + 2, t) : t + 1; y <= k.top(); y++) if (!k.free(s[0], y, s[1])) k.set(s[0], y, s[1], Frame.AIR);
         }
@@ -273,13 +274,15 @@ final class Upkeep {
         return false;
     }
 
+    private final java.util.List<int[]> gaps = new java.util.ArrayList<>();
+
     /** The front door is gone, others hang or lie about. */
     private void doors() {
         boolean front = true;
         for (int y = 0; y < k.top(); y++) for (int z = 0; z < k.d; z++) for (int x = 0; x < k.w; x++) {
             BlockState b = k.at(x, y, z);
             if (!(b.getBlock() instanceof DoorBlock) || b.getValue(DoorBlock.HALF) != net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER) continue;
-            if (front || k.h(x, y + 9, z) < 0.45) for (int i = 0; i < 2; i++) k.set(x, y + i, z, Frame.AIR);
+            if (front || k.h(x, y + 9, z) < 0.45) { gaps.add(new int[]{x, y, z}); for (int i = 0; i < 2; i++) k.set(x, y + i, z, Frame.AIR); }
             front = false;
         }
     }
@@ -291,7 +294,7 @@ final class Upkeep {
         for (int[] f : floors) {
             int x = f[0], z = f[2], y = f[1] - 1;
             while (y > 0 && k.free(x, y - 1, z)) y--;
-            if (y < 0 || !k.free(x, y, z) || !Kit.full(k.at(x, y - 1, z)) || k.nearDoor(x, z)) continue;
+            if (y < 0 || !k.free(x, y, z) || !Kit.full(k.at(x, y - 1, z)) || doorway(x, y, z)) continue;
             double q = k.h(x, 11, z);
             int walls = 0;
             for (Direction s : Frame.SIDES) if (Kit.full(k.at(x + s.getStepX(), y, z + s.getStepZ()))) walls++;
@@ -302,6 +305,14 @@ final class Upkeep {
             else if (q < 0.62) { k.set(x, y - 1, z, B(dry ? "coarse_dirt" : "moss_block")); k.set(x, y, z, B(dry ? "dead_bush" : q < 0.49 ? "bush" : q < 0.53 ? "fern" : "short_grass")); }
             else if (q < 0.72 && !dry) k.set(x, y, z, B("moss_carpet"));
         }
+    }
+
+    /** Whether a door, or the gap of one, stands within a step of the cell: no heap there, nobody could climb it under the lintel. */
+    private boolean doorway(int x, int y, int z) {
+        if (k.nearDoor(x, z)) return true;
+        for (int[] g : gaps) if (Math.abs(g[0] - x) <= 1 && Math.abs(g[2] - z) <= 1 && Math.abs(g[1] - y) <= 1) return true;
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) if (k.at(x + dx, y + dy, z + dz).getBlock() instanceof DoorBlock) return true;
+        return false;
     }
 
     /** Everything that no longer hangs together with the ground, or has lost what it was fixed to, comes down. */
@@ -325,7 +336,7 @@ final class Upkeep {
             int gone = 0;
             for (int y = 1; y <= top; y++) for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
                 if (k.free(x, y, z) || held.get(k.index(x, y, z)) && !loose(k.at(x, y, z), x, y, z)) continue;
-                if (Kit.full(k.at(x, y, z))) k.fallen = Math.min(k.fallen, y);
+                if (Kit.full(k.at(x, y, z)) || k.at(x, y, z).getBlock() instanceof net.minecraft.world.level.block.StairBlock) k.fallen = Math.min(k.fallen, y);
                 k.set(x, y, z, Frame.AIR);
                 gone++;
             }

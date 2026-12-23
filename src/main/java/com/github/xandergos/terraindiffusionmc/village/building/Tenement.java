@@ -21,7 +21,8 @@ import static com.github.xandergos.terraindiffusionmc.village.building.Kit.stair
  * The tenement of a crowded town: shops on the street, above them two to four floors of flats round one common stair. A flat has a
  * kitchen with its own fire towards the yard and a bedchamber towards the street; in wide houses two flats lie on a floor, one on
  * each side of the stair. Timber fronts step out floor by floor, stone and plaster houses have an open gallery at the back, clay
- * houses roof terraces before the top flats. Behind lies a small yard with well, privy, woodshed and washing lines.
+ * houses roof terraces before the top flats. Others have wooden galleries across the whole front, glazed or latticed oriels, a covered
+ * walk along the square, or turn their gable to the street. Behind lies a small yard with well, privy, woodshed and washing lines.
  */
 final class Tenement {
     private final Kit k;
@@ -39,7 +40,10 @@ final class Tenement {
     /** The common hall: the lane of the stair and the lane beside it, the walls between hall and flats, the row of the landing. */
     private int stairLane, walk, landing;
     private final List<int[]> flats = new ArrayList<>();   // {wall to the hall, first and last column within, 1 when it lies on the right}
-    private boolean gallery, terrace;
+    private boolean gallery, terrace, arcade, gabled;
+    /** What the front does above the shops: step out, carry small balconies or whole galleries, oriels, or nothing. */
+    private enum Front { JUT, BALCONIES, LOGGIA, ORIELS, PLAIN }
+    private Front face;
     private int want;
 
     private Tenement(Kit k) {
@@ -85,17 +89,23 @@ final class Tenement {
         boolean porches = !l.flat && (l.t == Tradition.COAST || l.t == Tradition.WET_HILLS || l.t == Tradition.TROPICS || l.t == Tradition.HIGHLAND || l.t == Tradition.INLAND);
         gallery = porches && d >= 15 && k.roll(180) < 0.65;
         z1 = d - (gallery ? 4 : 2);
-        boolean framed = l.above == Wall.PLASTER || l.above == Wall.BRICK || l.above == Wall.BOARDS || l.above == Wall.WEAVE || l.above == Wall.LATTICE;
+        boolean framed = l.above == Wall.PLASTER || l.above == Wall.BRICK || l.above == Wall.BOARDS || l.above == Wall.WEAVE || l.above == Wall.LATTICE || l.t == Tradition.BOREAL;   // red boards there are laid over the logs of poorer years
         double q = k.roll(181);
-        int jut = l.flat || !framed ? 0 : q < 0.45 ? 2 : q < 0.7 ? 1 : 0;
+        arcade = k.s.arcade();
+        double front = k.roll(186), over = switch (l.t) { case COAST, WET_HILLS, TROPICS -> 0.38; case HIGHLAND, STEPPE -> 0.25; default -> 0; };
+        face = arcade ? Front.PLAIN : !l.flat && front < over ? Front.LOGGIA : front < over + (l.t == Tradition.HIGHLAND || l.t == Tradition.SAVANNA ? 0.12 : 0.34) ? Front.ORIELS : null;
+        int jut = arcade ? 2 : face != null || l.flat || !framed ? 0 : q < 0.7 ? 1 : 0;   // the shutters need the row before it
+        if (face == null) face = jut > 0 ? Front.JUT : !l.flat && k.roll(185) < 0.6 ? Front.BALCONIES : Front.PLAIN;
+        gabled = !l.flat && !l.turf && w < 14 && k.roll(187) < (l.t == Tradition.INLAND || l.t == Tradition.NORTH_COAST || l.t == Tradition.HIGHLAND || l.t == Tradition.BOREAL ? 0.45 : 0.22);
         int n = v + 2 - (v == 2 ? 1 : 0);
         if (v == 2 && k.roll(182) < 0.4) n++;
         if (v == 0 && k.roll(182) < 0.3 && k.s.settlementSize() > 60) n++;
+        if (k.s.floors() > 0) n = Math.max(2, Math.min(4, k.s.floors() - 1));   // beds for six families need two floors of flats
         terrace = l.flat;
         for (int i = 0; i < n; i++) {
             int floor = GROUND + 1 + 4 * i;
             rows.add(new int[]{floor, floor + 3});
-            boxes.add(new Box(x0, z0 - Math.min(jut, i + 1), x1, z1));
+            boxes.add(new Box(x0, z0 - (arcade ? 2 : Math.min(jut, i + 1)), x1, z1));
         }
         // ---- hall and flats
         landing = z0 + 7;
@@ -140,7 +150,7 @@ final class Tenement {
                 sh.course(f.face(under, Direction.NORTH), floor - 1);
                 sh.course(f.face(b, Direction.NORTH), floor - 1);
                 Face a = f.face(under, Direction.NORTH);
-                for (int j : Frame.posts(a.n, 3)) f.bracket(a, j, floor - 2, l.bracket);
+                if (!arcade || i > 0) for (int j : Frame.posts(a.n, 3)) f.bracket(a, j, floor - 2, l.bracket);
                 for (int x : new int[]{b.x0(), b.x1()}) for (int z = b.z0(); z < under.z0(); z++) k.set(x, floor - 1, z, Frame.log(l.post, Direction.Axis.Z));
             } else if (i == 0) sh.course(b, floor - 1);
             f.hollow(b, floor, beam);
@@ -167,6 +177,9 @@ final class Tenement {
         for (int[] a : flats) for (int z = z0 + 1; z < z1; z++) for (int y = 0; y < GROUND; y++) k.set(a[0], y, z, l.below == Wall.STONE || l.flat ? l.party.at(a[0], y, z) : in.boarding(a[0], y, z));
         // brick or stone chimney breasts and flues follow with the fires
         if (gallery) gallery();
+        if (arcade) arcade();
+        if (face == Front.LOGGIA) loggia();
+        if (face == Front.ORIELS) for (int i = 0; i < rows.size() - (terrace && rows.size() > 1 ? 1 : 0); i++) for (int[] a : flats) oriel((a[1] + a[2]) / 2, i);
     }
 
     private void post(int x, int y, int z) {
@@ -179,6 +192,64 @@ final class Tenement {
         if (flats.size() == 2) return new Box(flats.get(0)[0], b.z0(), flats.get(1)[0], b.z1());
         int[] a = flats.get(0);
         return a[3] == 1 ? new Box(b.x0(), b.z0(), a[0], b.z1()) : new Box(a[0], b.z0(), b.x1(), b.z1());
+    }
+
+    /** Piers along the edge of the square carry the upper floors over a covered walk that runs on to the houses beside. */
+    private void arcade() {
+        Face a = f.face(new Box(x0, z0 - 2, x1, z1), Direction.NORTH);
+        boolean stone = l.below == Wall.STONE || l.flat;
+        BlockState pier = stone ? l.p.dressed() : l.post, arch = stone ? step() : l.bracket;
+        List<Integer> doors = new ArrayList<>(List.of(walk - x0)), at = new ArrayList<>();
+        for (int[] q : flats) doors.add((q[3] == 1 ? q[1] + 1 : q[2] - 1) - x0);
+        for (int i : Frame.posts(a.n, 3.6)) {
+            if (i == 0 && joinL) continue;
+            while (doors.contains(i) && i > 1) i--;
+            if (!at.contains(i)) at.add(i);
+        }
+        for (int x = 0; x < a.n; x++) for (int o = -1; o <= 0; o++) k.set(a.px(x, o), -1, a.pz(x, o), k.h(x, 2, o) < 0.75 ? l.p.dressed() : l.p.rubble());
+        for (int i : at) {
+            for (int y = 0; y < GROUND; y++) a.set(i, y, 0, y == 0 ? l.p.dressed() : pier);
+            for (int s = -1; s <= 1; s += 2) if (i + s >= 0 && i + s < a.n && !at.contains(i + s)) a.set(i + s, GROUND - 1, 0, stair(arch, s > 0 ? Direction.EAST : Direction.WEST, true));
+        }
+        for (int i = 3; i < a.n - 1; i += 6) k.set(a.px(i, -1), GROUND - 1, a.pz(i, -1), hanging(B("lantern")));
+    }
+
+    private BlockState step() { return l.p.dressedStairs(); }
+
+    /** Wooden galleries before all flats, two rows deep, with a turned rail and braces under each deck. */
+    private void loggia() {
+        int g = z0 - 2;
+        Face low = f.face(new Box(x0, z0, x1, z1), Direction.NORTH), a = f.face(new Box(x0, g, x1, z1), Direction.NORTH);
+        int[] ps = Frame.posts(a.n, 3.6);
+        for (int j : Frame.posts(a.n, 3)) f.bracket(low, j, GROUND - 1, l.bracket);
+        for (int[] r : rows) {
+            for (int x = x0; x <= x1; x++) for (int z = g; z < z0; z++) k.set(x, r[0] - 1, z, z == g ? Frame.log(l.post, Direction.Axis.X) : l.board);
+            for (int x = x0; x <= x1; x++) for (int y = r[0]; y < r[1]; y++) if (Kit.isShutter(k.at(x, y, z0 - 1))) k.set(x, y, z0 - 1, Frame.AIR);
+            for (int x = x0; x <= x1; x++) k.set(x, r[0], g, l.fence);
+            for (int x : new int[]{x0, x1}) for (int y = r[0]; y < r[0] + (x == x0 && joinL || x == x1 && joinR ? 3 : 1); y++) k.set(x, y, z0 - 1, y == r[0] ? l.fence : l.board);
+            for (int i : ps) for (int y = r[0]; y < r[1]; y++) a.set(i, y, 0, i == 0 || i == a.n - 1 ? l.post : l.fence);   // slender posts between the corners
+            for (int i : ps) for (int s = -1; s <= 1; s += 2) if (i + s > 0 && i + s < a.n - 1 && !Frame.has(ps, i + s)) a.set(i + s, r[1] - 1, 0, stair(l.bracket, s > 0 ? Direction.EAST : Direction.WEST, true));
+            for (int x = x0; x <= x1; x++) k.set(x, r[1], g, Frame.log(l.post, Direction.Axis.X));
+            for (int x = x0 + 3; x < x1; x += 7) k.set(x, r[1] - 1, z0 - 1, hanging(B("lantern")));
+        }
+    }
+
+    /** An oriel three wide before the bedchamber of a flat: glass in timber or stone, turned lattice in hot countries; a seat in it. */
+    private void oriel(int c, int i) {
+        int y0 = rows.get(i)[0], y1 = rows.get(i)[1], z = z0 - 1;
+        boolean screen = l.flat || l.t == Tradition.TROPICS, stone = l.above == Wall.LIME && !screen || l.above == Wall.STONE;
+        for (int x = c - 1; x <= c + 1; x++) {
+            if (i == 0) k.set(x, y0 - 1, z, stair(stone ? step() : l.bracket, x < c ? Direction.EAST : x > c ? Direction.WEST : Direction.SOUTH, true));
+            k.set(x, y0, z, stone ? l.infill.at(x, y0, z) : screen ? l.board : l.boards.at(x, y0, z));
+            for (int y = y0 + 1; y < y1; y++) k.set(x, y, z, screen ? l.fence : l.pane);
+            k.set(x, y1, z, stone ? l.p.dressed() : Frame.log(l.post, Direction.Axis.X));
+            for (int y = y0 + 1; y < y1; y++) if (x != c && Kit.isShutter(k.at(x + x - c, y, z))) k.set(x + x - c, y, z, Frame.AIR);
+        }
+        for (int y = y0; y < y1; y++) {
+            for (int s = -1; s <= 1; s += 2) k.set(c + s, y, z0, stone ? l.infill.at(c + s, y, z0) : l.post);
+            k.set(c, y, z0, y == y0 ? stair(l.boardStair, Direction.NORTH, false) : Frame.AIR);
+        }
+        if (i == rows.size() - 1 - (terrace && rows.size() > 1 ? 1 : 0) && terrace) for (int x = c - 1; x <= c + 1; x++) k.set(x, y1 + 1, z, bottom(l.boardSlab));
     }
 
     /** Open galleries along the back of the flats, reached from the stair. */
@@ -211,9 +282,11 @@ final class Tenement {
                 for (int[] a : flats) all.add(a[3] == 1 ? new Box(a[0], back(), b.x1(), b.z1()) : new Box(b.x0(), back(), a[0], b.z1()));
                 for (Box q : all) { List<Box> rest = new ArrayList<>(all); rest.remove(q); sh.flat(q, List.of(), y, false); }
             } else sh.flat(b, List.of(), y, false);
+            if (l.t == Tradition.DESERT && k.roll(189) < 0.5) windTower(hall(b), y + 1);
             return;
         }
-        Box r = gallery ? new Box(b.x0(), b.z0(), b.x1(), b.z1() + 2) : b;
+        Box r = new Box(b.x0(), b.z0() - (face == Front.LOGGIA ? 2 : 0), b.x1(), b.z1() + (gallery ? 2 : 0));
+        if (gabled) { gable(b, r, y + 1); return; }
         int ends = joinL || joinR ? Shell.GABLE : sh.ends();
         List<Frame.Roof> more = new ArrayList<>();
         List<int[]> dormers = new ArrayList<>();
@@ -226,8 +299,42 @@ final class Tenement {
         sh.fireWall(b);
         for (int[] q : dormers) sh.dormerWindow(q[0], q[1], q[2]);
         if (gallery) f.upToRoof(f.face(b, Direction.SOUTH), y + 1, sh.gablePaint(), l.boardSlab);
+        if (face == Front.LOGGIA) f.upToRoof(f.face(b, Direction.NORTH), y + 1, sh.gablePaint(), l.boardSlab);
         if (l.pitch == 2) sh.gableWindows(b, y + 1);
         sh.ceiling(b, y);
+    }
+
+    /** The roof turned with its gable to the street: plain with a hoist under the ridge, or a wall that climbs over it in steps. */
+    private void gable(Box b, Box r, int y) {
+        boolean stepped = (l.above == Wall.LIME || l.above == Wall.STONE || l.t == Tradition.INLAND) && face != Front.LOGGIA && k.roll(184) < 0.6;
+        int eL = b.x0() == 0 ? 0 : 1, eR = b.x1() == k.w - 1 ? 0 : 1, verge = stepped || r.z0() == 0 ? 0 : 1;
+        Frame.Roof q = new Frame.Roof(r.x0() - eL, r.z0() - verge, r.x1() + eR, Math.min(k.d - 1, r.z1() + 1), l.pitch == 1 ? y : y - 1, l.pitch, 0, Direction.WEST, Direction.EAST);
+        f.roofs(l.tile, q);
+        if (l.pitch == 1) f.soffit(q, l.tile.soffit(), r);
+        Frame.Paint g = stepped ? l.above == Wall.STONE ? l.stone : l.infill : sh.gable != null ? sh.gable : sh.gablePaint();
+        for (Direction d : Frame.SIDES) f.upToRoof(f.face(b, d), y, sh.party(d, b) ? l.party : g, l.above == Wall.STONE ? l.stoneSlab : l.boardSlab);
+        if (r.z0() < b.z0()) f.upToRoof(f.face(r, Direction.NORTH), y, l.boards, l.boardSlab);
+        Face a = f.face(r.z0() < b.z0() ? r : b, Direction.NORTH);
+        int c = a.n / 2, ridge = k.roofUnderY(a.px(c, 0), a.pz(c, 0));
+        for (int row = y + 1, half = c - 2; row + 1 < ridge && half > 0; row += 3, half -= l.pitch == 1 ? 5 : 2) for (int i = c - half / 2 * 2; i <= c + half; i += 2) if (i > 1 && i < a.n - 2 && row + 1 < k.roofUnderY(a.px(i, -1), a.pz(i, -1)) && Kit.full(a.at(i, row, 0)) && Kit.full(a.at(i, row + 1, 0))) a.set(i, row, 0, l.pane);
+        if (stepped) for (int i = 0; i < a.n; i++) {
+            int m = Math.min(i, a.n - 1 - i) / 2 * 2 + 1, col = Math.min(m, a.n / 2), t = Math.max(k.roofTopY(a.px(col, 0), a.pz(col, 0)), y);
+            for (int j = y; j <= t + 1; j++) if (j > k.roofUnderY(a.px(i, 0), a.pz(i, 0)) || j == t + 1) a.paint(i, j, g);
+            a.set(i, t + 2, 0, bottom(l.p.dressedSlab()));
+        } else if (verge > 0 && ridge < 200) { a.set(c, ridge - 1, 1, Frame.log(l.post, Direction.Axis.Z)); if (a.free(c, ridge - 2, 1)) a.set(c, ridge - 2, 1, B("iron_chain")); }
+        sh.ceiling(b, y - 1);
+    }
+
+    /** A tower that catches the wind for the rooms below: slits on four sides, beam ends sticking out. */
+    private void windTower(Box h, int y) {
+        int c = (h.x0() + h.x1()) / 2, z = h.z1() - 2;
+        for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int n = 0; n < 7; n++) {
+            if (i == 0 && j == 0) { if (n < 2 || n == 6) k.set(c, y + n, z, l.infill.at(c, y + n, z)); continue; }
+            boolean slit = n > 1 && n < 5 && (i == 0 || j == 0);
+            k.set(c + i, y + n, z + j, slit ? l.fence : l.infill.at(c + i, y + n, z + j));
+        }
+        k.set(c, y + 7, z, bottom(l.infillSlab));
+        for (int s = -1; s <= 1; s += 2) if (c + 2 * s >= 0 && c + 2 * s < k.w) k.put(c + 2 * s, y + 5, z, Frame.log(l.post, Direction.Axis.X));
     }
 
     // ================================================================================================= the common stair
@@ -269,7 +376,7 @@ final class Tenement {
     private void rooms() {
         List<Runnable> later = new ArrayList<>();
         int p = z0 + (z1 - z0 > 10 ? 6 : 5), n = rows.size();
-        int left = 2 * 0 + flats.size() * n;
+        int left = flats.size() * n;
         for (int i = n - 1; i >= 0; i--) for (int[] a : flats) {
             int floor = rows.get(i)[0], beam = rows.get(i)[1];
             Box b = boxes.get(i);
@@ -281,6 +388,12 @@ final class Tenement {
             int sleepers = (int) Math.ceil(want / (double) left--), own = sleepers;
             Box kitchen = all;
             if (!high) {
+                if (face == Front.LOGGIA) {   // from the chamber out onto the gallery
+                    Face w1 = f.face(b, Direction.NORTH);
+                    int i1 = (a[3] == 1 ? a[1] : a[2]) - b.x0();
+                    sh.clear(w1, i1, i1, floor, floor + 1);
+                    f.door(w1, i1, floor, l.door, a[3] == 1);
+                }
                 in.partition(all, false, p, a[3] == 1 ? a[1] + 1 : a[2] - 1, floor, beam);
                 for (int y = floor; y < beam; y++) post(a[3] == 1 ? b.x1() : b.x0(), y, p);
                 kitchen = new Box(a[1], p + 1, a[2], all.z1());
@@ -299,7 +412,11 @@ final class Tenement {
             }
             Room r = in.room(kitchen, floor, beam);
             Direction hw = a[3] == 1 ? Direction.EAST : Direction.WEST;
-            in.hearth(r, a[3] == 1 ? a[2] : a[1], Math.min(kitchen.z1() - 1, Math.max(p + 2, landing)), hw, top());
+            // the flues of the flats below run in the wall behind the hearths above them, under one chimney
+            boolean last = i == n - 1;
+            in.most = 1;   // one fire keeps a flat warm among others: 1500 watts hold 20 to 24 degrees in the middle, 15 to 18 under the roof
+            in.mild = i > 0 && !last;
+            in.hearth(r, a[3] == 1 ? a[2] : a[1], Math.min(kitchen.z1() - 1, Math.max(p + 2, landing)), hw, last ? top() : beam, last);
             if (own > 0) own -= r.beds(own);
             want -= sleepers - own;
             later.add(() -> in.hall(r, false));
@@ -338,15 +455,22 @@ final class Tenement {
             int from = a[1] - x0, to = a[2] - x0, door = a[3] == 1 ? from + 1 : to - 1;
             s.set(door, 2, 0, Frame.log(l.post, Direction.Axis.X));
             f.door(s, door, 0, l.door, a[3] == 1);
+            boolean glass = k.roll(188) < 0.4 && !l.flat;
             for (int i = from; i <= to; i++) {
                 if (Math.abs(i - door) < 2) continue;
+                if (glass) {   // a glazed shop front over a panelled sill
+                    s.set(i, 0, 0, l.board);
+                    for (int y = 1; y < 3; y++) s.set(i, y, 0, l.pane);
+                    s.set(i, 3, 0, Frame.log(l.post, Direction.Axis.X));
+                    continue;
+                }
                 s.set(i, 0, 0, l.board);
                 s.set(i, 1, 0, B(l.frameWood + "_trapdoor").trySetValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH).trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.BOTTOM));
                 s.set(i, 2, 0, Frame.log(l.post, Direction.Axis.X));
             }
             sh.sign(s, a[3] == 1 ? door - 1 : door + 1, 2);
         }
-        if (boxes.get(0).z0() == z0 && !l.flat && k.roll(185) < 0.6) for (int i = 0; i < rows.size(); i++) for (int[] a : flats) {   // narrow balconies with an iron rail
+        if (face == Front.BALCONIES) for (int i = 0; i < rows.size(); i++) for (int[] a : flats) {   // narrow balconies with an iron rail
             int c = (a[1] + a[2]) / 2, y = rows.get(i)[0];
             for (int x = c - 1; x <= c + 1; x++) {
                 k.set(x, y - 1, z0 - 1, Kit.top(l.p.dressedSlab()));
@@ -357,7 +481,7 @@ final class Tenement {
     }
 
     private void outside() {
-        new Life(sh).dress(new Box(x0, z0, x1, z1), walk, boxes.get(0), rows.get(0)[0] + 1, false);
+        if (!arcade) new Life(sh).dress(new Box(x0, z0, x1, z1), walk, boxes.get(0), face == Front.LOGGIA || face == Front.ORIELS ? 999 : rows.get(0)[0] + 1, false);
     }
 
     // ================================================================================================= the yard

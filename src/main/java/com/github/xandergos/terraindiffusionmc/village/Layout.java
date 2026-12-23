@@ -108,6 +108,9 @@ final class Layout {
     }
 
     /** The layout as it is now; what is drawn already is shared. */
+    /** Columns of a country road that runs through the plan but is drawn by itself. */
+    final java.util.BitSet road = new java.util.BitSet();
+
     Layout copy() {
         Layout n = new Layout(t, o);
         n.now = now;
@@ -197,8 +200,9 @@ final class Layout {
             for (int x = 0; x < t.w; x++) {
                 int i = z * t.w + x;
                 byte k = kind[i];
-                if (k == NONE || k == PLOT || k == BRIDGE || k == JETTY || fill[i] == null) continue;
                 int wx = t.x0 + x, wz = t.z0 + z, level = lv[i] >> 1;
+                if (walk(k) || k == JETTY) o.crown(wx, wz, (lv[i] + 1 >> 1) + (k == KERB ? 3 : 4));
+                if (k == NONE || k == PLOT || k == BRIDGE || k == JETTY || fill[i] == null) continue;
                 BlockState s = top[i];
                 boolean odd = (lv[i] & 1) != 0;
                 BlockState slab = half[i];
@@ -240,7 +244,7 @@ final class Layout {
                 if (k == PLOT) room = Math.min(room, d);
                 else if (walk(k) && d <= crown * crown) pass = true;
             }
-        return new Things.Planting(p.x(), p.y(), p.z(), p.kind(), p.age(), p.use(), Math.max(1, (int) Math.sqrt(room) - 1), pass ? 3 : 2, p.seed());
+        return new Things.Planting(p.x(), p.y(), p.z(), p.kind(), p.age(), p.use(), Math.max(1, (int) Math.sqrt(room) - 1), p.use() == Things.Use.STREET && !p.old() ? 5 : pass ? 4 : 2, p.seed());
     }
 
     // ------------------------------------------------------------------------------------------------- noise

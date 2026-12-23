@@ -1,0 +1,710 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.village.building.Palette;
+import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
+
+import static com.github.xandergos.terraindiffusionmc.village.Things.b;
+import static com.github.xandergos.terraindiffusionmc.village.Things.s;
+
+/**
+ * Life in the streets: what stands against the houses' walls, hangs on them and crosses from one to the other. Each building
+ * is drawn once into a map before anything is chosen, so that a bench finds a stretch of bare wall, a lamp a stone to hang
+ * from and a washing line two walls that face each other. Things stand on the strip under the eaves, against the wall, and
+ * never on the way; streets under five blocks wide carry their lamps on the walls. How much there is follows from the rank of
+ * the street, the wealth of the place and of the house; quiet lanes have little.
+ */
+final class StreetLife {
+    private final PlanFurniture f;
+    private final Layout l;
+    private final Palette pal;
+    private final int n;
+    private final Tradition tr;
+    /** The outer blocks of all buildings, up to eight above their floors. */
+    private final Long2ObjectOpenHashMap<BlockState> built = new Long2ObjectOpenHashMap<>();
+    /** Places on walls for a lantern: x, y of the bracket, z, direction away from the wall, used. */
+    private final List<int[]> hooks = new ArrayList<>();
+    private final List<int[]> lit = new ArrayList<>(), over = new ArrayList<>();
+    /** Fountains at house walls so far. */
+    private int fountains;
+
+    StreetLife(PlanFurniture f, int n) {
+        this.f = f;
+        this.l = f.l;
+        this.pal = f.pal;
+        this.n = n;
+        this.tr = f.pal.tradition();
+    }
+
+    // ================================================================================================ the walls
+
+    private static long key(int x, int y, int z) {
+        return BlockPos.asLong(x, y, z);
+    }
+
+    void probe() {
+        for (Plot q : f.plots) {
+            if (q.gone || q.type.ownGround()) continue;
+            f.standing(q);
+            BuildingSite b = q.site(f.t, f.p.palette, n);
+            int x0 = q.minX - 1, z0 = q.minZ - 1, x1 = q.minX + q.sizeX(), z1 = q.minZ + q.sizeZ(), y0 = q.gy, y1 = q.gy + 8;
+            BuildingCatalogue.build(b, new BlockSink() {
+                public boolean writable(int x, int z) {
+                    return x >= x0 && x <= x1 && z >= z0 && z <= z1 && (x < x0 + 5 || x > x1 - 5 || z < z0 + 5 || z > z1 - 5);
+                }
+
+                public BlockState get(int x, int y, int z) {
+                    BlockState s = built.get(key(x, y, z));
+                    return s == null ? Overlay.AIR : s;
+                }
+
+                public void set(int x, int y, int z, BlockState s) {
+                    if (y < y0 || y > y1 || !writable(x, z)) return;
+                    if (s.isAir()) built.remove(key(x, y, z));
+                    else built.put(key(x, y, z), s);
+                }
+
+                public int surface(int x, int z) {
+                    return f.t.ground(x, z);
+                }
+
+                public int waterSurface(int x, int z) {
+                    return f.t.in(x, z) && f.t.wet(x, z) ? f.t.wy[f.t.i(x, z)] : Integer.MIN_VALUE;
+                }
+
+                public int minY() {
+                    return -64;
+                }
+
+                public int maxY() {
+                    return 320;
+                }
+
+                public void spawnVillager(double x, double y, double z, String profession) {
+                }
+            });
+        }
+        for (var e : built.long2ObjectEntrySet()) if (e.getValue().getBlock() instanceof LanternBlock) lit.add(new int[]{BlockPos.getX(e.getLongKey()), BlockPos.getY(e.getLongKey()), BlockPos.getZ(e.getLongKey())});
+        lit.sort((a, c) -> a[0] != c[0] ? a[0] - c[0] : a[2] != c[2] ? a[2] - c[2] : a[1] - c[1]);
+    }
+
+    private boolean wall(int x, int y, int z) {
+        BlockState s = built.get(key(x, y, z));
+        return s != null && s.isSolidRender();
+    }
+
+    private boolean air(int x, int y, int z) {
+        BlockState s = l.o.get(x, y, z);
+        return !built.containsKey(key(x, y, z)) && (s == null || s.isAir());
+    }
+
+    // ================================================================================================ before one house
+
+    /** The foot of a house's front: by column the row before the wall that is free, {@link #NO} where there is none. */
+    private static final int NO = -99;
+
+    void run() {
+        List<int[]> waters = new ArrayList<>(f.waters);
+        for (Plot q : f.plots) {
+            if (q.gone || q.type.ownGround() || q.type == BuildingType.MARKET_HALL || q.type == BuildingType.MARKET_STALL || q.type == BuildingType.WELL) continue;
+            house(q, waters);
+        }
+        across();
+        trees();
+        nooks(waters);
+        drains();
+        shrine();
+    }
+
+    /**
+     * How far the life of each street has come and how it is kept. This is the only place that decides it: all that follows
+     * reads {@link Way#stage} and {@link Way#upkeep}, so that both can change in a living village.
+     */
+    static void develop(PlanFurniture f, int n) {
+        for (Way w : f.ways) {
+            Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x5B, w.owner));
+            double v = 2 * f.wealth + Math.max(-0.5, Math.min(1.3, (n - 8) / 34.0)) + (f.paved ? 0.7 : -0.3) + (w.rank <= 0 ? 0.9 : w.rank == 1 ? 0.2 : -0.7) + 0.8 * (r.next() - 0.5);
+            if (w.link != null && w.fronts.size() < 3) v -= 1;
+            w.stage = (int) Math.max(0, Math.min(f.paved ? 5 : 3, v));
+            w.upkeep = Math.max(0.05, Math.min(1, 0.3 + 0.5 * f.wealth + 0.5 * (r.next() - 0.5)));
+        }
+        // the houses round a square live with it
+        for (Way w : f.lines) if (w.plaza != null) {
+            w.stage = Math.max(1, w.plaza.stage);
+            w.upkeep = w.plaza.upkeep;
+        }
+    }
+
+    private void house(Plot q, List<int[]> waters) {
+        Plaza.Row r = new Plaza.Row(SettlementIndex.mix(q.seed, 0x57, 3));
+        int fw = q.type.frontWall, w = q.w;
+        int[] foot = new int[w];
+        for (int lx = 0; lx < w; lx++) {
+            foot[lx] = NO;
+            for (int lz = 0; lz <= Math.min(q.d - 1, fw + 1); lz++) {
+                int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                if (!wall(x, q.gy, z) || !wall(x, q.gy + 1, z)) {
+                    if (built.containsKey(key(x, q.gy, z))) break;   // something of the house's own stands there
+                    continue;
+                }
+                int cx = q.wx(lx, lz - 1), cz = q.wz(lx, lz - 1);
+                if (cell(q, cx, cz)) foot[lx] = lz - 1;
+                break;
+            }
+            // a bracket goes three blocks up, clear of doors and windows
+            for (int lz = 0; lz <= Math.min(q.d - 1, fw + 1); lz++) {
+                int x = q.wx(lx, lz), z = q.wz(lx, lz), hx = q.wx(lx, lz - 1), hz = q.wz(lx, lz - 1);
+                if (!wall(x, q.gy + 3, z)) {
+                    if (built.containsKey(key(x, q.gy + 3, z))) break;
+                    continue;
+                }
+                if (air(hx, q.gy + 3, hz) && air(hx, q.gy + 2, hz) && lx > 0 && lx < w - 1) hooks.add(new int[]{hx, q.gy + 3, hz, q.facing.get2DDataValue(), 0});
+                break;
+            }
+        }
+        thresholds(q, r);
+        if (q.way == null) return;
+        int stage = q.way.stage;
+        double half = q.way.plaza != null ? 9 : q.way.r == null ? 2.5 : q.way.r.p.half;
+        boolean lane = half < 2;
+        // a narrow or poor street has nothing but what its people work with
+        double much = (lane ? 0.1 : 0.15) + (lane ? 0.1 : 0.21) * stage + 0.25 * (q.wealth - 1) - (q.repair < 2 ? 0.3 : 0) - (q.way.upkeep < 0.3 ? 0.2 : 0);
+        int want = (int) (much * w / 7.0 + r.next());
+        boolean shop = q.type == BuildingType.SHOP_HOUSE || q.type == BuildingType.BAKEHOUSE || q.type == BuildingType.CORNER_HOUSE || q.type == BuildingType.TENEMENT, inn = q.type == BuildingType.TAVERN || q.type == BuildingType.INN || q.type == BuildingType.HOTEL,
+                work = q.type == BuildingType.SMITHY || q.type.farm() || q.type == BuildingType.WAREHOUSE || q.type == BuildingType.NET_SHED;
+        boolean live = q.type.dwelling() || shop || inn, wet = tr == Tradition.WET_HILLS || tr == Tradition.TROPICS || tr == Tradition.COAST || tr == Tradition.INLAND;
+        // water for the street: a basin at a house wall, where none is near
+        if (live && f.paved && w >= 9 && fountains < n / 16 && r.next() < 0.5) {
+            int lx = stretch(foot, r, 5, 1);
+            if (lx != NO && foot[lx] == 1 && far(waters, q.wx(lx + 2, 0), q.wz(lx + 2, 0), 27)) {
+                int x = q.wx(lx + 2, 1), z = q.wz(lx + 2, 1);
+                Things.wallFountain(l, x, z, q.gy, q.facing, pal);
+                waters.add(new int[]{x, z});
+                fountains++;
+                use(q, foot, lx, 5);
+            }
+        }
+        if (live || q.type == BuildingType.TOWN_HALL) green(q, foot, r, stage, lane, inn);
+        boolean[] done = new boolean[7];
+        for (int k = 0, put = 0; k < 12 && put < want; k++) {
+            boolean calm = stage >= 2 && !lane;
+            double[] c = {!calm ? 0 : live ? 1.6 : inn ? 2 : 0.2, shop ? 2.2 : inn || work ? 1.6 : 0.2, shop || inn ? 0.9 : live ? 0.35 : 0,
+                    live && (tr == Tradition.HIGHLAND || tr == Tradition.BOREAL || tr == Tradition.WET_HILLS || tr == Tradition.INLAND) ? lane ? 1 : 0.5 : 0, wet && live && !lane ? 0.8 : 0, work || shop && r.next() < 0.3 ? 1.1 : 0.1, w > 6 ? 0.45 : 0.2};
+            double sum = 0, u = r.next();
+            for (int e = 0; e < c.length; e++) sum += done[e] ? 0 : c[e];
+            int what = 0;
+            for (int e = 0; e < c.length; e++) if (!done[e] && (u -= c[e] / sum) < 0) {
+                what = e;
+                break;
+            }
+            if (done[what]) break;
+            done[what] = true;
+            if (thing(what, q, foot, r)) put++;
+        }
+    }
+
+    /**
+     * What grows before a house, in the ground against its wall: beds of one to three bushes where three blocks of way stay free
+     * before them. A pair of trees in tubs only beside the door of an inn, a hall or a rich house.
+     */
+    private void green(Plot q, int[] foot, Plaza.Row r, int stage, boolean lane, boolean inn) {
+        double u = r.next(), v = r.next();
+        int[] d = front(q);
+        if (stage >= 3 && d != null && (q.wealth == 2 || inn || q.type == BuildingType.TOWN_HALL) && u < 0.45 && Greens.tubs(pal, f.p.tAnn)) for (int k = 2; k < 4; k++) {
+            int a = d[0] - k, b = d[0] + k;
+            if (a < 0 || b >= q.w || foot[a] == NO || foot[a] != foot[b] || open(q, a, foot[a]) < 3 || open(q, b, foot[b]) < 3) continue;
+            if (!air(q.wx(a, foot[a]), q.gy + 3, q.wz(a, foot[a])) || !air(q.wx(b, foot[b]), q.gy + 3, q.wz(b, foot[b]))) continue;
+            for (int lx : new int[]{a, b}) {
+                Greens.tub(l, q.wx(lx, foot[lx]), q.wz(lx, foot[lx]), q.gy, pal, f.p.tAnn, q.seed);
+                use(q, foot, lx, 1);
+            }
+            break;
+        }
+        if (stage < 2 || lane || q.repair < 1 || v > 0.16 + 0.13 * stage + 0.12 * (q.wealth - 1)) return;
+        Direction al = SettlementPlanner.positive(q.facing.getClockWise());
+        long h = SettlementIndex.mix(q.seed, 0x5C, 1);
+        for (int k = 0, most = q.w >= 10 && stage >= 3 ? 2 : 1; k < most; k++) for (int len = 1 + (int) (r.next() * 3); len > 0; len--) {
+            int a = stretch(foot, r, len, -1);
+            if (a == NO) continue;
+            boolean ok = true;
+            for (int e = 0; e < len; e++) ok &= open(q, a + e, foot[a]) >= 3 && ground(q, a + e, foot[a]);
+            if (!ok) continue;
+            int e = q.wx(a + 1, 0) + q.wz(a + 1, 0) > q.wx(a, 0) + q.wz(a, 0) ? a : a + len - 1;
+            Greens.bed(l, q.wx(e, foot[a]), q.wz(e, foot[a]), q.gy, al, len, pal, f.p.tAnn, h);
+            // now and then a climber behind it, from the bush up to the eaves
+            if (f.p.tAnn > 6 && !pal.arid() && r.next() < 0.3) {
+                int lx = a + (int) (r.next() * len), high = 3 + (int) (r.next() * 3);
+                BlockState vine = s(Blocks.VINE).setValue(VineBlock.getPropertyForFace(q.facing.getOpposite()), true);
+                for (int up = 2; up < high; up++) {
+                    if (!air(q.wx(lx, foot[a]), q.gy + up, q.wz(lx, foot[a])) || !wall(q.wx(lx, foot[a] + 1), q.gy + up, q.wz(lx, foot[a] + 1))) break;
+                    l.o.set(q.wx(lx, foot[a]), q.gy + up, q.wz(lx, foot[a]), vine);
+                }
+            }
+            use(q, foot, a, len);
+            break;
+        }
+    }
+
+    /** How many blocks one can walk straight out from a column before a house, up to 9; its own is not counted. */
+    private int open(Plot q, int lx, int lz) {
+        for (int k = 1; k < 10; k++) {
+            int x = q.wx(lx, lz - k), z = q.wz(lx, lz - k);
+            byte b = l.at(x, z);
+            if (!l.walkable(x, z) && b != Layout.PLOT || !air(x, l.y(x, z), z) || Math.abs(l.y(x, z) - q.gy) > 1) return k - 1;
+        }
+        return 9;
+    }
+
+    /** Whether the block under a column is ground, where roots can go down. */
+    private boolean ground(Plot q, int lx, int lz) {
+        int x = q.wx(lx, lz), z = q.wz(lx, lz);
+        return f.t.ground(x, z) >= q.gy - 1 && !f.t.wet(x, z);
+    }
+
+    /** Whether something may stand on a column before a house: under its eaves, or on a way that stays wide enough. */
+    private boolean cell(Plot q, int x, int z) {
+        if (!l.t.in(x, z) || l.taken(x, z)) return false;
+        for (int y = 0; y < 3; y++) if (!air(x, q.gy + y, z)) return false;
+        byte k = l.at(x, z);
+        return k == Layout.PLOT || k == Layout.YARD && l.y(x, z) == q.gy || f.room(x, z, 3) && l.y(x, z) == q.gy;
+    }
+
+    /** Where {@code len} columns of bare wall with one row before them lie together; the first of them, {@link #NO} without. */
+    private static int stretch(int[] foot, Plaza.Row r, int len, int least) {
+        int from = (int) (r.next() * foot.length);
+        for (int e = 0; e < foot.length; e++) {
+            int a = (from + e) % foot.length;
+            if (a + len > foot.length || foot[a] < least) continue;
+            boolean ok = true;
+            for (int k = 1; k < len; k++) ok &= foot[a + k] == foot[a];
+            if (ok) return a;
+        }
+        return NO;
+    }
+
+    private void use(Plot q, int[] foot, int lx, int len) {
+        for (int k = lx; k < lx + len; k++) {
+            l.take(q.wx(k, foot[k]), q.wz(k, foot[k]));
+            foot[k] = NO;
+        }
+    }
+
+    private boolean thing(int what, Plot q, int[] foot, Plaza.Row r) {
+        int y = q.gy, least = -1;
+        long h = r.own();
+        // along the wall, from the lower to the higher coordinate
+        Direction al = SettlementPlanner.positive(q.facing.getClockWise());
+        switch (what) {
+            case 0 -> {   // a bench
+                int len = r.next() < 0.7 ? 2 : 3, a = stretch(foot, r, len, least);
+                if (a == NO) return false;
+                boolean stone = q.wealth == 2 && r.next() < 0.5 || pal.arid();
+                for (int k = 0; k < len; k++) l.o.set(q.wx(a + k, foot[a]), y, q.wz(a + k, foot[a]), stone ? pal.dressedStairs().setValue(StairBlock.FACING, q.facing.getOpposite()) : pal.woodStairs().setValue(StairBlock.FACING, q.facing.getOpposite()));
+                use(q, foot, a, len);
+                return true;
+            }
+            case 1 -> {   // wares of the house
+                int len = r.next() < 0.5 ? 1 : 2, a = stretch(foot, r, len, least);
+                if (a == NO) return false;
+                Wares.Goods g = q.type == BuildingType.WAREHOUSE ? Wares.Goods.CRATES : q.type.farm() ? Wares.Goods.HAY : r.next() < 0.6 ? Wares.Goods.BARRELS : Wares.Goods.CRATES;
+                int x0 = Math.min(q.wx(a, foot[a]), q.wx(a + len - 1, foot[a])), z0 = Math.min(q.wz(a, foot[a]), q.wz(a + len - 1, foot[a]));
+                Wares.stack(l, x0, z0, y, al == Direction.EAST ? len : 1, al == Direction.EAST ? 1 : len, q.facing, g, pal, h);
+                use(q, foot, a, len);
+                return true;
+            }
+            case 2 -> {   // flaps over the steps to the cellar
+                int a = stretch(foot, r, 2, least);
+                if (a == NO || l.at(q.wx(a, foot[a]), q.wz(a, foot[a])) != Layout.PLOT) return false;
+                for (int k = 0; k < 2; k++) {
+                    int x = q.wx(a + k, foot[a]), z = q.wz(a + k, foot[a]);
+                    l.o.set(x, y - 2, z, pal.rubble());
+                    l.o.set(x, y - 1, z, b("dark_oak_trapdoor").setValue(TrapDoorBlock.HALF, Half.TOP).setValue(TrapDoorBlock.OPEN, false).setValue(TrapDoorBlock.FACING, k == 0 ? q.facing.getCounterClockWise() : q.facing.getClockWise()));
+                }
+                use(q, foot, a, 2);
+                return true;
+            }
+            case 3 -> {   // firewood
+                int len = 2 + (int) (r.next() * 2), a = stretch(foot, r, len, least);
+                if (a == NO) return false;
+                int e = q.wx(a + 1, 0) + q.wz(a + 1, 0) > q.wx(a, 0) + q.wz(a, 0) ? a : a + len - 1;
+                Decor.wood(l, q.wx(e, foot[a]), q.wz(e, foot[a]), y, al, len, pal, h);
+                use(q, foot, a, len);
+                return true;
+            }
+            case 4 -> {   // a creeper on the wall, its roots in a hole in the paving
+                int len = 1 + (int) (r.next() * 3), a = stretch(foot, r, len, least);
+                if (a == NO) return false;
+                BlockState vine = s(Blocks.VINE).setValue(VineBlock.getPropertyForFace(q.facing.getOpposite()), true);
+                for (int k = 0; k < len; k++) {
+                    int x = q.wx(a + k, foot[a]), z = q.wz(a + k, foot[a]), top = 3 + (int) (r.next() * 4);
+                    if (k == len / 2) l.o.set(x, y - 1, z, s(Blocks.ROOTED_DIRT));
+                    for (int v = k == len / 2 ? 0 : 1 + (int) (r.next() * 2); v < top; v++) if (air(x, y + v, z) && wall(q.wx(a + k, foot[a] + 1), y + v, q.wz(a + k, foot[a] + 1))) l.o.set(x, y + v, z, vine);
+                    else if (v > 0) break;
+                }
+                use(q, foot, a, len);
+                return true;
+            }
+            case 5 -> {   // a handcart, where the street is wide enough
+                for (int k = 0; k < 6; k++) {
+                    int lx = 1 + (int) (r.next() * (q.w - 3)), lz = -1;
+                    boolean ok = true;
+                    for (int e = -1; e <= 2 && ok; e++) for (int c = -1; c <= 1 && ok; c++) {
+                        int x = q.wx(lx + e, lz + c), z = q.wz(lx + e, lz + c);
+                        ok = l.t.in(x, z) && !l.taken(x, z) && (l.at(x, z) == Layout.PLOT && lz + c >= 0 || l.walkable(x, z) && l.y(x, z) == y && (l.lv[l.t.i(x, z)] & 1) == 0 && l.stair[l.t.i(x, z)] == 0) && air(x, y, z) && air(x, y + 1, z);
+                        for (int g = 1; g < 5 && ok && c == -1; g++) ok = l.walkable(q.wx(lx + e, lz - 1 - g), q.wz(lx + e, lz - 1 - g)) && !l.taken(q.wx(lx + e, lz - 1 - g), q.wz(lx + e, lz - 1 - g));
+                    }
+                    if (!ok) continue;
+                    Direction along = q.facing.getClockWise();
+                    Things.cart(l, q.wx(lx, lz), q.wz(lx, lz), y, q.wx(lx + 1, lz) - q.wx(lx, lz) == along.getStepX() && q.wz(lx + 1, lz) - q.wz(lx, lz) == along.getStepZ() ? along.getOpposite() : along, pal, h, false);
+                    return true;
+                }
+                return false;
+            }
+            default -> {   // guard stones at the corners, against the hubs of carts
+                boolean any = false;
+                for (int e = 0; e < 2; e++) {
+                    int lx = e == 0 ? 0 : q.w - 1;
+                    if ((e == 0 ? q.joinLeft : q.joinRight) || foot[lx] == NO || l.at(q.wx(lx, foot[lx]), q.wz(lx, foot[lx])) != Layout.PLOT) continue;
+                    l.o.set(q.wx(lx, foot[lx]), y, q.wz(lx, foot[lx]), f.paved ? pal.dressedWall() : pal.rubbleSlab());
+                    use(q, foot, lx, 1);
+                    any = true;
+                }
+                return any;
+            }
+        }
+    }
+
+    private int[] front(Plot q) {
+        for (int[] d : f.doorsOf(q)) if (d[2] == BuildingCatalogue.DOOR_FRONT) return d;
+        return null;
+    }
+
+    /** A flat stone before the door, three of them before a rich one. */
+    private void thresholds(Plot q, Plaza.Row r) {
+        double u = r.next();
+        for (int[] d : f.doorsOf(q)) {
+            if (d[2] != BuildingCatalogue.DOOR_FRONT || d[1] >= q.type.frontWall || d[1] < 0) continue;
+            int wide = q.wealth == 2 || q.type.siting == BuildingType.Siting.SQUARE ? 1 : 0;
+            for (int e = -wide; e <= wide; e++) {
+                int x = q.wx(d[0] + e, d[1]), z = q.wz(d[0] + e, d[1]);
+                if (l.at(x, z) != Layout.PLOT || !built.containsKey(key(x, q.gy, z)) && u > 0.85) continue;
+                l.o.set(x, q.gy - 1, z, f.paved || q.wealth > 0 ? u < 0.5 ? pal.dressed() : f.stones.flag() : pal.rubble());
+            }
+        }
+    }
+
+    private static boolean far(List<int[]> of, int x, int z, double d) {
+        for (int[] o : of) if (Math.hypot(o[0] - x, o[o.length - 1] - z) < d) return false;
+        return true;
+    }
+
+    // ================================================================================================ from house to house
+
+    /** Washing lines, buttress arches and shade over narrow lanes: only where two walls stand face to face. */
+    private void across() {
+        boolean south = tr == Tradition.COAST || tr == Tradition.DESERT || tr == Tradition.INLAND || tr == Tradition.WET_HILLS;
+        double share = f.closed ? 0.8 : 0.35;
+        for (Plot q : f.plots) {
+            if (q.gone || q.way == null || !q.type.dwelling() && q.type != BuildingType.SHOP_HOUSE || q.type.ownGround()) continue;
+            Plaza.Row r = new Plaza.Row(SettlementIndex.mix(q.seed, 0x58, 5));
+            if (r.next() > share) continue;
+            for (int k = 0; k < 8; k++) {
+                int lx = 1 + (int) (r.next() * (q.w - 2)), y = q.gy + 4 + (int) (r.next() * 2);
+                int[] a = ray(q, lx, y);
+                if (a == null || !far(over, a[0], a[1], 13)) continue;
+                double u = r.next();
+                int len = a[4];
+                if (u < 0.34 && f.closed && len <= 5 && f.paved) {
+                    if (!clear(a, y + 1) || !clear(a, y + 2)) continue;
+                    arch(a, y);
+                } else if (u < 0.6 && south && len <= 7) {
+                    int[] c = ray(q, lx + 1, y), e = ray(q, lx - 1, y);
+                    if (c == null || e == null || c[4] != len || e[4] != len || !clear(a, y + 1) || !clear(c, y + 1) || !clear(e, y + 1)) continue;
+                    shade(new int[][]{e, a, c}, y, r);
+                } else {
+                    if (!clear(a, y + 1)) continue;
+                    washing(a, y, r);
+                }
+                over.add(new int[]{a[0], a[1]});
+                break;
+            }
+        }
+    }
+
+    /**
+     * Straight over the way from a column of a front at a height: x and z of the first block of air, its direction, and how many
+     * there are up to the wall on the other side; null where none stands there.
+     */
+    private int[] ray(Plot q, int lx, int y) {
+        if (lx < 0 || lx >= q.w) return null;
+        int from = NO;
+        for (int lz = -1; lz <= q.type.frontWall + 1; lz++) if (wall(q.wx(lx, lz), y, q.wz(lx, lz))) {
+            from = lz - 1;
+            break;
+        } else if (built.containsKey(key(q.wx(lx, lz), y, q.wz(lx, lz)))) return null;
+        if (from == NO) return null;
+        int way = 0;
+        for (int k = 0; k < 10; k++) {
+            int x = q.wx(lx, from - k), z = q.wz(lx, from - k);
+            if (wall(x, y, z)) return k >= 3 && way >= 2 ? new int[]{q.wx(lx, from), q.wz(lx, from), q.facing.getStepX(), q.facing.getStepZ(), k} : null;
+            if (!air(x, y, z) || !l.t.in(x, z)) return null;
+            byte b = l.at(x, z);
+            if (Layout.walk(b)) {
+                way++;
+                if (y - l.y(x, z) < 3) return null;   // over a way that climbs
+            }
+            if (plaza(x, z)) return null;
+        }
+        return null;
+    }
+
+    private boolean plaza(int x, int z) {
+        return l.at(x, z) == Layout.SQUARE;
+    }
+
+    private boolean clear(int[] a, int y) {
+        for (int k = 0; k < a[4]; k++) if (!air(a[0] + a[2] * k, y, a[1] + a[3] * k)) return false;
+        return true;
+    }
+
+    private void washing(int[] a, int y, Plaza.Row r) {
+        String[] cloth = {"white_carpet", "white_carpet", "light_blue_carpet", "red_carpet", "yellow_carpet", "light_gray_carpet", "blue_carpet", "orange_carpet"};
+        BlockState line = s(Blocks.IRON_CHAIN).setValue(RotatedPillarBlock.AXIS, a[2] != 0 ? Direction.Axis.X : Direction.Axis.Z);
+        for (int k = 0; k < a[4]; k++) {
+            int x = a[0] + a[2] * k, z = a[1] + a[3] * k;
+            l.o.set(x, y, z, line);
+            if (k > 0 && k < a[4] - 1 && r.next() < 0.75) l.o.set(x, y + 1, z, b(cloth[(int) (r.next() * cloth.length)]));
+        }
+    }
+
+    /** A low arch that props one house against the other. */
+    private void arch(int[] a, int y) {
+        Direction out = Direction.getNearest(a[2], 0, a[3], Direction.EAST);
+        for (int k = 0; k < a[4]; k++) {
+            int x = a[0] + a[2] * k, z = a[1] + a[3] * k;
+            if (k == 0 || k == a[4] - 1) l.o.set(x, y, z, pal.dressedStairs().setValue(StairBlock.HALF, Half.TOP).setValue(StairBlock.FACING, k == 0 ? out.getOpposite() : out));
+            l.o.set(x, y + 1, z, pal.dressed());
+            l.o.set(x, y + 2, z, pal.dressedSlab());
+        }
+    }
+
+    /** Beams with a vine grown over them, or laths against the sun where it is dry. */
+    private void shade(int[][] rows, int y, Plaza.Row r) {
+        boolean dry = pal.arid();
+        for (int e = 0; e < rows.length; e++) {
+            int[] a = rows[e];
+            for (int k = 0; k < a[4]; k++) {
+                int x = a[0] + a[2] * k, z = a[1] + a[3] * k;
+                if (dry) l.o.set(x, y, z, (k + e & 1) == 0 ? pal.woodSlab().setValue(SlabBlock.TYPE, SlabType.TOP) : s(Blocks.SPRUCE_TRAPDOOR).setValue(TrapDoorBlock.HALF, Half.TOP));
+                else {
+                    if (e != 1) l.o.set(x, y, z, pal.strippedLog().setValue(RotatedPillarBlock.AXIS, a[2] != 0 ? Direction.Axis.X : Direction.Axis.Z));
+                    if (r.next() < 0.78) l.o.set(x, y + 1, z, Things.leaves(r.next() < 0.2 ? "flowering_azalea_leaves" : "oak_leaves"));
+                }
+            }
+        }
+    }
+
+    // ================================================================================================ light
+
+    /** Hangs a lantern on a house wall near a point; true as well where one of the houses' own lamps is near enough. */
+    boolean onWall(double x, double z, double reach) {
+        for (int[] o : lit) if (Math.hypot(o[0] + 0.5 - x, o[2] + 0.5 - z) < reach) return true;
+        int[] best = null;
+        double bd = reach + 1.5;
+        for (int[] h : hooks) {
+            double d = Math.hypot(h[0] + 0.5 - x, h[2] + 0.5 - z);
+            if (d >= bd || !air(h[0], h[1], h[2]) || !air(h[0], h[1] - 1, h[2])) continue;
+            bd = d;
+            best = h;
+        }
+        if (best == null) return false;
+        l.o.set(best[0], best[1], best[2], f.wealth > 0.6 ? b("nether_brick_fence") : pal.fence());
+        l.o.set(best[0], best[1] - 1, best[2], s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
+        lit.add(new int[]{best[0], best[1], best[2]});
+        return true;
+    }
+
+    // ================================================================================================ in the way itself
+
+    /** Whether a column of the way has {@code clear} blocks free on one side across it, and is not kept for a door. */
+    private boolean spare(int x, int z, int clear) {
+        return l.at(x, z) == Layout.STREET && f.room(x, z, clear);
+    }
+
+    /** Trees in pits at the edge of wide streets, all of one kind and on one side, a bench between two of them now and then. */
+    private void trees() {
+        for (Way w : f.ways) {
+            if (w.stage < 2 || w.r.p.half < 2.9) continue;
+            Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x5D, w.owner));
+            if (r.next() > 0.2 + 0.15 * w.stage) continue;
+            Things.Tree k = Things.treeOf(pal, false, r.next());
+            if (k == Things.Tree.FRUIT) k = Things.treeOf(pal, true, r.next());
+            if (k == Things.Tree.NONE) continue;
+            double side = r.next() < 0.5 ? -1 : 1, gap = 8 + (int) (r.next() * 5), next = Math.max(5, w.begins + 4);
+            for (int i = 3; i < w.r.n - 3; i++) {
+                if (w.r.s[i] < next || w.r.spanAt(i) != null) continue;
+                double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
+                boolean put = false;
+                for (double off = w.r.halfAt(i) - 0.6; off > w.r.halfAt(i) - 1.7 && !put; off -= 0.5) {
+                    int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
+                    if (!spare(x, z, 5) || amid(w, x, z) || !roomy(x, l.y(x, z), z, k)) continue;
+                    long v = r.own();
+                    Greens.pit(l, x, z, l.y(x, z), w.stage, pal);
+                    Things.tree(l, x, z, l.y(x, z), k, Things.ageOf(0.1 * w.upkeep, v), Things.Use.STREET, v);
+                    Direction al = SettlementPlanner.positive(Things.dir(Math.atan2(Math.sin(h), Math.cos(h)))), look = Things.dir(Math.atan2(-nz, -nx));
+                    int bx = x + al.getStepX() * 2, bz = z + al.getStepZ() * 2;
+                    if (w.stage >= 3 && r.next() < 0.4 && look.getAxis() != al.getAxis() && spare(bx, bz, 4) && spare(bx + al.getStepX(), bz + al.getStepZ(), 4) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.lv[l.t.i(bx + al.getStepX(), bz + al.getStepZ())] == l.lv[l.t.i(x, z)])
+                        Things.bench(l, bx, bz, l.y(x, z), al, look, 2, pal, w.stage >= 5);
+                    put = true;
+                }
+                next = w.r.s[i] + (put ? gap : 1.5);
+            }
+        }
+    }
+
+    /** Whether a column lies on the walked line of another street, as where two of them meet. */
+    private boolean amid(Way w, int x, int z) {
+        for (Way o : f.ways) if (o != w) {
+            int j = o.r.nearest(x + 0.5, z + 0.5);
+            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < Math.min(o.r.halfAt(j), 2) + 0.8) return true;
+        }
+        return false;
+    }
+
+    /** Whether a crown has air round it: no wall within two blocks, no other tree close by. */
+    private boolean roomy(int x, int y, int z, Things.Tree k) {
+        for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) if (wall(x + dx, y + 3, z + dz)) return false;
+        return alone(x, z, k);
+    }
+
+    /** Whether no other tree stands so near that the crowns meet. */
+    boolean alone(int x, int z, Things.Tree k) {
+        for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < Math.max(3 + Things.crown(p.kind(), p.old()), 2 + Things.crown(k, false))) return false;
+        return true;
+    }
+
+    /**
+     * Leftover ground beside a street, three blocks each way and level with it, as it lies where a lane turns or two houses stand
+     * apart: a tree with a bench under it, a group of bushes, a well for the quarter, an arbour. One of them to a long stretch.
+     */
+    private void nooks(List<int[]> waters) {
+        List<int[]> had = new ArrayList<>();
+        for (Way w : f.ways) {
+            if (w.stage < 1 || w.fronts.isEmpty() || !w.street()) continue;
+            Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x5E, w.owner));
+            double apart = 40 - 5 * w.stage;
+            for (int i = 4; i < w.r.n - 4; i += 2) {
+                if (w.r.spanAt(i) != null || w.r.s[i] < w.begins) continue;
+                double h = w.r.heading(i);
+                for (int side = -1; side <= 1; side += 2) {
+                    double nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
+                    Direction to = Things.dir(Math.atan2(-nz, -nx)), al = SettlementPlanner.positive(to.getClockWise());
+                    for (double off = w.r.halfAt(i) + 1.3; off < w.r.halfAt(i) + 3; off += 0.6) {
+                        int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
+                        if (!far(had, x, z, apart) || !nook(x, z, to)) continue;
+                        if (r.next() < 0.75) nook(w, x, z, to, al, waters, r);
+                        had.add(new int[]{x, z});
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean nook(int x, int z, Direction to) {
+        if (!l.t.in(x, z)) return false;
+        int y = f.t.ground(x, z);
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if (!l.free(x + dx, z + dz) || l.taken(x + dx, z + dz) || f.t.ground(x + dx, z + dz) != y) return false;
+        // from its middle one steps out onto the way
+        for (int k = 2; k < 4; k++) {
+            int cx = x + to.getStepX() * k, cz = z + to.getStepZ() * k;
+            if (l.walkable(cx, cz)) return Math.abs(l.y(cx, cz) - y) < 1;
+            if (!l.free(cx, cz) || f.t.ground(cx, cz) != y) return false;
+        }
+        return false;
+    }
+
+    private void nook(Way w, int x, int z, Direction to, Direction al, List<int[]> waters, Plaza.Row r) {
+        int y = f.t.ground(x, z);
+        long h = r.own();
+        double u = r.next();
+        Things.Tree k = Things.treeOf(pal, false, r.next());
+        if (far(waters, x, z, 34) && u < 0.45) {
+            Monuments.openWell(l, x, z, y, pal, al == Direction.EAST, w.stage >= 2);
+            waters.add(new int[]{x, z});
+        } else if (u < 0.75 && k != Things.Tree.NONE && roomy(x - to.getStepX(), y, z - to.getStepZ(), k)) {
+            Things.tree(l, x - to.getStepX(), z - to.getStepZ(), y, k, Things.ageOf(0.15, h), Things.Use.STREET, h);
+            int bx = x + to.getStepX(), bz = z + to.getStepZ();
+            if (w.stage >= 2) Things.bench(l, bx, bz, y, r.next() < 0.5 ? al : al.getOpposite(), to, 2, pal, w.stage >= 5);
+        } else if (u < 0.87 && w.stage >= 3 && (tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.WET_HILLS || tr == Tradition.DESERT)) {
+            Decor.arbour(l, x + to.getStepX(), z + to.getStepZ(), y, to, pal, h);
+        } else {   // three to five bushes in a loose group
+            Greens.Bush a = Greens.pick(pal, f.p.tAnn, h), b = Greens.pick(pal, f.p.tAnn, h >>> 11);
+            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                boolean back = dx * to.getStepX() + dz * to.getStepZ() <= 0;
+                if (back && SettlementIndex.unit(SettlementIndex.mix(h, dx, dz)) < 0.6) Greens.bush(l, x + dx, z + dz, y, (dx + dz & 1) == 0 ? a : b, pal);
+            }
+        }
+    }
+
+    /** Gratings in the gutter of paved streets, where the water of a stretch gathers. */
+    private void drains() {
+        if (!f.paved) return;
+        for (Way w : f.ways) {
+            if (w.stage < 3 || w.rank > 1) continue;
+            Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x59, w.owner));
+            double next = Math.max(6, w.begins + 5) + 10 * r.next();
+            for (int i = 3; i < w.r.n - 3; i++) {
+                if (w.r.s[i] < next || w.r.spanAt(i) != null) continue;
+                double h = w.r.heading(i), side = r.next() < 0.5 ? -1 : 1, off = Math.max(0.6, w.r.halfAt(i) - 1);
+                int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * off * side), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * off * side), k = l.t.near(x, z);
+                if (l.at(x, z) != Layout.STREET || l.stair[k] != 0 || (l.lv[k] & 1) != 0 || l.taken(x, z)) {
+                    next += 1.5;
+                    continue;
+                }
+                Wares.grating(l, x, z, l.y(x, z));
+                next = w.r.s[i] + 20 + 14 * r.next();
+            }
+        }
+    }
+
+    /** One little shrine with a light, where a way leaves the houses or two of them part. */
+    private void shrine() {
+        Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x5A, 1));
+        if (n < 9 || r.next() > 0.65) return;
+        for (int e = 0; e < 60; e++) {
+            Way w = f.ways.get((int) (r.next() * f.ways.size()));
+            int i = 4 + (int) (r.next() * Math.max(1, w.r.n - 8));
+            if (i >= w.r.n || w.r.spanAt(i) != null || w.r.s[i] < w.begins) continue;
+            double h = w.r.heading(i), side = r.next() < 0.5 ? -1 : 1, off = w.r.halfAt(i) + 1.6;
+            int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * off * side), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * off * side), y = f.t.in(x, z) ? f.t.ground(x, z) : 0;
+            Direction to = Things.dir(Math.atan2(-Math.cos(h) * side, Math.sin(h) * side));
+            boolean ok = l.t.in(x, z);
+            for (int a = -1; a <= 1 && ok; a++) for (int c = 0; c < 2 && ok; c++) {
+                int cx = x + to.getClockWise().getStepX() * a - to.getStepX() * c, cz = z + to.getClockWise().getStepZ() * a - to.getStepZ() * c;
+                ok = l.free(cx, cz) && !l.taken(cx, cz) && f.t.ground(cx, cz) == y;
+            }
+            if (!ok || Math.abs(y - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 1) continue;
+            Things.shrine(l, x, z, y, to, pal, r.own());
+            return;
+        }
+    }
+}

@@ -141,6 +141,20 @@ final class Room {
         return true;
     }
 
+    /** Sets something people walk up to (a vat, a trough): one side of it stays free. */
+    boolean use(int x, int z, BlockState s) {
+        if (!fits(x, z)) return false;
+        for (Direction d : Frame.SIDES) {
+            int a = x + d.getStepX(), b = z + d.getStepZ();
+            if (!has(a, b) || cell[a - x0][b - z0] == 1) continue;
+            served.add(new int[]{x, z});
+            k.set(x, y, z, s);
+            take(x, z);
+            return true;
+        }
+        return false;
+    }
+
     /** A block on top of something already standing. */
     void on(int x, int z, BlockState s) { if (k.free(x, y + 1, z)) k.set(x, y + 1, z, s); }
 

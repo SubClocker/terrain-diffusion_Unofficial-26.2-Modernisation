@@ -21,6 +21,7 @@ import com.github.xandergos.terraindiffusionmc.trees.LivingTreePlacer;
 import com.github.xandergos.terraindiffusionmc.trees.LivingTrees;
 import com.github.xandergos.terraindiffusionmc.trees.TreeLife;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
+import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
@@ -37,6 +38,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -1235,6 +1237,7 @@ public final class FloraFeature {
             }
             long t2 = DBG ? System.nanoTime() : 0L;
             any |= deadwood();
+            if (!lives) overWays();
             long t3 = DBG ? System.nanoTime() : 0L;
             boolean g = ground();
             any |= g;
@@ -1254,6 +1257,22 @@ public final class FloraFeature {
             if (DBG && Boolean.getBoolean("td.flora.debug.chunks")) LOG.info("FLORADBG chunk {} {} sp E{} C{} US{} F{} G{} trees {} in {} placed {} ground {} why {} forms {} conf {}",
                     cx, cz, spE.size(), spC.size(), spUS.size(), spF.size(), spG.size(), trees.size(), dbgIn, dbgOk, g, why, res.forms.size(), res.configured.size());
             return any;
+        }
+
+        /** Trees made of blocks are written whole: their leaves low over a street or road go again, whichever was made first. */
+        private void overWays() {
+            final int r = 8;
+            if (!SettlementVeto.ways(cx - r, cz - r, cx + 15 + r, cz + 15 + r)) return;
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            for (int z = cz - r; z <= cz + 15 + r; z++)
+                for (int x = cx - r; x <= cx + 15 + r; x++) {
+                    int floor = SettlementVeto.crownFloor(x, z);
+                    if (floor == Integer.MIN_VALUE) continue;
+                    for (int y = floor - 1; y >= floor - 4; y--) {
+                        BlockState s = level.getBlockState(p.set(x, y, z));
+                        if (s.is(Blocks.VINE) || s.getBlock() instanceof LeavesBlock && !s.getValue(LeavesBlock.PERSISTENT)) level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+                    }
+                }
         }
 
         // ------------------------------------------------------------------ living trees

@@ -101,8 +101,8 @@ them when they are young, so a dry summer counts for less.
 | Orchards | one kind to a field, in rows, round crowns on short stems; also olives and, in the wet hills, hazel |
 | Hedges and small woods | uncut trees, kept lower than in the wild |
 
-- **Room**: boughs keep two blocks off walls, one off lamps, and leave three blocks free above a way: four over a square
-  round its own trees, five over a street with trees in its paving. No trunk stands closer to a house than two blocks, on
+- **Room**: boughs keep two blocks off walls, one off lamps, and leave four blocks free above a way,
+  five over a country road and over a street with trees in its paving. No trunk stands closer to a house than two blocks, on
   the grass along streets three, and none before a door. Roots do not lift the paving. A tree on a house wall ends below
   the windows of the floor above.
 - **The planner knows, not the world**: what stands round a tree comes from the plan of the village, so a tree is the same
