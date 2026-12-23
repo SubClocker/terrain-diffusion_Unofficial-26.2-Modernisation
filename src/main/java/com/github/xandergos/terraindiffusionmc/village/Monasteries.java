@@ -101,9 +101,9 @@ public final class Monasteries {
     }
 
     /**
-     * Where the road ends, and the direction it comes from.
+     * Where the road ends, or the way up from the landing, and the direction it comes from.
      *
-     * @param reached whether there is a way on foot out of the square, or to the settlement when it lies in it
+     * @param reached whether the road of the list leads there on foot; otherwise boats do, and there is a landing
      */
     public record Road(int x, int z, int y, float from, boolean reached) {
     }

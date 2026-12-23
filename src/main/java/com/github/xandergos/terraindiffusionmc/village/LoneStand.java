@@ -126,23 +126,27 @@ abstract class LoneStand {
         if (least > 1e8) return;
         met = to;
         if (to && least < -996) return;   // it stands on the road already
-        final boolean ends = to;
+        met = way(t, road, gx, gz, Math.atan2(oz, ox), bx, bz, Double.NaN, to, p, kind, pal, seed) && to;
+    }
+
+    /**
+     * Lays a way from (gx, gz) to (bx, bz), setting out and arriving in the directions given; false when there is none.
+     *
+     * @param ends whether something is there; one that only leads towards the land grows over by and by
+     */
+    boolean way(Terrain t, boolean[] road, int gx, int gz, double out, int bx, int bz, double in, boolean ends, Route.Params p, Paving.Kind kind, Palette pal, long seed) {
         Layout l = new Layout(t);
         p.maxSpan = p.maxGap = 0;
         p.most = 9 * Math.hypot(bx - gx, bz - gz) + 150;
-        Route r = Route.find(t, p, gx + 0.5, gz + 0.5, Math.atan2(oz, ox), bx + 0.5, bz + 0.5, Double.NaN, (x, z) ->
+        Route r = Route.find(t, p, gx + 0.5, gz + 0.5, out, bx + 0.5, bz + 0.5, in, (x, z) ->
                 !t.in(x, z) || t.wet(x, z) || takes(x, z) && Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 ? Float.POSITIVE_INFINITY : 0.3f);
-        if (r == null) {
-            met = false;
-            return;
-        }
+        if (r == null) return false;
         r.grade(t, Double.NaN, Double.NaN);
         int end = r.n - 1;
         if (ends) while (end > 4 && road[t.near((int) Math.floor(r.x[end]), (int) Math.floor(r.z[end]))]) end--;
         else end = (int) (0.72 * r.n);
         Paving.Stones st = Paving.Stones.of(Things.works(pal));
         Paving.way(l, r, new Paving.Style(ends ? kind : Paving.Kind.TRAIL, p.half, false, false, 0.75, Math.max(0, Math.min(1, pal.wet())), st, Things.works(pal), seed), 0, end, Layout.STREET, 3);
-        // one that only leads towards the land grows over by and by
         for (int i = end + 1; !ends && i < r.n; i++) {
             int x = (int) Math.floor(r.x[i]), z = (int) Math.floor(r.z[i]);
             if (l.at(x, z) != Layout.NONE || SettlementIndex.unit(SettlementIndex.mix(seed, x, z)) > 1 - (i - end) / (double) (r.n - end)) continue;
@@ -158,6 +162,12 @@ abstract class LoneStand {
         Earthworks.run(l, Things.works(pal), seed, false, false);
         l.emit();
         way = l.o.bake();
+        return true;
+    }
+
+    /** Whether a chunk lies within so many blocks each way of (x, z), or so close that trees in it would be kept away from there. */
+    static boolean reaches(int x, int z, int half, int chunkX, int chunkZ) {
+        return Math.max(Math.abs((chunkX << 4) + 8 - x), Math.abs((chunkZ << 4) + 8 - z)) <= half + 24;
     }
 
     /** A footpath of a width. */

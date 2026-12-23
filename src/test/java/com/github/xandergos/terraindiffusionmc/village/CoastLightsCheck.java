@@ -51,10 +51,14 @@ public class CoastLightsCheck {
         return d;
     }
 
+    /** Height (m) of hills with steep sides inland, for a check that needs castles as well ({@link MonasteriesCheck#crags}). */
+    static volatile double crags;
+
     // the coast of the coarse land, with capes, coves and rocks of its own
     static float ground(double row, double col) {
         float h = height(row / 256, col / 256);
-        return (float) (Math.max(-60, Math.min(90, h)) * 0.5 + 9 * Math.sin(row / 9) * Math.cos(col / 11) + 4);
+        double hills = crags == 0 ? 0 : crags * Math.max(0, Math.min(1, (h - 20) / 40)) * Math.min(1, 9 * Math.max(0, Math.sin(row / 17 + 1) * Math.sin(col / 19) - 0.72));
+        return (float) (Math.max(-60, Math.min(90, h)) * 0.5 + 9 * Math.sin(row / 9) * Math.cos(col / 11) + 4 + hills);
     }
 
     static SiteSearch.Land land(int i, int j, int n, int[] c) throws IOException {

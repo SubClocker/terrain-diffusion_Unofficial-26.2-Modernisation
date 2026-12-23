@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The roads to the monasteries: each has one, from the settlement it belongs to, or, where that is a fishing place without
  * roads, from the nearest that has some. A trodden path leads to a hermitage, a small house or a ruin, a country road to an
- * abbey. Where the sea lies between there is none.
+ * abbey. Where the sea lies between there is none, and it stands beside a landing for boats.
  *
  * <p>Such a road is a {@link RoadNetwork.Link} like any other, so the tiles, the plans of the settlements and the travellers
  * need not know about it. Its end b is a made-up settlement without buildings ({@link #is}), which is not in the list: it
@@ -106,7 +106,7 @@ final class MonasteryRoads {
                     RoadNetwork.Link l = p.l();
                     if (l.maxX + p.shiftX() < x0 || l.minX + p.shiftX() >= x1 || l.maxZ < z0 || l.minZ >= z1) continue;
                     boolean had = false;
-                    for (int i = out.size() - 1; i >= 0 && is(out.get(i).l().b); i--) had |= out.get(i).l() == l && out.get(i).shiftX() == p.shiftX();
+                    for (int i = out.size() - 1; i >= 0 && is(out.get(i).l().b); i--) had |= out.get(i).l().key == l.key && out.get(i).shiftX() == p.shiftX();
                     if (!had) out.add(p);
                 }
     }
@@ -123,7 +123,9 @@ final class MonasteryRoads {
             RoadNetwork.Link l = to == null ? null : link(m, to).link();
             if (l == null) continue;
             int shift = to.shiftX();
-            if (l.maxX + shift >= x0 && l.minX + shift < x0 + SQUARE && l.maxZ >= z0 && l.minZ < z0 + SQUARE) c.add(new RoadNetwork.PlacedLink(l, shift));
+            // (the line begins at the edge of the settlement, maybe outside the square in which its middle lies, where {@link #of} asks)
+            boolean here = Math.floorDiv(l.a.x() + shift, SQUARE) == ux && Math.floorDiv(l.a.z(), SQUARE) == uz;
+            if (here || l.maxX + shift >= x0 && l.minX + shift < x0 + SQUARE && l.maxZ >= z0 && l.minZ < z0 + SQUARE) c.add(new RoadNetwork.PlacedLink(l, shift));
         }
         if (RoadNetwork.misses() != before) return c;   // not all of them are known to this thread
         c = List.copyOf(c);
@@ -136,6 +138,12 @@ final class MonasteryRoads {
         List<RoadNetwork.Link> out = new ArrayList<>(1);
         for (RoadNetwork.PlacedLink p : square(Math.floorDiv(s.x(), SQUARE), Math.floorDiv(s.z(), SQUARE))) if (p.l().a.id() == s.id() && p.shiftX() == 0) out.add(p.l());
         return out;
+    }
+
+    /** Whether the list has a road towards a monastery; {@link RoadNetwork#missed} tells whether that is not known yet. */
+    static boolean leads(Monasteries.Monastery m) {
+        SettlementIndex.Placed to = to(m);
+        return to != null && link(m, to).link() != null;
     }
 
     /** The settlement a monastery has its road from, in the monastery's frame; null when there is none within {@value #FAR_KM} km. */

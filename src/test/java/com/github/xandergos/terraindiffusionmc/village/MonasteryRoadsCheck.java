@@ -19,7 +19,8 @@ import net.minecraft.world.level.block.Blocks;
 /**
  * Self-checking test of the roads to the monasteries (run its main, with a folder to play in): on the made-up hills of
  * {@link MonasteriesCheck} every monastery that can be reached over land has one, from the settlement it belongs to; it is the
- * same whoever asks and in whatever order; and it ends where the monastery's own way begins.
+ * same whoever asks and in whatever order; and it ends where the monastery's own way begins. One that no road leads to has
+ * a landing. An abbey is looked for until there is one, and one is told that nothing found room, to see what stands there then.
  */
 public class MonasteryRoadsCheck {
     private static final int SCALE = 8, SIDE = 2048, R = 14 * SIDE;
@@ -88,14 +89,18 @@ public class MonasteryRoadsCheck {
         }
         check("asked in other orders: the same " + first.size(), same && first.size() > 5);
 
-        int with = 0, sea = 0, from = 0, near = 0, ends = 0, stand = 0, found = 0, points = 0, paths = 0, big = 0, clear = 0, bare = 0, line = 0, ways = 0, on = 0, far = 0;
+        int with = 0, sea = 0, from = 0, near = 0, ends = 0, stand = 0, found = 0, points = 0, paths = 0, big = 0, clear = 0, bare = 0, line = 0, ways = 0, on = 0, far = 0, boats = 0, lost = 0, unlike = 0;
         List<Monasteries.Monastery> list = Monasteries.in(3000 - R, 3000 - R, R - 3000, R - 3000);
         for (Monasteries.Monastery m : list) {
             SettlementIndex.Placed to = MonasteryRoads.to(m);
             RoadNetwork.PlacedLink mine = null;
             if (to != null) for (RoadNetwork.PlacedLink p : ours(RoadNetwork.linksOf(to.s()))) if (MonasteryRoads.monastery(p.l().b).id() == m.id()) mine = p;
+            if (MonasteryRoads.leads(m) != (mine != null)) unlike++;
             if (mine == null) {
                 sea++;
+                Monasteries.Site s = Monasteries.onGround(m);
+                if (s != null && s.landing() && !s.road().reached()) boats++;
+                else if (s != null) lost++;
                 continue;
             }
             with++;
@@ -147,6 +152,7 @@ public class MonasteryRoadsCheck {
             }
         }
         check(with + " of " + list.size() + " monasteries have a road, " + sea + " lie over the sea", with > 0.6 * list.size());
+        check("and their settlement knows of each, " + unlike + " not", unlike == 0);
         check("from a settlement with roads, " + near + " of them from the nearest", from == with);
         check(paths + " are footpaths, those to abbeys country roads", big == with);
         check("every place along it knows the road, " + found + " of " + points, found == points);
@@ -155,6 +161,62 @@ public class MonasteryRoadsCheck {
         check("where none stands it ends at a farm, " + bare, far == 0);
         check("the ground carries the last stretch, " + line + " of " + Math.min(6, stand), line >= Math.min(6, stand) - 1);
         check("the monastery's way comes to it, " + on + " of " + ways, on >= ways - 1 && ways > 0);
+
+        check(boats + " of the " + sea + " without a road have a landing, the others no place", lost == 0);
+
+        once();
+
+        // an abbey: its country road, and the way from its gate to that
+        int abbeys = 0, broad = 0, laid = 0, joined = 0;
+        for (int q = 0; q < 49 && joined < 2; q++) {
+            int x0 = (q % 7 - 3) * 32768, z0 = (q / 7 - 3) * 32768;
+            for (Monasteries.Monastery m : Monasteries.in(x0, z0, x0 + 32768, z0 + 32768)) {
+                if (m.ruin() || m.size() < 4 || !MonasteryRoads.leads(m) || joined > 1) continue;
+                Monasteries.Site s = Monasteries.onGround(m);
+                if (s == null || !s.road().reached()) continue;
+                abbeys++;
+                SettlementIndex.Placed to = MonasteryRoads.to(m);
+                RoadNetwork.Link l = null;
+                for (RoadNetwork.Link o : MonasteryRoads.of(to.s())) if (MonasteryRoads.monastery(o.b).id() == m.id()) l = o;
+                if (l == null) continue;
+                if (l.cls == RoadNetwork.ROAD && l.width == 3) broad++;
+                RoadTile tile = end(l, to);
+                boolean got = false;
+                for (RoadTile.Pass p : tile.passes) got |= p.link().key == l.key && p.out.edge < 0 && p.line != null;
+                if (got) laid++;
+                boolean met = false;
+                String gate = "";
+                for (Monasteries.Standing o : Monasteries.standing(s.x(), s.z(), 0)) if (o.site().of().id() == m.id()) {
+                    MonasteryStand b = MonasteryStand.of(o);
+                    met = b != null && b.met;
+                    gate = b == null ? "none" : b.plan.size + " " + b.plan.gate();
+                }
+                if (met) joined++;
+                System.out.println("     abbey " + s.place() + " " + s.size() + " at " + s.x() + " " + s.z() + ": road " + (got ? "laid" : "not laid " + tile.notes) + ", " + (met ? "met" : "not met") + ", built " + gate);
+            }
+        }
+        check(abbeys + " abbeys, each at the end of a country road; laid to " + laid + ", met by the way from the gate of " + joined, abbeys > 0 && broad == abbeys && laid > 0 && joined > 0);
+
+        // where the ground carries none after all
+        SettlementIndex.clear();
+        list = Monasteries.in(3000 - R, 3000 - R, R - 3000, R - 3000);   // (nothing is known of them before the list is asked for)
+        int told = 0, left = 0, farms = 0;
+        for (Monasteries.Monastery m : list) {
+            if (told > 3 || !MonasteryRoads.leads(m)) continue;
+            Monasteries.none(m);
+            told++;
+            SettlementIndex.Placed to = MonasteryRoads.to(m);
+            for (RoadNetwork.Link l : MonasteryRoads.of(to.s())) {
+                if (MonasteryRoads.monastery(l.b).id() != m.id()) continue;
+                if (RoadNetwork.standing(l, false, true).bareB) left++;
+                RoadTile tile = end(l, to);
+                boolean farm = false;
+                for (com.github.xandergos.terraindiffusionmc.village.building.BuildingSite b : tile.sites) farm |= b.type() == com.github.xandergos.terraindiffusionmc.village.building.BuildingType.FARMHOUSE;
+                if (farm) farms++;
+                else System.out.println("     no farm at the end near " + m.x() + " " + m.z() + " " + tile.notes);
+            }
+        }
+        check("where nothing found room for " + told + " the road ends bare, " + left + ", at a farm, " + farms, told > 0 && left == told && farms > 0);
 
         // a thread that may not wait
         SettlementIndex.clear();
@@ -171,7 +233,7 @@ public class MonasteryRoadsCheck {
         Collections.shuffle(squares, new Random(9));
         check("and nothing of it is kept", all(squares).equals(first));
         Set<Long> keys = new HashSet<>();
-        for (Monasteries.Monastery m : list) {
+        for (Monasteries.Monastery m : Monasteries.in(3000 - R, 3000 - R, R - 3000, R - 3000)) {
             SettlementIndex.Placed to = MonasteryRoads.to(m);
             if (to != null) for (RoadNetwork.PlacedLink p : ours(RoadNetwork.linksOf(to.s()))) {
                 RoadNetwork.asKnown(p.l());
@@ -181,6 +243,69 @@ public class MonasteryRoadsCheck {
         check("maps may ask for each, " + keys.size(), !keys.isEmpty());
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
+    }
+
+    /**
+     * In a larger part of the country: every town knows its road, and once, wherever that begins; so does whoever asks for the
+     * squares round it. Their lists hold the road of a square in which only the town lies too, and that one is no second road.
+     */
+    private static void once() {
+        final int S = 1024;
+        long until = System.nanoTime() + 100_000_000_000L;
+        int all = 0, asked = 0, beyond = 0, lacks = 0, twice = 0, round = 0, alone = 0, ground = 0, tried = 0, streets = 0, planned = 0;
+        for (int q = 0; q < 49 && System.nanoTime() < until; q++) {
+            int x0 = (q % 7 - 3) * 32768, z0 = (q / 7 - 3) * 32768;
+            for (Monasteries.Monastery m : Monasteries.in(x0, z0, x0 + 32768, z0 + 32768)) {
+                if (!MonasteryRoads.leads(m)) continue;
+                SettlementIndex.Settlement s = MonasteryRoads.to(m).s();
+                all++;
+                RoadNetwork.Link l = null;
+                for (RoadNetwork.Link o : MonasteryRoads.of(s)) if (MonasteryRoads.monastery(o.b).id() == m.id()) l = o;
+                if (l == null) {
+                    lacks++;
+                    continue;
+                }
+                long key = l.key;
+                boolean near = meets(l, Math.floorDiv(s.x(), S) * S, Math.floorDiv(s.z(), S) * S, S);
+                if (!near) beyond++;
+                if (near ? all > 40 : beyond > 12) continue;   // (the rest is only counted)
+                asked++;
+                if (RoadNetwork.linksOf(s).stream().filter(p -> p.l().key == key).count() != 1) twice++;
+                int sx = Math.floorDiv(s.x(), S) * S, sz = Math.floorDiv(s.z(), S) * S;
+                if (times(RoadNetwork.linksIn(sx - S, sz - S, sx + 2 * S, sz + 2 * S, 0), l) != (meets(l, sx - S, sz - S, 3 * S) ? 1 : 0)) round++;
+                if (near) continue;
+                // the square in which only the town lies, and the one beside it in which the road begins
+                int bx = Math.floorDiv((int) Math.floor(l.pax), S) * S, bz = Math.floorDiv((int) Math.floor(l.paz), S) * S;
+                if (times(RoadNetwork.linksIn(sx, sz, sx + S, sz + S, 0), l) != 0 || times(RoadNetwork.linksIn(bx, bz, bx + S, bz + S, 0), l) != 1) alone++;
+                if (tried++ >= 3) continue;
+                if (times(RoadNetwork.onGround(sx - S, sz - S, sx + 2 * S, sz + 2 * S, 0), l) != 1) ground++;
+                SettlementIndex.Placed at = SettlementIndex.onGround(new SettlementIndex.Placed(s, 0));
+                SettlementPlan plan = at == null ? null : SettlementPlanner.plan(at.s());
+                if (plan == null || plan.rejected) continue;
+                planned++;
+                if (plan.streets.stream().anyMatch(k -> k.link() == key)) streets++;
+                else System.out.println("     no street to the road: " + s.livelihood() + " at " + at.s().x() + " " + at.s().z() + ", monastery " + m.x() + " " + m.z() + " " + plan.notes);
+            }
+        }
+        check(all + " roads: every town knows its own, " + lacks + " not; " + beyond + " begin outside the square of the town's middle", lacks == 0 && beyond > 0);
+        check("each once in the town's list, " + asked + " asked, " + twice + " not", twice == 0);
+        check("each once in the squares round the town, " + round + " not; beside the town's own square, " + alone + " not", round == 0 && alone == 0);
+        check("once for the tiles there, " + ground + " not; streets of " + streets + " of " + planned + " towns lead to it", ground == 0 && planned > 0 && streets == planned);
+    }
+
+    private static long times(List<RoadNetwork.PlacedLink> l, RoadNetwork.Link k) {
+        return l.stream().filter(p -> p.l().key == k.key && p.shiftX() == 0).count();
+    }
+
+    private static boolean meets(RoadNetwork.Link l, int x, int z, int side) {
+        return l.maxX >= x && l.minX < x + side && l.maxZ >= z && l.minZ < z + side;
+    }
+
+    /** The tile in which a road ends at the monastery. */
+    private static RoadTile end(RoadNetwork.Link l, SettlementIndex.Placed to) {
+        RoadNetwork.Link g = RoadNetwork.standing(l, false, true);
+        int T = Terrain.size();
+        return RoadTile.tile(Math.floorDiv((int) Math.floor(g.pbx + to.shiftX()), T) * T, Math.floorDiv((int) Math.floor(g.pbz), T) * T);
     }
 
     /** The link as listed (linksOf may have led its other end to where the settlement stands). */

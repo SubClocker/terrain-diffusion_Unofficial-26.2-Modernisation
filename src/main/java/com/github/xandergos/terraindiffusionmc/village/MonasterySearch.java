@@ -20,6 +20,10 @@ import java.util.PriorityQueue;
  * directions and by what lies round it. The rating is multiplied by the room for the walls (terraces are allowed, the
  * steeper the smaller the house), drinking water within reach, height above the stream, safety from rock falls and
  * avalanches, and distance to the settlements. The kind that differs from the neighbours' counts more.
+ *
+ * <p>Somebody has to get there: where a road leads towards it ({@link MonasteryRoads#leads}) it stands where one walks on
+ * from that road; where the sea lies between, or nothing serves on this side of the water, it stands beside a low shore on
+ * which boats land. Without either there is none.
  */
 final class MonasterySearch {
     private static final int CELL = 256, RAYS = 32;
@@ -44,6 +48,12 @@ final class MonasterySearch {
     private final float[] climate;
     private final int[] seen, from;
     private int mark;
+    /** Whether the list has a road that leads towards it; and where from, without one the nearest settlement. */
+    private boolean road;
+    private SettlementIndex.Placed to;
+    /** The ground one can walk about without crossing the sea or a lake, in pieces numbered from 1; and which of them lead out of the square, or to the settlement. */
+    private int[] part;
+    private boolean[] leads;
 
     private MonasterySearch(Monastery m) {
         this.m = m;
@@ -296,11 +306,15 @@ final class MonasterySearch {
         final int may = Monasteries.reach(), cb = SettlementIndex.coarseBlocks(), step = Math.max(2, 16 / s), edge = (n - CELL) / 2;
         final int rim = Monasteries.radius(m.size());
         boolean before = SettlementIndex.missed();
+        int misses = RoadNetwork.misses();
         List<SettlementIndex.Placed> all = SettlementIndex.in(m.x() - 3 * cb, m.z() - 3 * cb, m.x() + 3 * cb, m.z() + 3 * cb);
         List<CoastLights.Light> lights = CoastLights.in(m.x() - 2 * cb, m.z() - 2 * cb, m.x() + 2 * cb, m.z() + 2 * cb);
-        if (SettlementIndex.missed()) throw new SiteSearch.NoGround(null);
+        road = MonasteryRoads.leads(m);
+        to = road ? MonasteryRoads.to(m) : m.near();
+        if (RoadNetwork.misses() != misses) throw new SiteSearch.NoGround(null);
         if (before) SettlementIndex.miss();
         islands();
+        parts();
         List<Spot> spots = new ArrayList<>();
         double[] q = new double[PLACES.length];
         for (int i = edge; i < n - edge; i += step)
@@ -348,12 +362,20 @@ final class MonasterySearch {
         }
         final int feeds = climate == null || bears > 0.2f ? BIGGEST : 1;   // (where next to nothing grows a few live from gifts)
         spots.sort((a, b) -> a.q != b.q ? Double.compare(b.q, a.q) : Integer.compare(a.k, b.k));
+        Monasteries.Site s = road ? choose(spots, feeds, false, all) : null;
+        return s != null ? s : choose(spots, feeds, true, all);
+    }
+
+    /** The best of the spots, the best rated first: of those the road leads to, or, {@code boat}, of those beside a landing. */
+    private Monasteries.Site choose(List<Spot> spots, int feeds, boolean boat, List<SettlementIndex.Placed> all) {
         double most = 0;
         Spot best = null;
         int[] room = null;
         int size = 0, tried = 0;
         for (Spot p : spots) {
-            if (p.q <= most || tried++ > 400) break;
+            if (p.q <= most) break;
+            if (boat ? open[p.k] * s > pier(m.size()) + Monasteries.walls(m.size()) : !leads[part[p.k]]) continue;
+            if (tried++ > 400) break;
             int[] walls = walls(p.k, p.place);
             int carries = -1;
             while (carries < Math.min(m.size(), Math.min(p.most, feeds)) && walls.length >= need(carries + 1)) carries++;
@@ -365,12 +387,68 @@ final class MonasterySearch {
             }
             double v = p.q / share(p.most) * share(carries) * (1 - 0.6 * smooth((hi - lo) * up, 14, 45));
             if (v <= most) continue;
+            int[] in = Arrays.copyOf(walls, need(carries));
+            if (boat && landing(middle(in), pier(carries)) < 0) continue;
             most = v;
             best = p;
-            room = Arrays.copyOf(walls, need(carries));
+            room = in;
             size = carries;
         }
-        return best == null ? null : site(best.k, best.place, size, room, all);
+        return best == null ? null : site(best.place, size, room, all, boat);
+    }
+
+    /** Blocks each way from the middle of one of a size within which the landing has to lie, so that the way down belongs to it. */
+    private static int pier(int size) {
+        return Monasteries.radius(size) + LoneStand.ROUND - 24;
+    }
+
+    /** Whether one can walk from a pixel to the next, d pixels away, as {@link #ways} has it. */
+    private boolean walks(int a, int b, double d) {
+        return wet[a] == 2 || wet[b] == 2 || Math.abs(z[a] - z[b]) / (30 * d) <= 0.8;
+    }
+
+    private void parts() {
+        part = new int[n * n];
+        leads = new boolean[n * n + 1];
+        double tj = to.x() / (double) s - j0, ti = to.s().z() / (double) s - i0;
+        int[] queue = new int[n * n];
+        int count = 0;
+        for (int k0 = 0; k0 < part.length; k0++) {
+            if (part[k0] != 0 || wet[k0] == 1 || wet[k0] == 3) continue;
+            int top = 0;
+            part[k0] = ++count;
+            queue[top++] = k0;
+            for (int q = 0; q < top; q++) {
+                int k = queue[q], i = k / n, j = k % n;
+                leads[count] |= i == 0 || j == 0 || i == n - 1 || j == n - 1 || Math.hypot(i - ti, j - tj) <= 12;
+                for (int a = -1; a <= 1; a++)
+                    for (int b = -1; b <= 1; b++) {
+                        int o = k + a * n + b;
+                        if (i + a < 0 || j + b < 0 || i + a >= n || j + b >= n || part[o] != 0 || wet[o] == 1 || wet[o] == 3 || !walks(k, o, a != 0 && b != 0 ? 1.414 : 1)) continue;
+                        part[o] = count;
+                        queue[top++] = o;
+                    }
+            }
+        }
+    }
+
+    /** The pixel of some ground nearest to its middle. */
+    private int middle(int[] room) {
+        double mi = 0, mj = 0, least = 1e18;
+        for (int k : room) {
+            mi += k / n;
+            mj += k % n;
+        }
+        mi /= room.length;
+        mj /= room.length;
+        int k = room[0];
+        for (int o : room) {
+            double d = Math.hypot(o / n - mi, o % n - mj);
+            if (d >= least) continue;
+            least = d;
+            k = o;
+        }
+        return k;
     }
 
     /** What a place is worth that carries no more than a size. */
@@ -431,25 +509,13 @@ final class MonasterySearch {
         return HeightConverter.convertToMinecraftHeight((short) Math.max(-9000, Math.min(9000, Math.round(metres))), s);
     }
 
-    private Monasteries.Site site(int k0, Place place, int size, int[] room, List<SettlementIndex.Placed> all) {
+    private Monasteries.Site site(Place place, int size, int[] room, List<SettlementIndex.Placed> all, boolean boat) {
         // the middle of the walls, on their ground
-        double mi = 0, mj = 0;
-        for (int k : room) {
-            mi += k / n;
-            mj += k % n;
-        }
-        mi /= room.length;
-        mj /= room.length;
-        int k = k0;
-        double least = 1e18, gi = 0, gj = 0, height = 0;
+        final int k = middle(room);
+        double gi = 0, gj = 0, height = 0;
         boolean[] in = new boolean[n * n];
         for (int o : room) {
             in[o] = true;
-            double d = Math.hypot(o / n - mi, o % n - mj);
-            if (d < least) {
-                least = d;
-                k = o;
-            }
             height += z[o] / room.length;
             gi += (z[Math.min(n - 1, o / n + 1) * n + o % n] - z[Math.max(0, o / n - 1) * n + o % n]) / 60 / room.length;
             gj += (z[o / n * n + Math.min(n - 1, o % n + 1)] - z[o / n * n + Math.max(0, o % n - 1)]) / 60 / room.length;
@@ -480,8 +546,8 @@ final class MonasterySearch {
         else if (water == Water.NONE) w = k;
 
         float[] cost = ways(room);
-        int radius = Monasteries.radius(size), land = landing(k, cost);
-        Monasteries.Road road = road(k, in, cost, land);
+        int radius = Monasteries.radius(size), land = landing(k, boat ? pier(size) : FETCH);
+        Monasteries.Road road = road(k, in, cost, land, boat);
         float[] c = climate == null ? new float[]{0, 10, 9, 700, 1} : SiteClimate.atHeight(climate, (float) height);
         double away = 1e18;
         for (SettlementIndex.Placed p : all) away = Math.min(away, Math.hypot(p.x() - x(k), p.s().z() - y(k)));
@@ -550,15 +616,15 @@ final class MonasterySearch {
         return cost;
     }
 
-    /** A low shore in the lee where boats land, within {@value #FETCH} blocks; -1: none. */
-    private int landing(int k, float[] cost) {
-        int r = FETCH / s, best = -1;
+    /** A low shore in the lee where boats land and one walks up from, within so many blocks each way; -1: none. */
+    private int landing(int k, int reach) {
+        int r = reach / s, best = -1;
         double most = 0.15;
         for (int a = -r; a <= r; a++)
             for (int b = -r; b <= r; b++) {
                 int i = k / n + a, j = k % n + b, o = i * n + j;
                 double d = Math.hypot(a, b) / r;
-                if (i < 1 || j < 1 || i >= n - 1 || j >= n - 1 || d > 1 || cost[o] == Float.MAX_VALUE || wet[o] != 0 || open[o] > 1.5f || z[o] * up > 4 && wet[o] == 0 && open[o] > 1.1f) continue;
+                if (i < 1 || j < 1 || i >= n - 1 || j >= n - 1 || d > 1.42 || part[o] != part[k] || wet[o] != 0 || open[o] > 1.5f || bank(o) * up > 6) continue;
                 int lee = 0;
                 for (int c = 0; c < RAYS; c += 2)
                     for (int t = 2; t <= 20; t++) {
@@ -569,7 +635,7 @@ final class MonasterySearch {
                             break;
                         }
                     }
-                double q = (0.25 + 0.75 * lee / (RAYS / 2.0)) * (1 - 0.5 * d) * (1 - 0.6 * smooth(slope[o], 0.1, 0.5));
+                double q = (0.25 + 0.75 * lee / (RAYS / 2.0)) * (1 - 0.35 * d) * (1 - 0.6 * smooth(slope[o], 0.1, 0.5));
                 if (q > most) {
                     most = q;
                     best = o;
@@ -578,10 +644,21 @@ final class MonasterySearch {
         return best;
     }
 
-    private Monasteries.Road road(int k, boolean[] in, float[] cost, int land) {
-        double tj = m.near().x() / (double) s - j0, ti = m.near().s().z() / (double) s - i0, least = Double.MAX_VALUE;
+    /** Metres from a shore pixel down to the lowest water of a sea or lake beside it. */
+    private float bank(int k) {
+        float low = z[k];
+        for (int a = -1; a <= 1; a++)
+            for (int b = -1; b <= 1; b++) {
+                int o = k + a * n + b;
+                if (wet[o] == 1 || wet[o] == 3) low = Math.min(low, wet[o] == 1 ? 0 : z[o]);
+            }
+        return z[k] - low;
+    }
+
+    private Monasteries.Road road(int k, boolean[] in, float[] cost, int land, boolean boat) {
+        double tj = to.x() / (double) s - j0, ti = to.s().z() / (double) s - i0, least = Double.MAX_VALUE;
         int goal = -1;
-        for (int o = 0; o < cost.length; o++) {
+        for (int o = 0; o < cost.length && !boat; o++) {
             int i = o / n, j = o % n;
             if (cost[o] == Float.MAX_VALUE || in[o]) continue;
             double d = Math.hypot(i - ti, j - tj);
@@ -591,10 +668,10 @@ final class MonasterySearch {
                 goal = o;
             }
         }
-        int to = goal >= 0 ? goal : land;   // (an island: the way comes up from the landing)
-        if (to < 0) return new Monasteries.Road((int) Math.floor(x(k)), (int) Math.floor(y(k)), level(z[k]), Monasteries.sun(m.z()), false);
+        int foot = goal >= 0 ? goal : land;   // (without a road the way comes up from the landing)
+        if (foot < 0) return new Monasteries.Road((int) Math.floor(x(k)), (int) Math.floor(y(k)), level(z[k]), Monasteries.sun(m.z()), false);
         List<Integer> way = new ArrayList<>();
-        int o = to;
+        int o = foot;
         while (!in[o]) {
             way.add(o);
             o = from[o];

@@ -22,7 +22,7 @@ import net.minecraft.world.level.block.Blocks;
  * Self-checking test (run its main with a game folder): work on the settlements of one world that ends after another one has
  * been opened leaves no trace there. A worker of world A is held at the last ground it reads, B is opened, the worker goes on,
  * and B's folder, its maps and its book are byte for byte those of a B opened alone; A, opened again, is what it would have been.
- * On the made-up coast of {@link CoastLightsCheck}.
+ * On the made-up coast of {@link CoastLightsCheck}, with hills for castles.
  */
 public final class WorldChangeCheck {
     private static final int SCALE = 8, R = 16 * 256 * SCALE;
@@ -51,6 +51,7 @@ public final class WorldChangeCheck {
     }
 
     private static void land() {
+        CoastLightsCheck.crags = 70;
         CoastLightsCheck.world();
         SiteSurvey.Source survey = SiteSurvey.source;
         SiteSurvey.source = (i, j, n) -> {
@@ -167,7 +168,7 @@ public final class WorldChangeCheck {
     }
 
     private static Castles.Site castle() {
-        return Castles.in(0, 0, R, R).stream().map(Castles::onGround).filter(s -> s != null).findFirst().orElseThrow();
+        return Castles.in(0, 0, R, R).stream().map(Castles::onGround).filter(s -> s != null).findFirst().orElseThrow(() -> new AssertionError("no castle stands of " + Castles.in(0, 0, R, R).size()));
     }
 
     private static final String[] KINDS = {"a region of the list", "the lights of a coast", "where a settlement stands", "where a light stands", "a light that is built", "the monasteries of a region", "where a monastery stands",

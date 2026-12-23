@@ -30,6 +30,8 @@ public class MonasteriesCheck {
     private static volatile boolean broken;
     /** Height (m) of the table hills with steep sides that {@link CastlesCheck} asks for. */
     static volatile double crags;
+    /** By how much (m) the sea stands higher: from 300 on the hills are islands. */
+    static volatile double flood;
     private static final List<int[]> asked = Collections.synchronizedList(new ArrayList<>());
 
     private static void check(String what, boolean ok) {
@@ -39,7 +41,7 @@ public class MonasteriesCheck {
 
     /** Elevation (m) at a point in coarse cells from the corner of cell (0, 0): hills, and a sea here and there. */
     private static float height(double row, double col) {
-        return device * (float) (260 * Math.sin(row / 7) * Math.cos(col / 9) + 200 * Math.sin(row / 3.1 + col / 4.3) + 190);
+        return device * (float) (260 * Math.sin(row / 7) * Math.cos(col / 9) + 200 * Math.sin(row / 3.1 + col / 4.3) + 190 - flood);
     }
 
     private static float[][] survey(int ci0, int cj0, int n) {
@@ -186,7 +188,7 @@ public class MonasteriesCheck {
         Monasteries.Monastery first = list.get(0);
         check("ground that cannot be read decides nothing", Monasteries.onGround(first) == null && SettlementIndex.missed());
         broken = false;
-        int stand = 0, lost = 0, full = 0, ways = 0;
+        int stand = 0, lost = 0, full = 0, ways = 0, led = 0, on = 0, boats = 0;
         boolean clear = true, dry = true, within = true, ground = true, walls = true, gate = true, living = true, belongs = true;
         List<String> sites = new ArrayList<>();
         List<Monasteries.Site> built = new ArrayList<>();
@@ -197,7 +199,12 @@ public class MonasteriesCheck {
             Monasteries.Site s = Monasteries.onGround(m);
             ground &= asked.size() == 1 && asked.get(0)[2] - asked.get(0)[0] == 1;
             sites.add(told(s));
+            boolean road = MonasteryRoads.leads(m);
+            if (road) led++;
             if (s == null) continue;
+            if (road) on++;
+            if (!s.road().reached() && s.landing()) boats++;
+            belongs &= road || !s.road().reached();
             if (System.getProperty("told") != null) System.out.println("     " + s.place() + " " + s.size() + "/" + m.size() + " " + s.water() + " " + s.living().stream().map(p -> p.living() + String.format(" %.2f", p.worth())).toList() + " wall " + s.wallHigh() + " drop " + s.dropDeep() + " way " + s.road().reached() + " " + s.landing());
             stand++;
             places.add(s.place());
@@ -230,7 +237,8 @@ public class MonasteriesCheck {
                 if (Monasteries.near(x, z, 10).stream().noneMatch(o -> told(o).equals(told(s)))) lost++;
             }
         }
-        check(stand + " of " + list.size() + " find a place, " + full + " at the size they want, " + ways + " with a way out", stand > 0.8 * list.size() && ways > 0.8 * stand);
+        check(stand + " of " + list.size() + " find a place, " + full + " at the size they want; " + on + " of the " + led + " a road leads to", on > 0.8 * led && on > 5);
+        check(ways + " are reached by road, " + boats + " have a landing, no other stands", ways + boats == stand && ways > 0.8 * on);
         check("each from the ground of one coarse cell", ground);
         check("within reach, and know what they belong to", within && belongs);
         check(Monasteries.GAP + " blocks clear of the fields of every settlement where that stands", clear);
@@ -253,7 +261,8 @@ public class MonasteriesCheck {
 
         // asked by many at once
         SettlementIndex.open(null, null);
-        Monasteries.Monastery busy = list(0).get(0);
+        long some = built.get(0).of().id();   // (one that finds a place)
+        Monasteries.Monastery busy = list(0).stream().filter(m -> m.id() == some).findFirst().orElseThrow();
         asked.clear();
         ExecutorService many = Executors.newFixedThreadPool(6);
         Set<String> same = Collections.synchronizedSet(new TreeSet<>());
@@ -266,7 +275,7 @@ public class MonasteriesCheck {
         int rounds = 0;
         for (Runnable r; rounds < 60 && (r = Monasteries.undecidedNear(busy.x() + 500, busy.z() - 700, 3000)) != null; rounds++) r.run();
         asked.clear();
-        check("those near a player are worked out ahead, in " + rounds + " steps", rounds > 1 && rounds < 60 && Monasteries.peek(Monasteries.listed(busy.id())) != null && asked.isEmpty());
+        check("those near a player are worked out ahead, in " + rounds + " steps", rounds > 1 && rounds < 60 && Monasteries.decided(busy) && Monasteries.peek(Monasteries.listed(busy.id())) != null && asked.isEmpty());
 
         // kept with the world
         SettlementIndex.close();

@@ -165,7 +165,7 @@ In the empty land between the settlements stand hermitages, monasteries and abbe
 | Spur | a hilltop or ridge end with a wide view |
 | Ledge | a level strip between a rock wall and a drop, small houses only |
 | Gorge | between two rock walls, in dry country |
-| Cape, island | at the end of a land tongue, or on a small island with a landing |
+| Cape, island | at the end of a land tongue; on a small island only where no road could lead anyway |
 | Slope | an even slope, best towards the sun |
 | Clearing, open land | level ground in a wood or in open country |
 
@@ -178,14 +178,15 @@ olives (mild winters, dry summers), dates (hot and dry, with water), grain, orch
 the shore or from ponds by a stream. Each has up to three.
 
 No high wall surrounds them: a hedge, a low dry wall, a fence, or nothing at all, with a simple gate towards the side the
-road comes from, that of the nearest settlement. An island is reached by boat.
+road comes from.
 
 **In the world** each is planned once on the finished ground, and every chunk draws its part, in any order. Where a road
 already crosses its ground nothing is built. A road of its own leads to it from the nearest settlement that has roads: a
-trodden path to a hermitage, a small house or a ruin, a country road to an abbey. Where the sea lies between there is
-none. Travellers walk it too: they rest at the gate and go back. Fields, trees and plants
-keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves no room the house is smaller, and
-where nothing fits there is none, on the map neither.
+trodden path to a hermitage, a small house or a ruin, a country road to an abbey. Travellers walk
+it too: they rest at the gate and go back. Where the sea lies between, or only fishing places without roads are near, the
+monastery stands beside a low shore instead, with a landing for boats and a path from there up to the gate. Fields, trees
+and plants keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves no room the house is
+smaller. Where nothing fits, or neither a road nor a boat gets there, there is none, on the map neither.
 
 All of these numbers are design values of the mod.
 
