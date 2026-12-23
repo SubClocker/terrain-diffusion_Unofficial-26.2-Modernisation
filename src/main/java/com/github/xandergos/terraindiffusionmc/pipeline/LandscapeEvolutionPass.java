@@ -32,12 +32,12 @@ final class LandscapeEvolutionPass {
     }
 
     private static final float[] NONE = new float[0];
-    private static final Map<Key, float[]> CACHE = new LinkedHashMap<>(96, 0.75f, true) {
+    private static final Map<Key, float[]> CACHE = WorldCaches.kept(new LinkedHashMap<Key, float[]>(96, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Key, float[]> e) {
             return size() > 64;
         }
-    };
+    });
 
     /** Last block solve time (ms), for logs and probes. */
     static volatile double lastBlockMs, lastKernelMs, lastInputMs, lastGroundMs, lastInflowMs;
@@ -85,12 +85,6 @@ final class LandscapeEvolutionPass {
     private static float sstep(float t) {
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         return t * t * (3 - 2 * t);
-    }
-
-    static void clear() {
-        synchronized (CACHE) {
-            CACHE.clear();
-        }
     }
 
     static double strength() {

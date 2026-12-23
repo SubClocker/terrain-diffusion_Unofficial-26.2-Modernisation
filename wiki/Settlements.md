@@ -1,9 +1,10 @@
 # Settlements
 
 Terrain Diffusion worlds do not generate vanilla villages. The mod places its own settlements instead: hamlets of 3
-buildings up to villages of about 50, sited by how livable the land is, laid out on the real terrain, and built from
-procedurally drawn buildings in a regional style. Everything is decided from the coarse terrain and climate the world
-already has, so placing a village never runs the terrain model again.
+buildings up to towns of 100, sited by how livable the land is and by what a founder looks for (a river, a harbour),
+laid out on the real terrain, and built from procedurally drawn buildings in a regional style. Where settlements are
+meant to be is decided from the coarse terrain, climate and rivers the world already has. Where exactly one stands, and how large it can be, is decided from the finished
+ground once the land around it is made.
 
 ## Where settlements are
 
@@ -14,20 +15,218 @@ already has, so placing a village never runs the terrain model again.
 - **No grid.** Candidates are scattered and thinned by livability; the mean distance between settlements in the best
   farmland is `400 x scale^0.85 x worldgen.village_rarity` blocks (about 400 blocks at scale 1, 1,300 at scale 4 and
   2,350 at scale 8). Poorer land is sparser.
-- The site needs flat enough ground for a core; buildings never stand in water, on cliffs or cut more than 3 blocks
-  into a slope (6 for root cellars, which are dug into it).
+- **The fields decide how many live there.** A village feeds the houses whose fields lie within a walk of 300 blocks, at
+  4,200 blocks of tilled land a household (pasture and meadows come on top). On poor ground 13 % of that land is tilled, on good ground up to 48 %. So hamlets of 3
+  and more are the rule in poor country. In good farmland the smallest places have about 6 buildings, about half have 15
+  to 45, and at scale 8 the next place with 15 or more is some 3,000 blocks away from a random spot (median, measured in
+  an endless world). The walk, the tilled land a household needs and the shares are assumptions of the mod, chosen for that
+  distance.
+- **Height** counts through the temperature: 6.5 K colder for every km higher, judged on the lowest quarter of the ground
+  a settlement can reach. So the last fields lie a few hundred metres up in cold country and above 3,000 m in the
+  tropics. Above 3,800 m farming thins out whatever the warmth, and it ends at 4,700 m; those two heights are an
+  assumption of the mod.
+- **The best ground near by.** Every settlement looks for its site within half a candidate cell (64 x scale blocks each
+  way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It does
+  not leave the square of 7.68 km it was listed in, except for a landing place just across the edge. It
+  weighs room for its houses, the walk to water, gentle ground, in cold country low ground and the side facing the sun, a
+  shore to land boats on, and the distance.
+- **The ground decides the size.** Ground up to 8 degrees steep takes any size, up to 12 degrees 50 buildings, up to
+  15 degrees 25, up to 20 degrees a hamlet of 10; steeper ground nothing. A settlement needs about 800 blocks of such
+  ground a building at 5 buildings and 600 at 20 (streets, yards and gardens included), all of it within a walk from
+  the middle. Where there is less, fewer houses stand: a terrace on a mountainside gives five, a valley floor sixty.
+  Where there is none in reach (open sea, a mountain face), there is no settlement and the road passes on.
+- Buildings never stand in water, on cliffs or cut more than 3 blocks into a slope (6 for root cellars, which are dug
+  into it).
+- **Neighbours** keep apart: each settlement may only move on its own side of the half-way line to the next one.
+
+## Towns and ports
+
+Villages and hamlets fill the good land. Towns are founded for a place. In every square of 7.68 km the mod asks what
+would draw people there, and gives each reason a worth:
+
+| Reason | Worth |
+|---|---|
+| River mouth | 0.45 to 0.95, more by a larger river |
+| Confluence | 0.35 to 0.85, more where both rivers are large |
+| Harbour on the open coast | 0.25 to 0.70, most in a sheltered bay |
+| Bank of a river | 0.12 to 0.50 |
+| Foot of the mountains, with a plain on the other side | up to 0.35 |
+| Outlet of a lake, head of navigation | by the size of the river |
+
+- Several reasons in one square add up. Steep land lowers the worth, and so does land that feeds nobody.
+- **Size.** The better the place, the likelier a town and the larger it is, from 8 to 100 buildings. A large town needs
+  the country round it: one of 100 buildings has no larger one within about 60 km, one of 25 within about 30 km. That
+  leaves a few large towns, more small ones and many villages.
+- **By the water.** On the finished ground a town moves to the feature it was founded for: its middle stands about 35
+  blocks from the edge of the river, above the height the river rises to in a flood, and not on a cliff above it. It
+  looks at the rivers of its own square only, and prefers not to stand at the edge of that square.
+- **Harbours on warm coasts** live from trade, fishing and the farmland behind them together. Unlike the fishing places
+  of the cold coasts they have roads and fields. Where grain fails, a coast still has its fishing places.
+- **The number of ports is a choice of the mod**, not a figure from the real world: about 7 for every 100 km of coast
+  (counted in steps of 3.84 km), 1.5 of them with at least 15 buildings, in a sample of 3.5 million km2 of an endless
+  world.
+
+All the worths, sizes and distances here are design values of the mod as well. They follow the reasons towns are usually
+founded for, but no figure is taken from a source.
+
+**The list is kept.** The first time a part of the world is needed, the list of its settlements is worked out and saved
+in the world's folder, `terrain-diffusion/settlements`, one small file (about 2.5 KB) for every 32,768 x 32,768 blocks at
+scale 8. A town therefore stays where it is when you change the graphics card or its driver. The list depends only on
+the seed and the world settings, not on what was explored before. A damaged or missing file is worked out again.
+
+**Worked out ahead.** Where the settlements within 3,000 blocks of a player stand is worked out in the background, the
+nearest first, whenever no terrain is waiting to be made. When you are faster than that, the ground a settlement is
+placed on is the ground of its own square, which the terrain around it needs anyway.
+
+**The map of a settlement.** When a settlement is planned, a small map of it (its streets, houses and fields; 1 to 5 KB) is
+kept in `terrain-diffusion/settlement_maps` for the explorer. If the settlement is planned anew with more houses, the map
+is replaced. A missing map costs nothing but the picture: the explorer then shows the sign of the place.
+
+## Cold coasts and grassland
+
+Where grain does not ripen people live from stock or from the sea. Each settlement has a **livelihood**, and its land
+follows it: hay meadows and pasture instead of wheat, a harbour instead of roads.
+
+- **Farming** as above: it needs a warmest month of 10 to 16 degC and more.
+- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, best from
+  900, and enough rain for grass. Slopes that no plough can use still count. Hamlets at least twice as far apart as
+  villages in the best farmland.
+- **Fishing** (fish, seals, birds): on cold coasts whose warmest month reaches at least 3 degC at the shore, more of
+  them the longer the sea is free of ice.
+
+| Open water (months) | One fishing place every |
+|---|---|
+| 8 | 12-13 km of coast |
+| 5.5 | 25 km |
+| 4.6 | 45 km |
+| 3.9 | 90 km |
+| under 3 | none |
+
+- A fishing place stands a short way behind a **sheltered shore** with gently rising land: bays and sounds before open
+  coast. Most have 3 to 13 buildings, one in a hundred more than 25. No roads lead there; they are reached by sea.
+- None stand on ice caps, by glacier fronts (the mod's glaciers lie at least 540 m above the lowest summer a fishing
+  place accepts) or in polar desert.
+
+The limits and distances here are assumptions of the mod, set so that the coldest coasts carry a few hamlets far apart
+and milder ones a chain of them. They are not taken from a checked source. The months of open water count air above
+-1.8 degC, the freezing point of sea water; the mod does not read sea ice for this.
+
+## Lights on the coast
+
+Where ships pass, there are lights. They follow from the ports, so a coast without ports has none.
+
+| Light | Where |
+|---|---|
+| Harbour light | on the head of a mole at the port's quay, or on the shore beside it, open to the sea. The smallest have 8 buildings; about one in ten of those has a light, from 32 buildings on every port |
+| Lighthouse on a headland | on a cape or a strait that ships pass on their way between two ports, both within 46 km. Level ground for the keeper's house lies a few blocks behind it, and where the shore allows it a landing in its lee |
+| Rock light | on a small islet before such a headland, rarely, and only where the ports are wealthy |
+| Beacon fire | instead of a lighthouse where the ports are small and poor |
+
+- **How far apart.** Lighthouses on headlands stand at least 45 km (12,000 blocks at scale 8) apart on a busy coast and
+  about 100 km on a quiet one. With the harbour lights that makes one light for about every 45 km of coast in a sample
+  of 5,600 km of settled coast of an endless world.
+- **Which headland.** Two ports send ships past a point when it makes their way hardly longer. The more and the larger
+  such ports are and the wider the sea lies open, the better the point; shoals before it count a little more.
+- **The spot** is chosen on the finished ground: seen from far over a wide angle, back from the edge of a cliff, out of
+  the surf on a flat shore. Fog and low cloud hide a light that stands too high, so spots above 40 m count less, and a
+  tower on a cliff is lower than one on flat sand. Of two good spots the one that sees more open sea wins.
+- **The lamp.** The higher it stands above the sea, the farther it is seen, up to what its owners can pay for:
+  lighthouses 12 to 22 nautical miles, rock lights 10 to 18, harbour lights 4 to 9, beacon fires 5. Each lighthouse has
+  its own rhythm of white flashes. The light of a port is red when it stands to the left of a ship that comes in, green
+  when it stands to the right.
+- **How they stand in the world.** Every tower is round or many-sided, in the style of the country of its port. A
+  lighthouse has the keeper's house and a yard, a footpath down to its landing and one towards the land, which ends at
+  the nearest road if there is one within about 100 blocks and otherwise grows over by and by. Fields, trees and plants
+  keep off. Where a village, a farm or a road has taken the ground the tower moves by up to 10 blocks; if the house or
+  the landing does not fit, it stands without, and where nothing fits there is no light, on the map neither.
+- **A harbour light** is part of the plan of its port, rather at one end of the quay than in the middle, in water up to
+  13 blocks deep. Its place is chosen when the port is founded and stays when the port grows. A port without such water
+  has none.
+- The lamp gives full block light day and night. It does not flash in the world yet.
+
+All of these numbers are design values of the mod.
 
 ## Layout
 
 - A **main street** follows the terrain (contour-friendly, no steep climbs), paved more often the larger the place
   (dirt path, gravel, cobbles, stone bricks in villages of 25+). Arteries and lanes branch off it.
-- A **square** in villages of 12+ buildings, with a well and, from 20 buildings, market stalls.
-- **Bridges** where a street crosses water and **quays** along the river bank or the coast in some waterside villages.
+- **Squares** of many shapes from about 5 buildings on, and more of them as the place grows (see [Squares](#squares)).
+- **Bridges** where a street crosses water, [footbridges](#roads-and-travellers) over small streams, and **quays** along
+  the river bank or the coast in some waterside villages (see [Quays](#quays)).
 - About 80 % of a settlement's area is **farmland**: fields, pasture, orchards, fenced or walled (dry-stone walls in
   cold uplands, hedges elsewhere), and outlying **farmsteads** (a farmhouse, a barn and a coop, stable or granary
   round a yard). Larger villages sprawl further. Fields stop at a farmstead's yard (grass and trodden earth round the
   buildings) and leave a grass verge along every farm track, so no crops grow under houses or on paths.
 - Every building faces a street, the square, a quay or (for farmsteads) its yard; its door opens onto that frontage.
+
+### Squares
+
+| Kind | Where |
+|---|---|
+| Fork | A triangle where two roads part |
+| Lens | The street widens for the market and closes again |
+| Funnel | Narrow at one end, wide at the other |
+| Long market | A market street with a middle row of stalls, trees and fountains; in close-built towns the stalls may have become houses |
+| Old square | Irregular, with corners closed by houses |
+| Linked | Two squares that open into each other |
+| Hall square | Straight-sided, in planned towns and rich ones |
+| Green | Grass round a tree, a well or a pond |
+| Terrace | On a slope, in two levels with a wall and stairs between them |
+| Church square | From 28 houses, on a main street some way from the market |
+| Quay square | Open to the water, in ports from 22 houses and river towns from 26 |
+| Court | A small place for the neighbours in the lanes, now and then where a poor house was pulled down |
+| Passage court | Behind the houses, reached only through a passage in one of them |
+| Beast market | At the edge, on the busiest road |
+
+- **Size.** The main square is measured by the houses that live from it: about 85 m² at 6 houses, 270
+  at 16, 520 at 30, 760 at 45, 1,250 at 70 and 1,800 at 100, a quarter more or less, and never more than 70 + 14 for
+  every house up to 60 and 26 for every one after that. Greens may be 40 % larger. On a hillside it is about 60 % of that. The short side is 30 blocks at most.
+- **Outline.** Sides bend, corners are cut where a lane comes in, and houses line all sides but the open
+  ones. Carts three blocks wide can cross from every main street to every other.
+- **More with time.** A place begins with its main square; towns also with a church square and a quay square. The others
+  come in as it grows, one at a time; a town of 100 houses may have nine. In rich towns halls and shops open to the main
+  square with an arcade.
+- **Development** goes in six steps, by wealth, number of houses, paving of the place and rank of the square: trodden earth
+  or grass; gravel; field stones round a well; cobbles with a gutter and an edge of flagstones; laid patterns (bands,
+  lattice, diagonal, fans, frames, checker, herringbone, rays, rings, carpet) in two kinds of stone; and the same with
+  fountains, columns and statues. How well a square is kept is a second value: where it is low there is moss, gravel in
+  the gaps and grass where nobody walks.
+- **In the middle** stands what the climate and the wealth allow: open, roofed or great wells, sweep wells on the plains,
+  covered cisterns in dry country, troughs, basins, fountain houses, a bell, a sundial, columns, obelisks, statues, a
+  shelter, a flower bed, an old tree with a seat round it, or the pond of a green.
+- **Use.** Stalls, potters' ware, timber, hay, cloth, tables of a tavern, a stage, washing lines, carts, pens for beasts, a
+  game board. A quay square has a customs booth.
+
+### Greenery
+
+- No flower pots or tubs stand about on streets, squares or quays. A pair of small trees in tubs stands only beside the
+  door of an inn, a hall or a rich house.
+- Where three blocks of a street stay free, a bed is let into the ground along the wall, one to three blocks long, with
+  bushes of the climate. Narrow and poor streets have none.
+- Where five blocks stay free, streets that are well off have trees in pits. The first bough of a street tree hangs five
+  blocks above the paving.
+- Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.
+
+### Quays
+
+A quay is a trodden bank held by posts, gravel behind boulders, timber or dressed stone, by the wealth of the place. It is
+divided into stretches with a use of their own: landing place with goods, a crane and scales; boats; nets and drying racks;
+washing steps; benches; a row of trees; tavern tables; a place for anglers. Between them the edge has bollards, a kerb,
+a wall, chains or a railing. Nets, tubs, barrels, boards, firewood and, by the sea, weed for the fields lie in the gaps, more
+of them on a poor quay than on a rich one. A poor sea quay always has a stretch where fish dries, and boats are drawn up
+where the bank beside it is flat. Stairs and ladders go down to the water, and rich quays have a customs booth.
+
+### Along the streets
+
+- Door steps, cellar flaps, benches, stacks of firewood, handcarts, wares before a shop, climbing plants, wall fountains,
+  corner stones, small shrines, gratings in the gutter, washing lines, arches between two houses and shades of laths in
+  dry country. Things stand in the row before the wall, never in the walking line, and at least two blocks of every
+  street stay free.
+- How much there is goes by the rank of the street, the wealth of the place and its size, in six steps as with the squares.
+- Lanes narrower than about five blocks have their lanterns on the house walls.
+- Leftover corners beside a street may have a well for the quarter, a tree with a bench, an arbour or a group of bushes.
+
+All sizes, shares and steps in these four sections are choices of the mod.
 
 ## What a settlement contains
 
@@ -53,6 +252,12 @@ Houses fill most plots. Special buildings depend on size and surroundings:
 | Tannery | 22+ | Only near fresh water |
 | Kiln | 25+ | A second from 30 buildings; charcoal clamp or brick bottle kiln |
 | Market stalls | 20+ | 2 + 1 per 12 buildings |
+
+### Trees
+
+Squares, streets, gardens, hedges, orchards and roads have trees. In worlds with [[Living Trees]] they are living trees of
+the kinds people plant in that climate, with room round them ([Trees that people keep](Living-Trees#trees-that-people-keep));
+in other worlds they are made of blocks.
 
 ## How the buildings are drawn
 
@@ -136,6 +341,26 @@ plots and farmsteads. The walking level follows a running mean of the ground, at
 and stone bricks, mud bricks in dry country) with slab half-steps. Rivers are crossed on plank decks just above the
 water with fence rails and posts that let the water through (nothing is dammed); high embankments get a guard fence.
 
+**Footbridges.** People on foot cross small streams (1 to 10 blocks wide) on footbridges. There are eleven kinds: one log or
+two, planks on beams with or without a rail, a railed bridge, a humped one a boat passes under, a low walk on stakes for
+wet ground, stone slabs on piers, a small stone arch, stepping stones, a roofed one, and a rope bridge between high banks.
+Which one is built depends on the building tradition of the region, on how rich the place is, on the width of the stream and
+on the height of its banks; the bridges of one village resemble each other. Bare logs lie at poor places and on field lanes,
+not in a village that can pay a carpenter or a mason. Every one is walked without a jump (steps are half a block high) and only
+its posts or piers stand in the water, so the stream runs on.
+
+- **In villages** a footbridge joins two streets that have houses near them, with a trodden or gravel path to both its ends,
+  where it saves at least 40 blocks of the way round on foot; less is enough by a watermill, a wash-house, a church, a chapel
+  or a tavern, and where a lane ends at the water. They stand at least 22 blocks apart along a stream (10 where one is the only
+  way to a house), and there are at most 2 and one more for every 4 houses. Yards give up a strip for a path only where there
+  is no other way; gardens never do.
+- **Field lanes** have one where they cross a small stream, for people on foot; carts drive through the water beside it. A lane
+  that crosses the same brook again within 48 blocks fords it there.
+- **Footpaths between hamlets** cross small streams on a footbridge instead of a bridge for carts. A poor hamlet has a ford with
+  stepping stones in its street. Wide roads keep their own bridges.
+
+The kinds, distances and numbers are choices of the mod, not measured from real villages.
+
 **Along the roads.** Milestones every 500 blocks, a wayside cross on some long roads, a cross and a signpost where a
 road meets a site that could not hold a village (a crossroads, or a lone farmstead at a dead end), an inn at
 crossroads of trunk roads, and one or two outlying houses or farmhouses beside each road near villages of 15+
@@ -143,10 +368,13 @@ buildings.
 
 **Travellers.** Near players (40-96 blocks away, on a road already generated) a few travellers set out: villagers on
 foot, some riding a saddled horse, and the odd wandering trader, at most 3 within 160 blocks of a player and 24 in all.
-They follow the routed road towards one of its two settlements; on arrival villagers stay as residents (a rider gets
-off; the horse stays if the village has few horses) and traders go about their trade. One that makes no progress is
-pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every player are
-removed, and travellers saved with a world are removed when they load (their trip is not saved), so they never pile up.
+They follow the routed road towards one of its two settlements. A villager who arrives stays as a resident while the
+place has more beds than villagers (a rider gets off; the horse stays if the village has few horses); otherwise he rests
+at the inn or on the square and goes on along another road. Some of those who set out are villagers who came as
+travellers before, never one with a name or one you have traded with. Traders go about their trade. One that makes no
+progress is pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every
+player are removed, those who only pass through as soon as nobody sees them, and travellers saved with a world when they
+load (their trip is not saved), so they never pile up.
 
 ## Configuration and commands
 
@@ -157,10 +385,18 @@ removed, and travellers saved with a world are removed when they load (their tri
 | `worldgen.village_roads` | `true` | Roads between settlements |
 | `worldgen.travellers` | `true` | Travellers on the roads near players |
 
-`/td-village` reports the nearest settlement: where it is, how many buildings, how suitable the site is, its footprint
-and whether it has been generated yet. It only searches the settlement list and never generates terrain.
+`/td-village` reports the nearest settlement: where it is, how many buildings, what it lives from and why it was founded,
+how suitable the site is, its footprint and whether it has been generated yet. It only searches the settlement list and
+never generates terrain. In new country the answer can take a moment; the game goes on meanwhile, and the search stops
+after a few unknown parts of the world.
 `/td-village roads` lists the roads of the nearest settlement (class, other end, length); `/td-village travellers`
 counts the travellers on the roads and what became of them.
+
+**Discovering settlements.** You discover a settlement when you come to its fields, or to within 32 blocks of its houses
+where it has no fields that far out; its name appears above the hotbar. Every player has a list of their own, and
+it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
+shows all settlements unless an operator sets `/td-village maps discovered`: then it shows each player only the
+discovered ones, and `/td-village` names no others to players who are not operators. `/td-village maps all` turns that off again.
 
 Chunks generated before settlements were enabled keep what they have; a settlement crossing them is drawn only in new
 chunks.

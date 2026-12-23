@@ -34,7 +34,16 @@ final class PolynyaField {
         }
     };
 
+    static {
+        WorldCaches.also(PolynyaField.class, "BLOCKS", PolynyaField::forget);
+    }
+
     private PolynyaField() {
+    }
+
+    /** The pipeline goes on to another world: what is kept is of the last one. */
+    static synchronized void forget() {
+        BLOCKS.clear();
     }
 
     /** Distance (km) against the winter wind to the coast or shelf front it leaves, {@link #REACH_KM} for none. */

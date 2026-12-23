@@ -75,6 +75,7 @@ sourceSets {
     // either, and the mixins apply only when Sodium is installed.
     sodiumStubs {
         java { srcDir 'stubs/sodium' }
+        compileClasspath += sourceSets.client.compileClasspath
     }
     client {
         compileClasspath += sourceSets.modmenuStubs.output
@@ -230,6 +231,16 @@ def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn reliefClimateCheck
+
+// Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
+def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails on a static field that may keep something of one world for the next.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.WorldCachesCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn worldCachesCheck
 
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)

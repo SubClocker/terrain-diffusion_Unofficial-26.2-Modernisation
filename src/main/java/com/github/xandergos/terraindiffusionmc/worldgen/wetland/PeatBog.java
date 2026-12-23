@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.worldgen.wetland;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.worldgen.periglacial.ColdTerrain;
 import com.github.xandergos.terraindiffusionmc.worldgen.periglacial.PatternTemplates;
@@ -73,7 +74,7 @@ public final class PeatBog {
         }
     }
 
-    private static final ConcurrentHashMap<Long, Region> CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Region> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
 
     /** Lattice spacing in blocks at a scale. */
     static int gBlocks(double mpb) {
@@ -106,9 +107,10 @@ public final class PeatBog {
         long key = (((long) ri) << 32) ^ (rj & 0xffffffffL);
         Region r = CACHE.get(key);
         if (r != null && r.mpb == mpb && r.seed == seed && r.gBlocks == g) return r;
+        int world = WorldCaches.number();
         r = compute(t, ri * RN, rj * RN, g, mpb, seed);
         if (CACHE.size() > 512) CACHE.clear();
-        CACHE.put(key, r);
+        WorldCaches.put(CACHE, key, r, world);
         return r;
     }
 

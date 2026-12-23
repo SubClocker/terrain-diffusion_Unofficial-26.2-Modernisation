@@ -1,16 +1,19 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
+import com.github.xandergos.terraindiffusionmc.config.OptionsFile;
+import com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain;
 import com.github.xandergos.terraindiffusionmc.weather.sun.ShaderSunMode;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 
 /**
@@ -20,6 +23,8 @@ import java.util.Properties;
 public final class ClientSettings {
     private static final Logger LOG = LoggerFactory.getLogger(ClientSettings.class);
     private static final String FILE_NAME = "terrain-diffusion-mc-client.properties";
+    /** While the file is read: a setter then neither writes it nor has anything drawn anew. */
+    private static boolean loading;
 
     public enum TemperatureUnit {
         CELSIUS("°C"), FAHRENHEIT("°F");
@@ -65,82 +70,42 @@ public final class ClientSettings {
 
     /** Where the weather display sits. */
     public enum HudPosition {
-        LEFT_OF_HOTBAR("Left of hotbar"), RIGHT_OF_HOTBAR("Right of hotbar"), TOP_LEFT("Top left"),
-        TOP_RIGHT("Top right"), BOTTOM_LEFT("Bottom left"), BOTTOM_RIGHT("Bottom right");
-
-        public final String label;
-
-        HudPosition(String label) {
-            this.label = label;
-        }
+        LEFT_OF_HOTBAR, RIGHT_OF_HOTBAR, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT
     }
 
     public enum ArrowMode {
-        VIEW("Follows view"), NORTH("North up");
-
-        public final String label;
-
-        ArrowMode(String label) {
-            this.label = label;
-        }
+        VIEW, NORTH
     }
 
     /** The body temperature meter above the hearts. */
     public enum BodyMeter {
-        OFF("Off"), BAR("Bar"), BAR_NUMBER("Bar + number");
-
-        public final String label;
-
-        BodyMeter(String label) {
-            this.label = label;
-        }
+        OFF, BAR, BAR_NUMBER
     }
 
     /** Screen effects of body temperature (#70): accessibility. */
     public enum BodyEffects {
-        FULL("Full"), REDUCED("Reduced"), OFF("Off");
-
-        public final String label;
-
-        BodyEffects(String label) {
-            this.label = label;
-        }
+        FULL, REDUCED, OFF
     }
 
     /** Wind hazard screen effects (#74): blowing rain, snow, sand and dust in unprotected eyes. */
     public enum WindVision {
-        FULL("Full"), REDUCED("Reduced"), OFF("Off");
-
-        public final String label;
-
-        WindVision(String label) {
-            this.label = label;
-        }
+        FULL, REDUCED, OFF
     }
 
     /** How far biome colours (grass, leaves, water) blend into each other: the Gaussian sigma in blocks. */
     public enum ColourBlend {
-        OFF("Off (vanilla)", 0f), SHORT("Short (8 blocks)", 8f), NATURAL("Natural (16 blocks)", 16f),
-        WIDE("Wide (24 blocks)", 24f), VERY_WIDE("Very wide (32 blocks)", 32f);
+        OFF(0f), SHORT(8f), NATURAL(16f), WIDE(24f), VERY_WIDE(32f);
 
-        public final String label;
         public final float sigma;
 
-        ColourBlend(String label, float sigma) {
-            this.label = label;
+        ColourBlend(float sigma) {
             this.sigma = sigma;
         }
     }
 
     /** How far water colour blends: like the land colours, shorter (at most 12 blocks), or not at all. */
     public enum WaterBlend {
-        SHORT("Short (up to 12 blocks)"), SAME("Same as land"), OFF("Off (vanilla)");
-
-        public final String label;
-
-        WaterBlend(String label) {
-            this.label = label;
-        }
+        SHORT, SAME, OFF
     }
 
     private static ColourBlend colourBlend = ColourBlend.WIDE;
@@ -154,8 +119,7 @@ public final class ClientSettings {
     public static void setColourBlend(ColourBlend v) {
         if (v == colourBlend) return;
         colourBlend = v;
-        save();
-        com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+        colourBlendChanged();
     }
 
     public static WaterBlend waterBlend() {
@@ -165,8 +129,7 @@ public final class ClientSettings {
     public static void setWaterBlend(WaterBlend v) {
         if (v == waterBlend) return;
         waterBlend = v;
-        save();
-        com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+        colourBlendChanged();
     }
 
     public static boolean blendLinear() {
@@ -176,8 +139,54 @@ public final class ClientSettings {
     public static void setBlendLinear(boolean on) {
         if (on == blendLinear) return;
         blendLinear = on;
+        colourBlendChanged();
+    }
+
+    private static void colourBlendChanged() {
         save();
-        com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+    }
+
+    /** Smooth terrain (client/smooth): off, only drawn, or drawn and walked on. In a single player's world the last holds for all that moves there. */
+    private static SmoothTerrain.Mode smoothTerrain = SmoothTerrain.Mode.OFF;
+    /** With smooth terrain on: crowns of leaves drawn round too. */
+    private static boolean smoothLeaves = true;
+    /** With smooth terrain on: where two kinds of ground meet, one reaches over the other in teeth. */
+    private static boolean smoothBorders = true;
+
+    public static boolean smoothBorders() {
+        return smoothBorders;
+    }
+
+    public static void setSmoothBorders(boolean on) {
+        if (on == smoothBorders) return;
+        smoothBorders = on;
+        save();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.redraw();
+    }
+
+    public static boolean smoothLeaves() {
+        return smoothLeaves;
+    }
+
+    public static void setSmoothLeaves(boolean on) {
+        if (on == smoothLeaves) return;
+        smoothLeaves = on;
+        save();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.redraw();
+    }
+
+    public static SmoothTerrain.Mode smoothTerrain() {
+        return smoothTerrain;
+    }
+
+    public static void setSmoothTerrain(SmoothTerrain.Mode mode) {
+        if (loading) SmoothTerrain.mode(mode);   // (what the server's option says is not for this game)
+        if (loading) smoothTerrain = mode;
+        if (mode == smoothTerrain) return;
+        smoothTerrain = mode;
+        save();
+        com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.mode(mode);
     }
 
     /** Short grass on ground blocks and shaggy leaves (client/foliage): drawn only; density and height in percent, range in chunks. */
@@ -251,7 +260,7 @@ public final class ClientSettings {
 
     private static void foliageDetailChanged() {
         save();
-        com.github.xandergos.terraindiffusionmc.client.foliage.FoliageDetail.settingsChanged();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.foliage.FoliageDetail.settingsChanged();
     }
 
     private static WindVision windVision = WindVision.FULL;
@@ -259,13 +268,7 @@ public final class ClientSettings {
 
     /** How the positional ambient sounds give way to the AmbientSounds mod where both play (#72). */
     public enum AmbientOverlap {
-        AUTO("Auto"), FULL("Full"), REDUCED("Reduced"), MINIMAL("Minimal");
-
-        public final String label;
-
-        AmbientOverlap(String label) {
-            this.label = label;
-        }
+        AUTO, FULL, REDUCED, MINIMAL
     }
 
     /** Positional ambient sounds (#72): on/off, loudness of each kind (percent 0..200), most at once, whistle, overlap. */
@@ -459,6 +462,10 @@ public final class ClientSettings {
     private static boolean mapFineDetail = true;
     /** The cloud cover on the map (a satellite picture, over any colour fill), and the clouds' shadows on it. */
     private static boolean mapClouds, mapCloudShadows = true;
+    /** The settlements the player has discovered, on JourneyMap's maps. */
+    private static boolean mapSettlements = true;
+    /** Whether a line above the hotbar names a settlement the player has just discovered. */
+    private static boolean discoveryMessage = true;
 
     /** The colour fill of the weather on the map. */
     public enum MapFill { NONE, TEMPERATURE, PRECIPITATION }
@@ -524,6 +531,18 @@ public final class ClientSettings {
     }
 
     private static Surf surf = Surf.MEDIUM;
+
+    /** How the drawn ground sinks below the horizon with distance: not at all, as on the Earth, or more than that. */
+    public enum WorldCurve { OFF, REAL, STRONGER }
+
+    /**
+     * Whether World Curvature is offered. False: it is not on the settings page, a value in the file is left there unread
+     * and counts as Off, and the shaders of Voxy and Distant Horizons stay as they are. After a change, write the wiki's
+     * page of all settings again (ConfigOptionsCheck with the argument wiki).
+     */
+    public static final boolean WORLD_CURVE_OFFERED = false;
+
+    private static WorldCurve worldCurve = WorldCurve.OFF;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
@@ -564,6 +583,15 @@ public final class ClientSettings {
 
     public static void setOceanWaves(OceanWaves w) {
         oceanWaves = w;
+        save();
+    }
+
+    public static WorldCurve worldCurve() {
+        return worldCurve;
+    }
+
+    public static void setWorldCurve(WorldCurve c) {
+        worldCurve = c;
         save();
     }
 
@@ -932,6 +960,27 @@ public final class ClientSettings {
         save();
     }
 
+    /** Whether the map shows the settlements the player has discovered. */
+    public static boolean mapSettlements() {
+        return mapSettlements;
+    }
+
+    public static void setMapSettlements(boolean on) {
+        mapSettlements = on;
+        save();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.map.KnownSettlements.redraw();
+    }
+
+    /** Whether a line above the hotbar names a settlement the player has just discovered. */
+    public static boolean discoveryMessage() {
+        return discoveryMessage;
+    }
+
+    public static void setDiscoveryMessage(boolean on) {
+        discoveryMessage = on;
+        save();
+    }
+
     /** Whether the map shows the cloud cover as a satellite would see it (stacks over the colour fill). */
     public static boolean mapClouds() {
         return mapClouds;
@@ -982,224 +1031,54 @@ public final class ClientSettings {
     }
 
     private static Path file() {
-        return FabricLoader.getInstance().getConfigDir().resolve(FILE_NAME);
+        String given = System.getProperty("terrain-diffusion.config");   // for tools: the folder
+        return (given != null ? Path.of(given) : FabricLoader.getInstance().getConfigDir()).resolve(FILE_NAME);
     }
 
+    /** Reads the file; a first start writes it, a later one adds the settings that are new. */
     public static void load() {
         Path p = file();
-        if (!Files.isRegularFile(p)) {   // first start: write every setting at its default
-            save();
-            return;
-        }
-        Properties props = new Properties();
-        try (InputStream in = Files.newInputStream(p)) {
-            props.load(in);
+        try {
+            if (!Files.isRegularFile(p)) {
+                OptionsFile.replace(p, "# Terrain Diffusion: the settings of this game. They are changed in the game too: Mod Menu, or the key of" + System.lineSeparator()
+                        + "# \"Open Terrain Diffusion settings\" (Options, Controls, Key Binds)." + System.lineSeparator());
+            }
+            read(OptionsFile.read(p));
         } catch (IOException e) {
             LOG.warn("Could not read {}", p, e);
             return;
         }
-        weatherDisplay = !"false".equalsIgnoreCase(props.getProperty("weather_display", "true").trim());
-        windSounds = !"false".equalsIgnoreCase(props.getProperty("wind_sounds", "true").trim());
-        temperatureUnit = parse(TemperatureUnit.class, props.getProperty("temperature_unit"), TemperatureUnit.CELSIUS);
-        windUnit = parse(WindUnit.class, props.getProperty("wind_unit"), WindUnit.KMH);
-        arrowMode = parse(ArrowMode.class, props.getProperty("wind_arrow"), ArrowMode.VIEW);
-        hudPosition = parse(HudPosition.class, props.getProperty("hud_position"), HudPosition.LEFT_OF_HOTBAR);
-        hudScale = number(props, "hud_scale", 100, 50, 200);
-        hudBackground = number(props, "hud_background", 35, 0, 100);
-        hudThermometer = flag(props, "hud_thermometer");
-        hudHumidity = flag(props, "hud_humidity");
-        hudGusts = flag(props, "hud_gusts");
-        bodyMeter = parse(BodyMeter.class, props.getProperty("body_meter"), BodyMeter.BAR);
-        bodyEffects = parse(BodyEffects.class, props.getProperty("body_effects"), BodyEffects.FULL);
-        bodyLabel = flag(props, "body_label");
-        windVision = parse(WindVision.class, props.getProperty("wind_vision"), WindVision.FULL);
-        windVisionStrength = number(props, "wind_vision_strength", 100, 0, 150);
-        ambientSounds = flag(props, "ambient_sounds");
-        ambientWhistle = flag(props, "ambient_whistle");
-        ambientTrees = number(props, "ambient_trees", 100, 0, 200);
-        ambientGrass = number(props, "ambient_grass", 100, 0, 200);
-        ambientSand = number(props, "ambient_sand", 100, 0, 200);
-        ambientWater = number(props, "ambient_water", 100, 0, 200);
-        ambientSurf = number(props, "ambient_surf", 100, 0, 200);
-        ambientAreaWind = number(props, "ambient_area_wind", 100, 0, 200);
-        ambientMaxSources = number(props, "ambient_max_sources", 10, 4, 16);
-        ambientOverlap = parse(AmbientOverlap.class, props.getProperty("ambient_overlap"), AmbientOverlap.AUTO);
-        hudFeelsLike = flag(props, "hud_feels_like");
-        windVolume = number(props, "wind_volume", 100, 0, 200);
-        foliageVolume = number(props, "foliage_volume", 100, 0, 200);
-        sandVolume = number(props, "sand_volume", 100, 0, 200);
-        gustSwells = flag(props, "gust_swells");
-        soundPhysics = flag(props, "sound_physics");
-        lightningFlash = number(props, "lightning_flash", 100, 0, 100);
-        gentleFlashes = "true".equalsIgnoreCase(props.getProperty("gentle_flashes", "false").trim());
-        thunderVolume = number(props, "thunder_volume", 100, 0, 200);
-        shaderWeather = flag(props, "shader_weather");
-        autoPatchPhoton = flag(props, "auto_patch_photon");
-        mapFill = parse(MapFill.class, props.getProperty("map_fill"), MapFill.NONE);
-        mapWind = "true".equalsIgnoreCase(props.getProperty("map_wind", "false").trim());
-        mapOpacity = number(props, "map_opacity", 55, 10, 100);
-        mapFineDetail = !"false".equalsIgnoreCase(props.getProperty("map_fine_detail", "true").trim());
-        mapClouds = "true".equalsIgnoreCase(props.getProperty("map_clouds", "false").trim());
-        mapCloudShadows = !"false".equalsIgnoreCase(props.getProperty("map_cloud_shadows", "true").trim());
-        cloudQuality = parse(CloudQuality.class, props.getProperty("cloud_quality"), CloudQuality.HIGH);
-        cloudShadows = flag(props, "cloud_shadows");
-        oceanWaves = parse(OceanWaves.class, props.getProperty("ocean_waves"), OceanWaves.MEDIUM);
-        surf = parse(Surf.class, props.getProperty("surf"), Surf.MEDIUM);
-        waveFoam = flag(props, "wave_foam");
-        riverWakes = flag(props, "river_wakes");
-        wavesPlayerScale = flag(props, "waves_player_scale");
-        cloudReplacePack = flag(props, "cloud_replace_pack");
-        shaderSun = parse(ShaderSunMode.class, props.getProperty("shader_sun"), ShaderSunMode.AUTO);
-        cloudDistanceKm = number(props, "cloud_distance_km", 0, 0, 300);
-        temperatureColour = number(props, "temperature_colour", 60, 0, 100);
-        heatShimmer = flag(props, "heat_shimmer");
-        windSlant = flag(props, "wind_slant");
-        leafDrift = flag(props, "leaf_drift");
-        leafRelease = number(props, "leaf_release", 100, 0, 300);
-        calendar = flag(props, "calendar");
-        calendarPosition = parse(CalendarPosition.class, props.getProperty("calendar_position"), CalendarPosition.TOP_LEFT);
-        colourBlend = parse(ColourBlend.class, props.getProperty("colour_blend"), ColourBlend.WIDE);
-        waterBlend = parse(WaterBlend.class, props.getProperty("water_blend"), WaterBlend.SHORT);
-        blendLinear = flag(props, "blend_linear");
-        shortGrass = flag(props, "short_grass");
-        shortGrassDensity = number(props, "short_grass_density", 100, 25, 250);
-        shortGrassHeight = number(props, "short_grass_height", 100, 40, 200);
-        shaggyLeaves = flag(props, "shaggy_leaves");
-        shaggyLeavesDensity = number(props, "shaggy_leaves_density", 100, 25, 200);
-        foliageDetailDistance = number(props, "foliage_detail_distance", 8, 2, 32);
-        try {
-            packScale = Math.max(0.5f, Math.min(60f, Float.parseFloat(props.getProperty("pack_scale", "5").trim())));
-            packSeaLevel = Integer.parseInt(props.getProperty("pack_sea_level", "63").trim());
-        } catch (NumberFormatException e) {
-            packScale = 5f;
-            packSeaLevel = 63;
-        }
-        // a file from an older version: add the settings it lacks, at their defaults
-        if (!props.keySet().containsAll(snapshot().keySet())) save();
+        save();   // (what is missing)
     }
 
-    private static boolean flag(Properties props, String key) {
-        return !"false".equalsIgnoreCase(props.getProperty(key, "true").trim());
-    }
-
-    private static int number(Properties props, String key, int fallback, int lo, int hi) {
-        String raw = props.getProperty(key);
-        if (raw == null) return fallback;
+    /** Takes over what a file says; what it lacks, or what is no value, becomes the default. */
+    static void read(Properties file) {
+        loading = true;
         try {
-            return clamp(Integer.parseInt(raw.trim()), lo, hi);
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
-    }
-
-    private static <E extends Enum<E>> E parse(Class<E> type, String raw, E fallback) {
-        if (raw == null) return fallback;
-        try {
-            return Enum.valueOf(type, raw.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-            return fallback;
+            for (ClientOptions.Entry e : ClientOptions.all()) e.set().accept(e.option().clean(file.getProperty(e.option().key)));
+        } finally {
+            loading = false;
         }
     }
 
     /** Every setting with its current value, as written to the file. */
-    private static Properties snapshot() {
-        Properties props = new Properties();
-        props.setProperty("weather_display", Boolean.toString(weatherDisplay));
-        props.setProperty("wind_sounds", Boolean.toString(windSounds));
-        props.setProperty("temperature_unit", temperatureUnit.name().toLowerCase(Locale.ROOT));
-        props.setProperty("wind_unit", windUnit.name().toLowerCase(Locale.ROOT));
-        props.setProperty("wind_arrow", arrowMode.name().toLowerCase(Locale.ROOT));
-        props.setProperty("hud_position", hudPosition.name().toLowerCase(Locale.ROOT));
-        props.setProperty("hud_scale", Integer.toString(hudScale));
-        props.setProperty("hud_background", Integer.toString(hudBackground));
-        props.setProperty("hud_thermometer", Boolean.toString(hudThermometer));
-        props.setProperty("hud_humidity", Boolean.toString(hudHumidity));
-        props.setProperty("hud_gusts", Boolean.toString(hudGusts));
-        props.setProperty("body_meter", bodyMeter.name().toLowerCase(Locale.ROOT));
-        props.setProperty("body_effects", bodyEffects.name().toLowerCase(Locale.ROOT));
-        props.setProperty("body_label", Boolean.toString(bodyLabel));
-        props.setProperty("wind_vision", windVision.name().toLowerCase(Locale.ROOT));
-        props.setProperty("wind_vision_strength", Integer.toString(windVisionStrength));
-        props.setProperty("ambient_sounds", Boolean.toString(ambientSounds));
-        props.setProperty("ambient_whistle", Boolean.toString(ambientWhistle));
-        props.setProperty("ambient_trees", Integer.toString(ambientTrees));
-        props.setProperty("ambient_grass", Integer.toString(ambientGrass));
-        props.setProperty("ambient_sand", Integer.toString(ambientSand));
-        props.setProperty("ambient_water", Integer.toString(ambientWater));
-        props.setProperty("ambient_surf", Integer.toString(ambientSurf));
-        props.setProperty("ambient_area_wind", Integer.toString(ambientAreaWind));
-        props.setProperty("ambient_max_sources", Integer.toString(ambientMaxSources));
-        props.setProperty("ambient_overlap", ambientOverlap.name().toLowerCase(Locale.ROOT));
-        props.setProperty("hud_feels_like", Boolean.toString(hudFeelsLike));
-        props.setProperty("wind_volume", Integer.toString(windVolume));
-        props.setProperty("foliage_volume", Integer.toString(foliageVolume));
-        props.setProperty("sand_volume", Integer.toString(sandVolume));
-        props.setProperty("gust_swells", Boolean.toString(gustSwells));
-        props.setProperty("sound_physics", Boolean.toString(soundPhysics));
-        props.setProperty("lightning_flash", Integer.toString(lightningFlash));
-        props.setProperty("gentle_flashes", Boolean.toString(gentleFlashes));
-        props.setProperty("thunder_volume", Integer.toString(thunderVolume));
-        props.setProperty("shader_weather", Boolean.toString(shaderWeather));
-        props.setProperty("auto_patch_photon", Boolean.toString(autoPatchPhoton));
-        props.setProperty("pack_scale", Float.toString(packScale));
-        props.setProperty("pack_sea_level", Integer.toString(packSeaLevel));
-        props.setProperty("map_fill", mapFill.name().toLowerCase(Locale.ROOT));
-        props.setProperty("map_wind", Boolean.toString(mapWind));
-        props.setProperty("map_opacity", Integer.toString(mapOpacity));
-        props.setProperty("map_fine_detail", Boolean.toString(mapFineDetail));
-        props.setProperty("map_clouds", Boolean.toString(mapClouds));
-        props.setProperty("map_cloud_shadows", Boolean.toString(mapCloudShadows));
-        props.setProperty("cloud_quality", cloudQuality.name().toLowerCase(Locale.ROOT));
-        props.setProperty("cloud_shadows", Boolean.toString(cloudShadows));
-        props.setProperty("ocean_waves", oceanWaves.name().toLowerCase(Locale.ROOT));
-        props.setProperty("surf", surf.name().toLowerCase(Locale.ROOT));
-        props.setProperty("wave_foam", Boolean.toString(waveFoam));
-        props.setProperty("river_wakes", Boolean.toString(riverWakes));
-        props.setProperty("waves_player_scale", Boolean.toString(wavesPlayerScale));
-        props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
-        props.setProperty("shader_sun", shaderSun.name().toLowerCase(Locale.ROOT));
-        props.setProperty("cloud_distance_km", Integer.toString(cloudDistanceKm));
-        props.setProperty("temperature_colour", Integer.toString(temperatureColour));
-        props.setProperty("heat_shimmer", Boolean.toString(heatShimmer));
-        props.setProperty("wind_slant", Boolean.toString(windSlant));
-        props.setProperty("leaf_drift", Boolean.toString(leafDrift));
-        props.setProperty("leaf_release", Integer.toString(leafRelease));
-        props.setProperty("calendar", Boolean.toString(calendar));
-        props.setProperty("calendar_position", calendarPosition.name().toLowerCase(Locale.ROOT));
-        props.setProperty("colour_blend", colourBlend.name().toLowerCase(Locale.ROOT));
-        props.setProperty("water_blend", waterBlend.name().toLowerCase(Locale.ROOT));
-        props.setProperty("blend_linear", Boolean.toString(blendLinear));
-        props.setProperty("short_grass", Boolean.toString(shortGrass));
-        props.setProperty("short_grass_density", Integer.toString(shortGrassDensity));
-        props.setProperty("short_grass_height", Integer.toString(shortGrassHeight));
-        props.setProperty("shaggy_leaves", Boolean.toString(shaggyLeaves));
-        props.setProperty("shaggy_leaves_density", Integer.toString(shaggyLeavesDensity));
-        props.setProperty("foliage_detail_distance", Integer.toString(foliageDetailDistance));
-        return props;
+    static Map<String, String> snapshot() {
+        Map<String, String> values = new LinkedHashMap<>();
+        for (ClientOptions.Entry e : ClientOptions.all()) values.put(e.option().key, e.get().get());
+        return values;
     }
 
+    /** Writes what the file lacks and what it says otherwise. */
     private static void save() {
-        Properties props = snapshot();
-        Path p = file();
+        if (loading) return;
         try {
-            Files.createDirectories(p.getParent());
-            try (OutputStream out = Files.newOutputStream(p)) {
-                props.store(out, "Terrain Diffusion: settings of this game (weather display, wind sounds). "
-                        + "temperature_unit: celsius|fahrenheit; wind_unit: kmh|ms|mph|knots|beaufort; wind_arrow: view|north; "
-                        + "hud_position: left_of_hotbar|right_of_hotbar|top_left|top_right|bottom_left|bottom_right; "
-                        + "hud_scale 50-200, hud_background 0-100, *_volume 0-200 (percent); "
-                        + "map_fill: none|temperature|precipitation; map_opacity 10-100 (percent); "
-                        + "cloud_quality: low|medium|high|ultra; cloud_distance_km 0 (to the horizon) or 10-300; "
-                        + "temperature_colour 0-100 (percent, 0 off); lightning_flash 0-100 (percent, 0 off); thunder_volume 0-200; "
-                        + "calendar_position: top_left|top_right; body_meter: off|bar|bar_number; body_effects: full|reduced|off; "
-                        + "wind_vision: full|reduced|off; wind_vision_strength 0-150 (percent); "
-                        + "ambient_* 0-200 (percent), ambient_max_sources 4-16, ambient_overlap: auto|full|reduced|minimal; "
-                        + "colour_blend: off|short|natural|wide|very_wide; water_blend: short|same|off; "
-                        + "short_grass_density 25-250, short_grass_height 40-200, shaggy_leaves_density 25-200 (percent); "
-                        + "foliage_detail_distance 2-32 (chunks)");
-            }
+            Properties old = OptionsFile.read(file());
+            Map<String, String> values = snapshot();
+            values.entrySet().removeIf(e -> old.containsKey(e.getKey())
+                    && ClientOptions.get(e.getKey()).option().same(old.getProperty(e.getKey()), e.getValue()));
+            OptionsFile.write(file(), values, key -> List.of("# " + ClientOptions.get(key).option().allowed()));
         } catch (IOException e) {
-            LOG.warn("Could not write {}", p, e);
+            LOG.warn("Could not write {}", file(), e);
         }
     }
 }
