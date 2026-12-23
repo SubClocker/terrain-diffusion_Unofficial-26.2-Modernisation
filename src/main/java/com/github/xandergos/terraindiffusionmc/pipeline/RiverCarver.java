@@ -855,6 +855,32 @@ final class RiverCarver {
         speed[p] = RiverHydraulics.code(v);
     }
 
+    /**
+     * The heights are stored so that the deep sea fits into the world: under sea level the first block is 7 m, the next 9 m.
+     * The bed of a river there would lie one block under the water whatever the river's depth. It gets the depth it has in
+     * blocks above the sea. The last step on a tile's heights, so nothing that reads slopes takes a bed for a cliff.
+     *
+     * @param elev heights (m) of H x W blocks
+     * @param r    the rivers of these blocks and one more all round
+     */
+    static void deepen(float[] elev, int H, int W, Result r, int scale) {
+        if (r.bed() == null) return;
+        int sea = yOf((short) 0, scale), last = Integer.MAX_VALUE;
+        float bm = RES / scale, to = 0f;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                int p = y * W + x, q = (y + 1) * (W + 2) + x + 1;
+                if (!(elev[p] < 0f) || r.water()[q] == NO_WATER || r.bed()[q] == 0) continue;
+                int bed = sea + (int) Math.floor(elev[p] / bm);
+                if (yOf(toShort(elev[p]), scale) <= bed) continue;
+                if (bed != last) {
+                    last = bed;
+                    to = highestAtOrBelow(bed, scale);
+                }
+                elev[p] = to;
+            }
+    }
+
     /** Keeps the water in: ground beside a channel reaches at least the water's surface. */
     private static void keepIn(float[] elev, short[] water, short[] flow, Near near, float[] ground0, int H, int W, int scale,
                                int sea, boolean v7) {

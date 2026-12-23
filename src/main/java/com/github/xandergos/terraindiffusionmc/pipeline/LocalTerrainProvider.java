@@ -1725,6 +1725,7 @@ public final class LocalTerrainProvider {
         if (coast != null) coast.overrideBiomes(biomeFlat);
         // after the beaches: a polar ice sheet reaches the sea as ice, not as a beach biome
         planetPolarBiomes(biomeFlat, elevSmooth, i1, j1, H, W, scale);
+        if (rivers != null) RiverCarver.deepen(elevOut, H, W, rivers, scale);
         HeightmapData data = buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
         float[] topoNative = topoIndices(i1p, j1p, i2p, j2p);
         float[] topo = topoNative == null ? null : upsampleChannels(topoNative, TopoIndices.CHANNELS, nH, nW, cropI1, cropJ1,
