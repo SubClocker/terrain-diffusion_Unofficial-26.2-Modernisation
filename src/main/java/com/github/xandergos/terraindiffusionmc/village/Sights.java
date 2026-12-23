@@ -33,6 +33,11 @@ public final class Sights {
     private Sights() {
     }
 
+    /** Whether this world gets castles; without them maps do not speak of any, unless some were built before. */
+    public static boolean castles() {
+        return Castles.enabled();
+    }
+
     public static long id(CoastLights.Light l) {
         return l.id();
     }

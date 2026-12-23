@@ -934,6 +934,7 @@ final class ExplorerSettlements {
         out.put("size", size());
         out.put("around", around());
         out.put("named", NAMES != null);
+        if (!Sights.castles()) out.put("castles", false);
         out.put("squares", sq);
         return out;
     }
