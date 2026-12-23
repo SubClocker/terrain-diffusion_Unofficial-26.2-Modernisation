@@ -252,7 +252,7 @@ public final class SettlementPlanner {
             for (Way w : ways) if (w.carts()) l.carts(w.r);
             l.emit();
             for (Plot q : plots) if (!q.gone && q.type == BuildingType.GATEHOUSE)
-                for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 3);
+                for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 4);
             p.gx0 = t.x0;
             p.gz0 = t.z0;
             p.gw = t.w;

@@ -180,7 +180,8 @@ final class Earthworks {
             int i = q.poll(), e = dist[i] + 1;
             if (e > REACH) continue;
             int x = i % t.w, z = i / t.w, from = src[i], level = l.lv[from] >> 1;
-            if (Layout.walk(l.kind[from]) && l.owner[from] > 0 && l.owner[from] < main.length && main[l.owner[from]]) e--;
+            boolean wide = Layout.walk(l.kind[from]) && l.owner[from] > 0 && l.owner[from] < main.length && main[l.owner[from]];
+            if (wide) e--;
             for (int d = 0; d < 4; d++) {
                 int nx = x + DX[d], nz = z + DZ[d];
                 if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h) continue;
@@ -201,7 +202,8 @@ final class Earthworks {
                         if (walk) l.o.set(wx, level, wz, Things.wall(pal, seed, wx, wz));
                         continue;
                     }
-                    int want = level - (l.kind[i] == Layout.WALL ? drop : e);
+                    // a smaller way that is heaped up has a strip of turf beside it before the bank begins, else its bare earth would show
+                    int want = level - (l.kind[i] == Layout.WALL ? drop : walk && !wide ? e - 1 : e);
                     if (g < want) {
                         l.claim(wx, wz, Layout.BANK, 2 * want, l.owner[from]);
                         l.surface(wx, wz, null, null, dirt);
