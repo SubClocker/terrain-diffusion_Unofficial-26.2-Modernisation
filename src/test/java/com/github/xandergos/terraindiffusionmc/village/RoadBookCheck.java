@@ -2,6 +2,10 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +14,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,12 +23,16 @@ import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Self-checking test (run its main with a game folder that holds the terrain models; only their settings are read): the roads
  * and streets kept with a world, on made-up land with small streams. A world is made, closed and opened again without any
- * ground to read; then with other ground, as after an update of the mod; then with damaged files.
+ * ground to read; then with other ground, as after an update of the mod; then with damaged files and with files of a later
+ * form. After that a road to a monastery and one to a castle, on hills. "land", "files" or "gates" as the second argument: only that part.
  */
 public final class RoadBookCheck {
     private static final int AROUND = 2;
@@ -161,7 +170,7 @@ public final class RoadBookCheck {
         check(d[0] < 0.15 && d[1] < 0.3 && d[2] < 0.35 && d[3] <= 2, "19,000,000 blocks from the middle of the world, in steps of half a block: " + b.size() + " bytes for 400 blocks, back within " + how(d));
     }
 
-    private static void run(Path tmp) throws Exception {
+    private static void run(Path tmp, String part) throws Exception {
         Path dir = tmp.resolve("world");
         open(dir);
         SettlementIndex.Settlement s = find(24);
@@ -190,8 +199,12 @@ public final class RoadBookCheck {
             for (Path p : f.toList()) if (p.getFileName().toString().startsWith("w.")) bytes += Files.size(p);
         }
         check(bytes > 0, "written down when the world is closed: " + bytes + " bytes");
+        if (!part.equals("files")) again(dir, s, plan, was, bridges);
+        if (!part.equals("land")) files(tmp, dir, s, was);
+    }
 
-        // opened again: no ground may be asked for
+    /** The world opened again: no ground may be asked for. Then after an update of the mod. */
+    private static void again(Path dir, SettlementIndex.Settlement s, SettlementPlan plan, Map<String, RoadBook.Tile> was, int bridges) throws Exception {
         noGround = true;
         open(dir);
         check(RoadBook.place(s) == null, "a settlement of a world that is closed is not looked up in another one");
@@ -222,11 +235,13 @@ public final class RoadBookCheck {
                 if (p.kindAt(x, z) != plan.kindAt(x, z)) other++;
             }
             check(all > 100 && other == 0, "with the ground of its streets, squares and bridges: " + all + " columns, " + other + " otherwise");
-            // (they are read off the map of the settlement: a street across a square makes two of it)
-            ok = true;
-            for (SettlementPlan.Square a : plan.squares) ok &= p.squares.stream().anyMatch(b -> inside(a, b.x() + 0.5, b.z() + 0.5) && Math.abs(a.y() - b.y()) <= 2);
-            double was1 = plan.squares.stream().mapToInt(SettlementPlan.Square::area).sum(), now1 = p.squares.stream().mapToInt(SettlementPlan.Square::area).sum();
-            check(ok && Math.abs(was1 - now1) < 0.15 * was1, "with its squares " + squares(p) + ", planned " + squares(plan));
+            ok = p.squares.size() == plan.squares.size();
+            for (int i = 0; ok && i < p.squares.size(); i++) {
+                SettlementPlan.Square a = plan.squares.get(i), b = p.squares.get(i);
+                ok = a.kind().equals(b.kind()) && a.x() == b.x() && a.y() == b.y() && a.z() == b.z() && a.area() == b.area() && a.xs().length == b.xs().length;
+                for (int k = 0; ok && k < a.xs().length; k++) ok = Math.hypot(a.xs()[k] - b.xs()[k], a.zs()[k] - b.zs()[k]) < 0.05;
+            }
+            check(ok && !plan.squares.isEmpty(), "with its squares " + squares(p) + ", planned " + squares(plan));
         }
         check(asked == 0, "no ground was asked for: " + asked);
         close();
@@ -256,8 +271,10 @@ public final class RoadBookCheck {
         d = same(was, told(s), w);
         check(d == null && w[1] < 0.1, "they are not written over");
         close();
+    }
 
-        // damaged files
+    /** The files of the world damaged, and of a later form. */
+    private static void files(Path tmp, Path dir, SettlementIndex.Settlement s, Map<String, RoadBook.Tile> was) throws Exception {
         for (int k = 0; k < 4; k++) {
             Path to = tmp.resolve("damaged" + k);
             Files.createDirectories(to.resolve("list"));
@@ -276,6 +293,7 @@ public final class RoadBookCheck {
             noGround = true;
             open(to);
             s = SettlementIndex.listed(s.id());
+            Map<String, String> before = files(to.resolve("list"));
             boolean nothing = told(s).values().stream().allMatch(t -> t.passes().isEmpty()) && RoadBook.place(s) == null;
             boolean again = true;
             if (k == 0) {
@@ -285,8 +303,10 @@ public final class RoadBookCheck {
                 again = told(s).values().stream().anyMatch(t -> !t.passes().isEmpty()) && RoadBook.place(s) == made;
             }
             close();
+            check(before.equals(files(to.resolve("list"))), "and the file is left as it is");
             check(nothing && again, new String[]{"half a file", "a changed file", "a file of another form", "an empty file"}[k] + ": nobody travels there" + (nothing ? "" : " (NOT SO)") + (k > 0 ? "" : " until the land is made again" + (again ? "" : " (NOT SO)")));
         }
+        later(tmp, dir, s, was);
         // entries that are damaged in a file that is not
         noGround = false;
         SettlementIndex.open(null, null);
@@ -306,12 +326,254 @@ public final class RoadBookCheck {
         check(hung == 0, b.length * 3 + " damaged entries: " + thrown + " refused, none takes a second or all memory");
     }
 
-    private static boolean inside(SettlementPlan.Square q, double x, double z) {
-        java.awt.geom.Path2D.Double p = new java.awt.geom.Path2D.Double();
-        p.moveTo(q.xs()[0], q.zs()[0]);
-        for (int i = 1; i < q.xs().length; i++) p.lineTo(q.xs()[i], q.zs()[i]);
-        p.closePath();
-        return p.contains(x, z);
+    // ------------------------------------------------------------------ files of a later form
+
+    /** The files of the roads, by name, as text to compare. */
+    private static Map<String, String> files(Path list) throws IOException {
+        Map<String, String> m = new HashMap<>();
+        try (Stream<Path> f = Files.list(list)) {
+            for (Path p : f.toList()) if (p.getFileName().toString().startsWith("w.")) m.put(p.getFileName().toString(), HexFormat.of().formatHex(Files.readAllBytes(p)));
+        }
+        return m;
+    }
+
+    private static int number(DataInputStream in) throws IOException {
+        long a = 0;
+        for (int k = 0; ; k += 7) {
+            int b = in.readUnsignedByte();
+            a |= (long) (b & 127) << k;
+            if (b < 128) return (int) (a >> 1);
+        }
+    }
+
+    private static void number(DataOutputStream out, int a) throws IOException {
+        for (a <<= 1; a > 127; a >>= 7) out.writeByte(a & 127 | 128);
+        out.writeByte(a);
+    }
+
+    /** The roads of a tile as a later form may write them: every road has more to say, one is of an unknown kind, and more comes at the end. */
+    private static byte[] longer(byte[] tile) throws IOException {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(tile));
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(b);
+        int n = number(in);
+        number(out, n + 1);
+        number(out, 4);
+        out.write(new byte[]{99, 1, 2, 3});
+        for (; n > 0; n--) {
+            byte[] road = in.readNBytes(number(in));
+            number(out, road.length + 3);
+            out.write(road);
+            out.write(new byte[]{7, 8, 9});
+        }
+        out.write(in.readAllBytes());
+        out.write(new byte[]{5, 6});
+        return b.toByteArray();
+    }
+
+    /** {kind, id, bytes} of the records of a file. */
+    private static List<Object[]> records(byte[] file) throws IOException {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(file, 16, file.length - 24));
+        List<Object[]> l = new ArrayList<>();
+        for (int n = in.readInt(); n > 0; n--) l.add(new Object[]{in.readByte(), in.readLong(), in.readNBytes(in.readInt())});
+        return l;
+    }
+
+    private static byte[] file(byte[] head, List<Object[]> l) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(b);
+        out.write(head, 0, 16);
+        out.writeInt(l.size());
+        for (Object[] r : l) {
+            out.writeByte((byte) r[0]);
+            out.writeLong((long) r[1]);
+            out.writeInt(((byte[]) r[2]).length);
+            out.write((byte[]) r[2]);
+        }
+        java.util.zip.CRC32 c = new java.util.zip.CRC32();
+        c.update(b.toByteArray());
+        out.writeLong(c.getValue());
+        return b.toByteArray();
+    }
+
+    /** What a later form has added is passed over, and still there after this one has written into the file. */
+    private static void later(Path tmp, Path dir, SettlementIndex.Settlement s, Map<String, RoadBook.Tile> was) throws Exception {
+        Path to = tmp.resolve("later");
+        Files.createDirectories(to.resolve("list"));
+        Map<String, List<Object[]>> put = new HashMap<>();
+        try (Stream<Path> f = Files.list(dir.resolve("list"))) {
+            for (Path q : f.toList()) {
+                byte[] b = Files.readAllBytes(q);
+                String name = q.getFileName().toString();
+                if (name.startsWith("w.")) {
+                    List<Object[]> l = records(b);
+                    for (Object[] r : l) if ((byte) r[0] == 0) r[2] = longer((byte[]) r[2]);
+                    l.add(new Object[]{(byte) 40, 12345L, new byte[]{1, 2, 3}});
+                    put.put(name, l);
+                    b = file(b, l);
+                }
+                Files.write(to.resolve("list").resolve(name), b);
+            }
+        }
+        noGround = true;
+        open(to);
+        s = SettlementIndex.listed(s.id());
+        double[] w = new double[4];
+        String d = same(was, told(s), w);
+        check(d == null && w[1] < 0.1 && RoadBook.place(s) != null, "files of a later form with more in them tell the same" + (d == null ? "" : ": " + d));
+        // more land is made, so that all of them are written again
+        noGround = false;
+        int T = Terrain.size(), more = 0;
+        for (int[] t : new int[][]{{s.x() + 3 * T, s.z()}, {s.x() - 3 * T, s.z()}, {s.x() + 3 * T, s.z() - 3 * T}, {s.x() - 3 * T, s.z() + 3 * T}, {s.x(), s.z() + 3 * T}, {s.x(), s.z() - 3 * T}})
+            RoadTile.tile(Math.floorDiv(t[0], T) * T, Math.floorDiv(t[1], T) * T);
+        close();
+        boolean kept = true;
+        for (Map.Entry<String, List<Object[]>> e : put.entrySet()) {
+            List<Object[]> now = records(Files.readAllBytes(to.resolve("list").resolve(e.getKey())));
+            if (now.size() > e.getValue().size()) more++;
+            for (Object[] r : e.getValue()) kept &= now.stream().anyMatch(q -> q[0].equals(r[0]) && q[1].equals(r[1]) && Arrays.equals((byte[]) q[2], (byte[]) r[2]));
+        }
+        check(kept && more > 0, "and nothing of it is lost when this form writes there: " + more + " of " + put.size() + " files are longer now");
+    }
+
+    // ------------------------------------------------------------------ monasteries and castles
+
+    /** A road to a gate as it was when its land was made, with the way from the gate to it (null: the road itself ends there) and where one arrives, in the frame of its line. */
+    private record Gate(String what, RoadNetwork.Link link, int shift, int tx, int tz, double[][] walk, double[] end) {
+    }
+
+    /** The road of this link where it ends; null when it is too short there to walk it, or the way between is missing that a monastery has. */
+    private static Gate gate(String what, RoadNetwork.Link l, int shift) {
+        int T = Terrain.size(), tx = Math.floorDiv((int) Math.floor(l.pbx) + shift, T) * T, tz = Math.floorDiv((int) Math.floor(l.pbz), T) * T;
+        double[][] w = LoneStand.walk(l.b);
+        for (RoadTile.Pass p : RoadTile.tile(tx, tz).passes)
+            if (p.link().key == l.key && p.line != null && p.line.length() > 25 && (w != null || CastleRoads.is(l.b))) return new Gate(what, p.link(), p.pl.shiftX(), tx, tz, w, Travellers.end(p.link(), true));
+        return null;
+    }
+
+    /** A road to a monastery and one to a castle: the first that are found from the middle of the land outwards. */
+    private static List<Gate> made() {
+        final int S = 8192;
+        List<int[]> squares = new ArrayList<>();
+        for (int j = -4; j < 4; j++) for (int i = -4; i < 4; i++) squares.add(new int[]{i * S, j * S});
+        squares.sort(Comparator.comparingDouble(q -> Math.hypot(q[0] + S / 2.0, q[1] + S / 2.0)));
+        Gate a = null, b = null;
+        for (int[] q : squares) {
+            if (a == null) a = monastery(Monasteries.in(q[0], q[1], q[0] + S, q[1] + S));
+            if (b == null) b = castle(Castles.in(q[0], q[1], q[0] + S, q[1] + S));
+        }
+        return Stream.of(a, b).filter(java.util.Objects::nonNull).toList();
+    }
+
+    private static Gate monastery(List<Monasteries.Monastery> all) {
+        for (Monasteries.Monastery m : all) {
+            SettlementIndex.Placed to = MonasteryRoads.leads(m) ? MonasteryRoads.to(m) : null;
+            Monasteries.Site s = to == null ? null : Monasteries.onGround(m);
+            if (s == null || !s.road().reached()) continue;
+            for (Monasteries.Standing q : Monasteries.standing(s.x(), s.z(), 0)) if (q.site().of().id() == m.id()) MonasteryStand.of(q);
+            for (RoadNetwork.Link o : MonasteryRoads.of(to.s())) {
+                Gate g = MonasteryRoads.monastery(o.b).id() != m.id() ? null : gate("a monastery at " + s.x() + " " + s.z(), RoadNetwork.standing(o, false, true), to.shiftX());
+                if (g != null) return g;
+            }
+        }
+        return null;
+    }
+
+    private static Gate castle(List<Castles.Castle> all) {
+        for (Castles.Castle c : all) {
+            Castles.Site s = c.ofTown() ? Castles.onGround(c) : null;
+            if (s == null) continue;
+            for (Castles.Standing q : CastleStand.near(s.x() >> 4, s.z() >> 4)) if (q.site().of().id() == c.id()) CastleStand.of(q);
+            CastleRoads.decide(c.town().s());
+            RoadNetwork.Link o = CastleRoads.of(c.town().s());
+            Gate g = o == null ? null : gate("a castle at " + s.x() + " " + s.z(), o, c.town().shiftX());
+            if (g != null) return g;
+        }
+        return null;
+    }
+
+    /** Whether somebody who follows what the travellers are told gets from the road to the gate, and back to it; a text of where he does not, or null. */
+    private static String walks(Gate g, RoadTile.Pass p, RoadNetwork.Link from) throws ReflectiveOperationException {
+        java.lang.reflect.Field u = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe"), at = Entity.class.getDeclaredField("position");
+        u.setAccessible(true);
+        Entity e = (Entity) u.getType().getMethod("allocateInstance", Class.class).invoke(u.get(null), Villager.class);
+        at.setAccessible(true);
+        at.set(e, Vec3.ZERO);
+        int i = p.line.n - 1;
+        while (i > 0 && p.line.length() - p.line.s[i] < 90) i--;
+        double x = p.line.x[i], z = p.line.z[i], x0 = x, z0 = z;
+        for (boolean to : new boolean[]{true, false}) {
+            Travellers.Trip t = new Travellers.Trip(e, from, g.shift, to, "walker");
+            int n = 0;
+            while (n++ < 400 && Math.hypot(x - (to ? t.destX() : x0), z - (to ? t.destZ() : z0)) >= (to ? t.arriveRadius() : 14)) {
+                Vec3 q = Travellers.nextTarget(t, x, z, 10);
+                double d = Math.max(1, Math.hypot(q.x - x, q.z - z));
+                x += (q.x - x) / d;
+                z += (q.z - z) / d;
+            }
+            if (n >= 400 || to && Math.hypot(x - g.end[0] - g.shift, z - g.end[1]) > 6) return (to ? "not to the gate" : "not home") + ", now at " + (int) x + " " + (int) z;
+        }
+        return null;
+    }
+
+    private static void gates(Path dir) throws Exception {
+        SettlementListCheck.castles(true);
+        var scale = WorldScaleManager.class.getDeclaredField("currentScale");
+        scale.setAccessible(true);
+        scale.set(null, 8);
+        MonasteriesCheck.crags = 70;
+        MonasteriesCheck.world();
+        noGround = false;
+        asked = 0;
+        Terrain.source = (x, z, n) -> {
+            if (noGround) {
+                asked++;
+                throw new IllegalStateException("ground is asked for");
+            }
+            return LightStandCheck.tile(MonasteryStandCheck::height, x, z, n);
+        };
+        Country.source = (x, z) -> LightStandCheck.sheet(MonasteryStandCheck::height, x, z);
+        open(dir);
+        List<Gate> all = made();
+        check(all.stream().anyMatch(g -> MonasteryRoads.is(g.link.b)) && all.stream().anyMatch(g -> CastleRoads.is(g.link.b)), "roads to gates: " + all.stream().map(g -> g.what).toList());
+        close();
+
+        noGround = true;
+        open(dir);
+        for (Gate g : all) {
+            RoadBook.Tile t = null;
+            RoadTile.Pass p = null;
+            double[][] w = null;
+            for (int k = 0; k < 40 && (p == null || w == null && g.walk != null || k < 10); k++) {
+                Thread.sleep(50);
+                t = RoadBook.peek(g.tx + 5, g.tz + 5);
+                if (t != null) for (RoadTile.Pass q : t.passes()) if (q.link().key == g.link.key) p = q;
+                if (p != null) w = LoneStand.walk(p.link().b);
+            }
+            if (p == null || (w == null) != (g.walk == null)) {
+                check(false, g.what + ": " + (p == null ? "its road is not known" : "the way to its gate is " + (w == null ? "not known" : "another one")) + " when the world is opened again");
+                continue;
+            }
+            double[] e = Travellers.end(p.link(), true);
+            double off = 0, long1 = 0;
+            if (w != null) {
+                double[] a = lengths(g.walk), b = lengths(w);
+                int n = a.length - 1, m = b.length - 1;
+                long1 = a[n];
+                off = Math.max(Math.abs(a[n] - b[m]) / 8, Math.max(Math.hypot(w[0][0] - g.walk[0][0], w[1][0] - g.walk[1][0]), Math.hypot(w[0][m] - g.walk[0][n], w[1][m] - g.walk[1][n])));
+            }
+            check(p.link().b.id() == g.link.b.id() && p.link().a.id() == g.link.a.id() && p.link().cls == g.link.cls && Math.hypot(p.link().pbx - g.link.pbx, p.link().pbz - g.link.pbz) < 0.05,
+                    g.what + ": its road is told as it was, with where it ends");
+            check(Math.hypot(e[0] - g.end[0], e[1] - g.end[1]) < 0.15 && off < 0.15, w == null ? "which is at its gate" : String.format(Locale.ROOT, "with the way to its gate, %.0f blocks", long1));
+            // (one who comes from far off has set out with the road as the list has it)
+            RoadNetwork.Link listed = p.link();
+            for (RoadNetwork.PlacedLink q : RoadNetwork.roughly(g.tx, g.tz, g.tx + Terrain.size(), g.tz + Terrain.size(), 60)) if (q.l().key == g.link.key) listed = q.l();
+            String no = walks(g, p, listed);
+            check(no == null, "somebody comes to the gate and home again" + (no == null ? "" : ": " + no) + (listed == p.link() ? "" : String.format(Locale.ROOT, "; the list has the end of the road %.0f blocks off", Math.hypot(listed.pbx - g.link.pbx, listed.pbz - g.link.pbz))));
+            check(RoadBook.place(p.link().b) == null, "no settlement is looked for there");
+        }
+        check(asked == 0, "no ground was asked for: " + asked);
+        close();
     }
 
     private static Set<String> squares(SettlementPlan p) {
@@ -351,7 +613,9 @@ public final class RoadBookCheck {
         far();
         Path tmp = Files.createTempDirectory("roads");
         try {
-            run(tmp);
+            String part = args.length < 2 ? "" : args[1];
+            if (!part.equals("gates")) run(tmp, part);
+            if (part.isEmpty() || part.equals("gates")) gates(tmp.resolve("hills"));
         } finally {
             try (Stream<Path> s = Files.walk(tmp)) {
                 for (Path p : s.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);

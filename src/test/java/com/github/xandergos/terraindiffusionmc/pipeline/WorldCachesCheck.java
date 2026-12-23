@@ -102,6 +102,8 @@ public final class WorldCachesCheck {
                 "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED");
         not("writes files, each into the folder of the world it was made for",
                 "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver");
+        not("a thread that ends when a world is closed, or another opened; what it still has to do names the world it is for",
+                "village.RoadBook.worker");
         not("kept by thread; only counts how often something was left out",
                 "village.RoadNetwork.MISSES", "village.SettlementIndex.MISSED");
         not("kept by thread: whether it decorates a chunk now",

@@ -616,6 +616,14 @@ public final class RoadNetwork {
         return q;
     }
 
+    /** A link of the list whose road ends at (x, z) on the ground, in a's frame. */
+    static Link endingAt(Link l, double x, double z) {
+        double[] xs = l.xs.clone(), zs = l.zs.clone();
+        xs[xs.length - 1] = x;
+        zs[zs.length - 1] = z;
+        return new Link(l.key, l.a, l.b, l.bShift, l.cls, l.width, l.traffic, xs, zs, l.cum, l.tAnn, l.hi);
+    }
+
     private static double dist(double[] p, double[] q) {
         return Math.hypot(p[0] - q[0], p[1] - q[1]);
     }

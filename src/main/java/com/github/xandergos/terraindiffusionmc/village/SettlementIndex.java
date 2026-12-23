@@ -297,6 +297,7 @@ public final class SettlementIndex {
 
     /** A world is opened: its list is kept in {@code folder} (null: nowhere), and {@code mainThread} never waits. */
     public static void open(java.nio.file.Path folder, Thread mainThread) {
+        RoadBook.finish();
         SettlementStore.open(folder);
         clear();
         main = mainThread;
