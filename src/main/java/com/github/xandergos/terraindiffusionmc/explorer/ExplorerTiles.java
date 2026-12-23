@@ -162,7 +162,7 @@ final class ExplorerTiles {
         byte[] data = null;
         try {
             data = ExplorerTileStore.get(world, tile);
-            if (data == null || !whole(tile.substring(0, tile.indexOf(':')), data)) {
+            if (data == null) {
                 long t0 = System.nanoTime();
                 data = LocalTerrainProvider.forWish(mine.wish, compute::get);
                 timed(tile, (System.nanoTime() - t0) / 1e6);
@@ -217,7 +217,10 @@ final class ExplorerTiles {
         return data;
     }
 
-    /** Whether a kept tile has all it should: base tiles of the time before the water's surface was kept lack lakes. */
+    /**
+     * Whether a kept tile has all it should: base tiles of the time before the water's surface was kept lack lakes. The map shows
+     * them as they are, for to look at it is no reason to run the models again; only the distant view needs new ones.
+     */
     private static boolean whole(String kind, byte[] data) {
         return !kind.equals("b") || data.length > SURFACE_AT;
     }

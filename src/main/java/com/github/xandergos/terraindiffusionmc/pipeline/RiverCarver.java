@@ -70,7 +70,8 @@ final class RiverCarver {
     /**
      * The water of a window of native pixels as it is in the game. A pixel is a block of 30 m to {@link #carve} there, also
      * upwards: a lake shallower than that, and all water less than that over the sea, is lost or lies at the sea's level.
-     * Written beside the carving, which it does not change.
+     * Rivers have the level they were routed at: {@link Rapids} made for blocks of 30 m would move it by tens of metres, those of
+     * the game move it by a block or three. Written beside the carving, which it does not change.
      */
     static final class Exact {
         /** The game's blocks, by which water has a surface of its own or is the sea's. */
@@ -322,11 +323,20 @@ final class RiverCarver {
     }
 
     static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, Cells rivers) {
-        return carve(elev, H, W, i0, j0, scale, rivers, null);
+        return carve(elev, H, W, i0, j0, scale, rivers, RES / scale, null);
     }
 
     /** @param exact filled with the water as it is, for native pixels ({@code scale} 1); null for none */
     static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, Cells rivers, Exact exact) {
+        return carve(elev, H, W, i0, j0, scale, rivers, RES / scale, exact);
+    }
+
+    /** @param stepM size of a block (m) the rapids are made for: another than the pixels' own where the cut is to fit a tile's river */
+    static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, Cells rivers, float stepM) {
+        return carve(elev, H, W, i0, j0, scale, rivers, stepM, null);
+    }
+
+    private static Result carve(float[] elev, int H, int W, int i0, int j0, int scale, Cells rivers, float stepM, Exact exact) {
         boolean natural = WorldTerrain.naturalRivers();
         float bm = RES / scale;    // metres per block
         // half width a channel is carved at the least: a block (two blocks wide); where relief
@@ -547,7 +557,7 @@ final class RiverCarver {
                         }
                     }
                     if (bedProf != null && near != null) {
-                        Rapids steps = Rapids.of(r, cr.reaches, bm);
+                        Rapids steps = Rapids.of(r, cr.reaches, stepM);
                         if (steps != null) {
                             if (rapids == null || rapids.length <= id) rapids = rapids == null ? new Rapids[id + 4] : Arrays.copyOf(rapids, id + 4);
                             rapids[id] = steps;
@@ -602,6 +612,7 @@ final class RiverCarver {
             Rapids steps = rapids != null && near.rid[p] < rapids.length ? rapids[near.rid[p]] : null;
             stepOut[0] = near.slope[p];
             stepOut[3] = Float.MAX_VALUE;   // (how deep a rock beside it lets the water be)
+            float routed = near.level[p];
             if (steps != null) step(near, steps, p, bm, scale, stepOut);
             float ground = elev[p], d = near.d[p], L = near.level[p], hw = near.hw[p];
             int yw = yOf(toShort(L), scale);
@@ -670,7 +681,7 @@ final class RiverCarver {
                         h = Math.max(h, Math.min(ground, -0.05f) - left);
                         if (bed != null && left < 0.6f * bm) bed[p] = 0;
                     }
-                    if (exact != null && !(v4 && ground0[p] < 0f)) exact.channel(p, toShort(L), near.slope[p] < 0f);
+                    if (exact != null && !(v4 && ground0[p] < 0f)) exact.channel(p, toShort(routed), near.slope[p] < 0f);
                     if (yw > sea && !(v4 && ground0[p] < 0f)) {
                         water[p] = toShort(L);
                         // current: along the channel, faster on steeper reaches and mid-stream

@@ -20,6 +20,7 @@ import com.github.xandergos.terraindiffusionmc.weather.core.SunState;
 import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
 import com.github.xandergos.terraindiffusionmc.weather.core.WeatherTime;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiomeMembership;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -350,7 +351,7 @@ public final class WeatherService {
     public static boolean rainingAt(Level level, BlockPos pos) {
         if (level instanceof ServerLevel sl && onServerThread() && physical()) {
             // §7.6: precipitation of any type above 0.15 mm/h at the column's surface
-            int y = sl.hasChunkAt(pos) ? sl.getHeight(Heightmap.Types.MOTION_BLOCKING, pos.getX(), pos.getZ()) : pos.getY();
+            int y = Loaded.at(sl, pos) ? sl.getHeight(Heightmap.Types.MOTION_BLOCKING, pos.getX(), pos.getZ()) : pos.getY();
             return airLite(sl, pos.getX() + 0.5, y + 0.5, pos.getZ() + 0.5).precipRate() > 0.15f;
         }
         return at(level, pos.getX() + 0.5, pos.getZ() + 0.5).rain() > RAIN_VISIBLE;
@@ -833,7 +834,7 @@ public final class WeatherService {
         return new LocalWind.Surroundings() {
             @Override
             public float top(int x, int z) {
-                if (level.hasChunk(x >> 4, z >> 4)) return level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                if (Loaded.at(level, x, z)) return level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
                 var tile = LocalTerrainProvider.peekTile(x, z);
                 if (tile == null) return Float.NaN;
                 int r = Math.floorMod(z, tile.height), c = Math.floorMod(x, tile.width);
