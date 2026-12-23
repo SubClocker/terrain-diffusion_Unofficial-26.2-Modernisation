@@ -329,10 +329,11 @@ Any pack can use the weather: copy `include/td/td_weather.glsl` from the standal
 
 ### Uniforms
 
-All positions are world block coordinates, all heights block y.
+All positions are world block coordinates counted from `uWorldOrigin`, all heights block y.
 
 | Uniform | Meaning |
 |---|---|
+| `vec3 uWorldOrigin` | The place all positions are counted from: 0 within a million blocks of the middle of the world, further out the nearest whole multiple of 2,097,152 blocks in x and z (a shader's 32-bit float tells only every half block apart at 5 million). Take it off the camera's whole block number: `cameraPositionInt - ivec3(uWorldOrigin)`, as `td_world_pos` does |
 | `vec2 uWeatherGridOriginXZ` | North-west corner of the near grid, moving with the weather |
 | `float uWeatherGridWorldSize` | Blocks the near grid spans; **0 when there is no regional weather** |
 | `vec2 uWeatherFarOriginXZ` | North-west corner of the far grid |
