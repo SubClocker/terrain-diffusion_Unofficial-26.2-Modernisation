@@ -127,7 +127,7 @@ final class Upkeep {
         }
     }
 
-    private static final java.util.Set<String> LIMED = java.util.Set.of("smooth_quartz", "calcite", "white_terracotta", "pink_terracotta", "polished_diorite", "diorite");
+    private static final java.util.Set<String> LIMED = java.util.Set.of("smooth_quartz", "quartz_bricks", "calcite", "white_terracotta", "pink_terracotta", "polished_diorite", "diorite");
 
     /** What shows where the plaster has come off; null where there is none. */
     private BlockState bare() {

@@ -101,6 +101,7 @@ final class Tenement {
         if (v == 2 && k.roll(182) < 0.4 && k.s.settlementSize() >= 80) n++;   // five storeys only in the heart of a large town
         if (v == 0 && k.roll(182) < 0.3 && k.s.settlementSize() > 60) n++;
         if (k.s.floors() > 0) n = Math.max(2, Math.min(4, k.s.floors() - 1));   // beds for six families need two floors of flats
+        if (l.flat || l.t == Tradition.SAVANNA || l.t == Tradition.STEPPE) n = Math.min(n, 3);   // four storeys: the tower of the clay hall stays above them
         terrace = l.flat;
         for (int i = 0; i < n; i++) {
             int floor = GROUND + 1 + 4 * i;

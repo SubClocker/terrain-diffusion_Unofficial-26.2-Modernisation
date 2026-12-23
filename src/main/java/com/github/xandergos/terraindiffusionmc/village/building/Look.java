@@ -246,7 +246,7 @@ final class Look {
     private void wash(int choice, String... tints) {
         double q = k.roll(choice), plain = wealth == 2 ? 0.25 : 0.5;   // colour costs money
         int i = (int) (Math.max(0, q - 0.5) / 0.5 * tints.length);
-        if (q < plain || wealth == 0) { infill = q < 0.25 ? f.mix("calcite", "smooth_quartz", 18) : f.mix("smooth_quartz", "calcite", 6 + age * 14); infillSlab = B("smooth_quartz_slab"); }
+        if (q < plain || wealth == 0) { infill = q < 0.25 ? Frame.plain(B("calcite")) : f.limed(6 + age * 14); infillSlab = B("smooth_quartz_slab"); }
         else { infill = Frame.plain(B(tints[i])); infillSlab = B(tints[i].endsWith("sandstone") ? tints[i] + "_slab" : "smooth_quartz_slab"); }
     }
 
@@ -305,7 +305,7 @@ final class Look {
         }
         double fill = k.roll(43);
         lattice = B(fill < 0.5 ? "ladder" : "dark_oak_fence");   // close-set thin timbers or a stronger grid
-        infill = fill % 0.5 < 0.35 ? f.mix("smooth_quartz", "calcite", 20 + age * 30) : f.mix("diorite", "calcite", 30);   // limed, or the bare stones in their mortar
+        infill = fill % 0.5 < 0.35 ? f.limed(20 + age * 30) : f.mix("diorite", "calcite", 30);   // limed, or the bare stones in their mortar
         infillSlab = B("smooth_quartz_slab");
         glass(chance(10, 0.6));
         tiles(B("dark_oak_slab"));
@@ -364,7 +364,7 @@ final class Look {
         timber(p.wood().equals("spruce") ? "spruce" : "oak", "oak");
         rubble();
         above = single = below = Wall.LIME;
-        infill = f.mix("smooth_quartz", "calcite", 8 + age * 14);
+        infill = f.limed(8 + age * 14);
         infillSlab = B("smooth_quartz_slab");
         if (wealth > 0 && chance(49, 0.25)) infill = Frame.plain(B(pick(50, "smooth_sandstone", "white_terracotta")));
         foot = Frame.plain(B(pick(24, "light_blue_terracotta", "blue_terracotta", "brown_terracotta", "yellow_terracotta", "terracotta", "light_blue_terracotta")));
