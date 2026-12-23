@@ -254,10 +254,12 @@ final class Paving {
             int a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3);
             steep[i] = !halves || Math.abs(r.y[b] - r.y[a]) / Math.max(0.5, r.s[b] - r.s[a]) > 0.53;
         }
+        int[] deck = r.decks();
         int cur = steep[0] ? 2 * (int) Math.round(r.y[0]) : (int) Math.round(2 * r.y[0]);
         for (int i = 0; i < n; i++) {
             double y2 = halves ? flight(r, i) : 2 * r.y[i];
-            if (steep[i]) {
+            if (deck[i] >= 0) cur = (int) Math.round(2 * r.y[deck[i]]);
+            else if (steep[i]) {
                 if ((cur & 1) != 0) cur += y2 > cur ? 1 : -1;
                 else if (y2 > cur + 1.15) cur += 2;
                 else if (y2 < cur - 1.15) cur -= 2;
@@ -271,6 +273,16 @@ final class Paving {
             int most = steep[i] || steep[i + 1] ? 2 : 1, to = Math.max(v[i + 1] - most, Math.min(v[i + 1] + most, v[i]));
             if (to == v[i]) break;
             v[i] = to;
+        }
+        // so does what lies before a bridge
+        for (int k = n - 1; k > 1; k--) {
+            if (deck[k] < 0 || deck[k - 1] >= 0) continue;
+            for (int i = k - 1; i > 0 && deck[i] < 0; i--) {
+                int to = Math.max(v[i + 1] - 2, Math.min(v[i + 1] + 2, v[i]));
+                if (to == v[i]) break;
+                v[i] = to;
+                steep[i] = true;
+            }
         }
         level(v);
         for (int i = 1; i < n; i++) {
