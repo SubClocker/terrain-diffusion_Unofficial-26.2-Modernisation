@@ -127,6 +127,9 @@ final class Route {
             for (Span q : spans) room = Math.min(room, Math.max(q.i0 - i, i - q.i1) / 8.0);
             wide[i] = Math.max(0.6, p.half + 2 * by * u * Math.max(0, room));
         }
+        // it comes to a low deck in the deck's width: often on a bank of earth, which would be a mere wall otherwise
+        if (deck != null) for (int i = 0; i < n; i++)
+            for (int k = -6; k <= 6 && deck[i] != Terrain.DRY; k++) if (i + k >= 0 && i + k < n) wide[i + k] = Math.max(wide[i + k], p.half + 0.9 - 0.15 * Math.abs(k));
     }
 
     /** Gives tight bends more width, so that a wagon with its team gets round; not at bridges nor close to the ends. */
@@ -388,9 +391,9 @@ final class Route {
             int cx = x + (x2 - x) * a / m, cz = z + (z2 - z) * a / m;
             if (t.waterDistance()[t.i(cx, cz)] <= near) {
                 if (!p.wade) return;
-                // a deck keeps to the shallows if it can: boats go where it is deep
+                // the shortest way over, and rather through the shallows: boats go where it is deep
                 int c = t.i(cx, cz);
-                ex += (t.wy[c] == Terrain.DRY ? 1.5 : 5 + 3 * Math.max(0, t.wy[c] - t.g[c] - 4)) * len / m;
+                ex += (t.wy[c] == Terrain.DRY ? 1.5 : 9 + 1.5 * Math.max(0, Math.min(4, t.wy[c] - t.g[c] - 4))) * len / m;
             }
             if (extra != null) {
                 float c = extra.at(cx, cz);
@@ -622,8 +625,8 @@ final class Route {
             if (spanAt(i) != null) continue;
             for (int b = -R; b <= R; b++)
                 for (int a = -R; a <= R; a++) {
-                    int c = t.near((int) Math.floor(x[i]) + a, (int) Math.floor(z[i]) + b);
-                    if (t.wy[c] != Terrain.DRY) d[i] = Math.max(d[i], t.wy[c]);
+                    int px = (int) Math.floor(x[i]) + a, pz = (int) Math.floor(z[i]) + b, c = t.near(px, pz);
+                    if (t.wy[c] != Terrain.DRY && Math.hypot(px + 0.5 - x[i], pz + 0.5 - z[i]) <= p.half + 0.7) d[i] = Math.max(d[i], t.wy[c]);
                 }
             any |= d[i] != Terrain.DRY;
         }
@@ -634,10 +637,8 @@ final class Route {
             if (i - last > 1 && i - last < 7 && spanAt(last + 1) == null) for (int k = last + 1; k < i; k++) d[k] = Math.max(d[last], d[i]);
             last = i;
         }
-        for (int k = 0; k < 2; k++) {
-            int[] o = d.clone();
-            for (int i = 0; i < n; i++) if (o[i] == Terrain.DRY && spanAt(i) == null) d[i] = Math.max(i > 0 ? o[i - 1] : Terrain.DRY, i < n - 1 ? o[i + 1] : Terrain.DRY);
-        }
+        int[] o = d.clone();   // it lies one block on the bank
+        for (int i = 0; i < n; i++) if (o[i] == Terrain.DRY && spanAt(i) == null) d[i] = Math.max(i > 0 ? o[i - 1] : Terrain.DRY, i < n - 1 ? o[i + 1] : Terrain.DRY);
         deck = d;
     }
 
@@ -822,6 +823,16 @@ final class Route {
                 pin[i] = h[i];
             }
         }
+        // before and behind a bridge the way is level for a step or two, so that nobody turns off its end into a slope
+        for (Span sp : spans)
+            for (int e = -1; e < 2; e += 2) {
+                int at = e < 0 ? sp.i0 : sp.i1, next = at + e;
+                while (next > 0 && next < n - 1 && Double.isNaN(pin[next])) next += e;
+                if (next < 0 || next >= n) continue;
+                int room = Math.abs(next - at), k = room < 6 ? 0 : room < 9 ? 1 : 2;
+                if (Math.abs(pin[next] - pin[at]) > 0.9 * p.gradeLimit * (room - k)) continue;   // it needs the whole way to get up there
+                for (; k > 0; k--) pin[at + e * k] = h[at + e * k] = pin[at];
+            }
         if (deck != null) {
             double[] v = new double[n];
             for (int i = 0; i < n; i++) v[i] = deck[i] == Terrain.DRY ? Double.NEGATIVE_INFINITY : Math.max(h[i], deck[i] + p.clearance);

@@ -544,11 +544,11 @@ abstract class PlanGrowth extends PlanReach {
     private boolean gated;
 
     /** Keeps the country roads round the place free. They are found on the same tiles of ground, and do not know its plan. */
-    private void country() {
+    void country() {
         country(2.5, (x, z) -> keep(x, z, true));
     }
 
-    /** Every column of the country roads round the place, and {@code by} blocks beside them. */
+    @Override
     void country(double by, java.util.function.BiConsumer<Integer, Integer> to) {
         if (!RoadNetwork.enabled()) return;
         int T = Terrain.size();

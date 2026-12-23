@@ -29,7 +29,9 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class RoadTile {
     /** Rows of chunk columns along an edge, and the blocks over which a road comes to the common level. */
-    private static final int ROW = 16, FADE = 10, LAKE = 48;
+    private static final int ROW = 16, FADE = 10;
+    /** Over more water than this no road goes on a low deck. */
+    static final int LAKE = 48;
     private static final int MAX_TILES = 48;
     private static final ConcurrentHashMap<Long, CompletableFuture<RoadTile>> CACHE = new ConcurrentHashMap<>();
     static final RoadTile EMPTY = new RoadTile(0, 0);
@@ -480,7 +482,7 @@ final class RoadTile {
             default -> {
                 q.half = 1;
                 q.grade = 0.24;
-                q.gradeLimit = 0.95;
+                q.gradeLimit = 0.68;   // stairs in rows along the grid climb no steeper than that, seen along a way that runs aslant
                 q.maxSpan = 34;
                 q.maxGap = 40;
                 q.slopeCost = 4;
@@ -497,12 +499,17 @@ final class RoadTile {
         int T = t.w;
         short[] who = new short[T * T];   // 1 + index of the way that has painted a column
         float[] lvl = new float[T * T];
+        boolean[] rail = new boolean[T * T];   // the sides of the bridges: nobody comes onto a deck through its parapet
+        boolean[] force = new boolean[1];
+        float[][] dear = new float[1][];
         List<SettlementIndex.Placed> near = SettlementIndex.near(x0 + T / 2, z0 + T / 2, T);
         double[] reach = near.stream().mapToDouble(s -> s.s().coreRadius() + RoadNetwork.JOINT - 12).toArray();
         for (Pass p : passes) {
             Route.Params q = params(p.link().cls);
             Route.Cost cost = (x, z) -> {
                 float c = who[t.i(x, z)] != 0 ? 0f : ways.isEmpty() ? 0f : 0.45f;
+                if (rail[t.i(x, z)]) c = force[0] ? 12f : Float.POSITIVE_INFINITY;
+                if (dear[0] != null) c += dear[0][t.i(x, z)];
                 for (int k = 0; k < reach.length; k++) {
                     double dx = x - near.get(k).x(), dz = z - near.get(k).s().z(), r = reach[k];
                     if (Math.abs(dx) >= r || Math.abs(dz) >= r) continue;   // so is the distance
@@ -511,6 +518,8 @@ final class RoadTile {
                 }
                 return c;
             };
+            force[0] = false;
+            dear[0] = null;
             double[] a = start(p.in, 1), b = start(p.out, -1);
             Route r = a == null || b == null ? null : Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
             if (r == null && a != null && b != null) {
@@ -523,8 +532,8 @@ final class RoadTile {
                 // if need be through the water on a deck.
                 if (a == null) a = new double[]{p.in.x, p.in.z, p.in.y};
                 if (b == null) b = new double[]{p.out.x, p.out.z, p.out.y};
-                q.wade = true;
-                q.gradeLimit = 1;
+                q.wade = force[0] = true;
+                q.gradeLimit = 0.68;
                 r = Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
                 if (r == null) r = Route.find(t, q, a[0], a[1], Double.NaN, b[0], b[1], Double.NaN, cost);
                 if (r != null) notes.add("a road of class " + p.link().cls + " wades from " + (int) a[0] + "," + (int) a[1] + " to " + (int) b[0] + "," + (int) b[1]);
@@ -532,6 +541,12 @@ final class RoadTile {
             if (r == null) {
                 notes.add("no way for a road of class " + p.link().cls + " from " + (int) a[0] + "," + (int) a[1] + " to " + (int) b[0] + "," + (int) b[1]);
                 continue;
+            }
+            // no short cut from one bend of an older road up to the next where it would be steeper than any stairs
+            for (int k = 0; k < 3 && scarps(who, lvl, r, q.gradeLimit, dear); k++) {
+                Route o = Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
+                if (o == null) break;
+                r = o;
             }
             p.line = r;
             // where it runs on an older road, that one's level
@@ -564,9 +579,30 @@ final class RoadTile {
                 w.shore1 = to0 || last && p.out.open;
                 ways.add(w);
                 paint(who, lvl, w);
+                rails(rail, w);
                 i = j + 1;
             }
         }
+    }
+
+    /** Whether a road leaves an older one and comes back to it steeper than it may climb; the ground of such short cuts is made dear. */
+    private boolean scarps(short[] who, float[] lvl, Route r, double most, float[][] dear) {
+        boolean any = false;
+        for (int i = 1, from = -1; i < r.n; i++) {
+            boolean on = on(who, r, i), was = on(who, r, i - 1);
+            if (was && !on) from = i - 1;
+            if (was || !on || from < 0) continue;
+            if (Math.abs(lvl[cell(r, i)] - lvl[cell(r, from)]) > (most + 0.05) * (r.s[i] - r.s[from])) {
+                any = true;
+                if (dear[0] == null) dear[0] = new float[who.length];
+                for (int j = from + 1; j < i; j++) {
+                    int cx = (int) Math.floor(r.x[j]), cz = (int) Math.floor(r.z[j]);
+                    for (int z = cz - 3; z <= cz + 3; z++) for (int x = cx - 3; x <= cx + 3; x++) if (t.in(x, z) && who[t.i(x, z)] == 0) dear[0][t.i(x, z)] = 12;
+                }
+            }
+            from = -1;
+        }
+        return any;
     }
 
     private int cell(Route r, int i) {
@@ -591,6 +627,22 @@ final class RoadTile {
                     lvl[k] = (float) w.level[i];
                 }
         }
+    }
+
+    /** Marks the columns along both sides of a way's bridges, up to two blocks before their ends. */
+    private void rails(boolean[] rail, Way w) {
+        double h = w.r.p.half;
+        int R = (int) Math.ceil(h + 1.6);
+        for (Route.Span sp : w.r.spans)
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = pass == 0 ? sp.i0() + 2 : Math.max(0, sp.i0() - 3); i <= (pass == 0 ? sp.i1() - 2 : Math.min(w.r.n - 1, sp.i1() + 3)); i++) {
+                    int cx = (int) Math.floor(w.r.x[i]), cz = (int) Math.floor(w.r.z[i]);
+                    for (int z = cz - R; z <= cz + R; z++)
+                        for (int x = cx - R; x <= cx + R; x++) {
+                            double d = Math.hypot(x + 0.5 - w.r.x[i], z + 0.5 - w.r.z[i]);
+                            if (t.in(x, z) && d <= (pass == 0 ? h + 1.6 : h - 0.2)) rail[t.i(x, z)] = pass == 0;
+                        }
+                }
     }
 
     /**

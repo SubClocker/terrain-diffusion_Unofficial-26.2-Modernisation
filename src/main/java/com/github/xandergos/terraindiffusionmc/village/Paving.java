@@ -234,7 +234,7 @@ final class Paving {
         double line = Layout.noise(along, side * 40, 9, s.seed + 21);
         if (s.half > 1 && edge < (s.half < 1.7 ? line > 0.58 ? 0.6 : 0 : 0.2 + 0.65 * line)) return s.damp > 0.12 ? Blocks.GRASS_BLOCK : Blocks.COARSE_DIRT;
         boolean wet = low > 0.25 && Layout.noise(along, 7, 14, s.seed + 23) > 0.62 - 0.12 * s.damp && a < Math.max(1.2, w + 0.7);
-        if (wet) return low > 0.6 && s.damp > 0.5 && a < 0.8 && Layout.noise(along, 3, 5, s.seed + 25) > 0.5 ? Blocks.MUD : Blocks.COARSE_DIRT;
+        if (wet) return low > 0.6 && s.damp > 0.5 && a < 0.8 && Layout.noise(along, 3, 5, s.seed + 25) > 0.5 ? Blocks.PACKED_MUD : Blocks.COARSE_DIRT;   // mud lies an eighth lower: too deep for a step onto a slab
         boolean track = !cart || Math.abs(a - w) < 0.62;
         if (s.kind == Kind.GRAVEL) return cart && track && Layout.noise(along, 60, 21, s.seed + 27) < 0.55 ? Blocks.DIRT_PATH : Blocks.GRAVEL;
         if (Math.abs(climb) > 0.22 && Layout.noise(along, 90, 12, s.seed + 29) > 0.3) return Blocks.GRAVEL;
@@ -249,7 +249,11 @@ final class Paving {
 
     // ================================================================================================= ways
 
-    /** Walking level (half blocks) of each sample and where a stair stands: {@code out[0]} levels, {@code out[1]} 1 up / -1 down along the line. */
+    /**
+     * Walking level (half blocks) of each sample and where a stair stands: {@code out[0]} levels, {@code out[1]} 1 up / -1
+     * down along the line. Stairs run in rows along the block grid, also where the way goes aslant, or one could not climb
+     * them; {@code out[2]} says on which axis the rows of a flight follow each other (1 x, 2 z, 0 no flight): see {@link #row}.
+     */
     static int[][] steps(Route r, boolean halves) {
         int n = r.n;
         int[] v = new int[n], st = new int[n];
@@ -258,13 +262,21 @@ final class Paving {
             int a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3);
             steep[i] = !halves || Math.abs(r.y[b] - r.y[a]) / Math.max(0.5, r.s[b] - r.s[a]) > 0.53;
         }
-        int[] deck = r.decks();
+        int[] deck = r.decks(), axis = new int[n];
+        boolean[] same = new boolean[n];   // in one row with the sample before
+        for (int i = 0; i < n; i++) {
+            double h = r.heading(i), c = Math.abs(Math.cos(h)), s = Math.abs(Math.sin(h));
+            axis[i] = i > 0 && (axis[i - 1] == 1 ? c : s) > 0.6 ? axis[i - 1] : c >= s ? 1 : 2;
+            same[i] = i > 0 && (axis[i] != axis[i - 1] || at(r, axis[i], i) == at(r, axis[i], i - 1));
+        }
         int cur = steep[0] ? 2 * (int) Math.round(r.y[0]) : (int) Math.round(2 * r.y[0]);
         for (int i = 0; i < n; i++) {
             double y2 = halves ? flight(r, i) : 2 * r.y[i];
             if (deck[i] >= 0) cur = (int) Math.round(2 * r.y[deck[i]]);
             else if (steep[i]) {
-                if ((cur & 1) != 0) cur += y2 > cur ? 1 : -1;
+                if (same[i]) y2 = cur;
+                if (Math.abs(y2 - cur) < 0.6) y2 = cur;
+                else if ((cur & 1) != 0) cur += y2 > cur ? 1 : -1;
                 else if (y2 > cur + 1.15) cur += 2;
                 else if (y2 < cur - 1.15) cur -= 2;
             } else if (y2 > cur + 0.6) cur++;
@@ -274,26 +286,47 @@ final class Paving {
         // the end is fixed, and what lies before it comes up to it step by step
         v[n - 1] = (int) Math.round(2 * r.y[n - 1]);
         for (int i = n - 2; i > 0; i--) {
-            int most = steep[i] || steep[i + 1] ? 2 : 1, to = Math.max(v[i + 1] - most, Math.min(v[i + 1] + most, v[i]));
-            if (to == v[i]) break;
+            int most = !steep[i] && !steep[i + 1] ? 1 : same[i + 1] ? 0 : (v[i + 1] & 1) == 0 ? 2 : 1, to = Math.max(v[i + 1] - most, Math.min(v[i + 1] + most, v[i]));
+            if (to == v[i] && most > 0) break;
             v[i] = to;
         }
         // so does what lies before a bridge
         for (int k = n - 1; k > 1; k--) {
             if (deck[k] < 0 || deck[k - 1] >= 0) continue;
             for (int i = k - 1; i > 0 && deck[i] < 0; i--) {
-                int to = Math.max(v[i + 1] - 2, Math.min(v[i + 1] + 2, v[i]));
-                if (to == v[i]) break;
+                int most = same[i + 1] ? 0 : (v[i + 1] & 1) == 0 ? 2 : 1, to = Math.max(v[i + 1] - most, Math.min(v[i + 1] + most, v[i]));   // a stair ends at a whole block
+                if (to == v[i] && most > 0) break;
                 v[i] = to;
                 steep[i] = true;
             }
         }
         level(v);
         for (int i = 1; i < n; i++) {
-            if (v[i] - v[i - 1] >= 2) st[i] = 1;
-            else if (v[i - 1] - v[i] >= 2) st[i - 1] = -1;
+            if (Math.abs(v[i] - v[i - 1]) < 2) continue;
+            steep[i] = steep[i - 1] = true;
+            if (v[i] > v[i - 1]) for (int k = i; k < n && (k == i || same[k] && v[k] == v[i]); k++) st[k] = 1;
+            else for (int k = i - 1; k >= 0 && (k == i - 1 || same[k + 1] && v[k] == v[i - 1]); k--) st[k] = -1;
         }
-        return new int[][]{v, st};
+        for (int i = 0; i < n; i++) if (!steep[i]) axis[i] = 0;
+        return new int[][]{v, st, axis};
+    }
+
+    private static int at(Route r, int axis, int i) {
+        return (int) Math.floor(axis == 1 ? r.x[i] : r.z[i]);
+    }
+
+    /** The sample whose level a column of the way takes: the nearest one {@code i}, in a flight of stairs that of its row. */
+    private static int row(Route r, int[] axis, int i, int x, int z, int reach) {
+        int a = axis[i], p = a == 1 ? x : z;
+        if (a == 0) return i;
+        boolean on = true, back = true;
+        for (int k = 0; k <= reach && (on || back); k++) {
+            on &= i + k < r.n && (axis[i + k] == a || axis[i + k] == 0);
+            back &= i - k >= 0 && (axis[i - k] == a || axis[i - k] == 0);
+            if (on && at(r, a, i + k) == p) return i + k;
+            if (back && at(r, a, i - k) == p) return i - k;
+        }
+        return i;
     }
 
     /**
@@ -375,7 +408,8 @@ final class Paving {
                 int c = t.i(x, z);
                 if (l.kind[c] != Layout.NONE && l.kind[c] != Layout.VERGE && l.kind[c] != Layout.BANK || t.wy[c] != Terrain.DRY) continue;
                 Style q = r.wide == null ? s : s.wide(half);
-                l.claim(x, z, kind, lev[0][i], owner);
+                int j = row(r, lev[2], i, x, z, (int) Math.ceil(0.5 + 1.35 * Math.abs(off)));
+                l.claim(x, z, kind, lev[0][j], owner);
                 l.along[c] = (float) (r.s[i] + al);
                 l.off[c] = (float) off;
                 if (s.kind == Kind.EARTH || s.kind == Kind.GRAVEL || s.kind == Kind.TRAIL) if (boggy(t, x, z)) q = q.with(Kind.LOGS);
@@ -385,9 +419,9 @@ final class Paving {
                     BlockState log = SettlementIndex.unit(SettlementIndex.mix(s.seed, alongX ? x : z, 5)) < 0.3 ? s.pal.strippedLog() : s.pal.log();
                     l.surface(x, z, log.setValue(RotatedPillarBlock.AXIS, alongX ? Direction.Axis.Z : Direction.Axis.X), null, st(Blocks.DIRT));
                 }
-                if (lev[1][i] != 0) {
-                    double g = lev[1][i] > 0 ? hd : hd + Math.PI;
-                    Direction d = Math.abs(Math.cos(g)) >= Math.abs(Math.sin(g)) ? (Math.cos(g) > 0 ? Direction.EAST : Direction.WEST) : (Math.sin(g) > 0 ? Direction.SOUTH : Direction.NORTH);
+                if (lev[1][j] != 0) {
+                    double g = r.heading(j) + (lev[1][j] > 0 ? 0 : Math.PI);
+                    Direction d = lev[2][j] == 1 ? Math.cos(g) > 0 ? Direction.EAST : Direction.WEST : Math.sin(g) > 0 ? Direction.SOUTH : Direction.NORTH;
                     BlockState step = s.kind == Kind.TRAIL && !s.pal.arid() ? s.pal.woodStairs() : s.stones.step;
                     l.surface(x, z, step, null, st(Blocks.DIRT));
                     l.stair[c] = (byte) (1 + d.get2DDataValue());
@@ -395,6 +429,11 @@ final class Paving {
                 laid++;
             }
         return laid;
+    }
+
+    /** The side of a block that a heading points at. */
+    static Direction facing(double g) {
+        return Math.abs(Math.cos(g)) >= Math.abs(Math.sin(g)) ? (Math.cos(g) > 0 ? Direction.EAST : Direction.WEST) : Math.sin(g) > 0 ? Direction.SOUTH : Direction.NORTH;
     }
 
     /** Wet ground: swamp and the lowest bank of still water, where a road lies on logs. */

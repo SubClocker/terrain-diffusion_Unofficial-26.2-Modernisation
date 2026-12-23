@@ -9,7 +9,13 @@ import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -834,9 +840,11 @@ abstract class PlanFurniture extends PlanSquares {
         while (top < y + 4 && l.o.get(x, top, z) != null && !l.o.get(x, top, z).isAir()) top++;
         if (top == y || top > y + 2) return false;
         BlockState s = l.o.get(x, top - 1, z);
-        if (s.is(net.minecraft.tags.BlockTags.FENCE_GATES) || s.is(net.minecraft.tags.BlockTags.DOORS) || s.is(net.minecraft.tags.BlockTags.STAIRS)) return false;
-        boolean wall = s.is(net.minecraft.tags.BlockTags.WALLS) || s.is(net.minecraft.tags.BlockTags.SLABS) || s.isSolidRender();
-        if (s.is(net.minecraft.tags.BlockTags.SLABS)) top--;
+        // by class, not by tag: the tags are there only once a world is loaded
+        Block of = s.getBlock();
+        if (of instanceof FenceGateBlock || of instanceof DoorBlock || of instanceof StairBlock) return false;
+        boolean slab = of instanceof SlabBlock, wall = slab || of instanceof WallBlock || s.isSolidRender();
+        if (slab) top--;
         if (!wall) for (int q = y; q < top; q++) l.o.set(x, q, z, pal.fence());
         for (; top < y + 2; top++) l.o.set(x, top, z, wall ? pal.dressedWall() : pal.fence());
         l.o.set(x, top, z, Things.s(Blocks.LANTERN));

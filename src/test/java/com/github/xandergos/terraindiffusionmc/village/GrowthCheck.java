@@ -753,10 +753,17 @@ public final class GrowthCheck {
         return share;
     }
 
+    /** Binds the block tags, which the game does only when it loads a world: without them every question for a tag says no. */
+    static void tags() {
+        com.github.xandergos.terraindiffusionmc.village.building.WarmthCheck.tags();
+        if (!net.minecraft.world.level.block.Blocks.OAK_DOOR.defaultBlockState().is(net.minecraft.tags.BlockTags.DOORS)) throw new IllegalStateException("the block tags are not bound: an oak door is no door");
+    }
+
     /** The game's lists, and a world whose list of places does not need the terrain models. */
     static void prepare(String game) throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        tags();
         listen();
         SettlementListCheck.game(Path.of(game));
         SiteSurvey.source = (i, j, n) -> {

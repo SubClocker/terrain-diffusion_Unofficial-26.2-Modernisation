@@ -164,6 +164,7 @@ public final class SettlementPlanner {
             readEntries();
             if (rejected) {
                 junction();
+                leaveRoads();
                 return finish(3);
             }
             double more = 0.8 + 0.4 * p.waterScore + (p.riverSite ? 0.15 : 0);
@@ -192,11 +193,7 @@ public final class SettlementPlanner {
             strips();
             kerbs();
             bridgeheads();
-            country(0.8, (x, z) -> {   // the road beyond the first houses is not ours to shape or to put things on
-                if (!t.in(x, z) || l.at(x, z) != Layout.NONE) return;
-                l.take(x, z);
-                l.road.set(t.i(x, z));
-            });
+            leaveRoads();
             terraces.guard();
             if (!terraces.told().isEmpty()) p.notes.add(terraces.told());
             Earthworks.run(l, pal, s.seed(), true, true);
@@ -381,6 +378,15 @@ public final class SettlementPlanner {
 
         // ============================================================================================ no village here
 
+        /** The country road beyond the first houses is not the place's to shape or to put things on. */
+        private void leaveRoads() {
+            country(0.8, (x, z) -> {
+                if (!t.in(x, z) || l.at(x, z) != Layout.NONE) return;
+                l.take(x, z);
+                l.road.set(t.i(x, z));
+            });
+        }
+
         /** A site that holds no village: the roads meet at a signpost by an inn or chapel, or end at a lone farm. */
         void junction() {
             p.coreRadius = 60;
@@ -399,6 +405,7 @@ public final class SettlementPlanner {
             BuildingType[] lone = entries.size() == 1 ? new BuildingType[]{BuildingType.FARMHOUSE, BuildingType.BARN}
                     : busy ? new BuildingType[]{BuildingType.INN, BuildingType.WAYSIDE_CHAPEL}
                     : new BuildingType[]{rand() < 0.5 ? BuildingType.COTTAGE : BuildingType.WAYSIDE_CHAPEL};
+            country();
             for (BuildingType b : lone) lone(b);
             doors();
             signpost();

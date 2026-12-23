@@ -869,12 +869,21 @@ abstract class PlanStreets extends PlanMarket {
         if (bendsOf != t) {
             bendsOf = t;
             bends = new float[t.w * t.h];
+            // the country roads come as far as the joints and are drawn by themselves, at levels of their own
+            country(0.5, (a, b) -> {
+                if (!t.in(a, b)) return;
+                for (Entry e : entries) if (Math.hypot(a + 0.5 - e.x(), b + 0.5 - e.z()) < 6) return;
+                bends[t.i(a, b)] = 6;
+            });
         }
         int i = t.i(x, z);
         float v = bends[i];
         if (v == 0f) bends[i] = v = 0.2f + (float) (2.1 * Layout.noise(x, z, 34, s.seed() ^ 0x51A7));
         return v;
     }
+
+    /** Every column of the country roads round the place, and {@code by} blocks beside them. */
+    abstract void country(double by, java.util.function.BiConsumer<Integer, Integer> to);
 
     /** The cost of free ground, worked out once for each column of the ground as it is known now. */
     private float[] bends;
@@ -1136,9 +1145,18 @@ abstract class PlanStreets extends PlanMarket {
             if (w == null) {
                 // a small road too gets the bridge and the climb it needs, rather than a town no road in
                 if (q.maxSpan > 0) q.maxSpan = 76;
-                q.gradeLimit = 1;
+                q.gradeLimit = 0.68;
                 w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], join, 6, e.link(), e.cls());
                 if (w == null) w = street(0, q, e.x(), e.z(), e.y(), Double.NaN, m[0], m[1], level, Double.NaN, join, 6, e.link(), e.cls());
+                if (w == null) {
+                    // between arms of water: on a low deck, but not across a lake
+                    q.wade = true;
+                    q.most = Double.POSITIVE_INFINITY;
+                    Route r = find(q, e.x(), e.z(), Double.NaN, m[0], m[1], Double.NaN);
+                    boolean lake = r == null;
+                    if (r != null) for (boolean b : r.lakes(RoadTile.LAKE)) lake |= b;
+                    if (!lake) w = lay(0, r, e.y(), level, join, 6, e.link(), e.cls());
+                }
             }
             if (w == null) p.notes.add("no way in from " + Math.round(e.x() - cx) + "," + Math.round(e.z() - cz));
             else {

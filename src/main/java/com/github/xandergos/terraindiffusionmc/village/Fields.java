@@ -45,6 +45,8 @@ final class Fields {
     private static final int M = 3, N = 16 + 2 * M;
     private final Field[] at = new Field[N * N];
     private final double[] us = new double[N * N], vs = new double[N * N];
+    /** The chunk's columns over which a tree of the fields has leaves. */
+    private final boolean[] crowns = new boolean[256];
     private final RoadTile roads;
     private final int shift;
     private final FieldNet net;
@@ -528,6 +530,7 @@ final class Fields {
                 if (!sink.writable(x, z) || !sink.get(x, e, z).isAir()) return;
                 int a = (z - z0 + M) * N + x - x0 + M;
                 if (e < t.y() + t.clear() && at[a] == LANE) return;
+                crowns[(z & 15) << 4 | x & 15] = true;
                 sink.set(x, e, z, b.hasProperty(LeavesBlock.PERSISTENT) ? b.setValue(LeavesBlock.PERSISTENT, true) : b);
             }
         }, t);
@@ -856,8 +859,8 @@ final class Fields {
     private void clearPlants(int x, int s, int z) {
         for (int y = s; y < s + 3; y++) {
             BlockState b = sink.get(x, y, z);
-            // the leaves of a living tree that stands beside the field stay
-            if (KeptTree.living() && b.getBlock() instanceof LeavesBlock && !b.getValue(LeavesBlock.PERSISTENT)) continue;
+            // the leaves of the field's own trees stay, and those of a living tree beside it
+            if (b.getBlock() instanceof LeavesBlock && (b.getValue(LeavesBlock.PERSISTENT) ? crowns[(z & 15) << 4 | x & 15] : KeptTree.living())) continue;
             if (!b.isAir() && (b.canBeReplaced() || b.is(BlockTags.FLOWERS) || b.is(BlockTags.LEAVES) || b.is(BlockTags.CROPS)
                     || b.getBlock() instanceof VegetationBlock || b.getBlock() instanceof StemBlock)) sink.set(x, y, z, AIR);
         }

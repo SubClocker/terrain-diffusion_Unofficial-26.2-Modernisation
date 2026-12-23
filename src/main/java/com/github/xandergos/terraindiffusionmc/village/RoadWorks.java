@@ -79,6 +79,8 @@ final class RoadWorks {
         for (RoadTile.Way w : ways) crossWater(w);
         for (RoadTile.Way w : ways) surface(w);
         l.smooth(24);
+        l.even();
+        for (RoadTile.Way w : ways) for (int e = 0; e < 2; e++) if (e == 0 ? w.shore0 : w.shore1) landing(w, e);
         for (RoadTile.Way w : ways) stops(w);
         crossroads();
         for (RoadTile.Way w : ways) junction(w);
@@ -462,6 +464,76 @@ final class RoadWorks {
                 Things.nameBoard(l, x, z, t.ground(x, z), Things.dir(h + Math.PI), name, pals[w.order]);
                 return;
             }
+    }
+
+    /** Where a road ends at a wide water: a landing stage with a boat, and a bench for those who wait for one. */
+    private void landing(RoadTile.Way w, int e) {
+        int i = e == 0 ? 0 : w.r.n - 1, x0 = (int) Math.floor(w.r.x[i]), z0 = (int) Math.floor(w.r.z[i]), wide = w.cls() <= RoadNetwork.TRUNK ? 3 : 2;
+        double h = w.r.heading(i) + (e == 0 ? Math.PI : 0);
+        Palette pal = pals[w.order];
+        long seed = SettlementIndex.mix(w.pass.link().key, x0, z0);
+        Direction ahead = Things.dir(h), turn = Math.sin(h) * ahead.getStepX() - Math.cos(h) * ahead.getStepZ() > 0 ? ahead.getClockWise() : ahead.getCounterClockWise();
+        for (Direction f : new Direction[]{ahead, turn, turn.getOpposite()}) {
+            Direction side = f.getClockWise();
+            int k0 = 0;
+            while (k0 < 9 && t.in(x0 + f.getStepX() * k0, z0 + f.getStepZ() * k0) && !t.wet(x0 + f.getStepX() * k0, z0 + f.getStepZ() * k0)) k0++;
+            if (k0 == 9 || !room(x0, z0, f, k0, k0 + 7, -4, wide + 3)) continue;
+            int wl = t.wy[t.i(x0 + f.getStepX() * k0, z0 + f.getStepZ() * k0)], lv = (int) Math.round(2 * w.r.y[i]), top = Math.max(wl + 1, Math.min(wl + 2, lv >> 1));
+            if (Math.abs(2 * top - lv) > 2) continue;   // a cliff, no landing
+            for (int k = 0; k < k0 + 6; k++)
+                for (int b = 0; b < wide; b++) {
+                    int x = x0 + f.getStepX() * k + side.getStepX() * (b - wide / 2), z = z0 + f.getStepZ() * k + side.getStepZ() * (b - wide / 2);
+                    if (!t.in(x, z) || l.at(x, z) != Layout.NONE) continue;
+                    boolean head = k == k0 + 5, edge = b == 0 || b == wide - 1;
+                    l.claim(x, z, Layout.JETTY, 2 * top, w.order + 1);
+                    for (int y = top; y < top + 3; y++) l.o.set(x, y, z, Overlay.AIR);
+                    l.o.set(x, top - 1, z, pal.planks());
+                    if (k < k0) for (int y = t.ground(x, z) - 1; y < top - 1; y++) l.o.set(x, y, z, pal.rubble());
+                    else if (edge && ((k - k0) % 3 == 2 || head)) for (int y = top - 2; y >= t.ground(x, z) - 2; y--) l.o.set(x, y, z, pal.log());
+                    if (head && edge) l.o.set(x, top, z, pal.fence());
+                    if (head && b == 0) l.o.set(x, top + 1, z, Things.s(Blocks.LANTERN));
+                    l.take(x, z);
+                }
+            step(x0, z0, f, side, wide, lv, top, pal);
+            Things.boat(l, x0 + f.getStepX() * (k0 + 3) + side.getStepX() * (wide - wide / 2 + 1), z0 + f.getStepZ() * (k0 + 3) + side.getStepZ() * (wide - wide / 2 + 1), wl - 1, (seed & 8) == 0 ? f : f.getOpposite(), pal, seed);
+            for (int b = 1; b >= -1; b -= 2) {
+                int off = b * ((int) Math.ceil(w.r.halfAt(i)) + 2), x = x0 + side.getStepX() * off - f.getStepX(), z = z0 + side.getStepZ() * off - f.getStepZ();
+                if (!l.free(x, z) || !l.free(x - f.getStepX(), z - f.getStepZ()) || t.ground(x, z) != t.ground(x - f.getStepX(), z - f.getStepZ())) continue;
+                Things.bench(l, x, z, t.ground(x, z), f.getOpposite(), b > 0 ? side.getOpposite() : side, 2, pal, false);
+                break;
+            }
+            if (keep) tile.notes.add("a landing at " + (x0 + f.getStepX() * k0) + "," + (z0 + f.getStepZ() * k0));
+            return;
+        }
+        if (keep) tile.notes.add("no landing at " + x0 + "," + z0);
+    }
+
+    /** A stair where a landing stage lies a whole block above or below the road's end. */
+    private void step(int x0, int z0, Direction f, Direction side, int wide, int lv, int top, Palette pal) {
+        if (Math.abs(2 * top - lv) < 2) return;
+        boolean up = 2 * top > lv;
+        for (int k = 0; k < 9; k++) {
+            boolean put = false;
+            for (int b = 0; b < wide; b++) {
+                int x = x0 + f.getStepX() * k + side.getStepX() * (b - wide / 2), z = z0 + f.getStepZ() * k + side.getStepZ() * (b - wide / 2);
+                if (l.at(x, z) != Layout.JETTY) continue;
+                put = true;
+                l.o.set(x, up ? top - 1 : top, z, pal.woodStairs().setValue(net.minecraft.world.level.block.StairBlock.FACING, up ? f : f.getOpposite()));
+            }
+            if (put) return;
+        }
+    }
+
+    /** Whether open water lies ahead of a point: from one distance to another, between two offsets to the side. */
+    private boolean room(int x0, int z0, Direction f, int k0, int k1, int b0, int b1) {
+        Direction side = f.getClockWise();
+        for (int k = k0; k < k1; k++)
+            for (int b = b0; b <= b1; b++) {
+                int x = x0 + f.getStepX() * k + side.getStepX() * b, z = z0 + f.getStepZ() * k + side.getStepZ() * b;
+                if (!t.in(x, z) || l.taken(x, z) || l.at(x, z) != Layout.NONE) return false;
+                if (!t.wet(x, z) && (k > k0 + 1 || b >= -1 && b < 2)) return false;   // the bank may come in at the sides
+            }
+        return true;
     }
 
     /** A signpost where this road leaves an earlier one. */
