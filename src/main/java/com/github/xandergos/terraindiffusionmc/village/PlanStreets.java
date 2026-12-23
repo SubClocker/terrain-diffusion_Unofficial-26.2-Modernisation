@@ -1017,6 +1017,13 @@ abstract class PlanStreets extends PlanMarket {
         // no lane rises more than a half step a block, no path more than a stair
         if (rank > 0 && link == null && !Double.isNaN(ay) && !Double.isNaN(by) && r.spans.isEmpty() && Math.abs(by - ay) > (rank == 1 ? 0.55 : 0.7) * r.length() + 0.5) return null;
         if (link == null && !through(r) && rank > 0) return null;
+        // a rill of a block or two slips through between the points of the search: boards over it
+        boolean wet = false;
+        for (int i = 1; i < r.n - 1 && r.deck == null && !wet; i++) {
+            int x = (int) Math.floor(r.x[i]), z = (int) Math.floor(r.z[i]);
+            wet = t.in(x, z) && t.wet(x, z) && r.spanAt(i) == null && !l.walkable(x, z);
+        }
+        if (wet) r.decks(t);
         r.grade(t, ay, by);
         int own = ways.size() + 1;
         Bridges.boards(l, r, r.p.half >= 3.2 ? 3 : r.p.half >= 2 ? 2 : 1, cls <= RoadNetwork.TRUNK || wealth > 0.5, pal, s.seed());

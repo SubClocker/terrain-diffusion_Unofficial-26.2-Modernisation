@@ -632,7 +632,7 @@ final class Route {
     }
 
     /** Finds where the line wades: wherever water lies under it or beside it. */
-    private void decks(Terrain t) {
+    void decks(Terrain t) {
         int[] d = new int[n];
         Arrays.fill(d, Terrain.DRY);
         int R = (int) Math.ceil(p.half);

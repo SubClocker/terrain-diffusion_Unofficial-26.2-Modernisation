@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
 import com.github.xandergos.terraindiffusionmc.village.Way.Front;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
@@ -483,6 +484,14 @@ abstract class PlanGrowth extends PlanReach {
                 if (Math.abs(lx - c) <= 2) {
                     if (way ? Math.abs(l.lv[j] - 2 * gy) > (lz >= 0 && lz < q.d ? 1 : 2) : !open) return null;
                 } else if (lz > 0 && lz < q.d - 1 && (!way && l.kind[j] != Layout.NONE && l.kind[j] != Layout.VERGE || t.wy[j] != Terrain.DRY || Math.abs(t.g[j] - gy) > 2)) return null;
+            }
+        // a road that joins this one just here has given it its ground, but still comes in from the side
+        IntOpenHashSet walls = new IntOpenHashSet();
+        for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) if (Math.abs(lx - c) > 2) walls.add(t.i(q.wx(lx, lz), q.wz(lx, lz)));
+        for (Way o : ways)
+            for (int k = 0; k < o.r.n && o.rank >= -2; k++) {
+                int a = (int) Math.floor(o.r.x[k]), b = (int) Math.floor(o.r.z[k]);
+                if (t.in(a, b) && walls.contains(t.i(a, b))) return null;
             }
         return q;
     }
