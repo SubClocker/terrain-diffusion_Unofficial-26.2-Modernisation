@@ -663,10 +663,15 @@ public final class RoadNetwork {
 
     // ------------------------------------------------------------------ queries
 
+    /** All those of which {@link #onGround} looks up how they run, without looking: no ground is asked for. */
+    static List<PlacedLink> roughly(int x0, int z0, int x1, int z1, int pad) {
+        return linksIn(x0, z0, x1, z1, pad + SettlementIndex.maxReach() + SettlementIndex.coreRadius(SettlementIndex.MAX_BUILDINGS) + JOINT + 60);
+    }
+
     /** The links that may come within {@code pad} of the block rectangle [x0, x1) x [z0, z1), as they run on the ground there. */
     static List<PlacedLink> onGround(int x0, int z0, int x1, int z1, int pad) {
         List<PlacedLink> out = new ArrayList<>();
-        for (PlacedLink pl : linksIn(x0, z0, x1, z1, pad + SettlementIndex.maxReach() + SettlementIndex.coreRadius(SettlementIndex.MAX_BUILDINGS) + JOINT + 60)) {
+        for (PlacedLink pl : roughly(x0, z0, x1, z1, pad)) {
             boolean[] at = new boolean[2];
             for (int e = 0; e < 2; e++) {
                 double[] q = last(pl.l, e == 0);

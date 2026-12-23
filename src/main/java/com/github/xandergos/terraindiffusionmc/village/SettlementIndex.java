@@ -212,6 +212,7 @@ public final class SettlementIndex {
         SettlementPlanner.clearCache();
         RoadNetwork.clear();
         RoadTile.clear();
+        RoadBook.clear();
         Terrain.clear();
         SettlementVeto.clear();
         CoastLights.clear();
@@ -299,6 +300,7 @@ public final class SettlementIndex {
 
     /** The world is closed: what was decided and not written yet is written. */
     public static void close() {
+        RoadBook.finish();
         SettlementStore.open(null);
         main = null;
     }

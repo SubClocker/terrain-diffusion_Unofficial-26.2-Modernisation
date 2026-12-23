@@ -55,7 +55,7 @@ final class SettlementStore {
     }
 
     /** The files written beside those they are to replace. */
-    private static final Pattern FRESH = Pattern.compile("[lmr]\\.-?\\d+\\.-?\\d+\\.dat\\.new");
+    private static final Pattern FRESH = Pattern.compile("[lmrw]\\.-?\\d+\\.-?\\d+\\.dat\\.new");
 
     /** Keeps the list in {@code folder} from now on; null: nowhere. Writes what is waiting for the folder before first. */
     static synchronized void open(Path folder) {
@@ -81,7 +81,16 @@ final class SettlementStore {
         return h.dir() == null ? null : h.dir().resolve(kind + "." + rx + "." + rz + ".dat");
     }
 
-    /** What is kept of a region of world {@code h}, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast. */
+    /** Roads that stand do so whatever the rules for new ones are by now. */
+    private static int version(char kind) {
+        return kind == 'w' ? RoadBook.VERSION : VERSION;
+    }
+
+    private static long stamp(char kind, Home h) {
+        return kind == 'w' ? 0 : h.stamp();
+    }
+
+    /** What is kept of a region of world {@code h}, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast, 'w' the roads that stand. */
     static <T> T load(char kind, int rx, int rz, Home h, Reader<T> reader) {
         Path f = file(h, kind, rx, rz);
         if (f == null) return null;
@@ -92,14 +101,14 @@ final class SettlementStore {
             crc.update(b, 0, b.length - 8);
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(b));
             if (in.readInt() != MAGIC) throw new IOException("not a list of settlements");
-            if (in.readInt() != VERSION || in.readLong() != h.stamp()) return null;   // other rules or settings
+            if (in.readInt() != version(kind) || in.readLong() != stamp(kind, h)) return null;   // other rules or settings
             DataInputStream end = new DataInputStream(new ByteArrayInputStream(b, b.length - 8, 8));
             if (end.readLong() != crc.getValue()) throw new IOException("wrong checksum");
             return reader.read(in);
         } catch (NoSuchFileException e) {
             return null;
         } catch (IOException | RuntimeException e) {
-            LoggerFactory.getLogger(SettlementStore.class).warn("The list of settlements in {} is damaged and is made anew: {}", f, e.toString());
+            LoggerFactory.getLogger(SettlementStore.class).warn((kind == 'w' ? "The roads kept in {} are damaged; nobody travels there until they are made again: {}" : "The list of settlements in {} is damaged and is made anew: {}"), f, e.toString());
             return null;
         }
     }
@@ -113,8 +122,8 @@ final class SettlementStore {
         if (f == null) return;
         Writer all = out -> {
             out.writeInt(MAGIC);
-            out.writeInt(VERSION);
-            out.writeLong(h.stamp());
+            out.writeInt(version(kind));
+            out.writeLong(stamp(kind, h));
             writer.write(out);
         };
         if (h != Home.now()) {
