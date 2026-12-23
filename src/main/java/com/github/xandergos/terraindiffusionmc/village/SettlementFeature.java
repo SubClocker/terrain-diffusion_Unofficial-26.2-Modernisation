@@ -178,12 +178,14 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
 
         @Override
         public void spawnAnimal(double x, double y, double z, String type) {
-            var et = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.fromNamespaceAndPath("minecraft", type));
+            boolean leads = type.equals("pillager_captain");
+            var et = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.fromNamespaceAndPath("minecraft", leads ? "pillager" : type));
             if (et == null) return;
             var e = et.create(level.getLevel(), EntitySpawnReason.STRUCTURE);
             if (!(e instanceof net.minecraft.world.entity.Mob m)) return;
             BlockPos at = BlockPos.containing(x, y, z);
             m.snapTo(x, y, z, (float) (Math.floorMod((long) (x * 37 + z * 11), 360L)), 0f);
+            if (leads && m instanceof net.minecraft.world.entity.monster.PatrollingMonster p) p.setPatrolLeader(true);   // finalizeSpawn gives a leader his banner
             m.finalizeSpawn(level, level.getCurrentDifficultyAt(at), EntitySpawnReason.STRUCTURE, null);
             m.setPersistenceRequired();
             level.addFreshEntityWithPassengers(m);

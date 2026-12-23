@@ -22,18 +22,18 @@ import static com.github.xandergos.terraindiffusionmc.village.building.Kit.top;
  * field behind its palisade. Guard posts and the arms store are marked ({@link BuildingCatalogue#places}) for those who will stand there.
  */
 final class Garrison {
-    private final Kit k;
-    private final Shell sh;
-    private final Frame f;
-    private final Look l;
-    private final Inside in;
-    private final Yard yard;
-    private final boolean earth;
-    private final String wood;
+    final Kit k;
+    final Shell sh;
+    final Frame f;
+    final Look l;
+    final Inside in;
+    final Yard yard;
+    final boolean earth;
+    final String wood;
     /** The company's colour. */
-    private final String colour;
+    final String colour;
 
-    private Garrison(Kit k) {
+    Garrison(Kit k) {
         this.k = k;
         this.sh = new Shell(k);
         this.f = sh.f;
@@ -56,23 +56,23 @@ final class Garrison {
         b.k.flush();
     }
 
-    private Paint stone() { return earth ? l.infill : l.stone; }
+    Paint stone() { return earth ? l.infill : l.stone; }
 
-    private Paint corner() { return earth ? l.infill : l.quoin; }
+    Paint corner() { return earth ? l.infill : l.quoin; }
 
     /** Battlements round a flat top at row y. */
-    private void crown(Box b, int y) {
+    void crown(Box b, int y) {
         for (Direction q : Frame.SIDES) {
             Face a = f.face(b, q);
             for (int i = 0; i < a.n; i++) { a.paint(i, y, stone()); if (i % 2 == (a.n - 1) / 2 % 2 || i == 0 || i == a.n - 1) a.paint(i, y + 1, stone()); }
         }
     }
 
-    private void walls(Box b, int y0, int y1) {
+    void walls(Box b, int y0, int y1) {
         for (Direction q : Frame.SIDES) { Face a = f.face(b, q); for (int i = 0; i < a.n; i++) for (int y = y0; y <= y1; y++) a.paint(i, y, i == 0 || i == a.n - 1 ? corner() : stone()); }
     }
 
-    private BlockState banner(Direction out) { return facing(B(colour + "_wall_banner"), out); }
+    BlockState banner(Direction out) { return facing(B(colour + "_wall_banner"), out); }
 
     // ================================================================================================= gate and tower
 
@@ -208,7 +208,7 @@ final class Garrison {
         s.put(left ? arms.x0() : arms.x1(), arms.z1(), B("chest"));
         k.mark(BuildingCatalogue.PLACE_ARMS, left ? arms.x0() : arms.x1(), 0, arms.z1());
         s.anywhere(B("smithing_table"));
-        for (int x = arms.x0(); x <= arms.x1(); x++) if (k.free(x, 1, arms.z1()) && k.free(x, 2, arms.z1())) k.set(x, 2, arms.z1(), facing(B("tripwire_hook"), Direction.NORTH));   // racks for spears and bows
+        for (int x = arms.x0(); x <= arms.x1(); x++) if (k.free(x, 1, arms.z1()) && k.free(x, 2, arms.z1()) && Kit.full(k.at(x, 2, arms.z1() + 1))) k.set(x, 2, arms.z1(), facing(B("tripwire_hook"), Direction.NORTH));   // racks for spears and bows
         in.lamps(s);
         // drill yard: targets on their butts, straw men, a trough, the colours
         int tx = left ? 1 : w - 2, ux = left ? w - 3 : 2;
@@ -268,7 +268,7 @@ final class Garrison {
     }
 
     /** A ridge tent, open at the front, walls one row up before the cloth slopes; beds along both sides. */
-    private void tent(int w, int d, int beds, String cloth) {
+    void tent(int w, int d, int beds, String cloth) {
         int c = w / 2;
         for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
             int side = Math.min(x, w - 1 - x), h = 1 + side;   // rows 0 and 1 upright, then one in for every row
@@ -287,7 +287,7 @@ final class Garrison {
     }
 
     /** A rail with horses, hay and a trough. */
-    private void horses(int x, int z) {
+    void horses(int x, int z) {
         for (int i = 0; i < 5; i++) k.set(x + i, 0, z + 4, l.fence);
         k.set(x, 0, z + 3, B("hay_block"));
         k.set(x + 4, 0, z + 3, B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
