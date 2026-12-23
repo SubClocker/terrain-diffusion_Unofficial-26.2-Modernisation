@@ -220,7 +220,7 @@ Channel width and depth follow hydraulic geometry laws of real rivers, scaled up
 | 2.5 (smallest drawn) | 13 | 1.5 | 1 | 3 | 0.4 |
 | 10 | 25 | 2.8 | 2 | 7 | 0.8 |
 | 40 | 51 | 5.3 | 3 | 14 | 1.4 |
-| 100 (deltas from 120) | 80 | 7.9 | 5 | 21 | 2.1 |
+| 100 | 80 | 7.9 | 5 | 21 | 2.1 |
 | 200 | 126 | 10.9 | 8 | 33 | 2.9 |
 | 500 | 228 | 16.4 | 15 | 61 | 4.4 |
 | 1000 | 357 | 22.4 | 24 | 95 | 6.0 |
@@ -342,19 +342,12 @@ Where a tributary joins a river:
 
 Where a river reaches the open sea:
 
-- **Deltas.** A river carrying at least **120 m³/s** that ends in the sea (not as a tributary) builds a delta in 7 out
-  of 10 cases. It is grown by a small reduced-complexity model after pyDeltaRCM (Liang, Voller and Paola 2015; Moodie et
-  al. 2021): parcels of water and sand walk from the river's last kilometre or two (0.9 to 2.5 km before the coast, about
-  8 channel widths) out over the shallow sea, drop sand where the flow is slow and scour where it is fast, until the
-  river has split around its own bars. Waves of an open sea smooth it. The channels that come of it carry the river to the
-  sea, each as wide as its share of the water makes it, and **all mouths together carry what the river brings**: a channel
-  that finds no way to the sea leaves its share to the others. Every mouth runs on into the sea between low banks of its
-  own sediment (a **lobe**), up to 1.5 km long and shorter for smaller shares, while the sea is shallower than 25 m.
-- **Simple deltas.** Where the model finds no channel to the sea, and from 40 m³/s on with
-  `worldgen.river_deltas_rcm=false`, the river splits 1.2 to 5 km before the coast (about 18 channel widths): one or two
-  distributaries (one in 4 out of 10 deltas, else two), each with a quarter of the water, fan out at 26° to 42° and bend
-  down the slope of the plain to their own mouths. The main channel keeps the rest, which is all of it where the coast
-  leaves no room for a distributary.
+- **Deltas.** From about **40 m³/s** on, a river that ends in the open sea builds land at its mouth. How much, and of what
+  shape, is not drawn by lot: it follows from three things at that mouth, the river's sand, the waves and the tide. See
+  [How a delta grows](#how-a-delta-grows).
+- **The older deltas** come back with `worldgen.river_deltas=false`: from 120 m³/s a small model after pyDeltaRCM (Liang,
+  Voller and Paola 2015; Moodie et al. 2021), and from 40 m³/s on with `worldgen.river_deltas_rcm=false` one or two arms with a
+  quarter of the water each. In both, chance decides whether a river has a delta (7 out of 10).
 - **Estuaries.** Every other river mouth widens into an estuary: the channel funnels out to three times its width
   over its last kilometre or more (at least eight channel widths).
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along
@@ -381,6 +374,62 @@ Where a river reaches the open sea:
 - **Mouth bar.** Over its last three widths the channel shoals to 40 % of its depth, the depth at which the bar a
   river drops at its mouth stops growing (Edmonds and Slingerland 2007). Beyond the shore it fades into the sea bed over
   up to four widths and spreads to 1.8 times its width on the way, instead of ending in a trench.
+
+### How a delta grows
+
+*For preview 39.*
+
+**The three forces.** River, waves and tide are the corners of Galloway's triangle, as Seybold, Andrade and Herrmann (2007)
+describe it: a delta ruled by its river has many arms with a lobe at each, one ruled by waves a smooth shore of beaches bulging out
+round one or two mouths, one ruled by the tide a funnel full of long islands. None is chosen. All three act at once, each as strong
+as it is at that mouth, so most deltas are mixed, as on Earth.
+
+- **The river's sand.** Its load follows from the basin above the mouth: `Qs = 0.02 · Q^0.31 · A^0.5 · R · max(T, 2)` kg/s, with
+  the water Q (km³ a year), the area A (km²), the height R of the highest ground in it (km) and the mean temperature T (°C). This
+  is the form of the equation as in the program HydroTrend; the constants are from general knowledge. 15 % of the load is taken as
+  sand that stays at the mouth.
+- **The waves.** Their energy by direction comes from the wind and the open water before that coast, and what they carry along the
+  shore from the same formula, `K H^(12/5) cos^(6/5)φ sin φ`, both as in the mod's coastline evolution
+  ([[Terrain and Scales|Terrain-and-Scales]]).
+- **The tide.** What counts is the water it moves through the river's lowest reach against the river's own. It gets further up a
+  flat river than a steep one, so the river's own slope decides together with the range of the tide.
+
+**Growth.** The river's sand of 6,000 years, about the time the sea has stood at its level, is set down over water of 10 m mean
+depth, on a grid of 128 x 128 cells of 45 to 190 m. Step by step
+
+1. every mouth sets down its share ahead of it, a part of it as splays in the shallow bays beside the arm;
+2. the waves carry new sand along the shore, not in the shadow of the land; the old coast does not wear;
+3. the mouth moves on with its shore and bends away from the land behind it;
+4. an arm that has run about eleven widths and whose sand is more than the waves there can carry off forks round the bar before its
+   mouth. Every fork halves the sand, so the forks end by themselves where the waves have the better of it. With a strong tide the
+   arms fork at a narrow angle and run on side by side;
+5. the river breaks out to a nearer bay where the way to its mouth has become more than twice as long, and arms that get less than
+   12 m³/s, or run side by side without room for land between them, silt up.
+
+All mouths together carry what the river brings. Where waves could carry off more than six times the river's sand it builds nothing.
+Of two mouths close together the larger river has the delta.
+
+**Ground.** The new land is low. Natural levees one to two metres high run along the arms; the basins between them lie about at the
+water's level, lowest in the middle. Long shallow hollows follow the old shorelines, where bays were shut off, with a lake here and
+there. Where waves rule, every old shoreline is still there as a beach ridge, about 230 m from the next, with a wet hollow behind it. Arms that silted up lie on the older ground as long, bent
+lakes, filled at both ends. The valley floor behind the old coast belongs to the plain up to where the ground rises. Before the
+shore lies a shallow platform, then the delta's front. With a strong tide the arms widen towards the sea
+as funnels: at its mouth an arm is as many times wider as the tide's water is more than the river's own, and that falls to a third
+over every fifth of the delta's length further up. Long islands lie along the stream in them.
+
+**Plants** follow the height above the arm, the age, the salt and the climate: see [[Biome Selection|Biome-Selection]], *Deltas*.
+
+**Check.** On 60 large rivers of the Earth, with rough figures for their water, sand, waves and tide from general knowledge, the rule
+names the main force right for 44, and the main or the second one for 49. In the two test worlds with the real terrain models (205
+mouths from 40 m³/s, coarse relief) 25 % of the mouths are ruled by their river, 73 % by waves and 1 % by the tide; from 500 m³/s 68, 29
+and 3 %. The numbers of the growth (angles, eleven widths, 15 % sand, 10 m of depth, the 0.3 to 1.2 m of basins and levees) are this
+mod's own, set by eye against maps of real deltas.
+
+**Sources.** Seybold, H., Andrade, J.S. and Herrmann, H.J. (2007), *Modeling river delta formation*,
+[arXiv 0711.3283](https://arxiv.org/abs/0711.3283); tides and the loops of arms: [arXiv 2108.04151](https://arxiv.org/abs/2108.04151);
+the program HydroTrend, [hydrosedload.c](https://github.com/kettner/hydrotrend/blob/master/hydrosedload.c) (MIT licence, the form of
+the equation only); the three kinds and their mixtures: [EarthSurface, deltaic
+systems](https://github.com/TristanSalles/EarthSurface/blob/master/docs/deltaicsystems.rst).
 
 ## Lakes and salt pans
 

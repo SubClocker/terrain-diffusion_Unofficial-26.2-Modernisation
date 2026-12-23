@@ -136,7 +136,7 @@ public final class LocalTerrainProvider {
         return t;
     });
     /** {@link Job} priorities: lower runs first. */
-    private static final int INTERACTIVE = 0, TILE = 1;
+    private static final int INTERACTIVE = 0, TILE = 1, AHEAD = 2;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
 
     /** A task of the inference thread with its place in the queue. */
@@ -631,7 +631,7 @@ public final class LocalTerrainProvider {
 
     /**
      * The versions of the features added after the ground version that change a tile, packed (0 = all classic). Each has
-     * bits of its own; 16 to 30 are free.
+     * bits of its own; 17 to 30 are free.
      * Plants by species, soils and disturbance are not here: they change no tile.
      */
     private static int laterOptions() {
@@ -648,6 +648,7 @@ public final class LocalTerrainProvider {
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus() ? 0 : 1) << 13;   // 1 bit
         f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 14; // 1 bit
         f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
+        f |= (RiverDeltas.on() ? 1 : 0) << 16;                                               // 1 bit
         return f;
     }
 
@@ -1049,6 +1050,7 @@ public final class LocalTerrainProvider {
                 evictLruTo(MAX_CACHE_SIZE);
             }
             PENDING.remove(key);
+            lookAhead(i1, j1, i2, j2);
             return data;
         }, TILE);
         Future<HeightmapData> existing = PENDING.putIfAbsent(key, task);
@@ -1060,6 +1062,8 @@ public final class LocalTerrainProvider {
                     "Terrain Diffusion ({}) uncached region requested: ({}, {})-({}, {}) size {}x{}",
                     OnnxModel.getResolvedInferenceProvider(), j1, i1, j2, i2, regionWidth, regionHeight);
             INFERENCE_EXECUTOR.execute(toRun);
+            Wish ahead = aheadRuns;
+            if (ahead != null) ahead.drop();
         }
         try {
             return toRun.get();
@@ -1067,6 +1071,32 @@ public final class LocalTerrainProvider {
             PENDING.remove(key);
             throw new RuntimeException("Terrain tile failed: " + key, e);
         }
+    }
+
+    /** What is being worked out ahead of the tiles that will need it, or null; and whether some waits for its turn. */
+    private static volatile Wish aheadRuns;
+    private static final java.util.concurrent.atomic.AtomicBoolean AHEAD_WAITS = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * Grows the deltas a little way on from this tile while no tile waits, so that whoever comes to one finds it ready. A tile
+     * that is asked for meanwhile ends it before the next window of a model; what is missing is done after that tile.
+     */
+    private void lookAhead(int i1, int j1, int i2, int j2) {
+        if (!RiverDeltas.on() || !AHEAD_WAITS.compareAndSet(false, true)) return;
+        int scale = WorldScaleManager.getCurrentScale();
+        RiverDeltas deltas = pipeline.deltas();
+        Wish wish = new Wish();
+        INFERENCE_EXECUTOR.execute(new Job<>(() -> {
+            AHEAD_WAITS.set(false);
+            aheadRuns = wish;
+            try {
+                while (!wish.gone && INFERENCE_EXECUTOR.getQueue().isEmpty() && deltas == pipeline.deltas()
+                        && deltas.ahead(Math.floorDiv(i1, scale), Math.floorDiv(j1, scale), Math.ceilDiv(i2, scale), Math.ceilDiv(j2, scale)));
+            } finally {
+                aheadRuns = null;
+            }
+            return null;
+        }, AHEAD, wish));
     }
 
     /** Fades tile {@code a} (west part) into {@code b} (east part) across its width. */
@@ -1444,8 +1474,10 @@ public final class LocalTerrainProvider {
         CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
                 ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
                         elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale,
-                        BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null,
+                        pipeline.deltas().sheltered(BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null,
+                                i1n - P, j1n - P, bH, bW),
                         scale < 2 ? null : CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW)) : null;
+        if (coast != null) RiverDeltas.muddy(coast.zones(), H, W, i1, j1, scale);
         float[] elevOut = cropInner(elevOutBig, H, W);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
         if (sink != null) sink.accept(new int[]{i1, j1, H, W}, elevOut);

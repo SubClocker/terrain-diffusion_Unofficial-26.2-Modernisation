@@ -90,18 +90,24 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             return size() > 4096;
         }
     };
+    private final Map<Long, Float> guesses = new LinkedHashMap<>(1024, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, Float> e) {
+            return size() > 16384;
+        }
+    };
     /** Grown deltas by the cell of their mouth (null where none). */
     private final Map<Long, RiverDelta> grown = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, RiverDelta> e) {
-            return size() > 256;
+            return size() > 128;
         }
     };
 
     static final java.util.concurrent.atomic.LongAdder NANOS = new java.util.concurrent.atomic.LongAdder(), RUNS = new java.util.concurrent.atomic.LongAdder();
 
     static boolean on() {
-        return com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.riverDeltas();
+        return com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.riverDeltas() && com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled();
     }
 
     RiverDeltas(WorldPipeline p, HydroNetwork hydro, RiverRouter rivers, long seed) {
@@ -172,12 +178,54 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         return m;
     }
 
-    private Mouth find(int ci, int cj) {
-        HydroNetwork.Cell c = hydro.cell(ci, cj);
-        if (c.discharge() < MIN_Q) return NONE;
-        if (!c.is(HydroNetwork.SEA)) {
-            if (!c.isRiver() || c.receiverI() == Integer.MIN_VALUE || !hydro.cell(c.receiverI(), c.receiverJ()).is(HydroNetwork.SEA)) return NONE;
+    /** What the drainage network alone says of a cell's mouth: the most its delta can reach (m), 0 where there is none. */
+    private float guess(int ci, int cj) {
+        long key = key(ci, cj);
+        synchronized (guesses) {
+            Float g = guesses.get(key);
+            if (g != null) return g;
         }
+        float g = 0f;
+        HydroNetwork.Cell c = hydro.cell(ci, cj);
+        if (c.discharge() >= MIN_Q && (c.is(HydroNetwork.SEA)
+                || c.isRiver() && c.receiverI() != Integer.MIN_VALUE && hydro.cell(c.receiverI(), c.receiverJ()).is(HydroNetwork.SEA))) {
+            g = radius(sand(c.discharge(), hydro.basin(ci, cj)));
+        }
+        synchronized (guesses) {
+            guesses.put(key, g);
+        }
+        return g;
+    }
+
+    private float sand(float q, float[] basin) {
+        return source.load(load(q, basin[0], basin[1], basin[2])) * SAND / 2650f;
+    }
+
+    private static float radius(float sand) {
+        float area = sand * YEARS * 3.156e7f / DEPTH;
+        float r = Math.min(MAX_R, 1.15f * (float) Math.sqrt(2f * area / Math.PI));
+        return r < MIN_R ? 0f : r;
+    }
+
+    /** Furthest (native pixels) from its mouth a delta of reach {@code r} (m) changes anything. */
+    private static float far(float r) {
+        return (0.35f * r + 0.5f * Math.max(45f * N, SPAN * r)) / RES + 2f;
+    }
+
+    /** Native pixels a mouth may lie outside its cell. */
+    private static final float OUTSIDE = 40f;
+
+    /** Whether the delta of cell (ci, cj) could change anything in native rows i0..i1, columns j0..j1, as far as the network tells. */
+    private boolean reaches(int ci, int cj, int i0, int j0, int i1, int j1, float more) {
+        float g = guess(ci, cj);
+        if (g <= 0f) return false;
+        float f = far(g) + OUTSIDE + more;
+        return i1 - ci * CELL > -f && i0 - (ci + 1) * CELL < f && j1 - cj * CELL > -f && j0 - (cj + 1) * CELL < f;
+    }
+
+    private Mouth find(int ci, int cj) {
+        float most = guess(ci, cj);
+        if (most <= 0f) return NONE;
         RiverRouter.Reach best = null;
         float q = 0f;
         for (RiverRouter.Reach r : rivers.before(ci, cj).reaches) {
@@ -190,11 +238,10 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             }
         }
         if (best == null) return NONE;
-        float[] b = hydro.basin(ci, cj);
-        float sand = source.load(load(q, b[0], b[1], b[2])) * SAND / 2650f;
-        float area = sand * YEARS * 3.156e7f / DEPTH;
-        float r = Math.min(MAX_R, 1.15f * (float) Math.sqrt(2f * area / Math.PI));
-        return r < MIN_R ? NONE : new Mouth(ci, cj, best, q, sand, r);
+        float i = best.i[best.n - 1] - ci * CELL, j = best.j[best.n - 1] - cj * CELL;   // origin
+        if (i < -OUTSIDE || j < -OUTSIDE || i > CELL + OUTSIDE || j > CELL + OUTSIDE) return NONE;
+        float sand = sand(q, hydro.basin(ci, cj)), r = Math.min(most, radius(sand));
+        return r <= 0f ? NONE : new Mouth(ci, cj, best, q, sand, r);
     }
 
     /**
@@ -237,6 +284,12 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         for (int a = -3; a <= 3; a++)
             for (int b = -3; b <= 3; b++) {
                 if (a == 0 && b == 0) continue;
+                // (too far off for its size, whatever its rivers look like)
+                float g = guess(ci + a, cj + b);
+                if (g <= 0f) continue;
+                float ri = Math.max(0f, Math.max((ci + a) * CELL - mi, mi - (ci + a + 1) * CELL) - OUTSIDE);
+                float rj = Math.max(0f, Math.max((cj + b) * CELL - mj, mj - (cj + b + 1) * CELL) - OUTSIDE);
+                if (0.9f * RES * (float) Math.hypot(ri, rj) >= m.radius + g) continue;
                 Mouth o = mouth(ci + a, cj + b);
                 if (o == NONE) continue;
                 float d = (float) Math.hypot(o.river.i[o.river.n - 1] - mi, o.river.j[o.river.n - 1] - mj) * RES;   // other cell
@@ -300,7 +353,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         // water of the tide through the lowest reach, against the river's: its width and depth over the way the tide gets up it
         float slope = Math.max(3e-5f, Math.min(4e-3f, r.level[0] / Math.max(1000f, r.along[r.n - 1])));
         float range = 2f * source.tide(mi, mj);
-        s.tide = Math.min(6f, 1.41e-4f * range * 5f * (float) Math.sqrt(m.q) * 0.35f * (float) Math.pow(m.q, 0.4) / (4f * slope) / m.q);
+        s.tide = Math.min(16f, 1.41e-4f * range * 5f * (float) Math.sqrt(m.q) * 0.35f * (float) Math.pow(m.q, 0.4) / (4f * slope) / m.q);
         // where the waves carry off many times what the river brings, its mouth stays where it was
         float sum = 0f;
         for (float v : e) sum += v;
@@ -337,15 +390,16 @@ public final class RiverDeltas implements RiverRouter.Deltas {
     }
 
     /** The deltas that change ground or water in native rows i0..i1, columns j0..j1. */
-    List<RiverDelta> near(float i0, float j0, float i1, float j1) {
+    List<RiverDelta> near(int i0, int j0, int i1, int j1) {
         List<RiverDelta> out = null;
-        int a0 = Math.floorDiv((int) Math.floor(i0), CELL) - AROUND, a1 = Math.floorDiv((int) Math.ceil(i1) - 1, CELL) + AROUND;
-        int b0 = Math.floorDiv((int) Math.floor(j0), CELL) - AROUND, b1 = Math.floorDiv((int) Math.ceil(j1) - 1, CELL) + AROUND;
+        int a0 = Math.floorDiv(i0, CELL) - AROUND, a1 = Math.floorDiv(i1 - 1, CELL) + AROUND;
+        int b0 = Math.floorDiv(j0, CELL) - AROUND, b1 = Math.floorDiv(j1 - 1, CELL) + AROUND;
         for (int a = a0; a <= a1; a++)
             for (int b = b0; b <= b1; b++) {
+                if (!reaches(a, b, i0, j0, i1, j1, 0f)) continue;
                 Mouth m = mouth(a, b);
                 if (m == NONE) continue;
-                float mi = m.river.i[m.river.n - 1], mj = m.river.j[m.river.n - 1], far = 1.75f * m.radius / RES;
+                float mi = m.river.i[m.river.n - 1], mj = m.river.j[m.river.n - 1], far = far(m.radius);
                 if (mi + far < i0 || mi - far > i1 || mj + far < j0 || mj - far > j1) continue;
                 RiverDelta d = delta(a, b);
                 if (d == null || !d.touches(i0, j0, i1, j1)) continue;
@@ -353,6 +407,24 @@ public final class RiverDeltas implements RiverRouter.Deltas {
                 out.add(d);
             }
         return out == null ? List.of() : out;
+    }
+
+    /** Cells further on that {@link #ahead} looks at, and how far (native pixels). */
+    private static final int AHEAD = 2;
+
+    /** Grows one delta that lies a little further on than native rows i0..i1, columns j0..j1 and has not been grown yet; whether there was one. */
+    boolean ahead(int i0, int j0, int i1, int j1) {
+        int k = AROUND + AHEAD;
+        for (int a = Math.floorDiv(i0, CELL) - k; a <= Math.floorDiv(i1 - 1, CELL) + k; a++)
+            for (int b = Math.floorDiv(j0, CELL) - k; b <= Math.floorDiv(j1 - 1, CELL) + k; b++) {
+                if (!reaches(a, b, i0, j0, i1, j1, AHEAD * CELL)) continue;
+                synchronized (grown) {
+                    if (grown.containsKey(key(a, b))) continue;
+                }
+                delta(a, b);
+                return true;
+            }
+        return false;
     }
 
     @Override
@@ -366,35 +438,40 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
     /** How far (m) beside an arm its levees and its flood plain are worked out. */
     private static final float BESIDE = 1500f;
+    /** Way (m) from an arm over which its level counts in full, and the weight of the sea's level far from all arms. */
+    private static final float LEVEL_NEAR = 60f, LEVEL_REST = 1e-6f;
 
     /** Lays the deltas into the ground of native rows i1..i2, columns j1..j2. */
     float[] apply(int i1, int j1, int i2, int j2, float[] flat) {
         if (!on()) return flat;
         int W = j2 - j1, H = i2 - i1;
         for (RiverDelta d : near(i1, j1, i2, j2)) {
-            Beside b = beside(d, H, W, i1, j1, 1f);
-            float[] out = new float[5];
+            Beside b = beside(d, H, W, i1, j1);
+            float[] out = new float[6];
+            int oi = i1 - d.oi, oj = j1 - d.oj;
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++) {
                     int p = y * W + x;
-                    flat[p] = height(d, i1 + y + 0.5f, j1 + x + 0.5f, flat[p], b.far[p], b.level[p], b.half[p], out);
+                    flat[p] = height(d, oi + y + 0.5f, oj + x + 0.5f, flat[p], b.far[p], b.level[p], b.half[p], b.old[p], out);
                 }
         }
         return flat;
     }
 
-    /** For each pixel the way (m) from the edge of the nearest arm, the water's level there and the arm's half width (m). */
-    private record Beside(float[] far, float[] level, float[] half) {
+    /** For each pixel the way (m) from the edge of the nearest arm, the level (m) of the water about there and the arm's half width (m); and how open an old arm lies there (0 to 1). */
+    private record Beside(float[] far, float[] level, float[] half, float[] old) {
     }
 
-    private static Beside beside(RiverDelta d, int H, int W, float i0, float j0, float step) {
-        float[] far = new float[H * W], level = new float[H * W], half = new float[H * W];
+    private static Beside beside(RiverDelta d, int H, int W, int i0, int j0) {
+        float oi = i0 - d.oi + 0.5f, oj = j0 - d.oj + 0.5f;
+        float[] far = new float[H * W], level = new float[H * W], half = new float[H * W], sum = new float[H * W];
         java.util.Arrays.fill(far, BESIDE);
+        java.util.Arrays.fill(sum, LEVEL_REST);
         float[] l = d.lines;
         for (int s = 0; s < d.nLines; s++) {
             int o = 8 * s;
-            float ai = (l[o] - i0) / step - 0.5f, aj = (l[o + 1] - j0) / step - 0.5f, bi = (l[o + 2] - i0) / step - 0.5f, bj = (l[o + 3] - j0) / step - 0.5f;
-            float reach = (BESIDE + Math.max(l[o + 4], l[o + 5])) / RES / step;
+            float ai = l[o] - oi, aj = l[o + 1] - oj, bi = l[o + 2] - oi, bj = l[o + 3] - oj;
+            float reach = (BESIDE + Math.max(l[o + 4], l[o + 5])) / RES;
             int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach));
             int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach));
             float di = bi - ai, dj = bj - aj, l2 = di * di + dj * dj;
@@ -402,15 +479,35 @@ public final class RiverDeltas implements RiverRouter.Deltas {
                 for (int x = x0; x <= x1; x++) {
                     float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((y - ai) * di + (x - aj) * dj) / l2)) : 0f;
                     float qi = ai + t * di - y, qj = aj + t * dj - x, hw = l[o + 4] + t * (l[o + 5] - l[o + 4]);
-                    float v = (float) Math.sqrt(qi * qi + qj * qj) * step * RES - hw;
+                    float v = (float) Math.sqrt(qi * qi + qj * qj) * RES - hw;
                     int p = y * W + x;
+                    if (v < BESIDE) {
+                        // (all arms count, the nearest by far the most: between two of them the level goes over from one to the other without a step)
+                        float n = LEVEL_NEAR / (LEVEL_NEAR + Math.max(0f, v)), e = 1f - Math.max(0f, v) / BESIDE, k = n * n * n * n * e * e;
+                        level[p] += k * (l[o + 6] + t * (l[o + 7] - l[o + 6]));
+                        sum[p] += k;
+                    }
                     if (v >= far[p]) continue;
                     far[p] = v;
-                    level[p] = l[o + 6] + t * (l[o + 7] - l[o + 6]);
                     half[p] = hw;
                 }
         }
-        return new Beside(far, level, half);
+        for (int p = 0; p < H * W; p++) level[p] /= sum[p];
+        float[] old = new float[H * W], q = d.olds;
+        for (int o = 0; o < q.length; o += 7) {
+            float ai = q[o] - oi, aj = q[o + 1] - oj, bi = q[o + 2] - oi, bj = q[o + 3] - oj, hw = q[o + 4], reach = (hw + 40f) / RES;
+            int y0 = Math.max(0, (int) Math.ceil(Math.min(ai, bi) - reach)), y1 = Math.min(H - 1, (int) Math.floor(Math.max(ai, bi) + reach));
+            int x0 = Math.max(0, (int) Math.ceil(Math.min(aj, bj) - reach)), x1 = Math.min(W - 1, (int) Math.floor(Math.max(aj, bj) + reach));
+            float di = bi - ai, dj = bj - aj, l2 = di * di + dj * dj;
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++) {
+                    float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((y - ai) * di + (x - aj) * dj) / l2)) : 0f;
+                    float qi = ai + t * di - y, qj = aj + t * dj - x;
+                    float v = (float) Math.sqrt(qi * qi + qj * qj) * RES - hw;
+                    old[y * W + x] = Math.max(old[y * W + x], (q[o + 5] + t * (q[o + 6] - q[o + 5])) * (1f - sm((v + 15f) / 50f)));
+                }
+        }
+        return new Beside(far, level, half, old);
     }
 
     private static float sm(float t) {
@@ -419,29 +516,41 @@ public final class RiverDeltas implements RiverRouter.Deltas {
     }
 
     /**
-     * The ground (m) at native position (i, j), {@code z} before the delta; {@code far} metres from the edge of an arm of
-     * half width {@code half} whose water stands at {@code level}. In {@code out}: how much of the ground is the river's (0 to
-     * 1), its age (0 youngest to 1), its salt (0 fresh to 1 sea), beach sand (0 to 1), and the way to the shore (m).
+     * The ground (m) at (i, j) native pixels from the corner of a delta's grid, {@code z} before the delta; {@code far} metres from the edge of an arm of
+     * half width {@code half} whose water stands at {@code level}, {@code cut} how open an old arm lies there (0 to 1). In {@code out}: how much of the ground is the river's (0 to
+     * 1), its age (0 youngest to 1), its salt (0 fresh to 1 sea), beach sand (0 to 1), the way to the shore (m), and the level of the plain's water (m).
      */
-    float height(RiverDelta d, float i, float j, float z, float far, float level, float half, float[] out) {
-        out[0] = out[1] = out[2] = out[3] = 0f;
+    float height(RiverDelta d, float i, float j, float z, float far, float level, float half, float cut, float[] out) {
+        out[0] = out[1] = out[2] = out[3] = out[5] = 0f;
         float away = d.at(d.away, i, j), dx = d.px * RES;
         // the delta's own country: its new land, the old plain beside its arms, the sea before it
         float old = 1f - sm((away - 0.12f * d.radius) / (0.25f * d.radius + 200f));
         old = Math.max(old, 1f - sm((far - 500f) / 800f));
         // (fading out before the grid's rim)
-        float rr = (i - d.oi) / d.px, cc = (j - d.oj) / d.px, rim = Math.min(Math.min(rr, cc), Math.min(d.n - rr, d.n - cc));
+        float rr = i / d.px, cc = j / d.px, rim = Math.min(Math.min(rr, cc), Math.min(d.n - rr, d.n - cc));
         old *= sm((rim - 1f) / 5f);
         if (old <= 0f) return z;
         // (metres from the grid's corner: the noise never sees the world's own coordinates)
-        float mi = (i - d.oi) * RES + 911f * (d.ci & 63), mj = (j - d.oj) * RES + 517f * (d.cj & 63);
+        float mi = i * RES + 911f * (d.ci & 63), mj = j * RES + 517f * (d.cj & 63);
         float rough = noise.GetNoise(mi / 230f, mj / 230f), fine = noise.GetNoise(mi / 75f + 31f, mj / 75f - 17f), wide = noise.GetNoise(mi / 620f - 53f, mj / 620f + 7f);
         float shore = d.at(d.shore, i, j) + 0.35f * dx * rough + 0.15f * dx * fine;
         out[4] = shore;
         DeltaGrowth g = d.growth;
+        // the shore's own kind, a little way into the water too (the edge of the land is drawn finer than here)
+        float born = Math.max(0f, Math.min(1f, d.at(d.age, i, j)));
+        float waves = sm((g.waveShare - 0.2f) / 0.35f) * Math.max(0f, Math.min(1f, d.at(d.open, i, j)));
+        // salt: from the shore inland, further where the tide is strong and away from the arms' fresh water
+        float salty = 250f + 2600f * g.tideShare(), salt = (float) Math.exp(-Math.max(0f, shore) / salty) * (1f - (0.55f - 0.35f * g.tideShare()) * (1f - sm(far / (4f * Math.min(half, 100f) + 150f))));
         if (shore <= 0f) {
+            float own = old * (1f - sm((-shore - 100f) / 200f));
+            if (away < 400f) {
+                out[0] = own;
+                out[1] = 1f - born;
+                out[2] = salt;
+                out[3] = waves;
+            }
             // before the shore: a shallow platform, then the delta's front falling away to the floor there was
-            float off = -shore, reach = 350f + 40f * (float) Math.sqrt(d.q);
+            float off = -shore + Math.min(-shore, 500f) * (0.45f * wide + 0.2f * rough), reach = 350f + 40f * (float) Math.sqrt(d.q);
             float bed = -0.5f - 3f * Math.min(1f, off / reach) - Math.max(0f, off - reach) * 0.02f + 0.35f * rough;
             // (never land)
             bed = Math.min(-0.3f, bed);
@@ -452,74 +561,86 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             float near = 1f - sm((away - 0.2f * d.radius) / (0.5f * d.radius));
             return bed > z ? z + (bed - z) * near : z;
         }
-        int r = Math.max(0, Math.min(d.n - 1, (int) rr)), c = Math.max(0, Math.min(d.n - 1, (int) cc)), x = r * d.n + c;
-        boolean fresh = away <= 0f || g.born[x] > 0f && g.born[x] <= 1f;
-        float born = fresh ? age(d, rr - 0.5f, cc - 0.5f) : 0f;
-        float waves = sm((g.waveShare - 0.2f) / 0.35f) * (fresh ? g.open[x] : 0f);
+        // (the river's own land passes into the old plain without a step)
+        float fresh = Math.max(1f - sm((away + 0.1f * dx) / (0.8f * dx)), 1f - sm((z + 0.3f) / 0.6f)), time = born;
+        born *= fresh;
+        waves *= fresh;
         // natural levees, higher where the river is older and larger; basins between them at the water's level
-        float side = 35f + 1.3f * half, levee = (0.75f + 0.9f * (1f - born)) * Math.min(1f, 0.5f + half / 80f);
+        float side = 35f + 1.3f * Math.min(half, 100f), levee = (0.75f + 0.9f * (1f - born)) * Math.min(1f, 0.5f + half / 80f);
         // (wettest in the middle between the arms, where the floods leave the least mud)
-        float basin = 0.62f + 0.3f * (1f - born) - 0.5f * sm(far / 600f) + 0.38f * wide + 0.28f * rough + 0.12f * fine;
+        // (and along the old shorelines, where bays were shut off: long hollows with a lake here and there)
+        float o = d.at(d.ridges, i, j), fold = (float) Math.floor(o), u = sm(o - fold), a = 6.2832f * time * (float) Math.pow(2.0, fold) + 0.9f * wide;
+        float ridge = 0.5f + 0.5f * ((1f - u) * (float) Math.cos(a) + u * (float) Math.cos(2f * a));
+        float basin = 0.62f + 0.3f * (1f - born) - 0.42f * sm(far / 600f) + 0.34f * wide + 0.14f * rough + 0.08f * fine + 0.34f * (ridge - 0.45f) * fresh;
         float h = basin + (levee + 0.3f * rough) * (float) Math.exp(-Math.max(0f, far) / side);
         if (waves > 0f) {
             // beaches one behind the other, each a ridge the storms built, with a wet hollow behind it
-            float count = d.radius / 190f, phase = born * count + 0.25f * wide;
-            float ridge = 0.5f + 0.5f * (float) Math.cos(6.2832f * phase);
+            // (where they would crowd every second one is left out)
             float beach = 0.12f + 1.7f * ridge * ridge + 0.2f * rough;
             h += (beach - h) * waves * sm(far / (1.5f * side));
         }
         // down to the water's edge
         float edge = sm(shore / (0.35f * dx + 25f));
         h = h * edge + (0.15f + 0.6f * waves) * (1f - edge);
+        // an arm that silted up: a long lake, marsh where it has filled
+        if (cut > 0f) h += (0.35f - 1.7f * cut - h) * Math.min(1f, 2.5f * cut);
         // a pool is a pool, not a film of water
         if (h < 0f) h = Math.min(-0.35f, 2f * h);
         // (the old plain beside a river that runs above the sea is flooded as it lies, not raised to the river)
-        float water = fresh ? Math.max(0f, level) : Math.max(0f, Math.min(level, z + 0.5f));
+        float water = Math.max(0f, Math.min(level, z + 0.5f));
+        water += (Math.max(0f, level) - water) * fresh;
         h += water;
-        float own = fresh ? 1f : old * (1f - sm((z - water - 1.5f) / 3.5f));
-        if (!fresh && z < water - 1f && z > -2f) own = Math.max(own, old);
+        out[5] = water;
+        float own = old * (1f - sm((z - water - 1.5f) / 3.5f));
+        if (z < water - 1f && z > -2f) own = Math.max(own, old);
+        own += (1f - own) * fresh;
         out[0] = own;
-        out[1] = fresh ? 1f - born : 1f;
-        // salt: from the shore inland, further where the tide is strong and away from the arms' fresh water
-        float salty = 250f + 2600f * g.tideShare();
-        out[2] = (float) Math.exp(-shore / salty) * (0.45f + 0.55f * sm(far / (4f * half + 150f)));
+        out[1] = 1f - born;
+        out[2] = salt;
         out[3] = waves * (1f - sm((shore - 70f) / 90f));
         return z + (h - z) * own;
     }
 
-    /** When the ground at row, column of the grid became land, 0 (old) to 1 (now), between the cells that are the river's. */
-    private static float age(RiverDelta d, float r, float c) {
-        int a = Math.max(0, Math.min(d.n - 2, (int) Math.floor(r))), b = Math.max(0, Math.min(d.n - 2, (int) Math.floor(c)));
-        float u = r - a, v = c - b, sum = 0f, ws = 0f;
-        for (int k = 0; k < 4; k++) {
-            float t = d.growth.born[(a + (k >> 1)) * d.n + b + (k & 1)], w = ((k >> 1) == 0 ? 1 - u : u) * ((k & 1) == 0 ? 1 - v : v) + 1e-4f;
-            if (t > 1f) t = 1f;
-            sum += w * t;
-            ws += w;
-        }
-        return sum / ws;
-    }
-
     /**
-     * What the biomes ask of a delta, for H x W pixels of {@code step} native pixels from (i0, j0): how much of the ground is the
-     * river's, its age, its salt and its beaches ({@link #height}); null where no delta lies.
+     * What the biomes ask of a delta, for native rows i0.., columns j0.. of an H x W window: how much of the ground is the river's,
+     * its age, its salt and its beaches ({@link #height}), one after the other; null where no delta lies.
+     *
+     * @param before the ground (m) there before the deltas
      */
-    float[][] biomes(int H, int W, float i0, float j0, float step, float[] elev) {
+    float[] biomes(int H, int W, int i0, int j0, float[] before) {
         if (!on()) return null;
-        List<RiverDelta> all = near(i0, j0, i0 + H * step, j0 + W * step);
+        List<RiverDelta> all = near(i0, j0, i0 + H, j0 + W);
         if (all.isEmpty()) return null;
-        float[][] o = new float[4][H * W];
-        float[] out = new float[5];
+        float[] o = new float[5 * H * W], out = new float[6];
         for (RiverDelta d : all) {
-            Beside b = beside(d, H, W, i0, j0, step);
+            Beside b = beside(d, H, W, i0, j0);
+            int oi = i0 - d.oi, oj = j0 - d.oj;
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++) {
                     int p = y * W + x;
-                    height(d, i0 + (y + 0.5f) * step, j0 + (x + 0.5f) * step, elev == null ? 0f : elev[p], b.far[p], b.level[p], b.half[p], out);
-                    if (out[0] <= o[0][p]) continue;
-                    for (int k = 0; k < 4; k++) o[k][p] = out[k];
+                    height(d, oi + y + 0.5f, oj + x + 0.5f, before[p], b.far[p], b.level[p], b.half[p], b.old[p], out);
+                    if (out[0] <= o[p]) continue;
+                    for (int k = 0; k < 4; k++) o[k * H * W + p] = out[k];
+                    o[4 * H * W + p] = out[5];
                 }
         }
         return o;
+    }
+
+    /** Adds the water before a delta's muddy shores to that behind barrier islands: waves lose their force on the mud. {@code lagoon} may be null, and the result too. */
+    byte[] sheltered(byte[] lagoon, int i0, int j0, int H, int W) {
+        if (!on() || near(i0, j0, i0 + H, j0 + W).isEmpty()) return lagoon;
+        float[] b = biomes(H, W, i0, j0, new float[H * W]);
+        if (b == null) return lagoon;
+        byte[] o = lagoon != null ? lagoon.clone() : new byte[H * W];
+        for (int p = 0; p < H * W; p++) if (b[p] > 0.5f && b[3 * H * W + p] < 0.5f) o[p] = 1;
+        return o;
+    }
+
+    /** Takes the beach off a delta's muddy shores ({@code zones} of {@link CoastStep}, per block): mud and marsh reach the water there. */
+    static void muddy(short[] zones, int H, int W, int i0, int j0, int scale) {
+        float[][] d = WaterContext.delta(H, W, i0, j0, scale);
+        if (d == null) return;
+        for (int p = 0; p < H * W; p++) if (d[0][p] > 0.5f && d[3][p] < 0.5f && CoastStep.isBeach(CoastStep.zone(zones[p]))) zones[p] = 0;
     }
 }

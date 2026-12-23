@@ -63,6 +63,8 @@ public final class DeltaGrowth {
     static final float BREAK_LONG = 2.2f, BREAK_SHARE = 0.55f;
     /** An arm left with less water than this (m^3/s) silts up. */
     static final float LEAST_Q = 12f;
+    /** The tide's water falls to a third every this share of the delta's length up an arm. */
+    static final float TIDE_UP = 0.2f;
     /** Cells of sea kept free at the grid's rim. */
     static final int RIM = 7;
 
@@ -97,6 +99,8 @@ public final class DeltaGrowth {
         public boolean mouth = true;
         /** Whether it was given up while the delta grew (its water went to the arm beside it). */
         public boolean dead;
+        /** Its share of the water when it silted up. */
+        public float was;
         /** When it began, 0 (oldest) to 1. */
         public float born;
         float dr, dc, turn, since, next, carry;
@@ -136,11 +140,12 @@ public final class DeltaGrowth {
 
     public final Site s;
     /** Land (1) and sea (0) as it was and as it is. */
-    public final float[] before, land;
+    public float[] before;
+    public final float[] land;
     /** When each cell became land, 0 to 1 (the end); 0 for the old land, 2 for the sea. */
-    public final float[] born;
+    public float[] born;
     /** How open to the waves each cell's shore lay when it became land, 0 to 1. */
-    public final float[] open;
+    public float[] open;
     public final List<Arm> arms = new ArrayList<>();
     /** Years it grew, steps taken, and the waves' share of the work at the old mouth (0 none, 0.5 as much sand as the river brings). */
     public float years;
@@ -148,11 +153,11 @@ public final class DeltaGrowth {
     public float waveShare;
 
     private final int n;
-    private final float[] iD;
+    private float[] iD;
     /** The arm (its number + 1) that runs over each cell, 0 where none does. */
-    private final short[] bed;
+    private short[] bed;
     /** Share of the waves that reach each shore cell; the land when its age was last noted. */
-    private final float[] reached, last;
+    private float[] reached, last;
     private int mouths = 1;
     private long rng;
 
@@ -168,6 +173,13 @@ public final class DeltaGrowth {
         bed = new short[n * n];
         land = new float[n * n];
         rng = s.seed;
+    }
+
+    /** Lets go of what only the growing needed. */
+    void trim() {
+        before = born = open = iD = reached = last = null;
+        bed = null;
+        s.z = s.energy = null;
     }
 
     /** Grows the delta of a site. */
@@ -287,7 +299,7 @@ public final class DeltaGrowth {
         }
         for (Arm m : arms) m.born = Math.min(1f, m.born / Math.max(end, 1e-3f));
         years = steps * dt / yr;
-        pools();
+        shut(pools());
         measure();
         for (int a = 0; a < arms.size(); a++) wind(a);
     }
@@ -312,11 +324,11 @@ public final class DeltaGrowth {
 
     /**
      * Water the delta has shut off. A long lake stays: a lagoon behind a spit, a bay between two old arms. A round one
-     * is a gap no arm happened to fill: it silts up from the floods round it.
+     * is a gap no arm happened to fill: it silts up from the floods round it. Returns the cells of the open sea.
      */
-    private void pools() {
+    private boolean[] pools() {
         int[] q = new int[n * n];
-        boolean[] seen = new boolean[n * n];
+        boolean[] seen = new boolean[n * n], sea = new boolean[n * n];
         for (int x0 = 0; x0 < n * n; x0++) {
             if (seen[x0] || land[x0] > 0.5f) continue;
             int head = 0, tail = 0;
@@ -343,17 +355,70 @@ public final class DeltaGrowth {
                     }
                 }
             }
-            if (out) continue;
+            if (out) {
+                for (int k = 0; k < tail; k++) sea[q[k]] = true;
+                continue;
+            }
             double m = tail, vr = rr / m - sr * sr / m / m + 0.08, vc = cc / m - sc * sc / m / m + 0.08, v = rc / m - sr * sc / m / m;
             double a = 0.5 * (vr + vc), b = Math.sqrt(0.25 * (vr - vc) * (vr - vc) + v * v);
             if (m >= 8 && a + b > 5.5 * (a - b)) continue;
+            // (as old as the youngest of its rim)
+            float age = 0f;
+            for (int k = 0; k < tail; k++) for (int d = -1; d <= 1; d++) for (int e = -1; e <= 1; e++) if (born[q[k] + d * n + e] <= 1f) age = Math.max(age, born[q[k] + d * n + e]);
             for (int k = 0; k < tail; k++) {
                 land[q[k]] = Math.max(land[q[k]], 0.8f);
-                born[q[k]] = 1f;
+                born[q[k]] = Math.min(age, 0.9f);
                 open[q[k]] = 0f;
             }
             // (and its rim, half land, with it)
             for (int k = 0; k < tail; k++) for (int d = -1; d <= 1; d++) for (int e = -1; e <= 1; e++) land[q[k] + d * n + e] = Math.max(land[q[k] + d * n + e], 0.8f);
+        }
+        return sea;
+    }
+
+    /** Arms that end before the open sea, in a bay the others have filled up round them, leave their water to those. */
+    private void shut(boolean[] sea) {
+        for (boolean more = true; more; ) {
+            more = false;
+            for (int a = 1; a < arms.size() && mouths > 1; a++) {
+                Arm m = arms.get(a);
+                if (!m.mouth || m.from < 0) continue;
+                int r = clamp(m.r[m.n - 1]), c = clamp(m.c[m.n - 1]);
+                boolean open = false;
+                for (int d = -4; d <= 4 && !open; d++)
+                    for (int e = -4; e <= 4 && !open; e++)
+                        open = d * d + e * e <= 16 && r + d >= 0 && c + e >= 0 && r + d < n && c + e < n && sea[(r + d) * n + c + e];
+                if (open) continue;
+                silt(a);
+                more = true;
+            }
+        }
+        // (and one that has only just forked still ends as one)
+        for (int a = 0; a < arms.size(); a++) {
+            Arm m = arms.get(a);
+            if (m.dead || m.mouth) continue;
+            int young = 0, old = 0;
+            for (Arm o : arms)
+                if (o.from == a && !o.dead) {
+                    if (o.mouth && o.n < 6) young++;
+                    else old++;
+                }
+            if (young == 0) continue;
+            for (int b = 0; b < arms.size(); b++) {
+                Arm o = arms.get(b);
+                if (o.from != a || o.dead || !o.mouth || o.n >= 6) continue;
+                if (old > 0) silt(b);
+                else {
+                    o.dead = true;
+                    o.mouth = false;
+                    o.share = 0f;
+                    mouths--;
+                }
+            }
+            if (old == 0) {
+                m.mouth = true;
+                mouths++;
+            }
         }
     }
 
@@ -624,7 +689,7 @@ public final class DeltaGrowth {
         m.mouth = false;
         m.dead = true;
         mouths--;
-        float share = m.share;
+        float share = m.was = m.share;
         m.share = 0f;
         lose(m.from, id, share);
     }
@@ -642,7 +707,7 @@ public final class DeltaGrowth {
         Arm m = arms.get(up);
         if (m.from < 0) return;
         m.dead = true;
-        float all = m.share;
+        float all = m.was = Math.max(m.share, share);
         m.share = 0f;
         lose(m.from, up, all);
     }
@@ -657,7 +722,7 @@ public final class DeltaGrowth {
         float w = HydroNetwork.width(Math.max(LEAST_Q, m.share * s.q));
         if (s.tide <= 0f) return w;
         float d = below[id] + 0.25f * (m.n - 1 - k);
-        return w * (float) Math.pow(1f + s.tide * Math.exp(-d / Math.max(4f, 0.3f * length)), 0.8);
+        return w * (1f + s.tide * (float) Math.exp(-d / Math.max(4f, TIDE_UP * length)));
     }
 
     /**

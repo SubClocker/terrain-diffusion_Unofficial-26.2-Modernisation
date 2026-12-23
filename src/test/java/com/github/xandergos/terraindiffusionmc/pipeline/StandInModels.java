@@ -12,6 +12,9 @@ public final class StandInModels implements OnnxModel.Stand {
     /** Height (in the decoder's units) of the texture. */
     private static final float TEX = 3f;
 
+    /** Height (m) under which land is pressed flat towards the coast, 0 for none: the ground of a large river's lowest valley, which falls by less than a metre a kilometre. */
+    public static float flat = 0f;
+
     public static void use() {
         OnnxModel.stand = (name, inputs) -> metered(new StandInModels(), name, inputs);
     }
@@ -97,6 +100,8 @@ public final class StandInModels implements OnnxModel.Stand {
                         float fy = y - y0, fx = xx - q0;
                         float e = v[y0 * 4 + q0] * (1 - fy) * (1 - fx) + v[y0 * 4 + q0 + 1] * (1 - fy) * fx
                                 + v[(y0 + 1) * 4 + q0] * fy * (1 - fx) + v[(y0 + 1) * 4 + q0 + 1] * fy * fx;
+                        // (the elevation comes as its square root)
+                        if (flat > 0f && e > 0f) e *= e * e / (e * e + flat);
                         target = (e - WorldPipeline.LOWFREQ_MEAN) / WorldPipeline.LOWFREQ_STD;
                     }
                     int k = x0 + ch * n + r * S + c;

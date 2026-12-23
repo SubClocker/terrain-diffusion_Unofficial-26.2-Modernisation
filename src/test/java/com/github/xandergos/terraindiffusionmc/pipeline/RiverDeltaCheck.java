@@ -1,0 +1,204 @@
+package com.github.xandergos.terraindiffusionmc.pipeline;
+
+import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
+import com.github.xandergos.terraindiffusionmc.hydro.RiverDelta;
+import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Self-checking test of deltas (run its main; argument GAMEDIR as for the golden check). On made-up ground ({@link StandInModels}),
+ * at the mouth of a river of over 100 m³/s, once as its coast is, once ruled by the river, once by the waves and once by the tide:
+ * <ul>
+ *   <li>all mouths together carry what the river brings;</li>
+ *   <li>the ground and the arms are the same to the last bit whichever window is asked for, and in whatever order;</li>
+ *   <li>the new land is low, and beaches lie where the waves rule and not where the river does;</li>
+ *   <li>in the finished tiles at scale 8 and 4 every river column holds water, and a block border between two tiles has the same
+ *       water on both sides.</li>
+ * </ul>
+ */
+public final class RiverDeltaCheck {
+    private static final int CI = 127, CJ = 39;
+    private static int bad;
+
+    private static void say(boolean good, String text, Object... a) {
+        if (!good) bad++;
+        System.out.println((good ? "ok    " : "FAIL  ") + String.format(Locale.ROOT, text, a));
+    }
+
+    /** The deltas of the open world with their sand, waves and tide set by hand (factor, factor, half range in m). */
+    private static RiverDeltas forced(WorldPipeline p, float sand, float waves, float tide) throws Exception {
+        Field source = RiverDeltas.class.getDeclaredField("source");
+        source.setAccessible(true);
+        RiverDeltas.Source o = (RiverDeltas.Source) source.get(p.deltas());
+        if (o instanceof Forced f) o = f.own;
+        RiverDeltas d = new RiverDeltas(new Forced(o, sand, waves, tide), p.hydro(), p.rivers(), 7L, false);
+        Field deltas = WorldPipeline.class.getDeclaredField("deltas");
+        deltas.setAccessible(true);
+        deltas.set(p, d);
+        p.rivers().setDeltas(d);
+        Field cache = LocalTerrainProvider.class.getDeclaredField("CACHE");
+        cache.setAccessible(true);
+        ((Map<?, ?>) cache.get(null)).clear();
+        return d;
+    }
+
+    private record Forced(RiverDeltas.Source own, float sand, float wave, float half) implements RiverDeltas.Source {
+        @Override
+        public float[] lowfreq(int li0, int lj0, int li1, int lj1) {
+            return own.lowfreq(li0, lj0, li1, lj1);
+        }
+
+        @Override
+        public float[] waves(float i, float j) {
+            float[] e = own.waves(i, j).clone();
+            for (int k = 0; k < e.length; k++) e[k] *= wave;
+            return e;
+        }
+
+        @Override
+        public float tide(float i, float j) {
+            return half >= 0f ? half : own.tide(i, j);
+        }
+
+        @Override
+        public float load(float kg) {
+            return kg * sand;
+        }
+    }
+
+    private static long hash(RiverRouter.CellRivers c) {
+        long h = 17;
+        for (RiverRouter.Reach r : c.reaches)
+            for (int k = 0; k < r.n; k++) {
+                h = 31 * h + Float.floatToIntBits(r.i[k]);
+                h = 31 * h + Float.floatToIntBits(r.j[k]);
+                h = 31 * h + Float.floatToIntBits(r.level[k]);
+                h = 31 * h + Float.floatToIntBits(r.halfWidth[k]);
+            }
+        return h;
+    }
+
+    private static void one(WorldPipeline p, String name, float sand, float waves, float tide) throws Exception {
+        RiverDeltas all = forced(p, sand, waves, tide);
+        RiverDelta d = all.delta(CI, CJ);
+        if (d == null) {
+            say(name.equals("as it is"), "%s: no delta", name);
+            return;
+        }
+        float sum = 0f;
+        int mouths = 0;
+        for (RiverRouter.Reach r : d.arms)
+            if (r.mouth) {
+                sum += r.discharge[r.n - 1];
+                mouths++;
+            }
+        say(Math.abs(sum - d.q) <= 0.02f * d.q, "%s: the river brings %.0f m3/s, its %d mouth(s) carry %.1f", name, d.q, mouths, sum);
+
+        // the ground: in one piece, then in uneven pieces from the other end, of deltas grown afresh
+        int w = Math.min(560, (int) (d.n * d.px)), i0 = d.oi + ((int) (d.n * d.px) - w) / 2, j0 = d.oj + ((int) (d.n * d.px) - w) / 2;
+        float[] whole = p.getFineElevation(i0, j0, i0 + w, j0 + w);
+        int a0 = Math.floorDiv(i0, HydroNetwork.CELL), a1 = Math.floorDiv(i0 + w, HydroNetwork.CELL), b0 = Math.floorDiv(j0, HydroNetwork.CELL), b1 = Math.floorDiv(j0 + w, HydroNetwork.CELL);
+        List<Long> cells = new ArrayList<>();
+        for (int a = a0; a <= a1; a++) for (int b = b0; b <= b1; b++) cells.add(hash(p.rivers().cell(a, b)));
+        float[] land = all.biomes(w, w, i0, j0, p.getElevationBeforeDeltas(i0, j0, i0 + w, j0 + w));
+        forced(p, sand, waves, tide);
+        int k = cells.size(), other = 0, off = 0;
+        for (int a = a1; a >= a0; a--) for (int b = b1; b >= b0; b--) if (cells.get(--k) != hash(p.rivers().cell(a, b))) other++;
+        for (int i = w; i > 0; i -= 97)
+            for (int j = w; j > 0; j -= 131) {
+                int y0 = Math.max(0, i - 97), x0 = Math.max(0, j - 131);
+                float[] part = p.getFineElevation(i0 + y0, j0 + x0, i0 + i, j0 + j);
+                for (int y = y0; y < i; y++) for (int x = x0; x < j; x++) if (Float.floatToIntBits(part[(y - y0) * (j - x0) + x - x0]) != Float.floatToIntBits(whole[y * w + x])) off++;
+            }
+        say(off == 0 && other == 0, "%s: grown again and asked in pieces from the other end, %d of %d pixels and the rivers of %d of %d cells differ", name, off, w * w, other, cells.size());
+
+        int n = 0, high = 0, beach = 0, water = 0;
+        float top = 0f;
+        for (int x = 0; x < w * w; x++) {
+            if (land[x] < 0.99f || land[w * w + x] >= 0.999f) continue;   // (the river's new land alone)
+            if (whole[x] < 0f) {
+                water++;
+                continue;
+            }
+            n++;
+            float over = whole[x] - land[4 * w * w + x];
+            top = Math.max(top, over);
+            if (over > 3.5f) high++;
+            if (land[3 * w * w + x] > 0.5f) beach++;
+        }
+        say(n > 0 && high < 0.002f * n, "%s: %d pixels of new land, the highest %.1f m over the water beside it, %d over 3.5 m, %d under water", name, n, top, high, water);
+        if (name.equals("waves")) say(beach > 0.005f * n, "%s: %d pixels of beach", name, beach);
+        if (name.equals("river")) say(beach == 0, "%s: %d pixels of beach", name, beach);
+
+        // finished tiles at the mouths and on the plain
+        Field scale = WorldScaleManager.class.getDeclaredField("currentScale");
+        scale.setAccessible(true);
+        for (int s : new int[]{8, 4}) {
+            scale.set(null, s);
+            int river = 0, dry = 0, edge = 0, step = 0, seen = 0;
+            for (RiverRouter.Reach r : d.arms) {
+                if (!r.mouth || seen >= 3) continue;
+                seen++;
+                int z = Math.floorDiv(Math.round(r.i[r.n - 5] * s), 256) * 256, x = Math.floorDiv(Math.round(r.j[r.n - 5] * s), 256) * 256;
+                var l = LocalTerrainProvider.getInstance().fetchHeightmap(z, x, z + 256, x + 256);
+                var m = LocalTerrainProvider.getInstance().fetchHeightmap(z, x + 256, z + 256, x + 512);
+                for (var t : List.of(l, m)) {
+                    if (t.water == null) continue;
+                    for (int y = 0; y < 256; y++) for (int c = 0; c < 256; c++) {
+                        if (t.water[y][c] == LocalTerrainProvider.HeightmapData.NO_WATER) continue;
+                        river++;
+                        if (HeightConverter.convertToMinecraftHeight(t.heightmap[y][c], s) >= HeightConverter.convertToMinecraftHeight(t.water[y][c], s)) dry++;
+                    }
+                }
+                if (l.water == null || m.water == null) continue;
+                for (int y = 0; y < 256; y++) {
+                    if (l.water[y][255] == LocalTerrainProvider.HeightmapData.NO_WATER || m.water[y][0] == LocalTerrainProvider.HeightmapData.NO_WATER) continue;
+                    edge++;
+                    if (HeightConverter.convertToMinecraftHeight(l.water[y][255], s) != HeightConverter.convertToMinecraftHeight(m.water[y][0], s)) step++;
+                }
+            }
+            say(river > 0 && dry == 0 && step == 0, "%s, scale %d: %d river columns at the mouths, %d without water; %d places where water crosses a tile's border, %d with a step", name, s, river, dry, edge, step);
+        }
+        scale.set(null, 8);
+    }
+
+    public static void main(String[] a) throws Exception {
+        Path gameDir = Path.of(a[0]);
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        Class<?> fl = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
+        Object loader = fl.getField("INSTANCE").get(null);
+        Method sgd = fl.getDeclaredMethod("setGameDir", Path.class);
+        sgd.setAccessible(true);
+        sgd.invoke(loader, gameDir);
+        Field cfd = fl.getDeclaredField("configDir");
+        cfd.setAccessible(true);
+        cfd.set(loader, gameDir.resolve("config"));
+        StandInModels.use();
+        PipelineModels.load();
+        Field scale = WorldScaleManager.class.getDeclaredField("currentScale");
+        scale.setAccessible(true);
+        scale.set(null, 8);
+        ContinentSize.set(ContinentSize.DEFAULT);
+        WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, 8);
+        LocalTerrainProvider.init(4940325895194806924L);
+        WorldPipeline p = LocalTerrainProvider.livePipeline();
+        one(p, "as it is", 1f, 1f, -1f);
+        one(p, "river", 60f, 0.15f, 0.05f);
+        one(p, "waves", 40f, 1f, 0.05f);
+        one(p, "tide", 40f, 0.12f, 170f);
+        System.out.println(bad == 0 ? "all good" : bad + " failed");
+        System.exit(bad == 0 ? 0 : 1);
+    }
+}
