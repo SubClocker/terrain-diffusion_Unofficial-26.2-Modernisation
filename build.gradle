@@ -252,6 +252,16 @@ def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
 }
 check.dependsOn rapidsCheck
 
+// What the server's thread asks of the terrain may not wait for a tile that is not at hand (half a minute; see the class).
+def serverWaitsCheck = tasks.register('serverWaitsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when fields or trees of the running world would hold the server until terrain is made anew.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ServerWaitsCheck'
+    maxHeapSize = '384m'
+}
+check.dependsOn serverWaitsCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)

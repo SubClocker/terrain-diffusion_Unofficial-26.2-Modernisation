@@ -440,11 +440,16 @@ public final class SoilColumn {
     /**
      * The soil order and profile at (x, z) for a biome entry, built outside the surface rules (for
      * farming, maps and other features, e.g. landslide scars exposing the lower horizons through
-     * {@link #blockAt}). Not cached.
+     * {@link #blockAt}). Not cached. It waits for terrain that is not at hand: the server's thread asks {@link #known} first.
      */
     public static SoilColumn at(int x, int z, SoilCatalogue.Entry e) {
         SoilColumn c = new SoilColumn(x, z);
         c.build(e, SoilLattice.values(x, z));
         return c;
+    }
+
+    /** Whether {@link #at} answers at (x, z) without waiting; if not, the terrain it needs is made in the background. */
+    public static boolean known(int x, int z) {
+        return com.github.xandergos.terraindiffusionmc.world.Loaded.terrain((x & ~15) + 8, (z & ~15) + 8, 8 + SoilLattice.reach());
     }
 }

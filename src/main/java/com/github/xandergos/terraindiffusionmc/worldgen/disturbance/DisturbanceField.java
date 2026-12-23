@@ -34,7 +34,7 @@ public final class DisturbanceField {
     /** Fire history horizon (years): older stands are mature. */
     static final float H = 120f;
 
-    static final int R = 16, W = 16 + 2 * R;
+    public static final int R = 16, W = 16 + 2 * R;
     static final int RC = 7, RF = 2, RS = 8, RH = 8, MARCH = 8;
     static final int CHUTE_MIN_W = 12, SLIDE_MIN_W = 6, GAP_MIN_AREA = 100;
     /** Calibration of seed acceptance (see the design: chutes 8-20 % of steep forest at aval 1, gaps 1-5 %). */

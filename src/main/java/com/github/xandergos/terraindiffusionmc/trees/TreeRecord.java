@@ -45,6 +45,8 @@ public final class TreeRecord {
     long next;
     /** It is due and waits for its turn; not kept. */
     boolean waits;
+    /** A look at it was put off because the land it reaches into is not finished; not kept. */
+    boolean late;
 
     public boolean is(int flag) {
         return (flags & flag) != 0;
