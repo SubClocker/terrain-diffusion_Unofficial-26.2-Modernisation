@@ -6,7 +6,8 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "BlockRendererIrisPlantMixin",
-    "BlockRendererShadeMixin"
+    "BlockRendererShadeMixin",
+    "LevelSliceSourceMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -128,6 +128,14 @@
     "terrain-diffusion-mc:broom_pod",
     "terrain-diffusion-mc:ocotillo_seeds",
     "terrain-diffusion-mc:prickly_pear_fruit",
-    "terrain-diffusion-mc:agave_seeds"
+    "terrain-diffusion-mc:agave_seeds",
+    "terrain-diffusion-mc:orchard_apple",
+    "terrain-diffusion-mc:pear",
+    "terrain-diffusion-mc:almond",
+    "terrain-diffusion-mc:orange",
+    "terrain-diffusion-mc:mulberries",
+    "terrain-diffusion-mc:walnut",
+    "terrain-diffusion-mc:poplar_cutting",
+    "terrain-diffusion-mc:common_fig"
   ]
 }

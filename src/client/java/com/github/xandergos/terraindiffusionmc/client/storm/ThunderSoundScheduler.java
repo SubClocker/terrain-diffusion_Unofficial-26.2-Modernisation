@@ -1,11 +1,12 @@
 package com.github.xandergos.terraindiffusionmc.client.storm;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
+import com.github.xandergos.terraindiffusionmc.client.ambient.PlacedSound;
+import com.github.xandergos.terraindiffusionmc.client.ambient.SoundPhysicsLink;
 import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherSounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.sounds.SoundEvent;
@@ -21,7 +22,8 @@ import java.util.List;
  * was shown, and it is played the tick the front reaches where the listener is now (so a listener who moves towards
  * or away from the storm hears it sooner or later, exactly). Distances are in real metres. Loudness, band, pitch and
  * length come from {@link ThunderAcoustics}. The sound has no attenuation (its level is set here, so vanilla's range
- * never cuts it) and stays 8 blocks from the listener, towards the flash, so it is heard from where the storm is.
+ * never cuts it) and stays 8 blocks from the listener, towards the flash, so it is heard from where the storm is (24 blocks and
+ * under the sky where Sound Physics Remastered is to let walls muffle it).
  * At most {@link #MAX_PLAYING} thunder sounds play at once; one that comes within 0.7 s of a louder one is merged
  * into it (not played), so a squall line does not exhaust the sound channels. Client thread only.
  */
@@ -164,6 +166,7 @@ public final class ThunderSoundScheduler {
             if (v <= 0f) continue;
             Thunder t = new Thunder(WeatherSounds.THUNDER[k][len], v, pitch, dir, level, now,
                     now + 20.0 * WeatherSounds.THUNDER_SECONDS[len] / pitch);
+            SoundPhysicsLink.start(t);
             sounds.play(t);
             PLAYING.add(t);
             playedCount++;
@@ -175,14 +178,14 @@ public final class ThunderSoundScheduler {
         return new long[]{playedCount, mergedCount};
     }
 
-    /** One thunder sound, kept 8 blocks from the listener towards where it came from. */
-    static final class Thunder extends AbstractTickableSoundInstance {
+    /** One thunder sound, kept near the listener towards where it came from. */
+    static final class Thunder extends PlacedSound {
         final Vec3 dir;
         final float loudness;
         final double started, until;
 
         Thunder(SoundEvent event, float volume, float pitch, Vec3 dir, float loudness, double started, double until) {
-            super(event, SoundSource.WEATHER, SoundInstance.createUnseededRandom());
+            super(event, SoundSource.WEATHER);
             this.volume = volume;
             this.pitch = pitch;
             this.dir = dir;
@@ -198,13 +201,21 @@ public final class ThunderSoundScheduler {
 
         private void place() {
             Vec3 ear = Minecraft.getInstance().gameRenderer.mainCamera().position();
+            ClientLevel level = Minecraft.getInstance().level;
+            if (SoundPhysicsLink.on() && level != null) {   // out under the sky, so that walls are between
+                Vec3 p = outside(level, ear.x, ear.y, ear.z, dir.x, dir.y, dir.z);
+                this.x = p.x;
+                this.y = p.y;
+                this.z = p.z;
+                return;
+            }
             this.x = ear.x + dir.x * 8.0;
             this.y = ear.y + dir.y * 8.0;
             this.z = ear.z + dir.z * 8.0;
         }
 
         @Override
-        public void tick() {
+        protected void move() {
             place();
         }
     }

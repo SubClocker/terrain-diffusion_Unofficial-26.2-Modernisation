@@ -19,7 +19,7 @@ Contents:
 | Block | What grows on it |
 |---|---|
 | Grass block | Dense blades up to about half a block high, in patches of taller and shorter grass, tinted by the biome like the block |
-| Grass block, podzol or mycelium under 1 to 3 layers of snow | Frosted stalks standing out of the snow, fewer the deeper it is |
+| Grass block, podzol or mycelium under 1 layer of snow | Frosted stalks standing out of the snow. Deeper snow covers them |
 | Podzol | Few, uneven shoots |
 | Mycelium, crimson and warped nylium | Low threads |
 | Moss block, pale moss block | A low, dense cushion |
@@ -47,7 +47,7 @@ restart is needed.
 | Distance | 2 to 32 chunks | 8 chunks | See [Distance](#distance) |
 
 In the settings file these are `short_grass`, `short_grass_density`, `short_grass_height`, `shaggy_leaves`,
-`shaggy_leaves_density` and `foliage_detail_distance` (see [[HUD Settings and Maps]]).
+`shaggy_leaves_density` and `foliage_detail_distance` (see [[All Settings]]).
 
 ## Resource packs
 

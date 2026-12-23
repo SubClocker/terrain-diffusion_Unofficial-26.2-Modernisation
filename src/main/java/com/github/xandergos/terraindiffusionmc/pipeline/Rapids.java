@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -44,7 +45,8 @@ final class Rapids {
         NOISE.SetFrequency(1f);
     }
 
-    private static final Map<RiverRouter.Reach, Rapids> CACHE = new WeakHashMap<>();
+    /** By the size of a block (m): the ground of the tiles and that of the 30 m maps is made of the same reaches. */
+    private static final Map<Float, Map<RiverRouter.Reach, Rapids>> CACHE = WorldCaches.kept(new HashMap<>());
     private static final Rapids NONE = new Rapids(null, 0, 0f, null, null, null);
 
     /** The reach's own position and level along its middle (not the reach: it is the key this is kept by). */
@@ -76,15 +78,22 @@ final class Rapids {
         }
     }
 
+    /** For checks. */
+    boolean sameAs(Rapids o) {
+        return lanes == o.lanes && ds == o.ds && Arrays.equals(to, o.to) && Arrays.equals(share, o.share) && Arrays.equals(pile, o.pile);
+    }
+
     /** The shape of a reach's steps, or null for a narrow one, an old channel or one without fall. */
     static Rapids of(RiverRouter.Reach r, List<RiverRouter.Reach> all, float bm) {
         synchronized (CACHE) {
-            Rapids c = CACHE.get(r);
+            Map<RiverRouter.Reach, Rapids> made = CACHE.get(bm);
+            Rapids c = made == null ? null : made.get(r);
             if (c != null) return c == NONE ? null : c;
         }
+        int world = WorldCaches.number();
         Rapids c = build(r, all, bm);
         synchronized (CACHE) {
-            CACHE.put(r, c == null ? NONE : c);
+            if (WorldCaches.open(world)) CACHE.computeIfAbsent(bm, k -> new WeakHashMap<>()).put(r, c == null ? NONE : c);
         }
         return c;
     }
@@ -273,16 +282,19 @@ final class Rapids {
      * @param s  distance along the reach (m)
      * @param nl distance from its middle (m, signed)
      * @param w  its width (m)
-     * @return how high the rock stands over the water above it: -1 none, 0 level with it, 1 a block over it
+     * @return how far into a rock it stands (growing by about {@link #RIM} a block), below 0 beside it; from {@link #HIGH} on
+     *         the rock stands a block over the water above it, else level with it
      */
-    int rock(float s, float nl, float w, float bm, int blocks) {
+    float rock(float s, float nl, float w, float bm, int blocks) {
         float a = Math.max(8f, Math.min(20f, w / bm / 6f)), x = nl / bm, y = s / bm;
         // (gathered here, wide open there; never a comb of single blocks)
         float v = NOISE.GetNoise(x / a, y / (2.5f * a) + 31.7f) + 0.22f * NOISE.GetNoise(x / 6f + 77.1f, y / 7f)
                 + 0.45f * NOISE.GetNoise(x / (3.5f * a) - 12.9f, y / (4f * a) + 55.3f);
-        float over = v - (0.42f - 0.05f * Math.min(4, blocks)) - 1.5f * (1f - share(s));
-        return over < 0f ? -1 : over > 0.28f ? 1 : 0;
+        return v - (0.42f - 0.05f * Math.min(4, blocks)) - 1.5f * (1f - share(s));
     }
+
+    /** What {@link #rock} grows by over a block towards a rock, about, and from where on that stands higher. */
+    static final float RIM = 0.4f, HIGH = 0.28f;
 
     private static float smooth(float x) {
         return RiverRouter.smoothstepPublic(clamp01(x));

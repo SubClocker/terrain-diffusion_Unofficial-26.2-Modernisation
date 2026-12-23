@@ -18,7 +18,7 @@ import java.nio.ByteBuffer;
  * mc_Entity      2 short   nothing (see {@link #MARK})
  * mc_midTexCoord 2 float   the middle of the water's sprite in the block atlas + how far the waves have carried the water (x, z), whole numbers, 1/64 block
  * at_tangent     4 byte    east; {@link #MARK}
- * at_midBlock    4 byte    the water's tint (0..127 a channel); 0
+ * at_midBlock    4 byte    the water's tint (0..127 a channel); the ground's colour (SurfMesh.bed)
  * </pre>
  */
 final class SurfVertices {
@@ -82,7 +82,7 @@ final class SurfVertices {
             MemoryUtil.memPutFloat(p + 36, spriteU + steps(v[o + SurfMesh.DX]));
             MemoryUtil.memPutFloat(p + 40, spriteV + steps(v[o + SurfMesh.DZ]));
             MemoryUtil.memPutInt(p + 44, MARK << 24 | 0x7F);
-            MemoryUtil.memPutInt(p + 48, kind == SurfMesh.RIVER ? river : colour);
+            MemoryUtil.memPutInt(p + 48, (kind == SurfMesh.RIVER ? river : colour) | m.bedAt(o) << 24);
         }
         long q = MemoryUtil.memAddress(indices);
         for (int i = 0; i < indexCount; i++) MemoryUtil.memPutInt(q + 4L * i, m.indices[i]);

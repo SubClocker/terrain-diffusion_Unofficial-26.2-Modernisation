@@ -69,12 +69,12 @@ public final class Waterfalls {
     }
 
     /** Bounded, thread-safe LRU keyed by cell; an entry is valid for one source cell and version. */
-    private static final Map<Long, Shaped> CACHE = new LinkedHashMap<>(128, 0.75f, true) {
+    private static final Map<Long, Shaped> CACHE = com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches.kept(new LinkedHashMap<Long, Shaped>(128, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, Shaped> e) {
             return size() > 256;
         }
-    };
+    });
 
     /** The cell's reaches with their waterfalls (the cell itself when the world has none). */
     public static RiverRouter.CellRivers shape(RiverRouter.CellRivers cr) {
@@ -95,16 +95,15 @@ public final class Waterfalls {
             Shaped e = CACHE.get(key);
             if (e != null && e.src == cr && e.version == v && e.scale == scale) return e;
         }
+        int world = com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches.number();
         Shaped e = build(cr, v, scale);
-        synchronized (CACHE) {
-            CACHE.put(key, e);
-        }
+        com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches.put(CACHE, key, e, world);
         return e;
     }
 
     // ------------------------------------------------------------------
 
-    private record Cand(int reach, int a, int b, float h, float q, float drop, float len, float poolS) {
+    private record Cand(int reach, int a, int b, float h, float q, float drop, float len, float poolS, boolean layered) {
     }
 
     private static Shaped build(RiverRouter.CellRivers cr, int version, int scale) {
@@ -279,7 +278,7 @@ public final class Waterfalls {
         float h = Math.round(Math.min(f * drop, H_MAX_M) / bm) * bm;
         if (h < 3f * bm) return null;
         float poolS = Math.min(0.1f * sz, 0.5f * bg);
-        return new Cand(id, a, b, h, q, drop, len, poolS);
+        return new Cand(id, a, b, h, q, drop, len, poolS, layered);
     }
 
     /** The reach with a fall at vertex c.a: lowered below the lip until it meets the routed level. */
@@ -318,6 +317,15 @@ public final class Waterfalls {
             float ws = clamp(d / Math.max(1f, x.halfWidth[a]), 0f, 1f);
             hw[k] *= 1f + widen * wgt * ws;
         }
+        // the gorge the fall has worn back is as wide at its foot as the fall and a few blocks more by
+        // its discharge, and opens downstream in a V. Only a hard layer over a softer one, worn away
+        // from under it, stands as a wide headwall (an amphitheatre) behind a larger fall
+        float beside = bm * (2.5f + Math.min(4f, (float) Math.sqrt(q))), open = 0.6f;
+        if (c.layered) {
+            beside += 2f * bm * Math.min(4f, (float) Math.sqrt(q));
+            open = 0.9f;
+        }
+        for (int k = a + 1; k < n && beside + open * (x.along[k] - s0) < x.bank[k]; k++) x.bank[k] = beside + open * (x.along[k] - s0);
         return x;
     }
 

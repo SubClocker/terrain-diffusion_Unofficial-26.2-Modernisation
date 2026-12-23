@@ -75,6 +75,7 @@ sourceSets {
     // either, and the mixins apply only when Sodium is installed.
     sodiumStubs {
         java { srcDir 'stubs/sodium' }
+        compileClasspath += sourceSets.client.compileClasspath
     }
     client {
         compileClasspath += sourceSets.modmenuStubs.output
@@ -220,6 +221,36 @@ task pipelineTest(type: JavaExec, dependsOn: compileJava) {
     mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.PipelineTest'
     jvmArgs '-Xmx8g'
 }
+
+// No step that shapes the ground may read the climate of what lives on it (a second; see the class).
+def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a step that shapes the ground asks for the climate of what lives on it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ReliefClimateCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn reliefClimateCheck
+
+// Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
+def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails on a static field that may keep something of one world for the next.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.WorldCachesCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn worldCachesCheck
+
+// The rapids of a river may not depend on who asked for them first (a few seconds; see the class).
+def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the shape of a river\'s rapids depends on the size of the blocks asked for before.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.RapidsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn rapidsCheck
 
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)

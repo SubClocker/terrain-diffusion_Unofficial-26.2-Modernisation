@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.mixin;
 
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack;
 import com.github.xandergos.terraindiffusionmc.worldgen.SnowSlope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.LevelReader;
@@ -26,6 +27,8 @@ public class SimpleBlockFeatureSnowMixin {
     private boolean terrainDiffusion$noSnowOnSteep(BlockState state, LevelReader level, BlockPos pos,
                                                    FeaturePlaceContext<SimpleBlockConfiguration> context) {
         if (!state.canSurvive(level, pos)) return false;
+        // the snowpack lays the snow of the day; no patches of old snow in summer
+        if (state.is(Blocks.SNOW) && Snowpack.on() && SeaLevelShift.isOurs(context.chunkGenerator())) return false;
         return !(state.is(Blocks.SNOW) && SeaLevelShift.isOurs(context.chunkGenerator())
                 && SnowSlope.tooSteepTerrain(pos.getX(), pos.getZ()));
     }

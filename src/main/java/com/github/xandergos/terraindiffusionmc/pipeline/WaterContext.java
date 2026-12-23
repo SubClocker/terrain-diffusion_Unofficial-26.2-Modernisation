@@ -88,6 +88,8 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         float[] t;
         try {
             t = TopoIndices.window(p, LocalTerrainProvider.cacheStamp(), ni0, nj0, ni1, nj1);
+        } catch (LocalTerrainProvider.Unwanted e) {
+            throw e;
         } catch (RuntimeException e) {
             LOG.warn("Topographic indices failed at native ({}, {})", ni0, nj0, e);
             return null;

@@ -78,13 +78,22 @@ The world reads this table everywhere a coast might carry a barrier:
 
 A barrier needs all of the following. Each condition fades in smoothly rather than switching at a hard edge:
 
-- **A gentle shelf.** BRIE's geometry has to leave a lagoon at least ~300 m wide behind the barrier. On steep
-  shelves the barrier welds to the mainland and stays a plain beach.
+- **A gentle shelf.** From the shore to the shelf's edge, 130 m deep, the sea floor may fall by no more than about
+  5.9 m per kilometre: a shelf of 22 km or more. Glaeser (1978) measured shelves at 2619 places. Of the barrier islands
+  on trailing margins, 75 % stand on coasts whose shelf falls 0.57 m/km on average, 19 % on such of 2.4 m/km and 6 % on
+  such of 5.9 m/km (known to us from the paper's abstract only). Taking the last figure as the limit is our own choice.
+  The way to the edge is measured over the sea, on the coarse map.
+- **Room for a lagoon.** BRIE's geometry has to leave a lagoon at least ~300 m wide behind the barrier. Where the
+  floor near the shore is too steep, the barrier welds to the mainland and stays a plain beach.
+- **No volcanic coast.** Within 2 km of volcanic rock there is no barrier. Such coasts are steep and young and have no
+  store of sand. The distance is our own choice.
 - **Waves strong enough to build it.** `H` must be about 0.4 m or more. On a mostly enclosed sea it often is not.
 - **Tides that leave the coast wave-dominated.** The tide amplitude must stay below about 1.2 m.
 - **A shoreface that is not oversteepened.** `β` must stay below about 0.8 times the equilibrium shoreface slope.
-- **A soft mainland shore.** High or steep ground at the water's edge (rocky coasts) rules a barrier out, and so do
-  the cliffed coasts of planet worlds.
+- **A low, soft mainland.** In this mod barrier islands belong to coastal plains. The land within about 2 km of the shore behind the
+  lagoon may stand up to 15 m above the sea on average; from 40 m on there is no barrier. The same holds for the first
+  480 m of any shore within 1.4 km of it. The cliffed coasts of planet worlds have none either. These heights and
+  distances are the mod's own choice, not taken from a study.
 - **Open water in winter.** Coasts with a sea-level temperature below about 4 °C carry sea ice, and get no barrier.
 - **No delta nearby.** A river that builds a delta (40 m³/s or more, the DeltaRCM threshold of the river router)
   must not reach the sea within about 10 km.
@@ -103,13 +112,20 @@ landward:
 2. **Barrier.** The barrier has BRIE's equilibrium width and height for the local wave height, tide and slope, with
    ±15% variation along the shore. It rises over its first 40 m (the beach itself is left to the beach and dune
    pass) and lowers by half over its back 60 m.
-3. **Overwash apron.** A 120 m apron slopes down to the lagoon floor.
+3. **Overwash apron.** A 120 m apron slopes down to the marsh where there is any, so the marsh grows onto the back of
+   the island, and to the lagoon floor elsewhere.
 4. **Lagoon.** The lagoon floor lies at BRIE's back-barrier depth, 3 m. The lagoon is never deepened, only filled up
    to that depth. BRIE's marsh fraction (one half) becomes marsh in two places:
    - a platform behind the barrier, up to 1.2 km wide;
-   - a fringe along the mainland, where the lagoon is already shallower than about a metre.
+   - a fringe along the mainland, on flats where the lagoon is already shallower than about 1.5 m.
 
-   The marsh stands 0.3 m above the sea and is cut by tidal creeks 1.6 m deep.
+   Both need **shelter from the waves**: land or the barrier in most directions within about 3 km. Open bays, islands
+   and rocky shores get no fringe of their own. The marsh stands 0.3 m above the sea.
+5. **Tidal creeks.** Creeks 1.6 m deep drain the marsh. They form **branching trees** that empty into the lagoon, as the
+   drainage of a real marsh runs to its nearest channel (Rinaldo et al. 1999). They are 45 m wide at their heads and 80 m
+   at their mouths, and wind a little.
+
+At the end of a chain the barrier narrows to a point.
 
 ### Inlets
 
@@ -128,12 +144,24 @@ table's count over the saturated count of 17 per 100 km. A kept inlet gets four 
 - **Updrift widening.** The barrier is widened updrift of the inlet (the "drumstick"), by BRIE's updrift widening
   decaying over about 650 m.
 
-Beaches, dunes and shore biomes on the barrier come from the game's own beach pass, which treats the barrier like
-any other sandy shore. Its lagoon side is sheltered: little wave energy, so only low beaches.
+### Biomes
+
+The biome of a barrier follows the place in its cross-section, from the sea to the lagoon:
+
+- **Beach**, then **Coastal Dune Field**. The shape of the beach and its foredune comes from the game's own beach pass,
+  which treats the barrier like any other sandy shore.
+- **Wet Meadow** on the flat behind the dunes, on temperate coasts with enough rain; elsewhere the dunes reach further.
+- **Salt Marsh** on the apron and the marsh platform, creeks included. On frost-free, rainy coasts it is **Mangrove
+  Forest**, and on dry or cold ones bare **Tidal Mudflats**.
+
+The mainland shore behind the lagoon keeps the biomes of any other coast. It is sheltered: little wave energy, so only
+low beaches.
 
 ## Measured in the test world
 
-These were measured at seed 4940325895194806924, scale 8 (3.75 m per block), on a gentle sandy coast:
+These were measured at seed 4940325895194806924, scale 8 (3.75 m per block), on a gentle sandy coast, before the rule
+about the low mainland was added. That coast has hills behind it (82 m on average within 2 km) and no longer gets a
+barrier:
 
 | Measure | In the world | BRIE equilibrium |
 |---|---|---|
@@ -149,14 +177,14 @@ That ground is cached, so the terrain model never runs twice for the same place.
 little earlier than the neighbouring tiles would. Every value is a pure function of position and seed, so
 tiles join without seams, including across the wrap of planet worlds.
 
-- **Each tile:** about 5 ms for a 256-block tile.
-- **Each region, the first time:** about 35 ms of its own work. On a coast that could carry a barrier, the delta test
-  adds the river network's lookups: about 0.5 s per region in the test world, most of it hydrology that the river
-  pass would otherwise compute a little later. Regions that cannot carry a barrier skip that test.
+- **Each tile:** 0.6 to 0.7 ms of processor time for a 256-block tile on the first visit and about 0.1 ms after that, on
+  two captured coasts, without the delta test and the biomes. In full tiles the switch makes no difference that stands
+  out from the scatter between runs.
+- **Each region, the first time:** on a coast that could carry a barrier, the delta test adds the river network's
+  lookups: about 0.5 s per region in the test world, most of it hydrology that the river pass would otherwise compute a
+  little later. Regions that cannot carry a barrier skip that test.
 
-The switch is **off by default**. The pass has been checked on only two coasts so far. Gentle sandy shelves are
-rare on most seeds, so the payoff is small, and the first visit to a barrier coast costs up to half a second more
-per region.
+The switch is **off by default**. Gentle sandy shelves are rare on most seeds, so most coasts look the same with it on.
 
 ## Departures from BRIE
 
@@ -165,8 +193,8 @@ per region.
   level is fixed.
 - Inlet positions follow BRIE's rule (narrowest barrier, at least `Jmin / 2` apart, kept in proportion to BRIE's
   count), but they are not tracked through time. Spacing is more varied than in BRIE.
-- The marsh layout (a platform behind the barrier and a fringe along the mainland) and the creeks are the game's own.
-  BRIE only gives the share of the lagoon that is marsh.
+- The marsh layout (a platform behind the barrier and a fringe along the mainland), its need for shelter and the creeks
+  are the game's own. BRIE only gives the share of the lagoon that is marsh.
 
 ## References
 
@@ -178,8 +206,12 @@ per region.
 - Ortiz, A. C. and Ashton, A. D. (2016). Exploring shoreface dynamics and a mechanistic explanation for a
   morphodynamic depth of closure. *JGR Earth Surface* 121, 442–464.
 - Hallermeier, R. J. (1983). Sand transport limits in coastal structure designs. *Proc. Coastal Structures '83*.
+- Glaeser, J. D. (1978). Global distribution of barrier islands in terms of tectonic setting. *The Journal of Geology*
+  86 (3).
 - Nienhuis, J. H. and Ashton, A. D. (2016). Mechanics and rates of tidal inlet migration: modeling and application
   to natural examples. *JGR Earth Surface* 121, 2118–2139.
+- Rinaldo, A., Fagherazzi, S., Lanzoni, S., Marani, M. and Dietrich, W. E. (1999). Tidal networks 2. Watershed
+  delineation and comparative network morphology. *Water Resources Research* 35, 3905–3917.
 - Escoffier, F. F. (1940). The stability of tidal inlets. *Shore and Beach* 8, 114–115.
 - Church, J. A. and Ferguson, R. I. (2004). A universal equation for grain settling velocity. *J. Sediment. Res.* 74.
 - BRIE source: [github.com/UNC-CECL/brie](https://github.com/UNC-CECL/brie) (Python, MIT licence, © 2023

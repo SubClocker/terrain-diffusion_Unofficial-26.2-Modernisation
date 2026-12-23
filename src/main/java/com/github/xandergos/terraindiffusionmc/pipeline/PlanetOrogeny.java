@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldTectonics;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -174,7 +175,8 @@ final class PlanetOrogeny {
     }
 
     PlanetOrogeny(long seed, boolean supercontinent, boolean polarNorth, boolean polarSouth, float[] gridF, float seaF,
-                  float[] gridE0, int shift, PlanetPeninsulas pen, float[] gT, float[] gP, boolean plates, boolean[] fineLand) {
+                  float[] gridE0, int shift, PlanetPeninsulas pen, float[] gT, float[] gP, int version, boolean[] fineLand) {
+        boolean plates = version >= WorldTectonics.PLATES;
         this.shift = shift;
         int s = (int) (seed ^ (seed >>> 32));
         nU1 = noise(s ^ 0x3001, 1f / 260f, 3, false);
@@ -208,7 +210,7 @@ final class PlanetOrogeny {
         // ---- the plates and the relief their thickening leaves after erosion
         PlanetTectonics tect = null;
         if (plates) {
-            tect = PlanetTectonics.of(seed, supercontinent, gridE0, shift, gT);
+            tect = PlanetTectonics.of(seed, supercontinent, gridE0, shift, gT, version >= WorldTectonics.MARGINS);
             sea = tect.sea;
             gFloor = tect.floor.clone();
             for (int k = 0; k < N; k++) if (!(gFloor[k] == gFloor[k])) gFloor[k] = Math.min(gridE0[k], -200f);

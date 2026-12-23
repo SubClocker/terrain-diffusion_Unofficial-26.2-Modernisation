@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.indoor.core.RoomScanner;
 import com.github.xandergos.terraindiffusionmc.indoor.core.RoomShell;
 import com.github.xandergos.terraindiffusionmc.indoor.core.ThermalProps;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -219,6 +220,13 @@ public final class IndoorClimate {
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> clear());
         ServerTickEvents.END_SERVER_TICK.register(IndoorClimate::tick);
+    }
+
+    /** The options of rooms were changed (server thread): the table of blocks holds some of them. */
+    public static void rebuild() {
+        if (InsulationTable.props() == null) return;   // no world yet: made when one starts
+        InsulationTable.build();
+        clear();
     }
 
     /** Forgets every room (server thread). */
@@ -567,7 +575,7 @@ public final class IndoorClimate {
             long pos = MELT_QUEUE.dequeueLong();
             MELT_QUEUED.remove(pos);
             BlockPos bp = BlockPos.of(pos);
-            if (!level.isLoaded(bp)) continue;
+            if (!Loaded.at(level, bp)) continue;
             BlockState cur = level.getBlockState(bp);
             int id = Block.getId(cur);
             if (!p.consumed(id) || !data.has(pos)) {

@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.explorer;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.weather.GlobalWeatherField;
 import com.github.xandergos.terraindiffusionmc.weather.Seasons;
@@ -118,11 +119,14 @@ final class ExplorerRaster {
             String key = ExplorerTiles.worldKey();
             PlanetGrid g = cached;
             if (g != null && key.equals(cachedKey)) return g;
+            int opened = WorldCaches.number();
             short[][] s = ExplorerPlanet.channels();
             if (s == null) return null;
             g = new PlanetGrid(s);
-            cached = g;
-            cachedKey = key;
+            if (opened == WorldCaches.number()) {
+                cached = g;
+                cachedKey = key;
+            }
             return g;
         }
 
@@ -201,6 +205,8 @@ final class ExplorerRaster {
                     d = new float[NCH][c2];
                     for (int k = 0; k < NCH; k++) for (int i = 0; i < c2; i++) d[k][i] = bb.getFloat();
                 }
+            } catch (com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.Unwanted e) {
+                throw e;
             } catch (Exception e) {
                 d = null;
             }
@@ -346,6 +352,8 @@ final class ExplorerRaster {
                     for (float v : elev) if (v > top) top = v;
                     d = new Object[]{elev, water, temp, amp, precip, ids, top};
                 }
+            } catch (com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.Unwanted e) {
+                throw e;
             } catch (Exception e) {
                 d = null;
                 failed.incrementAndGet();

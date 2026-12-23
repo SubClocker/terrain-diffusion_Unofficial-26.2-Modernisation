@@ -32,7 +32,7 @@ void main() {
     vec3 playerPos = (gbufferModelViewInverse * viewPos).xyz;
     bool top = gl_MultiTexCoord0.y < mc_midTexCoord.y;
     playerPos += pack_sway(playerPos, mc_Entity.x, top, pack_skylight(lmcoord));
-    gl_Position = gl_ProjectionMatrix * gbufferModelView * vec4(playerPos, 1.0);
+    gl_Position = gl_ProjectionMatrix * gbufferModelView * vec4(td_sink(playerPos), 1.0);   // (on the round Earth)
 
     vec3 worldPos = td_world_pos(playerPos);   // the true world position (Iris shifts cameraPosition far out)
     vec3 normal = normalize(mat3(gbufferModelViewInverse) * (gl_NormalMatrix * gl_Normal));

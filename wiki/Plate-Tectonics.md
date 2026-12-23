@@ -7,7 +7,8 @@ continents themselves (where land and sea are) do not change: the plates are bui
 Option: `worldgen.planet_tectonics` in `config/terrain-diffusion-mc.properties` (**on by default**; `false` gives the
 placed relief: ranges by the coasts' rules, uplands, basins and hills from noise). It is read when a planet world is
 created and stored with the world, so a world keeps the relief it was made with. Worlds made before the option existed
-keep the placed relief. A config file written by an older version keeps the value it has.
+keep the placed relief. Worlds made with the first version of the plates keep those: the margins, trenches and collisions
+described below as "now" are for new worlds. A config file written by an older version keeps the value it has.
 
 Related pages: [[Terrain and Scales]] · [[Geology]] · [[Rivers and Lakes]]
 
@@ -28,14 +29,35 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
   Of the continental margins the two fifths that face the widest ocean are where an oceanic plate meets the
   continent (active margins): the water in front of them is closed to the continent's own plate, so the trench lies at
   the foot of the margin. The others stay inside the continent's own plate (passive margins, like the Atlantic
-  coasts).
+  coasts). A margin is of one kind over long stretches: the width of the ocean it faces, and then its kind, are
+  averaged along it over some 1,200 km. In the open water the borders are smoothed (tongues of a plate narrower than
+  some 200 km go).
 - **Motions.** Each plate turns about its own Euler pole. The poles are solved together (least squares) so that each
   kind of boundary moves in a plausible way: ocean under continent converges at 50-90 mm/yr, ridges spread at
   20-140 mm/yr, continents collide at 25-45 mm/yr or rift apart slowly. No motion meets every boundary's wish; a
   suture meant to close counts four times its length (a choice of the mod), because the long trenches round the
-  continents would outvote it. The velocity of every boundary point then
-  follows from the poles, and the boundary is classified as convergent, divergent or transform from its own
-  velocity.
+  continents would outvote it. The Earth does not grow, so what the ridges are asked to open is scaled down to what
+  the trenches and belts are asked to close. The poles are then solved again five times, and each time a boundary in
+  the water that runs against its wish (a ridge that would close, a trench that would open) weighs six times as much
+  and is asked to stand still: sliding past each other is allowed, a trench without a cause in mid-ocean is not. The
+  velocity of every boundary point then follows from the poles, and the boundary is classified as convergent,
+  divergent or transform from its own velocity.
+- **How that compares with Earth.** Means of 21 seeds (first version) and 8 seeds (now). *Earth's side is
+  measured on lines drawn by hand for this purpose, not on a published set of plate boundaries: good to about a fifth,
+  not better.*
+
+  | | Earth (hand-drawn) | first version | now |
+  |---|---|---|---|
+  | land within 500 km of a trench | 9.3 % | 2.2 % | 10.2 % |
+  | land within 500 km of a running collision | 11.8 % | 3.9 % | 8.6 % |
+  | trenches at a continent's margin, land within 300 km, km | 41,500 | 7,000 | 40,900 |
+  | trenches off the continents' margins, km | few | 38,900 | 25,400 |
+  | all trenches, km | 43,800 | 57,900 | 83,000 |
+
+  What does not match: there are nearly twice as many trenches as on Earth, a third of them in the open ocean. They
+  come from plates that turn as stiff caps: one that closes on a continent at one end often closes on an oceanic plate
+  at the other. Such trenches make island arcs only near land and on long fronts (see below) and leave the continents
+  alone.
 
 ### What each boundary does
 
