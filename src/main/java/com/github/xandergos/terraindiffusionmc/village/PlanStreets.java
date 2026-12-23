@@ -359,9 +359,13 @@ abstract class PlanStreets extends PlanMarket {
                         skew += Math.abs(m - 6) / 16.0;
                     }
                     double k = 1.1 * w + 14 * skew + 0.3 * off + 1.5 * Math.abs(ga - gb) + 1.5 * Math.max(0, Math.max(ga, gb) - wl - 4);
+                    if (k >= bc) continue;
+                    Crossing here = new Crossing(ax, cross, u0, e, wl);
+                    // a town wants room for houses on both banks
+                    if (n >= 14) k += 40 * Math.max(0, 0.4 - Math.min(ground(here, -1), ground(here, 1)));
                     if (k < bc) {
                         bc = k;
-                        best = new Crossing(ax, cross, u0, e, wl);
+                        best = here;
                     }
                 }
             }
@@ -376,13 +380,14 @@ abstract class PlanStreets extends PlanMarket {
         farShare = ferry ? 0.12 : min < 0.25 ? 0 : 0.2 + 0.2 * Math.min(1, min) * rand();
         if (n >= 60 && !ferry && farShare > 0) farShare = 0.26 + 0.1 * rand();
         banks();
-        if (n >= 24 && !ferry && farShare > 0) second = other(n, most);
+        if (n >= 24 && !ferry) second = other(n, most);
         if (second != null) {
             thirdShare = n >= 60 ? 0.22 + 0.1 * rand() : 0.12;
             banks();
             tip();
             // the old town stands on the point between the rivers where that has the room for it
             Crossing r1 = river, r2 = second;
+            List<Crossing> kept = List.copyOf(others);
             if (tipBank > 1) {
                 Crossing c = tipBank == 2 ? r1.back() : r2.back();
                 int bx = p.centreX, bz = p.centreZ, by = p.centreY;
@@ -399,6 +404,8 @@ abstract class PlanStreets extends PlanMarket {
                 if (second == null || tipBank != 1) {
                     river = r1;
                     second = r2;
+                    others.clear();
+                    others.addAll(kept);
                     p.centreX = bx;
                     p.centreY = by;
                     p.centreZ = bz;
@@ -510,9 +517,13 @@ abstract class PlanStreets extends PlanMarket {
     }
 
     /** The best place to cross the other river of a confluence, from ground the town has to ground it has not. */
+    /** The places fit for the bridge to the third bank, the best first. */
+    private final List<Crossing> others = new ArrayList<>();
+
     private Crossing other(int n, int most) {
-        double mx = river.alongX ? (river.from + river.to) / 2.0 : river.cross, mz = river.alongX ? river.cross : (river.from + river.to) / 2.0, bc = 1e9;
-        Crossing best = null;
+        double mx = river.alongX ? (river.from + river.to) / 2.0 : river.cross, mz = river.alongX ? river.cross : (river.from + river.to) / 2.0;
+        others.clear();
+        List<Double> cost = new ArrayList<>();
         for (int o = 0; o < 2; o++) {
             boolean ax = o == 0;
             int mid = (int) (ax ? mx : mz), pc = (int) (ax ? mz : mx);
@@ -538,14 +549,18 @@ abstract class PlanStreets extends PlanMarket {
                         skew += Math.abs(m - 6) / 16.0;
                     }
                     double k = 0.8 * w + 14 * skew + 0.3 * off + 1.5 * Math.abs(ga - gb) + ((ba == 1 || bb == 1) ? 0 : 12);
-                    if (k < bc) {
-                        bc = k;
-                        best = ba != 0 ? new Crossing(ax, cross, u0, e, wl) : new Crossing(ax, cross, e, u0, wl);
-                    }
+                    Crossing here = ba != 0 ? new Crossing(ax, cross, u0, e, wl) : new Crossing(ax, cross, e, u0, wl);
+                    double room = ground(here, 1);
+                    if (room < 0.22) continue;
+                    k += 50 * Math.max(0, 0.5 - room);
+                    int a = 0;
+                    while (a < cost.size() && cost.get(a) <= k) a++;
+                    cost.add(a, k);
+                    others.add(a, here);
                 }
             }
         }
-        return best != null && ground(best, 1) > 0.3 ? best : null;
+        return others.isEmpty() ? null : others.get(0);
     }
 
     /** Works out which ground lies on which side of the river. */
@@ -716,23 +731,36 @@ abstract class PlanStreets extends PlanMarket {
 
     /** The bridge to the third bank, and the riverside streets on both sides of it. */
     private void overTheOther(int n, int cls) {
-        int sg = second.to > second.from ? 1 : -1, lead = 12;
-        double dir = second.alongX ? (sg > 0 ? 0 : Math.PI) : sg > 0 ? Math.PI / 2 : -Math.PI / 2, c = second.cross + 0.5;
-        double u0 = second.from + 0.5 - sg * lead, u1 = second.to + 0.5 + sg * lead;
-        Route.Params q = mainParams(cls);
-        q.maxSpan = 76;
-        q.bridgeBase = q.bridgeCost = 0.1;
-        q.offAxis = 2;
-        Way w = street(0, q, second.alongX ? u0 : c, second.alongX ? c : u0, Double.NaN, dir, second.alongX ? u1 : c, second.alongX ? c : u1, Double.NaN, dir, false, 0, null, cls);
-        if (w == null || w.r.spans.isEmpty()) {
+        Way w = null;
+        List<Crossing> tried = new ArrayList<>();
+        for (Crossing o : others) {   // where the way does not come out at one place, the next best
+            if (w != null || tried.size() == 6) break;
+            if (tried.stream().anyMatch(e -> e.alongX == o.alongX && Math.abs(e.cross - o.cross) < 12)) continue;
+            tried.add(o);
+            int sg = o.to > o.from ? 1 : -1, lead = 12;
+            double dir = o.alongX ? (sg > 0 ? 0 : Math.PI) : sg > 0 ? Math.PI / 2 : -Math.PI / 2, c = o.cross + 0.5;
+            double u0 = o.from + 0.5 - sg * lead, u1 = o.to + 0.5 + sg * lead;
+            Route.Params q = mainParams(cls);
+            q.maxSpan = 76;
+            q.bridgeBase = q.bridgeCost = 0.1;
+            q.offAxis = 2;
+            Route f = find(q, o.alongX ? u0 : c, o.alongX ? c : u0, dir, o.alongX ? u1 : c, o.alongX ? c : u1, dir);
+            if (f == null || f.spans.isEmpty()) continue;
+            w = lay(0, f, Double.NaN, Double.NaN, false, 0, null, cls);
+            if (w == null) continue;
+            second = o;
+            thirdX = o.alongX ? u1 : c;
+            thirdZ = o.alongX ? c : u1;
+        }
+        if (w == null) {
             p.notes.add("no bridge to the third bank");
             thirdShare = 0;
             return;
         }
         w.joined = true;
         secondWay = w;
-        thirdX = second.alongX ? u1 : c;
-        thirdZ = second.alongX ? c : u1;
+        if (bankAt(thirdX, thirdZ) != 3) banks();
+        int sg = second.to > second.from ? 1 : -1;
         p.notes.add("a bridge to the third bank, " + second.width() + " wide");
         int R = Math.min(130, half() - 24);
         for (int b = 0; b < 2; b++) {
