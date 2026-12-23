@@ -74,7 +74,7 @@ public final class FarLandCheck {
             before = land.rings();
             // walking at 60 blocks a second for the first 200 seconds, looking along
             if (s < 200) x += 60;
-            FarLand.Eye e = new FarLand.Eye(x, 300, z, 1, 0, 0.8);
+            FarLand.Eye e = new FarLand.Eye(x, 300, z, 1, 0, 0.8, 480);
             land.eye = e;
             try {
                 if (s == 0) land.step(1);
@@ -87,7 +87,7 @@ public final class FarLandCheck {
             if (now != before) {
                 seam = Math.max(seam, seams(now));
                 gaps += gaps(now);
-                if (before != null && before.length > 0 && s % 7 == 0 || s < 40) jump = Math.max(jump, jump(before, now, e));
+                if (before.length > 0) jump = Math.max(jump, jump(before, now, e));
             }
         }
         double worst = 0;
@@ -106,7 +106,7 @@ public final class FarLandCheck {
         check(worst < 3, "heights");
         check(seam < 0.01, "seams");
         check(gaps == 0, "gaps");
-        check(jump < 0.0035, "jump");
+        check(jump < 0.0013, "jump");
         check(land.missing == 0, "all there");
     }
 
@@ -169,8 +169,8 @@ public final class FarLandCheck {
     private static double jump(FarRing[] a, FarRing[] b, FarLand.Eye e) {
         if (a.length == 0) return 0;
         double worst = 0;
-        for (double turn = -0.7; turn <= 0.7; turn += 0.05) {
-            for (double d = 600; d < 60000; d *= 1.02) {
+        for (double turn = -0.7; turn <= 0.7; turn += 0.1) {
+            for (double d = 600; d < 60000; d *= 1.05) {
                 double x = e.x() + d * Math.cos(turn), z = e.z() + d * Math.sin(turn), h = drawn(a, x, z), g = drawn(b, x, z);
                 if (!Double.isNaN(h) && !Double.isNaN(g)) worst = Math.max(worst, Math.abs(h - g) / d);
             }

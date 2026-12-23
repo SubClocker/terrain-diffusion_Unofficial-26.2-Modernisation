@@ -32,8 +32,8 @@ final class FarLand {
     private static final double STEP = 0.0011;
     private static final long PAUSE_MILLIS = 1000, AGAIN_MILLIS = 200;
 
-    /** The player as the drawing last saw it. */
-    record Eye(double x, double y, double z, double lookX, double lookZ, double halfView) {
+    /** The player as the drawing last saw it; {@code near}: how far the game's own chunks hide this land (blocks). */
+    record Eye(double x, double y, double z, double lookX, double lookZ, double halfView, double near) {
         /** Whether a place may be in the picture (a wide guess: only the direction along the ground counts). */
         boolean sees(double px, double pz, double around) {
             double dx = px - x, dz = pz - z, d = Math.hypot(dx, dz);
@@ -233,20 +233,8 @@ final class FarLand {
             if (!all && Math.abs(ci - ringI[r] - half) <= LOOSE && Math.abs(cj - ringJ[r] - half) <= LOOSE) continue;
             int i = Math.round((ci - half) / (float) SNAP) * SNAP, j = Math.round((cj - half) / (float) SNAP) * SNAP;
             if (!all && i == ringI[r] && j == ringJ[r]) continue;
-            float[] before = shown[r];
-            int di = i - ringI[r], dj = j - ringJ[r], n = FarRing.CORNERS;
             ringI[r] = i;
             ringJ[r] = j;
-            if (before != null) {
-                // what it showed goes with it; new ground at its edge starts from what the next ring showed there
-                float[] s = new float[n * n];
-                Arrays.fill(s, Float.NaN);
-                for (int a = Math.max(0, -di); a < Math.min(n, n - di); a++) {
-                    int from = Math.max(0, -dj), to = Math.min(n, n - dj);
-                    if (to > from) System.arraycopy(before, (a + di) * n + from + dj, s, a * n + from, to - from);
-                }
-                shown[r] = s;
-            }
             stale.accumulateAndGet(1 << r, (x, y) -> x | y);
             any = true;
         }
@@ -257,16 +245,19 @@ final class FarLand {
     /** One step of the picture: rings placed, new ground taken in, what is on its way moved on. */
     void step(double seconds) {
         Eye e = eye;
-        boolean change = place(e, placed == null) | moving | rings.length == 0;
+        FarRing[] before = rings;
+        boolean moved = place(e, placed == null), change = moved | moving | before.length == 0;
         // (before the tiles are read: one that comes in while they are is seen in the next step)
         int anew = stale.getAndSet(0);
         if (!change && anew == 0) return;
         moving = false;
-        FarRing[] now = new FarRing[RINGS], before = rings;
+        FarRing[] now = new FarRing[RINGS];
         int n = FarRing.CORNERS;
+        // a ring that has moved on uncovers ground of the next one and covers some: all of them start from the last picture
+        if (moved && before.length > 0) for (int r = 0; r < RINGS; r++) shown[r] = drawn(before, r);
         for (int r = RINGS - 1; r >= 0; r--) {
             FarRing outer = r + 1 < RINGS ? now[r + 1] : null, ring = new FarRing(ringI[r], ringJ[r], cell(r));
-            boolean same = before.length > 0 && (anew >> r & 1) == 0 && (outer == null || outer == before[r + 1]);
+            boolean same = !moved && before.length > 0 && (anew >> r & 1) == 0 && (outer == null || outer == before[r + 1]);
             if ((anew >> r & 1) != 0 || target[r] == null) {
                 target[r] = new float[n * n];
                 colour[r] = new int[n * n];
@@ -275,8 +266,7 @@ final class FarLand {
             boolean first = shown[r] == null;
             if (first) shown[r] = target[r].clone();
             float[] s = shown[r], t = target[r];
-            for (int k = 0; k < n * n && outer != null; k++) if (Float.isNaN(s[k])) s[k] = outer.heightAt(ring.i0 + k / n, ring.j0 + k % n);
-            for (int k = 0; k < n * n && outer == null; k++) if (Float.isNaN(s[k])) s[k] = t[k];
+            for (int k = 0; k < n * n && moved; k++) if (Float.isNaN(s[k])) s[k] = t[k];
             if (!first) same &= !approach(ring, s, t, e, seconds);
             if (same) {
                 now[r] = before[r];
@@ -288,6 +278,31 @@ final class FarLand {
         rings = now;
     }
 
+    /** What the last picture had at the corners of a ring where it lies now: from the finest ring there was; NaN where none was. */
+    private float[] drawn(FarRing[] before, int ring) {
+        int n = FarRing.CORNERS;
+        float[] out = new float[n * n];
+        Arrays.fill(out, Float.NaN);
+        for (int q = RINGS - 1; q >= 0; q--) {   // (the finer ones over the coarser ones)
+            FarRing f = before[q];
+            int fine = Math.max(0, ring - q), coarse = Math.max(0, q - ring);
+            for (int a = 0; a < n; a++) {
+                int i = ringI[ring] + a;
+                for (int b = 0; b < n; b++) {
+                    int j = ringJ[ring] + b;
+                    if (coarse == 0) {
+                        int u = (i << fine) - f.i0, v = (j << fine) - f.j0;
+                        if (u >= 0 && v >= 0 && u < n && v < n) out[a * n + b] = f.height[u * n + v];
+                    } else {
+                        double u = (double) i / (1 << coarse) - f.i0, v = (double) j / (1 << coarse) - f.j0;
+                        if (u >= 0 && v >= 0 && u <= FarRing.CELLS && v <= FarRing.CELLS) out[a * n + b] = f.between(u, v);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     /** Moves the ground shown towards where it is to be; whether anything moved. */
     private boolean approach(FarRing ring, float[] s, float[] t, Eye e, double seconds) {
         int n = FarRing.CORNERS, w = FarRing.PATCH;
@@ -296,8 +311,8 @@ final class FarLand {
         for (int a = 0; a < FarRing.PATCHES; a++) {
             for (int b = 0; b < FarRing.PATCHES; b++) {
                 double px = ring.x0() + (b + 0.5) * w * ring.cell, pz = ring.z0() + (a + 0.5) * w * ring.cell;
-                double d = Math.max(ring.cell, Math.hypot(px - e.x, pz - e.z) - around);
-                float most = e.sees(px, pz, around) ? (float) (d * STEP * Math.min(seconds, 2)) : Float.MAX_VALUE;
+                double to0 = Math.hypot(px - e.x, pz - e.z), d = Math.max(e.near, to0 - around);
+                float most = to0 + around > e.near && e.sees(px, pz, around) ? (float) (d * STEP * Math.min(seconds, 2)) : Float.MAX_VALUE;
                 // (each corner belongs to one patch; the last row and column to the last patches)
                 for (int r = a * w; r < (a + 1) * w + (a == FarRing.PATCHES - 1 ? 1 : 0); r++) {
                     for (int c = b * w; c < (b + 1) * w + (b == FarRing.PATCHES - 1 ? 1 : 0); c++) {

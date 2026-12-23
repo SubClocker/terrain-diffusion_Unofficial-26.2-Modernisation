@@ -94,6 +94,14 @@ final class FarRing {
         return oi ? (height[k] + height[k + CORNERS]) / 2 : oj ? (height[k] + height[k + 1]) / 2 : height[k];
     }
 
+    /** The drawn ground between the corners (two triangles a cell), at a place in cells from the first corner (z, x). */
+    float between(double u, double v) {
+        int i = Math.min(CELLS - 1, (int) u), j = Math.min(CELLS - 1, (int) v), k = i * CORNERS + j;
+        double a = u - i, b = v - j;
+        float h = height[k], x = height[k + 1], z = height[k + CORNERS], d = height[k + CORNERS + 1];
+        return (float) (a + b <= 1 ? h + b * (x - h) + a * (z - h) : d + (1 - b) * (z - d) + (1 - a) * (x - d));
+    }
+
     int nearest(int i, int j) {
         return (Math.floorDiv(i, 2) - i0) * CORNERS + Math.floorDiv(j, 2) - j0;
     }
