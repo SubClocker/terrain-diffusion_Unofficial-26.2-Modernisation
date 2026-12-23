@@ -440,6 +440,16 @@ abstract class PlanFurniture extends PlanSquares {
     /** How well off a house is and how well kept. */
     abstract void standing(Plot q);
 
+    /** Whether a column lies straight before a front door, within six blocks of it: no tree stands there. */
+    boolean faces(int x, int z) {
+        for (Plot q : plots) if (!q.gone) for (int[] d : doorsOf(q)) {
+            if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
+            int dx = x - q.wx(d[0], d[1]), dz = z - q.wz(d[0], d[1]), ahead = dx * q.facing.getStepX() + dz * q.facing.getStepZ();
+            if (ahead > -2 && ahead < 7 && Math.abs(dx * q.facing.getStepZ() - dz * q.facing.getStepX()) < 2) return true;
+        }
+        return false;
+    }
+
     /** Keeps the ways to doors free, those of houses still to come as well. */
     void doors() {
         for (List<Plot> ps : List.of(plots, later))

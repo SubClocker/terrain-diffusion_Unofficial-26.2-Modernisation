@@ -142,6 +142,7 @@ final class QuayLife {
         }
         lamps(lo, hi);
         odds(lo, hi);
+        gaps(lo, hi);
         edge(lo, hi);
         face(lo, hi);
         ashore();
@@ -157,6 +158,37 @@ final class QuayLife {
             Wares.odd(l, x(e, w), z(e, w), q.yAt(a), al, len, !q.river, q.stage, pal, r.own());
             a += len + (q.stage < 3 ? 2 + (int) (r.next() * 4) : 4 + (int) (r.next() * 11));
         }
+    }
+
+    /**
+     * Where a stretch found no room for what it is for, as on a bank that runs askew, single things break the long empty row:
+     * a bush in the ground where one sits and strolls, else what lies about on a quay.
+     */
+    private void gaps(int lo, int hi) {
+        for (int a = lo, since = lo; a <= hi; a++) {
+            if (stands(a)) since = a;
+            if (a - since < 9) continue;
+            for (int e = a - 3; e <= a; e++) {
+                if (rows == 1 && open[e - q.a0] || !fits(e, 1, rows - 1, 1)) continue;
+                int w = q.frontAt(e) - rows + 1;
+                Reach k = reach[e - q.a0];
+                if (q.stage >= 2 && (k == Reach.SEATS || k == Reach.TREES || k == Reach.TAVERN || k == Reach.BARE)) Greens.bed(l, x(e, w), z(e, w), q.yAt(e), al, 1, pal, f.p.tAnn, r.own());
+                else Wares.odd(l, x(e, w), z(e, w), q.yAt(e), al, 1, !q.river, q.stage, pal, r.own());
+                l.take(x(e, w), z(e, w));
+                since = e;
+                break;
+            }
+        }
+    }
+
+    /** Whether anything stands on the quay at a place along it. */
+    private boolean stands(int a) {
+        if (!q.at(a)) return true;
+        for (int k = 0, y = q.yAt(a); k < q.deep; k++) {
+            BlockState s = l.o.get(x(a, q.frontAt(a) - k), y, z(a, q.frontAt(a) - k));
+            if (s != null && !s.isAir()) return true;
+        }
+        return false;
     }
 
     private void gap(int a, int b) {
@@ -335,7 +367,7 @@ final class QuayLife {
     private boolean stands(int a, int w, int y) {
         int x = x(a, w), z = z(a, w);
         for (int e = Math.max(q.a0, a - 2); e <= Math.min(q.a1, a + 2); e++) if (open[e - q.a0]) return false;   // a boat lies there, or steps go down
-        return f.room(x, z, 4) && l.alone(x, z) && !f.stall(x, z) && Greens.sits(l, x, z, y);
+        return f.room(x, z, 4) && l.alone(x, z) && !f.stall(x, z) && !f.faces(x, z) && Greens.sits(l, x, z, y);
     }
 
     private void trees(int a, int b) {
@@ -343,8 +375,11 @@ final class QuayLife {
         if (k == Things.Tree.FRUIT) k = Things.treeOf(pal, true, 0.5);
         int gap = 7 + (int) (r.next() * 3);
         for (int c = a + 2; c < b - 1; c += gap) {
-            int w = q.frontAt(c) - (rows > 1 ? 1 : 0), y = q.yAt(c);
-            if (fits(c, 1, rows > 1 ? 1 : 0, 1) && stands(c, w, y)) {
+            int in = rows > 1 ? 1 : 0, y = q.yAt(c);
+            // (where the bank runs askew the coping cuts into the bed: one further in)
+            if (!(fits(c, 1, in, 1) && stands(c, q.frontAt(c) - in, y))) in++;
+            int w = q.frontAt(c) - in;
+            if (fits(c, 1, in, 1) && stands(c, w, y)) {
                 Greens.pit(l, x(c, w), z(c, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
                 Things.tree(l, x(c, w), z(c, w), y, k, Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
             }

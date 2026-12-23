@@ -81,14 +81,15 @@ final class StreetLight {
         return best;
     }
 
-    /** Columns within eight blocks of a house. */
+    /** Columns within twelve blocks of a house, and all quays and squares. */
     private boolean[] near() {
         boolean[] near = new boolean[t.w * t.h];
         for (Plot q : f.plots) {
             if (q.gone) continue;
-            for (int z = Math.max(t.z0, q.minZ - 8); z < Math.min(t.z0 + t.h, q.minZ + q.sizeZ() + 8); z++)
-                for (int x = Math.max(t.x0, q.minX - 8); x < Math.min(t.x0 + t.w, q.minX + q.sizeX() + 8); x++) near[t.i(x, z)] = true;
+            for (int z = Math.max(t.z0, q.minZ - 12); z < Math.min(t.z0 + t.h, q.minZ + q.sizeZ() + 12); z++)
+                for (int x = Math.max(t.x0, q.minX - 12); x < Math.min(t.x0 + t.w, q.minX + q.sizeX() + 12); x++) near[t.i(x, z)] = true;
         }
+        for (int i = 0; i < near.length; i++) near[i] |= l.kind[i] == Layout.QUAY || l.kind[i] == Layout.SQUARE;
         return near;
     }
 

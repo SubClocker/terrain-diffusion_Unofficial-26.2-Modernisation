@@ -398,7 +398,7 @@ final class PlazaLook {
 
     /** A young or grown tree in a pit of its own; true where it found room. */
     private boolean small(int x, int z, Things.Tree k, long v) {
-        if (!g.fits(x, z, 1, 1, 1) || k == Things.Tree.NONE || !l.alone(x, z) || f.stall(x, z)) return false;
+        if (!g.fits(x, z, 1, 1, 1) || k == Things.Tree.NONE || !l.alone(x, z) || f.stall(x, z) || f.faces(x, z)) return false;
         for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall
         int y = l.y(x, z);
@@ -454,7 +454,7 @@ final class PlazaLook {
         switch (want) {
             case ONE -> {
                 int[] at = q.area >= 150 ? g.spot(big(), big(), 1, 0.1, q.seed + 41) : null;
-                if (at != null) {
+                if (at != null && !f.faces(at[0] + big() - 3, at[1] + big() - 3) && !f.faces(at[0] + big() - 2, at[1] + big() - 2)) {
                     tree(at[0] + big() - 3, at[1] + big() - 3, l.y(at[0] + 1, at[1] + 1), true, q.seed + 43);
                     done++;
                 } else {

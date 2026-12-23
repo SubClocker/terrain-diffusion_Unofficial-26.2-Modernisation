@@ -135,9 +135,17 @@ final class Greens {
         return (k == Layout.NONE || k == Layout.VERGE || k == Layout.YARD || k == Layout.GARDEN) && Math.abs(l.t.ground(x, z) - y) <= 1;
     }
 
-    /** Whether the bed of a tree finds room round a column: paving at its height, the green edge or the coping of a quay on all four sides, no step. */
+    /**
+     * Whether the bed of a tree finds room round a column: paving at its height, the green edge or the coping of a quay on all
+     * four sides, no step; and open earth beside the trunk on three of them, so that it never looks stuck into the stones.
+     */
     static boolean sits(Layout l, int x, int z, int y) {
-        int bad = 0;
+        int bad = 0, earth = 0;
+        for (int k = 0; k < 4; k++) {
+            int cx = x + (k == 0 ? 1 : k == 1 ? -1 : 0), cz = z + (k == 2 ? 1 : k == 3 ? -1 : 0);
+            if (cut(l, cx, cz, y) || (l.at(cx, cz) == Layout.NONE || l.at(cx, cz) == Layout.VERGE) && l.t.in(cx, cz) && l.t.ground(cx, cz) == y) earth++;
+        }
+        if (earth < 3) return false;
         for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++) {
                 if (cut(l, x + dx, z + dz, y) || green(l, x + dx, z + dz, y) || l.at(x + dx, z + dz) == Layout.QUAY_EDGE) continue;
