@@ -58,7 +58,7 @@ final class MonasteryStand extends LoneStand {
         if (plan == null) return null;
         MonasteryStand m = new MonasteryStand(plan, t);
         MonasteryPlan.Gate o = plan.gate();
-        if (o != null) m.way(t, road, o.x(), o.y(), o.z(), o.out().getStepX(), o.out().getStepZ(), s.of().near().x(), s.of().near().s().z(), plan.size < 2 ? 0.6 : plan.size < 4 ? 1.1 : 1.6,
+        if (o != null) m.way(t, road, o.x(), o.y(), o.z(), o.out().getStepX(), o.out().getStepZ(), s.of().near().x(), s.of().near().s().z(), path(plan.size < 2 ? 0.6 : plan.size < 4 ? 1.1 : 1.6),
                 plan.size > 1 ? Paving.Kind.EARTH : Paving.Kind.TRAIL, pal, s.of().seed());
         m.mark(plan.sites);
         return m;

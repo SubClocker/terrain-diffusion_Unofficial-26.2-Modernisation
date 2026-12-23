@@ -59,6 +59,17 @@ final class CastleRoads {
         if (RoadNetwork.enabled()) link(town);
     }
 
+    /** How such a road is laid: as a country road, but no steeper than 1 in 6, for the wagons; the path to a watch tower or a ruin like any other. */
+    static Route.Params params(int cls) {
+        Route.Params q = RoadTile.params(cls);
+        if (cls == RoadNetwork.PATH) return q;
+        q.grade = 0.12;
+        q.gradeLimit = 1 / 6.0;
+        q.slopeCost = 8;
+        q.maxWork = 6;
+        return q;
+    }
+
     private static RoadNetwork.Answer link(SettlementIndex.Settlement town) {
         RoadNetwork.Answer c = LINKS.get(town.id());
         if (c != null) return c;

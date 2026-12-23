@@ -492,7 +492,7 @@ final class RoadTile {
         List<SettlementIndex.Placed> near = SettlementIndex.near(x0 + T / 2, z0 + T / 2, T);
         double[] reach = near.stream().mapToDouble(s -> s.s().coreRadius() + RoadNetwork.JOINT - 12).toArray();
         for (Pass p : passes) {
-            Route.Params q = params(p.link().cls);
+            Route.Params q = CastleRoads.is(p.link().b) ? CastleRoads.params(p.link().cls) : params(p.link().cls);
             Route.Cost cost = (x, z) -> {
                 float c = who[t.i(x, z)] != 0 ? 0f : ways.isEmpty() ? 0f : 0.45f;
                 for (int k = 0; k < reach.length; k++) {

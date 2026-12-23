@@ -351,6 +351,19 @@ public final class Monasteries {
         return m;
     }
 
+    private static final ConcurrentHashMap<Integer, int[][]> AROUND = new ConcurrentHashMap<>();
+
+    /** The cells {dx, dz} within {@code reach} each way of one, without it, the nearest first: who is beaten is mostly beaten by one close by, and then nothing farther has to be known. */
+    static int[][] around(int reach) {
+        return AROUND.computeIfAbsent(reach, r -> {
+            int[][] a = new int[(2 * r + 1) * (2 * r + 1) - 1][];
+            int n = 0;
+            for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) if (dx != 0 || dz != 0) a[n++] = new int[]{dx, dz};
+            java.util.Arrays.sort(a, java.util.Comparator.<int[]>comparingInt(d -> d[0] * d[0] + d[1] * d[1]).thenComparingInt(d -> d[1]).thenComparingInt(d -> d[0]));
+            return a;
+        });
+    }
+
     /** Whether no gap near that of a cell goes before it; null when that is not known. */
     private static Boolean best(int cx, int cz, Gap g, boolean wait) {
         final int C = SettlementIndex.cellBlocks();
@@ -359,17 +372,15 @@ public final class Monasteries {
         if (SettlementIndex.unit(SettlementIndex.mix(g.seed, 3, 4)) >= part * part) return false;
         final int reach = (int) Math.ceil(s / (CELL_KM / 2)) + 1;
         boolean all = true;
-        for (int dz = -reach; dz <= reach; dz++)
-            for (int dx = -reach; dx <= reach; dx++) {
-                if (dx == 0 && dz == 0) continue;
-                int ox = cx + dx, oz = cz + dz, wx = SettlementIndex.wrapCell(ox);
-                // (no nearer than its square: most cells are ruled out without a look)
-                if (Math.hypot(Math.max(0, Math.max(ox * (long) C - g.x, g.x - (ox + 1L) * C)), Math.max(0, Math.max(oz * (long) C - g.z, g.z - (oz + 1L) * C))) * km >= s) continue;
-                Gap o = gap(wx, oz, wait);
-                if (o == null) all = false;
-                else if (o != NO_GAP && Math.hypot(o.x + (long) (ox - wx) * C - g.x, o.z - g.z) * km < s
-                        && (o.rank > g.rank || o.rank == g.rank && o.seed > g.seed)) return false;
-            }
+        for (int[] d : around(reach)) {
+            int ox = cx + d[0], oz = cz + d[1], wx = SettlementIndex.wrapCell(ox);
+            // (no nearer than its square: most cells are ruled out without a look)
+            if (Math.hypot(Math.max(0, Math.max(ox * (long) C - g.x, g.x - (ox + 1L) * C)), Math.max(0, Math.max(oz * (long) C - g.z, g.z - (oz + 1L) * C))) * km >= s) continue;
+            Gap o = gap(wx, oz, wait);
+            if (o == null) all = false;
+            else if (o != NO_GAP && Math.hypot(o.x + (long) (ox - wx) * C - g.x, o.z - g.z) * km < s
+                    && (o.rank > g.rank || o.rank == g.rank && o.seed > g.seed)) return false;
+        }
         return all ? true : null;
     }
 

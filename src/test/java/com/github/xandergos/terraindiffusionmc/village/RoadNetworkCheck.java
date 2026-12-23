@@ -113,7 +113,7 @@ public class RoadNetworkCheck {
         int off = 0, broken = 0;
         for (RoadNetwork.PlacedLink p : RoadNetwork.linksIn(-half, -half, half, half, 60)) {   // nobody knows yet where a place stands
             RoadNetwork.Link l = p.l(), m = RoadNetwork.asKnown(l);
-            SettlementIndex.About f = SettlementIndex.about(l.a), t = SettlementIndex.about(l.b);
+            SettlementIndex.About f = SettlementIndex.about(l.a), t = RoadNetwork.lone(l.b) ? new SettlementIndex.About(l.b.x(), l.b.z(), 0) : SettlementIndex.about(l.b);
             int e = m.xs.length - 1;
             if (Math.hypot(m.xs[0] - f.x(), m.zs[0] - f.z()) > l.a.coreRadius() + 100 || Math.hypot(m.xs[e] - t.x() - l.bShift, m.zs[e] - t.z()) > l.b.coreRadius() + 100) off++;
             if (longest(m) > Math.max(700, longest(l))) broken++;

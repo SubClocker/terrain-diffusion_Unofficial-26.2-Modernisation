@@ -66,10 +66,11 @@ final class CastleStand extends LoneStand {
             double out = s.road().from();
             Direction d = o.out();
             Castles.Castle c = s.of();
-            Paving.Kind kind = c.holder() == Castles.Holder.TOWN && plan.stage > 0 ? Paving.Kind.EARTH : Paving.Kind.TRAIL;
-            double half = c.holder() != Castles.Holder.TOWN ? 0.6 : plan.stage == 0 ? 1.1 : 1.6;
-            if (e != null) m.way(t, road, e[0], e[1], e[2], Math.cos(out), Math.sin(out), c.town().x(), c.town().s().z(), half, kind, pal, c.seed());
-            else m.way(t, road, o.x(), o.y(), o.z(), d.getStepX(), d.getStepZ(), c.town().x(), c.town().s().z(), half, kind, pal, c.seed());
+            boolean wagons = c.holder() == Castles.Holder.TOWN && plan.stage > 0;
+            Paving.Kind kind = wagons ? Paving.Kind.EARTH : Paving.Kind.TRAIL;
+            Route.Params how = wagons ? CastleRoads.params(RoadNetwork.ROAD) : path(c.holder() != Castles.Holder.TOWN ? 0.6 : 1.1);
+            if (e != null) m.way(t, road, e[0], e[1], e[2], Math.cos(out), Math.sin(out), c.town().x(), c.town().s().z(), how, kind, pal, c.seed());
+            else m.way(t, road, o.x(), o.y(), o.z(), d.getStepX(), d.getStepZ(), c.town().x(), c.town().s().z(), how, kind, pal, c.seed());
         }
         m.mark(plan.sites);
         return m;

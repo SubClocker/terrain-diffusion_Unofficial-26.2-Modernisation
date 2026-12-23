@@ -104,8 +104,10 @@ abstract class LoneStand {
     /**
      * A way on from (gx, gy, gz), heading out as (ox, oz) says: to the road when one is near, else some way towards (px, pz),
      * as far as it is trodden.
+     *
+     * @param p how it is laid; without bridges
      */
-    void way(Terrain t, boolean[] road, int gx, int gy, int gz, double ox, double oz, double px, double pz, double half, Paving.Kind kind, Palette pal, long seed) {
+    void way(Terrain t, boolean[] road, int gx, int gy, int gz, double ox, double oz, double px, double pz, Route.Params p, Paving.Kind kind, Palette pal, long seed) {
         double len = Math.max(1, Math.hypot(px - gx, pz - gz)), least = 1e9;
         int bx = 0, bz = 0;
         boolean to = false;
@@ -126,8 +128,6 @@ abstract class LoneStand {
         if (to && least < -996) return;   // it stands on the road already
         final boolean ends = to;
         Layout l = new Layout(t);
-        Route.Params p = RoadTile.params(RoadNetwork.PATH);
-        p.half = half;
         p.maxSpan = p.maxGap = 0;
         p.most = 9 * Math.hypot(bx - gx, bz - gz) + 150;
         Route r = Route.find(t, p, gx + 0.5, gz + 0.5, Math.atan2(oz, ox), bx + 0.5, bz + 0.5, Double.NaN, (x, z) ->
@@ -158,6 +158,13 @@ abstract class LoneStand {
         Earthworks.run(l, Things.works(pal), seed, false, false);
         l.emit();
         way = l.o.bake();
+    }
+
+    /** A footpath of a width. */
+    static Route.Params path(double half) {
+        Route.Params p = RoadTile.params(RoadNetwork.PATH);
+        p.half = half;
+        return p;
     }
 
     // ------------------------------------------------------------------ those that are there
