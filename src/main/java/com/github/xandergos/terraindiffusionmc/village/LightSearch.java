@@ -208,13 +208,13 @@ final class LightSearch {
             double q = SiteClimate.smooth((float) d, (float) (0.5 * core), (float) (1.1 * core)) * (1 - 0.6 * Math.min(1, Math.hypot(x(k) - p.waterX(), y(k) - p.waterZ()) / (1.5 * far)))
                     * (0.4 + 0.6 * SiteClimate.smooth((float) (z[k] * up), 0f, 1.2f));
             if (q <= most) continue;
-            double v = view(k, 8 + 6 * l.wealth(), -1, 48);
+            double v = view(k, low(l), -1, 48);
             q *= Math.min(1, 0.1 + 1.5 * v);
             if (v < 0.12 || q <= most) continue;
             most = q;
             best = k;
         }
-        return best < 0 ? null : site(l, CoastLights.Kind.HARBOUR, best, -1, (int) Math.round(8 + 6 * l.wealth()), 0, true);
+        return best < 0 ? null : site(l, CoastLights.Kind.HARBOUR, best, -1, low(l), 0, true);
     }
 
     private boolean path(CoastLights.Light l, int k) {
@@ -266,7 +266,6 @@ final class LightSearch {
             int flashes = 1 + (int) (4 * u);
             return new CoastLights.Lamp(CoastLights.Colour.WHITE, miles, flashes, 5 * (flashes + (int) (3 * v)));
         }
-        // red to the left of a ship that comes in, green to the right
         double ox = 0, oz = 0, ax = x(k) - gate[0], az = y(k) - gate[1];
         for (int a = 0; a < RAYS; a++) {
             int i = (int) (k / n + 24 * sin[a]), j = (int) (k % n + 24 * cos[a]);
@@ -274,6 +273,22 @@ final class LightSearch {
             ox += cos[a];
             oz += sin[a];
         }
-        return new CoastLights.Lamp(ax * oz - az * ox > 0 ? CoastLights.Colour.GREEN : CoastLights.Colour.RED, miles, u < 0.4 ? 0 : 1, u < 0.4 ? 0 : 3 + (int) (3 * v));
+        return harbour(l, miles, ax * oz - az * ox);
+    }
+
+    /** The lamp of a port: red to the left of a ship that comes in, green to the right, which is where {@code side} is above 0. */
+    private static CoastLights.Lamp harbour(CoastLights.Light l, int miles, double side) {
+        double u = SettlementIndex.unit(SettlementIndex.mix(l.seed(), 8, 9)), v = SettlementIndex.unit(SettlementIndex.mix(l.seed(), 9, 8));
+        return new CoastLights.Lamp(side > 0 ? CoastLights.Colour.GREEN : CoastLights.Colour.RED, miles, u < 0.4 ? 0 : 1, u < 0.4 ? 0 : 3 + (int) (3 * v));
+    }
+
+    /** The lamp of a port that hangs {@code above} blocks over the water. */
+    static CoastLights.Lamp harbour(CoastLights.Light l, double above, double side) {
+        return harbour(l, (int) Math.round(Math.min(4 + 5 * l.wealth(), 2.08 * (Math.sqrt(above) + 2))), side);
+    }
+
+    /** Blocks from the ground to the light of a port. */
+    static int low(CoastLights.Light l) {
+        return (int) Math.round(8 + 6 * l.wealth());
     }
 }

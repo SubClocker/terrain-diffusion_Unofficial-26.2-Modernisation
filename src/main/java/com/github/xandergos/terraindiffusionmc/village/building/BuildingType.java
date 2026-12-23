@@ -76,36 +76,36 @@ public enum BuildingType {
     TOLL_HOUSE(Siting.BRIDGE_HEAD, 6, sizes(7, 7), sleeps(1), plot(1, 4, false, (char) 0)),
 
     // ---- crafts ----------------------------------------------------------------------------------------------------
-    SMITHY(Siting.MAIN_STREET, 6, sizes(11, 11), sleeps(1), plot(1, 4, false, 'F')),
+    SMITHY(Siting.MAIN_STREET, 9, sizes(11, 11, 9, 9, 13, 12, 17, 14, 9, 13), sleeps(1, 0, 1, 2, 1), plot(1, 4, false, 'F')),
     /** Communal bakehouse (oven house). */
-    BAKEHOUSE(Siting.NEAR_CENTRE, 5, sizes(9, 9), sleeps(0), plot(1, 0, false, (char) 0)),
-    SMOKEHOUSE(Siting.EDGE, 5, sizes(7, 7), sleeps(0), plot(1, 0, false, (char) 0)),
+    BAKEHOUSE(Siting.NEAR_CENTRE, 9, sizes(9, 9, 11, 10, 9, 12, 13, 12), sleeps(0), plot(1, 0, false, (char) 0)),
+    SMOKEHOUSE(Siting.EDGE, 8, sizes(7, 7, 5, 6, 9, 7, 7, 10), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Roofed wash-house round a basin: near water. */
-    WASH_HOUSE(Siting.WATER_DOWNSTREAM, 5, sizes(9, 7), sleeps(0), plot(1, 0, false, 'F')),
+    WASH_HOUSE(Siting.WATER_DOWNSTREAM, 7, sizes(9, 7, 7, 7, 13, 8, 11, 11), sleeps(0), plot(1, 0, false, 'F')),
     /** Tannery: by the water at the downstream edge (smell, water). */
-    TANNERY(Siting.WATER_DOWNSTREAM, 6, sizes(11, 11), sleeps(1), plot(1, 0, false, 'B')),
+    TANNERY(Siting.WATER_DOWNSTREAM, 9, sizes(11, 11, 13, 13, 17, 14), sleeps(1, 1, 2), plot(1, 0, false, 'B')),
     /** Woodcutter's yard: log piles, saw pit, shed; the edge facing woodland. */
-    WOODCUTTER_YARD(Siting.EDGE_WOODLAND, 5, sizes(13, 13), sleeps(1), plot(1, 0, false, 'F')),
+    WOODCUTTER_YARD(Siting.EDGE_WOODLAND, 9, sizes(13, 13, 11, 11, 17, 14), sleeps(1, 1, 1), plot(1, 0, false, 'F')),
     /** Kilns (lime / pottery / charcoal): the edge of the village. */
-    KILN(Siting.EDGE, 7, sizes(9, 9), sleeps(0), plot(1, 0, false, 'F')),
+    KILN(Siting.EDGE, 11, sizes(9, 9, 7, 7, 13, 9, 9, 16, 11, 11), sleeps(0), plot(1, 0, false, 'F')),
     /** Boat shed on the shore: its back, with the slip, touches the water. */
-    BOAT_SHED(Siting.RIVER_BANK, 5, sizes(7, 11), sleeps(0), plot(1, 0, false, 'B')),
+    BOAT_SHED(Siting.RIVER_BANK, 8, sizes(7, 11, 9, 13, 13, 12, 7, 8), sleeps(0), plot(1, 0, false, 'B')),
 
     // ---- farm buildings --------------------------------------------------------------------------------------------
     /** Granary; on tall posts in wet hills. */
-    GRANARY(Siting.EDGE, 8, sizes(7, 7, 9, 9), sleeps(0), plot(1, 0, false, 'F')),
+    GRANARY(Siting.EDGE, 9, sizes(7, 7, 9, 9, 11, 7, 11, 10), sleeps(0), plot(1, 0, false, 'F')),
     /** Root cellar: dug into a bank, so it needs ground rising behind it ({@link Siting#SLOPE}). */
-    ROOT_CELLAR(Siting.SLOPE, 3, sizes(5, 7), sleeps(0), plot(0, 0, false, 'F')),
+    ROOT_CELLAR(Siting.SLOPE, 5, sizes(5, 7, 7, 9, 9, 9), sleeps(0), plot(0, 0, false, 'F')),
     /** Threshing barn: cart doors in the long front, through to the back. */
-    BARN(Siting.EDGE, 9, sizes(11, 15, 13, 19), sleeps(0), plot(1, 0, false, 'F')),
+    BARN(Siting.EDGE, 12, sizes(11, 15, 13, 19, 9, 10, 15, 12, 17, 15, 21, 16), sleeps(0), plot(1, 0, false, 'F')),
     /** Open hay barn or drying loft. */
-    HAY_BARN(Siting.EDGE, 6, sizes(9, 9), sleeps(0), plot(1, 0, false, 'F')),
-    STABLE(Siting.EDGE, 6, sizes(11, 11), sleeps(0), plot(1, 0, false, 'F')),
-    COOP(Siting.EDGE, 3, sizes(7, 6), sleeps(0), plot(0, 0, false, 'F')),
+    HAY_BARN(Siting.EDGE, 9, sizes(9, 9, 7, 7, 13, 9, 11, 13), sleeps(0), plot(1, 0, false, 'F')),
+    STABLE(Siting.EDGE, 9, sizes(11, 11, 9, 8, 17, 9, 15, 14), sleeps(0), plot(1, 0, false, 'F')),
+    COOP(Siting.EDGE, 5, sizes(7, 6, 5, 5, 10, 8), sleeps(0), plot(0, 0, false, 'F')),
     /** Garden shed or woodshed of a back yard. */
-    SHED(Siting.PLOT, 4, sizes(5, 5), sleeps(0), plot(1, 0, false, 'F')),
-    CART_SHED(Siting.PLOT, 4, sizes(9, 6), sleeps(0), plot(1, 0, false, 'F')),
-    DOVECOTE(Siting.PLOT, 7, sizes(5, 5), sleeps(0), plot(1, 0, false, (char) 0)),
+    SHED(Siting.PLOT, 5, sizes(5, 5, 7, 7, 5, 7, 10, 6), sleeps(0), plot(1, 0, false, 'F')),
+    CART_SHED(Siting.PLOT, 6, sizes(9, 6, 6, 7, 13, 7), sleeps(0), plot(1, 0, false, 'F')),
+    DOVECOTE(Siting.PLOT, 10, sizes(5, 5, 7, 7, 9, 9), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Watermill: on a river or stream bank, the wheel side (its back) over the water. */
     WATERMILL(Siting.RIVER_BANK, 8, sizes(11, 11), sleeps(1), plot(1, 0, false, 'F')),
     /** Windmill: exposed higher ground at the edge; the sails turn before the front, above head height. */
@@ -123,7 +123,7 @@ public enum BuildingType {
     /** Clay pit, drying roof and brick kiln. */
     BRICKWORKS(Siting.EDGE, 7, sizes(15, 13), sleeps(0), plot(1, 0, false, 'F')),
     /** Pottery: workshop, wares and kiln under one roof. */
-    POTTERY(Siting.EDGE, 6, sizes(11, 11), sleeps(1), plot(1, 0, false, 'F')),
+    POTTERY(Siting.EDGE, 9, sizes(11, 11, 9, 9, 13, 12, 16, 13), sleeps(1, 0, 1, 2), plot(1, 0, false, 'F')),
     /** Charcoal burners in the wood. */
     CHARCOAL_BURNERS(Siting.EDGE_WOODLAND, 6, sizes(13, 13), sleeps(1), plot(1, 0, false, 'F')),
     /** Sawmill: the wheel at its back stands over the water. */

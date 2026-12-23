@@ -140,7 +140,11 @@ final class Country {
 
         /** Middle of the cell's sheet entry: {sheet, index}. */
         private Sheet at(int i) {
-            int sx = Math.floorDiv(cx0 + i % n, K) - sx0, sz = Math.floorDiv(cz0 + i / n, K) - sz0;
+            return at(i % n, i / n);
+        }
+
+        private Sheet at(int x, int z) {
+            int sx = Math.floorDiv(cx0 + x, K) - sx0, sz = Math.floorDiv(cz0 + z, K) - sz0;
             Sheet s = sheets[sz * sn + sx];
             return s != null ? s : (sheets[sz * sn + sx] = sheet(sx + sx0, sz + sz0));
         }
@@ -158,7 +162,16 @@ final class Country {
         }
 
         byte water(int i) {
-            return at(i).water[in(i)];
+            return water(i % n, i / n);
+        }
+
+        /** The same by the cell's column and row, for loops over neighbours: that saves the divisions. */
+        byte water(int x, int z) {
+            return at(x, z).water[Math.floorMod(cz0 + z, K) * K + Math.floorMod(cx0 + x, K)];
+        }
+
+        float ground(int x, int z) {
+            return at(x, z).g[Math.floorMod(cz0 + z, K) * K + Math.floorMod(cx0 + x, K)];
         }
 
         /** Makes a line of road cheap to walk along. */
@@ -198,11 +211,11 @@ final class Country {
                         double d = C * (dx != 0 && dz != 0 ? 1.41421 : 1), way = road[i] > 0 && road[j] > 0 ? road[j] : 1;
                         double s = d * way;
                         if (way == 1 || road[j] == 0) {
-                            byte w = water(j);
+                            byte w = water(nx, nz);
                             if (w == OPEN) continue;
                             if (w == RIVER && water(i) != RIVER) s += 70;
                         }
-                        double climb = Math.abs(ground(j) - g);
+                        double climb = Math.abs(ground(nx, nz) - g);
                         s += climb * (climb > 0.7 * d ? 14 : 8) * (way < 1 ? 0.6 : 1);
                         float to = (float) (c + s);
                         if (to >= cost[j] - 1e-3f && !(to < cost[j] + 1e-3f && from[i] < from[j])) continue;
@@ -229,12 +242,23 @@ final class Country {
             if (a < 0 || b < 0 || a >= n - 1 || b >= n - 1) return Double.POSITIVE_INFINITY;
             u -= a;
             v -= b;
-            double c00 = cost[b * n + a], c10 = cost[b * n + a + 1], c01 = cost[b * n + n + a], c11 = cost[b * n + n + a + 1], m = 0;
-            double sum = 0, w = 0;
-            double[] c = {c00, c10, c01, c11}, k = {(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v};
-            for (int q = 0; q < 4; q++) if (c[q] < 1e9) {
-                sum += c[q] * k[q];
-                w += k[q];
+            double c00 = cost[b * n + a], c10 = cost[b * n + a + 1], c01 = cost[b * n + n + a], c11 = cost[b * n + n + a + 1];
+            double sum = 0, w = 0, k;
+            if (c00 < 1e9) {
+                sum += c00 * (k = (1 - u) * (1 - v));
+                w += k;
+            }
+            if (c10 < 1e9) {
+                sum += c10 * (k = u * (1 - v));
+                w += k;
+            }
+            if (c01 < 1e9) {
+                sum += c01 * (k = (1 - u) * v);
+                w += k;
+            }
+            if (c11 < 1e9) {
+                sum += c11 * (k = u * v);
+                w += k;
             }
             return w < 0.3 ? Double.POSITIVE_INFINITY : sum / w;
         }

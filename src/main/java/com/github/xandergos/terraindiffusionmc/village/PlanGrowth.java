@@ -150,8 +150,13 @@ abstract class PlanGrowth extends PlanReach {
         int h = 0, stop = 0;
         idle = 0;
         Present now = null;
+        boolean lit = false;   // the light of a port, once all stands that it was founded with
         while (true) {
             int k = count();
+            if (now == null && !lit && (k >= n || h > 3 * n || idle >= 24)) {
+                lit = true;
+                HarbourLight.place(this);
+            }
             if (now == null && (size > 0 ? h >= size : k >= n || h > 3 * n) || now == null && idle >= 24) {
                 now = new Present();
                 p.entries = h;

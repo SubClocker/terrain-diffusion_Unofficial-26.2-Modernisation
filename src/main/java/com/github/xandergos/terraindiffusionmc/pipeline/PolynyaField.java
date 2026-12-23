@@ -37,6 +37,11 @@ final class PolynyaField {
     private PolynyaField() {
     }
 
+    /** The pipeline goes on to another world: what is kept is of the last one. */
+    static synchronized void forget() {
+        BLOCKS.clear();
+    }
+
     /** Distance (km) against the winter wind to the coast or shelf front it leaves, {@link #REACH_KM} for none. */
     static synchronized float leeKm(double mx, double mz) {
         Object p = SeaIceField.testSource != null ? SeaIceField.testSource : LocalTerrainProvider.livePipeline();
