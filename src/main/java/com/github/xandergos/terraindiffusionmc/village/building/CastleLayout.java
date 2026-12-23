@@ -434,7 +434,7 @@ final class CastleLayout {
     /** Lays out all stages up to the largest; false where not even the first finds room. */
     boolean plan() {
         int want = Math.max(s.most(), s.size());
-        if (!anchor(want > 0 ? 8 : 6) && !anchor(5)) { why("no level ground"); return false; }
+        if (!anchor(want > 0 ? 8 : 6) && !anchor(5)) return false;
         boolean flat = water || relief(cx, cz, 14) < 1.5 && relief(cx, cz, 28) < 3;
         boolean widens = want >= 2 && roll(1) < (water || flat ? 0.55 : 0.25) && s.place() != Place.RIDGE;
         boolean[] may = directions(flat, 100);
@@ -445,7 +445,6 @@ final class CastleLayout {
         Ward a = null;
         if (want >= 1) {
             a = grow(cx, cz, may, free, target[1], ref, 3.4, 200, List.of());
-            why("first ward " + (a == null ? "none" : a.area + " of " + target[1] + " sides " + a.sides.size()));
             if (a != null && a.area < 330) a = null;
         }
         if (a == null) want = 0;
@@ -453,7 +452,7 @@ final class CastleLayout {
         if (a != null) {
             prune(a, 6.5, -1);
             kg = gateSide(a);
-            if (!widen(a, kg, 13)) { why("gate side " + kg + " short"); a = null; want = 0; }
+            if (!widen(a, kg, 13)) { a = null; want = 0; }
             else prune(a, 7, kg);
         }
         if (a == null) kg = gateSide(null);
@@ -470,21 +469,21 @@ final class CastleLayout {
             a.no = 1;
             a.from = 1;
             gate(a, kg, 1);
-            if (!stand(a)) { why("no place for the first tower"); a = null; want = 0; keep.r = 5; keep.wall = 2; }
+            if (!stand(a)) { a = null; want = 0; keep.r = 5; keep.wall = 2; }
         }
         if (a == null) {
             keep.x = cx;
             keep.z = cz;
         }
         Ward yard = grow(keep.x, keep.z, flat ? may : eight, limits(a, keep), target[0], ground(keep.x, keep.z), a == null ? 4.5 : 9, 300, List.of());
-        if (yard == null || yard.area < 150) { if (a == null) { why("yard " + (yard == null ? "none" : "" + yard.area)); return false; } yard = null; }
+        if (yard == null || yard.area < 150) { if (a == null) return false; yard = null; }
         if (yard != null) {
             prune(yard, 6, -1);
             // people go round the tower and carts stand in the yard: no side comes close to it
             int[] lim = limits(a, keep);
             for (int k = 0; k < 16; k++) if (yard.on[k]) yard.c[k] = Math.max(yard.c[k], Math.min(lim[k], (int) Math.ceil((keep.r + 4.5) * len(k))));
             yard.corners();
-            if (!widen(yard, kg, 7)) { if (a == null) { why("yard gate"); return false; } yard = null; }
+            if (!widen(yard, kg, 7)) { if (a == null) return false; yard = null; }
         }
         if (yard != null) {
             yard.edge = wealth == 0 || roll(7) < 0.4 && pal.wooded() ? Edge.PALISADE : Edge.FENCE;
@@ -711,11 +710,11 @@ final class CastleLayout {
                 lim[k] = b / len(k) < -0.5 ? (int) Math.round((far + 5 + (len(k) > 1 ? 2 : 0)) * len(k)) : 400;   // the back runs through the older ward
             }
             Ward q = grow(ax, az, directions(flat, 100 + 20 * st), lim, target, ground(ax, az), 3.8, 400 + 40 * st, wards.stream().filter(o -> o.lives(st)).toList());
-            if (q == null || q.area < (st == 3 ? Math.min(1000, 0.4 * target) : 0.5 * target)) { why("area " + (q == null ? "none" : q.area + " of " + target)); continue; }
+            if (q == null || q.area < (st == 3 ? Math.min(1000, 0.4 * target) : 0.5 * target)) continue;
             prune(q, 9, -1);
             int kg = gateSide(q);
-            if (axis(kg) == t.out.getOpposite()) { why("gate looks back"); continue; }
-            if (!widen(q, kg, st == 3 || wealth > 0 ? 21 : 15)) { why("gate side short"); continue; }
+            if (axis(kg) == t.out.getOpposite()) continue;
+            if (!widen(q, kg, st == 3 || wealth > 0 ? 21 : 15)) continue;
             prune(q, 8, kg);
             q.no = st;
             q.from = st;
@@ -727,13 +726,9 @@ final class CastleLayout {
             for (int a = -q.gate.wide(); a <= q.gate.wide() && ok; a += 2) for (int o = -9; o <= 9; o += 3)
                 if (!free(wards, q.gate.x + r.getStepX() * a + q.gate.out.getStepX() * o, q.gate.z + r.getStepZ() * a + q.gate.out.getStepZ() * o)) ok = false;
             if (ok) return q;
-            why("gate not free " + q.area);
         }
         return null;
     }
-
-    static final StringBuilder WHY = new StringBuilder();
-    private static void why(String s) { WHY.append(s).append("; "); }
 
     // ================================================================================================= towers
 
