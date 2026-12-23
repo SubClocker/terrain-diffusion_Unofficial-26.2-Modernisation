@@ -1400,8 +1400,8 @@ public final class LocalTerrainProvider {
         if (groundDetail) {
             long tg = System.nanoTime();
             int gp = GroundDetail.HALO_NATIVE;
-            float[][] gw = pipeline.get(i1n - gp, j1n - gp, i2n + gp, j2n + gp, true);
-            GroundDetail.Field field = new GroundDetail.Field(gw[0], pipeline.reliefClimate(i1n - gp, j1n - gp, i2n + gp, j2n + gp, gw[0], gw[1]), i1n - gp, j1n - gp,
+            float[][] gw = pipeline.getRelief(i1n - gp, j1n - gp, i2n + gp, j2n + gp);
+            GroundDetail.Field field = new GroundDetail.Field(gw[0], gw[1], i1n - gp, j1n - gp,
                     (i2n - i1n) + 2 * gp, (j2n - j1n) + 2 * gp);
             GroundDetail.TIMES[4] += System.nanoTime() - tg;
             float[][] plain = elevNoCliffs;
@@ -1439,7 +1439,7 @@ public final class LocalTerrainProvider {
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
                 ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
-                        elevBig, bH, bW, i1n - P, j1n - P, climateRelief, H, W, i1, j1, scale,
+                        elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale,
                         BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
