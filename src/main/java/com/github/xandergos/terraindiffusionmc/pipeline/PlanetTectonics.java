@@ -346,6 +346,8 @@ final class PlanetTectonics {
         }
         grow(seeds, 0, speed, null);
         cleanUp();
+        settle();
+        cleanUp();
         for (Plate p : plates) p.area = 0;
         for (int k = 0; k < N; k++) plates.get(plate[k]).area += areaRow[k / GW] / 1e6;
     }
@@ -370,6 +372,9 @@ final class PlanetTectonics {
         marginDelay = new double[N];
         fetch = new float[N];
         Arrays.fill(marginDelay, ACTIVE_DELAY);
+        int[] mk = new int[4096];           // the margin cells and their seaward directions
+        float[] dir = new float[3 * 4096];
+        int n = 0;
         double[] p = new double[3];
         for (int k = 0; k < N; k++) {
             if (block[k] == 0 || plate[k] < 0 || Math.abs(latDeg[k / GW]) > 84) continue;
@@ -399,6 +404,12 @@ final class PlanetTectonics {
             double l = Math.sqrt(dot(t, t));
             if (l < 1e-12) continue;
             for (int q = 0; q < 3; q++) t[q] /= l;
+            if (n == mk.length) {
+                mk = Arrays.copyOf(mk, 2 * n);
+                dir = Arrays.copyOf(dir, 6 * n);
+            }
+            for (int q = 0; q < 3; q++) dir[3 * n + q] = (float) t[q];
+            mk[n++] = k;
             // three rays (straight on and 25 degrees either side): the widest open water they cross
             double w = 0;
             for (int r = -1; r <= 1; r++) {
@@ -414,6 +425,7 @@ final class PlanetTectonics {
             }
             fetch[k] = (float) w;
         }
+        alongMargin(mk, dir, n, fetch);
         // the widest-facing share of the margins (outside the polar regions) is active: Earth's active margins are
         // about two fifths of its continental margins
         int nm = 0;
@@ -421,13 +433,44 @@ final class PlanetTectonics {
         for (int k = 0; k < N; k++) if (fetch[k] > 0 && Math.abs(latDeg[k / GW]) < 60) fs[nm++] = fetch[k] * (float) cosLat[k / GW];
         Arrays.sort(fs, 0, nm);
         double thr0 = Math.max(3500, nm > 0 ? fs[(int) ((1 - ACTIVE_SHARE) * nm)] / 0.8 : 5000);
+        float[] kind = new float[N];
+        for (int k = 0; k < N; k++)
+            if (fetch[k] > 0) kind[k] = (float) Math.max(-0.2, Math.min(0.2, fetch[k] / (thr0 * (1 + 0.3 * noiseAt(nDelay, k, 0))) - 1));
+        alongMargin(mk, dir, n, kind);
         for (int k = 0; k < N; k++) {
             if (fetch[k] <= 0) continue;
-            double thr = thr0 * (1 + 0.3 * noiseAt(nDelay, k, 0));
             // (active: its front sets out only when nothing else has reached the water it faces, an enclosed sea)
-            if (fetch[k] > thr && Math.abs(latDeg[k / GW]) < 62) marginDelay[k] = ACTIVE_DELAY;
+            if (kind[k] > 0 && Math.abs(latDeg[k / GW]) < 62) marginDelay[k] = ACTIVE_DELAY;
             else marginDelay[k] = 150 + 250 * (0.5 + 0.5 * noiseAt(nDelay, k, 977));
         }
+    }
+
+    /** Reach (km) along a margin over which the width of the sea it faces, and then its kind, are averaged. */
+    private static final double MARGIN_KM = 1200;
+
+    /**
+     * Averages {@code v} along the margins: a margin is active or passive over thousands of km, not cell by cell.
+     * Only cells of the same continent count that face the same way, so the two coasts of a narrow land stay apart.
+     */
+    private void alongMargin(int[] mk, float[] dir, int n, float[] v) {
+        float[] f = new float[n];
+        double cr = Math.cos(MARGIN_KM / R_KM);
+        final float[] dr = dir;
+        java.util.stream.IntStream.range(0, n).parallel().forEach(i -> {
+            int a = mk[i];
+            double sum = 0, sw = 0;
+            for (int j = 0; j < n; j++) {
+                int b = mk[j];
+                double c = pv[3 * a] * pv[3 * b] + pv[3 * a + 1] * pv[3 * b + 1] + pv[3 * a + 2] * pv[3 * b + 2];
+                if (c <= cr || block[b] != block[a] || plate[b] != plate[a]) continue;
+                double w = (c - cr) * (dr[3 * i] * dr[3 * j] + dr[3 * i + 1] * dr[3 * j + 1] + dr[3 * i + 2] * dr[3 * j + 2]);
+                if (w <= 0) continue;
+                sum += w * v[b];
+                sw += w;
+            }
+            f[i] = sw > 0 ? (float) (sum / sw) : v[a];
+        });
+        for (int i = 0; i < n; i++) v[mk[i]] = f[i];
     }
 
     /** The grid cell nearest a unit vector. */
@@ -596,8 +639,26 @@ final class PlanetTectonics {
             }
         }
         spread(d, lab, at, heap, (k, q) -> block[q] == 0 || plate[q] < 0, Double.MAX_VALUE);
-        for (int k = 0; k < N; k++) if (block[k] != 0 && plate[k] >= 0) lab[k] = -1;
-        return lab;
+        int[] out = new int[N];
+        warp(d, lab, out);
+        return out;
+    }
+
+    /** The labels {@code lab} read up to 250 km aside (less near the coast), so their borders wander as plate boundaries do; -1 on the continents. */
+    private void warp(float[] d, int[] lab, int[] out) {
+        for (int k = 0; k < N; k++) {
+            if (block[k] != 0 && plate[k] >= 0) {
+                out[k] = -1;
+                continue;
+            }
+            double amp = Math.min(250, 0.35 * d[k]) / R_KM;
+            double[] v = vec(k);
+            for (int q = 0; q < 3; q++) v[q] += amp * (noiseAt(nGrow1, k, 311 + 173 * q) + 0.5 * noiseAt(nGrow2, k, 911 + 173 * q));
+            double l = Math.sqrt(dot(v, v));
+            for (int q = 0; q < 3; q++) v[q] /= l;
+            int q = cellOf(v);
+            out[k] = block[q] != 0 && plate[q] >= 0 ? lab[k] : lab[q];
+        }
     }
 
     /** Pieces of a plate cut off from it (small exclaves) join the plate round them. */
@@ -760,6 +821,54 @@ final class PlanetTectonics {
     /** Weight of a colliding suture among the boundaries that set the plates' motions (a choice, not measured). */
     private static final double COLLIDE_WEIGHT = 4;
 
+    /** Weight of a boundary that runs against what it is asked for, against one that does as asked. */
+    private static final double WRONG_WAY = 6;
+    /** Rounds in which the motions are solved with those weights. */
+    private static final int MOTION_ROUNDS = 6;
+    /** Radius (km) over which the borders of the plates in the open water are smoothed. */
+    private static final double SETTLE_KM = 200;
+
+    /**
+     * Smooths the plates' borders in the water: each cell joins the plate that holds most of the water round it, so that
+     * tongues narrower than about {@link #SETTLE_KM} go. The continents keep their plates, and as only water counts, a
+     * trench stays at the foot of its margin.
+     */
+    private void settle() {
+        int rr = (int) Math.ceil(SETTLE_KM / CELL_KM), P = plates.size();
+        for (int round = 0; round < 2; round++) {
+            int[] old = plate.clone();
+            IntStream.range(0, GH).parallel().forEach(g -> {
+                int[] cnt = new int[P], half = new int[2 * rr + 1];
+                for (int d = -rr; d <= rr; d++) {
+                    double y = d * CELL_KM, w = Math.sqrt(Math.max(0, SETTLE_KM * SETTLE_KM - y * y));
+                    int gg = g + d;
+                    half[d + rr] = gg < 0 || gg >= GH ? -1 : (int) Math.min(GW / 8, w / dxRow[gg]);
+                }
+                for (int c = 0; c < GW; c++) {
+                    int k = g * GW + c;
+                    if (block[k] != 0) continue;
+                    // (only near a border)
+                    boolean mixed = false;
+                    for (int d = 0; d <= 2 * rr && !mixed; d += rr) {
+                        if (half[d] < 0) continue;
+                        int o = (g + d - rr) * GW, h = Math.max(half[d], half[rr] / 2);
+                        for (int e = -h; e <= h && !mixed; e += Math.max(1, h)) mixed = old[o + Math.floorMod(c + e, GW)] != old[k];
+                    }
+                    if (!mixed) continue;
+                    Arrays.fill(cnt, 0);
+                    for (int d = 0; d <= 2 * rr; d++)
+                        for (int e = -half[d]; e <= half[d]; e++) {
+                            int q = (g + d - rr) * GW + Math.floorMod(c + e, GW);
+                            if (block[q] == 0) cnt[old[q]]++;
+                        }
+                    int best = old[k];
+                    for (int i = 0; i < P; i++) if (cnt[i] > cnt[best]) best = i;
+                    plate[k] = best;
+                }
+            });
+        }
+    }
+
     private void solveMotions(SplittableRandom rnd, boolean supercontinent) {
         // edges: each cell with its east and south neighbour
         nEdge = 0;
@@ -804,9 +913,9 @@ final class PlanetTectonics {
             c[0]++;
             if (Math.min(dCont[eA[i]], dCont[eB[i]]) < 1500) c[1]++;
         }
-        double[] ata = new double[9 * P * P];
-        double[] atb = new double[3 * P];
-        double wSum = 0;
+        // every pair's wish, and what the wishes come to: the Earth does not grow, so what is asked to open is scaled
+        // down to what is asked to close (else trenches in the open sea swallow the surplus)
+        double close = 0, open = 0;
         for (int i = 0; i < nEdge; i++) {
             int a = eA[i], b = eB[i], pa = plate[a], pb = plate[b];
             long key = pairKey(pa, pb);
@@ -828,36 +937,64 @@ final class PlanetTectonics {
                 pairMode.put(key, pm);
             }
             boolean ca = block[a] != 0, cb = block[b] != 0;
-            double target;
-            if (ca && cb) {
-                Integer sm = splitMode.get(key);
-                target = sm != null && sm == M_RIFT ? -pm[4] : pm[3];
-            } else if (ca || cb) target = pm[2];
-            else target = pm[0] == M_RIDGE ? -pm[1] : pm[1];
-            double[] m = mid(i), n = {eN[3 * i], eN[3 * i + 1], eN[3 * i + 2]};
-            double[] q = cross(m, n);   // (wA - wB) x m . n = (wA - wB) . (m x n)
             double w = edgeLen(i);
-            wSum += w;
-            // (a suture meant to close counts more than its length: the long trenches round the continents outvote it)
-            if (ca && cb && splitMode.getOrDefault(key, M_RIFT) == M_COLLIDE) w *= COLLIDE_WEIGHT;
-            for (int r = 0; r < 3; r++) {
-                for (int c2 = 0; c2 < 3; c2++) {
-                    double v = w * q[r] * q[c2];
-                    ata[(3 * pa + r) * 3 * P + 3 * pa + c2] += v;
-                    ata[(3 * pb + r) * 3 * P + 3 * pb + c2] += v;
-                    ata[(3 * pa + r) * 3 * P + 3 * pb + c2] -= v;
-                    ata[(3 * pb + r) * 3 * P + 3 * pa + c2] -= v;
+            if (ca && cb) close += splitMode.getOrDefault(key, M_COLLIDE) == M_RIFT ? 0 : w * pm[3];
+            else if (ca || cb) close += w * pm[2];
+            else if (pm[0] == M_RIDGE) open += w * pm[1];
+            else close += w * pm[1];
+        }
+        double spread = Math.min(1, close / Math.max(1, open));
+        // a boundary that runs the wrong way weighs more in the next round: no trench without a cause in mid-ocean, no
+        // ridge along the foot of a continent. Plates sliding past each other are allowed.
+        double[] x = null;
+        for (int round = 0; round < MOTION_ROUNDS; round++) {
+            double[] ata = new double[9 * P * P];
+            double[] atb = new double[3 * P];
+            double wSum = 0;
+            for (int i = 0; i < nEdge; i++) {
+                int a = eA[i], b = eB[i], pa = plate[a], pb = plate[b];
+                long key = pairKey(pa, pb);
+                double[] pm = pairMode.get(key);
+                boolean ca = block[a] != 0, cb = block[b] != 0;
+                double target;
+                if (ca && cb) {
+                    Integer sm = splitMode.get(key);
+                    target = sm != null && sm == M_RIFT ? -pm[4] : pm[3];
+                } else if (ca || cb) target = pm[2];
+                else target = pm[0] == M_RIDGE ? -pm[1] * spread : pm[1];
+                double[] m = mid(i), n = {eN[3 * i], eN[3 * i + 1], eN[3 * i + 2]};
+                double[] q = cross(m, n);   // (wA - wB) x m . n = (wA - wB) . (m x n)
+                double w = edgeLen(i);
+                wSum += w;
+                if (x != null && !(ca && cb)) {
+                    double now = 0;
+                    for (int r = 0; r < 3; r++) now += (x[3 * pa + r] - x[3 * pb + r]) * q[r];
+                    if (target < 0 && now > 0 || target > 0 && (ca || cb) && now < 0) {
+                        w *= WRONG_WAY;
+                        target = 0;
+                    }
                 }
-                atb[3 * pa + r] += w * q[r] * target;
-                atb[3 * pb + r] -= w * q[r] * target;
+                // (a suture meant to close counts more than its length: the long trenches round the continents outvote it)
+                if (ca && cb && splitMode.getOrDefault(key, M_RIFT) == M_COLLIDE) w *= COLLIDE_WEIGHT;
+                for (int r = 0; r < 3; r++) {
+                    for (int c2 = 0; c2 < 3; c2++) {
+                        double v = w * q[r] * q[c2];
+                        ata[(3 * pa + r) * 3 * P + 3 * pa + c2] += v;
+                        ata[(3 * pb + r) * 3 * P + 3 * pb + c2] += v;
+                        ata[(3 * pa + r) * 3 * P + 3 * pb + c2] -= v;
+                        ata[(3 * pb + r) * 3 * P + 3 * pa + c2] -= v;
+                    }
+                    atb[3 * pa + r] += w * q[r] * target;
+                    atb[3 * pb + r] -= w * q[r] * target;
+                }
             }
+            // damping: each plate's own motion (continental plates slow, oceanic plates free to be fast)
+            for (int p = 0; p < P; p++) {
+                double lam = wSum / P * (plates.get(p).continental ? 0.06 : 0.01);
+                for (int r = 0; r < 3; r++) ata[(3 * p + r) * 3 * P + 3 * p + r] += lam;
+            }
+            x = solveSpd(ata, atb, 3 * P);
         }
-        // damping: each plate's own motion (continental plates slow, oceanic plates free to be fast)
-        for (int p = 0; p < P; p++) {
-            double lam = wSum / P * (plates.get(p).continental ? 0.06 : 0.01);
-            for (int r = 0; r < 3; r++) ata[(3 * p + r) * 3 * P + 3 * p + r] += lam;
-        }
-        double[] x = solveSpd(ata, atb, 3 * P);
         for (int p = 0; p < P; p++) {
             Plate pl = plates.get(p);
             // no plate faster than Earth's fastest (about 110 mm/yr oceanic, 70 mm/yr continental)
