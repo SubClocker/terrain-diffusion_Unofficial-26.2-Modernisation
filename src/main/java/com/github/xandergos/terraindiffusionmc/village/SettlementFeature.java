@@ -50,6 +50,8 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         BlockPos o = ctx.origin();
         int chunkX = o.getX() >> 4, chunkZ = o.getZ() >> 4;
         try {
+            // all plans that reach here are made now: whatever is placed in this chunk later asks them, and must get the same answer in every order of chunks
+            SettlementVeto.ready(o.getX() & ~15, o.getZ() & ~15);
             LevelSink sink = new LevelSink(ctx.level(), chunkX, chunkZ);
             boolean any = SettlementPlacer.placeChunk(sink, chunkX, chunkZ) > 0;
             for (KeptTree t : sink.kept) KeptTrees.place(ctx.level(), t, chunkX << 4, chunkZ << 4);
@@ -64,6 +66,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
     static final class LevelSink implements BlockSink {
         private final WorldGenLevel level;
         private final int chunkX, chunkZ;
+        private final Laid laid;
         private final int[] surface = new int[256], water = new int[256];
         private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         /** The living trees whose feet are in the chunk; they grow when everything else stands. */
@@ -73,6 +76,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             this.level = level;
             this.chunkX = chunkX;
             this.chunkZ = chunkZ;
+            laid = Laid.begin(chunkX, chunkZ);
             java.util.Arrays.fill(surface, Integer.MAX_VALUE);
         }
 
@@ -103,6 +107,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
                 if (state.isAir() ? grown(b) : root(b, x, y, z)) return;
             }
             level.setBlock(pos.set(x, y, z), state, 2);
+            laid.set(x, y, z, state);
             // fences, walls, panes and stairs join their neighbours when the chunk is first loaded
             Block b = state.getBlock();
             if (b instanceof CrossCollisionBlock || b instanceof WallBlock || b instanceof StairBlock || b instanceof FenceGateBlock) level.getChunk(pos).markPosForPostProcessing(pos);

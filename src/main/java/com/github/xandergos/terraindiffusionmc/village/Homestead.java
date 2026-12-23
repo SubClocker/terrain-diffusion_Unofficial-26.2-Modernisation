@@ -76,6 +76,11 @@ final class Homestead {
         return work.meets(k, shift);
     }
 
+    /** Whether a crown reaching {@code r} blocks from (x, z) would meet that of one of the farm's trees; in the world's own frame. */
+    boolean meets(int x, int z, float r) {
+        return work.meets(x, z, r);
+    }
+
     /** Whether anything of the farm lies within {@code pad} blocks of the column; in the world's own frame. */
     boolean near(int x, int z, int pad) {
         for (int c = Math.max(z0, z - pad); c <= Math.min(z0 + d - 1, z + pad); c++)

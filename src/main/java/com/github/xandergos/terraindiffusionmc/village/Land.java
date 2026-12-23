@@ -116,6 +116,15 @@ final class Land {
 
     private static final byte LANE = -1;
 
+    /** Whether a field or a lane lies within {@code pad} (at most {@link #S}) blocks of (x, z). */
+    boolean worked(int x, int z, int pad) {
+        for (int c = 0; c < 4; c++) {
+            int a = Math.floorDiv((c & 1) == 0 ? x - pad : x + pad, S) - x0, b = Math.floorDiv((c & 2) == 0 ? z - pad : z + pad, S) - z0;
+            if (a >= 0 && b >= 0 && a < w && b < h && use[b * w + a] != 0) return true;
+        }
+        return false;
+    }
+
     private Kind kindOf(SettlementPlan p) {
         double u = SettlementIndex.unit(SettlementIndex.mix(p.settlement.seed(), 8, 1));
         return switch (p.palette.tradition()) {
@@ -235,6 +244,15 @@ final class Land {
     LoneBridges crossings(SettlementPlan p, int x, int z, int shift) {
         int T = Terrain.size(), tx = Math.floorDiv(x, T), tz = Math.floorDiv(z, T);
         return net.lanes.isEmpty() ? LoneBridges.NONE : crossed.computeIfAbsent(SettlementIndex.mix(shift, tx, tz), k -> LoneBridges.of(p, tx * T, tz * T, shift));
+    }
+
+    /** Whether the crown of a wild tree at (x, z) of the plan, reaching {@code r} blocks, would meet that of a tree of the farms, hedges, small woods and orchards. */
+    boolean meets(SettlementPlan p, int x, int z, int shift, float r) {
+        for (int i = 0; i < steads.size(); i++) {
+            Homestead h = built.get((long) i << 40 ^ shift);
+            if (h != null && h != Homestead.NONE && h.meets(x + shift, z, r)) return true;
+        }
+        return Fields.meets(p, x, z, shift, r);
     }
 
     /** Whether one of the farms that are drawn already takes a column within {@code pad} blocks of (x, z). */

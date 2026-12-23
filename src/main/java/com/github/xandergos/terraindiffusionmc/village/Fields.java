@@ -519,6 +519,35 @@ final class Fields {
         }, t);
     }
 
+    /**
+     * Whether a crown reaching {@code r} blocks from (x, z), in the plan's frame, would meet that of a tree in a hedge, a small wood or
+     * an orchard of the land. Asked by the wild trees, for which it has to be the same in whatever order the chunks are made.
+     */
+    static boolean meets(SettlementPlan p, int x, int z, int shift, float r) {
+        FieldNet net = p.land.net;
+        if (net == null) return false;
+        int far = KeptTree.R + (int) Math.ceil(r) + 1;
+        Fields f = null;
+        for (FieldNet.Tree o : net.trees) {
+            if (Math.abs(o.x() - x) > far || Math.abs(o.z() - z) > far) continue;
+            KeptTree k = net.outlines.get((long) o.x() << 32 | o.z() & 0xffffffffL);
+            if (k == null) {
+                if (f == null) f = new Fields(p, null, x & ~15, z & ~15, RoadNetwork.enabled() ? RoadTile.of(x + shift >> 4, z >> 4) : null, shift);
+                k = f.outline(o);
+            } else if (k == NO_TREE) k = null;
+            if (k != null && Math.hypot(o.x() - x, o.z() - z) < r + KeptTrees.choose(k).radius() + 1) return true;
+        }
+        // the trees of an orchard are small and stand two blocks and more inside it
+        double reach = r + 1;
+        for (double dz = -reach; dz <= reach; dz += 2)
+            for (double dx = -reach; dx <= reach; dx += 2) {
+                if (dx * dx + dz * dz > reach * reach) continue;
+                Field of = net.at(x + 0.5 + dx, z + 0.5 + dz);
+                if (of != null && of.of == Use.ORCHARD) return true;
+            }
+        return false;
+    }
+
     /** The living tree with those round it: neighbours share the air between them. */
     private KeptTree kept(Things.Planting t) {
         KeptTree k = alone(t);
