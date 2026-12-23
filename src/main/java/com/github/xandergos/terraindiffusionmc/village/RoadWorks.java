@@ -75,7 +75,8 @@ final class RoadWorks {
     }
 
     Overlay.Baked run() {
-        if (!ways.isEmpty()) l.sill = stones[0].settSlab();
+        if (!ways.isEmpty()) l.sill = pals[0].arid() ? Things.s(Blocks.MUD_BRICK_SLAB) : stones[0].settSlab();
+        l.alike = true;
         for (RoadTile.Way w : ways) crossWater(w);
         for (RoadTile.Way w : ways) surface(w);
         l.smooth(24);

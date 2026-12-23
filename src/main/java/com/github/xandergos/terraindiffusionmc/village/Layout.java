@@ -47,6 +47,8 @@ final class Layout {
     java.util.List<KeptTree> walls = new java.util.ArrayList<>();
     /** Half step of earth and gravel roads. */
     BlockState sill = Blocks.COBBLESTONE_SLAB.defaultBlockState();
+    /** Whether every half step without a slab of its own gets that one, whatever its ground. */
+    boolean alike;
 
     Layout(Terrain t) {
         this(t, new Overlay(t));
@@ -79,6 +81,7 @@ final class Layout {
         o.t = b;
         n.now = now;
         n.sill = sill;
+        n.alike = alike;
         n.trees = trees;
         n.walls = walls;
         for (int z = 0; z < t.h; z++) {
@@ -142,6 +145,7 @@ final class Layout {
         Layout n = new Layout(t, o);
         n.now = now;
         n.sill = sill;
+        n.alike = alike;
         n.trees = trees;
         n.walls = walls;
         Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, pass, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.pass, n.top, n.half, n.fill};
@@ -396,8 +400,8 @@ final class Layout {
                         int j = nz * t.w + nx;
                         up = walk(kind[j]) && lv[j] > lv[i];
                     }
-                    // of clay on earth, of stone on gravel
-                    if (up) slab = s != null && (s.is(Blocks.GRAVEL) || s.isSolidRender() && !s.is(Blocks.COARSE_DIRT) && !s.is(Blocks.PACKED_MUD) && !s.is(Blocks.GRASS_BLOCK)) ? sill : Blocks.MUD_BRICK_SLAB.defaultBlockState();
+                    // of clay on earth, of stone on gravel; on a country road all of one kind
+                    if (up) slab = alike || s != null && (s.is(Blocks.GRAVEL) || s.isSolidRender() && !s.is(Blocks.COARSE_DIRT) && !s.is(Blocks.PACKED_MUD) && !s.is(Blocks.GRASS_BLOCK)) ? sill : Blocks.MUD_BRICK_SLAB.defaultBlockState();
                 }
                 if (odd && slab != null && s != null && !s.isSolidRender()) s = Blocks.COARSE_DIRT.defaultBlockState();
                 if (stair[i] != 0 && s != null) s = s.hasProperty(StairBlock.FACING) ? s.setValue(StairBlock.FACING, Direction.from2DDataValue(stair[i] - 1)) : s;

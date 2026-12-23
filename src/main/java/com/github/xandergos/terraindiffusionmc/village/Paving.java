@@ -233,7 +233,7 @@ final class Paving {
         // each edge has its own line, one block deep at most
         double line = Layout.noise(along, side * 40, 9, s.seed + 21);
         // where it climbs the edge is kept up: turf between the steps looks like holes in them
-        if (s.half > 1 && Math.abs(climb) < 0.25 && edge < (s.half < 1.7 ? line > 0.58 ? 0.6 : 0 : 0.2 + 0.65 * line)) return s.damp > 0.12 ? Blocks.GRASS_BLOCK : Blocks.COARSE_DIRT;
+        if (s.half > 1 && Math.abs(climb) < 0.08 && edge < (s.half < 1.7 ? line > 0.58 ? 0.6 : 0 : 0.2 + 0.65 * line)) return s.damp > 0.12 ? Blocks.GRASS_BLOCK : Blocks.COARSE_DIRT;
         boolean wet = low > 0.25 && Layout.noise(along, 7, 14, s.seed + 23) > 0.62 - 0.12 * s.damp && a < Math.max(1.2, w + 0.7);
         if (wet) return Blocks.COARSE_DIRT;   // no mud: it lies an eighth lower, too deep for a step onto a slab
         boolean track = !cart || Math.abs(a - w) < 0.62;
