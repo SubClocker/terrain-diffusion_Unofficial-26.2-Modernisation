@@ -72,6 +72,8 @@ final class PlanetOrogeny {
     static final boolean KEEP_PLATES = Boolean.getBoolean("td.planet.keepPlates");
     /** With the plates: the plates themselves, only with {@link #KEEP_PLATES} (else null, also with the plates). */
     PlanetTectonics tect;
+    /** With the plates: how much their ranges change the rain (1 not at all), for {@link PlanetMap}, which takes it and lets it go. */
+    float[] rain;
     /** With the plates: how rugged their eroded relief is (0-1, from its local relief), and their sea floor (m). */
     private float[] gRug, gFloor;
     /** With the plates: the continental platform the relief stands on (m; {@link ContinentalIsostasy}), 0 at sea. */
@@ -401,6 +403,7 @@ final class PlanetOrogeny {
             }
             tc.erode(fineLand, gP, gT, wLat, up);
             gFine = tc.fine;
+            rain = tc.rain;
             gRug = new float[N];
             gBase = new float[N];
             float[] z = tc.surface;

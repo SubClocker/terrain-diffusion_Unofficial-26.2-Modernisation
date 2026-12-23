@@ -477,8 +477,9 @@ public final class PlanetMap implements HintMap {
             for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
             this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP, plates, plates > 0 ? fineLand() : null);
             // the ranges change the rain: wet windward flanks, dry lee sides
-            if (plates > 0 && orogeny.tect.rain != null)
-                for (int k = 0; k < gP.length; k++) gP[k] = Math.max(15f, gP[k] * orogeny.tect.rain[k]);
+            if (orogeny.rain != null)
+                for (int k = 0; k < gP.length; k++) gP[k] = Math.max(15f, gP[k] * orogeny.rain[k]);
+            orogeny.rain = null;
         }
     }
 
