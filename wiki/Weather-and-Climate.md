@@ -726,6 +726,10 @@ The coasts at 50-74° were 3 °C too warm in summer and 8 °C too cold in winter
 
 Winters become much milder. Summers grow cooler on the coasts and change little inland. The snow line comes down by about 450 m at 60-70° and 130 m at 30-50°. Between 30° N and 30° S nothing changes. The coasts at 50-74° stay cooler in summer than Earth's because about a third of them belong to the polar continent (18 % on Earth). On Earth's own coastline the rule gives a warmest month of 15.6, 13.2 and 8.8 °C at 50-58, 58-66 and 66-74° on the side without a polar continent, where 16.8, 13.9 and 9.2 were measured (sea level). (Rain spread evenly over the year, 4 mm of melt per degree and day, no warm or cold spells.)
 
+**On the map.** The biomes of planet 1669759442707265981 before and after, round an island at 63-81° S and once round the globe. South of 60° the scattered trees and the tundra of the big continents move north by a few hundred kilometres, the conifer forest gives way to mixed forest at its warm edge, and the seas there stay open longer. The island loses its fringe of trees: its shores used to have the summers of an inland place (warmest month 13 °C at 63-66°, now 8) and winters of −26 °C (now −9).
+
+![Biomes before and after the new seasons: a subarctic island and one zone round the globe](../docs/maps/seasons-before-after.png)
+
 **Known gaps.**
 
 - **Northern Norway and Iceland** stay 3-6 °C too cold in summer and 8-11 °C in winter. The Atlantic's overturning warms them, and no rule about the shape of the land knows that. An idea for later: a deep ocean that reaches from the tropics to a sea at the ice edge, on the east side of its basin.
