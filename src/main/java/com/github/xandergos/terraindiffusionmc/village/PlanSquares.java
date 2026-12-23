@@ -32,7 +32,7 @@ abstract class PlanSquares extends PlanRenewal {
         }
         double u = rand(), v = rand();
         if (harbour != null && n >= 22 && (main == null || main.kind != Kind.QUAY) && u < 0.75) quaySquare(harbour, harbour.first + (int) ((v - 0.5) * 20), n, false);
-        if (harbour == null && river != null && !quays.isEmpty() && n >= 26 && u < 0.7) for (int e = 0; e < 4 && !quaySquare(quays.get(0), (e % 2 == 0 ? 1 : -1) * (v < 0.5 ? 1 : -1) * (13 + 5 * e), n, false); e++) ;
+        if (harbour == null && river != null && !quays.isEmpty() && !quays.get(0).land && n >= 26 && u < 0.7) for (int e = 0; e < 4 && !quaySquare(quays.get(0), (e % 2 == 0 ? 1 : -1) * (v < 0.5 ? 1 : -1) * (13 + 5 * e), n, false); e++) ;
         // the point between two rivers is kept open as well: the ferries came in there before the bridges were built
         if (tipBank == 1 && n >= 24)
             point:

@@ -343,6 +343,10 @@ abstract class PlanFurniture extends PlanSquares {
             // nothing is stacked up where a street comes out on the quay
             for (Way w : ways) for (int e = 0; e < w.r.n; e += Math.max(1, w.r.n - 1)) for (int c = 0; c < 9; c++) l.take((int) Math.floor(w.r.x[e]) + c % 3 - 1, (int) Math.floor(w.r.z[e]) + c / 3 - 1);
             Quay q = quays.get(k);
+            if (q.land) {
+                if (q.length() > 0) terraces.wall(q);
+                continue;
+            }
             wall(q);
             QuayLife.develop(this, q, count(), k);
             QuayLife life = new QuayLife(this, q, count(), k);

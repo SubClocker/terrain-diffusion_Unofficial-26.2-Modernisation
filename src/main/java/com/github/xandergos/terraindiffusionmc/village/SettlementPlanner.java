@@ -185,8 +185,12 @@ public final class SettlementPlanner {
             kerbs();
             bridgeheads();
             country(0.8, (x, z) -> {   // the road beyond the first houses is not ours to shape or to put things on
-                if (t.in(x, z) && l.at(x, z) == Layout.NONE) l.take(x, z);
+                if (!t.in(x, z) || l.at(x, z) != Layout.NONE) return;
+                l.take(x, z);
+                l.road.set(t.i(x, z));
             });
+            terraces.guard();
+            if (!terraces.told().isEmpty()) p.notes.add(terraces.told());
             Earthworks.run(l, pal, s.seed(), true, true);
             furnish(n, tr);
             finish(n);
@@ -253,7 +257,8 @@ public final class SettlementPlanner {
                     int j = i * (w.r.n - 1) / (k - 1);
                     x[i] = w.r.x[j];
                     z[i] = w.r.z[j];
-                    y[i] = w.r.y[j];
+                    int c = t.near((int) Math.floor(x[i]), (int) Math.floor(z[i]));
+                    y[i] = Layout.walk(l.kind[c]) && w.r.spanAt(j) == null ? l.lv[c] / 2.0 : w.r.y[j];
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
             }
@@ -273,9 +278,19 @@ public final class SettlementPlanner {
                         int k = e - a + 1;
                         double[] x = new double[k], z = new double[k], y = new double[k];
                         for (int c = 0; c < k; c++) {
-                            x[c] = q.px(a + c, q.mid(a + c)) + 0.5;
-                            z[c] = q.pz(a + c, q.mid(a + c)) + 0.5;
-                            y[c] = l.lv[t.near(q.px(a + c, q.mid(a + c)), q.pz(a + c, q.mid(a + c)))] / 2.0;
+                            // round what stands on it
+                            int m = q.mid(a + c), f = q.frontAt(a + c), best = m;
+                            double bc = 1e9;
+                            for (int b = f - q.deep + 1; b < f; b++) {
+                                double d = Math.abs(b - m) + (l.taken(q.px(a + c, b), q.pz(a + c, b)) ? 20 : 0) + (c > 0 ? 0.7 * Math.abs(q.px(a + c, b) + 0.5 - x[c - 1] + q.pz(a + c, b) + 0.5 - z[c - 1]) : 0);
+                                if (d < bc) {
+                                    bc = d;
+                                    best = b;
+                                }
+                            }
+                            x[c] = q.px(a + c, best) + 0.5;
+                            z[c] = q.pz(a + c, best) + 0.5;
+                            y[c] = l.lv[t.near(q.px(a + c, best), q.pz(a + c, best))] / 2.0;
                         }
                         p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
                     }

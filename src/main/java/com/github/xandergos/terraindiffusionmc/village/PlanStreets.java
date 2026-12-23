@@ -798,7 +798,7 @@ abstract class PlanStreets extends PlanMarket {
         Route.Params q = new Route.Params();
         q.half = 1.2;
         q.grade = 0.34;
-        q.gradeLimit = 1.0;
+        q.gradeLimit = 0.5;
         q.offAxis = 0.1;
         q.slopeCost = 2.5;
         q.turnCost = 2.5;
@@ -948,6 +948,8 @@ abstract class PlanStreets extends PlanMarket {
             met = true;
             by = levelAt(r.x[r.n - 1], r.z[r.n - 1]);
         }
+        // no lane rises more than a half step a block, no path more than a stair
+        if (rank > 0 && link == null && !Double.isNaN(ay) && !Double.isNaN(by) && r.spans.isEmpty() && Math.abs(by - ay) > (rank == 1 ? 0.55 : 0.7) * r.length() + 0.5) return null;
         if (link == null && !through(r) && rank > 0) return null;
         r.grade(t, ay, by);
         int own = ways.size() + 1;
