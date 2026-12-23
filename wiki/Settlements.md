@@ -179,6 +179,12 @@ the shore or from ponds by a stream. Each has up to three.
 The road comes to the gate from the side of the nearest settlement, over ground that can be walked. An island is reached
 by boat.
 
+**In the world** each is planned once on the finished ground, and every chunk draws its part, in any order. Where a road
+already crosses its ground nothing is built. A path leads from the gate to the nearest road if there is one within about
+60 blocks; otherwise it runs some 45 blocks towards the settlement and is overgrown further out. Fields, trees and plants
+keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves no room the house is smaller, and
+where nothing fits there is none, on the map neither.
+
 All of these numbers are design values of the mod.
 
 ## Layout
