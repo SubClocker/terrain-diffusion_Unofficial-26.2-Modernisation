@@ -83,6 +83,10 @@ final class Cot {
     private final int w, d, x0, x1, z1;
     /** Beds that still want a place. */
     int want;
+    /** Buildings against the walls: no hearth stands on that side. */
+    List<Box> shut = List.of();
+    /** A cell of the room that stays empty, such as the foot of a ladder, or null. */
+    int[] clear;
     /** Column of the front door. */
     int doorX;
     /** Sides without windows. */
@@ -109,7 +113,45 @@ final class Cot {
     /** A shop of one storey: counter or shop window to the street, a workplace behind it. */
     private boolean shop() { return type == BuildingType.SHOP_HOUSE; }
 
+    private boolean mill() { return type == BuildingType.WATERMILL || type == BuildingType.WINDMILL; }
+
+    /** Any form a cottage has here, without the garden: part of a larger design. */
+    void any() {
+        Form q = choose();
+        build(q == Form.OLD ? Form.ROW : q);
+    }
+
+    /** The house on legs. */
+    void legs() { build(Form.STILTS); }
+
+    /** Where grain is ground: the bin the farmer brings it to, the stones, sacks. */
+    private void gear(Room r) {
+        for (Direction q : new Direction[]{Direction.SOUTH, Direction.EAST, Direction.WEST}) {
+            int[] c = r.wallSpot(q);
+            if (c != null && r.job(c[0], c[1], B("composter").trySetValue(BlockStateProperties.LEVEL_COMPOSTER, 6), "farmer")) break;
+        }
+        for (Direction q : new Direction[]{Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.NORTH}) {
+            int[] c = r.wallSpot(q);
+            if (c != null && r.put(c[0], c[1], B("smooth_stone"))) { r.on(c[0], c[1], bottom(B("smooth_stone_slab"))); break; }
+        }
+        r.anywhere(Inside.barrel());
+    }
+
+    private boolean toll() { return type == BuildingType.TOLL_HOUSE; }
+
+    /** The window where carters pay: a shelf below bars, a lamp and a sign beside it. */
+    private void takings(Face a, int di) {
+        int at = -1;
+        for (int i = 1; i < a.n - 1; i++) if (Math.abs(i - di) > 1 && a.plot(i, 1) && (at < 0 || Math.abs(Math.abs(i - di) - 3) < Math.abs(Math.abs(at - di) - 3))) at = i;
+        if (at < 0) return;
+        for (int s = -1; s <= 1; s++) for (int y = 0; y < 3; y++) if (a.plot(at + s, 1) && !a.free(at + s, y, 1) && !Kit.full(a.at(at + s, y, 1)) && Math.abs(at + s - di) > 0) a.set(at + s, y, 1, Frame.AIR);
+        a.set(at, 1, 0, B(l.frameWood + "_trapdoor").trySetValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH).trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.BOTTOM));
+        a.set(at, 2, 0, l.bars);
+        for (int s : new int[]{1, -1}) if (at + s != di && at + s > 0 && at + s < a.n - 1 && Kit.full(a.at(at + s, 2, 0)) && a.free(at + s, 2, 1)) { a.put(at + s, 2, 1, Kit.facing(B("wall_torch"), Direction.NORTH)); break; }
+    }
+
     private void shopFront(Face a, int di) {
+        if (toll()) takings(a, di);
         if (!shop()) return;
         boolean glazed = k.roll(502) < 0.4;
         for (int i = 1; i < a.n - 1; i++) {
@@ -134,7 +176,7 @@ final class Cot {
     static void draw(BuildingSite s, BuildingCanvas c) {
         Cot h = new Cot(new Shell(new Kit(s, c)));
         Form q = h.choose();
-        if (q == Form.OLD) { Low.draw(s, c); return; }
+        if (q == Form.OLD) { if (h.toll()) Civic.draw(s, c); else Low.draw(s, c); return; }
         h.build(q);
         h.k.stage(30);
         new Yard(h.sh).garden();
@@ -144,12 +186,14 @@ final class Cot {
     // ================================================================================================= choice
 
     private boolean fits(Form q) {
+        if (mill() && (q == Form.ROUNDS || q == Form.TROT || q == Form.COURT || q == Form.TALL || q == Form.CORNER && w < 9)) return false;
+        if (toll() && (q == Form.TALL || q == Form.ROUNDS || q == Form.STILTS || q == Form.BANKED)) return false;
         if (shop() && q != Form.ROW && q != Form.PORCH && q != Form.SLIDE && q != Form.LEAN) return false;
         boolean joined = jl || jr, sods = l.single == Wall.TURF, cold = l.t == Tradition.BOREAL || l.t == Tradition.HIGHLAND || l.t == Tradition.NORTH_COAST || l.t == Tradition.STEPPE;
         if (sods && q != Form.ROW && q != Form.BANKED && q != Form.APSE && q != Form.ELL && q != Form.OLD) return false;
         return switch (q) {
             case ROW -> true;
-            case OLD -> w >= 9 && d >= 8 || type == BuildingType.ROW_HOUSE;
+            case OLD -> w >= 9 && d >= 8 || type == BuildingType.ROW_HOUSE || toll();
             case PORCH -> d >= 9;
             case CORNER -> !joined && w >= 9;
             case ELL -> !joined && w >= 9 && d >= 10 && !l.flat;
@@ -261,7 +305,7 @@ final class Cot {
     int eave() { return l.pitch == 1 ? l.eave : 1; }
 
     /** Roof over a box; {@code rooms}: the boxes below it that get a ceiling. */
-    private void roof(Box b, int high, boolean alongX, int ends, Box... rooms) {
+    void roof(Box b, int high, boolean alongX, int ends, Box... rooms) {
         if (l.flat) { sh.flat(b, List.of(), high, false); return; }
         sh.cover(high + 1, false, new Shell.Part(b, alongX, ends, eave(), 1));
         for (Box r : rooms) sh.ceiling(r, high);
@@ -311,6 +355,7 @@ final class Cot {
             int cw = n >= 10 ? 4 : 3;
             boolean far = along ? 2 * at[0] <= b.x0() + b.x1() : 2 * at[1] <= b.z0() + b.z1();
             int p = along ? far ? b.x1() - cw : b.x0() + cw : far ? b.z1() - cw : b.z0() + cw, in1 = o > 3 ? 1 : 0;
+            for (int[] q : k.doors) if (q[1] == y && (along ? q[0] == p && (q[2] == b.z0() - 1 || q[2] == b.z1() + 1) : q[2] == p && (q[0] == b.x0() - 1 || q[0] == b.x1() + 1))) { p += far ? -1 : 1; break; }   // never against a door
             in.partition(b, along, p, along ? b.z1() - in1 : k.roll(457) < 0.5 ? b.x0() + in1 : b.x1() - in1, y, c);
             for (int s : along ? new int[]{b.z0() - 1, b.z1() + 1} : new int[]{b.x0() - 1, b.x1() + 1}) for (int yy = y; yy < c; yy++) {   // it meets the wall in a post, not in a pane
                 int x = along ? p : s, z = along ? s : p;
@@ -320,8 +365,9 @@ final class Cot {
             hall = along ? far ? new Box(b.x0(), b.z0(), p - 1, b.z1()) : new Box(p + 1, b.z0(), b.x1(), b.z1()) : far ? new Box(b.x0(), b.z0(), b.x1(), p - 1) : new Box(b.x0(), p + 1, b.x1(), b.z1());
             want -= in.chamber(in.room(ch, y, c), want);
         }
-        Room r = in.room(hall, y, c, at);
+        Room r = in.room(hall, y, c, at, clear);
         if (shop()) counterRoom(r);
+        if (mill()) gear(r);
         fire(r, hall, y, c, at);
         if (want > 0) want -= r.beds(want);
         in.hall(r, false);
@@ -339,6 +385,7 @@ final class Cot {
                 int x = a.px(i, -1), z = a.pz(i, -1);
                 boolean solid = true;
                 for (int yy = y; yy < y + 3; yy++) solid &= Kit.full(a.at(i, yy, 0)) || pass > 0 && glazed(a.at(i, yy, 0));
+                for (Box o2 : shut) solid &= !o2.in(a.px(i, 1), a.pz(i, 1)) && !o2.in(a.px(i, 0), a.pz(i, 0));
                 if (!solid || !r.fits(x, z) || !r.has(x - q.getStepX(), z - q.getStepZ())) continue;
                 in.hearth(r, x, z, q, l.flat ? c + 1 : c);
                 return;
@@ -884,7 +931,7 @@ final class Cot {
         Box b = rooms.get(0);
         for (Box o : rooms) for (Direction q : new Direction[]{Direction.NORTH, Direction.EAST, Direction.WEST}) {
             Face a = f.face(o, q);
-            boolean inner = q == Direction.NORTH && o == b || a.n < 5 || k.roll(478 + q.get2DDataValue()) < 0.35;
+            boolean inner = q == Direction.NORTH && o == b || a.n < 5 || k.roll(484 + q.get2DDataValue()) < 0.35;
             for (Box e : rooms) inner |= e != o && e.in(a.px(a.n / 2, 1), a.pz(a.n / 2, 1));
             if (!inner) a.set(a.n / 2, 1, 0, l.pane);
         }

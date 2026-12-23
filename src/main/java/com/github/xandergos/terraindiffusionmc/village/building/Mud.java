@@ -118,6 +118,7 @@ final class Mud {
                 free &= Kit.full(k.at(x, y, z));
                 for (int u = y + 1; u < y + 7; u++) free &= k.free(x, u, z);
             }
+            for (int[] o : k.doors) free &= o[1] <= y || Math.abs(o[0] - cx) > 2 || Math.abs(o[2] - cz) > 2;
             if (!free) continue;
             if (!desert) { if (q < 0.2) bin(cx, y + 1, cz); else shade(cx, y + 1, cz); }
             else if (q < 0.2) windTower(cx, y + 1, cz);

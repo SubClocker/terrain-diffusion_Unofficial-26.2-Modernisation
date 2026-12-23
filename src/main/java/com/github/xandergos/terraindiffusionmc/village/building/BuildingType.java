@@ -29,7 +29,7 @@ public enum BuildingType {
     /** House behind a street wall with a roofed gate and a yard. The wall line is the front wall. */
     COURTYARD_HOUSE(Siting.NEAR_CENTRE, 7, sizes(15, 17, 19, 20), sleeps(3, 4), plot(1, 6, true, 'B')),
     /** Stone tower with a lower house against it (snowy mountains). */
-    TOWER_HOUSE(Siting.ANY, 15, sizes(13, 13), sleeps(3), plot(1, 6, false, 'B')),
+    TOWER_HOUSE(Siting.ANY, 18, sizes(13, 13, 9, 9, 11, 15, 15, 13, 17, 15), sleeps(3, 2, 3, 3, 3), plot(1, 6, false, 'B')),
     /** Farmhouse of an outlying farmstead or the village edge. */
     FARMHOUSE(Siting.EDGE, 7, sizes(16, 13, 20, 15), sleeps(3, 4), plot(2, 12, false, 'B')),
     /** House and byre in line under one roof, long side away from the street. */

@@ -59,7 +59,8 @@ final class Traditions {
         BuildingCatalogue.register(BuildingType.TENEMENT, Tenement::draw);
         BuildingCatalogue.register(BuildingType.TOWN_HALL, TownHall::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.LIGHTHOUSE, BuildingType.HARBOUR_LIGHT, BuildingType.ROCK_LIGHT, BuildingType.BEACON, BuildingType.LANDING}) BuildingCatalogue.register(t, Lights::draw);
-        for (BuildingType t : new BuildingType[]{BuildingType.VILLAGE_HALL, BuildingType.INN, BuildingType.TOLL_HOUSE, BuildingType.TOWER_HOUSE, BuildingType.MARKET_HALL,
+        for (BuildingType t : new BuildingType[]{BuildingType.VILLAGE_HALL, BuildingType.INN, BuildingType.TOLL_HOUSE, BuildingType.MARKET_HALL,
+        BuildingCatalogue.register(BuildingType.TOWER_HOUSE, ClanTower::draw);
                 BuildingType.MARKET_STALL, BuildingType.WELL}) BuildingCatalogue.register(t, Civic::draw);
         for (Tradition t : Tradition.values()) on(t, t == Tradition.SAVANNA || t == Tradition.STEPPE ? storeys(Low::draw, 1) : House::draw, BuildingType.TAVERN);
         for (var e : BY.entrySet()) {

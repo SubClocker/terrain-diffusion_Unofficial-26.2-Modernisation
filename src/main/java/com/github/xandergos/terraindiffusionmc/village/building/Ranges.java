@@ -70,7 +70,7 @@ final class Ranges {
     private Direction doorSide = Direction.NORTH;
     private int beasts;
 
-    private Ranges(Shell sh) {
+    Ranges(Shell sh) {
         this.sh = sh;
         this.k = sh.k;
         this.f = sh.f;
@@ -427,7 +427,7 @@ final class Ranges {
     }
 
     /** The yard before or beside the house: a way to the door, a wall with a gate or a fence to the street, a tree or a bush in the ground. */
-    private void yard(Box b, Face a, int di, boolean walled) {
+    void yard(Box b, Face a, int di, boolean walled) {
         k.stage(4);
         Yard y = new Yard(sh);
         int dx = a.px(di, 1), dz = a.pz(di, 1), gx = doorSide == Direction.NORTH ? Math.max(b.x0() + 1, Math.min(b.x1() - 2, dx)) : (b.x0() + b.x1()) / 2;
