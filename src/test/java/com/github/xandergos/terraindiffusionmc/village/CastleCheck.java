@@ -69,6 +69,7 @@ public final class CastleCheck {
     static final class Case {
         final CastleGrounds.Land l;
         final CastlePlan p;
+        final Castles.Site s;
         final int x0, y0, z0, nx, ny, nz;
         final BlockState[] b;
         final double[][] f;
@@ -81,6 +82,7 @@ public final class CastleCheck {
         Case(CastleGrounds.Land l, Castles.Site s, CastlePlan p) {
             this.l = l;
             this.p = p;
+            this.s = s;
             int r = s.radius() + 56, ax = Integer.MAX_VALUE, az = ax, bx = Integer.MIN_VALUE, bz = bx, lo = 999, hi = 0;
             for (int z = l.cz - r; z < l.cz + r; z++) for (int x = l.cx - r; x < l.cx + r; x++) if (p.walled(x, z)) { ax = Math.min(ax, x); az = Math.min(az, z); bx = Math.max(bx, x); bz = Math.max(bz, z); lo = Math.min(lo, l.g(x, z)); }
             final int M = 24;   // wall, ditch and the first piece of the way
@@ -216,6 +218,59 @@ public final class CastleCheck {
             if (bare > 0) bad.add("bare steps of earth along the way: " + bare + ", up to " + most + " blocks, " + at);
         }
 
+        /** Whether one gets into the barns by the way: to the cell before each great door, and up the ramp of one on two levels to its upper floor. */
+        void barns() {
+            for (var s : p.sites) {
+                if (s.type() != com.github.xandergos.terraindiffusionmc.village.building.BuildingType.BARN) continue;
+                int c = s.width() / 2, gy = s.groundY();
+                if (!Block.isShapeFullBlock(l.get(s.worldX(c, 5), gy + 3, s.worldZ(c, 5)).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) || !l.get(s.worldX(c, 7), gy + 4, s.worldZ(c, 7)).isAir()) continue;   // on one level
+                if (!goes(s.worldX(c, -1), gy, s.worldZ(c, -1), s.worldX(c, 7), gy + 4, s.worldZ(c, 7), s.minX() - 3, s.minZ() - 3, s.minX() + s.sizeX() + 3, s.minZ() + s.sizeZ() + 3)) bad.add("a ramp one cannot walk up: " + (s.worldX(c, 1) - l.cx) + " " + gy + " " + (s.worldZ(c, 1) - l.cz));
+                ramps++;
+            }
+        }
+
+        int ramps;
+
+        /** Level of somebody's feet in a cell of the land, NaN where nobody can stand. */
+        private double stand(int x, int y, int z) {
+            double[] a = facts(l.get(x, y, z)), up = facts(l.get(x, y + 1, z)), low = facts(l.get(x, y - 1, z));
+            if (a[1] == 0 && !(a[0] <= 0.5 && a[3] > 0) || up[1] == 0) return Double.NaN;
+            return a[1] == 0 ? y + a[0] : low[3] == 0 ? Double.NaN : y - 1 + low[0];
+        }
+
+        /** Whether one walks from near one cell to near another within a rectangle, one block up at a time. */
+        private boolean goes(int x, int y, int z, int tx, int ty, int tz, int x0, int z0, int x1, int z1) {
+            java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+            java.util.Set<Long> had = new java.util.HashSet<>();
+            for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) for (int v = y - 1; v <= y + 1; v++) if (!Double.isNaN(stand(x + a, v, z + b)) && had.add(BlockPos.asLong(x + a, v, z + b))) q.add(new int[]{x + a, v, z + b});
+            while (!q.isEmpty()) {
+                int[] c = q.poll();
+                if (Math.abs(c[0] - tx) + Math.abs(c[2] - tz) < 2 && Math.abs(c[1] - ty) < 2) return true;
+                for (Direction d : Direction.Plane.HORIZONTAL) for (int v = c[1] - 3; v <= c[1] + 1; v++) {
+                    int nx = c[0] + d.getStepX(), nz = c[2] + d.getStepZ();
+                    if (nx < x0 || nz < z0 || nx >= x1 || nz >= z1) continue;
+                    double h = stand(nx, v, nz);
+                    if (Double.isNaN(h) || h - stand(c[0], c[1], c[2]) > 1.01 || !had.add(BlockPos.asLong(nx, v, nz))) continue;
+                    q.add(new int[]{nx, v, nz});
+                }
+            }
+            return false;
+        }
+
+        /** A column of the way far from the walls and from the barns; null where there is none. */
+        int[] lane() {
+            for (int r = 26; r < 90; r++) for (int z = l.cz - r; z <= l.cz + r; z++) for (int x = l.cx - r; x <= l.cx + r; x++) {
+                if (Math.max(Math.abs(x - l.cx), Math.abs(z - l.cz)) != r || !p.takes(x, z) || barn(x, z) != Integer.MAX_VALUE || top(x, z) > l.g(x, z) + 1) continue;
+                if (far(x, z)) return new int[]{x, top(x, z), z};
+            }
+            return null;
+        }
+
+        boolean far(int x, int z) {
+            for (int b = -20; b <= 20; b += 2) for (int a = -20; a <= 20; a += 2) if (p.walled(x + a, z + b)) return false;
+            return true;
+        }
+
         void loose() {
             boolean[] held = new boolean[b.length];
             int[] q = new int[b.length];
@@ -287,6 +342,7 @@ public final class CastleCheck {
         Case c = new Case(l, s, p);
         c.walk();
         c.steps(s.radius() + 40);
+        c.barns();
         c.loose();
         c.dark();
         return c;
@@ -383,6 +439,50 @@ public final class CastleCheck {
             out.println((i == 0 ? "as built" : "made: " + want[i]) + ": " + (seen ? "as expected" : "NOT NOTICED") + " " + bad);
             if (!seen) missed++;
         }
+        // what the check lets pass at barns and in mud must not hide the real thing: a face of earth under a barn's edge, a ramp with a gap, mud on a block one too high
+        String[] at = {"as built", "earth under a barn's edge", "a ramp with a gap", "mud on a block"}, say = {"", "bare steps", "a ramp one cannot walk up", "bare steps"};
+        boolean found = false;
+        int tried = 0;
+        for (int seed = 0; seed < 30 && !found; seed++) {
+            Castles.Holder who = Castles.Holder.TOWN;
+            final int no = seed;
+            java.util.function.Supplier<Case> made = () -> {
+                CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 700 + no, 3, 9000 + 500 * no, -9000);
+                Castles.Site s = CastleGrounds.site(l, 3, 3, 0.6, who);
+                CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.WET_HILLS, 1));
+                if (p == null || p.sites.stream().noneMatch(q -> q.type() == com.github.xandergos.terraindiffusionmc.village.building.BuildingType.BARN && q.width() > 10 && q.depth() > 13)) return null;
+                CastleGrounds.chunks(l, s, p, false);
+                return new Case(l, s, p);
+            };
+            Case c = made.get();
+            final Case made0 = c;
+            if (c == null || c.lane() == null) continue;
+            c.barns();
+            tried++;
+            if (c.ramps == 0 || c.p.sites.stream().noneMatch(q -> q.type() == com.github.xandergos.terraindiffusionmc.village.building.BuildingType.BARN && q.width() > 10 && q.depth() > 13 && made0.far(q.worldX(q.width() / 2, 5), q.worldZ(q.width() / 2, 5)))) continue;
+            found = true;
+            for (int i = 0; i < 4; i++) {
+                c = made.get();
+                CastleGrounds.Land l = c.l;
+                var b = c.p.sites.stream().filter(q -> q.type() == com.github.xandergos.terraindiffusionmc.village.building.BuildingType.BARN && q.width() > 10 && q.depth() > 13).findFirst().get();
+                int gy = b.groundY();
+                BlockState dirt = Blocks.DIRT.defaultBlockState(), air = Blocks.AIR.defaultBlockState();
+                if (i == 1) for (int j = 2; j < 5; j++) {   // the ground beside the barn dug away three blocks deep, on both sides
+                    for (int side = -1; side <= b.width(); side += b.width() + 1) for (int y = gy - 3; y < gy + 1; y++) l.m.put(BlockPos.asLong(b.worldX(side, j), y, b.worldZ(side, j)), air);
+                    for (int side = 0; side < b.width(); side += b.width() - 1) for (int y = gy - 4; y < gy; y++) l.m.put(BlockPos.asLong(b.worldX(side, j), y, b.worldZ(side, j)), dirt);
+                }
+                if (i == 2) for (int x = 0; x < b.width(); x++) for (int j = 2; j < 5; j++) for (int y = gy; y < gy + 6; y++) l.m.put(BlockPos.asLong(b.worldX(x, j), y, b.worldZ(x, j)), air);
+                if (i == 3) { int[] w = c.lane(); l.m.put(BlockPos.asLong(w[0], w[1], w[2]), dirt); l.m.put(BlockPos.asLong(w[0], w[1] + 1, w[2]), Blocks.MUD.defaultBlockState()); }
+                c = new Case(l, c.s, c.p);
+                c.steps(c.s.radius() + 40);
+                c.barns();
+                final int k = i;
+                boolean seen = i == 0 ? c.bad.isEmpty() : c.bad.stream().anyMatch(q -> q.startsWith(say[k]));
+                out.println((i == 0 ? "barn " : "made: ") + at[i] + ": " + (seen ? "as expected" : "NOT NOTICED") + " " + c.bad);
+                if (!seen) missed++;
+            }
+        }
+        if (!found) { out.println("no barn on two levels far from the walls at " + tried + " castles with a large barn, of 30: NOT TESTED"); missed++; }
         return missed > 0 ? 1 : 0;
     }
 
@@ -431,6 +531,7 @@ public final class CastleCheck {
             c.beings(who);
             c.way(who);
             c.steps(s.radius() + 40);
+            c.barns();
             ways.merge(p.kind(), 1, Integer::sum);
             lost += p.report.lost();
             for (int i = 0; i < 3; i++) most[i] = Math.max(most[i], c.count[i]);

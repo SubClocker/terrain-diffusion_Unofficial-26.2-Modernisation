@@ -654,7 +654,7 @@ public final class Castle {
                 if (earth) {
                     if (u < 0.3 * p + 0.05) set(x, y, z, B(u < 0.03 ? "fern" : "short_grass"));
                     else if (p > 0.8 && u > 0.8 && !path[i]) set(x, y, z, B(pal.wood().equals("bamboo") || pal.wood().equals("cherry") ? "oak_leaves" : pal.wood() + "_leaves").trySetValue(BlockStateProperties.PERSISTENT, true));
-                } else if (p < 0.4 * pal.wet() && u < 0.6 && !step(x, y, z)) set(x, y, z, B("moss_carpet"));
+                } else if (p < 0.4 * pal.wet() && u < 0.6 && !path[i] && !step(x, y, z)) set(x, y, z, B("moss_carpet"));
                 // vines from the top down the face
                 if (!earth && u > 1 - 0.3 * pal.wet()) for (Direction o : Frame.SIDES) {
                     int vx = x + o.getStepX(), vz = z + o.getStepZ(), n = 1 + (int) (5 * p);
