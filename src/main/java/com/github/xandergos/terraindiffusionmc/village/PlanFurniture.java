@@ -361,6 +361,8 @@ abstract class PlanFurniture extends PlanSquares {
         if (tr != Tradition.NORTH_COAST) avenues(tr);
         signpost();
         if (KeptTree.living()) new PlanTrees(this).plant(n);
+        int dark = new StreetLight(this, street).run();
+        if (dark > 0) p.notes.add(dark + " columns of streets stay dark");
     }
 
     /** Takes out the humps and pits of half a block that are only a few stones wide where the levels of a square and its streets meet. */
@@ -813,7 +815,7 @@ abstract class PlanFurniture extends PlanSquares {
     }
 
     /** Where the yards come up to a narrow lane: a lantern on a post of the fence, or on the wall. */
-    private boolean onFence(int x, int z) {
+    boolean onFence(int x, int z) {
         byte k = l.at(x, z);
         if (k != Layout.YARD && k != Layout.GARDEN || !l.taken(x, z)) return false;
         int y = l.y(x, z), top = y;

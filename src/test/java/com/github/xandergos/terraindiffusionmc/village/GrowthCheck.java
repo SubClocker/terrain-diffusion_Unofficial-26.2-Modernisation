@@ -147,6 +147,9 @@ public final class GrowthCheck {
     // ================================================================================================= drawing
 
     private static final Map<String, Integer> out = new TreeMap<>();
+    private static final List<String> shades = new ArrayList<>();
+    private static long darkness, walked, road, steep, lips;
+    private static String climbs = "", steps = "";
     private static String leaks = "";
     private static int drawn, broken, thin, houses, warned, flooded, waterside, doors, shut, barred, noticed;
     private static String fault = "", runs = "", closed = "";
@@ -217,6 +220,88 @@ public final class GrowthCheck {
         }
     }
 
+    /** What a wagon three blocks wide meets on the main roads within a village: climbs of more than one in six, and steps of more than half a block. */
+    private static void wagons(SettlementPlan p, Ground g) {
+        Map<Long, Integer> of = new HashMap<>();
+        for (RoadNetwork.PlacedLink k : RoadNetwork.linksOf(p.settlement)) of.put(k.l().key, k.l().cls);
+        for (SettlementPlan.Street q : p.streets) {
+            if (q.rank() != 0 || of.getOrDefault(q.link(), 99) > RoadNetwork.TRUNK) continue;
+            double[] x = q.xs(), z = q.zs(), y = q.ys();
+            for (int i = 1; i + 1 < x.length; i++) {
+                road++;
+                if (i + 7 < x.length) {
+                    double d = 0;
+                    for (int k = i; k < i + 6; k++) d += Math.hypot(x[k + 1] - x[k], z[k + 1] - z[k]);
+                    if (Math.abs(y[i + 6] - y[i]) > 0.175 * d) {
+                        steep++;
+                        if (steep % 25 == 1 && climbs.length() < 400) climbs += String.format(Locale.ROOT, " %.0f %.0f %.0f;", x[i], y[i], z[i]);
+                    }
+                }
+                double h = Math.atan2(z[i + 1] - z[i - 1], x[i + 1] - x[i - 1]);
+                for (int o = -1; o <= 1; o++) {
+                    double a = top(g, x[i] - Math.sin(h) * o, y[i], z[i] + Math.cos(h) * o), b = top(g, x[i + 1] - Math.sin(h) * o, y[i + 1], z[i + 1] + Math.cos(h) * o);
+                    if (Double.isNaN(a) || Double.isNaN(b) || Math.abs(a - b) < 0.51) continue;
+                    lips++;
+                    if (steps.length() < 400) steps += String.format(Locale.ROOT, " %.0f %.0f %.0f;", x[i], y[i], z[i]);
+                    break;
+                }
+            }
+        }
+    }
+
+    /** The height somebody stands at in a column near a level; NaN where there is no floor. */
+    private static double top(Ground g, double x, double level, double z) {
+        int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+        for (int y = (int) Math.floor(level) + 1; y > level - 3; y--) {
+            var s = g.get(bx, y, bz).getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            if (!s.isEmpty()) return y + s.max(Direction.Axis.Y);
+        }
+        return Double.NaN;
+    }
+
+    /** Lets the light of all lamps spread through the drawn village and counts the walked columns near houses that stay dark: monsters appear there. */
+    private static void light(SettlementPlan p, Ground g) {
+        Map<Long, Integer> light = new HashMap<>();
+        List<ArrayDeque<Long>> by = new ArrayList<>();
+        for (int k = 0; k < 16; k++) by.add(new ArrayDeque<>());
+        for (var e : g.put.entrySet()) {
+            int k = e.getValue().getLightEmission();
+            if (k > 1 && light.merge(e.getKey(), k, Math::max) == k) by.get(k).add(e.getKey());
+        }
+        for (int k = 15; k > 1; k--)
+            for (Long c; (c = by.get(k).poll()) != null; ) {
+                if (light.get(c) != k) continue;
+                for (Direction d : Direction.values()) {
+                    int x = BlockPos.getX(c) + d.getStepX(), y = BlockPos.getY(c) + d.getStepY(), z = BlockPos.getZ(c) + d.getStepZ();
+                    int v = k - Math.max(1, g.get(x, y, z).getLightDampening());
+                    long q = BlockPos.asLong(x, y, z);
+                    if (v < 1 || light.getOrDefault(q, 0) >= v) continue;
+                    light.put(q, v);
+                    by.get(v).add(q);
+                }
+            }
+        boolean[] near = new boolean[p.gw * p.gh];
+        for (BuildingSite b : p.buildings)
+            for (int z = Math.max(p.gz0, b.minZ() - 8); z < Math.min(p.gz0 + p.gh, b.minZ() + b.sizeZ() + 8); z++)
+                for (int x = Math.max(p.gx0, b.minX() - 8); x < Math.min(p.gx0 + p.gw, b.minX() + b.sizeX() + 8); x++) near[(z - p.gz0) * p.gw + x - p.gx0] = true;
+        int dark = 0, all = 0;
+        StringBuilder where = new StringBuilder();
+        for (int z = p.gz0; z < p.gz0 + p.gh; z++)
+            for (int x = p.gx0; x < p.gx0 + p.gw; x++) {
+                byte k = p.kindAt(x, z);
+                if (!near[(z - p.gz0) * p.gw + x - p.gx0] || k != Layout.STREET && k != Layout.SQUARE && k != Layout.QUAY && k != Layout.QUAY_EDGE && k != Layout.KERB && k != Layout.BRIDGE) continue;
+                int y = at(x, z)[0] + 6;
+                while (y > at(x, z)[0] - 8 && !g.get(x, y - 1, z).blocksMotion()) y--;
+                all++;
+                if (light.getOrDefault(BlockPos.asLong(x, y, z), 0) > 0 || light.getOrDefault(BlockPos.asLong(x, y - 1, z), 0) > 0) continue;
+                dark++;
+                if (dark % 40 == 1 && where.length() < 260) where.append(" ").append(x).append(" ").append(y).append(" ").append(z).append(" (").append(k).append(")");
+            }
+        darkness += dark;
+        walked += all;
+        shades.add(String.format(Locale.ROOT, "%.1f %% dark of %d%s", 100.0 * dark / Math.max(1, all), all, dark > 0.01 * all ? where : ""));
+    }
+
     /** Counts where a river or a brook could run out of its bed: a cell beside its water that was ground before the village and is open now. */
     private static void runs(SettlementPlan p, Ground g) {
         Set<Long> seen = new HashSet<>();
@@ -265,6 +350,11 @@ public final class GrowthCheck {
     }
 
     /** Draws a place, {@code wide} with all that lies round it, and counts what broke off or is missing. */
+    /** With -Dfields=true every place is drawn with its fields and roads, not only one in ten. */
+    private static final boolean FIELDS = Boolean.getBoolean("fields");
+    /** With -Dplans=true nothing is drawn. */
+    private static final boolean PLANS = Boolean.getBoolean("plans");
+
     private static String draw(SettlementPlan p, boolean wide) {
         Ground g = new Ground(false);
         int was = broken, less = thin, said = warned;
@@ -283,6 +373,8 @@ public final class GrowthCheck {
                 }
             }
         runs(p, g);
+        light(p, g);
+        wagons(p, g);
         for (BuildingSite b : p.buildings) {
             Ground one = new Ground(true);
             BuildingCatalogue.place(b, one);
@@ -416,10 +508,10 @@ public final class GrowthCheck {
         int over = p.rejected ? 0 : overRiver(p);
         filled += over;
         double took = (System.nanoTime() - t0) / 1e9;
-        String ill = p.rejected ? "" : draw(p, no % 10 == 0);
+        String ill = p.rejected || PLANS ? "" : draw(p, FIELDS || no % 10 == 0);
         double share = p.rejected ? 0 : p.placedBuildings / (double) Math.max(1, p.targetBuildings);
         System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
-                p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), took, ill + (over > 0 ? ", RIVER BUILT OVER" + where : ""), share < LEAST ? " " + p.notes : "");
+                p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), took, ill + p.notes.stream().filter(q -> q.contains("bank") || q.contains("dark") || q.contains("terrace")).toList() + (over > 0 ? ", RIVER BUILT OVER" + where : ""), share < LEAST ? " " + p.notes : "");
         return share;
     }
 
@@ -476,6 +568,8 @@ public final class GrowthCheck {
         System.out.println((flooded == 0 ? "PASS " : "FAIL ") + flooded + " of " + waterside + " houses by the water have some at their edge that stands higher than their floor" + runs);
         System.out.println((leaks.isEmpty() ? "PASS " : "FAIL ") + "cells beside water that the villages have opened: " + out + leaks);
         System.out.println((shut == 0 ? "PASS " : "FAIL ") + shut + " of " + doors + " front doors have no way to a street, two blocks high and without a jump of more than one" + closed);
+        System.out.println(String.format(Locale.ROOT, "%s %.2f %% of %d walked blocks near houses have no light", darkness < 0.01 * walked ? "PASS" : "DARK", 100.0 * darkness / Math.max(1, walked), walked) + shades);
+        System.out.println((steep == 0 && lips == 0 ? "PASS " : "CART ") + steep + " of " + road + " samples of main roads climb more than one in six" + climbs + " " + lips + " have a step of more than half a block" + steps);
         System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
         System.exit(few == 0 && filled == 0 && whole && flooded == 0 && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
     }

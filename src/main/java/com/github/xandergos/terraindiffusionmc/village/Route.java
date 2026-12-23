@@ -39,6 +39,8 @@ final class Route {
         double offAxis = 0;
         /** Deepest cut and highest fill before the grade is relaxed. */
         double maxWork = 3.5;
+        /** The steepest climb a cart manages, and how deep a cut or how high a bank is dug before the way becomes steeper than that. */
+        double cart = 1e9, deep;
         /** How far the line may stray to either side of its shortest way on easy ground, and what draws that. */
         double wander;
         long seed;
@@ -701,9 +703,10 @@ final class Route {
             double v = Math.min(p.gradeLimit, p.grade * Math.pow(1.35, round + 1));
             for (int i = 0; i < n; i++) {
                 if (!Double.isNaN(pin[i]) || Math.abs(y[i] - h[i]) <= p.maxWork) continue;
+                double w = Math.abs(y[i] - h[i]) > p.deep ? v : Math.min(v, p.cart);
                 for (int k = Math.max(1, i - 24); k <= Math.min(n - 1, i + 24); k++)
-                    if (v > g[k]) {
-                        g[k] = v;
+                    if (w > g[k]) {
+                        g[k] = w;
                         again = true;
                     }
             }

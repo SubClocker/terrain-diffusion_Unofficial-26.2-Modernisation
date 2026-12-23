@@ -568,11 +568,32 @@ final class StreetLife {
             bd = d;
             best = h;
         }
-        if (best == null) return false;
-        l.o.set(best[0], best[1], best[2], f.wealth > 0.6 ? b("nether_brick_fence") : pal.fence());
-        l.o.set(best[0], best[1] - 1, best[2], s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
-        lit.add(new int[]{best[0], best[1], best[2]});
+        return best != null && hang(best);
+    }
+
+    /** Hangs a lantern on a hook. */
+    boolean hang(int[] h) {
+        l.o.set(h[0], h[1], h[2], f.wealth > 0.6 ? b("nether_brick_fence") : pal.fence());
+        l.o.set(h[0], h[1] - 1, h[2], s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
+        lit.add(new int[]{h[0], h[1], h[2]});
         return true;
+    }
+
+    /** The hooks near a point where a lantern can still hang. */
+    List<int[]> hooks(double x, double z, double reach) {
+        List<int[]> out = new ArrayList<>();
+        for (int[] h : hooks) if (Math.hypot(h[0] + 0.5 - x, h[2] + 0.5 - z) < reach && air(h[0], h[1], h[2]) && air(h[0], h[1] - 1, h[2]) && l.clears(h[0], h[2], h[1] - 1)) out.add(h);
+        return out;
+    }
+
+    /** All lanterns known so far: those the streets have and those of the houses' own fronts. */
+    List<int[]> lamps() {
+        return lit;
+    }
+
+    /** What a house has at a place near its outer walls, null where nothing is known. */
+    BlockState house(int x, int y, int z) {
+        return built.get(key(x, y, z));
     }
 
     private boolean crowded(int[] h) {
