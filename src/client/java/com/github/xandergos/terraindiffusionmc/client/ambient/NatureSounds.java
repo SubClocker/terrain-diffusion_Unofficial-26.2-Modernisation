@@ -122,6 +122,11 @@ public final class NatureSounds {
             life++;
         }
 
+        void from(NatureVoices.Source s) {
+            if (s.spot != null) from(s.spot.midX, s.spot.midY, s.spot.midZ, s.spot.spots, s.spot.spots.isEmpty() ? 0 : 4);
+            else if (s.group == NatureGroup.AIR) wide = SoundPhysicsLink.Out.WIDE;
+        }
+
         void end() {
             stop();
         }
@@ -202,9 +207,15 @@ public final class NatureSounds {
                     Playing q = new Playing(p.kind, p.variant, s.group);
                     q.set(p.x, p.y, p.z, p.gain, p.pitch, around);
                     p.handle = q;
-                    if (!around) SoundPhysicsLink.start(q);
+                    if (!around) {
+                        q.from(s);
+                        SoundPhysicsLink.start(q);
+                    }
                     sounds.play(q);
-                } else if (p.handle instanceof Playing q) q.set(p.x, p.y, p.z, p.gain, p.pitch, around);
+                } else if (p.handle instanceof Playing q) {
+                    if (!around) q.from(s);
+                    q.set(p.x, p.y, p.z, p.gain * q.seen(), p.pitch, around);
+                }
             }
         }
         for (NatureVoices.Piece p : SCENE.voices.over) if (p.handle instanceof Playing q) q.end();

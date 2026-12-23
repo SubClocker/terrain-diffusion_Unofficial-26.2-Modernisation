@@ -19,15 +19,18 @@ public final class NatureSpot {
     public float mass;
     /** Of water, weighed by its power: speed and depth of a river, drop and flow over the lip of a fall, speed and width at a boulder. */
     public float a, b;
+    /** The middle itself, and the middles of its cells (blocks). */
+    public double midX, midY, midZ;
+    public final List<double[]> spots = new ArrayList<>();
     /** About how wide it is (blocks). */
     public float size;
 
     public NatureSpot(NatureGroup group, long key, double x, double y, double z, float mass) {
         this.group = group;
         this.key = key;
-        this.x = x;
-        this.y = y;
-        this.z = z;
+        this.x = midX = x;
+        this.y = midY = y;
+        this.z = midZ = z;
         this.mass = mass;
     }
 
@@ -69,11 +72,13 @@ public final class NatureSpot {
             Cell seed = cells.get(i);
             double sx = 0, sy = 0, sz = 0, w = 0, a = 0, b = 0;
             int n = 0;
+            List<double[]> spots = new ArrayList<>();
             for (int j = i; j < cells.size(); j++) {
                 Cell o = cells.get(j);
                 if (used[j] || (o.x - seed.x) * (o.x - seed.x) + (o.z - seed.z) * (o.z - seed.z) > merge * merge) continue;
                 used[j] = true;
                 n++;
+                spots.add(new double[]{o.x, o.y, o.z});
                 w += o.mass;
                 sx += o.x * o.mass;
                 sy += o.y * o.mass;
@@ -85,6 +90,7 @@ public final class NatureSpot {
             k.a = (float) (a / w);
             k.b = (float) (b / w);
             k.size = group == NatureGroup.BOULDER ? 2f : group == NatureGroup.FALL ? 3f : 6f * (float) Math.sqrt(n);
+            k.spots.addAll(spots);
             k.towards(ex, ey, ez);
             out.add(k);
             most--;

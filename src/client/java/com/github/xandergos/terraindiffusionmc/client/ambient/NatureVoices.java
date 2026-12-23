@@ -57,6 +57,8 @@ public final class NatureVoices {
         /** Placed relative to the ear. */
         public boolean relative;
         public final NatureGroup group;
+        /** What it stands for, as far as that has a place. */
+        public NatureSpot spot;
         private final int[] last = {-1, -1};
         private final Random random;
         private boolean begun;

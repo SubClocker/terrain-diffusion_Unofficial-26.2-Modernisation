@@ -163,7 +163,7 @@ public final class AmbientScanner {
     private static boolean scan(ClientLevel level, ChunkSummary s, long t0) {
         int seaLevel = ClientWeather.seaLevel(), x0 = s.cx << 4, z0 = s.cz << 4;
         if (s.nextColumn == 0) {
-            for (int i = 0; i < 16 && !s.river; i++) s.river = RiverWater.flow(x0 + 2 + 4 * (i & 3), z0 + 2 + 4 * (i >> 2), FLOW);
+            for (int i = 0; i < 64 && !s.river; i++) s.river = RiverWater.flow(x0 + 1 + 2 * (i & 7), z0 + 1 + 2 * (i >> 3), FLOW);   // (a brook is three wide)
             var biome = level.getBiome(POS.set(x0 + 8, level.getHeight(Heightmap.Types.WORLD_SURFACE, x0 + 8, z0 + 8), z0 + 8));
             s.dry = biome.is(DRY) || biome.is(SAVANNA);
         }

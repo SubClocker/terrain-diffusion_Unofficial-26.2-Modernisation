@@ -154,11 +154,12 @@ public final class NatureScene {
                 v = new Voice(r.spot, voices.source(r.spot.group, key), key * 0x9E3779B97F4A7C15L ^ seed + r.spot.group.ordinal());
                 v.source.put(v.x, v.y, v.z);
             }
-            v.spot = r.spot;
+            v.spot = v.source.spot = r.spot;
             boolean two = r.spot.group == NatureGroup.FALL ? r.spot.a >= 4f && NatureMix.fallDeep(r.spot.mass, r.spot.a) > 55f
                     : r.spot.group == NatureGroup.RIVER && (v.was == NatureKind.BROOK || v.was == NatureKind.RIFFLE);
             if (two && next.size() + 1 < most) {
                 if (v.second == null) v.second = voices.source(r.spot.group, ~r.spot.key);
+                v.second.spot = r.spot;
                 most--;
             } else if (v.second != null) {
                 v.second.ending = true;
