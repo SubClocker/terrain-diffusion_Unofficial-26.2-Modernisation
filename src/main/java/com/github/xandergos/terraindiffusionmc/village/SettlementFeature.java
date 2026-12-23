@@ -89,7 +89,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         public BlockState get(int x, int y, int z) {
             if (y < level.getMinY() || y > level.getMaxY()) return Blocks.AIR.defaultBlockState();
             BlockState b = level.getBlockState(pos.set(x, y, z));
-            return root(b, x, y, z) ? Blocks.ROOTED_DIRT.defaultBlockState() : b;
+            return !root(b, x, y, z) ? b : (y == Terrain.over(x, z) - 1 ? Blocks.GRASS_BLOCK : Blocks.DIRT).defaultBlockState();
         }
 
         /** Living wood in the place of soil: a root, or the foot of a trunk on a slope. The town takes it for the soil it was. */
