@@ -1,9 +1,14 @@
 package com.github.xandergos.terraindiffusionmc.explorer;
 
+import com.github.xandergos.terraindiffusionmc.village.Castles;
 import com.github.xandergos.terraindiffusionmc.village.CoastLights;
 import com.github.xandergos.terraindiffusionmc.village.CoastLightsCheck;
 import com.github.xandergos.terraindiffusionmc.village.MadeUpLand;
+import com.github.xandergos.terraindiffusionmc.village.Monasteries;
+import com.github.xandergos.terraindiffusionmc.village.RoadNetwork;
+import com.github.xandergos.terraindiffusionmc.village.MonasteriesCheck;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
+import com.github.xandergos.terraindiffusionmc.village.Sights;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 
 import java.nio.file.Path;
@@ -18,7 +23,8 @@ import java.util.function.BooleanSupplier;
 /**
  * Self-checking test (run its main with a game folder that holds the terrain models; only their settings are read): the
  * thread that surveys settlements for the explorer, on a made-up land. What it does for a wish, when nobody asks any more,
- * when the world closes under it, and when another world is opened while it works.
+ * when the world closes under it, and when another world is opened while it works; then lights, monasteries and castles.
+ * A second argument runs one part only: survey, lights, monasteries, castles or without (a world without castles).
  */
 public class SettlementSurveyCheck {
     private static final int SCALE = 8;
@@ -90,7 +96,14 @@ public class SettlementSurveyCheck {
         };
         ExplorerSettlements.idleS = 2;
         com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig.nativeResolution();   // (reads the models' settings, which takes a while the first time)
-        run();
+        String part = args.length > 1 ? args[1] : "";
+        if (part.isEmpty() || part.equals("survey")) run();
+        else ExplorerSettlements.coarse = (i, j) -> runs.incrementAndGet();
+        if (part.isEmpty() || part.equals("lights")) lights();
+        if (part.isEmpty() || part.equals("monasteries")) monasteries();
+        if (part.isEmpty() || part.equals("castles")) castles();
+        if (part.isEmpty() || part.equals("without")) without();
+        ExplorerSettlements.close();
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }
@@ -103,7 +116,7 @@ public class SettlementSurveyCheck {
 
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> lit(ExplorerSettlements.Eyes eyes) {
-        return (List<Map<String, Object>>) coast(null, eyes).get("lights");
+        return (List<Map<String, Object>>) coast(null, eyes).get("sights");
     }
 
     private static void lights() throws Exception {
@@ -113,14 +126,17 @@ public class SettlementSurveyCheck {
         SettlementIndex.open(dir, null);
         world = "C";
         ExplorerSettlements.Eyes all = ExplorerSettlements.Eyes.ALL;
-        check("the lights are not known at first, and the answer says so", coast("page map", all).containsKey("lights_open") && lit(all).isEmpty());
-        check("they are worked out while the page asks", within(60, () -> !coast("page map", all).containsKey("lights_open")));
+        check("the lights are not known at first, and the answer says so", coast("page map", all).containsKey("sights_open") && lit(all).isEmpty());
+        check("they are worked out while the page asks", within(60, () -> !coast("page map", all).containsKey("sights_open")));
         int n = ExplorerSettlements.size();
         TreeSet<String> want = new TreeSet<>(), got = new TreeSet<>();
+        Monasteries.in(0, 0, n, n).forEach(m -> want.add(Long.toHexString(Sights.id(m))));
+        Castles.in(0, 0, n, n).forEach(c -> want.add(Long.toHexString(Sights.id(c))));
+        int houses = want.size();
         List<CoastLights.Light> list = CoastLights.in(0, 0, n, n).stream().filter(l -> l.kind() != CoastLights.Kind.HARBOUR).toList();
         for (CoastLights.Light l : list) want.add(Long.toHexString(l.id()));
         for (Map<String, Object> m : lit(all)) got.add((String) m.get("id"));
-        check(got.size() + " lights, those of the headlands and none of a port", !got.isEmpty() && got.equals(want));
+        check(list.size() + " lights, those of the headlands and none of a port, and " + houses + " monasteries and castles", !list.isEmpty() && got.equals(want));
         check("possible, with how far off they may stand", lit(all).stream().allMatch(m -> m.get("state").equals("possible") && m.containsKey("about") && !m.containsKey("colour")));
         int gone = 0;
         boolean right = true;
@@ -145,6 +161,120 @@ public class SettlementSurveyCheck {
         try (java.util.stream.Stream<Path> l = java.nio.file.Files.walk(dir)) {
             for (Path p : l.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(p);
         }
+    }
+
+    private static Map<String, Object> look(ExplorerSettlements.What what, String who, ExplorerSettlements.Eyes eyes) {
+        int n = ExplorerSettlements.size();
+        return ExplorerSettlements.search(n / 2.0, n / 2.0, 0.7 * n, 0, null, what, false, 60, 2000, who, eyes);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void monasteries() throws Exception {
+        SettlementIndex.close();
+        MonasteriesCheck.world();
+        SettlementIndex.open(null, null);
+        world = "M";
+        ExplorerSettlements.Eyes all = ExplorerSettlements.Eyes.ALL;
+        check("a search for monasteries has them worked out", within(90, () -> look(ExplorerSettlements.What.MONASTERY, "page search", all).get("open").equals(0)));
+        int n = ExplorerSettlements.size();
+        List<Monasteries.Monastery> list = Monasteries.in(0, 0, n, n);
+        List<Map<String, Object>> found = (List<Map<String, Object>>) look(ExplorerSettlements.What.MONASTERY, null, all).get("places");
+        check(found.size() + " monasteries found, the nearest first", found.size() >= list.size() && found.stream().allMatch(m -> m.get("what").equals("monastery") && m.get("state").equals("possible"))
+                && java.util.stream.IntStream.range(1, found.size()).allMatch(k -> (long) found.get(k).get("away") >= (long) found.get(k - 1).get("away")));
+        check("and no light among them", ((List<Map<String, Object>>) look(ExplorerSettlements.What.LIGHT, null, all).get("places")).stream().allMatch(m -> m.get("what").equals("light")));
+        Monasteries.Monastery one = null;
+        boolean right = !list.isEmpty();
+        for (Monasteries.Monastery m : list) {
+            Monasteries.Site s = Monasteries.onGround(m);
+            Map<String, Object> o = lit(all).stream().filter(q -> q.get("id").equals(Long.toHexString(Sights.id(m)))).findFirst().orElse(null);
+            if (s != null) one = m;
+            right &= s == null ? o == null : o != null && o.get("state").equals("certain") && o.get("x").equals(s.x()) && o.get("z").equals(s.z()) && o.get("buildings").equals(Monasteries.buildings(s.size())) && o.containsKey("ruin") == m.ruin();
+        }
+        check("where the ground is made they stand where it has them", right && one != null);
+        long id = Sights.id(one);
+        ExplorerSettlements.Eyes mine = new ExplorerSettlements.Eyes(false, java.util.Set.of(), java.util.Set.of(id), null), none = new ExplorerSettlements.Eyes(false, java.util.Set.of(), java.util.Set.of(), null);
+        List<Map<String, Object>> my = (List<Map<String, Object>>) look(ExplorerSettlements.What.MONASTERY, null, mine).get("places");
+        check("a player finds the one discovered only, without the settlement near it", my.size() == 1 && my.get(0).get("id").equals(Long.toHexString(id)) && !my.get(0).containsKey("near")
+                && look(ExplorerSettlements.What.MONASTERY, null, none).get("found").equals(0) && look(ExplorerSettlements.What.LIGHT, null, mine).get("found").equals(0));
+        double[] box = {0, 0, n / (double) SCALE, n / (double) SCALE};
+        ExplorerSettlements.Picture p = ExplorerSettlements.picture(box, 0, false, true, all, () -> false);
+        check("a picture has the same as the map, " + (p == null ? "none" : p.sights().size() + ", not known: " + p.dark()), p != null && p.dark() == 0 && p.sights().stream().map(m -> m.get("id") + " " + m.get("x") + " " + m.get("z")).toList().equals(lit(all).stream().map(m -> m.get("id") + " " + m.get("x") + " " + m.get("z")).toList()));
+        check("and that of a player only the discovered one", ExplorerSettlements.picture(box, 0, false, true, mine, () -> false).sights().size() == 1 && ExplorerSettlements.picture(box, 0, false, true, none, () -> false).sights().isEmpty());
+        check("without them where they are switched off", ExplorerSettlements.picture(box, 0, false, false, all, () -> false).sights().isEmpty());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> ways(ExplorerSettlements.Eyes eyes, String what) {
+        return ((List<Map<String, Object>>) coast(null, eyes).get("roads")).stream().filter(r -> what.equals(r.get("what"))).map(r -> r.get("from") + " " + r.get("to")).sorted().toList();
+    }
+
+    /** Castles, and the roads to them and to the monasteries. */
+    /** The land of {@link #castles}, with castles switched off. */
+    private static void without() throws Exception {
+        java.lang.reflect.Field f = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.class.getDeclaredField("PROPERTIES");
+        f.setAccessible(true);
+        ((java.util.Properties) f.get(null)).setProperty("worldgen.castles", "false");   // (not saved)
+        SettlementIndex.close();
+        MonasteriesCheck.crags = 70;
+        MonasteriesCheck.world();
+        SettlementIndex.open(null, null);
+        world = "N";
+        ExplorerSettlements.Eyes all = ExplorerSettlements.Eyes.ALL;
+        check("without castles the map is made as ever", within(120, () -> !coast("page map", all).containsKey("sights_open") && !coast("page map", all).containsKey("roads_open")));
+        List<Map<String, Object>> l = lit(all);
+        long monks = l.stream().filter(m -> m.get("what").equals("monastery")).count(), keeps = l.stream().filter(m -> m.get("what").equals("castle")).count();
+        check("it shows " + monks + " monasteries and no castle, nor a road to one", monks > 0 && keeps == 0 && ways(all, "castle").isEmpty());
+        check("the page is told that there are none", Boolean.FALSE.equals(ExplorerSettlements.areas(List.of(new int[]{0, 0}), 0, true, 1000, null, all).get("castles")));
+        check("a search for castles ends and finds none", within(60, () -> look(ExplorerSettlements.What.CASTLE, "page search", all).get("open").equals(0)) && ((List<?>) look(ExplorerSettlements.What.CASTLE, null, all).get("places")).isEmpty());
+        ((java.util.Properties) f.get(null)).remove("worldgen.castles");
+        check("and told nothing where there are some", !ExplorerSettlements.areas(List.of(new int[]{0, 0}), 0, true, 1000, null, all).containsKey("castles"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void castles() throws Exception {
+        SettlementIndex.close();
+        MonasteriesCheck.crags = 70;
+        MonasteriesCheck.world();
+        SettlementIndex.open(null, null);
+        world = "K";
+        ExplorerSettlements.Eyes all = ExplorerSettlements.Eyes.ALL;
+        check("a search for castles has them worked out", within(120, () -> look(ExplorerSettlements.What.CASTLE, "page search", all).get("open").equals(0)));
+        int n = ExplorerSettlements.size();
+        List<Castles.Castle> list = Castles.in(0, 0, n, n);
+        List<Map<String, Object>> found = (List<Map<String, Object>>) look(ExplorerSettlements.What.CASTLE, null, all).get("places");
+        check(found.size() + " castles found, and nothing else", !list.isEmpty() && found.size() >= list.size() && found.stream().allMatch(m -> m.get("what").equals("castle") && m.get("state").equals("possible") && m.containsKey("about")));
+        check("the roads of the square are worked out", within(120, () -> !coast("page map", all).containsKey("roads_open")));
+        java.lang.reflect.Method decide = Class.forName("com.github.xandergos.terraindiffusionmc.village.CastleRoads").getDeclaredMethod("decide", SettlementIndex.Settlement.class);
+        decide.setAccessible(true);
+        boolean right = true;
+        TreeSet<String> want = new TreeSet<>();
+        Castles.Castle one = null;
+        for (Castles.Castle c : list) {
+            Castles.Site s = Castles.onGround(c);
+            Map<String, Object> o = lit(all).stream().filter(q -> q.get("id").equals(Long.toHexString(Sights.id(c)))).findFirst().orElse(null);
+            right &= s == null ? o == null : o != null && o.get("state").equals("certain") && o.get("x").equals(s.x()) && o.get("z").equals(s.z()) && o.containsKey("ruin") == (c.holder() == Castles.Holder.NOBODY)
+                    && o.containsKey("pillagers") == (c.holder() == Castles.Holder.PILLAGERS) && (c.holder() == Castles.Holder.TOWN || !o.containsKey("near"));
+            if (s == null || c.town().s().id() != c.id()) continue;
+            decide.invoke(null, c.town().s());
+            if (RoadNetwork.toCastle(c.town().s()) == null) continue;
+            want.add(ExplorerSettlements.id(c.town().s()) + " " + Long.toHexString(Sights.id(c)));
+            one = c;
+        }
+        check("where the ground is made they stand where it has them, and the map says whose they are", right);
+        check(want.size() + " roads to castles on the map", one != null && ways(all, "castle").equals(List.copyOf(want)));
+        TreeSet<String> monks = new TreeSet<>();
+        Monasteries.Monastery house = null;
+        SettlementIndex.Settlement from = null;
+        for (SettlementIndex.Placed p : SettlementIndex.in(0, 0, n, n)) for (RoadNetwork.Link l : RoadNetwork.toMonasteries(p.s())) {
+            monks.add(ExplorerSettlements.id(l.a) + " " + Long.toHexString(Sights.id(l.b)));
+            house = Sights.monastery(Sights.id(l.b));
+            from = l.a;
+        }
+        check(monks.size() + " roads to monasteries on the map", house != null && ways(all, "monastery").equals(List.copyOf(monks)));
+        java.util.Set<Long> towns = java.util.Set.of(one.town().s().id(), from.id()), both = java.util.Set.of(Sights.id(one), Sights.id(house));
+        ExplorerSettlements.Eyes mine = new ExplorerSettlements.Eyes(false, towns, both, null), half = new ExplorerSettlements.Eyes(false, towns, java.util.Set.of(), null);
+        check("the roads of what a player knows are worked out", within(60, () -> !coast("page map", mine).containsKey("roads_open")));
+        check("who knows both ends sees the road, who knows only the town does not", ways(mine, "castle").size() == 1 && ways(mine, "monastery").size() == 1 && ways(half, "castle").isEmpty() && ways(half, "monastery").isEmpty());
     }
 
     private static void run() throws Exception {
@@ -203,7 +333,5 @@ public class SettlementSurveyCheck {
         TreeSet<String> a = new TreeSet<>();
         for (Object o : (List<?>) square(-3, 7, null).get("places")) a.add(o.toString());
         check("(the two worlds differ there)", !a.equals(b));
-        lights();
-        ExplorerSettlements.close();
     }
 }

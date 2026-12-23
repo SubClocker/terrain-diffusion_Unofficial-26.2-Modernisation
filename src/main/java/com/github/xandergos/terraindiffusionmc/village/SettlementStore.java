@@ -90,7 +90,7 @@ final class SettlementStore {
         return kind == 'w' ? 0 : h.stamp();
     }
 
-    /** What is kept of a region of world {@code h}, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast, 'w' the roads that stand. */
+    /** What is kept of a region of world {@code h}, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast, 'm' its monasteries, 'c' its castles, 'w' the roads that stand. */
     static <T> T load(char kind, int rx, int rz, Home h, Reader<T> reader) {
         Path f = file(h, kind, rx, rz);
         if (f == null) return null;

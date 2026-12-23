@@ -88,9 +88,10 @@ Where grain does not ripen people live from stock or from the sea. Each settleme
 follows it: hay meadows and pasture instead of wheat, a harbour instead of roads.
 
 - **Farming** as above: it needs a warmest month of 10 to 16 degC and more.
-- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, best from
-  900, and enough rain for grass. Slopes that no plough can use still count. Hamlets at least twice as far apart as
-  villages in the best farmland.
+- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, and with
+  enough rain for grass. A few farms stand just above that limit, in warm valleys and on inner shores; from there their
+  number grows evenly up to 500 degree-days. Slopes that no plough can use still count. Hamlets at least twice as far
+  apart as villages in the best farmland.
 - **Fishing** (fish, seals, birds): on cold coasts whose warmest month reaches at least 3 degC at the shore, more of
   them the longer the sea is free of ice.
 
@@ -164,22 +165,102 @@ In the empty land between the settlements stand hermitages, monasteries and abbe
 | Spur | a hilltop or ridge end with a wide view |
 | Ledge | a level strip between a rock wall and a drop, small houses only |
 | Gorge | between two rock walls, in dry country |
-| Cape, island | at the end of a land tongue, or on a small island with a landing |
+| Cape, island | at the end of a land tongue; on a small island only where no road could lead anyway |
 | Slope | an even slope, best towards the sun |
 | Clearing, open land | level ground in a wood or in open country |
 
-Every spot in reach is rated as each of these. Room for the walls counts, and drinking water (a stream, a lake or a
+Every spot in reach is rated as each of these. Room for the buildings and the gardens between them counts, and drinking water (a stream, a lake or a
 spring; in dry places only rain in cisterns), a few metres above the stream, and no slope above that stones or snow
 come down from. Each monastery prefers other places and other work than its neighbours.
 
-**What they live from** follows from the climate and the ground beside the walls: vines (warm summers, sunny slopes),
+**What they live from** follows from the climate and the ground round the buildings: vines (warm summers, sunny slopes),
 olives (mild winters, dry summers), dates (hot and dry, with water), grain, orchards, pasture, wood, bees, and fish from
 the shore or from ponds by a stream. Each has up to three.
 
-The road comes to the gate from the side of the nearest settlement, over ground that can be walked. An island is reached
-by boat.
+No high wall surrounds them: a hedge, a low dry wall, a fence, or nothing at all, with a simple gate towards the side the
+road comes from.
+
+**In the world** each is planned once on the finished ground, and every chunk draws its part, in any order. Where a road
+already crosses its ground nothing is built. A road of its own leads to it from the nearest settlement that has roads: a
+trodden path to a hermitage, a small house or a ruin, a country road to an abbey. Travellers walk
+it too: they rest at the gate and go back. Where the sea lies between, or only fishing places without roads are near, the
+monastery stands beside a low shore instead, with a landing for boats and a path from there up to the gate. Fields, trees
+and plants keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves no room the house is
+smaller. Where nothing fits, or neither a road nor a boat gets there, there is none, on the map neither.
 
 All of these numbers are design values of the mod.
+
+## Castles
+
+A castle stands only where a height commands the land round it. Most towns have none.
+
+- **Of a town.** A town of 15 houses and more may run one, the likelier the larger and richer it is and the hillier the
+  land. It lies outside the houses, at most 2.6 km from them (700 blocks at the most), and at least 15 km from the next.
+- **Of pillagers, and ruins.** A few lie in empty land, more than 6.5 km beyond the outermost field of every settlement
+  and 26 km from any other castle, most of them above a road.
+- **How large.** Four sizes: a watch tower with a yard, a small, a middle and a large castle. The town decides what it can
+  pay for, the ground how much it carries. A castle that a town runs keeps the room to grow.
+
+| Place | How the ground lies |
+|---|---|
+| Spur | the end of a hill, steep on most sides, joined to it by a neck |
+| Hilltop | falls away on all sides |
+| Ridge | a long back, to be come to from two ends |
+| Crag | steep rock |
+| Water | low ground with a river, a lake or the sea on most sides, where a large town has no height near |
+
+Every spot in reach is rated by how far it stands above the mean ground 150 blocks round it, on how many sides the ground
+falls away or water lies, whether higher ground looks down on it, and what one sees from it: the roads, their crossings
+over rivers, the passes, the meeting of two rivers, the harbour and the town. What lies in sight within 3 km counts, near
+things more than far ones. The walls then need ground that is gentle enough and does not fall by more than they can
+follow, and no road runs through them. Where nothing is good enough there is no castle.
+
+Water comes from a stream beside the wall, else from a well, in dry country and on bare rock from a cistern. The gate is
+on the side where the ground is most level. A road leads there from the town, no steeper than 1 in 6 so that wagons get
+up, with bends where the hill is steeper; to a watch tower it is a path.
+
+### What stands there
+
+| Size | What it has |
+|---|---|
+| Watch tower | a tower of three to five floors, a yard behind a low stone wall or a palisade, a well, a store |
+| Small | the same tower, now in a ward with a curtain wall, a gate, a wall tower or more, a hall, a stable, a kitchen |
+| Middle | a gate with a room over it or between two round towers, more wall towers, a chapel, quarters for the men, a smithy, an armoury, a guardroom; here and there a new and wider wall in place of the first |
+| Large | a second ward before the first with a gate of its own, a lodging for the lord, often a small court beyond the ditch |
+
+- **It grows.** The whole castle is laid out once for the largest size the ground can carry. A smaller one is the first part
+  of that plan, and the next size only adds walls, towers and houses or puts a new wall in place of an old one. The first
+  tower stays from the first day to the last, and later work often shows in another stone.
+- **The walls follow the ground.** Every ward is an outline of straight sides that takes in the level ground of its place,
+  so no two are the same. The walls are three blocks thick with a sloping foot. The wall walk goes up and down in steps with
+  the hill, and the battlements with it. Where one can come on level ground a ditch lies before the wall, filled with
+  water in river country.
+- **The way up** climbs 1 in 6 or less, in bends if need be, so that wagons get up. Where the hill allows no such way the castle
+  stays a watch tower with a stepped path, and where not even that finds a way there is none.
+- **By country.** Rubble with bands of brick, round, square and eight-sided towers, some with a crown on corbels, in the hills
+  and on the coast; square tower houses in the highlands; roofed towers and roofed wall walks in the north; mud brick with
+  leaning walls in dry country. The stone is that of the ground below, with moss where it stays damp, and patches where
+  it was mended. A town's wealth decides on roofs, crowns, dressed stone and glass.
+- **Inside** every floor, tower top and wall walk is reached on foot, and all of it is lit, so that nothing spawns there.
+  There are fires with chimneys, stores, beds, a well, a latrine on the wall, wood and hay in the yard, a kitchen garden.
+- **Before the walls** the trees are cut, with scree and nettles at the foot of the wall, a trodden path round it, and a barn or a
+  stable beside the way.
+
+**Who is there.** Villagers live and work in the castle of a town, iron golems guard it, and its banners hang at the gate.
+Pillagers hold castles that are half fallen down: a breach one can walk through, with its stones below it and a palisade with a
+wicket across the gap, a tower open on one side, burnt rafters, bushes and moss on the broken walls. They live there: dark banners,
+tents and a lean-to in the yard, more tents before the gate, fires whose smoke is seen from afar, and ladders where the
+breach has cut the wall off from its stairs. Often only a footpath with steps leads up. A ruin belongs to nobody, and grass, bushes
+and vines grow on its walls. No castle has more than these:
+
+| Size | Villagers | Iron golems | Animals | Pillagers, their captain among them |
+|---|---|---|---|---|
+| Watch tower | 2 | 1 | 2 | 4 |
+| Small | 6 | 1 | 5 | 7 |
+| Middle | 12 | 2 | 9 | 11 |
+| Large | 18 | 3 | 13 | 16 |
+
+Shapes, sizes and numbers are a choice of the mod.
 
 ## Layout
 
@@ -414,6 +495,9 @@ road meets a site that could not hold a village (a crossroads, or a lone farmste
 crossroads of trunk roads, and one or two outlying houses or farmhouses beside each road near villages of 15+
 buildings.
 
+**Names.** A place has one name from the start and keeps it, also when it grows: on its own board, on the signposts of
+its neighbours, on the maps and in the commands. A monastery has a board beside the way near its gate.
+
 **Travellers.** Near players (40-96 blocks away, on a road already generated) a few travellers set out: villagers on
 foot, some riding a saddled horse, and the odd wandering trader, at most 3 within 160 blocks of a player and 24 in all.
 They follow the routed road towards one of its two settlements. A villager who arrives stays as a resident while the
@@ -431,6 +515,8 @@ load (their trip is not saved), so they never pile up.
 | `worldgen.villages` | `true` | Generate settlements at all |
 | `worldgen.village_rarity` | `1.0` | Distance factor between settlements (2 = a quarter as many, 0.5 = four times as many); 0.05-20 |
 | `worldgen.village_roads` | `true` | Roads between settlements |
+| `worldgen.castles` | `true` | Castles of towns, of pillagers and in ruins |
+| `worldgen.pillager_castles` | `true` | Those held by pillagers; `false` leaves them out |
 | `worldgen.travellers` | `true` | Travellers on the roads near players |
 
 `/td-village` reports the nearest settlement: where it is, how many buildings, what it lives from and why it was founded,
@@ -441,8 +527,9 @@ after a few unknown parts of the world.
 counts the travellers on the roads and what became of them.
 
 **Discovering settlements.** You discover a settlement when you come to its fields, or to within 32 blocks of its houses
-where it has no fields that far out; its name appears above the hotbar. Every player has a list of their own, and
-it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
+where it has no fields that far out; its name appears above the hotbar. A lighthouse or a beacon is there to be seen
+from afar and counts from 384 blocks. A monastery counts when you come to its fields, or to within 128 blocks of it, and
+so do its ruins. Every player has a list of their own, and it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
 shows all settlements unless an operator sets `/td-village maps discovered`: then it shows each player only the
 discovered ones, and `/td-village` names no others to players who are not operators. `/td-village maps all` turns that off again.
 

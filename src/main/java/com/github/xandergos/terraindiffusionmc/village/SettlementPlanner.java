@@ -78,6 +78,7 @@ public final class SettlementPlanner {
                 int before = RoadNetwork.misses();
                 SettlementPlan plan = null;
                 try {
+                    CastleRoads.decide(s);
                     plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
                     mine.complete(plan);
                 } catch (Throwable t) {

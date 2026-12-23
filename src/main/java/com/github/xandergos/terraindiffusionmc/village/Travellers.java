@@ -100,18 +100,26 @@ public final class Travellers {
 
         double destX() {
             SettlementPlan p = RoadBook.place(dest);
-            return (p != null && !p.rejected ? p.centreX : dest.x()) + destShift;
+            return p != null && !p.rejected ? p.centreX + destShift : end(link, toB)[0] + shift;
         }
 
         double destZ() {
             SettlementPlan p = RoadBook.place(dest);
-            return p != null && !p.rejected ? p.centreZ : dest.z();
+            return p != null && !p.rejected ? p.centreZ : end(link, toB)[1];
         }
 
         double arriveRadius() {
             SettlementPlan p = RoadBook.place(dest);
-            return p != null && !p.rejected ? Math.max(14, p.coreRadius * 0.55) : 10;
+            return p != null && !p.rejected ? Math.max(14, p.coreRadius * 0.55) : RoadNetwork.lone(dest) ? 5 : 10;
         }
+    }
+
+    /** Where a road leads at one end, {x, z} in the frame of its line: the middle of a settlement, or the gate of a monastery or a castle (whose place in the list may lie hundreds of blocks away). */
+    static double[] end(RoadNetwork.Link l, boolean b) {
+        if (!b) return new double[]{l.a.x(), l.a.z()};
+        if (!RoadNetwork.lone(l.b)) return new double[]{l.bx(), l.b.z()};
+        double[][] w = LoneStand.walk(l.b);
+        return w == null ? new double[]{l.pbx, l.pbz} : new double[]{w[0][0] + l.bShift, w[1][0]};
     }
 
     /** Statistics since the server started. */
@@ -205,7 +213,8 @@ public final class Travellers {
 
     private static void steerAll(ServerLevel level, List<double[]> anchors) {
         for (Iterator<Map.Entry<java.util.UUID, Trip>> it = TRIPS.entrySet().iterator(); it.hasNext(); ) {
-            Trip t = it.next().getValue();
+            Map.Entry<java.util.UUID, Trip> e = it.next();
+            Trip t = e.getValue();
             Entity m = t.mover;
             if (m.isRemoved() || !m.isAlive()) {
                 // unloaded with its chunk (or died): if it loads again it is a stray and is removed then
@@ -232,6 +241,14 @@ public final class Travellers {
             // arrived?
             double dd = Math.hypot(m.getX() - t.destX(), m.getZ() - t.destZ());
             if (dd < t.arriveRadius()) {
+                if (RoadNetwork.lone(t.dest)) {   // at the gate of a monastery or a castle: a rest, and back again
+                    Trip back = new Trip(m, t.link, t.shift, !t.toB, t.kind);
+                    back.rider = t.rider;
+                    back.started = tick;
+                    back.restUntil = tick + 1200;
+                    e.setValue(back);
+                    continue;
+                }
                 if (searched == tick) continue;   // (a way to a bed has been looked for already: the next one a second later)
                 it.remove();
                 arrive(level, t);
@@ -358,6 +375,12 @@ public final class Travellers {
         if (plan != null) for (SettlementPlan.Street q : plan.streets) {
             if (q.link() != t.link.key) continue;
             Vec3 v = along(q.xs(), q.zs(), t.destShift, x, z, ahead, true);
+            if (v != null) return v;
+        }
+        // the way between the road and the gate of a monastery or a castle (it runs from the gate outwards)
+        double[][] w = RoadNetwork.lone(t.link.b) ? LoneStand.walk(t.link.b) : null;
+        if (w != null) {
+            Vec3 v = along(w[0], w[1], t.shift + t.link.bShift, x, z, ahead, !t.toB);
             if (v != null) return v;
         }
         // 2. the road in this tile (it runs from a to b)
@@ -576,7 +599,8 @@ public final class Travellers {
         else if (pb != null && pb.rejected && !(pa != null && pa.rejected)) toB = false;
         else {
             // most travellers near a settlement are heading for it (arriving), the rest are setting out
-            double da = Math.hypot(l.a.x() + shift - x, l.a.z() - z), db = Math.hypot(l.b.x() + l.bShift + shift - x, l.b.z() - z);
+            double[] a = end(l, false), b = end(l, true);
+            double da = Math.hypot(a[0] + shift - x, a[1] - z), db = Math.hypot(b[0] + shift - x, b[1] - z);
             toB = RNG.nextFloat() < 0.7f ? db < da : da < db;
         }
         float r = RNG.nextFloat();
