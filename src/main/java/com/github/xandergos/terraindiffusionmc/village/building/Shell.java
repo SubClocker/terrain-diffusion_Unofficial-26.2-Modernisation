@@ -192,7 +192,7 @@ final class Shell {
         for (int i = 0; i < n; i++)
             for (int y = y0; y <= y1; y++) {
                 if (win[i] && y >= wy && y < wy + wh || !out[i] && i > 0 && i < n - 1) continue;
-                if (ladder && (a.at(i, y, 0).is(l.post.getBlock()) || y > y0 && (i + (wy < 9 ? 0 : 1)) % 4 > 1)) continue;   // a row under the windows, above it only here and there
+                if (ladder && (a.at(i, y, 0).is(l.post.getBlock()) || y > y0 && (win[i] || (i + (wy < 9 ? 0 : 1)) % 4 > 1))) continue;   // a row under the windows, and here and there a strip between them
                 a.put(i, y, 1, lat);
             }
         if (!ladder && out[0]) for (int y = y0; y <= y1; y++) a.put(-1, y, 1, lat);
