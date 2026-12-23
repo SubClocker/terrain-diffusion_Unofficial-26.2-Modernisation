@@ -248,6 +248,8 @@ public final class SettlementPlanner {
             l.even();
             relay();
             Earthworks.run(l, pal, s.seed(), true, false);
+            l.cart = null;
+            for (Way w : ways) if (w.carts()) l.carts(w.r);
             l.emit();
             for (Plot q : plots) if (!q.gone && q.type == BuildingType.GATEHOUSE)
                 for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 3);

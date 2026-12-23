@@ -96,6 +96,7 @@ final class RoadWorks {
         boolean[] main = new boolean[ways.size() + 1];
         for (RoadTile.Way w : ways) main[w.order + 1] = w.cls() <= RoadNetwork.TRUNK;
         Earthworks.run(l, ways.isEmpty() ? null : pals[0], tile.x0 * 31L + tile.z0, false, false, main);
+        for (RoadTile.Way w : ways) if (w.cls() <= RoadNetwork.ROAD) l.carts(w.r);
         l.emit();
         return l.o.bake();
     }

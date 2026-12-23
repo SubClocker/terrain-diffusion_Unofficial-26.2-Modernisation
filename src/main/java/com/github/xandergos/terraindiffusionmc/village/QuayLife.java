@@ -354,7 +354,7 @@ final class QuayLife {
             // between the benches a tree with room to pass behind it, else a bush in the ground
             if (q.stage >= 2 && r.next() < 0.6 && fits(c + 4, 1, rows > 1 ? 1 : 0, 1)) {
                 int w = q.frontAt(c + 4) - (rows > 1 ? 1 : 0), y = q.yAt(c + 4);
-                if (q.stage >= 3 && Things.treeOf(pal, false, 0.5) != Things.Tree.NONE && stands(c + 4, w, y)) {
+                if (q.stage >= 3 && stands(c + 4, w, y) && KeptTree.grows(l, x(c + 4, w), z(c + 4, w), Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)))) {
                     Greens.pit(l, x(c + 4, w), z(c + 4, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
                     Things.tree(l, x(c + 4, w), z(c + 4, w), y, Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)), Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
                 } else Greens.bed(l, x(c + 4, w), z(c + 4, w), y, al, 1, pal, f.p.tAnn, r.own());
@@ -379,7 +379,7 @@ final class QuayLife {
             // (where the bank runs askew the coping cuts into the bed: one further in)
             if (!(fits(c, 1, in, 1) && stands(c, q.frontAt(c) - in, y))) in++;
             int w = q.frontAt(c) - in;
-            if (fits(c, 1, in, 1) && stands(c, w, y)) {
+            if (fits(c, 1, in, 1) && stands(c, w, y) && KeptTree.grows(l, x(c, w), z(c, w), k)) {
                 Greens.pit(l, x(c, w), z(c, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
                 Things.tree(l, x(c, w), z(c, w), y, k, Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
             }
