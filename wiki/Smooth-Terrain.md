@@ -137,16 +137,16 @@ default `off`). In single player the game's own setting is used.
 
 ## What it costs
 
-Measured in the game over 137 sections of a wooded coast (fastest of ten rounds, game's own renderer, other programs
-running beside it):
+Measured without a graphics card, in the game over 137 sections of a wooded coast (fastest of ten rounds, game's own
+renderer, other programs running beside it):
 
-| | Building a section |
-|---|---|
-| Cubes | 1.18 ms |
-| Smooth | 1.37 ms (1.16 times) |
-| Smooth with *Ragged Borders* | 1.53 ms (1.29 times) |
-| Cubes with [short grass and shaggy leaves](Grass-and-Leaves.md) | 1.37 ms |
-| Smooth with *Ragged Borders*, short grass and shaggy leaves | 1.69 ms (1.23 times the cubes with grass) |
+| | Building a section | Graphics memory for the 137 sections |
+|---|---|---|
+| Cubes | 1.40 ms | 9.9 MB |
+| Smooth | 1.65 ms (1.18 times) | 10.2 MB (+3%) |
+| Smooth with *Ragged Borders* | 1.80 ms (1.29 times) | 12.3 MB (+24%) |
+| Cubes with [short grass and shaggy leaves](Grass-and-Leaves.md) | 1.58 ms | 12.9 MB |
+| Smooth with *Ragged Borders*, short grass and shaggy leaves | 2.04 ms (1.29 times the cubes with grass) | 15.0 MB (+16%) |
 
 - **Drawing:** the smooth surface has as many faces as the cubes had; the borders add about a fifth where the ground is made of many
   kinds of blocks. The effect on frames per second has not been measured on a real graphics card.
