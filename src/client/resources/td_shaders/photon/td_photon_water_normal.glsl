@@ -248,7 +248,7 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     td_wave_footprint_ensure();
     if (td_surf1.w > 0.5) {
         td_wave_foam = 1.0;
-        td_wave_foam_light = 1.05;
+        td_wave_foam_light = 1.05 * td_surf_dusk;
         td_wave_roughness = 0.6;
         return n0 * td_wave_tbn;
     }

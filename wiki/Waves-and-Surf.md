@@ -155,9 +155,10 @@ For a wave of 1.5 m that is a wind of 4 m/s; a breeze does little.
 
 After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
 seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. The heap
-is made of clods a step wide and less, which break its outline and lie in each other's shade, with dark hollows between them
-whichever way the sun stands; its lower edge is torn, here
-ahead, there behind. Its froth travels with it as one body; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
+is made of clods from two steps wide down to a hand, which break its outline and lie in each other's shade, with dark hollows
+between them whichever way the sun stands. The smaller ones near the player tumble from the top down the front and are drawn
+one by one. Its lower edge is torn, here ahead, there behind. What flies off it is of every size, from rags of water a hand long to drops so fine
+that they are only a haze. Its froth travels with it as one body; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
 then threads. Most of it is gone after some three seconds, the rest after some thirteen, so that the next wave still finds
 part of it; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
 bubbles, pale and green. In the shade white water is grey, not blue: the sun's light goes through the froth and from one
