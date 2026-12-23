@@ -314,6 +314,7 @@ public final class GrowthCheck {
         seed = of;
         turn = Math.toRadians(degrees);
         climate(air);
+        SettlementIndex.clear();
         SettlementIndex.Settlement s = find(n);
         ox = s.x();
         oz = s.z();

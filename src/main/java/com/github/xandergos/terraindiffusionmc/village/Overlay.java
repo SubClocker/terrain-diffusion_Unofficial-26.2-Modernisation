@@ -51,6 +51,12 @@ final class Overlay implements Things.Put {
         columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, level, top == null ? null : Paving.laid(top), Paving.laid(fill), clear));
     }
 
+    /** What a house has over a way that leads through it stays: nothing is cleared at {@code y} or above over column (x, z). */
+    void under(int x, int z, int y) {
+        Column c = columnAt(x, z);
+        if (c != null && c.clear > 0 && c.level + c.clear >= y) columns.put(BlockPos.asLong(x, 0, z), new Column(x, z, c.level, c.top, c.fill, Math.max(0, y - 1 - c.level)));
+    }
+
     /** Boughs of trees stay at {@code y} or above over column (x, z), so that people and wagons pass under them. */
     void crown(int x, int z, int y) {
         if (!t.in(x, z)) return;
