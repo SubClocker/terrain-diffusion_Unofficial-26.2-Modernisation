@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+
 /**
  * The inputs of the ecotone biome borders (world biome version 1, see
  * {@link com.github.xandergos.terraindiffusionmc.world.WorldBiomes}), read at any block position by
@@ -154,9 +156,9 @@ final class EcotoneField {
         float dx = 0f, dz = 0f, amp = 1f, norm = 0f;
         for (int o = 0; o < WARP_OCTAVES.length; o++) {
             float wl = WARP_OCTAVES[o];
-            float x = (float) (bx / wl), z = (float) (bz / wl);
-            dx += amp * WARP_X.GetNoise(x + 17.1f * o, z - 3.7f * o);
-            dz += amp * WARP_Z.GetNoise(x - 9.3f * o, z + 21.4f * o);
+            double x = ExactPlaces.of(bx / wl), z = ExactPlaces.of(bz / wl);
+            dx += amp * WARP_X.at(x + 17.1f * o, z - 3.7f * o);
+            dz += amp * WARP_Z.at(x - 9.3f * o, z + 21.4f * o);
             norm += amp;
             amp *= WARP_FALLOFF;
         }
@@ -170,7 +172,7 @@ final class EcotoneField {
         float v = 0f, amp = 1f, norm = 0f;
         for (int o = 0; o < JITTER_OCTAVES.length; o++) {
             float wl = JITTER_OCTAVES[o];
-            v += amp * JITTER.GetNoise((float) (bx / wl) + 5.3f * o, (float) (bz / wl) - 11.9f * o);
+            v += amp * JITTER.at(ExactPlaces.of(bx / wl) + 5.3f * o, ExactPlaces.of(bz / wl) - 11.9f * o);
             norm += amp;
             amp *= 0.5f;
         }

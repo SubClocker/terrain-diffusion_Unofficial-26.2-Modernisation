@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -243,11 +244,11 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         float[] near = new float[H * W], dist = new float[H * W], level = new float[H * W];
         for (int y = 0; y < H; y++) {
             // block centre in native-pixel units, relative to the lattice (node centres at n + 0.5)
-            float u = (i0 + y + 0.5f) / scale - 0.5f - ni0;
+            float u = ExactPlaces.pixel(i0 + y, scale, ni0);
             int a = Math.max(0, Math.min(LH - 2, (int) Math.floor(u)));
             float fa = Math.max(0f, Math.min(1f, u - a));
             for (int x = 0; x < W; x++) {
-                float v = (j0 + x + 0.5f) / scale - 0.5f - nj0;
+                float v = ExactPlaces.pixel(j0 + x, scale, nj0);
                 int b = Math.max(0, Math.min(LW - 2, (int) Math.floor(v)));
                 float fb = Math.max(0f, Math.min(1f, v - b));
                 int q = a * LW + b;
@@ -278,13 +279,15 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         Map<Long, HydroNetwork.Cell> cells = new HashMap<>();
         float[] w = null, floor = null;
         for (int y = 0; y < H; y++) {
-            float u = ((i0 + y + 0.5f) / scale) / HydroNetwork.CELL - 0.5f;
+            double u = ExactPlaces.on() ? (i0 + y + 0.5) / scale / HydroNetwork.CELL - 0.5
+                    : ((i0 + y + 0.5f) / scale) / HydroNetwork.CELL - 0.5f;
             int a0 = (int) Math.floor(u);
-            float fa = u - a0;
+            float fa = (float) (u - a0);
             for (int x = 0; x < W; x++) {
-                float v = ((j0 + x + 0.5f) / scale) / HydroNetwork.CELL - 0.5f;
+                double v = ExactPlaces.on() ? (j0 + x + 0.5) / scale / HydroNetwork.CELL - 0.5
+                        : ((j0 + x + 0.5f) / scale) / HydroNetwork.CELL - 0.5f;
                 int b0 = (int) Math.floor(v);
-                float fb = v - b0;
+                float fb = (float) (v - b0);
                 float sw = 0f, sf = 0f;
                 for (int da = 0; da <= 1; da++) {
                     for (int db = 0; db <= 1; db++) {

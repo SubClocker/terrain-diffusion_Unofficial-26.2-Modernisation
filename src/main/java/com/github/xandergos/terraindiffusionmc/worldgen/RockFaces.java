@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Formation;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Sequence;
 
@@ -383,9 +384,9 @@ public final class RockFaces {
      * is by the small joints and by the large ones (0..1). Smooth over some 20 m, so it may be read on a coarse lattice.
      */
     public static void bends(double mx, double mz, float[] out, int o) {
-        out[o] = 13f * BEND.GetNoise((float) (mx / 95.0), (float) (mz / 95.0))
+        out[o] = 13f * BEND.at(mx / 95.0, mz / 95.0)
                 + 60f * BEND.GetNoise((float) (mx / 420.0) + 3.1f, (float) (mz / 420.0) + 7.7f);
-        out[o + 1] = 13f * BEND.GetNoise((float) (mx / 95.0) + 31.7f, (float) (mz / 95.0) - 12.3f)
+        out[o + 1] = 13f * BEND.at(ExactPlaces.of(mx / 95.0) + 31.7f, ExactPlaces.of(mz / 95.0) - 12.3f)
                 + 60f * BEND.GetNoise((float) (mx / 420.0) - 8.4f, (float) (mz / 420.0) + 1.9f);
         // joints are patchy: smooth panels between broken ones
         out[o + 2] = Math.max(0f, Math.min(1f, 0.5f + 1.1f * BEND.GetNoise((float) (mx / 240.0) - 5.2f, (float) (mz / 240.0) + 8.9f)));

@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Column;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Formation;
@@ -192,7 +193,7 @@ final class StrataStyle {
         // fold axes along the foliation strike (constant along); limbs steepen only in the belt's core
         double wave = Math.max(BELT_WAVE, BELT_WAVE_BLOCKS * c.res);
         float folds = belt * belt * BELT_AMP * (float) Math.sin(2.0 * Math.PI * (c.along / wave) + 2.0 * phase);
-        c.wobble = WOB.GetNoise(c.x / 28f, c.z / 28f);
+        c.wobble = WOB.at(c.x / 28.0, c.z / 28.0);
         float datum = base + dip + folds + WOBBLE_2D * c.res * c.wobble;
 
         // crystalline cores: the basement top rises towards CORE_LIFT above the mean ground
@@ -216,11 +217,11 @@ final class StrataStyle {
         c.massive = seq == Geology.VOLCANIC_V1_SEQ;
         if (c.massive) {
             c.lobe = 0.35f * 140f * (value2(c.seed, (float) (mx / 250.0), (float) (mz / 250.0), 91)
-                    + 0.5f * value2(c.seed, (float) (mx / 90.0), (float) (mz / 90.0), 92));
+                    + 0.5f * value2(c.seed, mx / 90.0, mz / 90.0, 92));
         }
         // its own jitter (offset from the slope rules' one) so the banded edge wanders independently
         c.bandSlope = 1.0f + 0.15f * TDSurfaceRules.SlopeRuleSource.edgeNoise(c.x + 7919, c.z - 104729);
-        c.outcrop = percentile(OUT.GetNoise(c.x / 10f, c.z / 10f));
+        c.outcrop = percentile(OUT.at(c.x / 10.0, c.z / 10.0));
         c.plutonFam = 0.5f + 0.5f * value2(c.seed, (float) (mx / 6000.0), (float) (mz / 6000.0), 77);
         return datum;
     }
@@ -272,9 +273,10 @@ final class StrataStyle {
 
     /** Smooth 3D value noise (-1..1) on a grid of {@code h} blocks across and {@code v} blocks high. */
     static float mottle(Column c, int y, float h, float v, int salt) {
-        float fx = c.x / h, fy = y / v, fz = c.z / h;
+        float fy = y / v;
+        double fx = ExactPlaces.of(c.x / (double) h), fz = ExactPlaces.of(c.z / (double) h);
         int x0 = (int) Math.floor(fx), y0 = (int) Math.floor(fy), z0 = (int) Math.floor(fz);
-        float tx = fx - x0, ty = fy - y0, tz = fz - z0;
+        float tx = (float) (fx - x0), ty = fy - y0, tz = (float) (fz - z0);
         tx = tx * tx * (3 - 2 * tx);
         ty = ty * ty * (3 - 2 * ty);
         tz = tz * tz * (3 - 2 * tz);
@@ -318,7 +320,7 @@ final class StrataStyle {
     private static boolean joint(Column c, double j, double spacing, int y, int salt) {
         double k = Math.floor(j / spacing);
         if (j - k * spacing >= 1.0) return false;
-        return value2(c.seed, (float) (c.along / c.res / 40.0), y / 40f, salt + (int) k * 13) > 0.25f;
+        return value2(c.seed, c.along / c.res / 40.0, y / 40f, salt + (int) k * 13) > 0.25f;
     }
 
     /**

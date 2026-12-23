@@ -38,6 +38,28 @@ public final class ExactPlaces {
         }
     }
 
+    /**
+     * A place as the land is reckoned from: the nearest float in worlds of scale 1 to 8, itself in a metre world. One call
+     * after each step reckons in doubles what used to be reckoned in floats, with the same result (a double holds more
+     * than twice the digits, so rounding twice is rounding once).
+     */
+    public static double of(double v) {
+        return on() ? v : (float) v;
+    }
+
+    /** The place {@code off} blocks beyond a block, like {@link #of(double)}. */
+    public static double of(int block, float off) {
+        return on() ? block + (double) off : block + off;
+    }
+
+    /**
+     * Where the middle of a block lies on a row of native pixels of {@code scale} blocks, counted from the middle of pixel
+     * {@code first}: to be used within such a window, where a float holds it.
+     */
+    public static float pixel(int block, int scale, int first) {
+        return on() ? (float) ((block + 0.5) / scale - 0.5 - first) : (block + 0.5f) / scale - 0.5f - first;
+    }
+
     /** Set when a world is opened, before any of its land is made. */
     public static synchronized void set(boolean exact) {
         if (exact == now) return;

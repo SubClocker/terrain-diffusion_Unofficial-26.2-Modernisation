@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldStrata;
@@ -306,9 +307,10 @@ public final class Geology {
     }
 
     /** Smooth 2D value noise (bilinear, -1..1) for lateral pinch-outs. */
-    static float value2(long seed, float x, float z, int salt) {
+    static float value2(long seed, double xx, double zz, int salt) {
+        double x = ExactPlaces.of(xx), z = ExactPlaces.of(zz);
         int x0 = (int) Math.floor(x), z0 = (int) Math.floor(z);
-        float fx = x - x0, fz = z - z0;
+        float fx = (float) (x - x0), fz = (float) (z - z0);
         fx = fx * fx * (3 - 2 * fx);
         fz = fz * fz * (3 - 2 * fz);
         float a = u01(hash(seed, x0, 0, z0, salt)), b = u01(hash(seed, x0 + 1, 0, z0, salt));
@@ -328,11 +330,11 @@ public final class Geology {
         float chance = density * (cs * cy * cs) / 20f;
         if (u01(h) >= chance) return false;
         long h2 = mix(h + 1);
-        float px = cx * cs + 1.5f + u01(h2) * (cs - 3);
-        float pz = cz * cs + 1.5f + u01(mix(h2 + 2)) * (cs - 3);
+        double px = ExactPlaces.of(ExactPlaces.of(cx * cs, 1.5f) + u01(h2) * (cs - 3));
+        double pz = ExactPlaces.of(ExactPlaces.of(cz * cs, 1.5f) + u01(mix(h2 + 2)) * (cs - 3));
         float py = cyy * cy + 1f + u01(mix(h2 + 3)) * (cy - 2);
         float r = 1.0f + 1.6f * u01(mix(h2 + 4));
-        float dx = x + 0.5f - px, dy = (y + 0.5f - py) * 1.4f, dz = z + 0.5f - pz;
+        float dx = (float) (ExactPlaces.of(x, 0.5f) - px), dy = (y + 0.5f - py) * 1.4f, dz = (float) (ExactPlaces.of(z, 0.5f) - pz);
         if (dx * dx + dy * dy + dz * dz > r * r) return false;
         return u01(hash(seed, x, y, z, salt + 7)) < 0.78f;
     }
@@ -680,7 +682,7 @@ public final class Geology {
             if (pocket(seed, x, y, z, 320, 0.0007f)) return Ore.GOLD.stone;
             if (pocket(seed, x, y, z, 321, 0.0012f)) return Ore.COPPER.stone;
             if (pocket(seed, x, y, z, 322, 0.0015f)) return Ore.IRON.stone;
-            return value2(seed, x / 7f, z / 7f, Math.floorDiv(y, 6)) > 0.8f ? DIORITE : GRANITE;
+            return value2(seed, x / 7.0, z / 7.0, Math.floorDiv(y, 6)) > 0.8f ? DIORITE : GRANITE;
         }
 
         BlockState deepCrust(int y) {
@@ -688,7 +690,7 @@ public final class Geology {
                 if (pocket(seed, x, y, z, 600 + os.ore.ordinal() * 17, os.density)) return os.ore.deep;
             }
             // occasional tuff lenses, as in vanilla's deep layer
-            if (value2(seed, x / 9f, z / 9f, Math.floorDiv(y, 5)) > 0.72f) return TUFF;
+            if (value2(seed, x / 9.0, z / 9.0, Math.floorDiv(y, 5)) > 0.72f) return TUFF;
             return DEEPSLATE;
         }
     }

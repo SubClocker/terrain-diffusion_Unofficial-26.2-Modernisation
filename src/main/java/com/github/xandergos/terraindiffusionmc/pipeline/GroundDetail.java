@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 
 /**
  * Walking-scale ground of worlds with {@link com.github.xandergos.terraindiffusionmc.world.WorldGround#DRAINAGE}
@@ -348,7 +349,7 @@ final class GroundDetail {
     /**
      * Gullies traced for neighbouring tiles, by head cell: each is a function of its head alone,
      * so the tiles around share them instead of tracing them again. Packed as (vertex count, fan
-     * depth, then x, z, depth, half width per vertex). Only gullies traced wholly over real
+     * depth, then x, z (see {@link #from}), depth, half width per vertex). Only gullies traced wholly over real
      * pixels are kept.
      */
     private static final java.util.LinkedHashMap<Long, float[]> CACHE = new java.util.LinkedHashMap<>(1 << 16, 0.75f, true) {
@@ -357,6 +358,11 @@ final class GroundDetail {
             return size() > CACHE_MAX;
         }
     };
+
+    /** Where the remembered vertices of a gully heading in grid row or column {@code cell} are counted from (m). */
+    private static double from(int cell) {
+        return ExactPlaces.on() ? cell * (double) HEAD_GRID : 0.0;
+    }
 
     private static float[] cached(long key, long stamp) {
         synchronized (CACHE_LOCK) {
@@ -381,8 +387,8 @@ final class GroundDetail {
         int a0 = (int) Math.floor((wx0 - reach) / HEAD_GRID), a1 = (int) Math.floor((wx1 + reach) / HEAD_GRID);
         int b0 = (int) Math.floor((wz0 - reach) / HEAD_GRID), b1 = (int) Math.floor((wz1 + reach) / HEAD_GRID);
         int maxSteps = (int) (MAX_LEN / STEP);
-        float[] px = new float[maxSteps + 3], pz = new float[maxSteps + 3], pd = new float[maxSteps + 3],
-                pw = new float[maxSteps + 3];
+        double[] px = new double[maxSteps + 3], pz = new double[maxSteps + 3];
+        float[] pd = new float[maxSteps + 3], pw = new float[maxSteps + 3];
         java.util.HashMap<Long, Float> scores = new java.util.HashMap<>();
         for (int b = b0; b <= b1; b++) {
             for (int a = a0; a <= a1; a++) {
@@ -395,16 +401,17 @@ final class GroundDetail {
                 }
                 if (g == NO_GULLY) continue;
                 int m = (int) g[0];
+                double fromX = from(a), fromZ = from(b);
                 for (int k = 0; k < m; k++) {
-                    px[k] = g[2 + 4 * k];
-                    pz[k] = g[3 + 4 * k];
+                    px[k] = fromX + g[2 + 4 * k];
+                    pz[k] = fromZ + g[3 + 4 * k];
                     pd[k] = g[4 + 4 * k];
                     pw[k] = g[5 + 4 * k];
                 }
                 rasterCut(cut, px, pz, pd, pw, m, H2, W2, wx0, wz0, bm);
                 // a fan where it ran out on gentle ground
                 if (g[1] > 0f) {
-                    rasterFan(fan, px[m - 1], pz[m - 1], px[m - 1] - px[m - 2], pz[m - 1] - pz[m - 2], g[1],
+                    rasterFan(fan, px[m - 1], pz[m - 1], (float) (px[m - 1] - px[m - 2]), (float) (pz[m - 1] - pz[m - 2]), g[1],
                             H2, W2, wx0, wz0, bm);
                 }
             }
@@ -463,7 +470,7 @@ final class GroundDetail {
      * traced wholly over real pixels of this field. A head gives way to any stronger head within
      * {@link #HEAD_SPACING}, so neighbouring hollows do not send down twin gullies side by side.
      */
-    private static float[] gullyAt(Field field, Lattice lat, int a, int b, float[] px, float[] pz, float[] pd,
+    private static float[] gullyAt(Field field, Lattice lat, int a, int b, double[] px, double[] pz, float[] pd,
                                    float[] pw, int maxSteps, float bm, java.util.HashMap<Long, Float> scores) {
         double[] hd = new double[2];
         float[] gr = new float[3];
@@ -500,11 +507,12 @@ final class GroundDetail {
         if (m < 0) return null;
         if (m < 2) return NO_GULLY;
         float[] g = new float[2 + 4 * m];
+        double fromX = from(a), fromZ = from(b);
         g[0] = m;
         g[1] = pd[m + 1];
         for (int k = 0; k < m; k++) {
-            g[2 + 4 * k] = px[k];
-            g[3 + 4 * k] = pz[k];
+            g[2 + 4 * k] = (float) (px[k] - fromX);
+            g[3 + 4 * k] = (float) (pz[k] - fromZ);
             g[4 + 4 * k] = pd[k];
             g[5 + 4 * k] = pw[k];
         }
@@ -516,7 +524,7 @@ final class GroundDetail {
      * and returns how many (-1 if it ran off the real pixels of the field); {@code pd[m + 1]} is
      * the deepest depth if the gully ran out on gentle ground (a fan is laid there), else 0.
      */
-    private static int trace(Field f, double hx, double hz, float dHead, float[] px, float[] pz, float[] pd,
+    private static int trace(Field f, double hx, double hz, float dHead, double[] px, double[] pz, float[] pd,
                              float[] pw, int maxSteps, float bm) {
         double x = hx, z = hz;
         float s = 0f;
@@ -558,12 +566,12 @@ final class GroundDetail {
             }
             prevFloor = floor;
             dMax = Math.max(dMax, d);
-            px[m] = (float) x;
-            pz[m] = (float) z;
+            px[m] = ExactPlaces.of(x);
+            pz[m] = ExactPlaces.of(z);
             pd[m] = d;
             // the width wanders along the gully: narrow slots, wider bays where the sides slumped
             if ((k & 1) == 0) {
-                wv = 0.7f + 0.6f * (0.5f + 0.5f * WIGGLE.GetNoise((float) (x / 28.0) + 71.3f, (float) (z / 28.0) - 13.9f));
+                wv = 0.7f + 0.6f * (0.5f + 0.5f * WIGGLE.at(ExactPlaces.of(x / 28.0) + 71.3f, ExactPlaces.of(z / 28.0) - 13.9f));
             }
             pw[m] = Math.max(0.8f * bm, (1.35f * d + 0.012f * s + 0.6f) * wv);
             m++;
@@ -573,7 +581,7 @@ final class GroundDetail {
             }
             if (d <= 0.05f && k > 8) break;
             // wander a little, the same for every path through this point
-            float ang = 0.45f * WIGGLE.GetNoise((float) (x / 45.0), (float) (z / 45.0));
+            float ang = 0.45f * WIGGLE.at(x / 45.0, z / 45.0);
             float ca = (float) Math.cos(ang), sa = (float) Math.sin(ang);
             float vx = ux * ca - uz * sa, vz = ux * sa + uz * ca;
             if (k > 0) {
@@ -594,30 +602,30 @@ final class GroundDetail {
     }
 
     /** Cuts the gully's cross profile along its path into {@code cut} (largest wins). */
-    private static void rasterCut(float[] cut, float[] px, float[] pz, float[] pd, float[] pw, int m,
+    private static void rasterCut(float[] cut, double[] px, double[] pz, float[] pd, float[] pw, int m,
                                   int H2, int W2, double wx0, double wz0, float bm) {
         for (int k = 0; k + 1 < m; k++) {
-            float ax = px[k], az = pz[k], bx = px[k + 1], bz = pz[k + 1];
+            double ax = px[k], az = pz[k], bx = px[k + 1], bz = pz[k + 1];
             float wmax = Math.max(pw[k], pw[k + 1]);
             if (Math.max(pd[k], pd[k + 1]) <= 0.02f) continue;
-            int c0 = (int) Math.floor((Math.min(ax, bx) - wmax - wx0) / bm);
-            int c1 = (int) Math.ceil((Math.max(ax, bx) + wmax - wx0) / bm);
-            int r0 = (int) Math.floor((Math.min(az, bz) - wmax - wz0) / bm);
-            int r1 = (int) Math.ceil((Math.max(az, bz) + wmax - wz0) / bm);
+            int c0 = (int) Math.floor((ExactPlaces.of(Math.min(ax, bx) - wmax) - wx0) / bm);
+            int c1 = (int) Math.ceil((ExactPlaces.of(Math.max(ax, bx) + wmax) - wx0) / bm);
+            int r0 = (int) Math.floor((ExactPlaces.of(Math.min(az, bz) - wmax) - wz0) / bm);
+            int r1 = (int) Math.ceil((ExactPlaces.of(Math.max(az, bz) + wmax) - wz0) / bm);
             if (c1 < 0 || r1 < 0 || c0 >= W2 || r0 >= H2) continue;
             c0 = Math.max(0, c0);
             r0 = Math.max(0, r0);
             c1 = Math.min(W2 - 1, c1);
             r1 = Math.min(H2 - 1, r1);
-            float dx = bx - ax, dz = bz - az;
+            float dx = (float) (bx - ax), dz = (float) (bz - az);
             float l2 = dx * dx + dz * dz;
             for (int r = r0; r <= r1; r++) {
-                float z = (float) (wz0 + r * bm);
+                double z = ExactPlaces.of(wz0 + r * bm);
                 for (int c = c0; c <= c1; c++) {
-                    float x = (float) (wx0 + c * bm);
-                    float t = l2 > 0f ? ((x - ax) * dx + (z - az) * dz) / l2 : 0f;
+                    double x = ExactPlaces.of(wx0 + c * bm);
+                    float t = l2 > 0f ? ((float) (x - ax) * dx + (float) (z - az) * dz) / l2 : 0f;
                     t = Math.max(0f, Math.min(1f, t));
-                    float qx = ax + t * dx - x, qz = az + t * dz - z;
+                    float qx = (float) (ExactPlaces.of(ax + t * dx) - x), qz = (float) (ExactPlaces.of(az + t * dz) - z);
                     float dist = (float) Math.sqrt(qx * qx + qz * qz);
                     float w = pw[k] + t * (pw[k + 1] - pw[k]);
                     if (dist >= w) continue;
@@ -631,7 +639,7 @@ final class GroundDetail {
     }
 
     /** A small fan of sediment spreading down from where a gully ran out (largest wins). */
-    private static void rasterFan(float[] fan, float ex, float ez, float dx, float dz, float dMax,
+    private static void rasterFan(float[] fan, double ex, double ez, float dx, float dz, float dMax,
                                   int H2, int W2, double wx0, double wz0, float bm) {
         float l = (float) Math.sqrt(dx * dx + dz * dz);
         if (l <= 0f) return;
@@ -641,17 +649,17 @@ final class GroundDetail {
         float h0 = 0.4f * dMax;
         float back = 0.25f * len;
         float ext = len + 2f;
-        int c0 = (int) Math.floor((ex - ext - wx0) / bm), c1 = (int) Math.ceil((ex + ext - wx0) / bm);
-        int r0 = (int) Math.floor((ez - ext - wz0) / bm), r1 = (int) Math.ceil((ez + ext - wz0) / bm);
+        int c0 = (int) Math.floor((ExactPlaces.of(ex - ext) - wx0) / bm), c1 = (int) Math.ceil((ExactPlaces.of(ex + ext) - wx0) / bm);
+        int r0 = (int) Math.floor((ExactPlaces.of(ez - ext) - wz0) / bm), r1 = (int) Math.ceil((ExactPlaces.of(ez + ext) - wz0) / bm);
         if (c1 < 0 || r1 < 0 || c0 >= W2 || r0 >= H2) return;
         c0 = Math.max(0, c0);
         r0 = Math.max(0, r0);
         c1 = Math.min(W2 - 1, c1);
         r1 = Math.min(H2 - 1, r1);
         for (int r = r0; r <= r1; r++) {
-            float z = (float) (wz0 + r * bm) - ez;
+            float z = (float) (ExactPlaces.of(wz0 + r * bm) - ez);
             for (int c = c0; c <= c1; c++) {
-                float x = (float) (wx0 + c * bm) - ex;
+                float x = (float) (ExactPlaces.of(wx0 + c * bm) - ex);
                 float al = x * dx + z * dz, ac = -x * dz + z * dx;
                 if (al < -back || al > len) continue;
                 float a = Math.max(al, 0f);
@@ -959,18 +967,18 @@ final class GroundDetail {
             }
         }
         for (int r = r0; r < r1; r++) {
-            float u = (z0 + r + 0.5f) / scale;
+            double u = ExactPlaces.of(ExactPlaces.of(z0 + r, 0.5f) / scale);
             int i = (int) Math.floor(u);
             for (int c = c0; c < c1; c++) {
-                float v = (x0 + c + 0.5f) / scale;
+                double v = ExactPlaces.of(ExactPlaces.of(x0 + c, 0.5f) / scale);
                 int j = (int) Math.floor(v);
                 if (!near[(i - i0) * w + j - j0]) continue;
                 float d2 = at[(i - i0) * w + j - j0] ? 0f : Float.MAX_VALUE;
                 for (int a = i - ring; a <= i + ring && d2 > 0f; a++) {
-                    float di = Math.max(0f, Math.max(a - u, u - a - 1f));
+                    float di = Math.max(0f, Math.max((float) (a - u), (float) (u - a) - 1f));
                     for (int b = j - ring; b <= j + ring; b++) {
                         if (!at[(a - i0) * w + b - j0]) continue;
-                        float dj = Math.max(0f, Math.max(b - v, v - b - 1f));
+                        float dj = Math.max(0f, Math.max((float) (b - v), (float) (v - b) - 1f));
                         d2 = Math.min(d2, di * di + dj * dj);
                     }
                 }
