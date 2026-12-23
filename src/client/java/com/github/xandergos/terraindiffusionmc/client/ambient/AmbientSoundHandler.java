@@ -76,7 +76,7 @@ public final class AmbientSoundHandler {
 
     /** One candidate's plan, carried through the budget. */
     private record Plan(AmbientMix.Cat cat, long key, SoundEvent event, float vol, float pitch, double x, double y, double z,
-                        Emitter existing, int variant, Surf surf) {
+                        Emitter existing, int variant, Surf surf, AmbientClusters.Cluster from) {
     }
 
     // ------------------------------------------------------------------
@@ -207,7 +207,7 @@ public final class AmbientSoundHandler {
                 if (d < 24 && (old == null || old.occ < 0.6f)) nearSurfClose = true;
                 cands.add(new AmbientBudget.Candidate(cat, old != null ? old.key : k.key, audible, old != null && old.quiet < 60,
                         old != null ? old.age : 0,
-                        new Plan(cat, old != null ? old.key : k.key, WeatherSounds.AMBIENT_SURF_WASH, vol, pitch, px, py, pz, old, 0, sf)));
+                        new Plan(cat, old != null ? old.key : k.key, WeatherSounds.AMBIENT_SURF_WASH, vol, pitch, px, py, pz, old, 0, sf, physics ? k : null)));
             }
         }
 
@@ -224,7 +224,7 @@ public final class AmbientSoundHandler {
             cands.add(new AmbientBudget.Candidate(AmbientMix.Cat.SURF_FAR, 1L, vol, old != null && old.quiet < 60,
                     old != null ? old.age : 0, new Plan(AmbientMix.Cat.SURF_FAR, 1L, WeatherSounds.AMBIENT_SURF_DISTANT, vol,
                     AmbientMix.clampPitch((1.0f - 0.05f * AmbientMix.clamp01(ht[0] / 3f)) * underPitch),
-                    ex, ey + 2, ez, old, 0, null)));
+                    ex, ey + 2, ez, old, 0, null, null)));
         }
 
         List<AmbientBudget.Candidate> chosen = AmbientBudget.select(cands, Math.max(2, ClientSettings.ambientMaxSources() - surfLoops()));
@@ -250,6 +250,7 @@ public final class AmbientSoundHandler {
                 e.targetPitch = p.pitch();
                 e.target = p.vol();
                 e.physics = SoundPhysicsLink.at(p.x(), p.y(), p.z());
+                e.from(p.from());
                 e.snap(p.x(), p.y(), p.z());
                 if (e.positional) SoundPhysicsLink.start(e);
                 if (sounds.play(e) == SoundEngine.PlayResult.NOT_STARTED) {
@@ -266,6 +267,7 @@ public final class AmbientSoundHandler {
                 e.tx = p.x();
                 e.ty = p.y();
                 e.tz = p.z();
+                e.from(p.from());
             }
             e.quiet = c.audible < AmbientMix.MIN_AUDIBLE ? e.quiet + SELECT_EVERY : 0;
             keep.add(e);
@@ -419,6 +421,7 @@ public final class AmbientSoundHandler {
                 e = new Emitter(AmbientMix.Cat.SURF, i, l.kind == SurfVoices.ROAR ? WeatherSounds.AMBIENT_SURF_ROAR
                         : l.kind == SurfVoices.RUSH ? WeatherSounds.AMBIENT_SURF_RUSH : WeatherSounds.AMBIENT_SURF_HOLLOW, SoundSource.AMBIENT, false, true);
                 e.direct = true;
+                e.wide = 6;   // (a stretch of the crest or the shore, for Sound Physics)
                 e.targetPitch = l.pitch * low;
                 e.physics = SoundPhysicsLink.at(l.x, l.y, l.z);
                 e.snap(l.x, l.y, l.z);
@@ -502,6 +505,7 @@ public final class AmbientSoundHandler {
                 if (v < QUIET || ticks < retryAt[AmbientMix.Cat.SURF.ordinal()]) continue;
                 e = new Emitter(AmbientMix.Cat.SURF, i, i < 2 ? WeatherSounds.AMBIENT_SHORE_HISS : WeatherSounds.AMBIENT_SHORE_FAR, SoundSource.AMBIENT, false, true);
                 e.direct = true;
+                e.wide = 6;   // (a stretch of the crest or the shore, for Sound Physics)
                 e.targetPitch = l.pitch;
                 e.physics = SoundPhysicsLink.at(l.x, l.y, l.z);
                 e.snap(l.x, l.y, l.z);

@@ -30,6 +30,8 @@ public final class AmbientClusters {
         public float nx, nz;
         /** Seed score. */
         public float score;
+        /** The middles of its cells. */
+        public final List<double[]> spots = new ArrayList<>();
 
         Cluster(AmbientMix.Cat cat, long key) {
             this.cat = cat;
@@ -79,6 +81,7 @@ public final class AmbientClusters {
                 used[j] = true;
                 k.cells++;
                 k.mass += o.mass;
+                k.spots.add(new double[]{o.x, o.y, o.z});
                 sx += o.x * o.mass;
                 sy += o.y * o.mass;
                 sz += o.z * o.mass;
