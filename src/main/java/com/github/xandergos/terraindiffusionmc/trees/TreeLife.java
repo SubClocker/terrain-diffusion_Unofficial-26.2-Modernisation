@@ -25,6 +25,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -718,9 +719,7 @@ public final class TreeLife {
         BlockPos p = new BlockPos(x, y, z);
         BlockState here = level.getBlockState(p), soil = level.getBlockState(p.below());
         if (!soil.is(BlockTags.SUPPORTS_VEGETATION) || soil.is(Blocks.FARMLAND) || !here.isAir() && !(here.canBeReplaced() && here.getFluidState().isEmpty())) return;
-        if (crowded(level, p) || !wild(level, p)) return;
-        ClearAir air = ClearAir.at(level, x, z);
-        if (air == null || air.shut(x, z)) return;
+        if (crowded(level, p) || !free(level, p, ClearAir.near(level))) return;
         plant(level, p, t.species, form, false, t.fit);
     }
 
@@ -731,10 +730,16 @@ public final class TreeLife {
         return crowded[0];
     }
 
-    /** Whether nothing round a place was made by somebody. */
-    static boolean wild(ServerLevel level, BlockPos p) {
+    /** Whether a tree may come up at a place by itself: nobody has built round it, no way runs there, and people keep no trees off. */
+    static boolean free(BlockGetter level, BlockPos p, ClearAir.Near near) {
+        ClearAir air = near.at(p.getX(), p.getZ());
+        return air != null && !air.shut(p.getX(), p.getZ()) && ClearAir.floor(air, p.getX(), p.getZ(), near) == Integer.MIN_VALUE && wild(level, p);
+    }
+
+    /** Whether nothing round a place was made by somebody; a road may lie up to two blocks lower than the ground beside it. */
+    private static boolean wild(BlockGetter level, BlockPos p) {
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
-        for (int dy = -1; dy <= 3; dy++) {
+        for (int dy = -3; dy <= 3; dy++) {
             for (int dz = -5; dz <= 5; dz++) {
                 for (int dx = -5; dx <= 5; dx++) {
                     BlockState s = level.getBlockState(q.set(p.getX() + dx, p.getY() + dy, p.getZ() + dz));

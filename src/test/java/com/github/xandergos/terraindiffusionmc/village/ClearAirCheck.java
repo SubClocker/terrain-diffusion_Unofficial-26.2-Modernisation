@@ -1,23 +1,212 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.trees.TreeLifeRules;
 import com.mojang.serialization.DataResult;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Random;
-import net.minecraft.SharedConstants;
+import java.util.TreeMap;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
-import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.state.BlockState;
 
-/** Self-checking test (run its main): what is written down with a chunk about its ways is read again as it was, at any height, and what is damaged is refused. */
+/**
+ * Self-checking test (run its main with an empty folder): what is written down with a chunk about its ways is read again as it
+ * was, at any height, and what is damaged is refused. On country roads of a made-up land no seedling comes up by itself, neither
+ * on the way nor on its edge nor right beside it: by what is written down, though all the ground is made to look wild, and in
+ * land without it by what lies there. With the note taken away seedlings must come up, or the test would see nothing.
+ */
 public class ClearAirCheck {
     private static void check(String what, boolean ok) {
         if (!ok) throw new AssertionError("FAIL " + what);
         System.out.println("PASS " + what);
     }
 
-    public static void main(String[] args) {
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
+    /** Grass on earth, and what is drawn on it. */
+    private static final class Meadow implements BlockSink {
+        final Map<Long, BlockState> set = new HashMap<>();
+        int chunkX, chunkZ;
+
+        static int ground(int x, int z) {
+            int n = Terrain.size();
+            Terrain t = Terrain.tile(Math.floorDiv(x, n) * n, Math.floorDiv(z, n) * n);
+            return t.g[t.i(x, z)];
+        }
+
+        @Override
+        public boolean writable(int x, int z) {
+            return x >> 4 == chunkX && z >> 4 == chunkZ;
+        }
+
+        @Override
+        public BlockState get(int x, int y, int z) {
+            BlockState s = set.get(BlockPos.asLong(x, y, z));
+            return s != null ? s : bare(x, y, z);
+        }
+
+        static BlockState bare(int x, int y, int z) {
+            int g = ground(x, z);
+            return (y >= g ? Blocks.AIR : y == g - 1 ? Blocks.GRASS_BLOCK : Blocks.DIRT).defaultBlockState();
+        }
+
+        @Override
+        public void set(int x, int y, int z, BlockState s) {
+            if (writable(x, z)) set.put(BlockPos.asLong(x, y, z), s);
+        }
+
+        @Override
+        public int surface(int x, int z) {
+            return ground(x, z);
+        }
+
+        @Override
+        public int waterSurface(int x, int z) {
+            return Integer.MIN_VALUE;
+        }
+
+        @Override
+        public int minY() {
+            return -64;
+        }
+
+        @Override
+        public int maxY() {
+            return 400;
+        }
+
+        @Override
+        public void spawnVillager(double x, double y, double z, String profession) {
+        }
+
+        net.minecraft.world.level.BlockGetter blocks() {
+            return new net.minecraft.world.level.BlockGetter() {
+                @Override
+                public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(BlockPos p) {
+                    return null;
+                }
+
+                @Override
+                public BlockState getBlockState(BlockPos p) {
+                    return Meadow.this.get(p.getX(), p.getY(), p.getZ());
+                }
+
+                @Override
+                public net.minecraft.world.level.material.FluidState getFluidState(BlockPos p) {
+                    return getBlockState(p).getFluidState();
+                }
+
+                @Override
+                public int getMinY() {
+                    return -64;
+                }
+
+                @Override
+                public int getHeight() {
+                    return 464;
+                }
+            };
+        }
+
+        /** The highest block of a column that is not of leaves. */
+        int top(int x, int z) {
+            int y = ground(x, z) + 40;
+            while (!get(x, y, z).blocksMotion() || get(x, y, z).getBlock() instanceof LeavesBlock) y--;
+            return y;
+        }
+    }
+
+    /** The columns of country roads: on the way, on its edge, right beside it, and by the way well away from it. */
+    private static final int WAY = 0, EDGE = 1, BESIDE = 2, AWAY = 3;
+    private static final String[] WHERE = {"on the way", "on its edge", "right beside it", "well away"};
+
+    private static void seedlings(String folder) throws Exception {
+        GrowthCheck.prepare(folder);
+        GrowthCheck.country(2);
+        List<SettlementIndex.Placed> all = new ArrayList<>(SettlementIndex.inland(-12000, -12000, 12000, 12000));
+        all.sort(Comparator.comparingInt(p -> Math.abs(p.s().buildings() - 12)));
+        SettlementIndex.Settlement s = null;
+        for (int i = 0; s == null; i++) {
+            SettlementIndex.Placed q = SettlementIndex.onGround(all.get(i));
+            if (q != null && !SettlementPlanner.plan(q.s()).rejected) s = q.s();
+        }
+        int n = Terrain.size();
+        Map<Long, Double> off = new HashMap<>();   // how far from the edge of the nearest road
+        for (int tj = -2; tj <= 2; tj++) for (int ti = -2; ti <= 2; ti++) {
+            RoadTile r = RoadTile.tile((Math.floorDiv(s.x(), n) + ti) * n, (Math.floorDiv(s.z(), n) + tj) * n);
+            for (RoadTile.Pass p : r.passes) for (int i = 4; p.line != null && i < p.line.n - 4; i++) {
+                if (p.line.spanAt(i) != null) continue;
+                int x0 = (int) Math.floor(p.line.x[i]), z0 = (int) Math.floor(p.line.z[i]);
+                for (int z = z0 - 16; z <= z0 + 16; z++) for (int x = x0 - 16; x <= x0 + 16; x++)
+                    off.merge(BlockPos.asLong(x, 0, z), Math.hypot(x + 0.5 - p.line.x[i], z + 0.5 - p.line.z[i]) - p.line.halfAt(i), Math::min);
+            }
+        }
+        Meadow drawn = new Meadow(), wild = new Meadow();
+        Map<Long, ClearAir> notes = new HashMap<>(), looks = new HashMap<>();
+        int[] of = new int[4], note = new int[4], lost = new int[4], look = new int[4];
+        Map<String, Integer> on = new TreeMap<>();
+        int less = 0, ways = 0;
+        ClearAir.Near noted = near(notes, wild), seen = near(looks, drawn), none = near(null, wild);
+        for (long k : off.keySet()) for (int d = 0; d < 9; d++) {
+            int cx = (BlockPos.getX(k) >> 4) + d % 3 - 1, cz = (BlockPos.getZ(k) >> 4) + d / 3 - 1;
+            if (looks.containsKey(BlockPos.asLong(cx, 0, cz))) continue;
+            SettlementVeto.ready(cx << 4, cz << 4);
+            drawn.chunkX = cx;
+            drawn.chunkZ = cz;
+            SettlementPlacer.placeChunk(drawn, cx, cz);
+            notes.put(BlockPos.asLong(cx, 0, cz), ClearAir.CODEC.parse(NbtOps.INSTANCE, ClearAir.CODEC.encodeStart(NbtOps.INSTANCE, ClearAir.of(cx << 4, cz << 4)).getOrThrow()).getOrThrow());
+            looks.put(BlockPos.asLong(cx, 0, cz), ClearAir.seen(cx << 4, cz << 4, drawn.blocks(), drawn::top));
+        }
+        for (var e : off.entrySet()) {
+            int x = BlockPos.getX(e.getKey()), z = BlockPos.getZ(e.getKey());
+            double d = e.getValue();
+            int w = d < -0.45 ? WAY : d > 0.5 && d < 2 ? EDGE : d > 2 && d < 2.6 ? BESIDE : d > 12 ? AWAY : -1;
+            if (w < 0) continue;
+            of[w]++;
+            BlockPos p = new BlockPos(x, Meadow.ground(x, z), z), q = new BlockPos(x, drawn.top(x, z) + 1, z);
+            if (TreeLifeRules.free(wild.blocks(), p, noted)) note[w]++;
+            if (TreeLifeRules.free(wild.blocks(), p, none)) lost[w]++;
+            if (TreeLifeRules.free(drawn.blocks(), q, seen)) {
+                look[w]++;
+                if (w != AWAY) on.merge(WHERE[w] + " " + drawn.get(x, q.getY() - 1, z).getBlock().getName().getString(), 1, Integer::sum);
+            }
+            if (w == WAY) {
+                ways++;
+                int f = ClearAir.floor(looks.get(BlockPos.asLong(x >> 4, 0, z >> 4)), x, z, seen);
+                if (f == Integer.MIN_VALUE || f < q.getY() + 4) less++;
+            }
+        }
+        for (int w = 0; w < 4; w++) System.out.println("     " + WHERE[w] + ": " + of[w] + " places; a seedling may come up on " + note[w] + " with the note, on " + lost[w] + " without it on ground that looks wild, on " + look[w] + " by a look at what lies there");
+        System.out.println("     by the look on " + on);
+        check("no seedling comes up on a road, its edge or right beside it by what is written down", of[WAY] > 2000 && note[WAY] + note[EDGE] + note[BESIDE] == 0);
+        check("some come up away from the roads", note[AWAY] > 0);
+        check("with the note taken away they come up on the road: this test would see it", lost[WAY] == of[WAY] && lost[EDGE] == of[EDGE] && lost[BESIDE] == of[BESIDE]);
+        check("none by a look at old ground: " + (look[WAY] + look[EDGE] + look[BESIDE]), look[WAY] + look[EDGE] + look[BESIDE] == 0);
+        check("over old roads less than four blocks stay free in " + less + " of " + ways + " columns", less == 0);
+    }
+
+    private static ClearAir.Near near(Map<Long, ClearAir> of, Meadow ground) {
+        return new ClearAir.Near() {
+            @Override
+            public ClearAir at(int x, int z) {
+                return of == null ? ClearAir.NOTHING : of.get(BlockPos.asLong(x >> 4, 0, z >> 4));
+            }
+
+            @Override
+            public int ground(int x, int z) {
+                return ground.top(x, z);
+            }
+        };
+    }
+
+    public static void main(String[] args) throws Exception {
+        seedlings(args[0]);
         Random r = new Random(5);
         int wrong = 0, most = 0, cut = 0;
         for (int n = 0; n < 2000; n++) {

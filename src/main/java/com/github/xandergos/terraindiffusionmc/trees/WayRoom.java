@@ -18,10 +18,13 @@ final class WayRoom {
     private final ClearAir[] air = new ClearAir[CHUNKS * CHUNKS];
     private int x0, z0;
     private boolean any;
+    /** The same as {@link #air}, for the edges of ways that were only seen. */
+    private ClearAir.Near near;
 
     /** For a tree that is made with the land. */
     void begin(int x, int z) {
         java.util.Arrays.fill(air, null);
+        near = null;
         begin(x, z, SettlementVeto.ways(x - R, z - R, x + R, z + R));
     }
 
@@ -31,6 +34,7 @@ final class WayRoom {
      */
     void begin(ServerLevel level, int x, int z) {
         boolean ways = false;
+        near = ClearAir.near(level);
         for (int i = 0; i < air.length; i++) {
             int cx = (x - R >> 4) + i % CHUNKS, cz = (z - R >> 4) + i / CHUNKS;
             ClearAir a = cx <= x + R >> 4 && cz <= z + R >> 4 ? ClearAir.at(level, cx << 4, cz << 4) : null;
@@ -53,7 +57,7 @@ final class WayRoom {
         int i = dz * W + dx, f = floor[i];
         if (f != UNKNOWN) return f;
         ClearAir a = air[((z >> 4) - (z0 >> 4)) * CHUNKS + (x >> 4) - (x0 >> 4)];
-        return floor[i] = a != null ? a.floor(x, z) : SettlementVeto.crownFloor(x, z);
+        return floor[i] = a != null ? ClearAir.floor(a, x, z, near) : SettlementVeto.crownFloor(x, z);
     }
 
     /** Whether (x, y, z) must stay free for those who pass below. */

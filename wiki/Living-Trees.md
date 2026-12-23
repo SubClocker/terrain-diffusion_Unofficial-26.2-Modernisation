@@ -118,9 +118,10 @@ them when they are young, so a dry summer counts for less.
   people keep. A wood beside a way hangs over it no lower than four blocks, neither when the land is made nor when the trees
   grow on; fallen stems do not lie across. Burns, landslides and windthrow end where people live.
 - **The land remembers its ways**: a chunk with streets, roads, houses or fields is saved with a note of how high the boughs
-  over its ways have to stay and where no tree may come up, 100 to 400 bytes. So trees go on keeping off them after the world was
-  closed, and nothing has to be planned again. A chunk without a note (no ways, or land made by an older version) is looked
-  at when the first tree near it grows: over paving, paths, decks and roofs, also those of players, new boughs stay as high.
+  over its ways have to stay and where no tree may come up, 40 bytes on average in a town. So trees go on keeping off them after
+  the world was closed, and nothing has to be planned again. A chunk without a note (no ways, or land made by an older version)
+  is looked at when the first tree near it grows: over paving, paths, decks and roofs, also those of players, and over two
+  blocks of ground beside them new boughs leave five blocks free, and no seedling comes up by itself on them or right beside.
   Boughs that hang there already are not cut, and a path laid later counts from the next time the chunk is loaded.
 - **Nothing wild on what people laid**: no wild plant, moss, litter, stick or pebble lies on paving, walls, lanes and
   bridges, in yards or gardens. The village notes for every column of a chunk how high it has built, and whatever is placed

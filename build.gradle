@@ -276,6 +276,19 @@ def serverWaitsCheck = tasks.register('serverWaitsCheck', JavaExec) {
 }
 check.dependsOn serverWaitsCheck
 
+// No tree comes up by itself on the roads of a made-up land, on their edges or right beside them (half a minute; see the class).
+def clearAirCheck = tasks.register('clearAirCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when seedlings come up on roads, or when a chunk forgets where its ways run.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.ClearAirCheck'
+    def folder = layout.buildDirectory.dir('clear-air-check').get().asFile
+    args folder.path
+    maxHeapSize = '400m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (the check puts empty files where the game would fetch the terrain models)
+}
+check.dependsOn clearAirCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)
