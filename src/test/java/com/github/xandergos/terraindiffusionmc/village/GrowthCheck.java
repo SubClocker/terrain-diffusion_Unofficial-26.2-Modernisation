@@ -265,6 +265,9 @@ public final class GrowthCheck {
     }
 
     /** Draws a place, {@code wide} with all that lies round it, and counts what broke off or is missing. */
+    /** With -Dfields=true every place is drawn with its fields and roads, not only one in ten. */
+    private static final boolean FIELDS = Boolean.getBoolean("fields");
+
     private static String draw(SettlementPlan p, boolean wide) {
         Ground g = new Ground(false);
         int was = broken, less = thin, said = warned;
@@ -416,7 +419,7 @@ public final class GrowthCheck {
         int over = p.rejected ? 0 : overRiver(p);
         filled += over;
         double took = (System.nanoTime() - t0) / 1e9;
-        String ill = p.rejected ? "" : draw(p, no % 10 == 0);
+        String ill = p.rejected ? "" : draw(p, FIELDS || no % 10 == 0);
         double share = p.rejected ? 0 : p.placedBuildings / (double) Math.max(1, p.targetBuildings);
         System.out.printf(Locale.ROOT, "%-4s %3d %-12s %-9s seed %3d, %3.0f degrees: %3d of %3d, %s, %d streets, %.1f s%s%s%n", share < LEAST ? "FEW" : "ok", no, on, air[0], of, degrees, p.placedBuildings, p.targetBuildings,
                 p.rejected ? "rejected: " + p.reason : p.form, p.streets.size(), took, ill + (over > 0 ? ", RIVER BUILT OVER" + where : ""), share < LEAST ? " " + p.notes : "");
