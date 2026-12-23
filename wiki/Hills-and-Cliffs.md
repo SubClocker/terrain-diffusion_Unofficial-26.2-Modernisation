@@ -167,7 +167,7 @@ lidar ground of 1 m (windows of 900 m, walls of 50 to 62°): how far one can go 
 | Canyonlands | sandstone, bedded | 23 m | 14-60 m |
 | Zion | massive sandstone | 52 m | 26-113 m |
 
-The mod uses a mean of 19 m, and never less than three blocks. Zion's far wider faces are not made yet.
+The mod uses a mean of 19 m, and never less than three blocks. In sandstone beds 200 m thick and more, as at Zion, it is 46 m.
 
 **Great faces.** In granite and gneiss, and more weakly in thick hard beds, the even slope between two ledges is taken up by
 one tall sheer face, 30 to 75 % of the height of a strip some 75 m wide and 200 m long, with slabs above and below it. The

@@ -302,6 +302,23 @@ public final class RockFaces {
         return Pile.at(PILES[pile].weak, depth);
     }
 
+    /** Least thickness (m) of a formation of sandstone whose joints stand far apart, as in the Navajo Sandstone of Zion. */
+    private static final double THICK = 200;
+
+    /** Whether a depth below the datum of a pile lies in a thick massive sandstone. */
+    public static boolean thickSandstone(int pile, double depth) {
+        if (pile != SANDSTONE) return false;
+        Sequence seq = PILES[pile].seq;
+        double cover = 0;
+        for (Formation f : seq.formations()) cover += f.thick();
+        double u = depth - Math.floor(depth / cover) * cover;
+        for (Formation f : seq.formations()) {
+            if (u < f.thick()) return f.thick() >= THICK && mass(f.name()) == MASSIVE;
+            u -= f.thick();
+        }
+        return false;
+    }
+
     /**
      * How far the thin beds stand out at a place and depth (0..1): a ledge runs on for some hundred metres and is then
      * lost, as beds thin out and debris from above covers them. Walls keep fewer: they break along joints from top to

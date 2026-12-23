@@ -910,6 +910,11 @@ final class HillRelief {
             return beds <= 0 ? 1f : 1f - smoothstep(-10f, 25f, e - top) * smoothstep(0.35f, 0.75f, RockFaces.weakness(beds, datum - e));
         }
 
+        /** Whether the rock at height e (m) is a thick sandstone whose joints stand far apart. */
+        boolean thickSandstone(float e) {
+            return beds > 0 && e > top && RockFaces.thickSandstone(beds, datum - e);
+        }
+
         /** Share (0..1) by which the rock at height e (m) breaks in great faces along its joints. */
         float massive(float e) {
             float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
@@ -1172,7 +1177,7 @@ final class HillRelief {
                     ground[(r + past) * all + c + past] = e;
                     float even = !inside ? 0f : JOINTS * land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
                     if (even > 0.01f) {
-                        JointFaces.middle(x0 + c, z0 + r, Math.abs(rocks.gx) <= Math.abs(rocks.gz), bm, to);
+                        JointFaces.middle(x0 + c, z0 + r, Math.abs(rocks.gx) <= Math.abs(rocks.gz), rocks.thickSandstone(e0), bm, to);
                         share[r * W2 + c] = even;
                         from[r * W2 + c] = (to[1] - z0 + past) * all + to[0] - x0 + past;
                         walls = true;
