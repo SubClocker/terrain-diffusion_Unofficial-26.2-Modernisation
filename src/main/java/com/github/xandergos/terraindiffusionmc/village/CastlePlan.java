@@ -39,6 +39,8 @@ final class CastlePlan {
     final List<BuildingSite> sites = new ArrayList<>();
     /** What the castle, its way and its barns take, and of that the way and the barns alone: there the castle leaves nothing lying. */
     private boolean[] mine, trod;
+    /** Whether wagons get up, or only people on foot. */
+    boolean wagons;
     private Gate gate;
     /** For checks: what has to be reached, how deep the walls stand; the steepest part of the way over 8 blocks. */
     Castle.Report report;
@@ -92,6 +94,9 @@ final class CastlePlan {
         return p == null ? this : p;
     }
 
+    /** What leads up to it. */
+    String kind() { return gate.end() == null ? "no way" : wagons ? "wagon road" : "footpath with steps"; }
+
     /** Whether a column belongs to the castle: walls, yards, ditch, its way. */
     boolean takes(int x, int z) { return t.in(x, z) && mine[t.i(x, z)]; }
 
@@ -106,7 +111,7 @@ final class CastlePlan {
 
     Gate gate() { return gate; }
 
-    String about() { return castle.about(stage); }
+    String about() { return castle.about(stage) + "; " + kind(); }
 
     void draw(BlockSink sink, int chunkX, int chunkZ) {
         if (work.touches(chunkX, chunkZ)) work.draw(sink, chunkX, chunkZ);
@@ -186,6 +191,7 @@ final class CastlePlan {
             if (DEBUG) { StringBuilder q1 = new StringBuilder("way " + k + " len " + (int) c.length() + " far " + (int) far + " steep " + steep + " dug " + dug + ": "); for (int i = 0; i < c.n; i += 6) q1.append((int) c.x[i] - sx).append(',').append((int) c.z[i] - sz).append(',').append(Math.round(c.y[i])).append('/').append(t.ground((int) c.x[i], (int) c.z[i])).append(' '); System.out.println(q1); }
             if (steep > k.limit + 0.015 || dug > k.work + 3) continue;
             half = q.half;
+            wagons = k.limit <= WAGON;
             r = c;
             break;
         }
@@ -274,7 +280,7 @@ final class CastlePlan {
 
         Sheet(Overlay o) { this.o = o; }
 
-        public boolean writable(int x, int z) { return t.in(x, z); }
+        public boolean writable(int x, int z) { return t.in(x, z) && !trod[t.i(x, z)]; }
 
         public BlockState get(int x, int y, int z) {
             BlockState b = o.get(x, y, z);

@@ -60,7 +60,7 @@ public final class CastleCheck {
         return SHAPES.computeIfAbsent(b, k -> {
             VoxelShape v = k.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             double top = v.isEmpty() ? 0 : v.max(Direction.Axis.Y);
-            boolean open = v.isEmpty() || k.getBlock() instanceof DoorBlock || k.getBlock() instanceof FenceGateBlock || k.is(net.minecraft.tags.BlockTags.TRAPDOORS) && k.getValue(BlockStateProperties.OPEN);
+            boolean open = v.isEmpty() || k.getBlock() instanceof DoorBlock || k.getBlock() instanceof FenceGateBlock || k.is(Blocks.LADDER) || k.is(net.minecraft.tags.BlockTags.TRAPDOORS) && k.getValue(BlockStateProperties.OPEN);
             boolean fluid = !k.getFluidState().isEmpty();
             return new double[]{top, open && !fluid ? 1 : 0, Block.isShapeFullBlock(v) ? 1 : 0, !open && top <= 1 && !fluid ? 1 : 0};
         });
@@ -114,7 +114,7 @@ public final class CastleCheck {
             feet = new double[b.length];
             seen = new boolean[b.length];
             for (int i = 0; i < b.length; i++) feet[i] = i < up || i + up >= b.length || f[i][1] == 0 && !(f[i][0] <= 0.5 && f[i][3] > 0) || f[i + up][1] == 0 ? Double.NaN
-                    : f[i][1] == 0 ? y(i) + f[i][0] : f[i - up][3] == 0 ? Double.NaN : y(i) - 1 + f[i - up][0];
+                    : f[i][1] == 0 ? y(i) + f[i][0] : b[i].is(Blocks.LADDER) || b[i - up].is(Blocks.LADDER) ? y(i) : f[i - up][3] == 0 ? Double.NaN : y(i) - 1 + f[i - up][0];
             int[] q = new int[b.length];
             CastlePlan.Gate g = p.gate();
             int[] e = p.foot != null ? p.foot : new int[]{g.x(), g.y(), g.z()};
@@ -126,6 +126,8 @@ public final class CastleCheck {
             begin = where(q[0]);
             for (int h = 0; h < n; h++) {
                 int i = q[h], x = x(i), y = y(i), z = z(i);
+                if (b[i].is(Blocks.LADDER) && !seen[i + up] && !Double.isNaN(feet[i + up])) { seen[i + up] = true; q[n++] = i + up; }
+                if (i >= up && b[i - up].is(Blocks.LADDER) && !seen[i - up] && !Double.isNaN(feet[i - up])) { seen[i - up] = true; q[n++] = i - up; }
                 for (Direction d : Direction.Plane.HORIZONTAL) for (int yy = y - 3; yy <= y + 1; yy++) {
                     int j = at(x + d.getStepX(), yy, z + d.getStepZ());
                     if (j < 0 || seen[j] || Double.isNaN(feet[j]) || feet[j] - feet[i] > 1.01) continue;
@@ -152,6 +154,24 @@ public final class CastleCheck {
                 if (g1.getKey().startsWith("wall walk")) { if (walks++ == 0) first = g1.getKey() + at; } else bad.add("out of reach: " + g1.getKey() + at);
             }
             if (walks > 0) bad.add("out of reach: " + walks + " pieces of wall walk, " + first);
+        }
+
+        /** Who lives and stands there: never more than the fixed number for the size of the castle. */
+        void beings(Castles.Holder who) {
+            int guards = 0, people = 0, animals = 0;
+            for (String s : l.beings) if (s.startsWith("villager ")) people++; else if (s.startsWith("iron_golem ") || s.startsWith("pillager")) guards++; else animals++;
+            int[] most = Castle.beings(who, p.stage);
+            count = new int[]{guards, people, animals};
+            for (int i = 0; i < 3; i++) if (count[i] > most[i]) bad.add("too many " + new String[]{"guards", "people", "animals"}[i] + ": " + count[i] + " of " + most[i]);
+        }
+
+        int[] count = new int[3];
+
+        /** A town's castle has a road for wagons, but for the watch tower; bands and ruins may have a footpath with steps. */
+        void way(Castles.Holder who) {
+            if (p.gate().end() == null) bad.add("no way to the road");
+            else if (p.wagons && p.steepest > CastlePlan.WAGON + 0.02) bad.add("wagon road too steep");
+            else if (!p.wagons && who == Castles.Holder.TOWN && p.stage > 0) bad.add("only a footpath to a town's castle");
         }
 
         void loose() {
@@ -303,9 +323,10 @@ public final class CastleCheck {
         if (a.length > 0 && a[0].equals("broken")) System.exit(broken(out));
         int part = a.length > 0 ? Integer.parseInt(a[0]) : 0, of = a.length > 1 ? Integer.parseInt(a[1]) : 10;
         boolean all = a.length > 2 && a[2].equals("-v");
-        int n = 0, broken = 0, none = 0, wrong = 0, small = 0, no = 0, most = 0, deep = 0, tops = 0;
+        int n = 0, broken = 0, none = 0, wrong = 0, small = 0, no = 0, deep = 0, tops = 0, lost = 0;
+        int[] most = new int[3];
         double steep = 0, slowest = 0, total = 0;
-        Map<String, Integer> kinds = new TreeMap<>();
+        Map<String, Integer> kinds = new TreeMap<>(), ways = new TreeMap<>();
         for (int seed = 1; seed <= 2; seed++) for (Castles.Place place : Castles.Place.values()) for (int size = 0; size < 4; size++) for (Tradition t : REGIONS) {
             if (no++ % of != part) continue;
             int h = (int) Math.floorMod(SettlementIndex.mix(9, no, 1), 7L);
@@ -334,8 +355,11 @@ public final class CastleCheck {
             if (p.stage < size) small++;
             Case c = new Case(l, s, p);
             c.walk();
-            if (who == Castles.Holder.PILLAGERS) c.bad.removeIf(b -> b.contains("wall walk"));   // the breach parts the walk
-            if (who == Castles.Holder.NOBODY) c.bad.removeIf(b -> b.startsWith("out of reach"));
+            c.beings(who);
+            c.way(who);
+            ways.merge(p.kind(), 1, Integer::sum);
+            lost += p.report.lost();
+            for (int i = 0; i < 3; i++) most[i] = Math.max(most[i], c.count[i]);
             c.loose();
             if (who != Castles.Holder.NOBODY) c.dark();
             if (n % 4 == 0) {
@@ -345,11 +369,7 @@ public final class CastleCheck {
             }
             deep = Math.max(deep, p.report.deepest());
             if (p.report.deepest() > 13) c.bad.add("a wall stands " + p.report.deepest() + " blocks below its yard");
-            if (p.gate().end() == null) c.bad.add("no way to the road");
-            if (who == Castles.Holder.TOWN && p.stage > 0) {
-                steep = Math.max(steep, p.steepest);
-                if (p.steepest > CastlePlan.WAGON + 0.02) c.bad.add("no wagon gets up there");
-            }
+            if (p.wagons) steep = Math.max(steep, p.steepest);
             tops += c.darkTops;
             if (all || !c.bad.isEmpty()) out.printf("%s: %.0f ms, stage %d, way %.2f, dark tops %d %s%n", id, ms, p.stage, p.steepest, c.darkTops, c.bad);
             if (!c.bad.isEmpty()) wrong++;
@@ -357,6 +377,7 @@ public final class CastleCheck {
         }
         out.printf("%d castles on made-up ground, %d without room, %d smaller than asked, %d with something wrong %s%n", n, none, small, wrong, kinds);
         out.printf("planned and drawn in %.0f ms on average, %.0f ms at most; walls at most %d blocks below their yard; ways for wagons at most 1 in %.1f; %d dark spots on tops where nobody walks%n", total / Math.max(1, n - none - broken), slowest, deep, 1 / Math.max(0.01, steep), tops);
+        out.printf("ways %s; at most %d guards or pillagers, %d people, %d animals in one castle; %d parts of ruins and bands' castles are broken and given up%n", ways, most[0], most[1], most[2], lost);
         out.println("broken off: " + broken + " of " + n);
         System.exit(wrong + none + broken > 0 ? 1 : 0);
     }
