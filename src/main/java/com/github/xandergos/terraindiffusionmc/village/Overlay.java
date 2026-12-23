@@ -162,7 +162,8 @@ final class Overlay implements Things.Put {
             List<KeptTree.Near> near = new ArrayList<>();
             for (KeptTree o : kept) {
                 int dx = o.p.x() - t.p.x(), dz = o.p.z() - t.p.z();
-                if (o != t && Math.abs(dx) <= 8 && Math.abs(dz) <= 8 && (dx | dz) != 0) near.add(new KeptTree.Near(dx, o.p.y() - t.p.y(), dz, o));
+                if (o == t || (dx | dz) == 0 || Math.abs(dx) > 2 * R || Math.abs(dz) > 2 * R) continue;
+                if (Math.abs(dx) <= 8 && Math.abs(dz) <= 8 || KeptTrees.touch(t, o, Math.sqrt(dx * dx + dz * dz))) near.add(new KeptTree.Near(dx, o.p.y() - t.p.y(), dz, o));
             }
             t.near = near.toArray(new KeptTree.Near[0]);
         }
@@ -233,6 +234,18 @@ final class Overlay implements Things.Put {
             }
             for (Sign s : p.signs) sink.sign(s.x, s.y, s.z, s.state, s.lines);
             for (KeptTree t : p.trees) sink.plant(t);
+        }
+
+        /** Whether a tree of this overlay stands so close that its crown and that of {@code k} meet; k stands {@code shift} blocks further west in this frame. */
+        boolean meets(KeptTree k, int shift) {
+            int x = k.p.x() + shift, z = k.p.z(), r = 2 * KeptTree.R;
+            for (int cz = z - r >> 4; cz <= z + r >> 4; cz++)
+                for (int cx = x - r >> 4; cx <= x + r >> 4; cx++) {
+                    Part q = parts.get(key(cx, cz));
+                    if (q == null) continue;
+                    for (KeptTree t : q.trees) if (KeptTrees.touch(k, t, Math.hypot(t.p.x() - x, t.p.z() - z))) return true;
+                }
+            return false;
         }
 
         boolean touches(int chunkX, int chunkZ) {

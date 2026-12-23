@@ -21,6 +21,26 @@ public final class SettlementVeto {
     }
 
     /**
+     * Makes the plans and roads that reach into a box round a chunk (some 20 blocks beyond it), so that the questions below
+     * have one answer whichever chunk was made first; false where people have nothing there. For the decoration of a chunk,
+     * which knows the ground of the chunks round it already.
+     */
+    public static boolean ready(int minX, int minZ, int maxX, int maxZ) {
+        if (!SettlementIndex.enabled()) return false;
+        boolean any = false;
+        if (RoadNetwork.enabled()) for (int c = 0; c < 4; c++) any |= RoadTile.of(((c & 1) == 0 ? minX : maxX) >> 4, ((c & 2) == 0 ? minZ : maxZ) >> 4).kind != null;
+        int x = minX + maxX >> 1, z = minZ + maxZ >> 1, pad = Math.max(maxX - minX, maxZ - minZ) * 3 / 4 + 1;
+        any |= !LightStand.near(x >> 4, z >> 4).isEmpty();
+        for (SettlementIndex.Placed pl : SettlementPlacer.near(x, z, pad)) {
+            SettlementPlan p = SettlementPlanner.plan(pl.s());
+            if (p.rejected) continue;
+            any = true;
+            p.land.steads(p, x - 8, z - 8, pl.shiftX());
+        }
+        return any;
+    }
+
+    /**
      * Whether a street of a settlement or a country road runs through a box (at most a chunk or two wide): the quick
      * question before {@link #crownFloor}. Like that one it looks only at plans and roads that are there already, makes
      * nothing and may be asked by any thread.
@@ -82,6 +102,7 @@ public final class SettlementVeto {
             SettlementPlan p = SettlementPlanner.peek(pl.s().id());
             if (p == null || p.rejected) continue;
             int px = x - pl.shiftX();
+            if (p.land.farmNear(x, z, pl.shiftX(), tree ? 5 : 0)) return true;
             if (tree ? p.cleared(px, z) : p.builtNear(px, z, 0)) return true;
             if (tree && p.inFarmland(px, z)) return true;
         }

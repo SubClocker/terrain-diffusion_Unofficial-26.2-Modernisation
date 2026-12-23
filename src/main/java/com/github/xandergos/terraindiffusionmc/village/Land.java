@@ -237,6 +237,15 @@ final class Land {
         return net.lanes.isEmpty() ? LoneBridges.NONE : crossed.computeIfAbsent(SettlementIndex.mix(shift, tx, tz), k -> LoneBridges.of(p, tx * T, tz * T, shift));
     }
 
+    /** Whether one of the farms that are drawn already takes a column within {@code pad} blocks of (x, z). */
+    boolean farmNear(int x, int z, int shift, int pad) {
+        for (int i = 0; i < steads.size(); i++) {
+            Homestead h = built.get((long) i << 40 ^ shift);
+            if (h != null && h != Homestead.NONE && h.near(x, z, pad)) return true;
+        }
+        return false;
+    }
+
     /** The farms that lie near the chunk at a block, in the world's own frame. */
     List<Homestead> steads(SettlementPlan p, int x, int z, int shift) {
         return steads(p, x + 8, z + 8, 72, shift);
