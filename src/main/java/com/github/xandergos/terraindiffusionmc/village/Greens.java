@@ -70,6 +70,31 @@ final class Greens {
         Things.mark(l, x, z);
     }
 
+    /** A bush one block high, whatever the place grows. */
+    static void low(Layout l, int x, int z, int y, Palette p, float mean, long h) {
+        Bush k = pick(p, mean, h);
+        bush(l, x, z, y, switch (k) {
+            case BOX_TALL, ROSE, LILAC, PEONY -> mean < 4 ? Bush.FIR : p.tradition() == Tradition.STEPPE ? Bush.SCRUB : Bush.BOX;
+            case OLEANDER -> Bush.AZALEA_FLOWER;
+            case FIR_TALL, FERN -> mean < 4 ? Bush.FIR : Bush.SCRUB;
+            default -> k;
+        }, p);
+    }
+
+    /** One block of soil at the foot of a wall with grass on it, or a flower. People walk over it. */
+    static void tuft(Layout l, int x, int z, int y, Palette p, float mean, long h, boolean flower) {
+        double u = SettlementIndex.unit(h);
+        Tradition tr = p.tradition();
+        boolean cold = mean < 4 || tr == Tradition.BOREAL || tr == Tradition.HIGHLAND, wet = tr == Tradition.WET_HILLS || tr == Tradition.TROPICS;
+        l.o.set(x, y - 1, z, soil(p, mean, 0.12 + 0.88 * u));
+        if (p.arid()) l.o.set(x, y, z, u < 0.5 ? s(Blocks.DEAD_BUSH) : b("short_dry_grass"));
+        else if (flower) {
+            String[] all = cold ? new String[]{"dandelion", "azure_bluet", "cornflower"} : wet ? new String[]{"oxeye_daisy", "allium", "azure_bluet"} : tr == Tradition.COAST ? new String[]{"poppy", "oxeye_daisy", "allium"} : new String[]{"cornflower", "poppy", "dandelion", "oxeye_daisy"};
+            l.o.set(x, y, z, b(all[(int) Math.floorMod(h >>> 13, (long) all.length)]));
+        } else if (u < 0.8) l.o.set(x, y, z, s(cold && u < 0.4 || wet && u < 0.3 ? Blocks.FERN : Blocks.SHORT_GRASS));
+        Things.mark(l, x, z);
+    }
+
     private static void tall(Layout l, int x, int y, int z, BlockState leaf) {
         l.o.set(x, y, z, leaf);
         l.o.set(x, y + 1, z, leaf);

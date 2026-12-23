@@ -205,7 +205,11 @@ All of these numbers are design values of the mod.
   bushes of the climate. Narrow and poor streets have none.
 - Streets that are well off have trees in their outer third: two blocks stay free between the trunk and the houses, or the
   tree stands at the very edge where no house is, and beside its bed three blocks stay free for a cart. A street too narrow
-  for that has none. None stands before a door or the middle of a shop.
+  for that has none. None stands before a door or the middle of a shop. The first bough of a street tree hangs five blocks
+  above the paving.
+- Where a street runs on for more than about fifteen blocks with nothing green in sight, something flat grows at the foot of a
+  wall or a fence or in the rim of an open yard: a strip of grass with a flower in it, a low bush where three blocks stay
+  free beside it, a climber on wall without windows. None grows before a door, and one can walk over all but the bushes.
 - Every tree in the paving has a bed one can see, three blocks wide: trodden earth in plain places, then turf (with moss in
   the wet hills, with needles in the cold) with stones across its corners, turf in a kerb of another stone, and in the richest
   streets a grate over the roots. The grate lies only where there is paving on all sides; at the green edge of a way the grass

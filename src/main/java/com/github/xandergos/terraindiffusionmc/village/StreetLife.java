@@ -12,12 +12,16 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
@@ -136,6 +140,7 @@ final class StreetLife {
         across();
         trees();
         nooks(waters);
+        strips();
         drains();
         shrine();
     }
@@ -800,6 +805,129 @@ final class StreetLife {
                 if (back && SettlementIndex.unit(SettlementIndex.mix(h, dx, dz)) < 0.6) Greens.bush(l, x + dx, z + dz, y, (dx + dz & 1) == 0 ? a : b, pal);
             }
         }
+    }
+
+    // ================================================================================================ green at the walls
+
+    /** So long may a street run on without anything that grows, in blocks. */
+    private static final double BARE = 14;
+
+    /**
+     * Where a street runs on for long with nothing green in sight, something flat grows at the foot of a wall or a fence, or in the
+     * rim of a yard: a strip of grass with a flower in it, a climber on bare wall, a low bush where three blocks stay free beside
+     * it. Nothing before a door, no climber over a window, and nothing on the walked line.
+     */
+    private void strips() {
+        List<int[]> doors = new ArrayList<>();
+        for (Plot q : f.plots) if (!q.gone) for (int[] d : f.doorsOf(q)) doors.add(new int[]{q.wx(d[0], d[1]), q.wz(d[0], d[1])});
+        for (Way w : f.ways) {
+            if (!w.street()) continue;
+            Plaza.Row r = new Plaza.Row(SettlementIndex.mix(f.s.seed(), 0x5F, w.owner));
+            double since = w.r.s[0];   // where the last green was
+            int from = 0;
+            for (int i = 0; i <= w.r.n; i++) {
+                if (i < w.r.n && !grows(w, i)) continue;
+                double end = i < w.r.n ? w.r.s[i] : w.r.s[w.r.n - 1];
+                // a gap: one strip about every twelve blocks, the ends of it kept for what is there
+                if (end - since > BARE) for (double next = since + 6 + 4 * r.next(); next < end - 4; ) {
+                    while (from < w.r.n - 1 && w.r.s[from] < next) from++;
+                    double side = r.next() < 0.5 ? -1 : 1;
+                    next = w.r.s[from] + (strip(w, from, side, doors, r) || strip(w, from, -side, doors, r) ? 9 + 5 * r.next() : 1);
+                }
+                since = end;
+                from = Math.min(i, w.r.n - 1);
+            }
+        }
+    }
+
+    /** Whether something green can be seen from a sample of a street, across it as far as the first wall on both sides. */
+    private boolean grows(Way w, int i) {
+        double h = w.r.heading(i), nx = -Math.sin(h), nz = Math.cos(h);
+        for (int side = -1; side <= 1; side += 2) for (double k = 0; k < w.r.halfAt(i) + 3; k += 0.5) {
+            int x = (int) Math.floor(w.r.x[i] + nx * k * side), z = (int) Math.floor(w.r.z[i] + nz * k * side);
+            if (!l.t.in(x, z)) break;
+            byte b = l.at(x, z);
+            boolean way = l.walkable(x, z) || b == Layout.PLOT;
+            int y = way ? l.y(x, z) : f.t.ground(x, z);
+            if (l.trunk(x, z, 1)) return true;
+            for (int v = y - 1; v < y + 3; v++) if (green(l.o.get(x, v, z))) return true;
+            // (a yard may be paved or trodden bare)
+            if (!way && !pal.arid() && (b == Layout.NONE || b == Layout.VERGE) && l.o.get(x, y - 1, z) == null) return true;
+            if (wall(x, y + 1, z) || solid(x, y + 1, z)) break;
+        }
+        return false;
+    }
+
+    private static boolean green(BlockState s) {
+        return s != null && (s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.MOSS_BLOCK) || s.getBlock() instanceof VegetationBlock || s.getBlock() instanceof LeavesBlock || s.getBlock() instanceof VineBlock);
+    }
+
+    /** The first free block over a column of a way or of a yard beside it. */
+    private int floor(int x, int z) {
+        return l.walkable(x, z) || l.at(x, z) == Layout.PLOT ? l.y(x, z) : f.t.ground(x, z);
+    }
+
+    /** One strip on one side of a street at a sample of it, against the first wall or fence there or in the rim of an open yard; false where there is no room. */
+    private boolean strip(Way w, int i, double side, List<int[]> doors, Plaza.Row r) {
+        if (w.r.spanAt(i) != null) return false;
+        double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
+        Direction out = Things.dir(Math.atan2(nz, nx)), al = SettlementPlanner.positive(out.getClockWise());
+        int x = 0, z = 0;
+        boolean found = false;
+        int[] rim = null;   // the first free column of a yard that lies open to the street
+        for (double k = 0; k < Math.min(7, w.r.halfAt(i) + 4) && !found; k += 0.5) {
+            x = (int) Math.floor(w.r.x[i] + nx * k);
+            z = (int) Math.floor(w.r.z[i] + nz * k);
+            if (!l.t.in(x, z) || !l.walkable(x, z) && l.at(x, z) != Layout.PLOT && l.at(x, z) != Layout.YARD || solid(x, floor(x, z), z) || wall(x, floor(x, z), z)) break;
+            found = foot(x, z, out, doors);
+            if (rim == null && l.at(x, z) == Layout.YARD && plain(x, z, doors)) rim = new int[]{x, z};
+        }
+        if (!found && rim != null) {
+            x = rim[0];
+            z = rim[1];
+        }
+        if (!found && rim == null || Math.hypot(w.r.x[i] - x - 0.5, w.r.z[i] - z - 0.5) < 1.2) return false;
+        int y = floor(x, z), len = 1, most = (w.stage < 2 ? 2 : 3) + (int) (r.next() * 3);
+        boolean soil = (l.lv[l.t.i(x, z)] & 1) == 0 || l.at(x, z) == Layout.YARD, bare = true;   // bare: wall without windows, three blocks high
+        for (int up = 1; up < 4; up++) bare &= wall(x + out.getStepX(), y + up, z + out.getStepZ()) && air(x, y + up, z);
+        long v = r.own();
+        boolean climber = bare && f.p.tAnn > 6 && !pal.arid() && (!soil || SettlementIndex.unit(v) < 0.55);
+        if (!soil && !climber) return false;
+        while (soil && len < most && floor(x + al.getStepX() * len, z + al.getStepZ() * len) == y && (found ? foot(x + al.getStepX() * len, z + al.getStepZ() * len, out, doors) : l.at(x + al.getStepX() * len, z + al.getStepZ() * len) == Layout.YARD && plain(x + al.getStepX() * len, z + al.getStepZ() * len, doors))) len++;
+        boolean bush = !climber && w.stage >= 2 && free(x, z, -nx, -nz) >= 4 && SettlementIndex.unit(v >>> 7) < 0.6;
+        for (int k = 0; k < len && soil; k++) {
+            int cx = x + al.getStepX() * k, cz = z + al.getStepZ() * k;
+            if (bush && k % 3 < 2 && free(cx, cz, -nx, -nz) >= 3) Greens.low(l, cx, cz, y, pal, f.p.tAnn, v);
+            else Greens.tuft(l, cx, cz, y, pal, f.p.tAnn, SettlementIndex.mix(v, cx, cz), w.stage >= 2 && k % 3 == 1);
+        }
+        BlockState vine = s(Blocks.VINE).setValue(VineBlock.getPropertyForFace(out), true);
+        for (int k = 0; k < (climber ? Math.max(1, len - 1) : 0); k++) {   // one stem, higher in the middle than at its ends
+            int cx = x + al.getStepX() * k, cz = z + al.getStepZ() * k;
+            for (int up = 1, high = 3 + (int) (r.next() * 3) + (k == 1 ? 1 : 0); up < high; up++) {
+                if (!air(cx, y + up, cz) || !wall(cx + out.getStepX(), y + up, cz + out.getStepZ())) break;
+                l.o.set(cx, y + up, cz, vine);
+            }
+            l.take(cx, cz);
+        }
+        return true;
+    }
+
+    /** Whether something flat can grow in a column with a wall or a fence behind it. */
+    private boolean foot(int x, int z, Direction out, List<int[]> doors) {
+        if (!plain(x, z, doors)) return false;
+        int y = floor(x, z), bx = x + out.getStepX(), bz = z + out.getStepZ();
+        BlockState b = l.o.get(bx, y, bz);
+        return wall(bx, y, bz) || b != null && (b.getBlock() instanceof WallBlock || b.getBlock() instanceof FenceBlock || b.isSolidRender());
+    }
+
+    /** Whether a column of a way or a yard lies free on the ground, with no door by. */
+    private boolean plain(int x, int z, List<int[]> doors) {
+        byte k = l.at(x, z);
+        if (!l.t.in(x, z) || l.taken(x, z) || k != Layout.STREET && k != Layout.SQUARE && k != Layout.KERB && k != Layout.PLOT && k != Layout.YARD) return false;
+        int y = floor(x, z);
+        if (k != Layout.YARD && l.stair[l.t.i(x, z)] != 0 || f.t.ground(x, z) < y - 1 || f.t.wet(x, z) || !air(x, y, z) || !air(x, y + 1, z)) return false;
+        for (int[] d : doors) if (Math.max(Math.abs(d[0] - x), Math.abs(d[1] - z)) < 2) return false;
+        return true;
     }
 
     /** Gratings in the gutter of paved streets, where the water of a stretch gathers. */
