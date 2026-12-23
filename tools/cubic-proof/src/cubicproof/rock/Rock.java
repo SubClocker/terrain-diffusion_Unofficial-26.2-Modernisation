@@ -80,6 +80,8 @@ public final class Rock {
     final List<String> faults = new ArrayList<>();
     long doorNanos;
     int sent, bytes, dropped, late;
+    /** How near to the player rock was still missing, in blocks, since the test last asked. */
+    int closest = NEAR * 16;
 
     Rock(ServerLevel level) {
         this.level = level;
@@ -222,8 +224,12 @@ public final class Rock {
             dropped++;
             return true;
         });
-        if (asked.size() >= AT_ONCE) return;
         List<long[]> wanted = missing();
+        BlockPos p = level.players().getFirst().blockPosition();
+        int free = NEAR * 16;
+        for (long[] w : wanted) free = Math.min(free, Math.max(gap(p.getX(), SectionPos.x(w[0])), Math.max(gap(p.getY(), SectionPos.y(w[0])), gap(p.getZ(), SectionPos.z(w[0])))));
+        closest = Math.min(closest, free);
+        if (asked.size() >= AT_ONCE) return;
         wanted.sort(java.util.Comparator.comparingLong(a -> a[1]));
         for (long[] w : wanted) {
             if (asked.size() >= AT_ONCE) break;
@@ -232,6 +238,11 @@ public final class Rock {
             int x = SectionPos.x(w[0]), y = SectionPos.y(w[0]), z = SectionPos.z(w[0]);
             CompletableFuture.runAsync(() -> done.add(new Done(c, level.getSectionIndexFromSectionY(y), Stone.make(factory, c.standIn, x, y, z))), Util.backgroundExecutor());
         }
+    }
+
+    /** Blocks between a height or side and a section, 0 inside it. */
+    private static int gap(int p, int section) {
+        return Math.max(0, Math.max((section << 4) - p, p - (section << 4) - 15));
     }
 
     private long distance(long k) {

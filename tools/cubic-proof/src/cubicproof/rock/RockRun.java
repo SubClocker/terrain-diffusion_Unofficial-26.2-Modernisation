@@ -193,6 +193,7 @@ public final class RockRun {
         fallTicks = fallBlocked = fallNoColumn = windowTicks = windowBlocked = windowNoColumn = 0;
         fastest = 0;
         falling = true;
+        server.runOnServer(s -> Rock.server.closest = Rock.NEAR * 16);
         server.runCommand("gamemode survival @a");
         long t0 = System.nanoTime();
         int n = 0;
@@ -210,7 +211,7 @@ public final class RockRun {
                 n, (System.nanoTime() - t0) / 1e9, -fastest * 20, p[0], p[1], p[2], w[0], w[1], w[2]));
         must(fallBlocked == 0 && fallNoColumn == 0 && windowBlocked == 0 && windowNoColumn == 0, "f: in a block " + fallBlocked + " of " + fallTicks + " ticks on the server, " + windowBlocked + " of " + windowTicks + " in the window; without a column " + fallNoColumn + " and " + windowNoColumn);
         int[] b = server.computeOnServer(s -> new int[]{(int) Stone.COUNT.get(), total(Rock.server)});
-        must(b[1] == a[1], "f: made on the server's thread during the fall " + (b[1] - a[1]) + ", in the background " + (b[0] - a[0] - b[1] + a[1]));
+        must(b[1] == a[1], "f: made on the server's thread during the fall " + (b[1] - a[1]) + ", in the background " + (b[0] - a[0] - b[1] + a[1]) + "; rock not yet made came no nearer than " + server.computeOnServer(s -> Rock.server.closest) + " m");
         rest(ctx, server, "after the fall");
     }
 
@@ -253,13 +254,14 @@ public final class RockRun {
         vx = x;
         vy = y;
         vz = z;
+        server.runOnServer(s -> Rock.server.closest = Rock.NEAR * 16);
         flying = true;
         long t0 = System.nanoTime();
         ctx.waitTicks(ticks);
         flying = false;
         ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));
         String at = server.computeOnServer(s -> s.overworld().players().getFirst().blockPosition().toShortString());
-        say(String.format("%s: now at %s, %.0f s for %d ticks", what, at, (System.nanoTime() - t0) / 1e9, ticks));
+        say(String.format("%s: now at %s, %.0f s for %d ticks; rock not yet made came no nearer than %d m", what, at, (System.nanoTime() - t0) / 1e9, ticks, server.computeOnServer(s -> Rock.server.closest)));
     }
 
     private static void picture(ClientGameTestContext ctx, TestServerContext server, String name, int yaw, int pitch) {
