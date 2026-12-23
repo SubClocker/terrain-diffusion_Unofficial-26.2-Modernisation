@@ -183,6 +183,12 @@ final class Fields {
             Field f = net.at(b.x() + 0.5, b.z() + 0.5);
             if (pen == null || !pen.open.contains(f.index)) beast(b, f);
         }
+        if (pen != null) for (Land.Beast b : pen.moved) {
+            int x = b.x() - shift;
+            if (x >> 4 != x0 >> 4 || b.z() >> 4 != z0 >> 4) continue;
+            Field f = at[(b.z() - z0 + M) * N + x - x0 + M];
+            if (f != null && !pen.open.contains(f.index)) beast(new Land.Beast(x, b.z(), b.type()), f);
+        }
     }
 
     /** A new piece of what stands round the pastures of a place. */
