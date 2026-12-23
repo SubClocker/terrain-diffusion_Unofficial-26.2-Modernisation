@@ -5,6 +5,8 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 
@@ -2716,7 +2718,7 @@ public final class RiverRouter {
             o.owners = polys;
         }
         for (Tree.Poly o : polys) if (o.joins >= 0) o.snapToEased(polys.get(o.joins));
-        if (ExactPlaces.on()) {
+        if (ExactPlaces.on() || WorldBrooks.bends()) {
             boolean[] toRiver = new boolean[polys.size()];
             for (int i = 0; i < toRiver.length; i++) toRiver[i] = endType[byRank[i]] == OUT && river[paths[byRank[i]][paths[byRank[i]].length - 1]];
             bendStreams(ci, cj, polys, toRiver, outReaches, fg);
@@ -2788,7 +2790,8 @@ public final class RiverRouter {
     }
 
     /**
-     * Metre worlds: lays a cell's streams bend by bend about the courses they have ({@link StreamBends}).
+     * Metre worlds, and worlds made with {@link WorldBrooks#BENDS}: lays a cell's streams bend by bend about the courses
+     * they have ({@link StreamBends}).
      *
      * @param toRiver which of them end in a river
      * @param laid    the cell's rivers, which stay where they are
@@ -2832,10 +2835,11 @@ public final class RiverRouter {
             all.add(a);
         }
         for (int i = 0; i < toRiver.length; i++) if (toRiver[i]) all.get(i).joins = StreamBends.near(all, i);
-        StreamBends.lay(all, CL * SAMPLE_M, (y, x) -> fg.atCubic(in(ci) * HydroNetwork.CELL + y / RES, in(cj) * HydroNetwork.CELL + x / RES));
+        StreamBends.Look look = ExactPlaces.on() ? StreamBends.Look.METRE : StreamBends.Look.blocks(RES / WorldScaleManager.getCurrentScale());
+        StreamBends.lay(all, CL * SAMPLE_M, look, (y, x) -> fg.atCubic(in(ci) * HydroNetwork.CELL + y / RES, in(cj) * HydroNetwork.CELL + x / RES));
         for (int i = 0; i < polys.size(); i++) {
             Tree.Poly o = polys.get(i);
-            o.take(all.get(i));
+            o.take(all.get(i), look);
             if (o.joins >= 0 && all.get(i).joins < polys.size()) o.joins = all.get(i).joins;
         }
         for (Tree.Poly o : polys) if (o.joins >= 0) o.snapToEased(polys.get(o.joins));
@@ -6335,8 +6339,8 @@ public final class RiverRouter {
                 copyFrom(o);
             }
 
-            /** Metre worlds: the course as {@link StreamBends} laid it, less the points a straight line comes near enough to. */
-            private void take(StreamBends.Course a) {
+            /** The course as {@link StreamBends} laid it, less the points a straight line comes near enough to. */
+            private void take(StreamBends.Course a, StreamBends.Look look) {
                 int m = a.n;
                 float[] R = new float[m], C = new float[m];
                 for (int k = 0; k < m; k++) {
@@ -6345,7 +6349,7 @@ public final class RiverRouter {
                 }
                 boolean[] keep = new boolean[m];
                 keep[0] = keep[m - 1] = true;
-                simplify(R, C, a.level, 0, m - 1, keep, StreamBends.LINE_M / STREAM_SIMPLIFY_M);
+                simplify(R, C, a.level, 0, m - 1, keep, look.line() / STREAM_SIMPLIFY_M);
                 Poly o = new Poly();
                 boolean in = a.corridorIn >= 0f, off = a.corridorOut >= 0f;
                 for (int k = 0; k < m; k++) if (keep[k]) o.add(R[k], C[k], a.level[k], a.q[k], a.corridor[k] || k == 0 && in || k == m - 1 && off);

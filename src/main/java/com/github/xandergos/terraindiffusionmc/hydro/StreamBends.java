@@ -19,36 +19,56 @@ import java.util.List;
  *       stretches are alike.</li>
  *   <li>It begins at the very edge of a cell: the point, the level and the direction of a crossing stay, the straight
  *       corridor behind it does not.</li>
- *   <li>It moves only so far that it stays on its ground ({@link #GROUND_M}), never tighter than its guide turns, and
+ *   <li>It moves only so far that it stays on its ground ({@link Look#ground}), never tighter than its guide turns, and
  *       never more than half the way to another stream or to another stretch of itself, less both channels: so no bend
  *       cuts into the next one and no two brooks touch. Where a side stream comes in, the stream stays on its guide.</li>
- *   <li>Channels wider than {@link #WIDE_M} swing in waves of twelve widths already and keep their course; it eases in
- *       from {@link #NARROW_M}.</li>
+ *   <li>Channels wider than {@link Look#wide} swing in waves of twelve widths already and keep their course; it eases in
+ *       from {@link Look#narrow}.</li>
  * </ul>
  * Water levels go with the place along the guide, so they only fall downstream, over the longer way. A pure function of
  * the cell's streams, its ground and the seed. All lengths in metres, places from the cell's corner.
  */
 final class StreamBends {
-    /** Wavelength of the bends down the valley (channel widths), counted for a channel at least {@link #LEAST_M} wide. */
-    static final float WAVE = 12f, LEAST_M = 1.5f;
-    /** Channel width (m) up to which a stream is laid bend by bend, and from which its course stays as it is. */
-    static final float NARROW_M = 5f, WIDE_M = 8f;
-    /** Furthest a stream leaves its guide (channel widths). */
-    static final float REACH = 5f;
-    /** How much higher or lower (m) than its guide's the ground of the course may lie. */
-    static final float GROUND_M = 0.6f;
-    /** How much (m) lower than its guide's the ground may lie where that is not well above the water already. */
-    static final float LOWER_M = 0.35f;
+    /** Wavelength of the bends down the valley (channel widths, at least {@link Look#least} metres each), and how far a stream leaves its guide at most. */
+    static final float WAVE = 12f, REACH = 5f;
     /** Furthest (m) a guide's end may lie from the course it joins. */
     static final float MEET_M = 60f;
-    /** Bank (m) that stays between two channels. */
-    static final float APART_M = 1f;
-    /** How far (m) the course as kept may lie off the course as laid. */
-    static final float LINE_M = 0.12f;
-    /** Spread of the bends' lengths and of their sinuosity (as powers of e), share of bends with a riffle between, slow drift (radians). */
-    private static final double LENGTHS = 0.45, SWINGS = 0.45, RIFFLES = 0.3, DRIFT = 0.45;
     /** Bends come in groups: the sinuosity over level (as a share of the slope's) in the calmest stretch, what the liveliest has more, how sharply they part. */
     private static final double CALM = 0.1, LIVELY = 2.1, GROUPS = 1.6;
+
+    /**
+     * The size of what is drawn.
+     *
+     * @param least   width (m) a narrower channel is reckoned with where the size of its bends is meant
+     * @param drawn   width (m) the narrowest channel takes up on the ground
+     * @param narrow  channel width (m) up to which a stream is laid bend by bend
+     * @param wide    and from which its course stays as it is
+     * @param ground  how much higher or lower (m) than its guide's the ground of the course may lie
+     * @param lower   how much lower (m) where that is not well above the water already
+     * @param apart   bank (m) that stays between two channels
+     * @param line    how far (m) the course as kept may lie off the course as laid
+     * @param lengths spread of the bends' lengths (as a power of e)
+     * @param swings  spread of their sinuosity (the same)
+     * @param riffles share of the bends with a riffle after them
+     * @param drift   slow drift to either side (radians)
+     */
+    record Look(float least, float drawn, float narrow, float wide, float ground, float lower, float apart, float line,
+                double lengths, double swings, double riffles, double drift) {
+        /** One block a metre: bends as large as nature's. */
+        static final Look METRE = new Look(1.5f, 1.5f, 5f, 8f, 0.6f, 0.35f, 1f, 0.12f, 0.45, 0.45, 0.3, 0.45);
+        /** Shortest wave (blocks) that looks round where a brook is a single, larger block wide. */
+        static final float ROUND = 20f;
+
+        /**
+         * Blocks of {@code b} metres: a brook is one block wide whatever its flow, and nature's bends of two or three
+         * blocks would be square steps. So the shortest wave is {@link #ROUND} blocks, evener and with fewer riffles.
+         */
+        static Look blocks(float b) {
+            return new Look(ROUND * b / WAVE, b, 7f, 12f, Math.min(1.5f, 0.4f * b), Math.min(0.9f, 0.25f * b), 1.5f * b, Math.max(0.12f, 0.1f * b),
+                    0.2, 0.3, 0.12, 0.25);
+        }
+    }
+
     private static final double MOST_ANGLE = 1.35;
     private static final float BIN = 32f, RIM = 160f;
     private static final int ROUNDS = 7;
@@ -94,16 +114,20 @@ final class StreamBends {
         private float[] nn, no, limL, limR, s, gy, gx, off, less;
         private boolean[] near;
         private float h;
+        private Look look;
     }
 
     /**
      * Lays the streams of a cell in place of their guides.
      *
-     * @param all  the cell's streams and rivers; a stream that ends on another stands after it
+     * @param all  the cell's streams and rivers
      * @param side length (m) of the cell's sides
      */
-    static void lay(List<Course> all, float side, Ground ground) {
-        for (Course c : all) {
+    static void lay(List<Course> all, float side, Look look, Ground ground) {
+        for (Course c : all) c.look = look;
+        int[] order = targetsFirst(all);
+        for (int id : order) {
+            Course c = all.get(id);
             if (c.river) continue;
             guide(c);
             if (c.joins >= 0) meet(c, all);
@@ -125,11 +149,45 @@ final class StreamBends {
         }
         // where two channels, or two stretches of one, still come too near: both swing less there, until none does
         for (int round = 0; round < ROUNDS; round++) if (!untangle(all, side, round == ROUNDS - 1)) break;
-        for (Course c : all) if (!c.river && c.joins >= 0 && !all.get(c.joins).river) tie(c, all.get(c.joins));
+        for (int id : order) {
+            Course c = all.get(id);
+            if (!c.river && c.joins >= 0 && !all.get(c.joins).river) tie(c, all.get(c.joins));
+        }
     }
 
-    private static float wide(float width) {
-        return Math.max(LEAST_M, width);
+    /** The courses in an order in which every stream comes after the one it ends on. */
+    private static int[] targetsFirst(List<Course> all) {
+        int n = all.size(), m = 0;
+        int[] order = new int[n];
+        boolean[] in = new boolean[n];
+        while (m < n) {
+            int before = m;
+            for (int id = 0; id < n; id++) {
+                if (in[id]) continue;
+                Course c = all.get(id);
+                if (c.joins == id) c.joins = -1;
+                if (c.joins >= 0 && !in[c.joins]) continue;
+                in[id] = true;
+                order[m++] = id;
+            }
+            if (m > before) continue;
+            // (two that end on each other: the first of them ends where it is)
+            for (int id = 0; id < n; id++) {
+                if (in[id]) continue;
+                all.get(id).joins = -1;
+                break;
+            }
+        }
+        return order;
+    }
+
+    private static float wide(Course c, int k) {
+        return Math.max(c.look.least, c.width[k]);
+    }
+
+    /** Half the width (m) a channel takes up. */
+    private static float half(Course c, int k) {
+        return 0.5f * Math.max(c.look.drawn, c.width[k]);
     }
 
     /** The guide in even steps, its corners opened over a fifth of a wave. */
@@ -139,10 +197,10 @@ final class StreamBends {
         float least = Float.MAX_VALUE;
         for (int k = 0; k < c.n; k++) {
             if (k > 0) s[k] = s[k - 1] + (float) Math.hypot(c.y[k] - c.y[k - 1], c.x[k] - c.x[k - 1]);
-            least = Math.min(least, wide(c.width[k]));
+            least = Math.min(least, wide(c, k));
         }
         float total = c.n > 0 ? s[c.n - 1] : 0f, lam = WAVE * least;
-        if (least >= WIDE_M && c.corridorIn < 0f && c.corridorOut < 0f || total < 0.7f * lam) return;
+        if (least >= Math.max(c.look.least, c.look.wide) && c.corridorIn < 0f && c.corridorOut < 0f || total < 0.7f * lam) return;
         int m = Math.max(8, (int) Math.ceil(total / (lam / 14f)));
         float h = total / m;
         float[] y = new float[m + 1], x = new float[m + 1], lv = new float[m + 1], q = new float[m + 1], w = new float[m + 1], ns = new float[m + 1];
@@ -159,7 +217,7 @@ final class StreamBends {
         }
         float[] sy = y.clone(), sx = x.clone();
         for (int k = 1; k < m; k++) {
-            float sg = 0.2f * WAVE * wide(w[k]) / h;
+            float sg = 0.2f * WAVE * Math.max(c.look.least, w[k]) / h;
             int r = Math.min(Math.min(k, m - k), Math.round(2.5f * sg));   // (even on both sides, nothing at the ends)
             if (r < 1) continue;
             float sum = 0f, ay = 0f, ax = 0f;
@@ -201,7 +259,7 @@ final class StreamBends {
         int end = c.n - 1;
         for (int k = 1; k < c.n - 1; k++) {
             nearest(to, c.y[k], c.x[k], at);
-            float left = at[0] - 0.5f * (at[3] + c.width[k]) - 0.5f * APART_M;
+            float left = at[0] - 0.5f * Math.max(c.look.drawn, at[3]) - half(c, k) - 0.5f * c.look.apart;
             if (left < 0f) {
                 end = k;
                 break;
@@ -216,7 +274,7 @@ final class StreamBends {
         float go = to.river ? Math.max(0f, 1f - 0.5f * at[3] / Math.max(1e-3f, at[0])) : 1f;
         float dy = go * (at[1] - c.y[end]), dx = go * (at[2] - c.x[end]);
         if (c.h > 0f) {
-            float ease = Math.max(0.5f * WAVE * wide(c.width[end]), 2f * go * at[0]);
+            float ease = Math.max(0.5f * WAVE * wide(c, end), 2f * go * at[0]);
             for (int k = end; k > 0 && c.s[end] - c.s[k] < ease; k--) {
                 float f = ease(1f - (c.s[end] - c.s[k]) / ease);
                 c.y[k] += f * dy;
@@ -318,13 +376,13 @@ final class StreamBends {
                 float s = 0f;
                 for (int k = 0; k < c.n; k++) {
                     if (c.h > 0f) s = c.s[k];   // (its own count: the guide was smoothed since)
-                    add(c.y[k], c.x[k], 0.5f * c.width[k], id, s, k);
+                    add(c.y[k], c.x[k], half(c, k), id, s, k);
                     if (k + 1 == c.n) break;
                     float l = (float) Math.hypot(c.y[k + 1] - c.y[k], c.x[k + 1] - c.x[k]);
                     int m = (int) (l / 5f);
                     for (int u = 1; u <= m; u++) {
                         float f = u / (m + 1f);
-                        add(c.y[k] + f * (c.y[k + 1] - c.y[k]), c.x[k] + f * (c.x[k + 1] - c.x[k]), 0.5f * c.width[k], id, s + f * l, k);
+                        add(c.y[k] + f * (c.y[k + 1] - c.y[k]), c.x[k] + f * (c.x[k + 1] - c.x[k]), half(c, k), id, s + f * l, k);
                     }
                     s += l;
                 }
@@ -364,7 +422,7 @@ final class StreamBends {
         int n = c.n;
         float[] left = new float[n], right = new float[n];
         for (int k = 0; k < n; k++) {
-            float w = wide(c.width[k]), y = c.y[k], x = c.x[k], hw = 0.5f * w;
+            float w = wide(c, k), y = c.y[k], x = c.x[k], hw = half(c, k), apart = c.look.apart;
             float l = REACH * w, r = l;
             // tighter than it turns: never
             if (k > 0 && k + 1 < n) {
@@ -373,7 +431,7 @@ final class StreamBends {
                 if (turn < -1e-6f) r = Math.min(r, -0.6f / turn);
             }
             // half the way to its neighbours, less both channels and a bank
-            float far = 2f * REACH * w + 2f * hw + APART_M + 8f;
+            float far = 2f * REACH * w + 2f * hw + apart + 8f;
             int b0 = bins.bin(y - far), b1 = bins.bin(y + far), a0 = bins.bin(x - far), a1 = bins.bin(x + far);
             for (int b = b0; b <= b1; b++) {
                 for (int a = a0; a <= a1; a++) {
@@ -387,7 +445,7 @@ final class StreamBends {
                             continue;
                         }
                         if (d > far + bins.half[p] || o == id && Math.abs(bins.at[p] - c.s[k]) < 1.8f * d + 4f * w) continue;
-                        float gap = Math.max(0f, d - hw - bins.half[p] - APART_M);
+                        float gap = Math.max(0f, d - hw - bins.half[p] - apart);
                         if (!all.get(o).river) gap *= 0.5f;
                         if (dy * c.nn[k] + dx * c.no[k] >= 0f) l = Math.min(l, gap);
                         else r = Math.min(r, gap);
@@ -405,7 +463,7 @@ final class StreamBends {
         }
         // on its ground
         for (int k = 0; k < n; k += 3) {
-            float g0 = ground.at(c.y[k], c.x[k]), low = Math.min(g0 - LOWER_M, c.level[k] + 0.25f);
+            float g0 = ground.at(c.y[k], c.x[k]), low = Math.min(g0 - c.look.lower, c.level[k] + 0.25f);
             float a = onGround(ground, c, k, 1f, left[k], g0, low), b = onGround(ground, c, k, -1f, right[k], g0, low);
             for (int u = Math.max(0, k - 1); u <= Math.min(n - 1, k + 1); u++) {
                 left[u] = Math.min(left[u], a);
@@ -437,10 +495,10 @@ final class StreamBends {
     }
 
     private static float onGround(Ground ground, Course c, int k, float sign, float most, float g0, float low) {
-        float by = Math.max(0.75f, 0.4f * wide(c.width[k])), t = 0f;
+        float by = Math.max(0.75f, 0.4f * wide(c, k)), t = 0f;
         while (t < most) {
             float u = Math.min(most, t + by), g = ground.at(c.y[k] + sign * u * c.nn[k], c.x[k] + sign * u * c.no[k]);
-            if (g < low || Math.abs(g - g0) > GROUND_M) return t;
+            if (g < low || Math.abs(g - g0) > c.look.ground) return t;
             t = u;
         }
         return most;
@@ -451,6 +509,7 @@ final class StreamBends {
         int n = c.n, salt = 0;
         float total = c.s[n - 1];
         Dice dice = c.dice;
+        Look look = c.look;
         // 1) the channel's angle to its guide and how far it strays, step by step
         float[] off = new float[n];
         float h = c.h;
@@ -458,15 +517,15 @@ final class StreamBends {
         int k = 1;
         double turn = 0;
         while (k < n) {
-            float w = wide(c.width[k]), lam = WAVE * w, win = Math.max(60f, lam);
+            float w = wide(c, k), lam = WAVE * w, win = Math.max(60f, lam);
             int a = Math.max(0, k - Math.round(win / h)), b = Math.min(n - 1, k + Math.round(win / h));
             float slope = Math.max(0f, c.level[a] - c.level[b]) / Math.max(h, c.s[b] - c.s[a]);
             // (lively and calm stretches, a few waves long each)
             double live = 0.5 + 0.5 * Math.max(-1, Math.min(1, GROUPS * vary(dice, 3, along / lam / 2.2)));
-            double k0 = sinuosity(slope), ks = 1 + (k0 - 1) * (CALM + LIVELY * live) * Math.exp(SWINGS * normal(dice, salt));
+            double k0 = sinuosity(slope), ks = 1 + (k0 - 1) * (CALM + LIVELY * live) * Math.exp(look.swings * normal(dice, salt));
             double top = Math.min(1.3, 2 * Math.sqrt(1 - 1 / ks) * (1 + 0.12 * (ks - 1)));
-            double half = 0.5 * lam * k0 * Math.exp(LENGTHS * normal(dice, salt + 2));
-            double hold = dice.roll(salt + 4) < RIFFLES + 0.25 * (0.5 - live) ? (3 + 2 * dice.roll(salt + 5)) * w : 0;
+            double half = 0.5 * lam * k0 * Math.exp(look.lengths * normal(dice, salt + 2));
+            double hold = dice.roll(salt + 4) < look.riffles + 0.25 * (0.5 - live) ? (3 + 2 * dice.roll(salt + 5)) * w : 0;
             double lean = Math.exp(0.15 * normal(dice, salt + 6));
             salt += 8;
             int steps = Math.max(4, (int) Math.round((half + hold) / h));
@@ -475,7 +534,7 @@ final class StreamBends {
                 double u = at < 0.5 * half ? at / half : at < 0.5 * half + hold ? 0.5 : (at - hold) / half;
                 turn = along / lam;
                 double angle = sign * top * Math.sin(Math.PI * Math.pow(u, lean))
-                        + DRIFT * Math.min(1, top) * (vary(dice, 1, turn / 1.1) + vary(dice, 2, turn / 2.7));
+                        + look.drift * Math.min(1, top) * (vary(dice, 1, turn / 1.1) + vary(dice, 2, turn / 2.7));
                 angle = Math.max(-MOST_ANGLE, Math.min(MOST_ANGLE, angle));
                 double x = along + h * Math.cos(angle);
                 double y = across + h * Math.sin(angle);
@@ -495,7 +554,7 @@ final class StreamBends {
         c.less = new float[n];
         Arrays.fill(c.less, 1f);
         for (int i = 0; i < n; i++) {
-            float w = wide(c.width[i]), lam = WAVE * w;
+            float w = wide(c, i), lam = WAVE * w;
             int r = Math.round(1.5f * lam / h), a = Math.max(0, i - r), b = Math.min(n - 1, i + r);
             float o = off[i] - (float) ((sum[b + 1] - sum[a]) / (b + 1 - a));
             // nothing at its ends, and wide channels keep the course they have (but not the corridors)
@@ -504,7 +563,7 @@ final class StreamBends {
             float corr = Math.max(c.corridorIn >= 0f ? 1f - ease((s - c.corridorIn) / lam) : 0f,
                     c.corridorOut >= 0f ? 1f - ease((e - c.corridorOut) / lam) : 0f);
             c.corridor[i] = c.corridorIn >= 0f && s <= c.corridorIn || c.corridorOut >= 0f && e <= c.corridorOut;
-            o *= ends * Math.max(corr, 1f - ease((c.width[i] - NARROW_M) / (WIDE_M - NARROW_M)));
+            o *= ends * Math.max(corr, 1f - ease((c.width[i] - c.look.narrow) / (c.look.wide - c.look.narrow)));
             c.off[i] = o;
         }
     }
@@ -541,7 +600,7 @@ final class StreamBends {
             Course c = all.get(id);
             if (c.river || c.h <= 0f) continue;
             for (int k = 0; k < c.n; k++) {
-                float w = wide(c.width[k]), y = c.y[k], x = c.x[k], hw = 0.5f * w, far = hw + 0.5f * APART_M;
+                float w = wide(c, k), y = c.y[k], x = c.x[k], far = half(c, k) + 0.5f * c.look.apart;
                 int b0 = bins.bin(y - far - bins.most), b1 = bins.bin(y + far + bins.most), a0 = bins.bin(x - far - bins.most), a1 = bins.bin(x + far + bins.most);
                 for (int b = b0; b <= b1; b++) {
                     for (int a = a0; a <= a1; a++) {
@@ -576,7 +635,7 @@ final class StreamBends {
             away = Float.MAX_VALUE;
             for (int k = c.n - 1; k >= 0; k--) {
                 away = c.near[k] ? 0f : away + c.h;
-                c.less[k] *= 1f - (last ? 1f : 0.5f) * (1f - ease(Math.min(from[k], away) / (0.6f * WAVE * wide(c.width[k]))));
+                c.less[k] *= 1f - (last ? 1f : 0.5f) * (1f - ease(Math.min(from[k], away) / (0.6f * WAVE * wide(c, k))));
             }
             c.near = null;
             place(c);
@@ -600,7 +659,7 @@ final class StreamBends {
     private static void tie(Course c, Course to) {
         int n = c.n;
         if (n < 2) return;
-        float r = 6f * wide(c.width[n - 1]) + 4f;
+        float r = 6f * wide(c, n - 1) + 4f;
         float[] at = new float[4];
         int from = n - 1;
         while (from > 1 && Math.hypot(c.y[from - 1] - c.y[n - 1], c.x[from - 1] - c.x[n - 1]) < r) from--;

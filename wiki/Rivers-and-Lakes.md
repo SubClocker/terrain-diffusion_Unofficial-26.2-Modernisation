@@ -303,6 +303,14 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
   (Rosgen 1994: steep A and B channels are straight, gentle C and E channels sinuous), and the angle's spread is
   `σθ = √(2 ln K)` (Langbein and Leopold 1966). The stream only moves onto ground that holds its water and is no more
   than 2 m above it, and keeps clear of the cell's edges, so the crossings both cells carve stay where they are.
+- **Bend by bend, in new worlds.** Worlds made from preview 39 on take the course found this way as a guide only, and lay
+  the stream about it one bend after another. Each half bend is a piece of the sine-generated curve with a length and a
+  greatest angle of its own, from the sinuosity the slope allows. The bends come in groups: lively stretches change with
+  calm ones every few waves, and now and then the stream runs straight between two bends for three to five widths. The
+  shortest wave is 20 blocks, so that the bends of a brook one block wide look round. A stream moves only where the
+  ground stays as high as under its guide (1.5 m either way at scale 8), and at most half the way to its neighbour or
+  to another stretch of itself. Where two still come too near, both swing less until they do not. Older worlds keep the
+  courses they have (`feature_versions` key `brooks`).
 - **No square corners.** The courses of channels under 12 m wide are rounded at every turn sharper than 24 degrees with
   a quadratic curve cut from its sides (corner cutting, Chaikin 1974).
 - **Meeting the river.** A tributary ends on its river's course, and the last stretch eases over to it.
