@@ -1698,27 +1698,10 @@ public final class LocalTerrainProvider {
     // =========================================================================
 
     /**
-     * Elevations beyond this many metres from sea level count alike when the shore is smoothed,
-     * so a cliff does not pull the smoothed shoreline out to sea (nor a deep trench pull it inland).
-     */
-    private static final float COAST_CAP = 8f;
-
-    /** Gaussian weights (sigma 0.8 px) at offsets -2..2: about one model pixel of blur. */
-    private static final float[] COAST_BLUR = coastBlur();
-
-    private static float[] coastBlur() {
-        float[] k = new float[5];
-        float sum = 0f;
-        for (int i = 0; i < 5; i++) sum += k[i] = (float) Math.exp(-0.5 * (i - 2) * (i - 2) / (0.8 * 0.8));
-        for (int i = 0; i < 5; i++) k[i] /= sum;
-        return k;
-    }
-
-    /**
      * Smooth coastlines (terrain version 2). The model draws a shore as a sharp land-sea edge
      * sampled every 30 m, so whatever the interpolation the shoreline keeps one step per model
      * pixel: from above, a staircase of steps {@code scale} blocks long. Here the side of the
-     * shore a block lies on is taken from the model elevation, capped at {@link #COAST_CAP} metres
+     * shore a block lies on is taken from the model elevation, capped at {@link CoastStep#COAST_CAP} metres
      * either side of the sea and blurred by about one pixel, whose zero line is a smooth curve
      * through the middle of the staircase. Blocks on the wrong side of that curve (within about a model
      * pixel of the shore) are brought to just above or just below the sea; every other height,
@@ -1735,25 +1718,7 @@ public final class LocalTerrainProvider {
             }
         }
         if (!land || !sea) return;   // no shore in this window
-        float[][] tmp = new float[nH][nW], blurred = new float[nH][nW];
-        for (int r = 0; r < nH; r++) {
-            for (int c = 0; c < nW; c++) {
-                float v = 0f;
-                for (int k = 0; k < 5; k++) {
-                    float e = nat[r][Math.max(0, Math.min(nW - 1, c + k - 2))];
-                    v += COAST_BLUR[k] * Math.max(-COAST_CAP, Math.min(COAST_CAP, e));
-                }
-                tmp[r][c] = v;
-            }
-        }
-        for (int r = 0; r < nH; r++) {
-            for (int c = 0; c < nW; c++) {
-                float v = 0f;
-                for (int k = 0; k < 5; k++) v += COAST_BLUR[k] * tmp[Math.max(0, Math.min(nH - 1, r + k - 2))][c];
-                blurred[r][c] = v;
-            }
-        }
-        float[][] side = LaplacianUtils.bicubicResize(blurred, up.length, up[0].length);
+        float[][] side = LaplacianUtils.bicubicResize(CoastStep.shoreSide(nat, nH, nW), up.length, up[0].length);
         for (int r = 0; r < up.length; r++) {
             for (int c = 0; c < up[0].length; c++) {
                 float e = up[r][c], s = side[r][c];
