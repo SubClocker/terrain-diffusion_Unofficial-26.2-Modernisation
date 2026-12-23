@@ -309,9 +309,9 @@ final class Things {
      */
     static void signpost(Layout l, int x, int z, int y, Direction front, java.util.List<Way> ways, Palette p) {
         int boards = Math.min(2, (ways.size() + 1) / 2), top = y + 1 + boards;
-        l.o.set(x, y, z, p.dressedWall());
+        l.o.set(x, y, z, p.dressed());   // as thick as the post it carries, else that reads as a box on a stick
         for (int k = 1; k <= boards; k++) l.o.set(x, y + k, z, p.strippedLog());
-        l.o.set(x, top, z, p.woodSlab());
+        l.o.set(x, top, z, p.roofSlab());
         for (Direction f : new Direction[]{front, front.getOpposite()})
             for (int k = 0; k < boards; k++) {
                 String[] t = {"", "", "", ""};
@@ -333,11 +333,11 @@ final class Things {
         return d > 0 ? name + " \u2192" : "\u2190 " + name;
     }
 
-    /** Standing name board at the way into a small place: two posts, a board, facing {@code f}. */
+    /** Name board at the way into a small place: a post on a stone, a board, facing {@code f}. */
     static void nameBoard(Layout l, int x, int z, int y, Direction f, String name, Palette p) {
-        l.o.set(x, y, z, p.dressedWall());
+        l.o.set(x, y, z, p.dressed());
         l.o.set(x, y + 1, z, p.strippedLog());
-        l.o.set(x, y + 2, z, p.woodSlab());
+        l.o.set(x, y + 2, z, p.roofSlab());
         BlockState w = b(wood(p) + "_wall_sign");
         l.o.sign(x + f.getStepX(), y + 1, z + f.getStepZ(), w.setValue(WallSignBlock.FACING, f), "", name, "", "");
         mark(l, x, z);
