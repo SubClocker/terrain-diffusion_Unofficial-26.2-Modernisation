@@ -54,6 +54,27 @@ final class Earthworks {
         return high;
     }
 
+    /**
+     * To where a column has to be filled so that it is no hole beside a way: it is one where a way and what lies across it, or
+     * three of its four sides with a way among them, stand higher. The level of the lowest of those sides; else its own.
+     */
+    private static int pit(Layout l, int[] now, int i) {
+        Terrain t = l.t;
+        int x = i % t.w, z = i / t.w, own = now[i], higher = 0, low = Integer.MAX_VALUE;
+        if (x == 0 || z == 0 || x == t.w - 1 || z == t.h - 1) return own;
+        boolean way = false, across = false;
+        for (int d = 0; d < 4; d++) {
+            int j = (z + DZ[d]) * t.w + x + DX[d], o = (z - DZ[d]) * t.w + x - DX[d];
+            if (now[j] <= own) continue;
+            higher++;
+            low = Math.min(low, now[j]);
+            if (!Layout.walk(l.kind[j])) continue;
+            way = true;
+            across |= now[o] > own;
+        }
+        return across || way && higher > 2 ? low : own;
+    }
+
     private static void terraces(Layout l, Palette pal, long seed, boolean yards) {
         Terrain t = l.t;
         int n = t.w * t.h;
@@ -117,6 +138,18 @@ final class Earthworks {
         }
         // no bank is dug away before a brook that stands higher
         for (int i = 0; i < n; i++) if (seen[i] && now[i] < t.g[i] && free(l, i, true)) now[i] = Math.max(now[i], Math.min(t.g[i], brim(t, i)));
+        // no small hole stays open beside a way
+        for (int round = 0; round < 4; round++) {
+            boolean more = false;
+            for (int i = 0; i < n; i++) {
+                if (!seen[i] || wall[i] || !free(l, i, yards)) continue;
+                int up = pit(l, now, i);
+                if (up <= now[i]) continue;
+                now[i] = up;
+                more = true;
+            }
+            if (!more) break;
+        }
         // what is still an earth face of two blocks or more is held by a wall as well
         for (int i = 0; i < n; i++) {
             if (!seen[i] || !free(l, i, true) || wall[i]) continue;

@@ -629,9 +629,25 @@ final class Fields {
             boolean x = Math.abs(g.nx()) > Math.abs(g.nz());
             int on = x ? 1 : N;
             // where the boundary runs along the way through it there is nothing to go through
-            return edge(i + on) && edge(i - on) ? null : x ? Direction.EAST : Direction.SOUTH;
+            if (edge(i + on) && edge(i - on) || !edge(i) && rim(i + on) && rim(i - on)) return null;
+            // no wider than three where a road that pushes the fields aside has stretched the ground
+            int side = x ? N : 1;
+            return middle(g, i, side) || middle(g, i - side, side) || middle(g, i + side, side) ? x ? Direction.EAST : Direction.SOUTH : null;
         }
         return null;
+    }
+
+    /** Whether of the columns next to it along the boundary, two each way, this one lies nearest to the middle of a gate. */
+    private boolean middle(FieldNet.Gate g, int i, int side) {
+        double own = off(g, i);
+        if (own == Double.MAX_VALUE) return false;
+        for (int k = 1; k <= 2; k++) if (off(g, i - k * side) <= own || off(g, i + k * side) < own) return false;
+        return true;
+    }
+
+    /** How far beside the way through a gate a column lies. */
+    private double off(FieldNet.Gate g, int i) {
+        return i < 0 || i >= us.length || !field(at[i]) ? Double.MAX_VALUE : Math.abs((us[i] - g.x()) * g.nz() - (vs[i] - g.z()) * g.nx());
     }
 
     /** Whether a column is one of those a boundary stands on: it belongs to the field east or south of it, against open land to the field itself. */
@@ -640,6 +656,13 @@ final class Fields {
         if (!field(f)) return false;
         for (int e : new int[]{i - 1, i - N, i - N - 1}) if (at[e] != f) return true;
         for (int e : new int[]{i + 1, i + N, i + N + 1, i + N - 1, i - N + 1}) if (!field(at[e])) return true;
+        return false;
+    }
+
+    /** Whether a field ends at a column, on whatever side: a hedge that has grown out stands there as well. */
+    private boolean rim(int i) {
+        if (!field(at[i])) return false;
+        for (int e : new int[]{1, N, N + 1, N - 1}) if (at[i + e] != at[i] || at[i - e] != at[i]) return true;
         return false;
     }
 
