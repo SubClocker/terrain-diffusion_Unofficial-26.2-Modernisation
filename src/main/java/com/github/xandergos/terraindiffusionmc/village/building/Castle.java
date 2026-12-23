@@ -863,7 +863,8 @@ public final class Castle {
 
         /** The roof over a wall walk: it falls outwards over the battlements, on posts along the yard. */
         private void shelter(Ward q, int st, int x, int z, double p, int y1) {
-            if (p < -1.01 || p < 0 && gatedNear(q, x, z)) return;
+            if (p < -1.01 || p < 0 && gatedNear(q, x, z) || q.gate.kind > 0 && CastleLayout.gated(q.gate, x, z, 0)) return;
+            for (Tower t : towers) if (t.in(x, z)) return;
             boolean step = q.walk[Math.floorMod(st - 1, q.stations)] != y1 || q.walk[Math.floorMod(st + 1, q.stations)] != y1;
             int half = p < 0 ? 3 : p < 1 ? 4 : p < 2 && !step ? 5 : 6;
             roofed.add(new int[]{x, y1 + half / 2, z, half & 1, p >= q.thick ? st % 4 == 1 ? 2 : 1 : 0, y1});
@@ -1141,6 +1142,13 @@ public final class Castle {
             if (ruin || !t.great && l.roll(500 + t.x) > 0.4) return;
             int y = t.top, h = t.great ? 6 : 5;
             int x = t.x, z = t.z;
+            Castles.Watch w = l.s.watch();
+            if (t.great && !wild && (w == Castles.Watch.HARBOUR || w == Castles.Watch.PASS || w == Castles.Watch.CROSSING && l.roll(501) < 0.5)) {   // a signal fire that is seen from far off
+                set(x, y - 1, z, pal.dressed());
+                set(x, y, z, B("hay_block"));
+                set(x, y + 1, z, B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, true));
+                return;
+            }
             set(x, y - 1, z, look.log);
             for (int i = 0; i < h; i++) set(x, y + i, z, look.fence);
             Direction o = Direction.EAST;
