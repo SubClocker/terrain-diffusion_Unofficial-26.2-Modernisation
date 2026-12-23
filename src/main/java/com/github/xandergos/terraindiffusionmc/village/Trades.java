@@ -244,7 +244,7 @@ public final class Trades {
     }
 
     /** 0 to 1: how far a place looks over the ground around. */
-    private static double commanding(Terrain t, int x, int z) {
+    static double commanding(Terrain t, int x, int z) {
         double sum = 0;
         for (int a = 0; a < 8; a++) sum += Math.max(-6, Math.min(12, t.ground(x, z) - t.ground((int) (x + Math.cos(a * Math.PI / 4) * 40), (int) (z + Math.sin(a * Math.PI / 4) * 40))));
         return Math.max(0, Math.min(1, sum / 8 / 7));

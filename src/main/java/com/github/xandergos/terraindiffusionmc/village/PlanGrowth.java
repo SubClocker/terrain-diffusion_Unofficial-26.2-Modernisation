@@ -123,6 +123,8 @@ abstract class PlanGrowth extends PlanReach {
     void grow(int n, int size, Tradition tr) {
         this.tr = tr;
         this.founded = n;
+        Castles.Site c = Castles.ofTown(s);
+        lord = c == null ? null : c.ground();
         parcel = new short[t.w * t.h];
         double order = 0.55 + 0.42 * rand();
         draws = (int) Math.max(8, Math.min(80, Math.round(Math.log(1 - order) / Math.log(1 - 0.05))));
@@ -140,6 +142,7 @@ abstract class PlanGrowth extends PlanReach {
         }
         if (closed) for (Way w : List.copyOf(ways)) if (w.rank == 0) accesses(w);
         hold();
+        castle();
         // nobody builds across the end of a road: it goes on into the country
         for (Way w : ways) {
             if (w.rank != 0 || p.form == Form.PLANNED && w.link == null || w.link == null && w.joined) continue;
@@ -160,6 +163,7 @@ abstract class PlanGrowth extends PlanReach {
             if (now == null && !lit && (k >= n || h > 3 * n || idle >= 24)) {
                 lit = true;
                 HarbourLight.place(this);
+                Apart.place(this, k);
             }
             if (now == null && (size > 0 ? h >= size : k >= n || h > 3 * n) || now == null && idle >= 24) {
                 now = new Present();
@@ -341,6 +345,7 @@ abstract class PlanGrowth extends PlanReach {
         reach();
         strands();
         hold();
+        castle();
         if (ground != null) ground = ground.on(t);
     }
 
@@ -581,7 +586,7 @@ abstract class PlanGrowth extends PlanReach {
 
     int count() {
         int c = 0;
-        for (Plot q : plots) if (!q.gone && q.type.counts()) c++;
+        for (Plot q : plots) if (!q.gone && q.type.counts() && !Apart.of(q.type)) c++;
         return c;
     }
 
@@ -818,7 +823,7 @@ abstract class PlanGrowth extends PlanReach {
     private double[] outer() {
         if (outerOf == plots.size() * 1000 + count()) return outer;
         outerOf = plots.size() * 1000 + count();
-        outer = plots.stream().filter(q -> !q.gone && q.type.counts() && !Trades.outlying(q.type)).mapToDouble(q -> way(q.midX(), q.midZ())).sorted().toArray();
+        outer = plots.stream().filter(q -> !q.gone && q.type.counts() && !Trades.outlying(q.type) && !Apart.of(q.type)).mapToDouble(q -> way(q.midX(), q.midZ())).sorted().toArray();
         return outer.length == 0 ? outer = new double[]{14} : outer;
     }
 
@@ -997,7 +1002,7 @@ abstract class PlanGrowth extends PlanReach {
     }
 
     /** Looks for ground for a building along the streets, the best places first. */
-    private boolean seat(BuildingType b, int v, int k) {
+    boolean seat(BuildingType b, int v, int k) {
         for (int round = 0; round < 3; round++) {
             int most = 0;
             for (Spot o : seeds(b, k, round)) {
@@ -1202,6 +1207,22 @@ abstract class PlanGrowth extends PlanReach {
         if (whole && water) for (Way w : all) for (int i = 3 + (int) (3 * rand()); i < w.r.n - 3; i += 3)
             if (standing(w, i) && plot(new Cursor(w, w.only != 0 ? w.only : 1, 1, i, null), want, v, 0, 0)) return true;
         return false;
+    }
+
+    /** The small chapel of a harbour town, its front to the water. */
+    boolean quayChapel(int k) {
+        return inRow(k, BuildingType.CHAPEL, new int[]{3}, true);
+    }
+
+    /** Starts the row of random numbers of one thing that is placed once. */
+    void begin(int group) {
+        rng = SettlementIndex.mix(s.seed() ^ 0x632BE59BD9B4E019L, group, 0);
+    }
+
+    /** The way from the middle to the outer houses, but for the farthest ones. */
+    double edge() {
+        double[] w = outer();
+        return w[(int) (0.93 * (w.length - 1))];
     }
 
     /** Set while only the size drawn for a building will do. */
@@ -1747,7 +1768,7 @@ abstract class PlanGrowth extends PlanReach {
         return null;
     }
 
-    private double[] nearest(double x, double z) {
+    double[] nearest(double x, double z) {
         double bd = 70;
         double[] b = null;
         for (Way w : ways)
@@ -2164,6 +2185,19 @@ abstract class PlanGrowth extends PlanReach {
         }
     }
 
+    /** The ground of the castle that the place runs; it is found without asking for this plan. */
+    private Monasteries.Ground lord;
+
+    /** Nobody builds where the castle of the place stands or may still grow to. */
+    private void castle() {
+        if (lord == null) return;
+        for (int i = 0; i < lord.rows(); i++)
+            for (int j = 0; j < lord.columns(); j++) {
+                if (lord.use()[i * lord.columns() + j] != 2) continue;
+                for (int dz = 0; dz < lord.step(); dz++) for (int dx = 0; dx < lord.step(); dx++) keep(lord.x0() + j * lord.step() + dx, lord.z0() + i * lord.step() + dz, true);
+            }
+    }
+
     /** Marks the first dozen blocks behind the quays, as far as those will reach at the founding size. */
     private void strands() {
         strand = null;
@@ -2376,7 +2410,10 @@ abstract class PlanGrowth extends PlanReach {
         int id = plots.size();
         plots.add(q);
         for (int lz = 0; lz < q.d; lz++)
-            for (int lx = 0; lx < q.w; lx++) l.claim(q.wx(lx, lz), q.wz(lx, lz), Layout.PLOT, 2 * q.gy, 1000 + id);
+            for (int lx = 0; lx < q.w; lx++) {
+                int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                l.claim(x, z, Layout.PLOT, 2 * (q.type == BuildingType.HILL_CHAPEL ? t.ground(x, z) : q.gy), 1000 + id);   // (a hill is not levelled)
+            }
         return id;
     }
 
@@ -2828,7 +2865,7 @@ abstract class PlanGrowth extends PlanReach {
     }
 
     /** Enters a building away from the streets, with a path from its front to the nearest street or quay; false where no path can be laid. */
-    private boolean withPath(Plot q) {
+    boolean withPath(Plot q) {
         double fx = q.wx(q.w / 2, -2) + 0.5, fz = q.wz(q.w / 2, -2) + 0.5, h = Math.atan2(q.facing.getStepZ(), q.facing.getStepX());
         int id = add(q);
         if (l.walkable((int) Math.floor(fx), (int) Math.floor(fz))) return true;

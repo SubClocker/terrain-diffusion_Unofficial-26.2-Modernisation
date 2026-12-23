@@ -366,6 +366,7 @@ abstract class PlanFurniture extends PlanSquares {
         lamps();
         if (tr != Tradition.NORTH_COAST) avenues(tr);
         signpost();
+        Apart.tree(this);
         if (KeptTree.living()) new PlanTrees(this).plant(n);
         StreetLight light = new StreetLight(this, street);
         int dark = light.run();

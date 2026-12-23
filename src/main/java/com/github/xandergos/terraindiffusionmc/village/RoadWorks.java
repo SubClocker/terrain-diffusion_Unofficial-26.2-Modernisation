@@ -172,6 +172,11 @@ final class RoadWorks {
 
     // ================================================================================================= stops
 
+    /** Whether that end of a road is a monastery or a castle: nobody else lives near one. */
+    private static boolean alone(SettlementIndex.Settlement s) {
+        return MonasteryRoads.is(s) || CastleRoads.is(s);
+    }
+
     /** Houses and inns along a link, by distance from its first settlement. */
     static List<Stop> stops(RoadNetwork.Link k) {
         List<Stop> out = new ArrayList<>();
@@ -185,6 +190,7 @@ final class RoadWorks {
         for (int i = 0; i * gap < len; i++) {
             double arc = (i + 0.15 + 0.7 * u(k.key, i, 94)) * gap, d = Math.min(arc, len - arc);
             if (d < 36 || u(k.key, i, 95) > (d < 300 ? 0.68 : 0.45)) continue;
+            if (arc < 300 && alone(k.a) || len - arc < 300 && alone(k.b)) continue;
             boolean close = false;
             for (Stop s : out) if (Math.abs(s.arc - arc) < 90) close = true;
             if (close) continue;
