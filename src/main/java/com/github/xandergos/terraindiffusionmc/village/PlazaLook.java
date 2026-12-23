@@ -266,7 +266,7 @@ final class PlazaLook {
         List<int[]> at = new ArrayList<>();
         for (int z = q.z0; z < q.z0 + q.h; z++)
             for (int x = q.x0; x < q.x0 + q.w; x++) {
-                if (!g.free(x, z) || g.near[g.i(x, z)] <= 2) continue;
+                if (!g.free(x, z) || g.near[g.i(x, z)] <= 2 || l.trunk(x, z, 2)) continue;   // a tree in the line takes the place of a piece of it
                 boolean edge = false, deep = false, near = false;
                 for (int dz = -1; dz <= 1; dz++)
                     for (int dx = -1; dx <= 1; dx++) {
@@ -402,6 +402,7 @@ final class PlazaLook {
         for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall
         int y = l.y(x, z);
+        if (!Greens.sits(l, x, z, y)) return false;
         Greens.pit(l, x, z, y, Greens.pit(q.stage, q.seed), false, pal, st, f.p.tAnn);
         Things.Age age = Things.ageOf(0.05, v);
         // an old plane is two blocks thick: it has a seat of its own ({@link #tree}) or none
@@ -723,6 +724,7 @@ final class PlazaLook {
             long h = SettlementIndex.mix(q.seed, x, z);
             switch (want) {
                 case BOLLARDS -> {
+                    if (l.trunk(x, z)) continue;
                     Things.bollard(l, x, z, y, pal);
                     wait = 3;
                 }

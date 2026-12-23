@@ -589,8 +589,9 @@ final class StreetLife {
 
     /**
      * Trees in pits along wide streets, all of one kind and on one side, a bench between two of them now and then. They stand
-     * where the way for feet and the way for carts part: two blocks stay free between a trunk and the houses, four on the other
-     * side of it, or it stands at the very edge where no house is. None before a door or the middle of a shop.
+     * in the outer third, where the way for feet and the way for carts part: two blocks stay free between a trunk and the houses,
+     * or it stands at the very edge where no house is; beside its bed three stay free for a cart. A street too narrow for that
+     * has none, and there is none before a door or the middle of a shop.
      */
     private void trees() {
         List<double[]> kept = null;
@@ -603,28 +604,58 @@ final class StreetLife {
             if (k == Things.Tree.NONE) continue;
             if (kept == null) kept = fronts();
             Greens.Pit pit = Greens.pit(w.stage, SettlementIndex.mix(f.s.seed(), w.owner, 7));
-            double side = r.next() < 0.5 ? -1 : 1, gap = 8 + (int) (r.next() * 5), next = Math.max(5, w.begins + 4);
-            for (int i = 3; i < w.r.n - 3; i++) {
-                if (w.r.s[i] < next || w.r.spanAt(i) != null) continue;
-                double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
-                Direction out = Things.dir(Math.atan2(nz, nx));
-                boolean put = false;
-                for (double off = w.r.halfAt(i) - 0.6; off > 1.5 && !put; off -= 0.5) {
-                    int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
-                    if (!spare(x, z, 4) || !l.alone(x, z) || f.stall(x, z) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !aside(x, z, out) || kept(kept, x, z) || !roomy(x, l.y(x, z), z, k)) continue;
-                    long v = r.own();
-                    Things.Age age = Things.ageOf(0.1 * w.upkeep, v);
-                    Greens.pit(l, x, z, l.y(x, z), pit, k == Things.Tree.PLANE && age == Things.Age.OLD, pal, f.stones, f.p.tAnn);
-                    Things.tree(l, x, z, l.y(x, z), k, age, Things.Use.STREET, v);
-                    Direction al = SettlementPlanner.positive(Things.dir(Math.atan2(Math.sin(h), Math.cos(h)))), look = Things.dir(Math.atan2(-nz, -nx));
-                    int bx = x + al.getStepX() * 3, bz = z + al.getStepZ() * 3;
-                    if (w.stage >= 3 && r.next() < 0.4 && look.getAxis() != al.getAxis() && bench(w, bx, bz) && bench(w, bx + al.getStepX(), bz + al.getStepZ()) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.lv[l.t.i(bx + al.getStepX(), bz + al.getStepZ())] == l.lv[l.t.i(x, z)])
-                        Things.bench(l, bx, bz, l.y(x, z), al, look, 2, pal, w.stage >= 5);
-                    put = true;
-                }
-                next = w.r.s[i] + (put ? gap : 1.5);
-            }
+            double side = r.next() < 0.5 ? -1 : 1;
+            int gap = 8 + (int) (r.next() * 5);
+            // along one side; along the other where that has no room for a single tree
+            if (!row(w, r, k, pit, side, gap, kept)) row(w, r, k, pit, -side, gap, kept);
         }
+    }
+
+    /** The trees along one side of a street; false if there was no room for one. */
+    private boolean row(Way w, Plaza.Row r, Things.Tree k, Greens.Pit pit, double side, int gap, List<double[]> kept) {
+        boolean any = false;
+        double next = Math.max(5, w.begins + 4);
+        for (int i = 3; i < w.r.n - 3; i++) {
+            if (w.r.s[i] < next || w.r.spanAt(i) != null) continue;
+            double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
+            Direction out = Things.dir(Math.atan2(nz, nx));
+            boolean put = false;
+            for (double off = w.r.halfAt(i) - 0.6; off > 1.5 && !put; off -= 0.5) {
+                int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
+                if (!spare(x, z, 4) || !l.alone(x, z) || f.stall(x, z) || amid(w, x, z) || k == Things.Tree.PLANE && broad(w, x, z) || !aside(x, z, out) || !passes(x, z, nx, nz)
+                        || kept(kept, x, z) || !Greens.sits(l, x, z, l.y(x, z)) || !roomy(x, l.y(x, z), z, k)) continue;
+                long v = r.own();
+                Things.Age age = Things.ageOf(0.1 * w.upkeep, v);
+                Greens.pit(l, x, z, l.y(x, z), pit, k == Things.Tree.PLANE && age == Things.Age.OLD, pal, f.stones, f.p.tAnn);
+                Things.tree(l, x, z, l.y(x, z), k, age, Things.Use.STREET, v);
+                Direction al = SettlementPlanner.positive(Things.dir(Math.atan2(Math.sin(h), Math.cos(h)))), look = Things.dir(Math.atan2(-nz, -nx));
+                int bx = x + al.getStepX() * 3, bz = z + al.getStepZ() * 3;
+                if (w.stage >= 3 && r.next() < 0.4 && look.getAxis() != al.getAxis() && bench(w, bx, bz) && bench(w, bx + al.getStepX(), bz + al.getStepZ()) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.lv[l.t.i(bx + al.getStepX(), bz + al.getStepZ())] == l.lv[l.t.i(x, z)])
+                    Things.bench(l, bx, bz, l.y(x, z), al, look, 2, pal, w.stage >= 5);
+                put = any = true;
+            }
+            next = w.r.s[i] + (put ? gap : 1.5);
+        }
+        return any;
+    }
+
+    /**
+     * Whether a trunk stands in the outer third of a street and leaves a cart its way: on the inner side one column of its bed
+     * and three of paving. {@code nx}, {@code nz} point to the outer side.
+     */
+    private boolean passes(int x, int z, double nx, double nz) {
+        int in = free(x, z, -nx, -nz), to = free(x, z, nx, nz);
+        return in >= 4 && 3 * (to + 0.5) <= in + to + 1;
+    }
+
+    /** How many columns of paving are free beside a column in one direction. */
+    private int free(int x, int z, double nx, double nz) {
+        int y = l.y(x, z), k = 1;
+        for (; k < 12; k++) {
+            int cx = (int) Math.floor(x + 0.5 + nx * k), cz = (int) Math.floor(z + 0.5 + nz * k);
+            if (!l.t.in(cx, cz) || !l.walkable(cx, cz) || l.taken(cx, cz) || Math.abs(l.y(cx, cz) - y) > 1 || solid(cx, l.y(cx, cz), cz) || solid(cx, l.y(cx, cz) + 1, cz)) break;
+        }
+        return k - 1;
     }
 
     /** Whether two blocks stay free to walk on the outer side of a trunk; or none at all, where no house stands behind it. */
