@@ -9063,9 +9063,10 @@ public final class RiverRouter {
                         if (steady) {
                             // (relief version 7) the banks' share everywhere; on a crossing's
                             // corridor the share at the crossing itself, which the cell beside takes alike
-                            form = fix[k] ? corridorForm(k) : channelForm(grid.placeI(r[k]), grid.placeJ(c[k]));
+                            // (asked for where the course was drawn, also where a wide mouth's is eased)
+                            form = fix[k] ? corridorForm(k) : channelForm(grid.placeI(this.r[k]), grid.placeJ(this.c[k]));
                         } else {
-                            form = 1f + (channelForm(grid.placeI(r[k]), grid.placeJ(c[k])) - 1f) * detail[k];   // as sized at a crossing's corridor
+                            form = 1f + (channelForm(grid.placeI(this.r[k]), grid.placeJ(this.c[k])) - 1f) * detail[k];   // as sized at a crossing's corridor
                         }
                         critical /= (float) Math.pow(form, 0.8);
                     }
