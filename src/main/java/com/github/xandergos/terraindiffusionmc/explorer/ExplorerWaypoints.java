@@ -60,7 +60,7 @@ final class ExplorerWaypoints {
                 }
             }
         } catch (Exception e) {
-            ExplorerFiles.aside(f, e.toString());
+            ExplorerFiles.aside(f, "waypoints", e.toString());
         }
     }
 

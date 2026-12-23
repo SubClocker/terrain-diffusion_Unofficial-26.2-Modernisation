@@ -65,6 +65,9 @@ public class ExplorerFilesCheck {
         check(what + " cut short " + m + " times: no error, and each damaged file is kept beside", kept == m);
         ExplorerFiles.write(f, text);
         k.load(f);
+        String last = f.getFileName() + ".damaged-" + m, name = what;
+        check("the page is told of each, the last is kept as " + last, ExplorerFiles.damaged().size() == m && ExplorerFiles.damaged().get(m - 1).get("kept").equals(last) && ExplorerFiles.damaged().stream().allMatch(q -> q.get("what").equals(name)));
+        ExplorerFiles.forget();
         check("new " + what + " can be written after that, " + names(f.getParent()).size() + " files", k.size() == n && !Files.exists(f.resolveSibling(f.getFileName() + ".tmp")));
         k.forget();
     }

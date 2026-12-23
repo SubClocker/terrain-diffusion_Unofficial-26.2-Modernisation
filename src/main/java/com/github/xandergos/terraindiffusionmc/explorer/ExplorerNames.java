@@ -59,7 +59,7 @@ final class ExplorerNames {
                 if (v != null) NAMES.put(e.getKey(), v);
             }
         } catch (Exception e) {
-            ExplorerFiles.aside(f, e.toString());
+            ExplorerFiles.aside(f, "names", e.toString());
         }
     }
 
