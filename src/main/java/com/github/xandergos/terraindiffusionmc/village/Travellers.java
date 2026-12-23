@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
@@ -15,16 +16,22 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -36,8 +43,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Travellers on the roads between settlements: villagers on foot, a few on horseback, and the odd wandering trader,
- * each walking along a road towards one of its two settlements and, on arrival, joining it (villagers stay as
- * residents, traders leave in their own time).
+ * each walking along a road towards one of its two settlements. A villager who arrives stays as a resident while the
+ * place has more beds than villagers; otherwise he rests at the inn or in the middle of it and goes on along the next
+ * road. Traders leave in their own time. Of those who set out from a place some are villagers that came to it as
+ * travellers before, so that a place where a player sits for hours neither fills up nor empties.
  *
  * <p>Spawned only near players (40-96 blocks away, on a road already generated there, in loaded chunks), at most
  * {@value #PER_PLAYER} within 160 blocks of a player and {@value #GLOBAL} in all. Steering: every second each
@@ -47,9 +56,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * the {@code non_controlling_rider} tag). A traveller that makes no progress is pushed ahead along the road; a
  * mounted one that stays stuck gets off and walks. Travellers that end up more than 160 blocks from every player are
  * removed, some of them rest for a while at an inn they pass, and travellers loaded from a saved world (their trip was not saved) are removed as they load.
+ * Whoever goes on or is left over (a horse that is not needed, somebody who can not get any further) is removed as soon as no player sees it.
  */
 public final class Travellers {
     public static final String TAG = "td_traveller";
+    /** Residents who came as travellers: they may set out again. Never anybody else, who may be a player's. */
+    static final String SETTLED = "td_settled";
     static final int PER_PLAYER = 3, GLOBAL = 24;
 
     /** One traveller's trip. */
@@ -66,6 +78,9 @@ public final class Travellers {
         long started, restUntil;
         boolean rested;
         final String kind;
+        /** The place it goes on from, once it has been at one; null for one met on the road. */
+        SettlementIndex.Settlement leaves;
+        int leavesShift;
 
         Trip(Entity mover, RoadNetwork.Link link, int shift, boolean toB, String kind) {
             this.mover = mover;
@@ -97,12 +112,14 @@ public final class Travellers {
 
     /** Statistics since the server started. */
     public static final class Stats {
-        public int spawned, walkers, riders, traders, arrived, joined, pushes, dismounts, gaveUp, despawnedFar, removedOnLoad;
+        public int spawned, walkers, riders, traders, arrived, joined, wentOn, setOut, ledAway, pushes, dismounts, gaveUp, despawnedFar, removedOnLoad;
     }
 
     public static final Stats STATS = new Stats();
     private static final Map<java.util.UUID, Trip> TRIPS = new ConcurrentHashMap<>();
     private static final List<Entity> TO_REMOVE = new ArrayList<>();
+    /** What is left over from trips and goes as soon as no player sees it. */
+    private static final List<Entity> LEFT = new ArrayList<>();
     /** Travellers spawned in this server session (a saved traveller loading from disk is not among them). */
     private static final java.util.Set<java.util.UUID> OWN = ConcurrentHashMap.newKeySet();
     private static final Random RNG = new Random();
@@ -129,6 +146,7 @@ public final class Travellers {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
             TRIPS.clear();
             OWN.clear();
+            LEFT.clear();
             synchronized (TO_REMOVE) {
                 TO_REMOVE.clear();
             }
@@ -159,6 +177,7 @@ public final class Travellers {
         int[] a = anchor;
         if (a != null) anchors.add(new double[]{a[0], a[1]});
         steerAll(level, anchors);
+        clear(level, anchors);
         if (tick % 400 == 0) {
             for (double[] an : anchors) {
                 if (TRIPS.size() >= GLOBAL) break;
@@ -187,9 +206,10 @@ public final class Travellers {
             if (m.isRemoved() || !m.isAlive()) {
                 // unloaded with its chunk (or died): if it loads again it is a stray and is removed then
                 OWN.remove(m.getUUID());
-                if (t.rider != null) OWN.remove(t.rider.getUUID());
-                if (t.rider != null && !t.rider.isRemoved() && m.isAlive()) t.rider.removeTag(TAG);
                 it.remove();
+                // whoever has lost his horse walks on
+                if (t.rider != null && t.rider.isAlive()) walk(t);
+                else if (t.rider != null) OWN.remove(t.rider.getUUID());
                 continue;
             }
             double far = nearestAnchor(m, anchors);
@@ -199,11 +219,17 @@ public final class Travellers {
                 it.remove();
                 continue;
             }
+            if (t.leaves != null && far > 48 && unseen(level, m)) {
+                removeAll(m);
+                STATS.ledAway++;
+                it.remove();
+                continue;
+            }
             // arrived?
             double dd = Math.hypot(m.getX() - t.destX(), m.getZ() - t.destZ());
             if (dd < t.arriveRadius()) {
-                arrive(level, t);
                 it.remove();
+                arrive(level, t);
                 continue;
             }
             // a rest at an inn on the way
@@ -217,10 +243,7 @@ public final class Travellers {
                     t.rested = true;
                     if (RNG.nextFloat() < 0.6f) {
                         t.restUntil = tick + 400 + RNG.nextInt(800);
-                        BlockPos door = new BlockPos(inn.worldX(inn.width() / 2, -2), inn.groundY(), inn.worldZ(inn.width() / 2, -2));
-                        if (m instanceof Villager v) v.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(door, 0.55f, 1));
-                        else if (m instanceof WanderingTrader w) w.setWanderTarget(door);
-                        else if (m instanceof Mob mob) mob.getNavigation().moveTo(door.getX() + 0.5, door.getY(), door.getZ() + 0.5, 1.2);
+                        send(m, new BlockPos(inn.worldX(inn.width() / 2, -2), inn.groundY(), inn.worldZ(inn.width() / 2, -2)));
                         continue;
                     }
                 }
@@ -240,21 +263,16 @@ public final class Travellers {
                 push = 10 * t.stuckTotal;
                 if (t.rider != null && t.stuckTotal >= 2) {
                     // stuck on horseback: get off and walk; the horse stays behind
-                    Entity r = t.rider;
-                    r.stopRiding();
+                    t.rider.stopRiding();
                     STATS.dismounts++;
-                    m.removeTag(TAG);
-                    if (m instanceof Mob mob) mob.setPersistenceRequired();
+                    LEFT.add(m);
                     it.remove();
-                    Trip w = new Trip(r, t.link, t.shift, t.toB, "walker");
-                    w.started = tick;
-                    TRIPS.put(r.getUUID(), w);
+                    walk(t);
                     continue;
                 }
                 if (t.stuckTotal >= 8) {
                     STATS.gaveUp++;
-                    if (far > 32) removeAll(m);
-                    else m.removeTag(TAG);
+                    LEFT.add(m);
                     it.remove();
                     continue;
                 }
@@ -262,21 +280,74 @@ public final class Travellers {
             Vec3 target = nextTarget(t, m.getX(), m.getZ(), 10 + push);
             if (target == null) continue;
             int tx = (int) Math.floor(target.x), tz = (int) Math.floor(target.z);
-            if (!level.hasChunk(tx >> 4, tz >> 4)) continue;
+            if (!Loaded.at(level, tx, tz)) continue;
             int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
-            BlockPos bp = new BlockPos(tx, ty, tz);
-            if (m instanceof Villager v) {
-                v.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(bp, 0.55f, 1));
-            } else if (m instanceof WanderingTrader w) {
-                w.setWanderTarget(bp);
-            } else if (m instanceof Mob mob) {
-                mob.getNavigation().moveTo(tx + 0.5, ty, tz + 0.5, 1.4);
+            send(m, new BlockPos(tx, ty, tz));
+        }
+    }
+
+    /** Goes on with a trip on foot. */
+    private static void walk(Trip t) {
+        Trip w = new Trip(t.rider, t.link, t.shift, t.toB, "walker");
+        w.started = tick;
+        w.leaves = t.leaves;
+        w.leavesShift = t.leavesShift;
+        TRIPS.put(t.rider.getUUID(), w);
+    }
+
+    /** Removes what is left over from trips where nobody sees it go; a horse that a player has taken is his. */
+    private static void clear(ServerLevel level, List<double[]> anchors) {
+        for (Iterator<Entity> it = LEFT.iterator(); it.hasNext(); ) {
+            Entity e = it.next();
+            boolean gone = !e.isAlive(), taken = e.getFirstPassenger() instanceof Player || e instanceof Leashable l && l.isLeashed();
+            if (!gone && !taken && (nearestAnchor(e, anchors) <= 24 || !unseen(level, e))) continue;
+            it.remove();
+            if (gone) OWN.remove(e.getUUID());
+            else if (taken) {
+                OWN.remove(e.getUUID());
+                e.removeTag(TAG);
+                if (e instanceof Mob mob) mob.setPersistenceRequired();
+            } else {
+                removeAll(e);
+                STATS.ledAway++;
             }
         }
     }
 
+    private static boolean unseen(ServerLevel level, Entity e) {
+        for (var p : level.players()) if (!p.isSpectator() && (p.distanceToSqr(e) < 24 * 24 || p.hasLineOfSight(e))) return false;
+        return true;
+    }
+
+    /** The way out of the place it goes on from: down the street that its road becomes there; null once it is on the road. */
+    private static Vec3 outward(Trip t, double x, double z, int ahead) {
+        SettlementPlan p = t.leaves == null ? null : SettlementPlanner.peek(t.leaves.id());
+        if (p == null || p.rejected) return null;
+        for (SettlementPlan.Street q : p.streets) {
+            if (q.link() != t.link.key) continue;
+            Vec3 v = along(q.xs(), q.zs(), t.leavesShift, x, z, ahead, false);
+            if (v != null) return v;
+            double edge = Math.hypot(q.xs()[0] - p.centreX, q.zs()[0] - p.centreZ);
+            if (Math.hypot(q.xs()[0] + t.leavesShift - x, q.zs()[0] - z) < 12 || Math.hypot(x - t.leavesShift - p.centreX, z - p.centreZ) > edge - 4) return null;
+            // not on that street yet: to its nearest place
+            int best = 0;
+            double bd = Double.MAX_VALUE;
+            for (int i = 0; i < q.xs().length; i++) {
+                double d = Math.hypot(q.xs()[i] + t.leavesShift - x, q.zs()[i] - z);
+                if (d < bd) {
+                    bd = d;
+                    best = i;
+                }
+            }
+            return new Vec3(q.xs()[best] + t.leavesShift, 0, q.zs()[best]);
+        }
+        return null;
+    }
+
     /** The point about {@code ahead} blocks further along the road towards the destination. */
     static Vec3 nextTarget(Trip t, double x, double z, int ahead) {
+        Vec3 out = outward(t, x, z, ahead);
+        if (out != null) return out;
         // 1. the street the road becomes in the destination (it runs from the edge inwards)
         SettlementPlan plan = SettlementPlanner.peek(t.dest.id());
         if (plan != null) for (SettlementPlan.Street q : plan.streets) {
@@ -348,33 +419,92 @@ public final class Travellers {
     private static void arrive(ServerLevel level, Trip t) {
         STATS.arrived++;
         Entity m = t.mover;
-        if (t.rider != null) {
-            Entity r = t.rider;
-            r.stopRiding();
-            r.removeTag(TAG);
-            if (r instanceof Mob mob) mob.setPersistenceRequired();
-            STATS.joined++;
-            // the horse stays in the village if it has few horses, else it is led away (removed once out of sight)
-            int horses = level.getEntitiesOfClass(AbstractHorse.class, m.getBoundingBox().inflate(48), h -> !h.entityTags().contains(TAG)).size();
-            m.removeTag(TAG);
-            if (horses >= 4 && level.getNearestPlayer(m, 32) == null) m.discard();
-            else if (m instanceof Mob mob) mob.setPersistenceRequired();
-            return;
-        }
-        m.removeTag(TAG);
         if (m instanceof WanderingTrader w) {
+            m.removeTag(TAG);
             w.setWanderTarget(null);
             w.setDespawnDelay(2400);
-        } else {
-            if (m instanceof Mob mob) mob.setPersistenceRequired();
-            STATS.joined++;
+            return;
         }
+        if (!room(level, t)) {
+            goOn(t);
+            return;
+        }
+        Entity r = t.rider == null ? m : t.rider;
+        if (t.rider != null) {
+            r.stopRiding();
+            // the horse stays in the village if it has few horses, else it is led away
+            int horses = level.getEntitiesOfClass(AbstractHorse.class, m.getBoundingBox().inflate(48), h -> !h.entityTags().contains(TAG)).size();
+            if (horses >= HORSES) LEFT.add(m);
+            else stay(m);
+        }
+        stay(r);
+        r.addTag(SETTLED);
+        STATS.joined++;
     }
 
+    /** So many horses a place keeps of those that travellers come on. */
+    private static final int HORSES = 4;
+
+    private static void stay(Entity e) {
+        e.removeTag(TAG);
+        if (e instanceof Mob mob) mob.setPersistenceRequired();
+    }
+
+    /** Whether the place where somebody arrives has more beds than villagers, as far as it is loaded. */
+    private static boolean room(ServerLevel level, Trip t) {
+        SettlementPlan p = SettlementPlanner.peek(t.dest.id());
+        double x = t.destX(), z = t.destZ(), y = t.mover.getY();
+        int r = p != null && !p.rejected ? Math.min(p.radius, p.coreRadius + 32) : 48;
+        long beds = 0;
+        PoiManager poi = level.getPoiManager();
+        for (int cz = (int) Math.floor(z - r) >> 4; cz <= (int) Math.floor(z + r) >> 4; cz++)
+            for (int cx = (int) Math.floor(x - r) >> 4; cx <= (int) Math.floor(x + r) >> 4; cx++)
+                if (level.getChunkSource().getChunkNow(cx, cz) != null) beds += poi.getInChunk(h -> h.is(PoiTypes.HOME), new ChunkPos(cx, cz), PoiManager.Occupancy.ANY).count();
+        // (the crew of a caravan sits on it and does not live here)
+        return level.getEntitiesOfClass(Villager.class, new AABB(x - r, y - 64, z - r, x + r, y + 64, z + r), v -> !v.isNoAi() && !v.entityTags().contains(TAG)).size() < beds;
+    }
+
+    /** There is no bed for it: a rest at the inn or in the middle of the place, then on along another road, or back along the same where there is no other. */
+    private static void goOn(Trip t) {
+        STATS.wentOn++;
+        List<RoadNetwork.PlacedLink> ways = new ArrayList<>();
+        for (RoadNetwork.PlacedLink q : RoadNetwork.linksOf(t.dest)) if (q.l().key != t.link.key && q.l().joins()) ways.add(q);
+        RoadNetwork.PlacedLink q = ways.isEmpty() ? null : ways.get(RNG.nextInt(ways.size()));
+        Trip n = q == null ? new Trip(t.mover, t.link, t.shift, !t.toB, t.kind) : new Trip(t.mover, q.l(), t.destShift + q.shiftX(), q.l().a.id() == t.dest.id(), t.kind);
+        n.rider = t.rider;
+        n.started = tick;
+        n.leaves = t.dest;
+        n.leavesShift = t.destShift;
+        n.rested = true;
+        n.restUntil = tick + 600 + RNG.nextInt(1200);
+        TRIPS.put(n.mover.getUUID(), n);
+        double x = t.destX(), z = t.destZ();
+        SettlementPlan p = SettlementPlanner.peek(t.dest.id());
+        if (p == null || p.rejected) return;
+        double least = Double.MAX_VALUE;
+        for (BuildingSite b : p.buildings) {
+            double bx = b.worldX(b.width() / 2, -2) + 0.5 + t.destShift, bz = b.worldZ(b.width() / 2, -2) + 0.5, d = Math.hypot(bx - n.mover.getX(), bz - n.mover.getZ());
+            if (b.type() != BuildingType.INN || d >= least) continue;
+            least = d;
+            x = bx;
+            z = bz;
+        }
+        send(n.mover, new BlockPos((int) Math.floor(x), p.centreY, (int) Math.floor(z)));
+    }
+
+    /** Sends a walker, a trader or a horse to a place. */
+    private static void send(Entity m, BlockPos at) {
+        if (m instanceof Villager v) v.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(at, 0.55f, 1));
+        else if (m instanceof WanderingTrader w) w.setWanderTarget(at);
+        else if (m instanceof Mob mob) mob.getNavigation().moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 1.4);
+    }
+
+    /** Takes a traveller out of the world, and who rides on it. A bed or a place of work that a villager had claimed is free again. */
     private static void removeAll(Entity e) {
-        Entity root = e.getRootVehicle();
-        for (Entity p : root.getIndirectPassengers()) p.discard();
-        root.discard();
+        for (Entity p : List.copyOf(e.getPassengers())) if (!(p instanceof Player)) removeAll(p);
+        OWN.remove(e.getUUID());
+        if (e instanceof Villager v) for (var memory : Villager.POI_MEMORIES.keySet()) v.releasePoi(memory);
+        e.discard();
     }
 
     // ================================================================================================ spawning
@@ -399,7 +529,7 @@ public final class Travellers {
         if (places.isEmpty()) return;
         Place c = places.get(RNG.nextInt(places.size()));
         int x = (int) Math.floor(c.pass.line.x[c.i]), z = (int) Math.floor(c.pass.line.z[c.i]);
-        if (!level.hasChunk(x >> 4, z >> 4)) return;
+        if (!Loaded.at(level, x, z)) return;
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         if (!level.getFluidState(new BlockPos(x, y - 1, z)).isEmpty()) return;
         RoadNetwork.Link l = c.pass.link();
@@ -416,6 +546,21 @@ public final class Travellers {
         }
         float r = RNG.nextFloat();
         String kind = l.cls == RoadNetwork.PATH || r < 0.55f ? "walker" : r < 0.8f ? "rider" : "trader";
+        // somebody sets out: one who came as a traveller himself, if there is one
+        SettlementIndex.Settlement from = toB ? l.a : l.b;
+        int fromShift = toB ? shift : shift + l.bShift;
+        Villager old = kind.equals("walker") ? settled(level, from, fromShift, ax, y, az) : null;
+        if (old != null) {
+            old.addTag(TAG);
+            OWN.add(old.getUUID());
+            Trip t = new Trip(old, l, shift, toB, kind);
+            t.leaves = from;
+            t.leavesShift = fromShift;
+            t.started = tick;
+            TRIPS.put(old.getUUID(), t);
+            STATS.setOut++;
+            return;
+        }
         Entity mover;
         Entity rider = null;
         switch (kind) {
@@ -464,6 +609,16 @@ public final class Travellers {
         t.started = tick;
         TRIPS.put(mover.getUUID(), t);
         STATS.spawned++;
+    }
+
+    /** A resident of a place near a player who once came as a traveller and whom nobody would miss: without a name, no partner in trade, awake; or null. */
+    private static Villager settled(ServerLevel level, SettlementIndex.Settlement s, int shift, double ax, double y, double az) {
+        SettlementPlan p = SettlementPlanner.peek(s.id());
+        if (p == null || p.rejected || Math.hypot(p.centreX + shift - ax, p.centreZ - az) > p.radius + 96) return null;
+        List<Villager> all = level.getEntitiesOfClass(Villager.class, new AABB(ax - 96, y - 64, az - 96, ax + 96, y + 64, az + 96),
+                v -> v.entityTags().contains(SETTLED) && !v.entityTags().contains(TAG) && v.isAlive() && !v.isSleeping() && !v.isPassenger() && !v.isLeashed() && !v.hasCustomName() && v.getVillagerXp() == 0 && v.getTradingPlayer() == null
+                        && Math.hypot(v.getX() - p.centreX - shift, v.getZ() - p.centreZ) < p.radius);
+        return all.isEmpty() ? null : all.get(RNG.nextInt(all.size()));
     }
 
     private static void villager(ServerLevel level, Villager v, int x, int y, int z) {

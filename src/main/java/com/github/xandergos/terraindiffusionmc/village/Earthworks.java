@@ -40,6 +40,18 @@ final class Earthworks {
         return l.kind[i] != Layout.NONE && l.fill[i] != null || l.kind[i] == Layout.PLOT || Layout.walk(l.kind[i]) ? l.lv[i] >> 1 : l.t.g[i];
     }
 
+    /** The first block of air above the highest water that touches a column; far below everything where none does. */
+    private static int brim(Terrain t, int i) {
+        int x = i % t.w, z = i / t.w, high = Integer.MIN_VALUE;
+        for (int d = 0; d < 4; d++) {
+            int nx = x + DX[d], nz = z + DZ[d];
+            if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h) continue;
+            int j = nz * t.w + nx;
+            if (t.wy[j] != Terrain.DRY) high = Math.max(high, t.wy[j]);
+        }
+        return high;
+    }
+
     private static void terraces(Layout l, Palette pal, long seed, boolean yards) {
         Terrain t = l.t;
         int n = t.w * t.h;
@@ -101,6 +113,8 @@ final class Earthworks {
                 } else still[j] = true;
             }
         }
+        // no bank is dug away before a brook that stands higher
+        for (int i = 0; i < n; i++) if (seen[i] && now[i] < t.g[i] && free(l, i, true)) now[i] = Math.max(now[i], Math.min(t.g[i], brim(t, i)));
         // what is still an earth face of two blocks or more is held by a wall as well
         for (int i = 0; i < n; i++) {
             if (!seen[i] || !free(l, i, true) || wall[i]) continue;
@@ -201,7 +215,7 @@ final class Earthworks {
                         if (up > h) src[j] = from;
                         continue;
                     }
-                    int most = level + e + (l.kind[i] == Layout.WALL ? 6 : 0);
+                    int most = Math.max(level + e + (l.kind[i] == Layout.WALL ? 6 : 0), brim(t, j));   // never below water beside it
                     if (g > most) {
                         l.claim(wx, wz, Layout.BANK, 2 * most, l.owner[from]);
                         l.surface(wx, wz, null, null, dirt);
