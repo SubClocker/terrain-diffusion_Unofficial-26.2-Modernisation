@@ -392,7 +392,10 @@ final class Crossings {
                     }
                 }
             Footbridges.Job job = new Footbridges.Job(g.pal, rich, boats, daily, seed);
+            // a bare log will do at a poor place; where people can pay, and in paved streets, a carpenter or a mason builds
+            boolean bare = rich < (g.paved ? 0.25 : 0.45);
             for (Footbridges.Kind k : Footbridges.kinds(s, job, bank - s.wl(), deep, marsh, custom)) {
+                if (!bare && (k == Footbridges.Kind.LOG || k == Footbridges.Kind.LOGS)) continue;
                 Footbridges f = Footbridges.fit(t, s, k, job);
                 if (f == null || !stands(f) || k == Footbridges.Kind.ROOFED && !airy(f)) continue;
                 int e0 = end(f, 0), e1 = end(f, 1);

@@ -30,9 +30,10 @@ import net.minecraft.world.level.block.state.properties.SlabType;
  * ({@link #build}). Nothing stands in the water but posts and piers, and stepping stones where the water is one block deep and
  * too narrow for a boat.
  *
- * <p>Which kind it is follows what is at hand and what it costs: a log in the forest and at a poor place, slabs of stone where
- * the fields are full of them, a small vault where masons work, a roof over the planks in rich snowy country. The kinds are
- * the usual ones of old country footpaths; how they are shared out among the regions is a choice of the mod.
+ * <p>Which kind it is follows what is at hand and what it costs: a log in the forest and at a poor place, never in the
+ * streets of a rich one ({@link Crossings}), slabs of stone where the fields are full of them, a small vault where masons
+ * work, a roof over the planks in rich snowy country. The kinds are the usual ones of old country footpaths; how they are
+ * shared out among the regions is a choice of the mod.
  */
 final class Footbridges {
     enum Kind {
@@ -540,11 +541,15 @@ final class Footbridges {
         lantern(a, b);
     }
 
-    /** The height of a rail: it climbs with the deck, but runs straight from bank to bank where that is only half a block higher. */
+    /**
+     * The height of a rail: it climbs with the deck, but does not jump a block up and down for a column that lies half a block
+     * higher. On a small bridge it is one block high throughout and hides nothing of the deck.
+     */
     private int hand(int c) {
-        int top = level(at.from);
-        for (int q = at.from; q <= at.to; q++) top = Math.max(top, level(q));
-        return above(top - Math.min(level(at.from - 1), level(at.to + 1)) <= 1 ? top : level(c));
+        if (at.span() <= 3) return level(c) >> 1;
+        int y = above(level(c));
+        for (int q = c - 1; q <= c + 1; q += 2) if (q >= at.from - 1 && q <= at.to + 1 && level(q) == level(c) + 1) y = Math.max(y, above(level(q)));
+        return y;
     }
 
     /** A rail beside the deck: posts nailed to its edge every few steps and wherever it climbs, the last ones in the bank. */
@@ -562,7 +567,9 @@ final class Footbridges {
             boolean step = hand(c - 1) < foot || hand(c + 1) < foot;
             // at a poor place a stretch is missing now and then
             if (foot < g || !step && job.wealth < 0.25 && at.span() > 3 && u(c, 41 + r) < 0.14) continue;
-            if ((step || Math.floorMod(c - c0, 3) == 0) && foot - 1 >= g) set(c, foot - 1, r, fence());
+            // no post hangs into the way of a boat
+            boolean way = at.width >= 3 && (c == c0 || c == c1);
+            if ((step || Math.floorMod(c - c0, 3) == 0) && foot - 1 >= g + (way ? 1 : 0)) set(c, foot - 1, r, fence());
             set(c, foot, r, fence());
         }
     }
