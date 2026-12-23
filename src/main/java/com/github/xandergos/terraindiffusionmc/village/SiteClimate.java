@@ -165,17 +165,21 @@ public final class SiteClimate {
 
     /**
      * How well a climate from {@link #at} keeps stock through the year on grass and hay, 0..{@value #HERDING_BEST},
-     * where grain does not ripen: nothing below 200 degree-days above 5 degC a year, all from 900. Assumed limits, set
-     * by eye between coasts known for their sheep and coasts without any; not from a checked source.
+     * where grain does not ripen. The hamlets in a stretch of land ({@code SettlementIndex.accept}, this to the power of
+     * 1.5) grow in step with {@link #hay}.
      */
     static float herding(float[] c) {
         if (c == null || c[0] < -30f) return 0f;
-        return HERDING_BEST * hay(c) * smooth(warmth(c[1], c[2]), 0.75f, 0.25f) * (1f - smooth(c[0], 4000f, 5200f));
+        return HERDING_BEST * (float) Math.pow(hay(c), 2 / 3.0) * smooth(warmth(c[1], c[2]), 0.75f, 0.25f) * (1f - smooth(c[0], 4000f, 5200f));
     }
 
-    /** How far grass makes hay for the winter in a climate from {@link #at}, 0..1; the figures are at {@link #herding}. */
+    /**
+     * How far grass makes hay for the winter in a climate from {@link #at}, 0..1: nothing below 200 degree-days above
+     * 5 degC a year, all from 500, evenly in between. Assumed limits, set by eye between coasts known for their sheep and
+     * coasts without any; not from a checked source.
+     */
     static float hay(float[] c) {
-        return smooth(growingDegreeDays(c[1], c[2]), 200f, 900f) * smooth(c[4], 0.3f, 0.7f);
+        return Math.max(0f, Math.min(1f, (growingDegreeDays(c[1], c[2]) - 200f) / 300f)) * smooth(c[4], 0.3f, 0.7f);
     }
 
     /** The best {@link #herding}: hamlets twice as far apart as villages in the best farmland. */
