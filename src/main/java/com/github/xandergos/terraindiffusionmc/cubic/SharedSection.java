@@ -31,7 +31,7 @@ public final class SharedSection extends LevelChunkSection {
     private static final ConcurrentHashMap<Kind, SharedSection> ALL = new ConcurrentHashMap<>();
 
     public final BlockState block;
-    /** A block that light neither enters nor comes from. */
+    /** A block that gives no light and takes at least one level from what passes: rock, water, ice. */
     final boolean dark;
     private final Holder<Biome> biome;
     private final PalettedContainerFactory factory;
@@ -40,7 +40,7 @@ public final class SharedSection extends LevelChunkSection {
         super(new Fixed<>(kind.block, factory.blockStatesStrategy()), new Fixed<>(kind.biome, factory.biomeStrategy()));
         this.factory = factory;
         block = kind.block;
-        dark = block.getLightDampening() == 15 && block.getLightEmission() == 0 && !block.useShapeForLightOcclusion();
+        dark = block.getLightDampening() > 0 && block.getLightEmission() == 0 && !block.useShapeForLightOcclusion();
         biome = kind.biome;
     }
 

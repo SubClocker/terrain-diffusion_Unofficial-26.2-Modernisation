@@ -116,7 +116,7 @@ final class Worlds {
             must(bad == 0 && badC == 0, edits.size() + " blocks over the whole height after loading: " + bad + " wrong on the server, " + badC + " on the client");
         }
         packing(ctx, null, false, "title at the end");
-        say(wrong == 0 ? "RESULT pass" : "RESULT " + wrong + " wrong");
+        say(wrong == 0 ? "RESULT worlds: pass" : "RESULT worlds: " + wrong + " wrong");
     }
 
     static void quiet(TestSingleplayerContext sp) {

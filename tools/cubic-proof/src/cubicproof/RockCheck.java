@@ -27,20 +27,22 @@ import java.util.SplittableRandom;
  * section, and in a tall one; after every single step the light around the place must be the same, and now and then all of it:
  * a shaft and a tunnel block by block with torches, up to a column that is not there yet; that column arriving; explosions that
  * open several sections at once, connected or not; a whole section dug out and filled again; closed caves of shared air.
+ * Then the same in a deep sea, with lamps, lava and magma set and taken away.
  */
 final class RockCheck {
     private static final int N = 6, BOX = 17, DEEP = 170, HIGH = 60;
 
     static final class Scene implements LightChunkGetter {
-        final boolean tall;
+        final boolean tall, sea;
         final LevelHeightAccessor height;
         final int x0, base, z0;
         final ProtoChunk[] chunks = new ProtoChunk[N * N];
         final LevelLightEngine light;
 
         /** x0, base, z0: a corner of a section, the ground's height there. */
-        Scene(boolean tall, int x0, int base, int z0) {
+        Scene(boolean tall, boolean sea, int x0, int base, int z0) {
             this.tall = tall;
+            this.sea = sea;
             this.x0 = x0;
             this.base = base;
             this.z0 = z0;
@@ -54,15 +56,16 @@ final class RockCheck {
             WidePos.on = tall;
             ProtoChunk c = new ProtoChunk(new ChunkPos((x0 >> 4) + i % N, (z0 >> 4) + i / N), UpgradeData.EMPTY, height, LightCheck.FACTORY, null);
             LevelChunkSection[] s = c.getSections();
-            BlockState rock = Blocks.DEEPSLATE.defaultBlockState();
             int top = c.getSectionIndex(base);
-            for (int k = 0; k < top - 1; k++) {
+            for (int k = 0; k < (sea ? top : top - 1); k++) {
                 if (cave(i, top - k)) continue;
+                // the sea is flat, water in whole sections, with a floor of rock in steps from 5 to 12 sections down
+                BlockState rock = (sea && top - k < 5 + i % 8 ? Blocks.WATER : Blocks.DEEPSLATE).defaultBlockState();
                 if (s[k] instanceof SharedSection h) s[k] = h.of(rock);
                 else for (int q = 0; q < 4096; q++) s[k].setBlockState(q & 15, q >> 8, q >> 4 & 15, rock, false);
             }
             BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-            for (int q = 0; q < 256; q++) {
+            for (int q = 0; q < 256 && !sea; q++) {
                 int bx = q & 15, bz = q >> 4, f = LightCheck.Scene.ground(i % N * 16 + bx, i / N * 16 + bz) - 4;
                 for (int y = -16; y < f; y++) c.setBlockState(p.set(c.getPos().getMinBlockX() + bx, base + y, c.getPos().getMinBlockZ() + bz), Blocks.STONE.defaultBlockState(), 0);
             }
@@ -93,6 +96,11 @@ final class RockCheck {
             if (c == null || y < -DEEP || y >= HIGH) return false;
             c.setBlockState(p.set(x0 + x, base + y, z0 + z), b.defaultBlockState(), 0);
             return true;
+        }
+
+        Block block(int x, int y, int z) {
+            WidePos.on = tall;
+            return at(x, z).getBlockState(p.set(x0 + x, base + y, z0 + z)).getBlock();
         }
 
         void run() {
@@ -227,9 +235,9 @@ final class RockCheck {
         step(x, y, z);
     }
 
-    private void story(long seed, int x0, int base, int z0) {
-        a = new Scene(false, 0, 592, 0);
-        b = new Scene(true, x0, base, z0);
+    private void story(long seed, boolean sea, int x0, int base, int z0) {
+        a = new Scene(false, sea, 0, 592, 0);
+        b = new Scene(true, sea, x0, base, z0);
         SplittableRandom r = new SplittableRandom(seed);
         what = "start";
         for (Scene s : new Scene[]{a, b}) {
@@ -319,9 +327,24 @@ final class RockCheck {
             step(72, -100, 40);
             all();
         }
+        what = "lights in the deep, set and taken away";
+        for (int i = 0; i < 12; i++) {
+            int lx = r.nextInt(2, N * 16 - 2), ly = r.nextInt(-DEEP + 10, -20), lz = r.nextInt(2, N * 16 - 2);
+            Block lamp = new Block[]{Blocks.SEA_LANTERN, Blocks.MAGMA_BLOCK, Blocks.LAVA, Blocks.TORCH}[i % 4], old = a.block(lx, ly, lz);
+            set(lx, ly, lz, lamp);
+            step(lx, ly, lz);
+            set(lx + 1, ly, lz, Blocks.AIR);
+            set(lx - 1, ly, lz, Blocks.GLASS);
+            step(lx, ly, lz);
+            if (i % 3 != 0) {
+                set(lx, ly, lz, old);
+                step(lx, ly, lz);
+            }
+        }
+        all();
         what = "filled again";
         for (int k = 0; k < 4096; k++) {
-            set(16 + (k & 15), -9 * 16 + (k >> 8), 16 + (k >> 4 & 15), Blocks.STONE);
+            set(16 + (k & 15), -9 * 16 + (k >> 8), 16 + (k >> 4 & 15), sea ? Blocks.WATER : Blocks.STONE);
             if (k % 700 == 0 || k == 4095) step(16 + (k & 15), -9 * 16 + (k >> 8), 16 + (k >> 4 & 15));
         }
         all();
@@ -340,11 +363,11 @@ final class RockCheck {
         int[][] at = {{0, 0, 0}, {0, 8_000, 0}, {0, -10_000, 0}, {(WidePos.NX / 2 >> 4 << 4) - N * 16, 11_904, (WidePos.NZ / 2 >> 4 << 4) - N * 16}, {-(WidePos.NX / 2 >> 4 << 4), -10_880, -(WidePos.NZ / 2 >> 4 << 4)}};
         int bad = 0, n = Integer.getInteger("n", 1), first = Integer.getInteger("seed", 0);
         at = Arrays.copyOf(at, Integer.getInteger("places", at.length));
-        for (int seed = first; seed < first + n; seed++) for (int[] q : at) {
+        for (int seed = first; seed < first + n; seed++) for (int[] q : at) for (boolean sea : new boolean[]{false, true}) {
             RockCheck c = new RockCheck();
-            c.story(seed, q[0], q[1], q[2]);
+            c.story(seed, sea, q[0], q[1], q[2]);
             bad += c.wrong;
-            System.out.printf("[rock] seed %d at %s: %d steps, %,d light values, %d comparisons different; at the end %s%n", seed, Arrays.toString(q), c.steps, c.values, c.wrong, c.records);
+            System.out.printf("[rock] seed %d %s at %s: %d steps, %,d light values, %d comparisons different; at the end %s%n", seed, sea ? "sea" : "rock", Arrays.toString(q), c.steps, c.values, c.wrong, c.records);
         }
         System.out.println("[rock] RESULT " + (bad == 0 ? "pass" : bad + " different"));
     }

@@ -18,10 +18,14 @@ import java.util.List;
  * Which sections of a tall column the light engine hears of.
  *
  * <p>It keeps a record for every section with blocks and for the 26 around it, so that light can spread there. Kilometres of
- * solid rock would cost some 300 kB a column and hold no light at all. So a shared section of dark rock is only reported while one
- * of the 26 sections around it is nothing but air; other sections with blocks report themselves, and their records reach the
- * rock beside them. The air sections that have a record are the same as in the game, and what is asked of rock without one is
- * answered by the next record above it, which is dark rock too.
+ * solid rock or deep sea would cost some 300 kB a column and hold no light at all. So a shared section of rock or water is only
+ * reported while one of the 26 sections around it is nothing but air. All others report themselves.
+ *
+ * <p>Why nothing is lost: light starts at a lamp or in a cell the sun shines on, and loses at least one level a block, so it
+ * ends within 15 blocks, that is in the 26 sections around the one it starts in. That one is never a shared one of rock or
+ * water. If it is air, what is lit beside it is reported by the rule; if it is any other, it is reported itself, and its record
+ * reaches the 26 around. What is asked of a section without a record is answered by the next record above it, whose lowest
+ * layer is dark for the same reason.
  */
 public final class BuriedRock {
     private BuriedRock() {

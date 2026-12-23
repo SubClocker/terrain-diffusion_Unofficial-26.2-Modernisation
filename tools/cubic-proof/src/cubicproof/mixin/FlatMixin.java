@@ -22,7 +22,7 @@ import java.util.concurrent.CompletableFuture;
 @Mixin(FlatLevelSource.class)
 public class FlatMixin {
     @Inject(method = "fillFromNoise", at = @At("HEAD"), cancellable = true)
-    private void cubicproof$land(Blender b, RandomState r, StructureManager sm, ChunkAccess c, CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
+    private void cubicproof$land(Blender b, RandomState rs, StructureManager sm, ChunkAccess c, CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
         if (cubicproof.cubes.Cubes.ON) return;
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         Heightmap a = c.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG), w = c.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
@@ -41,7 +41,8 @@ public class FlatMixin {
             BlockState top = (strip == Land.SEA ? Blocks.GRASS_BLOCK : strip == Land.TOP ? Blocks.SNOW_BLOCK : Blocks.DEEPSLATE).defaultBlockState();
             for (int y = tall ? rest : f - 6; y < f; y++) cubicproof$put(c, p.set(bx, y, bz), y == f - 1 ? top : deep, a, w);
             if (strip == Land.CAVE) {
-                int roof = f + 14 + (bx * 7 + bz * 5 & 3);
+                double r = Math.hypot(Math.floorMod(bx + 512, 1024) - 512, Math.floorMod(bz + 512, 1024) - 512); // a hall of 40 blocks round, closed all about
+                int roof = f + (r > 40 ? 0 : (int) (14 - r * r / 160) + (bx * 7 + bz * 5 & 3));
                 for (int y = roof; y < Land.BASE[Land.CAVE] + 64; y++) cubicproof$put(c, p.set(bx, y, bz), deep, a, w);
                 int g = Land.floor(bx, bz, Land.SEA);
                 for (int y = -48; y < g; y++) cubicproof$put(c, p.set(bx, y, bz), (y == g - 1 ? Blocks.GRASS_BLOCK : Blocks.STONE).defaultBlockState(), a, w);

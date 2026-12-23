@@ -9,6 +9,24 @@ public class LinkCheck implements PreLaunchEntrypoint {
         String l = System.getProperty("td.link");
         if (l == null) return;
         int bad = 0;
+        if (l.startsWith("@")) { // a file with class names: only loaded, for a comparison of what the mixins make of them (-Dmixin.debug.export=true)
+            int n = 0;
+            try {
+                for (String c : java.nio.file.Files.readAllLines(java.nio.file.Path.of(l.substring(1)))) {
+                    try {
+                        Class.forName(c, false, LinkCheck.class.getClassLoader());
+                        n++;
+                    } catch (Throwable t) {
+                        System.out.println("[link] not loaded: " + c + " " + t.toString().lines().findFirst().orElse(""));
+                    }
+                }
+            } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+            System.out.println("[link] " + n + " classes loaded");
+            System.out.flush();
+            Runtime.getRuntime().halt(0);
+        }
         for (String n : l.split(",")) {
             try {
                 Class<?> c = Class.forName(n, false, LinkCheck.class.getClassLoader());

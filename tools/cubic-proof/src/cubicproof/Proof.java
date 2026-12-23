@@ -1,5 +1,6 @@
 package cubicproof;
 
+import com.github.xandergos.terraindiffusionmc.cubic.WidePos;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -22,9 +23,20 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** The first proof of worlds of 23,088 blocks: place, light, draw, break, save and load at +8,000, 0 and -10,000. */
+/** The first proof of worlds of 23,088 blocks: place, light, draw, break, save and load at the highest block, +8,000, 0, -10,000 and the lowest block. */
 public class Proof implements FabricClientGameTest {
-    static final String[] NAMES = {"sea_0", "summit_8000", "pit_-10000", "cave_-10000"};
+    /** Where to stand and which way to look; first says what to build there. The strips of the land lie 1,024 blocks apart. */
+    record Spot(String name, int x, int y, float yaw, float pitch, boolean sky, String... first) {
+    }
+
+    static final Spot[] SPOTS = {
+            new Spot("summit_8000", 1024, 8_000, -20, 12, true),
+            new Spot("pit_-10000", 2048, -10_000, -20, 12, true),
+            new Spot("cave_-10000", 3072, -10_000, -20, 12, false),
+            new Spot("sea_0", 0, 0, -20, 12, true),
+            new Spot("highest_11983", 40, WidePos.MAX_Y, -20, 50, true, "fill 36 11982 -4 44 11982 8 minecraft:stone_bricks"),
+            new Spot("lowest_-11103", -40, WidePos.MIN_Y + 1, -20, 12, false, "fill -45 -11103 -5 -31 -11100 9 minecraft:air", "fill -45 -11104 -5 -31 -11104 9 minecraft:bedrock"),
+    };
     int wrong;
 
     static void say(String s) {
@@ -54,6 +66,7 @@ public class Proof implements FabricClientGameTest {
             new cubicproof.cost.CostRun().run(ctx);
             return;
         }
+        if (System.getProperty("td.run", "").equals("all")) new Worlds().run(ctx);
         TestWorldSave save;
         try (TestSingleplayerContext sp = create(ctx, "metre")) {
             save = sp.getWorldSave();
@@ -63,9 +76,7 @@ public class Proof implements FabricClientGameTest {
             say("the world is open again");
             again(ctx, sp);
         }
-        say(wrong == 0 ? "pictures: pass" : "pictures: " + wrong + " wrong");
-        if (System.getProperty("td.run", "").equals("all")) new Worlds().run(ctx);
-        else say("RESULT done");
+        say(wrong == 0 ? "RESULT pictures: pass" : "RESULT pictures: " + wrong + " wrong");
     }
 
     public static TestSingleplayerContext create(ClientGameTestContext ctx, String preset) {
@@ -103,41 +114,58 @@ public class Proof implements FabricClientGameTest {
         server.runCommand("weather clear 1000000");
         server.runCommand("time set 6000");
         say("world " + server.computeOnServer(s -> s.overworld().getMinY() + " to " + s.overworld().getMaxY() + ", " + s.overworld().getSectionsCount() + " sections"));
-        ctx.getInput().pressKey(InputConstants.KEY_F3);
-        for (int strip : new int[]{Land.TOP, Land.PIT, Land.CAVE, Land.SEA}) {
+        for (Spot q : SPOTS) {
             long t0 = System.nanoTime();
-            int x = strip * 1024, y = Land.BASE[strip];
-            server.runCommand("tp @a " + x + ".5 " + y + " 0.5 -20 12");
-            ctx.waitTicks(20);
-            final int fx = x;
-            ctx.waitFor(mc -> mc.level.hasChunk(fx >> 4, 0) && !mc.level.getBlockState(new BlockPos(fx, y - 1, 0)).isAir(), 1200);
-            settle(ctx, 200);
+            int x = q.x, y = q.y;
+            stand(ctx, sp, q);
             BlockPos torch = new BlockPos(x + 2, y, 3), stone = new BlockPos(x - 1, y, 4), gone = new BlockPos(x, y, 5);
             place(ctx, server, "torch", torch);
             place(ctx, server, "bricks", stone);
             place(ctx, server, "bricks", stone.above());
             place(ctx, server, "gold_block", gone);
             for (boolean srv : new boolean[]{true, false}) {
-                String who = NAMES[strip] + (srv ? " server: " : " client: ");
+                String who = q.name + (srv ? " server: " : " client: ");
                 must(both(ctx, sp, torch, srv).is(Blocks.TORCH), who + "torch by hand at " + torch.toShortString());
-                must(both(ctx, sp, stone.above(), srv).is(Blocks.BRICKS), who + "stone on stone");
+                must(both(ctx, sp, y == WidePos.MAX_Y ? stone : stone.above(), srv).is(Blocks.BRICKS), who + "stone on stone");
                 must(both(ctx, sp, gone, srv).is(Blocks.GOLD_BLOCK), who + "block to break is there");
             }
+            for (int i = 0; i < 2 && y == WidePos.MAX_Y; i++) must(both(ctx, sp, stone.above(), i == 0).is(Blocks.VOID_AIR), "nothing above the highest block");
             ctx.runOnClient(mc -> mc.gameMode.startDestroyBlock(gone, Direction.UP));
             ctx.waitTicks(8);
-            must(both(ctx, sp, gone, true).isAir() && both(ctx, sp, gone, false).isAir(), NAMES[strip] + " broken by hand on both sides");
+            must(both(ctx, sp, gone, true).isAir() && both(ctx, sp, gone, false).isAir(), q.name + " broken by hand on both sides");
             String ls = server.computeOnServer(s -> light(s.overworld(), torch) + ", 5 away " + light(s.overworld(), torch.offset(5, 0, 0)));
             String lc = ctx.computeOnClient(mc -> light(mc.level, torch) + ", 5 away " + light(mc.level, torch.offset(5, 0, 0)));
-            String want = strip == Land.CAVE ? "sky 0 block 14, 5 away sky 0 block 9" : "sky 15 block 14, 5 away sky 15 block 9";
-            must(ls.equals(want), NAMES[strip] + " light on the server: " + ls);
-            must(lc.equals(want), NAMES[strip] + " light on the client: " + lc);
+            String want = q.sky ? "sky 15 block 14, 5 away sky 15 block 9" : "sky 0 block 14, 5 away sky 0 block 9";
+            must(ls.equals(want), q.name + " light on the server: " + ls);
+            must(lc.equals(want), q.name + " light on the client: " + lc);
             settle(ctx, 200);
-            ctx.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));
+            sp.getServer().runCommand("item replace entity @p weapon.mainhand with minecraft:air");
+            ctx.runOnClient(mc -> {
+                mc.gui.hud.getChat().clearMessages(false);
+                mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            });
             ctx.waitTicks(4);
-            say("picture " + ctx.takeScreenshot(run + "_" + NAMES[strip]) + String.format(" after %.0f s, memory %d MB", (System.nanoTime() - t0) / 1e9,
+            String plain = ctx.takeScreenshot(run + "_" + q.name).toString();
+            ctx.getInput().pressKey(InputConstants.KEY_F3);
+            ctx.waitTicks(4);
+            say("pictures " + plain + " and " + ctx.takeScreenshot(run + "_" + q.name + "_f3") + String.format(" after %.0f s, memory %d MB", (System.nanoTime() - t0) / 1e9,
                     (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20));
+            ctx.getInput().pressKey(InputConstants.KEY_F3);
             ctx.runOnClient(mc -> mc.options.setCameraType(CameraType.FIRST_PERSON));
         }
+    }
+
+    /** Goes there and waits until the client has the ground and has drawn it. */
+    static void stand(ClientGameTestContext ctx, TestSingleplayerContext sp, Spot q) {
+        String tp = "tp @a " + q.x + ".5 " + q.y + " 0.5 " + q.yaw + " " + q.pitch;
+        for (int i = 0; i < (q.first.length > 0 ? 2 : 1); i++) {
+            sp.getServer().runCommand(tp);
+            ctx.waitTicks(20);
+            ctx.waitFor(mc -> mc.level.hasChunk(q.x >> 4, 0), 1200);
+            if (i == 0) for (String c : q.first) sp.getServer().runCommand(c); // then back to the place the player may have fallen from
+        }
+        ctx.waitFor(mc -> !mc.level.getBlockState(new BlockPos(q.x, q.y - 1, 0)).isAir(), 1200);
+        settle(ctx, 200);
     }
 
     static void place(ClientGameTestContext ctx, net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext server, String item, BlockPos p) {
@@ -149,20 +177,16 @@ public class Proof implements FabricClientGameTest {
 
     /** After saving and loading: the same blocks and the same light. */
     void again(ClientGameTestContext ctx, TestSingleplayerContext sp) {
-        for (int strip = 0; strip < 4; strip++) {
-            int x = strip * 1024, y = Land.BASE[strip];
-            sp.getServer().runCommand("tp @a " + x + ".5 " + y + " 0.5 -20 12");
-            ctx.waitTicks(20);
-            ctx.waitFor(mc -> mc.level.hasChunk(x >> 4, 0) && !mc.level.getBlockState(new BlockPos(x, y - 1, 0)).isAir(), 1200);
-            settle(ctx, 200);
+        for (Spot q : SPOTS) {
+            int x = q.x, y = q.y;
+            stand(ctx, sp, new Spot(q.name, x, y, q.yaw, q.pitch, q.sky));
             BlockPos torch = new BlockPos(x + 2, y, 3), stone = new BlockPos(x - 1, y, 4), gone = new BlockPos(x, y, 5);
             for (boolean srv : new boolean[]{true, false})
-                must(both(ctx, sp, torch, srv).is(Blocks.TORCH) && both(ctx, sp, stone.above(), srv).is(Blocks.BRICKS) && both(ctx, sp, gone, srv).isAir(),
-                        NAMES[strip] + (srv ? " server" : " client") + " after loading");
-            String want = strip == Land.CAVE ? "sky 0 block 9" : "sky 15 block 9";
+                must(both(ctx, sp, torch, srv).is(Blocks.TORCH) && both(ctx, sp, y == WidePos.MAX_Y ? stone : stone.above(), srv).is(Blocks.BRICKS) && both(ctx, sp, gone, srv).isAir(),
+                        q.name + (srv ? " server" : " client") + " after loading");
+            String want = q.sky ? "sky 15 block 9" : "sky 0 block 9";
             String l = ctx.computeOnClient(mc -> light(mc.level, torch.offset(5, 0, 0)));
-            must(l.equals(want), NAMES[strip] + " light after loading: " + l);
-            say("picture " + ctx.takeScreenshot("b_" + NAMES[strip]));
+            must(l.equals(want), q.name + " light after loading: " + l);
         }
     }
 }

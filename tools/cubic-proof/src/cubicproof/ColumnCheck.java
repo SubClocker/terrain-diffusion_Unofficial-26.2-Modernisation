@@ -39,7 +39,7 @@ final class ColumnCheck {
             if (!ok) bad++;
             System.out.printf("[columns] ground at %,d, %s: %.1f kB a column besides its surface of %.1f kB, %s%n", ground, kind, b / 1000, surface / 1000, ok ? "ok" : "TOO MUCH, most is " + MOST / 1000 + " kB");
         }
-        if (light(0) + light(8_000) > 2 * MOST) {
+        if (light(0, 0) + light(8_000, 0) + light(0, 10_900) > 3 * MOST) {
             System.out.println("[columns] light: TOO MUCH, most is " + MOST / 1000 + " kB");
             bad++;
         }
@@ -126,12 +126,15 @@ final class ColumnCheck {
     }
 
     /** The light engine keeps a record for each section that is not air. */
-    private static double light(int ground) {
+    private static double light(int ground, int sea) {
         int n = 15; // columns square
         Map<ChunkPos, ProtoChunk> all = new HashMap<>();
         for (int i = 0; i < n * n; i++) {
             ChunkPos p = new ChunkPos(i % n, i / n);
-            ProtoChunk c = column(p, ground);
+            ProtoChunk c = column(p, ground - sea);
+            LevelChunkSection[] s = c.getSections();
+            for (int k = c.getSectionIndex(ground - sea); k < c.getSectionIndex(ground); k++)
+                if (s[k] instanceof SharedSection h) s[k] = h.of(Blocks.WATER.defaultBlockState());
             c.initializeLightSources();
             all.put(p, c);
         }
@@ -156,7 +159,7 @@ final class ColumnCheck {
         light.runLightUpdates();
         double ms = (System.nanoTime() - t) / 1e6 / (n * n);
         double b = (used() - before) / (double) (n * n);
-        System.out.printf("[columns] light, ground at %,d: %.1f kB a column (%d x %d columns, %d sections with blocks each), %.1f ms each%n", ground, b / 1000, n, n, column(new ChunkPos(0, 0), ground).getSectionIndex(ground), ms);
+        System.out.printf("[columns] light, %s at %,d: %.1f kB a column (%d x %d columns, %d sections with blocks each), %.1f ms each%n", sea > 0 ? "sea of " + sea + " blocks" : "ground", ground, b / 1000, n, n, column(new ChunkPos(0, 0), ground).getSectionIndex(ground), ms);
         if (light.getRawBrightness(new BlockPos(100, ground, 100), 0) != 15) System.out.println("[columns] and it is dark on the ground");
         return b;
     }
