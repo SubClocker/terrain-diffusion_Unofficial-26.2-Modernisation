@@ -785,7 +785,7 @@ public final class GrowthCheck {
     /** A game folder with empty files in place of the terrain models, which are never asked here: else the game would fetch them, two gigabytes. */
     private static void standIns(Path game) throws java.io.IOException {
         Path models = Files.createDirectories(game.resolve("terrain-diffusion-models")), config = Files.createDirectories(game.resolve("config")).resolve("terrain-diffusion-mc.properties");
-        if (!Files.exists(config)) Files.writeString(config, "validate_model=false\n");
+        if (!Files.exists(config) || !Files.readString(config).contains("validate_model=false")) Files.writeString(config, "validate_model=false\n");
         for (String n : new String[]{"base_model.onnx", "coarse_model.onnx", "decoder_model.onnx", "pipeline_data.json"}) if (!Files.exists(models.resolve(n))) Files.createFile(models.resolve(n));
         Path numbers = models.resolve("world_pipeline_config.json");
         if (!Files.exists(numbers)) Files.writeString(numbers, """

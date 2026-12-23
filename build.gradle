@@ -262,7 +262,7 @@ def villageCheck = tasks.register('villageCheck', JavaExec) {
     args folder.path, '220', '8'
     systemProperty 'fields', 'true'
     maxHeapSize = '450m'
-    doFirst { folder.mkdirs() }
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (the check puts empty files where the game would fetch the terrain models)
 }
 check.dependsOn villageCheck
 
