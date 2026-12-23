@@ -34,6 +34,22 @@ public final class Loaded {
     }
 
     /**
+     * Whether every chunk with a block column from (x0, z0) to (x1, z1) is finished, for what the game itself does near its
+     * players: in worlds that are not this mod's the answer is always yes, so that nothing changes there.
+     */
+    public static boolean land(ServerLevel level, int x0, int z0, int x1, int z1) {
+        for (int x = x0 >> 4; x <= x1 >> 4; x++)
+            for (int z = z0 >> 4; z <= z1 >> 4; z++)
+                if (!at(level, x << 4, z << 4)) return !SeaLevelShift.isOurs(level.getChunkSource().getGenerator());
+        return true;
+    }
+
+    /** As {@link #land}, for what lies within {@code by} blocks of a place. */
+    public static boolean landAround(ServerLevel level, BlockPos pos, int by) {
+        return land(level, pos.getX() - by, pos.getZ() - by, pos.getX() + by, pos.getZ() + by);
+    }
+
+    /**
      * Whether the terrain tiles within {@code reach} blocks of column (x, z) are at hand. Tiles are kept only while the game
      * runs: in a world that is opened again the land is there, but not the tiles it was made from, and whoever asks for one
      * waits until the terrain models have made it anew. The server's thread asks here first. What is missing is made in the
