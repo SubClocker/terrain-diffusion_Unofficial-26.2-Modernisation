@@ -166,9 +166,12 @@ final class House {
     private boolean turret;
 
     /** Side of the second street: -1 left, 1 right, 0 none. */
-    private int corner() { return type != BuildingType.CORNER_HOUSE ? 0 : k.s.side() == 'R' ? 1 : -1; }
+    private int corner() { return type != BuildingType.CORNER_HOUSE && (type != BuildingType.TAVERN || k.s.side() == 0) ? 0 : k.s.side() == 'R' ? 1 : -1; }
 
-    private boolean shopHouse() { return type == BuildingType.SHOP_HOUSE || corner() != 0 && k.roll(191) < 0.7; }
+    /** Corner houses that keep no shop: a good half of them is a tavern with its door at the corner. */
+    private boolean cornerTavern() { return type == BuildingType.CORNER_HOUSE && k.roll(191) >= 0.7 && k.roll(607) < 0.6; }
+
+    private boolean shopHouse() { return type == BuildingType.SHOP_HOUSE || type == BuildingType.CORNER_HOUSE && k.roll(191) < 0.7; }
 
     private boolean town() { return lane() || corner() != 0 || type == BuildingType.ROW_HOUSE || type == BuildingType.SHOP_HOUSE || joinL || joinR; }
 
@@ -1034,7 +1037,7 @@ final class House {
         else if (low2 != null) this.in.kitchen(this.in.room(low2.grow(-1), 0, ground));
     }
 
-    private boolean inn() { return type == BuildingType.TAVERN || type == BuildingType.INN || type == BuildingType.HOTEL; }
+    private boolean inn() { return type == BuildingType.TAVERN || type == BuildingType.INN || type == BuildingType.HOTEL || cornerTavern(); }
 
     private void mill(Room g) {
         int[] c = g.wallSpot(Direction.SOUTH);

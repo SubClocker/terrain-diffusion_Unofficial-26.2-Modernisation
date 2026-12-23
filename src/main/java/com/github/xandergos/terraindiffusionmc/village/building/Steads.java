@@ -56,7 +56,7 @@ final class Steads {
     static void draw(BuildingSite s, BuildingCanvas c) {
         Steads h = new Steads(new Kit(s, c));
         Plan p = h.choose();
-        if (p == Plan.HOUSE) { if (!h.flatLand) House.draw(s, c); else if (h.tavern) Low.draw(s, c); else Ranges.draw(s, c); return; }
+        if (p == Plan.HOUSE) { if (!h.flatLand || s.side() != 0) House.draw(s, c); else if (h.tavern) Low.draw(s, c); else Ranges.draw(s, c); return; }
         h.build(p);
         h.k.stage(30);
         h.yard.garden();
@@ -64,7 +64,7 @@ final class Steads {
     }
 
     private boolean fits(Plan p) {
-        boolean town = k.s.joinLeft() || k.s.joinRight() || k.s.joinBack() || k.s.arcade() || k.s.floors() > 2;
+        boolean town = k.s.side() != 0 || k.s.joinLeft() || k.s.joinRight() || k.s.joinBack() || k.s.arcade() || k.s.floors() > 2;
         return switch (p) {
             case HOUSE -> true;
             case YARD -> !town && w >= 16;

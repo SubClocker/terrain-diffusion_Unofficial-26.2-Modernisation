@@ -141,7 +141,7 @@ final class Life {
     private void trade(Face front, Box low) {
         double q = k.roll(60) * 16;
         Trade t = q < Trade.values().length - 1 ? Trade.values()[1 + (int) q] : Trade.NONE;
-        if (t == Trade.NONE || k.s.type() == BuildingType.TAVERN || k.s.type() == BuildingType.INN) return;
+        if (t == Trade.NONE || k.s.type() == BuildingType.TAVERN || k.s.type() == BuildingType.INN || !k.s.type().dwelling()) return;
         List<Integer> s = spots(front, 3);
         Face a = front;
         if (s.size() < 2 || t == Trade.BEES || t == Trade.POTTER || t == Trade.CARTER || t == Trade.WEAVER) {   // no room at the street, or better away from it

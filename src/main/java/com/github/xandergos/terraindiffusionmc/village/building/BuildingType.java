@@ -165,7 +165,13 @@ public enum BuildingType {
 
     // ---- street furniture with a footprint --------------------------------------------------------------------------
     MARKET_STALL(Siting.SQUARE, 3, sizes(3, 3, 5, 3), sleeps(0, 0), plot(0, 0, false, 'F')),
-    WELL(Siting.SQUARE, 5, sizes(3, 3, 5, 5), sleeps(0, 0), plot(0, 0, false, (char) 0));
+    WELL(Siting.SQUARE, 5, sizes(3, 3, 5, 5), sleeps(0, 0), plot(0, 0, false, (char) 0)),
+
+    // ---- ranges for a garrison, in the ward of a castle or beside a gate; the planner never puts them at a street by itself ----
+    /** Racks, chests and the grinding bench behind thick walls. */
+    ARMOURY(Siting.PLOT, 9, sizes(9, 8, 11, 9, 7, 7), sleeps(0), plot(1, 0, true, (char) 0)),
+    /** A small warm room for the watch. */
+    GUARDROOM(Siting.PLOT, 8, sizes(7, 7, 9, 8, 8, 7), sleeps(1), plot(1, 0, true, (char) 0));
 
     /** Where in a settlement a type is sited (the planner's rule; see {@code SettlementPlanner}). */
     public enum Siting {

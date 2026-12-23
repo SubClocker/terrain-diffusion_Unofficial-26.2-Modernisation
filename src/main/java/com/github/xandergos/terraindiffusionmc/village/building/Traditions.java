@@ -42,7 +42,9 @@ final class Traditions {
             double low = switch (t) { case STEPPE -> 0.95; case BOREAL -> 0.6; case NORTH_COAST -> TURF; case SAVANNA -> 0.95; case TROPICS -> 0.65; case DESERT -> 0.4; case HIGHLAND -> 0.24; case COAST, INLAND -> 0.14; default -> 0.1; };
             on(t, storeys(Ranges::draw, low), BuildingType.HOUSE, BuildingType.FARMHOUSE);
         }
-        for (Tradition t : Tradition.values()) on(t, Barn::draw, BuildingType.BARN, BuildingType.HAY_BARN, BuildingType.STABLE, BuildingType.CART_SHED);
+        for (Tradition t : Tradition.values()) on(t, Barn::draw, BuildingType.BARN, BuildingType.HAY_BARN, BuildingType.CART_SHED);
+        // with its back to a wall it is a range in the ward of a castle
+        BuildingCatalogue.register(BuildingType.STABLE, (s, c) -> { if (s.joinBack()) Quarters.draw(s, c); else Barn.draw(s, c); });
         for (Tradition t : Tradition.values()) on(t, Small::draw, BuildingType.COOP, BuildingType.SHED, BuildingType.DOVECOTE, BuildingType.ROOT_CELLAR, BuildingType.GRANARY);
         on(Tradition.NORTH_COAST, storeys(Ranges::draw, 1), BuildingType.FARMHOUSE);
         for (Tradition t : Tradition.values()) on(t, Courtyard::draw, BuildingType.COURTYARD_HOUSE);
@@ -52,7 +54,9 @@ final class Traditions {
         for (BuildingType t : new BuildingType[]{BuildingType.WATERMILL, BuildingType.WINDMILL}) BuildingCatalogue.register(t, Craft::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT, BuildingType.SMELTER, BuildingType.QUARRY, BuildingType.BRICKWORKS, BuildingType.CHARCOAL_BURNERS,
                 BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS, BuildingType.NET_SHED}) BuildingCatalogue.register(t, Industry::draw);
-        for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.BARRACKS, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Garrison::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.ARMOURY, BuildingType.GUARDROOM}) BuildingCatalogue.register(t, Quarters::draw);
+        BuildingCatalogue.register(BuildingType.BARRACKS, (s, c) -> { if (s.joinBack()) Quarters.draw(s, c); else Garrison.draw(s, c); });
+        for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Garrison::draw);
         BuildingCatalogue.register(BuildingType.HOTEL, House::draw);
         BuildingCatalogue.register(BuildingType.CORNER_HOUSE, House::draw);
         BuildingCatalogue.register(BuildingType.PASSAGE_HOUSE, House::draw);
