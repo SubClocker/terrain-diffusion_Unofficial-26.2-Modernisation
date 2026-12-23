@@ -1021,16 +1021,17 @@ final class GroundDetail {
             for (int cj = cj0; cj <= cj1; cj++) {
                 RiverRouter.CellRivers cr = router.cell(ci, cj);
                 if (cr.isEmpty()) continue;
+                int oz = z0 - cr.oi * scale, ox = x0 - cr.oj * scale;   // the window as the cell's rivers count it
                 for (RiverRouter.Lake lk : cr.lakes) {
-                    int r0 = Math.max(0, (int) Math.floor((lk.minI - marginPx) * scale) - z0);
-                    int r1 = Math.min(H2, (int) Math.ceil((lk.maxI + marginPx) * scale) - z0 + 1);
-                    int c0 = Math.max(0, (int) Math.floor((lk.minJ - marginPx) * scale) - x0);
-                    int c1 = Math.min(W2, (int) Math.ceil((lk.maxJ + marginPx) * scale) - x0 + 1);
-                    if (r0 < r1 && c0 < c1) lakeFade(fade, floorMin, preCarve, lk, r0, r1, c0, c1, W2, z0, x0, scale, clampDist);
+                    int r0 = Math.max(0, (int) Math.floor((lk.minI - marginPx) * scale) - oz);
+                    int r1 = Math.min(H2, (int) Math.ceil((lk.maxI + marginPx) * scale) - oz + 1);
+                    int c0 = Math.max(0, (int) Math.floor((lk.minJ - marginPx) * scale) - ox);
+                    int c1 = Math.min(W2, (int) Math.ceil((lk.maxJ + marginPx) * scale) - ox + 1);
+                    if (r0 < r1 && c0 < c1) lakeFade(fade, floorMin, preCarve, lk, r0, r1, c0, c1, W2, oz, ox, scale, clampDist);
                 }
                 for (RiverRouter.Reach rc : cr.reaches) {
-                    if (rc.maxI + marginPx < z0 / (float) scale || rc.minI - marginPx > (z0 + H2) / (float) scale
-                            || rc.maxJ + marginPx < x0 / (float) scale || rc.minJ - marginPx > (x0 + W2) / (float) scale) {
+                    if (rc.maxI + marginPx < oz / (float) scale || rc.minI - marginPx > (oz + H2) / (float) scale
+                            || rc.maxJ + marginPx < ox / (float) scale || rc.minJ - marginPx > (ox + W2) / (float) scale) {
                         continue;
                     }
                     for (int k = 0; k + 1 < rc.n; k++) {
@@ -1042,19 +1043,19 @@ final class GroundDetail {
                                 + Math.max(rc.bank[k + 1], 2.5f * bm), rc.reachLimit[k + 1]);
                         float ext = Math.max(carvedA, carvedB) + clampDist;
                         float lim = ext / RES;
-                        int r0 = Math.max(0, (int) Math.floor((Math.min(ai, bi) - lim) * scale) - z0);
-                        int r1 = Math.min(H2, (int) Math.ceil((Math.max(ai, bi) + lim) * scale) - z0 + 1);
-                        int c0 = Math.max(0, (int) Math.floor((Math.min(aj, bj) - lim) * scale) - x0);
-                        int c1 = Math.min(W2, (int) Math.ceil((Math.max(aj, bj) + lim) * scale) - x0 + 1);
+                        int r0 = Math.max(0, (int) Math.floor((Math.min(ai, bi) - lim) * scale) - oz);
+                        int r1 = Math.min(H2, (int) Math.ceil((Math.max(ai, bi) + lim) * scale) - oz + 1);
+                        int c0 = Math.max(0, (int) Math.floor((Math.min(aj, bj) - lim) * scale) - ox);
+                        int c1 = Math.min(W2, (int) Math.ceil((Math.max(aj, bj) + lim) * scale) - ox + 1);
                         if (r0 >= r1 || c0 >= c1) continue;
                         float di = bi - ai, dj = bj - aj;
                         float l2 = di * di + dj * dj;
                         float ext2 = lim * lim;
                         float lvA = rc.level[k], lvB = rc.level[k + 1];
                         for (int r = r0; r < r1; r++) {
-                            float pi = (z0 + r + 0.5f) / scale;
+                            float pi = (oz + r + 0.5f) / scale;
                             for (int c = c0; c < c1; c++) {
-                                float pj = (x0 + c + 0.5f) / scale;
+                                float pj = (ox + c + 0.5f) / scale;
                                 float t = l2 > 0f ? ((pi - ai) * di + (pj - aj) * dj) / l2 : 0f;
                                 t = Math.max(0f, Math.min(1f, t));
                                 float qi = ai + t * di - pi, qj = aj + t * dj - pj;

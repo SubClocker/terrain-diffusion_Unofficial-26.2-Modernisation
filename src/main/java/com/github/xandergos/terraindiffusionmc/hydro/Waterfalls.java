@@ -121,7 +121,7 @@ public final class Waterfalls {
             ends[4 * r + 3] = x.j[x.n - 1];
         }
         List<Cand> cands = new ArrayList<>();
-        for (int r = 0; r < rs.size(); r++) findZones(rs.get(r), r, bm, cands);
+        for (int r = 0; r < rs.size(); r++) findZones(rs.get(r), r, bm, cr.oi, cr.oj, cands);
         // biggest first; keep them apart
         cands.sort((p, q) -> Float.compare(q.h, p.h));
         List<Cand> kept = new ArrayList<>();
@@ -201,7 +201,7 @@ public final class Waterfalls {
         return r.level[lo] + t * (r.level[hi] - r.level[lo]);
     }
 
-    private static void findZones(RiverRouter.Reach r, int id, float bm, List<Cand> out) {
+    private static void findZones(RiverRouter.Reach r, int id, float bm, int oi, int oj, List<Cand> out) {
         if (r.n < 6 || r.discharge == null) return;
         int n = r.n;
         if (!(r.along[n - 1] - r.along[0] > 0f)) return;
@@ -232,12 +232,12 @@ public final class Waterfalls {
             int a = k;
             while (k < n && S[k] > T[k]) k++;
             // the zone runs from the last gentle vertex above to the first gentle one below
-            Cand c = zone(r, id, Math.max(a - 1, 0), Math.min(k, n - 1), bm);
+            Cand c = zone(r, id, Math.max(a - 1, 0), Math.min(k, n - 1), bm, oi, oj);
             if (c != null) out.add(c);
         }
     }
 
-    private static Cand zone(RiverRouter.Reach r, int id, int a, int b, float bm) {
+    private static Cand zone(RiverRouter.Reach r, int id, int a, int b, float bm, int oi, int oj) {
         int n = r.n;
         float q = r.discharge[a];
         // colluvial and debris-track channels (tiny discharge): left as they are
@@ -269,11 +269,11 @@ public final class Waterfalls {
             if (Math.abs(r.curvature[v]) * wl > 0.12f) return null;
         }
         // soft rock makes rapids, not falls; layered rock keeps a cap rock and a high, clean fall
-        BiomeClassifier.Province p = BiomeClassifier.province(r.j[a] * (double) RES, r.i[a] * (double) RES);
+        BiomeClassifier.Province p = BiomeClassifier.province((oj + (double) r.j[a]) * RES, (oi + (double) r.i[a]) * RES);
         if (p == BiomeClassifier.Province.SOFT_SEDIMENT) return null;
         boolean layered = p == BiomeClassifier.Province.SANDSTONE || p == BiomeClassifier.Province.LIMESTONE
                 || p == BiomeClassifier.Province.VOLCANIC;
-        float u = hash(r.i[a], r.j[a], 0x5f1a);
+        float u = hash(oi + (double) r.i[a], oj + (double) r.j[a], 0x5f1a);
         float f = layered ? 0.65f + 0.2f * u : 0.5f + 0.2f * u;
         // whole blocks (the carver draws whole blocks anyway); at least three
         float h = Math.round(Math.min(f * drop, H_MAX_M) / bm) * bm;
@@ -383,7 +383,7 @@ public final class Waterfalls {
     }
 
     /** 0..1 from the quantised position (quarter native pixels). */
-    static float hash(float i, float j, int salt) {
+    static float hash(double i, double j, int salt) {
         long h = Math.round(i * 4f) * 0x9E3779B97F4A7C15L ^ Math.round(j * 4f) * 0xC2B2AE3D27D4EB4FL ^ salt;
         h ^= h >>> 31;
         h *= 0xBF58476D1CE4E5B9L;
