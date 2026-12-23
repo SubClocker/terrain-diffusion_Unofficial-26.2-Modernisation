@@ -940,7 +940,11 @@ abstract class PlanFurniture extends PlanSquares {
         if (entries.isEmpty()) return;
         double cx = midX(), cz = midZ();
         List<Things.Way> all = new ArrayList<>();
-        for (Entry e : entries) all.add(new Things.Way(SettlementNames.of(e.link().other(s)), e.link().length() + Math.hypot(e.x() - cx, e.z() - cz) + e.link().other(s).coreRadius() + RoadNetwork.JOINT, Math.atan2(e.z() - cz, e.x() - cx)));
+        for (Entry e : entries) {
+            boolean toA = s.id() != e.link().a.id();
+            Things.Way w = RoadWorks.to(e.link(), toA, toA ? e.link().length() : 0, Math.atan2(e.z() - cz, e.x() - cx));
+            all.add(new Things.Way(w.name(), w.blocks() + Math.hypot(e.x() - cx, e.z() - cz), w.about(), w.angle()));
+        }
         int mid = l.y((int) Math.floor(cx), (int) Math.floor(cz));
         for (int r = 2; r < 32; r++)
             for (int a = 0; a < 16; a++) {

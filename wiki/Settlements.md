@@ -585,8 +585,10 @@ The kinds, distances and numbers are choices of the mod, not measured from real 
   first way out of a place;
 - milestones every 250 blocks from the first of the two places, shrines, benches under a tree, troughs, springs, a broken
   cart, boulders, cattle on the verge;
-- a signpost with names and distances where roads part. One metre is one block there; below one kilometre the distances
-  are rounded to 50 m, above to 100 m. A place may stand some hundred blocks off its listed position, so a sign can be wrong by that much.
+- a signpost with names and distances where roads part. One metre is one block there. On the last stretch before a place the
+  distance is measured along the road, rounded to 50 m below one kilometre and to 100 m above. Farther out a place is only
+  known to within some hundred blocks, so the sign says "about 3 km", rounded by how far the place may stand from where it is
+  listed (500 m or 1 km at the usual scale). Milestones do the same.
 
 **Names.** A place has one name from the start and keeps it, also when it grows: on its own board, on the signposts of
 its neighbours, on the maps and in the commands. A monastery has a board beside the way near its gate.

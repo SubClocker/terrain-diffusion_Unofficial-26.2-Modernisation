@@ -459,7 +459,7 @@ final class RoadWorks {
                         RoadTile.End g = q == 0 ? o.in : o.out;
                         if (g == null || g.bare == null || g.bare.id() != end.bare.id()) continue;
                         RoadNetwork.Link k = o.pass.link();
-                        all.add(new Things.Way(SettlementNames.of(q == 0 ? k.b : k.a), k.length() + (q == 0 ? k.b : k.a).coreRadius() + RoadNetwork.JOINT, o.r.heading(q == 0 ? Math.min(6, o.r.n - 1) : Math.max(0, o.r.n - 7)) + (q == 0 ? 0 : Math.PI)));
+                        all.add(to(k, q == 1, q == 0 ? 0 : k.length(), o.r.heading(q == 0 ? Math.min(6, o.r.n - 1) : Math.max(0, o.r.n - 7)) + (q == 0 ? 0 : Math.PI)));
                         big |= o.cls() <= RoadNetwork.TRUNK;
                     }
                 long h = SettlementIndex.mix(end.bare.seed(), 0xC4055, 1);
@@ -587,10 +587,10 @@ final class RoadWorks {
             RoadNetwork.Link m = o.pass.link();
             double oh = o.r.heading(oi), oa = o.arcAt(oi), wa = w.arcAt(i), wh = w.r.heading(Math.max(2, Math.min(w.r.n - 3, i)));
             List<Things.Way> all = new ArrayList<>();
-            all.add(new Things.Way(SettlementNames.of(m.b), rest(m.b, m.length() - oa), oh));
-            all.add(new Things.Way(SettlementNames.of(m.a), rest(m.a, oa), oh + Math.PI));
-            if (e == 0) all.add(new Things.Way(SettlementNames.of(k.b), rest(k.b, k.length() - wa), wh));
-            else all.add(new Things.Way(SettlementNames.of(k.a), rest(k.a, wa), wh + Math.PI));
+            all.add(to(m, false, oa, oh));
+            all.add(to(m, true, oa, oh + Math.PI));
+            if (e == 0) all.add(to(k, false, wa, wh));
+            else all.add(to(k, true, wa, wh + Math.PI));
             post(w, i, all);
         }
     }
@@ -619,8 +619,14 @@ final class RoadWorks {
         return true;
     }
 
-    private static double rest(SettlementIndex.Settlement s, double arc) {
-        return arc + s.coreRadius() + RoadNetwork.JOINT;
+    /** Blocks from a point of a road to the middle of the place at one of its ends. */
+    static double rest(RoadNetwork.Link k, boolean toA, double arc) {
+        return k.left(toA, arc) + (toA ? k.a : k.b).coreRadius() + RoadNetwork.JOINT;
+    }
+
+    /** What a signpost says on a road at a point of it: the place at its beginning or its end, how far, and where to. */
+    static Things.Way to(RoadNetwork.Link k, boolean toA, double arc, double angle) {
+        return new Things.Way(SettlementNames.of(toA ? k.a : k.b), rest(k, toA, arc), k.about(toA, arc), angle);
     }
 
     // ================================================================================================= along the road
@@ -669,7 +675,7 @@ final class RoadWorks {
             int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * off), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * off), y = t.ground(x, z);
             if (!inner(x, z, KEEP) || !l.free(x, z) || l.taken(x, z) || Math.abs(y - w.r.y[i]) > 1.6) continue;
             boolean big = k.a.buildings() > k.b.buildings();
-            Things.milestone(l, x, z, y, Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5)), SettlementNames.of(big ? k.a : k.b), Things.distance(big ? rest(k.a, q * 250.0) : rest(k.b, k.length() - q * 250.0)), pal);
+            Things.milestone(l, x, z, y, Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5)), SettlementNames.of(big ? k.a : k.b), Things.distance(rest(k, big, q * 250.0), k.about(big, q * 250.0)), pal);
         }
     }
 

@@ -310,6 +310,14 @@ final class Things {
 
     // ================================================================================================= road signs
 
+    /** A distance on foot that is only known to within {@code about} blocks, as people say it; exact ones as {@link #distance(double)} has them. */
+    static String distance(double blocks, double about) {
+        if (about <= 0) return distance(blocks);
+        double km = Math.max(1, Math.round(blocks / about)) * about / 1000;
+        if (km < 1) return "about " + Math.round(km * 1000) + " m";
+        return "about " + (km % 1 == 0 ? Long.toString((long) km) : String.format(java.util.Locale.ROOT, "%.1f", km)) + " km";
+    }
+
     /** Rounded name of a distance on foot: a block is a metre. */
     static String distance(double blocks) {
         if (blocks < 950) return Math.max(50, Math.round(blocks / 50) * 50) + " m";
@@ -317,8 +325,8 @@ final class Things {
         return km < 9.95 ? String.format(java.util.Locale.ROOT, "%.1f km", km) : Math.round(km) + " km";
     }
 
-    /** Where a road goes: name, blocks, compass angle of the road from the post (0 east, pi/2 south). */
-    record Way(String name, double blocks, double angle) {
+    /** Where a road goes: name, blocks, to within how many that is known, compass angle of the road from the post (0 east, pi/2 south). */
+    record Way(String name, double blocks, double about, double angle) {
     }
 
     /**
@@ -336,7 +344,7 @@ final class Things {
                 for (int j = 0; j < 2 && 2 * k + j < ways.size(); j++) {
                     Way w = ways.get(2 * k + j);
                     t[2 * j] = arrow(f, w.angle, w.name);
-                    t[2 * j + 1] = distance(w.blocks);
+                    t[2 * j + 1] = distance(w.blocks, w.about);
                 }
                 l.o.sign(x + f.getStepX(), y + boards - k, z + f.getStepZ(), b(wood(p) + "_wall_sign").setValue(WallSignBlock.FACING, f), t);
             }
