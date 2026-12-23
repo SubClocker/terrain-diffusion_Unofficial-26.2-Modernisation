@@ -392,10 +392,11 @@ public final class ContinentalErosion {
                     float t = bilinear(th, g, (fc + 4 * l.we[i] / fine.dx[r * l.s]) / gs, (fr - 4 * l.wn[i] / fine.dy) / gs);
                     float z0 = l.z[i], z = z0 + (float) (t * dt) * l.um[i] + bilinear(sub, g, fc / gs, fr / gs);
                     l.ero[i] = 0f;
-                    // thickening never pushes the surface past the plateau limit within a step: a narrow belt is not held
-                    // down by the plate as a wide one is (the cap above credits it with full Airy compensation), and the
-                    // crust that would stand higher spreads away, and leaves the load with it
-                    if (t > 0 && z > p.zMax && z > z0) {
+                    // nothing pushes the surface past the plateau limit within a step: a narrow belt is not held down by
+                    // the plate as a wide one is (the cap above credits it with full Airy compensation), and a plateau
+                    // that has stopped thickening rises with the rebound of the valleys cut into its edges (to 9-11 km
+                    // without this); the crust that would stand higher spreads away, and leaves the load with it
+                    if (z > p.zMax && z > z0) {
                         float cap = Math.max(z0, (float) p.zMax);
                         l.ero[i] = z - cap;
                         z = cap;
