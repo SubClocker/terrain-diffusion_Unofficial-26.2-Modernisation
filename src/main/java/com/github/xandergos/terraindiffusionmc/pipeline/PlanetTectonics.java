@@ -2443,14 +2443,8 @@ final class PlanetTectonics {
             p.hot = new float[N];
             for (int k = 0; k < N; k++) p.hot[k] = Math.min(1f, Math.max(hotArc[k], Math.max(gRoll[k], 0.7f * flatPast[k])));
         }
-        if (Boolean.getBoolean("td.planet.lemLakes")) {
-            // the evaporation of the rivers' lakes ({@link HydroNetwork}: 1.25 times the potential), but at the sea-level
-            // temperature: it goes with the sunshine, which height does not take away (Titicaca at 3,800 m loses about
-            // 1.7 m a year). A simplification, from general knowledge and no source read for it; a balance of radiation
-            // with the thin air of the height would give it without this step
-            p.lakeEvap = new float[N];
-            for (int k = 0; k < N; k++) p.lakeEvap[k] = 1.25f * com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.pet(gT[k]) / 1000f;
-        }
+        if (Boolean.getBoolean("td.planet.lemLakes"))
+            p.lakeEvap = (at0, z) -> com.github.xandergos.terraindiffusionmc.hydro.LakeEvaporation.fromSeaLevel(at0, z) / 1000;
         p.debug = Boolean.getBoolean("td.planet.lemDebug");
         String watch = System.getProperty("td.planet.lemWatch");
         if (watch != null) p.watch = java.util.Arrays.stream(watch.split(",")).mapToInt(Integer::parseInt).toArray();

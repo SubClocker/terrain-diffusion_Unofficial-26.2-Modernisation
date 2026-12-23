@@ -1,0 +1,29 @@
+package com.github.xandergos.terraindiffusionmc.hydro;
+
+/**
+ * What the air takes from a lake in a year: 1.25 times the potential evapotranspiration ({@link HydroNetwork#pet}), at a
+ * temperature that falls less with height than the air's own.
+ *
+ * <p>Evaporation goes with the sunshine, which height does not take away, so at its own temperature a high lake would
+ * lose far too little, and at that of the sea level too much. Four high lakes (Nam Co 0.64-0.85 m, Qinghai 0.77-0.92 m,
+ * Paiku Co about 1 m, Titicaca about 1.7 m a year) ask for a temperature that falls by 3.1, 2.3, 2.7 and 0.7 K per km;
+ * this takes their mean. A simplification: the lakes' losses are from the summaries of papers and from general knowledge,
+ * none of them read; a balance of radiation with the thin air of the height would do without it.
+ */
+public final class LakeEvaporation {
+    /** The air's lapse rate in the game's climate, and that of the temperature evaporation follows (K per m). */
+    private static final double LAPSE = 0.0065, SEEN = 0.0022;
+
+    private LakeEvaporation() {
+    }
+
+    /** Evaporation (mm/yr) of a lake at {@code height} m above the sea, where the air's yearly mean is {@code t} degC. */
+    public static double at(double t, double height) {
+        return fromSeaLevel(t + LAPSE * Math.max(0, height), height);
+    }
+
+    /** The same from the temperature at sea level. */
+    public static double fromSeaLevel(double t, double height) {
+        return 1.25 * HydroNetwork.pet((float) (t - SEEN * Math.max(0, height)));
+    }
+}

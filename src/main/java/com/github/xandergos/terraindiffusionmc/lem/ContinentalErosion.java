@@ -134,10 +134,11 @@ public final class ContinentalErosion {
         /** How much (either way) the grain of the rocks favours one way down over another. */
         public double grain = 0.4;
         /**
-         * What the air takes from open water in a year (m), on the plates' grid: lakes and the plains rivers cross lose
-         * it, so dry basins keep no way out. Null: no lake loses anything and every basin overflows.
+         * What the air takes from open water in a year (m), by the temperature at sea level (degC) and the height (m):
+         * lakes and the plains rivers cross lose it, so dry basins keep no way out. Null: no lake loses anything and
+         * every basin overflows. Needs {@link #temperature}.
          */
-        public float[] lakeEvap;
+        public java.util.function.DoubleBinaryOperator lakeEvap;
         /** Crust and mantle density ratio. */
         public double rhoRatio = 2700.0 / 3300.0;
         /**
@@ -760,7 +761,7 @@ public final class ContinentalErosion {
      * {@code lake} (m/yr) also what open water loses beyond that (in {@link Level#conc} until {@link #deposit} writes
      * it): in hollows, and where a river runs at the grade of its own sediment.
      */
-    private static void discharge(Level l, Fine f, Grid g, float[] precip, float[] rain, Params prm, float[] lake) {
+    private static void discharge(Level l, Fine f, Grid g, float[] precip, float[] rain, Params prm, java.util.function.DoubleBinaryOperator lake) {
         IntStream.range(0, l.h).parallel().forEach(r -> {
             double area = l.dx[r] * l.dy;
             for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
@@ -774,7 +775,7 @@ public final class ContinentalErosion {
                         double q = Math.max(l.q[i], 2e7), steep = Math.max(0.7, Math.min(5, Math.sqrt(l.conc[i] / prm.gradeLoad)));
                         wet = l.zf[i] - (to < 0 ? 0f : l.zf[to]) <= 2 * prm.agrade * steep / Math.cbrt(q / 5e12) * l.len(r, l.dir[i]);
                     }
-                    l.conc[i] = wet ? (float) Math.max(0, bilinear(lake, g, x, y) - EVAP * p / (p + EVAP)) : 0f;
+                    l.conc[i] = wet ? (float) Math.max(0, lake.applyAsDouble(bilinear(prm.temperature, g, x, y), l.zf[i]) - EVAP * p / (p + EVAP)) : 0f;
                 }
                 l.q[i] = (float) (p * p / (p + EVAP) * area);
             }
