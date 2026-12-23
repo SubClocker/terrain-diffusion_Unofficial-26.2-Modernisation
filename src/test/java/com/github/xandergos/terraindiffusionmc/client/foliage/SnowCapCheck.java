@@ -3,6 +3,8 @@ package com.github.xandergos.terraindiffusionmc.client.foliage;
 import com.github.xandergos.terraindiffusionmc.weather.snow.SnowCoverPayload;
 import io.netty.buffer.Unpooled;
 import net.minecraft.SharedConstants;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.Bootstrap;
@@ -13,7 +15,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -46,6 +51,8 @@ public final class SnowCapCheck {
         }
         ok(seen > 40 && wrong == 0, seen + " states: the heights of their tops are those of the game's own outline");
         outline(all);
+        packs();
+        flowers();
         depths();
         packet();
         System.out.println(bad == 0 ? "ALL PASS" : bad + " FAILED");
@@ -138,6 +145,58 @@ public final class SnowCapCheck {
         return h;
     }
 
+    /** Which models a pack may have for a block that snow is drawn on. */
+    private static void packs() {
+        BlockState stair = Blocks.STONE_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.EAST), slab = Blocks.STONE_SLAB.defaultBlockState();
+        int stairs = SnowCaps.tops(stair, SnowCaps.Kind.STAIRS), slabs = SnowCaps.tops(slab, SnowCaps.Kind.SLAB), path = SnowCaps.tops(Blocks.DIRT_PATH.defaultBlockState(), SnowCaps.Kind.GROUND);
+        float[] low = {0, 0, 0, 16, 8, 16}, back = {8, 8, 0, 16, 16, 16};
+        ok(SnowCapModel.usual(model(low, back), stairs) && SnowCapModel.usual(model(low), slabs) && SnowCapModel.usual(model(new float[]{0, 0, 0, 16, 15, 16}), path),
+                "the game's own models of a stair, a slab and a path carry snow");
+        ok(SnowCapModel.usual(model(low, new float[]{0, 0, 0, 8, 8, 16}, back), stairs), "as does a stair with a face twice");
+        ok(!SnowCapModel.usual(model(new float[]{0, 0, 0, 16, 6, 16}), slabs), "a slab that a pack draws as a crate six pixels high does not");
+        ok(!SnowCapModel.usual(model(low, back, new float[]{2, 8, 2, 4, 11, 4}), stairs), "nor a stair with moss standing on its step");
+        ok(!SnowCapModel.usual(model(low, back, new float[]{-1, 6, 0, 0, 8, 16}), stairs), "nor one with an edge that hangs over");
+        ok(!SnowCapModel.usual(model(low), stairs) && !SnowCapModel.usual(model(), slabs), "nor one with a piece missing, nor a block without any model");
+        ok(!SnowCapModel.usual(model(low, new float[]{9, 8, 0, 16, 16, 16}), stairs), "nor one whose upper step stands back");
+    }
+
+    private static void flowers() {
+        boolean kept = true, share = true;
+        for (int e = 0; e <= WinterSections.ALL_OUT; e++) {
+            int out = 0, n = 0;
+            for (int x = 0; x < 400; x += 4) for (int z = 0; z < 400; z += 4) {
+                n++;
+                boolean here = FlowerModel.out(new BlockPos(x, 70, z), e);
+                if (here) out++;
+                kept &= !here || FlowerModel.out(new BlockPos(x, 70, z), Math.min(WinterSections.ALL_OUT, e + 1));
+                for (int d = 1; d < 4; d++) kept &= FlowerModel.out(new BlockPos(x + d, 70, z), e) == here;
+            }
+            share &= Math.abs(out / (double) n - e / (double) WinterSections.ALL_OUT) < 0.02;
+        }
+        ok(kept && share, "flowers come out box by box, none and all at the ends, and one that is out stays so while it warms");
+    }
+
+    /** The faces of boxes, corners in pixels. */
+    private static List<BlockStateModelPart> model(float[]... boxes) {
+        List<BakedQuad> faces = new ArrayList<>();
+        for (float[] b : boxes) {
+            for (Direction d : Direction.values()) {
+                Vector3fc[] v = new Vector3fc[4];
+                int a = d.getAxis().ordinal(), at = d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? a + 3 : a, s = (a + 1) % 3, t = (a + 2) % 3;
+                for (int i = 0; i < 4; i++) {
+                    float[] p = new float[3];
+                    p[a] = b[at] / 16;
+                    p[s] = b[i == 0 || i == 1 ? s : s + 3] / 16;
+                    p[t] = b[i == 0 || i == 3 ? t : t + 3] / 16;
+                    v[i] = new Vector3f(p[0], p[1], p[2]);
+                }
+                faces.add(new BakedQuad(v[0], v[1], v[2], v[3], 0, 0, 0, 0, d, null));
+            }
+        }
+        return List.of((BlockStateModelPart) Proxy.newProxyInstance(SnowCapCheck.class.getClassLoader(), new Class<?>[]{BlockStateModelPart.class},
+                (o, m, args) -> args != null && args.length == 1 && args[0] == null ? faces : List.of()));
+    }
+
     private static void depths() {
         ok(SnowCaps.share(0) == 0.8f && SnowCaps.share(30) == 0.8f && Math.abs(SnowCaps.share(45) - 0.4f) < 1e-6 && SnowCaps.share(60) == 0f && SnowCaps.share(80) == 0f,
                 "four fifths up to 30 degrees, half of that at 45, none from 60 on");
@@ -159,7 +218,9 @@ public final class SnowCapCheck {
         int ni = 3, nj = 2, n = 9;
         short[] mm = new short[ni * nj * n];
         for (int q = 0; q < mm.length; q++) mm[q] = (short) (100 * (q / n % ni) + 1000 * (q / n / ni) + 10 * (q % n));   // straight in every direction
-        SnowCoverPayload p = new SnowCoverPayload(3.75f, 63, -2, 5, ni, nj, 4, n, mm);
+        short[] tenths = new short[ni * nj * 2];
+        for (int q = 0; q < tenths.length; q++) tenths[q] = (short) (-30 + 20 * (q / 2 % ni) + 50 * (q / 2 / ni) - 56 * (q % 2));
+        SnowCoverPayload p = new SnowCoverPayload(3.75f, 63, -2, 5, ni, nj, 4, n, mm, tenths);
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         SnowCoverPayload.CODEC.encode(buf, p);
         int bytes = buf.readableBytes();
@@ -169,9 +230,10 @@ public final class SnowCapCheck {
         Random r = new Random(3);
         for (int t = 0; t < 1000; t++) {
             double u = r.nextDouble() * 2, v = r.nextDouble(), h = r.nextDouble() * 8;
-            float d = back.depth((u - 2 + 0.5) * 3840 / 3.75, 63 + (h + 4) * 100 / 3.75, (v + 5 + 0.5) * 3840 / 3.75);
-            right &= Math.abs(d - (0.1 * u + v + 0.01 * h)) < 1e-4;
+            double x = (u - 2 + 0.5) * 3840 / 3.75, y = 63 + (h + 4) * 100 / 3.75, z = (v + 5 + 0.5) * 3840 / 3.75;
+            right &= Math.abs(back.depth(x, y, z) - (0.1 * u + v + 0.01 * h)) < 1e-4;
+            right &= Math.abs(back.season(x, y, z) - (-3 + 2 * u + 5 * v - 0.7 * h)) < 1e-4;
         }
-        ok(right && Math.abs(back.depth(-1e7, -1e4, -1e7)) < 1e-6 && Math.abs(back.depth(1e7, 1e4, 1e7) - 1.28) < 1e-5, "and gives the depth between its points, and at its ends beyond");
+        ok(right && Math.abs(back.depth(-1e7, -1e4, -1e7)) < 1e-6 && Math.abs(back.depth(1e7, 1e4, 1e7) - 1.28) < 1e-5, "and gives depth and temperature between its points, and those of its ends beyond");
     }
 }

@@ -119,20 +119,19 @@ final class SnowCapModel extends WrapperBlockStateModel {
                           Predicate<Direction> cullTest) {
         super.emitQuads(emitter, level, pos, state, random, cullTest);
         if (!FoliageDetail.options().roofSnow() || !FoliageDetail.building(level)) return;
-        int here = SnowCapSections.at(pos);
-        if (SnowCapSections.of(here, kind) == 0) return;
+        int most = WinterSections.at(pos, kind.ordinal());
+        if (most == 0) return;
         Work w = WORK.get();
-        int deep = deep(level, pos, state, kind, here, w.p);
+        int deep = deep(level, pos, state, kind, most, w.p);
         if (deep == 0) return;
         w.light.prepareGround(level, pos, Minecraft.getInstance().options.ambientOcclusion().get());
         BLOCKS.increment();
-        SnowCaps.draw(tops, deep, (side, quarter) -> covers(level, pos, side, quarter, here, w), (side, x0, y0, z0, x1, y1, z1) ->
+        SnowCaps.draw(tops, deep, (side, quarter) -> covers(level, pos, side, quarter, w), (side, x0, y0, z0, x1, y1, z1) ->
                 face(emitter, w.light, side, x0 / 16f, y0 / 16f, z0 / 16f, x1 / 16f, y1 / 16f, z1 / 16f));
     }
 
     /** Pixels of snow on a block. */
-    private static int deep(BlockAndTintGetter level, BlockPos pos, BlockState state, SnowCaps.Kind kind, int section, BlockPos.MutableBlockPos p) {
-        int most = SnowCapSections.of(section, kind);
+    private static int deep(BlockAndTintGetter level, BlockPos pos, BlockState state, SnowCaps.Kind kind, int most, BlockPos.MutableBlockPos p) {
         if (most == 0) return 0;
         BlockState over = level.getBlockState(p.setWithOffset(pos, Direction.UP));
         boolean ground = kind == SnowCaps.Kind.GROUND;
@@ -163,14 +162,17 @@ final class SnowCapModel extends WrapperBlockStateModel {
     }
 
     /** How high the block on a side hides the edge of the snow beside one of its quarters (pixels over this block's floor). */
-    private static int covers(BlockAndTintGetter level, BlockPos pos, Direction side, int quarter, int section, Work w) {
+    private static int covers(BlockAndTintGetter level, BlockPos pos, Direction side, int quarter, Work w) {
         BlockPos.MutableBlockPos n = w.n.setWithOffset(pos, side);
         BlockState s = level.getBlockState(n);
         if (s.isAir()) return 0;
         if (s.is(Blocks.SNOW)) return 2 * s.getValue(SnowLayerBlock.LAYERS);
         int beside = quarter ^ (side.getAxis() == Direction.Axis.X ? 1 : 2);
         Integer tops = TOPS.get(s);
-        if (tops != null) return SnowCaps.top(tops, beside) + deep(level, n, s, SnowCaps.kind(s), section, w.p);
+        if (tops != null) {
+            SnowCaps.Kind k = SnowCaps.kind(s);
+            return SnowCaps.top(tops, beside) + deep(level, n, s, k, WinterSections.beside(n, k.ordinal()), w.p);
+        }
         if (!s.isSolidRender()) return 0;
         BlockState over = level.getBlockState(w.p.setWithOffset(n, Direction.UP));
         if (over.is(Blocks.SNOW)) return 16 + 2 * over.getValue(SnowLayerBlock.LAYERS);

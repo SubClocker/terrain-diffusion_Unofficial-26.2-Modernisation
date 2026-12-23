@@ -54,11 +54,12 @@ public final class FoliageDetail {
         readSettings();
         ModelLoadingPlugin.register(plugin -> {
             SnowCapModel.forget();
+            FlowerModel.forget();
             plugin.modifyBlockModelAfterBake()
                     .register(ModelModifier.WRAP_LAST_PHASE, (model, context) -> wrap(model, context.state(), context.baker()));
         });
-        ClientPlayNetworking.registerGlobalReceiver(SnowCoverPayload.TYPE, (snow, context) -> SnowCapSections.told(snow));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(() -> SnowCapSections.told(null)));
+        ClientPlayNetworking.registerGlobalReceiver(SnowCoverPayload.TYPE, (snow, context) -> WinterSections.told(snow));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(() -> WinterSections.told(null)));
         ClientTickEvents.END_CLIENT_TICK.register(FoliageDetail::tick);
     }
 
@@ -86,7 +87,7 @@ public final class FoliageDetail {
             if (mc.level != null) mc.levelExtractor.allChanged();
         }
         DetailSections.tick(mc);
-        SnowCapSections.tick(mc);
+        WinterSections.tick(mc);
     }
 
     /** Whether this is the view of the world that a chunk section is built from (not a falling block, a map or a far-terrain mod). */
@@ -110,13 +111,13 @@ public final class FoliageDetail {
         try {
             GroundKind kind = GroundKind.of(state.getBlock());
             if (kind != null) return ground(model, state, kind, baker);
-            if (isLeaves(state.getBlock())) return leaves(model, baker);
+            if (isLeaves(state.getBlock())) return FlowerModel.wrap(leaves(model, baker), state);
             SnowCaps.Kind roof = SnowCaps.kind(state);
             if (roof != null) return SnowCapModel.wrap(model, state, roof, parts(model), sprite(baker, SNOW));
         } catch (RuntimeException e) {
             LOG.warn("No added grass or leaves on {}", state, e);
         }
-        return model;
+        return FlowerModel.wrap(model, state);
     }
 
     /** Leaf blocks by class or by name: tags are not known yet when models are made (they decide when sections are built). */
