@@ -256,11 +256,24 @@ public final class Castle {
 
         // ================================================================================================= decay
 
-        /** Blocks that rot, burn or are carried off first. */
-        private boolean timber(BlockState b) {
-            return b.is(net.minecraft.tags.BlockTags.PLANKS) || b.is(net.minecraft.tags.BlockTags.WOODEN_SLABS) || b.is(net.minecraft.tags.BlockTags.WOODEN_STAIRS) || b.is(net.minecraft.tags.BlockTags.WOODEN_FENCES)
-                    || b.is(net.minecraft.tags.BlockTags.WOODEN_DOORS) || b.is(net.minecraft.tags.BlockTags.WOODEN_TRAPDOORS) || b.is(net.minecraft.tags.BlockTags.FENCE_GATES);
+        // (asked by class and not by the game's tags: those are there only once a world is loaded, and tools and checks have to see the same castle)
+
+        /** Blocks that rot, burn or are carried off first: boards and what is made of them. */
+        private static boolean timber(BlockState b) {
+            if (!b.ignitedByLava()) return false;
+            net.minecraft.world.level.block.Block k = b.getBlock();
+            return k instanceof net.minecraft.world.level.block.StairBlock || k instanceof net.minecraft.world.level.block.SlabBlock || k instanceof net.minecraft.world.level.block.FenceBlock || k instanceof net.minecraft.world.level.block.FenceGateBlock
+                    || door(b) || k instanceof net.minecraft.world.level.block.TrapDoorBlock || net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(k).getPath().endsWith("_planks");
         }
+
+        private static boolean door(BlockState b) { return b.getBlock() instanceof net.minecraft.world.level.block.DoorBlock; }
+
+        private static boolean stairs(BlockState b) { return b.getBlock() instanceof net.minecraft.world.level.block.StairBlock; }
+
+        private static boolean slab(BlockState b) { return b.getBlock() instanceof net.minecraft.world.level.block.SlabBlock; }
+
+        private static final java.util.Set<net.minecraft.world.level.block.Block> EARTH = java.util.Set.of(net.minecraft.world.level.block.Blocks.DIRT, net.minecraft.world.level.block.Blocks.COARSE_DIRT,
+                net.minecraft.world.level.block.Blocks.GRASS_BLOCK, net.minecraft.world.level.block.Blocks.ROOTED_DIRT, net.minecraft.world.level.block.Blocks.PODZOL, net.minecraft.world.level.block.Blocks.MUD);
 
         /**
          * What war, frost and stone robbers have left: breaches in the walls with their rubble, towers fallen in on one side,
@@ -325,7 +338,7 @@ public final class Castle {
                         }
                         if (wild && p >= 1 && p < 2) { if (off == 0) gates.add(new int[]{x, z, out(q.side(x, z)).get2DDataValue()}); else logs[i] = (byte) (Math.abs(off) == 2 ? 6 : Stonework.hash(x0 + x, 1, z0 + z, 105) < 0.6 ? 4 : 3); }
                         if (wild && Math.abs(off) == 2 && p >= 1 && p < 2) flags.add(new int[]{x, z, out(q.side(x, z)).get2DDataValue()});
-                        if (wild && e[1] > 5 && p >= 1 && p < q.thick && cut[i] <= q.walk[st]) planks.add(new int[]{x, z, q.walk[st], (int) p, st});
+                        if (wild && e[1] > 5 && p >= 1 && p < q.thick && cut[i] <= q.walk[st]) planks.add(new int[]{x, z, q.walk[st], (int) p, off == 0 ? 1 : st});   // (no post of it stands in the wicket)
                     }
                 }
             }
@@ -370,8 +383,8 @@ public final class Castle {
                     if (!k.drawn(x, y - base, z)) continue;
                     BlockState b = k.at(x, y - base, z);
                     if (b.isAir()) continue;
-                    boolean soft = y >= g && (timber(b) && Stonework.patch(x0 + x, y >> 2, z0 + z, 3, 1, 101) < 0.8 || b.is(net.minecraft.tags.BlockTags.WOODEN_DOORS) || b.hasBlockEntity() || b.is(net.minecraft.tags.BlockTags.BEDS));
-                    boolean leaf = broken[i] && b.is(net.minecraft.tags.BlockTags.WOODEN_DOORS) && strong(x, z);   // no door is left in a broken tower
+                    boolean soft = y >= g && (timber(b) && Stonework.patch(x0 + x, y >> 2, z0 + z, 3, 1, 101) < 0.8 || door(b) || b.hasBlockEntity() || b.getBlock() instanceof net.minecraft.world.level.block.BedBlock);
+                    boolean leaf = broken[i] && door(b) && strong(x, z);   // no door is left in a broken tower
                     if (y >= Math.max(cut[i], g) || ruin && soft || leaf) set(x, y, z, AIR);
                 }
                 if (heap[i] > 0 && (yard[i] != DITCH || lane[i]) && !l.wet[i]) {
@@ -396,7 +409,7 @@ public final class Castle {
             for (int[] c : flags) {
                 Direction o = Direction.from2DDataValue(c[2]);
                 int x = c[0] + o.getStepX(), z = c[1] + o.getStepZ(), y = ground(c[0], c[1]) + 7;
-                while (y > ground(c[0], c[1]) && !at(c[0], y, c[1]).is(net.minecraft.tags.BlockTags.LOGS)) y--;
+                while (y > ground(c[0], c[1]) && !at(c[0], y, c[1]).is(look.log.getBlock())) y--;
                 if (y > ground(c[0], c[1]) && free(x, y, z) && free(x, y - 1, z)) set(x, y, z, facing(B("black_wall_banner"), o));
             }
             for (int[] c : planks) {   // a gangway of planks over the breach
@@ -523,7 +536,7 @@ public final class Castle {
                 if (!of) continue;
                 while (y > h.y + 2 && at(px, y, pz).isAir()) y--;
                 BlockState b = at(px, y, pz);
-                boolean roof = b.is(net.minecraft.tags.BlockTags.STAIRS) || b.is(net.minecraft.tags.BlockTags.SLABS) || b == look.tile.full().at(px, y - base, pz);
+                boolean roof = stairs(b) || slab(b) || b == look.tile.full().at(px, y - base, pz);
                 if (y <= h.y + 2 || !roof) continue;
                 top[z * w + x] = y;
                 high = Math.max(high, y);
@@ -542,14 +555,14 @@ public final class Castle {
                 BlockState b = at(px, y, pz);
                 for (int v = y - 1; v > h.y + 2; v--) {   // what lies under the tiles
                     BlockState u = at(px, v, pz);
-                    if (!(timber(u) || u.is(net.minecraft.tags.BlockTags.STAIRS) || u.is(net.minecraft.tags.BlockTags.SLABS) || u == look.tile.full().at(px, v - base, pz))) break;
+                    if (!(timber(u) || stairs(u) || slab(u) || u == look.tile.full().at(px, v - base, pz))) break;
                     set(px, v, pz, AIR);
                 }
                 boolean row = Math.floorMod((ridgeX ? x : z) - 1, 3) == 0 && Stonework.hash(x0 + px, 7, z0 + pz, 113) > 0.06;
                 if (y == high && Stonework.patch(x0 + px, 0, z0 + pz, 3, 1, 115) < 0.7) b = Frame.log(B("stripped_dark_oak_log"), ridgeX ? Direction.Axis.X : Direction.Axis.Z);
                 else if (!row) b = AIR;
-                else if (b.is(net.minecraft.tags.BlockTags.STAIRS)) b = B("dark_oak_stairs").trySetValue(BlockStateProperties.HORIZONTAL_FACING, b.getValue(BlockStateProperties.HORIZONTAL_FACING)).trySetValue(BlockStateProperties.HALF, b.getValue(BlockStateProperties.HALF));
-                else if (b.is(net.minecraft.tags.BlockTags.SLABS)) b = B("dark_oak_slab").trySetValue(BlockStateProperties.SLAB_TYPE, b.getValue(BlockStateProperties.SLAB_TYPE));
+                else if (stairs(b)) b = B("dark_oak_stairs").trySetValue(BlockStateProperties.HORIZONTAL_FACING, b.getValue(BlockStateProperties.HORIZONTAL_FACING)).trySetValue(BlockStateProperties.HALF, b.getValue(BlockStateProperties.HALF));
+                else if (slab(b)) b = B("dark_oak_slab").trySetValue(BlockStateProperties.SLAB_TYPE, b.getValue(BlockStateProperties.SLAB_TYPE));
                 else b = B("dark_oak_planks");
                 set(px, y, pz, b);
             }
@@ -588,9 +601,9 @@ public final class Castle {
                 if (!held[y * n + z * w + x] && k.drawn(x, y + y0 - base, z) && !k.at(x, y + y0 - base, z).isAir()) set(x, y + y0, z, AIR);
             for (int y = 1; y < h - 1; y++) for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {   // no half doors
                 BlockState b = k.drawn(x, y + y0 - base, z) ? k.at(x, y + y0 - base, z) : AIR;
-                if (!b.is(net.minecraft.tags.BlockTags.DOORS)) continue;
+                if (!door(b)) continue;
                 boolean low = b.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER;
-                if (!at(x, y + y0 + (low ? 1 : -1), z).is(net.minecraft.tags.BlockTags.DOORS) || low && !Kit.full(at(x, y + y0 - 1, z))) { set(x, y + y0, z, AIR); if (low && at(x, y + y0 + 1, z).is(net.minecraft.tags.BlockTags.DOORS)) set(x, y + y0 + 1, z, AIR); }
+                if (!door(at(x, y + y0 + (low ? 1 : -1), z)) || low && !Kit.full(at(x, y + y0 - 1, z))) { set(x, y + y0, z, AIR); if (low && door(at(x, y + y0 + 1, z))) set(x, y + y0 + 1, z, AIR); }
             }
         }
 
@@ -607,7 +620,7 @@ public final class Castle {
                 BlockState under = at(x, y - 1, z);
                 if (!Kit.full(under) || !free(x, y, z)) continue;
                 double u = Stonework.hash(x0 + x, y, z0 + z, 107), p = Stonework.patch(x0 + x, 0, z0 + z, 4, 1, 109);
-                boolean earth = under.is(net.minecraft.tags.BlockTags.DIRT) || under.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK);
+                boolean earth = EARTH.contains(under.getBlock());
                 if (dry) { if (earth && u < 0.05) set(x, y, z, B("dead_bush")); continue; }
                 if (cut == null && yard[i] == 0 && trees < 3 && u < 0.12 && y <= ground(x, z) + 1 && young(x, y, z)) { trees++; continue; }
                 if (earth) {
@@ -1593,7 +1606,7 @@ public final class Castle {
                 int i = s < 0 ? -side : 2 * h + side;
                 for (int n : new int[]{-1, 0, -2, 1}) {
                     int x = a.px(i, n) + o.getStepX(), z = a.pz(i, n) + o.getStepZ();
-                    if (!deck(q, x, z, w1)) continue;
+                    if (!deck(q, x, z, w1) && !(free(x, w1, z) && free(x, w1 + 1, z) && Kit.full(at(x, w1 - 1, z)))) continue;   // the wall walk, or the way out of a tower beside it
                     Door c = new Door(a.px(i, n), a.pz(i, n), 1, o, w1, true);
                     cut(c);
                     doors.add(c);
@@ -1802,7 +1815,7 @@ public final class Castle {
             }
             for (int z = 2; z < l.d - 2; z++) for (int x = 2; x < l.w - 2; x++) {   // before doors
                 BlockState b = at(x, ground(x, z), z);
-                for (int v = -1; v <= 1; v++) if (at(x, ground(x, z) + v, z).is(net.minecraft.tags.BlockTags.DOORS)) { keep(x, z, 2); break; }
+                for (int v = -1; v <= 1; v++) if (door(at(x, ground(x, z) + v, z))) { keep(x, z, 2); break; }
             }
             if (ruin) return;
             Yard y = new Yard(sh);
@@ -2098,6 +2111,9 @@ public final class Castle {
                         set(x, y + y0, z, look.fence);
                         set(x, y + 1 + y0, z, B("lantern"));
                         j = i + n;
+                    } else if (pass == 1 && clear[i] == 1 && clear[i + n] == 1) {   // on the top of a broken wall or tower: a torch between the stones
+                        set(x, y + y0, z, B("torch"));
+                        j = i;
                     } else continue;
                 }
                 light[j] = 14;

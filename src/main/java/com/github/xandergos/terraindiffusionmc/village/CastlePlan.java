@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Castle;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
+import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -212,12 +213,15 @@ final class CastlePlan {
         if (s.of().holder() == Castles.Holder.TOWN) outside(l, r, style);
         l.smooth(24);
         Earthworks.run(l, works, s.of().seed(), false, false);
+        int[] level = new int[mine.length];
+        for (int i = 0; i < level.length; i++) level[i] = l.kind[i] == Layout.NONE || mine[i] ? t.g[i] : l.lv[i] >> 1;
         for (int i = 0; i < mine.length; i++) {
             if (l.kind[i] == Layout.NONE) continue;
             trod[i] = !mine[i];
             if (mine[i] || l.kind[i] == Layout.PLOT) l.clear(i);
             mine[i] = true;
         }
+        faces(l, level, works);
         l.emit();
         way = l.o.bake();
         for (int i = 8; i < r.n; i++) steepest = Math.max(steepest, Math.abs(r.y[i] - r.y[i - 8]) / Math.max(1, r.s[i] - r.s[i - 8]));
@@ -225,6 +229,35 @@ final class CastlePlan {
         foot = new int[]{(int) Math.floor(r.x[a]), (int) Math.round(r.y[a]), (int) Math.floor(r.z[a])};
         gate = new Gate(g[0], g[2], g[1], out, new int[]{(int) Math.floor(r.x[e]), (int) Math.round(r.y[e]), (int) Math.floor(r.z[e])});
         return true;
+    }
+
+    /** Where digging for the way and the barns has left a face of earth of two blocks or more, a dry wall holds it. */
+    private void faces(Layout l, int[] level, Palette stones) {
+        int[] foot = level.clone();
+        for (int z = 1; z < t.h - 1; z++) for (int x = 1; x < t.w - 1; x++) {
+            int i = z * t.w + x;
+            if (t.wy[i] != Terrain.DRY || mine[i] && !trod[i]) continue;
+            for (int d = 0; d < 4; d++) {
+                int j = i + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? t.w : -t.w), up = level[i] - level[j];
+                if ((trod[i] || trod[j]) && !(mine[j] && !trod[j]) && up > 1 && up > Math.abs(t.g[i] - t.g[j])) foot[i] = Math.min(foot[i], level[j]);
+            }
+        }
+        BlockState stone = stones.rubble();
+        for (int i = 0; i < foot.length; i++) {
+            if (foot[i] > level[i] - 2) continue;
+            int wx = t.x0 + i % t.w, wz = t.z0 + i / t.w, top = level[i];
+            if (Layout.walk(l.kind[i])) {   // the way itself keeps what it is paved with
+                l.fill[i] = stone;
+                top--;
+            } else {
+                if (trod[i] && l.kind[i] == Layout.NONE) continue;   // a barn stands on walls of its own
+                l.claim(wx, wz, Layout.WALL, 2 * top, 0);
+                l.surface(wx, wz, null, null, stone);
+            }
+            double damp = Stonework.damp(stones, 1, null, false, 99);
+            for (int y = foot[i] - 1; y < top; y++) l.o.set(wx, y, wz, Stonework.block(stones, stones.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE, Stonework.Form.FULL, wx, y, wz, y - foot[i], damp, 0.3));
+            if (!mine[i]) trod[i] = mine[i] = true;
+        }
     }
 
     /** What serves the castle but needs no wall: a barn, a stable, hay, by the way below the gate where the ground is nearly level. */

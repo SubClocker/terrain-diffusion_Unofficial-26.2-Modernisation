@@ -10,6 +10,10 @@ import java.util.List;
 
 /** Made-up ground for castles: a spur, a hilltop, a ridge, a crag and a river bend, with the unevenness of real ground, and the site on it. */
 public final class CastleGrounds {
+    static {
+        com.github.xandergos.terraindiffusionmc.village.building.WarmthCheck.tags();   // without them doors, stairs and boards would not be known as such, and a check would see another castle than the game
+    }
+
     private CastleGrounds() {
     }
 
