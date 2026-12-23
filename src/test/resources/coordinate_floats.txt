@@ -78,9 +78,10 @@ hydro/RiverRouter.java | toReachesV4 | 4 | counted from the corner of a square o
 hydro/RiverRouter.java | unhug | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/RiverRouter.java | valueNoise | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
 hydro/ValleyShape.java | limit | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+mixin/smooth/EntitySmoothMixin.java | terrainDiffusion$slope | 1 | no place: the height of a step
 pipeline/BarrierIslands.java | compute | 2 | waves of several hundred metres and more, on the sphere
 pipeline/BarrierIslands.java | noise | 3 | waves of several hundred metres and more, on the sphere
-pipeline/BarrierIslands.java | pixel | 3 | waves of several hundred metres and more, on the sphere
+pipeline/BarrierIslands.java | pixel | 2 | waves of several hundred metres and more, on the sphere
 pipeline/BiomeClassifier.java | basementProvince | 2 | waves of 420 m and more
 pipeline/BiomeClassifier.java | classifyEcotones | 4 | waves of 420 m and more
 pipeline/BiomeClassifier.java | floraClimate | 6 | waves of 420 m and more
@@ -129,6 +130,11 @@ pipeline/WorldPipeline.java | computeClimate | 4 | numbers of model pixels of 30
 pipeline/WorldPipeline.java | detailStrength | 6 | numbers of model pixels of 30 m and more, exact far beyond the edge
 pipeline/WorldPipeline.java | polarCap | 1 | numbers of model pixels of 30 m and more, exact far beyond the edge
 pipeline/WorldPipeline.java | polarIce | 1 | numbers of model pixels of 30 m and more, exact far beyond the edge
+village/FieldNet.java | split | 1 | a distance from the field's middle or the road's axis, taken in double before
+village/KeptTrees.java | place | 2 | a distance between two trees
+village/Land.java | soil | 1 | no place: a value of a noise that reckons in double
+village/Paving.java | way | 3 | a distance from the field's middle or the road's axis, taken in double before
+village/PlanStreets.java | streetCost | 1 | no place: a value of a noise that reckons in double
 weather/ClientPages.java | diagnose | 3 | no place: values of the air and the climate looked up for one
 weather/ClientWeather.java | gustAt | 2 | gusts: waves of several hundred metres
 weather/LegacyRegionalView.java | fill | 3 | no place: values of the air and the climate looked up for one
