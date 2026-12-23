@@ -188,8 +188,8 @@ it too: they rest at the gate and go back. Where the sea lies between, or only f
 monastery stands beside a low shore instead, with a landing for boats and a path from there up to the gate. Fields, trees
 and plants keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves little room the house is
 smaller, down to a single cell with a chapel under one roof. Where nothing fits, or neither a road nor a boat gets there,
-there is none. As long as nobody has come near and none of this is worked out, the explorer shows a monastery as
-possible, about where it may stand and without a name.
+there is none. As long as nobody has come near and none of this is worked out, the explorer shows a pale sign, "a monastery
+may stand here", without a name.
 
 All of these numbers are design values of the mod.
 

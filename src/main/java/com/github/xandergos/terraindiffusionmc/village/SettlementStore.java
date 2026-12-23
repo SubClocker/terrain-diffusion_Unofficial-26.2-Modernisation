@@ -42,8 +42,12 @@ final class SettlementStore {
     }
 
     private static final int MAGIC = 0x54445356;
-    /** Counted up whenever the rules of the list or this format change. */
-    private static final int VERSION = 7;
+    /**
+     * Counted up when none of the lists may be used any more, of settlements, lights, monasteries and castles alike: then
+     * every world decides them anew, and a village that is half explored may come out otherwise. Where only one kind changes
+     * it gets a number of its own at the start of its data, as the monasteries have ({@code Monasteries.FORM}).
+     */
+    private static final int VERSION = 6;
     /** Seconds after which changes are written. */
     private static final int DELAY = 3;
 

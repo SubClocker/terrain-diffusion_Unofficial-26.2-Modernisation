@@ -594,8 +594,12 @@ public final class Monasteries {
 
     // ------------------------------------------------------------------ kept with the world
 
+    /** The form of a file of monasteries, first in its data; those from before it begin with a byte below 5. Another one is not read, and what it held is decided anew. */
+    private static final int FORM = 0x4D6F0002;
+
     private static void save(int cx, int cz, Region r, Home home) {
         SettlementStore.save('m', Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), home, out -> {
+            out.writeInt(FORM);
             for (int k = 0; k < RC * RC; k++) {
                 Monastery m = r.list.get(k);
                 Site s = r.sites.get(k);
@@ -606,7 +610,9 @@ public final class Monasteries {
         });
     }
 
+    /** What was kept of a region; null for one of another form. */
     private static Region read(DataInputStream in, Home h) throws IOException {
+        if (in.readInt() != FORM) return null;
         Region r = new Region();
         for (int k = 0; k < RC * RC; k++) {
             int is = in.readByte();
