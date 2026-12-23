@@ -1422,7 +1422,7 @@ public final class LocalTerrainProvider {
             if (talus.raises()) {
                 float[] near = rivers() == null ? null
                         : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
-                Talus.applyRaise(elevOutBig, talus, rivers == null ? null : rivers.water(), near, H, W);
+                Talus.applyRaise(elevOutBig, talus, rivers == null ? null : rivers.water(), near, H, W, i1 - 1, j1 - 1, pixelSizeM);
             }
         }
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile

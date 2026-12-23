@@ -870,6 +870,11 @@ final class HillRelief {
             return 1f - (1f - fines) * (1f - 0.7f * dry);
         }
 
+        /** Share (0..1) by which beds at height e (m) keep sharp rims: in dry country, where no soil creeps over them. */
+        float caps(float e) {
+            return beds <= 0 ? 0f : dry * one * smoothstep(-10f, 25f, e - top);
+        }
+
         /** How readily the rock at height e (m) fails in slides (0..1). */
         float weak(float e) {
             if (beds <= 0) return 0f;
@@ -1073,6 +1078,10 @@ final class HillRelief {
                     slow.at(x0 + c);
                     float gx = (z[q + 2] - z[q - 2]) / (4 * bm), gz = (z[q + 2 * w] - z[q - 2 * w]) / (4 * bm);
                     float s = (float) Math.sqrt(gx * gx + gz * gz);
+                    if (s > 0.55f && RIM > 0f) {
+                        float caps = land * smoothstep(0.55f, 0.85f, s) * rocks.caps(e);
+                        if (caps > 0f) e += caps * rim(z, w, q, gx / s, gz / s, bm);
+                    }
                     float faces = smoothstep(0.85f, 1.8f, s) * Math.min(1f, 0.35f + rocks.show);
                     float k = land * share(rocks, slow.v[Slow.SIDE]);
                     float block = faces > 0f || k > 0f ? RockFaces.jointOffset(rocks.along, rocks.across, slow.v) : 0f;
@@ -1104,6 +1113,28 @@ final class HillRelief {
         TIMES[3] += System.nanoTime() - t0;
         TIMES[4]++;
         return out;
+    }
+
+    static float RIM = Float.parseFloat(System.getProperty("rim", "9")), RIML = Float.parseFloat(System.getProperty("riml", "22"));
+
+    /**
+     * How far (m) the ground at q, on a steep face, lies under the gentle ground above the face carried on outwards:
+     * near the rim of flat-lying beds that is where the capping bed breaks off. (ux, uz) points up the face.
+     */
+    private static float rim(float[] z, int w, int q, float ux, float uz, float bm) {
+        float reach = RIML / bm;
+        float near = bilinear(z, w, q, reach * ux, reach * uz), far = bilinear(z, w, q, (reach + 7.5f / bm) * ux, (reach + 7.5f / bm) * uz);
+        float rise = Math.max(0f, (far - near) / 7.5f);
+        float under = near - rise * RIML - z[q];
+        // a rim stands over gentle ground only: on steep mountainsides nothing caps the face
+        return under <= 0f ? 0f : smoothstep(0.85f, 0.6f, rise) * RIM * (float) Math.tanh(under / RIM);
+    }
+
+    /** Value of the grid z, w to a row, (dc, dr) cells right and down of the cell q. */
+    private static float bilinear(float[] z, int w, int q, float dc, float dr) {
+        int c = (int) Math.floor(dc), r = (int) Math.floor(dr), o = q + r * w + c;
+        float u = dc - c, v = dr - r;
+        return (z[o] * (1f - u) + z[o + 1] * u) * (1f - v) + (z[o + w] * (1f - u) + z[o + w + 1] * u) * v;
     }
 
     /** Channel ch of the glacial fields, bilinear at row u, column v (pixel centres at + 0.5). */

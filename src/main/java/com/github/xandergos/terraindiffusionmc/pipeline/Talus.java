@@ -102,6 +102,13 @@ public final class Talus {
     static final float LEAST = 0.08f;
     /** How far (m) under the ground the surface of the debris is followed, and from what depth on the ground may still show it. */
     private static final float DEEP = 24f, SHOW = 3f;
+    /** The small relief of its surface. */
+    private static final FastNoiseLite LUMPS = new FastNoiseLite(71_903);
+
+    static {
+        LUMPS.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+        LUMPS.SetFrequency(1f);
+    }
     /** Loose debris on a talus without any raise (m). */
     static final float BASE_M = 1.5f;
     /** Margin value for "not reached", metres. */
@@ -245,14 +252,22 @@ public final class Talus {
      * to carved water ({@code waterBig}, may be null), and near the sea it rises at most two metres per metre of
      * height, so sea cliffs keep their foot at the shore.
      */
-    public static void applyRaise(float[] big, Tile t, short[] waterBig, float[] near, int H, int W) {
+    public static void applyRaise(float[] big, Tile t, short[] waterBig, float[] near, int H, int W, int z0, int x0, float blockM) {
         int HB = H + 2, WB = W + 2;
+        int half = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()
+                ? com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks() / 2 : 0;
         for (int r = 0; r < HB; r++) {
             for (int c = 0; c < WB; c++) {
                 int b = r * WB + c;
                 // up to the surface of the debris, where there is some: it fills hollows and buries what is lower than it
-                float t0 = Math.min(t.surface[b] - big[b], 2f * (t.thick[b] + SHOW));
+                float t0 = Math.min(Math.min(MOST, t.surface[b] - big[b]), 2f * (t.thick[b] + SHOW));
                 if (t0 <= 0f || big[b] < 1f) continue;
+                if (t0 > 0.5f) {
+                    // lobes of small debris flows and heaps of blocks; none at the line where a planet's x starts anew
+                    float mx = (x0 + c + 0.5f) * blockM, mz = (z0 + r + 0.5f) * blockM, lumps = Math.min(1f, (t0 - 0.5f) / 2.5f);
+                    if (half > 0) lumps *= Math.min(1f, (half - Math.abs(x0 + c + 0.5f)) * blockM / 100f);
+                    t0 = Math.max(0f, t0 + lumps * (0.9f * LUMPS.GetNoise(mx / 28f, mz / 28f) + 0.4f * LUMPS.GetNoise(mx / 12f, mz / 12f + 77f)));
+                }
                 if (near != null && near[b] > 0f) {
                     float d = -WaterContext.NEAR_FOLD * (float) Math.log(Math.min(1f, near[b]));
                     float u = Math.min(1f, d / WATER_FADE_M);
@@ -486,22 +501,30 @@ public final class Talus {
         return run == 0f ? 0f : (z[q] - z[at]) / run;
     }
 
-    /** From where the debris comes down it spreads to all sides as cones at the angle of repose. */
+    /**
+     * From where the debris comes down it spreads to all sides as cones at the angle of repose. Each cell takes the
+     * highest of the cones its neighbours lie on, by the true distance from the cone's top: added up from cell to cell
+     * the distance would make eight-sided cones with flat sides.
+     */
     private static void cones(float[] s, float[] z, boolean[] src, int GH, int GW, float cs) {
-        int[] step = {-GW - 1, -GW, -GW + 1, -1};
-        float[] dd = {1.41421f * cs, cs, 1.41421f * cs, cs};
+        int[] step = {-GW - 1, -GW, -GW + 1, -1}, from = new int[s.length];
+        float[] top = s.clone();
+        for (int q = 0; q < from.length; q++) from[q] = s[q] > z[q] - DEEP ? q : -1;
         for (int sweep = 0; sweep < 4; sweep++) {
             int sign = (sweep & 1) == 0 ? 1 : -1;
             for (int k = 0, n = (GH - 2) * GW; k < n; k++) {
                 int p = sign > 0 ? GW + k : (GH - 1) * GW - 1 - k, c = p % GW;
                 if (c == 0 || c == GW - 1 || src[p]) continue;
-                float best = s[p];
                 for (int i = 0; i < 4; i++) {
-                    int q = p + sign * step[i];
-                    if (src[q] || s[q] <= z[q] - DEEP) continue;
-                    best = Math.max(best, s[q] - LIE * dd[i]);
+                    int q = p + sign * step[i], a = from[q];
+                    if (a < 0 || a == from[p] || src[q] || s[q] <= z[q] - DEEP) continue;
+                    int dr = p / GW - a / GW, dc = c - a % GW;
+                    float h = top[a] - LIE * cs * (float) Math.sqrt(dr * dr + dc * dc);
+                    if (h > s[p]) {
+                        s[p] = h;
+                        from[p] = a;
+                    }
                 }
-                s[p] = best;
             }
         }
     }
