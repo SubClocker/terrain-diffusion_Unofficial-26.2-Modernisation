@@ -1537,6 +1537,9 @@ final class PlanetTectonics {
      */
     static final double H0 = 35, KEEP = 0.5;
 
+    /** Whether long collisions are as old as Earth's (off: most of them young by a draw, 12 Myr in the mean). */
+    static final boolean COL_AGES = !"false".equals(System.getProperty("td.planet.colAges"));
+
     /** Per collision edge: how long ago it began (Myr), the thickest crust it can build (km), the cap of its plateau (km). */
     float[] eColT, eColDt, eColCap;
     /** Per cell: signed distance (km) from the nearest suture (upper plate +), the rate (km2/Myr) of crust its belt
@@ -1598,14 +1601,20 @@ final class PlanetTectonics {
             long key = pairKey(plate[eA[i]], plate[eB[i]]);
             double[] pr = pair.get(key);
             if (pr == null) {
-                // start of collision at the end that closed first: most belts are young (most of Earth's active
-                // collision belts are Alpine in size), a few as old as India's (50-60 Myr)
-                double u = rnd.nextDouble();
-                pr = new double[]{4 + 56 * u * u, 0, rnd.nextDouble()};
+                // start of collision at the end that closed first, once the belt's length is known (below)
+                pr = new double[]{rnd.nextDouble(), 0, rnd.nextDouble()};
                 pair.put(key, pr);
             }
             pr[1] += edgeLen(i);
         }
+        // A belt grows along its length as the ocean closes: long ones are old. By general knowledge India met Asia about
+        // 50 Myr ago, Burma 45, Adria the Alps 35, Arabia Iran 30, while Taiwan and Timor are 4-5 Myr old; the mean over
+        // Earth's running collisions, by length, is about 30 Myr.
+        for (double[] pr : pair.values()) {
+            double lng = smooth(500, 1500, pr[1]);
+            pr[0] = COL_AGES ? (4 + 11 * pr[0]) * (1 - lng) + (15 + 35 * pr[0]) * lng : 4 + 56 * pr[0] * pr[0];
+        }
+        final double last = COL_AGES ? 0.6 : 0.12;
         // scissor closure: position of each edge along its belt's long axis (0-1, from the end that closed last)
         Map<Long, double[]> axis = new HashMap<>();
         for (int i = 0; i < nEdge; i++) {
@@ -1644,7 +1653,7 @@ final class PlanetTectonics {
             double[] pr = pair.get(key), d = dir.get(key);
             int low = eUpper[i] == eA[i] ? eB[i] : eA[i];
             double sAx = d[4] - d[3] > 1e-9 ? (dot(mid(i), d) - d[3]) / (d[4] - d[3]) : 1;
-            double t = pr[0] * (0.12 + 0.88 * sAx) * (1 + 0.2 * noiseAt(nSc, eA[i], 91));
+            double t = pr[0] * (last + (1 - last) * sAx) * (1 + 0.2 * noiseAt(nSc, eA[i], 91));
             // a microplate or narrow promontory closes a narrow ocean: short-lived
             if (plates.get(plate[low]).area < 10) t *= 0.6;
             eColT[i] = (float) Math.max(1.5, t);
