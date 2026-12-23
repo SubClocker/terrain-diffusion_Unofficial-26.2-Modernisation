@@ -122,7 +122,11 @@ final class MonasteryStand extends LoneStand {
         }
         if (plan == null) return null;
         MonasteryStand m = new MonasteryStand(plan, t);
-        if (s.road().reached()) m.end = MonasteryRoads.end(s.of());
+        if (s.road().reached()) {
+            m.end = MonasteryRoads.end(s.of());
+            SettlementIndex.Placed e = MonasteryRoads.at(s.of(), s, 0);
+            m.meets = new int[]{e.x(), e.s().z()};
+        }
         // the name the signposts give the end of its road, with what it is
         if (!s.of().ruin()) m.board = new String[]{SettlementNames.of(MonasteryRoads.end(s.of())), plan.size == 0 ? "Hermitage" : plan.size < 4 ? "Monastery" : "Abbey"};
         MonasteryPlan.Gate o = plan.gate();
