@@ -306,8 +306,12 @@ final class TownHall {
             boolean seen = true;
             for (int i = 1; i < 4; i++) { int t = k.roofTopY(a.px(i, 1), a.pz(i, 1)); seen &= Kit.full(a.at(i, bell - 4, 0)) && k.free(a.px(i, 1), bell - 4, a.pz(i, 1)) && (t < bell - 4 || t > 90); }
             if (!seen) continue;
-            for (int i = 1; i < 4; i++) for (int y = bell - 4; y < bell - 1; y++) a.set(i, y, 0, B(i == 2 && y == bell - 3 ? "chiseled_quartz_block" : "smooth_quartz"));
+            for (int i = 1; i < 4; i++) for (int y = bell - 4; y < bell - 1; y++) a.set(i, y, 0, B("smooth_quartz"));
+            // two hands, the hour the same on every side: one up or down, one to the left or right
+            boolean up = k.roll(205) < 0.6, right = k.roll(206) < 0.5;
             a.set(2, bell - 3, 1, facing(B("polished_blackstone_button"), Direction.NORTH).trySetValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL));
+            a.set(2, up ? bell - 2 : bell - 4, 1, B("iron_chain"));
+            a.set(right ? 3 : 1, bell - 3, 1, Frame.log(B("iron_chain"), Direction.Axis.X));
         }
         k.set(cx, bell - 2, cz, hanging(B("lantern")));
         k.set(cx, bell + open - 1, cz, B("bell").trySetValue(BlockStateProperties.BELL_ATTACHMENT, net.minecraft.world.level.block.state.properties.BellAttachType.CEILING));
@@ -575,10 +579,20 @@ final class TownHall {
         for (int o : new int[]{p0, p1}) for (int z : new int[]{za + 1, zp}) for (int y = 0; y < 3; y++) k.set(x(o), y, z, y == 0 ? l.p.dressed() : l.fence);
         k.set(x((p0 + p1) / 2), 2, za + 3, hanging(B("lantern")));
         Room yard = in.room(box(-half, za + 1, half, zp), 0, 3, new int[]{x(1), za + 1}, new int[]{x(0), za + 1}, new int[]{x(0), za + 2});
-        yard.anywhere(B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
-        for (int i = 0; i < 3; i++) yard.anywhere(stair(l.boardStair, Direction.NORTH, false));
+        for (int o = -half; o <= half; o++) for (int z = za + 1; z <= zp; z++) k.set(x(o), -1, z, Math.floorMod(o, 4) == 0 || (z - za) % 4 == 0 ? l.p.dressed() : k.rnd() < 0.8 ? l.infill.at(x(o), 0, z) : l.p.dressed());   // paved in squares
+        // a tree in the ground, and in a large court a basin before it
+        shade(x(big ? -1 : -half + 2), big ? zp - 1 : zp);
+        yard.keep(x(big ? -1 : -half + 2), big ? zp - 1 : zp);
+        if (big) for (int o = -half + 2; o < -half + 7; o++) for (int z = zp - 3; z <= zp; z++) {
+            boolean rim = o == -half + 2 || o == -half + 6 || z == zp - 3 || z == zp;
+            k.set(x(o), -2, z, l.p.dressed());
+            k.set(x(o), -1, z, rim ? l.p.dressed() : B("water"));
+            if (rim && z == zp) k.set(x(o), 0, z, bottom(l.p.dressedSlab()));
+            yard.keep(x(o), z);
+        } else yard.anywhere(B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
+        for (int o = (p0 + p1) / 2 - 1; o <= (p0 + p1) / 2 + 1; o++) if (yard.fits(x(o), zp)) yard.put(x(o), zp, stair(l.boardStair, Direction.SOUTH, false));   // a bench in the shade
         yard.anywhere(Inside.barrel());
-        for (int o = -half + 1; o < -2; o++) if (yard.fits(x(o), zp)) {   // a bed along the wall
+        if (!big) for (int o = -half + 3; o < -2; o++) if (yard.fits(x(o), zp)) {   // a bed along the wall
             k.set(x(o), -1, zp, B("grass_block"));
             double u = k.rnd();
             yard.put(x(o), zp, B(u < 0.4 ? "azalea" : u < 0.65 ? "flowering_azalea" : u < 0.85 ? "fern" : "red_tulip"));
@@ -627,6 +641,15 @@ final class TownHall {
         for (int i = m - 1; i <= m + 1; i++) a.set(i, ground, 0, Frame.log(l.post, Direction.Axis.X));
         a.set(m, beam - 2, 1, hanging(B("lantern")));
         k.set(a.px(m, 1), beam - 1, a.pz(m, 1), l.infill.at(a.px(m, 1), beam - 1, 1));
+    }
+
+    /** A tree with a flat crown over a court. */
+    private void shade(int x, int z) {
+        k.set(x, -1, z, B("grass_block"));
+        if (k.tree(x, 0, z, l.t)) return;
+        String kind = l.t == Tradition.STEPPE ? "oak" : "acacia";
+        for (int y = 0; y < 4; y++) k.set(x, y, z, B(kind + "_log"));
+        for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) for (int y = 3; y < 5; y++) if (Math.abs(i) + Math.abs(j) < (y == 3 ? 4 : 3) && k.free(x + i, y, z + j)) k.put(x + i, y, z + j, B(kind + "_leaves"));
     }
 
     private void storeyOfCourt() {

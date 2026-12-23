@@ -62,6 +62,8 @@ final class Traditions {
         BuildingCatalogue.register(BuildingType.PASSAGE_HOUSE, House::draw);
         BuildingCatalogue.register(BuildingType.TENEMENT, Tenement::draw);
         BuildingCatalogue.register(BuildingType.TOWN_HALL, TownHall::draw);
+        BuildingCatalogue.register(BuildingType.CLOISTER, Cloister::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.HERMITAGE, BuildingType.ABBEY_GATE, BuildingType.PRESS_HOUSE, BuildingType.BEE_HOUSE}) BuildingCatalogue.register(t, Hermitage::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.LIGHTHOUSE, BuildingType.HARBOUR_LIGHT, BuildingType.ROCK_LIGHT, BuildingType.BEACON, BuildingType.LANDING}) BuildingCatalogue.register(t, Lights::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.MARKET_STALL, BuildingType.WELL}) BuildingCatalogue.register(t, Civic::draw);
         BuildingCatalogue.register(BuildingType.INN, Hostels::draw);

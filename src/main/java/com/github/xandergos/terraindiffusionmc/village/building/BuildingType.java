@@ -163,6 +163,18 @@ public enum BuildingType {
     /** Short stone quay with steps and crane, or a slip with its boat: the front on the land, the ground level one block above the water. */
     LANDING(Siting.RIVER_BANK, 7, sizes(9, 13, 9, 13), sleeps(0, 0), plot(0, 0, false, (char) 0)),
 
+    // ---- monasteries -------------------------------------------------------------------------------------------------
+    /** Ranges of a monastery: two rows, two angles, two open yards, two closed ones, three garths beside a church. The front looks to the open side of the yard or to the church; {@link BuildingSite#side} 'C' leaves the yard to the planner. */
+    CLOISTER(Siting.PLOT, 27, sizes(21, 12, 33, 12, 25, 23, 33, 29, 31, 25, 41, 33, 33, 31, 45, 43, 31, 25, 35, 29, 39, 33), sleeps(3, 5, 4, 6, 6, 8, 8, 12, 6, 8, 10), plot(1, 0, false, (char) 0)),
+    /** Cells of monks who live by themselves: with a chapel under the same roof; a round hut of dry stones; one of a row behind a covered walk with a walled garden (joined left and right); two under one roof. */
+    HERMITAGE(Siting.PLOT, 9, sizes(9, 12, 7, 7, 7, 13, 13, 9), sleeps(1, 1, 1, 2), plot(1, 0, false, (char) 0)),
+    /** Gate in the wall of a monastery, the way through along the depth: an arch, a house over the way, a tower with a bell (the way left of its middle). */
+    ABBEY_GATE(Siting.PLOT, 22, sizes(7, 5, 15, 9, 11, 9), sleeps(0, 1, 1), plot(0, 0, false, (char) 0)),
+    /** Wine press, winery with casks, brewhouse, oil mill. */
+    PRESS_HOUSE(Siting.EDGE, 11, sizes(11, 9, 15, 11, 15, 10, 11, 9), sleeps(0), plot(1, 0, false, 'F')),
+    /** Hives on shelves under a lean-to, the front to the sun. */
+    BEE_HOUSE(Siting.PLOT, 6, sizes(7, 4, 11, 4), sleeps(0), plot(0, 0, false, 'F')),
+
     // ---- street furniture with a footprint --------------------------------------------------------------------------
     MARKET_STALL(Siting.SQUARE, 3, sizes(3, 3, 5, 3), sleeps(0, 0), plot(0, 0, false, 'F')),
     WELL(Siting.SQUARE, 5, sizes(3, 3, 5, 5), sleeps(0, 0), plot(0, 0, false, (char) 0)),
