@@ -51,7 +51,7 @@ public final class Monasteries {
     /** Where the drinking water comes from; NONE: rain, kept in cisterns. */
     public enum Water { STREAM, LAKE, SPRING, NONE }
 
-    /** Buildings of the six sizes, the ground (square blocks) within the wall, and the steepest ground (rise over run) they stand on. */
+    /** Buildings of the six sizes, the ground (square blocks) for them and the gardens between them, and the steepest ground (rise over run) they stand on. */
     static final int[] BUILDINGS = {2, 4, 8, 14, 22, 36}, AREA = {400, 900, 2025, 4225, 9000, 18200};
     static final float[] STEEPEST = {0.5f, 0.45f, 0.36f, 0.3f, 0.26f, 0.22f};
     /** Blocks between the outermost field of a settlement and that of a monastery, at least. */
@@ -69,10 +69,16 @@ public final class Monasteries {
      * @param shape  0..8, and
      * @param trade  0..8: each differs from that of every other monastery up to two squares (15 km) away
      * @param near   the nearest settlement, whose style it has
+     * @param world  the opened world it was found in ({@link Home#world})
      */
-    public record Monastery(long id, int x, int z, int size, double wealth, boolean ruin, int shape, int trade, SettlementIndex.Placed near, long seed) {
+    public record Monastery(long id, int x, int z, int size, double wealth, boolean ruin, int shape, int trade, SettlementIndex.Placed near, long seed, int world) {
+        /** One of no world, for tools. */
+        Monastery(long id, int x, int z, int size, double wealth, boolean ruin, int shape, int trade, SettlementIndex.Placed near, long seed) {
+            this(id, x, z, size, wealth, ruin, shape, trade, near, seed, 0);
+        }
+
         private Monastery moved(int by) {
-            return by == 0 ? this : new Monastery(id, x + by, z, size, wealth, ruin, shape, trade, new SettlementIndex.Placed(near.s(), near.shiftX() + by), seed);
+            return by == 0 ? this : new Monastery(id, x + by, z, size, wealth, ruin, shape, trade, new SettlementIndex.Placed(near.s(), near.shiftX() + by), seed, world);
         }
     }
 
@@ -80,7 +86,7 @@ public final class Monasteries {
      * The ground round a monastery, in squares of {@code step} blocks from block (x0, z0), row by row.
      *
      * @param y   height (block y) of the ground
-     * @param use 0 for no building (too steep, water, not reached on foot), 1 for gardens and fields, 2 where the walls go
+     * @param use 0 for no building (too steep, water, not reached on foot), 1 for gardens and fields, 2 for the buildings and what lies between them
      */
     public record Ground(int x0, int z0, int step, int columns, int rows, short[] y, byte[] use) {
         /** Index of the square that holds block (x, z), or -1. */
@@ -95,9 +101,9 @@ public final class Monasteries {
     }
 
     /**
-     * Where the road ends: the gate, and the direction it comes from.
+     * Where the road ends, or the way up from the landing, and the direction it comes from.
      *
-     * @param reached whether there is a way on foot out of the square, or to the settlement when it lies in it
+     * @param reached whether the road of the list leads there on foot; otherwise boats do, and there is a landing
      */
     public record Road(int x, int z, int y, float from, boolean reached) {
     }
@@ -123,6 +129,12 @@ public final class Monasteries {
     public record Site(Monastery of, Place place, int x, int z, int y, int size, int radius, Ground ground, float facing, float down, float fall, float sun,
                        float weather, Water water, int waterX, int waterZ, int waterY, float wall, int wallHigh, float drop, int dropDeep, boolean landing,
                        int landX, int landZ, Road road, List<Patch> living, float meanTemp, float humidity, int settlement) {
+        /** The same place with other ground. */
+        Site on(Ground g) {
+            return new Site(of, place, x, z, y, size, radius, g, facing, down, fall, sun, weather, water, waterX, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX, landZ, road, living, meanTemp,
+                    humidity, settlement);
+        }
+
         private Site moved(int by) {
             return by == 0 ? this : new Site(of.moved(by), place, x + by, z, y, size, radius, new Ground(ground.x0 + by, ground.z0, ground.step, ground.columns, ground.rows, ground.y, ground.use),
                     facing, down, fall, sun, weather, water, waterX + by, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX + by, landZ,
@@ -155,7 +167,7 @@ public final class Monasteries {
     }
 
     private static final Gap NO_GAP = new Gap(0, 0, 0, 0, 0, 0, null, 0);
-    private static final Monastery NOTHING = new Monastery(0, 0, 0, 0, 0, false, 0, 0, null, 0);
+    private static final Monastery NOTHING = new Monastery(0, 0, 0, 0, 0, false, 0, 0, null, 0, 0);
     private static final Site NO_SITE = new Site(NOTHING, Place.LEVEL, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0, Water.NONE, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, null, List.of(), 0, 0, 0);
 
     /** What is known of a region of the list; null: not decided yet. */
@@ -176,7 +188,7 @@ public final class Monasteries {
         TURNS.clear();
     }
 
-    /** Radius (blocks) of the ground within the walls of a size. */
+    /** Radius (blocks) of the ground for the buildings of a size. */
     static double walls(int size) {
         return Math.sqrt(AREA[size] / Math.PI);
     }
@@ -217,12 +229,38 @@ public final class Monasteries {
         return out;
     }
 
+    /**
+     * The monasteries within {@code far} blocks of a block rectangle whose road, from the settlement {@link
+     * MonasteryRoads#to} names, may touch it. Of the others it looks only at the gap they would lie in.
+     */
+    static List<Monastery> leading(int x0, int z0, int x1, int z1, int far) {
+        List<Monastery> out = new ArrayList<>();
+        if (!SettlementIndex.enabled()) return out;
+        SettlementIndex.checkStamp();
+        final int C = SettlementIndex.cellBlocks();
+        for (int uz = Math.floorDiv(z0 - far, C); uz <= Math.floorDiv(z1 - 1 + far, C); uz++)
+            for (int ux = Math.floorDiv(x0 - far, C); ux <= Math.floorDiv(x1 - 1 + far, C); ux++) {
+                int wx = SettlementIndex.wrapCell(ux), shift = (ux - wx) * C;
+                if (region(wx, uz).list.get(slot(wx, uz)) == NOTHING) continue;
+                Gap g = gap(wx, uz, true);
+                if (g == null || g == NO_GAP) continue;
+                SettlementIndex.Placed to = MonasteryRoads.to(g.x, g.z, g.near);
+                if (to == null) continue;
+                // (a line keeps within a quarter of its length of the straight one, and leaves its ends by some blocks)
+                double ax = g.x + shift, az = g.z, bx = to.x() + shift, bz = to.s().z(), by = 0.25 * Math.hypot(ax - bx, az - bz) + 250;
+                if (Math.max(ax, bx) + by < x0 || Math.min(ax, bx) - by >= x1 || Math.max(az, bz) + by < z0 || Math.min(az, bz) - by >= z1) continue;
+                Monastery m = listed(wx, uz, true);
+                if (m != NOTHING) out.add(m.moved(shift));
+            }
+        return out;
+    }
+
     private static Region region(int cx, int cz) {
         int rx = Math.floorDiv(cx, RC), rz = Math.floorDiv(cz, RC);
         long k = SettlementIndex.key(rx, rz);
+        Home h = Home.now();
         Region r = REGIONS.get(k);
         if (r != null) return r;
-        Home h = Home.now();
         Region mine = SettlementStore.load('m', rx, rz, h, in -> read(in, h));
         return h.put(REGIONS, k, mine != null ? mine : new Region());
     }
@@ -233,6 +271,7 @@ public final class Monasteries {
 
     /** The best gap between the settlements in wrapped cell (cx, cz), NO_GAP, or null when that is not known. */
     private static Gap gap(int cx, int cz, boolean wait) {
+        Home home = Home.now();
         Region r = region(cx, cz);
         Gap g = r.gaps.get(slot(cx, cz));
         if (g != null) return g;
@@ -245,6 +284,10 @@ public final class Monasteries {
         final long seed = SettlementIndex.mix(SettlementIndex.worldSeed() ^ 0x40A57E21L, cx, cz);
         float[] c = SettlementIndex.beyondPole(mz) ? null : SiteClimate.at(mx, mz, cb);
         if (c == null || c[0] < -200f || c[1] + c[2] < 4f) {   // the open sea, and ice
+            if (!home.still()) {
+                SettlementIndex.miss();
+                return null;
+            }
             r.gaps.set(slot(cx, cz), NO_GAP);
             return NO_GAP;
         }
@@ -292,12 +335,17 @@ public final class Monasteries {
         }
         if (g != NO_GAP) g = new Gap(g.x, g.z, g.worth, Math.log(Math.max(1e-300, SettlementIndex.unit(SettlementIndex.mix(seed, 5, 9)))) / Math.pow(g.worth * (0.4 + 0.6 * Math.min(1, free / 6.0)), 2),
                 Math.max(Math.max(APART, APART_BLOCKS * km), COUNT * Math.sqrt(PER / (double) Math.max(1, count))), Math.min(1, rich / 90), g.near, seed);
+        if (!home.still()) {   // (another world has been opened: part of it may be that one's)
+            SettlementIndex.miss();
+            return null;
+        }
         r.gaps.set(slot(cx, cz), g);
         return g;
     }
 
     /** The monastery of wrapped cell (cx, cz), or NOTHING (also when it is not known). */
     private static Monastery listed(int cx, int cz, boolean wait) {
+        Home home = Home.now();
         Region r = region(cx, cz);
         Monastery m = r.list.get(slot(cx, cz));
         if (m != null) return m;
@@ -312,11 +360,28 @@ public final class Monasteries {
             boolean ruin = SettlementIndex.unit(SettlementIndex.mix(g.seed, 11, 2)) < 0.05 + 0.13 * (1 - w) * (1 - w);
             int cb = SettlementIndex.coarseBlocks(), n = Math.floorMod(Math.floorDiv(g.z, cb), 3) * 3 + Math.floorMod(Math.floorDiv(g.x, cb), 3);
             m = new Monastery(SettlementIndex.key(cx, cz), g.x, g.z, size, w, ruin, Math.floorMod(n + SettlementIndex.worldSeed(), 9),
-                    Math.floorMod(2 * n + (SettlementIndex.worldSeed() >> 8), 9), g.near, g.seed);
+                    Math.floorMod(2 * n + (SettlementIndex.worldSeed() >> 8), 9), g.near, g.seed, home.world());
+        }
+        if (!home.still()) {   // (another world has been opened: part of it may be that one's)
+            SettlementIndex.miss();
+            return NOTHING;
         }
         r.list.set(slot(cx, cz), m);
-        save(cx, cz, r);
+        save(cx, cz, r, home);
         return m;
+    }
+
+    private static final ConcurrentHashMap<Integer, int[][]> AROUND = new ConcurrentHashMap<>();
+
+    /** The cells {dx, dz} within {@code reach} each way of one, without it, the nearest first: who is beaten is mostly beaten by one close by, and then nothing farther has to be known. */
+    static int[][] around(int reach) {
+        return AROUND.computeIfAbsent(reach, r -> {
+            int[][] a = new int[(2 * r + 1) * (2 * r + 1) - 1][];
+            int n = 0;
+            for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) if (dx != 0 || dz != 0) a[n++] = new int[]{dx, dz};
+            java.util.Arrays.sort(a, java.util.Comparator.<int[]>comparingInt(d -> d[0] * d[0] + d[1] * d[1]).thenComparingInt(d -> d[1]).thenComparingInt(d -> d[0]));
+            return a;
+        });
     }
 
     /** Whether no gap near that of a cell goes before it; null when that is not known. */
@@ -327,17 +392,15 @@ public final class Monasteries {
         if (SettlementIndex.unit(SettlementIndex.mix(g.seed, 3, 4)) >= part * part) return false;
         final int reach = (int) Math.ceil(s / (CELL_KM / 2)) + 1;
         boolean all = true;
-        for (int dz = -reach; dz <= reach; dz++)
-            for (int dx = -reach; dx <= reach; dx++) {
-                if (dx == 0 && dz == 0) continue;
-                int ox = cx + dx, oz = cz + dz, wx = SettlementIndex.wrapCell(ox);
-                // (no nearer than its square: most cells are ruled out without a look)
-                if (Math.hypot(Math.max(0, Math.max(ox * (long) C - g.x, g.x - (ox + 1L) * C)), Math.max(0, Math.max(oz * (long) C - g.z, g.z - (oz + 1L) * C))) * km >= s) continue;
-                Gap o = gap(wx, oz, wait);
-                if (o == null) all = false;
-                else if (o != NO_GAP && Math.hypot(o.x + (long) (ox - wx) * C - g.x, o.z - g.z) * km < s
-                        && (o.rank > g.rank || o.rank == g.rank && o.seed > g.seed)) return false;
-            }
+        for (int[] d : around(reach)) {
+            int ox = cx + d[0], oz = cz + d[1], wx = SettlementIndex.wrapCell(ox);
+            // (no nearer than its square: most cells are ruled out without a look)
+            if (Math.hypot(Math.max(0, Math.max(ox * (long) C - g.x, g.x - (ox + 1L) * C)), Math.max(0, Math.max(oz * (long) C - g.z, g.z - (oz + 1L) * C))) * km >= s) continue;
+            Gap o = gap(wx, oz, wait);
+            if (o == null) all = false;
+            else if (o != NO_GAP && Math.hypot(o.x + (long) (ox - wx) * C - g.x, o.z - g.z) * km < s
+                    && (o.rank > g.rank || o.rank == g.rank && o.seed > g.seed)) return false;
+        }
         return all ? true : null;
     }
 
@@ -354,6 +417,17 @@ public final class Monasteries {
      */
     public static List<Site> near(int x, int z, int reach) {
         List<Site> out = new ArrayList<>(1);
+        for (Standing s : standing(x, z, reach)) out.add(s.site.moved(s.shift));
+        return out;
+    }
+
+    /** A monastery in its own frame, and how far east of it the caller's lies. */
+    record Standing(Site site, int shift) {
+    }
+
+    /** {@link #near} for whoever keeps what is built there. */
+    static List<Standing> standing(int x, int z, int reach) {
+        List<Standing> out = new ArrayList<>(1);
         if (!SettlementIndex.enabled()) return out;
         SettlementIndex.checkStamp();
         final int C = SettlementIndex.cellBlocks(), may = reach();
@@ -364,7 +438,7 @@ public final class Monasteries {
                 Monastery m = listed(wx, uz, true);
                 if (m == NOTHING || Math.max(Math.abs(m.x + shift - x), Math.abs(m.z - z)) > may + reach + radius(m.size)) continue;
                 Site s = onGround(m);
-                if (s != null && Math.hypot(s.x + shift - x, s.z - z) <= reach + s.radius) out.add(s.moved(shift));
+                if (s != null && Math.hypot(s.x + shift - x, s.z - z) <= reach + s.radius) out.add(new Standing(s, shift));
             }
         return out;
     }
@@ -376,6 +450,47 @@ public final class Monasteries {
     public static Site onGround(Monastery m) {
         SettlementIndex.checkStamp();
         return at(m, true);
+    }
+
+    /** Buildings of a monastery of size 0..5. */
+    public static int buildings(int size) {
+        return BUILDINGS[size];
+    }
+
+    /** The monastery with this id, in its own frame, as far as it is listed already; else null. For maps: works out nothing. */
+    public static Monastery listed(long id) {
+        if (!SettlementIndex.enabled()) return null;
+        SettlementIndex.checkStamp();
+        int cx = (int) (id >> 32), cz = (int) id;
+        Monastery m = region(cx, cz).list.get(slot(cx, cz));
+        return m == NOTHING ? null : m;
+    }
+
+    /** Whether the finished ground has decided about one: {@link #peek} then tells where it stands, or null when there is no room for it. */
+    public static boolean decided(Monastery m) {
+        SettlementIndex.checkStamp();
+        int cx = (int) (m.id >> 32), cz = (int) m.id;
+        return region(cx, cz).sites.get(slot(cx, cz)) != null;
+    }
+
+    /**
+     * The ids of those known to stand within {@code reach} blocks of block (x, z), or with their fields within {@code edge}
+     * blocks. Works out nothing and never waits.
+     */
+    static List<Long> beside(int x, int z, int reach, int edge) {
+        List<Long> out = List.of();
+        if (!SettlementIndex.enabled()) return out;
+        SettlementIndex.checkStamp();
+        final int C = SettlementIndex.cellBlocks(), far = reach() + Math.max(reach, radius(BUILDINGS.length - 1) + edge);
+        for (int uz = Math.floorDiv(z - far, C); uz <= Math.floorDiv(z + far, C); uz++)
+            for (int ux = Math.floorDiv(x - far, C); ux <= Math.floorDiv(x + far, C); ux++) {
+                int wx = SettlementIndex.wrapCell(ux);
+                Site s = region(wx, uz).sites.get(slot(wx, uz));
+                if (s == null || s == NO_SITE || Math.hypot(s.x + (ux - wx) * C - x, s.z - z) > Math.max(reach, s.radius + edge)) continue;
+                if (out.isEmpty()) out = new ArrayList<>(1);
+                out.add(s.of.id);
+            }
+        return out;
     }
 
     /** {@link #onGround} if that is known already, else null: for maps. */
@@ -403,7 +518,21 @@ public final class Monasteries {
         return site;
     }
 
+    /** Tells that one found no room after all, once that is decided on the finished ground, so that no map shows it. */
+    static void none(Monastery m) {
+        Home home = Home.now();
+        int cx = (int) (m.id >> 32), cz = (int) m.id;
+        Region r = region(cx, cz);
+        if (m.world != home.world() || !home.still()) return;   // (found on the ground of a world that is closed)
+        if (r.sites.getAndSet(slot(cx, cz), NO_SITE) != NO_SITE) save(cx, cz, r, home);
+    }
+
     private static Site at(Monastery m, boolean wait) {
+        Home home = Home.now();
+        if (m.world != home.world()) {
+            SettlementIndex.miss();
+            return null;
+        }
         int cx = (int) (m.id >> 32), cz = (int) m.id, at = slot(cx, cz), C = SettlementIndex.cellBlocks();   // (see SettlementIndex.key)
         int shift = (Math.floorDiv(m.x, C) - cx) * C;
         Region r = region(cx, cz);
@@ -420,7 +549,11 @@ public final class Monasteries {
                 if (s == null) {
                     s = MonasterySearch.best(m.moved(-shift));
                     if (s == null) s = NO_SITE;
-                    if (r.sites.compareAndSet(at, null, s)) save(cx, cz, r);
+                    if (!home.still()) {
+                        SettlementIndex.miss();
+                        return null;
+                    }
+                    if (r.sites.compareAndSet(at, null, s)) save(cx, cz, r, home);
                     else s = r.sites.get(at);
                 }
             } catch (SiteSearch.NoGround e) {
@@ -440,8 +573,8 @@ public final class Monasteries {
 
     // ------------------------------------------------------------------ kept with the world
 
-    private static void save(int cx, int cz, Region r) {
-        SettlementStore.save('m', Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), Home.now(), out -> {
+    private static void save(int cx, int cz, Region r, Home home) {
+        SettlementStore.save('m', Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), home, out -> {
             for (int k = 0; k < RC * RC; k++) {
                 Monastery m = r.list.get(k);
                 Site s = r.sites.get(k);
@@ -478,7 +611,7 @@ public final class Monasteries {
     }
 
     private static Monastery monastery(DataInputStream in, Home h) throws IOException {
-        return new Monastery(in.readLong(), in.readInt(), in.readInt(), in.readByte(), in.readDouble(), in.readBoolean(), in.readByte(), in.readByte(), SettlementIndex.placed(in, h), in.readLong());
+        return new Monastery(in.readLong(), in.readInt(), in.readInt(), in.readByte(), in.readDouble(), in.readBoolean(), in.readByte(), in.readByte(), SettlementIndex.placed(in, h), in.readLong(), h.world());
     }
 
     private static void write(DataOutputStream out, Site s) throws IOException {
@@ -494,10 +627,23 @@ public final class Monasteries {
             for (int v : new int[]{p.x, p.z, p.radius}) out.writeInt(v);
             out.writeFloat(p.worth);
         }
-        Ground g = s.ground;
+        write(out, s.ground);
+    }
+
+    static void write(DataOutputStream out, Ground g) throws IOException {
         for (int v : new int[]{g.x0, g.z0, g.step, g.columns, g.rows}) out.writeInt(v);
         for (short v : g.y) out.writeShort(v);
         out.write(g.use);
+    }
+
+    static Ground ground(DataInputStream in) throws IOException {
+        int x0 = in.readInt(), z0 = in.readInt(), step = in.readInt(), columns = in.readInt(), rows = in.readInt();
+        if (columns < 1 || rows < 1 || columns > 1024 || rows > 1024) throw new IOException("a grid of " + columns + " x " + rows);
+        short[] y = new short[columns * rows];
+        for (int a = 0; a < y.length; a++) y[a] = in.readShort();
+        byte[] use = new byte[columns * rows];
+        in.readFully(use);
+        return new Ground(x0, z0, step, columns, rows, y, use);
     }
 
     private static Site site(DataInputStream in, Monastery m) throws IOException {
@@ -510,13 +656,7 @@ public final class Monasteries {
         boolean landing = in.readBoolean(), reached = in.readBoolean();
         List<Patch> living = new ArrayList<>();
         for (int n = in.readByte(); n > 0; n--) living.add(new Patch(Living.values()[in.readByte()], in.readInt(), in.readInt(), in.readInt(), in.readFloat()));
-        int x0 = in.readInt(), z0 = in.readInt(), step = in.readInt(), columns = in.readInt(), rows = in.readInt();
-        if (columns < 1 || rows < 1 || columns > 1024 || rows > 1024) throw new IOException("a grid of " + columns + " x " + rows);
-        short[] y = new short[columns * rows];
-        for (int a = 0; a < y.length; a++) y[a] = in.readShort();
-        byte[] use = new byte[columns * rows];
-        in.readFully(use);
-        return new Site(m, place, v[0], v[1], v[2], v[3], v[4], new Ground(x0, z0, step, columns, rows, y, use), f[0], f[1], f[2], f[3], f[4], water, v[5], v[6], v[7], f[5], v[8], f[6], v[9],
+        return new Site(m, place, v[0], v[1], v[2], v[3], v[4], ground(in), f[0], f[1], f[2], f[3], f[4], water, v[5], v[6], v[7], f[5], v[8], f[6], v[9],
                 landing, v[10], v[11], new Road(v[12], v[13], v[14], f[7], reached), List.copyOf(living), f[8], f[9], v[15]);
     }
 }

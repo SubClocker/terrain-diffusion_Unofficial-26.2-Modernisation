@@ -80,7 +80,8 @@ public final class WorldCachesCheck {
                 "worldgen.flora.FloraCatalogue.instance", "worldgen.flora.FloraFeature.BLOCKS",
                 "worldgen.flora.FloraFeature.BY_FORM", "worldgen.flora.FloraGate.IDS", "worldgen.flora.FloraZones.instance",
                 "worldgen.flora.GroundCover.instance", "village.building.BuildingCatalogue.DESIGNS",
-                "village.building.Kit.CACHE", "world.PlanetWrap.PRELOAD", "world.PlanetWrap.CROSSING",
+                "village.building.Kit.CACHE", "village.building.Reach.FACTS", "village.Monasteries.AROUND", "world.PlanetWrap.PRELOAD",
+                "world.PlanetWrap.CROSSING",
                 "village.Paving.LAID", "village.building.Stonework.TABLES", "world.WorldOptions.ALL",
                 "body.ClothingTable.tables", "explorer.ExplorerLayers.BY_ID", "farming.FarmClimate.BY_PATH", "farming.FarmClimate.crops",
                 "farming.FarmModel.BIOME_BASE", "indoor.InsulationTable.props", "indoor.InsulationTable.classOf",
@@ -101,8 +102,12 @@ public final class WorldCachesCheck {
                 "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED");
         not("writes files, each into the folder of the world it was made for",
                 "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver");
+        not("a thread that ends when a world is closed, or another opened; what it still has to do names the world it is for",
+                "village.RoadBook.worker");
         not("kept by thread; only counts how often something was left out",
                 "village.RoadNetwork.MISSES", "village.SettlementIndex.MISSED");
+        not("kept by thread: whether it decorates a chunk now",
+                "world.LeftUndone.DECORATING");
         not("made of a world's registry, and compares it (or asks about its entries only)",
                 "worldgen.disturbance.DisturbanceFeature.features", "worldgen.disturbance.DisturbanceFeature.featuresFor",
                 "worldgen.flora.FloraFeature.resolved", "worldgen.flora.FloraGate.resolved",
@@ -126,7 +131,7 @@ public final class WorldCachesCheck {
         not("only which pipeline the blocks beside it are of; they are emptied",
                 "pipeline.PolynyaField.owner", "pipeline.SeaIceField.owner");
         not("emptied when the server stops, and only its thread puts anything in",
-                "farming.FarmClimate.CLIMATE", "farming.FarmClimate.SOIL", "farming.FarmClimate.SHELTER",
+                "world.LeftUndone.REFUSED", "farming.FarmClimate.CLIMATE", "farming.FarmClimate.SOIL", "farming.FarmClimate.SHELTER",
                 "farming.FarmClimate.TD_BIOMES", "farming.FarmClimate.NOT_TD", "farming.FarmInfoService.LAST",
                 "indoor.IndoorClimate.BY_CELL", "indoor.IndoorClimate.ROOMS", "indoor.IndoorClimate.OUTDOOR",
                 "indoor.IndoorClimate.GHOSTS", "indoor.IndoorClimate.PLAYERS", "indoor.IndoorClimate.lastOutdoors",

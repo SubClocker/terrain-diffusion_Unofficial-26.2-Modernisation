@@ -143,7 +143,7 @@ final class Fields {
                 boolean farm = false;
                 for (Homestead f : farms) farm |= f.takes(wx + shift, wz);
                 farm |= lone.takes(wx + shift, wz);
-                farm |= LightStand.keepsOff(wx + shift, wz, false);
+                farm |= LightStand.keepsOff(wx + shift, wz, false) || MonasteryStand.keepsOff(wx + shift, wz, false) || CastleStand.keepsOff(wx + shift, wz, false);
                 if (farm) at[i] = FARM;
                 if (farm || p.kindAt(wx, wz) != Layout.NONE || roads != null && roads.near(wx + shift, wz, lanes.isEmpty() ? 2 : 0)) continue;
                 double px = wx + 0.5, pz = wz + 0.5, qx = px, qz = pz;
@@ -723,7 +723,7 @@ final class Fields {
         double wild = Layout.noise(x, z, 6, seed + 21);
         // on a slope the beasts look over it from the higher side: there it is as much higher
         int over = 0;
-        if (tight) for (int k = 0; k < 9; k++) over = Math.max(over, Math.min(2, sink.surface(x + k % 3 - 1, z + k / 3 - 1) - s));
+        if (tight) for (int k = 0; k < 9; k++) over = Math.max(over, Math.min(2, ground(x + k % 3 - 1, z + k / 3 - 1) - ground(x, z)));
         switch (style) {
             case 0 -> {
                 // near the houses it is clipped, further out it goes its own way: one to three high, of what seeded itself in
@@ -854,6 +854,14 @@ final class Fields {
             return Math.hypot((t.g[t.i(e, z)] - t.g[t.i(w, z)]) / (double) (e - w), (t.g[t.i(x, b)] - t.g[t.i(x, a)]) / (double) (b - a));
         }
         return Math.hypot(p.groundAt(x + 2, z) - p.groundAt(x - 2, z), p.groundAt(x, z + 2) - p.groundAt(x, z - 2)) / 4;
+    }
+
+    /** The first free block over the ground of any column, also beyond the chunk, where the world itself may not be asked. */
+    private int ground(int x, int z) {
+        if (p.inGrid(x, z)) return (int) p.groundAt(x, z);
+        int n = Terrain.size();
+        Terrain t = Terrain.tile(Math.floorDiv(x, n) * n, Math.floorDiv(z, n) * n);
+        return t.g[t.i(x, z)];
     }
 
     private void clearPlants(int x, int s, int z) {

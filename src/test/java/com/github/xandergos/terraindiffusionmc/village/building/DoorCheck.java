@@ -84,6 +84,7 @@ public final class DoorCheck {
     }
 
     public static boolean run(String[] a) {
+        WarmthCheck.tags();
         String type = a.length > 0 && !a[0].equals("-") ? a[0] : "";
         int seeds = a.length > 1 ? Integer.parseInt(a[1]) : 6, only = a.length > 2 && !a[2].equals("-") ? Integer.parseInt(a[2]) : -1;
         int doors = 0, shut = 0, none = 0, houses = 0, shown = 0;

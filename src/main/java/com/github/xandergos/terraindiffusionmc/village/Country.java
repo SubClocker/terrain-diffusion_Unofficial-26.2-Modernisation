@@ -50,7 +50,12 @@ final class Country {
         Sheet s = SHEETS.get(k);
         if (s != null) return s;
         Home h = Home.now();
-        s = source.sheet(sx * SHEET, sz * SHEET);
+        try {
+            s = source.sheet(sx * SHEET, sz * SHEET);
+        } catch (RuntimeException e) {   // (as when the world is being closed)
+            SettlementIndex.miss();
+            throw e;
+        }
         MADE.incrementAndGet();
         if (SHEETS.size() >= MAX_SHEETS) SHEETS.clear();
         return h.put(SHEETS, k, s);

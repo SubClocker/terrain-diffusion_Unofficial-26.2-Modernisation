@@ -478,7 +478,11 @@ final class RoadWorks {
             Direction side = f.getClockWise();
             int k0 = 0;
             while (k0 < 9 && t.in(x0 + f.getStepX() * k0, z0 + f.getStepZ() * k0) && !t.wet(x0 + f.getStepX() * k0, z0 + f.getStepZ() * k0)) k0++;
-            if (k0 == 9 || !room(x0, z0, f, k0, k0 + 7, -4, wide + 3)) continue;
+            if (k0 == 9 || !room(x0, z0, f, k0 + 2, k0 + 6, -wide / 2, wide - wide / 2 - 1)) continue;
+            // a boat on the side where there is water enough
+            int berth = 0;
+            for (int o : (seed & 8) == 0 ? new int[]{wide - wide / 2 + 1, -wide / 2 - 2} : new int[]{-wide / 2 - 2, wide - wide / 2 + 1})
+                if (berth == 0 && room(x0, z0, f, k0 + 1, k0 + 6, o - 1, o + 1)) berth = o;
             int wl = t.wy[t.i(x0 + f.getStepX() * k0, z0 + f.getStepZ() * k0)], lv = (int) Math.round(2 * w.r.y[i]), top = Math.max(wl + 1, Math.min(wl + 2, lv >> 1));
             if (Math.abs(2 * top - lv) > 2) continue;   // a cliff, no landing
             for (int k = 0; k < k0 + 6; k++)
@@ -496,7 +500,7 @@ final class RoadWorks {
                     l.take(x, z);
                 }
             step(x0, z0, f, side, wide, lv, top, pal);
-            Things.boat(l, x0 + f.getStepX() * (k0 + 3) + side.getStepX() * (wide - wide / 2 + 1), z0 + f.getStepZ() * (k0 + 3) + side.getStepZ() * (wide - wide / 2 + 1), wl - 1, (seed & 8) == 0 ? f : f.getOpposite(), pal, seed);
+            if (berth != 0) Things.boat(l, x0 + f.getStepX() * (k0 + 3) + side.getStepX() * berth, z0 + f.getStepZ() * (k0 + 3) + side.getStepZ() * berth, wl - 1, (seed & 16) == 0 ? f : f.getOpposite(), pal, seed);
             for (int b = 1; b >= -1; b -= 2) {
                 int off = b * ((int) Math.ceil(w.r.halfAt(i)) + 2), x = x0 + side.getStepX() * off - f.getStepX(), z = z0 + side.getStepZ() * off - f.getStepZ();
                 if (!l.free(x, z) || !l.free(x - f.getStepX(), z - f.getStepZ()) || t.ground(x, z) != t.ground(x - f.getStepX(), z - f.getStepZ())) continue;
@@ -525,14 +529,13 @@ final class RoadWorks {
         }
     }
 
-    /** Whether open water lies ahead of a point: from one distance to another, between two offsets to the side. */
+    /** Whether free water lies ahead of a point: from one distance to another, between two offsets to the side. */
     private boolean room(int x0, int z0, Direction f, int k0, int k1, int b0, int b1) {
         Direction side = f.getClockWise();
         for (int k = k0; k < k1; k++)
             for (int b = b0; b <= b1; b++) {
                 int x = x0 + f.getStepX() * k + side.getStepX() * b, z = z0 + f.getStepZ() * k + side.getStepZ() * b;
-                if (!t.in(x, z) || l.taken(x, z) || l.at(x, z) != Layout.NONE) return false;
-                if (!t.wet(x, z) && (k > k0 + 1 || b >= -1 && b < 2)) return false;   // the bank may come in at the sides
+                if (!t.in(x, z) || l.taken(x, z) || l.at(x, z) != Layout.NONE || !t.wet(x, z)) return false;
             }
         return true;
     }

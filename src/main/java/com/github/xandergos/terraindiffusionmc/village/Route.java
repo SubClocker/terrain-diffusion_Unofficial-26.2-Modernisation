@@ -91,6 +91,22 @@ final class Route {
         for (int i = 1; i < n; i++) s[i] = s[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]);
     }
 
+    /** A road that stands, as it was written down ({@link RoadBook}): samples about a block apart, half widths below zero on bridges. */
+    static Route standing(double[] x, double[] z, double[] y, double[] half) {
+        Route r = new Route(x, z, new Params());
+        System.arraycopy(y, 0, r.y, 0, r.n);
+        r.wide = new double[r.n];
+        for (int i = 0, from = -1; i <= r.n; i++) {
+            if (i < r.n) r.wide[i] = Math.abs(half[i]);
+            if (i < r.n && half[i] < 0) from = from < 0 ? i : from;
+            else if (from >= 0) {
+                r.spans.add(new Span(from, i - 1, false, 0, 0, 0, 0));
+                from = -1;
+            }
+        }
+        return r;
+    }
+
     double length() {
         return s[n - 1];
     }
@@ -621,16 +637,27 @@ final class Route {
         Arrays.fill(d, Terrain.DRY);
         int R = (int) Math.ceil(p.half);
         boolean any = false;
+        boolean[] in = new boolean[n];   // the middle of the road itself is over water
         for (int i = 0; i < n; i++) {
             if (spanAt(i) != null) continue;
             for (int b = -R; b <= R; b++)
                 for (int a = -R; a <= R; a++) {
                     int px = (int) Math.floor(x[i]) + a, pz = (int) Math.floor(z[i]) + b, c = t.near(px, pz);
-                    if (t.wy[c] != Terrain.DRY && Math.hypot(px + 0.5 - x[i], pz + 0.5 - z[i]) <= p.half + 0.7) d[i] = Math.max(d[i], t.wy[c]);
+                    if (t.wy[c] == Terrain.DRY) continue;
+                    double far = Math.hypot(px + 0.5 - x[i], pz + 0.5 - z[i]);
+                    if (far <= p.half + 0.7) d[i] = Math.max(d[i], t.wy[c]);
+                    in[i] |= far <= 1.2;
                 }
             any |= d[i] != Terrain.DRY;
         }
         if (!any) return;
+        // a road that only follows the bank stays on the ground, a little narrower on that side
+        for (int i = 0, j; i < n; i = j + 1) {
+            j = i;
+            if (d[i] == Terrain.DRY || in[i]) continue;
+            while (j + 1 < n && d[j + 1] != Terrain.DRY && !in[j + 1]) j++;
+            if (j - i > 7) Arrays.fill(d, i == 0 ? 0 : i + 2, j == n - 1 ? n : j - 1, Terrain.DRY);
+        }
         // from bank to bank, and no strip of land between two of them that is too short for a road
         for (int i = 0, last = -99; i < n; i++) {
             if (d[i] == Terrain.DRY) continue;
