@@ -646,6 +646,7 @@ final class Guard {
         if (kind == 1) { k.set(2, 3, 2, skin); k.set(2, 4, 2, l.fence); for (int x = 1; x < 4; x++) for (int z = 1; z < 4; z++) if (x == 2 != (z == 2)) k.set(x, 3, z, bottom(l.boardSlab)); }
         for (int i = 0; i < beds; i++) k.bed(i == 0 ? 1 : 3, 0, 2, Direction.SOUTH);
         k.set(2, 2, 2, hanging(B("lantern")));
-        if (beds > 0) k.set(2, 0, 3, B("chest"));
+        if (beds == 1) k.set(3, 0, 3, B("chest"));   // the way to the pillows stays free
+        else if (beds > 1) k.set(1, 0, 1, B("chest"));
     }
 }

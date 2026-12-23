@@ -48,6 +48,7 @@ public final class RankCheck {
     }
 
     public static boolean run(String[] a) {
+        WarmthCheck.tags();
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 3, n = 0, faults = 0;
         String type = a.length > 1 && !a[1].equals("all") ? a[1] : "", trad = a.length > 2 ? a[2] : "";
         Map<String, String> first = new LinkedHashMap<>();
