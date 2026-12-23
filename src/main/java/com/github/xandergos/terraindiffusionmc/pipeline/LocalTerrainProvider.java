@@ -680,11 +680,13 @@ public final class LocalTerrainProvider {
         Job<T> job = new Job<>(task, INTERACTIVE, wish);
         if (wish == null) {
             INFERENCE_EXECUTOR.execute(job);
+            endAhead();
             return job.get();
         }
         wish.waitsFor(job);
         try {
             INFERENCE_EXECUTOR.execute(job);
+            endAhead();
             return job.get();
         } catch (java.util.concurrent.CancellationException e) {
             throw new Unwanted();
@@ -1062,8 +1064,7 @@ public final class LocalTerrainProvider {
                     "Terrain Diffusion ({}) uncached region requested: ({}, {})-({}, {}) size {}x{}",
                     OnnxModel.getResolvedInferenceProvider(), j1, i1, j2, i2, regionWidth, regionHeight);
             INFERENCE_EXECUTOR.execute(toRun);
-            Wish ahead = aheadRuns;
-            if (ahead != null) ahead.drop();
+            endAhead();
         }
         try {
             return toRun.get();
@@ -1097,6 +1098,12 @@ public final class LocalTerrainProvider {
             }
             return null;
         }, AHEAD, wish));
+    }
+
+    /** Something waits for the terrain: what is worked out ahead gives way before the next window of a model. */
+    private static void endAhead() {
+        Wish ahead = aheadRuns;
+        if (ahead != null) ahead.drop();
     }
 
     /** Fades tile {@code a} (west part) into {@code b} (east part) across its width. */

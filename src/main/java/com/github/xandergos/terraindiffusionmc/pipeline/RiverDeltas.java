@@ -427,6 +427,19 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         return false;
     }
 
+    /** Lets go of every delta grown so far (tests). */
+    void forget() {
+        synchronized (grown) {
+            grown.clear();
+        }
+        synchronized (mouths) {
+            mouths.clear();
+        }
+        synchronized (guesses) {
+            guesses.clear();
+        }
+    }
+
     @Override
     public RiverRouter.CellRivers finish(RiverRouter.CellRivers b) {
         if (!on()) return b;
