@@ -2401,6 +2401,8 @@ public final class FloraFeature {
                 if (p == null) return false;
                 if (s.needWater && !nearWater(x, y - 1, z)) return false;
                 boolean tall = p.configured != null && p.configured.feature() instanceof BambooFeature;
+                // canes grow as high as a house: in a settlement they keep the distance trees keep, not that of grass
+                if (tall && town && SettlementVeto.vetoed(x, z, true)) return false;
                 BlockState[] limbs = tall ? limbs(pos) : null;
                 boolean ok = p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5)), pos);
                 if (limbs != null) for (int i = 0; i < limbs.length; i++) if (limbs[i] != null) level.setBlock(pos.above(i), limbs[i], 2);

@@ -87,7 +87,9 @@ final class RoadWorks {
         for (RoadTile.Way w : ways) sides(w);
         for (RoadTile.Way w : ways) Paving.rows(l, w.r, w.order + 1, Layout.STREET, pals[w.order].arid() ? Things.s(Blocks.MUD_BRICK_SLAB) : stones[w.order].settSlab());
         if (!ways.isEmpty()) Paving.sills(l, pals[ways.get(0).order].arid() ? Things.s(Blocks.MUD_BRICK_SLAB) : stones[ways.get(0).order].settSlab());
-        Earthworks.run(l, ways.isEmpty() ? null : pals[0], tile.x0 * 31L + tile.z0, false, false);
+        boolean[] main = new boolean[ways.size() + 1];
+        for (RoadTile.Way w : ways) main[w.order + 1] = w.cls() <= RoadNetwork.TRUNK;
+        Earthworks.run(l, ways.isEmpty() ? null : pals[0], tile.x0 * 31L + tile.z0, false, false, main);
         l.emit();
         return l.o.bake();
     }
@@ -236,7 +238,7 @@ final class RoadWorks {
         for (int k = 3; k < 8; k++) {
             int e = (h >>> 33 & 1) == 0 ? -k : q.w + k - 1, x = q.wx(e, 2), z = q.wz(e, 2);
             if (!l.free(x, z) || l.taken(x, z) || !l.free(x + 1, z + 1) || !inner(x, z, 26)) continue;
-            Things.tree(l, x, z, t.ground(x, z), Things.treeOf(pal, false, SettlementIndex.unit(h >>> 3)), (h >>> 34 & 1) == 0 ? Things.Age.OLD : Things.Age.GROWN, Things.Use.YARD, h);
+            Things.tree(l, x, z, t.ground(x, z), Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(h, 3, 239))), (h >>> 34 & 1) == 0 ? Things.Age.OLD : Things.Age.GROWN, Things.Use.YARD, h);
             break;
         }
     }

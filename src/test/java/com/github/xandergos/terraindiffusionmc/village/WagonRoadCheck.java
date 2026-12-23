@@ -17,11 +17,12 @@ import net.minecraft.world.level.block.state.BlockState;
  * Self-checking test of the main roads between settlements (run its main with a game folder that holds the terrain models,
  * only their settings are read, and with the number of tiles for each climate, 24 if left out): made-up hills and rivers in
  * five climates. A wagon three blocks wide and eight long has to pass: no climb of more than one in six over eight blocks, no
- * step of more than half a block, no bend with less than eight blocks of radius (five in a hairpin on a slope), nothing solid within 2.7 blocks of the
- * middle and four blocks of free height above it. What breaks a rule is counted and named.
+ * step of more than half a block, no bend with less than eight blocks of radius (five in a hairpin on a slope), nothing solid within half a
+ * block of the paving on either side, and four blocks of free height above the middle. What breaks a rule is counted and named.
  */
 public final class WagonRoadCheck {
-    private static final double SIDE = 2.7, HIGH = 4;
+    /** From the edge of the paving to the middle of a block that must be free, and the free height. */
+    private static final double SIDE = 0.95, HIGH = 4;
     private static final Map<String, Integer> beside = new TreeMap<>(), over = new TreeMap<>();
     private static final Map<String, String> first = new TreeMap<>();
     private static long samples, steep, lips, tight, hairpins, narrow, low, bridges;
@@ -94,10 +95,11 @@ public final class WagonRoadCheck {
             if (lip) lips++;
             if (deck || Double.isNaN(y0)) continue;
             int foot = (int) Math.ceil(y0 - 0.01);
-            for (int z = (int) Math.floor(r.z[i] - 3); z <= r.z[i] + 3; z++)
-                for (int x = (int) Math.floor(r.x[i] - 3); x <= r.x[i] + 3; x++) {
+            double side = r.p.half + SIDE;
+            for (int z = (int) Math.floor(r.z[i] - 6); z <= r.z[i] + 6; z++)
+                for (int x = (int) Math.floor(r.x[i] - 6); x <= r.x[i] + 6; x++) {
                     double dx = x + 0.5 - r.x[i], dz = z + 0.5 - r.z[i], off = Math.abs(dz * Math.cos(h) - dx * Math.sin(h));
-                    if (Math.abs(dx * Math.cos(h) + dz * Math.sin(h)) > 0.7 || off > SIDE) continue;
+                    if (Math.abs(dx * Math.cos(h) + dz * Math.sin(h)) > 0.7 || off > side) continue;
                     for (int y = foot + 1; y < foot + HIGH; y++) {
                         BlockState s = g.get(x, y, z);
                         if (!solid(s)) continue;
@@ -160,7 +162,7 @@ public final class WagonRoadCheck {
             System.out.println("climate " + air + ": " + done + " tiles, " + samples + " places on main roads so far");
         }
         System.out.printf(Locale.ROOT, "%.1f km of main roads, %d on bridges%n", blocks / 1000, bridges);
-        System.out.printf(Locale.ROOT, "%d of %d climb more than one in six%n%d have a step of more than half a block%n%d bend with less than eight blocks of radius, besides %d in hairpins on slopes%n%d have something solid within %.1f of the middle %s%n%d less than four blocks of height %s%n",
+        System.out.printf(Locale.ROOT, "%d of %d climb more than one in six%n%d have a step of more than half a block%n%d bend with less than eight blocks of radius, besides %d in hairpins on slopes%n%d have something solid less than half a block beside the paving (%.2f to its middle) %s%n%d less than four blocks of height %s%n",
                 steep, samples, lips, tight, hairpins, narrow, SIDE, beside, low, over);
         for (var e : first.entrySet()) System.out.println("     " + e.getKey() + ": " + e.getValue());
         boolean ok = broken == 0 && samples > 0 && steep + lips + tight + narrow + low < 0.002 * samples;

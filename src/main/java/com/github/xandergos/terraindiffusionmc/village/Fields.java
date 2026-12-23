@@ -294,7 +294,7 @@ final class Fields {
         if (k == Use.ARABLE || k == Use.FALLOW) {
             boolean beds = f.n < 100 && f.out < 0.3 && k == Use.ARABLE, strips = p.land.kind == Land.Kind.STRIPS || p.land.kind == Land.Kind.OPEN || p.land.kind == Land.Kind.WATERED;
             if (beds || strips) {
-                double w = beds ? 5 : 6 + 3 * SettlementIndex.unit(id >>> 29);
+                double w = beds ? 5 : 6 + 3 * SettlementIndex.unit(SettlementIndex.mix(id, 29, 297));
                 int strip = (int) Math.floor(across / w);
                 long q = SettlementIndex.mix(id, strip, 9);
                 if (across - strip * w < 1) {
@@ -319,7 +319,7 @@ final class Fields {
                     else if (tuft > 0.8 && r == 63) sink.set(x, s, z, p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true));   // a bush the sheep leave
                 } else if (r < (tuft > 0.72 ? 12 : 2)) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
                 // half of the pastures rest while the herd is on the others; herds of about four, so that a village's beasts cost the game little
-                if (!f.open && (id >>> 11 & 1) == 0 && SettlementIndex.unit(h >>> 9) < Math.min(0.0015, 4.0 / (f.n * 16))) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
+                if (!f.open && (id >>> 11 & 1) == 0 && SettlementIndex.unit(SettlementIndex.mix(h, 9, 322)) < Math.min(0.0015, 4.0 / (f.n * 16))) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
             }
             case MEADOW -> {
                 if (g == Grows.MOWN) {
@@ -349,7 +349,7 @@ final class Fields {
         for (FieldNet.Gate g : gates) {
             double dx = us[i] - g.x(), dz = vs[i] - g.z(), a = dx * g.nx() + dz * g.nz(), b = dx * g.nz() - dz * g.nx();
             if (a < g.from() - 5 || a > g.to() + 5 || Math.abs(b) > 6) continue;
-            if (Math.hypot(Math.max(0, Math.abs(a) - 2), b) < 2.2 + 2.6 * SettlementIndex.unit(h >>> 17)) return true;
+            if (Math.hypot(Math.max(0, Math.abs(a) - 2), b) < 2.2 + 2.6 * SettlementIndex.unit(SettlementIndex.mix(h, 17, 352))) return true;
         }
         return false;
     }
@@ -708,7 +708,7 @@ final class Fields {
             case 0 -> {
                 // near the houses it is clipped, further out it goes its own way: one to three high, of what seeded itself in
                 // it, with gaps where a rail keeps the beasts in; some stand on a bank with its ditch
-                double near = f.out, sort = Layout.noise(x, z, 9, seed + 23), high = 0.6 * Layout.noise(x, z, 13, seed + 24) + 0.4 * SettlementIndex.unit(h >>> 5);
+                double near = f.out, sort = Layout.noise(x, z, 9, seed + 23), high = 0.6 * Layout.noise(x, z, 13, seed + 24) + 0.4 * SettlementIndex.unit(SettlementIndex.mix(h, 5, 711));
                 boolean clipped = near < 0.12, azalea = p.palette.leaves().is(Blocks.OAK_LEAVES) && sort > 0.62;
                 long pair = SettlementIndex.mix(Math.min(f.id, o != null && field(o) ? o.id : 0), Math.max(f.id, o != null && field(o) ? o.id : 0), 21);
                 if (!clipped && (pair & 3) == 0 && slope(x, z) < 0.3) {

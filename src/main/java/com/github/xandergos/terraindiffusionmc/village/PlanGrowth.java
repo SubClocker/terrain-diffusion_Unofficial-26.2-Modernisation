@@ -514,7 +514,7 @@ abstract class PlanGrowth extends PlanReach {
             }
         double fall = Math.hypot(gx, gz) / Math.max(1, n) / 16;
         p.fieldSlope = fall > 0.05;
-        p.fieldAngle = p.fieldSlope ? Math.atan2(gz, gx) + Math.PI / 2 : ways.isEmpty() ? 0 : ways.get(0).r.heading(ways.get(0).r.n / 2) + 0.4 * (SettlementIndex.unit(s.seed() >>> 9) - 0.5);
+        p.fieldAngle = p.fieldSlope ? Math.atan2(gz, gx) + Math.PI / 2 : ways.isEmpty() ? 0 : ways.get(0).r.heading(ways.get(0).r.n / 2) + 0.4 * (SettlementIndex.unit(SettlementIndex.mix(s.seed(), 9, 517)) - 0.5);
         for (Way w : ways) {
             if (w.link == null) continue;
             double first = w.r.length() - 12, bc = 1e9;
