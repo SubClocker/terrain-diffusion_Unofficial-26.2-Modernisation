@@ -88,6 +88,8 @@ public final class Talus {
     static final float[] MU = {0.95f, 0.85f, 0.77f, 0.62f};
     /** A fall line spreads to lower neighbours whose drop rate is at least this share of the steepest one. */
     static final float LATERAL = 0.65f;
+    /** Metres of margin for each unit of slope between the friction of the boulders and that of the blocks. */
+    private static final float STAY_M = 60f;
     /** Slope (rise over run) at which debris lies: 34.5 degrees. */
     static final float LIE = (float) Math.tan(Math.toRadians(34.5));
     /**
@@ -101,6 +103,8 @@ public final class Talus {
     static final float PART = 0.3f, MOST = 40f;
     /** On ground nearly as steep as the debris lies, it is as thick as on ground this much (rise over run) gentler. */
     static final float LEAST = 0.08f;
+    /** Least thickness (m) of debris that hides the ground. */
+    static final float VENEER = 0.3f;
     /** How far (m) under the ground the surface of the debris is followed, and from what depth on the ground may still show it. */
     private static final float DEEP = 24f, SHOW = 3f;
     /** The small relief of its surface. */
@@ -223,7 +227,7 @@ public final class Talus {
                 if (r == 0 || c == 0 || r == HB - 1 || c == WB - 1) continue;
                 int nearest = (fu < 0.5f ? r0 : r0 + 1) * GW + (fv < 0.5f ? c0 : c0 + 1);
                 // debris lying on the foot of the face is fine, what spreads beyond the fall lines is coarse
-                if (t > 1f && (zone == NONE || zone == BOULDER)) zone = grid.src[nearest] ? FINE : COARSE;
+                if (t > VENEER && (zone == NONE || zone == BOULDER)) zone = grid.src[nearest] ? FINE : COARSE;
                 if (zone == NONE && grid.src[nearest]) zone = CLIFF;
                 if (zone == NONE) continue;
                 float top = Math.max(Math.max(grid.mid[q00], grid.mid[q01]), Math.max(grid.mid[q10], grid.mid[q11]));
@@ -265,10 +269,12 @@ public final class Talus {
                 if (t0 <= 0f || big[b] < 1f) continue;
                 if (t0 > 0.5f) {
                     // lobes of small debris flows and heaps of blocks; none at the line where a planet's x starts anew
-                    float mx = (x0 + c + 0.5f) * blockM, mz = (z0 + r + 0.5f) * blockM, lumps = Math.min(1f, (t0 - 0.5f) / 2.5f);
-                    if (half > 0) lumps *= Math.min(1f, (half - Math.abs(x0 + c + 0.5f)) * blockM / 100f);
-                    t0 = Math.max(0f, t0 + lumps * (0.6f * LUMPS.GetNoise(mx / 41f + 9f, mz / 41f)
-                            + 0.8f * Math.max(0f, 0.3f + LUMPS.GetNoise(mx / 130f, mz / 130f - 31f)) * LUMPS.GetNoise(mx / 15f, mz / 15f + 77f)));
+                    double mx = (x0 + c + 0.5) * blockM, mz = (z0 + r + 0.5) * blockM;
+                    float lumps = Math.min(1f, (t0 - 0.5f) / 2.5f);
+                    if (half > 0) lumps *= (float) Math.min(1.0, (half - Math.abs(x0 + c + 0.5)) * blockM / 100.0);
+                    t0 = Math.max(0f, t0 + lumps * (0.6f * LUMPS.GetNoise((float) (mx / 41.0 + 9.0), (float) (mz / 41.0))
+                            + 0.8f * Math.max(0f, 0.3f + LUMPS.GetNoise((float) (mx / 130.0), (float) (mz / 130.0 - 31.0)))
+                            * LUMPS.GetNoise((float) (mx / 15.0), (float) (mz / 15.0 + 77.0))));
                 }
                 if (near != null && near[b] > 0f) {
                     float d = -WaterContext.NEAR_FOLD * (float) Math.log(Math.min(1f, near[b]));
@@ -433,6 +439,11 @@ public final class Talus {
                 }
                 float L = d == 3 ? Math.min(line[3][q], cone[q]) : line[d][q];
                 m[q] = L == Float.NEGATIVE_INFINITY ? OFF : Math.max(OFF, Math.min(-OFF, L - z[q]));
+                // too steep for boulders to stay, not yet for smaller blocks: these cover it
+                if (d == 2 && m[q] <= 0f) {
+                    float far = Math.min(line[3][q], cone[q]) - z[q], steep = steepness(z, q, GW, cs);
+                    if (far > 0f) m[q] = Math.max(m[q], Math.min(far, STAY_M * Math.min(steep - MU[3], MU[2] - steep)));
+                }
             }
             gr.margin[d] = m;
         }
@@ -464,6 +475,13 @@ public final class Talus {
         gr.thick = thick;
         gr.mid = mid;
         return gr;
+    }
+
+    /** Slope (rise over run) of the ground at a cell off the grid's edge. */
+    private static float steepness(float[] z, int q, int GW, float cs) {
+        int c = q % GW;
+        if (q < GW || q >= z.length - GW || c == 0 || c == GW - 1) return 0f;
+        return (float) Math.hypot(z[q + 1] - z[q - 1], z[q + GW] - z[q - GW]) / (2f * cs);
     }
 
     /** A grid smoothed over about a cell each way (binomial weights); its outermost cells stay as they are. */

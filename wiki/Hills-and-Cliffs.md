@@ -124,6 +124,10 @@ all, for one or a few hundred metres.
   50 to 200 m.
 - **Rims follow the joints.** A joint block that stands forward carries the edge of its cliff with it, so rims run in
   corners from joint to joint, not along a smooth contour.
+- **Caprock breaks off sharply.** Where beds lie flat and the country is dry, the top bed of a cliff ends in an edge, not in a
+  curve: there is little soil to round it, and frost and salt take whole joint blocks. The ground just outside such a rim is
+  taken down by up to 9 m, most where gentle ground meets a steep face. Soft clay and shale have no such rims, and neither
+  have wet hills, crystalline rock, or mountainsides that are steep above the cliff too.
 - **Steep mountainsides** keep their ledges on the ribs; the chutes between are full of what fell.
 - **Soil hides beds.** In dry country they begin to show on slopes of 13° and stand out fully from 27°; under forest from
   27° and 45°; where frost keeps the ground bare from 20° and 37°. The old, folded rock of ordinary hills keeps its soil
@@ -141,7 +145,8 @@ ruled lines; joints are close in some stretches of a wall and rare in others.
 block thick are no longer left standing (see [Fins](#no-more-fins)).
 
 **Talus.** The rockfall model of [[Scree and Talus]] gets the cliffs and benches too, so each cliff has its own scree below
-it, and it lies on the bench that caught it.
+it, and it lies on the bench that caught it. The scree is as thick as the wall is high, the climate frosty and moist, and the
+rock hard: it leans on the foot of the wall as a slope of some 34°, higher where a chute ends.
 
 ## Rock knobs where the ice was
 
@@ -155,6 +160,9 @@ Faces used to show thin fins of rock and one-block pillars. They came from the b
 two neighbouring rows of a face were moved by different amounts, and where one came forward and those beside it went back,
 a plate one block thick was left. Rock that is a single block thick in either horizontal direction is now removed unless
 the ground itself is that thin, and rock is only added where most of the blocks beside it are rock.
+
+A single block that sticks out of a face, with nothing over or under it and one neighbour at its side, is taken away as well: no
+real stone hangs like that.
 
 Counted in blocks of steep ground, per 1000 exposed side faces, before · now:
 

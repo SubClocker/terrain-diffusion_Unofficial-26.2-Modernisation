@@ -1116,7 +1116,8 @@ final class HillRelief {
         return out;
     }
 
-    static float RIMC = Float.parseFloat(System.getProperty("rimc", "0")), RIM = Float.parseFloat(System.getProperty("rim", "9")), RIML = Float.parseFloat(System.getProperty("riml", "22"));
+    static float RIMC = Float.parseFloat(System.getProperty("rimc", "0")), RIM = Float.parseFloat(System.getProperty("rim", "9")), RIML = Float.parseFloat(System.getProperty("riml", "22")),
+            RIMU = Float.parseFloat(System.getProperty("rimu", "0.6")), RIMF = Float.parseFloat(System.getProperty("rimf", "0.7"));
 
     /**
      * How far (m) the ground at q, on a steep face, lies under the gentle ground above the face carried on outwards:
@@ -1127,8 +1128,11 @@ final class HillRelief {
         float near = bilinear(z, w, q, reach * ux, reach * uz), far = bilinear(z, w, q, (reach + 7.5f / bm) * ux, (reach + 7.5f / bm) * uz);
         float rise = Math.max(0f, (far - near) / 7.5f);
         float under = near - rise * RIML - z[q];
-        // a rim stands over gentle ground only: on steep mountainsides nothing caps the face
-        return under <= 0f ? 0f : smoothstep(0.85f, 0.6f, rise) * smoothstep(0.5f, 4f, under) * RIM * (float) Math.tanh(under / RIM);
+        // a rim stands over gentle ground only (on steep mountainsides nothing caps the face), and where a wall begins under it
+        float gentle = smoothstep(RIMU, RIMU - 0.25f, rise);
+        if (under <= 0f || gentle <= 0f) return 0f;
+        float down = 15f / bm, fall = (z[q] - bilinear(z, w, q, -down * ux, -down * uz)) / 15f;
+        return gentle * smoothstep(RIMF, RIMF + 0.4f, fall) * smoothstep(0.5f, 4f, under) * RIM * (float) Math.tanh(under / RIM);
     }
 
     /** Value of the grid z, w to a row, (dc, dr) cells right and down of the cell q. */

@@ -139,9 +139,10 @@ z 263232-264768, 42 tiles):
 
 ## Limits
 
-- Sources are found on the smooth ground. Steps that exist only in the finished ground (the fine relief, a river's
-  carved banks, the planet worlds' extra cliffs) shed no talus. Canyons cut by the river carver below the model's
-  resolution therefore get talus only where the model's own ground is already steep.
+- Sources are found on cells of 7.5 m. Steps of the finest relief, one or two blocks high, shed no talus, and in worlds without
+  [[Hills and Cliffs]] neither do a river's banks.
+- Scree on slopes that already lie at some 33 degrees is hardly raised: the terrain model's ground there is the talus slope
+  itself. It has the loose rock on top all the same.
 - A boulder line that runs on for more than 900 m down an unbroken slope steeper than 32 degrees could reach a tile
   that cannot see its source, and stop at the tile border there. This is very rare.
 - The sorting is by zone; real talus also grades within a zone.
