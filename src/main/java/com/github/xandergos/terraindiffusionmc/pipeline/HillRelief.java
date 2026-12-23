@@ -6,7 +6,9 @@ import com.github.xandergos.terraindiffusionmc.world.WorldGround;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
 import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
+import com.github.xandergos.terraindiffusionmc.worldgen.JointFaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.RockFaces;
+import com.github.xandergos.terraindiffusionmc.worldgen.WallFaces;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -902,6 +904,11 @@ final class HillRelief {
             return room <= 0f ? 0f : room * (float) Math.tanh(d / room);
         }
 
+        /** Share (0..1) by which the rock at height e (m) breaks along joints that stand well apart: not clay and shale. */
+        float jointed(float e) {
+            return beds <= 0 ? 1f : 1f - smoothstep(-10f, 25f, e - top) * smoothstep(0.35f, 0.75f, RockFaces.weakness(beds, datum - e));
+        }
+
         /** Share (0..1) by which the rock at height e (m) breaks in great faces along its joints. */
         float massive(float e) {
             float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
@@ -1046,7 +1053,10 @@ final class HillRelief {
                                     int x0, int scale, long stamp, float[] ice, int iceI, int iceJ, int iceH, int iceW, Rivers water) {
         RiverRouter rivers = water == null ? null : water.router;
         float bm = RES / scale;
-        final int around = Math.max(1, Math.round(30f / bm)), mg = Math.max(3, around), h = H2 + 2 * mg, w = W2 + 2 * mg;
+        // blocks of a wall take heights from places up to 'past' blocks off (see JointFaces; blocks of 12 m and more are
+        // wider than the joints stand apart)
+        final int past = JOINTS > 0f && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 : 0, all = W2 + 2 * past;
+        final int around = Math.max(1, Math.round(30f / bm)), mg = Math.max(3, around) + past, h = H2 + 2 * mg, w = W2 + 2 * mg;
         float[] known = new float[h * w];
         float[] hill = hillWindow(p, rivers, known, z0 - mg, x0 - mg, h, w, scale, scale, stamp);
         Rocks rocks = new Rocks(p, (z0 - mg) / (double) scale, (x0 - mg) / (double) scale, (z0 + H2 + mg) / (double) scale,
@@ -1065,23 +1075,31 @@ final class HillRelief {
             }
         }
         float[] out = new float[H2 * W2];
-        Slow slow = new Slow(z0, x0, H2, W2, bm);
-        for (int r = 0; r < H2; r++) {
+        Slow slow = new Slow(z0 - past, x0 - past, H2 + 2 * past, all, bm);
+        // walls: the finished ground, and which block's height a block takes, by how much
+        float[] ground = past == 0 ? null : new float[(H2 + 2 * past) * all], share = past == 0 ? null : new float[H2 * W2];
+        int[] from = past == 0 ? null : new int[H2 * W2], to = new int[2];
+        boolean walls = false;
+        if (past > 0) java.util.Arrays.fill(ground, Float.NaN);
+        for (int r = -past; r < H2 + past; r++) {
             double i = (z0 + r + 0.5) / scale, mz = (z0 + r + 0.5) * bm;
             slow.row(z0 + r);
-            for (int c = 0; c < W2; c++) {
+            for (int c = -past; c < W2 + past; c++) {
                 int q = (r + mg) * w + c + mg;
                 float smooth = up[ci + r][cj + c], e = z[q];
                 if (smooth <= 0f) continue;
+                boolean inside = r >= 0 && c >= 0 && r < H2 && c < W2;
                 // the ground as the river cut it, on the block itself
-                float own = water == null ? 0f : water.cut[r * W2 + c], e0 = smooth + own;
+                float own = inside ? water == null ? 0f : water.cut[r * W2 + c] : cut == null ? 0f : cut[q], e0 = smooth + own, dug = 0f;
                 if (cut != null) e += own - cut[q];
                 double mx = (x0 + c + 0.5) * bm;
                 rocks.at(i, (x0 + c + 0.5) / scale);
+                if (!inside && rocks.hillside < WALLS) continue;
                 if (cut != null) {
                     float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - around]), Math.abs(cut[q + around])),
                             Math.max(Math.abs(cut[q - around * w]), Math.abs(cut[q + around * w]))));
-                    if (most > 1f) {
+                    dug = most;
+                    if (inside && most > 1f) {
                         float nx = z[q + around] - z[q - around], nz = z[q + around * w] - z[q - around * w];
                         float level = water.level[r * W2 + c];
                         rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm), smoothstep(1f, 9f, most),
@@ -1141,17 +1159,43 @@ final class HillRelief {
                     }
                     float great = WFM + WFB > 0f ? land * smoothstep(0.4f, 1f, s) * rocks.massive(e) : 0f;
                     if (great > 0.01f) {
-                        e += rocks.within(e, great * (float) com.github.xandergos.terraindiffusionmc.worldgen.WallFaces.move(
+                        e += rocks.within(e, great * (float) WallFaces.move(
                                 rocks.along + 0.6 * slow.v[0], rocks.across + 0.6 * slow.v[1], rocks.ga, rocks.gb, block));
                     }
                 }
-                out[r * W2 + c] = Math.max(Math.min(0f, e0), e) - e0;
+                e = Math.max(Math.min(0f, e0), e);
+                if (inside) out[r * W2 + c] = e - e0;
+                // (a river's banks stay as they are, and nobody takes his height from there)
+                if (past > 0 && rocks.hillside >= WALLS && dug < 0.05f) {
+                    ground[(r + past) * all + c + past] = e;
+                    float even = !inside ? 0f : JOINTS * land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
+                    if (even > 0.01f) {
+                        JointFaces.middle(x0 + c, z0 + r, Math.abs(rocks.gx) <= Math.abs(rocks.gz), bm, to);
+                        share[r * W2 + c] = even;
+                        from[r * W2 + c] = (to[1] - z0 + past) * all + to[0] - x0 + past;
+                        walls = true;
+                    }
+                }
+            }
+        }
+        if (walls) {
+            for (int r = 0; r < H2; r++) {
+                for (int c = 0; c < W2; c++) {
+                    float k = share[r * W2 + c];
+                    if (k <= 0f) continue;
+                    float there = ground[from[r * W2 + c]];
+                    // (nothing is known of gentle ground past the rim or the foot of the wall: the block keeps its height)
+                    if (!Float.isNaN(there)) out[r * W2 + c] += k * (there - ground[(r + past) * all + c + past]);
+                }
             }
         }
         TIMES[3] += System.nanoTime() - t0;
         TIMES[4]++;
         return out;
     }
+
+    /** Share (0..1) of the turn into even faces, and the slope of a hillside from which its ground counts as a wall's. */
+    private static final float JOINTS = sw("jf", "0"), WALLS = 0.45f;
 
     private static float sw(String n, String d) {
         return Float.parseFloat(System.getProperty(n, d));
