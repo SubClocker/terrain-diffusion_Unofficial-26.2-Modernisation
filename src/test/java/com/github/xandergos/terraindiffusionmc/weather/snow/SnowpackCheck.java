@@ -178,6 +178,18 @@ public class SnowpackCheck {
         double off = 0;
         for (int h : hist) off = Math.max(off, Math.abs(h / 1e5 - 1));
         ok(off < 0.12, String.format(Locale.ROOT, "ranks lie evenly in 0..1 on flat ground (a tenth is at most %.0f %% off)", off * 100));
+        hist = new int[10];
+        double near = 0, by = 0;
+        for (int x = 0; x < 1000; x++) for (int z = 0; z < 1000; z++) {
+            float b = SnowLie.bough(x, z);
+            hist[Math.min(9, (int) (10 * b))]++;
+            near += Math.abs(b - SnowLie.bough(x + 1, z));
+            by += Math.abs(b - SnowLie.bough(x + 7, z));
+        }
+        off = 0;
+        for (int h : hist) off = Math.max(off, Math.abs(h / 1e5 - 1));
+        ok(off < 0.12 && near < 0.5 * by, String.format(Locale.ROOT, "ranks of boughs too (at most %.0f %% off), and neighbours are alike: %.2f apart, %.2f seven blocks away",
+                off * 100, near / 1e6, by / 1e6));
         SnowNode node = new SnowNode(0, 0, WeatherModel.place(0, 0, 1500f, 2f, 1000f, 700f, 40f));
         SnowNode.View v = node.bring(m, at((365 + 45) * 24L), 0, 25, null);
         SnowField f = SnowField.blend(new SnowNode.View[]{v}, new double[]{1}, 0, 25);

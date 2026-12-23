@@ -27,6 +27,8 @@ public final class SnowField {
     private static final float SPREAD_OPEN = 0.45f, SPREAD_FOREST = 0.25f;
     /** Mean depth (mm) from which even the thinnest columns are a whole block deep. */
     private static final float FULL_MM = 1000f / (1f - SPREAD_OPEN);
+    /** Snow on the crowns (mm) that shows at all. */
+    private static final float CROWN_LEAST_MM = 0.5f;
     /** Snow on the crowns (mm) that hides them wholly. */
     private static final float CROWN_FULL_MM = 3f;
 
@@ -141,7 +143,8 @@ public final class SnowField {
 
     /** Whether the crown of a tree at a height carries snow at a column of this rank. */
     public boolean crown(float altitude, float rank) {
-        return 0.1f * at(altitude, 2 * KINDS) > rank * CROWN_FULL_MM + 0.3f;
+        float mm = 0.1f * at(altitude, 2 * KINDS);
+        return mm > CROWN_LEAST_MM && mm > rank * CROWN_FULL_MM + 0.3f;
     }
 
     /** Largest difference to another field, in layers: how far the world's snow is behind. Infinite between unlike ranges. */

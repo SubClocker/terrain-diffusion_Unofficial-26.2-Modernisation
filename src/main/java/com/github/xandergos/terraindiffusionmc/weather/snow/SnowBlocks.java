@@ -598,15 +598,18 @@ public final class SnowBlocks {
             else if (old < 0) layers = to;
             else if (grown > 0) layers = Math.max(cur, Math.min(to, cur + grown));   // a shovelled path: what fell since
             else layers = cur >= old ? Math.max(1, cur - (old - to)) : Math.min(cur, to);
+            // where snow is kept low (beside a fence or a field), a plant is hidden when the snow around would hide it
+            boolean low = layers > 0 && to < want;
             if (plant != null) {
-                if (layers < SnowRules.hides(plant)) {
+                int hides = SnowRules.hides(plant);
+                if (low && !SnowRules.tall(plant) ? want < hides : layers < hides) {
                     snow.under.remove(cell);
                     if (cur > 8) pile(x, y, z, at, cur, 8);
                     if (cur > 0 || at.isAir()) uncover(plant, x, y, z);
                     return;
                 }
             } else if (cur == 0 && !at.isAir()) {
-                if (layers < SnowRules.hides(at)) return;
+                if ((!low || SnowRules.tall(at)) && layers < SnowRules.hides(at)) return;
                 snow.under.put(cell, at);
                 if (SnowRules.tall(at)) {
                     p.set(x, y + 1, z);
@@ -712,9 +715,13 @@ public final class SnowBlocks {
 
         /** Snow caught by a crown: one layer or none. */
         private void crown(int x, int y, int z) {
-            float alt = altitude(y), rank = SnowLie.scatter(x, z);
+            float alt = altitude(y);
+            boolean white = is.crown(alt, 0f);
+            if (was != null && !white && !was.crown(alt, 0f)) return;   // no crown was white or is
+            float rank = SnowLie.bough(x, z);
             boolean want = is.crown(alt, rank);
-            if (was != null && was.crown(alt, rank) == want || want && !falls) return;
+            // (once every crown is bare, all are looked at: worlds of before the boughs have single white squares elsewhere)
+            if (white && was != null && was.crown(alt, rank) == want || want && !falls) return;
             p.set(x, y, z);
             BlockState at = chunk.getBlockState(p);
             if (want) {
