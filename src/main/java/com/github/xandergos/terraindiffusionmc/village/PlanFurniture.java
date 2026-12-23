@@ -475,7 +475,7 @@ abstract class PlanFurniture extends PlanSquares {
         for (int f = 6; f < 12; f++)
             for (int k = 4; k < 7; k++) {
                 int a = x + out.getStepX() * (m + f) + out.getClockWise().getStepX() * k, b = z + out.getStepZ() * (m + f) + out.getClockWise().getStepZ() * k;
-                if (!l.free(a, b) || l.walkable(a, b) || Math.abs(t.ground(a, b) - gy) > 1) continue;
+                if (!l.free(a, b) || l.walkable(a, b) || Math.abs(t.ground(a, b) - gy) > 1 || l.trunk(a, b)) continue;
                 Things.nameBoard(l, a, b, t.ground(a, b), out, p.name, pal);
                 l.take(a, b);
                 return;
@@ -498,7 +498,7 @@ abstract class PlanFurniture extends PlanSquares {
             else if (dry && n >= 7 && w.level) Things.gateposts(l, x, z, y, in, half, p.name, pal);
             else for (int k = half + 1; k < half + 4; k++) {
                 int bx = x + in.getClockWise().getStepX() * k, bz = z + in.getClockWise().getStepZ() * k;
-                if (!l.free(bx, bz) || Math.abs(t.ground(bx, bz) - y) > 1) continue;
+                if (!l.free(bx, bz) || Math.abs(t.ground(bx, bz) - y) > 1 || l.trunk(bx, bz)) continue;
                 Things.nameBoard(l, bx, bz, t.ground(bx, bz), in.getOpposite(), p.name, pal);
                 break;
             }
@@ -784,6 +784,7 @@ abstract class PlanFurniture extends PlanSquares {
             if (onFence((int) Math.floor(w.r.x[i] + nx * q), (int) Math.floor(w.r.z[i] + nz * q))) return true;
         for (double q = w.r.halfAt(i) - 0.5; q < w.r.halfAt(i) + 5; q += 0.5) {
             int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
+            if (l.trunk(x, z)) continue;
             if (l.free(x, z) && !l.taken(x, z)) {
                 if (Math.abs(t.ground(x, z) - mid) > 1) return false;
                 int y = t.ground(x, z);
@@ -840,7 +841,7 @@ abstract class PlanFurniture extends PlanSquares {
                     int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * sd * (w.r.p.half + 2)), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * sd * (w.r.p.half + 2));
                     // elsewhere only now and then, where the houses leave room
                     if (!rows && SettlementIndex.unit(SettlementIndex.mix(s.seed() ^ 0x77E1L, x, z)) > 0.5) continue;
-                    if (l.free(x, z) && !l.taken(x, z) && street.alone(x, z, k)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
+                    if (l.free(x, z) && !l.taken(x, z) && l.alone(x, z) && street.alone(x, z, k)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
                 }
             }
         }
@@ -859,7 +860,7 @@ abstract class PlanFurniture extends PlanSquares {
                 int x = (int) Math.floor(cx + Math.cos(g) * r), z = (int) Math.floor(cz + Math.sin(g) * r), y = l.y(x, z);
                 Direction f = null;   // the boards face the way
                 for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
-                if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4))) continue;
+                if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4)) || l.trunk(x, z)) continue;
                 Things.signpost(l, x, z, y, f, all, pal);
                 return;
             }

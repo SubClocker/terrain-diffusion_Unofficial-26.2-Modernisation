@@ -588,6 +588,11 @@ final class Things {
         boolean old() {
             return age == Age.OLD;
         }
+
+        /** Whether the trunk fills two blocks each way. */
+        boolean thick() {
+            return kind == Tree.PLANE && old();
+        }
     }
 
     static final int ROOM = 12;
