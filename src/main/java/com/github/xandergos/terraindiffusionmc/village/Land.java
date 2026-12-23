@@ -229,6 +229,15 @@ final class Land {
     final List<Homestead.Spot> steads = new ArrayList<>();
     private final java.util.concurrent.ConcurrentHashMap<Long, Homestead> built = new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** Whether one of the farms that are drawn already takes a column within {@code pad} blocks of (x, z). */
+    boolean farmNear(int x, int z, int shift, int pad) {
+        for (int i = 0; i < steads.size(); i++) {
+            Homestead h = built.get((long) i << 40 ^ shift);
+            if (h != null && h != Homestead.NONE && h.near(x, z, pad)) return true;
+        }
+        return false;
+    }
+
     /** The farms that lie near the chunk at a block, in the world's own frame. */
     List<Homestead> steads(SettlementPlan p, int x, int z, int shift) {
         List<Homestead> all = List.of();

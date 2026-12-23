@@ -1211,8 +1211,11 @@ public final class FloraFeature {
 
         boolean run() {
             long t0 = DBG ? System.nanoTime() : 0L;
+            // what people laid out is known before the first plant asks for its place
+            town = SettlementVeto.ready(cx - 20, cz - 20, cx + 35, cz + 35);
             if (lives) gather();
             else decideWoody();
+            if (town && !lives) trees.removeIf(t -> SettlementVeto.vetoed(t.x, t.z, true));
             lightMap();
             long t1 = DBG ? System.nanoTime() : 0L;
             boolean any = false;
@@ -1290,6 +1293,8 @@ public final class FloraFeature {
                     all.addAll(FloraFeature.stand(provider, seed, res, cat, dx == 0 && dz == 0 ? f : null, cx + dx, cz + dz).trees);
                 }
             }
+            // where people live no wild tree stands, and none that is gone shades or thins the others
+            if (town) all.removeIf(t -> t.x < cx - 16 || t.x > cx + 31 || t.z < cz - 16 || t.z > cz + 31 || SettlementVeto.vetoed(t.x, t.z, true));
             int x0 = cx - DM_LIVING, z0 = cz - DM_LIVING, x1 = cx + 15 + DM_LIVING, z1 = cz + 15 + DM_LIVING;
             for (Tree t : all) {
                 if (t.x < x0 || t.x > x1 || t.z < z0 || t.z > z1) continue;
@@ -1483,7 +1488,9 @@ public final class FloraFeature {
             // it may lie into the next chunk, not further
             float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
             float mx = cos > 0 ? (cx + 30 - x) / cos : cos < 0 ? (cx - 15 - x) / cos : 99f, mz = sin > 0 ? (cz + 30 - z) / sin : sin < 0 ? (cz - 15 - z) / sin : 99f;
-            return LivingTreePlacer.fallen(level, new BlockPos(x, y, z), wood, angle, Math.min(length, Math.min(mx, mz) - 1f), radius, rot, roots, mossy, h,
+            length = Math.min(length, Math.min(mx, mz) - 1f);
+            if (town) for (float d = 0; d <= length; d += 1.5f) if (SettlementVeto.vetoed(x + Math.round(cos * d), z + Math.round(sin * d), false)) return false;
+            return LivingTreePlacer.fallen(level, new BlockPos(x, y, z), wood, angle, length, radius, rot, roots, mossy, h,
                     (gx, gz) -> f.inside(gx, gz) ? groundY(gx, gz) : NO_GROUND);
         }
 
@@ -1849,6 +1856,9 @@ public final class FloraFeature {
 
         final java.util.Map<String, Integer> why = new java.util.TreeMap<>();
 
+        /** Settlements, their fields or roads lie in or close round the chunk. */
+        private boolean town;
+
         private boolean placeWoody(Tree t) {
             int x = t.x, z = t.z;
             int y = groundY(x, z);
@@ -2090,6 +2100,7 @@ public final class FloraFeature {
                 int kk = f.k(x, z);
                 Species s = pick(spC, x, z, kk, u(seed, x, z, L_D * 16 + 12), 2.5f);
                 if (s == null) continue;
+                if (town && SettlementVeto.vetoed(x, z, true)) continue;
                 int y = groundY(x, z);
                 if (y == NO_GROUND || waterDepth(x, y, z) > 0) continue;
                 BlockState below = level.getBlockState(mp.set(x, y - 1, z));
@@ -2166,8 +2177,13 @@ public final class FloraFeature {
 
         private boolean groundColumn(int lx, int lz) {
             int x = cx + lx, z = cz + lz, k = f.k(x, z);
+            if (town && SettlementVeto.vetoed(x, z, false)) return false;
             int y = groundY(x, z);
             if (y == NO_GROUND) return false;
+            if (town) {
+                BlockState soil = level.getBlockState(mp.set(x, y - 1, z));
+                if (soil.is(Blocks.FARMLAND) || soil.is(Blocks.DIRT_PATH)) return false;
+            }
             BlockPos pos = new BlockPos(x, y, z);
             BlockState at = level.getBlockState(pos);
             if (DBG) tab("col|" + f.biome[k]);
@@ -2218,7 +2234,7 @@ public final class FloraFeature {
         private boolean sapling(int x, int z, int k, float l, float site, BlockPos pos) {
             float c = coverC(k);
             float gapLight = smooth(0.2f, 0.5f, l) * (1f - smooth(0.75f, 0.95f, l));
-            if (c > 0.2f && u(seed, x, z, L_F * 16 + 6) < 0.035f * c * gapLight * site) {
+            if (c > 0.2f && u(seed, x, z, L_F * 16 + 6) < 0.035f * c * gapLight * site && !(town && SettlementVeto.vetoed(x, z, true))) {
                 // the light at the spot decides which saplings get on: pioneers in the open, shade-tolerant ones under crowns
                 succession(l, StandMosaic.HORIZON, false);
                 Species sp = pick(spC, x, z, k, u(seed, x, z, L_F * 16 + 7), 2.5f);

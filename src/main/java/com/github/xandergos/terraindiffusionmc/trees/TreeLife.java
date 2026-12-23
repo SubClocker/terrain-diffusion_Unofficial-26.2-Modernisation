@@ -696,7 +696,7 @@ public final class TreeLife {
         BlockPos p = new BlockPos(x, y, z);
         BlockState here = level.getBlockState(p), soil = level.getBlockState(p.below());
         if (!soil.is(BlockTags.SUPPORTS_VEGETATION) || soil.is(Blocks.FARMLAND) || !here.isAir() && !(here.canBeReplaced() && here.getFluidState().isEmpty())) return;
-        if (crowded(level, p) || !wild(level, p)) return;
+        if (crowded(level, p) || !wild(level, p) || com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, true)) return;
         plant(level, p, t.species, form, false, t.fit);
     }
 

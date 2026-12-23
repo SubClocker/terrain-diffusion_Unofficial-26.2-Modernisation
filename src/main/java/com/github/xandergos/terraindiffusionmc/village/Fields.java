@@ -791,6 +791,8 @@ final class Fields {
     private void clearPlants(int x, int s, int z) {
         for (int y = s; y < s + 3; y++) {
             BlockState b = sink.get(x, y, z);
+            // the leaves of a living tree that stands beside the field stay
+            if (KeptTree.living() && b.getBlock() instanceof LeavesBlock && !b.getValue(LeavesBlock.PERSISTENT)) continue;
             if (!b.isAir() && (b.canBeReplaced() || b.is(BlockTags.FLOWERS) || b.is(BlockTags.LEAVES) || b.is(BlockTags.CROPS)
                     || b.getBlock() instanceof VegetationBlock || b.getBlock() instanceof StemBlock)) sink.set(x, y, z, AIR);
         }
