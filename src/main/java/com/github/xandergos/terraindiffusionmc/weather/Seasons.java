@@ -19,10 +19,11 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
  *   tropical ones; the sea surface has its own, smaller cycle from its warmth, coldest in early March.</li>
  *   <li><b>Rain.</b> The {@code precipStd} channel is BIO15, the coefficient of variation (%) of
  *   the monthly totals: how seasonal the rain is, not when it falls. When it falls comes from the
- *   other channels: winter rain where it is strongly seasonal, warm-temperate, sub-humid and not too
- *   continental (Mediterranean), spring rain in warm deserts, summer rain where it is warm, humid enough
- *   and strongly seasonal (monsoon, savanna) and where the year is continental (summer showers), late
- *   autumn rain elsewhere (oceanic). The regimes blend smoothly; the factor has a yearly mean of 1 and
+ *   other channels ({@link RainSeason}, fitted to weather stations): winter rain where it is seasonal,
+ *   warm-temperate and not too continental (Mediterranean), summer rain where it is warm (monsoon,
+ *   savanna) and, the more continental the year, elsewhere (summer showers), rain around the turn of
+ *   the year in oceanic climates; on planets also from which side of a continent the place is on.
+ *   The factor has a yearly mean of 1 and
  *   {@link #rainFraction} keeps the year's mean share of rainy time, so the annual totals of the climate
  *   stay about as they were.</li>
  *   <li><b>Sun.</b> An effective latitude, from the sea-level temperature and the amplitude, makes
@@ -172,17 +173,59 @@ public final class Seasons {
         return (float) (1.0 + 0.3 * sm(phi, 0f, 60f) * c - 0.4 * sm(phi, 30f, 65f) * Math.max(0.0, -c));
     }
 
+    /** Standard deviation of the noise the warm and cold spells come from ({@code WeatherModel.warm}). */
+    private static final float WARM_SD = 0.3243f;
+    /** A share that is evenly spread over -1..1 has a standard deviation of 1 / sqrt(3). */
+    private static final double SQRT3 = Math.sqrt(3);
+
     /**
-     * Factor on the warm and cold spells: away from the tropics winter weather swings about twice as far as summer
-     * weather (x1.4 in midwinter, x0.6 in midsummer from 60 degrees); and a hot summer's upside is damped, so the
-     * hottest climates do not reach beyond Earth's record heat.
+     * How far the days of a month stray from its mean (standard deviation, K): 1 K in the wet tropics, some 3 K in a mild
+     * climate, 6-7 K in a Siberian winter. Winds bring air from colder and from warmer places, and those differ the more
+     * the greater the year's own swing is, in the cold and in winter. Fitted to 564 stations of GHCN-Daily (three quarters
+     * of the spread between their months, in regions left out as well); the month's own rise or fall is not in it, and the
+     * level is raised by 7 % for what the hours of a day even out.
      *
-     * @param spell the spell (K) before the factor
-     * @param mean  the day's mean temperature without the spell (degC)
+     * @param mean the day's mean temperature (degC)
+     * @param a    half-range (K) of the year ({@link #climateAmplitude})
      */
-    public static float spell(double doy, float phi, float spell, float mean) {
-        if (Double.isNaN(doy)) return spell;
-        float s = (float) (spell * (1.0 - 0.4 * sm(phi, 30f, 60f) * summer(doy)));
+    static float swing(double doy, float mean, float a) {
+        double year = Math.max(0f, a), s = 1.05 * Math.exp(0.489 * Math.log1p(year) - 0.0117 * Math.max(-35f, Math.min(35f, mean)));
+        return (float) (s * (1.0 - 0.13 * summer(doy) * Math.min(1.0, year / 10)));
+    }
+
+    /**
+     * How closely warm spells go with moist air, -0.5..0.6 (below 0: it rains when it is cooler than usual). In the cold
+     * it snows and rains when mild air comes in, for only that brings the water, and in winter clouds keep the ground
+     * warm: at -20 degC precipitation falls on days 4 K milder than their month. In spring and summer clouds take the
+     * sun away, so wet days are the cooler ones, and high up they come with the cold air behind the lows. Fitted to the
+     * months of the same stations; those left out agree.
+     *
+     * @param mean the day's mean temperature (degC)
+     * @param a    half-range (K) of the year ({@link #climateAmplitude})
+     * @param h    height of the ground above the sea (m), NaN: 0
+     */
+    static float mildRain(double doy, float mean, float a, float h) {
+        double tied = mean < 0f ? 0.234 + 0.0167 * Math.min(30f, -mean) : 0.234 - 0.0056 * Math.min(35f, mean);
+        if (!Double.isNaN(doy)) tied -= 0.184 * summer(doy) * Math.min(1f, Math.max(0f, a) / 10f);
+        if (h > 0f) tied -= 0.092e-3 * Math.min(3500f, h);
+        return (float) Math.max(-0.5, Math.min(0.6, tied));
+    }
+
+    /**
+     * The warm or cold spell (K) of a place and moment: {@link #swing} strong, tied to the moist air by {@link #mildRain}.
+     * A hot summer's upside is damped, so the hottest climates do not reach beyond Earth's record heat.
+     *
+     * @param a    half-range (K) of the year ({@link #climateAmplitude})
+     * @param warm the spells' own noise
+     * @param dry  share of the weather that is moister than this moment (0: the wettest)
+     * @param mean the day's mean temperature without the spell (degC)
+     * @param h    height of the ground above the sea (m), NaN: 0
+     */
+    public static float spell(double doy, float a, float warm, double dry, float mean, float h) {
+        float tied = mildRain(doy, mean, a, h);
+        double n = Math.sqrt(1f - tied * tied) * warm / WARM_SD + tied * SQRT3 * (1.0 - 2.0 * dry);
+        if (Double.isNaN(doy)) return (float) (6f * WARM_SD * n);
+        float s = (float) (n * swing(doy, mean, a));
         return s > 0f ? s * (1f - 0.5f * sm(mean, 28f, 36f)) : s;
     }
 
@@ -190,11 +233,6 @@ public final class Seasons {
     // Precipitation
     // ------------------------------------------------------------------
 
-    /**
-     * Wettest day of each regime: Mediterranean mid-December, monsoon 20 July, continental 5 July, oceanic 10 November,
-     * warm desert mid-March (late winter and spring storms).
-     */
-    static final float PEAK_MED = 349f, PEAK_MON = 200f, PEAK_CONT = 186f, PEAK_MAR = 314f, PEAK_ARID = 75f;
     /** kappa of exp(kappa cos) whose 12 monthly totals have a CV of i/100, and that shape's yearly mean. */
     private static final double[] KAPPA = new double[301], NORM = new double[301];
 
@@ -274,28 +312,11 @@ public final class Seasons {
      * @param p     annual precipitation (mm)
      * @param t     mean temperature at the ground (degC)
      * @param cvPct BIO15 (%), NaN where unknown
+     * @param west  share of land the west wind has come over ({@link LandWind}), NaN in endless worlds; east: the same for the east wind
      */
-    public static float regime(float t0, float a, float p, float t, float cvPct) {
+    public static float regime(float t0, float a, float p, float t, float cvPct, float west, float east) {
         float cv = Float.isNaN(cvPct) ? DEFAULT_CV / 100f : Math.max(0f, Math.min(2.5f, cvPct / 100f));
-        float hi = humidityIndex(p, t);
-        // Mediterranean: the classifier's rule (strongly seasonal rain, warm-temperate, sub-humid), hot ones included
-        float wMed = sm(t0, 11f, 14f) * (1f - sm(t0, 23f, 26f)) * (1f - sm(hi, 0.75f, 1.0f)) * (1f - sm(a, 13f, 16f))
-                * sm(cv, 0.45f, 0.65f);
-        // warm deserts: what little rain there is comes with the late-winter and spring storms
-        float wArid = (1f - wMed) * (1f - sm(hi, 0.15f, 0.35f)) * sm(t0, 14f, 20f);
-        // monsoon and savanna: warm, strongly seasonal and humid enough for a wet season
-        float wMon = sm(t0, 18f, 23f) * sm(cv, 0.4f, 0.8f) * sm(hi, 0.2f, 0.45f) * (1f - wMed) * (1f - wArid);
-        float wCont = sm(a, 8f, 12f) * (1f - wMed) * (1f - wMon) * (1f - wArid);
-        float wMar = Math.max(0f, 1f - wMed - wArid - wMon - wCont);
-        double c = wMed * cosD(PEAK_MED) + wArid * cosD(PEAK_ARID) + wMon * cosD(PEAK_MON) + wCont * cosD(PEAK_CONT)
-                + wMar * cosD(PEAK_MAR);
-        double s = wMed * sinD(PEAK_MED) + wArid * sinD(PEAK_ARID) + wMon * sinD(PEAK_MON) + wCont * sinD(PEAK_CONT)
-                + wMar * sinD(PEAK_MAR);
-        double mag = Math.min(1.0, Math.hypot(c, s));
-        double ph = Math.atan2(s, c) * 365.0 / (2 * Math.PI);
-        if (ph < 0) ph += 365;
-        int cvi = (int) Math.round(Math.min(3.0, cv * mag) * 100.0);
-        return (float) (Math.min(364.9, ph) + 1000.0 * cvi);
+        return RainSeason.regime(t0, a, humidityIndex(p, t), cv, west, east);
     }
 
     public static float regimePhase(float regime) {
@@ -304,14 +325,6 @@ public final class Seasons {
 
     public static float regimeCv(float regime) {
         return (float) Math.floor(regime / 1000f) / 100f;
-    }
-
-    private static double cosD(float doy) {
-        return Math.cos(2 * Math.PI * doy / 365.0);
-    }
-
-    private static double sinD(float doy) {
-        return Math.sin(2 * Math.PI * doy / 365.0);
     }
 
     /** Seasonal factor on the share of the time it rains, day of the year doy: yearly mean 1. */

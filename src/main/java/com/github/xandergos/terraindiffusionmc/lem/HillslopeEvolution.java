@@ -25,7 +25,8 @@ import java.util.Arrays;
  *   2009, Nature 460: 502-505). {@code Lc} is an input here ({@link Input#lc}).</li>
  *   <li>{@code U} holds the ground where the coarser terrain put it: after every step the mean height of each block of
  *   {@link Params#pin} cells is returned to what it was, so only the form below that size evolves. At steady state
- *   this is the uplift that balances erosion.</li>
+ *   this is the uplift that balances erosion. Only the slopes of a block are raised, not the flat beside them.</li>
+ *   <li>Ground above its angle of rest ({@link Input#rest}) slides.</li>
  * </ul>
  *
  * <p>Each step: Priority-Flood + epsilon from the window's edge and the fixed cells (Barnes, Lehman and Mulla 2014, in
@@ -69,6 +70,8 @@ public final class HillslopeEvolution {
         public double[] z;
         /** Soil diffusivity (m^2/yr), valley length {@code Lc} (m) and critical gradient. */
         public float[] d, lc, sc;
+        /** Steepest the ground stands without sliding (gradient), or null: it never slides. */
+        public float[] rest;
         /** Cells that keep their height and take all water (sea), or null. */
         public boolean[] fixed;
     }
@@ -85,17 +88,22 @@ public final class HillslopeEvolution {
             kdt[c] = ddt[c] / Math.pow(in.lc[c], 2.0 * p.m + 1.0);
         }
         final double[] pinned = p.pin > 0 ? blockMeans(in.z, w, h, p.pin) : null;
+        final double[] share = pinned == null ? null : slopes(in.z, w, h, p.dx);
+        final double[] shares = share == null ? null : blockMeans(share, w, h, p.pin);
+        if (shares != null) for (int k = 0; k < shares.length; k++) shares[k] = 1.0 / Math.max(0.25, shares[k]);
         final Work wk = new Work(n, Math.max(w, h));
         for (int s = 0; s < p.steps; s++) {
             route(z, f, order, rec, area, in.fixed, w, h, p.dx, wk);
             incise(z, order, rec, area, kdt, 1.0, p, w, in.fixed);
             creep(z, ddt, 1.0, in.sc, p, w, h, in.fixed, wk);
-            if (pinned != null) restore(z, pinned, w, h, p.pin, in.fixed);
+            if (in.rest != null && s >= p.steps - 2) slide(z, in.rest, w, h, p.dx, in.fixed);
+            if (pinned != null) restore(z, pinned, share, shares, w, h, p.pin, in.fixed);
         }
         if (p.finish) {
             route(z, f, order, rec, area, in.fixed, w, h, p.dx, wk);
             for (int c = 0; c < n; c++) if (z[c] < f[c]) z[c] = f[c];
             incise(z, order, rec, area, kdt, 0.5, p, w, in.fixed);
+            if (in.rest != null) slide(z, in.rest, w, h, p.dx, in.fixed);
             creep(z, ddt, 0.25, in.sc, p, w, h, in.fixed, wk);
         }
         return z;
@@ -414,24 +422,79 @@ public final class HillslopeEvolution {
         return m;
     }
 
-    /** Adds back, smoothly, what each block's mean height has lost. */
-    private static void restore(double[] z, double[] target, int w, int h, int s, boolean[] fixed) {
+    /** Share of the ground above the angle of rest that has come down: not every slope has failed yet. */
+    private static final double SLID = 0.5;
+
+    /**
+     * Slides: ground steeper than its rock or soil can bear comes down, {@link #SLID} of the way to its angle of rest over
+     * the ground below, as on threshold hillslopes (Schmidt and Montgomery 1995, Science 270: 617-620; Burbank et al.
+     * 1996, Nature 379: 505-510). That is the highest surface under the old one whose gradient is nowhere above {@code
+     * rest}: the eikonal equation by four sweeps (Zhao 2005, Math. Comput. 74: 603-627), the same in every direction.
+     */
+    private static void slide(double[] z, float[] rest, int w, int h, double dx, boolean[] fixed) {
+        final double[] was = z.clone();
+        for (int k = 0; k < 4; k++) {
+            boolean down = k < 2, right = k == 0 || k == 3;
+            for (int i = down ? 0 : h - 1; i >= 0 && i < h; i += down ? 1 : -1) {
+                int o = i * w, up = i > 0 ? -w : w, dn = i < h - 1 ? w : -w;
+                for (int j = right ? 0 : w - 1; j >= 0 && j < w; j += right ? 1 : -1) {
+                    int c = o + j;
+                    double a = Math.min(z[j > 0 ? c - 1 : c + 1], z[j < w - 1 ? c + 1 : c - 1]), b = Math.min(z[c + up], z[c + dn]);
+                    double g = rest[c] * dx, lo = Math.min(a, b);
+                    if (z[c] <= lo + 0.70710678 * g || fixed != null && fixed[c]) continue;
+                    double d = a - b, most = d * d >= g * g ? lo + g : 0.5 * (a + b + Math.sqrt(2.0 * g * g - d * d));
+                    if (z[c] > most) z[c] = most;
+                }
+            }
+        }
+        for (int c = 0; c < z.length; c++) z[c] += (1.0 - SLID) * (was[c] - z[c]);
+    }
+
+    /** How much of what its block has lost each cell is given back (0..1): hillsides all of it, level ground nothing. */
+    private static double[] slopes(double[] z, int w, int h, double dx) {
+        final int s = 4, bw = w / s, bh = h / s;   // on means of 4 x 4 cells, blind to small roughness
+        double[] m = blockMeans(z, w, h, s), k = new double[bw * bh], out = new double[w * h];
+        for (int i = 0; i < bh; i++) {
+            int up = Math.max(0, i - 1), down = Math.min(bh - 1, i + 1);
+            for (int j = 0; j < bw; j++) {
+                int l = Math.max(0, j - 1), r = Math.min(bw - 1, j + 1);
+                double gx = (m[i * bw + r] - m[i * bw + l]) / (r - l), gz = (m[down * bw + j] - m[up * bw + j]) / (down - up);
+                double t = Math.max(0.0, Math.min(1.0, (Math.sqrt(gx * gx + gz * gz) / (s * dx) - 0.05) / 0.15));
+                k[i * bw + j] = t * t * (3.0 - 2.0 * t);
+            }
+        }
+        spread(k, bw, bh, s, w, h, (q, v) -> out[q] = v);
+        return out;
+    }
+
+    /** Adds back, smoothly, what each block's mean height has lost, where the ground slopes. */
+    private static void restore(double[] z, double[] target, double[] share, double[] shares, int w, int h, int s, boolean[] fixed) {
         int bw = w / s, bh = h / s;
         double[] m = blockMeans(z, w, h, s);
-        for (int k = 0; k < m.length; k++) m[k] = target[k] - m[k];
+        for (int k = 0; k < m.length; k++) m[k] = (target[k] - m[k]) * (shares == null ? 1.0 : shares[k]);
+        spread(m, bw, bh, s, w, h, (q, v) -> {
+            if (fixed == null || !fixed[q]) z[q] += share == null ? v : v * share[q];
+        });
+    }
+
+    private interface Cell {
+        void take(int q, double v);
+    }
+
+    /** Hands every cell the bilinear value of a field given at the centres of blocks of s x s cells. */
+    private static void spread(double[] m, int bw, int bh, int s, int w, int h, Cell to) {
         for (int i = 0; i < h; i++) {
             double u = (i + 0.5) / s - 0.5;
             int a = (int) Math.floor(u);
             double tu = u - a;
             int a0 = Math.max(0, Math.min(bh - 1, a)) * bw, a1 = Math.max(0, Math.min(bh - 1, a + 1)) * bw;
             for (int j = 0; j < w; j++) {
-                if (fixed != null && fixed[i * w + j]) continue;
                 double v = (j + 0.5) / s - 0.5;
                 int b = (int) Math.floor(v);
                 double tv = v - b;
                 int b0 = Math.max(0, Math.min(bw - 1, b)), b1 = Math.max(0, Math.min(bw - 1, b + 1));
-                z[i * w + j] += (m[a0 + b0] * (1 - tv) + m[a0 + b1] * tv) * (1 - tu)
-                        + (m[a1 + b0] * (1 - tv) + m[a1 + b1] * tv) * tu;
+                to.take(i * w + j, (m[a0 + b0] * (1 - tv) + m[a0 + b1] * tv) * (1 - tu)
+                        + (m[a1 + b0] * (1 - tv) + m[a1 + b1] * tv) * tu);
             }
         }
     }

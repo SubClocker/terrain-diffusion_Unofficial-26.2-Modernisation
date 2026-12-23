@@ -440,6 +440,7 @@ public final class ClientSettings {
     /** Loudness of the wind itself, of the leaves and grass, and of blowing sand or snow, percent (0 to 200). */
     private static int windVolume = 100, foliageVolume = 100, sandVolume = 100;
     private static boolean gustSwells = true;
+    private static boolean soundPhysics = true;
     /** Brightness of lightning flashes, percent (0 off to 100); gentle: one slow pulse each, three peaks a second at most. */
     private static int lightningFlash = 100;
     private static boolean gentleFlashes;
@@ -843,6 +844,16 @@ public final class ClientSettings {
         save();
     }
 
+    /** Whether the mod Sound Physics Remastered, where it is installed, works on this mod's sounds. */
+    public static boolean soundPhysics() {
+        return soundPhysics;
+    }
+
+    public static void setSoundPhysics(boolean on) {
+        soundPhysics = on;
+        save();
+    }
+
     public static void setGustSwells(boolean on) {
         gustSwells = on;
         save();
@@ -1018,6 +1029,7 @@ public final class ClientSettings {
         foliageVolume = number(props, "foliage_volume", 100, 0, 200);
         sandVolume = number(props, "sand_volume", 100, 0, 200);
         gustSwells = flag(props, "gust_swells");
+        soundPhysics = flag(props, "sound_physics");
         lightningFlash = number(props, "lightning_flash", 100, 0, 100);
         gentleFlashes = "true".equalsIgnoreCase(props.getProperty("gentle_flashes", "false").trim());
         thunderVolume = number(props, "thunder_volume", 100, 0, 200);
@@ -1123,6 +1135,7 @@ public final class ClientSettings {
         props.setProperty("foliage_volume", Integer.toString(foliageVolume));
         props.setProperty("sand_volume", Integer.toString(sandVolume));
         props.setProperty("gust_swells", Boolean.toString(gustSwells));
+        props.setProperty("sound_physics", Boolean.toString(soundPhysics));
         props.setProperty("lightning_flash", Integer.toString(lightningFlash));
         props.setProperty("gentle_flashes", Boolean.toString(gentleFlashes));
         props.setProperty("thunder_volume", Integer.toString(thunderVolume));

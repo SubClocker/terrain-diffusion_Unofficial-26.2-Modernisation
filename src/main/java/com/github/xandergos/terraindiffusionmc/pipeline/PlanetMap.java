@@ -161,6 +161,12 @@ public final class PlanetMap implements HintMap {
     final float seaF;
     /** Climate targets on the grid: sea-level temperature (degC), temperature SD (BIO4 x100), precipitation (mm), BIO15 (%). */
     final float[] gT, gS, gP, gV;
+    /**
+     * The planet's own year: sea-level mean (degC) and BIO4 x100 as everything that lives on the ground reads them
+     * ({@link #seasons}). {@link #gT} and {@link #gS} stay what the terrain model is told and what carves the ground
+     * (glaciers, rivers, coasts): the relief does not move with them.
+     */
+    final float[] yT, yS;
     /** Land (1) / sea (0) of the grid. */
     final byte[] gLand;
     private final float[] lapseConst;
@@ -456,6 +462,8 @@ public final class PlanetMap implements HintMap {
         gS = new float[GW * GH];
         gP = new float[GW * GH];
         gV = new float[GW * GH];
+        yT = new float[GW * GH];
+        yS = new float[GW * GH];
         buildClimate();
         // (after the climate, which does not depend on it: the landforms are placed by it)
         if (PlanetOrogeny.enabled) {
@@ -1240,6 +1248,7 @@ public final class PlanetMap implements HintMap {
         blur(adv, 2, 5);
         blur(eastNear, 2, 5);
         // the fields
+        float[] bent = new float[GW * GH], waves = new float[GW * GH];   // latitude along the bent belts, their waves (K)
         IntStream.range(0, GH).parallel().forEach(g -> {
             double row = Math.max(-ZP, Math.min(ZP, GR0 + g * G));
             boolean landSide = polarSide(lat[g]);   // the hemisphere of a polar continent
@@ -1261,6 +1270,8 @@ public final class PlanetMap implements HintMap {
                 double w = 2.5 * sph(wave, pu);
                 double t = zt + anomaly + contT + w;
                 gT[k] = (float) t;
+                bent[k] = (float) a;
+                waves[k] = (float) w;
                 // temperature seasonality (BIO4): latitude x continentality (sea ice counts as land)
                 double ceff = Math.max(C, land ? 0 : (t < -2 ? 0.55 : 0));
                 double amp = 24.5 * Math.pow(sinA, 1.5) * (0.14 + 0.86 * Math.pow(Math.max(0, ceff), 1.75));
@@ -1297,6 +1308,133 @@ public final class PlanetMap implements HintMap {
                 gV[k] = (float) Math.max(10, Math.min(140, v));
             }
         });
+        seasons(lat, kmE, bent, waves);
+    }
+
+    /** Reach (km) of the land to the west and to the east that makes a place's yearly mean mild or cold. */
+    private static final double MEAN_REACH = 2000;
+    /** Sea-level mean (degC) at latitude 40, 50, ... 90 before the land's part. */
+    private static final double[] MEAN_LAT = {40, 50, 60, 70, 80, 90}, MEAN_T = {15.374, 7.706, 3.596, -5.820, -13.293, -13.293};
+    /**
+     * What the sea on a polar continent's side has less (K), at the same latitudes: its current runs round the
+     * continent and no warm water comes through (Earth south of 38 S: 4 K at 60 degrees). Gone where two thirds of the
+     * ground within {@link #NEAR_KM} is land.
+     */
+    private static final double[] MEAN_POLAR = {-1.49, -1.87, -3.94, -5.09, -5.09, -5.09};
+    /**
+     * The land's part (K) in the yearly mean, all fitted on Earth's coastlines (ERA5 1990-2019): land westward W, land
+     * eastward E, land close by N x sin2, W x E, open sea west with land east, land west with open sea east, N x (1 - W).
+     */
+    private static final double[] MEAN_LAND = {-3.532, 3.417, -4.041, 0.026, 4.847, -4.458, -1.486};
+    /** Amplitude (K of SD), power of sin(latitude), share left over open sea, power of the continentality, share of the land upwind. */
+    private static final double[] SWING = {17.548, 1.260, 0.113, 1.321, 0.492};
+    /** How much a sea that freezes counts as land for the swing: 0.7 while it is frozen, nothing while it melts. */
+    private static final double ICE_LAND = 0.35;
+    /** Land within about this distance (km) in every direction counts for a place's continentality. */
+    private static final double NEAR_KM = 250;
+
+    /**
+     * The planet's own year ({@link #yT}, {@link #yS}), fitted on Earth's coastlines. The climate the terrain model is
+     * told ({@link #gT}, {@link #gS}) takes the cold of high-latitude land off twice (once in the table by latitude,
+     * once by the continentality) and gives a shore the swing of the land upwind of it: on Earth's own coastlines
+     * 24 K where shores at 62-70 degrees have 16.
+     * <ul>
+     *   <li>Mean, eased in from 40 to 50 degrees: mild where open sea lies west and land east, cold the other way
+     *   round, over whole continents rather than the nearest shore.</li>
+     *   <li>Swing, eased in from 30 to 42 degrees: half from the land upwind, half from the land close by in every
+     *   direction; a sea that freezes counts for a third.</li>
+     * </ul>
+     * The side of a polar continent has a colder sea, and keeps its own cold poleward of 66-74 degrees.
+     */
+    private void seasons(double[] lat, double[] kmE, float[] bent, float[] waves) {
+        int n = GW * GH;
+        float[] land = new float[n];
+        for (int k = 0; k < n; k++) land[k] = gLand[k];
+        float[] west = fetch(land, kmE, false, a -> MEAN_REACH), east = fetch(land, kmE, true, a -> MEAN_REACH), near = near(land, kmE);
+        blur(west, 2, 5);
+        blur(east, 2, 5);
+        for (int g = 0; g < GH; g++) {
+            boolean landSide = polarSide(lat[g]);
+            for (int c = 0; c < GW; c++) {
+                int k = g * GW + c;
+                double a = bent[k], s = Math.sin(Math.toRadians(a)), f = smooth(40, 50, a) * (landSide ? 1 - smooth(66, 74, a) : 1);
+                yT[k] = gT[k];
+                if (f <= 0) continue;
+                double W = west[k], E = east[k], N = near[k];
+                double belt = smooth(42, 52, a) * (1 - smooth(72, 85, a));
+                double shore = a < 55 ? Math.max(0, (a - 40) / 15) : a <= 65 ? 1 : Math.max(0, (80 - a) / 15);
+                double[] m = MEAN_LAND;
+                double t = table(MEAN_LAT, MEAN_T, a) + belt * (m[0] * W + m[1] * E + m[3] * W * E + m[6] * N * (1 - W))
+                        + m[2] * N * s * s + shore * (m[4] * (1 - W) * E + m[5] * W * (1 - E)) + waves[k];
+                if (landSide) t += table(MEAN_LAT, MEAN_POLAR, a) * Math.max(0, 1 - 1.5 * N);
+                yT[k] = (float) (gT[k] + f * (t - gT[k]));
+            }
+        }
+        // the swing: land, and the seas that freeze with the mean just found
+        float[] cold = new float[n];
+        for (int k = 0; k < n; k++) cold[k] = gLand[k] == 1 ? 1 : yT[k] < -2 ? (float) ICE_LAND : 0;
+        java.util.function.DoubleUnaryOperator reach = a -> a < 25 ? 800 : a < 35 ? 800 + 70 * (a - 25) : 1500;
+        float[] fromW = fetch(cold, kmE, false, reach), fromE = fetch(cold, kmE, true, reach), up = new float[n], by = near(cold, kmE);
+        for (int k = 0; k < n; k++) {
+            double a = Math.abs(lat[k / GW]), w = smooth(25, 35, a) * (1 - smooth(68, 78, a));
+            up[k] = (float) (w * fromW[k] + (1 - w) * fromE[k]);
+        }
+        blur(up, 2, 5);
+        for (int k = 0; k < n; k++) {
+            double a = bent[k], f = smooth(30, 42, a) * (polarSide(lat[k / GW]) ? 1 - smooth(66, 74, a) : 1);
+            double c = Math.max(0, Math.min(1, SWING[4] * up[k] + (1 - SWING[4]) * by[k]));
+            double sd = 0.5 + SWING[0] * Math.pow(Math.sin(Math.toRadians(a)), SWING[1]) * (SWING[2] + (1 - SWING[2]) * Math.pow(c, SWING[3]));
+            yS[k] = (float) (gS[k] + f * (100 * sd - gS[k]));
+        }
+    }
+
+    /** Share of {@code m} along each row to the west ({@code east} false) or east of a point, fading over reach(|latitude|) km. */
+    private static float[] fetch(float[] m, double[] kmE, boolean east, java.util.function.DoubleUnaryOperator reach) {
+        float[] out = new float[m.length];
+        for (int g = 0; g < GH; g++) {
+            double decay = Math.exp(-kmE[g] / reach.applyAsDouble(Math.abs(WorldPlanet.latitudeOfRow(Math.max(-ZP, Math.min(ZP, GR0 + g * G))))));
+            double v = 0;
+            for (int it = 0; it < 3 * GW; it++) {
+                int k = g * GW + (east ? GW - 1 - it % GW : it % GW);
+                v = decay * v + (1 - decay) * m[k];
+                out[k] = (float) v;
+            }
+        }
+        return out;
+    }
+
+    /** Share of {@code m} around each point, by a bell of {@link #NEAR_KM} (its standard deviation) in true distance. */
+    private static float[] near(float[] m, double[] kmE) {
+        float[] v = new float[m.length], out = new float[m.length];
+        double sy = NEAR_KM / (G * KM_PER_CELL);
+        int ry = (int) Math.ceil(3 * sy);
+        IntStream.range(0, GH).parallel().forEach(g -> {
+            for (int c = 0; c < GW; c++) {
+                double sum = 0, ws = 0;
+                for (int d = -ry; d <= ry; d++) {
+                    double w = Math.exp(-0.5 * d * d / (sy * sy));
+                    sum += w * m[Math.max(0, Math.min(GH - 1, g + d)) * GW + c];
+                    ws += w;
+                }
+                v[g * GW + c] = (float) (sum / ws);
+            }
+        });
+        IntStream.range(0, GH).parallel().forEach(g -> {
+            double sx = Math.min(NEAR_KM / kmE[g], GW / 4.0);
+            int rx = (int) Math.min(GW / 2 - 1, Math.ceil(3 * sx));
+            double[] w = new double[rx + 1];
+            double ws = 0;
+            for (int d = 0; d <= rx; d++) {
+                w[d] = Math.exp(-0.5 * d * d / (sx * sx));
+                ws += d == 0 ? w[d] : 2 * w[d];
+            }
+            for (int c = 0; c < GW; c++) {
+                double sum = w[0] * v[g * GW + c];
+                for (int d = 1; d <= rx; d++) sum += w[d] * (v[g * GW + Math.floorMod(c - d, GW)] + v[g * GW + (c + d) % GW]);
+                out[g * GW + c] = (float) (sum / ws);
+            }
+        });
+        return out;
     }
 
     /** Box blur of a grid field, +-rx columns (periodic) and +-ry rows (clamped), twice (about a tent). */
@@ -1342,6 +1480,23 @@ public final class PlanetMap implements HintMap {
         float p = bilinear(gP, c, r) * (1 + 0.25f * sph(anomP, pu));
         float v = bilinear(gV, c, r);
         return new float[]{t, s, p, v};
+    }
+
+    /**
+     * What the planet's own year ({@link #seasons}) has over the climate the terrain model is told, at any (col, row):
+     * {K of the sea-level mean, BIO4 x100}. Added to {@link #targets} it is the climate of the world.
+     */
+    public float[] yearShift(double col, double row) {
+        double[] cr = canon(col, row);
+        double c = cr[0], r = cr[1];
+        float s = bilinear(yS, c, r) - bilinear(gS, c, r);
+        if (s != 0f) s *= 1 + 0.15f * sph(anomS, unit(c + shift, r));
+        return new float[]{bilinear(yT, c, r) - bilinear(gT, c, r), s};
+    }
+
+    /** Whether {@link #yearShift} can be other than zero between two latitudes (degrees): the belts bend by up to 6 degrees. */
+    static boolean yearShifts(double latA, double latB) {
+        return Math.max(Math.abs(latA), Math.abs(latB)) > 23.5;
     }
 
     /** Lowland elevation e0 (m) at canonical (c, r) with the planet's relief on it. */
@@ -1402,6 +1557,12 @@ public final class PlanetMap implements HintMap {
      * that they become the planet's: the hint was compressed towards 20 degC.
      */
     public float[] correction(double row, double col) {
+        float[] c = reliefCorrection(row, col), y = yearShift(col, row);
+        return new float[]{c[0] + y[0], c[1] + y[1]};
+    }
+
+    /** {@link #correction} for what carves the ground (glaciers, rivers, coasts): the climate the relief was made with. */
+    float[] reliefCorrection(double row, double col) {
         float[] tg = targets(col, row);
         float rug = rugged(col, row);
         float t0 = compressT(tg[0]) - PlanetOrogeny.RUG_T * rug;
@@ -1507,12 +1668,12 @@ public final class PlanetMap implements HintMap {
             for (int c = 0; c < w; c++) {
                 int k = r * w + c;
                 double col = cj0 + c, row = ci0 + r;
-                float[] tg = targets(col, row);
+                float[] tg = targets(col, row), y = yearShift(col, row);
                 float elev = isOceanPoleSide(row) ? hintElevation(col, row, tg[0]) : trueElevation(col, row);
                 float lapse = Math.max(-9.8f, Math.min(-4.0f, -6.5f + 0.0015f * tg[2])) / 1000f;
                 out[0][k] = elev;
-                out[1][k] = tg[0] + lapse * Math.max(0f, elev);
-                out[2][k] = tg[1];
+                out[1][k] = tg[0] + y[0] + lapse * Math.max(0f, elev);
+                out[2][k] = tg[1] + y[1];
                 out[3][k] = tg[2];
                 out[4][k] = tg[3];
             }

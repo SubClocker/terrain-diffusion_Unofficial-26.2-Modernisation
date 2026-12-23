@@ -190,6 +190,7 @@ public final class WeatherCommands {
                 st[0], st[1], com.github.xandergos.terraindiffusionmc.weather.core.AirModel.cappedCount()));
         String r = WeatherPerf.report();
         if (!r.isEmpty()) say(src, r.trim());
+        say(src, com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack.status());
         return 1;
     }
 

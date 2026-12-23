@@ -100,6 +100,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
                 ClientWeather.holdClouds(!client.level.tickRateManager().runsNormally());
                 ClientWeather.tick(clock, sunSin);
             }
+            com.github.xandergos.terraindiffusionmc.client.ambient.SoundPhysicsLink.tick(client);
             WindSoundHandler.tick(client);   // the wind heard where the player stands
             // positional ambient sounds (#72): leaves, grass, sand, rivers, lakes, surf, wind from its direction
             com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.tick(client);
