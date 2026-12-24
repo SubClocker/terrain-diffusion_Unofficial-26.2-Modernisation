@@ -143,9 +143,9 @@ public final class WorldChangeCheck {
 
     private static final String ROADS = ".*w\\.-?\\d+\\.-?\\d+\\.dat";
 
-    /** What the roads written down in one file say, by kind and number: the file itself has them in no certain order. */
+    /** What the roads written down in one file say, by kind and number, in the order of the file. */
     private static Map<String, String> roads(byte[] b) throws IOException {
-        Map<String, String> m = new TreeMap<>();
+        Map<String, String> m = new java.util.LinkedHashMap<>();
         try (var in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(b, 16, b.length - 24))) {
             for (int n = in.readInt(); n > 0; n--) {
                 int kind = in.readByte();
@@ -171,6 +171,7 @@ public final class WorldChangeCheck {
                     n[k]++;
                     if (k > 0) System.out.println("     " + f + ", " + id + (k == 1 ? " has another value: " : k == 2 ? " is too many: " : " is missing: ") + brief(p) + " | " + brief(q));
                 }
+                if (!u.equals(v) && x.equals(y)) System.out.println("     " + f + ": the same entries in another order");
             } else if (!u.equals(v)) {
                 int i = 0;
                 while (i < u.length() && i < v.length() && u.charAt(i) == v.charAt(i)) i++;
