@@ -445,7 +445,7 @@ Snow deepens through a storm, settles over the following days, and melts from th
 
 - Snow never replaces anything but air and small wild plants, low shrubs (heather, bilberry, dwarf birch), stones and litter. Those vanish under snow as deep as they are high and come back when it melts.
 - Crops and farmland get no snow. On and against anything built the snow is one layer deep and rises from there; the block before a door counts as built whatever the walls are made of, so the way out of a house is never steep. Against a tree trunk it is two layers.
-- It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow (from about 39°, over at least six blocks).
+- It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow (from about 39°, over at least six blocks). The drop past a wall or the eaves does not count: a terrace is white up to its wall, a roof of turf up to its edge.
 - What you build in winter starts without snow and gets only what falls from then on, up to the depth of the land around it. The count starts anew each autumn, so last winter's house is as white as an old one.
 - A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
 - A dent no deeper than a third of the snow is blown full at the next snowfall, so ground you cleared of its first thin snow does not show later.

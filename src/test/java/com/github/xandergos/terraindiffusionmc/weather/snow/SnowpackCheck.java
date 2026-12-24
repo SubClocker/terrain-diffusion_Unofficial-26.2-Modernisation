@@ -302,6 +302,21 @@ public class SnowpackCheck {
         int before = SnowField.layers(b.depth(0.7f, 5, 6), 16), behind = SnowField.layers(b.depth(0.7f, 8, 6), 16);
         ok(b.holds(5, 6) && b.holds(8, 7) && b.holds(4, 5) && behind >= before + 3 && before >= 3,
                 "a boulder is no cliff: snow lies against it, drifted up behind (" + before + " layers before it, " + behind + " behind)");
+        // a terrace six blocks high, its wall at x = 7; then the same edge without a wall
+        int[] on = new int[2];
+        for (int wall = 0; wall < 2; wall++) {
+            int edge = wall;
+            SnowShape t = SnowShape.of((x, z) -> x < 7 ? 76 << 2 | SnowShape.LAND : x > 7 ? 70 << 2 | SnowShape.LAND : 76 << 2 | (edge == 1 ? SnowShape.BUILT : SnowShape.LAND), 0, 0, 0);
+            for (int x = 4; x <= 10; x++) if (x != 7 && t.holds(x, 8)) on[wall]++;
+        }
+        ok(on[1] == 6 && on[0] < 4, "snow lies up to the wall of a terrace and at its foot (" + on[1] + " of 6 columns), and not at the edge of a cliff (" + on[0] + ")");
+        SnowShape turf = SnowShape.of((x, z) -> {
+            int far = Math.max(Math.abs(x - 8), Math.abs(z - 8));
+            return far < 5 ? 80 << 2 | SnowShape.LAND : far == 5 ? 79 << 2 | SnowShape.BUILT : 70 << 2 | SnowShape.LAND;
+        }, 0, 0, 0);
+        int open = 0;
+        for (int x = 4; x <= 12; x++) for (int z = 4; z <= 12; z++) if (!turf.holds(x, z)) open++;
+        ok(open == 0, "a roof of turf is white up to its eaves: " + open + " of 81 columns bare");
         // a mountainside that grows steeper: where one can walk up the ground, one can walk up the snow
         SnowShape.Grounds side = (x, z) -> (int) Math.floor(70 + 0.012 * x * x + 1.5 * Math.sin(x / 3.0 + z / 2.0) + 0.6 * Math.sin(z)) << 2 | SnowShape.LAND;
         int walked = 0, shut = 0, bare = 0;

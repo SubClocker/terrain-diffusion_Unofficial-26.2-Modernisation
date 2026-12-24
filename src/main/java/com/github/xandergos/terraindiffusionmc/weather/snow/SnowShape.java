@@ -151,11 +151,17 @@ final class SnowShape {
         return gx * gx + gz * gz >= STEEP_FAR * STEEP_FAR;
     }
 
-    /** Rise over run along one axis, {@code n} blocks either side, one side only where the other is no land. */
+    /** Rise over run along one axis, {@code n} blocks either side, one side only where the other is no land or lies past a wall. */
     private float slope(int at, int step, int n) {
         int a = at + n * step, b = at - n * step;
-        boolean p = land(a), m = land(b);
+        boolean p = land(a) && !walled(at, step, n), m = land(b) && !walled(at, -step, n);
         return p && m ? (h[a] - h[b]) / (2f * n) : p ? (h[a] - h[at]) / (float) n : m ? (h[at] - h[b]) / (float) n : 0f;
+    }
+
+    /** Whether something built lies between: a terrace is flat up to its wall, and a roof of turf up to its eaves. */
+    private boolean walled(int at, int step, int n) {
+        for (int k = 1; built && k < n; k++) if (kind[at + k * step] == BUILT) return true;
+        return false;
     }
 
     private boolean land(int at) {
