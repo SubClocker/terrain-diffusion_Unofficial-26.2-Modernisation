@@ -126,6 +126,8 @@ public final class RockRun {
             for (String c : START) server.runCommand(c);
             rest(ctx, server, "far away, before");
             int[] held = settle(ctx, server, null);
+            owners(ctx, server); // what looking at private fields sets up in Java must be there before anything is measured
+            table(server);
             long[] three = new long[3]; // the same state three times: how far the measurement itself can be trusted
             for (int i = 0; i < 3; i++) {
                 ctx.waitTicks(40);
@@ -201,6 +203,7 @@ public final class RockRun {
             long m = memory(server);
             must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after; entries for points of interest " + interest + " before, " + server.computeOnServer(RockRun::interest) + " after, columns seen " + server.computeOnServer(s -> Rock.server.loaded) + "; grown most: " + grown(then, big(classes())) + "; long arrays before: " + owners + "; after: " + owners(ctx, server));
             twice(ctx, server);
+            rounds(ctx, server, held);
             searches(server);
             server.runCommand("tp @a 3000.5 8 3000.5 0 0");
             rest(ctx, server, "where the lectern will stand");
@@ -233,6 +236,8 @@ public final class RockRun {
             finish(server, "loaded world");
             columns(ctx, server);
         }
+        RockClient.forget();
+        ordinary(ctx);
         say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
     }
 
@@ -616,6 +621,8 @@ public final class RockRun {
             for (String c : START) server.runCommand(c);
             rest(ctx, server, "far away, before");
             int[] held = settle(ctx, server, null);
+            owners(ctx, server); // what looking at private fields sets up in Java must be there before anything is measured
+            table(server);
             double[] three = new double[3];
             for (int i = 0; i < 3; i++) {
                 ctx.waitTicks(40);
@@ -623,45 +630,87 @@ public final class RockRun {
             }
             java.util.Arrays.sort(three);
             must(three[2] - three[0] <= 10, String.format("the same state measured three times: [%.1f, %.1f, %.1f] MB, 10 MB apart at most; ", three[0], three[1], three[2]) + place(server));
-            Map<String, long[]> then = big(classes());
-            say(String.format("round 0: %.1f MB, ", three[1]) + place(server) + "; long arrays: " + owners(ctx, server));
             server.runCommand("tp @a 1.5 14 1.5 0 90");
             rest(ctx, server, "above the shaft");
             digY = -1;
             digging = true;
             fly(ctx, server, "digging 300 m at 20 m/s", 0, -1, 0, 314);
             digging = false;
-            for (int k = 1; k <= 6; k++) {
-                if (k < 6) jumps(ctx, server, 2 + k);
-                server.runCommand("tp @a " + (-3_000 * k) + ".5 8 " + (k % 2 == 0 ? -3_000 : 3_000) + ".5 0 0");
-                rest(ctx, server, "a new place");
-                int[] now = settle(ctx, server, held);
-                double m = living() / 1e6;
-                Map<String, long[]> c = big(classes());
-                say("round " + k + (k < 6 ? "" : ", without jumps") + String.format(": %.1f MB, columns held ", m) + now[0] + ", with the half-made ones " + now[1] + ", seen " + server.computeOnServer(s -> Rock.server.loaded) + ", " + place(server) + "; grown most since the round before: "
-                        + grown(then, c) + "; long arrays: " + owners(ctx, server));
-                then = c;
-                if (k % 2 == 1) say("largest arrays, round " + k + ": " + server.computeOnServer(s -> BigArrays.find(200_000, s, net.minecraft.client.Minecraft.getInstance(), Rock.server)));
-            }
+            rounds(ctx, server, held);
             searches(server);
         }
         RockClient.forget();
+        ordinary(ctx);
+        say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
+    }
+
+    /**
+     * Five rounds of twenty jumps, each measured at a new place: whatever is left behind grows with every round. Limits set by the main session before the run: from round 1 to 3 and from 3 to 5 at most 2 MB and at most 10 chunk objects.
+     * The window's table of empty sections is counted apart: it doubles when it is full, and may do so in one of the two spans, not in both.
+     */
+    private void rounds(ClientGameTestContext ctx, TestServerContext server, int[] held) {
+        double[] mb = new double[6], table = new double[6];
+        int[] chunks = new int[6];
+        Map<String, long[]> then = big(classes());
+        for (int k = 1; k <= 5; k++) {
+            jumps(ctx, server, 2 + k);
+            server.runCommand("tp @a " + (-3_000 * k - 6_000) + ".5 8 " + (k % 2 == 0 ? -3_000 : 3_000) + ".5 0 0");
+            rest(ctx, server, "a new place");
+            int[] now = settle(ctx, server, held);
+            mb[k] = living() / 1e6;
+            table[k] = table(server) / 1e6;
+            Map<String, long[]> all = classes();
+            int[] w = ctx.computeOnClient(RockRun::window);
+            for (String c : new String[]{"LevelChunk", "ProtoChunk", "ImposterProtoChunk"}) chunks[k] += (int) all.getOrDefault("net.minecraft.world.level.chunk." + c, new long[2])[0];
+            chunks[k] -= w[1];
+            Map<String, long[]> c = big(all);
+            say(String.format("round %d: %.1f MB, of it %.1f in the window's table of empty sections; %d chunk objects without the %d the window holds out of its range; columns held %d, with the half-made ones %d, seen %d, %s; grown most: %s; long arrays: %s",
+                    k, mb[k], table[k], chunks[k], w[1], now[0], now[1], server.computeOnServer(s -> Rock.server.loaded), place(server), grown(then, c), owners(ctx, server)));
+            then = c;
+        }
+        double a = mb[3] - mb[1], b = mb[5] - mb[3], ta = table[3] - table[1], tb = table[5] - table[3];
+        must(a - ta <= 2 && b - tb <= 2 && !(ta > 0 && tb > 0), String.format("g: from round 1 to 3 %.1f MB more, %.1f of it the table; from 3 to 5 %.1f, %.1f of it the table; 2 MB at most without it, and it grows in one of them at most", a, ta, b, tb));
+        if (bad > 0) say("largest arrays: " + server.computeOnServer(s -> BigArrays.find(200_000, s, net.minecraft.client.Minecraft.getInstance(), Rock.server)));
+        must(chunks[3] - chunks[1] <= 10 && chunks[5] - chunks[3] <= 10, "g: chunk objects in round 1, 3 and 5: " + chunks[1] + ", " + chunks[3] + ", " + chunks[5] + ", 10 more at most");
+    }
+
+    /** Bytes of the window's table of empty sections: 749 entries for each chunk it holds on land at 0, taken out when the chunk goes. */
+    private static long table(TestServerContext server) {
+        Object graph = field(net.minecraft.client.renderer.LevelRenderer.class, "sectionOcclusionGraph", net.minecraft.client.Minecraft.getInstance().levelRenderer);
+        Object set = field(net.minecraft.client.renderer.SectionOcclusionGraph.class, "emptySections", graph);
+        return ((long[]) field(it.unimi.dsi.fastutil.longs.LongOpenHashSet.class, "key", set)).length * 8L;
+    }
+
+    /** The journeys of the rounds in an ordinary world: how many chunks the window holds out of its range there. */
+    private void ordinary(ClientGameTestContext ctx) {
         phase = "ordinary world";
+        int most = 0;
         try (TestSingleplayerContext sp = Proof.create(ctx, "plain")) {
-            for (String c : START) sp.getServer().runCommand(c.startsWith("tp") ? "tp @a 3000.5 100 3000.5 0 0" : c);
+            TestServerContext server = sp.getServer();
+            for (String c : START) server.runCommand(c.startsWith("tp") ? "tp @a 3000.5 100 3000.5 0 0" : c);
             for (int k = 0; k <= 5; k++) {
-                if (k > 0) sp.getServer().runCommand("tp @a " + (-3_000 * k) + ".5 100 " + (k % 2 == 0 ? -3_000 : 3_000) + ".5 0 0");
-                int[] w = {0, 0};
-                for (int i = 0; i < 1_200 && w[0] < 150; i++) { // until the land around has come
-                    ctx.waitTicks(1);
-                    w = ctx.computeOnClient(RockRun::window);
+                if (k > 0) {
+                    SplittableRandom r = new SplittableRandom(2 + k);
+                    for (int i = 0; i < 20; i++) {
+                        server.runCommand("tp @a " + r.nextInt(-300, 300) + " " + (100 + r.nextInt(-10_000, 50) / 100) + " " + r.nextInt(-300, 300));
+                        ctx.waitTicks(1 + r.nextInt(12));
+                    }
+                    here(ctx);
+                    server.runCommand("tp @a " + (-3_000 * k - 6_000) + ".5 100 " + (k % 2 == 0 ? -3_000 : 3_000) + ".5 0 0");
                 }
-                ctx.waitTicks(40);
-                w = ctx.computeOnClient(RockRun::window);
-                say("an ordinary world, place " + k + ": the window holds " + w[0] + " chunks within its range and " + w[1] + " out of it");
+                here(ctx);
+                int[] w = ctx.computeOnClient(RockRun::window);
+                most = Math.max(most, w[1]);
+                say("an ordinary world, round " + k + ": the window holds " + w[0] + " chunks within its range and " + w[1] + " out of it");
             }
         }
-        say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
+        must(most > 0, "an ordinary world's window holds chunks out of its range too, on the same journeys: " + most + " at most, so they are the game's own habit");
+    }
+
+    private static void here(ClientGameTestContext ctx) {
+        ctx.waitTicks(5);
+        for (int i = 0; i < 1_200 && ctx.computeOnClient(RockRun::window)[0] < 150; i++) ctx.waitTicks(1);
+        ctx.waitTicks(40);
     }
 
     /** Chunks the window holds within its range and out of it. After a jump the game tells it to drop the old ones, and it does not listen, because they are out of range already; they go when others need their place in the table. */
