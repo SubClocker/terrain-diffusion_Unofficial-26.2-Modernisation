@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.DesertDunes;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.WorldDesert;
+import com.github.xandergos.terraindiffusionmc.world.WorldPatches;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -84,7 +85,9 @@ public final class DesertSurfaceRule extends SurfaceRules {
                     return layer == 2 ? SANDSTONE : SAND;
                 case DesertDunes.PAVEMENT: {
                     if (layer != 0) return layer == 1 ? COARSE_DIRT : null;
-                    float m = mix(x, z);   // reg: gravel, coarse dirt and dark varnished stones
+                    // reg: an even cover of stones, bare earth where it is broken
+                    if (WorldPatches.on()) return GroundPatches.earth(x, z) ? COARSE_DIRT : GRAVEL;
+                    float m = mix(x, z);   // (worlds made before: gravel, coarse dirt and dark varnished stones)
                     return m < 0.70f ? GRAVEL : m < 0.90f ? COARSE_DIRT : m < 0.95f ? ANDESITE : TUFF;
                 }
                 default:

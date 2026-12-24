@@ -123,6 +123,9 @@ desert biome ends for the other ground rules: these read the biome up to 3 block
 lava meet along a curved edge and not along the 4-block cells in which the game stores biomes.
 Where a sand sheet thins out into desert pavement, its edge breaks up into tongues and patches over some 200 m, drawn out
 downwind: streaks 700 m long and 220 m wide with finer ones on them, an estimate chosen by eye. The sheets are plain sand.
+Desert pavement is an even cover of gravel. A fifth of it is bare earth (coarse dirt), in ragged patches some tens of
+metres wide; share and size are estimates. In worlds made before 39 the two stay mixed block by block
+(`feature_versions` key `ground_patches`, 0 there and 1 in new worlds), so that a plain goes on as it was begun.
 
 **Edges of a field.** The drawn shapes are faded by the ground slope and the distance to the shore column by
 column. A Werner dune is up to 60 m tall, so a fade that changes within a few blocks would cut it into a wall.
