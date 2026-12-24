@@ -26,7 +26,8 @@ public class NoiseBasedChunkGeneratorMixin {
     private static void terrainDiffusionMc$lowSeaFluids(NoiseGeneratorSettings settings,
                                                         CallbackInfoReturnable<Aquifer.FluidPicker> cir) {
         int sea = settings.seaLevel();
-        if (sea >= -54) {
+        // (nor may the game's lava below Y -54 fill the deep sea of a world 11 km deep)
+        if (sea >= -54 && settings.noiseSettings().height() <= 4064) {
             return;
         }
         int lavaLevel = settings.noiseSettings().minY() + 10;

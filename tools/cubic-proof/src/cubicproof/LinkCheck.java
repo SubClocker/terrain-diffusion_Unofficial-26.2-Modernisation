@@ -52,6 +52,7 @@ public class LinkCheck implements PreLaunchEntrypoint {
                 if (c.equals("table")) MemTable.main(null);
                 else if (c.equals("queue")) QueueCheck.main(null);
                 else if (c.equals("around")) AroundCheck.main(null);
+                else if (c.equals("ground")) GroundCheck.main(null);
                 else if (c.equals("twice")) TwiceCheck.main(null);
                 else if (c.equals("saved")) SavedCheck.main(null);
                 else if (c.equals("save")) SaveCheck.main(null);

@@ -40,6 +40,7 @@ public class HeightConverter {
         return switch (WorldScaleManager.clampScale(configuredScale)) {
             case 7 -> -320;
             case 8 -> -656;
+            case WorldScaleManager.METRE -> 0;
             default -> VANILLA_SEA_LEVEL;
         };
     }
@@ -52,6 +53,7 @@ public class HeightConverter {
             case 3 -> 1071;
             case 4 -> 1407;
             case 5 -> 1743;
+            case WorldScaleManager.METRE -> 11_983;
             default -> 2031;
         };
     }
@@ -94,6 +96,8 @@ public class HeightConverter {
     }
 
     public static int convertToMinecraftHeight(short meters, int configuredScale) {
+        // a metre a block, on land and under the sea alike; the rock and the world's floor fit under the deepest ground
+        if (WorldScaleManager.clampScale(configuredScale) == WorldScaleManager.METRE) return seaLevelFor(configuredScale) + Math.max(-11_090, meters);
         int baseY;
         float resolution = getResolutionForScale(configuredScale);
 

@@ -4,18 +4,30 @@ import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.pack.PackActivationType;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.LevelHeightAccessor;
 
 /**
  * What the game's data holds of the world of 1 block = 1 metre: its dimension type and its world preset, in a data pack inside the
  * mod. Without the start option the pack does not exist for the game: a dimension that tall is refused there, and with it every world.
  */
 public final class TallWorlds {
+    /** The start option {@code -Dtd.cubic=true}. */
+    public static final boolean ON = Boolean.getBoolean("td.cubic");
+
     private TallWorlds() {
+    }
+
+    /** Whether a world, a column or a generator is taller than the game's tallest. */
+    public static boolean tall(LevelHeightAccessor h) {
+        return ON && h.getSectionsCount() > SharedSection.GAME_MOST;
     }
 
     public static void data() {
         ResourceLoader.registerBuiltinPack(Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "tall"),
                 FabricLoader.getInstance().getModContainer(TerrainDiffusionMc.MOD_ID).orElseThrow(), PackActivationType.ALWAYS_ENABLED);
+        Registry.register(BuiltInRegistries.MATERIAL_RULE, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "same_as"), SameSurface.Source.CODEC);
     }
 }

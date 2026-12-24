@@ -6,6 +6,7 @@
   "compatibilityLevel": "JAVA_25",
   "mixins": [
     "BlockPosWideMixin",
+    "BulkSections",
     "ChunkAccessTallMixin",
     "ChunkDataWideMixin",
     "DimensionTypeWideMixin",
@@ -20,7 +21,10 @@
     "ProtoChunkLight",
     "SectionPosWideMixin",
     "ServerLightTallMixin",
-    "SetBlockTallMixin"
+    "SetBlockTallMixin",
+    "TallLandMixin",
+    "TallOreMixin",
+    "TallSurfaceMixin"
   ],
   "client": [
     "ClientLightTallMixin",
