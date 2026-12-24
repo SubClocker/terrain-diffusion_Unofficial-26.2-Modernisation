@@ -1,6 +1,9 @@
 package com.github.xandergos.terraindiffusionmc.village.building;
 
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.BellBlock;
@@ -29,6 +32,9 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.block.state.properties.WallSide;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -363,6 +369,7 @@ final class Kit {
             if (b.getBlock() instanceof WallHangingSignBlock) c.sign(i % bw, i / row - LOW, i / bw % bd, b, Signs.words(s, workAt(i % bw, i / row - LOW, i / bw % bd)));
             else c.set(i % bw, i / row - LOW, i / bw % bd, b);
         }
+        beasts.forEach(this::settle);
     }
 
     /** Who works nearest to a place; null in a house without a work place. */
@@ -573,9 +580,115 @@ final class Kit {
         if (s.type().beds(s.variant()) == 0 && !vacant) c.villager(plotX(sx, sz), vy + y, plotZ(sx, sz), profession);
     }
 
+    /** An animal in a cell, or as near to its middle as its body has room when all is drawn (see {@link #settle}). */
     void animal(int x, int y, int z, String type) {
-        if (vacant) return;
-        c.animal(plotX(x, z), vy + y, plotZ(x, z), type);
+        if (!vacant) beasts.add(new Beast(plotX(x, z), vy + y, plotZ(x, z), type));
+    }
+
+    private record Beast(int x, int y, int z, String type) { }
+
+    private final List<Beast> beasts = new ArrayList<>();
+    /** The bodies of those that stand already. */
+    private final List<AABB> bodies = new ArrayList<>();
+    /** Steps from the cell of an animal in which it may stand instead. */
+    private static final int STEPS = 3;
+    /** Offsets from the middle of a cell in tenths of a block, the nearest first. */
+    private static final int[][] OFFSETS = new int[17 * 17][];
+
+    static {
+        for (int i = 0; i < OFFSETS.length; i++) OFFSETS[i] = new int[]{i % 17 - 8, i / 17 - 8};
+        java.util.Arrays.sort(OFFSETS, java.util.Comparator.comparingInt(o -> o[0] * o[0] + o[1] * o[1]));
+    }
+
+    private static EntityType<?> kind(String type) { return BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace(type)); }
+
+    /** Whether an animal is wider than a block: a horse, a donkey, a mule. */
+    static boolean wide(String type) { return kind(type).getWidth() > 1; }
+
+    /**
+     * Sets an animal where its body touches nothing: a horse is 1.4 blocks wide and stands in the wall if it stands in the
+     * middle of the cell beside it. A creature that begins inside a wall walks on into it and suffocates there. It is moved by
+     * less than half its width, so that its body still covers the middle of its cell and no fence can lie between; if that
+     * is not enough, the same is tried a few steps on, never through a fence, a gate or a wall. Where a horse has no
+     * room at all there is a smaller animal.
+     */
+    private void settle(Beast b) {
+        c.stands.add(new int[]{b.x, b.y, b.z});
+        if (b.type.endsWith("boat") || b.type.endsWith("raft")) { c.animal(b.x, b.y, b.z, 0, 0, b.type); return; }   // afloat
+        if (stand(b, b.type)) return;
+        if (wide(b.type)) {
+            c.narrowed++;
+            if (stand(b, p.arid() ? "goat" : "cow")) return;
+        }
+        c.leftOut++;
+    }
+
+    private boolean stand(Beast b, String type) {
+        EntityType<?> t = kind(type);
+        double half = t.getWidth() / 2;
+        List<int[]> cells = new ArrayList<>();
+        cells.add(new int[]{b.x, b.z, 0});
+        for (int n = 0; n < cells.size(); n++) {
+            int[] q = cells.get(n);
+            for (int[] o : OFFSETS) {
+                if (Math.max(Math.abs(o[0]), Math.abs(o[1])) >= half * 10) continue;
+                double dx = o[0] / 10.0, dz = o[1] / 10.0, x = q[0] + 0.5 + dx, z = q[1] + 0.5 + dz;
+                if (!room(x, b.y, z, half, t.getHeight())) continue;
+                bodies.add(new AABB(x - half, b.y, z - half, x + half, b.y + t.getHeight(), z + half));
+                c.animal(q[0], b.y, q[1], dx, dz, type);
+                return true;
+            }
+            if (q[2] < STEPS) for (Direction o : Frame.SIDES) {
+                int x = q[0] + o.getStepX(), z = q[1] + o.getStepZ();
+                if (cells.stream().noneMatch(e -> e[0] == x && e[1] == z) && clear(new AABB(x + 0.4, b.y, z + 0.4, x + 0.6, b.y + 1, z + 0.6))) cells.add(new int[]{x, z, q[2] + 1});
+            }
+        }
+        return false;
+    }
+
+    /** Whether a body has room there with a finger's breadth around it: in the plot, on something, in nothing and in no horse. */
+    private boolean room(double x, int y, double z, double half, double high) {
+        double r = half + 0.01;
+        AABB body = new AABB(x - r, y, z - r, x + r, y + high, z + r);
+        if (body.minX < 0 || body.minZ < 0 || body.maxX > bw || body.maxZ > bd) return false;
+        for (AABB o : bodies) if ((half > 0.5 || o.getXsize() > 1) && o.intersects(body)) return false;
+        int under = slot((int) Math.floor(x), y - 1, (int) Math.floor(z));
+        return (under < 0 || buf[under] == null || !shape(buf[under]).isEmpty()) && clear(body);
+    }
+
+    private boolean clear(AABB box) {
+        for (int y = (int) Math.floor(box.minY) - 1; y < box.maxY; y++)   // (a fence reaches half a block over its cell)
+            for (int x = (int) Math.floor(box.minX); x < box.maxX; x++) for (int z = (int) Math.floor(box.minZ); z < box.maxZ; z++) {
+                BlockState b = raw(x, y, z);
+                if (b.isAir()) continue;
+                if (full(b)) { if (y >= box.minY - 1e-9) return false; else continue; }
+                for (AABB s : shape(b).toAabbs()) if (s.move(x, y, z).intersects(box)) return false;
+            }
+        return true;
+    }
+
+    private static VoxelShape shape(BlockState b) {
+        try {
+            return b.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        } catch (RuntimeException e) {
+            return Shapes.block();
+        }
+    }
+
+    /**
+     * An animal in a stall between partitions, its head to the wall {@code a}: in column {@code i}, beside the hay in column
+     * {@code hay}. Where a stall is two rows deep a horse needs all of it: the hay then lies in a manger in the partition.
+     *
+     * @param deep rows from the wall to the gate, the gate's own included
+     */
+    void stall(Frame.Face a, int i, int hay, int deep, String type) {
+        if (wide(type) && deep == 3 && a.at(hay, 0, -1).is(Blocks.HAY_BLOCK)) {
+            BlockState h = a.at(hay, 0, -1);
+            a.set(hay, 0, -1, AIR);
+            for (int q : new int[]{2 * i - hay, 2 * hay - i}) if (a.at(q, 1, -1).getBlock() instanceof FenceBlock) { a.set(q, 0, -1, h); break; }
+        }
+        animal(a.px(i, -1), 0, a.pz(i, -1), type);
+        mark(BuildingCatalogue.PLACE_STALL, a.px(i, -1), 0, a.pz(i, -1));
     }
 
     /** A living fruit tree at a place; false where trees are made of blocks. */

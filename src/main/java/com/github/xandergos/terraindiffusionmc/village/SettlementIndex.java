@@ -3,7 +3,6 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
-import com.github.xandergos.terraindiffusionmc.world.LeftUndone;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import java.util.ArrayList;
@@ -323,7 +322,6 @@ public final class SettlementIndex {
     /** Notes that something was left out ({@link #missed}). */
     static void miss() {
         MISSED.get()[0] = true;
-        LeftUndone.toldLess();
     }
 
     /** The settlement as the list has it, for one that {@link #near} or {@link #onGround} gave. */
@@ -374,7 +372,7 @@ public final class SettlementIndex {
             h.put(ABSENT, k, true);
         }
         if (!wait || !mayWait()) {
-            miss();
+            MISSED.get()[0] = true;
             return null;
         }
         // making a region asks for no other one, so nobody can wait here for somebody who waits for him
@@ -386,7 +384,7 @@ public final class SettlementIndex {
             // (work ahead of time ends when the world is closed; who still needs the region, for a chunk that is finished and
             // saved, makes it himself then)
             if (r == null && other.early && h.still()) return region(cx, cz, true);
-            if (r == null) miss();
+            if (r == null) MISSED.get()[0] = true;
             return r;
         }
         r = null;
@@ -397,14 +395,14 @@ public final class SettlementIndex {
                 if (h.still()) {
                     r = h.put(REGIONS, k, made);
                     save(rx, rz, r, h);
-                } else miss();   // (part of it may be of the world that was opened meanwhile)
+                } else MISSED.get()[0] = true;   // (part of it may be of the world that was opened meanwhile)
             }
         } catch (java.util.concurrent.CancellationException e) {
-            miss();   // the world was closed
+            MISSED.get()[0] = true;   // the world was closed
         } catch (Exception e) {
             if (!warned) LoggerFactory.getLogger(SettlementIndex.class).warn("No settlements in region {}, {}", rx, rz, e);
             warned = true;
-            miss();
+            MISSED.get()[0] = true;
         } finally {
             MAKING.remove(mk, mine);
             mine.region.complete(r);
@@ -854,7 +852,7 @@ public final class SettlementIndex {
         Cand s = r.standing.get(at);
         if (s != null) return s;
         if (!mayWait()) {
-            miss();
+            MISSED.get()[0] = true;
             return NONE;
         }
         // (a search asks for no other settlement's place, so nobody can wait here for somebody who waits for him)
@@ -930,12 +928,12 @@ public final class SettlementIndex {
                 LoggerFactory.getLogger(SettlementIndex.class).warn("The site of a settlement is not known", e);
                 warned = true;
             }
-            miss();
+            MISSED.get()[0] = true;
             return NONE;
         }
         s = site == null ? NONE : c.of(site.buildings()).at(site.x(), site.z(), site.kind() == SiteKind.LAND && c.kind == SiteKind.MOUNTAIN_FOOT ? c.kind : site.kind(), site.waterX(), site.waterZ());
         if (!h.still()) {
-            miss();
+            MISSED.get()[0] = true;
             return NONE;
         }
         if (!r.standing.compareAndSet(at, null, s)) return r.standing.get(at);

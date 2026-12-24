@@ -2049,7 +2049,7 @@ public final class Castle {
 
             public void spawnVillager(double x, double y, double z, String profession) { k.c.villager((int) Math.floor(x) - x0, (int) Math.floor(y) - base, (int) Math.floor(z) - z0, profession); }
 
-            public void spawnAnimal(double x, double y, double z, String type) { k.c.animal((int) Math.floor(x) - x0, (int) Math.floor(y) - base, (int) Math.floor(z) - z0, type); }
+            public void spawnAnimal(double x, double y, double z, String type) { k.c.animal((int) Math.floor(x) - x0, (int) Math.floor(y) - base, (int) Math.floor(z) - z0, x - Math.floor(x) - 0.5, z - Math.floor(z) - 0.5, type); }
         }
 
         // ================================================================================================= light

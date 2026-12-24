@@ -30,7 +30,7 @@ import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Self-checking test of the monasteries' plans on made-up ground (run its main; optional arguments: seeds per case, a place):
+ * Self-checking test of the monasteries' plans on made-up ground (run its main; optional arguments: seeds per case, a place or -, the least size):
  * each stands within its radius, is the same whichever chunk is drawn first, its buildings do not run into each other, and one
  * can walk from the road through the gate to every front door. Prints how often each size found room and the time a plan takes.
  */
@@ -164,14 +164,15 @@ public final class MonasteryPlanCheck {
         com.github.xandergos.terraindiffusionmc.village.building.WarmthCheck.tags();
         SiteClimate.setSource((i, j) -> null);
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 2, n = 0;
-        String only = a.length > 1 ? a[1] : "";
+        String only = a.length > 1 && !a[1].equals("-") ? a[1] : "";
+        int least = a.length > 2 ? Integer.parseInt(a[2]) : 0;
         double sum = 0, most = 0;
         String slow = "";
         int[][] got = new int[6][7];
         Map<String, Integer> forms = new TreeMap<>();
         Living[] all = Living.values();
         var cpu = java.lang.management.ManagementFactory.getThreadMXBean();
-        for (Place place : Place.values()) for (int size = 0; size < 6; size++) for (int i = 0; i < seeds; i++) {
+        for (Place place : Place.values()) for (int size = least; size < 6; size++) for (int i = 0; i < seeds; i++) {
             if (!only.isEmpty() && !place.name().equals(only)) continue;
             int k = place.ordinal() * 5 + size * 7 + i * 3;
             Tradition tr = Tradition.values()[k % 10];

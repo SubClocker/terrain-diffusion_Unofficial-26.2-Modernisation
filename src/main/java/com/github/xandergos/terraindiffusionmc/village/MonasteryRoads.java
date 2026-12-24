@@ -24,7 +24,7 @@ final class MonasteryRoads {
     /** Km from a monastery to the settlement its road leads to, at most: the list has none farther out. */
     static final int FAR_KM = 44;
     /** Blocks from the gate of the monastery to the end of the road; the way between is the monastery's own. */
-    private static final double OUT = 23;
+    static final double OUT = 23;
     /** Blocks of a square for which the roads are kept together. */
     private static final int SQUARE = 1024;
     private static final long MARK = 1L << 62;
@@ -89,7 +89,8 @@ final class MonasteryRoads {
         return new SettlementIndex.Standing(true, at(m, Monasteries.peek(m), p.shiftX()));
     }
 
-    private static SettlementIndex.Placed at(Monasteries.Monastery m, Monasteries.Site s, int shift) {
+    /** The end of a road to one that stands here, before its gate; null when none leads there. */
+    static SettlementIndex.Placed at(Monasteries.Monastery m, Monasteries.Site s, int shift) {
         if (s == null || !s.road().reached()) return null;
         double h = s.gate().out();
         return new SettlementIndex.Placed(end(m, (int) Math.floor(s.gate().x() + 0.5 + OUT * Math.cos(h)), (int) Math.floor(s.gate().z() + 0.5 + OUT * Math.sin(h))), shift);
