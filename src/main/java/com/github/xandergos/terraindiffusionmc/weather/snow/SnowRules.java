@@ -108,7 +108,8 @@ public final class SnowRules {
         if (!s.getFluidState().isEmpty() || s.is(BlockTags.LOGS)) return y << 2 | SnowShape.NONE;
         if (!wild(s)) return y << 2 | SnowShape.BUILT;
         BlockState on = chunk.getBlockState(p.set(x, y + 1, z));
-        if (on.isAir() || on.is(Blocks.SNOW) || hides(on) > 0) return y << 2 | SnowShape.LAND;
+        // (turf over a hollow is a roof, or the floor over a cellar)
+        if (on.isAir() || on.is(Blocks.SNOW) || hides(on) > 0) return y << 2 | (chunk.getBlockState(p.set(x, y - 1, z)).isAir() ? SnowShape.BUILT : SnowShape.LAND);
         if (on.is(BlockTags.LOGS)) return y + 1 << 2 | SnowShape.NONE;   // a low branch
         return wild(on) ? y << 2 | SnowShape.TAKEN : y + 1 << 2 | SnowShape.BUILT;
     }

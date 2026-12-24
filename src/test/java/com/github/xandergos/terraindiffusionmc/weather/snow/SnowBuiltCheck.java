@@ -403,6 +403,30 @@ public class SnowBuiltCheck {
         ok(shut == 0, "and " + shut + " steps between them that can no longer be walked (" + was + " without them)");
     }
 
+    /** Land with a hollow close under it here and there (a cellar, the roof of a cave), where one layer lies: the snow beside it can be walked. */
+    private static void hollows() {
+        Place a = new Place();
+        java.util.BitSet at = new java.util.BitSet();
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4;
+            if (z % 5 != 2 && (x * 7 + z * 11) % 19 != 0) continue;
+            a.put(x, hill(x, z) - 1, z, Blocks.AIR.defaultBlockState());
+            at.set(k);
+        }
+        a.on(0, 0.75);
+        int most = 0, shut = 0;
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4;
+            if (at.get(k)) most = Math.max(most, a.layers(x, z));
+            for (int q = 0; q < 2; q++) {
+                int i = x + 1 - q, j = z + q;
+                if (i > 15 || j > 15 || Math.abs(hill(x, z) - hill(i, j)) > 1) continue;
+                shut += Math.abs(a.stand(x, z) - a.stand(i, j)) > 1.25 ? 1 : 0;
+            }
+        }
+        ok(most == 1 && shut == 0, "over " + at.cardinality() + " hollows lies " + most + " layer, and " + shut + " steps beside them can no longer be walked");
+    }
+
     private static void saved() {
         Place a = new Place();
         a.on(0, 0.5);
@@ -481,6 +505,7 @@ public class SnowBuiltCheck {
         path(true);
         sinceBuilt();
         bushes();
+        hollows();
         saved();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
         if (fails > 0) System.exit(1);
