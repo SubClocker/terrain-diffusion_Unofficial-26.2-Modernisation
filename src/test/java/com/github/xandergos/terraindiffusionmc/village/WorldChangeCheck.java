@@ -291,7 +291,7 @@ public final class WorldChangeCheck {
 
     private static final String PLANTED = "roads of A written into B on purpose";
     private static final String[] KINDS = {"a region of the list", "the lights of a coast", "where a settlement stands", "where a light stands", "a light that is built", "the monasteries of a region", "where a monastery stands",
-            "a monastery that is built", "the castles of a region", "where a castle stands", "a castle that is built", "the plan of a port", PLANTED};
+            "a monastery that is built", "the castles of a region", "where a castle stands", "a castle that is built", "the plan of a port", PLANTED, "the roads of a tile"};
 
     /** One kind of it, for the worker; what it needs is made first. */
     private static Work one(int kind) {
@@ -333,6 +333,12 @@ public final class WorldChangeCheck {
             case 11 -> {
                 SettlementIndex.Settlement s = port(0);
                 yield () -> SettlementPlanner.plan(s);
+            }
+            case 13 -> {
+                RoadTile r = withRoads();
+                RoadTile.clear();
+                Terrain.clear();
+                yield () -> RoadTile.tile(r.x0, r.z0);
             }
             // (so that this check is seen to find what it looks for: an entry too many, and one with another value)
             default -> {
@@ -422,7 +428,7 @@ public final class WorldChangeCheck {
                         continue;
                     }
                     check(KINDS[kind] + ", held at step " + last + ", ended " + (before ? "before" : "after") + " B's own work: B is as if alone" + d, n[0] > 0 && last > 0 && at && !t.isAlive() && d.isEmpty());
-                    if (before) continue;
+                    if (before || kind == 13) continue;   // (to find a road, A has been asked for more than the one it would be compared with)
                     open(a, A);
                     all();
                     close(a);
