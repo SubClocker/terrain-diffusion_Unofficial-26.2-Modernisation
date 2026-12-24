@@ -58,7 +58,7 @@ final class Paving {
             return switch (s) {
                 case "diorite" -> of("andesite", "cobblestone", "stone", "stone_brick", "stone_brick", "mossy_cobblestone");
                 // all sandstone looks the same from above: the setts are another stone, so that a street can be told from the sand
-                case "sandstone" -> p.arid() ? of("mud_brick", "granite", "smooth_sandstone", "polished_granite", "sandstone", null)
+                case "sandstone" -> p.arid() ? of("mud_brick", "granite", "polished_granite", "mud_brick", "sandstone", null)
                         : of("cobblestone", "andesite", "sandstone", "stone_brick", "sandstone", "mossy_cobblestone");
                 case "red_sandstone" -> of("granite", "mud_brick", "smooth_red_sandstone", "polished_granite", "red_sandstone", null);
                 case "cobbled_deepslate" -> of("cobbled_deepslate", "deepslate_brick", "polished_deepslate", "deepslate_tile", "deepslate_brick", null);
@@ -95,11 +95,16 @@ final class Paving {
         }
 
         private static BlockState full(String s) {
-            return laid(Palette.b(s.endsWith("brick") || s.endsWith("deepslate_tile") ? s + "s" : s));
+            return laid(Palette.b(blocks(s)));
         }
     }
 
     private Paving() {
+    }
+
+    /** The name of the full block of a stem of slabs and stairs. */
+    static String blocks(String stem) {
+        return stem.endsWith("brick") || stem.endsWith("deepslate_tile") ? stem + "s" : stem;
     }
 
     /**
@@ -237,7 +242,10 @@ final class Paving {
         boolean wet = low > 0.25 && Layout.noise(along, 7, 14, s.seed + 23) > 0.62 - 0.12 * s.damp && a < Math.max(1.2, w + 0.7);
         if (wet) return Blocks.COARSE_DIRT;   // no mud: it lies an eighth lower, too deep for a step onto a slab
         boolean track = !cart || Math.abs(a - w) < 0.62;
-        if (s.kind == Kind.GRAVEL) return cart && track && Layout.noise(along, 60, 21, s.seed + 27) < 0.55 ? Blocks.DIRT_PATH : Blocks.GRAVEL;
+        if (s.kind == Kind.GRAVEL) {   // one wheel's track runs out before the other's does
+            double worn = 0.72 * Layout.noise(along, 60, 21, s.seed + 27) + 0.28 * Layout.noise(along, 200 + 40 * side, 9, s.seed + 33);
+            return cart && track && worn < 0.54 ? Blocks.DIRT_PATH : Blocks.GRAVEL;
+        }
         if (Math.abs(climb) > 0.22 && Layout.noise(along, 90, 12, s.seed + 29) > 0.3) return Blocks.GRAVEL;
         if (!track && a < w && Math.abs(climb) < 0.08 && s.damp > 0.2 && s.wear > 0.55 && Layout.noise(along, 120, 24, s.seed + 31) > 0.35) return Blocks.GRASS_BLOCK;
         return Blocks.DIRT_PATH;
@@ -492,6 +500,31 @@ final class Paving {
                     break;
                 }
         }
+        // a row of slabs has no holes: a column with raised ones on both sides goes up with them
+        for (int again = 0, up = 1; again < 3 && up > 0; again++) {
+            up = 0;
+            for (int i = w; i < l.kind.length - w; i++) {
+                if (!l.flat[i] || (l.lv[i] & 1) == 0 || l.stair[i] != 0 || !Layout.walk(l.kind[i])) continue;
+                if (!raised(l, i - 1, l.lv[i]) || !raised(l, i + 1, l.lv[i])) if (!raised(l, i - w, l.lv[i]) || !raised(l, i + w, l.lv[i])) continue;
+                l.half[i] = slab;
+                l.flat[i] = false;
+                up++;
+            }
+        }
+        // a trodden path lies a little lower than a whole block: beside a slab the step would be more than half a one
+        for (int i = w + 1; i < l.kind.length - w - 1; i++) {
+            if (l.top[i] == null || !l.top[i].is(Blocks.DIRT_PATH) || !Layout.walk(l.kind[i]) || l.stair[i] != 0) continue;
+            int own = l.lv[i] - (l.flat[i] ? 1 : 0);
+            if ((own & 1) == 0) for (int k = 0; k < 9; k++) if (raised(l, i + k % 3 - 1 + (k / 3 - 1) * w, own + 1)) {
+                l.top[i] = Blocks.GRAVEL.defaultBlockState();
+                break;
+            }
+        }
+    }
+
+    /** Whether a walked column is drawn at {@code level} or above. */
+    private static boolean raised(Layout l, int i, int level) {
+        return Layout.walk(l.kind[i]) && l.lv[i] - (l.flat[i] ? 1 : 0) >= level;
     }
 
     /** 1 in the hollows of the grade line, 0 on its slopes and crests. */

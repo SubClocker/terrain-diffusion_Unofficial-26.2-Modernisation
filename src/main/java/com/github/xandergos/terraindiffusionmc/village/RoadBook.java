@@ -390,6 +390,7 @@ public final class RoadBook {
         SettlementStore.save('w', part(x), part(z), h, out -> {
             List<Entry> l = new ArrayList<>(g.others);
             for (byte k = 0; k < g.all.size(); k++) for (Map.Entry<Long, byte[]> e : g.of(k).entrySet()) l.add(new Entry(k, e.getKey(), e.getValue()));
+            l.sort(java.util.Comparator.comparingInt(Entry::kind).thenComparingLong(Entry::id));   // (the same roads make the same file, whichever were asked for first)
             out.writeInt(l.size());
             for (Entry r : l) {
                 out.writeByte(r.kind);

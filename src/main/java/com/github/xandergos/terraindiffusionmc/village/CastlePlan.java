@@ -40,6 +40,8 @@ final class CastlePlan {
     final List<BuildingSite> sites = new ArrayList<>();
     /** What the castle, its way and its barns take, and of that the way and the barns alone: there the castle leaves nothing lying. */
     private boolean[] mine, trod;
+    /** Whether the board with its name stands by the way already. */
+    boolean named;
     /** Whether wagons get up, or only people on foot. */
     boolean wagons;
     private Gate gate;
@@ -273,6 +275,8 @@ final class CastlePlan {
         Paving.Style style = new Paving.Style(ruin ? Paving.Kind.TRAIL : good ? Paving.Kind.GRAVEL : Paving.Kind.EARTH, half, false, false, ruin ? 1 : 0.6, Math.max(0, Math.min(1, pal.wet())), st, works, s.of().seed());
         Paving.way(l, r, style, 0, r.n - 1, Layout.STREET, 3);
         if (s.of().holder() == Castles.Holder.TOWN) outside(l, r, style);
+        // (past what the walls take, not in the view out of the gate, and not where the way comes to the road)
+        if (board() != null && r.n > 14) named = LoneStand.board(l, r, Math.min(8, r.n / 2), r.n - 7, half, board(), pal, null, (x, z) -> mine[t.i(x, z)] || before(x - sx, z - sz, out));
         l.smooth(24);
         Earthworks.run(l, works, s.of().seed(), false, false);
         wrong = walked(l, (int) Math.floor(r.x[r.n - 1]), (int) Math.floor(r.z[r.n - 1]), g);
@@ -292,6 +296,17 @@ final class CastlePlan {
         foot = new int[]{(int) Math.floor(r.x[a]), (int) Math.round(r.y[a]), (int) Math.floor(r.z[a])};
         gate = new Gate(g[0], g[2], g[1], out, new int[]{(int) Math.floor(r.x[e]), (int) Math.round(r.y[e]), (int) Math.floor(r.z[e])});
         return true;
+    }
+
+    /** Whether a column so far from the gate lies straight before it. */
+    private static boolean before(int x, int z, Direction out) {
+        int far = x * out.getStepX() + z * out.getStepZ();
+        return far > 0 && far < 14 && Math.abs(x * out.getStepZ()) + Math.abs(z * out.getStepX()) <= 3;
+    }
+
+    /** The name of the town that keeps it and what it is, for a board beside the way; null for one that no town keeps. */
+    String[] board() {
+        return s.of().holder() != Castles.Holder.TOWN || s.of().town() == null ? null : new String[]{SettlementNames.of(s.of().town().s().id()), stage == 0 ? "Watch Tower" : "Castle"};
     }
 
     /** Where digging for the way and the barns has left a face of earth of two blocks or more, a dry wall holds it. */

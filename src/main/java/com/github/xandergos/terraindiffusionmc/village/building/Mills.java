@@ -702,6 +702,6 @@ final class Mills {
         if (Mud.built(l)) new Mud(sh).paint(b);
         k.stage(6);
         for (int z = z0 - 1; z >= 0; z--) k.set(a.px(i, 0), -1, z, l.p.rubble());
-        for (int q = 0; q < 2; q++) { int x = i > a.n / 2 ? 2 + q : x1 - 1 - q; if (!k.nearDoor(x, z0 - 1)) k.put(x, 0, z0 - 1, q == 0 ? Inside.barrel() : B("hay_block")); }
+        for (int q = 0; q < 2; q++) { int x = i > a.n / 2 ? 2 + q : x1 - 1 - q; if (!k.before(x, z0 - 1)) k.put(x, 0, z0 - 1, q == 0 ? Inside.barrel() : B("hay_block")); }
     }
 }

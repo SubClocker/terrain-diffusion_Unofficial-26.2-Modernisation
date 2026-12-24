@@ -5476,6 +5476,8 @@ function featureSub(l) {
 const RIV_B = 32, RIV_PX = RIV_B * CELL;                     // cells and native pixels per side of a block of the network
 const RIV_DI = [-1, -1, -1, 0, 0, 1, 1, 1], RIV_DJ = [-1, 0, 1, -1, 1, -1, 0, 1];
 const RIV_EVEN = 3;                                          // how often a river's drawn course is evened out
+const RIV_FINE = 12;                                         // screen px of a cell from which the map asks how rivers lie on the ground
+const RIV_SIDE = CELL * 16;                                  // places per cell side in the records of the ground
 const RIV_SIZES = [[0, 'Any size'], [50, 'Medium'], [100, 'Large'], [200, 'Very large'], [400, 'Huge'], [1000, 'Giant']];
 const RIV_KM = [50, 100, 250, 500, 1000, 2500, 5000];
 const riv = {
@@ -5637,7 +5639,7 @@ function rivRender() {
   const put = rivPut(el, list.map((r, k) => {
     const p = riv.sort === 'near' ? r.near : r.wide;
     const far = Math.abs(r.near.x - r.wide.x) + Math.abs(r.near.z - r.wide.z) > 12000 * state.scale / state.res;
-    return rivRow(r, k, p, `${fmtKm(p.away)} ${rivDir(ox, oz, p)} · ${rivEndText(r)}`, 'search', far);
+    return rivRow(r, k, p, `${fmtKm(p.away)} ${rivDir(ox, oz, p)} · ${rivEndText(r)}${p.gone ? ' · not on the ground here' : ''}`, 'search', far);
   }).join(''));
   if (put === 2) el.scrollTop = keep;
   if (put) el.querySelectorAll('button.rh').forEach(b => b.onclick = () => rivToggle(list[+b.dataset.k], riv.sort === 'near' ? 'near' : 'wide', 'search'));
@@ -5675,6 +5677,7 @@ function rivMore(r, p, far) {
     h += `<div class="rd">${s.checked ? `Checked: ${fmtM(s.water_w)} of water across (${rivBlocks(s.water_w).toLocaleString('en-US')} blocks), at height y ${s.y}` : '<span class="est">The ground is not under water at the middle here; look along the river.</span>'}</div>`;
     if (s.bank_x != null) h += `<div class="coord-tp" data-a="copy" data-f="copy" tabindex="0" role="button" title="Click to copy">/tp ${s.bank_x} ${s.bank_y} ${s.bank_z}</div>`;
   }
+  if (riv.course && riv.course.gone) h += `<div class="rd est">Part of its course is made already without this river: the dotted stretch${riv.course.gone > 1 ? 'es' : ''}.</div>`;
   h += '<div class="row">' + (far ? `<button class="small" data-a="wide" data-f="wide">Widest part</button><button class="small" data-a="near" data-f="near">Nearest part</button>` : '') +
     (state.view !== 'map' ? '<button class="small" data-a="map" data-f="map">Open on the map</button>' : '') +
     `<button class="small" data-a="tp" data-f="tp" ${s && s.ok && s.bank_x != null && state.canTeleport ? '' : `disabled title="${escapeHtml(state.canTeleport ? 'Known as soon as the exact place is found' : state.tpReason || '')}"`}>Teleport to the bank</button></div></div>`;
@@ -5704,11 +5707,15 @@ function rivShow(r, which, src = riv.src) {
   rivSpot(p);
   rivRender(); rivPlanetRender();
 }
-/** The network knows a river's place to a cell; its steps along rows and columns are evened out for drawing (as {@link rivPos}). */
+/**
+ * The network knows a river's place to a cell; its steps along rows and columns are evened out for drawing (as {@link rivPos}).
+ * Points with a 1 behind are its course on the ground: they stay, and so do those next to them.
+ */
 function rivSmooth(pts) {
   for (let n = 0; n < RIV_EVEN; n++) pts = pts.map((p, k) => {
     const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)];
-    return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4, p[2]];
+    if (p[3] === 1 || a[3] === 1 || b[3] === 1) return p;
+    return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4, p[2], p[3]];
   });
   return pts;
 }
@@ -5728,6 +5735,7 @@ async function rivCourse(key) {
     riv.course = await r.json();
     riv.course.points = rivSmooth(riv.course.points);
     if (state.planet) riv.course.geo = riv.course.points.map(([x, z]) => blockToGeo(x, z));
+    if (riv.course.gone !== riv.goneSaid) { riv.goneSaid = riv.course.gone; rivRender(); rivPlanetRender(); }
     draw(); drawWorld();
     // the server now follows it to its end: read the list again until it has
     if (!riv.course.whole && riv.src === 'search' && riv.search && riv.search.state !== 'running') { clearTimeout(riv.timer); riv.timer = setTimeout(rivPoll, 700); }
@@ -5750,6 +5758,7 @@ function rivAtSpot(at, p) {
     // move only while the view is still where the search put it
     if (state.view === 'map' && Math.hypot(state.cx * state.scale - p.x, state.cz * state.scale - p.z) < 1.5 * CELL * state.scale) rivCentre(riv.place, false);
     if (s.bank_x != null && state.view === 'map') showCoordsAt(s.bank_x, s.bank_y, s.bank_z);
+    if (riv.sel) rivCourse(riv.sel);   // its ground is made now: the line follows the river there
   }
   rivRender(); rivPlanetRender(); draw(); drawWorld();
 }
@@ -5802,7 +5811,7 @@ function rivPlanetRender() {
   const put = rivPut(el, `<div class="riv-ph">Largest rivers of the planet</div><div class="hint" role="status">${escapeHtml(t)}</div>` +
     `<div class="row"><button data-p="list" data-f="plist" ${d ? 'style="display:none"' : ''}>List them</button>${d && d.maybe.length ? `<button data-p="${run ? 'stop' : 'go'}" data-f="pgo" ${d.state === 'stopping' ? 'disabled' : ''}>${d.state === 'stopping' ? 'Stopping…' : run ? 'Stop' : d.checked ? 'Look up the others' : 'Look them up in the game'}</button>` : ''}</div>` +
     (list.length ? `<div class="results riv-list" role="list" aria-label="Largest rivers of the planet">${list.map((r, k) => rivRow(r, k, r.wide,
-      r.sure ? rivFrom(r.wide) + rivEndText(r) : r.now ? 'being looked up now…' : `estimate, not looked up yet · about ${r.km.toLocaleString('en-US')} km long`, 'planet', false)).join('')}</div>` : ''));
+      r.sure ? rivFrom(r.wide) + rivEndText(r) + (r.wide.gone ? ' · not on the ground here' : '') : r.now ? 'being looked up now…' : `estimate, not looked up yet · about ${r.km.toLocaleString('en-US')} km long`, 'planet', false)).join('')}</div>` : ''));
   if (!put) return;
   const box = el.querySelector('.riv-list');
   if (box) {
@@ -5839,14 +5848,29 @@ function drawFound(g) {
     g.save();
     g.lineCap = 'round'; g.lineJoin = 'round';
     g.beginPath();
-    if (onMap) for (const off of wrapOffsets()) c.points.forEach(([x, z], k) => {
-      const X = sx(x / state.scale + off), Y = sy(z / state.scale);
-      if (k) g.lineTo(X, Y); else g.moveTo(X, Y);
-    }); else geoLine(g, c.geo);
-    // close by, the ground shows the real river: the line is only its rough course
-    if (onMap && nativeOn()) { g.setLineDash([10, 9]); g.globalAlpha = 0.65; }
-    g.strokeStyle = 'rgba(30,18,0,0.75)'; g.lineWidth = 6; g.stroke();
-    g.strokeStyle = '#ffc247'; g.lineWidth = 3; g.stroke();
+    const ink = () => { g.strokeStyle = 'rgba(30,18,0,0.75)'; g.lineWidth = 6; g.stroke(); g.strokeStyle = '#ffc247'; g.lineWidth = 3; g.stroke(); };
+    // three kinds of stretches: its rough course, its course on the ground, and where the ground is made without it
+    const kind = (p, q) => p[3] === 2 || q[3] === 2 ? 2 : p[3] && q[3] ? 1 : 0;
+    if (onMap) for (const k of [2, 0, 1]) {
+      let any = false;
+      g.beginPath();
+      for (const off of wrapOffsets()) for (let i = 1, pen = false; i < c.points.length; i++) {
+        const p = c.points[i - 1], q = c.points[i], n = c.points[i + 1], X = p => sx(p[0] / state.scale + off), Y = p => sy(p[1] / state.scale);
+        if (kind(p, q) !== k) { pen = false; continue; }
+        if (!pen) g.moveTo(X(p), Y(p));
+        pen = any = true;
+        if (k || q[3] || !n || kind(q, n)) g.lineTo(X(q), Y(q));
+        else {   // the rough course in curves, as the network's rivers are drawn ({@link rivLines})
+          g.quadraticCurveTo(X(q), Y(q), n[3] ? X(n) : (X(q) + X(n)) / 2, n[3] ? Y(n) : (Y(q) + Y(n)) / 2);
+          if (n[3]) i++;
+        }
+      }
+      if (!any) continue;
+      // close by, the ground shows the real river: the line is only its rough course
+      g.setLineDash(k === 2 ? [3, 11] : k === 0 && nativeOn() ? [10, 9] : []);
+      g.globalAlpha = k === 2 ? 0.6 : nativeOn() ? 0.65 : 1;
+      ink();
+    } else { geoLine(g, c.geo); ink(); }
     g.restore();
   }
   const list = pl ? pl.sure : rivList();
@@ -5905,9 +5929,11 @@ function rivMinW() {
 /** Line width on screen (px): by the river's own width, never thinner than a hair, true to scale when close. */
 function rivLine(w) { return Math.max(w / 1000 / kmPerPx(), 0.6 + 0.78 * Math.max(0, Math.log2(w / 25))); }
 const RIV_CLASS = [0, 25, 50, 80, 120, 200, 300, 400, 600, 900, 1400, 1e9];
-function rivStore() { return { blocks: new Map(), rev: 0, range: '', ver: 0 }; }
+function rivStore() { return { blocks: new Map(), ground: new Map(), stamp: 0, rev: 0, range: '', ver: 0 }; }
 function rivReset() { riv.map = rivStore(); riv.world = rivStore(); riv.named = []; riv.pending = 0; riv.lastAsk = 0; }
 function rivWrap(b) { if (!state.planet) return b; const n = Math.round(state.planet.period / state.scale / RIV_PX); return ((b + n / 2) % n + n) % n - n / 2; }
+/** How long the map waits before it asks again (ms) when nothing is being worked out: less where the land in view is just being made. */
+function rivPace() { return state.view === 'map' && nativeOn() ? 3000 : 6000; }
 /** Asks for the blocks in view (at most every second and a half), and again while some are still being worked out. */
 async function rivBlocksWanted() {
   if (!riv.map || riv.asking || document.hidden) return;
@@ -5920,14 +5946,14 @@ async function rivBlocksWanted() {
     if (n > 2000) q = 'q=' + rivFlow(60).toFixed(0);
     riv.wide = !want;
   }
-  const fresh = st.range !== range, wait = fresh ? 250 : riv.pending || (riv.search && riv.search.state === 'running') ? 1500 : 6000;
+  const fresh = st.range !== range, wait = fresh ? 250 : riv.pending || (riv.search && riv.search.state === 'running') ? 1500 : rivPace();
   if (t - riv.lastAsk < wait) { clearTimeout(riv.again); riv.again = setTimeout(() => { if (shownIn(LAYER.streams)) rivBlocksWanted(); }, wait - (t - riv.lastAsk) + 20); return; }
   riv.lastAsk = t; riv.asking = true;
   const [a0, b0, a1, b1] = range.split(','), open = riv.pending;
   try {
     const r = await fetch(`/api/rivers/map?a0=${a0}&b0=${b0}&a1=${a1}&b1=${b1}&since=${fresh ? 0 : st.rev}&${q}&want=${want ? 1 : 0}&w=${rivMinW()}`);
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const got = rivRead(st, await r.arrayBuffer());
+    const got = rivRead(st, await r.arrayBuffer()) + (onMap ? await rivGroundWanted(st) : 0);
     st.range = range;
     if (want && (got || fresh || open)) {
       const n = await (await fetch('/api/rivers/named')).json();
@@ -5938,7 +5964,103 @@ async function rivBlocksWanted() {
   } catch (_) {}
   riv.asking = false;
   clearTimeout(riv.again);
-  riv.again = setTimeout(() => { if (shownIn(LAYER.streams)) rivBlocksWanted(); }, riv.pending ? 1500 : 6000);
+  riv.again = setTimeout(() => { if (shownIn(LAYER.streams)) rivBlocksWanted(); }, riv.pending ? 1500 : rivPace());
+}
+/** Asks how the rivers lie where the land in view is made, once its cells are large enough to show it. @return cells that came */
+async function rivGroundWanted(st) {
+  let came = 0;
+  const had = new Set();
+  for (let turn = 0; turn < 20 && CELL * state.z >= RIV_FINE; turn++) {   // an answer ends when it gets long: then for the rest
+    const r = visibleRange(RIV_PX), of = new Map(), ci = (r.i0 + r.i1) / 2, cj = (r.j0 + r.j1) / 2;
+    for (let a = r.i0; a <= r.i1; a++) for (let b = r.j0; b <= r.j1; b++) {
+      const k = a + ':' + rivWrap(b), d = Math.hypot(a - ci, b - cj);
+      if (!had.has(k) && !(of.get(k) <= d)) of.set(k, d);
+    }
+    if (!of.size) break;
+    const l = [...of].sort((p, q) => p[1] - q[1]).slice(0, 64).map(([k]) => k);
+    const a = await fetch(`/api/rivers/ground?stamp=${st.stamp}&of=${l.map(k => k + ':' + (st.ground.has(k) ? st.ground.get(k).rev : 0)).join(';')}`);
+    if (!a.ok) break;
+    const [n, blocks] = rivGroundRead(st, await a.arrayBuffer());
+    if (!blocks) break;
+    came += n;
+    for (const k of l.slice(0, blocks)) had.add(k);
+    if (n) draw();
+  }
+  if (st.ground.size > 400) for (const k of st.ground.keys()) if (!had.has(k)) st.ground.delete(k);
+  if (came && riv.sel && riv.course) rivCourse(riv.sel);
+  return came;
+}
+/** Takes in an answer of the server: the finished cells that came, and how many blocks it was for. */
+function rivGroundRead(st, buf) {
+  const v = new DataView(buf), stamp = v.getInt32(0, true), n = v.getInt32(4, true);
+  let o = 8, came = 0;
+  if (stamp !== st.stamp) { st.ground.clear(); st.stamp = stamp; for (const b of st.blocks.values()) b.paths = b.lines = null; }
+  for (let k = 0; k < n; k++) {
+    const a = v.getInt32(o, true), b = v.getInt32(o + 4, true), m = v.getInt32(o + 12, true), id = a + ':' + b;
+    let bl = st.ground.get(id);
+    if (!bl) st.ground.set(id, bl = { a, b, rev: 0, cells: new Map(), paths: null });
+    bl.rev = v.getInt32(o + 8, true);
+    o += 16;
+    for (let i = 0; i < m; i++) { const len = v.getInt32(o + 2, true); bl.cells.set(v.getUint16(o, true), rivGroundCell(v, o + 6)); o += 6 + len; }
+    if (!m) continue;
+    came += m;
+    bl.paths = null;
+    // the rough lines around end where the ones on the ground begin
+    for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const q = st.blocks.get((a + da) + ':' + rivWrap(b + db)); if (q) q.paths = q.lines = null; }
+  }
+  if (came) st.ver++;
+  return [came, n];
+}
+/**
+ * The rivers of a finished cell: their points (x, y from the cell's corner in cells, m³/s, width in m); by side (north,
+ * south, west, east) where the largest comes in and goes out. As ExplorerCourses.bytes writes them.
+ */
+function rivGroundCell(v, o) {
+  const c = { courses: [], in: [], out: [] }, n = v.getUint16(o + 2, true), most = { in: [], out: [] };
+  o += 6;
+  for (let k = 0; k < n; k++) {
+    const start = v.getUint8(o), end = v.getUint8(o + 1), m = v.getUint16(o + 6, true), p = [];
+    o += 8;
+    for (let i = 0; i < m; i++, o += 12) p.push([v.getInt16(o + 2, true) / RIV_SIDE, v.getInt16(o, true) / RIV_SIDE, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true)]);
+    if (!m) continue;
+    c.courses.push(p);
+    for (const [w, side, at] of [['in', start, p[0]], ['out', end, p[m - 1]]]) if (side < 4 && !(at[2] <= most[w][side])) { most[w][side] = at[2]; c[w][side] = at; }
+  }
+  return c;
+}
+/** The rivers of cell (ci, cj) on its finished ground, or null. */
+function rivGround(st, ci, cj) {
+  const a = Math.floor(ci / RIV_B), b = Math.floor(cj / RIV_B), bl = st.ground.get(a + ':' + rivWrap(b));
+  return bl && bl.cells.get((ci - a * RIV_B) * RIV_B + cj - b * RIV_B) || null;
+}
+const RIV_OUT = { 1: 0, 6: 1, 3: 2, 4: 3 };                  // the side the water leaves a cell by, for each of its directions
+/**
+ * Where a river of the network goes over from cell (ci, cj) to the next one in direction d, in cells: halfway between the
+ * places they are drawn at (p, n), but where one of them is finished, where the ground has it cross their side; that side's
+ * middle where the ground has no river there.
+ */
+function rivOver(ci, cj, d, p, n, own, next) {
+  if (!own && !next) return [(p[0] + n[0]) / 2, (p[1] + n[1]) / 2];
+  const side = RIV_OUT[d], x = own ? own.out[side] : next.in[side ^ 1];
+  if (!x) return [cj + 0.5 + RIV_DJ[d] / 2, ci + 0.5 + RIV_DI[d] / 2];
+  return own ? [cj + x[0], ci + x[1]] : [cj + RIV_DJ[d] + x[0], ci + RIV_DI[d] + x[1]];
+}
+/** The lines of the finished cells of a block by width, in cells from its corner. */
+function rivGroundPaths(bl) {
+  if (bl.paths) return bl.paths;
+  const out = RIV_CLASS.map(() => null);
+  for (const [at, c] of bl.cells) {
+    const oy = Math.floor(at / RIV_B), ox = at % RIV_B;
+    for (const p of c.courses) for (let i = 0, m = p[0]; i < p.length && p.length > 1; i++) {
+      const e = i + 1 < p.length ? [(p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2] : p[i];
+      let k = 0;
+      while (p[i][3] >= RIV_CLASS[k + 1]) k++;
+      const q = out[k] || (out[k] = new Path2D());
+      q.moveTo(ox + m[0], oy + m[1]); q.quadraticCurveTo(ox + p[i][0], oy + p[i][1], ox + e[0], oy + e[1]);
+      m = e;
+    }
+  }
+  return bl.paths = out;
 }
 function rivRead(st, buf) {
   const v = new DataView(buf), n = v.getInt32(8, true);
@@ -5989,7 +6111,8 @@ function rivPos(st, ci, cj, n, memo) {
 }
 /**
  * The lines of a block, in cells from its corner: for each river cell from the middle of its way to the next cell round that
- * cell to the middle of its next way, so that the network's steps become a river's curves.
+ * cell to the middle of its next way, so that the network's steps become a river's curves. Finished cells are left out: there
+ * the rivers are drawn as the ground has them ({@link rivGroundPaths}), and the lines around go on from those.
  */
 function rivLines(st, bl) {
   if (bl.lines) return bl.lines;
@@ -5999,11 +6122,17 @@ function rivLines(st, bl) {
     const d = bl.dir[i];
     if (d < 0) continue;
     const ci = oi + Math.floor(bl.idx[i] / RIV_B), cj = oj + bl.idx[i] % RIV_B, ni = ci + RIV_DI[d], nj = cj + RIV_DJ[d];
+    const own = rivGround(st, ci, cj), beyond = rivGround(st, ni, nj);
+    if (own && beyond) continue;
     const c = at(ci, cj), next = rivCell(st, ni, nj), w = rivWidth(bl.q[i]), n = next ? at(ni, nj) : [nj + 0.5 - oj, ni + 0.5 - oi];
-    const m = [(c[0] + n[0]) / 2, (c[1] + n[1]) / 2];
-    if (!rivDonor(st, ci, cj)) out.push([w, c[0], c[1], m[0], m[1]]);
+    const m = rivOver(ci - oi, cj - oj, d, c, n, own, beyond);
+    if (!own && !rivDonor(st, ci, cj)) out.push([w, c[0], c[1], m[0], m[1]]);
+    if (beyond) continue;
     const f = next ? next[0].dir[next[1]] : -1;
-    if (f >= 0) { const e = at(ni + RIV_DI[f], nj + RIV_DJ[f]); out.push([w, m[0], m[1], n[0], n[1], (n[0] + e[0]) / 2, (n[1] + e[1]) / 2]); }
+    if (f >= 0) {
+      const ui = ni + RIV_DI[f], uj = nj + RIV_DJ[f], e = rivOver(ni - oi, nj - oj, f, n, at(ui, uj), null, rivGround(st, ui, uj));
+      out.push([w, m[0], m[1], n[0], n[1], e[0], e[1]]);
+    } else if (own) { if (own.out[RIV_OUT[d]]) out.push([w, m[0], m[1], m[0] + 0.35 * RIV_DJ[d], m[1] + 0.35 * RIV_DI[d]]); }
     else out.push([w, m[0], m[1], c[0] + 0.85 * (n[0] - c[0]), c[1] + 0.85 * (n[1] - c[1])]);
   }
   return bl.lines = out;
@@ -6068,11 +6197,11 @@ function drawStreams(g, mode) {
     // close by, the rivers of the ground itself take over: these are drawn as their rough course
     const near = nativeOn(), alpha = g.globalAlpha;
     if (near) g.globalAlpha = alpha * 0.35;
-    const r = visibleRange(RIV_PX), size = CELL * state.z;
-    for (const off of state.planet ? wrapOffsets() : [0]) for (const bl of st.blocks.values()) {
+    const size = CELL * state.z;
+    for (const off of state.planet ? wrapOffsets() : [0]) for (const bl of [...st.blocks.values(), ...st.ground.values()]) {
       const x = sx(bl.b * RIV_PX + off), y = sy(bl.a * RIV_PX), s = RIV_PX * state.z;
       if (x > W || y > H || x + s < 0 || y + s < 0) continue;
-      const p = rivPaths(st, bl);
+      const p = bl.cells ? rivGroundPaths(bl) : rivPaths(st, bl);
       g.save();
       g.translate(x, y); g.scale(size, size);
       for (let k = 0; k < p.length; k++) {
@@ -6107,12 +6236,15 @@ function labelStreams() {
   const st = onMap ? riv.map : riv.world, used = new Set();
   if (onMap) riv.named.forEach((r, k) => {
     used.add(r.id);
-    const drawn = r.points.filter(p => p[2] >= minW);   // the name goes along the part that is drawn
+    const drawn = r.points.filter(p => p[2] >= minW && p[3] !== 2);   // the name goes along the part that is drawn
     if (drawn.length < 2) return;
     let path = drawn.map(([x, z]) => [x / state.scale, z / state.scale]);
     if (state.planet) { const per = state.planet.period / state.scale; let p = state.cx; path = path.map(([j, i]) => { j += Math.round((p - j) / per) * per; p = j; return [j, i]; }); }
-    path = path.map(([j, i]) => [sx(j), sy(i)]);
-    for (let n = 0; n < 2 * RIV_EVEN; n++) path = path.map((p, i) => i && i < path.length - 1 ? [(path[i - 1][0] + 2 * p[0] + path[i + 1][0]) / 4, (path[i - 1][1] + 2 * p[1] + path[i + 1][1]) / 4] : p);
+    path = path.map(([j, i], n) => [sx(j), sy(i), drawn[n][3]]);
+    const calm = (l, fix) => { for (let n = 0; n < 2 * RIV_EVEN; n++) l = l.map((p, i) => i && i < l.length - 1 && !(fix && p[2]) ? [(l[i - 1][0] + 2 * p[0] + l[i + 1][0]) / 4, (l[i - 1][1] + 2 * p[1] + l[i + 1][1]) / 4, p[2]] : p); return l; };
+    path = calm(path, true);
+    // along its course on the ground: the bends evened out at the size of the letters
+    if (path.some(p => p[2])) path = calm(rivSpaced(path, 11), false);
     addLabel({ o: Object.assign({ group: 'worldriver' }, r), text: `${r.name} · ${fmtM(r.w)}`, path, size: r.w > 300 ? 12 : 11, italic: true, spacing: 0.6, prio: 760 - k, ...LBL.river });
   });
   if (d) (d.rivers || []).forEach((r, k) => {
@@ -6125,15 +6257,51 @@ function labelStreams() {
     addLabel({ o: r, text: r.name, path, size: 11, italic: true, spacing: 0.6, prio: 700 - k, ...LBL.river });
   });
 }
-/** The river nearest the pointer in the known network, for the readout: {q, w, order}, within a cell and a half. */
+/** Points of a line at equal steps along it, those on the screen and a little beyond. */
+function rivSpaced(l, step) {
+  const near = p => p[0] > -400 && p[0] < W + 400 && p[1] > -400 && p[1] < H + 400, out = [l[0]];
+  let left = step;
+  for (let i = 1; i < l.length; i++) {
+    const a = l[i - 1], b = l[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!near(a) && !near(b) || len > 4000) { out.push(b); left = step; continue; }
+    let t = left;
+    for (; t <= len; t += step) out.push([a[0] + (b[0] - a[0]) * t / len, a[1] + (b[1] - a[1]) * t / len]);
+    left = t - len;
+  }
+  out.push(l[l.length - 1]);
+  return out;
+}
+/** The river on the finished ground nearest to native (i, j), within its own width or some pixels: {q, w, d, laid}. */
+function rivLaid(st, i, j) {
+  const ci = Math.floor(i / CELL), cj = Math.floor(j / CELL), y = i / CELL, x = j / CELL, far = 14 / state.z / CELL;
+  let best = null;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const c = rivGround(st, ci + a, cj + b);
+    if (c) for (const p of c.courses) for (let k = 1; k < p.length; k++) {
+      const x0 = cj + b + p[k - 1][0], y0 = ci + a + p[k - 1][1], dx = p[k][0] - p[k - 1][0], dy = p[k][1] - p[k - 1][1], l = dx * dx + dy * dy;
+      const t = l > 0 ? clamp(((x - x0) * dx + (y - y0) * dy) / l, 0, 1) : 0, d = Math.hypot(x0 + t * dx - x, y0 + t * dy - y), v = p[t > 0.5 ? k : k - 1];
+      if (v[3] < rivMinW() || d > Math.max(far, 0.6 * v[3] / state.res / CELL)) continue;
+      if (!best || d < best.d) best = { q: v[2], w: v[3], d, laid: true };
+    }
+  }
+  if (!best) return null;
+  const n = rivCell(st, ci, cj);
+  if (n && n[0].q[n[1]] < 1.5 * best.q && n[0].q[n[1]] > best.q / 1.5) best.order = n[0].order[n[1]];
+  return best;
+}
+/**
+ * The river nearest the pointer, for the readout: on the ground where the land is made, elsewhere in the known network,
+ * within a cell and a half: {q, w, order, laid}.
+ */
 function rivNear(i, j) {
   const st = state.view === 'map' ? riv.map : riv.world;
   if (!st) return null;
-  const ci = Math.floor(i / CELL), cj = Math.floor(j / CELL);
+  const ci = Math.floor(i / CELL), cj = Math.floor(j / CELL), laid = rivLaid(st, i, j);
+  if (laid || rivGround(st, ci, cj)) return laid;
   let best = null;
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     const c = rivCell(st, ci + a, cj + b);
-    if (!c) continue;
+    if (!c || rivGround(st, ci + a, cj + b)) continue;
     const d = Math.hypot((ci + a + 0.5) * CELL - i, (cj + b + 0.5) * CELL - j), q = c[0].q[c[1]];
     if (rivWidth(q) < rivMinW() || d > 1.2 * CELL) continue;
     if (!best || q > best.q * 1.5 || (q > best.q / 1.5 && d < best.d)) best = { q, d, w: rivWidth(q), order: c[0].order[c[1]] };
@@ -6146,7 +6314,7 @@ function rivLayerSub() {
   sub.className = 'layer-sub';
   const opts = [['auto', 'what fits the zoom'], ['0', 'all rivers'], ...RIV_SIZES.slice(1).map(([w]) => [String(w), `wider than ${fmtM(w)} (${rivBlocks(w).toLocaleString('en-US')} blocks)`])];
   sub.innerHTML = `<label class="hint">Show <select aria-label="Smallest river shown">${opts.map(([k, n]) => `<option value="${k}" ${riv.min === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` +
-    '<button data-a="find">Find rivers…</button>';
+    '<button data-a="find">Find rivers…</button><div class="hint">Where the land is made, rivers are drawn as they lie on the ground. Elsewhere the line is their rough course, up to 5 km off.</div>';
   sub.querySelector('select').onchange = e => { riv.min = e.target.value; try { localStorage.setItem('tdx-riv-min', riv.min); } catch (_) {} legendDirty = true; draw(); drawWorld(); };
   sub.querySelector('button').onclick = () => { openPanel('places'); $('sec-rivers').open = true; $('riv-size').focus(); };
   return sub;
@@ -6155,7 +6323,8 @@ function rivLayerSub() {
 function rivRows(i, j) {
   const r = LAYER.streams && shownIn(LAYER.streams) ? rivNear(i, j) : null;
   riv.here = !!r;
-  return r ? [['River here', `${fmtM(r.w)} wide (${rivBlocks(r.w).toLocaleString('en-US')} blocks)`], ['Its water', `${Math.round(r.q).toLocaleString('en-US')} m³/s · Strahler order ${r.order}`]] : [];
+  return r ? [['River here', `${fmtM(r.w)} wide (${rivBlocks(r.w).toLocaleString('en-US')} blocks)${r.laid || state.view !== 'map' ? '' : ', rough course'}`],
+    ['Its water', `${Math.round(r.q).toLocaleString('en-US')} m³/s${r.order ? ` · Strahler order ${r.order}` : ''}`]] : [];
 }
 
 // =====================================================================================================================

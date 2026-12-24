@@ -467,10 +467,10 @@ final class Hostels {
         // water and hay for the horses, a rail to tie them to
         for (int i = 0; i < 2; i++) {
             int x = left ? y.x1() : y.x0(), z = y.z1() - i;
-            if (k.free(x, 0, z) && !k.nearDoor(x, z) && way(x, z)) k.put(x, 0, z, i == 0 ? B("hay_block") : Mass.water(3));
+            if (k.free(x, 0, z) && !k.before(x, z) && way(x, z)) k.put(x, 0, z, i == 0 ? B("hay_block") : Mass.water(3));
         }
         int rx = left ? y.x1() - 1 : y.x0() + 1;
-        if (y.w() > 8 && y.d() > 6) for (int z = y.z0() + 1; z < y.z0() + 4; z++) if (way(rx, z) && !k.nearDoor(rx, z)) k.put(rx, 0, z, l.fence);
+        if (y.w() > 8 && y.d() > 6) for (int z = y.z0() + 1; z < y.z0() + 4; z++) if (way(rx, z) && !k.before(rx, z)) k.put(rx, 0, z, l.fence);
         for (Part q : parts) {
             Face a = f.face(q.b, q.yard);
             for (int i = 2; i < a.n - 2; i += 7) if (Kit.full(a.at(i, 2, 0)) && a.free(i, 2, 1) && y.in(a.px(i, 1), a.pz(i, 1))) a.put(i, 2, 1, facing(B("wall_torch"), Direction.NORTH));

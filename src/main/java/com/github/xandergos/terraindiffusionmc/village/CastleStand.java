@@ -74,7 +74,7 @@ final class CastleStand extends LoneStand {
         if (plan == null) return null;
         CastleStand m = new CastleStand(plan, t);
         if (s.of().ofTown() && s.road().reached()) m.end = CastleRoads.end(s.of().town().s(), s);
-        if (s.of().holder() == Castles.Holder.TOWN) m.board = new String[]{SettlementNames.of(s.of().town().s().id()), plan.stage == 0 ? "Watch Tower" : "Castle"};
+        if (!plan.named) m.board = plan.board();
         CastlePlan.Gate o = plan.gate();
         if (o != null) {
             int[] e = o.end();

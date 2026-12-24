@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * coarse climate, so it is known far away. Where exactly one stands, how the ground lies there and what it lives from
  * ({@link #onGround}) follows from the finished ground of its square of 7.68 km ({@link MonasterySearch}).
  *
- * <p><b>How many.</b> About one to {@value #PER} settlements. Each looks for a gap between the settlements round it, and
+ * <p><b>How many.</b> One to {@value #PER} settlements is asked for; about one to 15 stands, for not every gap lies well
+ * and one that no road and, by the coarse ground, no boat could reach is not listed. Each settlement looks for a gap between the settlements round it, and
  * one of the best within a distance that follows from how many settlements there are gets a monastery. So they lie closer together
  * in full country and far apart in empty country, but never two in one square. The numbers are assumptions of the mod.
  */
@@ -102,7 +103,8 @@ public final class Monasteries {
 
     /**
      * What was planned on the finished ground ({@link MonasteryPlan}): the column before the gate and the direction out of
-     * it, where the road ends, and the size there was room for, at most that of the place.
+     * it, where the road ends, and the size there was room for, at most that of the place; -1 where there was none ({@link
+     * Site#rest}).
      */
     public record Gate(int x, int z, float out, int size) {
     }
@@ -156,6 +158,17 @@ public final class Monasteries {
                     humidity, settlement, g);
         }
 
+        /** The same place where no house has room: there the road ends at water, a bench and a tree, for whoever comes by. */
+        Site resting(float out) {
+            return new Site(of, place, x, z, y, 0, radius, new Ground(ground.x0, ground.z0, ground.step, ground.columns, ground.rows, ground.y, new byte[ground.use.length]), facing, down, fall, sun, weather, water, waterX, waterZ,
+                    waterY, wall, wallHigh, drop, dropDeep, false, landX, landZ, new Road(road.x, road.z, road.y, road.from, true), List.of(), meanTemp, humidity, settlement, new Gate(x, z, out, -1));
+        }
+
+        /** Whether it is only such a place to rest and no monastery. */
+        public boolean rest() {
+            return gate != null && gate.size < 0;
+        }
+
         private Site moved(int by) {
             return by == 0 ? this : new Site(of.moved(by), place, x + by, z, y, size, radius, new Ground(ground.x0 + by, ground.z0, ground.step, ground.columns, ground.rows, ground.y, ground.use),
                     facing, down, fall, sun, weather, water, waterX + by, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX + by, landZ,
@@ -165,7 +178,7 @@ public final class Monasteries {
     }
 
     /** Settlements to one monastery (a few less come out, as the sea and the fields of the settlements take no part in the draw). */
-    private static final int PER = 13;
+    private static final int PER = 12;
     /** Coarse cells (46 km) within which settlements count, and better places are looked for. */
     private static final int WIDE = 6;
     /** Km between two at least, more than the diagonal of a square of 7.68 km; and blocks, for the small scales. */
@@ -382,6 +395,20 @@ public final class Monasteries {
             int cb = SettlementIndex.coarseBlocks(), n = Math.floorMod(Math.floorDiv(g.z, cb), 3) * 3 + Math.floorMod(Math.floorDiv(g.x, cb), 3);
             m = new Monastery(SettlementIndex.key(cx, cz), g.x, g.z, size, w, ruin, Math.floorMod(n + SettlementIndex.worldSeed(), 9),
                     Math.floorMod(2 * n + (SettlementIndex.worldSeed() >> 8), 9), g.near, g.seed, home.world());
+            // (nobody would ever get there: on made-up hills none of 35 such had found a place)
+            if (!shore(m)) {
+                if (!wait || !SettlementIndex.mayWait()) {
+                    SettlementIndex.miss();
+                    return NOTHING;
+                }
+                int misses = RoadNetwork.misses();
+                boolean road = MonasteryRoads.reaches(m);
+                if (RoadNetwork.misses() != misses) {
+                    SettlementIndex.miss();
+                    return NOTHING;
+                }
+                if (!road) m = NOTHING;
+            }
         }
         if (!home.still()) {   // (another world has been opened: part of it may be that one's)
             SettlementIndex.miss();
@@ -390,6 +417,20 @@ public final class Monasteries {
         r.list.set(slot(cx, cz), m);
         save(cx, cz, r, home);
         return m;
+    }
+
+    /** Height (m) of the coarse ground below which the sea may lie between the hills. */
+    private static final float LOW = 10f;
+
+    /** Whether the sea may come near enough to one for a landing, by the coarse ground alone. */
+    private static boolean shore(Monastery m) {
+        final int cb = SettlementIndex.coarseBlocks(), r = reach() + radius(m.size) + LoneStand.ROUND;
+        for (int i = -4; i <= 4; i++)
+            for (int j = -4; j <= 4; j++) {
+                float[] c = SiteClimate.at(m.x + j * r / 4 + 0.5, m.z + i * r / 4 + 0.5, cb);
+                if (c == null || c[0] <= LOW) return true;
+            }
+        return false;
     }
 
     private static final ConcurrentHashMap<Integer, int[][]> AROUND = new ConcurrentHashMap<>();
