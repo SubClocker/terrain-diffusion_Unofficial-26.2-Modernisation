@@ -62,6 +62,17 @@ public final class LandWind {
         }
     }
 
+    /**
+     * Works the current planet's out on a thread of its own, as its world is opened: the land of the whole planet takes some
+     * time, and the first question about the weather comes on the server's thread as the first player enters.
+     */
+    static void ahead() {
+        if (!WorldPlanet.active()) return;
+        Thread t = new Thread(LandWind::get, "land-wind-ahead");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private static final float[] NONE = {Float.NaN, Float.NaN};
 
     /** {west, east} at world metres (x, z); NaN in endless worlds. */
