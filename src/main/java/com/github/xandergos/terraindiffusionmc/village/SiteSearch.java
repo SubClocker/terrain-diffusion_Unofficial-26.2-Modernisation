@@ -86,7 +86,7 @@ public final class SiteSearch {
     /** The world being played. Waits for the terrain models where the ground has not been made yet. */
     public static final Ground WORLD = (i0, j0, n, c) -> {
         LocalTerrainProvider.SiteGround g = LocalTerrainProvider.getSiteGround(i0, j0, i0 + n, j0 + n, c[0], c[1], c[2], c[3]);
-        return new Land(g.ground().elev(), g.ground().kind(), SiteFeature.of(g.rivers()));
+        return new Land(g.ground().elev(), g.ground().kind(), SiteFeature.of(g.rivers()), g.dunes());
     };
 
     /** The ground could not be read (the terrain models failed): nothing is known about it, and nothing may be decided. */
