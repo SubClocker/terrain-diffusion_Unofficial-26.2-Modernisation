@@ -522,6 +522,9 @@ two villages that were counted. Job blocks match the building (see the table), s
 workplaces. Animals (cows, sheep, horses, donkeys, chickens) come in barns, byres, stables, coops and shut pastures, 41 at the
 most in the places counted, and do not despawn.
 
+A stray cat's coat is chosen by the country and the buildings where the cat stands. The game alone asks for them at 0, 0,
+before the cat is in its place, and far from there the server had to wait for that land.
+
 ## Roads and travellers
 
 **Which settlements are linked.** Two settlements are joined when no third one is closer to both of them than they are to
@@ -582,7 +585,8 @@ The kinds, distances and numbers are choices of the mod, not measured from real 
 - an inn about every 1,250 blocks, with a stable; more often than not something every 210 blocks: a farm with a
   barn and fields, a house, a cottage, a wayside chapel, a smithy or a croft; crofts, huts and cottages along footpaths;
 - in stretches of 84 blocks dry walls, whole or broken, hedges, fences or rows of trees by the region, more of them on the
-  first way out of a place;
+  first way out of a place. None along a bridge and its ramps, and a gap wherever somebody who has slipped off the road
+  would be shut in or have more than 24 blocks to go back to it or out into the open;
 - milestones every 250 blocks from the first of the two places, shrines, benches under a tree, troughs, springs, a broken
   cart, boulders, cattle on the verge;
 - a signpost with names and distances where roads part. One metre is one block there; below one kilometre the distances
