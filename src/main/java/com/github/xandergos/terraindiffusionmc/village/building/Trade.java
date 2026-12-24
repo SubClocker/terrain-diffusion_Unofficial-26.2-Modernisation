@@ -277,7 +277,7 @@ final class Trade {
         }
         if (o != null) { fuel(o, "clay"); for (int i = 0; i < 3; i++) o.anywhere(B("decorated_pot")); }
         Face s = front();
-        for (int i = 1; i < s.n - 1; i++) if (i % 3 == 1 && Kit.full(s.at(i, 0, 0)) && s.free(i, 0, 1) && !k.nearDoor(s.px(i, 1), s.pz(i, 1))) s.put(i, 0, 1, B("decorated_pot"));
+        for (int i = 1; i < s.n - 1; i++) if (i % 3 == 1 && Kit.full(s.at(i, 0, 0)) && s.free(i, 0, 1) && !k.before(s.px(i, 1), s.pz(i, 1))) s.put(i, 0, 1, B("decorated_pot"));
     }
 
     // ================================================================================================= bakehouse
