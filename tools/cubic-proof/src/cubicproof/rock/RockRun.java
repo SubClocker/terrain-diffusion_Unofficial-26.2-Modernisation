@@ -307,8 +307,8 @@ public final class RockRun {
             ServerPlayer q = s.overworld().players().getFirst();
             return new double[]{q.getX(), q.getY(), q.getZ()};
         }), w = ctx.computeOnClient(mc -> new double[]{mc.player.getX(), mc.player.getY(), mc.player.getZ()});
-        must(Math.abs(p[1] - FLOOR) < 0.01 && Math.abs(w[1] - FLOOR) < 0.01 && p[0] > 0 && p[0] < 3 && p[2] > 0 && p[2] < 3, String.format("f: after a fall of %d ticks and %.0f s, at most %.1f m/s, the server has the player at %.2f %.2f %.2f, the window at %.2f %.2f %.2f",
-                n, (System.nanoTime() - t0) / 1e9, -fastest * 20, p[0], p[1], p[2], w[0], w[1], w[2]));
+        must(Math.abs(p[1] - FLOOR) < 0.01 && Math.abs(w[1] - FLOOR) < 0.01 && p[0] > 0 && p[0] < 3 && p[2] > 0 && p[2] < 3, String.format("f: after a fall of %d ticks and %.0f s, %.1f ticks a second, at most %.1f m/s, the server has the player at %.2f %.2f %.2f, the window at %.2f %.2f %.2f",
+                n, (System.nanoTime() - t0) / 1e9, n / ((System.nanoTime() - t0) / 1e9), -fastest * 20, p[0], p[1], p[2], w[0], w[1], w[2]));
         must(fallBlocked == 0 && fallNoColumn == 0 && windowBlocked == 0 && windowNoColumn == 0, "f: in a block " + fallBlocked + " of " + fallTicks + " ticks on the server, " + windowBlocked + " of " + windowTicks + " in the window; without a column " + fallNoColumn + " and " + windowNoColumn);
         int[] b = server.computeOnServer(s -> new int[]{(int) Stone.COUNT.get(), total(Rock.server)});
         must(b[1] == a[1], "f: made on the server's thread during the fall " + (b[1] - a[1]) + ", in the background " + (b[0] - a[0] - b[1] + a[1]) + "; " + near(server));
@@ -369,7 +369,7 @@ public final class RockRun {
                 copies, copies / seconds, ctx.computeOnClient(mc -> mc.getFps()), copies == 0 ? 0 : GraphCount.nanos / 1e6 / copies, GraphCount.longest / 1e6);
         ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));
         String at = server.computeOnServer(s -> s.overworld().players().getFirst().blockPosition().toShortString());
-        say(String.format("%s: now at %s, %.0f s for %d ticks; %s", what, at, seconds, ticks, near(server) + "; " + graph));
+        say(String.format("%s: now at %s, %.0f s for %d ticks, %.1f a second; %s", what, at, seconds, ticks, ticks / seconds, near(server) + "; " + graph));
     }
 
     private static String near(TestServerContext server) {

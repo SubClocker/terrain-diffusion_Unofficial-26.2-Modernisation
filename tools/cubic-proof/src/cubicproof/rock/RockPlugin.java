@@ -20,7 +20,7 @@ public final class RockPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String target, String mixin) {
-        return Boolean.getBoolean("td.rock");
+        return Boolean.getBoolean("td.rock") || mixin.endsWith("GraphCountMixin") && System.getProperty("td.run", "").equals("feel"); // that one only counts, in ordinary worlds too
     }
 
     @Override
