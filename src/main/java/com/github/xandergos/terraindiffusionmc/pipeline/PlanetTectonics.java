@@ -2485,6 +2485,10 @@ final class PlanetTectonics {
         }
         if (Boolean.getBoolean("td.planet.lemLakes"))
             p.lakeEvap = (at0, z) -> com.github.xandergos.terraindiffusionmc.hydro.LakeEvaporation.fromSeaLevel(at0, z) / 1000;
+        // where the crust is hot enough to flow: 45 km down where an orogeny, a rift or a plume warmed it in the last
+        // 250 Myr, below any crust under blocks older than 800 (chosen numbers, from no source)
+        p.weakBelow = new float[N];
+        for (int k = 0; k < N; k++) p.weakBelow[k] = (float) (45 + 40 * smooth(250, 800, iso.thermoAge[k]));
         p.debug = Boolean.getBoolean("td.planet.lemDebug");
         String watch = System.getProperty("td.planet.lemWatch");
         if (watch != null) p.watch = java.util.Arrays.stream(watch.split(",")).mapToInt(Integer::parseInt).toArray();

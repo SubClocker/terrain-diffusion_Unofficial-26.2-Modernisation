@@ -148,6 +148,12 @@ public final class ContinentalErosion {
          */
         public double zMax = 5500, zMaxBand = 2000;
         /**
+         * Depth (km) below which the crust is hot enough to flow (about 700 degrees), on the plates' grid; null: nowhere.
+         * And the viscosity (Pa s) of what lies below it; 0: it stands still. See {@link ContinentalErosion#relax}.
+         */
+        public float[] weakBelow;
+        public double viscosity = Double.parseDouble(System.getProperty("td.planet.lemViscosity", "2e19"));
+        /**
          * The plate's length {@code l = (D / (rho_m g))^(1/4)} (km) under a point load: 64 km for an elastic thickness of
          * 45 km (its flexural parameter under a line load is sqrt(2) l = 90 km); 28 km (15 km thick) where the
          * lithosphere is hot (arcs, back-arcs, plateaus over flat slabs).
@@ -454,6 +460,15 @@ public final class ContinentalErosion {
             incise(l, dt * 1e6, p, t1 >= 0 ? -p.lowstand : 0);
             means(l, fine, g, l.ero, ePrev, landShare);
             for (int k = 0; k < gn; k++) ePrev[k] /= (float) dt;
+            if (p.weakBelow != null && p.viscosity > 0) {
+                means(l, fine, g, l.z, high, landShare);
+                relax(g, p, high, ePrev, landShare, dt);
+                IntStream.range(0, l.h).parallel().forEach(r -> {
+                    double y = (double) (r * l.s - fine.row0) / gs;
+                    for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++)
+                        l.z[i] += bilinear(high, g, (double) ((l.cell[i] - r * l.w) * l.s) / gs, y);
+                });
+            }
             // (what the guess at the rivers' cut left too high)
             // (several times: laid over the finer grid the change comes out softer than the coarse cells asked for)
             for (int pass = 0; pass < 6; pass++) {
@@ -541,6 +556,81 @@ public final class ContinentalErosion {
         if (p.debug) System.out.printf(java.util.Locale.ROOT, "erosion: land cells %d; without outlet to the sea %.1f %%; freeboard kept by %.2f m/Myr; set-up %.1f uplift %.1f flood %.1f route+rain %.1f incise %.1f s%n",
                 l.n, 100 * shut / all, given / Math.max(1, p.freeboardTo - p.times[0]), tm[0] / 1e9, tm[1] / 1e9, tm[2] / 1e9, tm[3] / 1e9, tm[4] / 1e9);
         return res;
+    }
+
+    /** Crust (km) under ground at sea level; the thickest channel (km) in it that flows. */
+    private static final double CRUST_KM = 35, CHANNEL_KM = 25;
+
+    /**
+     * Thick, hot crust can't carry ranges and basins 50 to 200 km wide for long: its lowest part flows from under the high
+     * ground to under the low, as in a channel (flux {@code rho g h^3 / (12 eta)} times the slope of the surface). The
+     * channel is what lies deeper than the crust gets hot enough to flow ({@link Params#weakBelow}): 45 km down where
+     * it was warmed not long ago, deeper than any crust under old blocks. So it opens at about 2 km of height and widens
+     * from there, and ends at a plateau's edge, whose slopes stay as they are. The surface follows in balance with
+     * the mantle, smoothed over about 100 km as a thin hot plate does: what is narrower the plate carries.
+     *
+     * <p>On Earth the 7.7 km cells of high ground scatter by 485 m about their mean over 100 km at 3,000 to 4,000 m, by
+     * 342 at 4,000 to 5,000 and by 238 above that, alike whether it drains to the sea (271) or not (212). The depth, the
+     * viscosity (laboratory and field estimates span 1e18 to 1e21) and the crust's thickness are general knowledge, from
+     * no source read; within that span the viscosity is chosen by this scatter.
+     *
+     * <p>Takes the mean heights (m) at the rivers, the erosion (m/Myr) and the time (Myr); leaves how far the ground rises.
+     */
+    private static void relax(Grid g, Params p, float[] mean, float[] ero, float[] share, double dtMyr) {
+        final int n = mean.length, w = g.w, h = g.h;
+        final double light = 1 - p.rhoRatio, sec = dtMyr * 3.156e13;
+        final float[] z = new float[n], kap = new float[n], fl = new float[n];
+        double top = 0;
+        for (int k = 0; k < n; k++) z[k] = (float) (mean[k] + HILLSLOPE_SHARE * localRelief(ero[k]));
+        final float[] m = new float[n], s = share.clone();
+        for (int k = 0; k < n; k++) m[k] = z[k] * share[k];
+        blur(m, w, h, 1);
+        blur(s, w, h, 1);
+        for (int k = 0; k < n; k++) {
+            if (share[k] < 0.5f) continue;
+            double c = Math.max(0, Math.min(CHANNEL_KM, CRUST_KM + m[k] / s[k] / light / 1000 - p.weakBelow[k])) * 1000;
+            kap[k] = (float) (2700 * 9.81 * c * c * c / (12 * p.viscosity) * sec);   // m2 in the whole step
+            top = Math.max(top, kap[k] / Math.min(g.dx[k / w], g.dy) / Math.min(g.dx[k / w], g.dy));
+        }
+        if (top == 0) {
+            Arrays.fill(mean, 0f);
+            return;
+        }
+        // Stabilised explicit steps (Runge-Kutta-Legendre, first order: s stages reach as far as (s^2 + s) / 2 plain ones)
+        final double plain = top * light / 0.2;
+        final int parts = plain > 40 ? 4 : 1, stages = Math.max(1, (int) Math.ceil((Math.sqrt(1 + 8 * plain / parts) - 1) / 2));
+        final double w1 = 2.0 / (stages * (stages + 1.0)) / parts;
+        final float[] z0 = z.clone();
+        float[] now = z, before = new float[n];
+        for (int q = 0; q < parts; q++) for (int j = 1; j <= stages; j++) {
+            final float[] y = now;
+            IntStream.range(0, h).parallel().forEach(r -> {
+                for (int c = 0; c < w; c++) {
+                    int k = r * w + c, e = r * w + (c + 1) % w, ww = r * w + (c + w - 1) % w;
+                    if (kap[k] == 0) {
+                        fl[k] = 0f;
+                        continue;
+                    }
+                    // (between two cells the narrower channel counts: nothing leaves into cold or thin crust)
+                    double in = (Math.min(kap[k], kap[e]) * (y[e] - y[k]) + Math.min(kap[k], kap[ww]) * (y[ww] - y[k])) * g.dy / g.dx[r];
+                    if (r > 0) in += Math.min(kap[k], kap[k - w]) * (y[k - w] - y[k]) * 0.5 * (g.dx[r] + g.dx[r - 1]) / g.dy;
+                    if (r < h - 1) in += Math.min(kap[k], kap[k + w]) * (y[k + w] - y[k]) * 0.5 * (g.dx[r] + g.dx[r + 1]) / g.dy;
+                    fl[k] = (float) (in / g.area[r] * light);
+                }
+            });
+            blur(fl, w, h, 1);
+            final float mu = j == 1 ? 1f : (2f * j - 1) / j, nu = 1 - mu, step = (float) (mu * w1);
+            for (int k = 0; k < n; k++) before[k] = mu * y[k] + (j == 1 ? 0f : nu * before[k]) + (share[k] > 0 ? step * fl[k] : 0f);
+            now = before;
+            before = y;
+        }
+        final float[] end = now;
+        double moved = 0;
+        for (int k = 0; k < n; k++) {
+            mean[k] = end[k] - z0[k];
+            moved += Math.abs(mean[k]) * share[k] * g.area[k / w] / 2e9;
+        }
+        if (p.debug) System.out.printf(java.util.Locale.ROOT, "erosion: crust moved within the plateaus %.1f thousand km3 in %d stages (plain steps %.0f)%n", moved / light / 1e3, parts * stages, plain);
     }
 
     /**
