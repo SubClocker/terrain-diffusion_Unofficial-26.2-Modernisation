@@ -76,7 +76,7 @@ final class CastleSearch {
             wet[k] = (byte) (l.water() != null && l.water()[k] != 0 ? l.water()[k] == 1 ? 2 : 3 : z[k] <= 0f ? 1 : 0);
             two[k] = (byte) (wet[k] >= 2 ? 1 : 0);
         }
-        slope = SiteSearch.slope(z, wet, n, 0);
+        slope = SiteSearch.slope(l, wet, n, 0);
         fresh = SiteSearch.distance(two, n, 1);
         mean = mean(Math.max(2, AROUND / s));
         for (int a = 0; a < RAYS; a++) {

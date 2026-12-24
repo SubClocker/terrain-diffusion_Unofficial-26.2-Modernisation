@@ -199,6 +199,31 @@ public class SettlementListCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
+    /** Where a village of 16 houses is founded on a plain with dunes, looked for from the middle of a coarse cell; {@code sand} by row and column of it. */
+    private static SiteSearch.Site among(java.util.function.IntBinaryOperator sand) {
+        SiteSearch.setGround((i, j, n, c) -> {
+            float[] e = new float[n * n], d = new float[n * n];
+            for (int k = 0; k < e.length; k++) {
+                e[k] = 200;
+                d[k] = sand.applyAsInt(i + k / n - 2560, j + k % n - 2560);
+            }
+            return new SiteSearch.Land(e, null, null, d);
+        });
+        return SiteSearch.best(new SiteSearch.Wish((2560 + 128) * SCALE, (2560 + 128) * SCALE, 64 * SCALE, 16, Livelihood.HERDING, 0.6f, 20f, 7, new SiteSearch.Area(), SiteKind.LAND));
+    }
+
+    /** No village in the middle of a sand sea; at its edge and between lone dunes there is one, and none on a dune. */
+    private static void dunes() {
+        java.util.function.IntBinaryOperator ridges = (r, c) -> Math.floorMod(c + r / 3, 20) < 8 ? 12 : 0;   // (two of five pixels, as in a field of cross ridges)
+        check("no village in the middle of a sand sea", among(ridges) == null);
+        SiteSearch.Site edge = among((r, c) -> c < 128 ? ridges.applyAsInt(r, c) : 0), lone = among((r, c) -> Math.floorMod(c, 24) < 5 && Math.floorMod(r, 24) < 6 ? 6 : 0), plain = among((r, c) -> 0);
+        check("beside it there is one, " + (edge == null ? "none" : edge.x() / SCALE - 2560) + " pixels from its near side at 0, its edge at 128", edge != null && edge.x() / SCALE - 2560 >= 128);
+        check("and one between lone dunes, " + (lone == null ? "none" : lone.buildings() + " of " + plain.buildings() + " houses"), lone != null && lone.buildings() == plain.buildings());
+        int r = lone == null ? 0 : lone.z() / SCALE - 2560, c = lone == null ? 0 : lone.x() / SCALE - 2560;
+        check("not on one of them", !(Math.floorMod(c, 24) < 5 && Math.floorMod(r, 24) < 6));
+        SiteSearch.setGround(LAND);
+    }
+
     private static void run(Path dir) throws Exception {
         SettlementIndex.setForTools(SCALE, SEED, 1);
         SiteClimate.setSource((i, j) -> new float[]{Math.max(1f, height(i, j) / device), (float) (11 - i / 8.0), 700f, 800f, 30f});
@@ -286,6 +311,7 @@ public class SettlementListCheck {
             check(by + ": its site is read from the folder", text(right).equals(text(SettlementIndex.onGround(p))));
             SettlementIndex.close();
         }
+        dunes();
         // what one place costs, and in which order they are worked out ahead of a player
         List<int[]> asked = new ArrayList<>();
         SiteSearch.setGround((i, j, n, c) -> {
