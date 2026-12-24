@@ -118,7 +118,8 @@ public final class RockRun {
             for (String c : new String[]{"gamerule advance_time false", "gamerule spawn_mobs false", "gamerule random_tick_speed 0", "gamerule fall_damage false", "weather clear 1000000", "time set 6000", "gamemode spectator @a",
                     "effect give @a minecraft:night_vision infinite 0 true", "tp @a 3000.5 8 3000.5 0 0"}) server.runCommand(c);
             rest(ctx, server, "far away, before");
-            long memory = memory(ctx);
+            int[] held = settle(ctx, server, null);
+            long memory = memory(server);
             int interest = server.computeOnServer(RockRun::interest);
             Map<String, long[]> then = classes();
             int n0 = server.computeOnServer(s -> Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size());
@@ -179,19 +180,18 @@ public final class RockRun {
             }
             rest(ctx, server, "after twenty jumps");
 
-            server.runCommand("tp @a 3000.5 8 3000.5 0 0");
+            // a place where nobody has been, like the first one: around a place he comes back to, the game holds more finished columns, up to 11 away
+            server.runCommand("tp @a -2999.5 8 3000.5 0 0");
             rest(ctx, server, "far away, after");
-            // until the columns of the shaft have gone; a server that is behind its time never lets one go, so it is given the time
-            for (int i = 0; i < 1_200 && server.computeOnServer(s -> Rock.server.count()[1]) > 0; i++) {
-                server.runOnServer(s -> s.overworld().getChunkSource().tick(() -> true, false));
-                ctx.waitTicks(1);
-            }
-            say("the columns there have gone, " + server.computeOnServer(s -> Rock.server.columns.size()) + " are left");
+            int[] now = settle(ctx, server, held);
+            must(now[0] == held[0] && now[1] <= held[1], "g: columns held " + held[0] + " before, " + now[0] + " after; with the half-made ones around them " + held[1] + " and " + now[1]);
             int[] n1 = server.computeOnServer(s -> new int[]{Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size(), Rock.server.count()[1]});
             must(n1[0] == n0 && n1[1] == 0, "g: sections made there because the player is near " + n0 + " before, " + n1[0] + " after; kept ones still there " + n1[1]);
-            long m = memory(ctx);
+            long m = memory(server);
             must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after; entries for points of interest " + interest + " before, " + server.computeOnServer(RockRun::interest) + " after, columns seen " + server.computeOnServer(s -> Rock.server.loaded) + "; grown most: " + grown(then, classes()));
             twice(ctx, server);
+            server.runCommand("tp @a 3000.5 8 3000.5 0 0");
+            rest(ctx, server, "where the lectern will stand");
             for (String b : new String[]{"3003 60 3003 minecraft:lectern", "3035 60 3003 minecraft:bell", "3003 92 3010 minecraft:red_bed[part=head]"}) {
                 String[] w = b.split(" ");
                 server.runCommand("setblock " + w[0] + " " + (Integer.parseInt(w[1]) - 1) + " " + w[2] + " minecraft:stone");
@@ -439,28 +439,27 @@ public final class RockRun {
         int[] seen = new int[4], held = new int[4], entries = new int[4];
         long[] mb = new long[4];
         Map<String, long[]> first = null;
-        for (int k = 0; k < 4; k++) { // 0 and 1: nothing between them, so that the measurement's own error is known
+        int[] still = null;
+        for (int k = 0; k < 4; k++) { // 0 and 1: nothing between them, so that the measurement's own error is known. Measured far from the stretch, always at the same place
             if (k > 1) {
-                server.runCommand("tp @a 3000.5 8 3000.5 -90 0");
+                server.runCommand("tp @a 6000.5 8 -3000.5 -90 0");
                 ctx.waitTicks(20);
                 fly(ctx, server, "the same stretch, flight " + (k - 1), 1.75, 0, 0, 300);
-                server.runCommand("tp @a 3000.5 8 3000.5 0 0");
             }
-            rest(ctx, server, "at the start of the stretch");
-            for (int i = 0; i < 1_200 && (i < 60 || k > 0 && server.computeOnServer(s -> Rock.server.columns.size()) > held[0]); i++) {
-                server.runOnServer(s -> s.overworld().getChunkSource().tick(() -> true, false));
-                ctx.waitTicks(1);
-            }
+            server.runCommand("tp @a -2999.5 8 -3000.5 0 0");
+            rest(ctx, server, "far from the stretch");
+            int[] now = settle(ctx, server, still);
+            if (still == null) still = now;
             seen[k] = server.computeOnServer(s -> Rock.server.loaded);
-            held[k] = server.computeOnServer(s -> Rock.server.columns.size());
+            held[k] = now[0];
             entries[k] = server.computeOnServer(RockRun::interest);
-            mb[k] = memory(ctx);
+            mb[k] = memory(server);
             if (k == 2) first = classes();
         }
         long error = Math.abs(mb[1] - mb[0]);
         say("the same stretch: memory " + mb[0] + " and again " + mb[1] + " MB, after the first flight " + mb[2] + ", after the second " + mb[3] + "; columns loaded besides " + (seen[2] - seen[1]) + " and " + (seen[3] - seen[2]) + "; held "
                 + java.util.Arrays.toString(held) + "; entries for points of interest " + java.util.Arrays.toString(entries));
-        must(entries[3] == entries[2] && mb[3] - mb[2] <= 5 + error, "g: the second flight over the same stretch left " + (entries[3] - entries[2]) + " entries and " + (mb[3] - mb[2]) + " MB (at most 5 and the measurement's own " + error
+        must(held[3] == held[2] && entries[3] == entries[2] && mb[3] - mb[2] <= 5 + error, "g: the second flight over the same stretch left " + (entries[3] - entries[2]) + " entries and " + (mb[3] - mb[2]) + " MB (at most 5 and the measurement's own " + error
                 + "); grown most: " + grown(first, classes()));
     }
 
@@ -510,6 +509,7 @@ public final class RockRun {
         } catch (javax.management.JMException e) {
             say("no list of classes: " + e);
         }
+        m.values().removeIf(v -> v[1] < 100_000); // the list itself, 23,000 classes, took 4 MB of what it was to measure
         return m;
     }
 
@@ -521,11 +521,36 @@ public final class RockRun {
         }).collect(java.util.stream.Collectors.joining(", "));
     }
 
-    private static long memory(ClientGameTestContext ctx) {
+    /**
+     * Lets the game drop what nobody needs any more, until no more is held than before, and writes everything down. A server behind its time never drops a column, so it is given the time.
+     * Returns the finished columns held and all that are held.
+     */
+    private static int[] settle(ClientGameTestContext ctx, TestServerContext server, int[] before) {
+        int[] now = null;
+        int same = 0;
+        for (int i = 0; i < 1_200 && same < 40; i++) {
+            server.runOnServer(s -> s.overworld().getChunkSource().tick(() -> true, false));
+            ctx.waitTicks(1);
+            int[] n = server.computeOnServer(s -> new int[]{Rock.server.columns.size(), s.overworld().getChunkSource().getLoadedChunksCount()});
+            same = java.util.Arrays.equals(n, now) && (before == null || n[0] <= before[0] && n[1] <= before[1]) ? same + 1 : 0;
+            now = n;
+        }
+        server.runOnServer(s -> {
+            s.overworld().save(null, true, false);
+            s.overworld().getChunkSource().chunkMap.synchronize(true).join();
+        });
+        return now;
+    }
+
+    /** MB that are really in use: what the game's own bookkeeping counted right after a collection, not what it has taken again since. The least of three. */
+    private static long memory(TestServerContext server) {
+        long least = Long.MAX_VALUE;
         for (int i = 0; i < 3; i++) {
             System.gc();
-            ctx.waitTicks(5);
+            long n = 0;
+            for (var p : java.lang.management.ManagementFactory.getMemoryPoolMXBeans()) if (p.getType() == java.lang.management.MemoryType.HEAP && p.getCollectionUsage() != null) n += p.getCollectionUsage().getUsed();
+            least = Math.min(least, n);
         }
-        return Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory() >> 20;
+        return least >> 20;
     }
 }
