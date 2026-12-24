@@ -359,15 +359,21 @@ final class Bridges {
             }
     }
 
-    /** Rows of setts across, a line of flagstones along the parapets. */
+    /** Rows of setts across, those of the streets at both ends, and a line of flagstones along the parapets. */
     private BlockState paving(int u, int v) {
         if (Math.abs(v) == wi && wi > 1) return pal.dressed();
-        if (pal.rubbleStem().equals("cobblestone")) return (u + (v & 1)) % 4 == 0 ? Blocks.ANDESITE.defaultBlockState() : Blocks.COBBLESTONE.defaultBlockState();
-        return (u + (v & 1)) % 4 == 0 ? pal.dressed() : pal.rubble();
+        return (u + (v & 1)) % 4 == 0 ? setts().other() : setts().sett();
     }
 
     private BlockState slab(int u, int v) {
-        return Math.abs(v) == wi && wi > 1 ? pal.dressedSlab() : pal.rubbleSlab();
+        return Math.abs(v) == wi && wi > 1 ? pal.dressedSlab() : (u + (v & 1)) % 4 == 0 ? setts().otherSlab() : setts().settSlab();
+    }
+
+    private Paving.Stones setts;
+
+    private Paving.Stones setts() {
+        if (setts == null) setts = Paving.Stones.of(pal);
+        return setts;
     }
 
     /** Pointed noses up- and downstream of a pier (columns p0..p1), to a little above high water, with a sloped cap. */

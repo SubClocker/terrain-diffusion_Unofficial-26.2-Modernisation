@@ -323,7 +323,27 @@ abstract class PlanStreets extends PlanMarket {
                 for (int y = y1 + (L & 1); y < Math.max(y1 + 4, t.g[i] + 1); y++) l.o.set(x, y, z, Overlay.AIR);
             }
         }
+        if (q.kind == Quay.Kind.STONE || q.kind == Quay.Kind.RUBBLE) footing(q);
         l.o.stage = 0;
+    }
+
+    /** What is left of the bank between a wall and the water: large stones thrown before its foot, turf only close to the wall. */
+    private void footing(Quay q) {
+        l.o.stage = 1;
+        for (int a = q.a0; a <= q.a1; a++) {
+            if (!q.at(a)) continue;
+            int f = q.frontAt(a), n = 1;
+            while (n < 6 && t.in(q.px(a, f + n), q.pz(a, f + n)) && !t.wet(q.px(a, f + n), q.pz(a, f + n))) n++;
+            if (n == 6 || !t.in(q.px(a, f + n), q.pz(a, f + n))) continue;   // no water there
+            for (int k = 1; k < n; k++) {
+                int x = q.px(a, f + k), z = q.pz(a, f + k), i = t.i(x, z), g = t.g[i];
+                if (l.kind[i] != Layout.NONE && l.kind[i] != Layout.BANK || l.trunk(x, z) || g > q.yAt(a) || g < q.waterY - 1) continue;
+                double u = SettlementIndex.unit(SettlementIndex.mix(s.seed() + 23, x, z));
+                boolean turf = k < n - 1 && u < 0.3 && !pal.arid();
+                for (int y = g - 1; y > g - 4; y--) if (y < g - 1 || !turf) l.o.set(x, y, z, foot(x, y, z, y - q.waterY + 1));
+                if (!turf) l.o.set(x, g, z, Overlay.AIR);
+            }
+        }
     }
 
     /** A stone of the dark foot of a quay wall, mossy at the water's level. */

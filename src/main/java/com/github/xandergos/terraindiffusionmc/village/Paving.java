@@ -237,7 +237,10 @@ final class Paving {
         boolean wet = low > 0.25 && Layout.noise(along, 7, 14, s.seed + 23) > 0.62 - 0.12 * s.damp && a < Math.max(1.2, w + 0.7);
         if (wet) return Blocks.COARSE_DIRT;   // no mud: it lies an eighth lower, too deep for a step onto a slab
         boolean track = !cart || Math.abs(a - w) < 0.62;
-        if (s.kind == Kind.GRAVEL) return cart && track && Layout.noise(along, 60, 21, s.seed + 27) < 0.55 ? Blocks.DIRT_PATH : Blocks.GRAVEL;
+        if (s.kind == Kind.GRAVEL) {   // one wheel's track runs out before the other's does
+            double worn = 0.72 * Layout.noise(along, 60, 21, s.seed + 27) + 0.28 * Layout.noise(along, 200 + 40 * side, 9, s.seed + 33);
+            return cart && track && worn < 0.54 ? Blocks.DIRT_PATH : Blocks.GRAVEL;
+        }
         if (Math.abs(climb) > 0.22 && Layout.noise(along, 90, 12, s.seed + 29) > 0.3) return Blocks.GRAVEL;
         if (!track && a < w && Math.abs(climb) < 0.08 && s.damp > 0.2 && s.wear > 0.55 && Layout.noise(along, 120, 24, s.seed + 31) > 0.35) return Blocks.GRASS_BLOCK;
         return Blocks.DIRT_PATH;
