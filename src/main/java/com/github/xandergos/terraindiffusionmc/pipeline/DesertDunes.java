@@ -1,7 +1,5 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
-import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
-
 /**
  * feat-desert (desert version 1): aeolian landforms in the terrain heightmap.
  *
@@ -22,8 +20,12 @@ import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
  * shape keeps its slip faces below ~0.6 (31 deg) by construction; the combination is a max of weighted shapes.
  */
 public final class DesertDunes {
-    /** Surface classes stored per column in {@code HeightmapData.desert}, read by the desert surface rule. */
-    public static final byte NONE = 0, DUNE = 1, RED_DUNE = 2, SHEET = 3, PAVEMENT = 4;
+    /**
+     * Surface classes stored per column in {@code HeightmapData.desert}, read by the desert surface rule. The last two hold
+     * only where that rule sees a desert biome, so that their borders curve like those of any other ground; a
+     * {@link #SHEET} is sand on whatever the plain is made of.
+     */
+    public static final byte NONE = 0, DUNE = 1, RED_DUNE = 2, SHEET = 3, PAVEMENT = 4, DESERT_SHEET = 5;
 
     private DesertDunes() {
     }
@@ -106,8 +108,8 @@ public final class DesertDunes {
             sheet = new boolean[n];
         }
 
-        /** Surface class per column; the biomes (classified from the ground before the dunes) only gate sheets and pavement. */
-        public byte[][] classes(short[] biomes) {
+        /** Surface class per column, whatever the biome (see {@link #DESERT_SHEET}). */
+        public byte[][] classes() {
             byte[][] out = new byte[H][W];
             for (int r = 0; r < H; r++) {
                 for (int c = 0; c < W; c++) {
@@ -124,13 +126,10 @@ public final class DesertDunes {
                         out[r][c] = SHEET;
                         continue;
                     }
-                    TDBiome b = TDBiome.byId(biomes[q]);
-                    boolean desert = b == TDBiome.HOT_DESERT || b == TDBiome.COLD_DESERT || b == TDBiome.COASTAL_DESERT;
-                    if (!desert) continue;
                     // sand sheets on the margins of the sand seas and between crescentic dunes; elsewhere the
                     // interdune corridors and the bare plains are reg (desert pavement)
                     float S = supply[q];
-                    if ((S >= 0.12f && S < 0.3f) || (S >= 0.3f && wind[q] > 0.66f)) out[r][c] = SHEET;
+                    if ((S >= 0.12f && S < 0.3f) || (S >= 0.3f && wind[q] > 0.66f)) out[r][c] = DESERT_SHEET;
                     else if (arid[q] > 0.7f && slope[q] < 0.05f) out[r][c] = PAVEMENT;
                 }
             }

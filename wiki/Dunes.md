@@ -118,6 +118,10 @@ steeper than loose sand can stand (numbers below).
 patches of the floor, whatever it is made of. They grow with the supply, but some bare plain is left even in a full sand
 sea. How much of the floor they take (about 18 % at a supply of 0.3, 47 % at 0.6, 75 % at 1) is this mod's own estimate.
 
+**Borders of the desert floor.** Where the plain itself is desert, the sand sheets and the desert pavement end where the
+desert biome ends for the other ground rules: these read the biome up to 3 blocks away along a smooth field, so sand and
+lava meet along a curved edge and not along the 4-block cells in which the game stores biomes.
+
 **Edges of a field.** The drawn shapes are faded by the ground slope and the distance to the shore column by
 column. A Werner dune is up to 60 m tall, so a fade that changes within a few blocks would cut it into a wall.
 In Werner mode, the hillside and shore fades are therefore averaged over a square reaching 150 m to every side (40 blocks at

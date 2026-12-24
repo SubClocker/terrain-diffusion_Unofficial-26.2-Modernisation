@@ -1744,7 +1744,7 @@ public final class LocalTerrainProvider {
                 H, W, nH * scale, nW * scale);
         data.flora = FloraGrid.of(climate, terrain, elevSmooth, topo, H, W);
         if (coast != null) data.shore = coast.zones();
-        if (desert != null) data.desert = desert.classes(biomeFlat);   // feat-desert
+        if (desert != null) data.desert = desert.classes();   // feat-desert
         if (talus != null) {
             data.talus = new short[H][W];
             for (int r = 0; r < H; r++) System.arraycopy(talus.cls, r * W, data.talus[r], 0, W);
