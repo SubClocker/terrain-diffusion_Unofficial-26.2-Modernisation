@@ -106,6 +106,8 @@ public final class BodyService {
     }
 
     static final Map<UUID, Runtime> RUNTIME = new HashMap<>();
+    /** The overworld's clock at the last tick. */
+    private static long clock;
 
     /** Called once at mod init (after the indoor climate, whose table the radiant fallback reads). */
     public static void register() {
@@ -167,8 +169,13 @@ public final class BodyService {
         long tick = server.getTickCount();
         boolean on = applies(server);
         int phase = (int) Math.floorMod(tick, 20L);
+        // a night slept away, a clock set by command: everybody's reading is renewed in this tick, not up to a second later
+        long now = server.overworld() == null ? clock + 1 : server.overworld().getOverworldClockTime();
+        boolean leapt = FeltShown.clockLeapt(clock, now, 1);
+        clock = now;
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             Runtime rt = runtime(p);
+            rt.force |= leapt;
             rt.shown.at(p.getX(), p.getY(), p.getZ());
             if (!rt.force && Math.floorMod(p.getId(), 20) != phase) continue;
             rt.force = false;

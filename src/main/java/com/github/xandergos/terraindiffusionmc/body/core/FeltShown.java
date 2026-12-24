@@ -45,9 +45,14 @@ public final class FeltShown {
      * @param air   whether the weather's simulation holds the air at the player's place
      */
     public void world(long now, long ticks, boolean air) {
-        if (clock != Long.MIN_VALUE && Math.abs(now - clock - ticks) > CLOCK_LEAP || air && !simulated) begin();
+        if (clock != Long.MIN_VALUE && clockLeapt(clock, now, ticks) || air && !simulated) begin();
         clock = now;
         simulated = air;
+    }
+
+    /** Whether a clock that stood at {@code then} has leapt when it stands at {@code now}, {@code ticks} ticks later. */
+    public static boolean clockLeapt(long then, long now, long ticks) {
+        return Math.abs(now - then - ticks) > CLOCK_LEAP;
     }
 
     /** The next values are shown at once. */
