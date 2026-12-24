@@ -44,13 +44,15 @@ final class GroundCheck {
                 new NoiseRouter(o, o, o, o, o, o, o, o, o, o, land, land, o, o, o), null, List.of(), 0, false, false, false, false);
         var m = NoiseBasedChunkGenerator.class.getDeclaredMethod("createFluidPicker", NoiseGeneratorSettings.class);
         m.setAccessible(true);
-        Aquifer.FluidPicker fluids = (Aquifer.FluidPicker) m.invoke(null, settings);
+        Aquifer.FluidPicker fluids = (Aquifer.FluidPicker) m.invoke(null, !Boolean.getBoolean("td.oldlava") ? settings : new NoiseGeneratorSettings(NoiseSettings.create(-2032, 4064, 1, 2), settings.defaultBlock(), settings.defaultFluid(),
+                settings.noiseRouter(), null, List.of(), 0, false, false, false, false)); // (on purpose: the lava line of a world no taller than the game allows)
 
         int per = Integer.getInteger("td.per", 20), set = 0, wrong = 0, done = 0, bases = 0, planted = 0;
-        int[] kinds = new int[7];
+        int[] kinds = new int[9];
         long fastest = Long.MAX_VALUE, sum = 0;
         List<Long> times = new java.util.ArrayList<>();
-        for (String p : System.getProperty("td.places").split(";")) {
+        Waits waits = new Waits(Thread.currentThread(), 5);
+        for (String p : (System.getProperty("td.places").equals("deep") ? deep() : System.getProperty("td.places")).split(";")) {
             int x0 = Integer.parseInt(p.split(",")[0]) & ~255, z0 = Integer.parseInt(p.split(",")[1]) & ~255;
             long t = System.nanoTime();
             var d = LocalTerrainProvider.getInstance().fetchHeightmap(z0, x0, z0 + 256, x0 + 256);
@@ -65,12 +67,14 @@ final class GroundCheck {
                 int q = n * 97 % 256; // spread over the tile
                 ChunkPos at = new ChunkPos((x0 >> 4) + (q & 15), (z0 >> 4) + (q >> 4));
                 ProtoChunk fast = new ProtoChunk(at, UpgradeData.EMPTY, TALL, LightCheck.FACTORY, null);
+                waits.begin();
                 long s = System.nanoTime();
                 TallLand.fill(fast, settings, fluids);
                 s = System.nanoTime() - s;
+                String why = waits.end();
                 sum += s;
                 times.add(s);
-                if (s > 100_000_000) System.out.printf("[ground] slow: %d ms for chunk %s%n", s / 1_000_000, at);
+                if (s > 200_000_000) System.out.printf("[ground] slow: chunk %s at %d, %d: %s%n", at, at.getMinBlockX(), at.getMinBlockZ(), why);
                 fastest = Math.min(fastest, s);
                 boolean whole = n < 1; // set through the column's own method, slow
                 ProtoChunk slow = whole ? new ProtoChunk(at, UpgradeData.EMPTY, TALL, LightCheck.FACTORY, null) : null;
@@ -92,7 +96,7 @@ final class GroundCheck {
                         BlockPos b = new BlockPos(at.getMinBlockX() + 7, y, at.getMinBlockZ() + 3);
                         BlockState was = fast.getBlockState(b);
                         fast.setBlockState(b, Blocks.GLASS.defaultBlockState());
-                        int found = compare(fast, null, at, land, settings, fluids, new int[7]), want = y < 0 ? 1 : 2; // (in the air it is the column's new top as well)
+                        int found = compare(fast, null, at, land, settings, fluids, new int[9]), want = y < 0 ? 1 : 2; // (in the air it is the column's new top as well)
                         planted++;
                         if (found != want) {
                             wrong++;
@@ -109,8 +113,67 @@ final class GroundCheck {
         if (!times.isEmpty()) System.out.printf("[ground] filling a column: half take less than %.2f ms, nine of ten less than %.2f ms, the slowest %.0f ms%n", times.get(times.size() / 2) / 1e6, times.get(times.size() * 9 / 10) / 1e6, times.getLast() / 1e6);
         System.out.printf("[ground] filling a column: mean %.2f ms, fastest %.2f ms; %.1f sections of its own%n", sum / 1e6 / done, fastest / 1e6, kinds[4] / (double) done);
         System.out.printf("[ground] %d blocks planted on purpose, deep in the rock and high in the air%n", planted);
-        System.out.printf("[ground] blocks of lava: %d; columns of the sea whose surface is not at 0: %d%n", kinds[5], kinds[6]);
-        System.out.println("[ground] RESULT " + (wrong + bases + kinds[5] + kinds[6] == 0 && done >= 1 ? "pass" : "FAIL"));
+        System.out.printf("[ground] blocks of lava: %d by the rule, %d in the filled columns; columns of the sea whose surface is not at 0: %d; columns whose ground is lower than -54: %d%n", kinds[5], kinds[7], kinds[6], kinds[8]);
+        System.out.println("[ground] RESULT " + (wrong + bases + kinds[5] + kinds[6] + kinds[7] == 0 && done >= 1 ? "pass" : "FAIL"));
+    }
+
+    /**
+     * Tiles in the sea: over a shelf, on the deepest ground, on the steepest slope under water, and where a slope crosses the row -54, under
+     * which the game has lava in place of water; found on the coarse map, then on the ground of 30 m.
+     */
+    private static String deep() throws Exception {
+        int[] shelf = null, deepest = null;
+        double low = 0;
+        java.util.TreeMap<Double, int[]> steep = new java.util.TreeMap<>(), edge = new java.util.TreeMap<>();
+        for (int a = -2; a < 2; a++) for (int b = -3; b < 3; b++) {
+            float[] e = LocalTerrainProvider.getHydroSurvey(a * 64, b * 64, 64)[0];
+            for (int i = 1; i < 63; i++) for (int j = 1; j < 63; j++) {
+                float h = e[i * 64 + j];
+                if (h >= 0) continue;
+                double d = 0, land = -1e9;
+                for (int k : new int[]{-1, 1, -64, 64}) {
+                    d = Math.max(d, Math.abs(e[i * 64 + j + k] - h));
+                    land = Math.max(land, e[i * 64 + j + k]);
+                }
+                int[] at = {a * 64 + i, b * 64 + j};
+                if (h < low) {
+                    low = h;
+                    deepest = at;
+                }
+                if (shelf == null && h < -90 && h > -250 && d < 40) shelf = at;
+                if (h < -400) steep.put(d, at);
+                if (land > 0 && h < -100) edge.put(land - h, at);
+            }
+        }
+        StringBuilder out = new StringBuilder();
+        for (int[] c : new int[][]{shelf, deepest}) if (c != null) out.append(c[1] * 7_680 + 3_840).append(',').append(c[0] * 7_680 + 3_840).append(';');
+        for (var m : List.of(steep, edge)) {
+            double most = 0;
+            String best = null, text = "";
+            int n = 0;
+            for (int[] c : m.descendingMap().values()) {
+                if (++n > 3) break;
+                float[] e = LocalTerrainProvider.getPipelineData(c[0] * 256, c[1] * 256, c[0] * 256 + 256, c[1] * 256 + 256, false)[0];
+                for (int i = 0; i + 9 <= 256; i += 4) for (int j = 0; j + 9 <= 256; j += 4) {
+                    float lo = 1e9f, hi = -1e9f;
+                    for (int p = 0; p < 81; p++) {
+                        float h = e[(i + p / 9) * 256 + j + p % 9];
+                        lo = Math.min(lo, h);
+                        hi = Math.max(hi, h);
+                    }
+                    boolean fits = m == steep ? hi < -100 : lo < -90 && hi > -54;
+                    if (fits && hi - lo > most) {
+                        most = hi - lo;
+                        best = (c[1] * 7_680 + j * 30) + "," + (c[0] * 7_680 + i * 30);
+                        text = String.format("%.0f to %.0f m over 270 m", lo, hi);
+                    }
+                }
+            }
+            System.out.println("[ground] " + (m == steep ? "steepest under water: " : "steepest across the row -54: ") + best + ", " + text);
+            if (best != null) out.append(best).append(';');
+        }
+        System.out.printf("[ground] places in the sea: %s (deepest cell %.0f m)%n", out, low);
+        return out.toString();
     }
 
     private static int compare(ProtoChunk fast, ProtoChunk slow, ChunkPos at, DensityFunction land, NoiseGeneratorSettings settings, Aquifer.FluidPicker fluids, int[] kinds) {
@@ -128,12 +191,15 @@ final class GroundCheck {
                 if (b.is(Blocks.LAVA)) kinds[5]++;
                 if (!b.isAir()) top = y + 1;
                 if (Heightmap.Types.OCEAN_FLOOR_WG.isOpaque().test(b)) floor = y + 1;
-                if (s[y - WidePos.MIN_Y >> 4].getBlockState(k & 15, y & 15, k >> 4) != b) bad++;
+                BlockState made = s[y - WidePos.MIN_Y >> 4].getBlockState(k & 15, y & 15, k >> 4);
+                if (made != b) bad++;
+                if (made.is(Blocks.LAVA)) kinds[7]++;
                 if (slow != null && !b.isAir()) slow.setBlockState(p.set(x, y, z), b);
             }
             if (fast.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, k & 15, k >> 4) != floor - 1 || fast.getHeight(Heightmap.Types.WORLD_SURFACE_WG, k & 15, k >> 4) != top - 1) bad++;
             TerrainDiffusionDensityFunction.column(x, z, rows);
             if (rows[0] < 0) kinds[0]++;
+            if (rows[0] < -54) kinds[8]++;
             if (rows[0] < 0 && RiverWater.surface(x, z) == Integer.MIN_VALUE && top != 0) kinds[6]++;
             if (RiverWater.surface(x, z) != Integer.MIN_VALUE) kinds[1]++;
             if (rows[1] <= rows[2]) kinds[2]++;

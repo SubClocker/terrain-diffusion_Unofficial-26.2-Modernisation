@@ -35,6 +35,8 @@ final class Real {
 
     static void run(ClientGameTestContext ctx) {
         LinkCheck.keptWindows();
+        Worlds.clocks(ctx);
+        Waits.ticks(50);
         String[] at = System.getProperty("td.spawn").split(",");
         int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
         ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
@@ -63,11 +65,13 @@ final class Real {
             must(diff == 0 && after.size() == before.size(), "after loading " + diff + " of " + before.size() + " columns have other blocks or heights");
             ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
         }
+        Proof.say(Waits.ticks());
         Proof.say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
     }
 
     /** Stands over the place until 9 x 9 columns are there; what they are made of. */
     private static Map<String, Long> place(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int z, String name) {
+        Worlds.clock();
         int ground = sp.getServer().computeOnServer(s -> top(x, z));
         sp.getServer().runCommand("tp @a " + x + ".5 " + (ground + 60) + " " + z + ".5 0 60");
         ctx.waitTicks(10);
@@ -107,6 +111,7 @@ final class Real {
                     sums.size(), lo, hi, own / (double) sums.size(), wrong, all, deep, wet);
         });
         Proof.say(name + String.format(": %.0f s until they stood; ", (System.nanoTime() - t) / 1e9) + text);
+        Proof.say(name + ": " + Worlds.clocks() + "; " + Waits.ticks());
         must(text.contains(" 0 without rock"), name + ": rock down to the world's floor everywhere");
         return sums;
     }
@@ -271,6 +276,7 @@ final class Real {
             double[][] spots = spots(sp, x, z, v * 8);
             for (int i = 0; i < spots.length; i++) {
                 double[] p = spots[i];
+                Worlds.clock();
                 sp.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a %.1f %.1f %.1f %.0f %.0f", p[0] + 0.5, p[1], p[2] + 0.5, p[3], p[4]));
                 ctx.waitTicks(20);
                 long t = System.nanoTime();
