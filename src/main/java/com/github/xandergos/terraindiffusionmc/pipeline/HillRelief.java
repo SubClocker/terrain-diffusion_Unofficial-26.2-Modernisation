@@ -1101,18 +1101,21 @@ final class HillRelief {
                 if (cut != null) e += own - cut[q];
                 double mx = (x0 + c + 0.5) * bm;
                 rocks.at(i, (x0 + c + 0.5) / scale);
-                if (!inside && rocks.hillside < WALLS) continue;
+                // which way the wall rises, and how high the water near it stands
+                float upX = rocks.gx, upZ = rocks.gz, level = inside && water != null ? water.level[r * W2 + c] : -Float.MAX_VALUE;
                 if (cut != null) {
                     float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - around]), Math.abs(cut[q + around])),
                             Math.max(Math.abs(cut[q - around * w]), Math.abs(cut[q + around * w]))));
                     dug = most;
-                    if (inside && most > 1f) {
+                    if (most > 1f) {
                         float nx = z[q + around] - z[q - around], nz = z[q + around * w] - z[q - around * w];
-                        float level = water.level[r * W2 + c];
-                        rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm), smoothstep(1f, 9f, most),
-                                level < -1e6f ? Float.MAX_VALUE : level);
+                        float by = smoothstep(1f, 9f, most);
+                        rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm), by, level < -1e6f ? Float.MAX_VALUE : level);
+                        upX += by * (nx / (2 * around * bm) - upX);
+                        upZ += by * (nz / (2 * around * bm) - upZ);
                     }
                 }
+                if (!inside && rocks.hillside < WALLS) continue;
                 // the hillside eases into gentle ground: no rills on plains
                 float ease = smoothstep(0.025f, 0.09f, rocks.hillside);
                 e = e0 + ease * (e - e0);
@@ -1172,12 +1175,17 @@ final class HillRelief {
                 }
                 e = Math.max(Math.min(0f, e0), e);
                 if (inside) out[r * W2 + c] = e - e0;
-                // (a river's banks stay as they are, and nobody takes his height from there)
-                if (past > 0 && rocks.hillside >= WALLS && dug < 0.05f) {
-                    ground[(r + past) * all + c + past] = e;
+                if (past > 0 && rocks.hillside >= WALLS) {
+                    // (outside the window the cut is known on cells of 7.5 m only: so all take it from there)
+                    ground[(r + past) * all + c + past] = dug < 0.05f || !inside ? e : e - own + cut[q];
                     float even = !inside ? 0f : JOINTS * land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
+                    // a river's banks stay as they are
+                    if (level > -1e6f) even *= smoothstep(20f, 56f, e0 - level);
                     if (even > 0.01f) {
-                        JointFaces.middle(x0 + c, z0 + r, Math.abs(rocks.gx) <= Math.abs(rocks.gz), rocks.thickSandstone(e0), bm, to);
+                        // where a wall runs aslant to the blocks, whole faces along them would leave corners far too high
+                        float ax = Math.abs(upX), az = Math.abs(upZ), aslant = Math.min(ax, az) / Math.max(1e-6f, Math.max(ax, az));
+                        even *= 1f - ASLANT * smoothstep(0.3f, 0.9f, aslant);
+                        JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(e0), bm, to);
                         share[r * W2 + c] = even;
                         from[r * W2 + c] = (to[1] - z0 + past) * all + to[0] - x0 + past;
                         walls = true;
@@ -1202,7 +1210,7 @@ final class HillRelief {
     }
 
     /** Share (0..1) of the turn into even faces, and the slope of a hillside from which its ground counts as a wall's. */
-    private static final float JOINTS = sw("jf", "0"), WALLS = 0.45f;
+    private static final float JOINTS = sw("jf", "0"), WALLS = 0.45f, ASLANT = sw("jfo", "0.65");
 
     private static float sw(String n, String d) {
         return Float.parseFloat(System.getProperty(n, d));

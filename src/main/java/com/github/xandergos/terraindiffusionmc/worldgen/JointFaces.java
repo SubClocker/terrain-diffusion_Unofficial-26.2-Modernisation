@@ -28,9 +28,9 @@ public final class JointFaces {
     /** Mean width of a face (m), and by how much it differs from one stretch to the next (natural logarithm, from end to end). */
     private static final double WIDE = sw("jfw", 19), VARIES = sw("jfs", 0.9);
     /** How many times as wide the faces of thick massive sandstone are, and the stretches with equally close joints there. */
-    private static final double MASSIVE = sw("jfz", 2.4);
+    private static final double MASSIVE = sw("jfz", 1.6);
     /** Share of the pieces with ledges, and the mean depth (m) of a ledge with the face above it. */
-    private static final double LEDGED = sw("jfl", 0.3), DEEP = sw("jfd", 9.4);
+    private static final double LEDGED = sw("jfl", 0.2), DEEP = sw("jfd", 9.4);
     /** How far (m) a face stands before or behind the line of the wall at most: some joint blocks have gone, others not yet. */
     private static final double SETBACK = sw("jfb", 4);
     /** How far (m) from a block, at most, the place lies whose height it takes. */

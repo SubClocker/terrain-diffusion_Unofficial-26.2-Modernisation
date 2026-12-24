@@ -134,9 +134,9 @@ all, for one or a few hundred metres.
 - **Caprock breaks off sharply.** Where beds lie flat and the country is dry, the top bed of a cliff ends in an edge, not in a
   curve: there is little soil to round it, and frost and salt take whole joint blocks. The gentle
   ground above such a rim is carried on outwards to its edge, over the curve, by at most 9 m of height. It needs a wall
-  below and ground flatter than 31° above. Only strong caps have them: sandstone, limestone and lava. Clay, shale, mudstone and red beds, the rock of badlands, wear
-  round and have none, and neither have wet hills or
-  mountainsides that are steep above the cliff too.
+  below and ground flatter than 31° above. Only strong caps have them: sandstone, limestone and lava. Clay, shale, mudstone and
+  red beds, the rock of badlands, wear round and have none, and neither have wet hills or mountainsides that are steep above the
+  cliff too.
 - **Steep mountainsides** keep their ledges on the ribs; the chutes between are full of what fell.
 - **Soil hides beds.** In dry country they begin to show on slopes of 13° and stand out fully from 27°; under forest from
   27° and 45°; where frost keeps the ground bare from 20° and 37°. The old, folded rock of ordinary hills keeps its soil
@@ -155,7 +155,8 @@ wide, and lidar walls turned into blocks do the same. So on slopes of more than 
 wide as its joints stand apart. Each piece runs along the grid and takes over its whole width the heights of the ground at
 its middle; between two pieces is a sharp corner, which makes up for the slant. The pieces differ in width and stand up to
 4 m before or behind the line of the wall, and some break into ledges a few metres deep. Where the wall stands, its height and
-its mean slope stay the same. Clay and shale, gentle ground and the banks a river cut keep their shape. The width is from
+its mean slope stay the same. Clay and shale and gentle ground keep their shape, and so do the lowest 20 m
+above a river or lake; from 56 m above it a gorge has faces like any other wall. The width is from
 lidar ground of 1 m (windows of 900 m, walls of 50 to 62°): how far one can go along a face before it has turned by 20°.
 
 | Place | Rock | Middle | Middle half |
@@ -168,7 +169,10 @@ lidar ground of 1 m (windows of 900 m, walls of 50 to 62°): how far one can go 
 | Canyonlands | sandstone, bedded | 23 m | 14-60 m |
 | Zion | massive sandstone | 52 m | 26-113 m |
 
-The mod uses a mean of 19 m, and never less than three blocks. In sandstone beds 200 m thick and more, as at Zion, it is 46 m.
+The mod uses a mean of 19 m, and never less than three blocks. In sandstone beds 200 m thick and more, as at Zion, it is 30 m: with
+46 m, as measured there, more than a fifth of the tall steps would stand in faces wider than 12 blocks, against 9 % on the real
+ground in blocks. Real faces run aslant to the blocks as often as not and come out in shorter pieces. For the same reason the turn
+into even faces is up to 65 % weaker where a wall runs aslant to the blocks: otherwise the corners between the faces are far too high.
 
 **Great faces.** In granite and gneiss, and more weakly in thick hard beds, the even slope between two ledges is taken up by
 one tall sheer face, 30 to 75 % of the height of a strip some 75 m wide and 200 m long, with slabs above and below it. The
