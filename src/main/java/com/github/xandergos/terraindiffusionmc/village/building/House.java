@@ -1142,7 +1142,7 @@ final class House {
         if (!plain) new Life(sh).dress(low, doorX, up, first().floor() + 1, annex == null || annex.use != Annex.Use.WOOD);
     }
 
-    /** The outside stair in the angle of the L: stone steps to a landing before the door of the living floor. */
+    /** The outside stair in the angle of the L: stone steps, without a rail as posts on steps never join to one, to a landing before the door of the living floor. */
     private void porchStair() {
         int floor = first().floor(), beam = first().beam();
         int z = low2.z0() - 1, end = left ? low.x0() - 1 : low.x1() + 1;   // landing beside the main part
@@ -1154,7 +1154,6 @@ final class House {
                 k.set(x, j, z - q, stair(l.stoneStair, up, false));
                 for (int y = 0; y < j; y++) k.set(x, y, z - q, l.stone.at(x, y, z - q));
             }
-            if (j > 0) k.set(x, j + 1, z - 1, l.fence);
         }
         for (int q = 0; q < 2; q++) {
             for (int y = 0; y < 4; y++) k.set(end, y, z - q, y == 3 ? l.quoin.at(end, y, z - q) : l.stone.at(end, y, z - q));
