@@ -17,7 +17,7 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 public enum BuildingType {
     // ---- dwellings -------------------------------------------------------------------------------------------------
     /** Small poor cottage of one or two rooms: village edge, hamlets, alone by the road. */
-    COTTAGE(Siting.ANY, 4, sizes(9, 8, 9, 10), sleeps(1, 2), plot(1, 8, true, 'B')),
+    COTTAGE(Siting.ANY, 9, sizes(9, 8, 9, 10, 11, 9, 8, 11, 13, 8, 11, 11), sleeps(1, 2, 2, 2, 2, 2), plot(1, 8, true, 'B')),
     /** The common house of the tradition, detached or joined to a neighbour, with a garden. */
     HOUSE(Siting.ANY, 7, sizes(11, 11, 13, 12, 16, 13, 19, 14), sleeps(2, 3, 3, 4), plot(2, 12, true, 'B')),
     /** Narrow, deep two-storey house between party walls, for closed street fronts. */
@@ -25,17 +25,17 @@ public enum BuildingType {
     /** The same with a shop or workshop open to the street on the ground floor. */
     SHOP_HOUSE(Siting.MAIN_STREET, 7, sizes(7, 12, 9, 13), sleeps(1, 2), plot(2, 6, true, 'B')),
     /** Large two-storey house of a merchant or landlord. */
-    HOUSE_TALL(Siting.NEAR_CENTRE, 8, sizes(15, 13, 19, 15), sleeps(3, 4), plot(2, 10, true, 'B')),
+    HOUSE_TALL(Siting.NEAR_CENTRE, 8, sizes(15, 13, 19, 15, 13, 19, 17, 21, 21, 14), sleeps(3, 4, 3, 4, 4), plot(2, 10, true, 'B')),
     /** House behind a street wall with a roofed gate and a yard. The wall line is the front wall. */
     COURTYARD_HOUSE(Siting.NEAR_CENTRE, 7, sizes(15, 17, 19, 20), sleeps(3, 4), plot(1, 6, true, 'B')),
     /** Stone tower with a lower house against it (snowy mountains). */
-    TOWER_HOUSE(Siting.ANY, 15, sizes(13, 13), sleeps(3), plot(1, 6, false, 'B')),
+    TOWER_HOUSE(Siting.ANY, 18, sizes(13, 13, 9, 9, 11, 15, 15, 13, 17, 15), sleeps(3, 2, 3, 3, 3), plot(1, 6, false, 'B')),
     /** Farmhouse of an outlying farmstead or the village edge. */
     FARMHOUSE(Siting.EDGE, 7, sizes(16, 13, 20, 15), sleeps(3, 4), plot(2, 12, false, 'B')),
     /** House and byre in line under one roof, long side away from the street. */
-    CROFT(Siting.EDGE, 5, sizes(9, 15, 10, 18), sleeps(2, 2), plot(1, 10, false, 'R')),
+    CROFT(Siting.EDGE, 7, sizes(9, 15, 10, 18, 9, 13, 12, 17, 8, 15), sleeps(2, 2, 2, 2, 2), plot(1, 10, false, 'R')),
     /** Hut of a shepherd or forester, far from the villages. */
-    HUT(Siting.ROADSIDE, 4, sizes(9, 9), sleeps(1), plot(1, 0, false, (char) 0)),
+    HUT(Siting.ROADSIDE, 9, sizes(9, 9, 7, 7, 8, 10, 11, 9), sleeps(1, 1, 1, 1), plot(1, 0, false, (char) 0)),
 
     // ---- the closed streets of a town --------------------------------------------------------------------------------
     /**
@@ -52,8 +52,8 @@ public enum BuildingType {
     PASSAGE_HOUSE(Siting.NEAR_CENTRE, 12, sizes(9, 11, 11, 13), sleeps(2, 3), plot(2, 0, true, (char) 0)),
 
     // ---- worship and civic -----------------------------------------------------------------------------------------
-    /** Tiny chapel by the road. */
-    WAYSIDE_CHAPEL(Siting.ROADSIDE, 6, sizes(5, 7), sleeps(0), plot(1, 0, false, (char) 0)),
+    /** What stands by a road to stop at: 0 an open chapel, 1 a light in a niche, 2 a chapel with a porch, 3 a round one, 4 a spring under a roof. */
+    WAYSIDE_CHAPEL(Siting.ROADSIDE, 9, sizes(5, 7, 3, 3, 5, 9, 9, 10, 5, 5), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Small chapel (hamlets and small villages). */
     CHAPEL(Siting.CENTRE, 15, sizes(9, 13, 7, 9, 9, 11), sleeps(0, 0, 0), plot(1, 6, false, (char) 0)),
     /** Parish church; the larger one stands in a walled churchyard. Fronts the square or the main street. */
@@ -63,17 +63,17 @@ public enum BuildingType {
     /** The great church of a region, in one rich town only: on the main square, its towers seen from far away. */
     MINSTER(Siting.SQUARE, 74, sizes(33, 57), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Village hall: on the square. */
-    VILLAGE_HALL(Siting.SQUARE, 9, sizes(15, 13), sleeps(0), plot(2, 0, false, (char) 0)),
+    VILLAGE_HALL(Siting.SQUARE, 14, sizes(15, 13, 11, 11, 13, 16, 19, 14, 17, 17), sleeps(0), plot(2, 0, false, (char) 0)),
     /** Hall of a town, on the square: arcade with stalls, ledger, store and lock-up below, council room with its balcony above; bell or clock over it. */
     TOWN_HALL(Siting.SQUARE, 26, sizes(17, 15, 23, 19), sleeps(0, 0), plot(2, 0, false, (char) 0)),
     /** Covered market: a roof on posts or arches, open and walkable from every side; free on the square. */
-    MARKET_HALL(Siting.SQUARE, 6, sizes(9, 13, 11, 17), sleeps(0, 0), plot(0, 0, false, (char) 0)),
+    MARKET_HALL(Siting.SQUARE, 9, sizes(9, 13, 11, 17, 13, 11, 13, 13, 9, 9, 9, 19), sleeps(0), plot(0, 0, false, (char) 0)),
     /** Tavern: on the main street or the square. */
-    TAVERN(Siting.MAIN_STREET, 8, sizes(13, 13, 17, 15), sleeps(2, 3), plot(2, 8, true, 'B')),
+    TAVERN(Siting.MAIN_STREET, 8, sizes(13, 13, 17, 15, 13, 18, 15, 20, 20, 13), sleeps(2, 3, 2, 3, 3), plot(2, 8, true, 'B')),
     /** Wayside inn round a yard: house, coach gate, stables, well. */
-    INN(Siting.ROADSIDE, 9, sizes(17, 19, 23, 23), sleeps(3, 4), plot(1, 6, false, 'B')),
+    INN(Siting.ROADSIDE, 9, sizes(17, 19, 23, 23, 15, 16, 21, 18, 19, 15), sleeps(3, 4, 2, 4, 3), plot(1, 6, false, 'B')),
     /** Toll keeper's house: beside a bridge head or a village entrance. */
-    TOLL_HOUSE(Siting.BRIDGE_HEAD, 6, sizes(7, 7), sleeps(1), plot(1, 4, false, (char) 0)),
+    TOLL_HOUSE(Siting.BRIDGE_HEAD, 9, sizes(7, 7, 9, 9, 7, 10, 11, 9), sleeps(1), plot(1, 4, false, (char) 0)),
 
     // ---- crafts ----------------------------------------------------------------------------------------------------
     SMITHY(Siting.MAIN_STREET, 9, sizes(11, 11, 9, 9, 13, 12, 17, 14, 9, 13), sleeps(1, 0, 1, 2, 1), plot(1, 4, false, 'F')),
@@ -107,49 +107,49 @@ public enum BuildingType {
     CART_SHED(Siting.PLOT, 6, sizes(9, 6, 6, 7, 13, 7), sleeps(0), plot(1, 0, false, 'F')),
     DOVECOTE(Siting.PLOT, 10, sizes(5, 5, 7, 7, 9, 9), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Watermill: on a river or stream bank, the wheel side (its back) over the water. */
-    WATERMILL(Siting.RIVER_BANK, 8, sizes(11, 11), sleeps(1), plot(1, 0, false, 'F')),
+    WATERMILL(Siting.RIVER_BANK, 10, sizes(11, 11, 13, 13, 9, 11, 15, 12, 13, 15), sleeps(1), plot(1, 0, false, 'F')),
     /** Windmill: exposed higher ground at the edge; the sails turn before the front, above head height. */
-    WINDMILL(Siting.HIGH_EDGE, 15, sizes(13, 13), sleeps(1), plot(3, 0, false, (char) 0)),
+    WINDMILL(Siting.HIGH_EDGE, 19, sizes(13, 13, 9, 11, 11, 13, 15, 15, 17, 17), sleeps(1), plot(3, 0, false, (char) 0)),
 
     // ---- industry: where rock, clay, timber or the sea give a living beside the fields ------------------------------------
     /** Mine with an adit: into a slope, the ground rising behind its yard; on level ground it brings its own mound. */
-    MINE_ADIT(Siting.SLOPE, 9, sizes(11, 15), sleeps(0), plot(0, 0, false, 'F')),
+    MINE_ADIT(Siting.SLOPE, 9, sizes(11, 15, 15, 17, 13, 15), sleeps(0), plot(0, 0, false, 'F')),
     /** Mine with a shaft and winding gear, for level ground over ore. */
-    MINE_SHAFT(Siting.EDGE, 9, sizes(13, 13), sleeps(0), plot(1, 0, false, 'F')),
+    MINE_SHAFT(Siting.EDGE, 12, sizes(13, 13, 15, 14), sleeps(0), plot(1, 0, false, 'F')),
     /** Smelting house with its slag heap: near a mine, away from the houses. */
-    SMELTER(Siting.EDGE, 10, sizes(13, 11), sleeps(0), plot(1, 0, false, 'F')),
+    SMELTER(Siting.EDGE, 11, sizes(13, 11, 15, 15, 12, 9), sleeps(0), plot(1, 0, false, 'F')),
     /** Quarry in low benches. */
-    QUARRY(Siting.EDGE, 7, sizes(15, 15), sleeps(0), plot(1, 0, false, 'F')),
+    QUARRY(Siting.EDGE, 7, sizes(15, 15, 17, 19, 13, 15, 19, 17), sleeps(0), plot(1, 0, false, 'F')),
     /** Clay pit, drying roof and brick kiln. */
-    BRICKWORKS(Siting.EDGE, 7, sizes(15, 13), sleeps(0), plot(1, 0, false, 'F')),
+    BRICKWORKS(Siting.EDGE, 9, sizes(15, 13, 17, 16, 15, 15), sleeps(0), plot(1, 0, false, 'F')),
     /** Pottery: workshop, wares and kiln under one roof. */
     POTTERY(Siting.EDGE, 9, sizes(11, 11, 9, 9, 13, 12, 16, 13), sleeps(1, 0, 1, 2), plot(1, 0, false, 'F')),
     /** Charcoal burners in the wood. */
-    CHARCOAL_BURNERS(Siting.EDGE_WOODLAND, 6, sizes(13, 13), sleeps(1), plot(1, 0, false, 'F')),
+    CHARCOAL_BURNERS(Siting.EDGE_WOODLAND, 6, sizes(13, 13, 12, 14, 17, 16), sleeps(1), plot(1, 0, false, 'F')),
     /** Sawmill: the wheel at its back stands over the water. */
-    SAWMILL(Siting.RIVER_BANK, 8, sizes(13, 12), sleeps(0), plot(1, 0, false, 'F')),
+    SAWMILL(Siting.RIVER_BANK, 10, sizes(13, 12, 15, 15, 11, 14, 17, 12), sleeps(0), plot(1, 0, false, 'F')),
     /** Peat cutting on wet, treeless ground. */
-    PEAT_CUTTING(Siting.EDGE, 3, sizes(13, 9), sleeps(0), plot(1, 0, false, 'F')),
+    PEAT_CUTTING(Siting.EDGE, 6, sizes(13, 9, 17, 10, 12, 12), sleeps(0), plot(1, 0, false, 'F')),
     /** Salt pans on a dry, warm shore. */
-    SALT_PANS(Siting.RIVER_BANK, 5, sizes(15, 12), sleeps(0), plot(1, 0, false, 'F')),
+    SALT_PANS(Siting.RIVER_BANK, 7, sizes(15, 12, 19, 13, 12, 14), sleeps(0), plot(1, 0, false, 'F')),
     /** Racks for drying fish on a cold or windy shore. */
-    FISH_RACKS(Siting.RIVER_BANK, 5, sizes(11, 8), sleeps(0), plot(1, 0, false, 'F')),
+    FISH_RACKS(Siting.RIVER_BANK, 7, sizes(11, 8, 15, 9, 9, 11), sleeps(0), plot(1, 0, false, 'F')),
     /** Shed for nets and oars. */
-    NET_SHED(Siting.RIVER_BANK, 6, sizes(7, 8), sleeps(0), plot(1, 0, false, 'F')),
+    NET_SHED(Siting.RIVER_BANK, 9, sizes(7, 8, 12, 9, 8, 10), sleeps(0), plot(1, 0, false, 'F')),
     /** Warehouse of a trading place: the gable with the cart door and the hoist looks onto the quay. */
-    WAREHOUSE(Siting.RIVER_BANK, 13, sizes(9, 13, 11, 15), sleeps(0, 0), plot(1, 0, true, 'F')),
+    WAREHOUSE(Siting.RIVER_BANK, 17, sizes(9, 13, 11, 15, 7, 12, 14, 13, 13, 17, 19, 12), sleeps(0), plot(1, 0, true, 'F')),
 
     // ---- guests and guards ------------------------------------------------------------------------------------------
     /** Large inn of a town, on the square: common room below, guest rooms on two or three floors. */
     HOTEL(Siting.SQUARE, 13, sizes(19, 15, 21, 16), sleeps(5, 6), plot(2, 6, false, 'B')),
     /** Gate over a street, which runs through it from front to back, five wide between the piers ({@code lx} 3 to 7). */
-    GATEHOUSE(Siting.BRIDGE_HEAD, 12, sizes(11, 7), sleeps(0), plot(1, 0, false, (char) 0)),
+    GATEHOUSE(Siting.BRIDGE_HEAD, 17, sizes(11, 7), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Watchtower with a look-out; the guard sleeps on the ground floor. */
-    WATCHTOWER(Siting.HIGH_EDGE, 15, sizes(7, 7), sleeps(1), plot(1, 0, false, (char) 0)),
+    WATCHTOWER(Siting.HIGH_EDGE, 19, sizes(7, 7, 9, 9, 11, 10, 8, 8), sleeps(1), plot(1, 0, false, (char) 0)),
     /** Barracks round a drill yard. */
-    BARRACKS(Siting.NEAR_CENTRE, 8, sizes(21, 17), sleeps(6), plot(1, 0, false, 'F')),
+    BARRACKS(Siting.NEAR_CENTRE, 13, sizes(21, 17, 25, 19, 18, 18, 13, 8, 17, 9), sleeps(6, 6, 6, 4, 6), plot(1, 0, false, 'F')),
     /** Tents of a company behind ditch and palisade, on open ground away from the houses. */
-    ARMY_CAMP(Siting.EDGE, 6, sizes(23, 21), sleeps(6), plot(0, 0, false, 'F')),
+    ARMY_CAMP(Siting.EDGE, 6, sizes(23, 21, 19, 21), sleeps(6), plot(0, 0, false, 'F')),
 
     // ---- lights for ships -------------------------------------------------------------------------------------------
     /** Light on a headland or a flat shore with its keepers' house and yard: the front looks inland, the back to the sea ({@link BuildingSite#light} sets the height). */
@@ -163,9 +163,27 @@ public enum BuildingType {
     /** Short stone quay with steps and crane, or a slip with its boat: the front on the land, the ground level one block above the water. */
     LANDING(Siting.RIVER_BANK, 7, sizes(9, 13, 9, 13), sleeps(0, 0), plot(0, 0, false, (char) 0)),
 
+    // ---- monasteries -------------------------------------------------------------------------------------------------
+    /** Ranges of a monastery: two rows, two angles, two open yards, two closed ones, three garths beside a church. The front looks to the open side of the yard or to the church; {@link BuildingSite#side} 'C' leaves the yard to the planner. */
+    CLOISTER(Siting.PLOT, 27, sizes(21, 12, 33, 12, 25, 23, 33, 29, 31, 25, 41, 33, 33, 31, 45, 43, 31, 25, 35, 29, 39, 33), sleeps(3, 5, 4, 6, 6, 8, 8, 12, 6, 8, 10), plot(1, 0, false, (char) 0)),
+    /** Cells of monks who live by themselves: with a chapel under the same roof; a round hut of dry stones; one of a row behind a covered walk with a walled garden (joined left and right); two under one roof. */
+    HERMITAGE(Siting.PLOT, 9, sizes(9, 12, 7, 7, 7, 13, 13, 9), sleeps(1, 1, 1, 2), plot(1, 0, false, (char) 0)),
+    /** Gate in the wall of a monastery, the way through along the depth: an arch, a house over the way, a tower with a bell (the way left of its middle). */
+    ABBEY_GATE(Siting.PLOT, 22, sizes(7, 5, 15, 9, 11, 9), sleeps(0, 1, 1), plot(0, 0, false, (char) 0)),
+    /** Wine press, winery with casks, brewhouse, oil mill. */
+    PRESS_HOUSE(Siting.EDGE, 11, sizes(11, 9, 15, 11, 15, 10, 11, 9), sleeps(0), plot(1, 0, false, 'F')),
+    /** Hives on shelves under a lean-to, the front to the sun. */
+    BEE_HOUSE(Siting.PLOT, 6, sizes(7, 4, 11, 4), sleeps(0), plot(0, 0, false, 'F')),
+
     // ---- street furniture with a footprint --------------------------------------------------------------------------
     MARKET_STALL(Siting.SQUARE, 3, sizes(3, 3, 5, 3), sleeps(0, 0), plot(0, 0, false, 'F')),
-    WELL(Siting.SQUARE, 5, sizes(3, 3, 5, 5), sleeps(0, 0), plot(0, 0, false, (char) 0));
+    WELL(Siting.SQUARE, 5, sizes(3, 3, 5, 5), sleeps(0, 0), plot(0, 0, false, (char) 0)),
+
+    // ---- ranges for a garrison, in the ward of a castle or beside a gate; the planner never puts them at a street by itself ----
+    /** Racks, chests and the grinding bench behind thick walls. */
+    ARMOURY(Siting.PLOT, 9, sizes(9, 8, 11, 9, 7, 7), sleeps(0), plot(1, 0, true, (char) 0)),
+    /** A small warm room for the watch. */
+    GUARDROOM(Siting.PLOT, 8, sizes(7, 7, 9, 8, 8, 7), sleeps(1), plot(1, 0, true, (char) 0));
 
     /** Where in a settlement a type is sited (the planner's rule; see {@code SettlementPlanner}). */
     public enum Siting {
@@ -245,6 +263,20 @@ public enum BuildingType {
     /** Number of size variants. */
     public int variants() {
         return sizes.length;
+    }
+
+    /**
+     * The size that suits a place: {@code means} from 0 (a poor hamlet) to 1 (a rich town) picks from the smallest to the largest
+     * ground plan, {@code die} (0 to 1) lets neighbours differ by a step or so.
+     */
+    public int sizeFor(double means, double die) {
+        int n = sizes.length;
+        if (n == 1) return 0;
+        Integer[] by = new Integer[n];
+        for (int i = 0; i < n; i++) by[i] = i;
+        java.util.Arrays.sort(by, java.util.Comparator.comparingInt(i -> sizes[i][0] * sizes[i][1]));
+        double span = Math.max(1.6, 0.6 * n);
+        return by[(int) Math.max(0, Math.min(n - 1, Math.round(means * (n - 1) + (die - 0.5) * span)))];
     }
 
     /** Footprint width (along the front) of a size variant. */

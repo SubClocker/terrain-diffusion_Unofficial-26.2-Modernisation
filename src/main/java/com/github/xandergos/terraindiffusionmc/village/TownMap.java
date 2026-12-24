@@ -70,6 +70,10 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
                 case "HOTEL" -> "Large inn";
                 case "TENEMENT" -> "House of flats";
                 case "PASSAGE_HOUSE" -> "House over a lane";
+                case "CLOISTER" -> "Monks' house";
+                case "PRESS_HOUSE" -> "Wine and oil press";
+                case "BEE_HOUSE" -> "Beehives";
+                case "GUARDROOM" -> "Guard room";
                 default -> null;
             };
             return s != null ? s : type.isEmpty() ? "Building" : type.charAt(0) + type.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ');
@@ -99,7 +103,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
                 case "VILLAGE_HALL", "TOWN_HALL" -> "hall";
                 case "MARKET_HALL" -> "market";
                 case "TAVERN", "INN", "HOTEL" -> "inn";
-                case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP" -> "watch";
+                case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP", "ABBEY_GATE", "ARMOURY", "GUARDROOM" -> "watch";
                 case "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON" -> "light";
                 default -> null;
             };
@@ -109,14 +113,15 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
     /** Null for a type nobody has sorted in here yet. By name, as the files have it. */
     static Use use(String type) {
         return switch (type) {
-            case "COTTAGE", "HOUSE", "ROW_HOUSE", "HOUSE_TALL", "COURTYARD_HOUSE", "TOWER_HOUSE", "HUT", "CORNER_HOUSE", "TENEMENT", "PASSAGE_HOUSE" -> Use.HOME;
+            case "COTTAGE", "HOUSE", "ROW_HOUSE", "HOUSE_TALL", "COURTYARD_HOUSE", "TOWER_HOUSE", "HUT", "CORNER_HOUSE", "TENEMENT", "PASSAGE_HOUSE", "CLOISTER", "HERMITAGE" -> Use.HOME;
             case "FARMHOUSE", "CROFT", "GRANARY", "ROOT_CELLAR", "BARN", "HAY_BARN", "STABLE", "COOP", "DOVECOTE" -> Use.FARM;
             case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH", "TOWN_CHURCH", "MINSTER" -> Use.CHURCH;
             case "VILLAGE_HALL", "TOWN_HALL", "MARKET_HALL", "TAVERN", "INN", "HOTEL" -> Use.PUBLIC;
             case "SHOP_HOUSE", "SMITHY", "BAKEHOUSE", "SMOKEHOUSE", "WASH_HOUSE", "TANNERY", "WOODCUTTER_YARD", "KILN", "BOAT_SHED", "WATERMILL", "WINDMILL",
                  "MINE_ADIT", "MINE_SHAFT", "SMELTER", "QUARRY", "BRICKWORKS", "POTTERY", "CHARCOAL_BURNERS", "SAWMILL", "PEAT_CUTTING", "SALT_PANS",
-                 "FISH_RACKS", "NET_SHED", "WAREHOUSE" -> Use.WORKSHOP;
-            case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP", "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON" -> Use.GUARD;
+                 "FISH_RACKS", "NET_SHED", "WAREHOUSE", "PRESS_HOUSE", "BEE_HOUSE" -> Use.WORKSHOP;
+            case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP", "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON", "ABBEY_GATE", "ARMOURY",
+                 "GUARDROOM" -> Use.GUARD;
             case "SHED", "CART_SHED", "MARKET_STALL", "WELL", "LANDING" -> Use.SMALL;
             default -> null;
         };

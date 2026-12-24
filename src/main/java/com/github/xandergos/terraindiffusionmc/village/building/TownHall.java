@@ -288,6 +288,7 @@ final class TownHall {
             high = Math.max(high, from[i][j]);
         }
         if (bell == 0) bell = high + (n == 5 ? 5 : 2); else bell = Math.max(bell, high + 4);
+        if (n == 5) bell += 1;   // the dial over the gable of the front
         if (sheer) for (int x = cx - r; x <= cx + r; x++) for (int y = plate; y < plate + 4; y++) if (cz - r > 0) k.set(x, y, cz - r - 1, Frame.AIR);
         boolean stone = wall == Wall.STONE && form == Form.TOWER, clay = form == Form.COURT || form == Form.TOWER && !stone;
         Paint skin = stone ? l.stone : clay ? l.infill : form == Form.BOARDS ? l.boards : n == 5 && form == Form.FRAME ? l.infill : l.boards;
@@ -306,8 +307,13 @@ final class TownHall {
             boolean seen = true;
             for (int i = 1; i < 4; i++) { int t = k.roofTopY(a.px(i, 1), a.pz(i, 1)); seen &= Kit.full(a.at(i, bell - 4, 0)) && k.free(a.px(i, 1), bell - 4, a.pz(i, 1)) && (t < bell - 4 || t > 90); }
             if (!seen) continue;
-            for (int i = 1; i < 4; i++) for (int y = bell - 4; y < bell - 1; y++) a.set(i, y, 0, B(i == 2 && y == bell - 3 ? "chiseled_quartz_block" : "smooth_quartz"));
-            a.set(2, bell - 3, 1, facing(B("polished_blackstone_button"), Direction.NORTH).trySetValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL));
+            for (int i = 1; i < 4; i++) for (int y = bell - 4; y < bell - 1; y++) a.set(i, y, 0, B("polished_blackstone"));   // dark, in a light frame, with hands of copper: that is still a clock from the far side of the square
+            for (int i = 0; i < 5; i++) for (int y = bell - 5; y < bell; y += i % 4 == 0 ? 1 : 4) if (Kit.full(a.at(i, y, 0))) a.set(i, y, 0, B("smooth_quartz"));
+            // two hands, the hour the same on every side: one up or down, one to the left or right
+            boolean up = k.roll(205) < 0.6, right = k.roll(206) < 0.5;
+            a.set(2, bell - 3, 1, facing(B("birch_button"), Direction.NORTH).trySetValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL));
+            a.set(2, up ? bell - 2 : bell - 4, 1, hand(up ? 1 : -1, 0));
+            a.set(right ? 3 : 1, bell - 3, 1, hand(0, right ? 1 : -1));
         }
         k.set(cx, bell - 2, cz, hanging(B("lantern")));
         k.set(cx, bell + open - 1, cz, B("bell").trySetValue(BlockStateProperties.BELL_ATTACHMENT, net.minecraft.world.level.block.state.properties.BellAttachType.CEILING));
@@ -327,6 +333,11 @@ final class TownHall {
     // ================================================================================================= stair
 
     /** A stair {@code wide} cells wide from offset {@code start} away from the axis, up to the floor above row {@code ceiling}. */
+    /** A hand of the clock, from the middle up (1) or down (-1), or along the face: a rod of copper, its thick end outwards. */
+    private static BlockState hand(int up, int along) {
+        return B("waxed_lightning_rod").trySetValue(BlockStateProperties.FACING, up > 0 ? Direction.UP : up < 0 ? Direction.DOWN : along > 0 ? Direction.WEST : Direction.EAST);
+    }
+
     private void flight(int start, int z, int wide, int y, int ceiling) {
         for (int i = 0; i < wide; i++) f.flight(x(start), y, z + i, on().getOpposite(), ceiling + 1 - y, l.boardStair, y == 0 ? l.board : null);
     }
@@ -534,7 +545,7 @@ final class TownHall {
         if (l.flat) {
             sh.flat(b, List.of(), plate, false);
             for (int i = m - 3; i <= m + 3; i++) { a.paint(i, plate + 2, l.infill); a.set(i, plate + 3, 0, Math.abs(i - m) == 3 || Math.abs(i - m) == 1 ? l.infill.at(a.px(i, 0), 9, 2) : bottom(l.infillSlab)); }
-            belfry(x(half - 1), b.z1() - 2, big ? 5 : 3, false, 0);
+            belfry(x(half - 1), b.z1() - 2, big ? 5 : 3, false, big ? 20 : 0);   // over all roofs of the town
         } else {
             sh.cover(plate + 1, true, new Shell.Part(b, true, Shell.HIP, 1, 1));
             sh.ceiling(b, plate);
@@ -575,10 +586,20 @@ final class TownHall {
         for (int o : new int[]{p0, p1}) for (int z : new int[]{za + 1, zp}) for (int y = 0; y < 3; y++) k.set(x(o), y, z, y == 0 ? l.p.dressed() : l.fence);
         k.set(x((p0 + p1) / 2), 2, za + 3, hanging(B("lantern")));
         Room yard = in.room(box(-half, za + 1, half, zp), 0, 3, new int[]{x(1), za + 1}, new int[]{x(0), za + 1}, new int[]{x(0), za + 2});
-        yard.anywhere(B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
-        for (int i = 0; i < 3; i++) yard.anywhere(stair(l.boardStair, Direction.NORTH, false));
+        for (int o = -half; o <= half; o++) for (int z = za + 1; z <= zp; z++) k.set(x(o), -1, z, Math.floorMod(o, 4) == 0 || (z - za) % 4 == 0 ? l.p.dressed() : k.rnd() < 0.8 ? l.infill.at(x(o), 0, z) : l.p.dressed());   // paved in squares
+        // a tree in the ground, and in a large court a basin before it
+        shade(x(big ? -1 : -half + 2), big ? zp - 1 : zp);
+        yard.keep(x(big ? -1 : -half + 2), big ? zp - 1 : zp);
+        if (big) for (int o = -half + 2; o < -half + 7; o++) for (int z = zp - 3; z <= zp; z++) {
+            boolean rim = o == -half + 2 || o == -half + 6 || z == zp - 3 || z == zp;
+            k.set(x(o), -2, z, l.p.dressed());
+            k.set(x(o), -1, z, rim ? l.p.dressed() : B("water"));
+            if (rim && z == zp) k.set(x(o), 0, z, bottom(l.p.dressedSlab()));
+            yard.keep(x(o), z);
+        } else yard.anywhere(B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
+        for (int o = (p0 + p1) / 2 - 1; o <= (p0 + p1) / 2 + 1; o++) if (yard.fits(x(o), zp)) yard.put(x(o), zp, stair(l.boardStair, Direction.SOUTH, false));   // a bench in the shade
         yard.anywhere(Inside.barrel());
-        for (int o = -half + 1; o < -2; o++) if (yard.fits(x(o), zp)) {   // a bed along the wall
+        if (!big) for (int o = -half + 3; o < -2; o++) if (yard.fits(x(o), zp)) {   // a bed along the wall
             k.set(x(o), -1, zp, B("grass_block"));
             double u = k.rnd();
             yard.put(x(o), zp, B(u < 0.4 ? "azalea" : u < 0.65 ? "flowering_azalea" : u < 0.85 ? "fern" : "red_tulip"));
@@ -627,6 +648,15 @@ final class TownHall {
         for (int i = m - 1; i <= m + 1; i++) a.set(i, ground, 0, Frame.log(l.post, Direction.Axis.X));
         a.set(m, beam - 2, 1, hanging(B("lantern")));
         k.set(a.px(m, 1), beam - 1, a.pz(m, 1), l.infill.at(a.px(m, 1), beam - 1, 1));
+    }
+
+    /** A tree with a flat crown over a court. */
+    private void shade(int x, int z) {
+        k.set(x, -1, z, B("grass_block"));
+        if (k.tree(x, 0, z, l.t)) return;
+        String kind = l.t == Tradition.STEPPE ? "oak" : "acacia";
+        for (int y = 0; y < 4; y++) k.set(x, y, z, B(kind + "_log"));
+        for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) for (int y = 3; y < 5; y++) if (Math.abs(i) + Math.abs(j) < (y == 3 ? 4 : 3) && k.free(x + i, y, z + j)) k.put(x + i, y, z + j, B(kind + "_leaves"));
     }
 
     private void storeyOfCourt() {

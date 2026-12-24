@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -183,7 +184,7 @@ public final class CliffRelief {
     private static final int WALK = 12;
 
     private static ColumnState step(ColumnState c, int k, int sign) {
-        int px = Math.round(c.x + sign * k * c.ux), pz = Math.round(c.z + sign * k * c.uz);
+        int px = (int) Math.round(ExactPlaces.of(c.x, sign * k * c.ux)), pz = (int) Math.round(ExactPlaces.of(c.z, sign * k * c.uz));
         return column(px, pz, heightAt(px, pz));
     }
 
@@ -248,13 +249,13 @@ public final class CliffRelief {
 
     private static float shifted(int x, int y, int z, ColumnState c) {
         float d = c.amp * Math.max(-1.3f, Math.min(1.3f,
-                hardness(x, z, y, c) + 0.3f * ROUGH.GetNoise(x / 20f, y / 8f, z / 20f)));
+                hardness(x, z, y, c) + 0.3f * ROUGH.at(x / 20.0, y / 8f, z / 20.0)));
         if (c.notchDepth > 0f) {
             float t = (y - c.notchY) / c.notchHalf;
             if (t > -1.6f && t < 2.5f) {
                 // rounded roof, flatter floor: the notch is cut from the bottom up
                 float prof = t < 0f ? 1f - t * t / 2.56f : (float) Math.exp(-0.5 * t * t);
-                d -= c.notchDepth * prof * (0.8f + 0.25f * ROUGH.GetNoise(x / 16f + 31f, z / 16f - 17f));
+                d -= c.notchDepth * prof * (0.8f + 0.25f * ROUGH.at(ExactPlaces.of(x / 16.0) + 31f, ExactPlaces.of(z / 16.0) - 17f));
             }
         }
         for (int k = 0; k < c.alcoveCount; k++) {
@@ -272,10 +273,10 @@ public final class CliffRelief {
         if (d == 0f) return c.surface;
         // a row moved in (out) is as low (high) as the lowest (highest) ground along the way, so a
         // cut never stops at the far wall of a narrow canyon
-        float shifted = heightBilinear(x + d * c.ux, z + d * c.uz);
+        float shifted = heightBilinear(ExactPlaces.of(x, d * c.ux), ExactPlaces.of(z, d * c.uz));
         for (int k = 1; k <= 2; k++) {
             float t = k / 3f;
-            float h = heightBilinear(x + t * d * c.ux, z + t * d * c.uz);
+            float h = heightBilinear(ExactPlaces.of(x, t * d * c.ux), ExactPlaces.of(z, t * d * c.uz));
             shifted = d < 0f ? Math.min(shifted, h) : Math.max(shifted, h);
         }
         return shifted;
@@ -326,8 +327,8 @@ public final class CliffRelief {
         float extra = c.notchDepth;
         for (int k = 0; k < c.alcoveCount; k++) extra = Math.max(extra, c.alcoves[6 * k + 5]);
         float reach = 1.3f * c.amp + extra + 0.5f;
-        float a = heightBilinear(x - reach * c.ux, z - reach * c.uz);
-        float b = heightBilinear(x + reach * c.ux, z + reach * c.uz);
+        float a = heightBilinear(ExactPlaces.of(x, -reach * c.ux), ExactPlaces.of(z, -reach * c.uz));
+        float b = heightBilinear(ExactPlaces.of(x, reach * c.ux), ExactPlaces.of(z, reach * c.uz));
         c.lo = (int) Math.floor(Math.min(a, Math.min(b, surface))) - 1;
         c.hi = (int) Math.ceil(Math.max(a, Math.max(b, surface))) + 1;
         c.lo = Math.min(c.lo, (int) Math.floor(c.foot) - 2);
@@ -354,14 +355,14 @@ public final class CliffRelief {
         float foot = c.surface;
         int fx = x, fz = z;
         for (int k = 3; k <= 10; k += 2) {
-            int sx = Math.round(x - k * c.ux), sz = Math.round(z - k * c.uz);
+            int sx = (int) Math.round(ExactPlaces.of(x, -k * c.ux)), sz = (int) Math.round(ExactPlaces.of(z, -k * c.uz));
             int h = heightAt(sx, sz);
             if (h < foot) { foot = h; fx = sx; fz = sz; }
         }
         c.foot = foot;
         int water = waterAt(fx, fz);
         int sea = HeightConverter.seaLevel();
-        float faceHeight = heightBilinear(x + 6 * c.ux, z + 6 * c.uz) - foot;
+        float faceHeight = heightBilinear(ExactPlaces.of(x, 6 * c.ux), ExactPlaces.of(z, 6 * c.uz)) - foot;
         if (faceHeight >= 5f) {
             if (water != Integer.MIN_VALUE) {
                 c.dryAbove = water;
@@ -399,16 +400,17 @@ public final class CliffRelief {
                 // this column's own face, so it sits on whatever cliff passes near the point
                 double pxm = (ci + a + 0.2 + 0.6 * unit(h >>> 13)) * ALCOVE_CELL_M;
                 double pzm = (cj + b + 0.2 + 0.6 * unit(h >>> 26)) * ALCOVE_CELL_M;
-                float px = (float) (pxm / res), pz = (float) (pzm / res);
+                double px = ExactPlaces.of(pxm / res), pz = ExactPlaces.of(pzm / res);
                 float halfW = (14f + 18f * (float) unit(h >>> 45)) / res;
                 float halfH = (6f + 8f * (float) unit(h >>> 39)) / res;
                 // along the wall (perpendicular to the slope) within the half width; across it within a cell
-                float along = (x - px) * -c.uz + (z - pz) * c.ux;
-                float across = (x - px) * c.ux + (z - pz) * c.uz;
+                float fromX = (float) (x - px), fromZ = (float) (z - pz);
+                float along = fromX * -c.uz + fromZ * c.ux;
+                float across = fromX * c.ux + fromZ * c.uz;
                 if (Math.abs(along) >= halfW || Math.abs(across) > ALCOVE_CELL_M / res) continue;
                 // its height on the wall is fixed by the face around the cell's point, the same for
                 // every column, so an alcove is one recess and not a stack of holes up the slope
-                float lowP = heightAt(Math.round(px), Math.round(pz)), topP = lowP;
+                float lowP = heightAt((int) Math.round(px), (int) Math.round(pz)), topP = lowP;
                 for (int r = 6; r <= 18; r += 6) {
                     for (int q = 0; q < 8; q++) {
                         double ang = q * Math.PI / 4;
@@ -473,9 +475,9 @@ public final class CliffRelief {
         return HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
     }
 
-    static float heightBilinear(float fx, float fz) {
+    static float heightBilinear(double fx, double fz) {
         int x0 = (int) Math.floor(fx), z0 = (int) Math.floor(fz);
-        float tx = fx - x0, tz = fz - z0;
+        float tx = (float) (fx - x0), tz = (float) (fz - z0);
         float h00 = heightAt(x0, z0), h10 = heightAt(x0 + 1, z0);
         float h01 = heightAt(x0, z0 + 1), h11 = heightAt(x0 + 1, z0 + 1);
         return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;

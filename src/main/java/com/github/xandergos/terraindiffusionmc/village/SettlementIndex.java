@@ -212,10 +212,15 @@ public final class SettlementIndex {
         SettlementPlanner.clearCache();
         RoadNetwork.clear();
         RoadTile.clear();
+        RoadBook.clear();
         Terrain.clear();
         SettlementVeto.clear();
         CoastLights.clear();
+        Monasteries.clear();
+        Castles.clear();
         LightStand.clear();
+        MonasteryStand.clear();
+        CastleStand.clear();
     }
 
     /** Width (blocks) of the candidate cells. */
@@ -291,6 +296,7 @@ public final class SettlementIndex {
 
     /** A world is opened: its list is kept in {@code folder} (null: nowhere), and {@code mainThread} never waits. */
     public static void open(java.nio.file.Path folder, Thread mainThread) {
+        RoadBook.finish();
         SettlementStore.open(folder);
         clear();
         main = mainThread;
@@ -298,6 +304,7 @@ public final class SettlementIndex {
 
     /** The world is closed: what was decided and not written yet is written. */
     public static void close() {
+        RoadBook.finish();
         SettlementStore.open(null);
         main = null;
     }
@@ -374,6 +381,9 @@ public final class SettlementIndex {
         if (other != null) {
             if (other.early) LocalTerrainProvider.Behind.hurry();
             r = other.region.join();
+            // (work ahead of time ends when the world is closed; who still needs the region, for a chunk that is finished and
+            // saved, makes it himself then)
+            if (r == null && other.early && h.still()) return region(cx, cz, true);
             if (r == null) MISSED.get()[0] = true;
             return r;
         }
@@ -486,7 +496,7 @@ public final class SettlementIndex {
         return r;
     }
 
-    private static int footprint(int core) {
+    static int footprint(int core) {
         return (int) Math.round(core * Math.sqrt(5.0));
     }
 
@@ -818,6 +828,12 @@ public final class SettlementIndex {
     private static double toRange(int cx, int cz, Cand c, int shift, int x, int z) {
         double[] q = range(cx, cz, c);
         return Math.hypot(Math.max(0, Math.max(q[0] + shift - x, x - q[2] - shift)), Math.max(0, Math.max(q[1] - z, z - q[3])));
+    }
+
+    /** Blocks from (x, z) to the outermost field of a listed settlement, wherever within its range that comes to stand. */
+    static double toFields(Placed p, int x, int z) {
+        double[] q = range((int) (p.s.id >> 32), (int) p.s.id, p.s.x, p.s.z, p.s.livelihood.bySea(), p.s.kind);
+        return Math.hypot(Math.max(0, Math.max(q[0] + p.shiftX - x, x - q[2] - p.shiftX)), Math.max(0, Math.max(q[1] - z, z - q[3]))) - p.s.radius;
     }
 
     private static int reachOf(Cand c) {

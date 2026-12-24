@@ -23,7 +23,7 @@ import static com.github.xandergos.terraindiffusionmc.village.building.Kit.top;
  */
 final class Life {
     /** What the household makes or keeps beside its fields; most have none. */
-    private enum Trade { NONE, COOPER, POTTER, WEAVER, CARPENTER, CARTER, HERBS, BEES }
+    private enum Trade { NONE, COOPER, BENCH, WEAVER, CARPENTER, CARTER, HERBS, BEES }
 
     private final Shell sh;
     private final Kit k;
@@ -43,6 +43,7 @@ final class Life {
      * @param stack firewood is still to be stacked (no shed for it)
      */
     void dress(Box low, int door, Box up, int row, boolean stack) {
+        if (Mud.built(l)) new Mud(sh).paint(low, up);
         walledUp(up, row);
         if (door >= low.x0()) dateStone(f.face(low, Direction.NORTH), door - low.x0());
         k.apart(40, () -> {
@@ -50,20 +51,21 @@ final class Life {
             Face front = f.face(low, Direction.NORTH), high = f.face(up, Direction.NORTH);
             int di = door - low.x0();
             if (k.roll(63) < 0.22 && (l.t == Tradition.COAST || l.t == Tradition.INLAND || l.t == Tradition.WET_HILLS || l.t == Tradition.STEPPE)) pergola(front, di);
-            trade(front, low);
+            trade(front, low, di);
             if (l.wealth > 0 && l.repair > 1 && k.roll(64) < (l.flat ? 0.12 : l.wealth == 2 ? 0.75 : 0.42)) sills(high, row);
             else if (k.roll(64) > 0.86) airing(high, row);
             if (l.wealth > 0) lamp(front, di);
             if (k.s.type() == BuildingType.SHOP_HOUSE) awning(front, di);
             if (l.repair == 3 && k.roll(69) < 0.3) scaffold(low);
             if (stack && l.smoke) firewood(low);
+            if (herbs >= 0 && walk(front, herbs, di)) front.set(herbs, 0, 1, B("composter"));
             if (k.roll(65) < 0.07) for (int i = 1; i < front.n - 1; i++) if (front.at(i, 0, 1).getBlock() instanceof net.minecraft.world.level.block.StairBlock) { k.animal(front.px(i, 1), 1, front.pz(i, 1), "cat"); break; }
         });
     }
 
     /** A window on a side or at the back that was walled up long ago, in some houses; at every rank the same one. */
     private void walledUp(Box b, int row) {
-        if (k.roll(61) > 0.17) return;
+        if (k.roll(61) > 0.17 || k.s.side() != 0) return;   // at a corner the sides are fronts too
         for (Direction q : k.roll(66) < 0.5 ? new Direction[]{Direction.EAST, Direction.WEST, Direction.SOUTH} : new Direction[]{Direction.WEST, Direction.SOUTH, Direction.EAST}) {
             Face a = f.face(b, q);
             List<Integer> at = new ArrayList<>();
@@ -137,13 +139,23 @@ final class Life {
         return s;
     }
 
-    private void trade(Face front, Box low) {
+    /** Where the herb grower's bin may stand on the front wall, nearest the door; -1 for none. */
+    private int herbs = -1;
+
+    /** Whether one gets along the wall from the door to a cell before it. */
+    private boolean walk(Face a, int i, int di) {
+        if (di < 1 || di > a.n - 2 || i == di) return false;
+        for (int s = Integer.signum(di - i), c = i + s; c != di + s; c += s) if (!a.free(c, 0, 1) || !a.free(c, 1, 1)) return false;
+        return true;
+    }
+
+    private void trade(Face front, Box low, int di) {
         double q = k.roll(60) * 16;
         Trade t = q < Trade.values().length - 1 ? Trade.values()[1 + (int) q] : Trade.NONE;
-        if (t == Trade.NONE || k.s.type() == BuildingType.TAVERN || k.s.type() == BuildingType.INN) return;
+        if (t == Trade.NONE || k.s.type() == BuildingType.TAVERN || k.s.type() == BuildingType.INN || !k.s.type().dwelling()) return;
         List<Integer> s = spots(front, 3);
         Face a = front;
-        if (s.size() < 2 || t == Trade.BEES) {   // no room at the street, or better away from it
+        if (s.size() < 2 || t == Trade.BEES || t == Trade.CARTER || t == Trade.WEAVER) {   // no room at the street, or better away from it
             Face side = f.face(low, k.chance(0.5) ? Direction.EAST : Direction.WEST);
             List<Integer> o = spots(side, 3);
             if (!o.isEmpty()) { a = side; s = o; }
@@ -153,11 +165,11 @@ final class Life {
             int i = s.get(j);
             switch (t) {
                 case COOPER -> { a.put(i, 0, 1, Inside.barrel()); if (j == 0) a.put(i, 1, 1, facing(B("barrel"), Direction.NORTH)); }
-                case POTTER -> a.put(i, 0, 1, B("decorated_pot"));
-                case WEAVER -> { if (j == 0) a.put(i, 0, 1, B(l.cloth + "_wool")); else if (j == 1) a.put(i, 0, 1, B("white_wool")); }
+                case BENCH -> { if (j < 2) a.put(i, 0, 1, stair(l.boardStair, Direction.SOUTH, false)); }
+                case WEAVER -> { a.put(i, 0, 1, l.fence); a.put(i, 1, 1, B((j == 1 ? "white" : l.cloth) + "_carpet")); }   // lengths of cloth over a rail
                 case CARPENTER -> { a.put(i, 0, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); if (j > 0) a.put(i, 1, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); }
                 case CARTER -> a.put(i, 0, 1, j == 1 ? Inside.barrel() : B("hay_block"));
-                case HERBS -> a.put(i, 0, 1, j == 0 ? B("composter") : Inside.barrel());
+                case HERBS -> { a.put(i, 0, 1, Inside.barrel()); if (a == front && (herbs < 0 || Math.abs(i - di) < Math.abs(herbs - di))) herbs = i; }
                 case BEES -> { if (j < 2) a.put(i, 0, 1, facing(B("beehive"), Direction.NORTH)); }
                 default -> { }
             }
@@ -178,11 +190,11 @@ final class Life {
         }
     }
 
-    /** A rug or a sheet over the sill of one window. */
+    /** A sheet or a blanket over the sill of one window, of undyed cloth: a coloured one looks like a hole in the wall from afar. */
     private void airing(Face a, int row) {
         for (int i = 1; i < a.n - 1; i++)
             if (row > 2 && pane(a, i, row) && a.plot(i, 1) && a.free(i, row - 1, 1) && a.free(i, row - 2, 1) && Kit.full(a.at(i, row - 1, 0))) {
-                a.put(i, row - 1, 1, facing(B((k.chance(0.5) ? "white" : l.cloth) + "_wall_banner"), Direction.NORTH));
+                a.put(i, row - 1, 1, facing(B((k.chance(0.5) ? "white" : "light_gray") + "_wall_banner"), Direction.NORTH));
                 return;
             }
     }

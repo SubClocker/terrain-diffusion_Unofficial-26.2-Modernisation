@@ -128,8 +128,10 @@ public final class Trades {
         for (int dz = -r; dz <= r; dz += r)
             for (int dx = -r; dx <= r; dx += r) {
                 if (t.wet(x + dx, z + dz) && !wet(b)) return 0;
-                lo = Math.min(lo, t.ground(x + dx, z + dz));
-                hi = Math.max(hi, t.ground(x + dx, z + dz));
+                // what stands in the water stands at its surface, however deep the bed lies
+                int g = t.wet(x + dx, z + dz) ? t.wy[t.near(x + dx, z + dz)] : t.ground(x + dx, z + dz);
+                lo = Math.min(lo, g);
+                hi = Math.max(hi, g);
             }
         double slope = (hi - lo) / (2.0 * r), flat = Math.max(0, 1 - slope / 0.35), out = go < edge ? Math.max(0, 1 - (edge - go) / 12) : Math.max(0, 1 - (go - edge * 1.15) / (edge * 0.8 + 60));
         // (these count half blocks)

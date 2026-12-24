@@ -24,6 +24,18 @@ public final class RoadLine {
      * @param arc distance along the link's rough line ({@link RoadNetwork.Link#length()}), from its first settlement
      */
     public static Point at(RoadNetwork.PlacedLink pl, double arc) {
+        return at(pl, arc, false);
+    }
+
+    /**
+     * The same, but what is missing is made first, which takes seconds: not for the main or the render thread. Null only
+     * where no road could be built.
+     */
+    public static Point make(RoadNetwork.PlacedLink pl, double arc) {
+        return at(pl, arc, true);
+    }
+
+    private static Point at(RoadNetwork.PlacedLink pl, double arc, boolean make) {
         RoadNetwork.Link l = pl.l();
         int i = 1;
         while (i < l.xs.length - 1 && l.cum[i] < arc) i++;
@@ -31,11 +43,13 @@ public final class RoadLine {
         double rx = l.xs[i - 1] + u * (l.xs[i] - l.xs[i - 1]) + pl.shiftX(), rz = l.zs[i - 1] + u * (l.zs[i] - l.zs[i - 1]);
         int T = Terrain.size();
         // the road proper strays from the rough line, by a tile at most
-        for (int k = 0; k < 9; k++) {
-            int dx = new int[]{0, 1, -1, 0, 0, 1, 1, -1, -1}[k], dz = new int[]{0, 0, 0, 1, -1, 1, -1, 1, -1}[k];
-            RoadTile r = RoadTile.peek((int) Math.floor(rx) + dx * T, (int) Math.floor(rz) + dz * T);
+        for (int k = 0; k < (make ? 18 : 9); k++) {
+            int dx = new int[]{0, 1, -1, 0, 0, 1, 1, -1, -1}[k % 9], dz = new int[]{0, 0, 0, 1, -1, 1, -1, 1, -1}[k % 9];
+            int tx = (int) Math.floor(rx) + dx * T, tz = (int) Math.floor(rz) + dz * T;
+            // (nothing is made before all of what is known has been looked at)
+            RoadBook.Tile r = !make ? RoadBook.peek(tx, tz) : k < 9 ? RoadBook.known(tx, tz) : RoadBook.make(tx, tz);
             if (r == null) continue;
-            for (RoadTile.Pass p : r.passes) {
+            for (RoadTile.Pass p : r.passes()) {
                 if (p.link().key != l.key || p.pl.shiftX() != pl.shiftX() || arc < p.arc0 || arc > p.arc1 || p.line == null) continue;
                 Route q = p.line;
                 double at = (arc - p.arc0) / Math.max(1e-6, p.arc1 - p.arc0) * q.length();

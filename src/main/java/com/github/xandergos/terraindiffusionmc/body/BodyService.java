@@ -85,6 +85,7 @@ public final class BodyService {
         double lx, ly, lz;
         ResourceKey<Level> dim;
         double metEma = Double.NaN, trend = Double.NaN;
+        double shownFelt = Double.NaN;   // the felt temperature as displayed, following the true one; NaN: jump to it
         boolean force = true, sentOff;
         BodyEnvironment.Snapshot last;
         final BodyPhysics.Diag diag = new BodyPhysics.Diag();
@@ -203,12 +204,14 @@ public final class BodyService {
         ResourceKey<Level> dim = p.level().dimension();
         if (rt.lastTick < 0 || dim != rt.dim) {
             rt.vx = rt.vy = rt.vz = 0;
+            rt.shownFelt = Double.NaN;
         } else {
             double vx = (pos.x - rt.lx) / dtReal, vy = (pos.y - rt.ly) / dtReal, vz = (pos.z - rt.lz) / dtReal;
             boolean teleport = vx * vx + vy * vy + vz * vz > 60 * 60;
             rt.vx = teleport ? 0 : vx;
             rt.vy = teleport ? 0 : vy;
             rt.vz = teleport ? 0 : vz;
+            if (teleport) rt.shownFelt = Double.NaN;
         }
         rt.lx = pos.x;
         rt.ly = pos.y;
@@ -236,6 +239,7 @@ public final class BodyService {
         rt.trend = Double.isNaN(rt.trend) ? rate : rt.trend + (rate - rt.trend) * a10;
         rt.band = BodyState.band(st.core, rt.band);
         snap.felt = FeltIndex.felt(snap.in, st.wet);
+        rt.shownFelt = FeltIndex.shown(rt.shownFelt, snap.felt, dtReal);
         rt.last = snap;
         BodyEffectsApplier.apply(p, rt, dtReal, tick);
         p.setAttached(BODY, new Saved((float) st.core, (float) st.wet, 1));
@@ -256,7 +260,7 @@ public final class BodyService {
         v[BodyPayload.CORE] = (float) st.core;
         v[BodyPayload.SKIN] = (float) rt.diag.tsk;
         v[BodyPayload.TREND] = (float) rt.trend;
-        v[BodyPayload.FELT] = (float) s.felt;
+        v[BodyPayload.FELT] = (float) rt.shownFelt;
         v[BodyPayload.TA] = (float) s.in.ta;
         v[BodyPayload.TMRT] = (float) s.in.tmrt;
         v[BodyPayload.CLO] = (float) s.in.clo;
@@ -283,6 +287,7 @@ public final class BodyService {
         rt.state.core = Math.max(BodyState.CORE_MIN, Math.min(BodyState.CORE_MAX, core));
         rt.state.wet = Math.max(0, Math.min(1, wet));
         rt.trend = 0;
+        rt.shownFelt = Double.NaN;
         rt.band = BodyState.band(rt.state.core, null);
         rt.stage = BodyEffects.stage(rt.state.core, null);
         rt.damage.acc = 0;

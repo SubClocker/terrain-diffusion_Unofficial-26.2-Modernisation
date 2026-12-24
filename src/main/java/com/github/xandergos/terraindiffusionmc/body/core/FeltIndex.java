@@ -74,6 +74,35 @@ public final class FeltIndex {
         return air + (water(in.tw) - air) * f;
     }
 
+    /**
+     * The mean strength of the wind on a moving body, m/s: the mean of |wind + gusts - own movement|. Somebody who goes
+     * with the wind at the wind's own speed still feels the gusts and lulls around it; standing in the wind or going
+     * against it, the gusts even out. The spread of the gusts is {@code spread} along the wind, 0.8 of it across and
+     * 0.5 of it up and down (general knowledge about the air near the ground, no source was opened for the two shares).
+     * This short form stays within 4 % of the mean counted over that spread.
+     *
+     * @param still  wind less own movement, without gusts, m/s
+     * @param spread spread of the gusts along the wind, m/s (the place's gustiness times the wind at the body)
+     */
+    public static double meanWind(double still, double spread) {
+        return Math.sqrt(still * still + 1.5 * spread * spread);
+    }
+
+    /** Seconds after which the shown felt temperature has made most (63 %) of the way to a new value. */
+    static final double SHOWN_LAG_S = 30;
+
+    /**
+     * The felt temperature to show, degC: it follows the true one with about half a minute's delay, so that every turn
+     * into the wind or out of the sun does not make the number jump. Display only; the body works with the true one.
+     *
+     * @param shown what was shown before, NaN: nothing yet (the true value is shown at once)
+     * @param felt  the true felt temperature now
+     * @param dt    seconds since the last value
+     */
+    public static double shown(double shown, double felt, double dt) {
+        return Double.isNaN(shown) ? felt : shown + (felt - shown) * (1 - Math.exp(-dt / SHOWN_LAG_S));
+    }
+
     /** The operative temperature at the body (air and radiant by the convective and radiative coefficients). */
     public static double operative(BodyInputs in) {
         double hc = BodyPhysics.hcAir(Math.max(0.1, in.v));

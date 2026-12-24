@@ -11,6 +11,7 @@ import com.github.xandergos.terraindiffusionmc.trees.core.StandingTree;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeGrowth;
 import com.github.xandergos.terraindiffusionmc.trees.core.Wood;
+import com.github.xandergos.terraindiffusionmc.village.ClearAir;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.weather.snow.SnowBlocks;
 import com.github.xandergos.terraindiffusionmc.world.Loaded;
@@ -124,6 +125,16 @@ public final class TreeLife {
             t.next = now + random.nextInt(DAY);
             return true;
         }
+        // where its boughs reach into land that is not finished the server would stand still until it is: the tree waits, and
+        // makes up for the time it has lost ({@code seen} stays) once the land is there
+        if (spread && !Loaded.around(level, foot, reach(t))) {
+            if (!t.late) LivingTrees.putOff++;
+            t.late = true;
+            t.next = now + 200;
+            return true;
+        }
+        if (t.late) LivingTrees.madeUp++;
+        t.late = false;
         float days = Math.min(GAP, (now - t.seen) / (float) DAY);
         t.seen = now;
         if (t.is(TreeRecord.DEAD)) {
@@ -167,6 +178,11 @@ public final class TreeLife {
         }
         rest(level, t, form, need, rate);
         return true;
+    }
+
+    /** Blocks round its foot within which a tree is read and written: a bough is no longer than the tree is high, leaves hang up to seven steps off it. */
+    private static int reach(TreeRecord t) {
+        return Math.min(TreeGrowth.RX, (int) Math.ceil(t.height) + 4) + LeavesBlock.DECAY_DISTANCE;
     }
 
     /** After a step of growth that made so many new cells of wood; -1: there was no way on. */
@@ -289,7 +305,7 @@ public final class TreeLife {
             fx = foot.getX();
             fy = foot.getY();
             fz = foot.getZ();
-            ways.begin(fx, fz);
+            ways.begin(l, fx, fz);
             stamp++;
         }
 
@@ -505,7 +521,7 @@ public final class TreeLife {
 
         /** Whether the tree still stands as it did when the step began, in a chunk that is still in use. */
         private boolean same() {
-            return (!spread || level.shouldTickBlocksAt(chunk.getPos().pack())) && t.height == from && t.flags == flags && level.getChunkSource().getChunkNow(foot.getX() >> 4, foot.getZ() >> 4) == chunk && trees.list.contains(t);
+            return (!spread || level.shouldTickBlocksAt(chunk.getPos().pack()) && Loaded.around(level, foot, reach(t))) && t.height == from && t.flags == flags && level.getChunkSource().getChunkNow(foot.getX() >> 4, foot.getZ() >> 4) == chunk && trees.list.contains(t);
         }
 
         private boolean giveUp() {
@@ -692,8 +708,8 @@ public final class TreeLife {
     private static void sprout(ServerLevel level, BlockPos mother, TreeRecord t, TreeForm form, RandomSource random) {
         double a = random.nextDouble() * 2 * Math.PI, d = 2.5 + random.nextDouble() * Math.max(4, t.height * 1.1);
         int x = mother.getX() + (int) Math.round(Math.cos(a) * d), z = mother.getZ() + (int) Math.round(Math.sin(a) * d);
-        LevelChunk c = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
-        if (c == null) return;
+        if (!Loaded.around(level, new BlockPos(x, mother.getY(), z), 6)) return;
+        LevelChunk c = level.getChunkAt(new BlockPos(x, mother.getY(), z));
         TreeRecord.Trees there = c.getAttached(LivingTrees.TREES);
         // a wood closes its gaps, but spreads no further than it stood when the land was made
         if (there == null || there.list.size() >= there.home + there.home / 4 + 1) return;
@@ -702,7 +718,9 @@ public final class TreeLife {
         BlockPos p = new BlockPos(x, y, z);
         BlockState here = level.getBlockState(p), soil = level.getBlockState(p.below());
         if (!soil.is(BlockTags.SUPPORTS_VEGETATION) || soil.is(Blocks.FARMLAND) || !here.isAir() && !(here.canBeReplaced() && here.getFluidState().isEmpty())) return;
-        if (crowded(level, p) || !wild(level, p) || com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, true)) return;
+        if (crowded(level, p) || !wild(level, p)) return;
+        ClearAir air = ClearAir.at(level, x, z);
+        if (air == null || air.shut(x, z)) return;
         plant(level, p, t.species, form, false, t.fit);
     }
 

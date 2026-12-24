@@ -9,7 +9,13 @@ import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -341,14 +347,23 @@ abstract class PlanFurniture extends PlanSquares {
         squareThings(count());
         for (int k = 0; k < quays.size(); k++) {
             // nothing is stacked up where a street comes out on the quay
-            for (Way w : ways) for (int e = 0; e < w.r.n; e += Math.max(1, w.r.n - 1)) for (int c = 0; c < 9; c++) l.take((int) Math.floor(w.r.x[e]) + c % 3 - 1, (int) Math.floor(w.r.z[e]) + c / 3 - 1);
+            for (Way w : ways) for (int e = 0; e < w.r.n; e += Math.max(1, w.r.n - 1)) {
+                double h = w.r.heading(e) + (e == 0 ? Math.PI : 0);
+                // its mouth and two steps on
+                for (int d = 0; d < 3; d++) for (int c = 0; c < 9; c++) l.take((int) Math.floor(w.r.x[e] + d * Math.cos(h)) + c % 3 - 1, (int) Math.floor(w.r.z[e] + d * Math.sin(h)) + c / 3 - 1);
+            }
             Quay q = quays.get(k);
+            if (q.land) {
+                if (q.length() > 0) terraces.wall(q);
+                continue;
+            }
             wall(q);
             QuayLife.develop(this, q, count(), k);
             QuayLife life = new QuayLife(this, q, count(), k);
             life.run();
             p.waterfronts.add(new SettlementPlan.Waterfront(q.kind.name(), q.length(), q.stage, q.upkeep, life.reaches()));
         }
+        ends();
         street = new StreetLife(this, n);
         street.probe();
         street.run();
@@ -357,6 +372,47 @@ abstract class PlanFurniture extends PlanSquares {
         if (tr != Tradition.NORTH_COAST) avenues(tr);
         signpost();
         if (KeptTree.living()) new PlanTrees(this).plant(n);
+        StreetLight light = new StreetLight(this, street);
+        int dark = light.run();
+        if (dark > 0) p.notes.add(dark + " columns of streets stay dark:" + light.where);
+    }
+
+    /**
+     * Where the middle of a street passes over the end of a parapet, or over the pier with the lantern at the head of a
+     * bridge, that ends one column earlier, and the street goes on over its place.
+     */
+    private void ends() {
+        List<int[]> heads = new ArrayList<>(), walls = new ArrayList<>();
+        for (Way w : ways)
+            for (int e = 0; w.r.n > 1 && e <= 10 * (w.r.n - 1); e++) {   // (from one point of the line to the next it may cut a corner)
+                int i = Math.min(e / 10, w.r.n - 2);
+                double f = e / 10.0 - i;
+                int x = (int) Math.floor(w.r.x[i] + f * (w.r.x[i + 1] - w.r.x[i])), z = (int) Math.floor(w.r.z[i] + f * (w.r.z[i + 1] - w.r.z[i]));
+                if (!t.in(x, z)) continue;
+                byte k = l.at(x, z);
+                if (k != Layout.BRIDGE && k != Layout.QUAY && k != Layout.QUAY_EDGE) continue;
+                int c = t.i(x, z), lv = l.lv[c], in = -1;
+                // the face of a stone bridge is a course higher than the carriageway: what is laid beside it is laid here
+                if (k == Layout.BRIDGE) for (int d : new int[]{1, -1, t.w, -t.w}) if (c + d >= 0 && c + d < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && l.lv[c + d] == lv - 2) in = c + d;
+                boolean stands = in >= 0;
+                for (int y = lv + 1 >> 1; y <= (lv + 1 >> 1) + 2; y++) {
+                    BlockState b = l.o.get(x, y, z);
+                    if (b == null || b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).isEmpty()) continue;
+                    l.o.set(x, y, z, Overlay.AIR);
+                    stands = true;
+                }
+                if (in >= 0) {
+                    int deck = l.lv[in] >> 1, nx = t.x0 + in % t.w, nz = t.z0 + in / t.w;
+                    for (int y = deck - 1; y < deck + 4; y++) {
+                        BlockState b = l.o.get(nx, y, nz);
+                        l.o.set(x, y, z, b != null ? b : Overlay.AIR);
+                    }
+                    l.lv[c] = l.lv[in];
+                }
+                List<int[]> of = k == Layout.BRIDGE ? heads : walls;
+                if (stands && of.stream().noneMatch(q -> Math.hypot(q[0] - x, q[1] - z) < 7)) of.add(new int[]{x, z});
+            }
+        if (!heads.isEmpty() || !walls.isEmpty()) p.notes.add("a street passes over the parapets of " + heads.size() + " bridge heads and of " + walls.size() + " quays and terraces");
     }
 
     /** Takes out the humps and pits of half a block that are only a few stones wide where the levels of a square and its streets meet. */
@@ -423,6 +479,16 @@ abstract class PlanFurniture extends PlanSquares {
     /** How well off a house is and how well kept. */
     abstract void standing(Plot q);
 
+    /** Whether a column lies straight before a front door, within six blocks of it: no tree stands there. */
+    boolean faces(int x, int z) {
+        for (Plot q : plots) if (!q.gone) for (int[] d : doorsOf(q)) {
+            if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
+            int dx = x - q.wx(d[0], d[1]), dz = z - q.wz(d[0], d[1]), ahead = dx * q.facing.getStepX() + dz * q.facing.getStepZ();
+            if (ahead > -2 && ahead < 7 && Math.abs(dx * q.facing.getStepZ() - dz * q.facing.getStepX()) < 2) return true;
+        }
+        return false;
+    }
+
     /** Keeps the ways to doors free, those of houses still to come as well. */
     void doors() {
         for (List<Plot> ps : List.of(plots, later))
@@ -475,7 +541,7 @@ abstract class PlanFurniture extends PlanSquares {
         for (int f = 6; f < 12; f++)
             for (int k = 4; k < 7; k++) {
                 int a = x + out.getStepX() * (m + f) + out.getClockWise().getStepX() * k, b = z + out.getStepZ() * (m + f) + out.getClockWise().getStepZ() * k;
-                if (!l.free(a, b) || l.walkable(a, b) || Math.abs(t.ground(a, b) - gy) > 1) continue;
+                if (!l.free(a, b) || l.walkable(a, b) || Math.abs(t.ground(a, b) - gy) > 1 || l.trunk(a, b)) continue;
                 Things.nameBoard(l, a, b, t.ground(a, b), out, p.name, pal);
                 l.take(a, b);
                 return;
@@ -498,7 +564,7 @@ abstract class PlanFurniture extends PlanSquares {
             else if (dry && n >= 7 && w.level) Things.gateposts(l, x, z, y, in, half, p.name, pal);
             else for (int k = half + 1; k < half + 4; k++) {
                 int bx = x + in.getClockWise().getStepX() * k, bz = z + in.getClockWise().getStepZ() * k;
-                if (!l.free(bx, bz) || Math.abs(t.ground(bx, bz) - y) > 1) continue;
+                if (!l.free(bx, bz) || Math.abs(t.ground(bx, bz) - y) > 1 || l.trunk(bx, bz)) continue;
                 Things.nameBoard(l, bx, bz, t.ground(bx, bz), in.getOpposite(), p.name, pal);
                 break;
             }
@@ -543,6 +609,15 @@ abstract class PlanFurniture extends PlanSquares {
                 if (l.free(tx, tz) && !l.taken(tx, tz) && Math.abs(t.ground(tx, tz) - level) <= 1) Things.trough(l, tx, tz, t.ground(tx, tz), al, 2, pal);
                 return true;
             }
+        return false;
+    }
+
+    /** How many blocks between a trunk and a market stall stay free. */
+    static final int STALL = 3;
+
+    /** Whether a market stall stands too near for a tree in a column. */
+    boolean stall(int x, int z) {
+        for (Plot b : plots) if (b.type == BuildingType.MARKET_STALL && !b.gone && x >= b.minX - STALL && x < b.minX + b.sizeX() + STALL && z >= b.minZ - STALL && z < b.minZ + b.sizeZ() + STALL) return true;
         return false;
     }
 
@@ -592,12 +667,13 @@ abstract class PlanFurniture extends PlanSquares {
 
     /** Steps along the wall down to the water, one column wide, with a landing at the bottom. */
     boolean steps(Quay q, int a) {
-        int y = q.yAt(a), f = q.frontAt(a), drop = y - q.lvAt(a) % 2 - (waterAt(q, a) - 1);
+        int y = q.yAt(a), f = q.frontAt(a), drop = y - waterAt(q, a);
         if (drop < 1 || drop > 3) return false;
         for (int e = -1; e <= drop + 1; e++) {
             int x = q.px(a + e, f), z = q.pz(a + e, f), ox = q.px(a + e, f + 1), oz = q.pz(a + e, f + 1);
             if (!q.at(a + e) || q.frontAt(a + e) != f || q.lvAt(a + e) != 2 * y || l.at(x, z) != Layout.QUAY_EDGE || l.taken(x, z)) return false;
             if (e >= 0 && (l.at(ox, oz) != Layout.NONE || !t.wet(ox, oz) && t.ground(ox, oz) >= y - 1)) return false;
+            if (e >= 0 && waterAt(q, a + e) != waterAt(q, a)) return false;   // where the river falls a block it would run over the foot of the steps
         }
         for (int e = 0; e <= drop + 1; e++) {
             int x = q.px(a + e, f), z = q.pz(a + e, f), top = y - 1 - Math.min(e, drop);
@@ -783,6 +859,7 @@ abstract class PlanFurniture extends PlanSquares {
             if (onFence((int) Math.floor(w.r.x[i] + nx * q), (int) Math.floor(w.r.z[i] + nz * q))) return true;
         for (double q = w.r.halfAt(i) - 0.5; q < w.r.halfAt(i) + 5; q += 0.5) {
             int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
+            if (l.trunk(x, z)) continue;
             if (l.free(x, z) && !l.taken(x, z)) {
                 if (Math.abs(t.ground(x, z) - mid) > 1) return false;
                 int y = t.ground(x, z);
@@ -809,16 +886,18 @@ abstract class PlanFurniture extends PlanSquares {
     }
 
     /** Where the yards come up to a narrow lane: a lantern on a post of the fence, or on the wall. */
-    private boolean onFence(int x, int z) {
+    boolean onFence(int x, int z) {
         byte k = l.at(x, z);
         if (k != Layout.YARD && k != Layout.GARDEN || !l.taken(x, z)) return false;
         int y = l.y(x, z), top = y;
         while (top < y + 4 && l.o.get(x, top, z) != null && !l.o.get(x, top, z).isAir()) top++;
         if (top == y || top > y + 2) return false;
         BlockState s = l.o.get(x, top - 1, z);
-        if (s.is(net.minecraft.tags.BlockTags.FENCE_GATES) || s.is(net.minecraft.tags.BlockTags.DOORS) || s.is(net.minecraft.tags.BlockTags.STAIRS)) return false;
-        boolean wall = s.is(net.minecraft.tags.BlockTags.WALLS) || s.is(net.minecraft.tags.BlockTags.SLABS) || s.isSolidRender();
-        if (s.is(net.minecraft.tags.BlockTags.SLABS)) top--;
+        // by class, not by tag: the tags are there only once a world is loaded
+        Block of = s.getBlock();
+        if (of instanceof FenceGateBlock || of instanceof DoorBlock || of instanceof StairBlock) return false;
+        boolean slab = of instanceof SlabBlock, wall = slab || of instanceof WallBlock || s.isSolidRender();
+        if (slab) top--;
         if (!wall) for (int q = y; q < top; q++) l.o.set(x, q, z, pal.fence());
         for (; top < y + 2; top++) l.o.set(x, top, z, wall ? pal.dressedWall() : pal.fence());
         l.o.set(x, top, z, Things.s(Blocks.LANTERN));
@@ -839,10 +918,20 @@ abstract class PlanFurniture extends PlanSquares {
                     int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * sd * (w.r.p.half + 2)), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * sd * (w.r.p.half + 2));
                     // elsewhere only now and then, where the houses leave room
                     if (!rows && SettlementIndex.unit(SettlementIndex.mix(s.seed() ^ 0x77E1L, x, z)) > 0.5) continue;
-                    if (l.free(x, z) && !l.taken(x, z) && street.alone(x, z, k)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
+                    if (l.free(x, z) && !l.taken(x, z) && l.alone(x, z) && street.alone(x, z, k)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
                 }
             }
         }
+    }
+
+    /** Whether a thing in this column would stand in the way of a wagon that drives through on one of the main streets. */
+    private boolean inTheWay(int x, int z) {
+        for (Way w : ways) {
+            if (w.rank != 0) continue;
+            int j = w.r.nearest(x + 0.5, z + 0.5);
+            if (Math.hypot(w.r.x[j] - x - 0.5, w.r.z[j] - z - 0.5) < 3.5) return true;
+        }
+        return false;
     }
 
     /** Where the roads part: names, distances and arrows. */
@@ -852,13 +941,13 @@ abstract class PlanFurniture extends PlanSquares {
         List<Things.Way> all = new ArrayList<>();
         for (Entry e : entries) all.add(new Things.Way(SettlementNames.of(e.link().other(s)), e.link().length() + Math.hypot(e.x() - cx, e.z() - cz) + e.link().other(s).coreRadius() + RoadNetwork.JOINT, Math.atan2(e.z() - cz, e.x() - cx)));
         int mid = l.y((int) Math.floor(cx), (int) Math.floor(cz));
-        for (int r = 2; r < 24; r++)
+        for (int r = 2; r < 32; r++)
             for (int a = 0; a < 16; a++) {
                 double g = a * Math.PI / 8 + 0.2;
                 int x = (int) Math.floor(cx + Math.cos(g) * r), z = (int) Math.floor(cz + Math.sin(g) * r), y = l.y(x, z);
                 Direction f = null;   // the boards face the way
                 for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
-                if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4))) continue;
+                if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4)) || l.trunk(x, z) || inTheWay(x, z)) continue;
                 Things.signpost(l, x, z, y, f, all, pal);
                 return;
             }

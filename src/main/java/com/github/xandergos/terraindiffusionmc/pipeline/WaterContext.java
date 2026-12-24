@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -133,25 +134,26 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         for (int ci = ci0; ci <= ci1; ci++) {
             for (int cj = cj0; cj <= cj1; cj++) {
                 RiverRouter.CellRivers cr = router.cell(ci, cj);
+                int oz = i0 - cr.oi * scale, ox = j0 - cr.oj * scale;   // the window as the cell's rivers count it
                 for (RiverRouter.Reach r : cr.reaches) {
                     float reachN = (maxOf(r.halfWidth) + STRIP_MAX) / RES;
-                    if ((r.maxI + reachN) * scale < i0 || (r.minI - reachN) * scale > i0 + H
-                            || (r.maxJ + reachN) * scale < j0 || (r.minJ - reachN) * scale > j0 + W) continue;
+                    if ((r.maxI + reachN) * scale < oz || (r.minI - reachN) * scale > oz + H
+                            || (r.maxJ + reachN) * scale < ox || (r.minJ - reachN) * scale > ox + W) continue;
                     for (int k = 0; k + 1 < r.n; k++) {
                         float ai = r.i[k], aj = r.j[k], bi = r.i[k + 1], bj = r.j[k + 1];
                         float hwMax = Math.max(r.halfWidth[k], r.halfWidth[k + 1]);
                         float lim = (hwMax + strip(hwMax)) / RES;   // native px
-                        int y0 = Math.max(0, (int) Math.floor((Math.min(ai, bi) - lim) * scale) - i0);
-                        int y1 = Math.min(H, (int) Math.ceil((Math.max(ai, bi) + lim) * scale) - i0 + 1);
-                        int x0 = Math.max(0, (int) Math.floor((Math.min(aj, bj) - lim) * scale) - j0);
-                        int x1 = Math.min(W, (int) Math.ceil((Math.max(aj, bj) + lim) * scale) - j0 + 1);
+                        int y0 = Math.max(0, (int) Math.floor((Math.min(ai, bi) - lim) * scale) - oz);
+                        int y1 = Math.min(H, (int) Math.ceil((Math.max(ai, bi) + lim) * scale) - oz + 1);
+                        int x0 = Math.max(0, (int) Math.floor((Math.min(aj, bj) - lim) * scale) - ox);
+                        int x1 = Math.min(W, (int) Math.ceil((Math.max(aj, bj) + lim) * scale) - ox + 1);
                         if (y0 >= y1 || x0 >= x1) continue;
                         float di = bi - ai, dj = bj - aj;
                         float l2 = di * di + dj * dj;
                         for (int y = y0; y < y1; y++) {
-                            float pi = (i0 + y + 0.5f) / scale;
+                            float pi = (oz + y + 0.5f) / scale;
                             for (int x = x0; x < x1; x++) {
-                                float pj = (j0 + x + 0.5f) / scale;
+                                float pj = (ox + x + 0.5f) / scale;
                                 float t = l2 > 0f ? ((pi - ai) * di + (pj - aj) * dj) / l2 : 0f;
                                 t = Math.max(0f, Math.min(1f, t));
                                 float qi = ai + t * di - pi, qj = aj + t * dj - pj;
@@ -185,16 +187,18 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         int ni1 = Math.floorDiv(i0 + H - 1, scale) + 1, nj1 = Math.floorDiv(j0 + W - 1, scale) + 1;
         float reach = NEAR_MAX / RES + 1f;          // native px beyond a channel edge
         java.util.List<RiverRouter.Reach> reaches = new java.util.ArrayList<>();
+        // everything counted from where the rivers of the window's first cell are
+        int oi = RiverRouter.origin(Math.floorDiv(ni0, HydroNetwork.CELL)), oj = RiverRouter.origin(Math.floorDiv(nj0, HydroNetwork.CELL));
         int ci0 = Math.floorDiv((int) Math.floor(ni0 - reach), HydroNetwork.CELL);
         int ci1 = Math.floorDiv((int) Math.ceil(ni1 + reach), HydroNetwork.CELL);
         int cj0 = Math.floorDiv((int) Math.floor(nj0 - reach), HydroNetwork.CELL);
         int cj1 = Math.floorDiv((int) Math.ceil(nj1 + reach), HydroNetwork.CELL);
         for (int ci = ci0; ci <= ci1; ci++)
-            for (int cj = cj0; cj <= cj1; cj++) reaches.addAll(router.cell(ci, cj).reaches);
-        return near(H, W, i0, j0, scale, reaches);
+            for (int cj = cj0; cj <= cj1; cj++) reaches.addAll(router.cell(ci, cj).from(oi, oj).reaches);
+        return near(H, W, i0 - oi * scale, j0 - oj * scale, scale, reaches);
     }
 
-    /** {@link #waterNear} of the given courses. */
+    /** {@link #waterNear} of the given courses, the window's first block and the courses counted from the same place. */
     static float[][] near(int H, int W, int i0, int j0, int scale, java.util.List<RiverRouter.Reach> reaches) {
         // lattice nodes: native pixel positions (block = node * scale) covering the window
         int ni0 = Math.floorDiv(i0, scale), nj0 = Math.floorDiv(j0, scale);
@@ -243,11 +247,11 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         float[] near = new float[H * W], dist = new float[H * W], level = new float[H * W];
         for (int y = 0; y < H; y++) {
             // block centre in native-pixel units, relative to the lattice (node centres at n + 0.5)
-            float u = (i0 + y + 0.5f) / scale - 0.5f - ni0;
+            float u = ExactPlaces.pixel(i0 + y, scale, ni0);
             int a = Math.max(0, Math.min(LH - 2, (int) Math.floor(u)));
             float fa = Math.max(0f, Math.min(1f, u - a));
             for (int x = 0; x < W; x++) {
-                float v = (j0 + x + 0.5f) / scale - 0.5f - nj0;
+                float v = ExactPlaces.pixel(j0 + x, scale, nj0);
                 int b = Math.max(0, Math.min(LW - 2, (int) Math.floor(v)));
                 float fb = Math.max(0f, Math.min(1f, v - b));
                 int q = a * LW + b;
@@ -278,13 +282,15 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         Map<Long, HydroNetwork.Cell> cells = new HashMap<>();
         float[] w = null, floor = null;
         for (int y = 0; y < H; y++) {
-            float u = ((i0 + y + 0.5f) / scale) / HydroNetwork.CELL - 0.5f;
+            double u = ExactPlaces.on() ? (i0 + y + 0.5) / scale / HydroNetwork.CELL - 0.5
+                    : ((i0 + y + 0.5f) / scale) / HydroNetwork.CELL - 0.5f;
             int a0 = (int) Math.floor(u);
-            float fa = u - a0;
+            float fa = (float) (u - a0);
             for (int x = 0; x < W; x++) {
-                float v = ((j0 + x + 0.5f) / scale) / HydroNetwork.CELL - 0.5f;
+                double v = ExactPlaces.on() ? (j0 + x + 0.5) / scale / HydroNetwork.CELL - 0.5
+                        : ((j0 + x + 0.5f) / scale) / HydroNetwork.CELL - 0.5f;
                 int b0 = (int) Math.floor(v);
-                float fb = v - b0;
+                float fb = (float) (v - b0);
                 float sw = 0f, sf = 0f;
                 for (int da = 0; da <= 1; da++) {
                     for (int db = 0; db <= 1; db++) {

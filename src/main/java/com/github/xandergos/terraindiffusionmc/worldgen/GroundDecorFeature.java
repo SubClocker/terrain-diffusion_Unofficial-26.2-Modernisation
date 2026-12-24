@@ -220,7 +220,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                     site = nearWater(level, pos, x, y, z, cx, cz) ? Site.SHORE : Site.LAND;
                 }
 
-                float patch = 1f + 1.2f * noise.GetNoise(x / 22f, z / 22f);
+                float patch = 1f + 1.2f * noise.at(x / 22.0, z / 22.0);
                 patch = Math.max(0.15f, Math.min(2.2f, patch));
                 Kind kind = null;
                 boolean fallen = false;   // fell from a cliff: made of the cliff's rock

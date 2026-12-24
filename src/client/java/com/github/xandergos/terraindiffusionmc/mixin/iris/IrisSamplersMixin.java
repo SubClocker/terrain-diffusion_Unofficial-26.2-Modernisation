@@ -89,5 +89,6 @@ public abstract class IrisSamplersMixin {
             samplers.addDynamicSampler(TextureType.TEXTURE_3D, WeatherShaderBridge::detailTextureId,
                     IrisSamplersMixin::terrainDiffusion$repeatSampler, "uCloudDetailTex");
         }
+        com.github.xandergos.terraindiffusionmc.client.far.FarIris.samplers(samplers);
     }
 }

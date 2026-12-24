@@ -26,6 +26,8 @@ final class Quay {
     final Direction sea, side;
     final Kind kind;
     final boolean river;
+    /** A terrace on a hillside: a wall and a street without any water, see {@link Terraces}. */
+    boolean land;
     /**
      * How far it has come and how it is kept, as with a square: 0 a trodden bank with posts, 1 and 2 gravel and rough stone, 3
      * paved with a few sorts of things on it, 4 and 5 what a rich harbour has; upkeep from 0, let go, to 1.

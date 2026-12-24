@@ -27,7 +27,7 @@ import org.joml.Vector2f;
  */
 public final class WorldCurvature {
     /** Twice the Earth's mean radius (m); td_weather.glsl's clouds lie on the same sphere. */
-    static final double TWICE_RADIUS = 2 * 6.371e6;
+    public static final double TWICE_RADIUS = 2 * 6.371e6;
     /**
      * Stronger: the Earth's radius as so many times the drawn distance. The ground at the edge of the drawn world then
      * lies 2 % of its distance lower (10 blocks at 512, 160 at 8192) and the horizon falls inside the drawn world for an
@@ -79,6 +79,11 @@ public final class WorldCurvature {
         } else {
             set(pack == ShaderPackInstaller.Curve.NONE || flatVoxy ? 0 : real, real, NO_END);
         }
+    }
+
+    /** How much lower the ground of a pack is drawn (blocks) at a squared distance: td_drop. */
+    public static double drop(double squared) {
+        return ground * Math.min(squared, groundEnd);
     }
 
     /** 1 / (2 R) per block for "Stronger", with the world drawn out to {@code reach} blocks. */

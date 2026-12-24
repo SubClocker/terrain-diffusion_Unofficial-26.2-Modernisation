@@ -78,21 +78,29 @@ public final class SettlementPlanner {
                 int before = RoadNetwork.misses();
                 SettlementPlan plan = null;
                 try {
+                    MonasteryRoads.decide(s);
+                    CastleRoads.decide(s);
                     plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
+                    plan.less = RoadNetwork.misses() != before || !h.still();
                     mine.complete(plan);
                 } catch (Throwable t) {
                     LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
-                    mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
+                    SettlementPlan none = new SettlementPlan(s, true, "planning failed: " + t);
+                    none.less = RoadNetwork.misses() != before;
+                    mine.complete(none);
                 }
                 if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
                 else if (!h.still()) CACHE.remove(s.id(), mine);   // part of it may be of the world that was opened meanwhile
                 else if (plan != null) {
                     if (book != null) book.note(plan);
                     TownMap.note(plan, maps);
+                    RoadBook.note(h, plan);
                 }
             }
         }
-        return f.join();
+        SettlementPlan p = f.join();
+        if (p.less) SettlementIndex.miss();   // whoever made it: what is worked out from it is not to be kept either
+        return p;
     }
 
     /** A plan already made, else null (never plans). */
@@ -165,6 +173,7 @@ public final class SettlementPlanner {
             readEntries();
             if (rejected) {
                 junction();
+                leaveRoads();
                 return finish(3);
             }
             double more = 0.8 + 0.4 * p.waterScore + (p.riverSite ? 0.15 : 0);
@@ -175,9 +184,10 @@ public final class SettlementPlanner {
             Tradition tr = pal.tradition();
             wealth = Math.max(0, Math.min(1, 0.15 + n / 45.0 + 0.35 * (rand() - 0.4)));
             closed = (tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.DESERT) && (s.livelihood() == Livelihood.FARMING || s.livelihood() == Livelihood.HARBOUR);
+            courts = tr == Tradition.STEPPE || tr == Tradition.SAVANNA;
             paved = switch (tr) {
                 case COAST, INLAND -> n >= 7 || rand() < 0.4;
-                case STEPPE, SAVANNA, TROPICS, BOREAL, NORTH_COAST -> n >= 24 && rand() < 0.4;
+                case STEPPE, SAVANNA, TROPICS, BOREAL, NORTH_COAST -> n >= 24 && rand() < (n >= 60 ? 0.9 : 0.4);
                 default -> n >= 12 && rand() < 0.4 + 0.5 * wealth;
             };
             chooseForm(n, tr);
@@ -188,13 +198,14 @@ public final class SettlementPlanner {
             crossings.draw();
             closeGaps();
             l.smooth(24);
+            l.even();
             gatehouse(n);
             strips();
             kerbs();
             bridgeheads();
-            country(0.8, (x, z) -> {   // the road beyond the first houses is not ours to shape or to put things on
-                if (t.in(x, z) && l.at(x, z) == Layout.NONE) l.take(x, z);
-            });
+            leaveRoads();
+            terraces.guard();
+            if (!terraces.told().isEmpty()) p.notes.add(terraces.told());
             Earthworks.run(l, pal, s.seed(), true, true);
             furnish(n, tr);
             finish(n);
@@ -216,13 +227,28 @@ public final class SettlementPlanner {
             if (!q.type.dwelling() || !q.type.joinable || then < 40) return;
             double near = Math.max(0, 1 - q.out / Math.max(24, heart(then) + 12));
             double want = (q.rank <= 0 ? 1.7 : 1.4) + (then >= 60 ? 1.9 : 1.1) * near + 0.25 * (wealth - 0.5) + 0.9 * (SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 3)) - 0.5) + (q.type == BuildingType.TENEMENT ? 1 : 0);
-            q.floors = (int) Math.max(1, Math.min(then >= 90 && wealth > 0.6 ? 5 : then >= 60 ? 4 : 3, Math.round(want)));
+            // five only on the square of a large town, four in its closed middle
+            int cap = then >= 80 && wealth > 0.5 && q.way != null && q.way.rank == -1 ? 5 : then >= 60 && q.out < heart(then) ? 4 : 3;
+            q.floors = (int) Math.max(q.type == BuildingType.TENEMENT ? 3 : 1, Math.min(Math.min(cap, most(q)), Math.round(want)));
+        }
+
+        /** Storeys that are built in a region: snow and timber, or mud brick, set limits. */
+        private int most(Plot q) {
+            return switch (p.palette.tradition()) {
+                case STEPPE, SAVANNA -> 3;
+                case BOREAL -> q.way != null && q.way.rank == -1 ? 4 : 3;
+                case WET_HILLS, HIGHLAND -> 4;
+                default -> 5;
+            };
         }
 
         SettlementPlan finish(int n) {
             l.smooth(24);
+            l.even();
             relay();
             Earthworks.run(l, pal, s.seed(), true, false);
+            l.cart = null;
+            for (Way w : ways) if (w.carts()) l.carts(w.r);
             l.emit();
             for (Plot q : plots) if (!q.gone && q.type == BuildingType.GATEHOUSE)
                 for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.o.under(q.wx(lx, lz), q.wz(lx, lz), q.gy + 3);
@@ -251,7 +277,8 @@ public final class SettlementPlanner {
                     int j = i * (w.r.n - 1) / (k - 1);
                     x[i] = w.r.x[j];
                     z[i] = w.r.z[j];
-                    y[i] = w.r.y[j];
+                    int c = t.near((int) Math.floor(x[i]), (int) Math.floor(z[i]));
+                    y[i] = Layout.walk(l.kind[c]) && w.r.spanAt(j) == null ? l.lv[c] / 2.0 : w.r.y[j];
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
             }
@@ -284,13 +311,22 @@ public final class SettlementPlanner {
             return p;
         }
 
+        /** Whether the parapet of a bridge or something on it stands in a column. */
+        private boolean pier(int x, int z) {
+            if (l.at(x, z) != Layout.BRIDGE) return false;
+            int c = t.i(x, z);
+            for (int d : new int[]{1, -1, t.w, -t.w}) if (c + d >= 0 && c + d < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && l.lv[c + d] == l.lv[c] - 2) return true;
+            net.minecraft.world.level.block.state.BlockState b = l.o.get(x, l.lv[c] + 1 >> 1, z);
+            return b != null && !b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).isEmpty();
+        }
+
         /** The rows of a quay to walk in from {@code a} to {@code e}: beside what stands on it, near the middle, and one row to the side at a time. */
         private int[] rows(Quay q, int a, int e) {
             int k = e - a + 1, m = q.deep;   // row j lies at mid + j - m / 2
             double[][] shut = new double[k][m];
             for (int i = 0; i < k; i++) for (int j = 0; j < m; j++) {
                 int w = q.mid(a + i) + j - m / 2, x = q.px(a + i, w), z = q.pz(a + i, w);
-                shut[i][j] = w >= q.frontAt(a + i) || !t.in(x, z) || !l.walkable(x, z) ? 60 : l.taken(x, z) ? 40 : 0;
+                shut[i][j] = w >= q.frontAt(a + i) || !t.in(x, z) || !l.walkable(x, z) ? 60 : l.taken(x, z) || pier(x, z) ? 40 : 0;
             }
             double[] c = new double[m];
             byte[][] from = new byte[k][m];
@@ -364,6 +400,15 @@ public final class SettlementPlanner {
 
         // ============================================================================================ no village here
 
+        /** The country road beyond the first houses is not the place's to shape or to put things on. */
+        private void leaveRoads() {
+            country(0.8, (x, z) -> {
+                if (!t.in(x, z) || l.at(x, z) != Layout.NONE) return;
+                l.take(x, z);
+                l.road.set(t.i(x, z));
+            });
+        }
+
         /** A site that holds no village: the roads meet at a signpost by an inn or chapel, or end at a lone farm. */
         void junction() {
             p.coreRadius = 60;
@@ -382,6 +427,7 @@ public final class SettlementPlanner {
             BuildingType[] lone = entries.size() == 1 ? new BuildingType[]{BuildingType.FARMHOUSE, BuildingType.BARN}
                     : busy ? new BuildingType[]{BuildingType.INN, BuildingType.WAYSIDE_CHAPEL}
                     : new BuildingType[]{rand() < 0.5 ? BuildingType.COTTAGE : BuildingType.WAYSIDE_CHAPEL};
+            country();
             for (BuildingType b : lone) lone(b);
             doors();
             signpost();
