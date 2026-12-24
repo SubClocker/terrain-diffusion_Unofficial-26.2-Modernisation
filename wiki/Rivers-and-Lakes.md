@@ -707,6 +707,11 @@ versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
 - The current is only applied where the terrain tile is already loaded, and only by a server running the mod.
 - The bed dressing, rocks, driftwood and plants are not versioned like the river courses: an update that changes them
   applies to new chunks of every terrain version 4 world.
+- To look into after preview 39: the raw ground, before any river or delta, depends by a hair on the window it is worked
+  out in. On made-up test ground 57 of 313,600 pixels differed, by less than 0.0001 m, and on nearly flat land 8,622, by
+  less than 0.004 m. Where such a height lies right at the edge between two blocks, two neighbouring tiles could disagree
+  by a block. At scale 8, on ground with normal slopes, none of 589,824 blocks did; scale 4, flat land and the ground of
+  the real models have not been counted yet.
 
 ## Credits
 
