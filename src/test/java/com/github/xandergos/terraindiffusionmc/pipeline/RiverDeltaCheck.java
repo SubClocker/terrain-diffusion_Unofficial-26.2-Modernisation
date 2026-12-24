@@ -58,7 +58,7 @@ public final class RiverDeltaCheck {
     }
 
     /** The deltas of the open world with their sand, waves and tide set by hand (factor, factor, half range in m). */
-    private static RiverDeltas forced(WorldPipeline p, float sand, float waves, float tide) throws Exception {
+    static RiverDeltas forced(WorldPipeline p, float sand, float waves, float tide) throws Exception {
         Field source = RiverDeltas.class.getDeclaredField("source");
         source.setAccessible(true);
         RiverDeltas.Source o = (RiverDeltas.Source) source.get(p.deltas());

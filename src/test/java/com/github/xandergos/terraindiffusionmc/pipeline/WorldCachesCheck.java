@@ -98,7 +98,10 @@ public final class WorldCachesCheck {
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
-                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED");
+                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
+                "world.KeptMouths.open");
+        not("a method, handed over when the mod starts",
+                "world.KeptMouths.things");
         not("writes files, each into the folder of the world it was made for",
                 "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver");
         not("kept by thread; only counts how often something was left out",

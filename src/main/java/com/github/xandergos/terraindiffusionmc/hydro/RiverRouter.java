@@ -838,27 +838,12 @@ public final class RiverRouter {
     private int keptBefore;
     private int beforeFor = madeFor();
     /** Where each cell's rivers leave it, as decided by the cell. */
-    private final Map<Long, ExitInfo> exitMemo = new LinkedHashMap<>(512, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, ExitInfo> e) {
-            return size() > 1024;
-        }
-    };
+    private final Map<Long, ExitInfo> exitMemo;
     /** Elevation of a cell plus its one-sample ring. */
-    private final Map<Long, float[]> rings = new LinkedHashMap<>(128, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, float[]> e) {
-            return size() > 192;
-        }
-    };
+    private final Map<Long, float[]> rings;
     private final Fine fineSource;
     /** Finished elevation of cells whose rivers were laid on it. */
-    private final Map<Long, FineGround> fines = new LinkedHashMap<>(96, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, FineGround> e) {
-            return size() > 64;
-        }
-    };
+    private final Map<Long, FineGround> fines;
     /** Relief version 7: each cell's rivers of the drainage network, without its streams. */
     private final Map<Long, CellRivers> networkMemo = new LinkedHashMap<>(256, 0.75f, true) {
         @Override
@@ -874,12 +859,17 @@ public final class RiverRouter {
         }
     };
     /** Relief version 7: each cell's {@link DrainBase}. */
-    private final Map<Long, DrainBase> baseMemo = new LinkedHashMap<>(32, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, DrainBase> e) {
-            return size() > 24;
-        }
-    };
+    private final Map<Long, DrainBase> baseMemo;
+    /** A map that holds on to the entries asked for last, at most {@code most} of them. */
+    private static <V> Map<Long, V> lately(int most) {
+        return new LinkedHashMap<>(Math.min(512, 2 * most), 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Long, V> e) {
+                return size() > most;
+            }
+        };
+    }
+
     /** The terrain version the cached rivers were made for. */
     private int madeFor = madeFor();
 
@@ -894,6 +884,15 @@ public final class RiverRouter {
 
     /** @param fine the finished elevation, or null to lay rivers on the low-frequency elevation alone */
     public RiverRouter(HydroNetwork hydro, Lowfreq lowfreq, Fine fine, long seed) {
+        this(hydro, lowfreq, fine, seed, null);
+    }
+
+    /** @param of another router of the same land, whose ground and whose rivers' ways from cell to cell this one shares; or null */
+    private RiverRouter(HydroNetwork hydro, Lowfreq lowfreq, Fine fine, long seed, RiverRouter of) {
+        this.exitMemo = of != null ? of.exitMemo : lately(1024);
+        this.rings = of != null ? of.rings : lately(192);
+        this.fines = of != null ? of.fines : lately(64);
+        this.baseMemo = of != null ? of.baseMemo : lately(24);
         this.hydro = hydro;
         this.lowfreq = lowfreq;
         this.fineSource = fine;
@@ -979,6 +978,25 @@ public final class RiverRouter {
     /** What changes a cell's rivers where a delta has grown (see {@link RiverDelta}). */
     public interface Deltas {
         CellRivers finish(CellRivers before);
+
+        /** Whether the river that ends in a cell's sea keeps the older delta ({@code world.WorldDeltas}). */
+        default boolean old(int ci, int cj) {
+            return false;
+        }
+    }
+
+    /** The rivers of a cell's drainage network, without its streams, as they would run if no river had a delta, old or new: where they end. */
+    public CellRivers bare(int ci, int cj) {
+        RiverRouter r = new RiverRouter(hydro, lowfreq, fineSource, seed, this);
+        r.deltas = before -> before;
+        return r.network(ci, cj);
+    }
+
+    /** Furthest (m) from the mouth of a river of {@code q} m^3/s that its older delta lays an arm; 0 where it has none. */
+    public static float oldReach(float q) {
+        float w = HydroNetwork.width(q);
+        if (TerrainDiffusionConfig.riverDeltasRcm()) return q < DELTA_RCM_Q ? 0f : 3.2f * Math.max(900f, Math.min(2500f, 8f * w));
+        return q < DELTA_MIN_Q ? 0f : 4f * Math.max(1200f, Math.min(5000f, 18f * w));
     }
 
     private Deltas deltas;
@@ -993,6 +1011,13 @@ public final class RiverRouter {
         synchronized (beforeMemo) {
             beforeMemo.clear();
             keptBefore = 0;
+        }
+        // (whether a river ends in an older delta is in these too)
+        synchronized (networkMemo) {
+            networkMemo.clear();
+        }
+        synchronized (ownTableMemo) {
+            ownTableMemo.clear();
         }
     }
 
@@ -8169,8 +8194,9 @@ public final class RiverRouter {
                     }
                     return;
                 }
-                if (deltas == null && q[end] >= DELTA_MIN_Q && joins < 0
-                        && hash01(Math.round(grid.ci * CL + r[end]), wc(Math.round(grid.cj * CL + c[end]), CL), 11) < 0.7f) {
+                if (q[end] >= DELTA_MIN_Q && joins < 0
+                        && hash01(Math.round(grid.ci * CL + r[end]), wc(Math.round(grid.cj * CL + c[end]), CL), 11) < 0.7f
+                        && (deltas == null || deltas.old(grid.ci, grid.cj))) {
                     delta(end, out);
                     return;
                 }

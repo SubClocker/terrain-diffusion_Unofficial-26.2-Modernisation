@@ -360,6 +360,12 @@ Where a river reaches the open sea:
 - **The older deltas** come back with `worldgen.river_deltas=false`: from 120 m³/s a small model after pyDeltaRCM (Liang,
   Voller and Paola 2015; Moodie et al. 2021), and from 40 m³/s on with `worldgen.river_deltas_rcm=false` one or two arms with a
   quarter of the water each. In both, chance decides whether a river has a delta (7 out of 10).
+- **Worlds made before the new deltas** get them mouth by mouth. The first time the land at a river mouth is asked for, by the
+  game or by the explorer, the mod looks whether a chunk within reach of its delta is already saved, or a settlement, port,
+  monastery, castle, light or road. If so, that mouth keeps the form it had, for good: no edge runs through a delta that has
+  been half explored, and no arm through a town. Otherwise it gets the new delta. The answers stand in the world's folder, in
+  `terrain-diffusion/river_mouths.txt`; do not edit or delete that file. A new world has the new deltas everywhere and does
+  not have the file.
 - **Estuaries.** Every other river mouth widens into an estuary: the channel funnels out to three times its width
   over its last kilometre or more (at least eight channel widths).
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along
@@ -681,6 +687,10 @@ Each world keeps the river generation of the terrain version it was created with
 | 1 and 2 | The first rivers: plain parabolic channels with banks at a fixed slope; width `4.5 x Q^0.5`, depth `0.4 x Q^0.4`; rivers drawn from 6 m³/s; water from beyond about 860 km not counted |
 | 3 | Natural rivers: smooth bends and meanders, cut a little into the valley floor, width `6 x Q^0.5` and depth `Q^0.45`, shaped beds (pools, point bars, braided reaches), natural banks and levees, deltas and estuaries, fewer closed basins so nearly all rivers reach the sea, gorges through low ridges (up to 40 m) |
 | 4 (new worlds) | Everything on this page: streams from 2.5 m³/s, wider channels, basins up to 4000 km, water gaps, rivers running on to the open sea over low ground, worn-down confluences and scour pools, whole-shape braid bars, dressed beds with rocks, driftwood and plants, no trees in channels |
+
+Deltas are the one thing of these that an older world can still get, and only where nothing is made or built yet: see
+[River mouths](#river-mouths-deltas-and-estuaries). That holds for worlds of terrain version 4 and later; those of
+versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
 
 ## Known limitations
 

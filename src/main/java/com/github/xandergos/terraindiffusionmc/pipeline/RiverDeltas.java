@@ -4,7 +4,10 @@ import com.github.xandergos.terraindiffusionmc.hydro.DeltaGrowth;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverDelta;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+import com.github.xandergos.terraindiffusionmc.world.KeptMouths;
+import com.github.xandergos.terraindiffusionmc.world.WorldDeltas;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -80,10 +83,11 @@ public final class RiverDeltas implements RiverRouter.Deltas {
     private final boolean planet;
     private final FastNoiseLite noise;
 
-    private record Mouth(int ci, int cj, RiverRouter.Reach river, float q, float sand, float radius) {
+    /** @param old it keeps the form it had in a world made before the deltas ({@link KeptMouths}) */
+    private record Mouth(int ci, int cj, RiverRouter.Reach river, float q, float sand, float radius, boolean old) {
     }
 
-    private static final Mouth NONE = new Mouth(0, 0, null, 0f, 0f, 0f);
+    private static final Mouth NONE = new Mouth(0, 0, null, 0f, 0f, 0f, false);
     private final Map<Long, Mouth> mouths = new LinkedHashMap<>(256, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, Mouth> e) {
@@ -111,7 +115,9 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
     /** Whether a world opened now gets them. */
     static boolean on() {
-        return com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.riverDeltas() && com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled();
+        return com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.riverDeltas() && com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled()
+                // (the rivers of older worlds bring their own)
+                && com.github.xandergos.terraindiffusionmc.world.WorldTerrain.riverHierarchy();
     }
 
     RiverDeltas(WorldPipeline p, HydroNetwork hydro, RiverRouter rivers, long seed) {
@@ -175,7 +181,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             Mouth m = mouths.get(key);
             if (m != null) return m;
         }
-        Mouth m = find(ci, cj);
+        Mouth m = guess(ci, cj) <= 0f ? NONE : find(ci, cj, old(ci, cj));
         synchronized (mouths) {
             mouths.put(key, m);
         }
@@ -227,12 +233,50 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         return i1 - ci * CELL > -f && i0 - (ci + 1) * CELL < f && j1 - cj * CELL > -f && j0 - (cj + 1) * CELL < f;
     }
 
-    private Mouth find(int ci, int cj) {
+    /** Worlds made before the deltas: whether the river mouth of a cell keeps the form it had. */
+    @Override
+    public boolean old(int ci, int cj) {
+        if (WorldDeltas.all()) return false;
+        if (guess(ci, cj) <= 0f) return true;
+        return KeptMouths.old(seed, ci, planet ? Math.floorMod(cj, WorldPlanet.PERIOD_CELLS) : cj, () -> reach(ci, cj));
+    }
+
+    /** The blocks {x0, z0, x1, z1} within which the rivers that end in a cell's sea may have a delta, the older one or this one; null: none has. */
+    private int[] reach(int ci, int cj) {
+        float most = guess(ci, cj), i0 = Float.MAX_VALUE, j0 = i0, i1 = -i0, j1 = -i0;
+        float[] basin = hydro.basin(ci, cj);
+        for (RiverRouter.Reach r : scout(ci, cj).reaches) {
+            if (!r.mouth || r.discharge == null || r.discharge[r.n - 1] < MIN_Q) continue;
+            float q = r.discharge[r.n - 1], i = r.i[r.n - 1] - (ci * CELL - RiverRouter.origin(ci)), j = r.j[r.n - 1] - (cj * CELL - RiverRouter.origin(cj));
+            float far = Math.max(far(Math.min(most, radius(sand(q, basin)))), RiverRouter.oldReach(q) / RES) + ROOM;
+            i0 = Math.min(i0, i - far);
+            j0 = Math.min(j0, j - far);
+            i1 = Math.max(i1, i + far);
+            j1 = Math.max(j1, j + far);
+        }
+        if (i1 < i0) return null;
+        int s = WorldScaleManager.getCurrentScale();
+        return new int[]{(cj * CELL + (int) Math.floor(j0)) * s, (ci * CELL + (int) Math.floor(i0)) * s, (cj * CELL + (int) Math.ceil(j1)) * s, (ci * CELL + (int) Math.ceil(i1)) * s};
+    }
+
+    /** Native pixels beyond a delta's furthest arm in which banks, brooks and biomes still feel it. */
+    private static final float ROOM = 24f;
+
+    private RiverRouter.CellRivers scouted;
+
+    /** A cell's larger rivers without any delta (asked for twice in a row where the mouth keeps its form). */
+    private RiverRouter.CellRivers scout(int ci, int cj) {
+        RiverRouter.CellRivers r = scouted;
+        if (r == null || r.ci != ci || r.cj != cj) scouted = r = rivers.bare(ci, cj);
+        return r;
+    }
+
+    private Mouth find(int ci, int cj, boolean old) {
         float most = guess(ci, cj);
         if (most <= 0f) return NONE;
         RiverRouter.Reach best = null;
         float q = 0f;
-        for (RiverRouter.Reach r : rivers.before(ci, cj).reaches) {
+        for (RiverRouter.Reach r : (old ? scout(ci, cj) : rivers.before(ci, cj)).reaches) {
             if (!r.mouth || r.discharge == null || r.n < 4) continue;
             float d = r.discharge[r.n - 1];
             // (not what leads a river on from its mouth into the sea)
@@ -245,7 +289,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         float i = best.i[best.n - 1] - (ci * CELL - RiverRouter.origin(ci)), j = best.j[best.n - 1] - (cj * CELL - RiverRouter.origin(cj));
         if (i < -OUTSIDE || j < -OUTSIDE || i > CELL + OUTSIDE || j > CELL + OUTSIDE) return NONE;
         float sand = sand(q, hydro.basin(ci, cj)), r = Math.min(most, radius(sand));
-        return r <= 0f ? NONE : new Mouth(ci, cj, best, q, sand, r);
+        return r <= 0f ? NONE : new Mouth(ci, cj, best, q, sand, r, old);
     }
 
     /**
@@ -282,7 +326,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
 
     private RiverDelta grow(int ci, int cj) {
         Mouth m = mouth(ci, cj);
-        if (m == NONE) return null;
+        if (m == NONE || m.old) return null;
         // positions here are counted as the river's, from (fi, fj)
         int fi = RiverRouter.origin(ci), fj = RiverRouter.origin(cj), i0 = ci * CELL - fi, j0 = cj * CELL - fj;
         float mi = m.river.i[m.river.n - 1], mj = m.river.j[m.river.n - 1], radius = m.radius;
@@ -404,7 +448,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             for (int b = b0; b <= b1; b++) {
                 if (!reaches(a, b, i0, j0, i1, j1, 0f)) continue;
                 Mouth m = mouth(a, b);
-                if (m == NONE) continue;
+                if (m == NONE || m.old) continue;
                 float mi = m.river.i[m.river.n - 1], mj = m.river.j[m.river.n - 1], far = far(m.radius);
                 int fi = RiverRouter.origin(a), fj = RiverRouter.origin(b);
                 if (mi + far < i0 - fi || mi - far > i1 - fi || mj + far < j0 - fj || mj - far > j1 - fj) continue;
@@ -445,6 +489,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         synchronized (guesses) {
             guesses.clear();
         }
+        scouted = null;
     }
 
     @Override
