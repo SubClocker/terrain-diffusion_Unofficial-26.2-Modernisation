@@ -88,6 +88,13 @@ public final class DoorCheck {
             return null;
         }
 
+        /** What stands on the very cell where one steps off before a door, steps not counted. Null: nothing. */
+        String on(int x, int z) {
+            BlockState b = get(x, GY, z);
+            if (open(x, GY, z) || b.getBlock() instanceof net.minecraft.world.level.block.StairBlock || b.getBlock() instanceof net.minecraft.world.level.block.SlabBlock) return null;
+            return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(b.getBlock()).getPath();
+        }
+
         boolean leaves(int x0, int z0) {
             if (out(x0, z0)) return true;   // the gate of a light on natural ground lies in the lane itself
             int y0 = feet(x0, GY, z0);
@@ -148,8 +155,9 @@ public final class DoorCheck {
                     if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
                     front++;
                     if (kind == 0) {
-                        String what = w.before(b.worldX(d[0], d[1]), b.worldZ(d[0], d[1]));
-                        if (what != null) { before++; things.merge(t + ":" + v + " " + what + " in line with the front door", 1, Integer::sum); first.putIfAbsent(t + ":" + v + " " + what + " in line with the front door", tr + " i=" + i + " " + b.facing() + " at " + b.worldX(d[0], d[1]) + " " + b.worldZ(d[0], d[1])); }
+                        int x = b.worldX(d[0], d[1]), z = b.worldZ(d[0], d[1]);
+                        String on = w.on(x, z), what = on != null ? on + " where one steps out of the front door" : w.before(x, z) == null ? null : w.before(x, z) + " in line with the front door";
+                        if (what != null) { before++; things.merge(t + ":" + v + " " + what, 1, Integer::sum); first.putIfAbsent(t + ":" + v + " " + what, tr + " i=" + i + " " + b.facing() + " at " + d[0] + " " + d[1]); }
                     }
                     if (w.leaves(b.worldX(d[0], d[1]), b.worldZ(d[0], d[1]))) continue;
                     shut++;
@@ -162,7 +170,7 @@ public final class DoorCheck {
         }
         System.out.println((shut == 0 ? "ok    " : "FAULT ") + shut + " of " + doors + " front doors of " + houses + " buildings have no way to the edge of the plot " + by + "; dwellings without a front door: " + none);
         System.out.println((blocked == 0 ? "ok    " : "FAULT ") + blocked + " of " + leaves + " leaves of doors have something standing right before them " + things);
-        System.out.println((before == 0 ? "ok    " : "FAULT ") + before + " front doors have a barrel or the like in line with them, a step farther out");
+        System.out.println((before == 0 ? "ok    " : "FAULT ") + before + " front doors have something on the cell before them, or a barrel or the like in line a step farther out");
         first.forEach((k, at) -> System.out.println("      " + k + ": " + at));
         return shut == 0 && blocked == 0 && before == 0;
     }
