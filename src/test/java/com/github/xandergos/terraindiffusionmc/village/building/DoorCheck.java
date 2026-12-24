@@ -55,6 +55,26 @@ public final class DoorCheck {
 
         boolean out(int x, int z) { return x < site.minX() || z < site.minZ() || x >= site.minX() + site.sizeX() || z >= site.minZ() + site.sizeZ(); }
 
+        /**
+         * What stands right before or behind a leaf of a door, so that one cannot go through it: something that collides within a third of a block
+         * of it and more than half a block over its sill, or at head height. Steps are none, but a bench with its back to the door is.
+         */
+        String shut(BlockPos p, BlockState door) {
+            for (Direction d : new Direction[]{door.getValue(DoorBlock.FACING), door.getValue(DoorBlock.FACING).getOpposite()}) {
+                net.minecraft.world.phys.AABB way = new net.minecraft.world.phys.AABB(0.2, 0.51, 0.2, 0.8, 1.8, 0.8).move(p).move(d.getStepX() * 0.45, 0, d.getStepZ() * 0.45);
+                for (int up = 0; up < 2; up++) {
+                    BlockPos q = p.relative(d).above(up);
+                    BlockState b = get(q.getX(), q.getY(), q.getZ());
+                    if (b.isAir() || b.getBlock() instanceof DoorBlock || b.getBlock() instanceof FenceGateBlock || b.getBlock() instanceof TrapDoorBlock) continue;
+                    if (up == 0 && b.getBlock() instanceof net.minecraft.world.level.block.StairBlock && b.getValue(net.minecraft.world.level.block.StairBlock.HALF) == net.minecraft.world.level.block.state.properties.Half.BOTTOM
+                            && b.getValue(net.minecraft.world.level.block.StairBlock.FACING) != d.getOpposite()) continue;   // the first step of a stair
+                    for (net.minecraft.world.phys.AABB s : b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, q).toAabbs())
+                        if (s.move(q).intersects(way)) return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(b.getBlock()).getPath();
+                }
+            }
+            return null;
+        }
+
         boolean leaves(int x0, int z0) {
             if (out(x0, z0)) return true;   // the gate of a light on natural ground lies in the lane itself
             int y0 = feet(x0, GY, z0);
@@ -87,8 +107,9 @@ public final class DoorCheck {
         WarmthCheck.tags();
         String type = a.length > 0 && !a[0].equals("-") ? a[0] : "";
         int seeds = a.length > 1 ? Integer.parseInt(a[1]) : 6, only = a.length > 2 && !a[2].equals("-") ? Integer.parseInt(a[2]) : -1;
-        int doors = 0, shut = 0, none = 0, houses = 0, shown = 0;
-        Map<String, Integer> by = new TreeMap<>();
+        int doors = 0, shut = 0, none = 0, houses = 0, shown = 0, leaves = 0, blocked = 0;
+        Map<String, Integer> by = new TreeMap<>(), things = new TreeMap<>();
+        Map<String, String> first = new TreeMap<>();
         for (BuildingType t : BuildingType.values()) {
             if (!type.isEmpty() && !List.of(type.split(",")).contains(t.name())) continue;
             for (int v = 0; v < t.variants(); v++) for (Tradition tr : Tradition.values()) for (int i = 0; i < seeds; i++) for (int kind = 0; kind < 9; kind++) {
@@ -99,6 +120,16 @@ public final class DoorCheck {
                 for (int z = 0; z < b.plotDepth(); z++) for (int x = 0; x < b.width(); x++) b.terrainLocal()[z * b.width() + x] = (short) w.g(b.worldX(x, z), b.worldZ(x, z));
                 BuildingCatalogue.place(b, w);
                 houses++;
+                if (kind == 0 && new Look(new Frame(new Kit(b, new BuildingCanvas(b, w)))).repair > 0) for (var e : w.m.entrySet()) {
+                    BlockState k = e.getValue();
+                    if (!(k.getBlock() instanceof DoorBlock) || k.getValue(DoorBlock.HALF) != net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER) continue;
+                    leaves++;
+                    String what = w.shut(BlockPos.of(e.getKey()), k);
+                    if (what == null) continue;
+                    blocked++;
+                    things.merge(t + ":" + v + " " + what, 1, Integer::sum);
+                    first.putIfAbsent(t + ":" + v + " " + what, k.getValue(DoorBlock.FACING) + " " + tr + " i=" + i + " " + b.facing() + " at " + BlockPos.of(e.getKey()).toShortString());
+                }
                 int front = 0;
                 for (int[] d : BuildingCatalogue.doors(b)) {
                     if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
@@ -113,6 +144,8 @@ public final class DoorCheck {
             }
         }
         System.out.println((shut == 0 ? "ok    " : "FAULT ") + shut + " of " + doors + " front doors of " + houses + " buildings have no way to the edge of the plot " + by + "; dwellings without a front door: " + none);
-        return shut == 0;
+        System.out.println((blocked == 0 ? "ok    " : "FAULT ") + blocked + " of " + leaves + " leaves of doors have something standing right before them " + things);
+        first.forEach((k, at) -> System.out.println("      " + k + ": " + at));
+        return shut == 0 && blocked == 0;
     }
 }

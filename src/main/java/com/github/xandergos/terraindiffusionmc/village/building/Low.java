@@ -348,7 +348,7 @@ final class Low {
         new Life(sh).dress(main, doorX, main, F + 1, annex == null || annex.use != Annex.Use.WOOD);
         if (roofline() || F > 0) return;
         int bench = i > a.n / 2 ? i - 3 : i + 3;
-        if (bench > 0 && bench < a.n - 1 && k.chance(0.6)) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
+        if (bench > 0 && bench < a.n - 1 && k.chance(0.6) && !k.nearDoor(a.px(bench, 1), a.pz(bench, 1))) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
         if (l.flat && !k.s.joinLeft() && !k.s.joinRight()) {   // ladder to the terrace
             Face s = f.face(main, Direction.EAST);
             for (int y = 0; y <= F + high; y++) s.put(2, y, 1, Kit.facing(B("ladder"), Direction.NORTH));
