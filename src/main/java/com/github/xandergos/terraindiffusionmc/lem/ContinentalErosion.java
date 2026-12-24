@@ -352,6 +352,9 @@ public final class ContinentalErosion {
         Level L = null;
         double prev = 0;
         long[] tm = new long[8];
+        // (for the split of the highest place: thickening, flow, erosion, plate; the last step's heights before the flow,
+        // as asked for by it, on the finer grid once and at the end)
+        final float[][] split = p.debug ? new float[8][gn] : null;
         for (int step = 0; step + 1 < p.times.length; step++) {
             final double t0 = p.times[step], t1 = p.times[step + 1], dt = t1 - t0;
             int s = t0 >= p.fineFrom - 1e-6 ? 1 : 2;
@@ -404,6 +407,11 @@ public final class ContinentalErosion {
             }
             spread(g, p, high, ePrev, landShare, goal, true);
             for (int k = 0; k < gn; k++) sub[k] += high[k];
+            if (split != null) for (int k = 0; k < gn; k++) {
+                split[0][k] += th[k] * dt;
+                split[1][k] += high[k];
+                split[3][k] += sub[k] - high[k];
+            }
             IntStream.range(0, l.h).parallel().forEach(r -> {
                 for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
                     int c = l.cell[i] - r * l.w;
@@ -450,7 +458,12 @@ public final class ContinentalErosion {
             // (several times: laid over the finer grid the change comes out softer than the coarse cells asked for)
             for (int pass = 0; pass < 6; pass++) {
                 means(l, fine, g, l.z, high, landShare);
+                if (split != null && pass < 2) for (int k = 0; k < gn; k++) split[pass == 0 ? 4 : 6][k] = (float) (high[k] + HILLSLOPE_SHARE * localRelief(ePrev[k]));
                 if (!spread(g, p, high, ePrev, landShare, goal, pass == 0)) break;
+                if (split != null) for (int k = 0; k < gn; k++) {
+                    split[1][k] += high[k];
+                    if (pass == 0) split[5][k] = split[4][k] + high[k];
+                }
                 IntStream.range(0, l.h).parallel().forEach(r -> {
                     double y = (double) (r * l.s - fine.row0) / gs;
                     for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++)
@@ -459,6 +472,10 @@ public final class ContinentalErosion {
             }
             if (t1 >= 0) drown(l, p, (int) (p.seed * 31 + step));
             means(l, fine, g, l.z, zc, landShare);
+            if (split != null) for (int k = 0; k < gn; k++) {
+                split[2][k] += ePrev[k] * dt;
+                split[7][k] = (float) (zc[k] + HILLSLOPE_SHARE * localRelief(ePrev[k]));
+            }
             final double lifted = lift;
             lift = 0;
             if (p.watch != null) for (int k : p.watch) System.out.printf(java.util.Locale.ROOT,
@@ -501,6 +518,7 @@ public final class ContinentalErosion {
         res.mean = new float[gn];
         means(l, fine, g, l.zf, res.mean, landShare);
         res.erosionRate = ePrev;
+        if (split != null) highest(g, p, split, res.mean, landShare, start, goal);
         res.drainage = new float[gn];
         for (int i = 0; i < l.n; i++) {
             int k = coarseOf(l, fine, g, l.cell[i]);
@@ -579,6 +597,28 @@ public final class ContinentalErosion {
         if (p.debug) System.out.printf(java.util.Locale.ROOT, "erosion: crust from under the plateaus %.1f thousand km3, under their flanks %.1f%n",
                 out / (1 - p.rhoRatio) / 1e3, in / (1 - p.rhoRatio) / 1e3);
         return round > 0;
+    }
+
+    /** Prints what makes the highest places (means over about 100 km), one line each, at least 700 km apart. */
+    private static void highest(Grid g, Params p, float[][] split, float[] mean, float[] share, float[] start, float[] goal) {
+        final int n = mean.length;
+        final float[] s = share.clone();
+        blur(s, g.w, g.h, 1);
+        final float[][] m = new float[split.length + 2][];
+        for (int j = 0; j < m.length; j++) {
+            m[j] = (j < split.length ? split[j] : j == split.length ? mean : start).clone();
+            for (int k = 0; k < n; k++) m[j][k] *= share[k];
+            blur(m[j], g.w, g.h, 1);
+            for (int k = 0; k < n; k++) m[j][k] = s[k] > 0.01f && Math.abs(k / g.w - g.h / 2) < g.h * 0.31 ? m[j][k] / s[k] : 0f;
+        }
+        final float[] rank = m[split.length].clone();
+        for (int a = 0; a < 4; a++) {
+            int b = 0;
+            for (int k = 1; k < n; k++) if (rank[k] > rank[b]) b = k;
+            System.out.printf(java.util.Locale.ROOT, "highest %d,%d: %.0f m over 100 km; from %.0f, thickened %.0f, flow %.0f, cut %.0f, plate and rest %.0f; last step: before the flow %.0f, goal %.0f, asked for %.0f, on the finer grid once %.0f, at the end %.0f; cell itself %.0f%n",
+                    b % g.w, b / g.w, rank[b], m[9][b], m[0][b], m[1][b], -m[2][b], m[3][b], m[4][b], goal[b], m[5][b], m[6][b], m[7][b], mean[b]);
+            for (int k = 0; k < n; k++) if (Math.abs(k / g.w - b / g.w) < 23 && Math.abs(Math.floorMod(k % g.w - b % g.w + g.w / 2, g.w) - g.w / 2) < 23) rank[k] = 0f;
+        }
     }
 
     /** How far (m) the floor of a closed basin can lie below its outlet. */
