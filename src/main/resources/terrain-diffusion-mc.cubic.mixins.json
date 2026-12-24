@@ -27,6 +27,8 @@
     "TallSurfaceMixin"
   ],
   "client": [
+    "AirNotesColumnsMixin",
+    "AirNotesGraphMixin",
     "ClientLightTallMixin",
     "MinecraftWideMixin",
     "RotatingSectionStorageWideMixin",
