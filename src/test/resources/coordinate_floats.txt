@@ -2,9 +2,7 @@
 #   file | method (* = all of the file, each) | how many | why it does no harm
 # OPEN marks what still has to be repaired for worlds of one block to a metre; such a line may only shrink.
 client/ambient/ChunkSummary.java | addPos | 2 | OPEN sound: the sea edge's place, half a block at 5 million; counts from the chunk once the nature sounds are in
-client/far/FarIris.java | list | 5 | counted from the eye in double, rounded after
 client/far/FarLand.java | whiten | 1 | no place: the share of snow in a colour
-client/far/FarRing.java | places | 2 | counted from the eye's cell in whole numbers, rounded after
 client/map/CloudCoverLayer.java | fields | 1 | no place: distance from the edge of the near table
 client/map/MiddleRafts.java | noise2 | 4 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
 client/map/WeatherMapLayers.java | smooth | 1 | no place: distance from the edge of the near table
