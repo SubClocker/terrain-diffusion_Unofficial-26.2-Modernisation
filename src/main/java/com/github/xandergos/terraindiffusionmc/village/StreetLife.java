@@ -540,6 +540,8 @@ final class StreetLife {
     private boolean lantern(int[] a, int y) {
         int m = a[4] / 2, mx = a[0] + a[2] * m, mz = a[1] + a[3] * m;
         if (!air(mx, y - 1, mz) || !l.clears(mx, mz, y - 1) || light(mx + 0.5, mz + 0.5, 7)) return false;
+        // four blocks stay free below it where wagons pass
+        for (int k = 0; k < a[4]; k++) if (f.over(a[0] + a[2] * k, a[1] + a[3] * k) && y - 1 - l.y(mx, mz) < 4) return false;
         BlockState line = s(Blocks.IRON_CHAIN).setValue(RotatedPillarBlock.AXIS, a[2] != 0 ? Direction.Axis.X : Direction.Axis.Z);
         for (int k = 0; k < a[4]; k++) l.o.set(a[0] + a[2] * k, y, a[1] + a[3] * k, k == m ? line.setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y) : line);
         l.o.set(mx, y - 1, mz, s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
