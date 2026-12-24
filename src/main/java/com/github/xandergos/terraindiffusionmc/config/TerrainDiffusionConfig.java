@@ -154,14 +154,12 @@ public final class TerrainDiffusionConfig {
 
     /**
      * Whether the crescentic desert dunes come from Werner's (1995) sand-slab cellular model (self-organised barchans
-     * and transverse ridges, grown once on periodic templates) instead of the drawn dune shapes. Off by default.
+     * and transverse ridges, grown once on periodic templates) instead of the drawn dune shapes. Asked for a new world;
+     * a world keeps its own, see {@code world.WorldDunes}.
      */
-    public static boolean wernerDunes() {
-        return readBoolean("worldgen.werner_dunes", DEFAULT_WERNER_DUNES);
+    public static boolean windGrownDunes() {
+        return readBoolean("worldgen.wind_grown_dunes", true);
     }
-
-    /** Default of {@code worldgen.werner_dunes}. */
-    public static final boolean DEFAULT_WERNER_DUNES = false;
 
     /**
      * Whether the ground between the terrain model's 30 m pixels is shaped by soil creep, running water and the beds

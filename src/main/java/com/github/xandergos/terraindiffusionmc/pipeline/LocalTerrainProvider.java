@@ -739,7 +739,7 @@ public final class LocalTerrainProvider {
         f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.hills() ? 0 : 1) << 12;   // 1 bit (off: they are on by default)
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus() ? 0 : 1) << 13;   // 1 bit
-        f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 14; // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldDunes.grown() ? 0 : 1) << 14;   // 1 bit (off, as above)
         f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
         return f;
     }
@@ -1413,9 +1413,11 @@ public final class LocalTerrainProvider {
     /**
      * What the place of a settlement is chosen on: a window of native pixels and the rivers of the coarse cells it may
      * stand in ({@link com.github.xandergos.terraindiffusionmc.hydro.RiverRouter#sketch}). Beyond those cells no water
-     * is shown.
+     * is shown. {@code dunes} is the height (m) of the desert dune on each pixel, which {@code ground} does not count; null
+     * where none lies.
      */
-    public record SiteGround(NativeWater ground, List<com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers> rivers) {}
+    public record SiteGround(NativeWater ground, List<com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers> rivers,
+                             float[] dunes) {}
 
     /**
      * {@link SiteGround} of a window, with the rivers of cells ci0..ci1 and cj0..cj1 (without the last). For one cell it
@@ -1430,7 +1432,10 @@ public final class LocalTerrainProvider {
             if (router != null) for (int ci = ci0; ci < ci1; ci++) for (int cj = cj0; cj < cj1; cj++) all.add(router.sketch(ci, cj));
             NativeWater w = p.waterNative(i1, j1, i2, j2, (a, b) -> a < ci0 || a >= ci1 || b < cj0 || b >= cj1 || router == null
                     ? null : all.get((a - ci0) * (cj1 - cj0) + b - cj0));
-            return new SiteGround(w, all);
+            float[] dunes = !com.github.xandergos.terraindiffusionmc.world.WorldDesert.on() ? null : DesertDunes.onPixels(p.pipeline,
+                    instanceSeed, WorldScaleManager.getCurrentScale(), i1, j1, i2, j2,
+                    (a, b, c, d) -> p.pipeline.get(a, b, c, d, false)[0], w.elev(), w.kind());
+            return new SiteGround(w, all, dunes);
         });
     }
 
@@ -1648,7 +1653,8 @@ public final class LocalTerrainProvider {
             float[] sand = upsampleChannels(cropChannels(DesertDunes.landform(elevBig, bH, bW), LandformMetrics.CHANNELS,
                     bH, bW, P - pad, P - pad, nH, nW), LandformMetrics.CHANNELS, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale);
             desert = DesertDunes.apply(elevOutBig, before, elevSmoothBig, rivers == null ? null : rivers.water(),
-                    climateRelief, sand, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
+                    climateRelief, sand, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1, rivers() == null ? null
+                            : () -> DesertDunes.besideWater(H, W, i1, j1, scale, pixelSizeM, rivers(), elevOutBig, elevUp, cropI1, cropJ1));
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
         Talus.Tile talus = null;

@@ -11,7 +11,7 @@ import java.util.zip.GZIPOutputStream;
 
 /**
  * Werner's (1995) cellular sand-slab dune model, run on small periodic lattices ("templates") that
- * {@link DesertDunes} samples in place of its drawn dune shapes when {@code worldgen.werner_dunes} is on.
+ * {@link DesertDunes} samples in place of its drawn dune shapes when {@code worldgen.wind_grown_dunes} is on.
  *
  * <p>The rules are those of Werner (1995, Geology 23, 1107-1110):
  * <ol>
@@ -225,15 +225,29 @@ public final class WernerDunes {
     public static final class Template {
         public final int n;
         final byte[] h;
+        /** The highest crest, in slabs. */
+        public final float max;
 
         Template(int n, byte[] h) {
             this.n = n;
             this.h = h;
+            this.max = highest(h);
         }
 
         Template(int n, float[] slabs) {
-            this(n, new byte[n * n]);
+            this(n, bytes(slabs));
+        }
+
+        private static byte[] bytes(float[] slabs) {
+            byte[] h = new byte[slabs.length];
             for (int c = 0; c < h.length; c++) h[c] = (byte) Math.max(0, Math.min(255, Math.round(slabs[c] * Q)));
+            return h;
+        }
+
+        private static float highest(byte[] h) {
+            int m = 0;
+            for (byte b : h) m = Math.max(m, b & 0xff);
+            return m / Q;
         }
 
         /** Bilinear height in slabs at lattice position (u, v) in cells, wrapped. */

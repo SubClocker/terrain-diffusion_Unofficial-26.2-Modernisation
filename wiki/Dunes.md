@@ -4,13 +4,17 @@ Desert dune fields are part of the terrain heightmap. Their type follows the loc
 supply: barchans, transverse ridges, linear dunes, star dunes, low pyramidal dunes and sand sheets. Bare, gentle
 desert ground between the sand seas is desert pavement.
 
-There are two ways to make the dunes. The config switch `worldgen.werner_dunes` picks one:
+There are two ways to make the dunes. The config switch `worldgen.wind_grown_dunes` picks one for new worlds:
 
-- `true`: **Werner's cellular sand-slab model** for the barchans and transverse ridges. They organise themselves in a
-  simulation of blown sand, and the wind regime and supply fields described below choose which simulated field
-  appears where. Linear dunes, star dunes and low domes are drawn, as in the other mode.
-- `false` (the default): **drawn dune shapes** only. Each type is drawn from a formula (a crescent, a ridge profile,
-  a star with arms) and placed by the same fields.
+- `true` (the default): **Werner's cellular sand-slab model** for the barchans and transverse ridges. They organise
+  themselves in a simulation of blown sand, and the wind regime and supply fields described below choose which simulated
+  field appears where. Linear dunes, star dunes and low domes are drawn, as in the other mode.
+- `false`: **drawn dune shapes** only. Each type is drawn from a formula (a crescent, a ridge profile, a star with arms)
+  and placed by the same fields.
+
+A world keeps the way it was created with (`feature_versions.wind_grown_dunes` in its saved settings), because the two put
+their dunes in different places: with a change, a dune would be cut off at the edge between old and new chunks. Worlds made
+before version 39 have drawn dunes, unless the switch of that time (`worldgen.werner_dunes`) was on.
 
 Related pages: [[Terrain and Scales]] · [[Biome Catalogue]] · [[Weather and Climate]]
 
@@ -96,16 +100,35 @@ soft floor `h²/4` below 2 slabs turns the faint streaks of moving sand behind b
 Without it, those streaks would turn into one-block ribs once the surface is rounded to blocks.
 
 The world samples the templates with bilinear interpolation, in a wind frame that has a fixed direction for each
-seed. The frame is bent by a smooth domain warp (±1 km over 15 km). The warp never uses a varying rotation or scale:
-a varying rotation once broke a dune field into one-block pillars and pits. Each template gets its own offset for
-each seed.
+seed. The frame is bent by a smooth domain warp (±0.3 km over 15 km, a third as strong as for the drawn dunes). The warp
+never uses a varying rotation or scale: a varying rotation once broke a dune field into one-block pillars and pits. Each
+template gets its own offset for each seed.
+
+**Little sand.** Where the supply runs out, the field sinks as a whole: small dunes vanish, tall ones get lower and
+narrower. Heights are not simply multiplied by the supply, because that would press every dune flat, and a slip face stands
+at the angle of repose however small its dune is. From no sand to much, the plain shows a few lone crescents (supply
+0.11–0.22), a field of barchans, barchans among the first cross ridges (0.23–0.5), closed cross ridges, and large ones
+(from 0.58 on). Where two kinds meet, one rises before the other has sunk.
+
+**Slip faces.** The warp crowds the dunes together in some places and spreads them in others. Heights are divided by how
+much closer together it sets the slip faces, so these stand at about the same slope everywhere. Only single columns get
+steeper than loose sand can stand (numbers below).
+
+**Between the dunes.** Lone crescents stand on the bare plain. Among cross ridges (supply from 0.3) sheets of sand cover
+patches of the floor, whatever it is made of. They grow with the supply, but some bare plain is left even in a full sand
+sea. How much of the floor they take (about 18 % at a supply of 0.3, 47 % at 0.6, 75 % at 1) is this mod's own estimate.
 
 **Edges of a field.** The drawn shapes are faded by the ground slope and the distance to the shore column by
 column. A Werner dune is up to 60 m tall, so a fade that changes within a few blocks would cut it into a wall.
-In Werner mode, the hillside and shore fades are therefore averaged over a square of 57 × 57 blocks (±28 blocks,
-about ±105 m) of the smooth ground. That ground extends 48 blocks beyond every tile, and the average is a pure
-function of it, so tiles still join without seams. A dune field now thins out over about 200 m. The fade beside
-river channels stays column by column, so dunes can still end steeply at a river bank.
+In Werner mode, the hillside and shore fades are therefore averaged over a square reaching 150 m to every side (40 blocks at
+scale 8, 20 at scale 4) of the smooth ground. Where half of that square is too steep or too near the sea, the field has
+ended, so it stops at the foot of a hill, as the drawn dunes do; from there it takes 150 m to reach its full height. The
+ground is known beyond every tile's edge, and the average is a pure function of it, so tiles still join without seams.
+
+**At the water.** A river or a lake cuts into the foot of a dune, and the sand above slides after. Beside river channels
+and lakes the surface of the sand therefore rises at the angle of repose (0.62 up for 1 along), the slope of the bank
+included, after two blocks of bare bank.
+Lakes are looked for up to 170 m beyond the tile, as far as the highest dunes reach, so tiles agree here too.
 
 **Scale.** A template is scaled by the same factor across and up, so the model's slopes survive intact: slip faces
 at the angle of repose and shadow zones at 15°. The size of a cell is chosen so that the emergent spacing matches
@@ -115,21 +138,22 @@ real dune fields. The heights then follow from the model.
 |----------------------|-------|--------------------|---------------------------|----------------------------------------------|
 | barchans             | 3.75 m| ~320 m along wind  | 17 m / 23 m               | 3–30 m high (Peru, Namib coast)              |
 | transverse           | 4.4 m | 250 m              | 22 m / 28 m               | 100–500 m spacing, 5–30 m high               |
-| transverse, S > 0.75 | 8.8 m | 500 m              | 44 m / 56 m               | large crescentic ridges                      |
+| transverse, S > 0.7  | 8.8 m | 500 m              | 44 m / 56 m               | large crescentic ridges                      |
 
-Slip faces measured on the templates: 90 % of lee slopes are below 30°, and the steepest is 33.7°. In the world, the
-domain warp compresses the field by up to ~20 % in places, so 99 % of slopes stay below 26–32°. A few columns reach
-about 40°.
+Slip faces measured on the templates: the steepest hundredth of the sand slopes by 30.3° or more, and nothing by more than
+33.7°. In the world, on level ground, that hundredth begins at 30.0–31.2° at every supply and at scales 2, 4 and 8. Of
+10,000 columns of sand less than one is steeper than 34.5° (36.5° at most); where a field with much sand ends at the foot of
+a hill, two or three (39° at most). In blocks a dune never rises by more than one block to the next.
 
-**Cost.** None of the simulation runs while chunks are generated. The two templates take 2 MB of memory. Sampling them
-costs 75–80 ns per column, against 70–130 ns for the drawn crescentic dunes, so a 256 × 256 tile spends about 5 ms on
-them.
+**Cost.** None of the simulation runs while chunks are generated. The two templates take 2 MB of memory. All dune work on a
+256 × 256 tile wholly in the desert takes 9–10 ms of processor time, against 8–9 ms for the drawn dunes. A lake within 170 m
+adds 4–6 ms, since the way to its shore has to be found for every column.
 
 ### Known shortcomings
 
 - **The templates repeat.** They are periodic: every 3.8 km for barchans, 4.5 km for transverse ridges and 9 km for the
   largest ones. The domain warp bends but does not hide this on maps.
-- **Transitions overlay patterns.** Where regimes change, two templates overlay in a weighted maximum instead of
+- **Transitions overlay patterns.** Where regimes change, two templates overlay and the higher surface shows, instead of
   one evolving into the other.
 
 ## References

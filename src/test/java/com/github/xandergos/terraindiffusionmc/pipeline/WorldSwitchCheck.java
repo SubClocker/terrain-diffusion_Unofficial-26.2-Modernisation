@@ -72,11 +72,11 @@ public final class WorldSwitchCheck {
         option("glacial_deposits", TerrainDiffusionConfig.glacialDeposits() ? "false" : "true");
         option("hill_relief", "false");
         option("talus", "false");
-        option("werner_dunes", "true");
+        option("wind_grown_dunes", "false");
         // many at once: a chain of worlds then takes minutes; the ones above tell which it is
         add("options_a", SEED, ContinentSize.SUPERCONTINENT, false, 8, turned("coastline_evolution", "glacial_deposits", "talus"),
                 () -> WorldRivers.set(false));
-        add("options_b", SEED, ContinentSize.SUPERCONTINENT, false, 8, turned("river_meanders", "river_deltas_rcm", "hill_relief", "werner_dunes"),
+        add("options_b", SEED, ContinentSize.SUPERCONTINENT, false, 8, turned("river_meanders", "river_deltas_rcm", "hill_relief", "wind_grown_dunes"),
                 () -> { });
         setting("older", () -> {
             WorldTerrain.set(WorldTerrain.NATURAL_RIVERS);
