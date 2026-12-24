@@ -1,6 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
-import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.weather.SeaSurface;
 import com.github.xandergos.terraindiffusionmc.world.WorldSeaIce;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 
@@ -30,14 +30,8 @@ final class SeaIceRules {
         return TROPICAL_SEA;
     }
 
-    /**
-     * Whether the sea freezes over in winter: the mean of the yearly mean and the coldest month of the air over it is
-     * below -2.25 degC. Fitted to the winter ice (15 % cover) of ERA5 1990-2019: 35.7 million km2 against 36.5, 93 % of
-     * the two together in common (yearly mean below 3 degC, as before: 51.7 million, 67 %). A sea with cold winters
-     * freezes at a higher yearly mean, as the Sea of Okhotsk and the Gulf of Bothnia do. The terrain model gives seas
-     * the seasons of a land climate, so away from planets the yearly mean decides: below -1 degC (89 % in common).
-     */
+    /** Whether the sea freezes over in winter ({@link SeaSurface#freezesOver}). */
     static boolean winterIce(float t, float tMin) {
-        return WorldPlanet.active() ? 0.5f * (t + tMin) < -2.25f : t < -1f;
+        return SeaSurface.freezesOver(t, tMin);
     }
 }

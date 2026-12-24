@@ -272,10 +272,10 @@ public final class ColumnEngine {
         f.inertia = 500 + 500 * f.soilBeta;
         f.albedoBare = 0.17 + 0.15 * (1 - f.soilBeta) * (1 - f.soilBeta);
         f.z0M = f.sea ? 2e-4 : 0.05 + 0.25 * f.soilBeta;
-        float amp = Seasons.climateAmplitude(climate.temperatureStd(xM, zM), tc, p, elev);
+        float amp = Seasons.climateAmplitude(climate.temperatureStd(xM, zM), tc, p, elev), seaAir = SeaSurface.airSwing(amp);
         double tClimDay = tc + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(d -> Seasons.tempOffset(d, amp), doy, zM);
         f.tDeepClimC = tc + 1.0 + 0.7 * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(d -> Seasons.tempOffset(d, amp), doy - 20, zM);   // ~0.5 m: damped, ~3 weeks late
-        f.sstC = f.sea ? tc + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(d -> Seasons.seaOffset(d, tc), doy, zM) : Double.NaN;
+        f.sstC = f.sea ? com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(d -> SeaSurface.surface(d, tc, seaAir), doy, zM) : Double.NaN;
         f.snowCover = f.sea || p < 150 ? 0 : Math.max(0, Math.min(1, (-2.0 - tClimDay) / 4.0));
         f.tRefC = tc + (s.tempAnomaly() - s.diurnal());
         f.rhAirMass = Math.max(0.1, Math.min(0.99, s.humidity()));
