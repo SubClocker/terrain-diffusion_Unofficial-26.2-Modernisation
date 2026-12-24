@@ -2794,16 +2794,19 @@ float td_cloud_light(float od, float od_t, float cos_view, float leak) {
     return single + refl + trans;
 }
 
-// How near what td_render_clouds drew on this ray is (1 / blocks, 0: nothing), weighted as its depth is: how much it moves in the
-// picture as the viewer does. (Of a wisp before a far veil the mean distance is the veil's, and it stood still with it.)
-float td_nearness = 0.0;
+// How near what td_render_clouds drew on this ray is (1 / blocks, 0: nothing): how much it moves in the picture as the viewer does.
+// The nearer cloud counts for more, by its nearness cubed: at a heap's soft rim before a storm the plain mean lay between the
+// two, and carried along at every speed from one to the other the rim's white was drawn out behind the heap in streaks.
+float td_nearness = 0.0, td_near_w = 0.0;
 
 // Adds a stretch of cloud (light scattered inside it, its transmittance) to what lies in front.
 void td_add(inout TdClouds r, inout float weight, inout float weighted, vec3 scattering, float transmittance, float t) {
     float hit = r.transmittance * (1.0 - transmittance);
     r.scattering += r.transmittance * scattering;
     weighted += hit * t;
-    td_nearness += hit / max(t, 1.0);
+    float near = 1000.0 / max(t, 1.0), near_w = hit * near * near * near;
+    td_nearness += near_w * near;
+    td_near_w += near_w;
     weight += hit;
     r.transmittance *= transmittance;
 }
@@ -3276,6 +3279,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     int mid_steps = max(4, steps / 6);
 
     td_nearness = 0.0;
+    td_near_w = 0.0;
     float weight = 0.0, weighted = 0.0;
     float base_m = td_base_m();
     // (the last fine sample's distance inside a heaped cloud's surface, where it was, and how far
@@ -3691,7 +3695,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         lit_any = true;
     }
     if (weight > 0.0) r.depth = weighted / weight;
-    td_nearness = weight > 0.0 ? td_nearness / weight : 0.0;
+    td_nearness = td_near_w > 0.0 ? 0.001 * td_nearness / td_near_w : 0.0;
     td_ray_m = 0.0;
     td_skip = false;
     // rain curtains far off, in front of or behind the clouds along the ray
@@ -3701,12 +3705,14 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         TdCurtain rc = td_rain_curtains(origin, dir, max_distance, reach, light_dir, light_color, sky_color, haze_color,
                                         L.day, dither);
         if (rc.transmittance < 0.999) {
-            if (weight <= 0.0 || rc.depth < r.depth) {
-                r.scattering = rc.scattering + rc.transmittance * r.scattering;
-                if (weight <= 0.0) r.depth = rc.depth;
-            } else {
-                r.scattering += r.transmittance * rc.scattering;
-            }
+            bool front = weight <= 0.0 || rc.depth < r.depth;
+            // (as far off as what fills the pixel, for the air laid over it: with a cloud's own distance for the rain before it
+            // the air drew the outlines of clouds nobody can see through the rain)
+            float rain_a = (1.0 - rc.transmittance) * (front ? 1.0 : r.transmittance);
+            float cloud_a = weight > 0.0 ? (1.0 - r.transmittance) * (front ? rc.transmittance : 1.0) : 0.0;
+            r.depth = (rain_a + cloud_a) / max(rain_a / max(rc.depth, 1.0) + cloud_a / max(r.depth, 1.0), 1e-12);
+            if (front) r.scattering = rc.scattering + rc.transmittance * r.scattering;
+            else r.scattering += r.transmittance * rc.scattering;
             r.transmittance *= rc.transmittance;
         }
         // and the glow of flashes beyond the clouds' reach, behind everything
