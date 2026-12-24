@@ -399,6 +399,9 @@ Widths, distances, the numbers of houses and how often something comes are choic
   the wet hills, with needles in the cold) with stones across its corners, turf in a kerb of another stone, and in the richest
   streets a grate over the roots. The grate lies only where there is paving on all sides; at the green edge of a way the grass
   runs in round the trunk. A tree stands only where at least three sides of its trunk are open earth.
+- Where a main street has no trees of its own for about 17 blocks, one grows beside it: on the grass, in an open front yard,
+  on a leftover corner, best of all on the outer side of a bend. Other streets of the town have one about every 28 blocks.
+  Narrow closed rows of houses leave no place for that.
 - Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.
 - Signposts, boards, lamps, benches and wells keep two free blocks from every trunk, market stalls three.
 
@@ -416,11 +419,12 @@ Where a slanting bank leaves no room for what a stretch is for, single bushes or
 ### Along the streets
 
 - Door steps, cellar flaps, benches, stacks of firewood, handcarts, wares before a shop, climbing plants, wall fountains,
-  corner stones, small shrines, gratings in the gutter, washing lines, arches between two houses and shades of laths in
+  corner stones, small shrines, gratings in the gutter, lanterns on a chain from wall to wall, arches between two houses and shades of laths in
   dry country. Things stand in the row before the wall, never in the walking line, and at least two blocks of every
   street stay free.
 - How much there is goes by the rank of the street, the wealth of the place and its size, in six steps as with the squares.
-- Lanes narrower than about five blocks have their lanterns on the house walls. Where loaded wagons pass, lamp posts stand
+- Lanes narrower than about five blocks have their lanterns on the house walls or on the fences and low walls of the yards; no post
+  stands on their paving. Where loaded wagons pass, lamp posts stand
   beside the paving as long as the ground there is free. A post that fills a dark gap keeps six blocks from the next lamp.
   Lamps reach twelve blocks round every house; quays, squares and the main streets of the core have them everywhere. Back
   lanes of poor places stay dark.

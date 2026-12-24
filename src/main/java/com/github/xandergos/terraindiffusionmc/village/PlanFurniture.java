@@ -371,7 +371,10 @@ abstract class PlanFurniture extends PlanSquares {
         street.run();
         yardThings();
         lamps();
-        if (tr != Tradition.NORTH_COAST) avenues(tr);
+        if (tr != Tradition.NORTH_COAST) {
+            avenues(tr);
+            street.roadside();
+        }
         signpost();
         Apart.tree(this);
         if (KeptTree.living()) new PlanTrees(this).plant(n);
@@ -654,6 +657,10 @@ abstract class PlanFurniture extends PlanSquares {
 
     void squareThings(int n) {
         over = new boolean[l.kind.length];
+        // the three blocks in the middle of a street that loaded wagons pass
+        for (Way w : ways) if (w.carts()) for (int i = 0; i < w.r.n; i++)
+            for (int z = (int) Math.floor(w.r.z[i]) - 2; z <= w.r.z[i] + 2; z++)
+                for (int x = (int) Math.floor(w.r.x[i]) - 2; x <= w.r.x[i] + 2; x++) if (t.in(x, z) && Math.hypot(x + 0.5 - w.r.x[i], z + 0.5 - w.r.z[i]) < 1.9) over[t.i(x, z)] = true;
         // where a street comes out on a quay, its last blocks
         for (Way w : ways) for (int i = 0; i < w.r.n; i++) if (l.at((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i])) == Layout.QUAY)
             for (int z = (int) Math.floor(w.r.z[i] - 1.5); z <= w.r.z[i] + 1.5; z++)
@@ -883,12 +890,19 @@ abstract class PlanFurniture extends PlanSquares {
                 if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < Math.min(o.r.halfAt(j), 2) + 0.3) amid = true;
             }
             if (amid) continue;
-            if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, 3)) {
+            if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, 3) && !lane(x, z)) {
                 Things.lamp(l, x, z, l.y(x, z), to, pal, 1);
                 street.lit(x, l.y(x, z) + 3, z);
                 return true;
             }
         }
+        return false;
+    }
+
+    /** Whether a column is the paving of a way too narrow for a post. */
+    boolean lane(int x, int z) {
+        if (l.at(x, z) != Layout.STREET) return false;
+        for (Way w : ways) if (w.owner == l.owner[t.i(x, z)] && w.r.halfAt(w.r.nearest(x + 0.5, z + 0.5)) < 2.4) return true;
         return false;
     }
 

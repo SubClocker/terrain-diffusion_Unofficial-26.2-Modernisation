@@ -273,7 +273,7 @@ final class StreetLight {
                     if (at != Integer.MIN_VALUE) out.add(new Spot(x, at, z, 0.9, () -> f.onFence(px, pz)));
                 } else if (edge && l.free(x, z) && !l.taken(x, z) && !l.trunk(x, z) && Math.abs(t.ground(x, z) - l.y(x + to.getStepX(), z + to.getStepZ())) <= 1) {
                     out.add(new Spot(x, y + 3, z, 0.8, () -> post(px, pz, 1)));
-                } else if ((k == Layout.STREET && !carts.contains((long) l.owner[t.i(x, z)]) || k == Layout.SQUARE || k == Layout.QUAY) && !l.walkable(x - to.getStepX(), z - to.getStepZ()) && f.room(x, z, 3) && !l.trunk(x, z)) {
+                } else if ((k == Layout.STREET && !carts.contains((long) l.owner[t.i(x, z)]) || k == Layout.SQUARE || k == Layout.QUAY) && !l.walkable(x - to.getStepX(), z - to.getStepZ()) && f.room(x, z, 3) && !l.trunk(x, z) && !f.lane(x, z)) {
                     out.add(new Spot(x, y + 3, z, 0.6, () -> post(px, pz, 1)));
                 }
             }
