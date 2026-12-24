@@ -183,11 +183,17 @@ final class Life {
         BlockState pot = k.flowerPot(), shelf = B((l.frameWood.equals("bamboo") ? "jungle" : l.frameWood) + "_trapdoor").trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.TOP);
         int n = 0;
         for (int i = 1; i < a.n - 1; i++) {
-            if (!pane(a, i, row) || pane(a, i - 1, row) && pane(a, i + 1, row) || !a.plot(i, 1) || !a.free(i, row, 1) || !a.free(i, row - 1, 1)) continue;
+            if (!pane(a, i, row) || pane(a, i - 1, row) && pane(a, i + 1, row) || !a.plot(i, 1) || !a.free(i, row, 1) || !a.free(i, row - 1, 1) || onGround(a, i, row)) continue;
             if (k.nearDoor(a.px(i, 1), a.pz(i, 1)) && row < 3 || n++ % 2 == 1 && a.n > 9) continue;
             a.put(i, row - 1, 1, shelf);
             a.put(i, row, 1, pot);
         }
+    }
+
+    /** Whether the land before a window is so high that somebody walks beside what stands on its sill, as where a street climbs along the house. */
+    private boolean onGround(Face a, int i, int row) {
+        for (int o = 1; o < 4; o++) if (k.ground(a.px(i, o), a.pz(i, o)) >= row) return true;
+        return false;
     }
 
     /** A sheet or a blanket over the sill of one window, of undyed cloth: a coloured one looks like a hole in the wall from afar. */
