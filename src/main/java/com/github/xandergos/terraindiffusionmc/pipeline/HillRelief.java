@@ -1063,7 +1063,7 @@ final class HillRelief {
         // blocks of a wall take heights from places up to 'past' blocks off (see JointFaces; blocks of 12 m and more are
         // wider than the joints stand apart)
         final boolean measured = WorldShapes.measured();   // rims, great faces and even faces: not in older worlds
-        final int past = measured && EVEN_PLAIN + EVEN_IN_BEDS > 0f && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 : 0, all = W2 + 2 * past;
+        final int past = measured && EVEN_PLAIN + EVEN_IN_BEDS > 0f && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 + ROWS : 0, all = W2 + 2 * past;
         final int around = Math.max(1, Math.round(30f / bm)), mg = Math.max(3, around) + past, h = H2 + 2 * mg, w = W2 + 2 * mg;
         float[] known = new float[h * w];
         float[] hill = hillWindow(p, rivers, known, z0 - mg, x0 - mg, h, w, scale, scale, stamp);
@@ -1086,9 +1086,9 @@ final class HillRelief {
         float[] beside = past > 0 && cut != null ? GroundDetail.levelByWater(rivers, H2 + 2 * past, all, z0 - past, x0 - past, scale) : null;
         float[] out = new float[H2 * W2];
         Slow slow = new Slow(z0 - past, x0 - past, H2 + 2 * past, all, bm);
-        // walls: the finished ground, and which block's height a block takes, by how much
-        float[] ground = past == 0 ? null : new float[(H2 + 2 * past) * all], share = past == 0 ? null : new float[ground.length], banks = past == 0 ? null : new float[H2 * W2];
-        int[] from = past == 0 ? null : new int[H2 * W2], to = new int[2];
+        // walls: the finished ground, and which block's height a block takes, by how much, and which way it rises there (blocks on in 'ground')
+        float[] ground = past == 0 ? null : new float[(H2 + 2 * past) * all], share = past == 0 ? null : new float[ground.length], banks = past == 0 ? null : new float[ground.length];
+        int[] from = past == 0 ? null : new int[ground.length], rises = past == 0 ? null : new int[ground.length], to = new int[2];
         boolean walls = false;
         if (past > 0) java.util.Arrays.fill(ground, Float.NaN);
         for (int r = -past; r < H2 + past; r++) {
@@ -1108,7 +1108,7 @@ final class HillRelief {
                 float upX = rocks.gx, upZ = rocks.gz, level = beside != null ? beside[(r + past) * all + c + past]
                         : inside && water != null ? water.level[r * W2 + c] : -Float.MAX_VALUE;
                 // a river's banks stay as they are: none of the new shapes of walls there
-                float bank = level < -1e6f ? 1f : smoothstep(20f, 56f, e0 - level);
+                float bank = level < -1e6f ? 1f : smoothstep(20f, 56f, smooth + (cut == null ? 0f : cut[q]) - level);
                 if (cut != null) {
                     float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - around]), Math.abs(cut[q + around])),
                             Math.max(Math.abs(cut[q - around * w]), Math.abs(cut[q + around * w]))));
@@ -1191,26 +1191,37 @@ final class HillRelief {
                         float aslant = Math.min(ax, az) / Math.max(1e-6f, Math.max(ax, az));
                         share[(r + past) * all + c + past] = even * (1f - ASLANT * smoothstep(0.3f, 0.9f, aslant));
                     }
-                    if (inside && bank > 0.01f && rocks.hillside > 0.65f) {
-                        JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(e0), bm, to);
-                        banks[r * W2 + c] = bank;
-                        from[r * W2 + c] = (to[1] - z0 + past) * all + to[0] - x0 + past;
-                        walls = true;
+                    if (bank > 0.01f && rocks.hillside > 0.65f && r >= -ROWS && c >= -ROWS && r < H2 + ROWS && c < W2 + ROWS) {
+                        int o = (r + past) * all + c + past;
+                        JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(smooth + (cut == null ? 0f : cut[q])), bm, to);
+                        banks[o] = bank;
+                        from[o] = (to[1] - z0 + past) * all + to[0] - x0 + past;
+                        rises[o] = ax <= az ? upZ < 0f ? -all : all : upX < 0f ? -1 : 1;
+                        walls |= inside;
                     }
                 }
             }
         }
         if (walls) {
+            // the height of each block in its face
+            float[] face = ground.clone();
+            for (int r = past - ROWS; r < past + H2 + ROWS; r++) {
+                for (int o = r * all + past - ROWS, end = r * all + past + W2 + ROWS; o < end; o++) {
+                    // (the middle of a face says for all its blocks how far they follow it: one in a soft bed does not stay behind;
+                    // nothing is known of gentle ground past the rim or the foot of the wall: the block keeps its height)
+                    float k = banks[o] <= 0f ? 0f : banks[o] * share[from[o]], there = k > 0f ? ground[from[o]] : Float.NaN;
+                    banks[o] = there != there ? 0f : k;
+                    if (there == there) face[o] += k * (there - ground[o]);
+                }
+            }
             for (int r = 0; r < H2; r++) {
                 for (int c = 0; c < W2; c++) {
-                    float k = banks[r * W2 + c];
-                    if (k <= 0f) continue;
-                    // (the middle of a face says for all its blocks how far they follow it: one in a soft bed does not stay behind)
-                    int at = from[r * W2 + c];
-                    k *= share[at];
-                    float there = ground[at];
-                    // (nothing is known of gentle ground past the rim or the foot of the wall: the block keeps its height)
-                    if (k > 0f && !Float.isNaN(there)) out[r * W2 + c] += k * (there - ground[(r + past) * all + c + past]);
+                    int o = (r + past) * all + c + past;
+                    if (banks[o] <= 0f) continue;
+                    // A wall falls from row to row. Where the faces above and below do not fit, a row would stand over the one
+                    // behind it: so each takes the middle one of the heights of five rows, which leaves all others as they are.
+                    float own = face[o], mid = STEPS_DOWN ? middle(face, o, rises[o]) : own;
+                    out[r * W2 + c] += own + Math.min(1f, 4f * banks[o]) * (mid - own) - ground[o];
                 }
             }
         }
@@ -1221,6 +1232,24 @@ final class HillRelief {
 
     /** How far (0..1) walls of rock without beds, and of hard beds, turn into even faces, and the slope of a hillside from which its ground counts as a wall's. */
     private static final float EVEN_PLAIN = sw("jf", "0"), EVEN_IN_BEDS = sw("jfr", "0"), WALLS = 0.45f, ASLANT = sw("jfo", "0.65");
+
+    /** Rows before and behind a block that say whether it fits into the wall. */
+    private static final int ROWS = 2;
+    private static final boolean STEPS_DOWN = !"false".equals(System.getProperty("jfm"));
+
+    /** The middle one of the heights at o and two rows before and behind it, up blocks apart: missing ones are taken as fitting. */
+    private static float middle(float[] z, int o, int up) {
+        float a = z[o - 2 * up], b = z[o - up], c = z[o], d = z[o + up], e = z[o + 2 * up];
+        if (a != a) a = Float.NEGATIVE_INFINITY;
+        if (b != b) b = Float.NEGATIVE_INFINITY;
+        if (d != d) d = Float.POSITIVE_INFINITY;
+        if (e != e) e = Float.POSITIVE_INFINITY;
+        if (Math.max(a, b) <= c && c <= Math.min(d, e)) return c;
+        // the lowest and the highest of two pairs go: the middle one of five is the middle one of the other three
+        float l1 = Math.min(a, b), h1 = Math.max(a, b), l2 = Math.min(d, e), h2 = Math.max(d, e);
+        float x = Math.max(l1, l2), y = Math.min(h1, h2);
+        return Math.max(Math.min(x, y), Math.min(Math.max(x, y), c));
+    }
 
     private static float sw(String n, String d) {
         return Float.parseFloat(System.getProperty(n, d));

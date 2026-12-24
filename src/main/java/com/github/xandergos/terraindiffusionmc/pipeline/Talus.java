@@ -102,6 +102,7 @@ public final class Talus {
      * this is what it lacks.
      */
     static final float RETREAT = Float.parseFloat(System.getProperty("trr", "1.7"));
+    static final boolean DITCH = Boolean.getBoolean("tdi");
     static final boolean TOUCH = Boolean.parseBoolean(System.getProperty("tct", "true"));
     /** Highest the debris stands against a cliff: part of the cliff's height, and metres. */
     static final float PART = 0.3f, MOST = 40f;
@@ -130,8 +131,8 @@ public final class Talus {
         /** Packed column values, H x W row-major. */
         public final short[] cls;
         /**
-         * Thickness of the debris (m, below 0: how far its surface runs under the ground) and height of its surface (m),
-         * (H + 2) x (W + 2) row-major (the tile and a ring of one block).
+         * Most that the surface of the debris stands over the ground of the model's cells next to a block (m, below 0: how
+         * far it runs under it) and height of that surface (m), (H + 2) x (W + 2) row-major (the tile and a ring of one block).
          */
         final float[] thick, surface;
         /** Same layout: the height (m) the debris may reach at a lake, or null where none is near. */
@@ -214,6 +215,8 @@ public final class Talus {
         int WB = W + 2, HB = H + 2;
         short[] cls = new short[H * W];
         float[] thick = new float[HB * WB], surface = new float[HB * WB], lie = grid.surface;
+        // the cells of a wall stand high over the debris at its foot, but the block beside it lies at the foot still
+        float[] most = DITCH ? grid.thick : extreme(extreme(grid.thick, GH, GW, 1, 1, 1f), GH, GW, 1, GW, 1f);
         float[] shore = shores == null ? null : new float[HB * WB];
         int talus = 0, raised = 0;
         for (int r = 0; r < HB; r++) {
@@ -232,7 +235,7 @@ public final class Talus {
                     if (w00 * m[q00] + w01 * m[q01] + w10 * m[q10] + w11 * m[q11] > 0f) zone = FINE + d;
                 }
                 float t = w00 * grid.thick[q00] + w01 * grid.thick[q01] + w10 * grid.thick[q10] + w11 * grid.thick[q11];
-                thick[r * WB + c] = t;
+                thick[r * WB + c] = w00 * most[q00] + w01 * most[q01] + w10 * most[q10] + w11 * most[q11];
                 surface[r * WB + c] = w00 * lie[q00] + w01 * lie[q01] + w10 * lie[q10] + w11 * lie[q11];
                 float zb = w00 * z[q00] + w01 * z[q01] + w10 * z[q10] + w11 * z[q11];
                 if (shore != null) {
