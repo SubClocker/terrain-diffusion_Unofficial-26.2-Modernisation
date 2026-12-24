@@ -170,7 +170,7 @@ public class CaveCheck {
 
     /** Boxes in the middle of blocks, free over cubes, as the game lets mobs appear: they come out as in {@link SmoothWalk#settle}. */
     private static void out(SurfaceStore store, String name, double half, double tall) {
-        int all = 0, in = 0, left = 0, most = 0, refused = 0;
+        int all = 0, in = 0, left = 0, most = 0;
         double far = 0;
         double[] way = new double[3];
         for (int y = 4; y < N - 7; y++) {
@@ -185,11 +185,6 @@ public class CaveCheck {
                     int t = 0;
                     Arrays.fill(way, 0);
                     while (ground != null && t < 40 && ground.meets(px - half, py, pz - half, px + half, py + tall, pz + half)) {
-                        if (tall > 2 && t == 0 && !ground.out(px - half, py, pz - half, px + half, py + tall, pz + half, (a, b, c) -> true, way)) {
-                            // the game does not let him appear here
-                            refused++;
-                            break;
-                        }
                         if (!ground.out(px - half, py, pz - half, px + half, py + tall, pz + half, (a, b, c) -> true, way)) {
                             t = 40;
                             break;
@@ -213,7 +208,7 @@ public class CaveCheck {
             }
         }
         // endermen fit badly into ways three blocks high, wide animals into holes one block wide
-        ok(left <= all * (tall > 2 ? 0 : 0.012) && refused <= all * 0.05 && far < 1.2, "caves in " + name + ": of " + all + " boxes " + 2 * half + " wide and " + tall + " high " + in + " appear in a wall or the floor, " + refused + " are refused, and " + left
+        ok(left <= all * (tall > 2 ? 0.05 : 0.012) && far < 1.2, "caves in " + name + ": of " + all + " boxes " + 2 * half + " wide and " + tall + " high " + in + " appear in a wall or the floor, and " + left
                 + " stay in it (the others out after " + most + " ticks at most, " + Math.round(far * 100) / 100.0 + " block away at most)");
     }
 

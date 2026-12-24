@@ -193,24 +193,8 @@ public final class SmoothWalk {
         return all;
     }
 
-    /**
-     * Whether a body that is to appear fits in here, or at least close by, so that he gets out of the ground by himself. Only
-     * bodies over two blocks high are ever refused: the others find room nearly everywhere, and the search takes its time.
-     */
-    public static boolean fits(Level level, AABB box) {
-        if (box.getYsize() <= 2) {
-            return true;
-        }
-        SurfaceStore store = SmoothTerrain.mode() == SmoothTerrain.Mode.SOLID && level instanceof SmoothLevel l ? l.terrainDiffusion$surface() : null;
-        if (store == null) {
-            return true;
-        }
-        SurfaceCollider ground = SurfaceCollider.near(store, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, true);
-        return ground == null || !ground.meets(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ) || way(store, level, null, box, new double[3]);
-    }
-
     /** The nearest place out of the ground for one who is in it. */
-    private static boolean way(SurfaceStore store, Level level, @Nullable Entity who, AABB box, double[] out) {
+    private static boolean way(SurfaceStore store, Level level, Entity who, AABB box, double[] out) {
         double a = SurfaceCollider.WAY_ASIDE + 0.05;
         SurfaceCollider around = SurfaceCollider.near(store, box.minX - a, box.minY - 0.05, box.minZ - a, box.maxX + a, box.maxY + SurfaceCollider.WAY_UP + 0.05, box.maxZ + a, true);
         return around != null && around.out(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, (x, y, z) -> level.noCollision(who, box.move(x, y, z)), out);

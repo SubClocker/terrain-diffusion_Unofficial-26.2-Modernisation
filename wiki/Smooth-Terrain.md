@@ -97,6 +97,11 @@ With *Drawn and walked on*, players, animals, monsters, items, boats, minecarts 
   red sandstone. There you still jump. A looser rule would round the feet of your sandstone walls.
 - **Ground that touches a fence, a wall or another built block keeps its cube corners there**, so a step beside a fence
   has to be jumped as before.
+- **Endermen in low caves and wide animals in narrow holes can stay in the rock.** Mobs appear where they fit in between the
+  blocks. Who then reaches into a leaning wall is pushed to the nearest free place. In dense caves 3 to 4% of the places where
+  an enderman can appear have none within a block, because the way is too low for him, and 1% of those for an animal as wide as a pig, in
+  holes one block wide. They take no harm.
+- **Hanging bats** can hang partly in the rock: they hold on to the underside of the block above them, not to the smooth roof.
 - **Shader packs and far terrain mods**: see [Other mods](#other-mods) for what was tried and what was not.
 
 ## Changing what is rounded
