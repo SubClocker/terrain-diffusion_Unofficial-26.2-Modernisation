@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
 
 /**
@@ -152,8 +153,8 @@ final class ReliefDetail {
                 if (gentle > 0f) {
                     // broad swells (~110 m and ~50 m): a block or so of rise and fall, no fine pimpling
                     float wx = (float) (mx / 420.0), wz = (float) (mz / 420.0);
-                    float sx = (float) (mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
-                    float sz = (float) (mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
+                    double sx = ExactPlaces.of(mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
+                    double sz = ExactPlaces.of(mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
                     float till = 0f;   // how much of the ground is moraine
                     float swell = gullies ? 3.2f : 2.4f - 1.9f * smoothstep(0.05f, 0.18f, slope), micro = 0f;
                     if (counted) {
@@ -165,13 +166,13 @@ final class ReliefDetail {
                         }
                         if (hum > 0f || ket > 0f || wet > 0f) {
                             // some regions have many more hollows than others
-                            float many = REGION.GetNoise((float) (mx / 9000.0) + 17.3f, (float) (mz / 9000.0) - 55.2f);
+                            float many = REGION.at(ExactPlaces.of(mx / 9000.0) + 17.3f, ExactPlaces.of(mz / 9000.0) - 55.2f);
                             swell += Math.max(smoothstep(0f, 0.3f, hum), wet) * (Math.min(swell, SWELLS) - swell);
                             till = smoothstep(0f, 0.3f, hum);
                             if (hum > 0f) {
                                 // hummocky moraine: low mounds with shallow hollows; where much dead ice lay, high and deep ones
                                 float dead = smoothstep(DEAD, DEAD + 0.15f, many) * smoothstep(0.1f, 0.3f, ket);
-                                float h = HUMMOCK.GetNoise((float) (mx / 95.0), (float) (mz / 95.0));
+                                float h = HUMMOCK.at(mx / 95.0, mz / 95.0);
                                 if (KNOBS) h = knob(h);
                                 micro += hum * (0.6f + 1.6f * dead) * (h > 0f ? h : (0.4f + 0.6f * dead) * h);
                             }
@@ -180,7 +181,7 @@ final class ReliefDetail {
                             if (wet > 0f) micro -= wet * pits(mx, mz, 95.0, Math.min(0.75, 0.13 * Math.exp(3 * many)), 12.0, 60.0, 7.0, 0x51AB, 2.0);
                         }
                     }
-                    float wave = SWELL.GetNoise(sx, sz);
+                    float wave = SWELL.at(sx, sz);
                     if (KNOBS && till > 0f) wave += till * (knob(wave) - wave);
                     micro += swell * wave;
                     if (glacial != null && !counted) {
@@ -188,7 +189,7 @@ final class ReliefDetail {
                         float hum = glacial[H * W + ir * W + ic], ket = glacial[2 * H * W + ir * W + ic];
                         if (hum > 0f) {
                             // hummocky moraine (dead-ice topography): rounded mounds, sharper hollows
-                            float h = HUMMOCK.GetNoise((float) (mx / 48.0), (float) (mz / 48.0));
+                            float h = HUMMOCK.at(mx / 48.0, mz / 48.0);
                             micro += hum * 4.5f * (h > 0f ? h : 1.6f * h);
                         }
                         // kettle holes, where blocks of buried ice melted out: round bowls 25-90 m across

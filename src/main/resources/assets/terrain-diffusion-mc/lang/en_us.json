@@ -1062,7 +1062,7 @@
   "terrain-diffusion-mc.settings.worldgen.glacial_landforms": "Mountains Carved by Ice",
   "terrain-diffusion-mc.settings.worldgen.glacial_landforms.tooltip": "Broad troughs between sharp ridges in cold mountains of planet worlds.",
   "terrain-diffusion-mc.settings.worldgen.planet_tectonics": "Mountains from Moving Plates",
-  "terrain-diffusion-mc.settings.worldgen.planet_tectonics.tooltip": "Mountain ranges, plateaus and the sea floor of planet worlds come from plates that move and wear down. It adds about 6 to 15 seconds when such a world is opened. Off: they are placed by the shape of the coasts.",
+  "terrain-diffusion-mc.settings.worldgen.planet_tectonics.tooltip": "Mountain ranges, plateaus and the sea floor of planet worlds come from plates that move and wear down. It adds about 6 to 15 seconds when such a world is made; afterwards its map is kept with the world. Off: they are placed by the shape of the coasts.",
   "terrain-diffusion-mc.settings.trees.growth_speed": "Speed of Growth",
   "terrain-diffusion-mc.settings.trees.growth_speed.tooltip": "1x: an oak sapling is a young tree in about a game month and fully grown after some seasons. 0x: nothing grows. Up to 100x. For worlds with living trees.",
   "terrain-diffusion-mc.settings.trees.seeding": "Trees Seed Themselves",

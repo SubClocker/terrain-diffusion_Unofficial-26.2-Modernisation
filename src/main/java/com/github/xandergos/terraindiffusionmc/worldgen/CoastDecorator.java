@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldCoast;
 import net.minecraft.core.BlockPos;
@@ -164,9 +165,9 @@ public final class CoastDecorator {
             for (int dx = -1; dx <= 1; dx++) {
                 int cx = gx + dx, cz = gz + dz;
                 if (CoastShore.hash01(cx, cz, 201) >= cover) continue;
-                float px = cx * cs + CoastShore.hash01(cx, cz, 202) * cs, pz = cz * cs + CoastShore.hash01(cx, cz, 203) * cs;
+                double px = ExactPlaces.of(cx * cs, CoastShore.hash01(cx, cz, 202) * cs), pz = ExactPlaces.of(cz * cs, CoastShore.hash01(cx, cz, 203) * cs);
                 float rad = 1.0f + 1.4f * CoastShore.hash01(cx, cz, 204);
-                float dd = (float) Math.hypot(x + 0.5f - px, z + 0.5f - pz) / rad;
+                float dd = (float) Math.hypot((float) (ExactPlaces.of(x, 0.5f) - px), (float) (ExactPlaces.of(z, 0.5f) - pz)) / rad;
                 if (dd < best) { best = dd; bestHash = cx * 31 + cz; }
             }
         }

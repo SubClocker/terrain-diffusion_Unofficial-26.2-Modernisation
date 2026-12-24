@@ -496,6 +496,36 @@ public final class SettlementIndex {
         return r;
     }
 
+    /**
+     * Whether a settlement of a region as it is kept, or its land, may lie in a box: where it stands, else wherever it may come
+     * to stand. A plan may move its middle by {@link PlanSite#SITE_SEARCH} blocks each way and let the place grow as much.
+     */
+    static boolean kept(java.io.DataInputStream in, int rx, int rz, SavedThings.Box b) throws java.io.IOException {
+        Region r = read(in);
+        for (int k = 0; k < RC * RC; k++) {
+            Cand c = r.cands[k], s = r.standing.get(k);
+            if (c == NONE || s == NONE) continue;
+            int more = PlanSite.SITE_SEARCH, land = footprint((s == null ? c : s).core + more) + (int) Math.ceil(more * Math.sqrt(2));
+            if (s != null) {
+                if (b.near(s.x, s.z, land) || b.near(s.wx, s.wz, more)) return true;
+                continue;
+            }
+            double[] q = range(rx * RC + k % RC, rz * RC + k / RC, c);
+            if (b.near(q[0], q[1], q[2], q[3], land)) return true;
+        }
+        return false;
+    }
+
+    /** Blocks once round the planet, 0 when the world is none. */
+    static int period() {
+        return periodCells() * cellBlocks();
+    }
+
+    /** Blocks along a side of a region of the lists. */
+    static int regionBlocks() {
+        return RC * cellBlocks();
+    }
+
     static int footprint(int core) {
         return (int) Math.round(core * Math.sqrt(5.0));
     }
