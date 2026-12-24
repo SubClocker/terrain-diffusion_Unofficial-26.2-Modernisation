@@ -490,6 +490,8 @@ The biome changes on 15 % of the land of each planet, nowhere equatorward of 28�
 
 **Shores** were checked on 20 real coasts at 30 m against WorldCover, with an assumed amplitude of 0.7 m for the mean tide. Beaches come out 30-90 m wide (median per coast) and 60-130 m at their widest tenth. On an open sandy coast of the Gulf of Aden they line 98 % of the shore, where the real cover is 98 % bare sand; on a lagoon coast of the Gulf of Mexico there is no beach, and mangroves cover 71 % of the ground within 120 m of the sea, where the real cover is 80 % wetland; in the fjords of southern Chile there is neither beach nor cliff, and forest reaches the water as it does there. Steep forested sounds (British Columbia) still differ from Earth's: the rules call a third of them cliffs. On real ground without its rivers the mud coasts (the Guianas, the Yukon delta) come out sandy; in the game the rule for the mud of large rivers covers them.
 
+**Black sand**: the beach biome and the ground of the shore ask the same share of volcanic rock, so a volcanic coast has one sand. Counted on 22 finished tiles of an endless world (1 km square each, on made-up ground): on the 12 tiles of volcanic coast 9,434 columns of pale sand lay within 8 blocks of black sand before and none do now; on the 10 tiles without volcanic rock not one column changed.
+
 **Salt marsh and mangroves** were checked on 205 random pieces of the world's coast between 56° S and 62° N, each 7.7 km wide at 30 m, with the same tide of 0.7 m everywhere. Areas are scaled up to all coasts, in 1000 km² (90 % range of the sample in brackets):
 
 | | Mangroves | Salt marsh | with mudflats | Mangroves on real ones | Marsh and mudflats on real wetland | Places with mangroves / marsh where Earth has none |

@@ -223,7 +223,7 @@ final class Depot {
         }
         if (porch) for (int i = 0; i < 4; i++) {
             int x = 2 + (int) (k.h(i, 47, 1) * (w - 4));
-            if (k.free(x, 0, z0 - 1) && !k.nearDoor(x, z0 - 1) && Kit.full(k.at(x, 0, z0))) k.put(x, 0, z0 - 1, goods(trade[i % 3]));
+            if (k.free(x, 0, z0 - 1) && !k.before(x, z0 - 1) && Kit.full(k.at(x, 0, z0))) k.put(x, 0, z0 - 1, goods(trade[i % 3]));
         }
         if (Mud.built(l)) new Mud(sh).paint(m.wings.get(0).b);
     }
