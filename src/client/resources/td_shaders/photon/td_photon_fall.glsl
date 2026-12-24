@@ -87,13 +87,15 @@ bool td_fall_level = false;           // or not that, but the river's level surf
 TdFall td_fall_here;                  // which fall's,
 vec3 td_fall_scene = vec3(0.0);       // where (from the camera),
 vec3 td_fall_side = vec3(0.0);        // and which way it faces there (level)
-float td_fall_lip = 0.0;              // (the river's surface:) how near its lip is, 0..1 over the last block and a half
+float td_fall_from = 1.5;             // (the river's surface:) how far its lip is, blocks, up to one and a half
+float td_fall_lip = 0.0;              // and how much of its bed there is out of sight, 0..1
 
-// The same from what td_fall_sheet says at a place on the river's surface.
-float td_fall_brink(float sheet) {
-    float blocks = sheet > 5.0 / 6.0 ? 1.5 - pow(max(6.0 * (1.0 - sheet), 0.0), 1.0 / 3.0) : 1.5 * (sheet - 0.5);   // (from a straight lip)
-    return 1.0 - smoothstep(0.65, 1.5, blocks);
+// Blocks from a straight lip, from what td_fall_sheet says there.
+float td_fall_blocks(float sheet) {
+    return sheet > 5.0 / 6.0 ? 1.5 - pow(max(6.0 * (1.0 - sheet), 0.0), 1.0 / 3.0) : max(1.5 * (sheet - 0.5), 0.0);
 }
+
+float td_fall_brink(float blocks) { return 1.0 - smoothstep(0.65, 1.5, blocks); }
 
 /*
     Looks for the sheet along the line of sight through a side of the falling water's blocks, or through the river's surface.
@@ -104,14 +106,15 @@ float td_fall_brink(float sheet) {
 bool td_fall_hidden(vec3 scene, vec3 side) {
     td_fall_found = td_fall_level = false;
     td_fall_lip = 0.0;
+    td_fall_from = 1.5;
     if (uRiverBox.z <= 0.0 || side.y < -0.5) return false;
     float eye = float(cameraPositionInt.y) + cameraPositionFract.y, y = eye + scene.y, level = length(scene.xz);
     vec2 slope, was;
     if (side.y > 0.5) {
-        // (what the sight comes to a block and a half further down counts too: there the river's bed ends, in blocks)
-        vec2 down = scene.xz * min(1.5 / max(-scene.y, 1e-3), 3.0 / max(level, 1e-3));
+        // (what the sight comes to a block and more further down counts too: there the river's bed ends, in blocks)
+        vec2 down = scene.xz * min(1.6 / max(-scene.y, 1e-3), 3.0 / max(level, 1e-3));
         TdFall ahead = td_fall_at(scene.xz + down, y);
-        if (ahead.on && y > ahead.lip - 0.4) td_fall_lip = td_fall_brink(td_fall_sheet(scene.xz + down, ahead.foot + 0.5, slope));
+        if (ahead.on && y > ahead.lip - 0.4) td_fall_lip = td_fall_brink(td_fall_blocks(td_fall_sheet(scene.xz + down, ahead.foot + 0.5, slope)));
     } else {
         float a = td_fall_top(scene.xz - 0.3 * side.xz, y), b = td_fall_top(scene.xz + 0.3 * side.xz, y);
         bool here = y < a + 0.02, there = y < b + 0.02;   // (water on one side of it, none on the other)
@@ -124,9 +127,11 @@ bool td_fall_hidden(vec3 scene, vec3 side) {
         // (where the sight comes down to the height of the lip: through the river's surface, or beside it; the blocks' own
         // surface lies a ninth lower at its outer edge)
         float k = (f.lip - eye) / scene.y, edge = min((f.lip - 0.12 - eye) / scene.y, 1.0);
-        if (td_fall_sheet(scene.xz * k, over, slope) >= TD_FALL_EDGE) {
+        float s = td_fall_sheet(scene.xz * k, over, slope);
+        if (s >= TD_FALL_EDGE) {
             if (abs(td_fall_top(scene.xz * edge, f.lip) - f.lip) < 0.05) return true;
             td_fall_lip = 1.0;   // (in a corner that the sheet fills the river has no surface of its own)
+            td_fall_from = td_fall_blocks(s);
             td_fall_scene = scene * k;
             td_fall_level = true;
             return false;
@@ -135,7 +140,8 @@ bool td_fall_hidden(vec3 scene, vec3 side) {
     float s = td_fall_sheet(scene.xz, over, slope) - TD_FALL_EDGE;
     if (s >= 0.0) {
         if (side.y > 0.5) {
-            td_fall_lip = max(td_fall_lip, td_fall_brink(s + TD_FALL_EDGE));
+            td_fall_from = td_fall_blocks(s + TD_FALL_EDGE);
+            td_fall_lip = max(td_fall_lip, td_fall_brink(td_fall_from));
             return false;
         }
         // (the sheet lies before this side: back to where the sight comes into it)
@@ -161,8 +167,9 @@ bool td_fall_hidden(vec3 scene, vec3 side) {
             if (scene.y < -1e-3 && y + scene.y * t < f.foot) {   // (it comes to the pool before)
                 td_fall_lip = 0.0;
                 td_fall_scene = scene * (1.0 + (f.foot - y) / scene.y);
-                td_fall_level = true;
-                return false;
+                // (under the blocks of the curtain the pool has no surface of its own, beside them it has)
+                td_fall_level = abs(td_fall_top(td_fall_scene.xz, f.foot) - f.foot) > 0.05;
+                return !td_fall_level;
             }
             met = met || s1 >= 0.0;
             if (met) break;

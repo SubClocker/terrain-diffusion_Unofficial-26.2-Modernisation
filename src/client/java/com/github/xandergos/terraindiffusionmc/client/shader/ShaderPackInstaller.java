@@ -454,16 +454,17 @@ public final class ShaderPackInstaller {
                 new Edit(gt, "            normal = tbn_fixed * normal_tangent;\n",
                         "            normal = tbn_fixed * normal_tangent;\n            td_wave_material(material, fragment_color.a); " + tag
                                 + "            if (td_fall_level) layer_dist = max(layer_dist + length(position_scene) - length(td_fall_scene), 0.1);\n"
-                                + "            layer_dist = td_wave_falls ? td_fall_deep : mix(layer_dist, min(layer_dist, 2.0), td_fall_lip);\n"),
+                                + "            layer_dist = td_wave_falls ? td_fall_deep : mix(layer_dist, min(layer_dist, 3.5), td_fall_lip);\n"),
                 // (the sides of a fall's blocks are lit as the smooth sheet that is drawn on them)
                 new Edit(gt, "    // Shadows\n\n#ifndef NO_NORMAL\n",
-                        "#if defined PROGRAM_GBUFFERS_WATER " + tag + "    mat3 td_tbn = mat3(tbn[0], tbn[1], td_fall_found ? td_fall_side : td_fall_level ? vec3(0.0, 1.0, 0.0) : tbn[2]);\n#define tbn td_tbn\n#endif\n\n"
+                        "#if defined PROGRAM_GBUFFERS_WATER " + tag + "    mat3 td_tbn = mat3(tbn[0], tbn[1], td_fall_found ? td_fall_side : td_fall_level ? vec3(0.0, 1.0, 0.0) : tbn[2]);\n"
+                                + "    vec3 td_at = td_fall_found || td_fall_level ? td_fall_scene : position_scene;\n#define tbn td_tbn\n#define position_scene td_at\n#endif\n\n"
                                 + "    // Shadows\n\n#ifndef NO_NORMAL\n"),
                 new Edit(gt, "    if (material.ssr_multiplier > eps) {\n",
                         "    td_wave_reflection_material(material, normal); " + tag + "    if (material.ssr_multiplier > eps) {\n"),
                 new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
                         "#if defined PROGRAM_GBUFFERS_WATER\n    if (is_water) td_water_through = 1.0 - fragment_color.a;\n"
-                                + "    if (is_water) fragment_color.a = td_wave_falls ? td_fall_film : mix(fragment_color.a, 1.0, max(td_wave_foam, 0.9 * td_fall_lip)); " + tag
+                                + "    if (is_water) fragment_color.a = td_wave_falls ? td_fall_film : mix(fragment_color.a, 1.0, max(td_wave_foam, 0.85 * td_fall_lip)); " + tag
                                 + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"),
                 new Edit(dw, "#ifdef WATER_WAVES\n    if (flat_normal.y > eps) {\n",
                         "    td_wave_context(water_surface_pos - cameraPosition, tbn, -1.0, layer_distance * abs(direction_world.y),\n"

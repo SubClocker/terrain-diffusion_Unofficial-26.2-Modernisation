@@ -563,8 +563,9 @@ this out again in the background, around each player and wherever frost would fr
   corners of the blocks. Water poured from a bucket stays as the pack draws it.
   The blocks' corners are not seen: the sheet is drawn smooth, through the blocks of the curtain, rounded where the lip has a
   corner, and its threads run on round it. In the gaps the ground behind the fall shows, dark under a film of water; at the
-  lip itself, where the river's own deep water stands behind, the sheet is as whole and dark as that. From the river above the lip the curtain is not seen: the water runs
-  over the edge and out of sight.
+  lip itself, where the river's own deep water stands behind, the sheet is as whole and dark as that. From the river
+  above the lip the curtain is not seen: the water darkens over the last block, breaks white along the edge and runs over it
+  out of sight.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.
