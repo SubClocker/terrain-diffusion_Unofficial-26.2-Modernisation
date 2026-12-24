@@ -277,13 +277,13 @@ abstract class PlanStreets extends PlanMarket {
                 double u = SettlementIndex.unit(SettlementIndex.mix(s.seed() + 9, x, z)), v = Layout.noise(x, z, 5, s.seed());
                 boolean slab = !edge && u < (v < 0.42 ? 0.06 : v < 0.5 ? 0.45 : 0.9);   // relaid here and there with the second stone, in patches; light stone in the kerb only
                 BlockState top = switch (q.kind) {
-                    case STONE -> edge ? stones.flag() : slab ? stones.other() : u > 1 - 0.1 * damp ? stones.mossy() : stones.sett();
+                    case STONE -> edge ? soft() ? stones.drain() : stones.flag() : slab ? stones.other() : u > 1 - 0.1 * damp ? stones.mossy() : stones.sett();
                     case TIMBER -> edge || k == f - 1 ? pal.planks() : paved ? stones.sett() : Things.s(Blocks.GRAVEL);
                     case RUBBLE -> edge ? stones.sett() : v < 0.3 ? Things.s(Blocks.DIRT_PATH) : u < 0.12 ? Things.s(Blocks.COBBLESTONE) : Things.s(Blocks.GRAVEL);
                     default -> edge ? Things.s(Blocks.COARSE_DIRT) : v < 0.4 ? Things.s(Blocks.GRAVEL) : Things.s(Blocks.DIRT_PATH);
                 };
                 BlockState half = switch (q.kind) {
-                    case STONE -> edge ? stones.flagSlab() : slab ? stones.otherSlab() : stones.settSlab();
+                    case STONE -> edge ? soft() ? stones.drainSlab() : stones.flagSlab() : slab ? stones.otherSlab() : stones.settSlab();
                     case TIMBER -> edge || k == f - 1 ? pal.woodSlab() : stones.settSlab();
                     default -> stones.settSlab();
                 };
@@ -295,7 +295,7 @@ abstract class PlanStreets extends PlanMarket {
     /** Builds what stands of a quay, as one would: its wall or piles from the bed up, the fill behind, then the surface. */
     void wall(Quay q) {
         // light stone does not darken where it is wet: there the foot of the wall is laid of a harder, darker one
-        boolean light = pal.rubbleStem().contains("sandstone") || pal.rubbleStem().contains("mud") || pal.rubbleStem().equals("diorite");
+        boolean light = soft();
         for (int a = q.a0; a <= q.a1; a++) {
             if (!q.at(a)) continue;
             int f = q.frontAt(a);
@@ -311,7 +311,7 @@ abstract class PlanStreets extends PlanMarket {
                     int over = y - q.waterY + 1;
                     double wetness = Stonework.damp(pal, over + 1, q.sea, false, 0);
                     l.o.set(x, y, z, switch (q.kind) {
-                        case STONE -> light && edge && over <= 1 && y >= q.waterY - 3 ? foot(x, y, z, over) : edge || open ? Stonework.block(pal, edge && over >= 0 ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.3) : pal.rubble();
+                        case STONE -> light && edge && over <= 1 && y >= q.waterY - 3 ? foot(x, y, z, over) : edge || open ? Stonework.block(pal, edge && over >= 0 && !light ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.3) : pal.rubble();
                         case RUBBLE -> edge || open ? Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.5) : pal.rubble();
                         case TIMBER -> !edge ? pal.rubble() : post ? pal.log() : pal.planks();
                         default -> !edge ? Things.s(Blocks.DIRT) : post ? pal.log() : Things.s(Blocks.PACKED_MUD);
@@ -344,6 +344,11 @@ abstract class PlanStreets extends PlanMarket {
                 if (!turf) l.o.set(x, g, z, Overlay.AIR);
             }
         }
+    }
+
+    /** Whether the local stone is a soft and light one, of which nobody builds kerbs or what stands in water. */
+    boolean soft() {
+        return pal.rubbleStem().contains("sandstone") || pal.rubbleStem().contains("mud") || pal.rubbleStem().equals("diorite");
     }
 
     /** A stone of the dark foot of a quay wall, mossy at the water's level. */

@@ -345,6 +345,7 @@ abstract class PlanFurniture extends PlanSquares {
         if (b.shut > 0) p.notes.add(b.shut + " of " + b.walled + " parcels open only through the house");
         draw(1, 0);
         squareThings(count());
+        for (Quay q : quays) if (!q.land) wall(q);   // all of them first: where two meet, the wall of one clears the edge of the other
         for (int k = 0; k < quays.size(); k++) {
             // nothing is stacked up where a street comes out on the quay
             for (Way w : ways) for (int e = 0; e < w.r.n; e += Math.max(1, w.r.n - 1)) {
@@ -357,7 +358,6 @@ abstract class PlanFurniture extends PlanSquares {
                 if (q.length() > 0) terraces.wall(q);
                 continue;
             }
-            wall(q);
             QuayLife.develop(this, q, count(), k);
             QuayLife life = new QuayLife(this, q, count(), k);
             life.run();

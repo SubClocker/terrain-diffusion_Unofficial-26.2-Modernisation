@@ -58,7 +58,7 @@ final class Paving {
             return switch (s) {
                 case "diorite" -> of("andesite", "cobblestone", "stone", "stone_brick", "stone_brick", "mossy_cobblestone");
                 // all sandstone looks the same from above: the setts are another stone, so that a street can be told from the sand
-                case "sandstone" -> p.arid() ? of("mud_brick", "granite", "smooth_sandstone", "polished_granite", "sandstone", null)
+                case "sandstone" -> p.arid() ? of("mud_brick", "granite", "polished_granite", "mud_brick", "sandstone", null)
                         : of("cobblestone", "andesite", "sandstone", "stone_brick", "sandstone", "mossy_cobblestone");
                 case "red_sandstone" -> of("granite", "mud_brick", "smooth_red_sandstone", "polished_granite", "red_sandstone", null);
                 case "cobbled_deepslate" -> of("cobbled_deepslate", "deepslate_brick", "polished_deepslate", "deepslate_tile", "deepslate_brick", null);
@@ -95,11 +95,16 @@ final class Paving {
         }
 
         private static BlockState full(String s) {
-            return laid(Palette.b(s.endsWith("brick") || s.endsWith("deepslate_tile") ? s + "s" : s));
+            return laid(Palette.b(blocks(s)));
         }
     }
 
     private Paving() {
+    }
+
+    /** The name of the full block of a stem of slabs and stairs. */
+    static String blocks(String stem) {
+        return stem.endsWith("brick") || stem.endsWith("deepslate_tile") ? stem + "s" : stem;
     }
 
     /**
