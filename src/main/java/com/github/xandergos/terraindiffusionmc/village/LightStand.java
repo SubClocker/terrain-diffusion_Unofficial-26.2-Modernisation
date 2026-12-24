@@ -28,7 +28,8 @@ import org.slf4j.LoggerFactory;
  */
 final class LightStand {
     /** Blocks round the tower that are looked at, and how far a landing may lie. */
-    private static final int BOX = 112, LANDING = 96;
+    static final int BOX = 112;
+    private static final int LANDING = 96;
     /** No wild tree within so many blocks of a building, as in the villages. */
     private static final int CLEAR = 12;
     /** A chunk asks for the lights whose ground, or whose clearing in a wood, may reach into it or its neighbours. */
