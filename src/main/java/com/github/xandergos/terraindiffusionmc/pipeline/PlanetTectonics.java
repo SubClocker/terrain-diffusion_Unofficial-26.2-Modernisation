@@ -1516,7 +1516,7 @@ final class PlanetTectonics {
         // ---- collisions: the final belt's crust, for the coasts' kind
         for (int k = 0; k < N; k++) {
             if (colFlux[k] <= 0) continue;
-            double dt = colProfile(colS[k], colFlux[k] * colT[k], colDt[k], colCap[k], colEdge[k]);
+            double dt = colProfile(colS[k], colFlux[k] * colT[k], colDt[k], colCap[k]);
             col[k] = (float) smooth(2500, 9000, dt);
         }
     }
@@ -1539,39 +1539,6 @@ final class PlanetTectonics {
 
     /** Ranges on a plateau, one every so many km. */
     static final double PLAT_STEP = 280;
-    /** How wide (km) the far edge of a plateau is over the weakest crust, and whether it goes by the crust at all. */
-    static final double EDGE_WEAK = 560;
-    static final boolean EDGES = !"false".equals(System.getProperty("td.planet.plateauEdges"));
-
-    /**
-     * How the plateaus end on the far side from the plate that goes under. Against old, cold crust as steeply as a thrust
-     * wedge (Tibet against the Tarim and Sichuan basins, 130 km from 4,000 m down to 1,000 m), over crust that an orogeny,
-     * a rift or a running arc warmed in the last 250 Myr in a long ramp (its south-east and north-east, 360 km and more):
-     * the thick lower crust pushes on under weak ground and not into a block. The widths are Tibet's on a height map, the
-     * ages at which crust counts as weak (under 250 Myr) and strong (over 800) are general knowledge from no source read.
-     */
-    private void plateauEdges() {
-        colEdge = new float[N];
-        float[] f = new float[N], w = new float[N];
-        for (int k = 0; k < N; k++) {
-            if (block[k] == 0) continue;
-            double a = 2500;
-            if (paleoSrc != null && paleoSrc[k] >= 0 && paleoD[k] < 300) a = Math.min(a, paleo.get(paleoSrc[k])[0]);
-            if (thickOld[k] > 50) a = Math.min(a, ageOld[k]);
-            if (ageFlank[k] > 0 && dCoast[k] < 300) a = Math.min(a, ageFlank[k]);
-            if (sSub[k] >= 0 && dSub[k] < 700) a = 0;
-            f[k] = (float) (1 - smooth(250, 800, a));
-            w[k] = 1;
-        }
-        // (over about 200 km, so that an edge does not jump along the belt)
-        PlanetMap.blur(f, 4, 4);
-        PlanetMap.blur(w, 4, 4);
-        for (int k = 0; k < N; k++) {
-            double steep = (1 - F_PRO) * W_CRIT, weakness = EDGES && w[k] > 1e-3f ? f[k] / w[k] : 0;
-            colEdge[k] = (float) (steep + (EDGE_WEAK - steep) * weakness);
-        }
-    }
-
     /** Whether long collisions are as old as Earth's (off: most of them young by a draw, 12 Myr in the mean). */
     static final boolean COL_AGES = !"false".equals(System.getProperty("td.planet.colAges"));
 
@@ -1580,8 +1547,6 @@ final class PlanetTectonics {
     /** Per cell: signed distance (km) from the nearest suture (upper plate +), the rate (km2/Myr) of crust its belt
      * keeps, how long ago it began (Myr), the thickest crust (km) and the plateau cap (km). */
     float[] colS, colFlux, colT, colDt, colCap;
-    /** Per cell: how wide (km) the far edge of the plateau is there, once it has one ({@link #plateauEdges}). */
-    float[] colEdge;
 
     /**
      * Crustal thickening (m) of a collision belt at signed distance {@code s} (km; the upper plate positive) once it
@@ -1590,23 +1555,19 @@ final class PlanetTectonics {
      * thickest crust {@code dtMax} the lithosphere can hold (England and Houseman 1986: the gravitational limit of a
      * thin viscous sheet); past that it grows only as a plateau behind the retro-wedge, on the upper plate (Vanderhaeghe
      * et al. 2003), at most {@code cap} km wide (what an indenter of its width can push: Houseman and England 1986; the
-     * rest escapes sideways). Its far edge is {@code edge} km wide, from the wedge's own width on as the plateau grows.
+     * rest escapes sideways).
      */
-    static double colProfile(double s, double area, double dtMax, double cap, double edge) {
+    static double colProfile(double s, double area, double dtMax, double cap) {
         if (area <= 0) return 0;
         double aCrit = 0.5 * W_CRIT * dtMax;
-        double w, peak, lp = 0, far;
+        double w, peak, lp = 0;
         if (area < aCrit) {
             w = Math.sqrt(2 * area * W_CRIT / dtMax);
             peak = dtMax * w / W_CRIT;
-            far = (1 - F_PRO) * w;
         } else {
             w = W_CRIT;
             peak = dtMax;
-            // (the edge widens first, then the plateau behind it: together they hold what the belt has beyond the wedge)
-            double more = (area - aCrit) / dtMax;
-            far = Math.min(Math.max(edge, (1 - F_PRO) * w), (1 - F_PRO) * w + 2 * more);
-            lp = Math.min(cap, more - 0.5 * (far - (1 - F_PRO) * w));
+            lp = Math.min(cap, (area - aCrit) / dtMax);
         }
         double x;
         if (s < 0) x = -s / (F_PRO * w);
@@ -1614,7 +1575,7 @@ final class PlanetTectonics {
             // the plateau grew outwards in steps, each a thrust range with a basin behind it, on the old terrane
             // sutures (Tapponnier et al. 2001): ranges about every 280 km, 1.5-2 km above the basins between them
             return 1000 * peak * (1 - 0.09 * (1 - Math.cos(2 * Math.PI * s / PLAT_STEP)) * smooth(lp, lp - 80, s));
-        } else x = (s - lp) / far;
+        } else x = (s - lp) / ((1 - F_PRO) * w);
         if (x >= 1) return 0;
         // straight flanks (a constant taper), the crest rounded over its last tenth
         double u = 1 - x;
@@ -1730,7 +1691,6 @@ final class PlanetTectonics {
             for (int k = 0; k < N; k++) f[k] = w[k] > 0 && ws[k] > 1e-4f ? f[k] / ws[k] : 0f;
         }
         for (int k = 0; k < N; k++) if (colFlux[k] > 0) colFlux[k] *= Math.min(1f, ws[k] * 1.6f);
-        plateauEdges();
     }
 
     // ---- flat slabs (mechanism 2)
@@ -2317,7 +2277,7 @@ final class PlanetTectonics {
             if (flatPast[k] > 0) r += pastW * FLAT_RATE * flatPast[k];
             if (colFlux[k] > 0 && t1 > -colT[k]) {
                 double a0 = colFlux[k] * Math.max(0, t0 + colT[k]), a1 = colFlux[k] * Math.max(0, t1 + colT[k]);
-                r += (colProfile(colS[k], a1, colDt[k], colCap[k], colEdge[k]) - colProfile(colS[k], a0, colDt[k], colCap[k], colEdge[k])) / dt;
+                r += (colProfile(colS[k], a1, colDt[k], colCap[k]) - colProfile(colS[k], a0, colDt[k], colCap[k])) / dt;
             }
             if (thickOld[k] > 0) r += thickOld[k] * overlap(t0, t1, -ageOld[k] - OLD_PULSE, -ageOld[k]) / dt;
             if (thickFlank[k] > 0) r += thickFlank[k] * overlap(t0, t1, -ageFlank[k] - FLANK_PULSE * 0.75, -ageFlank[k] + FLANK_PULSE * 0.25) / dt;

@@ -322,7 +322,7 @@ final class ContinentalIsostasy {
             if (t.ageFlank[k] > 0 && t.dCoast[k] < 300) a = Math.min(a, t.ageFlank[k]);
             if (t.weak[k] == 2) a = Math.min(a, t.ageFailed != null && t.ageFailed[k] > 0 ? t.ageFailed[k] : 150);
             boolean belt = t.colFlux[k] > 0
-                    && PlanetTectonics.colProfile(t.colS[k], t.colFlux[k] * t.colT[k], t.colDt[k], t.colCap[k], t.colEdge[k]) > 2000;
+                    && PlanetTectonics.colProfile(t.colS[k], t.colFlux[k] * t.colT[k], t.colDt[k], t.colCap[k]) > 2000;
             if (belt || t.thickNow[k] > 20 || t.thickInv[k] > 20 || t.flatNow[k] > 0.05 || swell[k] > 150 || riftSub[k] > 50
                     || hotNow[k] > 300) a = 0;
             thermoAge[k] = (float) a;
