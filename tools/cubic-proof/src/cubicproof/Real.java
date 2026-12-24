@@ -240,9 +240,25 @@ final class Real {
                     l = new int[]{x + i, z + j};
                 }
             }
-            double[] over = {x, top(x, z) + 200, z, bank == null ? 0 : bank[3], 62};
+            // 200 m over the middle of the river, looking along it
+            double mx = 0, mz = 0, xx = 0, zz = 0, xz = 0, water = 0;
+            for (int i = -160; i <= 160; i += 4) for (int j = -160; j <= 160; j += 4) if (RiverWater.surface(x + i, z + j) != Integer.MIN_VALUE) {
+                water++;
+                mx += i;
+                mz += j;
+                xx += i * i;
+                zz += j * j;
+                xz += i * j;
+            }
+            double[] over = {x, top(x, z) + 200, z, 0, 62};
+            if (water > 0) {
+                mx /= water;
+                mz /= water;
+                double turn = Math.toDegrees(0.5 * Math.atan2(2 * (xz / water - mx * mz), xx / water - mx * mx - (zz / water - mz * mz)));
+                over = new double[]{Math.round(x + mx), top(x, z) + 200, Math.round(z + mz), turn - 90, 62};
+            }
             double[] across = {h[0], hi + 25, h[1], Math.toDegrees(Math.atan2(h[0] - l[0], l[1] - h[1])), 7};
-            Proof.say(String.format("within %d m of the place the ground goes from %d to %d m; bank %s", far, lo, hi, bank == null ? "not found" : (int) bank[0] + ", " + (int) bank[2]));
+            Proof.say(String.format("within %d m of the place the ground goes from %d to %d m; %.0f %% of the ground within 160 m is river; bank %s", far, lo, hi, water / 65.61, bank == null ? "not found" : (int) bank[0] + ", " + (int) bank[2]));
             return bank == null ? new double[][]{over, across} : new double[][]{bank, over, across};
         });
     }

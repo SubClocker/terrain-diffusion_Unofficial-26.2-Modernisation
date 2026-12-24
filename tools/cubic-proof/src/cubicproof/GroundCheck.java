@@ -49,6 +49,7 @@ final class GroundCheck {
         int per = Integer.getInteger("td.per", 20), set = 0, wrong = 0, done = 0, bases = 0, planted = 0;
         int[] kinds = new int[7];
         long fastest = Long.MAX_VALUE, sum = 0;
+        List<Long> times = new java.util.ArrayList<>();
         for (String p : System.getProperty("td.places").split(";")) {
             int x0 = Integer.parseInt(p.split(",")[0]) & ~255, z0 = Integer.parseInt(p.split(",")[1]) & ~255;
             long t = System.nanoTime();
@@ -68,6 +69,8 @@ final class GroundCheck {
                 TallLand.fill(fast, settings, fluids);
                 s = System.nanoTime() - s;
                 sum += s;
+                times.add(s);
+                if (s > 100_000_000) System.out.printf("[ground] slow: %d ms for chunk %s%n", s / 1_000_000, at);
                 fastest = Math.min(fastest, s);
                 boolean whole = n < 1; // set through the column's own method, slow
                 ProtoChunk slow = whole ? new ProtoChunk(at, UpgradeData.EMPTY, TALL, LightCheck.FACTORY, null) : null;
@@ -102,6 +105,8 @@ final class GroundCheck {
         }
         System.out.printf("[ground] %d columns of 256 x 23,088 blocks, %d of them also set block by block: %d with a difference; %d of the heights asked before a place is made are wrong%n", done, set, wrong, bases);
         System.out.printf("[ground] among their 256 x %d columns: %d under the sea, %d with river or lake, %d that cliffs or landforms change, %d with water or rock over an opening%n", done, kinds[0], kinds[1], kinds[2], kinds[3]);
+        java.util.Collections.sort(times);
+        if (!times.isEmpty()) System.out.printf("[ground] filling a column: half take less than %.2f ms, nine of ten less than %.2f ms, the slowest %.0f ms%n", times.get(times.size() / 2) / 1e6, times.get(times.size() * 9 / 10) / 1e6, times.getLast() / 1e6);
         System.out.printf("[ground] filling a column: mean %.2f ms, fastest %.2f ms; %.1f sections of its own%n", sum / 1e6 / done, fastest / 1e6, kinds[4] / (double) done);
         System.out.printf("[ground] %d blocks planted on purpose, deep in the rock and high in the air%n", planted);
         System.out.printf("[ground] blocks of lava: %d; columns of the sea whose surface is not at 0: %d%n", kinds[5], kinds[6]);
