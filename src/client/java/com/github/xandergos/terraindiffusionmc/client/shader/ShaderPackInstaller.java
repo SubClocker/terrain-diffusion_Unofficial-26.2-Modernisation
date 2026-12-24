@@ -502,6 +502,13 @@ public final class ShaderPackInstaller {
                                 + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\nout vec3 td_surf_bed;\n#endif\n"),
                 new Edit(gv, "attribute vec2 mc_midTexCoord;\n",
                         "attribute vec2 mc_midTexCoord;\n#if defined PROGRAM_GBUFFERS_WATER " + tag + "attribute vec4 at_midBlock;\n#endif\n"),
+                // (falling water seen from below: the upper edge of its smooth sheet)
+                new Edit(gv, "#include \"/include/vertex/displacement.glsl\"\n",
+                        "#include \"/include/vertex/displacement.glsl\"\n#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "#include \"/include/td/td_photon_fall.glsl\"\n#endif\n"),
+                new Edit(gv, "#if defined PROGRAM_GBUFFERS_WATER\n    // Fix issue where the normal of the bottom of the water surface is flipped\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER\n    if (material_mask == MATERIAL_WATER) position_scene.y += td_fall_raise(position_scene, tbn[2]); " + tag
+                                + "    // Fix issue where the normal of the bottom of the water surface is flipped\n"),
                 new Edit(gv, "    tbn = get_tbn_matrix();\n",
                         "    tbn = get_tbn_matrix();\n#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "#include \"/include/td/td_photon_surf_vertex.glsl\"\n#endif\n"),
@@ -509,7 +516,7 @@ public final class ShaderPackInstaller {
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "    td_surf_eye = length(position_scene);\n"
                                 + "    td_surf_layer(layer_dist, direction_world);\n"
-                                + "    if (td_surf_gone() || material_mask == MATERIAL_WATER && !td_surf_on() && td_fall_hidden(position_scene, tbn[2])) { discard; return; }\n"
+                                + "    if (td_surf_gone() || material_mask == MATERIAL_WATER && !td_surf_on() && td_fall_hidden(position_scene, tbn[2], isEyeInWater != 1)) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),
                 new Edit(gt, "    // Specular reflections\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag

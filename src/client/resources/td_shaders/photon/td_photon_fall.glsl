@@ -103,13 +103,18 @@ float td_fall_brink(float blocks) { return 1.0 - smoothstep(0.65, 1.5, blocks); 
     down through the river's surface: from there the river runs over the lip and out of sight, but the game draws the side all
     the same, and with it the blocks of the fall, and of the next step beside it, stood in the lip like boxes of glass.
 */
-bool td_fall_hidden(vec3 scene, vec3 side) {
+bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
     td_fall_found = td_fall_level = false;
     td_fall_lip = 0.0;
     td_fall_from = 1.5;
-    if (uRiverBox.z <= 0.0 || side.y < -0.5) return false;
+    if (uRiverBox.z <= 0.0) return false;
     float eye = float(cameraPositionInt.y) + cameraPositionFract.y, y = eye + scene.y, level = length(scene.xz);
     vec2 slope, was;
+    if (side.y < -0.5) {
+        // (from below: the river's surface where the sheet does not reach, in a corner of the blocks that stands out)
+        TdFall f = td_fall_at(scene.xz, y);
+        return in_air && f.on && y > f.lip - 0.4 && td_fall_sheet(scene.xz, f.foot + 0.5, slope) < TD_FALL_EDGE;
+    }
     if (side.y > 0.5) {
         // (what the sight comes to a block and more further down counts too: there the river's bed ends, in blocks)
         vec2 down = scene.xz * min(1.6 / max(-scene.y, 1e-3), 3.0 / max(level, 1e-3));
@@ -121,7 +126,9 @@ bool td_fall_hidden(vec3 scene, vec3 side) {
         if (here != there && eye > (here ? a : b) && dot(scene.xz, side.xz) * (here ? 1.0 : -1.0) > 0.0) return true;
     }
     TdFall f = td_fall_at(side.y > 0.5 ? scene.xz : scene.xz - 0.5 * side.xz, y);
-    if (!f.on || side.y > 0.5 && y < f.lip - 0.4 || level < 0.3) return false;
+    // (from below the sides reach higher than the lip, td_fall_raise)
+    bool raised = side.y < 0.5 && f.speed > 0.0 && y > f.lip && y < f.lip + 3.2;
+    if (!f.on && !raised || side.y > 0.5 && y < f.lip - 0.4 || level < 0.3) return false;
     float over = f.foot + 0.5, step = 0.25 / level, t = 0.0;
     if (side.y < 0.5 && eye > f.lip + 0.02 && y < f.lip - 0.02) {
         // (where the sight comes down to the height of the lip: through the river's surface, or beside it; the blocks' own
@@ -179,12 +186,32 @@ bool td_fall_hidden(vec3 scene, vec3 side) {
     }
     td_fall_lip = 0.0;
     td_fall_scene = scene * (1.0 + t);
+    if (eye < f.lip && td_fall_scene.y > f.lip - eye) return true;   // (over the lip and away)
     td_fall_scene.y = min(td_fall_scene.y, f.lip - eye);
     td_fall_side = dot(slope, slope) > 1e-4 ? -normalize(vec3(slope.x, 0.0, slope.y)) : side;
     if (abs(td_fall_side.y) > 0.5) return false;
     td_fall_here = f;
     td_fall_found = true;
     return false;
+}
+
+/*
+    How much higher (blocks) a corner of falling water has to stand, that the sides of its topmost blocks cover all of the
+    smooth sheet for an eye below the lip: in a corner that the sheet fills it hangs up to 0.8 blocks
+    before them. What of these sides lies above the lip is cut away again (td_fall_hidden).
+*/
+float td_fall_raise(vec3 scene, vec3 side) {
+    if (uRiverBox.z <= 0.0 || abs(side.y) > 0.5 || dot(scene, side) >= 0.0) return 0.0;
+    float eye = float(cameraPositionInt.y) + cameraPositionFract.y, y = eye + scene.y, up = 0.0;
+    for (int i = -1; i <= 1; i += 2) {   // (the two columns that meet at this corner)
+        vec2 q = cameraPositionFract.xz + scene.xz - 0.5 * side.xz + 0.3 * float(i) * vec2(-side.z, side.x) - uRiverBox.xy;
+        if (min(q.x, q.y) < 0.0 || max(q.x, q.y) >= uRiverBox.z) continue;
+        vec4 t = texelFetch(uRiverWakeTex, ivec2(q) + ivec2(0, 1280), 0);
+        if (t.w < 0.5 || t.z <= 0.0) continue;
+        float above = mod(t.x + 8.0 / 9.0 - y + 512.0, 1024.0) - 512.0;
+        if (abs(above) < 0.3) up = max(up, y + above - eye);
+    }
+    return min(0.8 * up / max(length(scene.xz) - 0.8, 0.3), 3.0);
 }
 
 // Value noise of k cells a block across and m cells a second, x its value and yz its slope in x and z. The clock comes round

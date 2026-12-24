@@ -224,7 +224,7 @@ vec3 td_fall_water_normal(TdFall fall, vec3 at, vec3 side) {
     float y = float(cameraPositionInt.y) + cameraPositionFract.y + at.y, h = max(fall.lip - y, 0.0), v0 = fall.speed;
     float late = (sqrt(v0 * v0 + 2.0 * TD_FALL_G * h) - v0) / TD_FALL_G;
     // clear at the lip, closed but for gaps some way down, all froth where it goes into the pool
-    float cover = mix(0.34, 0.74, smoothstep(0.0, 0.9, h)) + 0.22 * (1.0 - smoothstep(0.0, 0.3, h));
+    float cover = mix(0.60, 0.74, smoothstep(0.0, 0.9, h)) + 0.18 * (1.0 - smoothstep(0.0, 0.5, h));
     cover = mix(cover, 0.97, 1.0 - smoothstep(0.05, 0.55, y - fall.foot));
     float light, part;
     vec2 relief;
@@ -472,7 +472,7 @@ void td_wave_material(inout Material material, inout float alpha) {
         // a hard line across every gap.
         float down = smoothstep(0.35, 0.9, td_wave_air);
         alpha = td_fall_film + (1.0 - td_fall_film) * foam;
-        material.albedo = (mix(vec3(0.014, 0.021, 0.020), vec3(0.030, 0.034, 0.031), down) * td_fall_film * (1.0 - foam) + white * td_wave_foam_light * foam) / alpha;
+        material.albedo = (mix(vec3(0.040, 0.070, 0.076), vec3(0.030, 0.034, 0.031), down) * td_fall_film * (1.0 - foam) + white * td_wave_foam_light * foam) / alpha;
         td_fall_film = alpha;
         return;
     }
