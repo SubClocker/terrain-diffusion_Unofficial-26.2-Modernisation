@@ -181,6 +181,7 @@ public final class WorldScaleManager {
         WorldSoils.set(WorldSoils.CURRENT);
         WorldShapes.set(WorldShapes.CURRENT);
         WorldSlopes.reset();
+        WorldDunes.reset();
         // --- disturbance (feat-disturbance) ---
         WorldDisturbance.reset();
     }
