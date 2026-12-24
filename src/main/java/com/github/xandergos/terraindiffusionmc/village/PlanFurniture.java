@@ -12,7 +12,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
@@ -896,23 +898,38 @@ abstract class PlanFurniture extends PlanSquares {
         street.lit(x, y + 3, z);
     }
 
+    /**
+     * How high a lantern would hang on the fence or the low wall in a column, or {@link Integer#MIN_VALUE} where it cannot:
+     * no fence there, a gate, or a wall too high. What merely stands about in a yard, a barrel or a stack of hay, carries none.
+     */
+    int fenceTop(int x, int z) {
+        if (l.at(x, z) != Layout.WALL || !l.taken(x, z)) return Integer.MIN_VALUE;
+        // as seen from the way beside it, where there is one
+        int y = Integer.MIN_VALUE;
+        for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) y = Math.max(y, l.y(x + d.getStepX(), z + d.getStepZ()));
+        if (y == Integer.MIN_VALUE) y = t.ground(x, z);
+        int top = y;
+        while (top < y + 4 && l.o.get(x, top, z) != null && !l.o.get(x, top, z).isAir()) top++;
+        if (top == y || top > y + 2) return Integer.MIN_VALUE;
+        Block of = l.o.get(x, top - 1, z).getBlock();
+        return of instanceof FenceGateBlock || of instanceof DoorBlock || of instanceof StairBlock ? Integer.MIN_VALUE : y + 2;
+    }
+
     /** Where the yards come up to a narrow lane: a lantern on a post of the fence, or on the wall. */
     boolean onFence(int x, int z) {
-        byte k = l.at(x, z);
-        if (k != Layout.YARD && k != Layout.GARDEN || !l.taken(x, z)) return false;
-        int y = l.y(x, z), top = y;
-        while (top < y + 4 && l.o.get(x, top, z) != null && !l.o.get(x, top, z).isAir()) top++;
-        if (top == y || top > y + 2) return false;
-        BlockState s = l.o.get(x, top - 1, z);
+        int at = fenceTop(x, z);
+        if (at == Integer.MIN_VALUE) return false;
+        int top = at;
+        while (l.o.get(x, top - 1, z) == null || l.o.get(x, top - 1, z).isAir()) top--;
         // by class, not by tag: the tags are there only once a world is loaded
+        BlockState s = l.o.get(x, top - 1, z);
         Block of = s.getBlock();
-        if (of instanceof FenceGateBlock || of instanceof DoorBlock || of instanceof StairBlock) return false;
-        boolean slab = of instanceof SlabBlock, wall = slab || of instanceof WallBlock || s.isSolidRender();
-        if (slab) top--;
-        if (!wall) for (int q = y; q < top; q++) l.o.set(x, q, z, pal.fence());
-        for (; top < y + 2; top++) l.o.set(x, top, z, wall ? pal.dressedWall() : pal.fence());
-        l.o.set(x, top, z, Things.s(Blocks.LANTERN));
-        street.lit(x, top, z);
+        boolean wood = of instanceof FenceBlock || of instanceof RotatedPillarBlock || !(of instanceof SlabBlock || of instanceof WallBlock || s.isSolidRender());
+        if (of instanceof SlabBlock) top--;
+        if (wood && !(of instanceof RotatedPillarBlock)) for (int q = top - 1; q >= at - 2 && !l.o.get(x, q, z).isSolidRender(); q--) l.o.set(x, q, z, pal.fence());
+        for (; top < at; top++) l.o.set(x, top, z, wood ? pal.fence() : pal.dressedWall());
+        l.o.set(x, at, z, Things.s(Blocks.LANTERN));
+        street.lit(x, at, z);
         return true;
     }
 
