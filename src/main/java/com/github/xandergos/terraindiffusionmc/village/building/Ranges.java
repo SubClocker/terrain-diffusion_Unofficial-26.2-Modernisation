@@ -445,7 +445,9 @@ final class Ranges {
         } else if (q < 0.75) {   // a fence with a gap
             for (int x = b.x0(); x <= b.x1(); x++) if (x != gx && x != gx + 1) k.put(x, 0, 1, l.fence);
         }
-        k.put(gx + 1 > b.x1() ? b.x0() : b.x1() - (walled ? 1 : 0), 0, Math.min(b.z1(), 2), Inside.barrel());
+        int row = Math.min(b.z1(), 2);
+        for (int x : new int[]{gx + 1 > b.x1() ? b.x0() : b.x1() - (walled ? 1 : 0), b.x1(), b.x0()})   // not behind a leaf of the gate
+            if (k.free(x, 0, row) && !k.nearDoor(x, row)) { k.put(x, 0, row, Inside.barrel()); break; }
         int tx = 2 * gx > b.x0() + b.x1() ? b.x0() + 1 : b.x1() - 2, tz = Math.min(b.z1() - 1, 4);
         if (b.w() >= 6 && b.d() >= 5 && Math.abs(tx - gx) > 1 && Math.abs(tz - dz) > 1) y.tree(tx, tz);
         for (int x : new int[]{b.x0(), b.x1() - 1}) if (Math.abs(x - gx) > 1 && Math.abs(x - dx) > 1 && y.bare(x, 2) && !k.nearDoor(x, 2) && l.t != Tradition.DESERT && k.roll(523) < 0.7) {
