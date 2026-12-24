@@ -46,7 +46,7 @@ final class GroundCheck {
         m.setAccessible(true);
         Aquifer.FluidPicker fluids = (Aquifer.FluidPicker) m.invoke(null, settings);
 
-        int per = Integer.getInteger("td.per", 20), set = 0, wrong = 0, done = 0, bases = 0;
+        int per = Integer.getInteger("td.per", 20), set = 0, wrong = 0, done = 0, bases = 0, planted = 0;
         int[] kinds = new int[7];
         long fastest = Long.MAX_VALUE, sum = 0;
         for (String p : System.getProperty("td.places").split(";")) {
@@ -89,9 +89,11 @@ final class GroundCheck {
                         BlockPos b = new BlockPos(at.getMinBlockX() + 7, y, at.getMinBlockZ() + 3);
                         BlockState was = fast.getBlockState(b);
                         fast.setBlockState(b, Blocks.GLASS.defaultBlockState());
-                        if (compare(fast, null, at, land, settings, fluids, new int[7]) != 1) {
+                        int found = compare(fast, null, at, land, settings, fluids, new int[7]), want = y < 0 ? 1 : 2; // (in the air it is the column's new top as well)
+                        planted++;
+                        if (found != want) {
                             wrong++;
-                            System.out.println("[ground] WRONG the planted block at " + y + " was not found");
+                            System.out.printf("[ground] WRONG the planted block at %d gave %d differences, not %d%n", y, found, want);
                         }
                         fast.setBlockState(b, was);
                     }
@@ -101,6 +103,7 @@ final class GroundCheck {
         System.out.printf("[ground] %d columns of 256 x 23,088 blocks, %d of them also set block by block: %d with a difference; %d of the heights asked before a place is made are wrong%n", done, set, wrong, bases);
         System.out.printf("[ground] among their 256 x %d columns: %d under the sea, %d with river or lake, %d that cliffs or landforms change, %d with water or rock over an opening%n", done, kinds[0], kinds[1], kinds[2], kinds[3]);
         System.out.printf("[ground] filling a column: mean %.2f ms, fastest %.2f ms; %.1f sections of its own%n", sum / 1e6 / done, fastest / 1e6, kinds[4] / (double) done);
+        System.out.printf("[ground] %d blocks planted on purpose, deep in the rock and high in the air%n", planted);
         System.out.printf("[ground] blocks of lava: %d; columns of the sea whose surface is not at 0: %d%n", kinds[5], kinds[6]);
         System.out.println("[ground] RESULT " + (wrong + bases + kinds[5] + kinds[6] == 0 && done >= 1 ? "pass" : "FAIL"));
     }
