@@ -102,7 +102,8 @@ public final class Monasteries {
 
     /**
      * What was planned on the finished ground ({@link MonasteryPlan}): the column before the gate and the direction out of
-     * it, where the road ends, and the size there was room for, at most that of the place.
+     * it, where the road ends, and the size there was room for, at most that of the place; -1 where there was none ({@link
+     * Site#rest}).
      */
     public record Gate(int x, int z, float out, int size) {
     }
@@ -154,6 +155,17 @@ public final class Monasteries {
         Site with(Gate g) {
             return new Site(of, place, x, z, y, size, radius, ground, facing, down, fall, sun, weather, water, waterX, waterZ, waterY, wall, wallHigh, drop, dropDeep, landing, landX, landZ, road, living, meanTemp,
                     humidity, settlement, g);
+        }
+
+        /** The same place where no house has room: there the road ends at water, a bench and a tree, for whoever comes by. */
+        Site resting(float out) {
+            return new Site(of, place, x, z, y, 0, radius, new Ground(ground.x0, ground.z0, ground.step, ground.columns, ground.rows, ground.y, new byte[ground.use.length]), facing, down, fall, sun, weather, water, waterX, waterZ,
+                    waterY, wall, wallHigh, drop, dropDeep, false, landX, landZ, new Road(road.x, road.z, road.y, road.from, true), List.of(), meanTemp, humidity, settlement, new Gate(x, z, out, -1));
+        }
+
+        /** Whether it is only such a place to rest and no monastery. */
+        public boolean rest() {
+            return gate != null && gate.size < 0;
         }
 
         private Site moved(int by) {

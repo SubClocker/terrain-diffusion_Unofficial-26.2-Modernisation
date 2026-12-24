@@ -706,8 +706,7 @@ public final class RoadNetwork {
     static List<PlacedLink> onGround(int x0, int z0, int x1, int z1, int pad) {
         List<PlacedLink> out = new ArrayList<>();
         for (PlacedLink pl : roughly(x0, z0, x1, z1, pad)) {
-            // a road to a monastery is laid once that is known to stand, wherever one comes upon the road first
-            if (MonasteryRoads.is(pl.l.b) && touches(pl, x0 - pad, z0 - pad, x1 + pad, z1 + pad) && MonasteryRoads.onGround(new SettlementIndex.Placed(pl.l.b, 0)) == null && MonasteryRoads.gone(pl.l.b)) continue;
+            if (MonasteryRoads.gone(pl.l.b)) continue;
             boolean[] at = new boolean[2];
             for (int e = 0; e < 2; e++) {
                 double[] q = last(pl.l, e == 0);
@@ -760,7 +759,7 @@ public final class RoadNetwork {
 
     /**
      * The links of a settlement, that to its castle as soon as this is decided too, each with the shift that puts it in s's own frame and led to where s stands, if that is
-     * decided already. Not those to a monastery that is known not to stand: {@link MonasteryRoads#decide} has that decided. None for a
+     * decided already. Not those to a monastery that is known not to stand ({@link MonasteryRoads#gone}). None for a
      * place that no road goes to; on the main and the render thread only those known so far, see {@link #missed}.
      */
     public static List<PlacedLink> linksOf(SettlementIndex.Settlement s) {

@@ -12,7 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 /**
  * Works out the settlements round every player before the ground there is made, so that no chunk has to wait for them:
  * the list for the region a player is in and the eight round it, and for the settlements within {@link #SITES} blocks
- * where exactly they stand; the nearest first, one at a time on a thread of its own. Its questions to the terrain models
+ * (monasteries: {@value #ROADS}) where exactly they stand; the nearest first, one at a time on a thread of its own. Its questions to the terrain models
  * wait behind the game's own tiles, until somebody comes to need the region being made.
  */
 public final class SettlementAhead {
@@ -65,7 +65,7 @@ public final class SettlementAhead {
         Runnable more = null;
         if (at == null && site == null) for (ServerPlayer p : s.getPlayerList().getPlayers()) {
             if (more == null && p.level() == ow) more = CoastLights.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
-            if (more == null && p.level() == ow) more = Monasteries.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
+            if (more == null && p.level() == ow) more = Monasteries.undecidedNear(p.getBlockX(), p.getBlockZ(), ROADS);
             if (more == null && p.level() == ow) more = Castles.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
             if (more == null && p.level() == ow) more = MonasteryRoads.undecidedNear(p.getBlockX(), p.getBlockZ(), ROADS);
         }

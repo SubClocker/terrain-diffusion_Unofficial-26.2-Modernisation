@@ -637,7 +637,7 @@ final class ExplorerSettlements {
             }
         } else {
             Monasteries.Site s = Monasteries.peek(h);
-            if (s == null && Monasteries.decided(h)) return null;
+            if (s == null ? Monasteries.decided(h) : s.rest()) return null;   // (the road there ends at a place to rest)
             int size = s == null ? h.size() : s.gate().size();
             m.put("kind", size == 0 ? "hermitage" : size < 4 ? "monastery" : "abbey");
             m.put("x", s == null ? h.x() : s.x());

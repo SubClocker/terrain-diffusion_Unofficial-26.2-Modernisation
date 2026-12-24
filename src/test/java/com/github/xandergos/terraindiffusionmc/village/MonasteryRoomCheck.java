@@ -42,6 +42,22 @@ public class MonasteryRoomCheck {
         return t.passes.stream().anyMatch(p -> p.link().key == l.key);
     }
 
+    /** Blocks from where a monastery is listed beyond which nobody asks where it stands: it may stand {@link Monasteries#reach} off, a road tile is as wide, and roads go round its fields. */
+    private static final int FROM = 1400;
+
+    /** What is drawn at the end of a road, by what it is. */
+    private static int[] drawn(MonasteryStand b, Monasteries.Site s) {
+        LightStandCheck.Built w = LightStandCheck.draw((x, z) -> Terrain.tile(Math.floorDiv(x, Terrain.size()) * Terrain.size(), Math.floorDiv(z, Terrain.size()) * Terrain.size()).ground(x, z), s.x(), s.z(), 80, 7, b::draw);
+        int[] n = new int[3];   // water, seats, leaves
+        for (var q : w.put.values()) {
+            String is = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(q.getBlock()).getPath();
+            if (is.equals("water") || is.equals("water_cauldron")) n[0]++;
+            if (is.endsWith("_stairs") || is.endsWith("_slab")) n[1]++;
+            if (is.endsWith("_leaves")) n[2]++;
+        }
+        return n;
+    }
+
     /** The regions of the hills, from the middle outwards. */
     private static List<int[]> regions() {
         List<int[]> l = new ArrayList<>();
@@ -113,7 +129,7 @@ public class MonasteryRoomCheck {
         int[] all150 = {list.size(), stand, towns, led, ledStand};
         int gone150 = regions;
         for (int[] q : regions()) {
-            if (gone150-- > 0) continue;
+            if (gone150-- > 0 || most < 24) continue;   // (a short look at few does not tell)
             if (all150[0] >= 150) break;
             all150[2] += SettlementIndex.in(q[1] * R, q[0] * R, q[1] * R + R, q[0] * R + R).size();
             for (Monasteries.Monastery m : Monasteries.in(q[1] * R, q[0] * R, q[1] * R + R, q[0] * R + R)) {
@@ -125,8 +141,8 @@ public class MonasteryRoomCheck {
             }
         }
         double one = all150[2] / (double) Math.max(1, all150[1]);
-        check("of " + all150[3] + " a road leads to " + all150[4] + " stand", all150[3] == all150[4] && all150[3] > 100);
-        check(all150[0] + " listed for " + all150[2] + " settlements; " + all150[1] + " stand, one to " + String.format("%.1f", one) + " settlements", all150[0] >= 150 && one >= 12 && one <= 18);
+        if (most >= 24) check("of " + all150[3] + " a road leads to " + all150[4] + " stand", all150[3] == all150[4] && all150[3] > 100);
+        if (most >= 24) check(all150[0] + " listed for " + all150[2] + " settlements; " + all150[1] + " stand, one to " + String.format("%.1f", one) + " settlements", all150[0] >= 150 && one >= 12 && one <= 18);
         System.out.println("     by size " + sizes + ", " + shrunk + " smaller than the pixels promised; at " + first + " the best rated place had no room, " + none + " have none anywhere");
         System.out.printf("     %.2f s to decide one, the longest %.2f s; %.1f s for a region with all in it%n", spent / 1e9 / Math.max(1, list.size()), worst / 1e9, all);
 
@@ -205,7 +221,7 @@ public class MonasteryRoomCheck {
         // one answer, whoever asks first; and nobody names one before it is decided
         List<Monasteries.Monastery> some = list.stream().filter(m -> MonasteryRoads.leads(m)).limit(6).toList();
         List<String> want = null;
-        int early = 0;
+        int early = 0, waits = 0, stretches = 0;
         String[] who = {"map", "signposts", "road", "chunks"};
         for (int o = 0; o < who.length; o++) {
             SettlementIndex.clear();
@@ -218,10 +234,17 @@ public class MonasteryRoomCheck {
                 int k = l.xs.length / 2;
                 switch (o) {
                     case 0 -> Monasteries.onGround(m);
-                    case 1 -> MonasteryRoads.decide(to.s());
+                    case 1 -> {
+                        RoadNetwork.linksOf(to.s());
+                        if (Monasteries.decided(m)) waits++;
+                    }
                     case 2 -> {
                         RoadTile t = tile(l.xs[k], l.zs[k]);
-                        if (!Monasteries.decided(m) && runs(t, l)) early++;
+                        if (Math.max(Math.abs(l.xs[k] - m.x()), Math.abs(l.zs[k] - m.z())) > FROM) {
+                            stretches++;
+                            if (Monasteries.decided(m)) waits++;
+                            if (!runs(t, l)) waits++;
+                        }
                     }
                     default -> MonasteryStand.near(m.x() >> 4, m.z() >> 4);
                 }
@@ -234,7 +257,46 @@ public class MonasteryRoomCheck {
             }
         }
         check("the same for " + some.size() + " whether the map, a signpost, the road or a chunk asks first", unlike == 0 && !some.isEmpty());
-        check("no road and no name before it is decided, " + early, early == 0);
+        check("no name before it is decided, " + early, early == 0);
+        check(stretches + " roads are laid farther than " + FROM + " blocks off without a look at the ground there, " + waits + " are not", waits == 0 && stretches > 0);
+
+        // nor does a settlement wait for one that far away
+        int plans2 = 0, asks = 0;
+        for (Monasteries.Monastery old : some) {
+            if (plans2 == 3) break;
+            SettlementIndex.clear();
+            Monasteries.Monastery m = Monasteries.in(old.x(), old.z(), old.x() + 1, old.z() + 1).get(0);
+            SettlementIndex.Placed to = MonasteryRoads.to(m), on = SettlementIndex.onGround(new SettlementIndex.Placed(to.s(), 0));
+            if (on == null || Math.max(Math.abs(to.x() - m.x()), Math.abs(to.s().z() - m.z())) < FROM + on.s().radius() + 200) continue;
+            SettlementPlan b = SettlementPlanner.plan(on.s());
+            plans2++;
+            if (Monasteries.decided(m) || b.less) asks++;
+        }
+        check(plans2 + " settlements planned whose monastery lies farther off, " + asks + " waited for it", plans2 > 0 && asks == 0);
+
+        // where nothing has room the road is there all the same, and something at its end
+        MonasterySearch.room = s -> null;
+        SettlementIndex.clear();
+        int rests = 0, water = 0, seat = 0, ends = 0, trees = 0;
+        for (Monasteries.Monastery old : list) {
+            Monasteries.Monastery m = Monasteries.in(old.x(), old.z(), old.x() + 1, old.z() + 1).get(0);
+            if (!MonasteryRoads.leads(m)) continue;
+            if (rests == 8) break;
+            rests++;
+            Monasteries.Site s = Monasteries.onGround(m);
+            MonasteryStand b = s == null || !s.rest() ? null : MonasteryStand.of(new Monasteries.Standing(s, 0));
+            if (b == null) continue;
+            RoadNetwork.Link l = link(m, MonasteryRoads.to(m));
+            if (runs(tile(s.x(), s.z()), l)) ends++;
+            int[] d = drawn(b, s);
+            if (d[0] > 0) water++;
+            if (d[1] > 0) seat++;
+            if (d[2] > 0) trees++;
+            System.out.println("     a place to rest at " + s.x() + " " + s.z() + ": water, seats, leaves " + Arrays.toString(d));
+        }
+        MonasterySearch.room = built;
+        SettlementIndex.clear();
+        check("of " + rests + " roads to monasteries without any room " + ends + " are laid to their end, with water at " + water + ", a seat at " + seat + ", a tree at " + trees, rests > 0 && ends == rests && water == rests && seat == rests);
 
         // a tile made before the world was closed and one after lie side by side: their roads have to be the same
         Path kept = java.nio.file.Files.createTempDirectory("monasteries");
@@ -280,7 +342,7 @@ public class MonasteryRoomCheck {
             for (Monasteries.Monastery m : some) {
                 SettlementIndex.Settlement town = m.near().s();
                 Object[] ask = {"the list", (Runnable) () -> Monasteries.in(m.x() - 3000, m.z() - 3000, m.x() + 3000, m.z() + 3000), "where it stands", (Runnable) () -> Monasteries.onGround(m),
-                        "what a chunk has", (Runnable) () -> MonasteryStand.near(m.x() >> 4, m.z() >> 4), "a settlement's roads", (Runnable) () -> RoadNetwork.linksOf(town), "whether they lead anywhere", (Runnable) () -> MonasteryRoads.decide(town),
+                        "what a chunk has", (Runnable) () -> MonasteryStand.near(m.x() >> 4, m.z() >> 4), "a settlement's roads", (Runnable) () -> RoadNetwork.linksOf(town), "whether they lead anywhere", (Runnable) () -> { for (RoadNetwork.Link l : MonasteryRoads.of(town)) MonasteryRoads.gone(l.b); },
                         "roads near a player", (Runnable) () -> RoadNetwork.linksIn(m.x() - 200, m.z() - 200, m.x() + 200, m.z() + 200, 0), "its name", (Runnable) () -> Sights.name(Sights.id(m)),
                         "what to work out ahead", (Runnable) () -> { Monasteries.undecidedNear(m.x(), m.z(), 3000); MonasteryRoads.undecidedNear(m.x(), m.z(), 1500); }};
                 for (int q = 0; q < ask.length; q += 2) {

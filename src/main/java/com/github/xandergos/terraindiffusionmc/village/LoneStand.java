@@ -233,6 +233,13 @@ abstract class LoneStand {
         return s == null ? null : s.walk;
     }
 
+    /** Takes a layout with everything on it for its own, in place of a way. */
+    void lay(Layout l, Terrain t) {
+        for (int i = 0; i < l.kind.length; i++) if (l.kind[i] != Layout.NONE || l.taken(t.x0 + i % t.w, t.z0 + i / t.w)) use[i] = 2;
+        l.emit();
+        way = l.o.bake();
+    }
+
     /** The board beside the first blocks of the way, read by who comes up. */
     private void board(Layout l, Terrain t, boolean[] road, Route r, int end, double half, Palette pal) {
         for (int i = Math.min(4, end); i <= Math.min(24, end); i += 2) {
