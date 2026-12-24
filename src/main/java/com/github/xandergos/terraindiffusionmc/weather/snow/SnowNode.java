@@ -31,9 +31,11 @@ public final class SnowNode {
 
     /**
      * The snow at a moment, for bands {@code k0 .. k0 + n - 1}: per band and kind of ground depth (m), cover (0..1), water
-     * equivalent (mm) and outflow (mm/h), and per band the snow on the crowns (mm).
+     * equivalent (mm) and outflow (mm/h), and per band the snow on the crowns (mm) and what fell since the end of last
+     * summer (mm of water, less than 0: not known), with the number of that winter.
      */
-    public record View(long hour, int k0, int n, float[] depth, float[] cover, float[] swe, float[] melt, float[] crown) {
+    public record View(long hour, int k0, int n, float[] depth, float[] cover, float[] swe, float[] melt, float[] crown,
+                       float[] fallen, int winter) {
         boolean has(int lo, int hi) {
             return n > 0 && lo >= k0 && hi < k0 + n;
         }
@@ -49,6 +51,7 @@ public final class SnowNode {
     private SnowBand[] bands = new SnowBand[0];
     private Snow17.Params[][] hourly = new Snow17.Params[0][];
     private long hour;
+    private int winter;
     private volatile View view;
     /** Game time at which someone last asked (the service's bookkeeping). */
     volatile long used;
@@ -118,6 +121,7 @@ public final class SnowNode {
             }
         }
         if (dirty || view == null) {
+            winter = winter(now.clock());
             view = picture();
         }
         return view;
@@ -163,10 +167,7 @@ public final class SnowNode {
 
     /** Runs new bands from the end of last summer (or the one before) to now. */
     private void history(WeatherModel model, SnowTime now, SnowBand[] b) {
-        double doy = WorldPlanet.seasonDoy(SnowTime.doy(now.clock()), z);
-        double warmest = Seasons.coldestDoy(place.amplitude()) + 182.5;
-        double days = (doy - warmest - START_AFTER_WARMEST) % 365.0;
-        if (days < 0) days += 365.0;
+        double days = since(WorldPlanet.seasonDoy(SnowTime.doy(now.clock()), z));
         long start = now.hour() - (long) (days * 24);
         java.util.List<SnowBand> cold = new java.util.ArrayList<>(), any = new java.util.ArrayList<>();
         for (SnowBand q : b) {
@@ -178,6 +179,18 @@ public final class SnowNode {
         // the year before for the bands that keep snow through the summer; all start the last year together
         if (!cold.isEmpty()) run(model, now, cold.toArray(new SnowBand[0]), start - 365 * 24, start, null);
         run(model, now, any.toArray(new SnowBand[0]), start, now.hour(), null);
+    }
+
+    /** Days since a year's snow began to be reckoned, on a day of the place's own year. */
+    private double since(double doy) {
+        double days = (doy - Seasons.coldestDoy(place.amplitude()) - 182.5 - START_AFTER_WARMEST) % 365.0;
+        return days < 0 ? days + 365.0 : days;
+    }
+
+    /** The number of the winter that an overworld clock lies in, from the end of one summer to that of the next. */
+    private int winter(long clock) {
+        double doy = WorldPlanet.seasonDoy(SnowTime.doy(clock), z);
+        return (int) Math.floor((clock / 24000.0 - doy) / 365.0 + 0.37) - (since(doy) > doy ? 1 : 0);   // (never a tie)
     }
 
     private void run(WeatherModel model, SnowTime now, SnowBand[] b, long from, Sky sky) {
@@ -222,6 +235,7 @@ public final class SnowNode {
                 sun = SnowBand.sunFactors(doy, place.phi());
                 sunDay = doy;
             }
+            if (since(doy) < 0.26) for (SnowBand q : b) q.fallen = 0f;   // the count begins anew with every winter
             int idn = Snow17.dayNumber(doy);
             if (big != lagged) {
                 for (SnowBand q : b) for (Snow17.State s : q.s) Snow17.changeStep(s);
@@ -263,7 +277,7 @@ public final class SnowNode {
 
     private View picture() {
         int n = bands.length, m = n * SnowBand.KINDS;
-        float[] d = new float[m], c = new float[m], w = new float[m], o = new float[m], cr = new float[n];
+        float[] d = new float[m], c = new float[m], w = new float[m], o = new float[m], cr = new float[n], fell = new float[n];
         for (int k = 0; k < n; k++) {
             SnowBand b = bands[k];
             for (int q = 0; q < SnowBand.KINDS; q++) {
@@ -275,8 +289,9 @@ public final class SnowNode {
                 o[at] = b.melt[q];
             }
             cr[k] = b.crown;
+            fell[k] = b.fallen;
         }
-        return new View(hour, k0, n, d, c, w, o, cr);
+        return new View(hour, k0, n, d, c, w, o, cr, fell, winter);
     }
 
     // ------------------------------------------------------------------
@@ -292,11 +307,12 @@ public final class SnowNode {
 
     /**
      * The state as float bits: lowest band, count of bands, then per band the crowns' snow and per kind a flag and, where
-     * snow lies, its carryover (the lag queue goes into the water in transit). Null before the node holds anything.
+     * snow lies, its carryover (the lag queue goes into the water in transit); last what fell on each band and the winter's
+     * number, which worlds of preview 38 do not have. Null before the node holds anything.
      */
     synchronized Saved pack() {
         if (bands.length == 0) return null;
-        float[] a = new float[2 + bands.length * (1 + SnowBand.KINDS * (SAVED + 1))];
+        float[] a = new float[3 + bands.length * (2 + SnowBand.KINDS * (SAVED + 1))];
         int n = 0;
         a[n++] = k0;
         a[n++] = bands.length;
@@ -326,6 +342,8 @@ public final class SnowNode {
                 a[n++] = s.aesc;
             }
         }
+        for (SnowBand b : bands) a[n++] = b.fallen;
+        a[n++] = winter;
         int[] bits = new int[n];
         for (int q = 0; q < n; q++) bits[q] = Float.floatToRawIntBits(a[q]);
         return new Saved(i, j, hour, bits);
@@ -361,6 +379,9 @@ public final class SnowNode {
                     s.twe = s.we + s.liqw + s.storge;
                 }
             }
+            boolean told = n < a.length;
+            for (SnowBand q : b) q.fallen = told ? num(a[n++]) : -1f;
+            winter = told ? (int) num(a[n]) : 0;
             hour = saved.hour;
             k0 = k;
             bands = b;

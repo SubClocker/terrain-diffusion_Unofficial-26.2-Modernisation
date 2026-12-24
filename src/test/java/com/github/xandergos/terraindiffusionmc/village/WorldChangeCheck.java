@@ -143,9 +143,9 @@ public final class WorldChangeCheck {
 
     private static final String ROADS = ".*w\\.-?\\d+\\.-?\\d+\\.dat";
 
-    /** What the roads written down in one file say, by kind and number: the file itself has them in no certain order. */
+    /** What the roads written down in one file say, by kind and number, in the order of the file. */
     private static Map<String, String> roads(byte[] b) throws IOException {
-        Map<String, String> m = new TreeMap<>();
+        Map<String, String> m = new java.util.LinkedHashMap<>();
         try (var in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(b, 16, b.length - 24))) {
             for (int n = in.readInt(); n > 0; n--) {
                 int kind = in.readByte();
@@ -171,6 +171,7 @@ public final class WorldChangeCheck {
                     n[k]++;
                     if (k > 0) System.out.println("     " + f + ", " + id + (k == 1 ? " has another value: " : k == 2 ? " is too many: " : " is missing: ") + brief(p) + " | " + brief(q));
                 }
+                if (!u.equals(v) && x.equals(y)) System.out.println("     " + f + ": the same entries in another order");
             } else if (!u.equals(v)) {
                 int i = 0;
                 while (i < u.length() && i < v.length() && u.charAt(i) == v.charAt(i)) i++;
@@ -290,7 +291,7 @@ public final class WorldChangeCheck {
 
     private static final String PLANTED = "roads of A written into B on purpose";
     private static final String[] KINDS = {"a region of the list", "the lights of a coast", "where a settlement stands", "where a light stands", "a light that is built", "the monasteries of a region", "where a monastery stands",
-            "a monastery that is built", "the castles of a region", "where a castle stands", "a castle that is built", "the plan of a port", PLANTED};
+            "a monastery that is built", "the castles of a region", "where a castle stands", "a castle that is built", "the plan of a port", PLANTED, "the roads of a tile"};
 
     /** One kind of it, for the worker; what it needs is made first. */
     private static Work one(int kind) {
@@ -333,6 +334,12 @@ public final class WorldChangeCheck {
                 SettlementIndex.Settlement s = port(0);
                 yield () -> SettlementPlanner.plan(s);
             }
+            case 13 -> {
+                RoadTile r = withRoads();
+                RoadTile.clear();
+                Terrain.clear();
+                yield () -> RoadTile.tile(r.x0, r.z0);
+            }
             // (so that this check is seen to find what it looks for: an entry too many, and one with another value)
             default -> {
                 RoadTile r = withRoads();
@@ -340,6 +347,7 @@ public final class WorldChangeCheck {
                 int T = Terrain.size(), x = Math.floorDiv(l.x(), T) * T, z = Math.floorDiv(l.z(), T) * T;
                 yield () -> {
                     step();
+                    SettlementIndex.checkStamp();   // (the mod notes roads for a world only once its settings have been looked at)
                     RoadBook.note(Home.now(), r.x0, r.z0, r);
                     write(Home.now(), x, z, r);
                 };
@@ -420,7 +428,7 @@ public final class WorldChangeCheck {
                         continue;
                     }
                     check(KINDS[kind] + ", held at step " + last + ", ended " + (before ? "before" : "after") + " B's own work: B is as if alone" + d, n[0] > 0 && last > 0 && at && !t.isAlive() && d.isEmpty());
-                    if (before) continue;
+                    if (before || kind == 13) continue;   // (to find a road, A has been asked for more than the one it would be compared with)
                     open(a, A);
                     all();
                     close(a);

@@ -51,7 +51,7 @@ The classifier works out a few more values from these. This page uses the follow
 | Test | Condition |
 |---|---|
 | **Tropical** | T ≥ 19 °C and Tc ≥ 14 °C |
-| **Mediterranean** (dry summers) | T 11-21 °C, Tc > 1 °C, σ 2-7.5 °C, P between 250 and 1100 mm; CV ≥ 55 % in endless worlds; on planets CV ≥ 45 % between 28° and 47° latitude, where the westerlies bring the rain in winter |
+| **Mediterranean** (dry summers) | T 11-21 °C, Tc > 1 °C, σ 2-7.5 °C, P between 250 and 1100 mm; CV ≥ 55 % in endless worlds; on planets CV ≥ 45 % between 28° and 47° latitude and more than 45 % of the rain in the five winter months (evenly spread it would be 41 %), by the [rain season](Weather-and-Climate#seasons) the weather uses. At 901 weather stations the rule without the winter rain picks 43, half of them with a dry-summer climate (Köppen Cs); with it 22, of which 86 %. It finds a third of the real Cs stations; most of the others are wetter or cooler than the limits |
 | **Montane** | elevation above 1400 m, or above 800 m with local relief over 160 m |
 | **Coastal air** | sea spray and fog reach the place: within about 250 m of a quiet shore and 950 m of an open one, along a line that wanders with the noise |
 | **Continental** | σ > 7 °C (hot summers, cold winters) |
@@ -467,6 +467,26 @@ What the numbers hide:
 | Endless world 4940325895194806924, now | 1.0 / 0.4 | 2.0 / 0.9 | 1.8 / 1.4 | 0.6 / 0.4 | 0.7 / 0.0 | 1.0 / 0.0 |
 
 Published totals are 6-8 % for wetlands and about 3 % for peatlands (Lehner and Döll 2004, *J. Hydrol.* 296; Xu et al. 2018, *Catena* 160).
+
+**What preview 39 changed.** With the [streams of the sea](Weather-and-Climate#warm-and-cold-streams-of-the-sea) the shores at 28-50° became warmer and drier, and the biomes followed. Share of the land in % on two planets (Earth-like, scale 8), counted on the coarse map with one biome per 2048 blocks; narrow biomes such as river marshes hardly show there, so these mires must not be compared with the table above, which was counted at 30 m:
+
+| | 1669759442707265981: 38 → 39 | 3997601788640906987: 38 → 39 |
+|---|---|---|
+| **All mires together** | **1.76 → 1.47** | **2.20 → 1.88** |
+| Mires, land 40-50° | 1.50 → 0.78 | 2.07 → 1.43 |
+| Mires, land 50-58° | 9.94 → 8.39 | 11.19 → 9.76 |
+| Mires, land 58-66° | 8.89 → 7.74 | 12.66 → 11.29 |
+| Boreal Forest | 7.73 → 7.49 | 6.70 → 6.59 |
+| Hemiboreal Forest | 3.97 → 3.15 | 4.66 → 3.14 |
+| Temperate Deciduous Forest | 3.28 → 2.89 | 3.29 → 3.27 |
+| Steppes (all) | 4.83 → 5.98 | 4.58 → 5.27 |
+| Mediterranean shrublands and mallee | 1.31 → 2.09 | 1.75 → 2.33 |
+| Mediterranean Woodland | 1.35 → 0.86 | 0.90 → 0.73 |
+| Tundras (all) | 9.10 → 8.82 | 8.23 → 7.56 |
+| Deserts (all) | 3.60 → 3.69 | 3.91 → 4.12 |
+| Ice sheet and polar desert | 11.73 → 11.73 | 11.82 → 11.81 |
+
+The biome changes on 15 % of the land of each planet, nowhere equatorward of 28°, and on 5 % of the sea.
 
 **Shores** were checked on 20 real coasts at 30 m against WorldCover, with an assumed amplitude of 0.7 m for the mean tide. Beaches come out 30-90 m wide (median per coast) and 60-130 m at their widest tenth. On an open sandy coast of the Gulf of Aden they line 98 % of the shore, where the real cover is 98 % bare sand; on a lagoon coast of the Gulf of Mexico there is no beach, and mangroves cover 71 % of the ground within 120 m of the sea, where the real cover is 80 % wetland; in the fjords of southern Chile there is neither beach nor cliff, and forest reaches the water as it does there. Steep forested sounds (British Columbia) still differ from Earth's: the rules call a third of them cliffs. On real ground without its rivers the mud coasts (the Guianas, the Yukon delta) come out sandy; in the game the rule for the mud of large rivers covers them.
 

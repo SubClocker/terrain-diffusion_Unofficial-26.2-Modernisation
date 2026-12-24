@@ -151,7 +151,7 @@ All of these numbers are design values of the mod.
 
 In the empty land between the settlements stand hermitages, monasteries and abbeys. Land without any settlement has none.
 
-- **How many.** About one to twelve settlements, at least 11 km apart. In full country they lie closer together, in empty
+- **How many.** About one to fifteen settlements, at least 11 km apart. In full country they lie closer together, in empty
   country far apart.
 - **How far from a town.** Always at least 300 blocks beyond the outermost field of every settlement. Most lie a few
   hours on foot from the next one, a few a day and more.
@@ -181,14 +181,20 @@ No high wall surrounds them: a hedge, a low dry wall, a fence, or nothing at all
 road comes from.
 
 **In the world** a place counts only once the house and its church or chapel have been fitted onto the finished ground
-there, block by block. If they do not fit, the next best spot is tried, up to twelve. So a road, a signpost or a mark on
-the map never leads to a monastery that is not there. Roads go round the houses. A road of its own leads to it from the nearest settlement that has roads: a
+there, block by block. If they do not fit, the next best spot is tried, up to twelve. Roads go round the houses. A road of its own leads to it from the nearest settlement that has roads: a
 trodden path to a hermitage, a small house or a ruin, a country road to an abbey. Travellers walk
 it too: they rest at the gate and go back. Where the sea lies between, or only fishing places without roads are near, the
 monastery stands beside a low shore instead, with a landing for boats and a path from there up to the gate. Fields, trees
 and plants keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves little room the house is
-smaller, down to a single cell with a chapel under one roof. Where nothing fits, or neither a road nor a boat gets there,
-there is none. As long as nobody has come near and none of this is worked out, the explorer shows a pale sign, "a monastery
+smaller, down to a single cell with a chapel under one roof. Where neither a road nor a boat gets there, there is none.
+
+**At the end of its road** there is always something. The road is there from the start, and where the monastery stands is
+worked out only when you come near its end, or within 1,500 blocks. If no spot takes it, there is a hermit's house on the
+nearest ground that has room for one, and where not even that fits a place to rest: a spring (in dry countries a well), a
+trough and a bench under a tree. The maps show no monastery then. In a world from an earlier version, places that were
+already worked out stay as they are.
+
+As long as nobody has come near and none of this is worked out, the explorer shows a pale sign, "a monastery
 may stand here", without a name.
 
 All of these numbers are design values of the mod.

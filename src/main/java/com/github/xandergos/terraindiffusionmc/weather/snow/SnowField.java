@@ -13,10 +13,13 @@ import java.util.Arrays;
  * (0: a hollow the wind fills and the melt reaches last, 1: a crest it blows bare). Pure and immutable.
  */
 public final class SnowField {
-    private static final int KINDS = SnowBand.KINDS, STRIDE = 2 * KINDS + 1;
+    private static final int KINDS = SnowBand.KINDS, FALLEN = 2 * KINDS + 1, STRIDE = 2 * KINDS + 2, STRIDE_38 = 2 * KINDS + 1;
     /** Lowest band and number of bands. */
     public final int k0, n;
-    /** Per band: depth (mm) of the six kinds, cover (1/1000) of the six kinds, snow on the crowns (1/10 mm). */
+    /**
+     * Per band: depth (mm) of the six kinds, cover (1/1000) of the six kinds, snow on the crowns (1/10 mm), and what fell
+     * this winter: mm of water plus {@link #WINTER} times a number of 1 to 3 for the winter; 0: not known.
+     */
     private final short[] v;
 
     /** Depth (m) of one snow layer: an eighth of a block, at the size players and trees have. */
@@ -27,6 +30,11 @@ public final class SnowField {
     private static final float SPREAD_OPEN = 0.45f, SPREAD_FOREST = 0.25f;
     /** Mean depth (mm) from which even the thinnest columns are a whole block deep. */
     private static final float FULL_MM = 1000f / (1f - SPREAD_OPEN);
+    private static final int WINTER = 8000;
+    /** Depth (m) of a day-old millimetre of snowfall (125 kg/m3). */
+    private static final float FRESH_M = 0.008f;
+    /** Snow on the crowns (mm) that shows at all. */
+    private static final float CROWN_LEAST_MM = 0.5f;
     /** Snow on the crowns (mm) that hides them wholly. */
     private static final float CROWN_FULL_MM = 3f;
 
@@ -46,7 +54,13 @@ public final class SnowField {
     public static SnowField blend(SnowNode.View[] pictures, double[] w, int lo, int hi) {
         int n = hi - lo + 1;
         double[] sum = new double[n * STRIDE];
-        double ws = 0;
+        double ws = 0, wf = 0, most = 0;
+        int winter = 0;
+        for (int q = 0; q < pictures.length; q++) {   // points begin the winter a few days apart: the nearest one's counts
+            if (pictures[q] == null || w[q] <= most || !pictures[q].has(lo, hi)) continue;
+            most = w[q];
+            winter = pictures[q].winter();
+        }
         for (int q = 0; q < pictures.length; q++) {
             SnowNode.View p = pictures[q];
             if (p == null || w[q] <= 0 || !p.has(lo, hi)) continue;
@@ -59,17 +73,28 @@ public final class SnowField {
                 }
                 sum[to + 2 * KINDS] += w[q] * 10.0 * p.crown()[lo - p.k0() + k];
             }
+            if (p.winter() != winter) continue;
+            wf += w[q];
+            for (int k = 0; k < n; k++) {
+                float fell = p.fallen()[lo - p.k0() + k];
+                sum[k * STRIDE + FALLEN] += fell < 0 ? Double.NaN : w[q] * Math.min(WINTER - 1, fell);
+            }
         }
         if (ws <= 1e-9) return null;
         short[] v = new short[sum.length];
         for (int q = 0; q < v.length; q++) v[q] = (short) Math.min(32000, Math.round(sum[q] / ws));
+        boolean told = true;
+        for (int k = 0; k < n; k++) told &= !Double.isNaN(sum[k * STRIDE + FALLEN]);
+        for (int k = 0; k < n; k++) {
+            v[k * STRIDE + FALLEN] = !told ? 0 : (short) (WINTER * (1 + Math.floorMod(winter, 3)) + Math.round(sum[k * STRIDE + FALLEN] / wf));
+        }
         return new SnowField(lo, n, v);
     }
 
     /** Half a metre of snow everywhere, three quarters covered. */
     static SnowField flat(int lo, int count) {
         short[] v = new short[count * STRIDE];
-        for (int q = 0; q < v.length; q++) v[q] = (short) (q % STRIDE < KINDS ? 500 + q : q % STRIDE < 2 * KINDS ? 750 : 10);
+        for (int q = 0; q < v.length; q++) v[q] = (short) (q % STRIDE < KINDS ? 500 + q : q % STRIDE < 2 * KINDS ? 750 : q % STRIDE < FALLEN ? 10 : 0);
         return new SnowField(lo, count, v);
     }
 
@@ -85,7 +110,7 @@ public final class SnowField {
 
     /** Whether no snow lies anywhere in it. */
     public boolean empty() {
-        for (short s : v) if (s != 0) return false;
+        for (int q = 0; q < v.length; q++) if (v[q] != 0 && q % STRIDE != FALLEN) return false;
         return true;
     }
 
@@ -141,10 +166,25 @@ public final class SnowField {
 
     /** Whether the crown of a tree at a height carries snow at a column of this rank. */
     public boolean crown(float altitude, float rank) {
-        return 0.1f * at(altitude, 2 * KINDS) > rank * CROWN_FULL_MM + 0.3f;
+        float mm = 0.1f * at(altitude, 2 * KINDS);
+        return mm > CROWN_LEAST_MM && mm > rank * CROWN_FULL_MM + 0.3f;
     }
 
-    /** Largest difference to another field, in layers: how far the world's snow is behind. Infinite between unlike ranges. */
+    /**
+     * Layers of snow that fell at a height since another field was, whatever thawed meanwhile: of this winter alone when that
+     * was an earlier one. In whole layers of a count, so that many small steps add up to the same as a large one; -1: not known.
+     */
+    public int fell(SnowField since, float altitude) {
+        return fell(at(altitude, FALLEN), since.at(altitude, FALLEN));
+    }
+
+    private static int fell(float is, float was) {
+        if (is < WINTER || was < WINTER) return -1;
+        int now = Math.round(is % WINTER * FRESH_M / LAYER_M);
+        return (int) (is / WINTER) != (int) (was / WINTER) ? now : Math.max(0, now - Math.round(was % WINTER * FRESH_M / LAYER_M));
+    }
+
+    /** Largest difference to a later field, in layers: how far the world's snow is behind. Infinite between unlike ranges. */
     public float differs(SnowField o) {
         if (o == null || o.k0 != k0 || o.n != n) return Float.POSITIVE_INFINITY;
         if (Arrays.equals(v, o.v)) return 0f;
@@ -157,6 +197,8 @@ public final class SnowField {
                 if (a < 1000 * SHOWS_M != b < 1000 * SHOWS_M) most = Math.max(most, 1f);
                 most = Math.max(most, Math.abs(at(k, KINDS + c) - o.at(k, KINDS + c)) / 125f);
             }
+            // snow may have come and gone meanwhile, and lies on what was built since only when somebody looks
+            if (o.at(k, SnowBand.LEVEL) >= 1000 * SHOWS_M && fell(o.at(k, FALLEN), at(k, FALLEN)) > 0) most = Math.max(most, 1f);
             float a = Math.min(35f, at(k, 2 * KINDS)), b = Math.min(35f, o.at(k, 2 * KINDS));
             most = Math.max(most, Math.abs(a - b) / 25f);
         }
@@ -179,12 +221,16 @@ public final class SnowField {
     /** A saved field, or null when it does not read. */
     public static SnowField unpack(int[] a) {
         if (a == null || a.length < 2) return null;
-        int k0 = a[0] >> 16, n = a[0] & 0xffff, len = n * STRIDE;
-        if (k0 < SnowNode.K_MIN || n < 1 || k0 + n - 1 > SnowNode.K_MAX || a.length != 1 + (len + 1) / 2) return null;
-        short[] v = new short[len];
-        for (int q = 0; q < len; q++) {
-            v[q] = (short) (a[1 + q / 2] >>> (q % 2 == 0 ? 0 : 16));
-            if (v[q] < 0) return null;
+        int k0 = a[0] >> 16, n = a[0] & 0xffff;
+        if (k0 < SnowNode.K_MIN || n < 1 || k0 + n - 1 > SnowNode.K_MAX) return null;
+        // chunks of preview 38 do not say what fell (over a single band both are equally long, and a 0 stands there)
+        int stride = a.length == 1 + (n * STRIDE + 1) / 2 ? STRIDE : STRIDE_38;
+        if (a.length != 1 + (n * stride + 1) / 2) return null;
+        short[] v = new short[n * STRIDE];
+        for (int q = 0; q < n * stride; q++) {
+            short s = (short) (a[1 + q / 2] >>> (q % 2 == 0 ? 0 : 16));
+            if (s < 0) return null;
+            v[q / stride * STRIDE + q % stride] = s;
         }
         return new SnowField(k0, n, v);
     }

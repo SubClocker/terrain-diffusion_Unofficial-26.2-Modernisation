@@ -188,7 +188,7 @@ final class Barn {
         r.anywhere(Inside.barrel());
     }
 
-    /** Barn on two levels: byre in the stone storey below, entered from the side; the threshing floor above, reached by an earth ramp from the street. */
+    /** Barn on two levels: byre in the stone storey below, entered from the side; the threshing floor above, reached by a ramp of stone from the street. */
     private void bank() {
         int c = w / 2, z0 = 6, back = d > 14 && k.roll(323) < 0.55 ? 2 : 0, y = 4;
         Box up = new Box(1, z0, w - 2, d - 2), b = new Box(1, z0, w - 2, d - 2 - back);
@@ -204,16 +204,16 @@ final class Barn {
         sh.storey(up, java.util.List.of(up), y, y + 2, over, false);
         for (Direction q : Frame.SIDES) sh.plate(f.face(up, q), y + 3, over);
         sh.roof(up, y + 4, up.w() >= up.d(), k.roll(326) < l.hip, 1, false);
-        // ramp: steps of stone between low walls, the earth sloping away on both sides
-        for (int j = 0; j < 5; j++) for (int o = -4; o <= 4; o++) {
+        // ramp: steps of stone between low walls; no earth heaped against them, as a slope of blocks shows the bare sides of its steps
+        for (int j = 0; j < 5; j++) for (int o = -2; o <= 2; o++) {
             int x = c + o, z = 1 + j, h = j == 4 ? 3 : j, side = Math.abs(o);
             if (side < 2) {
                 for (int q = 0; q < h; q++) k.set(x, q, z, l.p.rubble());
                 k.set(x, h, z, j < 4 ? stair(l.p.rubbleStairs(), Direction.SOUTH, false) : l.p.rubble());
-            } else if (side == 2) {
+            } else {
                 for (int q = 0; q <= h; q++) k.set(x, q, z, l.stone.at(x, q, z));
                 if (j % 2 == 0) k.set(x, h + 1, z, bottom(l.stoneSlab));
-            } else if (x > 0 && x < w - 1) for (int q = 0; q <= h - side + 2; q++) k.set(x, q, z, B(q == h - side + 2 ? k.h(x, 1, z) < 0.85 ? "grass_block" : "coarse_dirt" : "dirt"));
+            }
         }
         Face n = f.face(up, Direction.NORTH);
         int i0 = n.n / 2;

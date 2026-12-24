@@ -25,6 +25,10 @@ Contents:
 | Moss block, pale moss block | A low, dense cushion |
 | Leaves (every block in the `leaves` tag) | Ragged tufts of the block's own leaves on every leaf block that shows, leaning out of its open sides |
 
+Flowering azaleas and leaves with flowers (window boxes, garden hedges) lose their flowers in the cold months and get
+them back in spring, a few at a time, when the season's mean temperature passes about 10 °C. Where no month is cold
+they flower all year. Only the picture changes, the blocks stay.
+
 Grass grows where the block above is air, a plant, a torch or another block without collision. Water, slabs and
 carpets keep it away. Where the ground drops, blades hang over the edge and hide its straight line. The place,
 heading, height and lean of every blade card come from the block's position, so they are the same each time.

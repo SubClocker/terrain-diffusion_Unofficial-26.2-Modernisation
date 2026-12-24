@@ -232,6 +232,16 @@ def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
 }
 check.dependsOn reliefClimateCheck
 
+// The streams of the planets have no seam and no jumps (about 15 seconds; see the class).
+def seaStreamsCheck = tasks.register('seaStreamsCheck', JavaExec) {
+    group = 'verification'
+    description = "Checks the warm and cold streams along the planets' oceans: no seam, both hemispheres alike, no jumps."
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SeaStreamsCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn seaStreamsCheck
+
 // Whoever runs with the wind still feels its gusts, and the shown felt temperature does not jump (under a second; see the class).
 def feltWindCheck = tasks.register('feltWindCheck', JavaExec) {
     group = 'verification'
@@ -290,6 +300,16 @@ def riverStoreCheck = tasks.register('riverStoreCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn riverStoreCheck
+
+// What a finished cell tells the maps of its rivers (a second; see the class).
+def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the record of a cell\'s rivers says something else than the cell has.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.FinishedRiversCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn finishedRiversCheck
 
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {

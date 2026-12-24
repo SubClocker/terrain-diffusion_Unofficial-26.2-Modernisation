@@ -182,8 +182,7 @@ public class SlopeCheck {
                 least = Math.min(least, go(store, 24, 12, i * Math.PI / 8, 0.216, 40));
             }
             steps = false;
-            // where uneven snow on plain cubes meets a slope, one of its steps is left
-            if (deepest > (all < 17 ? 0.02 : 0.3)) {
+            if (deepest > 0.02) {
                 in.append(String.format(Locale.ROOT, all < 17 ? " %d layers %.2f;" : " %d (drifts) %.2f;", all, deepest));
             }
         }

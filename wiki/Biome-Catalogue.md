@@ -38,7 +38,7 @@ Symbols used in **Where it forms**:
 | CV | how seasonal the rain is, % |
 | σ | temperature seasonality; over 7 °C counts as *continental* |
 | *tropical* | T ≥ 19 °C and Tc ≥ 14 °C |
-| *Mediterranean* | dry-summer climate: T 11-21 °C, mild winters (Tc > 1 °C), CV ≥ 65 %, 250-1100 mm of rain |
+| *Mediterranean* | dry-summer climate: T 11-21 °C, mild winters (Tc > 1 °C), 250-1100 mm of rain, CV ≥ 55 % (planets: CV ≥ 45 % with the rain in winter) |
 | *montane* | above 1400 m, or above 800 m with high local relief |
 | *realm* | floristic realm: Holarctic, Cape or Australasian (cells about 600 km across) |
 | *province* | geological province: volcanic, sandstone, limestone, granite, soft sediment or ordinary (cells about 22 km across) |
