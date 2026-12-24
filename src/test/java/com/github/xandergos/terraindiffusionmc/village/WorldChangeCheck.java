@@ -48,7 +48,7 @@ public final class WorldChangeCheck {
         }
     }
 
-    private static void land() {
+    static void land() {
         CoastLightsCheck.crags = 70;
         CoastLightsCheck.world();
         SiteSurvey.Source survey = SiteSurvey.source;
@@ -224,7 +224,7 @@ public final class WorldChangeCheck {
     }
 
     /** The next seed on whose coast there is one of everything that is asked for here. */
-    private static long seed(long from) {
+    static long seed(long from) {
         for (long s = from; s < from + 60; s++) {
             SettlementIndex.setForTools(SCALE, s, 1);
             SettlementIndex.open(null, null);
@@ -251,7 +251,7 @@ public final class WorldChangeCheck {
      * what is built in the first world: a worker that goes on may ask the new world a question, and gets its true answer,
      * which is then kept.
      */
-    private static void all() {
+    static void all() {
         for (SettlementIndex.Placed p : SettlementIndex.in(0, 0, R, R)) SettlementIndex.onGround(p);
         for (Monasteries.Monastery m : Monasteries.in(0, 0, R, R)) Monasteries.onGround(m);
         CoastLights.Light l = head();

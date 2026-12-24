@@ -336,7 +336,7 @@ public final class Castles {
         return c.ofTown() ? SettlementIndex.reach(c.town.s()) + SettlementIndex.coreRadius(c.town.s().buildings()) + CastleSearch.far() : SettlementIndex.cellBlocks() * 3 / 4;
     }
 
-    private static int mostReach() {
+    static int mostReach() {
         return Math.max(SettlementIndex.cellBlocks(), SettlementIndex.maxReach() + SettlementIndex.coreRadius(SettlementIndex.MAX_BUILDINGS) + CastleSearch.far());
     }
 
@@ -508,6 +508,18 @@ public final class Castles {
                 if (s != null && s != NO_SITE) write(out, s);
             }
         });
+    }
+
+    /** Whether a castle of a region as it is kept, with the way to its gate, may lie in a box; also while castles are switched off. */
+    static boolean kept(DataInputStream in, Home h, SavedThings.Box b) throws IOException {
+        Region r = read(in, h);
+        for (int k = 0; k < RC * RC; k++) {
+            Castle c = r.list.get(k);
+            Site s = r.sites.get(k);
+            if (c == null || c == NOTHING || s == NO_SITE) continue;
+            if (s == null ? b.near(c.x, c.z, reach(c) + radius(AREA.length - 1) + LoneStand.ROUND) : b.near(s.x, s.z, s.radius + LoneStand.ROUND)) return true;
+        }
+        return false;
     }
 
     private static Region read(DataInputStream in, Home h) throws IOException {
