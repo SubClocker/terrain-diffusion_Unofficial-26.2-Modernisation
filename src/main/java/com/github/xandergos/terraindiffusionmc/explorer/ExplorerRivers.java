@@ -1609,7 +1609,7 @@ final class ExplorerRivers {
             if (best <= 0) continue;
             com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.Reach on = null;
             int at0 = 0;
-            double near = Double.MAX_VALUE, mi = (c[0] + 0.5) * HydroNetwork.CELL, mj = (c[1] + 0.5) * HydroNetwork.CELL;
+            double near = Double.MAX_VALUE, mi = (c[0] + 0.5) * HydroNetwork.CELL - cell.oi, mj = (c[1] + 0.5) * HydroNetwork.CELL - cell.oj;
             for (var r : cell.reaches) if (usable(r)) for (int v = 1; v + 1 < r.n; v++) {
                 if (r.level[v] <= 0.5f || r.halfWidth[v] < 0.97f * best) continue;
                 double e = Math.hypot(r.i[v] - mi, r.j[v] - mj);
@@ -1619,11 +1619,12 @@ final class ExplorerRivers {
             double ti = on.i[at0 + 1] - on.i[at0 - 1], tj = on.j[at0 + 1] - on.j[at0 - 1], tl = Math.max(1e-6, Math.hypot(ti, tj));
             double ni = -tj / tl, nj = ti / tl;   // across the river, native pixels
             double res = WorldPipelineModelConfig.nativeResolution();
-            double[] water = across(on.i[at0], on.j[at0], ni, nj, on.halfWidth[at0] / res);
+            double pi = cell.oi + (double) on.i[at0], pj = cell.oj + (double) on.j[at0];
+            double[] water = across(pi, pj, ni, nj, on.halfWidth[at0] / res);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("ok", true);
-            m.put("x", Math.round(on.j[at0] * at.scale));
-            m.put("z", Math.round(on.i[at0] * at.scale));
+            m.put("x", Math.round(pj * at.scale));
+            m.put("z", Math.round(pi * at.scale));
             m.put("y", com.github.xandergos.terraindiffusionmc.world.HeightConverter.convertToMinecraftHeight(
                     (short) Math.max(-32000, Math.min(32000, Math.round(on.level[at0])))));
             m.put("w", Math.round(2 * on.halfWidth[at0]));
@@ -1636,7 +1637,7 @@ final class ExplorerRivers {
             for (int side = 0; side < 2; side++) {
                 double s = side == 0 ? -1 : 1, from = Math.max(edge, water == null ? 0 : Math.abs(water[side])) + 2;
                 for (double t = from; t < from + 60 && t < best2; t++) {
-                    double bi = on.i[at0] + ni * s * t, bj = on.j[at0] + nj * s * t;
+                    double bi = pi + ni * s * t, bj = pj + nj * s * t;
                     int y = dryY(bi, bj);
                     if (y == Integer.MIN_VALUE) continue;
                     best2 = t;

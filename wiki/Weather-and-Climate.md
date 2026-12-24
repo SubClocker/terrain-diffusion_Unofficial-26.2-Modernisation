@@ -448,6 +448,7 @@ Snow deepens through a storm, settles over the following days, and melts from th
 - It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow (from about 39°, over at least six blocks).
 - A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
 - Grass lives on under deep snow.
+- Creatures looking for a way count the snow they would stand on. A bank with three or more layers beside a path is too high to jump onto from it, so they go round; without this, villagers and animals would jump at it for ever. This holds for all creatures, and only in this mod's worlds.
 
 The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying; snow that lies still melts. `weather.snowpack.max_layers` sets a lower limit than 8, which then holds in hollows too. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
 

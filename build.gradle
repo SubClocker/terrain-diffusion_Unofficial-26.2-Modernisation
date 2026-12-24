@@ -232,6 +232,65 @@ def reliefClimateCheck = tasks.register('reliefClimateCheck', JavaExec) {
 }
 check.dependsOn reliefClimateCheck
 
+// Whoever runs with the wind still feels its gusts, and the shown felt temperature does not jump (under a second; see the class).
+def feltWindCheck = tasks.register('feltWindCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the wind on a moving body leaves out the gusts, or the shown felt temperature jumps.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.body.core.FeltWindCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn feltWindCheck
+
+// No place in the world may become a 32-bit float unnoticed (about 8 s of one core, and only when a class or the list has changed).
+def coordinateFloatCheck = tasks.register('coordinateFloatCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a coordinate becomes a 32-bit float in a method that src/test/resources/coordinate_floats.txt does not grant it.'
+    def looked = files(sourceSets.main.output.classesDirs, sourceSets.client.output.classesDirs)
+    def granted = file('src/test/resources/coordinate_floats.txt')
+    def done = layout.buildDirectory.file('coordinateFloatCheck.txt')
+    inputs.files(looked)
+    inputs.file(granted)
+    outputs.file(done)
+    classpath = sourceSets.test.output.classesDirs
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.CoordinateFloatCheck'
+    maxHeapSize = '360m'
+    jvmArgs '-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1'
+    argumentProviders.add({ [looked.asPath, granted.path, files('src/main/java', 'src/client/java').asPath] } as CommandLineArgumentProvider)
+    doLast { done.get().asFile.text = 'passed\n' }
+}
+check.dependsOn coordinateFloatCheck
+
+// Exact places: worlds of scale 1 to 8 keep their floats bit for bit, a metre world tells every block apart (two seconds).
+def exactPlacesCheck = tasks.register('exactPlacesCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the noise at exact places differs from the floats of older worlds, or is coarse far out in a metre world.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.ExactPlacesCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn exactPlacesCheck
+
+// The water of a metre world's small streams lies below both banks, whichever way they end (a second, on made-up ground).
+def brookLevelsCheck = tasks.register('brookLevelsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when small streams that share a pond, end on each other or come from the cell\'s edge keep their water over a bank.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.BrookLevelsCheck'
+    maxHeapSize = '192m'
+}
+check.dependsOn brookLevelsCheck
+
+// The store of river cells is large enough for a flight straight ahead, also with the far view (a second).
+def riverStoreCheck = tasks.register('riverStoreCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the store of river cells lets a cell go that is still in view, or keeps more than it may.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.RiverStoreCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn riverStoreCheck
+
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
     group = 'verification'
@@ -241,6 +300,16 @@ def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn worldCachesCheck
+
+// The planet's map kept in a world's folder: what its key and its file must know (a second or two; see the class).
+def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a class that has a part in making a planet is not in the key of the map kept with a world.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanetCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn keptPlanetCheck
 
 // The rapids of a river may not depend on who asked for them first (a few seconds; see the class).
 def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {

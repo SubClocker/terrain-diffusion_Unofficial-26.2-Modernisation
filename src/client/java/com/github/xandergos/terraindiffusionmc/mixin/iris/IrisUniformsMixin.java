@@ -78,5 +78,6 @@ public abstract class IrisUniformsMixin {
                 .uniform4f(f, "uRiverBox", WeatherShaderBridge::riverBox)
                 .uniform4f(f, "uWakeBox", WeatherShaderBridge::wakeBox)
                 .uniform3f(f, "uWaterTint", com.github.xandergos.terraindiffusionmc.client.surf.SurfManager::waterTint);
+        com.github.xandergos.terraindiffusionmc.client.far.FarIris.uniforms(uniforms);
     }
 }

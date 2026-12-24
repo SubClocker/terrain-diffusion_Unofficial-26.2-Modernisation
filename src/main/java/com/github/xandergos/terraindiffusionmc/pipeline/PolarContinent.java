@@ -32,7 +32,7 @@ import java.util.stream.IntStream;
  * nunatak fields as a bed that shows where it rises above the ice, outlet glaciers through the ranges, and a few
  * ice-free oases and a dry-valley complex.
  */
-final class PolarContinent {
+final class PolarContinent implements java.io.Serializable {
     /** Raster size (cells) and cell size (km): +-4,096 km round the pole (to about 52 degrees). */
     static final int N = 1024;
     static final double CELL = 8.0;
@@ -58,7 +58,7 @@ final class PolarContinent {
     private final byte[] shQ, frQ;
 
     /** Named places of the template (polar-frame km), for probes. */
-    final java.util.Map<String, double[]> landmarks = new java.util.LinkedHashMap<>();
+    final transient java.util.Map<String, double[]> landmarks = new java.util.LinkedHashMap<>();
 
     /**
      * Islands to be drawn on the sphere by the map: {raw col, canonical row, half-axes a, b in cells of true distance,
@@ -87,7 +87,7 @@ final class PolarContinent {
     private double iceLat0, iceLatAmp;   // Pangaea: latitude of the land ice margin
 
     /** An embayment: a wedge along azimuth phi from the head (rounded) to the mouth and beyond; shelf inside rFront. */
-    private static final class Wedge {
+    private static final class Wedge implements java.io.Serializable {
         final double phi, rHead, rMouth, hw0, hwM, rFront, frontAmp, c, sn;
 
         Wedge(double phi, double rHead, double rMouth, double hw0, double hwM, double rFront, double frontAmp) {
@@ -134,7 +134,7 @@ final class PolarContinent {
      * A mountain range: a crest polyline {x, y, height, half width} per node; the crest is {@code base + gain *
      * rough^2} of its height (rough 0..1 from a ridged noise), so a low base gives nunataks, a high one a massif.
      */
-    private record Range(double[][] nodes, double base, double gain) {
+    private record Range(double[][] nodes, double base, double gain) implements java.io.Serializable {
         Range(double[][] nodes) {
             this(nodes, 0.3, 0.8);
         }

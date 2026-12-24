@@ -194,6 +194,37 @@ final class ExplorerTiles {
         }
     }
 
+    /**
+     * A base ("b"), biome ("m") or climate ("c", level 0) tile for the distant view: what is made already, else made now under a wish of the
+     * caller's, and kept on disk like any other. It never goes into the memory cache, which is the map's. A base tile of the time
+     * before the water's surface was kept is made anew.
+     */
+    static byte[] quietly(String kind, int level, int ti, int tj, LocalTerrainProvider.Wish wish) throws Exception {
+        int opened = WorldCaches.number();
+        String world = worldKey(), tile = kind.equals("c") ? "c:" + ti + ":" + tj : kind + ":" + level + ":" + ti + ":" + tj;
+        synchronized (CACHE) {
+            byte[] hit = CACHE.get(world + "|" + tile);
+            if (hit != null && whole(kind, hit)) return hit;
+        }
+        byte[] data = ExplorerTileStore.get(world, tile);
+        if (data != null && whole(kind, data)) return data;
+        data = LocalTerrainProvider.forWish(wish, () -> switch (kind) {
+            case "b" -> computeBase(level, ti, tj);
+            case "m" -> computeBiomes(level, ti, tj);
+            default -> computeClimate(ti, tj);
+        });
+        if (WorldCaches.open(opened)) ExplorerTileStore.put(world, tile, data);
+        return data;
+    }
+
+    /**
+     * Whether a kept tile has all it should: base tiles of the time before the water's surface was kept lack lakes. The map shows
+     * them as they are, for to look at it is no reason to run the models again; only the distant view needs new ones.
+     */
+    private static boolean whole(String kind, byte[] data) {
+        return !kind.equals("b") || data.length > SURFACE_AT;
+    }
+
     /** Whether a base ("b"), biome ("m") or climate ("c") tile is made already (in memory or on disk). */
     static boolean isCached(String kind, int level, int ti, int tj) {
         String world = worldKey(), tile = kind.equals("c") ? "c:" + ti + ":" + tj : kind + ":" + level + ":" + ti + ":" + tj;
@@ -223,6 +254,8 @@ final class ExplorerTiles {
      * Base tile, little-endian: float32 elevation (m, carved by rivers) S*S with a PAD-pixel border; int16 block Y T*T;
      * uint8 water T*T (0 dry, 1 river, 2 lake); int16 mean annual temperature (0.01 degC) T*T; int16 seasonal
      * half-range (0.01 K, warmest and coldest month = mean +- this) T*T; uint16 annual precipitation (mm) T*T.
+     * Then, for the distant view, the same water in full: a bit per cell whether it has some ({@link java.util.BitSet} order), and for those cells alone, in their order, int16 height of the
+     * surface (m) each, then uint8 how much of the cell is under water (255: all of it) each. Older tiles end without it.
      */
     static byte[] baseTile(int level, int ti, int tj) throws Exception {
         return cached(worldKey(), "b:" + level + ":" + ti + ":" + tj, () -> {
@@ -245,6 +278,44 @@ final class ExplorerTiles {
         });
     }
 
+    /** Where in a base tile the water's surface begins; tiles made before that was kept end there. */
+    static final int SURFACE_AT = S * S * 4 + T * T * (2 + 1 + 2 + 2 + 2);
+
+    /**
+     * The water of a tile's cells of s x s pixels each, from a window with {@link #PAD} cells around the tile.
+     *
+     * @param surface height of the water's surface (m) in each cell, {@link LocalTerrainProvider.NativeWater#NONE} where none
+     * @param share   how much of the cell is under water (255: all of it)
+     * @return how many cells have water
+     */
+    static int water(LocalTerrainProvider.NativeWater of, int s, short[] surface, byte[] share) {
+        java.util.Arrays.fill(surface, LocalTerrainProvider.NativeWater.NONE);
+        if (of.surface() == null) return 0;
+        int wet = 0, pad = PAD * s, side = of.width();
+        short[] tops = new short[s * s];
+        for (int r = 0; r < T; r++) {
+            for (int c = 0; c < T; c++) {
+                int corner = (pad + r * s) * side + pad + c * s, sum = 0, most = 0, n = 0;
+                for (int q = 0; q < s * s; q++) {
+                    int under = of.share()[corner + q / s * side + q % s] & 255;
+                    sum += under;
+                    most = Math.max(most, under);
+                }
+                if (sum == 0) continue;
+                // its surface: the middle one of the pixels with the most water, so a lake has one height in all its cells
+                for (int q = 0; q < s * s; q++) {
+                    int p = corner + q / s * side + q % s;
+                    if ((of.share()[p] & 255) == most) tops[n++] = of.surface()[p];
+                }
+                java.util.Arrays.sort(tops, 0, n);
+                surface[r * T + c] = tops[(n - 1) / 2];
+                share[r * T + c] = (byte) Math.max(1, sum / (s * s));
+                wet++;
+            }
+        }
+        return wet;
+    }
+
     private static byte[] computeBase(int level, int ti, int tj) throws Exception {
         int s = 1 << level, n = T * s;
         int i0 = ti * n, j0 = tj * n;
@@ -252,7 +323,7 @@ final class ExplorerTiles {
         int wi1 = i0 - pad, wj1 = j0 - pad, side = n + 2 * pad;
         LocalTerrainProvider.NativeWater water = LocalTerrainProvider.getPipelineWater(wi1, wj1, wi1 + side, wj1 + side);
         float[] elevN = water.elev();
-        byte[] kindN = water.kind();
+        byte[] kindN = water.seen();
 
         // elevation of the padded tile: the mean of each s x s block
         float[] elev = new float[S * S];
@@ -290,7 +361,10 @@ final class ExplorerTiles {
         float[] base = LocalTerrainProvider.getPipelineClimateBase(i0, j0, i0 + n, j0 + n);
         int nn = n * n, half = s / 2;
         float seasonScale = Seasons.scale();
-        ByteBuffer buf = ByteBuffer.allocate(S * S * 4 + T * T * (2 + 1 + 2 + 2 + 2)).order(ByteOrder.LITTLE_ENDIAN);
+        short[] surface = new short[T * T];
+        byte[] share = new byte[T * T];
+        int wet = water(water, s, surface, share);
+        ByteBuffer buf = ByteBuffer.allocate(SURFACE_AT + T * T / 8 + 3 * wet).order(ByteOrder.LITTLE_ENDIAN);
         for (float e : elev) buf.putFloat(e);
         for (int r = 0; r < T; r++) {
             for (int c = 0; c < T; c++) {
@@ -316,6 +390,11 @@ final class ExplorerTiles {
         for (short v : temp) buf.putShort(v);
         for (short v : amp) buf.putShort(v);
         for (char v : precip) buf.putChar(v);
+        byte[] has = new byte[T * T / 8];
+        for (int p = 0; p < T * T; p++) if (share[p] != 0) has[p >> 3] |= 1 << (p & 7);
+        buf.put(has);
+        for (int p = 0; p < T * T; p++) if (share[p] != 0) buf.putShort(surface[p]);
+        for (byte v : share) if (v != 0) buf.put(v);
         return buf.array();
     }
 

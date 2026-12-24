@@ -97,7 +97,7 @@ public final class SnowLie {
      * crests, with drifts a dozen blocks across and a little scatter.
      */
     public float rank(int x, int z, int dx, int dz) {
-        float q = 0.72f * at(dx, dz, SIDE * SIDE) * 1.6f + 0.62f * DRIFT.GetNoise((float) x, (float) z) / 0.33f
+        float q = 0.72f * at(dx, dz, SIDE * SIDE) * 1.6f + 0.62f * DRIFT.at(x, z) / 0.33f
                 + 0.07f * (scatter(x, z) * 2f - 1f) * 1.7f;
         return even(q);
     }

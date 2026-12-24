@@ -42,8 +42,8 @@ public final class SurfaceBiomeWarp {
     private static Holder<Biome> at(Function<BlockPos, Holder<Biome>> getter, BlockPos pos, BlockPos.MutableBlockPos m) {
         Holder<Biome> own = getter.apply(pos);
         if (!TDBiomeMembership.contains(own.value())) return own;
-        float x = pos.getX() / WAVELENGTH, z = pos.getZ() / WAVELENGTH;
-        int dx = Math.round(AMPLITUDE * WX.GetNoise(x, z)), dz = Math.round(AMPLITUDE * WZ.GetNoise(x, z));
+        double x = pos.getX() / (double) WAVELENGTH, z = pos.getZ() / (double) WAVELENGTH;
+        int dx = Math.round(AMPLITUDE * WX.at(x, z)), dz = Math.round(AMPLITUDE * WZ.at(x, z));
         if (dx == 0 && dz == 0) return own;
         Holder<Biome> there = getter.apply(m.set(pos.getX() + dx, pos.getY(), pos.getZ() + dz));
         return TDBiomeMembership.contains(there.value()) ? there : own;

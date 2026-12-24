@@ -182,6 +182,7 @@ public class TerrainDiffusionMc implements ModInitializer {
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.close();
             com.github.xandergos.terraindiffusionmc.village.SettlementBook.close();
             com.github.xandergos.terraindiffusionmc.village.TownMap.open(null);
+            com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.close();
             WorldScaleManager.resetAfterServer();
             LocalTerrainProvider.closeWorld();
             WeatherService.stop();

@@ -47,6 +47,7 @@
     "LightningRodWaitMixin",
     "SimpleBlockFeatureSnowMixin",
     "SnowAndFreezeFeatureMixin",
+    "SnowStepMixin",
     "SpreadingSnowyBlockSnowMixin",
     "OpenSeaFeaturesMixin",
     "OpenSeaFreezeMixin",
@@ -91,6 +92,7 @@
     "sun.PhantomSpawnerSunMixin",
     "sun.PlayerSunContextMixin",
     "sun.PlayerTickSunContextMixin",
+    "sun.PrepareSpawnSunMixin",
     "sun.ServerLevelWakeSunMixin",
     "sun.SleepStatusLocalMixin"
   ],

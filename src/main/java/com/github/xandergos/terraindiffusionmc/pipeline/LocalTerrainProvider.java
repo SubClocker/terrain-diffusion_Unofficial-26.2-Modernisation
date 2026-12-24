@@ -137,7 +137,7 @@ public final class LocalTerrainProvider {
      * Single thread for pipeline.get() so MemoryTileStore is not accessed concurrently. Its queue is
      * ordered by {@link Job#priority}, then by arrival: what a person is waiting to see (the explorer,
      * the spawn search) and a change of world go first, then the game's tiles and the weather's
-     * climate requests in the order they came. Every job is a function of the world alone, so the
+     * climate requests in the order they came; the distant view ({@link Wish#background}) comes last. Every job is a function of the world alone, so the
      * order changes how long each waits and nothing else.
      */
     private static final java.util.concurrent.ThreadPoolExecutor INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
@@ -147,7 +147,7 @@ public final class LocalTerrainProvider {
         return t;
     });
     /** {@link Job} priorities: lower runs first. */
-    private static final int INTERACTIVE = 0, TILE = 1, BEHIND = 2;
+    private static final int INTERACTIVE = 0, TILE = 1, BEHIND = 2, BACKGROUND = 3;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
     /** The task the inference thread is at; no other thread looks at it. */
     private static Job<?> running;
@@ -199,8 +199,30 @@ public final class LocalTerrainProvider {
      * made by then are kept.
      */
     public static final class Wish {
+        private final boolean background;
         private volatile boolean gone;
         private Job<?> job;
+
+        public Wish() {
+            this(false);
+        }
+
+        private Wish(boolean background) {
+            this.background = background;
+        }
+
+        /**
+         * A wish nobody waits for with a game standing still: it is served last, and gives way in the middle, before the
+         * next window of a model, as soon as anything else is asked for. Whoever asked gets {@link Unwanted} then too, and
+         * asks again later ({@link #dropped} tells the two apart).
+         */
+        public static Wish background() {
+            return new Wish(true);
+        }
+
+        public boolean dropped() {
+            return gone;
+        }
 
         public synchronized void drop() {
             gone = true;
@@ -219,9 +241,14 @@ public final class LocalTerrainProvider {
     static {
         com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
             Wish w = RUNNING.get();
-            if (w != null && w.gone) throw new Unwanted();
-            Behind.giveWay();
+            if (w != null && (w.gone || w.background && othersWait())) throw new Unwanted();
+            Behind.giveWay();   // (only for its own jobs: the distant view has a place of its own after them)
         };
+    }
+
+    /** Whether anything but the distant view stands in the inference thread's queue. */
+    private static boolean othersWait() {
+        return INFERENCE_EXECUTOR.getQueue().peek() instanceof Job<?> j && j.priority < BACKGROUND;
     }
 
     /** Does {@code task}; the terrain this thread asks for in it can be let go with {@link Wish#drop}. */
@@ -782,7 +809,7 @@ public final class LocalTerrainProvider {
         Behind b = Behind.current;
         if (b != null && b.thread == Thread.currentThread()) return b.submit(task);
         Wish wish = WISH.get();
-        Job<T> job = new Job<>(task, INTERACTIVE, wish);
+        Job<T> job = new Job<>(task, wish != null && wish.background ? BACKGROUND : INTERACTIVE, wish);
         if (wish == null) {
             INFERENCE_EXECUTOR.execute(job);
             return job.get();
@@ -1368,9 +1395,19 @@ public final class LocalTerrainProvider {
      * @param elev elevation (m) with the channels and lake beds cut in
      * @param kind per pixel 0 dry, 1 river, 2 lake; null when no water lies in the window or the
      *             world has no rivers
+     * @param seen    like {@code kind}, but the water as it is in the game: also what {@code kind} misses, water less than 30 m
+     *                deep or over the sea (the places of settlements are chosen by {@code kind}). Null with it
+     * @param surface height of that water's surface (whole m), {@link #NONE} where there is none; null with {@code kind}
+     * @param share   how much of the pixel that water covers (255: all of it); null with {@code kind}
      */
-    public record NativeWater(float[] elev, byte[] kind, int height, int width) {
+    public record NativeWater(float[] elev, byte[] kind, byte[] seen, short[] surface, byte[] share, int height, int width) {
+        public static final short NONE = RiverCarver.NO_WATER;
         public static final byte RIVER = 1, LAKE = 2;
+
+        /** The share of a pixel under water, by half the width (m) of the channel through it: never none. */
+        static byte share(float halfWidth) {
+            return (byte) Math.max(1, Math.min(255, Math.round(255 * 2 * halfWidth / WorldPipelineModelConfig.nativeResolution())));
+        }
     }
 
     /** See {@link NativeWater}. Runs on the inference thread. */
@@ -1451,17 +1488,18 @@ public final class LocalTerrainProvider {
         int H = i2 - i1, W = j2 - j1;
         // one pixel wider, as for a tile, so the banks beside every channel are known
         float[] big = pipeline.get(i1 - 1, j1 - 1, i2 + 1, j2 + 1, false)[0].clone();
-        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers);
+        RiverCarver.Exact exact = new RiverCarver.Exact((H + 2) * (W + 2), WorldScaleManager.getCurrentScale());
+        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers, exact);
         float[] elev = cropInner(big, H, W);
-        byte[] kind = null;
-        if (r != null) {
-            kind = new byte[H * W];
-            short[] wf = cropInner(r.water(), H, W), ff = cropInner(r.flow(), H, W);
-            for (int p = 0; p < H * W; p++) {
-                if (wf[p] != RiverCarver.NO_WATER) kind[p] = (ff[p] & 0xff) == 0 ? NativeWater.LAKE : NativeWater.RIVER;
-            }
+        if (r == null) return new NativeWater(elev, null, null, null, null, H, W);
+        byte[] kind = new byte[H * W], seen = cropInner(exact.kind, H, W), share = new byte[H * W];
+        short[] wf = cropInner(r.water(), H, W), ff = cropInner(r.flow(), H, W), surface = cropInner(exact.surface, H, W);
+        float[] half = cropInner(exact.half, H, W);
+        for (int p = 0; p < H * W; p++) {
+            if (wf[p] != RiverCarver.NO_WATER) kind[p] = (ff[p] & 0xff) == 0 ? NativeWater.LAKE : NativeWater.RIVER;
+            if (surface[p] != NativeWater.NONE) share[p] = NativeWater.share(half[p]);
         }
-        return new NativeWater(elev, kind, H, W);
+        return new NativeWater(elev, kind, seen, surface, share, H, W);
     }
 
     private NativeBiomes classifyNative(int i1, int j1, int i2, int j2) {
@@ -1800,10 +1838,10 @@ public final class LocalTerrainProvider {
                 float sf = Math.min(1f, grad / normFactor);
                 sf = sf * sf * (float) Math.sqrt(sf);
 
-                float nx = j1 + c, ny = i1 + r;
+                int nx = j1 + c, ny = i1 + r;
                 elevOut[idx] = e
-                        + ELEV_NOISE_COARSE.GetNoise(nx, ny) * ampC * sf
-                        + ELEV_NOISE_FINE.GetNoise(nx, ny)   * ampF * sf;
+                        + ELEV_NOISE_COARSE.at(nx, ny) * ampC * sf
+                        + ELEV_NOISE_FINE.at(nx, ny)   * ampF * sf;
                 // in smooth-coast worlds the roughening never sinks land under the sea
                 if (smooth) elevOut[idx] = Math.max(0f, elevOut[idx]);
             }
@@ -1895,6 +1933,12 @@ public final class LocalTerrainProvider {
     /** The (H, W) interior of an (H + 2, W + 2) array. */
     private static float[] cropInner(float[] big, int H, int W) {
         float[] out = new float[H * W];
+        for (int r = 0; r < H; r++) System.arraycopy(big, (r + 1) * (W + 2) + 1, out, r * W, W);
+        return out;
+    }
+
+    private static byte[] cropInner(byte[] big, int H, int W) {
+        byte[] out = new byte[H * W];
         for (int r = 0; r < H; r++) System.arraycopy(big, (r + 1) * (W + 2) + 1, out, r * W, W);
         return out;
     }

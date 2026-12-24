@@ -5,7 +5,10 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -325,11 +328,6 @@ public final class RiverRouter {
      */
     static final float STREAM_THALWEG_COST = 0.02f;
     /**
-     * Relief version 7: sinuosity a stream winds with on level ground, falling with its slope
-     * ({@code streamSinuosity}).
-     */
-    static final float STREAM_SINUOSITY = 1.45f;
-    /**
      * Relief version 7: how far (m) a stream's wandering course may move onto ground higher than
      * where it was laid, beyond its incision: a low cut bank, never the valley's side.
      */
@@ -407,15 +405,6 @@ public final class RiverRouter {
     /** Relief version 7: wavelength (m) of a stream's wander: {@link #PLAN_WAVE} widths, at least {@link #STREAM_WAVE_MIN_M}. */
     static float streamWave(float q) {
         return Math.max(STREAM_WAVE_MIN_M, PLAN_WAVE * HydroNetwork.width(q));
-    }
-
-    /**
-     * Relief version 7: the sinuosity a stream winds with at a slope s (m/m), after Rosgen's
-     * (1994) stream types: 1.45 on level valley floors (C, E), 1.2 at 2 % (B), 1.1 at 5 %
-     * and 1.06 at 10 % (A).
-     */
-    static float streamSinuosity(float s) {
-        return 1f + (STREAM_SINUOSITY - 1f) / (1f + Math.max(0f, s) / 0.015f);
     }
 
     /**
@@ -516,6 +505,8 @@ public final class RiverRouter {
         Reach(float[] i, float[] j, float[] level, float[] halfWidth, float[] depth, float[] bank, float[] reachLimit,
               boolean mouth, float[] along, float[] curvature, float[] braid, float[] detail) {
             this.n = i.length;
+            if (ExactPlaces.on()) settle(i);
+            if (ExactPlaces.on()) settle(j);
             this.along = along != null ? along : new float[i.length];
             this.curvature = curvature != null ? curvature : new float[i.length];
             this.braid = braid != null ? braid : new float[i.length];
@@ -541,6 +532,45 @@ public final class RiverRouter {
             this.maxI = c;
             this.maxJ = d;
         }
+
+        /**
+         * Rounds positions to 1/2048 of a native pixel (15 mm). Every such place within 8,192 pixels of where it is counted
+         * from is a float of its own, so a reach {@link #moved} to another square's corner has the very same course there.
+         */
+        private static void settle(float[] a) {
+            for (int k = 0; k < a.length; k++) a[k] = Math.round(a[k] * 2048f) / 2048f;
+        }
+
+        /** The same reach with its positions {@code di} rows and {@code dj} columns farther on: exactly, by whole pixels. */
+        Reach moved(int di, int dj) {
+            if (di == 0 && dj == 0) return this;
+            float[] mi = i.clone(), mj = j.clone();
+            for (int k = 0; k < n; k++) {
+                mi[k] += di;
+                mj[k] += dj;
+            }
+            return rest(new Reach(mi, mj, level, halfWidth, depth, bank, reachLimit, mouth, along, curvature, braid, detail));
+        }
+
+        /** The same reach with its water at other levels. */
+        Reach at(float[] level) {
+            return rest(new Reach(i, j, level, halfWidth, depth, bank, reachLimit, mouth, along, curvature, braid, detail));
+        }
+
+        /** Gives a copy of this reach what the constructor does not take. */
+        private Reach rest(Reach o) {
+            o.junction = junction;
+            o.discharge = discharge;
+            o.floor = floor;
+            o.plain = plain;
+            o.fill = fill;
+            o.side = side;
+            o.cut = cut;
+            o.kind = kind;
+            o.oxbowAge = oxbowAge;
+            o.meandered = meandered;
+            return o;
+        }
     }
 
     /**
@@ -562,6 +592,8 @@ public final class RiverRouter {
          */
         private final boolean[] fineMask;
         private final int fineR0, fineC0, fineW;
+        /** The cell, counted from where the positions are ({@link #frame}). */
+        private final int fi, fj;
         /** Bounds of the basin, native pixels. */
         public final float minI, minJ, maxI, maxJ;
 
@@ -584,6 +616,8 @@ public final class RiverRouter {
             int cells = HydroNetwork.CELL;
             this.ci = ci;
             this.cj = cj;
+            this.fi = in(ci);
+            this.fj = in(cj);
             this.level = level;
             this.basinLevel = level;
             this.mask = new boolean[CL * CL];
@@ -601,15 +635,17 @@ public final class RiverRouter {
             this.fineW = c1 - c0 + 1;
             this.fineMask = new boolean[(r1 - r0 + 1) * fineW];
             for (int k = 0; k < n; k++) fineMask[(px[k] / cells - r0) * fineW + px[k] % cells - c0] = true;
-            this.minI = ci * cells + r0 - 1f;
-            this.maxI = ci * cells + r1 + 2f;
-            this.minJ = cj * cells + c0 - 1f;
-            this.maxJ = cj * cells + c1 + 2f;
+            this.minI = fi * cells + r0 - 1f;
+            this.maxI = fi * cells + r1 + 2f;
+            this.minJ = fj * cells + c0 - 1f;
+            this.maxJ = fj * cells + c1 + 2f;
         }
 
         Lake(int ci, int cj, float level, boolean[] mask) {
             this.ci = ci;
             this.cj = cj;
+            this.fi = in(ci);
+            this.fj = in(cj);
             this.level = level;
             this.basinLevel = level;
             this.mask = mask;
@@ -623,10 +659,29 @@ public final class RiverRouter {
                 c0 = Math.min(c0, v % CL);
                 c1 = Math.max(c1, v % CL);
             }
-            this.minI = (ci * CL + r0 - 0.5f) * LC;
-            this.maxI = (ci * CL + r1 + 1.5f) * LC;
-            this.minJ = (cj * CL + c0 - 0.5f) * LC;
-            this.maxJ = (cj * CL + c1 + 1.5f) * LC;
+            this.minI = (fi * CL + r0 - 0.5f) * LC;
+            this.maxI = (fi * CL + r1 + 1.5f) * LC;
+            this.minJ = (fj * CL + c0 - 0.5f) * LC;
+            this.maxJ = (fj * CL + c1 + 1.5f) * LC;
+        }
+
+        /** The same lake with its positions {@code di} rows and {@code dj} columns of cells farther on. */
+        private Lake(Lake o, int di, int dj) {
+            this.ci = o.ci;
+            this.cj = o.cj;
+            this.fi = o.fi + di;
+            this.fj = o.fj + dj;
+            this.level = o.level;
+            this.basinLevel = o.basinLevel;
+            this.mask = o.mask;
+            this.fineMask = o.fineMask;
+            this.fineR0 = o.fineR0;
+            this.fineC0 = o.fineC0;
+            this.fineW = o.fineW;
+            this.minI = o.minI + di * HydroNetwork.CELL;
+            this.maxI = o.maxI + di * HydroNetwork.CELL;
+            this.minJ = o.minJ + dj * HydroNetwork.CELL;
+            this.maxJ = o.maxJ + dj * HydroNetwork.CELL;
         }
 
         /** Whether native pixel position (i, j) lies where this lake may stand. */
@@ -634,7 +689,7 @@ public final class RiverRouter {
             if (fineMask != null) {
                 // the pixels it fills and those touching them (the ground there may dip below its level)
                 int cells = HydroNetwork.CELL, rows = fineMask.length / fineW;
-                int y = (int) Math.floor(i) - ci * cells - fineR0, x = (int) Math.floor(j) - cj * cells - fineC0;
+                int y = (int) Math.floor(i) - fi * cells - fineR0, x = (int) Math.floor(j) - fj * cells - fineC0;
                 for (int yy = Math.max(0, y - 1); yy <= Math.min(rows - 1, y + 1); yy++) {
                     for (int xx = Math.max(0, x - 1); xx <= Math.min(fineW - 1, x + 1); xx++) {
                         if (fineMask[yy * fineW + xx]) return true;
@@ -642,7 +697,7 @@ public final class RiverRouter {
                 }
                 return false;
             }
-            float rs = i / LC - ci * CL, cs = j / LC - cj * CL;
+            float rs = i / LC - fi * CL, cs = j / LC - fj * CL;
             int a = (int) Math.floor(rs - 0.5f), b = (int) Math.floor(cs - 0.5f);
             return has(a, b) || has(a + 1, b) || has(a, b + 1) || has(a + 1, b + 1);
         }
@@ -670,9 +725,35 @@ public final class RiverRouter {
         }
     }
 
+    /** Coarse cells along a side of the squares positions are counted from in a metre world (123 km). */
+    static final int FRAME = 16;
+
+    /**
+     * The cell from whose first row (or column) the positions of cell {@code cell}'s rivers are counted. At scales 1 to 8 the
+     * world's middle, as ever. In a metre world, whose edge lies 660,000 native pixels out, where a float tells only every
+     * sixteenth of a pixel (two metres) apart, the corner of a square of {@link #FRAME} cells: no position is then farther than
+     * 4,096 pixels from where it is counted, and a float holds it to a centimetre. Whole-number positions (pixels, crossings
+     * along an edge) and the places noises and hashes are taken at stay the true ones.
+     */
+    static int frame(int cell) {
+        return ExactPlaces.on() ? Math.floorDiv(cell, FRAME) * FRAME : 0;
+    }
+
+    /** {@link #frame} as a native pixel: the row (or column) positions in a cell are counted from. */
+    public static int origin(int cell) {
+        return frame(cell) * HydroNetwork.CELL;
+    }
+
+    /** The cell counted from its {@link #frame}. */
+    static int in(int cell) {
+        return cell - frame(cell);
+    }
+
     /** The rivers of one coarse cell. */
     public static final class CellRivers {
         public final int ci, cj;
+        /** The native pixel (row, column) the positions of the reaches and lakes are counted from ({@link #frame}): 0 at scales 1 to 8. */
+        public final int oi, oj;
         public final List<Reach> reaches;
         /** Lakes the rivers fill on their way. */
         public final List<Lake> lakes;
@@ -692,6 +773,36 @@ public final class RiverRouter {
             this.lakes = lakes;
             this.pondRise = pondRise;
             this.info = info;
+            this.oi = origin(ci);
+            this.oj = origin(cj);
+        }
+
+        private CellRivers(CellRivers o, int oi, int oj) {
+            this.ci = o.ci;
+            this.cj = o.cj;
+            this.pondRise = o.pondRise;
+            this.info = o.info;
+            this.gorges = o.gorges;
+            this.turns = o.turns;
+            this.oi = oi;
+            this.oj = oj;
+            int di = o.oi - oi, dj = o.oj - oj;
+            this.reaches = new ArrayList<>(o.reaches.size());
+            for (Reach r : o.reaches) reaches.add(r.moved(di, dj));
+            this.lakes = new ArrayList<>(o.lakes.size());
+            for (Lake l : o.lakes) lakes.add(new Lake(l, di / HydroNetwork.CELL, dj / HydroNetwork.CELL));
+        }
+
+        private volatile CellRivers seen;
+        /** Vertices of all its courses as it was put away. */
+        private int kept;
+
+        /** These rivers with their positions counted from native pixel (oi, oj), for a look at several cells at once. */
+        public CellRivers from(int oi, int oj) {
+            if (oi == this.oi && oj == this.oj) return this;
+            CellRivers s = seen;
+            if (s == null || s.oi != oi || s.oj != oj || s.reaches.size() != reaches.size()) seen = s = new CellRivers(this, oi, oj);
+            return s;
         }
 
         public boolean isEmpty() {
@@ -703,10 +814,16 @@ public final class RiverRouter {
     private final Lowfreq lowfreq;
     private final long seed;
     private final FastNoiseLite meander;
+    /** The most vertices of courses kept at once (63 bytes each, 75 MB in all): of cells full of winding brooks fewer are kept than 256. */
+    private static final int MOST_KEPT = 1_200_000;
+    /** Vertices of all cells in {@link #cache}. */
+    private int kept;
     private final Map<Long, CellRivers> cache = new LinkedHashMap<>(256, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, CellRivers> e) {
-            return size() > 256;
+            if (size() <= 256) return false;
+            kept -= e.getValue().kept;
+            return true;
         }
     };
     /** Where each cell's rivers leave it, as decided by the cell. */
@@ -798,10 +915,19 @@ public final class RiverRouter {
             if (r != null) return r;
         }
         CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, true) : compute(ci, cj, true);
-        synchronized (cache) {
-            cache.put(key, r);
-        }
+        keep(key, r);
         return r;
+    }
+
+    /** Puts a cell's rivers away, and lets go of those not asked for the longest while there are too many. */
+    private void keep(long key, CellRivers r) {
+        synchronized (cache) {
+            for (Reach a : r.reaches) r.kept += a.n;
+            kept += r.kept;
+            CellRivers had = cache.put(key, r);   // (two threads may have worked out the same cell)
+            if (had != null) kept -= had.kept;
+            for (var it = cache.values().iterator(); kept > MOST_KEPT && cache.size() > 1; it.remove()) kept -= it.next().kept;
+        }
     }
 
     /** Forgets what was made for another world. */
@@ -809,6 +935,7 @@ public final class RiverRouter {
         synchronized (cache) {
             if (madeFor != madeFor()) {   // another world, whose rivers are made differently
                 cache.clear();
+                kept = 0;
                 synchronized (exitMemo) {
                     exitMemo.clear();
                 }
@@ -865,18 +992,22 @@ public final class RiverRouter {
         static final int PAD = 40;
         final float[] g;
         final int i0, j0, n;
+        /** The first row and column, counted from where the cell's positions are ({@link #frame}). */
+        final int fi, fj;
 
         FineGround(float[] g, int i0, int j0, int n) {
             this.g = g;
             this.i0 = i0;
             this.j0 = j0;
+            this.fi = i0 - origin(Math.floorDiv(i0 + PAD, HydroNetwork.CELL));
+            this.fj = j0 - origin(Math.floorDiv(j0 + PAD, HydroNetwork.CELL));
             this.n = n;
         }
 
         /** Bilinear elevation at native position (i, j); pixel centres lie at index + 0.5. */
         float at(float i, float j) {
-            float y = Math.max(0f, Math.min(n - 1.001f, i - i0 - 0.5f));
-            float x = Math.max(0f, Math.min(n - 1.001f, j - j0 - 0.5f));
+            float y = Math.max(0f, Math.min(n - 1.001f, i - fi - 0.5f));
+            float x = Math.max(0f, Math.min(n - 1.001f, j - fj - 0.5f));
             int y0 = (int) y, x0 = (int) x;
             float fy = y - y0, fx = x - x0;
             int p = y0 * n + x0;
@@ -889,8 +1020,8 @@ public final class RiverRouter {
          * between the pixels' centres, not on them.
          */
         float atCubic(float i, float j) {
-            float y = Math.max(1f, Math.min(n - 2.001f, i - i0 - 0.5f));
-            float x = Math.max(1f, Math.min(n - 2.001f, j - j0 - 0.5f));
+            float y = Math.max(1f, Math.min(n - 2.001f, i - fi - 0.5f));
+            float x = Math.max(1f, Math.min(n - 2.001f, j - fj - 0.5f));
             int y0 = (int) y, x0 = (int) x;
             float ty = y - y0, tx = x - x0;
             float sum = 0f;
@@ -963,12 +1094,12 @@ public final class RiverRouter {
             for (int p = 0; p < total; p++) wet[p] = fg.g[p] < 0f;
             for (Lake lk : lakes) {
                 // where the carver lets a lake's water stand
-                int y0 = Math.max(0, (int) Math.floor(lk.minI) - fg.i0), y1 = Math.min(n - 1, (int) Math.ceil(lk.maxI) - fg.i0);
-                int x0 = Math.max(0, (int) Math.floor(lk.minJ) - fg.j0), x1 = Math.min(n - 1, (int) Math.ceil(lk.maxJ) - fg.j0);
+                int y0 = Math.max(0, (int) Math.floor(lk.minI) - fg.fi), y1 = Math.min(n - 1, (int) Math.ceil(lk.maxI) - fg.fi);
+                int x0 = Math.max(0, (int) Math.floor(lk.minJ) - fg.fj), x1 = Math.min(n - 1, (int) Math.ceil(lk.maxJ) - fg.fj);
                 for (int y = y0; y <= y1; y++) {
                     for (int x = x0; x <= x1; x++) {
                         int p = y * n + x;
-                        if (fg.g[p] >= lk.level || !lk.covers(fg.i0 + y + 0.5f, fg.j0 + x + 0.5f)) continue;
+                        if (fg.g[p] >= lk.level || !lk.covers(fg.fi + y + 0.5f, fg.fj + x + 0.5f)) continue;
                         wet[p] = true;
                         lv[p] = Math.max(lv[p], lk.level);
                     }
@@ -1010,7 +1141,7 @@ public final class RiverRouter {
 
         /** The body at native position (i, j) if it has at least {@code minSize} pixels, else 0. */
         int at(float i, float j, int minSize) {
-            int y = (int) Math.floor(i) - fg.i0, x = (int) Math.floor(j) - fg.j0;
+            int y = (int) Math.floor(i) - fg.fi, x = (int) Math.floor(j) - fg.fj;
             if (y < 0 || x < 0 || y >= fg.n || x >= fg.n) return 0;
             int b = body[y * fg.n + x];
             return b != 0 && size[b - 1] >= minSize ? b : 0;
@@ -1019,7 +1150,17 @@ public final class RiverRouter {
 
     /** How far (m) a river's water stands below the ground under its channel: deeper for larger rivers. */
     static float incision(float q) {
-        return Math.min(6f, 1.5f + 0.02f * HydroNetwork.width(q));
+        float w = HydroNetwork.width(q), river = Math.min(6f, 1.5f + 0.02f * w);
+        return ExactPlaces.on() && w < BrookBeds.RIVER_M ? brookBank(w, river) : river;
+    }
+
+    /**
+     * Metre worlds: a brook's water stands 0.4 to 1 m below its meadow, not 1.5 m as where a block is several metres high:
+     * that would be a ditch. From 7 m of width to {@link BrookBeds#RIVER_M} it goes over to what rivers have.
+     */
+    private static float brookBank(float w, float river) {
+        float bank = Math.min(1f, 0.35f + 0.1f * w);
+        return bank + (river - bank) * smoothstep(Math.max(0f, (w - 7f) / (BrookBeds.RIVER_M - 7f)));
     }
 
     /** How much steeper than a valley's side the ground above a cut may stand. */
@@ -1716,7 +1857,7 @@ public final class RiverRouter {
         }
         if (fin && fineDrainage() && grid.fine != null) {
             // bends as wide as the channel can turn on, now that its width is known
-            int opened = BendShaper.open(reaches, ci, cj);
+            int opened = BendShaper.open(reaches, in(ci), in(cj));
             if (opened > 0) notes.append(" [bends opened ").append(opened).append("]");
             // their water graded along the course they now have
             float raised = LongProfile.apply(reaches, lakes, grid.fine);
@@ -1881,10 +2022,11 @@ public final class RiverRouter {
         settleOnGround(reaches, lakes, fg, res.notes);
         int hung = meetRivers(reaches);
         if (hung > 0) res.notes.append(" [hanging ").append(hung).append("]");
+        if (ExactPlaces.on()) BrookLevels.lower(reaches, lakes, fg, res.notes);
         // the valleys the rivers now lie in, once their levels are settled
         int backed = LongProfile.backwater(reaches, fg);
         if (backed > 0) res.notes.append(" [backed up ").append(backed).append("]");
-        ValleyShape.apply(reaches, fg, ci, cj);
+        ValleyShape.apply(reaches, fg, in(ci), in(cj));
         return res;
     }
 
@@ -1987,9 +2129,9 @@ public final class RiverRouter {
     }
 
     /** The lowest level of the crossings of table t on side s within a pixel of native position a along it, or +infinity. */
-    private static float tableLevelAt(StreamTable t, int s, float a) {
+    private static float tableLevelAt(StreamTable t, int s, float a, int from) {
         float m = Float.POSITIVE_INFINITY;
-        for (int e = 0; e < t.n; e++) if (t.side[e] == s && Math.abs(t.along[e] + 0.5f - a) <= 1f) m = Math.min(m, t.level[e]);
+        for (int e = 0; e < t.n; e++) if (t.side[e] == s && Math.abs(t.along[e] - from + 0.5f - a) <= 1f) m = Math.min(m, t.level[e]);
         return m;
     }
 
@@ -2008,9 +2150,9 @@ public final class RiverRouter {
             if (r.n < 2 || r.kind == 3) continue;
             for (int k = 0; k < 4; k++) {
                 boolean horiz = k <= 1;
-                float edge = horiz ? (k == 0 ? ci * cells : (ci + 1) * cells) : (k == 2 ? cj * cells : (cj + 1) * cells);
+                float edge = horiz ? (k == 0 ? in(ci) * cells : (in(ci) + 1) * cells) : (k == 2 ? in(cj) * cells : (in(cj) + 1) * cells);
                 if (Math.abs((horiz ? r.i[0] : r.j[0]) - edge) > 1e-3f) continue;
-                float m = tableLevelAt(in[k], OPPOSITE[k], horiz ? r.j[0] : r.i[0]);
+                float m = tableLevelAt(in[k], OPPOSITE[k], horiz ? r.j[0] : r.i[0], origin(horiz ? cj : ci));
                 if (!(m < r.level[0])) continue;
                 float[] lv = r.level.clone();
                 float prev = m;
@@ -2046,10 +2188,10 @@ public final class RiverRouter {
     private int meetEntries(int ci, int cj, CellRivers net, FineGround fg, List<Reach> out) {
         int cells = HydroNetwork.CELL, made = 0;
         for (int k = 0; k < 4; k++) {
-            CellRivers nb = network(ci + SIDE_DI[k], cj + SIDE_DJ[k]);
+            CellRivers nb = network(ci + SIDE_DI[k], cj + SIDE_DJ[k]).from(net.oi, net.oj);
             boolean horiz = k <= 1;
-            float edge = horiz ? (k == 0 ? ci * cells : (ci + 1) * cells) : (k == 2 ? cj * cells : (cj + 1) * cells);
-            float lo = horiz ? cj * cells : ci * cells, hi = lo + cells;
+            float edge = horiz ? (k == 0 ? in(ci) * cells : (in(ci) + 1) * cells) : (k == 2 ? in(cj) * cells : (in(cj) + 1) * cells);
+            float lo = horiz ? in(cj) * cells : in(ci) * cells, hi = lo + cells;
             for (Reach r : nb.reaches) {
                 if (r.n < 2) continue;
                 float e0 = horiz ? r.i[0] : r.j[0], a0 = horiz ? r.j[0] : r.i[0];
@@ -2070,7 +2212,7 @@ public final class RiverRouter {
                 float ii = horiz ? r.i[0] + inward * depthPx : r.i[0], jj = horiz ? r.j[0] : r.j[0] + inward * depthPx;
                 float q = r.discharge != null ? r.discharge[0] : 0f;
                 // (as the neighbour lowers it to a stream of this cell's crossing there: see lowerToStreams)
-                float lv = Math.min(r.level[0], tableLevelAt(ownTable(ci, cj), k, horiz ? r.j[0] : r.i[0]));
+                float lv = Math.min(r.level[0], tableLevelAt(ownTable(ci, cj), k, horiz ? r.j[0] : r.i[0], origin(horiz ? cj : ci)));
                 float lvIn = Math.max(lv, fg.at(ii, jj) - incision(q));   // (falling from the ground there to the crossing, not cut into it)
                 float hw = r.halfWidth[0];
                 Reach c = new Reach(new float[]{ii, r.i[0]}, new float[]{jj, r.j[0]}, new float[]{lvIn, lv},
@@ -2376,12 +2518,12 @@ public final class RiverRouter {
             boolean fed = false;
             for (int id = 0; id < ns && !fed; id++) {
                 int v = paths[id][paths[id].length - 1];
-                fed = endType[id] == OUT && lk.covers(fg.i0 + v / n + 0.5f, fg.j0 + v % n + 0.5f);
+                fed = endType[id] == OUT && lk.covers(fg.fi + v / n + 0.5f, fg.fj + v % n + 0.5f);
             }
             for (int k = 0; k < stubs.size() && !fed; k++) {
                 int[] sb = stubs.get(k);
                 int v = inflowPixel(ci, cj, fg, sb[0], inflow[sb[0]].along[sb[1]], STREAM_EDGE_PX);
-                fed = lk.covers(fg.i0 + v / n + 0.5f, fg.j0 + v % n + 0.5f);
+                fed = lk.covers(fg.fi + v / n + 0.5f, fg.fj + v % n + 0.5f);
             }
             if (fed) ponds.add(lk);
         }
@@ -2496,7 +2638,7 @@ public final class RiverRouter {
                     }
                     // (it runs into the water it ends in)
                     if (pit == len - 1 && state[path[pit]] == FineDrainage.SEED) continue;
-                    float pi = fg.i0 + path[pit] / n + 0.5f, pj = fg.j0 + path[pit] % n + 0.5f;
+                    float pi = fg.fi + path[pit] / n + 0.5f, pj = fg.fj + path[pit] % n + 0.5f;
                     boolean known = false;
                     for (Lake lk : ponds) known |= lk.covers(pi, pj);
                     for (Lake lk : mine) known |= lk.covers(pi, pj);
@@ -2614,6 +2756,11 @@ public final class RiverRouter {
             o.owners = polys;
         }
         for (Tree.Poly o : polys) if (o.joins >= 0) o.snapToEased(polys.get(o.joins));
+        if (ExactPlaces.on() || WorldBrooks.bends()) {
+            boolean[] toRiver = new boolean[polys.size()];
+            for (int i = 0; i < toRiver.length; i++) toRiver[i] = endType[byRank[i]] == OUT && river[paths[byRank[i]][paths[byRank[i]].length - 1]];
+            bendStreams(ci, cj, polys, toRiver, outReaches, fg);
+        }
         int made = 0;
         for (int i = 0; i < polys.size(); i++) {
             Tree.Poly o = polys.get(i);
@@ -2681,6 +2828,62 @@ public final class RiverRouter {
     }
 
     /**
+     * Metre worlds, and worlds made with {@link WorldBrooks#BENDS}: lays a cell's streams bend by bend about the courses
+     * they have ({@link StreamBends}).
+     *
+     * @param toRiver which of them end in a river
+     * @param laid    the cell's rivers, which stay where they are
+     */
+    private void bendStreams(int ci, int cj, List<Tree.Poly> polys, boolean[] toRiver, List<Reach> laid, FineGround fg) {
+        List<StreamBends.Course> all = new ArrayList<>(polys.size() + laid.size());
+        for (Tree.Poly o : polys) {
+            StreamBends.Course a = new StreamBends.Course();
+            a.n = o.n;
+            a.y = new float[o.n];
+            a.x = new float[o.n];
+            a.width = new float[o.n];
+            for (int k = 0; k < o.n; k++) {
+                a.y[k] = o.r[k] * SAMPLE_M;
+                a.x[k] = o.c[k] * SAMPLE_M;
+                a.width[k] = HydroNetwork.width(o.q[k]);
+            }
+            a.level = Arrays.copyOf(o.lv, o.n);
+            a.q = Arrays.copyOf(o.q, o.n);
+            if (o.n > 1 && o.fix[0] && o.fix[1]) a.corridorIn = (float) Math.hypot(a.y[1] - a.y[0], a.x[1] - a.x[0]);
+            if (o.n > 1 && o.fix[o.n - 1] && o.fix[o.n - 2]) a.corridorOut = (float) Math.hypot(a.y[o.n - 1] - a.y[o.n - 2], a.x[o.n - 1] - a.x[o.n - 2]);
+            int hi = Math.round((ci * CL + (float) Math.floor(o.r[0])) * LC) + Math.round((o.r[0] - (float) Math.floor(o.r[0])) * LC),
+                    hj = Math.round((cj * CL + (float) Math.floor(o.c[0])) * LC) + Math.round((o.c[0] - (float) Math.floor(o.c[0])) * LC);
+            a.dice = salt -> hash01(hi, hj, 0x5b1d0000 + salt);
+            a.joins = o.joins;
+            all.add(a);
+        }
+        for (Reach r : laid) {
+            if (r.kind == OXBOW) continue;
+            StreamBends.Course a = new StreamBends.Course();
+            a.river = true;
+            a.n = r.n;
+            a.y = new float[r.n];
+            a.x = new float[r.n];
+            a.width = new float[r.n];
+            for (int k = 0; k < r.n; k++) {
+                a.y[k] = (r.i[k] - in(ci) * HydroNetwork.CELL) * RES;
+                a.x[k] = (r.j[k] - in(cj) * HydroNetwork.CELL) * RES;
+                a.width[k] = 2f * r.halfWidth[k];
+            }
+            all.add(a);
+        }
+        for (int i = 0; i < toRiver.length; i++) if (toRiver[i]) all.get(i).joins = StreamBends.near(all, i);
+        StreamBends.Look look = ExactPlaces.on() ? StreamBends.Look.METRE : StreamBends.Look.blocks(RES / WorldScaleManager.getCurrentScale());
+        StreamBends.lay(all, CL * SAMPLE_M, look, (y, x) -> fg.atCubic(in(ci) * HydroNetwork.CELL + y / RES, in(cj) * HydroNetwork.CELL + x / RES));
+        for (int i = 0; i < polys.size(); i++) {
+            Tree.Poly o = polys.get(i);
+            o.take(all.get(i), look);
+            if (o.joins >= 0 && all.get(i).joins < polys.size()) o.joins = all.get(i).joins;
+        }
+        for (Tree.Poly o : polys) if (o.joins >= 0) o.snapToEased(polys.get(o.joins));
+    }
+
+    /**
      * Relief version 7: the small pool a stream of discharge q ends in at window pixel v, the
      * bottom of a hollow no pond fits in (its water seeps away there), standing no higher than the
      * ground round it nor than the stream; or null where it would lie over the cell's edge.
@@ -2692,7 +2895,7 @@ public final class RiverRouter {
         float radius = Math.min(POOL_R_MAX, POOL_R + POOL_R_Q * (float) Math.sqrt(Math.max(q, 0f)));
         radius = Math.min(radius, edge - 20f);
         if (!(radius >= 0.75f * POOL_R)) return null;
-        float oi = fg.i0 + v / n + 0.5f, oj = fg.j0 + v % n + 0.5f;
+        float oi = fg.fi + v / n + 0.5f, oj = fg.fj + v % n + 0.5f;
         float bank = bankM(radius), lim = edge - 5f;
         level = Math.min(level, fg.minAround(oi, oj, radius / RES) - incision(q));
         return new Reach(new float[]{oi, oi + 0.01f}, new float[]{oj, oj}, new float[]{level, level},
@@ -2743,12 +2946,12 @@ public final class RiverRouter {
         }
         // the cell's lakes and the channels of its rivers
         for (Lake lk : net.lakes) {
-            int y0 = Math.max(0, (int) Math.floor(lk.minI) - fg.i0), y1 = Math.min(n - 1, (int) Math.ceil(lk.maxI) - fg.i0);
-            int x0 = Math.max(0, (int) Math.floor(lk.minJ) - fg.j0), x1 = Math.min(n - 1, (int) Math.ceil(lk.maxJ) - fg.j0);
+            int y0 = Math.max(0, (int) Math.floor(lk.minI) - fg.fi), y1 = Math.min(n - 1, (int) Math.ceil(lk.maxI) - fg.fi);
+            int x0 = Math.max(0, (int) Math.floor(lk.minJ) - fg.fj), x1 = Math.min(n - 1, (int) Math.ceil(lk.maxJ) - fg.fj);
             for (int y = y0; y <= y1; y++) {
                 for (int x = x0; x <= x1; x++) {
                     int v = y * n + x;
-                    if (z[v] >= lk.level || !lk.covers(fg.i0 + y + 0.5f, fg.j0 + x + 0.5f)) continue;
+                    if (z[v] >= lk.level || !lk.covers(fg.fi + y + 0.5f, fg.fj + x + 0.5f)) continue;
                     state[v] = FineDrainage.SEED;
                     outLevel[v] = Float.isNaN(outLevel[v]) ? lk.level : Math.min(outLevel[v], lk.level);
                 }
@@ -2956,7 +3159,7 @@ public final class RiverRouter {
     private static void rasterise(Reach r, FineGround fg, byte[] state, float[] outLevel, boolean[] river) {
         int n = fg.n;
         for (int k = 0; k + 1 < r.n; k++) {
-            float ai = r.i[k] - fg.i0, aj = r.j[k] - fg.j0, bi = r.i[k + 1] - fg.i0, bj = r.j[k + 1] - fg.j0;
+            float ai = r.i[k] - fg.fi, aj = r.j[k] - fg.fj, bi = r.i[k + 1] - fg.fi, bj = r.j[k + 1] - fg.fj;
             float rad = Math.max(0.75f, 0.5f * (r.halfWidth[k] + r.halfWidth[k + 1]) / RES);
             int y0 = Math.max(0, (int) Math.floor(Math.min(ai, bi) - rad)), y1 = Math.min(n - 1, (int) Math.ceil(Math.max(ai, bi) + rad));
             int x0 = Math.max(0, (int) Math.floor(Math.min(aj, bj) - rad)), x1 = Math.min(n - 1, (int) Math.ceil(Math.max(aj, bj) + rad));
@@ -3018,12 +3221,12 @@ public final class RiverRouter {
 
     /** Local sample row of the middle of window pixel v. */
     private static float sampleR(int ci, FineGround fg, int v) {
-        return (fg.i0 + v / fg.n + 0.5f) / LC - ci * CL;
+        return (fg.fi + v / fg.n + 0.5f) / LC - in(ci) * CL;
     }
 
     /** Local sample column of the middle of window pixel v. */
     private static float sampleC(int cj, FineGround fg, int v) {
-        return (fg.j0 + v % fg.n + 0.5f) / LC - cj * CL;
+        return (fg.fj + v % fg.n + 0.5f) / LC - in(cj) * CL;
     }
 
     /**
@@ -3233,6 +3436,8 @@ public final class RiverRouter {
         final float[] g;
         final int lo, hi;     // allowed node rows/columns
         final int ci, cj;
+        /** The cell, counted from where the positions are ({@link #frame}). */
+        final int fi, fj;
         final float gMin;
         /** The finished elevation the final rivers are laid on (terrain version 3), else null. */
         FineGround fine;
@@ -3301,7 +3506,7 @@ public final class RiverRouter {
         boolean drawnSea(float i, float j) {
             FineGround s = shore();
             if (s.atCubic(i, j) >= 0f) return false;
-            int y0 = (int) Math.floor(i) - s.i0, x0 = (int) Math.floor(j) - s.j0;
+            int y0 = (int) Math.floor(i) - s.fi, x0 = (int) Math.floor(j) - s.fj;
             for (int y = Math.max(0, y0 - 1); y <= Math.min(s.n - 1, y0 + 1); y++) {
                 for (int x = Math.max(0, x0 - 1); x <= Math.min(s.n - 1, x0 + 1); x++) {
                     int p = y * s.n + x;
@@ -3331,8 +3536,8 @@ public final class RiverRouter {
                 for (int y = 0; y < fg.n && !open; y += 2) {
                     for (int x = 0; x < fg.n && !open; x += 2) {
                         if (w.body[y * fg.n + x] != b) continue;
-                        float i = fg.i0 + y + 0.5f, j = fg.j0 + x + 0.5f;
-                        open = ground(i / LC - ci * CL, j / LC - cj * CL) < 0f || fg.maxAround(i, j, 150f / RES) < 0f;
+                        float i = fg.fi + y + 0.5f, j = fg.fj + x + 0.5f;
+                        open = ground(i / LC - fi * CL, j / LC - fj * CL) < 0f || fg.maxAround(i, j, 150f / RES) < 0f;
                     }
                 }
                 openBody[b - 1] = (byte) (open ? 1 : 2);
@@ -3346,9 +3551,21 @@ public final class RiverRouter {
             this.hi = CL - 1 - band;
             this.ci = ci;
             this.cj = cj;
+            this.fi = in(ci);
+            this.fj = in(cj);
             float m = Float.MAX_VALUE;
             for (int r = lo; r <= hi; r++) for (int c = lo; c <= hi; c++) m = Math.min(m, at(r, c));
             this.gMin = m;
+        }
+
+        /** The true native row of local sample row r, for noises and the like. */
+        double placeI(float r) {
+            return ExactPlaces.of(ExactPlaces.of(ci * CL, r) * LC);
+        }
+
+        /** The true native column of local sample column c. */
+        double placeJ(float c) {
+            return ExactPlaces.of(ExactPlaces.of(cj * CL, c) * LC);
         }
 
         float at(int r, int c) {
@@ -3899,7 +4116,7 @@ public final class RiverRouter {
             layOnGround(polys, lakes, out);
             if (mode != SINK || playa()) return;
             int t = targets.get(0);
-            float ti = (grid.ci * CL + endRow(t)) * LC, tj = (grid.cj * CL + endCol(t)) * LC;
+            float ti = (grid.fi * CL + endRow(t)) * LC, tj = (grid.fj * CL + endCol(t)) * LC;
             if (polys.get(0).endedInWater || grid.water().at(ti, tj, WATER_MIN_PIXELS) != 0) return;
             if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.basins() && grid.fine != null) {
                 Lake lk = balanceLake(t, qOut, lakes);
@@ -4032,8 +4249,8 @@ public final class RiverRouter {
             boolean[] taken = new boolean[nn];
             for (Reach o : laid) {
                 for (int k = 0; k + 1 < o.n; k++) {
-                    float r0 = o.i[k] / LC - grid.ci * CL, c0 = o.j[k] / LC - grid.cj * CL;
-                    float r1 = o.i[k + 1] / LC - grid.ci * CL, c1 = o.j[k + 1] / LC - grid.cj * CL;
+                    float r0 = o.i[k] / LC - grid.fi * CL, c0 = o.j[k] / LC - grid.fj * CL;
+                    float r1 = o.i[k + 1] / LC - grid.fi * CL, c1 = o.j[k + 1] / LC - grid.fj * CL;
                     markNear(taken, r0, c0, r1, c1, (o.halfWidth[k] + hw) / RES + 1f);
                 }
             }
@@ -4193,7 +4410,7 @@ public final class RiverRouter {
                             if (g[t] < g[pit]) pit = t;
                             t++;
                         }
-                        float px = grid.ci * cells + path[pit] / cells + 0.5f, py = grid.cj * cells + path[pit] % cells + 0.5f;
+                        float px = grid.fi * cells + path[pit] / cells + 0.5f, py = grid.fj * cells + path[pit] % cells + 0.5f;
                         boolean known = false;
                         for (Lake lk : ponds) known |= lk.covers(px, py);
                         for (Lake lk : mine) known |= lk.covers(px, py);
@@ -4786,8 +5003,8 @@ public final class RiverRouter {
                 // the courses of the cell's other river systems, laid already
                 for (Reach o : laid) {
                     for (int k = 0; k + 1 < o.n; k++) {
-                        float r0 = o.i[k] / LC - grid.ci * CL, c0 = o.j[k] / LC - grid.cj * CL;
-                        float r1 = o.i[k + 1] / LC - grid.ci * CL, c1 = o.j[k + 1] / LC - grid.cj * CL;
+                        float r0 = o.i[k] / LC - grid.fi * CL, c0 = o.j[k] / LC - grid.fj * CL;
+                        float r1 = o.i[k + 1] / LC - grid.fi * CL, c1 = o.j[k + 1] / LC - grid.fj * CL;
                         float ohw = o.halfWidth[k];
                         markNear(closed, r0, c0, r1, c1, (ohw + o.bank[k] + hw) / RES);
                         markNear(narrow, r0, c0, r1, c1, (ohw + hw) / RES + 0.5f);
@@ -4900,10 +5117,10 @@ public final class RiverRouter {
         void markLake(boolean[] wet, Lake lk, float[] z) {
             int cells = HydroNetwork.CELL;
             for (int row = 0; row < cells; row++) {
-                float ii = grid.ci * cells + row + 0.5f;
+                float ii = grid.fi * cells + row + 0.5f;
                 if (ii < lk.minI || ii > lk.maxI) continue;
                 for (int col = 0; col < cells; col++) {
-                    float jj = grid.cj * cells + col + 0.5f;
+                    float jj = grid.fj * cells + col + 0.5f;
                     int v = row * cells + col;
                     if (jj >= lk.minJ && jj <= lk.maxJ && z[v] < lk.level && lk.covers(ii, jj)) wet[v] = true;
                 }
@@ -4960,12 +5177,12 @@ public final class RiverRouter {
             Lake lk = new Lake(grid.ci, grid.cj, level, mask);
             // no water where the lake covers ground below its level that is not in its hollow and
             // runs on, below that level, out of what it covers (it would stand above dry ground)
-            int y0 = Math.max(0, (int) Math.floor(lk.minI) - grid.ci * cells), y1 = Math.min(cells - 1, (int) Math.ceil(lk.maxI) - grid.ci * cells);
-            int x0 = Math.max(0, (int) Math.floor(lk.minJ) - grid.cj * cells), x1 = Math.min(cells - 1, (int) Math.ceil(lk.maxJ) - grid.cj * cells);
+            int y0 = Math.max(0, (int) Math.floor(lk.minI) - grid.fi * cells), y1 = Math.min(cells - 1, (int) Math.ceil(lk.maxI) - grid.fi * cells);
+            int x0 = Math.max(0, (int) Math.floor(lk.minJ) - grid.fj * cells), x1 = Math.min(cells - 1, (int) Math.ceil(lk.maxJ) - grid.fj * cells);
             for (int y = y0; y <= y1; y++) {
                 for (int x = x0; x <= x1; x++) {
                     int v = y * cells + x;
-                    if (in[v] || z[v] >= level || !lk.covers(grid.ci * cells + y + 0.5f, grid.cj * cells + x + 0.5f)) continue;
+                    if (in[v] || z[v] >= level || !lk.covers(grid.fi * cells + y + 0.5f, grid.fj * cells + x + 0.5f)) continue;
                     if (closed[v]) {
                         tarnWhy[3]++;
                         return null;
@@ -4974,7 +5191,7 @@ public final class RiverRouter {
                         int nr = y + NEIGHBOUR_R[d], nc = x + NEIGHBOUR_C[d];
                         if (nr < 0 || nc < 0 || nr >= cells || nc >= cells) return null;
                         int u = nr * cells + nc;
-                        if (z[u] < level && !lk.covers(grid.ci * cells + nr + 0.5f, grid.cj * cells + nc + 0.5f)) {
+                        if (z[u] < level && !lk.covers(grid.fi * cells + nr + 0.5f, grid.fj * cells + nc + 0.5f)) {
                             tarnWhy[3]++;
                             return null;
                         }
@@ -5092,7 +5309,7 @@ public final class RiverRouter {
                 int[] pit = toPit(new int[]{pixelOf(o.r[o.n - 1], o.c[o.n - 1])}, z, closed);
                 for (int t = 1; t < pit.length; t++) {
                     float pr = (pit[t] / cells + 0.5f) / LC, pc = (pit[t] % cells + 0.5f) / LC;
-                    o.add(pr, pc, grid.fine.at((grid.ci * CL + pr) * LC, (grid.cj * CL + pc) * LC), o.q[o.n - 1], false);
+                    o.add(pr, pc, grid.fine.at((grid.fi * CL + pr) * LC, (grid.fj * CL + pc) * LC), o.q[o.n - 1], false);
                 }
                 o.interiorEnd = o.n - 1;
                 o.pondEnd = true;
@@ -5183,7 +5400,7 @@ public final class RiverRouter {
             }
             o.interiorStart = o.size();
             for (int k = 0; k < m; k++) {
-                float ground = grid.fine.at((grid.ci * CL + pr[k]) * LC, (grid.cj * CL + pc[k]) * LC);
+                float ground = grid.fine.at((grid.fi * CL + pr[k]) * LC, (grid.fj * CL + pc[k]) * LC);
                 o.add(pr[k], pc[k], ground, pq[k], false);
             }
             int end = o.size() - 1;
@@ -5471,7 +5688,7 @@ public final class RiverRouter {
 
         /** Lowest finished ground within {@code radius} native pixels of sample (r, c)'s centre. */
         private float fineAtSample(int r, int c, float radius) {
-            return grid.fine.minAround((grid.ci * CL + r + 0.5f) * LC, (grid.cj * CL + c + 0.5f) * LC, radius);
+            return grid.fine.minAround((grid.fi * CL + r + 0.5f) * LC, (grid.fj * CL + c + 0.5f) * LC, radius);
         }
 
         /** Largest terminal lake (pixels of 30 m) a closed basin holds in one cell: about 18 km^2. */
@@ -5554,11 +5771,11 @@ public final class RiverRouter {
             if (radius < 30f) return null;
             float level = grid.at(node / CL, node % CL);
             if (grid.fine != null) {
-                level = Math.min(level, grid.fine.minAround((grid.ci * CL + r) * LC, (grid.cj * CL + c) * LC,
+                level = Math.min(level, grid.fine.minAround((grid.fi * CL + r) * LC, (grid.fj * CL + c) * LC,
                         radius / RES) - incision(q));
             }
             float lim = edge - 10f;
-            float oi = (grid.ci * CL + r) * LC, oj = (grid.cj * CL + c) * LC;
+            float oi = (grid.fi * CL + r) * LC, oj = (grid.fj * CL + c) * LC;
             return new Reach(new float[]{oi, oi + 0.01f}, new float[]{oj, oj}, new float[]{level, level},
                     new float[]{radius, radius}, new float[]{Math.max(3f, radius / 25f), Math.max(3f, radius / 25f)},
                     new float[]{bank, bank}, new float[]{lim, lim}, false);
@@ -5914,7 +6131,7 @@ public final class RiverRouter {
                     float[] nr = r.clone(), nc = c.clone();
                     for (int k = a + 1; k < b; k++) {
                         float rr = 0.5f * r[k] + 0.25f * (r[k - 1] + r[k + 1]), cc = 0.5f * c[k] + 0.25f * (c[k - 1] + c[k + 1]);
-                        float g = grid.fine.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                        float g = grid.fine.at((grid.fi * CL + rr) * LC, (grid.fj * CL + cc) * LC);
                         if (g <= ground[k - a] + SMOOTH_LIFT_M) {
                             nr[k] = rr;
                             nc[k] = cc;
@@ -5946,7 +6163,7 @@ public final class RiverRouter {
              *       {@link #STREAM_WAVE_MIN_M}; the spread of the angle gives the stream its
              *       sinuosity (K = 1 / E[cos theta] = exp(sigma^2 / 2) for a Gaussian angle), which
              *       falls with the slope as Rosgen's (1994) stream types do:
-             *       K = 1 + ({@link #STREAM_SINUOSITY} - 1) / (1 + S / 0.015): 1.45 on a
+             *       K = 1 + ({@link StreamBends#LEVEL_SINUOSITY} - 1) / (1 + S / 0.015): 1.45 on a
              *       flat floor (types C, E), 1.2 at 2 % (B), 1.1 at 5 % and 1.06 at 10 % (A),
              *       so steep mountain streams run nearly straight down their thalweg.</li>
              * </ol>
@@ -6006,7 +6223,7 @@ public final class RiverRouter {
                 float[] off = new float[N + 1];
                 for (int k = 1; k < N; k++) {
                     if (e[k] <= 0f) continue;
-                    float ni = (grid.ci * CL + R[k]) * LC, nj = (grid.cj * CL + C[k]) * LC;
+                    float ni = (grid.fi * CL + R[k]) * LC, nj = (grid.fj * CL + C[k]) * LC;
                     float best = Float.MAX_VALUE, bo = 0f;
                     for (int u = -6; u <= 6; u++) {
                         float o = u * STREAM_THALWEG_PX / 6f;
@@ -6038,7 +6255,7 @@ public final class RiverRouter {
                     while (k0 > 0 && S[k] - S[k0] < win) k0--;
                     while (k1 < N && S[k1] - S[k] < win) k1++;
                     float slope = S[k1] > S[k0] ? Math.max(0f, L[k0] - L[k1]) / (S[k1] - S[k0]) : 0f;
-                    sig[k] = (float) Math.sqrt(2.0 * Math.log(streamSinuosity(slope)))
+                    sig[k] = (float) Math.sqrt(2.0 * Math.log(StreamBends.sinuosity(slope)))
                             * (STREAM_SWING_LEAST + (1.2f - STREAM_SWING_LEAST) * (0.5f + 0.5f * vary(si, sj, 2, turn / 2.3)));
                 }
                 int hi = Math.round((grid.ci * CL + r[a]) * LC), hj = Math.round((grid.cj * CL + c[a]) * LC);
@@ -6147,7 +6364,7 @@ public final class RiverRouter {
                 // running straight down a steep slope keeps few vertices for the carver
                 boolean[] keep = new boolean[N + 1];
                 keep[0] = keep[N] = true;
-                simplify(R, C, L, 0, N, keep);
+                simplify(R, C, L, 0, N, keep, 1f);
                 Poly o = new Poly();
                 for (int k = 0; k < a; k++) o.add(r[k], c[k], lv[k], q[k], fix[k]);
                 o.interiorStart = o.size();
@@ -6160,16 +6377,43 @@ public final class RiverRouter {
                 copyFrom(o);
             }
 
+            /** The course as {@link StreamBends} laid it, less the points a straight line comes near enough to. */
+            private void take(StreamBends.Course a, StreamBends.Look look) {
+                int m = a.n;
+                float[] R = new float[m], C = new float[m];
+                for (int k = 0; k < m; k++) {
+                    R[k] = a.y[k] / SAMPLE_M;
+                    C[k] = a.x[k] / SAMPLE_M;
+                }
+                boolean[] keep = new boolean[m];
+                keep[0] = keep[m - 1] = true;
+                simplify(R, C, a.level, 0, m - 1, keep, look.line() / STREAM_SIMPLIFY_M);
+                Poly o = new Poly();
+                boolean in = a.corridorIn >= 0f, off = a.corridorOut >= 0f;
+                for (int k = 0; k < m; k++) if (keep[k]) o.add(R[k], C[k], a.level[k], a.q[k], a.corridor[k] || k == 0 && in || k == m - 1 && off);
+                o.r[0] = r[0];
+                o.c[0] = c[0];
+                // (an end that was not moved keeps its place to the last bit; a side stream's ends where it now meets its water)
+                if (Math.hypot(o.r[o.n - 1] - r[n - 1], o.c[o.n - 1] - c[n - 1]) * SAMPLE_M < 0.05) {
+                    o.r[o.n - 1] = r[n - 1];
+                    o.c[o.n - 1] = c[n - 1];
+                }
+                while (o.interiorStart < o.n - 1 && o.fix[o.interiorStart]) o.interiorStart++;
+                o.interiorEnd = o.n - 1;
+                while (o.interiorEnd > o.interiorStart && o.fix[o.interiorEnd]) o.interiorEnd--;
+                copyFrom(o);
+            }
+
             /**
              * Marks in {@code keep} the points between k0 and k1 a course needs (Douglas and
              * Peucker 1973): those further than {@link #STREAM_SIMPLIFY_M} across from the line
              * between the kept points either side, or whose water would stand more than 0.25 m off
              * the level drawn straight between them.
              */
-            private void simplify(float[] R, float[] C, float[] L, int k0, int k1, boolean[] keep) {
+            private void simplify(float[] R, float[] C, float[] L, int k0, int k1, boolean[] keep, float fine) {
                 if (k1 - k0 < 2) return;
                 float dr = R[k1] - R[k0], dc = C[k1] - C[k0], len = (float) Math.hypot(dr, dc);
-                float tol = STREAM_SIMPLIFY_M / SAMPLE_M;
+                float tol = fine == 1f ? STREAM_SIMPLIFY_M / SAMPLE_M : fine * STREAM_SIMPLIFY_M / SAMPLE_M;
                 int worst = -1;
                 float most = 0f;
                 for (int k = k0 + 1; k < k1; k++) {
@@ -6185,8 +6429,8 @@ public final class RiverRouter {
                 }
                 if (most <= 1f) return;
                 keep[worst] = true;
-                simplify(R, C, L, k0, worst, keep);
-                simplify(R, C, L, worst, k1, keep);
+                simplify(R, C, L, k0, worst, keep, fine);
+                simplify(R, C, L, worst, k1, keep, fine);
             }
 
             /** Unit normals (left of the way down, in sample units) of a resampled course, over about 10 m either way. */
@@ -6234,7 +6478,7 @@ public final class RiverRouter {
                 float edge0 = Math.min(Math.min(r0, CL - r0), Math.min(c0, CL - c0));
                 float edge = Math.min(Math.min(rr, CL - rr), Math.min(cc, CL - cc));
                 if (edge < Math.min(edge0, 1.5f / LC)) return false;
-                float g = grid.fine.atCubic((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                float g = grid.fine.atCubic((grid.fi * CL + rr) * LC, (grid.fj * CL + cc) * LC);
                 return g >= level + 0.25f && g <= Math.max(laid, level + incision(0f)) + STREAM_ALLOW_M;
             }
 
@@ -6285,11 +6529,11 @@ public final class RiverRouter {
                 // the width its banks give it (channelForm, which changes over kilometres: taken
                 // every few vertices and interpolated between)
                 int step = 8, prev = 0;
-                float fPrev = channelForm(ni(a), nj(a));
+                float fPrev = channelForm(grid.placeI(r[a]), grid.placeJ(c[a]));
                 w[0] = 2f * halfWidthM(q[a]) * fPrev;
                 for (int t = step; ; t += step) {
                     int u = Math.min(t, len - 1);
-                    float f = channelForm(ni(a + u), nj(a + u));
+                    float f = channelForm(grid.placeI(r[a + u]), grid.placeJ(c[a + u]));
                     for (int v = prev + 1; v <= u; v++) w[v] = 2f * halfWidthM(q[a + v]) * (fPrev + (f - fPrev) * (v - prev) / (float) (u - prev));
                     prev = u;
                     fPrev = f;
@@ -6420,7 +6664,7 @@ public final class RiverRouter {
                     free[x] = true;
                     wn[x] = w[t];
                     rmin[x] = rmin0 * w[t] * smoothstep(Math.max(0f, Math.min(1f, (w[t] - PLAN_MIN_W) / PLAN_MIN_W)));
-                    float g0 = grid.fine.at((grid.ci * CL + r[k]) * LC, (grid.cj * CL + c[k]) * LC);
+                    float g0 = grid.fine.at((grid.fi * CL + r[k]) * LC, (grid.fj * CL + c[k]) * LC);
                     mg[x] = Math.min(Math.min(r[k], CL - r[k]), Math.min(c[k], CL - c[k])) - 1e-3f;
                     lo[x] = Math.min(g0, lv[k]) - 0.5f;
                     hi[x] = Math.max(g0, lv[k]) + planAllow(q[k], w[t]);
@@ -6708,12 +6952,12 @@ public final class RiverRouter {
                     float[] oi = new float[m], oj = new float[m], ol = new float[m], hw = new float[m], dp = new float[m],
                             bk = new float[m], lim = new float[m], along = new float[m], curv = new float[m], braid = new float[m],
                             detail = new float[m];
-                    float form = Math.max(1f, Math.min(FORM_MAX, channelForm((grid.ci * CL + ob.r[m / 2]) * LC, (grid.cj * CL + ob.c[m / 2]) * LC)));
+                    float form = Math.max(1f, Math.min(FORM_MAX, channelForm(grid.placeI(ob.r[m / 2]), grid.placeJ(ob.c[m / 2]))));
                     float h = halfWidthM(ob.q) * form * (0.85f - 0.45f * ob.age);
                     float d = Math.max(0.6f, HydroNetwork.depth(ob.q) * (0.8f - 0.6f * ob.age));
                     for (int k = 0; k < m; k++) {
-                        oi[k] = (grid.ci * CL + ob.r[k]) * LC;
-                        oj[k] = (grid.cj * CL + ob.c[k]) * LC;
+                        oi[k] = (grid.fi * CL + ob.r[k]) * LC;
+                        oj[k] = (grid.fj * CL + ob.c[k]) * LC;
                         if (k > 0) along[k] = along[k - 1] + (float) Math.hypot(ob.r[k] - ob.r[k - 1], ob.c[k] - ob.c[k - 1]) * SAMPLE_M;
                     }
                     float L = along[m - 1];
@@ -6797,7 +7041,7 @@ public final class RiverRouter {
                             float t = j / (float) m;
                             float rr = r0 + t * (r1 - r0), cc = c0 + t * (c1 - c0);
                             insertAt(b + j, rr, cc, l0 + t * (l1 - l0), qq, false);
-                            ng[g.length + j - 1] = grid.fine.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                            ng[g.length + j - 1] = grid.fine.at((grid.fi * CL + rr) * LC, (grid.fj * CL + cc) * LC);
                         }
                         interiorEnd += m - 1;
                         g = ng;
@@ -6815,7 +7059,7 @@ public final class RiverRouter {
                             float t = j / (float) m;
                             float rr = r0 + t * (r1 - r0), cc = c0 + t * (c1 - c0);
                             insertAt(a + j - 1, rr, cc, l0 + t * (l1 - l0), qq, false);
-                            ng[j - 1] = grid.fine.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                            ng[j - 1] = grid.fine.at((grid.fi * CL + rr) * LC, (grid.fj * CL + cc) * LC);
                         }
                         interiorEnd += m - 1;
                         g = ng;
@@ -7172,14 +7416,14 @@ public final class RiverRouter {
             float[] groundUnder() {
                 int a = Math.max(0, interiorStart), b = Math.max(a, Math.min(n - 1, interiorEnd));
                 float[] g = new float[b - a + 1];
-                for (int k = a; k <= b; k++) g[k - a] = grid.fine.at((grid.ci * CL + r[k]) * LC, (grid.cj * CL + c[k]) * LC);
+                for (int k = a; k <= b; k++) g[k - a] = grid.fine.at((grid.fi * CL + r[k]) * LC, (grid.fj * CL + c[k]) * LC);
                 return g;
             }
 
             /** Whether a river's course may lie at (rr, cc): off the cell's edges and on ground in [lo, hi]. */
             private boolean planFits(float rr, float cc, float margin, float lo, float hi, float w) {
                 if (Math.min(Math.min(rr, CL - rr), Math.min(cc, CL - cc)) < margin) return false;
-                float fi = (grid.ci * CL + rr) * LC, fj = (grid.cj * CL + cc) * LC;
+                float fi = (grid.fi * CL + rr) * LC, fj = (grid.fj * CL + cc) * LC;
                 float g = grid.fine.at(fi, fj);
                 if (g < lo) return false;
                 if (g <= hi) return true;
@@ -7322,8 +7566,8 @@ public final class RiverRouter {
                     // bend squeezed against its mouth)
                     float ends = Math.min((s[k] - s[a]) / taper, (s[b] - s[k]) / (mode == SEA ? Math.max(taper, MOUTH_STRAIGHT_W * widthM / SAMPLE_M) : taper));
                     amp *= smoothstep(Math.max(0f, Math.min(1f, ends)));
-                    float gi = (grid.ci * CL + r[k]) / lambda, gj = wf(grid.cj * CL + c[k], CL) / lambda;
-                    float off = amp * meander.GetNoise(gi, gj);
+                    double gi = ExactPlaces.of(grid.ci * CL, r[k]) / lambda, gj = wf(ExactPlaces.of(grid.cj * CL, c[k]), CL) / lambda;
+                    float off = amp * meander.at(gi, gj);
                     nr[k] = r[k] + off * (-dc / len);
                     nc[k] = c[k] + off * (dr / len);
                 }
@@ -7573,14 +7817,14 @@ public final class RiverRouter {
 
             // ---------------- terrain version 3: on the finished ground ----------------
 
-            /** Native row of vertex k. */
+            /** Native row of vertex k, counted from where the cell's positions are ({@link #frame}); its place in the world is {@link Grid#placeI}. */
             float ni(int k) {
-                return (grid.ci * CL + r[k]) * LC;
+                return (grid.fi * CL + r[k]) * LC;
             }
 
-            /** Native column of vertex k. */
+            /** Native column of vertex k, like {@link #ni}. */
             float nj(int k) {
-                return (grid.cj * CL + c[k]) * LC;
+                return (grid.fj * CL + c[k]) * LC;
             }
 
             /** Lowest finished ground under the channel at vertex k (m). */
@@ -7638,9 +7882,9 @@ public final class RiverRouter {
                         // version 6: never onto higher ground (into the valley side): the push is
                         // halved until the ground there is no more than 3 m above the course's
                         float rad = Math.max(0.5f, 0.8f * halfWidthM(q[k]) / RES);
-                        float g0 = grid.fine.minAround((grid.ci * CL + r[k]) * LC, (grid.cj * CL + c[k]) * LC, rad);
+                        float g0 = grid.fine.minAround((grid.fi * CL + r[k]) * LC, (grid.fj * CL + c[k]) * LC, rad);
                         for (int t = 0; t < 4 && push > 0.05f; t++) {
-                            float g = grid.fine.minAround((grid.ci * CL + r[k] + ir[k] * push) * LC, (grid.cj * CL + c[k] + ic[k] * push) * LC, rad);
+                            float g = grid.fine.minAround((grid.fi * CL + r[k] + ir[k] * push) * LC, (grid.fj * CL + c[k] + ic[k] * push) * LC, rad);
                             if (g <= g0 + 3f) break;
                             push = t < 3 ? push * 0.5f : 0f;
                         }
@@ -7686,7 +7930,7 @@ public final class RiverRouter {
                     float best = Float.MAX_VALUE, lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
                     for (int t = -steps; t <= steps; t++) {
                         float o = steps > 0 ? lim * t / steps : 0f;
-                        float z = fg.minAround((grid.ci * CL + r[k] + o * nr[k]) * LC, (grid.cj * CL + c[k] + o * nc[k]) * LC, foot);
+                        float z = fg.minAround((grid.fi * CL + r[k] + o * nr[k]) * LC, (grid.fj * CL + c[k] + o * nc[k]) * LC, foot);
                         lo = Math.min(lo, z);
                         hi = Math.max(hi, z);
                         float cost = z + 0.015f * Math.abs(o) * SAMPLE_M;
@@ -7706,8 +7950,8 @@ public final class RiverRouter {
                 for (int k = a + 1; k < b; k++) {
                     float ends = Math.min(s[k] - s[a], s[b] - s[k]) / taper;
                     float w = smoothstep(Math.max(0f, Math.min(1f, ends)));
-                    float gi = (grid.ci * CL + r[k]) / lambda, gj = wf(grid.cj * CL + c[k], CL) / lambda;
-                    float o = off[k] + flat[k] * amp * meander.GetNoise(gi, gj);
+                    double gi = ExactPlaces.of(grid.ci * CL, r[k]) / lambda, gj = wf(ExactPlaces.of(grid.cj * CL, c[k]), CL) / lambda;
+                    float o = off[k] + flat[k] * amp * meander.at(gi, gj);
                     o = Math.max(-room[k], Math.min(room[k], o)) * w;
                     r[k] += o * nr[k];
                     c[k] += o * nc[k];
@@ -7990,12 +8234,12 @@ public final class RiverRouter {
              */
             private Poly piece(int a, int b, float[] lead, float leftLevel, float[] post, float intoLevel) {
                 Poly p = new Poly();
-                if (lead != null) p.add(lead[0] / LC - grid.ci * CL, lead[1] / LC - grid.cj * CL, leftLevel, q[a], false);
+                if (lead != null) p.add(lead[0] / LC - grid.fi * CL, lead[1] / LC - grid.fj * CL, leftLevel, q[a], false);
                 for (int k = a; k <= b; k++) {
                     float l = fix[k] ? lv[k] : Math.max(Math.min(lv[k], leftLevel), intoLevel);
                     p.add(r[k], c[k], l, q[k], fix[k]);
                 }
-                if (post != null) p.add(post[0] / LC - grid.ci * CL, post[1] / LC - grid.cj * CL, intoLevel, q[b], false);
+                if (post != null) p.add(post[0] / LC - grid.fi * CL, post[1] / LC - grid.fj * CL, intoLevel, q[b], false);
                 p.interiorStart = 0;
                 p.interiorEnd = p.n - 1;
                 return p;
@@ -8025,21 +8269,21 @@ public final class RiverRouter {
                 float reach = rad + (2f * hw + 240f) / RES;
                 if (nearestWater(w, i, j, reach, minSize, bb, deep, -Float.MAX_VALUE, k, wi, wj) == 0) {
                     // none so deep: the deepest within reach
-                    int y0 = Math.max(0, (int) Math.floor(i - reach) - fg.i0), y1 = Math.min(fg.n - 1, (int) Math.floor(i + reach) - fg.i0);
-                    int x0 = Math.max(0, (int) Math.floor(j - reach) - fg.j0), x1 = Math.min(fg.n - 1, (int) Math.floor(j + reach) - fg.j0);
+                    int y0 = Math.max(0, (int) Math.floor(i - reach) - fg.fi), y1 = Math.min(fg.n - 1, (int) Math.floor(i + reach) - fg.fi);
+                    int x0 = Math.max(0, (int) Math.floor(j - reach) - fg.fj), x1 = Math.min(fg.n - 1, (int) Math.floor(j + reach) - fg.fj);
                     deep = Float.MAX_VALUE;
                     for (int y = y0; y <= y1; y++) {
                         for (int x = x0; x <= x1; x++) {
                             int p = y * fg.n + x;
-                            float dy = fg.i0 + y + 0.5f - i, dx = fg.j0 + x + 0.5f - j;
+                            float dy = fg.fi + y + 0.5f - i, dx = fg.fj + x + 0.5f - j;
                             if (w.body[p] != bb || fg.g[p] >= deep || dy * dy + dx * dx > reach * reach) continue;
                             deep = fg.g[p];
-                            wi[k] = fg.i0 + y + 0.5f;
-                            wj[k] = fg.j0 + x + 0.5f;
+                            wi[k] = fg.fi + y + 0.5f;
+                            wj[k] = fg.fj + x + 0.5f;
                         }
                     }
                 }
-                int y = (int) Math.floor(i) - fg.i0, x = (int) Math.floor(j) - fg.j0;
+                int y = (int) Math.floor(i) - fg.fi, x = (int) Math.floor(j) - fg.fj;
                 wet[k] = w.at(i, j, minSize) == bb && fg.g[y * fg.n + x] <= deep;
                 return true;
             }
@@ -8053,20 +8297,20 @@ public final class RiverRouter {
             private int nearestWater(Water w, float i, float j, float rad, int minSize, int only, float below, float lowest,
                                      int k, float[] wi, float[] wj) {
                 FineGround fg = w.fg;
-                int y0 = Math.max(0, (int) Math.floor(i - rad) - fg.i0), y1 = Math.min(fg.n - 1, (int) Math.floor(i + rad) - fg.i0);
-                int x0 = Math.max(0, (int) Math.floor(j - rad) - fg.j0), x1 = Math.min(fg.n - 1, (int) Math.floor(j + rad) - fg.j0);
+                int y0 = Math.max(0, (int) Math.floor(i - rad) - fg.fi), y1 = Math.min(fg.n - 1, (int) Math.floor(i + rad) - fg.fi);
+                int x0 = Math.max(0, (int) Math.floor(j - rad) - fg.fj), x1 = Math.min(fg.n - 1, (int) Math.floor(j + rad) - fg.fj);
                 float best = rad * rad;
                 int bb = 0;
                 for (int y = y0; y <= y1; y++) {
                     for (int x = x0; x <= x1; x++) {
                         int p = y * fg.n + x, b = w.body[p];
                         if (b == 0 || w.size[b - 1] < minSize || only != 0 && b != only || fg.g[p] > below || w.level[b - 1] < lowest) continue;
-                        float dy = fg.i0 + y + 0.5f - i, dx = fg.j0 + x + 0.5f - j, d2 = dy * dy + dx * dx;
+                        float dy = fg.fi + y + 0.5f - i, dx = fg.fj + x + 0.5f - j, d2 = dy * dy + dx * dx;
                         if (d2 < best) {
                             best = d2;
                             bb = b;
-                            wi[k] = fg.i0 + y + 0.5f;
-                            wj[k] = fg.j0 + x + 0.5f;
+                            wi[k] = fg.fi + y + 0.5f;
+                            wj[k] = fg.fj + x + 0.5f;
                         }
                     }
                 }
@@ -8110,7 +8354,7 @@ public final class RiverRouter {
                     l = Math.min(l, oc.lv[k]);
                     add(oc.r[k], oc.c[k], l, qq, false);
                 }
-                if (meets && !oc.wet[m]) add(oc.wi[m] / LC - grid.ci * CL, oc.wj[m] / LC - grid.cj * CL, l, qq, false);
+                if (meets && !oc.wet[m]) add(oc.wi[m] / LC - grid.fi * CL, oc.wj[m] / LC - grid.fj * CL, l, qq, false);
                 interiorEnd = n - 1;
             }
 
@@ -8224,7 +8468,7 @@ public final class RiverRouter {
             /** The lowest way from vertex k into the sea as the blocks are drawn, into {@code on}; false if there is none. */
             private boolean lowWay(int k, Poly on) {
                 FineGround fg = grid.fine, shore = grid.shore();
-                int w = fg.n, from = ((int) Math.floor(ni(k)) - fg.i0) * w + (int) Math.floor(nj(k)) - fg.j0;
+                int w = fg.n, from = ((int) Math.floor(ni(k)) - fg.fi) * w + (int) Math.floor(nj(k)) - fg.fj;
                 float hw = halfWidthM(q[k]), top = Math.max(RIDGE_M, maxCut(q[k], 0f));
                 // the channel and its banks stay inside the cell (as {@link #room})
                 int pad = (int) Math.ceil((hw + bankM(hw)) / RES) + 2, lo = FineGround.PAD + pad, hi = FineGround.PAD + HydroNetwork.CELL - 1 - pad;
@@ -8331,7 +8575,7 @@ public final class RiverRouter {
                 if (bl < 1e-6f) return false;
                 br /= bl;
                 bc /= bl;
-                DeltaRCM.Ground g = (rr, cc) -> fg.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                DeltaRCM.Ground g = (rr, cc) -> fg.at((grid.fi * CL + rr) * LC, (grid.fj * CL + cc) * LC);
                 // wave exposure: how much of the sea ahead of the mouth is open and deep
                 int deep = 0, all = 0;
                 for (int a = -3; a <= 3; a++) {
@@ -8443,10 +8687,10 @@ public final class RiverRouter {
                     boolean sea = false;
                     for (int t = 0; t < (int) (3f * apexDist / 30f) && !sea; t++) {
                         // bend gradually down the slope of the plain
-                        float gi = fg.at((grid.ci * CL + rr + 0.1f) * LC, (grid.cj * CL + cc) * LC)
-                                - fg.at((grid.ci * CL + rr - 0.1f) * LC, (grid.cj * CL + cc) * LC);
-                        float gj = fg.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc + 0.1f) * LC)
-                                - fg.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc - 0.1f) * LC);
+                        float gi = fg.at((grid.fi * CL + rr + 0.1f) * LC, (grid.fj * CL + cc) * LC)
+                                - fg.at((grid.fi * CL + rr - 0.1f) * LC, (grid.fj * CL + cc) * LC);
+                        float gj = fg.at((grid.fi * CL + rr) * LC, (grid.fj * CL + cc + 0.1f) * LC)
+                                - fg.at((grid.fi * CL + rr) * LC, (grid.fj * CL + cc - 0.1f) * LC);
                         float gl = (float) Math.hypot(gi, gj);
                         if (gl > 1e-4f) {
                             dr = 0.88f * dr - 0.12f * gi / gl;
@@ -8499,7 +8743,7 @@ public final class RiverRouter {
                 float step = 30f / SAMPLE_M;
                 int steps = (int) (length / 30f);
                 for (int t = 1; t <= steps; t++) {
-                    float wob = 0.35f * meander.GetNoise((grid.ci * CL + r[n - 1]) * 3f, wf(grid.cj * CL + c[n - 1], CL) * 3f);
+                    float wob = 0.35f * meander.at(ExactPlaces.of(grid.ci * CL, r[n - 1]) * 3f, wf(ExactPlaces.of(grid.cj * CL, c[n - 1]), CL) * 3f);
                     float wr = dr - wob * dc, wc = dc + wob * dr;
                     float wl = (float) Math.hypot(wr, wc);
                     add(r[n - 1] + wr / wl * step, c[n - 1] + wc / wl * step, 0f, q[end] * (1f - 0.4f * t / steps), false);
@@ -8629,7 +8873,7 @@ public final class RiverRouter {
                     er = d == dt ? 0f : d == db ? CL : r[u];
                     ec = d == dt || d == db ? c[u] : d == dl ? 0f : CL;
                 }
-                float f = channelForm((grid.ci * CL + er) * LC, (grid.cj * CL + ec) * LC);
+                float f = channelForm(grid.placeI(er), grid.placeJ(ec));
                 float lim = (band(q[k]) - 0.5f) * SAMPLE_M - 20f;
                 return Math.min(f, Math.max(1f, 0.7f * lim / Math.max(1e-3f, halfWidthM(q[k]))));
             }
@@ -8762,8 +9006,8 @@ public final class RiverRouter {
                 }
                 boolean v4 = WorldTerrain.riverHierarchy();
                 for (int k = 0; k < m; k++) {
-                    oi[k] = (grid.ci * CL + r[k]) * LC;
-                    oj[k] = (grid.cj * CL + c[k]) * LC;
+                    oi[k] = (grid.fi * CL + r[k]) * LC;
+                    oj[k] = (grid.fj * CL + c[k]) * LC;
                     // since terrain version 4 no river stands below the sea (over low ground on
                     // its way it is at sea level)
                     ol[k] = mouth || v4 ? Math.max(0f, lv[k]) : lv[k];
@@ -8819,9 +9063,10 @@ public final class RiverRouter {
                         if (steady) {
                             // (relief version 7) the banks' share everywhere; on a crossing's
                             // corridor the share at the crossing itself, which the cell beside takes alike
-                            form = fix[k] ? corridorForm(k) : channelForm(ni(k), nj(k));
+                            // (asked for where the course was drawn, also where a wide mouth's is eased)
+                            form = fix[k] ? corridorForm(k) : channelForm(grid.placeI(this.r[k]), grid.placeJ(this.c[k]));
                         } else {
-                            form = 1f + (channelForm(ni(k), nj(k)) - 1f) * detail[k];   // as sized at a crossing's corridor
+                            form = 1f + (channelForm(grid.placeI(this.r[k]), grid.placeJ(this.c[k])) - 1f) * detail[k];   // as sized at a crossing's corridor
                         }
                         critical /= (float) Math.pow(form, 0.8);
                     }
@@ -8949,8 +9194,8 @@ public final class RiverRouter {
                 float[] s = new float[m];
                 for (int k = 1; k < m; k++) s[k] = s[k - 1] + (float) Math.hypot(r[k] - r[k - 1], c[k] - c[k - 1]) * SAMPLE_M;
                 for (int k = 0; k < m; k++) {
-                    oi[k] = (grid.ci * CL + r[k]) * LC;
-                    oj[k] = (grid.cj * CL + c[k]) * LC;
+                    oi[k] = (grid.fi * CL + r[k]) * LC;
+                    oj[k] = (grid.fj * CL + c[k]) * LC;
                     ol[k] = mouth ? Math.max(0f, lv[k]) : lv[k];
                     float h = halfWidthM(q[k]);
                     if (mouth) {
@@ -9074,11 +9319,11 @@ public final class RiverRouter {
      * (bilinear between cells, so a river crossing a cell edge keeps its width): aridity and frost
      * leave the banks bare, a wet mild climate grows them over, and a slow regional variation.
      */
-    private float channelForm(float i, float j) {
+    private float channelForm(double i, double j) {
         float s = 0f;
         for (int a = 0; a < 5; a++) {
             float di = a == 1 ? -20f : a == 2 ? 20f : 0f, dj = a == 3 ? -20f : a == 4 ? 20f : 0f;
-            var prov = com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.province((j + dj) * RES, (i + di) * RES);
+            var prov = com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.province(ExactPlaces.of(ExactPlaces.of(j + dj) * RES), ExactPlaces.of(ExactPlaces.of(i + di) * RES));
             s += switch (prov) {
                 case SANDSTONE -> 0.3f;        // sand
                 case GRANITE -> 0.15f;         // grus and coarse gravel
@@ -9088,9 +9333,9 @@ public final class RiverRouter {
                 default -> 0f;
             } / 5f;
         }
-        float u = i / HydroNetwork.CELL - 0.5f, v = j / HydroNetwork.CELL - 0.5f;
+        double u = ExactPlaces.of(i / HydroNetwork.CELL - 0.5), v = ExactPlaces.of(j / HydroNetwork.CELL - 0.5);
         int i0 = (int) Math.floor(u), j0 = (int) Math.floor(v);
-        float fu = u - i0, fv = v - j0, t = 0f, p = 0f;
+        float fu = (float) (u - i0), fv = (float) (v - j0), t = 0f, p = 0f;
         for (int a = 0; a < 2; a++) {
             for (int b = 0; b < 2; b++) {
                 HydroNetwork.Cell c = hydro.cell(i0 + a, j0 + b);
@@ -9104,7 +9349,7 @@ public final class RiverRouter {
         s += 0.35f * smoothstep(Math.max(0f, Math.min(1f, (2f - t) / 6f)));            // frost and glacial outwash
         s -= 0.3f * smoothstep(Math.max(0f, Math.min(1f, (p - 700f) / 900f)))
                 * smoothstep(Math.max(0f, Math.min(1f, (t - 2f) / 6f)));               // wet and mild: rooted banks
-        s += 0.18f * meander.GetNoise(i / 400f + 311.7f, wf(j, HydroNetwork.CELL) / 400f - 97.3f);           // reach to reach (12 km)
+        s += 0.18f * meander.at(ExactPlaces.of(i / 400.0) + 311.7f, ExactPlaces.of(wf(j, HydroNetwork.CELL) / 400.0) - 97.3f);           // reach to reach (12 km)
         return (float) Math.exp(Math.max(-0.5f, Math.min(0.8f, s)));
     }
 
@@ -9120,9 +9365,9 @@ public final class RiverRouter {
     }
 
     /** {@link #wc} for a fractional column. */
-    private static float wf(float j, int perCell) {
+    private static double wf(double j, int perCell) {
         return com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()
-                ? (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap((double) j, (double) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS * perCell)
+                ? ExactPlaces.of(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(j, (double) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS * perCell))
                 : j;
     }
 
