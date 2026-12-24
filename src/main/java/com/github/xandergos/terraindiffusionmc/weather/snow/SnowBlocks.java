@@ -523,19 +523,21 @@ public final class SnowBlocks {
 
     /**
      * The layers a column has next. {@code to}: what the land and the weather give it, {@code old}: what they gave it before
-     * (-1: not known), {@code grown}: layers fallen since, less than 0 when it thawed, {@code own}: whether it lies as it was
-     * left. Snow somebody dug or piled up changes by the difference. The rest goes to where it belongs, by what fell and one
-     * layer more: beside a new wall the wind takes snow away or brings it, no more than that at once.
+     * (-1: not known), {@code grown}: layers fallen since, 0 or less when none did and it thawed, {@code own}: whether it lies
+     * as it was left. On something new or cleared lies what fell since, no more than on the land. Snow somebody piled up
+     * changes by the difference. The rest goes to where it belongs, by what fell and one layer more: beside a new wall the
+     * wind takes snow away or brings it, no more than that at once.
      */
     static int next(int cur, int to, int old, int grown, boolean own) {
         if (to == 0) return 0;
         if (old < 0) return to;
         if (own) return Math.max(cur - Math.abs(grown) - 1, Math.min(grown < 0 ? cur : cur + grown + 1, to));
-        if (grown > 0) {   // a shovelled path: what fell since
+        if (cur >= old && to < old) return Math.max(1, cur - (old - to));   // as deep as the land's or deeper: it thaws with it
+        if (grown > 0) {   // a shovelled path, a new roof: what fell since
             int layers = Math.max(cur, Math.min(to, cur + grown));
             return to - layers <= (to + 1) / 3 ? to : layers;   // a dent no deeper than a third of the snow is blown full
         }
-        return cur >= old ? Math.max(1, cur - (old - to)) : Math.min(cur, to);
+        return Math.min(cur, to);
     }
 
     /**
@@ -582,9 +584,17 @@ public final class SnowBlocks {
             float lies = is.column(alt, sun, trees, rank), lay = was == null ? 0f : was.column(alt, sun, trees, rank);
             int deep = settled(lies, x, z, DEEP), before = was == null ? -1 : settled(lay, x, z, DEEP);
             int left = snow.left(x & 15, z & 15, y), grown = deep - before;
-            // layers that fell, wherever the wind then took them: what a cleared street or a new roof gets at least
-            int fell = lies > lay ? Math.round(lies / SnowField.LAYER_M) - Math.round(lay / SnowField.LAYER_M) : 0;
-            if (grown == 0 && fell == 0 && left < 0 || grown + fell > 0 && !falls) return;
+            // layers that fell since, wherever the wind then took them and whatever thawed: what a cleared street or a new
+            // roof gets, and no more
+            int fell = was == null ? 0 : is.fell(was, alt);
+            boolean told = fell >= 0;
+            if (!told) fell = lies > lay ? Math.round(lies / SnowField.LAYER_M) - Math.round(lay / SnowField.LAYER_M) : 0;
+            else if (before == 0 && deep > 0) fell = Math.max(1, fell);
+            if (!falls) {
+                if (grown > 0) return;
+                fell = 0;
+            }
+            if (grown == 0 && fell == 0 && left < 0) return;
             // past the depth that fills a column the snow's surface stays as even as it was then
             float full = most * SnowField.LAYER_M;
             int want = lies <= full ? Math.min(high, deep) : settled(full, x, z, high);
@@ -597,7 +607,10 @@ public final class SnowBlocks {
             if (cur == 8) cur += SnowRules.layers(chunk.getBlockState(p.set(x, y + 1, z)));
             // snow that lies as it was left follows the ground's shape, whatever was built beside it since
             boolean own = old >= 0 && cur == left;
-            if (!own && old >= 0 && grown >= 0 && deep <= Math.round(lies / SnowField.LAYER_M)) grown = fell;
+            if (!own && old >= 0) {
+                if (told) grown = fell > 0 ? fell : Math.min(0, grown);
+                else if (grown >= 0 && deep <= Math.round(lies / SnowField.LAYER_M)) grown = fell;
+            }
             if (own ? want == cur && (grown < 0 || cur <= shape.sure(x & 15, z & 15)) : grown == 0 || want == old && (grown < 0 || cur >= want)) {
                 if (cur == want) snow.leave(x & 15, z & 15, y, cur);
                 return;

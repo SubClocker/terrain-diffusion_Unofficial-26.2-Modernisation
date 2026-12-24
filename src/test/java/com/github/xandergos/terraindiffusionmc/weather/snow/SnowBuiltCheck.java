@@ -92,10 +92,38 @@ public class SnowBuiltCheck {
 
         /** The weather brings the snow to this depth (m). */
         void to(double depth) {
-            SnowField f = even(depth);
+            to(depth, -1, 0);
+        }
+
+        /** The same, with what fell since the end of last summer (mm of water, -1: not told) in a winter of this number. */
+        void to(double depth, double fallen, int winter) {
+            SnowField f = even(depth, fallen, winter);
             SnowBlocks.Column c = new SnowBlocks.Column(level, chunk, snow, shape(), lies, f, true, false);
             for (int k = 0; k < 256; k++) c.lay(k & 15, k >> 4, Math.round(255 * snow.lie.rank(k & 15, k >> 4, k & 15, k >> 4)) / 255f);
             lies = f;
+        }
+
+        /** To this depth and count in steps of a millimetre. */
+        void on(double from, double depth, double fell, double fallen) {
+            int n = (int) Math.ceil(Math.max(Math.abs(depth - from) / 0.03, fallen - fell));
+            for (int k = 1; k <= n; k++) to(from + (depth - from) * k / n, fell + (fallen - fell) * k / n, 1);
+        }
+
+        /** The hut's roof and the shovelled row: {layers on the roof, its bare columns, layers in the row, those of the land there}. */
+        int[] fresh(Place land) {
+            int[] n = new int[4];
+            for (int k = 0; k < 256; k++) {
+                int x = k & 15, z = k >> 4;
+                if (SnowBuiltCheck.hut(x, z)) {
+                    n[0] += layers(x, z);
+                    if (layers(x, z) == 0) n[1]++;
+                }
+                if (z == PATH) {
+                    n[2] += layers(x, z);
+                    n[3] += land.layers(x, z);
+                }
+            }
+            return n;
         }
 
         /** To this depth in steps of a quarter of a layer, as the world follows the weather. */
@@ -132,11 +160,11 @@ public class SnowBuiltCheck {
     }
 
     /** Snow of one depth (m) at every height, on open ground without bare spots. */
-    private static SnowField even(double depth) {
+    private static SnowField even(double depth, double fallen, int winter) {
         int[] a = SnowField.flat(0, 12).pack();
-        int stride = 2 * SnowBand.KINDS + 1;
+        int stride = 2 * SnowBand.KINDS + 2, fell = fallen < 0 ? 0 : 8000 * (1 + winter % 3) + (int) Math.round(fallen);
         for (int q = 0; q < 12 * stride; q++) {
-            int v = q % stride < SnowBand.KINDS ? (int) Math.round(1000 * depth) : q % stride < 2 * SnowBand.KINDS ? 1000 : 0;
+            int v = q % stride < SnowBand.KINDS ? (int) Math.round(1000 * depth) : q % stride < 2 * SnowBand.KINDS ? 1000 : q % stride == stride - 1 ? fell : 0;
             a[1 + q / 2] = q % 2 == 0 ? a[1 + q / 2] & 0xffff0000 | v : a[1 + q / 2] & 0xffff | v << 16;
         }
         return SnowField.unpack(a);
@@ -258,6 +286,80 @@ public class SnowBuiltCheck {
         ok(left == 0, "and none after the thaw: " + left);
     }
 
+    /**
+     * On something new lies the lesser of what lies on the land and what fell since it was built: when the land's snow went
+     * and came again unseen, when it only thawed, when it was built while snow fell, and in the winter after.
+     */
+    private static void sinceBuilt() {
+        double t = 0.1;   // a layer of snow, 12 mm fallen: a hut, then two months away
+        Place a = new Place(), b = new Place();
+        a.to(t, 12, 1);
+        a.hut();
+        a.to(t, 60, 1);
+        b.to(t, 60, 1);
+        int[] n = a.fresh(b);
+        ok(n[1] == 0, "snow that went and came again, as deep as before, lies on a roof built between: " + n[1] + " of 36 columns bare");
+        ok(even(t, 12, 1).differs(even(t, 60, 1)) >= 0.25f && even(t, 12, 1).differs(even(t, 13, 1)) < 0.25f && even(0, 12, 1).differs(even(0, 60, 1)) == 0f,
+                "and a chunk is looked at for it, not for a millimetre and not where none lies");
+
+        a = new Place();
+        b = new Place();
+        a.to(0.6, 80, 1);
+        b.to(0.6, 80, 1);
+        a.hut();
+        a.shovel(PATH);
+        a.on(0.6, 0.35, 80, 80);
+        b.on(0.6, 0.35, 80, 80);
+        n = a.fresh(b);
+        ok(n[0] == 0 && n[2] == 0 && n[3] > 20, "where it only thaws a new roof and a shovelled path stay bare: " + n[0] + " and " + n[2] + " layers (land " + n[3] + ")");
+
+        for (int fell : new int[]{4, 16, 32}) {   // built while it snows: this much falls after
+            a = new Place();
+            b = new Place();
+            a.on(0, 0.5, 0, 50);
+            b.on(0, 0.5, 0, 50);
+            a.hut();
+            a.shovel(PATH);
+            a.on(0.5, 0.5 + 0.008 * fell, 50, 50 + fell);
+            b.on(0.5, 0.5 + 0.008 * fell, 50, 50 + fell);
+            n = a.fresh(b);
+            double want = fell * 0.008 / 0.125;
+            ok(n[0] == (fell < 8 ? 0 : 36) && Math.abs(n[2] / 16.0 - want) <= 0.7 && n[2] < n[3] - 30,
+                    "built while it snows, " + fell + " mm more fall: " + n[0] + " of 36 columns of the roof white, " + n[2] / 16.0 + " layers in the shovelled path for "
+                            + want + " fallen (land " + n[3] / 16.0 + ")");
+        }
+
+        for (double[] next : new double[][]{{0.3, 45}, {0.6, 80}, {0.8, 200}}) {   // left in one winter, seen again in the next
+            a = new Place();
+            b = new Place();
+            a.to(0.6, 80, 1);
+            a.hut();
+            a.shovel(PATH);
+            b.hut();
+            a.to(next[0], next[1], 2);
+            b.to(next[0], next[1], 2);
+            for (int k = 0; k < 8; k++) {
+                a.to(next[0], next[1] + 0.01 * k, 2);
+                b.to(next[0], next[1] + 0.01 * k, 2);
+            }
+            int[] d = unlike(a, b);
+            n = a.fresh(b);
+            int least = 0;   // what the wind drifted up higher than all that fell is not laid at once
+            for (int x = 0; x < 16; x++) least += Math.min(b.layers(x, PATH), (int) Math.round(next[1] * 0.008 / 0.125));
+            ok(n[1] == 0 && n[2] >= least && n[2] <= n[3], "a year later with " + next[0] + " m, " + next[1] + " mm fallen that winter: " + n[1] + " columns of the roof bare, " + n[2] + " layers in last winter's path of the land's " + n[3]
+                    + " (" + (d[0] + d[1]) + " columns unlike in all)");
+        }
+
+        a = new Place();   // the count without a gap: what is built in autumn has the winter's snow like the land's roofs
+        b = new Place();
+        a.hut();
+        b.hut();
+        a.on(0, 0.6, 0, 90);
+        b.to(0.6, 90, 1);
+        n = unlike(a, b);
+        ok(n[0] + n[1] == 0, "a hut from before the winter is as white as one that always stood: " + (n[0] + n[1]) + " columns differ");
+    }
+
     private static void saved() {
         Place a = new Place();
         a.on(0, 0.5);
@@ -329,6 +431,7 @@ public class SnowBuiltCheck {
         newGround();
         path(false);
         path(true);
+        sinceBuilt();
         saved();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
         if (fails > 0) System.exit(1);

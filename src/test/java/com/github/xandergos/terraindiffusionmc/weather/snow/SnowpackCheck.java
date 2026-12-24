@@ -29,6 +29,7 @@ public class SnowpackCheck {
         WeatherModel m = new WeatherModel(4940325895194806924L);
         past(m);
         joins(m);
+        fallen(m);
         columns(m);
         settles();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
@@ -122,7 +123,8 @@ public class SnowpackCheck {
     private static void joins(WeatherModel m) {
         // {annual mean at 1000 m, rain mm, BIO4, BIO15}
         float[][] climates = {{2f, 1500f, 700f, 40f}, {-3f, 600f, 1200f, 50f}, {6f, 2200f, 550f, 60f}, {-9f, 400f, 1300f, 70f}};
-        double worst = 0, worstSave = 0;
+        double worst = 0, worstSave = 0, fell = 0, most = 0;
+        boolean told = true;
         boolean read = true;
         String where = "";
         for (int c = 0; c < climates.length; c++) {
@@ -143,16 +145,67 @@ public class SnowpackCheck {
                                     k / SnowBand.KINDS * 100, v.depth()[k], f.depth()[k]);
                         }
                     }
+                    for (int k = 0; k < v.n(); k++) {
+                        fell = Math.max(fell, Math.abs(v.fallen()[k] - f.fallen()[k]) / Math.max(200, f.fallen()[k]));
+                        most = Math.max(most, v.fallen()[k]);
+                    }
+                    told &= v.winter() == f.winter();
                     SnowNode back = new SnowNode(c, 0, p);
                     read &= back.unpack(seen.pack());
                     SnowNode.View b = back.bring(m, at(h + 1), 0, 30, null), a = seen.bring(m, at(h + 1), 0, 30, null);
                     h++;
                     for (int k = 0; k < a.depth().length; k++) worstSave = Math.max(worstSave, Math.abs(a.depth()[k] - b.depth()[k]));
+                    for (int k = 0; k < a.n(); k++) worstSave = Math.max(worstSave, Math.abs(a.fallen()[k] - b.fallen()[k]));
+                    told &= a.winter() == b.winter();
                 }
             }
         }
         ok(worst < 1, String.format(Locale.ROOT, "land lived in and land just reckoned: at most %.2f of a layer (or of an eighth of the depth) apart: %s", worst, where));
+        ok(told && fell < 0.1 && most > 200, String.format(Locale.ROOT, "what fell since the summer is told alike: at most %.1f %% apart, up to %.0f mm", 100 * fell, most));
         ok(read && worstSave < 0.002, String.format(Locale.ROOT, "saved and read back: %.5f m", worstSave));
+    }
+
+    /** The count of what fell: it begins anew once a year, on the same day for land lived in and land just reckoned. */
+    private static void fallen(WeatherModel m) {
+        WeatherModel.Place p = WeatherModel.place(0, 0, 1500f, -2f, 1000f, 700f, 40f);
+        SnowNode n = new SnowNode(0, 0, p);
+        int anew = 0;
+        float last = 0, before = 0, apart = 0;
+        int winter = 0;
+        boolean alike = true;
+        for (long h = (365 + 100) * 24L; h < (365 + 480) * 24L; h += 5) {
+            SnowNode.View v = n.bring(m, at(h), 20, 24, null);
+            if (last > 0 && (v.fallen()[4] < last || v.winter() != winter)) {
+                anew++;
+                before = last;
+                alike &= v.fallen()[4] < last && v.winter() == winter + 1;
+            }
+            if (h % 24 == 0) {
+                SnowNode.View f = new SnowNode(0, 0, p).bring(m, at(h), 20, 24, null);
+                alike &= f.winter() == v.winter();
+                apart = Math.max(apart, Math.abs(f.fallen()[4] - v.fallen()[4]) / Math.max(200, f.fallen()[4]));
+            }
+            last = v.fallen()[4];
+            winter = v.winter();
+        }
+        ok(anew == 1 && alike && apart < 0.1 && before > 200, String.format(Locale.ROOT,
+                "the count begins anew once a year (%d), after %.0f mm, on land just reckoned too (at most %.1f %% apart)", anew, before, 100 * apart));
+        SnowNode.Saved s = n.pack();
+        SnowNode old = new SnowNode(0, 0, p);
+        int five = 5;   // a world of preview 38 ends before the count: five bands and the winter's number
+        boolean read = old.unpack(new SnowNode.Saved(0, 0, s.hour(), java.util.Arrays.copyOf(s.state(), s.state().length - five - 1)));
+        SnowNode.View a = n.view(), b = old.view();
+        SnowField f = SnowField.blend(new SnowNode.View[]{a}, new double[]{1}, 20, 24), g = SnowField.blend(new SnowNode.View[]{b}, new double[]{1}, 20, 24);
+        ok(read && b.fallen()[2] < 0 && java.util.Arrays.equals(a.depth(), b.depth()) && f.fell(g, 2200) == -1 && g.fell(f, 2200) == -1 && f.fell(f, 2200) == 0,
+                "a point saved by preview 38 reads, and says that it does not know what fell");
+        int[] v = f.pack(), w = new int[1 + (5 * 13 + 1) / 2];
+        w[0] = v[0];
+        for (int k = 0; k < 5; k++) for (int c = 0; c < 13; c++) {
+            int x = v[1 + (14 * k + c) / 2] >>> ((14 * k + c) % 2 * 16) & 0xffff, at = 13 * k + c;
+            w[1 + at / 2] |= x << at % 2 * 16;
+        }
+        SnowField h = SnowField.unpack(w);
+        ok(h != null && h.equals(g), "so does a chunk of it");
     }
 
     private static void columns(WeatherModel m) {
