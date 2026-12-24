@@ -341,6 +341,7 @@ public final class WorldChangeCheck {
                 int T = Terrain.size(), x = Math.floorDiv(l.x(), T) * T, z = Math.floorDiv(l.z(), T) * T;
                 yield () -> {
                     step();
+                    SettlementIndex.checkStamp();   // (the mod notes roads for a world only once its settings have been looked at)
                     RoadBook.note(Home.now(), r.x0, r.z0, r);
                     write(Home.now(), x, z, r);
                 };
