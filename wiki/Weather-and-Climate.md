@@ -441,14 +441,27 @@ Snow deepens through a storm, settles over the following days, and melts from th
 | Trees | Branches catch part of the snow (it shows as a white layer on the leaves, falls off in a day or two of mild weather or wind, and partly evaporates). Under trees there is less snow, and it melts later. |
 | `/td-date` | Moving the date by hand gives the snow of the new date. |
 
-**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most on even ground. Snow evens the ground out: a block that stands out carries less than the flat around it, a hollow and the foot of a step carry more (up to a second block on top of a full one), and what one column loses its neighbours get. The wind of the winter storms scours the tops of boulders and humps, leaves a shallow moat before them and drifts the snow up behind them. Ledges in steep rock keep a thin cover, and snow slopes down towards buildings. Where the bare ground can be walked up, the snow on it can be too. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
+**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most on even ground. Snow evens the ground out: a block that stands out carries less than the flat around it, a hollow and the foot of a step carry more (up to a second block on top of a full one), and what one column loses its neighbours get. The wind of the winter storms scours the tops of boulders and humps, leaves a shallow moat before them and drifts the snow up behind them. Ledges in steep rock keep a thin cover, and snow slopes down towards buildings. Where the bare ground can be walked up, the snow on it can be too, also beside trees, walls and streets, where it lies thin. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
 
 - Snow never replaces anything but air and small wild plants, low shrubs (heather, bilberry, dwarf birch), stones and litter. Those vanish under snow as deep as they are high and come back when it melts.
 - Crops and farmland get no snow. On and against anything built the snow is one layer deep and rises from there; the block before a door counts as built whatever the walls are made of, so the way out of a house is never steep. Against a tree trunk it is two layers.
 - It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow (from about 39°, over at least six blocks).
+- What you build in winter starts without snow and gets only what falls from then on, up to the depth of the land around it. The count starts anew each autumn, so last winter's house is as white as an old one.
 - A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
+- A dent no deeper than a third of the snow is blown full at the next snowfall, so ground you cleared of its first thin snow does not show later.
+- Build a house in deep snow and the snow at its walls goes down to one layer, bit by bit as the weather goes on.
 - Grass lives on under deep snow.
 - Creatures looking for a way count the snow they would stand on. A bank with three or more layers beside a path is too high to jump onto from it, so they go round; without this, villagers and animals would jump at it for ever. This holds for all creatures, and only in this mod's worlds.
+
+**On roofs and paths.** Stairs, lower slabs, paths and tilled ground cannot carry the game's snow layers, so the snow on them is drawn only: there is no block, and you walk through it.
+
+| Surface | Snow drawn on it |
+|---|---|
+| Lower slabs (flat roofs) | 0.8 of the depth on open ground |
+| Stairs (roofs of 45°) | 0.4 of it: snow slides off steep roofs. Between 30° and 60° the share falls to nothing. This is the rule used by engineers for roof snow, from general knowledge |
+| Paths, tilled ground | As much as one snow layer beside them |
+
+It needs open sky, stays off near lamps and other light, and follows the winter as it deepens and melts. The server tells each player how deep the snow lies around them, so a server without the mod's weather shows bare roofs. Where a resource pack gives a stair or slab another shape, nothing is drawn. Switch: **Snow on Roofs and Paths** in the settings under Grass and Leaves.
 
 The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying; snow that lies still melts. `weather.snowpack.max_layers` sets a lower limit than 8, which then holds in hollows too. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
 

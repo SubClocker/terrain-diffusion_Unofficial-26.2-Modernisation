@@ -34,7 +34,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *     region is made and asked after its last value; written into the home's folder
  * <li>settlement_maps/&lt;id&gt;.dat: the planner takes the folder before it plans, and drops the map with the plan
  * <li>the settlements' book (Minecraft's saved data): the planner holds the book of the world it plans for
- * <li>Minecraft's saved data (weather clock, snowpack, indoor melt, the world's settings): the world's own, server thread only
+ * <li>Minecraft's saved data (weather clock, indoor melt, the world's settings): the world's own, server thread only
+ * <li>the snowpack's points (also Minecraft's saved data): written by the snow's thread too, which takes the save and the number
+ *     when its work is handed over
  * </ul>
  */
 public final class WorldCaches {

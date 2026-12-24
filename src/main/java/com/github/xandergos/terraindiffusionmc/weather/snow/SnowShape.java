@@ -32,8 +32,11 @@ final class SnowShape {
      * (half as much two blocks on, and all of it less at one a block high).
      */
     private static final float SCOURS = 0.45f, MOAT = 0.2f, DRIFT = 0.5f;
-    /** Layers of difference that a step up can be and still be walked (1.25 blocks). */
-    private static final int WALKED = 10;
+    /**
+     * Layers of difference that a step up can be and still be walked (1.25 blocks), and how many such steps in a row, away
+     * from something built or a trunk, are looked at.
+     */
+    private static final int WALKED = 10, STAIRS = 4;
 
     /**
      * What a column is: not known, or carrying neither snow nor counting as rock (water, trunks); land; something built or
@@ -57,11 +60,13 @@ final class SnowShape {
     private final short[] h = new short[SIDE * SIDE];
     private final byte[] kind = new byte[SIDE * SIDE];
     private int base = Integer.MIN_VALUE;
+    /** Whether anything built is near, and any trunk. */
+    private boolean built, wood;
     /** Whether snow holds on a column. */
     private final boolean[] holds = new boolean[SIDE * SIDE];
     private float[] d = new float[SIDE * SIDE], o = new float[SIDE * SIDE];
     /** The share of the mean depth of each column, in 1/64, and the most layers beside buildings. */
-    private final byte[] share = new byte[256], most = new byte[256];
+    private final byte[] share = new byte[256], most = new byte[256], sure = new byte[256];
 
     /** @param wind where the winds of winter blow to, radians from +X towards +Z */
     SnowShape(int x0, int z0, double wind) {
@@ -98,7 +103,8 @@ final class SnowShape {
             for (int i = 0; i < SIDE; i++) {
                 int v = g.at(x0 - RIM + i, z0 - RIM + j), at = j * SIDE + i;
                 kind[at] = (byte) (v & 3);
-                if ((v & 3) == NONE) continue;
+                if ((v & 3) == BUILT) built = true;
+                else if ((v & 3) != LAND) wood = true;
                 if (base == Integer.MIN_VALUE) base = v >> 2;
                 h[at] = (short) Math.max(-30000, Math.min(30000, (v >> 2) - base));
             }
@@ -117,6 +123,7 @@ final class SnowShape {
                     int x = x0 - RIM + q % SIDE, y = base + h[at] + 1, z = z0 - RIM + q / SIDE;
                     if (!g.door(x, y, z) && !g.door(x, y + 1, z)) continue;
                     kind[at] = BUILT;
+                    built = true;
                     break;
                 }
             }
@@ -228,7 +235,7 @@ final class SnowShape {
     /** The most layers a column may carry by itself: beside buildings, and where one steps up to it from bare rock. */
     private int mostAt(int at) {
         int near = 3, m = 16;
-        for (int j = -2; j <= 2; j++)
+        for (int j = -2; built && j <= 2; j++)
             for (int i = -2; i <= 2; i++) if (kind[at + j * SIDE + i] == BUILT) near = Math.min(near, Math.max(Math.abs(i), Math.abs(j)));
         if (near < 3) m = near == 0 ? 1 : 3 * near;
         for (int k = 0; k < 4; k++) {
@@ -242,28 +249,63 @@ final class SnowShape {
         return k == 0 ? 1 : k == 1 ? -1 : k == 2 ? SIDE : -SIDE;
     }
 
+    /**
+     * The fewest layers a column has when much snow lies and it may carry {@code m}: a street can be bare and a path is a
+     * little lower than a block; against a wall lies one layer, against a trunk two.
+     */
+    private int fewest(int at, int m) {
+        if (kind[at] == BUILT) return 0;
+        for (int k = 0; (built || wood) && k < 4; k++) {
+            int q = at + around(k);
+            if (kind[q] == BUILT && h[q] > h[at]) return 1;
+            if (kind[q] == NONE && h[q] > h[at] || kind[q] == TAKEN && h[q] == h[at]) m = Math.min(m, 2);
+        }
+        return m;
+    }
+
+    /** Whether one walks up from q to a column, a block at most, so that the snow must let one, too. */
+    private boolean leadsUp(int q, int at) {
+        int up = h[at] - h[q];
+        return up >= 0 && up <= 1 && kind[q] != NONE && (holds[q] || !land(q));
+    }
+
     private void finish() {
-        byte[] m = new byte[SIDE * SIDE];
-        for (int j = RIM - 1; j <= RIM + 16; j++) {
-            for (int i = RIM - 1; i <= RIM + 16; i++) {
+        // the most layers by itself, and then where the ground lets one walk up, step by step away from streets, walls and trunks
+        byte[] m = new byte[SIDE * SIDE], n = new byte[SIDE * SIDE];
+        boolean less = wood;
+        for (int j = RIM - STAIRS; j < RIM + 16 + STAIRS; j++) {
+            for (int i = RIM - STAIRS; i < RIM + 16 + STAIRS; i++) {
                 int at = j * SIDE + i;
-                o[at] = shareAt(at);
                 m[at] = (byte) mostAt(at);
+                less |= m[at] < 16;
             }
         }
-        for (int c = 0; c < 256; c++) {
-            int at = (RIM + (c >> 4)) * SIDE + RIM + (c & 15), l = m[at];
-            float v = o[at];
-            if (kind[at] == LAND) {   // where the ground lets one walk up, the snow does too
-                for (int k = 0; k < 4; k++) {
-                    int q = at + around(k), up = h[at] - h[q];
-                    if (kind[q] == NONE || !holds[q] && land(q) || up < 0 || up > 1) continue;
-                    v = Math.min(v, o[q] + (WALKED - 8 * up) / 8f);
-                    l = Math.min(l, m[q] + WALKED - 8 * up);
+        for (int rim = STAIRS - 1; less && rim >= 0; rim--) {
+            for (int j = RIM - rim; j < RIM + 16 + rim; j++) {
+                for (int i = RIM - rim; i < RIM + 16 + rim; i++) {
+                    int at = j * SIDE + i, l = m[at];
+                    for (int k = 0; k < 4 && kind[at] == LAND; k++) {
+                        int q = at + around(k);
+                        if (leadsUp(q, at)) l = Math.min(l, fewest(q, m[q]) + WALKED - 8 * (h[at] - h[q]));
+                    }
+                    n[at] = (byte) l;
                 }
             }
+            byte[] t = m;
+            m = n;
+            n = t;
+        }
+        for (int j = RIM - 1; j <= RIM + 16; j++) for (int i = RIM - 1; i <= RIM + 16; i++) o[j * SIDE + i] = shareAt(j * SIDE + i);
+        for (int c = 0; c < 256; c++) {
+            int at = (RIM + (c >> 4)) * SIDE + RIM + (c & 15);
+            float v = o[at];
+            for (int k = 0; k < 4 && kind[at] == LAND; k++) {
+                int q = at + around(k);
+                if (leadsUp(q, at)) v = Math.min(v, o[q] + (WALKED - 8 * (h[at] - h[q])) / 8f);
+            }
             share[c] = (byte) Math.min(127, Math.round(64f * v));
-            most[c] = (byte) l;
+            most[c] = m[at];
+            sure[c] = (byte) (kind[at] == BUILT ? 1 : fewest(at, m[at]));
         }
     }
 
@@ -280,5 +322,10 @@ final class SnowShape {
     /** The most layers a column may carry with what is built near it. */
     int most(int dx, int dz) {
         return most[dx | dz << 4];
+    }
+
+    /** Layers that nothing beside the column can forbid: past them its blocks have to be asked. */
+    int sure(int dx, int dz) {
+        return sure[dx | dz << 4];
     }
 }

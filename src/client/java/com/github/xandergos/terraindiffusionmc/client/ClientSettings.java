@@ -190,7 +190,7 @@ public final class ClientSettings {
     }
 
     /** Short grass on ground blocks and shaggy leaves (client/foliage): drawn only; density and height in percent, range in chunks. */
-    private static boolean shortGrass = true, shaggyLeaves = true;
+    private static boolean shortGrass = true, shaggyLeaves = true, roofSnow = true;
     private static int shortGrassDensity = 100, shortGrassHeight = 100, shaggyLeavesDensity = 100, foliageDetailDistance = 8;
 
     public static boolean shortGrass() {
@@ -210,6 +210,17 @@ public final class ClientSettings {
     public static void setShaggyLeaves(boolean on) {
         if (on == shaggyLeaves) return;
         shaggyLeaves = on;
+        foliageDetailChanged();
+    }
+
+    /** Snow drawn on roofs and paths (client/foliage/SnowCapModel). */
+    public static boolean roofSnow() {
+        return roofSnow;
+    }
+
+    public static void setRoofSnow(boolean on) {
+        if (on == roofSnow) return;
+        roofSnow = on;
         foliageDetailChanged();
     }
 
