@@ -48,6 +48,9 @@ public final class SettlementPlan {
     }
 
     public final List<Stand> stands = new ArrayList<>();
+    /** Beds in the houses, and by place (packed) those people of the houses who are not there at the start. */
+    public int beds;
+    final it.unimi.dsi.fastutil.longs.LongOpenHashSet away = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
 
     /**
      * A square: its corners clockwise, its walking level in the middle, with which entry of the history it was laid out, and
@@ -123,8 +126,12 @@ public final class SettlementPlan {
 
     public final List<Street> streets = new ArrayList<>();
     public final List<BuildingSite> buildings = new ArrayList<>();
+    /** Before the inns and taverns, where {@link #buildings} are not known any more ({@link RoadBook}); else null. */
+    List<net.minecraft.core.BlockPos> rests;
     /** The light of a port, or null; the last of {@link #buildings}. */
     public BuildingSite light;
+    /** Whether something was missing: the plan is not kept, and nothing that is made of it either. */
+    boolean less;
     /** What will be built next if the settlement grows, in this order; their ground is kept open. */
     public final List<BuildingSite> next = new ArrayList<>();
     /** Bridges in the settlement, by kind (for tools). */

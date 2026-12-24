@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+
 /**
  * Small-scale relief below the diffusion model's 30 m pixel, for worlds with
  * {@link com.github.xandergos.terraindiffusionmc.world.WorldRelief#DETAILED} relief.
@@ -131,15 +133,15 @@ final class ReliefDetail {
                 if (gentle > 0f) {
                     // broad swells (~110 m and ~50 m): a block or so of rise and fall, no fine pimpling
                     float wx = (float) (mx / 420.0), wz = (float) (mz / 420.0);
-                    float sx = (float) (mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
-                    float sz = (float) (mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
-                    float micro = (gullies ? 3.2f : 2.4f - 1.9f * smoothstep(0.05f, 0.18f, slope)) * SWELL.GetNoise(sx, sz);
+                    double sx = ExactPlaces.of(mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
+                    double sz = ExactPlaces.of(mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
+                    float micro = (gullies ? 3.2f : 2.4f - 1.9f * smoothstep(0.05f, 0.18f, slope)) * SWELL.at(sx, sz);
                     if (glacial != null) {
                         int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
                         float hum = glacial[H * W + ir * W + ic], ket = glacial[2 * H * W + ir * W + ic];
                         if (hum > 0f) {
                             // hummocky moraine (dead-ice topography): rounded mounds, sharper hollows
-                            float h = HUMMOCK.GetNoise((float) (mx / 48.0), (float) (mz / 48.0));
+                            float h = HUMMOCK.at(mx / 48.0, mz / 48.0);
                             micro += hum * 4.5f * (h > 0f ? h : 1.6f * h);
                         }
                         // kettle holes, where blocks of buried ice melted out: round bowls 25-90 m across

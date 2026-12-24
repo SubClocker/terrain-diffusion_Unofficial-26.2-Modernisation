@@ -275,9 +275,9 @@ abstract class PlanStreets extends PlanMarket {
                 boolean edge = q.edge(a, k);
                 l.claim(x, z, edge ? Layout.QUAY_EDGE : Layout.QUAY, L, 0);
                 double u = SettlementIndex.unit(SettlementIndex.mix(s.seed() + 9, x, z)), v = Layout.noise(x, z, 5, s.seed());
-                boolean slab = !edge && u < 0.5;
+                boolean slab = !edge && u < (v < 0.42 ? 0.06 : v < 0.5 ? 0.45 : 0.9);   // relaid here and there with the second stone, in patches; light stone in the kerb only
                 BlockState top = switch (q.kind) {
-                    case STONE -> edge || Math.floorMod(a, 6) == 0 ? stones.flag() : Math.floorMod(a + (k & 1) * 3, 6) == 3 ? stones.other() : u < 0.08 * damp ? stones.mossy() : stones.sett();
+                    case STONE -> edge ? stones.flag() : slab ? stones.other() : u > 1 - 0.1 * damp ? stones.mossy() : stones.sett();
                     case TIMBER -> edge || k == f - 1 ? pal.planks() : paved ? stones.sett() : Things.s(Blocks.GRAVEL);
                     case RUBBLE -> edge ? stones.sett() : v < 0.3 ? Things.s(Blocks.DIRT_PATH) : u < 0.12 ? Things.s(Blocks.COBBLESTONE) : Things.s(Blocks.GRAVEL);
                     default -> edge ? Things.s(Blocks.COARSE_DIRT) : v < 0.4 ? Things.s(Blocks.GRAVEL) : Things.s(Blocks.DIRT_PATH);
@@ -294,6 +294,8 @@ abstract class PlanStreets extends PlanMarket {
 
     /** Builds what stands of a quay, as one would: its wall or piles from the bed up, the fill behind, then the surface. */
     void wall(Quay q) {
+        // light stone does not darken where it is wet: there the foot of the wall is laid of a harder, darker one
+        boolean light = pal.rubbleStem().contains("sandstone") || pal.rubbleStem().contains("mud") || pal.rubbleStem().equals("diorite");
         for (int a = q.a0; a <= q.a1; a++) {
             if (!q.at(a)) continue;
             int f = q.frontAt(a);
@@ -309,7 +311,7 @@ abstract class PlanStreets extends PlanMarket {
                     int over = y - q.waterY + 1;
                     double wetness = Stonework.damp(pal, over + 1, q.sea, false, 0);
                     l.o.set(x, y, z, switch (q.kind) {
-                        case STONE -> edge || open ? Stonework.block(pal, edge && over >= 0 ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.3) : pal.rubble();
+                        case STONE -> light && edge && over <= 1 && y >= q.waterY - 3 ? foot(x, y, z, over) : edge || open ? Stonework.block(pal, edge && over >= 0 ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.3) : pal.rubble();
                         case RUBBLE -> edge || open ? Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.5) : pal.rubble();
                         case TIMBER -> !edge ? pal.rubble() : post ? pal.log() : pal.planks();
                         default -> !edge ? Things.s(Blocks.DIRT) : post ? pal.log() : Things.s(Blocks.PACKED_MUD);
@@ -322,6 +324,12 @@ abstract class PlanStreets extends PlanMarket {
             }
         }
         l.o.stage = 0;
+    }
+
+    /** A stone of the dark foot of a quay wall, mossy at the water's level. */
+    private BlockState foot(int x, int y, int z, int over) {
+        double u = SettlementIndex.unit(SettlementIndex.mix(s.seed() + 17 + y, x, z));
+        return over < 1 && u < 0.45 * damp ? stones.mossy() : u > 0.72 ? stones.other() : stones.sett();
     }
 
     // ================================================================================================ the crossing
@@ -359,9 +367,13 @@ abstract class PlanStreets extends PlanMarket {
                         skew += Math.abs(m - 6) / 16.0;
                     }
                     double k = 1.1 * w + 14 * skew + 0.3 * off + 1.5 * Math.abs(ga - gb) + 1.5 * Math.max(0, Math.max(ga, gb) - wl - 4);
+                    if (k >= bc) continue;
+                    Crossing here = new Crossing(ax, cross, u0, e, wl);
+                    // a town wants room for houses on both banks
+                    if (n >= 14) k += 40 * Math.max(0, 0.4 - Math.min(ground(here, -1), ground(here, 1)));
                     if (k < bc) {
                         bc = k;
-                        best = new Crossing(ax, cross, u0, e, wl);
+                        best = here;
                     }
                 }
             }
@@ -376,13 +388,14 @@ abstract class PlanStreets extends PlanMarket {
         farShare = ferry ? 0.12 : min < 0.25 ? 0 : 0.2 + 0.2 * Math.min(1, min) * rand();
         if (n >= 60 && !ferry && farShare > 0) farShare = 0.26 + 0.1 * rand();
         banks();
-        if (n >= 24 && !ferry && farShare > 0) second = other(n, most);
+        if (n >= 24 && !ferry) second = other(n, most);
         if (second != null) {
             thirdShare = n >= 60 ? 0.22 + 0.1 * rand() : 0.12;
             banks();
             tip();
             // the old town stands on the point between the rivers where that has the room for it
             Crossing r1 = river, r2 = second;
+            List<Crossing> kept = List.copyOf(others);
             if (tipBank > 1) {
                 Crossing c = tipBank == 2 ? r1.back() : r2.back();
                 int bx = p.centreX, bz = p.centreZ, by = p.centreY;
@@ -399,6 +412,8 @@ abstract class PlanStreets extends PlanMarket {
                 if (second == null || tipBank != 1) {
                     river = r1;
                     second = r2;
+                    others.clear();
+                    others.addAll(kept);
                     p.centreX = bx;
                     p.centreY = by;
                     p.centreZ = bz;
@@ -509,10 +524,14 @@ abstract class PlanStreets extends PlanMarket {
         return d;
     }
 
+    /** The places fit for the bridge to the third bank, the best first. */
+    private final List<Crossing> others = new ArrayList<>();
+
     /** The best place to cross the other river of a confluence, from ground the town has to ground it has not. */
     private Crossing other(int n, int most) {
-        double mx = river.alongX ? (river.from + river.to) / 2.0 : river.cross, mz = river.alongX ? river.cross : (river.from + river.to) / 2.0, bc = 1e9;
-        Crossing best = null;
+        double mx = river.alongX ? (river.from + river.to) / 2.0 : river.cross, mz = river.alongX ? river.cross : (river.from + river.to) / 2.0;
+        others.clear();
+        List<Double> cost = new ArrayList<>();
         for (int o = 0; o < 2; o++) {
             boolean ax = o == 0;
             int mid = (int) (ax ? mx : mz), pc = (int) (ax ? mz : mx);
@@ -538,14 +557,18 @@ abstract class PlanStreets extends PlanMarket {
                         skew += Math.abs(m - 6) / 16.0;
                     }
                     double k = 0.8 * w + 14 * skew + 0.3 * off + 1.5 * Math.abs(ga - gb) + ((ba == 1 || bb == 1) ? 0 : 12);
-                    if (k < bc) {
-                        bc = k;
-                        best = ba != 0 ? new Crossing(ax, cross, u0, e, wl) : new Crossing(ax, cross, e, u0, wl);
-                    }
+                    Crossing here = ba != 0 ? new Crossing(ax, cross, u0, e, wl) : new Crossing(ax, cross, e, u0, wl);
+                    double room = ground(here, 1);
+                    if (room < 0.22) continue;
+                    k += 50 * Math.max(0, 0.5 - room);
+                    int a = 0;
+                    while (a < cost.size() && cost.get(a) <= k) a++;
+                    cost.add(a, k);
+                    others.add(a, here);
                 }
             }
         }
-        return best != null && ground(best, 1) > 0.3 ? best : null;
+        return others.isEmpty() ? null : others.get(0);
     }
 
     /** Works out which ground lies on which side of the river. */
@@ -662,27 +685,40 @@ abstract class PlanStreets extends PlanMarket {
         return q;
     }
 
+    /** The same river a few blocks up or down from a crossing; null where it is not to be crossed there. */
+    private Crossing beside(Crossing c, int by) {
+        int cross = c.cross + by, sg = c.to > c.from ? 1 : -1, a = (c.from + c.to) / 2, b = a;
+        if (!fresh(c.alongX, a, cross)) return null;
+        while (Math.abs(a - c.from) < 60 && fresh(c.alongX, a - sg, cross)) a -= sg;
+        while (Math.abs(b - c.to) < 60 && fresh(c.alongX, b + sg, cross)) b += sg;
+        return Math.abs(b - a) + 1 > c.width() + 12 ? null : new Crossing(c.alongX, cross, a, b, t.wy[at(c.alongX, a, cross)]);
+    }
+
     /** The bridge with its two heads, laid before anything else; or the ferry's landings. */
     private void overTheRiver(int n) {
         int sg = river.to > river.from ? 1 : -1, lead = 12, cls = RoadNetwork.PATH;
         for (Entry e : entries) cls = Math.min(cls, e.cls());
         if (n >= 14) cls = Math.min(cls, RoadNetwork.ROAD);
-        double dir = river.alongX ? (sg > 0 ? 0 : Math.PI) : sg > 0 ? Math.PI / 2 : -Math.PI / 2, c = river.cross + 0.5;
-        double u0 = river.from + 0.5 - sg * lead, u1 = river.to + 0.5 + sg * lead;
-        if (!ferry) {
+        double dir = river.alongX ? (sg > 0 ? 0 : Math.PI) : sg > 0 ? Math.PI / 2 : -Math.PI / 2;
+        // where the way does not come out at the chosen place, a little up or down the river
+        for (int by : new int[]{0, 6, -6, 12, -12, 20, -20}) {
+            Crossing o = ferry || !Double.isNaN(farX) ? null : by == 0 ? river : beside(river, by);
+            if (o == null) continue;
+            double c = o.cross + 0.5, u0 = o.from + 0.5 - sg * lead, u1 = o.to + 0.5 + sg * lead;
             Route.Params q = mainParams(cls);
             q.maxSpan = 76;
             q.bridgeBase = q.bridgeCost = 0.1;
             q.offAxis = 2;
             q.ford = n < 9 && wealth < 0.35;
-            Way w = street(0, q, river.alongX ? u0 : c, river.alongX ? c : u0, Double.NaN, dir, river.alongX ? u1 : c, river.alongX ? c : u1, Double.NaN, dir, false, 0, null, cls);
-            if (w == null || w.r.spans.isEmpty()) p.notes.add("no bridge at the crossing");
-            else {
-                w.joined = true;
-                farX = river.alongX ? u1 : c;
-                farZ = river.alongX ? c : u1;
-            }
+            Route f = find(q, o.alongX ? u0 : c, o.alongX ? c : u0, dir, o.alongX ? u1 : c, o.alongX ? c : u1, dir);
+            Way w = f == null || f.spans.isEmpty() ? null : lay(0, f, Double.NaN, Double.NaN, false, 0, null, cls);
+            if (w == null) continue;
+            w.joined = true;
+            farX = o.alongX ? u1 : c;
+            farZ = o.alongX ? c : u1;
+            river = o;
         }
+        if (Double.isNaN(farX) && !ferry) p.notes.add("no bridge at the crossing");
         if (Double.isNaN(farX) && !ferry) farShare = 0;
         // the riverside streets: their whole line is laid down now, at first only a landing at the bridge is built
         int R = Math.min(110, half() - 24);
@@ -716,23 +752,36 @@ abstract class PlanStreets extends PlanMarket {
 
     /** The bridge to the third bank, and the riverside streets on both sides of it. */
     private void overTheOther(int n, int cls) {
-        int sg = second.to > second.from ? 1 : -1, lead = 12;
-        double dir = second.alongX ? (sg > 0 ? 0 : Math.PI) : sg > 0 ? Math.PI / 2 : -Math.PI / 2, c = second.cross + 0.5;
-        double u0 = second.from + 0.5 - sg * lead, u1 = second.to + 0.5 + sg * lead;
-        Route.Params q = mainParams(cls);
-        q.maxSpan = 76;
-        q.bridgeBase = q.bridgeCost = 0.1;
-        q.offAxis = 2;
-        Way w = street(0, q, second.alongX ? u0 : c, second.alongX ? c : u0, Double.NaN, dir, second.alongX ? u1 : c, second.alongX ? c : u1, Double.NaN, dir, false, 0, null, cls);
-        if (w == null || w.r.spans.isEmpty()) {
+        Way w = null;
+        List<Crossing> tried = new ArrayList<>();
+        for (Crossing o : others) {   // where the way does not come out at one place, the next best
+            if (w != null || tried.size() == 6) break;
+            if (tried.stream().anyMatch(e -> e.alongX == o.alongX && Math.abs(e.cross - o.cross) < 12)) continue;
+            tried.add(o);
+            int sg = o.to > o.from ? 1 : -1, lead = 12;
+            double dir = o.alongX ? (sg > 0 ? 0 : Math.PI) : sg > 0 ? Math.PI / 2 : -Math.PI / 2, c = o.cross + 0.5;
+            double u0 = o.from + 0.5 - sg * lead, u1 = o.to + 0.5 + sg * lead;
+            Route.Params q = mainParams(cls);
+            q.maxSpan = 76;
+            q.bridgeBase = q.bridgeCost = 0.1;
+            q.offAxis = 2;
+            Route f = find(q, o.alongX ? u0 : c, o.alongX ? c : u0, dir, o.alongX ? u1 : c, o.alongX ? c : u1, dir);
+            if (f == null || f.spans.isEmpty()) continue;
+            w = lay(0, f, Double.NaN, Double.NaN, false, 0, null, cls);
+            if (w == null) continue;
+            second = o;
+            thirdX = o.alongX ? u1 : c;
+            thirdZ = o.alongX ? c : u1;
+        }
+        if (w == null) {
             p.notes.add("no bridge to the third bank");
             thirdShare = 0;
             return;
         }
         w.joined = true;
         secondWay = w;
-        thirdX = second.alongX ? u1 : c;
-        thirdZ = second.alongX ? c : u1;
+        if (bankAt(thirdX, thirdZ) != 3) banks();
+        int sg = second.to > second.from ? 1 : -1;
         p.notes.add("a bridge to the third bank, " + second.width() + " wide");
         int R = Math.min(130, half() - 24);
         for (int b = 0; b < 2; b++) {
@@ -753,7 +802,12 @@ abstract class PlanStreets extends PlanMarket {
         Route.Params q = new Route.Params();
         q.half = Math.max(cls == RoadNetwork.PATH && !paved ? 1.4 : rich() ? cls == RoadNetwork.PATH ? 2.6 : 3 : 2, cls == RoadNetwork.HIGHWAY ? 3.4 : cls == RoadNetwork.TRUNK ? 2.6 : 0);
         q.grade = 0.16;
+        // wagons take these: rather a cut and a bank than a climb they do not manage
         q.gradeLimit = 0.5;
+        if (cls <= RoadNetwork.TRUNK) {
+            q.cart = 0.168;
+            q.deep = 5;
+        }
         q.offAxis = 0.12;
         q.slopeCost = 4;
         q.turnCost = 3.5;
@@ -770,7 +824,7 @@ abstract class PlanStreets extends PlanMarket {
         Route.Params q = new Route.Params();
         q.half = 1.2;
         q.grade = 0.34;
-        q.gradeLimit = 1.0;
+        q.gradeLimit = 0.5;
         q.offAxis = 0.1;
         q.slopeCost = 2.5;
         q.turnCost = 2.5;
@@ -815,12 +869,21 @@ abstract class PlanStreets extends PlanMarket {
         if (bendsOf != t) {
             bendsOf = t;
             bends = new float[t.w * t.h];
+            // the country roads come as far as the joints and are drawn by themselves, at levels of their own
+            country(0.5, (a, b) -> {
+                if (!t.in(a, b)) return;
+                for (Entry e : entries) if (Math.hypot(a + 0.5 - e.x(), b + 0.5 - e.z()) < 6) return;
+                bends[t.i(a, b)] = 6;
+            });
         }
         int i = t.i(x, z);
         float v = bends[i];
         if (v == 0f) bends[i] = v = 0.2f + (float) (2.1 * Layout.noise(x, z, 34, s.seed() ^ 0x51A7));
         return v;
     }
+
+    /** Every column of the country roads round the place, and {@code by} blocks beside them. */
+    abstract void country(double by, java.util.function.BiConsumer<Integer, Integer> to);
 
     /** The cost of free ground, worked out once for each column of the ground as it is known now. */
     private float[] bends;
@@ -842,7 +905,7 @@ abstract class PlanStreets extends PlanMarket {
     private Route approach(Route.Params q, double ax, double az, double adir, double bx, double bz, double bdir) {
         Route best = find(q, ax, az, adir, bx, bz, bdir), r = best;
         if (best == null) return null;
-        double least = best.length() + 90 * bends(best).size();
+        double least = trouble(q, best);
         List<double[]> dear = new ArrayList<>();
         double cost = q.bridgeCost;
         for (int k = 0; k < 3 && !bends(r).isEmpty(); k++) {
@@ -857,13 +920,44 @@ abstract class PlanStreets extends PlanMarket {
             });
             if (o == null) break;
             r = o;
-            double v = o.length() + 90 * bends(o).size();
+            double v = trouble(q, o);
             if (v >= least) continue;
             least = v;
             best = o;
         }
         q.bridgeCost = cost;
+        // carts go round where the straight way is too steep for them; who walks has the steps of the lanes
+        double slope = q.slopeCost, grade = q.grade;
+        for (int k = 0; k < 2 && steep(q, best) > 4; k++) {
+            q.slopeCost *= 2.5;
+            q.grade = 0.12;
+            Route o = find(q, ax, az, k == 1 ? Double.NaN : adir, bx, bz, bdir);
+            q.grade = grade;
+            if (o == null) continue;
+            double v = trouble(q, o);
+            if (v >= least) continue;
+            least = v;
+            best = o;
+        }
+        q.slopeCost = slope;
+        q.grade = grade;
         return best;
+    }
+
+    /** What speaks against a road in: its length, where it doubles back, and every block of it that is too steep for a cart. */
+    private double trouble(Route.Params q, Route r) {
+        return r.length() + 90 * bends(r).size() + 8 * steep(q, r);
+    }
+
+    /** Blocks of a road that rise by more than one in six over the natural ground, over eight blocks each. */
+    private int steep(Route.Params q, Route r) {
+        int bad = 0;
+        for (int i = 0; i + 8 < r.n; i++) {
+            if (r.spanAt(i) != null || r.spanAt(i + 8) != null) continue;
+            double a = t.mean((int) Math.floor(r.x[i]), (int) Math.floor(r.z[i]), 1), b = t.mean((int) Math.floor(r.x[i + 8]), (int) Math.floor(r.z[i + 8]), 1);
+            if (Math.abs(a - b) > 0.19 * (r.s[i + 8] - r.s[i])) bad++;
+        }
+        return bad;
     }
 
     /** Where a road turns by more than 120 degrees within 80 blocks although the ground there does not ask for it. */
@@ -920,6 +1014,8 @@ abstract class PlanStreets extends PlanMarket {
             met = true;
             by = levelAt(r.x[r.n - 1], r.z[r.n - 1]);
         }
+        // no lane rises more than a half step a block, no path more than a stair
+        if (rank > 0 && link == null && !Double.isNaN(ay) && !Double.isNaN(by) && r.spans.isEmpty() && Math.abs(by - ay) > (rank == 1 ? 0.55 : 0.7) * r.length() + 0.5) return null;
         if (link == null && !through(r) && rank > 0) return null;
         r.grade(t, ay, by);
         int own = ways.size() + 1;
@@ -1049,9 +1145,18 @@ abstract class PlanStreets extends PlanMarket {
             if (w == null) {
                 // a small road too gets the bridge and the climb it needs, rather than a town no road in
                 if (q.maxSpan > 0) q.maxSpan = 76;
-                q.gradeLimit = 1;
+                q.gradeLimit = 0.68;
                 w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], join, 6, e.link(), e.cls());
                 if (w == null) w = street(0, q, e.x(), e.z(), e.y(), Double.NaN, m[0], m[1], level, Double.NaN, join, 6, e.link(), e.cls());
+                if (w == null) {
+                    // between arms of water: on a low deck, but not across a lake
+                    q.wade = true;
+                    q.most = Double.POSITIVE_INFINITY;
+                    Route r = find(q, e.x(), e.z(), Double.NaN, m[0], m[1], Double.NaN);
+                    boolean lake = r == null;
+                    if (r != null) for (boolean b : r.lakes(RoadTile.LAKE)) lake |= b;
+                    if (!lake) w = lay(0, r, e.y(), level, join, 6, e.link(), e.cls());
+                }
             }
             if (w == null) p.notes.add("no way in from " + Math.round(e.x() - cx) + "," + Math.round(e.z() - cz));
             else {

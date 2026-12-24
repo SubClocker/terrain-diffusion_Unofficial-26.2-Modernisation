@@ -19,6 +19,9 @@ import net.minecraft.core.BlockPos;
 final class BridgeEnds {
     /** No bridge may be longer than this. */
     static final int MOST = 130;
+    int walked, jumps;
+    final Map<String, Integer> kinds = new java.util.TreeMap<>();
+    final Map<String, String> spots = new HashMap<>();
     int bridges, open, edges, cut, wet, shores, decks, deep, amiss, longest;
     String where = "", lost = "";
     private final Set<Long> seen = new HashSet<>(), drawn = new HashSet<>(), asked = new HashSet<>();
@@ -151,7 +154,7 @@ final class BridgeEnds {
                     if (y != Integer.MIN_VALUE && (deck.contains(to) || ends.contains(to))) walk.add(new int[]{x, y, z});
                 }
             }
-            if (over(met, deck, 0.6 * length)) return;   // from one way over the water to another
+            if (over(met, deck, 0.6 * length) || along(met, deck, px, pz)) return;   // from one way over the water to another
         }
         open++;
         if (Boolean.getBoolean("show")) show(deck, ends);
@@ -180,6 +183,27 @@ final class BridgeEnds {
                     if (deck.contains(BlockPos.asLong(px, 0, pz)) && g.waterSurface(px, pz) != Integer.MIN_VALUE) return true;
                 }
             }
+        return false;
+    }
+
+    /** Whether a road is reached before and behind a low deck: one over the corner of a pond has no water in its middle. */
+    private static boolean along(List<Long> met, Set<Long> deck, int px, int pz) {
+        int T = Terrain.size();
+        for (RoadTile.Way w : RoadTile.tile(Math.floorDiv(px, T) * T, Math.floorDiv(pz, T) * T).ways) {
+            Route r = w.r;
+            if (r.deck == null) continue;
+            for (int i = 1, j; i < r.n; i = j + 1) {
+                j = i;
+                if (r.deck[i] == Terrain.DRY || !deck.contains(BlockPos.asLong((int) Math.floor(r.x[i]), 0, (int) Math.floor(r.z[i])))) continue;
+                while (j < r.n && r.deck[j] != Terrain.DRY) j++;
+                if (j < r.n && near(met, r.x[i - 1], r.z[i - 1]) && near(met, r.x[j], r.z[j])) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean near(List<Long> met, double x, double z) {
+        for (long c : met) if (Math.hypot(BlockPos.getX(c) + 0.5 - x, BlockPos.getZ(c) + 0.5 - z) < 2.5) return true;
         return false;
     }
 
@@ -217,6 +241,58 @@ final class BridgeEnds {
         int s = Math.max(g.surface(x, z), g.waterSurface(x, z));
         for (int y = s + 48; y > s - 24; y--) if (g.get(x, y - 1, z).blocksMotion() && GrowthCheck.open(g.get(x, y, z)) && GrowthCheck.open(g.get(x, y + 1, z))) out.add(y);
         return out;
+    }
+
+    /** Whether somebody walks along the middle of the roads of a tile without a jump: no rise of more than half a block but over a stair. */
+    void jumps(int tx, int tz) {
+        for (RoadTile.Way w : RoadTile.tile(tx, tz).ways) {
+            Route r = w.r;
+            for (int i = 1; i < r.n - 1; i++) {
+                draw((int) Math.floor(r.x[i]) >> 4, (int) Math.floor(r.z[i]) >> 4);
+                draw((int) Math.floor(r.x[i + 1]) >> 4, (int) Math.floor(r.z[i + 1]) >> 4);
+                walked++;
+                double h = r.heading(i), lx = r.x[i], lz = r.z[i], was = floor(lx, r.y[i] + 1, lz);
+                for (double d = 0.25; d <= 1.01; d += 0.25) {
+                    double px = r.x[i] + Math.cos(h) * d, pz = r.z[i] + Math.sin(h) * d;
+                    draw((int) Math.floor(px) >> 4, (int) Math.floor(pz) >> 4);
+                    double now = floor(px, r.y[i] + 1, pz);
+                    if (Math.abs(now - was) > 0.6) {
+                        // over a corner one steps to the side
+                        double c = floor(lx, r.y[i] + 1, pz), k = floor(px, r.y[i] + 1, lz);
+                        if (Math.floor(px) == Math.floor(lx) || Math.floor(pz) == Math.floor(lz) || !(Math.abs(was - c) < 0.6 && Math.abs(c - now) < 0.6 || Math.abs(was - k) < 0.6 && Math.abs(k - now) < 0.6)) {
+                            jumps++;
+                            boolean deck = r.deck != null, by = false;
+                            for (int j = Math.max(0, i - 4); j < Math.min(r.n, i + 6); j++) by |= r.spanAt(j) != null || deck && r.deck[j] != Terrain.DRY;
+                            int a = Math.max(0, i - 3), b = Math.min(r.n - 1, i + 3);
+                            double steep = Math.abs(r.y[b] - r.y[a]) / Math.max(0.5, r.s[b] - r.s[a]), aslant = Math.min(Math.abs(Math.sin(h)), Math.abs(Math.cos(h)));
+                            String at = (by ? "bridge" : i < 12 ? end(w.in) : i > r.n - 14 ? end(w.out) : "road") + (steep < 0.3 ? ", under 0.3" : steep < 0.53 ? ", 0.3 to 0.53" : steep < 0.75 ? ", 0.53 to 0.75" : steep < 1.05 ? ", 0.75 to 1.05" : ", steeper than 1.05") + (aslant < 0.35 ? ", straight" : ", aslant");
+                            kinds.merge(at, 1, Integer::sum);
+                            spots.merge(at, String.format(Locale.ROOT, "%.0f %.1f %.0f class %d %s to %s;", px, now, pz, w.cls(), GrowthCheck.name(g, lx, was, lz), GrowthCheck.name(g, px, now, pz)), (p, q) -> p.length() < 260 ? p + " " + q : p);
+                            break;
+                        }
+                    }
+                    lx = px;
+                    lz = pz;
+                    was = now;
+                }
+            }
+        }
+    }
+
+    private static String end(RoadTile.End e) {
+        return e == null ? "where it joins a road" : e.edge < 0 ? "where a place begins" : "at a tile's edge";
+    }
+
+    /** Height of the floor at a point, on a stair that of the tread there; NaN where there is none. */
+    private double floor(double x, double level, double z) {
+        int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+        for (int y = (int) Math.floor(level) + 1; y > level - 4; y--) {
+            double top = Double.NaN;
+            for (var q : g.get(bx, y, bz).getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO).toAabbs())
+                if (x - bx >= q.minX && x - bx <= q.maxX && z - bz >= q.minZ && z - bz <= q.maxZ && !(q.maxY + y <= top)) top = q.maxY + y;
+            if (!Double.isNaN(top)) return top;
+        }
+        return Double.NaN;
     }
 
     /** Whether the roads of a tile go on behind its edges. */

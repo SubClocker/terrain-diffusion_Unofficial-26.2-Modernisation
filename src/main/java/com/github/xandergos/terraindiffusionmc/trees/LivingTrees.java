@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
+import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentTarget;
@@ -107,6 +108,8 @@ public final class LivingTrees {
     private static final Map<ServerLevel, Watch> WATCH = new HashMap<>();
     /** Time spent on growth since the server started (ns), the longest in one tick, and steps made; for reports. */
     public static long spent, longest, steps;
+    /** Trees put off because they reach into land that is not finished, and those of them looked after since. */
+    public static long putOff, madeUp;
     /** The clock (ns) by which growth keeps its time; a test on a busy machine puts the processor time of the thread here. */
     static java.util.function.LongSupplier clock = System::nanoTime;
 
@@ -122,6 +125,15 @@ public final class LivingTrees {
             if (w != null) w.remove(chunk);
         });
         ServerTickEvents.END_LEVEL_TICK.register(LivingTrees::tick);
+        // the tables of shapes and species are read while the world opens: at the first tree's turn the whole world stood still for it
+        ServerLifecycleEvents.SERVER_STARTING.register(s -> {
+            Thread t = new Thread(() -> {
+                TreeForm.all();
+                FloraCatalogue.get();
+            }, "tree-tables");
+            t.setDaemon(true);
+            t.start();
+        });
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
             WATCH.clear();
             TreeLife.forget();

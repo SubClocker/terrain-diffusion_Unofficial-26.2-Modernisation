@@ -26,6 +26,7 @@ public final class StoneworkCheck {
     }
 
     public static boolean run(String[] packs) throws IOException {
+        WarmthCheck.tags();
         boolean ok = brightness("the game", null);
         for (String p : packs) try (ZipFile z = new ZipFile(new File(p))) { ok &= brightness(new File(p).getName(), z); }
         Palette wet = new Palette("oak", "cobblestone", false, false, true, Province.ORDINARY, Tradition.WET_HILLS), dry = new Palette("acacia", "sandstone", true, false, false, Province.SANDSTONE, Tradition.DESERT);

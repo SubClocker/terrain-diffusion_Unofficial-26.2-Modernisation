@@ -71,10 +71,8 @@ final class BedBlend {
      * Adds a reach of cell (ci, cj) to the columns of that cell in the window (H x W blocks from
      * i0, j0) that it lies near.
      */
-    void add(RiverRouter.Reach r, Riverbed.Profile pr, int ci, int cj, int i0, int j0, int H, int W, int scale) {
+    void add(RiverRouter.Reach r, Riverbed.Profile pr, int cr0, int cr1, int cc0, int cc1, int i0, int j0, int W, int scale) {
         float bm = RES / scale;
-        int cr0 = Math.max(0, ci * HydroNetwork.CELL * scale - i0), cr1 = Math.min(H, (ci + 1) * HydroNetwork.CELL * scale - i0);
-        int cc0 = Math.max(0, cj * HydroNetwork.CELL * scale - j0), cc1 = Math.min(W, (cj + 1) * HydroNetwork.CELL * scale - j0);
         int n = r.n;
         // per vertex: the transverse slope, the centre-line depth and what varies along the river
         float[] st = null, hc = null, h = null, env = null, wpr = null, free0 = null, lg = null, out = new float[2];

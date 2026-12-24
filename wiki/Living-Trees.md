@@ -104,13 +104,24 @@ them when they are young, so a dry summer counts for less.
 - **Room**: boughs keep two blocks off walls, one off lamps, and leave four blocks free above a way,
   five over a country road and over a street with trees in its paving. No trunk stands closer to a house than two blocks, on
   the grass along streets three, and none before a door. Roots do not lift the paving. A tree on a house wall ends below
-  the windows of the floor above.
+  the windows of the floor above and beside them.
+- **Wagons pass**: over main streets, streets that a road goes on from, and country roads down to the ordinary ones five
+  blocks stay free, one block further out than the paving on both sides and two in tight bends. In such a street three
+  blocks stay free beside every trunk; two wagons meet between the trees, which stand on one side only.
+- **Narrow streets have slim trees**: where house fronts stand closer than nine blocks grows a poplar, cypress, pear, small
+  mulberry or birch, one kind for the whole village. Limes, planes and walnuts have squares, greens and wide streets. A pit
+  is only cut into the paving where its tree can stand.
 - **The planner knows, not the world**: what stands round a tree comes from the plan of the village, so a tree is the same
   in whatever order the chunks are made, and one that reaches over a border comes out whole.
 - **Wild trees keep out**: no wild tree stands within a dozen blocks of a house or garden, within five of a street, three of
   a country road, in the fields or within three blocks of their edges and lanes, and none grows into the crown of a tree that
   people keep. A wood beside a way hangs over it no lower than four blocks, neither when the land is made nor when the trees
   grow on; fallen stems do not lie across. Burns, landslides and windthrow end where people live.
+- **The land remembers its ways**: a chunk with streets, roads, houses or fields is saved with a note of how high the boughs
+  over its ways have to stay and where no tree may come up, 100 to 400 bytes. So trees go on keeping off them after the world was
+  closed, and nothing has to be planned again. A chunk without a note (no ways, or land made by an older version) is looked
+  at when the first tree near it grows: over paving, paths, decks and roofs, also those of players, new boughs stay as high.
+  Boughs that hang there already are not cut, and a path laid later counts from the next time the chunk is loaded.
 - **Nothing wild on what people laid**: no wild plant, moss, litter, stick or pebble lies on paving, walls, lanes and
   bridges, in yards or gardens. The village notes for every column of a chunk how high it has built, and whatever is placed
   there later asks that note.
