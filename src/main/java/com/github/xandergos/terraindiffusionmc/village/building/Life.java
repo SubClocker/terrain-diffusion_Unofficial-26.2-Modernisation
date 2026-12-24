@@ -125,7 +125,7 @@ final class Life {
     /** Free ground before a solid piece of wall, not beside a door. */
     private boolean spot(Face a, int i) {
         if (i > 0 && sh.blind != null && sh.blind.inside(a.px(i, 1), a.pz(i, 1))) return false;   // inside the annex
-        return i > 0 && i < a.n - 1 && a.plot(i, 1) && a.free(i, 0, 1) && a.free(i, 1, 1) && Kit.full(a.at(i, 0, 0)) && !k.nearDoor(a.px(i, 1), a.pz(i, 1)) && !k.nearDoor(a.px(i, 2), a.pz(i, 2));
+        return i > 0 && i < a.n - 1 && a.plot(i, 1) && a.free(i, 0, 1) && a.free(i, 1, 1) && Kit.full(a.at(i, 0, 0)) && !k.before(a.px(i, 1), a.pz(i, 1)) && !k.nearDoor(a.px(i, 2), a.pz(i, 2));
     }
 
     /** Two or three neighbouring free spots nearest to one end of a wall; fewer where there is no room. */
