@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.Talus;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.world.WorldPatches;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
 import com.mojang.serialization.Codec;
@@ -29,7 +30,8 @@ import java.util.Optional;
  * <p>{@code layer} {@code top} is the surface block, {@code under} the loose debris beneath it (its thickness grows
  * with the talus wedge; only its first block is gravel or sand, so no deep column of falling blocks hangs over a
  * cave). {@code own} replaces the cliff rock's debris in biomes whose cliffs are not the strata (glacier ice,
- * badlands banding, chalk). {@code humid} adds moss to the blocks in wet forest country. {@code legacy} is what the
+ * badlands banding, chalk). {@code humid} adds moss to the blocks and soil to the fine scree in wet forest country.
+ * {@code legacy} is what the
  * biome had before (scree on every slope in a band of steepness): used when {@code worldgen.talus} is off or the
  * tile has no talus classes (scale 1).
  */
@@ -155,12 +157,16 @@ public final class TalusSurfaceRule extends SurfaceRules {
         }
         BlockState p = parent(cls, x, y, z);
         Family f = family(p);
+        boolean patches = WorldPatches.on();
+        // (white from top to foot, with patches of flints and stained rubble)
+        if (patches && f == Family.CALC) return GroundPatches.stones(x, z) ? GRAVEL : CALCITE;
         BlockState fine = f.fine, cobble = f.cobble(p), block = f.block(p);
         if (humid && cobble.is(Blocks.COBBLESTONE) && mix(x, y + 7, z) < 0.4f) cobble = MOSSY;
         switch (zone) {
             case Talus.FINE:
                 if (f == Family.DARK) return m < 0.55f ? GRAVEL : TUFF_S;
-                if (humid && m > 0.85f) return COARSE_DIRT;
+                if (humid && (patches ? GroundPatches.soil(x, z) : m > 0.85f)) return COARSE_DIRT;
+                if (humid && patches) return fine;
                 return m < 0.92f ? fine : cobble;
             case Talus.MEDIUM:
                 return m < 0.5f ? fine : m < 0.82f ? cobble : block;
@@ -174,10 +180,10 @@ public final class TalusSurfaceRule extends SurfaceRules {
         int zone = Talus.zone(cls);
         BlockState p = parent(cls, x, y, z);
         Family f = family(p);
-        if (k == 1 && zone == Talus.FINE) return f == Family.DARK ? GRAVEL : f.fine;
+        BlockState fine = f == Family.CALC && WorldPatches.on() ? CALCITE : f.fine;
+        if (k == 1 && zone == Talus.FINE) return f == Family.DARK ? GRAVEL : fine;
         // below: a clast-supported mass that does not fall into caves
         float m = mix(x, y, z);
-        BlockState fine = f.fine;
         if (fine.is(Blocks.GRAVEL) || fine.is(BlockTags.SAND)) fine = f == Family.SAND ? SANDSTONE
                 : f == Family.RED ? f.block(p) : COARSE_DIRT;
         return m < 0.35f ? fine : m < 0.75f ? f.cobble(p) : f.block(p);
