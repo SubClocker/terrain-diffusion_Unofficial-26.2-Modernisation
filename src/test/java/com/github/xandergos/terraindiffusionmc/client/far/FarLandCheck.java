@@ -5,12 +5,16 @@ import com.github.xandergos.terraindiffusionmc.far.FarTile;
 import com.github.xandergos.terraindiffusionmc.far.FarWorld;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 
+import java.util.Arrays;
+
 /**
  * The rings of the distant view over made-up ground that can be worked out by hand: no gap and no double ground where two
  * rings meet, the right heights in the end, and no jump of anything in view while tiles arrive and the player moves.
  */
 public final class FarLandCheck {
     private static final int N = FarRing.CORNERS;
+    /** Steps of a second that the player walks (-Dwalk=0: a short run that only looks at the finished rings). */
+    private static final int WALK = Integer.getInteger("walk", 200);
     private static int failed;
 
     public static void main(String[] args) {
@@ -21,6 +25,8 @@ public final class FarLandCheck {
 
     /** Round lakes of this radius (m) every so far, those on dry land; their beds are flat, so deep. */
     private static final double LAKE = 900, APART = 7000, DEEP = 12;
+    /** Heights off by this much (m) are wrong. */
+    private static final double OFF = 0.5;
 
     /** The surface of the lake at a place (whole m, no two alike beside one another), 0 where there is none. */
     private static int lake(double x, double z) {
@@ -98,8 +104,8 @@ public final class FarLandCheck {
         boolean more = true;
         for (int s = 0; s < 4000 && (more || moved(before, land.rings())); s++, steps++) {
             before = land.rings();
-            // walking at 60 blocks a second for the first 200 seconds, looking along
-            if (s < 200) x += 60;
+            // walking at 60 blocks a second for the first seconds, looking along
+            if (s < WALK) x += 60;
             FarLand.Eye e = new FarLand.Eye(x, 300, z, 1, 0, 0.8, 480);
             land.eye = e;
             try {
@@ -117,17 +123,84 @@ public final class FarLandCheck {
                 if (before.length > 0) jump = Math.max(jump, jump(before, now, e));
             }
         }
-        double worst = 0;
         FarRing[] end = land.rings();
-        // the lakes: all of their middle under water at the one height, none beyond the cells at their shore
+        int[] l = lakes(end, world, metresPerBlock);
+        double[] off = heights(end, metresPerBlock);
+        double worst = Arrays.stream(off).max().getAsDouble();
+        System.out.printf("  %d corners in lakes, without the right water %d; %d corners on land, with water %d; %d corners two rings share that do not lie together to the last bit%n", l[0], l[1], l[2], l[3], apart);
+        check(l[0] > 1000 && l[1] == 0, "lakes");
+        check(l[3] == 0, "land under water");
+        check(apart == 0, "corners");
+        System.out.printf("%.2f m a block: %d steps, %d tiles; heights off by %.2f m at most (by ring %s); seams %.5f blocks; gaps or double ground %d; quickest move in view %.5f rad a second%n",
+                metresPerBlock, steps, land.made, worst, Arrays.toString(Arrays.stream(off).map(v -> Math.rint(v * 100) / 100).toArray()), seam, gaps, jump);
+        check(worst < OFF, "heights");
+        check(seam < 0.01, "seams");
+        check(gaps == 0, "gaps");
+        check(jump < 0.0013, "jump");
+        check(land.missing == 0, "all there");
+        planted(end, world, metresPerBlock);
+    }
+
+    /** Faults put in on purpose, one at a time: the checks of heights and lakes must see each of them, and nothing once it is out again. */
+    private static void planted(FarRing[] end, FarWorld world, double metresPerBlock) {
+        int found = 0, places = 0;
+        for (int r = 0; r < 4; r++) {
+            FarRing g = end[r];
+            for (int k : new int[]{at(g, false, metresPerBlock), last(g, metresPerBlock)}) {
+                float was = g.height[k];
+                g.height[k] += (float) (2 / metresPerBlock);
+                double[] off = heights(end, metresPerBlock);
+                g.height[k] = was;
+                places++;
+                boolean seen = off[r] >= OFF;
+                for (int o = 0; o < 4; o++) if (o != r && off[o] >= OFF) seen = false;
+                if (seen) found++;
+            }
+            if (r > FarGround.FINISHED) continue;
+            int k = at(g, true, metresPerBlock);
+            float was = g.water[k];
+            for (float wrong : new float[]{was + 1, was - 1, (float) FarWorld.SEA}) {
+                g.water[k] = wrong;
+                places++;
+                if (lakes(end, world, metresPerBlock)[1] == 1) found++;
+            }
+            g.water[k] = was;
+        }
+        int[] l = lakes(end, world, metresPerBlock);
+        System.out.printf("  planted: %d heights off by 2 m and lake corners with the wrong water, one at a time in rings 1 to 4; found %d%n", places, found);
+        check(found == places && l[1] == 0 && Arrays.stream(heights(end, metresPerBlock)).max().getAsDouble() < OFF, "planted faults");
+    }
+
+    /** A corner that the checks look at: in the middle of a lake, or on the first dry land. */
+    private static int at(FarRing g, boolean inLake, double metresPerBlock) {
+        for (int i = FarRing.JOIN; i < N - FarRing.JOIN; i++) {
+            for (int j = FarRing.JOIN; j < N - FarRing.JOIN; j++) {
+                double x = (g.x0() + j * g.cell) * metresPerBlock, z = (g.z0() + i * g.cell) * metresPerBlock, near = 3 * g.cell * metresPerBlock;
+                if (inLake ? lake(x, z) > 0 && toLake(x, z) < 200 : toLake(x, z) > LAKE + near && hills(x, z) > 50) return i * N + j;
+            }
+        }
+        throw new IllegalStateException("no such corner");
+    }
+
+    /** The last corner of the ring that the check of heights looks at. */
+    private static int last(FarRing g, double metresPerBlock) {
+        for (int k = N * N - 1; k > 0; k--) {
+            int i = k / N, j = k % N;
+            if (Math.min(Math.min(i, N - 1 - i), Math.min(j, N - 1 - j)) >= FarRing.JOIN
+                    && !nearShore((g.x0() + j * g.cell) * metresPerBlock, (g.z0() + i * g.cell) * metresPerBlock, 3 * g.cell * metresPerBlock)) return k;
+        }
+        throw new IllegalStateException("no such corner");
+    }
+
+    /** The lakes: all of their middle under water at the one height, none beyond the cells at their shore. {in, without the right water, out, with water} */
+    private static int[] lakes(FarRing[] end, FarWorld world, double metresPerBlock) {
         int in = 0, dry = 0, out = 0, stray = 0;
-        for (int r = 0; r < 3; r++) {
+        for (int r = 0; r <= FarGround.FINISHED; r++) {
             FarRing g = end[r];
             double cell = g.cell * metresPerBlock;
             for (int i = FarRing.JOIN; i < N - FarRing.JOIN; i++) {
                 for (int j = FarRing.JOIN; j < N - FarRing.JOIN; j++) {
-                    double mx = (g.x0() + j * g.cell) * metresPerBlock, mz = (g.z0() + i * g.cell) * metresPerBlock;
-                    double d = Math.hypot(mx - Math.rint(mx / APART) * APART, mz - Math.rint(mz / APART) * APART);
+                    double mx = (g.x0() + j * g.cell) * metresPerBlock, mz = (g.z0() + i * g.cell) * metresPerBlock, d = toLake(mx, mz);
                     int k = i * N + j, lake = lake(Math.rint(mx / APART) * APART, Math.rint(mz / APART) * APART);
                     boolean wet = g.water[k] > g.height[k];
                     if (lake > 0 && d < LAKE - 1.5 * cell) {
@@ -140,35 +213,33 @@ public final class FarLandCheck {
                 }
             }
         }
-        System.out.printf("  %d corners in lakes, without the right water %d; %d corners on land, with water %d; %d corners two rings share that do not lie together to the last bit%n", in, dry, out, stray, apart);
-        check(in > 1000 && dry == 0, "lakes");
-        check(stray == 0, "land under water");
-        check(apart == 0, "corners");
+        return new int[]{in, dry, out, stray};
+    }
+
+    /** How far each of the inner four rings' heights are off (m), away from where they join the next ring and from the steps at the lakes' shores. */
+    private static double[] heights(FarRing[] end, double metresPerBlock) {
         double[] off = new double[4];
         for (int r = 0; r < 4; r++) {
             FarRing g = end[r];
-            for (int k = 0; k < N * N; k += 7) {
+            for (int k = 0; k < N * N; k++) {
                 int i = k / N, j = k % N, edge = Math.min(Math.min(i, N - 1 - i), Math.min(j, N - 1 - j));
-                if (edge < FarRing.JOIN || nearShore((g.x0() + j * g.cell) * metresPerBlock, (g.z0() + i * g.cell) * metresPerBlock, 3 * g.cell * metresPerBlock)) continue;
-                // (the tiles for the rings farther out know nothing of the lakes)
                 double mx = (g.x0() + j * g.cell) * metresPerBlock, mz = (g.z0() + i * g.cell) * metresPerBlock;
+                if (edge < FarRing.JOIN || nearShore(mx, mz, 3 * g.cell * metresPerBlock)) continue;
+                // (the tiles for the rings farther out know nothing of the lakes)
                 double m = Math.max(0, r > FarGround.FINISHED ? hills(mx, mz) : metres(mx, mz));
                 off[r] = Math.max(off[r], Math.abs(g.height[k] * metresPerBlock - m));
             }
-            worst = Math.max(worst, off[r]);
         }
-        System.out.printf("%.2f m a block: %d steps, %d tiles; heights off by %.2f m at most (by ring %s); seams %.5f blocks; gaps or double ground %d; quickest move in view %.5f rad a second%n",
-                metresPerBlock, steps, land.made, worst, java.util.Arrays.toString(java.util.Arrays.stream(off).map(v -> Math.rint(v * 100) / 100).toArray()), seam, gaps, jump);
-        check(worst < 3, "heights");
-        check(seam < 0.01, "seams");
-        check(gaps == 0, "gaps");
-        check(jump < 0.0013, "jump");
-        check(land.missing == 0, "all there");
+        return off;
+    }
+
+    private static double toLake(double x, double z) {
+        return Math.hypot(x - Math.rint(x / APART) * APART, z - Math.rint(z / APART) * APART);
     }
 
     /** Whether a lake's edge (a step in the ground here) lies near. */
     private static boolean nearShore(double x, double z, double near) {
-        return Math.abs(Math.hypot(x - Math.rint(x / APART) * APART, z - Math.rint(z / APART) * APART) - LAKE) < near;
+        return Math.abs(toLake(x, z) - LAKE) < near;
     }
 
     /** Corners on a ring's edge that lie elsewhere than the same corner of the next one out, worked out as the program does it. */
