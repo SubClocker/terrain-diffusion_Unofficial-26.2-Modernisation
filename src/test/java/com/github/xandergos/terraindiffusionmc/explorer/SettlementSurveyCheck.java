@@ -23,7 +23,8 @@ import java.util.function.BooleanSupplier;
 /**
  * Self-checking test (run its main with a game folder that holds the terrain models; only their settings are read): the
  * thread that surveys settlements for the explorer, on a made-up land. What it does for a wish, when nobody asks any more,
- * when the world closes under it, and when another world is opened while it works.
+ * when the world closes under it, and when another world is opened while it works; then lights, monasteries and castles.
+ * A second argument runs one part only: survey, lights, monasteries, castles or without (a world without castles).
  */
 public class SettlementSurveyCheck {
     private static final int SCALE = 8;
@@ -95,7 +96,14 @@ public class SettlementSurveyCheck {
         };
         ExplorerSettlements.idleS = 2;
         com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig.nativeResolution();   // (reads the models' settings, which takes a while the first time)
-        run();
+        String part = args.length > 1 ? args[1] : "";
+        if (part.isEmpty() || part.equals("survey")) run();
+        else ExplorerSettlements.coarse = (i, j) -> runs.incrementAndGet();
+        if (part.isEmpty() || part.equals("lights")) lights();
+        if (part.isEmpty() || part.equals("monasteries")) monasteries();
+        if (part.isEmpty() || part.equals("castles")) castles();
+        if (part.isEmpty() || part.equals("without")) without();
+        ExplorerSettlements.close();
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }
@@ -180,7 +188,7 @@ public class SettlementSurveyCheck {
             Monasteries.Site s = Monasteries.onGround(m);
             Map<String, Object> o = lit(all).stream().filter(q -> q.get("id").equals(Long.toHexString(Sights.id(m)))).findFirst().orElse(null);
             if (s != null) one = m;
-            right &= s == null ? o == null : o != null && o.get("state").equals("certain") && o.get("x").equals(s.x()) && o.get("z").equals(s.z()) && o.get("buildings").equals(Monasteries.buildings(s.size())) && o.containsKey("ruin") == m.ruin();
+            right &= s == null ? o == null : o != null && o.get("state").equals("certain") && o.get("x").equals(s.x()) && o.get("z").equals(s.z()) && o.get("buildings").equals(Monasteries.buildings(s.gate().size())) && o.containsKey("ruin") == m.ruin();
         }
         check("where the ground is made they stand where it has them", right && one != null);
         long id = Sights.id(one);
@@ -201,8 +209,32 @@ public class SettlementSurveyCheck {
     }
 
     /** Castles, and the roads to them and to the monasteries. */
+    /** The land of {@link #castles}, with castles switched off. */
+    private static void without() throws Exception {
+        java.lang.reflect.Field f = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.class.getDeclaredField("PROPERTIES");
+        f.setAccessible(true);
+        ((java.util.Properties) f.get(null)).setProperty("worldgen.castles", "false");   // (not saved)
+        SettlementIndex.close();
+        MonasteriesCheck.crags = 70;
+        MonasteriesCheck.world();
+        SettlementIndex.open(null, null);
+        world = "N";
+        ExplorerSettlements.Eyes all = ExplorerSettlements.Eyes.ALL;
+        check("without castles the map is made as ever", within(120, () -> !coast("page map", all).containsKey("sights_open") && !coast("page map", all).containsKey("roads_open")));
+        List<Map<String, Object>> l = lit(all);
+        long monks = l.stream().filter(m -> m.get("what").equals("monastery")).count(), keeps = l.stream().filter(m -> m.get("what").equals("castle")).count();
+        check("it shows " + monks + " monasteries and no castle, nor a road to one", monks > 0 && keeps == 0 && ways(all, "castle").isEmpty());
+        check("the page is told that there are none", Boolean.FALSE.equals(ExplorerSettlements.areas(List.of(new int[]{0, 0}), 0, true, 1000, null, all).get("castles")));
+        check("a search for castles ends and finds none", within(60, () -> look(ExplorerSettlements.What.CASTLE, "page search", all).get("open").equals(0)) && ((List<?>) look(ExplorerSettlements.What.CASTLE, null, all).get("places")).isEmpty());
+        ((java.util.Properties) f.get(null)).setProperty("worldgen.castles", "true");
+        check("and told nothing where there are some", !ExplorerSettlements.areas(List.of(new int[]{0, 0}), 0, true, 1000, null, all).containsKey("castles"));
+    }
+
     @SuppressWarnings("unchecked")
     private static void castles() throws Exception {
+        java.lang.reflect.Field f = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.class.getDeclaredField("PROPERTIES");
+        f.setAccessible(true);
+        ((java.util.Properties) f.get(null)).setProperty("worldgen.castles", "true");   // (not saved; they are off by default)
         SettlementIndex.close();
         MonasteriesCheck.crags = 70;
         MonasteriesCheck.world();
@@ -304,9 +336,5 @@ public class SettlementSurveyCheck {
         TreeSet<String> a = new TreeSet<>();
         for (Object o : (List<?>) square(-3, 7, null).get("places")) a.add(o.toString());
         check("(the two worlds differ there)", !a.equals(b));
-        lights();
-        monasteries();
-        castles();
-        ExplorerSettlements.close();
     }
 }

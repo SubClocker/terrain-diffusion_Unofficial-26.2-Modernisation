@@ -439,9 +439,7 @@ final class Civic {
             a.set(3, 2, 0, stair(mould, Direction.EAST, true));
         }
         f.dome(2, 2, 2.3, 4, 0.9, new Frame.Cover(Frame.plain(l.infillSlab), Frame.plain(mould), l.infill, l.infillSlab));
-        k.set(2, 2, 2, B("iron_chain"));
-        k.set(2, 1, 2, B("iron_chain"));
-        k.set(2, 3, 2, B("iron_chain"));
+        for (int y = 1; y < 5; y++) k.set(2, y, 2, B("iron_chain"));   // up to the crown of the dome
         k.set(1, 2, 2, Frame.AIR);
     }
 

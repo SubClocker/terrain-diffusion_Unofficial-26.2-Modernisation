@@ -616,6 +616,14 @@ public final class RoadNetwork {
         return q;
     }
 
+    /** A link of the list whose road ends at (x, z) on the ground, in a's frame. */
+    static Link endingAt(Link l, double x, double z) {
+        double[] xs = l.xs.clone(), zs = l.zs.clone();
+        xs[xs.length - 1] = x;
+        zs[zs.length - 1] = z;
+        return new Link(l.key, l.a, l.b, l.bShift, l.cls, l.width, l.traffic, xs, zs, l.cum, l.tAnn, l.hi);
+    }
+
     private static double dist(double[] p, double[] q) {
         return Math.hypot(p[0] - q[0], p[1] - q[1]);
     }
@@ -665,30 +673,41 @@ public final class RoadNetwork {
         short[] dw = t.waterDistance();
         int bx = xi, bz = zi;
         double best = Double.MAX_VALUE;
-        for (int dz = -28; dz <= 28; dz += 2)
-            for (int dx = -28; dx <= 28; dx += 2) {
-                int x = xi + dx, z = zi + dz;
-                if (!t.in(x - 10, z - 10) || !t.in(x + 10, z + 10)) continue;
-                int w = dw[t.i(x, z)];
-                if (w <= 10) continue;
-                double steep = Math.max(Math.abs(t.ground(x + 3, z) - t.ground(x - 3, z)), Math.abs(t.ground(x, z + 3) - t.ground(x, z - 3)));
-                double c = Math.hypot(dx, dz) + 4 * Math.max(0, steep - 2) + (w < 20 ? 6 : 0);
-                if (c < best) {
-                    best = c;
-                    bx = x;
-                    bz = z;
+        // between two arms of a river nothing lies far from water: then nearer to it, or further off
+        for (int k = 0; k < 4 && best == Double.MAX_VALUE; k++) {
+            int far = k < 2 ? 28 : k == 2 ? 80 : T;
+            for (int dz = -far; dz <= far; dz += 2)
+                for (int dx = -far; dx <= far; dx += 2) {
+                    int x = xi + dx, z = zi + dz;
+                    if (!t.in(x - 10, z - 10) || !t.in(x + 10, z + 10)) continue;
+                    int w = dw[t.i(x, z)];
+                    if (w <= (k == 0 ? 10 : k < 3 ? 4 : 1)) continue;
+                    double steep = Math.max(Math.abs(t.ground(x + 3, z) - t.ground(x - 3, z)), Math.abs(t.ground(x, z + 3) - t.ground(x, z - 3)));
+                    double c = Math.hypot(dx, dz) + 4 * Math.max(0, steep - 2) + (w < 20 ? 6 : 0);
+                    if (c < best) {
+                        best = c;
+                        bx = x;
+                        bz = z;
+                    }
                 }
-            }
+        }
         if (best == Double.MAX_VALUE) return null;
         return new Joint(bx + 0.5, bz + 0.5, Math.round(t.mean(bx, bz, 1)), heading);
     }
 
     // ------------------------------------------------------------------ queries
 
+    /** All those of which {@link #onGround} looks up how they run, without looking: no ground is asked for. */
+    static List<PlacedLink> roughly(int x0, int z0, int x1, int z1, int pad) {
+        return linksIn(x0, z0, x1, z1, pad + Math.max(SettlementIndex.maxReach() + SettlementIndex.coreRadius(SettlementIndex.MAX_BUILDINGS) + JOINT, Monasteries.reach() + Monasteries.radius(5) + JOINT) + 60);
+    }
+
     /** The links that may come within {@code pad} of the block rectangle [x0, x1) x [z0, z1), as they run on the ground there. */
     static List<PlacedLink> onGround(int x0, int z0, int x1, int z1, int pad) {
         List<PlacedLink> out = new ArrayList<>();
-        for (PlacedLink pl : linksIn(x0, z0, x1, z1, pad + Math.max(SettlementIndex.maxReach() + SettlementIndex.coreRadius(SettlementIndex.MAX_BUILDINGS) + JOINT, Monasteries.reach() + Monasteries.radius(5) + JOINT) + 60)) {
+        for (PlacedLink pl : roughly(x0, z0, x1, z1, pad)) {
+            // a road to a monastery is laid once that is known to stand, wherever one comes upon the road first
+            if (MonasteryRoads.is(pl.l.b) && touches(pl, x0 - pad, z0 - pad, x1 + pad, z1 + pad) && MonasteryRoads.onGround(new SettlementIndex.Placed(pl.l.b, 0)) == null && MonasteryRoads.gone(pl.l.b)) continue;
             boolean[] at = new boolean[2];
             for (int e = 0; e < 2; e++) {
                 double[] q = last(pl.l, e == 0);
@@ -700,6 +719,18 @@ public final class RoadNetwork {
         }
         if (enabled()) CastleRoads.in(x0 - pad, z0 - pad, x1 + pad, z1 + pad, out);
         return out;
+    }
+
+    /** Whether a road as listed, or its last stretch wherever its place will stand, may come into the rectangle [x0, x1) x [z0, z1). */
+    private static boolean touches(PlacedLink pl, int x0, int z0, int x1, int z1) {
+        Link l = pl.l;
+        for (int e = 0; e < 2; e++) {
+            double[] q = last(l, e == 0);
+            if (q[0] + pl.shiftX < x1 && q[2] + pl.shiftX > x0 && q[1] < z1 && q[3] > z0) return true;
+        }
+        for (int i = 1; i < l.xs.length; i++)
+            if (Math.min(l.xs[i], l.xs[i - 1]) + pl.shiftX < x1 && Math.max(l.xs[i], l.xs[i - 1]) + pl.shiftX > x0 && Math.min(l.zs[i], l.zs[i - 1]) < z1 && Math.max(l.zs[i], l.zs[i - 1]) > z0) return true;
+        return false;
     }
 
     /**
@@ -729,11 +760,12 @@ public final class RoadNetwork {
 
     /**
      * The links of a settlement, that to its castle as soon as this is decided too, each with the shift that puts it in s's own frame and led to where s stands, if that is
-     * decided already. None for a
+     * decided already. Not those to a monastery that is known not to stand: {@link MonasteryRoads#decide} has that decided. None for a
      * place that no road goes to; on the main and the render thread only those known so far, see {@link #missed}.
      */
     public static List<PlacedLink> linksOf(SettlementIndex.Settlement s) {
         List<PlacedLink> out = away(s);
+        out.removeIf(l -> gone(l.l));
         Link castle = enabled() ? CastleRoads.of(s) : null;
         if (castle != null) out.add(new PlacedLink(castle, 0));
         return out;
@@ -744,12 +776,17 @@ public final class RoadNetwork {
         return enabled() ? MonasteryRoads.of(s) : List.of();
     }
 
+    /** Whether a road of the list is known by now to lead to a monastery that does not stand, and so was never built. Never waits. For maps. */
+    public static boolean gone(Link l) {
+        return MonasteryRoads.gone(l.b);
+    }
+
     /** The road from a settlement to its castle, or null, also as long as that is not decided. Never waits. For maps. */
     public static Link toCastle(SettlementIndex.Settlement s) {
         return enabled() ? CastleRoads.of(s) : null;
     }
 
-    /** {@link #linksOf} without the road to its castle. */
+    /** {@link #linksOf} without the road to its castle, but with those to every monastery of the list. */
     static List<PlacedLink> away(SettlementIndex.Settlement s) {
         List<PlacedLink> out = new ArrayList<>();
         if (!enabled() || s.livelihood() == Livelihood.FISHING) return out;

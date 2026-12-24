@@ -66,12 +66,16 @@ public final class KnownSettlements {
 
     private static final String[] CASTLES = {"watch_tower", "small_castle", "castle", "large_castle"};
 
-    /** What a light, a monastery or a castle is called: they have no names of their own. */
+    /** What a light, a monastery or a castle is called, and of which place it is. */
     public static Component name(Sights.Seen s) {
+        return s.near().isEmpty() || s.near().equals(s.name()) ? sign(s) : Component.translatable("terrain-diffusion-mc.sight.near", sign(s), s.near());
+    }
+
+    /** The same without the place: "Drisi Monastery", or "Lighthouse", which has no name of its own. */
+    public static Component sign(Sights.Seen s) {
         boolean castle = s.kind() == Sights.Kind.CASTLE || s.kind() == Sights.Kind.PILLAGER_CASTLE;
         String k = castle ? (s.ruin() ? "ruin." : s.kind() == Sights.Kind.PILLAGER_CASTLE ? "pillagers." : "") + CASTLES[Math.clamp(s.size(), 0, 3)] : s.kind() != Sights.Kind.MONASTERY ? s.kind().name().toLowerCase(java.util.Locale.ROOT) : (s.ruin() ? "ruin." : "") + (s.size() == 0 ? "hermitage" : s.size() < 4 ? "monastery" : "abbey");
-        Component c = Component.translatable("terrain-diffusion-mc.sight." + k);
-        return s.near().isEmpty() ? c : Component.translatable("terrain-diffusion-mc.sight.near", c, s.near());
+        return s.name().isEmpty() ? Component.translatable("terrain-diffusion-mc.sight." + k) : Component.translatable("terrain-diffusion-mc.sight.named." + k, s.name());
     }
 
     static void receive(SettlementsPayload p) {

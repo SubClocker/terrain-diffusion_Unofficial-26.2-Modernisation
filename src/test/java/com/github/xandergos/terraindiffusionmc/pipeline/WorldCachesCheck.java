@@ -99,9 +99,12 @@ public final class WorldCachesCheck {
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
-                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED");
+                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
+                "pipeline.KeptPlanet.place");
         not("writes files, each into the folder of the world it was made for",
-                "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver");
+                "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver", "pipeline.KeptPlanet.writer");
+        not("a thread that ends when a world is closed, or another opened; what it still has to do names the world it is for",
+                "village.RoadBook.worker");
         not("kept by thread; only counts how often something was left out",
                 "village.RoadNetwork.MISSES", "village.SettlementIndex.MISSED");
         not("made of a world's registry, and compares it (or asks about its entries only)",
@@ -127,7 +130,7 @@ public final class WorldCachesCheck {
         not("only which pipeline the blocks beside it are of; they are emptied",
                 "pipeline.PolynyaField.owner", "pipeline.SeaIceField.owner");
         not("emptied when the server stops, and only its thread puts anything in",
-                "farming.FarmClimate.CLIMATE", "farming.FarmClimate.SOIL", "farming.FarmClimate.SHELTER",
+                "farming.FarmClimate.CLIMATE", "farming.FarmClimate.SOIL", "farming.FarmClimate.SHELTER", "farming.FarmClimate.WAITING",
                 "farming.FarmClimate.TD_BIOMES", "farming.FarmClimate.NOT_TD", "farming.FarmInfoService.LAST",
                 "indoor.IndoorClimate.BY_CELL", "indoor.IndoorClimate.ROOMS", "indoor.IndoorClimate.OUTDOOR",
                 "indoor.IndoorClimate.GHOSTS", "indoor.IndoorClimate.PLAYERS", "indoor.IndoorClimate.lastOutdoors",
@@ -187,7 +190,7 @@ public final class WorldCachesCheck {
                 "pipeline.SeaIceField.testSource", "hydro.DeltaRCM.debugH", "worldgen.flora.FloraFeature.FORMT",
                 "worldgen.flora.FloraFeature.WHY", "worldgen.flora.FloraFeature.TAB", "village.SiteClimate.source",
                 "village.Travellers.anchor", "pipeline.OnnxModel.SPEED", "village.Country.source", "village.Terrain.source",
-                "village.HarbourLight.source", "village.HarbourSites.ground", "village.SiteSearch.ground", "village.SiteSurvey.source",
+                "village.HarbourLight.source", "village.MonasterySearch.room", "village.HarbourSites.ground", "village.SiteSearch.ground", "village.SiteSurvey.source",
                 "village.Place.source", "village.PlanStreets.force", "village.SettlementPlanner.size", "village.SettlementPlanner.beyond",
                 "village.Trades.rock", "explorer.MapFrontiersBridge.testStore");
         not("this list itself",

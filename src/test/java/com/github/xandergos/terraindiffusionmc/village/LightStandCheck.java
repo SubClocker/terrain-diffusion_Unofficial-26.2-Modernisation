@@ -13,9 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.function.IntBinaryOperator;
-import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -167,8 +165,7 @@ public class LightStandCheck {
 
     public static void main(String[] args) throws Exception {
         SettlementListCheck.game(Path.of(args[0]));
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
+        SettlementListCheck.blocks();
         java.lang.reflect.Field f = WorldScaleManager.class.getDeclaredField("currentScale");
         f.setAccessible(true);
         f.set(null, SCALE);

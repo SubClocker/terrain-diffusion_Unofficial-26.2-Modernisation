@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
@@ -107,22 +108,22 @@ public class ChannelsFeature extends Feature<ChannelsFeature.Config> {
                 int hw = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - 1;
                 if (hw > h) continue;  // under water
                 surf[k] = h;
-                float dn = depthN.GetNoise(x / 350f, z / 350f) * 0.5f + 0.5f;
+                float dn = depthN.at(x / 350.0, z / 350.0) * 0.5f + 0.5f;
                 int depth = Math.round((cfg.minDepth() + (cfg.maxDepth() - cfg.minDepth()) * dn) * edge);
 
                 if (cfg.mode() == Mode.SLOT_CANYON) {
-                    float n0 = path.GetNoise(x * cfg.scale(), z * cfg.scale());
+                    float n0 = path.at(x * (double) cfg.scale(), z * (double) cfg.scale());
                     if (Math.abs(n0) > cfg.width() * 4f) continue;      // far from any slot
                     int floorY = Math.max(h - depth, sea + 2);
                     if (h - floorY < 3) continue;
                     int top = Math.min(h, floorY + MAX_SPAN);
-                    float vshape = aux.GetNoise(x / 150f, z / 150f) * 0.4f;
+                    float vshape = aux.at(x / 150.0, z / 150.0) * 0.4f;
                     long m = 0;
                     for (int y = floorY + 1; y <= top; y++) {
                         float frac = (y - floorY) / (float) (h - floorY);
-                        float ox = 2.6f * sway.GetNoise(x * 0.02f, y * 0.11f + 40f, z * 0.02f);
-                        float oz = 2.6f * sway.GetNoise(x * 0.02f + 70f, y * 0.11f, z * 0.02f);
-                        float n = path.GetNoise((x + ox) * cfg.scale(), (z + oz) * cfg.scale());
+                        float ox = 2.6f * sway.at(x * (double) 0.02f, y * 0.11f + 40f, z * (double) 0.02f);
+                        float oz = 2.6f * sway.at(ExactPlaces.of(x * (double) 0.02f) + 70f, y * 0.11f, z * (double) 0.02f);
+                        float n = path.at(ExactPlaces.of(x, ox) * cfg.scale(), ExactPlaces.of(z, oz) * cfg.scale());
                         float wmul = 1f + vshape * (2f * frac - 1f);
                         // the slot pinches shut towards its ends (edge) and at the very floor
                         float w = cfg.width() * wmul * (0.55f + 0.45f * edge) * (y == floorY + 1 ? 0.8f : 1f);
@@ -133,7 +134,7 @@ public class ChannelsFeature extends Feature<ChannelsFeature.Config> {
                     mask[k] = m;
                     any = true;
                 } else {
-                    float n = path.GetNoise(x * cfg.scale(), z * cfg.scale());
+                    float n = path.at(x * (double) cfg.scale(), z * (double) cfg.scale());
                     float t = Math.abs(n) / cfg.width();
                     if (t >= 1f) continue;
                     int height = Math.round(cfg.height() * (float) Math.sqrt(1f - t * t) * (0.4f + 0.6f * edge));
@@ -144,7 +145,7 @@ public class ChannelsFeature extends Feature<ChannelsFeature.Config> {
                     if (roofY > h - 2) roofY = h - 2;
                     if (roofY <= floorY) continue;
                     boolean sky = t < 0.75f && h > sea + 1
-                            && aux.GetNoise(x / 45f, z / 45f) > cfg.skylight();
+                            && aux.at(x / 45.0, z / 45.0) > cfg.skylight();
                     int top = sky ? h : roofY;
                     if (top - floorY > MAX_SPAN) top = floorY + MAX_SPAN;
                     long m = 0;
@@ -153,7 +154,7 @@ public class ChannelsFeature extends Feature<ChannelsFeature.Config> {
                     mask[k] = m;
                     skylit[k] = sky;
                     lava[k] = t < 0.45f && cfg.lavaChance() > 0f
-                            && depthN.GetNoise(x / 70f + 500f, z / 70f) * 0.5f + 0.5f > 1f - cfg.lavaChance() * 2f;
+                            && depthN.at(ExactPlaces.of(x / 70.0) + 500f, z / 70.0) * 0.5f + 0.5f > 1f - cfg.lavaChance() * 2f;
                     any = true;
                 }
             }
@@ -236,8 +237,8 @@ public class ChannelsFeature extends Feature<ChannelsFeature.Config> {
         List<BlockState> bands = cfg.bands();
         if (bands.isEmpty() || warp == null) return cfg.wall();
         // gently dipping, cross-bedded laminae
-        float yy = y + 2.5f * warp.GetNoise(x * 0.03f, z * 0.03f) + 0.04f * x;
-        int idx = Math.floorMod((int) Math.floor(yy / cfg.bandThickness()), bands.size());
+        double yy = ExactPlaces.of(y + 2.5f * warp.at(x * (double) 0.03f, z * (double) 0.03f) + ExactPlaces.of(x * (double) 0.04f));
+        int idx = Math.floorMod((int) Math.floor(ExactPlaces.of(yy / cfg.bandThickness())), bands.size());
         return bands.get(idx);
     }
 }

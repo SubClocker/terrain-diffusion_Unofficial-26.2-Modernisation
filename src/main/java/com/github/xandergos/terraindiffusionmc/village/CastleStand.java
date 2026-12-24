@@ -49,6 +49,11 @@ final class CastleStand extends LoneStand {
         return KEPT.keepsOff(x, z, tree);
     }
 
+    /** The one with this id if it is planned already. */
+    static CastleStand peek(long id) {
+        return KEPT.peek(id);
+    }
+
     /** What stands for a castle in its own frame; null where nothing found room. */
     static CastleStand of(Castles.Standing at) {
         Castles.Site s = at.site();
@@ -67,6 +72,7 @@ final class CastleStand extends LoneStand {
         CastlePlan plan = CastlePlan.of(g == s.ground() ? s : s.on(g), pal, t);
         if (plan == null) return null;
         CastleStand m = new CastleStand(plan, t);
+        if (s.of().ofTown() && s.road().reached()) m.end = CastleRoads.end(s.of().town().s(), s);
         CastlePlan.Gate o = plan.gate();
         if (o != null) {
             int[] e = o.end();

@@ -28,7 +28,8 @@ import org.slf4j.LoggerFactory;
  */
 final class LightStand {
     /** Blocks round the tower that are looked at, and how far a landing may lie. */
-    private static final int BOX = 112, LANDING = 96;
+    static final int BOX = 112;
+    private static final int LANDING = 96;
     /** No wild tree within so many blocks of a building, as in the villages. */
     private static final int CLEAR = 12;
     /** A chunk asks for the lights whose ground, or whose clearing in a wood, may reach into it or its neighbours. */
@@ -120,9 +121,11 @@ final class LightStand {
             f = h.put(CACHE, id, mine);
             if (f == mine) {
                 LightStand s = NONE;
+                int before = RoadNetwork.misses();
                 try {
                     s = build(a.site());
-                    if (s == NONE) CoastLights.built(a.site().light(), null);
+                    if (RoadNetwork.misses() != before) CACHE.remove(id, mine);   // the houses and roads it keeps off are not all known
+                    else if (s == NONE) CoastLights.built(a.site().light(), null);
                 } catch (RuntimeException e) {
                     LoneStand.BROKEN.incrementAndGet();
                     CACHE.remove(id, mine);
@@ -158,7 +161,9 @@ final class LightStand {
     static LightStand build(CoastLights.Site s) {
         LightStand h = new LightStand(s.x() - BOX, s.z() - BOX);
         Terrain t = Terrain.box(h.x0, h.z0, 2 * BOX, 2 * BOX);
+        int before = RoadNetwork.misses();
         boolean[] full = taken(t);
+        boolean all = RoadNetwork.misses() == before;   // else it may have to stand elsewhere, and that is not written down
         int sea = Integer.MIN_VALUE;   // topmost block of water
         for (int i = 0; i < t.sea.length && sea == Integer.MIN_VALUE; i++) if (t.sea[i]) sea = t.wy[i] - 1;
         if (sea == Integer.MIN_VALUE) return NONE;   // what looked like the sea at 30 m a pixel is a dry flat at its level
@@ -182,7 +187,7 @@ final class LightStand {
             for (BuildingSite b : h.sites) fits &= fits(t, full, b, b.type() == BuildingType.LANDING || kind == LightPlan.Kind.ROCK);
             if (fits) {
                 h.paths(t, full, s, pal, sea);
-                if (at[0] != s.x() || at[1] != s.z()) CoastLights.built(l, new CoastLights.Site(l, s.kind(), at[0], at[1], s.height(), s.houseX(), s.houseZ(), s.landX(), s.landZ(), s.landing(), s.path(), s.lamp()));
+                if (all && (at[0] != s.x() || at[1] != s.z())) CoastLights.built(l, new CoastLights.Site(l, s.kind(), at[0], at[1], s.height(), s.houseX(), s.houseZ(), s.landX(), s.landZ(), s.landing(), s.path(), s.lamp()));
                 return h;
             }
         }
@@ -299,7 +304,7 @@ final class LightStand {
     }
 
     /** The column before the front door of a site, or of its yard, and the way out of it. */
-    private static int[] door(BuildingSite b) {
+    static int[] door(BuildingSite b) {
         int lx = b.width() / 2;
         for (int[] d : BuildingCatalogue.doors(b))
             if (d[2] == BuildingCatalogue.DOOR_FRONT && d[1] <= 0) {

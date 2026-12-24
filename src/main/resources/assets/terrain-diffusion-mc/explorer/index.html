@@ -521,7 +521,7 @@
       <div class="sec-body">
         <div class="hint" id="vil-off" style="display:none"></div>
         <div id="vil-form" class="riv-form">
-          <label class="row hint"><span>What</span><select id="vil-what" aria-label="What to look for"><option value="">Villages and towns</option><option value="monastery">Monasteries</option><option value="castle">Castles and watch towers</option><option value="light">Lighthouses and beacons</option></select></label>
+          <label class="row hint"><span>What</span><select id="vil-what" aria-label="What to look for"><option value="">Villages and towns</option><option value="monastery">Monasteries</option><option value="castle" class="vil-keeps">Castles and watch towers</option><option value="light">Lighthouses and beacons</option></select></label>
           <label class="row hint" id="vil-sizerow"><span>Size</span><select id="vil-size" aria-label="Smallest place to look for"></select></label>
           <label class="row hint" id="vil-textrow" style="display:none"><span>Name</span><input type="search" id="vil-text" placeholder="any" autocomplete="off" aria-label="Part of the name"></label>
           <div class="row hint">
@@ -1050,15 +1050,22 @@ function schedule() {
   requestAnimationFrame(() => { scheduled = false; pump(); });
 }
 
+/** Whether the overview says something at this zoom: a layer shows it, and the view is at least four of its cells wide. */
+function overviewHelps() {
+  return Math.max(W, H) >= 4 * CELL * state.z && LAYERS.some(l => l.on && l.op > 0 && l.coarse && !isServerOnMap(l) && !whyOff(l, 'map'));
+}
+
 function pump() {
   tick++;
   const wanted = [];
   const ccx = state.cx, ccz = state.cz;
   // climate tiles: always, for the whole view (they are small)
-  const cs = C * CELL, cr = visibleRange(cs, CELL);
+  const cs = C * CELL, cr = visibleRange(cs, CELL), seen = visibleRange(cs);
+  const helps = overviewHelps();
+  let ahead = false;   // whether an overview tile of the view itself is still to come (one that failed is not waited for)
   for (let ti = cr.i0; ti <= cr.i1; ti++) for (let tj = cr.j0; tj <= cr.j1; tj++) {
-    const d = Math.hypot((tj + 0.5) * cs - ccx, (ti + 0.5) * cs - ccz);
-    wantTile('c', 0, ti, tj, d, wanted);
+    const d = Math.hypot((tj + 0.5) * cs - ccx, (ti + 0.5) * cs - ccz), t = wantTile('c', 0, ti, tj, d, wanted);
+    if (t.state !== 'ok' && !t.errAt && ti >= seen.i0 && ti <= seen.i1 && tj >= seen.j0 && tj <= seen.j1) ahead = helps;
   }
   if (nativeOn()) {
     const L = nativeLevel(), ns = T << L, r = visibleRange(ns);
@@ -1076,7 +1083,8 @@ function pump() {
   for (const [, t] of wanted) {
     if (t.kind === 's') { if (inflightServer < MAX_INFLIGHT_SERVER) fetchServer(t); }
     else if (t.kind === 'c') { if (inflightClimate < MAX_INFLIGHT_CLIMATE) fetchTile(t); }
-    else if (inflightNative < MAX_INFLIGHT_NATIVE) fetchTile(t);
+    // (the overview first: a ground tile once begun is not laid aside for it, and with its rivers it can take long)
+    else if (!ahead && inflightNative < MAX_INFLIGHT_NATIVE) fetchTile(t);
   }
   $('spin').classList.toggle('on', inflightNative + inflightClimate + inflightServer > 0);
   progressUpdate(wanted.length);
@@ -6160,7 +6168,8 @@ const VIL_KM = [25, 50, 100, 250, 500, 1000, 2500];
 const VIL_LOOK = { hamlet: { r: 2.6, fill: '#f4ecd8' }, village: { r: 4, fill: '#f6c667' }, 'large village': { r: 5.4, fill: '#ef8a3c' }, town: { r: 6.4, fill: '#d9482b' } };
 /** Lights on the headlands, and how a light shows at night. */
 const VIL_SIGHT = { lighthouse: 'Lighthouse', 'rock light': 'Lighthouse on a rock', beacon: 'Beacon', hermitage: 'Hermitage', monastery: 'Monastery', abbey: 'Abbey', 'watch tower': 'Watch tower', 'small castle': 'Small castle', castle: 'Castle', 'large castle': 'Large castle' };
-const vilSight = l => l.ruin ? `Ruins of ${l.kind === 'abbey' ? 'an' : 'a'} ${l.kind}` : (VIL_SIGHT[l.kind] || 'Place') + (l.pillagers ? ' held by pillagers' : '');   // lights, monasteries and castles have no names of their own
+const vilSight = l => l.name ? `${l.ruin ? 'Ruins of ' : ''}${l.name} ${l.kind.replace(/\b\w/g, c => c.toUpperCase())}` : l.ruin ? `Ruins of ${l.kind === 'abbey' ? 'an' : 'a'} ${l.kind}` : (VIL_SIGHT[l.kind] || 'Place') + (l.pillagers ? ' held by pillagers' : '');   // monasteries and castles have the name their signposts say; lights have none
+const vilNear = l => l.near && l.near.name !== l.name ? vilName(l.near) : '';   // (a castle is mostly called after its town)
 const VIL_STANDS = { 'valley head': 'at the head of a valley', spur: 'on a hilltop with a wide view', slope: 'on a slope', ledge: 'on a ledge, a rock wall behind it and a drop before it', island: 'on an island', cape: 'at the end of a land tongue', gorge: 'in a gorge', clearing: 'on level ground in a wood', level: 'in open country',
   hilltop: 'on a hilltop', ridge: 'on a ridge', crag: 'on a crag', water: 'by the water, a moat round it' };
 const VIL_WATCH = { town: 'the town', road: 'a road', crossing: 'a river crossing', meeting: 'the meeting of two rivers', harbour: 'a harbour', pass: 'a pass' };
@@ -6204,7 +6213,7 @@ const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up 
 const vil = {
   key: '', size: 0, around: 0, looking: null, stores: { 0: new Map(), 8: new Map(), 20: new Map() }, asking: false, again: 0, open: false, min: 'auto', named: false, mine: false, why: '',   // mine: only what this player has discovered; why: nobody knows who that is
   plans: new Map(), drawn: [], planned: false, house: null,   // the maps of places read so far; those on the screen; the house clicked
-  lights: true, cloisters: true, castles: true, light: null,   // whether these are shown; the one whose card is open
+  lights: true, cloisters: true, castles: true, keeps: true, oldKeeps: false, light: null,   // whether these are shown; the one whose card is open
   hits: [], blank: 0, of: 0, hatch: null, q: null, found: null, busy: false, run: 0, sort: 'near', sel: null, card: null,
 };
 try { const m = localStorage.getItem('tdx-vil-min'); if (m) vil.min = m; vil.lights = localStorage.getItem('tdx-vil-lights') !== '0'; vil.cloisters = localStorage.getItem('tdx-vil-cloisters') !== '0'; vil.castles = localStorage.getItem('tdx-vil-castles') !== '0'; } catch (_) {}
@@ -6218,6 +6227,15 @@ function vilCount(p) { return `${p.buildings} building${p.buildings === 1 ? '' :
 function vilMin() {
   const km = kmPerPx(), fit = km > 4 ? 30 : km > 2.5 ? 20 : km > 1.2 ? 8 : 0;
   return vil.min === 'auto' ? fit : Math.max(+vil.min, km > 4 ? 20 : km > 2.5 ? 8 : 0);   // there would be too many to read
+}
+/** A world without castles: neither their switch nor the search for them is offered, unless some were built before. */
+function vilKeeps(d) {
+  if (Object.values(d.squares).some(q => (q.sights || []).some(l => l.what === 'castle'))) vil.oldKeeps = true;
+  const on = d.castles !== false || vil.oldKeeps;
+  if (on === vil.keeps) return;
+  vil.keeps = on;
+  document.querySelectorAll('.vil-keeps').forEach(e => { e.style.display = on ? '' : 'none'; e.disabled = !on; });
+  if (!on && $('vil-what').value === 'castle') { $('vil-what').value = ''; vilButtons(); }
 }
 function vilReset() { for (const st of Object.values(vil.stores)) st.clear(); vil.key = ''; vil.plans.clear(); vil.house = null; }
 
@@ -6267,7 +6285,8 @@ async function vilWanted() {
       const r = await vilFetch(`/api/settlements/area?t=${miss.join(',')}&min=${n ? n.level : 0}&roads=${lines ? 1 : 0}&page=${PAGE}`);
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const d = await r.json();
-      if (d.key !== vil.key) { vilReset(); vil.key = d.key; }
+      if (d.key !== vil.key) { vilReset(); vil.key = d.key; vil.oldKeeps = false; }
+      vilKeeps(d);
       vil.size = d.size; vil.around = d.around; vil.named = d.named;
       const mine = !!d.discovered + (d.why || '');
       if (mine !== vil.mine + vil.why) { vil.mine = !!d.discovered; vil.why = d.why || ''; vilRender(); }
@@ -6281,7 +6300,7 @@ async function vilWanted() {
         }
         n.st.set(k, { a, b, t: performance.now(), places: q.places, roads: q.roads, sights: q.sights || (old && old.sights) || [], open: !!q.open, ropen: lines ? !!q.roads_open : null, lopen: !!q.sights_open });   // null: not asked for
         const l = vil.sight && (q.sights || []).find(o => o.id === vil.sight.id);
-        if (l && l.state !== vil.sight.state && vil.sel === l.id && $('feat-card').style.display !== 'none') vilLook(l);
+        if (l && (l.state !== vil.sight.state || l.name !== vil.sight.name) && vil.sel === l.id && $('feat-card').style.display !== 'none') vilLook(l);
       }
       for (const st of Object.values(vil.stores)) while (st.size > 1500) st.delete(st.keys().next().value);
       const m = vilNeeds(), first = !!m && m.keys.some(k => !m.st.has(k));
@@ -6529,7 +6548,7 @@ function drawPlaces(g) {
     g.globalAlpha = alpha * (l.about ? 0.7 : 1); if (keep) vilCastle(g, X, Y, k * (VIL_KEEP[l.kind] || 1), l); else (lit ? vilFlare : vilCloister)(g, X, Y, lit ? k : 1.12 * k, l.about, l.ruin); g.globalAlpha = alpha;
     vil.hits.push([l, X, Y, 9]); signs.push(lit ? [{ id: l.id, buildings: 25 }, X + 3 * k, Y + 3 * k, 6 * k] : [{ id: l.id, buildings: 25 }, X, Y, 8 * k]);
     if (km <= 0.5 || sel) addLabel({ o: Object.assign({ group: 'sight' }, l), text: vilSight(l), x: X, y: Y, anchor: 'l', symR: (lit ? 12 : 8) * k, sym: () => {}, signs, of: { buildings: 0 }, size: 11, bold: false, spacing: 0, prio: sel ? 950 : 556,
-      fill: lit ? '#ffe6f7' : keep ? '#fff0df' : '#e6f0ff', halo: lit ? 'rgba(44,8,36,0.85)' : keep ? 'rgba(38,22,10,0.88)' : 'rgba(10,22,44,0.85)', sub: R > 80 ? 'about here' : '', subFill: lit ? '#f0cfe4' : keep ? '#ecd6bf' : '#c8d6ec' });
+      fill: lit ? '#ffe6f7' : keep ? '#fff0df' : '#e6f0ff', halo: lit ? 'rgba(44,8,36,0.85)' : keep ? 'rgba(38,22,10,0.88)' : 'rgba(10,22,44,0.85)', sub: l.about && !lit && !keep ? 'may stand here' : R > 80 ? 'about here' : '', subFill: lit ? '#f0cfe4' : keep ? '#ecd6bf' : '#c8d6ec' });
   }
   g.restore();
 }
@@ -6604,7 +6623,7 @@ function vilLayerSub() {
   sub.innerHTML = `<label class="hint">Show <select aria-label="Smallest place shown">${opts.map(([k, n]) => `<option value="${k}" ${vil.min === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` +
     `<label class="hint"><input type="checkbox" data-w="lights" ${vil.lights ? 'checked' : ''}> Lighthouses and beacons ${VIL_ICON.light}</label>` +
     `<label class="hint"><input type="checkbox" data-w="cloisters" ${vil.cloisters ? 'checked' : ''}> Monasteries ${VIL_ICON.monastery}</label>` +
-    `<label class="hint"><input type="checkbox" data-w="castles" ${vil.castles ? 'checked' : ''}> Castles and watch towers ${VIL_ICON.castle}</label>` +
+    `<label class="hint vil-keeps"${vil.keeps ? '' : ' style="display:none"'}><input type="checkbox" data-w="castles" ${vil.castles ? 'checked' : ''}> Castles and watch towers ${VIL_ICON.castle}</label>` +
     '<button data-a="find">Find villages and landmarks…</button><div class="hint">Hatched land is not surveyed yet: what stands there is not known. It is surveyed while you look at it. A wide pale ring is a place that stands somewhere inside it: the exact spot is known once its land is made. Close to a place the game has planned you see its streets, houses and fields.</div>';
   sub.querySelector('select').onchange = e => { vil.min = e.target.value; try { localStorage.setItem('tdx-vil-min', vil.min); } catch (_) {} draw(); };
   sub.querySelectorAll('input').forEach(i => i.onchange = () => { vil[i.dataset.w] = i.checked; try { localStorage.setItem('tdx-vil-' + i.dataset.w, i.checked ? '1' : '0'); } catch (_) {} draw(); });
@@ -6617,12 +6636,12 @@ function vilLook(l) {
   const shift = state.planet ? Math.round((state.cx * state.scale - l.x) / state.planet.period) * state.planet.period : 0;
   vil.sel = l.id; vil.sight = l; vil.card = null; feat.card = null; vil.house = null;
   const el = $('feat-card'), kv = (a, b) => `<div class="fc-kv"><span>${a}</span><span>${b}</span></div>`, name = vilSight(l), near = l.near && vilName(l.near), lit = l.what === 'light', keep = l.what === 'castle';
-  el.innerHTML = `<div class="fc-kind">${lit ? 'Light for ships' : l.ruin ? 'Given up long ago' : keep ? (l.pillagers ? 'Take care: pillagers' : 'Stronghold') : 'House of monks'}</div><div class="fc-name">${name}${near ? ' near ' + escapeHtml(near) : ''}</div>` +
+  el.innerHTML = `<div class="fc-kind">${lit ? 'Light for ships' : l.ruin ? 'Given up long ago' : keep ? (l.pillagers ? 'Take care: pillagers' : 'Stronghold') : 'House of monks'}</div><div class="fc-name">${escapeHtml(name)}${vilNear(l) && ' near ' + escapeHtml(near)}</div>` +
     (l.colour ? kv('Shows', vilShows(l)) + kv('Range at night', `${l.miles} nautical miles`) + kv('Light stands', `${l.height} blocks above the ground`) : '') +
     (keep ? (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.watches && !l.ruin ? kv(l.pillagers ? 'Built to watch' : 'Watches', VIL_WATCH[l.watches] || l.watches) : '') : '') +
     (lit || keep ? '' : kv('Buildings', l.about ? `about ${l.buildings}` : l.buildings) + (l.place ? kv('Stands', VIL_STANDS[l.place] || l.place) : '') + (l.lives && l.lives.length && !l.ruin ? kv('Lives from', l.lives.map(w => VIL_WORK[w] || w).join(', ')) : '')) +
     kv(l.about ? 'Position, roughly' : 'Position', `x ${l.x} · z ${l.z}` + (l.about ? `<br>within ${l.about.toLocaleString('en-US')} blocks` : '')) +
-    (l.about ? '<div class="hint">The land here is not made yet. It decides the exact spot, ' + (lit ? 'how the light shows, or that there is no room for one' : keep ? 'how large it is, or that there is no room for one' : 'how many buildings there are, or that none stand here') + '.</div>' : '') +
+    (l.about ? `<div class="hint">${lit || keep ? '' : 'A monastery may stand here. '}` + 'The land here is not made yet. It decides the exact spot, ' + (lit ? 'how the light shows, or that there is no room for one' : keep ? 'how large it is, or that there is no room for one' : 'its name and how many buildings there are, or that there is no room for one') + '.</div>' : '') +
     `<div class="row rc-btns"><button data-v="go">Go there</button>${near ? `<button data-v="near">Show ${escapeHtml(near)}</button>` : ''}<button data-v="wp" ${state.wpAvailable ? '' : 'disabled title="Waypoints need an open world"'}>Make waypoint</button>` +
     `<button data-v="tp" ${state.canTeleport ? '' : `disabled title="${escapeHtml(state.tpReason || '')}"`}>Teleport</button><button data-v="close">Close</button></div>`;
   el.style.display = 'block';
@@ -6731,7 +6750,7 @@ async function vilFind(further) {
     if (mine) { x = me.x; z = me.z; }
     q = { x: Math.round(x), z: Math.round(z), from: mine ? 'your player' : 'the map centre' };
   }
-  q = { x: q.x, z: q.z, from: q.from, km: further ? further : +$('vil-radius').value, what: $('vil-what').value, min: $('vil-what').value ? 0 : +$('vil-size').value, text: $('vil-what').value ? '' : $('vil-text').value.trim() };
+  q = { x: q.x, z: q.z, from: q.from, km: further ? further : +$('vil-radius').value, what: $('vil-what').value, min: $('vil-what').value ? 0 : +$('vil-size').value, text: $('vil-what').value === 'light' ? '' : $('vil-text').value.trim() };
   vil.q = q; vil.found = null;
   await vilAsk();
 }
@@ -6759,10 +6778,15 @@ function vilButtons() {
   $('btn-vil-clear').disabled = !d && !vil.busy;
   const more = $('btn-vil-more'), next = vil.q && VIL_KM.find(k => k > vil.q.km);
   more.disabled = !d || vil.busy || !next; more.textContent = d && next ? `Search ${next.toLocaleString('en-US')} km` : 'Search further';
-  $('vil-textrow').style.display = vil.named && !want ? '' : 'none';
+  $('vil-textrow').style.display = vil.named && want !== 'light' ? '' : 'none';
   $('vil-sortrow').style.display = d && d.found && vil.q.what !== 'light' ? '' : 'none';
   $('vil-bar').style.display = vil.busy ? '' : 'none';
   if (vil.busy) { const p = d && d.total ? Math.round(100 * d.done / d.total) : 0; $('vil-bar').firstElementChild.style.width = p + '%'; $('vil-bar').setAttribute('aria-valuenow', p); }
+}
+/** Goes to a place that was found and opens its card. */
+function vilShow(p) {
+  if (p.what && !vil[vilSwitch(p)]) { vil[vilSwitch(p)] = true; buildLayerPanelKeep(); }
+  vilGo(p, false); (p.what ? vilLook : vilOpen)(p);
 }
 function vilRender() {
   const d = vil.found, q = vil.q, el = $('vil-results');
@@ -6778,10 +6802,10 @@ function vilRender() {
   if ($('vil-status').textContent !== t + '.') $('vil-status').textContent = t + '.';
   const keep = el.scrollTop, focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
   const put = rivPut(el, d.places.map((p, k) => `<div class="riv${vil.sel === p.id ? ' sel' : ''}" role="listitem"><button class="rh" data-k="${k}" title="Show this place on the map">${p.what ? `<span aria-hidden="true"${p.state === 'possible' ? ' style="opacity:0.6"' : ''}>${vilIcon(p)}</span>` : `<span class="vs ${p.kind.replace(' ', '-')}${p.state === 'possible' ? ' maybe' : ''}" aria-hidden="true"></span>`}` +
-    `<span><span class="nm">${escapeHtml(p.what ? vilSight(p) + (p.near ? ' near ' + vilName(p.near) : '') : vilName(p))}</span>${p.state === 'possible' ? ' <span class="rd">possible</span>' : ''}<span class="rd" style="display:block">${fmtKm(p.away)} ${bearing(d.x, d.z, p.x, p.z)} · x ${p.x} z ${p.z}</span></span><span class="rw">${p.what === 'light' ? (p.miles ? p.miles + '<small>nautical miles</small>' : '') : p.what === 'castle' ? '' : `${p.state === 'built' || p.state === 'certain' && p.what ? '' : 'about '}${p.buildings}<small>buildings</small>`}</span></button></div>`).join(''));
+    `<span><span class="nm">${escapeHtml(p.what ? vilSight(p) + (vilNear(p) && ' near ' + vilNear(p)) : vilName(p))}</span>${p.state === 'possible' ? ' <span class="rd">possible</span>' : ''}<span class="rd" style="display:block">${fmtKm(p.away)} ${bearing(d.x, d.z, p.x, p.z)} · x ${p.x} z ${p.z}</span></span><span class="rw">${p.what === 'light' ? (p.miles ? p.miles + '<small>nautical miles</small>' : '') : p.what === 'castle' ? '' : `${p.state === 'built' || p.state === 'certain' && p.what ? '' : 'about '}${p.buildings}<small>buildings</small>`}</span></button></div>`).join(''));
   if (!put) return;   // a button in it is pressed: shown when it is let go
   if (put === 2) el.scrollTop = keep;
-  el.querySelectorAll('button.rh').forEach(b => b.onclick = () => { const p = d.places[+b.dataset.k]; if (p.what && !vil[vilSwitch(p)]) { vil[vilSwitch(p)] = true; buildLayerPanelKeep(); } vilGo(p, false); (p.what ? vilLook : vilOpen)(p); });
+  el.querySelectorAll('button.rh').forEach(b => b.onclick = () => vilShow(d.places[+b.dataset.k]));
   if (put === 2 && focus != null) { const f = el.querySelector(`[data-k="${focus}"]`); if (f) f.focus(); }
 }
 addEventListener('pointerup', () => { if (riv.held) setTimeout(vilRender, 70); });
@@ -6795,18 +6819,22 @@ $('vil-sortrow').querySelectorAll('button').forEach(b => b.onclick = () => {
   $('vil-sortrow').querySelectorAll('button').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', x === b); });
   vilAsk();
 });
-/** The Go-to box: a name no place of the planet's map has may be a village's. The nearest of that name, or null. */
+/** The Go-to box: a name no place of the planet's map has may be a village's, or that of a monastery or castle ("Drisi" or "Drisi Abbey"). The nearest of that name, or null. */
 async function vilNamed(text) {
   if (!vil.named || vilOff()) return null;
   const end = performance.now() + 6000, want = text.toLowerCase();
-  let hit = null;
-  for (;;) {
-    const r = await vilFetch(`/api/settlements/search?x=${Math.round(state.cx * state.scale)}&z=${Math.round(state.cz * state.scale)}&km=1500&min=0&q=${encodeURIComponent(text)}`);
-    if (!r.ok) return hit;
-    const d = await r.json();
-    hit = d.places.find(p => p.name.toLowerCase() === want) || d.places.find(p => p.name.toLowerCase().startsWith(want)) || d.places[0] || null;
-    if (hit && hit.name.toLowerCase() === want || d.done + d.open >= d.total || performance.now() > end) return hit;   // (land not surveyed yet is not looked at)
+  let like = null;
+  for (const what of ['', 'monastery', 'castle']) for (;;) {
+    const r = await vilFetch(`/api/settlements/search?x=${Math.round(state.cx * state.scale)}&z=${Math.round(state.cz * state.scale)}&km=1500&min=0&q=${encodeURIComponent(text)}${what && '&what=' + what}`);
+    if (!r.ok) return like;
+    const d = await r.json(), names = p => (p.what ? [p.name, vilSight(p)] : [p.name]).map(n => n.toLowerCase());
+    const hit = d.places.find(p => names(p).includes(want));
+    if (hit) return hit;
+    if (d.done + d.open < d.total && performance.now() < end) continue;   // (land not surveyed yet is not looked at)
+    like = like || d.places.find(p => names(p).some(n => n.startsWith(want))) || d.places[0] || null;
+    break;
   }
+  return like;
 }
 
 // ── Search by name (the Go-to box) ──
@@ -6815,7 +6843,7 @@ async function vilNamed(text) {
   $('btn-goto').onclick = () => {
     const t = $('goto-input').value.trim();
     if (/^(-?\d+)[\s,]+(?:(-?\d+|~)[\s,]+)?(-?\d+)$/.test(t) || !t) { goto(); return; }
-    const village = async () => { const p = await vilNamed(t).catch(() => null); if (p) { vilGo(p, false); vilOpen(p); } else if (feat.data) toast('No place by that name (type x z for a position)'); else goto(); };
+    const village = async () => { const p = await vilNamed(t).catch(() => null); if (p) vilShow(p); else if (feat.data) toast('No place by that name (type x z for a position)'); else goto(); };
     if (!feat.data) { village(); return; }
     const q = t.toLowerCase(), all = Object.values(feat.data.byId);
     const hit = all.find(o => o.name.toLowerCase() === q) || all.find(o => o.name.toLowerCase().startsWith(q)) || all.find(o => o.name.toLowerCase().includes(q));

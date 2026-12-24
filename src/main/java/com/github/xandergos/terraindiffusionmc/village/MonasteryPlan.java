@@ -102,6 +102,8 @@ final class MonasteryPlan {
     /** 0 poor, 1 common, 2 rich. */
     private final int wealth;
     private final boolean ruin, dry;
+    /** Whether only the room for it is asked for; and whether nothing but the one house has room that is cell and chapel in one. */
+    private boolean only, alone;
     private final List<Piece> pieces = new ArrayList<>();
     private Layout l;
 
@@ -119,13 +121,24 @@ final class MonasteryPlan {
 
     /** The monastery of a site; of a smaller size where the ground does not carry what it wants; null where nothing fits. */
     static MonasteryPlan of(Site s, Palette pal, Terrain t) {
-        for (int size = s.size(); size >= 0; size--) {
+        return of(s, pal, t, false);
+    }
+
+    /** What {@link #of} plans there as far as its houses, its {@link #size} and its gate, null where that is nothing: the same search, without the rest of the plan. */
+    static MonasteryPlan room(Site s, Palette pal, Terrain t) {
+        return of(s, pal, t, true);
+    }
+
+    private static MonasteryPlan of(Site s, Palette pal, Terrain t, boolean only) {
+        for (int size = s.size(); size >= -1; size--) {
             // a hermit's door looks to whoever comes up the way, a larger house looks out over the land
             Direction view = Things.dir(s.facing()), road = size > 1 || s.road() == null ? view : Things.dir((float) Math.atan2(s.road().z() - s.z(), s.road().x() - s.x()));
             for (Direction front : road == view ? new Direction[]{view} : new Direction[]{road, view}) for (Form f : forms(s, pal, size)) {
                 MonasteryPlan p = new MonasteryPlan(s, pal, t, front);
-                p.size = size;
+                p.size = Math.max(0, size);
+                p.alone = size < 0;
                 p.form = f;
+                p.only = only;
                 if (p.core() && p.finish()) return p;
             }
         }
@@ -135,8 +148,13 @@ final class MonasteryPlan {
     /** Whether it has built on, paved or planted the column: walls, buildings, yards, paths, beds. */
     boolean takes(int x, int z) { return at(x, z) == 2; }
 
-    /** Whether it is one of its fields, orchards or vineyards outside. */
-    boolean fields(int x, int z) { return at(x, z) == 1; }
+    /** Whether it is one of its fields, orchards or vineyards outside, or a lane to one. */
+    boolean fields(int x, int z) { int k = at(x, z); return k == 1 || k == LANE; }
+
+    /** Whether it is one of the lanes to its fields, which the way to the gate may use. */
+    boolean lane(int x, int z) { return at(x, z) == LANE; }
+
+    private static final byte LANE = 3;
 
     Gate gate() { return gate; }
 
@@ -260,13 +278,56 @@ final class MonasteryPlan {
                 default -> cells(c, flip);
             }
         }
+        apart();
         return settle();
+    }
+
+    /**
+     * No building of the middle stands in another: of two that would, the one laid out later, which is the lesser, moves off to
+     * the nearest side where it is clear of all before it and still stands beside one, and is left out where there is none.
+     */
+    private void apart() {
+        for (int j = 1; j < pieces.size(); j++) {
+            Piece q = pieces.get(j);
+            int u = q.u, v = q.v, best = Integer.MAX_VALUE, bu = 0, bv = 0;
+            if (clear(q, j)) continue;
+            for (Piece p : pieces.subList(0, j)) for (int side = 0; side < 4; side++) {
+                q.u = side == 0 ? p.u + p.a() + 3 : side == 1 ? p.u - q.a() - 3 : u;
+                q.v = side == 2 ? p.v + p.b() + 3 : side == 3 ? p.v - q.b() - 3 : v;
+                int far = Math.abs(q.u - u) + Math.abs(q.v - v);
+                if (far >= best || !clear(q, j) || !beside(q, j)) continue;
+                best = far;
+                bu = q.u;
+                bv = q.v;
+            }
+            if (best > 24) pieces.remove(j--);
+            else {
+                q.u = bu;
+                q.v = bv;
+            }
+        }
+    }
+
+    /** Whether a building stands a few blocks from one of the first {@code n}, and not only corner to corner. */
+    private boolean beside(Piece q, int n) {
+        for (Piece p : pieces.subList(0, n)) {
+            int du = Math.max(p.u - q.u - q.a(), q.u - p.u - p.a()), dv = Math.max(p.v - q.v - q.b(), q.v - p.v - p.b());
+            if (Math.max(du, dv) < 5 && Math.min(du, dv) < -3) return true;
+        }
+        return false;
+    }
+
+    /** Whether a building stands in none of the first {@code n}; a church may stand in the yard made for one. */
+    private boolean clear(Piece q, int n) {
+        for (Piece p : pieces.subList(0, n))
+            if (q.u < p.u + p.a() && p.u < q.u + q.a() && q.v < p.v + p.b() && p.v < q.v + q.b() && !(p.type == BuildingType.CLOISTER && p.variant == 7 && q.type == BuildingType.CHURCH)) return false;
+        return true;
     }
 
     /** One, two or three who live by themselves. */
     private void hermits() {
         boolean bare = pal.tradition() == Tradition.NORTH_COAST || s.place() == Place.ISLAND && pal.tradition() != Tradition.BOREAL, flip = roll(4) < 0.5;
-        int kind = Math.floorMod(s.of().shape(), 3);
+        int kind = alone ? 0 : Math.floorMod(s.of().shape(), 3);
         if (size == 0) {
             if (bare && kind != 0) { add(BuildingType.HERMITAGE, 1, 0, 0, 0, 0); add(BuildingType.CHAPEL, 1, flip ? 10 : -10, 1, 0, 1); }
             else if (kind == 1) { add(BuildingType.HERMITAGE, 2, 0, 0, 0, 0); add(BuildingType.CHAPEL, 1, flip ? 11 : -11, 0, 0, 1); }
@@ -396,6 +457,7 @@ final class MonasteryPlan {
         for (Piece p : pieces) site(p);
         boolean[] in = inside();
         if (!wall(in)) return false;
+        if (only) return true;
         forecourt(in);
         paths();
         layFields(in);
@@ -713,6 +775,9 @@ final class MonasteryPlan {
         if (at < 0) return size < 2 && open();   // a hermit needs no gate
         at = straight(in, at, dir, size < 2 ? 3 : 5);
         int x = x0 + at % w, z = z0 + at / w, gy = Math.max(Math.min(t.ground(x + 2 * dir.getStepX(), z + 2 * dir.getStepZ()), t.g[at] + 1), t.g[at] - 1);
+        // not so far below the ground inside, nor above it, that the way to the door would need a leap
+        int within = t.ground(x - 3 * dir.getStepX(), z - 3 * dir.getStepZ());
+        gy = Math.max(Math.min(gy, Math.max(within + 2, t.g[at] - 1)), Math.min(within - 2, t.g[at] + 1));
         gateway(x, z, gy, dir);
         gate = new Gate(x + 3 * dir.getStepX(), z + 3 * dir.getStepZ(), gy, dir);
         inner = new int[]{x - 3 * dir.getStepX(), z - 3 * dir.getStepZ()};
@@ -1190,8 +1255,10 @@ final class MonasteryPlan {
             alongX = r > 15 && !beasts || r > 9 && !one || r <= 9;
         }
 
-        /** Within its four sides. */
+        /** Within its four sides, and not where the way comes up to the gate. */
         boolean has(int x, int z) {
+            int out = (x - gate.x) * gate.out.getStepX() + (z - gate.z) * gate.out.getStepZ(), off = Math.abs((x - gate.x) * gate.out.getStepZ()) + Math.abs((z - gate.z) * gate.out.getStepX());
+            if (off <= 2 && out >= 0 && out <= (s.road().reached() ? MonasteryRoads.OUT + 3 : 12)) return false;
             double u = x - of.x(), v = z - of.z(), k = r * 0.24;
             return u >= -r + k * in[0] + k * in[1] * v / r && u <= r - k * in[2] + k * in[3] * v / r && v >= -r + k * in[4] + k * in[5] * u / r && v <= r - k * in[6] + k * in[7] * u / r;
         }
@@ -1262,7 +1329,7 @@ final class MonasteryPlan {
             for (int i : rim) if (low[i]) for (int k = 0; k < r.n; k++) if (Math.hypot(r.x[k] - x0 - i % w - 0.5, r.z[k] - z0 - i / w - 0.5) < 1.6) { low[i] = false; l.kind[i] = Layout.NONE; break; }
             r.grade(t, Double.NaN, Double.NaN);
             Paving.way(l, r, new Paving.Style(Paving.Kind.TRAIL, 0.7, false, false, 0.5, Math.max(0, Math.min(1, pal.wet())), Paving.Stones.of(Things.works(pal)), Things.works(pal), seed), 0, r.n - 1, Layout.STREET, 2);
-            for (int i = 0; i < w * h; i++) if (l.owner[i] == 2 && l.kind[i] == Layout.STREET && !in[i]) use[i] = 1;   // whoever leads a road to the gate may cross it
+            for (int i = 0; i < w * h; i++) if (l.owner[i] == 2 && l.kind[i] == Layout.STREET && !in[i]) use[i] = LANE;
         }
     }
 

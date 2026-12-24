@@ -136,6 +136,8 @@ public final class SettlementBook extends SavedData {
     private final Map<Long, Place> places = new ConcurrentHashMap<>();
     private final Map<UUID, Set<Long>> known = new ConcurrentHashMap<>(), sights = new ConcurrentHashMap<>();
     private volatile boolean showAll = true;
+    /** Whether the places have the names of today. */
+    private boolean named;
     /** The places that stand, by the square of their middle. The server's thread only. */
     private final Map<Long, List<Place>> squares = new HashMap<>();
 
@@ -172,6 +174,7 @@ public final class SettlementBook extends SavedData {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             SettlementBook b = open;
             if (b == null) return;
+            b.rename();
             UUID who = handler.player.getUUID();
             for (SettlementsPayload p : SettlementsPayload.whole(b.placesKnownTo(who))) tell(handler.player, p);
             for (SightsPayload p : SightsPayload.whole(b.seen(who, b.sightsKnownTo(who)))) tell(handler.player, p);
@@ -225,6 +228,7 @@ public final class SettlementBook extends SavedData {
     private static void tick(MinecraftServer s) {
         SettlementBook b = open;
         if (b == null) return;
+        b.rename();
         int t = s.getTickCount(), k = 0;
         List<Place> changed = t % 20 == 0 ? b.take() : List.of();
         if (!changed.isEmpty()) for (ServerPlayer p : s.getPlayerList().getPlayers()) {
@@ -264,6 +268,18 @@ public final class SettlementBook extends SavedData {
             fresh.remove(e.getKey(), p);
         }
         return changed;
+    }
+
+    /** Gives the places of a world from before the names hung on the place alone the names that maps and new signposts give them. The server's thread. */
+    void rename() {
+        if (named || SiteClimate.at(0, 0, SettlementIndex.coarseBlocks()) == null) return;   // (names ask for the climate)
+        named = true;
+        for (Place p : List.copyOf(places.values())) {
+            String n = p.stands() ? SettlementNames.of(p.id()) : p.name();
+            if (n.equals(p.name())) continue;
+            put(new Place(p.id(), n, p.x(), p.z(), p.buildings(), p.core(), p.radius(), p.lives(), p.site(), p.marks(), p.version()));
+            setDirty();
+        }
     }
 
     private void put(Place p) {

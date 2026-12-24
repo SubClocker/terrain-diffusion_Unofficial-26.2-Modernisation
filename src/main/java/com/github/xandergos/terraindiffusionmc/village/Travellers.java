@@ -2,12 +2,11 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
-import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
-import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -22,6 +21,7 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.npc.villager.Villager;
@@ -30,15 +30,19 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -68,7 +72,7 @@ public final class Travellers {
     static final class Trip {
         final Entity mover;      // the walker, or the horse
         Entity rider;            // the villager on the horse
-        final RoadNetwork.Link link;
+        RoadNetwork.Link link;
         final int shift;         // link geometry is at x + shift in the world
         final boolean toB;
         final SettlementIndex.Settlement dest;
@@ -95,19 +99,27 @@ public final class Travellers {
         }
 
         double destX() {
-            SettlementPlan p = SettlementPlanner.peek(dest.id());
-            return (p != null && !p.rejected ? p.centreX : dest.x()) + destShift;
+            SettlementPlan p = RoadBook.place(dest);
+            return p != null && !p.rejected ? p.centreX + destShift : end(link, toB)[0] + shift;
         }
 
         double destZ() {
-            SettlementPlan p = SettlementPlanner.peek(dest.id());
-            return p != null && !p.rejected ? p.centreZ : dest.z();
+            SettlementPlan p = RoadBook.place(dest);
+            return p != null && !p.rejected ? p.centreZ : end(link, toB)[1];
         }
 
         double arriveRadius() {
-            SettlementPlan p = SettlementPlanner.peek(dest.id());
-            return p != null && !p.rejected ? Math.max(14, p.coreRadius * 0.55) : 10;
+            SettlementPlan p = RoadBook.place(dest);
+            return p != null && !p.rejected ? Math.max(14, p.coreRadius * 0.55) : RoadNetwork.lone(dest) ? 5 : 10;
         }
+    }
+
+    /** Where a road leads at one end, {x, z} in the frame of its line: the middle of a settlement, or the gate of a monastery or a castle (whose place in the list may lie hundreds of blocks away). */
+    static double[] end(RoadNetwork.Link l, boolean b) {
+        if (!b) return new double[]{l.a.x(), l.a.z()};
+        if (!RoadNetwork.lone(l.b)) return new double[]{l.bx(), l.b.z()};
+        double[][] w = LoneStand.walk(l.b);
+        return w == null ? new double[]{l.pbx, l.pbz} : new double[]{w[0][0] + l.bShift, w[1][0]};
     }
 
     /** Statistics since the server started. */
@@ -237,6 +249,7 @@ public final class Travellers {
                     e.setValue(back);
                     continue;
                 }
+                if (searched == tick) continue;   // (a way to a bed has been looked for already: the next one a second later)
                 it.remove();
                 arrive(level, t);
                 continue;
@@ -247,12 +260,12 @@ public final class Travellers {
                 continue;
             }
             if (!t.rested) {
-                BuildingSite inn = inn(m.getX(), m.getZ());
+                BlockPos inn = inn(m.getX(), m.getZ());
                 if (inn != null) {
                     t.rested = true;
                     if (RNG.nextFloat() < 0.6f) {
                         t.restUntil = tick + 400 + RNG.nextInt(800);
-                        send(m, new BlockPos(inn.worldX(inn.width() / 2, -2), inn.groundY(), inn.worldZ(inn.width() / 2, -2)));
+                        send(m, inn);
                         continue;
                     }
                 }
@@ -330,7 +343,7 @@ public final class Travellers {
 
     /** The way out of the place it goes on from: down the street that its road becomes there; null once it is on the road. */
     private static Vec3 outward(Trip t, double x, double z, int ahead) {
-        SettlementPlan p = t.leaves == null ? null : SettlementPlanner.peek(t.leaves.id());
+        SettlementPlan p = t.leaves == null ? null : RoadBook.place(t.leaves);
         if (p == null || p.rejected) return null;
         for (SettlementPlan.Street q : p.streets) {
             if (q.link() != t.link.key) continue;
@@ -358,16 +371,23 @@ public final class Travellers {
         Vec3 out = outward(t, x, z, ahead);
         if (out != null) return out;
         // 1. the street the road becomes in the destination (it runs from the edge inwards)
-        SettlementPlan plan = SettlementPlanner.peek(t.dest.id());
+        SettlementPlan plan = RoadBook.place(t.dest);
         if (plan != null) for (SettlementPlan.Street q : plan.streets) {
             if (q.link() != t.link.key) continue;
             Vec3 v = along(q.xs(), q.zs(), t.destShift, x, z, ahead, true);
             if (v != null) return v;
         }
+        // the way between the road and the gate of a monastery or a castle (it runs from the gate outwards)
+        double[][] w = RoadNetwork.lone(t.link.b) ? LoneStand.walk(t.link.b) : null;
+        if (w != null) {
+            Vec3 v = along(w[0], w[1], t.shift + t.link.bShift, x, z, ahead, !t.toB);
+            if (v != null) return v;
+        }
         // 2. the road in this tile (it runs from a to b)
-        RoadTile tile = RoadTile.peek((int) Math.floor(x), (int) Math.floor(z));
-        if (tile != null) for (RoadTile.Pass q : tile.passes) {
+        RoadBook.Tile tile = RoadBook.peek((int) Math.floor(x), (int) Math.floor(z));
+        if (tile != null) for (RoadTile.Pass q : tile.passes()) {
             if (q.link().key != t.link.key || q.line == null) continue;
+            if (RoadNetwork.lone(q.link().b)) t.link = q.link();   // (only the last tile knows where on the ground it ends)
             Vec3 v = along(q.line.x, q.line.z, 0, x, z, ahead, t.toB);
             if (v != null) return v;
         }
@@ -417,11 +437,10 @@ public final class Travellers {
         return null;   // off the end: the next part of the road takes over
     }
 
-    /** The inn a traveller is passing, or null. */
-    private static BuildingSite inn(double x, double z) {
-        RoadTile tile = RoadTile.peek((int) Math.floor(x), (int) Math.floor(z));
-        if (tile != null) for (BuildingSite b : tile.sites)
-            if (b.type() == BuildingType.INN && Math.hypot(b.worldX(b.width() / 2, 0) - x, b.worldZ(b.width() / 2, 0) - z) < 14) return b;
+    /** Before the door of the inn a traveller is passing, or null. */
+    private static BlockPos inn(double x, double z) {
+        RoadBook.Tile tile = RoadBook.peek((int) Math.floor(x), (int) Math.floor(z));
+        if (tile != null) for (BlockPos b : tile.inns()) if (Math.hypot(b.getX() - x, b.getZ() - z) < 12) return b;
         return null;
     }
 
@@ -434,11 +453,11 @@ public final class Travellers {
             w.setDespawnDelay(2400);
             return;
         }
-        if (!room(level, t)) {
+        Entity r = t.rider == null ? m : t.rider;
+        if (!(r instanceof Villager v) || !settle(level, t, v)) {
             goOn(t);
             return;
         }
-        Entity r = t.rider == null ? m : t.rider;
         if (t.rider != null) {
             r.stopRiding();
             // the horse stays in the village if it has few horses, else it is led away
@@ -451,6 +470,11 @@ public final class Travellers {
         STATS.joined++;
     }
 
+    /** Among so many free beds near him a newcomer looks for a way, once. */
+    private static final int BEDS = 8;
+    /** When that was done last. */
+    private static long searched = -1;
+
     /** So many horses a place keeps of those that travellers come on. */
     private static final int HORSES = 4;
 
@@ -459,18 +483,41 @@ public final class Travellers {
         if (e instanceof Mob mob) mob.setPersistenceRequired();
     }
 
-    /** Whether the place where somebody arrives has more beds than villagers, as far as it is loaded. */
-    private static boolean room(ServerLevel level, Trip t) {
-        SettlementPlan p = SettlementPlanner.peek(t.dest.id());
+    /**
+     * Gives an arriving villager a bed of the place, as far as it is loaded; false if there are not more beds than villagers, or all
+     * are taken or have no way to them from here: a bed that he cannot get to he would give up within a minute, and stand behind
+     * its house. Without a bed of his own he would stroll away, no longer be counted and make room for the next.
+     */
+    private static boolean settle(ServerLevel level, Trip t, Villager v) {
+        SettlementPlan p = RoadBook.place(t.dest);
         double x = t.destX(), z = t.destZ(), y = t.mover.getY();
-        int r = p != null && !p.rejected ? Math.min(p.radius, p.coreRadius + 32) : 48;
-        long beds = 0;
+        int r = p != null && !p.rejected ? Math.min(p.radius, p.coreRadius + 32) : 48, beds = 0;
+        List<BlockPos> free = new ArrayList<>();
         PoiManager poi = level.getPoiManager();
         for (int cz = (int) Math.floor(z - r) >> 4; cz <= (int) Math.floor(z + r) >> 4; cz++)
-            for (int cx = (int) Math.floor(x - r) >> 4; cx <= (int) Math.floor(x + r) >> 4; cx++)
-                if (level.getChunkSource().getChunkNow(cx, cz) != null) beds += poi.getInChunk(h -> h.is(PoiTypes.HOME), new ChunkPos(cx, cz), PoiManager.Occupancy.ANY).count();
-        // (the crew of a caravan sits on it and does not live here)
-        return level.getEntitiesOfClass(Villager.class, new AABB(x - r, y - 64, z - r, x + r, y + 64, z + r), v -> !v.isNoAi() && !v.entityTags().contains(TAG)).size() < beds;
+            for (int cx = (int) Math.floor(x - r) >> 4; cx <= (int) Math.floor(x + r) >> 4; cx++) {
+                if (level.getChunkSource().getChunkNow(cx, cz) == null) continue;
+                for (PoiRecord b : poi.getInChunk(h -> h.is(PoiTypes.HOME), new ChunkPos(cx, cz), PoiManager.Occupancy.ANY).toList()) {
+                    beds++;
+                    // (Minecraft takes a bed that is marked as slept in from whoever is awake)
+                    if (b.hasSpace() && !level.getBlockState(b.getPos()).getOptionalValue(BedBlock.OCCUPIED).orElse(true)) free.add(b.getPos());
+                }
+            }
+        if (free.isEmpty()) return false;
+        // (the crew of a caravan sits on it and does not live here; who came as a traveller and has strolled out of the place still does)
+        AABB box = new AABB(x - r, y - 64, z - r, x + r, y + 64, z + r);
+        if (level.getEntitiesOfClass(Villager.class, box.inflate(64, 0, 64), o -> !o.isNoAi() && !o.entityTags().contains(TAG) && (o.entityTags().contains(SETTLED) || box.contains(o.position()))).size() >= beds) return false;
+        // the nearest one that he finds a way to, all in one search as villagers do it themselves
+        free.sort(Comparator.comparingDouble(b -> b.distToCenterSqr(v.position())));
+        searched = tick;
+        Path way = v.getNavigation().createPath(Set.copyOf(free.subList(0, Math.min(BEDS, free.size()))), 1);
+        if (way == null || !way.canReach()) return false;
+        BlockPos bed = way.getTarget();
+        if (poi.take(h -> h.is(PoiTypes.HOME), (h, at) -> at.equals(bed), bed, 1).isEmpty()) return false;
+        v.releasePoi(MemoryModuleType.HOME);
+        v.getBrain().setMemory(MemoryModuleType.HOME, GlobalPos.of(level.dimension(), bed));
+        v.getBrain().eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);   // (from his journey: it would count against the bed)
+        return true;
     }
 
     /** There is no bed for it: a rest at the inn or in the middle of the place, then on along another road, or back along the same where there is no other. */
@@ -488,12 +535,12 @@ public final class Travellers {
         n.restUntil = tick + 600 + RNG.nextInt(1200);
         TRIPS.put(n.mover.getUUID(), n);
         double x = t.destX(), z = t.destZ();
-        SettlementPlan p = SettlementPlanner.peek(t.dest.id());
+        SettlementPlan p = RoadBook.place(t.dest);
         if (p == null || p.rejected) return;
         double least = Double.MAX_VALUE;
-        for (BuildingSite b : p.buildings) {
-            double bx = b.worldX(b.width() / 2, -2) + 0.5 + t.destShift, bz = b.worldZ(b.width() / 2, -2) + 0.5, d = Math.hypot(bx - n.mover.getX(), bz - n.mover.getZ());
-            if (b.type() != BuildingType.INN || d >= least) continue;
+        for (BlockPos b : RoadBook.rests(p)) {
+            double bx = b.getX() + 0.5 + t.destShift, bz = b.getZ() + 0.5, d = Math.hypot(bx - n.mover.getX(), bz - n.mover.getZ());
+            if (d >= least) continue;
             least = d;
             x = bx;
             z = bz;
@@ -512,7 +559,10 @@ public final class Travellers {
     private static void removeAll(Entity e) {
         for (Entity p : List.copyOf(e.getPassengers())) if (!(p instanceof Player)) removeAll(p);
         OWN.remove(e.getUUID());
-        if (e instanceof Villager v) for (var memory : Villager.POI_MEMORIES.keySet()) v.releasePoi(memory);
+        if (e instanceof Villager v) {
+            if (v.isSleeping()) v.stopSleeping();   // else his bed stays marked as slept in for ever
+            for (var memory : Villager.POI_MEMORIES.keySet()) v.releasePoi(memory);
+        }
         e.discard();
     }
 
@@ -525,9 +575,9 @@ public final class Travellers {
         List<Place> places = new ArrayList<>();
         for (int tz = Math.floorDiv((int) az - 96, T) * T; tz <= az + 96; tz += T)
             for (int tx = Math.floorDiv((int) ax - 96, T) * T; tx <= ax + 96; tx += T) {
-                RoadTile r = RoadTile.peek(tx, tz);
+                RoadBook.Tile r = RoadBook.peek(tx, tz);
                 if (r == null) continue;
-                for (RoadTile.Pass p : r.passes) {
+                for (RoadTile.Pass p : r.passes()) {
                     if (p.line == null) continue;
                     for (int j = 0; j < p.line.n; j += 4) {
                         double d = Math.hypot(p.line.x[j] - ax, p.line.z[j] - az);
@@ -545,12 +595,13 @@ public final class Travellers {
         // the shift of the link in this frame: the tile's roads are in world columns; find it from the rough line
         int shift = shiftOf(l, x, z);
         boolean toB;
-        SettlementPlan pa = SettlementPlanner.peek(l.a.id()), pb = SettlementPlanner.peek(l.b.id());
+        SettlementPlan pa = RoadBook.place(l.a), pb = RoadBook.place(l.b);
         if (pa != null && pa.rejected && !(pb != null && pb.rejected)) toB = true;
         else if (pb != null && pb.rejected && !(pa != null && pa.rejected)) toB = false;
         else {
             // most travellers near a settlement are heading for it (arriving), the rest are setting out
-            double da = Math.hypot(l.a.x() + shift - x, l.a.z() - z), db = Math.hypot(l.b.x() + l.bShift + shift - x, l.b.z() - z);
+            double[] a = end(l, false), b = end(l, true);
+            double da = Math.hypot(a[0] + shift - x, a[1] - z), db = Math.hypot(b[0] + shift - x, b[1] - z);
             toB = RNG.nextFloat() < 0.7f ? db < da : da < db;
         }
         float r = RNG.nextFloat();
@@ -622,7 +673,7 @@ public final class Travellers {
 
     /** A resident of a place near a player who once came as a traveller and whom nobody would miss: without a name, no partner in trade, awake; or null. */
     private static Villager settled(ServerLevel level, SettlementIndex.Settlement s, int shift, double ax, double y, double az) {
-        SettlementPlan p = SettlementPlanner.peek(s.id());
+        SettlementPlan p = RoadBook.place(s);
         if (p == null || p.rejected || Math.hypot(p.centreX + shift - ax, p.centreZ - az) > p.radius + 96) return null;
         List<Villager> all = level.getEntitiesOfClass(Villager.class, new AABB(ax - 96, y - 64, az - 96, ax + 96, y + 64, az + 96),
                 v -> v.entityTags().contains(SETTLED) && !v.entityTags().contains(TAG) && v.isAlive() && !v.isSleeping() && !v.isPassenger() && !v.isLeashed() && !v.hasCustomName() && v.getVillagerXp() == 0 && v.getTradingPlayer() == null

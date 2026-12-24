@@ -24,6 +24,12 @@ abstract class LoneStand {
     private Overlay.Baked way = Overlay.Baked.NONE;
     /** Whether its way comes out on a road. */
     boolean met;
+    /** The end of the road that leads here, or null: nobody comes by road. */
+    SettlementIndex.Settlement end;
+    /** The name and what it is, for a board beside the way near the gate; null: there is none. */
+    String[] board;
+    /** That way from the gate outwards, {x, z}; null where the gate is by the road, or none leads to it. */
+    double[][] walk;
     /** The ground it looked at (n blocks each way), and which columns of it are in use: 2 built, planted or trodden, 1 too close for a tree. */
     private final int x0, z0, n;
     private final byte[] use;
@@ -37,6 +43,30 @@ abstract class LoneStand {
 
     /** Whether it is built on a column, or has planted or trodden it. */
     abstract boolean takes(int x, int z);
+
+    /** What a way of its own costs over a column, beyond its length; infinite where none may lead. */
+    float over(int x, int z) {
+        return takes(x, z) ? Float.POSITIVE_INFINITY : 0.3f;
+    }
+
+    /** Has {@link #over} keep a way so many blocks farther off from what stands there; false when it does not. */
+    boolean farther(int blocks) {
+        return false;
+    }
+
+    /** Whether the middle of a way leads over nothing that is barred to it, but for the first blocks at the gate. */
+    private boolean free(Route r, int gx, int gz) {
+        for (int i = 0; i < r.n; i++) {
+            int x = (int) Math.floor(r.x[i]), z = (int) Math.floor(r.z[i]);
+            if (Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 && takes(x, z) && over(x, z) == Float.POSITIVE_INFINITY) return false;
+        }
+        return true;
+    }
+
+    private Route find(Terrain t, int gx, int gz, double out, int bx, int bz, double in, Route.Params p) {
+        return Route.find(t, p, gx + 0.5, gz + 0.5, out, bx + 0.5, bz + 0.5, in, (x, z) ->
+                !t.in(x, z) || t.wet(x, z) || shut != null && shut[t.i(x, z)] ? Float.POSITIVE_INFINITY : Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 ? over(x, z) : 0.3f);
+    }
 
     /** What is built, in one chunk. */
     abstract void build(BlockSink w, int chunkX, int chunkZ);
@@ -90,16 +120,27 @@ abstract class LoneStand {
 
     /** The ground with that of the roads taken out of it; the same where none crosses. */
     static Monasteries.Ground without(Monasteries.Ground g, Terrain t, boolean[] road) {
+        return without(g, t, road, 2);
+    }
+
+    /** The same, but where more than {@code most} may be done with the ground it stays as it is. */
+    static Monasteries.Ground without(Monasteries.Ground g, Terrain t, boolean[] road, int most) {
         byte[] use = null;
         for (int i = 0; i < road.length; i++) {
             if (!road[i]) continue;
             int at = g.at(t.x0 + i % t.w, t.z0 + i / t.w);
-            if (at < 0 || g.use()[at] == 0) continue;
+            if (at < 0 || g.use()[at] == 0 || g.use()[at] > most) continue;
             if (use == null) use = g.use().clone();
             use[at] = 0;
         }
         return use == null ? g : new Monasteries.Ground(g.x0(), g.z0(), g.step(), g.columns(), g.rows(), g.y(), use);
     }
+
+    /** Where its road ends ({x, z}), null when that is not known; and blocks round that. The way goes there, though the road may come nearer in a bend before it. */
+    int[] meets;
+    private static final int END = 5;
+    /** Columns no way may cross while one is looked for, or null. */
+    private boolean[] shut;
 
     /**
      * A way on from (gx, gy, gz), heading out as (ox, oz) says: to the road when one is near, else some way towards (px, pz),
@@ -116,7 +157,7 @@ abstract class LoneStand {
                 int i = t.i(x, z);
                 double dx = x - gx, dz = z - gz, d = Math.hypot(dx, dz), ahead = dx * ox + dz * oz;
                 if (t.wy[i] != Terrain.DRY || d < (road[i] ? 1 : 10) || takes(x, z)) continue;
-                double c = road[i] ? d - 1000 : d < 36 || d > 64 || ahead < 0 ? 1e9 : -(dx * (px - gx) + dz * (pz - gz)) / len - 0.4 * ahead + 3 * Math.abs(t.g[i] - gy);
+                double c = road[i] ? d - (meets != null && Math.max(Math.abs(x - meets[0]), Math.abs(z - meets[1])) <= END ? 2000 : 1000) : d < 36 || d > 64 || ahead < 0 ? 1e9 : -(dx * (px - gx) + dz * (pz - gz)) / len - 0.4 * ahead + 3 * Math.abs(t.g[i] - gy);
                 if (c >= least) continue;
                 least = c;
                 bx = x;
@@ -125,30 +166,48 @@ abstract class LoneStand {
             }
         if (least > 1e8) return;
         met = to;
-        if (to && least < -996) return;   // it stands on the road already
-        final boolean ends = to;
+        if (to && Math.hypot(bx - gx, bz - gz) < 4) return;   // it stands on the road already
+        if (least < -1500) {   // (not along the road, or its last blocks would lead nowhere)
+            shut = road.clone();
+            for (int z = meets[1] - END - 2; z <= meets[1] + END + 2; z++) for (int x = meets[0] - END - 2; x <= meets[0] + END + 2; x++) if (t.in(x, z)) shut[t.i(x, z)] = false;
+            boolean there = way(t, road, gx, gz, Math.atan2(oz, ox), bx, bz, Double.NaN, true, p, kind, pal, seed);
+            shut = null;
+            if (there) return;
+        }
+        met = way(t, road, gx, gz, Math.atan2(oz, ox), bx, bz, Double.NaN, to, p, kind, pal, seed) && to;
+    }
+
+    /**
+     * Lays a way from (gx, gz) to (bx, bz), setting out and arriving in the directions given; false when there is none.
+     *
+     * @param ends whether something is there; one that only leads towards the land grows over by and by
+     */
+    boolean way(Terrain t, boolean[] road, int gx, int gz, double out, int bx, int bz, double in, boolean ends, Route.Params p, Paving.Kind kind, Palette pal, long seed) {
         Layout l = new Layout(t);
         p.maxSpan = p.maxGap = 0;
         p.most = 9 * Math.hypot(bx - gx, bz - gz) + 150;
-        Route r = Route.find(t, p, gx + 0.5, gz + 0.5, Math.atan2(oz, ox), bx + 0.5, bz + 0.5, Double.NaN, (x, z) ->
-                !t.in(x, z) || t.wet(x, z) || takes(x, z) && Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 ? Float.POSITIVE_INFINITY : 0.3f);
-        if (r == null) {
-            met = false;
-            return;
+        Route r = null;
+        for (int k = 0; k < 3; k++) {   // (between the points where the ground is looked at a way may still cut a corner)
+            if (k > 0 && !farther(k)) break;
+            Route q = find(t, gx, gz, out, bx, bz, in, p);
+            if (q != null && (r == null || free(q, gx, gz))) r = q;
+            if (q == null || r == q && free(q, gx, gz)) break;
         }
+        farther(0);
+        if (r == null) return false;
         r.grade(t, Double.NaN, Double.NaN);
         int end = r.n - 1;
         if (ends) while (end > 4 && road[t.near((int) Math.floor(r.x[end]), (int) Math.floor(r.z[end]))]) end--;
         else end = (int) (0.72 * r.n);
         Paving.Stones st = Paving.Stones.of(Things.works(pal));
         Paving.way(l, r, new Paving.Style(ends ? kind : Paving.Kind.TRAIL, p.half, false, false, 0.75, Math.max(0, Math.min(1, pal.wet())), st, Things.works(pal), seed), 0, end, Layout.STREET, 3);
-        // one that only leads towards the land grows over by and by
         for (int i = end + 1; !ends && i < r.n; i++) {
             int x = (int) Math.floor(r.x[i]), z = (int) Math.floor(r.z[i]);
             if (l.at(x, z) != Layout.NONE || SettlementIndex.unit(SettlementIndex.mix(seed, x, z)) > 1 - (i - end) / (double) (r.n - end)) continue;
             l.claim(x, z, Layout.VERGE, 2 * t.ground(x, z), 3);
             l.surface(x, z, Things.s(Blocks.DIRT_PATH), null, Things.s(Blocks.DIRT));
         }
+        if (board != null) board(l, t, road, r, end, p.half, pal);
         for (int i = 0; i < l.kind.length; i++) {
             if (l.kind[i] == Layout.NONE) continue;
             if (road[i] || takes(t.x0 + i % t.w, t.z0 + i / t.w)) l.clear(i);   // the road's own ground stays the road's
@@ -158,6 +217,43 @@ abstract class LoneStand {
         Earthworks.run(l, Things.works(pal), seed, false, false);
         l.emit();
         way = l.o.bake();
+        if (ends) walk = new double[][]{java.util.Arrays.copyOf(r.x, end + 1), java.util.Arrays.copyOf(r.z, end + 1)};
+        return true;
+    }
+
+    /**
+     * The way from the gate of the monastery or the castle at the end of a road out to it, {x, z} in its own frame; null as
+     * long as none is known. Never waits. In land that is finished nobody plans it again: then it is as it was written down.
+     */
+    static double[][] walk(SettlementIndex.Settlement end) {
+        double[][] w = RoadBook.walk(end);
+        if (w != null) return w;
+        long id = end.id() << 8 >> 8;   // (without its mark)
+        LoneStand s = CastleRoads.is(end) ? CastleStand.peek(id) : MonasteryRoads.is(end) ? MonasteryStand.peek(id) : null;
+        return s == null ? null : s.walk;
+    }
+
+    /** The board beside the first blocks of the way, read by who comes up. */
+    private void board(Layout l, Terrain t, boolean[] road, Route r, int end, double half, Palette pal) {
+        for (int i = Math.min(4, end); i <= Math.min(24, end); i += 2) {
+            double h = r.heading(i);
+            for (double off = half + 1.4; off < half + 4; off += 0.7)
+                for (int side = -1; side <= 1; side += 2) {
+                    int x = (int) Math.floor(r.x[i] - Math.sin(h) * side * off), z = (int) Math.floor(r.z[i] + Math.cos(h) * side * off);
+                    net.minecraft.core.Direction f = Things.dir(h);
+                    int sx = x + f.getStepX(), sz = z + f.getStepZ();
+                    if (!t.in(x - 2, z - 2) || !t.in(x + 2, z + 2) || t.wet(x, z) || road[t.i(x, z)] || takes(x, z) || takes(sx, sz) || !l.free(x, z) || l.taken(x, z) || !l.free(sx, sz)) continue;
+                    int y = t.ground(x, z);
+                    if (Math.abs(y - r.y[i]) > 1.6 || t.ground(sx, sz) > y + 1) continue;
+                    Things.nameBoard(l, x, z, y, f, board[0], board[1], pal);
+                    return;
+                }
+        }
+    }
+
+    /** Whether a chunk lies within so many blocks each way of (x, z), or so close that trees in it would be kept away from there. */
+    static boolean reaches(int x, int z, int half, int chunkX, int chunkZ) {
+        return Math.max(Math.abs((chunkX << 4) + 8 - x), Math.abs((chunkZ << 4) + 8 - z)) <= half + 24;
     }
 
     /** A footpath of a width. */
@@ -193,36 +289,53 @@ abstract class LoneStand {
         }
 
         /**
-         * The one with this id in its own frame, planned now if it is not there; null where nothing found room.
+         * The one with this id in its own frame, planned now if it is not there; null where nothing found room. Null too,
+         * with {@link SettlementIndex#missed}, where the plan lacked something of the ground, the roads or the houses, as when the
+         * world is being closed: nothing of that is kept, and it is planned again for the next who asks.
          *
          * @param world the opened world it was found in
          * @param shift how far west of the caller's frame its own lies
-         * @param none  is told once that nothing did
+         * @param none  is told once that nothing did, which is written down for good
          */
         S of(long id, int world, int shift, Supplier<S> plan, Runnable none) {
             CompletableFuture<S> f = all.get(id);
             if (f == null) {
                 Home h = Home.now();
-                if (world != h.world()) return null;   // one of a world that is closed
+                if (world != h.world()) {   // one of a world that is closed
+                    SettlementIndex.miss();
+                    return null;
+                }
                 CompletableFuture<S> mine = new CompletableFuture<>();
                 f = h.put(all, id, mine);
                 if (f == mine) {
+                    int before = RoadNetwork.misses();
                     S s = null;
+                    boolean known = false;
                     try {
                         s = plan.get();
-                        if (s == null) none.run();
+                        known = RoadNetwork.misses() == before && h.still();
+                        if (known && s == null) none.run();
+                        else if (known && s.end != null) RoadBook.note(h, s.end, s.walk);   // (not where a road was left out)
                     } catch (RuntimeException e) {
-                        all.remove(id, mine);
+                        known = false;
                         BROKEN.incrementAndGet();
                         LoggerFactory.getLogger(LoneStand.class).warn("Planning the {} {} failed", what, id, e);
                     } finally {
-                        mine.complete(s);
+                        if (!known) all.remove(id, mine);
+                        mine.complete(known ? s : null);
                     }
                 }
             }
             S s = f.join();
             if (s != null) see(new Seen(s, id, shift), world);
+            else if (all.get(id) != f) SettlementIndex.miss();   // it was given up, by whichever thread
             return s;
+        }
+
+        /** The one with this id if it is there already; never waits. */
+        S peek(long id) {
+            CompletableFuture<S> f = all.get(id);
+            return f == null ? null : f.getNow(null);
         }
 
         private void see(Seen s, int world) {
