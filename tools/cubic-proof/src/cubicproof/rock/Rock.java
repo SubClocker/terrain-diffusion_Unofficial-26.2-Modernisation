@@ -176,6 +176,15 @@ public final class Rock {
         doors.get(why)[1] += (int) (t / 1000);
     }
 
+    /** Made at once although nobody changed it: someone is about to touch it. It goes again like any other. */
+    void now(SectionPos s) {
+        Column c = columns.get(ChunkPos.pack(s.x(), s.z()));
+        int i = level.getSectionIndexFromSectionY(s.y());
+        if (c == null || i < 0 || i >= top || c.made.get(i)) return;
+        make(c, i, "may be open, right ahead");
+        near.add(key(c, i));
+    }
+
     private void put(Column c, int i, MadeRock m) {
         LevelChunkSection[] s = c.chunk.getSections();
         if (s[i] != c.standIn) faults.add("no stand-in at " + c.chunk.getPos() + " " + level.getSectionYFromSectionIndex(i));
@@ -285,6 +294,13 @@ public final class Rock {
         }
         for (int x = at.x() - 5; x <= at.x() + 5; x++) for (int z = at.z() - 5; z <= at.z() + 5; z++)
             if (!columns.containsKey(ChunkPos.pack(x, z))) closestColumn = Math.min(closestColumn, Math.max(gap(p.getX(), x), gap(p.getZ(), z)));
+        // what may close an opening right ahead is not waited for
+        if (Pauses.mark) wanted.removeIf(w -> {
+            int x = SectionPos.x(w[0]), y = SectionPos.y(w[0]), z = SectionPos.z(w[0]);
+            if (!Pauses.mayBeOpen(x, y, z) || Math.max(gap(p.getX(), x), Math.max(gap(p.getY(), y), gap(p.getZ(), z))) > 16) return false;
+            now(SectionPos.of(x, y, z));
+            return true;
+        });
         if (asked.size() >= AT_ONCE) return;
         wanted.sort(java.util.Comparator.comparingLong(a -> a[1]));
         for (long[] w : wanted) {
@@ -292,7 +308,10 @@ public final class Rock {
             if (!asked.add(w[0])) continue;
             Column c = columns.get(ChunkPos.pack(SectionPos.x(w[0]), SectionPos.z(w[0])));
             int x = SectionPos.x(w[0]), y = SectionPos.y(w[0]), z = SectionPos.z(w[0]);
-            CompletableFuture.runAsync(() -> done.add(new Done(c, level.getSectionIndexFromSectionY(y), Stone.make(factory, c.standIn, x, y, z))), MAKERS);
+            CompletableFuture.runAsync(() -> {
+                while (Pauses.makersOut) java.util.concurrent.locks.LockSupport.parkNanos(2_000_000);
+                done.add(new Done(c, level.getSectionIndexFromSectionY(y), Stone.make(factory, c.standIn, x, y, z)));
+            }, MAKERS);
         }
     }
 

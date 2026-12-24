@@ -26,15 +26,23 @@ final class Feel {
         Worlds.clocks(ctx);
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK.register(mc -> {
             if (!flying || mc.player == null || mc.level == null) return;
+            if (clock > 0) { // so many metres by the clock, however slowly the ticks come
+                long now = System.nanoTime();
+                speed = Math.min(10, clock * (now - before) / 1e9);
+                before = now;
+            }
             mc.player.setDeltaMovement(speed, 0, 0);
             int x = mc.player.getBlockX(), z = mc.player.getBlockZ(), cx = x >> 4, cz = z >> 4;
-            for (int i = cx - 4; i <= cx + 4; i++) for (int j = cz - 4; j <= cz + 4; j++)
+            for (int i = cx - look; i <= cx + look; i++) for (int j = cz - look; j <= cz + look; j++)
                 if (!Arrived.here(mc, i, j)) nearest = Math.min(nearest, Math.max(Math.max(0, Math.max((i << 4) - x, x - (i << 4) - 15)), Math.max(0, Math.max((j << 4) - z, z - (j << 4) - 15))));
+            if (nearest < 32 && behind == 0) behind = System.nanoTime();
         });
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((l, c) -> came++);
         for (int round = 0; round < 2; round++) for (String kind : new String[]{"plain", "metre"}) {
             try (TestSingleplayerContext sp = Proof.create(ctx, kind)) {
                 Worlds.quiet(sp);
                 if (round == 0) flights(ctx, sp, kind);
+                if (round == 0) byTheClock(ctx, sp, kind);
                 Worlds.go(ctx, sp, new int[]{0, 0, 0});
                 ctx.waitTicks(100);
                 boolean tall = kind.equals("metre");
@@ -69,7 +77,50 @@ final class Feel {
         }
         for (int i = 0; i < SPEEDS.length; i++) Proof.say(String.format("%4.1f m/s: full updates of what is visible, ordinary %d, tall %d; nearest missing column, ordinary %s, tall %s", SPEEDS[i] * 20, UPDATES.get("plain")[i], UPDATES.get("metre")[i],
                 NEAREST.get("plain")[i], NEAREST.get("metre")[i]));
+        for (int i = 0; i < 2; i++) Proof.say("35 m/s by the clock, view distance " + VIEWS[i] + ": ordinary " + CLOCK.get("plain")[i] + "; tall " + CLOCK.get("metre")[i]);
         Proof.say("RESULT feel: done");
+    }
+
+    private static final int[] VIEWS = {5, 10};
+    private static final Map<String, String[]> CLOCK = new TreeMap<>();
+    private static volatile double clock;
+    private static volatile long before, behind;
+    private static volatile int look = 4, came;
+
+    /** 35 m a second by the clock for 20 s: does the land keep up? In both worlds, so that the machine's part is known. */
+    private static void byTheClock(ClientGameTestContext ctx, TestSingleplayerContext sp, String kind) {
+        String[] out = new String[VIEWS.length];
+        for (int i = 0; i < VIEWS.length; i++) {
+            int v = VIEWS[i], z = 21_000 + 3_000 * i;
+            ctx.runOnClient(mc -> mc.options.renderDistance().set(v));
+            Worlds.go(ctx, sp, new int[]{5_000, 20, z});
+            sp.getServer().runCommand("tp @a 5000.5 40 " + z + ".5 -90 0");
+            for (int k = 0, last = -1; k < 60; k++) { // until no more columns come
+                ctx.waitTicks(10);
+                if (last == came) break;
+                last = came;
+            }
+            look = v;
+            nearest = 16 * v;
+            behind = 0;
+            int n = came, ticks = 0;
+            long t = before = System.nanoTime();
+            clock = 35;
+            flying = true;
+            for (; System.nanoTime() - t < 20_000_000_000L; ticks++) ctx.waitTicks(1);
+            flying = false;
+            clock = 0;
+            double s = (System.nanoTime() - t) / 1e9;
+            double x = ctx.computeOnClient(mc -> mc.player.getX()) - 5_000.5;
+            ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));
+            out[i] = String.format("%.0f m in %.1f s at %.1f ticks a second, %.1f columns a second came (%.0f a second are needed to keep up); nearest missing column %s; %s", x, s, ticks / s, (came - n) / s, x / s / 16 * (2 * v + 1),
+                    nearest >= 16 * v ? "none within " + 16 * v + " m" : nearest + " m", behind == 0 ? "never nearer than 32 m" : String.format("nearer than 32 m after %.1f s", (behind - t) / 1e9));
+            Proof.say(kind + ", 35 m/s by the clock, view distance " + v + ": " + out[i] + "; " + Arrived.load());
+        }
+        CLOCK.put(kind, out);
+        ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
+        look = 4;
+        Worlds.go(ctx, sp, new int[]{0, 0, 0});
     }
 
     private static final double[] SPEEDS = {0, 0.216, 0.546, 1.09, 1.75};

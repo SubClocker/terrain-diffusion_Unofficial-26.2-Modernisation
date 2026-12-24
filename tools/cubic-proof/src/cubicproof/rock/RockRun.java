@@ -118,6 +118,15 @@ public final class RockRun {
             small(ctx);
             return;
         }
+        if (Pauses.ON) {
+            Pauses.register();
+            try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {
+                for (String c : START) sp.getServer().runCommand(c);
+                Pauses.run(ctx, sp.getServer(), this);
+            }
+            say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
+            return;
+        }
         TestWorldSave save;
         Map<Long, Integer> before;
         try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {
@@ -392,7 +401,11 @@ public final class RockRun {
     }
 
     /** Stands still until everything near is there, then compares both sides. */
-    private void rest(ClientGameTestContext ctx, TestServerContext server, String name) {
+    void failed() {
+        bad++;
+    }
+
+    void rest(ClientGameTestContext ctx, TestServerContext server, String name) {
         phase = name;
         ctx.waitTicks(1);
         int columns = 0; // the columns are the game's business: wait for them first

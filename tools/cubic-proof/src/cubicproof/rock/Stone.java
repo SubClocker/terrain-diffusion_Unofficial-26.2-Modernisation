@@ -22,6 +22,7 @@ final class Stone {
     /** How often the mod had taken the world for another one, and rock would have come out differently: opening any world sets its size anew. */
     static final AtomicLong RESET = new AtomicLong();
     private static final java.lang.reflect.Field SCALE;
+    private static final BlockState AIR = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
     private static final Map<Long, Geology.Column[]> LAST = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, Geology.Column[]> e) {
@@ -92,7 +93,7 @@ final class Stone {
         long t = System.nanoTime();
         Geology.Column[] c = columns(cx, cz);
         var blocks = f.createForBlockStates();
-        for (int y = 0; y < 16; y++) for (int k = 0; k < 256; k++) blocks.getAndSetUnchecked(k & 15, y, k >> 4, c[k].blockAt((cy << 4) + y + wantSea));
+        for (int y = 0; y < 16; y++) for (int k = 0; k < 256; k++) blocks.getAndSetUnchecked(k & 15, y, k >> 4, Pauses.open((cx << 4) + (k & 15), (cy << 4) + y, (cz << 4) + (k >> 4)) ? AIR : c[k].blockAt((cy << 4) + y + wantSea));
         MadeRock m = new MadeRock(blocks, standIn.getBiomes());
         COUNT.incrementAndGet();
         NANOS.addAndGet(System.nanoTime() - t);
@@ -103,7 +104,7 @@ final class Stone {
     static boolean is(LevelChunkSection s, int cx, int cy, int cz) {
         Geology.Column[] c = columns(cx, cz);
         for (int y = 0; y < 16; y++) for (int k = 0; k < 256; k++) {
-            BlockState b = c[k].blockAt((cy << 4) + y + wantSea);
+            BlockState b = Pauses.open((cx << 4) + (k & 15), (cy << 4) + y, (cz << 4) + (k >> 4)) ? AIR : c[k].blockAt((cy << 4) + y + wantSea);
             if (s.getBlockState(k & 15, y, k >> 4) != b) return false;
         }
         return true;
