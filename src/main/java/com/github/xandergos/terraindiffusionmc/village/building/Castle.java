@@ -50,7 +50,7 @@ public final class Castle {
     }
 
     /** In how many forms a castle can be laid out on the same ground ({@link CastleLayout#form}). */
-    public static final int FORMS = 4;
+    public static final int FORMS = 5;
 
     /** Lays a castle out on its ground (columns of the rectangle at (x0, z0), row by row) in one of {@link #FORMS} forms; null where nothing fits. */
     public static Castle of(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] ground, boolean[] wet, int form) {
@@ -987,7 +987,7 @@ public final class Castle {
                 for (int z = cz - 4; z <= cz + 4; z++) for (int x = cx - 4; x <= cx + 4; x++) {
                     int q = z * l.w + x, g = land[q];
                     if (yard[q] != 0 || l.wet[q] || last.depth(x, z) > -3) continue;
-                    int to = g - 1, from = g;
+                    int to = g - 2, from = g;
                     for (int y = g - 2; y < g + 4; y++) {
                         double dx = x - cx, dy = (y - cy + 0.8) * 1.3, dz = z - cz, rough = 0.75 + 0.5 * Stonework.patch(x0 + x, y, z0 + z, 2, 2, 143);
                         if (dx * dx + dy * dy + dz * dz < r * r * rough * rough) { to = y; from = Math.min(from, y); }

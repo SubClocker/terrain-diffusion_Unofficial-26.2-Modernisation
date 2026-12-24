@@ -252,7 +252,7 @@ final class CastleLayout {
     /** 0 poor, 1 common, 2 rich. */
     final int wealth;
     final boolean water;
-    /** What is tried where the ground lets the castle not grow as it might: 0 the gate towards the neck, 1 on the next best side, 2 a wide ward in place of the first, 3 the gate on the third best side. */
+    /** What is tried where the ground lets the castle not grow as it might, or its way goes far round: 0 the gates towards the neck, 1 towards the road, 2 the first gate on the next best side, 3 a wide ward in place of the first, 4 the first gate on the third best side. */
     private final int form;
 
     CastleLayout(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] g, boolean[] wet, int form) {
@@ -446,7 +446,7 @@ final class CastleLayout {
         int want = Math.max(s.most(), s.size());
         if (!anchor(want > 0 ? 8 : 6) && !anchor(5)) return false;
         boolean flat = water || relief(cx, cz, 14) < 1.5 && relief(cx, cz, 28) < 3;
-        boolean widens = want >= 2 && (form == 2 || roll(1) < (water || flat ? 0.55 : 0.25) && s.place() != Place.RIDGE);
+        boolean widens = want >= 2 && (form == 3 || roll(1) < (water || flat ? 0.55 : 0.25) && s.place() != Place.RIDGE);
         boolean[] may = directions(flat, 100);
         int[] free = new int[16];
         Arrays.fill(free, 400);
@@ -461,7 +461,7 @@ final class CastleLayout {
         int kg = 0;
         if (a != null) {
             prune(a, 6.5, -1);
-            kg = gateSide(a, form == 1 ? 1 : form == 3 ? 2 : 0);
+            kg = gateSide(a, form == 2 ? 1 : form == 4 ? 2 : 0);
             if (!widen(a, kg, 13)) { a = null; want = 0; }
             else prune(a, 7, kg);
         }
@@ -573,7 +573,7 @@ final class CastleLayout {
         return (hi - lo) / 2.0;
     }
 
-    /** The axis side for the gate: towards the neck, where the ground outside goes on without a drop. */
+    /** The axis side for the gate: towards the neck, or the road, where the ground outside goes on without a drop. */
     private int gateSide(Ward q) { return gateSide(q, 0); }
 
     /** @param rank 0 the best side, 1 the next best */
@@ -584,7 +584,8 @@ final class CastleLayout {
             double r = 8;
             if (q != null) { r = 0; for (Side e : q.sides) r = Math.max(r, N[k][0] * (e.x0 - q.ax) + N[k][1] * (e.z0 - q.az)); }
             int x = (q == null ? cx : q.ax) + (int) (o.getStepX() * r), z = (q == null ? cz : q.az) + (int) (o.getStepZ() * r), y = ground(x, z);
-            double c = 2.2 * cos(angle(k), neck) + 0.3 * roll(20 + k);
+            double c = (form == 1 ? 0.8 : 2.2) * cos(angle(k), neck) + 0.3 * roll(20 + k);
+            if (form == 1 && s.road() != null) c += 2.2 * cos(angle(k), Math.atan2(s.road().z() - s.z(), s.road().x() - s.x()));
             for (int i = 3; i <= 12; i += 3) {
                 int px = x + o.getStepX() * i, pz = z + o.getStepZ() * i;
                 c -= has(px, pz) && !wet[pz * w + px] ? Math.max(0, Math.abs(ground(px, pz) - y) - 0.35 * i) * 0.12 : 0.6;
