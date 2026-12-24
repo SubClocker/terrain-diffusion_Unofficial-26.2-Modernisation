@@ -285,15 +285,16 @@ public final class Talus {
         int lo = Math.max(0, pad - R - 2), hiR = Math.min(GH, GH - lo), hiC = Math.min(GW, GW - lo);
         float[] level = null;
         for (RiverRouter.Lake l : lakes) {
-            // a lake stands in its own cell alone
-            int a0 = Math.max(lo, Math.max(l.ci * cell, (int) Math.floor(l.minI * k)) - r0);
-            int a1 = Math.min(hiR, Math.min((l.ci + 1) * cell, (int) Math.ceil(l.maxI * k) + 1) - r0);
-            int b0 = Math.max(lo, Math.max(l.cj * cell, (int) Math.floor(l.minJ * k)) - c0);
-            int b1 = Math.min(hiC, Math.min((l.cj + 1) * cell, (int) Math.ceil(l.maxJ * k) + 1) - c0);
+            // a lake stands in its own cell alone; the grid's first cell as the cell's lakes count it
+            int or = r0 - RiverRouter.origin(l.ci) * k, oc = c0 - RiverRouter.origin(l.cj) * k;
+            int a0 = Math.max(lo, Math.max(l.ci * cell - r0, (int) Math.floor(l.minI * k) - or));
+            int a1 = Math.min(hiR, Math.min((l.ci + 1) * cell - r0, (int) Math.ceil(l.maxI * k) + 1 - or));
+            int b0 = Math.max(lo, Math.max(l.cj * cell - c0, (int) Math.floor(l.minJ * k) - oc));
+            int b1 = Math.min(hiC, Math.min((l.cj + 1) * cell - c0, (int) Math.ceil(l.maxJ * k) + 1 - oc));
             for (int r = a0; r < a1; r++) {
                 for (int c = b0; c < b1; c++) {
                     int q = r * GW + c;
-                    if (z[q] >= l.level + SHORE_ABOVE_M || !l.covers((r0 + r + 0.5f) / k, (c0 + c + 0.5f) / k)) continue;
+                    if (z[q] >= l.level + SHORE_ABOVE_M || !l.covers((or + r + 0.5f) / k, (oc + c + 0.5f) / k)) continue;
                     if (level == null) {
                         level = new float[GH * GW];
                         Arrays.fill(level, Float.POSITIVE_INFINITY);
@@ -359,9 +360,9 @@ public final class Talus {
                     double mx = (x0 + c + 0.5) * blockM, mz = (z0 + r + 0.5) * blockM;
                     float lumps = Math.min(1f, (t0 - 0.5f) / 2.5f);
                     if (half > 0) lumps *= (float) Math.min(1.0, (half - Math.abs(x0 + c + 0.5)) * blockM / 100.0);
-                    t0 = Math.max(0f, t0 + lumps * (0.6f * LUMPS.GetNoise((float) (mx / 41.0 + 9.0), (float) (mz / 41.0))
-                            + 0.8f * Math.max(0f, 0.3f + LUMPS.GetNoise((float) (mx / 130.0), (float) (mz / 130.0 - 31.0)))
-                            * LUMPS.GetNoise((float) (mx / 15.0), (float) (mz / 15.0 + 77.0))));
+                    t0 = Math.max(0f, t0 + lumps * (0.6f * LUMPS.at(mx / 41.0 + 9.0, mz / 41.0)
+                            + 0.8f * Math.max(0f, 0.3f + LUMPS.at(mx / 130.0, mz / 130.0 - 31.0))
+                            * LUMPS.at(mx / 15.0, mz / 15.0 + 77.0)));
                 }
                 if (near != null && near[b] > 0f) {
                     float d = -WaterContext.NEAR_FOLD * (float) Math.log(Math.min(1f, near[b]));
