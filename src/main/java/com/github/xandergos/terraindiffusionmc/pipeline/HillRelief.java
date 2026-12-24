@@ -908,7 +908,7 @@ final class HillRelief {
         /** Share (0..1) by which the ground at height e (m) turns into even faces along its joints: hard beds fully, clay and shale not at all. */
         float jointed(float e) {
             float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
-            return bedded <= 0f ? EVEN : (1f - bedded) * EVEN + bedded * EVEN_IN_BEDS * (1f - smoothstep(0.35f, 0.75f, RockFaces.weakness(beds, datum - e)));
+            return bedded <= 0f ? EVEN_PLAIN : (1f - bedded) * EVEN_PLAIN + bedded * EVEN_IN_BEDS * (1f - smoothstep(0.35f, 0.75f, RockFaces.weakness(beds, datum - e)));
         }
 
         /** Whether the rock at height e (m) is a thick sandstone whose joints stand far apart. */
@@ -1063,7 +1063,7 @@ final class HillRelief {
         // blocks of a wall take heights from places up to 'past' blocks off (see JointFaces; blocks of 12 m and more are
         // wider than the joints stand apart)
         final boolean measured = WorldShapes.measured();   // rims, great faces and even faces: not in older worlds
-        final int past = measured && EVEN + EVEN_IN_BEDS > 0f && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 : 0, all = W2 + 2 * past;
+        final int past = measured && EVEN_PLAIN + EVEN_IN_BEDS > 0f && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 : 0, all = W2 + 2 * past;
         final int around = Math.max(1, Math.round(30f / bm)), mg = Math.max(3, around) + past, h = H2 + 2 * mg, w = W2 + 2 * mg;
         float[] known = new float[h * w];
         float[] hill = hillWindow(p, rivers, known, z0 - mg, x0 - mg, h, w, scale, scale, stamp);
@@ -1220,7 +1220,7 @@ final class HillRelief {
     }
 
     /** How far (0..1) walls of rock without beds, and of hard beds, turn into even faces, and the slope of a hillside from which its ground counts as a wall's. */
-    private static final float EVEN = sw("jf", "0"), EVEN_IN_BEDS = sw("jfr", "0"), WALLS = 0.45f, ASLANT = sw("jfo", "0.65");
+    private static final float EVEN_PLAIN = sw("jf", "0"), EVEN_IN_BEDS = sw("jfr", "0"), WALLS = 0.45f, ASLANT = sw("jfo", "0.65");
 
     private static float sw(String n, String d) {
         return Float.parseFloat(System.getProperty(n, d));
