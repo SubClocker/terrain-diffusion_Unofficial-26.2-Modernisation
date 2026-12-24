@@ -905,9 +905,10 @@ final class HillRelief {
             return room <= 0f ? 0f : room * (float) Math.tanh(d / room);
         }
 
-        /** Share (0..1) by which the rock at height e (m) breaks along joints that stand well apart: not clay and shale. */
+        /** Share (0..1) by which the ground at height e (m) turns into even faces along its joints: hard beds fully, clay and shale not at all. */
         float jointed(float e) {
-            return beds <= 0 ? 1f : 1f - smoothstep(-10f, 25f, e - top) * smoothstep(0.35f, 0.75f, RockFaces.weakness(beds, datum - e));
+            float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
+            return bedded <= 0f ? EVEN : (1f - bedded) * EVEN + bedded * EVEN_IN_BEDS * (1f - smoothstep(0.35f, 0.75f, RockFaces.weakness(beds, datum - e)));
         }
 
         /** Whether the rock at height e (m) is a thick sandstone whose joints stand far apart. */
@@ -1062,7 +1063,7 @@ final class HillRelief {
         // blocks of a wall take heights from places up to 'past' blocks off (see JointFaces; blocks of 12 m and more are
         // wider than the joints stand apart)
         final boolean measured = WorldShapes.measured();   // rims, great faces and even faces: not in older worlds
-        final int past = measured && JOINTS > 0f && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 : 0, all = W2 + 2 * past;
+        final int past = measured && EVEN + EVEN_IN_BEDS > 0f && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 : 0, all = W2 + 2 * past;
         final int around = Math.max(1, Math.round(30f / bm)), mg = Math.max(3, around) + past, h = H2 + 2 * mg, w = W2 + 2 * mg;
         float[] known = new float[h * w];
         float[] hill = hillWindow(p, rivers, known, z0 - mg, x0 - mg, h, w, scale, scale, stamp);
@@ -1086,7 +1087,7 @@ final class HillRelief {
         float[] out = new float[H2 * W2];
         Slow slow = new Slow(z0 - past, x0 - past, H2 + 2 * past, all, bm);
         // walls: the finished ground, and which block's height a block takes, by how much
-        float[] ground = past == 0 ? null : new float[(H2 + 2 * past) * all], share = past == 0 ? null : new float[H2 * W2];
+        float[] ground = past == 0 ? null : new float[(H2 + 2 * past) * all], share = past == 0 ? null : new float[ground.length], banks = past == 0 ? null : new float[H2 * W2];
         int[] from = past == 0 ? null : new int[H2 * W2], to = new int[2];
         boolean walls = false;
         if (past > 0) java.util.Arrays.fill(ground, Float.NaN);
@@ -1183,13 +1184,16 @@ final class HillRelief {
                 if (past > 0 && rocks.hillside >= WALLS) {
                     // (outside the window the cut is known on cells of 7.5 m only: so all take it from there)
                     ground[(r + past) * all + c + past] = dug < 0.05f || !inside ? e : e - own + cut[q];
-                    float even = !inside ? 0f : JOINTS * land * bank * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
+                    float even = land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
+                    float ax = Math.abs(upX), az = Math.abs(upZ);
                     if (even > 0.01f) {
                         // where a wall runs aslant to the blocks, whole faces along them would leave corners far too high
-                        float ax = Math.abs(upX), az = Math.abs(upZ), aslant = Math.min(ax, az) / Math.max(1e-6f, Math.max(ax, az));
-                        even *= 1f - ASLANT * smoothstep(0.3f, 0.9f, aslant);
+                        float aslant = Math.min(ax, az) / Math.max(1e-6f, Math.max(ax, az));
+                        share[(r + past) * all + c + past] = even * (1f - ASLANT * smoothstep(0.3f, 0.9f, aslant));
+                    }
+                    if (inside && bank > 0.01f && rocks.hillside > 0.65f) {
                         JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(e0), bm, to);
-                        share[r * W2 + c] = even;
+                        banks[r * W2 + c] = bank;
                         from[r * W2 + c] = (to[1] - z0 + past) * all + to[0] - x0 + past;
                         walls = true;
                     }
@@ -1199,11 +1203,14 @@ final class HillRelief {
         if (walls) {
             for (int r = 0; r < H2; r++) {
                 for (int c = 0; c < W2; c++) {
-                    float k = share[r * W2 + c];
+                    float k = banks[r * W2 + c];
                     if (k <= 0f) continue;
-                    float there = ground[from[r * W2 + c]];
+                    // (the middle of a face says for all its blocks how far they follow it: one in a soft bed does not stay behind)
+                    int at = from[r * W2 + c];
+                    k *= share[at];
+                    float there = ground[at];
                     // (nothing is known of gentle ground past the rim or the foot of the wall: the block keeps its height)
-                    if (!Float.isNaN(there)) out[r * W2 + c] += k * (there - ground[(r + past) * all + c + past]);
+                    if (k > 0f && !Float.isNaN(there)) out[r * W2 + c] += k * (there - ground[(r + past) * all + c + past]);
                 }
             }
         }
@@ -1212,8 +1219,8 @@ final class HillRelief {
         return out;
     }
 
-    /** Share (0..1) of the turn into even faces, and the slope of a hillside from which its ground counts as a wall's. */
-    private static final float JOINTS = sw("jf", "0"), WALLS = 0.45f, ASLANT = sw("jfo", "0.65");
+    /** How far (0..1) walls of rock without beds, and of hard beds, turn into even faces, and the slope of a hillside from which its ground counts as a wall's. */
+    private static final float EVEN = sw("jf", "0"), EVEN_IN_BEDS = sw("jfr", "0"), WALLS = 0.45f, ASLANT = sw("jfo", "0.65");
 
     private static float sw(String n, String d) {
         return Float.parseFloat(System.getProperty(n, d));
