@@ -18,7 +18,7 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Self-checking test (run its main with an empty folder): what is written down with a chunk about its ways is read again as it
+ * Self-checking test (run its main with an empty folder; every build tries a part of it, see {@link #sample}): what is written down with a chunk about its ways is read again as it
  * was, at any height, and what is damaged is refused. On country roads of a made-up land no seedling comes up by itself, neither
  * on the way nor on its edge nor right beside it: by what is written down, though all the ground is made to look wild, and in
  * land without it by what lies there. With the note taken away seedlings must come up, or the test would see nothing.
@@ -122,38 +122,68 @@ public class ClearAirCheck {
         }
     }
 
-    /** The columns of country roads: on the way, on its edge, right beside it, and by the way well away from it. */
+    /** Where a column lies: on the way, on its edge (two columns), right beside that, or by the way well away from it. */
     private static final int WAY = 0, EDGE = 1, BESIDE = 2, AWAY = 3;
     private static final String[] WHERE = {"on the way", "on its edge", "right beside it", "well away"};
 
-    private static void seedlings(String folder) throws Exception {
-        GrowthCheck.prepare(folder);
-        GrowthCheck.country(2);
+    /** The settlements of the made-up land, those of about this size first. */
+    private static SettlementPlan settlement(int buildings) {
         List<SettlementIndex.Placed> all = new ArrayList<>(SettlementIndex.inland(-12000, -12000, 12000, 12000));
-        all.sort(Comparator.comparingInt(p -> Math.abs(p.s().buildings() - 12)));
-        SettlementIndex.Settlement s = null;
-        for (int i = 0; s == null; i++) {
-            SettlementIndex.Placed q = SettlementIndex.onGround(all.get(i));
-            if (q != null && !SettlementPlanner.plan(q.s()).rejected) s = q.s();
+        all.sort(Comparator.comparingInt(p -> Math.abs(p.s().buildings() - buildings)));
+        for (SettlementIndex.Placed p : all) {
+            SettlementIndex.Placed q = SettlementIndex.onGround(p);
+            SettlementPlan plan = q == null ? null : SettlementPlanner.plan(q.s());
+            if (plan != null && !plan.rejected) return plan;
         }
-        int n = Terrain.size();
-        Map<Long, Double> off = new HashMap<>();   // how far from the edge of the nearest road
-        for (int tj = -2; tj <= 2; tj++) for (int ti = -2; ti <= 2; ti++) {
-            RoadTile r = RoadTile.tile((Math.floorDiv(s.x(), n) + ti) * n, (Math.floorDiv(s.z(), n) + tj) * n);
-            for (RoadTile.Pass p : r.passes) for (int i = 4; p.line != null && i < p.line.n - 4; i++) {
+        throw new IllegalStateException("no settlement of " + buildings);
+    }
+
+    /** The columns by the country roads round a settlement, by their distance from the edge of the nearest road; of the roads' lines, so that the note is not asked about itself. */
+    private static Map<Long, Integer> byRoads(SettlementPlan s, boolean full) {
+        int n = Terrain.size(), tiles = full ? 2 : 0;
+        Map<Long, Double> off = new HashMap<>();
+        for (int tj = -tiles; tj <= tiles; tj++) for (int ti = -tiles; ti <= tiles; ti++) {
+            RoadTile r = RoadTile.tile((Math.floorDiv(s.centreX, n) + ti) * n, (Math.floorDiv(s.centreZ, n) + tj) * n);
+            for (RoadTile.Pass p : r.passes) for (int i = 4, to = p.line == null ? 0 : full ? p.line.n - 4 : Math.min(p.line.n - 4, 64); i < to; i++) {
                 if (p.line.spanAt(i) != null) continue;
                 int x0 = (int) Math.floor(p.line.x[i]), z0 = (int) Math.floor(p.line.z[i]);
                 for (int z = z0 - 16; z <= z0 + 16; z++) for (int x = x0 - 16; x <= x0 + 16; x++)
                     off.merge(BlockPos.asLong(x, 0, z), Math.hypot(x + 0.5 - p.line.x[i], z + 0.5 - p.line.z[i]) - p.line.halfAt(i), Math::min);
             }
+            if (!full && off.size() > 1500) break;
         }
+        Map<Long, Integer> where = new HashMap<>();
+        off.forEach((k, d) -> {
+            int w = d < -0.45 ? WAY : d > 0.5 && d < 2 ? EDGE : d > 2 && d < 2.6 ? BESIDE : d > 12 ? AWAY : -1;
+            if (w >= 0) where.put(k, w);
+        });
+        return where;
+    }
+
+    /** The columns of a town's streets, squares and quays by its plan, and those beside them where no house stands. */
+    private static Map<Long, Integer> byStreets(SettlementPlan s) {
+        Map<Long, Integer> where = new HashMap<>();
+        for (int z = s.gz0 + 4; z < s.gz0 + s.gh - 4; z++) for (int x = s.gx0 + 4; x < s.gx0 + s.gw - 4; x++) {
+            if (s.kindAt(x, z) == Layout.PLOT) continue;
+            int far = 4;
+            for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) {
+                byte k = s.kindAt(x + dx, z + dz);
+                if (k == Layout.STREET || k == Layout.SQUARE || k == Layout.QUAY || k == Layout.QUAY_EDGE) far = Math.min(far, Math.max(Math.abs(dx), Math.abs(dz)));
+            }
+            if (far < 4) where.put(BlockPos.asLong(x, 0, z), far == 0 ? WAY : far < 3 ? EDGE : BESIDE);
+        }
+        return where;
+    }
+
+    /** Asks at every place whether a seedling may come up: by the note, without it, and by a look at what is drawn there. */
+    private static void seedlings(String name, Map<Long, Integer> places, int least, boolean town) {
         Meadow drawn = new Meadow(), wild = new Meadow();
         Map<Long, ClearAir> notes = new HashMap<>(), looks = new HashMap<>();
         int[] of = new int[4], note = new int[4], lost = new int[4], look = new int[4];
         Map<String, Integer> on = new TreeMap<>();
-        int less = 0, ways = 0;
+        int less = 0;
         ClearAir.Near noted = near(notes, wild), seen = near(looks, drawn), none = near(null, wild);
-        for (long k : off.keySet()) for (int d = 0; d < 9; d++) {
+        for (long k : places.keySet()) for (int d = 0; d < 9; d++) {
             int cx = (BlockPos.getX(k) >> 4) + d % 3 - 1, cz = (BlockPos.getZ(k) >> 4) + d / 3 - 1;
             if (looks.containsKey(BlockPos.asLong(cx, 0, cz))) continue;
             SettlementVeto.ready(cx << 4, cz << 4);
@@ -163,11 +193,8 @@ public class ClearAirCheck {
             notes.put(BlockPos.asLong(cx, 0, cz), ClearAir.CODEC.parse(NbtOps.INSTANCE, ClearAir.CODEC.encodeStart(NbtOps.INSTANCE, ClearAir.of(cx << 4, cz << 4)).getOrThrow()).getOrThrow());
             looks.put(BlockPos.asLong(cx, 0, cz), ClearAir.seen(cx << 4, cz << 4, drawn.blocks(), drawn::top));
         }
-        for (var e : off.entrySet()) {
-            int x = BlockPos.getX(e.getKey()), z = BlockPos.getZ(e.getKey());
-            double d = e.getValue();
-            int w = d < -0.45 ? WAY : d > 0.5 && d < 2 ? EDGE : d > 2 && d < 2.6 ? BESIDE : d > 12 ? AWAY : -1;
-            if (w < 0) continue;
+        for (var e : places.entrySet()) {
+            int x = BlockPos.getX(e.getKey()), z = BlockPos.getZ(e.getKey()), w = e.getValue();
             of[w]++;
             BlockPos p = new BlockPos(x, Meadow.ground(x, z), z), q = new BlockPos(x, drawn.top(x, z) + 1, z);
             if (TreeLifeRules.free(wild.blocks(), p, noted)) note[w]++;
@@ -177,18 +204,18 @@ public class ClearAirCheck {
                 if (w != AWAY) on.merge(WHERE[w] + " " + drawn.get(x, q.getY() - 1, z).getBlock().getName().getString(), 1, Integer::sum);
             }
             if (w == WAY) {
-                ways++;
                 int f = ClearAir.floor(looks.get(BlockPos.asLong(x >> 4, 0, z >> 4)), x, z, seen);
                 if (f == Integer.MIN_VALUE || f < q.getY() + 4) less++;
             }
         }
+        System.out.println(name + ", " + looks.size() + " chunks");
         for (int w = 0; w < 4; w++) System.out.println("     " + WHERE[w] + ": " + of[w] + " places; a seedling may come up on " + note[w] + " with the note, on " + lost[w] + " without it on ground that looks wild, on " + look[w] + " by a look at what lies there");
-        System.out.println("     by the look on " + on);
-        check("no seedling comes up on a road, its edge or right beside it by what is written down", of[WAY] > 2000 && note[WAY] + note[EDGE] + note[BESIDE] == 0);
-        check("some come up away from the roads", note[AWAY] > 0);
-        check("with the note taken away they come up on the road: this test would see it", lost[WAY] == of[WAY] && lost[EDGE] == of[EDGE] && lost[BESIDE] == of[BESIDE]);
-        check("none by a look at old ground: " + (look[WAY] + look[EDGE] + look[BESIDE]), look[WAY] + look[EDGE] + look[BESIDE] == 0);
-        check("over old roads less than four blocks stay free in " + less + " of " + ways + " columns", less == 0);
+        System.out.println("     by the look on " + on + "; less than four blocks free by the look over " + less + " of " + of[WAY] + " columns of the way");
+        check(name + ": no seedling comes up on a way, its edge or right beside it by what is written down", of[WAY] >= least && of[EDGE] > 0 && of[BESIDE] > 0 && note[WAY] + note[EDGE] + note[BESIDE] == 0);
+        if (!town) check(name + ": some come up well away", note[AWAY] > 0);
+        check(name + ": with the note taken away they come up everywhere, so this test would see it", lost[WAY] == of[WAY] && lost[EDGE] == of[EDGE] && lost[BESIDE] == of[BESIDE]);
+        check(name + ": none by a look at old ground: " + (look[WAY] + look[EDGE] + look[BESIDE]), look[WAY] + look[EDGE] + look[BESIDE] == 0);
+        if (!town) check(name + ": four blocks stay free over old ways", less == 0);
     }
 
     private static ClearAir.Near near(Map<Long, ClearAir> of, Meadow ground) {
@@ -205,11 +232,28 @@ public class ClearAirCheck {
         };
     }
 
+    /** A few hundred places by one road, always the same: a few seconds of every build, run by {@link GrowthCheck} when its villages are done. */
+    static void sample() {
+        GrowthCheck.country(2);
+        seedlings("a country road", byRoads(settlement(12), false), 100, false);
+        bytes(200);
+    }
+
+    /** All roads round a village and the streets of a town; to be run when these rules change. */
     public static void main(String[] args) throws Exception {
-        seedlings(args[0]);
+        GrowthCheck.prepare(args[0]);
+        GrowthCheck.country(2);
+        seedlings("country roads", byRoads(settlement(12), true), 10000, false);
+        SettlementPlan s = settlement(60);
+        seedlings("the town " + s.name + " of " + s.placedBuildings + " buildings", byStreets(s), 1000, true);
+        bytes(2000);
+        System.out.println("ClearAirCheck passed");
+    }
+
+    private static void bytes(int times) {
         Random r = new Random(5);
         int wrong = 0, most = 0, cut = 0;
-        for (int n = 0; n < 2000; n++) {
+        for (int n = 0; n < times; n++) {
             int[] floor = n % 5 == 0 ? null : new int[256];
             long[] shut = n % 3 == 0 && floor != null ? null : new long[]{r.nextLong(), 0, -1, r.nextLong()};
             int y = r.nextInt(200_000) - 100_000;
@@ -225,7 +269,6 @@ public class ClearAirCheck {
             if (half.result().isEmpty()) cut++;
         }
         check("read as written: " + wrong + " columns differ, at most " + most + " bytes", wrong == 0);
-        check("refused when half of it is missing: " + cut + " of 2000", cut == 2000);
-        System.out.println("ClearAirCheck passed");
+        check("refused when half of it is missing: " + cut + " of " + times, cut == times);
     }
 }
