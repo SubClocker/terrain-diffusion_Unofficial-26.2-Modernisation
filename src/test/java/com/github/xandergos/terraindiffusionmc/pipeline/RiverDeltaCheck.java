@@ -18,7 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Self-checking test of deltas (run its main; arguments GAMEDIR as for the golden check, and if wanted what to run: names of cases, or of their parts as in "river:ground", "river:8", "river:4", "river:metres"). On made-up ground ({@link StandInModels}),
+ * Self-checking test of deltas (run its main; arguments GAMEDIR as for the golden check, and if wanted what to run: names of cases, or of their parts as in "river:ground", "river:8", "river:4", "river:short", "river:metres"). On made-up ground ({@link StandInModels}),
  * at the mouth of a river of over 100 m³/s, once as its coast is, once ruled by the river, once by the waves and once by the tide, the first two on flat land too:
  * <ul>
  *   <li>all mouths together carry what the river brings;</li>
@@ -30,6 +30,7 @@ import java.util.Map;
  *   <li>the blocks of the ground, the water and the biomes are the same in two windows that overlap, at a silted arm and at the first fork;</li>
  *   <li>in a metre world, where a cell counts its rivers from the corner of a square of cells, every arm lies in the cell it
  *       runs through and holds water in the finished tile;</li>
+ *   <li>a river that meets the sea just inside the mouth's cell, with two points of its course there, has its delta as well;</li>
  *   <li>round its first fork the river, its arms and the brooks that join them all run: no still water lies beside a current.</li>
  * </ul>
  */
@@ -245,6 +246,50 @@ public final class RiverDeltaCheck {
         return again.delta(ci, cj);
     }
 
+    /** The same mouth with only two points of the river's course in its cell, as where a river enters the cell close to the sea. */
+    private static void brief(WorldPipeline p, String name, float sand, float waves, float tide) throws Exception {
+        if (!wants(name, "short")) return;
+        RiverDeltas all = forced(p, sand, waves, tide);
+        RiverRouter.CellRivers b = p.rivers().before(ci, cj);
+        RiverRouter.Reach r = null;
+        for (RiverRouter.Reach o : b.reaches)
+            if (o.mouth && o.discharge != null && (r == null || o.discharge[o.n - 1] > r.discharge[r.n - 1])) r = o;
+        if (r == null) {
+            say(false, "%s, a short stretch: no river", name);
+            return;
+        }
+        int e = r.n - 1, s = e - 1;
+        while (s > 0 && r.along[e] - r.along[s] < 300f) s--;
+        var make = RiverRouter.Reach.class.getDeclaredConstructor(float[].class, float[].class, float[].class, float[].class, float[].class, float[].class,
+                float[].class, boolean.class, float[].class, float[].class, float[].class, float[].class);
+        make.setAccessible(true);
+        RiverRouter.Reach t = make.newInstance(ends(r.i, s, e), ends(r.j, s, e), ends(r.level, s, e), ends(r.halfWidth, s, e), ends(r.depth, s, e), ends(r.bank, s, e),
+                ends(r.reachLimit, s, e), true, new float[]{0f, r.along[e] - r.along[s]}, ends(r.curvature, s, e), ends(r.braid, s, e), ends(r.detail, s, e));
+        t.discharge = ends(r.discharge, s, e);
+        t.kind = r.kind;
+        b.reaches.set(b.reaches.indexOf(r), t);
+        RiverDelta d = all.delta(ci, cj);
+        if (d == null) {
+            say(false, "%s, a short stretch: no delta", name);
+        } else {
+            float sum = 0f;
+            for (RiverRouter.Reach a : d.arms) if (a.mouth) sum += a.discharge[a.n - 1];
+            int left = 0, rise = 0;
+            for (RiverRouter.Reach a : d.join(b).reaches) if (a == t) left++;
+            for (RiverRouter.Reach a : d.arms) for (int k = 1; k < a.n; k++) if (a.level[k] > a.level[k - 1] + 1e-4f) rise++;
+            RiverRouter.Reach a = d.arms.get(0);
+            double off = 30 * Math.hypot(a.i[0] - t.i[0], a.j[0] - t.j[0]);
+            say(Math.abs(sum - d.q) <= 0.02f * d.q && left == 0 && rise == 0 && off <= 0.75 * d.px * 30, "%s, a short stretch (%.0f m, two points): %d arms carry %.1f of %.1f m3/s, the first begins %.0f m from it, the stretch itself %s, %d rises",
+                    name, t.along[1], d.arms.size(), sum, d.q, off, left == 0 ? "gone" : "still there", rise);
+        }
+        forced(p, sand, waves, tide);
+        done(name, "short");
+    }
+
+    private static float[] ends(float[] a, int s, int e) {
+        return a == null ? null : new float[]{a[s], a[e]};
+    }
+
     /**
      * A metre world (its cells 128 and up count from another square than the mouth's cell): are the arms where they belong in every
      * cell, and does each run as water in the finished tiles, on both sides of that border?
@@ -371,6 +416,7 @@ public final class RiverDeltaCheck {
         one(p, "river", 60f, 0.15f, 0.05f);
         one(p, "waves", 40f, 1f, 0.05f);
         one(p, "tide", 40f, 0.12f, 170f);
+        brief(p, "river", 60f, 0.15f, 0.05f);
         metres("river", 60f, 0.15f, 0.05f);
         if (!only.isEmpty() && only.stream().noneMatch(t -> t.contains("flat land"))) end();
         // the lowest valley of a large river on flat land, as it falls by less than a metre a kilometre

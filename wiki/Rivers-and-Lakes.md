@@ -726,6 +726,12 @@ versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
   less than 0.004 m. Where such a height lies right at the edge between two blocks, two neighbouring tiles could disagree
   by a block. At scale 8, on ground with normal slopes, none of 589,824 blocks did; scale 4, flat land and the ground of
   the real models have not been counted yet.
+- To do after preview 39: a delta at the head of a bay. A river whose mouth lies in an inlet, with less than 12 % water within
+  its delta's reach, gets no delta today, however much sand it brings (the 12 % is this mod's own figure). A real river
+  fills such an inlet from its head. It would fill the water nearest to its mouth first and go outwards along the inlet, up
+  to the height of a delta plain, until the volume of its sand (the same sand and years as for an open delta) is used up. It
+  would stop there, or where the inlet opens to the sea and the waves come in, and an ordinary delta would go on from that
+  point with the sand that is left. One or two arms would run through the new ground, with marsh on both sides.
 
 ## Credits
 

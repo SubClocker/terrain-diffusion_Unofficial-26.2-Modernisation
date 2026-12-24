@@ -277,7 +277,8 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         RiverRouter.Reach best = null;
         float q = 0f;
         for (RiverRouter.Reach r : (old ? scout(ci, cj) : rivers.before(ci, cj)).reaches) {
-            if (!r.mouth || r.discharge == null || r.n < 4) continue;
+            // (a river may meet the sea just inside its cell: a stretch of two points is one too)
+            if (!r.mouth || r.discharge == null || r.n < 2) continue;
             float d = r.discharge[r.n - 1];
             // (not what leads a river on from its mouth into the sea)
             if (d >= MIN_Q && (d > q + 1e-3f || d > q - 1e-3f && best != null && r.along[r.n - 1] > best.along[best.n - 1])) {
@@ -382,7 +383,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         int head = r.n - 1;
         float back = Math.min(0.4f * radius, 4000f);
         while (head > 0 && r.along[r.n - 1] - r.along[head - 1] <= back && r.level[head - 1] <= 6f && r.detail[head - 1] > 0.5f) head--;
-        head = Math.min(head, r.n - 3);
+        head = Math.max(0, Math.min(head, r.n - 3));
         s.courseR = new float[r.n - head];
         s.courseC = new float[r.n - head];
         for (int k = head; k < r.n; k++) {
@@ -401,7 +402,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         s.energy = new float[DeltaGrowth.ND * 4];
         for (int k = 0; k < DeltaGrowth.ND; k++) for (int x = 0; x < 4; x++) s.energy[4 * k + x] = e[k];
         // water of the tide through the lowest reach, against the river's: its width and depth over the way the tide gets up it
-        float slope = Math.max(3e-5f, Math.min(4e-3f, r.level[0] / Math.max(1000f, r.along[r.n - 1])));
+        float slope = Math.max(3e-5f, Math.min(4e-3f, slope(m)));
         float range = 2f * source.tide(fi + (double) mi, fj + (double) mj);
         s.tide = Math.min(16f, 1.41e-4f * range * 5f * (float) Math.sqrt(m.q) * 0.35f * (float) Math.pow(m.q, 0.4) / (4f * slope) / m.q);
         // where the waves carry off many times what the river brings, its mouth stays where it was
@@ -417,6 +418,20 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L + b;
         h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
         return h ^ (h >>> 31);
+    }
+
+    /** Fall of a river's lowest reach: over its way through the mouth's cell, or where that is short, down from the middle of the cell above. */
+    private float slope(Mouth m) {
+        RiverRouter.Reach r = m.river;
+        float way = r.along[r.n - 1];
+        if (way >= 0.25f * CELL * RES) return r.level[0] / Math.max(1000f, way);
+        HydroNetwork.Cell up = null;
+        for (int d = 0; d < 8; d++) {
+            HydroNetwork.Cell c = hydro.cell(m.ci + HydroNetwork.DI[d], m.cj + HydroNetwork.DJ[d]);
+            if (!c.is(HydroNetwork.SEA) && c.receiverI() == m.ci && c.receiverJ() == m.cj && (up == null || c.discharge() > up.discharge())) up = c;
+        }
+        if (up == null) return r.level[0] / Math.max(1000f, way);
+        return Math.max(r.level[0], up.level()) / (way + 0.65f * CELL * RES);   // (a river's way is about 1.3 times the straight one)
     }
 
     /** The mean ground (m) on a grid of N cells of {@code px} native pixels from (oi, oj). */
