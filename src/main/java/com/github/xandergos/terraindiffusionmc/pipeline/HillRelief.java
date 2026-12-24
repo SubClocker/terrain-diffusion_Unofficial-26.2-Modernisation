@@ -1084,6 +1084,7 @@ final class HillRelief {
         }
         // (the water beside a tile is known to its walls as well, so that both sides of a tile's edge agree)
         float[] beside = past > 0 && cut != null ? GroundDetail.levelByWater(rivers, H2 + 2 * past, all, z0 - past, x0 - past, scale) : null;
+        float[][] river = past > 0 && rivers != null ? WaterContext.waterNear(H2 + 2 * past, all, z0 - past, x0 - past, scale, rivers) : null;
         float[] out = new float[H2 * W2];
         Slow slow = new Slow(z0 - past, x0 - past, H2 + 2 * past, all, bm);
         // walls: the finished ground, and which block's height a block takes, by how much, and which way it rises there (blocks on in 'ground')
@@ -1108,7 +1109,11 @@ final class HillRelief {
                 float upX = rocks.gx, upZ = rocks.gz, level = beside != null ? beside[(r + past) * all + c + past]
                         : inside && water != null ? water.level[r * W2 + c] : -Float.MAX_VALUE;
                 // a river's banks stay as they are: none of the new shapes of walls there
-                float bank = level < -1e6f ? 1f : smoothstep(20f, 56f, smooth + (cut == null ? 0f : cut[q]) - level);
+                float told = smooth + (cut == null ? 0f : cut[q]), bank = level < -1e6f ? 1f : smoothstep(20f, 56f, told - level);
+                if (river != null && river[1][(r + past) * all + c + past] < VALLEY) {
+                    int o = (r + past) * all + c + past;
+                    bank = Math.min(bank, Math.max(smoothstep(20f, 56f, told - river[2][o]), smoothstep(0.6f * VALLEY, VALLEY, river[1][o])));
+                }
                 if (cut != null) {
                     float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - around]), Math.abs(cut[q + around])),
                             Math.max(Math.abs(cut[q - around * w]), Math.abs(cut[q + around * w]))));
@@ -1190,12 +1195,12 @@ final class HillRelief {
                         // where a wall runs aslant to the blocks, whole faces along them would leave corners far too high
                         // (less so in thick sandstone, whose own faces are that high)
                         float aslant = Math.min(ax, az) / Math.max(1e-6f, Math.max(ax, az));
-                        boolean thick = rocks.thickSandstone(smooth + (cut == null ? 0f : cut[q]));
+                        boolean thick = rocks.thickSandstone(told);
                         share[(r + past) * all + c + past] = even * (1f - (thick ? ASLANT_THICK * smoothstep(0.3f, 0.9f, aslant) : ASLANT * smoothstep(LEAN, TURNED, aslant)));
                     }
                     if (bank > 0.01f && rocks.hillside > 0.65f && r >= -ROWS && c >= -ROWS && r < H2 + ROWS && c < W2 + ROWS) {
                         int o = (r + past) * all + c + past;
-                        JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(smooth + (cut == null ? 0f : cut[q])), bm, to);
+                        JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(told), bm, to);
                         banks[o] = bank;
                         from[o] = (to[1] - z0 + past) * all + to[0] - x0 + past;
                         rises[o] = ax <= az ? upZ < 0f ? -all : all : upX < 0f ? -1 : 1;
@@ -1235,6 +1240,8 @@ final class HillRelief {
     /** How far (0..1) walls of rock without beds, and of hard beds, turn into even faces, and the slope of a hillside from which its ground counts as a wall's. */
     private static final float EVEN_PLAIN = sw("jf", "0"), EVEN_IN_BEDS = sw("jfr", "0"), WALLS = 0.45f, ASLANT = sw("jfo", "0.65"), ASLANT_THICK = sw("jfk", "0.65"), LEAN = sw("jfa", "0.3"), TURNED = sw("jfe", "0.9");
 
+    /** Distance (m) from a river from which its water has no say in how a wall stands: at the edge of a valley floor. */
+    private static final float VALLEY = sw("jfv", "250");
     /** Rows before and behind a block that say whether it fits into the wall. */
     private static final int ROWS = 2;
     private static final boolean STEPS_DOWN = !"false".equals(System.getProperty("jfm"));

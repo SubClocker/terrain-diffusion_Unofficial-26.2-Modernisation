@@ -156,9 +156,9 @@ wide as its joints stand apart. Each piece runs along the grid and takes over it
 its middle; between two pieces is a sharp corner, which makes up for the slant. The pieces differ in width and stand up to
 4 m before or behind the line of the wall, and some break into ledges a few metres deep. Where the wall stands, its height and
 its mean slope stay the same. The rock at the middle of a piece says for all of it how far it turns into an even face:
-sandstone and other hard beds fully, granite and gneiss by two thirds, clay and shale and gentle ground not at all. And from top to bottom a piece only falls: where the
-pieces above and below do not fit together there is a ledge, never a row of blocks standing over the one behind it. The width is from
-lidar ground of 1 m (windows of 900 m, walls of 50 to 62°): how far one can go along a face before it has turned by 20°.
+sandstone and other hard beds fully, granite and gneiss by two thirds, clay and shale and gentle ground not at all. And from
+top to bottom a piece only falls: where the pieces above and below do not fit together there is a ledge, never a row of blocks
+standing over the one behind it. The width is from lidar ground of 1 m (windows of 900 m, walls of 50 to 62°): how far one can go along a face before it has turned by 20°.
 
 | Place | Rock | Middle | Middle half |
 |---|---|---|---|
@@ -175,14 +175,15 @@ That is less than measured, on purpose. By the table a face at Zion is 2.4 times
 But real faces run aslant to the blocks as often as not and come out in shorter pieces, while those of the mod run along them:
 with 46 m more than a fifth of the tall steps stand in faces wider than 12 blocks, with 30 m some 13 %, and on the real ground
 in the same blocks 9 %. For the same reason the turn
-into even faces is up to 65 % weaker where a wall runs aslant to the blocks: otherwise the corners between the faces are far too high.
+into even faces grows weaker where a wall runs aslant to the blocks: from 11° on, and by 80 % at 31° and more. Otherwise the
+corners between the faces stand far too high. In the thick sandstone, whose own faces are that high, it is 65 % at most, from 17° on.
 
 **Great faces.** In granite and gneiss, and more weakly in thick hard beds, the even slope between two ledges is taken up by
 one tall sheer face, 30 to 75 % of the height of a strip some 75 m wide and 200 m long, with slabs above and below it. The
 faces follow whichever of four joint directions runs nearest to the wall.
 
 **By the water** none of these three shapes is laid on: sharp rims, even faces and great faces begin 20 m above a river or
-lake and show fully from 56 m above it. The banks below are the river's own (see [[Rivers and Lakes]]).
+lake and show fully from 56 m above it. A river has its say in this as far as 250 m from its banks, where its valley floor ends. The banks below are the river's own (see [[Rivers and Lakes]]).
 
 **Weathering of the face**, block by block: soft beds are cut back and hard ones overhang a little, as before; blocks one
 block thick are no longer left standing (see [Fins](#no-more-fins)).
