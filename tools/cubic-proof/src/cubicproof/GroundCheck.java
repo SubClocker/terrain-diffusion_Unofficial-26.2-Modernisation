@@ -47,7 +47,7 @@ final class GroundCheck {
         Aquifer.FluidPicker fluids = (Aquifer.FluidPicker) m.invoke(null, settings);
 
         int per = Integer.getInteger("td.per", 20), set = 0, wrong = 0, done = 0, bases = 0;
-        int[] kinds = new int[5];
+        int[] kinds = new int[7];
         long fastest = Long.MAX_VALUE, sum = 0;
         for (String p : System.getProperty("td.places").split(";")) {
             int x0 = Integer.parseInt(p.split(",")[0]) & ~255, z0 = Integer.parseInt(p.split(",")[1]) & ~255;
@@ -89,7 +89,7 @@ final class GroundCheck {
                         BlockPos b = new BlockPos(at.getMinBlockX() + 7, y, at.getMinBlockZ() + 3);
                         BlockState was = fast.getBlockState(b);
                         fast.setBlockState(b, Blocks.GLASS.defaultBlockState());
-                        if (compare(fast, null, at, land, settings, fluids, new int[5]) != 1) {
+                        if (compare(fast, null, at, land, settings, fluids, new int[7]) != 1) {
                             wrong++;
                             System.out.println("[ground] WRONG the planted block at " + y + " was not found");
                         }
@@ -101,7 +101,8 @@ final class GroundCheck {
         System.out.printf("[ground] %d columns of 256 x 23,088 blocks, %d of them also set block by block: %d with a difference; %d of the heights asked before a place is made are wrong%n", done, set, wrong, bases);
         System.out.printf("[ground] among their 256 x %d columns: %d under the sea, %d with river or lake, %d that cliffs or landforms change, %d with water or rock over an opening%n", done, kinds[0], kinds[1], kinds[2], kinds[3]);
         System.out.printf("[ground] filling a column: mean %.2f ms, fastest %.2f ms; %.1f sections of its own%n", sum / 1e6 / done, fastest / 1e6, kinds[4] / (double) done);
-        System.out.println("[ground] RESULT " + (wrong + bases == 0 && done >= 1 ? "pass" : "FAIL"));
+        System.out.printf("[ground] blocks of lava: %d; columns of the sea whose surface is not at 0: %d%n", kinds[5], kinds[6]);
+        System.out.println("[ground] RESULT " + (wrong + bases + kinds[5] + kinds[6] == 0 && done >= 1 ? "pass" : "FAIL"));
     }
 
     private static int compare(ProtoChunk fast, ProtoChunk slow, ChunkPos at, DensityFunction land, NoiseGeneratorSettings settings, Aquifer.FluidPicker fluids, int[] kinds) {
@@ -116,6 +117,7 @@ final class GroundCheck {
                 BlockState b = land.compute(new DensityFunction.SinglePointContext(x, y, z)) > 0 ? settings.defaultBlock() : fluids.computeFluid(x, y, z).at(y);
                 if (b != last) changes++;
                 last = b;
+                if (b.is(Blocks.LAVA)) kinds[5]++;
                 if (!b.isAir()) top = y + 1;
                 if (Heightmap.Types.OCEAN_FLOOR_WG.isOpaque().test(b)) floor = y + 1;
                 if (s[y - WidePos.MIN_Y >> 4].getBlockState(k & 15, y & 15, k >> 4) != b) bad++;
@@ -124,6 +126,7 @@ final class GroundCheck {
             if (fast.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, k & 15, k >> 4) != floor - 1 || fast.getHeight(Heightmap.Types.WORLD_SURFACE_WG, k & 15, k >> 4) != top - 1) bad++;
             TerrainDiffusionDensityFunction.column(x, z, rows);
             if (rows[0] < 0) kinds[0]++;
+            if (rows[0] < 0 && RiverWater.surface(x, z) == Integer.MIN_VALUE && top != 0) kinds[6]++;
             if (RiverWater.surface(x, z) != Integer.MIN_VALUE) kinds[1]++;
             if (rows[1] <= rows[2]) kinds[2]++;
             if (changes > (top > floor ? 3 : 2)) kinds[3]++;

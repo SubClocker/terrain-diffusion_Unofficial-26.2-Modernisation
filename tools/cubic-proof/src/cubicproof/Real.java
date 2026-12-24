@@ -152,35 +152,126 @@ final class Real {
         must(text.startsWith("0 "), text);
     }
 
+    /** All columns that the server holds round the place: no lava, the sea's surface at 0, one set of biomes a column. */
+    private static void look(TestSingleplayerContext sp, int x, int z, int v) {
+        String text = sp.getServer().computeOnServer(s -> {
+            int columns = 0, lava = 0, sea = 0, high = 0, sets = 0, own = 0, mixed = 0, most = 0;
+            int[] rows = new int[3];
+            java.util.Random r = new java.util.Random(5);
+            Map<String, Integer> biomes = new TreeMap<>();
+            for (int cx = (x >> 4) - v; cx <= (x >> 4) + v; cx++) for (int cz = (z >> 4) - v; cz <= (z >> 4) + v; cz++) {
+                LevelChunk c = s.overworld().getChunkSource().getChunkNow(cx, cz);
+                if (c == null) continue;
+                columns++;
+                var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+                int o = 0;
+                for (LevelChunkSection q : c.getSections()) {
+                    if (q instanceof SharedSection h) {
+                        seen.add(q.getBiomes()); // (a section of its own has a copy)
+                        if (h.block == Blocks.LAVA.defaultBlockState()) lava += 4096;
+                        continue;
+                    }
+                    o++;
+                    if (q.maybeHas(b -> b.is(Blocks.LAVA))) for (int k = 0; k < 4096; k++) if (q.getBlockState(k & 15, k >> 8, k >> 4 & 15).is(Blocks.LAVA)) lava++;
+                }
+                own += o;
+                most = Math.max(most, o);
+                sets += seen.size();
+                int bx = c.getPos().getMinBlockX(), bz = c.getPos().getMinBlockZ();
+                for (int k = 0; k < 256; k += 17) {
+                    TerrainDiffusionDensityFunction.column(bx + (k & 15), bz + (k >> 4), rows);
+                    if (rows[0] < 0 && RiverWater.surface(bx + (k & 15), bz + (k >> 4)) == Integer.MIN_VALUE) {
+                        sea++;
+                        if (!c.getFluidState(new BlockPos(bx + (k & 15), -1, bz + (k >> 4))).is(net.minecraft.world.level.material.Fluids.WATER) || !c.getFluidState(new BlockPos(bx + (k & 15), 0, bz + (k >> 4))).isEmpty()) high++;
+                    }
+                    var at = c.getNoiseBiome(bx + (k & 15) >> 2, rows[0] >> 2, bz + (k >> 4) >> 2);
+                    biomes.merge(at.unwrapKey().map(q -> q.identifier().getPath()).orElse("?"), 1, Integer::sum);
+                    for (int n = 0; n < 4; n++) if (c.getNoiseBiome(bx + (k & 15) >> 2, r.nextInt(23_088) - 11_104 >> 2, bz + (k >> 4) >> 2) != at) mixed++;
+                }
+            }
+            return String.format("%d columns: %d blocks of lava; %d places in the sea, %d of them with a surface that is not at 0; %.2f sets of biomes a column among the shared sections, %d places whose biome changes with height; %.1f sections of their own a column, at most %d; biomes %s",
+                    columns, lava, sea, high, sets / (double) columns, mixed, own / (double) columns, most, biomes);
+        });
+        must(text.contains(": 0 blocks of lava") && text.contains(", 0 of them with") && text.contains("; 1.00 sets") && text.contains(", 0 places whose"), text);
+    }
+
+    /** What stays out: the names behind the tag, as the game reads them. */
+    private static void out(TestSingleplayerContext sp) {
+        Proof.say("left out of the tall world: " + sp.getServer().computeOnServer(s -> {
+            StringBuilder b = new StringBuilder();
+            s.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).get(com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.OUT).ifPresent(t -> t.forEach(h -> b.append(h.unwrapKey().map(k -> k.identifier().toString()).orElse("?")).append(' ')));
+            return b.toString();
+        }));
+    }
+
+    /** Eye height on the bank, 200 m over the river, and from the highest ground in sight over to the lowest: x, y, z, turn, tilt. */
+    private static double[][] spots(TestSingleplayerContext sp, int x, int z, int far) {
+        return sp.getServer().computeOnServer(s -> {
+            int[] rows = new int[3];
+            double[] bank = null;
+            double best = 1e9;
+            for (int i = -160; i <= 160; i += 2) for (int j = -160; j <= 160; j += 2) {
+                if (RiverWater.surface(x + i, z + j) != Integer.MIN_VALUE || i * i + j * j >= best) continue;
+                int wx = 0, wz = 0, n = 0;
+                for (int a = 0; a < 32; a++) for (int d = 3; d <= 24; d += 7) {
+                    int p = (int) Math.round(Math.cos(a * Math.PI / 16) * d), q = (int) Math.round(Math.sin(a * Math.PI / 16) * d);
+                    if (RiverWater.surface(x + i + p, z + j + q) != Integer.MIN_VALUE) {
+                        n++;
+                        wx += p;
+                        wz += q;
+                    }
+                }
+                if (n < 30 || n > 70) continue;
+                TerrainDiffusionDensityFunction.column(x + i, z + j, rows);
+                best = i * i + j * j;
+                bank = new double[]{x + i, rows[0] + 1.7, z + j, Math.toDegrees(Math.atan2(-wx, wz)) + 35, 8};
+            }
+            int hi = -99_999, lo = 99_999;
+            int[] h = null, l = null;
+            for (int i = -far; i <= far; i += 8) for (int j = -far; j <= far; j += 8) {
+                TerrainDiffusionDensityFunction.column(x + i, z + j, rows);
+                if (rows[0] > hi) {
+                    hi = rows[0];
+                    h = new int[]{x + i, z + j};
+                }
+                if (rows[0] < lo) {
+                    lo = rows[0];
+                    l = new int[]{x + i, z + j};
+                }
+            }
+            double[] over = {x, top(x, z) + 200, z, bank == null ? 0 : bank[3], 62};
+            double[] across = {h[0], hi + 25, h[1], Math.toDegrees(Math.atan2(h[0] - l[0], l[1] - h[1])), 7};
+            Proof.say(String.format("within %d m of the place the ground goes from %d to %d m; bank %s", far, lo, hi, bank == null ? "not found" : (int) bank[0] + ", " + (int) bank[2]));
+            return bank == null ? new double[][]{over, across} : new double[][]{bank, over, across};
+        });
+    }
+
     private static void views(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int z) {
+        out(sp);
         for (int v : new int[]{VIEW, Integer.getInteger("td.far", 20)}) {
             ctx.runOnClient(mc -> mc.options.renderDistance().set(v));
             sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(v));
-            long t = System.nanoTime();
-            int want = (int) (Math.PI * v * v * 0.95), n = 0, have = 0;
-            while (n < 6_000 && (have = ctx.computeOnClient(mc -> mc.level.getChunkSource().getLoadedChunksCount())) < want) {
-                ctx.waitTicks(10);
-                n += 10;
-            }
-            Proof.say(String.format("view distance %d: %d columns in the window after %.0f s", v, have, (System.nanoTime() - t) / 1e9));
-            int g = sp.getServer().computeOnServer(s -> top(x, z));
-            double[][] spots = v == VIEW ? new double[][]{{x, g + 55, z, 90, 32}, {x, g + 55, z, -90, 32}, {x, g + 3, z, 0, 5}, {x, g + 120, z, 180, 60}} : new double[][]{{x, g + 90, z, 90, 28}, {x, g + 90, z, 0, 25}};
+            double[][] spots = spots(sp, x, z, v * 8);
             for (int i = 0; i < spots.length; i++) {
                 double[] p = spots[i];
-                sp.getServer().runCommand(String.format("tp @a %.1f %.1f %.1f %.0f %.0f", p[0] + 0.5, p[1], p[2] + 0.5, p[3], p[4]));
+                sp.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a %.1f %.1f %.1f %.0f %.0f", p[0] + 0.5, p[1], p[2] + 0.5, p[3], p[4]));
                 ctx.waitTicks(20);
+                long t = System.nanoTime();
+                int want = (int) (Math.PI * v * v * 0.95), have = 0;
+                for (int n = 0; n < 8_000 && (have = ctx.computeOnClient(mc -> mc.level.getChunkSource().getLoadedChunksCount())) < want; n += 10) ctx.waitTicks(10);
+                Proof.say(String.format("view distance %d, view %d: %d columns in the window after %.0f s; %s", v, i, have, (System.nanoTime() - t) / 1e9, Worlds.clocks()));
+                sp.getServer().runCommand("time set noon");
                 ctx.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
                 Proof.settle(ctx, 1_200);
-                String plain = ctx.takeScreenshot("real_" + v + "_" + i).toString();
+                Proof.say("picture " + ctx.takeScreenshot("real_" + v + "_" + i) + String.format(java.util.Locale.ROOT, " from %.0f %.0f %.0f, turn %.0f, tilt %.0f", p[0], p[1], p[2], p[3], p[4]));
                 if (i == 0) {
                     ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
                     ctx.waitTicks(4);
                     ctx.takeScreenshot("real_" + v + "_" + i + "_f3");
                     ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
                 }
-                Proof.say("picture " + plain);
             }
-            Proof.say(Worlds.clocks());
+            look(sp, x, z, v);
         }
     }
 
