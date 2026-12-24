@@ -71,6 +71,12 @@ final class Reach {
         return u.stand ? 16 * (y - 1) + u.top : u.ladder ? 16 * y : NO;
     }
 
+    /** Whether one stands in a cell at its own level, or half a block above it. */
+    boolean stands(int x, int y, int z) {
+        int f = feet(x, y, z);
+        return f != NO && f >= 16 * y && f <= 16 * y + 8;
+    }
+
     private int index(int x, int y, int z) { return ((y - y0) * d + z) * w + x; }
 
     private void visit(int x, int y, int z) {

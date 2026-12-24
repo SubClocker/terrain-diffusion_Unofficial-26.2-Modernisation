@@ -46,6 +46,8 @@ final class CastlePlan {
     /** For checks: what has to be reached, how deep the walls stand; the steepest part of the way over 8 blocks. */
     Castle.Report report;
     double steepest;
+    /** Length of the way by what the hill asks for: more than 1 where it goes round for another reason, since the gate looks away from the road. */
+    double round;
     /** Why nobody would get about in it, though it is drawn; null where all is well. */
     String wrong;
     /** Steepest way for wagons. */
@@ -68,7 +70,7 @@ final class CastlePlan {
     /** The castle of a site on its finished ground, at the size it has now; null where it finds no room. */
     static CastlePlan of(Castles.Site s, Palette pal, Terrain t) { return of(s, pal, t, null); }
 
-    /** @param caught gets a line for every size that was drawn and then not taken because something in it cannot be reached; may be null */
+    /** @param caught gets a line for everything that was tried and not taken, because no way leads up or something in it cannot be reached; may be null */
     static CastlePlan of(Castles.Site s, Palette pal, Terrain t, List<String> caught) {
         // the piece of ground the castle may use: it reaches out towards the neck
         int r = 44 + 22 * s.most(), mx = s.x() + (int) Math.round(9 * s.most() * Math.cos(s.neck())), mz = s.z() + (int) Math.round(9 * s.most() * Math.sin(s.neck()));
@@ -81,16 +83,39 @@ final class CastlePlan {
             g[z * w + x] = t.g[i];
             wet[z * w + x] = t.wy[i] != Terrain.DRY;
         }
-        Castle c = Castle.of(s, pal, x0, z0, w, h, g, wet);
-        if (c == null) return null;
-        int most = Math.min(s.size(), c.most());
-        for (int n = most; n >= 0; n--) {
-            CastlePlan p = new CastlePlan(s, n, pal, t, c, n == most ? c.most() : n).make();
-            if (p != null && p.wrong == null) return p;
-            // where no way fits its gate, or somebody would stand before a door that leads nowhere: the next smaller one, at last none
-            if (p != null && caught != null) caught.add("size " + n + ": " + p.wrong);
+        // the same castle with its gate on another side, or with one wide ward: first those that can grow the most on this ground
+        List<Castle> all = new ArrayList<>();
+        int tried = 0;
+        while (tried < Castle.FORMS && (all.isEmpty() || all.get(0).most() < s.most())) {
+            Castle c = Castle.of(s, pal, x0, z0, w, h, g, wet, tried++);
+            if (c == null) continue;
+            int at = all.size();
+            while (at > 0 && all.get(at - 1).most() < c.most()) at--;
+            all.add(at, c);
         }
-        return null;
+        if (all.isEmpty()) return null;
+        int most = Math.min(s.size(), all.get(0).most());
+        CastlePlan best = null;
+        for (int n = most; n >= 0 && best == null; n--) for (int k = 0; k < all.size() || tried < Castle.FORMS; k++) {
+            if (k == all.size()) {   // another form after all
+                Castle c = Castle.of(s, pal, x0, z0, w, h, g, wet, tried++);
+                if (c != null) all.add(c);
+                k--;
+                continue;
+            }
+            Castle c = all.get(k);
+            if (c.most() < n) continue;
+            CastlePlan p = new CastlePlan(s, n, pal, t, c, n == most ? c.most() : n).make(best);
+            if (p != null && p.wrong == null) {
+                if (p.round <= 1) return p;
+                best = p;   // its way goes a long way round: perhaps a gate on another side has a shorter one
+                continue;
+            }
+            if (p != null && best != null && p.round >= best.round) continue;
+            // where no way fits its gate, or somebody would stand before a door that leads nowhere: another form, then the next smaller one, at last none
+            if (caught != null) caught.add("size " + n + ": " + (p == null ? "no way up" : p.wrong));
+        }
+        return best;
     }
 
     /** The largest stage there is room for. */
@@ -99,7 +124,7 @@ final class CastlePlan {
     /** The same castle at another stage of its growth; as it is where no way fits that one. */
     CastlePlan stage(int n) {
         int m = Math.max(0, Math.min(n, most()));
-        CastlePlan p = m == stage ? this : new CastlePlan(s, m, pal, t, castle, limit).make();
+        CastlePlan p = m == stage ? this : new CastlePlan(s, m, pal, t, castle, limit).make(null);
         return p == null || p.wrong != null ? this : p;
     }
 
@@ -136,11 +161,13 @@ final class CastlePlan {
 
     // ================================================================================================= making
 
-    private CastlePlan make() {
+    /** @param than another plan; where the way of this one is no better it isn't drawn */
+    private CastlePlan make(CastlePlan than) {
         mine = new boolean[t.w * t.h];
         for (int z = 0; z < t.h; z++) for (int x = 0; x < t.w; x++) mine[z * t.w + x] = castle.takes(stage, t.x0 + x, t.z0 + z);
         trod = new boolean[mine.length];
         if (!road()) return null;
+        if (than != null && round >= than.round) { wrong = "the way is no shorter"; return this; }
         Overlay o = new Overlay(t);
         report = castle.draw(stage, new Sheet(o));
         work = o.bake();
@@ -241,6 +268,7 @@ final class CastlePlan {
             break;
         }
         if (r == null) return false;
+        round = r.s[r.n - 1] / (1.3 * Math.max(far, 7.0 * Math.abs(g[2] - to.y())));
         boolean ruin = s.of().holder() == Castles.Holder.NOBODY, good = s.of().holder() == Castles.Holder.TOWN && s.of().wealth() > 0.45 && stage > 0;
         Paving.Style style = new Paving.Style(ruin ? Paving.Kind.TRAIL : good ? Paving.Kind.GRAVEL : Paving.Kind.EARTH, half, false, false, ruin ? 1 : 0.6, Math.max(0, Math.min(1, pal.wet())), st, works, s.of().seed());
         Paving.way(l, r, style, 0, r.n - 1, Layout.STREET, 3);
@@ -274,7 +302,7 @@ final class CastlePlan {
             if (t.wy[i] != Terrain.DRY || mine[i] && !trod[i]) continue;
             for (int d = 0; d < 4; d++) {
                 int j = i + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? t.w : -t.w), up = level[i] - level[j];
-                if ((trod[i] || trod[j]) && !(mine[j] && !trod[j]) && up > 1 && up > Math.abs(t.g[i] - t.g[j])) foot[i] = Math.min(foot[i], level[j]);
+                if ((trod[i] || trod[j]) && up > 1 && up > Math.abs(t.g[i] - t.g[j])) foot[i] = Math.min(foot[i], level[j]);
             }
         }
         BlockState stone = stones.rubble();
@@ -371,9 +399,9 @@ final class CastlePlan {
 
         public int waterSurface(int x, int z) { return t.wet(x, z) ? t.wy[t.near(x, z)] : Integer.MIN_VALUE; }
 
-        public int minY() { return -2032; }
+        public int minY() { return Integer.MIN_VALUE >> 1; }   // (the plan knows no top or floor of the world)
 
-        public int maxY() { return 2031; }
+        public int maxY() { return Integer.MAX_VALUE >> 1; }
 
         public void spawnVillager(double x, double y, double z, String profession) { beings.add(new Being(x, y, z, profession, true)); }
 
