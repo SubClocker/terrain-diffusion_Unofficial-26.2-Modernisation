@@ -51,7 +51,7 @@ import java.util.stream.IntStream;
  * ({@link PlanetOrogeny#RUG_T}, {@link PlanetOrogeny#RUG_S}): that, not latitude, is what tells the model to draw
  * relief inside a coarse cell; the correction takes it out again.
  */
-public final class PlanetMap implements HintMap {
+public final class PlanetMap implements HintMap, java.io.Serializable {
     static final int NC = WorldPlanet.PERIOD_CELLS;
     static final int ZP = WorldPlanet.POLE_CELLS;
     static final double KM_PER_CELL = 7.68;
@@ -154,7 +154,7 @@ public final class PlanetMap implements HintMap {
     private final float[] rowBias = new float[2 * ZP + 7];
 
     /** Land field on the grid; its quantiles; the elevation table. */
-    final float[] gridF;
+    private float[] gridF;
     private final float[] fieldQuantiles;
     private final float[] elevTable;
     /** The field value where the hint crosses sea level. */
@@ -175,7 +175,7 @@ public final class PlanetMap implements HintMap {
      * An ellipse of land (or a carved gulf) on the sphere: centre at (col {@code cx}, row {@code cy}), half-axes
      * {@code a} and {@code b} in cells of true distance, the a-axis turned {@code angle} from east towards south.
      */
-    private static final class Lobe {
+    private static final class Lobe implements java.io.Serializable {
         final double cx, cy, a, b, angle, weight;
         final boolean carve;
         /** Unit vectors: the centre, and the two axes in its tangent plane. */
@@ -298,7 +298,7 @@ public final class PlanetMap implements HintMap {
      * cells along a plate boundary, {@code rate} the boundary's convergence (mm/yr, negative: spreading).
      */
     public record Tectonics(int gw, int gh, short[] plate, boolean[] continental, float[] age, byte[] boundary,
-                            float[] rate, int plates) {
+                            float[] rate, int plates) implements java.io.Serializable {
         public static final int CONVERGENT = PlanetTectonics.CONVERGENT, DIVERGENT = PlanetTectonics.DIVERGENT,
                 TRANSFORM = PlanetTectonics.TRANSFORM;
 
@@ -320,7 +320,7 @@ public final class PlanetMap implements HintMap {
                     if (rank >= old) { b[k] = ty; rate[k] = t.eConv[e]; }
                 }
             }
-            return new Tectonics(GW, GH, plate, cont, t.age.clone(), b, rate, cont.length);
+            return new Tectonics(GW, GH, plate, cont, t.age, b, rate, cont.length);
         }
 
         /** Cell index at any coarse (col, row) of the world (folded over the poles, wrapped round the planet). */
@@ -471,6 +471,7 @@ public final class PlanetMap implements HintMap {
             for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
             this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP, plates);
         }
+        gridF = null;   // (only the building above needs it)
     }
 
     private static Lobe[] islandLobes(PolarContinent pc) {

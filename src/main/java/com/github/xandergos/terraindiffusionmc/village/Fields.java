@@ -205,6 +205,7 @@ final class Fields {
 
     /** Lets an animal graze where it was meant to, or on the next grass of its field within a few steps in the same chunk. */
     private void beast(Land.Beast b, Field home) {
+        boolean wide = b.type().equals("horse");
         for (int k = 0; k < 49; k++) {
             int d = k == 0 ? 0 : k < 9 ? 1 : k < 25 ? 2 : 3, side = 2 * d + 1, e = k == 0 ? 0 : k - (side - 2) * (side - 2), leg = Math.max(1, 2 * d), q = e / leg, o = e % leg - d;
             int x = b.x() + (q == 0 ? o : q == 1 ? d : q == 2 ? -o : -d), z = b.z() + (q == 0 ? -d : q == 1 ? o : q == 2 ? d : -o);
@@ -213,9 +214,20 @@ final class Fields {
             if (home != null && !home.open ? f != home : !field(f) || f.of != Use.PASTURE) continue;
             int s = sink.surface(x, z);
             if (!sink.get(x, s - 1, z).is(Blocks.GRASS_BLOCK) || sink.get(x, s, z).blocksMotion() || sink.get(x, s + 1, z).blocksMotion()) continue;
+            if (wide && !room(x, z, s)) continue;
             sink.spawnAnimal(x + 0.5, s, z + 0.5, b.type());
             return;
         }
+        if (wide) beast(new Land.Beast(b.x(), b.z(), "cow"), home);
+    }
+
+    /** Whether a horse has room in the middle of a column: it is wider than a block, so nothing may stand and no ground may rise beside it. */
+    private boolean room(int x, int z, int y) {
+        for (int i = 0; i < 9; i++) {
+            int xx = x + i % 3 - 1, zz = z + i / 3 - 1;
+            if (xx >> 4 != x0 >> 4 || zz >> 4 != z0 >> 4 || sink.surface(xx, zz) > y || sink.get(xx, y, zz).blocksMotion() || sink.get(xx, y + 1, zz).blocksMotion()) return false;
+        }
+        return true;
     }
 
     /** A boundary stone beside the road where the land of the next village begins. */

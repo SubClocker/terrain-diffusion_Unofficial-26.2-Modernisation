@@ -65,6 +65,7 @@ public final class WorldSwitchCheck {
         setting("closed_seas", () -> WorldSeaIce.set(WorldSeaIce.CLASSIC));
         setting("no_beaches", () -> WorldCoast.set(WorldCoast.CLASSIC));
         setting("no_falls", () -> WorldFalls.set(WorldFalls.NONE));
+        setting("older_brooks", () -> WorldBrooks.set(WorldBrooks.SWINGING));
         setting("biomes_off", () -> AzonalBiomeToggles.setDisabled(AzonalBiomeToggles.TOGGLEABLE));
         option("coastline_evolution", "true");
         option("river_meanders", TerrainDiffusionConfig.riverMeanders() ? "false" : "true");
@@ -84,6 +85,7 @@ public final class WorldSwitchCheck {
             WorldSeaIce.set(WorldSeaIce.CLASSIC);
             WorldCoast.set(WorldCoast.CLASSIC);
             WorldFalls.set(WorldFalls.NONE);
+            WorldBrooks.set(WorldBrooks.SWINGING);
         });
     }
 

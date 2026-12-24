@@ -116,6 +116,20 @@ public class HeightConverter {
     }
 
     /**
+     * Where the top of the ground is on average, in blocks over the sea's level, for so many metres over the sea:
+     * {@link #convertToMinecraftHeight} without its steps (it rounds down). Land is no lower than the sea.
+     */
+    public static double blocksOverSea(double meters, int configuredScale) {
+        if (meters < 0) return Math.sqrt(10.0) - Math.sqrt(10 - meters) - 0.5;
+        double resolution = getResolutionForScale(configuredScale), h = meters / resolution;
+        int top = maxYFor(configuredScale) - seaLevelFor(configuredScale), knee = top - SOFT_CAP_BAND;
+        if (h > knee && (int) (MAX_PIPELINE_METERS / resolution) > top) {
+            h = knee + (SOFT_CAP_BAND - 4) * Math.tanh((h - knee) / (SOFT_CAP_BAND - 4));
+        }
+        return Math.max(0, h - 0.5);
+    }
+
+    /**
      * Returns the highest generated block Y expected from pipeline output for a given scale.
      */
     public static int getMaxGeneratedYForScale(int configuredScale) {

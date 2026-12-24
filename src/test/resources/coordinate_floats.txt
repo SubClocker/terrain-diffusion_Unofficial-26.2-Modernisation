@@ -1,0 +1,204 @@
+# Places in the world that become a 32-bit float (CoordinateFloatCheck). One line for each method:
+#   file | method (* = all of the file, each) | how many | why it does no harm
+# OPEN marks what still has to be repaired for worlds of one block to a metre; such a line may only shrink.
+client/ambient/ChunkSummary.java | addPos | 2 | OPEN sound: the sea edge's place, half a block at 5 million; counts from the chunk once the nature sounds are in
+client/far/FarLand.java | whiten | 1 | no place: the share of snow in a colour
+client/map/CloudCoverLayer.java | fields | 1 | no place: distance from the edge of the near table
+client/map/MiddleRafts.java | noise2 | 4 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/map/WeatherMapLayers.java | smooth | 1 | no place: distance from the edge of the near table
+client/shader/ClientWeatherGrid.java | farOriginX | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/ClientWeatherGrid.java | farOriginZ | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/ClientWeatherGrid.java | originX | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/ClientWeatherGrid.java | originZ | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/ClientWeatherGrid.java | pointToStorms | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/WeatherShaderBridge.java | flashPosition | 2 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/WeatherShaderBridge.java | groundFogTextureId | 2 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/WeatherShaderBridge.java | patternTurn | 2 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/WeatherShaderBridge.java | seaStateTextureId | 2 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/WeatherShaderBridge.java | skyContext | 1 | no place: height of the sun
+client/shader/WeatherShaderBridge.java | waveAnchor | 2 | split on purpose: the number of the 4096 m tile, and the rest within it
+client/shader/waves/SeaTiles.java | set | 2 | split on purpose: the number of the wave tile, and the anchor's place within it
+client/storm/LightningClient.java | bolt | 2 | a flash to the nearest 2 m at 20 million blocks: the channel is hundreds of metres long
+client/surf/SurfField.java | feltDepth | 1 | no place: depth, or distance to an end
+client/surf/SurfField.java | trace | 1 | no place: depth, or distance to an end
+client/surf/SurfMesh.java | climb | 2 | counted from the mesh's own origin in double, rounded after
+client/surf/SurfMesh.java | front | 1 | counted from the mesh's own origin in double, rounded after
+client/surf/SurfMesh.java | put | 2 | counted from the mesh's own origin in double, rounded after
+client/surf/SurfMesh.java | spray | 3 | counted from the mesh's own origin in double, rounded after
+client/surf/SurfMesh.java | swash | 2 | counted from the mesh's own origin in double, rounded after
+client/surf/WakeField.java | place | 3 | counted from the mesh's own origin in double, rounded after
+client/surf/Wakes.java | column | 4 | no place: a box within its block, 0 to 1
+client/trees/FallingTreeRenderer.java | mesh | 2 | counted from the tree's foot
+client/weather/LeafWind.java | extraRelease | 1 | no place: a rate of leaves
+hydro/BendShaper.java | leave | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/BendShaper.java | rebuild | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/EndLake.java | shaped | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/HydroNetwork.java | roughness | 2 | a wave of 2.3 cells of 256 pixels
+hydro/RiverRouter.java | <init> | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | aroundHills | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | bendStreams | 6 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | covers | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | deltaRcm | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | densifyEnds | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | distributaries | 10 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | downhillPath | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | edgeSwing | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | emit | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | emitOxbows | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | fineAtSample | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | followIntoWater | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | fromPixels | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | groundUnder | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | lake | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | lowerToStreams | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | markLake | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | meanderBelt | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | meetEntries | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | ni | 1 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | nj | 1 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | onFloor | 6 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | openSea | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | piece | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | place | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | planFits | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | planform | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | pool | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | reachOf | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | reachSea | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | sampleC | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | sampleR | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | sineMeanders | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | smoothOnGround | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | split | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | streamCourse | 6 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | streamFits | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | streams | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | tarn | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | toReach | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | toReaches0 | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | toReachesV4 | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | unhug | 4 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/RiverRouter.java | valueNoise | 2 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+hydro/ValleyShape.java | limit | 8 | counted from the corner of a square of 16 cells (RiverRouter.frame), or the place of a hash or of a wave of whole samples
+mixin/smooth/EntitySmoothMixin.java | terrainDiffusion$slope | 1 | no place: the height of a step
+pipeline/BarrierIslands.java | compute | 2 | waves of several hundred metres and more, on the sphere
+pipeline/BarrierIslands.java | noise | 3 | waves of several hundred metres and more, on the sphere
+pipeline/BarrierIslands.java | pixel | 2 | waves of several hundred metres and more, on the sphere
+pipeline/BiomeClassifier.java | basementProvince | 2 | waves of 420 m and more
+pipeline/BiomeClassifier.java | classifyEcotones | 4 | waves of 420 m and more
+pipeline/BiomeClassifier.java | floraClimate | 6 | waves of 420 m and more
+pipeline/BiomeClassifier.java | realm | 2 | waves of 420 m and more
+pipeline/BiomeClassifier.java | set | 10 | waves of 420 m and more
+pipeline/BiomeClassifier.java | variant | 2 | waves of 420 m and more
+pipeline/BiomeClassifier.java | variantNoise | 2 | waves of 420 m and more
+pipeline/CoastEvolution.java | waveClimate | 1 | no place: an angle and a height
+pipeline/CoastStep.java | apply | 2 | waves of 400 m and more, once per native pixel
+pipeline/DesertDunes.java | apply | 8 | waves of 300 m and more; distances to a crest
+pipeline/DesertDunes.java | classes | 2 | waves of 300 m and more; distances to a crest
+pipeline/DesertDunes.java | linear | 10 | waves of 300 m and more; distances to a crest
+pipeline/DesertDunes.java | transverse | 4 | waves of 300 m and more; distances to a crest
+pipeline/GlacialDeposits.java | drumlins | 4 | numbers of model pixels of 30 m and more, exact far beyond the edge
+pipeline/GlacialSculpt.java | coarseMaxField | 4 | numbers of model pixels of 30 m and more, exact far beyond the edge
+pipeline/GroundDetail.java | erodibility | 2 | no place: heights and widths along a gully; the wave of 1500 m
+pipeline/HillRelief.java | <init> | 6 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
+pipeline/HillRelief.java | change | 1 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
+pipeline/HillRelief.java | changeAt | 2 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
+pipeline/HillRelief.java | lateral | 2 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
+pipeline/HillRelief.java | soils | 4 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
+pipeline/LandscapeEvolutionPass.java | poleWeight | 1 | no place: a weight or a height
+pipeline/PlanetCliffs.java | apply | 4 | halves of native pixels, exact far beyond the edge
+pipeline/PlanetCliffs.java | n | 3 | waves of several hundred metres and more, on the sphere
+pipeline/PlanetMap.java | cliffedCoast | 1 | no place: a weight or a height
+pipeline/PlanetMap.java | field | 1 | no place: a weight or a height
+pipeline/PlanetMap.java | reliefWeight | 1 | no place: a weight or a height
+pipeline/PlanetTectonics.java | plumes | 2 | no place: a share that falls with the distance from a middle
+pipeline/ReliefDetail.java | add | 4 | waves of 420 m and more
+pipeline/RiverCarver.java | carve | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
+pipeline/RiverCarver.java | nearestJunction | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
+pipeline/SeaIceField.java | iceShelfAt | 2 | waves of 420 m and more
+pipeline/SyntheticMapFactory.java | sample | 4 | cells of the coarse map, few thousand
+pipeline/Talus.java | compute | 4 | OPEN hill relief: waves of 120 m and more, and places in pixels; to be looked at once the new relief is in
+pipeline/TectonicRelief.java | n | 3 | waves of several hundred metres and more, on the sphere
+pipeline/TopoIndices.java | mouths | 4 | numbers of tiles of 256 pixels
+pipeline/TopoIndices.java | window | 4 | numbers of tiles of 256 pixels
+pipeline/Volcanism.java | contact | 4 | kilometres from the volcano's middle, or waves of 500 m and more
+pipeline/Volcanism.java | fieldAt | 2 | kilometres from the volcano's middle, or waves of 500 m and more
+pipeline/Volcanism.java | gate | 2 | kilometres from the volcano's middle, or waves of 500 m and more
+pipeline/Volcanism.java | lineKm | 10 | kilometres from the volcano's middle, or waves of 500 m and more
+pipeline/Volcanism.java | rockRaw | 4 | kilometres from the volcano's middle, or waves of 500 m and more
+pipeline/WaterContext.java | basins | 2 | the way it was, for worlds of scale 1 to 8
+pipeline/WaterContext.java | riverside | 4 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
+pipeline/WaterContext.java | waterNear | 4 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
+pipeline/WorldPipeline.java | computeClimate | 4 | numbers of model pixels of 30 m and more, exact far beyond the edge
+pipeline/WorldPipeline.java | detailStrength | 6 | numbers of model pixels of 30 m and more, exact far beyond the edge
+pipeline/WorldPipeline.java | polarCap | 1 | numbers of model pixels of 30 m and more, exact far beyond the edge
+pipeline/WorldPipeline.java | polarIce | 1 | numbers of model pixels of 30 m and more, exact far beyond the edge
+trees/LivingTreePlacer.java | light | 1 | counted from the tree's foot
+trees/LivingTreePlacer.java | place | 1 | no place: a height above the tree's foot
+trees/TreeLife.java | finish | 3 | no place: the tree's height
+trees/TreeLife.java | light | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | cactus | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | multi | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | props | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | roots | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | walk | 1 | counted from the tree's foot
+village/FieldNet.java | split | 1 | a distance from the field's middle or the road's axis, taken in double before
+village/KeptTrees.java | place | 2 | a distance between two trees
+village/KeptTrees.java | theirs | 1 | no place: distances from two trees
+village/Land.java | soil | 1 | no place: a value of a noise that reckons in double
+village/Paving.java | way | 3 | a distance from the field's middle or the road's axis, taken in double before
+village/PlanGrowth.java | beads | 1 | no place: a step of the ground, held between -1 and 1
+village/PlanStreets.java | streetCost | 1 | no place: a value of a noise that reckons in double
+village/building/Kit.java | stand | 1 | no place: an animal's height above the floor it stands on
+weather/ClientPages.java | diagnose | 3 | no place: values of the air and the climate looked up for one
+weather/ClientWeather.java | gustAt | 2 | gusts: waves of several hundred metres
+weather/LegacyRegionalView.java | fill | 3 | no place: values of the air and the climate looked up for one
+weather/LightningField.java | events | 2 | no place: values of the air and the climate looked up for one
+weather/MicroTerrain.java | input | 1 | no place: values of the air and the climate looked up for one
+weather/MicroTerrain.java | waterDepthAt | 2 | no place: values of the air and the climate looked up for one
+weather/WeatherModel.java | airField | 1 | no place: values of the air and the climate looked up for one
+weather/WeatherModel.java | forcing | 50 | no place: values of the air and the climate looked up for one
+weather/WeatherModel.java | past | 13 | no place: values of the air and the climate looked up for one
+weather/WeatherModel.java | periodic | 1 | no place: values of the air and the climate looked up for one
+weather/WeatherModel.java | place | 1 | no place: values of the air and the climate looked up for one
+weather/WeatherService.java | effectiveLatitude | 1 | no place: values of the air and the climate looked up for one
+weather/WeatherService.java | groundTemperatureAt | 1 | no place: values of the air and the climate looked up for one
+weather/WeatherService.java | seasonOffset | 1 | no place: values of the air and the climate looked up for one
+weather/WeatherSim.java | force | 4 | no place: values of the air and the climate looked up for one
+weather/WeatherSim.java | oroMean | 1 | no place: values of the air and the climate looked up for one
+weather/column/ColumnGrid.java | fill | 15 | no place: values of the air, or numbers of cells of the weather's tables
+weather/core/AirModel.java | wind | 2 | no place: values of the air, or numbers of cells of the weather's tables
+weather/planet/GcmDriver.java | sample | 8 | no place: values of the air, or numbers of cells of the weather's tables
+weather/snow/SnowBlocks.java | at | 1 | no place: height, or angles of the sun
+weather/sun/SunWorld.java | send | 3 | no place: height, or angles of the sun
+world/ExactPlaces.java | of | 2 | this is the way it was, for worlds of scale 1 to 8
+world/ExactPlaces.java | pixel | 2 | this is the way it was, for worlds of scale 1 to 8
+world/HeightConverter.java | convertToMinecraftHeight | 1 | no place: a height
+worldgen/CliffRelief.java | column | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/CliffRelief.java | profile | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/Geology.java | <init> | 6 | waves of 190 m and more; distances across the strike to a vein
+worldgen/Geology.java | at | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/Geology.java | basement | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/Geology.java | cover | 6 | waves of 190 m and more; distances across the strike to a vein
+worldgen/Geology.java | foliation | 6 | waves of 190 m and more; distances across the strike to a vein
+worldgen/Landforms.java | hoodoo | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | bends | 8 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | couloir | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | evenDepth | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | fracture | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | ledges | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | outcrop | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | rampDatum | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | ramps | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | rock | 3 | waves of 190 m and more; distances across the strike to a vein
+worldgen/RockFaces.java | sheeting | 2 | waves of 190 m and more; distances across the strike to a vein
+worldgen/StrataStyle.java | metamorphic | 4 | waves of 190 m and more; distances across the strike to a vein
+worldgen/StrataStyle.java | setUp | 14 | waves of 190 m and more; distances across the strike to a vein
+worldgen/disturbance/DisturbanceHooks.java | static | 1 | no place: a height read from the tile, or a place within it
+worldgen/flora/FloraFeature.java | decideOnly | 4 | a measuring hook without a world: whole blocks near the middle
+worldgen/flora/FloraFields.java | compute | 2 | no place: a height read from the tile, or a place within it
+worldgen/flora/FloraFields.java | groundM | 1 | no place: a height read from the tile, or a place within it
+worldgen/periglacial/PatternedGround.java | patch | 2 | no place: a chance from the hash of a patch number
+worldgen/periglacial/TileTerrain.java | climate | 2 | no place: a height read from the tile, or a place within it
+worldgen/periglacial/TileTerrain.java | heightM | 1 | no place: a height read from the tile, or a place within it
+worldgen/soil/SoilInputs.java | heightM | 1 | no place: a height read from the tile, or a place within it

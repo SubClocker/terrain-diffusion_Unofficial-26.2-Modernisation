@@ -139,6 +139,7 @@ public final class WeatherService {
         RECENT.clear();
         AirCache.clear();
         active = true;
+        LandWind.ahead();
         com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack.start(SERVER == null ? null : SERVER.overworld());
     }
 

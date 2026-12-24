@@ -610,6 +610,19 @@ public final class Monasteries {
         });
     }
 
+    /** Whether a monastery of a region as it is kept, with its fields and the way to its gate, may lie in a box. */
+    static boolean kept(DataInputStream in, Home h, SavedThings.Box b) throws IOException {
+        Region r = read(in, h);
+        if (r == null) return false;   // (decided anew)
+        for (int k = 0; k < RC * RC; k++) {
+            Monastery m = r.list.get(k);
+            Site s = r.sites.get(k);
+            if (m == null || m == NOTHING || s == NO_SITE) continue;
+            if (s == null ? b.near(m.x, m.z, reach() + radius(m.size) + LoneStand.ROUND) : b.near(s.x, s.z, s.radius + LoneStand.ROUND)) return true;
+        }
+        return false;
+    }
+
     /** What was kept of a region; null for one of another form. */
     private static Region read(DataInputStream in, Home h) throws IOException {
         if (in.readInt() != FORM) return null;

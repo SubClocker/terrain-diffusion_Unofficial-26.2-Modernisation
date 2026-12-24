@@ -410,6 +410,7 @@ Where a slanting bank leaves no room for what a stretch is for, single bushes or
 - A terrace street on a slope is furnished as a street, not as a quay: benches that look out over the slope, firewood and
   barrels at the foot of the houses, climbers and low bushes at the wall. The row at the parapet and the way stay free, and
   no trees, bollards or cranes stand there.
+  Where a street, a lane or a path comes up over the edge the parapet leaves its whole width open.
 - Leftover corners beside a street may have a well for the quarter, a tree with a bench, an arbour or a group of bushes.
 
 All sizes, shares and steps in these four sections are choices of the mod.
