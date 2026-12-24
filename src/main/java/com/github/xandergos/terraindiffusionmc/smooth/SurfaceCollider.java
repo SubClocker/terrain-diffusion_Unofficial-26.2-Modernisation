@@ -6,7 +6,10 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
 
 /**
  * The smooth ground near a moving box: its faces, and how far the box can go before it meets them.
@@ -34,7 +37,6 @@ public final class SurfaceCollider {
     static final byte[][] FACES = {
             {0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1}, {0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0}, {1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0},
             {0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1}, {0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1}, {1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0}};
-    // of the four upright sides the corners 0 and 3 are the upper ones, over 1 and 2
     static final int[] SX = {0, 0, 0, 0, -1, 1}, SY = {-1, 1, 0, 0, 0, 0}, SZ = {0, 0, -1, 1, 0, 0};
 
     /** Where the coordinates of the faces start: whole blocks, so that they are exact as floats. */
@@ -56,6 +58,10 @@ public final class SurfaceCollider {
     private @Nullable SurfaceStore store;
     private int version;
     private boolean any;
+    /** Whether the ground is another one than at the last look, so that the box may be in it. */
+    boolean changed;
+    /** What is left of the way out of the ground for the one whose surroundings these are. */
+    final double[] rest = new double[3];
     /** Whether nothing else is there to bump into: 1 yes, -1 no, 0 not known yet. */
     private int alone;
     private double fromX, fromY, fromZ, toX, toY, toZ;
@@ -122,6 +128,11 @@ public final class SurfaceCollider {
         return c;
     }
 
+    /** Whether the ground may have changed since that one was gathered. */
+    boolean newer(@Nullable SurfaceCollider than) {
+        return than == null || than.version != version || than.store != store;
+    }
+
     /** Whether there is ground here that is no longer a cube, be its faces near enough or not. */
     boolean any() {
         return any;
@@ -178,6 +189,11 @@ public final class SurfaceCollider {
         return store == of && version == of.version() && minX >= fromX && minY >= fromY && minZ >= fromZ && maxX <= toX && maxY <= toY && maxZ <= toZ;
     }
 
+    /**
+     * @param snow whether the snow lifts the corners. With a side it lifts the upper edge as high as what lies on the block, the
+     *             lower one as high as what lies in front of it; where that is more, the side is upside down and faces the block,
+     *             as the rim of the deeper snow does
+     */
     private void add(SurfaceView view, int x, int y, int z, int side, boolean snow) {
         if (count == owner.length) {
             owner = Arrays.copyOf(owner, 2 * count);
@@ -190,11 +206,6 @@ public final class SurfaceCollider {
             at[o + i] = cx - ox + SurfaceView.moveX(move);
             at[o + i + 1] = cy - oy + SurfaceView.moveY(move) + (snow ? view.snow(cx, cy, cz) : 0);
             at[o + i + 2] = cz - oz + SurfaceView.moveZ(move);
-        }
-        if (snow && side != 1) {
-            // the lower edge of a side is the rim of the snow in front of it, which may lie higher than what is on the block
-            at[o + 4] = Math.min(at[o + 4], at[o + 1]);
-            at[o + 7] = Math.min(at[o + 7], at[o + 10]);
         }
         if (span(o, 3, 9) < span(o, 0, 6)) {
             // folded along the shorter diagonal, as it is drawn
@@ -569,6 +580,58 @@ public final class SurfaceCollider {
         double x0 = minX - ox, y0 = minY - oy, z0 = minZ - oz, x1 = maxX - ox, y1 = maxY - oy, z1 = maxZ - oz;
         double wx = (x1 - x0) / 4, wz = (z1 - z0) / 4, lift = lift(Math.min(x1 - x0, z1 - z0), y1 - y0);
         return Math.max(depthBox(x0 + wx, y0, z0 + wz, x1 - wx, y0 + lift, z1 - wz), depthBox(x0, y0 + lift, z0, x1, y1, z1));
+    }
+
+    /** How far to look for a way out: too short to get through a wall. */
+    static final double WAY_ASIDE = 0.65, WAY_UP = 1;
+    /** Ways out of the ground, x, y and z of each, the shortest first; those aside count half as much again. */
+    private static final float[] WAYS = ways();
+
+    private static float[] ways() {
+        double[] far = {0, 0.05, 0.12, 0.2, 0.3, 0.4, 0.5, WAY_ASIDE};
+        List<float[]> all = new ArrayList<>();
+        for (int up = 0; up <= 10; up++) {
+            for (double way : far) {
+                for (int i = 0; i < 16 && (way > 0 || i == 0 && up > 0); i++) {
+                    all.add(new float[]{(float) (Math.cos(i * Math.PI / 8) * way), (float) (up * WAY_UP / 10), (float) (Math.sin(i * Math.PI / 8) * way)});
+                }
+            }
+        }
+        all.sort(Comparator.comparingDouble(w -> 2.25 * (w[0] * w[0] + w[2] * w[2]) + w[1] * w[1]));
+        float[] ways = new float[3 * all.size()];
+        for (int i = 0; i < ways.length; i++) {
+            ways[i] = all.get(i / 3)[i % 3];
+        }
+        return ways;
+    }
+
+    /** Whether one could be at a place so far from where he is, by what is not this surface. */
+    interface Place {
+        boolean free(double x, double y, double z);
+    }
+
+    /**
+     * The nearest place out of the ground for a box that is in it.
+     *
+     * @param out gets how far to go; holds what is left of the way found before, or nothing but zeros
+     * @return whether there is one near enough
+     */
+    boolean out(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, Place other, double[] out) {
+        // the rest of a way found before comes first: from halfway there the places looked at below can all miss a tight spot
+        if ((out[0] != 0 || out[1] != 0 || out[2] != 0) && !meets(minX + out[0], minY + out[1], minZ + out[2], maxX + out[0], maxY + out[1], maxZ + out[2])
+                && other.free(out[0], out[1], out[2])) {
+            return true;
+        }
+        for (int i = 0; i < WAYS.length; i += 3) {
+            double x = WAYS[i], y = WAYS[i + 1], z = WAYS[i + 2];
+            if (!meets(minX + x, minY + y, minZ + z, maxX + x, maxY + y, maxZ + z) && other.free(x, y, z)) {
+                out[0] = x;
+                out[1] = y;
+                out[2] = z;
+                return true;
+            }
+        }
+        return false;
     }
 
     private double depthBox(double x0, double y0, double z0, double x1, double y1, double z1) {

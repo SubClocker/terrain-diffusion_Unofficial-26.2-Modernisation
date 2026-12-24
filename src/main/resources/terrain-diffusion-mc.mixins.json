@@ -83,6 +83,7 @@
     "smooth.LevelSmoothMixin",
     "smooth.MoveControlSmoothMixin",
     "smooth.ServerMoveSmoothMixin",
+    "smooth.WalkNodeEvaluatorSmoothMixin",
     "sun.AttributeTrackSamplerAccessor",
     "sun.DaylightDetectorSunMixin",
     "sun.EntityTickSunContextMixin",
