@@ -9,6 +9,7 @@
     "ChunkAccessTallMixin",
     "ChunkDataWideMixin",
     "DimensionTypeWideMixin",
+    "InterestSearchTallMixin",
     "InterestTallMixin",
     "LevelChunkTallMixin",
     "LevelWideMixin",
