@@ -62,6 +62,34 @@ class BridgeEnds {
         return false;
     }
 
+    /** A yard without a house's door, as a quarry's: whether one can go straight on into it from a column of its plot, four steps over what is drawn there. */
+    private boolean yard(int x, int z) {
+        int[] in = inward(x, z);
+        if (in == null) return false;
+        for (int k = 0; k < 5; k++) draw(x + k * in[0] >> 4, z + k * in[1] >> 4);
+        for (int y : stands(x, z)) {
+            for (int k = 1; k < 5 && y != Integer.MIN_VALUE; k++) y = GrowthCheck.feet(g, x + k * in[0], y, z + k * in[1]);
+            if (y != Integer.MIN_VALUE) return true;
+        }
+        return false;
+    }
+
+    /** Which way leads into the yard whose plot a column belongs to; null where that is no yard or has a front door. */
+    int[] inward(int x, int z) {
+        for (SettlementIndex.Placed p : near.computeIfAbsent(BlockPos.asLong(x >> 4, 0, z >> 4), k -> SettlementPlacer.near((x & ~15) + 8, (z & ~15) + 8, 12))) {
+            SettlementPlan plan = SettlementPlanner.plan(p.s());
+            int px = x - p.shiftX();
+            if (plan.rejected || plan.kindAt(px, z) != Layout.PLOT) continue;
+            for (BuildingSite b : plan.buildings) {
+                if (px < b.minX() || z < b.minZ() || px >= b.minX() + b.sizeX() || z >= b.minZ() + b.sizeZ()) continue;
+                boolean front = false;
+                for (int[] d : BuildingCatalogue.doors(b)) front |= d[2] == BuildingCatalogue.DOOR_FRONT;
+                return front ? null : new int[]{b.worldX(0, 1) - b.worldX(0, 0), b.worldZ(0, 1) - b.worldZ(0, 0)};
+            }
+        }
+        return null;
+    }
+
     /** The front doors of the houses near a column of their plots: the column outside the door, and which way out of the house leads. */
     List<int[]> fronts(int x, int z) {
         List<int[]> out = new ArrayList<>();
@@ -82,14 +110,14 @@ class BridgeEnds {
     /**
      * The check against itself: a deck over a brook to a house that stands right behind the water, made up. With the door
      * in line it leads somewhere; it leads nowhere before a blank wall, with the door two blocks beside the deck, and with
-     * a fence before the door.
+     * a fence before the door. The same with a yard that lies open, and with one behind a fence.
      */
     static boolean planted() {
         String wrong = "";
-        for (int c = 0; c < 6; c++) {
+        for (int c = 0; c < 8; c++) {
             // where the door is, by the rows of the deck: 0 the middle one, 1 the last one, 3 two blocks beside it; none; fenced off; a door on the far side
-            int door = c == 0 ? 0 : c == 1 ? 1 : c == 2 ? 3 : c == 3 ? 99 : 0, way = c == 5 ? 1 : -1;
-            boolean fenced = c == 4;
+            int door = c == 0 ? 0 : c == 1 ? 1 : c == 2 ? 3 : c == 3 || c > 5 ? 99 : 0, way = c == 5 ? 1 : -1;
+            boolean fenced = c == 4 || c == 7, yard = c > 5;
             BridgeEnds b = new BridgeEnds() {
                 @Override
                 byte kind(int x, int z) {
@@ -99,6 +127,11 @@ class BridgeEnds {
                 @Override
                 List<int[]> fronts(int x, int z) {
                     return door == 99 || kind(x, z) != Layout.PLOT ? List.of() : List.of(new int[]{way < 0 ? 5 : 12, door, way, 0});
+                }
+
+                @Override
+                int[] inward(int x, int z) {
+                    return yard ? new int[]{1, 0} : null;
                 }
 
                 @Override
@@ -117,14 +150,14 @@ class BridgeEnds {
                 }
             };
             for (int z = -6; z <= 6; z++) {
-                for (int y = 70; y < 74; y++) if (z != door || way > 0 || y > 71) b.g.set(6, y, z, net.minecraft.world.level.block.Blocks.BRICKS.defaultBlockState());
+                for (int y = 70; y < 74 && !yard; y++) if (z != door || way > 0 || y > 71) b.g.set(6, y, z, net.minecraft.world.level.block.Blocks.BRICKS.defaultBlockState());
                 if (fenced) b.g.set(4, 70, z, net.minecraft.world.level.block.Blocks.OAK_FENCE.defaultBlockState());
                 if (Math.abs(z) < 2) for (int x = 0; x < 4; x++) b.g.set(x, 69, z, net.minecraft.world.level.block.Blocks.OAK_PLANKS.defaultBlockState());
             }
             b.look(-2, -4, 8, 5);
-            if (b.bridges != 1 || b.open != (c < 2 ? 0 : 1)) wrong += " case " + c + ": " + b.open + " of " + b.bridges + " open;";
+            if (b.bridges != 1 || b.open != (c < 2 || c == 6 ? 0 : 1)) wrong += " case " + c + ": " + b.open + " of " + b.bridges + " open;";
         }
-        System.out.println((wrong.isEmpty() ? "PASS" : "FAIL") + " planted: two bridges to a door count as whole; one before a blank wall, one two blocks beside the door, one with a fence between and one to a house's back have an open end" + wrong);
+        System.out.println((wrong.isEmpty() ? "PASS" : "FAIL") + " planted: two bridges to a door and one to an open yard count as whole; one before a blank wall, one two blocks beside the door, two with a fence between and one to a house's back have an open end" + wrong);
         return wrong.isEmpty();
     }
 
@@ -191,7 +224,7 @@ class BridgeEnds {
             if (deck.contains(c)) continue;
             byte k = kind(q[0], q[1]);
             if (k != Layout.BRIDGE) {
-                if (way(k) || shore(q[0], q[1]) || k == Layout.PLOT && doorstep(q[0], q[1])) ends.add(c);
+                if (way(k) || shore(q[0], q[1]) || k == Layout.PLOT && (doorstep(q[0], q[1]) || yard(q[0], q[1]))) ends.add(c);
                 continue;
             }
             deck.add(c);

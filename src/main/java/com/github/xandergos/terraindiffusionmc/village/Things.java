@@ -413,7 +413,7 @@ final class Things {
      */
     static void gate(Layout l, int x, int z, int y, Direction along, int half, String name, Palette p, boolean stone, boolean walls, long seed) {
         Direction r = along.getClockWise();
-        int in = half + 1, clear = 4 + (half > 2 ? 1 : 0);
+        int in = half + 1, clear = 5;   // (a loaded wagon is four high, and the lantern hangs below the beam)
         for (int side = -1; side <= 1; side += 2)
             for (int a = in; a <= in + 1; a++)
                 for (int d = -1; d <= 1; d++) {

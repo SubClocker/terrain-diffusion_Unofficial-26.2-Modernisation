@@ -511,6 +511,15 @@ final class Paving {
                 up++;
             }
         }
+        // a trodden path lies a little lower than a whole block: beside a slab the step would be more than half a one
+        for (int i = w + 1; i < l.kind.length - w - 1; i++) {
+            if (l.top[i] == null || !l.top[i].is(Blocks.DIRT_PATH) || !Layout.walk(l.kind[i]) || l.stair[i] != 0) continue;
+            int own = l.lv[i] - (l.flat[i] ? 1 : 0);
+            if ((own & 1) == 0) for (int k = 0; k < 9; k++) if (raised(l, i + k % 3 - 1 + (k / 3 - 1) * w, own + 1)) {
+                l.top[i] = Blocks.GRAVEL.defaultBlockState();
+                break;
+            }
+        }
     }
 
     /** Whether a walked column is drawn at {@code level} or above. */
