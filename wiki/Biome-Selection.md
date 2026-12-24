@@ -51,7 +51,7 @@ The classifier works out a few more values from these. This page uses the follow
 | Test | Condition |
 |---|---|
 | **Tropical** | T ≥ 19 °C and Tc ≥ 14 °C |
-| **Mediterranean** (dry summers) | T 11-21 °C, Tc > 1 °C, σ 2-7.5 °C, P between 250 and 1100 mm; CV ≥ 55 % in endless worlds; on planets CV ≥ 45 % between 28° and 47° latitude, where the westerlies bring the rain in winter |
+| **Mediterranean** (dry summers) | T 11-21 °C, Tc > 1 °C, σ 2-7.5 °C, P between 250 and 1100 mm; CV ≥ 55 % in endless worlds; on planets CV ≥ 45 % between 28° and 47° latitude and more than 45 % of the rain in the five winter months (evenly spread it would be 41 %), by the [rain season](Weather-and-Climate#seasons) the weather uses. At 901 weather stations the rule without the winter rain picks 43, half of them with a dry-summer climate (Köppen Cs); with it 22, of which 86 %. It finds a third of the real Cs stations; most of the others are wetter or cooler than the limits |
 | **Montane** | elevation above 1400 m, or above 800 m with local relief over 160 m |
 | **Coastal air** | sea spray and fog reach the place: within about 250 m of a quiet shore and 950 m of an open one, along a line that wanders with the noise |
 | **Continental** | σ > 7 °C (hot summers, cold winters) |

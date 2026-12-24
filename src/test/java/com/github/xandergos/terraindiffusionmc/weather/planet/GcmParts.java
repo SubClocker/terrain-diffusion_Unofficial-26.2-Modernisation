@@ -14,7 +14,8 @@ public final class GcmParts {
         double[] mask = new double[n], phi0 = new double[n], swav = new double[n], alb0 = new double[n], tAir = new double[n],
                 pr = new double[n];
         boolean[] ice = new boolean[n];
-        float[][] tLand = new float[GcmBoundary.NPENT][n], tSea = new float[GcmBoundary.NPENT][n];
+        float[][] tLand = new float[GcmBoundary.NPENT][n], tSea = new float[GcmBoundary.NPENT][n],
+                seaIce = new float[GcmBoundary.NPENT][n];
         for (int r = 0; r < Gcm.NLAT; r++)
             for (int c = 0; c < Gcm.NLON; c++) {
                 int j = r * Gcm.NLON + c;
@@ -31,9 +32,10 @@ public final class GcmParts {
                     double season = Math.sin(la) * Math.cos(2 * Math.PI * (p * 5 - 200) / 365.0);
                     tLand[p][j] = (float) (273.15 + tAir[j] + 18 * season - 0.006 * phi0[j] / 9.81);
                     tSea[p][j] = (float) (tAir[j] + 3 * season);
+                    seaIce[p][j] = Math.max(0f, Math.min(1f, -tSea[p][j] / 5));
                 }
             }
-        Gcm g = new Gcm(GcmBoundary.restore(Gcm.NLON, lat, mask, phi0, swav, alb0, ice, tLand, tSea, tAir, pr), 6.371e6, 7.292e-5);
+        Gcm g = new Gcm(GcmBoundary.restore(Gcm.NLON, lat, mask, phi0, swav, alb0, ice, tLand, tSea, seaIce, tAir, pr), 6.371e6, 7.292e-5);
         g.initRest(day, seed);
         double[] rain = new double[n];
         for (int s = 0; s < days * Gcm.STEPS_PER_DAY; s++) {

@@ -53,7 +53,8 @@ needed.
 - **Leaves** move a third of a block at most, a single block of them an eighth, so bushes and small crowns do not shrink away.
 - What stands on the ground is told in [Things on a slope](#things-on-a-slope).
 - Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
-- Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.
+- Tunnels and caves stay passable: a gap one block wide is never narrowed, a passage two blocks high keeps its height, and in a
+  narrow winding cave the walls lean in by three sixteenths of a block at most. Who appears in a leaning wall is pushed out of it.
   Under leaves and fences that hang two blocks over the ground it does not rise either.
 
 ### Things on a slope
@@ -61,7 +62,7 @@ needed.
 | What | On a slope |
 |---|---|
 | Plants, saplings, torches, short grass, the mod's pebbles, sticks and driftwood | Stand on the surface and follow it along their width |
-| Snow layers, carpets, moss carpets, leaf litter, petals | Lie on it. Deep snow follows the slope too, also where it is more than a block deep; between two depths it runs over evenly |
+| Snow layers, carpets, moss carpets, leaf litter, petals | Lie on it. Deep snow follows the slope too, also where it is more than a block deep; between two depths it runs over evenly, on level ground too. Even snow on level ground stays as the game draws it |
 | Vines, lichen, fire, torches on a wall, hanging roots | Follow the ground they cling to, and are aimed at there |
 | Everything with a body: fences, gates, walls, doors, beds, chests, lanterns, bells, farmland with its crops, slabs, stairs | Keep the ground under them level. They stand as on cubes, on a small level place in the slope |
 | Rails, redstone, levers, pressure plates, signs, banners, portals | The same |
@@ -96,6 +97,11 @@ With *Drawn and walked on*, players, animals, monsters, items, boats, minecarts 
   red sandstone. There you still jump. A looser rule would round the feet of your sandstone walls.
 - **Ground that touches a fence, a wall or another built block keeps its cube corners there**, so a step beside a fence
   has to be jumped as before.
+- **Endermen in low caves and wide animals in narrow holes can stay in the rock.** Mobs appear where they fit in between the
+  blocks. Who then reaches into a leaning wall is pushed to the nearest free place. In dense caves 3 to 4% of the places where
+  an enderman can appear have none within a block, because the way is too low for him, and 1% of those for an animal as wide as a pig, in
+  holes one block wide. They take no harm.
+- **Hanging bats** can hang partly in the rock: they hold on to the underside of the block above them, not to the smooth roof.
 - **Shader packs and far terrain mods**: see [Other mods](#other-mods) for what was tried and what was not.
 
 ## Changing what is rounded
@@ -136,17 +142,19 @@ default `off`). In single player the game's own setting is used.
 
 ## What it costs
 
-Measured in the game over 137 sections of a wooded coast (fastest of ten rounds, game's own renderer, other programs
-running beside it):
+Measured without a graphics card, in the game over 137 sections of a wooded coast (fastest of ten rounds, game's own
+renderer, other programs running beside it):
 
-| | Building a section |
-|---|---|
-| Cubes | 1.18 ms |
-| Smooth | 1.37 ms (1.16 times) |
-| Smooth with *Ragged Borders* | 1.53 ms (1.29 times) |
-| Cubes with [short grass and shaggy leaves](Grass-and-Leaves.md) | 1.37 ms |
-| Smooth with *Ragged Borders*, short grass and shaggy leaves | 1.69 ms (1.23 times the cubes with grass) |
+| | Building a section | Graphics memory for the 137 sections |
+|---|---|---|
+| Cubes | 1.43 ms | 9.9 MB |
+| Smooth | 1.73 ms (1.21 times) | 10.2 MB (+3%) |
+| Smooth with *Ragged Borders* | 1.89 ms (1.32 times) | 12.3 MB (+24%) |
+| Cubes with [short grass and shaggy leaves](Grass-and-Leaves.md) | 1.61 ms | 12.9 MB |
+| Smooth with *Ragged Borders*, short grass and shaggy leaves | 2.13 ms (1.32 times the cubes with grass) | 15.0 MB (+16%) |
 
+- **Narrow caves:** keeping them passable makes a section 1 to 2% slower around caves, 3% where they are densest (measured
+  with another game and a computation running beside it, fastest of 16 rounds).
 - **Drawing:** the smooth surface has as many faces as the cubes had; the borders add about a fifth where the ground is made of many
   kinds of blocks. The effect on frames per second has not been measured on a real graphics card.
 - **Walking:** 200 animals on the move cost about 1 ms more in each tick of 50 ms on slopes, on level ground about
@@ -161,7 +169,8 @@ running beside it):
   one face: textures, tint and resource packs work as before, there are no more faces than with cubes (except on tops
   that other ground reaches over), and no face can cross another.
 - **Rock** is blurred less and moves a quarter of a block at most, except on walls.
-- **Light:** the shade of a slope comes from the smooth surface and runs evenly across the faces.
+- **Light:** the shade of a slope comes from the smooth surface and runs evenly across the faces. Hollows are darker, tunnels
+  only where floor, walls and ceiling meet.
 - **Collision** is worked out against the surface itself, not against small boxes. Ground whose corners have not moved
   keeps the game's own collision.
 - **Server and client** use whole numbers and nothing but the blocks within three blocks' reach, so both get the same
