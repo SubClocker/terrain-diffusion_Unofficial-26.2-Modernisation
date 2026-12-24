@@ -160,6 +160,9 @@ public final class CastleGrounds {
     /** What was drawn and not taken since something in it cannot be reached: the plan looks for that itself. */
     static final List<String> CAUGHT = new ArrayList<>();
 
+    /** Processor time (ns) of the chunk that took longest to draw. */
+    static long slowest;
+
     /** Draws a plan chunk by chunk, in one order or another. */
     static void chunks(Land l, Castles.Site s, CastlePlan p, boolean odd) {
         int r = CastleStand.window(s), x0 = l.cx - r >> 4, z0 = l.cz - r >> 4, n = (2 * r >> 4) + 2;
@@ -167,7 +170,9 @@ public final class CastleGrounds {
             int k = odd ? (int) ((i * 7919L + 13) % (n * n)) : i;   // 7919 is prime and larger than any n
             l.chunkX = x0 + k % n;
             l.chunkZ = z0 + k / n;
+            long a = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
             p.draw(l, l.chunkX, l.chunkZ);
+            slowest = Math.max(slowest, java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() - a);
         }
         l.chunkX = Integer.MIN_VALUE;
     }

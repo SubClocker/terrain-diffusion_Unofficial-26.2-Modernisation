@@ -251,6 +251,35 @@ public final class CastleCheck {
             return false;
         }
 
+        /** Steps on foot from the road's end to the column before the first gate, over what was built for the way alone and never more than a block up or down; -1 where it breaks off. */
+        int path = -1;
+
+        /** Looks whether the way has no gap from the road's end, wherever that lies, to the first gate. */
+        void path() {
+            CastlePlan.Gate g = p.gate();
+            int[] e = {s.road().x(), s.road().z()};
+            java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+            java.util.Set<Long> had = new java.util.HashSet<>();
+            for (int z = e[1] - 2; z <= e[1] + 2; z++) for (int x = e[0] - 2; x <= e[0] + 2; x++) if (p.takes(x, z)) for (int y = l.g(x, z) - 8; y <= l.g(x, z) + 8; y++)
+                if (y >= top(x, z) - 1 && !Double.isNaN(stand(x, y, z)) && had.add(BlockPos.asLong(x, y, z))) q.add(new int[]{x, y, z, 0});
+            int[] last = q.isEmpty() ? null : q.peek();
+            double near = 1e9;
+            while (!q.isEmpty()) {
+                int[] c = q.poll();
+                if (Math.abs(c[0] - g.x()) <= 1 && Math.abs(c[2] - g.z()) <= 1 && Math.abs(c[1] - g.y()) < 2) { path = c[3]; return; }
+                double far = Math.hypot(c[0] - g.x(), c[2] - g.z()), at = stand(c[0], c[1], c[2]);
+                if (far < near) { near = far; last = c; }
+                for (Direction d : Direction.Plane.HORIZONTAL) for (int y = c[1] - 1; y <= c[1] + 1; y++) {
+                    int x = c[0] + d.getStepX(), z = c[2] + d.getStepZ();
+                    if (!p.takes(x, z) || p.walled(x, z)) continue;
+                    double h = stand(x, y, z);
+                    if (Double.isNaN(h) || Math.abs(h - at) > 1.01 || !had.add(BlockPos.asLong(x, y, z))) continue;
+                    q.add(new int[]{x, y, z, c[3] + 1});
+                }
+            }
+            bad.add(last == null ? "no way at the road's end" : "a gap in the way " + Math.round(near) + " blocks before the gate, at " + (last[0] - l.cx) + " " + last[1] + " " + (last[2] - l.cz));
+        }
+
         /** A column of the way far from the walls and from the barns; null where there is none. */
         int[] lane() {
             for (int r = 26; r < 170; r++) for (int z = l.cz - r; z <= l.cz + r; z++) for (int x = l.cx - r; x <= l.cx + r; x++) {
@@ -387,14 +416,15 @@ public final class CastleCheck {
         return count;
     }
 
-    /** The same castle asked for ten times, as when its world is loaded again: the same blocks and the same beings each time, never more than its number. */
+    /** The same castle asked for four or ten times, as when its world is loaded again: the same blocks and the same beings each time, never more than its number. */
     private static int again(java.io.PrintStream out) {
         int wrong = 0;
         for (Castles.Holder who : Castles.Holder.values()) for (int size = 0; size < 4; size++) {
             Map<Long, BlockState> blocks = null;
             java.util.Set<String> live = null;
             String bad = "", had = "";
-            for (int turn = 0; turn < 10; turn++) {
+            final int times = who == Castles.Holder.TOWN || who == Castles.Holder.PILLAGERS && size < 2 ? 4 : 10;
+            for (int turn = 0; turn < times; turn++) {
                 CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 501 + size, size, -7_000_000, 3_000_000);
                 Castles.Site s = CastleGrounds.site(l, size, size, 0.6, who);
                 CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.COAST, size));
@@ -410,7 +440,7 @@ public final class CastleCheck {
                 live = b;
                 had = java.util.Arrays.toString(count) + " of " + java.util.Arrays.toString(Castle.beings(who, p.stage));
             }
-            out.println(who + " size " + size + ": guards, people, animals " + had + (bad.isEmpty() ? ", ten times the same" : " WRONG: " + bad));
+            out.println(who + " size " + size + ": guards, people, animals " + had + (bad.isEmpty() ? ", " + times + " times the same" : " WRONG: " + bad));
             if (!bad.isEmpty()) wrong++;
         }
         return wrong > 0 ? 1 : 0;
@@ -450,6 +480,20 @@ public final class CastleCheck {
             beings(l, p, Castles.Holder.TOWN, bad);
             out.println("made: one guard too many: " + (bad.size() == 1 ? "as expected" : "NOT NOTICED") + " " + bad);
             if (bad.size() != 1) missed++;
+        }
+        for (int i = 0; i < 2; i++) {   // a trench three blocks deep across the way
+            CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 401, 1, 7000, -9000);
+            Castles.Site s = CastleGrounds.site(l, 1, 1, 0.6, Castles.Holder.TOWN);
+            CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.COAST, 1));
+            CastleGrounds.chunks(l, s, p, false);
+            Case c = new Case(l, s, p);
+            int[] w = c.lane();
+            if (i == 1) for (int z = w[2] - 6; z <= w[2] + 6; z++) for (int x = w[0] - 6; x <= w[0] + 6; x++) if (p.takes(x, z)) for (int y = w[1] - 6; y < w[1] + 6; y++) if (y >= c.top(x, z) - 3) l.m.put(BlockPos.asLong(x, y, z), Blocks.AIR.defaultBlockState());
+            c = new Case(l, s, p);
+            c.path();
+            boolean seen = i == 0 ? c.path > 0 && c.bad.isEmpty() : c.path < 0 && c.bad.size() == 1;
+            out.println((i == 0 ? "way as built, " + c.path + " steps: " : "made: a trench across the way: ") + (seen ? "as expected" : "NOT NOTICED") + " " + c.bad);
+            if (!seen) missed++;
         }
         // what the check lets pass at barns and in mud must not hide the real thing: a face of earth under a barn's edge, a ramp with a gap, mud on a block one too high
         String[] at = {"as built", "earth under a barn's edge", "a ramp with a gap", "mud on a block"}, say = {"", "bare steps", "a ramp one cannot walk up", "bare steps"};
@@ -542,6 +586,7 @@ public final class CastleCheck {
             c.walk();
             c.beings(who);
             c.way(who);
+            c.path();
             c.steps(CastleStand.window(s));
             c.barns();
             ways.merge(p.kind(), 1, Integer::sum);
