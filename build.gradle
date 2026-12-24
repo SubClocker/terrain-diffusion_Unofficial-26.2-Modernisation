@@ -321,6 +321,21 @@ def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
 }
 check.dependsOn rapidsCheck
 
+// Every option has its place on a page of the settings screen and its texts, and wiki/All-Settings.md, which is written from them (--args=wiki), says
+// the same (some 4 s of one core, and only when a source, a text or that page has changed).
+def configOptionsCheck = tasks.register('configOptionsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when an option is missing on the pages of the settings screen, has no text, or the wiki\'s page of all settings is out of date.'
+    def done = layout.buildDirectory.file('configOptionsCheck.txt')
+    inputs.files(files('src/main/java', 'src/client/java', 'src/main/resources', 'wiki/All-Settings.md'))
+    outputs.file(done)
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.ConfigOptionsCheck'
+    maxHeapSize = '256m'
+    doLast { done.get().asFile.text = 'passed\n' }
+}
+check.dependsOn configOptionsCheck
+
 // A small village with its fields, drawn chunk by chunk on made-up ground: no drawing may look beyond its chunk or break off, no herd get out, every door have a way to it.
 def villageCheck = tasks.register('villageCheck', JavaExec) {
     group = 'verification'
