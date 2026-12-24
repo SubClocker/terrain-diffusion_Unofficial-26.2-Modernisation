@@ -1,0 +1,439 @@
+package com.github.xandergos.terraindiffusionmc.weather.snow;
+
+import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.chunk.Strategy;
+import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * Self-checking test (run its main; the argument is an empty folder that stands for the game's) of snow round something built after it fell, on the blocks of one chunk: a hut in thin
+ * and in deep snow, a shovelled path, the same path in a world opened again, the thaw.
+ */
+public class SnowBuiltCheck {
+    /** The row that is shovelled free. */
+    private static final int PATH = 12;
+    private static int fails;
+
+    private static void ok(boolean b, String m) {
+        System.out.println((b ? "PASS " : "FAIL ") + m);
+        if (!b) fails++;
+    }
+
+    /** Ground of gentle bumps: the highest block of a column. */
+    private static int hill(int x, int z) {
+        return (int) Math.floor(70 + 1.6 * Math.sin(x / 4.0) + 1.3 * Math.sin(z / 3.0 + x / 9.0));
+    }
+
+    private static BlockState land(int x, int y, int z) {
+        int h = hill(x, z);
+        return y > h ? Blocks.AIR.defaultBlockState() : y == h ? Blocks.GRASS_BLOCK.defaultBlockState() : Blocks.STONE.defaultBlockState();
+    }
+
+    /** One chunk with its snow, in the middle of land that goes on as it is. */
+    private static final class Place {
+        final ProtoChunk chunk = new ProtoChunk(new ChunkPos(0, 0), UpgradeData.EMPTY, LevelHeightAccessor.create(0, 128), blocks(), null);
+        final LevelAccessor level;
+        SnowChunk snow = new SnowChunk();
+        SnowField lies;
+
+        Place() {
+            chunk.setPersistedStatus(ChunkStatus.FEATURES);
+            for (int c = 0; c < 256; c++) for (int y = 40; y <= hill(c & 15, c >> 4); y++) put(c & 15, y, c >> 4, land(c & 15, y, c >> 4));
+            snow.lie = SnowLie.of((x, z) -> hill(x, z), 0, 0, false);
+            InvocationHandler h = (p, m, a) -> switch (m.getName()) {
+                case "getBlockState" -> at((BlockPos) a[0]);
+                case "setBlock" -> {
+                    chunk.setBlockState((BlockPos) a[0], (BlockState) a[1], 0);
+                    yield true;
+                }
+                case "getMinY" -> 0;
+                case "getHeight" -> 128;
+                default -> {
+                    if (m.isDefault()) yield InvocationHandler.invokeDefault(p, m, a);
+                    throw new UnsupportedOperationException(m.toString());
+                }
+            };
+            level = (LevelAccessor) Proxy.newProxyInstance(Place.class.getClassLoader(), new Class<?>[]{LevelAccessor.class}, h);
+        }
+
+        BlockState at(BlockPos p) {
+            return p.getX() >> 4 == 0 && p.getZ() >> 4 == 0 ? chunk.getBlockState(p) : land(p.getX(), p.getY(), p.getZ());
+        }
+
+        void put(int x, int y, int z, BlockState s) {
+            chunk.setBlockState(new BlockPos(x, y, z), s, 0);
+        }
+
+        SnowShape shape() {
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            return SnowShape.of((x, z) -> x >> 4 == 0 && z >> 4 == 0 ? SnowRules.ground(chunk, x, z, p) : hill(x, z) << 2 | SnowShape.LAND, 0, 0, 0);
+        }
+
+        /** The weather brings the snow to this depth (m). */
+        void to(double depth) {
+            to(depth, -1, 0);
+        }
+
+        /** The same, with what fell since the end of last summer (mm of water, -1: not told) in a winter of this number. */
+        void to(double depth, double fallen, int winter) {
+            SnowField f = even(depth, fallen, winter);
+            SnowBlocks.Column c = new SnowBlocks.Column(level, chunk, snow, shape(), lies, f, true, false);
+            for (int k = 0; k < 256; k++) c.lay(k & 15, k >> 4, Math.round(255 * snow.lie.rank(k & 15, k >> 4, k & 15, k >> 4)) / 255f);
+            lies = f;
+        }
+
+        /** To this depth and count in steps of a millimetre. */
+        void on(double from, double depth, double fell, double fallen) {
+            int n = (int) Math.ceil(Math.max(Math.abs(depth - from) / 0.03, fallen - fell));
+            for (int k = 1; k <= n; k++) to(from + (depth - from) * k / n, fell + (fallen - fell) * k / n, 1);
+        }
+
+        /** The hut's roof and the shovelled row: {layers on the roof, its bare columns, layers in the row, those of the land there}. */
+        int[] fresh(Place land) {
+            int[] n = new int[4];
+            for (int k = 0; k < 256; k++) {
+                int x = k & 15, z = k >> 4;
+                if (SnowBuiltCheck.hut(x, z)) {
+                    n[0] += layers(x, z);
+                    if (layers(x, z) == 0) n[1]++;
+                }
+                if (z == PATH) {
+                    n[2] += layers(x, z);
+                    n[3] += land.layers(x, z);
+                }
+            }
+            return n;
+        }
+
+        /** To this depth in steps of a quarter of a layer, as the world follows the weather. */
+        void on(double from, double depth) {
+            int n = (int) Math.ceil(Math.abs(depth - from) / 0.03);
+            for (int k = 1; k <= n; k++) to(from + (depth - from) * k / n);
+        }
+
+        int layers(int x, int z) {
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            int y = SnowRules.foot(chunk, x, z, p), n = SnowRules.layers(chunk.getBlockState(p.set(x, y, z)));
+            return n < 8 ? n : n + SnowRules.layers(chunk.getBlockState(p.set(x, y + 1, z)));
+        }
+
+        /** Planks from x and z 5 to 10, three blocks above its highest ground, set into the snow as people do. */
+        void hut() {
+            int top = 0;
+            for (int x = 5; x <= 10; x++) for (int z = 5; z <= 10; z++) top = Math.max(top, hill(x, z) + 3);
+            for (int x = 5; x <= 10; x++) for (int z = 5; z <= 10; z++) for (int y = hill(x, z) + 1; y <= top; y++) put(x, y, z, Blocks.SPRUCE_PLANKS.defaultBlockState());
+        }
+
+        void shovel(int z) {
+            for (int x = 0; x < 16; x++) for (int y = hill(x, z) + 1; y < hill(x, z) + 3; y++) put(x, y, z, Blocks.AIR.defaultBlockState());
+        }
+
+        /** Saved and read again. */
+        void again() {
+            snow = SnowChunk.CODEC.parse(NbtOps.INSTANCE, SnowChunk.CODEC.encodeStart(NbtOps.INSTANCE, snow).getOrThrow()).getOrThrow();
+        }
+    }
+
+    private static boolean hut(int x, int z) {
+        return x >= 5 && x <= 10 && z >= 5 && z <= 10;
+    }
+
+    /** Snow of one depth (m) at every height, on open ground without bare spots. */
+    private static SnowField even(double depth, double fallen, int winter) {
+        int[] a = SnowField.flat(0, 12).pack();
+        int stride = 2 * SnowBand.KINDS + 2, fell = fallen < 0 ? 0 : 8000 * (1 + winter % 3) + (int) Math.round(fallen);
+        for (int q = 0; q < 12 * stride; q++) {
+            int v = q % stride < SnowBand.KINDS ? (int) Math.round(1000 * depth) : q % stride < 2 * SnowBand.KINDS ? 1000 : q % stride == stride - 1 ? fell : 0;
+            a[1 + q / 2] = q % 2 == 0 ? a[1 + q / 2] & 0xffff0000 | v : a[1 + q / 2] & 0xffff | v << 16;
+        }
+        return SnowField.unpack(a);
+    }
+
+    /** Columns whose snow is not that of the same place with the hut from the start; {less, more, largest difference}. */
+    private static int[] unlike(Place a, Place b) {
+        int[] n = new int[3];
+        for (int k = 0; k < 256; k++) {
+            int d = a.layers(k & 15, k >> 4) - b.layers(k & 15, k >> 4);
+            if (d < 0) n[0]++;
+            if (d > 0) n[1]++;
+            n[2] = Math.max(n[2], Math.abs(d));
+        }
+        return n;
+    }
+
+    private static void built(String when, double first, double last) {
+        Place a = new Place(), b = new Place();
+        a.on(0, first);
+        a.hut();
+        b.hut();
+        int[] was = unlike(a, step(b, first));
+        a.on(first, last);
+        b = new Place();
+        b.hut();
+        b.to(last);
+        int[] n = unlike(a, b);
+        ok(n[0] + n[1] == 0, "a hut built in " + when + " (" + first + " m), then " + last + " m: " + n[0] + " columns too low, " + n[1] + " too high, at most by "
+                + n[2] + " (when it was built " + was[0] + " and " + was[1] + ", by " + was[2] + ")");
+        ok(a.layers(4, 7) == 1 && a.layers(7, 11) == 1, "one layer lies against its walls: " + a.layers(4, 7) + ", " + a.layers(7, 11));
+        a.on(last, 0);
+        int left = 0;
+        for (int k = 0; k < 256; k++) left += a.layers(k & 15, k >> 4);
+        ok(left == 0, "and none after the thaw: " + left);
+    }
+
+    private static Place step(Place p, double depth) {
+        p.to(depth);
+        return p;
+    }
+
+    /** A hut built at any depth of snow, which then falls in small steps or all at once (the clock put forward): columns left wrong. */
+    private static void anyDepth() {
+        int[] slow = new int[3], fast = new int[3];
+        for (double first = 0.02; first < 0.62; first += 0.04) {
+            for (double last : new double[]{first + 0.25, first + 0.4}) {
+                Place a = new Place(), q = new Place(), b = new Place();
+                b.hut();
+                b.to(last);
+                a.on(0, first);
+                q.on(0, first);
+                a.hut();
+                q.hut();
+                a.on(first, last);
+                q.to(last - 0.12);
+                q.on(last - 0.12, last);
+                int[] n = unlike(a, b), m = unlike(q, b);
+                for (int k = 0; k < 3; k++) {
+                    slow[k] = k == 2 ? Math.max(slow[k], n[k]) : slow[k] + n[k];
+                    fast[k] = k == 2 ? Math.max(fast[k], m[k]) : fast[k] + m[k];
+                }
+            }
+        }
+        ok(slow[0] + slow[1] == 0, "a hut built in snow of 2 to 58 cm, a quarter of a metre or more falls after: " + slow[0] + " columns too low, " + slow[1] + " too high in 30 places, at most by " + slow[2]);
+        ok(fast[0] + fast[1] == 0, "the same when all but the last 12 cm fall at once: " + fast[0] + " too low, " + fast[1] + " too high, at most by " + fast[2]);
+    }
+
+    /** New ground laid where a little snow was, as deep under snow later as the land. */
+    private static void newGround() {
+        int low = 0, n = 0;
+        for (double first = 0.04; first < 0.17; first += 0.04) {
+            Place a = new Place(), b = new Place();
+            a.on(0, first);
+            for (int x = 3; x < 13; x++) for (int z = 3; z < 13; z++) {
+                for (int y = hill(x, z) + 1; y < hill(x, z) + 3; y++) a.put(x, y, z, Blocks.AIR.defaultBlockState());
+                a.put(x, hill(x, z), z, Blocks.STONE.defaultBlockState());
+            }
+            a.on(first, 0.8);
+            b.to(0.8);
+            int[] d = unlike(a, b);
+            low += d[0] + d[1];
+            n += 100;
+        }
+        ok(low == 0, "new ground laid where one layer of snow was: " + low + " of " + n + " columns are not as the land beside later");
+    }
+
+    private static void path(boolean reopened) {
+        Place a = new Place(), b = new Place();
+        a.on(0, 0.55);
+        b.on(0, 0.55);
+        a.shovel(PATH);
+        if (reopened) a.again();
+        a.on(0.55, 0.552);
+        int early = 0, off = 0, high = 0, deep = 0;
+        int[] then = new int[16];
+        for (int x = 0; x < 16; x++) {
+            early += a.layers(x, PATH);
+            then[x] = b.layers(x, PATH);
+        }
+        if (reopened) a.again();
+        a.on(0.552, 0.81);
+        b.on(0.55, 0.81);
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4, d = b.layers(x, z) - a.layers(x, z);
+            if (z == PATH) {
+                if (then[x] < 6) continue;
+                deep++;
+                if (a.layers(x, z) > 4 || d < 4) high++;
+            } else if (d != 0) off++;
+        }
+        String w = reopened ? "a shovelled path in a world opened again" : "a shovelled path";
+        ok(early <= 2, w + " stays bare without new snow (" + early + " layers in 16 columns)");
+        ok(high == 0 && deep >= 5 && off == 0, w + " fills with what falls: after two layers " + high + " of the " + deep + " columns that had six and more hold more than four, "
+                + off + " columns beside it changed");
+        a.on(0.81, 0);
+        int left = 0;
+        for (int k = 0; k < 256; k++) left += a.layers(k & 15, k >> 4);
+        ok(left == 0, "and none after the thaw: " + left);
+    }
+
+    /**
+     * On something new lies the lesser of what lies on the land and what fell since it was built: when the land's snow went
+     * and came again unseen, when it only thawed, when it was built while snow fell, and in the winter after.
+     */
+    private static void sinceBuilt() {
+        double t = 0.1;   // a layer of snow, 12 mm fallen: a hut, then two months away
+        Place a = new Place(), b = new Place();
+        a.to(t, 12, 1);
+        a.hut();
+        a.to(t, 60, 1);
+        b.to(t, 60, 1);
+        int[] n = a.fresh(b);
+        ok(n[1] == 0, "snow that went and came again, as deep as before, lies on a roof built between: " + n[1] + " of 36 columns bare");
+        ok(even(t, 12, 1).differs(even(t, 60, 1)) >= 0.25f && even(t, 12, 1).differs(even(t, 13, 1)) < 0.25f && even(0, 12, 1).differs(even(0, 60, 1)) == 0f,
+                "and a chunk is looked at for it, not for a millimetre and not where none lies");
+
+        a = new Place();
+        b = new Place();
+        a.to(0.6, 80, 1);
+        b.to(0.6, 80, 1);
+        a.hut();
+        a.shovel(PATH);
+        a.on(0.6, 0.35, 80, 80);
+        b.on(0.6, 0.35, 80, 80);
+        n = a.fresh(b);
+        ok(n[0] == 0 && n[2] == 0 && n[3] > 20, "where it only thaws a new roof and a shovelled path stay bare: " + n[0] + " and " + n[2] + " layers (land " + n[3] + ")");
+
+        for (int fell : new int[]{4, 16, 32}) {   // built while it snows: this much falls after
+            a = new Place();
+            b = new Place();
+            a.on(0, 0.5, 0, 50);
+            b.on(0, 0.5, 0, 50);
+            a.hut();
+            a.shovel(PATH);
+            a.on(0.5, 0.5 + 0.008 * fell, 50, 50 + fell);
+            b.on(0.5, 0.5 + 0.008 * fell, 50, 50 + fell);
+            n = a.fresh(b);
+            double want = fell * 0.008 / 0.125;
+            ok(n[0] == (fell < 8 ? 0 : 36) && Math.abs(n[2] / 16.0 - want) <= 0.7 && n[2] < n[3] - 30,
+                    "built while it snows, " + fell + " mm more fall: " + n[0] + " of 36 columns of the roof white, " + n[2] / 16.0 + " layers in the shovelled path for "
+                            + want + " fallen (land " + n[3] / 16.0 + ")");
+        }
+
+        for (double[] next : new double[][]{{0.3, 45}, {0.6, 80}, {0.8, 200}}) {   // left in one winter, seen again in the next
+            a = new Place();
+            b = new Place();
+            a.to(0.6, 80, 1);
+            a.hut();
+            a.shovel(PATH);
+            b.hut();
+            a.to(next[0], next[1], 2);
+            b.to(next[0], next[1], 2);
+            for (int k = 0; k < 8; k++) {
+                a.to(next[0], next[1] + 0.01 * k, 2);
+                b.to(next[0], next[1] + 0.01 * k, 2);
+            }
+            int[] d = unlike(a, b);
+            n = a.fresh(b);
+            int least = 0;   // what the wind drifted up higher than all that fell is not laid at once
+            for (int x = 0; x < 16; x++) least += Math.min(b.layers(x, PATH), (int) Math.round(next[1] * 0.008 / 0.125));
+            ok(n[1] == 0 && n[2] >= least && n[2] <= n[3], "a year later with " + next[0] + " m, " + next[1] + " mm fallen that winter: " + n[1] + " columns of the roof bare, " + n[2] + " layers in last winter's path of the land's " + n[3]
+                    + " (" + (d[0] + d[1]) + " columns unlike in all)");
+        }
+
+        a = new Place();   // the count without a gap: what is built in autumn has the winter's snow like the land's roofs
+        b = new Place();
+        a.hut();
+        b.hut();
+        a.on(0, 0.6, 0, 90);
+        b.to(0.6, 90, 1);
+        n = unlike(a, b);
+        ok(n[0] + n[1] == 0, "a hut from before the winter is as white as one that always stood: " + (n[0] + n[1]) + " columns differ");
+    }
+
+    private static void saved() {
+        Place a = new Place();
+        a.on(0, 0.5);
+        a.shovel(PATH);
+        byte[] was = a.snow.left.clone();
+        a.again();
+        ok(java.util.Arrays.equals(was, a.snow.left), "what each column was left with is saved with the chunk");
+        a.on(0.5, 0);
+        ok(!SnowChunk.CODEC.encodeStart(NbtOps.INSTANCE, a.snow).getOrThrow().toString().contains("left:"), "and nothing of it once no snow lies");
+    }
+
+    /** What a pass over a chunk costs, snow falling and thawing by a quarter of a layer a pass (with "cost" as second argument). */
+    private static void cost() {
+        for (int k = 0; k < 6; k++) {
+            Place a = new Place();
+            a.hut();
+            a.on(0, 0.2);
+            long t = threads.getCurrentThreadCpuTime();
+            for (int q = 0; q < 10; q++) {
+                a.on(0.2, 0.9);
+                a.on(0.9, 0.2);
+            }
+            System.out.printf("PASS a pass over a chunk takes %.0f us, its shape included%n", (threads.getCurrentThreadCpuTime() - t) / 1e3 / 480);
+        }
+    }
+
+    private static final java.lang.management.ThreadMXBean threads = java.lang.management.ManagementFactory.getThreadMXBean();
+
+    private static PalettedContainerFactory blocks() {
+        Strategy<BlockState> s = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
+        net.minecraft.core.IdMapper<Holder<net.minecraft.world.level.biome.Biome>> one = new net.minecraft.core.IdMapper<>();
+        Holder<net.minecraft.world.level.biome.Biome> none = new Holder.Direct<>(null, null);
+        one.add(none);
+        return new PalettedContainerFactory(s, Blocks.AIR.defaultBlockState(), null, Strategy.createForBiomes(one), none, null);
+    }
+
+    /** The mod's tag of what snow may lie on, for the ground of this test; every other tag is empty. */
+    private static void tags() throws ReflectiveOperationException {
+        TagKey<Block> ground = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "snow_ground"));
+        Method bind = Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
+        bind.setAccessible(true);
+        for (Block b : BuiltInRegistries.BLOCK) {
+            bind.invoke(b.builtInRegistryHolder(), b == Blocks.GRASS_BLOCK || b == Blocks.STONE ? List.of(ground) : List.of());
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path dir = Path.of(args[0]).toAbsolutePath();
+        Class<?> loader = net.fabricmc.loader.impl.FabricLoaderImpl.class;
+        Object it = loader.getField("INSTANCE").get(null);
+        Method game = loader.getDeclaredMethod("setGameDir", Path.class);
+        game.setAccessible(true);
+        game.invoke(it, dir);
+        java.lang.reflect.Field config = loader.getDeclaredField("configDir");
+        config.setAccessible(true);
+        config.set(it, dir.resolve("config"));
+        java.io.PrintStream out = System.out;
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        System.setOut(out);
+        tags();
+        if (args.length > 1) {
+            cost();
+            return;
+        }
+        built("thin snow", 0.10, 0.80);
+        built("deep snow", 0.60, 0.95);
+        anyDepth();
+        newGround();
+        path(false);
+        path(true);
+        sinceBuilt();
+        saved();
+        System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
+        if (fails > 0) System.exit(1);
+    }
+}

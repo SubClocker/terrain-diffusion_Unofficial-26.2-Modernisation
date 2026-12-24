@@ -183,11 +183,17 @@ final class Life {
         BlockState pot = k.flowerPot(), shelf = B((l.frameWood.equals("bamboo") ? "jungle" : l.frameWood) + "_trapdoor").trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.TOP);
         int n = 0;
         for (int i = 1; i < a.n - 1; i++) {
-            if (!pane(a, i, row) || pane(a, i - 1, row) && pane(a, i + 1, row) || !a.plot(i, 1) || !a.free(i, row, 1) || !a.free(i, row - 1, 1)) continue;
+            if (!pane(a, i, row) || pane(a, i - 1, row) && pane(a, i + 1, row) || !a.plot(i, 1) || !a.free(i, row, 1) || !a.free(i, row - 1, 1) || onGround(a, i, row)) continue;
             if (k.nearDoor(a.px(i, 1), a.pz(i, 1)) && row < 3 || n++ % 2 == 1 && a.n > 9) continue;
             a.put(i, row - 1, 1, shelf);
             a.put(i, row, 1, pot);
         }
+    }
+
+    /** Whether the land before a window is so high that somebody walks beside what stands on its sill, as where a street climbs along the house. */
+    private boolean onGround(Face a, int i, int row) {
+        for (int o = 1; o < 4; o++) if (k.ground(a.px(i, o), a.pz(i, o)) >= row) return true;
+        return false;
     }
 
     /** A sheet or a blanket over the sill of one window, of undyed cloth: a coloured one looks like a hole in the wall from afar. */
@@ -209,6 +215,7 @@ final class Life {
     private void pergola(Face a, int di) {
         for (int at : di > a.n / 2 ? new int[]{1, 2} : new int[]{a.n - 5, a.n - 4}) {
             boolean ok = at > 0 && at + 3 < a.n && (at > di + 1 || at + 3 < di - 1);
+            for (int i = at; i <= at + 3 && ok; i++) ok = !k.nearDoor(a.px(i, 1), a.pz(i, 1));   // a gate for carts, or the stable's door
             for (int i = at; i <= at + 3 && ok; i++) for (int o = 1; o < 3; o++) for (int y = 0; y < 4; y++) ok &= a.plot(i, o) && (a.free(i, y, o) || o == 1 && y > 0 && y < 3 && Kit.isShutter(a.at(i, y, o)));
             if (!ok) continue;
             BlockState leaf = B(l.t == Tradition.STEPPE || l.t == Tradition.INLAND ? "oak_leaves" : "azalea_leaves");

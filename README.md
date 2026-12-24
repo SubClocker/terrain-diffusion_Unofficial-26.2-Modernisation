@@ -308,7 +308,7 @@ Instead of vanilla's single world-wide weather, weather in a Terrain Diffusion o
   water, so ice you place on dry ground stays).
 - **Snow on the ground is as deep as a real snowpack**: it deepens through storms, settles, and melts from the valleys
   up in spring, later on shaded slopes and under trees. New land comes with the snow of its place and date. Crops and
-  buildings are not buried. Switch: **Deep Snow** in the settings; details in
+  buildings are not buried; roofs and paths are drawn white. Switch: **Deep Snow** in the settings; details in
   [Weather and Climate](wiki/Weather-and-Climate.md#snow-on-the-ground).
 - Rain, snow cover and lightning are decided per place. The sky, rain and snow, and vanilla clouds follow the weather
   around you. **Clouds drift with the real wind at their height** (10 m/s carries them 12 km of the world per game

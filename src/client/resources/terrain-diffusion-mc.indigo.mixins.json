@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.github.xandergos.terraindiffusionmc.mixin.indigo",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "BlockRendererLightMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
