@@ -13,7 +13,8 @@ import static com.github.xandergos.terraindiffusionmc.village.building.Kit.top;
 
 /**
  * The small things of a square: wells with and without a roof, under an arch, a lattice or a dome, steps down to the water in dry
- * countries, springs with a trough; stalls under cloth, boards or a parasol, on a cart or on a mat, each selling one kind of goods.
+ * countries, springs with a trough; stalls under cloth, boards or a parasol, a tent, a booth with
+ * shelves, a hooded wagon, open tables, a cart or a mat, each selling one kind of goods.
  */
 final class Stands {
     private final Kit k;
@@ -199,15 +200,67 @@ final class Stands {
         for (int x : new int[]{0, w - 1}) for (int z : new int[]{0, d - 1}) for (int y = 0; y < high; y++) k.set(x, y, z, w == 3 && z == 0 && y == 0 ? l.board : l.fence);
     }
 
-    /** A stall: one of six stands, one of seven trades, one of seven pairs of colours. */
+    /** A tent with four slopes, tables under the open sky, a booth with shelves at its back or a wagon under a hood of cloth; true when the counter is still to come. */
+    private boolean booth(int form, int kind, String[] cloth) {
+        int c = w / 2;
+        BlockState bed = top(l.boardSlab);
+        switch (form) {
+            case 0 -> {
+                posts(2);
+                for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) {
+                    boolean rim = x == 0 || z == 0 || x == w - 1 || z == d - 1;
+                    k.set(x, rim ? 2 : 3, z, B(cloth[x & 1] + "_wool"));
+                }
+                k.set(c, 4, 1, l.fence);
+                return true;
+            }
+            case 1 -> {
+                for (int x = 0; x < w; x++) {
+                    k.set(x, 0, 0, bed);
+                    k.set(x, 1, 0, ware(kind, x, 0));
+                    if (k.h(x, 39, 2) < 0.75) { k.set(x, 0, 2, heap(kind, x, 2)); if (k.h(x, 40, 2) < 0.4) k.set(x, 1, 2, heap(kind, x, 3)); }
+                }
+                k.put(0, 0, 1, B(cloth[0] + "_carpet"));
+                return false;
+            }
+            case 2 -> {
+                for (int x = 0; x < w; x++) {
+                    k.set(x, 0, 2, heap(kind, x, 2));
+                    k.set(x, 1, 2, x == 0 || x == w - 1 ? l.board : x % 2 == 0 ? B("bookshelf") : Inside.barrel());
+                    k.set(x, 2, 2, l.board);
+                    for (int z = 1; z < 3; z++) k.set(x, 3, z, bottom(l.boardSlab));
+                    k.set(x, 2, 0, B(cloth[x & 1] + "_wool"));
+                    k.set(x, 3, 0, B(cloth[x & 1] + "_carpet"));
+                }
+                for (int x = 0; x < w; x += w - 1) for (int y = 0; y < 2; y++) k.set(x, y, 0, w == 3 && y == 0 ? l.board : l.fence);
+                return true;
+            }
+            default -> {
+                for (int x = 0; x < w; x++) for (int z = 0; z < 2; z++) k.set(x, 0, z, bed);
+                for (int x = 0; x < w; x += Math.max(2, w - 1)) k.set(x, 0, 2, Kit.shutter(B((l.frameWood.equals("bamboo") ? "jungle" : l.frameWood) + "_trapdoor"), Direction.SOUTH));
+                for (int x = 0; x < w; x++) {
+                    k.set(x, 1, 0, ware(kind, x, 0));
+                    k.set(x, 1, 1, B(cloth[x & 1] + "_wool"));
+                    k.set(x, 2, 1, B(cloth[x & 1] + "_wool"));
+                    k.set(x, 2, 0, B(cloth[x & 1] + "_wool"));
+                    k.set(x, 3, x == 0 || x == w - 1 ? 1 : 0, B(cloth[x & 1] + "_carpet"));
+                }
+                return false;
+            }
+        }
+    }
+
+    /** A stall: one of ten stands, one of seven trades, one of seven pairs of colours. */
     private void stall() {
         double q = k.roll(520);
         int kind = (int) (7 * k.roll(521));
         String[][] pairs = {{"red", "white"}, {"blue", "white"}, {"green", "white"}, {"yellow", "white"}, {"orange", "brown"}, {"white", "light_gray"}, {"cyan", "white"}};
         String[] cloth = pairs[(int) (k.roll(522) * pairs.length)];
         double mat = warm ? 0.42 : 0.24;
-        int c = w / 2;
-        if (q < mat) {   // goods on a mat, the seller on a cushion under a small awning
+        int c = w / 2, booth = (int) (8 * k.roll(523));
+        if (booth < 4 && !booth(booth, kind, cloth)) return;
+        if (booth < 4) q = 0.6;
+        else if (q < mat) {   // goods on a mat, the seller on a cushion under a small awning
             for (int x = 0; x < w; x++) for (int z = 0; z < 2; z++) { boolean pile = z == 1 && k.h(x, 32, z) < 0.6; k.set(x, 0, z, pile ? heap(kind, x, z) : B(cloth[(x + z) & 1] + "_carpet")); }
             for (int x : new int[]{0, w - 1}) for (int y = 0; y < 2; y++) k.set(x, y, 2, l.fence);
             for (int x = 0; x < w; x++) k.set(x, 2, 2, bottom(l.boardSlab));
@@ -215,7 +268,8 @@ final class Stands {
             return;
         }
         boolean slope = q >= 0.42 && q < 0.55, ridge = q < 0.42;
-        if (slope) {   // an awning that falls to the front
+        if (booth < 4) ;   // stands already
+        else if (slope) {   // an awning that falls to the front
             for (int x : new int[]{0, w - 1}) for (int z : new int[]{0, d - 1}) for (int y = 0; y < (z == 0 ? 2 : 3); y++) k.set(x, y, z, w == 3 && z == 0 && y == 0 ? l.board : l.fence);
             for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) {
                 if (z == 0) { k.set(x, 2, z, B(cloth[x & 1] + "_wool")); continue; }

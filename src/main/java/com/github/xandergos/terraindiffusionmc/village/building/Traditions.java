@@ -56,6 +56,9 @@ final class Traditions {
         for (BuildingType t : new BuildingType[]{BuildingType.SMELTER, BuildingType.QUARRY, BuildingType.BRICKWORKS, BuildingType.CHARCOAL_BURNERS, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS,
                 BuildingType.FISH_RACKS, BuildingType.NET_SHED}) BuildingCatalogue.register(t, Outwork::draw);
         BuildingCatalogue.register(BuildingType.WAREHOUSE, Depot::draw);
+        BuildingCatalogue.register(BuildingType.BURIAL_GROUND, Rest::draw);
+        BuildingCatalogue.register(BuildingType.HILL_CHAPEL, Hill::draw);
+        BuildingCatalogue.register(BuildingType.OLD_CHURCH, Relic::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.ARMOURY, BuildingType.GUARDROOM}) BuildingCatalogue.register(t, Quarters::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.BARRACKS, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Guard::draw);
         BuildingCatalogue.register(BuildingType.INN, Hostels::draw);

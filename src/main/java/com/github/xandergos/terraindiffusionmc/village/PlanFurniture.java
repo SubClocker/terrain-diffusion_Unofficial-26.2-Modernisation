@@ -347,6 +347,7 @@ abstract class PlanFurniture extends PlanSquares {
         if (b.shut > 0) p.notes.add(b.shut + " of " + b.walled + " parcels open only through the house");
         draw(1, 0);
         squareThings(count());
+        for (Quay q : quays) if (!q.land) wall(q);   // all of them first: where two meet, the wall of one clears the edge of the other
         for (int k = 0; k < quays.size(); k++) {
             // nothing is stacked up where a street comes out on the quay
             for (Way w : ways) for (int e = 0; e < w.r.n; e += Math.max(1, w.r.n - 1)) {
@@ -359,7 +360,6 @@ abstract class PlanFurniture extends PlanSquares {
                 if (q.length() > 0) terraces.wall(q);
                 continue;
             }
-            wall(q);
             QuayLife.develop(this, q, count(), k);
             QuayLife life = new QuayLife(this, q, count(), k);
             life.run();
@@ -373,6 +373,7 @@ abstract class PlanFurniture extends PlanSquares {
         lamps();
         if (tr != Tradition.NORTH_COAST) avenues(tr);
         signpost();
+        Apart.tree(this);
         if (KeptTree.living()) new PlanTrees(this).plant(n);
         StreetLight light = new StreetLight(this, street);
         int dark = light.run();
@@ -967,7 +968,11 @@ abstract class PlanFurniture extends PlanSquares {
         if (entries.isEmpty()) return;
         double cx = midX(), cz = midZ();
         List<Things.Way> all = new ArrayList<>();
-        for (Entry e : entries) all.add(new Things.Way(SettlementNames.of(e.link().other(s)), e.link().length() + Math.hypot(e.x() - cx, e.z() - cz) + e.link().other(s).coreRadius() + RoadNetwork.JOINT, Math.atan2(e.z() - cz, e.x() - cx)));
+        for (Entry e : entries) {
+            boolean toA = s.id() != e.link().a.id();
+            Things.Way w = RoadWorks.to(e.link(), toA, toA ? e.link().length() : 0, Math.atan2(e.z() - cz, e.x() - cx));
+            all.add(new Things.Way(w.name(), w.blocks() + Math.hypot(e.x() - cx, e.z() - cz), w.about(), w.angle()));
+        }
         int mid = l.y((int) Math.floor(cx), (int) Math.floor(cz));
         for (int r = 2; r < 32; r++)
             for (int a = 0; a < 16; a++) {

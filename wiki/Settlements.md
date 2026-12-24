@@ -305,6 +305,21 @@ heart (the square, the bridge or the landing) along the streets it already has, 
   the river bank or the coast, which serve as streets (see [Quays](#quays)).
 - Every building faces a street, a square, a quay or its yard, and its door can be reached from there without a jump.
 
+### The models behind it
+
+The way a place grows follows published models of old towns and villages. What was changed, and why:
+
+| From | Taken | Changed |
+|---|---|---|
+| Emilien, Bernhardt, Peytavie, Cani and Galin 2012, *Procedural generation of villages on arbitrary terrains* | a house is seeded where company, access, slope, water and a commanding place please it, joins the streets by the cheapest path, then takes its parcel | houses have fixed sizes on the block grid, so the seed is accepted together with its house; seeds are drawn along the streets more often than on open ground |
+| Courtat, Gloaguen and Douady 2011, *Mathematics and morphogenesis of the city* | the best of several draws is taken, and how many are compared stands for how orderly a place is; a second number for how often lanes close to blocks | one pair of numbers for each place, drawn when it is founded |
+| Barthelemy and Flammini 2008, *Modeling urban street patterns* | two houses near each other share one lane that forks between them | only in places of more than 30 houses, and the path follows the ground instead of a straight line |
+| Conzen 1960, *Alnwick, Northumberland* | long narrow plots, filled from the back lanes and later divided | from memory, the book was not at hand |
+| Hillier and Hanson 1984, *The social logic of space* | in hamlets, houses that join their open ground instead of standing on a street | after the idea, from memory |
+| von Thünen 1826; Chisholm 1962; Vita-Finzi and Higgs 1970 | each field gets the use that pays best after the way to it, and the way is measured in walking time | from memory; the figures are choices of the mod |
+
+Widths, distances, the numbers of houses and how often something comes are choices of the mod where no source is named.
+
 ### Walls, hedges and fences
 
 - Between two parcels stands one boundary, joined to the house corners, with a gate towards the street. Which kind it is
@@ -439,6 +454,16 @@ Houses fill most plots. Special buildings come at a number of buildings and agai
 | Hotel | 42 | 60 | |
 | Tenements, houses with a passage under them | 30 to 36 | 15 to 26 | closed hearts of towns founded for 50 and more |
 
+**A little apart from the houses** stand
+
+- the **burial ground**, one at every place of 14 buildings and more: at the edge, on a lane, dry, above the reach of floods and
+  at least 24 blocks from any well;
+- a **chapel on a hill** at about a third of the places that have a hill 4 to 10 blocks high within 60 blocks of the outer
+  houses, with a path up to it;
+- what is left of an **older church** out in the fields, at about one in six places from 20 buildings on, rarely in the desert and
+  the savanna, and never where a hill chapel, a monastery or a castle ruin stands near;
+- a small **chapel on the quay** of some harbour towns.
+
 **Trades.** A place takes up to six, at 5, 11, 19, 28, 36 and 46 buildings, and only what its ground feeds: a mine where the
 rock below really holds ore (with a smelter beside it), a quarry on a slope of hard rock, a brickworks or a pottery in
 soft ground by a river, a sawmill where a stream runs out of a wood, charcoal burners in the woods, peat cutting in cold
@@ -491,7 +516,7 @@ common kinds of rural building.
 |---|---|
 | Cottage, hut, croft | One room under a gable, hip or turf roof; with a porch, a lean-to, an open passage between two rooms, on legs over a store, dug into the slope, with a rounded end; round huts, domes, vaults, stepped mud houses and a room on the roof in dry country. A croft puts the byre in line with the house |
 | House, farmhouse | Low ones as a long range, in L, T, U or court form, two ranges side by side or in line, groups of round huts; others with an upper floor, jetty, gallery or bay. In dry country walls of clay with painted bands, limewash, wind towers, domes and shades on the roof. The farmhouse adds a byre and a composter (farmer) |
-| Row house, shop house | Closed fronts with gable or eaves to the street, jetties, arcades, up to four floors; a shop shows its trade in the window and by its sign. In dry country the house may lie behind a wall with a gate |
+| Row house, shop house | Closed fronts with gable or eaves to the street, jetties, arcades, up to four floors; a shop shows its trade in the window and by its sign. In dry country the house may lie behind a wall, with a gate under a small roof, under a gable or between two high pillars |
 | Tall house | Two to four storeys, stone or arcaded ground floor, stair, often a jetty; beside a yard with a gate or behind a forecourt; low and spreading in savanna and steppe |
 | Tower house | High and narrow, square or round, one or two towers, with a low house at its foot, battlements, a hoarding or a pitched roof; living rooms one above the other |
 | Tavern | Two storeys with a taproom below and rooms above, a long hall with its gable to the street, a hall behind a covered walk, beside a yard with a gate, behind a forecourt with tables, or with its door at a street corner |
@@ -509,12 +534,13 @@ common kinds of rural building.
 | Watermill | On the bank, a cut leads the river under the wheel: behind the house, beside it, under a flume on posts or arches, two wheels in a row, a drop tower at the end of an aqueduct, or a lying wheel below a small house on legs. The house takes the forms of cottages and houses |
 | Sawmill | Open shed with a saw frame and a log on its carriage, the wheel behind it or at its side, some under a flume; logs come in on one end, boards leave on the other |
 | Windmill | Round tower, tower with a stage, eight-sided smock mill, post mill with its steps, small white tower with four arms of cloth and thin spars between them, tower beside the miller's house, and in dry country upright sails between walls on a flat roof. Sails of four lengths, upright or stopped slantwise, spread, half furled or bare |
-| Quarry, mine, smelter, brickworks, charcoal burners, peat cutting, salt pans, fish racks, net shed | Each in a few layouts: pits of uneven outline with a crane, adits and shafts with a winding frame, halls with one or two furnaces, drying sheds round a kiln, clamps in the wood, cut banks of peat, pans with a boiling house, racks and nets by the water |
-| Watchtower | Square with a gallery under a roof or with battlements, round, of timber on four legs with a room at its foot, or low and wide |
-| Gatehouse | A room over the passage, two towers, a high one of several floors, of timber, or an arch with a bell |
-| Barracks, army camp | Quarters round or beside a drill yard with a gate, or a single range; camps of round, ridged or flat tents inside a palisade, a bank or a dry wall |
+| Quarry | An uneven pit with benches, steps cut dead straight for squared blocks, a trench beside its heap of waste, a small pit beside an old one full of water, or a shallow bowl of loose stone; a ramp down one side, a crane or a sledge, the mason's place |
+| Mine, smelter, brickworks, charcoal burners, peat cutting, salt pans, fish racks, net shed | Each in a few layouts: adits and shafts with a winding frame, halls with one or two furnaces, drying sheds round a kiln, round stacks, long clamps or a stone oven in the wood, cut banks, narrow cuts or a flooded pit of peat, pans with a boiling house, racks and nets by the water |
+| Watchtower | Square with a gallery under a roof or with battlements, round, of timber on four legs with a room at its foot, or low and wide; the watch has a bed and, where winters are cold, a fire |
+| Gatehouse | A room over the passage, two towers, a high one of several floors, of timber, or an arch with a bell; the arch low or tall, the passage flat or vaulted; before the wall buttresses, a cornice, a small roof or a bay over the arch; roofs along the street or with a gable to it, or battlements, some on brackets |
+| Barracks, army camp | Quarters round or beside a drill yard with a gate, or a single range, with a ceiling and a second fireplace in large ones where winters are cold; camps of round, ridged or flat tents inside a palisade, a bank or a dry wall |
 | Armoury, guardroom | Small ranges that stand alone or lean on a wall; racks, chests and a grindstone (weaponsmith), or a table by the fire |
-| Market stall | Cloth over a counter, a ridge of cloth, boards on posts, a parasol, a hand cart or a mat on the ground; one kind of goods at each |
+| Market stall | Cloth over a counter, a ridge of cloth, boards on posts, a parasol, a tent, a booth with shelves, a hooded wagon, open tables, a hand cart or a mat on the ground; one kind of goods at each |
 | Well | Open shaft with a kerb, a wheel or a sweep over it, a roof on posts, or a closed well house |
 
 ### Villagers and animals
@@ -556,7 +582,8 @@ parapet. In very steep country a road may still end or climb by a full step.
 half the span where the banks allow it), a row of an odd number of arches over wide rivers with pointed piers, timber
 trestles in the north, the tropics and poor country, now and then a roofed one, planks over brooks, rope bridges over gorges
 for footpaths, and fords where the water is knee deep. Abutments
-stand in the bank and rivers run on between the piers. Some large ones have a toll house. Masonry proportions follow old
+stand in the bank and rivers run on between the piers. Where a raised road stands in the water between two bridges its sides are
+stone. A road that comes to water too wide for a bridge ends on the shore, most often at a landing stage with a boat. Some large ones have a toll house. Masonry proportions follow old
 stone bridges round the Black Sea.
 
 **Footbridges.** People on foot cross small streams (1 to 10 blocks wide) on footbridges. There are eleven kinds: one log or
@@ -587,8 +614,10 @@ The kinds, distances and numbers are choices of the mod, not measured from real 
   first way out of a place;
 - milestones every 250 blocks from the first of the two places, shrines, benches under a tree, troughs, springs, a broken
   cart, boulders, cattle on the verge;
-- a signpost with names and distances where roads part. One metre is one block there; below one kilometre the distances
-  are rounded to 50 m, above to 100 m. A place may stand some hundred blocks off its listed position, so a sign can be wrong by that much.
+- a signpost with names and distances where roads part. One metre is one block there. On the last stretch before a place the
+  distance is measured along the road, rounded to 50 m below one kilometre and to 100 m above. Farther out a place is only
+  known to within some hundred blocks, so the sign says "about 3 km", rounded by how far the place may stand from where it is
+  listed (500 m or 1 km at the usual scale). Milestones do the same.
 
 **Names.** A place has one name from the start and keeps it, also when it grows: on its own board, on the signposts of
 its neighbours, on the maps and in the commands. A monastery has a board beside the way near its gate.

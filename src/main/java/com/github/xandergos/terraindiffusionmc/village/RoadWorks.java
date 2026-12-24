@@ -173,6 +173,11 @@ final class RoadWorks {
 
     // ================================================================================================= stops
 
+    /** Whether that end of a road is a monastery or a castle: nobody else lives near one. */
+    private static boolean alone(SettlementIndex.Settlement s) {
+        return MonasteryRoads.is(s) || CastleRoads.is(s);
+    }
+
     /** Houses and inns along a link, by distance from its first settlement. */
     static List<Stop> stops(RoadNetwork.Link k) {
         List<Stop> out = new ArrayList<>();
@@ -186,6 +191,7 @@ final class RoadWorks {
         for (int i = 0; i * gap < len; i++) {
             double arc = (i + 0.15 + 0.7 * u(k.key, i, 94)) * gap, d = Math.min(arc, len - arc);
             if (d < 36 || u(k.key, i, 95) > (d < 300 ? 0.68 : 0.45)) continue;
+            if (arc < 300 && alone(k.a) || len - arc < 300 && alone(k.b)) continue;
             boolean close = false;
             for (Stop s : out) if (Math.abs(s.arc - arc) < 90) close = true;
             if (close) continue;
@@ -453,7 +459,7 @@ final class RoadWorks {
                         RoadTile.End g = q == 0 ? o.in : o.out;
                         if (g == null || g.bare == null || g.bare.id() != end.bare.id()) continue;
                         RoadNetwork.Link k = o.pass.link();
-                        all.add(new Things.Way(SettlementNames.of(q == 0 ? k.b : k.a), k.length() + (q == 0 ? k.b : k.a).coreRadius() + RoadNetwork.JOINT, o.r.heading(q == 0 ? Math.min(6, o.r.n - 1) : Math.max(0, o.r.n - 7)) + (q == 0 ? 0 : Math.PI)));
+                        all.add(to(k, q == 1, q == 0 ? 0 : k.length(), o.r.heading(q == 0 ? Math.min(6, o.r.n - 1) : Math.max(0, o.r.n - 7)) + (q == 0 ? 0 : Math.PI)));
                         big |= o.cls() <= RoadNetwork.TRUNK;
                     }
                 long h = SettlementIndex.mix(end.bare.seed(), 0xC4055, 1);
@@ -581,10 +587,10 @@ final class RoadWorks {
             RoadNetwork.Link m = o.pass.link();
             double oh = o.r.heading(oi), oa = o.arcAt(oi), wa = w.arcAt(i), wh = w.r.heading(Math.max(2, Math.min(w.r.n - 3, i)));
             List<Things.Way> all = new ArrayList<>();
-            all.add(new Things.Way(SettlementNames.of(m.b), rest(m.b, m.length() - oa), oh));
-            all.add(new Things.Way(SettlementNames.of(m.a), rest(m.a, oa), oh + Math.PI));
-            if (e == 0) all.add(new Things.Way(SettlementNames.of(k.b), rest(k.b, k.length() - wa), wh));
-            else all.add(new Things.Way(SettlementNames.of(k.a), rest(k.a, wa), wh + Math.PI));
+            all.add(to(m, false, oa, oh));
+            all.add(to(m, true, oa, oh + Math.PI));
+            if (e == 0) all.add(to(k, false, wa, wh));
+            else all.add(to(k, true, wa, wh + Math.PI));
             post(w, i, all);
         }
     }
@@ -613,8 +619,14 @@ final class RoadWorks {
         return true;
     }
 
-    private static double rest(SettlementIndex.Settlement s, double arc) {
-        return arc + s.coreRadius() + RoadNetwork.JOINT;
+    /** Blocks from a point of a road to the middle of the place at one of its ends. */
+    static double rest(RoadNetwork.Link k, boolean toA, double arc) {
+        return k.left(toA, arc) + (toA ? k.a : k.b).coreRadius() + RoadNetwork.JOINT;
+    }
+
+    /** What a signpost says on a road at a point of it: the place at its beginning or its end, how far, and where to. */
+    static Things.Way to(RoadNetwork.Link k, boolean toA, double arc, double angle) {
+        return new Things.Way(SettlementNames.of(toA ? k.a : k.b), rest(k, toA, arc), k.about(toA, arc), angle);
     }
 
     // ================================================================================================= along the road
@@ -663,7 +675,7 @@ final class RoadWorks {
             int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * off), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * off), y = t.ground(x, z);
             if (!inner(x, z, KEEP) || !l.free(x, z) || l.taken(x, z) || Math.abs(y - w.r.y[i]) > 1.6) continue;
             boolean big = k.a.buildings() > k.b.buildings();
-            Things.milestone(l, x, z, y, Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5)), SettlementNames.of(big ? k.a : k.b), Things.distance(big ? rest(k.a, q * 250.0) : rest(k.b, k.length() - q * 250.0)), pal);
+            Things.milestone(l, x, z, y, Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5)), SettlementNames.of(big ? k.a : k.b), Things.distance(rest(k, big, q * 250.0), k.about(big, q * 250.0)), pal);
         }
     }
 
@@ -747,15 +759,26 @@ final class RoadWorks {
         Palette pal = pals[w.order];
         if (!ditched(k, pal)) return;
         Route r = w.r;
-        for (int side = -1; side <= 1; side += 2)
-            for (int i = 0; i < 2 * r.n - 1; i++) {
-                double f = i / 2.0;
-                int a = (int) f, b = Math.min(r.n - 1, a + 1);
-                if (r.spanAt(a) != null || r.spanAt(b) != null || a < 3 && w.in != null && w.in.edge < 0 || a > r.n - 4 && w.out != null && w.out.edge < 0) continue;
-                double h = r.heading(a), off = r.p.half + 1.9, cx = r.x[a] + (f - a) * (r.x[b] - r.x[a]), cz = r.z[a] + (f - a) * (r.z[b] - r.z[a]), arc = w.arcAt(a) + (f - a) * w.rate;
-                int x = (int) Math.floor(cx - Math.sin(h) * side * off), z = (int) Math.floor(cz + Math.cos(h) * side * off), g = t.ground(x, z);
-                if (!l.free(x, z) || l.taken(x, z) || g > r.y[a] + 0.6 || g < r.y[a] - 1.6 || t.ground(x + 1, z) < g || t.ground(x - 1, z) < g || t.ground(x, z + 1) < g || t.ground(x, z - 1) < g) continue;
-                double over = Math.floorMod((int) Math.floor(arc) + side * 9, 41);
+        for (int side = -1; side <= 1; side += 2) {
+            int[][] at = new int[2 * r.n - 1][];
+            for (int i = 0; i < at.length; i++) at[i] = ditch(w, i, side);
+            // a short piece between two gaps would only be a pit; one that goes on in the next tile is left to its length there
+            double least = 16 / Math.max(0.1, w.rate) * 2;
+            for (int i = 0; i < at.length; ) {
+                if (at[i] == null) {
+                    i++;
+                    continue;
+                }
+                int from = i, last = i;
+                for (; i < at.length && i - last <= 8; i++) if (at[i] != null) last = i;
+                boolean on = from < 8 && w.in != null && w.in.edge >= 0 || last > at.length - 9 && w.out != null && w.out.edge >= 0;
+                if (!on && last - from < least) for (int e = from; e <= last; e++) at[e] = null;
+            }
+            for (int i = 0; i < at.length; i++) {
+                if (at[i] == null) continue;
+                int a = i / 2, x = at[i][0], z = at[i][1], g = t.ground(x, z);
+                if (l.taken(x, z)) continue;
+                double arc = w.arcAt(a) + (i / 2.0 - a) * w.rate, over = Math.floorMod((int) Math.floor(arc) + side * 9, 41);
                 if (over < 3) l.o.set(x, g - 1, z, pal.dressedSlab().setValue(net.minecraft.world.level.block.SlabBlock.TYPE, net.minecraft.world.level.block.state.properties.SlabType.TOP));
                 else {
                     double n = Layout.noise(x, z, 7, k.key), fine = u(k.key, x, z);
@@ -766,6 +789,19 @@ final class RoadWorks {
                 l.take(x, z);
                 l.claim(x, z, Layout.FENCE, 2 * g, 1000);
             }
+        }
+    }
+
+    /** Where the ditch runs beside a half step of a road, or null where there can be none. */
+    private int[] ditch(RoadTile.Way w, int i, int side) {
+        Route r = w.r;
+        double f = i / 2.0;
+        int a = (int) f, b = Math.min(r.n - 1, a + 1);
+        if (r.spanAt(a) != null || r.spanAt(b) != null || a < 3 && w.in != null && w.in.edge < 0 || a > r.n - 4 && w.out != null && w.out.edge < 0) return null;
+        double h = r.heading(a), off = r.p.half + 1.9, cx = r.x[a] + (f - a) * (r.x[b] - r.x[a]), cz = r.z[a] + (f - a) * (r.z[b] - r.z[a]);
+        int x = (int) Math.floor(cx - Math.sin(h) * side * off), z = (int) Math.floor(cz + Math.cos(h) * side * off), g = t.ground(x, z);
+        if (!l.free(x, z) || l.taken(x, z) || g > r.y[a] + 0.6 || g < r.y[a] - 1.6 || t.ground(x + 1, z) < g || t.ground(x - 1, z) < g || t.ground(x, z + 1) < g || t.ground(x, z - 1) < g) return null;
+        return new int[]{x, z};
     }
 
     private void rim(RoadTile.Way w, Edge e, int x, int z, double road, double arc, int side, Set<Long> seen) {
