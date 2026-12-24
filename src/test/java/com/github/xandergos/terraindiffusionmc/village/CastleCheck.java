@@ -69,6 +69,7 @@ public final class CastleCheck {
     static final class Case {
         final CastleGrounds.Land l;
         final CastlePlan p;
+        final Castles.Site s;
         final int x0, y0, z0, nx, ny, nz;
         final BlockState[] b;
         final double[][] f;
@@ -81,6 +82,7 @@ public final class CastleCheck {
         Case(CastleGrounds.Land l, Castles.Site s, CastlePlan p) {
             this.l = l;
             this.p = p;
+            this.s = s;
             int r = s.radius() + 56, ax = Integer.MAX_VALUE, az = ax, bx = Integer.MIN_VALUE, bz = bx, lo = 999, hi = 0;
             for (int z = l.cz - r; z < l.cz + r; z++) for (int x = l.cx - r; x < l.cx + r; x++) if (p.walled(x, z)) { ax = Math.min(ax, x); az = Math.min(az, z); bx = Math.max(bx, x); bz = Math.max(bz, z); lo = Math.min(lo, l.g(x, z)); }
             final int M = 24;   // wall, ditch and the first piece of the way
@@ -157,13 +159,7 @@ public final class CastleCheck {
         }
 
         /** Who lives and stands there: never more than the fixed number for the size of the castle. */
-        void beings(Castles.Holder who) {
-            int guards = 0, people = 0, animals = 0;
-            for (String s : l.beings) if (s.startsWith("villager ")) people++; else if (s.startsWith("iron_golem ") || s.startsWith("pillager")) guards++; else animals++;
-            int[] most = Castle.beings(who, p.stage);
-            count = new int[]{guards, people, animals};
-            for (int i = 0; i < 3; i++) if (count[i] > most[i]) bad.add("too many " + new String[]{"guards", "people", "animals"}[i] + ": " + count[i] + " of " + most[i]);
-        }
+        void beings(Castles.Holder who) { count = CastleCheck.beings(l, p, who, bad); }
 
         int[] count = new int[3];
 
@@ -172,6 +168,130 @@ public final class CastleCheck {
             if (p.gate().end() == null) bad.add("no way to the road");
             else if (p.wagons && p.steepest > CastlePlan.WAGON + 0.02) bad.add("wagon road too steep");
             else if (!p.wagons && who == Castles.Holder.TOWN && p.stage > 0) bad.add("only a footpath to a town's castle");
+        }
+
+        private static final java.util.Set<Block> EARTH = java.util.Set.of(Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.COARSE_DIRT, Blocks.ROOTED_DIRT, Blocks.PODZOL, Blocks.MUD, Blocks.DIRT_PATH, Blocks.GRAVEL, Blocks.SAND, Blocks.RED_SAND);
+
+        /** The top of the ground or of what stands on it as one full block. */
+        private int top(int x, int z) {
+            int y = l.g(x, z) + 14;
+            while (y > 0 && !Block.isShapeFullBlock(l.get(x, y - 1, z).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) && !l.get(x, y - 1, z).is(Blocks.DIRT_PATH) && !l.get(x, y - 1, z).is(Blocks.MUD)) y--;
+            return y;
+        }
+
+        /** Level of the floor of the barn that stands on a column: walls of turf, a ramp of earth above it are its own. */
+        private int barn(int x, int z) {
+            for (var s : p.sites) if (x >= s.minX() && z >= s.minZ() && x < s.minX() + s.sizeX() && z < s.minZ() + s.sizeZ()) return s.groundY();
+            return Integer.MAX_VALUE;
+        }
+
+        int bare;
+
+        /** Along the way up, outside the walls, no step of bare earth is higher than one block that was not there before. */
+        void steps(int reach) {
+            java.util.Set<Long> near = new java.util.HashSet<>();
+            for (int z = l.cz - reach; z < l.cz + reach; z++) for (int x = l.cx - reach; x < l.cx + reach; x++) if (p.walled(x, z)) near.add(SettlementIndex.key(x >> 2, z >> 2));
+            int most = 0;
+            StringBuilder at = new StringBuilder();
+            for (int z = l.cz - reach; z < l.cz + reach; z++) for (int x = l.cx - reach; x < l.cx + reach; x++) {
+                if (!p.takes(x, z)) continue;
+                boolean by = false;
+                for (int b = -3; b <= 3 && !by; b++) for (int a = -3; a <= 3 && !by; a++) by = near.contains(SettlementIndex.key((x >> 2) + a, (z >> 2) + b));
+                if (by) continue;
+                int h = top(x, z);
+                for (Direction d : Direction.Plane.HORIZONTAL) {
+                    int ax = x + d.getStepX(), az = z + d.getStepZ(), h2 = top(ax, az), hi = Math.max(h, h2), lo = Math.min(h, h2), c = 0;
+                    if (hi - lo < 2 || hi - lo > 14 || hi - lo <= Math.abs(l.g(x, z) - l.g(ax, az))) continue;
+                    int own = h > h2 ? barn(x, z) : barn(ax, az);
+                    for (int y = lo; y < Math.min(hi, own); y++) if (EARTH.contains((h > h2 ? l.get(x, y, z) : l.get(ax, y, az)).getBlock())) c++;
+                    if (c < 2) continue;
+                    most = Math.max(most, c);
+                    if (bare++ < 6) at.append(at.isEmpty() ? "" : ", ").append(x - l.cx).append(' ').append(lo).append(' ').append(z - l.cz);
+                }
+            }
+            if (bare > 0) bad.add("bare steps of earth along the way: " + bare + ", up to " + most + " blocks, " + at);
+        }
+
+        /** Whether one gets into the barns by the way: to the cell before each great door, and up the ramp of one on two levels to its upper floor. */
+        void barns() {
+            for (var s : p.sites) {
+                if (s.type() != com.github.xandergos.terraindiffusionmc.village.building.BuildingType.BARN) continue;
+                int c = s.width() / 2, gy = s.groundY();
+                if (!Block.isShapeFullBlock(l.get(s.worldX(c, 5), gy + 3, s.worldZ(c, 5)).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) || !l.get(s.worldX(c, 7), gy + 4, s.worldZ(c, 7)).isAir()) continue;   // on one level
+                if (!goes(s.worldX(c, -1), gy, s.worldZ(c, -1), s.worldX(c, 7), gy + 4, s.worldZ(c, 7), s.minX() - 3, s.minZ() - 3, s.minX() + s.sizeX() + 3, s.minZ() + s.sizeZ() + 3)) bad.add("a ramp one cannot walk up: " + (s.worldX(c, 1) - l.cx) + " " + gy + " " + (s.worldZ(c, 1) - l.cz));
+                ramps++;
+            }
+        }
+
+        int ramps;
+
+        /** Level of somebody's feet in a cell of the land, NaN where nobody can stand. */
+        private double stand(int x, int y, int z) {
+            double[] a = facts(l.get(x, y, z)), up = facts(l.get(x, y + 1, z)), low = facts(l.get(x, y - 1, z));
+            if (a[1] == 0 && !(a[0] <= 0.5 && a[3] > 0) || up[1] == 0) return Double.NaN;
+            return a[1] == 0 ? y + a[0] : low[3] == 0 ? Double.NaN : y - 1 + low[0];
+        }
+
+        /** Whether one walks from near one cell to near another within a rectangle, one block up at a time. */
+        private boolean goes(int x, int y, int z, int tx, int ty, int tz, int x0, int z0, int x1, int z1) {
+            java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+            java.util.Set<Long> had = new java.util.HashSet<>();
+            for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) for (int v = y - 1; v <= y + 1; v++) if (!Double.isNaN(stand(x + a, v, z + b)) && had.add(BlockPos.asLong(x + a, v, z + b))) q.add(new int[]{x + a, v, z + b});
+            while (!q.isEmpty()) {
+                int[] c = q.poll();
+                if (Math.abs(c[0] - tx) + Math.abs(c[2] - tz) < 2 && Math.abs(c[1] - ty) < 2) return true;
+                for (Direction d : Direction.Plane.HORIZONTAL) for (int v = c[1] - 3; v <= c[1] + 1; v++) {
+                    int nx = c[0] + d.getStepX(), nz = c[2] + d.getStepZ();
+                    if (nx < x0 || nz < z0 || nx >= x1 || nz >= z1) continue;
+                    double h = stand(nx, v, nz);
+                    if (Double.isNaN(h) || h - stand(c[0], c[1], c[2]) > 1.01 || !had.add(BlockPos.asLong(nx, v, nz))) continue;
+                    q.add(new int[]{nx, v, nz});
+                }
+            }
+            return false;
+        }
+
+        /** Steps on foot from the road's end to the column before the first gate, over what was built for the way alone and never more than a block up or down; -1 where it breaks off. */
+        int path = -1;
+
+        /** Looks whether the way has no gap from the road's end, wherever that lies, to the first gate. */
+        void path() {
+            CastlePlan.Gate g = p.gate();
+            int[] e = {s.road().x(), s.road().z()};
+            java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+            java.util.Set<Long> had = new java.util.HashSet<>();
+            for (int z = e[1] - 2; z <= e[1] + 2; z++) for (int x = e[0] - 2; x <= e[0] + 2; x++) if (p.takes(x, z)) for (int y = l.g(x, z) - 8; y <= l.g(x, z) + 8; y++)
+                if (y >= top(x, z) - 1 && !Double.isNaN(stand(x, y, z)) && had.add(BlockPos.asLong(x, y, z))) q.add(new int[]{x, y, z, 0});
+            int[] last = q.isEmpty() ? null : q.peek();
+            double near = 1e9;
+            while (!q.isEmpty()) {
+                int[] c = q.poll();
+                if (Math.abs(c[0] - g.x()) <= 1 && Math.abs(c[2] - g.z()) <= 1 && Math.abs(c[1] - g.y()) < 2) { path = c[3]; return; }
+                double far = Math.hypot(c[0] - g.x(), c[2] - g.z()), at = stand(c[0], c[1], c[2]);
+                if (far < near) { near = far; last = c; }
+                for (Direction d : Direction.Plane.HORIZONTAL) for (int y = c[1] - 1; y <= c[1] + 1; y++) {
+                    int x = c[0] + d.getStepX(), z = c[2] + d.getStepZ();
+                    if (!p.takes(x, z) || p.walled(x, z)) continue;
+                    double h = stand(x, y, z);
+                    if (Double.isNaN(h) || Math.abs(h - at) > 1.01 || !had.add(BlockPos.asLong(x, y, z))) continue;
+                    q.add(new int[]{x, y, z, c[3] + 1});
+                }
+            }
+            bad.add(last == null ? "no way at the road's end" : "a gap in the way " + Math.round(near) + " blocks before the gate, at " + (last[0] - l.cx) + " " + last[1] + " " + (last[2] - l.cz));
+        }
+
+        /** A column of the way far from the walls and from the barns; null where there is none. */
+        int[] lane() {
+            for (int r = 26; r < 170; r++) for (int z = l.cz - r; z <= l.cz + r; z++) for (int x = l.cx - r; x <= l.cx + r; x++) {
+                if (Math.max(Math.abs(x - l.cx), Math.abs(z - l.cz)) != r || !p.takes(x, z) || barn(x, z) != Integer.MAX_VALUE || top(x, z) > l.g(x, z) + 1) continue;
+                if (far(x, z)) return new int[]{x, top(x, z), z};
+            }
+            return null;
+        }
+
+        boolean far(int x, int z) {
+            for (int b = -20; b <= 20; b += 2) for (int a = -20; a <= 20; a += 2) if (p.walled(x + a, z + b)) return false;
+            return true;
         }
 
         void loose() {
@@ -244,6 +364,8 @@ public final class CastleCheck {
     private static Case look(CastleGrounds.Land l, Castles.Site s, CastlePlan p) {
         Case c = new Case(l, s, p);
         c.walk();
+        c.steps(CastleStand.window(s));
+        c.barns();
         c.loose();
         c.dark();
         return c;
@@ -285,6 +407,45 @@ public final class CastleCheck {
         return wrong > 0 ? 1 : 0;
     }
 
+    /** Counts guards, people and animals of a castle; too many of them are a fault. */
+    private static int[] beings(CastleGrounds.Land l, CastlePlan p, Castles.Holder who, List<String> bad) {
+        int guards = 0, people = 0, animals = 0;
+        for (String s : l.beings) if (s.startsWith("villager ")) people++; else if (s.startsWith("iron_golem ") || s.startsWith("pillager")) guards++; else animals++;
+        int[] most = Castle.beings(who, p.stage), count = {guards, people, animals};
+        for (int i = 0; i < 3; i++) if (count[i] > most[i]) bad.add("too many " + new String[]{"guards", "people", "animals"}[i] + ": " + count[i] + " of " + most[i]);
+        return count;
+    }
+
+    /** The same castle asked for four or ten times, as when its world is loaded again: the same blocks and the same beings each time, never more than its number. */
+    private static int again(java.io.PrintStream out) {
+        int wrong = 0;
+        for (Castles.Holder who : Castles.Holder.values()) for (int size = 0; size < 4; size++) {
+            Map<Long, BlockState> blocks = null;
+            java.util.Set<String> live = null;
+            String bad = "", had = "";
+            final int times = who == Castles.Holder.TOWN || who == Castles.Holder.PILLAGERS && size < 2 ? 4 : 10;
+            for (int turn = 0; turn < times; turn++) {
+                CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 501 + size, size, -7_000_000, 3_000_000);
+                Castles.Site s = CastleGrounds.site(l, size, size, 0.6, who);
+                CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.COAST, size));
+                if (p == null) { bad = "no room"; break; }
+                CastleGrounds.chunks(l, s, p, turn % 2 == 1);
+                List<String> many = new ArrayList<>();
+                int[] count = beings(l, p, who, many);
+                if (!many.isEmpty()) bad = many.toString();
+                java.util.Set<String> b = new java.util.HashSet<>(l.beings);
+                if (b.size() != l.beings.size()) bad = "two beings at one place";
+                if (blocks != null && (!blocks.equals(l.m) || !live.equals(b))) bad = "another castle at time " + (turn + 1);
+                blocks = l.m;
+                live = b;
+                had = java.util.Arrays.toString(count) + " of " + java.util.Arrays.toString(Castle.beings(who, p.stage));
+            }
+            out.println(who + " size " + size + ": guards, people, animals " + had + (bad.isEmpty() ? ", " + times + " times the same" : " WRONG: " + bad));
+            if (!bad.isEmpty()) wrong++;
+        }
+        return wrong > 0 ? 1 : 0;
+    }
+
     /** Whether the check notices what it is there for. */
     private static int broken(java.io.PrintStream out) {
         String[] want = {"", "out of reach", "dark", "hanging", "falling", "half a door", "water runs out"};
@@ -311,6 +472,73 @@ public final class CastleCheck {
             out.println((i == 0 ? "as built" : "made: " + want[i]) + ": " + (seen ? "as expected" : "NOT NOTICED") + " " + bad);
             if (!seen) missed++;
         }
+        {   // one guard more than the number
+            CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 401, 1, 7000, -9000);
+            CastlePlan p = CastleGrounds.plan(l, CastleGrounds.site(l, 1, 1, 0.6, Castles.Holder.TOWN), palette(Tradition.COAST, 1));
+            List<String> bad = new ArrayList<>();
+            for (int i = 0; i <= Castle.beings(Castles.Holder.TOWN, p.stage)[0]; i++) l.beings.add("iron_golem " + i + " 0 0");
+            beings(l, p, Castles.Holder.TOWN, bad);
+            out.println("made: one guard too many: " + (bad.size() == 1 ? "as expected" : "NOT NOTICED") + " " + bad);
+            if (bad.size() != 1) missed++;
+        }
+        for (int i = 0; i < 2; i++) {   // a trench three blocks deep across the way
+            CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 401, 1, 7000, -9000);
+            Castles.Site s = CastleGrounds.site(l, 1, 1, 0.6, Castles.Holder.TOWN);
+            CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.COAST, 1));
+            CastleGrounds.chunks(l, s, p, false);
+            Case c = new Case(l, s, p);
+            int[] w = c.lane();
+            if (i == 1) for (int z = w[2] - 6; z <= w[2] + 6; z++) for (int x = w[0] - 6; x <= w[0] + 6; x++) if (p.takes(x, z)) for (int y = w[1] - 6; y < w[1] + 6; y++) if (y >= c.top(x, z) - 3) l.m.put(BlockPos.asLong(x, y, z), Blocks.AIR.defaultBlockState());
+            c = new Case(l, s, p);
+            c.path();
+            boolean seen = i == 0 ? c.path > 0 && c.bad.isEmpty() : c.path < 0 && c.bad.size() == 1;
+            out.println((i == 0 ? "way as built, " + c.path + " steps: " : "made: a trench across the way: ") + (seen ? "as expected" : "NOT NOTICED") + " " + c.bad);
+            if (!seen) missed++;
+        }
+        // what the check lets pass at barns and in mud must not hide the real thing: a face of earth under a barn's edge, a ramp with a gap, mud on a block one too high
+        String[] at = {"as built", "earth under a barn's edge", "a ramp with a gap", "mud on a block"}, say = {"", "bare steps", "a ramp one cannot walk up", "bare steps"};
+        boolean found = false;
+        int tried = 0;
+        for (int seed = 0; seed < 30 && !found; seed++) {
+            Castles.Holder who = Castles.Holder.TOWN;
+            final int no = seed;
+            java.util.function.Supplier<Case> made = () -> {
+                CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 700 + no, 3, 9000 + 500 * no, -9000);
+                Castles.Site s = CastleGrounds.site(l, 3, 3, 0.6, who);
+                CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.WET_HILLS, 1));
+                if (p == null || p.sites.stream().noneMatch(q -> q.type() == com.github.xandergos.terraindiffusionmc.village.building.BuildingType.BARN && q.width() > 10 && q.depth() > 13)) return null;
+                CastleGrounds.chunks(l, s, p, false);
+                return new Case(l, s, p);
+            };
+            Case c = made.get();
+            final Case made0 = c;
+            if (c == null || c.lane() == null) continue;
+            c.barns();
+            tried++;
+            if (c.ramps == 0 || c.p.sites.stream().noneMatch(q -> q.type() == com.github.xandergos.terraindiffusionmc.village.building.BuildingType.BARN && q.width() > 10 && q.depth() > 13 && made0.far(q.worldX(q.width() / 2, 5), q.worldZ(q.width() / 2, 5)))) continue;
+            found = true;
+            for (int i = 0; i < 4; i++) {
+                c = made.get();
+                CastleGrounds.Land l = c.l;
+                var b = c.p.sites.stream().filter(q -> q.type() == com.github.xandergos.terraindiffusionmc.village.building.BuildingType.BARN && q.width() > 10 && q.depth() > 13).findFirst().get();
+                int gy = b.groundY();
+                BlockState dirt = Blocks.DIRT.defaultBlockState(), air = Blocks.AIR.defaultBlockState();
+                if (i == 1) for (int j = 2; j < 5; j++) {   // the ground beside the barn dug away three blocks deep, on both sides
+                    for (int side = -1; side <= b.width(); side += b.width() + 1) for (int y = gy - 3; y < gy + 1; y++) l.m.put(BlockPos.asLong(b.worldX(side, j), y, b.worldZ(side, j)), air);
+                    for (int side = 0; side < b.width(); side += b.width() - 1) for (int y = gy - 4; y < gy; y++) l.m.put(BlockPos.asLong(b.worldX(side, j), y, b.worldZ(side, j)), dirt);
+                }
+                if (i == 2) for (int x = 0; x < b.width(); x++) for (int j = 2; j < 5; j++) for (int y = gy; y < gy + 6; y++) l.m.put(BlockPos.asLong(b.worldX(x, j), y, b.worldZ(x, j)), air);
+                if (i == 3) { int[] w = c.lane(); l.m.put(BlockPos.asLong(w[0], w[1], w[2]), dirt); l.m.put(BlockPos.asLong(w[0], w[1] + 1, w[2]), Blocks.MUD.defaultBlockState()); }
+                c = new Case(l, c.s, c.p);
+                c.steps(CastleStand.window(c.s));
+                c.barns();
+                final int k = i;
+                boolean seen = i == 0 ? c.bad.isEmpty() : c.bad.stream().anyMatch(q -> q.startsWith(say[k]));
+                out.println((i == 0 ? "barn " : "made: ") + at[i] + ": " + (seen ? "as expected" : "NOT NOTICED") + " " + c.bad);
+                if (!seen) missed++;
+            }
+        }
+        if (!found) { out.println("no barn on two levels far from the walls at " + tried + " castles with a large barn, of 30: NOT TESTED"); missed++; }
         return missed > 0 ? 1 : 0;
     }
 
@@ -321,6 +549,7 @@ public final class CastleCheck {
         java.io.PrintStream out = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
         if (a.length > 0 && a[0].equals("stages")) System.exit(stages(out, a.length > 1 ? Integer.parseInt(a[1]) : 5));
         if (a.length > 0 && a[0].equals("broken")) System.exit(broken(out));
+        if (a.length > 0 && a[0].equals("again")) System.exit(again(out));
         int part = a.length > 0 ? Integer.parseInt(a[0]) : 0, of = a.length > 1 ? Integer.parseInt(a[1]) : 10;
         boolean all = a.length > 2 && a[2].equals("-v");
         int n = 0, broken = 0, none = 0, wrong = 0, small = 0, no = 0, deep = 0, tops = 0, lost = 0;
@@ -357,6 +586,9 @@ public final class CastleCheck {
             c.walk();
             c.beings(who);
             c.way(who);
+            c.path();
+            c.steps(CastleStand.window(s));
+            c.barns();
             ways.merge(p.kind(), 1, Integer::sum);
             lost += p.report.lost();
             for (int i = 0; i < 3; i++) most[i] = Math.max(most[i], c.count[i]);
@@ -378,6 +610,7 @@ public final class CastleCheck {
         out.printf("%d castles on made-up ground, %d without room, %d smaller than asked, %d with something wrong %s%n", n, none, small, wrong, kinds);
         out.printf("planned and drawn in %.0f ms on average, %.0f ms at most; walls at most %d blocks below their yard; ways for wagons at most 1 in %.1f; %d dark spots on tops where nobody walks%n", total / Math.max(1, n - none - broken), slowest, deep, 1 / Math.max(0.01, steep), tops);
         out.printf("ways %s; at most %d guards or pillagers, %d people, %d animals in one castle; %d parts of ruins and bands' castles are broken and given up%n", ways, most[0], most[1], most[2], lost);
+        out.println("drawn and not taken by the plan itself, for something in it cannot be reached: " + CastleGrounds.CAUGHT.size() + " " + CastleGrounds.CAUGHT);
         out.println("broken off: " + broken + " of " + n);
         System.exit(wrong + none + broken > 0 ? 1 : 0);
     }

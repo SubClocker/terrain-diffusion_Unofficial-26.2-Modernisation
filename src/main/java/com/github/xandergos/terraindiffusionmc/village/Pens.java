@@ -6,6 +6,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
@@ -43,6 +45,8 @@ final class Pens {
         final List<Mend> mends = new ArrayList<>();
         /** Fields that could not be closed, by number. */
         final TreeSet<Integer> open = new TreeSet<>();
+        /** Beasts of herds whose pasture a road has pushed away from under them, in columns of the world where it lies now. */
+        final List<Land.Beast> moved = new ArrayList<>();
     }
 
     private final ConcurrentHashMap<Long, Pen> pens = new ConcurrentHashMap<>();
@@ -141,6 +145,7 @@ final class Pens {
 
         void close(Pen pen) {
             for (Land.Beast b : p.land.beasts) if (in(b.x() + shift, b.z())) chunk(b.x() + shift, b.z());
+            follow(pen);
             // where a pasture goes on in the next tile somebody may come from there
             for (int k = 0; k < w; k++) {
                 rim(x0 + k, z0, 0, -1);
@@ -163,6 +168,45 @@ final class Pens {
                 for (BlockState s; !(s = get(x, y + of.size(), z)).getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty() && of.size() < 12; ) of.add(s);
                 pen.mends.add(new Mend(x, z, of.toArray(new BlockState[0])));
             }
+        }
+
+        /** Sends the herds of which nobody has found grass after their pastures. */
+        private void follow(Pen pen) {
+            TreeSet<Integer> met = new TreeSet<>();
+            for (int c : List.copyOf(from)) met.add(pasture(x0 + c % w, z0 + c / w));
+            // by number of the pasture: how far off its herd has found it
+            Map<Integer, int[]> off = new TreeMap<>();
+            for (Land.Beast b : p.land.beasts) {
+                int x = b.x() + shift, z = b.z();
+                if (!in(x, z)) continue;
+                FieldNet.Field home = p.land.net.at(b.x() + 0.5, z + 0.5);
+                if (!p.land.herded(home) || met.contains(home.index)) continue;
+                int[] by = off.get(home.index), at = grass(home.index, by == null ? x : x + by[0], by == null ? z : z + by[1], by == null ? 72 : 12);
+                if (by == null) off.put(home.index, by = at == null ? new int[]{1 << 20, 0} : new int[]{at[0] - x, at[1] - z});
+                if (at == null) continue;
+                pen.moved.add(new Land.Beast(at[0], at[1], b.type()));
+                from.add(i(at[0], at[1]));
+            }
+        }
+
+        /** The nearest column with grass well inside a pasture, in steps of three; null if there is none within {@code reach}. */
+        private int[] grass(int pasture, int x, int z, int reach) {
+            int[] best = null;
+            double least = reach + 0.5;
+            for (int r = 0; r < least; r += 3)
+                for (int a = -r; a <= r; a += 3)
+                    for (int k = 0; k < (r == 0 ? 1 : 4); k++) {
+                        int nx = x + (k == 0 ? a : k == 1 ? r : k == 2 ? -a : -r), nz = z + (k == 0 ? -r : k == 1 ? a : k == 2 ? r : -a);
+                        double d = Math.hypot(nx - x, nz - z);
+                        if (d >= least || !in(nx, nz) || pasture(nx, nz) != pasture) continue;
+                        boolean inside = true;
+                        for (Direction e : AROUND) inside &= in(nx + 2 * e.getStepX(), nz + 2 * e.getStepZ()) && pasture(nx + 2 * e.getStepX(), nz + 2 * e.getStepZ()) == pasture;
+                        int y = surface(nx, nz);
+                        if (!inside || waterSurface(nx, nz) != Integer.MIN_VALUE || !get(nx, y - 1, nz).is(Blocks.GRASS_BLOCK) || get(nx, y, nz).blocksMotion() || get(nx, y + 1, nz).blocksMotion()) continue;
+                        least = d;
+                        best = new int[]{nx, nz};
+                    }
+            return best;
         }
 
         private void rim(int x, int z, int dx, int dz) {

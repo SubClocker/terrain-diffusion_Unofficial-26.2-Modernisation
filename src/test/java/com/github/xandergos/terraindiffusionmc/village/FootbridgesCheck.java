@@ -455,6 +455,78 @@ public final class FootbridgesCheck {
         check(bad.isEmpty(), "every kind: walked without a jump, ground at both ends, water free, boats pass " + bad);
     }
 
+    /**
+     * A path that turns back beside the stream over the ground where the rail would end, with walls on its other side: shut by
+     * the post, open without it, and the rail over the water the same.
+     */
+    private static void turns() {
+        Terrain.Source was = Terrain.source;
+        Map<Footbridges.Kind, Integer> shut = new TreeMap<>();
+        List<String> wrong = new ArrayList<>();
+        int none = 0;
+        for (Footbridges.Kind k : Footbridges.Kind.values())
+            for (int span = 1; span <= 6; span++)
+                for (int form = 0; form < 24; form++) {
+                    boolean ax = form % 2 == 0;
+                    int wl = 62, sp = span, bank = form / 2 % 2, clear = form / 4 % 2 + 1;
+                    Terrain.source = (tx, tz, n) -> {
+                        Terrain t = new Terrain(tx, tz, n, n);
+                        for (int i = 0; i < n * n; i++) {
+                            int c = ax ? tx + i % n : tz + i / n, r = ax ? tz + i / n : tx + i % n;
+                            boolean in = c >= 100 && c < 100 + sp && r >= 99;
+                            t.g[i] = (short) (in ? wl - 2 : wl + bank);
+                            if (in) t.wy[i] = (short) wl;
+                        }
+                        return t;
+                    };
+                    Terrain.clear();
+                    Terrain t = Terrain.box(60, 60, 100, 100);
+                    Footbridges.Site s = Crossings.site(t, ax, 100, clear, 100);
+                    if (k == Footbridges.Kind.LOG && clear == 2 || k == Footbridges.Kind.STONES && span != 2) continue;
+                    Footbridges f = Footbridges.fit(t, s, k, new Footbridges.Job(palette(Tradition.INLAND), 0.3 + 0.1 * (form / 8), false, clear == 2, 31L * form + span));
+                    if (f == null || f.head(1) != s.to() + 1) continue;
+                    int h = f.head(1);
+                    int[][] at = {{h, 0}, {h + 1, 0}, {h, -1}, {h - 1, -2}, {h - 2, -2}}, walls = {{h + 2, 0}, {h + 2, -1}, {h + 1, -2}, {h + 2, -2}, {h, -3}, {h + 1, -3}, {h - 1, -3}, {h - 2, -3}};
+                    int m = s.span() + at.length, first = s.from();
+                    double[] x = new double[m], z = new double[m], y = new double[m];
+                    for (int i = 0; i < m; i++) {
+                        int c = i < s.span() ? first + i : at[i - s.span()][0], r = 100 + (i < s.span() ? 0 : at[i - s.span()][1]);
+                        x[i] = (ax ? c : r) + 0.5;
+                        z[i] = (ax ? r : c) + 0.5;
+                        y[i] = i < s.span() ? f.level(c) / 2.0 : wl + bank;
+                    }
+                    List<int[]> post = new ArrayList<>();
+                    f.posts((a, b, foot) -> !Footbridges.meets(x, z, a, b) || post.add(new int[]{a, b}));
+                    String what = k + " span " + span + " bank " + bank + " rows " + clear + (ax ? " x" : " z");
+                    World[] w = new World[2];
+                    for (int e = 0; e < 2; e++) {
+                        if (e == 1) f.leave((a, b, foot) -> Footbridges.meets(x, z, a, b));
+                        Layout l = new Layout(t);
+                        f.claim(l);
+                        f.build(l.o);
+                        for (int[] q : walls) for (int v = 0; v < 2; v++) l.o.set(ax ? q[0] : 100 + q[1], wl + bank + v, ax ? 100 + q[1] : q[0], Blocks.STONE.defaultBlockState());
+                        w[e] = new World();
+                        for (w[e].cx = 5; w[e].cx <= 7; w[e].cx++) for (w[e].cz = 5; w[e].cz <= 7; w[e].cz++) l.o.bake().draw(w[e], w[e].cx, w[e].cz);
+                        Set<String> bad = new TreeSet<>();
+                        walk(w[e], new Over(x, z, y, Set.of()), 0, m - 1, "there", bad);
+                        walk(w[e], new Over(x, z, y, Set.of()), m - 1, 0, "back", bad);
+                        // (over a kerb of half a block one can step)
+                        if (e == 0) post.removeIf(q -> w[0].rest(q[0] + 0.5, q[1] + 0.5, wl + bank + 3) <= wl + bank + STEP);
+                        if (bad.isEmpty() != (e == 1 && !f.hung() || post.isEmpty())) wrong.add(what + (e == 0 ? " with its post " : " without it ") + bad);
+                    }
+                    if (post.isEmpty()) none++;
+                    else shut.merge(k, 1, Integer::sum);
+                    // over the water nothing has changed
+                    for (int c = s.from(); c <= s.to(); c++)
+                        for (int r = 99; r <= 100 + clear; r++)
+                            for (int v = wl - 2; v < wl + 6; v++) if (w[0].see(ax ? c : r, v, ax ? r : c) != w[1].see(ax ? c : r, v, ax ? r : c)) wrong.add(what + " changed over the water");
+                }
+        Terrain.source = was;
+        Terrain.clear();
+        System.out.println("  a post in the way: " + shut + ", none there: " + none);
+        check(shut.size() >= 6 && wrong.isEmpty(), "a path that turns back beside the stream is shut by the post of a rail and open without it, the rail over the water unchanged " + wrong.stream().limit(12).toList());
+    }
+
     // ================================================================================================= villages
 
     private static short biome;
@@ -718,6 +790,7 @@ public final class FootbridgesCheck {
         SettlementListCheck.game(Path.of(args[0]));
         walker();
         kinds();
+        turns();
 
         SiteSurvey.source = (i, j, n) -> {
             float[][] d = new float[6][n * n];

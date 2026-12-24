@@ -107,7 +107,7 @@ final class Land {
 
     /** Whether a field has a hedge, wall or fence of its own. */
     boolean shut(FieldNet.Field f) {
-        return f != null && f.index < shut.length && shut[f.index];
+        return f != null && f.of != null && f.index < shut.length && shut[f.index];   // (what stands for a lane or for open land has no use and no number of its own)
     }
 
     /** Whether worked land lies in the chunk that begins at a column, or within {@code pad} blocks of it, by the net; roads may push it on ({@link Fields#near}). */

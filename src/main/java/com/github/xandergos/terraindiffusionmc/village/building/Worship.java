@@ -51,6 +51,7 @@ final class Worship {
 
     static void draw(BuildingSite s, BuildingCanvas c) {
         if (s.type() == BuildingType.WAYSIDE_CHAPEL && s.variant() > 0) { Wayside.draw(s, c); return; }
+        if (s.type() == BuildingType.CHAPEL && s.variant() > 2) { Chapels.draw(s, c); return; }
         if (!old(new Kit(s, c))) { Church.draw(s, c); return; }
         Worship b = new Worship(new Kit(s, c));
         if (b.size == 0) b.wayside();
