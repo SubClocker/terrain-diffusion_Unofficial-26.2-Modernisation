@@ -169,9 +169,11 @@ lidar ground of 1 m (windows of 900 m, walls of 50 to 62°): how far one can go 
 | Canyonlands | sandstone, bedded | 23 m | 14-60 m |
 | Zion | massive sandstone | 52 m | 26-113 m |
 
-The mod uses a mean of 19 m, and never less than three blocks. In sandstone beds 200 m thick and more, as at Zion, it is 30 m: with
-46 m, as measured there, more than a fifth of the tall steps would stand in faces wider than 12 blocks, against 9 % on the real
-ground in blocks. Real faces run aslant to the blocks as often as not and come out in shorter pieces. For the same reason the turn
+The mod uses a mean of 19 m, and never less than three blocks. In sandstone beds 200 m thick and more, as at Zion, it is 30 m.
+That is less than measured, on purpose. By the table a face at Zion is 2.4 times as wide as one in granite, which would be 46 m.
+But real faces run aslant to the blocks as often as not and come out in shorter pieces, while those of the mod run along them:
+with 46 m more than a fifth of the tall steps stand in faces wider than 12 blocks, with 30 m some 13 %, and on the real ground
+in the same blocks 9 %. For the same reason the turn
 into even faces is up to 65 % weaker where a wall runs aslant to the blocks: otherwise the corners between the faces are far too high.
 
 **Great faces.** In granite and gneiss, and more weakly in thick hard beds, the even slope between two ledges is taken up by
