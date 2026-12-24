@@ -144,17 +144,21 @@ public final class FarLandCheck {
         check(in > 1000 && dry == 0, "lakes");
         check(stray == 0, "land under water");
         check(apart == 0, "corners");
+        double[] off = new double[4];
         for (int r = 0; r < 4; r++) {
             FarRing g = end[r];
             for (int k = 0; k < N * N; k += 7) {
                 int i = k / N, j = k % N, edge = Math.min(Math.min(i, N - 1 - i), Math.min(j, N - 1 - j));
                 if (edge < FarRing.JOIN || nearShore((g.x0() + j * g.cell) * metresPerBlock, (g.z0() + i * g.cell) * metresPerBlock, 3 * g.cell * metresPerBlock)) continue;
-                double m = Math.max(0, metres((g.x0() + j * g.cell) * metresPerBlock, (g.z0() + i * g.cell) * metresPerBlock));
-                worst = Math.max(worst, Math.abs(g.height[k] * metresPerBlock - m));
+                // (the tiles for the rings farther out know nothing of the lakes)
+                double mx = (g.x0() + j * g.cell) * metresPerBlock, mz = (g.z0() + i * g.cell) * metresPerBlock;
+                double m = Math.max(0, r > FarGround.FINISHED ? hills(mx, mz) : metres(mx, mz));
+                off[r] = Math.max(off[r], Math.abs(g.height[k] * metresPerBlock - m));
             }
+            worst = Math.max(worst, off[r]);
         }
-        System.out.printf("%.2f m a block: %d steps, %d tiles; heights off by %.2f m at most; seams %.5f blocks; gaps or double ground %d; quickest move in view %.5f rad a second%n",
-                metresPerBlock, steps, land.made, worst, seam, gaps, jump);
+        System.out.printf("%.2f m a block: %d steps, %d tiles; heights off by %.2f m at most (by ring %s); seams %.5f blocks; gaps or double ground %d; quickest move in view %.5f rad a second%n",
+                metresPerBlock, steps, land.made, worst, java.util.Arrays.toString(java.util.Arrays.stream(off).map(v -> Math.rint(v * 100) / 100).toArray()), seam, gaps, jump);
         check(worst < 3, "heights");
         check(seam < 0.01, "seams");
         check(gaps == 0, "gaps");
