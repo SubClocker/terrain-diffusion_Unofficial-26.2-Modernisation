@@ -185,6 +185,14 @@ final class MonasteryRoads {
         return to != null && link(m, to).link() != null;
     }
 
+    /** {@link #leads} for one that is not on the list yet: only the land between is looked at, and nothing is kept. In its own frame. */
+    static boolean reaches(Monasteries.Monastery m) {
+        SettlementIndex.Placed to = to(m);
+        if (to == null) return false;
+        SettlementIndex.Settlement end = end(m, m.x(), m.z());
+        return RoadNetwork.makeLine(SettlementIndex.mix(to.s().id(), end.id(), 0x70AD), to.s(), end, -to.shiftX()) != null;
+    }
+
     /** The settlement a monastery has its road from, in the monastery's frame; null when there is none within {@value #FAR_KM} km. */
     static SettlementIndex.Placed to(Monasteries.Monastery m) {
         return to(m.x(), m.z(), m.near());
