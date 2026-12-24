@@ -389,17 +389,21 @@ abstract class PlanFurniture extends PlanSquares {
      */
     private void ends() {
         List<int[]> heads = new ArrayList<>(), walls = new ArrayList<>();
-        for (Way w : ways)
-            for (int e = 0; w.r.n > 1 && e <= 10 * (w.r.n - 1); e++) {   // (from one point of the line to the next it may cut a corner)
-                int i = Math.min(e / 10, w.r.n - 2);
-                double f = e / 10.0 - i;
-                int x = (int) Math.floor(w.r.x[i] + f * (w.r.x[i + 1] - w.r.x[i])), z = (int) Math.floor(w.r.z[i] + f * (w.r.z[i + 1] - w.r.z[i]));
+        List<double[][]> lines = new ArrayList<>();
+        for (Way w : ways) lines.add(new double[][]{java.util.Arrays.copyOf(w.r.x, w.r.n), java.util.Arrays.copyOf(w.r.z, w.r.n)});
+        for (Crossings.Path c : crossings.paths) lines.add(new double[][]{c.x(), c.z()});
+        for (double[][] w : lines)
+            for (int e = 0; w[0].length > 1 && e <= 40 * (w[0].length - 1); e++) {   // (from one point of the line to the next it may cut a corner)
+                int i = Math.min(e / 40, w[0].length - 2);
+                double f = e / 40.0 - i;
+                int x = (int) Math.floor(w[0][i] + f * (w[0][i + 1] - w[0][i])), z = (int) Math.floor(w[1][i] + f * (w[1][i + 1] - w[1][i]));
                 if (!t.in(x, z)) continue;
                 byte k = l.at(x, z);
                 if (k != Layout.BRIDGE && k != Layout.QUAY && k != Layout.QUAY_EDGE) continue;
                 int c = t.i(x, z), lv = l.lv[c], in = -1;
                 // the face of a stone bridge is a course higher than the carriageway: what is laid beside it is laid here
-                if (k == Layout.BRIDGE) for (int d : new int[]{1, -1, t.w, -t.w}) if (c + d >= 0 && c + d < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && l.lv[c + d] == lv - 2) in = c + d;
+                // (a face has the open on its other side; where the deck goes on there, it is a step of the deck itself)
+                if (k == Layout.BRIDGE) for (int d : new int[]{1, -1, t.w, -t.w}) if (Math.min(c + d, c - d) >= 0 && Math.max(c + d, c - d) < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && l.lv[c + d] == lv - 2 && l.kind[c - d] != Layout.BRIDGE) in = c + d;
                 boolean stands = in >= 0;
                 for (int y = lv + 1 >> 1; y <= (lv + 1 >> 1) + 2; y++) {
                     BlockState b = l.o.get(x, y, z);
@@ -407,6 +411,8 @@ abstract class PlanFurniture extends PlanSquares {
                     l.o.set(x, y, z, Overlay.AIR);
                     stands = true;
                 }
+                // under the parapet of a small bridge the stones stand half a block higher than the boards
+                if (in < 0 && stands && k == Layout.BRIDGE) for (int d : new int[]{1, -1, t.w, -t.w}) if (Math.min(c + d, c - d) >= 0 && Math.max(c + d, c - d) < t.w * t.h && l.kind[c + d] == Layout.BRIDGE && Math.abs(l.lv[c + d] - lv) < 2 && l.kind[c - d] != Layout.BRIDGE && bare(c + d)) in = c + d;
                 if (in >= 0) {
                     int deck = l.lv[in] >> 1, nx = t.x0 + in % t.w, nz = t.z0 + in / t.w;
                     for (int y = deck - 1; y < deck + 4; y++) {
@@ -419,6 +425,12 @@ abstract class PlanFurniture extends PlanSquares {
                 if (stands && of.stream().noneMatch(q -> Math.hypot(q[0] - x, q[1] - z) < 7)) of.add(new int[]{x, z});
             }
         if (!heads.isEmpty() || !walls.isEmpty()) p.notes.add("a street passes over the parapets of " + heads.size() + " bridge heads and of " + walls.size() + " quays and terraces");
+    }
+
+    /** Whether nothing stands on the paving or the boards of a column. */
+    private boolean bare(int c) {
+        BlockState b = l.o.get(t.x0 + c % t.w, l.lv[c] + 1 >> 1, t.z0 + c / t.w);
+        return b == null || b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).isEmpty();
     }
 
     /** Takes out the humps and pits of half a block that are only a few stones wide where the levels of a square and its streets meet. */

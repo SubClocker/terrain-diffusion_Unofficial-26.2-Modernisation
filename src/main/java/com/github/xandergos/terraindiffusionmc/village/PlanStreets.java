@@ -890,6 +890,8 @@ abstract class PlanStreets extends PlanMarket {
     /** Old property lines, wet spots and big trees that nobody remembers: what bends a street on level ground. */
     private float streetCost(int x, int z) {
         byte k = l.at(x, z);
+        // nobody gets onto the ramp of a bridge from its side: the way goes round before it
+        if (k == Layout.BRIDGE && l.lv[t.i(x, z)] > 2 * t.g[t.i(x, z)] + 2) return Float.POSITIVE_INFINITY;
         if (k != Layout.NONE) return Layout.walk(k) ? 0f : Float.POSITIVE_INFINITY;
         if (bendsOf != t) {
             bendsOf = t;

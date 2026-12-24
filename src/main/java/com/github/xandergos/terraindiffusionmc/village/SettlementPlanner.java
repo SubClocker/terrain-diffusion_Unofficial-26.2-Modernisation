@@ -316,8 +316,75 @@ public final class SettlementPlanner {
             return p;
         }
 
-        /** A way along a quay or a terrace, through the middle of its columns. */
+        /**
+         * A way along a quay or a terrace, through the middle of its columns. Where the ramp of a bridge lies across it, it
+         * goes round before the ramp; where that is not possible, one way ends there and another begins behind.
+         */
         private void along(List<int[]> way, int age) {
+            for (int c = 0; c + 1 < way.size(); c++) {
+                if (goes(way.get(c), way.get(c + 1))) continue;
+                int a = c, b = c + 1;
+                while (a > 0 && l.at(way.get(a)[0], way.get(a)[1]) == Layout.BRIDGE) a--;
+                while (b < way.size() - 1 && l.at(way.get(b)[0], way.get(b)[1]) == Layout.BRIDGE) b++;
+                List<int[]> round = round(way.get(a), way.get(b)), rest = way.subList(b, way.size());
+                if (round == null) {
+                    straight(way.subList(0, a + 1), age);
+                    along(new ArrayList<>(rest), age);
+                    return;
+                }
+                List<int[]> all = new ArrayList<>(way.subList(0, a));
+                all.addAll(round);
+                c = all.size() - 2;
+                all.addAll(rest.subList(1, rest.size()));
+                way = all;
+            }
+            straight(way, age);
+        }
+
+        /** Whether one walks from a column into the one beside it: no more than half a block up or down, and nothing in the way. */
+        private boolean goes(int[] a, int[] b) {
+            return Math.abs(tread(a[0], a[1]) - tread(b[0], b[1])) <= 1;
+        }
+
+        /** The level in half blocks on which one stands in a column; far away where nobody can. */
+        private int tread(int x, int z) {
+            if (!t.in(x, z)) return 1 << 20;
+            if (l.at(x, z) == Layout.NONE) return t.wy[t.i(x, z)] == Terrain.DRY ? 2 * t.ground(x, z) : 1 << 20;
+            return l.walkable(x, z) && !stands(x, z) ? l.lv[t.i(x, z)] : 1 << 20;
+        }
+
+        /** The shortest way on foot from one column to another round what lies between them, both included; null without one of 40 steps. */
+        private List<int[]> round(int[] a, int[] b) {
+            final int R = 26, W = 2 * R + 1;
+            int ox = (a[0] + b[0] >> 1) - R, oz = (a[1] + b[1] >> 1) - R, to = (b[1] - oz) * W + b[0] - ox;
+            if (Math.abs(a[0] - b[0]) >= 2 * R - 8 || Math.abs(a[1] - b[1]) >= 2 * R - 8) return null;
+            int[] from = new int[W * W], line = new int[W * W];
+            java.util.Arrays.fill(from, -1);
+            int n = 1, step = 0;
+            line[0] = (a[1] - oz) * W + a[0] - ox;
+            from[line[0]] = line[0];
+            for (int e = 0, end = 1; e < n && from[to] < 0; e++) {
+                if (e == end) {
+                    end = n;
+                    if (++step >= 40) return null;
+                }
+                int i = line[e], x = i % W, z = i / W, y = tread(ox + x, oz + z);
+                for (Direction d : Direction.Plane.HORIZONTAL) {
+                    int nx = x + d.getStepX(), nz = z + d.getStepZ(), j = nz * W + nx;
+                    if (nx < 0 || nz < 0 || nx >= W || nz >= W || from[j] >= 0 || Math.abs(tread(ox + nx, oz + nz) - y) > 1) continue;
+                    from[j] = i;
+                    line[n++] = j;
+                }
+            }
+            if (from[to] < 0) return null;
+            List<int[]> way = new ArrayList<>();
+            for (int i = to; ; i = from[i]) {
+                way.add(0, new int[]{ox + i % W, oz + i / W});
+                if (from[i] == i) return way;
+            }
+        }
+
+        private void straight(List<int[]> way, int age) {
             int k = way.size();
             if (k < 3) return;
             double[] x = new double[k], z = new double[k], y = new double[k];
