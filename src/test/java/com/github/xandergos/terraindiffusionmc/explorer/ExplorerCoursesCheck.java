@@ -185,10 +185,11 @@ public final class ExplorerCoursesCheck {
         ExplorerCourses.keep(key, dir, -3, 40, b);
         ExplorerCourses.forget();
         check("it is written anew with the next one", ExplorerCourses.cell(key, -3, 40) != null, there(dir));
-        byte[] form = b.clone(), free = b.clone();
+        byte[] form = b.clone(), old = b.clone(), free = b.clone();
         form[0]++;
+        old[0]--;
         free[1]++;
-        List<byte[]> wrong = new ArrayList<>(List.of(form, free));
+        List<byte[]> wrong = new ArrayList<>(List.of(form, old, free));
         for (int cut : new int[]{0, 5, 6, 20, b.length / 2, b.length - 1, b.length + 1}) wrong.add(Arrays.copyOf(b, cut));
         for (int i = 0; i < wrong.size(); i++) ExplorerCourses.keep(key, dir, -20, 40 + i, wrong.get(i));
         ExplorerCourses.keep(key, dir, -3, 41, b);
