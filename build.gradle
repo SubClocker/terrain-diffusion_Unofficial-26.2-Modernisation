@@ -242,6 +242,16 @@ def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
 }
 check.dependsOn worldCachesCheck
 
+// The planet's map kept in a world's folder: what its key and its file must know (a second or two; see the class).
+def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a class that has a part in making a planet is not in the key of the map kept with a world.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanetCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn keptPlanetCheck
+
 // The rapids of a river may not depend on who asked for them first (a few seconds; see the class).
 def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
     group = 'verification'

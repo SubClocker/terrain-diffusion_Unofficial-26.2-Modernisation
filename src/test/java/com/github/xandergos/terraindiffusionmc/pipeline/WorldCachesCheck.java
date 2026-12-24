@@ -98,9 +98,10 @@ public final class WorldCachesCheck {
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
-                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED");
+                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
+                "pipeline.KeptPlanet.place");
         not("writes files, each into the folder of the world it was made for",
-                "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver");
+                "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver", "pipeline.KeptPlanet.writer");
         not("kept by thread; only counts how often something was left out",
                 "village.RoadNetwork.MISSES", "village.SettlementIndex.MISSED");
         not("made of a world's registry, and compares it (or asks about its entries only)",

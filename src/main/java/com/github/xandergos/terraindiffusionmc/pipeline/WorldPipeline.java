@@ -63,7 +63,7 @@ public final class WorldPipeline implements AutoCloseable {
             for (int i = 0; i < snr.length; i++) vals[i] = (float) Math.log(snr[i] / 8.0);
             if (planet) {
                 boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
-                PlanetMap pm = new PlanetMap(seed, size, plates);
+                PlanetMap pm = KeptPlanet.of(seed, size, com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version());
                 LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates ? "from plates" : "placed", pm.polarSummary());
                 return new Conditioning(pm, snr, vals, size, pm, plates);
             }

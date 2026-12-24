@@ -67,7 +67,7 @@ public final class TectonicRelief {
     }
 
     /** The plates' grids this needs (on {@link PlanetMap}'s grid), or null. */
-    public static final class Grids {
+    public static final class Grids implements java.io.Serializable {
         final float[] vr, vry, vrd, vrlam, volc, vrock;
         /** For Volcanism: arc line weight, flood basalt, distance (km) from a continental rift and its strength (0-1.5). */
         final float[] arc, trap, riftD, riftG;

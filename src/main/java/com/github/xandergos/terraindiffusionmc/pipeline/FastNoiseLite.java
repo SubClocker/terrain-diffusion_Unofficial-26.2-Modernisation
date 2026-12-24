@@ -54,7 +54,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 // /*FNLfloat*/ float
 // /*FNLfloat*/ double
 
-public class FastNoiseLite
+public class FastNoiseLite implements java.io.Serializable
 {
     public enum NoiseType
     {
