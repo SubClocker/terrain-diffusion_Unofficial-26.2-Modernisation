@@ -121,6 +121,8 @@ sea. How much of the floor they take (about 18 % at a supply of 0.3, 47 % at 0.6
 **Borders of the desert floor.** Where the plain itself is desert, the sand sheets and the desert pavement end where the
 desert biome ends for the other ground rules: these read the biome up to 3 blocks away along a smooth field, so sand and
 lava meet along a curved edge and not along the 4-block cells in which the game stores biomes.
+Where a sand sheet thins out into desert pavement, its edge breaks up into tongues and patches over some 200 m, drawn out
+downwind: streaks 700 m long and 220 m wide with finer ones on them, an estimate chosen by eye. The sheets are plain sand.
 
 **Edges of a field.** The drawn shapes are faded by the ground slope and the distance to the shore column by
 column. A Werner dune is up to 60 m tall, so a fade that changes within a few blocks would cut it into a wall.

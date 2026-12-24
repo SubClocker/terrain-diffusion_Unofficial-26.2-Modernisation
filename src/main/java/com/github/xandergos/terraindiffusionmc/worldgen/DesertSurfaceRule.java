@@ -81,7 +81,7 @@ public final class DesertSurfaceRule extends SurfaceRules {
                 case DesertDunes.RED_DUNE:
                     return layer == 2 ? RED_SANDSTONE : RED_SAND;
                 case DesertDunes.SHEET, DesertDunes.DESERT_SHEET:
-                    return layer == 0 ? (mix(x, z) < 0.1f ? RED_SAND : SAND) : layer == 1 ? SAND : SANDSTONE;
+                    return layer == 2 ? SANDSTONE : SAND;
                 case DesertDunes.PAVEMENT: {
                     if (layer != 0) return layer == 1 ? COARSE_DIRT : null;
                     float m = mix(x, z);   // reg: gravel, coarse dirt and dark varnished stones
