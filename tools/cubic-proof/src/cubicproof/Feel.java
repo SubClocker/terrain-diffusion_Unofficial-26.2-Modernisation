@@ -38,6 +38,7 @@ final class Feel {
             if (nearest < 32 && behind == 0) behind = System.nanoTime();
         });
         cubicproof.rock.Steps.register();
+        cubicproof.rock.Share.register();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((l, c) -> came++);
         for (int round = 0; round < 2; round++) for (String kind : new String[]{"plain", "metre"}) {
             try (TestSingleplayerContext sp = Proof.create(ctx, kind)) {
@@ -106,16 +107,18 @@ final class Feel {
             behind = 0;
             int n = came, ticks = 0;
             long t = before = System.nanoTime();
+            cubicproof.rock.Share.reset();
             clock = 35;
             flying = true;
             for (; System.nanoTime() - t < 20_000_000_000L; ticks++) ctx.waitTicks(1);
             flying = false;
             clock = 0;
+            String share = cubicproof.rock.Share.heard();
             double s = (System.nanoTime() - t) / 1e9;
             double x = ctx.computeOnClient(mc -> mc.player.getX()) - 5_000.5;
             ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));
             out[i] = String.format("%.0f m in %.1f s at %.1f ticks a second, %.1f columns a second came (%.0f a second are needed to keep up); nearest missing column %s; %s", x, s, ticks / s, (came - n) / s, x / s / 16 * (2 * v + 1),
-                    nearest >= 16 * v ? "none within " + 16 * v + " m" : nearest + " m", behind == 0 ? "never nearer than 32 m" : String.format("nearer than 32 m after %.1f s", (behind - t) / 1e9));
+                    nearest >= 16 * v ? "none within " + 16 * v + " m" : nearest + " m", behind == 0 ? "never nearer than 32 m" : String.format("nearer than 32 m after %.1f s", (behind - t) / 1e9)) + "; " + share;
             Proof.say(kind + ", 35 m/s by the clock, view distance " + v + ": " + out[i] + "; " + Arrived.load());
         }
         CLOCK.put(kind, out);
@@ -144,13 +147,14 @@ final class Feel {
             nearest = 64;
             cubicproof.rock.GraphCount.reset();
             cubicproof.rock.Steps.reset();
+            cubicproof.rock.Share.reset();
             Worlds.clock();
             long t = System.nanoTime();
             flying = true;
             ctx.waitTicks(200);
             flying = false;
             double seconds = (System.nanoTime() - t) / 1e9;
-            String heard = cubicproof.rock.Steps.heard();
+            String heard = cubicproof.rock.Steps.heard() + "; " + cubicproof.rock.Share.heard();
             long n = updates[i] = cubicproof.rock.GraphCount.copies;
             near[i] = (nearest >= 64 ? "none within 64 m" : nearest + " m") + String.format(" at %.1f ticks a second", 200 / seconds);
             ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));

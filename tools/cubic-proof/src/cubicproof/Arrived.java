@@ -49,6 +49,7 @@ public final class Arrived {
                 }
             });
             if (missing.isEmpty() || System.nanoTime() - t0 > 60_000_000_000L) break;
+            Proof.meanwhile(ctx);
             ctx.waitTicks(1);
         }
         if (loud || !missing.isEmpty()) Proof.say("columns in the window: " + when + (missing.isEmpty() ? "all there" : "NOT THERE AFTER 60 s: " + missing));

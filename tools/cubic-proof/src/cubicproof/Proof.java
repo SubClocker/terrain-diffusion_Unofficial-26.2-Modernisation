@@ -139,10 +139,18 @@ public class Proof implements FabricClientGameTest {
         }).create();
     }
 
+    /** Done again and again while a test waits for something. */
+    static java.util.function.Consumer<ClientGameTestContext> meanwhile;
+
+    static boolean meanwhile(ClientGameTestContext ctx) {
+        if (meanwhile != null) meanwhile.accept(ctx);
+        return false;
+    }
+
     public static void settle(ClientGameTestContext ctx, int most) {
         int n = 0;
         ctx.waitTicks(4);
-        while (n < most && !ctx.computeOnClient(mc -> mc.levelRenderer.hasRenderedAllSections())) {
+        while (n < most && !meanwhile(ctx) && !ctx.computeOnClient(mc -> mc.levelRenderer.hasRenderedAllSections())) {
             ctx.waitTicks(2);
             n += 2;
         }

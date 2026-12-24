@@ -28,15 +28,61 @@ final class Real {
     private static final int VIEW = Integer.getInteger("td.view", 12), R = 4;
     private static int bad;
 
+    private static volatile boolean waiting;
+    private static volatile long between, betweenTime;
+    private static int wide, high;
+
+    /**
+     * While columns come and light settles nobody looks: the window is tiny then. The software renderer needs seconds for a large picture,
+     * and here every tick of the game waits for one. The server also measures how fast the window takes columns, and with such a window it
+     * goes down to one column in a hundred ticks; meanwhile it sends as fast as it may. And the server does its own share of the making of
+     * columns only in the time left over before its next tick: thousands of ticks behind, as it is here, it has none left at all. So it gets
+     * after every tick what a server that keeps up has.
+     */
+    private static void small(ClientGameTestContext ctx, boolean on) {
+        if (wide == 0) {
+            int[] now = ctx.computeOnClient(mc -> new int[]{mc.getWindow().getWidth(), mc.getWindow().getHeight()});
+            wide = now[0];
+            high = now[1];
+            net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.START_SERVER_TICK.register(s -> {
+                if (!waiting) return;
+                try {
+                    var f = net.minecraft.server.network.PlayerChunkSender.class.getDeclaredField("desiredChunksPerTick");
+                    f.setAccessible(true);
+                    for (var p : s.getPlayerList().getPlayers()) f.setFloat(p.connection.chunkSender, 64);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(s -> {
+                if (!waiting) return;
+                long t = System.nanoTime(), end = t + 200_000_000L;
+                while (System.nanoTime() < end && s.overworld().getChunkSource().pollTask()) between++;
+                betweenTime += System.nanoTime() - t;
+            });
+        }
+        waiting = on;
+        ctx.runOnClient(mc -> {
+            mc.options.cloudStatus().set(on ? net.minecraft.client.CloudStatus.OFF : net.minecraft.client.CloudStatus.FAST);
+            mc.options.particles().set(net.minecraft.server.level.ParticleStatus.MINIMAL);
+        });
+        ctx.getInput().resizeWindow(on ? 320 : wide, on ? 180 : high);
+        ctx.waitTicks(2);
+    }
+
     private static void must(boolean ok, String what) {
         if (!ok) bad++;
         Proof.say((ok ? "ok    " : "FAIL  ") + what);
     }
 
+    /** What must be reported by the end; the script that starts the run names those that are missing. */
+    private static final String CHECKS = "scale; left out; ground; rock; look 12; look 20; after loading; veins";
+
     static void run(ClientGameTestContext ctx) {
         LinkCheck.keptWindows();
         Worlds.clocks(ctx);
         Waits.ticks(50);
+        Proof.say("checks to come: " + CHECKS);
         String[] at = System.getProperty("td.spawn").split(",");
         int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
         ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
@@ -47,41 +93,104 @@ final class Real {
         try (TestSingleplayerContext sp = Proof.create(ctx, "terrain-diffusion-mc:metre_land", System.getProperty("td.seed", "5225971578199142948"),
                 () -> com.github.xandergos.terraindiffusionmc.world.ContinentSize.setPending(com.github.xandergos.terraindiffusionmc.world.ContinentSize.EARTH), s -> s.setGenerateStructures(false))) {
             Proof.say(String.format("the world is there after %.0f s; scale %d", (System.nanoTime() - t) / 1e9, WorldScaleManager.getCurrentScale()));
+            small(ctx, true);
+            game = sp;
+            shot(ctx, "world_there");
+            Proof.meanwhile = c -> {
+                if (System.nanoTime() - lastShot > 60_000_000_000L) shot(c, "waiting");
+            };
             starts.end();
-            must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "the world knows that it is one of 1 block = 1 metre");
-            int out = sp.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).get(com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.OUT).map(h -> h.size()).orElse(0));
-            must(out == 10, out + " of 10 features of the deep rock are on the list of those left out");
+            must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "scale: the world knows that it is one of 1 block = 1 metre");
             save = sp.getWorldSave();
             Worlds.quiet(sp);
             for (String c : new String[]{"time set noon", "weather clear", "gamemode spectator @a"}) sp.getServer().runCommand(c);
-            before = place(ctx, sp, x, z, "first");
+            stand(ctx, sp, x, z);
+            shot(ctx, "columns_stand");
             views(ctx, sp, x, z);
-            ore(sp, x, z);
+            int out = sp.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).get(com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.OUT).map(h -> h.size()).orElse(0));
+            must(out == 10, "left out: " + out + " of 10 features of the deep rock are on the list");
+            out(sp);
+            before = count(sp, x, z, "first");
+            for (int v : VIEWS) look(sp, x, z, v);
+            Proof.say(Waits.ticks());
         }
         t = System.nanoTime();
         try (TestSingleplayerContext sp = save.open()) {
+            game = sp;
             Proof.say(String.format("open again after %.0f s; scale %d", (System.nanoTime() - t) / 1e9, WorldScaleManager.getCurrentScale()));
-            Map<String, Long> after = place(ctx, sp, x, z, "after loading");
+            stand(ctx, sp, x, z);
+            Map<String, Long> after = count(sp, x, z, "after loading");
             int diff = 0;
             for (var e : before.entrySet()) if (!e.getValue().equals(after.get(e.getKey()))) diff++;
-            must(diff == 0 && after.size() == before.size(), "after loading " + diff + " of " + before.size() + " columns have other blocks or heights");
+            must(diff == 0 && after.size() == before.size(), "after loading: " + diff + " of " + before.size() + " columns have other blocks or heights");
+            shot(ctx, "after_loading");
+            ore(sp, x, z);
+            // a minute with the small window and without the aids of small(): what this machine makes of it by itself
+            Proof.meanwhile = null;
+            waiting = false;
+            int from = sp.getServer().computeOnServer(s -> s.getTickCount());
+            long still = System.nanoTime();
+            while (System.nanoTime() - still < 60_000_000_000L) ctx.waitTicks(1);
+            int ticks = sp.getServer().computeOnServer(s -> s.getTickCount()) - from;
+            Proof.say(String.format("standing still, aids off, window 320 x 180: %.1f ticks a second over %.0f s; load %s; ", ticks / ((System.nanoTime() - still) / 1e9), (System.nanoTime() - still) / 1e9, Arrived.load()) + Waits.ticks());
             ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
         }
+        Proof.meanwhile = null;
         Proof.say(Waits.ticks());
         Proof.say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
     }
 
-    /** Stands over the place until 9 x 9 columns are there; what they are made of. */
-    private static Map<String, Long> place(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int z, String name) {
+    private static final int[] VIEWS = {VIEW, Integer.getInteger("td.far", 20)};
+    private static TestSingleplayerContext game;
+    private static long lastShot = System.nanoTime(), lastTicks;
+
+    private static String clock() {
+        return java.time.LocalTime.now().toString().substring(0, 8).replace(":", "");
+    }
+
+    /** A picture of whatever is there, with the time and the columns that stand in its name; and one line on how far things are. */
+    private static void shot(ClientGameTestContext ctx, String what) {
+        boolean was = waiting;
+        int columns = ctx.computeOnClient(mc -> mc.level == null ? 0 : mc.level.getChunkSource().getLoadedChunksCount());
+        int[] tick = new int[1];
+        String server = game.getServer().computeOnServer(s -> {
+            tick[0] = s.getTickCount();
+            Map<String, Integer> steps = new TreeMap<>();
+            try {
+                var f = net.minecraft.server.level.ChunkMap.class.getDeclaredField("visibleChunkMap");
+                f.setAccessible(true);
+                for (Object h : ((Map<?, ?>) f.get(s.overworld().getChunkSource().chunkMap)).values()) {
+                    var at = ((net.minecraft.server.level.ChunkHolder) h).getLatestStatus();
+                    steps.merge(at == null ? "nothing" : at.toString().replace("minecraft:", ""), 1, Integer::sum);
+                }
+            } catch (ReflectiveOperationException e) {
+                steps.put(e.toString(), 0);
+            }
+            return steps + ", " + s.overworld().getChunkSource().getPendingTasksCount() + " tasks for its thread";
+        });
+        double seconds = (System.nanoTime() - lastShot) / 1e9;
+        Proof.say(String.format("%s: %d columns in the window; the server's columns by the last step done %s; %.1f ticks a second in the last %.0f s; %d pieces of work for columns between the ticks so far, %.1f s together; load %s",
+                what, columns, server, (tick[0] - lastTicks) / seconds, seconds, between, betweenTime / 1e9, Arrived.load()));
+        small(ctx, false);
+        Proof.say("picture " + ctx.takeScreenshot("real_" + clock() + "_" + columns + "columns_" + what));
+        small(ctx, was);
+        lastTicks = tick[0];
+        lastShot = System.nanoTime();
+    }
+
+    /** Over the place until 9 x 9 columns are there. */
+    private static void stand(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int z) {
         Worlds.clock();
         int ground = sp.getServer().computeOnServer(s -> top(x, z));
         sp.getServer().runCommand("tp @a " + x + ".5 " + (ground + 60) + " " + z + ".5 0 60");
         ctx.waitTicks(10);
         long t = System.nanoTime();
-        for (int i = 0; !Arrived.all(ctx, x >> 4, z >> 4, R, true); i++) if (i == 9) throw new IllegalStateException("columns did not come");
-        // the first picture as soon as they stand, before anything else can go wrong
-        Proof.say("picture " + ctx.takeScreenshot("real_" + name.replace(' ', '_')) + " from " + x + " " + (ground + 60) + " " + z + ", 60 m over the ground, light perhaps not finished");
-        Worlds.light(ctx, sp);
+        for (int i = 0; !Arrived.all(ctx, x >> 4, z >> 4, R, true); i++) if (i == 20) throw new IllegalStateException("columns did not come");
+        Proof.say(String.format("81 columns stand after %.0f s; ", (System.nanoTime() - t) / 1e9) + Worlds.clocks() + "; " + Waits.ticks());
+    }
+
+    /** What the 9 x 9 columns are made of. */
+    private static Map<String, Long> count(TestSingleplayerContext sp, int x, int z, String name) {
         Map<String, Long> sums = new TreeMap<>();
         String text = sp.getServer().computeOnServer(s -> {
             int own = 0, lo = 99_999, hi = -99_999, wrong = 0, wet = 0, all = 0, deep = 0;
@@ -114,9 +223,8 @@ final class Real {
             return String.format("%d columns: ground from %d to %d m; %.1f sections of their own each; %d of %d places without ground where the tile has it, %d without rock 300 m deeper or without the world's floor; %d with river or lake",
                     sums.size(), lo, hi, own / (double) sums.size(), wrong, all, deep, wet);
         });
-        Proof.say(name + String.format(": %.0f s until they stood; ", (System.nanoTime() - t) / 1e9) + text);
-        Proof.say(name + ": " + Worlds.clocks() + "; " + Waits.ticks());
-        must(text.contains(" 0 without rock"), name + ": rock down to the world's floor everywhere");
+        Proof.say(name + ": " + text);
+        must(text.contains("; 0 of ") && text.contains(" 0 without rock"), "ground and rock, " + name + ": ground where the terrain has it, rock down to the world's floor everywhere");
         return sums;
     }
 
@@ -179,9 +287,9 @@ final class Real {
                 if (!differs.isEmpty() || one.isEmpty() || shared != 64) failed++;
                 b.append(String.format(" %d and %d places other than deepslate, %s, in %d sections, %d of 64 unopened before%s;", one.size(), two.size(), differs.isEmpty() ? "all the same" : "FIRST DIFFERENCE " + differs, opened, shared, planted));
             }
-            return failed + " of 6 veins across unopened rock differ from the same vein in opened rock:" + b;
+            return "veins: " + failed + " of 6 across unopened rock differ from the same vein in opened rock:" + b;
         });
-        must(text.startsWith("0 "), text);
+        must(text.startsWith("veins: 0 "), text);
     }
 
     /** Every block round a place that is not deepslate, by its place relative to it. */
@@ -241,7 +349,7 @@ final class Real {
             return String.format("%d columns: %d blocks of lava; %d places in the sea, %d of them with a surface that is not at 0; %.2f sets of biomes a column among the shared sections, %d places whose biome changes with height; %.1f sections of their own a column, at most %d; biomes %s",
                     columns, lava, sea, high, sets / (double) columns, mixed, own / (double) columns, most, biomes);
         });
-        must(text.contains(": 0 blocks of lava") && text.contains(", 0 of them with") && text.contains("; 1.00 sets") && text.contains(", 0 places whose"), text);
+        must(text.contains(": 0 blocks of lava") && text.contains(", 0 of them with") && text.contains("; 1.00 sets") && text.contains(", 0 places whose"), "look " + v + ": " + text);
     }
 
     /** What stays out: the names behind the tag, as the game reads them. */
@@ -312,8 +420,7 @@ final class Real {
     }
 
     private static void views(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int z) {
-        out(sp);
-        for (int v : new int[]{VIEW, Integer.getInteger("td.far", 20)}) {
+        for (int v : VIEWS) {
             ctx.runOnClient(mc -> mc.options.renderDistance().set(v));
             sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(v));
             double[][] spots = spots(sp, x, z, v * 8);
@@ -321,23 +428,25 @@ final class Real {
                 double[] p = spots[i];
                 Worlds.clock();
                 sp.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a %.1f %.1f %.1f %.0f %.0f", p[0] + 0.5, p[1], p[2] + 0.5, p[3], p[4]));
+                small(ctx, true);
                 ctx.waitTicks(20);
                 long t = System.nanoTime();
                 int want = (int) (Math.PI * v * v * 0.95), have = 0;
-                for (int n = 0; n < 8_000 && (have = ctx.computeOnClient(mc -> mc.level.getChunkSource().getLoadedChunksCount())) < want; n += 10) ctx.waitTicks(10);
+                for (int n = 0; n < 8_000 && !Proof.meanwhile(ctx) && (have = ctx.computeOnClient(mc -> mc.level.getChunkSource().getLoadedChunksCount())) < want; n += 10) ctx.waitTicks(10);
                 Proof.say(String.format("view distance %d, view %d: %d columns in the window after %.0f s; %s", v, i, have, (System.nanoTime() - t) / 1e9, Worlds.clocks()));
                 sp.getServer().runCommand("time set noon");
                 ctx.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
                 Proof.settle(ctx, 1_200);
-                Proof.say("picture " + ctx.takeScreenshot("real_" + v + "_" + i) + String.format(java.util.Locale.ROOT, " from %.0f %.0f %.0f, turn %.0f, tilt %.0f", p[0], p[1], p[2], p[3], p[4]));
+                small(ctx, false);
+                Proof.settle(ctx, 40);
+                Proof.say("picture " + ctx.takeScreenshot("real_" + clock() + "_" + have + "columns_view" + v + "_" + new String[]{"bank", "over", "across"}[i + 3 - spots.length]) + String.format(java.util.Locale.ROOT, " from %.0f %.0f %.0f, turn %.0f, tilt %.0f", p[0], p[1], p[2], p[3], p[4]));
                 if (i == 0) {
                     ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
                     ctx.waitTicks(4);
-                    ctx.takeScreenshot("real_" + v + "_" + i + "_f3");
+                    ctx.takeScreenshot("real_" + clock() + "_view" + v + "_" + i + "_f3");
                     ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
                 }
             }
-            look(sp, x, z, v);
         }
     }
 
