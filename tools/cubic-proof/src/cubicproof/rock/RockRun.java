@@ -119,6 +119,7 @@ public final class RockRun {
                     "effect give @a minecraft:night_vision infinite 0 true", "tp @a 3000.5 8 3000.5 0 0"}) server.runCommand(c);
             rest(ctx, server, "far away, before");
             long memory = memory(ctx);
+            int interest = server.computeOnServer(RockRun::interest);
             Map<String, long[]> then = classes();
             int n0 = server.computeOnServer(s -> Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size());
 
@@ -189,7 +190,15 @@ public final class RockRun {
             int[] n1 = server.computeOnServer(s -> new int[]{Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size(), Rock.server.count()[1]});
             must(n1[0] == n0 && n1[1] == 0, "g: sections made there because the player is near " + n0 + " before, " + n1[0] + " after; kept ones still there " + n1[1]);
             long m = memory(ctx);
-            must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after; grown most: " + grown(then, classes()));
+            must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after; entries for points of interest " + interest + " before, " + server.computeOnServer(RockRun::interest) + " after, columns seen " + server.computeOnServer(s -> Rock.server.loaded) + "; grown most: " + grown(then, classes()));
+            twice(ctx, server);
+            for (String b : new String[]{"3003 60 3003 minecraft:lectern", "3035 60 3003 minecraft:bell", "3003 92 3010 minecraft:red_bed[part=head]"}) {
+                String[] w = b.split(" ");
+                server.runCommand("setblock " + w[0] + " " + (Integer.parseInt(w[1]) - 1) + " " + w[2] + " minecraft:stone");
+                server.runCommand("setblock " + b);
+            }
+            ctx.waitTicks(5);
+            places(server, "in the first world");
 
             fall(ctx, server);
             before = server.computeOnServer(s -> kept());
@@ -202,6 +211,7 @@ public final class RockRun {
         try (TestSingleplayerContext sp = save.open()) {
             TestServerContext server = sp.getServer();
             rest(ctx, server, "in the loaded world");
+            places(server, "after loading");
             Map<Long, Integer> after = server.computeOnServer(s -> kept());
             int lost = 0;
             for (var e : before.entrySet()) if (!e.getValue().equals(after.get(e.getKey()))) lost++;
@@ -421,6 +431,71 @@ public final class RockRun {
             say("the game's own readers of stand-ins:");
             r.readers.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(30).forEach(e -> say("  " + e.getValue() + " " + e.getKey()));
         });
+    }
+
+    /** The same stretch of new land twice. What the first flight leaves is what the game keeps for each column it has seen; the second may leave nothing. */
+    private void twice(ClientGameTestContext ctx, TestServerContext server) {
+        server.runCommand("gamemode spectator @a");
+        int[] seen = new int[4], held = new int[4], entries = new int[4];
+        long[] mb = new long[4];
+        Map<String, long[]> first = null;
+        for (int k = 0; k < 4; k++) { // 0 and 1: nothing between them, so that the measurement's own error is known
+            if (k > 1) {
+                server.runCommand("tp @a 3000.5 8 3000.5 -90 0");
+                ctx.waitTicks(20);
+                fly(ctx, server, "the same stretch, flight " + (k - 1), 1.75, 0, 0, 300);
+                server.runCommand("tp @a 3000.5 8 3000.5 0 0");
+            }
+            rest(ctx, server, "at the start of the stretch");
+            for (int i = 0; i < 1_200 && (i < 60 || k > 0 && server.computeOnServer(s -> Rock.server.columns.size()) > held[0]); i++) {
+                server.runOnServer(s -> s.overworld().getChunkSource().tick(() -> true, false));
+                ctx.waitTicks(1);
+            }
+            seen[k] = server.computeOnServer(s -> Rock.server.loaded);
+            held[k] = server.computeOnServer(s -> Rock.server.columns.size());
+            entries[k] = server.computeOnServer(RockRun::interest);
+            mb[k] = memory(ctx);
+            if (k == 2) first = classes();
+        }
+        long error = Math.abs(mb[1] - mb[0]);
+        say("the same stretch: memory " + mb[0] + " and again " + mb[1] + " MB, after the first flight " + mb[2] + ", after the second " + mb[3] + "; columns loaded besides " + (seen[2] - seen[1]) + " and " + (seen[3] - seen[2]) + "; held "
+                + java.util.Arrays.toString(held) + "; entries for points of interest " + java.util.Arrays.toString(entries));
+        must(entries[3] == entries[2] && mb[3] - mb[2] <= 5 + error, "g: the second flight over the same stretch left " + (entries[3] - entries[2]) + " entries and " + (mb[3] - mb[2]) + " MB (at most 5 and the measurement's own " + error
+                + "); grown most: " + grown(first, classes()));
+    }
+
+    /** A lectern, a bell and a bed are found where they stand, by their kind and by their distance, and nothing 16 blocks above and 5,000 below. */
+    private void places(TestServerContext server, String when) {
+        String got = server.computeOnServer(s -> {
+            var p = s.overworld().getPoiManager();
+            var any = net.minecraft.world.entity.ai.village.poi.PoiManager.Occupancy.ANY;
+            BlockPos lectern = new BlockPos(3_003, 60, 3_003), bell = new BlockPos(3_035, 60, 3_003), bed = new BlockPos(3_003, 92, 3_010);
+            var text = new StringBuilder();
+            for (BlockPos at : new BlockPos[]{lectern, bell, bed, lectern.above(16), lectern.below(5_000)}) text.append(p.getType(at).flatMap(h -> h.unwrapKey()).map(k -> k.identifier().getPath()).orElse("nothing")).append(' ');
+            for (int far : new int[]{10, 32, 33}) text.append(p.getCountInRange(h -> true, lectern, far, any)).append(' ');
+            text.append(p.findClosest(h -> h.is(net.minecraft.world.entity.ai.village.poi.PoiTypes.MEETING), lectern, 48, any).filter(bell::equals).isPresent()).append(' ');
+            text.append(p.findClosest(h -> h.is(net.minecraft.world.entity.ai.village.poi.PoiTypes.HOME), lectern, 48, any).filter(bed::equals).isPresent()).append(' ');
+            text.append(p.findClosest(h -> true, bed.below(3), 48, any).filter(bed::equals).isPresent()).append(' ');
+            text.append(p.findClosest(h -> true, bell.above(2), 48, any).filter(bell::equals).isPresent()).append(' ');
+            text.append(p.findClosest(h -> true, lectern.below(5_000), 48, any).isPresent());
+            long t = System.nanoTime();
+            for (int i = 0; i < 50; i++) p.getCountInRange(h -> true, lectern, 48, any);
+            say(String.format("one search 48 blocks around, as a villager does it: %.0f us", (System.nanoTime() - t) / 50e3));
+            return text.toString();
+        });
+        String want = "librarian meeting home nothing nothing 1 2 3 true true true true false";
+        must(got.equals(want), "places of interest " + when + ": the kinds of lectern, bell, bed, 16 above, 5,000 below; how many within 10, 32, 33 blocks; nearest bell, bed, anything twice, anything 5,000 below: " + got);
+    }
+
+    /** Entries that the game keeps for points of interest in this world. */
+    private static int interest(net.minecraft.server.MinecraftServer s) {
+        try {
+            var f = net.minecraft.world.level.chunk.storage.SectionStorage.class.getDeclaredField("storage");
+            f.setAccessible(true);
+            return ((Map<?, ?>) f.get(s.overworld().getPoiManager())).size();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** What fills the memory: class to number and bytes. */
