@@ -93,8 +93,9 @@ pipeline/BiomeClassifier.java | variant | 2 | waves of 420 m and more
 pipeline/BiomeClassifier.java | variantNoise | 2 | waves of 420 m and more
 pipeline/CoastEvolution.java | waveClimate | 1 | no place: an angle and a height
 pipeline/CoastStep.java | apply | 2 | waves of 400 m and more, once per native pixel
-pipeline/DesertDunes.java | apply | 8 | waves of 300 m and more; distances to a crest
+pipeline/DesertDunes.java | apply | 10 | waves of 250 m and more, 2 m off at the edge of a metre world; distances to a crest
 pipeline/DesertDunes.java | classes | 2 | waves of 300 m and more; distances to a crest
+pipeline/DesertDunes.java | crowding | 16 | waves of 15 km read 480 m apart: 2 m off at the edge of a metre world, under 1 % of a dune's height
 pipeline/DesertDunes.java | linear | 10 | waves of 300 m and more; distances to a crest
 pipeline/DesertDunes.java | transverse | 4 | waves of 300 m and more; distances to a crest
 pipeline/GlacialDeposits.java | drumlins | 4 | numbers of model pixels of 30 m and more, exact far beyond the edge

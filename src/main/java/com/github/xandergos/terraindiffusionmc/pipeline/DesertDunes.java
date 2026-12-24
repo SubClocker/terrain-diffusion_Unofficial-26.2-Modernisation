@@ -526,16 +526,18 @@ public final class DesertDunes {
             for (int cj = Math.floorDiv(x0, cells); cj <= Math.floorDiv(x0 + ww - 1, cells); cj++) {
                 var cell = rivers.cell(ci, cj);
                 if (cell == null) continue;
+                // the window as the cell's lakes count it (blocks from their origin)
+                int oy = y0 - cell.oi * scale, ox = x0 - cell.oj * scale;
                 for (var lk : cell.lakes) {
                     // (a lake lies in its own cell only)
-                    int r0 = Math.max(Math.max(0, ci * cells - y0), (int) Math.floor(lk.minI * scale) - y0);
-                    int r1 = Math.min(Math.min(hh, (ci + 1) * cells - y0), (int) Math.ceil(lk.maxI * scale) - y0 + 1);
-                    int c0 = Math.max(Math.max(0, cj * cells - x0), (int) Math.floor(lk.minJ * scale) - x0);
-                    int c1 = Math.min(Math.min(ww, (cj + 1) * cells - x0), (int) Math.ceil(lk.maxJ * scale) - x0 + 1);
+                    int r0 = Math.max(Math.max(0, ci * cells - y0), (int) Math.floor(lk.minI * scale) - oy);
+                    int r1 = Math.min(Math.min(hh, (ci + 1) * cells - y0), (int) Math.ceil(lk.maxI * scale) - oy + 1);
+                    int c0 = Math.max(Math.max(0, cj * cells - x0), (int) Math.floor(lk.minJ * scale) - ox);
+                    int c1 = Math.min(Math.min(ww, (cj + 1) * cells - x0), (int) Math.ceil(lk.maxJ * scale) - ox + 1);
                     for (int r = r0; r < r1; r++) {
                         for (int c = c0; c < c1; c++) {
                             if (ground[gi - m + r][gj - m + c] >= lk.level
-                                    || !lk.covers((y0 + r + 0.5f) / scale, (x0 + c + 0.5f) / scale)) continue;
+                                    || !lk.covers((oy + r + 0.5f) / scale, (ox + c + 0.5f) / scale)) continue;
                             if (lake == null) lake = new boolean[hh * ww];
                             lake[r * ww + c] = true;
                         }
