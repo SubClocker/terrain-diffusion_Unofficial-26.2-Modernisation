@@ -94,7 +94,7 @@ final class Feel {
         String[] out = new String[VIEWS.length];
         for (int i = 0; i < VIEWS.length; i++) {
             int v = VIEWS[i], z = 21_000 + 3_000 * i;
-            ctx.runOnClient(mc -> mc.options.renderDistance().set(v));
+            Proof.distance(ctx, v);
             Worlds.go(ctx, sp, new int[]{5_000, 20, z});
             sp.getServer().runCommand("tp @a 5000.5 40 " + z + ".5 -90 0");
             for (int k = 0, last = -1; k < 60; k++) { // until no more columns come
@@ -122,7 +122,7 @@ final class Feel {
             Proof.say(kind + ", 35 m/s by the clock, view distance " + v + ": " + out[i] + "; " + Arrived.load());
         }
         CLOCK.put(kind, out);
-        ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
+        Proof.distance(ctx, 5);
         look = 4;
         Worlds.go(ctx, sp, new int[]{0, 0, 0});
     }

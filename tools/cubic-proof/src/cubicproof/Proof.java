@@ -139,6 +139,17 @@ public class Proof implements FabricClientGameTest {
         }).create();
     }
 
+    /**
+     * Another view distance in a world that runs already. Setting the option is not enough: the window tells the server of it only when the
+     * options are saved, and until then the server goes on sending columns for the old one, however long one waits.
+     */
+    public static void distance(ClientGameTestContext ctx, int view) {
+        ctx.runOnClient(mc -> {
+            mc.options.renderDistance().set(view);
+            mc.options.broadcastOptions();
+        });
+    }
+
     /** Done again and again while a test waits for something. */
     static java.util.function.Consumer<ClientGameTestContext> meanwhile;
 
