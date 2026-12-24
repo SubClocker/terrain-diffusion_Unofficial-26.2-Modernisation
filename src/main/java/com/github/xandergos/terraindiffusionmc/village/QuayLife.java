@@ -556,12 +556,18 @@ final class QuayLife {
     private void rim(Edge e, boolean pier, int cx, int cz, int y) {
         switch (e) {
             case CURB -> l.o.set(cx, y, cz, Stonework.block(pal, Stonework.Use.DRESSED, Stonework.Form.SLAB, cx, y, cz, 2, 0.4, 0.5 - 0.3 * q.upkeep));
-            case WALL -> l.o.set(cx, y, cz, q.kind == Quay.Kind.STONE ? pier ? pal.dressed() : pal.dressedWall() : Things.wall(pal, f.s.seed(), cx, cz));
-            case CHAINS -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_CHAIN).setValue(RotatedPillarBlock.AXIS, al.getAxis()));
-            case IRON -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_BARS));
+            case WALL -> l.o.set(cx, y, cz, q.kind == Quay.Kind.STONE ? stone(pier, cx, y, cz) : Things.wall(pal, f.s.seed(), cx, cz));
+            case CHAINS -> l.o.set(cx, y, cz, pier ? stone(false, cx, y, cz) : s(Blocks.IRON_CHAIN).setValue(RotatedPillarBlock.AXIS, al.getAxis()));
+            case IRON -> l.o.set(cx, y, cz, pier ? stone(false, cx, y, cz) : s(Blocks.IRON_BARS));
             default -> l.o.set(cx, y, cz, pal.fence());
         }
         l.take(cx, cz);
+    }
+
+    /** A stone of what guards the edge: squared, or of the same mix as the walls of the town where the local stone is soft and light. */
+    private BlockState stone(boolean pier, int x, int y, int z) {
+        if (!f.soft()) return pier ? pal.dressed() : pal.dressedWall();
+        return Stonework.block(pal, Stonework.Use.RUBBLE, pier ? Stonework.Form.FULL : Stonework.Form.WALL, x, y, z, 1, Stonework.damp(pal, 1, sea, false, 1), 0.5 - 0.3 * q.upkeep);
     }
 
     /** A mooring post of oak, tarred at the top. */

@@ -295,20 +295,60 @@ public final class SettlementPlanner {
                     while (q.at(e + 1)) e++;
                     for (int c = a; c <= e; c++) age = Math.max(age, q.built[c - q.a0] - 1);
                     if (e - a >= 5) {
-                        int k = e - a + 1;
-                        double[] x = new double[k], z = new double[k], y = new double[k];
                         int[] row = rows(q, a, e);
-                        for (int c = 0; c < k; c++) {
-                            int w = row[c];
-                            x[c] = q.px(a + c, w) + 0.5;
-                            z[c] = q.pz(a + c, w) + 0.5;
-                            y[c] = l.lv[t.near(q.px(a + c, w), q.pz(a + c, w))] / 2.0;
+                        List<int[]> way = new ArrayList<>();
+                        for (int c = 0; c < row.length; c++) {
+                            // where the front springs back or forward the way turns a corner, on the side that is open, and does not cut across it
+                            int shift = c == 0 ? 0 : Math.abs(row[c] - row[c - 1]);
+                            if (shift > 0) {
+                                int here = across(q, a + c, row[c - 1], row[c]), before = across(q, a + c - 1, row[c - 1], row[c]);
+                                if (shift > 1 && Math.min(here, before) >= 60) {   // no way on: another one begins behind it
+                                    along(way, age);
+                                    way = new ArrayList<>();
+                                } else if (shift > 1 || here != before) way.add(here <= before ? new int[]{q.px(a + c, row[c - 1]), q.pz(a + c, row[c - 1])} : new int[]{q.px(a + c - 1, row[c]), q.pz(a + c - 1, row[c])});
+                            }
+                            way.add(new int[]{q.px(a + c, row[c]), q.pz(a + c, row[c])});
                         }
-                        p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
+                        along(way, age);
                     }
                     a = e;
                 }
             return p;
+        }
+
+        /** A way along a quay or a terrace, through the middle of its columns. */
+        private void along(List<int[]> way, int age) {
+            int k = way.size();
+            if (k < 3) return;
+            double[] x = new double[k], z = new double[k], y = new double[k];
+            for (int c = 0; c < k; c++) {
+                int cx = way.get(c)[0], cz = way.get(c)[1];
+                x[c] = cx + 0.5;
+                z[c] = cz + 0.5;
+                y[c] = l.at(cx, cz) == Layout.NONE ? t.ground(cx, cz) : l.lv[t.near(cx, cz)] / 2.0;
+            }
+            p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
+        }
+
+        /** What is in the way of who crosses a quay or a terrace at {@code a} from one row to another: 60 and more where nobody gets through. */
+        private int across(Quay q, int a, int from, int to) {
+            int all = 0, y = Integer.MIN_VALUE;
+            for (int w = from, s = Integer.signum(to - from); ; w += s) {
+                int x = q.px(a, w), z = q.pz(a, w);
+                if (!t.in(x, z)) return 60;
+                boolean bare = l.at(x, z) == Layout.NONE && t.wy[t.i(x, z)] == Terrain.DRY, wall = !bare && stands(x, z);
+                int g = 2 * t.ground(x, z), h = bare ? g : l.lv[t.i(x, z)];
+                if (!bare && !l.walkable(x, z) || wall || y != Integer.MIN_VALUE && Math.abs(h - y) > 2) return 60;
+                all += (bare ? 2 : l.taken(x, z) || pier(x, z) ? 20 : 0) + (y != Integer.MIN_VALUE && Math.abs(h - y) == 2 ? 10 : 0);
+                y = h;
+                if (w == to) return Math.min(all, 59);
+            }
+        }
+
+        /** Whether something stands in a column of the paving that one does not step over. */
+        private boolean stands(int x, int z) {
+            net.minecraft.world.level.block.state.BlockState b = l.o.get(x, l.lv[t.i(x, z)] + 1 >> 1, z);
+            return b != null && b.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).max(Direction.Axis.Y) > 0.6;
         }
 
         /** Whether the parapet of a bridge or something on it stands in a column. */

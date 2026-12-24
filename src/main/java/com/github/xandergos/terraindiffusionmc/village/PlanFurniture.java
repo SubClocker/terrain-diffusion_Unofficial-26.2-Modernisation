@@ -12,7 +12,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
@@ -369,7 +371,10 @@ abstract class PlanFurniture extends PlanSquares {
         street.run();
         yardThings();
         lamps();
-        if (tr != Tradition.NORTH_COAST) avenues(tr);
+        if (tr != Tradition.NORTH_COAST) {
+            avenues(tr);
+            street.roadside();
+        }
         signpost();
         Apart.tree(this);
         if (KeptTree.living()) new PlanTrees(this).plant(n);
@@ -652,6 +657,10 @@ abstract class PlanFurniture extends PlanSquares {
 
     void squareThings(int n) {
         over = new boolean[l.kind.length];
+        // the three blocks in the middle of a street that loaded wagons pass
+        for (Way w : ways) if (w.carts()) for (int i = 0; i < w.r.n; i++)
+            for (int z = (int) Math.floor(w.r.z[i]) - 2; z <= w.r.z[i] + 2; z++)
+                for (int x = (int) Math.floor(w.r.x[i]) - 2; x <= w.r.x[i] + 2; x++) if (t.in(x, z) && Math.hypot(x + 0.5 - w.r.x[i], z + 0.5 - w.r.z[i]) < 1.9) over[t.i(x, z)] = true;
         // where a street comes out on a quay, its last blocks
         for (Way w : ways) for (int i = 0; i < w.r.n; i++) if (l.at((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i])) == Layout.QUAY)
             for (int z = (int) Math.floor(w.r.z[i] - 1.5); z <= w.r.z[i] + 1.5; z++)
@@ -849,7 +858,7 @@ abstract class PlanFurniture extends PlanSquares {
         }
     }
 
-    /** In a narrow lane a lamp hangs on a wall or stands beyond the edge; only a street of five blocks and more has posts on it. */
+    /** In a narrow lane a lamp hangs on a wall or stands beyond the edge; only a street of five blocks and more has posts on it, and where loaded wagons pass they stand beside the paving as long as the ground there is free. */
     boolean lamp(Way w, int i, int side) {
         double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
         Direction to = Things.dir(Math.atan2(-nz, -nx));
@@ -858,14 +867,18 @@ abstract class PlanFurniture extends PlanSquares {
         if (street.onWall(w.r.x[i] + nx * w.r.halfAt(i), w.r.z[i] + nz * w.r.halfAt(i), narrow ? 5 : 3.5, w.r.x[i], w.r.z[i])) return true;
         if (narrow) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5)
             if (onFence((int) Math.floor(w.r.x[i] + nx * q), (int) Math.floor(w.r.z[i] + nz * q))) return true;
+        if (w.carts()) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5) {
+            int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
+            if (l.trunk(x, z) || !l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - mid) > 1) continue;
+            beside(x, z, to, true);
+            return true;
+        }
         for (double q = w.r.halfAt(i) - 0.5; q < w.r.halfAt(i) + 5; q += 0.5) {
             int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
             if (l.trunk(x, z)) continue;
             if (l.free(x, z) && !l.taken(x, z)) {
                 if (Math.abs(t.ground(x, z) - mid) > 1) return false;
-                int y = t.ground(x, z);
-                Things.lamp(l, x, z, y, to, pal, l.clears(x + to.getStepX(), z + to.getStepZ(), y + 3) ? 0 : 1);
-                street.lit(x, t.ground(x, z) + 3, z);
+                beside(x, z, to, w.carts());
                 return true;
             }
             if (narrow) continue;
@@ -877,7 +890,7 @@ abstract class PlanFurniture extends PlanSquares {
                 if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < Math.min(o.r.halfAt(j), 2) + 0.3) amid = true;
             }
             if (amid) continue;
-            if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, 3)) {
+            if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, 3) && !lane(x, z)) {
                 Things.lamp(l, x, z, l.y(x, z), to, pal, 1);
                 street.lit(x, l.y(x, z) + 3, z);
                 return true;
@@ -886,23 +899,52 @@ abstract class PlanFurniture extends PlanSquares {
         return false;
     }
 
+    /** Whether a column is the paving of a way too narrow for a post. */
+    boolean lane(int x, int z) {
+        if (l.at(x, z) != Layout.STREET) return false;
+        for (Way w : ways) if (w.owner == l.owner[t.i(x, z)] && w.r.halfAt(w.r.nearest(x + 0.5, z + 0.5)) < 2.4) return true;
+        return false;
+    }
+
+    /** A lamp post on the ground beside a way, with an arm where that hangs over no door and not over the paving of a way for wagons. */
+    private void beside(int x, int z, Direction to, boolean carts) {
+        int y = t.ground(x, z), ax = x + to.getStepX(), az = z + to.getStepZ();
+        Things.lamp(l, x, z, y, to, pal, l.clears(ax, az, y + 3) && !(carts && l.walkable(ax, az)) ? 0 : 1);
+        street.lit(x, y + 3, z);
+    }
+
+    /**
+     * How high a lantern would hang on the fence or the low wall in a column, or {@link Integer#MIN_VALUE} where it cannot:
+     * no fence there, a gate, or a wall too high. What merely stands about in a yard, a barrel or a stack of hay, carries none.
+     */
+    int fenceTop(int x, int z) {
+        if (l.at(x, z) != Layout.WALL || !l.taken(x, z)) return Integer.MIN_VALUE;
+        // as seen from the way beside it, where there is one
+        int y = Integer.MIN_VALUE;
+        for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) y = Math.max(y, l.y(x + d.getStepX(), z + d.getStepZ()));
+        if (y == Integer.MIN_VALUE) y = t.ground(x, z);
+        int top = y;
+        while (top < y + 4 && l.o.get(x, top, z) != null && !l.o.get(x, top, z).isAir()) top++;
+        if (top == y || top > y + 2) return Integer.MIN_VALUE;
+        Block of = l.o.get(x, top - 1, z).getBlock();
+        return of instanceof FenceGateBlock || of instanceof DoorBlock || of instanceof StairBlock ? Integer.MIN_VALUE : y + 2;
+    }
+
     /** Where the yards come up to a narrow lane: a lantern on a post of the fence, or on the wall. */
     boolean onFence(int x, int z) {
-        byte k = l.at(x, z);
-        if (k != Layout.YARD && k != Layout.GARDEN || !l.taken(x, z)) return false;
-        int y = l.y(x, z), top = y;
-        while (top < y + 4 && l.o.get(x, top, z) != null && !l.o.get(x, top, z).isAir()) top++;
-        if (top == y || top > y + 2) return false;
-        BlockState s = l.o.get(x, top - 1, z);
+        int at = fenceTop(x, z);
+        if (at == Integer.MIN_VALUE) return false;
+        int top = at;
+        while (l.o.get(x, top - 1, z) == null || l.o.get(x, top - 1, z).isAir()) top--;
         // by class, not by tag: the tags are there only once a world is loaded
+        BlockState s = l.o.get(x, top - 1, z);
         Block of = s.getBlock();
-        if (of instanceof FenceGateBlock || of instanceof DoorBlock || of instanceof StairBlock) return false;
-        boolean slab = of instanceof SlabBlock, wall = slab || of instanceof WallBlock || s.isSolidRender();
-        if (slab) top--;
-        if (!wall) for (int q = y; q < top; q++) l.o.set(x, q, z, pal.fence());
-        for (; top < y + 2; top++) l.o.set(x, top, z, wall ? pal.dressedWall() : pal.fence());
-        l.o.set(x, top, z, Things.s(Blocks.LANTERN));
-        street.lit(x, top, z);
+        boolean wood = of instanceof FenceBlock || of instanceof RotatedPillarBlock || !(of instanceof SlabBlock || of instanceof WallBlock || s.isSolidRender());
+        if (of instanceof SlabBlock) top--;
+        if (wood && !(of instanceof RotatedPillarBlock)) for (int q = top - 1; q >= at - 2 && !l.o.get(x, q, z).isSolidRender(); q--) l.o.set(x, q, z, pal.fence());
+        for (; top < at; top++) l.o.set(x, top, z, wood ? pal.fence() : pal.dressedWall());
+        l.o.set(x, at, z, Things.s(Blocks.LANTERN));
+        street.lit(x, at, z);
         return true;
     }
 
