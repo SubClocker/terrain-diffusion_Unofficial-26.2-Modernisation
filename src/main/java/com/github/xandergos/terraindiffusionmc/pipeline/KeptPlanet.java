@@ -92,7 +92,8 @@ public final class KeptPlanet {
             "pipeline.PlanetSeaFloor$CellGrad", "pipeline.PlanetSeaFloor$CellVec", "pipeline.PlanetTectonics",
             "pipeline.PlanetTectonics$1", "pipeline.PlanetTectonics$CellTest", "pipeline.PlanetTectonics$EdgeTest",
             "pipeline.PlanetTectonics$Heap", "pipeline.PlanetTectonics$Pass", "pipeline.PlanetTectonics$Plate",
-            "pipeline.PlanetTectonics$WorldPlanetGrid", "pipeline.PolarContinent$Noise2", "pipeline.SyntheticMapFactory",
+            "pipeline.PlanetTectonics$WorldPlanetGrid", "pipeline.PolarContinent$Noise2", "pipeline.SeaStreams", "pipeline.SeaStreams$Sets",
+            "pipeline.SyntheticMapFactory",
             "world.ContinentSize", "world.WorldPlanet");
     /** All classes that have a part in making the map, in a fixed order. */
     static final List<String> CODE = Stream.concat(KEPT.stream(), MAKERS.stream()).sorted().toList();

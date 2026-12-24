@@ -80,7 +80,6 @@ public final class SettlementPlanner {
                 SettlementPlan plan = null;
                 boolean whole = false;   // (asked once: what others are given as whole is written down too)
                 try {
-                    MonasteryRoads.decide(s);
                     CastleRoads.decide(s);
                     plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
                     whole = RoadNetwork.misses() == before && h.still();   // (the list could be read, and no part of it is of a world that was opened meanwhile)
