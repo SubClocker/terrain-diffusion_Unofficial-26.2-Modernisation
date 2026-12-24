@@ -17,6 +17,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -108,15 +109,21 @@ public final class RockRun {
         });
     }
 
+    private static final String[] START = {"gamerule advance_time false", "gamerule spawn_mobs false", "gamerule random_tick_speed 0", "gamerule fall_damage false", "weather clear 1000000", "time set 6000", "gamemode spectator @a",
+            "effect give @a minecraft:night_vision infinite 0 true", "tp @a 3000.5 8 3000.5 0 0"};
+
     public void run(ClientGameTestContext ctx) {
         register();
+        if (Boolean.getBoolean("td.g")) { // only the question what stays in memory
+            small(ctx);
+            return;
+        }
         TestWorldSave save;
         Map<Long, Integer> before;
         try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {
             save = sp.getWorldSave();
             TestServerContext server = sp.getServer();
-            for (String c : new String[]{"gamerule advance_time false", "gamerule spawn_mobs false", "gamerule random_tick_speed 0", "gamerule fall_damage false", "weather clear 1000000", "time set 6000", "gamemode spectator @a",
-                    "effect give @a minecraft:night_vision infinite 0 true", "tp @a 3000.5 8 3000.5 0 0"}) server.runCommand(c);
+            for (String c : START) server.runCommand(c);
             rest(ctx, server, "far away, before");
             int[] held = settle(ctx, server, null);
             long[] three = new long[3]; // the same state three times: how far the measurement itself can be trusted
@@ -132,10 +139,6 @@ public final class RockRun {
             String owners = owners(ctx, server);
             int n0 = server.computeOnServer(s -> Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size());
 
-            if (Boolean.getBoolean("td.g")) { // only the question what stays in memory
-                small(ctx, server, held, memory, then, owners);
-                return;
-            }
             server.runCommand("tp @a 1.5 14 1.5 0 90");
             rest(ctx, server, "above the shaft");
             digY = -1;
@@ -503,13 +506,13 @@ public final class RockRun {
         var types = s.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.POINT_OF_INTEREST_TYPE).listElements().toList();
         SplittableRandom r = new SplittableRandom(11);
         Set<BlockPos> places = new java.util.LinkedHashSet<>();
-        while (places.size() < 300) places.add(new BlockPos(9_000 + 4 * r.nextInt(-20, 20), 4 * (r.nextInt(8) == 0 ? r.nextInt(-2_500, 2_500) : r.nextInt(-12, 12)), 9_000 + 4 * r.nextInt(-20, 20)));
+        while (places.size() < 300) places.add(new BlockPos(9_008 + 16 * r.nextInt(-4, 4), 16 * (r.nextInt(8) == 0 ? r.nextInt(-600, 600) : r.nextInt(-4, 4)), 9_008 + 16 * r.nextInt(-4, 4)));
         if (go == 0) for (BlockPos at : places) p.add(at, types.get(r.nextInt(Math.min(6, types.size()))));
         r = new SplittableRandom(100 + go);
         long[] n = new long[7];
         var all = com.github.xandergos.terraindiffusionmc.cubic.HeldSections.ASK_ALL;
         for (int i = 0; i < 20; i++) {
-            BlockPos at = new BlockPos(9_000 + 2 * r.nextInt(-40, 40), i % 10 == 0 ? r.nextInt(-10_000, 10_000) : 2 * r.nextInt(-26, 26), 9_000 + 2 * r.nextInt(-40, 40));
+            BlockPos at = new BlockPos(9_008 + 8 * r.nextInt(-8, 8), i % 10 == 0 ? r.nextInt(-10_000, 10_000) : 8 * r.nextInt(-8, 8), 9_008 + 8 * r.nextInt(-8, 8));
             int far = r.nextInt(8) == 0 ? 128 : r.nextInt(4, 65), k = r.nextInt(9);
             long seed = r.nextLong();
             java.util.function.Predicate<net.minecraft.core.Holder<net.minecraft.world.entity.ai.village.poi.PoiType>> which = h -> k >= 6 || h.equals(types.get(k));
@@ -603,29 +606,76 @@ public final class RockRun {
         rest(ctx, server, "after twenty jumps");
     }
 
-    /** What stays in memory, asked in rounds: whatever is left behind grows with every round; what the first round only sets up does not. The last round has no jumps, only another new place. */
-    private void small(ClientGameTestContext ctx, TestServerContext server, int[] held, long memory, Map<String, long[]> then, String owners) {
-        say("round 0: " + memory + " MB, " + place(server) + "; long arrays: " + owners);
-        server.runCommand("tp @a 1.5 14 1.5 0 90");
-        rest(ctx, server, "above the shaft");
-        digY = -1;
-        digging = true;
-        fly(ctx, server, "digging 300 m at 20 m/s", 0, -1, 0, 314);
-        digging = false;
-        for (int k = 1; k <= 4; k++) {
-            if (k < 4) jumps(ctx, server, 2 + k);
-            server.runCommand("tp @a " + (-3_000 * k) + ".5 8 " + (k % 2 == 0 ? -3_000 : 3_000) + ".5 0 0");
-            rest(ctx, server, "a new place");
-            int[] now = settle(ctx, server, held);
-            long m = memory(server);
-            Map<String, long[]> c = big(classes());
-            say("round " + k + (k < 4 ? "" : ", without jumps") + ": " + m + " MB, columns held " + now[0] + ", with the half-made ones " + now[1] + ", seen " + server.computeOnServer(s -> Rock.server.loaded) + ", " + place(server) + "; grown most since the round before: "
-                    + grown(then, c) + "; long arrays: " + owners(ctx, server));
-            then = c;
+    /**
+     * What stays in memory, asked in rounds: whatever is left behind grows with every round; what the first round only sets up does not. The last round has no jumps, only another new place.
+     * Then the same journeys in an ordinary world, for what the window does by itself.
+     */
+    private void small(ClientGameTestContext ctx) {
+        try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {
+            TestServerContext server = sp.getServer();
+            for (String c : START) server.runCommand(c);
+            rest(ctx, server, "far away, before");
+            int[] held = settle(ctx, server, null);
+            double[] three = new double[3];
+            for (int i = 0; i < 3; i++) {
+                ctx.waitTicks(40);
+                three[i] = living() / 1e6;
+            }
+            java.util.Arrays.sort(three);
+            must(three[2] - three[0] <= 10, String.format("the same state measured three times: [%.1f, %.1f, %.1f] MB, 10 MB apart at most; ", three[0], three[1], three[2]) + place(server));
+            Map<String, long[]> then = big(classes());
+            say(String.format("round 0: %.1f MB, ", three[1]) + place(server) + "; long arrays: " + owners(ctx, server));
+            server.runCommand("tp @a 1.5 14 1.5 0 90");
+            rest(ctx, server, "above the shaft");
+            digY = -1;
+            digging = true;
+            fly(ctx, server, "digging 300 m at 20 m/s", 0, -1, 0, 314);
+            digging = false;
+            for (int k = 1; k <= 6; k++) {
+                if (k < 6) jumps(ctx, server, 2 + k);
+                server.runCommand("tp @a " + (-3_000 * k) + ".5 8 " + (k % 2 == 0 ? -3_000 : 3_000) + ".5 0 0");
+                rest(ctx, server, "a new place");
+                int[] now = settle(ctx, server, held);
+                double m = living() / 1e6;
+                Map<String, long[]> c = big(classes());
+                say("round " + k + (k < 6 ? "" : ", without jumps") + String.format(": %.1f MB, columns held ", m) + now[0] + ", with the half-made ones " + now[1] + ", seen " + server.computeOnServer(s -> Rock.server.loaded) + ", " + place(server) + "; grown most since the round before: "
+                        + grown(then, c) + "; long arrays: " + owners(ctx, server));
+                then = c;
+                if (k % 2 == 1) say("largest arrays, round " + k + ": " + server.computeOnServer(s -> BigArrays.find(200_000, s, net.minecraft.client.Minecraft.getInstance(), Rock.server)));
+            }
+            searches(server);
         }
-        searches(server);
-        server.runCommand("tp @a 3000.5 8 3000.5 0 0");
+        RockClient.forget();
+        phase = "ordinary world";
+        try (TestSingleplayerContext sp = Proof.create(ctx, "plain")) {
+            for (String c : START) sp.getServer().runCommand(c.startsWith("tp") ? "tp @a 3000.5 100 3000.5 0 0" : c);
+            for (int k = 0; k <= 5; k++) {
+                if (k > 0) sp.getServer().runCommand("tp @a " + (-3_000 * k) + ".5 100 " + (k % 2 == 0 ? -3_000 : 3_000) + ".5 0 0");
+                int[] w = {0, 0};
+                for (int i = 0; i < 1_200 && w[0] < 150; i++) { // until the land around has come
+                    ctx.waitTicks(1);
+                    w = ctx.computeOnClient(RockRun::window);
+                }
+                ctx.waitTicks(40);
+                w = ctx.computeOnClient(RockRun::window);
+                say("an ordinary world, place " + k + ": the window holds " + w[0] + " chunks within its range and " + w[1] + " out of it");
+            }
+        }
         say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
+    }
+
+    /** Chunks the window holds within its range and out of it. After a jump the game tells it to drop the old ones, and it does not listen, because they are out of range already; they go when others need their place in the table. */
+    private static int[] window(net.minecraft.client.Minecraft mc) {
+        int[] n = new int[2];
+        Object table = field(net.minecraft.client.multiplayer.ClientChunkCache.class, "storage", mc.level.getChunkSource());
+        var chunks = (java.util.concurrent.atomic.AtomicReferenceArray<?>) field(null, "chunks", table);
+        for (int i = 0; i < chunks.length(); i++) if (chunks.get(i) != null) n[within(table, (LevelChunk) chunks.get(i)) ? 0 : 1]++;
+        return n;
+    }
+
+    private static boolean within(Object table, LevelChunk c) {
+        int r = (int) field(null, "chunkRadius", table);
+        return Math.abs(c.getPos().x() - (int) field(null, "viewCenterX", table)) <= r && Math.abs(c.getPos().z() - (int) field(null, "viewCenterZ", table)) <= r;
     }
 
     /** Whose the long arrays of the blocks, biomes and height maps are: chunks, their own sections, MB; on the server by the state the chunk has reached, and in the window. */
@@ -643,8 +693,9 @@ public final class RockRun {
             }
         });
         ctx.runOnClient(mc -> {
-            var chunks = (java.util.concurrent.atomic.AtomicReferenceArray<?>) field(null, "chunks", field(net.minecraft.client.multiplayer.ClientChunkCache.class, "storage", mc.level.getChunkSource()));
-            for (int i = 0; i < chunks.length(); i++) if (chunks.get(i) != null) count(m, "window", (net.minecraft.world.level.chunk.ChunkAccess) chunks.get(i), seen);
+            Object table = field(net.minecraft.client.multiplayer.ClientChunkCache.class, "storage", mc.level.getChunkSource());
+            var chunks = (java.util.concurrent.atomic.AtomicReferenceArray<?>) field(null, "chunks", table);
+            for (int i = 0; i < chunks.length(); i++) if (chunks.get(i) != null) count(m, within(table, (LevelChunk) chunks.get(i)) ? "window" : "window out of range", (LevelChunk) chunks.get(i), seen);
         });
         Map<String, long[]> all = classes();
         StringBuilder b = new StringBuilder();
@@ -722,8 +773,12 @@ public final class RockRun {
      * which was 20 MB here; in the list they are fillers.
      */
     private static long memory(TestServerContext server) {
+        return living() >> 20;
+    }
+
+    private static long living() {
         long n = 0;
         for (var e : classes().entrySet()) if (!e.getKey().contains("vm.Filler")) n += e.getValue()[1];
-        return n >> 20;
+        return n;
     }
 }
