@@ -928,7 +928,13 @@ public final class SettlementIndex {
 
     private static Cand search(int cx, int cz, Region r, int at, Home h) {
         Cand s, c = r.cands[at];
+        boolean before = missed();
         SiteSearch.Area area = area(cx, cz, c);
+        if (missed()) {   // a neighbour is not known, and it would stand on his land: not decided, asked again the next time
+            MISSED.get()[0] = true;
+            return NONE;
+        }
+        if (before) MISSED.get()[0] = true;
         double[] q = range(cx, cz, c);   // (near() looks for it nowhere else)
         area.line(q[0], 0, -1, 0, 0);
         area.line(0, q[1], 0, -1, 0);

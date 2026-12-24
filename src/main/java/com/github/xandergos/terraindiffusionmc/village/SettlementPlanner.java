@@ -78,23 +78,23 @@ public final class SettlementPlanner {
                 }
                 int before = RoadNetwork.misses();
                 SettlementPlan plan = null;
+                boolean whole = false;   // (asked once: what others are given as whole is written down too)
                 try {
                     MonasteryRoads.decide(s);
                     CastleRoads.decide(s);
                     plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
-                    plan.less = RoadNetwork.misses() != before || !h.still();
+                    whole = RoadNetwork.misses() == before && h.still();   // (the list could be read, and no part of it is of a world that was opened meanwhile)
+                    plan.less = !whole;
                     if (plan.less) CACHE.remove(s.id(), mine);
                     mine.done(plan, plan.less);
                 } catch (Throwable t) {
                     if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
                     SettlementPlan none = new SettlementPlan(s, true, "planning failed: " + t);
-                    none.less = RoadNetwork.misses() != before;
+                    none.less = RoadNetwork.misses() != before || !h.still();
                     if (none.less) CACHE.remove(s.id(), mine);
                     mine.done(none, none.less);
                 }
-                if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
-                else if (!h.still()) CACHE.remove(s.id(), mine);   // part of it may be of the world that was opened meanwhile
-                else if (plan != null) {
+                if (whole) {
                     if (book != null) book.note(plan);
                     TownMap.note(plan, maps);
                     RoadBook.note(h, plan);

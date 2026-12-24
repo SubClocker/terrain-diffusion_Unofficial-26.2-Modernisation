@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+
 import java.nio.file.Path;
 import java.util.concurrent.ConcurrentMap;
 
@@ -28,10 +30,13 @@ record Home(Path dir, long stamp, int world) {
         }
     }
 
-    /** Whether this world is open and its settings are the same, asked once the last value of some work is known. */
+    /**
+     * Whether this world is open and its settings are the same, asked once the last value of some work is known. Not for who has
+     * been let go ({@link LocalTerrainProvider#letGo}): until he is through he goes on with less than there is, and writes nothing down.
+     */
     boolean still() {
         SettlementIndex.checkStamp();
-        return this == now;
+        return this == now && !LocalTerrainProvider.letGo();
     }
 
     /**

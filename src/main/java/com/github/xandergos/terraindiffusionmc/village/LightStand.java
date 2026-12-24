@@ -126,7 +126,7 @@ final class LightStand {
                 boolean less = true;
                 try {
                     s = build(a.site());
-                    less = RoadNetwork.misses() != before;
+                    less = RoadNetwork.misses() != before || !h.still();
                     if (less) CACHE.remove(id, mine);   // the houses and roads it keeps off are not all known
                     else if (s == NONE) CoastLights.built(a.site().light(), null);
                 } catch (RuntimeException e) {

@@ -168,13 +168,16 @@ final class RoadTile {
                 }
                 RoadTile r = EMPTY;
                 int before = RoadNetwork.misses();
+                boolean whole = false;   // (asked once: what others are given as whole is written down too)
                 try {
                     r = build(tx, tz);
-                    if (RoadNetwork.misses() == before && h.still()) RoadBook.note(h, tx, tz, r);   // (a tile that lacks something is not written down)
+                    whole = RoadNetwork.misses() == before && h.still();
+                    if (whole) RoadBook.note(h, tx, tz, r);   // (a tile that lacks something is not written down)
                 } catch (RuntimeException e) {
+                    whole = RoadNetwork.misses() == before && h.still();
                     if (!LocalTerrainProvider.letGo()) org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {
-                    if (RoadNetwork.misses() != before || !h.still()) {   // the list or the ground could not be read, or another world was opened
+                    if (!whole) {   // the list or the ground could not be read, or another world was opened
                         CACHE.remove(k, mine);
                         if (r == EMPTY) r = new RoadTile(tx, tz);
                         r.less = true;
