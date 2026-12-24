@@ -128,6 +128,8 @@ public final class RockRun {
             int[] held = settle(ctx, server, null);
             owners(ctx, server); // what looking at private fields sets up in Java must be there before anything is measured
             table(ctx);
+            entries(ctx, 0); // and each new way of counting is tried once at the start, so that a slip in it shows at once and not after half an hour
+            fly(ctx, server, "standing still, a first try", 0, 0, 0, 40);
             long[] three = new long[3]; // the same state three times: how far the measurement itself can be trusted
             for (int i = 0; i < 3; i++) {
                 ctx.waitTicks(40);
