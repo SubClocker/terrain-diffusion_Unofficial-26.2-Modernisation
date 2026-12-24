@@ -102,7 +102,7 @@ final class Hermitage {
         cell(room(new Box(2, 2, w - 3, z - 1), 3), Direction.SOUTH, w / 2, z - 1, 5);   // against the wall between the two
         chapel(new Box(2, z + 1, w - 3, d - 3));
         wallBell(front, front.n / 2 + (left ? 2 : -2), 2);
-        for (int x : new int[]{left ? 1 : w - 2, left ? 2 : w - 3}) if (k.free(x, 0, 0) && !k.nearDoor(x, 0)) k.set(x, 0, 0, stair(l.stoneStair, Direction.SOUTH, false));
+        for (int x : new int[]{left ? 1 : w - 2, left ? 2 : w - 3}) if (k.free(x, 0, 0) && !k.before(x, 0)) k.set(x, 0, 0, stair(l.stoneStair, Direction.SOUTH, false));
     }
 
     /** A place to pray at the end of a cell: a stone table with lights before the window, two benches. */

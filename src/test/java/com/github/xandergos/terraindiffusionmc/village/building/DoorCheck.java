@@ -4,6 +4,8 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
@@ -75,6 +77,17 @@ public final class DoorCheck {
             return null;
         }
 
+        /** What somebody has put down in line with a front door, one step beyond the cell before it, where one could go straight on without it. Null: nothing. */
+        String before(int x, int z) {
+            for (Direction d : Direction.Plane.HORIZONTAL) for (int y = GY - 3; y <= GY + 3; y++) {
+                if (!(get(x - d.getStepX(), y, z - d.getStepZ()).getBlock() instanceof DoorBlock) || !open(x, y, z) || !open(x + 2 * d.getStepX(), y, z + 2 * d.getStepZ())) continue;
+                Block b = get(x + d.getStepX(), y, z + d.getStepZ()).getBlock();
+                if (b == Blocks.BARREL || b == Blocks.HAY_BLOCK || b == Blocks.COMPOSTER || b == Blocks.CAULDRON || b == Blocks.WATER_CAULDRON || b == Blocks.DECORATED_POT)
+                    return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(b).getPath();
+            }
+            return null;
+        }
+
         boolean leaves(int x0, int z0) {
             if (out(x0, z0)) return true;   // the gate of a light on natural ground lies in the lane itself
             int y0 = feet(x0, GY, z0);
@@ -107,7 +120,7 @@ public final class DoorCheck {
         WarmthCheck.tags();
         String type = a.length > 0 && !a[0].equals("-") ? a[0] : "";
         int seeds = a.length > 1 ? Integer.parseInt(a[1]) : 6, only = a.length > 2 && !a[2].equals("-") ? Integer.parseInt(a[2]) : -1;
-        int doors = 0, shut = 0, none = 0, houses = 0, shown = 0, leaves = 0, blocked = 0;
+        int doors = 0, shut = 0, none = 0, houses = 0, shown = 0, leaves = 0, blocked = 0, before = 0;
         Map<String, Integer> by = new TreeMap<>(), things = new TreeMap<>();
         Map<String, String> first = new TreeMap<>();
         for (BuildingType t : BuildingType.values()) {
@@ -134,6 +147,10 @@ public final class DoorCheck {
                 for (int[] d : BuildingCatalogue.doors(b)) {
                     if (d[2] != BuildingCatalogue.DOOR_FRONT) continue;
                     front++;
+                    if (kind == 0) {
+                        String what = w.before(b.worldX(d[0], d[1]), b.worldZ(d[0], d[1]));
+                        if (what != null) { before++; things.merge(t + ":" + v + " " + what + " in line with the front door", 1, Integer::sum); first.putIfAbsent(t + ":" + v + " " + what + " in line with the front door", tr + " i=" + i + " " + b.facing() + " at " + b.worldX(d[0], d[1]) + " " + b.worldZ(d[0], d[1])); }
+                    }
                     if (w.leaves(b.worldX(d[0], d[1]), b.worldZ(d[0], d[1]))) continue;
                     shut++;
                     by.merge(t + ":" + v + ":" + tr, 1, Integer::sum);
@@ -145,7 +162,8 @@ public final class DoorCheck {
         }
         System.out.println((shut == 0 ? "ok    " : "FAULT ") + shut + " of " + doors + " front doors of " + houses + " buildings have no way to the edge of the plot " + by + "; dwellings without a front door: " + none);
         System.out.println((blocked == 0 ? "ok    " : "FAULT ") + blocked + " of " + leaves + " leaves of doors have something standing right before them " + things);
+        System.out.println((before == 0 ? "ok    " : "FAULT ") + before + " front doors have a barrel or the like in line with them, a step farther out");
         first.forEach((k, at) -> System.out.println("      " + k + ": " + at));
-        return shut == 0 && blocked == 0;
+        return shut == 0 && blocked == 0 && before == 0;
     }
 }

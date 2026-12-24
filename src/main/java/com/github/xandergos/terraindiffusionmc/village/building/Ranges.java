@@ -447,10 +447,10 @@ final class Ranges {
         }
         int row = Math.min(b.z1(), 2);
         for (int x : new int[]{gx + 1 > b.x1() ? b.x0() : b.x1() - (walled ? 1 : 0), b.x1(), b.x0()})   // not behind a leaf of the gate
-            if (k.free(x, 0, row) && !k.nearDoor(x, row)) { k.put(x, 0, row, Inside.barrel()); break; }
+            if (k.free(x, 0, row) && !k.before(x, row)) { k.put(x, 0, row, Inside.barrel()); break; }
         int tx = 2 * gx > b.x0() + b.x1() ? b.x0() + 1 : b.x1() - 2, tz = Math.min(b.z1() - 1, 4);
         if (b.w() >= 6 && b.d() >= 5 && Math.abs(tx - gx) > 1 && Math.abs(tz - dz) > 1) y.tree(tx, tz);
-        for (int x : new int[]{b.x0(), b.x1() - 1}) if (Math.abs(x - gx) > 1 && Math.abs(x - dx) > 1 && y.bare(x, 2) && !k.nearDoor(x, 2) && l.t != Tradition.DESERT && k.roll(523) < 0.7) {
+        for (int x : new int[]{b.x0(), b.x1() - 1}) if (Math.abs(x - gx) > 1 && Math.abs(x - dx) > 1 && y.bare(x, 2) && !k.before(x, 2) && l.t != Tradition.DESERT && k.roll(523) < 0.7) {
             k.set(x, -1, 2, B("grass_block"));
             k.set(x, 0, 2, B((x & 1) == 0 ? "azalea" : "flowering_azalea"));
         }
@@ -523,6 +523,6 @@ final class Ranges {
             if (near > room) { room = near; tx = x; tz = z; }
         }
         if (tx > 0) y.tree(tx, tz);
-        if (k.free(w / 2 - 2, 0, 2) && !k.nearDoor(w / 2 - 2, 2)) { k.put(w / 2 - 2, 0, 2, Inside.barrel()); k.put(w / 2 - 2, 1, 2, B("lantern")); }
+        if (k.free(w / 2 - 2, 0, 2) && !k.before(w / 2 - 2, 2)) { k.put(w / 2 - 2, 0, 2, Inside.barrel()); k.put(w / 2 - 2, 1, 2, B("lantern")); }
     }
 }

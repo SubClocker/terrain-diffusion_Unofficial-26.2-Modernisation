@@ -1137,7 +1137,7 @@ final class House {
         if ((inn() || shopHouse()) && cut != Cut.PORCH) sh.sign(a, di > a.n / 2 ? di - 2 : di + 2, 2);
         if (square) return;   // people walk there
         int bench = di > a.n / 2 ? di - 3 : di + 3;
-        if (bench > 0 && bench < a.n - 1 && k.chance(0.7) && !k.nearDoor(a.px(bench, 1), a.pz(bench, 1))) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
+        if (bench > 0 && bench < a.n - 1 && k.chance(0.7) && !k.before(a.px(bench, 1), a.pz(bench, 1))) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
         if (cut == Cut.PORCH) return;
         if (!plain) new Life(sh).dress(low, doorX, up, first().floor() + 1, annex == null || annex.use != Annex.Use.WOOD);
     }

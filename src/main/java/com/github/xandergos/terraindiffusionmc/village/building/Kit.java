@@ -701,6 +701,12 @@ final class Kit {
     /** Doors hung so far: {x, y, z, direction out}. */
     final List<int[]> doors = new ArrayList<>();
 
+    /** Beside a door, or in line with it a step farther out: who comes out would run into what stands there (in the corner between two wings). */
+    boolean before(int x, int z) {
+        for (int[] d : doors) if (d[1] == 0 && (x == d[0] || z == d[2]) && Math.abs(x - d[0]) + Math.abs(z - d[2]) == 2) return true;
+        return nearDoor(x, z);
+    }
+
     /** A cell on the ground beside a door. */
     boolean nearDoor(int x, int z) {
         for (int[] d : doors) if (d[1] == 0 && Math.abs(x - d[0]) + Math.abs(z - d[2]) < 2) return true;

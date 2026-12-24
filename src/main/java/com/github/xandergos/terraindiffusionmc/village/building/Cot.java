@@ -345,7 +345,7 @@ final class Cot {
         Face a = f.face(b, Direction.NORTH);
         int i = doorX - b.x0(), bench = i > a.n / 2 ? i - 3 : i + 3;
         new Life(sh).dress(b, doorX, b, 1, wood);
-        if (bench > 0 && bench < a.n - 1 && k.roll(456) < 0.55 && !k.nearDoor(a.px(bench, 1), a.pz(bench, 1))) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
+        if (bench > 0 && bench < a.n - 1 && k.roll(456) < 0.55 && !k.before(a.px(bench, 1), a.pz(bench, 1))) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
     }
 
     // ---- rooms
