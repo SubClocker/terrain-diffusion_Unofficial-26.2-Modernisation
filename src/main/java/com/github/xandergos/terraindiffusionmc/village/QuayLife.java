@@ -354,9 +354,10 @@ final class QuayLife {
             // between the benches a tree with room to pass behind it, else a bush in the ground
             if (q.stage >= 2 && r.next() < 0.6 && fits(c + 4, 1, rows > 1 ? 1 : 0, 1)) {
                 int w = q.frontAt(c + 4) - (rows > 1 ? 1 : 0), y = q.yAt(c + 4);
-                if (q.stage >= 3 && stands(c + 4, w, y) && KeptTree.grows(l, x(c + 4, w), z(c + 4, w), Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)))) {
+                Things.Tree kind = Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(f.s.seed(), q.cx, q.cz)));   // one kind to a quay
+                if (q.stage >= 3 && stands(c + 4, w, y) && KeptTree.grows(l, x(c + 4, w), z(c + 4, w), kind)) {
                     Greens.pit(l, x(c + 4, w), z(c + 4, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
-                    Things.tree(l, x(c + 4, w), z(c + 4, w), y, Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)), Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
+                    Things.tree(l, x(c + 4, w), z(c + 4, w), y, kind, Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
                 } else Greens.bed(l, x(c + 4, w), z(c + 4, w), y, al, 1, pal, f.p.tAnn, r.own());
             }
             from = c + 7 + (int) (r.next() * 4);

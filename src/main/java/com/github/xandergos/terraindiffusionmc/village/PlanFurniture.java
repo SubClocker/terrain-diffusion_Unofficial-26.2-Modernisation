@@ -369,6 +369,7 @@ abstract class PlanFurniture extends PlanSquares {
         street = new StreetLife(this, n);
         street.probe();
         street.run();
+        p.notes.add(street.drawn());
         yardThings();
         lamps();
         if (tr != Tradition.NORTH_COAST) {

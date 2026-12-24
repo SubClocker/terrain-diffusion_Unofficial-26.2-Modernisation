@@ -49,6 +49,12 @@ final class StreetLife {
     private final List<int[]> lit = new ArrayList<>(), over = new ArrayList<>();
     /** Fountains at house walls so far. */
     private int fountains;
+    /** For tools: piles of wood and barrels one, two and three long, as drawn and as they found room; beds with bushes and beds with flowers alone. */
+    private final int[] piles = new int[6], beds = new int[2];
+
+    String drawn() {
+        return "piles 1, 2, 3 long drawn " + piles[0] + " " + piles[1] + " " + piles[2] + ", laid " + piles[3] + " " + piles[4] + " " + piles[5] + "; beds with bushes " + beds[0] + ", with flowers " + beds[1];
+    }
 
     StreetLife(PlanFurniture f, int n) {
         this.f = f;
@@ -977,7 +983,8 @@ final class StreetLife {
                 double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side, u = r.next();
                 long v = r.own();
                 Direction out = Things.dir(Math.atan2(nz, nx)), al = SettlementPlanner.positive(out.getClockWise());
-                int len = u < 0.55 ? 2 : 1 + (int) (3 * SettlementIndex.unit(v >>> 9));
+                int len = u < 0.55 ? 2 : 1 + (int) (3 * SettlementIndex.unit(SettlementIndex.mix(v, 3, 1)));
+                if (u >= 0.55) piles[len - 1]++;
                 int[] at = foot(w, i, nx, nz, out, al, len, false, doors);
                 if (at == null && (at = foot(w, i, nx, nz, out, al, 2, true, doors)) != null) {   // no wall: a bench with its back to the meadow
                     len = 2;
@@ -986,6 +993,7 @@ final class StreetLife {
                 next = w.r.s[i] + (at == null ? 1 : 11 - w.stage + 6 * r.next());
                 if (at == null) continue;
                 int y = floor(at[0], at[1]);
+                if (u >= 0.55) piles[len + 2]++;
                 if (u < 0.55) Things.bench(l, at[0], at[1], y, al, out.getOpposite(), 2, pal, w.stage >= 5);
                 else if (u < 0.78) Decor.wood(l, at[0], at[1], y, al, len, pal, v);
                 else Wares.stack(l, at[0], at[1], y, al == Direction.EAST ? len : 1, al == Direction.EAST ? 1 : len, out.getOpposite(), Wares.Goods.BARRELS, pal, v);
@@ -1143,7 +1151,8 @@ final class StreetLife {
         boolean climber = bare && f.p.tAnn > 6 && !pal.arid() && (!soil || SettlementIndex.unit(v) < 0.55);
         if (!soil && !climber) return 0;
         while (soil && len < most && floor(x + al.getStepX() * len, z + al.getStepZ() * len) == y && (found ? foot(x + al.getStepX() * len, z + al.getStepZ() * len, out, doors) : l.at(x + al.getStepX() * len, z + al.getStepZ() * len) == Layout.YARD && plain(x + al.getStepX() * len, z + al.getStepZ() * len, doors))) len++;
-        boolean bush = !climber && w.stage >= 2 && free(x, z, -nx, -nz) >= 4 && SettlementIndex.unit(v >>> 7) < 0.6;
+        boolean bush = !climber && w.stage >= 2 && free(x, z, -nx, -nz) >= 4;
+        if (bush) beds[(bush = SettlementIndex.unit(SettlementIndex.mix(v, 3, 2)) < 0.6) ? 0 : 1]++;
         for (int k = 0; k < len && soil; k++) {
             int cx = x + al.getStepX() * k, cz = z + al.getStepZ() * k;
             if (bush && k % 3 < 2 && free(cx, cz, -nx, -nz) >= 3 && !walked(cx, cz)) Greens.low(l, cx, cz, y, pal, f.p.tAnn, v);
