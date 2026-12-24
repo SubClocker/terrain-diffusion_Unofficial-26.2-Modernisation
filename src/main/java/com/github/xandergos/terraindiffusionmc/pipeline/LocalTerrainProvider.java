@@ -1719,6 +1719,7 @@ public final class LocalTerrainProvider {
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
         short[] talus = null;
+        float[] nearWater = com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured() ? waterNear(i1, j1, H, W, scale) : null;
         if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
             if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
                 Talus.Tile t = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
@@ -1726,7 +1727,7 @@ public final class LocalTerrainProvider {
                         lakesNear(i1n, j1n, i2n, j2n));
                 if (t.raises()) {
                     Talus.applyRaise(elevOutBig, t, rivers == null ? null : rivers.water(), rivers == null ? null : rivers.flow(),
-                            waterNear(i1, j1, H, W, scale), H, W, i1 - 1, j1 - 1, pixelSizeM);
+                            nearWater, H, W, i1 - 1, j1 - 1, pixelSizeM);
                 }
                 talus = t.cls;
             } else {
@@ -1745,7 +1746,7 @@ public final class LocalTerrainProvider {
                         BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null,
                         scale < 2 ? null : CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW)) : null;
         if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
-            SingleBlocks.mend(elevOutBig, rivers == null ? null : rivers.water(), H, W, pixelSizeM);
+            SingleBlocks.mend(elevOutBig, nearWater, H, W, pixelSizeM);
         }
         float[] elevOut = cropInner(elevOutBig, H, W);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;

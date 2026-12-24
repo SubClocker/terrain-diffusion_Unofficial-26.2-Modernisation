@@ -1,10 +1,10 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 /**
- * Takes down the single blocks that stand over everything beside them, and fills the shafts one block wide: where walls are
- * parted along beds and joints, a block now and then keeps its height while all round it moved. Lidar ground in blocks of
- * 3.75 m has 0.3 knobs and at most 0.3 shafts of two blocks to the km2 at Grand Canyon and the Teton Range; without this step
- * there are 6 to 8 knobs and 7 to 17 shafts, with it 0.3 to 0.5 and 0.3 to 1.1.
+ * Takes down the single blocks and the fins one block wide that stand over what is beside them, and fills shafts and slots
+ * one block wide: where walls are parted along beds and joints, a block now and then keeps its height while all round it
+ * moved. Lidar ground in blocks of 3.75 m has 0.3 knobs and at most 0.3 shafts of two blocks to the km2 at Grand Canyon and
+ * the Teton Range. Whatever is two blocks wide stays, and no more than one block in a thousand is touched.
  */
 final class SingleBlocks {
     private SingleBlocks() {
@@ -12,12 +12,15 @@ final class SingleBlocks {
 
     /** How far (blocks) a block stands over or under what is beside it to be taken for one, and what is left of that. */
     private static final float ALONE = 1.1f, LEFT = 0.6f;
+    /** Nearness to water within which its banks lie: 45 m. */
+    private static final float BANK = (float) Math.exp(-45 / WaterContext.NEAR_FOLD);
 
     /**
      * Mends the inner H x W blocks of {@code big} ((H + 2) x (W + 2), metres), each judged by the ground as it was, so that
-     * two tiles agree on the blocks along their edge. Water ({@code water}, may be null) and the sea are left alone.
+     * two tiles agree on the blocks along their edge. Rivers, lakes and their banks ({@code near}, nearness to them as
+     * {@link WaterContext#waterNear()}, or null: there are none) and what stands in the sea or at its edge are left alone.
      */
-    static void mend(float[] big, short[] water, int H, int W, float bm) {
+    static void mend(float[] big, float[] near, int H, int W, float bm) {
         int w = W + 2, n = 0;
         int[] at = new int[32];
         float[] to = new float[32];
@@ -25,12 +28,13 @@ final class SingleBlocks {
         for (int r = 1; r <= H; r++) {
             for (int q = r * w + 1, end = q + W; q < end; q++) {
                 float z = big[q], over = z - alone, under = z + alone;
-                if (z <= 0f || water != null && water[q] != RiverCarver.NO_WATER) continue;
+                if (z <= 0f || near != null && near[q] > BANK) continue;
                 // of the four lines through a block at least three lead down (up) on both sides
                 float t;
                 if (count(big, q, w, over) >= 3) t = -third(-hi(big, q, 1), -hi(big, q, w), -hi(big, q, w + 1), -hi(big, q, w - 1)) + LEFT * bm;
                 else if (rises(big, q, w, under) >= 3) t = third(lo(big, q, 1), lo(big, q, w), lo(big, q, w + 1), lo(big, q, w - 1)) - LEFT * bm;
                 else continue;
+                if (sea(big, q, w)) continue;
                 if (n == at.length) {
                     at = java.util.Arrays.copyOf(at, 2 * n);
                     to = java.util.Arrays.copyOf(to, 2 * n);
@@ -40,6 +44,10 @@ final class SingleBlocks {
             }
         }
         for (int i = 0; i < n; i++) big[at[i]] = to[i];
+    }
+
+    private static boolean sea(float[] z, int q, int w) {
+        return Math.min(Math.min(lo(z, q, 1), lo(z, q, w)), Math.min(lo(z, q, w + 1), lo(z, q, w - 1))) <= 0f;
     }
 
     private static int count(float[] z, int q, int w, float below) {
