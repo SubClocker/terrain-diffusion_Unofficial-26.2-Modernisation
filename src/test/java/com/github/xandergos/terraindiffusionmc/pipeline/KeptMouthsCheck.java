@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.hydro.RiverDelta;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.KeptMouths;
+import com.github.xandergos.terraindiffusionmc.world.WorldBrooks;
 import com.github.xandergos.terraindiffusionmc.world.WorldDeltas;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -24,7 +25,8 @@ import java.util.Map;
  * arguments GAMEDIR as for the golden check, a folder that is empty at first, and 1, 2, 3, again. On made-up ground, with
  * three river mouths of one world: in the first a chunk is made, in the second a port is saved, in the third nothing is:
  * <ul>
- *   <li>the first two have, to the block, the ground, water, current and biomes they have without deltas, the third those of a new world;</li>
+ *   <li>the first two have, to the block, the ground, water, current and biomes they have without deltas, the third those of a new world
+ *       (but for the depth of the rivers' beds beyond its delta, which stays as it was made);</li>
  *   <li>the same when the world is opened again, after chunks were made in the third too;</li>
  *   <li>without the kept answers the third would be another one then, and a line cut off is as good as none;</li>
  *   <li>outside the blocks that are looked at for a mouth nothing depends on its answer;</li>
@@ -66,10 +68,17 @@ public final class KeptMouthsCheck {
         System.out.println("ok    (" + at + ": " + (r.totalMemory() - r.freeMemory() >> 20) + " of " + (r.maxMemory() >> 20) + " MB)");
     }
 
-    private static int differ(short[][] a, short[][] b) {
-        int n = 0;
-        for (int k = 0; k < T * T; k++) if (a[0][k] != b[0][k] || a[1][k] != b[1][k] || a[2][k] != b[2][k] || a[3][k] != b[3][k]) n++;
-        return n;
+    /** Columns {that differ, that differ in the bed under equal water only}. */
+    private static int[] differ(short[][] a, short[][] b) {
+        int n = 0, beds = 0;
+        for (int k = 0; k < T * T; k++) {
+            boolean bed = a[1][k] == b[1][k] && a[1][k] > Math.max(a[0][k], b[0][k]) && a[2][k] == b[2][k] && a[3][k] == b[3][k];
+            if (bed ? a[0][k] != b[0][k] : a[0][k] != b[0][k] || a[1][k] != b[1][k] || a[2][k] != b[2][k] || a[3][k] != b[3][k]) {
+                if (bed) beds++;
+                else n++;
+            }
+        }
+        return new int[]{n, beds};
     }
 
     /** The land as it is with the answers of now. */
@@ -88,9 +97,13 @@ public final class KeptMouthsCheck {
         WorldCaches.empty();
     }
 
-    private static int sum(Map<Long, short[][]> a, Map<Long, short[][]> b, List<Long> where) {
-        int n = 0;
-        for (long k : where) n += differ(a.get(k), b.get(k));
+    private static int[] sum(Map<Long, short[][]> a, Map<Long, short[][]> b, List<Long> where) {
+        int[] n = new int[2];
+        for (long k : where) {
+            int[] d = differ(a.get(k), b.get(k));
+            n[0] += d[0];
+            n[1] += d[1];
+        }
         return n;
     }
 
@@ -113,6 +126,7 @@ public final class KeptMouthsCheck {
         scale.set(null, S);
         ContinentSize.set(ContinentSize.DEFAULT);
         WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, S);
+        WorldBrooks.set(WorldBrooks.SWINGING);
         LocalTerrainProvider.init(WORLD);
         p = LocalTerrainProvider.livePipeline();
 
@@ -211,8 +225,9 @@ public final class KeptMouthsCheck {
         Map<Long, short[][]> grown = tiles(every);
         room("a new world");
         say(before.equals(Files.exists(file) ? Files.readString(file) : ""), "a new world has written nothing");
-        int inside = sum(off, grown, in), beyond = sum(off, grown, out);
-        say(inside > 1000 && beyond == 0, "mouth %d: with its delta %d of %d columns in it are others; outside its blocks %d of %d", no, inside, in.size() * T * T, beyond, out.size() * T * T);
+        int[] inside = sum(off, grown, in), beyond = sum(off, grown, out);
+        say(inside[0] > 1000 && beyond[0] == 0, "mouth %d: with its delta %d of %d columns in it are others; outside its blocks %d of %d (and %d beds under the same water: a new world's have their depth at sea level)",
+                no, inside[0], in.size() * T * T, beyond[0], out.size() * T * T, beyond[1]);
 
         // a world made before: a chunk in the first, a port in the second, and one chunk far enough from the third
         WorldDeltas.set(WorldDeltas.BY_MOUTH);
@@ -283,9 +298,11 @@ public final class KeptMouthsCheck {
         every.addAll(out);
         Map<Long, short[][]> now = tiles(every);
         room(what);
-        int here = sum(now, expected, in), round = sum(now, off, out);
-        say(here == 0 && round == 0, "%s: %d columns in it are not as %s, %d round it", what, here, expected == off ? "without deltas" : "in a new world", round);
-        if (here > 0) for (long k : in) {
+        int[] here = sum(now, expected, in), round = sum(now, off, out);
+        // (a new world's beds have their depth beyond the delta as well: in the third mouth only what lies under water may differ)
+        say(here[0] == 0 && (here[1] == 0 || expected != off) && round[0] + round[1] == 0, "%s: %d columns in it are not as %s, %d beds of rivers; round it %d are not as without deltas, %d beds",
+                what, here[0], expected == off ? "without deltas" : "in a new world", here[1], round[0], round[1]);
+        if (here[0] > 0) for (long k : in) {
             short[][] u = now.get(k), v = expected.get(k);
             for (int q = 0, told = 0; q < T * T && told < 20; q++) {
                 if (u[0][q] == v[0][q] && u[1][q] == v[1][q] && u[2][q] == v[2][q] && u[3][q] == v[3][q]) continue;

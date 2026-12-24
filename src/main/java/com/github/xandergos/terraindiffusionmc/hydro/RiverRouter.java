@@ -1019,6 +1019,10 @@ public final class RiverRouter {
         synchronized (ownTableMemo) {
             ownTableMemo.clear();
         }
+        // (and what the streams start from: the arms of an older delta take their water in)
+        synchronized (baseMemo) {
+            baseMemo.clear();
+        }
     }
 
     /** The rivers of a cell on the ground as it was before its deltas grew. Call on the inference thread. */

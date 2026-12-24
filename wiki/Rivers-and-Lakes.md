@@ -231,7 +231,8 @@ no column of ground is left standing across a river where its level steps down a
 heights become blocks, so that the oceans fit into the world (the first block is 7 m, the next 9 m); the bed of a river is not:
 at sea level too it is as many blocks deep as its depth in metres makes at the world's scale. A strip one block wide
 beside each bank is one block deep there, so that who swims can wade out, and the bar where the channel runs out over the sea bed stays a block under
-the water.
+the water. (Worlds made before keep the single block at sea level that their rivers have, except in a new delta: no step in a bed where new land
+meets old.)
 
 ## The shape of the channel
 

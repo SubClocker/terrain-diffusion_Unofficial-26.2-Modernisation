@@ -1725,7 +1725,12 @@ public final class LocalTerrainProvider {
         if (coast != null) coast.overrideBiomes(biomeFlat);
         // after the beaches: a polar ice sheet reaches the sea as ice, not as a beach biome
         planetPolarBiomes(biomeFlat, elevSmooth, i1, j1, H, W, scale);
-        if (rivers != null) RiverCarver.deepen(elevOut, H, W, rivers, scale);
+        if (rivers != null) {
+            // in a world made before that, the beds stay as they lie in the chunks that are made, but for the new deltas'
+            boolean all = com.github.xandergos.terraindiffusionmc.world.WorldDeltas.all() || com.github.xandergos.terraindiffusionmc.world.WorldBrooks.bends();
+            float[][] delta = all ? null : WaterContext.delta(H, W, i1, j1, scale);
+            if (all || delta != null) RiverCarver.deepen(elevOut, H, W, rivers, scale, all ? null : delta[0]);
+        }
         HeightmapData data = buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
         float[] topoNative = topoIndices(i1p, j1p, i2p, j2p);
         float[] topo = topoNative == null ? null : upsampleChannels(topoNative, TopoIndices.CHANNELS, nH, nW, cropI1, cropJ1,

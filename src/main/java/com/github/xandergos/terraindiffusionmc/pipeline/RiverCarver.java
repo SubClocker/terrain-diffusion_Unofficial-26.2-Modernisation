@@ -875,8 +875,9 @@ final class RiverCarver {
      *
      * @param elev heights (m) of H x W blocks
      * @param r    the rivers of these blocks and one more all round
+     * @param own  only where this is over 0.5 (the ground of a delta); null: everywhere
      */
-    static void deepen(float[] elev, int H, int W, Result r, int scale) {
+    static void deepen(float[] elev, int H, int W, Result r, int scale, float[] own) {
         if (r.bed() == null) return;
         int sea = yOf((short) 0, scale), last = Integer.MAX_VALUE;
         float bm = RES / scale, to = 0f, wade = lowestAt(sea - 1, scale);
@@ -884,7 +885,7 @@ final class RiverCarver {
             for (int x = 0; x < W; x++) {
                 int p = y * W + x, q = (y + 1) * (W + 2) + x + 1;
                 short[] w = r.water();
-                if (!(elev[p] < 0f) || w[q] == NO_WATER || r.bed()[q] == 0) continue;
+                if (!(elev[p] < 0f) || w[q] == NO_WATER || r.bed()[q] == 0 || own != null && !(own[p] > 0.5f)) continue;
                 if (w[q - 1] == NO_WATER || w[q + 1] == NO_WATER || w[q - W - 2] == NO_WATER || w[q + W + 2] == NO_WATER) {
                     // (a deep channel's bed may lie two blocks down here already)
                     if (w[q] == 0) elev[p] = Math.max(elev[p], wade);
