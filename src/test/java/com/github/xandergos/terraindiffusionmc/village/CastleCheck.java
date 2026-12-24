@@ -159,13 +159,7 @@ public final class CastleCheck {
         }
 
         /** Who lives and stands there: never more than the fixed number for the size of the castle. */
-        void beings(Castles.Holder who) {
-            int guards = 0, people = 0, animals = 0;
-            for (String s : l.beings) if (s.startsWith("villager ")) people++; else if (s.startsWith("iron_golem ") || s.startsWith("pillager")) guards++; else animals++;
-            int[] most = Castle.beings(who, p.stage);
-            count = new int[]{guards, people, animals};
-            for (int i = 0; i < 3; i++) if (count[i] > most[i]) bad.add("too many " + new String[]{"guards", "people", "animals"}[i] + ": " + count[i] + " of " + most[i]);
-        }
+        void beings(Castles.Holder who) { count = CastleCheck.beings(l, p, who, bad); }
 
         int[] count = new int[3];
 
@@ -259,7 +253,7 @@ public final class CastleCheck {
 
         /** A column of the way far from the walls and from the barns; null where there is none. */
         int[] lane() {
-            for (int r = 26; r < 90; r++) for (int z = l.cz - r; z <= l.cz + r; z++) for (int x = l.cx - r; x <= l.cx + r; x++) {
+            for (int r = 26; r < 170; r++) for (int z = l.cz - r; z <= l.cz + r; z++) for (int x = l.cx - r; x <= l.cx + r; x++) {
                 if (Math.max(Math.abs(x - l.cx), Math.abs(z - l.cz)) != r || !p.takes(x, z) || barn(x, z) != Integer.MAX_VALUE || top(x, z) > l.g(x, z) + 1) continue;
                 if (far(x, z)) return new int[]{x, top(x, z), z};
             }
@@ -341,7 +335,7 @@ public final class CastleCheck {
     private static Case look(CastleGrounds.Land l, Castles.Site s, CastlePlan p) {
         Case c = new Case(l, s, p);
         c.walk();
-        c.steps(s.radius() + 40);
+        c.steps(CastleStand.window(s));
         c.barns();
         c.loose();
         c.dark();
@@ -384,6 +378,15 @@ public final class CastleCheck {
         return wrong > 0 ? 1 : 0;
     }
 
+    /** Counts guards, people and animals of a castle; too many of them are a fault. */
+    private static int[] beings(CastleGrounds.Land l, CastlePlan p, Castles.Holder who, List<String> bad) {
+        int guards = 0, people = 0, animals = 0;
+        for (String s : l.beings) if (s.startsWith("villager ")) people++; else if (s.startsWith("iron_golem ") || s.startsWith("pillager")) guards++; else animals++;
+        int[] most = Castle.beings(who, p.stage), count = {guards, people, animals};
+        for (int i = 0; i < 3; i++) if (count[i] > most[i]) bad.add("too many " + new String[]{"guards", "people", "animals"}[i] + ": " + count[i] + " of " + most[i]);
+        return count;
+    }
+
     /** The same castle asked for ten times, as when its world is loaded again: the same blocks and the same beings each time, never more than its number. */
     private static int again(java.io.PrintStream out) {
         int wrong = 0;
@@ -397,15 +400,15 @@ public final class CastleCheck {
                 CastlePlan p = CastleGrounds.plan(l, s, palette(Tradition.COAST, size));
                 if (p == null) { bad = "no room"; break; }
                 CastleGrounds.chunks(l, s, p, turn % 2 == 1);
-                Case c = new Case(l, s, p);
-                c.beings(who);
-                if (!c.bad.isEmpty()) bad = c.bad.toString();
+                List<String> many = new ArrayList<>();
+                int[] count = beings(l, p, who, many);
+                if (!many.isEmpty()) bad = many.toString();
                 java.util.Set<String> b = new java.util.HashSet<>(l.beings);
                 if (b.size() != l.beings.size()) bad = "two beings at one place";
                 if (blocks != null && (!blocks.equals(l.m) || !live.equals(b))) bad = "another castle at time " + (turn + 1);
                 blocks = l.m;
                 live = b;
-                had = java.util.Arrays.toString(c.count) + " of " + java.util.Arrays.toString(Castle.beings(who, p.stage));
+                had = java.util.Arrays.toString(count) + " of " + java.util.Arrays.toString(Castle.beings(who, p.stage));
             }
             out.println(who + " size " + size + ": guards, people, animals " + had + (bad.isEmpty() ? ", ten times the same" : " WRONG: " + bad));
             if (!bad.isEmpty()) wrong++;
@@ -438,6 +441,15 @@ public final class CastleCheck {
             boolean seen = i == 0 ? bad.isEmpty() : bad.stream().anyMatch(b -> b.startsWith(w));
             out.println((i == 0 ? "as built" : "made: " + want[i]) + ": " + (seen ? "as expected" : "NOT NOTICED") + " " + bad);
             if (!seen) missed++;
+        }
+        {   // one guard more than the number
+            CastleGrounds.Land l = new CastleGrounds.Land(Castles.Place.SPUR, 401, 1, 7000, -9000);
+            CastlePlan p = CastleGrounds.plan(l, CastleGrounds.site(l, 1, 1, 0.6, Castles.Holder.TOWN), palette(Tradition.COAST, 1));
+            List<String> bad = new ArrayList<>();
+            for (int i = 0; i <= Castle.beings(Castles.Holder.TOWN, p.stage)[0]; i++) l.beings.add("iron_golem " + i + " 0 0");
+            beings(l, p, Castles.Holder.TOWN, bad);
+            out.println("made: one guard too many: " + (bad.size() == 1 ? "as expected" : "NOT NOTICED") + " " + bad);
+            if (bad.size() != 1) missed++;
         }
         // what the check lets pass at barns and in mud must not hide the real thing: a face of earth under a barn's edge, a ramp with a gap, mud on a block one too high
         String[] at = {"as built", "earth under a barn's edge", "a ramp with a gap", "mud on a block"}, say = {"", "bare steps", "a ramp one cannot walk up", "bare steps"};
@@ -474,7 +486,7 @@ public final class CastleCheck {
                 if (i == 2) for (int x = 0; x < b.width(); x++) for (int j = 2; j < 5; j++) for (int y = gy; y < gy + 6; y++) l.m.put(BlockPos.asLong(b.worldX(x, j), y, b.worldZ(x, j)), air);
                 if (i == 3) { int[] w = c.lane(); l.m.put(BlockPos.asLong(w[0], w[1], w[2]), dirt); l.m.put(BlockPos.asLong(w[0], w[1] + 1, w[2]), Blocks.MUD.defaultBlockState()); }
                 c = new Case(l, c.s, c.p);
-                c.steps(c.s.radius() + 40);
+                c.steps(CastleStand.window(c.s));
                 c.barns();
                 final int k = i;
                 boolean seen = i == 0 ? c.bad.isEmpty() : c.bad.stream().anyMatch(q -> q.startsWith(say[k]));
@@ -530,7 +542,7 @@ public final class CastleCheck {
             c.walk();
             c.beings(who);
             c.way(who);
-            c.steps(s.radius() + 40);
+            c.steps(CastleStand.window(s));
             c.barns();
             ways.merge(p.kind(), 1, Integer::sum);
             lost += p.report.lost();

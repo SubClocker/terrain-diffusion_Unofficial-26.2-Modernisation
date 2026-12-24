@@ -30,7 +30,7 @@ final class CastleStand extends LoneStand {
 
     /** Plans the castles that may reach into a chunk, or keep trees out of it or its neighbours; {@link #draw} draws them. */
     static List<Castles.Standing> near(int chunkX, int chunkZ) {
-        List<Castles.Standing> l = Castles.standing((chunkX << 4) + 8, (chunkZ << 4) + 8, ROUND + 40);
+        List<Castles.Standing> l = Castles.standing((chunkX << 4) + 8, (chunkZ << 4) + 8, ROUND + 64);   // (the way goes on from the road's end, which lies outside the radius)
         for (Castles.Standing s : l) of(s);
         return l;
     }
@@ -55,9 +55,11 @@ final class CastleStand extends LoneStand {
         return KEPT.of(s.of().id(), s.of().world(), at.shift(), () -> plan(s), () -> Castles.none(s.of()));
     }
 
+    /** Blocks from the middle, each way, that a plan looks at: it leads its way down to the road's end and has to look some blocks beyond it. */
+    static int window(Castles.Site s) { return Math.max(s.radius() + ROUND, Math.max(Math.abs(s.road().x() - s.x()), Math.abs(s.road().z() - s.z())) + 48); }
+
     private static CastleStand plan(Castles.Site s) {
-        // (the plan leads its way down to the road's end and has to look some blocks beyond it)
-        int r = Math.max(s.radius() + ROUND, (int) Math.ceil(Math.max(Math.abs(s.road().x() - s.x()), Math.abs(s.road().z() - s.z()))) + 48);
+        int r = window(s);
         Terrain t = Terrain.box(s.x() - r, s.z() - r, 2 * r, 2 * r);
         boolean[] road = roads(t);
         Palette pal = LightStand.palette(t, s.of().town().s());
