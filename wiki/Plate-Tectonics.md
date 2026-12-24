@@ -88,12 +88,15 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
 ### Collision belts: Alps or Tibet
 
 Each collision has a start time: the ocean between the two continents closed first at one end of the belt and last at
-the other (scissor closure), so the time since collision grows along the belt, from a few Myr to as much as 60 Myr at
-the old end of the oldest belts. Most belts are young. The shortening since then (convergence rate x time) brings in
+the other (scissor closure), so the time since collision grows along the belt. A belt also grows in length as the ocean
+closes, so long ones are old: 4-15 Myr under about 500 km of length, 15-50 Myr over 1,500 km, and 0.6 of that at the end
+that closed last. (The ages of Earth's collisions behind this, India about 50 Myr, the Alps 35, Taiwan and Timor 4-5, are
+general knowledge.) The shortening since then (convergence rate x time) brings in
 crust; half of it thickens the belt, the rest is subducted or pushed out sideways. The India-Asia budgets leave 50 to 100 %
 at the surface: about half is missing (Ingalls et al. 2016), or 40-50 % of India's crust and 3 % of Asia's (Replumaz et
 al. 2010), or 30 % of an average crust and none of a thin one (Yakovlev and Clark 2014). What rivers carry off is not
-part of this share: the erosion run takes it (below).
+part of this share: the erosion run takes it (below), about a third of what the collisions give (on two planets 65 and
+69 % of it still stand).
 
 - While the belt holds little crust it is a **doubly vergent critical wedge** (Willett, Beaumont and Fullsack 1993): a
   gentler pro-wedge over the lower plate (60 % of its width) and a steeper retro-wedge on the upper plate, growing
@@ -311,8 +314,14 @@ Each step (40 Myr long in the distant past, 10 Myr long since 60 Myr ago):
   basin** beside it with a forebulge beyond, and an eroding range rebounds. Cold plates are stiff, hot ones are not:
   loads on arcs, flat-slab plateaus and hot back-arcs bend a plate 15 km thick (length `(D / (rho_m g))^(1/4)` = 28 km),
   all others one of 45 km (64 km); between them the load is shared out gradually.
-- **Plateau height limit.** Crust cannot be pushed higher than about 5.5 km; there it spreads under its own weight
-  (Molnar and Lyon-Caen 1988; England and Houseman 1989).
+- **Plateau height.** Thickening fades between 3.5 and 5.5 km and stops there: higher crust spreads under its own weight.
+  What stands high is evened out from below: the lowest part of thick, hot crust **flows** from under high ground to
+  under low, as in a channel (flux `rho g h^3 / (12 eta)` times the slope of the surface; `h` is what lies deeper than
+  45 km where the crust was warmed in the last 250 Myr, than 85 km under blocks older than 800 Myr, 25 km at most;
+  viscosity 1e20 Pa s). The surface answers smoothed over about 100 km, so single ranges and valleys stay. All of this
+  is general knowledge, from no source read, and the numbers are chosen: the depths and ages by judgement, the viscosity
+  by the scatter of real high ground. **It misses the limits set for it beforehand**; see
+  [Limits](#limits).
 - **Drainage.** A priority flood from the sea (Barnes, Lehman and Mulla 2014) finds how far every hollow would have to
   fill for its water to leave, at the **grade of an alluvial river**: 3.3e-5 for a river of 5e12 m3/yr, going with
   discharge to the -1/3 (the lower Amazon falls 2e-5, the Volga 6e-5, sand and gravel rivers of 1e9 m3/yr about 4e-4),
@@ -337,8 +346,8 @@ Each step (40 Myr long in the distant past, 10 Myr long since 60 Myr ago):
 - **Sea level.** Through the ice ages the sea stood on average some 60 m lower (between today's level and 120-130 m
   below it), so in the last step rivers cut down to that level; the valleys drowned since fill up with sediment from the
   shore at the river's own grade. Large rivers come to the sea on a plain, not through a canyon.
-- Thickening never lifts the surface past the plateau limit within a step: the crust that would stand higher spreads
-  away and takes its load with it.
+- Thickening never lifts the surface past 5.5 km within a step: the crust that would stand higher spreads away and takes
+  its load with it.
 
 At the end a cell's mean height is that of the surface through its own and its neighbours' rivers, plus 0.4 of the **local relief** its erosion rate keeps up: Montgomery and
 Brandon (2002), `E = E0 + K R / (1 - (R / 1500 m)^2)`. Beyond about 0.5 mm/yr landslides hold the slopes at their
@@ -473,14 +482,14 @@ the 30 km grid, 10th / 50th / 90th percentile):
 
 Along a section through a collision belt (grid row 150, latitude 48 degrees) the belt stands up to 5.7 km, its
 flexural foreland basins on both sides fall to 0-260 m, and the cratons beyond stand at 200-400 m.
-Run through the terrain model at scale 8 (four windows of 983 km), the model follows the new hint more closely than
-the old ones: correlation 0.94-0.97 (0.93-0.95 before with the plates, 0.81-0.93 with the placed relief).
+The terrain model's coarse stage is not left to follow this ground: on a planet with plates it is given the worn-down land
+and the sea around it cell by cell (7.7 km), except in the polar regions, and gives back the same heights. What it adds
+comes from the finer stages.
 
 Earth's collision belts are mostly old and fast, so most of their length carries a plateau, about as on Earth, where
 Tibet and the Iranian and Anatolian plateaus take more than half the Alpine-Himalayan belt. The valley and ridge
 comes out with ridges 2.7-3 km apart, since each fold limb crosses several hard beds. The young folds in front of
-young belts come out about 10 km apart. Run through the terrain model at scale 8, the model follows these hints
-closely (correlation 0.90-0.96 over windows of 740 km).
+young belts come out about 10 km apart.
 
 The sea floor of Earth 3997601788640906987 (plates on):
 
@@ -499,6 +508,34 @@ The sea floor of Earth 3997601788640906987 (plates on):
 
 - The continents come first and the plates are fitted to them, not the other way round: the simulation does not move
   continents through time.
+- **No Tibet.** The highest plateaus are about as wide as the Altiplano, not as Tibet: their innermost place lies 240 to
+  300 km from the edge (Altiplano 210, Tibet 590, all measured the same way in the heights). On four planets none of the
+  15 collisions gives more than 25,000 km² of crust per km of front, where a plateau like Tibet needs 34,000 to 40,000
+  by the mod's own balance. (That India has pushed faster and longer than any of them is general knowledge, from no
+  source opened.) Two rules that would have made the speed of a collision follow from the plates' trenches were counted
+  on the four planets and dropped: slabs drive the plates (60-70 % of the force in some models, 90 % by others' account:
+  Putirka, arXiv 2404.15428), but a continent's plate here has next to no trench of its own (2-5 % of its rim), so its
+  collisions would have come to a stop; and where the ocean floor beside a collision was handed to the plate that closes,
+  the pair turned towards that trench and off the collision.
+- **High plateaus are rougher than Earth's, and too high in cold latitudes.** Limits were set before the flow in the hot
+  crust was judged; it misses those marked with a star. Heights are means over 7.7 km cells; the scatter is that of the
+  cells about their mean over 100 km.
+
+  | | Limit | Earth | World 5225971578199142948 | World 1669759442707265981 without the flow | with it |
+  |---|---|---|---|---|---|
+  | Scatter at 5,000-5,500 m | 190-290 m | 238 m | 377 m* | 658 m* | 387 m* |
+  | Ground above 6,000 m | at most 20,000 km² | 5,000 | 25,000* | 89,000* | 23,000* |
+  | Highest cell | at most 7,500 m | 6,880 m | 7,079 m | 12,032 m* | 7,619 m* |
+  | Highest mean over 100 km | at most 5,700 m | 5,522 m | 5,613 m | 5,822 m* | 5,898 m* |
+  | Largest nearly flat piece above 5,400 m | at most 2,000 km² | 152 | 526 | 644 | 2,895* |
+  | Way down from 4,000 to 1,000 m, steepest quarter of the edges | at most 5 % wider with the flow | | 99 km (99 without) | 81 km | 88 km* |
+
+  Two causes were found. Rivers cut into the plateaus: ground they lower by less than 25 m/Myr scatters like Earth's
+  (250 and 299 m against 258, 100-200 km from low ground), ground they lower faster by about 400 m. And beyond 40 degrees
+  of latitude Earth has no ground whose mean over 100 km passes 4,000 m, the two worlds 578,000 and 898,000 km²; all four
+  records of the second lie there. Ice may keep it down on Earth, though chance has a part in where its continents
+  collide today. Ice was not built in: the snow line it needs was tried in two forms, and both failed a test on real
+  mountains.
 - The erosion's grid is 7.7 km: valleys and ridges closer together than about 20 km come from the diffusion model.
 - The polar continent keeps its own ice-sheet surface.
 - The mechanisms are placed by plate geometry, not grown through time: a belt's age, a flat slab, a plume are drawn

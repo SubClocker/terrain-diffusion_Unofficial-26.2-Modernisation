@@ -143,8 +143,8 @@ public final class ContinentalErosion {
         public double rhoRatio = 2700.0 / 3300.0;
         /**
          * Highest surface (m) thickening crust can be pushed to, and the band (m) below it over which thickening
-         * fades: above it the crust spreads under its own weight as fast as the plates push (Molnar and Lyon-Caen
-         * 1988; the thin viscous sheet of England and Houseman 1989), so plateaus level off near 5 km.
+         * fades: above it the crust spreads under its own weight as fast as the plates push (general knowledge), so
+         * plateaus level off near 5 km.
          */
         public double zMax = 5500, zMaxBand = 2000;
         /**
@@ -152,7 +152,7 @@ public final class ContinentalErosion {
          * And the viscosity (Pa s) of what lies below it; 0: it stands still. See {@link ContinentalErosion#relax}.
          */
         public float[] weakBelow;
-        public double viscosity = Double.parseDouble(System.getProperty("td.planet.lemViscosity", "2e19"));
+        public double viscosity = Double.parseDouble(System.getProperty("td.planet.lemViscosity", "1e20"));
         /**
          * The plate's length {@code l = (D / (rho_m g))^(1/4)} (km) under a point load: 64 km for an elastic thickness of
          * 45 km (its flexural parameter under a line load is sqrt(2) l = 90 km); 28 km (15 km thick) where the
@@ -572,7 +572,22 @@ public final class ContinentalErosion {
      * <p>On Earth the 7.7 km cells of high ground scatter by 485 m about their mean over 100 km at 3,000 to 4,000 m, by
      * 342 at 4,000 to 5,000 and by 238 above that, alike whether it drains to the sea (271) or not (212). The depth, the
      * viscosity (laboratory and field estimates span 1e18 to 1e21) and the crust's thickness are general knowledge, from
-     * no source read; within that span the viscosity is chosen by this scatter.
+     * no source read; within that span the viscosity is chosen by this scatter: 2e19 first on one small continent, then
+     * 1e20 on world 5225971578199142948 by six classes of height and distance from low ground.
+     *
+     * <p><b>A working state: it misses limits set before it was judged</b> (24 December 2026). Earth, then world
+     * 5225971578199142948, then 1669759442707265981 without and with it:
+     * <pre>
+     * scatter at 5,000 to 5,500 m (190 to 290 m)          238 |   377* |    658* |   387*
+     * ground above 6,000 m, 1000 km2 (at most 20)           5 |    25* |     89* |    23*
+     * highest cell, m (at most 7,500)                   6,880 | 7,079  | 12,032* | 7,619*
+     * highest mean over 100 km, m (at most 5,700)       5,522 | 5,613  |  5,822* | 5,898*
+     * nearly flat piece above 5,400 m, km2 (at most 2,000) 152 |  526  |    644  | 2,895*
+     * steep edges, km from 4,000 to 1,000 m (at most 5 % wider)   | 99 (99) |  81 | 88*
+     * </pre>
+     * The scatter left over sits where rivers cut into the plateau at 25 to 200 m/Myr; ground they hardly cut matches
+     * Earth. The four records of 1669759442707265981 all lie more than 40 degrees from the equator, where no ground on
+     * Earth has a mean over 100 km above 4,000 m: ice may hold it down there, and the model has none.
      *
      * <p>Takes the mean heights (m) at the rivers, the erosion (m/Myr) and the time (Myr); leaves how far the ground rises.
      */
