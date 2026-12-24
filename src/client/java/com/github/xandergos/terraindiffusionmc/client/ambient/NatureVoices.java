@@ -100,7 +100,7 @@ public final class NatureVoices {
                 boolean change = now != null && now.kind != kind;
                 other = change ? other + 1 : 0;
                 // (what begins together would change pieces together from then on: a first piece waits until no other is younger than half a second)
-                if (now == null ? all.stream().noneMatch(s -> !s.pieces.isEmpty() && s.pieces.getLast().at < 0.5) : now.at >= now.kind.seconds - NatureKind.FADE || change && other > 8 && now.at > 0.8 && pieces.size() < 2) {
+                if (now == null ? all.stream().noneMatch(s -> !s.pieces.isEmpty() && s.pieces.getLast().at < 0.5) : now.at >= now.kind.seconds - NatureKind.FADE - 0.5 * dt * now.pitch || change && other > 8 && now.at > 0.8 && pieces.size() < 2) {
                     if (change && now.at < now.kind.seconds - NatureKind.FADE) now.leaving = true;
                     start();
                 }

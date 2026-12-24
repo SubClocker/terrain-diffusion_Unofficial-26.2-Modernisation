@@ -165,6 +165,14 @@ public final class AmbientSoundHandler {
         return emitters.size() + surfLoops();
     }
 
+    /** All sounds of the surf and the shore that play now. */
+    static int playing() {
+        int n = emitters.size() + breaks.size() + laps.size();
+        for (Emitter e : LOOPS) if (e != null) n++;
+        for (Emitter e : SHORE_LOOPS) if (e != null) n++;
+        return n;
+    }
+
     private static void select(Minecraft mc, ClientLevel level, LocalPlayer player, double ex, double ey, double ez) {
         int mode = overlapMode();
         boolean underwater = player.isEyeInFluid(FluidTags.WATER);
@@ -529,7 +537,6 @@ public final class AmbientSoundHandler {
                 SHORE_LOOPS[i] = null;
             }
         }
-        laps.removeIf(b -> b.isStopped() || ++b.life > 60 || b.life > 10 && !sounds.isActive(b));
         for (ShoreVoices.Play p : SHORE.plays) {
             if (laps.size() >= ShoreVoices.SHOTS) break;
             Emitter near = SHORE_LOOPS[1] == null || SHORE_LOOPS[0] != null && dist(SHORE_LOOPS[0].tx, 0, SHORE_LOOPS[0].tz, p.x(), 0, p.z())
@@ -629,6 +636,7 @@ public final class AmbientSoundHandler {
             if (e.quiet > 60) e.fading = true;
             return false;
         });
+        laps.removeIf(b -> b.isStopped() || ++b.life > 60 || b.life > 10 && !sounds.isActive(b));
         breaks.removeIf(b -> {
             b.life++;
             if (b.isStopped()) return true;

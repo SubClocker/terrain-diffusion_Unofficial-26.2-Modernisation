@@ -221,7 +221,7 @@ public final class NatureSounds {
         for (NatureVoices.Piece p : SCENE.voices.over) if (p.handle instanceof Playing q) q.end();
         events.removeIf(q -> q.isStopped() || q.life > 5 && !sounds.isActive(q));
         for (NatureVoices.Play p : SCENE.voices.plays) {
-            if (events.size() >= EVENTS || channels() >= ClientSettings.ambientMaxSources() + 2) break;
+            if (events.size() >= EVENTS || channels() + AmbientSoundHandler.playing() >= ClientSettings.ambientMaxSources() + 2) break;
             Playing q = new Playing(p.kind(), p.variant(), p.group());
             q.set(p.x(), p.y(), p.z(), p.gain(), p.pitch(), !placed);
             if (placed) SoundPhysicsLink.start(q);
