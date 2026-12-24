@@ -203,6 +203,18 @@ final class RoadTile {
         return false;
     }
 
+    /** Whether a road leaves the tile over one of its edges (0 west, 1 east, 2 north, 3 south) right beside a column there; not one that runs along the edge. */
+    boolean crosses(int x, int z, int edge) {
+        for (Pass p : passes)
+            for (int k = 0; k < 2; k++) {
+                End e = k == 0 ? p.in : p.out;
+                if (e == null || e.edge != edge || p.line == null) continue;
+                double away = edge < 2 ? e.z - z - 0.5 : e.x - x - 0.5, over = Math.abs(edge < 2 ? Math.cos(e.heading) : Math.sin(e.heading));
+                if (over > 0.45 && Math.abs(away) < (p.line.p.half + 6.5) / over) return true;
+            }
+        return false;
+    }
+
     /** Points on the middles of the roads within {@code reach} of a place, some 2 blocks apart. */
     List<double[]> middles(double x, double z, double reach) {
         List<double[]> out = new ArrayList<>();

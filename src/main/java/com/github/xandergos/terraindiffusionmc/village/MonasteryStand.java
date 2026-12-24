@@ -122,7 +122,11 @@ final class MonasteryStand extends LoneStand {
         }
         if (plan == null) return null;
         MonasteryStand m = new MonasteryStand(plan, t);
-        if (s.road().reached()) m.end = MonasteryRoads.end(s.of());
+        if (s.road().reached()) {
+            m.end = MonasteryRoads.end(s.of());
+            SettlementIndex.Placed e = MonasteryRoads.at(s.of(), s, 0);
+            m.meets = new int[]{e.x(), e.s().z()};
+        }
         // the name the signposts give the end of its road, with what it is
         if (!s.of().ruin()) m.board = new String[]{SettlementNames.of(MonasteryRoads.end(s.of())), plan.size == 0 ? "Hermitage" : plan.size < 4 ? "Monastery" : "Abbey"};
         MonasteryPlan.Gate o = plan.gate();
@@ -153,6 +157,30 @@ final class MonasteryStand extends LoneStand {
     @Override
     boolean takes(int x, int z) {
         return plan.takes(x, z) || plan.fields(x, z) || pier != null && x >= pier.minX() && z >= pier.minZ() && x < pier.minX() + pier.sizeX() && z < pier.minZ() + pier.sizeZ();
+    }
+
+    /** Blocks between a way and what stands beside it. */
+    private int apart;
+
+    @Override
+    boolean farther(int blocks) {
+        apart = blocks;
+        return true;
+    }
+
+    /** The lanes to the fields begin at the gate too; and rather not so close to a wall or a hedge that the edge of the way lies in it. */
+    @Override
+    float over(int x, int z) {
+        if (plan.lane(x, z)) return 0.3f;
+        if (takes(x, z)) return Float.POSITIVE_INFINITY;
+        float c = 0.3f;
+        for (int b = -apart - 1; b <= apart + 1; b++)
+            for (int a = -apart - 1; a <= apart + 1; a++) {
+                if (!takes(x + a, z + b) || plan.lane(x + a, z + b)) continue;
+                if (Math.max(Math.abs(a), Math.abs(b)) <= apart) return Float.POSITIVE_INFINITY;
+                c = 3f;
+            }
+        return c;
     }
 
     @Override

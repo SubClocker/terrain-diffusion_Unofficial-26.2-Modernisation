@@ -2,6 +2,9 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
@@ -183,6 +186,7 @@ final class Terraces {
         Layout l = g.l;
         Palette pal = g.pal;
         Stonework.Use use = pal.arid() ? Stonework.Use.BRICK : q.kind == Quay.Kind.STONE ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE;
+        BitSet trodden = trodden(q);
         for (int a = q.a0; a <= q.a1; a++) {
             if (!q.at(a)) continue;
             int f = q.frontAt(a), x = q.px(a, f), z = q.pz(a, f), i = t.i(x, z);
@@ -207,7 +211,7 @@ final class Terraces {
                 for (int y = foot - 1; y < q.y - 2; y++) l.o.set(nx, y, nz, stone(use, nx, y, nz, y - foot, 0.4));
                 l.o.set(nx, q.y - 2, nz, Stonework.block(pal, use, Stonework.Form.STAIRS, nx, q.y - 2, nz, drop, damp(drop), 0.3).setValue(StairBlock.FACING, q.sea.getOpposite()));
             }
-            if (!way && drop >= 2) {   // nobody falls off
+            if (!way && drop >= 2 && !trodden.get(i)) {   // nobody falls off
                 boolean pier = Math.floorMod(a, 9) == 3 || open;
                 BlockState low = Stonework.block(pal, use, Stonework.Form.WALL, x, q.y, z, 2, damp(3), 0.3);
                 l.o.set(x, q.y, z, g.wealth < 0.3 && !pier ? pal.fence() : low);
@@ -217,6 +221,43 @@ final class Terraces {
             if (q.kind == Quay.Kind.STONE && Math.floorMod(a, 18) == 12) cellar(q, a, foot);
         }
         l.o.stage = 0;
+    }
+
+    /** How far from the middle of a street its walkers need the ground free, in blocks. */
+    private static final double TREAD = 1.2;
+
+    /**
+     * The columns where streets, lanes and paths pass at the height of a terrace: along their middle as they are laid, and along
+     * the coarser line of every third point that the plan keeps for those who walk there. One at the foot of the wall is not in its way.
+     */
+    private BitSet trodden(Quay q) {
+        BitSet on = new BitSet();
+        List<Way> all = new ArrayList<>(g.ways);
+        for (Way w : g.lines) if (!w.hill) all.add(w);
+        for (Way w : all) {
+            Route r = w.r;
+            for (int i = 1; i < r.n; i++) tread(on, q, r.x[i - 1], r.z[i - 1], r.y[i - 1], r.x[i], r.z[i], r.y[i]);
+            for (int k = Math.max(2, r.n / 3), i = 1, last = 0; i < k; i++) {
+                int j = i * (r.n - 1) / (k - 1);
+                tread(on, q, r.x[last], r.z[last], r.y[last], r.x[j], r.z[j], r.y[j]);
+                last = j;
+            }
+        }
+        for (Crossings.Path c : g.crossings.paths)
+            for (int i = 1; i < c.x().length; i++) tread(on, q, c.x()[i - 1], c.z()[i - 1], c.y()[i - 1], c.x()[i], c.z()[i], c.y()[i]);
+        return on;
+    }
+
+    private void tread(BitSet on, Quay q, double x0, double z0, double y0, double x1, double z1, double y1) {
+        if (Math.min(y0, y1) > q.y + 1.5 || Math.max(y0, y1) < q.y - 1.5) return;
+        int n = (int) Math.ceil(4 * Math.hypot(x1 - x0, z1 - z0));
+        for (int k = 0; k <= n; k++) {
+            double f = n == 0 ? 0 : k / (double) n, x = x0 + f * (x1 - x0), z = z0 + f * (z1 - z0);
+            if (Math.abs(y0 + f * (y1 - y0) - q.y) > 1.5) continue;
+            for (int cz = (int) Math.floor(z) - 1; cz <= Math.floor(z) + 1; cz++)
+                for (int cx = (int) Math.floor(x) - 1; cx <= Math.floor(x) + 1; cx++)
+                    if (g.t.in(cx, cz) && Math.hypot(cx + 0.5 - x, cz + 0.5 - z) <= TREAD) on.set(g.t.i(cx, cz));
+        }
     }
 
     private double damp(int above) {
