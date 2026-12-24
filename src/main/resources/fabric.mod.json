@@ -51,7 +51,8 @@
     {
       "config": "terrain-diffusion-mc.dh.mixins.json",
       "environment": "client"
-    }
+    },
+    "terrain-diffusion-mc.saving.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=${loader_version}",
