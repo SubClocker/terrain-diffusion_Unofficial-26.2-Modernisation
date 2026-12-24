@@ -41,6 +41,33 @@ public final class FinishedRiversCheck {
         return r;
     }
 
+    /** The line as the maps draw it, curves through the middles between the points: row and column in native pixels from the cell's corner. */
+    private static List<double[]> drawn(FinishedRivers.Course c) {
+        List<double[]> l = new ArrayList<>();
+        int n = c.row().length;
+        double y = c.row()[0], x = c.col()[0];
+        for (int k = 0; k < n; k++) {
+            double qy = c.row()[k], qx = c.col()[k], ey = k + 1 < n ? (qy + c.row()[k + 1]) / 2 : qy, ex = k + 1 < n ? (qx + c.col()[k + 1]) / 2 : qx;
+            for (int s = 0; s <= 8; s++) {
+                double t = s / 8.0, u = 1 - t;
+                l.add(new double[]{(u * u * y + 2 * u * t * qy + t * t * ey) / FinishedRivers.PARTS, (u * u * x + 2 * u * t * qx + t * t * ex) / FinishedRivers.PARTS});
+            }
+            y = ey;
+            x = ex;
+        }
+        return l;
+    }
+
+    /** How far a place lies from a river's middle (native pixels). */
+    private static double beside(RiverRouter.Reach r, double row, double col) {
+        double best = Double.MAX_VALUE, i = row + CI * CELLS, j = col + CJ * CELLS;
+        for (int k = 0; k + 1 < r.n; k++) {
+            double di = r.i[k + 1] - r.i[k], dj = r.j[k + 1] - r.j[k], l = di * di + dj * dj, t = l > 0 ? Math.max(0, Math.min(1, ((i - r.i[k]) * di + (j - r.j[k]) * dj) / l)) : 0;
+            best = Math.min(best, Math.hypot(r.i[k] + t * di - i, r.j[k] + t * dj - j));
+        }
+        return best;
+    }
+
     public static void main(String[] args) throws Exception {
         WorldCachesCheck.game();
         int size = CELLS;
@@ -58,10 +85,22 @@ public final class FinishedRiversCheck {
         check(c.start() == FinishedRivers.COURSE && c.startWith() == 0 && c.end() == FinishedRivers.SEA && c.endWith() == -1, "an arm leaves the first and ends in the sea");
         check(d.start() == FinishedRivers.NOTHING && d.end() == FinishedRivers.NOTHING, "a river that begins and ends in the open says so");
         int last = a.row().length - 1, far = 0;
-        for (int k = 1; k < last; k++) far = Math.max(far, a.col()[k - 1] - a.col()[k]);
-        check(a.row()[0] == 100 * FinishedRivers.PARTS && a.col()[0] == size * FinishedRivers.PARTS && a.col()[last] == 0 && far == 8 * FinishedRivers.PARTS,
-                "places count from the cell's corner, %d points %d parts apart", last + 1, far);
+        for (int k = 1; k <= last; k++) far = Math.max(far, a.col()[k - 1] - a.col()[k]);
+        check(a.row()[0] == 100 * FinishedRivers.PARTS && a.col()[0] == size * FinishedRivers.PARTS && a.col()[last] == 0 && far <= 16 * FinishedRivers.PARTS && far > 6 * FinishedRivers.PARTS,
+                "places count from the cell's corner; a straight river has %d points, at most %d parts apart", last + 1, far);
         check(a.width()[0] == 300f && a.discharge()[last] == 500f, "width and discharge as laid");
+
+        // a narrow river in bends: the line that the maps draw through its points stays on its water
+        for (float width : new float[]{12, 25, 300}) {
+            RiverRouter.Reach w = river(0, 20, size, 20, 30, width, 1, false);
+            double bend = Math.max(6, width / 30 * 11), aside = bend / 4;   // (native pixels: a bend is eleven widths long)
+            RiverRouter.Reach winding = river(0, 20, size, 20, 30, width, 1, false);
+            for (int k = 0; k < w.n; k++) winding.j[k] += (float) (aside * Math.sin(2 * Math.PI * (w.i[k] - w.i[0]) / bend));
+            FinishedRivers.Course x = FinishedRivers.of(new RiverRouter.CellRivers(CI, CJ, List.of(winding), List.of(), 0f, null), null).courses().get(0);
+            double most = 0;
+            for (double[] p : drawn(x)) most = Math.max(most, beside(winding, p[0], p[1]));
+            check(most * 30 <= width / 2 && most <= 0.75, "a river %.0f m wide with bends: its line lies at most %.1f m from its middle, %d of %d points", width, most * 30, x.row().length, w.n);
+        }
 
         FinishedRivers none = FinishedRivers.of(new RiverRouter.CellRivers(CI, CJ, List.of(), List.of(), 0f, null), null);
         check(none.courses().isEmpty(), "a cell without rivers has a record without courses");

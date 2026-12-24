@@ -4,7 +4,9 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -25,7 +27,7 @@ import java.util.function.Consumer;
  */
 public record FinishedRivers(int form, int ci, int cj, List<Course> courses, List<Missing> missing) {
     /** The present {@link #form}. To be raised as well when rivers are laid in another way: kept records of the old way are then left out. */
-    public static final int FORM = 1;
+    public static final int FORM = 2;
     /** Parts of a native pixel places are counted in. */
     public static final int PARTS = 16;
     /** Where a course begins or ends: at a side of the cell (north, south, west, east: rows and columns count to the south and east). */
@@ -37,8 +39,10 @@ public record FinishedRivers(int form, int ci, int cj, List<Course> courses, Lis
 
     private static final Logger LOG = LoggerFactory.getLogger(FinishedRivers.class);
     private static final int[] SIDE_DI = {-1, 1, 0, 0}, SIDE_DJ = {0, 0, -1, 1}, OPPOSITE = {1, 0, 3, 2};
-    /** Way (native pixels) from one point of a course to the next, at least: about 240 m. */
-    private static final float STEP = 8f;
+    /** Way (native pixels) from one point of a course to the next, at most: about 480 m, so that its width and water are known all along. */
+    private static final float STEP = 16f;
+    /** How far (native pixels) a course may lie beside the line through its points, at most: half a pixel, 15 m, and a quarter of a narrow river's width. */
+    private static final float ASIDE = 0.5f;
     /** How near (native pixels) to a side of the cell an end lies on it: 1.5 m. */
     private static final float ON_SIDE = 0.05f;
 
@@ -118,15 +122,8 @@ public record FinishedRivers(int form, int ci, int cj, List<Course> courses, Lis
                 dj = SIDE_DJ[start];
             }
             if (end < 4) out[end] = true;
-            int n = 0;
-            int[] at = new int[r.n];
-            float way = 0f;
-            for (int k = 0; k < r.n; k++) {
-                if (k > 0) way += (float) Math.hypot(r.i[k] - r.i[k - 1], r.j[k] - r.j[k - 1]);
-                if (k > 0 && k < last && way < STEP) continue;
-                at[n++] = k;
-                way = 0f;
-            }
+            int[] at = points(r);
+            int n = at.length;
             int[] row = new int[n], col = new int[n];
             float[] q = new float[n], width = new float[n];
             for (int k = 0; k < n; k++) {
@@ -139,6 +136,37 @@ public record FinishedRivers(int form, int ci, int cj, List<Course> courses, Lis
             courses.add(new Course(c.ci + di, column(c.cj + dj), start, startWith, end, endWith, row, col, q, width));
         }
         return new FinishedRivers(FORM, c.ci, column(c.cj), List.copyOf(courses), missing(c, net, courses, in, out));
+    }
+
+    /** The points of a course that are kept: all others lie near the line through these ({@link #ASIDE}). */
+    private static int[] points(RiverRouter.Reach r) {
+        boolean[] keep = new boolean[r.n];
+        keep[0] = keep[r.n - 1] = true;
+        ArrayDeque<int[]> open = new ArrayDeque<>();
+        open.push(new int[]{0, r.n - 1});
+        while (!open.isEmpty()) {
+            int[] o = open.pop();
+            int a = o[0], b = o[1], worst = -1;
+            if (b - a < 2) continue;
+            float di = r.i[b] - r.i[a], dj = r.j[b] - r.j[a], l = di * di + dj * dj, most = 1f, way = 0f;
+            for (int k = a + 1; k < b; k++) {
+                float t = l > 0f ? Math.max(0f, Math.min(1f, ((r.i[k] - r.i[a]) * di + (r.j[k] - r.j[a]) * dj) / l)) : 0f;
+                float off = (float) Math.hypot(r.i[a] + t * di - r.i[k], r.j[a] + t * dj - r.j[k]) / Math.min(ASIDE, r.halfWidth[k] / 60f + 0.05f);
+                way += (float) Math.hypot(r.i[k] - r.i[k - 1], r.j[k] - r.j[k - 1]);
+                if (off <= most) continue;
+                most = off;
+                worst = k;
+            }
+            if (worst < 0 && way > STEP) worst = (a + b) >>> 1;
+            if (worst < 0) continue;
+            keep[worst] = true;
+            open.push(new int[]{a, worst});
+            open.push(new int[]{worst, b});
+        }
+        int n = 0;
+        int[] at = new int[r.n];
+        for (int k = 0; k < r.n; k++) if (keep[k]) at[n++] = k;
+        return Arrays.copyOf(at, n);
     }
 
     /** What the network has and the cell has not: its own river's way out, and the rivers the cells beside send in. */
