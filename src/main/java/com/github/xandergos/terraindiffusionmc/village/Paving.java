@@ -500,6 +500,22 @@ final class Paving {
                     break;
                 }
         }
+        // a row of slabs has no holes: a column with raised ones on both sides goes up with them
+        for (int again = 0, up = 1; again < 3 && up > 0; again++) {
+            up = 0;
+            for (int i = w; i < l.kind.length - w; i++) {
+                if (!l.flat[i] || (l.lv[i] & 1) == 0 || l.stair[i] != 0 || !Layout.walk(l.kind[i])) continue;
+                if (!raised(l, i - 1, l.lv[i]) || !raised(l, i + 1, l.lv[i])) if (!raised(l, i - w, l.lv[i]) || !raised(l, i + w, l.lv[i])) continue;
+                l.half[i] = slab;
+                l.flat[i] = false;
+                up++;
+            }
+        }
+    }
+
+    /** Whether a walked column is drawn at {@code level} or above. */
+    private static boolean raised(Layout l, int i, int level) {
+        return Layout.walk(l.kind[i]) && l.lv[i] - (l.flat[i] ? 1 : 0) >= level;
     }
 
     /** 1 in the hollows of the grade line, 0 on its slopes and crests. */
