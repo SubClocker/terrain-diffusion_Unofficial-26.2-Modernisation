@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldCaches;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
@@ -40,7 +41,7 @@ final class LightStand {
     private record Seen(LightStand stand, long id, int shift) {
     }
 
-    private static final ConcurrentHashMap<Long, CompletableFuture<LightStand>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
+    private static final ConcurrentHashMap<Long, Shared<LightStand>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     private static volatile Seen[] seen = new Seen[0];
 
     static {
@@ -113,29 +114,33 @@ final class LightStand {
     private static LightStand of(CoastLights.Alone a) {
         CoastLights.Light light = a.site().light();
         long id = light.id();
-        CompletableFuture<LightStand> f = CACHE.get(id);
+        Shared<LightStand> f = CACHE.get(id);
         if (f == null) {
             Home h = Home.now();
             if (light.world() != h.world()) return NONE;   // a light of a world that is closed
-            CompletableFuture<LightStand> mine = new CompletableFuture<>();
+            Shared<LightStand> mine = new Shared<>();
             f = h.put(CACHE, id, mine);
             if (f == mine) {
                 LightStand s = NONE;
                 int before = RoadNetwork.misses();
+                boolean less = true;
                 try {
                     s = build(a.site());
-                    if (RoadNetwork.misses() != before) CACHE.remove(id, mine);   // the houses and roads it keeps off are not all known
+                    less = RoadNetwork.misses() != before;
+                    if (less) CACHE.remove(id, mine);   // the houses and roads it keeps off are not all known
                     else if (s == NONE) CoastLights.built(a.site().light(), null);
                 } catch (RuntimeException e) {
-                    LoneStand.BROKEN.incrementAndGet();
                     CACHE.remove(id, mine);
-                    LoggerFactory.getLogger(LightStand.class).warn("Building the light at {}, {} failed", a.site().x(), a.site().z(), e);
+                    if (!LocalTerrainProvider.letGo()) LoneStand.BROKEN.incrementAndGet();
+                    if (!LocalTerrainProvider.letGo()) LoggerFactory.getLogger(LightStand.class).warn("Building the light at {}, {} failed", a.site().x(), a.site().z(), e);
                 } finally {
-                    mine.complete(s);
+                    mine.done(s, less);
                 }
             }
         }
         LightStand s = f.join();
+        if (f.again()) return of(a);
+        if (CACHE.get(id) != f) SettlementIndex.miss();   // whoever made it, not all was known
         if (s != NONE) see(new Seen(s, id, a.shift()), light);
         return s;
     }

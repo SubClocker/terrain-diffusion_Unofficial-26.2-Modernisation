@@ -174,6 +174,7 @@ public class TerrainDiffusionMc implements ModInitializer {
                 com.github.xandergos.terraindiffusionmc.farming.FarmCompat.logOnce());
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            LocalTerrainProvider.dropWorld();
             ExplorerServer.stop();
             ExplorerServer.setGameServer(null);
         });
