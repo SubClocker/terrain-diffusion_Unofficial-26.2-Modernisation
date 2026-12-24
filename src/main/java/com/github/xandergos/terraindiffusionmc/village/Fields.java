@@ -42,8 +42,11 @@ final class Fields {
     private final BlockSink sink;
     private final int x0, z0;
     private final long seed;
-    /** For the chunk's columns and three more rows all round: the field, and the place in the land's own net the column stands for. */
-    private static final int M = 3, N = 16 + 2 * M;
+    /**
+     * For the chunk's columns and more rows all round: the field, and the place in the land's own net the column stands
+     * for. The first {@code NEAR} rows are always known, the others only where a gate is near, for its place takes a wider look.
+     */
+    private static final int M = 7, NEAR = 3, N = 16 + 2 * M;
     private Field[] at;
     private double[] us, vs;
 
@@ -77,7 +80,7 @@ final class Fields {
             double far = 0, all = 0;
             for (int i = 2; i < l.length; i += 2) all += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]);
             for (int i = 2; i < l.length; i += 2) {
-                if (Math.max(l[i - 2], l[i]) > x0 - 12 && Math.min(l[i - 2], l[i]) < x0 + 28 && Math.max(l[i - 1], l[i + 1]) > z0 - 12 && Math.min(l[i - 1], l[i + 1]) < z0 + 28)
+                if (Math.max(l[i - 2], l[i]) > x0 - 16 && Math.min(l[i - 2], l[i]) < x0 + 32 && Math.max(l[i - 1], l[i + 1]) > z0 - 16 && Math.min(l[i - 1], l[i + 1]) < z0 + 32)
                     lanes.add(new double[]{l[i - 2], l[i - 1], l[i], l[i + 1], far, all, k});
                 far += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]);
             }
@@ -278,7 +281,15 @@ final class Fields {
         for (double[] m : mid) least = Math.min(least, Math.hypot(m[0] - shift - x0 - 8, m[1] - z0 - 8));
         double most = least + 2 * Math.hypot(N / 2.0, N / 2.0) + 1;
         mid.removeIf(m -> Math.hypot(m[0] - shift - x0 - 8, m[1] - z0 - 8) > most);
-        for (int z = 0; z < N; z++) for (int x = 0; x < N; x++) at[z * N + x] = place(x0 + x - M, z0 + z - M, z * N + x, true);
+        boolean gate = false;
+        for (int far = 0; far < (gate ? 2 : 1); far++)
+            for (int z = 0; z < N; z++)
+                for (int x = 0; x < N; x++) {
+                    int i = z * N + x;
+                    if (Math.min(Math.min(x, z), N - 1 - Math.max(x, z)) < M - NEAR != far > 0) continue;
+                    at[i] = place(x0 + x - M, z0 + z - M, i, true);
+                    for (int k = 0; k < gates.size() && !gate; k++) gate = field(at[i]) && through(gates.get(k), i);
+                }
     }
 
     /** Points of the roads of this tile near the chunk, and how far from each the land's net has it. */
@@ -640,33 +651,76 @@ final class Fields {
         }
     }
 
-    /** Whether a gate lies in the boundary at a column, and which way it opens; null for none. Narrower where the boundary runs aslant. */
+    /**
+     * Whether a gate lies in the boundary at a column, and which way it opens; null for none. In a boundary that runs
+     * straight it is three wide; where it goes in steps the gate stands in one column, and in the next one along the way
+     * through it where the boundary has two there.
+     */
     private Direction gate(int i) {
+        if (!field(at[i])) return null;
         for (FieldNet.Gate g : gates) {
-            double dx = us[i] - g.x(), dz = vs[i] - g.z(), a = dx * g.nx() + dz * g.nz(), b = dx * g.nz() - dz * g.nx();
-            if (Math.abs(b) > (Math.max(Math.abs(g.nx()), Math.abs(g.nz())) > 0.95 ? 1.25 : 0.75) || a < g.from() || a > g.to()) continue;
-            boolean x = Math.abs(g.nx()) > Math.abs(g.nz());
-            int on = x ? 1 : N;
-            // where the boundary runs along the way through it there is nothing to go through
-            if (edge(i + on) && edge(i - on) || !edge(i) && rim(i + on) && rim(i - on)) return null;
-            // no wider than three where a road that pushes the fields aside has stretched the ground
-            int side = x ? N : 1;
-            return middle(g, i, side) || middle(g, i - side, side) || middle(g, i + side, side) ? x ? Direction.EAST : Direction.SOUTH : null;
+            if (off(g, i) > 4) continue;
+            int on = middle(g, i);
+            for (int e = 0; e < 4 && on == 0; e++) {
+                int o = i + (e == 0 ? 1 : e == 1 ? -1 : e == 2 ? N : -N), way = middle(g, o);
+                if (way == 0) continue;
+                if (way == Math.abs(o - i) ? rim(i) : edge(i) && straight(i, way) && straight(o, way)) on = way;
+            }
+            if (on != 0) return on == 1 ? Direction.EAST : Direction.SOUTH;
         }
         return null;
     }
 
-    /** Whether of the columns next to it along the boundary, two each way, this one lies nearest to the middle of a gate. */
-    private boolean middle(FieldNet.Gate g, int i, int side) {
-        double own = off(g, i);
-        if (own == Double.MAX_VALUE) return false;
-        for (int k = 1; k <= 2; k++) if (off(g, i - k * side) <= own || off(g, i + k * side) < own) return false;
-        return true;
+    /** Whether nothing of a boundary lies before or behind a column of it. */
+    private boolean straight(int i, int on) {
+        return !edge(i + on) && !edge(i - on);
+    }
+
+    /** Whether the way through a gate leads over a column. */
+    private boolean through(FieldNet.Gate g, int i) {
+        double dx = us[i] - g.x(), dz = vs[i] - g.z(), a = dx * g.nx() + dz * g.nz();
+        return a >= g.from() && a <= g.to() && Math.abs(dx * g.nz() - dz * g.nx()) <= 1.25;
+    }
+
+    /**
+     * The step along the way through a gate that stands at a column; 0 where none can: it is in the boundary, on the way,
+     * and there is no more than one other column of the boundary to pass. Round the end of a lane the boundary may run the
+     * other way than in the land's net; right at the gate's own place it is then passed crosswise.
+     */
+    private int gateway(FieldNet.Gate g, int i) {
+        if (!field(at[i]) || !through(g, i) || !edge(i)) return 0;
+        int on = Math.abs(g.nx()) > Math.abs(g.nz()) ? 1 : N;
+        if (passes(i, on)) return on;
+        return Math.abs((us[i] - g.x()) * g.nx() + (vs[i] - g.z()) * g.nz()) < 2.6 && passes(i, on = N + 1 - on) ? on : 0;
+    }
+
+    private boolean passes(int i, int on) {
+        boolean a = edge(i + on), b = edge(i - on);
+        return !(a && b) && !(a && edge(i + 2 * on)) && !(b && edge(i - 2 * on));
+    }
+
+    /**
+     * The step along the way through a gate whose middle a column is, else 0: of all within two columns where it could
+     * stand the nearest to the way through it, and none that is passed crosswise if there is another. Where roads and
+     * lanes push the fields aside, many columns stand for almost the same place.
+     */
+    private int middle(FieldNet.Gate g, int i) {
+        int on = gateway(g, i), main = Math.abs(g.nx()) > Math.abs(g.nz()) ? 1 : N;
+        if (on == 0) return 0;
+        double own = off(g, i) + (on == main ? 0 : 9);
+        for (int k = 0; k < 25; k++) {
+            if (k == 12) continue;
+            int o = i + k % 5 - 2 + (k / 5 - 2) * N, way = gateway(g, o);
+            if (way == 0) continue;
+            double d = off(g, o) + (way == main ? 0 : 9);
+            if (k < 12 ? d <= own : d < own) return 0;
+        }
+        return on;
     }
 
     /** How far beside the way through a gate a column lies. */
     private double off(FieldNet.Gate g, int i) {
-        return i < 0 || i >= us.length || !field(at[i]) ? Double.MAX_VALUE : Math.abs((us[i] - g.x()) * g.nz() - (vs[i] - g.z()) * g.nx());
+        return Math.abs((us[i] - g.x()) * g.nz() - (vs[i] - g.z()) * g.nx());
     }
 
     /** Whether a column is one of those a boundary stands on: it belongs to the field east or south of it, against open land to the field itself. */
