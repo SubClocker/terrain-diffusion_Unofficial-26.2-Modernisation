@@ -46,7 +46,7 @@ public final class GcmService {
     static final double MAX_CATCHUP_DAYS = 10;
     /** Earth's rotation rate: the planet's (its radius is the planet's own circumference / 2 pi). */
     static final double OMEGA = 7.292e-5;
-    static final int FILE_VERSION = 3;   // 3: the planet's own year (PlanetMap#yearShift), 2: its own seasons on land
+    static final int FILE_VERSION = 4;   // 4: the warm streams (SeaStreams) and SeaSurface, 3: the planet's own year (PlanetMap#yearShift), 2: its own seasons on land
 
     private static volatile GcmService INSTANCE;
 
@@ -403,7 +403,7 @@ public final class GcmService {
             for (double[] f : new double[][]{b.fmask, b.phi0, b.swav, b.alb0, b.tAirAnn, b.precipAnn})
                 for (double v : f) o.writeDouble(v);
             for (boolean v : b.landIce) o.writeBoolean(v);
-            for (float[][] t : new float[][][]{b.tLand, b.tSea})
+            for (float[][] t : new float[][][]{b.tLand, b.tSea, b.seaIce})
                 for (float[] r : t) for (float v : r) o.writeFloat(v);
         });
     }
@@ -419,9 +419,9 @@ public final class GcmService {
             for (double[] a : f) for (int i = 0; i < n; i++) a[i] = in.readDouble();
             boolean[] ice = new boolean[n];
             for (int i = 0; i < n; i++) ice[i] = in.readBoolean();
-            float[][] tl = new float[GcmBoundary.NPENT][n], ts = new float[GcmBoundary.NPENT][n];
-            for (float[][] t : new float[][][]{tl, ts}) for (float[] r : t) for (int i = 0; i < n; i++) r[i] = in.readFloat();
-            return GcmBoundary.restore(Gcm.NLON, lat, f[0], f[1], f[2], f[3], ice, tl, ts, f[4], f[5]);
+            float[][] tl = new float[GcmBoundary.NPENT][n], ts = new float[GcmBoundary.NPENT][n], si = new float[GcmBoundary.NPENT][n];
+            for (float[][] t : new float[][][]{tl, ts, si}) for (float[] r : t) for (int i = 0; i < n; i++) r[i] = in.readFloat();
+            return GcmBoundary.restore(Gcm.NLON, lat, f[0], f[1], f[2], f[3], ice, tl, ts, si, f[4], f[5]);
         } catch (IOException e) {
             LOG.warn("Planet GCM: unreadable boundary, it is built again ({})", e.toString());
             return null;

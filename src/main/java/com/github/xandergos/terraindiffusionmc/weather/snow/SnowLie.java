@@ -83,13 +83,17 @@ public final class SnowLie {
         return at(dx, dz, 0);
     }
 
-    private static final FastNoiseLite DRIFT = new FastNoiseLite(0x5E0F);
+    /** Blocks a drift is across, and a bough. */
+    private static final float DRIFT_BLOCKS = 17f, BOUGH_BLOCKS = 9f;
+    private static final FastNoiseLite DRIFT = noise(DRIFT_BLOCKS), BOUGH = noise(BOUGH_BLOCKS);
 
-    static {
-        DRIFT.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-        DRIFT.SetFractalType(FastNoiseLite.FractalType.FBm);
-        DRIFT.SetFractalOctaves(2);
-        DRIFT.SetFrequency(1f / 17f);
+    private static FastNoiseLite noise(float blocks) {
+        FastNoiseLite n = new FastNoiseLite(0x5E0F);
+        n.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+        n.SetFractalType(FastNoiseLite.FractalType.FBm);
+        n.SetFractalOctaves(2);
+        n.SetFrequency(1f / blocks);
+        return n;
     }
 
     /**
@@ -100,6 +104,14 @@ public final class SnowLie {
         float q = 0.72f * at(dx, dz, SIDE * SIDE) * 1.6f + 0.62f * DRIFT.at(x, z) / 0.33f
                 + 0.07f * (scatter(x, z) * 2f - 1f) * 1.7f;
         return even(q);
+    }
+
+    /**
+     * The rank of world column (x, z) among the crowns around: even in 0..1, alike over a bough. The first snow so whitens
+     * whole boughs, and the last to lose it are whole boughs too.
+     */
+    static float bough(int x, int z) {
+        return even(0.62f * BOUGH.at(x, z) / 0.33f + 0.07f * (scatter(x, z) * 2f - 1f) * 1.7f);
     }
 
     /** Even scatter 0..1 of single columns. */

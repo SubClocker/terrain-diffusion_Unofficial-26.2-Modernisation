@@ -5,7 +5,9 @@ import com.github.xandergos.terraindiffusionmc.body.core.BodyEffects;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyPhysics;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyState;
 import com.github.xandergos.terraindiffusionmc.body.core.FeltIndex;
+import com.github.xandergos.terraindiffusionmc.body.core.FeltShown;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherRuntime;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -85,7 +87,7 @@ public final class BodyService {
         double lx, ly, lz;
         ResourceKey<Level> dim;
         double metEma = Double.NaN, trend = Double.NaN;
-        double shownFelt = Double.NaN;   // the felt temperature as displayed, following the true one; NaN: jump to it
+        final FeltShown shown = new FeltShown();   // the felt temperature as displayed, following the true one
         boolean force = true, sentOff;
         BodyEnvironment.Snapshot last;
         final BodyPhysics.Diag diag = new BodyPhysics.Diag();
@@ -104,6 +106,8 @@ public final class BodyService {
     }
 
     static final Map<UUID, Runtime> RUNTIME = new HashMap<>();
+    /** The overworld's clock at the last tick. */
+    private static long clock;
 
     /** Called once at mod init (after the indoor climate, whose table the radiant fallback reads). */
     public static void register() {
@@ -165,8 +169,14 @@ public final class BodyService {
         long tick = server.getTickCount();
         boolean on = applies(server);
         int phase = (int) Math.floorMod(tick, 20L);
+        // a night slept away, a clock set by command: everybody's reading is renewed in this tick, not up to a second later
+        long now = server.overworld() == null ? clock + 1 : server.overworld().getOverworldClockTime();
+        boolean leapt = FeltShown.clockLeapt(clock, now, 1);
+        clock = now;
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             Runtime rt = runtime(p);
+            rt.force |= leapt;
+            rt.shown.at(p.getX(), p.getY(), p.getZ());
             if (!rt.force && Math.floorMod(p.getId(), 20) != phase) continue;
             rt.force = false;
             if (!on) {
@@ -202,17 +212,18 @@ public final class BodyService {
         double dtReal = dTicks * 0.05;
         Vec3 pos = p.position();
         ResourceKey<Level> dim = p.level().dimension();
+        boolean leapt = rt.shown.leapt();
         if (rt.lastTick < 0 || dim != rt.dim) {
             rt.vx = rt.vy = rt.vz = 0;
-            rt.shownFelt = Double.NaN;
+            rt.shown.begin();
         } else {
             double vx = (pos.x - rt.lx) / dtReal, vy = (pos.y - rt.ly) / dtReal, vz = (pos.z - rt.lz) / dtReal;
-            boolean teleport = vx * vx + vy * vy + vz * vz > 60 * 60;
-            rt.vx = teleport ? 0 : vx;
-            rt.vy = teleport ? 0 : vy;
-            rt.vz = teleport ? 0 : vz;
-            if (teleport) rt.shownFelt = Double.NaN;
+            rt.vx = leapt ? 0 : vx;
+            rt.vy = leapt ? 0 : vy;
+            rt.vz = leapt ? 0 : vz;
         }
+        double m = WeatherService.metresPerBlock();
+        rt.shown.world(p.level().getOverworldClockTime(), dTicks, WeatherRuntime.regional().covers(pos.x * m, pos.z * m));
         rt.lx = pos.x;
         rt.ly = pos.y;
         rt.lz = pos.z;
@@ -239,7 +250,7 @@ public final class BodyService {
         rt.trend = Double.isNaN(rt.trend) ? rate : rt.trend + (rate - rt.trend) * a10;
         rt.band = BodyState.band(st.core, rt.band);
         snap.felt = FeltIndex.felt(snap.in, st.wet);
-        rt.shownFelt = FeltIndex.shown(rt.shownFelt, snap.felt, dtReal);
+        rt.shown.next(snap.felt, dtReal);
         rt.last = snap;
         BodyEffectsApplier.apply(p, rt, dtReal, tick);
         p.setAttached(BODY, new Saved((float) st.core, (float) st.wet, 1));
@@ -260,7 +271,7 @@ public final class BodyService {
         v[BodyPayload.CORE] = (float) st.core;
         v[BodyPayload.SKIN] = (float) rt.diag.tsk;
         v[BodyPayload.TREND] = (float) rt.trend;
-        v[BodyPayload.FELT] = (float) rt.shownFelt;
+        v[BodyPayload.FELT] = (float) rt.shown.value();
         v[BodyPayload.TA] = (float) s.in.ta;
         v[BodyPayload.TMRT] = (float) s.in.tmrt;
         v[BodyPayload.CLO] = (float) s.in.clo;
@@ -287,7 +298,7 @@ public final class BodyService {
         rt.state.core = Math.max(BodyState.CORE_MIN, Math.min(BodyState.CORE_MAX, core));
         rt.state.wet = Math.max(0, Math.min(1, wet));
         rt.trend = 0;
-        rt.shownFelt = Double.NaN;
+        rt.shown.begin();
         rt.band = BodyState.band(rt.state.core, null);
         rt.stage = BodyEffects.stage(rt.state.core, null);
         rt.damage.acc = 0;

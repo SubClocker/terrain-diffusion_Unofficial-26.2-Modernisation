@@ -520,7 +520,7 @@ public final class AirModel {
         out.waterKind = kind;
         out.iceThicknessM = kind == WaterKind.LAKE.ordinal() ? Math.max(0, r.lakeIceM) : 0f;   // open seas: the sea never freezes
         out.waterFrozen = SnowIce.frozen(kind, out.iceThicknessM, Double.NaN);
-        out.waterTempC = kind == WaterKind.SEA.ordinal() ? r.sstC
+        out.waterTempC = kind == WaterKind.SEA.ordinal() ? Math.max(com.github.xandergos.terraindiffusionmc.weather.SeaSurface.FREEZES, r.sstC)
                 : kind == WaterKind.LAKE.ordinal() ? (micro && Float.isFinite(m.lakeSurfaceC) ? m.lakeSurfaceC : r.lakeSurfaceC)
                 : Float.NaN;
         if (micro) {

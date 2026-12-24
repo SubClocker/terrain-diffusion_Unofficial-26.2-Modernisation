@@ -490,7 +490,8 @@ final class TownHall {
             double u = k.rnd();
             BlockState g = u < 0.3 ? Inside.barrel() : u < 0.45 ? B("composter").trySetValue(BlockStateProperties.LEVEL_COMPOSTER, 6) : u < 0.6 ? B("hay_block") : l.board;
             k.set(c + q * o, 0, z, g);
-            if (g == l.board) k.set(c + q * o, 1, z, u < 0.8 ? B((k.chance(0.5) ? l.cloth : "white") + "_carpet") : k.flowerPot());
+            if (g == l.board) k.set(c + q * o, 1, z, u < 0.8 ? B((k.chance(0.5) ? l.cloth : "white") + "_carpet")
+                    : k.chance(0.5) ? B("cake") : B("candle").trySetValue(BlockStateProperties.CANDLES, 3));   // no pots of flowers: these stand where the street goes in
         }
         notices(wz, 2);
     }

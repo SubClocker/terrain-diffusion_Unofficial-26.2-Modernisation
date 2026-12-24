@@ -230,7 +230,8 @@ final class Guard {
         }
         if (kind >= 0.25 && kind <= 0.75 && !l.flat) {
             f.cone(cx, cz, e + 0.9, top + 3, l.pitch == 2 ? 2 : 1.2, l.tile);
-            for (int x = -n; x <= n; x++) k.set(cx + x, top + 3, cz, Frame.log(l.post, Direction.Axis.X));
+            // the beam of the bell lies on the posts to both sides; where the roof reaches that far down it ends in the roof
+            for (int x = -(int) e; x <= (int) e; x++) if (Math.abs(x) <= n || k.free(cx + x, top + 3, cz)) k.set(cx + x, top + 3, cz, Frame.log(l.post, Direction.Axis.X));
             k.set(cx, top + 2, cz, B("bell").trySetValue(BlockStateProperties.BELL_ATTACHMENT, net.minecraft.world.level.block.state.properties.BellAttachType.CEILING));
             k.set(cx + 1, top + 2, cz, hanging(B("lantern")));
         } else { fire(cx + (n > 1 ? 1 : 0), top, cz - 1); k.put(cx - 1, top, cz, B("lantern")); }

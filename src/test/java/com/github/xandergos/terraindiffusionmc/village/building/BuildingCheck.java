@@ -66,12 +66,12 @@ public final class BuildingCheck {
     static class World implements BlockSink {
         final Map<Long, BlockState> m = new HashMap<>();
         final List<double[]> people = new ArrayList<>();
-        int cx = Integer.MIN_VALUE, cz, slope, outside, blank, beasts;
+        int cx = Integer.MIN_VALUE, cz, slope, raised, outside, blank, beasts;   // raised: how much higher than its floor all the land about a building is
         BuildingSite site;
 
         /** The ground rises or falls behind the front wall. */
         int g(int x, int z) {
-            if (slope == 0 || site == null) return GY;
+            if (slope == 0 || site == null) return GY + raised;
             int back = switch (site.facing()) {
                 case SOUTH -> site.minZ() + site.plotDepth() - 1 - z;
                 case NORTH -> z - site.minZ();
@@ -168,6 +168,7 @@ public final class BuildingCheck {
             }
         }
         if (repair < 0) n += ruins(type, trad, found);
+        if (repair < 0 && (type.isEmpty() || List.of(type.split(",")).contains("COTTAGE"))) n += sills(found);
         int off = found.getOrDefault(RULES[10], List.of()).size() + found.getOrDefault(RULES[14], List.of()).size();
         System.out.println(n + " buildings drawn; broken off: " + off + " of " + n);
         for (String rule : RULES) {
@@ -185,6 +186,26 @@ public final class BuildingCheck {
         System.out.println(crowd);
         if (type.isEmpty()) System.out.println(speed());
         return found.isEmpty();
+    }
+
+    /** Pots on the sills of cottages: some where the land is level with the floor, none where it is a block higher and people would walk beside them. */
+    private static int sills(Map<String, List<String>> found) {
+        int n = 0, level = 0;
+        for (int raised = 0; raised < 2; raised++) for (int v = 0; v < BuildingType.COTTAGE.variants(); v++) for (Tradition tr : Tradition.values()) for (int i = 0; i < 12; i += 3) {
+            World w = new World();
+            w.raised = raised;
+            BuildingSite s = w.site = site(w, BuildingType.COTTAGE, v, tr, i).with(2, 3);   // (the poor have no pots)
+            BuildingCatalogue.place(s, w);
+            n++;
+            for (var e : w.m.entrySet()) {
+                BlockPos p = BlockPos.of(e.getKey());
+                if (!(e.getValue().getBlock() instanceof net.minecraft.world.level.block.FlowerPotBlock) || !(w.m.getOrDefault(p.below().asLong(), Blocks.AIR.defaultBlockState()).getBlock() instanceof TrapDoorBlock)) continue;
+                if (raised == 0) level++;
+                else if (p.getY() <= GY + raised) add(found, 21, "COTTAGE:" + v + ":" + tr + " i=" + i + " at walking level " + p.toShortString());
+            }
+        }
+        if (level == 0) add(found, 21, "COTTAGE: no pot on any sill, so nothing was looked at");
+        return n;
     }
 
     /**

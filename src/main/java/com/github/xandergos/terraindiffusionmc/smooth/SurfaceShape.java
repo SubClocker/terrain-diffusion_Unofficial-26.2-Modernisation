@@ -42,8 +42,8 @@ public final class SurfaceShape {
     static final int[] ROCK = {0, 1, 3, 3, 1, 0}, ROCK_SLOPE = {-1, -3, -2, 2, 3, 1};
     private static final int SOIL_HALF = 12 * 12 * 12 / 2, ROCK_HALF = 8 * 8 * 8 / 2;
 
-    /** How far ground rises at most into a way two blocks high. */
-    private static final int LOW = UNIT / 16;
+    /** How far a wall leans at most into a narrow way: a player is 0.6 blocks wide. */
+    private static final int SIDE = UNIT * 3 / 16;
     /** Blocks that are no ground but that one bumps one's head on: leaves are walked on, and under, as cubes. */
     static final int ROOF = SmoothCells.LEAF | SmoothCells.PINS;
 
@@ -74,7 +74,7 @@ public final class SurfaceShape {
      *
      * @param bits what counts as full: {@link SmoothCells#SOLID} for the ground, with {@link SmoothCells#LEAF} for leaves
      * @param out  0 to 2: the move in 1/{@value #UNIT} block. 3 to 5: the direction out of the ground, of length 1000.
-     *             6: how far the corner is left inside the blurred ground, in thousandths of the whole field, above 0 in a hollow.
+     *             6: how deep in a hollow the corner is and what touches it, see {@link #hollow} and {@link #touching}.
      *             7: how much the wider ground here faces up, in thousandths
      */
     public static void corner(SmoothCells cells, int x, int y, int z, int bits, int[] out) {
@@ -95,7 +95,7 @@ public final class SurfaceShape {
             blur(full, x, y, z, ROCK, ROCK_SLOPE, hard);
         }
         int over = (bits & SmoothCells.LEAF) != 0 ? bits : bits | ROOF;
-        finish(full, (a, b, c) -> (cells.at(a, b, c) & over) != 0, x, y, z, soil, hard, rock, solid, pinned, out);
+        finish(full, (a, b, c) -> (cells.at(a, b, c) & over) != 0, (a, b, c) -> cave(full, a, b, c), x, y, z, soil, hard, rock, solid, pinned, out);
         if (out[1] < SHORE && shore(cells, x, y, z)) {
             int water = 0, ground = 0;
             for (int i = 0; i < 16; i++) {
@@ -198,9 +198,10 @@ public final class SurfaceShape {
      * From the blurred fields at the corner (the sum and its slope along x, y and z) to the values {@link #corner} gives.
      *
      * @param roof  what one can bump one's head on
+     * @param cave  whether something hangs over open blocks around a corner, see {@link #cave}
      * @param rock  how many of the {@code solid} full blocks around the corner are rock; without any, {@code hard} is not read
      */
-    static void finish(Full full, Full roof, int x, int y, int z, int[] soil, int[] hard, int rock, int solid, boolean pinned, int[] out) {
+    static void finish(Full full, Full roof, Full cave, int x, int y, int z, int[] soil, int[] hard, int rock, int solid, boolean pinned, int[] out) {
         long g2 = square(soil), h2 = rock > 0 ? square(hard) : 0;
         double g = g2 == 0 ? 0 : -1000 / Math.sqrt(g2), h = h2 == 0 ? 0 : -1000 / Math.sqrt(h2);
         int up = (int) Math.round(g * soil[2]);
@@ -212,7 +213,7 @@ public final class SurfaceShape {
                 long s = g2 == 0 || hardly == all ? 0 : part((long) (SOIL_HALF - soil[0]) * UNIT * soil[a + 1], g2, MOST);
                 // the slope is taken twice here, so this is half of the way
                 long r = h2 == 0 ? 0 : part((long) (ROCK_HALF - hard[0]) * UNIT * hard[a + 1], h2, ROCK_MOST);
-                move = limit(full, roof, x, y, z, a, (int) Math.floorDiv(2 * (s * (all - hardly) + r * hardly) + all, 2L * all), THIN);
+                move = limit(full, roof, cave, x, y, z, a, (int) Math.floorDiv(2 * (s * (all - hardly) + r * hardly) + all, 2L * all), THIN);
             }
             out[a] = move;
         }
@@ -227,8 +228,18 @@ public final class SurfaceShape {
         out[3] = (int) Math.round(nx * n);
         out[4] = (int) Math.round(ny * n);
         out[5] = (int) Math.round(nz * n);
-        out[6] = (int) (((long) (soil[0] - SOIL_HALF) * UNIT + (long) soil[1] * out[0] + (long) soil[2] * out[1] + (long) soil[3] * out[2]) * 1000 / (2L * SOIL_HALF * UNIT));
+        out[6] = (int) (((long) (soil[0] - SOIL_HALF) * UNIT + (long) soil[1] * out[0] + (long) soil[2] * out[1] + (long) soil[3] * out[2]) * 1000 / (2L * SOIL_HALF * UNIT)) << 4 | solid;
         out[7] = up;
+    }
+
+    /** Of the value 6 of a corner: how far it is left inside the blurred ground, in thousandths of the whole field, above 0 in a hollow. */
+    public static int hollow(int value) {
+        return value >> 4;
+    }
+
+    /** Of the value 6 of a corner: how many of the eight blocks around it are full. */
+    public static int touching(int value) {
+        return value & 15;
     }
 
     /** After {@link #finish}: the move of a corner of a crown, smaller than on the ground and straight towards the surface. */
@@ -241,7 +252,7 @@ public final class SurfaceShape {
         double way = (double) (SOIL_HALF - soil[0]) * UNIT / g2, end = (double) LEAF_MOST / most;
         way = Math.clamp(way, -end, end);
         for (int a = 0; a < 3; a++) {
-            out[a] = limit(full, full, x, y, z, a, (int) Math.round(way * soil[a + 1]), LEAF_THIN);
+            out[a] = limit(full, full, NEVER, x, y, z, a, (int) Math.round(way * soil[a + 1]), LEAF_THIN);
         }
     }
 
@@ -259,7 +270,7 @@ public final class SurfaceShape {
     }
 
     /** Keeps thin ground from vanishing, by moving at most {@code thin} into it, and narrow ways from closing. */
-    private static int limit(Full full, Full roof, int x, int y, int z, int axis, int move, int thin) {
+    private static int limit(Full full, Full roof, Full cave, int x, int y, int z, int axis, int move, int thin) {
         if (move == 0) {
             return 0;
         }
@@ -279,11 +290,17 @@ public final class SurfaceShape {
                 if (!second) {
                     most = Math.min(most, thin);
                 }
-            } else if (second) {
+            } else if (second || axis == 1 && (dir > 0 ? under(full, roof, x, py + 2, z) : over(full, x, y - 3, z))) {
+                // a way two blocks high is no higher than the largest of those who walk in it
                 return 0;
-            } else if (axis == 1 && most > LOW && (dir > 0 ? under(full, roof, x, py + 2, z) : full.at(px, py + near + 2 * dir, pz))) {
-                // a way two blocks high has to stay high enough to walk in
-                most = LOW;
+            }
+        }
+        if (axis != 1 && most > SIDE && cave.at(x, y, z)) {
+            for (int i = 0; i < 4; i++) {
+                int px = axis == 0 ? x + near : x - (i & 1), py = axis == 0 ? y - (i & 1) : y - (i >> 1), pz = axis == 0 ? z - (i >> 1) : z + near;
+                if (!full.at(px, py, pz) && narrow(full, px, py, pz, ux * dir, uz * dir)) {
+                    return dir * SIDE;
+                }
             }
         }
         return dir * most;
@@ -301,5 +318,58 @@ public final class SurfaceShape {
             }
         }
         return false;
+    }
+
+    /** Whether one can stand at the height y + 1 below the corner or beside its four blocks: he walks right under it. */
+    private static boolean over(Full full, int x, int y, int z) {
+        for (int i = 0; i < 16; i++) {
+            int a = x - 2 + (i & 3), b = z - 2 + (i >> 2);
+            if (full.at(a, y, b) && !full.at(a, y + 1, b)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final Full NEVER = (x, y, z) -> false;
+
+    /** Whether something hangs over open blocks around a corner. Only there ways are narrow: on a hillside one goes over what is in the way. */
+    private static boolean cave(Full full, int x, int y, int z) {
+        for (int i = 0; i < 16; i++) {
+            int a = x - 2 + (i & 3), b = z - 2 + (i >> 2);
+            for (int h = y - REACH; h < y + REACH - 1; h++) {
+                if (!full.at(a, h, b) && full.at(a, h + 1, b)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether one who walks through this open block, with his feet, his body or his head in it, cannot keep away from the wall
+     * behind him: because there is a wall on the side (dx, dz) as well, or because the way goes on aslant between two.
+     */
+    private static boolean narrow(Full full, int x, int y, int z, int dx, int dz) {
+        for (int feet = y; feet >= y - 2; feet--) {
+            if (full.at(x, feet, z) || full.at(x, feet + 1, z) || feet == y - 2 && full.at(x, y, z)) {
+                continue;
+            }
+            // where there is room to jump, it is needed to get up a step
+            int high = full.at(x, feet + 2, z) ? 2 : 3;
+            if (closed(full, x + dx, feet, z + dz, high)) {
+                return true;
+            }
+            boolean one = closed(full, x + dx + dz, feet, z + dz + dx, high), other = closed(full, x + dx - dz, feet, z + dz - dx, high);
+            if (one && (other || closed(full, x - dz, feet, z - dx, high)) || other && closed(full, x + dz, feet, z + dx, high)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a block is full among so many from y upwards. */
+    private static boolean closed(Full full, int x, int y, int z, int high) {
+        return full.at(x, y, z) || full.at(x, y + 1, z) || high > 2 && full.at(x, y + 2, z);
     }
 }

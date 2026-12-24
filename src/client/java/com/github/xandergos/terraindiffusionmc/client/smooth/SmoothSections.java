@@ -209,6 +209,11 @@ final class SmoothSections implements SmoothCells {
         return corner(x, y, z, asked) && (asked[0] | asked[1] | asked[2]) != 0;
     }
 
+    /** Whether snow slopes on a block where it is uneven: on natural ground, not on what somebody built. */
+    boolean slopes(int x, int y, int z) {
+        return (at(x, y, z) & GROUND) != 0 && !SurfaceShape.built(this, x, y, z);
+    }
+
     /** The layers of snow that begin with this block: a full block of it may carry more. */
     private int layers(int x, int y, int z) {
         BlockState s = state(x, y, z);

@@ -111,7 +111,7 @@ public final class WorldCachesCheck {
         not("made of a world's registry, and compares it (or asks about its entries only)",
                 "worldgen.disturbance.DisturbanceFeature.features", "worldgen.disturbance.DisturbanceFeature.featuresFor",
                 "worldgen.flora.FloraFeature.resolved", "worldgen.flora.FloraGate.resolved",
-                "worldgen.TDBiomeMembership.BIOMES", "worldgen.TDBiomeMembership.SEA_ICE");
+                "worldgen.TDBiomeMembership.BIOMES", "worldgen.TDBiomeMembership.SEA_ICE", "worldgen.TDBiomeMembership.OPEN_SEA");
         not("whom to tell of finished cells: set once by the map's side, and holds nothing of a world itself",
                 "hydro.FinishedRivers.listener");
         not("a setting of the world, set when it is opened",
