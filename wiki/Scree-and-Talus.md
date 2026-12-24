@@ -81,7 +81,7 @@ The loose debris under the top block is 1.5 m plus the raise thick (at least one
 
 | Zone | Top block | Below |
 |---|---|---|
-| Fine scree | the cliff rock's grit: gravel; sand under sandstone; red sand under red beds and terracotta; coarse dirt under mudrock; gravel and tuff under basalt; tuff under tuff | the same for one block, then the coarse mass |
+| Fine scree | the cliff rock's grit: gravel; sand under sandstone; red sand under red beds and terracotta; coarse dirt under mudrock; gravel and tuff under basalt; tuff under tuff; calcite under chalk, limestone and marble | the same for one block, then the coarse mass |
 | Cobble scree | half grit, the rest cobbles and blocks of the cliff rock | a clast-supported mass of cobbles and blocks (never a deep column of gravel or sand that could fall into a cave) |
 | Coarse blocks | mostly blocks of the cliff rock (granite, andesite, diorite, basalt, sandstone ...) and cobbles | the same |
 | Boulder runout | the biome's soil, with a few blocks of the cliff rock in it | the biome's soil |
@@ -90,7 +90,10 @@ The loose debris under the top block is 1.5 m plus the raise thick (at least one
 
 The cliff rock is read from the strata at the height of the middle of the cliff the debris fell from, so a talus
 under a granite wall is granite and andesite blocks, under red sandstone red sand and red sandstone. Forest biomes get
-moss on some of the cobbles and coarse dirt in the fine scree. Biomes whose cliffs keep their own rock (glaciers,
+moss on some of the cobbles, and soil (coarse dirt) on about 15 % of the fine scree: in patches some tens of metres wide.
+Scree of calcite is white from top to foot, with patches of gravel (flints, stained
+rubble) on a tenth of it. These shares and sizes are estimates chosen by eye. (Worlds made before 39 keep soil mixed
+block by block into the gravel and grey fine scree under white rock: `feature_versions` key `ground_patches`.) Biomes whose cliffs keep their own rock (glaciers,
 badlands bands, chalk, slickrock) keep their own scree in the talus zones.
 
 **Loose stones.** [[Ground Decorations]] lay pebbles, rocks and boulders of the cliff rock by zone (per 256 columns):
