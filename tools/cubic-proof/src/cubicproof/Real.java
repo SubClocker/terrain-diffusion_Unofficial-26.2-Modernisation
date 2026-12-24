@@ -44,6 +44,8 @@ final class Real {
                 () -> com.github.xandergos.terraindiffusionmc.world.ContinentSize.setPending(com.github.xandergos.terraindiffusionmc.world.ContinentSize.EARTH), s -> s.setGenerateStructures(false))) {
             Proof.say(String.format("the world is there after %.0f s; scale %d", (System.nanoTime() - t) / 1e9, WorldScaleManager.getCurrentScale()));
             must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "the world knows that it is one of 1 block = 1 metre");
+            int out = sp.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).get(com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.OUT).map(h -> h.size()).orElse(0));
+            must(out == 10, out + " of 10 features of the deep rock are on the list of those left out");
             save = sp.getWorldSave();
             Worlds.quiet(sp);
             for (String c : new String[]{"time set noon", "weather clear", "gamemode spectator @a"}) sp.getServer().runCommand(c);

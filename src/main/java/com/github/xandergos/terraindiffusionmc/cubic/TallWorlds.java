@@ -6,8 +6,11 @@ import net.fabricmc.fabric.api.resource.v1.pack.PackActivationType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 
 /**
  * What the game's data holds of the world of 1 block = 1 metre: its dimension type and its world preset, in a data pack inside the
@@ -16,6 +19,9 @@ import net.minecraft.world.level.LevelHeightAccessor;
 public final class TallWorlds {
     /** The start option {@code -Dtd.cubic=true}. */
     public static final boolean ON = Boolean.getBoolean("td.cubic");
+
+    /** The features that stay out of a tall world. */
+    public static final TagKey<PlacedFeature> OUT = TagKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "not_in_tall_worlds"));
 
     private TallWorlds() {
     }
