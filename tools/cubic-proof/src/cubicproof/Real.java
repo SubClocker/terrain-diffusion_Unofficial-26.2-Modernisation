@@ -34,6 +34,7 @@ final class Real {
     }
 
     static void run(ClientGameTestContext ctx) {
+        LinkCheck.keptWindows();
         String[] at = System.getProperty("td.spawn").split(",");
         int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
         ctx.runOnClient(mc -> mc.options.renderDistance().set(5));

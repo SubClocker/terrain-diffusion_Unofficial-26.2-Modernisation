@@ -74,7 +74,7 @@ public class LinkCheck implements PreLaunchEntrypoint {
     }
 
     /** -Dnomodels=true -Dtdstore=folder: what the terrain models gave once is read from the disk, by a test class put before the mod's own store. */
-    private static void keptWindows() {
+    static void keptWindows() {
         try {
             var u = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
             u.setAccessible(true);
