@@ -257,6 +257,7 @@ final class CastleLayout {
 
     CastleLayout(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] g, boolean[] wet, int form) {
         this.form = form;
+        busy = new byte[2][w * d];
         this.s = s;
         this.pal = pal;
         this.w = w;
@@ -1039,6 +1040,7 @@ final class CastleLayout {
             t.d = t.type.depth(t.variant);
         }
         int[] b = q.box();
+        for (byte[] m : busy) Arrays.fill(m, (byte) 0);
         double best = 1e9;
         House r = null;
         double mx = 0, mz = 0;
@@ -1090,14 +1092,14 @@ final class CastleLayout {
         for (int z = t.z - 1; z <= z1 + 1; z++) for (int x = t.x - 1; x <= x1 + 1; x++) {
             int o = (x - (int) hx) * t.front.getStepX() + (z - (int) hz) * t.front.getStepZ();
             boolean own = x >= t.x && z >= t.z && x <= x1 && z <= z1;
-            if (taken(x, z, q, st, own ? 1 : 0)) return 1e9;
+            if (busy(x, z, q, st, own ? 1 : 0)) return 1e9;
             if (own) { lo = Math.min(lo, ground(x, z)); hi = Math.max(hi, ground(x, z)); }
         }
         // three free cells before the front
         Direction f = t.front;
         for (int i = 1; i <= 3; i++) for (int a = 0; a < (f.getAxis() == Direction.Axis.Z ? sx : sz); a++) {
             int x = f == Direction.EAST ? x1 + i : f == Direction.WEST ? t.x - i : t.x + a, z = f == Direction.SOUTH ? z1 + i : f == Direction.NORTH ? t.z - i : t.z + a;
-            if (q.depth(x, z) < least || taken(x, z, q, st, 0)) return 1e9;
+            if (q.depth(x, z) < least || busy(x, z, q, st, 0)) return 1e9;
         }
         if (hi - lo > 6) return 1e9;
         double y = (lo + hi) / 2.0;   // one has to get down to the gates, the stairs and the next doors within the space between
@@ -1118,6 +1120,16 @@ final class CastleLayout {
     /** Steps between the pad of a house and a rectangle. */
     private static int apart(House t, int x0, int z0, int x1, int z1) {
         return Math.max(0, Math.max(x0 - t.x - t.sx(), t.x - 1 - x1)) + Math.max(0, Math.max(z0 - t.z - t.sz(), t.z - 1 - z1));
+    }
+
+    /** What {@link #taken} said while the place for one house is looked for: 1 free, 2 taken. */
+    private final byte[][] busy;
+
+    private boolean busy(int x, int z, Ward q, int st, int more) {
+        if (!has(x, z)) return taken(x, z, q, st, more);
+        int i = z * w + x;
+        if (busy[more][i] == 0) busy[more][i] = (byte) (taken(x, z, q, st, more) ? 2 : 1);
+        return busy[more][i] == 2;
     }
 
     /** Whether something stands or has to stay free there at a stage or any later one. */
