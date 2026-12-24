@@ -1524,7 +1524,7 @@ public final class WeatherSim {
 
     /**
      * Temperature of the surface under the air: the land's (the sun's heating in it) or the sea's. The sea follows
-     * its own season (smaller and later, {@link Seasons#seaOffset}) and 30% of the spells.
+     * its own season (smaller and later, {@link SeaSurface}) and 30% of the spells.
      */
     private static float surfaceTemp(Tile tile, float[][] f, int k) {
         float land = tile.land[k];
