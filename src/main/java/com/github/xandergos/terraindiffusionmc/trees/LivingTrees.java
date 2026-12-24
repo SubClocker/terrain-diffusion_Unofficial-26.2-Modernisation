@@ -107,6 +107,8 @@ public final class LivingTrees {
     private static final Map<ServerLevel, Watch> WATCH = new HashMap<>();
     /** Time spent on growth since the server started (ns), the longest in one tick, and steps made; for reports. */
     public static long spent, longest, steps;
+    /** Trees put off because they reach into land that is not finished, and those of them looked after since. */
+    public static long putOff, madeUp;
     /** The clock (ns) by which growth keeps its time; a test on a busy machine puts the processor time of the thread here. */
     static java.util.function.LongSupplier clock = System::nanoTime;
 

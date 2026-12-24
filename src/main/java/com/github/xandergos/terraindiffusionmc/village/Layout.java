@@ -47,6 +47,8 @@ final class Layout {
     java.util.List<KeptTree> walls = new java.util.ArrayList<>();
     /** Half step of earth and gravel roads. */
     BlockState sill = Blocks.COBBLESTONE_SLAB.defaultBlockState();
+    /** Whether every half step without a slab of its own gets that one, whatever its ground. */
+    boolean alike;
 
     Layout(Terrain t) {
         this(t, new Overlay(t));
@@ -79,6 +81,7 @@ final class Layout {
         o.t = b;
         n.now = now;
         n.sill = sill;
+        n.alike = alike;
         n.trees = trees;
         n.walls = walls;
         for (int z = 0; z < t.h; z++) {
@@ -97,6 +100,38 @@ final class Layout {
         if (t.in(x, z)) taken[t.i(x, z)] = true;
     }
 
+    /** How far a column keeps from every trunk that people must walk round, read past or sit by: two free blocks at least. */
+    static final int CLEAR = 3;
+
+    /** Whether a trunk stands nearer to a column than {@link #CLEAR}. */
+    boolean trunk(int x, int z) {
+        return trunk(x, z, CLEAR);
+    }
+
+    /** Whether a trunk stands fewer than {@code far} columns away. */
+    boolean trunk(int x, int z, int far) {
+        for (Things.Planting p : trees) {
+            int in = p.thick() ? 1 : 0, dx = Math.max(p.x() - x, x - p.x() - in), dz = Math.max(p.z() - z, z - p.z() - in);
+            if (Math.max(dx, dz) < far) return true;
+        }
+        return false;
+    }
+
+    /** Whether nothing that was put up stands nearer than that to a column where a tree is to grow; bushes do not count. */
+    boolean alone(int x, int z) {
+        for (int dz = 1 - CLEAR; dz < CLEAR; dz++)
+            for (int dx = 1 - CLEAR; dx < CLEAR; dx++) {
+                int cx = x + dx, cz = z + dz;
+                if (!t.in(cx, cz) || !taken[t.i(cx, cz)] || kind[t.i(cx, cz)] == PLOT) continue;
+                int y = y(cx, cz);
+                for (int v = y; v < y + 2; v++) {
+                    BlockState s = o.get(cx, v, cz);
+                    if (s != null && s.blocksMotion() && !(s.getBlock() instanceof net.minecraft.world.level.block.LeavesBlock)) return false;
+                }
+            }
+        return true;
+    }
+
     boolean taken(int x, int z) {
         return !t.in(x, z) || taken[t.i(x, z)];
     }
@@ -107,14 +142,38 @@ final class Layout {
         return kind[i] == NONE && t.wy[i] == Terrain.DRY && !reserved[i];
     }
 
-    /** The layout as it is now; what is drawn already is shared. */
     /** Columns of a country road that runs through the plan but is drawn by itself. */
     final java.util.BitSet road = new java.util.BitSet();
 
+    /** Where wagons go: by column the first block over them that may be filled; null: nowhere. */
+    short[] cart;
+    static final short NO_CART = Short.MIN_VALUE;
+    /** How high a loaded wagon stands. */
+    private static final int LOAD = 5;
+
+    /** Keeps the outline of a loaded wagon free of boughs over a way: a block wider on both sides than the way itself, two in tight bends. */
+    void carts(Route r) {
+        if (cart == null) java.util.Arrays.fill(cart = new short[kind.length], NO_CART);
+        for (int i = 0; i < r.n; i++) {
+            int a = Math.max(0, i - 4), b = Math.min(r.n - 1, i + 4);
+            double turn = b - a < 4 ? 0 : Math.abs(Math.IEEEremainder(r.heading(b) - r.heading(a), 2 * Math.PI)) / Math.max(1, r.s[b] - r.s[a]);
+            double half = r.halfAt(i) + (turn > 1 / 12.0 ? 2 : 1);
+            int up = (int) Math.ceil(r.y[i] - 0.01) + LOAD, reach = (int) Math.ceil(half);
+            for (int z = (int) Math.floor(r.z[i]) - reach; z <= r.z[i] + reach; z++)
+                for (int x = (int) Math.floor(r.x[i]) - reach; x <= r.x[i] + reach; x++) {
+                    if (!t.in(x, z) || Math.hypot(x + 0.5 - r.x[i], z + 0.5 - r.z[i]) > half) continue;
+                    int k = t.i(x, z);
+                    if (kind[k] != PLOT && up > cart[k]) cart[k] = (short) up;
+                }
+        }
+    }
+
+    /** The layout as it is now; what is drawn already is shared. */
     Layout copy() {
         Layout n = new Layout(t, o);
         n.now = now;
         n.sill = sill;
+        n.alike = alike;
         n.trees = trees;
         n.walls = walls;
         Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, pass, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.pass, n.top, n.half, n.fill};
@@ -188,7 +247,7 @@ final class Layout {
                 for (int x = 1; x < w - 1; x++) {
                     int i = z * w + x;
                     byte k = kind[i];
-                    if (k != STREET && k != SQUARE && k != KERB || stair[i] != 0) continue;
+                    if (k != STREET && k != SQUARE && k != KERB || stair[i] != 0 || landing(i)) continue;
                     for (int d = 0; d < 4; d++) {
                         int j = d == 0 ? i + 1 : d == 1 ? i - 1 : d == 2 ? i + w : i - w;
                         if (!walk(kind[j]) || stair[j] != 0) continue;
@@ -208,6 +267,146 @@ final class Layout {
         }
     }
 
+    /**
+     * Where ways of different heights lie too close together for {@link #smooth}, each comes half the way to meet the
+     * other: the mean of the lowest surface over all of them and the highest one under them that rise by half a block a
+     * column. Bridges, quays and the ends of stairs stay as they are. What was even before does not change.
+     */
+    void even() {
+        for (int round = 0; round < 8; round++) {
+            meet();
+            java.util.BitSet idle = new java.util.BitSet();
+            for (int i = t.w; i < kind.length - t.w; i++) if (stair[i] != 0 && !climbs(i)) idle.set(i);
+            if (idle.isEmpty()) break;
+            for (int i = idle.nextSetBit(0); i >= 0; i = idle.nextSetBit(i + 1)) {
+                stair[i] = 0;
+                if (alone(i)) lv[i]--;
+                if (top[i] != null && top[i].getBlock() instanceof StairBlock) top[i] = Things.whole(top[i]);
+            }
+        }
+        heal();
+    }
+
+    /** The column a stair leads up to, seen from the stair. */
+    private int up(int i) {
+        Direction d = Direction.from2DDataValue(stair[i] - 1);
+        return i + d.getStepX() + d.getStepZ() * t.w;
+    }
+
+    /** Whether a column is the ground at the head or at the foot of a stair, which it may not leave. */
+    private boolean landing(int i) {
+        for (int d : new int[]{1, -1, t.w, -t.w}) {
+            int j = i + d;
+            if (j < t.w || j >= kind.length - t.w || stair[j] == 0) continue;
+            int u = up(j);
+            if (u == i && lv[i] == lv[j] || 2 * j - u == i && lv[i] == lv[j] - 2) return true;
+        }
+        return false;
+    }
+
+    /** Whether the ground behind a stair lies no higher than its middle: a half step does as well. */
+    private boolean alone(int i) {
+        int u = up(i), d = 2 * i - u;
+        return walk(kind[u]) && walk(kind[d]) && stair[u] == 0 && stair[d] == 0 && lv[u] == lv[i] - 1 && lv[d] >= lv[i] - 2;
+    }
+
+    /**
+     * What is still a full step after that, mostly where a flight of stairs meets a road at an angle: the upper column
+     * becomes a stair where the ground behind it lies as high, or else goes down by half a block. Before a bridge, which
+     * stays as it is, the lower one comes up.
+     */
+    private void heal() {
+        int w = t.w;
+        int[] by = {1, -1, w, -w};
+        for (int round = 0; round < 12; round++) {
+            boolean any = false;
+            for (int i = w; i < kind.length - w; i++) {
+                if (!walk(kind[i]) || i % w == 0 || i % w == w - 1 || stair[i] != 0) continue;
+                boolean mine = kind[i] == STREET || kind[i] == SQUARE || kind[i] == KERB;
+                for (int d : by) {
+                    int j = i + d;
+                    if (!walk(kind[j]) || stair[j] != 0 && up(j) != i && 2 * j - up(j) != i) continue;   // beside a stair one half of it always fits
+                    int low = stair[j] == 0 ? lv[j] : up(j) == i ? lv[j] : lv[j] - 1;
+                    if (lv[i] - low < 2) continue;
+                    if (!mine) {
+                        if (stair[j] != 0 || kind[j] != STREET && kind[j] != SQUARE && kind[j] != KERB) continue;
+                        lv[j] = (short) (lv[i] - 1);
+                        any = true;
+                        continue;
+                    }
+                    int b = i - d;
+                    if ((lv[i] & 1) == 0 && lv[i] - low == 2 && walk(kind[b]) && (stair[b] == 0 ? Math.abs(lv[b] - lv[i]) < 2 : up(b) != i && lv[b] <= lv[i] + 2 && 2 * b - up(b) == i)) {
+                        Direction to = d == 1 ? Direction.WEST : d == -1 ? Direction.EAST : d == w ? Direction.NORTH : Direction.SOUTH;
+                        stair[i] = (byte) (1 + to.get2DDataValue());
+                        top[i] = steps(owner[i]).setValue(StairBlock.FACING, to);
+                        half[i] = null;
+                        flat[i] = false;
+                    } else lv[i]--;
+                    any = true;
+                    break;
+                }
+            }
+            if (!any) return;
+        }
+    }
+
+    /** The stairs a way is built with. */
+    private BlockState steps(int way) {
+        for (int i = 0; i < kind.length; i++) if (stair[i] != 0 && owner[i] == way && top[i] != null && top[i].getBlock() instanceof StairBlock) return top[i];
+        return Things.stairs(sill);
+    }
+
+    /** Whether a stair leads up from and to other ways that it touches; one that does not becomes ground. */
+    private boolean climbs(int i) {
+        Direction d = Direction.from2DDataValue(stair[i] - 1);
+        int up = i + d.getStepX() + d.getStepZ() * t.w, down = 2 * i - up;
+        return !alone(i) && (!walk(kind[up]) || owner[up] == owner[i] || (stair[up] == stair[i] ? lv[up] == lv[i] + 2 : Math.abs(lv[up] - lv[i]) <= 1)) && (!walk(kind[down]) || owner[down] == owner[i] || lv[down] >= lv[i] - 2 && lv[down] <= lv[i]);
+    }
+
+    private void meet() {
+        int w = t.w, n = w * t.h;
+        int[] by = {1, -1, w, -w};
+        boolean[] on = new boolean[n], hold = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            if (!walk(kind[i]) || stair[i] != 0 || i % w == 0 || i % w == w - 1 || i < w || i >= n - w) continue;
+            on[i] = true;
+            hold[i] = kind[i] != STREET && kind[i] != SQUARE && kind[i] != KERB;
+            for (int d : by) hold[i] |= stair[i + d] != 0 && (lv[i] == lv[i + d] || lv[i] == lv[i + d] - 2) || kind[i] == KERB && kind[i + d] == PLOT;   // a doorstep keeps to its house
+        }
+        short[] over = lv.clone(), under = lv.clone();
+        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+        for (int s = -1; s < 2; s += 2) {
+            short[] c = s > 0 ? over : under;
+            for (int i = 0; i < n; i++) if (on[i]) for (int d : by) if (on[i + d] && s * (c[i] - c[i + d]) > 1) q.add(i);
+            while (!q.isEmpty()) {
+                int i = q.poll();
+                for (int d : by)
+                    if (on[i + d] && s * (c[i] - c[i + d]) > 1) {
+                        c[i + d] = (short) (c[i] - s);
+                        q.add(i + d);
+                    }
+            }
+        }
+        boolean any = false;
+        for (int i = 0; i < n; i++) {
+            if (!on[i] || hold[i] || over[i] == under[i]) continue;
+            lv[i] = (short) (over[i] + under[i] >> 1);
+            any = true;
+        }
+        if (!any) return;
+        for (int s = -1; s < 2; s += 2) {   // what stays bounds the rest
+            for (int i = 0; i < n; i++) if (on[i] && hold[i]) q.add(i);
+            while (!q.isEmpty()) {
+                int i = q.poll();
+                for (int d : by)
+                    if (on[i + d] && !hold[i + d] && s * (lv[i] - lv[i + d]) > 1) {
+                        lv[i + d] = (short) (lv[i] - s);
+                        q.add(i + d);
+                    }
+            }
+        }
+    }
+
     /** Writes the levels and surfaces into the overlay. */
     void emit() {
         for (int z = 0; z < t.h; z++)
@@ -215,7 +414,9 @@ final class Layout {
                 int i = z * t.w + x;
                 byte k = kind[i];
                 int wx = t.x0 + x, wz = t.z0 + z, level = lv[i] >> 1;
-                if (walk(k) || k == JETTY) o.crown(wx, wz, (lv[i] + 1 >> 1) + (k == KERB ? 3 : 4));
+                int over = walk(k) || k == JETTY ? (lv[i] + 1 >> 1) + (k == KERB ? 3 : 4) : NO_CART;
+                if (cart != null && cart[i] > over) over = cart[i];
+                if (over != NO_CART) o.crown(wx, wz, over);
                 if (k == NONE || k == PLOT || k == BRIDGE || k == JETTY || fill[i] == null) continue;
                 BlockState s = top[i];
                 boolean odd = (lv[i] & 1) != 0;
@@ -229,8 +430,8 @@ final class Layout {
                         int j = nz * t.w + nx;
                         up = walk(kind[j]) && lv[j] > lv[i];
                     }
-                    // of clay on earth, of stone on gravel
-                    if (up) slab = s != null && (s.is(Blocks.GRAVEL) || s.isSolidRender() && !s.is(Blocks.COARSE_DIRT) && !s.is(Blocks.PACKED_MUD) && !s.is(Blocks.GRASS_BLOCK)) ? sill : Blocks.MUD_BRICK_SLAB.defaultBlockState();
+                    // of clay on earth, of stone on gravel; on a country road all of one kind
+                    if (up) slab = alike || s != null && (s.is(Blocks.GRAVEL) || s.isSolidRender() && !s.is(Blocks.COARSE_DIRT) && !s.is(Blocks.PACKED_MUD) && !s.is(Blocks.GRASS_BLOCK)) ? sill : Blocks.MUD_BRICK_SLAB.defaultBlockState();
                 }
                 if (odd && slab != null && s != null && !s.isSolidRender()) s = Blocks.COARSE_DIRT.defaultBlockState();
                 if (stair[i] != 0 && s != null) s = s.hasProperty(StairBlock.FACING) ? s.setValue(StairBlock.FACING, Direction.from2DDataValue(stair[i] - 1)) : s;

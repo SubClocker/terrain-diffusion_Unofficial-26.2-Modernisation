@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.mixin.sun;
 
 import com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,7 +26,8 @@ public abstract class PhantomSpawnerSunMixin {
 
     @Redirect(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;canSeeSky(Lnet/minecraft/core/BlockPos;)Z"))
     private boolean terrainDiffusion$skyAndDark(ServerLevel level, BlockPos pos) {
-        if (!level.canSeeSky(pos)) return false;
+        // (they come up to ten blocks beside him, and the block there is asked for: land that is not finished would hold the server)
+        if (!level.canSeeSky(pos) || !Loaded.landAround(level, pos, 10)) return false;
         return !LocalSun.active(level) || LocalSun.skyDarken(level, pos) >= 5;
     }
 }

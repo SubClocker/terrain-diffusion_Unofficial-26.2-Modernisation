@@ -749,7 +749,7 @@ public final class ExplorerServer {
         Owner o = ownerOf(ex);
         if (o == null) return new ExplorerSettlements.Eyes(false, java.util.Set.of(), java.util.Set.of(),
                 "This world shows only the villages you have discovered. Open the explorer from the link /td-explore gives you in game, so that it knows who you are.");
-        return o.player() == null ? ExplorerSettlements.Eyes.ALL : new ExplorerSettlements.Eyes(false, b.knownTo(o.player()), b.lightsKnownTo(o.player()), null);
+        return o.player() == null ? ExplorerSettlements.Eyes.ALL : new ExplorerSettlements.Eyes(false, b.knownTo(o.player()), b.sightsKnownTo(o.player()), null);
     }
 
     /**

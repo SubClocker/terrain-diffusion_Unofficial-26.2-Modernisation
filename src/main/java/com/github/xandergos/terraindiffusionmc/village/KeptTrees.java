@@ -98,7 +98,7 @@ final class KeptTrees {
         return to;
     }
 
-    private static float stands(Things.Tree k, float[] climate) {
+    static float stands(Things.Tree k, float[] climate) {
         FloraCatalogue.Species s = FloraCatalogue.get().byId(kind(k, false)[0]);
         return s == null ? 0f : s.tended(climate[1], climate[2], climate[3]);
     }

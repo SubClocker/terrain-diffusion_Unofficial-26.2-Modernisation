@@ -16,7 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
  * wait behind the game's own tiles, until somebody comes to need the region being made.
  */
 public final class SettlementAhead {
-    private static final int EVERY = 40, SITES = 3000;
+    private static final int EVERY = 40, SITES = 3000, ROADS = 1500;
     /** Ticks without a new attempt after one that failed. */
     private static final int PAUSE = 1200;
     private static volatile boolean failed;
@@ -61,14 +61,19 @@ public final class SettlementAhead {
                 site = u.place();
             }
         }
-        // the lights of the coast follow from the settlements, so they come after them
-        Runnable light = null;
-        if (at == null && site == null) for (ServerPlayer p : s.getPlayerList().getPlayers()) if (light == null && p.level() == ow) light = CoastLights.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
+        // the lights of the coast, the monasteries and the castles follow from the settlements, so they come after them
+        Runnable more = null;
+        if (at == null && site == null) for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+            if (more == null && p.level() == ow) more = CoastLights.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
+            if (more == null && p.level() == ow) more = Monasteries.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
+            if (more == null && p.level() == ow) more = Castles.undecidedNear(p.getBlockX(), p.getBlockZ(), SITES);
+            if (more == null && p.level() == ow) more = MonasteryRoads.undecidedNear(p.getBlockX(), p.getBlockZ(), ROADS);
+        }
         SettlementIndex.missed();   // (what these did not know is nobody else's question)
-        if (at == null && site == null && light == null || !BUSY.compareAndSet(false, true)) return;
+        if (at == null && site == null && more == null || !BUSY.compareAndSet(false, true)) return;
         final int x = at == null ? 0 : at[0], z = at == null ? 0 : at[1];
         final SettlementIndex.Placed of = site;
-        final Runnable then = light;
+        final Runnable then = more;
         LocalTerrainProvider.Behind[] b = new LocalTerrainProvider.Behind[1];
         Thread t = new Thread(() -> {
             try {

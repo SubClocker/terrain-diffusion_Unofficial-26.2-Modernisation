@@ -24,16 +24,16 @@ import static com.github.xandergos.terraindiffusionmc.village.building.Kit.top;
  * into a cave, water or lava, and it is short: one lit gallery to the ore at its end.
  */
 final class Industry {
-    private final Kit k;
-    private final Shell sh;
-    private final Frame f;
-    private final Look l;
-    private final Inside in;
-    private final Yard yard;
-    private final String wood;
-    private final BlockState rock, raw;
+    final Kit k;
+    final Shell sh;
+    final Frame f;
+    final Look l;
+    final Inside in;
+    final Yard yard;
+    final String wood;
+    final BlockState rock, raw;
 
-    private Industry(Kit k) {
+    Industry(Kit k) {
         this.k = k;
         this.sh = new Shell(k);
         this.f = sh.f;
@@ -62,16 +62,7 @@ final class Industry {
         switch (s.type()) {
             case MINE_ADIT -> b.adit();
             case MINE_SHAFT -> b.shaft();
-            case SMELTER -> b.smelter();
-            case QUARRY -> b.quarry();
-            case WAREHOUSE -> b.warehouse();
-            case BRICKWORKS -> b.brickworks();
-            case CHARCOAL_BURNERS -> b.charcoal();
-            case SAWMILL -> b.sawmill();
-            case SALT_PANS -> b.saltPans();
-            case PEAT_CUTTING -> b.peat();
-            case FISH_RACKS -> b.fishRacks();
-            default -> b.netShed();
+            default -> b.warehouse();
         }
         b.k.flush();
     }
@@ -79,7 +70,7 @@ final class Industry {
     // ================================================================================================= shared parts
 
     /** Trodden ground of a yard where carts turn. */
-    private void trodden(int x0, int z0, int x1, int z1) {
+    void trodden(int x0, int z0, int x1, int z1) {
         String dust = l.p.arid() ? "packed_mud" : "coarse_dirt";
         for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
             double q = k.h(x, 1, z);
@@ -88,7 +79,7 @@ final class Industry {
     }
 
     /** A heap with a round foot: {@code r} its radius, {@code h} its height at the middle. */
-    private void heap(double cx, double cz, double r, double h, Paint p, BlockState slab) {
+    void heap(double cx, double cz, double r, double h, Paint p, BlockState slab) {
         for (int x = (int) Math.floor(cx - r); x <= cx + r; x++) for (int z = (int) Math.floor(cz - r); z <= cz + r; z++) {
             double q = Math.sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz));
             if (q >= r) continue;
@@ -137,13 +128,20 @@ final class Industry {
     }
 
     /** An open roof on four posts over a box. */
-    private void lean(Box b, int high) {
+    void lean(Box b, int high) {
         for (Direction q : new Direction[]{Direction.NORTH, Direction.SOUTH}) sh.posts(f.face(b, q), high, 5);
         for (Direction q : Frame.SIDES) sh.plate(f.face(b, q), high, Wall.BOARDS);
+        if (l.flat) { mat(b, high + 1); return; }
         sh.roof(b, high + 1, b.w() >= b.d(), false, 1, false);
     }
 
-    private void lampPost(int x, int z) {
+    /** A mat of reeds or palm leaves over a shade in dry country, where no one needs a terrace. */
+    void mat(Box b, int y) {
+        BlockState mat = Kit.bottom(B(l.t == Tradition.DESERT ? "birch_slab" : "bamboo_mosaic_slab"));
+        for (int x = b.x0(); x <= b.x1(); x++) for (int z = b.z0(); z <= b.z1(); z++) { k.set(x, y, z, mat); k.roofBottom.max(x, z, 2 * y); k.roofTop.max(x, z, 2 * y + 1); }
+    }
+
+    void lampPost(int x, int z) {
         k.set(x, 0, z, l.fence);
         k.set(x, 1, z, l.fence);
         k.set(x, 2, z, B("lantern"));
@@ -168,19 +166,31 @@ final class Industry {
             int under = top[x][z] - 1 - y;
             k.set(x, y, z, z == z0 ? l.stone.at(x, y, z) : under == 0 ? B(l.p.arid() ? "coarse_dirt" : "grass_block") : under < 3 ? B("dirt") : vein(x, y, z));
         }
-        // the mouth
-        for (int s = -2; s <= 2; s += 4) for (int y = 0; y < 3; y++) k.set(c + s, y, z0, B(wood + "_log"));
-        for (int x = c - 2; x <= c + 2; x++) k.set(x, 3, z0, Frame.log(B(wood + "_log"), Direction.Axis.X));
-        for (int s = -1; s <= 1; s += 2) k.set(c + s, 2, z0, stair(B(wood + "_stairs"), s < 0 ? Direction.WEST : Direction.EAST, true));
-        for (int x = c - 1; x <= c + 1; x++) k.put(x, 4, z0, l.quoin.at(x, 4, z0));
-        for (int z = z0 + 2; z < end - 1; z += 3) { prop(c, 0, z, true); if (z + 1 < end) k.put(c, 2, z + 1, hanging(B("lantern"))); }
-        k.put(c - 1, 2, z0 + 1, hanging(B("lantern")));
+        mouth(c, z0, top);
+        for (int z = z0 + 2; z < end - 1; z += 3) { prop(c, 0, z, true); if (z + 1 < end) lay(c, 2, z + 1, hanging(B("lantern"))); }
+        lay(c - 1, 2, z0 + 1, hanging(B("lantern")));
         orebody(c - 2, 0, end - 1, c + 2, 3, end);
-        for (int z = 2; z < end - 1; z++) k.put(c, 0, z, B("rail"));
+        for (int z = 2; z < end - 1; z++) lay(c, 0, z, B("rail"));
         // side walls where the yard is cut into the slope
         for (int x : new int[]{0, w - 1}) for (int z = 2; z < z0; z++) for (int y = 0; y < Math.min(4, k.ground(x, z)); y++) k.set(x, y, z, l.stone.at(x, y, z));
         boolean left = k.chance(0.5);
-        heap(left ? 1.6 : w - 2.6, 2.6, 2.7, 2.6, spoil(), slabOf(raw));
+        double yard = k.roll(531);
+        if (w >= 13 && yard < 0.5) {   // the miners' hut instead of a second heap
+            Box h = left ? new Box(0, 0, 3, 4) : new Box(w - 4, 0, w - 1, 4);
+            Cot hut = new Cot(sh);
+            Wall q = l.single == Wall.LIME || l.single == Wall.MUD || l.single == Wall.LATTICE ? l.single == Wall.LATTICE ? Wall.BOARDS : l.single : k.roll(532) < 0.5 ? Wall.STONE : Wall.BOARDS;
+            hut.hollow(h, 3);
+            hut.walls(h, List.of(h), 3, q, false);
+            hut.roof(h, 3, false, Shell.GABLE, h);
+            Face a = f.face(h, left ? Direction.EAST : Direction.WEST);
+            int[] at = hut.door(a, 2);
+            Room r = in.room(h.grow(-1), 0, 3, at);
+            r.anywhere(B("chest"));
+            in.lamps(r);
+        } else if (yard < 0.75) {   // rails on a trestle over the end of the heap
+            heap(left ? 1.4 : w - 2.4, 1.8, 2.6, 2.4, spoil(), slabOf(raw));
+            for (int i = 1; i < c - 1; i++) { int x = left ? c - i : c + i; if (k.free(x, 0, 3)) k.set(x, 0, 3, B("rail")); }
+        } else heap(left ? 1.6 : w - 2.6, 2.6, 2.7, 2.6, spoil(), slabOf(raw));
         int s = left ? w - 4 : 1;
         k.view(s, 1, 3, 4, Direction.NORTH, () -> {
             Box b = new Box(0, 0, 2, 3);
@@ -190,9 +200,43 @@ final class Industry {
         });
         int jx = left ? w - 2 : 1;
         k.job(jx, 0, 0, facing(B("stonecutter"), Direction.NORTH), "mason", left ? jx - 1 : jx + 1, 0);
-        k.put(c + (left ? 2 : -2), 0, z0 - 1, B(wood + "_fence"));
-        k.put(c + (left ? 2 : -2), 1, z0 - 1, B("lantern"));
+        lay(c + (left ? 2 : -2), 0, z0 - 1, B(wood + "_fence"));
+        lay(c + (left ? 2 : -2), 1, z0 - 1, B("lantern"));
         k.doorAt(c, 0, BuildingCatalogue.DOOR_CART);
+    }
+
+    /** The way into the hill: a frame of logs, an arch of squared stone, a gabled porch before it, or a front of masonry across the slope. */
+    private void mouth(int c, int z0, int[][] top) {
+        double q = k.roll(530);
+        BlockState log = B(wood + "_log");
+        for (int x = c - 1; x <= c + 1; x++) k.put(x, 4, z0, l.quoin.at(x, 4, z0));
+        k.put(c - 2, 3, z0, l.quoin.at(c - 2, 3, z0));
+        k.put(c + 2, 3, z0, l.quoin.at(c + 2, 3, z0));
+        if (q < 0.3 || q >= 0.55 && q < 0.8) {
+            for (int s = -2; s <= 2; s += 4) for (int y = 0; y < 3; y++) k.set(c + s, y, z0, log);
+            for (int x = c - 2; x <= c + 2; x++) k.set(x, 3, z0, Frame.log(log, Direction.Axis.X));
+            for (int s = -1; s <= 1; s += 2) k.set(c + s, 2, z0, stair(B(wood + "_stairs"), s < 0 ? Direction.WEST : Direction.EAST, true));
+            if (q < 0.55) return;
+            Box b = new Box(c - 2, z0 - 3, c + 2, z0);   // the porch
+            for (int s = -2; s <= 2; s += 4) { for (int y = 0; y < 3; y++) k.set(c + s, y, z0 - 3, y == 0 ? l.p.dressed() : Frame.log(log, Direction.Axis.Y)); for (int z = b.z0(); z < z0; z++) k.set(c + s, 3, z, Frame.log(log, Direction.Axis.Z)); }
+            for (int x = c - 1; x <= c + 1; x++) k.set(x, 3, z0 - 3, Frame.log(log, Direction.Axis.X));
+            if (l.flat) for (int x = b.x0(); x <= b.x1(); x++) for (int z = b.z0(); z < z0; z++) k.set(x, 4, z, bottom(l.infillSlab));
+            else { sh.cover(4, false, new Shell.Part(b, false, Shell.GABLE, 1, 1)); f.upToRoof(f.face(b, Direction.NORTH), 4, l.boards != null ? l.boards : l.infill, l.boardSlab); }
+            k.put(c, 3, z0 - 1, Frame.log(log, Direction.Axis.X));
+            return;
+        }
+        // an arch of squared stone
+        for (int s = -2; s <= 2; s += 4) for (int y = 0; y < 4; y++) k.set(c + s, y, z0, l.quoin.at(c + s, y, z0));
+        for (int x = c - 1; x <= c + 1; x++) k.set(x, 3, z0, l.quoin.at(x, 3, z0));
+        for (int s = -1; s <= 1; s += 2) k.set(c + s, 2, z0, stair(l.p.dressedStairs(), s < 0 ? Direction.WEST : Direction.EAST, true));
+        if (q < 0.55) return;
+        for (int x = 1; x < k.w - 1; x++) {   // the front steps down on both sides
+            int e = Math.abs(x - c), high = e < 3 ? 6 : e < 5 ? 5 : 3;
+            for (int y = 0; y < high; y++) if (k.free(x, y, z0) && (e > 1 || y > 2) || !k.free(x, y, z0) && e > 2) k.set(x, y, z0, (y == high - 1 ? l.quoin : l.stone).at(x, y, z0));
+            k.put(x, high, z0, bottom(l.p.dressedSlab()));
+        }
+        k.set(c, 4, z0, l.quoin.at(c, 4, z0));
+        for (int s = -3; s <= 3; s += 6) if (k.free(c + s, 2, z0 - 1) && Kit.full(k.at(c + s, 2, z0))) k.set(c + s, 2, z0 - 1, facing(B("wall_torch"), Direction.NORTH));
     }
 
     /** A shaft on level ground: the winding gear under its roof, ladders by the wall, a gallery to the ore ten blocks down. */
@@ -222,21 +266,7 @@ final class Industry {
             k.set(x, -1, z, l.p.dressed());
             k.set(x, 0, z, x == c && z == cz - 2 ? facing(l.gate, Direction.NORTH) : l.p.rubbleWall());
         }
-        // headframe: four posts, a drum with the rope, a roof
-        int h = 5;
-        for (int sx = -2; sx <= 2; sx += 4) for (int sz = -2; sz <= 2; sz += 4) for (int y = 0; y < h; y++) k.set(c + sx, y, cz + sz, y == 0 ? l.p.dressed() : l.post);
-        for (int s = -2; s <= 2; s += 4) {
-            for (int i = -2; i <= 2; i++) { k.set(c + i, h, cz + s, Frame.log(l.post, Direction.Axis.X)); }
-            for (int i = -1; i <= 1; i++) k.set(c + s, h, cz + i, Frame.log(l.post, Direction.Axis.Z));
-            k.set(c + s, 2, cz + 1, l.fence);
-            k.set(c + s, 1, cz + 1, l.fence);
-        }
-        for (int i = -2; i <= 2; i++) k.set(c + i, 3, cz + 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X));
-        for (int y = 1; y < 3; y++) k.set(c, y, cz + 1, B("iron_chain"));
-        k.set(c, 0, cz + 1, B("hopper"));
-        k.set(c + 1, h - 1, cz - 1, hanging(B("lantern")));
-        k.put(c + 1, h, cz - 1, l.board);
-        sh.roof(new Box(c - 2, cz - 2, c + 2, cz + 2), h + 1, true, false, 1, false);
+        headframe(c, cz);
         // spoil and store
         boolean left = k.chance(0.5);
         heap(left ? 2.4 : w - 3.4, d - 4.2, 3.2, 3.2, spoil(), slabOf(raw));
@@ -249,49 +279,51 @@ final class Industry {
             k.set(0, 1, 3, Inside.barrel());
             k.set(3, 0, 3, B("chest"));
             k.set(1, 2, 2, hanging(B("lantern")));
-            k.put(1, 3, 2, l.board);
+            lay(1, 3, 2, l.board);
         });
         k.job(left ? w - 2 : 1, 0, 2, facing(B("stonecutter"), Direction.NORTH), "mason", left ? w - 2 : 1, 1);
         lampPost(left ? 1 : w - 2, 2);
         k.doorAt(c, 0, BuildingCatalogue.DOOR_FRONT);
     }
 
-    /** Smelting house: a stone hall, the furnace stack against its gable, fuel under a roof, the slag heap behind. */
-    private void smelter() {
-        int w = k.w, d = k.d;
-        trodden(0, 0, w - 1, d - 1);
-        Box b = new Box(1, 1, 7, d - 2);
-        int z = d / 2;
-        Wall q = l.single == Wall.LIME || l.single == Wall.MUD ? l.single : Wall.STONE;
-        sh.simple(b, 4, q, true, false, 1, false, true);
-        sh.opening(f.face(b, Direction.NORTH), 2, 3, 3);
-        k.doorAt(4, 0, BuildingCatalogue.DOOR_CART);
-        // the stack
-        Paint brick = f.mix("bricks", "granite", 16);
-        int[] half = {2, 2, 2, 2, 1, 1, 1, 1};
-        for (int y = 0; y < half.length; y++) for (int x = 10 - half[y]; x <= 10 + half[y]; x++) for (int zz = z - half[y]; zz <= z + half[y]; zz++) {
-            boolean corner = Math.abs(x - 10) == half[y] && Math.abs(zz - z) == half[y];
-            k.set(x, y, zz, y < 4 ? (corner ? l.quoin : l.stone).at(x, y, zz) : brick.at(x, y, zz));
+    /** Over the shaft: four posts, a drum with the rope, and a roof, walls round them, or a high frame with a wheel. */
+    private void headframe(int c, int cz) {
+        double q = k.roll(530);
+        int h = q < 0.3 ? 5 : q < 0.6 ? 4 : 5;
+        for (int sx = -2; sx <= 2; sx += 4) for (int sz = -2; sz <= 2; sz += 4) for (int y = 0; y < h; y++) k.set(c + sx, y, cz + sz, y == 0 ? l.p.dressed() : l.post);
+        for (int s = -2; s <= 2; s += 4) {
+            for (int i = -2; i <= 2; i++) { k.set(c + i, h, cz + s, Frame.log(l.post, Direction.Axis.X)); }
+            for (int i = -1; i <= 1; i++) k.set(c + s, h, cz + i, Frame.log(l.post, Direction.Axis.Z));
+            k.set(c + s, 2, cz + 1, l.fence);
+            k.set(c + s, 1, cz + 1, l.fence);
         }
-        k.set(10, 8, z, B("campfire"));
-        for (int s = -1; s <= 1; s++) for (int y = 0; y < 3; y++) k.set(7, y, z + s, y == 2 || s != 0 ? B("bricks") : Frame.AIR);
-        k.set(7, 0, z, B("campfire"));
-        k.set(8, 0, z, B("bricks"));
-        k.set(8, 1, z, B("bricks"));
-        k.set(7, 1, z, stair(B("brick_stairs"), Direction.EAST, true));
-        for (int zz = z - 1; zz <= z + 1; zz++) k.set(6, -1, zz, B("bricks"));
-        Room r = in.room(b.grow(-1), 0, 4, new int[]{3, 2}, new int[]{4, 2}, new int[]{6, z});
-        r.job(6, z + 2, facing(B("blast_furnace"), Direction.WEST), "armorer");
-        r.put(5, z - 2, facing(B("anvil"), Direction.NORTH));
-        r.put(2, d - 3, B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
-        r.anywhere(Inside.barrel());
-        r.anywhere(B("chest"));
-        in.lamps(r);
-        // charcoal, ore and slag
-        heap(10, 1.4, 2.3, 1.7, f.mix("blackstone", "coal_ore", 8), B("blackstone_slab"));
-        heap(10.2, d - 2.2, 2.6, 2.2, f.mix("cobbled_deepslate", "blackstone", 35, "basalt", 12), B("cobbled_deepslate_slab"));
-        yard.woodpile(0, 3, 4, Direction.WEST);
-        lampPost(w - 1, 3);
+        for (int i = -2; i <= 2; i++) k.set(c + i, 3, cz + 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X));
+        for (int y = 1; y < 3; y++) k.set(c, y, cz + 1, B("iron_chain"));
+        k.set(c, 0, cz + 1, B("hopper"));
+        k.set(c + 1, h - 1, cz - 1, hanging(B("lantern")));
+        k.put(c + 1, h, cz - 1, l.board);
+        Box b = new Box(c - 2, cz - 2, c + 2, cz + 2);
+        if (q < 0.6) {
+            if (q >= 0.3) {   // a closed winding house of boards or stone, open to the front
+                Paint m = l.single == Wall.STONE || l.single == Wall.TURF || k.roll(531) < 0.4 || l.boards == null ? l.single == Wall.LIME || l.single == Wall.MUD ? l.infill : l.stone : l.boards;
+                for (Direction s : new Direction[]{Direction.EAST, Direction.WEST, Direction.SOUTH}) { Face a = f.face(b, s); for (int i = 1; i < a.n - 1; i++) for (int y = 1; y < h; y++) if (y != 2 || i != a.n / 2) a.paint(i, y, m); else a.set(i, y, 0, l.bars); }
+            }
+            sh.roof(b, h + 1, k.roll(532) < 0.5, false, 1, false);
+            return;
+        }
+        // a high frame that leans to its wheel
+        for (int s = -2; s <= 2; s += 4) {
+            for (int y = h + 1; y < h + 4; y++) k.set(c + s / 2, y, cz, Frame.log(l.post, Direction.Axis.Y));
+            k.set(c + s, h + 1, cz, stair(l.boardStair, s < 0 ? Direction.EAST : Direction.WEST, false));
+            k.set(c + s / 2, h, cz, Frame.log(l.post, Direction.Axis.X));
+            for (int e = -1; e <= 1; e += 2) { k.set(c + s / 2, h + 1, cz + e, stair(l.boardStair, e < 0 ? Direction.SOUTH : Direction.NORTH, false)); }
+        }
+        k.set(c, h, cz, l.board);
+        for (int y = h + 1; y < h + 5; y++) for (int z = -2; z <= 2; z++) {   // the wheel between the posts
+            double e = Math.sqrt((y - h - 2.5) * (y - h - 2.5) + z * z);
+            if (e < 2.3 && e > 1.2) k.set(c, y, cz + z, l.board);
+        }
+        for (int x = c - 1; x <= c + 1; x++) k.set(x, h + 4, cz, x == c ? l.board : bottom(l.boardSlab));
     }
 
     // ================================================================================================= stone and clay
@@ -363,244 +395,12 @@ final class Industry {
 
     private static BlockState goods(String n) { return n.equals("barrel") ? Inside.barrel() : B(n); }
 
-    /**
-     * A quarry: a ramp from the way down to a flat floor six blocks deep between upright faces of bare rock, cut in benches with the
-     * marks of wedges; loose blocks at the foot, a crane on the edge.
-     */
-    private void quarry() {
-        int w = k.w, d = k.d, deep = 6, side = k.chance(0.5) ? 1 : -1;
-        trodden(0, 0, w - 1, 3);
-        // the ramp runs down along one wall and turns at the back; the rest is floor below faces of rock, with a bench half way up
-        int[][] low = new int[w][d];
-        int ramp = side > 0 ? 1 : w - 3;
-        for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) {
-            boolean rim = x == 0 || x == w - 1 || z == d - 1 || z < 4;
-            int in = Math.min(Math.min(x, w - 1 - x), Math.min(z - 3, d - 1 - z)), a = side > 0 ? x : w - 1 - x;
-            if (rim) low[x][z] = 0;
-            else if (a <= 3 && z >= 4) low[x][z] = Math.min(deep, Math.max(1, z - 4));   // the ramp, three wide, one down for each step
-            else low[x][z] = in < 2 && k.h(x / 3, 2, z / 3) < 0.6 ? deep / 2 : deep;
-        }
-        for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) {
-            if (z < 4 && low[x][z] == 0) continue;
-            for (int y = -deep - 1; y <= -1; y++) {
-                boolean air = y >= -low[x][z], floor = y == -low[x][z] - 1, a = (side > 0 ? x : w - 1 - x) <= 3;
-                k.set(x, y, z, air ? Frame.AIR : y == -1 ? B(l.p.arid() ? "coarse_dirt" : "grass_block") : floor && a ? B(k.h(x, y, z) < 0.6 ? "gravel" : "packed_mud")
-                        : floor && k.h(x, y, z) < 0.3 ? B("gravel") : face(x, y, z));
-            }
-        }
-        for (int x = 0; x < w; x++) for (int y = -deep; y < 0; y++) if (low[x][4] > 0 && -y <= low[x][4]) k.set(x, y, 3, y == -1 ? k.at(x, -1, 3) : face(x, y, 3));
-        int cx = side > 0 ? w - 5 : 4, floor = -deep;
-        BlockState cut = l.p.dressed();
-        for (int z = 6; z < d - 1; z++) { int x = side > 0 ? 3 : w - 4, y = -low[x][z]; if (y > -deep + 1) k.put(x, y, z, l.p.rubbleWall()); }   // a parapet along the ramp
-        // ---- on the floor: blocks split off the face, some waiting for the crane
-        for (int i = 0; i < 3; i++) for (int j = 0; j < (i == 1 ? 2 : 1); j++) k.put(cx - 1 + i, floor + j, d - 4, cut);
-        k.put(cx + side, floor, 8, cut);
-        k.put(cx - side * 2, floor, 9, cut);
-        k.put(cx - side * 2, floor + 1, 9, l.p.dressedSlab());
-        lantern(cx + side, floor, 9);
-        lantern(cx - side * 2, floor, 6);
-        // ---- the crane on the front edge, its hook over the floor
-        for (int y = 0; y < 6; y++) k.set(cx, y, 2, y == 0 ? cut : B(wood + "_log"));
-        for (int z = 1; z < 8; z++) k.set(cx, 5, z, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.Z));
-        k.set(cx, 4, 3, stair(B(wood + "_stairs"), Direction.NORTH, true));
-        k.set(cx, 4, 1, B("cobbled_deepslate"));   // the counterweight
-        for (int y = 4; y > floor + 2; y--) k.set(cx, y, 7, B("iron_chain"));
-        k.set(cx, floor + 2, 7, cut);
-        // ---- above: blocks ready for the cart, the mason's bench, a fence along the edge
-        int bx = side > 0 ? 5 : w - 8;
-        for (int x = 0; x < 3; x++) for (int y = 0; y < (x == 1 ? 2 : 1); y++) k.set(bx + x, y, 1, cut);
-        for (int x = 0; x < w; x++) if (low[x][4] > 1 || (side > 0 ? x > 3 : x < w - 4) && low[x][4] > 0) if (x != cx) k.put(x, 0, 3, B(wood + "_fence"));
-        k.job(cx + side * 2, 0, 1, facing(B("stonecutter"), Direction.NORTH), "mason", cx + side * 2, 0);
-        k.set(cx + side * 3, 0, 1, Inside.barrel());
-        lampPost(cx - side * 2, 1);
-        k.doorAt(side > 0 ? 2 : w - 3, 0, BuildingCatalogue.DOOR_CART);
-    }
-
     /** Bare rock as the wedges left it: the country's stone in level beds. */
-    private BlockState face(int x, int y, int z) { return Math.floorMod(y, 3) == 0 ? l.p.rubble() : vein(x, y, z); }
+    BlockState face(int x, int y, int z) { return Math.floorMod(y, 3) == 0 ? l.p.rubble() : vein(x, y, z); }
 
-    private void lantern(int x, int y, int z) { if (k.free(x, y, z) && Kit.full(k.at(x, y - 1, z))) k.set(x, y, z, B("lantern")); }
+    /** Puts something where there is air, also where a pit or a gallery was dug before. */
+    void lay(int x, int y, int z, BlockState b) { if (k.free(x, y, z)) k.set(x, y, z, b); }
 
-    /** Brickworks: the clay pit, the long drying roof with rows of raw bricks, the clamp kiln with its fire holes. */
-    private void brickworks() {
-        int w = k.w, d = k.d;
-        trodden(0, 0, w - 1, d - 1);
-        // drying roof on the left
-        Box b = new Box(1, 1, 5, d - 2);
-        for (Direction q : new Direction[]{Direction.EAST, Direction.WEST}) { sh.posts(f.face(b, q), 3, 4); sh.plate(f.face(b, q), 3, Wall.BOARDS); }
-        for (Direction q : new Direction[]{Direction.NORTH, Direction.SOUTH}) sh.plate(f.face(b, q), 3, Wall.BOARDS);
-        sh.roof(b, 4, false, false, 1, false);
-        for (int z = 2; z < d - 2; z++) if (z % 3 != 1) for (int x : new int[]{2, 4}) { k.set(x, 0, z, B("mud_bricks")); if (k.h(x, 1, z) < 0.55) k.set(x, 1, z, bottom(B("mud_brick_slab"))); }
-        for (int z : new int[]{3, d - 4}) { k.set(3, 2, z, hanging(B("lantern"))); k.put(3, 3, z, l.board); for (int x : new int[]{2, 4}) k.put(x, 3, z, Frame.log(l.post, Direction.Axis.X)); }
-        // the kiln
-        int kx = 8, kz = 1;
-        Paint m = f.mix("bricks", "granite", 14, "mud_bricks", 10);
-        for (int x = 0; x < 5; x++) for (int z = 0; z < 4; z++) for (int y = 0; y < 4; y++) {
-            if (y == 3 && (x == 0 || x == 4)) { k.set(kx + x, 3, kz + z, stair(B("brick_stairs"), x == 0 ? Direction.EAST : Direction.WEST, false)); continue; }
-            k.set(kx + x, y, kz + z, m.at(kx + x, y, kz + z));
-        }
-        for (int x : new int[]{1, 3}) {
-            k.set(kx + x, 0, kz, B("campfire"));
-            k.set(kx + x, 1, kz, stair(B("brick_stairs"), Direction.SOUTH, true));
-            k.set(kx + x, -1, kz - 1, raw);
-        }
-        k.set(kx + 2, 4, kz + 2, B("bricks"));
-        k.set(kx + 2, 5, kz + 2, B("campfire"));
-        for (int x = 0; x < 3; x++) for (int y = 0; y < (x == 1 ? 2 : 1); y++) k.set(w - 2 - x, y, 6, B("bricks"));
-        k.job(7, 0, 6, facing(B("stonecutter"), Direction.NORTH), "mason", 7, 5);
-        // the clay pit
-        for (int x = 7; x < w - 1; x++) for (int z = 8; z < d - 1; z++) {
-            boolean rim = x == 7 || x == w - 2 || z == 8 || z == d - 2;
-            k.set(x, -2, z, B("clay"));
-            if (!rim || k.h(x, 1, z) < 0.35) k.set(x, -1, z, rim || k.h(x, 2, z) < 0.6 ? Frame.AIR : B("water")); else k.set(x, -1, z, B("clay"));
-        }
-        for (int x = 7; x < w - 1; x++) for (int z = 8; z < d - 1; z++) if (k.at(x, -1, z).is(B("water").getBlock())) for (Direction q : Frame.SIDES) if (k.free(x + q.getStepX(), -1, z + q.getStepZ())) { k.set(x, -1, z, B("clay")); break; }
-        lampPost(6, d - 1);
-        yard.woodpile(w - 1, 2, 3, Direction.EAST);
-        k.doorAt(6, 0, BuildingCatalogue.DOOR_CART);
-    }
+    void lantern(int x, int y, int z) { if (k.free(x, y, z) && Kit.full(k.at(x, y - 1, z))) k.set(x, y, z, B("lantern")); }
 
-    // ================================================================================================= wood and turf
-
-    /** Charcoal burners: two smoking stacks under earth, wood set out for the next, a hut. */
-    private void charcoal() {
-        int w = k.w, d = k.d;
-        for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) { double q = k.h(x, 1, z); k.set(x, -1, z, B(q < 0.35 ? "coarse_dirt" : q < 0.6 ? "podzol" : "grass_block")); }
-        boolean left = k.chance(0.5);
-        Paint earth = f.mix("coarse_dirt", "podzol", 30, "rooted_dirt", 10);
-        int n = 0;
-        for (int[] at : new int[][]{{left ? 9 : 3, 3}, {left ? 8 : 4, 9}}) {
-            double r = n++ == 0 ? 2.75 : 2.55;
-            for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) for (int y = 0; y < 3; y++) if (x * x + z * z + 1.15 * y * y * 0.95 <= r * r) k.set(at[0] + x, y, at[1] + z, earth.at(at[0] + x, y, at[1] + z));
-            k.set(at[0], 2, at[1], B("campfire").trySetValue(BlockStateProperties.SIGNAL_FIRE, false));
-            for (int s = -1; s <= 1; s += 2) { k.set(at[0] + s, 0, at[1], Frame.log(B(wood + "_log"), Direction.Axis.Y)); }
-        }
-        int hx = left ? 0 : w - 6;
-        k.view(hx, d - 7, 6, 6, Direction.NORTH, () -> {
-            Box b = new Box(0, 0, 5, 5);
-            sh.simple(b, 3, l.single == Wall.LIME || l.single == Wall.MUD ? l.single : Wall.LOGS, false, false, 0, false, true);
-            sh.door(f.face(b, Direction.NORTH), 2, false);
-            f.face(b, left ? Direction.EAST : Direction.WEST).set(left ? 3 : 2, 1, 0, l.pane);
-            Room r = in.room(b.grow(-1), 0, 3);
-            r.beds(k.s.type().beds(k.s.variant()));
-            r.anywhere(B("chest"));
-            in.lamps(r);
-        });
-        int px = left ? 1 : w - 5;
-        for (int i = 0; i < 4; i++) for (int y = 0; y < (i == 0 || i == 3 ? 1 : 2); y++) for (int z = 1; z < 3; z++) k.set(px + i, y, z, Frame.log(B(wood + "_log"), Direction.Axis.Z));
-        k.job(left ? 5 : w - 6, 0, 1, facing(B("fletching_table"), Direction.NORTH), "fletcher", left ? 5 : w - 6, 0);
-        lampPost(left ? 5 : w - 6, 5);
-        k.doorAt(w / 2, 0, BuildingCatalogue.DOOR_FRONT);
-    }
-
-    /** Sawmill: an open hall over the saw frame, a log on its carriage, the wheel over the water behind, boards in stacks. */
-    private void sawmill() {
-        int w = k.w, d = k.d, c = w / 2;
-        trodden(0, 0, w - 1, d - 3);
-        Box b = new Box(1, 2, w - 2, d - 3);
-        for (int x = b.x0(); x <= b.x1(); x++) for (int z = b.z0(); z <= b.z1(); z++) k.set(x, -1, z, l.floor.at(x, -1, z));
-        Face back = f.face(b, Direction.SOUTH);
-        sh.side(back, 0, 3, Wall.STONE, new boolean[back.n], Farm.filled(back.n), false);
-        for (Direction q : new Direction[]{Direction.EAST, Direction.NORTH, Direction.WEST}) sh.posts(f.face(b, q), 4, 4);
-        for (Direction q : new Direction[]{Direction.EAST, Direction.NORTH, Direction.WEST}) sh.plate(f.face(b, q), 4, Wall.BOARDS);
-        sh.plate(back, 4, Wall.STONE);
-        sh.roof(b, 5, true, false, 1, true);
-        // the frame with its blades and the log that goes through it
-        int z = (b.z0() + b.z1()) / 2;
-        for (int s = -1; s <= 1; s += 2) for (int y = 0; y < 4; y++) k.set(c, y, z + s, l.post);
-        for (int y = 1; y < 3; y++) k.set(c, y, z, y == 1 ? Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X) : B("iron_bars"));
-        k.set(c, 3, z, Frame.log(l.post, Direction.Axis.Z));
-        k.set(c, 0, z, l.fence);
-        for (int i = 1; i < 4; i++) { k.set(c - i, 0, z, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); k.set(c - i, 1, z, Frame.log(B(wood + "_log"), Direction.Axis.X)); k.set(c + i, 0, z, i % 2 == 1 ? l.fence : Frame.AIR); k.set(c + i, 1, z, top(B(wood + "_slab"))); }
-        new Craft(sh).wheel(c, d - 1, d - 2);
-        for (int zz = z + 1; zz < b.z1(); zz++) k.put(c, 2, zz, Frame.log(B("stripped_spruce_log"), Direction.Axis.Z));
-        // boards in stacks, sawn ends to the street
-        for (int i = 0; i < 2; i++) for (int y = 0; y < 3 - i; y++) for (int zz = 3; zz < 5; zz++) k.set(b.x1() - 1 - i, y, zz, B(wood + "_planks"));
-        for (int i = 0; i < 2; i++) for (int y = 0; y < 2; y++) k.set(2 + i, y, 3, Frame.log(B(wood + "_log"), Direction.Axis.Z));
-        k.job(2, 0, b.z1() - 1, facing(B("fletching_table"), Direction.EAST), "fletcher", 3, b.z1() - 1);
-        k.put(b.x1() - 1, 0, b.z1() - 1, Inside.barrel());
-        for (int x : new int[]{3, w - 4}) { k.put(x, 3, z - 1, hanging(B("lantern"))); k.put(x, 3, b.z1() - 1, hanging(B("lantern"))); }
-        k.doorAt(c, 0, BuildingCatalogue.DOOR_CART);
-    }
-
-    /** Peat cutting: a trench in steps, the turves set up to dry in open stacks. */
-    private void peat() {
-        int w = k.w, d = k.d;
-        for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) { double q = k.h(x, 1, z); k.set(x, -1, z, B(q < 0.5 ? "grass_block" : q < 0.8 ? "podzol" : "moss_block")); }
-        for (int x = 1; x < w - 1; x++) for (int z = 4; z < d - 1; z++) {
-            int deep = Math.min(Math.min(x, w - 1 - x), z < 6 ? 1 : 2);
-            for (int y = -4; y < 0; y++) k.set(x, y, z, y >= -deep ? Frame.AIR : y == -deep - 1 && k.h(x, 2, z) < 0.3 ? B("mud") : B("packed_mud"));
-        }
-        for (int i = 0; i < 4; i++) {
-            int x = 1 + i * 3;
-            if (i == 2) continue;
-            for (int j = 0; j < 2; j++) { k.set(x + j, 0, 1 + (i & 1), B("packed_mud")); if (j == 0 || i == 0) k.set(x + j, 1, 1 + (i & 1), bottom(B("mud_brick_slab"))); }
-        }
-        k.set(7, 0, 1, Inside.barrel());
-        k.set(7, 1, 1, B("lantern"));
-        k.set(w - 1, 0, 5, l.fence);
-        k.set(w - 1, 1, 5, B("lantern"));
-        k.doorAt(w / 2, 0, BuildingCatalogue.DOOR_FRONT);
-    }
-
-    // ================================================================================================= at the sea
-
-    /** Salt pans: shallow beds edged with boards, the crust white where the sun has done its work, heaps and a store. */
-    private void saltPans() {
-        int w = k.w, d = k.d;
-        trodden(0, 0, w - 1, d - 1);
-        for (int i = 0; i < 3; i++) for (int j = 0; j < 2; j++) {
-            int x0 = 1 + i * 5 - (i > 0 ? 1 : 0), z0 = 4 + j * 4;
-            boolean dry = (i + j + (k.roll(71) < 0.5 ? 1 : 0)) % 3 == 0;
-            for (int x = x0; x < x0 + 5 && x < w; x++) for (int z = z0; z < z0 + 4 && z < d; z++) {
-                boolean rim = x == x0 || z == z0 || x == Math.min(w - 1, x0 + 4) || z == Math.min(d - 1, z0 + 3);
-                k.set(x, -2, z, B("clay"));
-                k.set(x, -1, z, rim ? l.board : dry ? B(k.h(x, 1, z) < 0.75 ? "calcite" : "smooth_quartz") : B("water"));
-            }
-        }
-        for (int[] at : new int[][]{{6, 1}, {9, 2}}) heap(at[0], at[1], 1.9, 1.7, Frame.plain(B("calcite")), B("smooth_quartz_slab"));
-        k.view(w - 4, 0, 4, 4, Direction.NORTH, () -> { lean(new Box(0, 0, 3, 3), 2); k.set(1, 0, 2, Inside.barrel()); k.set(2, 0, 2, Inside.barrel()); });
-        k.set(1, 0, 1, l.fence);
-        k.set(1, 1, 1, B("lantern"));
-        k.set(2, 0, 2, B("cauldron"));
-        k.doorAt(3, 0, BuildingCatalogue.DOOR_FRONT);
-    }
-
-    /** Frames of poles with split fish hung up by the tail. */
-    private void fishRacks() {
-        int w = k.w, d = k.d;
-        for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) k.set(x, -1, z, B(k.h(x, 1, z) < 0.5 ? "gravel" : l.p.arid() ? "sand" : k.h(x, 1, z) < 0.75 ? "coarse_dirt" : "grass_block"));
-        BlockState pole = bottom(B("spruce_slab"));   // flat on the posts, the fish hangs from it
-        for (int z : new int[]{2, 5}) for (int x = 1; x < w - 1; x++) {
-            boolean post = (x - 1) % 4 == 0;
-            for (int y = 0; y < 3; y++) if (post) k.set(x, y, z, l.fence);
-            k.set(x, 3, z, pole);
-            if (!post && k.h(x, 1, z) < 0.85) k.set(x, 2, z, B("hanging_roots"));
-        }
-        k.job(w - 1, 0, 0, Inside.barrel(), "fisherman", w - 2, 0);
-        k.set(0, 0, 0, l.fence);
-        k.set(0, 1, 0, B("lantern"));
-        k.set(0, 0, d - 1, Inside.barrel());
-        k.set(w - 1, 0, d - 1, l.fence);
-        k.set(w - 1, 1, d - 1, B("lantern"));
-        k.doorAt(w / 2, 0, BuildingCatalogue.DOOR_FRONT);
-    }
-
-    /** A narrow, tall shed of dark boards by the shore for nets and oars. */
-    private void netShed() {
-        int w = k.w, d = k.d;
-        Box b = new Box(1, 1, w - 2, d - 2);
-        sh.simple(b, 4, l.single == Wall.LIME || l.single == Wall.MUD || l.single == Wall.STONE ? l.single : Wall.BOARDS, false, false, 1, false, true);
-        sh.door(f.face(b, Direction.NORTH), b.w() / 2, false);
-        f.face(b, Direction.EAST).set(3, 1, 0, l.pane);
-        Room r = in.room(b.grow(-1), 0, 4);
-        r.job(b.x1() - 1, b.z1() - 1, Inside.barrel(), "fisherman");
-        r.anywhere(Inside.barrel());
-        r.anywhere(B("chest"));
-        r.anywhere(B("loom"));
-        in.lamps(r);
-        Face side = f.face(b, Direction.WEST);
-        for (int i = 1; i < side.n - 1; i++) for (int y = 1; y < 3; y++) side.put(i, y, 1, facing(B("ladder"), Direction.NORTH));   // nets on their pegs
-        k.put(0, 0, 0, Inside.barrel());
-    }
 }

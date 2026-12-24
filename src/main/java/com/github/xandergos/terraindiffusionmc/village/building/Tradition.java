@@ -10,7 +10,7 @@ import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 public enum Tradition {
     /** Wet, mild, wooded hills (Rize, Trabzon, Adjara): lattice-infill upper floor on whitewashed stone, granaries on posts. */
     WET_HILLS,
-    /** Warm coast (Nessebar, Sozopol, Sinop): rubble ground floor with tie beams, dark weatherboard above, jetties, dense. */
+    /** Warm coast (Nessebar, Sozopol, Sinop): rubble ground floor with courses of brick, dark weatherboard above, jetties, dense. */
     COAST,
     /** Inland with drier summers (Safranbolu, Amasya, Kastamonu): plastered or brick-filled timber frame, bays, courtyards. */
     INLAND,
