@@ -310,33 +310,41 @@ final class RoadWorks {
         q.seed = seed;
         int door = lev[wd / 2] / 2, room = (front - edge[wd / 2]) * os;
         if (!settle(q, door, Math.max(1, room / 2))) return null;
-        enter(q, pals[w.order]);
-        // forecourt: trodden or paved before the door, grass beside it
-        boolean court = b == BuildingType.INN || b == BuildingType.SMITHY || b == BuildingType.TOLL_HOUSE;
+        q.enter = enter(q, pals[w.order]);
+        // forecourt: a way to the door; around it paved ground that wears off towards its edge, trodden earth on a farm, grass at a house
+        boolean court = b == BuildingType.INN || b == BuildingType.SMITHY || b == BuildingType.TOLL_HOUSE, farm = b == BuildingType.FARMHOUSE || b == BuildingType.CROFT || b == BuildingType.HUT;
+        int gate = (ax ? q.wx(q.enter, 0) : q.wz(q.enter, 0)) - p0;
+        gate *= sg;
         for (int k = 0; k < wd; k++) {
-            int n = (front - edge[k]) * os;
+            boolean open = court || Math.abs(k - gate) <= 1;
+            for (int c = 1; c < 3 && open; c++) {   // no strip of grass between the road and the court
+                int e = edge[k] - os * c, pc = p0 + sg * k, i1 = t.near(ax ? pc : e, ax ? e : pc);
+                if (l.kind[i1] == Layout.STREET && l.top[i1] != null && l.top[i1].is(Blocks.GRASS_BLOCK)) l.top[i1] = Things.s(Blocks.GRAVEL);
+            }
             for (int e = edge[k], c = 1; (front - e) * os > 0; e += os, c++) {
                 int pc = p0 + sg * k, x = ax ? pc : e, z = ax ? e : pc;
                 if (l.at(x, z) != Layout.NONE) continue;
-                int lv = (int) Math.round(lev[k] + (2 * q.gy - lev[k]) * c / (n + 1.0));
-                boolean way = Math.abs(k - (wd - 1) / 2.0) <= 1.2;
+                int off = lev[k] - 2 * q.gy, lv = 2 * q.gy + Integer.signum(off) * Math.max(0, Math.abs(off) - c);   // half steps along the road, level before the house
+                boolean way = Math.abs(k - gate) <= 1;
                 if (court || way) {
+                    double worn = Layout.noise(x, z, 3.5, seed), rim = Math.min(k, wd - 1 - k) + 2.4 * Layout.noise(x, z, 2.6, seed + 1);
                     l.claim(x, z, Layout.KERB, lv, w.order + 1);
-                    long h = SettlementIndex.mix(seed, x, z);
-                    BlockState top = way ? stones[w.order].sett() : (h & 7) < 4 ? Things.s(Blocks.GRAVEL) : (h & 7) < 6 ? stones[w.order].sett() : Things.s(Blocks.COARSE_DIRT);
+                    BlockState top = way || rim > 1.6 && worn > 0.42 ? stones[w.order].sett() : rim > 1.1 ? Things.s(Blocks.GRAVEL) : Things.s(Blocks.COARSE_DIRT);
                     l.surface(x, z, top, stones[w.order].settSlab(), Things.s(Blocks.DIRT));
                 } else {
                     l.claim(x, z, Layout.YARD, lv & ~1, 1000);
-                    l.surface(x, z, Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
+                    l.surface(x, z, farm ? trodden(x, z, Math.abs(k - gate) - 1.6, seed) : Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
                 }
             }
         }
+        apron(q, w, court ? 2 : farm ? 1 : 0, seed);
         if (b == BuildingType.INN) {
             Direction pos = SettlementPlanner.positive(out.getClockWise());
-            int hx = q.wx(3, -2), hz = q.wz(3, -2);
-            if (l.walkable(hx, hz)) Things.hitching(l, hx, hz, l.y(hx, hz), pos, 2, pals[w.order]);
-            hx = q.wx(wd - 4, -2);
-            hz = q.wz(wd - 4, -2);
+            int left = q.enter < 6 ? q.enter + 3 : 3, right = q.enter > wd - 7 ? q.enter - 4 : wd - 4;   // neither before the door
+            int hx = q.wx(left, -2), hz = q.wz(left, -2);
+            if (right - left > 3 && l.walkable(hx, hz)) Things.hitching(l, hx, hz, l.y(hx, hz), pos, 2, pals[w.order]);
+            hx = q.wx(right, -2);
+            hz = q.wz(right, -2);
             if (l.walkable(hx, hz)) Things.trough(l, hx, hz, l.y(hx, hz), pos, 2, pals[w.order]);
         }
         return q;
@@ -359,12 +367,40 @@ final class RoadWorks {
         return hs[n - 1] - q.gy <= 5 && q.gy - hs[0] <= 4 && water <= q.gy;
     }
 
-    private void enter(Plot q, Palette pal) {
+    /** Takes the plot; returns the column of its main door, counted along the front. */
+    private int enter(Plot q, Palette pal) {
         for (int lz = 0; lz < q.d; lz++)
             for (int lx = 0; lx < q.w; lx++) l.claim(q.wx(lx, lz), q.wz(lx, lz), Layout.PLOT, 2 * q.gy, 1000);
         BuildingSite b = q.site(t, pal, 5);
         if (keep) tile.sites.add(b);
-        for (int[] d : BuildingCatalogue.doors(b)) for (int k = 0; k < 4; k++) l.take(b.worldX(d[0], d[1] - k), b.worldZ(d[0], d[1] - k));
+        int main = q.w / 2, best = Integer.MAX_VALUE;
+        for (int[] d : BuildingCatalogue.doors(b)) {
+            for (int k = 0; k < 4; k++) l.take(b.worldX(d[0], d[1] - k), b.worldZ(d[0], d[1] - k));
+            int far = 8 * d[1] + Math.abs(2 * d[0] - q.w) + (d[2] != BuildingCatalogue.DOOR_FRONT ? 1000 : 0);
+            if (far < best) {
+                best = far;
+                main = d[0];
+            }
+        }
+        return main;
+    }
+
+    /** The strip under the eaves goes with the yard before it: 0 grass with a way to the door, 1 trodden earth, 2 flagstones. */
+    private void apron(Plot q, RoadTile.Way w, int kind, long seed) {
+        if (q.type.ownGround()) return;
+        for (int lz = 0; lz < Math.min(q.d, q.type.frontWall); lz++)
+            for (int lx = 0; lx < q.w; lx++) {
+                int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                boolean way = Math.abs(lx - q.enter) <= 1;
+                BlockState top = kind == 2 ? stones[w.order].flag() : kind == 0 && way ? stones[w.order].sett() : kind == 1 ? trodden(x, z, Math.abs(lx - q.enter) - 2.6, seed) : null;
+                if (top != null && l.at(x, z) == Layout.PLOT) l.o.column(x, z, q.gy, top, pals[w.order].rubble(), -1);
+            }
+    }
+
+    /** Ground of a farm's yard, {@code d} columns away from where people walk: bare earth that turns into grass, in patches. */
+    private static BlockState trodden(int x, int z, double d, long seed) {
+        double v = d / 3 + 1.5 * (Layout.noise(x, z, 4, seed + 2) - 0.5);
+        return Things.s(v < 0.12 ? Layout.noise(x, z, 2.7, seed + 3) < 0.4 ? Blocks.GRAVEL : Blocks.COARSE_DIRT : v < 0.42 ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK);
     }
 
     /** A second building beside the first, {@code gap} columns away on its right (side 1) or left. */
@@ -375,19 +411,26 @@ final class RoadWorks {
         q.minZ = Math.min(z0, z1);
         q.seed = seed;
         if (!settle(q, a.gy, 2)) return null;
-        enter(q, pals[w.order]);
-        // the yard between them
-        for (int k = side > 0 ? a.w : -gap; k < (side > 0 ? a.w + gap : 0); k++)
-            for (int lz = 0; lz < Math.min(a.d, q.d); lz++) yard(a.wx(k, lz), a.wz(k, lz), a.gy, seed);
-        for (int k = 0; k < q.w; k++) for (int lz = -2; lz < 0; lz++) yard(q.wx(k, lz), q.wz(k, lz), q.gy, seed);
+        q.enter = enter(q, pals[w.order]);
+        apron(q, w, 1, seed);
+        // the yard between them, and the way from door to door: it climbs by half steps where one house stands higher
+        int to = side > 0 ? a.w + gap + q.enter : -gap - q.w + q.enter, k0 = Math.min(a.enter, to), k1 = Math.max(a.enter, to);
+        for (int k = Math.min(k0 - 3, side > 0 ? 0 : -gap); k <= Math.max(k1 + 3, a.w + (side > 0 ? gap : 0) - 1); k++) {
+            int c = side > 0 ? k - a.w + 1 : -k, dy = 2 * (q.gy - a.gy);
+            int lv = 2 * a.gy + (c <= 0 ? 0 : Integer.signum(dy) * Math.min(Math.abs(dy), c));
+            for (int lz = -5; lz < (c > 0 && c <= gap ? Math.min(a.d, q.d) : 0); lz++) {
+                double d = lz < 0 ? Math.hypot(Math.max(0, Math.max(k0 - k, k - k1)), lz + 2) - 1.4 : 0.25 * lz;
+                if (d < 5) yard(w, a.wx(k, lz), a.wz(k, lz), lv, d, seed);
+            }
+        }
         return q;
     }
 
-    private void yard(int x, int z, int y, long seed) {
-        if (!l.free(x, z) || Math.abs(t.ground(x, z) - y) > 3) return;
-        l.claim(x, z, Layout.YARD, 2 * y, 1000);
-        long h = SettlementIndex.mix(seed, x, z);
-        l.surface(x, z, Things.s((h & 7) < 3 ? Blocks.COARSE_DIRT : (h & 7) == 3 ? Blocks.DIRT_PATH : Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
+    private void yard(RoadTile.Way w, int x, int z, int lv, double d, long seed) {
+        BlockState s = trodden(x, z, d, seed);
+        if (l.free(x, z) && Math.abs(t.ground(x, z) - (lv >> 1)) <= 3) l.claim(x, z, (lv & 1) == 0 ? Layout.YARD : Layout.KERB, lv, (lv & 1) == 0 ? 1000 : w.order + 1);
+        else if (l.at(x, z) != Layout.YARD || s.is(Blocks.GRASS_BLOCK)) return;
+        l.surface(x, z, s, stones[w.order].settSlab(), Things.s(Blocks.DIRT));
     }
 
     /** A fenced field (or a pen with sheep) beside a building, on the natural ground. */

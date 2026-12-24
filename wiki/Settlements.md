@@ -293,16 +293,20 @@ heart (the square, the bridge or the landing) along the streets it already has, 
   60 and full size at 100, in the manner of the region (gable to gable in the north, shop houses in the tropics, stone
   rows in the highland, courtyard walls that join into one front in steppe and savanna). On hillsides and in the desert it
   begins at 30.
+- **Behind the fronts** of a closed heart the ground is divided among the houses there: small yards with stone close to the
+  house, kitchen beds, a tree. Walls with roofed gates close the gaps along the street. Ground a later house will need
+  stays with the plot until that house is built.
 - **Streets** are 3 to 7 blocks wide by the road that comes in, lanes 2 to 4, back lanes 2 to 3. They bend with the ground. Poor
   ones are trodden earth and gravel, those of wealthy places are paved in patterns with a gutter, flagstones along the
   walls and, in rich towns, raised footways. Stone wears smooth where people walk and gathers moss where they do not. Steep
   lanes climb by steps half a block high.
 - **On a slope** a street may stand behind a retaining wall of its own, with houses on its upper side; the ground cut away
-  behind is about what is filled in before it.
+  behind is about what is filled in before it. It is built together with the first house that stands there.
 - **Entrances.** A name board at hamlets, a pair of gateposts from 7 buildings, a gate over the road from 13 where the ground
   is level, and a gatehouse on the busiest road of some rich towns that were founded for 50 and more.
 - **Bridges** where a street crosses water, [footbridges](#roads-and-travellers) over small streams, and **quays** along
-  the river bank or the coast, which serve as streets (see [Quays](#quays)).
+  the river bank or the coast, which serve as streets (see [Quays](#quays)). They are of the stone of the place; where that
+  is soft and light, like sandstone, edges, arch rings and the foot in the water are of a harder grey one.
 - Every building faces a street, a square, a quay or its yard, and its door can be reached from there without a jump.
 
 ### The models behind it
@@ -606,8 +610,8 @@ The kinds, distances and numbers are choices of the mod, not measured from real 
 
 **Along the roads**, at distances that belong to each road:
 
-- an inn about every 1,250 blocks, with a stable; more often than not something every 210 blocks: a farm with a
-  barn and fields, a house, a cottage, a wayside chapel, a smithy or a croft; crofts, huts and cottages along footpaths;
+- an inn about every 1,250 blocks, with a stable, a trough and a level paved court between its door and the road; more often than not something every 210 blocks: a farm with a
+  barn, a trodden yard and fields, a house, a cottage, a wayside chapel, a smithy or a croft; crofts, huts and cottages along footpaths;
 - in stretches of 84 blocks dry walls, whole or broken, hedges, fences or rows of trees by the region, more of them on the
   first way out of a place;
 - milestones every 250 blocks from the first of the two places, shrines, benches under a tree, troughs, springs, a broken
