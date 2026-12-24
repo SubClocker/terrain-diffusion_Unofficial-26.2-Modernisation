@@ -2904,14 +2904,21 @@ abstract class PlanGrowth extends PlanReach {
         List<Double> rank = new ArrayList<>();
         double[] w0 = outer();
         double most = w0[w0.length - 1] + 70 + (trade ? 30 : 0);
+        // the stretch where the street along the water will run belongs to the houses
+        double[] mid = new double[quays.size()], kept = new double[quays.size()];
+        for (int q = 0; q < mid.length; q++) {
+            mid[q] = landing(quays.get(q));
+            kept[q] = founded >= 14 ? wanted(q, founded) / 2 + 4 : 0;
+        }
         for (int z = t.z0 + 24; z < t.z0 + t.h - 24; z += 3)
             for (int x = t.x0 + 24; x < t.x0 + t.w - 24; x += 3) {
                 int f = df[t.i(x, z)];
+                if (f < 2 || f > 7 || !l.free(x, z) || bank != null && bankAt(x, z) != 1) continue;
                 double k = way(x, z) + SettlementIndex.unit(SettlementIndex.mix(s.seed() + b.ordinal(), x, z)) * 24;
-                // the stretch where the street along the water will run belongs to the houses
-                for (int q = 0; q < quays.size(); q++) if (Math.abs(quays.get(q).along(x, z) - landing(quays.get(q))) < wanted(q, founded) / 2 + 4) k += founded >= 14 ? 1000 : 0;
-                if (trade && f >= 2 && f <= 7) k += 70 * (1 - ground.worth(b, x, z, way(x, z)));
-                if (f < 2 || f > 7 || k > most || !l.free(x, z) || bank != null && bankAt(x, z) != 1) continue;
+                for (int q = 0; q < mid.length && k <= most; q++) if (Math.abs(quays.get(q).along(x, z) - mid[q]) < kept[q]) k += 1000;
+                if (k > most) continue;
+                if (trade) k += 70 * (1 - ground.worth(b, x, z, way(x, z)));
+                if (k > most) continue;
                 for (Direction w : Direction.Plane.HORIZONTAL) {
                     int e = 1;   // blocks to the water that way
                     while (e < 5 && !t.wet(x + w.getStepX() * e, z + w.getStepZ() * e)) e++;
