@@ -313,12 +313,12 @@ final class ReliefDetail {
                               double depth, int salt, double power) {
         int ci = (int) Math.floor(mx / spacing), cj = (int) Math.floor(mz / spacing);
         // (before, only the 14 top bits were read as a share: every cell had a hollow or a tor)
-        final int share = WorldShapes.measured() ? 44 : 50;
+        final boolean even = WorldShapes.measured();
         double sum = 0;
         for (int a = -1; a <= 1; a++) {
             for (int bb = -1; bb <= 1; bb++) {
                 long h = hash(ci + a, cj + bb, salt);
-                if (unit(h >>> share) >= prob) continue;
+                if (unit(h >>> (even ? 44 : 50)) >= prob) continue;
                 double sz = unit(h >>> 30);
                 double rad = rMin + (rMax - rMin) * sz;
                 double px = (ci + a + 0.15 + 0.7 * unit(h)) * spacing;
