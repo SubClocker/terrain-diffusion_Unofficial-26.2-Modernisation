@@ -82,7 +82,15 @@
               },
               "then_run": {
                 "type": "terrain-diffusion-mc:desert_surface",
-                "layer": 0
+                "layer": 0,
+                "desert": {
+                  "type": "minecraft:biome",
+                  "biome_is": [
+                    "terrain-diffusion-mc:hot_desert",
+                    "terrain-diffusion-mc:cold_desert",
+                    "terrain-diffusion-mc:coastal_desert"
+                  ]
+                }
               }
             },
             {
@@ -96,7 +104,15 @@
               },
               "then_run": {
                 "type": "terrain-diffusion-mc:desert_surface",
-                "layer": 1
+                "layer": 1,
+                "desert": {
+                  "type": "minecraft:biome",
+                  "biome_is": [
+                    "terrain-diffusion-mc:hot_desert",
+                    "terrain-diffusion-mc:cold_desert",
+                    "terrain-diffusion-mc:coastal_desert"
+                  ]
+                }
               }
             },
             {
@@ -110,7 +126,15 @@
               },
               "then_run": {
                 "type": "terrain-diffusion-mc:desert_surface",
-                "layer": 2
+                "layer": 2,
+                "desert": {
+                  "type": "minecraft:biome",
+                  "biome_is": [
+                    "terrain-diffusion-mc:hot_desert",
+                    "terrain-diffusion-mc:cold_desert",
+                    "terrain-diffusion-mc:coastal_desert"
+                  ]
+                }
               }
             }
           ]

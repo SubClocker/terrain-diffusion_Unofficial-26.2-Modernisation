@@ -11,6 +11,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.SurfaceRules;
 
+import java.util.Optional;
+
 /**
  * feat-desert: surface rule {@code terrain-diffusion-mc:desert_surface}. Reads the desert surface class that the
  * tile generator stored with the heightmap tile ({@code HeightmapData.desert}, see {@link DesertDunes}); a tile
@@ -18,14 +20,20 @@ import net.minecraft.world.level.levelgen.SurfaceRules;
  * {@code layer} 0 is the top block, 1 the blocks down to depth 3, 2 the backing down to depth 7 (sandstone under the
  * sand, so no thick column of falling blocks hangs over caves). Returns null (the other rules run) for columns
  * without a class, and at once in worlds made before desert version 1.
+ *
+ * <p>Pavement and the sheets of a desert plain are laid where {@code desert} holds, a biome condition like those of the
+ * other ground rules. These read the biome a few blocks away along a smooth field ({@link
+ * com.github.xandergos.terraindiffusionmc.world.SurfaceBiomeWarp}), so sand and lava meet along a curved edge and not
+ * along the 4-block cells of the biomes.
  */
 public final class DesertSurfaceRule extends SurfaceRules {
     private DesertSurfaceRule() {
     }
 
-    public record Source(int layer) implements SurfaceRules.RuleSource {
+    public record Source(int layer, Optional<SurfaceRules.ConditionSource> desert) implements SurfaceRules.RuleSource {
         public static final MapCodec<Source> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
-                Codec.intRange(0, 2).fieldOf("layer").forGetter(Source::layer)
+                Codec.intRange(0, 2).fieldOf("layer").forGetter(Source::layer),
+                SurfaceRules.ConditionSource.CODEC.optionalFieldOf("desert").forGetter(Source::desert)
         ).apply(i, Source::new));
 
         @Override
@@ -36,7 +44,9 @@ public final class DesertSurfaceRule extends SurfaceRules {
         @Override
         public SurfaceRule apply(Context context) {
             if (!WorldDesert.on()) return TDSurfaceRules.StrataRuleSource.NONE;
-            return new Rule(layer);
+            // (a condition can not be asked from here: a rule that gives a block where it holds)
+            return new Rule(layer, desert.isPresent() ? SurfaceRules.ifTrue(desert.get(), SurfaceRules.state(SAND)).apply(context)
+                    : TDSurfaceRules.StrataRuleSource.NONE);
         }
     }
 
@@ -49,9 +59,12 @@ public final class DesertSurfaceRule extends SurfaceRules {
         private final int layer;
         private int lastX = Integer.MIN_VALUE, lastZ = Integer.MIN_VALUE;
         private byte cls;
+        /** Gives a block where the ground is that of a desert. */
+        private final SurfaceRule desert;
 
-        Rule(int layer) {
+        Rule(int layer, SurfaceRule desert) {
             this.layer = layer;
+            this.desert = desert;
         }
 
         @Override
@@ -60,13 +73,14 @@ public final class DesertSurfaceRule extends SurfaceRules {
                 lastX = x;
                 lastZ = z;
                 cls = classAt(x, z);
+                if ((cls == DesertDunes.PAVEMENT || cls == DesertDunes.DESERT_SHEET) && desert.tryApply(x, y, z) == null) cls = DesertDunes.NONE;
             }
             switch (cls) {
                 case DesertDunes.DUNE:
                     return layer == 2 ? SANDSTONE : SAND;
                 case DesertDunes.RED_DUNE:
                     return layer == 2 ? RED_SANDSTONE : RED_SAND;
-                case DesertDunes.SHEET:
+                case DesertDunes.SHEET, DesertDunes.DESERT_SHEET:
                     return layer == 0 ? (mix(x, z) < 0.1f ? RED_SAND : SAND) : layer == 1 ? SAND : SANDSTONE;
                 case DesertDunes.PAVEMENT: {
                     if (layer != 0) return layer == 1 ? COARSE_DIRT : null;
