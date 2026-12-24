@@ -399,8 +399,13 @@ public final class GrowthCheck {
 
     /** Where the feet are of somebody who comes to a column from {@code from}: at most one block up or down and two blocks of room; MIN_VALUE where nobody can. */
     static int feet(Ground g, int x, int from, int z) {
-        for (int y = from + 1; y >= from - 1; y--) if (g.get(x, y - 1, z).blocksMotion() && open(g.get(x, y, z)) && open(g.get(x, y + 1, z))) return y;
+        for (int y = from + 1; y >= from - 1; y--) if (g.get(x, y - 1, z).blocksMotion() && !(y > from && high(g.get(x, y - 1, z))) && open(g.get(x, y, z)) && open(g.get(x, y + 1, z))) return y;
         return Integer.MIN_VALUE;
+    }
+
+    /** A block nobody gets onto from the ground beside it: it stops one half a block above its top. */
+    static boolean high(BlockState s) {
+        return s.getBlock() instanceof net.minecraft.world.level.block.FenceBlock || s.getBlock() instanceof net.minecraft.world.level.block.WallBlock || s.getBlock() instanceof FenceGateBlock;
     }
 
     static boolean open(BlockState s) {
@@ -923,7 +928,7 @@ public final class GrowthCheck {
         System.out.println((beyond == 0 ? "PASS " : "FAIL ") + beyond + " looks of a drawing beyond its own chunk" + over);
         whole &= beyond == 0;
         System.out.println((whole ? "PASS" : "FAIL") + " drawings broken off: " + broken + " of " + drawn + " chunks; houses not whole: " + thin + " of " + houses + "; warnings in the log: " + warned + fault);
-        boolean linked = bridges == null || bridges.report();
+        boolean linked = bridges == null || BridgeEnds.planted() & bridges.report();
         System.out.println((stray == 0 ? "PASS " : "FAIL ") + stray + " of " + pens + " herds can get out of their pasture, " + across + " of these pastures lie in more than one terrain tile" + strays);
         if (fields > 0) System.out.println((cut == 0 && gates.keySet().stream().allMatch(n -> n < 5) ? "PASS " : "LOOK ") + cut + " of " + fields + " chunks with fields are cut off at the end of what a village may reach" + cuts
                 + "; gates in the fences by columns side by side " + gates + rows + "; streets over the parapets of " + heads + " bridge heads and " + walls + " quays and terraces");

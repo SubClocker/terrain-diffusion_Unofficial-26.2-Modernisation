@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -16,7 +18,7 @@ import net.minecraft.core.BlockPos;
  * road or a path onto the deck, over it, and off it onto another one; and a road that reaches the edge of a terrain tile has
  * to go on in the next one, which lays its part by itself.
  */
-final class BridgeEnds {
+class BridgeEnds {
     /** No bridge may be longer than this. */
     static final int MOST = 130;
     int walked, jumps;
@@ -26,7 +28,7 @@ final class BridgeEnds {
     String where = "", lost = "";
     private final Set<Long> seen = new HashSet<>(), drawn = new HashSet<>(), asked = new HashSet<>();
     private final Map<Long, List<SettlementIndex.Placed>> near = new HashMap<>();
-    private final GrowthCheck.Ground g = new GrowthCheck.Ground(false) {
+    GrowthCheck.Ground g = new GrowthCheck.Ground(false) {
         @Override
         int[] land(int x, int z) {
             int T = Terrain.size();
@@ -46,6 +48,84 @@ final class BridgeEnds {
         int T = Terrain.size(), tx = Math.floorDiv(x, T) * T, tz = Math.floorDiv(z, T) * T;
         RoadTile r = RoadTile.tile(tx, tz);
         return r.kind == null ? Layout.NONE : r.kind[(z - tz) * T + x - tx];
+    }
+
+    /**
+     * A small bridge may lead to a single house: whether a column of its plot lies in line with one of its front doors, three
+     * steps before it or less. The last boards may lie in the gate of a yard, so that the first step off them is behind it.
+     */
+    private boolean doorstep(int x, int z) {
+        for (int[] d : fronts(x, z)) {
+            int away = (x - d[0]) * d[2] + (z - d[1]) * d[3];
+            if (away > -4 && away < 3 && (x - d[0]) * d[3] == (z - d[1]) * d[2]) return true;
+        }
+        return false;
+    }
+
+    /** The front doors of the houses near a column of their plots: the column outside the door, and which way out of the house leads. */
+    List<int[]> fronts(int x, int z) {
+        List<int[]> out = new ArrayList<>();
+        for (SettlementIndex.Placed p : near.computeIfAbsent(BlockPos.asLong(x >> 4, 0, z >> 4), k -> SettlementPlacer.near((x & ~15) + 8, (z & ~15) + 8, 12))) {
+            SettlementPlan plan = SettlementPlanner.plan(p.s());
+            int px = x - p.shiftX();
+            if (plan.rejected || plan.kindAt(px, z) != Layout.PLOT) continue;
+            for (BuildingSite b : plan.buildings) {
+                if (Math.abs(b.worldX(b.width() / 2, b.depth() / 2) - px) > 40 || Math.abs(b.worldZ(b.width() / 2, b.depth() / 2) - z) > 40) continue;
+                for (int[] d : BuildingCatalogue.doors(b))
+                    if (d[2] == BuildingCatalogue.DOOR_FRONT)
+                        out.add(new int[]{b.worldX(d[0], d[1] - 1) + p.shiftX(), b.worldZ(d[0], d[1] - 1), b.worldX(d[0], d[1] - 1) - b.worldX(d[0], d[1]), b.worldZ(d[0], d[1] - 1) - b.worldZ(d[0], d[1])});
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The check against itself: a deck over a brook to a house that stands right behind the water, made up. With the door
+     * in line it leads somewhere; it leads nowhere before a blank wall, with the door two blocks beside the deck, and with
+     * a fence before the door.
+     */
+    static boolean planted() {
+        String wrong = "";
+        for (int c = 0; c < 6; c++) {
+            // where the door is, by the rows of the deck: 0 the middle one, 1 the last one, 3 two blocks beside it; none; fenced off; a door on the far side
+            int door = c == 0 ? 0 : c == 1 ? 1 : c == 2 ? 3 : c == 3 ? 99 : 0, way = c == 5 ? 1 : -1;
+            boolean fenced = c == 4;
+            BridgeEnds b = new BridgeEnds() {
+                @Override
+                byte kind(int x, int z) {
+                    return x < 0 ? Layout.STREET : x < 4 ? Math.abs(z) < 2 ? Layout.BRIDGE : Layout.NONE : x < 20 ? Layout.PLOT : Layout.NONE;
+                }
+
+                @Override
+                List<int[]> fronts(int x, int z) {
+                    return door == 99 || kind(x, z) != Layout.PLOT ? List.of() : List.of(new int[]{way < 0 ? 5 : 12, door, way, 0});
+                }
+
+                @Override
+                void draw(int cx, int cz) {
+                }
+
+                @Override
+                boolean shore(int x, int z) {
+                    return false;
+                }
+            };
+            b.g = new GrowthCheck.Ground(true) {
+                @Override
+                int[] land(int x, int z) {
+                    return x >= 0 && x < 4 ? new int[]{66, 69} : new int[]{70, Terrain.DRY};
+                }
+            };
+            for (int z = -6; z <= 6; z++) {
+                for (int y = 70; y < 74; y++) if (z != door || way > 0 || y > 71) b.g.set(6, y, z, net.minecraft.world.level.block.Blocks.BRICKS.defaultBlockState());
+                if (fenced) b.g.set(4, 70, z, net.minecraft.world.level.block.Blocks.OAK_FENCE.defaultBlockState());
+                if (Math.abs(z) < 2) for (int x = 0; x < 4; x++) b.g.set(x, 69, z, net.minecraft.world.level.block.Blocks.OAK_PLANKS.defaultBlockState());
+            }
+            b.look(-2, -4, 8, 5);
+            if (b.bridges != 1 || b.open != (c < 2 ? 0 : 1)) wrong += " case " + c + ": " + b.open + " of " + b.bridges + " open;";
+        }
+        System.out.println((wrong.isEmpty() ? "PASS" : "FAIL") + " planted: two bridges to a door count as whole; one before a blank wall, one two blocks beside the door, one with a fence between and one to a house's back have an open end" + wrong);
+        return wrong.isEmpty();
     }
 
     private static boolean way(byte k) {
@@ -85,7 +165,7 @@ final class BridgeEnds {
     public static void main(String[] args) throws Exception {
         GrowthCheck.prepare(args[0]);
         int R = args.length > 1 ? Integer.parseInt(args[1]) : 4000;
-        boolean fine = true;
+        boolean fine = planted();
         for (int air : new int[]{1, 2, 3, 4, 6}) {
             GrowthCheck.country(air);
             BridgeEnds b = new BridgeEnds();
@@ -111,7 +191,7 @@ final class BridgeEnds {
             if (deck.contains(c)) continue;
             byte k = kind(q[0], q[1]);
             if (k != Layout.BRIDGE) {
-                if (way(k) || shore(q[0], q[1])) ends.add(c);
+                if (way(k) || shore(q[0], q[1]) || k == Layout.PLOT && doorstep(q[0], q[1])) ends.add(c);
                 continue;
             }
             deck.add(c);
@@ -162,7 +242,7 @@ final class BridgeEnds {
     }
 
     /** Whether a column lies on the bank where a road ends at a wide water. */
-    private boolean shore(int x, int z) {
+    boolean shore(int x, int z) {
         int T = Terrain.size();
         if (Terrain.tile(Math.floorDiv(x, T) * T, Math.floorDiv(z, T) * T).wet(x, z)) return false;
         for (RoadTile.Way w : RoadTile.tile(Math.floorDiv(x, T) * T, Math.floorDiv(z, T) * T).ways)
@@ -228,7 +308,7 @@ final class BridgeEnds {
         }
     }
 
-    private void draw(int cx, int cz) {
+    void draw(int cx, int cz) {
         if (!drawn.add(BlockPos.asLong(cx, 0, cz))) return;
         g.chunkX = cx;
         g.chunkZ = cz;
@@ -239,7 +319,7 @@ final class BridgeEnds {
     private List<Integer> stands(int x, int z) {
         List<Integer> out = new ArrayList<>();
         int s = Math.max(g.surface(x, z), g.waterSurface(x, z));
-        for (int y = s + 48; y > s - 24; y--) if (g.get(x, y - 1, z).blocksMotion() && GrowthCheck.open(g.get(x, y, z)) && GrowthCheck.open(g.get(x, y + 1, z))) out.add(y);
+        for (int y = s + 48; y > s - 24; y--) if (g.get(x, y - 1, z).blocksMotion() && !GrowthCheck.high(g.get(x, y - 1, z)) && GrowthCheck.open(g.get(x, y, z)) && GrowthCheck.open(g.get(x, y + 1, z))) out.add(y);
         return out;
     }
 
