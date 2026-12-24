@@ -291,6 +291,16 @@ def riverStoreCheck = tasks.register('riverStoreCheck', JavaExec) {
 }
 check.dependsOn riverStoreCheck
 
+// What a finished cell tells the maps of its rivers (a second; see the class).
+def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the record of a cell\'s rivers says something else than the cell has.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.FinishedRiversCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn finishedRiversCheck
+
 // Nothing worked out for one world may be there in the next one of the same game (a few seconds; see the class).
 def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
     group = 'verification'

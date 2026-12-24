@@ -916,6 +916,12 @@ public final class RiverRouter {
         }
         CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, true) : compute(ci, cj, true);
         keep(key, r);
+        // for the maps: what the cell has, and what of the network it has not
+        FinishedRivers f = FinishedRivers.of(r, hydro);
+        synchronized (finished) {
+            finished.put(((long) f.ci() << 32) ^ (f.cj() & 0xffffffffL), f);
+        }
+        f.tell();
         return r;
     }
 
@@ -927,6 +933,26 @@ public final class RiverRouter {
             CellRivers had = cache.put(key, r);   // (two threads may have worked out the same cell)
             if (had != null) kept -= had.kept;
             for (var it = cache.values().iterator(); kept > MOST_KEPT && cache.size() > 1; it.remove()) kept -= it.next().kept;
+        }
+    }
+
+    /** Most records kept for the maps ({@link #finished(int, int)}): a kilobyte or two each. */
+    private static final int MOST_FINISHED = 2048;
+    /** The records of the cells worked out last. */
+    private final Map<Long, FinishedRivers> finished = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, FinishedRivers> e) {
+            return size() > MOST_FINISHED;
+        }
+    };
+
+    /**
+     * The rivers of a cell as they lie on the finished ground, or null where the cell has not been worked out (or so long ago
+     * that its record is gone; {@link FinishedRivers#listen} tells of every one). Never works anything out; any thread.
+     */
+    public FinishedRivers finished(int ci, int cj) {
+        synchronized (finished) {
+            return finished.get(((long) ci << 32) ^ (wc(cj, 1) & 0xffffffffL));
         }
     }
 
@@ -947,6 +973,9 @@ public final class RiverRouter {
                 }
                 synchronized (baseMemo) {
                     baseMemo.clear();
+                }
+                synchronized (finished) {
+                    finished.clear();
                 }
                 synchronized (fines) {   // glacial (feat-glacial): the finished ground differs too
                     fines.clear();

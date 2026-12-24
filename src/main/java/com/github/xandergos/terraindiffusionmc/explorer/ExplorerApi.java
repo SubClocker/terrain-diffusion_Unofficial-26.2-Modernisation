@@ -59,6 +59,7 @@ final class ExplorerApi {
         server.createContext("/api/rivers/spot", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverSpot)));
         server.createContext("/api/rivers/named", ExplorerServer.guard(ExplorerApi::handleRiverNamed));
         server.createContext("/api/rivers/map", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverMap)));
+        server.createContext("/api/rivers/ground", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverGround)));
         server.createContext("/api/settlements/area", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementArea)));
         server.createContext("/api/settlements/search", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementSearch)));
         server.createContext("/api/settlements/card", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSettlementCard)));
@@ -349,10 +350,35 @@ final class ExplorerApi {
         }
         byte[] body = ExplorerRivers.blocks((int) a0, (int) b0, (int) a1, (int) b1, since >= 0 ? (int) since : 0,
                 min >= 0 ? (float) min : 0f, "1".equals(q.get("want")), Double.isFinite(num(q, "w")) ? (float) num(q, "w") : 0f);
+        sendBytes(ex, body);
+    }
+
+    private static void sendBytes(HttpExchange ex, byte[] body) throws IOException {
         ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
         ex.getResponseHeaders().set("Cache-Control", "no-store");
         ex.sendResponseHeaders(200, body.length);
         try (java.io.OutputStream os = ex.getResponseBody()) { os.write(body); }
+    }
+
+    /** GET /api/rivers/ground?of=a:b:rev;a:b:rev&stamp: the rivers of the land that is made, see {@link ExplorerCourses#answer}. */
+    private static void handleRiverGround(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        List<int[]> of = new ArrayList<>();
+        int stamp = 0;
+        try {
+            stamp = Integer.parseInt(q.getOrDefault("stamp", "0"));
+            for (String s : q.getOrDefault("of", "").split(";")) {
+                String[] p = s.split(":");
+                int[] v = {Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])};
+                if (p.length != 3 || Math.abs((long) v[0]) > 100_000 || Math.abs((long) v[1]) > 100_000 || of.size() >= ExplorerCourses.MOST_ASKED) throw new IllegalArgumentException();
+                of.add(v);
+            }
+        } catch (RuntimeException e) {
+            ExplorerServer.sendError(ex, 400, "Missing or bad areas.");
+            return;
+        }
+        sendBytes(ex, ExplorerRivers.ground(of, stamp));
     }
 
     // =========================================================================
