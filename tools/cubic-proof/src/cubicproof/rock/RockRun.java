@@ -128,9 +128,14 @@ public final class RockRun {
             long memory = three[1];
             must(three[2] - three[0] <= 10, (three[2] - three[0] <= 10 ? "" : "g: NOT DECIDED, ") + "the same state measured three times: " + java.util.Arrays.toString(three) + " MB, 10 MB apart at most; " + place(server));
             int interest = server.computeOnServer(RockRun::interest);
-            Map<String, long[]> then = classes();
+            Map<String, long[]> then = big(classes());
+            String owners = owners(ctx, server);
             int n0 = server.computeOnServer(s -> Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size());
 
+            if (Boolean.getBoolean("td.g")) { // only the question what stays in memory
+                small(ctx, server, held, memory, then, owners);
+                return;
+            }
             server.runCommand("tp @a 1.5 14 1.5 0 90");
             rest(ctx, server, "above the shaft");
             digY = -1;
@@ -179,13 +184,7 @@ public final class RockRun {
             rest(ctx, server, "in solid rock");
             fly(ctx, server, "back at 80 m/s", -3.2, -2, -1.4, 150);
             rest(ctx, server, "back again");
-            phase = "twenty jumps";
-            SplittableRandom r = new SplittableRandom(3);
-            for (int i = 0; i < 20; i++) {
-                server.runCommand("tp @a " + r.nextInt(-300, 300) + " " + r.nextInt(-10_000, 50) + " " + r.nextInt(-300, 300));
-                ctx.waitTicks(1 + r.nextInt(12));
-            }
-            rest(ctx, server, "after twenty jumps");
+            jumps(ctx, server, 3);
 
             // a place where nobody has been, like the first one: around a place he comes back to, the game holds more finished columns, up to 11 away
             server.runCommand("tp @a -2999.5 8 3000.5 0 0");
@@ -197,7 +196,7 @@ public final class RockRun {
             int[] n1 = server.computeOnServer(s -> new int[]{Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size(), Rock.server.count()[1]});
             must(n1[0] == n0 && n1[1] == 0, "g: sections made there because the player is near " + n0 + " before, " + n1[0] + " after; kept ones still there " + n1[1]);
             long m = memory(server);
-            must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after; entries for points of interest " + interest + " before, " + server.computeOnServer(RockRun::interest) + " after, columns seen " + server.computeOnServer(s -> Rock.server.loaded) + "; grown most: " + grown(then, classes()));
+            must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after; entries for points of interest " + interest + " before, " + server.computeOnServer(RockRun::interest) + " after, columns seen " + server.computeOnServer(s -> Rock.server.loaded) + "; grown most: " + grown(then, big(classes())) + "; long arrays before: " + owners + "; after: " + owners(ctx, server));
             twice(ctx, server);
             searches(server);
             server.runCommand("tp @a 3000.5 8 3000.5 0 0");
@@ -464,13 +463,13 @@ public final class RockRun {
             held[k] = now[0];
             entries[k] = server.computeOnServer(RockRun::interest);
             mb[k] = memory(server);
-            if (k == 2) first = classes();
+            if (k == 2) first = big(classes());
         }
         long error = Math.abs(mb[1] - mb[0]);
         say("the same stretch: memory " + mb[0] + " and again " + mb[1] + " MB, after the first flight " + mb[2] + ", after the second " + mb[3] + "; columns loaded besides " + (seen[2] - seen[1]) + " and " + (seen[3] - seen[2]) + "; held "
                 + java.util.Arrays.toString(held) + "; entries for points of interest " + java.util.Arrays.toString(entries));
         must(held[3] == held[2] && entries[3] == entries[2] && mb[3] - mb[2] <= 5 + error, "g: the second flight over the same stretch left " + (entries[3] - entries[2]) + " entries and " + (mb[3] - mb[2]) + " MB (at most 5 and the measurement's own " + error
-                + "); grown most: " + grown(first, classes()));
+                + "); grown most: " + grown(first, big(classes())));
     }
 
     /** What kind of land is held: columns made new, columns read from the disk, sections of rock made, sections of rock kept because of a change. */
@@ -585,8 +584,108 @@ public final class RockRun {
         } catch (javax.management.JMException e) {
             say("no list of classes: " + e);
         }
-        m.values().removeIf(v -> v[1] < 100_000); // the list itself, 23,000 classes, took 4 MB of what it was to measure
         return m;
+    }
+
+    /** Only what is worth a word: the whole list, 23,000 classes, took 4 MB of what it was to measure. */
+    private static Map<String, long[]> big(Map<String, long[]> all) {
+        all.values().removeIf(v -> v[1] < 100_000);
+        return all;
+    }
+
+    private void jumps(ClientGameTestContext ctx, TestServerContext server, int seed) {
+        phase = "twenty jumps";
+        SplittableRandom r = new SplittableRandom(seed);
+        for (int i = 0; i < 20; i++) {
+            server.runCommand("tp @a " + r.nextInt(-300, 300) + " " + r.nextInt(-10_000, 50) + " " + r.nextInt(-300, 300));
+            ctx.waitTicks(1 + r.nextInt(12));
+        }
+        rest(ctx, server, "after twenty jumps");
+    }
+
+    /** What stays in memory, asked in rounds: whatever is left behind grows with every round; what the first round only sets up does not. The last round has no jumps, only another new place. */
+    private void small(ClientGameTestContext ctx, TestServerContext server, int[] held, long memory, Map<String, long[]> then, String owners) {
+        say("round 0: " + memory + " MB, " + place(server) + "; long arrays: " + owners);
+        server.runCommand("tp @a 1.5 14 1.5 0 90");
+        rest(ctx, server, "above the shaft");
+        digY = -1;
+        digging = true;
+        fly(ctx, server, "digging 300 m at 20 m/s", 0, -1, 0, 314);
+        digging = false;
+        for (int k = 1; k <= 4; k++) {
+            if (k < 4) jumps(ctx, server, 2 + k);
+            server.runCommand("tp @a " + (-3_000 * k) + ".5 8 " + (k % 2 == 0 ? -3_000 : 3_000) + ".5 0 0");
+            rest(ctx, server, "a new place");
+            int[] now = settle(ctx, server, held);
+            long m = memory(server);
+            Map<String, long[]> c = big(classes());
+            say("round " + k + (k < 4 ? "" : ", without jumps") + ": " + m + " MB, columns held " + now[0] + ", with the half-made ones " + now[1] + ", seen " + server.computeOnServer(s -> Rock.server.loaded) + ", " + place(server) + "; grown most since the round before: "
+                    + grown(then, c) + "; long arrays: " + owners(ctx, server));
+            then = c;
+        }
+        searches(server);
+        server.runCommand("tp @a 3000.5 8 3000.5 0 0");
+        say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
+    }
+
+    /** Whose the long arrays of the blocks, biomes and height maps are: chunks, their own sections, MB; on the server by the state the chunk has reached, and in the window. */
+    private static String owners(ClientGameTestContext ctx, TestServerContext server) {
+        Map<String, double[]> m = new java.util.TreeMap<>();
+        Set<Object> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        server.runOnServer(s -> {
+            for (ServerLevel l : s.getAllLevels()) {
+                for (String name : new String[]{"updatingChunkMap", "pendingUnloads"}) for (Object h : ((Map<?, ?>) field(net.minecraft.server.level.ChunkMap.class, name, l.getChunkSource().chunkMap)).values()) {
+                    var c = ((net.minecraft.server.level.GenerationChunkHolder) h).getLatestChunk();
+                    String state = l == s.overworld() ? "" : l.dimension().identifier().getPath() + " ";
+                    count(m, state + (c == null ? "no chunk" : c.getPersistedStatus().getName()) + (name.startsWith("p") ? " leaving" : ""), c, seen);
+                    if (c instanceof net.minecraft.world.level.chunk.ImposterProtoChunk i) count(m, state + "full, wrapped", i.getWrapped(), seen);
+                }
+            }
+        });
+        ctx.runOnClient(mc -> {
+            var chunks = (java.util.concurrent.atomic.AtomicReferenceArray<?>) field(null, "chunks", field(net.minecraft.client.multiplayer.ClientChunkCache.class, "storage", mc.level.getChunkSource()));
+            for (int i = 0; i < chunks.length(); i++) if (chunks.get(i) != null) count(m, "window", (net.minecraft.world.level.chunk.ChunkAccess) chunks.get(i), seen);
+        });
+        Map<String, long[]> all = classes();
+        StringBuilder b = new StringBuilder();
+        double sum = 0;
+        for (var e : m.entrySet()) {
+            b.append(String.format("%s %.0f chunks, %.0f sections, %.1f MB; ", e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2] / 1e6));
+            sum += e.getValue()[2];
+        }
+        b.append(String.format("of %.1f MB of long arrays in all, %.1f elsewhere; ", all.get("[J")[1] / 1e6, (all.get("[J")[1] - sum) / 1e6));
+        for (String c : new String[]{"net.minecraft.world.level.chunk.LevelChunk", "net.minecraft.world.level.chunk.ProtoChunk", "net.minecraft.world.level.chunk.ImposterProtoChunk", "net.minecraft.server.level.ChunkHolder", "[Lnet.minecraft.world.level.chunk.LevelChunkSection;",
+                "net.minecraft.world.level.chunk.LevelChunkSection", "net.minecraft.world.level.chunk.DataLayer", "net.minecraft.nbt.CompoundTag", "net.minecraft.util.SimpleBitStorage"}) {
+            long[] v = all.get(c);
+            b.append(c.replaceAll(".*\\.", "")).append(c.startsWith("[") ? "[] " : " ").append(v == null ? 0 : v[0]).append(", ");
+        }
+        return b.toString();
+    }
+
+    private static void count(Map<String, double[]> m, String owner, net.minecraft.world.level.chunk.ChunkAccess c, Set<Object> seen) {
+        double[] v = m.computeIfAbsent(owner, k -> new double[3]);
+        v[0]++;
+        if (c == null || !seen.add(c)) return;
+        for (net.minecraft.world.level.chunk.LevelChunkSection s : c.getSections()) {
+            if (s == null || !seen.add(s)) continue;
+            v[1]++;
+            for (Object p : new Object[]{s.getStates(), s.getBiomes()}) {
+                if (!(p instanceof net.minecraft.world.level.chunk.PalettedContainer<?> q)) continue;
+                Object bits = field(null, "storage", field(net.minecraft.world.level.chunk.PalettedContainer.class, "data", q));
+                if (seen.add(bits)) v[2] += ((net.minecraft.util.BitStorage) bits).getRaw().length * 8 + 16;
+            }
+        }
+        for (var h : c.getHeightmaps()) v[2] += h.getValue().getRawData().length * 8 + 16;
+    }
+
+    private static Object field(Class<?> c, String name, Object of) {
+        try {
+            var f = (c == null ? of.getClass() : c).getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(of);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static String grown(Map<String, long[]> a, Map<String, long[]> b) {
@@ -618,15 +717,13 @@ public final class RockRun {
         return now;
     }
 
-    /** MB that are really in use: what the game's own bookkeeping counted right after a collection, not what it has taken again since. The least of three. */
+    /**
+     * MB of all living objects, from the list of classes. The collector's own number does not serve: it leaves up to 5 % of dead objects lying and packs fully only every fourth time (MarkSweepDeadRatio),
+     * which was 20 MB here; in the list they are fillers.
+     */
     private static long memory(TestServerContext server) {
-        long least = Long.MAX_VALUE;
-        for (int i = 0; i < 3; i++) {
-            System.gc();
-            long n = 0;
-            for (var p : java.lang.management.ManagementFactory.getMemoryPoolMXBeans()) if (p.getType() == java.lang.management.MemoryType.HEAP && p.getCollectionUsage() != null) n += p.getCollectionUsage().getUsed();
-            least = Math.min(least, n);
-        }
-        return least >> 20;
+        long n = 0;
+        for (var e : classes().entrySet()) if (!e.getKey().contains("vm.Filler")) n += e.getValue()[1];
+        return n >> 20;
     }
 }
