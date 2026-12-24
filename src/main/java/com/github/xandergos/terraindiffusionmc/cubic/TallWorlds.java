@@ -34,6 +34,7 @@ public final class TallWorlds {
     public static void data() {
         ResourceLoader.registerBuiltinPack(Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "tall"),
                 FabricLoader.getInstance().getModContainer(TerrainDiffusionMc.MOD_ID).orElseThrow(), PackActivationType.ALWAYS_ENABLED);
+        TilesAhead.register();
         Registry.register(BuiltInRegistries.MATERIAL_RULE, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "same_as"), SameSurface.Source.CODEC);
     }
 }

@@ -41,11 +41,13 @@ final class Real {
         int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
         ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
         long t = System.nanoTime();
+        Starts starts = new Starts();
         net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave save;
         Map<String, Long> before;
         try (TestSingleplayerContext sp = Proof.create(ctx, "terrain-diffusion-mc:metre_land", System.getProperty("td.seed", "5225971578199142948"),
                 () -> com.github.xandergos.terraindiffusionmc.world.ContinentSize.setPending(com.github.xandergos.terraindiffusionmc.world.ContinentSize.EARTH), s -> s.setGenerateStructures(false))) {
             Proof.say(String.format("the world is there after %.0f s; scale %d", (System.nanoTime() - t) / 1e9, WorldScaleManager.getCurrentScale()));
+            starts.end();
             must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "the world knows that it is one of 1 block = 1 metre");
             int out = sp.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).get(com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.OUT).map(h -> h.size()).orElse(0));
             must(out == 10, out + " of 10 features of the deep rock are on the list of those left out");
@@ -77,6 +79,8 @@ final class Real {
         ctx.waitTicks(10);
         long t = System.nanoTime();
         for (int i = 0; !Arrived.all(ctx, x >> 4, z >> 4, R, true); i++) if (i == 9) throw new IllegalStateException("columns did not come");
+        // the first picture as soon as they stand, before anything else can go wrong
+        Proof.say("picture " + ctx.takeScreenshot("real_" + name.replace(' ', '_')) + " from " + x + " " + (ground + 60) + " " + z + ", 60 m over the ground, light perhaps not finished");
         Worlds.light(ctx, sp);
         Map<String, Long> sums = new TreeMap<>();
         String text = sp.getServer().computeOnServer(s -> {
@@ -140,24 +144,61 @@ final class Real {
                     LevelChunk c = l.getChunkAt(a.offset(i * 16, 0, k * 16));
                     if (c.getSection(c.getSectionIndex(a.getY() + j * 16)) instanceof SharedSection) shared++;
                 }
+                TreeMap<String, String> natural = new TreeMap<>();
+                for (BlockPos p : new BlockPos[]{a, o}) blocks(l, p, natural);
+                if (!natural.isEmpty()) b.append(" (").append(natural.size()).append(" places were not deepslate before)");
                 for (BlockPos p : new BlockPos[]{a, o}) vein.place(l, l.getChunkSource().getGenerator(), RandomSource.create(77 + n), p);
-                TreeSet<String> one = new TreeSet<>(), two = new TreeSet<>();
-                for (BlockPos p : new BlockPos[]{a, o}) for (int i = 0; i < 32_768 * 8; i++) {
-                    BlockPos q = p.offset((i & 63) - 32, (i >> 12) - 32, (i >> 6 & 63) - 32);
-                    if (l.getBlockState(q).is(Blocks.GRANITE)) (p == a ? one : two).add(q.subtract(p).toShortString());
-                }
+                TreeMap<String, String> one = new TreeMap<>(), two = new TreeMap<>();
+                blocks(l, a, one);
+                blocks(l, o, two);
                 for (int i = -2; i <= 1; i++) for (int j = -2; j <= 1; j++) for (int k = -2; k <= 1; k++) {
                     LevelChunk c = l.getChunkAt(a.offset(i * 16, 0, k * 16));
                     if (!(c.getSection(c.getSectionIndex(a.getY() + j * 16)) instanceof SharedSection)) opened++;
                 }
-                TreeSet<String> apart = new TreeSet<>(one);
-                apart.removeAll(two);
-                if (!one.equals(two) || one.isEmpty() || shared != 64) failed++;
-                b.append(String.format(" %d/%d blocks, %d of the first not in the second, in %d sections, %d of 64 unopened before;", one.size(), two.size(), apart.size(), opened, shared));
+                String differs = first(one, two), planted = "";
+                if (n == 0) { // the comparison itself: one block of the second vein moved by one
+                    BlockPos from = null, to = null;
+                    for (int i = 0; i < 32_768 * 8 && to == null; i++) {
+                        BlockPos q = o.offset((i & 63) - 32, (i >> 12) - 32, (i >> 6 & 63) - 32);
+                        if (l.getBlockState(q).is(Blocks.GRANITE) && !l.getBlockState(q.above()).is(Blocks.GRANITE)) {
+                            from = q;
+                            to = q.above();
+                        }
+                    }
+                    BlockState f = l.getBlockState(from), g = l.getBlockState(to);
+                    l.setBlock(from, g, 2);
+                    l.setBlock(to, f, 2);
+                    TreeMap<String, String> moved = new TreeMap<>();
+                    blocks(l, o, moved);
+                    planted = "; with one block moved on purpose: " + first(one, moved);
+                    if (first(one, moved).isEmpty()) {
+                        failed++;
+                        planted = "; the block moved on purpose was NOT seen";
+                    }
+                }
+                if (!differs.isEmpty() || one.isEmpty() || shared != 64) failed++;
+                b.append(String.format(" %d and %d places other than deepslate, %s, in %d sections, %d of 64 unopened before%s;", one.size(), two.size(), differs.isEmpty() ? "all the same" : "FIRST DIFFERENCE " + differs, opened, shared, planted));
             }
             return failed + " of 6 veins across unopened rock differ from the same vein in opened rock:" + b;
         });
         must(text.startsWith("0 "), text);
+    }
+
+    /** Every block round a place that is not deepslate, by its place relative to it. */
+    private static void blocks(ServerLevel l, BlockPos p, TreeMap<String, String> into) {
+        for (int i = 0; i < 32_768 * 8; i++) {
+            BlockPos d = new BlockPos((i & 63) - 32, (i >> 12) - 32, (i >> 6 & 63) - 32);
+            BlockState b = l.getBlockState(p.offset(d));
+            if (!b.is(Blocks.DEEPSLATE)) into.put(d.toShortString(), b.toString());
+        }
+    }
+
+    /** The first place at which two maps differ, with both blocks; empty when they are the same. */
+    private static String first(TreeMap<String, String> one, TreeMap<String, String> two) {
+        TreeSet<String> all = new TreeSet<>(one.keySet());
+        all.addAll(two.keySet());
+        for (String p : all) if (!java.util.Objects.equals(one.get(p), two.get(p))) return "at " + p + ": " + one.getOrDefault(p, "deepslate") + " and " + two.getOrDefault(p, "deepslate");
+        return "";
     }
 
     /** All columns that the server holds round the place: no lava, the sea's surface at 0, one set of biomes a column. */
