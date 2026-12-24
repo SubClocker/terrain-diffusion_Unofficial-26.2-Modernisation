@@ -1188,8 +1188,10 @@ final class HillRelief {
                     float ax = Math.abs(upX), az = Math.abs(upZ);
                     if (even > 0.01f) {
                         // where a wall runs aslant to the blocks, whole faces along them would leave corners far too high
+                        // (less so in thick sandstone, whose own faces are that high)
                         float aslant = Math.min(ax, az) / Math.max(1e-6f, Math.max(ax, az));
-                        share[(r + past) * all + c + past] = even * (1f - ASLANT * smoothstep(0.3f, 0.9f, aslant));
+                        boolean thick = rocks.thickSandstone(smooth + (cut == null ? 0f : cut[q]));
+                        share[(r + past) * all + c + past] = even * (1f - (thick ? ASLANT_THICK * smoothstep(0.3f, 0.9f, aslant) : ASLANT * smoothstep(LEAN, TURNED, aslant)));
                     }
                     if (bank > 0.01f && rocks.hillside > 0.65f && r >= -ROWS && c >= -ROWS && r < H2 + ROWS && c < W2 + ROWS) {
                         int o = (r + past) * all + c + past;
@@ -1231,7 +1233,7 @@ final class HillRelief {
     }
 
     /** How far (0..1) walls of rock without beds, and of hard beds, turn into even faces, and the slope of a hillside from which its ground counts as a wall's. */
-    private static final float EVEN_PLAIN = sw("jf", "0"), EVEN_IN_BEDS = sw("jfr", "0"), WALLS = 0.45f, ASLANT = sw("jfo", "0.65");
+    private static final float EVEN_PLAIN = sw("jf", "0"), EVEN_IN_BEDS = sw("jfr", "0"), WALLS = 0.45f, ASLANT = sw("jfo", "0.65"), ASLANT_THICK = sw("jfk", "0.65"), LEAN = sw("jfa", "0.3"), TURNED = sw("jfe", "0.9");
 
     /** Rows before and behind a block that say whether it fits into the wall. */
     private static final int ROWS = 2;

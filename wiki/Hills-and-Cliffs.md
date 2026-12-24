@@ -155,8 +155,9 @@ wide, and lidar walls turned into blocks do the same. So on slopes of more than 
 wide as its joints stand apart. Each piece runs along the grid and takes over its whole width the heights of the ground at
 its middle; between two pieces is a sharp corner, which makes up for the slant. The pieces differ in width and stand up to
 4 m before or behind the line of the wall, and some break into ledges a few metres deep. Where the wall stands, its height and
-its mean slope stay the same. Clay and shale and gentle ground keep their shape, and so do the lowest 20 m
-above a river or lake; from 56 m above it a gorge has faces like any other wall. The width is from
+its mean slope stay the same. The rock at the middle of a piece says for all of it how far it turns into an even face:
+sandstone and other hard beds fully, granite and gneiss by two thirds, clay and shale and gentle ground not at all. And from top to bottom a piece only falls: where the
+pieces above and below do not fit together there is a ledge, never a row of blocks standing over the one behind it. The width is from
 lidar ground of 1 m (windows of 900 m, walls of 50 to 62°): how far one can go along a face before it has turned by 20°.
 
 | Place | Rock | Middle | Middle half |
@@ -179,6 +180,9 @@ into even faces is up to 65 % weaker where a wall runs aslant to the blocks: oth
 **Great faces.** In granite and gneiss, and more weakly in thick hard beds, the even slope between two ledges is taken up by
 one tall sheer face, 30 to 75 % of the height of a strip some 75 m wide and 200 m long, with slabs above and below it. The
 faces follow whichever of four joint directions runs nearest to the wall.
+
+**By the water** none of these three shapes is laid on: sharp rims, even faces and great faces begin 20 m above a river or
+lake and show fully from 56 m above it. The banks below are the river's own (see [[Rivers and Lakes]]).
 
 **Weathering of the face**, block by block: soft beds are cut back and hard ones overhang a little, as before; blocks one
 block thick are no longer left standing (see [Fins](#no-more-fins)).
@@ -224,6 +228,11 @@ the ground itself is that thin, and rock is only added where most of the blocks 
 
 A single block that sticks out of a face, with nothing over or under it and one neighbour at its side, is taken away as well: no
 real stone hangs like that.
+
+In new worlds the ground itself is looked through too, after all its shapes are made: a block that stands more than a block's
+height over what is beside it is taken down to it, and a shaft one block wide is filled. Real ground in blocks of the same size
+hardly has them (0.3 to the km² at Grand Canyon and in the Teton Range, two blocks and higher). Whatever is two blocks wide stays, and so
+do the banks of rivers and lakes and the rocks in the sea.
 
 Counted in blocks of steep ground, per 1000 exposed side faces, before · now:
 

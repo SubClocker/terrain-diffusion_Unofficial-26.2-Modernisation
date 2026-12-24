@@ -80,7 +80,7 @@ least 8 cm per metre, so no more lies there than came down.
 
 - **Height of the wall.** The height is added up along the fall lines, so a chute that gathers a wide piece of the wall
   has a high cone at its mouth and a spur between two chutes hardly any scree.
-- **Climate.** `R` is 1.7 m where it is moist and falls to 0.5 m in deserts: frost and water break rock, and deserts have
+- **Climate.** `R` is 3 m where it is moist and falls to 0.9 m in deserts: frost and water break rock, and deserts have
   little of either.
 - **Rock.** Clay, shale and tuff crumble to fines that rain washes away, so they add up to 80 % less; badlands have
   hardly any scree.
