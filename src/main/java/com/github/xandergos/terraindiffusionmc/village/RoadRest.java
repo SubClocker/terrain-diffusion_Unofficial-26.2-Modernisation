@@ -62,8 +62,13 @@ final class RoadRest {
         if (b != null) {
             Direction along = SettlementPlanner.positive(b.to.getClockWise());
             Things.bench(l, b.x, b.z, b.y, along, b.to, room(b.x, b.z, along, 1, b.y) ? 2 : 1, pal, (seed & 3) == 0);
-            int tx = b.x - 3 * b.to.getStepX(), tz = b.z - 3 * b.to.getStepZ();
-            if (free(tx, tz, b.y, 2)) Things.tree(l, tx, tz, t.ground(tx, tz), Things.treeOf(pal, true, SettlementIndex.unit(SettlementIndex.mix(seed, 1, 1))), Things.ageOf(0.6, seed), Things.Use.WAYSIDE, seed);
+            shade: for (int far = 3; far < 6; far++)
+                for (int o : new int[]{0, 1, -1, 2, -2, 3, -3}) {   // (off the trough and the water, which its roots would take)
+                    int tx = b.x - far * b.to.getStepX() + o * along.getStepX(), tz = b.z - far * b.to.getStepZ() + o * along.getStepZ();
+                    if (!free(tx, tz, b.y, 2) || !l.alone(tx, tz)) continue;
+                    Things.tree(l, tx, tz, t.ground(tx, tz), Things.treeOf(pal, true, SettlementIndex.unit(SettlementIndex.mix(seed, 1, 1))), Things.ageOf(0.6, seed), Things.Use.WAYSIDE, seed);
+                    break shade;
+                }
         }
         // trodden round the end of the road and before each of them
         for (int z = cz - 14; z <= cz + 14; z++)
