@@ -1754,8 +1754,8 @@ public final class Castle {
                 boolean over = yard[z * l.w + x] == DITCH, edge = i < 0 || i > 2 * h;
                 for (int v = t.y; v < Math.max(l.ground(x, z), t.y) + 4; v++) set(x, v, z, AIR);
                 if (over) {
-                    set(x, t.y - 1, z, edge ? Frame.log(look.post, t.out.getAxis()) : look.board);
-                    if (edge) set(x, t.y, z, look.fence);
+                    set(x, t.y - 1, z, edge ? Frame.log(pal.log(), t.out.getAxis()) : pal.planks());   // (bare wood, whatever the houses are painted)
+                    if (edge) set(x, t.y, z, pal.fence());
                     if (edge && (o - from) % 3 == 1) for (int v = ground(x, z) - 1; v < t.y - 1; v++) set(x, v, z, stone(x, v, z, ground(x, z), r));
                 } else if (!edge) for (int v = Math.min(ground(x, z), t.y) - 2; v < t.y; v++) set(x, v, z, v == t.y - 1 ? pal.rubble() : B("coarse_dirt"));
             }

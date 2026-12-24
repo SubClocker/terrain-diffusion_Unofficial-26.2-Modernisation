@@ -388,9 +388,9 @@ final class CastlePlan {
 
         public int waterSurface(int x, int z) { return t.wet(x, z) ? t.wy[t.near(x, z)] : Integer.MIN_VALUE; }
 
-        public int minY() { return -2032; }
+        public int minY() { return Integer.MIN_VALUE >> 1; }   // (the plan knows no top or floor of the world)
 
-        public int maxY() { return 2031; }
+        public int maxY() { return Integer.MAX_VALUE >> 1; }
 
         public void spawnVillager(double x, double y, double z, String profession) { beings.add(new Being(x, y, z, profession, true)); }
 
