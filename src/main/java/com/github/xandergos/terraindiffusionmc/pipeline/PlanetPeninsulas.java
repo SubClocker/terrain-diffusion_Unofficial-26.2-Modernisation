@@ -24,7 +24,7 @@ import java.util.SplittableRandom;
  * the toe, isthmuses), the rest are passive margins (low blocks with a gulf cut beside them, low peninsulas, capes).
  * The number per continent grows with its area. All from this class's own random stream.
  */
-final class PlanetPeninsulas {
+final class PlanetPeninsulas implements java.io.Serializable {
     /** A/B switch: {@code -Dtd.planet.peninsulas=false} leaves the continents as they were. */
     static boolean enabled = !"false".equals(System.getProperty("td.planet.peninsulas"));
 
@@ -43,7 +43,7 @@ final class PlanetPeninsulas {
     /** Sea (km) a coast faces: from this much on it is an active margin, below the other a collision margin. */
     static final double FETCH_ACTIVE = 6000, FETCH_COLLISION = 2400;
 
-    private static final class Chain {
+    private static final class Chain implements java.io.Serializable {
         int kind;
         double[] x, y, z, rad, h;
         /** Length (km) of the coastal field ramp; interior rise (field units) of wide bodies. */
@@ -54,7 +54,7 @@ final class PlanetPeninsulas {
     }
 
     /** One placed feature, for maps and tests: type, margin, root longitude/latitude (deg), length and width (km), tip. */
-    record Info(int type, int margin, double lon, double lat, double lengthKm, double widthKm, double tipLon, double tipLat) {
+    record Info(int type, int margin, double lon, double lat, double lengthKm, double widthKm, double tipLon, double tipLat) implements java.io.Serializable {
         Info(int type, int margin, double lon, double lat, double lengthKm, double widthKm) {
             this(type, margin, lon, lat, lengthKm, widthKm, lon, lat);
         }
@@ -69,11 +69,11 @@ final class PlanetPeninsulas {
     private final FastNoiseLite w1x, w1y, w1z, w2x, w2y, w2z, e1, e2, e3;
 
     // ---- placement state
-    private final SplittableRandom r;
+    private final transient SplittableRandom r;
     /** Whether the north and the south pole hold a polar continent (features keep further from one). */
     private final boolean polarNorth, polarSouth;
-    private final boolean[] land;
-    private final int[] comp;
+    private boolean[] land;
+    private int[] comp;
     private List<Integer> sizes;
     private double[] areaM;
     private int curId;
@@ -432,6 +432,9 @@ final class PlanetPeninsulas {
         pp.gx = pp.gy = pp.gz = null;
         if (pp.list.isEmpty()) return null;
         pp.finish();
+        // what only the building above needs
+        pp.land = null;
+        pp.comp = null;
         return pp;
     }
 

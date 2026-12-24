@@ -123,6 +123,8 @@ public final class WorldScaleManager {
             WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, currentScale);
         }
         preparedContinents = ContinentSize.current();
+        com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.open(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .normalize().resolve("terrain-diffusion"), settings.options().seed());
         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.startWorld(settings.options().seed());
     }
 
