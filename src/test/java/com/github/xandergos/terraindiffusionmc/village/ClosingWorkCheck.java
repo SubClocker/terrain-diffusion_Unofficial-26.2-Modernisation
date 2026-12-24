@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -9,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.Callable;
@@ -22,7 +24,8 @@ import java.util.stream.Stream;
  * closed while what people have built is worked out. Whoever does that for a chunk that is not begun, or ahead of time, is let
  * go; a second thread that waits for the same thing, for a chunk that is being finished, is told all there is; and nothing half
  * known is written into the world's folder. For every kind of work of {@link WorldChangeCheck}, let go at several places of it.
- * A second argument names the kinds to try, as 4,7.
+ * A second argument names the kinds to try, as 4,7; with {@code closing.at} only at that place, and with {@code closing.keep}, a
+ * folder, the files of a world that is not as it should be are kept there beside those of the undisturbed one.
  */
 public final class ClosingWorkCheck {
     private static int bad;
@@ -53,6 +56,29 @@ public final class ClosingWorkCheck {
             less |= RoadNetwork.missed();
         }
         return (less ? "LESS THAN THERE IS" : "all") + s;
+    }
+
+    /** What {@link #same} said last. */
+    private static String same;
+
+    /** Which files of the world in a folder are not as in the first one; "" when none. */
+    private static String same(Map<String, String> want, Path first, Path a) throws IOException {
+        Map<String, String> now = WorldChangeCheck.files(a);
+        same = WorldChangeCheck.difference(want, now);
+        String keep = System.getProperty("closing.keep");
+        if (!same.isEmpty()) WorldChangeCheck.compare(want, now);
+        if (!same.isEmpty() && keep != null) for (Path p : List.of(first, a)) copy(p, Path.of(keep, p.getFileName().toString()));
+        return same;
+    }
+
+    private static void copy(Path from, Path to) throws IOException {
+        try (Stream<Path> s = Files.walk(from)) {
+            for (Path p : s.filter(Files::isRegularFile).toList()) {
+                Path q = to.resolve(from.relativize(p).toString());
+                Files.createDirectories(q.getParent());
+                Files.copy(p, q, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
     }
 
     private static SettlementIndex.Settlement port;
@@ -93,8 +119,17 @@ public final class ClosingWorkCheck {
             Map<String, String> want = WorldChangeCheck.files(first);
             System.out.println("   the world has the seed " + A + ", and undisturbed " + want.keySet());
 
+            for (int n = 1; n <= Integer.getInteger("closing.again", 1); n++) {   // (what differs without any disturbance is not the closing's doing)
+                Path a = tmp.resolve("again" + n);
+                WorldChangeCheck.open(a, A);
+                WorldChangeCheck.all();
+                WorldChangeCheck.close(a);
+                check("the same world once more, undisturbed" + same(want, first, a), same.isEmpty());
+            }
+
+            int tried = 0;
             for (int kind : args.length > 1 ? Arrays.stream(args[1].split(",")).mapToInt(Integer::parseInt).toArray() : IntStream.range(0, 12).toArray()) {
-                Path x = tmp.resolve("count" + kind);
+                Path x = tmp.resolve("count" + kind + "_" + ++tried);
                 WorldChangeCheck.open(x, A);
                 WorldChangeCheck.Work one = WorldChangeCheck.one(kind);
                 String[] whole = new String[1];
@@ -104,8 +139,9 @@ public final class ClosingWorkCheck {
                 WorldChangeCheck.close(x);
                 check(WorldChangeCheck.KINDS[kind] + ": undisturbed it reads ground " + last + " times and is told " + whole[0], last > 0 && whole[0].startsWith("all"));
                 for (int at : new TreeSet<>(Arrays.asList(1, (last + 2) / 3, (2 * last + 2) / 3, last))) {
+                    if (Integer.getInteger("closing.at", at) != at) continue;
                     boolean ahead = at == 1 || at == last && last < 3;   // the first of them works ahead of time, not for a chunk
-                    Path a = tmp.resolve("a" + kind + "_" + at);
+                    Path a = tmp.resolve("a" + kind + "_" + at + "_" + tried);
                     WorldChangeCheck.open(a, A);
                     WorldChangeCheck.Work w = WorldChangeCheck.one(kind);
                     LocalTerrainProvider.Behind[] b = new LocalTerrainProvider.Behind[1];
@@ -142,10 +178,7 @@ public final class ClosingWorkCheck {
                     WorldChangeCheck.open(a, A);
                     WorldChangeCheck.all();
                     WorldChangeCheck.close(a);
-                    Map<String, String> now = WorldChangeCheck.files(a);
-                    String d = WorldChangeCheck.difference(want, now);
-                    if (!d.isEmpty()) WorldChangeCheck.compare(want, now);
-                    check(how + ": and opened again the world is as if never disturbed" + d, d.isEmpty());
+                    check(how + ": and opened again the world is as if never disturbed" + same(want, first, a), same.isEmpty());
                 }
             }
         } finally {
