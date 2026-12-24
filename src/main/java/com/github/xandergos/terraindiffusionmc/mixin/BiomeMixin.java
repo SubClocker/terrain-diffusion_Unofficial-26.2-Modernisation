@@ -106,7 +106,7 @@ public abstract class BiomeMixin {
     /**
      * Lakes and rivers of the mod's biomes freeze only on a cold day (mean at or below -2 degC) or in a hard frost
      * ({@link WeatherService#mayFreezeAt}); a frosty night in a mild winter lets snow fall but leaves the water open.
-     * Vanilla's own test (air below the snow line) still applies after this.
+     * The salt water of a sea that has no ice in winter never does. Vanilla's own test (air below the snow line) still applies after this.
      */
     @Inject(method = "shouldFreeze(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;Z)Z",
             at = @At("HEAD"), cancellable = true)
@@ -115,7 +115,7 @@ public abstract class BiomeMixin {
         if (!WeatherService.onServerThread() || WeatherService.physicalWorld()) return;   // physical: iceAt decides
         Biome self = (Biome) (Object) this;
         if (!TDBiomeMembership.contains(self) || self.getBaseTemperature() <= 0f || TDBiomeMembership.isSeaIce(self)) return;
-        if (!WeatherService.mayFreezeAt(pos)) cir.setReturnValue(false);
+        if (TDBiomeMembership.isOpenSea(self) || !WeatherService.mayFreezeAt(pos)) cir.setReturnValue(false);
     }
 
     /** Fast water never freezes ({@link RiverIce}): when the world is made ({@code freeze_top_layer}) and in play, legacy and physical weather alike. */

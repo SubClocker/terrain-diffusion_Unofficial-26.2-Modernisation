@@ -187,6 +187,7 @@ final class FloraFields {
         ground = new int[nn];
         current = new int[nn];
         this.ok = compute();
+        cache0 = cache1 = null;      // a kept patch must not keep whole tiles past the tiles' own cache
     }
 
     int k(int x, int z) {

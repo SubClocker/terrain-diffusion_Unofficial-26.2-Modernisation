@@ -165,8 +165,8 @@ SPEEDY reads observed climatologies. A planet has none, so they come from the pl
 |---|---|
 | Land fraction, orography | the map's elevation |
 | Land temperature through the year | the map's temperature, brought to the model's orography with the map's own lapse rate, plus the mod's seasonal cycle (Seasons), half a year apart in the south |
-| Sea surface temperature | the map's sea-level temperature (not below −1.8 °C) plus the mod's sea seasonal cycle |
-| Sea ice | covers the sea as its temperature falls from −1 to −5 °C (albedo 0.6) |
+| Sea surface temperature | the water's temperature on the day, or the ice's where ice covers it ([SeaSurface](#warm-and-cold-streams-of-the-sea)) |
+| Sea ice | the share of ice on the day, from the same place (albedo 0.6) |
 | Snow cover | a prior: full below −3 °C, none above +2 °C; ice sheets (annual mean below −12 °C) all year |
 | Bare-land albedo | a prior: 0.13 (wet) to 0.33 (desert) from the humidity index P/PET |
 | Soil water availability | a prior from the same index |
@@ -441,14 +441,27 @@ Snow deepens through a storm, settles over the following days, and melts from th
 | Trees | Branches catch part of the snow (it shows as a white layer on the leaves, falls off in a day or two of mild weather or wind, and partly evaporates). Under trees there is less snow, and it melts later. |
 | `/td-date` | Moving the date by hand gives the snow of the new date. |
 
-**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most on even ground. Snow evens the ground out: a block that stands out carries less than the flat around it, a hollow and the foot of a step carry more (up to a second block on top of a full one), and what one column loses its neighbours get. The wind of the winter storms scours the tops of boulders and humps, leaves a shallow moat before them and drifts the snow up behind them. Ledges in steep rock keep a thin cover, and snow slopes down towards buildings. Where the bare ground can be walked up, the snow on it can be too. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
+**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most on even ground. Snow evens the ground out: a block that stands out carries less than the flat around it, a hollow and the foot of a step carry more (up to a second block on top of a full one), and what one column loses its neighbours get. The wind of the winter storms scours the tops of boulders and humps, leaves a shallow moat before them and drifts the snow up behind them. Ledges in steep rock keep a thin cover, and snow slopes down towards buildings. Where the bare ground can be walked up, the snow on it can be too, also beside trees, walls and streets, where it lies thin. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
 
 - Snow never replaces anything but air and small wild plants, low shrubs (heather, bilberry, dwarf birch), stones and litter. Those vanish under snow as deep as they are high and come back when it melts.
 - Crops and farmland get no snow. On and against anything built the snow is one layer deep and rises from there; the block before a door counts as built whatever the walls are made of, so the way out of a house is never steep. Against a tree trunk it is two layers.
-- It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow (from about 39°, over at least six blocks).
+- It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow (from about 39°, over at least six blocks). The drop past a wall or the eaves does not count: a terrace is white up to its wall, a roof of turf up to its edge.
+- What you build in winter starts without snow and gets only what falls from then on, up to the depth of the land around it. The count starts anew each autumn, so last winter's house is as white as an old one.
 - A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
+- A dent no deeper than a third of the snow is blown full at the next snowfall, so ground you cleared of its first thin snow does not show later.
+- Build a house in deep snow and the snow at its walls goes down to one layer, bit by bit as the weather goes on.
 - Grass lives on under deep snow.
 - Creatures looking for a way count the snow they would stand on. A bank with three or more layers beside a path is too high to jump onto from it, so they go round; without this, villagers and animals would jump at it for ever. This holds for all creatures, and only in this mod's worlds.
+
+**On roofs and paths.** Stairs, lower slabs, paths and tilled ground cannot carry the game's snow layers, so the snow on them is drawn only: there is no block, and you walk through it.
+
+| Surface | Snow drawn on it |
+|---|---|
+| Lower slabs (flat roofs) | 0.8 of the depth on open ground |
+| Stairs (roofs of 45°) | 0.4 of it: snow slides off steep roofs. Between 30° and 60° the share falls to nothing. This is the rule used by engineers for roof snow, from general knowledge |
+| Paths, tilled ground | As much as one snow layer beside them |
+
+It needs open sky, stays off near lamps and other light, and follows the winter as it deepens and melts. The server tells each player how deep the snow lies around them, so a server without the mod's weather shows bare roofs. Where a resource pack gives a stair or slab another shape, nothing is drawn. Switch: **Snow on Roofs and Paths** in the settings under Grass and Leaves.
 
 The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying; snow that lies still melts. `weather.snowpack.max_layers` sets a lower limit than 8, which then holds in hollows too. **Deep snow** in the mod's settings, or `weather.snowpack=false`, switches the snowpack off for the next time the world is opened: snow is then one layer deep where it snows, and melts as described above.
 
@@ -571,7 +584,7 @@ The weather follows the 365-day calendar (`Seasons`). **The world has one hemisp
 | Part | How |
 |---|---|
 | Temperature cycle | The day's mean temperature runs `A × −cos(2π (day − coldest day) / 365)` around the annual mean. The half-range starts from `1.43 × BIO4 / 100` (for a sine-shaped year). The terrain model's BIO4 depends almost only on the mean temperature (14 °C SD in the cold, 7.6 at 10-15 °C, about 5 above 26 °C), right in cold and temperate climates but too high in the wet tropics and too low in hot deserts, so it is corrected: warm and humid places (sea-level mean 20-25 °C and up, P/PET 0.7-1.4 and up) keep down to 15 % of it (rainforests about 1 K); hot dry places (P/PET under 0.25-0.5) get up to 1.4 times it, but no warmest month above a 38 °C mean; wet temperate places (P/PET 0.8-1.5, mean 4-8 °C and up) keep 65 %. The result: about 13 K in a continental interior, 9-10 K around the Mediterranean, 10 K in a hot desert, 8 K on a wet temperate coast, 1 K in a rainforest. **On a planet** nothing is corrected: the planet map's own BIO4 is put back after the terrain model, so the half-range is simply `1.43 × BIO4 / 100` (at most 30 K; see *The seasons of a planet* below). The coldest day is 27 days after the winter solstice inland, up to 37 days in maritime and tropical climates. |
-| Sea surface | The sea's half-range comes from its own mean temperature, `0.45 × (27 − T)` between 0.7 and 5.5 K (the model's seasonality is a land climate's), coldest on 3 March and warmest in early September; air off the sea damps coasts. |
+| Sea surface | On planets the water swings by 85 % of the half-range of the air over it ([SeaSurface](#warm-and-cold-streams-of-the-sea)). In endless worlds the half-range comes from the sea's own mean temperature, `0.45 × (27 − T)` between 0.7 and 5.5 K (the model's seasonality is a land climate's). Coldest on 3 March and warmest in early September; air off the sea damps coasts. |
 | Warm and cold spells | How far a day strays from its month (standard deviation) is `1.05 × (1 + A)^0.489 × e^(−0.0117 T)` K, with T the season's mean temperature and 13 % less in midsummer: about 1 K in the wet tropics, 3 K in a mild climate, 6-7 K in a Siberian winter. The upside of a hot summer's spells is damped (by up to half above a 28-36 °C day mean). |
 | Mild air brings the snow | Where it is cold it snows and rains when mild, moist air comes in; where it is warm, rain falls on the cooler days. So the spells go with the moist air below 15 °C, the more the colder it is (a correlation of up to 0.6). |
 | Rain season | The share of the time it rains is multiplied by a seasonal factor whose yearly mean is 1. Its strength comes from BIO15, its timing from the climate (`RainSeason`): winter rain where the rain is seasonal and it is warm-temperate and not too continental (Mediterranean); summer rain where it is warm (monsoon, savanna) and, the larger the yearly swing of the temperature, inland; around the turn of the year in mild oceanic climates. A place is a mixture of five kinds of year, each with its wettest day; the weights come from the sea-level temperature, the half-range, P/PET and BIO15 and are fitted to weather stations. **On a planet** the weather also knows how much land the winds from the west and from the east have come over (`LandWind`: along the parallel, land within about 1500 km counts most). That tells the west side of a continent, where storms bring the rain in winter, from the east side with its summer monsoon. In endless worlds what lies so far up the wind is not known before someone goes there, so they use a rule without it. Neither rule uses the latitude. A wet season may rain up to 85 % of the time and a dry season down to 0.2 %; a precomputed gain keeps the year's mean share of rainy time at the climate's. |
@@ -665,79 +678,136 @@ In summer the two partly hid each other; a coast at 66° still had a warmest mon
 
 | | From | Eased in |
 |---|---|---|
-| **Mean** | a table by latitude, and the land over about 2000 km to the west and to the east: mild with open sea west and land east (Norway, southern Alaska), cold the other way round (Labrador, the Sea of Okhotsk) | 40-50° |
+| **Mean** | a table by latitude, and the land over about 2000 km to the west and to the east: mild with open sea west and land east (Norway, southern Alaska), cold the other way round (Labrador, the Sea of Okhotsk) | 28-36° (preview 38: 40-50°) |
+| **Streams of the sea** | [warm along the east side of an ocean](#warm-and-cold-streams-of-the-sea), cold along the west side of the continents nearer the equator (since preview 39) | warm from 38° on, cold at 28-46° |
 | **Swing** | a continentality that is half the land upwind (reach 1500 km, west winds up to 68-78°) and half the land close by in every direction (a bell of 250 km); a sea that freezes counts 0.35: 0.7 while it is frozen, nothing while it melts | 30-42° |
 
 One number for the swing is enough: at all 16 places below the warm and the cold half of the real year are equal within about 1 °C. Ice lowers the yearly mean; it does not make the year lopsided. The side of a polar continent keeps its own cold poleward of 66-74°.
 
-**The sea round a polar continent** has its own row by latitude: 1.5 °C colder than the other side's at 40°, 4 °C at 60°, 5 °C from 70°. The current runs round the continent there and lets no warm water through. The row fades out where most of the ground within 250 km is land. Yearly mean of Earth's sea at 60-64° S: ERA5 −2.4 °C, the old formula −3.0, now −2.5. The row was fitted on Earth south of 38° S, on the only polar continent there is, so it has **no independent check**.
+**The sea round a polar continent** has its own row by latitude: 1.3 °C colder than the other side's at 40°, 2 °C at 50-60°, nothing from 70° (the warm streams, which make up the rest of the difference, end at the current that runs round the continent). The row fades out where most of the ground within 250 km is land. The row was fitted on Earth south of 38° S, on the only polar continent there is, so it has **no independent check**.
 
 Warmest / coldest month at sea level (°C), Earth's coastlines, a cell of about 30 km at each place:
 
-| Place | ERA5 | Before | Now |
-|---|---|---|---|
-| Okhotsk | 15 / −23 | 20 / −31 | 14 / −20 |
-| Magadan | 15 / −22 | 19 / −24 | 13 / −17 |
-| Anadyr | 8 / −20 | 17 / −27 | 13 / −24 |
-| Churchill | 10 / −23 | 19 / −23 | 14 / −18 |
-| Nain | 12 / −17 | 19 / −18 | 12 / −14 |
-| Iqaluit | 8 / −24 | 13 / −19 | 11 / −20 |
-| Bergen | 15 / 2 | 11 / −4 | 13 / 2 |
-| Bodø | 13 / −4 | 25 / −32 | 10 / −12 |
-| Sitka | 16 / 1 | 11 / −1 | 15 / 1 |
-| Nome | 12 / −16 | 23 / −25 | 13 / −15 |
-| Yakutsk | 22 / −36 | 21 / −36 | 19 / −24 |
-| Reykjavík | 11 / −1 | 13 / −17 | 8 / −9 |
-| Tromsø | 13 / −7 | 19 / −32 | 7 / −18 |
-| Petropavlovsk | 16 / −9 | 15 / −8 | 10 / −6 |
-| Halifax | 19 / −4 | 22 / −6 | 17 / 0 |
-| Vladivostok | 20 / −8 | 30 / −7 | 23 / 0 |
+| Place | ERA5 | Before | Preview 38 | Now |
+|---|---|---|---|---|
+| Okhotsk | 15 / −22 | 20 / −31 | 15 / −20 | 16 / −20 |
+| Magadan | 15 / −21 | 19 / −24 | 13 / −17 | 14 / −18 |
+| Anadyr | 8 / −20 | 17 / −27 | 13 / −24 | 14 / −25 |
+| Churchill | 11 / −24 | 20 / −23 | 14 / −18 | 15 / −18 |
+| Nain | 12 / −17 | 20 / −17 | 12 / −14 | 13 / −15 |
+| Iqaluit | 10 / −25 | 10 / −23 | 11 / −20 | 11 / −22 |
+| Bergen | 15 / 2 | 11 / −4 | 13 / 2 | 13 / 1 |
+| Bodø | 12 / −3 | 26 / −31 | 9 / −12 | 11 / 0 |
+| Sitka | 13 / 2 | 12 / 1 | 14 / 2 | 14 / 0 |
+| Nome | 11 / −16 | 23 / −25 | 13 / −15 | 13 / −17 |
+| Yakutsk | 21 / −36 | 21 / −36 | 19 / −24 | 19 / −24 |
+| Reykjavík | 11 / −1 | 13 / −17 | 8 / −9 | 9 / −4 |
+| Tromsø | 13 / −7 | 19 / −32 | 7 / −18 | 8 / −3 |
+| Petropavlovsk | 16 / −9 | 15 / −8 | 10 / −6 | 11 / −6 |
+| Halifax | 19 / −4 | 22 / −6 | 17 / 0 | 18 / −1 |
+| Vladivostok | 21 / −8 | 31 / −7 | 24 / 0 | 22 / −3 |
+| San Francisco | 16 / 11 | 15 / 9 | 16 / 8 | 21 / 12 |
+| Lisbon | 19 / 13 | 14 / 8 | 15 / 8 | 19 / 12 |
+| Rome | 25 / 7 | 17 / 5 | 18 / 5 | 21 / 7 |
+| Cape Town | 18 / 14 | 18 / 12 | 18 / 12 | 20 / 13 |
 
-Typical error over the 16 places: warmest month 6.9 → 3.2 °C, coldest 11.2 → 6.0 °C. They were part of the fit. Fitted on one side of the Earth and tested on the other, the swing is off by 2.7-2.9 °C (before 5.3-6.2). The mean carries over less well: from America to Eurasia 6.7 → 4.8 °C, from Eurasia to America no gain (3.9 → 4.0).
+Typical error over the first 16 places: warmest month 6.8 → 3.0 → 2.6 °C, coldest 11.1 → 6.0 → 4.3 °C. They were part of the fit.
 
 **Against weather stations** (monthly means of 342 stations of NOAA's GHCN-Daily at 30-74°, at sea level; the rule on Earth's coastlines, typical error in °C). The stations were not part of the fit. ERA5, which the rule was fitted to, is shown as the best a map of 30 km cells can do:
 
-| | Before: warmest / coldest month | Now | ERA5 |
-|---|---|---|---|
-| 94 stations on coasts at 50-74° | 6.2 / 12.4 | 1.8 / 5.7 | 1.4 / 2.0 |
-| 187 stations on coasts at 30-74° | 5.7 / 9.0 | 3.3 / 4.9 | 1.3 / 1.8 |
-| 155 stations inland | 5.1 / 8.5 | 3.8 / 5.0 | 1.6 / 2.9 |
+| Warmest / coldest month / year | Before | Preview 38 | Now | Now, fitted on the other side of the Earth | ERA5 (months) |
+|---|---|---|---|---|---|
+| 94 stations on coasts at 50-74° | 6.2 / 12.4 / 5.2 | 1.8 / 5.7 / 3.2 | 1.9 / 4.4 / 2.4 | 2.7 / 4.9 / 3.2 | 1.4 / 2.0 |
+| 187 stations on coasts at 30-74° | 5.7 / 9.0 / 4.3 | 3.3 / 4.9 / 3.1 | 2.3 / 4.0 / 2.1 | 2.9 / 4.5 / 2.8 | 1.3 / 1.8 |
+| 155 stations inland | 5.1 / 8.5 / 4.7 | 3.8 / 5.0 / 3.3 | 2.7 / 4.8 / 2.3 | 3.4 / 5.2 / 2.5 | 1.6 / 2.9 |
 
-The coasts at 50-74° were 3 °C too warm in summer and 8 °C too cold in winter on average; both are now within 0.2 °C. The largest errors left are winters 11-16 °C too cold round the Norwegian Sea (Iceland, East Greenland, Jan Mayen, Vardø) and 10-13 °C too warm on Hudson Bay, in the Ussuri valley and on Hokkaido.
+The column before the last is the honest one for a planet: the numbers for America come from a rule fitted on Europe, Africa and Asia, and the other way round.
+
+### Warm and cold streams of the sea
+
+*Since preview 39.* Westerly winds drive warm water poleward along the **east side of an ocean**: Iceland, Norway and southern Alaska owe it their mild winters. How far it gets depends on the shape of the land (`SeaStreams`):
+
+- **There has to be sea beyond.** A stream flows into an opening as far as there is a wide sea on the pole side that cools the water and takes it. Its length is that sea's area divided by the opening's width. On Earth the rule gives 4100 km south of Iceland, 840 km into the Barents Sea, 300 km through the Bering Sea and 85 km in the Gulf of Alaska, which ends at a coast.
+- **A ring of open sea stops it.** Where a lane of sea runs all round the globe poleward of 40°, the water goes round the pole instead of towards it, as in the Southern Ocean since Drake Passage opened. The rule finds the lane at 58° S on Earth.
+- **The water keeps the warmth of where it comes from**, row by row, mixes with the sea over some 300 km and warms the land downwind, fading over 1100 km. It warms the winter by 40 % more than the summer.
+- **No jumps.** Both conditions are taken at five widths of the opening (120-280 km; lanes twice that) and averaged. Closing Drake Passage cell by cell on Earth warms the southern sea by 3.5 °C in five steps of about 0.7 °C; with a single width it was one jump of 3.4 °C. Ocean models that close it find about 2.5 °C (eddies resolved) to 5.5 °C (not resolved) round Antarctica ([Viebahn et al.](https://arxiv.org/pdf/1510.04141.pdf)). The onset of the circumpolar current turns the gyres that carried the heat poleward into flow round the pole, as in that study.
+
+The stream is worked out once for the whole planet map, with no seam and no start point: turned by 400 columns or mirrored north to south it differs by less than 0.00001 °C. Simple oceans of climate models leave such currents out: the one of the [Generic PCM](https://arxiv.org/html/2604.14342v1), made for other planets, carries heat by the wind's drift and by eddies, but has no gyres and no circumpolar current.
+
+**The cold stream** runs along the west side of the continents at 28-46° (California, Chile, Morocco, the Cape), where the trade winds draw the water away from the shore and deep water comes up. It takes up to 5 °C off the sea next to a wide continent with a wide ocean west of it, fading within 800 km out to sea and 250 km inland. Its strength comes from seven west coasts at 28-54°, sea and shore each: typical error of the yearly mean 2.5 °C in preview 38, 2.0 without the cold stream, 1.4 with it, 1.6 for a coast left out of the fit. Nearer the equator the living climate is the one the terrain model is told, which has cool west coasts of its own from the place in the gyres.
+
+| Yearly mean against ERA5 (°C), shore / sea | Preview 38 | Now |
+|---|---|---|
+| California 32-42° | −3.7 / −1.0 | +0.1 / +2.3 |
+| Oregon to British Columbia 42-54° | +0.5 / +1.2 | +0.9 / +1.3 |
+| Portugal and Galicia 36-44° | −4.4 / −4.2 | −1.0 / −0.7 |
+| Morocco 28-36° | −3.1 / −3.2 | −1.9 / −1.7 |
+| Chile 28-42° S | −0.2 / −0.1 | +1.9 / +1.7 |
+| Namibia and the Cape 28-35° S | −0.7 / 0.0 | −0.1 / +0.9 |
+| Western Australia 28-36° S | −1.9 / −3.1 | −0.7 / −1.8 |
+| Mediterranean 32-44° | −4.2 / −3.7 | −1.3 / −1.9 |
+
+On planet 1669759442707265981 the west shores at 36-40° go from a yearly mean of 13.7 to 16.0 °C, those at 40-44° from 11.6 to 13.7; Earth's have 15.9 and 13.6 (ERA5, sea level).
+
+Western Australia is the one west coast with a warm current (the Leeuwin Current); no rule about the shape of one coast knows that.
+
+**One place for the sea's surface.** `SeaSurface` gives the water's temperature, the share of ice and the temperature of the surface for any day, from the climate of the air over the sea, which already holds the streams. The weather simulation, the planet's circulation, the weather display, the sea-ice biomes and the water that freezes in winter all ask it. The water swings by 85 % of the air's half-range and is coldest in early March. Ice begins where the air's cold season passes a limit and closes over the next 5 °C. Against ERA5, with the air as measured:
+
+| | ERA5 | Before | Now |
+|---|---|---|---|
+| Ice in the north, most / least (million km²) | 13.9 / 4.5 | 17.1 / 9.2 | 14.8 / 3.5 |
+| Ice in the south, most / least | 15.6 / 2.4 | 32.1 / 6.2 | 17.7 / 4.9 |
+| Same place and month (overlap) | | 62 % | 77 % |
+| Half-range of open water at 45-60° (°C) | 2.2 | 5.5 | 2.3 |
+
+These places still work out a sea temperature of their own, on purpose: the sea floor's reefs, atolls and guyots (`PlanetSeaFloor`) and the climate the terrain model is told, because they shape the ground; the first sketch of the map (`ClimateCell`), which is made before the climate exists. Endless worlds know no half-range over the sea and keep the old rule from the warmth alone. Reef biomes need a yearly mean of 22 °C in the living climate, streams included. The Polar Sea biome keeps its ice floes in summer. Real water is about 1.2 °C warmer than the air over it; the game gives it the air's yearly mean.
 
 **What the terrain keeps.** The terrain model is told the old climate, and whatever carves the ground (glaciers, erosion, rivers, coasts, dunes, the ground's fine detail) reads it too, so the relief does not move (`PlanetMap.reliefCorrection`). Such a step gets ground and climate from `WorldPipeline.getRelief`. `ReliefClimateCheck` runs with every build (`gradlew reliefClimateCheck`) and fails when a method around the ground asks for the new climate without being on its list; started with places, it also makes the ground there with two other climates and compares it bit by bit. Everything that lives on the ground reads the new one: biomes, plants, sea ice, weather, farming, villages, the explorer. Rain is unchanged, as the terrain model needs it.
 
 **What changes on the ground.** The game's rules for frost, snow, ice and farming on the climate of two planets (Earth-like, scale 8; ground, rain and rain season unchanged), and on Earth's climate as the yardstick:
 
-| | Planet 1669... | Planet 3997... | Earth |
+| Before preview 38 → preview 38 → now | Planet 1669... | Planet 3997... | Earth |
 |---|---|---|---|
-| Land 50-58°: warmest / coldest month (°C) | 16 / −24 → 17 / −18 | 18 / −24 → 17 / −18 | 18 / −16 |
-| Land 58-66°: warmest / coldest month | 16 / −36 → 15 / −24 | 15 / −37 → 13 / −25 | 15 / −23 |
-| Coasts 50-74°: warmest / coldest month | 8 / −40 → 5 / −25 | 8 / −41 → 6 / −27 | 9 / −22 |
-| Days with frost, land 50-58° | 217 → 210 | 213 → 206 | 179 |
-| Days with frost, land 58-66° | 247 → 236 | 256 → 244 | 223 |
-| Days on which still water freezes, land 58-66° | 221 → 201 | 229 → 211 | 189 |
-| Snow line 50-60° (m) | 3130 → 3170 | 3150 → 3080 | 3130 |
-| Snow line 60-70° (m) | 2350 → 1930 | 2310 → 1830 | 2170 |
-| Land under lasting snow (%) | 11.9 → 12.7 | 10.1 → 10.8 | 10.2 |
-| Sea with ice in winter (% of all sea) | 13.0 → 11.1 | 13.0 → 11.1 | 10.2 |
-| Sea with ice in winter, 58-66° (%) | 81 → 68 | 87 → 68 | 57 |
-| Fit for farming, land 50-58° (0-100) | 28 → 41 | 27 → 45 | 54 |
-| Fit for farming, land 58-66° | 10 → 21 | 7 → 16 | 26 |
+| Land 30-40°: warmest month (°C) | 23 → 23 → 26 | 24 → 24 → 26 | 26 |
+| Land 30-40°: coldest month | 1 → 1 → 4 | 1 → 1 → 4 | 5 |
+| Land 40-50°: warmest month | 21 → 20 → 22 | 20 → 20 → 22 | 22 |
+| Land 40-50°: coldest month | −12 → −10 → −7 | −12 → −9 → −6 | −7 |
+| Land 50-58°: warmest month | 16 → 17 → 18 | 18 → 17 → 18 | 18 |
+| Land 50-58°: coldest month | −24 → −18 → −18 | −24 → −18 → −18 | −16 |
+| Land 58-66°: warmest month | 16 → 15 → 15 | 15 → 13 → 13 | 15 |
+| Land 58-66°: coldest month | −36 → −24 → −23 | −37 → −25 → −25 | −23 |
+| Coasts 50-74°: warmest month | 8 → 5 → 6 | 8 → 6 → 6 | 9 |
+| Coasts 50-74°: coldest month | −40 → −25 → −26 | −41 → −27 → −27 | −22 |
+| Days with frost, all land | 122 → 122 → 116 | 117 → 116 → 110 | 106 |
+| Days with frost, land 30-40° | 89 → 90 → 66 | 83 → 82 → 59 | 64 |
+| Days with frost, land 50-58° | 217 → 210 → 207 | 213 → 206 → 204 | 179 |
+| Days on which still water freezes, land 58-66° | 221 → 201 → 198 | 229 → 211 → 207 | 189 |
+| Snow line 30-40° (m) | 4360 → 4250 → 4740 | 4520 → 4380 → 4790 | 5190 |
+| Snow line 40-50° (m) | 3810 → 3680 → 4050 | 3800 → 3680 → 4070 | 4180 |
+| Snow line 60-70° (m) | 2350 → 1930 → 1920 | 2310 → 1830 → 1860 | 2170 |
+| Land under lasting snow (%) | 11.9 → 12.7 → 12.5 | 10.1 → 10.8 → 10.5 | 10.2 |
+| Sea with ice in winter (% of all sea) | 13.0 → 11.1 → 10.5 | 13.0 → 11.1 → 10.8 | 10.2 |
+| Sea with ice in winter, 58-66° (%) | 81 → 68 → 61 | 87 → 68 → 68 | 57 |
+| Fit for farming, land 30-40° (0-100) | 57 → 57 → 53 | 54 → 55 → 50 | 41 |
+| Fit for farming, land 50-58° | 28 → 41 → 43 | 27 → 45 → 48 | 54 |
+| Fit for farming, land 58-66° | 10 → 21 → 24 | 7 → 16 → 17 | 26 |
 
-Winters become much milder. Summers grow cooler on the coasts and change little inland. The snow line comes down by about 450 m at 60-70° and 130 m at 30-50°. Between 30° N and 30° S nothing changes. The coasts at 50-74° stay cooler in summer than Earth's because about a third of them belong to the polar continent (18 % on Earth). On Earth's own coastline the rule gives a warmest month of 15.6, 13.2 and 8.8 °C at 50-58, 58-66 and 66-74° on the side without a polar continent, where 16.8, 13.9 and 9.2 were measured (sea level). (Rain spread evenly over the year, 4 mm of melt per degree and day, no warm or cold spells.)
+Preview 38 made the winters poleward of 50° much milder and the summers of the coasts there cooler. The rule from 30° on does the same for the land at 30-50°, which was about 2-4 °C too cold: frost, snow line and both months there now come close to Earth's. Between 28° N and 28° S nothing changes on land. The coasts at 50-74° stay cooler than Earth's, in summer because about a third of them belong to the polar continent (18 % on Earth). On Earth's own coastlines preview 38's rule gave the northern coasts a warmest month of 14.7, 13.3 and 7.8 °C at 50-58, 58-66 and 66-74°, where ERA5 has 15.4, 12.8 and 8.7 (sea level). (Rain spread evenly over the year, 4 mm of melt per degree and day, no warm or cold spells.)
 
-**On the map.** The biomes of planet 1669759442707265981 before and after, round an island at 63-81° S and once round the globe. South of 60° the scattered trees and the tundra of the big continents move north by a few hundred kilometres, the conifer forest gives way to mixed forest at its warm edge, and the seas there stay open longer. The island loses its fringe of trees: its shores used to have the summers of an inland place (warmest month 13 °C at 63-66°, now 8) and winters of −26 °C (now −9).
+**On the map.** The biomes of planet 1669759442707265981 before preview 38 and with it, round an island at 63-81° S and once round the globe. South of 60° the scattered trees and the tundra of the big continents move north by a few hundred kilometres, the conifer forest gives way to mixed forest at its warm edge, and the seas there stay open longer. The island loses its fringe of trees: its shores used to have the summers of an inland place (warmest month 13 °C at 63-66°, now 8) and winters of −26 °C (now −9).
 
 ![Biomes before and after the new seasons: a subarctic island and one zone round the globe](../docs/maps/seasons-before-after.png)
 
 **Known gaps.**
 
-- **Northern Norway and Iceland** stay 3-6 °C too cold in summer and 8-11 °C in winter. The Atlantic's overturning warms them, and no rule about the shape of the land knows that. An idea for later: a deep ocean that reaches from the tropics to a sea at the ice edge, on the east side of its basin.
+- **The east coast of Asia and Hudson Bay are too warm in winter.** The coldest month comes out 9 °C too warm on Hudson Bay, 7 °C round Japan and the Ussuri valley and 7 °C on the coast of China (preview 38: 9, 8 and 9); the yearly means are 5, 2.5 and 3.5 °C too warm, the summers within 3 °C. In the Far East the winter monsoon brings Siberia's air over the sea, and Hudson Bay is closed by ice from shore to shore. Three rules were tried (frozen closed seas counted as land, a longer reach of the land's cold, mountains as barriers); each helped one of the places and harmed others, so none is in.
+- **The Norwegian Sea** and Iceland are still 4 °C too cold in winter and 1-2 °C in summer (preview 38: 11 and 3); Vardø, at the far end of the stream, 12 °C in winter.
+- **Greenland's east coast** stays 7 °C too cold in winter, and its ice sheet's cold is not in the numbers for the summer at Tasiilaq (10 °C instead of 5).
+- **California and Chile** have a sea 2 °C too warm now; before preview 39 it was right there, but California's shore and the coasts of southern Europe and Morocco were 3-4 °C too cold.
 - **Eastern Siberia** is 4-5 °C short in its swing. Cold air pools in its basins under the winter high.
 - **Land on a polar continent's side at 40-60°** (Patagonia) stays about 3 °C off in its yearly mean, as before; only its swing is better.
 - **The shores of a polar continent** at 66-74° have summers that are too warm at sea level: 3.5 °C with Earth's coastline, where −4.2 was measured (before: 9.8).
-- **Sea at 62-70°** still swings by about 13 °C where Earth has 8.
+- **Sea at 62-70°** still swings by 11 °C where Earth has 9 (half-range; preview 38: 12).
 - A simple wind-driven ocean (Stommel's) was tried for the currents and matched Earth's sea temperatures worse than the rule it was to replace.
 
 ## Temperature where you stand

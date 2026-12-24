@@ -35,16 +35,23 @@ public final class SurfaceSection {
     private final int[] full = new int[SIDE * SIDE], ground = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], soft = new int[SIDE * SIDE], pins = new int[SIDE * SIDE],
             thick = new int[SIDE * SIDE], mixed = new int[SIDE * SIDE], water = new int[SIDE * SIDE], roof = new int[SIDE * SIDE];
     private final int[] cubes = new int[SIDE * SIDE], others = new int[SIDE * SIDE], natural = new int[SIDE * SIDE];
-    /** The corners that moved, a row along x per (y, z). */
-    private final int[] moved = new int[CORNERS * CORNERS];
+    /** The three bits of the snow in a block, a row along x per (bit, y, z). */
+    private final int[] snow = new int[3 * SIDE * SIDE];
+    /** The corners that moved, a row along x per (y, z), and those where snow of different height meets. */
+    private final int[] moved = new int[CORNERS * CORNERS], uneven = new int[CORNERS * CORNERS];
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
     private int[] data = new int[N * 512];
     private int count;
-    private boolean snowy, deep, anyThick, anyMixed, anyWater, leaves;
+    /** Whether something hangs over open blocks around the corner that is worked out now: 1 yes, -1 no, 0 not looked up yet. */
+    private int cave;
+    private boolean snowy, deep, drifts, hangs, anyThick, anyMixed, anyWater, leaves;
     private final int[] one = new int[N], soil = new int[4], hard = new int[4];
 
     /** Forgets all blocks. */
     public void clear() {
+        if (snowy) {
+            Arrays.fill(snow, 0);
+        }
         snowy = deep = anyThick = anyMixed = anyWater = false;
         Arrays.fill(full, 0);
         Arrays.fill(ground, 0);
@@ -90,8 +97,14 @@ public final class SurfaceSection {
             water[row] |= bit;
             anyWater = true;
         }
-        snowy |= SmoothCells.snow(bits) != 0;
-        deep |= SmoothCells.snow(bits) == SmoothCells.FULL;
+        int layers = SmoothCells.snow(bits);
+        if (layers != 0) {
+            snowy = true;
+            deep |= layers == SmoothCells.FULL;
+            for (int plane = 0; plane < 3; plane++) {
+                snow[plane * SIDE * SIDE + row] |= (layers >> plane & 1) << x + EDGE;
+            }
+        }
     }
 
     /** Whether snow lies in or near the section. */
@@ -144,6 +157,8 @@ public final class SurfaceSection {
         if (anyThick) {
             sort();
         }
+        drifts = snowy && !leaves && drift();
+        hangs = !leaves && hang();
         for (int y = 0; y < CORNERS; y++) {
             for (int z = 0; z < CORNERS; z++) {
                 int r = (y + EDGE) * SIDE + z + EDGE;
@@ -163,6 +178,37 @@ public final class SurfaceSection {
             }
         }
         return count;
+    }
+
+    /** Whether something hangs over open blocks anywhere. */
+    private boolean hang() {
+        int any = 0;
+        for (int r = 0; r < SIDE * (SIDE - 1); r++) {
+            any |= ~full[r] & full[r + SIDE];
+        }
+        return any != 0;
+    }
+
+    /** Finds the corners at which the snow on the ground is not of the same height in all blocks, as {@link SurfaceView#drift} does. */
+    private boolean drift() {
+        int found = 0;
+        for (int y = 1; y < CORNERS; y++) {
+            for (int z = 0; z < CORNERS; z++) {
+                int r = (y + EDGE) * SIDE + z + EDGE, differ = 0;
+                // the tops of the ground north and south of the corner
+                int a = full[r - SIDE - 1] & ~full[r - 1], b = full[r - SIDE] & ~full[r];
+                for (int upper = 0; upper < 2 && (upper == 0 || deep); upper++) {
+                    int lower = r;
+                    for (int plane = 0; plane < 3; plane++, lower += SIDE * SIDE) {
+                        int up = lower + upper * SIDE;
+                        int set = a & snow[up - 1] | b & snow[up], clear = a & ~snow[up - 1] | b & ~snow[up];
+                        differ |= (set | set << 1) & (clear | clear << 1);
+                    }
+                }
+                found |= uneven[y * CORNERS + z] = differ >> EDGE & (1 << CORNERS) - 1;
+            }
+        }
+        return found != 0;
     }
 
     /** Finds the blocks for which {@link SurfaceShape#built} holds, and takes them from the ground to the built ones. */
@@ -239,7 +285,8 @@ public final class SurfaceSection {
         if (rocks > 0) {
             blur(row, x, SurfaceShape.ROCK, SurfaceShape.ROCK_SLOPE, ROCK, ROCK_SLOPE, hard);
         }
-        SurfaceShape.finish(this::isFull, this::isRoof, x, y, z, soil, hard, rocks, solids, pinned, one);
+        cave = 0;
+        SurfaceShape.finish(this::isFull, this::isRoof, this::isCave, x, y, z, soil, hard, rocks, solids, pinned, one);
         if (leaves) {
             SurfaceShape.leafy(this::isFull, x, y, z, soil, one);
         }
@@ -276,9 +323,13 @@ public final class SurfaceSection {
         return moved[y * CORNERS + z];
     }
 
-    /** The ground blocks of a row that are no longer cubes, for having a corner that moved: a bit for each x from 0 to 15. */
+    /** The ground blocks of a row that are no longer cubes, for having a corner that moved or uneven snow on them: a bit for each x from 0 to 15. */
     public int shaped(int y, int z) {
         int i = y * CORNERS + z, m = moved[i] | moved[i + 1] | moved[i + CORNERS] | moved[i + CORNERS + 1];
+        if (drifts) {
+            // snow of different height slopes on level ground as well
+            m |= uneven[i + CORNERS] | uneven[i + CORNERS + 1];
+        }
         return m == 0 ? 0 : (m | m >> 1) & ground[(y + EDGE) * SIDE + z + EDGE] >> EDGE & 0xFFFF;
     }
 
@@ -327,6 +378,19 @@ public final class SurfaceSection {
 
     private boolean isRoof(int x, int y, int z) {
         return (roof[(y + EDGE) * SIDE + z + EDGE] >> x + EDGE & 1) != 0;
+    }
+
+    /** As {@link SurfaceShape} asks for something that hangs over open blocks around a corner. */
+    private boolean isCave(int x, int y, int z) {
+        if (!hangs || cave != 0) {
+            return cave > 0;
+        }
+        int any = 0;
+        for (int r = (y + EDGE - 3) * SIDE + z + EDGE - 2, end = r + 5 * SIDE; r < end; r += SIDE) {
+            any |= ~full[r] & full[r + SIDE] | ~full[r + 1] & full[r + SIDE + 1] | ~full[r + 2] & full[r + SIDE + 2] | ~full[r + 3] & full[r + SIDE + 3];
+        }
+        cave = (any >> x + EDGE - 2 & 15) != 0 ? 1 : -1;
+        return cave > 0;
     }
 
     /** Where the corner's values start in {@link #data()}, or -1 or less for a corner off the surface. */

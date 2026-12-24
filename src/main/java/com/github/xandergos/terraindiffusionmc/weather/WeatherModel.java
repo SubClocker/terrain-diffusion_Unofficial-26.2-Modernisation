@@ -82,7 +82,7 @@ public final class WeatherModel {
      * @param advV     the same towards +z
      * @param season   the season's part of {@code sample.tempAnomaly}: the day's mean against the annual mean on
      *                 land (degC, {@link Seasons#tempOffset})
-     * @param seaSeason the same for the sea surface ({@link Seasons#seaOffset})
+     * @param seaSeason the same for the sea surface ({@link SeaSurface#surface})
      * @param ls       the large-scale precipitation forcing of the physical column ({@link LargeScale}); null only
      *                 from callers that do not ask for it
      */
@@ -540,10 +540,11 @@ public final class WeatherModel {
             swing = Seasons.climateAmplitude(tStd, temp, precip, h);
             float t0 = Seasons.t0(temp, h);
             season = Seasons.tempOffset(doy, swing);
-            seaSeason = Seasons.seaOffset(doy, temp);
+            float seaAir = SeaSurface.airSwing(swing);
+            seaSeason = SeaSurface.surface(doy, temp, seaAir) - temp;
             if (eqBlend) {
                 season = (1 - wS) * Seasons.tempOffset(dN, swing) + wS * Seasons.tempOffset(dS, swing);
-                seaSeason = (1 - wS) * Seasons.seaOffset(dN, temp) + wS * Seasons.seaOffset(dS, temp);
+                seaSeason = (1 - wS) * SeaSurface.surface(dN, temp, seaAir) + wS * SeaSurface.surface(dS, temp, seaAir) - temp;
             }
             float[] land = LandWind.at(x, z);
             regime = Seasons.regime(t0, swing, precip, temp, pCv, land[0], land[1]);

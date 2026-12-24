@@ -200,6 +200,7 @@ public class SurfaceCheck {
         }
         walk(new SurfaceStore(cells));
         snow(cells);
+        drifts(cells);
         System.exit(fails == 0 ? 0 : 1);
     }
 
@@ -282,6 +283,79 @@ public class SurfaceCheck {
         ok(lost == 0, "nothing falls through the ground (" + lost + " of 200)");
         ok(deepest < 1.0e-4, "nothing gets into the ground (deepest " + deepest + ")");
         ok(held < 0.01 * steps, "nothing stops at ground that is no higher than a step (" + held + " times in " + steps + ")");
+    }
+
+    private static void lay(SurfaceStore to, int x, int z, int layers) {
+        int top = highest(x, z);
+        for (int k = 0; k < 2; k++) {
+            int bits = Math.clamp(layers - 8 * k, 1, 8) - 1;
+            if (at(x, top + 1 + k, z) != bits * SmoothCells.SNOW) {
+                put(x, top + 1 + k, z, bits * SmoothCells.SNOW);
+                to.changedSnow(x, top + 1 + k, z, bits * SmoothCells.SNOW);
+            }
+        }
+    }
+
+    /** Snow that is not of the same height everywhere slopes on level ground too; even snow leaves it a cube. All ways to work it out agree, also while it falls and thaws. */
+    private static void drifts(SmoothCells cells) {
+        // level ground in one half
+        for (int bx = 0; bx < N; bx++) {
+            for (int bz = 0; bz < N; bz++) {
+                for (int by = 0; by < H; by++) {
+                    int bits = at(bx, by, bz) & ~(7 * SmoothCells.SNOW);
+                    put(bx, by, bz, bz < 28 ? by <= 15 ? SOIL : 0 : bits);
+                }
+            }
+        }
+        SurfaceStore kept = new SurfaceStore(cells);
+        int cubes = 0, slopes = 0;
+        for (int bx = 4; bx < N - 4; bx++) {
+            for (int bz = 4; bz < 24; bz++) {
+                cubes += kept.open(bx, 15, bz) < 0 ? 1 : 0;
+            }
+        }
+        int all = (N - 8) * 20;
+        ok(cubes == all, "level ground without snow is cubes (" + (all - cubes) + " not)");
+        Random r = new Random(21);
+        int[] layers = new int[N * N];
+        int differ = 0, asked = 0;
+        for (int round = 0; round < 24; round++) {
+            for (int i = 0; i < 700; i++) {
+                int bx = r.nextInt(N), bz = r.nextInt(N), k = bz * N + bx;
+                layers[k] = Math.clamp(layers[k] + (round < 8 ? 1 + r.nextInt(4) : r.nextInt(9) - 4), 0, 16);
+                lay(kept, bx, bz, layers[k]);
+            }
+            SurfaceStore fresh = new SurfaceStore(cells);
+            SurfaceView plain = SurfaceView.direct(cells);
+            for (int bx = 1; bx < N - 1; bx++) {
+                for (int bz = 1; bz < N - 1; bz++) {
+                    int top = highest(bx, bz);
+                    for (int by = Math.max(0, top - 3); by <= top; by++) {
+                        int a = kept.open(bx, by, bz), b = fresh.open(bx, by, bz);
+                        asked++;
+                        differ += a != b ? 1 : 0;
+                        if ((bx + 7 * bz + round) % 9 == 0) {
+                            differ += b != plain.open(bx, by, bz) ? 1 : 0;
+                        }
+                        slopes += bz > 3 && bz < 24 && by == top && a > 0 ? 1 : 0;
+                    }
+                }
+            }
+        }
+        ok(differ == 0, "where snow slopes is known as it falls and thaws (" + differ + " of " + asked + " blocks differ)");
+        ok(slopes > 1000, "uneven snow slopes on level ground (" + slopes + " times)");
+        for (int bx = 0; bx < N; bx++) {
+            for (int bz = 0; bz < N; bz++) {
+                lay(kept, bx, bz, 5);
+            }
+        }
+        cubes = 0;
+        for (int bx = 4; bx < N - 4; bx++) {
+            for (int bz = 4; bz < 24; bz++) {
+                cubes += kept.open(bx, 15, bz) < 0 ? 1 : 0;
+            }
+        }
+        ok(cubes == all, "level ground under even snow is cubes (" + (all - cubes) + " not)");
     }
 
     /** Snow lifts the ground by its layers, also where more of it lies on blocks full of it, and is known as it grows. */
