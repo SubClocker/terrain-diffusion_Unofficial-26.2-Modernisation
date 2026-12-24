@@ -1706,7 +1706,7 @@ public final class LocalTerrainProvider {
         if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
             // (here the ring of one block round the tile is as whole as the tile: dunes are laid on the tile's own blocks only,
             // so after them two tiles would not agree on the blocks along their edge)
-            SingleBlocks.mend(elevOutBig, nearWater, H, W, pixelSizeM);
+            SingleBlocks.mend(elevOutBig, nearWater, rivers == null ? null : rivers.water(), H, W, pixelSizeM);
         }
         // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise
         // be cut and fanned over the sand); biomes still use elevSmooth

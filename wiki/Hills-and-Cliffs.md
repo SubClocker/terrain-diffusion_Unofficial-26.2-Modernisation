@@ -230,7 +230,7 @@ the ground itself is that thin, and rock is only added where most of the blocks 
 A single block that sticks out of a face, with nothing over or under it and one neighbour at its side, is taken away as well: no
 real stone hangs like that.
 
-In new worlds the ground itself is looked through too, after all its shapes are made: a block that stands more than a block's
+In new worlds the ground itself is looked through too, when its shapes are made and before sand and scree are laid on it: a block that stands more than a block's
 height over what is beside it is taken down to it, and a shaft one block wide is filled. Real ground in blocks of the same size
 hardly has them (0.3 to the km² at Grand Canyon and in the Teton Range, two blocks and higher). Whatever is two blocks wide stays, and so
 do the banks of rivers and lakes and the rocks in the sea.

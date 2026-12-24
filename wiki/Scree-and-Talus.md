@@ -90,8 +90,8 @@ least 8 cm per metre, so no more lies there than came down.
   lie on it.
 
 `R` is the scree that has to be added to the ground of the terrain model, which already knows the big talus slopes at its
-30 m. It was set on two places (San Juan Mountains and Grand Canyon) and tested on the others. Measured rates give the
-order of size: 0.45 m in a thousand years for the Redwall limestone of the Grand Canyon (Cole and Mayer 1982), some 5 m
+30 m. It was set on the Teton Range and Canyonlands: with 3 m scree covers 46 % of the ground at the foot of the walls at
+both, on the lidar ground 47 % (with 1.7 m, the first value, 46 and 43 %). Measured rates give the order of size: 0.45 m in a thousand years for the Redwall limestone of the Grand Canyon (Cole and Mayer 1982), some 5 m
 since the last ice age.
 
 The wedge thins out to nothing over the last 60 m towards rivers, which carry the debris off. Beside a lake it rises from

@@ -21,8 +21,8 @@ public final class SingleBlocksCheck {
                 near[r * N + c] = r > 60 && r < 74 ? 1f : 0f;
             }
         }
-        int knob = 20 * N + 20, shaft = 20 * N + 60, bank = 66 * N + 20, stack = 85 * N + 30, fin = 30 * N + 20, boulder = 40 * N + 20, corner = 50 * N + 41, pair = 22 * N + 70;
-        for (int at : new int[] {knob, bank, fin - 1, fin, fin + 1, boulder, boulder + 1, boulder + N, boulder + N + 1}) was[at] += 12f;
+        int knob = 20 * N + 20, shaft = 20 * N + 60, bank = 66 * N + 20, stack = 85 * N + 30, fin = 30 * N + 20, boulder = 40 * N + 20, corner = 50 * N + 41, pair = 22 * N + 70, shore = 12 * N + 20;
+        for (int at : new int[] {knob, bank, shore, fin - 1, fin, fin + 1, boulder, boulder + 1, boulder + N, boulder + N + 1}) was[at] += 12f;
         was[shaft] -= 15f;
         was[stack] = 20f;
         was[corner] = was[corner - 1] + 2f;   // a notch in the rim of the wall
@@ -30,11 +30,16 @@ public final class SingleBlocksCheck {
         was[pair] += 14f;
         was[pair + N + 1] -= 9f;
 
+        short[] water = new short[N * N];
+        java.util.Arrays.fill(water, RiverCarver.NO_WATER);
+        for (int r = 10; r < 15; r++) for (int c = 21; c < 28; c++) water[r * N + c] = 150;   // a lake right beside the block
+
         float[] now = was.clone();
-        SingleBlocks.mend(now, fault ? null : near, N - 2, N - 2, BM);
+        SingleBlocks.mend(now, fault ? null : near, fault ? null : water, N - 2, N - 2, BM);
         is("a knob comes down to what is beside it", now[knob] < was[knob] - 6f && now[knob] > was[knob] - 12f);
         is("a shaft fills up", now[shaft] > was[shaft] + 10f && now[shaft] < was[shaft] + 15f);
         is("a knob on a river's bank stays", now[bank] == was[bank]);
+        is("a knob on a lake's shore stays", now[shore] == was[shore]);
         is("a stack in the sea stays", now[stack] == was[stack]);
         is("a fin one block wide comes down", now[fin - 1] < was[fin - 1] - 6f && now[fin] < was[fin] - 6f && now[fin + 1] < was[fin + 1] - 6f);
         is("a boulder of two by two blocks stays", now[boulder] == was[boulder] && now[boulder + N + 1] == was[boulder + N + 1]);
@@ -48,11 +53,13 @@ public final class SingleBlocksCheck {
             for (int side = 0; side < 2; side++) {
                 int c0 = side == 0 ? 0 : cut - 1, w = side == 0 ? cut + 1 : N - cut + 1;
                 float[] part = new float[N * w], by = new float[N * w];
+                short[] wet = new short[N * w];
                 for (int r = 0; r < N; r++) {
                     System.arraycopy(was, r * N + c0, part, r * w, w);
                     System.arraycopy(near, r * N + c0, by, r * w, w);
+                    System.arraycopy(water, r * N + c0, wet, r * w, w);
                 }
-                SingleBlocks.mend(part, by, N - 2, w - 2, BM);
+                SingleBlocks.mend(part, by, wet, N - 2, w - 2, BM);
                 boolean same = true;
                 for (int r = 1; r < N - 1; r++) for (int c = 1; c < w - 1; c++) same &= part[r * w + c] == now[r * N + c0 + c];
                 is("tiles agree, cut at " + cut + (side == 0 ? ", left" : ", right"), same);

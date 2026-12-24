@@ -12,15 +12,16 @@ final class SingleBlocks {
 
     /** How far (blocks) a block stands over or under what is beside it to be taken for one, and what is left of that. */
     private static final float ALONE = 1.1f, LEFT = 0.6f;
-    /** Nearness to water within which its banks lie: 45 m. */
+    /** Nearness to a river within which its banks lie: 45 m. */
     private static final float BANK = (float) Math.exp(-45 / WaterContext.NEAR_FOLD);
 
     /**
      * Mends the inner H x W blocks of {@code big} ((H + 2) x (W + 2), metres), each judged by the ground as it was, so that
-     * two tiles agree on the blocks along their edge. Rivers, lakes and their banks ({@code near}, nearness to them as
-     * {@link WaterContext#waterNear()}, or null: there are none) and what stands in the sea or at its edge are left alone.
+     * two tiles agree on the blocks along their edge. Rivers and their banks ({@code near}, nearness to them as
+     * {@link WaterContext#waterNear()}, or null: there are none), what stands in water or beside it ({@code water}, its level
+     * over each block, or null) and what stands in the sea or at its edge are left alone.
      */
-    static void mend(float[] big, float[] near, int H, int W, float bm) {
+    static void mend(float[] big, float[] near, short[] water, int H, int W, float bm) {
         int w = W + 2, n = 0;
         int[] at = new int[32];
         float[] to = new float[32];
@@ -34,7 +35,7 @@ final class SingleBlocks {
                 if (count(big, q, w, over) >= 3) t = -third(-hi(big, q, 1), -hi(big, q, w), -hi(big, q, w + 1), -hi(big, q, w - 1)) + LEFT * bm;
                 else if (rises(big, q, w, under) >= 3) t = third(lo(big, q, 1), lo(big, q, w), lo(big, q, w + 1), lo(big, q, w - 1)) - LEFT * bm;
                 else continue;
-                if (sea(big, q, w)) continue;
+                if (sea(big, q, w) || water != null && wet(water, q, w)) continue;
                 if (n == at.length) {
                     at = java.util.Arrays.copyOf(at, 2 * n);
                     to = java.util.Arrays.copyOf(to, 2 * n);
@@ -48,6 +49,11 @@ final class SingleBlocks {
 
     private static boolean sea(float[] z, int q, int w) {
         return Math.min(Math.min(lo(z, q, 1), lo(z, q, w)), Math.min(lo(z, q, w + 1), lo(z, q, w - 1))) <= 0f;
+    }
+
+    private static boolean wet(short[] water, int q, int w) {
+        short none = RiverCarver.NO_WATER;
+        return water[q] != none || water[q - 1] != none || water[q + 1] != none || water[q - w] != none || water[q + w] != none;
     }
 
     private static int count(float[] z, int q, int w, float below) {
