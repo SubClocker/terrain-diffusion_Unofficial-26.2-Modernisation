@@ -30,7 +30,9 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class RoadTile {
     /** Rows of chunk columns along an edge, and the blocks over which a road comes to the common level. */
-    private static final int ROW = 16, FADE = 10, LAKE = 48;
+    private static final int ROW = 16, FADE = 10;
+    /** Over more water than this no road goes on a low deck. */
+    static final int LAKE = 48;
     private static final int MAX_TILES = 48;
     private static final ConcurrentHashMap<Long, CompletableFuture<RoadTile>> CACHE = WorldCaches.kept(new ConcurrentHashMap<>());
     static final RoadTile EMPTY = new RoadTile(0, 0);
@@ -126,6 +128,9 @@ final class RoadTile {
     /** The version of the tile for the row of chunks along each edge, made when the first of them is drawn. */
     private final Overlay.Baked[] rows = new Overlay.Baked[4];
 
+    /** Whether something was missing when it was made; no other tile is made of it, and it is not kept. */
+    private boolean less;
+
     private RoadTile(int x0, int z0) {
         this.x0 = x0;
         this.z0 = z0;
@@ -164,15 +169,22 @@ final class RoadTile {
                 int before = RoadNetwork.misses();
                 try {
                     r = build(tx, tz);
-                    if (RoadNetwork.misses() != before || !h.still()) CACHE.remove(k, mine);   // the list could not be read, or another world was opened
+                    if (RoadNetwork.misses() == before && h.still()) RoadBook.note(h, tx, tz, r);   // (a tile that lacks something is not written down)
                 } catch (RuntimeException e) {
                     org.slf4j.LoggerFactory.getLogger(RoadTile.class).warn("Laying the roads of tile {}, {} failed", tx, tz, e);
                 } finally {
+                    if (RoadNetwork.misses() != before || !h.still()) {   // the list or the ground could not be read, or another world was opened
+                        CACHE.remove(k, mine);
+                        if (r == EMPTY) r = new RoadTile(tx, tz);
+                        r.less = true;
+                    }
                     mine.complete(r);
                 }
             }
         }
-        return f.join();
+        RoadTile r = f.join();
+        if (r.less) SettlementIndex.miss();   // whoever made it: what is worked out from it is not to be kept either
+        return r;
     }
 
     /** The roads around a block if their tile is known, else null (never makes it). */
@@ -188,6 +200,18 @@ final class RoadTile {
         int T = t.w;
         for (int c = Math.max(z0, z - pad); c <= Math.min(z0 + T - 1, z + pad); c++)
             for (int a = Math.max(x0, x - pad); a <= Math.min(x0 + T - 1, x + pad); a++) if (kind[(c - z0) * T + a - x0] != Layout.NONE) return true;
+        return false;
+    }
+
+    /** Whether a road leaves the tile over one of its edges (0 west, 1 east, 2 north, 3 south) right beside a column there; not one that runs along the edge. */
+    boolean crosses(int x, int z, int edge) {
+        for (Pass p : passes)
+            for (int k = 0; k < 2; k++) {
+                End e = k == 0 ? p.in : p.out;
+                if (e == null || e.edge != edge || p.line == null) continue;
+                double away = edge < 2 ? e.z - z - 0.5 : e.x - x - 0.5, over = Math.abs(edge < 2 ? Math.cos(e.heading) : Math.sin(e.heading));
+                if (over > 0.45 && Math.abs(away) < (p.line.p.half + 6.5) / over) return true;
+            }
         return false;
     }
 
@@ -221,10 +245,8 @@ final class RoadTile {
                 any = true;
             }
         Overlay.Baked o = version(cx, cz);
-        if (o.touches(chunkX, chunkZ)) {
-            o.draw(sink, chunkX, chunkZ);
-            any = true;
-        }
+        o.draw(sink, chunkX, chunkZ);   // (also where the road only comes close: a pool there may not run onto it)
+        any |= o.touches(chunkX, chunkZ);
         for (Spawn s : spawns) if (sink.writable(s.x, s.z)) sink.spawnAnimal(s.x + 0.5, s.y, s.z + 0.5, s.type);
         return any;
     }
@@ -458,6 +480,7 @@ final class RoadTile {
                 q.slopeCost = 9;
                 q.turnCost = 10;
                 q.maxWork = 7;
+                q.bend = 8;
             }
             case RoadNetwork.TRUNK -> {
                 q.half = 2.7;
@@ -468,6 +491,7 @@ final class RoadTile {
                 q.slopeCost = 8;
                 q.turnCost = 9;
                 q.maxWork = 6;
+                q.bend = 8;
             }
             case RoadNetwork.ROAD -> {
                 q.half = 1.6;
@@ -479,7 +503,7 @@ final class RoadTile {
             default -> {
                 q.half = 1;
                 q.grade = 0.24;
-                q.gradeLimit = 0.95;
+                q.gradeLimit = 0.68;   // stairs in rows along the grid climb no steeper than that, seen along a way that runs aslant
                 q.maxSpan = 34;
                 q.maxGap = 40;
                 q.slopeCost = 4;
@@ -496,12 +520,19 @@ final class RoadTile {
         int T = t.w;
         short[] who = new short[T * T];   // 1 + index of the way that has painted a column
         float[] lvl = new float[T * T];
+        boolean[] rail = new boolean[T * T];   // the sides of the bridges: nobody comes onto a deck through its parapet
+        boolean[] force = new boolean[1];
+        float[][] dear = new float[1][];
         List<SettlementIndex.Placed> near = SettlementIndex.near(x0 + T / 2, z0 + T / 2, T);
         double[] reach = near.stream().mapToDouble(s -> s.s().coreRadius() + RoadNetwork.JOINT - 12).toArray();
+        boolean[] quiet = MonasteryStand.quiet(t);
         for (Pass p : passes) {
-            Route.Params q = params(p.link().cls);
+            Route.Params q = CastleRoads.is(p.link().b) ? CastleRoads.params(p.link().cls) : params(p.link().cls);
             Route.Cost cost = (x, z) -> {
                 float c = who[t.i(x, z)] != 0 ? 0f : ways.isEmpty() ? 0f : 0.45f;
+                if (rail[t.i(x, z)]) c = force[0] ? 12f : Float.POSITIVE_INFINITY;
+                if (dear[0] != null) c += dear[0][t.i(x, z)];
+                if (quiet != null && quiet[t.i(x, z)]) c += 6;
                 for (int k = 0; k < reach.length; k++) {
                     double dx = x - near.get(k).x(), dz = z - near.get(k).s().z(), r = reach[k];
                     if (Math.abs(dx) >= r || Math.abs(dz) >= r) continue;   // so is the distance
@@ -510,6 +541,8 @@ final class RoadTile {
                 }
                 return c;
             };
+            force[0] = false;
+            dear[0] = null;
             double[] a = start(p.in, 1), b = start(p.out, -1);
             Route r = a == null || b == null ? null : Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
             if (r == null && a != null && b != null) {
@@ -522,8 +555,8 @@ final class RoadTile {
                 // if need be through the water on a deck.
                 if (a == null) a = new double[]{p.in.x, p.in.z, p.in.y};
                 if (b == null) b = new double[]{p.out.x, p.out.z, p.out.y};
-                q.wade = true;
-                q.gradeLimit = 1;
+                q.wade = force[0] = true;
+                q.gradeLimit = 0.68;
                 r = Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
                 if (r == null) r = Route.find(t, q, a[0], a[1], Double.NaN, b[0], b[1], Double.NaN, cost);
                 if (r != null) notes.add("a road of class " + p.link().cls + " wades from " + (int) a[0] + "," + (int) a[1] + " to " + (int) b[0] + "," + (int) b[1]);
@@ -532,9 +565,18 @@ final class RoadTile {
                 notes.add("no way for a road of class " + p.link().cls + " from " + (int) a[0] + "," + (int) a[1] + " to " + (int) b[0] + "," + (int) b[1]);
                 continue;
             }
+            // no short cut from one bend of an older road up to the next where it would be steeper than any stairs
+            for (int k = 0; k < 3 && scarps(who, lvl, r, q.gradeLimit, dear); k++) {
+                Route o = Route.find(t, q, a[0], a[1], p.in.heading, b[0], b[1], p.out.heading, cost);
+                if (o == null) break;
+                r = o;
+            }
             p.line = r;
-            // where it runs on an older road, that one's level
-            for (int i = 0; i < r.n; i++) if (on(who, r, i)) r.y[i] = lvl[cell(r, i)];
+            // where it runs on an older road, that one's level; elsewhere the ground's or the water's until it is graded below
+            for (int i = 0; i < r.n; i++) {
+                int c = cell(r, i);
+                r.y[i] = who[c] != 0 ? lvl[c] : t.wy[c] == Terrain.DRY ? t.g[c] : Math.max(t.g[c], t.wy[c]);
+            }
             double rate = (p.arc1 - p.arc0) / Math.max(1, r.length());
             boolean[] lake = r.lakes(LAKE);
             // the tile beyond the edge has seen the open water too and lays nothing over it
@@ -552,6 +594,8 @@ final class RoadTile {
                 int from = from0 ? i : Math.max(0, i - 1), to = to0 ? j : Math.min(r.n - 1, j + 1);
                 boolean first = i == 0, last = j == r.n - 1;
                 if (to - from < 4 && !(first && last)) {
+                    // (nothing is laid here: from the one road straight over to the other)
+                    if (!from0 && !to0) for (int k = i; k <= j; k++) r.y[k] = r.y[from] + (r.y[to] - r.y[from]) * (k - from) / Math.max(1, to - from);
                     i = j + 1;
                     continue;
                 }
@@ -563,9 +607,30 @@ final class RoadTile {
                 w.shore1 = to0 || last && p.out.open;
                 ways.add(w);
                 paint(who, lvl, w);
+                rails(rail, w);
                 i = j + 1;
             }
         }
+    }
+
+    /** Whether a road leaves an older one and comes back to it steeper than it may climb; the ground of such short cuts is made dear. */
+    private boolean scarps(short[] who, float[] lvl, Route r, double most, float[][] dear) {
+        boolean any = false;
+        for (int i = 1, from = -1; i < r.n; i++) {
+            boolean on = on(who, r, i), was = on(who, r, i - 1);
+            if (was && !on) from = i - 1;
+            if (was || !on || from < 0) continue;
+            if (Math.abs(lvl[cell(r, i)] - lvl[cell(r, from)]) > (most + 0.05) * (r.s[i] - r.s[from])) {
+                any = true;
+                if (dear[0] == null) dear[0] = new float[who.length];
+                for (int j = from + 1; j < i; j++) {
+                    int cx = (int) Math.floor(r.x[j]), cz = (int) Math.floor(r.z[j]);
+                    for (int z = cz - 3; z <= cz + 3; z++) for (int x = cx - 3; x <= cx + 3; x++) if (t.in(x, z) && who[t.i(x, z)] == 0) dear[0][t.i(x, z)] = 12;
+                }
+            }
+            from = -1;
+        }
+        return any;
     }
 
     private int cell(Route r, int i) {
@@ -590,6 +655,22 @@ final class RoadTile {
                     lvl[k] = (float) w.level[i];
                 }
         }
+    }
+
+    /** Marks the columns along both sides of a way's bridges, up to two blocks before their ends. */
+    private void rails(boolean[] rail, Way w) {
+        double h = w.r.p.half;
+        int R = (int) Math.ceil(h + 1.6);
+        for (Route.Span sp : w.r.spans)
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = pass == 0 ? sp.i0() + 2 : Math.max(0, sp.i0() - 3); i <= (pass == 0 ? sp.i1() - 2 : Math.min(w.r.n - 1, sp.i1() + 3)); i++) {
+                    int cx = (int) Math.floor(w.r.x[i]), cz = (int) Math.floor(w.r.z[i]);
+                    for (int z = cz - R; z <= cz + R; z++)
+                        for (int x = cx - R; x <= cx + R; x++) {
+                            double d = Math.hypot(x + 0.5 - w.r.x[i], z + 0.5 - w.r.z[i]);
+                            if (t.in(x, z) && d <= (pass == 0 ? h + 1.6 : h - 0.2)) rail[t.i(x, z)] = pass == 0;
+                        }
+                }
     }
 
     /**
@@ -629,7 +710,7 @@ final class RoadTile {
         for (int k = 0; k < 60; k++) {
             int c = t.i(x + dx * k, z + dz * k);
             if (t.sea[c]) return -1;
-            if (dw[c] > 5) return k;
+            if (dw[c] > (k == 0 ? 2 : 5)) return k;   // the crossing itself may lie on the bank
         }
         return -1;
     }

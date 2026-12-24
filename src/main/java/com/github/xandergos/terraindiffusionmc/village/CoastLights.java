@@ -172,7 +172,7 @@ public final class CoastLights {
         return s.livelihood().bySea() || s.kind() == SiteKind.RIVER_MOUTH || s.kind() == SiteKind.HARBOUR;
     }
 
-    private static double wealth(int houses) {
+    static double wealth(int houses) {
         return Math.min(1, 0.1 + houses / 50.0);
     }
 
@@ -569,6 +569,18 @@ public final class CoastLights {
                 write(out, r.harbours.get(k));
             }
         });
+    }
+
+    /** Whether a light of a region as it is kept, with its house and landing, may lie in a box. */
+    static boolean kept(DataInputStream in, Home h, SavedThings.Box b) throws IOException {
+        Region r = read(in, h);
+        for (int k = 0; k < RC * RC; k++) {
+            Light l = r.lights.get(k);
+            Site s = r.sites.get(k), q = r.harbours.get(k);
+            if (s != null && s != NO_SITE && b.near(s.x, s.z, LightStand.BOX) || q != null && q != NO_SITE && b.near(q.x, q.z, LightStand.BOX)) return true;
+            if (l != null && l != NO_LIGHT && s == null && b.near(l.x, l.z, reach() + LightStand.BOX)) return true;
+        }
+        return false;
     }
 
     private static void write(DataOutputStream out, Light l) throws IOException {

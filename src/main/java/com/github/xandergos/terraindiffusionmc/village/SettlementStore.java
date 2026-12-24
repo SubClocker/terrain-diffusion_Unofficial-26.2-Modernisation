@@ -42,7 +42,11 @@ final class SettlementStore {
     }
 
     private static final int MAGIC = 0x54445356;
-    /** Counted up whenever the rules of the list or this format change. */
+    /**
+     * Counted up when none of the lists may be used any more, of settlements, lights, monasteries and castles alike: then
+     * every world decides them anew, and a village that is half explored may come out otherwise. Where only one kind changes
+     * it gets a number of its own at the start of its data, as the monasteries have ({@code Monasteries.FORM}).
+     */
     private static final int VERSION = 6;
     /** Seconds after which changes are written. */
     private static final int DELAY = 3;
@@ -55,7 +59,7 @@ final class SettlementStore {
     }
 
     /** The files written beside those they are to replace. */
-    private static final Pattern FRESH = Pattern.compile("[lmr]\\.-?\\d+\\.-?\\d+\\.dat\\.new");
+    private static final Pattern FRESH = Pattern.compile("[clmrw]\\.-?\\d+\\.-?\\d+\\.dat\\.new");
 
     /** Keeps the list in {@code folder} from now on; null: nowhere. Writes what is waiting for the folder before first. */
     static synchronized void open(Path folder) {
@@ -81,7 +85,22 @@ final class SettlementStore {
         return h.dir() == null ? null : h.dir().resolve(kind + "." + rx + "." + rz + ".dat");
     }
 
-    /** What is kept of a region of world {@code h}, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast. */
+    /** Roads that stand do so whatever the rules for new ones are by now. */
+    private static int version(char kind) {
+        return kind == 'w' ? RoadBook.VERSION : VERSION;
+    }
+
+    /** Whether there is a file for a region, read or not. */
+    static boolean kept(char kind, int rx, int rz, Home h) {
+        Path f = file(h, kind, rx, rz);
+        return f != null && Files.exists(f);
+    }
+
+    private static long stamp(char kind, Home h) {
+        return kind == 'w' ? 0 : h.stamp();
+    }
+
+    /** What is kept of a region of world {@code h}, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast, 'm' its monasteries, 'c' its castles, 'w' the roads that stand. */
     static <T> T load(char kind, int rx, int rz, Home h, Reader<T> reader) {
         Path f = file(h, kind, rx, rz);
         if (f == null) return null;
@@ -92,16 +111,58 @@ final class SettlementStore {
             crc.update(b, 0, b.length - 8);
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(b));
             if (in.readInt() != MAGIC) throw new IOException("not a list of settlements");
-            if (in.readInt() != VERSION || in.readLong() != h.stamp()) return null;   // other rules or settings
+            if (in.readInt() != version(kind) || in.readLong() != stamp(kind, h)) return null;   // other rules or settings
             DataInputStream end = new DataInputStream(new ByteArrayInputStream(b, b.length - 8, 8));
             if (end.readLong() != crc.getValue()) throw new IOException("wrong checksum");
             return reader.read(in);
         } catch (NoSuchFileException e) {
             return null;
         } catch (IOException | RuntimeException e) {
-            LoggerFactory.getLogger(SettlementStore.class).warn("The list of settlements in {} is damaged and is made anew: {}", f, e.toString());
+            LoggerFactory.getLogger(SettlementStore.class).warn((kind == 'w' ? "The roads kept in {} are damaged and left as they are; nobody travels there once the world is opened again: {}" : "The list of settlements in {} is damaged and is made anew: {}"), f, e.toString());
             return null;
         }
+    }
+
+    /**
+     * The data of one file of a folder of lists, whether that world is open or not, as it stands on the disk or waits to be
+     * written; null where there is none, or a list that is decided anew because its rules or settings are others. Works out
+     * nothing and waits for nobody but the thread that writes the files. Roads of another form can not be told, so they
+     * count as a damaged file.
+     */
+    static DataInputStream look(Path folder, char kind, int rx, int rz) throws IOException {
+        Path f = folder.resolve(kind + "." + rx + "." + rz + ".dat");
+        byte[] b = null;
+        synchronized (SettlementStore.class) {   // (between the two places while it is written)
+            Writer w = WAITING.get(f);
+            if (w != null) {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream(4096);
+                w.write(new DataOutputStream(bytes));
+                b = bytes.toByteArray();
+            }
+        }
+        int end = 0;
+        if (b == null) {
+            try {
+                b = Files.readAllBytes(f);
+            } catch (NoSuchFileException e) {
+                return null;
+            }
+            end = 8;
+            if (b.length < 24) throw new IOException(f + " is too short");
+            CRC32 crc = new CRC32();
+            crc.update(b, 0, b.length - end);
+            if (new DataInputStream(new ByteArrayInputStream(b, b.length - end, end)).readLong() != crc.getValue()) throw new IOException(f + " has a wrong checksum");
+        }
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(b, 0, b.length - end));
+        if (in.readInt() != MAGIC) throw new IOException(f + " is no list of settlements");
+        int version = in.readInt();
+        long stamp = in.readLong();
+        if (version != version(kind)) {
+            if (kind == 'w') throw new IOException(f + " has roads of another form");
+            return null;
+        }
+        Home h = Home.now();   // (the settings of a world that is not open are not known: then its lists count)
+        return kind != 'w' && folder.equals(h.dir()) && h.stamp() != Long.MIN_VALUE && stamp != h.stamp() ? null : in;
     }
 
     /**
@@ -113,8 +174,8 @@ final class SettlementStore {
         if (f == null) return;
         Writer all = out -> {
             out.writeInt(MAGIC);
-            out.writeInt(VERSION);
-            out.writeLong(h.stamp());
+            out.writeInt(version(kind));
+            out.writeLong(stamp(kind, h));
             writer.write(out);
         };
         if (h != Home.now()) {

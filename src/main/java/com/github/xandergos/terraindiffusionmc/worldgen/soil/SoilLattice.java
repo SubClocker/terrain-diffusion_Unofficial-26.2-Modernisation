@@ -50,6 +50,11 @@ final class SoilLattice {
     private SoilLattice() {
     }
 
+    /** Blocks round a chunk within which {@link #values} reads the terrain: the wider ring of the curvature, or the search for water. */
+    static int reach() {
+        return Math.max(48, Math.max(3, (int) Math.round(120.0 / SoilInputs.metresPerBlock())));
+    }
+
     static Values values(int x, int z) {
         int cx = x >> 4, cz = z >> 4;
         long st = LocalTerrainProvider.cacheStamp();

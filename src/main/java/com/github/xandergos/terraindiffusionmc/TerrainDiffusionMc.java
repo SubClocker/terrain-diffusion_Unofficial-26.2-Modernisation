@@ -84,6 +84,9 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.trees.TreeSeeds.register();
         com.github.xandergos.terraindiffusionmc.trees.FallingTree.register();
         com.github.xandergos.terraindiffusionmc.trees.LivingTrees.register();
+        com.github.xandergos.terraindiffusionmc.village.ClearAir.register();
+        // worlds made before the deltas: a river mouth where something of a settlement stands keeps its older form
+        com.github.xandergos.terraindiffusionmc.world.KeptMouths.things(com.github.xandergos.terraindiffusionmc.village.SavedThings::in);
         // settlements (in place of vanilla villages): drawn at the surface-structures step in every biome of the mod
         registerFeature("settlement", new com.github.xandergos.terraindiffusionmc.village.SettlementFeature());
         BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
@@ -181,6 +184,7 @@ public class TerrainDiffusionMc implements ModInitializer {
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.close();
             com.github.xandergos.terraindiffusionmc.village.SettlementBook.close();
             com.github.xandergos.terraindiffusionmc.village.TownMap.open(null);
+            com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.close();
             WorldScaleManager.resetAfterServer();
             LocalTerrainProvider.closeWorld();
             WeatherService.stop();

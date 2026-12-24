@@ -40,6 +40,8 @@ final class QuayLife {
     private final Direction al, sea;
     /** Along the quay: the edge is open towards the water, for steps, ladders, jetties and boats. */
     private final boolean[] open;
+    /** Where a lamp stands in the line of the edge. */
+    private final boolean[] lamp;
     private final Reach[] reach;
     private int cranes, scales, jetties;
 
@@ -55,6 +57,7 @@ final class QuayLife {
         sea = q.sea;
         open = new boolean[q.a1 - q.a0 + 1];
         reach = new Reach[open.length];
+        lamp = new boolean[open.length];
     }
 
     /** Stage and upkeep of a quay; the only place where they are set. */
@@ -79,14 +82,14 @@ final class QuayLife {
         return q.at(a) && (b == Layout.QUAY || b == Layout.QUAY_EDGE) && !l.taken(x(a, k), z(a, k)) && !f.over(x(a, k), z(a, k));
     }
 
-    /** Whether {@code len} by {@code deep} columns are free from row {@code back} on, level, with room to pass behind. */
+    /** Whether {@code len} by {@code deep} columns are free from row {@code back} on, level, clear of trunks, with room to pass behind. */
     private boolean fits(int a, int len, int back, int deep) {
         int y = q.lvAt(a);
         if ((y & 1) != 0) return false;
         for (int e = a; e < a + len; e++) {
             int w = q.frontAt(e);
             if (w != q.frontAt(a) || q.lvAt(e) != y) return false;
-            for (int k = 0; k < deep; k++) if (!is(e, w - back + k) || l.lv[l.t.i(x(e, w - back + k), z(e, w - back + k))] != y) return false;
+            for (int k = 0; k < deep; k++) if (!is(e, w - back + k) || l.trunk(x(e, w - back + k), z(e, w - back + k)) || l.lv[l.t.i(x(e, w - back + k), z(e, w - back + k))] != y) return false;
             int free = 0;
             for (int k = back + 1; k < 9; k++) {
                 int cx = x(e, w - k), cz = z(e, w - k);
@@ -139,6 +142,7 @@ final class QuayLife {
         }
         lamps(lo, hi);
         odds(lo, hi);
+        gaps(lo, hi);
         edge(lo, hi);
         face(lo, hi);
         ashore();
@@ -154,6 +158,37 @@ final class QuayLife {
             Wares.odd(l, x(e, w), z(e, w), q.yAt(a), al, len, !q.river, q.stage, pal, r.own());
             a += len + (q.stage < 3 ? 2 + (int) (r.next() * 4) : 4 + (int) (r.next() * 11));
         }
+    }
+
+    /**
+     * Where a stretch found no room for what it is for, as on a bank that runs askew, single things break the long empty row:
+     * a bush in the ground where one sits and strolls, else what lies about on a quay.
+     */
+    private void gaps(int lo, int hi) {
+        for (int a = lo, since = lo; a <= hi; a++) {
+            if (stands(a)) since = a;
+            if (a - since < 9) continue;
+            for (int e = a - 3; e <= a; e++) {
+                if (rows == 1 && open[e - q.a0] || !fits(e, 1, rows - 1, 1)) continue;
+                int w = q.frontAt(e) - rows + 1;
+                Reach k = reach[e - q.a0];
+                if (q.stage >= 2 && (k == Reach.SEATS || k == Reach.TREES || k == Reach.TAVERN || k == Reach.BARE)) Greens.bed(l, x(e, w), z(e, w), q.yAt(e), al, 1, pal, f.p.tAnn, r.own());
+                else Wares.odd(l, x(e, w), z(e, w), q.yAt(e), al, 1, !q.river, q.stage, pal, r.own());
+                l.take(x(e, w), z(e, w));
+                since = e;
+                break;
+            }
+        }
+    }
+
+    /** Whether anything stands on the quay at a place along it. */
+    private boolean stands(int a) {
+        if (!q.at(a)) return true;
+        for (int k = 0, y = q.yAt(a); k < q.deep; k++) {
+            BlockState s = l.o.get(x(a, q.frontAt(a) - k), y, z(a, q.frontAt(a) - k));
+            if (s != null && !s.isAir()) return true;
+        }
+        return false;
     }
 
     private void gap(int a, int b) {
@@ -252,7 +287,7 @@ final class QuayLife {
     private void moor(int a, int b, int most) {
         for (int k = 0, done = 0; k < 6 && done < most; k++) {
             int at = a + 3 + (int) (r.next() * Math.max(1, b - a - 6));
-            if (!q.at(at)) continue;
+            if (!q.at(at) || shaded(at - 2, at + 2)) continue;
             if (!f.boat(q, at, q.frontAt(at) + 2, al, (int) (r.next() * 8))) continue;
             done++;
             gap(at - 1, at + 1);
@@ -317,28 +352,38 @@ final class QuayLife {
             if (c == NO) return;
             bench(c);
             // between the benches a tree with room to pass behind it, else a bush in the ground
-            if (q.stage >= 2 && r.next() < 0.6 && fits(c + 3, 1, rows > 1 ? 1 : 0, 1)) {
-                int w = q.frontAt(c + 3) - (rows > 1 ? 1 : 0), y = q.yAt(c + 3);
-                if (q.stage >= 3 && Things.treeOf(pal, false, 0.5) != Things.Tree.NONE && f.room(x(c + 3, w), z(c + 3, w), 4)) {
-                    Greens.pit(l, x(c + 3, w), z(c + 3, w), y, q.stage, pal);
-                    Things.tree(l, x(c + 3, w), z(c + 3, w), y, Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)), Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
-                } else Greens.bed(l, x(c + 3, w), z(c + 3, w), y, al, 1, pal, f.p.tAnn, r.own());
+            if (q.stage >= 2 && r.next() < 0.6 && fits(c + 4, 1, rows > 1 ? 1 : 0, 1)) {
+                int w = q.frontAt(c + 4) - (rows > 1 ? 1 : 0), y = q.yAt(c + 4);
+                if (q.stage >= 3 && stands(c + 4, w, y) && KeptTree.grows(l, x(c + 4, w), z(c + 4, w), Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)))) {
+                    Greens.pit(l, x(c + 4, w), z(c + 4, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
+                    Things.tree(l, x(c + 4, w), z(c + 4, w), y, Things.treeOf(pal, false, SettlementIndex.unit(q.cx * 31L + q.cz)), Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
+                } else Greens.bed(l, x(c + 4, w), z(c + 4, w), y, al, 1, pal, f.p.tAnn, r.own());
             }
-            from = c + 6 + (int) (r.next() * 4);
+            from = c + 7 + (int) (r.next() * 4);
         }
+    }
+
+    /** Whether a tree has room for its bed, clear of what stands about, and a cart its way behind it. */
+    private boolean stands(int a, int w, int y) {
+        int x = x(a, w), z = z(a, w);
+        for (int e = Math.max(q.a0, a - 2); e <= Math.min(q.a1, a + 2); e++) if (open[e - q.a0]) return false;   // a boat lies there, or steps go down
+        return f.room(x, z, 4) && l.alone(x, z) && !f.stall(x, z) && !f.faces(x, z) && Greens.sits(l, x, z, y);
     }
 
     private void trees(int a, int b) {
         Things.Tree k = Things.treeOf(pal, r.next() < 0.5, r.next());
         if (k == Things.Tree.FRUIT) k = Things.treeOf(pal, true, 0.5);
-        int gap = 6 + (int) (r.next() * 3);
+        int gap = 7 + (int) (r.next() * 3);
         for (int c = a + 2; c < b - 1; c += gap) {
-            if (fits(c, 1, rows > 1 ? 1 : 0, 1)) {
-                int w = q.frontAt(c) - (rows > 1 ? 1 : 0), y = q.yAt(c);
-                Greens.pit(l, x(c, w), z(c, w), y, q.stage, pal);
+            int in = rows > 1 ? 1 : 0, y = q.yAt(c);
+            // (where the bank runs askew the coping cuts into the bed: one further in)
+            if (!(fits(c, 1, in, 1) && stands(c, q.frontAt(c) - in, y))) in++;
+            int w = q.frontAt(c) - in;
+            if (fits(c, 1, in, 1) && stands(c, w, y) && KeptTree.grows(l, x(c, w), z(c, w), k)) {
+                Greens.pit(l, x(c, w), z(c, w), y, Greens.pit(q.stage, q.cx * 31L + q.cz), false, pal, f.stones, f.p.tAnn);
                 Things.tree(l, x(c, w), z(c, w), y, k, Things.ageOf(0, r.own()), Things.Use.STREET, r.own());
             }
-            if (c + 3 < b && fits(c + 2, 2, rows > 1 ? 1 : 0, 1)) bench(c + 2);
+            if (c + 4 < b && fits(c + 3, 2, rows > 1 ? 1 : 0, 1)) bench(c + 3);
         }
     }
 
@@ -367,17 +412,23 @@ final class QuayLife {
 
     // ================================================================================================ down to the water
 
+    /** Whether a trunk stands at the edge there: where one lands and goes down to the water it stays free. */
+    private boolean shaded(int a, int b) {
+        for (int e = a; e <= b; e++) if (l.trunk(x(e, q.frontAt(e)), z(e, q.frontAt(e)), 2)) return true;
+        return false;
+    }
+
     /** Steps in the first place of a stretch where they can go down; {@code foot} 1: a broad shelf at the water for washing. */
     private void steps(int a, int b, int foot) {
         for (int e = a; e < b; e++) {
-            if (!f.steps(q, e)) continue;
-            int y = q.yAt(e), drop = y - (water(e) - 1), w = q.frontAt(e);
+            if (shaded(e - 1, e + 4) || !f.steps(q, e)) continue;
+            int y = q.yAt(e), drop = y - water(e), w = q.frontAt(e);
             gap(e - 1, e + drop + 1);
             boolean stage = foot == 0 && !(q.stage < 2) && r.next() < 0.4;
             if (foot == 0 && !stage) return;
             // a shelf of flags or boards along the foot of the wall
             int top = water(e) - 1, len = 5 + (int) (r.next() * 3), from = e + drop;
-            for (int c = from; c < from + len; c++) if (!q.at(c) || q.frontAt(c) != w || !l.t.wet(x(c, w + 1), z(c, w + 1)) || !l.t.wet(x(c, w + 2), z(c, w + 2)) || l.taken(x(c, w + 1), z(c, w + 1)) || l.at(x(c, w + 1), z(c, w + 1)) != Layout.NONE || l.taken(x(c, w + 2), z(c, w + 2)) || l.at(x(c, w + 2), z(c, w + 2)) != Layout.NONE) return;
+            for (int c = from; c < from + len; c++) if (!q.at(c) || q.frontAt(c) != w || water(c) != water(e) || !l.t.wet(x(c, w + 1), z(c, w + 1)) || !l.t.wet(x(c, w + 2), z(c, w + 2)) || l.taken(x(c, w + 1), z(c, w + 1)) || l.at(x(c, w + 1), z(c, w + 1)) != Layout.NONE || l.taken(x(c, w + 2), z(c, w + 2)) || l.at(x(c, w + 2), z(c, w + 2)) != Layout.NONE) return;
             for (int c = from; c < from + len; c++)
                 for (int k = 1; k <= (stage ? 2 : 1); k++) {
                     int cx = x(c, w + k), cz = z(c, w + k);
@@ -436,8 +487,9 @@ final class QuayLife {
         int style = q.stage < 2 ? 1 : q.stage < 4 ? u < 0.6 ? 1 : u < 0.8 ? 0 : 4 : u < 0.5 ? 4 : u < 0.8 ? 5 : 2;
         for (int a = lo + 3 + (int) (r.next() * 4); a < hi - 1; a++) {
             // at the edge itself, so that the way behind stays wide
-            if (open[a - q.a0] || !fits(a, 1, 0, 1)) continue;
+            if (open[a - q.a0] || !fits(a, 1, 0, 1) || l.trunk(x(a, q.frontAt(a)), z(a, q.frontAt(a)))) continue;
             Things.lamp(l, x(a, q.frontAt(a)), z(a, q.frontAt(a)), q.yAt(a), sea.getOpposite(), pal, style == 0 && q.deep < 4 ? 1 : style);
+            lamp[a - q.a0] = true;
             a += 10 + (int) (r.next() * 4);
         }
     }
@@ -451,18 +503,28 @@ final class QuayLife {
             case RUBBLE -> u < 0.4 ? Edge.WALL : u < 0.6 ? Edge.RAIL : Edge.NONE;
             default -> u < 0.24 ? Edge.CURB : u < 0.5 ? Edge.CHAINS : u < 0.74 ? Edge.WALL : Edge.IRON;
         };
+        // where a line of it stands at all, asked before the first block of it is put up
+        boolean[] line = new boolean[hi - lo + 3], shut = new boolean[hi - lo + 3];
+        int steps = 0;
+        for (int a = lo; a <= hi; a++) {
+            Reach k = reach[a - q.a0];
+            line[a - lo + 1] = q.kind != Quay.Kind.BANK && e != Edge.NONE && k != Reach.LANDING && k != Reach.BOATS && k != Reach.FISH && k != Reach.WASH
+                    && is(a, q.frontAt(a)) && !open[a - q.a0] && (q.lvAt(a) & 1) == 0;
+            shut[a - lo + 1] = line[a - lo + 1] || lamp[a - q.a0] && q.kind != Quay.Kind.BANK && e != Edge.NONE;
+            if (a > lo && q.frontAt(a) != q.frontAt(a - 1)) steps++;
+        }
+        // chains and bars hang only along straight pieces; a bank that runs askew has a kerb or a low wall all along
+        Edge bent = e == Edge.IRON ? Edge.WALL : e == Edge.CHAINS ? Edge.CURB : e;
+        if (steps * 6 > hi - lo) e = bent;
         boolean ok = q.upkeep > 0.35;
         for (int a = lo; a <= hi; a++) {
-            int w = q.frontAt(a), cx = x(a, w), cz = z(a, w), y = q.yAt(a);
+            int w = q.frontAt(a), cx = x(a, w), cz = z(a, w), y = q.yAt(a), i = a - lo + 1;
             if (!is(a, w) || open[a - q.a0] || (q.lvAt(a) & 1) != 0) continue;
-            Reach k = reach[a - q.a0];
-            boolean work = k == Reach.LANDING || k == Reach.BOATS || k == Reach.FISH || k == Reach.WASH;
-            int m = Math.floorMod(a, 4);
             if (q.kind == Quay.Kind.BANK) {
-                if (m == 0 && q.stage > 0) post(cx, cz, y);
+                if (Math.floorMod(a, 4) == 0 && q.stage > 0) post(cx, cz, y);
                 continue;
             }
-            if (work || e == Edge.NONE) {
+            if (!line[i]) {
                 if (Math.floorMod(a, 5) == 0) {
                     if (q.kind == Quay.Kind.STONE || (q.cx & 2) == 0) Things.bollard(l, cx, cz, y, pal);
                     else post(cx, cz, y);
@@ -470,16 +532,36 @@ final class QuayLife {
                 continue;
             }
             if (!ok && SettlementIndex.unit(SettlementIndex.mix(f.s.seed(), cx, cz)) < 0.18) continue;   // broken away
-            boolean pier = m == 0 || !is(a - 1, w) && m != 1 || !is(a + 1, w) && m != 3;
-            switch (e) {
-                case CURB -> l.o.set(cx, y, cz, Stonework.block(pal, Stonework.Use.DRESSED, Stonework.Form.SLAB, cx, y, cz, 2, 0.4, 0.5 - 0.3 * q.upkeep));
-                case WALL -> l.o.set(cx, y, cz, q.kind == Quay.Kind.STONE ? pier ? pal.dressed() : pal.dressedWall() : Things.wall(pal, f.s.seed(), cx, cz));
-                case CHAINS -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_CHAIN).setValue(RotatedPillarBlock.AXIS, al.getAxis()));
-                case IRON -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_BARS));
-                default -> l.o.set(cx, y, cz, pal.fence());
-            }
-            l.take(cx, cz);
+            int from = a, to = a;
+            while (line[from - 1 - lo + 1] && q.frontAt(from - 1) == w) from--;
+            while (line[to + 1 - lo + 1] && q.frontAt(to + 1) == w) to++;
+            boolean straight = to - from >= 5, end = !shut[i - 1] || !shut[i + 1] || Math.abs(q.frontAt(a - 1) - w) > 2 || Math.abs(q.frontAt(a + 1) - w) > 2;
+            Edge here = straight ? e : bent;
+            boolean pier = here == Edge.WALL ? end || straight && (a - from) % 5 == 2 && to - a > 1 : end || a == from || a == to || (a - from) % 4 == 0 && to - a > 1;
+            rim(here, pier, cx, cz, y);
         }
+        // where the bank steps in or out, the line goes round the corner block by block
+        for (int a = lo; a < hi; a++) {
+            int w = q.frontAt(a), next = q.frontAt(a + 1), out = next > w ? a + 1 : a, less = Math.min(w, next), more = Math.max(w, next);
+            if (!shut[a - lo + 1] || !shut[a - lo + 2] || more == less || more - less > 2 || q.lvAt(a + 1) != q.lvAt(a)) continue;
+            if (!ok && SettlementIndex.unit(SettlementIndex.mix(f.s.seed(), x(out, less), z(out, less))) < 0.18) continue;
+            boolean walk = true;
+            for (int k = 1; k < 3; k++) walk &= l.walkable(x(out, less - k), z(out, less - k)) && !l.taken(x(out, less - k), z(out, less - k));
+            for (int k = less; k < more; k++) walk &= is(out, k) && l.lv[l.t.i(x(out, k), z(out, k))] == q.lvAt(out);
+            if (walk) for (int k = less; k < more; k++) rim(bent, false, x(out, k), z(out, k), q.yAt(out));
+        }
+    }
+
+    /** One column of what guards the edge. */
+    private void rim(Edge e, boolean pier, int cx, int cz, int y) {
+        switch (e) {
+            case CURB -> l.o.set(cx, y, cz, Stonework.block(pal, Stonework.Use.DRESSED, Stonework.Form.SLAB, cx, y, cz, 2, 0.4, 0.5 - 0.3 * q.upkeep));
+            case WALL -> l.o.set(cx, y, cz, q.kind == Quay.Kind.STONE ? pier ? pal.dressed() : pal.dressedWall() : Things.wall(pal, f.s.seed(), cx, cz));
+            case CHAINS -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_CHAIN).setValue(RotatedPillarBlock.AXIS, al.getAxis()));
+            case IRON -> l.o.set(cx, y, cz, pier ? pal.dressedWall() : s(Blocks.IRON_BARS));
+            default -> l.o.set(cx, y, cz, pal.fence());
+        }
+        l.take(cx, cz);
     }
 
     /** A mooring post of oak, tarred at the top. */

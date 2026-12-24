@@ -29,7 +29,7 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
  */
 final class Boundaries {
     /** NONE; pales; a clipped hedge; a dry wall of one block; one of a block and a half; a courtyard wall with a coping. */
-    enum Kind { NONE, PALING, HEDGE, LOW, MID, COURT }
+    enum Kind { NONE, PALING, HEDGE, LOW, MID, COURT, BOARD }
 
     private static final int FRONT = 0, SIDE = 1, BACK = 2, GARDEN = 3;
 
@@ -53,7 +53,10 @@ final class Boundaries {
     int walled, shut;
     final int[] columns = new int[Kind.values().length];
 
+    private final PlanGrowth g;
+
     Boundaries(PlanGrowth g) {
+        this.g = g;
         this.l = g.l;
         this.t = g.t;
         this.plots = g.plots;
@@ -120,7 +123,66 @@ final class Boundaries {
         for (int i = 0; i < parcel.length; i++) if (parcel[i] > 0 && parcel[i] <= plots.size()) of.get(parcel[i] - 1).add(i);
         for (int i = 0; i < plots.size(); i++) if (!of.get(i).isEmpty()) lay(plots.get(i), i + 1, of.get(i));
         for (int i = 0; i < plots.size(); i++) if (!of.get(i).isEmpty()) gate(plots.get(i), i + 1, of.get(i));
+        for (Way w : g.ways) for (int side = -1; side < 2; side += 2) between(w, side);
         for (int i = 0; i < wall.length; i++) if (wall[i] != 0) draw(i);
+    }
+
+    // ================================================================================================ between two houses of a row
+
+    /** Gaps in the rows of the middle that got a wall, for tools. */
+    int gaps;
+
+    /**
+     * In the middle of a town a gap between two houses is no open ground: a wall as high as a man goes from corner to
+     * corner, in line with the front that stands further back, with a roofed way through into the court behind.
+     */
+    private void between(Way w, int side) {
+        List<Way.Front> row = new ArrayList<>();
+        for (Way.Front f : w.fronts) if (f.side == side && !f.plot.gone && g.inHeart(f.plot.midX(), f.plot.midZ(), g.count())) row.add(f);
+        row.sort(java.util.Comparator.comparingDouble((Way.Front f) -> f.a0));
+        for (int k = 0; k + 1 < row.size(); k++) {
+            Way.Front f = row.get(k), o = row.get(k + 1);
+            int sg = f.dir.getAxisDirection().getStep(), n = (o.before - f.after) * sg + 1;
+            if (f.dir != o.dir || f.plot == o.plot || n < 1 || n > 10 || Math.abs(f.line - o.line) > 4) continue;
+            boolean x = f.dir.getAxis() == Direction.Axis.X;
+            int out = side * (x ? f.dir.getClockWise().getStepZ() : f.dir.getClockWise().getStepX()), line = out < 0 ? Math.min(f.line, o.line) : Math.max(f.line, o.line);
+            int[] at = new int[n];
+            boolean free = true;
+            for (int e = 0; e < n && free; e++) {
+                int a = f.after + sg * e, cx = x ? a : line, cz = x ? line : a;
+                if (!(free = t.in(cx, cz) && t.in(cx - 2, cz - 2) && t.in(cx + 2, cz + 2))) break;
+                int i = at[e] = t.i(cx, cz);
+                byte q = l.kind[i];
+                free = (q == Layout.NONE || q == Layout.YARD || q == Layout.GARDEN || q == Layout.KERB) && !l.taken[i] && !l.reserved[i] && wall[i] == 0 && t.wy[i] == Terrain.DRY && Math.abs(t.g[i] - t.g[at[0]]) <= 1;
+            }
+            if (!free) continue;
+            boolean wood = tr == Tradition.BOREAL || tr == Tradition.NORTH_COAST || tr == Tradition.TROPICS;
+            Kind kind = wood ? Kind.BOARD : Kind.COURT;
+            int wide = n < 3 ? 0 : n < 6 ? 1 : 2, from = (n - wide) / 2, id = plots.indexOf(f.plot) + 1, y = Integer.MIN_VALUE;
+            gaps++;
+            for (int e = from; e < from + wide; e++) y = Math.max(y, t.g[at[e]]);
+            for (int e = 0; e < n; e++) {
+                int i = at[e], cx = t.x0 + i % t.w, cz = t.z0 + i / t.w;
+                if (e >= from && e < from + wide) {
+                    l.claim(cx, cz, Layout.KERB, 2 * y, 2000 + id);
+                    path(cx, cz);
+                    l.take(cx, cz);
+                    for (int b = -2; b < 3; b++) l.take(x ? cx : cx + b, x ? cz + b : cz);
+                    l.o.set(cx, y + 2, cz, pal.strippedLog().setValue(RotatedPillarBlock.AXIS, f.dir.getAxis()));
+                } else if (wide > 0 && (e == from - 1 || e == from + wide)) {
+                    columns[kind.ordinal()]++;
+                    wall[i] = (short) id;
+                    pier(kind, cx, cz, y, false);
+                    wall[i] = 0;
+                } else {
+                    wall[i] = (short) id;
+                    this.kind[i] = (byte) kind.ordinal();
+                    cls[i] = (byte) FRONT;
+                    continue;
+                }
+                roof(cx, y + 3, cz, x ? Direction.SOUTH : Direction.EAST);
+            }
+        }
     }
 
     private boolean house(int i, int id) {
@@ -264,6 +326,11 @@ final class Boundaries {
             l.o.set(x, y + 1, z, pal.fence());
             return;
         }
+        if (k == Kind.BOARD) {
+            for (int q = g; q < y; q++) l.o.set(x, q, z, stone(Use.RUBBLE, Form.FULL, x, q, z, 0));
+            for (int q = y; q < y + 3; q++) l.o.set(x, q, z, pal.strippedLog());
+            return;
+        }
         int h = k == Kind.COURT ? 3 : 2;
         for (int q = g; q < y + h; q++) l.o.set(x, q, z, stone(Use.DRESSED, Form.FULL, x, q, z, q - y));
         if (k != Kind.COURT) l.o.set(x, y + h, z, stone(Use.DRESSED, Form.SLAB, x, y + h, z, h));
@@ -352,6 +419,12 @@ final class Boundaries {
                 for (int q = g; q < y + h; q++) l.o.set(x, q, z, stone(corner ? Use.DRESSED : Use.RUBBLE, Form.FULL, x, q, z, q - t.g[i]));
                 BlockState top = tr == Tradition.DESERT ? stone(Use.RUBBLE, Form.SLAB, x, y + h, z, h) : Stonework.coping(pal, x, y + h, z, Stonework.damp(pal, 2, null, false, 99) * 0.7, 0.2);
                 l.o.set(x, y + h, z, top);
+            }
+            case BOARD -> {
+                int from = Math.max(y, t.g[i]);
+                for (int q = g; q < from; q++) l.o.set(x, q, z, stone(Use.RUBBLE, Form.FULL, x, q, z, 0));
+                for (int q = from; q < from + 2; q++) l.o.set(x, q, z, corner ? pal.strippedLog() : pal.planks());
+                l.o.set(x, from + 2, z, pal.roofSlab());
             }
             default -> {
             }

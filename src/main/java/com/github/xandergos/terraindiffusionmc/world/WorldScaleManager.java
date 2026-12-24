@@ -123,8 +123,10 @@ public final class WorldScaleManager {
             WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, currentScale);
         }
         preparedContinents = ContinentSize.current();
+        Path kept = server.getWorldPath(LevelResource.ROOT).normalize().resolve("terrain-diffusion");
         if (WorldDeltas.all()) KeptMouths.close();
-        else KeptMouths.open(server.getWorldPath(LevelResource.ROOT).normalize().resolve("terrain-diffusion"), overworldRegions(server), settings.options().seed());
+        else KeptMouths.open(kept, overworldRegions(server), settings.options().seed());
+        com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.open(kept, settings.options().seed());
         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.startWorld(settings.options().seed());
     }
 

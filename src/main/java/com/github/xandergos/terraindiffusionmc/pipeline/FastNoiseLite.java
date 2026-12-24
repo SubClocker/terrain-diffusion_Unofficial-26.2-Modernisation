@@ -56,7 +56,7 @@ import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 // /*FNLfloat*/ float
 // /*FNLfloat*/ double
 
-public class FastNoiseLite
+public class FastNoiseLite implements java.io.Serializable
 {
     public enum NoiseType
     {

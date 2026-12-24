@@ -134,9 +134,21 @@ public final class VillageCommands {
             for (RoadNetwork.PlacedLink l : links) {
                 SettlementIndex.Settlement o = l.l().other(f.s);
                 int ox = o.x() + (o.id() == l.l().b.id() ? l.l().bShift : 0) + l.shiftX() + f.shift;
+                String name = SettlementNames.of(o), way = cls[l.l().cls];
+                if (RoadNetwork.lone(o)) {
+                    // a monastery at its gate, as far as that is known
+                    SettlementIndex.Standing at = MonasteryRoads.is(o) ? MonasteryRoads.peek(new SettlementIndex.Placed(o, ox - o.x())) : null;
+                    if (at != null && at.place() != null) {
+                        ox = at.place().x();
+                        o = at.place().s();
+                    }
+                    boolean open = at != null && at.place() == null;   // (it is not told as long as nobody knows whether it stands)
+                    sb.append(String.format(Locale.ROOT, "%n  %s to %s %d, %d (%.0f blocks)", way, CastleRoads.is(o) ? "the castle at" : open ? "a monastery, if there is room for one near" : "the monastery " + name + " at", ox, o.z(), l.l().length()));
+                    continue;
+                }
                 SettlementBook.Place built = SettlementBook.of(o.id());   // (the list's number is a guess from before the ground is known)
                 String size = built == null || !built.built() ? "about " + o.buildings() + " buildings" : built.stands() ? built.buildings() + " buildings" : "site rejected";
-                sb.append(String.format(Locale.ROOT, "%n  %s to %s at %d, %d (%s, %.0f blocks)", cls[l.l().cls], SettlementNames.of(o), ox, o.z(), size, l.l().length()));
+                sb.append(String.format(Locale.ROOT, "%n  %s to %s at %d, %d (%s, %.0f blocks)", way, name, ox, o.z(), size, l.l().length()));
             }
             return sb.toString();
         });
