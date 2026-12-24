@@ -630,8 +630,8 @@ public final class ExplorerServer {
 
     /** Paints river and lake pixels over a map. */
     private static void paintWater(float[][] rgba, LocalTerrainProvider.NativeWater water) {
-        if (water == null || water.kind() == null) return;
-        byte[] kind = water.kind();
+        if (water == null || water.seen() == null) return;
+        byte[] kind = water.seen();
         for (int i = 0; i < kind.length; i++) {
             if (kind[i] == 0) continue;
             float[] c = kind[i] == LocalTerrainProvider.NativeWater.LAKE ? LAKE_RGB : RIVER_RGB;
