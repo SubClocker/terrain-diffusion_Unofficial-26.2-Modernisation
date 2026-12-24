@@ -669,7 +669,7 @@ final class RoadWorks {
 
     /** What a signpost says on a road at a point of it: the place at its beginning or its end, how far, and where to. */
     static Things.Way to(RoadNetwork.Link k, boolean toA, double arc, double angle) {
-        return new Things.Way(SettlementNames.of(toA ? k.a : k.b), rest(k, toA, arc), k.about(toA, arc), angle);
+        return new Things.Way(SettlementNames.sign(toA ? k.a : k.b), rest(k, toA, arc), k.about(toA, arc), angle);
     }
 
     // ================================================================================================= along the road
@@ -718,7 +718,7 @@ final class RoadWorks {
             int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * off), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * off), y = t.ground(x, z);
             if (!inner(x, z, KEEP) || !l.free(x, z) || l.taken(x, z) || Math.abs(y - w.r.y[i]) > 1.6) continue;
             boolean big = k.a.buildings() > k.b.buildings();
-            Things.milestone(l, x, z, y, Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5)), SettlementNames.of(big ? k.a : k.b), Things.distance(rest(k, big, q * 250.0), k.about(big, q * 250.0)), pal);
+            Things.milestone(l, x, z, y, Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5)), SettlementNames.sign(big ? k.a : k.b), Things.distance(rest(k, big, q * 250.0), k.about(big, q * 250.0)), pal);
         }
     }
 
