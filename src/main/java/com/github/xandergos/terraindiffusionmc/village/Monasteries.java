@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * coarse climate, so it is known far away. Where exactly one stands, how the ground lies there and what it lives from
  * ({@link #onGround}) follows from the finished ground of its square of 7.68 km ({@link MonasterySearch}).
  *
- * <p><b>How many.</b> About one to {@value #PER} settlements. Each looks for a gap between the settlements round it, and
+ * <p><b>How many.</b> One to {@value #PER} settlements is asked for; about one to 15 stands, for not every gap lies well
+ * and one that no road and, by the coarse ground, no boat could reach is not listed. Each settlement looks for a gap between the settlements round it, and
  * one of the best within a distance that follows from how many settlements there are gets a monastery. So they lie closer together
  * in full country and far apart in empty country, but never two in one square. The numbers are assumptions of the mod.
  */

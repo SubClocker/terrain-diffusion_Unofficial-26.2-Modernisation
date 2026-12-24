@@ -720,18 +720,6 @@ public final class RoadNetwork {
         return out;
     }
 
-    /** Whether a road as listed, or its last stretch wherever its place will stand, may come into the rectangle [x0, x1) x [z0, z1). */
-    private static boolean touches(PlacedLink pl, int x0, int z0, int x1, int z1) {
-        Link l = pl.l;
-        for (int e = 0; e < 2; e++) {
-            double[] q = last(l, e == 0);
-            if (q[0] + pl.shiftX < x1 && q[2] + pl.shiftX > x0 && q[1] < z1 && q[3] > z0) return true;
-        }
-        for (int i = 1; i < l.xs.length; i++)
-            if (Math.min(l.xs[i], l.xs[i - 1]) + pl.shiftX < x1 && Math.max(l.xs[i], l.xs[i - 1]) + pl.shiftX > x0 && Math.min(l.zs[i], l.zs[i - 1]) < z1 && Math.max(l.zs[i], l.zs[i - 1]) > z0) return true;
-        return false;
-    }
-
     /**
      * Links whose outer leg passes within the block rectangle [x0, x1) x [z0, z1) (plus {@code pad}), in that frame. On the
      * main and the render thread only those known so far, see {@link #missed}. The short roads from the towns to their
