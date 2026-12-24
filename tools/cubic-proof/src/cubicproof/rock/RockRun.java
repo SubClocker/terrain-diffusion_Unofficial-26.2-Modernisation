@@ -141,6 +141,10 @@ public final class RockRun {
             String owners = owners(ctx, server);
             int n0 = server.computeOnServer(s -> Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size());
 
+            if (!rounds(ctx, server, held)) { // the rest would only cost the others their turn
+                say("RESULT " + bad + " failed, ended after the first check");
+                return;
+            }
             server.runCommand("tp @a 1.5 14 1.5 0 90");
             rest(ctx, server, "above the shaft");
             digY = -1;
@@ -189,7 +193,13 @@ public final class RockRun {
             rest(ctx, server, "in solid rock");
             fly(ctx, server, "back at 80 m/s", -3.2, -2, -1.4, 150);
             rest(ctx, server, "back again");
-            jumps(ctx, server, 3);
+            server.runCommand("tp @a 1500.5 8 -1500.5 0 0");
+            rest(ctx, server, "above land");
+            fly(ctx, server, "standing still", 0, 0, 0, 200);
+            fly(ctx, server, "walking pace, 4.3 m/s", 0.216, 0, 0, 200);
+            fly(ctx, server, "flying, 10.9 m/s", 0.546, 0, 0, 200);
+            fly(ctx, server, "flying fast, 21.8 m/s", 1.09, 0, 0, 200);
+            jumps(ctx, server, 3, 0);
 
             // a place where nobody has been, like the first one: around a place he comes back to, the game holds more finished columns, up to 11 away
             server.runCommand("tp @a -2999.5 8 3000.5 0 0");
@@ -203,7 +213,6 @@ public final class RockRun {
             long m = memory(server);
             must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after; entries for points of interest " + interest + " before, " + server.computeOnServer(RockRun::interest) + " after, columns seen " + server.computeOnServer(s -> Rock.server.loaded) + "; grown most: " + grown(then, big(classes())) + "; long arrays before: " + owners + "; after: " + owners(ctx, server));
             twice(ctx, server);
-            rounds(ctx, server, held);
             searches(server);
             server.runCommand("tp @a 3000.5 8 3000.5 0 0");
             rest(ctx, server, "where the lectern will stand");
@@ -348,12 +357,17 @@ public final class RockRun {
             Rock.server.closestColumn = 999;
         });
         flying = true;
+        GraphCount.reset();
         long t0 = System.nanoTime();
         ctx.waitTicks(ticks);
+        double seconds = (System.nanoTime() - t0) / 1e9;
         flying = false;
+        long copies = GraphCount.copies;
+        String graph = String.format("%d full updates of what is visible, %.1f in a second at %d pictures a second; copying the empty sections took %.2f ms each, %.2f at most",
+                copies, copies / seconds, ctx.computeOnClient(mc -> mc.getFps()), copies == 0 ? 0 : GraphCount.nanos / 1e6 / copies, GraphCount.longest / 1e6);
         ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));
         String at = server.computeOnServer(s -> s.overworld().players().getFirst().blockPosition().toShortString());
-        say(String.format("%s: now at %s, %.0f s for %d ticks; %s", what, at, (System.nanoTime() - t0) / 1e9, ticks, near(server)));
+        say(String.format("%s: now at %s, %.0f s for %d ticks; %s", what, at, seconds, ticks, near(server) + "; " + graph));
     }
 
     private static String near(TestServerContext server) {
@@ -601,11 +615,14 @@ public final class RockRun {
         return all;
     }
 
-    private void jumps(ClientGameTestContext ctx, TestServerContext server, int seed) {
+    /** Where the rounds jump about: not near the shaft, which later parts must find untouched. */
+    private static final int ROUNDS = 9_000;
+
+    private void jumps(ClientGameTestContext ctx, TestServerContext server, int seed, int centre) {
         phase = "twenty jumps";
         SplittableRandom r = new SplittableRandom(seed);
         for (int i = 0; i < 20; i++) {
-            server.runCommand("tp @a " + r.nextInt(-300, 300) + " " + r.nextInt(-10_000, 50) + " " + r.nextInt(-300, 300));
+            server.runCommand("tp @a " + (centre + r.nextInt(-300, 300)) + " " + r.nextInt(-10_000, 50) + " " + (centre + r.nextInt(-300, 300)));
             ctx.waitTicks(1 + r.nextInt(12));
         }
         rest(ctx, server, "after twenty jumps");
@@ -648,17 +665,20 @@ public final class RockRun {
      * Five rounds of twenty jumps, each measured at a new place: whatever is left behind grows with every round. Limits set by the main session before the run: from round 1 to 3 and from 3 to 5 at most 2 MB and at most 10 chunk objects.
      * The window's table of empty sections is counted apart: it doubles when it is full, and may do so in one of the two spans, not in both.
      */
-    private void rounds(ClientGameTestContext ctx, TestServerContext server, int[] held) {
+    private boolean rounds(ClientGameTestContext ctx, TestServerContext server, int[] held) {
+        int failed = bad;
         double[] mb = new double[6], table = new double[6];
         int[] chunks = new int[6];
         Map<String, long[]> then = big(classes());
         for (int k = 1; k <= 5; k++) {
-            jumps(ctx, server, 2 + k);
+            jumps(ctx, server, 2 + k, ROUNDS);
             server.runCommand("tp @a " + (-3_000 * k - 6_000) + ".5 8 " + (k % 2 == 0 ? -3_000 : 3_000) + ".5 0 0");
             rest(ctx, server, "a new place");
             int[] now = settle(ctx, server, held);
             mb[k] = living() / 1e6;
             table[k] = table(server) / 1e6;
+            outside[k] = ctx.computeOnClient(RockRun::window)[1];
+            entries(ctx, k);
             Map<String, long[]> all = classes();
             int[] w = ctx.computeOnClient(RockRun::window);
             for (String c : new String[]{"LevelChunk", "ProtoChunk", "ImposterProtoChunk"}) chunks[k] += (int) all.getOrDefault("net.minecraft.world.level.chunk." + c, new long[2])[0];
@@ -672,6 +692,46 @@ public final class RockRun {
         must(a - ta <= 2 && b - tb <= 2 && !(ta > 0 && tb > 0), String.format("g: from round 1 to 3 %.1f MB more, %.1f of it the table; from 3 to 5 %.1f, %.1f of it the table; 2 MB at most without it, and it grows in one of them at most", a, ta, b, tb));
         if (bad > 0) say("largest arrays: " + server.computeOnServer(s -> BigArrays.find(200_000, s, net.minecraft.client.Minecraft.getInstance(), Rock.server)));
         must(chunks[3] - chunks[1] <= 10 && chunks[5] - chunks[3] <= 10, "g: chunk objects in round 1, 3 and 5: " + chunks[1] + ", " + chunks[3] + ", " + chunks[5] + ", 10 more at most");
+        return bad == failed;
+    }
+
+    /** Chunks out of the window's range after each round. */
+    private final int[] outside = new int[6];
+
+    /** The window's list of empty sections must be exactly the empty sections of the chunks it holds: whatever else is in it was left behind by chunks that are gone. And its table must be as large as the most entries it ever had need, not larger. */
+    private void entries(ClientGameTestContext ctx, int round) {
+        long[] n = entries(ctx);
+        for (int i = 0; i < 3 && n[2] + n[3] > 0; i++) { // changes reach the list with the next picture; what was left behind stays
+            ctx.waitTicks(20);
+            n = entries(ctx);
+        }
+        long now = GraphCount.places(n[0]), most = GraphCount.places(GraphCount.most);
+        must(n[2] == 0 && n[3] == 0 && n[4] == 1, "g: the window's list of empty sections, round " + round + ": " + n[0] + " entries, " + n[1] + " empty sections in the chunks it holds; left behind " + n[2] + ", missing " + n[3] + " (a planted one is found: " + (n[4] == 1) + ")");
+        must(n[5] >= now && n[5] <= most, "g: its table has " + n[5] + " places; its entries now need " + now + ", the most it ever had to hold at once, " + GraphCount.most + ", need " + most);
+    }
+
+    private static long[] entries(ClientGameTestContext ctx) {
+        return ctx.computeOnClient(mc -> {
+            var graph = field(net.minecraft.client.renderer.LevelRenderer.class, "sectionOcclusionGraph", mc.levelRenderer);
+            var set = (it.unimi.dsi.fastutil.longs.LongOpenHashSet) field(net.minecraft.client.renderer.SectionOcclusionGraph.class, "emptySections", graph);
+            var must = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+            var chunks = (java.util.concurrent.atomic.AtomicReferenceArray<?>) field(null, "chunks", field(net.minecraft.client.multiplayer.ClientChunkCache.class, "storage", mc.level.getChunkSource()));
+            for (int i = 0; i < chunks.length(); i++) {
+                if (!(chunks.get(i) instanceof LevelChunk c)) continue;
+                for (int j = 0; j < c.getSections().length; j++) if (c.getSections()[j].hasOnlyAir()) must.add(net.minecraft.core.SectionPos.asLong(c.getPos().x(), c.getSectionYFromSectionIndex(j), c.getPos().z()));
+            }
+            var planted = set.clone(); // a wrong entry, to see that the comparison finds one
+            planted.add(net.minecraft.core.SectionPos.asLong(1, 1, 1));
+            long[] w = differ(set, must), p = differ(planted, must);
+            return new long[]{set.size(), must.size(), w[0], w[1], p[0] - w[0], ((long[]) field(it.unimi.dsi.fastutil.longs.LongOpenHashSet.class, "key", set)).length - 1};
+        });
+    }
+
+    private static long[] differ(it.unimi.dsi.fastutil.longs.LongOpenHashSet a, it.unimi.dsi.fastutil.longs.LongOpenHashSet b) {
+        long[] n = new long[2];
+        a.forEach((long v) -> { if (!b.contains(v)) n[0]++; });
+        b.forEach((long v) -> { if (!a.contains(v)) n[1]++; });
+        return n;
     }
 
     /** Bytes of the window's table of empty sections: 749 entries for each chunk it holds on land at 0, taken out when the chunk goes. */
@@ -684,7 +744,7 @@ public final class RockRun {
     /** The journeys of the rounds in an ordinary world: how many chunks the window holds out of its range there. */
     private void ordinary(ClientGameTestContext ctx) {
         phase = "ordinary world";
-        int most = 0;
+        double ours = 0, plain = 0;
         try (TestSingleplayerContext sp = Proof.create(ctx, "plain")) {
             TestServerContext server = sp.getServer();
             for (String c : START) server.runCommand(c.startsWith("tp") ? "tp @a 3000.5 100 3000.5 0 0" : c);
@@ -692,7 +752,7 @@ public final class RockRun {
                 if (k > 0) {
                     SplittableRandom r = new SplittableRandom(2 + k);
                     for (int i = 0; i < 20; i++) {
-                        server.runCommand("tp @a " + r.nextInt(-300, 300) + " " + (100 + r.nextInt(-10_000, 50) / 100) + " " + r.nextInt(-300, 300));
+                        server.runCommand("tp @a " + (ROUNDS + r.nextInt(-300, 300)) + " " + (100 + r.nextInt(-10_000, 50) / 100) + " " + (ROUNDS + r.nextInt(-300, 300)));
                         ctx.waitTicks(1 + r.nextInt(12));
                     }
                     here(ctx);
@@ -700,11 +760,14 @@ public final class RockRun {
                 }
                 here(ctx);
                 int[] w = ctx.computeOnClient(RockRun::window);
-                most = Math.max(most, w[1]);
-                say("an ordinary world, round " + k + ": the window holds " + w[0] + " chunks within its range and " + w[1] + " out of it");
+                if (k > 0) {
+                    ours += outside[k] / 5.0;
+                    plain += w[1] / 5.0;
+                }
+                say("an ordinary world, round " + k + ": the window holds " + w[0] + " chunks within its range and " + w[1] + " out of it; in the metre world " + outside[k] + "; view distance " + ctx.computeOnClient(mc -> mc.options.renderDistance().get()));
             }
         }
-        must(most > 0, "an ordinary world's window holds chunks out of its range too, on the same journeys: " + most + " at most, so they are the game's own habit");
+        must(plain >= 0.75 * ours, String.format("g: chunks out of the window's range on the same journeys, mean of five rounds: %.1f in an ordinary world, %.1f in the metre world; the game's own habit only from three quarters on", plain, ours));
     }
 
     private static void here(ClientGameTestContext ctx) {
