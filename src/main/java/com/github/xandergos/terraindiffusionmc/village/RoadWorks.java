@@ -502,7 +502,7 @@ final class RoadWorks {
                         RoadTile.End g = q == 0 ? o.in : o.out;
                         if (g == null || g.bare == null || g.bare.id() != end.bare.id()) continue;
                         RoadNetwork.Link k = o.pass.link();
-                        all.add(to(k, q == 1, q == 0 ? 0 : k.length(), o.r.heading(q == 0 ? Math.min(6, o.r.n - 1) : Math.max(0, o.r.n - 7)) + (q == 0 ? 0 : Math.PI)));
+                        all.add(to(k, q == 1, q == 0 ? 0 : k.length(), towards(o.r, q == 0 ? 0 : o.r.n - 1, q == 1)));
                         big |= o.cls() <= RoadNetwork.TRUNK;
                     }
                 long h = SettlementIndex.mix(end.bare.seed(), 0xC4055, 1);
@@ -628,14 +628,24 @@ final class RoadWorks {
             }
             if (o == null || !inner((int) w.r.x[i], (int) w.r.z[i], KEEP + 4)) continue;
             RoadNetwork.Link m = o.pass.link();
-            double oh = o.r.heading(oi), oa = o.arcAt(oi), wa = w.arcAt(i), wh = w.r.heading(Math.max(2, Math.min(w.r.n - 3, i)));
+            double oa = o.arcAt(oi), wa = w.arcAt(i);
             List<Things.Way> all = new ArrayList<>();
-            all.add(to(m, false, oa, oh));
-            all.add(to(m, true, oa, oh + Math.PI));
-            if (e == 0) all.add(to(k, false, wa, wh));
-            else all.add(to(k, true, wa, wh + Math.PI));
+            all.add(to(m, false, oa, towards(o.r, oi, false)));
+            all.add(to(m, true, oa, towards(o.r, oi, true)));
+            all.add(to(k, e == 1, wa, towards(w.r, i, e == 1)));
             post(w, i, all);
         }
+    }
+
+    /** Which way a road goes from one of its samples, as somebody at a signpost there sees it: to where it is fourteen blocks on; it may turn right behind the post. */
+    private static double towards(Route r, int i, boolean back) {
+        int j = i, end = back ? 0 : r.n - 1, by = back ? -1 : 1;
+        double far = 0;
+        while (j != end && far < 14) {
+            far += Math.hypot(r.x[j + by] - r.x[j], r.z[j + by] - r.z[j]);
+            j += by;
+        }
+        return far < 3 ? r.heading(i) + (back ? Math.PI : 0) : Math.atan2(r.z[j] - r.z[i], r.x[j] - r.x[i]);
     }
 
     /** A signpost near sample {@code i} of a road, on free ground beside the roads that meet there. */

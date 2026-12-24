@@ -631,7 +631,8 @@ The kinds, distances and numbers are choices of the mod, not measured from real 
 - a signpost with names and distances where roads part. One metre is one block there. On the last stretch before a place the
   distance is measured along the road, rounded to 50 m below one kilometre and to 100 m above. Farther out a place is only
   known to within some hundred blocks, so the sign says "about 3 km", rounded by how far the place may stand from where it is
-  listed (500 m or 1 km at the usual scale). Milestones do the same.
+  listed (500 m or 1 km at the usual scale). A town may stand kilometres from where it is listed; on a short road to one the
+  far half says "under 5 km". Milestones do the same.
 
 **Names.** A place has one name from the start and keeps it, also when it grows: on its own board, on the signposts of
 its neighbours, on the maps and in the commands. A monastery has a board beside the way near its gate.
