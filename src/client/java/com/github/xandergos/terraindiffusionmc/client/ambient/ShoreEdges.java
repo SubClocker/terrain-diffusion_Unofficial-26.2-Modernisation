@@ -34,6 +34,8 @@ final class ShoreEdges {
 
     /** A river faster than this (m/s) drowns its own ripples ({@link NatureGroup#RIVER}). */
     private static final float CALM = 1.3f;
+    /** From here (m/s) on the water flows: a river, not a lake. */
+    private static final float FLOWS = 0.05f;
     private static final RiverWater.Flow FLOW = new RiverWater.Flow();
 
     /** A block of the edge: its middle, the way from the water to the land, what the land is made of, the current there. */
@@ -48,6 +50,8 @@ final class ShoreEdges {
     private double hs;
     private AbstractBoat boat;
     final int[] ground = {0, 0};
+    /** What the edge's sounds are multiplied by: more than 1 only at the bank of a river ({@link NatureMix#bank}). */
+    float louder = 1f;
     private final ShoreVoices.Ripples ripples = new ShoreVoices.Ripples(System.nanoTime());
 
     void clear() {
@@ -55,6 +59,7 @@ final class ShoreEdges {
         working.clear();
         next = 0;
         boat = null;
+        louder = 1f;
     }
 
     /** What a shore of this block sounds like. */
@@ -94,6 +99,7 @@ final class ShoreEdges {
             else if (boat != null) hs = height(level, boat.getX(), boat.getY(), boat.getZ(), 0, 0);
         }
         List<SurfSound.Edge> edges = new ArrayList<>(2);
+        double flowing = 0, whole = 0;
         Bit first = nearest(ex, ez);
         if (first != null) {
             double[] sum = new double[8];
@@ -102,6 +108,8 @@ final class ShoreEdges {
                 double dx = b.x - ex, dz = b.z - ez, q = SurfSound.edge(dx * dx + dz * dz + (b.y - ey) * (b.y - ey));
                 if (q <= 0) continue;
                 int side = first.nx * dz - first.nz * dx < 0 ? 0 : 1;
+                whole += q;
+                if (b.current >= FLOWS) flowing += q;
                 sum[4 * side] += q;
                 sum[4 * side + 1] += q * b.x;
                 sum[4 * side + 2] += q * b.y;
@@ -122,12 +130,14 @@ final class ShoreEdges {
             double q = 2.5 * SurfSound.edge(boat.distanceToSqr(ex, ey, ez));
             int slot = edges.size() < 2 ? edges.size() : edges.get(0).near() < edges.get(1).near() ? 0 : 1;
             if (q > 1e-3 && (slot == edges.size() || q > edges.get(slot).near())) {
+                whole += q;
                 SurfSound.Edge e = ripples.step(slot, boat.getX(), boat.getY() + 0.2, boat.getZ(), Math.min(hs, 0.35), q);
                 ground[slot] = ShoreVoices.ROCK;
                 if (slot == edges.size()) edges.add(e);
                 else edges.set(slot, e);
             }
         }
+        louder = NatureMix.bank(flowing, whole);
         return edges;
     }
 

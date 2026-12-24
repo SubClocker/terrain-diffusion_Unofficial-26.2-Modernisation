@@ -488,11 +488,13 @@ public final class AmbientSoundHandler {
         var ear = mc.gameRenderer.mainCamera().position();
         List<SurfSound.Edge> now = !on || underwater ? List.of() : edges;
         int[] ground = GROUND;
+        float bank = 1f;   // (more only where a river flows)
         if (!now.isEmpty()) {
             for (int i = 0; i < Math.min(2, now.size()); i++) ground[i] = ShoreEdges.groundAt(level, now.get(i).x(), now.get(i).y() - 0.2, now.get(i).z());
         } else if (on && !underwater) {
             now = EDGES.tick(level, ear.x, ear.y, ear.z);
             ground = EDGES.ground;
+            bank = EDGES.louder;
         }
         SurfSound.Shore line = on ? SurfManager.shore() : null;
         float close = 0f;
@@ -507,7 +509,7 @@ public final class AmbientSoundHandler {
         for (int i = 0; i < 4; i++) {
             ShoreVoices.Loop l = i < 2 ? SHORE.loops[i] : SHORE.along[i - 2];
             Emitter e = SHORE_LOOPS[i];
-            float v = l.gain * g * (underwater ? i < 2 ? 0f : 0.35f : 1f);
+            float v = l.gain * g * (underwater ? i < 2 ? 0f : 0.35f : 1f) * (i < 2 ? bank : 1f);
             if (e != null && (e.isStopped() || e.life++ > 5 && !sounds.isActive(e) && ++e.inactive > 20)) e = SHORE_LOOPS[i] = null;
             if (e == null) {
                 if (v < QUIET || ticks < retryAt[AmbientMix.Cat.SURF.ordinal()]) continue;
@@ -541,7 +543,7 @@ public final class AmbientSoundHandler {
             if (laps.size() >= ShoreVoices.SHOTS) break;
             Emitter near = SHORE_LOOPS[1] == null || SHORE_LOOPS[0] != null && dist(SHORE_LOOPS[0].tx, 0, SHORE_LOOPS[0].tz, p.x(), 0, p.z())
                     < dist(SHORE_LOOPS[1].tx, 0, SHORE_LOOPS[1].tz, p.x(), 0, p.z()) ? SHORE_LOOPS[0] : SHORE_LOOPS[1];
-            float v = p.gain() * g * (near == null ? 1f : near.walled());
+            float v = p.gain() * g * (near == null ? 1f : near.walled()) * bank;
             if (v < QUIET) continue;
             Emitter b = new Emitter(AmbientMix.Cat.SURF, 0, switch (p.kind()) {
                 case ShoreVoices.LAP -> WeatherSounds.AMBIENT_SHORE_LAP;

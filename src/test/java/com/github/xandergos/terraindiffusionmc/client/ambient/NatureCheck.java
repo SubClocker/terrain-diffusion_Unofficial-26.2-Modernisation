@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.ambient;
 
+import com.github.xandergos.terraindiffusionmc.client.surf.ShoreVoices;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +27,7 @@ public class NatureCheck {
         passing();
         crowd();
         cells();
+        banks();
         System.out.println(BAD.isEmpty() ? "nature: PASS" : "nature: " + BAD.size() + " failed");
         System.exit(BAD.isEmpty() ? 0 : 1);
     }
@@ -276,5 +279,25 @@ public class NatureCheck {
         NatureSpot wood = s.stream().filter(k -> k.group == NatureGroup.BROAD).findFirst().orElseThrow(), fall = s.stream().filter(k -> k.group == NatureGroup.FALL).findFirst().orElseThrow();
         check(Math.abs(wood.x - x0 - 4) < 0.1 && wood.mass == 192 && wood.z < z0 + 4 && wood.z > z0, "a wood is heard from its near side (%.1f of 0 to 8)", wood.z - z0);
         check(Math.abs(fall.a - 13) < 0.01 && Math.abs(fall.b - 0.7) < 0.01 && Math.abs(fall.x - x0 - 13) < 0.6, "a fall at its foot (%.2f), with its height %.1f and flow %.2f", fall.x - x0, fall.a, fall.b);
+    }
+
+    /** The water's edge: 5 dB louder where a river flows, to the last bit as it was at lakes and at the sea. */
+    private static void banks() {
+        ShoreVoices shore = new ShoreVoices(3);
+        ShoreVoices.Ripples ripples = new ShoreVoices.Ripples(4);
+        int all = 0, other = 0;
+        for (int t = 0; t < 40000; t++) {
+            double hs = 0.01 + 0.3 * (t / 40000.0), near = 0.2 + 1.2 * Math.abs(Math.sin(t / 700.0));
+            shore.step(List.of(ripples.step(0, 2, 0, -3, hs, near), ripples.step(1, 2, 0, 3, hs, near)), new int[]{t / 10000, 3 - t / 10000}, 0, 0);
+            float bank = NatureMix.bank(0, 2 * near);
+            for (int i = 0; i < 2; i++, all++) if (Float.floatToRawIntBits(shore.loops[i].gain * bank) != Float.floatToRawIntBits(shore.loops[i].gain)) other++;
+            for (ShoreVoices.Play p : shore.plays) {
+                all++;
+                if (Float.floatToRawIntBits(p.gain() * bank) != Float.floatToRawIntBits(p.gain())) other++;
+            }
+        }
+        check(other == 0 && all > 80000, "at a lake and at the sea the water's edge is exactly as loud as before (%d of %d otherwise)", other, all);
+        double up = 20 * Math.log10(NatureMix.bank(2, 2)), half = 20 * Math.log10(NatureMix.bank(1, 2));
+        check(Math.abs(up - 5) < 1e-3 && half > 0 && half < up, "at the bank of a river %.2f dB louder, at its mouth %.2f", up, half);
     }
 }

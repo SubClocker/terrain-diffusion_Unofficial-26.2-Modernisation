@@ -260,6 +260,14 @@ public final class NatureMix {
         return (float) (8e4 * w * AmbientMix.smoothstep(0.7f, 1.6f, v) * Math.pow(v, 3.5));
     }
 
+    /** The ripples at the bank of a river are this much louder (dB) than the same ones at a lake: a choice of the mod, no source says so. Beside trees they would be lost in quite an ordinary wind. */
+    public static final float BANK = 5f;
+
+    /** What the sounds of the water's edge are multiplied by, of which this share comes from water that flows: 1 at lakes and at the sea. */
+    public static float bank(double flowing, double all) {
+        return flowing <= 0 || all <= 0 ? 1f : 1f + (float) Math.min(1, flowing / all) * ((float) Math.pow(10, BANK / 20) - 1f);
+    }
+
     /** Level at the ear, d blocks away, of water with a sound power as from 3 blocks, spread over {@code size} blocks. */
     public static float waterLevel(float power, float d, float size) {
         return power <= 1f ? 0f : 10f * log10(power) - away(d, 3f, size);

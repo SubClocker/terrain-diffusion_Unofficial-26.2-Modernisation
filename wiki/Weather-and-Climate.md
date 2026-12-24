@@ -868,7 +868,7 @@ Besides the wind where you stand, the mod places sounds in the world where they 
 | Running water | always | By speed and depth of the river at that very place: brook, riffle, rapid. A slow deep river is silent (subtitles "River rushes", "Rapids roar") |
 | Boulders | from 0.7 m/s | White water at each stone, trunk or pier that stands in the river |
 | Falls | always | At their foot, by height and flow: a patter for a thin one, a roar, and from about 5 blocks of height a deep part that gets lower with the height (subtitle "Waterfall roars") |
-| Ripples at the bank | wind or current | The laps, drips and gurgles of [[Waves and Surf]] also at rivers up to 1.3 m/s, by the wind's waves or the current's ripples |
+| Ripples at the bank | wind or current | The laps, drips and gurgles of [[Waves and Surf]] also at rivers up to 1.3 m/s, by the wind's waves or the current's ripples. Where a river flows they are 5 dB louder than at a lake or the sea, so that they are not lost under the trees: a choice of the mod, not from a source |
 | Surf | always | The wash between breakers and breakers one wave period apart, bigger in sets of three; small slaps, breaks or crashes by the wave height. Waves come from the weather's sea state (wind sea over the fetch); breaking power grows as height squared times period (subtitles "Waves break", "Surf crashes") |
 | Distant surf | big surf | Heard from the nearest shore up to 96-160 blocks away, further for bigger surf, when no near shore is heard |
 
