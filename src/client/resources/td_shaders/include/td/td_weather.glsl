@@ -8,7 +8,9 @@
     uniforms through Iris; without the mod they are 0 and td_active() is false, so a pack can fall
     back to its own weather.
 
-    Coordinates are true world block coordinates; heights are block y. A block is
+    Coordinates are world block coordinates counted from uWorldOrigin (0 within a million blocks of the
+    middle of the world, further out a place near the camera: a float is too coarse for the whole
+    number there); heights are block y. A block is
     uWorldScaleMetersPerBlock metres wide and tall. NOT cameraPosition + player-space position:
     Iris shifts cameraPosition (x and z, by multiples of 30000 blocks) once the camera is more than
     30000 blocks from the origin, so that sum lands up to hundreds of km from where the weather is.
@@ -80,6 +82,7 @@ uniform sampler2D uCloudLayersTex;
 uniform sampler3D uCloudShapeTex;
 uniform sampler3D uCloudDetailTex;
 uniform vec2 uWeatherGridOriginXZ;
+uniform vec3 uWorldOrigin;                // where the world's coordinates here are counted from (blocks, whole steps of 2^21; 0 up to a million blocks out)
 uniform float uWeatherGridWorldSize;      // 0 while there is no regional weather
 uniform vec2 uWeatherFarOriginXZ;         // the far grid's corner (blocks)
 uniform float uWeatherFarWorldSize;       // its width (blocks), about 600 km; 0 while there is none
@@ -145,9 +148,11 @@ uniform vec3 cameraPositionFract;         // Iris: the rest of it, 0..1
     world coordinates, so every weather lookup takes its position from cameraPositionInt and
     cameraPositionFract instead, which Iris leaves unshifted.
 
-    Precision: the integer part is exact in a float up to 2^24 blocks. The small terms are added
-    together before the large one, so the sum is off by about one float step of the result (1/32
-    block around 435 000 blocks, 1/16 around 1 000 000): far below the weather's texels (hundreds
+    Precision: a float tells every 1/16 block apart around 1 000 000 blocks, but only every half one
+    around 5 000 000 and every second one around 20 000 000. So the mod counts every place it hands
+    to a shader from uWorldOrigin, never much more than a million blocks from the camera; it is taken off
+    in whole numbers here, and the small terms are added together before the large one. The sum is
+    off by about one float step of the result: far below the weather's texels (hundreds
     of blocks) and the ground fog's. Patterns with a short repeat (td_wind_displacement) take the position from
     td_world_pos_wrapped, which drops whole repeats in integer maths first and stays precise
     anywhere.
@@ -155,7 +160,7 @@ uniform vec3 cameraPositionFract;         // Iris: the rest of it, 0..1
 
 // World position of a player-space position (relative to the camera, as gbufferModelViewInverse gives it)
 vec3 td_world_pos(vec3 scene_pos) {
-    return vec3(cameraPositionInt) + (cameraPositionFract + scene_pos);
+    return vec3(cameraPositionInt - ivec3(uWorldOrigin)) + (cameraPositionFract + scene_pos);
 }
 
 // True world position of a position a pack made as cameraPosition + player-space position
