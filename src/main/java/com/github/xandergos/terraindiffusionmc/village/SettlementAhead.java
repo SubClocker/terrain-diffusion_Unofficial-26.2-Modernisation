@@ -11,9 +11,9 @@ import net.minecraft.server.level.ServerLevel;
 /**
  * Works out the settlements round every player before the ground there is made, so that no chunk has to wait for them:
  * the list for the region a player is in and the eight round it, and for the settlements within {@link #SITES} blocks
- * where exactly they stand; the nearest first, one at a time on a thread of its own, which also looks what is missing: that
- * may read regions from the world's folder. Its questions to the terrain models wait behind the game's own tiles, until
- * somebody comes to need the region being made.
+ * (monasteries: {@value #ROADS}) where exactly they stand; the nearest first, one at a time on a thread of its own, which
+ * also looks what is missing: that may read regions from the world's folder. Its questions to the terrain models wait
+ * behind the game's own tiles, until somebody comes to need the region being made.
  */
 public final class SettlementAhead {
     private static final int EVERY = 40, SITES = 3000, ROADS = 1500;
@@ -95,7 +95,7 @@ public final class SettlementAhead {
         // the lights of the coast, the monasteries and the castles follow from the settlements, so they come after them
         for (int k = 0; k < players.length; k += 2) {
             Runnable more = CoastLights.undecidedNear(players[k], players[k + 1], SITES);
-            if (more == null) more = Monasteries.undecidedNear(players[k], players[k + 1], SITES);
+            if (more == null) more = Monasteries.undecidedNear(players[k], players[k + 1], ROADS);
             if (more == null) more = Castles.undecidedNear(players[k], players[k + 1], SITES);
             if (more == null) more = MonasteryRoads.undecidedNear(players[k], players[k + 1], ROADS);
             if (more != null) return more;

@@ -119,7 +119,7 @@ public final class Sights {
         if (b != null) return new Seen(id, c.holder() == Castles.Holder.PILLAGERS ? Kind.PILLAGER_CASTLE : Kind.CASTLE, b.x(), b.z(), b.size(), c.holder() == Castles.Holder.NOBODY, null, called(id), name(town(c), places));
         Monasteries.Monastery m = monastery(id);
         Monasteries.Site t = m == null ? null : Monasteries.peek(m);
-        return t == null ? null : new Seen(id, Kind.MONASTERY, t.x(), t.z(), t.gate().size(), m.ruin(), null, called(id), name(m.near(), places));
+        return t == null || t.rest() ? null : new Seen(id, Kind.MONASTERY, t.x(), t.z(), t.gate().size(), m.ruin(), null, called(id), name(m.near(), places));
     }
 
     private static String called(long id) {

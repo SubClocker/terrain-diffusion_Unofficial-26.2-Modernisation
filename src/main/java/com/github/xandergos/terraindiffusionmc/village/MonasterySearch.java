@@ -23,7 +23,8 @@ import java.util.PriorityQueue;
  *
  * <p>Somebody has to get there: where a road leads towards it ({@link MonasteryRoads#leads}) it stands where one walks on
  * from that road; where the sea lies between, or nothing serves on this side of the water, it stands beside a low shore on
- * which boats land. Without either there is none.
+ * which boats land. Without either there is none. A road that is on the list is there, though, so where nothing has room
+ * at the end of one there is something smaller ({@link #least}): nobody who lays its farther part need know what.
  *
  * <p>The pixels say how the land lies, not whether houses fit on it. So of the best rated the first is taken on which the
  * monastery finds room when it is planned on the finished ground, block by block ({@link Room}).
@@ -376,8 +377,50 @@ final class MonasterySearch {
         }
         final int feeds = climate == null || bears > 0.2f ? BIGGEST : 1;   // (where next to nothing grows a few live from gifts)
         spots.sort((a, b) -> a.q != b.q ? Double.compare(b.q, a.q) : Integer.compare(a.k, b.k));
-        Monasteries.Site s = road ? choose(spots, feeds, false, all) : null;
-        return s != null ? s : choose(spots, feeds, true, all);
+        if (!road) return choose(spots, feeds, true, all);
+        Monasteries.Site s = choose(spots, feeds, false, all);
+        return s != null ? s : least(all, rim);
+    }
+
+    /**
+     * What there is at the end of a road where nothing of that had room, for the road is there: a hermit's house on the
+     * nearest ground that takes one; else, where the road was to lead or as near to that as one gets with dry feet, a place
+     * to rest by the way ({@link Monasteries.Site#rest}).
+     */
+    private Monasteries.Site least(List<SettlementIndex.Placed> all, int rim) {
+        int edge = (n - CELL) / 2, may = Monasteries.reach(), last = -1;
+        List<Spot> spots = new ArrayList<>();
+        double most = -Double.MAX_VALUE;
+        for (int i = edge; i < n - edge; i++)
+            for (int j = edge; j < n - edge; j++) {
+                int k = i * n + j;
+                double x = x(k), y = y(k), away = Math.max(Math.abs(x - m.x()), Math.abs(y - m.z()));
+                if (wet[k] != 0 || away > may) continue;
+                double q = -Math.hypot(x - m.x(), y - m.z()) - 1500 * slope[k] - (leads[part[k]] ? 0 : 1e5) - (floods(k) ? 400 : 0);
+                if (q > most) {
+                    most = q;
+                    last = k;
+                }
+                if (!leads[part[k]] || slope[k] > Monasteries.STEEPEST[0] || floods(k)) continue;
+                double clear = Double.MAX_VALUE;
+                for (SettlementIndex.Placed p : all) clear = Math.min(clear, SettlementIndex.toFields(p, (int) x, (int) y));
+                if (clear >= rim) spots.add(new Spot(k, Place.LEVEL, q, 0));
+            }
+        spots.sort((a, b) -> a.q != b.q ? Double.compare(b.q, a.q) : Integer.compare(a.k, b.k));
+        List<Integer> had = new ArrayList<>();
+        for (Spot p : spots) {
+            if (had.size() == TRIES) break;
+            boolean close = false;
+            for (int o : had) close |= Math.hypot(o / n - p.k / n, o % n - p.k % n) * s < 48;
+            int[] walls = close ? null : walls(p.k, p.place);
+            if (walls == null || walls.length < need(0)) continue;
+            Monasteries.Site t = room.in(site(p.place, 0, Arrays.copyOf(walls, need(0)), all, false));
+            if (t != null) return t;
+            had.add(p.k);
+        }
+        if (last < 0) last = Math.max(0, Math.min(n - 1, m.z() / s - i0)) * n + Math.max(0, Math.min(n - 1, m.x() / s - j0));   // (water all round: there the road has a landing stage)
+        Monasteries.Site t = site(Place.LEVEL, 0, new int[]{last}, all, false);
+        return t.resting((float) Math.atan2(to.s().z() - t.z(), to.x() - t.x()));
     }
 
     /** A spot with the ground that is reached from it, and what that is worth. */
