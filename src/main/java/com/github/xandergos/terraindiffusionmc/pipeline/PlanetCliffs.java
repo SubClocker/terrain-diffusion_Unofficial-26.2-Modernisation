@@ -336,12 +336,13 @@ final class PlanetCliffs {
             for (int cj = cj0; cj <= cj1; cj++) {
                 RiverRouter.CellRivers cr = router.cell(ci, cj);
                 if (cr.isEmpty()) continue;
+                int ri = li0 - cr.oi, rj = lj0 - cr.oj;   // the window as the cell's rivers count it
                 for (RiverRouter.Reach rc : cr.reaches) {
                     // (positions are native pixels with pixel k centred at k + 0.5)
-                    if (rc.maxI + RIVER_PX < li0 + k0 || rc.minI - RIVER_PX > li0 + k1 || rc.maxJ + RIVER_PX < lj0 + m0
-                            || rc.minJ - RIVER_PX > lj0 + m1) continue;
+                    if (rc.maxI + RIVER_PX < ri + k0 || rc.minI - RIVER_PX > ri + k1 || rc.maxJ + RIVER_PX < rj + m0
+                            || rc.minJ - RIVER_PX > rj + m1) continue;
                     for (int s = 0; s + 1 < rc.n; s++) {
-                        float ai = rc.i[s] - 0.5f - li0, aj = rc.j[s] - 0.5f - lj0, bi = rc.i[s + 1] - 0.5f - li0, bj = rc.j[s + 1] - 0.5f - lj0;
+                        float ai = rc.i[s] - 0.5f - ri, aj = rc.j[s] - 0.5f - rj, bi = rc.i[s + 1] - 0.5f - ri, bj = rc.j[s + 1] - 0.5f - rj;
                         int y0 = Math.max(k0, (int) Math.ceil(Math.min(ai, bi) - RIVER_PX)), y1 = Math.min(k1 - 1, (int) Math.floor(Math.max(ai, bi) + RIVER_PX));
                         int x0 = Math.max(m0, (int) Math.ceil(Math.min(aj, bj) - RIVER_PX)), x1 = Math.min(m1 - 1, (int) Math.floor(Math.max(aj, bj) + RIVER_PX));
                         if (y0 > y1 || x0 > x1) continue;
@@ -362,13 +363,13 @@ final class PlanetCliffs {
                     }
                 }
                 for (RiverRouter.Lake lk : cr.lakes) {
-                    int y0 = Math.max(k0 - RIVER_PX, (int) Math.floor(lk.minI) - li0), y1 = Math.min(k1 - 1 + RIVER_PX, (int) Math.ceil(lk.maxI) - li0);
-                    int x0 = Math.max(m0 - RIVER_PX, (int) Math.floor(lk.minJ) - lj0), x1 = Math.min(m1 - 1 + RIVER_PX, (int) Math.ceil(lk.maxJ) - lj0);
+                    int y0 = Math.max(k0 - RIVER_PX, (int) Math.floor(lk.minI) - ri), y1 = Math.min(k1 - 1 + RIVER_PX, (int) Math.ceil(lk.maxI) - ri);
+                    int x0 = Math.max(m0 - RIVER_PX, (int) Math.floor(lk.minJ) - rj), x1 = Math.min(m1 - 1 + RIVER_PX, (int) Math.ceil(lk.maxJ) - rj);
                     for (int y = y0; y <= y1; y++)
                         for (int x = x0; x <= x1; x++) {
                             int ny = li0 + y - ni0, nx = lj0 + x - nj0;
                             if (ny < 0 || nx < 0 || ny >= nH || nx >= nW || nat[ny * nW + nx] >= lk.level) continue;
-                            if (!lk.covers(li0 + y + 0.5f, lj0 + x + 0.5f)) continue;
+                            if (!lk.covers(ri + y + 0.5f, rj + x + 0.5f)) continue;
                             for (int yy = Math.max(k0, y - RIVER_PX); yy <= Math.min(k1 - 1, y + RIVER_PX); yy++)
                                 for (int xx = Math.max(m0, x - RIVER_PX); xx <= Math.min(m1 - 1, x + RIVER_PX); xx++) {
                                     float d = (float) Math.sqrt((yy - y) * (yy - y) + (xx - x) * (xx - x)) * PX - 0.5f * PX;

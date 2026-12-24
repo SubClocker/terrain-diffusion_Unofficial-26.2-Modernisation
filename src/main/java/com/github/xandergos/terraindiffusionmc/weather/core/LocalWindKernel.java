@@ -37,8 +37,8 @@ public final class LocalWindKernel {
         default float canopyTopY(int bx, int bz) { return Float.NaN; }
     }
 
-    /** Ring radii in blocks: 8 blocks and more (the atmosphere's part of the shelter split, §3.3). */
-    static final int[] RINGS = {8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512};
+    /** Ring radii in blocks: 8 blocks and more (the atmosphere's part of the shelter split, §3.3); those past 512 only in a metre world. */
+    static final int[] RINGS = {8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536};
     /** Rings always scanned (out to 48 blocks), and the farthest ring distance in metres beyond that. */
     static final int MIN_RINGS = 6;
     static final double MAX_RING_M = 2000.0;

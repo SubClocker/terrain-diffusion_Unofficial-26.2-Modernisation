@@ -1800,10 +1800,10 @@ public final class LocalTerrainProvider {
                 float sf = Math.min(1f, grad / normFactor);
                 sf = sf * sf * (float) Math.sqrt(sf);
 
-                float nx = j1 + c, ny = i1 + r;
+                int nx = j1 + c, ny = i1 + r;
                 elevOut[idx] = e
-                        + ELEV_NOISE_COARSE.GetNoise(nx, ny) * ampC * sf
-                        + ELEV_NOISE_FINE.GetNoise(nx, ny)   * ampF * sf;
+                        + ELEV_NOISE_COARSE.at(nx, ny) * ampC * sf
+                        + ELEV_NOISE_FINE.at(nx, ny)   * ampF * sf;
                 // in smooth-coast worlds the roughening never sinks land under the sea
                 if (smooth) elevOut[idx] = Math.max(0f, elevOut[idx]);
             }
