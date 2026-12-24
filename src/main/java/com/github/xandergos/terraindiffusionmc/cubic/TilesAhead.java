@@ -19,25 +19,24 @@ import java.util.function.LongPredicate;
 /**
  * In a world of 1 block = 1 metre a tile of terrain is only 256 m wide, 7 seconds of gliding, and now and then one takes many seconds:
  * the first behind the edge of a river's region or of a window of the models. The columns ahead of a player would wait for it. So the
- * tiles are asked for before he comes, in the order in which he will need them: as far ahead as he gets in {@link #SECONDS}, on foot
- * about 250 m, gliding 2 km, and less far when he keeps turning. Only one is under way at a time, and when he turns, it is let go and
- * the next one lies on his new way.
+ * tiles are asked for before he comes, in the order in which he will need them: up to {@link #TILES} tiles further than the game itself
+ * asks, and only once he has kept his course for {@link #STEADY} seconds, or most would be made for nothing. Only one is under way at a
+ * time; what the game waits for always goes first, and when he turns, the one under way is let go.
  */
 public final class TilesAhead {
-    /** How far ahead in time; and how many tiles at most, for one player, with those that are there already: the cache holds 64. */
-    static final double SECONDS = 60;
+    /** How many tiles ahead; how many seconds of a steady course before; how far that may turn (as a cosine: 30 degrees). */
+    public static final int TILES = 2;
+    static final double STEADY = 5, TURN = 0.866;
+    /** How many tiles at most for one player, with those that are there already: the cache holds 64. */
     static final int MOST = 44;
     /** Columns of chunks around the view distance for which the game asks already while it makes those inside. */
     private static final int AROUND = 9;
     private static final int EVERY = 5;
 
-    /**
-     * Where a player was and how he goes: x, z, blocks a second along both, and the same over the last 15 seconds or so. One who goes
-     * straight on has both the same; with every turn the second falls behind, and there is less to say about where he will be.
-     */
-    public record Way(double x, double z, double vx, double vz, double mx, double mz, long at) {
+    /** Where a player was, how he goes (blocks a second along x and z), his course (a direction of length 1) and since when he has kept it. */
+    public record Way(double x, double z, double vx, double vz, double cx, double cz, long since, long at) {
         public static Way at(double x, double z, long now) {
-            return new Way(x, z, 0, 0, 0, 0, now);
+            return new Way(x, z, 0, 0, 0, 0, now, now);
         }
 
         /** By the clock, not by ticks: tiles take their time by the clock too. */
@@ -47,18 +46,18 @@ public final class TilesAhead {
             if (WorldPlanet.active()) dx = WorldPlanet.wrap(dx, WorldPlanet.periodBlocks());
             // put somewhere else: no direction yet
             if (dx * dx + dz * dz > 40_000 * Math.max(1, t * t)) return at(nx, nz, now);
-            double slow = Math.min(1, t / 15);
-            return new Way(nx, nz, 0.5 * (vx + dx / t), 0.5 * (vz + dz / t), mx + slow * (dx / t - mx), mz + slow * (dz / t - mz), now);
+            double wx = 0.5 * (vx + dx / t), wz = 0.5 * (vz + dz / t), v = Math.sqrt(wx * wx + wz * wz);
+            if (v >= 1 && wx * cx + wz * cz >= TURN * v) return new Way(nx, nz, wx, wz, cx, cz, since, now);
+            return new Way(nx, nz, wx, wz, v < 1 ? 0 : wx / v, v < 1 ? 0 : wz / v, now, now);
         }
 
         double speed() {
             return Math.sqrt(vx * vx + vz * vz);
         }
 
-        /** How many blocks ahead tiles are worth asking for: 15 seconds of the way at once, all of {@link #SECONDS} when he has gone straight on for a while. */
-        double far(int size) {
-            double along = Math.max(0, (mx * vx + mz * vz) / Math.max(1, speed()));
-            return Math.min(Math.max(15 * speed(), SECONDS * Math.min(along, speed())), 16 * size);
+        /** How many blocks ahead tiles are worth asking for: none before the course is steady, and never more than he gets to in a minute. */
+        double far(int blocks) {
+            return speed() < 1 || at - since < STEADY * 1e9 ? 0 : Math.min(blocks, 60 * speed());
         }
     }
 
@@ -92,11 +91,11 @@ public final class TilesAhead {
         int reach = (s.getPlayerList().getViewDistance() + AROUND) * 16, size = TerrainDiffusionConfig.tileSize();
         // the one under way goes on as long as it lies on somebody's way: a step aside must not begin a long one anew each time
         int[] making = LocalTerrainProvider.Ahead.at();
-        if (making != null) for (ServerPlayer p : players) if (still(WAYS.get(p.getUUID()), making[0], making[1], reach + size / 2, size)) return;
+        if (making != null) for (ServerPlayer p : players) if (still(WAYS.get(p.getUUID()), making[0], making[1], reach + size / 2, size, TILES * size)) return;
         // one player after the other, so that a fast one does not take all the time of the thread that makes the tiles
         for (int n = 0; n < players.size(); n++) {
             Way w = WAYS.get(players.get((turn + n) % players.size()).getUUID());
-            long tile = next(w, reach, size, MOST / players.size(), t -> LocalTerrainProvider.peekTile(x(t) * size, z(t) * size) != null);
+            long tile = next(w, reach, size, TILES * size, MOST / players.size(), t -> LocalTerrainProvider.peekTile(x(t) * size, z(t) * size) != null);
             if (tile == NONE) continue;
             LocalTerrainProvider.Ahead.ask(x(tile) * size, z(tile) * size);
             if (players.size() > 1 && s.getTickCount() % 100 == 0) turn++;
@@ -121,11 +120,11 @@ public final class TilesAhead {
 
     /**
      * The first tile that is missing on the way of a player who goes on as he goes now, by the time at which it comes within {@code reach}
-     * of him; {@link #NONE} when nothing is missing, or he hardly moves: then the game has asked for all he sees.
+     * of him; {@link #NONE} when nothing is missing, or he has no steady course: the game has asked for all he sees.
      */
-    public static long next(Way w, int reach, int size, int most, LongPredicate there) {
-        double speed = w.speed(), way = w.far(size), x = w.x, z = w.z;
-        if (speed < 1) return NONE;
+    public static long next(Way w, int reach, int size, int blocks, int most, LongPredicate there) {
+        double speed = w.speed(), way = w.far(blocks), x = w.x, z = w.z;
+        if (way <= 0) return NONE;
         double vx = w.vx / speed, vz = w.vz / speed;
         List<double[]> found = new ArrayList<>();
         double ex = x + vx * way, ez = z + vz * way;
@@ -143,11 +142,11 @@ public final class TilesAhead {
     }
 
     /** Whether the tile that begins at (qx, qz) lies on a player's way. */
-    public static boolean still(Way w, int qx, int qz, int reach, int size) {
+    public static boolean still(Way w, int qx, int qz, int reach, int size, int blocks) {
         double speed = w.speed(), dx = qx - w.x;
         if (speed < 1) return false;
         if (WorldPlanet.active()) dx = WorldPlanet.wrap(dx, WorldPlanet.periodBlocks());
-        return when(0, w.z, w.vx / speed, w.vz / speed, w.far(size), reach, dx, qz, size) >= 0;
+        return when(0, w.z, w.vx / speed, w.vz / speed, w.far(blocks), reach, dx, qz, size) >= 0;
     }
 
     /** After how many blocks of the way the square from (qx, qz) comes within reach; -1 if it does not. */
