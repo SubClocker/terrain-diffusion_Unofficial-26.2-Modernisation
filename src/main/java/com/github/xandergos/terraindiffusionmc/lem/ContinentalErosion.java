@@ -648,6 +648,10 @@ public final class ContinentalErosion {
      * the heights to settle at ({@code goal}) if {@code first}. False if nothing stands too high.
      */
     private static boolean spread(Grid g, Params p, float[] mean, float[] ero, float[] share, float[] goal, boolean first) {
+        if ("false".equals(System.getProperty("td.planet.lemPlateauLimit"))) {   // (to see what relax() holds alone)
+            Arrays.fill(mean, 0f);
+            return false;
+        }
         final double from = p.zMax - 500;
         final int n = mean.length;
         final float[] s = share.clone(), m = new float[n], takes = new float[n], near = new float[n], give = new float[n], rise = new float[n];
