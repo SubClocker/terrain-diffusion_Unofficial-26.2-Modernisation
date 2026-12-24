@@ -155,7 +155,7 @@ public final class TDSurfaceRules extends SurfaceRules {
 
         /** The smooth noise (in -1..1) that shifts slope thresholds along a boundary, as {@code jitter} uses it. */
         public static float edgeNoise(int x, int z) {
-            return EDGE_NOISE.GetNoise((float) x, (float) z);
+            return EDGE_NOISE.at(x, z);
         }
 
         @Override

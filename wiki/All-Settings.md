@@ -184,7 +184,7 @@ The shapes of rivers, coasts, hills, deserts and cold ground.
 | Patterned Ground | On, Off | On | at once, in new land | Stone circles, stripes and polygons that frost makes on cold ground. | `worldgen.patterned_ground` |
 | Peat Bogs | On, Off | On | at once, in new land | Domed bogs with pools and hummocks, and bogs with strings of pools across the slope. Off: pools from noise. **Edge.** | `worldgen.peat_bogs` |
 | Mountains Carved by Ice | On, Off | On | after opening the world again | Broad troughs between sharp ridges in cold mountains of planet worlds. **Edge.** | `worldgen.glacial_landforms` |
-| Mountains from Moving Plates | On, Off | On | in new worlds | Mountain ranges, plateaus and the sea floor of planet worlds come from plates that move and wear down. It adds about 6 to 15 seconds when such a world is opened. Off: they are placed by the shape of the coasts. | `worldgen.planet_tectonics` |
+| Mountains from Moving Plates | On, Off | On | in new worlds | Mountain ranges, plateaus and the sea floor of planet worlds come from plates that move and wear down. It adds about 6 to 15 seconds when such a world is made; afterwards its map is kept with the world. Off: they are placed by the shape of the coasts. | `worldgen.planet_tectonics` |
 
 ## Trees & Plants
 

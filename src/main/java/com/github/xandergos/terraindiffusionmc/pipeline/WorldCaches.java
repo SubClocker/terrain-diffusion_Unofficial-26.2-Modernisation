@@ -28,6 +28,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * <li>explorer exports: a file of their own, given up when the world is closed
  * <li>gcm/boundary.bin, state.bin and climatology.bin of a planet: folder and seed belong to the service, which waits for its
  *     threads when it stops
+ * <li>planet/map.bin (the finished map of a planet, {@link KeptPlanet}): folder and seed are taken before the map is made, and
+ *     what is being written is given up when the world is closed
  * <li>settlements/r.x.z.dat and l.x.z.dat (where settlements and coast lights stand): their {@code Home} is taken before the
  *     region is made and asked after its last value; written into the home's folder
  * <li>settlement_maps/&lt;id&gt;.dat: the planner takes the folder before it plans, and drops the map with the plan

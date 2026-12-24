@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen.flora;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
@@ -147,8 +148,13 @@ public final class FloraFeature {
     private static final float[] EVEN = ranks(0f), UNEVEN = ranks(1f);
 
     /** What a carpet's patches follow: patches some blocks wide, a finer noise that frays their borders, and the tops (1) or hollows (-1). */
-    private static float matValue(float x, float z, float shift, float side, float top) {
-        float v = DRIFT.GetNoise(x + shift, z - shift) + 0.25f * HUMMOCK.GetNoise(1.7f * x - shift, 1.7f * z + shift);
+    private static float matValue(double x, double z, float shift, float side, float top) {
+        return matValue(DRIFT.at(x + shift, z - shift),
+                HUMMOCK.at(ExactPlaces.of(1.7f * x) - shift, ExactPlaces.of(1.7f * z) + shift), side, top);
+    }
+
+    private static float matValue(float drift, float fray, float side, float top) {
+        float v = drift + 0.25f * fray;
         return side == 0f ? v : 0.5f * v + side * top;
     }
 
@@ -156,7 +162,7 @@ public final class FloraFeature {
         float[] all = new float[4096], r = new float[257];
         for (int i = 0; i < all.length; i++) {
             float x = 37.3f * (i & 63), z = 41.9f * (i >> 6);
-            all[i] = matValue(x, z, 97f, side, HUMMOCK.GetNoise(x, z));
+            all[i] = matValue(DRIFT.GetNoise(x + 97f, z - 97f), HUMMOCK.GetNoise(1.7f * x - 97f, 1.7f * z + 97f), side, HUMMOCK.GetNoise(x, z));
         }
         java.util.Arrays.sort(all);
         for (int i = 0; i <= 256; i++) r[i] = all[Math.min(4095, i * 16)];
@@ -831,7 +837,7 @@ public final class FloraFeature {
         }
 
         float nz(FastNoiseLite n, int x, int z, float shift) {
-            return n.GetNoise(x + noiseOx + shift, z + noiseOz - shift);
+            return n.at(ExactPlaces.of(x, noiseOx) + shift, ExactPlaces.of(z, noiseOz) - shift);
         }
 
         /** Drops the species whose envelope misses the whole window (exact: they would score zero everywhere). */
@@ -2295,7 +2301,7 @@ public final class FloraFeature {
             if (s.mat && s.blocks.length > 1) {
                 // tufts stand among a carpet and break up its border; a carpet of two flat kinds has them side by side in patches
                 which = s.blocks[1].id().startsWith("crown:") ? which < (depth[s.index] < RIM ? 0.92f : 0.78f) ? 0.999f : 0f
-                        : Math.min(0.999f, below(EVEN, matValue(x + noiseOx, z + noiseOz, 53.1f * s.index + 400f, 0f, 0f)));
+                        : Math.min(0.999f, below(EVEN, matValue(ExactPlaces.of(x, noiseOx), ExactPlaces.of(z, noiseOz), 53.1f * s.index + 400f, 0f, 0f)));
             }
             return plant(s, x, y, z, which);
         }
@@ -2309,7 +2315,7 @@ public final class FloraFeature {
             float a = Math.min(1f, share / CLOSED);
             if (a <= 0.002f) return 0f;
             float side = level ? 0f : s.hummock ? 1f : s.hollow ? -1f : 0f;
-            float r = below(side == 0f ? EVEN : UNEVEN, matValue(x + noiseOx, z + noiseOz, 53.1f * (s.index + 1), side, height));
+            float r = below(side == 0f ? EVEN : UNEVEN, matValue(ExactPlaces.of(x, noiseOx), ExactPlaces.of(z, noiseOz), 53.1f * (s.index + 1), side, height));
             float w = Math.min(0.1f, Math.min(a, 1f - a));
             depth[s.index] = (r - 1f + a) / a;
             return Math.max(CLOSED, share) * (w < 1e-4f ? 1f : smooth(1f - a - w, 1f - a + w, r));
@@ -2321,7 +2327,7 @@ public final class FloraFeature {
          * grows on it. 2 where water stands now, 1 on mud, 0 where the ground is as it was.
          */
         private int hollow(int x, int y, int z, BlockState below) {
-            float r = below(EVEN, matValue(x + noiseOx, z + noiseOz, 911f, 0f, 0f));
+            float r = below(EVEN, matValue(ExactPlaces.of(x, noiseOx), ExactPlaces.of(z, noiseOz), 911f, 0f, 0f));
             if (r <= 1f - BARE_PEAT - PUDDLE || !below.is(BlockTags.SUBSTRATE_OVERWORLD)) return 0;
             if (r > 1f - PUDDLE && Math.floorMod(x + z, 3) != 0) {
                 // ground of the same height or higher all round, or water at the same height, and nothing built beside it

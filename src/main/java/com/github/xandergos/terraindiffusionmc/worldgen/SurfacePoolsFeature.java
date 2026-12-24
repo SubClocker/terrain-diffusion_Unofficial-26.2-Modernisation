@@ -79,7 +79,7 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
                 int h = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - 1;
                 top[k] = h;
                 if (!grid.inside(x, z)) continue;
-                float n = noise.GetNoise(x * cfg.scale(), z * cfg.scale());
+                float n = noise.at(x * (double) cfg.scale(), z * (double) cfg.scale());
                 float v = cfg.ridged() ? 1f - 12f * Math.abs(n) : n;
                 if (v <= cfg.threshold() || town && SettlementVeto.used(x, z, 2)) continue;
                 if (!contained(level, probe, x, z, h, cfg.depth())) continue;
