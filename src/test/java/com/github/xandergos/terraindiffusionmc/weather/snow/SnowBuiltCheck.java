@@ -138,6 +138,11 @@ public class SnowBuiltCheck {
             return n < 8 ? n : n + SnowRules.layers(chunk.getBlockState(p.set(x, y + 1, z)));
         }
 
+        /** How high somebody stands on a column. */
+        double stand(int x, int z) {
+            return hill(x, z) + 1 + Math.max(0, layers(x, z) - 1) / 8.0;
+        }
+
         /** Planks from x and z 5 to 10, three blocks above its highest ground, set into the snow as people do. */
         void hut() {
             int top = 0;
@@ -360,6 +365,44 @@ public class SnowBuiltCheck {
         ok(n[0] + n[1] == 0, "a hut from before the winter is as white as one that always stood: " + (n[0] + n[1]) + " columns differ");
     }
 
+    /** Berry bushes and mushrooms that grew on the land: the snow beside them is as deep as without them, and can be walked. */
+    private static void bushes() {
+        Block[] grown = {Blocks.SWEET_BERRY_BUSH, Blocks.BROWN_MUSHROOM, Blocks.RED_MUSHROOM, Blocks.SUGAR_CANE};
+        Place a = new Place(), b = new Place();
+        java.util.BitSet at = new java.util.BitSet();
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4;
+            if ((x * 7 + z * 11) % 19 != 0) continue;
+            a.put(x, hill(x, z) + 1, z, grown[at.cardinality() % grown.length].defaultBlockState());
+            at.set(k);
+        }
+        a.on(0, 0.75);
+        b.on(0, 0.75);
+        int less = 0, low = 0, all = 0, shut = 0, was = 0;
+        for (int k = 0; k < 256; k++) {
+            int x = k & 15, z = k >> 4;
+            boolean up = false;   // a step up from a plant, where no snow lies, is kept low enough to be walked
+            for (int q = 0; q < 4; q++) {
+                int i = x + (q == 0 ? 1 : q == 1 ? -1 : 0), j = z + (q == 2 ? 1 : q == 3 ? -1 : 0);
+                up |= i >= 0 && i < 16 && j >= 0 && j < 16 && at.get(i | j << 4) && hill(i, j) < hill(x, z);
+            }
+            if (at.get(k)) continue;
+            int gone = b.layers(x, z) - a.layers(x, z);
+            if (up) low = Math.max(low, gone); else less = Math.max(less, gone);
+            all += gone;
+            for (int q = 0; q < 2; q++) {
+                int i = x + 1 - q, j = z + q;
+                if (i > 15 || j > 15 || Math.abs(hill(x, z) - hill(i, j)) > 1) continue;
+                shut += Math.abs(a.stand(x, z) - a.stand(i, j)) > 1.25 ? 1 : 0;
+                was += Math.abs(b.stand(x, z) - b.stand(i, j)) > 1.25 ? 1 : 0;
+            }
+        }
+        // (nothing slips onto a plant's column or off it, so that a layer more or less is right)
+        ok(less <= 1 && all < 0.25 * (256 - at.cardinality()), at.cardinality() + " bushes, mushrooms and canes in deep snow take " + less + " layers at most from a column beside them ("
+                + low + " a step up from one), " + all + " in all");
+        ok(shut == 0, "and " + shut + " steps between them that can no longer be walked (" + was + " without them)");
+    }
+
     private static void saved() {
         Place a = new Place();
         a.on(0, 0.5);
@@ -396,13 +439,18 @@ public class SnowBuiltCheck {
         return new PalettedContainerFactory(s, Blocks.AIR.defaultBlockState(), null, Strategy.createForBiomes(one), none, null);
     }
 
-    /** The mod's tag of what snow may lie on, for the ground of this test; every other tag is empty. */
-    private static void tags() throws ReflectiveOperationException {
+    /** The mod's tag of what belongs to the land, with the blocks its file names and the ground of this test; every other tag is empty. */
+    private static void tags() throws Exception {
+        String file;
+        try (java.io.InputStream in = SnowRules.class.getResourceAsStream("/data/" + TerrainDiffusionMc.MOD_ID + "/tags/block/snow_ground.json")) {
+            file = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
         TagKey<Block> ground = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "snow_ground"));
         Method bind = Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
         bind.setAccessible(true);
         for (Block b : BuiltInRegistries.BLOCK) {
-            bind.invoke(b.builtInRegistryHolder(), b == Blocks.GRASS_BLOCK || b == Blocks.STONE ? List.of(ground) : List.of());
+            boolean own = b == Blocks.GRASS_BLOCK || b == Blocks.STONE || file.contains("\"" + BuiltInRegistries.BLOCK.getKey(b) + "\"");
+            bind.invoke(b.builtInRegistryHolder(), own ? List.of(ground) : List.of());
         }
     }
 
@@ -432,6 +480,7 @@ public class SnowBuiltCheck {
         path(false);
         path(true);
         sinceBuilt();
+        bushes();
         saved();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
         if (fails > 0) System.exit(1);
