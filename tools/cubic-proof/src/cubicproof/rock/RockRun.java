@@ -127,7 +127,7 @@ public final class RockRun {
             rest(ctx, server, "far away, before");
             int[] held = settle(ctx, server, null);
             owners(ctx, server); // what looking at private fields sets up in Java must be there before anything is measured
-            table(server);
+            table(ctx);
             long[] three = new long[3]; // the same state three times: how far the measurement itself can be trusted
             for (int i = 0; i < 3; i++) {
                 ctx.waitTicks(40);
@@ -639,7 +639,7 @@ public final class RockRun {
             rest(ctx, server, "far away, before");
             int[] held = settle(ctx, server, null);
             owners(ctx, server); // what looking at private fields sets up in Java must be there before anything is measured
-            table(server);
+            table(ctx);
             double[] three = new double[3];
             for (int i = 0; i < 3; i++) {
                 ctx.waitTicks(40);
@@ -676,7 +676,7 @@ public final class RockRun {
             rest(ctx, server, "a new place");
             int[] now = settle(ctx, server, held);
             mb[k] = living() / 1e6;
-            table[k] = table(server) / 1e6;
+            table[k] = table(ctx) / 1e6;
             outside[k] = ctx.computeOnClient(RockRun::window)[1];
             entries(ctx, k);
             Map<String, long[]> all = classes();
@@ -735,10 +735,12 @@ public final class RockRun {
     }
 
     /** Bytes of the window's table of empty sections: 749 entries for each chunk it holds on land at 0, taken out when the chunk goes. */
-    private static long table(TestServerContext server) {
-        Object graph = field(net.minecraft.client.renderer.LevelRenderer.class, "sectionOcclusionGraph", net.minecraft.client.Minecraft.getInstance().levelRenderer);
-        Object set = field(net.minecraft.client.renderer.SectionOcclusionGraph.class, "emptySections", graph);
-        return ((long[]) field(it.unimi.dsi.fastutil.longs.LongOpenHashSet.class, "key", set)).length * 8L;
+    private static long table(ClientGameTestContext ctx) {
+        return ctx.computeOnClient(mc -> {
+            Object graph = field(net.minecraft.client.renderer.LevelRenderer.class, "sectionOcclusionGraph", mc.levelRenderer);
+            Object set = field(net.minecraft.client.renderer.SectionOcclusionGraph.class, "emptySections", graph);
+            return ((long[]) field(it.unimi.dsi.fastutil.longs.LongOpenHashSet.class, "key", set)).length * 8L;
+        });
     }
 
     /** The journeys of the rounds in an ordinary world: how many chunks the window holds out of its range there. */
