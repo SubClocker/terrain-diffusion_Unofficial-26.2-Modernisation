@@ -53,8 +53,8 @@ final class Real {
             Worlds.quiet(sp);
             for (String c : new String[]{"time set noon", "weather clear", "gamemode spectator @a"}) sp.getServer().runCommand(c);
             before = place(ctx, sp, x, z, "first");
-            ore(sp, x, z);
             views(ctx, sp, x, z);
+            ore(sp, x, z);
         }
         t = System.nanoTime();
         try (TestSingleplayerContext sp = save.open()) {
@@ -122,7 +122,7 @@ final class Real {
         return Math.max(rows[0], RiverWater.surface(x, z));
     }
 
-    /** The same vein twice: in rock that nobody opened, and 256 blocks beside it in rock whose sections were opened first. */
+    /** The same vein twice: in rock that nobody opened, and 64 blocks beside it in rock whose sections were opened first. */
     private static void ore(TestSingleplayerContext sp, int x, int z) {
         String text = sp.getServer().computeOnServer(s -> {
             ServerLevel l = s.overworld();
@@ -130,7 +130,7 @@ final class Real {
             StringBuilder b = new StringBuilder();
             int failed = 0;
             for (int n = 0; n < 6; n++) {
-                BlockPos a = new BlockPos(x & ~15, -3_008 - 64 * n, z & ~15), o = a.offset(48, 0, 0);
+                BlockPos a = new BlockPos(x & ~15, -3_008 - 64 * n, z & ~15), o = a.offset(64, 0, 0); // (further than the sections of either reach)
                 int opened = 0, shared = 0;
                 for (int i = -2; i <= 1; i++) for (int j = -2; j <= 1; j++) for (int k = -2; k <= 1; k++) {
                     BlockPos q = o.offset(i * 16 + 3, j * 16 + 3, k * 16 + 3);
@@ -150,8 +150,10 @@ final class Real {
                     LevelChunk c = l.getChunkAt(a.offset(i * 16, 0, k * 16));
                     if (!(c.getSection(c.getSectionIndex(a.getY() + j * 16)) instanceof SharedSection)) opened++;
                 }
+                TreeSet<String> apart = new TreeSet<>(one);
+                apart.removeAll(two);
                 if (!one.equals(two) || one.isEmpty() || shared != 64) failed++;
-                b.append(String.format(" %d/%d blocks in %d sections;", one.size(), two.size(), opened));
+                b.append(String.format(" %d/%d blocks, %d of the first not in the second, in %d sections, %d of 64 unopened before;", one.size(), two.size(), apart.size(), opened, shared));
             }
             return failed + " of 6 veins across unopened rock differ from the same vein in opened rock:" + b;
         });
