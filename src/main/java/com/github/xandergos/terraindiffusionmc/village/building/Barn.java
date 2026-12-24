@@ -645,6 +645,7 @@ final class Barn {
 
     /** Stalls along a wall: hay at the wall, partitions, gates to the way before them. {@code deep}: cells from the wall to the gates. */
     private void stalls(Room r, Face a, int deep, int bay) {
+        java.util.List<Runnable> set = new java.util.ArrayList<>();
         for (int i = 1; i < a.n - 1; i++) {
             boolean post = (i - 1) % bay == bay - 1;
             for (int o = 1; o <= deep; o++) {
@@ -654,9 +655,10 @@ final class Barn {
                 if (post) { a.set(i, 0, -o, o == deep ? l.post : l.board); a.set(i, 1, -o, o == deep ? l.post : l.fence); }
                 else if (o == deep) a.set(i, 0, -o, facing(l.gate, Direction.NORTH));
                 else if (o == 1 && (i - 1) % bay == 0) a.set(i, 0, -o, hay(Direction.Axis.X));
-                else if (o == 1 && (i - 1) % bay == 1 && beasts < 2) { beasts++; k.animal(x, 0, z, mount()); k.mark(BuildingCatalogue.PLACE_STALL, x, 0, z); }
+                else if (o == 1 && (i - 1) % bay == 1 && beasts < 2) { beasts++; int c = i; String m = mount(); set.add(() -> k.stall(a, c, c - 1, deep, m)); }
             }
         }
+        set.forEach(Runnable::run);
     }
 
     /** A groom's corner: trough, saddle rack, someone at work. */
@@ -697,6 +699,7 @@ final class Barn {
         Room r = m.floor(g);
         for (int z = b.z0() + 1; z < b.z1(); z++) for (int x = w / 2 - 1; x <= w / 2 + (w % 2 == 0 ? 0 : 1); x++) r.keep(x, z);
         int deep = w / 2 - 3;
+        java.util.List<Runnable> set = new java.util.ArrayList<>();
         for (Direction q : new Direction[]{Direction.EAST, Direction.WEST}) {
             Face a = g.face(q);
             for (int i = 1; i < a.n - 1; i++) {
@@ -710,10 +713,11 @@ final class Barn {
                     if (post) { a.set(i, 0, -o, o == deep ? l.post : l.board); a.set(i, 1, -o, o == deep ? l.post : l.fence); }
                     else if (o == deep) a.set(i, 0, -o, facing(l.gate, Direction.NORTH));
                     else if (o == 1 && e % 3 == 1) a.set(i, 0, -o, hay(Direction.Axis.X));
-                    else if (o == 1 && beasts < 2 && e % 3 == 2) { beasts++; k.animal(x, 0, z, mount()); k.mark(BuildingCatalogue.PLACE_STALL, x, 0, z); }
+                    else if (o == 1 && beasts < 2 && e % 3 == 2) { beasts++; int c = i, hay = q == Direction.EAST ? i - 1 : i + 1; String m = mount(); set.add(() -> k.stall(a, c, hay, deep, m)); }
                 }
             }
         }
+        set.forEach(Runnable::run);
         groom(r);
         in.lamps(r);
     }

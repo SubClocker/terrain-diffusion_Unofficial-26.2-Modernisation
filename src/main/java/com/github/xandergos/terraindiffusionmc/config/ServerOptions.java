@@ -73,6 +73,8 @@ public final class ServerOptions {
         add(ConfigOption.flag("worldgen.villages", true, VILLAGES, NEW_CHUNKS).mark(SEAMS));
         add(ConfigOption.number("worldgen.village_rarity", "1.0", 0.05, 20, 0, "x", VILLAGES, WORLD).otherwise("1.0").mark(SEAMS));
         add(ConfigOption.flag("worldgen.village_roads", true, VILLAGES, NEW_CHUNKS).mark(SEAMS));
+        add(ConfigOption.flag("worldgen.castles", false, VILLAGES, NEW_CHUNKS).mark(SEAMS));
+        add(ConfigOption.flag("worldgen.pillager_castles", true, VILLAGES, NEW_CHUNKS).mark(SEAMS));
         add(ConfigOption.flag("worldgen.travellers", true, VILLAGES, AT_ONCE));
 
         // ---- survival ----

@@ -125,7 +125,7 @@ final class PlanTrees {
                     int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * sd * o), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * sd * o);
                     boolean near = false;
                     for (Things.Planting p : there) if (Math.hypot(p.x() - x, p.z() - z) < 6) near = true;
-                    if (near || !l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 2 || off(x, z, 4, true) < 3) continue;
+                    if (near || !l.free(x, z) || l.taken(x, z) || !l.alone(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 2 || off(x, z, 4, true) < 3) continue;
                     Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(seed, x, z)), Things.Use.AVENUE, SettlementIndex.mix(seed, x, z));
                 }
             }
@@ -153,7 +153,7 @@ final class PlanTrees {
                 if (wy == Integer.MIN_VALUE || wy == Integer.MAX_VALUE || near < 2 || y < wy || y > wy + 2) continue;
                 boolean room = true;
                 for (int[] o : at) if (Math.hypot(o[0] - x, o[1] - z) < 7 + 6 * u(o[0] * 31L + o[1], 6)) room = false;
-                if (!room || off(x, z, 4, true) < 3.5 || off(x, z, 2, false) < 1.5) continue;
+                if (!room || !l.alone(x, z) || off(x, z, 4, true) < 3.5 || off(x, z, 2, false) < 1.5) continue;
                 at.add(new int[]{x, z});
                 Things.tree(l, x, z, y, Things.Tree.WILLOW, Things.ageOf(0, SettlementIndex.mix(seed, x, z)), Things.Use.STREET, SettlementIndex.mix(seed, x, z));
             }
@@ -237,10 +237,10 @@ final class PlanTrees {
                     Things.Tree k = tr == Tradition.COAST || tr == Tradition.DESERT ? v < 0.4 ? Things.Tree.FIG : v < 0.7 ? Things.Tree.ORANGE : Things.Tree.PEAR
                             : tr == Tradition.TROPICS || tr == Tradition.SAVANNA ? Things.Tree.ORANGE : v < 0.55 ? Things.Tree.PEAR : v < 0.8 ? Things.Tree.APPLE : Things.Tree.CHERRY;
                     int l0 = before(look, x - 2 * sx, z - 2 * sz, d, y, in) ? 2 : 1, h0 = before(look, x + 2 * sx, z + 2 * sz, d, y, in) ? 2 : 1;
-                    // up to the eaves, and not before the windows of the floor above
+                    // up to the eaves, and neither before nor close beside the windows of the floor above
                     int top = 3;
                     for (boolean on = true; on && top < 6; top += on ? 1 : 0)
-                        for (int i = -l0; i <= h0; i++)
+                        for (int i = -l0 - 1; i <= h0 + 1; i++)
                             if (!look.free(x + i * sx, y + top, z + i * sz) || !look.get(x + i * sx - d.getStepX(), y + top, z + i * sz - d.getStepZ()).isSolidRender()) on = false;
                     KeptTree w = KeptTree.wall(x, y, z, k, ns, l0, h0, top, SettlementIndex.mix(seed, x, z), KeptTree.climate(x, z));
                     if (w == null) return;

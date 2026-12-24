@@ -159,7 +159,7 @@ public final class RiverMouthCheck {
     }
 
     /** An empty course to the sea in cell (ci, cj) on made-up ground: {@code fine} at 30 m, {@code low} at 240 m. */
-    private static Object course(RiverRouter router, int ci, int cj, float[] fine, float[] low, float q) throws Exception {
+    static Object course(RiverRouter router, int ci, int cj, float[] fine, float[] low, float q) throws Exception {
         Class<?> gridOf = Class.forName(RiverRouter.class.getName() + "$Grid"), treeOf = Class.forName(RiverRouter.class.getName() + "$Tree"),
                 polyOf = Class.forName(RiverRouter.class.getName() + "$Tree$Poly");
         int cell = HydroNetwork.CELL, pad = RiverRouter.FineGround.PAD;

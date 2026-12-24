@@ -28,6 +28,8 @@ public final class FarmGrowth {
         if (WorldFarming.current() == WorldFarming.OFF || bound <= 0) return original.call(random, bound);
         FarmClimate.Eval e = reuse(level, pos, state);
         if (e == null) e = FarmClimate.evaluate(level, pos, state, false);
+        // soil or climate not known yet: this tick passes, a later one asks again
+        if (e == null && FarmClimate.waits(level, pos, state)) return 1;
         if (e == null || e.result() == null) return original.call(random, bound);
         float m = e.result().m();
         if (m == 1f) return original.call(random, bound);

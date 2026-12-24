@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -47,7 +48,7 @@ public final class Landforms {
     /** A landform checked against the terrain: where it is, how big, and its shape parameters. */
     private static final class Form {
         int type;
-        float cx, cz;     // centre (blocks)
+        double cx, cz;    // centre (blocks)
         float base, top;  // rows
         float r;          // radius (stack, hoodoo) or half width of the opening (arch)
         float dx, dz;     // arch: direction through the fin
@@ -127,10 +128,10 @@ public final class Landforms {
     }
 
     private static boolean inStack(Form f, int x, int y, int z) {
-        float dx = x + 0.5f - f.cx, dz = z + 0.5f - f.cz;
+        float dx = (float) (ExactPlaces.of(x, 0.5f) - f.cx), dz = (float) (ExactPlaces.of(z, 0.5f) - f.cz);
         float d = (float) Math.sqrt(dx * dx + dz * dz);
         float t = (y - f.base) / Math.max(1f, f.top - f.base);
-        float r = f.r * (1f + 0.28f * SHAPE.GetNoise(x / 5f, y / 6f, z / 5f + f.phase));
+        float r = f.r * (1f + 0.28f * SHAPE.at(x / 5.0, y / 6f, ExactPlaces.of(z / 5.0) + f.phase));
         r *= 1f - 0.18f * t;                                   // narrowing upward
         if (t > 0.88f) r *= (float) Math.sqrt(Math.max(0f, (1f - t) / 0.12f)) * 0.5f + 0.5f;   // rounded top
         int sea = HeightConverter.seaLevel();
@@ -139,7 +140,7 @@ public final class Landforms {
     }
 
     private static boolean inHoodoo(Form f, int x, int y, int z) {
-        float dx = x + 0.5f - f.cx, dz = z + 0.5f - f.cz;
+        float dx = (float) (ExactPlaces.of(x, 0.5f) - f.cx), dz = (float) (ExactPlaces.of(z, 0.5f) - f.cz);
         float d = (float) Math.sqrt(dx * dx + dz * dz);
         float t = (y - f.base) / Math.max(1f, f.top - f.base);
         float r;
@@ -148,7 +149,7 @@ public final class Landforms {
             r = f.r * (0.85f - 0.2f * t + 0.22f * (float) Math.sin(6.2832f * (2.2f * t + f.phase)));
             if (t < 0.15f) r *= 1.6f - 4f * t;                 // flared base
         }
-        r *= 1f + 0.15f * SHAPE.GetNoise(x / 3f, y / 3f, z / 3f);
+        r *= 1f + 0.15f * SHAPE.at(x / 3.0, y / 3f, z / 3.0);
         if (y > f.top) return false;
         // the axis column always stands, so the cap never floats over a thin waist
         if (x == (int) Math.floor(f.cx) && z == (int) Math.floor(f.cz)) return true;
@@ -156,7 +157,7 @@ public final class Landforms {
     }
 
     private static boolean inArch(Form f, int x, int y, int z) {
-        float rx = x + 0.5f - f.cx, rz = z + 0.5f - f.cz;
+        float rx = (float) (ExactPlaces.of(x, 0.5f) - f.cx), rz = (float) (ExactPlaces.of(z, 0.5f) - f.cz);
         float through = rx * f.dx + rz * f.dz;                 // across the fin
         float along = -rx * f.dz + rz * f.dx;                  // along the fin
         if (Math.abs(through) > f.reach || y < f.base) return false;
@@ -180,7 +181,7 @@ public final class Landforms {
                 for (int b = -1; b <= 1; b++) {
                     Form f = cell(type, ci + a, cj + b, stamp, res);
                     if (f == null) continue;
-                    if (Math.abs(x + 0.5f - f.cx) > f.reach + 1 || Math.abs(z + 0.5f - f.cz) > f.reach + 1) continue;
+                    if (Math.abs((float) (ExactPlaces.of(x, 0.5f) - f.cx)) > f.reach + 1 || Math.abs((float) (ExactPlaces.of(z, 0.5f) - f.cz)) > f.reach + 1) continue;
                     if (c.count < c.forms.length) c.forms[c.count++] = f;
                 }
             }
@@ -208,8 +209,8 @@ public final class Landforms {
         Form f = new Form();
         f.type = type;
         double cell = CELL_M[type];
-        f.cx = (float) ((ci + 0.15 + 0.7 * unit(h >>> 8)) * cell / res);
-        f.cz = (float) ((cj + 0.15 + 0.7 * unit(h >>> 21)) * cell / res);
+        f.cx = ExactPlaces.of((ci + 0.15 + 0.7 * unit(h >>> 8)) * cell / res);
+        f.cz = ExactPlaces.of((cj + 0.15 + 0.7 * unit(h >>> 21)) * cell / res);
         f.phase = (float) unit(h >>> 34);
         return f;
     }
@@ -220,14 +221,14 @@ public final class Landforms {
         if (unit(h) > 0.55) return null;
         Form f = base(STACK, ci, cj, res, h);
         int sea = HeightConverter.seaLevel();
-        int floor = CliffRelief.heightAt(Math.round(f.cx), Math.round(f.cz));
+        int floor = CliffRelief.heightAt((int) Math.round(f.cx), (int) Math.round(f.cz));
         if (floor >= sea - 1 || floor < sea - 16) return null;
         float cliffTop = Float.NEGATIVE_INFINITY;
         for (int k = 0; k < 8; k++) {
             double ang = k * Math.PI / 4;
             float ux = (float) Math.cos(ang), uz = (float) Math.sin(ang);
             for (int dist = 4; dist <= 40; dist += 4) {
-                int hl = CliffRelief.heightAt(Math.round(f.cx + dist * ux), Math.round(f.cz + dist * uz));
+                int hl = CliffRelief.heightAt((int) Math.round(ExactPlaces.of(f.cx + dist * ux)), (int) Math.round(ExactPlaces.of(f.cz + dist * uz)));
                 if (hl > sea) {
                     if (hl >= sea + 8) cliffTop = Math.max(cliffTop, hl);
                     break;
@@ -250,10 +251,10 @@ public final class Landforms {
         float field = FIELD.GetNoise((float) (ci * cell / 520.0), (float) (cj * cell / 520.0));
         if (field < 0.3f || unit(h) > 0.65) return null;
         Form f = base(HOODOO, ci, cj, res, h);
-        BiomeClassifier.Province p = BiomeClassifier.province(f.cx * (double) res, f.cz * (double) res);
+        BiomeClassifier.Province p = BiomeClassifier.province(f.cx * res, f.cz * res);
         if (p != BiomeClassifier.Province.SANDSTONE && p != BiomeClassifier.Province.SOFT_SEDIMENT
                 && p != BiomeClassifier.Province.VOLCANIC) return null;
-        int x = Math.round(f.cx), z = Math.round(f.cz);
+        int x = (int) Math.round(f.cx), z = (int) Math.round(f.cz);
         if (!dry(x, z) || CliffRelief.waterAt(x, z) != Integer.MIN_VALUE) return null;
         int g = CliffRelief.heightAt(x, z);
         if (g <= HeightConverter.seaLevel() + 3) return null;
@@ -273,17 +274,17 @@ public final class Landforms {
     private static Form arch(int ci, int cj, float res) {
         long h = hash(ci, cj, SALT[ARCH]);
         Form f = base(ARCH, ci, cj, res, h);
-        BiomeClassifier.Province p = BiomeClassifier.province(f.cx * (double) res, f.cz * (double) res);
+        BiomeClassifier.Province p = BiomeClassifier.province(f.cx * res, f.cz * res);
         double chance = p == BiomeClassifier.Province.SANDSTONE ? 0.5 : p == BiomeClassifier.Province.LIMESTONE ? 0.12 : 0;
         if (unit(h) >= chance) return null;
-        int x = Math.round(f.cx), z = Math.round(f.cz);
+        int x = (int) Math.round(f.cx), z = (int) Math.round(f.cz);
         int top = CliffRelief.heightAt(x, z);
         float best = 0f;
         for (int k = 0; k < 4; k++) {
             double ang = k * Math.PI / 4;
             float ux = (float) Math.cos(ang), uz = (float) Math.sin(ang);
-            float side = Math.max(CliffRelief.heightBilinear(x + 6 * ux, z + 6 * uz),
-                    CliffRelief.heightBilinear(x - 6 * ux, z - 6 * uz));
+            float side = Math.max(CliffRelief.heightBilinear(ExactPlaces.of(x, 6 * ux), ExactPlaces.of(z, 6 * uz)),
+                    CliffRelief.heightBilinear(ExactPlaces.of(x, -6 * ux), ExactPlaces.of(z, -6 * uz)));
             float drop = top - side;
             if (drop > best) {
                 best = drop;

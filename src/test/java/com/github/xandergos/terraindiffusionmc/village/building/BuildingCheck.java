@@ -5,16 +5,27 @@ import com.github.xandergos.terraindiffusionmc.village.BlockSink;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.AbstractBannerBlock;
+import net.minecraft.world.level.block.AbstractCandleBlock;
+import net.minecraft.world.level.block.BaseTorchBlock;
 import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
@@ -38,18 +49,24 @@ import java.util.TreeMap;
  * outside the plot; all blocks hang together with the ground; every door is walked through from the street; every bed,
  * and workplace is reached on foot by a villager (no ladders, no shut gates, no step of more than a block), every floor by a
  * player who opens gates; each has the beds its type promises; no hole in a floor to fall through; no floor under a roof without lamp light, so no monster
- * appears indoors. At the end the time per building, after warming up.
+ * appears indoors; no still water with air at its side, which would run out into the yard; no flower pots standing about outdoors. At the end the time per building, after warming up.
  */
 public final class BuildingCheck {
     private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
-            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire"};
+            "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place", "hearth without a fire", "drawing never ends", "falls off", "sign without words", "shutter without a window", "too many animals", "home without a fire", "water runs out", "flower pot in the open"};
+    /** Seconds a single drawing may take before it counts as never ending (it takes about a millisecond). */
+    private static final int PATIENCE = 5;
+    /** The most animals one building may bring with it; a byre or a coop holds about four. */
+    private static final int HERD = 6;
+    /** The most animals and people met at each type, {animals, people}. */
+    private static final Map<BuildingType, int[]> CROWD = new TreeMap<>();
 
     /** Flat or sloping ground with the drawn blocks on it. */
-    static final class World implements BlockSink {
+    static class World implements BlockSink {
         final Map<Long, BlockState> m = new HashMap<>();
         final List<double[]> people = new ArrayList<>();
-        int cx = Integer.MIN_VALUE, cz, slope, outside;
+        int cx = Integer.MIN_VALUE, cz, slope, outside, blank, beasts;
         BuildingSite site;
 
         /** The ground rises or falls behind the front wall. */
@@ -75,7 +92,16 @@ public final class BuildingCheck {
 
         public void set(int x, int y, int z, BlockState s) {
             if (x < site.minX() || z < site.minZ() || x >= site.minX() + site.sizeX() || z >= site.minZ() + site.sizeZ()) outside++;
+            if (s.getBlock() instanceof net.minecraft.world.level.block.WallHangingSignBlock) blank++;
             if (writable(x, z)) m.put(BlockPos.asLong(x, y, z), s);
+        }
+
+        /** Every line has its words in the language file. */
+        public void sign(int x, int y, int z, BlockState s, String[] lines) {
+            set(x, y, z, s);
+            boolean any = false, known = true;
+            for (String l : lines) if (!l.isEmpty()) { any = true; known &= words().contains('"' + l + '"'); }
+            if (any && known) blank--;
         }
 
         public int surface(int x, int z) { return g(x, z); }
@@ -83,6 +109,16 @@ public final class BuildingCheck {
         public int minY() { return 0; }
         public int maxY() { return 320; }
         public void spawnVillager(double x, double y, double z, String p) { people.add(new double[]{x, y, z}); }
+        @Override public void spawnAnimal(double x, double y, double z, String kind) { beasts++; }
+    }
+
+    private static String words;
+
+    /** The language file. */
+    private static String words() {
+        if (words == null) try (var in = BuildingCheck.class.getResourceAsStream("/assets/terrain-diffusion-mc/lang/en_us.json")) { words = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); }
+        catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        return words;
     }
 
     static Palette palette(Tradition t, int seed) {
@@ -108,6 +144,7 @@ public final class BuildingCheck {
 
     /** Runs the check and prints what it finds; true when every rule holds. */
     public static boolean run(String[] a) {
+        WarmthCheck.tags();
         com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 4, n = 0;
         String type = a.length > 1 && !a[1].equals("all") ? a[1] : "", trad = a.length > 2 && !a[2].equals("all") ? a[2] : "";
@@ -130,7 +167,9 @@ public final class BuildingCheck {
                 }
             }
         }
-        System.out.println(n + " buildings drawn");
+        if (repair < 0) n += ruins(type, trad, found);
+        int off = found.getOrDefault(RULES[10], List.of()).size() + found.getOrDefault(RULES[14], List.of()).size();
+        System.out.println(n + " buildings drawn; broken off: " + off + " of " + n);
         for (String rule : RULES) {
             List<String> l = found.get(rule);
             System.out.println((l == null ? "ok    " : "FAULT ") + rule + (l == null ? "" : ": " + l.size()));
@@ -141,8 +180,51 @@ public final class BuildingCheck {
             System.out.println("      " + by);
             for (String q : l) if (seen.add(type.isEmpty() ? q.substring(0, q.indexOf(':')) : q.substring(0, q.indexOf(' '))) && seen.size() <= 14) System.out.println("      " + q);
         }
-        System.out.println(speed());
+        StringBuilder crowd = new StringBuilder("most creatures in one building, animals + people:");
+        CROWD.forEach((t, most) -> { if (most[0] + most[1] > 0) crowd.append(' ').append(t).append(' ').append(most[0]).append('+').append(most[1]); });
+        System.out.println(crowd);
+        if (type.isEmpty()) System.out.println(speed());
         return found.isEmpty();
+    }
+
+    /**
+     * Two ruins of every type, size and tradition: whatever a town lets fall, its drawing comes to an end, stays on its plot and is
+     * empty of people. Each is drawn on a thread of its own, so that a loop shows as a fault and not as a check that hangs.
+     */
+    private static int ruins(String type, String trad, Map<String, List<String>> found) {
+        int n = 0, stuck = 0;
+        for (BuildingType t : BuildingType.values()) {
+            if (!type.isEmpty() && !List.of(type.split(",")).contains(t.name())) continue;
+            for (int v = 0; v < t.variants(); v++) for (Tradition tr : Tradition.values()) for (int i = 0; i < 2; i++) {
+                if (!trad.isEmpty() && !tr.name().equals(trad) || stuck > 2) continue;
+                String id = t + ":" + v + ":" + tr + " i=" + i + " ruin";
+                Map<String, List<String>> own = new TreeMap<>();
+                int seed = i;
+                BuildingSite plan = site(new World(), t, v, tr, i);
+                Thread worker = new Thread(() -> {
+                    World w = new World();
+                    BuildingSite s = w.site = site(w, plan.type(), plan.variant(), plan.palette().tradition(), seed).with(-1, 0);
+                    try {
+                        BuildingCatalogue.place(s, w);
+                        new Case(s, w, id, own).check(seed == 0);
+                    } catch (RuntimeException e) {
+                        add(own, 10, id + " " + e + " " + Arrays.toString(Arrays.copyOf(e.getStackTrace(), Math.min(4, e.getStackTrace().length))));
+                    }
+                }, "ruin");
+                worker.setDaemon(true);
+                worker.start();
+                n++;
+                // its own time counts, not the clock's: a busy machine is no fault
+                var clock = java.lang.management.ManagementFactory.getThreadMXBean();
+                try { while (worker.isAlive() && clock.getThreadCpuTime(worker.threadId()) < 1_000_000_000L * PATIENCE) worker.join(200); } catch (InterruptedException e) { return n; }
+                if (worker.isAlive()) {
+                    stuck++;
+                    StackTraceElement[] at = worker.getStackTrace();
+                    add(found, 14, id + " " + Arrays.toString(Arrays.copyOf(at, Math.min(6, at.length))));
+                } else own.forEach((rule, l) -> found.computeIfAbsent(rule, k -> new ArrayList<>()).addAll(l));
+            }
+        }
+        return n;
     }
 
     /** The {@code i}-th case of a type: facing, garden, neighbours, slope and seed all change with it. */
@@ -156,10 +238,11 @@ public final class BuildingCheck {
     static BuildingSite site(World w, BuildingType t, int v, int x, int z, Direction f, long seed, Palette p, int garden, boolean left, boolean right) {
         int wd = t.width(v), d = t.depth(v) + garden;
         BuildingSite s = new BuildingSite(t, v, x, z, f, GY, seed * 0x9E3779B97F4A7C15L, p, 25, (char) 0, new short[wd * d], garden, left, right);
-        if (t == BuildingType.CORNER_HOUSE || t == BuildingType.PASSAGE_HOUSE) {   // the second street never lies on a joined side
+        if (t == BuildingType.CORNER_HOUSE || t == BuildingType.PASSAGE_HOUSE || t == BuildingType.TAVERN && !(left && right) && (seed & 4) == 0) {   // the second street never lies on a joined side
             s = s.side(left ? 'R' : right ? 'L' : (seed & 1) == 0 ? 'L' : 'R');
-            if (t == BuildingType.CORNER_HOUSE) s = s.joinBack((seed & 2) == 0);
+            if (t != BuildingType.PASSAGE_HOUSE) s = s.joinBack((seed & 2) == 0 && garden == 0);
         }
+        if ((t == BuildingType.STABLE || t == BuildingType.BARRACKS || t == BuildingType.ARMOURY || t == BuildingType.GUARDROOM) && garden == 0 && (seed & 2) != 0) s = s.joinBack(true);   // against a castle's wall
         int n = Math.floorMod((int) seed, 12);
         s = s.arcade(n % 4 == 3).floors(n > 7 ? n - 7 : 0);
         w.site = s;
@@ -296,14 +379,85 @@ public final class BuildingCheck {
             }
         }
 
+        /** Still water spreads into the air beside it; what lies beside the plot counts as open, as the land there may be lower. */
+        void water() {
+            for (int i = 0; i < b.length; i++) if (b[i].getFluidState().getType() == net.minecraft.world.level.material.Fluids.WATER) for (Direction d : Direction.Plane.HORIZONTAL) {
+                int j = at(x(i) + d.getStepX(), y(i), z(i) + d.getStepZ());
+                if (j < 0 || inPlot(j) && !b[j].isAir() || b[i].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d)) continue;
+                add(found, 20, id + " " + where(i) + " " + b[i].getBlock() + " open to the " + d);
+                return;
+            }
+        }
+
+        /** Pots stand indoors, on a shelf before a window or up on a roof, never in the yard or by the street, not even under the eaves. */
+        void pots() {
+            for (int i = 0; i < b.length; i++) {
+                if (!(b[i].getBlock() instanceof net.minecraft.world.level.block.FlowerPotBlock) || y(i) > Math.max(GY, w.g(x(i), z(i))) + 1) continue;
+                int under = at(x(i), y(i) - 1, z(i));
+                if (under >= 0 && b[under].getBlock() instanceof TrapDoorBlock) continue;   // the shelf
+                boolean open = sky(i);
+                for (Direction d : Direction.Plane.HORIZONTAL) {
+                    int j = at(x(i) + d.getStepX(), y(i), z(i) + d.getStepZ());
+                    open |= j >= 0 && b[j].isAir() && sky(j);
+                }
+                if (!open) continue;
+                add(found, 21, id + " " + where(i) + " " + b[i].getBlock());
+                return;
+            }
+        }
+
+        /** Nothing but leaves and small things above the cell. */
+        private boolean sky(int i) {
+            for (i += nx * nz; i < b.length; i += nx * nz) if (b[i].blocksMotion() && !(b[i].getBlock() instanceof net.minecraft.world.level.block.LeavesBlock)) return false;
+            return true;
+        }
+
+        /** Open leaves on a wall have a window or a door beside them, or go down to the floor as those of a gate do. */
+        void shutters() {
+            if (ruin) return;
+            int n = 0, first = 0;
+            for (int i = 0; i < b.length; i++) {
+                if (!(b[i].getBlock() instanceof TrapDoorBlock) || !b[i].getValue(TrapDoorBlock.OPEN) || y(i) <= GY) continue;
+                Direction o = b[i].getValue(TrapDoorBlock.FACING), a = o.getClockWise();
+                int x = x(i) - o.getStepX(), z = z(i) - o.getStepZ(), wall = at(x, y(i), z), p = at(x + a.getStepX(), y(i), z + a.getStepZ()), q = at(x - a.getStepX(), y(i), z - a.getStepZ());
+                if (wall < 0 || p < 0 || q < 0 || !b[wall].isSolidRender() || !b[p].isSolidRender() || !b[q].isSolidRender()) continue;
+                int down = i;
+                while (y(down) > GY && b[down] == b[i]) down -= nx * nz;
+                if (b[down] == b[i]) continue;   // a gate's leaf, thrown back against the wall
+                if (n++ == 0) first = i;
+            }
+            if (n > 0) add(found, 17, id + " " + n + " " + where(first) + " " + b[first].getBlock());
+        }
+
+        /** Lanterns, ladders, torches, signs, banners, buttons, carpets and doors that the game would drop as soon as something beside them changes. */
+        void hold() {
+            var level = (net.minecraft.world.level.LevelReader) java.lang.reflect.Proxy.newProxyInstance(BuildingCheck.class.getClassLoader(), new Class<?>[]{net.minecraft.world.level.LevelReader.class}, (p, m, a) -> {
+                if (m.getName().equals("getBlockState") && a.length == 1) { BlockPos q = (BlockPos) a[0]; return w.get(q.getX(), q.getY(), q.getZ()); }
+                if (m.isDefault()) return java.lang.reflect.InvocationHandler.invokeDefault(p, m, a);
+                throw new UnsupportedOperationException(m.toString());
+            });
+            Set<Block> told = new HashSet<>();   // each kind of block once in a building
+            for (int i = 0; i < b.length; i++) {
+                Block k = b[i].getBlock();
+                if (!(k instanceof LanternBlock || k instanceof LadderBlock || k instanceof BaseTorchBlock || k instanceof SignBlock || k instanceof AbstractBannerBlock || k instanceof FaceAttachedHorizontalDirectionalBlock
+                        || k instanceof CarpetBlock || k instanceof AbstractCandleBlock || k instanceof BellBlock || k instanceof DoorBlock || k instanceof TripWireHookBlock)) continue;
+                if (!b[i].canSurvive(level, new BlockPos(x(i), y(i), z(i)))) { if (told.add(k)) add(found, 15, id + " " + where(i) + " " + b[i]); }
+            }
+        }
+
         void check(boolean twice) {
+            hold();
             if (w.outside > 0) add(found, 0, id + " " + w.outside);
+            if (w.blank > 0) add(found, 16, id + " " + w.blank);
             if (twice) again();
             hanging();
             ruin = new Look(new Frame(new Kit(s, new BuildingCanvas(s, w)))).repair == 0;
             walk(s.type() == BuildingType.ROCK_LIGHT);   // its keepers climb in by rungs and stay
             goals();
             hearths();
+            shutters();
+            water();
+            pots();
             walk(true);
             doors();
             floors();
@@ -324,7 +478,13 @@ public final class BuildingCheck {
             if (!q.m.equals(w.m)) add(found, 2, id);
         }
 
-        /** All blocks hang together, by faces or edges, with the ground. */
+        /** Fences, walls, panes, chains and lanterns: what touches them only along an edge neither carries them nor is carried. */
+        private static boolean thin(BlockState s) {
+            Block c = s.getBlock();
+            return c instanceof FenceBlock || c instanceof WallBlock || c instanceof IronBarsBlock || c instanceof LanternBlock || Look.name(s).endsWith("chain");
+        }
+
+        /** All blocks hang together with the ground, by faces, whole ones also by edges. */
         void hanging() {
             boolean[] held = new boolean[b.length];
             int[] q = new int[b.length];
@@ -335,6 +495,7 @@ public final class BuildingCheck {
                 for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
                     if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 2) continue;
                     int j = at(x + dx, y + dy, z + dz);
+                    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 2 && j >= 0 && (thin(b[i]) || thin(b[j]))) continue;
                     if (j >= 0 && !held[j] && !b[j].isAir()) { held[j] = true; q[n++] = j; }
                 }
             }
@@ -392,6 +553,10 @@ public final class BuildingCheck {
         private boolean ruin;
 
         void goals() {
+            int[] most = CROWD.computeIfAbsent(s.type(), t -> new int[2]);
+            most[0] = Math.max(most[0], w.beasts);
+            most[1] = Math.max(most[1], w.people.size());
+            if (w.beasts > (ruin ? 0 : HERD)) add(found, 18, id + " " + w.beasts);
             if (ruin) { if (!w.people.isEmpty()) add(found, 7, id + " people in a ruin"); return; }
             int beds = 0;
             for (int i = 0; i < b.length; i++) {
@@ -401,10 +566,13 @@ public final class BuildingCheck {
                 if (k.getBlock() instanceof BedBlock && k.getValue(BedBlock.PART) == BedPart.FOOT) {
                     beds++;
                     Direction d = k.getValue(BedBlock.FACING);
-                    if (!beside(x, y, z, 0, 0) && !beside(x + d.getStepX(), y, z + d.getStepZ(), 0, 0)) add(found, 5, id + " " + where(i));
+                    if (!beside(x + d.getStepX(), y, z + d.getStepZ(), 0, 0)) add(found, 5, id + " " + where(i));
                 } else if ((work(k) || k.is(Blocks.WATER_CAULDRON) && s.type() == BuildingType.TANNERY) && !beside(x, y, z, -1, 0)) add(found, 6, id + " " + where(i) + " " + k.getBlock());
             }
             int want = s.type().beds(s.variant());
+            // tents have their fire between them; a small watchtower and the room over a gate have no wall for one
+            if (want > 0 && s.type() != BuildingType.ARMY_CAMP && s.type() != BuildingType.WATCHTOWER && s.type() != BuildingType.ABBEY_GATE && s.palette().tradition() != Tradition.DESERT && s.palette().tradition() != Tradition.SAVANNA && s.palette().tradition() != Tradition.TROPICS
+                    && Arrays.stream(BuildingCatalogue.places(s)).noneMatch(p -> p[3] == BuildingCatalogue.PLACE_HEARTH)) add(found, 19, id);
             if (beds != want) add(found, 7, id + " " + beds + " of " + want);
             if (want > 0 ? w.people.size() != want : w.people.size() > 2) add(found, 7, id + " " + w.people.size() + " people for " + want + " beds");
             for (double[] p : w.people) {
@@ -468,10 +636,10 @@ public final class BuildingCheck {
                     if (!pass(x, y, z) || !pass(x, y + 1, z) || climb(at(x, y, z)) || climb(at(x, y - 1, z))) continue;
                     int drop = 0;
                     while (drop < 12 && pass(x, y - drop - 1, z)) drop++;
-                    if (drop >= 4 && indoors(i)) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
+                    if (drop >= 4 && !ruin && indoors(i)) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
                 }
             }
-            if (up - reached > 6) add(found, 11, id + " " + (up - reached) + " of " + up + " cells, " + where(miss));
+            if (!ruin && up - reached > 6) add(found, 11, id + " " + (up - reached) + " of " + up + " cells, " + where(miss));
         }
 
         /** Floors in the dark: neither lamp light nor the sky's. */

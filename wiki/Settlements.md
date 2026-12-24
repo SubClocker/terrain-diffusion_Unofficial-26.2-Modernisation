@@ -88,9 +88,10 @@ Where grain does not ripen people live from stock or from the sea. Each settleme
 follows it: hay meadows and pasture instead of wheat, a harbour instead of roads.
 
 - **Farming** as above: it needs a warmest month of 10 to 16 degC and more.
-- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, best from
-  900, and enough rain for grass. Slopes that no plough can use still count. Hamlets at least twice as far apart as
-  villages in the best farmland.
+- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, and with
+  enough rain for grass. A few farms stand just above that limit, in warm valleys and on inner shores; from there their
+  number grows evenly up to 500 degree-days. Slopes that no plough can use still count. Hamlets at least twice as far
+  apart as villages in the best farmland.
 - **Fishing** (fish, seals, birds): on cold coasts whose warmest month reaches at least 3 degC at the shore, more of
   them the longer the sea is free of ice.
 
@@ -146,18 +147,187 @@ Where ships pass, there are lights. They follow from the ports, so a coast witho
 
 All of these numbers are design values of the mod.
 
+## Monasteries
+
+In the empty land between the settlements stand hermitages, monasteries and abbeys. Land without any settlement has none.
+
+- **How many.** About one to twelve settlements, at least 11 km apart. In full country they lie closer together, in empty
+  country far apart.
+- **How far from a town.** Always at least 300 blocks beyond the outermost field of every settlement. Most lie a few
+  hours on foot from the next one, a few a day and more.
+- **How large.** Six sizes, from one cell with a chapel (one or two buildings) to a great abbey (36). The larger ones are rare
+  and need gentler ground; a rich country has more of them. If the ground carries less, the house is smaller.
+- **Ruins.** About one in ten was given up long ago, more in poor country.
+
+| Place | How the ground lies |
+|---|---|
+| Valley head | the closed upper end of a valley, by its stream |
+| Spur | a hilltop or ridge end with a wide view |
+| Ledge | a level strip between a rock wall and a drop, small houses only |
+| Gorge | between two rock walls, in dry country |
+| Cape, island | at the end of a land tongue; on a small island only where no road could lead anyway |
+| Slope | an even slope, best towards the sun |
+| Clearing, open land | level ground in a wood or in open country |
+
+Every spot in reach is rated as each of these. Room for the buildings and the gardens between them counts, and drinking water (a stream, a lake or a
+spring; in dry places only rain in cisterns), a few metres above the stream, and no slope above that stones or snow
+come down from. Each monastery prefers other places and other work than its neighbours.
+
+**What they live from** follows from the climate and the ground round the buildings: vines (warm summers, sunny slopes),
+olives (mild winters, dry summers), dates (hot and dry, with water), grain, orchards, pasture, wood, bees, and fish from
+the shore or from ponds by a stream. Each has up to three.
+
+No high wall surrounds them: a hedge, a low dry wall, a fence, or nothing at all, with a simple gate towards the side the
+road comes from.
+
+**In the world** a place counts only once the house and its church or chapel have been fitted onto the finished ground
+there, block by block. If they do not fit, the next best spot is tried, up to twelve. So a road, a signpost or a mark on
+the map never leads to a monastery that is not there. Roads go round the houses. A road of its own leads to it from the nearest settlement that has roads: a
+trodden path to a hermitage, a small house or a ruin, a country road to an abbey. Travellers walk
+it too: they rest at the gate and go back. Where the sea lies between, or only fishing places without roads are near, the
+monastery stands beside a low shore instead, with a landing for boats and a path from there up to the gate. Fields, trees
+and plants keep off, wild trees by 12 blocks from the buildings. Where the finished ground leaves little room the house is
+smaller, down to a single cell with a chapel under one roof. Where nothing fits, or neither a road nor a boat gets there,
+there is none. As long as nobody has come near and none of this is worked out, the explorer shows a pale sign, "a monastery
+may stand here", without a name.
+
+All of these numbers are design values of the mod.
+
+## Castles
+
+A castle stands only where a height commands the land round it. Most towns have none.
+
+- **Of a town.** A town of 15 houses and more may run one, the likelier the larger and richer it is and the hillier the
+  land. It lies outside the houses, at most 2.6 km from them (700 blocks at the most), and at least 15 km from the next.
+- **Of pillagers, and ruins.** A few lie in empty land, more than 6.5 km beyond the outermost field of every settlement
+  and 26 km from any other castle, most of them above a road.
+- **How large.** Four sizes: a watch tower with a yard, a small, a middle and a large castle. The town decides what it can
+  pay for, the ground how much it carries. A castle that a town runs keeps the room to grow.
+
+| Place | How the ground lies |
+|---|---|
+| Spur | the end of a hill, steep on most sides, joined to it by a neck |
+| Hilltop | falls away on all sides |
+| Ridge | a long back, to be come to from two ends |
+| Crag | steep rock |
+| Water | low ground with a river, a lake or the sea on most sides, where a large town has no height near |
+
+Every spot in reach is rated by how far it stands above the mean ground 150 blocks round it, on how many sides the ground
+falls away or water lies, whether higher ground looks down on it, and what one sees from it: the roads, their crossings
+over rivers, the passes, the meeting of two rivers, the harbour and the town. What lies in sight within 3 km counts, near
+things more than far ones. The walls then need ground that is gentle enough and does not fall by more than they can
+follow, and no road runs through them. Where nothing is good enough there is no castle.
+
+Water comes from a stream beside the wall, else from a well, in dry country and on bare rock from a cistern. The gate is
+on the side where the ground is most level. A road leads there from the town, no steeper than 1 in 6 so that wagons get
+up, with bends where the hill is steeper; to a watch tower it is a path.
+
+### What stands there
+
+| Size | What it has |
+|---|---|
+| Watch tower | a tower of three to five floors, a yard behind a low stone wall or a palisade, a well, a store |
+| Small | the same tower, now in a ward with a curtain wall, a gate, a wall tower or more, a hall, a stable, a kitchen |
+| Middle | a gate with a room over it or between two round towers, more wall towers, a chapel, quarters for the men, a smithy, an armoury, a guardroom; here and there a new and wider wall in place of the first |
+| Large | a second ward before the first with a gate of its own, a lodging for the lord, often a small court beyond the ditch |
+
+- **It grows.** The whole castle is laid out once for the largest size the ground can carry. A smaller one is the first part
+  of that plan, and the next size only adds walls, towers and houses or puts a new wall in place of an old one. The first
+  tower stays from the first day to the last, and later work often shows in another stone.
+- **The walls follow the ground.** Every ward is an outline of straight sides that takes in the level ground of its place,
+  so no two are the same. The walls are three blocks thick with a sloping foot. The wall walk goes up and down in steps with
+  the hill, and the battlements with it. Where one can come on level ground a ditch lies before the wall, filled with
+  water in river country.
+- **The way up** climbs 1 in 6 or less, in bends if need be, so that wagons get up. Where the hill allows no such way the castle
+  stays a watch tower with a stepped path, and where not even that finds a way there is none.
+- **By country.** Rubble with bands of brick, round, square and eight-sided towers, some with a crown on corbels, in the hills
+  and on the coast; square tower houses in the highlands; roofed towers and roofed wall walks in the north; mud brick with
+  leaning walls in dry country. The stone is that of the ground below, with moss where it stays damp, and patches where
+  it was mended. A town's wealth decides on roofs, crowns, dressed stone and glass.
+- **Inside** every floor, tower top and wall walk is reached on foot, and all of it is lit, so that nothing spawns there.
+  There are fires with chimneys, stores, beds, a well, a latrine on the wall, wood and hay in the yard, a kitchen garden.
+- **Before the walls** the trees are cut, with scree and nettles at the foot of the wall, a trodden path round it, and a barn or a
+  stable beside the way.
+
+**Who is there.** Villagers live and work in the castle of a town, iron golems guard it, and its banners hang at the gate.
+Pillagers hold castles that are half fallen down: a breach one can walk through, with its stones below it and a palisade with a
+wicket across the gap, a tower open on one side, burnt rafters, bushes and moss on the broken walls. They live there: dark banners,
+tents and a lean-to in the yard, more tents before the gate, fires whose smoke is seen from afar, and ladders where the
+breach has cut the wall off from its stairs. Often only a footpath with steps leads up. A ruin belongs to nobody, and grass, bushes
+and vines grow on its walls. No castle has more than these:
+
+| Size | Villagers | Iron golems | Animals | Pillagers, their captain among them |
+|---|---|---|---|---|
+| Watch tower | 2 | 1 | 2 | 4 |
+| Small | 6 | 1 | 5 | 7 |
+| Middle | 12 | 2 | 9 | 11 |
+| Large | 18 | 3 | 13 | 16 |
+
+Shapes, sizes and numbers are a choice of the mod.
+
 ## Layout
 
-- A **main street** follows the terrain (contour-friendly, no steep climbs), paved more often the larger the place
-  (dirt path, gravel, cobbles, stone bricks in villages of 25+). Arteries and lanes branch off it.
-- **Squares** of many shapes from about 5 buildings on, and more of them as the place grows (see [Squares](#squares)).
+No settlement follows a grid unless it was founded as one, and none is a circle. A place grows house by house from its
+heart (the square, the bridge or the landing) along the streets it already has, and every new house can draw a new lane.
+
+| Form | Where |
+|---|---|
+| Hamlet | under 8 buildings: a few houses along a road, some reached over open ground instead of a street |
+| Street village | two rows along one road |
+| Green village | round a grazed green |
+| Square village or town | lanes round a market square |
+| Hill village | on ground steeper than about 9 degrees: streets along the contour lines, steps between them |
+| Bridge town | at a river crossing, 20 to 40 % of the houses on the far bank; from 24 buildings, where two rivers meet, on three banks if the ground allows |
+| Port | along a harbour street |
+| Planned town | a few on level ground, from 18 buildings: straight streets and a square laid out at once |
+
+- **How it grows.** Each house looks for company, a street, water, gentle ground and the church, joins the streets by the
+  easiest path over the ground, and takes a parcel from the street backwards. Now and then a lane is carried on to the next
+  street so that blocks close. What is near is measured on foot: a block along a main street counts for half, climbing for
+  eight times its height, water is crossed by the bridge only. So places draw out along their roads and stay off steep sides.
+- **It makes room.** In a grown place gardens are built over from the back lanes, wide fronts are divided, barns and
+  kilns move out of the middle, and poor old houses give way to better ones. Church, hall, bridge, square, wells and roads
+  stay. Every step has a number, and a place of 50 buildings is the exact beginning of the same place with 100.
+- **Fronts** close up towards the middle. Close-built villages stand on warm and temperate coasts, inland and in the desert;
+  elsewhere houses stand open with gardens between them. From about 60 buildings on every town has a closed heart, small at
+  60 and full size at 100, in the manner of the region (gable to gable in the north, shop houses in the tropics, stone
+  rows in the highland, courtyard walls that join into one front in steppe and savanna). On hillsides and in the desert it
+  begins at 30.
+- **Streets** are 3 to 7 blocks wide by the road that comes in, lanes 2 to 4, back lanes 2 to 3. They bend with the ground. Poor
+  ones are trodden earth and gravel, those of wealthy places are paved in patterns with a gutter, flagstones along the
+  walls and, in rich towns, raised footways. Stone wears smooth where people walk and gathers moss where they do not. Steep
+  lanes climb by steps half a block high.
+- **On a slope** a street may stand behind a retaining wall of its own, with houses on its upper side; the ground cut away
+  behind is about what is filled in before it.
+- **Entrances.** A name board at hamlets, a pair of gateposts from 7 buildings, a gate over the road from 13 where the ground
+  is level, and a gatehouse on the busiest road of some rich towns that were founded for 50 and more.
 - **Bridges** where a street crosses water, [footbridges](#roads-and-travellers) over small streams, and **quays** along
-  the river bank or the coast in some waterside villages (see [Quays](#quays)).
-- About 80 % of a settlement's area is **farmland**: fields, pasture, orchards, fenced or walled (dry-stone walls in
-  cold uplands, hedges elsewhere), and outlying **farmsteads** (a farmhouse, a barn and a coop, stable or granary
-  round a yard). Larger villages sprawl further. Fields stop at a farmstead's yard (grass and trodden earth round the
-  buildings) and leave a grass verge along every farm track, so no crops grow under houses or on paths.
-- Every building faces a street, the square, a quay or (for farmsteads) its yard; its door opens onto that frontage.
+  the river bank or the coast, which serve as streets (see [Quays](#quays)).
+- Every building faces a street, a square, a quay or its yard, and its door can be reached from there without a jump.
+
+### Walls, hedges and fences
+
+- Between two parcels stands one boundary, joined to the house corners, with a gate towards the street. Which kind it is
+  follows the region and the wealth: courtyard walls inland and in the desert, dry walls in the hills, hedges and palings
+  in wet country and the tropics, palings in the north and on the steppe. Clay lowlands have no field stone, so there it is
+  brick for those who can pay and hedges for the rest.
+- Height by use: about one block before a front garden, one and a half round orchards, vegetables and animals, two to
+  three round a courtyard. They step down with the slope, and stone ones carry moss, ivy and cracks where it is damp.
+
+### Fields
+
+- The land belongs to no circle either. From the houses a front of walking cost spreads over the country, and every field
+  gets the use that pays best there, by its slope, wetness and climate less the way to it, until the people have enough. So
+  farmland draws out along valleys and roads, stops at rivers, steep sides and woods, and has outliers.
+- The country is cut into fields along contour lines, streams and roads, never quite straight: crofts beside the houses,
+  fields of a few acres farther out, large ones beyond. Hedges with trees in mild and wet country, dry walls in the hills,
+  bundles of long strips in old lowland villages, rail fences in forest clearings, ditches in dry country, hardly
+  anything on the steppe. Ploughed hillsides of some regions are terraced.
+- Lanes lead to fields that nothing else reaches, and lone **farmsteads** stand beside them: a house at the back of a yard,
+  a barn, a kitchen garden, a tree and a trough. A stream crossing a field cuts it.
+- **Pastures** with animals in them are shut all round, by a fence, a wall or a hedge that is high enough on a slope too. One
+  gate leads in from the lane, where the lane first touches the pasture. Before the first animal is let in, the mod walks
+  round each pasture as an animal would and closes every way out it still finds. A pasture that can't be closed stays empty.
 
 ### Squares
 
@@ -203,9 +373,19 @@ All of these numbers are design values of the mod.
   door of an inn, a hall or a rich house.
 - Where three blocks of a street stay free, a bed is let into the ground along the wall, one to three blocks long, with
   bushes of the climate. Narrow and poor streets have none.
-- Where five blocks stay free, streets that are well off have trees in pits. The first bough of a street tree hangs five
-  blocks above the paving.
+- Streets that are well off have trees in their outer third: two blocks stay free between the trunk and the houses, or the
+  tree stands at the very edge where no house is, and beside its bed three blocks stay free for a cart. A street too narrow
+  for that has none. None stands before a door or the middle of a shop. The first bough of a street tree hangs five blocks
+  above the paving.
+- Where a street runs on for more than about fifteen blocks with nothing green in sight, something flat grows at the foot of a
+  wall or a fence or in the rim of an open yard: a strip of grass with a flower in it, a low bush where three blocks stay
+  free beside it, a climber on wall without windows. None grows before a door, and one can walk over all but the bushes.
+- Every tree in the paving has a bed one can see, three blocks wide: trodden earth in plain places, then turf (with moss in
+  the wet hills, with needles in the cold) with stones across its corners, turf in a kerb of another stone, and in the richest
+  streets a grate over the roots. The grate lies only where there is paving on all sides; at the green edge of a way the grass
+  runs in round the trunk. A tree stands only where at least three sides of its trunk are open earth.
 - Trees on squares stand in the ground: one, a pair, a row, a group or one to each corner, by the shape of the square.
+- Signposts, boards, lamps, benches and wells keep two free blocks from every trunk, market stalls three.
 
 ### Quays
 
@@ -214,7 +394,9 @@ divided into stretches with a use of their own: landing place with goods, a cran
 washing steps; benches; a row of trees; tavern tables; a place for anglers. Between them the edge has bollards, a kerb,
 a wall, chains or a railing. Nets, tubs, barrels, boards, firewood and, by the sea, weed for the fields lie in the gaps, more
 of them on a poor quay than on a rich one. A poor sea quay always has a stretch where fish dries, and boats are drawn up
-where the bank beside it is flat. Stairs and ladders go down to the water, and rich quays have a customs booth.
+where the bank beside it is flat. Stairs end on a landing level with the water, ladders go down into it, and rich quays have a customs booth.
+Trees stand right behind the parapet, but none where a boat lands or before the stairs.
+Where a slanting bank leaves no room for what a stretch is for, single bushes or goods break the long empty row.
 
 ### Along the streets
 
@@ -223,35 +405,47 @@ where the bank beside it is flat. Stairs and ladders go down to the water, and r
   dry country. Things stand in the row before the wall, never in the walking line, and at least two blocks of every
   street stay free.
 - How much there is goes by the rank of the street, the wealth of the place and its size, in six steps as with the squares.
-- Lanes narrower than about five blocks have their lanterns on the house walls.
+- Lanes narrower than about five blocks have their lanterns on the house walls. Lamps reach twelve blocks round every house;
+  quays, squares and the main streets of the core have them everywhere. Back lanes of poor places stay dark.
+- A terrace street on a slope is furnished as a street, not as a quay: benches that look out over the slope, firewood and
+  barrels at the foot of the houses, climbers and low bushes at the wall. The row at the parapet and the way stay free, and
+  no trees, bollards or cranes stand there.
+  Where a street, a lane or a path comes up over the edge the parapet leaves its whole width open.
 - Leftover corners beside a street may have a well for the quarter, a tree with a bench, an arbour or a group of bushes.
 
 All sizes, shares and steps in these four sections are choices of the mod.
 
 ## What a settlement contains
 
-Houses fill most plots. Special buildings depend on size and surroundings:
+Houses fill most plots. Special buildings come at a number of buildings and again as the place grows:
 
-| Building | When | Notes |
-|---|---|---|
-| Well | 5+ buildings | On the square in larger places |
-| Granary | 6+ | One more per 16 buildings beyond the first 16 |
-| Chapel | 7-14 | Replaced by the church from 15 |
-| Smithy | 8+ | |
-| Barn | 9+ | One more per 16 buildings beyond the first 16 |
-| Tavern | 10+ | |
-| Watermill or windmill | 10+ | Watermill only on a river or lake bank; otherwise a windmill on high ground |
-| Stable | 12+ | Horses or donkeys |
-| Coop | one per 12 buildings | Chickens |
-| Bakehouse (communal) | 14+ | |
-| Parish church | 15+ | Walled churchyard from 25 buildings |
-| Root cellar | one per 15 buildings | Dug into a slope where there is one |
-| Woodcutter's yard | 16+ | Only where woodland is near (at least ~4 % of the surroundings forested) |
-| Smokehouse | 18+ | |
-| Village hall | 20+ | |
-| Tannery | 22+ | Only near fresh water |
-| Kiln | 25+ | A second from 30 buildings; charcoal clamp or brick bottle kiln |
-| Market stalls | 20+ | 2 + 1 per 12 buildings |
+| Building | From | Again every | Where |
+|---|---|---|---|
+| Chapel, or a church from 14 | 1 to 6 | a second one from 52 | the larger the place was founded, the earlier |
+| Barn, stable, granary, hay barn, coop, cart shed, root cellar or dovecote, one after the other | 2 | 8 (16 in ports) | |
+| Village hall | 2 in places founded for 20 and more, else 16 | | |
+| Town hall | 2 in places founded for 40 and more, else 44 | | on the square |
+| Tavern | 3 to 6 | 18 | |
+| Smithy | 7 | 40 | |
+| Shop house | 9 | 4 in a closed heart, else 8 | on main street and square |
+| Windmill | 9 | 45 | six places in ten that grow corn |
+| Bakehouse | 10 | 32 | |
+| Smokehouse | 11 | 30 | cold country |
+| Kiln or woodcutter's yard | 14 | 36 | |
+| Watermill, wash house, tannery | 1 to 18 | 40 to 60 | at rivers |
+| Boat shed, net shed, fish racks, warehouse | 2 to 18 | 14 to 30 | in ports |
+| Hotel | 42 | 60 | |
+| Tenements, houses with a passage under them | 30 to 36 | 15 to 26 | closed hearts of towns founded for 50 and more |
+
+**Trades.** A place takes up to six, at 5, 11, 19, 28, 36 and 46 buildings, and only what its ground feeds: a mine where the
+rock below really holds ore (with a smelter beside it), a quarry on a slope of hard rock, a brickworks or a pottery in
+soft ground by a river, a sawmill where a stream runs out of a wood, charcoal burners in the woods, peat cutting in cold
+bogs, salt pans on a dry warm shore, racks of fish on a cold one. What smells or burns stands at the edge. The wind is
+not considered.
+
+**Guards.** Places that hold a bridge, a port or a hill are guarded more often than others. A watchtower stands from 13 buildings on, an army camp
+now and then from 15, a guardroom at the gate, the bridge or the quay from 26 (elsewhere 48), barracks and an armoury from 26
+or 48.
 
 ### Trees
 
@@ -280,66 +474,88 @@ the same building (designs are drawn chunk by chunk and agree across chunk borde
 - **Stairs** inside two-storey houses rise half a block per step, the last step level with the upper floor, with
   headroom kept and the way onto the bottom step kept free of furniture.
 - **Ground floors** of two-storey houses in stone; plinths on sloping plots; mossy and cracked stone here and there.
-- **Details**: shutters (open trapdoors), window boxes and flower pots, door lanterns on brackets, benches, firewood
+- **Details**: shutters (open trapdoors), window boxes on the sills, door lanterns on brackets, benches, firewood
   stacks, barrels, composters, laundry lines, lantern posts, chimneys with smoking campfires.
 - **Interiors**: beds, tables and chairs, stoves, rugs, chests, bookshelves, hanging lanterns. Every enclosed floor is
   lit (no hostile spawns indoors).
 
 ### Types
 
+Every type has several plans and sizes. The plan depends on the region, the size of the plot and the seed, never on wealth
+or repair: those change materials, wear and ornament only. The mixture of plans per region is a choice of the mod, after
+common kinds of rural building.
+
 | Type | Design |
 |---|---|
-| House | Cottage or longhouse (living end and byre with hay and a cow or sheep), one or two storeys, sizes 9x8 to 15x9 (footprint with eaves), walls 4-5 blocks high |
-| Tall house | Two storeys, stone ground floor, stair, often a jetty |
-| Farmhouse | Larger house with a composter (farmer) outside, often with a byre |
-| Tavern | Two storeys, double doors, taproom with counter, barrels and tables, sign and lantern, rooms upstairs |
-| Village hall | Stone arcade and office below (librarian lectern, cartographer table), timber-framed hall above with a long table, outside stair, bell turret |
+| Cottage, hut, croft | One room under a gable, hip or turf roof; with a porch, a lean-to, an open passage between two rooms, on legs over a store, dug into the slope, with a rounded end; round huts, domes, vaults, stepped mud houses and a room on the roof in dry country. A croft puts the byre in line with the house |
+| House, farmhouse | Low ones as a long range, in L, T, U or court form, two ranges side by side or in line, groups of round huts; others with an upper floor, jetty, gallery or bay. In dry country walls of clay with painted bands, limewash, wind towers, domes and shades on the roof. The farmhouse adds a byre and a composter (farmer) |
+| Row house, shop house | Closed fronts with gable or eaves to the street, jetties, arcades, up to four floors; a shop shows its trade in the window and by its sign. In dry country the house may lie behind a wall with a gate |
+| Tall house | Two to four storeys, stone or arcaded ground floor, stair, often a jetty; beside a yard with a gate or behind a forecourt; low and spreading in savanna and steppe |
+| Tower house | High and narrow, square or round, one or two towers, with a low house at its foot, battlements, a hoarding or a pitched roof; living rooms one above the other |
+| Tavern | Two storeys with a taproom below and rooms above, a long hall with its gable to the street, a hall behind a covered walk, beside a yard with a gate, behind a forecourt with tables, or with its door at a street corner |
+| Inn | Ranges round a closed or open yard with a gateway, rooms along an upper gallery with an outside stair, stables, a well |
+| Village hall | Hall with a tower, a nave, a loft over an open ground floor, a yard, or one round room; bell, long table, lectern (librarian) and cartographer's table |
+| Market hall | Open hall on posts or piers, with aisles, crossing ridges, a lantern on the roof, a round one, or a spine of stalls under a long roof |
+| Toll house | In the forms of the cottages, with a barred window where carters pay |
+| Warehouse | Two or three floors with loading doors under a hoist, or gables side by side; carts drive in below |
 | Chapel | Nave and narrower chancel, tall windows, bell-cote with a bell on the west gable, pews, altar (cleric's brewing stand) |
 | Parish church | West tower with string courses, belfry with louvres and bell, spire or battlements; buttressed nave with tall windows, lower chancel, pews, aisle carpet, lectern. Stone, or timber in cold wooded country, adobe-coloured in the dry south. Larger villages: walled churchyard with lych-gate, path, graves and a yew |
-| Smithy | Open forge front, hearth with chimney, blast furnace (armorer), smithing table (toolsmith), grindstone (weaponsmith), anvil |
-| Bakehouse | Brick dome oven at the back, smoker (butcher), furnaces, flour sacks, woodpile |
-| Smokehouse | Tall shed with vents, smouldering campfire, hanging chains, smoker (butcher) |
-| Tannery | Open shed with vats, drying racks, cauldron (leatherworker) |
-| Woodcutter's yard | Fenced yard, open log shed, log piles, sawhorse, chopping block, hut with a fletching table (fletcher) |
-| Kiln | Charcoal clamp (earth mound with fires) or brick bottle kiln; stonecutter (mason), clay and bricks |
-| Granary | Raised on staddle stones, steps up, hay, sacks and barrels, composter (farmer) |
-| Root cellar | Earth mound or hillside with a stone vault below ground, stair down, stores, vent |
-| Barn | Stone plinth, board walls, gambrel or gable roof, big doors, hay loft with ladder and hoist beam, stalls with cows or sheep |
-| Stable | Aisle with stalls and gates, hay and water, horses or donkeys (12+ buildings), loom (shepherd) |
-| Coop | Fenced run and raised hen house, 2-4 chickens |
-| Watermill | Stone ground floor on the bank, wheel on a water race, millstone and hopper |
-| Windmill | Octagonal tower, turning cap, four sails with cloth, millstone, ladder to the upper floor |
-| Market stall | Wool canopy and counter with wares |
-| Well | Stone shaft with water, posts, roof, chain |
+| Smithy, bakehouse, tannery, pottery, woodcutter | Workshop and dwelling side by side, in line, under one roof with a lean-to, round a court, behind a porch or one above the other; each with its fire, vats, wheel or log store and its work block |
+| Smokehouse, wash house, kiln, boat shed | Small working buildings in several forms: tower, shed or dug into the bank; open or closed wash houses over a basin; charcoal clamps, bottle kilns, lime kilns and pits; boat sheds open to the water |
+| Granary, root cellar, dovecote, coop, shed | Granaries on staddle stones, posts or walls, round or square; cellars under an earth mound, in the slope or as a vaulted house; dovecotes as towers, on a post or on a roof; hen houses with a run |
+| Barn, hay barn, stable, cart shed | Cart doors in the gable or in the long side, aisled, on two levels against a slope, steep-roofed, round a yard, round, with a lean-to; hay under movable roofs, on racks or in ricks; stalls in one row, on both sides of an aisle or open to a yard |
+| Watermill | On the bank, a cut leads the river under the wheel: behind the house, beside it, under a flume on posts or arches, two wheels in a row, a drop tower at the end of an aqueduct, or a lying wheel below a small house on legs. The house takes the forms of cottages and houses |
+| Sawmill | Open shed with a saw frame and a log on its carriage, the wheel behind it or at its side, some under a flume; logs come in on one end, boards leave on the other |
+| Windmill | Round tower, tower with a stage, eight-sided smock mill, post mill with its steps, small white tower with four arms of cloth and thin spars between them, tower beside the miller's house, and in dry country upright sails between walls on a flat roof. Sails of four lengths, upright or stopped slantwise, spread, half furled or bare |
+| Quarry, mine, smelter, brickworks, charcoal burners, peat cutting, salt pans, fish racks, net shed | Each in a few layouts: pits of uneven outline with a crane, adits and shafts with a winding frame, halls with one or two furnaces, drying sheds round a kiln, clamps in the wood, cut banks of peat, pans with a boiling house, racks and nets by the water |
+| Watchtower | Square with a gallery under a roof or with battlements, round, of timber on four legs with a room at its foot, or low and wide |
+| Gatehouse | A room over the passage, two towers, a high one of several floors, of timber, or an arch with a bell |
+| Barracks, army camp | Quarters round or beside a drill yard with a gate, or a single range; camps of round, ridged or flat tents inside a palisade, a bank or a dry wall |
+| Armoury, guardroom | Small ranges that stand alone or lean on a wall; racks, chests and a grindstone (weaponsmith), or a table by the fire |
+| Market stall | Cloth over a counter, a ridge of cloth, boards on posts, a parasol, a hand cart or a mat on the ground; one kind of goods at each |
+| Well | Open shaft with a kerb, a wheel or a sweep over it, a roof on posts, or a closed well house |
 
 ### Villagers and animals
 
-Villagers are spawned with the buildings: one per bed in houses, the tavern and the hall, and one for each building
-without beds that has a job block. Job blocks match the building (see the table), so villagers can claim them as
-workplaces. Animals (cows, sheep, horses, donkeys, chickens) are spawned in barns, byres, stables and coops and do not
-despawn.
+Villagers come with the buildings, never more than there are beds they can walk to: 87 people for 97 beds and 107 for 115 in
+two villages that were counted. Job blocks match the building (see the table), so villagers can claim them as
+workplaces. Animals (cows, sheep, horses, donkeys, chickens) come in barns, byres, stables, coops and shut pastures, 41 at the
+most in the places counted, and do not despawn.
 
 ## Roads and travellers
 
-**Which settlements are linked.** A relative-neighbourhood graph over the settlement list: two settlements are joined
-when no third one is closer to both of them than they are to each other, up to 6 times the settlement spacing of the
-world scale. Large villages (20+ buildings) are also joined to each other by trunk roads up to 10 times the spacing.
-Links that touch a hamlet of 5 or fewer buildings are footpaths, and about a third of the links between two small
-hamlets are left out, so some remote hamlets stay unlinked. Links whose line would cross open sea are dropped. The
-graph is worked out from the settlement list alone (no terrain), so any chunk knows which roads pass through it.
+**Which settlements are linked.** Two settlements are joined when no third one is closer to both of them than they are to
+each other. Large villages (20 buildings and more) are also joined to each other by main roads by the same rule. About a third of the
+links between two small hamlets are left out, so some remote hamlets stay unlinked. Links whose line would cross open
+sea are dropped. The network is worked out from the settlement list alone (no terrain), so any chunk knows which roads
+pass through it.
 
-**Routing.** The rough line of a road meanders gently between the two settlements' farmland edges. Inside each
-terrain tile the real road is a least-cost path over the finished ground between the points where that line crosses
-the tile's edges: climbing costs a lot (a 2-block step almost forbids a column), so roads keep to valley floors and
-follow contours with zig-zags on hills; rivers cost per column crossed, so they are crossed where narrow; the sea is
-avoided. Inside a settlement's own area the road runs on from the farmland edge to the nearest street exit, around the
-plots and farmsteads. The walking level follows a running mean of the ground, at most 2 blocks above or below it
-(light cuts and embankments) and at most 1 block between neighbouring columns.
+**Classes.** How a road is built follows from its traffic: between any two places as many people travel as the product of
+their sizes over the square of the way between them.
 
-**Classes.** Footpaths 1-2 wide (dirt path), roads 3 wide (dirt path, coarse dirt, gravel), trunk roads 4-5 wide
-(gravel and coarse dirt, packed mud in dry country). Near villages of 25+ buildings the roads are paved (cobblestone
-and stone bricks, mud bricks in dry country) with slab half-steps. Rivers are crossed on plank decks just above the
-water with fence rails and posts that let the water through (nothing is dammed); high embankments get a guard fence.
+| Class | Width | Steepest | Built as |
+|---|---|---|---|
+| Footpath | 2 | steps | trodden earth, grass on steep ground cut into steps of half a block |
+| Country road | 3 | 1 in 2.4 | earth with wheel ruts and a grass strip, gravel where it was mended |
+| Main road | 5 to 6 | 1 in 6 | gravel, cobbles near a place; ditches except in dry country |
+| Highway | 7 to 8 | 1 in 6 | cobbles, courses of stone near a town, patched with gravel far out; cuttings and banks instead of steps |
+
+A road is wider and better paved near a town and changes over some 30 to 50 blocks.
+
+**Routing.** The rough line of a road meanders gently between the two settlements. Inside each terrain tile the real road
+is the cheapest path over the finished ground between the points where that line crosses the tile's edges: slope,
+bends and water cost, so roads keep to valley floors, follow contours, and cross rivers where they are narrow. The path is
+smoothed to a curve and graded, so that what is cut away is about what is filled in. Main roads and highways are kept
+gentle enough for wagons where the ground allows it: 1 in 6, bends of 8 blocks and more, 4 blocks of headroom. Banks slope one in one;
+where one would be higher than two blocks a dry retaining wall holds it, and a drop a walker could fall down gets a
+parapet. In very steep country a road may still end or climb by a full step.
+
+**Bridges** are chosen by span, height, class of road and country: a single stone arch up to about 26 blocks (its rise near
+half the span where the banks allow it), a row of an odd number of arches over wide rivers with pointed piers, timber
+trestles in the north, the tropics and poor country, now and then a roofed one, planks over brooks, rope bridges over gorges
+for footpaths, and fords where the water is knee deep. Abutments
+stand in the bank and rivers run on between the piers. Some large ones have a toll house. Masonry proportions follow old
+stone bridges round the Black Sea.
 
 **Footbridges.** People on foot cross small streams (1 to 10 blocks wide) on footbridges. There are eleven kinds: one log or
 two, planks on beams with or without a rail, a railed bridge, a humped one a boat passes under, a low walk on stakes for
@@ -361,10 +577,19 @@ its posts or piers stand in the water, so the stream runs on.
 
 The kinds, distances and numbers are choices of the mod, not measured from real villages.
 
-**Along the roads.** Milestones every 500 blocks, a wayside cross on some long roads, a cross and a signpost where a
-road meets a site that could not hold a village (a crossroads, or a lone farmstead at a dead end), an inn at
-crossroads of trunk roads, and one or two outlying houses or farmhouses beside each road near villages of 15+
-buildings.
+**Along the roads**, at distances that belong to each road:
+
+- an inn about every 1,250 blocks, with a stable; more often than not something every 210 blocks: a farm with a
+  barn and fields, a house, a cottage, a wayside chapel, a smithy or a croft; crofts, huts and cottages along footpaths;
+- in stretches of 84 blocks dry walls, whole or broken, hedges, fences or rows of trees by the region, more of them on the
+  first way out of a place;
+- milestones every 250 blocks from the first of the two places, shrines, benches under a tree, troughs, springs, a broken
+  cart, boulders, cattle on the verge;
+- a signpost with names and distances where roads part. One metre is one block there; below one kilometre the distances
+  are rounded to 50 m, above to 100 m. A place may stand some hundred blocks off its listed position, so a sign can be wrong by that much.
+
+**Names.** A place has one name from the start and keeps it, also when it grows: on its own board, on the signposts of
+its neighbours, on the maps and in the commands. A monastery has a board beside the way near its gate.
 
 **Travellers.** Near players (40-96 blocks away, on a road already generated) a few travellers set out: villagers on
 foot, some riding a saddled horse, and the odd wandering trader, at most 3 within 160 blocks of a player and 24 in all.
@@ -383,6 +608,8 @@ load (their trip is not saved), so they never pile up.
 | `worldgen.villages` | `true` | Generate settlements at all |
 | `worldgen.village_rarity` | `1.0` | Distance factor between settlements (2 = a quarter as many, 0.5 = four times as many); 0.05-20 |
 | `worldgen.village_roads` | `true` | Roads between settlements |
+| `worldgen.castles` | `false` | Castles of towns, of pillagers and in ruins |
+| `worldgen.pillager_castles` | `true` | Those held by pillagers; `false` leaves them out |
 | `worldgen.travellers` | `true` | Travellers on the roads near players |
 
 `/td-village` reports the nearest settlement: where it is, how many buildings, what it lives from and why it was founded,
@@ -393,8 +620,9 @@ after a few unknown parts of the world.
 counts the travellers on the roads and what became of them.
 
 **Discovering settlements.** You discover a settlement when you come to its fields, or to within 32 blocks of its houses
-where it has no fields that far out; its name appears above the hotbar. Every player has a list of their own, and
-it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
+where it has no fields that far out; its name appears above the hotbar. A lighthouse or a beacon is there to be seen
+from afar and counts from 384 blocks. A monastery counts when you come to its fields, or to within 128 blocks of it, and
+so do its ruins. Every player has a list of their own, and it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
 shows all settlements unless an operator sets `/td-village maps discovered`: then it shows each player only the
 discovered ones, and `/td-village` names no others to players who are not operators. `/td-village maps all` turns that off again.
 

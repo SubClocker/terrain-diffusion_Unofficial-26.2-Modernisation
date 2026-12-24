@@ -403,7 +403,7 @@ final class Mass {
             case LEAN -> {
                 int s = w > 13 ? 6 : 4, x = w - 2 - s, hi = Math.max(high, s == 6 ? 5 : 4);
                 room = add(m(1, 1, x, d - 2), hi, live).roof(m(1, 1, x, d - 2), d - 2 <= x, ends);
-                shop = add(m(x, k.roll(302) < 0.4 && d > 10 ? 3 : 1, w - 2, d - 2), hi - s / 2, hard).pent(away).open(Direction.NORTH);
+                shop = add(m(x, k.roll(302) < 0.4 && d > 10 ? 3 : 1, w - 2, d - 2), l.flat ? Math.max(3, hi - 2) : hi - s / 2, hard).pent(away).open(Direction.NORTH);
                 if (k.roll(303) < 0.5) shop.open(away);
             }
             case PORCH -> {
@@ -592,7 +592,10 @@ final class Mass {
                 double q = n == 0 ? open - 0.05 * (Math.abs(2 * (x - r.x0) - r.nx + 1) + Math.abs(2 * (z - r.z0) - r.nz + 1)) : near + 0.1 * open;
                 if (q > most) { most = q; best = new int[]{x, z}; }
             }
-            if (best == null) return;
+            if (best == null) {   // too low to hang a lamp anywhere: one or two stand on the floor
+                for (int j = 0; n == 0 && j < (r.nx * r.nz > 40 ? 2 : 1); j++) r.anywhere(B("lantern"));
+                return;
+            }
             r.lamp(best[0], best[1]);
             hung.add(best);
         }

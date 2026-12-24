@@ -26,12 +26,12 @@ import java.util.SplittableRandom;
  * to a couple of hundred km), which shifts the isochrons on its flanks. Across a fracture zone the age therefore steps
  * by the offset difference over the half rate, as observed, and the step follows the small circle about the pole.
  */
-final class OceanRidges {
+final class OceanRidges implements java.io.Serializable {
     static final double R_KM = PlanetTectonics.R_KM;
     /** How far crust may lie on the other plate's side of its segment and still take its age from it (km). */
     static final double WRONG_SIDE_KM = 260;
 
-    static final class Ridge {
+    static final class Ridge implements java.io.Serializable {
         int p, q;
         /** Frame: e1, e2 and the relative pole e3 (unit vectors). */
         final double[] e1 = new double[3], e2 = new double[3], e3 = new double[3];

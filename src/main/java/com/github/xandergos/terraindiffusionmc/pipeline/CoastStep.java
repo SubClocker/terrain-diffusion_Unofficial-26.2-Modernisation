@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+
 /**
  * Beaches and coasts of {@link com.github.xandergos.terraindiffusionmc.world.WorldCoast#BEACHES coast
  * version 1}: the last height step of a tile (after the rivers and the ground detail), plus the per-column
@@ -520,7 +522,7 @@ public final class CoastStep {
                 float g = elev[idx];
                 xs[idx] = Float.NaN;
                 // native coordinates of the block centre
-                float u = (bz + 0.5f) / scale - 0.5f - ni0 - ri0, v = (bx + 0.5f) / scale - 0.5f - nj0 - rj0;
+                float u = ExactPlaces.pixel(bz, scale, ni0) - ri0, v = ExactPlaces.pixel(bx, scale, nj0) - rj0;
                 lw.set(RH, RW, u, v);
                 float dnat = lw.of(dn);
                 if (dnat > REACH_PX + 1 || dnat < -(OFFSHORE_M / 30f + 1)) continue;
@@ -567,7 +569,7 @@ public final class CoastStep {
                 float Hd = (3f + 7f * U) * vegF * eF * (1f + 0.22f * lw.of(pCrest));
                 float Wd = 40f + 8f * Hd;
                 float xc = 0.33f * Wd;
-                float HdLoc = x > Wb && x < Wb + Wd ? Hd + 0.12f * Hd * N_DUNE.GetNoise(bx * blockM, bz * blockM) : Hd;
+                float HdLoc = x > Wb && x < Wb + Wd ? Hd + 0.12f * Hd * N_DUNE.at(bx * (double) blockM, bz * (double) blockM) : Hd;
                 float zSand = compose(g, x, hb, tanB, Wf, Wb, HdLoc, Wd, xc);
                 // ---- shingle profile ----
                 float zSh = g;

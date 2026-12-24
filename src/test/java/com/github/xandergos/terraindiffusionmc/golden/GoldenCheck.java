@@ -167,6 +167,11 @@ public final class GoldenCheck {
         walk(EARTH, "range", 795648, -70656);
         ground(EARTH, "north", 3886080, -1833984, new int[]{8, 5});
         explorer(EARTH, "north", 3886080, -1833984, 0);
+        // rivers so wide that their course is eased: rare in the world, so laid on made-up ground
+        PARTS.add(new Part("endless/wide-river/courses", ENDLESS, () -> {
+            open(ENDLESS, 8);
+            return com.github.xandergos.terraindiffusionmc.hydro.WideRiver.courses();
+        }));
         PARTS.add(new Part("weather/regional", ENDLESS, () -> WeatherParts.run(7, 60, 30, false)));
         PARTS.add(new Part("weather/regional-summer", ENDLESS, () -> WeatherParts.run(8, 24, 200, false)));
         PARTS.add(new Part("weather/regional-physical", ENDLESS, () -> WeatherParts.run(7, 12, 120, true)));

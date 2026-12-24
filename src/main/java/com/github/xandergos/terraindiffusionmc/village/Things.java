@@ -4,6 +4,8 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.*;
@@ -21,6 +23,22 @@ final class Things {
 
     static BlockState s(Block b) {
         return b.defaultBlockState();
+    }
+
+    /** The stairs that go with a slab. */
+    static BlockState stairs(BlockState slab) {
+        Identifier id = slab == null ? null : Identifier.withDefaultNamespace(BuiltInRegistries.BLOCK.getKey(slab.getBlock()).getPath().replace("_slab", "_stairs"));
+        return id != null && BuiltInRegistries.BLOCK.containsKey(id) && BuiltInRegistries.BLOCK.getValue(id) instanceof net.minecraft.world.level.block.StairBlock ? BuiltInRegistries.BLOCK.getValue(id).defaultBlockState() : s(Blocks.COBBLESTONE_STAIRS);
+    }
+
+    /** The whole block of a kind of stairs. */
+    static BlockState whole(BlockState stairs) {
+        String s = BuiltInRegistries.BLOCK.getKey(stairs.getBlock()).getPath().replace("_stairs", "");
+        for (String n : new String[]{s + "s", s, s + "_planks"}) {
+            Identifier id = Identifier.withDefaultNamespace(n);
+            if (BuiltInRegistries.BLOCK.containsKey(id)) return BuiltInRegistries.BLOCK.getValue(id).defaultBlockState();
+        }
+        return s(Blocks.COBBLESTONE);
     }
 
     static BlockState b(String name) {
@@ -335,11 +353,16 @@ final class Things {
 
     /** Name board at the way into a small place: a post on a stone, a board, facing {@code f}. */
     static void nameBoard(Layout l, int x, int z, int y, Direction f, String name, Palette p) {
+        nameBoard(l, x, z, y, f, name, "", p);
+    }
+
+    /** The same with a word below the name on what stands there. */
+    static void nameBoard(Layout l, int x, int z, int y, Direction f, String name, String what, Palette p) {
         l.o.set(x, y, z, p.dressed());
         l.o.set(x, y + 1, z, p.strippedLog());
         l.o.set(x, y + 2, z, p.roofSlab());
         BlockState w = b(wood(p) + "_wall_sign");
-        l.o.sign(x + f.getStepX(), y + 1, z + f.getStepZ(), w.setValue(WallSignBlock.FACING, f), "", name, "", "");
+        l.o.sign(x + f.getStepX(), y + 1, z + f.getStepZ(), w.setValue(WallSignBlock.FACING, f), "", name, what, "");
         mark(l, x, z);
     }
 
@@ -587,6 +610,11 @@ final class Things {
     record Planting(int x, int y, int z, Tree kind, Age age, Use use, int room, int clear, long seed) {
         boolean old() {
             return age == Age.OLD;
+        }
+
+        /** Whether the trunk fills two blocks each way. */
+        boolean thick() {
+            return kind == Tree.PLANE && old();
         }
     }
 

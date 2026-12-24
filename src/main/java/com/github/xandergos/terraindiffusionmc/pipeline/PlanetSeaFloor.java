@@ -38,7 +38,7 @@ import java.util.stream.IntStream;
  * </ul>
  * Everything is a pure function of the seed and the position.
  */
-final class PlanetSeaFloor {
+final class PlanetSeaFloor implements java.io.Serializable {
     static final int G = PlanetMap.G, GW = PlanetMap.GW, GH = PlanetMap.GH, GR0 = PlanetMap.GR0, ZP = PlanetMap.ZP;
     static final int N = GW * GH;
     static final double R_KM = PlanetTectonics.R_KM, CELL_KM = PlanetTectonics.CELL_KM;
@@ -151,8 +151,6 @@ final class PlanetSeaFloor {
     private final float[] trD, trDt, trAl, trArc, trOce;
     /** The smooth parts of the floor (m): continental rise, swells, the volcanoes' flexure; continental crust: the floor. */
     final float[] base;
-    /** The whole floor at the cell centres (m), for whoever wants the grid. */
-    final float[] floorG;
 
     /** Volcanoes: centre, radius (km), height now (m, above the local floor), cap (m, NaN none), kind. */
     private double[] vx = new double[0], vy = vx, vz = vx, vr = vx, vh = vx, vcap = vx, vtop = vx;
@@ -170,7 +168,7 @@ final class PlanetSeaFloor {
     // =========================================================================
 
     // (build only: released when built, so the plates' grids are not kept)
-    private PlanetTectonics t;
+    private transient PlanetTectonics t;
     private double[] ep, en;
     private int[] ceStart, ceList;
     private int[] ePair;
@@ -180,7 +178,7 @@ final class PlanetSeaFloor {
         this.ridges = t.ridges;
         plateG = new byte[N];
         contG = new boolean[N];
-        ageG = t.age.clone();
+        ageG = t.age;   // (final by now)
         for (int k = 0; k < N; k++) {
             plateG[k] = (byte) t.plate[k];
             contG[k] = t.block[k] != 0;
@@ -298,10 +296,6 @@ final class PlanetSeaFloor {
             base[k] = (float) (1100 * Math.exp(-dBlock[k] / 280) + swell[k] - flex[k]);
         }
         setVolcanoes(vol);
-        floorG = new float[N];
-        IntStream.range(0, GH).parallel().forEach(g -> {
-            for (int c = 0; c < GW; c++) floorG[g * GW + c] = (float) at(c * G, Math.max(-ZP, Math.min(ZP, GR0 + g * G)), null);
-        });
         this.t = null;
         ep = en = null;
         ceStart = ceList = ePair = null;

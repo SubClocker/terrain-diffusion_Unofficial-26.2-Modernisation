@@ -8,6 +8,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.Stonework.Form;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
@@ -43,8 +44,14 @@ final class Fields {
     private final long seed;
     /** For the chunk's columns and three more rows all round: the field, and the place in the land's own net the column stands for. */
     private static final int M = 3, N = 16 + 2 * M;
-    private final Field[] at = new Field[N * N];
-    private final double[] us = new double[N * N], vs = new double[N * N];
+    private Field[] at;
+    private double[] us, vs;
+
+    /** What the columns of a chunk belong to, for whoever draws it next. */
+    record Laid(Field[] at, double[] us, double[] vs) {
+    }
+    /** The chunk's columns over which a tree of the fields has leaves. */
+    private final boolean[] crowns = new boolean[256];
     private final RoadTile roads;
     private final int shift;
     private final FieldNet net;
@@ -78,18 +85,149 @@ final class Fields {
         for (FieldNet.Gate g : net.gates) if (g.x() > x0 - 60 && g.x() < x0 + 76 && g.z() > z0 - 60 && g.z() < z0 + 76) gates.add(g);
     }
 
-    static void draw(SettlementPlan p, BlockSink sink, int x0, int z0, RoadTile roads, int shift) {
+    /** Draws the fields; what is to be done when everything else stands is left to {@link #graze}. Null where there are none. */
+    static Fields draw(SettlementPlan p, BlockSink sink, int x0, int z0, RoadTile roads, int shift) {
         for (double[] s : p.land.stones) if (s[0] > x0 - 9 && s[0] < x0 + 25 && s[1] > z0 - 9 && s[1] < z0 + 25) stone(p, sink, s, roads, shift);
-        if (!p.land.touches(x0, z0)) return;
-        Fields f = new Fields(p, sink, x0, z0, roads, shift);
-        f.layOut();
+        Fields f = in(p, sink, x0, z0, roads, shift);
+        if (f == null) return null;
         for (int z = 0; z < 16; z++)
             for (int x = 0; x < 16; x++) {
                 int i = (z + M) * N + x + M;
-                if (f.at[i] == LANE) f.lane(x0 + x, z0 + z, i);
+                Field g = roads == null || x > 0 && z > 0 && x < 15 && z < 15 ? null : f.over(x0 + x, z0 + z, i);
+                if (g != null) f.close(x0 + x, z0 + z, i, g);
+                else if (f.at[i] == LANE) f.lane(x0 + x, z0 + z, i);
                 else if (field(f.at[i]) && sink.writable(x0 + x, z0 + z)) f.column(x0 + x, z0 + z, i);
             }
         f.trees();
+        return f;
+    }
+
+    /** The fields as they lie in a chunk of the plan's own frame, those too that a road has pushed there; null if there are none. */
+    private static Fields in(SettlementPlan p, BlockSink sink, int x0, int z0, RoadTile roads, int shift) {
+        if (!p.land.touches(x0, z0, PUSHED + FieldNet.S)) return null;
+        boolean near = p.land.touches(x0, z0, FieldNet.S);
+        if (!near && roads == null) return null;
+        Fields f = new Fields(p, sink, x0, z0, roads, shift);
+        Laid laid = p.land.pens.laid(x0 + shift, z0);
+        if (laid != null) {
+            f.at = laid.at;
+            f.us = laid.us;
+            f.vs = laid.vs;
+            return f;
+        }
+        f.roads();
+        if (!near) {
+            double far = 0;
+            for (double[] m : f.mid) far = Math.max(far, Math.hypot(m[2], m[3]));
+            if (far < 1e-6 || !p.land.touches(x0, z0, (int) far + FieldNet.S + 1)) return null;
+        }
+        f.layOut();
+        return f;
+    }
+
+    /** Whether fields may lie in a chunk of the plan's own frame. */
+    static boolean near(SettlementPlan p, int x0, int z0, RoadTile roads, int shift) {
+        return in(p, null, x0, z0, roads, shift) != null;
+    }
+
+    /** So far a road that runs otherwise than the land's own net has it may move what lies beside it. */
+    private static final int PUSHED = 60;
+
+    // ================================================================================================ herds
+
+    /** Whether these are the fields of a plan that is seen {@code shift} from its own frame. */
+    boolean of(SettlementPlan q, int shift) {
+        return p.settlement.id() == q.settlement.id() && this.shift == shift;
+    }
+
+    int chunkX() {
+        return x0 + shift >> 4;
+    }
+
+    int chunkZ() {
+        return z0 >> 4;
+    }
+
+    Laid laid() {
+        return new Laid(at, us, vs);
+    }
+
+    /** The number of the pasture with a herd that a column of the chunk belongs to, or -1. */
+    int herded(int x, int z) {
+        Field f = at[(z - z0 + M) * N + x - x0 + M];
+        return p.land.herded(f) ? f.index : -1;
+    }
+
+    /** Whether the pasture of a column at the edge of its terrain tile ends there with nothing between it and what lies beyond. */
+    boolean leaves(int x, int z, Direction d) {
+        int i = (z - z0 + M) * N + x - x0 + M;
+        Field to = at[i + d.getStepX() + N * d.getStepZ()];
+        // the field to the east or south has the boundary on its side
+        return to != at[i] && !((d == Direction.EAST || d == Direction.SOUTH) && field(to));
+    }
+
+    /**
+     * Lets the herds come, now that all else in the chunk stands; before that every way out of the pastures is closed, but
+     * on the paper ({@code real} false) on which those are looked for ({@link Pens}).
+     */
+    void graze(boolean real) {
+        Pens.Pen pen = null;
+        if (real) {
+            boolean any = false;
+            for (int k = 0; k < 256 && !any; k++) any = p.land.herded(at[(k / 16 + M) * N + k % 16 + M]);
+            if (any) pen = p.land.pens.of(p, x0 + shift, z0, shift);
+        }
+        if (pen != null) for (Pens.Mend m : pen.mends)
+            if (m.x() - shift >> 4 == x0 >> 4 && m.z() >> 4 == z0 >> 4) for (int k = 0, y = sink.surface(m.x() - shift, m.z()); k < m.of().length; k++) sink.set(m.x() - shift, y + k, m.z(), m.of()[k]);
+        for (Land.Beast b : p.land.beasts) if (b.x() >> 4 == x0 >> 4 && b.z() >> 4 == z0 >> 4) {
+            Field f = net.at(b.x() + 0.5, b.z() + 0.5);
+            if (pen == null || !pen.open.contains(f.index)) beast(b, f);
+        }
+    }
+
+    /** A new piece of what stands round the pastures of a place. */
+    static BlockState boundary(SettlementPlan p, int x, int y, int z) {
+        return switch (p.boundaryStyle) {
+            case 0 -> p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true);
+            case 2 -> Stonework.block(p.palette, p.palette.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE, Form.WALL, x, y, z, 1, Stonework.damp(p.palette, 0, null, false, 99), 0.6);
+            default -> p.palette.fence();
+        };
+    }
+
+    /** The field that each column of a chunk (of the plan's own frame) belongs to as it is drawn, by rows, with what is no field by {@link #kind}; near roads they lie a little beside the land's own net. */
+    static Field[] shown(SettlementPlan p, int x0, int z0, RoadTile roads, int shift) {
+        Field[] out = new Field[256];
+        Fields f = in(p, null, x0, z0, roads, shift);
+        if (f == null) return out;
+        for (int i = 0; i < 256; i++) out[i] = f.at[(i / 16 + M) * N + i % 16 + M];
+        return out;
+    }
+
+    /** Lets an animal graze where it was meant to, or on the next grass of its field within a few steps in the same chunk. */
+    private void beast(Land.Beast b, Field home) {
+        boolean wide = b.type().equals("horse");
+        for (int k = 0; k < 49; k++) {
+            int d = k == 0 ? 0 : k < 9 ? 1 : k < 25 ? 2 : 3, side = 2 * d + 1, e = k == 0 ? 0 : k - (side - 2) * (side - 2), leg = Math.max(1, 2 * d), q = e / leg, o = e % leg - d;
+            int x = b.x() + (q == 0 ? o : q == 1 ? d : q == 2 ? -o : -d), z = b.z() + (q == 0 ? -d : q == 1 ? o : q == 2 ? d : -o);
+            if (x >> 4 != x0 >> 4 || z >> 4 != z0 >> 4 || !sink.writable(x, z) || sink.waterSurface(x, z) != Integer.MIN_VALUE) continue;
+            Field f = at[(z - z0 + M) * N + x - x0 + M];
+            if (home != null && !home.open ? f != home : !field(f) || f.of != Use.PASTURE) continue;
+            int s = sink.surface(x, z);
+            if (!sink.get(x, s - 1, z).is(Blocks.GRASS_BLOCK) || sink.get(x, s, z).blocksMotion() || sink.get(x, s + 1, z).blocksMotion()) continue;
+            if (wide && !room(x, z, s)) continue;
+            sink.spawnAnimal(x + 0.5, s, z + 0.5, b.type());
+            return;
+        }
+        if (wide) beast(new Land.Beast(b.x(), b.z(), "cow"), home);
+    }
+
+    /** Whether a horse has room in the middle of a column: it is wider than a block, so nothing may stand and no ground may rise beside it. */
+    private boolean room(int x, int z, int y) {
+        for (int i = 0; i < 9; i++) {
+            int xx = x + i % 3 - 1, zz = z + i / 3 - 1;
+            if (xx >> 4 != x0 >> 4 || zz >> 4 != z0 >> 4 || sink.surface(xx, zz) > y || sink.get(xx, y, zz).blocksMotion() || sink.get(xx, y + 1, zz).blocksMotion()) return false;
+        }
+        return true;
     }
 
     /** A boundary stone beside the road where the land of the next village begins. */
@@ -108,80 +246,136 @@ final class Fields {
 
     // ================================================================================================ layout
 
-    private void layOut() {
-        List<double[]> mid = roads == null ? List.of() : roads.middles(x0 + 8 + shift, z0 + 8, 130);
-        // where the land's own net has the road for each point of it that is near
-        List<double[]> off = new ArrayList<>();
-        for (double[] m : mid) {
-            double[] c = coarse(m[0] - shift, m[1]);
-            double d = Math.hypot(c[0], c[1]);
-            off.add(d > 1e-6 && d < 60 ? c : new double[2]);
-        }
+    private void roads() {
+        if (roads == null) return;
+        // where the land's own net has the road for each point of it: the same for all chunks of the tile
         int T = Terrain.size();
-        for (int z = 0; z < N; z++)
-            for (int x = 0; x < N; x++) {
-                int wx = x0 + x - M, wz = z0 + z - M, i = z * N + x;
-                at[i] = NONE;
-                boolean farm = false;
-                for (Homestead f : farms) farm |= f.takes(wx + shift, wz);
-                farm |= lone.takes(wx + shift, wz);
-                farm |= LightStand.keepsOff(wx + shift, wz, false);
-                if (farm) at[i] = FARM;
-                if (farm || p.kindAt(wx, wz) != Layout.NONE || roads != null && roads.near(wx + shift, wz, lanes.isEmpty() ? 2 : 0)) continue;
-                double px = wx + 0.5, pz = wz + 0.5, qx = px, qz = pz;
-                // fields end at the roads and lanes as these really run
-                double best = 1e9, lx = 0, lz = 0, run = 0;
-                double[] way = null;
-                for (double[] l : lanes) {
-                    if (FieldNet.beyond(px, pz, l[0], l[1], l[2], l[3], best)) continue;
-                    double[] q = FieldNet.segment(px, pz, l[0], l[1], l[2], l[3]);
-                    if (q[0] >= best) continue;
-                    best = q[0];
-                    lx = l[0] + q[1] * (l[2] - l[0]);
-                    lz = l[1] + q[1] * (l[3] - l[1]);
-                    run = l[4] + q[1] * Math.hypot(l[2] - l[0], l[3] - l[1]);
-                    way = l;
-                }
-                if (best < 1.6) {
-                    at[i] = LANE;
-                    // distance from the middle, right and left, and along the lane from its far end
-                    us[i] = (px - lx) * (way[3] - way[1]) - (pz - lz) * (way[2] - way[0]) > 0 ? best : -best;
-                    vs[i] = run + 1000 * way[6];
-                    continue;
-                }
-                if (best < 2.7 || p.builtNear(wx, wz, SettlementPlan.VILLAGE_PAD) || roads != null && roads.near(wx + shift, wz, 2)) continue;
-                if (best < 8) {
-                    qx += (px - lx) / best * (8 - best);
-                    qz += (pz - lz) / best * (8 - best);
-                }
-                best = 1e9;
-                int o = -1;
-                for (int k = 0; k < mid.size(); k++) {
-                    double dx = mid.get(k)[0] - shift - px, dz = mid.get(k)[1] - pz;
-                    if (Math.abs(dx) >= best || Math.abs(dz) >= best) continue;   // so is the distance
-                    double d = Math.hypot(dx, dz);
-                    if (d < best) {
-                        best = d;
-                        o = k;
-                    }
-                }
-                if (o >= 0) {
-                    double[] m = mid.get(o), c = off.get(o);
-                    int ex = Math.floorMod(wx + shift, T), ez = Math.floorMod(wz, T);
-                    double edge = Math.min(Math.min(ex, T - 1 - ex), Math.min(ez, T - 1 - ez));
-                    double fade = (1 - SiteClimate.smooth((float) (best / (40 + 2 * Math.hypot(c[0], c[1]))), 0.1f, 1f)) * Math.min(1, edge / 16.0);
-                    qx += c[0] * fade;
-                    qz += c[1] * fade;
-                    if (best < 10 && best > 0.1) {
-                        qx += (px - m[0] + shift) / best * (10 - best);
-                        qz += (pz - m[1]) / best * (10 - best);
-                    }
-                }
-                Field q = net.at(qx, qz);
-                us[i] = qx;
-                vs[i] = qz;
-                if (q != null && q.of != null) at[i] = q;
+        double[][] all = p.land.pushed.computeIfAbsent(BlockPos.asLong(Math.floorDiv(x0 + shift, T), 0, Math.floorDiv(z0, T)), k -> {
+            List<double[]> out = new ArrayList<>();
+            for (double[] m : roads.middles(0, 0, Double.POSITIVE_INFINITY)) {
+                double[] c = coarse(m[0] - shift, m[1]);
+                double d = Math.hypot(c[0], c[1]);
+                out.add(d > 1e-6 && d < PUSHED ? new double[]{m[0], m[1], c[0], c[1]} : new double[]{m[0], m[1], 0, 0});
             }
+            return out.toArray(new double[0][]);
+        });
+        double reach = 40 + 2 * PUSHED + 12;
+        for (double[] m : all) if (Math.abs(m[0] - (x0 + 8 + shift)) < reach && Math.abs(m[1] - (z0 + 8)) < reach) mid.add(m);
+    }
+
+    private void layOut() {
+        at = new Field[N * N];
+        us = new double[N * N];
+        vs = new double[N * N];
+        // the nearest point of a road to any column is one of those that lie at most a chunk's breadth farther from its middle than the nearest
+        double least = 1e9;
+        for (double[] m : mid) least = Math.min(least, Math.hypot(m[0] - shift - x0 - 8, m[1] - z0 - 8));
+        double most = least + 2 * Math.hypot(N / 2.0, N / 2.0) + 1;
+        mid.removeIf(m -> Math.hypot(m[0] - shift - x0 - 8, m[1] - z0 - 8) > most);
+        for (int z = 0; z < N; z++) for (int x = 0; x < N; x++) at[z * N + x] = place(x0 + x - M, z0 + z - M, z * N + x, true);
+    }
+
+    /** Points of the roads of this tile near the chunk, and how far from each the land's net has it. */
+    private final List<double[]> mid = new ArrayList<>();
+
+    /** What a column belongs to; {@code ways}: with this tile's roads, and where it lies in the net noted at {@code i}. */
+    private Field place(int wx, int wz, int i, boolean ways) {
+        boolean farm = false;
+        for (Homestead f : farms) farm |= f.takes(wx + shift, wz);
+        farm |= lone.takes(wx + shift, wz);
+        farm |= LightStand.keepsOff(wx + shift, wz, false) || MonasteryStand.keepsOff(wx + shift, wz, false) || CastleStand.keepsOff(wx + shift, wz, false);
+        if (farm) return FARM;
+        boolean known = ways && roads != null;
+        if (p.kindAt(wx, wz) != Layout.NONE || known && roads.near(wx + shift, wz, lanes.isEmpty() ? 2 : 0)) return NONE;
+        double px = wx + 0.5, pz = wz + 0.5, qx = px, qz = pz;
+        // fields end at the roads and lanes as these really run
+        double best = 1e9, lx = 0, lz = 0, run = 0;
+        double[] way = null;
+        for (double[] l : lanes) {
+            if (FieldNet.beyond(px, pz, l[0], l[1], l[2], l[3], best)) continue;
+            double[] q = FieldNet.segment(px, pz, l[0], l[1], l[2], l[3]);
+            if (q[0] >= best) continue;
+            best = q[0];
+            lx = l[0] + q[1] * (l[2] - l[0]);
+            lz = l[1] + q[1] * (l[3] - l[1]);
+            run = l[4] + q[1] * Math.hypot(l[2] - l[0], l[3] - l[1]);
+            way = l;
+        }
+        if (best < 1.6) {
+            // distance from the middle, right and left, and along the lane from its far end
+            if (ways) {
+                us[i] = (px - lx) * (way[3] - way[1]) - (pz - lz) * (way[2] - way[0]) > 0 ? best : -best;
+                vs[i] = run + 1000 * way[6];
+            }
+            return LANE;
+        }
+        if (best < 2.7 || p.builtNear(wx, wz, SettlementPlan.VILLAGE_PAD) || known && roads.near(wx + shift, wz, 2)) return NONE;
+        if (best < 8) {
+            qx += (px - lx) / best * (8 - best);
+            qz += (pz - lz) / best * (8 - best);
+        }
+        best = 1e9;
+        int o = -1, T = Terrain.size();
+        for (int k = 0; k < mid.size() && ways; k++) {
+            double dx = mid.get(k)[0] - shift - px, dz = mid.get(k)[1] - pz;
+            if (Math.abs(dx) >= best || Math.abs(dz) >= best) continue;   // so is the distance
+            double d = Math.hypot(dx, dz);
+            if (d < best) {
+                best = d;
+                o = k;
+            }
+        }
+        if (o >= 0) {
+            double[] m = mid.get(o), c = {m[2], m[3]};
+            int ex = Math.floorMod(wx + shift, T), ez = Math.floorMod(wz, T);
+            double edge = Math.min(Math.min(ex, T - 1 - ex), Math.min(ez, T - 1 - ez));
+            double fade = (1 - SiteClimate.smooth((float) (best / (40 + 2 * Math.hypot(c[0], c[1]))), 0.1f, 1f)) * Math.min(1, edge / 16.0);
+            qx += c[0] * fade;
+            qz += c[1] * fade;
+            if (best < 10 && best > 0.1) {
+                qx += (px - m[0] + shift) / best * (10 - best);
+                qz += (pz - m[1]) / best * (10 - best);
+            }
+        }
+        Field q = net.at(qx, qz);
+        if (ways) {
+            us[i] = qx;
+            vs[i] = qz;
+        }
+        if (q == null || q.of == null) return NONE;
+        // the next tile knows its roads, this one only where they cross over: a pasture is closed there on both sides
+        if (known && grazed(q)) {
+            int tx = Math.floorDiv(x0 + shift, T) * T, tz = Math.floorDiv(z0, T) * T, ex = Math.max(tx, Math.min(tx + T - 1, wx + shift)), ez = Math.max(tz, Math.min(tz + T - 1, wz));
+            if ((ex != wx + shift || ez != wz) && roads.near(ex, ez, 4)) return NONE;
+        }
+        return q;
+    }
+
+    /**
+     * The pasture that goes on in the next tile up to this column, where a road of this tile has pushed it off here: the
+     * other side cannot know of that road and leaves its edge open. Null everywhere else.
+     */
+    private Field over(int x, int z, int i) {
+        if (at[i] == LANE || at[i] == FARM || p.kindAt(x, z) != Layout.NONE || roads.near(x + shift, z, 0)) return null;
+        int T = Terrain.size(), a = Math.floorMod(x + shift, T), b = Math.floorMod(z, T);
+        for (int k = 0; k < 4; k++) {
+            if (k == 0 ? a != 0 : k == 1 ? a != T - 1 : k == 2 ? b != 0 : b != T - 1) continue;
+            boolean ns = k < 2;
+            Field g = place(x + (k == 0 ? -1 : k == 1 ? 1 : 0), z + (k == 2 ? -1 : k == 3 ? 1 : 0), 0, false);
+            if (!grazed(g) || g == at[i] || place(x, z, 0, false) != g) continue;
+            boolean crosses = false;   // there both sides close it themselves
+            for (int e = -2; e <= 2 && !crosses; e++) crosses = roads.near(x + shift + (ns ? 0 : e), z + (ns ? e : 0), 0);
+            // the other side knows nothing of a road that only runs along the edge
+            if (!crosses || !roads.crosses(x + shift, z, k)) return g;
+        }
+        return null;
+    }
+
+    private void close(int x, int z, int i, Field g) {
+        if (!sink.writable(x, z) || sink.waterSurface(x, z) != Integer.MIN_VALUE) return;
+        int s = sink.surface(x, z);
+        clearPlants(x, s, z);
+        barrier(x, s, z, i, g, null, null, false, true, SettlementIndex.mix(seed, x, z));
     }
 
     /** From a point on a road as it was built to where the land's net takes it to be. */
@@ -234,24 +428,24 @@ final class Fields {
         Use k = f.of;
         int s = sink.surface(x, z);
         BlockState top = sink.get(x, s - 1, z);
-        if (!top.is(BlockTags.DIRT) && !top.is(Blocks.GRASS_BLOCK) && !top.is(Blocks.FARMLAND)) return;
         // the boundary belongs to the field east or south of it, against open land to the field itself
         int j = -1, sides = 0;
         for (int e : new int[]{i - 1, i - N, i - N - 1}) if (at[e] != f) {
-            if (j < 0) j = e;
+            if (j < 0 || grazed(at[e]) && !grazed(at[j])) j = e;
             sides++;
         }
         for (int e : new int[]{i + 1, i + N, i + N + 1, i + N - 1, i - N + 1}) if (j < 0 && !field(at[e])) j = e;
-        boolean border = j >= 0, beside = false;
+        boolean border = j >= 0, beside = false, beasts = border && (grazed(f) || grazed(at[j]));   // the last: there are beasts to keep in, whatever the ground is
+        if (!beasts && !top.is(BlockTags.DIRT) && !top.is(Blocks.GRASS_BLOCK) && !top.is(Blocks.FARMLAND)) return;
         for (int e : new int[]{i + 1, i + N, i + N + 1, i + N - 1, i - N + 1}) if (at[e] != f) beside = true;
         double slope = slope(x, z);
         long h = SettlementIndex.mix(seed, x, z), id = f.id;
-        if (slope > 0.95) return;
+        if (!beasts && slope > 0.95) return;
         if (k == Use.WOOD && !border) {
             woodland(x, s, z, h);
             return;
         }
-        if (terraced() && (k == Use.ARABLE || k == Use.FALLOW || k == Use.ORCHARD) && p.inGrid(x - 9, z - 9) && p.inGrid(x + 9, z + 9) && terrace(x, z, id, h, border)) return;
+        if (!beasts && terraced() && (k == Use.ARABLE || k == Use.FALLOW || k == Use.ORCHARD) && p.inGrid(x - 9, z - 9) && p.inGrid(x + 9, z + 9) && terrace(x, z, id, h, border)) return;
         Grows g = f.grows;
         if (k == Use.ARABLE && slope > 0.45) {   // too steep to plough
             k = Use.PASTURE;
@@ -259,7 +453,7 @@ final class Fields {
         }
         clearPlants(x, s, z);
         if (!gates.isEmpty() && (!border || gate(i) == null) && post(i)) {
-            sink.set(x, s, z, p.palette.fence());
+            for (int e = 0, over = over(x, z); e <= over; e++) sink.set(x, s + e, z, p.palette.fence());
             return;
         }
         if (border || beside) {
@@ -269,7 +463,7 @@ final class Fields {
             if (!shut && beside && p.boundaryStyle == 0 && Layout.noise(x, z, 11, seed + 22) > 0.6)
                 for (int e : new int[]{i + 1, i + N}) if (at[e] != f && field(at[e]) && (p.land.shut(f) || p.land.shut(at[e]))) shut = true;
             boolean behind = border && !field(o) && p.builtNear(x, z, SettlementPlan.VILLAGE_PAD + 1);   // a green way runs round behind the houses
-            if (shut && !(behind && f.common) && (o != FARM)) {
+            if (beasts || shut && !(behind && f.common) && o != FARM) {
                 barrier(x, s, z, i, f, o, gate(i), sides == 3 && at[i - 1] != at[i - N] && at[i - N - 1] != at[i - 1], enclosed(f) || border && enclosed(o), h);
                 return;
             }
@@ -294,7 +488,7 @@ final class Fields {
         if (k == Use.ARABLE || k == Use.FALLOW) {
             boolean beds = f.n < 100 && f.out < 0.3 && k == Use.ARABLE, strips = p.land.kind == Land.Kind.STRIPS || p.land.kind == Land.Kind.OPEN || p.land.kind == Land.Kind.WATERED;
             if (beds || strips) {
-                double w = beds ? 5 : 6 + 3 * SettlementIndex.unit(id >>> 29);
+                double w = beds ? 5 : 6 + 3 * SettlementIndex.unit(SettlementIndex.mix(id, 29, 297));
                 int strip = (int) Math.floor(across / w);
                 long q = SettlementIndex.mix(id, strip, 9);
                 if (across - strip * w < 1) {
@@ -316,10 +510,8 @@ final class Fields {
                 int r = (int) (h & 63);
                 if (g == Grows.ROUGH) {
                     if (tuft > 0.55 && r < 26) sink.set(x, s, z, (r < 3 && p.hi > 0.7 ? Blocks.FERN : Blocks.SHORT_GRASS).defaultBlockState());
-                    else if (tuft > 0.8 && r == 63) sink.set(x, s, z, p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true));   // a bush the sheep leave
+                    else if (tuft > 0.8 && r == 63 && !hem(i, f)) sink.set(x, s, z, p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true));   // a bush the sheep leave
                 } else if (r < (tuft > 0.72 ? 12 : 2)) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
-                // half of the pastures rest while the herd is on the others; herds of about four, so that a village's beasts cost the game little
-                if (!f.open && (id >>> 11 & 1) == 0 && SettlementIndex.unit(SettlementIndex.mix(h, 9, 322)) < Math.min(0.0015, 4.0 / (f.n * 16))) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
             }
             case MEADOW -> {
                 if (g == Grows.MOWN) {
@@ -337,6 +529,12 @@ final class Fields {
         }
     }
 
+    /** Beside the boundary: a beast on a bush there would be over it. */
+    private boolean hem(int i, Field f) {
+        for (int k = 0; k < 25; k++) if (at[i + k % 5 - 2 + (k / 5 - 2) * N] != f) return true;
+        return false;
+    }
+
     /** Within two or three columns of the field's edge, where the plough turns. */
     private boolean headland(int i, Field f) {
         int x = i % N, z = i / N, r = Layout.noise(us[i], vs[i], 19, seed + 17) > 0.5 ? 3 : 2;
@@ -349,9 +547,14 @@ final class Fields {
         for (FieldNet.Gate g : gates) {
             double dx = us[i] - g.x(), dz = vs[i] - g.z(), a = dx * g.nx() + dz * g.nz(), b = dx * g.nz() - dz * g.nx();
             if (a < g.from() - 5 || a > g.to() + 5 || Math.abs(b) > 6) continue;
-            if (Math.hypot(Math.max(0, Math.abs(a) - 2), b) < 2.2 + 2.6 * SettlementIndex.unit(h >>> 17)) return true;
+            if (Math.hypot(Math.max(0, Math.abs(a) - 2), b) < 2.2 + 2.6 * SettlementIndex.unit(SettlementIndex.mix(h, 17, 352))) return true;
         }
         return false;
+    }
+
+    /** ' ' for a field, 'n' where there is none, 'l' on a lane, 'f' on a farm's ground. */
+    static char kind(Field f) {
+        return f == null || f == NONE ? 'n' : f == LANE ? 'l' : f == FARM ? 'f' : ' ';
     }
 
     private static boolean field(Field f) {
@@ -436,7 +639,10 @@ final class Fields {
         for (FieldNet.Gate g : gates) {
             double dx = us[i] - g.x(), dz = vs[i] - g.z(), a = dx * g.nx() + dz * g.nz(), b = dx * g.nz() - dz * g.nx();
             if (Math.abs(b) > (Math.max(Math.abs(g.nx()), Math.abs(g.nz())) > 0.95 ? 1.25 : 0.75) || a < g.from() || a > g.to()) continue;
-            return Math.abs(g.nx()) > Math.abs(g.nz()) ? Direction.EAST : Direction.SOUTH;
+            boolean x = Math.abs(g.nx()) > Math.abs(g.nz());
+            int on = x ? 1 : N;
+            // where the boundary runs along the way through it there is nothing to go through
+            return edge(i + on) && edge(i - on) ? null : x ? Direction.EAST : Direction.SOUTH;
         }
         return null;
     }
@@ -514,6 +720,7 @@ final class Fields {
                 if (!sink.writable(x, z) || !sink.get(x, e, z).isAir()) return;
                 int a = (z - z0 + M) * N + x - x0 + M;
                 if (e < t.y() + t.clear() && at[a] == LANE) return;
+                crowns[(z & 15) << 4 | x & 15] = true;
                 sink.set(x, e, z, b.hasProperty(LeavesBlock.PERSISTENT) ? b.setValue(LeavesBlock.PERSISTENT, true) : b);
             }
         }, t);
@@ -689,6 +896,11 @@ final class Fields {
         if (q > 0.55 && (h & 3) == 0) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
     }
 
+    /** Where beasts are kept behind a fence. */
+    private static boolean grazed(Field f) {
+        return enclosed(f) && f.of == Use.PASTURE;
+    }
+
     private static boolean enclosed(Field f) {
         return field(f) && !f.common && !f.open && (f.of == Use.PASTURE || f.of == Use.ORCHARD);
     }
@@ -700,45 +912,52 @@ final class Fields {
         int style = p.boundaryStyle == 3 && tight ? 1 : p.boundaryStyle;
         if (gate != null) {
             sink.set(x, s - 1, z, Blocks.COARSE_DIRT.defaultBlockState());
-            if (tight) sink.set(x, s, z, p.palette.fenceGate().setValue(FenceGateBlock.FACING, gate));
+            if (tight) for (int e = 0, over = over(x, z); e <= over; e++) sink.set(x, s + e, z, p.palette.fenceGate().setValue(FenceGateBlock.FACING, gate));
             return;
         }
         double wild = Layout.noise(x, z, 6, seed + 21);
+        int over = tight ? over(x, z) : 0;
         switch (style) {
             case 0 -> {
                 // near the houses it is clipped, further out it goes its own way: one to three high, of what seeded itself in
                 // it, with gaps where a rail keeps the beasts in; some stand on a bank with its ditch
-                double near = f.out, sort = Layout.noise(x, z, 9, seed + 23), high = 0.6 * Layout.noise(x, z, 13, seed + 24) + 0.4 * SettlementIndex.unit(h >>> 5);
+                double near = f.out, sort = Layout.noise(x, z, 9, seed + 23), high = 0.6 * Layout.noise(x, z, 13, seed + 24) + 0.4 * SettlementIndex.unit(SettlementIndex.mix(h, 5, 711));
                 boolean clipped = near < 0.12, azalea = p.palette.leaves().is(Blocks.OAK_LEAVES) && sort > 0.62;
                 long pair = SettlementIndex.mix(Math.min(f.id, o != null && field(o) ? o.id : 0), Math.max(f.id, o != null && field(o) ? o.id : 0), 21);
                 if (!clipped && (pair & 3) == 0 && slope(x, z) < 0.3) {
                     sink.set(x, s - 1, z, Blocks.DIRT.defaultBlockState());
                     sink.set(x, s, z, (h & 3) == 0 ? Blocks.ROOTED_DIRT.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState());
                     s++;
+                    over = Math.max(0, over - 1);
                     high -= 0.12;
                 }
                 if (!clipped && wild < (tight ? 0.12 : 0.17)) {
-                    if (tight || wild < 0.05) sink.set(x, s, z, p.palette.fence());
+                    if (tight || wild < 0.05) for (int e = 0; e <= over; e++) sink.set(x, s + e, z, p.palette.fence());
                     else if ((h & 1) == 0) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
                     return;
                 }
                 BlockState plain = p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true), b = !azalea ? plain : Blocks.AZALEA_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
                 boolean bloom = azalea && Layout.noise(x, z, 7, seed + 25) > 0.72;
                 int tall = clipped || tight && high < 0.56 ? 2 : high < 0.27 ? 1 : high < 0.56 ? 2 : 3;
+                if (over > 0) tall = Math.max(tall, 2 + over);
                 for (int e = 0; e < tall; e++)
                     sink.set(x, s + e, z, bloom && (h >>> 20 + 3 * e & 7) < 3 ? Blocks.FLOWERING_AZALEA_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true) : b);
             }
-            case 1 -> sink.set(x, s, z, corner ? p.palette.strippedLog() : p.palette.fence());
+            case 1 -> {
+                for (int e = 0; e <= over; e++) sink.set(x, s + e, z, corner ? p.palette.strippedLog() : p.palette.fence());
+                // over a post the beasts would climb
+                if (corner && tight) sink.set(x, s + over + 1, z, p.palette.fence());
+            }
             case 2 -> {
                 // cleared stones: a rough wall, tumbled here and there where no animals are kept, heaps in the corners
                 double damp = Stonework.damp(p.palette, 0, null, false, 99);
                 Stonework.Use use = p.palette.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE;
                 if (corner) {
-                    sink.set(x, s, z, Stonework.block(p.palette, use, Form.FULL, x, s, z, 0, damp, 0.6));
-                    sink.set(x, s + 1, z, Stonework.block(p.palette, use, Form.SLAB, x, s + 1, z, 1, damp, 0.6));
+                    for (int e = 0; e <= over; e++) sink.set(x, s + e, z, Stonework.block(p.palette, use, Form.FULL, x, s + e, z, e, damp, 0.6));
+                    sink.set(x, s + over + 1, z, Stonework.block(p.palette, use, Form.SLAB, x, s + over + 1, z, 1, damp, 0.6));
                 } else if (!tight && wild < 0.2) {
                     if (wild > 0.12) sink.set(x, s, z, Stonework.block(p.palette, use, Form.SLAB, x, s, z, 0, damp, 0.6));
-                } else sink.set(x, s, z, Stonework.block(p.palette, use, Form.WALL, x, s, z, 0, damp, 0.6));
+                } else for (int e = 0; e <= over; e++) sink.set(x, s + e, z, Stonework.block(p.palette, use, e < over ? Form.FULL : Form.WALL, x, s + e, z, e, damp, 0.6));
             }
             default -> {
                 if (wets(x, z, s - 1, s)) return;
@@ -746,6 +965,19 @@ final class Fields {
                 sink.set(x, s - 2, z, Blocks.MUD.defaultBlockState());
             }
         }
+    }
+
+    /** On a slope the beasts look over a boundary from the higher side: there it is as much higher. */
+    private int over(int x, int z) {
+        int over = 0, g = ground(x, z);
+        for (int k = 0; k < 9; k++) over = Math.max(over, Math.min(2, ground(x + k % 3 - 1, z + k / 3 - 1) - g));
+        // the ground beyond this tile is not known
+        return !(p.inGrid(x - 1, z - 1) && p.inGrid(x + 1, z + 1)) && rim(x, z) ? Math.max(over, 1) : over;
+    }
+
+    private static boolean rim(int x, int z) {
+        int T = Terrain.size(), a = Math.floorMod(x, T), b = Math.floorMod(z, T);
+        return a == 0 || b == 0 || a == T - 1 || b == T - 1;
     }
 
     // ================================================================================================ terraces
@@ -830,11 +1062,19 @@ final class Fields {
         return Math.hypot(p.groundAt(x + 2, z) - p.groundAt(x - 2, z), p.groundAt(x, z + 2) - p.groundAt(x, z - 2)) / 4;
     }
 
+    /** The first free block over the ground beside or in the chunk, where the world itself may not be asked; as far as this tile knows it. */
+    private int ground(int x, int z) {
+        if (p.inGrid(x, z)) return (int) p.groundAt(x, z);
+        int n = Terrain.size();
+        Terrain t = Terrain.tile(Math.floorDiv(x0, n) * n, Math.floorDiv(z0, n) * n);
+        return t.g[t.i(Math.max(t.x0, Math.min(t.x0 + t.w - 1, x)), Math.max(t.z0, Math.min(t.z0 + t.h - 1, z)))];
+    }
+
     private void clearPlants(int x, int s, int z) {
         for (int y = s; y < s + 3; y++) {
             BlockState b = sink.get(x, y, z);
-            // the leaves of a living tree that stands beside the field stay
-            if (KeptTree.living() && b.getBlock() instanceof LeavesBlock && !b.getValue(LeavesBlock.PERSISTENT)) continue;
+            // the leaves of the field's own trees stay, and those of a living tree beside it
+            if (b.getBlock() instanceof LeavesBlock && (b.getValue(LeavesBlock.PERSISTENT) ? crowns[(z & 15) << 4 | x & 15] : KeptTree.living())) continue;
             if (!b.isAir() && (b.canBeReplaced() || b.is(BlockTags.FLOWERS) || b.is(BlockTags.LEAVES) || b.is(BlockTags.CROPS)
                     || b.getBlock() instanceof VegetationBlock || b.getBlock() instanceof StemBlock)) sink.set(x, y, z, AIR);
         }
