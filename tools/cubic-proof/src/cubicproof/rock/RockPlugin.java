@@ -20,8 +20,8 @@ public final class RockPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String target, String mixin) {
-        if (mixin.endsWith("ServerPauseMixin") || mixin.endsWith("PathMixin") || mixin.endsWith("HoldMixin")) return Pauses.ON;
-        return Boolean.getBoolean("td.rock") || mixin.endsWith("GraphCountMixin") && System.getProperty("td.run", "").equals("feel"); // that one only counts, in ordinary worlds too
+        if (mixin.endsWith("ServerPauseMixin") || mixin.endsWith("PathMixin") && !System.getProperty("td.run", "").equals("feel") || mixin.endsWith("HoldMixin")) return Pauses.ON;
+        return Boolean.getBoolean("td.rock") || (mixin.endsWith("GraphCountMixin") || mixin.endsWith("PathMixin")) && System.getProperty("td.run", "").equals("feel"); // that one only counts, in ordinary worlds too
     }
 
     @Override

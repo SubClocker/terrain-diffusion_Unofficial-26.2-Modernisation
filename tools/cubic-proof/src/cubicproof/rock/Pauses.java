@@ -67,6 +67,7 @@ public final class Pauses {
 
     /** On the server, before it follows a step of the player: what may be open on the way is made now. */
     public static void path(ServerPlayer p, double x, double y, double z) {
+        Steps.one();
         Rock r = Rock.of(p.level());
         if (!mark || r == null || p.distanceToSqr(x, y, z) > 40_000) return;
         for (SectionPos s : closed(p.level(), p.getBoundingBox().minmax(p.getBoundingBox().move(x - p.getX(), y - p.getY(), z - p.getZ())))) r.now(s);
@@ -79,6 +80,7 @@ public final class Pauses {
     private static volatile double health, lowest, last, apart, fastest;
 
     static void register() {
+        Steps.register();
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (!watching || mc.player == null) return;
             double y = mc.player.getY();
@@ -161,6 +163,7 @@ public final class Pauses {
         });
         server.runCommand("gamemode survival @a");
         watching = true;
+        Steps.reset();
         long t = System.nanoTime();
         int n = 0;
         String shot = "";
@@ -169,6 +172,7 @@ public final class Pauses {
             if (reached && shot.isEmpty() && (serverOut > 0 && serverOut <= 4 || makersOut && makersFor <= 4 || what == 0)) shot = " " + ctx.takeScreenshot("pause_" + shaft + "_" + what + (marked ? "_mark" : ""));
         }
         watching = false;
+        String heard = Steps.heard();
         double rate = n / ((System.nanoTime() - t) / 1e9);
         serverOut = 0;
         makersOut = false;
@@ -176,8 +180,8 @@ public final class Pauses {
         int made = server.computeOnServer(s -> doors()) - doors;
         // (the dug shaft and the natural one are deeper than where the fall is ended: no floor belongs anywhere on the way)
         boolean ok = health >= 20 && died == 0 && windowGround == 0 && serverGround == 0 && windowBlocked == 0 && serverBlocked == 0 && back == 0 && last <= OUT_AT;
-        RockRun.say((ok ? "ok    " : marked || what == 0 ? "FAIL  " : "FAILED AS IT MAY WITHOUT THE MARK  ") + String.format("%s: %d ticks at %.1f a second, at most %.1f m/s, down to %.0f; health %.1f of 20%s; on a floor where none belongs %d ticks in the window, %d on the server; in a block %d and %d; put back up %d times; still for %d ticks, held by the mark %d; the two sides at most %.0f m apart; rock not yet made no nearer than %d m; sections made at once on the server's thread %d;%s",
-                name, n, rate, -fastest * 20, last, health, died > 0 ? ", he died" : "", windowGround, serverGround, windowBlocked, serverBlocked, back, windowStill, held, apart, Rock.server.closest, made, shot));
+        RockRun.say((ok ? "ok    " : marked || what == 0 ? "FAIL  " : "FAILED AS IT MAY WITHOUT THE MARK  ") + String.format("%s: %d ticks at %.1f a second, at most %.1f m/s, down to %.0f; health %.1f of 20%s; on a floor where none belongs %d ticks in the window, %d on the server; in a block %d and %d; put back up %d times; still for %d ticks, held by the mark %d; the two sides at most %.0f m apart; rock not yet made no nearer than %d m; sections made at once on the server's thread %d; %s;%s",
+                name, n, rate, -fastest * 20, last, health, died > 0 ? ", he died" : "", windowGround, serverGround, windowBlocked, serverBlocked, back, windowStill, held, apart, Rock.server.closest, made, heard, shot));
         if (!ok && (marked || what == 0 || shaft.equals("dug"))) run.failed();
     }
 

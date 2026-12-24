@@ -37,6 +37,7 @@ final class Feel {
                 if (!Arrived.here(mc, i, j)) nearest = Math.min(nearest, Math.max(Math.max(0, Math.max((i << 4) - x, x - (i << 4) - 15)), Math.max(0, Math.max((j << 4) - z, z - (j << 4) - 15))));
             if (nearest < 32 && behind == 0) behind = System.nanoTime();
         });
+        cubicproof.rock.Steps.register();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((l, c) -> came++);
         for (int round = 0; round < 2; round++) for (String kind : new String[]{"plain", "metre"}) {
             try (TestSingleplayerContext sp = Proof.create(ctx, kind)) {
@@ -142,17 +143,19 @@ final class Feel {
             speed = SPEEDS[i];
             nearest = 64;
             cubicproof.rock.GraphCount.reset();
+            cubicproof.rock.Steps.reset();
             Worlds.clock();
             long t = System.nanoTime();
             flying = true;
             ctx.waitTicks(200);
             flying = false;
             double seconds = (System.nanoTime() - t) / 1e9;
+            String heard = cubicproof.rock.Steps.heard();
             long n = updates[i] = cubicproof.rock.GraphCount.copies;
             near[i] = (nearest >= 64 ? "none within 64 m" : nearest + " m") + String.format(" at %.1f ticks a second", 200 / seconds);
             ctx.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0));
-            Proof.say(String.format("%s, flying %.1f m/s for 200 ticks: missing column %s; %d full updates, one in %.1f m, %.2f a second, at 20 ticks a second %.2f; copying the empty sections %.2f ms each, %.2f at most; %d pictures a second; %s", kind, speed * 20, near[i], n,
-                    n == 0 ? 0 : speed * 200 / n, n / seconds, n / 10.0, n == 0 ? 0 : cubicproof.rock.GraphCount.nanos / 1e6 / n, cubicproof.rock.GraphCount.longest / 1e6, ctx.computeOnClient(mc -> mc.getFps()), Worlds.clocks()));
+            Proof.say(String.format("%s, flying %.1f m/s for 200 ticks: missing column %s; %d full updates, one in %.1f m, %.2f a second, at 20 ticks a second %.2f; copying the empty sections %.2f ms each, %.2f at most; %d pictures a second; %s; %s", kind, speed * 20, near[i], n,
+                    n == 0 ? 0 : speed * 200 / n, n / seconds, n / 10.0, n == 0 ? 0 : cubicproof.rock.GraphCount.nanos / 1e6 / n, cubicproof.rock.GraphCount.longest / 1e6, ctx.computeOnClient(mc -> mc.getFps()), heard, Worlds.clocks()));
         }
         UPDATES.put(kind, updates);
         NEAREST.put(kind, near);
