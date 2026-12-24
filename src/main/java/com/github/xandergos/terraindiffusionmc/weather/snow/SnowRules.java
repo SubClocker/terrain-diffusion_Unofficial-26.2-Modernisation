@@ -76,7 +76,11 @@ public final class SnowRules {
                 || below.is(Blocks.SNOW) && below.getValue(SnowLayerBlock.LAYERS) == 8;
     }
 
-    /** Whether a block is part of the land (or grew on it) rather than something built. */
+    /**
+     * Whether a block is part of the land (or grew on it) rather than something built. The plants in the tag {@code snow_ground}
+     * (berry bushes, mushrooms, cane, tall flowers) are never ground: they stand there so that snow lies up to them as to any
+     * other wild neighbour, and not one layer deep as beside something built.
+     */
     public static boolean wild(BlockState s) {
         return s.isAir() || s.is(GROUND) || s.is(Blocks.SNOW) || s.is(COVERS) || s.getBlock() instanceof GroundDecorBlock
                 || s.canBeReplaced();
