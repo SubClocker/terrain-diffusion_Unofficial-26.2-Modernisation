@@ -254,7 +254,7 @@ final class FarLand {
         for (int r = RINGS - 1; r >= 0; r--) {
             int ci = (int) Math.floor(e.z / cell(r)), cj = (int) Math.floor(e.x / cell(r)), half = FarRing.CELLS / 2;
             if (!all && Math.abs(ci - ringI[r] - half) <= LOOSE && Math.abs(cj - ringJ[r] - half) <= LOOSE) continue;
-            int i = Math.round((ci - half) / (float) SNAP) * SNAP, j = Math.round((cj - half) / (float) SNAP) * SNAP;
+            int i = Math.floorDiv(ci - half + SNAP / 2, SNAP) * SNAP, j = Math.floorDiv(cj - half + SNAP / 2, SNAP) * SNAP;
             if (!all && i == ringI[r] && j == ringJ[r]) continue;
             ringI[r] = i;
             ringJ[r] = j;

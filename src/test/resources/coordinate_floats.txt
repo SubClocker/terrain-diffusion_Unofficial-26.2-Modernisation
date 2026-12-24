@@ -2,6 +2,9 @@
 #   file | method (* = all of the file, each) | how many | why it does no harm
 # OPEN marks what still has to be repaired for worlds of one block to a metre; such a line may only shrink.
 client/ambient/ChunkSummary.java | addPos | 2 | OPEN sound: the sea edge's place, half a block at 5 million; counts from the chunk once the nature sounds are in
+client/far/FarIris.java | list | 5 | counted from the eye in double, rounded after
+client/far/FarLand.java | whiten | 1 | no place: the share of snow in a colour
+client/far/FarRing.java | places | 2 | counted from the eye's cell in whole numbers, rounded after
 client/map/CloudCoverLayer.java | fields | 1 | no place: distance from the edge of the near table
 client/map/MiddleRafts.java | noise2 | 4 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
 client/map/WeatherMapLayers.java | smooth | 1 | no place: distance from the edge of the near table
@@ -132,12 +135,23 @@ pipeline/WorldPipeline.java | computeClimate | 4 | numbers of model pixels of 30
 pipeline/WorldPipeline.java | detailStrength | 6 | numbers of model pixels of 30 m and more, exact far beyond the edge
 pipeline/WorldPipeline.java | polarCap | 1 | numbers of model pixels of 30 m and more, exact far beyond the edge
 pipeline/WorldPipeline.java | polarIce | 1 | numbers of model pixels of 30 m and more, exact far beyond the edge
+trees/LivingTreePlacer.java | light | 1 | counted from the tree's foot
+trees/LivingTreePlacer.java | place | 1 | no place: a height above the tree's foot
+trees/TreeLife.java | finish | 3 | no place: the tree's height
+trees/TreeLife.java | light | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | cactus | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | multi | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | props | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | roots | 1 | counted from the tree's foot
+trees/core/TreeGrowth.java | walk | 1 | counted from the tree's foot
 village/FieldNet.java | split | 1 | a distance from the field's middle or the road's axis, taken in double before
 village/KeptTrees.java | place | 2 | a distance between two trees
 village/KeptTrees.java | theirs | 1 | no place: distances from two trees
 village/Land.java | soil | 1 | no place: a value of a noise that reckons in double
 village/Paving.java | way | 3 | a distance from the field's middle or the road's axis, taken in double before
+village/PlanGrowth.java | beads | 1 | no place: a step of the ground, held between -1 and 1
 village/PlanStreets.java | streetCost | 1 | no place: a value of a noise that reckons in double
+village/building/Kit.java | stand | 1 | no place: an animal's height above the floor it stands on
 weather/ClientPages.java | diagnose | 3 | no place: values of the air and the climate looked up for one
 weather/ClientWeather.java | gustAt | 2 | gusts: waves of several hundred metres
 weather/LegacyRegionalView.java | fill | 3 | no place: values of the air and the climate looked up for one
