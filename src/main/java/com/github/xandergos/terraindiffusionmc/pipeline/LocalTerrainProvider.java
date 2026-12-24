@@ -1702,6 +1702,12 @@ public final class LocalTerrainProvider {
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink(),
                     over);
         }
+        float[] nearWater = com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured() ? waterNear(i1, j1, H, W, scale) : null;
+        if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
+            // (here the ring of one block round the tile is as whole as the tile: dunes are laid on the tile's own blocks only,
+            // so after them two tiles would not agree on the blocks along their edge)
+            SingleBlocks.mend(elevOutBig, nearWater, H, W, pixelSizeM);
+        }
         // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise
         // be cut and fanned over the sand); biomes still use elevSmooth
         DesertDunes.Tile desert = null;
@@ -1719,7 +1725,6 @@ public final class LocalTerrainProvider {
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
         short[] talus = null;
-        float[] nearWater = com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured() ? waterNear(i1, j1, H, W, scale) : null;
         if (scale >= 2 && com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus()) {
             if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
                 Talus.Tile t = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
@@ -1745,9 +1750,6 @@ public final class LocalTerrainProvider {
                         elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale,
                         BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null,
                         scale < 2 ? null : CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW)) : null;
-        if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
-            SingleBlocks.mend(elevOutBig, nearWater, H, W, pixelSizeM);
-        }
         float[] elevOut = cropInner(elevOutBig, H, W);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
         if (sink != null) sink.accept(new int[]{i1, j1, H, W}, elevOut);
