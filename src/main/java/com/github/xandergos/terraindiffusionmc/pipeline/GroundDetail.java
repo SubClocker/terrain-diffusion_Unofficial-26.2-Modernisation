@@ -998,6 +998,16 @@ final class GroundDetail {
     }
 
     /**
+     * The lowest height (m) of the ground by the water near, as {@link Hills} gets it, for blocks beyond a tile too; less
+     * than -1e6: no water near.
+     */
+    static float[] levelByWater(RiverRouter router, int H2, int W2, int z0, int x0, int scale) {
+        float[] level = new float[H2 * W2];
+        waterFade(new float[level.length], level, new float[level.length], null, router, H2, W2, z0, x0, scale, RES / scale);
+        return level;
+    }
+
+    /**
      * Per pixel: how much of the new shape is laid on (0 near rivers and lakes, 1 well away) and
      * the lowest the ground may be lowered to (just above the nearest water nearby).
      */

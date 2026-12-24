@@ -1744,6 +1744,9 @@ public final class LocalTerrainProvider {
                         elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale,
                         BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null,
                         scale < 2 ? null : CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW)) : null;
+        if (com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured()) {
+            SingleBlocks.mend(elevOutBig, rivers == null ? null : rivers.water(), H, W, pixelSizeM);
+        }
         float[] elevOut = cropInner(elevOutBig, H, W);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
         if (sink != null) sink.accept(new int[]{i1, j1, H, W}, elevOut);

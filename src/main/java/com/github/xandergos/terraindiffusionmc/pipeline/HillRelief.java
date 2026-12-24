@@ -1081,6 +1081,8 @@ final class HillRelief {
                 if (cut != null) z[q] += cut[q];
             }
         }
+        // (the water beside a tile is known to its walls as well, so that both sides of a tile's edge agree)
+        float[] beside = past > 0 && cut != null ? GroundDetail.levelByWater(rivers, H2 + 2 * past, all, z0 - past, x0 - past, scale) : null;
         float[] out = new float[H2 * W2];
         Slow slow = new Slow(z0 - past, x0 - past, H2 + 2 * past, all, bm);
         // walls: the finished ground, and which block's height a block takes, by how much
@@ -1102,7 +1104,10 @@ final class HillRelief {
                 double mx = (x0 + c + 0.5) * bm;
                 rocks.at(i, (x0 + c + 0.5) / scale);
                 // which way the wall rises, and how high the water near it stands
-                float upX = rocks.gx, upZ = rocks.gz, level = inside && water != null ? water.level[r * W2 + c] : -Float.MAX_VALUE;
+                float upX = rocks.gx, upZ = rocks.gz, level = beside != null ? beside[(r + past) * all + c + past]
+                        : inside && water != null ? water.level[r * W2 + c] : -Float.MAX_VALUE;
+                // a river's banks stay as they are: none of the new shapes of walls there
+                float bank = level < -1e6f ? 1f : smoothstep(20f, 56f, e0 - level);
                 if (cut != null) {
                     float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - around]), Math.abs(cut[q + around])),
                             Math.max(Math.abs(cut[q - around * w]), Math.abs(cut[q + around * w]))));
@@ -1140,7 +1145,7 @@ final class HillRelief {
                     float gx = (z[q + 2] - z[q - 2]) / (4 * bm), gz = (z[q + 2 * w] - z[q - 2 * w]) / (4 * bm);
                     float s = (float) Math.sqrt(gx * gx + gz * gz);
                     if (measured && s > 0.15f && RIM > 0f) {
-                        float caps = land * smoothstep(0.15f, 0.35f, s) * rocks.caps(e);
+                        float caps = land * bank * smoothstep(0.15f, 0.35f, s) * rocks.caps(e);
                         if (caps > 0f) e += caps * rim(z, w, q, gx / s, gz / s, bm);
                     }
                     float faces = smoothstep(0.85f, 1.8f, s) * Math.min(1f, 0.35f + rocks.show);
@@ -1167,7 +1172,7 @@ final class HillRelief {
                         e += k * (1f - 0.8f * smoothstep(0.65f, 1f, rocks.hillside) * smoothstep(0.02f, 0.16f, hollow))
                                 * rocks.bench(e, smoothstep(0.1f, 0.3f, near), ahead);
                     }
-                    float great = measured && WFM + WFB > 0f ? land * smoothstep(0.4f, 1f, s) * rocks.massive(e) : 0f;
+                    float great = measured && WFM + WFB > 0f ? land * bank * smoothstep(0.4f, 1f, s) * rocks.massive(e) : 0f;
                     if (great > 0.01f) {
                         e += rocks.within(e, great * (float) WallFaces.move(
                                 rocks.along + 0.6 * slow.v[0], rocks.across + 0.6 * slow.v[1], rocks.ga, rocks.gb, block));
@@ -1178,9 +1183,7 @@ final class HillRelief {
                 if (past > 0 && rocks.hillside >= WALLS) {
                     // (outside the window the cut is known on cells of 7.5 m only: so all take it from there)
                     ground[(r + past) * all + c + past] = dug < 0.05f || !inside ? e : e - own + cut[q];
-                    float even = !inside ? 0f : JOINTS * land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
-                    // a river's banks stay as they are
-                    if (level > -1e6f) even *= smoothstep(20f, 56f, e0 - level);
+                    float even = !inside ? 0f : JOINTS * land * bank * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
                     if (even > 0.01f) {
                         // where a wall runs aslant to the blocks, whole faces along them would leave corners far too high
                         float ax = Math.abs(upX), az = Math.abs(upZ), aslant = Math.min(ax, az) / Math.max(1e-6f, Math.max(ax, az));
