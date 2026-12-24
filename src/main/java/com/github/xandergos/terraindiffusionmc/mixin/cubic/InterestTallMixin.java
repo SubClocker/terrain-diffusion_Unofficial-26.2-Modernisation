@@ -65,7 +65,7 @@ public abstract class InterestTallMixin implements HeldSections {
 
     @Override
     public IntStream td$held(ChunkPos column) {
-        if (!td$tall()) return null;
+        if (!td$tall() || HeldSections.ASK_ALL.get()) return null;
         getOrLoad(SectionPos.asLong(column.x(), levelHeightAccessor.getMinSectionY(), column.z()));
         IntRBTreeSet held = td$held.get(column.pack());
         return held == null ? IntStream.empty() : IntStream.of(held.toIntArray());

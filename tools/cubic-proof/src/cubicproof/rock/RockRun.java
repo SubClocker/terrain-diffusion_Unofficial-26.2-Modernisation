@@ -56,7 +56,7 @@ public final class RockRun {
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, isNew) -> {
             if (level.getMinY() > -10_000) return;
             if (Rock.of(level) == null) Rock.server = new Rock(level);
-            rock(() -> Rock.server.columnLoaded(chunk));
+            rock(() -> Rock.server.columnLoaded(chunk, isNew));
         });
         ServerChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
             if (Rock.of(level) != null) rock(() -> Rock.server.columnUnloaded(chunk));
@@ -119,7 +119,14 @@ public final class RockRun {
                     "effect give @a minecraft:night_vision infinite 0 true", "tp @a 3000.5 8 3000.5 0 0"}) server.runCommand(c);
             rest(ctx, server, "far away, before");
             int[] held = settle(ctx, server, null);
-            long memory = memory(server);
+            long[] three = new long[3]; // the same state three times: how far the measurement itself can be trusted
+            for (int i = 0; i < 3; i++) {
+                ctx.waitTicks(40);
+                three[i] = memory(server);
+            }
+            java.util.Arrays.sort(three);
+            long memory = three[1];
+            must(three[2] - three[0] <= 10, (three[2] - three[0] <= 10 ? "" : "g: NOT DECIDED, ") + "the same state measured three times: " + java.util.Arrays.toString(three) + " MB, 10 MB apart at most; " + place(server));
             int interest = server.computeOnServer(RockRun::interest);
             Map<String, long[]> then = classes();
             int n0 = server.computeOnServer(s -> Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size());
@@ -185,11 +192,14 @@ public final class RockRun {
             rest(ctx, server, "far away, after");
             int[] now = settle(ctx, server, held);
             must(now[0] == held[0] && now[1] <= held[1], "g: columns held " + held[0] + " before, " + now[0] + " after; with the half-made ones around them " + held[1] + " and " + now[1]);
+            int[] kind = server.computeOnServer(RockRun::kind);
+            must(kind[1] == 0 && kind[3] == 0, "g: the place after, " + place(server));
             int[] n1 = server.computeOnServer(s -> new int[]{Rock.server.count()[0] - Rock.ALWAYS * Rock.server.columns.size(), Rock.server.count()[1]});
             must(n1[0] == n0 && n1[1] == 0, "g: sections made there because the player is near " + n0 + " before, " + n1[0] + " after; kept ones still there " + n1[1]);
             long m = memory(server);
             must(m < memory * 1.05, "g: memory " + memory + " MB before, " + m + " MB after; entries for points of interest " + interest + " before, " + server.computeOnServer(RockRun::interest) + " after, columns seen " + server.computeOnServer(s -> Rock.server.loaded) + "; grown most: " + grown(then, classes()));
             twice(ctx, server);
+            searches(server);
             server.runCommand("tp @a 3000.5 8 3000.5 0 0");
             rest(ctx, server, "where the lectern will stand");
             for (String b : new String[]{"3003 60 3003 minecraft:lectern", "3035 60 3003 minecraft:bell", "3003 92 3010 minecraft:red_bed[part=head]"}) {
@@ -463,6 +473,72 @@ public final class RockRun {
                 + "); grown most: " + grown(first, classes()));
     }
 
+    /** What kind of land is held: columns made new, columns read from the disk, sections of rock made, sections of rock kept because of a change. */
+    private static int[] kind(net.minecraft.server.MinecraftServer s) {
+        int fresh = (int) Rock.server.columns.values().stream().filter(c -> c.isNew).count();
+        return new int[]{fresh, Rock.server.columns.size() - fresh, Rock.server.count()[0], Rock.server.count()[1]};
+    }
+
+    private static String place(TestServerContext server) {
+        int[] k = server.computeOnServer(RockRun::kind);
+        return "land held: " + k[0] + " columns where nobody had been, " + k[1] + " from the disk, " + k[2] + " sections of rock made, " + k[3] + " kept because of a change";
+    }
+
+    /** The same questions with the short way and with the game's own: the same answers in the same order. 300 places on a coarse grid, so that many are equally near. */
+    private void searches(TestServerContext server) {
+        long[] sum = new long[7];
+        for (int go = 0; go < 20; go++) { // in goes, so that the server never stands still for long
+            int g = go;
+            long[] n = server.computeOnServer(s -> ask(s, g));
+            for (int i = 0; i < n.length; i++) sum[i] += n[i];
+        }
+        say(String.format("%d questions, 8 searches each: %.0f us for one question the short way, %.0f us as the game does it", sum[0], sum[5] / 1e3 / sum[0], sum[6] / 1e3 / sum[0]));
+        must(sum[1] == 0 && sum[2] > sum[0] / 2 && sum[4] >= 20, "searches of points of interest answered differently, or in another order, than the game's own way: " + sum[1] + " of " + sum[0] + " (" + sum[2] + " with an answer, in " + sum[3]
+                + " several equally near; a turned order would give another nearest in " + sum[4] + ")");
+    }
+
+    /** Twenty questions: asked, answered differently, with an answer, with several equally near, where a turned order gives another nearest, and the time of both ways. */
+    private static long[] ask(net.minecraft.server.MinecraftServer s, int go) {
+        var p = s.overworld().getPoiManager();
+        var any = net.minecraft.world.entity.ai.village.poi.PoiManager.Occupancy.ANY;
+        var types = s.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.POINT_OF_INTEREST_TYPE).listElements().toList();
+        SplittableRandom r = new SplittableRandom(11);
+        Set<BlockPos> places = new java.util.LinkedHashSet<>();
+        while (places.size() < 300) places.add(new BlockPos(9_000 + 4 * r.nextInt(-20, 20), 4 * (r.nextInt(8) == 0 ? r.nextInt(-2_500, 2_500) : r.nextInt(-12, 12)), 9_000 + 4 * r.nextInt(-20, 20)));
+        if (go == 0) for (BlockPos at : places) p.add(at, types.get(r.nextInt(Math.min(6, types.size()))));
+        r = new SplittableRandom(100 + go);
+        long[] n = new long[7];
+        var all = com.github.xandergos.terraindiffusionmc.cubic.HeldSections.ASK_ALL;
+        for (int i = 0; i < 20; i++) {
+            BlockPos at = new BlockPos(9_000 + 2 * r.nextInt(-40, 40), i % 10 == 0 ? r.nextInt(-10_000, 10_000) : 2 * r.nextInt(-26, 26), 9_000 + 2 * r.nextInt(-40, 40));
+            int far = r.nextInt(8) == 0 ? 128 : r.nextInt(4, 65), k = r.nextInt(9);
+            long seed = r.nextLong();
+            java.util.function.Predicate<net.minecraft.core.Holder<net.minecraft.world.entity.ai.village.poi.PoiType>> which = h -> k >= 6 || h.equals(types.get(k));
+            String[] a = new String[2];
+            for (int turn = 0; turn < 2; turn++) {
+                int way = turn ^ (i & 1); // 0 the short way, 1 the game's own; each goes first in half of the questions
+                all.set(way == 1);
+                long t = System.nanoTime();
+                a[way] = p.getInRange(which, at, far, any).map(q -> q.getPos().toShortString()).toList() + "|" + p.getInSquare(which, at, far, any).map(q -> q.getPos().toShortString()).toList() + "|"
+                        + p.findClosest(which, at, far, any) + p.findClosestWithType(which, at, far, any) + p.find(which, b -> true, at, far, any) + p.getCountInRange(which, at, far, any) + "|"
+                        + p.findAllClosestFirstWithType(which, b -> true, at, far, any).map(q -> q.getSecond().toShortString()).toList() + "|"
+                        + p.getRandom(which, b -> true, any, at, far, net.minecraft.util.RandomSource.create(seed));
+                n[5 + way] += System.nanoTime() - t;
+            }
+            all.set(false);
+            n[0]++;
+            if (!a[0].equals(a[1])) n[1]++;
+            var got = p.getInRange(which, at, far, any).map(q -> q.getPos()).toList();
+            if (got.isEmpty()) continue;
+            n[2]++;
+            double least = got.stream().mapToDouble(b -> b.distSqr(at)).min().getAsDouble();
+            if (got.stream().filter(b -> b.distSqr(at) == least).count() > 1) n[3]++;
+            if (!got.reversed().stream().min(java.util.Comparator.comparingDouble(b -> b.distSqr(at))).equals(p.findClosest(which, at, far, any))) n[4]++;
+        }
+        if (go == 19) for (BlockPos at : places) p.remove(at);
+        return n;
+    }
+
     /** A lectern, a bell and a bed are found where they stand, by their kind and by their distance, and nothing 16 blocks above and 5,000 below. */
     private void places(TestServerContext server, String when) {
         String got = server.computeOnServer(s -> {
@@ -515,7 +591,7 @@ public final class RockRun {
 
     private static String grown(Map<String, long[]> a, Map<String, long[]> b) {
         long[] none = new long[2];
-        return b.entrySet().stream().sorted(java.util.Comparator.comparingLong(e -> a.getOrDefault(e.getKey(), none)[1] - e.getValue()[1])).limit(8).map(e -> {
+        return b.entrySet().stream().sorted(java.util.Comparator.comparingLong(e -> a.getOrDefault(e.getKey(), none)[1] - e.getValue()[1])).limit(20).map(e -> {
             long[] o = a.getOrDefault(e.getKey(), none);
             return String.format("%s +%d (%.1f MB)", e.getKey().replaceAll(".*\\.", ""), e.getValue()[0] - o[0], (e.getValue()[1] - o[1]) / 1e6);
         }).collect(java.util.stream.Collectors.joining(", "));

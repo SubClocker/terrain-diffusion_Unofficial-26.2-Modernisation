@@ -60,11 +60,14 @@ public final class Rock {
         final LevelChunk chunk;
         final SharedSection standIn;
         final long since;
+        /** Nobody had been here: made just now, not read from the disk. */
+        final boolean isNew;
         /** Sections with their true content; those of them that somebody changed; and those with their neighbours, which are kept. */
         final BitSet made = new BitSet(), changed = new BitSet(), kept = new BitSet();
 
-        Column(LevelChunk chunk) {
+        Column(LevelChunk chunk, boolean isNew) {
             this.chunk = chunk;
+            this.isNew = isNew;
             since = chunk.getLevel().getGameTime();
             LevelChunkSection[] s = chunk.getSections();
             standIn = ((SharedSection) s[s.length - 1]).of(Blocks.DEEPSLATE.defaultBlockState());
@@ -121,8 +124,8 @@ public final class Rock {
 
     // ---- columns come and go as the game decides
 
-    void columnLoaded(LevelChunk chunk) {
-        Column c = new Column(chunk);
+    void columnLoaded(LevelChunk chunk, boolean isNew) {
+        Column c = new Column(chunk, isNew);
         List<Long> marks = chunk.getAttached(MARKS);
         if (marks != null) {
             int n = marks.getFirst().intValue();
