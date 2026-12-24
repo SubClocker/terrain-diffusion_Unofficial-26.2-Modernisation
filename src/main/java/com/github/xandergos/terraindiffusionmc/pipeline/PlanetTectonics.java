@@ -2445,6 +2445,11 @@ final class PlanetTectonics {
         }
         if (Boolean.getBoolean("td.planet.lemLakes"))
             p.lakeEvap = (at0, z) -> com.github.xandergos.terraindiffusionmc.hydro.LakeEvaporation.fromSeaLevel(at0, z) / 1000;
+        if (!"false".equals(System.getProperty("td.planet.lemWeakCrust"))) {
+            // crust that a belt, a rift or a plume warmed in the last 250 Myr is weak, old blocks are strong
+            p.weakCrust = new float[N];
+            for (int k = 0; k < N; k++) p.weakCrust[k] = (float) (1 - smooth(250, 800, iso.thermoAge[k]));
+        }
         p.debug = Boolean.getBoolean("td.planet.lemDebug");
         String watch = System.getProperty("td.planet.lemWatch");
         if (watch != null) p.watch = java.util.Arrays.stream(watch.split(",")).mapToInt(Integer::parseInt).toArray();
