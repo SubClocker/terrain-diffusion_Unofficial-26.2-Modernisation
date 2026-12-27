@@ -44,12 +44,14 @@ import java.nio.FloatBuffer;
  * composite, final) once our mixins have added them. A pack that does not declare them is not
  * affected. Voxy's LOD programs get only what the pack's voxy.json lists: of these, the textures
  * and the float and vec3 uniforms (Voxy 0.2.19 leaves vec2 and vec4 uniforms out of its uniform
- * block). All heights are block y; all positions are world block coordinates.
+ * block). All heights are block y; all positions are world block coordinates
+ * counted from uWorldOrigin.
  *
  * <table>
  *   <caption>Uniforms</caption>
  *   <tr><td>sampler2D uWeatherGridTex</td><td>RGBA32F, see {@link ClientWeatherGrid}</td></tr>
- *   <tr><td>vec2 uWeatherGridOriginXZ</td><td>world x, z of the texture's north-west corner, moving with the weather</td></tr>
+ *   <tr><td>vec3 uWorldOrigin</td><td>the place all positions are counted from ({@link WorldOrigin}): 0 within a million blocks of the middle, y always 0</td></tr>
+ *   <tr><td>vec2 uWeatherGridOriginXZ</td><td>x, z of the texture's north-west corner, moving with the weather</td></tr>
  *   <tr><td>float uWeatherGridWorldSize</td><td>blocks the texture spans; 0 while there is no weather (fade to the pack's own)</td></tr>
  *   <tr><td>float uWorldScaleMetersPerBlock</td><td>metres per block, horizontally and vertically (5 at scale 6)</td></tr>
  *   <tr><td>float uCloudBaseAltitudeY, uCloudTopAltitudeY</td><td>cloud base and tropopause (G = 0 and G = 1)</td></tr>
@@ -165,7 +167,7 @@ public final class WeatherShaderBridge {
     private static int groundFogTexture;
     private static Object groundFogPage;
     private static float groundFogBase = Float.NaN;
-    private static final float[] GROUND_FOG_BOX = new float[4];
+    private static final double[] GROUND_FOG_BOX = new double[4];
     /** Test-only forcing: -Dtd.fog.test=strength,topMetres and -Dtd.dew.test=dew,frost (null: off). */
     private static final float[] FOG_TEST = testPair("td.fog.test"), DEW_TEST = testPair("td.dew.test");
     /**
@@ -692,9 +694,31 @@ public final class WeatherShaderBridge {
         return level.getGameTime() + mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
     }
 
-    public static Vector2f gridOrigin() {
+    private static int originFrame = Integer.MIN_VALUE;
+
+    /**
+     * Lets the {@link WorldOrigin} follow the camera, once a frame and before anything counted from it is handed out;
+     * frame as {@link #cloudDriftStep}'s. Where it moves the clouds take other shapes: the frames before count no more.
+     */
+    private static void origin(int frame) {
+        if (frame == originFrame) return;
+        originFrame = frame;
+        Vec3 p = waveCamera();
+        if (p == null || !WorldOrigin.follow(p.x, p.z)) return;
+        for (PatternTurn t : TURNS) t.restart();
+        skyBroke = true;
+    }
+
+    /** uWorldOrigin, see the table above. */
+    public static Vector3f worldOrigin(int frame) {
+        origin(frame);
+        return new Vector3f(WorldOrigin.x(), 0f, WorldOrigin.z());
+    }
+
+    public static Vector2f gridOrigin(int frame) {
+        origin(frame);
         double t = time();
-        return new Vector2f(GRID.originX(t), GRID.originZ(t));
+        return new Vector2f(WorldOrigin.fromX(GRID.originX(t)), WorldOrigin.fromZ(GRID.originZ(t)));
     }
 
     // (the clouds are others at once: in the next frame, and in this one; and whether the last frame had weather, near and far)
@@ -704,6 +728,7 @@ public final class WeatherShaderBridge {
 
     /** uCloudSkyBreak, see the table above; frame as {@link #cloudDriftStep}'s. */
     public static float cloudSkyBreak(int frame) {
+        origin(frame);
         if (frame != skyFrame) {
             skyFrame = frame;
             boolean has = gridWorldSize() > 0f, far = farWorldSize() > 0f;
@@ -742,9 +767,10 @@ public final class WeatherShaderBridge {
     }
 
     /** West and north edges of the far grid (blocks), which spans the whole simulated region. */
-    public static Vector2f farOrigin() {
+    public static Vector2f farOrigin(int frame) {
+        origin(frame);
         double t = time();
-        return new Vector2f(GRID.farOriginX(t), GRID.farOriginZ(t));
+        return new Vector2f(WorldOrigin.fromX(GRID.farOriginX(t)), WorldOrigin.fromZ(GRID.farOriginZ(t)));
     }
 
     /**
@@ -805,13 +831,14 @@ public final class WeatherShaderBridge {
     }
 
     /** The brightest flash now (the server's flashes; the grid's own while the server sends none). */
-    public static Vector3f flashPosition() {
+    public static Vector3f flashPosition(int frame) {
+        origin(frame);
         if (LightningClient.serverSends()) {
             LightningClient.frame(time());
             float[] p = LightningClient.brightestPosition();
             return new Vector3f(p[0], p[1], p[2]);
         }
-        return new Vector3f((float) GRID.flashX(), (float) GRID.flashY(), (float) GRID.flashZ());
+        return new Vector3f(WorldOrigin.fromX(GRID.flashX()), (float) GRID.flashY(), WorldOrigin.fromZ(GRID.flashZ()));
     }
 
     public static float flashIntensity() {
@@ -1030,6 +1057,7 @@ public final class WeatherShaderBridge {
 
     /** A cloud pattern's direction (x, y) and offset (z, w, metres), see {@link PatternTurn}; frame as {@link #cloudDriftStep}'s. */
     public static Vector4f patternTurn(int frame, int which) {
+        origin(frame);
         if (frame != turnFrame) {
             turnFrame = frame;
             Minecraft mc = Minecraft.getInstance();
@@ -1048,7 +1076,7 @@ public final class WeatherShaderBridge {
                 double wx = i == TURN_AIR ? low.x : shear ? up.x - mid.x : up.x, wz = i == TURN_AIR ? low.y : shear ? up.y - mid.y : up.y;
                 // (hardly any wind or shear: which way it goes means nothing, the pattern stays)
                 if (Math.hypot(wx, wz) < 0.5) wx = wz = 0;
-                TURNS[i].update((p.x - dx) * mpb, (p.z - dz) * mpb, wx, wz, s);
+                TURNS[i].update((p.x - WorldOrigin.x() - dx) * mpb, (p.z - WorldOrigin.z() - dz) * mpb, wx, wz, s);
             }
         }
         PatternTurn t = TURNS[which];
@@ -1142,13 +1170,13 @@ public final class WeatherShaderBridge {
                 float[] texels = page == null ? null : groundFogTexels(page, baseMetres);
                 if (texels == null) {
                     uploadTo(groundFogTexture, new float[4], 1, 1, true);
-                    java.util.Arrays.fill(GROUND_FOG_BOX, 0f);
+                    java.util.Arrays.fill(GROUND_FOG_BOX, 0);
                 } else {
                     uploadTo(groundFogTexture, texels, page.nx, page.nz, true);
                     GROUND_FOG_BOX[0] = page.originX;
                     GROUND_FOG_BOX[1] = page.originZ;
-                    GROUND_FOG_BOX[2] = page.nx * (float) page.cellBlocks;
-                    GROUND_FOG_BOX[3] = page.nz * (float) page.cellBlocks;
+                    GROUND_FOG_BOX[2] = page.nx * (double) page.cellBlocks;
+                    GROUND_FOG_BOX[3] = page.nz * (double) page.cellBlocks;
                 }
             }
         } catch (Throwable t) {
@@ -1159,9 +1187,15 @@ public final class WeatherShaderBridge {
     }
 
     /** The ground fog texture's box: north-west corner and size (blocks); 0 while there is none. */
-    public static Vector4f groundFogBox() {
+    public static Vector4f groundFogBox(int frame) {
+        origin(frame);
         groundFogTextureId();
-        return new Vector4f(GROUND_FOG_BOX[0], GROUND_FOG_BOX[1], GROUND_FOG_BOX[2], GROUND_FOG_BOX[3]);
+        return box(GROUND_FOG_BOX);
+    }
+
+    /** A box in the world (x, z, width, height; no width: none) as the shaders count it, from the {@link WorldOrigin}. */
+    private static Vector4f box(double[] b) {
+        return b[2] <= 0 ? new Vector4f() : new Vector4f(WorldOrigin.fromX(b[0]), WorldOrigin.fromZ(b[1]), (float) b[2], (float) b[3]);
     }
 
     /**
@@ -1263,7 +1297,7 @@ public final class WeatherShaderBridge {
     private static SeaTiles.Sea waveSea;
     private static int seaTexture, tileTexture;
     private static Object seaPage;
-    private static final float[] SEA_BOX = new float[4];
+    private static final double[] SEA_BOX = new double[4];
     /** The sea state shown: blended from {@code seaFrom} to {@code seaTo} over {@link #SEA_BLEND_S} after each page. */
     private static float[] seaFrom, seaTo, seaShown;
     private static int seaNx, seaNz, seaCx0, seaCz0, seaCellBlocks, seaTexW, seaTexH;
@@ -1309,7 +1343,7 @@ public final class WeatherShaderBridge {
                 if (u == null || v == null) {
                     seaFrom = seaTo = seaShown = null;
                     uploadSea(new float[4], 1, 1);
-                    java.util.Arrays.fill(SEA_BOX, 0f);
+                    java.util.Arrays.fill(SEA_BOX, 0);
                     waveFallback();
                 } else {
                     float[] texels = SeaStates.step(page);
@@ -1328,8 +1362,8 @@ public final class WeatherShaderBridge {
                     seaLastUpload = now;
                     SEA_BOX[0] = page.originX;
                     SEA_BOX[1] = page.originZ;
-                    SEA_BOX[2] = page.nx * (float) page.cellBlocks;
-                    SEA_BOX[3] = page.nz * (float) page.cellBlocks;
+                    SEA_BOX[2] = page.nx * (double) page.cellBlocks;
+                    SEA_BOX[3] = page.nz * (double) page.cellBlocks;
                     wavePeakM = SEA.longestPeakM();
                     Vec3 eye = waveCamera();
                     double[] here = eye == null ? null : SEA.at(eye.x, eye.z, page.cellBlocks);
@@ -1623,9 +1657,10 @@ public final class WeatherShaderBridge {
         return e == null ? null : e.getEyePosition();
     }
 
-    public static Vector4f seaStateBox() {
+    public static Vector4f seaStateBox(int frame) {
+        origin(frame);
         seaStateTextureId();
-        return new Vector4f(SEA_BOX[0], SEA_BOX[1], SEA_BOX[2], SEA_BOX[3]);
+        return box(SEA_BOX);
     }
 
     public static Vector4f waveSets() {

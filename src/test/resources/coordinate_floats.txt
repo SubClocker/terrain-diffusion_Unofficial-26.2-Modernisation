@@ -6,17 +6,13 @@ client/far/FarLand.java | whiten | 1 | no place: the share of snow in a colour
 client/map/CloudCoverLayer.java | fields | 1 | no place: distance from the edge of the near table
 client/map/MiddleRafts.java | noise2 | 4 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
 client/map/WeatherMapLayers.java | smooth | 1 | no place: distance from the edge of the near table
-client/shader/ClientWeatherGrid.java | farOriginX | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
-client/shader/ClientWeatherGrid.java | farOriginZ | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
-client/shader/ClientWeatherGrid.java | originX | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
-client/shader/ClientWeatherGrid.java | originZ | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
 client/shader/ClientWeatherGrid.java | pointToStorms | 1 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
-client/shader/WeatherShaderBridge.java | flashPosition | 2 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
-client/shader/WeatherShaderBridge.java | groundFogTextureId | 2 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
+client/shader/WeatherShaderBridge.java | box | 2 | no place: the width and height of a table; its corner is counted from the shaders' origin
 client/shader/WeatherShaderBridge.java | patternTurn | 2 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
-client/shader/WeatherShaderBridge.java | seaStateTextureId | 2 | OPEN shaders: uniform or table origin in metres from the middle of the world; the shader origin will take it
 client/shader/WeatherShaderBridge.java | skyContext | 1 | no place: height of the sun
 client/shader/WeatherShaderBridge.java | waveAnchor | 2 | split on purpose: the number of the 4096 m tile, and the rest within it
+client/shader/WorldOrigin.java | fromX | 1 | counted from the shaders' origin near the camera, in double, and rounded last
+client/shader/WorldOrigin.java | fromZ | 1 | counted from the shaders' origin near the camera, in double, and rounded last
 client/shader/waves/SeaTiles.java | set | 2 | split on purpose: the number of the wave tile, and the anchor's place within it
 client/storm/LightningClient.java | bolt | 2 | a flash to the nearest 2 m at 20 million blocks: the channel is hundreds of metres long
 client/surf/SurfField.java | feltDepth | 1 | no place: depth, or distance to an end
