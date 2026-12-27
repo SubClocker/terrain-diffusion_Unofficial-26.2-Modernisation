@@ -54,6 +54,27 @@ final class Earthworks {
         return high;
     }
 
+    /**
+     * To where a column has to be filled so that it is no hole beside a way: it is one where a way and what lies across it, or
+     * three of its four sides with a way among them, stand higher. The level of the lowest of those sides; else its own.
+     */
+    private static int pit(Layout l, int[] now, int i) {
+        Terrain t = l.t;
+        int x = i % t.w, z = i / t.w, own = now[i], higher = 0, low = Integer.MAX_VALUE;
+        if (x == 0 || z == 0 || x == t.w - 1 || z == t.h - 1) return own;
+        boolean way = false, across = false;
+        for (int d = 0; d < 4; d++) {
+            int j = (z + DZ[d]) * t.w + x + DX[d], o = (z - DZ[d]) * t.w + x - DX[d];
+            if (now[j] <= own) continue;
+            higher++;
+            low = Math.min(low, now[j]);
+            if (!Layout.walk(l.kind[j])) continue;
+            way = true;
+            across |= now[o] > own;
+        }
+        return across || way && higher > 2 ? low : own;
+    }
+
     private static void terraces(Layout l, Palette pal, long seed, boolean yards) {
         Terrain t = l.t;
         int n = t.w * t.h;
@@ -117,6 +138,18 @@ final class Earthworks {
         }
         // no bank is dug away before a brook that stands higher
         for (int i = 0; i < n; i++) if (seen[i] && now[i] < t.g[i] && free(l, i, true)) now[i] = Math.max(now[i], Math.min(t.g[i], brim(t, i)));
+        // no small hole stays open beside a way
+        for (int round = 0; round < 4; round++) {
+            boolean more = false;
+            for (int i = 0; i < n; i++) {
+                if (!seen[i] || wall[i] || !free(l, i, yards)) continue;
+                int up = pit(l, now, i);
+                if (up <= now[i]) continue;
+                now[i] = up;
+                more = true;
+            }
+            if (!more) break;
+        }
         // what is still an earth face of two blocks or more is held by a wall as well
         for (int i = 0; i < n; i++) {
             if (!seen[i] || !free(l, i, true) || wall[i]) continue;
@@ -180,7 +213,8 @@ final class Earthworks {
             int i = q.poll(), e = dist[i] + 1;
             if (e > REACH) continue;
             int x = i % t.w, z = i / t.w, from = src[i], level = l.lv[from] >> 1;
-            if (Layout.walk(l.kind[from]) && l.owner[from] > 0 && l.owner[from] < main.length && main[l.owner[from]]) e--;
+            boolean wide = Layout.walk(l.kind[from]) && l.owner[from] > 0 && l.owner[from] < main.length && main[l.owner[from]];
+            if (wide) e--;
             for (int d = 0; d < 4; d++) {
                 int nx = x + DX[d], nz = z + DZ[d];
                 if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h) continue;
@@ -201,7 +235,8 @@ final class Earthworks {
                         if (walk) l.o.set(wx, level, wz, Things.wall(pal, seed, wx, wz));
                         continue;
                     }
-                    int want = level - (l.kind[i] == Layout.WALL ? drop : e);
+                    // a smaller way that is heaped up has a strip of turf beside it before the bank begins, else its bare earth would show
+                    int want = level - (l.kind[i] == Layout.WALL ? drop : walk && !wide ? e - 1 : e);
                     if (g < want) {
                         l.claim(wx, wz, Layout.BANK, 2 * want, l.owner[from]);
                         l.surface(wx, wz, null, null, dirt);
@@ -226,6 +261,29 @@ final class Earthworks {
                 }
                 q.add(j);
             }
+        }
+        causeways(l, pal);
+    }
+
+    /** Where a way or its bank stands two blocks or more above the water beside it, that side is faced with stone. */
+    private static void causeways(Layout l, Palette pal) {
+        Terrain t = l.t;
+        for (int i = 0; i < t.w * t.h; i++) {
+            byte k = l.kind[i];
+            boolean walk = Layout.walk(k);
+            if (!walk && k != Layout.BANK || k == Layout.JETTY || k == Layout.BRIDGE || t.wy[i] != Terrain.DRY) continue;
+            int x = i % t.w, z = i / t.w, top = l.lv[i] >> 1, water = Integer.MAX_VALUE;
+            for (int d = 0; d < 4; d++) {
+                int nx = x + DX[d], nz = z + DZ[d];
+                if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h) continue;
+                int j = nz * t.w + nx;
+                if (l.kind[j] == Layout.NONE && t.wy[j] != Terrain.DRY) water = Math.min(water, t.wy[j]);
+            }
+            if (water == Integer.MAX_VALUE || top - water < 2) continue;
+            int wx = t.x0 + x, wz = t.z0 + z;
+            double damp = Stonework.damp(pal, 1, null, false, 0) * 0.8;
+            for (int y = water - 2; y < top; y++)
+                l.o.set(wx, y, wz, Stonework.block(pal, pal.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE, Stonework.Form.FULL, wx, y, wz, Math.max(0, y - water), damp, 0.3));
         }
     }
 }

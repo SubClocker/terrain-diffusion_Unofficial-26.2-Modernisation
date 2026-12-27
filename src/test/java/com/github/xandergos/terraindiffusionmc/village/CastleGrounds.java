@@ -10,6 +10,10 @@ import java.util.List;
 
 /** Made-up ground for castles: a spur, a hilltop, a ridge, a crag and a river bend, with the unevenness of real ground, and the site on it. */
 public final class CastleGrounds {
+    static {
+        com.github.xandergos.terraindiffusionmc.village.building.WarmthCheck.tags();   // without them doors, stairs and boards would not be known as such, and a check would see another castle than the game
+    }
+
     private CastleGrounds() {
     }
 
@@ -151,16 +155,24 @@ public final class CastleGrounds {
     }
 
     /** The plan of a site as the world would make it. */
-    static CastlePlan plan(Land l, Castles.Site s, Palette pal) { return CastlePlan.of(s, pal, l.terrain(s.radius() + 56)); }
+    static CastlePlan plan(Land l, Castles.Site s, Palette pal) { return CastlePlan.of(s, pal, l.terrain(CastleStand.window(s)), CAUGHT); }
+
+    /** What was drawn and not taken since something in it cannot be reached: the plan looks for that itself. */
+    static final List<String> CAUGHT = new ArrayList<>();
+
+    /** Processor time (ns) of the chunk that took longest to draw. */
+    static long slowest;
 
     /** Draws a plan chunk by chunk, in one order or another. */
     static void chunks(Land l, Castles.Site s, CastlePlan p, boolean odd) {
-        int r = s.radius() + 56, x0 = l.cx - r >> 4, z0 = l.cz - r >> 4, n = (2 * r >> 4) + 2;
+        int r = CastleStand.window(s), x0 = l.cx - r >> 4, z0 = l.cz - r >> 4, n = (2 * r >> 4) + 2;
         for (int i = 0; i < n * n; i++) {
             int k = odd ? (int) ((i * 7919L + 13) % (n * n)) : i;   // 7919 is prime and larger than any n
             l.chunkX = x0 + k % n;
             l.chunkZ = z0 + k / n;
+            long a = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
             p.draw(l, l.chunkX, l.chunkZ);
+            slowest = Math.max(slowest, java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() - a);
         }
         l.chunkX = Integer.MIN_VALUE;
     }
@@ -179,7 +191,7 @@ public final class CastleGrounds {
         CastlePlan.Gate g = p.gate();
         gate[0] = g.x(); gate[1] = g.z(); gate[2] = g.y(); gate[3] = g.out().get2DDataValue();
         if (gate.length > 7) {   // the middle of the walls, how far they reach, and how far behind the gate the yard begins
-            int ax = Integer.MAX_VALUE, az = ax, bx = Integer.MIN_VALUE, bz = bx, r = s.radius() + 20;
+            int ax = Integer.MAX_VALUE, az = ax, bx = Integer.MIN_VALUE, bz = bx, r = s.radius() + 56;
             for (int z = l.cz - r; z < l.cz + r; z++) for (int x = l.cx - r; x < l.cx + r; x++) if (p.walled(x, z)) { ax = Math.min(ax, x); az = Math.min(az, z); bx = Math.max(bx, x); bz = Math.max(bz, z); }
             gate[4] = (ax + bx) / 2; gate[5] = (az + bz) / 2; gate[6] = Math.max(bx - ax, bz - az) / 2;
             for (int k = 0; k < 60 && !p.yard(g.x() - k * g.out().getStepX(), g.z() - k * g.out().getStepZ()); k++) gate[7] = k + 7;

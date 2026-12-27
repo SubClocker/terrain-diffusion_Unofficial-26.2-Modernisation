@@ -362,13 +362,17 @@ final class Guard {
 
     // ================================================================================================= gates
 
-    /** The street always runs through five wide and three high between two piers. */
+    /**
+     * The street always runs through five wide between two piers, with four blocks of air below whatever hangs or springs there, so that
+     * a loaded wagon passes. Over it one room or two, two towers, or a walk; before it buttresses, pilasters under a cornice, a small roof
+     * over the arch or a bay in which the guard looks out.
+     */
     private boolean gate() {
         double q = k.roll(520);
         boolean wood = !g.earth && (l.t == Tradition.BOREAL || l.t == Tradition.TROPICS || l.t == Tradition.STEPPE || l.t == Tradition.WET_HILLS);
         Gate form = wood ? q < 0.45 ? Gate.TIMBER : q < 0.65 ? Gate.OLD : q < 0.85 ? Gate.HIGH : Gate.ARCH : q < 0.25 ? Gate.OLD : q < 0.5 ? Gate.TOWERS : q < 0.75 ? Gate.HIGH : q < 0.9 ? Gate.ARCH : g.earth ? Gate.TOWERS : Gate.TIMBER;
-        if (form == Gate.OLD) return false;
-        int z0 = 1, z1 = d - 2, room = 5, c = w / 2, lz = (z0 + z1) / 2, walk = room + (form == Gate.HIGH ? 9 : form == Gate.ARCH ? 0 : 4);
+        boolean tall = form != Gate.HIGH && form != Gate.TOWERS && k.roll(560) < 0.5;
+        int z0 = 1, z1 = d - 2, room = tall ? 7 : 6, span = room - 2, c = w / 2, lz = (z0 + z1) / 2, walk = room + (form == Gate.HIGH ? 9 : form == Gate.ARCH ? 0 : 4);
         boolean timber = form == Gate.TIMBER;
         Box all = new Box(0, z0, w - 1, z1);
         Paint up = timber ? l.boards != null ? l.boards : l.infill : form == Gate.HIGH && k.roll(521) < 0.35 && !g.earth && l.boards != null ? l.boards : wall(), corner = up == wall() ? g.corner() : Frame.plain(l.post);
@@ -377,14 +381,20 @@ final class Guard {
             k.set(x, y, z, timber && y > 0 ? e ? l.post : (l.boards != null ? l.boards : l.infill).at(x, y, z) : (e ? g.corner() : wall()).at(x, y, z));
         }
         for (int x = 3; x < w - 3; x++) for (int z = z0; z <= z1; z++) {
-            for (int y = 0; y < 4; y++) k.set(x, y, z, Frame.AIR);
-            k.set(x, 4, z, z == z0 || z == z1 ? timber ? Frame.log(l.post, Direction.Axis.X) : g.corner().at(x, 4, z) : l.board);
+            for (int y = 0; y <= span; y++) k.set(x, y, z, Frame.AIR);
+            k.set(x, span + 1, z, z == z0 || z == z1 ? timber ? Frame.log(l.post, Direction.Axis.X) : g.corner().at(x, span + 1, z) : l.board);
         }
         BlockState arch = timber ? l.boardStair : g.earth ? l.arch : l.p.dressedStairs();
-        for (int z : new int[]{z0, z1}) { k.set(3, 3, z, stair(arch, Direction.WEST, true)); k.set(w - 4, 3, z, stair(arch, Direction.EAST, true)); }
-        if (!timber && form != Gate.ARCH) for (int x = 4; x < w - 4; x++) k.set(x, 3, z0 + 1, B("iron_bars"));
+        boolean round = tall && !timber, vault = !timber && k.roll(561) < 0.4;
+        for (int z = z0; z <= z1; z++) if (vault || z == z0 || z == z1) for (int s = 0; s < 2; s++) {
+            int x = s == 0 ? 3 : w - 4, on = s == 0 ? 1 : -1;
+            Direction side = s == 0 ? Direction.WEST : Direction.EAST;
+            k.set(x, round ? span - 1 : span, z, stair(arch, side, true));
+            if (round) { k.set(x, span, z, (z == z0 || z == z1 ? g.corner() : wall()).at(x, span, z)); k.set(x + on, span, z, stair(arch, side, true)); }
+        }
+        if (!timber && form != Gate.ARCH) for (int x = 4; x < w - 4; x++) if (k.free(x, span, z0 + 1)) k.set(x, span, z0 + 1, B("iron_bars"));
         if (timber || form == Gate.ARCH) for (int s = 0; s < 2; s++) for (int y = 0; y < 3; y++) k.set(s == 0 ? 3 : w - 4, y, z1 - 1, Kit.shutter(l.trap, s == 0 ? Direction.EAST : Direction.WEST));   // leaves folded back
-        k.set(c, 3, lz, hanging(B("lantern")));
+        k.set(c, span, lz, hanging(B("lantern")));
         // the ladder in the left pier, its door to the passage
         int last = form == Gate.HIGH ? walk : form == Gate.TOWERS ? walk : room;
         for (int y = 0; y < last; y++) k.set(1, y, lz, facing(B("ladder"), Direction.EAST));
@@ -413,19 +423,69 @@ final class Guard {
                 for (int x = 1; x < w - 1; x++) for (int z = z0 + 1; z < z1; z++) if (form != Gate.HIGH || x != 1 || z != lz) k.set(x, y, z, l.flat ? l.floor.at(x, 0, z) : l.p.dressed());
                 k.set(1, y, lz, l.flat ? l.floor.at(1, 0, lz) : l.p.dressed());
                 g.walls(all, y, y);
-                g.crown(all, y + 1);
+                double top = k.roll(564);
+                if (top < 0.4) {   // battlements on brackets, one before the wall
+                    for (Direction s : new Direction[]{Direction.NORTH, Direction.SOUTH}) {
+                        Face a = f.face(all, s);
+                        for (int i = 0; i < a.n; i++) { before(a, i, y, wall()); if (i % 2 == 0) a.set(i, y - 1, 1, stair(g.earth ? l.bracket : arch, Direction.SOUTH, true)); }
+                    }
+                    g.crown(new Box(0, z0 - 1, w - 1, z1 + 1), y + 1);
+                } else g.crown(all, y + 1);
+                if (top > 0.7) for (int x : new int[]{0, w - 1}) for (int z : new int[]{z0, z1}) {   // pointed corners
+                    k.set(x, y + 3, z, g.corner().at(x, y + 3, z));
+                    k.set(x, y + 4, z, bottom(g.earth ? l.infillSlab : l.p.dressedSlab()));
+                }
             } else {
+                boolean across = form != Gate.HIGH && (l.pitch == 1 || !tall) && k.roll(565) < 0.35;   // a gable to the street
                 sh.gable = up;
-                sh.cover(y, false, new Shell.Part(all, true, k.roll(524) < 0.4 ? Shell.GABLE : k.roll(524) < 0.6 ? Shell.HALF : Shell.HIP, 1, 0));
+                sh.cover(y, false, new Shell.Part(all, !across, across || k.roll(524) < 0.4 ? Shell.GABLE : k.roll(524) < 0.6 ? Shell.HALF : Shell.HIP, 1, 0));
                 sh.ceiling(all, y - 1);
+                if (across) for (int z : new int[]{z0, z1}) if (Kit.full(k.at(c, y + 1, z))) k.set(c, y + 1, z, l.bars);
             }
         }
+        dress(all, room, form, timber, up);
         k.mark(BuildingCatalogue.PLACE_GUARD, c, room, lz);
         k.mark(BuildingCatalogue.PLACE_GUARD, c - 1, 0, 0);
         Face front = f.face(all, Direction.NORTH);
         for (int i : new int[]{1, front.n - 2}) front.put(i, 3, 1, g.banner(Direction.NORTH));
         k.doorAt(c, 0, BuildingCatalogue.DOOR_CART);
         return true;
+    }
+
+    /** A block in the row before a wall. */
+    private void before(Face a, int i, int y, Paint p) { k.set(a.px(i, 1), y, a.pz(i, 1), p.at(a.px(i, 1), y, a.pz(i, 1))); }
+
+    /** What stands before the walls of a gate, in the row between them and the street. */
+    private void dress(Box all, int room, Gate form, boolean timber, Paint up) {
+        double q = k.roll(563);
+        BlockState st = timber ? l.bracket : g.earth ? l.arch : l.p.dressedStairs();
+        Paint foot = timber ? Frame.plain(l.post) : g.corner();
+        for (Direction s : new Direction[]{Direction.NORTH, Direction.SOUTH}) {
+            Face a = f.face(all, s);
+            if (q < 0.4 && !timber) {   // buttresses at the corners, or also beside the arch
+                for (int i : q < 0.22 ? new int[]{0, a.n - 1} : new int[]{0, 2, a.n - 3, a.n - 1}) {
+                    int high = i == 0 || i == a.n - 1 ? room - 1 : room - 2;
+                    for (int y = -1; y < high; y++) before(a, i, y, foot);
+                    a.set(i, high, 1, stair(st, Direction.SOUTH, false));
+                }
+            } else if (q < 0.55 && !timber) {   // pilasters under a cornice
+                for (int i : new int[]{0, a.n - 1}) for (int y = -1; y < room - 1; y++) before(a, i, y, foot);
+                for (int i = 0; i < a.n; i++) a.set(i, room - 1, 1, stair(st, Direction.SOUTH, true));
+            } else if (q < (timber ? 0.45 : 0.85) && form != Gate.ARCH) {   // a bay over the arch
+                if (s == Direction.SOUTH && q > 0.7) continue;
+                Paint bay = !g.earth && l.boards != null ? l.boards : up;
+                for (int i = 3; i < a.n - 3; i++) {
+                    boolean end = i == 3 || i == a.n - 4;
+                    a.set(i, room - 1, 1, stair(l.bracket, Direction.SOUTH, true));
+                    for (int y = room; y < room + 3; y++) if (!end && y == room + 1) a.set(i, y, 1, l.bars); else before(a, i, y, bay);
+                    if (!end) for (int y = room; y < room + 2; y++) a.set(i, y, 0, Frame.AIR);
+                    if (k.free(a.px(i, 1), room + 3, a.pz(i, 1))) a.set(i, room + 3, 1, l.flat ? bottom(l.infillSlab) : bottom(l.tile.slab().at(i, room + 3, 0)));
+                }
+            } else if (timber && q > 0.72) {   // posts to the eaves with braces between them
+                for (int i : new int[]{0, 2, a.n - 3, a.n - 1}) for (int y = -1; y < room + 3; y++) before(a, i, y, y < 1 ? Frame.plain(l.p.dressed()) : foot);
+                for (int i = 0; i < a.n; i++) if (k.free(a.px(i, 1), room + 2, a.pz(i, 1))) a.set(i, room + 2, 1, stair(st, i == 1 || i == 3 || i == 4 ? Direction.EAST : Direction.WEST, true));
+            } else if (!l.flat) for (int i = 2; i < a.n - 2; i++) a.set(i, room - 1, 1, bottom(l.tile.slab().at(i, room - 1, 0)));   // a small roof over the arch
+        }
     }
 
     /** A guard room over the arch. */

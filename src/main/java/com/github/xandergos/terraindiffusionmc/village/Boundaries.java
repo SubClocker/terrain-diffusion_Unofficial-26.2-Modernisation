@@ -312,7 +312,11 @@ final class Boundaries {
     private void roof(int x, int y, int z, Direction f) {
         l.o.set(x, y, z, pal.roofPlanks());
         l.o.set(x, y + 1, z, pal.roofSlab());
-        for (Direction d : new Direction[]{f, f.getOpposite()}) l.o.soft(x + d.getStepX(), y, z + d.getStepZ(), pal.roofStairs().setValue(StairBlock.FACING, d.getOpposite()));
+        for (Direction d : new Direction[]{f, f.getOpposite()}) {
+            int cx = x + d.getStepX(), cz = z + d.getStepZ(), i = t.near(cx, cz);
+            if (Layout.walk(l.kind[i]) && 2 * y - l.lv[i] < 5) continue;   // the street lies higher than the yard: no eaves at head height
+            l.o.soft(cx, y, cz, pal.roofStairs().setValue(StairBlock.FACING, d.getOpposite()));
+        }
     }
 
     /** The end of a boundary at a gate. */

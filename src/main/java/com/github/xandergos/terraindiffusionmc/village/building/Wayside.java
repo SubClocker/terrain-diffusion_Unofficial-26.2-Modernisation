@@ -27,7 +27,7 @@ final class Wayside {
     private final Look l;
     private final int w, d, c;
 
-    private Wayside(Kit k) {
+    Wayside(Kit k) {
         this.k = k;
         this.sh = new Shell(k);
         this.f = sh.f;
@@ -39,13 +39,18 @@ final class Wayside {
 
     static void draw(BuildingSite s, BuildingCanvas canvas) {
         Wayside b = new Wayside(new Kit(s, canvas));
-        switch (s.variant()) {
-            case 1 -> b.niche();
-            case 2 -> b.porch();
-            case 3 -> b.rotunda();
-            default -> b.spring();
-        }
+        b.inner(s.variant());
         b.k.flush();
+    }
+
+    /** Draws variant {@code v} in the current view. */
+    void inner(int v) {
+        switch (v) {
+            case 1 -> niche();
+            case 2 -> porch();
+            case 3 -> rotunda();
+            default -> spring();
+        }
     }
 
     private boolean wood() { return l.t == Tradition.BOREAL || l.t == Tradition.NORTH_COAST || l.t == Tradition.TROPICS; }

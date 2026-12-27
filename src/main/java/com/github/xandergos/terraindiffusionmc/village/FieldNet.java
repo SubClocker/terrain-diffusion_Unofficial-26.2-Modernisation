@@ -898,6 +898,7 @@ final class FieldNet {
                 int beside = 0;
                 for (double[] o : e) if (o != q && Math.hypot(o[0] - q[0], o[1] - q[1]) < 6.5) beside++;
                 if (beside < 2) v += 30;
+                for (Gate g : gates) if (Math.hypot(g.x - q[0], g.z - q[1]) < 7) v += 25;   // nor beside a neighbour's gate
                 if (v < best) {
                     best = v;
                     at = q;

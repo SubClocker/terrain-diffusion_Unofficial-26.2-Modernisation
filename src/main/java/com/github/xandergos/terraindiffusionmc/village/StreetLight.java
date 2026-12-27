@@ -16,6 +16,8 @@ final class StreetLight {
     private static final int FULL = 15, HIGH = 6;
     /** How far the light of one lamp reaches, and the side of the box it fills. */
     private static final int R = FULL - 1, D = 2 * R + 1;
+    /** No post stands nearer than this to another lamp, in blocks. */
+    private static final int APART = 6;
 
     private final PlanFurniture f;
     private final StreetLife s;
@@ -27,6 +29,14 @@ final class StreetLight {
     private final byte[] shut;
     /** Columns where the drawing has blocks below or above those seven that may let light through. */
     private final boolean[] odd;
+    /** The height of the feet on every column: nothing changes it any more. */
+    private final int[] foot;
+    /** The columns that a lamp at a place would reach, by place: neighbours in the dark ask for the same ones. */
+    private final java.util.Map<Long, long[]> known = new java.util.HashMap<>();
+    /** Columns with a lamp nearer than {@link #APART}. */
+    private final boolean[] beside;
+    /** The owners of the ways that loaded wagons pass: no post stands on these. */
+    private final java.util.Set<Long> carts = new java.util.HashSet<>();
     /** The light of the lamp looked at, in a box round it, and the {@link #lit} places of the box it has reached. */
     private final byte[] box = new byte[D * D * D];
     private final int[] queue = new int[D * D * D];
@@ -40,6 +50,10 @@ final class StreetLight {
         light = new byte[t.w * t.h];
         shut = new byte[t.w * t.h * (HIGH + 1)];
         odd = new boolean[t.w * t.h];
+        beside = new boolean[t.w * t.h];
+        foot = new int[t.w * t.h];
+        for (int i = 0; i < foot.length; i++) foot[i] = l.y(t.x0 + i % t.w, t.z0 + i / t.w);
+        for (Way w : f.ways) if (w.carts()) carts.add((long) w.owner);
     }
 
     /** A place for a lamp: where its light comes from, and what hangs it there. */
@@ -103,10 +117,10 @@ final class StreetLight {
         for (int n : order) {
             Spot p = from.get(n);
             if (most[n] * p.cost < v || most[n] == 0) break;
-            spread(p.x, p.y, p.z);
-            if (glow(c[0], c[1]) == 0) continue;
+            long[] on = reached(p.x, p.y, p.z);
+            if (!on(on, p, c)) continue;
             int m = 0;
-            for (int[] d : open) if (glow(d[0], d[1]) > 0) m++;
+            for (int[] d : open) if (on(on, p, d)) m++;
             if (m * p.cost < v || m * p.cost == v && n > at) continue;
             v = m * p.cost;
             at = n;
@@ -140,20 +154,34 @@ final class StreetLight {
         return false;
     }
 
-    /** The light of the lamp looked at on a column. */
-    private int glow(int x, int z) {
-        int a = x - bx, c = z - bz, b = l.y(x, z) - by;
-        if (a < 0 || c < 0 || a >= D || c >= D) return 0;
-        return Math.max(b < 0 || b >= D ? 0 : box[(b * D + c) * D + a], b < -1 || b >= D - 1 ? 0 : box[((b + 1) * D + c) * D + a]);
+    /** The columns round a place, in rows of {@link #D}, on which a lamp there would shine at the feet or at the head. */
+    private long[] reached(int x0, int y0, int z0) {
+        return known.computeIfAbsent(net.minecraft.core.BlockPos.asLong(x0, y0, z0), k -> {
+            spread(x0, y0, z0);
+            long[] on = new long[D * D + 63 >> 6];
+            for (int n = 0; n < lit; n++) {
+                int at = queue[n], a = at % (D * D), x = bx + a % D, z = bz + a / D;
+                if (!t.in(x, z)) continue;
+                int up = by + at / (D * D) - foot[t.i(x, z)];
+                if (up == 0 || up == 1) on[a >> 6] |= 1L << a;
+            }
+            return on;
+        });
+    }
+
+    private static boolean on(long[] on, Spot p, int[] c) {
+        int a = c[0] - p.x + R, b = c[1] - p.z + R;
+        return a >= 0 && b >= 0 && a < D && b < D && (on[b * D + a >> 6] >>> b * D + a & 1) != 0;
     }
 
     /** Lets a lamp that hangs shine on the streets. */
     private void add(int x0, int y0, int z0) {
         spread(x0, y0, z0);
+        for (int z = z0 - APART; z <= z0 + APART; z++) for (int x = x0 - APART; x <= x0 + APART; x++) if (t.in(x, z) && Math.hypot(x - x0, z - z0) < APART) beside[t.i(x, z)] = true;
         for (int n = 0; n < lit; n++) {
             int at = queue[n], x = bx + at % D, z = bz + at / D % D, y = by + at / (D * D);
             if (!t.in(x, z)) continue;
-            int up = y - l.y(x, z), i = t.i(x, z);
+            int i = t.i(x, z), up = y - foot[i];
             if ((up == 0 || up == 1) && light[i] < box[at]) light[i] = box[at];
         }
     }
@@ -188,13 +216,13 @@ final class StreetLight {
 
     private void look(int x, int y, int z, BlockState b) {
         if (!t.in(x, z)) return;
-        int up = y - l.y(x, z);
+        int up = y - foot[t.i(x, z)];
         if (up < 0 || up > HIGH) odd[t.i(x, z)] |= b.getLightDampening() < FULL;
         else shut[t.i(x, z) * (HIGH + 1) + up] = (byte) (b.getLightDampening() >= FULL ? 2 : 1);
     }
 
     private boolean shut(int x, int y, int z) {
-        int i = t.i(x, z), up = y - l.y(x, z);
+        int i = t.i(x, z), up = y - foot[i];
         if (up < 0 || up > HIGH) return !odd[i] || blocks(x, y, z);
         int at = i * (HIGH + 1) + up;
         if (shut[at] == 0) shut[at] = (byte) (blocks(x, y, z) ? 2 : 1);
@@ -203,6 +231,7 @@ final class StreetLight {
 
     /** A lamp has been set: the blocks round it are looked at anew. */
     private void forget(int x0, int z0) {
+        known.keySet().removeIf(k -> Math.abs(net.minecraft.core.BlockPos.getX(k) - x0) <= R + 4 && Math.abs(net.minecraft.core.BlockPos.getZ(k) - z0) <= R + 4);
         for (int z = Math.max(t.z0, z0 - 4); z < Math.min(t.z0 + t.h, z0 + 5); z++) {
             int a = Math.max(t.x0, x0 - 4), b = Math.min(t.x0 + t.w, x0 + 5);
             if (a >= b) continue;
@@ -214,7 +243,7 @@ final class StreetLight {
     private boolean blocks(int x, int y, int z) {
         BlockState b = l.o.get(x, y, z);
         if (b != null) return b.getLightDampening() >= FULL;
-        int g = l.y(x, z);
+        int g = foot[t.i(x, z)];
         if (y < g || y > g + HIGH) return true;
         b = s.house(x, y, z);
         return b != null && b.getLightDampening() >= FULL;
@@ -237,11 +266,14 @@ final class StreetLight {
                     if (!l.walkable(x + to.getStepX(), z + to.getStepZ())) to = e;
                 }
                 byte k = l.at(x, z);
-                if (k == Layout.YARD || k == Layout.GARDEN) {
-                    if (edge && l.taken(x, z)) out.add(new Spot(x, y + 2, z, 0.9, () -> f.onFence(px, pz)));
+                if (beside[t.i(x, z)]) {
+                    // (two posts side by side light little more than one)
+                } else if (k == Layout.WALL) {
+                    int at = edge ? f.fenceTop(x, z) : Integer.MIN_VALUE;
+                    if (at != Integer.MIN_VALUE) out.add(new Spot(x, at, z, 0.9, () -> f.onFence(px, pz)));
                 } else if (edge && l.free(x, z) && !l.taken(x, z) && !l.trunk(x, z) && Math.abs(t.ground(x, z) - l.y(x + to.getStepX(), z + to.getStepZ())) <= 1) {
                     out.add(new Spot(x, y + 3, z, 0.8, () -> post(px, pz, 1)));
-                } else if ((k == Layout.STREET || k == Layout.SQUARE || k == Layout.QUAY) && !l.walkable(x - to.getStepX(), z - to.getStepZ()) && f.room(x, z, 3) && !l.trunk(x, z)) {
+                } else if ((k == Layout.STREET && !carts.contains((long) l.owner[t.i(x, z)]) || k == Layout.SQUARE || k == Layout.QUAY) && !l.walkable(x - to.getStepX(), z - to.getStepZ()) && f.room(x, z, 3) && !l.trunk(x, z) && !f.lane(x, z)) {
                     out.add(new Spot(x, y + 3, z, 0.6, () -> post(px, pz, 1)));
                 }
             }

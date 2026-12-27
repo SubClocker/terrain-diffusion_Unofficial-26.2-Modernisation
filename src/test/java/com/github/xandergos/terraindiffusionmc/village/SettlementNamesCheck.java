@@ -193,6 +193,7 @@ public class SettlementNamesCheck {
         for (SettlementIndex.Placed p : SettlementIndex.in(-2 * R, -2 * R, 2 * R, 2 * R)) names.put(p.s().id(), SettlementNames.of(p.s()));
         for (SettlementIndex.Placed p : list) for (RoadNetwork.PlacedLink l : RoadNetwork.linksOf(p.s())) if (CastleRoads.is(l.l().b)) names.put(l.l().b.id(), SettlementNames.of(l.l().b));
         Set<String> known = new HashSet<>(names.values());
+        known.add("Castle");   // (what a signpost on the land of a town says of its castle)
         SettlementBook book = new SettlementBook();
         int towns = 0, plan = 0, noted = 0, told = 0, board = 0, posts = 0, wrong = 0, found = 0, ways = 0;
         long end = System.nanoTime() + 90_000_000_000L;
@@ -231,7 +232,7 @@ public class SettlementNamesCheck {
                 System.out.println("     nobody is called " + t + ", on a sign near " + n + " at " + s.centreX + " " + s.centreZ);
             }
             // every road that leaves it by a street names where it goes
-            for (RoadNetwork.PlacedLink l : RoadNetwork.linksOf(p.s())) if (to.contains(SettlementNames.of(l.l().other(p.s())))) ways++;
+            for (RoadNetwork.PlacedLink l : RoadNetwork.linksOf(p.s())) if (to.contains(SettlementNames.sign(l.l().other(p.s())))) ways++;
             Object one = eyes.newInstance(false, Set.of(p.s().id()), Set.of(), null);
             Map<String, Object> got = (Map<String, Object>) search.invoke(null, (double) s.centreX, (double) s.centreZ, 5000.0, 0, " " + n.toUpperCase(java.util.Locale.ROOT), null, false, 10, 2000L, null, one);
             List<Map<String, Object>> places = (List<Map<String, Object>>) got.get("places");
