@@ -22,11 +22,14 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * -Dtd.run=real -Dtd.spawn=x,z: the mod's own land in the world of 1 block = 1 metre: made, looked at, saved, opened again. A vein of ore
- * is set on purpose across borders of unopened rock and compared with the same vein in rock that was opened before.
+ * -Dtd.run=real -Dtd.spawn=x,z: the mod's own land in the world of 1 block = 1 metre: made, looked at and saved. With
+ * -Dtd.open=folder in a game of its own: that saved world opened again and compared with its files. There a vein of ore is set on purpose
+ * across borders of unopened rock and compared with the same vein in rock that was opened before.
  */
 final class Real {
     private static final int VIEW = Integer.getInteger("td.view", 12), R = 4;
+    /** -Dtd.coast=true: only the checks that need no pictures, at a place with sea, beach and land. */
+    private static final boolean COAST = Boolean.getBoolean("td.coast");
     private static int bad;
 
     private static volatile boolean waiting;
@@ -78,9 +81,13 @@ final class Real {
     }
 
     /** What must be reported by the end; the script that starts the run names those that are missing. */
-    private static final String CHECKS = "scale; left out; ground and rock; look 5; three views at 12, with nothing in sight left undrawn; look 12; after loading; veins; then views and look 20";
+    private static final String CHECKS = "scale; left out; ground and rock; look 5; three views at 12, with nothing in sight left undrawn; look 12; memory and files";
 
     static void run(ClientGameTestContext ctx) {
+        if (System.getProperty("td.open") != null) {
+            again(ctx, System.getProperty("td.open"));
+            return;
+        }
         LinkCheck.keptWindows();
         Worlds.clocks(ctx);
         Waits.ticks(50);
@@ -90,8 +97,8 @@ final class Real {
         ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
         long t = System.nanoTime();
         Starts starts = new Starts();
-        net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave save;
-        Map<String, Long> before;
+        java.nio.file.Path save;
+        Map<Long, SavedColumns.Column> last;
         small(ctx, true); // (loading a world waits for the window's pictures too)
         try (TestSingleplayerContext sp = Proof.create(ctx, "terrain-diffusion-mc:metre_land", System.getProperty("td.seed", "5225971578199142948"),
                 () -> com.github.xandergos.terraindiffusionmc.world.ContinentSize.setPending(com.github.xandergos.terraindiffusionmc.world.ContinentSize.EARTH), s -> s.setGenerateStructures(false))) {
@@ -104,31 +111,117 @@ final class Real {
             };
             starts.end();
             must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "scale: the world knows that it is one of 1 block = 1 metre");
-            save = sp.getWorldSave();
+            save = sp.getWorldSave().getSaveDirectory();
             Worlds.quiet(sp);
             for (String c : new String[]{"time set noon", "weather clear", "gamemode spectator @a"}) sp.getServer().runCommand(c);
+            if (COAST) { // (short: a second place, for what the first one has none of)
+                int[] at0 = shore(sp, x, z);
+                stand(ctx, sp, at0[0], at0[1]);
+                count(sp, at0[0], at0[1], "coast");
+                look(sp, at0[0], at0[1], R + 1);
+                shot(ctx, "coast");
+                last = standing(sp);
+            } else {
             stand(ctx, sp, x, z);
             shot(ctx, "columns_stand");
             // what needs no picture first: a run that is cut off has at least this
             int out = sp.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).get(com.github.xandergos.terraindiffusionmc.cubic.TallWorlds.OUT).map(h -> h.size()).orElse(0));
             must(out == 10, "left out: " + out + " of 10 features of the deep rock are on the list");
             out(sp);
-            before = count(sp, x, z, "first");
+            count(sp, x, z, "first");
             look(sp, x, z, R + 1);
             views(ctx, sp, x, z, VIEW);
             look(sp, x, z, VIEW);
             Proof.say(Waits.ticks());
+            last = standing(sp);
+            }
         }
+        Proof.meanwhile = null;
+        written(save, last);
+        if (COAST) { // (short enough to be opened again in the same game)
+            var file = SavedColumns.read(save, BOTTOM, SECTIONS);
+            t = System.nanoTime();
+            try (TestSingleplayerContext sp = new net.fabricmc.fabric.impl.client.gametest.world.TestWorldSaveImpl(ctx, save).open()) {
+                Proof.say(String.format("the saved world is open after %.0f s", (System.nanoTime() - t) / 1e9));
+                game = sp;
+                Worlds.quiet(sp);
+                var p = sp.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().get(0).blockPosition());
+                stand(ctx, sp, p.getX(), p.getZ());
+                loaded(sp, save, file, file.keySet(), "after loading, all columns");
+            }
+        }
+        result();
+    }
+
+    private static final int BOTTOM = -694, SECTIONS = 1443;
+
+    /** The finished columns that the server holds, as they stand. */
+    private static Map<Long, SavedColumns.Column> standing(TestSingleplayerContext sp) {
+        return sp.getServer().computeOnServer(s -> {
+            java.util.Set<Long> at = new java.util.HashSet<>();
+            var p = s.getPlayerList().getPlayers().get(0).chunkPosition();
+            for (int i = -26; i <= 26; i++) for (int j = -26; j <= 26; j++) at.add(net.minecraft.world.level.ChunkPos.pack(p.x() + i, p.z() + j));
+            return SavedColumns.live(s.overworld(), at);
+        });
+    }
+
+    /** After the world was closed: the files against what stood in memory just before. */
+    private static void written(java.nio.file.Path save, Map<Long, SavedColumns.Column> last) {
+        var file = SavedColumns.read(save, BOTTOM, SECTIONS);
+        int both = 0;
+        for (long at : last.keySet()) if (file.containsKey(at)) both++;
+        StringBuilder names = new StringBuilder();
+        int wrong = SavedColumns.differ(last, file, BOTTOM, names);
+        must(wrong == 0 && both > 80 && both == last.size(), String.format("memory and files: %d columns stood when the world was closed, %d of them are in its files; %d sections or height lists differ%s", last.size(), both, wrong, names));
+    }
+
+    private static final String AGAIN = "after loading; the wrong block set on purpose; ground and rock, after loading; three views at 12; the section un-made on purpose; after loading, all columns; look 12; veins; three views at 20; look 20; memory and files";
+
+    /** A new game on a world that an earlier one saved: what comes back is what the files say, and it is all drawn. */
+    private static void again(ClientGameTestContext ctx, String name) {
+        LinkCheck.keptWindows();
+        Worlds.clocks(ctx);
+        Waits.ticks(50);
+        Proof.say("checks to come: " + AGAIN);
+        String[] at = System.getProperty("td.spawn").split(",");
+        int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
+        java.nio.file.Path save = ctx.computeOnClient(mc -> mc.gameDirectory.toPath().toAbsolutePath().normalize()).resolve("saves").resolve(name);
+        long t = System.nanoTime();
+        var file = SavedColumns.read(save, BOTTOM, SECTIONS);
+        double own = file.values().stream().mapToInt(SavedColumns.Column::own).average().orElse(0);
+        Proof.say(String.format("the files of the saved world hold %d finished columns, %.1f sections of more than one block each; read in %.0f s, before the game opens them", file.size(), own, (System.nanoTime() - t) / 1e9));
+        ctx.runOnClient(mc -> mc.options.renderDistance().set(5));
+        small(ctx, true);
+        Map<Long, SavedColumns.Column> last;
         t = System.nanoTime();
-        try (TestSingleplayerContext sp = save.open()) {
+        try (TestSingleplayerContext sp = new net.fabricmc.fabric.impl.client.gametest.world.TestWorldSaveImpl(ctx, save).open()) {
+            Proof.say(String.format("the saved world is open after %.0f s; scale %d", (System.nanoTime() - t) / 1e9, WorldScaleManager.getCurrentScale()));
             game = sp;
-            Proof.say(String.format("open again after %.0f s; scale %d", (System.nanoTime() - t) / 1e9, WorldScaleManager.getCurrentScale()));
+            Proof.meanwhile = c -> {
+                if (System.nanoTime() - lastShot > 120_000_000_000L) shot(c, "waiting");
+            };
+            must(WorldScaleManager.getCurrentScale() == WorldScaleManager.METRE, "scale: the opened world is one of 1 block = 1 metre");
+            Worlds.quiet(sp);
             stand(ctx, sp, x, z);
-            Map<String, Long> after = count(sp, x, z, "after loading");
-            int diff = 0;
-            for (var e : before.entrySet()) if (!e.getValue().equals(after.get(e.getKey()))) diff++;
-            must(diff == 0 && after.size() == before.size(), "after loading: " + diff + " of " + before.size() + " columns have other blocks or heights");
+            java.util.Set<Long> near = new java.util.HashSet<>();
+            for (int i = -R; i <= R; i++) for (int j = -R; j <= R; j++) near.add(net.minecraft.world.level.ChunkPos.pack((x >> 4) + i, (z >> 4) + j));
+            loaded(sp, save, file, near, "after loading");
+            // the comparison itself: one block changed by hand, behind the back of everything
+            BlockPos there = new BlockPos(x, top(x, z) - 40, z);
+            BlockState was = sp.getServer().computeOnServer(s -> s.overworld().getBlockState(there));
+            String planted = sp.getServer().computeOnServer(s -> {
+                s.overworld().setBlock(there, Blocks.GOLD_BLOCK.defaultBlockState(), 2 | 16);
+                StringBuilder b = new StringBuilder();
+                int n = SavedColumns.differ(SavedColumns.live(s.overworld(), near), file, BOTTOM, b);
+                s.overworld().setBlock(there, was, 2 | 16);
+                return n + b.toString();
+            });
+            must(planted.startsWith("1;"), "the wrong block set on purpose, at " + there.toShortString() + ", is found: " + planted);
+            count(sp, x, z, "after loading");
             shot(ctx, "after_loading");
+            views(ctx, sp, x, z, VIEW);
+            loaded(sp, save, file, file.keySet(), "after loading, all columns");
+            look(sp, x, z, VIEW);
             ore(sp, x, z);
             // a minute with the small window and without the aids of small(): what this machine makes of it by itself
             Proof.meanwhile = null;
@@ -138,16 +231,48 @@ final class Real {
             while (System.nanoTime() - still < 60_000_000_000L) ctx.waitTicks(1);
             int ticks = sp.getServer().computeOnServer(s -> s.getTickCount()) - from;
             Proof.say(String.format("standing still, aids off, window 320 x 180: %.1f ticks a second over %.0f s; load %s; ", ticks / ((System.nanoTime() - still) / 1e9), (System.nanoTime() - still) / 1e9, Arrived.load()) + Waits.ticks());
-            Proof.say(Waits.ticks());
             result();
             // last, because it needs the most memory and time: if it breaks off, the result above stands
-            int was = bad;
+            Proof.meanwhile = c -> {
+                if (System.nanoTime() - lastShot > 120_000_000_000L) shot(c, "waiting");
+            };
             views(ctx, sp, x, z, FAR);
             look(sp, x, z, FAR);
-            Proof.distance(ctx, 5);
-            if (bad > was) result();
+            last = standing(sp);
         }
         Proof.meanwhile = null;
+        written(save, last);
+        result();
+    }
+
+    /**
+     * The columns that came from the files against the files. Only those that were done with when the world was saved have to be the same;
+     * what the game has gone on with in the others since is listed, with the reason the file itself gives.
+     */
+    private static void loaded(TestSingleplayerContext sp, java.nio.file.Path save, Map<Long, SavedColumns.Column> file, java.util.Set<Long> which, String name) {
+        String text = sp.getServer().computeOnServer(s -> {
+            var live = SavedColumns.live(s.overworld(), which);
+            live.keySet().retainAll(file.keySet());
+            var open = new java.util.HashMap<>(live);
+            open.keySet().removeIf(at -> file.get(at).open().isEmpty());
+            live.keySet().removeAll(open.keySet());
+            StringBuilder names = new StringBuilder();
+            int wrong = SavedColumns.differ(live, file, BOTTOM, names);
+            if (wrong > 0) for (var e : live.entrySet()) if (SavedColumns.differ(Map.of(e.getKey(), e.getValue()), file, BOTTOM, new StringBuilder()) > 0) {
+                names.append("; the first: ").append(SavedColumns.blocks(save, s.overworld(), e.getKey()));
+                break;
+            }
+            StringBuilder went = new StringBuilder();
+            int contents = 0, columns = 0;
+            for (var e : open.entrySet()) {
+                int n = SavedColumns.differ(Map.of(e.getKey(), e.getValue()), file, BOTTOM, new StringBuilder());
+                contents += n;
+                if (n > 0) went.append(columns++ == 0 ? "" : "; ").append(net.minecraft.world.level.ChunkPos.getX(e.getKey())).append(',').append(net.minecraft.world.level.ChunkPos.getZ(e.getKey())).append(": ").append(n).append(" (").append(file.get(e.getKey()).open()).append(')');
+            }
+            if (!open.isEmpty()) Proof.say(name + ", not judged: " + open.size() + " columns were not done with when the world was saved; " + contents + " contents of " + columns + " of them are other now: " + went);
+            return wrong + " of " + live.size() * (2 * SECTIONS + 4) + " section contents and height lists differ in " + live.size() + " columns; " + SavedColumns.light(save, s.overworld(), live.keySet()) + names;
+        });
+        must(text.startsWith("0 of ") && !text.contains(" in 0 columns") && text.contains(" in the files, 0 of them other"), name + ": " + text);
     }
 
     private static void result() {
@@ -243,6 +368,29 @@ final class Real {
         return sums;
     }
 
+    /** The place within 160 blocks whose surroundings are most nearly half sea and half land. */
+    private static int[] shore(TestSingleplayerContext sp, int x, int z) {
+        return sp.getServer().computeOnServer(s -> {
+            int[] best = {x, z}, rows = new int[3];
+            double most = -1;
+            for (int i = -160; i <= 160; i += 32) for (int j = -160; j <= 160; j += 32) {
+                int sea = 0, all = 0;
+                for (int a = -80; a <= 80; a += 16) for (int b = -80; b <= 80; b += 16) {
+                    TerrainDiffusionDensityFunction.column(x + i + a, z + j + b, rows);
+                    all++;
+                    if (rows[0] < 0) sea++;
+                }
+                double part = Math.min(sea, all - sea) / (double) all;
+                if (part > most) {
+                    most = part;
+                    best = new int[]{x + i, z + j};
+                }
+            }
+            Proof.say(String.format("coast at %d %d: %.0f %% of the places around are of the rarer kind", best[0], best[1], 100 * most));
+            return best;
+        });
+    }
+
     private static int top(int x, int z) {
         int[] rows = new int[3];
         TerrainDiffusionDensityFunction.column(x, z, rows);
@@ -327,7 +475,7 @@ final class Real {
     /** All columns that the server holds round the place: no lava, the sea's surface at 0, one set of biomes a column. */
     private static void look(TestSingleplayerContext sp, int x, int z, int v) {
         String text = sp.getServer().computeOnServer(s -> {
-            int columns = 0, lava = 0, sea = 0, high = 0, sets = 0, own = 0, mixed = 0, most = 0;
+            int columns = 0, lava = 0, sea = 0, land = 0, beach = 0, gap = 0, high = 0, sets = 0, own = 0, mixed = 0, most = 0;
             int[] rows = new int[3];
             java.util.Random r = new java.util.Random(5);
             Map<String, Integer> biomes = new TreeMap<>();
@@ -352,8 +500,16 @@ final class Real {
                 int bx = c.getPos().getMinBlockX(), bz = c.getPos().getMinBlockZ();
                 for (int k = 0; k < 256; k += 17) {
                     TerrainDiffusionDensityFunction.column(bx + (k & 15), bz + (k >> 4), rows);
+                    if (rows[0] >= 0 && RiverWater.surface(bx + (k & 15), bz + (k >> 4)) == Integer.MIN_VALUE) {
+                        land++;
+                        if (c.getBlockState(new BlockPos(bx + (k & 15), rows[0] - 1, bz + (k >> 4))).is(Blocks.SAND) || c.getBlockState(new BlockPos(bx + (k & 15), rows[0] - 1, bz + (k >> 4))).is(Blocks.GRAVEL)) beach++;
+                    }
                     if (rows[0] < 0 && RiverWater.surface(bx + (k & 15), bz + (k >> 4)) == Integer.MIN_VALUE) {
                         sea++;
+                        // water down to the bed, and the bed under it is ground
+                        int y = -1;
+                        while (y > rows[0] - 3 && !c.getFluidState(new BlockPos(bx + (k & 15), y, bz + (k >> 4))).isEmpty()) y--;
+                        if (Math.abs(y - (rows[0] - 1)) > 1 || !c.getBlockState(new BlockPos(bx + (k & 15), y, bz + (k >> 4))).canOcclude()) gap++;
                         if (!c.getFluidState(new BlockPos(bx + (k & 15), -1, bz + (k >> 4))).is(net.minecraft.world.level.material.Fluids.WATER) || !c.getFluidState(new BlockPos(bx + (k & 15), 0, bz + (k >> 4))).isEmpty()) high++;
                     }
                     var at = c.getNoiseBiome(bx + (k & 15) >> 2, rows[0] >> 2, bz + (k >> 4) >> 2);
@@ -361,10 +517,10 @@ final class Real {
                     for (int n = 0; n < 4; n++) if (c.getNoiseBiome(bx + (k & 15) >> 2, r.nextInt(23_088) - 11_104 >> 2, bz + (k >> 4) >> 2) != at) mixed++;
                 }
             }
-            return String.format("%d columns: %d blocks of lava; %d places in the sea, %d of them with a surface that is not at 0; %.2f sets of biomes a column among the shared sections, %d places whose biome changes with height; %.1f sections of their own a column, at most %d; biomes %s",
-                    columns, lava, sea, high, sets / (double) columns, mixed, own / (double) columns, most, biomes);
+            return String.format("%d columns: %d blocks of lava; %d places in the sea, %d of them with a surface that is not at 0, %d without water down to the bed or without a bed; %d on land, %d of them sand or gravel; %.2f sets of biomes a column among the shared sections, %d places whose biome changes with height; %.1f sections of their own a column, at most %d; biomes %s",
+                    columns, lava, sea, high, gap, land, beach, sets / (double) columns, mixed, own / (double) columns, most, biomes);
         });
-        must(text.contains(": 0 blocks of lava") && text.contains(", 0 of them with") && text.contains("; 1.00 sets") && text.contains(", 0 places whose"), "look " + v + ": " + text);
+        must(text.contains(": 0 blocks of lava") && text.contains(", 0 of them with a surface") && text.contains(", 0 without water down") && (!COAST || !text.contains("; 0 places in the sea") && !text.contains("; 0 on land")) && text.contains("; 1.00 sets") && text.contains(", 0 places whose"), "look " + v + ": " + text);
     }
 
     /** What stays out: the names behind the tag, as the game reads them. */
@@ -433,15 +589,21 @@ final class Real {
             small(ctx, true);
             ctx.waitTicks(20);
             int have = await(ctx, sp, (int) (Math.PI * v * v * 0.95));
-            Proof.say(String.format("view distance %d, %s: %d columns in the window; %s", v, name, have, Worlds.clocks()));
+            Proof.say(String.format("view distance %d, %s: %d columns in the window; %s; as it stands: %s", v, name, have, Worlds.clocks(), Sights.look(ctx)));
+            String lacks = Sights.all(ctx, sp, "view distance " + v + ", " + name);
             sp.getServer().runCommand("time set noon");
             Proof.settle(ctx, 1_200);
             small(ctx, false);
             Proof.settle(ctx, 40);
             ctx.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
             ctx.waitTicks(2);
-            undrawn(ctx, "view distance " + v + ", " + name, name.equals("over"));
+            Sights.Seen seen = Sights.look(ctx); // (once more, in the large window that the picture is taken of)
+            must(lacks.isEmpty() && seen.bad() == 0, "drawn, view distance " + v + ", " + name + ": " + (lacks.isEmpty() ? seen.toString() : lacks));
             Proof.say("picture " + ctx.takeScreenshot("real_" + clock() + "_" + have + "columns_view" + v + "_" + name) + String.format(java.util.Locale.ROOT, " from %.0f %.0f %.0f, turn %.0f, tilt %.0f", p[0], p[1], p[2], p[3], p[4]));
+            if (i == 0 && v == VIEW) {
+                String planted = Sights.planted(ctx);
+                must(planted.startsWith("found, and made"), "the section un-made on purpose: " + planted);
+            }
             if (i == 0) {
                 ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
                 ctx.waitTicks(4);
@@ -450,38 +612,6 @@ final class Real {
             }
         }
         small(ctx, true);
-    }
-
-    /**
-     * What should be in the picture and is not drawn: sections in sight without a finished mesh, and places where the water's surface is drawn
-     * but not the section of the bed under it (from above nothing can hide it; from the bank a step of the bed may).
-     */
-    private static void undrawn(ClientGameTestContext ctx, String name, boolean above) {
-        int[] n = new int[4];
-        String text = ctx.computeOnClient(mc -> {
-            var drawn = new java.util.HashSet<Long>();
-            StringBuilder b = new StringBuilder();
-            for (var q : mc.levelRenderer.visibleSections()) {
-                n[0]++;
-                if (q.getSectionMesh() != net.minecraft.client.renderer.chunk.CompiledSectionMesh.UNCOMPILED) drawn.add(q.getSectionNode());
-                else if (n[1]++ < 5) b.append(" not made: ").append(q.getRenderOrigin().toShortString()).append(';');
-            }
-            BlockPos eye = BlockPos.containing(mc.gameRenderer.mainCamera().position());
-            int far = (int) (mc.options.getEffectiveRenderDistance() * 16 * 0.85);
-            var p = new BlockPos.MutableBlockPos();
-            for (int i = -far; i <= far; i += 4) for (int j = -far; j <= far; j += 4) {
-                int x = eye.getX() + i, z = eye.getZ() + j, w = RiverWater.surface(x, z);
-                if (w == Integer.MIN_VALUE || i * i + j * j > far * far || !mc.level.getChunkSource().hasChunk(x >> 4, z >> 4)) continue;
-                int y = w - 1;
-                while (y > w - 60 && !mc.level.getBlockState(p.set(x, y, z)).canOcclude()) y--;
-                long top = SectionPos.asLong(p.set(x, w - 1, z)), bed = SectionPos.asLong(p.set(x, y, z));
-                if (top == bed || !drawn.contains(top)) continue;
-                n[2]++;
-                if (!drawn.contains(bed) && n[3]++ < 5) b.append(" water without its bed: ").append(x).append(' ').append(y).append(' ').append(z).append(';');
-            }
-            return b.toString();
-        });
-        must(n[1] == 0 && (!above || n[3] == 0), String.format("drawn, %s: %d sections in sight, %d of them not made; %d of %d places in the river with the water drawn and the bed under it not%s", name, n[0], n[1], n[3], n[2], text));
     }
 
     /** Waits until so many columns are in the window, but only as long as something still comes: five minutes without a new one are the end. */

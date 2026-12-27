@@ -92,7 +92,8 @@ final class GroundCheck {
                         if (TallLand.column(TALL, settings, fluids, x, z, null, type.isOpaque()).orElse(WidePos.MIN_Y) != fast.getHeight(type, k & 15, k >> 4) + 1) bases++;
                 }
                 if (n == 1) { // the comparison itself: one block changed deep in the rock, one in the air
-                    for (int y : new int[]{-9_000, 11_000}) {
+                    // (300 below the ground, not at a set height: the sea's floor may lie at -9,300)
+                    for (int y : new int[]{Math.max(WidePos.MIN_Y + 40, fast.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, 7, 3) - 300), 11_000}) {
                         BlockPos b = new BlockPos(at.getMinBlockX() + 7, y, at.getMinBlockZ() + 3);
                         BlockState was = fast.getBlockState(b);
                         fast.setBlockState(b, Blocks.GLASS.defaultBlockState());
