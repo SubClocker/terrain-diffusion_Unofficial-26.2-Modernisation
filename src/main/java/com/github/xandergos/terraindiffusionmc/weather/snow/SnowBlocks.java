@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.weather.snow;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.weather.SnowWeather;
@@ -553,6 +554,9 @@ public final class SnowBlocks {
         /** The most layers on even ground, and with what settles into hollows: a second block of snow on a full one. */
         private final int most, high, flags;
         private final boolean play, falls;
+        /** Of the column being laid: the snow (m) on its ground now and at the last laying, whether crowns there are white now and were. */
+        private float nowM, wasM;
+        private boolean white, wasWhite;
         private final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int changed;
 
@@ -575,13 +579,29 @@ public final class SnowBlocks {
             int ground = SnowRules.foot(chunk, x, z, p);
             int crown = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, dx, dz) + 1;
             ground(x, ground, z, crown > ground, rank);
-            if (crown > ground) crown(x, crown, z);
+            if (crown > ground) {
+                crown(x, crown, z);
+                if (nowM < SnowField.SHOWS_M && !white && (wasM >= SnowField.SHOWS_M || wasWhite)) shake(x, ground, crown, z);
+            }
+        }
+
+        /** The last snow of a column has thawed, that in its crown too: a tree that has grown since may have put leaves over it, or under it. */
+        private void shake(int x, int ground, int crown, int z) {
+            for (int y = ground + 1; y <= crown; y++) {
+                if (SnowRules.layers(chunk.getBlockState(p.set(x, y, z))) == 0) continue;
+                BlockState below = chunk.getBlockState(p.set(x, y - 1, z));
+                if (!below.isAir() && !below.is(BlockTags.LEAVES) && !(below.getBlock() instanceof LivingWoodBlock)) continue;
+                p.set(x, y, z);
+                set(Blocks.AIR.defaultBlockState());
+            }
         }
 
         private void ground(int x, int y, int z, boolean trees, float rank) {
             float alt = altitude(y), sun = snow.lie.sun(x & 15, z & 15);
             // the depth itself, past what a column carries: a path beside deep snow still fills with what falls
             float lies = is.column(alt, sun, trees, rank), lay = was == null ? 0f : was.column(alt, sun, trees, rank);
+            nowM = lies;
+            wasM = lay;
             int deep = settled(lies, x, z, DEEP), before = was == null ? -1 : settled(lay, x, z, DEEP);
             int left = snow.left(x & 15, z & 15, y), grown = deep - before;
             // layers that fell since, wherever the wind then took them and whatever thawed: what a cleared street or a new
@@ -766,8 +786,9 @@ public final class SnowBlocks {
         /** Snow caught by a crown: one layer or none. */
         private void crown(int x, int y, int z) {
             float alt = altitude(y);
-            boolean white = is.crown(alt, 0f);
-            if (was != null && !white && !was.crown(alt, 0f)) return;   // no crown was white or is
+            white = is.crown(alt, 0f);
+            wasWhite = was != null && was.crown(alt, 0f);
+            if (was != null && !white && !wasWhite) return;   // no crown was white or is
             float rank = SnowLie.bough(x, z);
             boolean want = is.crown(alt, rank);
             // (once every crown is bare, all are looked at: worlds of before the boughs have single white squares elsewhere)

@@ -445,6 +445,27 @@ public class SnowBuiltCheck {
         ok(white[0] + white[1] == 0, "leaves grew into deep snow over 10 columns: " + white[0] + " of them have a white side after the thaw, " + white[1] + " after two more layers of snow");
     }
 
+    /** A tree that grew over the snow on its leaves, and one that put leaves under the upper of two blocks of snow: nothing of it is left after the thaw. */
+    private static void inside() {
+        Place a = new Place();
+        BlockState leaves = Blocks.SPRUCE_LEAVES.defaultBlockState();
+        a.on(0, 1.2);
+        for (int x = 0; x < 16; x++) {
+            int y = hill(x, 4);
+            a.put(x, y + 3, 4, leaves);
+            a.put(x, y + 4, 4, SnowRules.snow(1));
+            if (x % 2 == 0) a.put(x, y + 6, 4, leaves);
+            a.put(x, hill(x, 9) + 1, 9, leaves);
+            a.put(x, hill(x, 9) + 2, 9, SnowRules.snow(1 + x % 8));
+        }
+        a.on(1.2, 0);
+        int left = 0;
+        for (int c = 0; c < 256; c++) for (int y = 40; y < 90; y++) {
+            if (a.at(new BlockPos(c & 15, y, c >> 4)).is(Blocks.SNOW)) left++;
+        }
+        ok(left == 0, "snow under and over leaves that have grown since is gone after the thaw: " + left + " blocks left of 32");
+    }
+
     private static void saved() {
         Place a = new Place();
         a.on(0, 0.5);
@@ -481,7 +502,7 @@ public class SnowBuiltCheck {
         return new PalettedContainerFactory(s, Blocks.AIR.defaultBlockState(), null, Strategy.createForBiomes(one), none, null);
     }
 
-    /** The mod's tag of what belongs to the land, with the blocks its file names and the ground of this test; every other tag is empty. */
+    /** The mod's tag of what belongs to the land, with the blocks its file names and the ground of this test, and that of leaves; every other tag is empty. */
     private static void tags() throws Exception {
         String file;
         try (java.io.InputStream in = SnowRules.class.getResourceAsStream("/data/" + TerrainDiffusionMc.MOD_ID + "/tags/block/snow_ground.json")) {
@@ -492,7 +513,8 @@ public class SnowBuiltCheck {
         bind.setAccessible(true);
         for (Block b : BuiltInRegistries.BLOCK) {
             boolean own = b == Blocks.GRASS_BLOCK || b == Blocks.STONE || file.contains("\"" + BuiltInRegistries.BLOCK.getKey(b) + "\"");
-            bind.invoke(b.builtInRegistryHolder(), own ? List.of(ground) : List.of());
+            boolean leaves = b instanceof net.minecraft.world.level.block.LeavesBlock;
+            bind.invoke(b.builtInRegistryHolder(), leaves ? List.of(net.minecraft.tags.BlockTags.LEAVES) : own ? List.of(ground) : List.of());
         }
     }
 
@@ -525,6 +547,7 @@ public class SnowBuiltCheck {
         bushes();
         hollows();
         boughs();
+        inside();
         saved();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
         if (fails > 0) System.exit(1);
