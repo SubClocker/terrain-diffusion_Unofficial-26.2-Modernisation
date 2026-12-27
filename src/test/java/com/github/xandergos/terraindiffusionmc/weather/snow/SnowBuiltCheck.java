@@ -458,12 +458,21 @@ public class SnowBuiltCheck {
             a.put(x, hill(x, 9) + 1, 9, leaves);
             a.put(x, hill(x, 9) + 2, 9, SnowRules.snow(1 + x % 8));
         }
+        // (not the snow's: powder snow and whole blocks of snow that somebody put into a tree)
+        BlockPos powder = new BlockPos(5, hill(5, 13) + 4, 13), whole = new BlockPos(9, hill(9, 13) + 4, 13);
+        for (BlockPos b : List.of(powder, whole)) {
+            for (int k = 1; k < 3; k++) a.put(b.getX(), b.getY() - 4 + k, b.getZ(), Blocks.AIR.defaultBlockState());   // (a block of snow is a roof: what lies under it stays)
+            a.put(b.getX(), b.getY() - 1, b.getZ(), leaves);
+            a.put(b.getX(), b.getY(), b.getZ(), (b == powder ? Blocks.POWDER_SNOW : Blocks.SNOW_BLOCK).defaultBlockState());
+            a.put(b.getX(), b.getY() + 3, b.getZ(), leaves);
+        }
         a.on(1.2, 0);
         int left = 0;
         for (int c = 0; c < 256; c++) for (int y = 40; y < 90; y++) {
             if (a.at(new BlockPos(c & 15, y, c >> 4)).is(Blocks.SNOW)) left++;
         }
         ok(left == 0, "snow under and over leaves that have grown since is gone after the thaw: " + left + " blocks left of 32");
+        ok(a.at(powder).is(Blocks.POWDER_SNOW) && a.at(whole).is(Blocks.SNOW_BLOCK), "powder snow and a block of snow in a tree stay");
     }
 
     private static void saved() {
