@@ -26,6 +26,11 @@ public abstract class ChunkGeneratorCoastMixin {
         if (SeaLevelShift.isOurs((ChunkGenerator) (Object) this)) SettlementFeature.before(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
     }
 
+    @Inject(method = "applyBiomeDecoration", at = @At("RETURN"))
+    private void terrainDiffusionMc$whole(WorldGenLevel level, ChunkAccess chunk, StructureManager structures, CallbackInfo ci) {
+        if (SeaLevelShift.isOurs((ChunkGenerator) (Object) this)) SettlementFeature.after(chunk);
+    }
+
     @Inject(method = "applyBiomeDecoration", at = @At("TAIL"))
     private void terrainDiffusionMc$shore(WorldGenLevel level, ChunkAccess chunk, StructureManager structures, CallbackInfo ci) {
         if (!WorldCoast.beaches() || !SeaLevelShift.isOurs((ChunkGenerator) (Object) this)) return;

@@ -20,6 +20,9 @@ public final class BuildingCanvas {
     private int beds;
     /** Places with a use, {lx, ly, lz, kind} (see {@link BuildingCatalogue#places}). */
     final java.util.List<int[]> places = new java.util.ArrayList<>();
+    /** For checks: the cells {lx, ly, lz} in which the design set animals, how many of these had to be smaller, and how many were left out. */
+    final java.util.List<int[]> stands = new java.util.ArrayList<>();
+    int narrowed, leftOut;
     /** For checks: keeps the design's own buffer after it is drawn. */
     boolean traced;
     Kit kit;
@@ -44,6 +47,11 @@ public final class BuildingCanvas {
     /** Sets a block at local (lx, ly, lz); the state is drawn as if the front faced north. */
     public void set(int lx, int ly, int lz, BlockState state) {
         sink.set(site.worldX(lx, lz), site.groundY() + ly, site.worldZ(lx, lz), state.rotate(rotation));
+    }
+
+    /** A sign with up to four lines of text, the same frame as {@link #set}. */
+    public void sign(int lx, int ly, int lz, BlockState state, String[] lines) {
+        sink.sign(site.worldX(lx, lz), site.groundY() + ly, site.worldZ(lx, lz), state.rotate(rotation), lines);
     }
 
     /** The block at local (lx, ly, lz), turned back to the north-facing frame (air outside the chunk). */
@@ -79,7 +87,7 @@ public final class BuildingCanvas {
         set(hx, ly, hz, foot.setValue(BedBlock.PART, BedPart.HEAD));
         if (!lived) return;
         beds++;
-        villager(lx, ly, lz, null);
+        villager(hx, ly, hz, null);   // beside the pillow the floor is always free
     }
 
     /** A job-site block; in a building without beds, also the villager who works there. */
@@ -97,10 +105,12 @@ public final class BuildingCanvas {
         if (sink.writable(wx, wz)) sink.spawnVillager(wx + 0.5, site.groundY() + ly, wz + 0.5, profession);
     }
 
-    /** An animal (entity id, e.g. "horse", "chicken") standing at local (lx, ly, lz). */
-    public void animal(int lx, int ly, int lz, String type) {
+    /** An animal (entity id, e.g. "horse", "chicken") standing at local (lx, ly, lz), {@code dx} and {@code dz} (less than 1) from the middle of that cell. */
+    public void animal(int lx, int ly, int lz, double dx, double dz, String type) {
         int wx = site.worldX(lx, lz), wz = site.worldZ(lx, lz);
-        if (sink.writable(wx, wz)) sink.spawnAnimal(wx + 0.5, site.groundY() + ly, wz + 0.5, type);
+        double x = wx + 0.5 + (site.worldX(lx + 1, lz) - wx) * dx + (site.worldX(lx, lz + 1) - wx) * dz;
+        double z = wz + 0.5 + (site.worldZ(lx + 1, lz) - wz) * dx + (site.worldZ(lx, lz + 1) - wz) * dz;
+        if (sink.writable((int) Math.floor(x), (int) Math.floor(z))) sink.spawnAnimal(x, site.groundY() + ly, z, type);
     }
 
     /** A small fruit tree with its foot at local (lx, ly, lz); true where it stands as a living tree, whichever chunk asks. */

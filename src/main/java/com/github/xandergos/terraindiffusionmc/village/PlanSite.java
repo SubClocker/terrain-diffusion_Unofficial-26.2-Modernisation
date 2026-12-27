@@ -30,6 +30,8 @@ abstract class PlanSite {
     final List<Entry> entries = new ArrayList<>();
     /** Fronts close up into rows; streets are paved; 0 poor to 1 rich. */
     boolean closed, paved;
+    /** Whether people live round courts and yards rather than in houses along the street: on the steppe and in the savanna. */
+    boolean courts;
     double wealth, damp;
     Paving.Stones stones;
     /** What streets, walls and bridges are built from. */

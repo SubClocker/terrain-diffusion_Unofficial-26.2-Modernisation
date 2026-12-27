@@ -63,7 +63,7 @@ public final class WorldPipeline implements AutoCloseable {
             for (int i = 0; i < snr.length; i++) vals[i] = (float) Math.log(snr[i] / 8.0);
             if (planet) {
                 boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
-                PlanetMap pm = new PlanetMap(seed, size, plates);
+                PlanetMap pm = KeptPlanet.of(seed, size, com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version());
                 LOG.info("Planet world (seed {}, {}, relief {}): {}", seed, size, plates ? "from plates" : "placed", pm.polarSummary());
                 return new Conditioning(pm, snr, vals, size, pm, plates);
             }
@@ -1175,9 +1175,9 @@ public final class WorldPipeline implements AutoCloseable {
         return t * t * (3 - 2 * t);
     }
 
-    /** Depth (m) of the sea at the ocean pole: at most 1,000 m, and at most 100 blocks of the world's scale. */
+    /** Depth (m) of the sea at the ocean pole: 1,000 m, and at most 100 blocks in worlds of scale 1 to 8, whose sea is not deep enough. */
     static float oceanPoleDepth() {
-        return (float) Math.min(1000.0, 100 * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.metresPerBlock());
+        return com.github.xandergos.terraindiffusionmc.world.ExactPlaces.on() ? 1000f : (float) Math.min(1000.0, 100 * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.metresPerBlock());
     }
 
     // =========================================================================

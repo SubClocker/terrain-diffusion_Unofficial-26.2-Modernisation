@@ -18,14 +18,23 @@ public final class SettlementPlacer {
 
     /** Draws all settlements and roads that touch chunk (chunkX, chunkZ); the generator's entry point. Returns how many. */
     public static int placeChunk(BlockSink sink, int chunkX, int chunkZ) {
+        return place(sink, chunkX, chunkZ, null);
+    }
+
+    /** {@link #placeChunk}; with {@code paper}, who is told the fields, as it is before anybody has walked round the pastures. */
+    static int place(BlockSink sink, int chunkX, int chunkZ, java.util.function.Consumer<Fields> paper) {
         int cx = (chunkX << 4) + 8, cz = (chunkZ << 4) + 8, n = 0;
         List<SettlementIndex.Placed> near = near(cx, cz, 12);
         RoadTile roads = RoadNetwork.enabled() ? RoadTile.of(chunkX, chunkZ) : null;
         List<CoastLights.Alone> lights = LightStand.near(chunkX, chunkZ);
+        List<Monasteries.Standing> monasteries = MonasteryStand.near(chunkX, chunkZ);
+        List<Castles.Standing> castles = CastleStand.near(chunkX, chunkZ);
+        List<Fields> fields = new java.util.ArrayList<>(2);
         for (SettlementIndex.Placed pl : near) {
             SettlementPlan plan = SettlementPlanner.plan(pl.s());
             if (!plan.rejected) for (Homestead h : plan.land.steads(plan, chunkX << 4, chunkZ << 4, pl.shiftX())) h.draw(sink, chunkX, chunkZ);
-            if (!plan.rejected) Fields.draw(plan, new Paving.Mason(at(sink, pl)), (chunkX << 4) - pl.shiftX(), chunkZ << 4, roads, pl.shiftX());
+            Fields f = plan.rejected ? null : Fields.draw(plan, new Paving.Mason(at(sink, pl)), (chunkX << 4) - pl.shiftX(), chunkZ << 4, roads, pl.shiftX());
+            if (f != null) fields.add(f);
             if (!plan.rejected) plan.land.crossings(plan, chunkX << 4, chunkZ << 4, pl.shiftX()).draw(sink, chunkX, chunkZ);
         }
         if (roads != null && roads.draw(sink, chunkX, chunkZ)) n++;
@@ -34,6 +43,12 @@ public final class SettlementPlacer {
             n++;
         }
         if (LightStand.draw(lights, sink, chunkX, chunkZ)) n++;
+        if (MonasteryStand.draw(monasteries, sink, chunkX, chunkZ)) n++;
+        if (CastleStand.draw(castles, sink, chunkX, chunkZ)) n++;
+        for (Fields f : fields) {
+            if (paper != null) paper.accept(f);
+            f.graze(paper == null);
+        }
         return n;
     }
 
@@ -49,7 +64,7 @@ public final class SettlementPlacer {
 
     /** Buildings and streets of one plan in one chunk of the plan's own frame. */
     static void draw(SettlementPlan p, BlockSink sink, int chunkX, int chunkZ) {
-        BlockSink mason = new Paving.Mason(sink);
+        BlockSink mason = new Paving.Mason(sink, p.away);
         yards(p, sink, chunkX << 4, chunkZ << 4);
         for (BuildingSite b : p.buildings) if (touches(b, chunkX << 4, chunkZ << 4)) BuildingCatalogue.place(b, mason);
         p.work.draw(sink, chunkX, chunkZ);
@@ -65,8 +80,14 @@ public final class SettlementPlacer {
                 int y = sink.surface(x, z) - 1;
                 BlockState s = sink.get(x, y, z);
                 if (s.is(Blocks.MOSS_BLOCK) || s.is(Blocks.MUD) || s.is(Blocks.ROOTED_DIRT) || s.is(Blocks.SAND) || s.is(Blocks.PODZOL) || s.is(Blocks.COARSE_DIRT) || s.is(Blocks.GRAVEL) || s.is(Blocks.CLAY))
-                    sink.set(x, y, z, (Layout.noise(x, z, 6, p.settlement.seed() + 71) > 0.68 ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK).defaultBlockState());
+                    sink.set(x, y, z, (Layout.noise(x, z, 6, p.settlement.seed() + 71) > 0.68 && !beside(p, x, z) ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK).defaultBlockState());
             }
+    }
+
+    /** Whether a way runs right past a column: worn earth there would look like a hole in the kerb. */
+    private static boolean beside(SettlementPlan p, int x, int z) {
+        for (int d = 0; d < 4; d++) if (Layout.walk(p.kindAt(x + (d == 0 ? 1 : d == 1 ? -1 : 0), z + (d == 2 ? 1 : d == 3 ? -1 : 0)))) return true;
+        return false;
     }
 
     static boolean touches(BuildingSite b, int x0, int z0) {

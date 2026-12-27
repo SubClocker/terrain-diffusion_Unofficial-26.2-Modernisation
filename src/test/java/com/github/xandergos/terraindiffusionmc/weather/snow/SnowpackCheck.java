@@ -25,10 +25,11 @@ public class SnowpackCheck {
     }
 
     public static void main(String[] args) throws Exception {
-        port(Path.of(args[0]));
+        if (args.length > 0) port(Path.of(args[0]));
         WeatherModel m = new WeatherModel(4940325895194806924L);
         past(m);
         joins(m);
+        fallen(m);
         columns(m);
         settles();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
@@ -122,7 +123,8 @@ public class SnowpackCheck {
     private static void joins(WeatherModel m) {
         // {annual mean at 1000 m, rain mm, BIO4, BIO15}
         float[][] climates = {{2f, 1500f, 700f, 40f}, {-3f, 600f, 1200f, 50f}, {6f, 2200f, 550f, 60f}, {-9f, 400f, 1300f, 70f}};
-        double worst = 0, worstSave = 0;
+        double worst = 0, worstSave = 0, fell = 0, most = 0;
+        boolean told = true;
         boolean read = true;
         String where = "";
         for (int c = 0; c < climates.length; c++) {
@@ -143,16 +145,67 @@ public class SnowpackCheck {
                                     k / SnowBand.KINDS * 100, v.depth()[k], f.depth()[k]);
                         }
                     }
+                    for (int k = 0; k < v.n(); k++) {
+                        fell = Math.max(fell, Math.abs(v.fallen()[k] - f.fallen()[k]) / Math.max(200, f.fallen()[k]));
+                        most = Math.max(most, v.fallen()[k]);
+                    }
+                    told &= v.winter() == f.winter();
                     SnowNode back = new SnowNode(c, 0, p);
                     read &= back.unpack(seen.pack());
                     SnowNode.View b = back.bring(m, at(h + 1), 0, 30, null), a = seen.bring(m, at(h + 1), 0, 30, null);
                     h++;
                     for (int k = 0; k < a.depth().length; k++) worstSave = Math.max(worstSave, Math.abs(a.depth()[k] - b.depth()[k]));
+                    for (int k = 0; k < a.n(); k++) worstSave = Math.max(worstSave, Math.abs(a.fallen()[k] - b.fallen()[k]));
+                    told &= a.winter() == b.winter();
                 }
             }
         }
         ok(worst < 1, String.format(Locale.ROOT, "land lived in and land just reckoned: at most %.2f of a layer (or of an eighth of the depth) apart: %s", worst, where));
+        ok(told && fell < 0.1 && most > 200, String.format(Locale.ROOT, "what fell since the summer is told alike: at most %.1f %% apart, up to %.0f mm", 100 * fell, most));
         ok(read && worstSave < 0.002, String.format(Locale.ROOT, "saved and read back: %.5f m", worstSave));
+    }
+
+    /** The count of what fell: it begins anew once a year, on the same day for land lived in and land just reckoned. */
+    private static void fallen(WeatherModel m) {
+        WeatherModel.Place p = WeatherModel.place(0, 0, 1500f, -2f, 1000f, 700f, 40f);
+        SnowNode n = new SnowNode(0, 0, p);
+        int anew = 0;
+        float last = 0, before = 0, apart = 0;
+        int winter = 0;
+        boolean alike = true;
+        for (long h = (365 + 100) * 24L; h < (365 + 480) * 24L; h += 5) {
+            SnowNode.View v = n.bring(m, at(h), 20, 24, null);
+            if (last > 0 && (v.fallen()[4] < last || v.winter() != winter)) {
+                anew++;
+                before = last;
+                alike &= v.fallen()[4] < last && v.winter() == winter + 1;
+            }
+            if (h % 24 == 0) {
+                SnowNode.View f = new SnowNode(0, 0, p).bring(m, at(h), 20, 24, null);
+                alike &= f.winter() == v.winter();
+                apart = Math.max(apart, Math.abs(f.fallen()[4] - v.fallen()[4]) / Math.max(200, f.fallen()[4]));
+            }
+            last = v.fallen()[4];
+            winter = v.winter();
+        }
+        ok(anew == 1 && alike && apart < 0.1 && before > 200, String.format(Locale.ROOT,
+                "the count begins anew once a year (%d), after %.0f mm, on land just reckoned too (at most %.1f %% apart)", anew, before, 100 * apart));
+        SnowNode.Saved s = n.pack();
+        SnowNode old = new SnowNode(0, 0, p);
+        int five = 5;   // a world of preview 38 ends before the count: five bands and the winter's number
+        boolean read = old.unpack(new SnowNode.Saved(0, 0, s.hour(), java.util.Arrays.copyOf(s.state(), s.state().length - five - 1)));
+        SnowNode.View a = n.view(), b = old.view();
+        SnowField f = SnowField.blend(new SnowNode.View[]{a}, new double[]{1}, 20, 24), g = SnowField.blend(new SnowNode.View[]{b}, new double[]{1}, 20, 24);
+        ok(read && b.fallen()[2] < 0 && java.util.Arrays.equals(a.depth(), b.depth()) && f.fell(g, 2200) == -1 && g.fell(f, 2200) == -1 && f.fell(f, 2200) == 0,
+                "a point saved by preview 38 reads, and says that it does not know what fell");
+        int[] v = f.pack(), w = new int[1 + (5 * 13 + 1) / 2];
+        w[0] = v[0];
+        for (int k = 0; k < 5; k++) for (int c = 0; c < 13; c++) {
+            int x = v[1 + (14 * k + c) / 2] >>> ((14 * k + c) % 2 * 16) & 0xffff, at = 13 * k + c;
+            w[1 + at / 2] |= x << at % 2 * 16;
+        }
+        SnowField h = SnowField.unpack(w);
+        ok(h != null && h.equals(g), "so does a chunk of it");
     }
 
     private static void columns(WeatherModel m) {
@@ -178,6 +231,18 @@ public class SnowpackCheck {
         double off = 0;
         for (int h : hist) off = Math.max(off, Math.abs(h / 1e5 - 1));
         ok(off < 0.12, String.format(Locale.ROOT, "ranks lie evenly in 0..1 on flat ground (a tenth is at most %.0f %% off)", off * 100));
+        hist = new int[10];
+        double near = 0, by = 0;
+        for (int x = 0; x < 1000; x++) for (int z = 0; z < 1000; z++) {
+            float b = SnowLie.bough(x, z);
+            hist[Math.min(9, (int) (10 * b))]++;
+            near += Math.abs(b - SnowLie.bough(x + 1, z));
+            by += Math.abs(b - SnowLie.bough(x + 7, z));
+        }
+        off = 0;
+        for (int h : hist) off = Math.max(off, Math.abs(h / 1e5 - 1));
+        ok(off < 0.12 && near < 0.5 * by, String.format(Locale.ROOT, "ranks of boughs too (at most %.0f %% off), and neighbours are alike: %.2f apart, %.2f seven blocks away",
+                off * 100, near / 1e6, by / 1e6));
         SnowNode node = new SnowNode(0, 0, WeatherModel.place(0, 0, 1500f, 2f, 1000f, 700f, 40f));
         SnowNode.View v = node.bring(m, at((365 + 45) * 24L), 0, 25, null);
         SnowField f = SnowField.blend(new SnowNode.View[]{v}, new double[]{1}, 0, 25);
@@ -222,12 +287,36 @@ public class SnowpackCheck {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         System.setOut(out);
+        walked("a village on hills", (x, z) -> {
+            int y = hills.at(x, z) >> 2;
+            boolean house = (x & 31) > 12 && (x & 31) < 20 && (z & 15) > 4 && (z & 15) < 11;
+            return house ? y + 6 << 2 | SnowShape.BUILT : y << 2 | ((x & 31) == 4 || (x & 31) == 5 || (z & 63) == 30 ? SnowShape.BUILT : SnowShape.LAND);
+        });
+        walked("a forest on hills", (x, z) -> {
+            int y = hills.at(x, z) >> 2, tree = (x * 73 + z * 151 & 127);
+            return tree == 7 ? y + 14 << 2 | SnowShape.NONE : y << 2 | (tree == 50 ? SnowShape.TAKEN : SnowShape.LAND);
+        });
         // a boulder three blocks high on flat ground, the wind blowing to +X
         SnowShape.Grounds stone = (x, z) -> (x >= 6 && x <= 7 && z >= 6 && z <= 7 ? 73 : 70) << 2 | SnowShape.LAND;
         SnowShape b = SnowShape.of(stone, 0, 0, 0);
         int before = SnowField.layers(b.depth(0.7f, 5, 6), 16), behind = SnowField.layers(b.depth(0.7f, 8, 6), 16);
         ok(b.holds(5, 6) && b.holds(8, 7) && b.holds(4, 5) && behind >= before + 3 && before >= 3,
                 "a boulder is no cliff: snow lies against it, drifted up behind (" + before + " layers before it, " + behind + " behind)");
+        // a terrace six blocks high, its wall at x = 7; then the same edge without a wall
+        int[] on = new int[2];
+        for (int wall = 0; wall < 2; wall++) {
+            int edge = wall;
+            SnowShape t = SnowShape.of((x, z) -> x < 7 ? 76 << 2 | SnowShape.LAND : x > 7 ? 70 << 2 | SnowShape.LAND : 76 << 2 | (edge == 1 ? SnowShape.BUILT : SnowShape.LAND), 0, 0, 0);
+            for (int x = 4; x <= 10; x++) if (x != 7 && t.holds(x, 8)) on[wall]++;
+        }
+        ok(on[1] == 6 && on[0] < 4, "snow lies up to the wall of a terrace and at its foot (" + on[1] + " of 6 columns), and not at the edge of a cliff (" + on[0] + ")");
+        SnowShape turf = SnowShape.of((x, z) -> {
+            int far = Math.max(Math.abs(x - 8), Math.abs(z - 8));
+            return far < 5 ? 80 << 2 | SnowShape.LAND : far == 5 ? 79 << 2 | SnowShape.BUILT : 70 << 2 | SnowShape.LAND;
+        }, 0, 0, 0);
+        int open = 0;
+        for (int x = 4; x <= 12; x++) for (int z = 4; z <= 12; z++) if (!turf.holds(x, z)) open++;
+        ok(open == 0, "a roof of turf is white up to its eaves: " + open + " of 81 columns bare");
         // a mountainside that grows steeper: where one can walk up the ground, one can walk up the snow
         SnowShape.Grounds side = (x, z) -> (int) Math.floor(70 + 0.012 * x * x + 1.5 * Math.sin(x / 3.0 + z / 2.0) + 0.6 * Math.sin(z)) << 2 | SnowShape.LAND;
         int walked = 0, shut = 0, bare = 0;
@@ -242,6 +331,35 @@ public class SnowpackCheck {
             }
         }
         ok(bare > 100 && walked > 300 && shut == 0, "snow on a mountainside shuts none of " + walked + " steps that were walked before (" + shut + "), " + bare + " columns are too steep for it");
+    }
+
+    /** From a bare path, from the thin snow at a wall and from that at a trunk one walks up all the way one could before. */
+    private static void walked(String where, SnowShape.Grounds g) {
+        int[][] stands = new int[128][128];
+        for (int c = 0; c < 64; c++) {
+            SnowShape a = SnowShape.of(g, 16 * (c & 7), 16 * (c >> 3), 0.6);
+            for (int q = 0; q < 256; q++) {
+                int x = 16 * (c & 7) + (q & 15), z = 16 * (c >> 3) + (q >> 4), v = g.at(x, z);
+                int l = SnowField.layers(a.depth(1.2f, q & 15, q >> 4), a.most(q & 15, q >> 4));
+                boolean wall = false, trunk = false;
+                for (int k = 0; k < 4; k++) {
+                    int w = g.at(x + (k == 0 ? 1 : k == 1 ? -1 : 0), z + (k == 2 ? 1 : k == 3 ? -1 : 0));
+                    wall |= (w & 3) == SnowShape.BUILT && w >> 2 > v >> 2;
+                    trunk |= (w & 3) == SnowShape.NONE || (w & 3) == SnowShape.TAKEN && w >> 2 == v >> 2;
+                }
+                // in sixteenths; the game's snow bears one a layer lower than it looks, and a path is a sixteenth lower than a block
+                stands[x][z] = 16 * (v >> 2) + ((v & 3) == SnowShape.BUILT ? -1 : 2 * Math.max(0, (wall ? Math.min(1, l) : trunk ? Math.min(2, l) : l) - 1));
+            }
+        }
+        int steps = 0, shut = 0, deep = 0;
+        for (int x = 0; x < 127; x++) for (int z = 0; z < 127; z++) for (int k = 0; k < 2; k++) {
+            int u = g.at(x, z), v = g.at(x + 1 - k, z + k);
+            if (Math.abs((u >> 2) - (v >> 2)) > 1 || (u & 3) == SnowShape.TAKEN || (v & 3) == SnowShape.TAKEN) continue;
+            steps++;
+            if (Math.abs(stands[x][z] - stands[x + 1 - k][z + k]) > 20) shut++;
+            if (stands[x][z] - 16 * (u >> 2) >= 12) deep++;
+        }
+        ok(steps > 20000 && shut == 0 && deep > 5000, where + " in deep snow: " + shut + " of " + steps + " steps are shut (" + deep + " in seven layers and more)");
     }
 
     /** The height one stands at, in eighths of a block. */

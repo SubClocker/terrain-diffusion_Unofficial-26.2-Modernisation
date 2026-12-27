@@ -52,6 +52,7 @@ public final class WorldScaleManager {
                 .flatMap(Holder::unwrapKey)
                 .map(WorldScaleManager::scaleFromKey)
                 .orElse(null);
+        ExactPlaces.set(settings.dimensions().get(LevelStem.OVERWORLD).map(s -> ExactPlaces.metres(s.type().value())).orElse(false));
         // the creation screen's choices belong to a world being created, never to one already played
         startingNewWorld = !hasOverworldChunks(server);
         Integer pending = startingNewWorld ? WorldScaleSelectionState.peekPendingScale() : null;
@@ -124,6 +125,8 @@ public final class WorldScaleManager {
             WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, currentScale);
         }
         preparedContinents = ContinentSize.current();
+        com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.open(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .normalize().resolve("terrain-diffusion"), settings.options().seed());
         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.startWorld(settings.options().seed());
     }
 
@@ -166,6 +169,7 @@ public final class WorldScaleManager {
     /** Forgets the per-world limits when a server stops, so nothing carries over to the next world. */
     public static void resetAfterServer() {
         HeightConverter.clearWorldLimits();
+        ExactPlaces.set(false);
         RiverWater.setActive(false);
         // the explorer, used with no world open, shows the original continents
         ContinentSize.set(ContinentSize.DEFAULT);
@@ -178,6 +182,7 @@ public final class WorldScaleManager {
         WorldSeaIce.set(WorldSeaIce.CURRENT);   // feature versions
         WorldSoils.set(WorldSoils.CURRENT);
         WorldSlopes.reset();
+        WorldDunes.reset();
         // --- disturbance (feat-disturbance) ---
         WorldDisturbance.reset();
     }

@@ -28,7 +28,7 @@ final class Crossings {
      * ends together; the least ground between two bridges where one of them is the only way to a house, and else.
      */
     static final int WORTH = 40, ROUND = 150, WIDEST = 10, PATHS = 40, APART = 10, FAR = 22;
-    /** Owner of the columns of the first path; streets have small numbers, houses large ones. */
+    /** Owner of the columns of the first path, of a hundred at most; streets have small numbers, houses large ones. */
     static final int OWNER = 900;
 
     /** A path from a street to the end of a footbridge, or from one end of it to the other: its middle line and levels. */
@@ -63,9 +63,24 @@ final class Crossings {
                 for (int b = -r; b <= r; b++) for (int a = -r; a <= r; a++) if (g.l.walkable(x + a, z + b)) g.l.take(x + a, z + b);
             }
         for (Footbridges b : built) {
+            b.leave((x, z, foot) -> inTheWay(x, z));
+            b.posts((x, z, foot) -> {
+                g.l.take(x, z);
+                return true;
+            });
             b.build(g.l.o);
             g.p.bridges.add("footbridge " + b);
         }
+    }
+
+    /** Whether a post would stand on a street or a square, or where somebody comes along one of the paths; beside a path it may stand. */
+    private boolean inTheWay(int x, int z) {
+        if (!g.t.in(x, z)) return false;
+        int i = g.t.i(x, z);
+        boolean path = g.l.owner[i] >= OWNER && g.l.owner[i] < OWNER + 100;
+        if (g.l.kind[i] == Layout.PLOT || Layout.walk(g.l.kind[i]) && g.l.kind[i] != Layout.BRIDGE && !path) return true;
+        for (Path q : paths) if (Footbridges.meets(q.x, q.z, x, z)) return true;
+        return false;
     }
 
     // ================================================================================================= places
@@ -232,11 +247,12 @@ final class Crossings {
 
     /** Whether all the ground it needs is free. */
     private boolean stands(Footbridges f) {
-        return f.all((x, z, foot) -> {
+        Footbridges.Columns free = (x, z, foot) -> {
             if (!g.t.in(x, z)) return false;
             int i = g.t.i(x, z);
             return !g.l.taken[i] && !g.l.reserved[i] && (g.l.kind[i] == Layout.NONE || g.l.kind[i] == Layout.YARD && g.t.wy[i] == Terrain.DRY);
-        });
+        };
+        return f.all(free) && (!f.hung() || f.posts(free));
     }
 
     /** Whether a roof over it would be clear of houses and walls. */
@@ -434,11 +450,13 @@ final class Crossings {
 
     /** Yards give up the ground under it. */
     private void give(Footbridges f) {
-        f.all((x, z, foot) -> {
+        Footbridges.Columns yard = (x, z, foot) -> {
             int i = g.t.i(x, z);
             if (g.l.kind[i] == Layout.YARD) g.giveUp(i);
             return true;
-        });
+        };
+        f.all(yard);
+        if (f.hung()) f.posts(yard);
     }
 
     /** A path from an end of the bridge to a street: its middle line, the level at each of its points in half blocks, and how wide it is on its narrower side. */
@@ -452,6 +470,7 @@ final class Crossings {
         IntArrayList c = new IntArrayList();
         IntOpenHashSet deck = new IntOpenHashSet();
         f.all((x, z, foot) -> deck.add(t.i(x, z)) || true);
+        if (f.hung()) f.posts((x, z, foot) -> deck.add(t.i(x, z)) || true);
         int head = t.i(f.headX(e, 0), f.headZ(e, 0));
         if (head != i && !street(g.l.kind[head])) c.add(head);
         for (int j = i; ; j = from[j]) {
@@ -475,7 +494,7 @@ final class Crossings {
             for (int q = 2; q < n - 1; q++) {
                 double ax = (sx[q - 1] + 2 * sx[q] + sx[q + 1]) / 4, az = (sz[q - 1] + 2 * sz[q] + sz[q + 1]) / 4;
                 int j = t.near((int) Math.floor(ax), (int) Math.floor(az));
-                if (!open(j) && !street(g.l.kind[j])) continue;
+                if (deck.contains(j) || !open(j) && !street(g.l.kind[j])) continue;
                 x[q] = ax;
                 z[q] = az;
             }

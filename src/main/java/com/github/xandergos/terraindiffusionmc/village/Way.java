@@ -59,6 +59,8 @@ final class Way {
     double upkeep = 0.7;
     /** A side of the main square on which only halls and churches are built at first. */
     boolean held;
+    /** Rank -2: the street above a retaining wall on a hillside, not above water. */
+    boolean hill;
     /** Rank -1: the square whose side this is. */
     Plaza plaza;
 
@@ -72,5 +74,10 @@ final class Way {
 
     boolean street() {
         return rank >= 0;
+    }
+
+    /** Whether loaded wagons pass: the main streets and those that a road goes on from. */
+    boolean carts() {
+        return rank == 0 || rank > 0 && link != null && link.cls <= RoadNetwork.ROAD;
     }
 }

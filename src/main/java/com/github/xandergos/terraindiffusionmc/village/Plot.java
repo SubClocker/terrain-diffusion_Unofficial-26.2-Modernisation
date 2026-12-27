@@ -11,6 +11,8 @@ import net.minecraft.core.Direction;
 final class Plot {
     BuildingType type;
     int variant, minX, minZ, w, d, garden, gy;
+    /** Column of the main door along the front, for a house by the road. */
+    int enter;
     Direction facing;
     long seed;
     /** After how many houses it was founded, itself counted: 1 for the first. */

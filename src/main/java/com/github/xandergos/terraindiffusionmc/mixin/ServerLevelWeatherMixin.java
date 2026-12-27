@@ -102,7 +102,9 @@ public abstract class ServerLevelWeatherMixin {
     @Redirect(method = "tickThunder", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerLevel;isRaining()Z"))
     private boolean terrainDiffusion$stormRain(ServerLevel self, LevelChunk chunk) {
-        if (WeatherService.governs(self)) return stormOver(self, chunk);
+        // vanilla asks this before isThundering() and for nothing else: with scheduled lightning that answer is always no,
+        // so the weather need not be worked out for every chunk in every tick
+        if (WeatherService.governs(self)) return !WeatherConfig.lightningScheduled() && stormOver(self, chunk);
         return self.isRaining();
     }
 

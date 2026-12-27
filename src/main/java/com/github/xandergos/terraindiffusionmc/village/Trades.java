@@ -128,8 +128,10 @@ public final class Trades {
         for (int dz = -r; dz <= r; dz += r)
             for (int dx = -r; dx <= r; dx += r) {
                 if (t.wet(x + dx, z + dz) && !wet(b)) return 0;
-                lo = Math.min(lo, t.ground(x + dx, z + dz));
-                hi = Math.max(hi, t.ground(x + dx, z + dz));
+                // what stands in the water stands at its surface, however deep the bed lies
+                int g = t.wet(x + dx, z + dz) ? t.wy[t.near(x + dx, z + dz)] : t.ground(x + dx, z + dz);
+                lo = Math.min(lo, g);
+                hi = Math.max(hi, g);
             }
         double slope = (hi - lo) / (2.0 * r), flat = Math.max(0, 1 - slope / 0.35), out = go < edge ? Math.max(0, 1 - (edge - go) / 12) : Math.max(0, 1 - (go - edge * 1.15) / (edge * 0.8 + 60));
         // (these count half blocks)
@@ -195,7 +197,7 @@ public final class Trades {
     }
 
     /** Where guards stand and the round they walk, for places large enough to pay some. */
-    static Marks guards(SettlementPlan p, List<Way> ways, Layout l, List<Mark> marks, int n) {
+    static Marks guards(SettlementPlan p, List<Way> ways, Layout l, List<Mark> marks, int n, List<Post> quays) {
         List<Post> posts = new ArrayList<>();
         List<double[]> round = new ArrayList<>();
         if (n >= 9) for (Way w : ways) {
@@ -213,7 +215,31 @@ public final class Trades {
             for (int i = 1; i < way.size(); i++) round.add(way.get(i));
         }
         if (n >= 20) posts.add(new Post("square", p.centreX + 0.5, l.y(p.centreX, p.centreZ), p.centreZ + 0.5, 0));
+        // who watches a bridge by the landing watches the landing too
+        for (Post q : quays) if (posts.stream().noneMatch(o -> Math.hypot(o.x - q.x, o.z - q.z) < 10)) posts.add(q);
+        posts.replaceAll(q -> beside(q, l));
         return new Marks(marks, posts, round);
+    }
+
+    /** A post on the nearest column where somebody can stand: a gate's pillar or a fountain may be in the way. */
+    private static Post beside(Post q, Layout l) {
+        Terrain t = l.t;
+        int x = (int) Math.floor(q.x), z = (int) Math.floor(q.z);
+        double least = 1e9;
+        Post best = q;
+        for (int b = -4; b <= 4; b++)
+            for (int a = -4; a <= 4; a++) {
+                int nx = x + a, nz = z + b;
+                double d = Math.hypot(a, b);
+                if (d >= least || !t.in(nx, nz) || l.taken(nx, nz) || t.wet(nx, nz) && !l.walkable(nx, nz)) continue;
+                byte k = l.at(nx, nz);
+                if (!l.walkable(nx, nz) && k != Layout.NONE && k != Layout.VERGE) continue;
+                double y = l.walkable(nx, nz) ? l.lv[t.i(nx, nz)] / 2.0 : t.ground(nx, nz);
+                if (Math.abs(y - q.y) > 1.6) continue;
+                least = d;
+                best = d == 0 ? q : new Post(q.at, nx + 0.5, y, nz + 0.5, q.heading);
+            }
+        return best;
     }
 
     /** Share of woodland within about 60 blocks, per square of 16 blocks. */
@@ -242,7 +268,7 @@ public final class Trades {
     }
 
     /** 0 to 1: how far a place looks over the ground around. */
-    private static double commanding(Terrain t, int x, int z) {
+    static double commanding(Terrain t, int x, int z) {
         double sum = 0;
         for (int a = 0; a < 8; a++) sum += Math.max(-6, Math.min(12, t.ground(x, z) - t.ground((int) (x + Math.cos(a * Math.PI / 4) * 40), (int) (z + Math.sin(a * Math.PI / 4) * 40))));
         return Math.max(0, Math.min(1, sum / 8 / 7));

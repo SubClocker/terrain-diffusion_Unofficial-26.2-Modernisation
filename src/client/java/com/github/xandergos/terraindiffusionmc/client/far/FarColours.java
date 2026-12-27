@@ -1,0 +1,232 @@
+package com.github.xandergos.terraindiffusionmc.client.far;
+
+import com.github.xandergos.terraindiffusionmc.mixin.client.SpriteImageAccessor;
+import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.mojang.blaze3d.platform.NativeImage;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+/**
+ * What the ground of each biome looks like from above, measured on the chunks around the player: a few columns every tick,
+ * the textures of the resource pack in use times the tint the blocks have there now, crowns and plants with the ground that
+ * shows between them. So the distant land goes on in the colours of the ground in front of it, with any resource pack and in
+ * any season. Biomes nobody has come near keep the explorer's satellite colour, moved by what the measured ones differ from
+ * theirs on the whole. Client thread only, but for {@link Paint}, which never changes.
+ */
+final class FarColours {
+    /** Columns looked at in a tick; how many of a biome count (older ones fade out); how many are needed for half the word. */
+    private static final int COLUMNS = 8, MEMORY = 600, HALF = 40;
+    /** Blocks looked through in a column, until less than {@link #DARK} of the light would come back from below. */
+    private static final int DEEP = 8;
+    private static final float DARK = 0.04f;
+    /**
+     * Crowns shade one another and themselves: seen from above a wood sends back about this share of what its leaves would
+     * lying flat (a rough figure: leaves send back 10 to 15 % of green light, closed woods 5 to 8 %). The distant land is one
+     * smooth face, so nothing in it does this shading by itself.
+     */
+    private static final float CROWNS = 0.6f;
+    /** Snow, until its texture was looked at. */
+    static final int SNOW = 0xE6EBF0;
+
+    /** The colours to draw with: of each biome (sRGB, -1 not measured), and by how much satellite colours are off (linear light). */
+    record Paint(int[] measured, float[] off, int snow) {
+        int of(int biome, int satellite) {
+            if (biome >= 0 && biome < measured.length && measured[biome] >= 0) return measured[biome];
+            return satellite < 0 ? satellite : pack(linear(satellite >> 16) * off[0], linear(satellite >> 8) * off[1], linear(satellite) * off[2]);
+        }
+
+        /** Whether a picture painted with {@code o} would look the same. */
+        boolean like(Paint o) {
+            for (int k = 0; k < measured.length; k++) if (far(measured[k], o.measured[k])) return false;
+            for (int c = 0; c < 3; c++) if (Math.abs(off[c] / o.off[c] - 1) > 0.05) return false;
+            return !far(snow, o.snow);
+        }
+
+        private static boolean far(int a, int b) {
+            if (a < 0 || b < 0) return a != b;
+            return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) > 4 || Math.abs((a >> 8 & 255) - (b >> 8 & 255)) > 4 || Math.abs((a & 255) - (b & 255)) > 4;
+        }
+    }
+
+    private record Texture(float r, float g, float b, float cover) {
+    }
+
+    private final Map<ResourceKey<Biome>, Integer> ids = new HashMap<>();
+    /** The explorer's colour of each biome that was met. */
+    private final int[] satellite;
+    /** Red, green, blue (linear, summed) and the number of columns. */
+    private final double[][] sums;
+    private final Map<SpriteContents, Texture> textures = new WeakHashMap<>();
+    private final RandomSource random = RandomSource.create();
+
+    FarColours(java.util.function.IntUnaryOperator satelliteOf) {
+        int n = TDBiome.count() + 1;   // (they count from 1)
+        satellite = new int[n];
+        sums = new double[n][4];
+        for (int id = 0; id < n; id++) {
+            TDBiome b = TDBiome.byId(id);
+            satellite[id] = b == null ? -1 : satelliteOf.applyAsInt(id);
+            if (b != null) ids.put(b.key, id);
+        }
+    }
+
+    /** Looks at a few columns of one of the chunks around the player. */
+    void look(ClientLevel level, int blockX, int blockZ, int chunks) {
+        int cx = (blockX >> 4) + random.nextInt(2 * chunks + 1) - chunks, cz = (blockZ >> 4) + random.nextInt(2 * chunks + 1) - chunks;
+        LevelChunk chunk = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
+        if (chunk == null) return;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int k = 0; k < COLUMNS; k++) {
+            int dx = random.nextInt(16), dz = random.nextInt(16);
+            at.set((cx << 4) + dx, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, dx, dz), (cz << 4) + dz);
+            column(level, chunk, at);
+        }
+    }
+
+    private void column(ClientLevel level, LevelChunk chunk, BlockPos.MutableBlockPos at) {
+        Integer id = level.getBiome(at).unwrapKey().map(ids::get).orElse(null);
+        if (id == null || satellite[id] < 0) return;
+        float r = 0, g = 0, b = 0, through = 1;
+        for (int d = 0; d < DEEP && through > DARK && at.getY() >= level.getMinY(); d++, at.move(Direction.DOWN)) {
+            BlockState s = chunk.getBlockState(at);
+            if (s.isAir()) continue;
+            if (!s.getFluidState().isEmpty()) return;   // (water has its own surface)
+            // snow is no colour of the biome's ground, but where the ground is ice and snow for good
+            if ((s.is(Blocks.SNOW) || s.is(Blocks.SNOW_BLOCK) || s.is(Blocks.POWDER_SNOW)) && !bright(satellite[id])) return;
+            boolean crown = s.is(BlockTags.LEAVES);
+            Texture t = null;
+            int tint = -1;
+            BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(s);
+            List<BlockStateModelPart> parts = new ArrayList<>();
+            random.setSeed(s.getSeed(at));
+            model.collectParts(random, parts);
+            for (BlockStateModelPart part : parts) {
+                for (BakedQuad q : part.getQuads(Direction.UP)) {
+                    BakedQuad.MaterialInfo m = q.materialInfo();
+                    // (a tinted face over a plain one: grass blocks of some resource packs)
+                    if (t != null && !m.isTinted()) continue;
+                    t = texture(m.sprite());
+                    tint = m.isTinted() ? tint(level, s, at, m.tintIndex()) : -1;
+                }
+            }
+            if (t == null) {   // (plants, and crowns the mod shapes itself)
+                t = texture(model.particleMaterial().sprite());
+                tint = tint(level, s, at, 0);
+            }
+            float cover = through * t.cover * (crown || t.cover == 1 || s.isCollisionShapeFullBlock(level, at) ? 1 : 0.5f), light = cover * (crown ? CROWNS : 1);
+            r += light * t.r * linear(tint >> 16);
+            g += light * t.g * linear(tint >> 8);
+            b += light * t.b * linear(tint);
+            through -= cover;
+        }
+        random.setSeed(System.nanoTime());
+        if (through > 0.5f) return;
+        double[] sum = sums[id];
+        double keep = sum[3] < MEMORY ? 1 : 1 - 1.0 / MEMORY, share = 1 / Math.max(1 - through, 0.01);
+        sum[0] = sum[0] * keep + r * share;
+        sum[1] = sum[1] * keep + g * share;
+        sum[2] = sum[2] * keep + b * share;
+        sum[3] = sum[3] * keep + 1;
+    }
+
+    private static int tint(ClientLevel level, BlockState s, BlockPos at, int index) {
+        var source = Minecraft.getInstance().getBlockColors().getTintSource(s, index);
+        return source == null ? -1 : source.colorInWorld(s, level, at);
+    }
+
+    /** The mean colour of a texture (linear light) and how much of it is there at all. */
+    private Texture texture(TextureAtlasSprite sprite) {
+        return textures.computeIfAbsent(sprite.contents(), c -> {
+            NativeImage image = ((SpriteImageAccessor) (Object) c).terrainDiffusion$image();
+            double r = 0, g = 0, b = 0;
+            int there = 0, w = Math.min(image.getWidth(), c.width()), h = Math.min(image.getHeight(), c.height());
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int p = image.getPixel(x, y);
+                    if ((p >>> 24) < 26) continue;
+                    r += linear(p >> 16);
+                    g += linear(p >> 8);
+                    b += linear(p);
+                    there++;
+                }
+            }
+            return there == 0 ? new Texture(0, 0, 0, 0) : new Texture((float) (r / there), (float) (g / there), (float) (b / there), (float) there / (w * h));
+        });
+    }
+
+    /** What is known by now. */
+    Paint paint() {
+        int[] measured = new int[sums.length];
+        double[] was = new double[3], is = new double[3];
+        for (int id = 0; id < sums.length; id++) {
+            double[] s = sums[id];
+            if (s[3] == 0) continue;
+            for (int c = 0; c < 3; c++) {
+                double share = s[3] / (s[3] + HALF);   // (one that covers most of the land has no more to say than the next one)
+                is[c] += share * s[c] / s[3];
+                was[c] += share * linear(satellite[id] >> 16 - 8 * c);
+            }
+        }
+        float[] off = {1, 1, 1};
+        for (int c = 0; c < 3; c++) if (was[c] > 0) off[c] = (float) Math.max(0.3, Math.min(2, (is[c] + 0.02) / (was[c] + 0.02)));
+        Paint general = new Paint(new int[0], off, SNOW);
+        for (int id = 0; id < sums.length; id++) {
+            double[] s = sums[id];
+            if (s[3] == 0) {
+                measured[id] = -1;
+                continue;
+            }
+            // (few columns: still near what a biome never seen would get)
+            int guess = general.of(-1, satellite[id]);
+            double share = s[3] / (s[3] + HALF);
+            measured[id] = pack((float) (share * s[0] / s[3] + (1 - share) * linear(guess >> 16)), (float) (share * s[1] / s[3] + (1 - share) * linear(guess >> 8)),
+                    (float) (share * s[2] / s[3] + (1 - share) * linear(guess)));
+        }
+        Texture white = texture(Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(Blocks.SNOW_BLOCK.defaultBlockState()).particleMaterial().sprite());
+        return new Paint(measured, off, white.cover == 0 ? SNOW : pack(white.r, white.g, white.b));
+    }
+
+    private static boolean bright(int rgb) {
+        return (rgb >> 16 & 255) + (rgb >> 8 & 255) + (rgb & 255) > 3 * 190;
+    }
+
+    private static final float[] LINEAR = new float[256];
+
+    static {
+        for (int k = 0; k < 256; k++) LINEAR[k] = (float) (k <= 10 ? k / 255.0 / 12.92 : Math.pow((k / 255.0 + 0.055) / 1.055, 2.4));
+    }
+
+    static float linear(int channel) {
+        return LINEAR[channel & 255];
+    }
+
+    static int pack(float r, float g, float b) {
+        return srgb(r) << 16 | srgb(g) << 8 | srgb(b);
+    }
+
+    private static int srgb(float v) {
+        double x = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+        return Math.max(0, Math.min(255, (int) Math.round(255 * x)));
+    }
+}

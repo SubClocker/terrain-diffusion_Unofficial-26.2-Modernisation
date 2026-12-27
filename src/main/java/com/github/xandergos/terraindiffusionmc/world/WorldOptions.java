@@ -90,6 +90,8 @@ public final class WorldOptions {
                 s -> Boolean.toString(state(s).getFeatureVersion(WorldSlopes.HILLS_KEY, 1) > 0), null);
         add(ConfigOption.flag("world.talus", true, WORLD, NEW_WORLD).in("world_fixed"),
                 s -> Boolean.toString(state(s).getFeatureVersion(WorldSlopes.TALUS_KEY, 1) > 0), null);
+        add(ConfigOption.flag("world.wind_grown_dunes", true, WORLD, NEW_WORLD).in("world_fixed"),
+                s -> Boolean.toString(state(s).getFeatureVersion(WorldDunes.KEY, 0) > 0), null);
         add(ConfigOption.choice("world.biome_borders", "natural", WORLD, NEW_WORLD, "natural", "classic").names(NAMES + "biome_borders").in("world_fixed"),
                 s -> state(s).getBiomeVersion() == WorldBiomes.CLASSIC ? "classic" : "natural", null);
         String[] plants = {"classic", "species", "living"};   // by version

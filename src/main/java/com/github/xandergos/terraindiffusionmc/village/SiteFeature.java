@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,10 +32,10 @@ record SiteFeature(SiteKind kind, double x, double z, double half, float level, 
             for (RiverRouter.Reach r : c.reaches) {
                 if (r.kind == RiverRouter.OXBOW || r.n < 2) continue;
                 int last = r.n - 1;
-                if (r.mouth) add(all, SiteKind.RIVER_MOUTH, r, last, s, m, 0.4f + 0.6f * big(r.halfWidth[last]));
+                if (r.mouth) add(all, SiteKind.RIVER_MOUTH, c, r, last, s, m, 0.4f + 0.6f * big(r.halfWidth[last]));
                 RiverRouter.Reach main = r.mouth ? null : joined(c, r);
-                if (main != null) add(all, SiteKind.CONFLUENCE, r, last, s, m, 0.25f + 0.75f * big(r.halfWidth[last]));
-                if (inLake(c, r.i[0], r.j[0])) add(all, SiteKind.LAKE_OUTLET, r, 0, s, m, 0.35f + 0.55f * big(r.halfWidth[0]));
+                if (main != null) add(all, SiteKind.CONFLUENCE, c, r, last, s, m, 0.25f + 0.75f * big(r.halfWidth[last]));
+                if (inLake(c, r.i[0], r.j[0])) add(all, SiteKind.LAKE_OUTLET, c, r, 0, s, m, 0.35f + 0.55f * big(r.halfWidth[0]));
                 if (r.kind == 3) continue;   // (a brook draws nobody by its bank)
                 for (int k = ROUND; k + ROUND < r.n; k += BANK) {
                     // people cross where the river is narrow and runs straight
@@ -42,15 +43,15 @@ record SiteFeature(SiteKind kind, double x, double z, double half, float level, 
                     for (int q = k - ROUND; q <= k + ROUND; q++) mean += r.halfWidth[q] / (2 * ROUND + 1);
                     float narrow = SiteClimate.smooth((float) (1 - r.halfWidth[k] / Math.max(0.5, mean)), 0f, 0.35f);
                     float straight = 1f - SiteClimate.smooth(Math.abs(r.curvature[k]) * r.halfWidth[k] * 2, 0.05f, 0.3f);
-                    add(all, SiteKind.RIVER_BANK, r, k, s, m, 0.35f + 0.2f * narrow + 0.1f * straight);
+                    add(all, SiteKind.RIVER_BANK, c, r, k, s, m, 0.35f + 0.2f * narrow + 0.1f * straight);
                 }
             }
         }
         return all;
     }
 
-    private static void add(List<SiteFeature> all, SiteKind kind, RiverRouter.Reach r, int k, int s, double m, float worth) {
-        all.add(new SiteFeature(kind, r.j[k] * s, r.i[k] * s, Math.max(0.5, r.halfWidth[k] * m), r.level[k], 0.5f + 2.5f * big(r.halfWidth[k]), worth));
+    private static void add(List<SiteFeature> all, SiteKind kind, RiverRouter.CellRivers c, RiverRouter.Reach r, int k, int s, double m, float worth) {
+        all.add(new SiteFeature(kind, ExactPlaces.of(ExactPlaces.of(c.oj, r.j[k]) * s), ExactPlaces.of(ExactPlaces.of(c.oi, r.i[k]) * s), Math.max(0.5, r.halfWidth[k] * m), r.level[k], 0.5f + 2.5f * big(r.halfWidth[k]), worth));
     }
 
     /** 0 for a brook of 3 m, 1 for a river of 60 m and more. */

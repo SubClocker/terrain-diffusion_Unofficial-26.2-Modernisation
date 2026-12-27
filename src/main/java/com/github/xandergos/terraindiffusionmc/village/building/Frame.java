@@ -117,6 +117,16 @@ final class Frame {
     /** The side the cell being painted looks to (in the current view's frame), for {@link Paint}s that weather; null: unknown. */
     Direction looks;
 
+    /** Limewash that has come off the bricks in patches near the ground, where rain splashes: {@code share} per cent there. */
+    Paint limed(double share) {
+        BlockState m = B("smooth_quartz"), bare = B("quartz_bricks");
+        return (x, y, z) -> {
+            if (y > 2 || x == 0 && y == 0 && z == 0) return m;   // (the cell 0,0,0 stands for the wall as such)
+            int wx = k.worldX(x, z), wy = k.s.groundY() + y, wz = k.worldZ(x, z);
+            return Stonework.patch(wx, wy, wz, 4, 2, 61) < share / 100 * (y < 1 ? 1.6 : y < 2 ? 1 : 0.5) * (0.7 + 0.6 * Stonework.hash(wx, wy, wz, 3)) ? bare : m;
+        };
+    }
+
     /** A main material with patches of others: {@code share} per cent of each, a few blocks wide, soft at the edges. */
     Paint mix(String main, Object... others) {
         BlockState m = B(main);
@@ -312,19 +322,28 @@ final class Frame {
 
     /** A roof over a circle; {@code height}: half blocks above the base by distance from the axis. */
     private void round(double cx, double cz, double r, int base, java.util.function.DoubleToIntFunction height, Cover m) {
-        int a = (int) Math.ceil(r), ox = (int) Math.floor(cx) - a - 1, oz = (int) Math.floor(cz) - a - 1, n = 2 * a + 4, none = Integer.MAX_VALUE;
-        int[][] t = new int[n][n];
-        for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) {
-            double q = Math.sqrt((ox + i - cx) * (ox + i - cx) + (oz + j - cz) * (oz + j - cz));
-            t[i][j] = q > r || i == 0 || j == 0 || i == n - 1 || j == n - 1 ? none : 2 * base + height.applyAsInt(q);
-        }
-        for (int i = 1; i < n - 1; i++) for (int j = 1; j < n - 1; j++) {
+        int a = (int) Math.ceil(r), ox = (int) Math.floor(cx) - a - 1, oz = (int) Math.floor(cz) - a - 1, n = 2 * a + 4;
+        field(ox + 1, oz + 1, ox + n - 2, oz + n - 2, base, (x, z) -> {
+            double q = Math.sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz));
+            return q > r ? OPEN : 2 * base + height.applyAsInt(q);
+        }, m);
+    }
+
+    /** No roof over a cell. */
+    static final int OPEN = Integer.MAX_VALUE;
+
+    /** A roof of any shape over the cells of a rectangle; {@code height}: its height by cell in half blocks from row 0, or {@link #OPEN}; its eaves lie in row {@code base}. */
+    void field(int x0, int z0, int x1, int z1, int base, java.util.function.IntBinaryOperator height, Cover m) {
+        int ox = x0 - 1, oz = z0 - 1, nx = x1 - x0 + 3, nz = z1 - z0 + 3, none = OPEN;
+        int[][] t = new int[nx][nz];
+        for (int i = 0; i < nx; i++) for (int j = 0; j < nz; j++) t[i][j] = i == 0 || j == 0 || i == nx - 1 || j == nz - 1 ? none : height.applyAsInt(ox + i, oz + j);
+        for (int i = 1; i < nx - 1; i++) for (int j = 1; j < nz - 1; j++) {
             int lo = t[i][j], low = lo, x = ox + i, z = oz + j;
             if (lo == none) continue;
             int y = Math.floorDiv(lo, 2);
             rim = t[i - 1][j] == none || t[i + 1][j] == none || t[i][j - 1] == none || t[i][j + 1] == none;
-            k.set(x, y, z, (lo & 1) == 0 ? bottom(m.slab.at(x, y, z)) : top(m.slab.at(x, y, z)));
             for (Direction d : SIDES) { int q = t[i + d.getStepX()][j + d.getStepZ()]; low = Math.min(low, q != none ? q | 1 : 2 * base + 1); }
+            k.set(x, y, z, (lo & 1) == 0 ? bottom(m.slab.at(x, y, z)) : low < lo ? m.full.at(x, y, z) : top(m.slab.at(x, y, z)));   // no slot under an upper slab where the next cell lies deeper
             for (int yy = y - 1; 2 * yy + 2 > low; yy--) k.set(x, yy, z, m.full.at(x, yy, z));
             k.roofBottom.max(x, z, Math.min(lo, low));
             k.roofTop.max(x, z, lo + 1);

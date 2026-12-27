@@ -20,13 +20,15 @@ import java.util.Random;
 import java.util.Set;
 
 /**
- * Measures how different the houses look (run its main; optional argument: houses per type and tradition). A front is what is seen
+ * Measures how different the houses look (run its main; optional arguments: houses per type and tradition, towns per tradition). A front is what is seen
  * from the street: for every column and row the first block, its kind (wall, pane, stair...), its material group and how far back
  * it stands; single weathered blocks and what stands inside do not count. Prints how many different fronts come out per type, and
- * for a town of fifty in each tradition the two houses that are most alike.
+ * for towns of fifty in each tradition the houses that are most alike.
  */
 public final class VarietyCheck {
     private static final int W = 26, H = 24;
+    /** Two fronts of a town must differ in more than this share of what is seen. */
+    private static final double LIMIT = 0.08;
     private static final BuildingType[] TOWN = {BuildingType.HOUSE, BuildingType.HOUSE, BuildingType.HOUSE, BuildingType.HOUSE, BuildingType.HOUSE_TALL, BuildingType.ROW_HOUSE, BuildingType.ROW_HOUSE,
             BuildingType.SHOP_HOUSE, BuildingType.COTTAGE, BuildingType.FARMHOUSE, BuildingType.TAVERN};
 
@@ -37,6 +39,8 @@ public final class VarietyCheck {
     }
 
     public static boolean run(String[] a) {
+        WarmthCheck.tags();
+        com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         int n = a.length > 0 ? Integer.parseInt(a[0]) : 150;
         System.out.println("different fronts of " + n + " houses (bodies only, with materials), by tradition");
         for (BuildingType t : new BuildingType[]{BuildingType.HOUSE, BuildingType.HOUSE_TALL, BuildingType.ROW_HOUSE, BuildingType.SHOP_HOUSE, BuildingType.COTTAGE, BuildingType.FARMHOUSE, BuildingType.TAVERN}) {
@@ -54,15 +58,16 @@ public final class VarietyCheck {
             System.out.println(o);
         }
         boolean ok = true;
-        for (Tradition tr : Tradition.values()) {
-            Random r = new Random(tr.ordinal());
+        int towns = a.length > 1 ? Integer.parseInt(a[1]) : 4;
+        for (Tradition tr : Tradition.values()) for (int town = 0; town < towns; town++) {
+            Random r = new Random(tr.ordinal() + 100L * town);
             List<int[]> fronts = new ArrayList<>();
             List<String> names = new ArrayList<>();
             for (int i = 0; i < 50; i++) {
                 BuildingType t = TOWN[r.nextInt(TOWN.length)];
                 int v = r.nextInt(t.variants());
-                fronts.add(front(t, v, tr, 5000L + i, 3));
-                names.add(t + ":" + v + ":" + tr + ":" + (5000 + i));
+                fronts.add(front(t, v, tr, 5000L + 100 * town + i, 3));
+                names.add(t + ":" + v + ":" + tr + ":" + (5000 + 100 * town + i));
             }
             double near = 1, sum = 0;
             String who = "";
@@ -72,11 +77,12 @@ public final class VarietyCheck {
                     if (i == j) continue;
                     double d = difference(fronts.get(i), fronts.get(j));
                     own = Math.min(own, d);
+                    if (i < j && d <= LIMIT) System.out.println(String.format(Locale.ROOT, "  alike: %s and %s, %.0f%%", names.get(i), names.get(j), 100 * d));
                     if (d < near) { near = d; who = names.get(i) + " and " + names.get(j); }
                 }
                 sum += own;
             }
-            ok &= near > 0.08;
+            ok &= near > LIMIT;
             System.out.println(String.format(Locale.ROOT, "town of 50, %s: the nearest neighbour differs in %.0f%% of the front on average, the most alike in %.0f%% (%s)", tr, 2 * sum, 100 * near, who));
         }
         System.out.println(ok ? "ok" : "FAULT two houses of a town look the same");

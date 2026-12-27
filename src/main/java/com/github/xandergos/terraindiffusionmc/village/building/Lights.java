@@ -12,8 +12,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
-import java.util.ArrayList;
-import java.util.List;
 
 import static com.github.xandergos.terraindiffusionmc.village.building.Kit.B;
 import static com.github.xandergos.terraindiffusionmc.village.building.Kit.facing;
@@ -32,6 +30,7 @@ final class Lights {
     private final Frame f;
     private final Look l;
     private final Yard yard;
+    private final Ground ground;
 
     private Lights(Kit k) {
         this.k = k;
@@ -39,6 +38,7 @@ final class Lights {
         this.f = sh.f;
         this.l = sh.l;
         this.yard = new Yard(sh);
+        this.ground = new Ground(k, l);
         this.foot = l.weathered(Stonework.Use.DRESSED, Stonework.Form.FULL, 0);
         this.step = l.p.dressedStairs();
         this.tread = l.p.dressed();
@@ -148,7 +148,7 @@ final class Lights {
             for (int x = (int) Math.floor(bx - a); x <= bx + a; x++) for (int z = (int) Math.floor(bz - b); z <= bz + b; z++) {
                 double e = (x + 0.5 - bx) * (x + 0.5 - bx) / (a * a) + (z + 0.5 - bz) * (z + 0.5 - bz) / (b * b);
                 int g = k.ground(x, z);
-                if (e > 1 || x < 0 || z < 0 || x >= k.w || z >= k.d || k.drawn(x, g - 1, z) || k.drawn(x, g, z) || Math.abs(g - g0) > 2) continue;
+                if (e > 1 || x < 0 || z < 0 || x >= k.w || z >= k.d || k.drawn(x, g - 1, z) || k.drawn(x, g, z) || weak.contains(1000 * x + z) || Math.abs(g - g0) > 2) continue;
                 double h = g0 + up * Math.sqrt(1 - e);
                 int to = (int) Math.floor(h);
                 for (int y = g - 1; y < to; y++) k.set(x, y, z, rock(x, y, z));
@@ -157,52 +157,9 @@ final class Lights {
         }
     }
 
-    /** Levels a rectangle for a house at row 0: earth and rough stone below, open above. */
-    private void level(int x0, int z0, int x1, int z1) {
-        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
-            int g = k.ground(x, z);
-            boolean edge = x == x0 || z == z0 || x == x1 || z == z1;
-            for (int y = Math.max(-30, g - 1); y < -1; y++) k.set(x, y, z, edge ? l.stone.at(x, y, z) : B("dirt"));
-            if (g != 0) k.set(x, -1, z, B("grass_block"));
-            for (int y = 0; y <= g; y++) k.set(x, y, z, Frame.AIR);
-        }
-    }
+    private void level(int x0, int z0, int x1, int z1) { ground.level(x0, z0, x1, z1); }
 
-    /** A path over the natural ground from corner to corner; where the ground is steeper than a stair it is dug in or banked up. */
-    private void trail(int level, int[]... p) {
-        List<int[]> c = new ArrayList<>();
-        for (int i = 0; i + 1 < p.length; i++) {
-            int x = p[i][0], z = p[i][1], tx = p[i + 1][0], tz = p[i + 1][1], n = Math.abs(tx - x) + Math.abs(tz - z), sx = 0, sz = 0;
-            for (int j = 0; j < n; j++) {
-                c.add(new int[]{x, z});
-                boolean along = tx == x || tz != z && Math.abs(sz + 1) * Math.abs(tx - p[i][0]) <= Math.abs(sx + 1) * Math.abs(tz - p[i][1]);
-                if (along) { z += Integer.signum(tz - z); sz++; } else { x += Integer.signum(tx - x); sx++; }
-            }
-        }
-        c.add(p[p.length - 1]);
-        int y = level;
-        for (int i = 0; i < c.size(); i++) {
-            int x = c.get(i)[0], z = c.get(i)[1], g = k.ground(x, z), to = i == 0 ? level : Math.max(y - 1, Math.min(y + 1, g));
-            Direction go = i == 0 ? null : Tower.toward(c.get(i - 1), c.get(i));
-            if (i > 0 && to != y) {
-                int[] b = to > y ? c.get(i - 1) : c.get(i);
-                int low = Math.min(y, to);
-                if (k.free(b[0], low, b[1])) k.set(b[0], low, b[1], stair(l.p.rubbleStairs(), to > y ? go : go.getOpposite(), false));
-            }
-            y = to;
-            pave(x, y, z);
-            if (go != null && k.h(x, 5, z) < 0.6) { Direction s = go.getClockWise(); if (Math.abs(k.ground(x + s.getStepX(), z + s.getStepZ()) - y) < 1) pave(x + s.getStepX(), y, z + s.getStepZ()); }
-        }
-    }
-
-    private void pave(int x, int y, int z) {
-        if (k.drawn(x, y - 1, z) && !k.at(x, y - 1, z).is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK)) return;
-        double q = Stonework.patch(k.worldX(x, z), 0, k.worldZ(x, z), 3, 1, 43);
-        int g = k.ground(x, z);
-        for (int j = Math.max(-30, g - 1); j < y - 1; j++) k.set(x, j, z, l.stone.at(x, j, z));
-        k.set(x, y - 1, z, q < 0.4 ? l.p.rubble() : q < 0.7 ? B("gravel") : B(l.p.arid() ? "coarse_dirt" : "dirt_path"));
-        for (int j = y; j <= Math.max(y + 1, g); j++) if (j > y || !(k.at(x, j, z).getBlock() instanceof net.minecraft.world.level.block.StairBlock)) k.set(x, j, z, Frame.AIR);
-    }
+    private void trail(int level, int[]... p) { ground.trail(level, Ground.OPEN, p); }
 
     /** A dry stone wall from point to point on the natural ground, one block high and two where the wind stands on it, broken here and there. */
     private void dyke(double[]... p) {
@@ -220,10 +177,14 @@ final class Lights {
         }
     }
 
+    /** Cells of a dry wall that fall first: nothing else is put there. */
+    private final java.util.Set<Integer> weak = new java.util.HashSet<>();
+
     private void course(int x, int z) {
         int y = k.ground(x, z);
         if (x < 0 || z < 0 || x >= k.w || z >= k.d || k.drawn(x, y - 1, z) || k.drawn(x, y, z)) return;
         double q = Stonework.patch(k.worldX(x, z), 0, k.worldZ(x, z), 4, 1, 44);
+        if (q < 0.2) weak.add(1000 * x + z);
         if (l.repair < 2 && q < 0.2) return;
         int high = q > 0.6 ? 2 : 1;
         k.apart(155, () -> {   // a neglected one has gaps
@@ -738,11 +699,13 @@ final class Lights {
         k.doorAt(cx, -1, BuildingCatalogue.DOOR_FRONT);
     }
 
-    /** A drum of rough stones with steps in front and an iron basket of coals on it. */
+    /** A drum or a cone of rough stones with steps in front and an iron basket of coals on it. */
     private void cairn() {
         int c = k.w / 2, z0 = 6, h = 4;
+        boolean cone = k.roll(151) < 0.5;
         yard.grass(0, 0, k.w - 1, k.d - 1);
-        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = -1; y < h; y++) if (round(2, x, z)) k.set(c + x, y, z0 + z, l.stone.at(c + x, y, z0 + z));
+        for (int x = -3; x <= 3; x++) for (int z = -3; z <= 2; z++) for (int y = -1; y < h; y++) if (round(cone && y < 2 ? 3 : 2, x, z)) k.set(c + x, y, z0 + z, l.stone.at(c + x, y, z0 + z));
+        if (cone) for (int x = -3; x <= 3; x++) for (int z = -3; z <= 2; z++) if (round(3, x, z) && !round(2, x, z) && k.h(c + x, 2, z0 + z) < 0.6) k.set(c + x, 2, z0 + z, l.p.rubbleSlab());
         for (int z = 0; z < 4; z++) {
             k.set(c, z, z, stair(l.stoneStair, Direction.SOUTH, false));
             for (int y = 0; y < z; y++) k.set(c, y, z, l.stone.at(c, y, z));

@@ -30,9 +30,9 @@ public final class WeatherNet {
         PayloadTypeRegistry.clientboundPlay().register(WeatherGridPayload5.TYPE, WeatherGridPayload5.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(WeatherCellsPayload.TYPE, WeatherCellsPayload.CODEC);
         LightningService.init();
+        com.github.xandergos.terraindiffusionmc.weather.snow.SnowCoverNet.init();
         ServerTickEvents.END_SERVER_TICK.register(WeatherNet::tick);
-        // the micro-climate engine (idle unless weather.micro = diagnostic); re-installed at each server start because
-        // WeatherRuntime.resetServer() drops the engines when a server stops
+        // the micro-climate engine (idle unless weather.micro = diagnostic)
         WeatherRuntime.setMicroEngine(MicroEngine.INSTANCE);
         ServerLifecycleEvents.SERVER_STARTED.register(s -> {
             if (WeatherRuntime.microEngine() == WeatherRuntime.NO_ENGINE) WeatherRuntime.setMicroEngine(MicroEngine.INSTANCE);

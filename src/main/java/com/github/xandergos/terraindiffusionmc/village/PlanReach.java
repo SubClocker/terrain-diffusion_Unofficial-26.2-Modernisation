@@ -42,7 +42,7 @@ abstract class PlanReach extends PlanStreets {
         if (hasSquare()) for (int z = qz0; z < qz0 + qh; z += 2) for (int x = qx0; x < qx0 + qw; x += 2) start(open, x, z, 0);
         else start(open, p.centreX, p.centreZ, 0);
         // the landing of a port and the heads of a bridge are second hearts
-        for (Quay q : quays) for (int a = -8; a <= 8; a += 2) if (q.could(a)) start(open, q.px(a, q.mid(a)), q.pz(a, q.mid(a)), q.river ? q == quays.get(0) ? 8 : 16 : 6);
+        for (Quay q : quays) if (!q.land) for (int a = -8; a <= 8; a += 2) if (q.could(a)) start(open, q.px(a, q.mid(a)), q.pz(a, q.mid(a)), q.river ? q == quays.get(0) ? 8 : 16 : 6);
         while (!open.isEmpty()) {
             long[] q = open.poll();
             int i = (int) q[1], x = i % fw, z = i / fw;

@@ -148,14 +148,17 @@ final class Yard {
         }
     }
 
-    /** A washing line between two posts, coloured cloth on it. */
+    /** A washing line of chain between two posts, coloured cloth before it. */
     void line(int x0, int x1, int z) {
         int y = Math.max(y(x0, z), y(x1, z));
         if (!bare(x0, z) || !bare(x1, z) || Math.abs(y(x0, z) - y(x1, z)) > 1) return;
         for (int x : new int[]{x0, x1}) for (int j = y(x, z); j <= y + 1; j++) k.set(x, j, z, l.fence);
         for (int x = x0 + 1; x < x1; x++) {
             if (!k.free(x, y + 1, z) || y(x, z) > y) continue;
-            k.set(x, y + 1, z, k.h(x, 1, z) < 0.6 ? facing(B(k.pick("white", "light_blue", "white", l.cloth, "yellow", "white") + "_wall_banner"), Direction.NORTH) : B("iron_chain").trySetValue(BlockStateProperties.AXIS, Direction.Axis.X));
+            k.set(x, y + 1, z, B("iron_chain").trySetValue(BlockStateProperties.AXIS, Direction.Axis.X));
+            if (k.h(x, 1, z) >= 0.6) continue;   // a cloth hangs before the chain, which carries it
+            BlockState cloth = facing(B(k.pick("white", "light_blue", "white", l.cloth, "yellow", "white") + "_wall_banner"), Direction.NORTH);
+            if (z > 0 && k.free(x, y + 1, z - 1) && k.free(x, y, z - 1) && y(x, z - 1) <= y && !k.nearDoor(x, z - 1)) k.set(x, y + 1, z - 1, cloth);
         }
     }
 
