@@ -230,7 +230,7 @@ vec3 td_fall_water_normal(TdFall fall, vec3 at, vec3 side) {
     vec2 relief;
     float white = td_fall_white(at.xz, late, cover, td_wave_footprint, light, relief, part);
     // (it leans out along the current)
-    vec2 flow = td_river(at.xz - 0.5 * side.xz).flow;
+    vec2 flow = td_river_texel((cameraPositionFract.xz + at.xz - 0.5 * side.xz - uRiverBox.xy) / uRiverBox.z).xy;
     vec3 along = vec3(flow.x, 0.0, flow.y) / max(length(flow), 1e-3);
     if (dot(along, side) < 0.2) along = side;
     vec3 n = 0.65 * side + 0.35 * along + vec3(0.0, mix(0.75, 0.30, smoothstep(0.0, 0.7, h)), 0.0);
@@ -241,7 +241,7 @@ vec3 td_fall_water_normal(TdFall fall, vec3 at, vec3 side) {
     td_wave_roughness = 0.12;
     td_wave_falls = true;
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
-    float shut = td_fall_shut(part);
+    float shut = td_wave_foam < 0.995 ? td_fall_shut(part) : 1.0;   // (nothing shows through whole foam)
     td_fall_film = mix(0.45, 1.0, shut);
     td_fall_deep = mix(0.1, 2.0, shut);
     td_surf_bent = 0.2;   // (what is seen through so thin a film is hardly bent)
@@ -359,7 +359,7 @@ vec3 get_water_normal(
         if (abs(flat_normal.y) > 0.5) {
             TdRiver river = td_river(td_wave_scene.xz);
             if (river.on > 0.0) {
-                TdFall fall = td_fall_at(td_wave_scene.xz, y);
+                TdFall fall = td_fall_of(td_fall_looked && !td_fall_level ? td_fall_own : td_fall_texel(td_wave_scene.xz), y);
                 if (river.mouth < 0.99 && td_wave_applies(flat_normal, flowing_water)) {
                     runs = river.on;
                     river.on = 1.0;
@@ -378,10 +378,12 @@ vec3 get_water_normal(
                     }
                     float rim = 1.0 - smoothstep(0.0, 0.6, td_fall_from), light, part;
                     vec2 relief;
-                    float white = td_fall_white(td_wave_scene.xz, -td_fall_from / fall.speed, mix(0.04, 0.64, rim), td_wave_footprint, light, relief, part);
-                    white *= clamp(uWaveCtl.x, 0.0, 1.0) * (1.0 - smoothstep(0.4, 0.8, td_fall_from));
-                    if (white > td_wave_foam) td_wave_foam_light = light;
-                    td_wave_foam = max(white, td_wave_foam);
+                    if (td_fall_from < 0.8) {
+                        float white = td_fall_white(td_wave_scene.xz, -td_fall_from / fall.speed, mix(0.04, 0.64, rim), td_wave_footprint, light, relief, part);
+                        white *= clamp(uWaveCtl.x, 0.0, 1.0) * (1.0 - smoothstep(0.4, 0.8, td_fall_from));
+                        if (white > td_wave_foam) td_wave_foam_light = light;
+                        td_wave_foam = max(white, td_wave_foam);
+                    }
                     td_wave_air = max(0.35 * rim, td_wave_air * smoothstep(1.0, 1.5, td_fall_from));
                 }
                 if (runs <= 0.0) return n;

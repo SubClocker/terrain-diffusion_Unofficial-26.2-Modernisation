@@ -24,13 +24,16 @@ struct TdFall {
     float speed;       // blocks/s over the lip
 };
 
-// The fall that the water in the column at scene_xz belongs to; y: the height looked at.
-TdFall td_fall_at(vec2 scene_xz, float y) {
-    TdFall f = TdFall(false, 0.0, 0.0, 0.0);
-    if (uRiverBox.z <= 0.0) return f;
+// What the rivers' texture says of the column at scene_xz: height of a fall's lip and foot, speed over it, height of the water + 1; 0: nothing.
+vec4 td_fall_texel(vec2 scene_xz) {
     vec2 q = cameraPositionFract.xz + scene_xz - uRiverBox.xy;
-    if (min(q.x, q.y) < 0.0 || max(q.x, q.y) >= uRiverBox.z) return f;
-    vec4 t = texelFetch(uRiverWakeTex, ivec2(q) + ivec2(0, 1280), 0);
+    if (uRiverBox.z <= 0.0 || min(q.x, q.y) < 0.0 || max(q.x, q.y) >= uRiverBox.z) return vec4(0.0);
+    return texelFetch(uRiverWakeTex, ivec2(q) + ivec2(0, 1280), 0);
+}
+
+// The fall that the water in such a column belongs to; y: the height looked at.
+TdFall td_fall_of(vec4 t, float y) {
+    TdFall f = TdFall(false, 0.0, 0.0, 0.0);
     if (t.w < 0.5 || t.z <= 0.0) return f;   // (no river; no fall by it)
     // (the blocks' heights are given less a multiple of 1024; water stands 8/9 high in its block)
     f.lip = y + mod(t.x + 8.0 / 9.0 - y + 512.0, 1024.0) - 512.0;
@@ -40,21 +43,23 @@ TdFall td_fall_at(vec2 scene_xz, float y) {
     return f;
 }
 
+TdFall td_fall_at(vec2 scene_xz, float y) { return td_fall_of(td_fall_texel(scene_xz), y); }
+
+vec4 td_fall_own = vec4(0.0);   // that of the water's column at this pixel,
+bool td_fall_looked = false;    // once td_fall_hidden has looked there
+
 // The light on the side of falling water. The game takes a level of sky light away in every block of water, though the
 // curtain hangs in the open air: only its topmost block kept all of it, and as Photon's mirrored sky and its light fall off
 // within the first levels, a line ran across every fall one block under its lip.
 vec2 td_fall_light(vec2 light, vec3 scene, vec3 side) {
     if (light.y < 0.5 || abs(side.y) > 0.5) return light;
-    TdFall f = td_fall_at(scene.xz - 0.5 * side.xz, float(cameraPositionInt.y) + cameraPositionFract.y + scene.y);
+    TdFall f = td_fall_of(td_fall_looked ? td_fall_own : td_fall_texel(scene.xz - 0.5 * side.xz), float(cameraPositionInt.y) + cameraPositionFract.y + scene.y);
     return f.on ? vec2(light.x, min(light.y + 2.0 / 15.0, 1.0)) : light;
 }
 
-// The height up to which the river's column at scene_xz holds water, its own or a fall's; y: a height near it. Far below: none.
-float td_fall_top(vec2 scene_xz, float y) {
-    vec2 q = cameraPositionFract.xz + scene_xz - uRiverBox.xy;
-    if (uRiverBox.z <= 0.0 || min(q.x, q.y) < 0.0 || max(q.x, q.y) >= uRiverBox.z) return -1e6;
-    float w = texelFetch(uRiverWakeTex, ivec2(q) + ivec2(0, 1280), 0).w;
-    return w < 0.5 ? -1e6 : y + mod(w - 1.0 + 8.0 / 9.0 - y + 512.0, 1024.0) - 512.0;
+// The height up to which such a column holds water, its own or a fall's; y: a height near it. Far below: none.
+float td_fall_top(vec4 t, float y) {
+    return t.w < 0.5 ? -1e6 : y + mod(t.w - 1.0 + 8.0 / 9.0 - y + 512.0, 1024.0) - 512.0;
 }
 
 /*
@@ -65,19 +70,36 @@ float td_fall_top(vec2 scene_xz, float y) {
 */
 const float TD_FALL_EDGE = 0.47;
 
+// (The columns round the last place asked for, 4 x 4 of them: the way along a line of sight stays among them.)
+ivec2 td_sheet_from = ivec2(-1000000);
+float td_sheet_y = -1e6;
+mat4 td_sheet_river, td_sheet_water;   // 1 where a river's column is, and where its water stands above y; [z][x]
+
 float td_fall_sheet(vec2 scene_xz, float y, out vec2 slope) {
     vec2 q = cameraPositionFract.xz + scene_xz - uRiverBox.xy, i = floor(q), f = q - i - 0.5;
+    ivec2 c = ivec2(i) - 1;
+    if (y != td_sheet_y || any(lessThan(c, td_sheet_from)) || any(greaterThan(c, td_sheet_from + 1))) {
+        td_sheet_y = y;
+        td_sheet_from = clamp(c - ivec2(lessThan(f, vec2(0.0))), ivec2(0), ivec2(int(uRiverBox.z) - 4));
+        mat4 w;
+        for (int b = 0; b < 4; b += 2) {
+            vec2 at = (vec2(td_sheet_from) + vec2(1.0, float(b) + 1281.0)) * TD_WAKE_TEXEL;
+            vec4 l = textureGather(uRiverWakeTex, at, 3), r = textureGather(uRiverWakeTex, at + vec2(2.0 * TD_WAKE_TEXEL.x, 0.0), 3);
+            w[b] = vec4(l.wz, r.wz);
+            w[b + 1] = vec4(l.xy, r.xy);
+        }
+        for (int b = 0; b < 4; b++) {
+            td_sheet_river[b] = step(0.5, w[b]);
+            td_sheet_water[b] = td_sheet_river[b] * step(512.0, mod(w[b] - 1.0 + 8.0 / 9.0 - y + 512.0, 1024.0));
+        }
+    }
     vec3 wx = vec3(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)), dx = vec3(f.x - 0.5, -2.0 * f.x, f.x + 0.5);
     vec3 wz = vec3(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)), dz = vec3(f.y - 0.5, -2.0 * f.y, f.y + 0.5);
-    vec3 water = vec3(0.0), all = vec3(1e-4, 0.0, 0.0);
-    for (int b = 0; b < 3; b++) for (int a = 0; a < 3; a++) {
-        ivec2 c = clamp(ivec2(i) + ivec2(a - 1, b - 1), ivec2(0), ivec2(int(uRiverBox.z) - 1));
-        float w = texelFetch(uRiverWakeTex, c + ivec2(0, 1280), 0).w;
-        if (w < 0.5) continue;
-        vec3 k = vec3(wx[a] * wz[b], dx[a] * wz[b], wx[a] * dz[b]);
-        all += k;
-        if (mod(w - 1.0 + 8.0 / 9.0 - y + 512.0, 1024.0) > 512.0) water += k;
-    }
+    bvec2 on = greaterThan(c, td_sheet_from);
+    vec4 kx = on.x ? vec4(0.0, wx) : vec4(wx, 0.0), ex = on.x ? vec4(0.0, dx) : vec4(dx, 0.0);
+    vec4 kz = on.y ? vec4(0.0, wz) : vec4(wz, 0.0), ez = on.y ? vec4(0.0, dz) : vec4(dz, 0.0);
+    vec4 a = td_sheet_river * kz, h = td_sheet_water * kz;
+    vec3 all = vec3(1e-4 + dot(a, kx), dot(a, ex), dot(td_sheet_river * ez, kx)), water = vec3(dot(h, kx), dot(h, ex), dot(td_sheet_water * ez, kx));
     slope = (water.yz * all.x - water.x * all.yz) / (all.x * all.x);
     return water.x / all.x;
 }
@@ -110,9 +132,12 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
     if (uRiverBox.z <= 0.0) return false;
     float eye = float(cameraPositionInt.y) + cameraPositionFract.y, y = eye + scene.y, level = length(scene.xz);
     vec2 slope, was;
+    vec4 own = td_fall_texel(side.y > 0.5 ? scene.xz : scene.xz - 0.5 * side.xz);
+    td_fall_own = own;
+    td_fall_looked = true;
     if (side.y < -0.5) {
         // (from below: the river's surface where the sheet does not reach, in a corner of the blocks that stands out)
-        TdFall f = td_fall_at(scene.xz, y);
+        TdFall f = td_fall_of(own, y);
         return in_air && f.on && y > f.lip - 0.4 && td_fall_sheet(scene.xz, f.foot + 0.5, slope) < TD_FALL_EDGE;
     }
     if (side.y > 0.5) {
@@ -121,22 +146,28 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
         TdFall ahead = td_fall_at(scene.xz + down, y);
         if (ahead.on && y > ahead.lip - 0.4) td_fall_lip = td_fall_brink(td_fall_blocks(td_fall_sheet(scene.xz + down, ahead.foot + 0.5, slope)));
     } else {
-        float a = td_fall_top(scene.xz - 0.3 * side.xz, y), b = td_fall_top(scene.xz + 0.3 * side.xz, y);
-        bool here = y < a + 0.02, there = y < b + 0.02;   // (water on one side of it, none on the other)
-        if (here != there && eye > (here ? a : b) && dot(scene.xz, side.xz) * (here ? 1.0 : -1.0) > 0.0) return true;
+        float a = td_fall_top(own, y);
+        bool here = y < a + 0.02;
+        if (!here || eye > a) {
+            float b = td_fall_top(td_fall_texel(scene.xz + 0.5 * side.xz), y);
+            bool there = y < b + 0.02;   // (water on one side of it, none on the other)
+            if (here != there && eye > (here ? a : b) && dot(scene.xz, side.xz) * (here ? 1.0 : -1.0) > 0.0) return true;
+        }
     }
-    TdFall f = td_fall_at(side.y > 0.5 ? scene.xz : scene.xz - 0.5 * side.xz, y);
+    TdFall f = td_fall_of(own, y);
     // (from below the sides reach higher than the lip, td_fall_raise)
     bool raised = side.y < 0.5 && f.speed > 0.0 && y > f.lip && y < f.lip + 3.2;
     if (!f.on && !raised || side.y > 0.5 && y < f.lip - 0.4 || level < 0.3) return false;
     float over = f.foot + 0.5, step = 0.25 / level, t = 0.0;
+    // (so far over the lip that not even the nearest place looked at below lies under it)
+    if (side.y < 0.5 && eye < f.lip && scene.y * (1.0 - min(6.0 * step, 0.95)) > f.lip - eye) return true;
     if (side.y < 0.5 && eye > f.lip + 0.02 && y < f.lip - 0.02) {
         // (where the sight comes down to the height of the lip: through the river's surface, or beside it; the blocks' own
         // surface lies a ninth lower at its outer edge)
         float k = (f.lip - eye) / scene.y, edge = min((f.lip - 0.12 - eye) / scene.y, 1.0);
         float s = td_fall_sheet(scene.xz * k, over, slope);
         if (s >= TD_FALL_EDGE) {
-            if (abs(td_fall_top(scene.xz * edge, f.lip) - f.lip) < 0.05) return true;
+            if (abs(td_fall_top(td_fall_texel(scene.xz * edge), f.lip) - f.lip) < 0.05) return true;
             td_fall_lip = 1.0;   // (in a corner that the sheet fills the river has no surface of its own)
             td_fall_from = td_fall_blocks(s);
             td_fall_scene = scene * k;
@@ -175,7 +206,7 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
                 td_fall_lip = 0.0;
                 td_fall_scene = scene * (1.0 + (f.foot - y) / scene.y);
                 // (under the blocks of the curtain the pool has no surface of its own, beside them it has)
-                td_fall_level = abs(td_fall_top(td_fall_scene.xz, f.foot) - f.foot) > 0.05;
+                td_fall_level = abs(td_fall_top(td_fall_texel(td_fall_scene.xz), f.foot) - f.foot) > 0.05;
                 return !td_fall_level;
             }
             met = met || s1 >= 0.0;
@@ -269,14 +300,12 @@ float td_fall_white(vec2 at, float late, float cover, float footprint, out float
 float td_fall_shut(float part) {
     float eye = -(gbufferModelView * vec4(td_fall_scene, 1.0)).z, level = length(td_fall_scene.xz);
     if (eye <= 0.05) return 1.0;
-    // (only where the river itself is behind: past a corner of the lip the sight goes on through the open air)
-    vec2 slope;
-    float river = smoothstep(0.70, 0.95, td_fall_sheet(td_fall_scene.xz * (1.0 + 1.6 / max(level, 0.5)), td_fall_here.foot + 0.5, slope));
-    if (river <= 0.0) return 0.0;
     float block = gbufferProjection[1][1] * 0.5 * view_res.y * taau_render_scale / eye, square = max(-dot(td_fall_scene, td_fall_side) / eye, 0.0), shut = 0.0;
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(frameCounter & 7), vec2(0.06711056, 0.00583715))));
+    float reach = 1.6 * (0.35 + 0.65 * (1.0 - part));
     for (int i = 0; i < 5; i++) {
         float up = i == 0 ? 0.0 : 0.4 * (float(i) - dither);
+        if (up >= reach || shut >= 1.0) break;
         int py = int(gl_FragCoord.y + up * block);
         if (float(py) >= view_res.y * taau_render_scale) break;
         float ndc = texelFetch(depthtex1, ivec2(int(gl_FragCoord.x), py), 0).x * 2.0 - 1.0;
@@ -284,7 +313,10 @@ float td_fall_shut(float part) {
         // (blocks from the sheet to what stands behind, straight through it)
         shut = max(shut, smoothstep(1.5, 2.2, (z - eye) * square) * (1.0 - smoothstep(0.0, 0.35, up / 1.6 - (1.0 - part) * 0.65)));
     }
-    return shut * river;
+    if (shut <= 0.0) return 0.0;
+    // (only where the river itself is behind: past a corner of the lip the sight goes on through the open air)
+    vec2 slope;
+    return shut * smoothstep(0.70, 0.95, td_fall_sheet(td_fall_scene.xz * (1.0 + 1.6 / max(level, 0.5)), td_fall_here.foot + 0.5, slope));
 }
 #endif
 
