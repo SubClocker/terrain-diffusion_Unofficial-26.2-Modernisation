@@ -228,6 +228,7 @@ public final class Riverbed {
     /**
      * Where the sea takes a river's water over: over the last eight widths before the coast, as far as its water stands less
      * than {@link #TIDAL_M} over the sea, the current falls to a quarter; an arm of a delta goes on some way into the sea, where it falls to nothing.
+     * Through a lagoon's outlet, no wider at the shore than behind it, the water runs on to within a width of the coast.
      */
     private static void seaTakesOver(Profile pr, RiverRouter.Reach r) {
         int n = r.n, shore = r.kind == com.github.xandergos.terraindiffusionmc.hydro.RiverDelta.ARM
@@ -236,7 +237,7 @@ public final class Riverbed {
         float coast = r.along[shore], end = r.along[n - 1], level = coast - r.along[low];
         for (int k = low; k < n; k++) {
             float q = r.discharge != null ? r.discharge[k] : r.halfWidth[k] * r.halfWidth[k] / 16f;
-            float way = Math.max(1f, Math.min(level, 8f * com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.width(q)));
+            float way = Math.max(1f, Math.min(level, (r.kind == RiverRouter.OUTLET ? 1f : 8f) * com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.width(q)));
             float t = Math.max(0f, Math.min(1f, (coast - r.along[k]) / way));
             pr.speed[k] *= k > shore ? 0.25f * (end - r.along[k]) / Math.max(1f, end - coast) : 0.25f + 0.75f * t * t * (3f - 2f * t);
         }

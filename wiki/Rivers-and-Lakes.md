@@ -392,6 +392,15 @@ Where a river reaches the open sea:
   600 m wide (less where it is higher) and 4 m high, or as high as the stream cuts down on a steep coast. Behind
   a higher or wider strip the stream ends in its pool. Water below sea level that reaches the sea, or is at least 960 m long
   (a lagoon), is a river's end like the sea itself, by the same test that beaches and mudflats use.
+- **Outlets of lagoons.** Where low sand shuts a lagoon off from the sea on all sides, a river of 40 m³/s or more that ends in
+  it keeps one outlet open. The water that comes in has to leave. The outlet runs where the strip is lowest over the whole
+  width of the channel, so it keeps off the foot of a hill beside it where there is room. It is as wide as a river with the
+  water of all the large rivers that end in the lagoon there. In the middle it is at least 6 m deep,
+  two blocks at scale 8, and it goes down gently from the beds of the lagoon and the sea on both sides. It is a river like any
+  other: it has a current down to the sea, pushes boats and swimmers, sounds, and is on the explorer's map. In the lagoon
+  itself the water stands like the sea's. The strip may be 4 m high and count for up to 1,500 m, each metre of way counted
+  once more for every metre of height; behind a higher or wider one the lagoon stays closed. (These limits are this mod's
+  own.) In an older world an outlet comes only at mouths that may get a delta (see above).
 - **Inland deltas.** A river of at least 15 m³/s that ends in a lake or on a salt pan sometimes (about one in three)
   spreads into braided threads fanning out over its last kilometre or so.
 - Where a river still standing over the sea passes a small inlet that its channel cuts into, a bank as high as its water
@@ -726,6 +735,10 @@ versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
   less than 0.004 m. Where such a height lies right at the edge between two blocks, two neighbouring tiles could disagree
   by a block. At scale 8, on ground with normal slopes, none of 589,824 blocks did; scale 4, flat land and the ground of
   the real models have not been counted yet.
+- Lagoons: the outlet is looked for only within the drainage cell (7.7 km) of the river's mouth, and the lagoon's shores only up to
+  3.8 km beyond it; a lagoon that runs on further counts as open. Two large rivers that reach the same lagoon in different
+  cells may cut an outlet each. Lagoons with two outlets exist, so this stays. In older worlds the outlet is one block deep.
+  Rivers under 40 m³/s cut none. A river that ends in a lagoon builds no delta in it.
 - To do after preview 39: a delta at the head of a bay. A river whose mouth lies in an inlet, with less than 12 % water within
   its delta's reach, gets no delta today, however much sand it brings (the 12 % is this mod's own figure). A real river
   fills such an inlet from its head. It would fill the water nearest to its mouth first and go outwards along the inlet, up

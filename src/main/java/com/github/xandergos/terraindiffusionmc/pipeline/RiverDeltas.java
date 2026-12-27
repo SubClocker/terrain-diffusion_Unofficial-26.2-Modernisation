@@ -278,7 +278,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         float q = 0f;
         for (RiverRouter.Reach r : (old ? scout(ci, cj) : rivers.before(ci, cj)).reaches) {
             // (a river may meet the sea just inside its cell: a stretch of two points is one too)
-            if (!r.mouth || r.discharge == null || r.n < 2) continue;
+            if (!r.mouth || r.discharge == null || r.n < 2 || r.kind == RiverRouter.OUTLET) continue;
             float d = r.discharge[r.n - 1];
             // (not what leads a river on from its mouth into the sea)
             if (d >= MIN_Q && (d > q + 1e-3f || d > q - 1e-3f && best != null && r.along[r.n - 1] > best.along[best.n - 1])) {

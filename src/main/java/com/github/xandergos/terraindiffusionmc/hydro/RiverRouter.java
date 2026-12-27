@@ -358,6 +358,8 @@ public final class RiverRouter {
     static final float PLAN_MEANDER = 3f;
     /** Diagnostics kind of an oxbow: a loop a meandering river cut off ({@link Reach#kind}). */
     public static final int OXBOW = 5;
+    /** An outlet from a lagoon to the sea ({@link Reach#kind}, {@link LagoonOutlet}). */
+    public static final int OUTLET = 7;
     /** Relief version 7 with meanders: half width of the meander belt about the valley's course (channel widths). */
     static final float MEANDER_BELT = 6f;
     /** Relief version 7 with meanders: most migration steps of a reach's meander belt. */
@@ -489,7 +491,8 @@ public final class RiverRouter {
          * ground (relief version 7), 2 as before where relief version 7 could not (a ridge), 3 a
          * stream of relief version 7, 4 down the finished ground through a gorge it cut deeper
          * than it could by itself (relief version 7), {@link #OXBOW} (5) a loop a meandering river
-         * cut off (still water).
+         * cut off (still water), 6 an arm of a delta ({@link RiverDelta#ARM}), 7 an outlet from a
+         * lagoon to the sea ({@link LagoonOutlet}).
          */
         public int kind;
         /** Relief version 7 with meanders: for an oxbow ({@link #OXBOW}), how old it is, 0 (just cut off) to 1. */
@@ -1985,6 +1988,8 @@ public final class RiverRouter {
             if (raised > 0f) notes.append(String.format(" [graded, raised %.1f]", raised));
             int shores = EndLake.shape(reaches, grid.fine, ci, cj);
             if (shores > 0) notes.append(" [end lakes ").append(shores).append("]");
+            int outlets = lagoonOutlets(grid, reaches);
+            if (outlets > 0) notes.append(" [lagoon outlets ").append(outlets).append("]");
         }
         if (!fin) for (int k = 0; k < 4; k++) info.out[k] = out[k];
         if (grid.hills.length() > 0) notes.append(" [hills:").append(grid.hills).append("]");
@@ -1995,6 +2000,62 @@ public final class RiverRouter {
         res.notes.append(String.format("self river=%b sea=%b dir=%d q=%.0f lvl=%.0f p5=%.0f", self.isRiver(),
                 self.is(HydroNetwork.SEA), self.dir(), self.discharge(), self.level(), self.p5())).append(notes);
         return res;
+    }
+
+    /**
+     * Relief version 7: large rivers ({@link #DELTA_MIN_Q}) that end in a lagoon the land shuts off from the sea on all
+     * sides hold an outlet open from it to the sea ({@link LagoonOutlet}): a reach of its own at sea level, as wide as a
+     * river with all their water is, that brings it out to the sea. A mouth that keeps its older form ({@link Deltas#old})
+     * gets none.
+     *
+     * @return how many outlets were added to {@code reaches}
+     */
+    int lagoonOutlets(Grid grid, List<Reach> reaches) {
+        if (deltas == null || !grid.coast) return 0;
+        FineGround fg = grid.fine;
+        List<Reach> ends = new ArrayList<>();
+        for (Reach r : reaches) {
+            if (!r.mouth || r.kind == OXBOW || r.discharge == null || r.discharge[r.n - 1] < DELTA_MIN_Q) continue;
+            boolean goesOn = false;
+            for (Reach o : reaches) goesOn |= o != r && o.mouth && Math.hypot(o.i[0] - r.i[r.n - 1], o.j[0] - r.j[r.n - 1]) < 0.01;
+            if (!goesOn) ends.add(r);
+        }
+        if (ends.isEmpty()) return 0;
+        // (looked at first on the cell's own ground: hardly ever is there another water beyond a low strip)
+        LagoonOutlet.Waters near = new LagoonOutlet.Waters(fg.g, fg.n), all = null;
+        int cells = HydroNetwork.CELL, wide = LagoonOutlet.WIDE, made = 0;
+        boolean[] served = null;
+        for (Reach r : ends) {
+            float hw = halfWidthM(r.discharge[r.n - 1]), i = r.i[r.n - 1], j = r.j[r.n - 1];
+            // the channel and its banks stay inside the cell (as {@link Tree.Poly#room})
+            int pad = (int) Math.ceil((hw + bankM(hw)) / RES) + 2, from = near.at((int) Math.floor(i) - fg.fi, (int) Math.floor(j) - fg.fj);
+            if (from < 0 || near.way(from, 0, FineGround.PAD + pad, FineGround.PAD + cells - 1 - pad) == null) continue;
+            if (all == null) {
+                int i0 = grid.ci * cells - wide, j0 = grid.cj * cells - wide, n = cells + 2 * wide;
+                all = new LagoonOutlet.Waters(fineSource.get(i0, j0, i0 + n, j0 + n), n);
+                served = new boolean[all.size.length];
+            }
+            int shift = wide - FineGround.PAD, f = (from / fg.n + shift) * all.n + from % fg.n + shift, lagoon = all.of[f];
+            if (lagoon == 0 || all.open[lagoon] || served[lagoon]) continue;
+            served[lagoon] = true;
+            float q = 0f;
+            for (Reach o : ends) {
+                int p = near.at((int) Math.floor(o.i[o.n - 1]) - fg.fi, (int) Math.floor(o.j[o.n - 1]) - fg.fj);
+                if (p >= 0 && all.of[(p / fg.n + shift) * all.n + p % fg.n + shift] == lagoon) q += o.discharge[o.n - 1];
+            }
+            hw = halfWidthM(q);
+            pad = (int) Math.ceil((hw + bankM(hw)) / RES) + 2;
+            int lo = wide + pad, hi = wide + cells - 1 - pad;
+            int[] way = all.way(f, 0, lo, hi), clear = way == null ? null : all.way(f, Math.round(hw / RES), lo, hi);
+            if (clear != null) way = clear;
+            int[] at = way == null ? null : LagoonOutlet.channel(all, way, (int) Math.ceil(8f * hw / RES), lo, hi);
+            if (at == null || deltas.old(grid.ci, grid.cj)) continue;
+            Reach o = new Tree(grid, List.of(), null, Tree.SEA, q, q).new Poly().outlet(at, all.n, q);
+            if (o == null) continue;
+            reaches.add(o);
+            made++;
+        }
+        return made;
     }
 
     /**
@@ -8587,6 +8648,41 @@ public final class RiverRouter {
                 return on.reachOf(m + 1, true, false, -1);
             }
 
+            /** An outlet from a lagoon ({@link LagoonOutlet}) with {@code qq} m^3/s along pixels {@code at} of the cell's square of n x n. */
+            Reach outlet(int[] at, int n, float qq) {
+                int m = at.length;
+                float[] a = new float[m], b = new float[m];
+                for (int t = 0; t < m; t++) {
+                    a[t] = (at[t] / n - LagoonOutlet.WIDE + 0.5f) / LC;
+                    b[t] = (at[t] % n - LagoonOutlet.WIDE + 0.5f) / LC;
+                }
+                rounded(a, b, 4);
+                for (int t = 0; t < m; t++) {
+                    if (t > 0) add(0.5f * (a[t - 1] + a[t]), 0.5f * (b[t - 1] + b[t]), 0f, qq, false);
+                    add(a[t], b[t], 0f, qq, false);
+                }
+                Reach o = reachOf(this.n, true, false, -1);
+                if (o == null) return null;
+                Arrays.fill(o.depth, LagoonOutlet.depth(qq));
+                Arrays.fill(o.curvature, 0f);   // (the tide runs both ways: no deep side and shallow side at its bends)
+                o.kind = OUTLET;
+                return o;
+            }
+
+            /** Rounds the corners of a way, its ends kept. */
+            private static void rounded(float[] a, float[] b, int times) {
+                for (int o = 0; o < times; o++) {
+                    float pa = a[0], pb = b[0];
+                    for (int t = 1; t < a.length - 1; t++) {
+                        float na = 0.25f * pa + 0.5f * a[t] + 0.25f * a[t + 1], nb = 0.25f * pb + 0.5f * b[t] + 0.25f * b[t + 1];
+                        pa = a[t];
+                        pb = b[t];
+                        a[t] = na;
+                        b[t] = nb;
+                    }
+                }
+            }
+
             /** The lowest way from vertex k into the sea as the blocks are drawn, into {@code on}; false if there is none. */
             private boolean lowWay(int k, Poly on) {
                 FineGround fg = grid.fine, shore = grid.shore();
@@ -8633,17 +8729,7 @@ public final class RiverRouter {
                 }
                 a[0] = r[k];
                 b[0] = c[k];
-                // (rounded corners, its ends kept)
-                for (int o = 0; o < 2; o++) {
-                    float pa = a[0], pb = b[0];
-                    for (int t = 1; t < m - 1; t++) {
-                        float na = 0.25f * pa + 0.5f * a[t] + 0.25f * a[t + 1], nb = 0.25f * pb + 0.5f * b[t] + 0.25f * b[t + 1];
-                        pa = a[t];
-                        pb = b[t];
-                        a[t] = na;
-                        b[t] = nb;
-                    }
-                }
+                rounded(a, b, 2);
                 on.add(a[0], b[0], 0f, q[k], false);
                 for (int t = 1; t < m; t++) {
                     on.add(0.5f * (a[t - 1] + a[t]), 0.5f * (b[t - 1] + b[t]), 0f, q[k], false);
