@@ -212,8 +212,9 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
 // How high the surface stands at a block's corner over still water (blocks); for the vertices of the water's faces.
 float td_wake_heave(vec3 world_pos) {
     if (uWakeBox.z <= 0.0) return 0.0;
-    // (a corner lies on whole blocks: rounded, it is exact where world_pos is not)
-    vec2 o = floor(world_pos.xz + 0.5) - vec2(cameraPositionInt.xz);
+    // (from the camera's block, rounded, as a corner lies on whole blocks. By way of cameraPosition, which is in world_pos:
+    // Iris shifts that one beyond 30,000 blocks, but not cameraPositionInt)
+    vec2 o = floor(world_pos.xz - cameraPosition.xz + cameraPositionFract.xz + 0.5);
     float fade = 1.0 - smoothstep(0.8 * uWakeBox.z, uWakeBox.z, length(o));
     if (fade <= 0.0) return 0.0;
     vec2 q = uWakeBox.xy + o;
