@@ -326,6 +326,11 @@ abstract class PlanRenewal extends PlanGrowth {
         return z;
     }
 
+    @Override
+    void unbuild(Plot q) {
+        raze(q);
+    }
+
     /** Gives up garden and yard behind a building. */
     private Razed yard(Plot q, int id) {
         Razed z = new Razed(q);

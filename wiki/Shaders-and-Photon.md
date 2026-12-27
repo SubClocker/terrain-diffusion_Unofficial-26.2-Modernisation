@@ -190,7 +190,7 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 13 | Photon's own fixed rain tilt is skipped while the mod slants rain and snow by the wind (`uPrecipSlant.w`) | `program/gbuffers_weather.vsh` |
 | 14 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
 | 15 | Breaking waves and running rivers: the mod's surf goes through Photon's water with its own foam and the light through thin crests, and the ripples on rivers run with the water, white over riffles, rapids and falls (see [[Waves and Surf]] and [[Rivers and Lakes]]) | `program/gbuffers_all_translucent.vsh`, `.fsh` |
-| 16 | The clouds are drawn one pixel in sixteen a frame, as Photon draws its own, and the frames before are carried along by how far each cloud is (or the nearest cloud beside the pixel; the open sky only turns with your head), so no cloud trails behind as you move; rain in front of terrain follows the terrain, a cloud in front of it the cloud. After a teleport, or when the weather is another at once, nothing of the old picture is kept: the new sky fills the whole picture coarsely in its first frame, sharpens over the next sixteen, and each pixel is from then on the mean of its last samples, up to eight, each with the same share | `program/d1_clouds.fsh`, `program/d2_clouds_upscaling.fsh` |
+| 16 | The clouds are drawn one pixel in sixteen a frame, as Photon draws its own, and the frames before are carried along by how far each cloud is (or the nearest cloud beside the pixel; the open sky only turns with your head), so no cloud trails behind as you move. Where a cloud's thin rim lies before a farther cloud, one pixel holds both, and it is carried along by the nearer one (each counts by its nearness cubed; with the plain mean the rim's white was drawn out into the gap behind it); rain in front of terrain follows the terrain, a cloud in front of it the cloud. After a teleport, or when the weather is another at once, nothing of the old picture is kept: the new sky fills the whole picture coarsely in its first frame, sharpens over the next sixteen, and each pixel is from then on the mean of its last samples, up to eight, each with the same share | `program/d1_clouds.fsh`, `program/d2_clouds_upscaling.fsh` |
 | 17 | Far ground sinks on the round Earth (see [World Curvature](#world-curvature)) | the vertex programs that draw the world (`gbuffers_all_solid`, `gbuffers_all_translucent`, `gbuffers_basic`, `gbuffers_damagedblock`, `gbuffers_armor_glint`, `gbuffers_weather`, `dh_terrain`, `dh_water`), and where Photon looks up what lies at a pixel (`d4_deferred_shading.fsh`, `c1_blend_layers.fsh`, `gbuffers_all_translucent.fsh`, `dh_water.fsh`, `include/utility/space_conversion.glsl`, the fog) |
 
 Change 8 in numbers: while the regional weather runs, Photon's temperature is `(°C + 5) / 40` (0 at -5 °C, 1 at 35 °C), its humidity the relative humidity where you stand, and its wind the mean wind speed divided by 14 m/s (full at 14 m/s and above).
@@ -330,10 +330,11 @@ Any pack can use the weather: copy `include/td/td_weather.glsl` from the standal
 
 ### Uniforms
 
-All positions are world block coordinates, all heights block y.
+All positions are world block coordinates counted from `uWorldOrigin`, all heights block y.
 
 | Uniform | Meaning |
 |---|---|
+| `vec3 uWorldOrigin` | The place all positions are counted from: 0 within a million blocks of the middle of the world, further out the nearest whole multiple of 2,097,152 blocks in x and z (a shader's 32-bit float tells only every half block apart at 5 million). Take it off the camera's whole block number: `cameraPositionInt - ivec3(uWorldOrigin)`, as `td_world_pos` does |
 | `vec2 uWeatherGridOriginXZ` | North-west corner of the near grid, moving with the weather |
 | `float uWeatherGridWorldSize` | Blocks the near grid spans; **0 when there is no regional weather** |
 | `vec2 uWeatherFarOriginXZ` | North-west corner of the far grid |

@@ -173,6 +173,11 @@ final class RoadWorks {
 
     // ================================================================================================= stops
 
+    /** Whether that end of a road is a monastery or a castle: nobody else lives near one. */
+    private static boolean alone(SettlementIndex.Settlement s) {
+        return MonasteryRoads.is(s) || CastleRoads.is(s);
+    }
+
     /** Houses and inns along a link, by distance from its first settlement. */
     static List<Stop> stops(RoadNetwork.Link k) {
         List<Stop> out = new ArrayList<>();
@@ -186,6 +191,7 @@ final class RoadWorks {
         for (int i = 0; i * gap < len; i++) {
             double arc = (i + 0.15 + 0.7 * u(k.key, i, 94)) * gap, d = Math.min(arc, len - arc);
             if (d < 36 || u(k.key, i, 95) > (d < 300 ? 0.68 : 0.45)) continue;
+            if (arc < 300 && alone(k.a) || len - arc < 300 && alone(k.b)) continue;
             boolean close = false;
             for (Stop s : out) if (Math.abs(s.arc - arc) < 90) close = true;
             if (close) continue;
@@ -304,33 +310,41 @@ final class RoadWorks {
         q.seed = seed;
         int door = lev[wd / 2] / 2, room = (front - edge[wd / 2]) * os;
         if (!settle(q, door, Math.max(1, room / 2))) return null;
-        enter(q, pals[w.order]);
-        // forecourt: trodden or paved before the door, grass beside it
-        boolean court = b == BuildingType.INN || b == BuildingType.SMITHY || b == BuildingType.TOLL_HOUSE;
+        q.enter = enter(q, pals[w.order]);
+        // forecourt: a way to the door; around it paved ground that wears off towards its edge, trodden earth on a farm, grass at a house
+        boolean court = b == BuildingType.INN || b == BuildingType.SMITHY || b == BuildingType.TOLL_HOUSE, farm = b == BuildingType.FARMHOUSE || b == BuildingType.CROFT || b == BuildingType.HUT;
+        int gate = (ax ? q.wx(q.enter, 0) : q.wz(q.enter, 0)) - p0;
+        gate *= sg;
         for (int k = 0; k < wd; k++) {
-            int n = (front - edge[k]) * os;
+            boolean open = court || Math.abs(k - gate) <= 1;
+            for (int c = 1; c < 3 && open; c++) {   // no strip of grass between the road and the court
+                int e = edge[k] - os * c, pc = p0 + sg * k, i1 = t.near(ax ? pc : e, ax ? e : pc);
+                if (l.kind[i1] == Layout.STREET && l.top[i1] != null && l.top[i1].is(Blocks.GRASS_BLOCK)) l.top[i1] = Things.s(Blocks.GRAVEL);
+            }
             for (int e = edge[k], c = 1; (front - e) * os > 0; e += os, c++) {
                 int pc = p0 + sg * k, x = ax ? pc : e, z = ax ? e : pc;
                 if (l.at(x, z) != Layout.NONE) continue;
-                int lv = (int) Math.round(lev[k] + (2 * q.gy - lev[k]) * c / (n + 1.0));
-                boolean way = Math.abs(k - (wd - 1) / 2.0) <= 1.2;
+                int off = lev[k] - 2 * q.gy, lv = 2 * q.gy + Integer.signum(off) * Math.max(0, Math.abs(off) - c);   // half steps along the road, level before the house
+                boolean way = Math.abs(k - gate) <= 1;
                 if (court || way) {
+                    double worn = Layout.noise(x, z, 3.5, seed), rim = Math.min(k, wd - 1 - k) + 2.4 * Layout.noise(x, z, 2.6, seed + 1);
                     l.claim(x, z, Layout.KERB, lv, w.order + 1);
-                    long h = SettlementIndex.mix(seed, x, z);
-                    BlockState top = way ? stones[w.order].sett() : (h & 7) < 4 ? Things.s(Blocks.GRAVEL) : (h & 7) < 6 ? stones[w.order].sett() : Things.s(Blocks.COARSE_DIRT);
+                    BlockState top = way || rim > 1.6 && worn > 0.42 ? stones[w.order].sett() : rim > 1.1 ? Things.s(Blocks.GRAVEL) : Things.s(Blocks.COARSE_DIRT);
                     l.surface(x, z, top, stones[w.order].settSlab(), Things.s(Blocks.DIRT));
                 } else {
                     l.claim(x, z, Layout.YARD, lv & ~1, 1000);
-                    l.surface(x, z, Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
+                    l.surface(x, z, farm ? trodden(x, z, Math.abs(k - gate) - 1.6, seed) : Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
                 }
             }
         }
+        apron(q, w, court ? 2 : farm ? 1 : 0, seed);
         if (b == BuildingType.INN) {
             Direction pos = SettlementPlanner.positive(out.getClockWise());
-            int hx = q.wx(3, -2), hz = q.wz(3, -2);
-            if (l.walkable(hx, hz)) Things.hitching(l, hx, hz, l.y(hx, hz), pos, 2, pals[w.order]);
-            hx = q.wx(wd - 4, -2);
-            hz = q.wz(wd - 4, -2);
+            int left = q.enter < 6 ? q.enter + 3 : 3, right = q.enter > wd - 7 ? q.enter - 4 : wd - 4;   // neither before the door
+            int hx = q.wx(left, -2), hz = q.wz(left, -2);
+            if (right - left > 3 && l.walkable(hx, hz)) Things.hitching(l, hx, hz, l.y(hx, hz), pos, 2, pals[w.order]);
+            hx = q.wx(right, -2);
+            hz = q.wz(right, -2);
             if (l.walkable(hx, hz)) Things.trough(l, hx, hz, l.y(hx, hz), pos, 2, pals[w.order]);
         }
         return q;
@@ -353,12 +367,40 @@ final class RoadWorks {
         return hs[n - 1] - q.gy <= 5 && q.gy - hs[0] <= 4 && water <= q.gy;
     }
 
-    private void enter(Plot q, Palette pal) {
+    /** Takes the plot; returns the column of its main door, counted along the front. */
+    private int enter(Plot q, Palette pal) {
         for (int lz = 0; lz < q.d; lz++)
             for (int lx = 0; lx < q.w; lx++) l.claim(q.wx(lx, lz), q.wz(lx, lz), Layout.PLOT, 2 * q.gy, 1000);
         BuildingSite b = q.site(t, pal, 5);
         if (keep) tile.sites.add(b);
-        for (int[] d : BuildingCatalogue.doors(b)) for (int k = 0; k < 4; k++) l.take(b.worldX(d[0], d[1] - k), b.worldZ(d[0], d[1] - k));
+        int main = q.w / 2, best = Integer.MAX_VALUE;
+        for (int[] d : BuildingCatalogue.doors(b)) {
+            for (int k = 0; k < 4; k++) l.take(b.worldX(d[0], d[1] - k), b.worldZ(d[0], d[1] - k));
+            int far = 8 * d[1] + Math.abs(2 * d[0] - q.w) + (d[2] != BuildingCatalogue.DOOR_FRONT ? 1000 : 0);
+            if (far < best) {
+                best = far;
+                main = d[0];
+            }
+        }
+        return main;
+    }
+
+    /** The strip under the eaves goes with the yard before it: 0 grass with a way to the door, 1 trodden earth, 2 flagstones. */
+    private void apron(Plot q, RoadTile.Way w, int kind, long seed) {
+        if (q.type.ownGround()) return;
+        for (int lz = 0; lz < Math.min(q.d, q.type.frontWall); lz++)
+            for (int lx = 0; lx < q.w; lx++) {
+                int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                boolean way = Math.abs(lx - q.enter) <= 1;
+                BlockState top = kind == 2 ? stones[w.order].flag() : kind == 0 && way ? stones[w.order].sett() : kind == 1 ? trodden(x, z, Math.abs(lx - q.enter) - 2.6, seed) : null;
+                if (top != null && l.at(x, z) == Layout.PLOT) l.o.column(x, z, q.gy, top, pals[w.order].rubble(), -1);
+            }
+    }
+
+    /** Ground of a farm's yard, {@code d} columns away from where people walk: bare earth that turns into grass, in patches. */
+    private static BlockState trodden(int x, int z, double d, long seed) {
+        double v = d / 3 + 1.5 * (Layout.noise(x, z, 4, seed + 2) - 0.5);
+        return Things.s(v < 0.12 ? Layout.noise(x, z, 2.7, seed + 3) < 0.4 ? Blocks.GRAVEL : Blocks.COARSE_DIRT : v < 0.42 ? Blocks.COARSE_DIRT : Blocks.GRASS_BLOCK);
     }
 
     /** A second building beside the first, {@code gap} columns away on its right (side 1) or left. */
@@ -369,19 +411,26 @@ final class RoadWorks {
         q.minZ = Math.min(z0, z1);
         q.seed = seed;
         if (!settle(q, a.gy, 2)) return null;
-        enter(q, pals[w.order]);
-        // the yard between them
-        for (int k = side > 0 ? a.w : -gap; k < (side > 0 ? a.w + gap : 0); k++)
-            for (int lz = 0; lz < Math.min(a.d, q.d); lz++) yard(a.wx(k, lz), a.wz(k, lz), a.gy, seed);
-        for (int k = 0; k < q.w; k++) for (int lz = -2; lz < 0; lz++) yard(q.wx(k, lz), q.wz(k, lz), q.gy, seed);
+        q.enter = enter(q, pals[w.order]);
+        apron(q, w, 1, seed);
+        // the yard between them, and the way from door to door: it climbs by half steps where one house stands higher
+        int to = side > 0 ? a.w + gap + q.enter : -gap - q.w + q.enter, k0 = Math.min(a.enter, to), k1 = Math.max(a.enter, to);
+        for (int k = Math.min(k0 - 3, side > 0 ? 0 : -gap); k <= Math.max(k1 + 3, a.w + (side > 0 ? gap : 0) - 1); k++) {
+            int c = side > 0 ? k - a.w + 1 : -k, dy = 2 * (q.gy - a.gy);
+            int lv = 2 * a.gy + (c <= 0 ? 0 : Integer.signum(dy) * Math.min(Math.abs(dy), c));
+            for (int lz = -5; lz < (c > 0 && c <= gap ? Math.min(a.d, q.d) : 0); lz++) {
+                double d = lz < 0 ? Math.hypot(Math.max(0, Math.max(k0 - k, k - k1)), lz + 2) - 1.4 : 0.25 * lz;
+                if (d < 5) yard(w, a.wx(k, lz), a.wz(k, lz), lv, d, seed);
+            }
+        }
         return q;
     }
 
-    private void yard(int x, int z, int y, long seed) {
-        if (!l.free(x, z) || Math.abs(t.ground(x, z) - y) > 3) return;
-        l.claim(x, z, Layout.YARD, 2 * y, 1000);
-        long h = SettlementIndex.mix(seed, x, z);
-        l.surface(x, z, Things.s((h & 7) < 3 ? Blocks.COARSE_DIRT : (h & 7) == 3 ? Blocks.DIRT_PATH : Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
+    private void yard(RoadTile.Way w, int x, int z, int lv, double d, long seed) {
+        BlockState s = trodden(x, z, d, seed);
+        if (l.free(x, z) && Math.abs(t.ground(x, z) - (lv >> 1)) <= 3) l.claim(x, z, (lv & 1) == 0 ? Layout.YARD : Layout.KERB, lv, (lv & 1) == 0 ? 1000 : w.order + 1);
+        else if (l.at(x, z) != Layout.YARD || s.is(Blocks.GRASS_BLOCK)) return;
+        l.surface(x, z, s, stones[w.order].settSlab(), Things.s(Blocks.DIRT));
     }
 
     /** A fenced field (or a pen with sheep) beside a building, on the natural ground. */
@@ -453,7 +502,7 @@ final class RoadWorks {
                         RoadTile.End g = q == 0 ? o.in : o.out;
                         if (g == null || g.bare == null || g.bare.id() != end.bare.id()) continue;
                         RoadNetwork.Link k = o.pass.link();
-                        all.add(new Things.Way(SettlementNames.of(q == 0 ? k.b : k.a), k.length() + (q == 0 ? k.b : k.a).coreRadius() + RoadNetwork.JOINT, o.r.heading(q == 0 ? Math.min(6, o.r.n - 1) : Math.max(0, o.r.n - 7)) + (q == 0 ? 0 : Math.PI)));
+                        all.add(to(k, q == 1, q == 0 ? 0 : k.length(), towards(o.r, q == 0 ? 0 : o.r.n - 1, q == 1)));
                         big |= o.cls() <= RoadNetwork.TRUNK;
                     }
                 long h = SettlementIndex.mix(end.bare.seed(), 0xC4055, 1);
@@ -579,14 +628,24 @@ final class RoadWorks {
             }
             if (o == null || !inner((int) w.r.x[i], (int) w.r.z[i], KEEP + 4)) continue;
             RoadNetwork.Link m = o.pass.link();
-            double oh = o.r.heading(oi), oa = o.arcAt(oi), wa = w.arcAt(i), wh = w.r.heading(Math.max(2, Math.min(w.r.n - 3, i)));
+            double oa = o.arcAt(oi), wa = w.arcAt(i);
             List<Things.Way> all = new ArrayList<>();
-            all.add(new Things.Way(SettlementNames.of(m.b), rest(m.b, m.length() - oa), oh));
-            all.add(new Things.Way(SettlementNames.of(m.a), rest(m.a, oa), oh + Math.PI));
-            if (e == 0) all.add(new Things.Way(SettlementNames.of(k.b), rest(k.b, k.length() - wa), wh));
-            else all.add(new Things.Way(SettlementNames.of(k.a), rest(k.a, wa), wh + Math.PI));
+            all.add(to(m, false, oa, towards(o.r, oi, false)));
+            all.add(to(m, true, oa, towards(o.r, oi, true)));
+            all.add(to(k, e == 1, wa, towards(w.r, i, e == 1)));
             post(w, i, all);
         }
+    }
+
+    /** Which way a road goes from one of its samples, as somebody at a signpost there sees it: to where it is fourteen blocks on; it may turn right behind the post. */
+    private static double towards(Route r, int i, boolean back) {
+        int j = i, end = back ? 0 : r.n - 1, by = back ? -1 : 1;
+        double far = 0;
+        while (j != end && far < 14) {
+            far += Math.hypot(r.x[j + by] - r.x[j], r.z[j + by] - r.z[j]);
+            j += by;
+        }
+        return far < 3 ? r.heading(i) + (back ? Math.PI : 0) : Math.atan2(r.z[j] - r.z[i], r.x[j] - r.x[i]);
     }
 
     /** A signpost near sample {@code i} of a road, on free ground beside the roads that meet there. */
@@ -613,8 +672,14 @@ final class RoadWorks {
         return true;
     }
 
-    private static double rest(SettlementIndex.Settlement s, double arc) {
-        return arc + s.coreRadius() + RoadNetwork.JOINT;
+    /** Blocks from a point of a road to the middle of the place at one of its ends. */
+    static double rest(RoadNetwork.Link k, boolean toA, double arc) {
+        return k.left(toA, arc) + (toA ? k.a : k.b).coreRadius() + RoadNetwork.JOINT;
+    }
+
+    /** What a signpost says on a road at a point of it: the place at its beginning or its end, how far, and where to. */
+    static Things.Way to(RoadNetwork.Link k, boolean toA, double arc, double angle) {
+        return new Things.Way(SettlementNames.sign(toA ? k.a : k.b), rest(k, toA, arc), k.about(toA, arc), angle);
     }
 
     // ================================================================================================= along the road
@@ -663,7 +728,7 @@ final class RoadWorks {
             int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * off), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * off), y = t.ground(x, z);
             if (!inner(x, z, KEEP) || !l.free(x, z) || l.taken(x, z) || Math.abs(y - w.r.y[i]) > 1.6) continue;
             boolean big = k.a.buildings() > k.b.buildings();
-            Things.milestone(l, x, z, y, Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5)), SettlementNames.of(big ? k.a : k.b), Things.distance(big ? rest(k.a, q * 250.0) : rest(k.b, k.length() - q * 250.0)), pal);
+            Things.milestone(l, x, z, y, Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5)), SettlementNames.sign(big ? k.a : k.b), Things.distance(rest(k, big, q * 250.0), k.about(big, q * 250.0)), pal);
         }
     }
 
@@ -747,15 +812,26 @@ final class RoadWorks {
         Palette pal = pals[w.order];
         if (!ditched(k, pal)) return;
         Route r = w.r;
-        for (int side = -1; side <= 1; side += 2)
-            for (int i = 0; i < 2 * r.n - 1; i++) {
-                double f = i / 2.0;
-                int a = (int) f, b = Math.min(r.n - 1, a + 1);
-                if (r.spanAt(a) != null || r.spanAt(b) != null || a < 3 && w.in != null && w.in.edge < 0 || a > r.n - 4 && w.out != null && w.out.edge < 0) continue;
-                double h = r.heading(a), off = r.p.half + 1.9, cx = r.x[a] + (f - a) * (r.x[b] - r.x[a]), cz = r.z[a] + (f - a) * (r.z[b] - r.z[a]), arc = w.arcAt(a) + (f - a) * w.rate;
-                int x = (int) Math.floor(cx - Math.sin(h) * side * off), z = (int) Math.floor(cz + Math.cos(h) * side * off), g = t.ground(x, z);
-                if (!l.free(x, z) || l.taken(x, z) || g > r.y[a] + 0.6 || g < r.y[a] - 1.6 || t.ground(x + 1, z) < g || t.ground(x - 1, z) < g || t.ground(x, z + 1) < g || t.ground(x, z - 1) < g) continue;
-                double over = Math.floorMod((int) Math.floor(arc) + side * 9, 41);
+        for (int side = -1; side <= 1; side += 2) {
+            int[][] at = new int[2 * r.n - 1][];
+            for (int i = 0; i < at.length; i++) at[i] = ditch(w, i, side);
+            // a short piece between two gaps would only be a pit; one that goes on in the next tile is left to its length there
+            double least = 16 / Math.max(0.1, w.rate) * 2;
+            for (int i = 0; i < at.length; ) {
+                if (at[i] == null) {
+                    i++;
+                    continue;
+                }
+                int from = i, last = i;
+                for (; i < at.length && i - last <= 8; i++) if (at[i] != null) last = i;
+                boolean on = from < 8 && w.in != null && w.in.edge >= 0 || last > at.length - 9 && w.out != null && w.out.edge >= 0;
+                if (!on && last - from < least) for (int e = from; e <= last; e++) at[e] = null;
+            }
+            for (int i = 0; i < at.length; i++) {
+                if (at[i] == null) continue;
+                int a = i / 2, x = at[i][0], z = at[i][1], g = t.ground(x, z);
+                if (l.taken(x, z)) continue;
+                double arc = w.arcAt(a) + (i / 2.0 - a) * w.rate, over = Math.floorMod((int) Math.floor(arc) + side * 9, 41);
                 if (over < 3) l.o.set(x, g - 1, z, pal.dressedSlab().setValue(net.minecraft.world.level.block.SlabBlock.TYPE, net.minecraft.world.level.block.state.properties.SlabType.TOP));
                 else {
                     double n = Layout.noise(x, z, 7, k.key), fine = u(k.key, x, z);
@@ -766,6 +842,19 @@ final class RoadWorks {
                 l.take(x, z);
                 l.claim(x, z, Layout.FENCE, 2 * g, 1000);
             }
+        }
+    }
+
+    /** Where the ditch runs beside a half step of a road, or null where there can be none. */
+    private int[] ditch(RoadTile.Way w, int i, int side) {
+        Route r = w.r;
+        double f = i / 2.0;
+        int a = (int) f, b = Math.min(r.n - 1, a + 1);
+        if (r.spanAt(a) != null || r.spanAt(b) != null || a < 3 && w.in != null && w.in.edge < 0 || a > r.n - 4 && w.out != null && w.out.edge < 0) return null;
+        double h = r.heading(a), off = r.p.half + 1.9, cx = r.x[a] + (f - a) * (r.x[b] - r.x[a]), cz = r.z[a] + (f - a) * (r.z[b] - r.z[a]);
+        int x = (int) Math.floor(cx - Math.sin(h) * side * off), z = (int) Math.floor(cz + Math.cos(h) * side * off), g = t.ground(x, z);
+        if (!l.free(x, z) || l.taken(x, z) || g > r.y[a] + 0.6 || g < r.y[a] - 1.6 || t.ground(x + 1, z) < g || t.ground(x - 1, z) < g || t.ground(x, z + 1) < g || t.ground(x, z - 1) < g) return null;
+        return new int[]{x, z};
     }
 
     private void rim(RoadTile.Way w, Edge e, int x, int z, double road, double arc, int side, Set<Long> seen) {

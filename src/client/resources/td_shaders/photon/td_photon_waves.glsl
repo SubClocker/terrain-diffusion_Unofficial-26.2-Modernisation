@@ -100,7 +100,7 @@ vec2 td_wave_p(vec2 scene_xz) {
     return vec2(cameraPositionInt.xz - a) + (cameraPositionFract.xz + scene_xz);
 }
 vec2 td_wave_world(vec2 scene_xz) {
-    return vec2(cameraPositionInt.xz) + (cameraPositionFract.xz + scene_xz);
+    return vec2(cameraPositionInt.xz - ivec2(uWorldOrigin.xz)) + (cameraPositionFract.xz + scene_xz);   // (as td_world_pos)
 }
 
 // --- hashing, noise ---------------------------------------------------------------------------------------

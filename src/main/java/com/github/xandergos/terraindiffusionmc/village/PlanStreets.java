@@ -277,13 +277,13 @@ abstract class PlanStreets extends PlanMarket {
                 double u = SettlementIndex.unit(SettlementIndex.mix(s.seed() + 9, x, z)), v = Layout.noise(x, z, 5, s.seed());
                 boolean slab = !edge && u < (v < 0.42 ? 0.06 : v < 0.5 ? 0.45 : 0.9);   // relaid here and there with the second stone, in patches; light stone in the kerb only
                 BlockState top = switch (q.kind) {
-                    case STONE -> edge ? stones.flag() : slab ? stones.other() : u > 1 - 0.1 * damp ? stones.mossy() : stones.sett();
+                    case STONE -> edge ? soft() ? stones.drain() : stones.flag() : slab ? stones.other() : u > 1 - 0.1 * damp ? stones.mossy() : stones.sett();
                     case TIMBER -> edge || k == f - 1 ? pal.planks() : paved ? stones.sett() : Things.s(Blocks.GRAVEL);
                     case RUBBLE -> edge ? stones.sett() : v < 0.3 ? Things.s(Blocks.DIRT_PATH) : u < 0.12 ? Things.s(Blocks.COBBLESTONE) : Things.s(Blocks.GRAVEL);
                     default -> edge ? Things.s(Blocks.COARSE_DIRT) : v < 0.4 ? Things.s(Blocks.GRAVEL) : Things.s(Blocks.DIRT_PATH);
                 };
                 BlockState half = switch (q.kind) {
-                    case STONE -> edge ? stones.flagSlab() : slab ? stones.otherSlab() : stones.settSlab();
+                    case STONE -> edge ? soft() ? stones.drainSlab() : stones.flagSlab() : slab ? stones.otherSlab() : stones.settSlab();
                     case TIMBER -> edge || k == f - 1 ? pal.woodSlab() : stones.settSlab();
                     default -> stones.settSlab();
                 };
@@ -295,7 +295,7 @@ abstract class PlanStreets extends PlanMarket {
     /** Builds what stands of a quay, as one would: its wall or piles from the bed up, the fill behind, then the surface. */
     void wall(Quay q) {
         // light stone does not darken where it is wet: there the foot of the wall is laid of a harder, darker one
-        boolean light = pal.rubbleStem().contains("sandstone") || pal.rubbleStem().contains("mud") || pal.rubbleStem().equals("diorite");
+        boolean light = soft();
         for (int a = q.a0; a <= q.a1; a++) {
             if (!q.at(a)) continue;
             int f = q.frontAt(a);
@@ -311,7 +311,7 @@ abstract class PlanStreets extends PlanMarket {
                     int over = y - q.waterY + 1;
                     double wetness = Stonework.damp(pal, over + 1, q.sea, false, 0);
                     l.o.set(x, y, z, switch (q.kind) {
-                        case STONE -> light && edge && over <= 1 && y >= q.waterY - 3 ? foot(x, y, z, over) : edge || open ? Stonework.block(pal, edge && over >= 0 ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.3) : pal.rubble();
+                        case STONE -> light && edge && over <= 1 && y >= q.waterY - 3 ? foot(x, y, z, over) : edge || open ? Stonework.block(pal, edge && over >= 0 && !light ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.3) : pal.rubble();
                         case RUBBLE -> edge || open ? Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.5) : pal.rubble();
                         case TIMBER -> !edge ? pal.rubble() : post ? pal.log() : pal.planks();
                         default -> !edge ? Things.s(Blocks.DIRT) : post ? pal.log() : Things.s(Blocks.PACKED_MUD);
@@ -323,7 +323,32 @@ abstract class PlanStreets extends PlanMarket {
                 for (int y = y1 + (L & 1); y < Math.max(y1 + 4, t.g[i] + 1); y++) l.o.set(x, y, z, Overlay.AIR);
             }
         }
+        if (q.kind == Quay.Kind.STONE || q.kind == Quay.Kind.RUBBLE) footing(q);
         l.o.stage = 0;
+    }
+
+    /** What is left of the bank between a wall and the water: large stones thrown before its foot, turf only close to the wall. */
+    private void footing(Quay q) {
+        l.o.stage = 1;
+        for (int a = q.a0; a <= q.a1; a++) {
+            if (!q.at(a)) continue;
+            int f = q.frontAt(a), n = 1;
+            while (n < 6 && t.in(q.px(a, f + n), q.pz(a, f + n)) && !t.wet(q.px(a, f + n), q.pz(a, f + n))) n++;
+            if (n == 6 || !t.in(q.px(a, f + n), q.pz(a, f + n))) continue;   // no water there
+            for (int k = 1; k < n; k++) {
+                int x = q.px(a, f + k), z = q.pz(a, f + k), i = t.i(x, z), g = t.g[i];
+                if (l.kind[i] != Layout.NONE && l.kind[i] != Layout.BANK || l.trunk(x, z) || g > q.yAt(a) || g < q.waterY - 1) continue;
+                double u = SettlementIndex.unit(SettlementIndex.mix(s.seed() + 23, x, z));
+                boolean turf = k < n - 1 && u < 0.3 && !pal.arid();
+                for (int y = g - 1; y > g - 4; y--) if (y < g - 1 || !turf) l.o.set(x, y, z, foot(x, y, z, y - q.waterY + 1));
+                if (!turf) l.o.set(x, g, z, Overlay.AIR);
+            }
+        }
+    }
+
+    /** Whether the local stone is a soft and light one, of which nobody builds kerbs or what stands in water. */
+    boolean soft() {
+        return pal.rubbleStem().contains("sandstone") || pal.rubbleStem().contains("mud") || pal.rubbleStem().equals("diorite");
     }
 
     /** A stone of the dark foot of a quay wall, mossy at the water's level. */
@@ -865,6 +890,8 @@ abstract class PlanStreets extends PlanMarket {
     /** Old property lines, wet spots and big trees that nobody remembers: what bends a street on level ground. */
     private float streetCost(int x, int z) {
         byte k = l.at(x, z);
+        // nobody gets onto the ramp of a bridge from its side: the way goes round before it
+        if (k == Layout.BRIDGE && l.lv[t.i(x, z)] > 2 * t.g[t.i(x, z)] + 2) return Float.POSITIVE_INFINITY;
         if (k != Layout.NONE) return Layout.walk(k) ? 0f : Float.POSITIVE_INFINITY;
         if (bendsOf != t) {
             bendsOf = t;
@@ -1017,6 +1044,13 @@ abstract class PlanStreets extends PlanMarket {
         // no lane rises more than a half step a block, no path more than a stair
         if (rank > 0 && link == null && !Double.isNaN(ay) && !Double.isNaN(by) && r.spans.isEmpty() && Math.abs(by - ay) > (rank == 1 ? 0.55 : 0.7) * r.length() + 0.5) return null;
         if (link == null && !through(r) && rank > 0) return null;
+        // a rill of a block or two slips through between the points of the search: boards over it
+        boolean wet = false;
+        for (int i = 1; i < r.n - 1 && r.deck == null && !wet; i++) {
+            int x = (int) Math.floor(r.x[i]), z = (int) Math.floor(r.z[i]);
+            wet = t.in(x, z) && t.wet(x, z) && r.spanAt(i) == null && !l.walkable(x, z);
+        }
+        if (wet) r.decks(t);
         r.grade(t, ay, by);
         int own = ways.size() + 1;
         Bridges.boards(l, r, r.p.half >= 3.2 ? 3 : r.p.half >= 2 ? 2 : 1, cls <= RoadNetwork.TRUNK || wealth > 0.5, pal, s.seed());
