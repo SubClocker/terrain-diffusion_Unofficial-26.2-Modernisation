@@ -392,6 +392,7 @@ def rapidsCheck = tasks.register('rapidsCheck', JavaExec) {
 check.dependsOn rapidsCheck
 
 // A small village with its fields, drawn chunk by chunk on made-up ground: no drawing may look beyond its chunk or break off, no herd get out, every door have a way to it.
+// At the end no seedling may come up by itself on a country road or right beside it (ClearAirCheck, a part of it).
 def villageCheck = tasks.register('villageCheck', JavaExec) {
     group = 'verification'
     description = 'Fails when a village is drawn wrongly on made-up ground.'
