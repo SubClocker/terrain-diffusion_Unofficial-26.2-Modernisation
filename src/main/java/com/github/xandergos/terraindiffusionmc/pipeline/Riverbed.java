@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 
@@ -203,7 +204,7 @@ public final class Riverbed {
             if (!still) {
                 // (a reach without its discharge at hand: from its width, w = 8 sqrt Q)
                 float q = r.discharge != null ? r.discharge[k] : r.halfWidth[k] * r.halfWidth[k] / 16f;
-                pr.speed[k] = RiverHydraulics.meanSpeed(q, 2f * r.halfWidth[k], s, d, r.mouth ? end - al[k] : -1.0, 0.667 * r.depth[k]);
+                pr.speed[k] = RiverHydraulics.meanSpeed(q, 2f * r.halfWidth[k], s, d, r.mouth ? end - al[k] : -1.0, (ExactPlaces.on() ? 6 / 7.0 : 0.667) * r.depth[k]); // (the bed of a metre world is h (1 - u^6))
             }
         }
         if (!still) graded(pr.d50, r);

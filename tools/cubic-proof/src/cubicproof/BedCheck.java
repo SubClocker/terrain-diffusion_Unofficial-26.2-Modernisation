@@ -43,6 +43,8 @@ final class BedCheck {
         }
         String[] places = at.split(";");
         ByteBuffer all = ByteBuffer.allocate(places.length * 3 * 2 * 65_536);
+        java.util.BitSet bars = new java.util.BitSet(); // (standing out of the water: part of the bed, not of the bank)
+        int[] none = new int[4]; // columns marked as water with no block of it: ground as high as the water, higher; standing water, running
         for (String p : places) {
             int x0 = Integer.parseInt(p.split(",")[0]) & ~255, z0 = Integer.parseInt(p.split(",")[1]) & ~255;
             HeightmapData d = LocalTerrainProvider.getInstance().fetchHeightmap(z0, x0, z0 + 256, x0 + 256);
@@ -50,6 +52,12 @@ final class BedCheck {
                 all.putShort(d.heightmap[k >> 8][k & 255]);
                 all.putShort(d.water == null ? HeightmapData.NO_WATER : d.water[k >> 8][k & 255]);
                 all.putShort(d.speed == null ? 0 : (short) (d.speed[k >> 8][k & 255] & 255));
+                int h = d.heightmap[k >> 8][k & 255], w = d.water == null ? HeightmapData.NO_WATER : d.water[k >> 8][k & 255], f = d.flow == null ? 0 : d.flow[k >> 8][k & 255] & 0xffff;
+                if (w == HeightmapData.NO_WATER && f == 1) bars.set(all.position() / 6 - 1);
+                if (w != HeightmapData.NO_WATER && HeightConverter.convertToMinecraftHeight((short) h) >= HeightConverter.convertToMinecraftHeight((short) w)) {
+                    none[h == w ? 0 : 1]++;
+                    none[(f & 255) == 0 ? 2 : 3]++;
+                }
             }
             System.out.printf("[bed] tile %d, %d made%n", x0, z0);
         }
@@ -57,7 +65,7 @@ final class BedCheck {
         if (System.getProperty("td.before") == null) return;
         ShortBuffer now = ByteBuffer.wrap(all.array()).asShortBuffer(), old = ByteBuffer.wrap(Files.readAllBytes(Path.of(System.getProperty("td.before")))).asShortBuffer();
         if (now.capacity() != old.capacity()) throw new IllegalStateException("not the same tiles");
-        long wet = 0, bank = 0, level = 0, raised = 0, lowered = 0, dry = 0, shallow = 0, depthNow = 0, depthOld = 0, fastNow = 0, fastOld = 0, deepNow = 0, deepOld = 0, runs = 0, dryOld = 0;
+        long wet = 0, bank = 0, level = 0, raised = 0, lowered = 0, dry = 0, shallow = 0, bar = 0, barMost = 0, depthNow = 0, depthOld = 0, fastNow = 0, fastOld = 0, deepNow = 0, deepOld = 0, runs = 0, dryOld = 0;
         long[] hist = new long[40], before = new long[40];
         boolean spoil = Boolean.getBoolean("td.spoil");
         for (int k = 0; k < now.capacity() / 3; k++) {
@@ -65,7 +73,12 @@ final class BedCheck {
             if (spoil && k % 65_536 == 777) g += 1;
             if (w != w0) level++;
             if (w == HeightmapData.NO_WATER) {
-                if (g != g0) bank++;
+                if (g != g0) {
+                    if (bars.get(k)) {
+                        bar++;
+                        barMost = Math.max(barMost, Math.abs(g - g0));
+                    } else bank++;
+                }
                 continue;
             }
             if (spoil && wet == 500) g = w;
@@ -86,6 +99,8 @@ final class BedCheck {
             fastOld += s0;
         }
         System.out.printf("[bed] %d tiles, %d columns with water: water level differs in %d, ground outside the water in %d; bed not under its water in %d (before %d), exactly one block deep in %d; %d with running water%n", places.length, wet, level, bank, dry, dryOld, shallow, runs);
+        System.out.printf("[bed] of %d columns of bars that stand out of the water %d changed, by %d m at most; marked as water without a block of it: %d with the ground as high as the water, %d higher; %d of them standing, %d running%n",
+                bars.cardinality(), bar, barMost, none[0], none[1], none[2], none[3]);
         System.out.printf("[bed] bed higher in %d, lower in %d columns; depth on average %.2f m (before %.2f), deepest %d m (before %d); speed code on average %.1f (before %.1f)%n", raised, lowered,
                 depthNow / (double) wet, depthOld / (double) wet, deepNow, deepOld, fastNow / (double) wet, fastOld / (double) wet);
         System.out.println("[bed] columns by depth in blocks, now " + java.util.Arrays.toString(hist) + ", before " + java.util.Arrays.toString(before));
