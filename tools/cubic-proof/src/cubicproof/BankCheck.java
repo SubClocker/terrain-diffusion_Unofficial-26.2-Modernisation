@@ -14,11 +14,13 @@ final class BankCheck {
         BedCheck.open();
         Class<?> climate = Class.forName(RiverbedFeature.class.getName() + "$Climate");
         Method damp = RiverbedFeature.class.getDeclaredMethod("damp", int.class, int.class, float.class, int.class), hash = RiverbedFeature.class.getDeclaredMethod("hash", long.class, int.class, int.class, int.class),
-                kind = RiverbedFeature.class.getDeclaredMethod("dampGround", climate, float.class, float.class);
+                kind = RiverbedFeature.class.getDeclaredMethod("dampGround", climate, float.class, float.class),
+                now = RiverbedFeature.class.getDeclaredMethod("dampKind", climate, int.class, int.class);
         var patch = RiverbedFeature.class.getDeclaredField("PATCH");
         damp.setAccessible(true);
         hash.setAccessible(true);
         kind.setAccessible(true);
+        now.setAccessible(true);
         patch.setAccessible(true);
         var noise = (com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite) patch.get(null);
         int long_ = 20_000, wide = 11;
@@ -33,7 +35,7 @@ final class BankCheck {
                     for (int x = 0; x < long_; x++) {
                         boolean yes = way == 0 ? (boolean) damp.invoke(null, x, d, (float) d, 1) : (float) hash.invoke(null, 1L, x, d, 6) < (d <= 4 ? 0.9f : d <= 8 ? 0.6f : 0.3f);
                         if (yes) is++;
-                        on[d - 1][x] = yes ? ((BlockState) kind.invoke(null, cl, noise.at(x, d), 0f)).getBlock() : null;
+                        on[d - 1][x] = yes ? ((BlockState) (way == 0 ? now.invoke(null, cl, x, d) : kind.invoke(null, cl, noise.at(x, d), 0f))).getBlock() : null;
                     }
                 }
                 long runs = 0, all = 0, alone = 0;
