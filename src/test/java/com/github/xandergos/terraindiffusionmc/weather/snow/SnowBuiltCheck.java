@@ -427,6 +427,24 @@ public class SnowBuiltCheck {
         ok(most == 1 && shut == 0, "over " + at.cardinality() + " hollows lies " + most + " layer, and " + shut + " steps beside them can no longer be walked");
     }
 
+    /** Leaves that grew into the snow on the ground: the ground under them loses its white side with the next snow, or when it thaws. */
+    private static void boughs() {
+        int[] white = new int[2];
+        for (int k = 0; k < 2; k++) {
+            Place a = new Place();
+            a.on(0, 0.5);
+            for (int x = 3; x < 13; x++) a.put(x, hill(x, 6) + 1, 6, Blocks.SPRUCE_LEAVES.defaultBlockState());
+            if (k == 1) a.on(0.5, 0.75);
+            else a.on(0.5, 0);
+            for (int c = 0; c < 256; c++) {
+                int x = c & 15, z = c >> 4, y = hill(x, z);
+                boolean snow = a.at(new BlockPos(x, y + 1, z)).is(Blocks.SNOW);
+                if (a.at(new BlockPos(x, y, z)).getValue(net.minecraft.world.level.block.SnowyBlock.SNOWY) != snow) white[k]++;
+            }
+        }
+        ok(white[0] + white[1] == 0, "leaves grew into deep snow over 10 columns: " + white[0] + " of them have a white side after the thaw, " + white[1] + " after two more layers of snow");
+    }
+
     private static void saved() {
         Place a = new Place();
         a.on(0, 0.5);
@@ -506,6 +524,7 @@ public class SnowBuiltCheck {
         sinceBuilt();
         bushes();
         hollows();
+        boughs();
         saved();
         System.out.println(fails == 0 ? "ALL PASS" : fails + " FAILED");
         if (fails > 0) System.exit(1);

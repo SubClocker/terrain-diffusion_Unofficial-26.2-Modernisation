@@ -620,6 +620,8 @@ public final class SnowBlocks {
                 // no deeper than it can have grown among them
                 int hides = SnowRules.hides(at);
                 if (hides == 0 || want < hides) {
+                    // (a tree that grew into the snow has left the ground's side white)
+                    under(x, y, z, false);
                     snow.leave(x & 15, z & 15, y, 0);
                     return;
                 }
