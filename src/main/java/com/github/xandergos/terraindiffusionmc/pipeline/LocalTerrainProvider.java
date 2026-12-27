@@ -147,7 +147,12 @@ public final class LocalTerrainProvider {
         t.setDaemon(true);
         return t;
     });
-    /** {@link Job} priorities: lower runs first. */
+    /**
+     * {@link Job} priorities: lower runs first. AHEAD is what nobody has asked for yet (deltas grown before a tile needs
+     * them): it stays the last of all, also behind the distant view, starts only when nothing else waits and gives way to
+     * anything before the next window of a model. Any other priority may be put in between, as long as AHEAD keeps the
+     * highest number and what somebody waits for stays below BACKGROUND.
+     */
     private static final int INTERACTIVE = 0, TILE = 1, BEHIND = 2, BACKGROUND = 3, AHEAD = 4;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
     /** The task the inference thread is at; no other thread looks at it. */

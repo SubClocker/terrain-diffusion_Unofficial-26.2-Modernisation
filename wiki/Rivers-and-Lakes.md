@@ -739,6 +739,11 @@ versions 1 to 3 keep the mouths they have (`feature_versions` key `deltas`).
   3.8 km beyond it; a lagoon that runs on further counts as open. Two large rivers that reach the same lagoon in different
   cells may cut an outlet each. Lagoons with two outlets exist, so this stays. In older worlds the outlet is one block deep.
   Rivers under 40 m³/s cut none. A river that ends in a lagoon builds no delta in it.
+- To mend after preview 39: a river mouth without a delta widens within its own drainage cell only. Where the river comes
+  into that cell less than about a kilometre before the sea, it is suddenly wider at the cell's border, with a straight edge.
+  Measured on real ground: 164 m of half width before the border and 294 m after it, for a river of 1,479 m³/s.
+- To mend after preview 39: here and there a single column of a brook lies one block lower than the water before and after it. The
+  rule that keeps water from standing more than 2 m over a low bank judges each column alone and lowers just that one.
 - To do after preview 39: a delta at the head of a bay. A river whose mouth lies in an inlet, with less than 12 % water within
   its delta's reach, gets no delta today, however much sand it brings (the 12 % is this mod's own figure). A real river
   fills such an inlet from its head. It would fill the water nearest to its mouth first and go outwards along the inlet, up
