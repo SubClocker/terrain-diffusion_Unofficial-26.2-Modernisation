@@ -48,6 +48,14 @@ public final class WorldOriginCheck {
             }
             check(now <= 0.07 && (at > 1e6 || now == before), String.format(java.util.Locale.ROOT, "%.0f blocks out a point is off by up to %.4f blocks, was %.4f", at, now, before));
         }
+        // what the mod itself hands to the shaders: a place up to 300 blocks from the camera, on both axes
+        double handed = 0;
+        for (int i = 0; i < 100_000; i++) {
+            double cx = (r.nextDouble() - 0.5) * 4e7, cz = (r.nextDouble() - 0.5) * 4e7, x = cx + (r.nextDouble() - 0.5) * 600, z = cz + (r.nextDouble() - 0.5) * 600;
+            WorldOrigin.follow(cx, cz);
+            handed = Math.max(handed, Math.max(Math.abs((double) WorldOrigin.fromX(x) + WorldOrigin.x() - x), Math.abs((double) WorldOrigin.fromZ(z) + WorldOrigin.z() - z)));
+        }
+        check(handed <= 0.07, String.format(java.util.Locale.ROOT, "a place handed to the shaders is off by up to %.4f blocks, 20 million blocks out as well", handed));
         if (bad > 0) System.exit(1);
     }
 }

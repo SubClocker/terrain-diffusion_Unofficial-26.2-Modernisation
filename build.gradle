@@ -281,6 +281,16 @@ def exactPlacesCheck = tasks.register('exactPlacesCheck', JavaExec) {
 }
 check.dependsOn exactPlacesCheck
 
+// The place near the camera that the shaders count from: still near the middle, exact far out (under a second).
+def worldOriginCheck = tasks.register('worldOriginCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the origin the shaders count from moves needlessly, or places counted from it are coarse far out.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.shader.WorldOriginCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn worldOriginCheck
+
 // The water of a metre world's small streams lies below both banks, whichever way they end (a second, on made-up ground).
 def brookLevelsCheck = tasks.register('brookLevelsCheck', JavaExec) {
     group = 'verification'
