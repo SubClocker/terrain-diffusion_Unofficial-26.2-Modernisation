@@ -55,7 +55,7 @@ public enum BuildingType {
     /** What stands by a road to stop at: 0 an open chapel, 1 a light in a niche, 2 a chapel with a porch, 3 a round one, 4 a spring under a roof. */
     WAYSIDE_CHAPEL(Siting.ROADSIDE, 9, sizes(5, 7, 3, 3, 5, 9, 9, 10, 5, 5), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Small chapel (hamlets and small villages). */
-    CHAPEL(Siting.CENTRE, 15, sizes(9, 13, 7, 9, 9, 11), sleeps(0, 0, 0), plot(1, 6, false, (char) 0)),
+    CHAPEL(Siting.CENTRE, 15, sizes(9, 13, 7, 9, 9, 11, 9, 13), sleeps(0), plot(1, 6, false, (char) 0)),
     /** Parish church; the larger one stands in a walled churchyard. Fronts the square or the main street. */
     CHURCH(Siting.CENTRE, 40, sizes(11, 17, 13, 21, 15, 25, 19, 27, 21, 33), sleeps(0, 0, 0, 0, 0), plot(1, 0, false, (char) 0)),
     /** Church of a town, with aisles and a high tower: on the main square or beside it. */
@@ -183,7 +183,13 @@ public enum BuildingType {
     /** Racks, chests and the grinding bench behind thick walls. */
     ARMOURY(Siting.PLOT, 9, sizes(9, 8, 11, 9, 7, 7), sleeps(0), plot(1, 0, true, (char) 0)),
     /** A small warm room for the watch. */
-    GUARDROOM(Siting.PLOT, 8, sizes(7, 7, 9, 8, 8, 7), sleeps(1), plot(1, 0, true, (char) 0));
+    GUARDROOM(Siting.PLOT, 8, sizes(7, 7, 9, 8, 8, 7), sleeps(1), plot(1, 0, true, (char) 0)),
+    /** Burial ground at the edge of a village or beside its church: a plain yard, one with a chapel, a large one. {@link BuildingSite#settlementSize} says how far it has filled. */
+    BURIAL_GROUND(Siting.EDGE, 9, sizes(13, 13, 15, 19, 21, 27), sleeps(0), plot(1, 0, false, (char) 0)),
+    /** Chapel on the hill above a village, on natural ground that rises (or falls) up to ten blocks from the lane at its front, with a path of steps. */
+    HILL_CHAPEL(Siting.HIGH_EDGE, 14, sizes(13, 25, 15, 27), sleeps(0), plot(0, 0, false, (char) 0)),
+    /** Overgrown walls of an older church, alone some way outside a village; nobody lives or works there. */
+    OLD_CHURCH(Siting.EDGE, 11, sizes(11, 17, 15, 23), sleeps(0), plot(0, 0, false, (char) 0));
 
     /** Where in a settlement a type is sited (the planner's rule; see {@code SettlementPlanner}). */
     public enum Siting {
@@ -311,7 +317,7 @@ public enum BuildingType {
     }
 
     /** Stands on foundations of its own in the water or on a rock, so its plot is not levelled for it. */
-    public boolean ownGround() { return this == LIGHTHOUSE || this == HARBOUR_LIGHT || this == ROCK_LIGHT || this == LANDING; }
+    public boolean ownGround() { return this == LIGHTHOUSE || this == HARBOUR_LIGHT || this == ROCK_LIGHT || this == LANDING || this == HILL_CHAPEL; }
 
     /** Counted as a building of the settlement's size (street furniture and yard sheds are not). */
     public boolean counts() {

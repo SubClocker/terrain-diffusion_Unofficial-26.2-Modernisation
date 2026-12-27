@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+
 /**
  * Beaches and coasts of {@link com.github.xandergos.terraindiffusionmc.world.WorldCoast#BEACHES coast
  * version 1}: the last height step of a tile (after the rivers and the ground detail), plus the per-column
@@ -481,22 +483,12 @@ public final class CoastStep {
         // per native pixel parameter planes (and the slow noises, sampled once per native pixel)
         float[] pE = new float[RH * RW], pU = new float[RH * RW], pOpen = new float[RH * RW], pBack = new float[RH * RW];
         float[] pSed = new float[RH * RW], pCrest = new float[RH * RW], pVolc = new float[RH * RW];
-        long lastG = Long.MIN_VALUE;
-        boolean lastVolc = false;
         for (int r = 0; r < RH * RW; r++) {
             float mx = (nj0 + rj0 + r % RW + 0.5f) * 30f, mz = (ni0 + ri0 + r / RW + 0.5f) * 30f;
             if (Math.abs(dn[r]) <= REACH_PX + 2) {
                 pSed[r] = N_SED.GetNoise(mx, mz);
                 pCrest[r] = N_CREST.GetNoise(mx, mz);
-                // black sand where the bedrock is volcanic (the province the geology uses) or the ground is geothermal
-                // (the province, ~22 km cells, is read once per 4 x 4 native pixels)
-                int gi = (ni0 + ri0 + r / RW) >> 2, gj = (nj0 + rj0 + r % RW) >> 2;
-                long gk = ((long) gi << 32) ^ (gj & 0xffffffffL);
-                if (gk != lastG) {
-                    lastG = gk;
-                    lastVolc = BiomeClassifier.province(((gj << 2) + 2) * 30.0, ((gi << 2) + 2) * 30.0) == BiomeClassifier.Province.VOLCANIC;
-                }
-                pVolc[r] = lastVolc || BiomeClassifier.volcanicIntensity(mx, mz) > 0.55f ? 1f : 0f;
+                pVolc[r] = BiomeClassifier.blackSand(mx, mz) ? 1f : 0f;
             }
             int q = nearQ[r];
             if (q < 0) { pE[r] = 0f; pU[r] = 0.3f; pOpen[r] = 0f; pBack[r] = 99f; continue; }
@@ -530,7 +522,7 @@ public final class CoastStep {
                 float g = elev[idx];
                 xs[idx] = Float.NaN;
                 // native coordinates of the block centre
-                float u = (bz + 0.5f) / scale - 0.5f - ni0 - ri0, v = (bx + 0.5f) / scale - 0.5f - nj0 - rj0;
+                float u = ExactPlaces.pixel(bz, scale, ni0) - ri0, v = ExactPlaces.pixel(bx, scale, nj0) - rj0;
                 lw.set(RH, RW, u, v);
                 float dnat = lw.of(dn);
                 if (dnat > REACH_PX + 1 || dnat < -(OFFSHORE_M / 30f + 1)) continue;
@@ -577,7 +569,7 @@ public final class CoastStep {
                 float Hd = (3f + 7f * U) * vegF * eF * (1f + 0.22f * lw.of(pCrest));
                 float Wd = 40f + 8f * Hd;
                 float xc = 0.33f * Wd;
-                float HdLoc = x > Wb && x < Wb + Wd ? Hd + 0.12f * Hd * N_DUNE.GetNoise(bx * blockM, bz * blockM) : Hd;
+                float HdLoc = x > Wb && x < Wb + Wd ? Hd + 0.12f * Hd * N_DUNE.at(bx * (double) blockM, bz * (double) blockM) : Hd;
                 float zSand = compose(g, x, hb, tanB, Wf, Wb, HdLoc, Wd, xc);
                 // ---- shingle profile ----
                 float zSh = g;

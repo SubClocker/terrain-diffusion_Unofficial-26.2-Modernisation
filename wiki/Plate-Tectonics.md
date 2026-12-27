@@ -16,7 +16,7 @@ Related pages: [[Terrain and Scales]] · [[Geology]] · [[Rivers and Lakes]]
 ## What is simulated
 
 Everything runs once, when the world's planet map is built, on a grid of about 30 km cells (1296 x 651 cells over
-the sphere, wrapping east-west). It takes a few seconds and is not saved: it is rebuilt from the seed each time.
+the sphere, wrapping east-west). The finished map is kept with the world, see [Kept with the world](#kept-with-the-world).
 
 ### Plates and their motions
 
@@ -407,6 +407,19 @@ The sea floor of Earth 3997601788640906987 (plates on):
 | Building the planet | 17.0 s (17.2 s before) | |
 | Abyssal hills at the native scale | 0.15-0.18 s per 1024 x 1024 tile of ocean | |
 
+## Kept with the world
+
+When the planet map of a new world is finished, it is written to `terrain-diffusion/planet/map.bin` in the world's folder,
+in the background and on the lowest priority. The file is about 21 MB. The next time the world is opened, the map is read
+from it, which takes about 1.5 seconds of processor time instead of about 40, and about 160 MB of memory instead of 650. It
+is the same map, number for number.
+
+You can delete the file at any time: the map is then made and written again. The same happens by itself when the file is
+damaged, when the seed or a setting that shapes the planet has changed, and after an update of the mod that changes how
+planets are made. If the file cannot be written, for example because the disk is full, the log says so and the game goes on.
+
+The map explorer's previews of other seeds are not kept.
+
 ## Limits
 
 - The continents come first and the plates are fitted to them, not the other way round: the simulation does not move
@@ -421,7 +434,7 @@ The sea floor of Earth 3997601788640906987 (plates on):
 - The large volcano in a volcanic field and the stepped edges of a flood basalt are softened by the terrain model.
 - Building a planet takes about 20 s on a quiet 4-core machine (up to 27 s on a busy one), against about 11 s with
   the placed relief: the plates 4-5 s, the sea floor 1.5-2 s, the platform 0.5 s, the erosion run 3-3.5 s. It is
-  done once, when the world loads.
+  done once for a world; later the finished map is read.
 - The platform's erodibility was set once, on one Earth world; the Supercontinent comes out lower (19 % of its land
   above 1,000 m against Earth's 27 %): its interior is mostly old craton, and the dynamic topography only knows the
   slabs, not the heat a supercontinent traps under itself (Gurnis 1988), which would lift it.

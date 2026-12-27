@@ -348,6 +348,11 @@ public final class RoadBook {
         return in.readNBytes((int) n);
     }
 
+    /** Blocks along the side of what one file holds. */
+    static int regionBlocks() {
+        return Terrain.size() * SIDE;
+    }
+
     private static int part(int x) {
         return Math.floorDiv(x, Terrain.size() * SIDE);
     }
@@ -385,6 +390,7 @@ public final class RoadBook {
         SettlementStore.save('w', part(x), part(z), h, out -> {
             List<Entry> l = new ArrayList<>(g.others);
             for (byte k = 0; k < g.all.size(); k++) for (Map.Entry<Long, byte[]> e : g.of(k).entrySet()) l.add(new Entry(k, e.getKey(), e.getValue()));
+            l.sort(java.util.Comparator.comparingInt(Entry::kind).thenComparingLong(Entry::id));   // (the same roads make the same file, whichever were asked for first)
             out.writeInt(l.size());
             for (Entry r : l) {
                 out.writeByte(r.kind);
@@ -393,6 +399,55 @@ public final class RoadBook {
                 out.write(r.bytes);
             }
         });
+    }
+
+    /** Whether a road, an inn beside one, a settlement or a way to a gate that is written down in a file lies in a box. Asks for no list. */
+    static boolean kept(DataInputStream in, SavedThings.Box b) throws IOException {
+        for (int n = in.readInt(); n > 0; n--) {
+            byte kind = in.readByte();
+            long id = in.readLong();
+            DataInputStream e = new DataInputStream(new ByteArrayInputStream(bytes(in, in.readInt())));
+            if (switch (kind) {
+                case TILE -> {
+                    int T = Terrain.size();
+                    double x = (id >> 32) * (double) T, z = (int) id * (double) T;
+                    yield b.near(x, z, x + T, z + T, VERGE) && tile(e, b);
+                }
+                case PLACE -> {
+                    if (e.readInt() == 0) yield false;
+                    e.readUTF();
+                    long x = number(e), z = number(e);
+                    number(e);
+                    number(e);
+                    yield b.near(x, z, number(e));
+                }
+                case WALK -> e.available() > 0 && along(line(e, false), b);
+                default -> throw new IOException("an entry of a kind that is not known");
+            }) return true;
+        }
+        return false;
+    }
+
+    /** Blocks beside the middle of a road that still belong to it, and round the door of an inn. */
+    private static final int VERGE = 12, INN = 24;
+
+    private static boolean tile(DataInputStream in, SavedThings.Box b) throws IOException {
+        for (long n = number(in); n > 0; n--) {
+            DataInputStream o = part(in);
+            byte whose = o.readByte();
+            if (whose != PLANNED && whose != TO_GATE) return true;   // (somebody's road, of a form that is not known)
+            o.skipNBytes(9);   // which road, and its class
+            number(o);
+            o.skipNBytes(8);
+            if (o.readBoolean() && along(line(o, false), b)) return true;
+        }
+        for (BlockPos p : doors(in)) if (b.near(p.getX(), p.getZ(), INN)) return true;
+        return false;
+    }
+
+    private static boolean along(double[][] line, SavedThings.Box b) {
+        for (int i = 0; i < line[0].length; i++) if (b.near(line[0][i], line[1][i], VERGE)) return true;
+        return false;
     }
 
     // ------------------------------------------------------------------ lines as bytes

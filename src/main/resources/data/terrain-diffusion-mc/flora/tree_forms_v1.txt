@@ -207,3 +207,9 @@ almond like=apple outline=dome wood=dark_oak leaves=cherry_leaves,azalea_leaves,
 orange like=apple leaves=dark_oak_leaves,flowering_azalea_leaves,0.12 h=3.6,5.2 trunk=3.2 base=0.26,0.32 radius=0.48,0.4 crooked=0.25 lean=0.2 depth=5 leaf=1.1,0.9,0.95 ragged=0.03 full=1 years=18 life=100
 mulberry like=oak outline=dome h=6,9 trunk=7.5 base=0.3,0.4 radius=0.52,0.4 leader=0 up=0.05 crooked=0.6 leaf=1.3,1.0,0.88 ragged=0.12 full=0.9 years=40 life=250
 fig_tree arch=multi outline=dome wood=pale_oak leaves=jungle_leaves h=3,5.4 trunk=3.6 stems=2,4 splay=0.6 base=0.2,0.3 radius=0.72,0.55 leader=0.2 up=0 crooked=0.7 lean=0.6 depth=3 spacing=1.6 leaf=1.3,0.8,0.8 ragged=0.2 roots=2,1 years=20 life=100
+# trees in the paving of a street, trained up when young: the first boughs over a loaded wagon, the crown narrow
+linden_street like=linden_pollard h=9.5,11 base=0.62,0.64 radius=0.26,0.24
+plane_street like=plane_pollard h=9.5,11.5 base=0.62,0.64 radius=0.29,0.26
+cherry_street like=cherry h=9.5,10.5 base=0.62,0.64 radius=0.3,0.27 crooked=0.12 lean=0
+pear_street like=pear h=9.5,11 base=0.6,0.62 radius=0.2,0.18 crooked=0.12 lean=0
+mulberry_street like=mulberry h=9.5,10.5 base=0.62,0.64 radius=0.3,0.27 crooked=0.25

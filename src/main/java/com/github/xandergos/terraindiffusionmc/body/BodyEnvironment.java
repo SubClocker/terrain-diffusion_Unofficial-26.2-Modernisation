@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.body;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyInputs;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyPhysics;
 import com.github.xandergos.terraindiffusionmc.body.core.Clothing;
+import com.github.xandergos.terraindiffusionmc.body.core.FeltIndex;
 import com.github.xandergos.terraindiffusionmc.body.core.Psychro;
 import com.github.xandergos.terraindiffusionmc.body.core.Radiant;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
@@ -63,7 +64,7 @@ public final class BodyEnvironment {
         public String place = "outdoors";
         public boolean indoor, inWater, sheltered;
         public double outdoorTa = Double.NaN;
-        public double openWind, windFactor = 1, moving, gust;
+        public double openWind, windFactor = 1, moving;
         public double svf, sunFactor, sunAlt, beam, cloud;
         public String sunNote = "";
         public HeatSources.Result heat = HeatSources.Result.NONE;
@@ -166,13 +167,12 @@ public final class BodyEnvironment {
         }
         in.fImm = f;
 
-        // the wind at the body: the felt air wind less the player's own motion, gusts adding a little
+        // the wind at the body: the felt air wind with its gusts, less the player's own motion
         boolean gliding = p.isFallFlying();
         double rx = windU - vx, rz = windV - vz, ry = gliding ? -vy : 0;
         s.moving = Math.sqrt(vx * vx + vz * vz + (gliding ? vy * vy : 0));
         double rel = Math.sqrt(rx * rx + ry * ry + rz * rz);
-        s.gust = 1 + 0.5 * gustiness * gustiness;
-        in.v = Mth.clamp(rel * s.gust, 0.1, 40);
+        in.v = Mth.clamp(FeltIndex.meanWind(rel, gustiness * Math.hypot(windU, windV)), 0.1, 40);
         // water past the body: a current carries a floating body along with it, so only the body's own strokes
         // (movement keys) move it through the water; drifting, the water barely moves past the skin
         Input key = p.getLastClientInput();

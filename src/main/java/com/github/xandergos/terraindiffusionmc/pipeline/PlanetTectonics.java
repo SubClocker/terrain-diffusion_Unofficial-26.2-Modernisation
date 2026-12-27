@@ -2022,15 +2022,12 @@ final class PlanetTectonics {
         return PlanetSeaFloor.depthOfAge(t);
     }
 
-    /** The sea floor the plates make ({@link PlanetSeaFloor}), and its values at the grid's cells (m; NaN on continents). */
+    /** The sea floor the plates make. */
     PlanetSeaFloor sea;
-    float[] floor;
 
     /** Builds the sea floor: {@code gT} sea-level temperature (degC) of the grid, for the reefs. */
     void seaFloor(float[] e0, float[] gT) {
         sea = new PlanetSeaFloor(this, e0, gT, seed);
-        floor = sea.floorG.clone();
-        for (int k = 0; k < N; k++) if (block[k] != 0) floor[k] = Float.NaN;
     }
 
     /** Calls {@code f} with every grid cell within about {@code km} of unit vector p and its distance (km). */

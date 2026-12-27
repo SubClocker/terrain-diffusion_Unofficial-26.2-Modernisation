@@ -12,7 +12,8 @@ import java.util.List;
 /**
  * A monastery as it stands in the world. {@link Monasteries} says where and on what ground, {@link MonasteryPlan} what is
  * built; here it is planned on the finished ground, with the way from its gate to the road ({@link LoneStand}). Where no
- * road leads there the way goes down to a landing for boats; where the shore takes none, nothing is built.
+ * road leads there the way goes down to a landing for boats; where the shore takes none, nothing is built. A road ends at
+ * a place to rest where no house has room ({@link #rest}).
  */
 final class MonasteryStand extends LoneStand {
     private static final Kept<MonasteryStand> KEPT = new Kept<>("monastery");
@@ -21,6 +22,7 @@ final class MonasteryStand extends LoneStand {
         WorldCaches.also(MonasteryStand.class, "KEPT", MonasteryStand::clear);
     }
 
+    /** What is built; null for a place to rest. */
     final MonasteryPlan plan;
     /** The landing of one without a road, else null. */
     BuildingSite pier;
@@ -113,6 +115,7 @@ final class MonasteryStand extends LoneStand {
         Terrain t = ground(s);
         boolean[] road = roads(t);
         Palette pal = LightStand.palette(t, s.of().near().s());
+        if (s.rest()) return rest(s, t, road, pal);
         // no field lies on a road; the houses stand as they were planned when the place was chosen, for the road leads to that gate
         Monasteries.Ground g = without(s.ground(), t, road, 1);
         MonasteryPlan plan = MonasteryPlan.of(g == s.ground() ? s : s.on(g), pal, t);
@@ -122,7 +125,11 @@ final class MonasteryStand extends LoneStand {
         }
         if (plan == null) return null;
         MonasteryStand m = new MonasteryStand(plan, t);
-        if (s.road().reached()) m.end = MonasteryRoads.end(s.of());
+        if (s.road().reached()) {
+            m.end = MonasteryRoads.end(s.of());
+            SettlementIndex.Placed e = MonasteryRoads.at(s.of(), s, 0);
+            m.meets = new int[]{e.x(), e.s().z()};
+        }
         // the name the signposts give the end of its road, with what it is
         if (!s.of().ruin()) m.board = new String[]{SettlementNames.of(MonasteryRoads.end(s.of())), plan.size == 0 ? "Hermitage" : plan.size < 4 ? "Monastery" : "Abbey"};
         MonasteryPlan.Gate o = plan.gate();
@@ -132,6 +139,15 @@ final class MonasteryStand extends LoneStand {
         List<BuildingSite> all = new ArrayList<>(plan.sites);
         if (m.pier != null) all.add(m.pier);
         m.mark(all, 3);
+        return m;
+    }
+
+    /** Water, a bench and a tree where the road ends, and no house. */
+    private static MonasteryStand rest(Monasteries.Site s, Terrain t, boolean[] road, Palette pal) {
+        MonasteryStand m = new MonasteryStand(null, t);
+        m.end = MonasteryRoads.end(s.of());
+        m.lay(RoadRest.lay(t, road, s.x(), s.z(), pal, s.of().seed()), t);
+        m.mark(List.of(), 3);
         return m;
     }
 
@@ -152,12 +168,36 @@ final class MonasteryStand extends LoneStand {
 
     @Override
     boolean takes(int x, int z) {
-        return plan.takes(x, z) || plan.fields(x, z) || pier != null && x >= pier.minX() && z >= pier.minZ() && x < pier.minX() + pier.sizeX() && z < pier.minZ() + pier.sizeZ();
+        return plan != null && (plan.takes(x, z) || plan.fields(x, z)) || pier != null && x >= pier.minX() && z >= pier.minZ() && x < pier.minX() + pier.sizeX() && z < pier.minZ() + pier.sizeZ();
+    }
+
+    /** Blocks between a way and what stands beside it. */
+    private int apart;
+
+    @Override
+    boolean farther(int blocks) {
+        apart = blocks;
+        return true;
+    }
+
+    /** The lanes to the fields begin at the gate too; and rather not so close to a wall or a hedge that the edge of the way lies in it. */
+    @Override
+    float over(int x, int z) {
+        if (plan.lane(x, z)) return 0.3f;
+        if (takes(x, z)) return Float.POSITIVE_INFINITY;
+        float c = 0.3f;
+        for (int b = -apart - 1; b <= apart + 1; b++)
+            for (int a = -apart - 1; a <= apart + 1; a++) {
+                if (!takes(x + a, z + b) || plan.lane(x + a, z + b)) continue;
+                if (Math.max(Math.abs(a), Math.abs(b)) <= apart) return Float.POSITIVE_INFINITY;
+                c = 3f;
+            }
+        return c;
     }
 
     @Override
     void build(BlockSink w, int chunkX, int chunkZ) {
-        plan.draw(w, chunkX, chunkZ);
+        if (plan != null) plan.draw(w, chunkX, chunkZ);
         if (pier != null && SettlementPlacer.touches(pier, chunkX << 4, chunkZ << 4)) BuildingCatalogue.place(pier, new Paving.Mason(w));
     }
 

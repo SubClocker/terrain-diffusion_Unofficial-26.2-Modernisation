@@ -44,6 +44,30 @@ abstract class LoneStand {
     /** Whether it is built on a column, or has planted or trodden it. */
     abstract boolean takes(int x, int z);
 
+    /** What a way of its own costs over a column, beyond its length; infinite where none may lead. */
+    float over(int x, int z) {
+        return takes(x, z) ? Float.POSITIVE_INFINITY : 0.3f;
+    }
+
+    /** Has {@link #over} keep a way so many blocks farther off from what stands there; false when it does not. */
+    boolean farther(int blocks) {
+        return false;
+    }
+
+    /** Whether the middle of a way leads over nothing that is barred to it, but for the first blocks at the gate. */
+    private boolean free(Route r, int gx, int gz) {
+        for (int i = 0; i < r.n; i++) {
+            int x = (int) Math.floor(r.x[i]), z = (int) Math.floor(r.z[i]);
+            if (Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 && takes(x, z) && over(x, z) == Float.POSITIVE_INFINITY) return false;
+        }
+        return true;
+    }
+
+    private Route find(Terrain t, int gx, int gz, double out, int bx, int bz, double in, Route.Params p) {
+        return Route.find(t, p, gx + 0.5, gz + 0.5, out, bx + 0.5, bz + 0.5, in, (x, z) ->
+                !t.in(x, z) || t.wet(x, z) || shut != null && shut[t.i(x, z)] ? Float.POSITIVE_INFINITY : Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 ? over(x, z) : 0.3f);
+    }
+
     /** What is built, in one chunk. */
     abstract void build(BlockSink w, int chunkX, int chunkZ);
 
@@ -112,6 +136,12 @@ abstract class LoneStand {
         return use == null ? g : new Monasteries.Ground(g.x0(), g.z0(), g.step(), g.columns(), g.rows(), g.y(), use);
     }
 
+    /** Where its road ends ({x, z}), null when that is not known; and blocks round that. The way goes there, though the road may come nearer in a bend before it. */
+    int[] meets;
+    private static final int END = 5;
+    /** Columns no way may cross while one is looked for, or null. */
+    private boolean[] shut;
+
     /**
      * A way on from (gx, gy, gz), heading out as (ox, oz) says: to the road when one is near, else some way towards (px, pz),
      * as far as it is trodden.
@@ -127,7 +157,7 @@ abstract class LoneStand {
                 int i = t.i(x, z);
                 double dx = x - gx, dz = z - gz, d = Math.hypot(dx, dz), ahead = dx * ox + dz * oz;
                 if (t.wy[i] != Terrain.DRY || d < (road[i] ? 1 : 10) || takes(x, z)) continue;
-                double c = road[i] ? d - 1000 : d < 36 || d > 64 || ahead < 0 ? 1e9 : -(dx * (px - gx) + dz * (pz - gz)) / len - 0.4 * ahead + 3 * Math.abs(t.g[i] - gy);
+                double c = road[i] ? d - (meets != null && Math.max(Math.abs(x - meets[0]), Math.abs(z - meets[1])) <= END ? 2000 : 1000) : d < 36 || d > 64 || ahead < 0 ? 1e9 : -(dx * (px - gx) + dz * (pz - gz)) / len - 0.4 * ahead + 3 * Math.abs(t.g[i] - gy);
                 if (c >= least) continue;
                 least = c;
                 bx = x;
@@ -136,7 +166,14 @@ abstract class LoneStand {
             }
         if (least > 1e8) return;
         met = to;
-        if (to && least < -996) return;   // it stands on the road already
+        if (to && Math.hypot(bx - gx, bz - gz) < 4) return;   // it stands on the road already
+        if (least < -1500) {   // (not along the road, or its last blocks would lead nowhere)
+            shut = road.clone();
+            for (int z = meets[1] - END - 2; z <= meets[1] + END + 2; z++) for (int x = meets[0] - END - 2; x <= meets[0] + END + 2; x++) if (t.in(x, z)) shut[t.i(x, z)] = false;
+            boolean there = way(t, road, gx, gz, Math.atan2(oz, ox), bx, bz, Double.NaN, true, p, kind, pal, seed);
+            shut = null;
+            if (there) return;
+        }
         met = way(t, road, gx, gz, Math.atan2(oz, ox), bx, bz, Double.NaN, to, p, kind, pal, seed) && to;
     }
 
@@ -149,8 +186,14 @@ abstract class LoneStand {
         Layout l = new Layout(t);
         p.maxSpan = p.maxGap = 0;
         p.most = 9 * Math.hypot(bx - gx, bz - gz) + 150;
-        Route r = Route.find(t, p, gx + 0.5, gz + 0.5, out, bx + 0.5, bz + 0.5, in, (x, z) ->
-                !t.in(x, z) || t.wet(x, z) || takes(x, z) && Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 2 ? Float.POSITIVE_INFINITY : 0.3f);
+        Route r = null;
+        for (int k = 0; k < 3; k++) {   // (between the points where the ground is looked at a way may still cut a corner)
+            if (k > 0 && !farther(k)) break;
+            Route q = find(t, gx, gz, out, bx, bz, in, p);
+            if (q != null && (r == null || free(q, gx, gz))) r = q;
+            if (q == null || r == q && free(q, gx, gz)) break;
+        }
+        farther(0);
         if (r == null) return false;
         r.grade(t, Double.NaN, Double.NaN);
         int end = r.n - 1;
@@ -164,7 +207,7 @@ abstract class LoneStand {
             l.claim(x, z, Layout.VERGE, 2 * t.ground(x, z), 3);
             l.surface(x, z, Things.s(Blocks.DIRT_PATH), null, Things.s(Blocks.DIRT));
         }
-        if (board != null) board(l, t, road, r, end, p.half, pal);
+        if (board != null) board(l, r, 4, Math.min(24, end), p.half, board, pal, road, this::takes);
         for (int i = 0; i < l.kind.length; i++) {
             if (l.kind[i] == Layout.NONE) continue;
             if (road[i] || takes(t.x0 + i % t.w, t.z0 + i / t.w)) l.clear(i);   // the road's own ground stays the road's
@@ -190,22 +233,39 @@ abstract class LoneStand {
         return s == null ? null : s.walk;
     }
 
-    /** The board beside the first blocks of the way, read by who comes up. */
-    private void board(Layout l, Terrain t, boolean[] road, Route r, int end, double half, Palette pal) {
-        for (int i = Math.min(4, end); i <= Math.min(24, end); i += 2) {
+    /** Takes a layout with everything on it for its own, in place of a way. */
+    void lay(Layout l, Terrain t) {
+        for (int i = 0; i < l.kind.length; i++) if (l.kind[i] != Layout.NONE || l.taken(t.x0 + i % t.w, t.z0 + i / t.w)) use[i] = 2;
+        l.emit();
+        way = l.o.bake();
+    }
+
+    /** Columns that are somebody's already. */
+    interface Taken { boolean at(int x, int z); }
+
+    /**
+     * The board beside the way, read by who comes up it: at the first place with room, from step {@code from} of the way on, which
+     * begins at the gate, to step {@code to}. False where there is none.
+     *
+     * @param road the columns of roads, or null
+     */
+    static boolean board(Layout l, Route r, int from, int to, double half, String[] text, Palette pal, boolean[] road, Taken taken) {
+        Terrain t = l.t;
+        for (int i = Math.min(from, to); i <= to; i += 2) {
             double h = r.heading(i);
             for (double off = half + 1.4; off < half + 4; off += 0.7)
                 for (int side = -1; side <= 1; side += 2) {
                     int x = (int) Math.floor(r.x[i] - Math.sin(h) * side * off), z = (int) Math.floor(r.z[i] + Math.cos(h) * side * off);
                     net.minecraft.core.Direction f = Things.dir(h);
                     int sx = x + f.getStepX(), sz = z + f.getStepZ();
-                    if (!t.in(x - 2, z - 2) || !t.in(x + 2, z + 2) || t.wet(x, z) || road[t.i(x, z)] || takes(x, z) || takes(sx, sz) || !l.free(x, z) || l.taken(x, z) || !l.free(sx, sz)) continue;
+                    if (!t.in(x - 2, z - 2) || !t.in(x + 2, z + 2) || t.wet(x, z) || road != null && road[t.i(x, z)] || taken.at(x, z) || taken.at(sx, sz) || !l.free(x, z) || l.taken(x, z) || !l.free(sx, sz)) continue;
                     int y = t.ground(x, z);
                     if (Math.abs(y - r.y[i]) > 1.6 || t.ground(sx, sz) > y + 1) continue;
-                    Things.nameBoard(l, x, z, y, f, board[0], board[1], pal);
-                    return;
+                    Things.nameBoard(l, x, z, y, f, text[0], text[1], pal);
+                    return true;
                 }
         }
+        return false;
     }
 
     /** Whether a chunk lies within so many blocks each way of (x, z), or so close that trees in it would be kept away from there. */

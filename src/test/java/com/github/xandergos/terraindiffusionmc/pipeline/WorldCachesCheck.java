@@ -99,9 +99,11 @@ public final class WorldCachesCheck {
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
-                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED");
+                "explorer.ExplorerCourses.world", "explorer.ExplorerCourses.folder", "explorer.ExplorerCourses.EARLY",
+                "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
+                "pipeline.KeptPlanet.place");
         not("writes files, each into the folder of the world it was made for",
-                "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver");
+                "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver", "pipeline.KeptPlanet.writer");
         not("a thread that ends when a world is closed, or another opened; what it still has to do names the world it is for",
                 "village.RoadBook.worker");
         not("kept by thread; only counts how often something was left out",
@@ -109,7 +111,9 @@ public final class WorldCachesCheck {
         not("made of a world's registry, and compares it (or asks about its entries only)",
                 "worldgen.disturbance.DisturbanceFeature.features", "worldgen.disturbance.DisturbanceFeature.featuresFor",
                 "worldgen.flora.FloraFeature.resolved", "worldgen.flora.FloraGate.resolved",
-                "worldgen.TDBiomeMembership.BIOMES", "worldgen.TDBiomeMembership.SEA_ICE");
+                "worldgen.TDBiomeMembership.BIOMES", "worldgen.TDBiomeMembership.SEA_ICE", "worldgen.TDBiomeMembership.OPEN_SEA");
+        not("whom to tell of finished cells: set once by the map's side, and holds nothing of a world itself",
+                "hydro.FinishedRivers.listener");
         not("a setting of the world, set when it is opened",
                 "world.AzonalBiomeToggles.disabled", "world.ContinentSize.current", "world.WorldFarming.current",
                 "world.WorldPlanet.size", "world.WorldScaleManager.preparedContinents",
@@ -157,7 +161,7 @@ public final class WorldCachesCheck {
         not("the explorer's: its key names the world with its settings, or the world's number",
                 "explorer.ExplorerFeatures.cached", "explorer.ExplorerFrontierStats.CACHE", "explorer.ExplorerPlanet.cached",
                 "explorer.ExplorerRaster$PlanetGrid.cached", "explorer.ExplorerRender.planetWeather",
-                "explorer.ExplorerRivers.atlas", "explorer.ExplorerRivers.SEARCHES", "explorer.ExplorerRivers.guess",
+                "explorer.ExplorerCourses.kept", "explorer.ExplorerRivers.atlas", "explorer.ExplorerRivers.SEARCHES", "explorer.ExplorerRivers.guess",
                 "explorer.ExplorerRivers.largest", "explorer.ExplorerRivers.view", "explorer.ExplorerServer.detailCache",
                 "explorer.ExplorerSettlements.AREAS", "explorer.ExplorerSettlements.LONE", "explorer.ExplorerSettlements.WISHES",
                 "explorer.ExplorerSettlements.spot", "explorer.ExplorerTiles.CACHE", "explorer.ExplorerTiles.PENDING",

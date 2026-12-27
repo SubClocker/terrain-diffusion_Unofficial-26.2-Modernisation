@@ -27,7 +27,13 @@ final class CastleLayout {
     static final int[][] N = {{1, 0}, {RUN, 1}, {1, 1}, {1, RUN}, {0, 1}, {-1, RUN}, {-1, 1}, {-RUN, 1}, {-1, 0}, {-RUN, -1}, {-1, -1}, {-1, -RUN}, {0, -1}, {1, -RUN}, {1, -1}, {RUN, -1}};
     static final int NEVER = 99;
 
-    static double len(int k) { return Math.hypot(N[k][0], N[k][1]); }
+    private static final double[] LEN = new double[16];
+
+    static {
+        for (int k = 0; k < 16; k++) LEN[k] = Math.hypot(N[k][0], N[k][1]);
+    }
+
+    static double len(int k) { return LEN[k]; }
 
     /** How the edge of a ward is built. */
     enum Edge { CURTAIN, PALISADE, FENCE }
@@ -246,8 +252,12 @@ final class CastleLayout {
     /** 0 poor, 1 common, 2 rich. */
     final int wealth;
     final boolean water;
+    /** What is tried where the ground lets the castle not grow as it might, or its way goes far round: 0 the gates towards the neck, 1 towards the road, 2 the first gate on the next best side, 3 a wide ward in place of the first, 4 the first gate on the third best side. */
+    private final int form;
 
-    CastleLayout(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] g, boolean[] wet) {
+    CastleLayout(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] g, boolean[] wet, int form) {
+        this.form = form;
+        busy = new byte[2][w * d];
         this.s = s;
         this.pal = pal;
         this.w = w;
@@ -436,7 +446,7 @@ final class CastleLayout {
         int want = Math.max(s.most(), s.size());
         if (!anchor(want > 0 ? 8 : 6) && !anchor(5)) return false;
         boolean flat = water || relief(cx, cz, 14) < 1.5 && relief(cx, cz, 28) < 3;
-        boolean widens = want >= 2 && roll(1) < (water || flat ? 0.55 : 0.25) && s.place() != Place.RIDGE;
+        boolean widens = want >= 2 && (form == 3 || roll(1) < (water || flat ? 0.55 : 0.25) && s.place() != Place.RIDGE);
         boolean[] may = directions(flat, 100);
         int[] free = new int[16];
         Arrays.fill(free, 400);
@@ -451,7 +461,7 @@ final class CastleLayout {
         int kg = 0;
         if (a != null) {
             prune(a, 6.5, -1);
-            kg = gateSide(a);
+            kg = gateSide(a, form == 2 ? 1 : form == 4 ? 2 : 0);
             if (!widen(a, kg, 13)) { a = null; want = 0; }
             else prune(a, 7, kg);
         }
@@ -483,14 +493,14 @@ final class CastleLayout {
             int[] lim = limits(a, keep);
             for (int k = 0; k < 16; k++) if (yard.on[k]) yard.c[k] = Math.max(yard.c[k], Math.min(lim[k], (int) Math.ceil((keep.r + 4.5) * len(k))));
             yard.corners();
-            if (!widen(yard, kg, 7)) { if (a == null) return false; yard = null; }
+            yard.edge = wealth == 0 || roll(7) < 0.4 && pal.wooded() ? Edge.PALISADE : Edge.FENCE;
+            if (!yardGate(yard, kg)) { if (a == null) return false; yard = null; }
         }
         if (yard != null) {
-            yard.edge = wealth == 0 || roll(7) < 0.4 && pal.wooded() ? Edge.PALISADE : Edge.FENCE;
             yard.thick = 1;
             yard.high = 3;
             yard.until = a == null ? NEVER : 1;
-            gate(yard, kg, 3);
+            yard.gate.until = yard.until;
             wards.add(yard);
         } else a.from = 0;   // no room for a yard of its own: the ward stands from the beginning
         towers.add(keep);
@@ -563,23 +573,54 @@ final class CastleLayout {
         return (hi - lo) / 2.0;
     }
 
-    /** The axis side for the gate: towards the neck, where the ground outside goes on without a drop. */
-    private int gateSide(Ward q) {
-        int best = 0;
-        double most = -1e9;
+    /** The axis side for the gate: towards the neck, or the road, where the ground outside goes on without a drop. */
+    private int gateSide(Ward q) { return gateSide(q, 0); }
+
+    /** @param rank 0 the best side, 1 the next best */
+    private int gateSide(Ward q, int rank) {
+        double[] cost = new double[4];
         for (int k = 0; k < 16; k += 4) {
             Direction o = axis(k);
             double r = 8;
             if (q != null) { r = 0; for (Side e : q.sides) r = Math.max(r, N[k][0] * (e.x0 - q.ax) + N[k][1] * (e.z0 - q.az)); }
             int x = (q == null ? cx : q.ax) + (int) (o.getStepX() * r), z = (q == null ? cz : q.az) + (int) (o.getStepZ() * r), y = ground(x, z);
-            double c = 2.2 * cos(angle(k), neck) + 0.3 * roll(20 + k);
+            double c = (form == 1 ? 0.8 : 2.2) * cos(angle(k), neck) + 0.3 * roll(20 + k);
+            if (form == 1 && s.road() != null) c += 2.2 * cos(angle(k), Math.atan2(s.road().z() - s.z(), s.road().x() - s.x()));
             for (int i = 3; i <= 12; i += 3) {
                 int px = x + o.getStepX() * i, pz = z + o.getStepZ() * i;
                 c -= has(px, pz) && !wet[pz * w + px] ? Math.max(0, Math.abs(ground(px, pz) - y) - 0.35 * i) * 0.12 : 0.6;
             }
-            if (c > most) { most = c; best = k; }
+            cost[k / 4] = c;
         }
-        return best;
+        int best = 0;
+        for (int i = 0; i <= rank; i++) {
+            best = 0;
+            for (int k = 1; k < 4; k++) if (cost[k] > cost[best]) best = k;
+            if (i < rank) cost[best] = -1e9;
+        }
+        return 4 * best;
+    }
+
+    /** The gate of the first yard: on the side it should have, or on another one where the tower does not stand right behind it; false where there is none. */
+    private boolean yardGate(Ward q, int first) {
+        int[] c = q.c.clone();
+        boolean[] on = q.on.clone();
+        for (int no = 0; no < 8; no++) {
+            int k = first + new int[]{0, 4, 12, 8}[no & 3] & 15, room = no < 4 ? 4 : 3;   // (a small yard has three blocks between gate and tower)
+            System.arraycopy(c, 0, q.c, 0, 16);
+            System.arraycopy(on, 0, q.on, 0, 16);
+            q.corners();
+            if (!widen(q, k, 7)) continue;
+            gate(q, k, 3);
+            Direction r = q.gate.out.getClockWise();
+            boolean ok = true;
+            for (int o = -room; o <= 5 && ok; o++) for (int a = -2; a <= 2; a++) {
+                int x = q.gate.x + r.getStepX() * a + q.gate.out.getStepX() * o, z = q.gate.z + r.getStepZ() * a + q.gate.out.getStepZ() * o;
+                if (!has(x, z) || wet[z * w + x] || keep.in(x, z, keep.r + 1)) ok = false;
+            }
+            if (ok) return true;
+        }
+        return false;
     }
 
     private void gate(Ward q, int k, int kind) {
@@ -710,16 +751,25 @@ final class CastleLayout {
                 lim[k] = b / len(k) < -0.5 ? (int) Math.round((far + 5 + (len(k) > 1 ? 2 : 0)) * len(k)) : 400;   // the back runs through the older ward
             }
             Ward q = grow(ax, az, directions(flat, 100 + 20 * st), lim, target, ground(ax, az), 3.8, 400 + 40 * st, wards.stream().filter(o -> o.lives(st)).toList());
-            if (q == null || q.area < (st == 3 ? Math.min(1000, 0.4 * target) : 0.5 * target)) continue;
+            if (q == null || q.area < (st == 3 ? Math.min(1000, 0.4 * target) : Math.min(600, 0.5 * target))) continue;
             prune(q, 9, -1);
             int kg = gateSide(q);
             if (axis(kg) == t.out.getOpposite()) continue;
-            if (!widen(q, kg, st == 3 || wealth > 0 ? 21 : 15)) continue;
+            int[] c = q.c.clone();
+            boolean[] on = q.on.clone();
+            boolean pair = wealth > 0 && (st == 3 || roll(40 + st) < 0.6), wide = widen(q, kg, st == 3 || wealth > 0 ? 21 : 15);
+            if (!wide) {   // no room for two towers: one over the way
+                System.arraycopy(c, 0, q.c, 0, 16);
+                System.arraycopy(on, 0, q.on, 0, 16);
+                q.corners();
+                pair = false;
+                if (!widen(q, kg, 15)) continue;
+            }
             prune(q, 8, kg);
             q.no = st;
             q.from = st;
             q.high = st == 3 ? 8 : 9;
-            gate(q, kg, wealth > 0 && (st == 3 || roll(40 + st) < 0.6) ? 2 : 1);
+            gate(q, kg, pair ? 2 : 1);
             // the gate looks out of all wards, and the older gate opens into this one
             Direction r = q.gate.out.getClockWise();
             boolean ok = q.depth(t.x + 5 * t.out.getStepX(), t.z + 5 * t.out.getStepZ()) > 3;
@@ -763,7 +813,8 @@ final class CastleLayout {
             Side a = q.sides.get(i), b = q.sides.get((i + 1) % m);
             double nx = N[a.k][0] / len(a.k) + N[b.k][0] / len(b.k), nz = N[a.k][1] / len(a.k) + N[b.k][1] / len(b.k), h = Math.hypot(nx, nz);
             double turn = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, cos(angle(a.k), angle(b.k)))))) / 22.5;
-            l.add(new Spot(a.x1, a.z1, nx / h, nz / h, 0.55 * turn + 1.4 * cos(Math.atan2(nz, nx), neck) - 0.22 * drop(q, a.x1, a.z1, nx / h, nz / h), true));
+            if (turn < 6.6)   // (no tower at the tip of a wedge: there the walls touch and neither a walk nor the yard leads to it)
+                l.add(new Spot(a.x1, a.z1, nx / h, nz / h, 0.55 * turn + 1.4 * cos(Math.atan2(nz, nx), neck) - 0.22 * drop(q, a.x1, a.z1, nx / h, nz / h), true));
             for (int n = (int) Math.round(a.length() / 32) - 1, j = 1; j <= n; j++) {   // one every 25 to 40 blocks
                 double f = j / (n + 1.0), x = a.x0 + (a.x1 - a.x0) * f, z = a.z0 + (a.z1 - a.z0) * f, ox = N[a.k][0] / len(a.k), oz = N[a.k][1] / len(a.k);
                 l.add(new Spot(x, z, ox, oz, 0.8 + 1.4 * cos(Math.atan2(oz, ox), neck) - 0.22 * drop(q, x, z, ox, oz), false));
@@ -990,6 +1041,7 @@ final class CastleLayout {
             t.d = t.type.depth(t.variant);
         }
         int[] b = q.box();
+        for (byte[] m : busy) Arrays.fill(m, (byte) 0);
         double best = 1e9;
         House r = null;
         double mx = 0, mz = 0;
@@ -1041,17 +1093,44 @@ final class CastleLayout {
         for (int z = t.z - 1; z <= z1 + 1; z++) for (int x = t.x - 1; x <= x1 + 1; x++) {
             int o = (x - (int) hx) * t.front.getStepX() + (z - (int) hz) * t.front.getStepZ();
             boolean own = x >= t.x && z >= t.z && x <= x1 && z <= z1;
-            if (taken(x, z, q, st, own ? 1 : 0)) return 1e9;
+            if (busy(x, z, q, st, own ? 1 : 0)) return 1e9;
             if (own) { lo = Math.min(lo, ground(x, z)); hi = Math.max(hi, ground(x, z)); }
         }
         // three free cells before the front
         Direction f = t.front;
         for (int i = 1; i <= 3; i++) for (int a = 0; a < (f.getAxis() == Direction.Axis.Z ? sx : sz); a++) {
             int x = f == Direction.EAST ? x1 + i : f == Direction.WEST ? t.x - i : t.x + a, z = f == Direction.SOUTH ? z1 + i : f == Direction.NORTH ? t.z - i : t.z + a;
-            if (q.depth(x, z) < least || taken(x, z, q, st, 0)) return 1e9;
+            if (q.depth(x, z) < least || busy(x, z, q, st, 0)) return 1e9;
         }
         if (hi - lo > 6) return 1e9;
+        double y = (lo + hi) / 2.0;   // one has to get down to the gates, the stairs and the next doors within the space between
+        for (Ward o : wards) {
+            if (!o.lives(st)) continue;
+            Gate g = o.gate;
+            int ax = g.x - 8 * g.out.getStepX(), az = g.z - 8 * g.out.getStepZ();
+            if (o.edge == Edge.CURTAIN && steep(y - g.y, apart(t, Math.min(ax, g.x) - 2, Math.min(az, g.z) - 2, Math.max(ax, g.x) + 2, Math.max(az, g.z) + 2))) return 1e9;
+            for (Flight e : o.flights) { int[] a = at(o, e.side, e.s0 - e.dir, o.thick + 1.3); if (steep(y - e.y, apart(t, a[0], a[1], a[0], a[1]))) return 1e9; }
+        }
+        for (House h : houses) if (h.lives(st) && h.use != Use.WELL && steep(y - h.y, apart(t, h.x - 1, h.z - 1, h.x + h.sx(), h.z + h.sz()))) return 1e9;
+        for (Tower o : towers) if (o.lives(st) && !o.gate && steep(y - o.floor, apart(t, o.x - o.r, o.z - o.r, o.x + o.r, o.z + o.r))) return 1e9;
         return c + 0.35 * (hi - lo) * (hi - lo);
+    }
+
+    private static boolean steep(double up, int far) { return Math.abs(up) > 0.75 * far + 1; }
+
+    /** Steps between the pad of a house and a rectangle. */
+    private static int apart(House t, int x0, int z0, int x1, int z1) {
+        return Math.max(0, Math.max(x0 - t.x - t.sx(), t.x - 1 - x1)) + Math.max(0, Math.max(z0 - t.z - t.sz(), t.z - 1 - z1));
+    }
+
+    /** What {@link #taken} said while the place for one house is looked for: 1 free, 2 taken. */
+    private final byte[][] busy;
+
+    private boolean busy(int x, int z, Ward q, int st, int more) {
+        if (!has(x, z)) return taken(x, z, q, st, more);
+        int i = z * w + x;
+        if (busy[more][i] == 0) busy[more][i] = (byte) (taken(x, z, q, st, more) ? 2 : 1);
+        return busy[more][i] == 2;
     }
 
     /** Whether something stands or has to stay free there at a stage or any later one. */

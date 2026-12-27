@@ -116,6 +116,7 @@ Short grass on every grass block and leaves that stick out of the trees. Only dr
 | Height | 40% to 200% | 100% | at once | Height of the blades. At 100% they are up to about half a block high. | `short_grass_height` |
 | Shaggy Leaves | On, Off | On | at once | Draws tufts of leaves that stick out of the leaf blocks, made from the resource pack's own leaf textures, so that crowns look full instead of square. Needs leaves with holes in them (Video Settings, See-Through Leaves). | `shaggy_leaves` |
 | Leaf Density | 25% to 200% | 100% | at once | How many tufts stick out of a leaf block. | `shaggy_leaves_density` |
+| Snow on Roofs and Paths | On, Off | On | at once | Draws snow on stairs, slabs, paths and tilled ground, which the game lays none on, as deep as the winter has it: most on flat roofs, half of that on steep ones, none beside chimneys and lamps. Only drawn: nothing changes in the world. | `roof_snow` |
 | Distance | 2 chunks to 32 chunks | 8 chunks | at once | How far short grass and shaggy leaves are drawn. They thin out from a third of this distance on, so that no edge shows. | `foliage_detail_distance` |
 | Smooth Terrain | Off, Only drawn (`drawn`), Drawn and walked on (`solid`) | Off | at once | **Experimental.** Rounds natural ground into one surface, with the resource pack's own textures: soil, sand and snow flow, rock keeps its edges. Built blocks stay as they are. "Drawn and walked on" also lets everything walk, roll and fly on that surface; on a server this needs the mod there too, with the same setting. New: not tried yet with Photon and Distant Horizons. | `smooth_terrain` |
 | Round Crowns | On, Off | On | at once | With smooth terrain on, draws the crowns of trees round too. Leaves are still walked on as blocks. | `smooth_leaves` |
@@ -176,7 +177,7 @@ The shapes of rivers, coasts, hills, deserts and cold ground.
 | Fine Shapes of Hills | On, Off | On | in new worlds | Spurs and hollows on slopes, and cliffs over ledges where hard rock lies on soft (world scale 3 and up). Off: drawn gullies and noise. | `worldgen.hill_relief` |
 | Scree under Cliffs | On, Off | On | in new worlds | Broken rock lies where it falls from the cliffs: fine near the wall, blocks at the foot. Off: scree on every slope of about 35 to 43 degrees. | `worldgen.talus` |
 | Stones, Sticks and Shells | On, Off | On | at once, in new land | Small things on the ground: pebbles, rocks, boulders, sticks, pinecones, shells, driftwood and bones. | `worldgen.ground_decorations` |
-| Dunes Grown by the Wind | On, Off | Off | after opening the world again | Crescent dunes and ridges that a model of blown sand has grown. Long dunes and star dunes stay drawn. Off: all dunes are drawn. **Edge.** | `worldgen.werner_dunes` |
+| Dunes Grown by the Wind | On, Off | On | in new worlds | Crescent dunes and ridges that a model of blown sand has grown. Long dunes and star dunes stay drawn. Off: all dunes are drawn. | `worldgen.wind_grown_dunes` |
 | Hoodoos | On, Off | Off | at once, in new land | Thin spires of rock in dry, worn country. **Edge.** | `worldgen.hoodoos` |
 | Coasts Shaped by Waves | On, Off | Off | after opening the world again | Waves shape sandy coasts into smooth bays, spits and points. **Edge.** | `worldgen.coastline_evolution` |
 | Barrier Islands | On, Off | Off | after opening the world again | Long sand islands with lagoons and marshes behind them, on gentle sandy coasts with waves. **Edge.** | `worldgen.barrier_islands` |
@@ -184,7 +185,7 @@ The shapes of rivers, coasts, hills, deserts and cold ground.
 | Patterned Ground | On, Off | On | at once, in new land | Stone circles, stripes and polygons that frost makes on cold ground. | `worldgen.patterned_ground` |
 | Peat Bogs | On, Off | On | at once, in new land | Domed bogs with pools and hummocks, and bogs with strings of pools across the slope. Off: pools from noise. **Edge.** | `worldgen.peat_bogs` |
 | Mountains Carved by Ice | On, Off | On | after opening the world again | Broad troughs between sharp ridges in cold mountains of planet worlds. **Edge.** | `worldgen.glacial_landforms` |
-| Mountains from Moving Plates | On, Off | On | in new worlds | Mountain ranges, plateaus and the sea floor of planet worlds come from plates that move and wear down. It adds about 6 to 15 seconds when such a world is opened. Off: they are placed by the shape of the coasts. | `worldgen.planet_tectonics` |
+| Mountains from Moving Plates | On, Off | On | in new worlds | Mountain ranges, plateaus and the sea floor of planet worlds come from plates that move and wear down. It adds about 6 to 15 seconds when such a world is made; afterwards its map is kept with the world. Off: they are placed by the shape of the coasts. | `worldgen.planet_tectonics` |
 
 ## Trees & Plants
 
@@ -274,6 +275,7 @@ What belongs to the open world alone and is saved with it.
 | Rivers and Lakes | On, Off | On | when the world is created | Whether the world has rivers and lakes. |
 | Fine Shapes of Hills | On, Off | On | when the world is created | Whether the hills of this world have spurs, hollows and rock ledges (Land & Rivers). |
 | Scree under Cliffs | On, Off | On | when the world is created | Whether broken rock lies where it falls from the cliffs of this world (Land & Rivers). |
+| Dunes Grown by the Wind | On, Off | On | when the world is created | Whether a model of blown sand has grown the crescent dunes and ridges of this world (Land & Rivers). |
 | Biome Borders | Natural, Classic | Natural | when the world is created | How the biomes meet. Natural: they reach into each other. Classic: sharp borders. |
 | Plants | Living trees, By climate, Classic | Living trees | when the world is created | How plants and trees are chosen. Living trees: they also grow, and fall when cut. |
 | Biomes Switched Off |  | None | when the world is created | Special biomes left out of this world. |

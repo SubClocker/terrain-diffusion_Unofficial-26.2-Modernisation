@@ -303,6 +303,28 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
   (Rosgen 1994: steep A and B channels are straight, gentle C and E channels sinuous), and the angle's spread is
   `σθ = √(2 ln K)` (Langbein and Leopold 1966). The stream only moves onto ground that holds its water and is no more
   than 2 m above it, and keeps clear of the cell's edges, so the crossings both cells carve stay where they are.
+- **Bend by bend, in new worlds.** Worlds made from preview 39 on take the course found this way as a guide only, and lay
+  the stream about it one bend after another. Each half bend is a piece of the sine-generated curve with a length and a
+  greatest angle of its own, from the sinuosity the slope allows. The bends come in groups: lively stretches change with
+  calm ones every few waves, and now and then the stream runs straight between two bends for three to five widths. The
+  shortest wave is 20 blocks, so that the bends of a brook one block wide look round. A stream moves only where the
+  ground stays as high as under its guide (1.5 m either way at scale 8), and at most half the way to its neighbour or
+  to another stretch of itself. Where two still come too near, both swing less until they do not. Older worlds keep the
+  courses they have (`feature_versions` key `brooks`).
+- **How the bends were checked** (scale 8, 3.75 m a block). *Real ground* here is 30 m ground from the terrain model,
+  recorded in three test worlds, in cells of 7.7 km. *Made-up ground* is plain noise, without the model; it was used
+  where more places were wanted than are recorded.
+  - Older worlds, real ground: with the bends off, 504 of 504 checksums are the same as before the bends were added.
+    They cover the courses, widths and levels, and the ground, water, bed and current as carved, on 18 cells, 14 of
+    them with rivers or streams.
+  - New worlds, real ground: on 32 cells, 27 of them with streams, the streams are 975 km long instead of 838 km.
+    Measured over stretches of 300 m, a stream is 1.34 times as long as the straight line instead of 1.16 times.
+  - Beside rivers: a stream that swings might leave the bed of the river it runs along, and stand above it. On the 32
+    real cells (14 where a stream touches a river) and on 28 made-up ones (19) no column of stream water stands two or
+    more blocks above river water directly beside it, with the bends or without. One block above it: 12 columns without
+    and 11 with the bends on real ground, 4 and 6 on made-up ground.
+  - What this leaves open: around most of the real cells some neighbours were not recorded and were taken as sea, in
+    both runs alike. Streams that would come in from there are missing from these figures.
 - **No square corners.** The courses of channels under 12 m wide are rounded at every turn sharper than 24 degrees with
   a quadratic curve cut from its sides (corner cutting, Chaikin 1974).
 - **Meeting the river.** A tributary ends on its river's course, and the last stretch eases over to it.
