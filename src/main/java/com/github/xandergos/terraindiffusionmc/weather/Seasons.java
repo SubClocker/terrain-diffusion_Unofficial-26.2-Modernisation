@@ -127,20 +127,6 @@ public final class Seasons {
         return a <= 0f ? 0f : (float) (a * Season.annualShape(doy, coldestDoy(ac)));
     }
 
-    /** Coldest day of the sea surface: 3 March (warmest early September), some 40 days after the land. */
-    static final float SEA_COLDEST_DOY = 62f;
-
-    /**
-     * The same at the sea surface, from the sea's own mean temperature tSea (degC). The terrain model's seasonality is
-     * a land climate's and means nothing over the sea, so the sea's half-range comes from its warmth alone: 0.7 K in
-     * the tropics, about 4 K at 18 degC, at most 5.5 K (Earth's mid-latitude and enclosed seas 3-6 K).
-     */
-    public static float seaOffset(double doy, float tSea) {
-        if (Double.isNaN(doy)) return 0f;
-        float a = Math.max(0.7f, Math.min(5.5f, 0.45f * (27f - (Float.isNaN(tSea) ? 15f : tSea)))) * scale;
-        return a <= 0f ? 0f : (float) (a * Season.annualShape(doy, SEA_COLDEST_DOY));
-    }
-
     /** Sea-level equivalent of a mean annual temperature at a ground elevation (m). */
     public static float t0(float t, float elev) {
         return t + 0.0065f * Math.max(0f, Float.isNaN(elev) ? 0f : elev);
@@ -333,6 +319,21 @@ public final class Seasons {
         int i = Math.max(0, Math.min(300, (int) Math.floor(regime / 1000f)));
         float phase = regime - 1000f * i;
         return (float) (Math.exp(KAPPA[i] * Math.cos(2 * Math.PI * (doy - phase) / 365.0)) / NORM[i]);
+    }
+
+    /**
+     * Share of the year's rain that falls in the cold half of a planet's year, November to March (May to September in the
+     * south), from the same regime as the weather's: above 0.41 it rains more in winter than on the average day.
+     *
+     * @param xM, zM world metres
+     * @param sd     SD of the monthly temperatures over the year (K)
+     */
+    public static float winterRainShare(double xM, double zM, float t, float sd, float p, float cvPct, float elev) {
+        float[] land = LandWind.at(xM, zM);
+        float regime = regime(t0(t, elev), Math.min(30f, DAYS_PER_SD * sd), p, t, cvPct, land[0], land[1]);
+        float sum = 0f;
+        for (int month = 0; month < 5; month++) sum += precipFactor(319 + 30.2 * month, regime);
+        return sum / 5f * 151f / 365f;
     }
 
     /**

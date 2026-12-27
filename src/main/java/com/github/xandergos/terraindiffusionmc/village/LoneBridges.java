@@ -132,6 +132,9 @@ final class LoneBridges {
             int x = (int) Math.floor(way.x()[i]), z = (int) Math.floor(way.z()[i]);
             if (!t.in(x, z) || p.kindAt(x - shift, z) != Layout.NONE || takes(farms, x, z)) return false;
         }
+        // nor against a post of its own rail; where the roof or the ropes hang on that, carts and people go through the water
+        best.leave((x, z, foot) -> Footbridges.meets(way.x(), way.z(), x, z));
+        if (!best.posts((x, z, foot) -> !Footbridges.meets(way.x(), way.z(), x, z))) return false;
         best.claim(l);
         BlockState path = Things.s(Blocks.DIRT_PATH), dirt = Things.s(Blocks.DIRT);
         for (int i = 0; i < way.x().length; i++) {

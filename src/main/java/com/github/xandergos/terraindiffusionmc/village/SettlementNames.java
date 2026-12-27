@@ -29,9 +29,14 @@ public final class SettlementNames {
     private SettlementNames() {
     }
 
-    /** The name of a settlement, or of the monastery or castle at the end of a road (at most 12 letters). */
+    /** The name of a settlement, or of the monastery at the end of a road (at most 12 letters). A castle bears the name of its town. */
     public static String of(SettlementIndex.Settlement s) {
-        return of(s.id(), RoadNetwork.lone(s));
+        return CastleRoads.is(s) ? of(s.id() << 8 >> 8) : of(s.id(), RoadNetwork.lone(s));
+    }
+
+    /** What a signpost says of a place: its name; of a castle, whose road never leaves the land of its town, only what it is. */
+    static String sign(SettlementIndex.Settlement s) {
+        return CastleRoads.is(s) ? "Castle" : of(s);
     }
 
     /** The name of the settlement with this id. */

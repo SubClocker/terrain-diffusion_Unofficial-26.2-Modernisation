@@ -13,7 +13,7 @@ public abstract class SurfaceView {
 
     /**
      * For a ground block that is no longer a cube, its sides that show: a bit for each, by the ordinal of
-     * its direction. Below 0 for every other block, a cube of ground included.
+     * its direction. Below 0 for every other block, a cube of ground included, unless uneven snow slopes on it.
      */
     public abstract int open(int x, int y, int z);
 
@@ -39,6 +39,39 @@ public abstract class SurfaceView {
             }
         }
         return n == 0 ? 0 : sum / (8f * n);
+    }
+
+    /** Whether the snow at a corner is not of the same height in all blocks around it that have ground below. */
+    private boolean uneven(int x, int y, int z) {
+        int first = -1;
+        for (int i = 0; i < 4; i++) {
+            int cx = x - (i & 1), cz = z - (i >> 1), c = cell(cx, y, cz);
+            if ((c & SmoothCells.SOLID) == 0 && (cell(cx, y - 1, cz) & SmoothCells.SOLID) != 0) {
+                int snow = snowOn(cx, y, cz, c);
+                if (first >= 0 && snow != first) {
+                    return true;
+                }
+                first = snow;
+            }
+        }
+        return false;
+    }
+
+    /** Whether the snow on a block slopes, because at one of the block's corners it is not of the same height all around. */
+    boolean drift(int x, int y, int z) {
+        return uneven(x, y + 1, z) || uneven(x + 1, y + 1, z) || uneven(x, y + 1, z + 1) || uneven(x + 1, y + 1, z + 1);
+    }
+
+    /** The sides of a block that no other full block covers, a bit for each. */
+    int sides(int x, int y, int z) {
+        int open = 0;
+        for (int side = 0; side < 6; side++) {
+            if ((cell(x + SurfaceCollider.SX[side], y + SurfaceCollider.SY[side], z + SurfaceCollider.SZ[side])
+                    & (SmoothCells.SOLID | SmoothCells.SOFT)) != SmoothCells.SOLID) {
+                open |= 1 << side;
+            }
+        }
+        return open;
     }
 
     /** Hands over all blocks within these bounds that are no longer cubes and have a side that shows. */
@@ -109,19 +142,13 @@ public abstract class SurfaceView {
                 if ((cells.at(x, y, z) & SmoothCells.GROUND) == 0 || SurfaceShape.built(cells, x, y, z)) {
                     return -1;
                 }
-                int open = 0;
-                for (int side = 0; side < 6; side++) {
-                    if ((cells.at(x + SurfaceCollider.SX[side], y + SurfaceCollider.SY[side], z + SurfaceCollider.SZ[side])
-                            & (SmoothCells.SOLID | SmoothCells.SOFT)) != SmoothCells.SOLID) {
-                        open |= 1 << side;
-                    }
-                }
+                int open = sides(x, y, z);
                 for (int i = 0; i < 8; i++) {
                     if (corner(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2)) != 0) {
                         return open;
                     }
                 }
-                return -1;
+                return drift(x, y, z) ? open : -1;
             }
         };
     }

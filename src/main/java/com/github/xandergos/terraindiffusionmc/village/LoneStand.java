@@ -207,7 +207,7 @@ abstract class LoneStand {
             l.claim(x, z, Layout.VERGE, 2 * t.ground(x, z), 3);
             l.surface(x, z, Things.s(Blocks.DIRT_PATH), null, Things.s(Blocks.DIRT));
         }
-        if (board != null) board(l, t, road, r, end, p.half, pal);
+        if (board != null) board(l, r, 4, Math.min(24, end), p.half, board, pal, road, this::takes);
         for (int i = 0; i < l.kind.length; i++) {
             if (l.kind[i] == Layout.NONE) continue;
             if (road[i] || takes(t.x0 + i % t.w, t.z0 + i / t.w)) l.clear(i);   // the road's own ground stays the road's
@@ -233,22 +233,39 @@ abstract class LoneStand {
         return s == null ? null : s.walk;
     }
 
-    /** The board beside the first blocks of the way, read by who comes up. */
-    private void board(Layout l, Terrain t, boolean[] road, Route r, int end, double half, Palette pal) {
-        for (int i = Math.min(4, end); i <= Math.min(24, end); i += 2) {
+    /** Takes a layout with everything on it for its own, in place of a way. */
+    void lay(Layout l, Terrain t) {
+        for (int i = 0; i < l.kind.length; i++) if (l.kind[i] != Layout.NONE || l.taken(t.x0 + i % t.w, t.z0 + i / t.w)) use[i] = 2;
+        l.emit();
+        way = l.o.bake();
+    }
+
+    /** Columns that are somebody's already. */
+    interface Taken { boolean at(int x, int z); }
+
+    /**
+     * The board beside the way, read by who comes up it: at the first place with room, from step {@code from} of the way on, which
+     * begins at the gate, to step {@code to}. False where there is none.
+     *
+     * @param road the columns of roads, or null
+     */
+    static boolean board(Layout l, Route r, int from, int to, double half, String[] text, Palette pal, boolean[] road, Taken taken) {
+        Terrain t = l.t;
+        for (int i = Math.min(from, to); i <= to; i += 2) {
             double h = r.heading(i);
             for (double off = half + 1.4; off < half + 4; off += 0.7)
                 for (int side = -1; side <= 1; side += 2) {
                     int x = (int) Math.floor(r.x[i] - Math.sin(h) * side * off), z = (int) Math.floor(r.z[i] + Math.cos(h) * side * off);
                     net.minecraft.core.Direction f = Things.dir(h);
                     int sx = x + f.getStepX(), sz = z + f.getStepZ();
-                    if (!t.in(x - 2, z - 2) || !t.in(x + 2, z + 2) || t.wet(x, z) || road[t.i(x, z)] || takes(x, z) || takes(sx, sz) || !l.free(x, z) || l.taken(x, z) || !l.free(sx, sz)) continue;
+                    if (!t.in(x - 2, z - 2) || !t.in(x + 2, z + 2) || t.wet(x, z) || road != null && road[t.i(x, z)] || taken.at(x, z) || taken.at(sx, sz) || !l.free(x, z) || l.taken(x, z) || !l.free(sx, sz)) continue;
                     int y = t.ground(x, z);
                     if (Math.abs(y - r.y[i]) > 1.6 || t.ground(sx, sz) > y + 1) continue;
-                    Things.nameBoard(l, x, z, y, f, board[0], board[1], pal);
-                    return;
+                    Things.nameBoard(l, x, z, y, f, text[0], text[1], pal);
+                    return true;
                 }
         }
+        return false;
     }
 
     /** Whether a chunk lies within so many blocks each way of (x, z), or so close that trees in it would be kept away from there. */

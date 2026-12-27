@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -46,7 +45,8 @@ public final class Snowpack {
     private static final AtomicInteger EPOCH = new AtomicInteger();
     private static volatile SnowpackData data;
     private static ExecutorService worker;
-    private static final AtomicBoolean BUSY = new AtomicBoolean();
+    /** The number ({@link WorldCaches#number}) of the world the worker is at work for, 0 while it rests. */
+    private static final AtomicInteger BUSY = new AtomicInteger();
     private static long lastHour = Long.MIN_VALUE, lastClock = Long.MIN_VALUE, calendar;
     private static final SnowSource SOURCE = Snowpack::sample, PHYSICAL = new PhysicalSnow();
     /** Figures for {@code /td-weather} and the measurements: hours stepped, nanoseconds spent, points in the last pass. */
@@ -84,7 +84,7 @@ public final class Snowpack {
         if (w != null) w.shutdownNow();
         NODES.clear();
         WANTED.clear();
-        BUSY.set(false);
+        BUSY.set(0);
         now = null;
         level = null;
         data = null;
@@ -110,7 +110,7 @@ public final class Snowpack {
         SnowTime t = SnowWeather.now(overworld);
         // the date moved by hand (or the clock a day or more back): another winter altogether
         if (cal != calendar || lastClock != Long.MIN_VALUE && clock < lastClock - 24000) {
-            if (BUSY.get()) return;   // the worker is still at the old date: it must not keep any of it
+            if (BUSY.get() != 0) return;   // the worker is still at the old date: it must not keep any of it
             calendar = cal;
             now = t;
             synchronized (NODES) {
@@ -122,16 +122,16 @@ public final class Snowpack {
         }
         lastClock = clock;
         now = t;
-        if ((t.hour() != lastHour || !WANTED.isEmpty()) && BUSY.compareAndSet(false, true)) {
+        int world = WorldCaches.number();
+        if ((t.hour() != lastHour || !WANTED.isEmpty()) && BUSY.compareAndSet(0, world)) {
             boolean hourly = t.hour() != lastHour;
             lastHour = t.hour();
             ExecutorService w = worker;
-            int world = WorldCaches.number();
             SnowpackData d = data;
             try {
                 w.execute(() -> pass(t, hourly, world, d));
             } catch (RuntimeException e) {
-                BUSY.set(false);
+                BUSY.compareAndSet(world, 0);
             }
         }
         SnowBlocks.tick(overworld);
@@ -193,7 +193,7 @@ public final class Snowpack {
                 passMostNs = Math.max(passMostNs, ns);
                 passNodes = done;
             }
-            if (WorldCaches.open(world)) BUSY.set(false);   // (else it is the next world's by now)
+            BUSY.compareAndSet(world, 0);   // (another number: it is the next world's by now)
         }
     }
 

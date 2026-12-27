@@ -118,6 +118,27 @@ public final class KeptTree {
         return to == Things.Tree.NONE ? p : new Things.Planting(p.x(), p.y(), p.z(), to, p.age(), p.use(), p.room(), p.clear(), p.seed());
     }
 
+    /**
+     * A tree in the paving carries its crown over the heads of people and the loads of wagons. Apples, oranges, almonds, figs
+     * and olives stay lower than that: with the way cleared under them a stump with a tuft would be left. In their place stands
+     * one like them that gets high enough.
+     */
+    private static Things.Planting tall(Things.Planting p, float[] climate) {
+        if (KeptTrees.tallest(p.kind()) >= 9) return p;
+        long street = SettlementIndex.mix(p.kind().ordinal(), Math.floorDiv(p.x(), 64), Math.floorDiv(p.z(), 64));
+        Things.Tree to = Things.Tree.NONE;
+        double best = 0;
+        for (Things.Tree k : TALL) {
+            double v = KeptTrees.stands(k, climate) * (0.5 + SettlementIndex.unit(SettlementIndex.mix(street, k.ordinal(), 10))) * (k == Things.Tree.PALM ? 0.4 : 1);
+            if (v > best) {
+                best = v;
+                to = k;
+            }
+        }
+        return to == Things.Tree.NONE ? p : new Things.Planting(p.x(), p.y(), p.z(), to, Things.Age.GROWN, p.use(), p.room(), p.clear(), p.seed());
+    }
+
+    private static final Things.Tree[] TALL = {Things.Tree.PEAR, Things.Tree.CHERRY, Things.Tree.MULBERRY, Things.Tree.LINDEN, Things.Tree.BIRCH, Things.Tree.CYPRESS, Things.Tree.PALM};
     private static final Things.Tree[] SLIM = {Things.Tree.POPLAR, Things.Tree.CYPRESS, Things.Tree.PEAR, Things.Tree.MULBERRY, Things.Tree.BIRCH};
 
     /** Blocks from house to house through a place, the shortest way; {@link #NARROW} or more where it is wide or open to one side. */
@@ -165,6 +186,7 @@ public final class KeptTree {
         if (p.use() == Things.Use.STREET) p = slim(p, l, climate);
         // no trunk close to a wall: it would stand in the light of the windows and lift the footing; trees in pits are kept small and stand closer
         boolean street = p.use() == Things.Use.STREET, pit = street && Layout.walk(l.at(p.x(), p.z()));
+        if (pit) p = tall(p, climate);
         int off = street && !pit || p.use() == Things.Use.AVENUE || p.use() == Things.Use.HEDGE || p.use() == Things.Use.WOOD ? 3 : 2;
         for (int dz = -off; dz <= off; dz++) for (int dx = -off; dx <= off; dx++) if (l.at(p.x() + dx, p.z() + dz) == Layout.PLOT) return null;
         KeptTree k = new KeptTree(p);
