@@ -146,8 +146,12 @@ public final class LocalTerrainProvider {
         t.setDaemon(true);
         return t;
     });
-    /** {@link Job} priorities: lower runs first. */
-    private static final int INTERACTIVE = 0, TILE = 1, AHEAD = 2, BEHIND = 3, BACKGROUND = 4;
+    /**
+     * {@link Job} priorities: lower runs first. COMING, the tile a player flies towards, goes before BEHIND and BACKGROUND, because he stands before
+     * it in seconds, while nobody stands still for the other two. Work that only may be wanted one day, for which nobody waits yet (deltas grown on
+     * while the queue is empty), goes last of all, after BACKGROUND.
+     */
+    private static final int INTERACTIVE = 0, TILE = 1, COMING = 2, BEHIND = 3, BACKGROUND = 4;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
     /** The task the inference thread is at; no other thread looks at it. */
     private static Job<?> running;
@@ -1252,7 +1256,7 @@ public final class LocalTerrainProvider {
         FutureTask<HeightmapData> task = tileJob(key, i1, j1, i2, j2, TILE, null);
         Future<HeightmapData> existing = PENDING.putIfAbsent(key, task);
         // (one that is being made ahead of a player: from now on somebody waits for it)
-        while (existing instanceof Job<?> j && j.priority == AHEAD && !Ahead.need(j)) {
+        while (existing instanceof Job<?> j && j.priority == COMING && !Ahead.need(j)) {
             PENDING.remove(key, existing);
             existing = PENDING.putIfAbsent(key, task);
         }
@@ -1360,7 +1364,7 @@ public final class LocalTerrainProvider {
             CacheKey key = new CacheKey(z0, x0, z0 + size, x0 + size, WorldScaleManager.getCurrentScale(), instanceSeed, worldOptions());
             if (CACHE.containsKey(key)) return;
             Wish w = new Wish();
-            Job<HeightmapData> j = p.tileJob(key, z0, x0, z0 + size, x0 + size, AHEAD, w);
+            Job<HeightmapData> j = p.tileJob(key, z0, x0, z0 + size, x0 + size, COMING, w);
             if (PENDING.putIfAbsent(key, j) != null) return;
             job = j;
             wish = w;
@@ -1371,12 +1375,12 @@ public final class LocalTerrainProvider {
 
         /** The corner (x, z) of the tile that is being made ahead and that nobody waits for yet, or null. */
         public static synchronized int[] at() {
-            return job != null && !job.isDone() && job.priority == AHEAD ? new int[]{x, z} : null;
+            return job != null && !job.isDone() && job.priority == COMING ? new int[]{x, z} : null;
         }
 
         /** Lets the tile go that is being made ahead, unless the game waits for it by now. */
         public static synchronized void drop() {
-            if (job == null || job.priority != AHEAD) return;
+            if (job == null || job.priority != COMING) return;
             wish.gone = true;
             INFERENCE_EXECUTOR.remove(job);
             job.cancel(false);
@@ -1387,7 +1391,7 @@ public final class LocalTerrainProvider {
         /** The game waits for it now. False when it was let go before that or could not be made: then it has to be asked for anew. */
         private static synchronized boolean need(Job<?> j) {
             if (j.isDone() && j.state() != Future.State.SUCCESS) return false;
-            if (j != job) return j.priority != AHEAD;
+            if (j != job) return j.priority != COMING;
             if (INFERENCE_EXECUTOR.remove(j)) {
                 j.priority = TILE;
                 INFERENCE_EXECUTOR.execute(j);
@@ -1398,9 +1402,9 @@ public final class LocalTerrainProvider {
         /** Before every window of the models, on the thread that makes it. */
         private static void giveWay() {
             Job<?> r = running;
-            if (r == null || r.priority != AHEAD || !onInferenceThread() || !(INFERENCE_EXECUTOR.getQueue().peek() instanceof Job<?> n) || n.priority >= AHEAD) return;
+            if (r == null || r.priority != COMING || !onInferenceThread() || !(INFERENCE_EXECUTOR.getQueue().peek() instanceof Job<?> n) || n.priority >= COMING) return;
             synchronized (Ahead.class) {
-                if (r != job || r.priority != AHEAD) return;
+                if (r != job || r.priority != COMING) return;
                 drop();
             }
             throw new Unwanted();

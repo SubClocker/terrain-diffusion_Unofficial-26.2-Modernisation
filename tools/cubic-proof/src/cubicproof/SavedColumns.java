@@ -256,6 +256,88 @@ final class SavedColumns {
         return n[0] + " layers of light in the files, " + n[1] + " of them other in the game, " + n[2] + " not there" + b;
     }
 
+    /** What a saved column has at section i, by the rule in {@link #column}: the section itself, one of an equal run, or null for air. */
+    private static CompoundTag saved(TreeMap<Integer, CompoundTag> here, int y) {
+        CompoundTag s = here.get(y);
+        if (s != null) return s;
+        var a = here.lowerEntry(y);
+        var b = here.higherEntry(y);
+        if (a == null || b == null) return null;
+        return one(a.getValue()) && one(b.getValue()) && a.getValue().getCompoundOrEmpty("block_states").equals(b.getValue().getCompoundOrEmpty("block_states"))
+                && biomes(a.getValue()) == biomes(b.getValue()) ? a.getValue() : null;
+    }
+
+    private static boolean one(CompoundTag section) {
+        return section.getCompoundOrEmpty("block_states").getListOrEmpty("palette").size() == 1;
+    }
+
+    /**
+     * Everything that is other in the game than in the files of the named columns, one line each: every block, biome, height and value of light with
+     * its place and both values. Written to {@code to} up to 200,000 lines; returns how many there are and the first few.
+     */
+    static String all(Path save, ServerLevel level, java.util.Set<Long> which, int bottom, int count, Path to) {
+        List<String> lines = new java.util.ArrayList<>();
+        int[] n = new int[4];
+        each(save, tag -> {
+            long at = ChunkPos.pack(tag.getIntOr("xPos", 0), tag.getIntOr("zPos", 0));
+            if (!which.contains(at) || !tag.getStringOr("Status", "").endsWith("full")) return;
+            LevelChunk c = level.getChunkSource().getChunkNow(ChunkPos.getX(at), ChunkPos.getZ(at));
+            if (c == null) return;
+            int x = c.getPos().getMinBlockX(), z = c.getPos().getMinBlockZ();
+            String open = open(tag), in = " (column " + ChunkPos.getX(at) + ',' + ChunkPos.getZ(at) + (open.isEmpty() ? "" : ": " + open) + ")";
+            TreeMap<Integer, CompoundTag> here = new TreeMap<>();
+            for (Tag t : tag.getListOrEmpty("sections")) if (((CompoundTag) t).contains("block_states")) here.put(((CompoundTag) t).getIntOr("Y", 0), (CompoundTag) t);
+            for (int i = 0; i < count; i++) {
+                CompoundTag s = saved(here, bottom + i);
+                LevelChunkSection q = c.getSection(i);
+                if (s == null && q.hasOnlyAir()) continue;
+                int[] was = s == null ? new int[4096] : blocks(s), is = ids(q);
+                for (int k = 0; k < 4096; k++) if (was[k] != is[k] && n[0]++ < 200_000)
+                    lines.add("block " + (x + (k & 15)) + ' ' + ((bottom + i) * 16 + (k >> 8)) + ' ' + (z + (k >> 4 & 15)) + " was " + Block.stateById(was[k]) + ", is " + Block.stateById(is[k]) + in);
+                if (s == null) continue;
+                CompoundTag b = s.getCompoundOrEmpty("biomes");
+                List<String> names = b.getListOrEmpty("palette").stream().map(t -> t.asString().orElseThrow()).toList();
+                int[] of = unpack(b.getLongArray("data").orElse(null), 64, names.size());
+                for (int k = 0; k < 64; k++) {
+                    String now = q.getNoiseBiome(k & 3, k >> 4, k >> 2 & 3).unwrapKey().orElseThrow().identifier().toString();
+                    if (!names.isEmpty() && !names.get(of[k]).equals(now) && n[1]++ < 20_000)
+                        lines.add("biome " + (x + 4 * (k & 3)) + ' ' + ((bottom + i) * 16 + 4 * (k >> 4)) + ' ' + (z + 4 * (k >> 2 & 3)) + " was " + names.get(of[k]) + ", is " + now + in);
+                }
+            }
+            CompoundTag heights = tag.getCompoundOrEmpty("Heightmaps");
+            for (String h : HEIGHTS) {
+                long[] was = heights.getLongArray(h).orElse(new long[0]), is = c.getOrCreateHeightmapUnprimed(Heightmap.Types.valueOf(h)).getRawData();
+                if (Arrays.equals(was, is) || n[2]++ >= 20_000) continue;
+                int bits = net.minecraft.util.Mth.ceillog2(count * 16 + 1);
+                for (int k = 0; k < 256 && was.length == is.length; k++) {
+                    int per = 64 / bits;
+                    long a = was[k / per] >>> k % per * bits & (1L << bits) - 1, b = is[k / per] >>> k % per * bits & (1L << bits) - 1;
+                    if (a != b) lines.add("height " + h + " at " + (x + (k & 15)) + ' ' + (z + (k >> 4)) + " was " + (a + bottom * 16) + ", is " + (b + bottom * 16) + in);
+                }
+            }
+            for (Tag t : tag.getListOrEmpty("sections")) for (LightLayer l : LightLayer.values()) {
+                CompoundTag s = (CompoundTag) t;
+                byte[] was = s.getByteArray(l == LightLayer.SKY ? "SkyLight" : "BlockLight").orElse(null);
+                int y = s.getIntOr("Y", 0);
+                var is = was == null ? null : level.getLightEngine().getLayerListener(l).getDataLayerData(SectionPos.of(c.getPos(), y));
+                if (is == null) continue;
+                byte[] now = is.getData();
+                for (int k = 0; k < 4096; k++) {
+                    int a = was[k >> 1] >> 4 * (k & 1) & 15, b = now[k >> 1] >> 4 * (k & 1) & 15;
+                    if (a != b && n[3]++ < 200_000) lines.add("light " + l + ' ' + (x + (k & 15)) + ' ' + (y * 16 + (k >> 8)) + ' ' + (z + (k >> 4 & 15)) + " was " + a + ", is " + b + in);
+                }
+            }
+        });
+        String sum = n[0] + " blocks, " + n[1] + " biomes, " + n[2] + " height lists, " + n[3] + " values of light";
+        if (lines.isEmpty()) return sum;
+        try {
+            Files.write(to, lines);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return sum + "; every one with its place and both values in " + to + "; the first: " + String.join("; ", lines.subList(0, Math.min(8, lines.size())));
+    }
+
     private SavedColumns() {
     }
 }

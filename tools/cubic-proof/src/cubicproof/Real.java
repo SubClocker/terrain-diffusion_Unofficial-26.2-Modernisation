@@ -148,6 +148,7 @@ final class Real {
                 var p = sp.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().get(0).blockPosition());
                 stand(ctx, sp, p.getX(), p.getZ());
                 loaded(sp, save, file, file.keySet(), "after loading, all columns");
+                named(sp, save, file);
             }
         }
         result();
@@ -258,21 +259,39 @@ final class Real {
             live.keySet().removeAll(open.keySet());
             StringBuilder names = new StringBuilder();
             int wrong = SavedColumns.differ(live, file, BOTTOM, names);
-            if (wrong > 0) for (var e : live.entrySet()) if (SavedColumns.differ(Map.of(e.getKey(), e.getValue()), file, BOTTOM, new StringBuilder()) > 0) {
-                names.append("; the first: ").append(SavedColumns.blocks(save, s.overworld(), e.getKey()));
-                break;
-            }
-            StringBuilder went = new StringBuilder();
+            String light = SavedColumns.light(save, s.overworld(), live.keySet());
+            java.nio.file.Path dir = java.nio.file.Path.of("").toAbsolutePath();
+            String at_ = clock();
+            if (wrong > 0 || !light.contains(" in the files, 0 of them other")) names.append("; judged columns: ").append(SavedColumns.all(save, s.overworld(), live.keySet(), BOTTOM, SECTIONS, dir.resolve("differ_" + at_ + "_judged.txt")));
             int contents = 0, columns = 0;
             for (var e : open.entrySet()) {
                 int n = SavedColumns.differ(Map.of(e.getKey(), e.getValue()), file, BOTTOM, new StringBuilder());
                 contents += n;
-                if (n > 0) went.append(columns++ == 0 ? "" : "; ").append(net.minecraft.world.level.ChunkPos.getX(e.getKey())).append(',').append(net.minecraft.world.level.ChunkPos.getZ(e.getKey())).append(": ").append(n).append(" (").append(file.get(e.getKey()).open()).append(')');
+                if (n > 0) columns++;
             }
-            if (!open.isEmpty()) Proof.say(name + ", not judged: " + open.size() + " columns were not done with when the world was saved; " + contents + " contents of " + columns + " of them are other now: " + went);
-            return wrong + " of " + live.size() * (2 * SECTIONS + 4) + " section contents and height lists differ in " + live.size() + " columns; " + SavedColumns.light(save, s.overworld(), live.keySet()) + names;
+            Proof.say(name + ": " + live.size() + " columns are judged; " + open.size() + " are left out, because they were not done with when the world was saved"
+                    + (open.isEmpty() ? "" : "; " + contents + " contents of " + columns + " of them are other now: " + SavedColumns.all(save, s.overworld(), open.keySet(), BOTTOM, SECTIONS, dir.resolve("differ_" + at_ + "_left_out.txt"))));
+            return wrong + " of " + live.size() * (2 * SECTIONS + 4) + " section contents and height lists differ in " + live.size() + " columns, " + open.size() + " left out; " + light + names;
         });
         must(text.startsWith("0 of ") && !text.contains(" in 0 columns") && text.contains(" in the files, 0 of them other"), name + ": " + text);
+    }
+
+    /** Whether a difference is told by name: one block set on purpose in a judged column has to be in the list with its place and both values. */
+    private static void named(TestSingleplayerContext sp, java.nio.file.Path save, Map<Long, SavedColumns.Column> file) {
+        String text = sp.getServer().computeOnServer(s -> {
+            for (var e : file.entrySet()) {
+                var c = s.overworld().getChunkSource().getChunkNow(net.minecraft.world.level.ChunkPos.getX(e.getKey()), net.minecraft.world.level.ChunkPos.getZ(e.getKey()));
+                if (c == null || !e.getValue().open().isEmpty()) continue;
+                BlockPos at = new BlockPos(c.getPos().getMinBlockX() + 5, c.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR, 5, 9), c.getPos().getMinBlockZ() + 9);
+                var was = s.overworld().getBlockState(at);
+                s.overworld().setBlock(at, Blocks.GOLD_BLOCK.defaultBlockState(), 2 | 16);
+                String all = SavedColumns.all(save, s.overworld(), java.util.Set.of(e.getKey()), BOTTOM, SECTIONS, java.nio.file.Path.of("").toAbsolutePath().resolve("differ_planted.txt"));
+                s.overworld().setBlock(at, was, 2 | 16);
+                return (all.contains("block " + at.getX() + ' ' + at.getY() + ' ' + at.getZ() + " was " + was + ", is Block{minecraft:gold_block}") ? "yes: " : "no: ") + all;
+            }
+            return "no: no judged column";
+        });
+        must(text.startsWith("yes"), "the block set on purpose is told by name, " + text);
     }
 
     private static void result() {
