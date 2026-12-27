@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
+import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
@@ -168,6 +169,7 @@ final class Bridges {
 
     private BlockState rubble(int u, int y, int v) {
         String stem = pal.rubbleStem();
+        if (light()) return stone(u, y, v);
         double fine = SettlementIndex.unit(SettlementIndex.mix(job.seed, u * 31L + v, y)), a = Layout.noise(u + v * 7, y * 1.6, 4.5, job.seed), damp = damp(y);
         if (!stem.equals("cobblestone")) return fine > 0.85 ? pal.dressed() : pal.rubble();
         if (a * 0.75 + fine * 0.35 + damp * 0.45 > 0.88) return Blocks.MOSSY_COBBLESTONE.defaultBlockState();
@@ -179,11 +181,37 @@ final class Bridges {
         return wl == Terrain.DRY ? 0 : Math.max(0, Math.min(1, 1 - (y - wl) / 5.0));
     }
 
+    /** Sandstone, limestone and mud brick do not last in water, and a whole bridge of them is one bright sheet. */
+    private boolean light() {
+        String stem = pal.rubbleStem();
+        return stem.contains("sandstone") || stem.contains("mud") || stem.equals("diorite");
+    }
+
+    /** The stone of rings, edges, steps and cutwaters: where the local one is soft it was carted here from farther off. */
+    private String hard() {
+        return !light() ? pal.dressedStem() : pal.arid() ? "polished_granite" : "stone_brick";
+    }
+
+    private BlockState hardSlab() { return Palette.b(hard() + "_slab"); }
+    private BlockState hardStairs() { return Palette.b(hard() + "_stairs"); }
+
+    /** Masonry of a soft light stone, as in the walls of the place: its foot of the hard setts, mossy where the water reaches. */
+    private BlockState stone(int u, int y, int v) {
+        double fine = SettlementIndex.unit(SettlementIndex.mix(job.seed, u * 31L + v, y)), a = Layout.noise(u + v * 7, y * 1.6, 4.5, job.seed);
+        if (1.5 * damp(y) + 0.5 * a > 0.95) return a * 0.75 + fine * 0.35 > 0.5 && !pal.arid() ? setts().mossy() : fine < 0.25 ? setts().other() : setts().sett();
+        return Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, wx(u, v), y, wz(u, v), wl == Terrain.DRY ? y & 7 : Math.max(1, y - wl), 0, 0.5);
+    }
+
+    /** A stone of the parapet: the town's own, so that bridge and houses belong together. */
+    private BlockState guard(int u, int y, int v) {
+        return light() ? stone(u, y, v) : squared(u, y, v);
+    }
+
     /** Squared stone of rings, quoins and parapets, cracked and mossy with age. */
     private BlockState squared(int u, int y, int v) {
-        if (!pal.dressedStem().equals("stone_brick")) return pal.dressed();
+        if (!hard().equals("stone_brick")) return Palette.b(Paving.blocks(hard()));
         double fine = SettlementIndex.unit(SettlementIndex.mix(job.seed + 3, u * 31L + v, y)), a = Layout.noise(u + v * 5, y, 5, job.seed + 9);
-        return a * 0.7 + fine * 0.4 + damp(y) * 0.4 > 0.86 ? Blocks.MOSSY_STONE_BRICKS.defaultBlockState() : fine < 0.12 ? Blocks.CRACKED_STONE_BRICKS.defaultBlockState() : pal.dressed();
+        return a * 0.7 + fine * 0.4 + damp(y) * 0.4 > 0.86 ? Blocks.MOSSY_STONE_BRICKS.defaultBlockState() : fine < 0.12 ? Blocks.CRACKED_STONE_BRICKS.defaultBlockState() : Blocks.STONE_BRICKS.defaultBlockState();
     }
 
     /** Walking level (half blocks) along a roadway that climbs straight from both heads to a rounded crown of height {@code top}. */
@@ -316,15 +344,15 @@ final class Bridges {
                     if (in >= 12) set(u, y, v, face && nb < ring + 0.35 && nb > -1 ? squared(u, y, v) : rubble(u, y, v));
                     else if (in >= 4 && near != null && (wl == Terrain.DRY || y >= wl - 1)) {
                         double mid = (near.c0 + near.c1) / 2, slope = Math.abs(u - mid) / Math.max(1, (near.c1 - near.c0) / 2);
-                        if (slope < 0.42) set(u, y, v, pal.dressedSlab().setValue(SlabBlock.TYPE, SlabType.TOP));
-                        else set(u, y, v, pal.dressedStairs().setValue(StairBlock.HALF, Half.TOP).setValue(StairBlock.FACING, u < mid ? ahead.getOpposite() : ahead));
+                        if (slope < 0.42) set(u, y, v, hardSlab().setValue(SlabBlock.TYPE, SlabType.TOP));
+                        else set(u, y, v, hardStairs().setValue(StairBlock.HALF, Half.TOP).setValue(StairBlock.FACING, u < mid ? ahead.getOpposite() : ahead));
                     } else if (y >= g) set(u, y, v, Overlay.AIR);
                 }
                 // roadway and parapet
                 o.stage = face ? RAIL : DECK;
                 if (face) {
-                    set(u, top, v, squared(u, top, v));
-                    if (half) set(u, top + 1, v, pal.dressedSlab());
+                    set(u, top, v, guard(u, top, v));
+                    if (half) set(u, top + 1, v, light() ? pal.rubbleSlab() : pal.dressedSlab());
                     if ((u == 0 || u == L) && !job.path) {
                         set(u, top + 1, v, squared(u, top + 1, v));
                         o.stage = LAMPS;
@@ -359,15 +387,21 @@ final class Bridges {
             }
     }
 
-    /** Rows of setts across, a line of flagstones along the parapets. */
+    /** Rows of setts across, those of the streets at both ends, and a line of flagstones along the parapets. */
     private BlockState paving(int u, int v) {
-        if (Math.abs(v) == wi && wi > 1) return pal.dressed();
-        if (pal.rubbleStem().equals("cobblestone")) return (u + (v & 1)) % 4 == 0 ? Blocks.ANDESITE.defaultBlockState() : Blocks.COBBLESTONE.defaultBlockState();
-        return (u + (v & 1)) % 4 == 0 ? pal.dressed() : pal.rubble();
+        if (Math.abs(v) == wi && wi > 1) return squared(u, 0, v);
+        return (u + (v & 1)) % 4 == 0 ? setts().other() : setts().sett();
     }
 
     private BlockState slab(int u, int v) {
-        return Math.abs(v) == wi && wi > 1 ? pal.dressedSlab() : pal.rubbleSlab();
+        return Math.abs(v) == wi && wi > 1 ? hardSlab() : (u + (v & 1)) % 4 == 0 ? setts().otherSlab() : setts().settSlab();
+    }
+
+    private Paving.Stones setts;
+
+    private Paving.Stones setts() {
+        if (setts == null) setts = Paving.Stones.of(pal);
+        return setts;
     }
 
     /** Pointed noses up- and downstream of a pier (columns p0..p1), to a little above high water, with a sloped cap. */
@@ -380,7 +414,7 @@ final class Bridges {
             for (int side = -1; side <= 1; side += 2) {
                 for (int u = p0; u <= p1; u++) {
                     down(u, side * (W + 1), top, rubble(u, top, side));
-                    set(u, top + 1, side * (W + 1), pal.dressedStairs().setValue(StairBlock.FACING, side > 0 ? right.getOpposite() : right));
+                    set(u, top + 1, side * (W + 1), hardStairs().setValue(StairBlock.FACING, side > 0 ? right.getOpposite() : right));
                 }
             }
             return;
@@ -389,11 +423,11 @@ final class Bridges {
             Direction in = side > 0 ? right.getOpposite() : right;
             for (int u = p0; u <= p1; u++) {
                 for (int y = ground(u, side * (W + 1)) - 2; y <= top; y++) set(u, y, side * (W + 1), rubble(u, y, side * (W + 1)));
-                set(u, top + 1, side * (W + 1), pal.dressedStairs().setValue(StairBlock.FACING, in));
+                set(u, top + 1, side * (W + 1), hardStairs().setValue(StairBlock.FACING, in));
             }
             if (w >= 3) {
                 for (int y = ground(mid, side * (W + 2)) - 2; y < top; y++) set(mid, y, side * (W + 2), rubble(mid, y, side * (W + 2)));
-                set(mid, top, side * (W + 2), pal.dressedStairs().setValue(StairBlock.FACING, in));
+                set(mid, top, side * (W + 2), hardStairs().setValue(StairBlock.FACING, in));
             }
         }
         // relief opening through the pier's head
@@ -470,7 +504,7 @@ final class Bridges {
                     for (int q = u; q <= p1; q++) {
                         int nose = Math.min(head, wl);
                         for (int y = ground(q, side * (W + 1)) - 2; y < nose; y++) set(q, y, side * (W + 1), rubble(q, y, side * (W + 1)));
-                        set(q, nose, side * (W + 1), pal.dressedStairs().setValue(StairBlock.FACING, side > 0 ? right.getOpposite() : right));
+                        set(q, nose, side * (W + 1), hardStairs().setValue(StairBlock.FACING, side > 0 ? right.getOpposite() : right));
                     }
                 o.stage = RING;
                 if (!low) for (int q = u; q <= p1; q++) for (int v = -W; v <= W; v++) set(q, cap, v, logAcross());

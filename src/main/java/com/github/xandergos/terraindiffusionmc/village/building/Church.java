@@ -33,7 +33,7 @@ final class Church {
 
     enum End { STRAIGHT, ROUND, THREE }
 
-    enum Cap { NEEDLE, TENT, SADDLE, BULB, BELFRY, DOME, BATTLEMENT, TIERS, CONE }
+    enum Cap { NEEDLE, TENT, SADDLE, BULB, BELFRY, DOME, BATTLEMENT, TIERS, CONE, GALLERY }
 
     /** One way of building a church in a region: which parts go together, from which size to which. */
     private record Form(Plan plan, Place place, Cap cap, End end, int from, int to) {}
@@ -223,11 +223,11 @@ final class Church {
     private static Cap[] caps(Tradition t) {
         return switch (t) {
             case COAST -> new Cap[]{Cap.TENT, Cap.BELFRY, Cap.DOME, Cap.BATTLEMENT};
-            case INLAND -> new Cap[]{Cap.BULB, Cap.NEEDLE, Cap.SADDLE, Cap.TENT};
-            case WET_HILLS -> new Cap[]{Cap.BELFRY, Cap.NEEDLE, Cap.SADDLE, Cap.TENT};
-            case HIGHLAND -> new Cap[]{Cap.SADDLE, Cap.BATTLEMENT, Cap.NEEDLE, Cap.TENT};
+            case INLAND -> new Cap[]{Cap.BULB, Cap.NEEDLE, Cap.SADDLE, Cap.TENT, Cap.GALLERY};
+            case WET_HILLS -> new Cap[]{Cap.BELFRY, Cap.NEEDLE, Cap.SADDLE, Cap.TENT, Cap.GALLERY};
+            case HIGHLAND -> new Cap[]{Cap.SADDLE, Cap.BATTLEMENT, Cap.NEEDLE, Cap.TENT, Cap.GALLERY};
             case STEPPE -> new Cap[]{Cap.BULB, Cap.TENT, Cap.NEEDLE, Cap.DOME};
-            case BOREAL -> new Cap[]{Cap.NEEDLE, Cap.TENT, Cap.SADDLE};
+            case BOREAL -> new Cap[]{Cap.NEEDLE, Cap.TENT, Cap.SADDLE, Cap.GALLERY};
             case NORTH_COAST -> new Cap[]{Cap.NEEDLE, Cap.SADDLE, Cap.TENT, Cap.BULB};
             case DESERT -> new Cap[]{Cap.DOME, Cap.BATTLEMENT, Cap.CONE};
             case SAVANNA -> new Cap[]{Cap.CONE, Cap.BATTLEMENT};
@@ -283,7 +283,8 @@ final class Church {
         th = s[3] + (int) Math.round((roll(7) - 0.5) * 0.16 * s[3]);
         if (lev == 9 && l.t != Tradition.DESERT && (cap == Cap.SADDLE || cap == Cap.BELFRY || cap == Cap.BATTLEMENT)) th -= 9;   // no spire: the shaft is not to dwarf the church
         if (lev == 9 && l.t == Tradition.DESERT) th -= 15;   // the dome behind is to be seen
-        if (place == Place.TWIN) { t--; if (lev == 9 && l.t != Tradition.DESERT) th -= 5; if (cap == Cap.TENT && chance(16, 0.6) || cap == Cap.SADDLE) cap = Cap.NEEDLE; }
+        if (place == Place.TWIN) { t--; if (lev == 9 && l.t != Tradition.DESERT) th -= 5; if (cap == Cap.TENT && chance(16, 0.6) || cap == Cap.SADDLE || cap == Cap.GALLERY) cap = Cap.NEEDLE; }
+        if (cap == Cap.GALLERY && t < 2) cap = Cap.TENT;
         if (lev < 5 && plan == Plan.HALL && (place == Place.RIDGE || place == Place.WALL)) {   // the small ones: a turret, a wall or a frame for the bell, or only a bell under the gable; a porch on posts
             double q2 = roll(16), walk = switch (l.t) { case WET_HILLS, TROPICS -> 0.3; case BOREAL -> 0.25; case COAST, INLAND, HIGHLAND -> 0.1; default -> 0; };
             if (lev > 0 && q2 < walk) { around = true; place = lev > 2 && !tiers() ? place : tiers() && q2 < walk / 2 ? Place.FRAME : Place.GABLE; }
@@ -1139,22 +1140,17 @@ final class Church {
 
     /** A small ship under the ceiling of a church by the sea, hung up by those who came home. */
     private boolean boat(int z) {
-        int y = Math.max(3, hi - 4);
+        int y = Math.max(4, hi - 4), half = n > 3 ? 2 : 1;   // no larger than the room bears
         int[] up = new int[2];
         for (int e = 0; e < 2; e++) {   // a chain at the bow and one at the stern
-            int q = z + 4 * e - 2, v = y + 1;
+            int q = z + (e == 0 ? -half : half), v = y + 1;
             while (v < y + 9 && k.free(c, v, q)) v++;
             BlockState over = k.at(c, v, q);
             if (v < y + 2 || v > y + 8 || !over.isFaceSturdy(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO, Direction.DOWN)) return false;
             up[e] = v;
         }
-        for (int q = z - 2; q <= z + 2; q++) for (int v = y - 1; v < y + 3; v++) if (!k.free(c, v, q)) return false;
-        for (int q = z - 1; q <= z + 1; q++) k.set(c, y, q, l.board);
-        for (int s = -1; s <= 1; s += 2) k.set(c, y, z + 2 * s, stair(l.boardStair, s < 0 ? Direction.SOUTH : Direction.NORTH, true));
-        k.set(c, y + 1, z + 1, l.boardSlab);   // the raised deck at the stern
-        k.set(c, y - 1, z, hanging(B("lantern")));
-        k.set(c, y + 1, z, B("white_banner"));   // mast, yard and sail
-        for (int e = 0; e < 2; e++) for (int v = y + 1; v < up[e]; v++) k.set(c, v, z + 4 * e - 2, B("iron_chain"));
+        for (int q = z - half; q <= z + half; q++) for (int v = y - 1; v < y + 3; v++) if (!k.free(c, v, q)) return false;
+        Chapels.ship(k, l, c, y, z, half, up[0], up[1], true);
         return true;
     }
 
@@ -1208,7 +1204,7 @@ final class Church {
 
     /** Rows a cap takes on a tower of half width {@code t}. */
     private int capRows() {
-        return switch (cap) { case NEEDLE -> (int) (4.4 * t) + 3; case BULB -> (int) (2.9 * t) + 5; case SADDLE -> t + 2; case DOME -> t + 4; case BATTLEMENT -> 3; case TIERS -> t + 3; case CONE -> 2 * t + 2; case BELFRY -> t / 2 + 3; case TENT -> t + 4; };
+        return switch (cap) { case NEEDLE -> (int) (4.4 * t) + 3; case BULB -> (int) (2.9 * t) + 5; case SADDLE -> t + 2; case GALLERY -> (t > 3 ? t : 2 * t) + 7; case DOME -> t + 4; case BATTLEMENT -> 3; case TIERS -> t + 3; case CONE -> 2 * t + 2; case BELFRY -> t / 2 + 3; case TENT -> t + 4; };
     }
 
     /** A square tower from row {@code y0}, {@code high} rows to its tip: stages with a course between them, stairs inside, bells under the cap. */
@@ -1439,6 +1435,21 @@ final class Church {
                 f.roofs(caps, new Roof(Math.max(0, cx - t - 1), Math.max(0, cz - t - 1), Math.min(w - 1, cx + t + 1), Math.min(d - 1, cz + t + 1), slope == 1 ? y : y - 1 + 1, slope, 0, Frame.SIDES));
                 rod(cx, k.roofTopY(cx, cz) + 1, cz);
                 shut(cx, cz, t, y);
+            }
+            case GALLERY -> {   // where people once fled to the church: a gallery of boards hung out round the top, with holes to look down from
+                BlockState post = beamlog(Direction.Axis.Y);
+                for (int x = -t - 1; x <= t + 1; x++) for (int z = -t - 1; z <= t + 1; z++) {
+                    int q = Math.max(Math.abs(x), Math.abs(z)), px = cx + x, pz = cz + z;
+                    boolean cor = Math.abs(x) == Math.abs(z);
+                    if (px < 0 || pz < 0 || px >= w || pz >= d) continue;
+                    if (q <= t) { k.set(px, y, pz, bottom(beam)); continue; }
+                    k.set(px, y, pz, cor ? post : beamlog(Math.abs(x) > Math.abs(z) ? Direction.Axis.Z : Direction.Axis.X));
+                    k.set(px, y + 1, pz, cor ? post : l.boards.at(px, y + 1, pz));
+                    k.set(px, y + 2, pz, cor ? post : (x + z & 1) == 0 ? l.fence : Frame.AIR);
+                }
+                f.roofs(caps, new Roof(Math.max(0, cx - t - 2), Math.max(0, cz - t - 2), Math.min(w - 1, cx + t + 2), Math.min(d - 1, cz + t + 2), y + 3, t > 3 ? 1 : 2, 0, Frame.SIDES));
+                rod(cx, k.roofTopY(cx, cz) + 1, cz);
+                shut(cx, cz, t + 1, y + 3);
             }
             case SADDLE -> {
                 boolean x = chance(13, 0.5), stepped = !timber && chance(23, 0.5);

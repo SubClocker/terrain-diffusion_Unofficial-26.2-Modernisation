@@ -764,7 +764,8 @@ final class Small {
             f.roofs(l.tile, new Roof(Math.max(0, b.x0() - 1), Math.max(0, b.z0() - 1), Math.min(w - 1, b.x1() + 1), Math.min(d - 1, b.z1() + 1), 5, l.pitch, 0, alongX ? new Direction[]{Direction.NORTH, Direction.SOUTH} : new Direction[]{Direction.WEST, Direction.EAST}));
             f.upToRoof(b, 5, l.boards, l.boardSlab);
         }
-        int x = alongX ? w / 2 : n == 2 ? w / 2 : 0, z = alongX ? 0 : n == 2 ? 1 : d - 1;
+        // (not on the cell where one comes in from the street)
+        int x = alongX ? w / 2 + 2 : n == 2 ? w / 2 : 0, z = alongX ? 0 : n == 2 ? 1 : d - 1;
         if (k.free(x, 0, z)) k.job(x, 0, z, composter(), "farmer", alongX || n == 2 ? x - 1 : x, alongX ? 0 : n == 2 ? 0 : d - 2);
         k.put(alongX ? 0 : n == 2 ? w / 2 : w - 1, 0, alongX ? 0 : n == 2 ? d - 2 : 0, l.fence);
         k.put(alongX ? 0 : n == 2 ? w / 2 : w - 1, 1, alongX ? 0 : n == 2 ? d - 2 : 0, B("lantern"));

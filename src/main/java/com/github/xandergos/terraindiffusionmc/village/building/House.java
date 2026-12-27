@@ -445,8 +445,16 @@ final class House {
             k.set(ox + dir, ground - 1, z, stair(l.arch, left ? Direction.WEST : Direction.EAST, true));
             k.set(wx - dir, ground - 1, z, stair(l.arch, left ? Direction.EAST : Direction.WEST, true));
         }
+        // ribs of stone or brackets of timber carry the floor over it, or it is plain
+        double under = k.roll(196);
+        BlockState rib = under < 0.3 ? l.arch : l.t == Tradition.DESERT || l.t == Tradition.SAVANNA ? l.arch : l.boardStair;
+        if (under < 0.75) for (int z = z0 + 2 + (z1 - z0) % 2; z < z1 - 1; z += under < 0.5 ? 2 : 3) {
+            k.set(ox + dir, ground - 1, z, stair(rib, left ? Direction.WEST : Direction.EAST, true));
+            k.set(wx - dir, ground - 1, z, stair(rib, left ? Direction.EAST : Direction.WEST, true));
+        }
         if (lane()) {
-            for (int z : new int[]{z0 + 1, z1 - 1}) k.set(wx - dir, 1, z, facing(B("wall_torch"), left ? Direction.WEST : Direction.EAST));
+            if (k.roll(197) < 0.5) for (int z : new int[]{z0 + 1, z1 - 1}) k.set(ox + 2 * dir, ground - 1, z, Kit.hanging(B("lantern")));
+            else for (int z : new int[]{z0 + 1, z1 - 1}) k.set(wx - dir, 1, z, facing(B("wall_torch"), left ? Direction.WEST : Direction.EAST));
             return;
         }
         k.set(ox + 2 * dir, ground - 1, (z0 + z1) / 2, Kit.hanging(B("lantern")));
@@ -1137,7 +1145,7 @@ final class House {
         if ((inn() || shopHouse()) && cut != Cut.PORCH) sh.sign(a, di > a.n / 2 ? di - 2 : di + 2, 2);
         if (square) return;   // people walk there
         int bench = di > a.n / 2 ? di - 3 : di + 3;
-        if (bench > 0 && bench < a.n - 1 && k.chance(0.7) && !k.nearDoor(a.px(bench, 1), a.pz(bench, 1))) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
+        if (bench > 0 && bench < a.n - 1 && k.chance(0.7) && !k.before(a.px(bench, 1), a.pz(bench, 1))) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
         if (cut == Cut.PORCH) return;
         if (!plain) new Life(sh).dress(low, doorX, up, first().floor() + 1, annex == null || annex.use != Annex.Use.WOOD);
     }

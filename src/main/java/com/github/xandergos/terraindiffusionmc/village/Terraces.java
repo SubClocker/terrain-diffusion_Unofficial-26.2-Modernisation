@@ -14,6 +14,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
 
+import java.util.List;
+
 /**
  * Terrace streets of hill towns: a retaining wall along the slope, and behind it a level strip for a street with houses on
  * its upper side. The wall comes first and makes the ground. A strip follows one contour line, so it is a {@link Quay}
@@ -60,7 +62,7 @@ final class Terraces {
             bc = c;
             best = q;
         }
-        if (best == null || !build(best)) missed++;
+        if (best == null || !build(best, k)) missed++;
         else missed = 0;
     }
 
@@ -123,25 +125,34 @@ final class Terraces {
         return true;
     }
 
-    /** Lays the lane that leads there and the first piece of the strip. */
-    private boolean build(Quay q) {
+    /** Lays the first piece of the strip, a house behind it and the lane that leads there; nothing where one of them finds no room. */
+    private boolean build(Quay q, int k) {
+        int lines = g.lines.size(), plots = g.plots.size();
         Way lane = null;
         for (int e = 0; e < 5 && lane == null; e++) {
             int at = Math.max(q.a0 + 8, Math.min(q.a1 - 8, q.first + (e + 1) / 2 * (e % 2 == 0 ? 9 : -9)));
             q.first = at;
             g.quay(q, at - 8, at + 8);
+            g.strip(q, true);
+            g.quaySide(q);
+            if (!g.above(List.copyOf(g.lines.subList(lines, g.lines.size())), k)) {
+                g.forget(lines, plots);
+                undo(q);
+                continue;
+            }
             // to the nearer end first, along the slope; then to the middle, up or down it
             for (int c = 0; c < 3 && lane == null; c++) {
                 int to = c == 2 ? at : at + (c == 0 ? 6 : -6);
                 lane = g.reach(q.px(to, q.mid(to)) + 0.5, q.pz(to, q.mid(to)) + 0.5, Double.NaN, q.y);
             }
-            if (lane == null) undo(q);
+            if (lane == null) {
+                g.forget(lines, plots);
+                undo(q);
+            }
         }
         if (lane == null) return false;
         lane.joined = true;
         g.quays.add(q);
-        g.strip(q, true);
-        g.quaySide(q);
         made++;
         return true;
     }
@@ -158,6 +169,7 @@ final class Terraces {
     }
 
     private void undo(Quay q) {
+        g.strip(q, false);
         for (int a = q.a0; a <= q.a1; a++) {
             if (!q.at(a)) continue;
             for (int k = q.frontAt(a) - q.deep + 1; k <= q.frontAt(a); k++) {
