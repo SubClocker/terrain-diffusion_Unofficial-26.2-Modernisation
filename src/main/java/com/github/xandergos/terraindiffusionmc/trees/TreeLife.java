@@ -332,7 +332,7 @@ public final class TreeLife {
             if (seen[c] != stamp) {
                 seen[c] = stamp;
                 BlockState s = state(x, y, z);
-                free[c] = tree.at(x, y, z) != 0 || yields(s) && !level.isOutsideBuildHeight(p) && !ways.low(fx + x, fy + y, fz + z) && !(kept && (x | z) != 0 && pruned(x, y, z));
+                free[c] = tree.at(x, y, z) != 0 || yields(s) && !level.isOutsideBuildHeight(p) && ((x | z) == 0 || !ways.low(fx + x, fy + y, fz + z) && !(kept && pruned(x, y, z)));
                 dark[c] = free[c] && level.getBrightness(LightLayer.SKY, p) < 5 && level.getBrightness(LightLayer.BLOCK, p) < 9;
             }
             return c;

@@ -135,7 +135,7 @@ public final class ClearAir {
         /** That of the chunk of column (x, z); null when it is not known. */
         ClearAir at(int x, int z);
 
-        /** The highest block of column (x, z) that is not of leaves. */
+        /** The highest block of column (x, z) that belongs to no tree: {@link ClearAir#under}. */
         int ground(int x, int z);
     }
 
@@ -149,9 +149,22 @@ public final class ClearAir {
 
             @Override
             public int ground(int x, int z) {
-                return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1, z);
+                under(level, p);
+                return p.getY();
             }
         };
+    }
+
+    /**
+     * Moves {@code p} down to the first block that is not part of a tree or the snow on it, and says which one that is. A bough that
+     * hangs over the edge of a way would else be taken for the ground there, the edge for no part of the way, and the next one
+     * would hang lower.
+     */
+    static BlockState under(BlockGetter c, BlockPos.MutableBlockPos p) {
+        BlockState s = c.getBlockState(p);
+        for (int n = 0; n < 48 && (s.isAir() || s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES) || s.is(Blocks.SNOW) || s.getBlock() instanceof LivingWoodBlock); n++) s = c.getBlockState(p.move(0, -1, 0));
+        return s;
     }
 
     /**
@@ -187,9 +200,7 @@ public final class ClearAir {
         for (int i = 0; i < 256; i++) {
             int x = x0 + (i & 15), z = z0 + (i >> 4);
             p.set(x, top.applyAsInt(x, z), z);
-            BlockState s = c.getBlockState(p);
-            // (a bough over the way, the snow on it)
-            for (int n = 0; n < 48 && (s.isAir() || s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES) || s.is(Blocks.SNOW) || s.getBlock() instanceof LivingWoodBlock); n++) s = c.getBlockState(p.move(0, -1, 0));
+            BlockState s = under(c, p);
             boolean laid = s.is(Blocks.DIRT_PATH) || s.getBlock() instanceof SlabBlock || s.getBlock() instanceof StairBlock || s.is(BlockTags.PLANKS)
                     || s.is(BlockTags.STONE_BRICKS) || s.is(Blocks.COBBLESTONE) || s.is(Blocks.BRICKS) || s.is(Blocks.MUD_BRICKS);
             floor[i] = laid || s.is(Blocks.GRAVEL) || s.is(Blocks.COARSE_DIRT) ? p.getY() + OVER : OPEN;

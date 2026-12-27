@@ -216,6 +216,37 @@ public class ClearAirCheck {
         check(name + ": with the note taken away they come up everywhere, so this test would see it", lost[WAY] == of[WAY] && lost[EDGE] == of[EDGE] && lost[BESIDE] == of[BESIDE]);
         check(name + ": none by a look at old ground: " + (look[WAY] + look[EDGE] + look[BESIDE]), look[WAY] + look[EDGE] + look[BESIDE] == 0);
         if (!town) check(name + ": four blocks stay free over old ways", less == 0);
+        boughs(name, places, drawn, looks, seen);
+    }
+
+    /** Hangs a bough as low as it may over the edges of ways that were only seen, and asks whether the next one could hang right below it. */
+    private static void boughs(String name, Map<Long, Integer> places, Meadow drawn, Map<Long, ClearAir> looks, ClearAir.Near seen) {
+        ClearAir.Near map = new ClearAir.Near() {
+            @Override
+            public ClearAir at(int x, int z) {
+                return seen.at(x, z);
+            }
+
+            @Override
+            public int ground(int x, int z) {
+                return drawn.top(x, z);
+            }
+        };
+        int hung = 0, lower = 0, before = 0;
+        for (var e : places.entrySet()) {
+            int x = BlockPos.getX(e.getKey()), z = BlockPos.getZ(e.getKey());
+            ClearAir a = looks.get(BlockPos.asLong(x >> 4, 0, z >> 4));
+            int f = a.floor(x, z) != Integer.MIN_VALUE ? Integer.MIN_VALUE : ClearAir.floor(a, x, z, seen);
+            if (f == Integer.MIN_VALUE || f <= drawn.top(x, z)) continue;
+            hung++;
+            BlockState was = drawn.set.put(BlockPos.asLong(x, f, z), Blocks.OAK_LOG.defaultBlockState());
+            if (f - 1 >= ClearAir.floor(a, x, z, seen)) lower++;
+            if (f - 1 >= ClearAir.floor(a, x, z, map)) before++;
+            if (was == null) drawn.set.remove(BlockPos.asLong(x, f, z));
+            else drawn.set.put(BlockPos.asLong(x, f, z), was);
+        }
+        check(name + ": under a bough over the edge of an old way the next one may hang lower at " + lower + " of " + hung + " places", hung > 0 && lower == 0);
+        check(name + ": with the bough taken for the ground it could at " + before + ", so this test would see it", before > hung * 0.9);
     }
 
     private static ClearAir.Near near(Map<Long, ClearAir> of, Meadow ground) {
@@ -227,7 +258,9 @@ public class ClearAirCheck {
 
             @Override
             public int ground(int x, int z) {
-                return ground.top(x, z);
+                BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(x, ground.top(x, z), z);
+                ClearAir.under(ground.blocks(), p);
+                return p.getY();
             }
         };
     }

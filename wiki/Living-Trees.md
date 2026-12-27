@@ -122,6 +122,7 @@ them when they are young, so a dry summer counts for less.
   the world was closed, and nothing has to be planned again. A chunk without a note (no ways, or land made by an older version)
   is looked at when the first tree near it grows: over paving, paths, decks and roofs, also those of players, and over two
   blocks of ground beside them new boughs leave five blocks free, and no seedling comes up by itself on them or right beside.
+  A sapling that you plant beside a road grows all the same: its trunk rises where you set it, and the boughs begin higher up.
   Boughs that hang there already are not cut, and a path laid later counts from the next time the chunk is loaded.
 - **Nothing wild on what people laid**: no wild plant, moss, litter, stick or pebble lies on paving, walls, lanes and
   bridges, in yards or gardens. The village notes for every column of a chunk how high it has built, and whatever is placed
