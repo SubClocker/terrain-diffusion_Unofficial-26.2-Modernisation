@@ -23,7 +23,7 @@ import java.util.List;
  * have the same height maps. -Dtd.places=x,z;x,z: corners of tiles; -Dtd.seed=; from stand-ins for the models or from kept windows.
  */
 final class GroundCheck {
-    private static final LevelHeightAccessor TALL = LevelHeightAccessor.create(WidePos.MIN_Y, WidePos.HEIGHT);
+    static final LevelHeightAccessor TALL = LevelHeightAccessor.create(WidePos.MIN_Y, WidePos.HEIGHT);
 
     static void main(String[] a) throws Exception {
         WidePos.on = true;
@@ -31,6 +31,7 @@ final class GroundCheck {
         var scale = WorldScaleManager.class.getDeclaredField("currentScale");
         scale.setAccessible(true);
         scale.set(null, WorldScaleManager.METRE);
+        ExactPlaces.set(true);
         ContinentSize.set(ContinentSize.EARTH);
         FeatureVersions.applyNew();
         WorldFalls.set(WorldFalls.CURRENT);

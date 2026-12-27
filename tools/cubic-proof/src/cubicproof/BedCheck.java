@@ -1,0 +1,131 @@
+package cubicproof;
+
+import com.github.xandergos.terraindiffusionmc.cubic.WidePos;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.HeightmapData;
+import com.github.xandergos.terraindiffusionmc.world.*;
+
+import java.nio.ByteBuffer;
+import java.nio.ShortBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Two states of the mod on the same tiles of a metre world: -Dtd.out=file writes down ground, water and speed of every column, -Dtd.before=file
+ * compares with it. Of a change of the river's bed alone nothing may differ but the bed (and how fast the water runs).
+ * -Dtd.places=x,z;x,z: corners of tiles, or @file: the tiles in that file, which is written first when it is not there yet, with tiles on rivers of all
+ * sizes (by discharge). Lakes keep their depth, so a tile of nothing but a lake shows nothing. -Dtd.spoil=true plants a bank raised by a metre and a bed over its water.
+ */
+final class BedCheck {
+    /** A metre world on the Earth, for checks without a game. */
+    static void open() throws Exception {
+        WidePos.on = true;
+        long seed = Long.getLong("td.seed", 5225971578199142948L);
+        var scale = WorldScaleManager.class.getDeclaredField("currentScale");
+        scale.setAccessible(true);
+        scale.set(null, WorldScaleManager.METRE);
+        ExactPlaces.set(true);
+        ContinentSize.set(ContinentSize.EARTH);
+        FeatureVersions.applyNew();
+        WorldFalls.set(WorldFalls.CURRENT);
+        WorldSoils.set(WorldSoils.CURRENT);
+        WorldPlanet.set(WorldPlanet.CURRENT, ContinentSize.EARTH, WorldScaleManager.METRE);
+        LocalTerrainProvider.init(seed);
+    }
+
+    static void main(String[] a) throws Exception {
+        open();
+        String at = System.getProperty("td.places");
+        if (at.startsWith("@")) {
+            Path file = Path.of(at.substring(1));
+            if (!Files.exists(file)) Files.writeString(file, rivers());
+            at = Files.readString(file);
+        }
+        String[] places = at.split(";");
+        ByteBuffer all = ByteBuffer.allocate(places.length * 3 * 2 * 65_536);
+        for (String p : places) {
+            int x0 = Integer.parseInt(p.split(",")[0]) & ~255, z0 = Integer.parseInt(p.split(",")[1]) & ~255;
+            HeightmapData d = LocalTerrainProvider.getInstance().fetchHeightmap(z0, x0, z0 + 256, x0 + 256);
+            for (int k = 0; k < 65_536; k++) {
+                all.putShort(d.heightmap[k >> 8][k & 255]);
+                all.putShort(d.water == null ? HeightmapData.NO_WATER : d.water[k >> 8][k & 255]);
+                all.putShort(d.speed == null ? 0 : (short) (d.speed[k >> 8][k & 255] & 255));
+            }
+            System.out.printf("[bed] tile %d, %d made%n", x0, z0);
+        }
+        if (System.getProperty("td.out") != null) Files.write(Path.of(System.getProperty("td.out")), all.array());
+        if (System.getProperty("td.before") == null) return;
+        ShortBuffer now = ByteBuffer.wrap(all.array()).asShortBuffer(), old = ByteBuffer.wrap(Files.readAllBytes(Path.of(System.getProperty("td.before")))).asShortBuffer();
+        if (now.capacity() != old.capacity()) throw new IllegalStateException("not the same tiles");
+        long wet = 0, bank = 0, level = 0, raised = 0, lowered = 0, dry = 0, shallow = 0, depthNow = 0, depthOld = 0, fastNow = 0, fastOld = 0, deepNow = 0, deepOld = 0, runs = 0, dryOld = 0;
+        long[] hist = new long[40], before = new long[40];
+        boolean spoil = Boolean.getBoolean("td.spoil");
+        for (int k = 0; k < now.capacity() / 3; k++) {
+            int g = now.get(3 * k), w = now.get(3 * k + 1), s = now.get(3 * k + 2), g0 = old.get(3 * k), w0 = old.get(3 * k + 1), s0 = old.get(3 * k + 2);
+            if (spoil && k % 65_536 == 777) g += 1;
+            if (w != w0) level++;
+            if (w == HeightmapData.NO_WATER) {
+                if (g != g0) bank++;
+                continue;
+            }
+            if (spoil && wet == 500) g = w;
+            wet++;
+            if (s != 0 || s0 != 0) runs++;
+            if (g >= w) dry++;
+            if (g0 >= w0) dryOld++;
+            if (g == w - 1) shallow++;
+            if (g > g0) raised++;
+            if (g < g0) lowered++;
+            hist[Math.min(39, Math.max(0, w - g))]++;
+            before[Math.min(39, Math.max(0, w0 - g0))]++;
+            depthNow += w - g;
+            depthOld += w0 - g0;
+            deepNow = Math.max(deepNow, w - g);
+            deepOld = Math.max(deepOld, w0 - g0);
+            fastNow += s;
+            fastOld += s0;
+        }
+        System.out.printf("[bed] %d tiles, %d columns with water: water level differs in %d, ground outside the water in %d; bed not under its water in %d (before %d), exactly one block deep in %d; %d with running water%n", places.length, wet, level, bank, dry, dryOld, shallow, runs);
+        System.out.printf("[bed] bed higher in %d, lower in %d columns; depth on average %.2f m (before %.2f), deepest %d m (before %d); speed code on average %.1f (before %.1f)%n", raised, lowered,
+                depthNow / (double) wet, depthOld / (double) wet, deepNow, deepOld, fastNow / (double) wet, fastOld / (double) wet);
+        System.out.println("[bed] columns by depth in blocks, now " + java.util.Arrays.toString(hist) + ", before " + java.util.Arrays.toString(before));
+        System.out.println("[bed] RESULT " + (runs > 0 && level == 0 && bank == 0 && dry <= dryOld && raised > 0 ? "pass" : "FAIL"));
+    }
+
+    /** Tiles on the middles of river reaches, up to two for every class of discharge, in cells ever further round a few places. */
+    private static String rivers() throws Exception {
+        float[] class_ = {1, 3, 10, 30, 100, 300, 1000, 1e9f};
+        int[] have = new int[class_.length];
+        StringBuilder out = new StringBuilder();
+        long end = System.nanoTime() + 600_000_000_000L;
+        int cells = 0, wet = 0, cell = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.CELL * 30;
+        String[] near = System.getProperty("td.near", "0,0;2438400,4524032;-3000000,2000000;5000000,-3000000").split(";");
+        for (int ring = 0; ring < 12 && System.nanoTime() < end; ring++) {
+            for (String n : near) {
+                int cj0 = Math.floorDiv(Integer.parseInt(n.split(",")[0]), cell), ci0 = Math.floorDiv(Integer.parseInt(n.split(",")[1]), cell);
+                for (int k = 0; k < Math.max(1, 4 * ring) && System.nanoTime() < end; k++) {
+                    int s = ring == 0 ? 0 : k / ring, t = ring == 0 ? 0 : k % ring, di = s == 0 ? -ring : s == 1 ? -ring + 2 * t : s == 2 ? ring : ring - 2 * t, dj = s == 0 ? -ring + 2 * t : s == 1 ? ring : s == 2 ? ring - 2 * t : -ring;
+                    var cr = LocalTerrainProvider.getRiverCells(ci0 + di, cj0 + dj, ci0 + di + 1, cj0 + dj + 1)[0];
+                    cells++;
+                    if (cr == null || cr.reaches.isEmpty()) continue;
+                    wet++;
+                    for (var r : cr.reaches) {
+                        int m = r.n / 2;
+                        if (r.discharge == null || r.n < 6) continue;
+                        float q = r.discharge[m];
+                        int c = 0;
+                        while (q > class_[c]) c++;
+                        if (have[c] == 2) continue;
+                        have[c]++;
+                        int x = (int) Math.floor((cr.oj + (double) r.j[m]) * 30) & ~255, z = (int) Math.floor((cr.oi + (double) r.i[m]) * 30) & ~255;
+                        System.out.printf("[bed] river of %.1f m3/s, %.0f m wide, reach depth %.2f m: tile %d,%d%n", q, 2 * r.halfWidth[m], r.depth[m], x, z);
+                        out.append(out.isEmpty() ? "" : ";").append(x).append(',').append(z);
+                    }
+                }
+            }
+        }
+        System.out.printf("[bed] %d cells looked at, %d with rivers, by class of discharge %s%n", cells, wet, java.util.Arrays.toString(have));
+        if (out.isEmpty()) throw new IllegalStateException("no river found");
+        return out.toString();
+    }
+}

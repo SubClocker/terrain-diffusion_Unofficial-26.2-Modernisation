@@ -1,9 +1,12 @@
 package com.github.xandergos.terraindiffusionmc.mixin.cubic;
 
+import com.github.xandergos.terraindiffusionmc.cubic.LandFirst;
 import com.github.xandergos.terraindiffusionmc.cubic.TallLand;
 import com.github.xandergos.terraindiffusionmc.cubic.TallWorlds;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.TerrainDiffusionBiomeSource;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.LevelHeightAccessor;
@@ -29,6 +32,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.OptionalInt;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -45,6 +49,16 @@ public abstract class TallLandMixin {
     @Unique
     private boolean td$tall(LevelHeightAccessor h) {
         return TallWorlds.tall(h) && SeaLevelShift.isOurs((ChunkGenerator) (Object) this);
+    }
+
+    @WrapMethod(method = "createBiomes")
+    private CompletableFuture<ChunkAccess> td$landForBiomes(RandomState random, Blender blender, StructureManager structures, ChunkAccess c, Operation<CompletableFuture<ChunkAccess>> game) {
+        return td$tall(c) ? LandFirst.biomes(c.getPos(), () -> game.call(random, blender, structures, c)) : game.call(random, blender, structures, c);
+    }
+
+    @WrapMethod(method = "fillFromNoise")
+    private CompletableFuture<ChunkAccess> td$landForBlocks(Blender blender, RandomState random, StructureManager structures, ChunkAccess c, Operation<CompletableFuture<ChunkAccess>> game) {
+        return td$tall(c) ? LandFirst.blocks(c.getPos(), () -> game.call(blender, random, structures, c)) : game.call(blender, random, structures, c);
     }
 
     @Inject(method = "doCreateBiomes", at = @At("HEAD"), cancellable = true)
