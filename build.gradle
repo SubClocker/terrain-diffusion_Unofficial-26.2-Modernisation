@@ -366,7 +366,10 @@ def seaDepthCheck = tasks.register('seaDepthCheck', JavaExec) {
     description = 'Checks the depth of the sea in blocks: worlds made before keep their floor, in new ones shallow sea is as deep as it really is.'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.github.xandergos.terraindiffusionmc.world.SeaDepthCheck'
+    def folder = layout.buildDirectory.dir('sea-depth-check').get().asFile
+    args folder.path
     maxHeapSize = '256m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }
 }
 check.dependsOn seaDepthCheck
 

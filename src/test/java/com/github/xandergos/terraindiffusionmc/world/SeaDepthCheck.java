@@ -3,6 +3,9 @@ package com.github.xandergos.terraindiffusionmc.world;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
@@ -12,7 +15,8 @@ import java.util.Properties;
  * worlds made before {@link WorldSeaDepth} have the floor they had, to the last bit; in new ones the floor always falls, by no
  * more than a block a metre, is nowhere higher than in older worlds, has its true depth down to 75 m, ends at the same depth
  * and stays above the bottom of the world; worlds of 15 and 30 m to a block are the same in both. The height for the far view
- * agrees with the blocks. A world without the number, or made with the option off, is an older one.
+ * agrees with the blocks. A world without the number, or made with the option off, is an older one. Argument: an empty folder
+ * to play in, where stand-ins are put for the files of the terrain models.
  */
 public final class SeaDepthCheck {
     private static final int DEEPEST = 11_000, TRUE_TO = 75;
@@ -32,7 +36,28 @@ public final class SeaDepthCheck {
         return HeightConverter.convertToMinecraftHeight((short) metres, scale);
     }
 
+    /** The loader's folders, with what is asked of the terrain models here: 30 m to a pixel. */
+    private static void game(Path dir) throws Exception {
+        Path models = Files.createDirectories(dir.resolve("terrain-diffusion-models")), config = Files.createDirectories(dir.resolve("config"));
+        Files.writeString(config.resolve("terrain-diffusion-mc.properties"), "validate_model=false\n");
+        for (String n : new String[]{"base_model.onnx", "coarse_model.onnx", "decoder_model.onnx", "pipeline_data.json"})
+            if (!Files.exists(models.resolve(n))) Files.createFile(models.resolve(n));
+        Files.writeString(models.resolve("world_pipeline_config.json"), """
+                {"coarse_means": [0, 0, 0, 0, 0, 0], "coarse_stds": [1, 1, 1, 1, 1, 1], "coarse_pooling": 1, "cond_snr": [0.5, 0.5, 0.5, 0.5, 0.5],
+                 "frequency_mult": [1, 1, 1, 1, 1], "latent_compression": 8, "native_resolution": 30, "residual_mean": 0, "residual_std": 1}
+                """);
+        Class<?> loader = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
+        Object it = loader.getField("INSTANCE").get(null);
+        Method m = loader.getDeclaredMethod("setGameDir", Path.class);
+        m.setAccessible(true);
+        m.invoke(it, dir);
+        Field f = loader.getDeclaredField("configDir");
+        f.setAccessible(true);
+        f.set(it, config);
+    }
+
     public static void main(String[] args) throws Exception {
+        game(Path.of(args[0]));
         HeightConverter.clearWorldLimits();
         int[][] old = new int[9][DEEPEST + 1];
         int other = 0, land = 0, far = 0, tested = 0;
