@@ -452,6 +452,16 @@ def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
 }
 check.dependsOn keptPlanetCheck
 
+// The river mouths and deltas kept with a world: read back the same, and never one that was made by other code (twenty seconds; see the class).
+def keptDeltasCheck = tasks.register('keptDeltasCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a delta kept with a world is not read back as it was grown, or a file that does not fit is used.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.KeptDeltasCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn keptDeltasCheck
+
 // The short way of numbering a section's blocks for the file against the game's own (a second or two; see the class).
 def sectionIdsCheck = tasks.register('sectionIdsCheck', JavaExec) {
     group = 'verification'

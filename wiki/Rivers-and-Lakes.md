@@ -381,6 +381,11 @@ Where a river reaches the open sea:
   been half explored, and no arm through a town. Otherwise it gets the new delta. The answers stand in the world's folder, in
   `terrain-diffusion/river_mouths.txt`; do not edit or delete that file. A new world has the new deltas everywhere and does
   not have the file.
+- **Kept with the world.** To find the river that ends in a cell takes some seconds, to grow its delta some more. Both are
+  worked out once and kept in `terrain-diffusion/deltas/` in the world's folder: a small file for each cell that may have a
+  large mouth, about 100 KB with a delta. A check number in it stands for what it was made from: the build of the mod, the
+  world's settings and the drainage network about the mouth. If that no longer fits, or the file is damaged or gone, the delta
+  is grown anew. The folder may be deleted.
 - **Estuaries.** Every other river mouth widens into an estuary: the channel funnels out to three times its width
   over its last kilometre or more (at least eight channel widths).
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along

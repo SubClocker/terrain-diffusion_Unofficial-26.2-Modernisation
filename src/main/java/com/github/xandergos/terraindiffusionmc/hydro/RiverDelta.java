@@ -62,16 +62,17 @@ public final class RiverDelta {
     /** Where rivers end on the way to the sea, by the grid: the cell a creek runs to from each cell, -1 in water. */
     private int[] down;
 
-    /** Grows the delta of the river {@code r} of cell (ci, cj) from its vertex {@code head} on, on a grid of {@code s} at (oi, oj). */
-    public RiverDelta(int ci, int cj, int oi, int oj, RiverRouter.Reach r, int head, float radius, DeltaGrowth.Site s) {
+    /** The delta of the river {@code r} of cell (ci, cj) from its vertex {@code head} on, as it has grown on its grid, whose corner is at (li, lj), counted as the river's places are. */
+    public RiverDelta(int ci, int cj, int li, int lj, RiverRouter.Reach r, int head, float radius, DeltaGrowth grown) {
+        DeltaGrowth.Site s = grown.s;
         this.ci = ci;
         this.cj = cj;
-        this.oi = oi;
-        this.oj = oj;
         fi = RiverRouter.origin(ci);
         fj = RiverRouter.origin(cj);
-        li = oi - fi;
-        lj = oj - fj;
+        this.li = li;
+        this.lj = lj;
+        oi = fi + li;
+        oj = fj + lj;
         this.px = s.dx / RES;
         this.n = s.n;
         this.river = r;
@@ -82,7 +83,7 @@ public final class RiverDelta {
         this.seed = s.seed;
         this.mouthI = r.i[r.n - 1];
         this.mouthJ = r.j[r.n - 1];
-        growth = DeltaGrowth.grow(s);
+        growth = grown;
         float[] f = new float[n * n];
         for (int x = 0; x < f.length; x++) f[x] = growth.land[x] - 0.5f;
         shore = DeltaGrowth.distance(f, n, 60f);

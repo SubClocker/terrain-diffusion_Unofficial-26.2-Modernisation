@@ -127,6 +127,7 @@ public final class WorldScaleManager {
         if (WorldDeltas.all()) KeptMouths.close();
         else KeptMouths.open(kept, overworldRegions(server), settings.options().seed());
         com.github.xandergos.terraindiffusionmc.pipeline.KeptPlanet.open(kept, settings.options().seed());
+        com.github.xandergos.terraindiffusionmc.hydro.KeptDeltas.open(kept, settings.options().seed());
         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.startWorld(settings.options().seed());
     }
 
@@ -176,6 +177,7 @@ public final class WorldScaleManager {
         RiverWater.setActive(false);
         WorldDeltas.set(WorldDeltas.ALL);
         KeptMouths.close();
+        com.github.xandergos.terraindiffusionmc.hydro.KeptDeltas.close();
         // the explorer, used with no world open, shows the original continents
         ContinentSize.set(ContinentSize.DEFAULT);
         WorldCalendar.apply(0L);
