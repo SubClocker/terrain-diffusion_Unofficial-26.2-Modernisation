@@ -7,17 +7,23 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * Builds the routed roads of one tile: bridges and causeways first, then the carriageway, then what stands along it.
@@ -96,6 +102,7 @@ final class RoadWorks {
         boolean[] main = new boolean[ways.size() + 1];
         for (RoadTile.Way w : ways) main[w.order + 1] = w.cls() <= RoadNetwork.TRUNK;
         Earthworks.run(l, ways.isEmpty() ? null : pals[0], tile.x0 * 31L + tile.z0, false, false, main);
+        waysOut();
         for (RoadTile.Way w : ways) if (w.cls() <= RoadNetwork.ROAD) l.carts(w.r);
         l.emit();
         return l.o.bake();
@@ -515,11 +522,35 @@ final class RoadWorks {
                         q = beside(w, i, (h & 1) == 0 ? side : -side, b, b == BuildingType.WAYSIDE_CHAPEL ? (int) (h >>> 11 & 1) : size(b, w.cls(), h), b == BuildingType.INN && w.cls() <= RoadNetwork.TRUNK ? 7 : b == BuildingType.WAYSIDE_CHAPEL ? 2 : 4, h);
                         if (q != null) grounds(w, i, q, new Stop(0, b, side, h));
                     }
-                if (q == null && keep) tile.notes.add("nothing stands at the crossroads of " + SettlementNames.of(end.bare));
+                if (q == null && !halt(w, e, end.bare.seed()) && keep) tile.notes.add("nothing stands at the crossroads of " + SettlementNames.of(end.bare));
                 int i = e == 0 ? 0 : w.r.n - 1;
                 if (all.size() > 1) post(w, i, all);
                 board(w, e == 0 ? Math.min(9, w.r.n - 1) : Math.max(0, w.r.n - 10), SettlementNames.of(end.bare));
             }
+    }
+
+    /** A trough with water and a bench, under a tree if there is room for one, near an end of a road where no house stands; whether they are there. */
+    private boolean halt(RoadTile.Way w, int e, long seed) {
+        Palette pal = pals[w.order];
+        for (int k = 3; k < 46; k += 2) {
+            int i = e == 0 ? k : w.r.n - 1 - k;
+            if (i < 3 || i > w.r.n - 4 || w.r.spanAt(i) != null) continue;
+            double h = w.r.heading(i);
+            Direction al = SettlementPlanner.positive(Things.dir(h));
+            for (double off = w.r.p.half + 1.6; off < w.r.p.half + 6; off += 0.5)
+                for (int side = -1; side <= 1; side += 2) {
+                    int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * side * off), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * side * off), y = t.ground(x, z);
+                    int bx = x + al.getStepX() * 4, bz = z + al.getStepZ() * 4, by = t.ground(bx, bz);
+                    if (!inner(x, z, KEEP) || !inner(bx, bz, KEEP) || !open(x, z, 1, y) || !open(bx, bz, 1, by) || Math.abs(y - w.r.y[i]) > 1.6 || Math.abs(by - y) > 1) continue;
+                    Direction in = Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5));
+                    Things.trough(l, x, z, y, al, 2, pal);
+                    Things.bench(l, bx, bz, by, al, in, 2, pal, (seed & 3) == 0);
+                    int tx = bx - in.getStepX() * 3, tz = bz - in.getStepZ() * 3;
+                    if (open(tx, tz, 1, t.ground(tx, tz))) Things.tree(l, tx, tz, t.ground(tx, tz), Things.treeOf(pal, false, u(seed, 1, 1)), Things.Age.GROWN, Things.Use.WAYSIDE, seed);
+                    return true;
+                }
+        }
+        return false;
     }
 
     /** A board with a name beside a road. */
@@ -780,7 +811,7 @@ final class RoadWorks {
                 long st = (long) Math.floor((arc + shift) / STRETCH);
                 Edge e = edge(k, st, side, pal.tradition());
                 double within = (arc + shift) - st * STRETCH;
-                if (e == Edge.NONE || r.spanAt(a) != null || within < 3 || within > STRETCH - 3) {
+                if (e == Edge.NONE || r.spanAt(a) != null || r.deck != null && r.deck[a] != Terrain.DRY || within < 3 || within > STRETCH - 3) {
                     px = Integer.MIN_VALUE;
                     continue;
                 }
@@ -892,5 +923,150 @@ final class RoadWorks {
         if (e == Edge.HEDGE && fine > 0.45) l.o.set(x, g + 1, z, b);
         l.take(x, z);
         l.claim(x, z, Layout.FENCE, 2 * g, 1000);
+        lined.set(t.i(x, z));
+    }
+
+    // ================================================================================================= ways out
+
+    /** The columns in which a wall, a hedge or a fence lines a road. */
+    final BitSet lined = new BitSet();
+    /** What people and animals climb in one jump, and what they climb out of water. */
+    private static final double JUMP = 1.125, SWIM = 0.5;
+    /** How far from any road the open country begins, and how many blocks whoever has slipped off a road may have to walk back to it or out there. */
+    private static final int OPEN = 6, WAY = 24;
+    /** Where one stands in a column, infinite where something is in the way; and how many blocks it is from there back to a road or into the open. */
+    private double[] stand;
+    private int[] way;
+
+    /**
+     * Between a raised road and the line along it whoever slips off its edge may be shut in, where a deck begins or two
+     * lines meet, or has a long way to the end of the line. There single pieces of the lining are left out. What lies
+     * beyond the edge of the tile is not counted on: the next one opens its own part.
+     */
+    void waysOut() {
+        if (lined.isEmpty()) return;
+        int n = t.w * t.h;
+        BitSet trunks = new BitSet();
+        for (Things.Planting p : l.trees) if (t.in(p.x(), p.z())) trunks.set(t.i(p.x(), p.z()));
+        byte[] off = new byte[n];
+        java.util.Arrays.fill(off, (byte) OPEN);
+        ArrayDeque<Integer> q = new ArrayDeque<>();
+        for (int i = 0; i < n; i++) if (Layout.walk(l.kind[i])) {
+            off[i] = 0;
+            q.add(i);
+        }
+        while (!q.isEmpty()) {
+            int i = q.poll();
+            for (int k = 0; k < 8; k++) {
+                int j = beside(i, k);
+                if (j < 0 || off[j] <= off[i] + 1) continue;
+                off[j] = (byte) (off[i] + 1);
+                q.add(j);
+            }
+        }
+        stand = new double[n];
+        way = new int[n];
+        java.util.Arrays.fill(way, Integer.MAX_VALUE);
+        for (int i = 0; i < n; i++) {
+            boolean near = off[i] < OPEN;
+            for (int k = 0; k < 8 && !near; k++) near = beside(i, k) >= 0 && off[beside(i, k)] < OPEN;
+            if (!near) continue;   // (never looked at)
+            stand[i] = stand(i, trunks);
+            if (stand[i] < 1e6 && (off[i] == 0 || off[i] == OPEN)) {
+                way[i] = 0;
+                q.add(i);
+            }
+        }
+        lead(q);
+        // the nearest of those that have too far to go first: a gap there serves the next ones as well
+        List<Integer> far = new ArrayList<>();
+        for (int i = 0; i < n; i++) if (off[i] < OPEN && way[i] > WAY && stand[i] < 1e6) far.add(i);
+        far.sort(java.util.Comparator.<Integer>comparingInt(i -> way[i]).thenComparingInt(i -> i));
+        for (int i : far) if (way[i] > WAY) gap(i, off);
+    }
+
+    /** The column on one side of another or over a corner of it (4 to 7), -1 beyond the edge. */
+    private int beside(int i, int k) {
+        int x = i % t.w + (k == 0 || k == 4 || k == 5 ? 1 : k == 1 || k > 5 ? -1 : 0), z = i / t.w + (k == 2 || k == 4 || k == 6 ? 1 : k == 3 || k == 5 || k == 7 ? -1 : 0);
+        return x < 0 || z < 0 || x >= t.w || z >= t.h ? -1 : z * t.w + x;
+    }
+
+    /** Whether one gets from a column where one stands at {@code from} onto one at {@code to}. */
+    private boolean climbs(int i, double from, double to) {
+        return to - from <= (t.wy[i] != Terrain.DRY && !Layout.walk(l.kind[i]) ? SWIM : JUMP);
+    }
+
+    /** Carries the ways on from the columns in the queue. */
+    private void lead(ArrayDeque<Integer> q) {
+        while (!q.isEmpty()) {
+            int i = q.poll();
+            for (int k = 0; k < 4; k++) {
+                int j = beside(i, k);
+                if (j < 0 || way[j] <= way[i] + 1 || stand[j] > 1e6 || !climbs(j, stand[j], stand[i])) continue;
+                way[j] = way[i] + 1;
+                q.add(j);
+            }
+        }
+    }
+
+    /** Leaves out the piece of the lining that gives the shortest way out of a column, if there is one. */
+    private void gap(int from, byte[] off) {
+        java.util.Map<Integer, Integer> at = new java.util.HashMap<>();
+        ArrayDeque<Integer> q = new ArrayDeque<>();
+        at.put(from, 0);
+        q.add(from);
+        int best = -1, least = way[from] == Integer.MAX_VALUE ? Integer.MAX_VALUE : WAY + 1, beyond = 0;
+        while (!q.isEmpty()) {
+            int i = q.poll(), d = at.get(i) + 1;
+            if (d >= WAY || d >= least) break;
+            for (int k = 0; k < 4; k++) {
+                int j = beside(i, k);
+                if (j < 0 || off[j] >= OPEN || at.containsKey(j)) continue;
+                if (stand[j] < 1e6) {
+                    if (!climbs(i, stand[i], stand[j])) continue;
+                    at.put(j, d);
+                    q.add(j);
+                } else if (lined.get(j) && climbs(i, stand[i], t.g[j])) {
+                    for (int o = 0; o < 4; o++) {
+                        int b = beside(j, o);
+                        if (b < 0 || way[b] == Integer.MAX_VALUE || !climbs(j, t.g[j], stand[b]) || (long) d + 1 + way[b] >= least) continue;
+                        best = j;
+                        least = d + 1 + way[b];
+                        beyond = way[b] + 1;
+                    }
+                }
+            }
+        }
+        if (best < 0) return;   // the ground itself is in the way
+        int x = t.x0 + best % t.w, z = t.z0 + best / t.w;
+        for (int y = t.g[best]; y < t.g[best] + 2; y++) l.o.remove(x, y, z);
+        l.clear(best);
+        l.taken[best] = false;
+        lined.clear(best);
+        stand[best] = t.g[best];
+        way[best] = beyond;
+        q.clear();
+        q.add(best);
+        lead(q);
+    }
+
+    private double stand(int i, BitSet trunks) {
+        if (trunks.get(i) || l.kind[i] == Layout.PLOT) return Double.POSITIVE_INFINITY;
+        boolean walk = Layout.walk(l.kind[i]);
+        double level = walk ? l.lv[i] / 2.0 : t.wy[i] != Terrain.DRY ? t.wy[i] : l.fill[i] != null ? l.lv[i] >> 1 : t.g[i];
+        int x = t.x0 + i % t.w, z = t.z0 + i / t.w, y = (int) Math.ceil(level);
+        BlockState b = l.o.get(x, y - 1, z);
+        while (!walk && b != null && b.isAir() && y > level - 3) b = l.o.get(x, --y - 1, z);   // a ditch
+        if (!walk) level = y;
+        double up = high(x, y, z);
+        if (up > 0 && up <= 1) level = y++ + up;   // a slab or a low hedge is climbed
+        return up > 1 || high(x, y, z) > 0 || high(x, y + 1, z) > 0 ? Double.POSITIVE_INFINITY : level;
+    }
+
+    /** How high a block of the drawing is to who walks into it, 0 where there is none. */
+    private double high(int x, int y, int z) {
+        BlockState b = l.o.get(x, y, z);
+        VoxelShape s = b == null ? Shapes.empty() : b.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        return s.isEmpty() ? 0 : s.max(Direction.Axis.Y);
     }
 }

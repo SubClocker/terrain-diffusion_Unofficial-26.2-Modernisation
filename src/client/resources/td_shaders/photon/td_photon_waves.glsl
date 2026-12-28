@@ -100,7 +100,7 @@ vec2 td_wave_p(vec2 scene_xz) {
     return vec2(cameraPositionInt.xz - a) + (cameraPositionFract.xz + scene_xz);
 }
 vec2 td_wave_world(vec2 scene_xz) {
-    return vec2(cameraPositionInt.xz) + (cameraPositionFract.xz + scene_xz);
+    return vec2(cameraPositionInt.xz - ivec2(uWorldOrigin.xz)) + (cameraPositionFract.xz + scene_xz);   // (as td_world_pos)
 }
 
 // --- hashing, noise ---------------------------------------------------------------------------------------
@@ -276,9 +276,10 @@ int td_wave_bands() { return min(int(uWaveSets.x), TD_BANDS); }
 float td_wave_omega(float k) { return sqrt(TD_WG * k + 7.4e-5 * k * k * k); }
 
 // Which of a band's copies a pixel reads (0: the picture itself, 3: the smallest; from there on the band fades, at 4 it is gone).
-float td_wave_lod(TdBand k, float footprint) {
-    return max(log2(1.25 * max(footprint, 1e-4) / k.span.z) + uWaveSets.y, 0.0);
+float td_wave_lod(vec4 span, float footprint) {
+    return max(log2(1.25 * max(footprint, 1e-4) / span.z) + uWaveSets.y, 0.0);
 }
+float td_wave_lod(TdBand k, float footprint) { return td_wave_lod(k.span, footprint); }
 // Share of the band's slope variance left at that.
 float td_wave_kept(TdBand k, float lod) {
     float f = lod - floor(lod), l = floor(lod);
@@ -286,11 +287,12 @@ float td_wave_kept(TdBand k, float lod) {
     float b = l < 0.5 ? k.keep.x : l < 1.5 ? k.keep.y : l < 2.5 ? k.keep.z : 0.0;
     return mix(a, b, f);
 }
-// Standard deviation of the band's height here (blocks).
-float td_wave_sd(TdWaveState st, int b, float mpb) {
-    vec3 e = st.energy[b];
-    return sqrt(st.norm_ws * e.x + st.norm_sw * e.y + e.z) / mpb;
+// Standard deviation of the band's height here (blocks). (A macro, as is td_wave_turned: a TdWaveState holds all bands, and
+// handed to a function it is copied each time.)
+float td_wave_sd_of(vec3 e, float norm_ws, float norm_sw, float mpb) {
+    return sqrt(norm_ws * e.x + norm_sw * e.y + e.z) / mpb;
 }
+#define td_wave_sd(st, b, mpb) td_wave_sd_of((st).energy[b], (st).norm_ws, (st).norm_sw, mpb)
 
 float td_wave_angle(float a) { return a - 6.2831853 * floor(a / 6.2831853 + 0.5); }
 
@@ -317,8 +319,19 @@ float td_wave_balance(TdShort w, float k) {
 // How far it has taken over from the tail of the wind sea: from 3 to 10 times the peak's wavenumber.
 float td_wave_balanced(TdShort w, float k) { return smoothstep(0.0, 1.0, log(k / (3.0 * w.kp)) * 0.830583); }
 
-// The sea at one pixel.
-TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, float skylight) {
+// What the bands of the sea at one pixel are worked out from.
+struct TdSeaParts {
+    TdShort wind;       // the short waves in balance with the wind
+    vec2 var;           // variance of the two seas' height (m^2)
+    vec2 wp;            // their peaks (rad/s)
+    bool swell;         // whether there is any
+    float u_eff, eps;   // the wind in its gusts (m/s); how peaked the spectrum is
+    float onset;        // of the wind's waves
+    float shelter;
+};
+
+// The sea at one pixel but for its bands.
+TdWaveState td_wave_start(TdSea sea, vec2 scene_xz, float depth_blocks, float skylight, out TdSeaParts q) {
     TdWaveState st;
     st.sea = sea;
     float mpb = td_wave_mpb();
@@ -337,17 +350,17 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     float gust = clamp(uWaveCtl.y, 0.0, 1.0);
     vec2 gq = td_wave_p(scene_xz) * (mpb / 220.0) + uWaveNoise2.xy;
     float cats_paw = 0.65 * td_wave_vnoise_p(gq, 11u) + 0.35 * td_wave_vnoise_p(gq * 2.0 + 17.0, 12u);
-    float u_eff = u * max(0.0, 1.0 + 1.6 * gust * (cats_paw - 0.5));
-    float cd = u_eff < 11.0 ? 1.2e-3 : (0.49 + 0.065 * u_eff) * 1e-3;
-    st.ustar = sqrt(cd) * u_eff;
-    st.onset = smoothstep(1.0, 2.0, u_eff);
+    q.u_eff = u * max(0.0, 1.0 + 1.6 * gust * (cats_paw - 0.5));
+    float cd = q.u_eff < 11.0 ? 1.2e-3 : (0.49 + 0.065 * q.u_eff) * 1e-3;
+    st.ustar = sqrt(cd) * q.u_eff;
+    st.onset = smoothstep(1.0, 2.0, q.u_eff);
 
     st.norm_ws = 1.0; st.norm_sw = 1.0; st.slopes = 0.0; st.qb = 0.0; st.hs_total = 0.0;
     // Photon's shelter: little wind where little sky is seen (pools under roofs, caves)
-    float shelter = td_lstep(0.6, 1.0, skylight);
-    st.scale = shelter;
+    q.shelter = td_lstep(0.6, 1.0, skylight);
+    st.scale = q.shelter;
     st.turn = vec3(0.0);
-    st.calm = st.sea.hs_ws + st.sea.hs_sw < 1e-3 && st.onset * shelter <= 0.0;
+    st.calm = st.sea.hs_ws + st.sea.hs_sw < 1e-3 && st.onset * q.shelter <= 0.0;
     if (st.calm) return st;
 
     // the tiles lie as the sea at the player runs: how far it is turned here
@@ -356,11 +369,39 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     st.turn.y = st.sea.hs_sw > 0.0 ? td_wave_angle(atan(st.sea.dir_sw.y, st.sea.dir_sw.x) - to.y) : 0.0;
     st.turn.z = td_wave_angle(atan(st.wind_dir.y, st.wind_dir.x) - to.z);
 
-    // each band's share of the two seas, and of the short waves in balance with the wind, which take over from their tails
     float age = u / (TD_WG / st.wp_ws);
-    float eps = 1.0 - 1.0 / (1.0 + 0.225 * 2.3 * td_lstep(0.83, 3.0, age));   // (gamma 1 to 3.3)
-    vec2 var = vec2(st.sea.hs_ws * st.sea.hs_ws, st.sea.hs_sw * st.sea.hs_sw) / 16.0;
-    TdShort wind = td_wave_short(max(u_eff, 0.6), st.wp_ws);
+    q.eps = 1.0 - 1.0 / (1.0 + 0.225 * 2.3 * td_lstep(0.83, 3.0, age));   // (gamma 1 to 3.3)
+    q.var = vec2(st.sea.hs_ws * st.sea.hs_ws, st.sea.hs_sw * st.sea.hs_sw) / 16.0;
+    q.wind = td_wave_short(max(q.u_eff, 0.6), st.wp_ws);
+    q.wp = vec2(st.wp_ws, st.wp_sw);
+    q.swell = st.sea.hs_sw > 0.0;
+    q.onset = st.onset;
+    return st;
+}
+
+// (Not from the TdWaveState, which would be copied for every band: td_wave_sd.)
+// How much of the two seas lies in waves longer than the band's shortest (0..1).
+vec2 td_wave_longer(TdSeaParts q, vec4 span) {
+    return vec2(td_wave_below(span.y / q.wp.x, q.eps), q.swell ? td_wave_below(span.y / q.wp.y, 0.474) : 0.0);
+}
+
+// Band b's part of the two seas (up to its shortest wave; below: up to its longest), and of the short waves in balance with
+// the wind, which take over from their tails.
+vec3 td_wave_energy(TdSeaParts q, TdBand k, int b, vec2 up, vec2 below) {
+    vec2 e = q.var * max(up - below, 0.0);
+    // (the integral of B k^-2 over ln k, by Gauss at two points)
+    float mid = td_wave_number(5, b).w, apart = exp(0.288675 * k.keep.w), k1 = mid / apart, k3 = mid * apart;
+    float t1 = td_wave_balanced(q.wind, k1), t3 = td_wave_balanced(q.wind, k3), eq = 0.0;
+    if (t3 > 0.0) eq = 0.5 * k.keep.w * q.onset * (t1 * td_wave_balance(q.wind, k1) / (k1 * k1) + t3 * td_wave_balance(q.wind, k3) / (k3 * k3));
+    e *= 1.0 - 0.5 * (t1 + t3);
+    return vec3(e, eq);
+}
+
+// The sea at one pixel.
+TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, float skylight) {
+    TdSeaParts q;
+    TdWaveState st = td_wave_start(sea, scene_xz, depth_blocks, skylight, q);
+    if (st.calm) return st;
     bool shallow = st.depth_m >= 0.0;
     vec2 below = vec2(0.0);
     float shoaled = 0.0, drawn = 0.0;
@@ -371,29 +412,24 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
         st.caps[b] = 0.0;
         if (b >= n) continue;
         vec4 span = td_wave_number(4, b);
-        vec2 up = vec2(td_wave_below(span.y / st.wp_ws, eps), st.sea.hs_sw > 0.0 ? td_wave_below(span.y / st.wp_sw, 0.474) : 0.0);
+        vec2 up = td_wave_longer(q, span);
         if (span.w < 0.5) continue;              // (a band without waves: what little it has goes to the next)
         TdBand k = td_wave_band(b);
-        vec2 e = var * max(up - below, 0.0);
+        vec3 e = td_wave_energy(q, k, b, up, below);
         below = up;
-        // (the integral of B k^-2 over ln k, by Gauss at two points)
-        float mid = td_wave_number(5, b).w, apart = exp(0.288675 * k.keep.w), k1 = mid / apart, k3 = mid * apart;
-        float t1 = td_wave_balanced(wind, k1), t3 = td_wave_balanced(wind, k3), eq = 0.0;
-        if (t3 > 0.0) eq = 0.5 * k.keep.w * st.onset * (t1 * td_wave_balance(wind, k1) / (k1 * k1) + t3 * td_wave_balance(wind, k3) / (k3 * k3));
-        e *= 1.0 - 0.5 * (t1 + t3);
-        drawn += (e.x + e.y + eq) * k.cell.w * k.cell.w;
+        drawn += (e.x + e.y + e.z) * k.cell.w * k.cell.w;
         float ks = shallow ? td_wave_shoal(k.cell.z, st.depth_m) : 1.0;
         shoaled += (e.x + e.y) * ks * ks;
-        st.energy[b] = vec3(e, eq) * (ks * ks);
+        st.energy[b] = e * (ks * ks);
         // whitecaps: waves of all sizes break. Most of the work is done by those that run at about 0.6 of the longest ones'
         // speed, a third as long, and less by the longest and by much shorter ones (Gemmrich, Banner and Garrett 2008);
         // swell does not break here
-        float ratio = log(k.cell.z * TD_WG / (st.wp_ws * st.wp_ws) / 3.0), driven = (e.x + eq) / max(e.x + e.y + eq, 1e-12);
+        float ratio = log(k.cell.z * TD_WG / (st.wp_ws * st.wp_ws) / 3.0), driven = (e.x + e.z) / max(e.x + e.y + e.z, 1e-12);
         if (b < TD_CAP_BANDS) st.caps[b] = exp(-0.5 * ratio * ratio) * k.keep.w * driven * driven * td_lstep(0.8, 1.6, 6.2831853 / k.cell.z);
         breaking += st.caps[b];
     }
     // (the bands leave out the capillaries under 2 cm, and all short ones at a low quality)
-    st.slopes = max(drawn, mix(1e-5, 0.003 + 5.12e-3 * u_eff, st.onset));
+    st.slopes = max(drawn, mix(1e-5, 0.003 + 5.12e-3 * q.u_eff, st.onset));
     float hs_shoaled = 4.0 * sqrt(shoaled);
     float brk = 1.0;
     if (shallow && hs_shoaled > 1e-3) {
@@ -403,10 +439,10 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
         st.qb = exp(-ratio * ratio);
     }
     st.hs_total = hs_shoaled * brk;
-    st.scale = brk * shelter;
+    st.scale = brk * q.shelter;
     for (int b = 0; b < TD_BANDS; b++) { st.energy[b] *= st.scale * st.scale; st.caps[b] /= max(breaking, 1e-6); }
     st.slopes *= st.scale * st.scale;
-    st.onset *= shelter;
+    st.onset *= q.shelter;
     return st;
 }
 
@@ -434,9 +470,9 @@ uint td_wave_corner(ivec2 c, uint salt) {
 }
 
 // How far the band's waves are turned here (rad), by the parts of the seas in it.
-float td_wave_turned(TdWaveState st, int b) {
-    vec3 e = st.energy[b];
-    float a = dot(st.turn, e) / max(e.x + e.y + e.z, 1e-12);
+#define td_wave_turned(st, b) td_wave_turned_of((st).turn, (st).energy[b])
+float td_wave_turned_of(vec3 turn, vec3 e) {
+    float a = dot(turn, e) / max(e.x + e.y + e.z, 1e-12);
     return sign(a) * max(abs(a) - 0.02, 0.0);
 }
 
@@ -686,7 +722,9 @@ float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz,
     }
     float caps = 1.0 - bare, streak = 0.0;
     if (lined > 0.0) streak = td_wave_streaks(world_xz, st.wind_dir, min(0.5, 1.6 * lined * w), td_wave_mpb(), td_wave_footprint);
-    float surf = clamp(5.0 * st.qb, 0.0, 0.9);             // breaking plus the foam it leaves (about 5 x as long)
+    // the share of the waves that break, each with the foam it leaves (about 5 x as long): where all of them do, half of the
+    // water is white at a time, a row for each wave with clearer water between
+    float surf = 0.5 * (1.0 - exp(-8.0 * st.qb));
     solid = max(solid, surf * surf) * clamp(uWaveCtl.x, 0.0, 1.0);
     return clamp(max(max(caps, 0.5 * streak), surf), 0.0, 1.0) * clamp(uWaveCtl.x, 0.0, 1.0);
 }

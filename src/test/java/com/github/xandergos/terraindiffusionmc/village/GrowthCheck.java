@@ -811,6 +811,7 @@ public final class GrowthCheck {
         int over = p.rejected ? 0 : overRiver(p);
         filled += over;
         double took = (System.nanoTime() - t0) / 1e9;
+        if (!p.rejected) TrunkCheck.look(p);
         ends(p);
         if (!p.rejected) {
             int T = Terrain.size();
@@ -843,21 +844,9 @@ public final class GrowthCheck {
         if (!net.minecraft.world.level.block.Blocks.OAK_DOOR.defaultBlockState().is(net.minecraft.tags.BlockTags.DOORS)) throw new IllegalStateException("the block tags are not bound: an oak door is no door");
     }
 
-    /** A game folder with empty files in place of the terrain models, which are never asked here: else the game would fetch them, two gigabytes. */
-    private static void standIns(Path game) throws java.io.IOException {
-        Path models = Files.createDirectories(game.resolve("terrain-diffusion-models")), config = Files.createDirectories(game.resolve("config")).resolve("terrain-diffusion-mc.properties");
-        if (!Files.exists(config) || !Files.readString(config).contains("validate_model=false")) Files.writeString(config, "validate_model=false\n");
-        for (String n : new String[]{"base_model.onnx", "coarse_model.onnx", "decoder_model.onnx", "pipeline_data.json"}) if (!Files.exists(models.resolve(n))) Files.createFile(models.resolve(n));
-        Path numbers = models.resolve("world_pipeline_config.json");
-        if (!Files.exists(numbers)) Files.writeString(numbers, """
-                {"coarse_means": [0, 0, 0, 0, 0, 0], "coarse_stds": [1, 1, 1, 1, 1, 1], "coarse_pooling": 1, "cond_snr": [0.5, 0.5, 0.5, 0.5, 0.5],
-                 "frequency_mult": [1, 1, 1, 1, 1], "latent_compression": 8, "native_resolution": 30, "residual_mean": 0, "residual_std": 1}
-                """);
-    }
-
     /** The game's lists, and a world whose list of places does not need the terrain models. */
     static void prepare(String game) throws Exception {
-        standIns(Path.of(game));
+        com.github.xandergos.terraindiffusionmc.pipeline.StandInModels.files(Path.of(game));
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         tags();
@@ -901,6 +890,7 @@ public final class GrowthCheck {
 
     public static void main(String[] args) throws Exception {
         prepare(args[0]);
+        KeptTree.inGame();   // (with the living trees, as in a new world)
         int places = args.length > 1 ? Integer.parseInt(args[1]) : 220;
         Set<Integer> only = new HashSet<>();
         for (int i = 2; i < args.length; i++) only.add(Integer.parseInt(args[i]));
@@ -941,6 +931,9 @@ public final class GrowthCheck {
         System.out.println(String.format(Locale.ROOT, "%s %.2f %% of %d walked blocks near houses have no light", darkness < 0.01 * walked ? "PASS" : "DARK", 100.0 * darkness / Math.max(1, walked), walked) + (lanes == 0 ? "" : String.format(Locale.ROOT, "; of %d in the back lanes of poor places %.1f %%", lanes, 100.0 * unlit / lanes)) + shades);
         System.out.println((steep == 0 && lips == 0 ? "PASS " : "CART ") + steep + " of " + road + " samples of main roads climb more than one in six" + climbs + " " + lips + " have a step of more than half a block" + steps);
         System.out.println((noticed == barred ? "PASS " : "FAIL ") + noticed + " of " + barred + " doors with a stone before them are seen to be shut");
-        System.exit(few == 0 && filled == 0 && whole && flooded == 0 && crowded.isEmpty() && bare == 0 && lostRoads == 0 && stray == 0 && linked && crammed.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
+        boolean trunks = TrunkCheck.report();
+        // (in this program, since starting one more takes longer than the few hundred places that are tried)
+        ClearAirCheck.sample();
+        System.exit(few == 0 && filled == 0 && whole && trunks && flooded == 0 && crowded.isEmpty() && bare == 0 && lostRoads == 0 && stray == 0 && linked && crammed.isEmpty() && leaks.isEmpty() && shut == 0 && noticed == barred ? 0 : 1);
     }
 }

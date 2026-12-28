@@ -248,7 +248,8 @@ public final class WeatherModel {
             double s = 0;
             for (float m : v) {
                 if (m >= thr) break;
-                s += Math.pow(Math.min(1.0, (thr - m) / 0.10), 1.6);
+                double u = (thr - m) / 0.10;
+                s += u >= 1.0 ? 1.0 : Math.pow(u, 1.6);   // (nearly all samples are past 1, and pow is slow)
             }
             out[k] = (float) Math.max(1e-6, s / v.length);
         }

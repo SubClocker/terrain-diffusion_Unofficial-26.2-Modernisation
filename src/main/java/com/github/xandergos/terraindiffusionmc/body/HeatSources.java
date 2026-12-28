@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.body;
 
 import com.github.xandergos.terraindiffusionmc.body.core.Radiant;
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -121,6 +122,7 @@ public final class HeatSources {
             ly = y;
             lz = z;
             if ((x == tx && y == ty && z == tz) || (x == sx && y == sy && z == sz)) continue;
+            if (!Loaded.at(level, x, z)) continue;   // (the way to it may cut the corner of a chunk that is not finished)
             BlockState s = level.getBlockState(m.set(x, y, z));
             if (s.isAir() || s.getFluidState().is(FluidTags.LAVA)) continue;   // lava radiates, it does not shade
             if (s.is(BlockTags.IMPERMEABLE)) t *= 0.4;                 // glass

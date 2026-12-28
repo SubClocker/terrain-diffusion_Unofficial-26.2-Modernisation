@@ -406,6 +406,42 @@ public final class HydroNetwork {
         }
     }
 
+    /** Most cells counted of a basin ({@link #basin}): 60,000, about 3.5 million km². */
+    private static final int MAX_BASIN = 60_000;
+
+    /**
+     * The basin that drains through a cell: its area (km²), the highest of its cells (m) and its mean temperature
+     * (degC). What a river carries to the sea depends on these ({@code pipeline.RiverDeltas}).
+     */
+    public float[] basin(int ci, int cj) {
+        flow(ci, cj);
+        synchronized (flowLock) {
+            long[] queue = new long[256];
+            int head = 0, tail = 0;
+            queue[tail++] = key(ci, cj);
+            float top = 0f;
+            double warm = 0;
+            while (head < tail && tail < MAX_BASIN) {
+                long x = queue[head++];
+                int i = (int) (x >> 32), j = (int) x;
+                Block b = block(i, j);
+                int m = b.at(i, j);
+                top = Math.max(top, b.elev[m]);
+                warm += b.temp[m];
+                for (int d : FLOW_DIRS) {
+                    int ni = i + DI[d], nj = j + DJ[d];
+                    Block nb = b.holds(ni, nj) ? b : block(ni, nj);
+                    int nm = nb.at(ni, nj), nd = nb.dir[nm];
+                    if (nd < 0 || (nb.kind[nm] & SEA) != 0 || ni + DI[nd] != i || nj + DJ[nd] != j || isLoopOutlet(key(ni, nj))) continue;
+                    if (ni == ci && nj == cj) continue;
+                    if (tail == queue.length) queue = java.util.Arrays.copyOf(queue, 2 * tail);
+                    queue[tail++] = key(ni, nj);
+                }
+            }
+            return new float[]{tail * cellArea * 1e-6f, top, (float) (warm / Math.max(1, head))};
+        }
+    }
+
     /** Whether a cell is the outlet of a loop found so far. Under {@link #flowLock}. */
     private boolean isLoopOutlet(long cell) {
         if (loops.isEmpty()) return false;
@@ -557,6 +593,8 @@ public final class HydroNetwork {
         final short[] longest = new short[R * R];
         /** TRUNK and ENDORHEIC. */
         final byte[] state = new byte[R * R];
+        /** Mean elevation (m) and temperature (degC). */
+        final float[] elev = new float[R * R], temp = new float[R * R];
 
         Block(int a, int b, Region r) {
             ci0 = a * R - R / 2 + 1;
@@ -569,6 +607,8 @@ public final class HydroNetwork {
                     dir[m] = r.dir[k];
                     kind[m] = (byte) ((r.flags[k] & (SEA | LAKE)) | (phi > closingPhi() ? HYPERARID : 0));
                     this.phi[m] = phi;
+                    elev[m] = r.elev[k];
+                    temp[m] = t;
                     floor[m] = lakeFloorShare(phi);
                     level[m] = r.level[k];
                     // the same water and losses as Region.solve applies

@@ -178,24 +178,24 @@ final class ClientWeatherGrid {
         return near.grid == null ? 0f : near.grid.worldSize();
     }
 
-    float originX(double t) {
-        return near.grid == null ? 0f : (float) near.grid.originX(t);
+    double originX(double t) {
+        return near.grid == null ? 0 : near.grid.originX(t);
     }
 
-    float originZ(double t) {
-        return near.grid == null ? 0f : (float) near.grid.originZ(t);
+    double originZ(double t) {
+        return near.grid == null ? 0 : near.grid.originZ(t);
     }
 
     float farWorldSize() {
         return farPresent() ? far.grid.worldSize() : 0f;
     }
 
-    float farOriginX(double t) {
-        return far.grid == null ? 0f : (float) far.grid.originX(t);
+    double farOriginX(double t) {
+        return far.grid == null ? 0 : far.grid.originX(t);
     }
 
-    float farOriginZ(double t) {
-        return far.grid == null ? 0f : (float) far.grid.originZ(t);
+    double farOriginZ(double t) {
+        return far.grid == null ? 0 : far.grid.originZ(t);
     }
 
     /**

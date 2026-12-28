@@ -119,6 +119,15 @@ public final class LivingTreePlacer {
     /** Grows and places the tree; false if there is no room for its trunk. */
     public static boolean place(LevelAccessor level, Plan plan, Neighbours others) {
         Scratch s = SCRATCH.get();
+        try {
+            return place(s, level, plan, others);
+        } finally {
+            // else this thread would keep the 23 x 23 chunks round the last tree, also those of a closed world
+            s.growth.letGo();
+        }
+    }
+
+    private static boolean place(Scratch s, LevelAccessor level, Plan plan, Neighbours others) {
         int fx = plan.foot.getX(), fy = plan.foot.getY(), fz = plan.foot.getZ();
         for (int i = 0; i < 25; i++) {
             int g = i == 12 ? fy : plan.ground.at(fx + i % 5 - 2, fz + i / 5 - 2);

@@ -18,38 +18,79 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Self-checking test of the shapes of all living trees (run its main; optional argument: trees per form). Every form is grown
+ * Self-checking test of the shapes of all living trees (run its main; optional arguments: trees per form, and a part of the names of the forms to look at; -Dfrom=6 goes on where a run with six ended). Every form is grown
  * young and old, in the open and in company, and has to keep these rules:
  * wood hangs on wood, leaves hang on something, no limb or stem ends bare, no arm of a forked tree without its rosette, no single leaf
- * on top of a crown, no daylight through the middle of a crown wider than one block, no layer without leaves inside a small one.
+ * on top of a crown, no block of leaves by itself, no daylight through the middle of a crown wider than one block, no layer without leaves inside a small one.
  * Wood reaches the ground on slopes as well. And the same seed gives the same tree, whatever was grown before with the same instance: chunks come in any order, and a tree
  * that grows is drawn up anew at each step.
  */
 public class TreeShapeCheck {
     private static final int R = 24, S = 2 * R + 1, LOW = 8, H = 98;
     private static final byte[] CELLS = new byte[S * S * H];
-    private static final String[] RULES = {"loose wood", "loose leaves", "bare ends", "arms without a rosette", "single leaves on top", "holes", "gaps in the crown"};
+    private static final String[] RULES = {"loose wood", "loose leaves", "bare ends", "arms without a rosette", "single leaves on top", "holes", "gaps in the crown", "boughs that end in the air", "blocks of leaves by themselves"};
     /** How many of a thousand trees may break a rule: the last ones come from leaves that are too far from the wood to live. */
-    private static final double[] ALLOWED = {0, 0, 2, 2, 6, 6, 2};
+    private static final double[] ALLOWED = {0, 0, 2, 2, 6, 6, 2, 0, 2};
+
+    private static final float[] SIZES = {0.35f, 0.7f, 1f};
+    private static int tips, airy, ends, inStreet, plates;
+
+    private static final TreeGrowth.Site STREET = new TreeGrowth.Site() {
+        @Override
+        public boolean free(int x, int y, int z) {
+            return (x | z) == 0 || y >= ground(x, z) && x < 6 && (z < 2 || y >= 5);
+        }
+
+        @Override
+        public float light(int x, int y, int z) {
+            return 1f;
+        }
+
+        @Override
+        public int ground(int x, int z) {
+            return 0;
+        }
+    };
+
+    /** How far the end of a bough, where it is drawn, is from the nearest leaf (blocks; 9: none within two). */
+    private static double fromLeaf(int x, int y, int z, int dir) {
+        double m = Math.max(Math.abs(Dirs.DX[dir]), Math.max(Math.abs(Dirs.DY[dir]), Math.abs(Dirs.DZ[dir]))) * 2;
+        double tx = 0.5 - Dirs.DX[dir] / m, ty = 0.5 - Dirs.DY[dir] / m, tz = 0.5 - Dirs.DZ[dir] / m, best = 81;
+        for (int k = 0; k < 125; k++) {
+            int dx = k % 5 - 2, dy = k / 25 - 2, dz = k / 5 % 5 - 2;
+            if (at(x + dx, y + dy, z + dz) != 1) continue;
+            double a = Math.max(0, Math.max(dx - tx, tx - dx - 1)), b = Math.max(0, Math.max(dy - ty, ty - dy - 1)), c = Math.max(0, Math.max(dz - tz, tz - dz - 1));
+            best = Math.min(best, a * a + b * b + c * c);
+        }
+        return Math.sqrt(best);
+    }
 
     public static void main(String[] args) {
-        int seeds = args.length > 0 ? Integer.parseInt(args[0]) : 12, trees = 0, fails = 0;
+        int seeds = args.length > 0 ? Integer.parseInt(args[0]) : 12, from = Integer.getInteger("from", 0), trees = 0, fails = 0;
+        String only = args.length > 1 ? args[1] : "";
         int[] sum = new int[RULES.length];
         TreeGrowth g = new TreeGrowth();
         float[] room = new float[8];
         for (TreeForm f : TreeForm.all().values()) {
-            if (f.arch == TreeForm.Arch.PALM || f.arch == TreeForm.Arch.CACTUS) continue;
-            int[] bad = new int[RULES.length];
-            for (int s = 0; s < seeds; s++) {
+            if (f.arch == TreeForm.Arch.PALM || f.arch == TreeForm.Arch.CACTUS || !f.id.contains(only)) continue;
+            int[] bad = new int[RULES.length], air = new int[2 * SIZES.length];
+            for (int s = from; s < from + seeds; s++) {
                 Arrays.fill(room, s * 37 % 11 / 14f);
-                for (float size : new float[]{0.7f, 1f}) {
-                    g.begin(f, s * 7919L + 13, TreeGrowth.OPEN, room, 0, 0);
-                    g.growTo(f.heightMid() * size);
+                for (int k = 0; k < 2 * SIZES.length; k++) {
+                    // the second half: beside a street, whose air stays free up to five blocks and which ends at a wall
+                    boolean street = k >= SIZES.length;
+                    g.begin(f, s * 7919L + 13, street ? STREET : TreeGrowth.OPEN, room, 0, 0);
+                    g.growTo(f.heightMid() * SIZES[k % SIZES.length]);
                     g.finish();
-                    trees++;
-                    check(f, g, bad);
+                    if (!street) trees++;
+                    int before = bad[7];
+                    check(f, g, street ? new int[bad.length] : bad);
+                    air[k] += street ? airy : bad[7] - before;
+                    ends += tips;
                 }
             }
+            inStreet += air[3] + air[4] + air[5];
+            if (Arrays.stream(air).sum() > 0) System.out.println("  " + f.id + ", boughs that end in the air when young, half grown and old: " + air[0] + " " + air[1] + " " + air[2] + "; beside a street " + air[3] + " " + air[4] + " " + air[5]);
             Map<String, Integer> said = new TreeMap<>();
             for (int i = 0; i < bad.length; i++) {
                 sum[i] += bad[i];
@@ -62,13 +103,40 @@ public class TreeShapeCheck {
             if (!ok) fails++;
             System.out.println((ok ? "PASS " : "FAIL ") + RULES[i] + ": " + sum[i] + " in " + trees + " trees");
         }
+        System.out.println((inStreet == 0 ? "PASS " : "FAIL ") + "boughs that end in the air beside a street: " + inStreet + "; ends of boughs looked at: " + ends + ", edges of buttresses left out: " + plates);
+        if (inStreet > 0) fails++;
+        if (!only.isEmpty()) System.exit(fails == 0 ? 0 : 1);
         int[] same = same();
         if (same[1] > 0) fails++;
         System.out.println((same[1] == 0 ? "PASS " : "FAIL ") + "the same seed, another tree: " + same[1] + " in " + same[0] + " trees");
         int[] slope = slopes();
         System.out.println((slope[1] == 0 ? "PASS " : "FAIL ") + "wood in the air on slopes: " + slope[1] + " in " + slope[0] + " trees");
         if (slope[1] > 0) fails++;
+        int[] high = high();
+        System.out.println((high[0] <= TreeForm.tallest() && high[1] == 0 ? "PASS " : "FAIL ") + "nothing above TreeForm.tallest() = " + TreeForm.tallest() + ": highest block " + high[0]
+                + "; kinds cut off by the grid of " + TreeGrowth.Y1 + ": " + high[1]);
+        if (high[0] > TreeForm.tallest() || high[1] > 0) fails++;
         System.exit(fails == 0 ? 0 : 1);
+    }
+
+    /** Every kind at its full height: the highest block of all, and how many kinds are higher than the grid they grow in. */
+    private static int[] high() {
+        TreeGrowth g = new TreeGrowth();
+        float[] room = new float[8];
+        Arrays.fill(room, 0.6f);
+        int top = 0, cut = 0;
+        for (TreeForm f : TreeForm.all().values()) {
+            if (f.shown(true) + 2 > TreeGrowth.Y1) cut++;
+            for (int s = 0; s < 3; s++) {
+                g.begin(f, s * 7919L + 29, TreeGrowth.OPEN, room, 0, 0);
+                g.growTo(f.hHi);
+                g.finish();
+                for (int i = 0; i < g.leavesCount; i++) top = Math.max(top, g.ly[i]);
+                for (int i = 0; i < g.crownCount; i++) top = Math.max(top, g.ky[i]);
+                for (int i = 0; i < g.woodCount; i++) top = Math.max(top, g.wy[i]);
+            }
+        }
+        return new int[] {top, cut};
     }
 
     /** Living, dead and growing trees from an instance that has grown others, against those of a fresh one: how many were looked at, how many differ. */
@@ -192,6 +260,7 @@ public class TreeShapeCheck {
 
     private static void check(TreeForm f, TreeGrowth g, int[] bad) {
         Arrays.fill(CELLS, (byte) 0);
+        tips = airy = 0;
         Set<Integer> bears = new HashSet<>();
         int top = 0;
         for (int i = 0; i < g.leavesCount; i++) {
@@ -217,6 +286,25 @@ public class TreeShapeCheck {
             }
             // a limb that goes on inside the wood of the trunk is no end
             if (at(x, y + 1, z) == 2) continue;
+            // nor is the edge of a buttress that a wall cuts off: no higher than the plates of its kind, and wood under it down to the ground
+            if (y <= Math.min(1.25f * f.buttress, 0.5f * g.height())) {
+                int foot = y - 1;
+                while (foot >= 0 && at(x, foot, z) == 2) foot--;
+                if (foot < 0) {
+                    plates++;
+                    continue;
+                }
+            }
+            tips++;
+            if (fromLeaf(x, y, z, Wood.dir(g.w[i])) > 0.5) {
+                bad[7]++;
+                airy++;
+                if (Boolean.getBoolean("show")) {
+                    StringBuilder o = new StringBuilder("    end in the air of " + f.id + ", " + g.height() + " high, at " + x + " " + y + " " + z + ", hangs on " + Dirs.DX[Wood.dir(g.w[i])] + " " + Dirs.DY[Wood.dir(g.w[i])] + " " + Dirs.DZ[Wood.dir(g.w[i])] + ", " + g.w[i] + "; round it, from below:");
+                    for (int k = 0; k < 27; k++) o.append(k % 9 == 0 ? " " : k % 3 == 0 ? "/" : "").append(at(x + k % 3 - 1, y + k / 9 - 1, z + k / 3 % 3 - 1));
+                    System.out.println(o);
+                }
+            }
             // the shaded heart of a dense crown has no leaves, but a shell of them round it
             int beside = 0, round = 0;
             for (int k = 0; k < 125; k++) {
@@ -238,6 +326,9 @@ public class TreeShapeCheck {
             if (at(x + 1, y, z) != 0 || at(x - 1, y, z) != 0 || at(x, y, z + 1) != 0 || at(x, y, z - 1) != 0) near++;
             if (at(x, y + 1, z) != 0 || at(x, y - 1, z) != 0) near++;
             if (near == 0) bad[1]++;
+            int others = 0;
+            for (int k = 0; k < 27 && others == 0; k++) if (k != 13 && at(x + k % 3 - 1, y + k / 9 - 1, z + k / 3 % 3 - 1) == 1) others++;
+            if (others == 0 && g.leavesCount > 11) bad[8]++;
             if (!pointed && round == 0 && at(x, y - 1, z) == 1 && at(x, y + 1, z) == 0) bad[4]++;
         }
         if (rosettes) return;

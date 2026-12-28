@@ -452,7 +452,7 @@ public final class ClientSettings {
     private static int hudBackground = 35;
     private static boolean hudThermometer = true, hudHumidity = true, hudGusts = true;
     /** Loudness of the wind itself, of the leaves and grass, and of blowing sand or snow, percent (0 to 200). */
-    private static int windVolume = 100, foliageVolume = 100, sandVolume = 100;
+    private static int windVolume = 100, foliageVolume = 100, sandVolume = 100, natureVolume = 100;
     private static boolean gustSwells = true;
     private static boolean soundPhysics = true;
     /** Brightness of lightning flashes, percent (0 off to 100); gentle: one slow pulse each, three peaks a second at most. */
@@ -557,8 +557,19 @@ public final class ClientSettings {
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
-    /** Waves, foam and eddies round what stands in a river. */
-    private static boolean riverWakes = true;
+    /** Waves, foam and eddies round what stands in a river, in a patched Photon: up to how far from the eye (blocks) they are drawn. */
+    public enum RiverWakes {
+        OFF(0), NEAR(28), MEDIUM(37.5f), FAR(56);
+
+        /** They fade out over the last fifth of the way. */
+        public final float reach;
+
+        RiverWakes(float reach) {
+            this.reach = reach;
+        }
+    }
+
+    private static RiverWakes riverWakes = RiverWakes.NEAR;
     private static boolean cloudShadows = true;
     /** In a patched Photon, the weather's clouds replace Photon's own while the weather is on. */
     private static boolean cloudReplacePack = true;
@@ -634,12 +645,12 @@ public final class ClientSettings {
         save();
     }
 
-    public static boolean riverWakes() {
+    public static RiverWakes riverWakes() {
         return riverWakes;
     }
 
-    public static void setRiverWakes(boolean on) {
-        riverWakes = on;
+    public static void setRiverWakes(RiverWakes r) {
+        riverWakes = r;
         save();
     }
 
@@ -825,6 +836,11 @@ public final class ClientSettings {
         return windVolume;
     }
 
+    /** Loudness of wind and running water together, percent (0..200): on top of the volumes of each kind. */
+    public static int natureVolume() {
+        return natureVolume;
+    }
+
     public static int foliageVolume() {
         return foliageVolume;
     }
@@ -870,6 +886,11 @@ public final class ClientSettings {
 
     public static void setWindVolume(int percent) {
         windVolume = clamp(percent, 0, 200);
+        save();
+    }
+
+    public static void setNatureVolume(int percent) {
+        natureVolume = clamp(percent, 0, 200);
         save();
     }
 

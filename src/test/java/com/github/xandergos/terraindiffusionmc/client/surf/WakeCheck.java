@@ -28,6 +28,7 @@ public class WakeCheck {
         slack();
         rising();
         crowd();
+        crests();
         step();
         BAD.forEach(b -> System.out.println("FAIL " + b));
         System.out.println(BAD.isEmpty() ? "wakes: PASS" : "wakes: " + BAD.size() + " failed");
@@ -190,6 +191,17 @@ public class WakeCheck {
             double[][] want = {{1, 1}, {2, 2}, {2, 4}, {0.25, 0.25}};
             for (int i = 0; i < 4; i++) check(Math.abs(l.get(i).d - want[i][0]) < 0.01 && Math.abs(l.get(i).l - want[i][1]) < 0.01, "pier %d: %.2f wide, %.2f long", i, l.get(i).d, l.get(i).l);
         }
+        // what the corners of the water's faces take: along the front of the pier two wide no zigzag, and none above a low rock
+        WakeField w = new WakeField();
+        for (float top : new float[]{99, 0.11f}) {
+            Grid q = river(0, 0, 2.5, 4);
+            for (int k = 0; k < 4; k++) q.block((50 + k / 2) * M + 20 + k % 2, 0, 1, 0, 1, 99, top);
+            WakeField.Tile t = w.tile(16, 48, find(q));
+            double[] h = new double[5];
+            for (int k = 0; k < 5; k++) h[k] = Float.float16ToFloat(t.own[((k < 3 ? 2 + k : 2) * 2 * WakeField.C + (k < 3 ? 4 : k + 2) * 2) * 4 + 2]);
+            if (top > 1) check(h[0] > 0.6 * h[1] && h[2] > 0.6 * h[1] && h[1] > 0.12 && h[3] < 0, "at a pier's front the water stands at %.2f %.2f %.2f, beside it at %.2f", h[0], h[1], h[2], h[3]);
+            else check(Math.max(h[0], Math.max(h[1], h[2])) < 0.13, "before a rock that comes %.2f out of the water it does not go over it by more than a hair: %.2f %.2f %.2f", top, h[0], h[1], h[2]);
+        }
         // a row from the bank over a part of the river
         g = river(0, 0, 2.5, 4);
         for (int z = 34; z < 46; z++) rock(g, 20, z);
@@ -298,7 +310,7 @@ public class WakeCheck {
             List<Thing> things = find(h);
             WakeField w = new WakeField();
             w.begin();
-            for (int tz = 3; tz < 5; tz++) for (int tx = 3; tx < 6; tx++) for (float f : w.tile(tx * 16, tz * 16, things).coarseFoam) white[k] += Math.min(0.95, 1.3 * f * f) / (6 * WakeField.C * WakeField.C);
+            for (int tz = 3; tz < 5; tz++) for (int tx = 3; tx < 6; tx++) for (float f : w.tile(tx * 16, tz * 16, things).coarseFoam) white[k] += Math.min(0.30 + 0.53 * f, 1.5 * f * f * Math.sqrt(f)) / (6 * WakeField.C * WakeField.C);
         }
         check(white[0] < 0.20 && white[0] > 0.02 && white[1] > 1.7 * white[0], "among them %.0f %% of a deep river (Froude 0.40) is white, %.0f %% of a rapid of the same speed (0.99)", 100 * white[0], 100 * white[1]);
         // and in how much of the water behind them somebody's pattern shows (WakeField.place: 0.12 and more; where one's runs into another's the shader has a pattern of the river's)
@@ -323,6 +335,70 @@ public class WakeCheck {
         double head = WakeFlow.head(2.5);
         check(high > 0.5 * head && high <= head && deep <= head, "their waves together stand %.2f high and %.2f deep, no more than the velocity head of %.2f", high, deep, head);
         check(shows > 0.40 * all, "in %.0f %% of the water there a rock's own eddies and foam show, the river's in the rest", 100.0 * shows / all);
+    }
+
+    /**
+     * The water's faces bend only at the blocks' corners. Among many rocks no wave may stand at one height from corner to corner:
+     * to an eye close over the water that is a straight line at which the water seems to end. So many of the corners on a crest
+     * lie in rows of four and more with no bend in them (0.04 blocks), rows along x, along z and aslant, in a river that runs
+     * along x, along z and aslant.
+     */
+    private static void crests() {
+        int[][] way = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
+        double[] sum = new double[2];
+        for (int[] flow : new int[][]{{1, 0}, {0, 1}, {1, 1}}) {
+            double v = 2.5 / Math.hypot(flow[0], flow[1]);
+            Grid g = new Grid(0, 0, M);
+            java.util.Random r = new java.util.Random(11);
+            for (int k = 0; k < M * M; k++) g.water(k, (float) (v * flow[0]), (float) (v * flow[1]), 4);
+            for (int k = 0; k < M * M; k++) if (r.nextInt(1000) < 80) g.block(k, 0, 1, 0, 1, 99, 0.9f);
+            List<Thing> l = find(g);
+            WakeField f = new WakeField();
+            f.begin();
+            // the corners of 3 x 3 squares, as the shader gets them, and before the crests are broken up
+            int m = 48;
+            float[][] now = new float[m][m], level = new float[m][m];
+            for (int tz = 0; tz < 3; tz++) for (int tx = 0; tx < 3; tx++) {
+                WakeField.Tile t = f.tile(48 + tx * 16, 48 + tz * 16, l);
+                for (int j = 0; j < 16; j++) for (int i = 0; i < 16; i++) {
+                    now[tz * 16 + j][tx * 16 + i] = Float.float16ToFloat(t.own[(j * WakeField.C + i) * WakeField.COARSE * 4 + 2]);
+                    level[tz * 16 + j][tx * 16 + i] = t.high[(j * (WakeField.TILE * WakeField.MESH + 1) + i) * WakeField.MESH];
+                }
+            }
+            int[] a = new int[4], b = new int[4];
+            for (int k = 0; k < 4; k++) {
+                a[k] = straight(now, way[k][0], way[k][1]);
+                b[k] = straight(level, way[k][0], way[k][1]);
+                sum[0] += a[k];
+                sum[1] += b[k];
+            }
+            System.out.printf(Locale.ROOT, "       river along %d,%d: corners in straight rows along x, z and both ways aslant %s, were the waves level %s%n", flow[0], flow[1], java.util.Arrays.toString(a), java.util.Arrays.toString(b));
+        }
+        check(sum[1] > 200 && sum[0] < 0.25 * sum[1], "crests are no straight edges: %.0f corners lie in such rows, %.0f were the waves level", sum[0], sum[1]);
+    }
+
+    /** The corners in rows of four and more, one straight line each, from which the water falls away to one side. */
+    private static int straight(float[][] h, int dx, int dz) {
+        int n = 0, m = h.length;
+        for (int z = 1; z < m - 1; z++) for (int x = 1; x < m - 1; x++) {
+            if (joined(h, x - dx, z - dz, dx, dz) && crest(h, x + dx, z + dz, dx, dz) && !bent(h, x, z, dx, dz)) continue;   // (not the first of its row)
+            int l = 1;
+            while (joined(h, x + (l - 1) * dx, z + (l - 1) * dz, dx, dz) && (l == 1 || !bent(h, x + (l - 1) * dx, z + (l - 1) * dz, dx, dz))) l++;
+            if (l >= 4) n += l;
+        }
+        return n;
+    }
+
+    private static boolean joined(float[][] h, int x, int z, int dx, int dz) {
+        return crest(h, x, z, dx, dz) && crest(h, x + dx, z + dz, dx, dz);
+    }
+
+    private static boolean crest(float[][] h, int x, int z, int dx, int dz) {
+        return x > 0 && z > 0 && x < h.length - 1 && z < h.length - 1 && h[z][x] > 0.10 && h[z][x] - Math.min(h[z + dx][x - dz], h[z - dx][x + dz]) > 0.10;
+    }
+
+    private static boolean bent(float[][] h, int x, int z, int dx, int dz) {
+        return Math.abs(h[z - dz][x - dx] - 2 * h[z][x] + h[z + dz][x + dx]) >= 0.04;
     }
 
     /** The river rises a little and runs faster: every square is drawn anew, and runs into the new picture instead of jumping. */

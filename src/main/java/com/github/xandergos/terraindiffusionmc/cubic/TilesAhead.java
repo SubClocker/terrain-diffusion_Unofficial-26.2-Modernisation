@@ -71,7 +71,7 @@ public final class TilesAhead {
         ServerTickEvents.END_SERVER_TICK.register(TilesAhead::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(s -> {
             WAYS.clear();
-            LocalTerrainProvider.Ahead.drop();
+            LocalTerrainProvider.Coming.drop();
         });
     }
 
@@ -82,7 +82,7 @@ public final class TilesAhead {
         if (players.isEmpty()) {
             if (!WAYS.isEmpty()) {
                 WAYS.clear();
-                LocalTerrainProvider.Ahead.drop();
+                LocalTerrainProvider.Coming.drop();
             }
             return;
         }
@@ -90,18 +90,18 @@ public final class TilesAhead {
         for (ServerPlayer p : players) WAYS.compute(p.getUUID(), (k, w) -> w == null ? Way.at(p.getX(), p.getZ(), now) : w.to(p.getX(), p.getZ(), now));
         int reach = (s.getPlayerList().getViewDistance() + AROUND) * 16, size = TerrainDiffusionConfig.tileSize();
         // the one under way goes on as long as it lies on somebody's way: a step aside must not begin a long one anew each time
-        int[] making = LocalTerrainProvider.Ahead.at();
+        int[] making = LocalTerrainProvider.Coming.at();
         if (making != null) for (ServerPlayer p : players) if (still(WAYS.get(p.getUUID()), making[0], making[1], reach + size / 2, size, TILES * size)) return;
         // one player after the other, so that a fast one does not take all the time of the thread that makes the tiles
         for (int n = 0; n < players.size(); n++) {
             Way w = WAYS.get(players.get((turn + n) % players.size()).getUUID());
             long tile = next(w, reach, size, TILES * size, MOST / players.size(), t -> LocalTerrainProvider.peekTile(x(t) * size, z(t) * size) != null);
             if (tile == NONE) continue;
-            LocalTerrainProvider.Ahead.ask(x(tile) * size, z(tile) * size);
+            LocalTerrainProvider.Coming.ask(x(tile) * size, z(tile) * size);
             if (players.size() > 1 && s.getTickCount() % 100 == 0) turn++;
             return;
         }
-        LocalTerrainProvider.Ahead.drop();
+        LocalTerrainProvider.Coming.drop();
     }
 
     public static final long NONE = Long.MIN_VALUE;

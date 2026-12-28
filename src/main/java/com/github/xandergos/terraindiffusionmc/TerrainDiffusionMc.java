@@ -72,6 +72,8 @@ public class TerrainDiffusionMc implements ModInitializer {
         Registry.register(BuiltInRegistries.MATERIAL_RULE, Identifier.fromNamespaceAndPath(MOD_ID, "talus"),
                 com.github.xandergos.terraindiffusionmc.worldgen.TalusSurfaceRule.Source.CODEC);
         registerFeature("surface_pools", new SurfacePoolsFeature());
+        registerFeature("standing_column", new com.github.xandergos.terraindiffusionmc.worldgen.StandingColumnFeature());
+        registerFeature("standing_patch", new com.github.xandergos.terraindiffusionmc.worldgen.StandingPatchFeature());
         registerFeature("dunes", new DunesFeature());
         registerFeature("channels", new ChannelsFeature());
         registerFeature("ice_shelf", new IceShelfFeature());
@@ -86,6 +88,8 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.trees.FallingTree.register();
         com.github.xandergos.terraindiffusionmc.trees.LivingTrees.register();
         com.github.xandergos.terraindiffusionmc.village.ClearAir.register();
+        // worlds made before the deltas: a river mouth where something of a settlement stands keeps its older form
+        com.github.xandergos.terraindiffusionmc.world.KeptMouths.things(com.github.xandergos.terraindiffusionmc.village.SavedThings::in);
         // settlements (in place of vanilla villages): drawn at the surface-structures step in every biome of the mod
         registerFeature("settlement", new com.github.xandergos.terraindiffusionmc.village.SettlementFeature());
         BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
@@ -178,6 +182,7 @@ public class TerrainDiffusionMc implements ModInitializer {
                 com.github.xandergos.terraindiffusionmc.farming.FarmCompat.logOnce());
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            LocalTerrainProvider.dropWorld();
             ExplorerServer.stop();
             ExplorerServer.setGameServer(null);
             com.github.xandergos.terraindiffusionmc.explorer.ExplorerCourses.close();

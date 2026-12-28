@@ -213,3 +213,4 @@ plane_street like=plane_pollard h=9.5,11.5 base=0.62,0.64 radius=0.29,0.26
 cherry_street like=cherry h=9.5,10.5 base=0.62,0.64 radius=0.3,0.27 crooked=0.12 lean=0
 pear_street like=pear h=9.5,11 base=0.6,0.62 radius=0.2,0.18 crooked=0.12 lean=0
 mulberry_street like=mulberry h=9.5,10.5 base=0.62,0.64 radius=0.3,0.27 crooked=0.25
+acacia_street like=acacia h=9.5,11 base=0.6,0.62 radius=0.4,0.36 crooked=0.2 lean=0

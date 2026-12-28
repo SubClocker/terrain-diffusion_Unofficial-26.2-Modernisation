@@ -27,7 +27,7 @@ import java.util.function.Consumer;
  */
 public record FinishedRivers(int form, int ci, int cj, List<Course> courses, List<Missing> missing) {
     /** The present {@link #form}. To be raised as well when rivers are laid in another way: kept records of the old way are then left out. */
-    public static final int FORM = 2;
+    public static final int FORM = 3;
     /** Parts of a native pixel places are counted in. */
     public static final int PARTS = 16;
     /** Where a course begins or ends: at a side of the cell (north, south, west, east: rows and columns count to the south and east). */

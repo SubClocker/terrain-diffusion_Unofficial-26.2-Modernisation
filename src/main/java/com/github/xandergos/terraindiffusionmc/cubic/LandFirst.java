@@ -67,7 +67,7 @@ public final class LandFirst {
         return false;
     }
 
-    private static float height(int x, int z) {
+    private static int height(int x, int z) {
         HeightmapData d = LocalTerrainProvider.peekTile(x, z);
         int in = TerrainDiffusionConfig.tileSize() - 1;
         return d == null ? 0 : d.heightmap[z & in][x & in];

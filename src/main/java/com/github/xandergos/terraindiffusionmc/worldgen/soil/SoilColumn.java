@@ -23,8 +23,6 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class SoilColumn {
     // ---- inputs ----
     final int x, z;
-    /** Identity of the surface pass (the chunk's rule context) this column belongs to. */
-    Object pass;
     /** Block y of the column's top block, set by the first top-layer call of the pass. */
     int topY = Integer.MIN_VALUE;
     /** True once a biome layer that is not generic soil was seen: the biome keeps its own ground here. */

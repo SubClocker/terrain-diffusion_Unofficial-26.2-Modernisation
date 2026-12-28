@@ -16,7 +16,7 @@ import java.util.List;
  * <p><b>Outlines.</b> A ward is a convex figure whose sides run straight along the blocks or shift by one block in every four,
  * so that no wall breaks up into ribs. It starts at the point worth holding and pushes out, block by block, the side that wins the best ground:
  * level with the ward, not steep, within the ground meant for it. So it ends by itself where a spur falls away, stretches along a
- * ridge and stays small on a crag. Wards overlap; a wall is only built where it is an outer edge, so they join without a gap.
+ * ridge and stays small on a crag; where it would run out into a point on a narrow crest, a wall across ends it. Wards overlap; a wall is only built where it is an outer edge, so they join without a gap.
  *
  * <p>Coordinates are columns of the castle's own rectangle, heights are those of the world.
  */
@@ -254,9 +254,12 @@ final class CastleLayout {
     final boolean water;
     /** What is tried where the ground lets the castle not grow as it might, or its way goes far round: 0 the gates towards the neck, 1 towards the road, 2 the first gate on the next best side, 3 a wide ward in place of the first, 4 the first gate on the third best side. */
     private final int form;
+    /** What is done where a yard would run out into a point: 0 nothing, 1 a wall across cuts the point off, 2 the ward grows once more and that side of it only as far as there is width. */
+    private final int ends;
 
-    CastleLayout(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] g, boolean[] wet, int form) {
+    CastleLayout(Castles.Site s, Palette pal, int x0, int z0, int w, int d, short[] g, boolean[] wet, int form, int ends) {
         this.form = form;
+        this.ends = ends;
         busy = new byte[2][w * d];
         this.s = s;
         this.pal = pal;
@@ -398,8 +401,119 @@ final class CastleLayout {
         }
     }
 
+    /** Two sides that close at less than this many degrees need an end of so many blocks between the walls. */
+    static final int CLOSE = 50, END = 8;
+
+    /**
+     * Where a ward runs out into a point: the places in {@link Ward#sides} of two sides that close too sharply with too little room at their end, of all
+     * such the two with the longest narrow piece; null where there are none. An end that lies within one of the {@code others} is no end.
+     */
+    static int[] point(Ward q, List<Ward> others) {
+        int m = q.sides.size(), need = END + 2 * q.thick;
+        int[] worst = null;
+        double most = 0;
+        for (int i = 0; i < m; i++) for (int skip = 1; skip < m - 1; skip++) {
+            int j = (i + skip) % m;
+            Side a = q.sides.get(i), b = q.sides.get(j);
+            double close = 180 - Math.toDegrees(turn(a.k, b.k)), end = Math.hypot(a.x1 - b.x0, a.z1 - b.z0);
+            if (close >= CLOSE || end >= need) continue;
+            int x = (int) Math.floor((a.x1 + b.x0) / 2), z = (int) Math.floor((a.z1 + b.z0) / 2);
+            boolean within = false;
+            for (Ward o : others) within |= o != q && o.depth(x, z) > 2;
+            double narrow = (need - end) / Math.max(0.01, Math.tan(Math.toRadians(close) / 2));
+            if (!within && narrow > most) { most = narrow; worst = new int[]{i, j}; }
+        }
+        return worst;
+    }
+
+    /** Whether a yard runs out into a point at any stage. */
+    boolean pointed() {
+        for (int st = 0; st <= most; st++) {
+            int now = st;
+            List<Ward> l = wards.stream().filter(o -> o.lives(now)).toList();
+            for (Ward q : l) if (point(q, l) != null) return true;
+        }
+        return false;
+    }
+
+    /** By how much a wall turns from one direction to another, 0 to pi; below 0 where that is more than half round. */
+    private static double turn(int a, int b) { return Math.atan2(N[a][0] * N[b][1] - N[a][1] * N[b][0], N[a][0] * N[b][0] + N[a][1] * N[b][1]); }
+
+    /** The direction for a wall across between two sides of a ward that run out into a point: the one that looks most along the crest; -1 where there is none. */
+    private static int across(Ward q, int[] point) {
+        int a = q.sides.get(point[0]).k, b = q.sides.get(point[1]).k, best = -1;
+        double mid = angle(a) + turn(a, b) / 2, most = -1;
+        for (int k = a + 1 & 15; k != b; k = k + 1 & 15) if ((k & 3) != 2 && cos(angle(k), mid) > most) { most = cos(angle(k), mid); best = k; }
+        return best;
+    }
+
+    private static Ward copy(Ward q) {
+        Ward t = new Ward();
+        t.ax = q.ax;
+        t.az = q.az;
+        t.thick = q.thick;
+        t.area = q.area;
+        System.arraycopy(q.c, 0, t.c, 0, 16);
+        System.arraycopy(q.on, 0, t.on, 0, 16);
+        t.corners();
+        return t;
+    }
+
+    /**
+     * {@link #grow}, but where the ward would run out into a point it grows once more and that side goes only as far as the crest is wide enough, so that it
+     * takes its ground elsewhere.
+     */
+    private Ward grown(int ax, int az, boolean[] may, int[] most, int target, int ref, double limit, int salt, List<Ward> within, int thick, double least) {
+        int[] lim = most.clone();
+        Ward last = null;
+        for (int guard = 0; guard < 7; guard++) {
+            Ward q = grow(ax, az, may, lim, target, ref, limit, salt, within);
+            if (q == null || ends < 2) return last == null ? q : last;
+            last = q;
+            q.thick = thick;
+            Ward t = copy(q);
+            prune(t, least, -1);
+            int[] e = point(t, within);
+            int k = e == null ? -1 : across(t, e), near = k < 0 ? 0 : (int) Math.round(4 * len(k));   // (as far from the middle as a ward begins)
+            if (k < 0 || !widen(t, k, END + 2 * thick, 400, -60) || t.c[k] >= lim[k]) return q;
+            lim[k] = t.c[k];
+            if (lim[k] >= near) continue;
+            if (thick == 1) return q;   // (the first yard keeps its tower in the middle)
+            // the crest is too narrow round the middle: the ward begins further back
+            double back = (near - lim[k]) / len(k) + 1;
+            int dx = -(int) Math.round(back * N[k][0] / len(k)), dz = -(int) Math.round(back * N[k][1] / len(k));
+            for (int i = 0; i < 16; i++) lim[i] -= N[i][0] * dx + N[i][1] * dz;
+            ax += dx;
+            az += dz;
+        }
+        return last;
+    }
+
+    /**
+     * Ends a ward with a wall across where it would run out into a point: along a narrow crest a short side costs next to nothing and is pushed on until
+     * nothing is left of it, and a corner like that holds nobody. Not where the side of the gate, {@code keep}, would become shorter than {@code gate} blocks.
+     *
+     * @param room blocks the wall has to stay away from the ward's middle
+     */
+    private void blunt(Ward q, int keep, double gate, double room, List<Ward> others) {
+        for (int guard = 0; guard < 4 && ends > 0; guard++) {
+            int[] e = point(q, others);
+            if (e == null) return;
+            int k = across(q, e);
+            Ward t = copy(q);
+            if (k < 0 || !widen(t, k, END + 2 * q.thick, 400, (int) Math.ceil(room * len(k))) || keep >= 0 && (t.of(keep) == null || t.of(keep).length() < gate)) return;
+            for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) if (q.in(x, z) && !t.in(x, z) && free(others, x, z)) q.area--;
+            System.arraycopy(t.c, 0, q.c, 0, 16);
+            System.arraycopy(t.on, 0, q.on, 0, 16);
+            q.corners();
+        }
+    }
+
     /** Makes the side of the gate long enough by moving it inwards; false where the ward is too small for that. */
-    private static boolean widen(Ward q, int k, double need) {
+    private static boolean widen(Ward q, int k, double need) { return widen(q, k, need, 40, 5); }
+
+    /** @param steps how often it may move; on a slanting side four steps make a block @param least how near it may come to the middle, in the same steps */
+    private static boolean widen(Ward q, int k, double need, int steps, int least) {
         if (!q.on[k]) {   // a new face cut into the outline
             q.on[k] = true;
             q.c[k] = 200;
@@ -407,7 +521,7 @@ final class CastleLayout {
             for (Side s : q.sides) hi = Math.max(hi, (int) Math.floor(Math.max(N[k][0] * (s.x0 - q.ax) + N[k][1] * (s.z0 - q.az), 0)));
             q.c[k] = hi;
         }
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < steps; i++) {
             Ward t = new Ward();
             t.ax = q.ax; t.az = q.az;
             System.arraycopy(q.c, 0, t.c, 0, 16);
@@ -415,7 +529,7 @@ final class CastleLayout {
             t.corners();
             Side s = t.of(k);
             if (s != null && s.length() >= need) { System.arraycopy(t.on, 0, q.on, 0, 16); q.corners(); return true; }
-            if (--q.c[k] < 5) return false;
+            if (--q.c[k] < least) return false;
         }
         return false;
     }
@@ -454,7 +568,7 @@ final class CastleLayout {
         int ref = s.y();
         Ward a = null;
         if (want >= 1) {
-            a = grow(cx, cz, may, free, target[1], ref, 3.4, 200, List.of());
+            a = grown(cx, cz, may, free, target[1], ref, 3.4, 200, List.of(), 3, 6.5);
             if (a != null && a.area < 330) a = null;
         }
         if (a == null) want = 0;
@@ -463,7 +577,11 @@ final class CastleLayout {
             prune(a, 6.5, -1);
             kg = gateSide(a, form == 2 ? 1 : form == 4 ? 2 : 0);
             if (!widen(a, kg, 13)) { a = null; want = 0; }
-            else prune(a, 7, kg);
+            else {
+                prune(a, 7, kg);
+                blunt(a, kg, 13, -10, List.of());
+                if (a.area < 330) { a = null; want = 0; }   // (too little is left)
+            }
         }
         if (a == null) kg = gateSide(null);
         // the first tower and its yard
@@ -485,7 +603,7 @@ final class CastleLayout {
             keep.x = cx;
             keep.z = cz;
         }
-        Ward yard = grow(keep.x, keep.z, flat ? may : eight, limits(a, keep), target[0], ground(keep.x, keep.z), a == null ? 4.5 : 9, 300, List.of());
+        Ward yard = grown(keep.x, keep.z, flat ? may : eight, limits(a, keep), target[0], ground(keep.x, keep.z), a == null ? 4.5 : 9, 300, List.of(), 1, 6);
         if (yard == null || yard.area < 150) { if (a == null) return false; yard = null; }
         if (yard != null) {
             prune(yard, 6, -1);
@@ -493,11 +611,12 @@ final class CastleLayout {
             int[] lim = limits(a, keep);
             for (int k = 0; k < 16; k++) if (yard.on[k]) yard.c[k] = Math.max(yard.c[k], Math.min(lim[k], (int) Math.ceil((keep.r + 4.5) * len(k))));
             yard.corners();
+            yard.thick = 1;
+            blunt(yard, -1, 0, keep.r + 2.5, List.of());
             yard.edge = wealth == 0 || roll(7) < 0.4 && pal.wooded() ? Edge.PALISADE : Edge.FENCE;
             if (!yardGate(yard, kg)) { if (a == null) return false; yard = null; }
         }
         if (yard != null) {
-            yard.thick = 1;
             yard.high = 3;
             yard.until = a == null ? NEVER : 1;
             yard.gate.until = yard.until;
@@ -507,17 +626,18 @@ final class CastleLayout {
         if (a != null) wards.add(a);
         Ward last = a;
         if (want >= 2 && widens) {   // a wider ward in place of the first
-            Ward b = grow(cx, cz, directions(flat, 120), free, target[2], ref, 3.4, 400, List.of());
+            Ward b = grown(cx, cz, directions(flat, 120), free, target[2], ref, 3.4, 400, List.of(), 3, 9);
             if (b != null && b.area > 1100) {
                 prune(b, 9, -1);
                 int kb = gateSide(b);
                 if (widen(b, kb, 21)) {
                     prune(b, 8, kb);
+                    blunt(b, kb, 21, -10, List.of());
                     b.no = 2;
                     b.from = 2;
                     a.until = 2;
                     gate(b, kb, 2);
-                    if (gateFree(b)) { wards.add(b); last = b; } else { a.until = NEVER; widens = false; }
+                    if (b.area > 1100 && gateFree(b)) { wards.add(b); last = b; } else { a.until = NEVER; widens = false; }
                 } else widens = false;
             } else widens = false;
         }
@@ -750,8 +870,10 @@ final class CastleLayout {
                 double b = N[k][0] * t.out.getStepX() + N[k][1] * t.out.getStepZ();
                 lim[k] = b / len(k) < -0.5 ? (int) Math.round((far + 5 + (len(k) > 1 ? 2 : 0)) * len(k)) : 400;   // the back runs through the older ward
             }
-            Ward q = grow(ax, az, directions(flat, 100 + 20 * st), lim, target, ground(ax, az), 3.8, 400 + 40 * st, wards.stream().filter(o -> o.lives(st)).toList());
-            if (q == null || q.area < (st == 3 ? Math.min(1000, 0.4 * target) : Math.min(600, 0.5 * target))) continue;
+            List<Ward> older = wards.stream().filter(o -> o.lives(st)).toList();
+            Ward q = grown(ax, az, directions(flat, 100 + 20 * st), lim, target, ground(ax, az), 3.8, 400 + 40 * st, older, 3, 9);
+            double enough = st == 3 ? Math.min(1000, 0.4 * target) : Math.min(600, 0.5 * target);
+            if (q == null || q.area < enough) continue;
             prune(q, 9, -1);
             int kg = gateSide(q);
             if (axis(kg) == t.out.getOpposite()) continue;
@@ -766,6 +888,8 @@ final class CastleLayout {
                 if (!widen(q, kg, 15)) continue;
             }
             prune(q, 8, kg);
+            blunt(q, kg, pair ? 21 : 15, -10, older);
+            if (q.area < enough) continue;
             q.no = st;
             q.from = st;
             q.high = st == 3 ? 8 : 9;

@@ -199,6 +199,88 @@ public class SettlementListCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
+    /** Where a village of 16 houses is founded on a plain with dunes, looked for from the middle of a coarse cell; {@code sand} by row and column of it. */
+    private static SiteSearch.Site among(java.util.function.IntBinaryOperator sand) {
+        SiteSearch.setGround((i, j, n, c) -> {
+            float[] e = new float[n * n], d = new float[n * n];
+            for (int k = 0; k < e.length; k++) {
+                e[k] = 200;
+                d[k] = sand.applyAsInt(i + k / n - 2560, j + k % n - 2560);
+            }
+            return new SiteSearch.Land(e, null, null, d);
+        });
+        return SiteSearch.best(new SiteSearch.Wish((2560 + 128) * SCALE, (2560 + 128) * SCALE, 64 * SCALE, 16, Livelihood.HERDING, 0.6f, 20f, 7, new SiteSearch.Area(), SiteKind.LAND));
+    }
+
+    /** No village in the middle of a sand sea; at its edge and between lone dunes there is one, and none on a dune. */
+    private static void dunes() {
+        java.util.function.IntBinaryOperator ridges = (r, c) -> Math.floorMod(c + r / 3, 20) < 8 ? 12 : 0;   // (two of five pixels, as in a field of cross ridges)
+        check("no village in the middle of a sand sea", among(ridges) == null);
+        SiteSearch.Site edge = among((r, c) -> c < 128 ? ridges.applyAsInt(r, c) : 0), lone = among((r, c) -> Math.floorMod(c, 24) < 5 && Math.floorMod(r, 24) < 6 ? 6 : 0), plain = among((r, c) -> 0);
+        check("beside it there is one, " + (edge == null ? "none" : edge.x() / SCALE - 2560) + " pixels from its near side at 0, its edge at 128", edge != null && edge.x() / SCALE - 2560 >= 128);
+        check("and one between lone dunes, " + (lone == null ? "none" : lone.buildings() + " of " + plain.buildings() + " houses"), lone != null && lone.buildings() == plain.buildings());
+        int r = lone == null ? 0 : lone.z() / SCALE - 2560, c = lone == null ? 0 : lone.x() / SCALE - 2560;
+        check("not on one of them", !(Math.floorMod(c, 24) < 5 && Math.floorMod(r, 24) < 6));
+        SiteSearch.setGround(LAND);
+    }
+
+    /**
+     * A sand sea over a town. In a world that has its place on record it stays where it is, to the block. In a new one it is
+     * given up, its roads meet at the point it was listed at, and no neighbour stands elsewhere than it would without the sand.
+     */
+    private static void sandSea(Path dir) throws Exception {
+        SettlementIndex.close();
+        SiteSearch.setGround(LAND);
+        SettlementIndex.open(dir, null);
+        SettlementIndex.Placed town = null;
+        for (SettlementIndex.Placed p : SettlementIndex.in(R / 4, R / 4, 3 * R / 4, 3 * R / 4))
+            if (!p.s().livelihood().bySea() && (town == null || p.s().buildings() > town.s().buildings()) && SettlementIndex.onGround(p) != null) town = p;
+        final int x = town.s().x(), z = town.s().z(), far = SettlementIndex.reach(town.s()) + 240;
+        String stood = text(SettlementIndex.onGround(town)), about = text(SettlementIndex.about(town.s()));
+        TreeMap<Long, String> round = new TreeMap<>();
+        for (SettlementIndex.Placed p : SettlementIndex.in(x - R / 4, z - R / 4, x + R / 4, z + R / 4)) if (p.s().id() != town.s().id()) round.put(p.s().id(), text(SettlementIndex.onGround(p)));
+        SettlementIndex.close();
+
+        SiteSearch.Ground sand = (i, j, n, c) -> {
+            float[] d = new float[n * n];
+            for (int k = 0; k < d.length; k++) {
+                int r = i + k / n, q = j + k % n;
+                if (Math.max(Math.abs(q * SCALE - x), Math.abs(r * SCALE - z)) < far && Math.floorMod(q + r / 3, 20) < 8) d[k] = 12;
+            }
+            return new SiteSearch.Land(LAND.land(i, j, n, c).elev(), null, null, d);
+        };
+        SiteSearch.setGround(sand);
+        SettlementIndex.open(dir, null);
+        check("a town of " + town.s().buildings() + " houses with its place on record stays where it is when a sand sea lies there", stood.equals(text(SettlementIndex.onGround(town))) && about.equals(text(SettlementIndex.about(town.s()))));
+        SettlementIndex.close();
+        SettlementIndex.open(null, null);
+        SettlementIndex.Placed now = null;
+        int same = 0, moved = 0, in = 0;
+        for (SettlementIndex.Placed p : SettlementIndex.in(x - R / 4, z - R / 4, x + R / 4, z + R / 4)) {
+            if (p.s().id() == town.s().id()) {
+                now = p;
+                continue;
+            }
+            if (text(SettlementIndex.onGround(p)).equals(round.get(p.s().id()))) same++;
+            else if (Math.max(Math.abs(p.x() - x), Math.abs(p.s().z() - z)) < far + SettlementIndex.reach(p.s()) + 240) in++;   // (the sand reaches into its own land)
+            else moved++;
+        }
+        check("in a new world it is given up", now != null && SettlementIndex.onGround(now) == null && SettlementIndex.peek(now).decided());
+        check("and its neighbours keep their places: " + same + " do, " + in + " at the edge of the sand do not, " + moved + " others do not", same > 5 && moved == 0 && same + in + moved == round.size());
+        int roads = 0, meet = 0;
+        for (RoadNetwork.Nb nb : RoadNetwork.neighbours(now.s())) {
+            RoadNetwork.Link l = RoadNetwork.link(now.s(), nb).link();
+            if (l == null) continue;
+            boolean a = l.a.id() == now.s().id();
+            RoadNetwork.Link g = RoadNetwork.standing(l, true, true);
+            roads++;
+            if (!g.joins() && Math.hypot((a ? g.pax : g.pbx - g.bShift) - x, (a ? g.paz : g.pbz) - z) < 30) meet++;
+        }
+        check("its " + roads + " roads still meet where it was listed", roads > 0 && meet == roads);
+        SettlementIndex.close();
+        SiteSearch.setGround(LAND);
+    }
+
     private static void run(Path dir) throws Exception {
         SettlementIndex.setForTools(SCALE, SEED, 1);
         SiteClimate.setSource((i, j) -> new float[]{Math.max(1f, height(i, j) / device), (float) (11 - i / 8.0), 700f, 800f, 30f});
@@ -286,6 +368,8 @@ public class SettlementListCheck {
             check(by + ": its site is read from the folder", text(right).equals(text(SettlementIndex.onGround(p))));
             SettlementIndex.close();
         }
+        dunes();
+        sandSea(dir.resolveSibling("sand"));
         // what one place costs, and in which order they are worked out ahead of a player
         List<int[]> asked = new ArrayList<>();
         SiteSearch.setGround((i, j, n, c) -> {

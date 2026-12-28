@@ -32,6 +32,9 @@ two trees of a kind are alike.
   with the height of the tree. Where a thick trunk forks, its limbs share its cross-section (da Vinci's rule), so it
   stays broad right up to the fork. In closed forest, where trees race for the light, a trunk is up to a third thinner than
   that of a free-standing tree of the same height.
+- **Boughs** that leave a thick trunk start with about two fifths of its width and thin out on their way, so that none breaks
+  off into twigs. Each ends in leaves or right beside them, except in winter and on dead trees. The dark heart of a crown
+  bears no leaves: from below one sees the boughs run up into it.
 - **Roots** flare at the foot and follow the ground. Tall rainforest trees stand on plates (buttresses), mangroves and
   screw pines on stilts, bald cypresses on a swollen foot with knees round it.
 - **Light and room**: crowns grow into the room their neighbours leave. Trees in closed forest have a clear bole and
@@ -118,9 +121,11 @@ them when they are young, so a dry summer counts for less.
   people keep. A wood beside a way hangs over it no lower than four blocks, neither when the land is made nor when the trees
   grow on; fallen stems do not lie across. Burns, landslides and windthrow end where people live.
 - **The land remembers its ways**: a chunk with streets, roads, houses or fields is saved with a note of how high the boughs
-  over its ways have to stay and where no tree may come up, 100 to 400 bytes. So trees go on keeping off them after the world was
-  closed, and nothing has to be planned again. A chunk without a note (no ways, or land made by an older version) is looked
-  at when the first tree near it grows: over paving, paths, decks and roofs, also those of players, new boughs stay as high.
+  over its ways have to stay and where no tree may come up, 40 bytes on average in a town. So trees go on keeping off them after
+  the world was closed, and nothing has to be planned again. A chunk without a note (no ways, or land made by an older version)
+  is looked at when the first tree near it grows: over paving, paths, decks and roofs, also those of players, and over two
+  blocks of ground beside them new boughs leave five blocks free, and no seedling comes up by itself on them or right beside.
+  A sapling that you plant beside a road grows all the same: its trunk rises where you set it, and the boughs begin higher up.
   Boughs that hang there already are not cut, and a path laid later counts from the next time the chunk is loaded.
 - **Nothing wild on what people laid**: no wild plant, moss, litter, stick or pebble lies on paving, walls, lanes and
   bridges, in yards or gardens. The village notes for every column of a chunk how high it has built, and whatever is placed

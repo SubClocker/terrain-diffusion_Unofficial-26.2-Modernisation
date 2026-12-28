@@ -529,7 +529,10 @@ public final class CoastLights {
             SettlementIndex.Placed port = harbour ? SettlementIndex.onGround(own.port) : null;
             if (harbour && port == null) {
                 if (!SettlementIndex.peek(own.port).decided()) return null;   // (nothing could be read)
-                if (!home.still()) return null;
+                if (!home.still()) {
+                    SettlementIndex.miss();
+                    return null;
+                }
                 s = NO_SITE;
                 if (kept.compareAndSet(at, null, s)) save(cx, cz, r, home);
             } else {

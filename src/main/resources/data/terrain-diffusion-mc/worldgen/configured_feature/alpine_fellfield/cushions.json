@@ -1,5 +1,5 @@
 {
-  "type": "minecraft:vegetation_patch",
+  "type": "terrain-diffusion-mc:standing_patch",
   "config": {
     "surface": "floor",
     "depth": 1,

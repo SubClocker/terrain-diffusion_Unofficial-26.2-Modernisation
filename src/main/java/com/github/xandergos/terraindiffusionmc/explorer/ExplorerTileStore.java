@@ -34,7 +34,7 @@ import java.util.zip.InflaterInputStream;
  * file, so another build or another setting never reads old ground; the folders it replaces are deleted. Nothing here is
  * needed: the folder can be deleted any time, and with little room left on the disk tiles are no longer written.
  */
-final class ExplorerTileStore {
+public final class ExplorerTileStore {
     private ExplorerTileStore() {}
 
     private static final Logger LOG = LoggerFactory.getLogger(ExplorerTileStore.class);
@@ -218,7 +218,7 @@ final class ExplorerTileStore {
     }
 
     /** The settings that shape the ground (all of the world generation's, and the seasons' scale the tiles hold). */
-    static String settings() {
+    public static String settings() {
         StringBuilder s = new StringBuilder();
         TerrainDiffusionConfig.all().forEach((k, v) -> {
             if (k.startsWith("worldgen.") || k.equals("tile_size") || k.equals("weather.seasons.scale")) s.append(k).append('=').append(v).append('\n');
@@ -227,7 +227,7 @@ final class ExplorerTileStore {
     }
 
     /** What tells one build of the mod from another: its file's size and time (null: unknown, so nothing is kept). */
-    private static String build() {
+    public static String build() {
         String b = build;
         if (b != null) return b.isEmpty() ? null : b;
         StringBuilder s = new StringBuilder();

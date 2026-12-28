@@ -5,10 +5,12 @@ import com.github.xandergos.terraindiffusionmc.lem.HillslopeEvolution;
 import com.github.xandergos.terraindiffusionmc.world.WorldGround;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
+import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
 import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
+import com.github.xandergos.terraindiffusionmc.worldgen.JointFaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.RockFaces;
+import com.github.xandergos.terraindiffusionmc.worldgen.WallFaces;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -53,21 +55,16 @@ final class HillRelief {
     private record Key(long stamp, int bi, int bj) {
     }
 
-    private static <T> Map<Key, T> lru(int max) {
-        return new LinkedHashMap<>(64, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<Key, T> e) {
-                return size() > max;
-            }
-        };
-    }
-
     /** A solved block: the ground (m) on its cells, and what rills add to it on cells half as wide, or null: none. */
     private record Block(float[] ground, float[] rills) {
+        long bytes() {
+            return 4L * ((ground == null ? 0 : ground.length) + (rills == null ? 0 : rills.length));
+        }
     }
 
-    private static final Map<Key, Block> HILLS = WorldCaches.kept(lru(32));
-    private static final Map<Key, RockBlock> ROCKS = WorldCaches.kept(lru(64));
+    // (72 blocks without rills, and 370 of rock: enough that a view of 16 x 16 tiles works out next to nothing twice)
+    private static final Map<Key, Block> HILLS = WorldCaches.kept(new ByteStore<>(24L << 20, Block::bytes));
+    private static final Map<Key, RockBlock> ROCKS = WorldCaches.kept(new ByteStore<>(11L << 20, b -> RockBlock.BYTES));
     /** Nanoseconds in the hill model, its inputs, the rock lattice and the block-scale step, and tiles made (for probes). */
     static final long[] TIMES = new long[5];
 
@@ -139,7 +136,7 @@ final class HillRelief {
                 in.z[q] = in.fixed[q] ? e : e + 0.6 * bell((long) i0 * per + r, (long) j0 * per + c);
             }
         }
-        float[] clay = soils(p, in, g, nn, pad, i0, j0, per, n, cuts == null ? null : cuts.cut(), new Rocks(p, i0, j0, i0 + N, j0 + N, scale, stamp));
+        float[] clay = soils(p, in, g, nn, pad, i0, j0, per, n, cuts == null ? null : cuts.cut(), new Rocks(p, i0, j0, i0 + N, j0 + N, scale, stamp), stamp);
         HillslopeEvolution.Params pr = new HillslopeEvolution.Params();
         pr.dx = dx;
         pr.pin = 4 * per;
@@ -231,6 +228,50 @@ final class HillRelief {
         return (1 - t) * ((1 - s) * a[o] + s * a[o + 1]) + t * ((1 - s) * a[o + m] + s * a[o + m + 1]);
     }
 
+    /**
+     * Where the rock of hills is cracked ({@link RockFaces#fracture}, {@link RockFaces#couloir}), cell by cell, each worked out when
+     * first asked for. The windows of the hill model overlap by a quarter on each side, and these noises take as long as all else that is asked
+     * about their rock; they depend on the place alone, since the lattice of the soils stands still.
+     */
+    private static final class Cracks {
+        /** Cells along a kept block. */
+        private static final int K = 32 * PER;
+        // (the edge of what a player's view of 8 tiles has reached)
+        private static final Map<Key, float[][]> KEPT = WorldCaches.kept(new ByteStore<>(4L << 20, b -> 8L * K * K));
+        private final long stamp;
+        private final RockFaces.Zones zones = new RockFaces.Zones();
+        private float[][] block;
+        private int bi, bj;
+
+        Cracks(long stamp) {
+            this.stamp = stamp;
+        }
+
+        /** Of cell (y, x), whose joints run along these coordinates: how open a couloir is there, or how cracked the rock. */
+        float at(boolean couloir, int y, int x, double along, double across) {
+            int i = Math.floorDiv(y, K), j = Math.floorDiv(x, K);
+            if (block == null || i != bi || j != bj) {
+                bi = i;
+                bj = j;
+                Key key = new Key(stamp, i, j);
+                synchronized (KEPT) {
+                    block = KEPT.get(key);
+                    if (block == null) {
+                        block = new float[][]{new float[K * K], new float[K * K]};
+                        for (float[] b : block) java.util.Arrays.fill(b, Float.NaN);
+                        KEPT.put(key, block);
+                    }
+                }
+            }
+            float[] b = block[couloir ? 1 : 0];
+            int o = (y - i * K) * K + x - j * K;
+            float v = b[o];
+            if (v == v) return v;
+            double mx = (x + 0.5) * RES / PER, mz = (y + 0.5) * RES / PER;
+            return b[o] = couloir ? zones.couloir(mx, mz, along, across) : zones.fracture(mx, mz, along, across);
+        }
+    }
+
     /** Lattice of the soils (native pixels). */
     private static final int L = 4;
 
@@ -245,7 +286,7 @@ final class HillRelief {
      * @return how much of the ground is badland (0..1) on the lattice, or null: none
      */
     private static float[] soils(WorldPipeline p, HillslopeEvolution.Input in, float[][] g, int nn, int pad, int i0, int j0,
-                              int per, int n, float[] cut, Rocks rocks) {
+                              int per, int n, float[] cut, Rocks rocks, long stamp) {
         int m = N / L + 1;
         float[] ice = GlacialSculpt.fields(p, i0 - pad, j0 - pad, i0 + N + pad, j0 + N + pad);
         float[] ld = new float[m * m], ll = new float[m * m], ls = new float[m * m], lh = new float[m * m], lt = new float[m * m];
@@ -324,6 +365,7 @@ final class HillRelief {
             }
         }
         double[] start = in.z;
+        Cracks cracks = new Cracks(stamp);
         in.d = new float[n * n];
         in.lc = new float[n * n];
         in.sc = new float[n * n];
@@ -344,9 +386,8 @@ final class HillRelief {
                 if (hard > 0.05f && in.z[q] > 0) {
                     double along = w00 * al[o] + w01 * al[o + 1] + w10 * al[o + m] + w11 * al[o + m + 1];
                     double across = w00 * ac[o] + w01 * ac[o + 1] + w10 * ac[o + m] + w11 * ac[o + m + 1];
-                    double mx = ((long) j0 * per + c + 0.5) * RES / per, mz = ((long) i0 * per + r + 0.5) * RES / per;
                     // K up in the fracture zones and down between them: Lc = (D/K)^(1/2)
-                    float k = RockFaces.fracture(mx, mz, along, across) * 0.62f;
+                    float k = cracks.at(false, i0 * per + r, j0 * per + c, along, across) * 0.62f;
                     lc *= 1f + hard * ((float) (1.0 / Math.sqrt(k)) - 1f);
                 }
                 if (hard > 0.05f && r > 1 && c > 1 && r < n - 2 && c < n - 2) {
@@ -359,8 +400,7 @@ final class HillRelief {
                     if (s > 0.6f) {
                         double along = w00 * al[o] + w01 * al[o + 1] + w10 * al[o + m] + w11 * al[o + m + 1];
                         double across = w00 * ac[o] + w01 * ac[o + 1] + w10 * ac[o + m] + w11 * ac[o + m + 1];
-                        double mx = ((long) j0 * per + c + 0.5) * RES / per, mz = ((long) i0 * per + r + 0.5) * RES / per;
-                        float open = hard * smoothstep(0.6f, 1.1f, s) * RockFaces.couloir(mx, mz, along, across);
+                        float open = hard * smoothstep(0.6f, 1.1f, s) * cracks.at(true, i0 * per + r, j0 * per + c, along, across);
                         lc += open * (5f - lc);
                     }
                 }
@@ -382,8 +422,8 @@ final class HillRelief {
     private static final float REST = 0.88f, REST_VARIES = 0.3f;
 
     /**
-     * How much relief (m, root mean square) the ground has below 210 m across, around each point of the lattice of the
-     * soils: 8 to 14 m on hillsides cut by hollows, 3 to 6 m on even ramps.
+     * How much relief (m, root mean square) the ground has below 210 m across, around each point of a lattice whose
+     * points lie {@code step} pixels apart: 8 to 14 m on hillsides cut by hollows, 3 to 6 m on even ramps.
      */
     private static float[] dissection(float[] e, int nn, int pad, int m) {
         final int a = 3, b = 4;   // half widths (pixels) of the mean that is taken off and of the window
@@ -449,12 +489,13 @@ final class HillRelief {
     }
 
     /**
-     * The ground (m) the hill model makes on a window of blocks (rows z0.., columns x0.., h x w), and in
-     * {@code known} how much of it is the model's (0 where the blocks around are flat and were not solved).
+     * The ground (m) the hill model makes on a window of points (rows z0.., columns x0.., h x w; {@code unit} of them to a
+     * native pixel: the blocks at the world's scale), and in {@code known} how much of it is the model's (0 where the
+     * blocks around are flat and were not solved).
      */
-    private static float[] hillWindow(WorldPipeline p, RiverRouter rivers, float[] known, int z0, int x0, int h, int w, int scale, long stamp) {
+    private static float[] hillWindow(WorldPipeline p, RiverRouter rivers, float[] known, boolean[] need, int z0, int x0, int h, int w, int unit, int scale, long stamp) {
         final int per = PER, bs = B * per, k = (B + 2 * O) * per;
-        final double g = scale / (double) per;   // blocks to a cell
+        final double g = unit / (double) per;   // points to a cell
         // cells covering the window, with the bicubic's reach
         int a0 = (int) Math.floor(z0 / g) - 2, a1 = (int) Math.floor((z0 + h) / g) + 3;
         int b0 = (int) Math.floor(x0 / g) - 2, b1 = (int) Math.floor((x0 + w) / g) + 3;
@@ -465,9 +506,10 @@ final class HillRelief {
                 int oa = bi * bs + sh - ov, ob = bj * bs + sh - ov;
                 int r0 = Math.max(a0, oa), r1 = Math.min(a1, oa + k), c0 = Math.max(b0, ob), c1 = Math.min(b1, ob + k);
                 if (r0 >= r1 || c0 >= c1) continue;
+                if (need != null && !any(need, h / unit, w / unit, bi * B + SHIFT - O - z0 / unit, bj * B + SHIFT - O - x0 / unit)) continue;
                 Block block = hills(p, rivers, bi, bj, scale, stamp);
                 if (block == null) continue;
-                if (block.rills != null) {
+                if (block.rills != null && unit == scale) {
                     if (fine == null) fine = new float[4 * ch * cw];
                     for (int r = 2 * r0; r < 2 * r1; r++) {
                         float wr = weight(r - 2 * oa, 2 * k, 2 * ov);
@@ -497,13 +539,12 @@ final class HillRelief {
         return out;
     }
 
-    /** What the rivers cut (m) on a window of blocks, read from their cells as the hills are, or null: no river near. */
-    private static float[] cutWindow(WorldPipeline p, RiverRouter rivers, int z0, int x0, int h, int w, int scale, long stamp) {
-        final double g = scale / (double) PER;
-        int a0 = (int) Math.floor(z0 / g) - 2, a1 = (int) Math.floor((z0 + h) / g) + 3;
-        int b0 = (int) Math.floor(x0 / g) - 2, b1 = (int) Math.floor((x0 + w) / g) + 3;
-        RiverCuts.Window cuts = RiverCuts.window(p, rivers, a0, b0, a1 - a0, b1 - b0, stamp);
-        return cuts == null ? null : sample(cuts.cut(), a1 - a0, b1 - b0, a0, b0, g, z0, x0, h, w);
+    /** Whether one of the h x w pixels in need lies on the block, with its blend band, whose first pixel is (r0, c0). */
+    private static boolean any(boolean[] need, int h, int w, int r0, int c0) {
+        for (int r = Math.max(0, r0); r < Math.min(h, r0 + B + 2 * O); r++) {
+            for (int c = Math.max(0, c0); c < Math.min(w, c0 + B + 2 * O); c++) if (need[r * w + c]) return true;
+        }
+        return false;
     }
 
     private static float[] sample(float[] cells, int ch, int cw, int a0, int b0, double g, int z0, int x0, int h, int w) {
@@ -567,8 +608,12 @@ final class HillRelief {
         final float[] gx = new float[RB * RB], gz = new float[RB * RB], one = new float[RB * RB], dry = new float[RB * RB];
         /** Lowest and highest smooth ground (m) within {@link #AROUND} native pixels. */
         final float[] low = new float[RB * RB], high = new float[RB * RB];
+        /** Rise of the hillside per metre along and across the foliation. */
+        final float[] ga = new float[RB * RB], gb = new float[RB * RB];
         /** Slopes from which the beds begin to show, and show fully. */
         final float[] from = new float[RB * RB], full = new float[RB * RB];
+        /** A point: thirteen numbers, a reference, and its rock. */
+        static final long BYTES = RB * RB * (13 * 4 + 4 + 48L);
     }
 
     private static RockBlock rocks(WorldPipeline p, int bi, int bj, int scale, long stamp) {
@@ -610,7 +655,15 @@ final class HillRelief {
                 int r = pad + a * S, c = pad + b * S, q = r * n + c, o = a * RB + b;
                 float gx = (smooth[q + 1] - smooth[q - 1]) / (2 * RES), gz = (smooth[q + n] - smooth[q - n]) / (2 * RES);
                 float s = (float) Math.sqrt(gx * gx + gz * gz);
-                RockFaces.Rock k = all[(a + 2) * m + b + 2];
+                int here = (a + 2) * m + b + 2;
+                RockFaces.Rock k = all[here];
+                double ax = all[here + 1].along - all[here - 1].along, az = all[here + m].along - all[here - m].along;
+                double bx = all[here + 1].across - all[here - 1].across, bz = all[here + m].across - all[here - m].across;
+                double det = ax * bz - az * bx, over = 2 * S * RES;
+                if (Math.abs(det) > 0.04 * over * over) {
+                    out.ga[o] = (float) ((gx * bz - gz * bx) * over / det);
+                    out.gb[o] = (float) ((gz * ax - gx * az) * over / det);
+                }
                 int same = 0;
                 boolean border = false;   // another pile next to this point: nothing of the beds shows where one takes over
                 for (int da = 0; da < 5; da++) {
@@ -681,7 +734,7 @@ final class HillRelief {
      * a bilinear reading would show its cells as creases. Places are best read row by row.
      */
     static final class Rocks {
-        private static final int SLOPE = 0, BARE = 1, LOW = 2, HIGH = 3, TOP = 4, SHEET = 5, DATUM = 6, GX = 7, GZ = 8, ONE = 9, DRY = 10, FROM = 11, FULL = 12, FIELDS = 13;
+        private static final int SLOPE = 0, BARE = 1, LOW = 2, HIGH = 3, TOP = 4, SHEET = 5, DATUM = 6, GX = 7, GZ = 8, ONE = 9, DRY = 10, FROM = 11, FULL = 12, GA = 13, GB = 14, FIELDS = 15;
         private final int a0, b0, nb;
         /** Fields of the lattice points, {@code FIELDS} to a point, and their foliation coordinates, two to a point. */
         private final float[] f;
@@ -728,6 +781,8 @@ final class HillRelief {
                             f[q + DRY] = k.dry[s];
                             f[q + FROM] = k.from[s];
                             f[q + FULL] = k.full[s];
+                            f[q + GA] = k.ga[s];
+                            f[q + GB] = k.gb[s];
                             pile[o] = r.pile;
                             fol[2 * o] = r.along;
                             fol[2 * o + 1] = r.across;
@@ -745,11 +800,20 @@ final class HillRelief {
             }
         }
 
+        /** The steepest hillside (rise over run) there is at a lattice point: no place read is steeper before {@link #steepen}. */
+        float steepest() {
+            float s = 0f;
+            for (int q = SLOPE; q < f.length; q += FIELDS) s = Math.max(s, f[q]);
+            return s;
+        }
+
         /** Mean slope of the hillside, share of the beds that shows, and foliation coordinates at a place. */
         float hillside, show;
         /** Gradient of the hillside along x and z. */
         float gx, gz;
         private float one, dry;
+        /** Rise of the hillside per metre along and across the foliation, and how much relief it has already (m). */
+        float ga, gb;
         private int near0;
         /** Valley floor and summit near a place (m). */
         float floor, crest;
@@ -797,6 +861,8 @@ final class HillRelief {
             gz = w0 * rf[l + GZ] + w1 * rf[q + GZ] + w2 * rf[r + GZ];
             one = w0 * rf[l + ONE] + w1 * rf[q + ONE] + w2 * rf[r + ONE];
             dry = w0 * rf[l + DRY] + w1 * rf[q + DRY] + w2 * rf[r + DRY];
+            ga = w0 * rf[l + GA] + w1 * rf[q + GA] + w2 * rf[r + GA];
+            gb = w0 * rf[l + GB] + w1 * rf[q + GB] + w2 * rf[r + GB];
             // no bed shows where the pile changes (see one), so the nearest pile alone will do there
             int o = near + b;
             beds = pile[o];
@@ -858,6 +924,44 @@ final class HillRelief {
         /** Whether the rock at height e (m) is bedded, so that ice made till of it (0..1). */
         float soft(float e) {
             return smoothstep(-10f, 25f, e - top);
+        }
+
+        /**
+         * What part (0..1) of the scree a hard cliff in moist country would shed is missing here at height e (m): clay and
+         * shale fall to fines that wash away, and deserts have little frost and water to break rock.
+         */
+        float crumbles(float e) {
+            float fines = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top) * RockFaces.weakness(beds, datum - e);
+            return 1f - (1f - fines) * (1f - 0.7f * dry);
+        }
+
+        /** Share (0..1) by which beds at height e (m) keep sharp rims: in dry country, where no soil creeps over them. */
+        float caps(float e) {
+            float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
+            return bedded <= 0f ? CAP_PLAIN : (1f - bedded) * CAP_PLAIN + bedded * dry * one * RockFaces.cap(beds, datum - e);
+        }
+
+        /** Moves the ground at height e (m) by d (m), but not into the valley floor or over the summit near by. */
+        float within(float e, float d) {
+            float room = d < 0f ? 0.6f * (e - floor) : 0.6f * (crest - e);
+            return room <= 0f ? 0f : room * (float) Math.tanh(d / room);
+        }
+
+        /** Share (0..1) by which the ground at height e (m) turns into even faces along its joints: hard beds fully, clay and shale not at all. */
+        float jointed(float e) {
+            float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
+            return bedded <= 0f ? EVEN_PLAIN : (1f - bedded) * EVEN_PLAIN + bedded * EVEN_IN_BEDS * (1f - smoothstep(0.35f, 0.75f, RockFaces.weakness(beds, datum - e)));
+        }
+
+        /** Whether the rock at height e (m) is a thick sandstone whose joints stand far apart. */
+        boolean thickSandstone(float e) {
+            return beds > 0 && e > top && RockFaces.thickSandstone(beds, datum - e);
+        }
+
+        /** Share (0..1) by which the rock at height e (m) breaks in great faces along its joints. */
+        float massive(float e) {
+            float bedded = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top);
+            return smoothstep(TALL, 1.8f, hillside) * ((1f - bedded) + bedded * GREAT_IN_BEDS);
         }
 
         /** How readily the rock at height e (m) fails in slides (0..1). */
@@ -996,50 +1100,180 @@ final class HillRelief {
 
     private static float[] changeAt(WorldPipeline p, float[][] up, float[][] plain, int ci, int cj, int H2, int W2, int z0,
                                     int x0, int scale, long stamp, float[] ice, int iceI, int iceJ, int iceH, int iceW, Rivers water) {
-        RiverRouter rivers = water == null ? null : water.router;
-        float bm = RES / scale;
-        final int around = Math.max(1, Math.round(30f / bm)), mg = Math.max(3, around), h = H2 + 2 * mg, w = W2 + 2 * mg;
-        float[] known = new float[h * w];
-        float[] hill = hillWindow(p, rivers, known, z0 - mg, x0 - mg, h, w, scale, stamp);
-        Rocks rocks = new Rocks(p, (z0 - mg) / (double) scale, (x0 - mg) / (double) scale, (z0 + H2 + mg) / (double) scale,
-                (x0 + W2 + mg) / (double) scale, scale, stamp);
+        Step s = new Step(p, up, plain, ci, cj, H2, W2, z0, x0, scale, stamp, ice, iceI, iceJ, iceH, iceW, water);
+        // First the window itself, then what is around it: only its own walls ask for that, and most ground has none. (Where
+        // they are to be expected both stand on the same ground; it is the same either way.)
+        Under near = s.under(0);
+        if (s.past > 0 && near.rocks.steepest() > FACES) near = s.under(s.past);
         long t0 = System.nanoTime();
-        // z: the ground as the hills and the rivers leave it, for the slopes
-        float[] z = new float[h * w], cut = cutWindow(p, rivers, z0 - mg, x0 - mg, h, w, scale, stamp);
-        for (int r = 0; r < h; r++) {
-            for (int c = 0; c < w; c++) {
-                float e = up[ci - mg + r][cj - mg + c];
-                int q = r * w + c;
-                // hill = known x ground, so this is the ground times (1 - known) plus the model's
-                float from = plain == null ? e : plain[ci - mg + r][cj - mg + c];
-                z[q] = e <= 0f ? e : e + smoothstep(0.5f, 8f, Math.min(e, from)) * (hill[q] - known[q] * from);
-                if (cut != null) z[q] += cut[q];
+        for (int r = 0; r < H2; r++) s.row(near, r, 0, W2, true);
+        TIMES[3] += System.nanoTime() - t0;
+        TIMES[4]++;
+        if (!s.walls) return s.out;
+        if (near.mg < s.room + s.past) near = s.under(s.past);
+        t0 = System.nanoTime();
+        for (int r = -s.past; r < H2 + s.past; r++) {
+            if (r < 0 || r >= H2) {
+                s.row(near, r, -s.past, W2 + s.past, false);
+            } else {
+                s.row(near, r, -s.past, 0, false);
+                s.row(near, r, W2, W2 + s.past, false);
             }
         }
-        float[] out = new float[H2 * W2];
-        Slow slow = new Slow(z0, x0, H2, W2, bm);
-        for (int r = 0; r < H2; r++) {
-            double i = (z0 + r + 0.5) / scale, mz = (z0 + r + 0.5) * bm;
+        s.faces();
+        TIMES[3] += System.nanoTime() - t0;
+        return s.out;
+    }
+
+    /** The ground under a window and {@code mg} blocks around it, as the hills and the rivers leave it, for the slopes; how deep the rivers cut it, or null: none does; and its rock. */
+    private record Under(int mg, int w, float[] z, float[] cut, Rocks rocks, Slow slow) {
+    }
+
+    /** One window of {@link #changeAt}. */
+    private static final class Step {
+        private final WorldPipeline p;
+        private final float[][] up, plain;
+        private final int ci, cj, H2, W2, z0, x0, scale, iceI, iceJ, iceH, iceW;
+        private final long stamp;
+        private final float[] ice;
+        private final Rivers water;
+        private final RiverRouter rivers;
+        private final float bm;
+        /** Rims, great faces and even faces: not in older worlds. */
+        private final boolean measured = WorldShapes.measured();
+        /** Blocks of a wall take heights from places up to so many blocks off (see JointFaces; blocks of 12 m and more are wider than the joints stand apart). */
+        final int past, all;
+        private final int around;
+        /** Blocks around a block that its slopes ask for. */
+        final int room;
+        private final RiverCuts.Window cuts;
+        final float[] out;
+        /** The water in and around the window as its walls know it (so that both sides of a tile's edge agree): its level and {@link WaterContext#nodesNear}; worked out when first asked for, most ground never does. */
+        private float[] level;
+        private WaterContext.Nodes river;
+        private boolean levelKnown, riverKnown;
+        /** Walls: the finished ground, how far a block takes the height of another, whether by the water, which one, and which way it rises there (blocks on in 'ground'); null while no steep ground was met. */
+        private float[] ground, share, banks;
+        private int[] from, rises;
+        private final int[] to = new int[2];
+        private final RockFaces.Joints joints = new RockFaces.Joints();
+        boolean walls = false;
+
+        Step(WorldPipeline p, float[][] up, float[][] plain, int ci, int cj, int H2, int W2, int z0, int x0, int scale, long stamp,
+             float[] ice, int iceI, int iceJ, int iceH, int iceW, Rivers water) {
+            this.p = p;
+            this.up = up;
+            this.plain = plain;
+            this.ci = ci;
+            this.cj = cj;
+            this.H2 = H2;
+            this.W2 = W2;
+            this.z0 = z0;
+            this.x0 = x0;
+            this.scale = scale;
+            this.stamp = stamp;
+            this.ice = ice;
+            this.iceI = iceI;
+            this.iceJ = iceJ;
+            this.iceH = iceH;
+            this.iceW = iceW;
+            this.water = water;
+            rivers = water == null ? null : water.router;
+            bm = RES / scale;
+            past = measured && bm < 12f ? (int) Math.ceil(JointFaces.REACH / bm) + 1 + ROWS : 0;
+            all = W2 + 2 * past;
+            around = Math.max(1, Math.round(30f / bm));
+            room = Math.max(3, around);
+            int mg = room + past;
+            cuts = RiverCuts.window(p, rivers, first(z0 - mg), first(x0 - mg), cells(z0 - mg, H2 + 2 * mg), cells(x0 - mg, W2 + 2 * mg), stamp);
+            out = new float[H2 * W2];
+        }
+
+        /** The first of the cells that blocks from {@code at} on are read from, and how many {@code n} blocks need. */
+        private int first(int at) {
+            return (int) Math.floor(at / (scale / (double) PER)) - 2;
+        }
+
+        private int cells(int at, int n) {
+            return (int) Math.floor((at + n) / (scale / (double) PER)) + 3 - first(at);
+        }
+
+        /** The ground under the window and what is {@code ring} blocks around it. */
+        Under under(int ring) {
+            int mg = room + ring, h = H2 + 2 * mg, w = W2 + 2 * mg, far = room + past;
+            float[] known = new float[h * w];
+            float[] hill = hillWindow(p, rivers, known, null, z0 - mg, x0 - mg, h, w, scale, scale, stamp);
+            Rocks rocks = new Rocks(p, (z0 - mg) / (double) scale, (x0 - mg) / (double) scale, (z0 + H2 + mg) / (double) scale,
+                    (x0 + W2 + mg) / (double) scale, scale, stamp);
+            float[] z = new float[h * w], cut = cuts == null ? null : sample(cuts.cut(), cells(z0 - far, H2 + 2 * far), cells(x0 - far, W2 + 2 * far),
+                    first(z0 - far), first(x0 - far), scale / (double) PER, z0 - mg, x0 - mg, h, w);
+            for (int r = 0; r < h; r++) {
+                for (int c = 0; c < w; c++) {
+                    float e = up[ci - mg + r][cj - mg + c];
+                    int q = r * w + c;
+                    // hill = known x ground, so this is the ground times (1 - known) plus the model's
+                    float from = plain == null ? e : plain[ci - mg + r][cj - mg + c];
+                    z[q] = e <= 0f ? e : e + smoothstep(0.5f, 8f, Math.min(e, from)) * (hill[q] - known[q] * from);
+                    if (cut != null) z[q] += cut[q];
+                }
+            }
+            return new Under(mg, w, z, cut, rocks, new Slow(z0 - ring, x0 - ring, H2 + 2 * ring, W2 + 2 * ring, bm));
+        }
+
+        /** Level (m) of the water by block (r, c), less than -1e6: none. */
+        private float level(int r, int c, boolean inside) {
+            if (past == 0 || cuts == null) return inside && water != null ? water.level[r * W2 + c] : -Float.MAX_VALUE;
+            if (!levelKnown) level = GroundDetail.levelByWater(rivers, H2 + 2 * past, all, z0 - past, x0 - past, scale);
+            levelKnown = true;
+            return level[(r + past) * all + c + past];
+        }
+
+        /** How far (0..1) block (r, c), whose ground was at height {@code told} before the hills, stands out of the reach of a river: its banks stay as they are, with none of the new shapes of walls. */
+        private float bank(int r, int c, boolean inside, float told) {
+            float level = level(r, c, inside), bank = level < -1e6f ? 1f : smoothstep(20f, 56f, told - level);
+            if (past == 0 || rivers == null) return bank;
+            if (!riverKnown) river = WaterContext.nodesNear(H2 + 2 * past, all, z0 - past, x0 - past, scale, rivers);
+            riverKnown = true;
+            if (river != null && bank > 0f) {
+                river.at(r + past, c + past);
+                if (river.dist < VALLEY) bank = Math.min(bank, Math.max(smoothstep(20f, 56f, told - river.level), smoothstep(0.6f * VALLEY, VALLEY, river.dist)));
+            }
+            return bank;
+        }
+
+        /** Shapes the blocks c0 .. c1 of row r. */
+        void row(Under under, int r, int c0, int c1, boolean inside) {
+            final int mg = under.mg, w = under.w, around = this.around;
+            final float bm = this.bm;
+            final float[] z = under.z, cut = under.cut;
+            final Rocks rocks = under.rocks;
+            final Slow slow = under.slow;
+            final double i = (z0 + r + 0.5) / scale, mz = (z0 + r + 0.5) * bm;
             slow.row(z0 + r);
-            for (int c = 0; c < W2; c++) {
+            for (int c = c0; c < c1; c++) {
                 int q = (r + mg) * w + c + mg;
                 float smooth = up[ci + r][cj + c], e = z[q];
                 if (smooth <= 0f) continue;
                 // the ground as the river cut it, on the block itself
-                float own = water == null ? 0f : water.cut[r * W2 + c], e0 = smooth + own;
+                float own = inside ? water == null ? 0f : water.cut[r * W2 + c] : cut == null ? 0f : cut[q], e0 = smooth + own, dug = 0f;
                 if (cut != null) e += own - cut[q];
                 double mx = (x0 + c + 0.5) * bm;
                 rocks.at(i, (x0 + c + 0.5) / scale);
+                // which way the wall rises
+                float upX = rocks.gx, upZ = rocks.gz, told = smooth + (cut == null ? 0f : cut[q]);
                 if (cut != null) {
                     float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - around]), Math.abs(cut[q + around])),
                             Math.max(Math.abs(cut[q - around * w]), Math.abs(cut[q + around * w]))));
+                    dug = most;
                     if (most > 1f) {
                         float nx = z[q + around] - z[q - around], nz = z[q + around * w] - z[q - around * w];
-                        float level = water.level[r * W2 + c];
-                        rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm), smoothstep(1f, 9f, most),
-                                level < -1e6f ? Float.MAX_VALUE : level);
+                        float by = smoothstep(1f, 9f, most), level = level(r, c, inside);
+                        rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm), by, level < -1e6f ? Float.MAX_VALUE : level);
+                        upX += by * (nx / (2 * around * bm) - upX);
+                        upZ += by * (nz / (2 * around * bm) - upZ);
                     }
                 }
+                if (!inside && rocks.hillside < WALLS) continue;
                 // the hillside eases into gentle ground: no rills on plains
                 float ease = smoothstep(0.025f, 0.09f, rocks.hillside);
                 e = e0 + ease * (e - e0);
@@ -1063,9 +1297,13 @@ final class HillRelief {
                     slow.at(x0 + c);
                     float gx = (z[q + 2] - z[q - 2]) / (4 * bm), gz = (z[q + 2 * w] - z[q - 2 * w]) / (4 * bm);
                     float s = (float) Math.sqrt(gx * gx + gz * gz);
+                    if (measured && s > 0.15f) {
+                        float sharp = rocks.caps(e), over = sharp > 0f ? rim(z, w, q, gx / s, gz / s, bm) : 0f;
+                        if (over > 0f) e += land * bank(r, c, inside, told) * smoothstep(0.15f, 0.35f, s) * sharp * over;
+                    }
                     float faces = smoothstep(0.85f, 1.8f, s) * Math.min(1f, 0.35f + rocks.show);
                     float k = land * share(rocks, slow.v[Slow.SIDE]);
-                    float block = faces > 0f || k > 0f ? RockFaces.jointOffset(rocks.along, rocks.across, slow.v) : 0f;
+                    float block = faces > 0f || k > 0f || measured && rocks.hillside > TALL ? joints.offset(rocks.along, rocks.across, slow.v) : 0f;
                     float moved = 0.38f * land * faces * Math.min(s, 2.2f) * block;
                     e += moved;
                     // slides: on weak rock, from some 7 to 25 degrees, here and there; hummocks of till where ice has lain
@@ -1087,13 +1325,129 @@ final class HillRelief {
                         e += k * (1f - 0.8f * smoothstep(0.65f, 1f, rocks.hillside) * smoothstep(0.02f, 0.16f, hollow))
                                 * rocks.bench(e, smoothstep(0.1f, 0.3f, near), ahead);
                     }
+                    float massive = measured && s > 0.4f && rocks.hillside > TALL ? rocks.massive(e) : 0f;
+                    float great = massive > 0f ? land * bank(r, c, inside, told) * smoothstep(0.4f, 1f, s) * massive : 0f;
+                    if (great > 0.01f) {
+                        e += rocks.within(e, great * (float) WallFaces.move(
+                                rocks.along + 0.6 * slow.v[0], rocks.across + 0.6 * slow.v[1], rocks.ga, rocks.gb, block));
+                    }
                 }
-                out[r * W2 + c] = Math.max(Math.min(0f, e0), e) - e0;
+                e = Math.max(Math.min(0f, e0), e);
+                if (inside) out[r * W2 + c] = e - e0;
+                if (past == 0 || rocks.hillside < WALLS) continue;
+                int o = (r + past) * all + c + past;
+                if (ground == null) {
+                    ground = new float[(H2 + 2 * past) * all];
+                    java.util.Arrays.fill(ground, Float.NaN);
+                    share = new float[ground.length];
+                    banks = new float[ground.length];
+                    from = new int[ground.length];
+                    rises = new int[ground.length];
+                }
+                // (outside the window the cut is known on cells of 7.5 m only: so all take it from there)
+                ground[o] = dug < 0.05f || !inside ? e : e - own + cut[q];
+                float even = land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
+                float ax = Math.abs(upX), az = Math.abs(upZ);
+                if (even > 0.01f) {
+                    // where a wall runs aslant to the blocks, whole faces along them would leave corners far too high
+                    // (less so in thick sandstone, whose own faces are that high)
+                    float aslant = Math.min(ax, az) / Math.max(1e-6f, Math.max(ax, az));
+                    boolean thick = rocks.thickSandstone(told);
+                    share[o] = even * (1f - (thick ? ASLANT_THICK * smoothstep(0.3f, 0.9f, aslant) : ASLANT * smoothstep(0.2f, 0.6f, aslant)));
+                }
+                if (rocks.hillside <= FACES || r < -ROWS || c < -ROWS || r >= H2 + ROWS || c >= W2 + ROWS) continue;
+                float bank = bank(r, c, inside, told);
+                if (bank <= 0.01f) continue;
+                JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(told), bm, to);
+                banks[o] = bank;
+                from[o] = (to[1] - z0 + past) * all + to[0] - x0 + past;
+                rises[o] = ax <= az ? upZ < 0f ? -all : all : upX < 0f ? -1 : 1;
+                walls |= inside;
             }
         }
-        TIMES[3] += System.nanoTime() - t0;
-        TIMES[4]++;
-        return out;
+
+        /** Gives each block of a wall its height in its face. */
+        void faces() {
+            float[] face = ground.clone();
+            for (int r = past - ROWS; r < past + H2 + ROWS; r++) {
+                for (int o = r * all + past - ROWS, end = r * all + past + W2 + ROWS; o < end; o++) {
+                    // (the middle of a face says for all its blocks how far they follow it: one in a soft bed does not stay behind;
+                    // nothing is known of gentle ground past the rim or the foot of the wall: the block keeps its height)
+                    float k = banks[o] <= 0f ? 0f : banks[o] * share[from[o]], there = k > 0f ? ground[from[o]] : Float.NaN;
+                    banks[o] = there != there ? 0f : k;
+                    if (there == there) face[o] += k * (there - ground[o]);
+                }
+            }
+            for (int r = 0; r < H2; r++) {
+                for (int c = 0; c < W2; c++) {
+                    int o = (r + past) * all + c + past;
+                    if (banks[o] <= 0f) continue;
+                    // A wall falls from row to row. Where the faces above and below do not fit, a row would stand over the one
+                    // behind it: so each takes the middle one of the heights of five rows, which leaves all others as they are.
+                    float own = face[o], mid = middle(face, o, rises[o]);
+                    out[r * W2 + c] += own + Math.min(1f, 4f * banks[o]) * (mid - own) - ground[o];
+                }
+            }
+        }
+    }
+
+    /** How far (0..1) walls of rock without beds, and of hard beds, turn into even faces. */
+    private static final float EVEN_PLAIN = 0.65f, EVEN_IN_BEDS = 1f;
+    /** Slope (rise over run) of a hillside from which its ground counts as a wall's, and from which great faces stand in it. */
+    private static final float WALLS = 0.45f, TALL = 1.3f;
+    /** Slope (rise over run) of a hillside from which its blocks stand in even faces. */
+    private static final float FACES = 0.65f;
+    /** How much weaker the even faces are at most where a wall runs aslant to the blocks, and in thick sandstone. */
+    private static final float ASLANT = 0.8f, ASLANT_THICK = 0.65f;
+    /** How strong the great faces are in thick hard beds, against 1 in rock without beds. */
+    private static final float GREAT_IN_BEDS = 0.7f;
+    /** How much of the sharp rim of a capping bed the rims of rock without beds have. */
+    private static final float CAP_PLAIN = 0.4f;
+    /** Most (m) that a rim adds, and how far (m) behind the edge the gentle ground is taken that it carries on. */
+    private static final float RIM = 9f, RIM_BACK = 22f;
+    /** Slope (rise over run) of the ground above a wall from which it has no rim, and that of the wall itself from which it has one. */
+    private static final float RIM_ABOVE = 0.6f, RIM_BELOW = 0.7f;
+
+    /** Distance (m) from a river from which its water has no say in how a wall stands: at the edge of a valley floor. */
+    private static final float VALLEY = 250f;
+    /** Rows before and behind a block that say whether it fits into the wall. */
+    private static final int ROWS = 2;
+
+    /** The middle one of the heights at o and two rows before and behind it, up blocks apart: missing ones are taken as fitting. */
+    private static float middle(float[] z, int o, int up) {
+        float a = z[o - 2 * up], b = z[o - up], c = z[o], d = z[o + up], e = z[o + 2 * up];
+        if (a != a) a = Float.NEGATIVE_INFINITY;
+        if (b != b) b = Float.NEGATIVE_INFINITY;
+        if (d != d) d = Float.POSITIVE_INFINITY;
+        if (e != e) e = Float.POSITIVE_INFINITY;
+        if (Math.max(a, b) <= c && c <= Math.min(d, e)) return c;
+        // the lowest and the highest of two pairs go: the middle one of five is the middle one of the other three
+        float l1 = Math.min(a, b), h1 = Math.max(a, b), l2 = Math.min(d, e), h2 = Math.max(d, e);
+        float x = Math.max(l1, l2), y = Math.min(h1, h2);
+        return Math.max(Math.min(x, y), Math.min(Math.max(x, y), c));
+    }
+
+    /**
+     * How far (m) the ground at q, on a steep face, lies under the gentle ground above the face carried on outwards:
+     * near the rim of flat-lying beds that is where the capping bed breaks off. (ux, uz) points up the face.
+     */
+    private static float rim(float[] z, int w, int q, float ux, float uz, float bm) {
+        float reach = RIM_BACK / bm;
+        float near = bilinear(z, w, q, reach * ux, reach * uz), far = bilinear(z, w, q, (reach + 7.5f / bm) * ux, (reach + 7.5f / bm) * uz);
+        float rise = Math.max(0f, (far - near) / 7.5f);
+        float under = near - rise * RIM_BACK - z[q];
+        // a rim stands over gentle ground only (on steep mountainsides nothing caps the face), and where a wall begins under it
+        float gentle = smoothstep(RIM_ABOVE, RIM_ABOVE - 0.25f, rise);
+        if (under <= 0f || gentle <= 0f) return 0f;
+        float down = 15f / bm, fall = (z[q] - bilinear(z, w, q, -down * ux, -down * uz)) / 15f;
+        return gentle * smoothstep(RIM_BELOW, RIM_BELOW + 0.4f, fall) * smoothstep(0.5f, 4f, under) * RIM * (float) Math.tanh(under / RIM);
+    }
+
+    /** Value of the grid z, w to a row, (dc, dr) cells right and down of the cell q. */
+    private static float bilinear(float[] z, int w, int q, float dc, float dr) {
+        int c = (int) Math.floor(dc), r = (int) Math.floor(dr), o = q + r * w + c;
+        float u = dc - c, v = dr - r;
+        return (z[o] * (1f - u) + z[o + 1] * u) * (1f - v) + (z[o + w] * (1f - u) + z[o + w + 1] * u) * v;
     }
 
     /** Channel ch of the glacial fields, bilinear at row u, column v (pixel centres at + 0.5). */
@@ -1161,37 +1515,215 @@ final class HillRelief {
         return h;
     }
 
+    // ------------------------------------------------------------------------------------------ the ground for the scree
+
+    /** Native pixels along a block of the ground that rock falls on. */
+    private static final int LB = 16;
+    /** Native pixels along the edge of a window of it where the smooth ground differs from what it is further in: the upsampling is held to the window. */
+    private static final int HELD = 2;
+
     /**
-     * Lays the cliffs and benches (without the hills) on a grid of smooth ground, for the sources of rockfall
-     * ({@link Talus}): cell (r, c) is world cell (r0 + r, c0 + c), {@code per} cells to a native pixel. What the rivers
-     * cut is taken off it first.
+     * Such a block: its ground (m) with hills, rivers' cuts, cliffs and benches, and what part of the rock comes down in
+     * pieces, or null: an older world does not ask.
      */
-    static void benches(WorldPipeline p, RiverRouter rivers, float[] z, int H, int W, int r0, int c0, int per, int scale, long stamp) {
-        Rocks rocks = new Rocks(p, r0 / (double) per, c0 / (double) per, (r0 + H) / (double) per, (c0 + W) / (double) per, scale, stamp);
-        float cs = RES / per;
-        float[] cut = RiverCuts.cut(p, rivers, r0, c0, H, W, per, stamp), cutGround = null;
-        if (cut != null) {
-            for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] = Math.max(0.1f, z[q] + cut[q]);
-            cutGround = z.clone();
+    private record Ledges(float[] z, float[] coarse) {
+        long bytes() {
+            return 4L * (z.length + (coarse == null ? 0 : coarse.length));
         }
-        for (int r = 0; r < H; r++) {
-            for (int c = 0; c < W; c++) {
-                int q = r * W + c;
-                float land = smoothstep(4f, 22f, z[q]);
-                if (land <= 0f) continue;
-                rocks.at((r0 + r + 0.5) / per, (c0 + c + 0.5) / per);
-                if (cut != null && r >= per && c >= per && r < H - per && c < W - per) {
-                    float most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - per]), Math.abs(cut[q + per])),
-                            Math.max(Math.abs(cut[q - per * W]), Math.abs(cut[q + per * W]))));
+    }
+
+    // (every tile asks for 900 m around it, so tiles beside each other want nearly the same)
+    private static final Map<Key, Ledges> LEDGES = WorldCaches.kept(new ByteStore<>(12L << 20, Ledges::bytes));
+
+    /** Hills, cliffs and benches on the smooth ground that rock falls on, on cells of which {@code per} go to a native pixel. */
+    private record Scree(WorldPipeline p, RiverRouter rivers, boolean hills, int per, int scale, long stamp) {
+        /**
+         * Lays them on the ground z of H x W cells, the first world cell (r0, c0). What the rivers cut is taken off it first.
+         *
+         * @param coarse gets what part (0..1) of the rock comes down in pieces (clay and shale crumble to fines that wash
+         *               away), or null: an older world, which had no hills here
+         * @param need   the native pixels whose cells are asked for, or null: all; the others may lack hills and benches
+         */
+        void lay(float[] z, float[] coarse, float[] cut, boolean[] need, int H, int W, int r0, int c0) {
+            // thirds of a pixel are no exact numbers: with them each window rounds its own way
+            if (Integer.bitCount(per) != 1 || Math.min(H, W) < 4 * AROUND * per) {
+                shape(z, coarse, cut, need, H, W, r0, c0, 0, H, 0, W, null, null, false);
+                return;
+            }
+            // First the cells along the edge that see the edge, from the smooth ground, in four strips: they are what they always were.
+            int in = AROUND * per, held = HELD * per;
+            int[][] strips = {{0, in, 0, W}, {H - in, H, 0, W}, {in, H - in, 0, in}, {in, H - in, W - in, W}};
+            Runnable[] rims = new Runnable[strips.length];
+            for (int s = 0; s < strips.length; s++) {
+                int a0 = strips[s][0], a1 = strips[s][1], b0 = strips[s][2], b1 = strips[s][3];
+                int top = Math.max(0, a0 - in), left = Math.max(0, b0 - in), h = Math.min(H, a1 + in) - top, w = Math.min(W, b1 + in) - left;
+                boolean[] ask = need == null ? null : new boolean[(h / per) * (w / per)], sure = new boolean[h * w], done = new boolean[h * w];
+                boolean any = need == null;
+                if (need != null) {
+                    for (int r = 0; r < h / per; r++) for (int c = 0; c < w / per; c++) any |= ask[r * (w / per) + c] = need[(top / per + r) * (W / per) + left / per + c];
+                }
+                if (!any) continue;
+                for (int r = 0; r < h; r++) {
+                    for (int c = 0; c < w; c++) {
+                        int y = top + r, x = left + c;
+                        sure[r * w + c] = Math.min(Math.min(y, H - 1 - y), Math.min(x, W - 1 - x)) < held;
+                    }
+                }
+                float[] ground = piece(z, W, top, left, h, w), part = coarse == null ? null : new float[h * w];
+                shape(ground, part, cut == null ? null : piece(cut, W, top, left, h, w), ask, h, w, r0 + top, c0 + left,
+                        a0 - top, a1 - top, b0 - left, b1 - left, sure, done, false);
+                rims[s] = () -> {
+                    for (int q = 0; q < done.length; q++) {
+                        if (!done[q]) continue;
+                        int to = (top + q / w) * W + left + q % w;
+                        z[to] = ground[q];
+                        if (part != null) coarse[to] = part[q];
+                    }
+                };
+            }
+            if (cut != null) for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] = Math.max(0.1f, z[q] + cut[q]);
+            // then what this window shares with those of other tiles
+            int k = LB * per;
+            for (int bi = Math.floorDiv(r0 + held, k); bi <= Math.floorDiv(r0 + H - held - 1, k); bi++) {
+                for (int bj = Math.floorDiv(c0 + held, k); bj <= Math.floorDiv(c0 + W - held - 1, k); bj++) {
+                    int a0 = Math.max(held, bi * k - r0), a1 = Math.min(H - held, bi * k + k - r0), b0 = Math.max(held, bj * k - c0), b1 = Math.min(W - held, bj * k + k - c0);
+                    if (need != null && !any(need, W / per, a0 / per, a1 / per, b0 / per, b1 / per)) continue;
+                    Ledges b = block(bi, bj);
+                    for (int r = a0; r < a1; r++) {
+                        for (int c = b0, q = r * W + b0, from = (r0 + r - bi * k) * k + c0 + b0 - bj * k; c < b1; c++, q++, from++) {
+                            // (ground hardly over the sea has always been lifted to 0.1 m in a window with a river in it)
+                            if (coarse == null) {
+                                if (z[q] != 0.1f) z[q] = b.z[from];
+                            } else {
+                                z[q] = cut != null && b.z[from] > 0f ? Math.max(0.1f, b.z[from]) : b.z[from];
+                                coarse[q] = b.coarse[from];
+                            }
+                        }
+                    }
+                }
+            }
+            for (Runnable rim : rims) if (rim != null) rim.run();
+        }
+
+        private static boolean any(boolean[] need, int w, int a0, int a1, int b0, int b1) {
+            for (int r = a0; r < a1; r++) for (int c = b0; c < b1; c++) if (need[r * w + c]) return true;
+            return false;
+        }
+
+        private static float[] piece(float[] a, int W, int top, int left, int h, int w) {
+            float[] out = new float[h * w];
+            for (int r = 0; r < h; r++) System.arraycopy(a, (top + r) * W + left, out, r * w, w);
+            return out;
+        }
+
+        private Ledges block(int bi, int bj) {
+            Key key = new Key(stamp, bi, bj);
+            synchronized (LEDGES) {
+                Ledges b = LEDGES.get(key);
+                if (b != null) return b;
+            }
+            int world = WorldCaches.number(), in = AROUND * per, held = HELD * per, k = LB * per, n = LB + 2 * (AROUND + HELD), side = k + 2 * in;
+            int i0 = bi * LB - AROUND - HELD, j0 = bj * LB - AROUND - HELD;
+            float[] e = p.get(i0, j0, i0 + n, j0 + n, false)[0], z = new float[side * side];
+            float[][] nat = new float[n][];
+            for (int r = 0; r < n; r++) nat[r] = java.util.Arrays.copyOfRange(e, r * n, r * n + n);
+            if (per > 1) nat = LaplacianUtils.bicubicResize(nat, n * per, n * per);
+            for (int r = 0; r < side; r++) System.arraycopy(nat[r + held], held, z, r * side, side);
+            float[] coarse = hills ? new float[side * side] : null;
+            int r0 = bi * k - in, c0 = bj * k - in;
+            shape(z, coarse, RiverCuts.cut(p, rivers, r0, c0, side, side, per, stamp), null, side, side, r0, c0, in, in + k, in, in + k, null, null, true);
+            Ledges out = new Ledges(piece(z, side, in, in, k, k), hills ? piece(coarse, side, in, in, k, k) : null);
+            WorldCaches.put(LEDGES, key, out, world);
+            return out;
+        }
+
+        /**
+         * Shapes the cells of rows a0 to a1, columns b0 to b1 of a piece of ground; of the rest only hills and cuts are laid on.
+         *
+         * @param sure the cells to shape whatever they are, the others only where a river has cut near them, or null: all
+         * @param done gets which were shaped, or null
+         * @param shared whether the piece is no tile's window, but a block of many
+         */
+        private void shape(float[] z, float[] coarse, float[] cut, boolean[] need, int H, int W, int r0, int c0, int a0, int a1, int b0, int b1,
+                           boolean[] sure, boolean[] done, boolean shared) {
+            Rocks rocks = new Rocks(p, r0 / (double) per, c0 / (double) per, (r0 + H) / (double) per, (c0 + W) / (double) per, scale, stamp);
+            float cs = RES / per;
+            if (hills) {
+                float[] known = new float[z.length], hill = hillWindow(p, rivers, known, need, r0, c0, H, W, per, scale, stamp);
+                for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] += smoothstep(0.5f, 8f, z[q]) * (hill[q] - known[q] * z[q]);
+            }
+            float[] cutGround = null;
+            if (cut != null) {
+                cutGround = new float[z.length];
+                for (int q = 0; q < z.length; q++) {
+                    cutGround[q] = z[q] > 0f ? Math.max(0.1f, z[q] + cut[q]) : z[q];
+                    if (!shared || cut[q] != 0f) z[q] = cutGround[q];
+                }
+            }
+            for (int r = a0; r < a1; r++) {
+                for (int c = b0; c < b1; c++) {
+                    int q = r * W + c;
+                    if (need != null && !need[r / per * (W / per) + c / per]) continue;
+                    float most = 0f;
+                    if (cut != null && r >= per && c >= per && r < H - per && c < W - per) {
+                        most = Math.max(Math.abs(cut[q]), Math.max(Math.max(Math.abs(cut[q - per]), Math.abs(cut[q + per])),
+                                Math.max(Math.abs(cut[q - per * W]), Math.abs(cut[q + per * W]))));
+                    }
+                    if (sure != null && !sure[q] && most <= 1f) continue;
+                    if (done != null) done[q] = true;
+                    float land = smoothstep(4f, 22f, z[q]);
+                    if (land <= 0f) continue;
+                    rocks.at((r0 + r + 0.5) / per, (c0 + c + 0.5) / per);
                     if (most > 1f) {
                         float nx = cutGround[q + per] - cutGround[q - per], nz = cutGround[q + per * W] - cutGround[q - per * W];
                         rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * RES), smoothstep(1f, 9f, most), lowest(cutGround, H, W, r, c, per));
                     }
+                    if (coarse != null) coarse[q] = 1f - rocks.crumbles(z[q]);
+                    if (rocks.show <= 0f) continue;
+                    float k = land * share(rocks, lateral((c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs));
+                    if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f, 0f));
                 }
-                float k = land * share(rocks, lateral((c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs));
-                if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f, 0f));
             }
         }
+    }
+
+    /** The ground that rock falls on ({@link Talus}). */
+    static Talus.Shape forScree(WorldPipeline p, RiverRouter rivers, int scale, long stamp) {
+        return new Talus.Shape() {
+            @Override
+            public float[] cut(int r0, int c0, int gh, int gw, int per) {
+                return RiverCuts.cut(p, rivers, r0, c0, gh, gw, per, stamp);
+            }
+
+            @Override
+            public float[] apply(float[] z, float[] cut, boolean[] need, int r0, int c0, int gh, int gw, int per) {
+                Scree scree = new Scree(p, rivers, true, per, scale, stamp);
+                float[] coarse = new float[z.length];
+                // as in change(): just before the line where a planet's x starts anew the ground turns into the one past it
+                int round = WorldPlanet.active() ? WorldPlanet.periodBlocks() / scale * per : 0;
+                double left = 0.5 * round - c0, fade = SEAM_FADE * (double) per / scale;
+                if (round <= 0 || left <= 0 || left - gw >= fade) {
+                    scree.lay(z, coarse, cut, need, gh, gw, r0, c0);
+                    return coarse;
+                }
+                float[] past = z.clone(), pastCoarse = new float[z.length];
+                scree.lay(z, coarse, cut, need, gh, gw, r0, c0);
+                scree.lay(past, pastCoarse, cut(r0, c0 - round, gh, gw, per), need, gh, gw, r0, c0 - round);
+                for (int c = 0; c < gw; c++) {
+                    float own = smoothstep(0f, (float) fade, (float) (left - c - 0.5));
+                    for (int q = c; q < z.length; q += gw) {
+                        z[q] = own * z[q] + (1f - own) * past[q];
+                        coarse[q] = own * coarse[q] + (1f - own) * pastCoarse[q];
+                    }
+                }
+                return coarse;
+            }
+        };
+    }
+
+    /** The same as it was up to preview 38, for {@link TalusBefore}: cliffs and benches without the hills. Its result is not to be changed. */
+    static void benchesBefore(WorldPipeline p, RiverRouter rivers, float[] z, int H, int W, int r0, int c0, int per, int scale, long stamp) {
+        new Scree(p, rivers, false, per, scale, stamp).lay(z, null, RiverCuts.cut(p, rivers, r0, c0, H, W, per, stamp), null, H, W, r0, c0);
     }
 
     /** Lowest ground (m) some 30, 60, 90 and 120 m off in eight directions. */

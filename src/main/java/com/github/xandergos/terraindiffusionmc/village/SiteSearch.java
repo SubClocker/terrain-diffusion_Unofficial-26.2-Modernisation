@@ -17,19 +17,61 @@ import java.util.List;
  * a valley floor sixty, whatever its outline.
  *
  * <p><b>Where on it.</b> The rating is a product of what founders look for: room for the houses, water near by, gentle
- * ground, in cold country low ground and the side facing the sun, a shore to land boats on, and little distance from the listed
+ * ground, no sea of dunes round it, in cold country low ground and the side facing the sun, a shore to land boats on, and little distance from the listed
  * position. (See wiki/Settlements.md.)
  */
 public final class SiteSearch {
     /**
      * Finished ground of {@code n x n} pixels: elevation (m) with the river beds cut in, per pixel 0 dry, 1 river,
-     * 2 lake (null: no fresh water), and what towns are founded by there (null: nothing).
+     * 2 lake (null: no fresh water), what towns are founded by there (null: nothing), and how high (m) a dune stands on it,
+     * which the elevation does not count (null: no sand).
      */
-    public record Land(float[] elev, byte[] water, List<SiteFeature> features) {
+    public record Land(float[] elev, byte[] water, List<SiteFeature> features, float[] dunes) {
         public Land(float[] elev, byte[] water) {
             this(elev, water, null);
         }
+
+        public Land(float[] elev, byte[] water, List<SiteFeature> features) {
+            this(elev, water, features, null);
+        }
     }
+
+    /** Metres of sand on a pixel from which on it bears neither house nor garden, and pixels round a place within which the dunes are counted. Assumptions of the mod, like the shares in {@link #open}. */
+    private static final float SAND = 2f;
+    private static final int SANDS = 15;
+
+    /**
+     * How open the land round every pixel is, by the share of it that lies under dunes: 1 up to 15 % (a plain with lone
+     * crescents, or the edge of the sand), 0 from 30 % on (the middle of a sand sea, where two of five pixels do). Null
+     * where there are no dunes.
+     */
+    private static float[] open(Land l, int n) {
+        if (l.dunes == null) return null;
+        int[] t = new int[(n + 1) * (n + 1)];
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++) {
+                int o = (i + 1) * (n + 1) + j + 1;
+                t[o] = t[o - 1] + t[o - n - 1] - t[o - n - 2] + (l.dunes[i * n + j] > SAND ? 1 : 0);
+            }
+        float[] out = new float[n * n];
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++) {
+                int a = Math.max(0, i - SANDS), b = Math.min(n, i + SANDS + 1), e = Math.max(0, j - SANDS), f = Math.min(n, j + SANDS + 1);
+                float share = (t[b * (n + 1) + f] - t[a * (n + 1) + f] - t[b * (n + 1) + e] + t[a * (n + 1) + e]) / (float) ((b - a) * (f - e));
+                out[i * n + j] = 1 - SiteClimate.smooth(share, 0.15f, 0.3f);
+            }
+        return out;
+    }
+
+    /** {@link #slope(float[], byte[], int, int)}, large where nothing can be built for the sand: under a dune, and in the middle of a sand sea. */
+    static float[] slope(Land l, byte[] wet, int n, int h) {
+        float[] out = slope(l.elev, wet, n, h), open = open(l, n);
+        if (open != null) for (int k = 0; k < out.length; k++) if (wet[k] == 0 && (l.dunes[k] > SAND || open[k] <= 0f)) out[k] = STEEP;
+        return out;
+    }
+
+    /** The slope of a pixel that carries nothing. */
+    private static final float STEEP = 9f;
 
     /** Where the ground comes from, replaceable for tools. */
     public interface Ground {
@@ -44,7 +86,7 @@ public final class SiteSearch {
     /** The world being played. Waits for the terrain models where the ground has not been made yet. */
     public static final Ground WORLD = (i0, j0, n, c) -> {
         LocalTerrainProvider.SiteGround g = LocalTerrainProvider.getSiteGround(i0, j0, i0 + n, j0 + n, c[0], c[1], c[2], c[3]);
-        return new Land(g.ground().elev(), g.ground().kind(), SiteFeature.of(g.rivers()));
+        return new Land(g.ground().elev(), g.ground().kind(), SiteFeature.of(g.rivers()), g.dunes());
     };
 
     /** The ground could not be read (the terrain models failed): nothing is known about it, and nothing may be decided. */
@@ -165,7 +207,7 @@ public final class SiteSearch {
         final float[] z = l.elev;
         final byte[] wet = new byte[n * n];          // 1 sea, 2 fresh water
         for (int k = 0; k < wet.length; k++) wet[k] = (byte) (l.water != null && l.water[k] != 0 ? 2 : z[k] <= 0f ? 1 : 0);
-        final float[] slope = slope(z, wet, n, Math.max(1, 8 / s));
+        final float[] slope = slope(l, wet, n, Math.max(1, 8 / s)), open = open(l, n);
 
         // sizes tried, each with its usable ground, summed along the rows
         int sizes = 1;
@@ -224,6 +266,7 @@ public final class SiteSearch {
                 int rim = Math.min(Math.min(i0 + i - ci * CELL, ci * CELL + CELL - 1 - i0 - i), Math.min(j0 + j - cj * CELL, cj * CELL + CELL - 1 - j0 - j));
                 q *= (1 - 0.2 * Math.min(1, Math.hypot(x - w.x, y - w.z) / Math.max(1, w.reach))) * (0.7 + 0.3 * Math.min(1, rim / near))
                         * (0.95 + 0.05 * SettlementIndex.unit(SettlementIndex.mix(w.seed, i0 + i, j0 + j)));
+                if (open != null) q *= open[k];
                 if (cold > 0f) {
                     int g = Math.min(pad, 3);
                     double south = (z[k - g * n] - z[k + g * n]) / (2 * g * 30.0) * (w.z > 0 && WorldPlanet.active() ? -1 : 1);
@@ -354,7 +397,7 @@ public final class SiteSearch {
                 int k = i * n + j;
                 if (wet[k] != 0) continue;
                 int a = Math.max(0, i - h) * (n + 1), b = Math.min(n, i + h + 1) * (n + 1), e = Math.max(0, j - h), f = Math.min(n, j + h + 1);
-                out[k] = raw[k] > STEP ? 9f : (float) ((t[b + f] - t[a + f] - t[b + e] + t[a + e]) / (c[b + f] - c[a + f] - c[b + e] + c[a + e]));
+                out[k] = raw[k] > STEP ? STEEP : (float) ((t[b + f] - t[a + f] - t[b + e] + t[a + e]) / (c[b + f] - c[a + f] - c[b + e] + c[a + e]));
             }
         return out;
     }
