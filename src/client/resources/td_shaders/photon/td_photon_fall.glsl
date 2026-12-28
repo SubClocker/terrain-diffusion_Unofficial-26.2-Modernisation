@@ -57,6 +57,11 @@ vec2 td_fall_light(vec2 light, vec3 scene, vec3 side) {
     return f.on ? vec2(light.x, min(light.y + 2.0 / 15.0, 1.0)) : light;
 }
 
+// How much of the direct light comes to the sheet as it turns away from it: all up to 60 degrees, none from a quarter turn on.
+float td_fall_turned(vec3 side, vec3 light) {
+    return smoothstep(0.0, 0.5, dot(side.xz, light.xz) / max(length(light.xz), 1e-3));
+}
+
 // The height up to which such a column holds water, its own or a fall's; y: a height near it. Far below: none.
 float td_fall_top(vec4 t, float y) {
     return t.w < 0.5 ? -1e6 : y + mod(t.w - 1.0 + 8.0 / 9.0 - y + 512.0, 1024.0) - 512.0;

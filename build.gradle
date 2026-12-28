@@ -532,6 +532,33 @@ def poiSearchCheck = tasks.register('poiSearchCheck', JavaExec) {
 }
 check.dependsOn poiSearchCheck
 
+// Who goes first where the terrain is made: tiles, then settlements made ahead of time, last deltas grown ahead of time (a few seconds; see the class).
+def behindCheck = tasks.register('behindCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when what is made ahead of time holds up what somebody waits for, or does not end with its world.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.BehindCheck'
+    def folder = layout.buildDirectory.dir('behind-check').get().asFile
+    args folder.path
+    maxHeapSize = '256m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (the check puts empty files where the game would fetch the terrain models)
+}
+check.dependsOn behindCheck
+
+// The explorer keeps its tiles on disk by a key made of the seed and the settings: two worlds with other ground may not share one (half a minute; see the class).
+// Without the worlds on a planet, whose map alone takes as long again: "keys all" in place of "keys endless" has one of them.
+def worldKeysCheck = tasks.register('worldKeysCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a setting that changes the ground is missing in the key of the terrain\'s tiles.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.WorldSwitchCheck'
+    def folder = layout.buildDirectory.dir('world-keys-check').get().asFile
+    args folder.path, new File(folder, 'sums').path, 'keys', 'endless'
+    maxHeapSize = '560m'
+    doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
+}
+check.dependsOn worldKeysCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)

@@ -376,7 +376,9 @@ public final class LocalTerrainProvider {
     static {
         com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
             Job<?> r = RUNNING.get();
-            if (r != null && (r.unwanted() || r.priority == BACKGROUND && othersWait())) throw new Unwanted();
+            if (r != null && (r.unwanted() || r.priority == BACKGROUND && othersWait()
+                    // (whatever it is that waits, and however it came into the queue)
+                    || r.priority == AHEAD && !INFERENCE_EXECUTOR.getQueue().isEmpty())) throw new Unwanted();
             Behind.giveWay();   // (only for its own jobs: the distant view has a place of its own after them)
         };
     }
