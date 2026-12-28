@@ -35,6 +35,9 @@ ground once the land around it is made.
   ground a building at 5 buildings and 600 at 20 (streets, yards and gardens included), all of it within a walk from
   the middle. Where there is less, fewer houses stand: a terrace on a mountainside gives five, a valley floor sixty.
   Where there is none in reach (open sea, a mountain face), there is no settlement and the road passes on.
+- **Not among dunes.** Nothing is founded where more than 2 m of sand has blown up, or in the middle of a sand sea: from 15 to 30
+  percent of dunes in the land round a place (about 120 blocks each way at scale 8) its worth falls to nothing. The edge of
+  the sand and a plain with single dunes are kept. These numbers are the mod's own assumptions.
 - Buildings never stand in water, on cliffs or cut more than 3 blocks into a slope (6 for root cellars, which are dug
   into it).
 - **Neighbours** keep apart: each settlement may only move on its own side of the half-way line to the next one.
