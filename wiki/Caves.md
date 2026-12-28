@@ -8,6 +8,7 @@ How Terrain Diffusion makes caves that water has shaped: where they are, how the
 Contents:
 - [Where there are caves](#where-there-are-caves)
 - [How a network is made](#how-a-network-is-made)
+- [What is inside](#what-is-inside)
 - [Ways in](#ways-in)
 - [How many, and how many there are in nature](#how-many-and-how-many-there-are-in-nature)
 - [Notes and limitations](#notes-and-limitations)
@@ -50,10 +51,27 @@ A region (about 1,000 blocks across) whose water has no way out has no caves.
 The caves of a cell of the river network (7.68 km) follow from the seed and the place alone, so they are the same whichever
 chunk is made first.
 
+## What is inside
+
+- **Shapes.** Passages that were full of water are round or lens-shaped; where the stream went on cutting before it left, a slot
+  runs along the floor. Falling water leaves steep, tall canyons and shafts. Streams on a bed have a flat floor under an arch.
+- **Rooms** lie where passages meet under a weak roof, with the blocks that fell from it on the floor. A region has at most one
+  great hall, 28 to 44 blocks wide, where most water came through and the rock over it is thick enough.
+- **Pointed dripstone** hangs and stands along the joints water drips from. Some stretches are full of it, others bare.
+- **Gravel and clay** lie in patches on the floor, gravel more along the middle.
+- **Water** stands in everything below the level of the network, and in dips along a bed up to the place where it would run over,
+  each dip at a level of its own. It never lies beside or over air it could run into: where two waters of different levels, or
+  water and a dry passage, happen to meet, rock closes the dry side.
+- Twelve blocks of ground stay over every cave, and three beside it on steep slopes. No floor between two passages is
+  thinner than two blocks.
+
 ## Ways in
 
 Old springs, and springs at the foot of a bed, are mouths on hillsides, wide enough to walk in. Here and there a hillside has cut into an old passage. Where rock
 that dissolves reaches the surface, open shafts lead down.
+
+Where a house, a castle, a road, a field, a bridge or a quay stands over the last, shallow stretch of a mouth or a shaft, that
+whole stretch is left out. So is a shaft within 8 blocks of water.
 
 ## How many, and how many there are in nature
 
@@ -79,7 +97,9 @@ would be thinner than a block. Rock layers, hills and rivers keep their real met
 - **No passage crosses the edge of a cell of the river network**, every 7.68 km. Inside a cell, passages go from region to region.
 - **No river sinks into a cave.** Shafts and sinks are dry.
 - **Flooded caves have no way through to the river.** In nature many end in a spring in the river bed.
-- **Dips along a bed are dry.** Water would stand in them.
+- **Some dips along a bed are full to the roof**, and the way goes on under water. The search for passages avoids them, but not always.
+- **Granite and other rock that does not dissolve has only cracks where water crosses it.** Clefts along open joints, spaces
+  under fallen blocks, lava tubes and sea caves are planned, not made.
 - The water in a network stands at one level. It does not flow.
 - How fast water passes each kind of rock, how many passages there are and how wide they are was chosen by eye, not measured.
 - The method is that of stochastic karst simulation (Borghi, Renard and Jenni 2012), known here from its published abstract and

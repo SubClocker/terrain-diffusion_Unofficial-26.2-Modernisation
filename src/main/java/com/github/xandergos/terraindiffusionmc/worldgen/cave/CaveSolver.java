@@ -39,7 +39,7 @@ final class CaveSolver {
     private Level[] levels;
 
     // the passages as nodes: each has one way on
-    private double[] nx = new double[512], ny = new double[512], nz = new double[512], lift = new double[512];
+    private double[] nx = new double[512], ny = new double[512], nz = new double[512], lift = new double[512], pool = new double[512];
     private int[] to = new int[512], flow = new int[512], of = new int[512];
     private Kind[] kind = new Kind[512];
     private int nodes;
@@ -376,6 +376,7 @@ final class CaveSolver {
             ny = Arrays.copyOf(ny, m);
             nz = Arrays.copyOf(nz, m);
             this.lift = Arrays.copyOf(this.lift, m);
+            pool = Arrays.copyOf(pool, m);
             to = Arrays.copyOf(to, m);
             flow = Arrays.copyOf(flow, m);
             of = Arrays.copyOf(of, m);
@@ -385,6 +386,7 @@ final class CaveSolver {
         ny[nodes] = y;
         nz[nodes] = z;
         this.lift[nodes] = lift;
+        pool[nodes] = Double.NaN;
         to[nodes] = Integer.MIN_VALUE;
         of[nodes] = level;
         kind[nodes] = k;
@@ -520,6 +522,7 @@ final class CaveSolver {
         if (b.count == 0) return;
         int[] beds = Arrays.stream(b.layer, 0, b.count).distinct().sorted().toArray(), node = new int[b.count];
         Arrays.fill(node, -1);
+        stood = b.height.clone();
         boolean[] passed = new boolean[b.count], begun = new boolean[b.count];
         double[] out = new double[b.count];
         for (int i = 0; i < b.count; i++) out[i] = b.mouth[i] != null ? 0 : Double.POSITIVE_INFINITY;
@@ -611,8 +614,26 @@ final class CaveSolver {
         }
     }
 
-    /** Makes the passage from a contact on to a way out, as far as there is none yet. */
+    /** How high water stands at each contact that has a passage. */
+    private double[] stood;
+
+    /** Makes the passage from a contact on to a way out, as far as there is none yet, and fills its dips. */
     private void lead(CaveContacts b, int i, int[] node, int[] beds, int[][] fall) {
+        int n = 0;
+        for (int at = i; at >= 0 && node[at] < 0; at = b.on[at]) n++;
+        int[] made = new int[n];
+        for (int at = i, k = 0; k < n; at = b.on[at]) made[k++] = at;
+        passage(b, i, node, beds, fall);
+        // (by the passages there are, which may go on another way than the quickest one from here)
+        for (int k = n - 1; k >= 0; k--) {
+            int c = made[k], o = b.on[c];
+            if (o < 0 || b.column[o] == b.column[c] || stood[o] <= b.height[c]) continue;
+            stood[c] = stood[o];
+            pool[node[c]] = Math.floor(stood[c] + 0.5);
+        }
+    }
+
+    private void passage(CaveContacts b, int i, int[] node, int[] beds, int[][] fall) {
         int before = -1;
         for (int at = i; at >= 0; at = b.on[at]) {
             boolean made = node[at] >= 0;
@@ -803,13 +824,45 @@ final class CaveSolver {
             double up = Math.min(size * 0.55, roof[cz * g + cx] + 4 - ny[i]);
             if (up < 3 || !soluble(nx[i], ny[i] + up, nz[i])) continue;
             double y = stream ? ny[i] + 0.45 * up : ny[i];   // (what fell lies on the bed)
-            pieces.add(new Piece(Kind.ROOM, of[i], nx[i], y, nz[i], nx[i], y, nz[i], size, up, 0, stream ? Double.NaN : tops[of[i]]));
+            pieces.add(new Piece(Kind.ROOM, of[i], nx[i], y, nz[i], nx[i], y, nz[i], size, up, 0, stream ? Double.NaN : tops[of[i]], pool[i]));
         }
+        hall(pieces, tops);
         int[] all = Arrays.copyOf(next, pieces.size());
         for (int i = m; i < all.length; i++) all[i] = i;   // (a room is no way on)
         List<Mark> out = new ArrayList<>();
         for (Mark q : marks) out.add(new Mark(q.end(), q.level(), q.x(), q.y(), q.z(), q.next() < 0 ? -1 : to[q.next()] < 0 ? -1 : piece[q.next()]));
         return new CaveNet(water, tops, pieces, all, out);
+    }
+
+    /** One great hall in a region, where most water came through under a thick enough roof of sound rock; as in nature, not in every one. */
+    private void hall(List<Piece> pieces, double[] tops) {
+        if (CavePlan.unit(seed + 0x3A8F05C5L) > 0.3 + 0.7 * plan.amount) return;
+        double size = 14 + 8 * CavePlan.unit(seed + 0x3A8F05C6L), up = 0.65 * size, most = 0;
+        int at = -1;
+        for (int i = 0; i < nodes; i++) {
+            boolean stream = kind[i] == Kind.STREAM;
+            if (to[i] < 0 || !stream && (kind[i] != Kind.TUBE || of[i] == 0) || pool[i] == pool[i]) continue;
+            double much = Math.sqrt(flow[i]) * (0.5 + CavePlan.unit(seed + i * 0x369DEA0FL + 2));
+            if (much <= most || !sound(nx[i], ny[i], nz[i], size, stream ? 1.45 * up : up)) continue;
+            most = much;
+            at = i;
+        }
+        if (at < 0) return;
+        boolean stream = kind[at] == Kind.STREAM;
+        double y = stream ? ny[at] + 0.45 * up : ny[at];
+        pieces.add(new Piece(Kind.ROOM, of[at], nx[at], y, nz[at], nx[at], y, nz[at], size, up, 0, stream ? Double.NaN : tops[of[at]], Double.NaN));
+    }
+
+    /** Whether a room so wide and so high has its roof in rock that dissolves, with enough rock over it, away from the region's edge. */
+    private boolean sound(double x, double y, double z, double wide, double up) {
+        if (!soluble(x, y + up, z)) return false;
+        for (int d = 0; d < 8; d++) {
+            double a = d * Math.PI / 4, px = x + wide * StrictMath.cos(a), pz = z + wide * StrictMath.sin(a);
+            int cx = (int) Math.floor(px / GRID) - x0, cz = (int) Math.floor(pz / GRID) - z0;
+            if (cx < 1 || cz < 1 || cx >= g - 1 || cz >= g - 1 || roof[cz * g + cx] + 4 < y + up) return false;
+            if (!soluble(x + 0.7 * (px - x), y + 0.6 * up, z + 0.7 * (pz - z))) return false;
+        }
+        return true;
     }
 
     private Piece piece(int a, int b) {
@@ -851,6 +904,6 @@ final class CaveSolver {
                 slot = Math.min(slot, 8);
             }
         }
-        return new Piece(k, of[a], nx[a], ny[a], nz[a], nx[b], ny[b], nz[b], half, high, slot, lift[a]);
+        return new Piece(k, of[a], nx[a], ny[a], nz[a], nx[b], ny[b], nz[b], half, high, slot, lift[a], pool[a] == pool[a] ? pool[a] : pool[b]);
     }
 }

@@ -15,6 +15,8 @@ final class CaveContacts {
     private static final int THIN = 10, BROKEN = 48;
     /** Steepest fall (blocks) between two columns, and how high (m) water is dammed up behind a rise of the bed at most. */
     private static final double FALL = 10, DAM = 30;
+    /** How much longer a way counts for each block of water it leads under: water that stands dissolves little, and one can walk round it. */
+    private static final double DEEP = 1.5;
     /** Longest way (blocks) from under 12 blocks of rock out to a hillside: on a gentle slope the last stretch lies shallow. */
     private static final int OUT = 112;
     /** Height (blocks) of the middle line of a passage over the bed it runs on. */
@@ -46,6 +48,8 @@ final class CaveContacts {
     double[] cost;
     int[] on;
     double[] stands;
+    /** Whether water stands over a contact on its way to a spring of this region. */
+    boolean[] dip;
 
     CaveContacts(CavePlan plan, int region) {
         this.plan = plan;
@@ -115,7 +119,11 @@ final class CaveContacts {
         }
         ways(out, new boolean[count], 1);
         own = new boolean[count];
-        for (int i = 0; i < count; i++) own[i] = cost[i] < Double.POSITIVE_INFINITY;
+        dip = new boolean[count];
+        for (int i = 0; i < count; i++) {
+            own[i] = cost[i] < Double.POSITIVE_INFINITY;
+            dip[i] = own[i] && stands[i] > height[i];
+        }
     }
 
     /** Where the passage over a contact runs: {x, y, z}. */
@@ -232,7 +240,7 @@ final class CaveContacts {
                     for (int j = first[o]; j < first[o + 1]; j++) {
                         double rise = height[j] - height[i];
                         if (rise > FALL || layer[j] != layer[i] || stands[i] - height[j] > dam) continue;
-                        double t = cost[i] + Math.sqrt(dx * dx + dz * dz) * 0.5 * (1 / speed(i, passed, prefer) + 1 / speed(j, passed, prefer));
+                        double t = cost[i] + Math.sqrt(dx * dx + dz * dz) * 0.5 * (1 / speed(i, passed, prefer) + 1 / speed(j, passed, prefer)) * (1 + DEEP * Math.max(0, stands[i] - height[j]));
                         if (t >= cost[j]) continue;
                         cost[j] = t;
                         on[j] = i;

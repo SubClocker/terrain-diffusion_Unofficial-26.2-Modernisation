@@ -40,9 +40,14 @@ public final class CaveNet {
      * A straight piece from a to b, the way the water went. {@code half} its half width, {@code high} its half height,
      * {@code slot} how deep (blocks) running water cut a slot into its floor, {@code level} the level it belongs to, or that it
      * leads down to. {@code lift}: highest level the water could stand to in it when it was made; NaN where it only fell.
+     * {@code pool}: still water stands in it up to this height, in a dip along a bed; NaN where it runs off.
      */
     public record Piece(Kind kind, int level, double ax, double ay, double az, double bx, double by, double bz, double half, double high,
-                        double slot, double lift) {
+                        double slot, double lift, double pool) {
+        Piece(Kind kind, int level, double ax, double ay, double az, double bx, double by, double bz, double half, double high, double slot, double lift) {
+            this(kind, level, ax, ay, az, bx, by, bz, half, high, slot, lift, Double.NaN);
+        }
+
         public double length() {
             return Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az));
         }

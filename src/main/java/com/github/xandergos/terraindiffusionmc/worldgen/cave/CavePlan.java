@@ -460,6 +460,7 @@ public final class CavePlan {
                 for (int j = b.first[cb]; j < b.first[cb + 1] && last != t; j++) {
                     if (a.layer[i] != b.layer[j] || a.own[i] == b.own[j]) continue;
                     boolean there = b.own[j];
+                    if (there ? b.dip[j] : a.dip[i]) continue;   // (its water would stand back over the edge)
                     double ya = a.height[i] + CaveContacts.OVER, yb = b.height[j] + CaveContacts.OVER, fall = there ? ya - yb : yb - ya;
                     if (fall < 0 || fall > 24) continue;
                     double x = d == 0 ? (r % n + 1) * blocks : a.x(ca), z = d == 0 ? a.z(ca) : (r / n + 1) * blocks;

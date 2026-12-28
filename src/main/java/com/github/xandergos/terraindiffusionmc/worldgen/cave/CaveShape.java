@@ -37,4 +37,18 @@ final class CaveShape {
             }
         }
     }
+
+    /** Distance (blocks), on the level, from the middle line of a piece. */
+    static double aside(Piece p, double x, double z) {
+        double dx = p.bx() - p.ax(), dz = p.bz() - p.az(), ex = x - p.ax(), ez = z - p.az(), flat = dx * dx + dz * dz;
+        double t = flat == 0 ? 0 : Math.max(0, Math.min(1, (ex * dx + ez * dz) / flat)), hx = ex - t * dx, hz = ez - t * dz;
+        return Math.sqrt(hx * hx + hz * hz);
+    }
+
+    /** Height up to which the blocks lie that fell from the roof of a room, highest in its middle. */
+    static double pile(Piece p, int x, int z, long seed) {
+        double ex = x + 0.5 - p.ax(), ez = z + 0.5 - p.az(), u = Math.min(1, (ex * ex + ez * ez) / (p.half() * p.half()));
+        double big = CavePlan.unit(seed + Math.floorDiv(x, 3) * 0x4CF5AD43L + Math.floorDiv(z, 3) * 0x2745937FL), small = CavePlan.unit(seed + Math.floorDiv(x, 2) * 0x38B34AE5L + Math.floorDiv(z, 2) * 0x21F0AAADL);
+        return p.ay() - 0.45 * p.high() * (1 - u) - 1 + p.high() * (0.1 + (0.3 + 0.35 * (1 - u)) * (0.65 * big + 0.35 * small));
+    }
 }
