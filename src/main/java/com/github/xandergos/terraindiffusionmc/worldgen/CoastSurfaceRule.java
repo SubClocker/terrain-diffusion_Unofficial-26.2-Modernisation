@@ -1,6 +1,5 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
-import com.github.xandergos.terraindiffusionmc.world.WorldCoast;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.SurfaceRules;
@@ -25,7 +24,7 @@ public final class CoastSurfaceRule extends SurfaceRules {
 
         @Override
         public SurfaceRule apply(Context context) {
-            if (!WorldCoast.beaches()) return NONE;
+            if (!CoastShore.on()) return NONE;
             return new Rule();
         }
     }

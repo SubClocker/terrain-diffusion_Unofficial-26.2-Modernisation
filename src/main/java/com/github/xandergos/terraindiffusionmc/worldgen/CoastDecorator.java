@@ -5,7 +5,6 @@ import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
-import com.github.xandergos.terraindiffusionmc.world.WorldCoast;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -51,7 +50,7 @@ public final class CoastDecorator {
 
     /** Decorates the shore columns of the chunk whose first block is (x0, z0). */
     public static void decorate(WorldGenLevel level, ChunkGenerator generator, int x0, int z0) {
-        if (!WorldCoast.beaches()) return;
+        if (!CoastShore.on()) return;
         LocalTerrainProvider.HeightmapData d = CoastShore.tile(x0, z0);
         if (d == null || d.shore == null) return;
         int t = TerrainDiffusionConfig.tileSize();

@@ -3,7 +3,6 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 import com.github.xandergos.terraindiffusionmc.pipeline.CoastStep;
 import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
-import com.github.xandergos.terraindiffusionmc.world.WorldCoast;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.WorldGenLevel;
@@ -51,7 +50,7 @@ public final class CoastVeto {
 
     /** Whether {@code feature} must not be placed at {@code origin}. */
     public static boolean vetoed(WorldGenLevel level, ChunkGenerator generator, ConfiguredFeature<?, ?> feature, BlockPos origin) {
-        if (!WorldCoast.beaches() || CoastDecorator.OWN.get() || !SeaLevelShift.isOurs(generator)) return false;
+        if (!CoastShore.on() || CoastDecorator.OWN.get() || !SeaLevelShift.isOurs(generator)) return false;
         int word = CoastShore.wordAt(origin.getX(), origin.getZ());
         int zone = CoastStep.zone(word);
         if (zone < CoastStep.FORESHORE || ReefGround.isReef(zone)) return false;

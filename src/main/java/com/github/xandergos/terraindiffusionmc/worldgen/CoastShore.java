@@ -18,6 +18,11 @@ public final class CoastShore {
     private CoastShore() {
     }
 
+    /** Whether the tiles of this world may have shore zones: those of beaches, or of atolls. */
+    public static boolean on() {
+        return WorldCoast.beaches() || com.github.xandergos.terraindiffusionmc.world.WorldReefs.atolls();
+    }
+
     /** Zone word of column (x, z) (see {@link CoastStep}), 0 off the shore or in classic worlds. */
     public static int wordAt(int x, int z) {
         LocalTerrainProvider.HeightmapData d = tile(x, z);
@@ -36,9 +41,9 @@ public final class CoastShore {
         return HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]) - 1;
     }
 
-    /** The tile holding column (x, z) in a world with coast version 1, else null. */
+    /** The tile holding column (x, z) in a world with beaches or atolls, else null. */
     public static LocalTerrainProvider.HeightmapData tile(int x, int z) {
-        if (!WorldCoast.beaches()) return null;
+        if (!on()) return null;
         LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
         if (provider == null) return null;
         int t = TerrainDiffusionConfig.tileSize();
