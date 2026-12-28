@@ -334,6 +334,21 @@ a chunk.
 Running the hills on the ground the rivers have cut adds 14 % to a tile's processor time (244 to 277 ms, 4096 by 1024 blocks of the
 Smoky Mountains walked from end to end, terrain model not counted). A tile holds 256 chunks, so that is 0.13 ms a chunk.
 
+The rims, rock faces, scree and flat ground of new worlds (preview 39) were measured against preview 38's own code: both in one
+program, taking turns, twelve pairs a place, on lidar ground at scale 8. Processor time of a tile without the terrain model, in
+ms, middle of the twelve; first a view of 4 by 4 tiles, then two more columns of it, as when a player walks on:
+
+| | Preview 38 | Preview 39 | Change | First view | Walking on |
+|---|---|---|---|---|---|
+| Teton Range (rock walls) | 335 | 369 | +10 % | +15 % | -1 % |
+| Becker, Minnesota (moraine) | 260 | 257 | -1 % | -7 % | +15 % |
+| Park City, Kentucky (karst plain) | 234 | 206 | -12 % | -3 % | -35 % |
+
+At the Tetons 34 ms more a tile are 0.13 ms a chunk. That the new shapes, which take more steps, cost so little is due to other
+parts of a tile that now take shorter ways to the same numbers. What neighbouring tiles
+share is kept, up to 77 MB (some 35 MB after a view of 8 by 8 tiles in the Tetons), and let go when the world is closed. The
+time of the terrain models, which is far longer, is in none of these numbers.
+
 ## Limits
 
 - The finest shape is about 7.5 m for hills (3.75 m in badlands) and one block for rock faces. Smaller rills, single

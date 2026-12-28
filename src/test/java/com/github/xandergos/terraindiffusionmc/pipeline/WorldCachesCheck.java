@@ -211,7 +211,8 @@ public final class WorldCachesCheck {
         List<String> bad = new ArrayList<>();
         TreeSet<String> used = new TreeSet<>();
         int seen = 0, emptied = 0;
-        List<String> closed = new ArrayList<>(), full = new ArrayList<>();
+        List<String> closed = new ArrayList<>(), full = new ArrayList<>(), stores = new ArrayList<>();
+        long most = 0;
         List<String> names = names();
         for (String n : names) {
             Class<?> c = Class.forName(n, false, WorldCachesCheck.class.getClassLoader());
@@ -231,8 +232,13 @@ public final class WorldCachesCheck {
                     bad.add(name + ": not to be looked at without the game (" + e + ")");
                     continue;
                 }
-                if (WorldCaches.knows(c, f.getName(), v)) emptied++;
-                else if (v == null || !fixed(v)) bad.add(name + ": " + f.getType().getSimpleName());
+                if (WorldCaches.knows(c, f.getName(), v)) {
+                    emptied++;
+                    if (v instanceof ByteStore<?, ?> b) {
+                        stores.add(name + " " + (b.most() >> 20));
+                        most += b.most();
+                    }
+                } else if (v == null || !fixed(v)) bad.add(name + ": " + f.getType().getSimpleName());
                 else (v instanceof Object[] ? full : closed).add(name);
             }
         }
@@ -241,6 +247,7 @@ public final class WorldCachesCheck {
         village(bad);
         out.println(names.size() + " classes, " + seen + " static fields that can hold something: " + emptied + " emptied at a change of world, "
                 + used.size() + " that need not be, " + closed.size() + " that nothing can be added to, " + full.size() + " full tables");
+        out.println("  of the emptied, those of a fixed size in MB: " + stores + ", " + (most >> 20) + " in all");
         if (Boolean.getBoolean("worldcaches.all")) {
             out.println("  nothing can be added to: " + closed);
             out.println("  full tables: " + full);
