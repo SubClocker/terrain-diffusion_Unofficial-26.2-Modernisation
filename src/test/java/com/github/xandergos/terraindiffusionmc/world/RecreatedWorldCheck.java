@@ -1,0 +1,133 @@
+package com.github.xandergos.terraindiffusionmc.world;
+
+import com.github.xandergos.terraindiffusionmc.village.SettlementBook;
+import com.github.xandergos.terraindiffusionmc.weather.Season;
+import com.github.xandergos.terraindiffusionmc.weather.sun.SunWorld;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+
+/**
+ * "Re-create" in the list of worlds: does every choice of an old world come over into the new one? A world with nothing but unusual choices is written to files, read and
+ * chosen again, and what a new world would then be made with is compared, option by option. Every option of a world ({@link WorldOptions}) has to be on the list here:
+ * whoever adds one is told so, until {@link RecreatedWorld} takes it over too. And the choices for a world that was then not created must be gone.
+ */
+public final class RecreatedWorldCheck {
+    /** Options that need nothing: the game rules are taken over by the game itself. */
+    private static final Set<String> BY_THE_GAME = Set.of("world.body_temperature", "world.wind_hazards");
+    /** What only says how an old world was made: nobody can choose it for a new one. */
+    private static final Set<String> NO_CHOICE = Set.of("world.shapes");
+
+    /** What the old world has, and what a world made now would get. */
+    private record Row(Object old, Supplier<Object> now) {
+    }
+
+    private static int failed;
+
+    private static void check(boolean ok, String what) {
+        System.out.println((ok ? "PASS " : "FAIL ") + what);
+        if (!ok) failed++;
+    }
+
+    public static void main(String[] a) throws Exception {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        Set<com.github.xandergos.terraindiffusionmc.worldgen.TDBiome> off = Set.of(AzonalBiomeToggles.TOGGLEABLE.iterator().next());
+        Map<String, Row> rows = new LinkedHashMap<>();
+        rows.put("world.month", new Row(5, WorldCalendar::pendingStartMonthOrDefault));
+        rows.put("world.farming", new Row(WorldFarming.REALISTIC, WorldFarming::pendingOrDefault));
+        rows.put("world.sun", new Row("vanilla", () -> RecreatedWorld.starting == null ? "default" : RecreatedWorld.starting.sun()));
+        rows.put("world.dead_wood", new Row(WorldDeadwood.STANDS, WorldDeadwood::pendingOrDefault));
+        rows.put("world.structures", new Row(WorldStructures.ALL, WorldStructures::pendingOrDefault));
+        rows.put("world.explorer_villages", new Row(false, () -> RecreatedWorld.starting == null || RecreatedWorld.starting.allVillages()));
+        rows.put("world.scale", new Row(5, WorldScaleSelectionState::getPendingScaleOrDefault));
+        rows.put("world.continents", new Row(ContinentSize.EARTH, ContinentSize::pendingOrDefault));
+        rows.put("world.planet", new Row(WorldPlanet.CURRENT, () -> WorldPlanet.peekPending() == null ? WorldPlanet.ENDLESS : WorldPlanet.peekPending()));
+        rows.put("world.rivers", new Row(false, WorldRivers::pendingOrDefault));
+        rows.put("world.hill_relief", new Row(!WorldSlopes.hills(), WorldSlopes::hills));
+        rows.put("world.talus", new Row(!WorldSlopes.talus(), WorldSlopes::talus));
+        rows.put("world.wind_grown_dunes", new Row(!WorldDunes.grown(), WorldDunes::grown));
+        rows.put("world.biome_borders", new Row(WorldBiomes.CLASSIC, WorldBiomes::pendingOrDefault));
+        rows.put("world.flora", new Row(1, WorldFlora::pendingOrDefault));
+        rows.put("world.switched_off", new Row(off, AzonalBiomeToggles::getPendingOrEmpty));
+
+        for (WorldOptions.Entry e : WorldOptions.all()) {
+            String key = e.option().key;
+            if (!BY_THE_GAME.contains(key) && !NO_CHOICE.contains(key) && !rows.containsKey(key)) check(false, key + " is an option of a world: RecreatedWorld has to take it over, and this check has to look at it");
+        }
+        rows.keySet().forEach(key -> check(WorldOptions.get(key) != null, key + " is an option of a world"));
+        rows.forEach((key, row) -> check(!row.old.equals(row.now.get()), key + ": " + row.old + " is not what a new world gets by itself (" + row.now.get() + ")"));
+
+        WorldScaleSettingsState s = WorldScaleSettingsState.createDefault();
+        s.setScale(5);
+        s.setContinentSize(ContinentSize.EARTH);
+        s.setPlanetVersion(WorldPlanet.CURRENT);
+        s.setRivers(false);
+        s.setFarming(WorldFarming.REALISTIC);
+        s.setBiomeVersion(WorldBiomes.CLASSIC);
+        s.setFloraVersion(1);
+        s.setCalendarOffsetDays(Season.monthStartDoy(5));
+        s.setDisabledBiomes(AzonalBiomeToggles.toKeys(off));
+        s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.STANDS);
+        s.setFeatureVersion(WorldStructures.KEY, WorldStructures.ALL);
+        s.setFeatureVersion(WorldSlopes.HILLS_KEY, WorldSlopes.hills() ? 0 : 1);
+        s.setFeatureVersion(WorldSlopes.TALUS_KEY, WorldSlopes.talus() ? 0 : 1);
+        s.setFeatureVersion(WorldDunes.KEY, WorldDunes.grown() ? 0 : 1);
+        CompoundTag sun = new CompoundTag(), villages = new CompoundTag();
+        sun.putString("mode", "vanilla");
+        villages.putBoolean("maps_show_all", false);
+        Path world = Files.createTempDirectory("recreated");
+        try {
+            file(world, WorldScaleSettingsState.TYPE, (CompoundTag) WorldScaleSettingsState.TYPE.codec().encodeStart(NbtOps.INSTANCE, s).getOrThrow());
+            file(world, SunWorld.Settings.TYPE, sun);
+            file(world, SettlementBook.TYPE, villages);
+            RecreatedWorld.read(world);
+        } finally {
+            try (Stream<Path> all = Files.walk(world)) {
+                for (Path f : all.sorted(Comparator.reverseOrder()).toList()) Files.delete(f);
+            }
+        }
+
+        // the creation screen opens, and the world is made: its land is set up, then its settings are stored
+        RecreatedWorld.forget();
+        RecreatedWorld.choose();
+        FeatureVersions.applyNew();
+        WorldScaleSettingsState made = WorldScaleSettingsState.createDefault();
+        FeatureVersions.storeNew(made);
+        rows.forEach((key, row) -> check(row.old.equals(row.now.get()), key + ": " + row.old + " in the old world, " + row.now.get() + " in the new one"));
+        for (String key : List.of(WorldDeadwood.KEY, WorldStructures.KEY, WorldSlopes.HILLS_KEY, WorldSlopes.TALUS_KEY, WorldDunes.KEY)) {
+            check(made.getFeatureVersion(key, -1) == s.getFeatureVersion(key, -2), key + " is stored with the new world as it was with the old one: " + made.getFeatureVersion(key, -1));
+        }
+
+        // cancelled: the next world has none of it
+        RecreatedWorld.starting = null;
+        RecreatedWorld.waiting = new RecreatedWorld.Choices(s, "vanilla", false);
+        RecreatedWorld.forget();
+        FeatureVersions.applyNew();
+        FeatureVersions.storeNew(made);
+        rows.forEach((key, row) -> check(!row.old.equals(row.now.get()), key + ": the choice for a world that was not created is gone (" + row.now.get() + ")"));
+        System.out.println(failed == 0 ? "ALL CHOICES COME OVER" : failed + " WRONG");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+
+    private static void file(Path world, SavedDataType<?> type, CompoundTag data) throws Exception {
+        Path f = type.id().withSuffix(".dat").resolveAgainst(DimensionType.getStorageFolder(Level.OVERWORLD, world).resolve("data"));
+        Files.createDirectories(f.getParent());
+        CompoundTag root = new CompoundTag();
+        root.put("data", data);
+        NbtIo.writeCompressed(root, f);
+    }
+}
