@@ -287,9 +287,15 @@ pixels the flat water covers, and a breaker stands above them against the sky an
   sun, so what lies below the face is not mirrored. **Other packs do not get it**: their shores stay as they are.
 - **Inland** nothing is worked out and nothing drawn.
 
-The sheet runs out into the still water over 16 blocks at its seaward end, at the edge of the surf's range and where chunks
-are not loaded, in height, colour and foam: with the patched Photon what is left of it there is the sea beside it, with the
-same waves, whitecaps and colour. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
+The sheet runs out into the still water at its seaward end and where chunks are not loaded, and over the last 24 blocks (Low: 16)
+of the surf's range, in height, colour and foam: with the patched Photon what is left of it there is the sea beside it, with the
+same waves, whitecaps and colour. The sea beside it shows the bed by the same reckoning: the light comes up through the water
+bent, so steeply that shallow water stays clear however flat you look over it, and what it comes up from is the bed the surf draws,
+evened out and in the colour of the real blocks: sand makes turquoise water, rock and mud dark water, a reef a chequered one. This drawn bed
+fades between 64 and 100 blocks from you, and with the depth between 5 and 12 blocks (chosen by us): beyond, you see the ground itself, as far as
+it can be seen, and where the water is deep nothing changes. Distant Horizons' water takes the light's bent way and mirrors
+the sky as the near sea does. Without all this the end of the surf's range stood out as a ring round you, turquoise inside and
+dark outside. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
 under 0.08 m there is none. The wet sand's edge and the line of froth are worked out for each pixel from the distance to them.
 
 Two checks in the source code go over what no one could look at by hand: `SurfShoreCheck` (28 made-up shores, from inlets of 12
@@ -331,6 +337,8 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 - Behind a rock that stands alone in the sea the waves close again by their spread of directions, not by true
   diffraction.
 - The sheet does not cast shadows, and Distant Horizons' water, further off than the surf reaches, stays flat.
+- From high above, the bed drawn near you is somewhat darker than the ground seen through the water further out; the one goes over into the
+  other between 64 and 100 blocks from you.
 
 ## Planned: the long waves as real hills
 

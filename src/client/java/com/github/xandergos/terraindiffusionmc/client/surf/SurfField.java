@@ -608,6 +608,51 @@ public final class SurfField {
         return shelter[j * M + i];
     }
 
+    /**
+     * The water's depth in each block of the window as the surf shows it: the steps of the ground evened out, running out to the shore,
+     * at most {@link Bathymetry#DOWN}. As deep as that, too, is what is not loaded, and by degrees the {@link #UNSEEN} blocks before it and
+     * before the window's border: the ground sinks out of sight there. 0 on land; null: nothing is known of its colour, or all is deep.
+     */
+    float[] shown() {
+        if (bed == null) return null;
+        float[] deep = new float[N * N], wet = new float[N * N];
+        boolean some = false;
+        for (int k = 0; k < deep.length; k++) {
+            boolean water = !(ground[k] >= 0);
+            wet[k] = water ? 1 : 0;
+            deep[k] = !water ? 0 : Float.isNaN(ground[k]) ? Bathymetry.DOWN : Math.min(Bathymetry.DOWN, -ground[k]);
+            some |= water && deep[k] < Bathymetry.DOWN;
+        }
+        if (!some) return null;
+        // (only the water's own blocks: a quay or a cliff makes the water before it no shallower)
+        float[] sum = blur(blur(deep, 2), 2), of = blur(blur(wet, 2), 2);
+        for (int j = 0; j < N; j++) {
+            for (int i = 0; i < N; i++) {
+                int k = j * N + i;
+                if (wet[k] == 0) continue;
+                float even = sum[k] / Math.max(of[k], 1e-3f), way = Math.max(0, dist[k]), out = (0.3f + 0.12f * way) * way;
+                if (even > out) even += (out - even) * (1 - (float) SurfMesh.smooth01((deep[k] - out - 1.2) / 1.5));
+                double rim = Math.min(Math.min(i, N - 1 - i), Math.min(j, N - 1 - j));
+                if (loaded != null) rim = Math.min(rim, Math.sqrt(loaded[k]) - 1);
+                deep[k] = Bathymetry.DOWN - (Bathymetry.DOWN - even) * (float) SurfMesh.smooth01(rim / UNSEEN);
+            }
+        }
+        // (a shader reads it between the blocks' middles: the last half of a block before the land goes by the water beside it)
+        for (int k = N + 1; k < deep.length - N - 1; k++) {
+            if (wet[k] != 0) continue;
+            float s = 0, w = 0;
+            for (int d = 0; d < 9; d++) {
+                int q = k + (d / 3 - 1) * N + d % 3 - 1;
+                s += wet[q] * deep[q];
+                w += wet[q];
+            }
+            if (w > 0) deep[k] = s / w;
+        }
+        return deep;
+    }
+
+    private static final double UNSEEN = 20;
+
     float groundAt(double x, double z) {
         int i = (int) Math.floor(x) - ox, j = (int) Math.floor(z) - oz;
         return i < 0 || j < 0 || i >= N || j >= N ? UNKNOWN : ground[j * N + i];

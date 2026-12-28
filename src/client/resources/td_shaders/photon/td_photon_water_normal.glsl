@@ -338,10 +338,13 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     // (wet sand the water has left shines dully, by its grains)
     if (td_surf_sand()) td_wave_roughness = max(td_wave_roughness, 0.22 * (1.0 - smoothstep(0.005, 0.04, td_surf0.z)));
     // (the open sea's, up to the sheet's border)
-    if (keep > 0.0 && n.y > 0.1 && s.rest > 0.0) {
-        vec2 q = td_wave_seen_slope(-n.xz / n.y, s.rest * keep, v, st.wind_dir);
+    // (and on its level water and the backs of its waves from some way off, where no pixel shows the ripples any more: without
+    // it those would mirror the white of the horizon, and stand out from the dark sea around them)
+    float seen = max(keep, smoothstep(24.0, 48.0, td_surf_eye) * smoothstep(0.85, 0.97, n0.y) * (1.0 - td_surf_lip()));
+    if (seen > 0.0 && n.y > 0.1 && s.rest > 0.0) {
+        vec2 q = td_wave_seen_slope(-n.xz / n.y, s.rest * seen, v, st.wind_dir);
         // (within the surf the ripples break up what the water mirrors: the edge of the wave behind, the beach)
-        td_wave_seen = normalize(mix(n, normalize(vec3(-q.x, 1.0, -q.y)), keep));
+        td_wave_seen = normalize(mix(n, normalize(vec3(-q.x, 1.0, -q.y)), seen));
     }
     return n * td_wave_tbn;
 }
@@ -449,6 +452,9 @@ vec3 get_water_normal(
         td_wave_air = mix(td_wave_air, ran.z, runs);
         td_wave_roughness = mix(td_wave_roughness, ran.w, runs);
     }
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    td_surf_wave = n;
+#endif
     return n * td_wave_tbn;
 }
 
@@ -491,6 +497,11 @@ void td_wave_material(inout Material material, inout float alpha) {
         material.sheen_amount = 0.0;
         material.albedo *= 0.5;
         white *= mix(0.82, 0.92, drops);
+    } else if (td_surf_missed > 0.0) {   // (the open sea's bed too, as far as it is drawn)
+        material.sss_amount *= 1.0 - bare;
+        material.sheen_amount *= 1.0 - bare;
+        material.albedo *= 1.0 - 0.5 * bare;
+        white *= mix(1.0, 0.82, bare);
     }
 #endif
     if (td_wave_falls) {

@@ -77,7 +77,7 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec2 uAirDriftXZ</td><td>how far the air near the ground has moved (blocks), like uWindOffsetXZ but wrapping only every 2^20 blocks (streaks of wind-blown rain mist, wisps of ground fog)</td></tr>
  *   <tr><td>vec2 uDew</td><td>x dew on open surfaces around the player 0..1 (a wet sheen at dawn after a clear, calm night; it dries as the sun rises), y the share of it that is hoar frost 0..1; see {@link ClientWeather#dew}</td></tr>
  *   <tr><td>sampler2D uRiverTex</td><td>RGBA32F, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs (negative: minus the share of the sea's wave energy that land keeps from there); see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}</td></tr>
- *   <tr><td>sampler2D uRiverWakeTex</td><td>RGBA16F, 1024 x 1536: from texel (0, 1024) on uRiverTex's 256 x 256; from (0, 1280) on as many for the rivers' falls (see {@code td_photon_fall.glsl}); from (512, 1280) on as many for what the sea does there, in running water too (see {@code td_photon_lee.glsl}); the rest holds what the things that stand in the rivers do to the water (see {@code td_photon_wake.glsl}). Read it instead of uRiverTex, not beside it</td></tr>
+ *   <tr><td>sampler2D uRiverWakeTex</td><td>RGBA16F, 1024 x 1536: from texel (0, 1024) on uRiverTex's 256 x 256; from (0, 1280) on as many for the rivers' falls (see {@code td_photon_fall.glsl}); from (256, 1280) on as many for the sea's bed, its depth (0: none known) and its colour; from (512, 1280) on as many for what the sea does there, in running water too (see {@code td_photon_lee.glsl}); the rest holds what the things that stand in the rivers do to the water (see {@code td_photon_wake.glsl}). Read it instead of uRiverTex, not beside it</td></tr>
  *   <tr><td>vec4 uWakeBox</td><td>for the wakes in uRiverWakeTex: the camera's block modulo 128 (xy), how far from the camera they hold (z, blocks; 0: none), 0</td></tr>
  *   <tr><td>vec4 uRiverBox</td><td>uRiverTex's north-west corner relative to the camera's block (xy), its size (z, blocks; 0: none), the waves' clock in cycles of 3.2 s (w)</td></tr>
  *   <tr><td>vec3 uWaterTint</td><td>the tint of the water near the camera (sRGB, its biome's, gliding over borders); 0 0 0 before the first is known</td></tr>
@@ -1614,6 +1614,7 @@ public final class WeatherShaderBridge {
                     com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.river(riverWakeTexture, riverShown,
                             com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSea(riverShown),
                             com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverLips(riverShown),
+                            com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverBed(riverShown),
                             com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize(), riverWakeShown == null);
                 }
                 com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.wakes(riverWakeTexture);

@@ -635,6 +635,12 @@ public final class SurfManager {
         return r == null || r.texels != texels ? null : r.sea;
     }
 
+    /** The sea's bed there ({@link RiverSurface#bed}); from the same call's array. */
+    public static short[] riverBed(float[] texels) {
+        RiverSurface r = river;
+        return r == null || r.texels != texels ? null : r.bed;
+    }
+
     public static int riverSize() {
         return RiverSurface.N;
     }

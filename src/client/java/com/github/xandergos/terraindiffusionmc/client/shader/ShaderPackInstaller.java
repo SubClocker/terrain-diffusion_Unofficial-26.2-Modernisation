@@ -449,7 +449,7 @@ public final class ShaderPackInstaller {
                 new Edit(gt, "#ifdef WATER_PARALLAX\n            vec3 direction_tangent = direction_world * tbn_fixed;\n",
                         "            " + tag
                                 + "            td_wave_context(position_scene, tbn_fixed, td_wave_fp,\n"
-                                + "                isEyeInWater == 1 ? -1.0 : layer_dist * abs(direction_world.y), light_levels.y);\n"
+                                + "                isEyeInWater == 1 ? -1.0 : td_wave_way * abs(direction_world.y), light_levels.y);\n"
                                 + "#ifdef WATER_PARALLAX\n            vec3 direction_tangent = direction_world * tbn_fixed;\n"),
                 new Edit(gt, "            normal = tbn_fixed * normal_tangent;\n",
                         "            normal = tbn_fixed * normal_tangent;\n            td_wave_material(material, fragment_color.a); " + tag
@@ -469,11 +469,21 @@ public final class ShaderPackInstaller {
                         "#if defined PROGRAM_GBUFFERS_WATER\n    if (is_water) td_water_through = 1.0 - fragment_color.a;\n"
                                 + "    if (is_water) fragment_color.a = td_wave_falls ? td_fall_film : mix(fragment_color.a, 1.0, max(td_wave_foam, 0.85 * td_fall_lip)); " + tag
                                 + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"),
+                // (the sea far out by the same reckoning as near: the light comes up through it bent, td_water_bent)
+                new Edit(dw, "    // Water absorption approx (must match gbuffers_water)\n",
+                        "    float td_straight = layer_distance; " + tag
+                                + "    if (td_waves_on() && isEyeInWater != 1 && flat_normal.y > 0.99 && direction_world.y < 0.0)\n"
+                                + "        layer_distance = mix(td_water_bent(layer_distance, -direction_world.y), layer_distance, smoothstep(1.5, 2.5, abs(position_world.y - uSeaLevelY)));\n\n"
+                                + "    // Water absorption approx (must match gbuffers_water)\n"),
                 new Edit(dw, "#ifdef WATER_WAVES\n    if (flat_normal.y > eps) {\n",
-                        "    td_wave_context(water_surface_pos - cameraPosition, tbn, -1.0, layer_distance * abs(direction_world.y),\n"
+                        "    td_wave_context(water_surface_pos - cameraPosition, tbn, -1.0, td_straight * abs(direction_world.y),\n"
                                 + "        light_levels.y); " + tag + "#ifdef WATER_WAVES\n    if (flat_normal.y > eps) {\n"),
                 new Edit(dw, "get_specular_highlight(water_material, NoL, NoV, NoH, LoV, LoH)",
                         "get_specular_highlight(td_wave_water_material(false), NoL, NoV, NoH, LoV, LoH)"),
+                new Edit(dw, "    mat3 new_tbn = get_tbn_matrix(normal);\n",
+                        "    Material td_mirror = water_material; " + tag + "    if (flat_normal.y > eps) td_wave_reflection_material(td_mirror, normal);\n"
+                                + "    mat3 new_tbn = get_tbn_matrix(normal);\n"),
+                new Edit(dw, "        += get_specular_reflections(\n               water_material,\n", "        += get_specular_reflections(\n               td_mirror,\n"),
                 // Photon draws its caustics into the shadow map as they fall five blocks under the surface: the weather's waves
                 // draw theirs where the light lands (td_photon_caustics.glsl)
                 new Edit(sh, "    // TBN matrix for a face pointing directly upwards\n    const mat3 tbn = ",
@@ -518,7 +528,7 @@ public final class ShaderPackInstaller {
                 new Edit(gt, "    // Get material and normal\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "    td_surf_eye = length(position_scene);\n"
-                                + "    td_surf_layer(layer_dist, direction_world);\n"
+                                + "    td_surf_layer(layer_dist, direction_world, material_mask == MATERIAL_WATER && tbn[2].y > 0.99);\n"
                                 + "    if (td_surf_gone() || material_mask == MATERIAL_WATER && !td_surf_on() && td_fall_hidden(position_scene, tbn[2], isEyeInWater != 1)) { discard; return; }\n"
                                 + "    if (material_mask == MATERIAL_WATER && td_wake_behind(position_scene)) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),

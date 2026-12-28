@@ -533,7 +533,12 @@ public final class SurfMesh {
 
     /** How much of the surf is drawn at a place of a path (0..1): it runs out into the still water at its borders. */
     private double drawn(SurfField.Ray r, int k, double x, double z) {
-        return strength * r.fade[k] * r.edge * smooth01((reach - Math.hypot(x - eyeX, z - eyeZ)) / SurfField.BLEND);
+        return strength * r.fade[k] * r.edge * smooth01((reach - Math.hypot(x - eyeX, z - eyeZ)) / rim());
+    }
+
+    /** Over how many blocks the sheet, waves and colour together, runs out into the sea at the end of its reach. */
+    private double rim() {
+        return Math.min(24, reach / 3);
     }
 
     /** What breaks on a path that is out of view. */
@@ -923,6 +928,18 @@ public final class SurfMesh {
         double most = Math.max(r, Math.max(g, b)), least = Math.min(r, Math.min(g, b)), light = 0.03 + 0.47 * Math.pow(0.21 * r + 0.72 * g + 0.07 * b, 0.85);
         int kind = most - least < 0.3 * most ? 0 : r < most || b > g ? 3 : (r - g) < 0.35 * (r - b) ? 1 : 2;
         return (byte) (32 * kind + Math.max(1, Math.min(31, Math.round(31 * Math.sqrt(2 * light)))));
+    }
+
+    /** The light the ground sends back for a {@link #bed}, as the packs read it (td_photon_surf_vertex.glsl); 0: sand. */
+    static float[] bedColour(int bed) {
+        if (bed == 0) return new float[]{0.44f, 0.42f, 0.30f};
+        float light = (bed & 31) / 31f, l = 0.5f * light * light;
+        return switch (bed >> 5) {
+            case 0 -> new float[]{l, l, l};
+            case 1 -> new float[]{1.05f * l, l, 0.71f * l};
+            case 2 -> new float[]{1.45f * l, 0.92f * l, 0.55f * l};
+            default -> new float[]{0.82f * l, 1.05f * l, 0.95f * l};
+        };
     }
 
     /** Past the edge of the wet sand, where its shader draws nothing whatever its noise. */
@@ -1793,6 +1810,17 @@ public final class SurfMesh {
                 }
                 v[o + NX] = nx / l;
                 v[o + NY] = ny / l;
+                v[o + NZ] = nz / l;
+                // (where the waves run out at the end of its reach the sheet comes down from their height all along a circle:
+                // that is no slope of the water's, and would mirror the sky as a bright ring)
+                double ox = v[o + X] + originX - eyeX, oz = v[o + Z] + originZ - eyeZ, off = Math.sqrt(ox * ox + oz * oz), q = (reach - off) / rim();
+                if (q <= 0.02 || q >= 1 || v[o + NY] < 0.5f) continue;
+                double down = 6 * (1 - q) / ((3 - 2 * q) * q * rim()) * (v[o + Y] - level + 0.1 - LIFT) * v[o + NY] / off;
+                nx = (float) (v[o + NX] - down * ox);
+                nz = (float) (v[o + NZ] - down * oz);
+                l = (float) Math.sqrt(nx * nx + v[o + NY] * v[o + NY] + nz * nz);
+                v[o + NX] = nx / l;
+                v[o + NY] /= l;
                 v[o + NZ] = nz / l;
             }
         }

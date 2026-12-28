@@ -153,6 +153,10 @@ float td_surf_lip() {
 // water, comes from the ground close below: how far the line misses it (0..1), the bent way through the water (blocks),
 // and what is left of the refraction's offset, which Photon makes as long as the straight line.
 float td_surf_missed = 0.0, td_surf_way = 0.0, td_surf_bent = 1.0;
+// (the ground there: how deep it lies, blocks, and its reflectance; how much of it is the sheet's own)
+float td_bed_deep = 0.0, td_bed_own = 1.0;
+vec3 td_bed_colour = vec3(0.44, 0.42, 0.30);
+float td_wave_way = 0.0;   // the way through the water that the waves are told their depth by (blocks)
 
 float td_surf_front = 8.0;   // (on the sand:) how far this is behind the line the running water ends in (blocks; outside it negative)
 float td_surf_veil = 0.0;    // how much of what is drawn behind the lip it hides
@@ -183,9 +187,64 @@ float td_surf_line() {
             + 0.05 * (td_surf_tongues(6.7 * u, 123u) - 0.42) + 0.03 * (td_surf_vnoise(vec2(17.0 * u, 7.0 * td_surf1.y), 124u) - 0.5);
 }
 
+/*
+    A sandy bed falls off evenly, the game's in steps, whose sides stand in the shade and throw one: a dark band along
+    every step. So in shallow water it is drawn from the depth that is told (td_surf_ground), wherever the block behind
+    is the ground: what is seen lies on a face of the blocks' grid and not much more than a block over the bed. All that stands
+    or swims in the water stays as it is. At a flat view the straight line always lands some blocks too far, over whatever
+    ledges are there, unless something stands in the way: then it ends in less than half the way down.
+    z: how deep the ground lies here; the first by what is met alone, the second with the flat view.
+*/
+vec2 td_bed_missed(vec3 look, float raw, float z) {
+    float down = max(-look.y, 0.02), far = td_surf_eye + raw;
+    vec3 seen = look * far;
+    vec3 grid = abs(fract(seen + cameraPositionFract + 0.5) - 0.5);
+    float block = max(step(min(grid.x, min(grid.y, grid.z)), 0.004 + 4e-6 * far * far), smoothstep(32.0, 40.0, far));
+    float met = block * (1.0 - smoothstep(1.3, 1.8, z - raw * down)), deep = raw * down / max(z, 0.1);
+    return vec2(met, max(met, max(smoothstep(1.2, 2.4, deep), smoothstep(2.0, 4.5, z / down) * smoothstep(0.15, 0.45, deep))));
+}
+
+// How far out from the viewer the bed is drawn, 1..0: beyond, only the light's way is right (td_water_bent), here and in the
+// far water of the mods that draw it. No border of the sheet's or of the loaded land's lies in it at any setting.
+float td_bed_near() { return 1.0 - smoothstep(64.0, 100.0, td_surf_eye); }
+
+// The sea's own water where it lies still: the way through it, and its bed (RiverSurface.bed). A river's keeps its own.
+float td_sea_layer(float raw, vec3 look) {
+    vec2 at = look.xz * td_surf_eye, uv = (cameraPositionFract.xz + at - uRiverBox.xy) / uRiverBox.z;
+    float down = -look.y, sea = 1.0 - smoothstep(1.5, 2.5, abs(look.y * td_surf_eye + float(cameraPositionInt.y) + cameraPositionFract.y - (uSeaLevelY - 0.111)));
+    if (down <= 0.0 || sea <= 0.0) return raw;
+    bool told = uRiverBox.z > 0.0 && clamp(uv, 0.0, 1.0) == uv;
+    if (told) sea *= 1.0 - clamp(max(texelFetch(uRiverWakeTex, ivec2(uv * 256.0) + ivec2(512, 1280), 0).z, td_sea_texel(uv).z), 0.0, 1.0);
+    if (sea <= 0.0) return raw;
+    float way = td_water_bent(raw, down), near = told ? td_bed_near() : 0.0;
+    if (near > 0.0) {
+        vec4 bed = td_bed_texel(uv);
+        float z = bed.x;
+        near *= smoothstep(0.03, 0.12, z);
+        if (near > 0.0) {
+            vec2 missed = td_bed_missed(look, raw, z);
+            float shallow = near * sea * (1.0 - smoothstep(5.0, 11.0, z)), even = z / sqrt(1.0 - 0.5625 * (1.0 - down * down));
+            even = mix(even, min(even, raw), smoothstep(0.7, 1.5, z - raw * down) * (1.0 - missed.x));   // (something nearer stands in it)
+            td_surf_way = even;
+            way = 1.0 / mix(1.0 / max(way, 0.01), 1.0 / max(td_water_bent(even, max(even, raw), z), 0.01), near);
+            td_surf_missed = shallow * missed.y;
+            td_surf_bent = mix(1.0, clamp(z / clamp(raw, 0.1, 8.0), 0.0, 1.0), shallow);
+            td_wave_way = mix(td_wave_way, z / max(down, 0.02), shallow);
+            td_bed_deep = z;
+            td_bed_colour = bed.yzw;
+        }
+    }
+    return sea >= 1.0 ? way : 1.0 / mix(1.0 / max(raw, 0.01), 1.0 / max(way, 0.01), sea);
+}
+
 // The way through the water: no longer than the wave is thick there.
-void td_surf_layer(inout float layer_dist, vec3 direction_world) {
-    if (!td_surf_on()) return;
+void td_surf_layer(inout float layer_dist, vec3 direction_world, bool on_top) {
+    td_wave_way = layer_dist;
+    if (!td_surf_on()) {
+        td_bed_own = 0.0;
+        if (on_top && isEyeInWater != 1) layer_dist = td_sea_layer(layer_dist, direction_world);
+        return;
+    }
     if (td_surf1.w > 0.5) {   // (spray: drops in the air, no water to look into)
         layer_dist = 0.0;
         td_surf_up = direction_world.y;
@@ -230,28 +289,40 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     // into the water (index 1.33) down through the smoothed depth, whatever stands far behind on the straight line; through
     // a wave's face it is the way through the wave. In deep water it runs over into the straight way of the sea beside.
     float even = max(z / sqrt(1.0 - 0.5625 * (1.0 - n * n)), mix(0.9, 1.3, level) * max(z - 0.1, 0.0) * steep + body);
-    float sea = 1.0 - smoothstep(0.0, 0.10, td_surf0.w), down = max(-direction_world.y, 0.02);
-    float shallow = isEyeInWater == 1 ? 0.0 : ground * (1.0 - sea) * smoothstep(0.03, 0.12, z) * (1.0 - smoothstep(5.0, 11.0, z));
-    // A sandy bed falls off evenly, the game's in steps, whose sides stand in the shade and throw one: a dark band along
-    // every step. So in shallow water it is drawn from the depth the mesh tells (td_surf_ground), wherever the block behind
-    // is the ground: what is seen lies on a face of the blocks' grid and not much more than a block over the bed. All that stands
-    // or swims in the water stays as it is.
-    vec3 seen = direction_world * (td_surf_eye + raw);
-    vec3 grid = abs(fract(seen + cameraPositionFract + 0.5) - 0.5);
-    float far = td_surf_eye + raw, block = max(step(min(grid.x, min(grid.y, grid.z)), 0.004 + 4e-6 * far * far), smoothstep(32.0, 40.0, far));
+    // (towards the sheet's border it is the open sea's, by the same reckoning; not in the lip, whose number lies between)
+    float calm = smoothstep(0.85, 0.97, up.y) * (1.0 - td_surf_lip()), sea = 1.0 - smoothstep(0.0, mix(0.10, 0.17, calm), td_surf0.w), near = td_bed_near();
+    float shallow = isEyeInWater == 1 ? 0.0 : max(ground, calm) * near * smoothstep(0.03, 0.12, z) * (1.0 - smoothstep(5.0, 11.0, z));
+    // (no bed on the roof of a tube, behind which there is no ground)
     float bed = shallow * smoothstep(-0.1, 0.3, up.y) * smoothstep(0.0, 0.1, -td_surf_behind);
-    td_surf_missed = bed * block * (1.0 - smoothstep(1.3, 1.8, z - raw * down));
-    even = mix(even, min(even, raw), smoothstep(0.7, 1.5, z - raw * n) * (1.0 - steep) * (1.0 - td_surf_missed));   // (something nearer stands in it)
-    layer_dist = mix(layer_dist, mix(even, max(even, raw), smoothstep(5.0, 11.7, z)), ground);
-    // (towards the sheet's border it is the open sea's: Photon's own straight way)
-    layer_dist = mix(layer_dist, raw, sea);
-    if (isEyeInWater == 1) return;
+    vec2 missed = td_bed_missed(direction_world, raw, z);
+    even = mix(even, min(even, raw), smoothstep(0.7, 1.5, z - raw * n) * (1.0 - steep) * (1.0 - bed * missed.x));   // (something nearer stands in it)
+    td_wave_way = mix(mix(layer_dist, mix(even, max(even, raw), smoothstep(5.0, 11.7, z)), ground), raw, 1.0 - smoothstep(0.0, 0.10, td_surf0.w));
+    if (isEyeInWater == 1) {
+        layer_dist = td_wave_way;
+        return;
+    }
+    td_wave_way = mix(td_wave_way, z / max(n, 0.02), calm * (1.0 - smoothstep(5.0, 11.0, z)));
+    even = mix(even, max(even, td_water_bent(raw, n)), (1.0 - near) * calm);
+    layer_dist = mix(layer_dist, td_water_bent(even, max(even, raw), z), max(ground, calm));
+    td_surf_missed = bed * missed.y;
     td_surf_way = even;
-    // (nor on the roof of a tube, behind which there is no ground; at a flat view it always lands some blocks too far, over
-    // whatever ledges are there, unless something stands in the way: then it ends in less than half the way down)
-    float deep = raw * down / max(z, 0.1);
-    td_surf_missed = max(td_surf_missed, bed * max(smoothstep(1.2, 2.4, deep), smoothstep(2.0, 4.5, z / down) * smoothstep(0.15, 0.45, deep)));
     td_surf_bent = mix(1.0, clamp(z / clamp(raw, 0.1, 8.0), 0.0, 1.0), shallow);
+    td_bed_deep = z;
+    td_bed_colour = td_surf_bed;
+    if (sea <= 0.0) return;
+    vec4 own = vec4(td_surf_missed, td_surf_way, td_surf_bent, z);
+    td_surf_missed = 0.0;
+    td_surf_bent = 1.0;
+    td_bed_own = 1.0 - sea;
+    float told = td_wave_way;
+    layer_dist = 1.0 / mix(1.0 / max(layer_dist, 0.01), 1.0 / max(td_sea_layer(raw, direction_world), 0.01), sea);
+    own = mix(own, vec4(td_surf_missed, td_surf_way, td_surf_bent, td_bed_deep), sea);
+    td_wave_way = told;
+    td_surf_missed = own.x;
+    td_surf_way = own.y;
+    td_surf_bent = own.z;
+    td_bed_deep = own.w;
+    td_bed_colour = mix(td_surf_bed, td_bed_colour, sea);
 }
 
 // The distance to the edge of the wet sand (blocks, inside positive): small tongues between the paths that tell it.
@@ -295,7 +366,7 @@ vec3 td_surf_focus = vec3(0.0);              // what the caustics add to the sun
 */
 vec3 td_surf_ground() {
     vec3 a = td_water_absorption(), v = normalize(td_wave_scene), n = td_surf_wave.y < 0.0 ? -td_surf_wave : td_surf_wave;
-    float z = td_surf0.z;
+    float z = td_bed_deep;
     vec3 way = refract(v, n, 0.75);
     vec2 to = way.xz * min(z / max(-way.y, 0.05), 4.0 * z), at = td_wave_scene.xz + to;
     vec2 ax = dFdx(td_wave_scene.xz), ay = dFdy(td_wave_scene.xz), bx = dFdx(td_surf1.xy), by = dFdy(td_surf1.xy);
@@ -304,7 +375,7 @@ vec3 td_surf_ground() {
         vec2 p = (at + cameraPositionFract.xz) * 16.0;
         grain = fine * (td_foam_hash(cameraPositionInt.xz * 16 + ivec2(floor(p)), 121u) - 0.5);
     }
-    float marks = 0.0, seen = (1.0 - smoothstep(0.05, 0.12, td_wave_footprint)) * smoothstep(0.25, 0.7, z);
+    float marks = 0.0, seen = td_bed_own * (1.0 - smoothstep(0.05, 0.12, td_wave_footprint)) * smoothstep(0.25, 0.7, z);
     if (seen > 0.0) {
         // (their place in the sheet's coordinates: how those change across the picture)
         float det = ax.x * ay.y - ax.y * ay.x;
@@ -314,7 +385,7 @@ vec3 td_surf_ground() {
         float wave = fract(q.y * 2.6 + bend);
         marks = seen * (smoothstep(0.0, 0.62, wave) - smoothstep(0.62, 1.0, wave) - 0.5) * smoothstep(0.35, 0.75, td_surf_vnoise(q * vec2(0.11, 0.23), 124u));
     }
-    vec3 bed = td_surf_bed * (1.0 + 0.16 * grain + 0.14 * marks) * exp(-a * td_surf_way), down = exp(-a * 1.2 * z);
+    vec3 bed = td_bed_colour * (1.0 + 0.16 * grain + 0.14 * marks) * exp(-a * td_surf_way), down = exp(-a * 1.2 * z);
 #if defined TD_PHOTON_CAUSTICS_INCLUDED && defined WATER_CAUSTICS
     if (td_surf_eye < 48.0 && z < 6.0) {
         // (a wave stands higher than the sea's level, by which the sea is told from a lake)
