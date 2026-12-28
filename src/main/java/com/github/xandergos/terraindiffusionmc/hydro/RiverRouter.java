@@ -560,6 +560,13 @@ public final class RiverRouter {
             return rest(new Reach(i, j, level, halfWidth, depth, bank, reachLimit, mouth, along, curvature, braid, detail));
         }
 
+        /** The same reach with a channel of other widths and depths, and other banks. */
+        Reach with(float[] halfWidth, float[] depth, float[] bank, float[] plain) {
+            Reach o = rest(new Reach(i, j, level, halfWidth, depth, bank, reachLimit, mouth, along, curvature, braid, detail));
+            o.plain = plain;
+            return o;
+        }
+
         /** Gives a copy of this reach what the constructor does not take. */
         private Reach rest(Reach o) {
             o.junction = junction;
@@ -1387,6 +1394,12 @@ public final class RiverRouter {
 
     static float halfWidthM(float q) {
         return 0.5f * HydroNetwork.width(q);
+    }
+
+    /** How many times as wide a river of discharge q runs {@code left} metres before its mouth in the sea: an estuary funnels out over its last kilometres. */
+    static float opening(float q, float left) {
+        float u = Math.max(0f, 1f - left / Math.max(1000f, 8f * 2f * halfWidthM(q)));
+        return 1f + 2f * u * u;
     }
 
     static float bankM(float hw) {
@@ -9253,11 +9266,7 @@ public final class RiverRouter {
                         baseH[k] = h;
                         baseD[k] = d;
                     }
-                    if (estuary) {
-                        float e = Math.max(1000f, 8f * 2f * h);
-                        float u = Math.max(0f, 1f - (along[m - 1] - along[k]) / e);
-                        h *= 1f + 2f * u * u;
-                    }
+                    if (estuary) h *= opening(q[k], along[m - 1] - along[k]);
                     // braided where the river is steep for its size (Leopold and Wolman), in stretches
                     int k0 = k, k1 = k;
                     while (k0 > 0 && along[k] - along[k0] < 250f) k0--;
