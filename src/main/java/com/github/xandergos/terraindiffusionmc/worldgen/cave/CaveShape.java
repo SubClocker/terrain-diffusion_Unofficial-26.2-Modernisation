@@ -14,6 +14,23 @@ final class CaveShape {
                 Math.max(p.ax(), p.bx()) + r, Math.max(p.ay(), p.by()) + up, Math.max(p.az(), p.bz()) + r};
     }
 
+    /** Whether a piece is followed upwards, each height with its place, and not only along the ground. */
+    static boolean steep(Piece p) {
+        double fall = p.by() - p.ay(), flat = (p.bx() - p.ax()) * (p.bx() - p.ax()) + (p.bz() - p.az()) * (p.bz() - p.az());
+        return p.kind() == CaveNet.Kind.SHAFT || p.kind() != CaveNet.Kind.ROOM && fall * fall > flat;
+    }
+
+    /** Distance (blocks), on the level, from the middle line beyond which a piece opens nothing. */
+    static double wide(Piece p) {
+        return Math.max(p.half(), 0.8) + 0.01;
+    }
+
+    /** Height of the middle line at the nearest place on it. */
+    static double height(Piece p, double x, double z) {
+        double dx = p.bx() - p.ax(), dz = p.bz() - p.az(), flat = dx * dx + dz * dz, t = flat == 0 ? 0 : Math.max(0, Math.min(1, ((x - p.ax()) * dx + (z - p.az()) * dz) / flat));
+        return p.ay() + t * (p.by() - p.ay());
+    }
+
     static boolean open(Piece p, double x, double y, double z) {
         return open(p, x, y, z, true);
     }

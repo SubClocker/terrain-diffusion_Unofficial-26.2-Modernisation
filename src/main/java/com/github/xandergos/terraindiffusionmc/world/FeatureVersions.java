@@ -37,6 +37,7 @@ public final class FeatureVersions {
         changed |= WorldDunes.setFromWorld(s);
         changed |= WorldBrooks.set(s.getFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING));
         WorldPatches.set(s.getFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED));
+        WorldCaves.set(s.getFeatureVersion(WorldCaves.KEY, WorldCaves.GAME));
         // worlds made before the setting too: what is not built yet follows it
         WorldStructures.set(s.getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT));
         WorldStructures.consumePending();
@@ -52,6 +53,7 @@ public final class FeatureVersions {
         WorldDunes.setFromConfig();
         WorldBrooks.set(WorldBrooks.CURRENT);
         WorldPatches.set(WorldPatches.CURRENT);
+        WorldCaves.set(WorldCaves.forNewWorld());
         WorldStructures.set(WorldStructures.pendingOrDefault());
     }
 
@@ -64,6 +66,7 @@ public final class FeatureVersions {
         WorldDunes.setFromOldOption();
         WorldBrooks.set(WorldBrooks.SWINGING);
         WorldPatches.set(WorldPatches.SCATTERED);
+        WorldCaves.set(WorldCaves.GAME);
         WorldStructures.set(WorldStructures.DEFAULT);
     }
 
@@ -76,6 +79,7 @@ public final class FeatureVersions {
         WorldDunes.store(s);
         s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.CURRENT);
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
+        s.setFeatureVersion(WorldCaves.KEY, WorldCaves.forNewWorld());
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
     }
 
@@ -88,6 +92,7 @@ public final class FeatureVersions {
         WorldDunes.store(s);
         s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING);
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED);
+        s.setFeatureVersion(WorldCaves.KEY, WorldCaves.GAME);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);
     }
 }

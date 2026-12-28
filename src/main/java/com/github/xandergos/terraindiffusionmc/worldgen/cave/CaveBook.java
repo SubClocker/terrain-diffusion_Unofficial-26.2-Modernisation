@@ -44,9 +44,17 @@ public final class CaveBook {
     /**
      * The caves of the region with block column (x, z) of the world, counted from the corner of its cell. Waits until they are
      * made, never makes them on the thread that asks. Not for the thread of the terrain models, which this waits for.
+     *
+     * @return null if the world was closed while waiting
      */
     public static CaveBlocks at(int x, int z) {
-        return WORK.get(place(x, z));
+        int world = WorldCaches.number();
+        return WORK.get(place(x, z), () -> WorldCaches.open(world));
+    }
+
+    /** The caves of the region with block column (x, z) if they are made, else null. Never waits. */
+    public static CaveBlocks known(int x, int z) {
+        return WORK.known(place(x, z));
     }
 
     /** Has the caves of the region with block column (x, z) made when nothing more urgent waits. From any thread, never waits. */

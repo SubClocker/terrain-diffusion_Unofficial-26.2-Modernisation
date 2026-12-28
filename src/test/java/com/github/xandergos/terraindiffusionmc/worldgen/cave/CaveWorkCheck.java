@@ -24,6 +24,7 @@ public final class CaveWorkCheck {
         fails();
         itself();
         letGo();
+        closed();
         cells();
         System.out.println(failed == 0 ? "cave work: all checks passed" : "cave work: " + failed + " checks FAILED");
         System.exit(failed == 0 ? 0 : 1);
@@ -215,6 +216,34 @@ public final class CaveWorkCheck {
         world[0] = "new";
         String s = ask(kept, 3);
         say(s.equals("old"), "planted: nothing let go when another world opens, found: he gets the " + s + " one");
+    }
+
+    /** The world is closed while a chunk waits: the chunk goes nowhere, and must neither throw (that would end the next world) nor have its caves made anew. */
+    private static void closed() throws Exception {
+        for (boolean told : new boolean[]{true, false}) {
+            AtomicInteger made = new AtomicInteger();
+            boolean[] open = {true};
+            CaveWork<Integer, Integer> w = work(k -> {
+                made.incrementAndGet();
+                Thread.sleep(400);
+                return k;
+            });
+            String[] got = {"waits"};
+            Thread t = new Thread(() -> {
+                try {
+                    got[0] = String.valueOf(told ? w.get(3, () -> open[0]) : w.get(3));
+                } catch (Throwable e) {
+                    got[0] = e.getClass().getSimpleName();
+                }
+            });
+            t.start();
+            Thread.sleep(150);
+            open[0] = false;
+            w.clear();
+            t.join(2 * LIMIT);
+            if (told) say(got[0].equals("null") && made.get() == 1, "world closed while a chunk waits: it gets " + got[0] + ", caves made " + made + " time");
+            else say(made.get() == 2, "planted: not told that nobody needs it, found: caves made " + made + " times, the chunk of the closed world gets " + got[0]);
+        }
     }
 
     /** Every scale: regions fill a cell and hold whole chunks. */

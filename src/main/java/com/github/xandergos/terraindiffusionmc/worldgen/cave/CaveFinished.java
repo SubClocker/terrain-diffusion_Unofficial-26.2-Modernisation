@@ -11,6 +11,9 @@ import com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilCatalogue;
 import com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilColumn;
 import com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilInputs;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * The finished ground over the caves of one cell, as the tiles have it, with the soils and what people built on it. It waits
  * for tiles that are not made yet: never for the server's thread.
@@ -20,6 +23,11 @@ final class CaveFinished implements CaveBlocks.Land {
     private static final int OWN = 4;
 
     private final int x0, z0;
+    /**
+     * Loose ground of whole chunks, by {@code x >> 4, z >> 4} of the world. What a soil is made of (water, curvature and biomes about it) is
+     * looked up for a chunk at a time and takes far longer than its columns, so asking column by column across several chunks takes ten times as long.
+     */
+    private final Map<Long, byte[]> loose = new ConcurrentHashMap<>();
 
     /** @param x0 block of the world at the cell's corner */
     CaveFinished(int x0, int z0) {
@@ -43,7 +51,16 @@ final class CaveFinished implements CaveBlocks.Land {
 
     @Override
     public int soil(int x, int z) {
-        return water(x, z) != CaveBlocks.NO_WATER ? OWN : loose(x0 + x, z0 + z);
+        if (water(x, z) != CaveBlocks.NO_WATER) return OWN;
+        int wx = x0 + x, wz = z0 + z;
+        long key = (long) (wx >> 4) << 32 | (wz >> 4) & 0xffffffffL;
+        byte[] of = loose.get(key);
+        if (of == null) {
+            of = new byte[256];
+            for (int i = 0; i < 256; i++) of[i] = (byte) loose((wx & ~15) + (i & 15), (wz & ~15) + (i >> 4));
+            loose.put(key, of);   // (the same whoever makes it)
+        }
+        return of[(wz & 15) << 4 | wx & 15];
     }
 
     /** Loose blocks on the rock at a block column of the world, counted down from the top one; 0 where rock shows. */

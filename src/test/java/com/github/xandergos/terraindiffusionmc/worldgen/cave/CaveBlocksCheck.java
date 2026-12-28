@@ -57,6 +57,7 @@ public final class CaveBlocksCheck {
                 say(bad[sees[k]] > Math.max(3, 2 * found[sees[k]]), look + ": planted fault, not kept that " + rules[k] + ": " + bad[sees[k]] + " places found, " + found[sees[k]] + " before");
             }
             edges(look);
+            if (look == PlantedLand.Look.KARST || look == PlantedLand.Look.BEDS) shortcuts(look);
             if (look == PlantedLand.Look.KARST) {
                 // a passage filled in
                 Piece p = nets[0].pieces.stream().filter(q -> q.kind() == Kind.TUBE && q.level() > 0 && q.length() > 14 && plan.ground.top(q.ax(), q.az()) - q.ay() > 30 && plan.ground.top(q.bx(), q.bz()) - q.by() > 30).skip(3).findFirst().orElseThrow();
@@ -92,6 +93,39 @@ public final class CaveBlocksCheck {
         if (gate == null) return;
         int[] bad = new Dug(plan, new CaveBlocks(plan, r -> nets[r], ground), ground, gate, 64).faults(nets);
         say(bad[10] > 0, look + ": planted fault, a gate between regions filled in: " + bad[10] + " gates found closed, " + found[10] + " before");
+    }
+
+    /** What saves work must not change a block: columns dug with every piece of their region, against the way the game digs them. */
+    private static void shortcuts(PlantedLand.Look look) {
+        PlantedLand land = new PlantedLand(1024, 3.75, 0, look);
+        CavePlan plan = new CavePlan(land, land, CaveNetCheck.SEED, CavePlan.MANY);
+        CaveNet[] nets = solve(plan);
+        Finished ground = new Finished(land, nets);
+        CaveBlocks[] b = new CaveBlocks[3];
+        for (int k = 0; k < 3; k++) {
+            b[k] = new CaveBlocks(plan, r -> nets[r], ground);
+            b[k].without = new int[]{0, 8, 9}[k];
+        }
+        java.util.Random random = new java.util.Random(8);
+        long[] n = new long[3];
+        int columns = 0;
+        for (int k = 0; k < 150; k++) {
+            int x = random.nextInt(land.size() / 16) * 16, z = random.nextInt(land.size() / 16) * 16;
+            if (b[0].rows(x, z).length == 0) continue;
+            columns++;
+            CaveBlocks.Column[] c = {b[0].column(x, z), b[1].column(x, z), b[2].column(x, z)};
+            for (int row : c[1].rows()) {
+                byte[][] s = new byte[3][4096];
+                for (int q = 0; q < 3; q++) c[q].section(row * 16, s[q]);
+                for (int i = 0; i < 4096; i++) {
+                    if (s[1][i] != CaveBlocks.ROCK) n[2]++;
+                    if (s[0][i] != s[1][i]) n[0]++;
+                    if (s[2][i] != s[1][i]) n[1]++;
+                }
+            }
+        }
+        say(n[0] == 0 && n[2] > 10_000, look + ": " + columns + " columns dug with and without short cuts, " + n[2] + " blocks: " + n[0] + " differ");
+        say(n[1] > 0, look + ": planted fault, a short cut that cuts too much: " + n[1] + " blocks differ");
     }
 
     /** Which rule closes the pieces that are not open: those that open when it is left out. */
@@ -245,10 +279,11 @@ public final class CaveBlocksCheck {
                 for (int x = 0; x < size; x += 16) {
                     if (band > 0 && !near(x, x + 16) && !near(z, z + 16)) continue;
                     double t = CaveNetCheck.cpu();
-                    int[] rows = blocks.rows(x, z);
+                    CaveBlocks.Column column = blocks.column(x, z);
+                    int[] rows = column.rows();
                     for (int row : rows) {
                         byte[] s = new byte[4096];
-                        if (blocks.section(x, row * 16, z, s)) sections.put(key(x >> 4, row, z >> 4), s);
+                        if (column.section(row * 16, s)) sections.put(key(x >> 4, row, z >> 4), s);
                     }
                     t = CaveNetCheck.cpu() - t;
                     if (rows.length == 0) continue;
@@ -269,13 +304,13 @@ public final class CaveBlocksCheck {
             return n[0] + " that do not get out, " + n[1] + " at water, " + n[2] + " at a house, " + n[3] + " in thick soil and " + n[4] + " beside a larger one";
         }
 
-        /** Whether a block would slide or fall. */
         /** Whether a block has open air over it and what lies there is not the wall of a passage. */
         private boolean heap(int x, int y, int z) {
             byte up = at(x, y + 1, z);
             return !rock(up) || up == CaveBlocks.EARTH || up == CaveBlocks.GRAVEL || up == CaveBlocks.RUBBLE;
         }
 
+        /** Whether a block would slide or fall. */
         private boolean loose(int x, int y, int z) {
             int size = plan.ground.size();
             if (x < 0 || z < 0 || x >= size || z >= size || y >= tops[z * size + x]) return false;

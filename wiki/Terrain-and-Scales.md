@@ -213,7 +213,10 @@ A separate **decor version** does the same for ground decorations and hand-built
 Ground decorations can also be switched off with `worldgen.ground_decorations=false` in
 `config/terrain-diffusion-mc.properties`. See [[Ground Decorations]] and [[Trees and Vegetation]].
 
-**Not versioned:** biomes, the surface, rock and ores, most trees and plants, caves and springs. A mod update that
+A **cave version** (`water_caves`) says whether a world has the game's own caves (0, worlds made before) or [[Caves]] shaped by water
+(1, new worlds).
+
+**Not versioned:** biomes, the surface, rock and ores, most trees and plants, and springs. A mod update that
 changes them applies to every world, and can leave a visible edge between old and new chunks in an existing world.
 
 ## Smooth coastlines
@@ -323,6 +326,10 @@ Details:
 
 Terrain Diffusion's tall, steep relief exposes anything that comes near the surface. Vanilla caves, springs and lava
 were made for gentler terrain, so the mod keeps them underground.
+
+> This section is about worlds with the game's own caves: those made before, and new ones with *Caves Shaped by Water* off. Other new
+> worlds have [[Caves]] made by water, with mouths on hillsides, and no springs in their walls. What is said below of lava lakes
+> holds there too.
 
 - **Caves are carved caves only.** The terrain has no vanilla noise caves ("cheese" and "spaghetti" caves) and no
   aquifers; the caves and ravines you find are vanilla's carved caves and canyons, which every biome uses.

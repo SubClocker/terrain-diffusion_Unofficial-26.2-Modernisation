@@ -2,8 +2,9 @@
 
 How Terrain Diffusion makes caves that water has shaped: where they are, how they hang together, and what is simplified.
 
-> **Not in any world yet.** This page describes the engine as it stands. Until it is switched on, worlds have the game's own
-> carved caves (see [[Terrain and Scales]]).
+> **New worlds only.** They get these caves in place of the game's own ones, unless *Caves Shaped by Water*
+> (`worldgen.water_caves`, on the page Land & Rivers) is off when the world is created. A world keeps what it was created with, and
+> worlds made before keep the game's caves (see [[Terrain and Scales]]).
 
 Contents:
 - [Where there are caves](#where-there-are-caves)
@@ -14,7 +15,7 @@ Contents:
 - [How many, and how many there are in nature](#how-many-and-how-many-there-are-in-nature)
 - [Notes and limitations](#notes-and-limitations)
 
-Related pages: [[Geology]] · [[Rivers and Lakes]] · [[Terrain and Scales]]
+Related pages: [[Geology]] · [[Rivers and Lakes]] · [[Terrain and Scales]] · [[All Settings]]
 
 ---
 
@@ -116,6 +117,9 @@ would be thinner than a block. Rock layers, hills and rivers keep their real met
 
 - **No passage crosses the edge of a cell of the river network**, every 7.68 km. Inside a cell, passages go from region to region.
 - **No river sinks into a cave.** Shafts and sinks are dry.
+- **No springs in the walls.** The game puts single blocks of flowing water and lava into the walls of caves; these caves have none.
+  Lava is found in the game's underground lava lakes, at the same depths as before ([[Terrain and Scales]]).
+- **The biome *Lava Tubes* has no caves of its own** in such a world, only its tubes at the surface.
 - **Flooded caves have no way through to the river.** In nature many end in a spring in the river bed.
 - **Low coasts have only flooded caves.** Where the land lies a few blocks above the sea, no passage finds a dry level, and none opens
   to the air.

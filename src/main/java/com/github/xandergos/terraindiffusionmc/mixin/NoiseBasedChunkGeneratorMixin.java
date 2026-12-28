@@ -45,6 +45,31 @@ public class NoiseBasedChunkGeneratorMixin {
         }
     }
 
+    /** Caves shaped by water in place of the game's caves and canyons, in worlds that have them (see {@link com.github.xandergos.terraindiffusionmc.world.WorldCaves}). */
+    @Inject(method = "applyCarvers", at = @At("HEAD"), cancellable = true)
+    private void terrainDiffusion$waterCaves(net.minecraft.server.level.WorldGenRegion region, long seed,
+                                             net.minecraft.world.level.levelgen.RandomState random,
+                                             net.minecraft.world.level.biome.BiomeManager biomes,
+                                             net.minecraft.world.level.StructureManager structures,
+                                             net.minecraft.world.level.chunk.ChunkAccess chunk, CallbackInfo ci) {
+        if (!com.github.xandergos.terraindiffusionmc.world.WorldCaves.on()
+                || !com.github.xandergos.terraindiffusionmc.world.SeaLevelShift.isOurs((NoiseBasedChunkGenerator) (Object) this)) return;
+        com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveCarver.carve(chunk);
+        ci.cancel();
+    }
+
+    /** The caves take a while to work out: that begins with the first chunk near them, not when it is dug. */
+    @Inject(method = "fillFromNoise", at = @At("HEAD"))
+    private void terrainDiffusion$cavesAhead(net.minecraft.world.level.levelgen.blending.Blender blender,
+                                             net.minecraft.world.level.levelgen.RandomState random,
+                                             net.minecraft.world.level.StructureManager structures,
+                                             net.minecraft.world.level.chunk.ChunkAccess chunk,
+                                             CallbackInfoReturnable<java.util.concurrent.CompletableFuture<net.minecraft.world.level.chunk.ChunkAccess>> cir) {
+        if (com.github.xandergos.terraindiffusionmc.world.SeaLevelShift.isOurs((NoiseBasedChunkGenerator) (Object) this)) {
+            com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveCarver.ahead(chunk);
+        }
+    }
+
     /** Before the surface rules: take loose blocks off eroded cliff faces (see {@link com.github.xandergos.terraindiffusionmc.worldgen.LooseBlocks}). */
     @Inject(method = "buildSurface(Lnet/minecraft/server/level/WorldGenRegion;Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/chunk/ChunkAccess;)V",
             at = @At("HEAD"))

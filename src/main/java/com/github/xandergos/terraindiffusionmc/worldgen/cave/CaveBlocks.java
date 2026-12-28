@@ -7,7 +7,9 @@ import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveNet.Piece;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
@@ -72,7 +74,7 @@ public final class CaveBlocks {
     /** Thickest loose ground in blocks, with the stones under it. */
     private final int thickest;
 
-    /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. */
+    /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. 8: no short cuts, 9: one that cuts too much. */
     int without;
 
     public CaveBlocks(CavePlan plan, IntFunction<CaveNet> nets, Land land) {
@@ -105,6 +107,8 @@ public final class CaveBlocks {
         final double[] joints;
         final int x0, z0, side;
         final Way[][] ways;
+        /** What each of them can open: {lowest x, y, z, highest x, y, z}. */
+        final Map<Way, double[]> boxes = new IdentityHashMap<>();
         /** By the column of 16 x 16 blocks, where soil has slid off: {first block over what is left}, then {lowest, first over} of a heap. */
         final int[][] left, heap;
         /** Mouths and shafts that stay shut: 0 not to be led out, 1 water, 2 something built, 3 no rock in reach, 4 beside a larger one. */
@@ -123,8 +127,11 @@ public final class CaveBlocks {
             heap = new int[side * side][];
             for (Way w : openings(net)) {
                 double[] b = CaveShape.box(w.piece);
-                for (int cz = Math.max(0, (int) Math.floor((b[2] - z0) / 16)); cz <= Math.min(side - 1, Math.floor((b[5] - z0) / 16)); cz++)
-                    for (int cx = Math.max(0, (int) Math.floor((b[0] - x0) / 16)); cx <= Math.min(side - 1, Math.floor((b[3] - x0) / 16)); cx++) {
+                boxes.put(w, b);
+                // (a block further out: what is next to an opening counts too)
+                for (int cz = Math.max(0, (int) Math.floor((b[2] - z0 - 17) / 16)); cz <= Math.min(side - 1, Math.floor((b[5] - z0 + 1) / 16)); cz++)
+                    for (int cx = Math.max(0, (int) Math.floor((b[0] - x0 - 17) / 16)); cx <= Math.min(side - 1, Math.floor((b[3] - x0 + 1) / 16)); cx++) {
+                        if (b[3] < x0 + cx * 16 - 1 || b[0] > x0 + cx * 16 + 17 || b[5] < z0 + cz * 16 - 1 || b[2] > z0 + cz * 16 + 17) continue;
                         Way[] a = ways[cz * side + cx];
                         a = ways[cz * side + cx] = a == null ? new Way[1] : Arrays.copyOf(a, a.length + 1);
                         a[a.length - 1] = w;
@@ -428,33 +435,19 @@ public final class CaveBlocks {
         return record(Math.floorDiv(z0, plan.blocks) * plan.n + Math.floorDiv(x0, plan.blocks));
     }
 
-    /** The pieces that may open something within a block of a column of 16 x 16 blocks. */
-    private static List<Way> ways(int x0, int z0, Record r) {
-        List<Way> out = new ArrayList<>();
-        int cx = (x0 - r.x0) / 16, cz = (z0 - r.z0) / 16;
-        for (int pz = Math.max(0, cz - 1); pz <= Math.min(r.side - 1, cz + 1); pz++)
-            for (int px = Math.max(0, cx - 1); px <= Math.min(r.side - 1, cx + 1); px++) {
-                if (r.ways[pz * r.side + px] == null) continue;
-                for (Way w : r.ways[pz * r.side + px]) {
-                    double[] b = CaveShape.box(w.piece);
-                    if (b[3] >= x0 - 1 && b[0] <= x0 + 17 && b[5] >= z0 - 1 && b[2] <= z0 + 17 && !out.contains(w)) out.add(w);
-                }
-            }
-        return out;
+    /** The column of 16 x 16 blocks at (x0, z0): what all its sections have in common is looked up once. For one thread. */
+    public Column column(int x0, int z0) {
+        return new Column(x0, z0);
     }
 
-    /** The rows of sections (height over the sea, floor of a 16th) in which a column of 16 x 16 blocks may hold something of a cave. */
+    /** The rows of sections in which a column of 16 x 16 blocks may hold something of a cave: {@link Column#rows}. */
     public int[] rows(int x0, int z0) {
-        TreeSet<Integer> out = new TreeSet<>();
-        for (Way w : ways(x0, z0, about(x0, z0))) {
-            double[] b = CaveShape.box(w.piece);
-            for (int r = (int) Math.floor((b[1] - 1) / 16); r <= Math.floor((b[4] + 1) / 16); r++) out.add(r);
-        }
-        Record r = about(x0, z0);
-        int[] left = r.left[(z0 - r.z0 >> 4) * r.side + (x0 - r.x0 >> 4)];
-        for (int i = 0; left != null && i < 256; i++)
-            if (left[i] != Integer.MAX_VALUE) for (int row = left[i] >> 4; row <= land.top(x0 + (i & 15), z0 + (i >> 4)) - 1 >> 4; row++) out.add(row);
-        return out.stream().mapToInt(i -> i).toArray();
+        return column(x0, z0).rows();
+    }
+
+    /** What becomes of the blocks of one section: {@link Column#section}. */
+    public boolean section(int x0, int y0, int z0, byte[] out) {
+        return column(x0, z0).section(y0, out);
     }
 
     // ------------------------------------------------------------------
@@ -465,69 +458,130 @@ public final class CaveBlocks {
     private static final int MORE = 11, W = 18, H = 16 + 2 * MORE;
     private static final byte DRY = 1, WET = 2, OUTSIDE = 3, RIVER = 4;
     private static final byte MIDDLE = 1, PASSAGE = 2, FALLEN = 4, BARE = 8;
+    private static final Way[] NONE = {};
 
-    /**
-     * What becomes of the blocks of a section whose lowest corner is (x0, y0, z0), all multiples of 16.
-     *
-     * @param out by y * 256 + z * 16 + x
-     * @return whether any block changes
-     */
-    public boolean section(int x0, int y0, int z0, byte[] out) {
-        Arrays.fill(out, ROCK);
-        Record r = about(x0, z0);
-        List<Way> ways = ways(x0, z0, r);
-        boolean any = slid(r, x0, y0, z0, out);
-        if (ways.isEmpty()) return any;
-        int bx = x0 - 1, by = y0 - MORE, bz = z0 - 1;
-        int[] top = new int[W * W], roof = new int[W * W], soil = new int[W * W];
-        Arrays.fill(soil, -1);
-        byte[] s = new byte[W * W * H], how = new byte[s.length];
-        boolean some = false;
-        for (Way way : ways) {
-            Piece p = way.piece;
-            double[] b = CaveShape.box(p);
-            int xa = Math.max(bx, (int) Math.floor(b[0])), xb = Math.min(bx + W - 1, (int) Math.floor(b[3])), za = Math.max(bz, (int) Math.floor(b[2])), zb = Math.min(bz + W - 1, (int) Math.floor(b[5]));
-            int ya = Math.max(by, (int) Math.floor(b[1])), yb = Math.min(by + H - 1, (int) Math.floor(b[4]));
-            if (xa > xb || za > zb || ya > yb) continue;
-            if (!some) heights(r, bx, bz, top, roof);
-            some = true;
-            double pool = without == 5 || p.pool() != p.pool() ? Double.NEGATIVE_INFINITY : p.pool(), stands = r.water == r.water ? Math.max(pool, r.water) : pool;
-            boolean room = p.kind() == Kind.ROOM;
-            for (int z = za; z <= zb; z++)
-                for (int x = xa; x <= xb; x++) {
-                    int c = (z - bz) * W + x - bx;
-                    boolean open = way.open(x, z) || without == 2;
-                    int high = Math.min(yb, (open ? top[c] : Math.min(roof[c], top[c] - Math.max(0, soil[c]) - UNDER_SOIL)) - 1);
-                    if (high < ya) continue;
-                    boolean middle = !room && CaveShape.aside(p, x + 0.5, z + 0.5) < 1.7;
-                    boolean bare = p.level() == CaveNet.CLEFTS;
-                    double pile = room ? CaveShape.pile(p, x, z, plan.seed) : 0;
-                    for (int y = ya; y <= high; y++) {
-                        if (!CaveShape.open(p, x + 0.5, y + 0.5, z + 0.5)) continue;
-                        if (!open && soil[c] < 0 && y >= top[c] - thickest - UNDER_SOIL) {
-                            soil[c] = without == 7 ? 0 : land.soil(x, z);
-                            high = Math.min(high, top[c] - soil[c] - UNDER_SOIL - 1);
-                            if (y > high) break;
+    /** A column of 16 x 16 blocks. */
+    public final class Column {
+        private final int x0, z0;
+        private final Record r;
+        /** The pieces that may open something in it or next to it. */
+        private final Way[] ways;
+        /** On W x W blocks, one further out on each side: the first block over the ground, the first one that needs a roof, blocks of loose ground (-1 not asked yet). */
+        private int[] top, roof, soil;
+
+        private Column(int x0, int z0) {
+            this.x0 = x0;
+            this.z0 = z0;
+            r = about(x0, z0);
+            Way[] w = r.ways[(z0 - r.z0 >> 4) * r.side + (x0 - r.x0 >> 4)];
+            ways = without == 8 ? r.boxes.keySet().toArray(NONE) : w == null ? NONE : w;
+        }
+
+        /** The rows of sections (height over the sea, floor of a 16th) that may hold something of a cave. */
+        public int[] rows() {
+            TreeSet<Integer> out = new TreeSet<>();
+            for (Way w : ways) {
+                double[] b = r.boxes.get(w);
+                for (int row = (int) Math.floor((b[1] - 1) / 16); row <= Math.floor((b[4] + 1) / 16); row++) out.add(row);
+            }
+            int[] left = r.left[(z0 - r.z0 >> 4) * r.side + (x0 - r.x0 >> 4)];
+            for (int i = 0; left != null && i < 256; i++)
+                if (left[i] != Integer.MAX_VALUE) for (int row = left[i] >> 4; row <= land.top(x0 + (i & 15), z0 + (i >> 4)) - 1 >> 4; row++) out.add(row);
+            return out.stream().mapToInt(i -> i).toArray();
+        }
+
+        /**
+         * What becomes of the blocks of the section whose lowest corner is (x0, y0, z0), all multiples of 16.
+         *
+         * @param out by y * 256 + z * 16 + x
+         * @return whether any block changes
+         */
+        public boolean section(int y0, byte[] out) {
+            Arrays.fill(out, ROCK);
+            boolean any = slid(r, x0, y0, z0, out);
+            int bx = x0 - 1, by = y0 - MORE, bz = z0 - 1, lowest = H, highest = -1;
+            byte[] s = null, how = null;
+            for (Way way : ways) {
+                Piece p = way.piece;
+                double[] b = r.boxes.get(way);
+                int ya = Math.max(by, (int) Math.floor(b[1])), yb = Math.min(by + H - 1, (int) Math.floor(b[4]));
+                if (ya > yb) continue;
+                int xa = Math.max(bx, (int) Math.floor(b[0])), xb = Math.min(bx + W - 1, (int) Math.floor(b[3])), za = Math.max(bz, (int) Math.floor(b[2])), zb = Math.min(bz + W - 1, (int) Math.floor(b[5]));
+                if (xa > xb || za > zb) continue;
+                if (s == null) {
+                    s = new byte[W * W * H];
+                    how = new byte[s.length];
+                    if (top == null) heights();
+                }
+                double pool = without == 5 || p.pool() != p.pool() ? Double.NEGATIVE_INFINITY : p.pool(), stands = r.water == r.water ? Math.max(pool, r.water) : pool;
+                boolean room = p.kind() == Kind.ROOM, gentle = !room && !CaveShape.steep(p) && without != 8;
+                double wide = without == 8 ? 1e9 : CaveShape.wide(p);
+                for (int z = za; z <= zb; z++)
+                    for (int x = xa; x <= xb; x++) {
+                        double aside = CaveShape.aside(p, x + 0.5, z + 0.5);
+                        if (aside > wide) continue;
+                        int c = (z - bz) * W + x - bx;
+                        boolean open = way.open(x, z) || without == 2;
+                        int low = ya, high = Math.min(yb, (open ? top[c] : Math.min(roof[c], top[c] - Math.max(0, soil[c]) - UNDER_SOIL)) - 1);
+                        if (gentle) {   // (each place has its height)
+                            double floor = CaveShape.height(p, x + 0.5, z + 0.5);
+                            low = Math.max(low, (int) Math.floor(floor - p.high() - p.slot()) - 2);
+                            high = Math.min(high, (int) Math.floor(floor + (without == 9 ? 0.5 * p.high() : 2 * p.high() + 2)));
                         }
-                        int i = (y - by) * W * W + c;
-                        if (room && y + 0.5 < pile) {
-                            how[i] |= FALLEN;
-                            continue;
+                        if (high < low) continue;
+                        boolean middle = !room && aside < 1.7;
+                        boolean bare = p.level() == CaveNet.CLEFTS;
+                        double pile = room ? CaveShape.pile(p, x, z, plan.seed) : 0;
+                        for (int y = low; y <= high; y++) {
+                            if (!CaveShape.open(p, x + 0.5, y + 0.5, z + 0.5)) continue;
+                            if (!open && soil[c] < 0 && y >= top[c] - thickest - UNDER_SOIL) {
+                                soil[c] = without == 7 ? 0 : land.soil(x, z);
+                                high = Math.min(high, top[c] - soil[c] - UNDER_SOIL - 1);
+                                if (y > high) break;
+                            }
+                            int i = (y - by) * W * W + c;
+                            lowest = Math.min(lowest, y - by);
+                            highest = Math.max(highest, y - by);
+                            if (room && y + 0.5 < pile) {
+                                how[i] |= FALLEN;
+                                continue;
+                            }
+                            s[i] = s[i] == WET || y < stands ? WET : DRY;
+                            how[i] |= (byte) (bare ? BARE : room ? 0 : middle ? MIDDLE | PASSAGE : PASSAGE);
                         }
-                        s[i] = s[i] == WET || y < stands ? WET : DRY;
-                        how[i] |= (byte) (bare ? BARE : room ? 0 : middle ? MIDDLE | PASSAGE : PASSAGE);
                     }
+            }
+            if (without == 8 && s != null) {
+                lowest = 0;
+                highest = H - 1;
+            }
+            // (nothing open in the section or next to it)
+            if (highest < MORE - 1 || lowest > MORE + 16) return any;
+            for (int c = 0; c < W * W; c++) {
+                if (top[c] >= by + H) continue;
+                int sea = land.water(bx + c % W, bz + c / W);
+                for (int y = Math.max(by, top[c]); y < by + H; y++) s[(y - by) * W * W + c] = y < sea ? RIVER : OUTSIDE;
+            }
+            byte[] t = without == 1 ? s.clone() : sealed(s, lowest, highest);
+            if (without != 4) floors(t, lowest, highest);
+            return finish(x0, y0, z0, r, s, t, how, out, Math.max(0, lowest - MORE - 1), Math.min(15, highest - MORE + 1)) || any;
+        }
+
+        private void heights() {
+            final int n = W + 2 * SIDE;
+            int[] h = new int[n * n];
+            for (int z = 0; z < n; z++) for (int x = 0; x < n; x++) h[z * n + x] = r.top(x0 - 1 + x - SIDE, z0 - 1 + z - SIDE);
+            top = new int[W * W];
+            roof = new int[W * W];
+            soil = new int[W * W];
+            Arrays.fill(soil, -1);
+            for (int z = 0; z < W; z++)
+                for (int x = 0; x < W; x++) {
+                    int o = (z + SIDE) * n + x + SIDE;
+                    top[z * W + x] = h[o];
+                    roof[z * W + x] = Math.min(h[o], Math.min(Math.min(h[o - SIDE], h[o + SIDE]), Math.min(h[o - SIDE * n], h[o + SIDE * n]))) - CavePlan.ROOF;
                 }
         }
-        if (!some) return any;
-        for (int c = 0; c < W * W; c++) {
-            if (top[c] >= by + H) continue;
-            int sea = land.water(bx + c % W, bz + c / W);
-            for (int y = Math.max(by, top[c]); y < by + H; y++) s[(y - by) * W * W + c] = y < sea ? RIVER : OUTSIDE;
-        }
-        byte[] t = without == 1 ? s.clone() : sealed(s);
-        if (without != 4) floors(t);
-        return finish(x0, y0, z0, r, s, t, how, out) || any;
     }
 
     /** The ground that slid off within a section. */
@@ -545,23 +599,11 @@ public final class CaveBlocks {
         return any;
     }
 
-    private void heights(Record r, int bx, int bz, int[] top, int[] roof) {
-        final int n = W + 2 * SIDE;
-        int[] h = new int[n * n];
-        for (int z = 0; z < n; z++) for (int x = 0; x < n; x++) h[z * n + x] = r.top(bx + x - SIDE, bz + z - SIDE);
-        for (int z = 0; z < W; z++)
-            for (int x = 0; x < W; x++) {
-                int o = (z + SIDE) * n + x + SIDE;
-                top[z * W + x] = h[o];
-                roof[z * W + x] = Math.min(h[o], Math.min(Math.min(h[o - SIDE], h[o + SIDE]), Math.min(h[o - SIDE * n], h[o + SIDE * n]))) - CavePlan.ROOF;
-            }
-    }
-
     /** Closes what is dry beside or under water, and water beside or over an open slope or a river. The outermost ring is not made. */
-    private static byte[] sealed(byte[] s) {
+    private static byte[] sealed(byte[] s, int lowest, int highest) {
         byte[] t = s.clone();
         final int L = W * W;
-        for (int y = 0; y < H; y++)
+        for (int y = lowest; y <= highest; y++)
             for (int z = 1; z < W - 1; z++)
                 for (int x = 1; x < W - 1; x++) {
                     int i = y * L + z * W + x;
@@ -579,32 +621,37 @@ public final class CaveBlocks {
     }
 
     /** Closes the lowest open block over a floor that is only one block thick. */
-    private static void floors(byte[] t) {
+    private static void floors(byte[] t, int lowest, int highest) {
         final int L = W * W;
         for (int c = 0; c < L; c++)
-            for (int y = H - 1; y >= 2; y--) {   // (from above, so that each block sees the ones below it as they were)
+            for (int y = highest; y >= Math.max(2, lowest); y--) {   // (from above, so that each block sees the ones below it as they were)
                 int i = y * L + c;
                 if ((t[i] == DRY || t[i] == WET) && t[i - L] == ROCK && t[i - 2 * L] != ROCK) t[i] = ROCK;
             }
     }
 
     /** Floors, stones and what else is seen, and the result. */
-    private boolean finish(int x0, int y0, int z0, Record r, byte[] s, byte[] t, byte[] how, byte[] out) {
+    private boolean finish(int x0, int y0, int z0, Record r, byte[] s, byte[] t, byte[] how, byte[] out, int from, int to) {
         final int L = W * W;
         boolean any = false;
         for (int z = 0; z < 16; z++)
             for (int x = 0; x < 16; x++) {
                 int c = (z + 1) * W + x + 1, wx = x0 + x, wz = z0 + z;
                 long h = CavePlan.mix(plan.seed + wx * 0x3C6EF372L + wz * 0x1B873593L);
-                double wide = r.joints.length == 0 ? 9 : drips(r, wx + 0.5, wz + 0.5);
+                double wide = Double.NaN;   // (to the next joint that drips, and worked out only where it matters)
                 int firm = Integer.MIN_VALUE;   // (first loose block, asked for only where something would lie on the wall)
-                for (int y = 0; y < 16; y++) {
+                for (int y = from; y <= to; y++) {
                     int i = (y + MORE) * L + c, o = y << 8 | z << 4 | x;
                     byte is = t[i];
-                    if (is == OUTSIDE || is == RIVER) continue;
+                    if (is == OUTSIDE || is == RIVER || is == ROCK && (how[i] & FALLEN) == 0 && !beside(s, t, i)) continue;
+                    if (is == WET) {
+                        out[o] = WATER;
+                        any = true;
+                        continue;
+                    }
                     double rich = rich(r, wx, y0 + y, wz);
-                    if (is == WET) out[o] = WATER;
-                    else if (is == DRY && heaped(r, t, i, wx, y0 + y, wz)) out[o] = heap(wx, y0 + y, wz);
+                    if (wide != wide) wide = r.joints.length == 0 ? 9 : drips(r, wx + 0.5, wz + 0.5);
+                    if (is == DRY && heaped(r, t, i, wx, y0 + y, wz)) out[o] = heap(wx, y0 + y, wz);
                     else if (is == DRY) out[o] = (how[i] & BARE) != 0 ? AIR : stone(t, how, i, rich * (wide < 0.8 ? 0.5 : 0.04), h);
                     else {
                         out[o] = rock(s, t, how, i, wide, rich, wx, y0 + y, wz);
@@ -616,6 +663,12 @@ public final class CaveBlocks {
                 }
             }
         return any;
+    }
+
+    /** Whether anything open is next to a block of rock. */
+    private static boolean beside(byte[] s, byte[] t, int i) {
+        final int L = W * W;
+        return t[i + L] == DRY || t[i + L] == WET || t[i - L] == DRY || s[i - 1] == DRY || s[i + 1] == DRY || s[i - W] == DRY || s[i + W] == DRY;
     }
 
     /** Whether a block belongs to the heap on a sill, which must lie on something. */

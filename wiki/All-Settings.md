@@ -176,6 +176,7 @@ The shapes of rivers, coasts, hills, deserts and cold ground.
 | Softness of the Sides | 0x to 1x | 1x | after opening the world again | How much creeping soil rounds the sides of these valleys. Only with Valleys Cut by Rivers. **Edge.** | `worldgen.landscape_evolution.hillslopes` |
 | Fine Shapes of Hills | On, Off | On | in new worlds | Spurs and hollows on slopes, and cliffs over ledges where hard rock lies on soft (world scale 3 and up). Off: drawn gullies and noise. | `worldgen.hill_relief` |
 | Scree under Cliffs | On, Off | On | in new worlds | Broken rock lies where it falls from the cliffs: fine near the wall, blocks at the foot. Off: scree on every slope of about 35 to 43 degrees. | `worldgen.talus` |
+| Caves Shaped by Water | On, Off | On | in new worlds | Caves run along the beds and joints of limestone down to springs; other hard rock has clefts. Off: the game's own caves, in any rock. | `worldgen.water_caves` |
 | Stones, Sticks and Shells | On, Off | On | at once, in new land | Small things on the ground: pebbles, rocks, boulders, sticks, pinecones, shells, driftwood and bones. | `worldgen.ground_decorations` |
 | Dunes Grown by the Wind | On, Off | On | in new worlds | Crescent dunes and ridges that a model of blown sand has grown. Long dunes and star dunes stay drawn. Off: all dunes are drawn. | `worldgen.wind_grown_dunes` |
 | Hoodoos | On, Off | Off | at once, in new land | Thin spires of rock in dry, worn country. **Edge.** | `worldgen.hoodoos` |
@@ -275,6 +276,7 @@ What belongs to the open world alone and is saved with it.
 | Rivers and Lakes | On, Off | On | when the world is created | Whether the world has rivers and lakes. |
 | Fine Shapes of Hills | On, Off | On | when the world is created | Whether the hills of this world have spurs, hollows and rock ledges (Land & Rivers). |
 | Scree under Cliffs | On, Off | On | when the world is created | Whether broken rock lies where it falls from the cliffs of this world (Land & Rivers). |
+| Caves Shaped by Water | On, Off | On | when the world is created | Whether the caves of this world are those that water has dissolved in limestone (Land & Rivers). |
 | Dunes Grown by the Wind | On, Off | On | when the world is created | Whether a model of blown sand has grown the crescent dunes and ridges of this world (Land & Rivers). |
 | Biome Borders | Natural, Classic | Natural | when the world is created | How the biomes meet. Natural: they reach into each other. Classic: sharp borders. |
 | Plants | Living trees, By climate, Classic | Living trees | when the world is created | How plants and trees are chosen. Living trees: they also grow, and fall when cut. |

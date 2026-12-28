@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 
 /**
  * Work that is done once for each key, on one thread of its own, ahead of time or when somebody needs it. Who needs it waits,
@@ -80,8 +81,13 @@ final class CaveWork<K, V> {
         }
     }
 
-    /** The result for a key; waits for it if it is not there yet. */
+    /** The result for a key; waits for it if it is not there yet, also when another world is opened meanwhile. */
     V get(K key) {
+        return get(key, () -> true);
+    }
+
+    /** As {@link #get(Object)}, but null if the work is let go and {@code wanted} says that nobody needs it any more. */
+    V get(K key, BooleanSupplier wanted) {
         if (without != 4 && Thread.currentThread() == thread) throw new IllegalStateException(name + ": " + key + " asked for by the thread that would have to make it");
         if (without == 1) try {
             return maker.make(key);
@@ -99,6 +105,7 @@ final class CaveWork<K, V> {
                     }
                 }
             } catch (CancellationException e) {
+                if (!wanted.getAsBoolean()) return null;
                 // (let go: once more, for the world that is open now)
             } catch (ExecutionException e) {
                 throw new IllegalStateException(name + ": " + key + " failed", e.getCause());
