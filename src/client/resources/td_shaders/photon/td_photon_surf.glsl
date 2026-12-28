@@ -497,8 +497,9 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     else d *= mix(1.0, 0.75, comb) * (1.0 - 0.8 * td_surf_lip() * smoothstep(0.3, 0.8, td_surf0.z));
     d = clamp(d, 0.0, 0.95);
     float t = 0.27 * pow(-log(1.0 - 0.97 * d), 0.74), soft = 0.035 + footprint * 0.5;
-    // (thin foam lets the water through, the thickest threads do not)
-    return (td_surf_sand() ? 0.60 : 0.85) * smoothstep(0.0, 0.05, d) * (1.0 - smoothstep(t - soft, t + soft, e)) * mix(0.55, 1.0, smoothstep(0.0, 0.10, t - e));
+    // (thin foam lets the water through, the thickest threads do not; on sand what little lies there is a veil, what comes over
+    // the shore line as white as before it)
+    return (td_surf_sand() ? mix(0.60, 0.85, smoothstep(0.15, 0.45, density)) : 0.85) * smoothstep(0.0, 0.05, d) * (1.0 - smoothstep(t - soft, t + soft, e)) * mix(0.55, 1.0, smoothstep(0.0, 0.10, t - e));
 }
 
 // Thick foam lies in heaps one to two steps wide and as high as a hand or two (blocks).

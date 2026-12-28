@@ -175,7 +175,9 @@ metre of water each wave stirs up sand, in clouds that drift and thin out again;
 ## On the beach and on rocks
 
 - **Foam on the sand.** Dense behind the front, it breaks up into soft patches as it gets older. They slide up and back
-  with the water, which draws them out into streaks. The thin sheet of water that carries them mirrors the sky.
+  with the water, which draws them out into streaks. The thin sheet of water that carries them mirrors the sky. The foam that the
+  last waves left on the sea goes up the sand with the water too, here further, there less far (about a third of the way before
+  it has thinned out to a third; chosen by us), so that it does not end in a line where the sea does.
 - **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
   the run-up height of Stockdon and others (2006). It ends in a thin line of white froth, drawn out into rounded tongues some
   blocks wide with smaller ones on them, and every wave's line is another one: broad and broken while the water runs up, a

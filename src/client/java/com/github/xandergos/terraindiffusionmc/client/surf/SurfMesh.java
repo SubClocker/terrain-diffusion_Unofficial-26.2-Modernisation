@@ -1518,6 +1518,9 @@ public final class SurfMesh {
 
     private static final int[] RIGHT = {0, 1, 1, 0}, ON = {0, 0, 1, 1};
 
+    /** After which share of the way the water runs up a third is left of the foam it brought from the sea (our own choice). */
+    private static final double CARRIED = 0.35;
+
     /** How far the water of {@link #fill} reaches under the sheet's edge (blocks), whose line runs in other corners than its own. */
     private static final float UNDER = 0.1f;
 
@@ -1528,11 +1531,14 @@ public final class SurfMesh {
     private void film() {
         int half = cornersWide / 2;
         int[] at = new int[4];
-        // (the foam the sea brings to the line goes on over the sand, as far as water lies there)
+        // (the foam the sea brings to the line goes on over the sand with the water that crosses it: the further, the further that
+        // runs up, here more, there less, so that the white does not end along the line)
         for (int i = 0; i < cornerCount; i++) {
             int o = i * EACH_CORNER;
-            float in = Math.max(0, told[o + 6]);
-            told[o + 2] = Math.max(told[o + 2], Math.max(told[o + TOLD.length + 1], told[o + TOLD.length + 2]) * (float) (Math.exp(-in / 1.6) * smooth01(told[o + 8] + 0.5)));
+            float in = Math.max(0, told[o + 6]), ends = told[o + 8], sea = Math.max(told[o + TOLD.length + 1], told[o + TOLD.length + 2]);
+            if (sea <= told[o + 2] || ends <= -0.5f) continue;
+            double far = 1.6 + CARRIED * Math.max(0, ends + in) * (1 + 0.7 * SurfField.noise(told[o + 4] / 5.2, told[o + 9] * 1.7, 39));
+            told[o + 2] = Math.max(told[o + 2], sea * (float) (Math.exp(-in / far) * smooth01(ends + 0.5)));
         }
         if (shared.length < cornerCount) shared = new boolean[cornerAt.length];
         for (int i = 0; i < cornerCount; i++) {
