@@ -373,6 +373,15 @@ def seaDepthCheck = tasks.register('seaDepthCheck', JavaExec) {
 }
 check.dependsOn seaDepthCheck
 
+def atollCheck = tasks.register('atollCheck', JavaExec) {
+    group = 'verification'
+    description = 'Checks an atoll: the same ground everywhere and every time, the size its volcano gives, no walls, a reef that has forgotten how it began.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.AtollCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn atollCheck
+
 // What a finished cell tells the maps of its rivers (a second; see the class).
 def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
     group = 'verification'

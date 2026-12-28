@@ -23,7 +23,7 @@ final class AtollSection {
     /** Nothing grows higher than this under the sea (m). */
     static final double LOW = 0.5;
     /** Length (m) over which a growing reef in shallow water uses up the fresh water that crosses it. */
-    static double USED_UP = 283;
+    static final double USED_UP = 141;
     /** The section starts so many years ago as a flat table at the sea's level: a lagoon takes millions of years to find its depth. */
     static final double START = -3_200_000;
 
@@ -44,6 +44,11 @@ final class AtollSection {
      * calculation
      */
     AtollSection(double radius, double waves, double coldest, double sinking, double flank, double sunk, double start, double step) {
+        this(radius, waves, coldest, sinking, flank, sunk, start, step, USED_UP);
+    }
+
+    /** The same with another length for {@link #USED_UP}, to fit it. */
+    AtollSection(double radius, double waves, double coldest, double sinking, double flank, double sunk, double start, double step, double usedUp) {
         int n = (int) ((Math.min(radius, INSIDE) + OUTSIDE) / DX);
         double[] h = new double[n], rock = new double[n], young = new double[n], mud = new double[n], own = new double[n], sand = new double[n];
         double[] in = new double[n], out = new double[n], fresh = new double[n], g = new double[n];
@@ -90,7 +95,7 @@ final class AtollSection {
                 F = d < ROOM ? 0 : F + DX;
                 in[i] = H = shoaled(H, d, F);
                 fresh[i] = r;
-                r *= Math.exp(-g[i] / 12e-3 * DX / USED_UP * Math.min(1, 2 / d));
+                r *= Math.exp(-g[i] / 12e-3 * DX / usedUp * Math.min(1, 2 / d));
             }
             F += 2 * rest;
             for (int i = n - 1; i >= 0; i--) {
