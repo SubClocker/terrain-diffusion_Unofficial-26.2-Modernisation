@@ -181,6 +181,7 @@ The shapes of rivers, coasts, hills, deserts and cold ground.
 | Stones, Sticks and Shells | On, Off | On | at once, in new land | Small things on the ground: pebbles, rocks, boulders, sticks, pinecones, shells, driftwood and bones. | `worldgen.ground_decorations` |
 | Dunes Grown by the Wind | On, Off | On | in new worlds | Crescent dunes and ridges that a model of blown sand has grown. Long dunes and star dunes stay drawn. Off: all dunes are drawn. | `worldgen.wind_grown_dunes` |
 | Hoodoos | On, Off | Off | at once, in new land | Thin spires of rock in dry, worn country. **Edge.** | `worldgen.hoodoos` |
+| True Depth near the Coast | On, Off | On | in new worlds | Down to 75 m the sea is as deep as it really is, where a block is 10 m or less. Off: all of the sea is flattened, and shallow water is far too shallow. | `worldgen.true_sea_depth` |
 | Coasts Shaped by Waves | On, Off | Off | after opening the world again | Waves shape sandy coasts into smooth bays, spits and points. **Edge.** | `worldgen.coastline_evolution` |
 | Barrier Islands | On, Off | Off | after opening the world again | Long sand islands with lagoons and marshes behind them, on gentle sandy coasts with waves. **Edge.** | `worldgen.barrier_islands` |
 | What Glaciers Left | On, Off | On | after opening the world again | Where ice lay in the last ice age: moraines, drumlins, kettle holes and boulders from far away. Off: only the valleys and fjords it carved. **Edge.** | `worldgen.glacial_deposits` |
