@@ -159,6 +159,11 @@ public final class TreeGrowth {
 
     // ------------------------------------------------------------------ growing
 
+    /** Forgets the ground that the last tree grew on, and with it the world: threads keep their TreeGrowth for as long as they live. */
+    public void letGo() {
+        site = OPEN;
+    }
+
     /**
      * Prepares a new tree. {@code room} is the closeness of neighbours in each sector (0 open, 1 closed forest), or
      * null for a tree in the open; (leanX, leanZ) an extra lean (blocks per block of height) from wind or a slope.
