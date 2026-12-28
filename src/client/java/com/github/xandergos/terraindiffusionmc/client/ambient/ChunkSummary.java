@@ -87,7 +87,7 @@ public final class ChunkSummary {
     /** A sea column at the shore; (nx, nz) points from the water to the land beside it. */
     public void addSeaEdge(int cell, double x, double y, double z, float nx, float nz) {
         add(cell, SEA, 1f);
-        addPos(cell, SEA_X, 1f, x, y, z);
+        addPos(cell, SEA_X, 1f, x - (cx << 4), y, z - (cz << 4));   // (from the chunk's corner, as in add)
         add(cell, SEA_NX, nx);
         add(cell, SEA_NZ, nz);
     }

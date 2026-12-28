@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import com.github.xandergos.terraindiffusionmc.village.building.Signs;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -10,6 +11,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -18,9 +20,11 @@ import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.WallHangingSignBlock;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
@@ -50,6 +54,16 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             SettlementVeto.ready(minX, minZ);
         } catch (RuntimeException e) {
             LOG.warn("Settlement planning failed at chunk {}, {}", minX >> 4, minZ >> 4, e);
+        }
+    }
+
+    /** At the end of a chunk's decoration: what trees that grow there later must know is written down with the chunk. */
+    public static void after(ChunkAccess chunk) {
+        if (!SettlementIndex.enabled()) return;
+        try {
+            ClearAir.note(chunk);
+        } catch (RuntimeException e) {
+            LOG.warn("The ways in chunk {}, {} could not be written down", chunk.getPos().x(), chunk.getPos().z(), e);
         }
     }
 
@@ -140,10 +154,13 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             set(x, y, z, state);
             if (!(level.getBlockEntity(pos.set(x, y, z)) instanceof SignBlockEntity e)) return;
             SignText t = new SignText();
-            for (int i = 0; i < Math.min(4, lines.length); i++) t = t.setMessage(i, Component.literal(lines[i]));
+            for (int i = 0; i < Math.min(4, lines.length); i++) t = t.setMessage(i, lines[i].startsWith(Signs.KEY) ? Component.translatable(lines[i]) : Component.literal(lines[i]));
+            String wood = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+            if (wood.startsWith("spruce") || wood.startsWith("dark_oak") || wood.startsWith("mangrove")) t = t.setColor(DyeColor.WHITE);
             // written in as saved data: setText and setWaxed would send an update through a level, and while the chunk is being made there is none
             TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
             out.store("front_text", SignText.DIRECT_CODEC, t);
+            if (state.getBlock() instanceof WallHangingSignBlock) out.store("back_text", SignText.DIRECT_CODEC, t);   // it is read from both ends of the street
             out.putBoolean("is_waxed", true);
             e.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), out.buildResult()));
         }
@@ -216,12 +233,14 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
 
         @Override
         public void spawnAnimal(double x, double y, double z, String type) {
-            var et = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.fromNamespaceAndPath("minecraft", type));
+            boolean leads = type.equals("pillager_captain");
+            var et = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.fromNamespaceAndPath("minecraft", leads ? "pillager" : type));
             if (et == null) return;
             var e = et.create(level.getLevel(), EntitySpawnReason.STRUCTURE);
             if (!(e instanceof net.minecraft.world.entity.Mob m)) return;
             BlockPos at = BlockPos.containing(x, y, z);
             m.snapTo(x, y, z, (float) (Math.floorMod((long) (x * 37 + z * 11), 360L)), 0f);
+            if (leads && m instanceof net.minecraft.world.entity.monster.PatrollingMonster p) p.setPatrolLeader(true);   // finalizeSpawn gives a leader his banner
             m.finalizeSpawn(level, level.getCurrentDifficultyAt(at), EntitySpawnReason.STRUCTURE, null);
             m.setPersistenceRequired();
             level.addFreshEntityWithPassengers(m);

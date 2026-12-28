@@ -113,6 +113,18 @@ public final class NatureScene {
     private record Rated(NatureSpot spot, Voice old, float level) {
     }
 
+    /** Of the sounds a player lets play at once this share are places: their pieces overlap for a second of four. */
+    private static final float SHARE = 0.7f;
+
+    /**
+     * How many places are heard beside the wind in the ears and the wind over the land, where {@code most} sounds may play at once
+     * and the surf and the water's edge have {@code taken} of them. The surf goes first: beside it one place is left, by a lake
+     * two, elsewhere never fewer than three.
+     */
+    public static int places(int most, int taken) {
+        return Math.max(Math.max(1, 3 - taken / 3), Math.round(SHARE * most) - 2 - taken);
+    }
+
     /**
      * Chooses the places that are heard now: the loudest at the ear in the mean wind and its gusts, each family no more than its
      * share, {@code most} in all. One that is heard goes on under the place it is at now.

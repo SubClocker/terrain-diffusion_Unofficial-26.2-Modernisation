@@ -62,7 +62,11 @@ final class KeptTrees {
     private static String[] kind(KeptTree k) {
         Things.Planting p = k.p;
         boolean heads = !p.old() && (p.use() == Things.Use.SQUARE || p.use() == Things.Use.STREET || p.use() == Things.Use.YARD);
-        if (k.water && !p.old() && p.use() != Things.Use.ORCHARD && p.use() != Things.Use.AVENUE && SettlementIndex.unit(SettlementIndex.mix(p.seed(), 71, 5)) < 0.6)
+        if (k.pit && !p.old()) {
+            String form = street(p.kind());
+            if (form != null) return new String[]{kind(p.kind(), true)[0], form};
+        }
+        if (k.water && !k.pit && !p.old() && p.use() != Things.Use.ORCHARD && p.use() != Things.Use.AVENUE && SettlementIndex.unit(SettlementIndex.mix(p.seed(), 71, 5)) < 0.6)
             switch (p.kind()) {
                 case PLANE, LINDEN, OAK, WALNUT, CHESTNUT, POPLAR, BIRCH, APPLE, PEAR, CHERRY -> {
                     return kind(Things.Tree.WILLOW, heads);
@@ -71,6 +75,18 @@ final class KeptTrees {
                 }
             }
         return kind(p.kind(), heads);
+    }
+
+    /** The form of a kind that is trained up beside the wheels, null: it grows high enough as it is, or never does. */
+    private static String street(Things.Tree k) {
+        return switch (k) {
+            case LINDEN -> "linden_street";
+            case PLANE -> "plane_street";
+            case CHERRY -> "cherry_street";
+            case PEAR -> "pear_street";
+            case MULBERRY -> "mulberry_street";
+            default -> null;
+        };
     }
 
     /** Trees that can stand for each other. */
@@ -98,7 +114,13 @@ final class KeptTrees {
         return to;
     }
 
-    private static float stands(Things.Tree k, float[] climate) {
+    /** How high the tallest of a kind get in the paving of a street. */
+    static float tallest(Things.Tree k) {
+        String form = street(k);
+        return TreeForm.get(form != null ? form : kind(k, true)[1]).hHi;
+    }
+
+    static float stands(Things.Tree k, float[] climate) {
         FloraCatalogue.Species s = FloraCatalogue.get().byId(kind(k, false)[0]);
         return s == null ? 0f : s.tended(climate[1], climate[2], climate[3]);
     }
@@ -121,7 +143,7 @@ final class KeptTrees {
             sum += d;
             least = Math.min(least, d);
         }
-        float wide = Math.min(sum / 8, least + 2f) + 0.6f, lowest = Math.min(full, p.clear() + (p.old() ? 5f : 2.6f));
+        float wide = Math.min(sum / 8, least + 2f) + 0.6f, lowest = Math.min(full, k.pit ? 9.5f : p.clear() + (p.old() ? 5f : 2.6f));
         while (full > lowest && f.crown(full, f.radiusOpen) > wide) full = Math.max(lowest, full * 0.95f);
         boolean stout = p.old() && full < 0.8f * f.hLo && f.arch == TreeForm.Arch.SPREADING;
         if (p.use() == Things.Use.ORCHARD && !palm(p.kind())) full = Math.min(full, ORCHARD_TOP - 0.5f);
@@ -129,7 +151,7 @@ final class KeptTrees {
         if (p.use() == Things.Use.WALL) full = Math.min(p.room() - 0.6f, 3.3f + 1.4f * (float) u);
         float height = full, years;
         if (p.age() == Things.Age.YOUNG) {
-            height = Math.max(Math.min(full, 2.5f), full * (float) (0.4 + 0.25 * v));
+            height = Math.max(Math.min(full, k.pit ? 8.5f : 2.5f), full * (float) (0.4 + 0.25 * v));
             years = TreeLife.yearsAt(f, height, full);
         } else if (p.old()) years = Math.max(f.years * 1.2f, f.life * (float) (0.3 + 0.12 * v));
         else years = Math.min(0.5f * f.life, f.years * (float) (1.05 + 0.5 * v));

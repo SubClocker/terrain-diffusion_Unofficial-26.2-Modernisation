@@ -49,7 +49,7 @@ public final class NatureSpot {
                 for (int g = 0; g < NatureGroup.SCANNED; g++) {
                     float w = s.weight(c, g);
                     if (w <= 0f || near > groups[g].reach * groups[g].reach) continue;
-                    double x = (s.cx << 4) + s.of(c, g, 1) / w, y = s.of(c, g, 2) / w, z = (s.cz << 4) + s.of(c, g, 3) / w;
+                    double x = (s.cx << 4) + (double) s.of(c, g, 1) / w, y = s.of(c, g, 2) / w, z = (s.cz << 4) + (double) s.of(c, g, 3) / w;
                     float d = (float) Math.sqrt((x - ex) * (x - ex) + (y - ey) * (y - ey) + (z - ez) * (z - ez)), reach = groups[g].reach + 6;
                     if (d > reach) continue;
                     if (cells.get(g) == null) cells.set(g, new ArrayList<>());

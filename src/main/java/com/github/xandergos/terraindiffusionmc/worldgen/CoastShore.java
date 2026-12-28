@@ -61,12 +61,12 @@ public final class CoastShore {
 
     /** Patch noise (-1..1) of the grey dune and shingle mixes, ~14 blocks. */
     public static float patch(int x, int z) {
-        return PATCH.GetNoise((float) x, (float) z);
+        return PATCH.at(x, z);
     }
 
     /** Where the drift line holds anything (about half of it: real wrack lies in broken lengths). */
     public static boolean wrackPatch(int x, int z) {
-        return WRACK.GetNoise((float) x, (float) z) > 0.0f;
+        return WRACK.at(x, z) > 0.0f;
     }
 
     /** A hash in [0, 1) of a column and a salt. */
@@ -98,6 +98,8 @@ public final class CoastShore {
         boolean volc = (word & CoastStep.BIT_VOLCANIC) != 0;
         boolean shingle = (word & CoastStep.BIT_SHINGLE) != 0;
         int clim = CoastStep.climate(word);
+        // the old dunes behind a beach are of its sand
+        BlockState sand = !volc ? SAND : d == 0 && hash01(x, z, 3) < 0.45f ? BLACKSTONE : GRAVEL, stone = volc ? GRAVEL : SANDSTONE;
         switch (zone) {
             case CoastStep.NEARSHORE:
                 if (d > 2) return null;
@@ -121,24 +123,24 @@ public final class CoastShore {
                 if (d > 4) return null;
                 float n = patch(x, z) + 0.25f * (hash01(x, z, 7) - 0.5f);
                 if (d == 0) {
-                    if (clim == CoastStep.CL_ARID) return n < -0.5f ? COARSE : SAND;
+                    if (clim == CoastStep.CL_ARID) return n < -0.5f ? COARSE : sand;
                     if (n > 0.05f) return GRASS;
                     if (n < -0.5f) return COARSE;
-                    return SAND;
+                    return sand;
                 }
                 if (d == 1 && n > 0.05f && clim != CoastStep.CL_ARID) return DIRT;
-                return d >= 4 ? SANDSTONE : SAND;
+                return d >= 4 ? stone : sand;
             }
             case CoastStep.SHRUB: {
                 if (d > 4) return null;
                 float n = patch(x, z) + 0.25f * (hash01(x, z, 7) - 0.5f);
                 if (d == 0) {
-                    if (clim == CoastStep.CL_ARID) return n < -0.3f ? COARSE : SAND;
+                    if (clim == CoastStep.CL_ARID) return n < -0.3f ? COARSE : sand;
                     if (n > -0.4f) return GRASS;
-                    return SAND;
+                    return sand;
                 }
                 if (d == 1 && n > -0.4f && clim != CoastStep.CL_ARID) return DIRT;
-                return d >= 4 ? SANDSTONE : SAND;
+                return d >= 4 ? stone : sand;
             }
             case CoastStep.WRACK:
                 // a few patches of shell grit and pebbles (at most ~15 % of the line)

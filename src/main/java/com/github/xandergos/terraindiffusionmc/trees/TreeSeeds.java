@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.SeedlingBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
+import com.github.xandergos.terraindiffusionmc.village.ClearAir;
 import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
@@ -252,7 +253,7 @@ public final class TreeSeeds {
         if (random.nextFloat() > 0.3f || !here.canBeReplaced() || refusal(seed, level, p) != null || fit(seed, level, p).value() < 0.3f) return;
         TreeRecord.Trees there = level.getChunkAt(p).getAttached(LivingTrees.TREES);
         int home = there == null ? 0 : there.home;
-        if (there != null && there.list.size() > home + home / 4 + 2 || TreeLife.crowded(level, p) || !TreeLife.wild(level, p)) return;
+        if (there != null && there.list.size() > home + home / 4 + 2 || TreeLife.crowded(level, p) || !TreeLife.free(level, p, ClearAir.near(level))) return;
         sow(level, p, seed, false);
     }
 

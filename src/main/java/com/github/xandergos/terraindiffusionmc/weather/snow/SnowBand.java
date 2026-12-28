@@ -43,6 +43,8 @@ public final class SnowBand {
     final Snow17.State[] s = new Snow17.State[KINDS];
     /** Snow on the tree crowns (mm). */
     float crown;
+    /** Snow that fell since the end of last summer (mm of water), whatever became of it; less than 0: not known. */
+    float fallen;
     /** Rain and melt water that left the snow in the last step, per kind (mm/h). */
     final float[] melt = new float[KINDS];
 
@@ -109,7 +111,9 @@ public final class SnowBand {
             if (st.we > WE_MAX) Snow17.adjust(st, p[k], WE_MAX);   // its density kept
             melt[k] = st.rm / hours;
         }
-        crown = crown(crown, ta, ta <= p[0].pxtemp ? pxi : 0f, FOREST_WIND * wind, hours);
+        float snow = ta <= p[0].pxtemp ? pxi : 0f;
+        if (fallen >= 0f) fallen += snow;
+        crown = crown(crown, ta, snow, FOREST_WIND * wind, hours);
     }
 
     /** Snow on evergreen crowns after a step with {@code snow} mm of snowfall at ta degC and {@code wind} m/s among them. */

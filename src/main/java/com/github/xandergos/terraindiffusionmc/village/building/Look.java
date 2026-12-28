@@ -88,8 +88,8 @@ final class Look {
     /** Brackets under jetties (upturned stairs), shutters, the blank wall against a neighbour, the foot of a limed wall. */
     BlockState bracket, shutter;
     Paint party, foot;
-    /** Level timbers laid into the rubble walls. */
-    boolean tie;
+    /** A course of bricks laid level through the rubble walls above the openings. */
+    Paint courses;
     /** Frame of a plastered wall: 0 posts between the windows, 1 corner posts only, 2 posts and a rail under the windows. */
     int framing;
     /** The gables of a plastered house are boarded. */
@@ -143,7 +143,7 @@ final class Look {
         if (bracket == null) bracket = B(frameWood + "_stairs");
         if (shutter == null) shutter = trap;
         calm();
-        if (party == null) party = infill == null || above == Wall.LATTICE ? stone : infill;
+        if (party == null) party = infill == null || above == Wall.LATTICE || above == Wall.STONE ? stone : infill;
         if (single == null) single = above;
         if (foot == null) foot = plinth;
         arch = above == Wall.LIME ? B("smooth_quartz_stairs") : p.dressedStairs();
@@ -246,7 +246,7 @@ final class Look {
     private void wash(int choice, String... tints) {
         double q = k.roll(choice), plain = wealth == 2 ? 0.25 : 0.5;   // colour costs money
         int i = (int) (Math.max(0, q - 0.5) / 0.5 * tints.length);
-        if (q < plain || wealth == 0) { infill = q < 0.25 ? f.mix("calcite", "smooth_quartz", 18) : f.mix("smooth_quartz", "calcite", 6 + age * 14); infillSlab = B("smooth_quartz_slab"); }
+        if (q < plain || wealth == 0) { infill = q < 0.25 ? Frame.plain(B("calcite")) : f.limed(6 + age * 14); infillSlab = B("smooth_quartz_slab"); }
         else { infill = Frame.plain(B(tints[i])); infillSlab = B(tints[i].endsWith("sandstone") ? tints[i] + "_slab" : "smooth_quartz_slab"); }
     }
 
@@ -290,7 +290,8 @@ final class Look {
     private void wetHills() {
         timber("dark_oak", "spruce");
         rubble();
-        above = Wall.LATTICE;
+        double wall = k.roll(480);
+        above = wall < 0.68 ? Wall.LATTICE : wall < 0.9 ? Wall.BOARDS : Wall.STONE;
         single = chance(8, 0.6) ? Wall.LATTICE : Wall.BOARDS;
         hip = 0.72; half = 0.16;
         boolean white = wealth > 0 && chance(9, 0.75);
@@ -304,7 +305,7 @@ final class Look {
         }
         double fill = k.roll(43);
         lattice = B(fill < 0.5 ? "ladder" : "dark_oak_fence");   // close-set thin timbers or a stronger grid
-        infill = fill % 0.5 < 0.35 ? f.mix("smooth_quartz", "calcite", 20 + age * 30) : f.mix("diorite", "calcite", 30);   // limed, or the bare stones in their mortar
+        infill = fill % 0.5 < 0.35 ? f.limed(20 + age * 30) : f.mix("diorite", "calcite", 30);   // limed, or the bare stones in their mortar
         infillSlab = B("smooth_quartz_slab");
         glass(chance(10, 0.6));
         tiles(B("dark_oak_slab"));
@@ -315,6 +316,7 @@ final class Look {
         timber("dark_oak", "dark_oak");
         rubble();
         above = chance(11, 0.8) ? Wall.BOARDS : Wall.PLASTER;
+        if (k.roll(480) > 0.88) above = Wall.STONE;
         if (above == Wall.PLASTER) wash(44, "smooth_sandstone", "white_terracotta", "smooth_sandstone", "pink_terracotta");
         else if (chance(45, 0.35)) { board = B(pick(46, "spruce_planks", "spruce_planks", "stripped_dark_oak_wood")); boards = Frame.plain(board); boardSlab = B("spruce_slab"); }
         single = chance(12, 0.5) ? Wall.STONE : Wall.BOARDS;
@@ -326,7 +328,7 @@ final class Look {
         floor = floorUp = Frame.plain(B("spruce_planks"));
         boardStair = B("spruce_stairs");
         party = f.mix("cobblestone", "bricks", 22, "andesite", 15);
-        tie = chance(14, 0.45);
+        if (chance(14, 0.45)) courses = f.mix("bricks", "granite", 12);
     }
 
     private void inland() {
@@ -345,7 +347,7 @@ final class Look {
     private void highland() {
         timber("spruce", "spruce");
         rubble();
-        above = chance(19, 0.6) ? Wall.LOGS : Wall.BOARDS;
+        above = k.roll(480) > 0.84 ? Wall.STONE : chance(19, 0.6) ? Wall.LOGS : Wall.BOARDS;
         single = chance(20, 0.45) ? Wall.STONE : Wall.LOGS;
         log = B(age > 0.5 ? "spruce_log" : "stripped_spruce_log");
         post = B("spruce_log");
@@ -362,7 +364,7 @@ final class Look {
         timber(p.wood().equals("spruce") ? "spruce" : "oak", "oak");
         rubble();
         above = single = below = Wall.LIME;
-        infill = f.mix("smooth_quartz", "calcite", 8 + age * 14);
+        infill = f.limed(8 + age * 14);
         infillSlab = B("smooth_quartz_slab");
         if (wealth > 0 && chance(49, 0.25)) infill = Frame.plain(B(pick(50, "smooth_sandstone", "white_terracotta")));
         foot = Frame.plain(B(pick(24, "light_blue_terracotta", "blue_terracotta", "brown_terracotta", "yellow_terracotta", "terracotta", "light_blue_terracotta")));
@@ -453,8 +455,11 @@ final class Look {
         rubble();
         above = single = below = Wall.MUD;
         boolean sand = p.stone().equals("sandstone") || p.rock() == com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.SANDSTONE;
-        infill = sand ? f.mix("smooth_sandstone", "sandstone", 10 + age * 25) : f.mix(chance(30, 0.5) ? "packed_mud" : "mud_bricks", "mud_bricks", 10, "packed_mud", 10 + age * 14);
-        if (wealth == 2 && chance(31, 0.5)) infill = f.mix("calcite", "smooth_sandstone", age * 12);
+        double wall = k.roll(506);   // clay from the river where the hills are of sandstone, or the stone itself
+        boolean dressed = sand && wall > 0.82;
+        sand &= wall < 0.6 || dressed;
+        infill = dressed ? f.mix("sandstone", "smooth_sandstone", 20, "cut_sandstone", 12) : sand ? f.mix("smooth_sandstone", "sandstone", 10 + age * 25) : f.mix(chance(30, 0.5) ? "packed_mud" : "mud_bricks", "mud_bricks", 10, "packed_mud", 10 + age * 14);
+        if (wealth > 0 && chance(31, wealth == 2 ? 0.5 : 0.2)) infill = f.mix("calcite", "smooth_sandstone", age * 12);
         infillSlab = B(sand ? "smooth_sandstone_slab" : "mud_brick_slab");
         foot = stone;
         flat = true;

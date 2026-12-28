@@ -43,8 +43,6 @@ import java.util.Locale;
  */
 public final class NatureSounds {
     private static final int CHOOSE_EVERY = 10, HIDDEN_EVERY = 10, HIDDEN_A_TICK = 3;
-    /** Of the sounds a player lets play at once this share are places: their pieces overlap for a second of four. */
-    private static final float PLACES = 0.7f;
     private static final int EVENTS = 6;
 
     private static final NatureScene SCENE = new NatureScene(System.nanoTime());
@@ -174,7 +172,7 @@ public final class NatureSounds {
         if (ticks % CHOOSE_EVERY == 1) {
             settings(mc);
             weather(mc, level, player);
-            SCENE.choose(spots(), EAR, AIR, WEATHER, Math.max(3, Math.round(PLACES * ClientSettings.ambientMaxSources()) - 2 - taken));
+            SCENE.choose(spots(), EAR, AIR, WEATHER, NatureScene.places(ClientSettings.ambientMaxSources(), taken));
         }
         hidden(level);
         SCENE.step(EAR, AIR, WEATHER, dt);
@@ -221,7 +219,7 @@ public final class NatureSounds {
         for (NatureVoices.Piece p : SCENE.voices.over) if (p.handle instanceof Playing q) q.end();
         events.removeIf(q -> q.isStopped() || q.life > 5 && !sounds.isActive(q));
         for (NatureVoices.Play p : SCENE.voices.plays) {
-            if (events.size() >= EVENTS || channels() + AmbientSoundHandler.playing() >= ClientSettings.ambientMaxSources() + 2) break;
+            if (events.size() >= EVENTS || AmbientSoundHandler.full()) break;
             Playing q = new Playing(p.kind(), p.variant(), p.group());
             q.set(p.x(), p.y(), p.z(), p.gain(), p.pitch(), !placed);
             if (placed) SoundPhysicsLink.start(q);
@@ -400,8 +398,10 @@ public final class NatureSounds {
         return out;
     }
 
-    /** Pieces and events that play now. */
-    static int channels() {
-        return SCENE.voices.channels() + events.size();
+    /** What plays now, a piece that fades into the next counted once. */
+    static int apart() {
+        int n = events.size();
+        for (NatureVoices.Source s : SCENE.voices.sources) if (!s.pieces.isEmpty()) n++;
+        return n;
     }
 }

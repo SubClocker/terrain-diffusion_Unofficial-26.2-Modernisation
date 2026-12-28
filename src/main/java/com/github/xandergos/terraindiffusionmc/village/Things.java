@@ -4,6 +4,8 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.*;
@@ -21,6 +23,22 @@ final class Things {
 
     static BlockState s(Block b) {
         return b.defaultBlockState();
+    }
+
+    /** The stairs that go with a slab. */
+    static BlockState stairs(BlockState slab) {
+        Identifier id = slab == null ? null : Identifier.withDefaultNamespace(BuiltInRegistries.BLOCK.getKey(slab.getBlock()).getPath().replace("_slab", "_stairs"));
+        return id != null && BuiltInRegistries.BLOCK.containsKey(id) && BuiltInRegistries.BLOCK.getValue(id) instanceof net.minecraft.world.level.block.StairBlock ? BuiltInRegistries.BLOCK.getValue(id).defaultBlockState() : s(Blocks.COBBLESTONE_STAIRS);
+    }
+
+    /** The whole block of a kind of stairs. */
+    static BlockState whole(BlockState stairs) {
+        String s = BuiltInRegistries.BLOCK.getKey(stairs.getBlock()).getPath().replace("_stairs", "");
+        for (String n : new String[]{s + "s", s, s + "_planks"}) {
+            Identifier id = Identifier.withDefaultNamespace(n);
+            if (BuiltInRegistries.BLOCK.containsKey(id)) return BuiltInRegistries.BLOCK.getValue(id).defaultBlockState();
+        }
+        return s(Blocks.COBBLESTONE);
     }
 
     static BlockState b(String name) {
@@ -292,6 +310,16 @@ final class Things {
 
     // ================================================================================================= road signs
 
+    /** A distance on foot that is only known to within {@code about} blocks, as people say it; exact ones as {@link #distance(double)} has them. */
+    static String distance(double blocks, double about) {
+        if (about <= 0) return distance(blocks);
+        long parts = Math.round(blocks / about);
+        double km = Math.max(1, parts) * about / 1000;
+        String say = parts < 1 ? "under " : "about ";   // a town may stand five kilometres from where it is listed: no "about 5 km" to one round the corner
+        if (km < 1) return say + Math.round(km * 1000) + " m";
+        return say + (km % 1 == 0 ? Long.toString((long) km) : String.format(java.util.Locale.ROOT, "%.1f", km)) + " km";
+    }
+
     /** Rounded name of a distance on foot: a block is a metre. */
     static String distance(double blocks) {
         if (blocks < 950) return Math.max(50, Math.round(blocks / 50) * 50) + " m";
@@ -299,8 +327,8 @@ final class Things {
         return km < 9.95 ? String.format(java.util.Locale.ROOT, "%.1f km", km) : Math.round(km) + " km";
     }
 
-    /** Where a road goes: name, blocks, compass angle of the road from the post (0 east, pi/2 south). */
-    record Way(String name, double blocks, double angle) {
+    /** Where a road goes: name, blocks, to within how many that is known, compass angle of the road from the post (0 east, pi/2 south). */
+    record Way(String name, double blocks, double about, double angle) {
     }
 
     /**
@@ -318,7 +346,7 @@ final class Things {
                 for (int j = 0; j < 2 && 2 * k + j < ways.size(); j++) {
                     Way w = ways.get(2 * k + j);
                     t[2 * j] = arrow(f, w.angle, w.name);
-                    t[2 * j + 1] = distance(w.blocks);
+                    t[2 * j + 1] = distance(w.blocks, w.about);
                 }
                 l.o.sign(x + f.getStepX(), y + boards - k, z + f.getStepZ(), b(wood(p) + "_wall_sign").setValue(WallSignBlock.FACING, f), t);
             }
@@ -335,11 +363,16 @@ final class Things {
 
     /** Name board at the way into a small place: a post on a stone, a board, facing {@code f}. */
     static void nameBoard(Layout l, int x, int z, int y, Direction f, String name, Palette p) {
+        nameBoard(l, x, z, y, f, name, "", p);
+    }
+
+    /** The same with a word below the name on what stands there. */
+    static void nameBoard(Layout l, int x, int z, int y, Direction f, String name, String what, Palette p) {
         l.o.set(x, y, z, p.dressed());
         l.o.set(x, y + 1, z, p.strippedLog());
         l.o.set(x, y + 2, z, p.roofSlab());
         BlockState w = b(wood(p) + "_wall_sign");
-        l.o.sign(x + f.getStepX(), y + 1, z + f.getStepZ(), w.setValue(WallSignBlock.FACING, f), "", name, "", "");
+        l.o.sign(x + f.getStepX(), y + 1, z + f.getStepZ(), w.setValue(WallSignBlock.FACING, f), "", name, what, "");
         mark(l, x, z);
     }
 
@@ -382,7 +415,7 @@ final class Things {
      */
     static void gate(Layout l, int x, int z, int y, Direction along, int half, String name, Palette p, boolean stone, boolean walls, long seed) {
         Direction r = along.getClockWise();
-        int in = half + 1, clear = 4 + (half > 2 ? 1 : 0);
+        int in = half + 1, clear = 5;   // (a loaded wagon is four high, and the lantern hangs below the beam)
         for (int side = -1; side <= 1; side += 2)
             for (int a = in; a <= in + 1; a++)
                 for (int d = -1; d <= 1; d++) {
@@ -587,6 +620,11 @@ final class Things {
     record Planting(int x, int y, int z, Tree kind, Age age, Use use, int room, int clear, long seed) {
         boolean old() {
             return age == Age.OLD;
+        }
+
+        /** Whether the trunk fills two blocks each way. */
+        boolean thick() {
+            return kind == Tree.PLANE && old();
         }
     }
 

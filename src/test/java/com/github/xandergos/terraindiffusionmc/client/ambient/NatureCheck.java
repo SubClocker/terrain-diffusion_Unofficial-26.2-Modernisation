@@ -262,6 +262,8 @@ public class NatureCheck {
         }
         double us = (cpu() - t0) / 1e3 / 12000;
         check(sum / 12000 < 10 && most <= 14, "with ten sounds allowed and everything around, %.1f play on average, %d at most, and %.1f events a second", sum / 12000, most, events / 600.0);
+        check(NatureScene.places(10, 0) == 5 && NatureScene.places(10, 2) == 3 && NatureScene.places(10, 3) == 2 && NatureScene.places(10, 11) == 1 && NatureScene.places(4, 0) == 3,
+                "of ten sounds five are places far from water, %d at a brook, %d by a lake, %d beside the surf", NatureScene.places(10, 2), NatureScene.places(10, 3), NatureScene.places(10, 11));
         check(us < 60, "a tick costs %.1f us of the processor", us);
     }
 

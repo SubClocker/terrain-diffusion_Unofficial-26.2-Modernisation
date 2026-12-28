@@ -131,7 +131,7 @@ public final class PatternedGround {
             for (int dx = 0; dx < 16; dx++) {
                 int x = cx + dx, z = cz + dz;
                 // bilinear weights of the four anchors around the column
-                float fxA = (x - ANCHOR / 2f) / ANCHOR - ax0, fzA = (z - ANCHOR / 2f) / ANCHOR - az0;
+                float fxA = (float) ((x - ANCHOR / 2.0) / ANCHOR - ax0), fzA = (float) ((z - ANCHOR / 2.0) / ANCHOR - az0);
                 int i0 = (int) Math.floor(fxA), j0 = (int) Math.floor(fzA);
                 float tx = fxA - i0, tz = fzA - j0;
                 Anchor a00 = an[j0 * 3 + i0], a10 = an[j0 * 3 + i0 + 1], a01 = an[(j0 + 1) * 3 + i0], a11 = an[(j0 + 1) * 3 + i0 + 1];
@@ -194,7 +194,7 @@ public final class PatternedGround {
 
         /** Writes the fall direction (x, z) and the gradient magnitude at column (x, z) of the chunk into out. */
         public void at(int x, int z, float[] out) {
-            float fxA = (x - ANCHOR / 2f) / ANCHOR - ax0, fzA = (z - ANCHOR / 2f) / ANCHOR - az0;
+            float fxA = (float) ((x - ANCHOR / 2.0) / ANCHOR - ax0), fzA = (float) ((z - ANCHOR / 2.0) / ANCHOR - az0);
             int i0 = Math.max(0, Math.min(1, (int) Math.floor(fxA))), j0 = Math.max(0, Math.min(1, (int) Math.floor(fzA)));
             float tx = fxA - i0, tz = fzA - j0;
             int o = j0 * 3 + i0;

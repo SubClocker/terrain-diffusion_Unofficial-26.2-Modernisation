@@ -160,9 +160,20 @@ public final class AmbientSoundHandler {
         return ClientSettings.ambientSurf() / 100f * AmbientMix.overlap(mode, c);
     }
 
-    /** Sounds of the surf that play now, of those a player lets play at once. */
+    /** What the surf and the water's edge take of the sounds a player lets play at once; the wind and the rivers have the rest. */
     private static int taken() {
-        return emitters.size() + surfLoops();
+        int edge = 0;
+        for (Emitter e : SHORE_LOOPS) if (e != null) edge++;
+        // (the laps on still water come as they come, those at a river's bank wait their turn)
+        return emitters.size() + surfLoops() + edge + (edge > 0 && bank == 1f ? 1 : 0);
+    }
+
+    /** What the sounds of the water's edge are multiplied by here: 1 but for the bank of a river. */
+    private static float bank = 1f;
+
+    /** Whether as many sounds play as a player lets play at once, a piece that fades into the next counted once. */
+    static boolean full() {
+        return NatureSounds.apart() + playing() >= ClientSettings.ambientMaxSources();
     }
 
     /** All sounds of the surf and the shore that play now. */
@@ -431,9 +442,7 @@ public final class AmbientSoundHandler {
                 e.direct = true;
                 e.wide = 6;   // (a stretch of the crest or the shore, for Sound Physics)
                 e.targetPitch = l.pitch * low;
-                e.physics = SoundPhysicsLink.at(l.x, l.y, l.z);
-                e.snap(l.x, l.y, l.z);
-                SoundPhysicsLink.start(e);
+                placed(e, l.x, l.y, l.z);
                 if (sounds.play(e) == SoundEngine.PlayResult.NOT_STARTED) {
                     retryAt[AmbientMix.Cat.SURF.ordinal()] = (int) Math.min(Integer.MAX_VALUE, ticks + RETRY_TICKS);
                     continue;
@@ -447,7 +456,7 @@ public final class AmbientSoundHandler {
             // (what stands in the way holds back the high sounds more than the low ones: behind a dune the roar is left)
             e.target = l.kind == SurfVoices.RUSH ? v * e.walled() : v;
             e.targetPitch = l.pitch * low;
-            e.audible = e.target * e.occGain;
+            e.audible = e.target * e.walled();
             // a loop that has been silent for some waves' time gives its channel back
             e.quiet = v < AmbientMix.MIN_AUDIBLE ? e.quiet + 1 : 0;
             if (e.quiet > 300) {
@@ -471,9 +480,8 @@ public final class AmbientSoundHandler {
                 default -> WeatherSounds.AMBIENT_SURF_SLAP;
             }, SoundSource.AMBIENT, false, false);
             b.targetPitch = p.pitch() * low;
-            b.snap(p.x(), p.y(), p.z());
             b.fixed(v);
-            SoundPhysicsLink.start(b);
+            placed(b, p.x(), p.y(), p.z());
             if (sounds.play(b) != SoundEngine.PlayResult.NOT_STARTED) breaks.add(b);
         }
     }
@@ -488,7 +496,7 @@ public final class AmbientSoundHandler {
         var ear = mc.gameRenderer.mainCamera().position();
         List<SurfSound.Edge> now = !on || underwater ? List.of() : edges;
         int[] ground = GROUND;
-        float bank = 1f;   // (more only where a river flows)
+        bank = 1f;
         if (!now.isEmpty()) {
             for (int i = 0; i < Math.min(2, now.size()); i++) ground[i] = ShoreEdges.groundAt(level, now.get(i).x(), now.get(i).y() - 0.2, now.get(i).z());
         } else if (on && !underwater) {
@@ -517,9 +525,7 @@ public final class AmbientSoundHandler {
                 e.direct = true;
                 e.wide = 6;   // (a stretch of the crest or the shore, for Sound Physics)
                 e.targetPitch = l.pitch;
-                e.physics = SoundPhysicsLink.at(l.x, l.y, l.z);
-                e.snap(l.x, l.y, l.z);
-                SoundPhysicsLink.start(e);
+                placed(e, l.x, l.y, l.z);
                 if (sounds.play(e) == SoundEngine.PlayResult.NOT_STARTED) {
                     retryAt[AmbientMix.Cat.SURF.ordinal()] = (int) Math.min(Integer.MAX_VALUE, ticks + RETRY_TICKS);
                     continue;
@@ -532,7 +538,7 @@ public final class AmbientSoundHandler {
             e.physics = SoundPhysicsLink.at(l.x, l.y, l.z);
             e.target = v;
             e.targetPitch = l.pitch * (underwater ? 0.8f : 1f);
-            e.audible = v * e.occGain;
+            e.audible = v * e.walled();
             e.quiet = v < QUIET ? e.quiet + 1 : 0;
             if (e.quiet > 200) {
                 e.fading = true;
@@ -544,7 +550,7 @@ public final class AmbientSoundHandler {
             Emitter near = SHORE_LOOPS[1] == null || SHORE_LOOPS[0] != null && dist(SHORE_LOOPS[0].tx, 0, SHORE_LOOPS[0].tz, p.x(), 0, p.z())
                     < dist(SHORE_LOOPS[1].tx, 0, SHORE_LOOPS[1].tz, p.x(), 0, p.z()) ? SHORE_LOOPS[0] : SHORE_LOOPS[1];
             float v = p.gain() * g * (near == null ? 1f : near.walled()) * bank;
-            if (v < QUIET) continue;
+            if (v < QUIET || bank > 1f && full()) continue;
             Emitter b = new Emitter(AmbientMix.Cat.SURF, 0, switch (p.kind()) {
                 case ShoreVoices.LAP -> WeatherSounds.AMBIENT_SHORE_LAP;
                 case ShoreVoices.DRIP -> WeatherSounds.AMBIENT_SHORE_DRIP;
@@ -552,11 +558,17 @@ public final class AmbientSoundHandler {
                 default -> WeatherSounds.AMBIENT_SHORE_GURGLE;
             }, SoundSource.AMBIENT, false, false);
             b.targetPitch = p.pitch();
-            b.snap(p.x(), p.y(), p.z());
             b.fixed(v);
-            SoundPhysicsLink.start(b);
+            placed(b, p.x(), p.y(), p.z());
             if (sounds.play(b) != SoundEngine.PlayResult.NOT_STARTED) laps.add(b);
         }
+    }
+
+    /** Puts one of the drawn surf's sounds in its place, with Sound Physics where that mod is to work on it. */
+    private static void placed(Emitter e, double x, double y, double z) {
+        e.physics = SoundPhysicsLink.at(x, y, z);
+        e.snap(x, y, z);
+        SoundPhysicsLink.start(e);
     }
 
     private static final int[] GROUND = {0, 0};

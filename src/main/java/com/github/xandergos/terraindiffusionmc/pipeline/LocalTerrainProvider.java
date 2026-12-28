@@ -137,7 +137,7 @@ public final class LocalTerrainProvider {
      * Single thread for pipeline.get() so MemoryTileStore is not accessed concurrently. Its queue is
      * ordered by {@link Job#priority}, then by arrival: what a person is waiting to see (the explorer,
      * the spawn search) and a change of world go first, then the game's tiles and the weather's
-     * climate requests in the order they came. Every job is a function of the world alone, so the
+     * climate requests in the order they came; the distant view ({@link Wish#background}) comes last. Every job is a function of the world alone, so the
      * order changes how long each waits and nothing else.
      */
     private static final java.util.concurrent.ThreadPoolExecutor INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
@@ -147,7 +147,7 @@ public final class LocalTerrainProvider {
         return t;
     });
     /** {@link Job} priorities: lower runs first. */
-    private static final int INTERACTIVE = 0, TILE = 1, BEHIND = 2;
+    private static final int INTERACTIVE = 0, TILE = 1, BEHIND = 2, BACKGROUND = 3;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
     /** The task the inference thread is at; no other thread looks at it. */
     private static Job<?> running;
@@ -199,8 +199,30 @@ public final class LocalTerrainProvider {
      * made by then are kept.
      */
     public static final class Wish {
+        private final boolean background;
         private volatile boolean gone;
         private Job<?> job;
+
+        public Wish() {
+            this(false);
+        }
+
+        private Wish(boolean background) {
+            this.background = background;
+        }
+
+        /**
+         * A wish nobody waits for with a game standing still: it is served last, and gives way in the middle, before the
+         * next window of a model, as soon as anything else is asked for. Whoever asked gets {@link Unwanted} then too, and
+         * asks again later ({@link #dropped} tells the two apart).
+         */
+        public static Wish background() {
+            return new Wish(true);
+        }
+
+        public boolean dropped() {
+            return gone;
+        }
 
         public synchronized void drop() {
             gone = true;
@@ -219,9 +241,14 @@ public final class LocalTerrainProvider {
     static {
         com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
             Wish w = RUNNING.get();
-            if (w != null && w.gone) throw new Unwanted();
-            Behind.giveWay();
+            if (w != null && (w.gone || w.background && othersWait())) throw new Unwanted();
+            Behind.giveWay();   // (only for its own jobs: the distant view has a place of its own after them)
         };
+    }
+
+    /** Whether anything but the distant view stands in the inference thread's queue. */
+    private static boolean othersWait() {
+        return INFERENCE_EXECUTOR.getQueue().peek() instanceof Job<?> j && j.priority < BACKGROUND;
     }
 
     /** Does {@code task}; the terrain this thread asks for in it can be let go with {@link Wish#drop}. */
@@ -538,6 +565,17 @@ public final class LocalTerrainProvider {
     }
 
     /**
+     * The rivers of coarse cell (ci, cj) as they lie on its finished ground, for a map: null where the cell is not finished,
+     * a record without courses where it is and has no river. Never computes; safe from any thread. Every cell is told of as
+     * it is finished: {@link com.github.xandergos.terraindiffusionmc.hydro.FinishedRivers#listen}.
+     */
+    public static com.github.xandergos.terraindiffusionmc.hydro.FinishedRivers finishedRivers(int ci, int cj) {
+        LocalTerrainProvider p = INSTANCE;
+        var r = p == null ? null : p.pipeline.rivers();
+        return r == null ? null : r.finished(ci, cj);
+    }
+
+    /**
      * Elevation (m), mean temperature (degC), annual precipitation (mm), temperature seasonality
      * (BIO4) and precipitation seasonality (BIO15, %) of coarse cell (ci, cj) where the drainage
      * network has already been solved there, else null. Never computes; safe
@@ -617,6 +655,14 @@ public final class LocalTerrainProvider {
         CacheEntry e = CACHE.get(new CacheKey(z0, x0, z0 + tileSize, x0 + tileSize, WorldScaleManager.getCurrentScale(),
                 instanceSeed, worldOptions()));
         return e != null ? e.data : null;
+    }
+
+    /** Whether {@link #peekTile} answers for all blocks from (x0, z0) to (x1, z1). */
+    public static boolean atHand(int x0, int z0, int x1, int z1) {
+        int shift = Integer.numberOfTrailingZeros(TerrainDiffusionConfig.tileSize());
+        for (int tz = z0 >> shift; tz <= z1 >> shift; tz++)
+            for (int tx = x0 >> shift; tx <= x1 >> shift; tx++) if (peekTile(tx << shift, tz << shift) == null) return false;
+        return true;
     }
 
     /** Tiles asked for by {@link #requestTiles} and not made yet. */
@@ -739,7 +785,7 @@ public final class LocalTerrainProvider {
         f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.hills() ? 0 : 1) << 12;   // 1 bit (off: they are on by default)
         f |= (com.github.xandergos.terraindiffusionmc.world.WorldSlopes.talus() ? 0 : 1) << 13;   // 1 bit
-        f |= (com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes() ? 1 : 0) << 14; // 1 bit
+        f |= (com.github.xandergos.terraindiffusionmc.world.WorldDunes.grown() ? 0 : 1) << 14;   // 1 bit (off, as above)
         f |= (CoastEvolution.on() ? 1 : 0) << 15;                                            // 1 bit
         return f;
     }
@@ -774,7 +820,7 @@ public final class LocalTerrainProvider {
         Behind b = Behind.current;
         if (b != null && b.thread == Thread.currentThread()) return b.submit(task);
         Wish wish = WISH.get();
-        Job<T> job = new Job<>(task, INTERACTIVE, wish);
+        Job<T> job = new Job<>(task, wish != null && wish.background ? BACKGROUND : INTERACTIVE, wish);
         if (wish == null) {
             INFERENCE_EXECUTOR.execute(job);
             return job.get();
@@ -1360,9 +1406,19 @@ public final class LocalTerrainProvider {
      * @param elev elevation (m) with the channels and lake beds cut in
      * @param kind per pixel 0 dry, 1 river, 2 lake; null when no water lies in the window or the
      *             world has no rivers
+     * @param seen    like {@code kind}, but the water as it is in the game: also what {@code kind} misses, water less than 30 m
+     *                deep or over the sea (the places of settlements are chosen by {@code kind}). Null with it
+     * @param surface height of that water's surface (whole m), {@link #NONE} where there is none; null with {@code kind}
+     * @param share   how much of the pixel that water covers (255: all of it); null with {@code kind}
      */
-    public record NativeWater(float[] elev, byte[] kind, int height, int width) {
+    public record NativeWater(float[] elev, byte[] kind, byte[] seen, short[] surface, byte[] share, int height, int width) {
+        public static final short NONE = RiverCarver.NO_WATER;
         public static final byte RIVER = 1, LAKE = 2;
+
+        /** The share of a pixel under water, by half the width (m) of the channel through it: never none. */
+        static byte share(float halfWidth) {
+            return (byte) Math.max(1, Math.min(255, Math.round(255 * 2 * halfWidth / WorldPipelineModelConfig.nativeResolution())));
+        }
     }
 
     /** See {@link NativeWater}. Runs on the inference thread. */
@@ -1413,9 +1469,11 @@ public final class LocalTerrainProvider {
     /**
      * What the place of a settlement is chosen on: a window of native pixels and the rivers of the coarse cells it may
      * stand in ({@link com.github.xandergos.terraindiffusionmc.hydro.RiverRouter#sketch}). Beyond those cells no water
-     * is shown.
+     * is shown. {@code dunes} is the height (m) of the desert dune on each pixel, which {@code ground} does not count; null
+     * where none lies.
      */
-    public record SiteGround(NativeWater ground, List<com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers> rivers) {}
+    public record SiteGround(NativeWater ground, List<com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers> rivers,
+                             float[] dunes) {}
 
     /**
      * {@link SiteGround} of a window, with the rivers of cells ci0..ci1 and cj0..cj1 (without the last). For one cell it
@@ -1430,7 +1488,10 @@ public final class LocalTerrainProvider {
             if (router != null) for (int ci = ci0; ci < ci1; ci++) for (int cj = cj0; cj < cj1; cj++) all.add(router.sketch(ci, cj));
             NativeWater w = p.waterNative(i1, j1, i2, j2, (a, b) -> a < ci0 || a >= ci1 || b < cj0 || b >= cj1 || router == null
                     ? null : all.get((a - ci0) * (cj1 - cj0) + b - cj0));
-            return new SiteGround(w, all);
+            float[] dunes = !com.github.xandergos.terraindiffusionmc.world.WorldDesert.on() ? null : DesertDunes.onPixels(p.pipeline,
+                    instanceSeed, WorldScaleManager.getCurrentScale(), i1, j1, i2, j2,
+                    (a, b, c, d) -> p.pipeline.get(a, b, c, d, false)[0], w.elev(), w.kind());
+            return new SiteGround(w, all, dunes);
         });
     }
 
@@ -1443,17 +1504,18 @@ public final class LocalTerrainProvider {
         int H = i2 - i1, W = j2 - j1;
         // one pixel wider, as for a tile, so the banks beside every channel are known
         float[] big = pipeline.get(i1 - 1, j1 - 1, i2 + 1, j2 + 1, false)[0].clone();
-        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers);
+        RiverCarver.Exact exact = new RiverCarver.Exact((H + 2) * (W + 2), WorldScaleManager.getCurrentScale());
+        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers, exact);
         float[] elev = cropInner(big, H, W);
-        byte[] kind = null;
-        if (r != null) {
-            kind = new byte[H * W];
-            short[] wf = cropInner(r.water(), H, W), ff = cropInner(r.flow(), H, W);
-            for (int p = 0; p < H * W; p++) {
-                if (wf[p] != RiverCarver.NO_WATER) kind[p] = (ff[p] & 0xff) == 0 ? NativeWater.LAKE : NativeWater.RIVER;
-            }
+        if (r == null) return new NativeWater(elev, null, null, null, null, H, W);
+        byte[] kind = new byte[H * W], seen = cropInner(exact.kind, H, W), share = new byte[H * W];
+        short[] wf = cropInner(r.water(), H, W), ff = cropInner(r.flow(), H, W), surface = cropInner(exact.surface, H, W);
+        float[] half = cropInner(exact.half, H, W);
+        for (int p = 0; p < H * W; p++) {
+            if (wf[p] != RiverCarver.NO_WATER) kind[p] = (ff[p] & 0xff) == 0 ? NativeWater.LAKE : NativeWater.RIVER;
+            if (surface[p] != NativeWater.NONE) share[p] = NativeWater.share(half[p]);
         }
-        return new NativeWater(elev, kind, H, W);
+        return new NativeWater(elev, kind, seen, surface, share, H, W);
     }
 
     private NativeBiomes classifyNative(int i1, int j1, int i2, int j2) {
@@ -1648,7 +1710,8 @@ public final class LocalTerrainProvider {
             float[] sand = upsampleChannels(cropChannels(DesertDunes.landform(elevBig, bH, bW), LandformMetrics.CHANNELS,
                     bH, bW, P - pad, P - pad, nH, nW), LandformMetrics.CHANNELS, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale);
             desert = DesertDunes.apply(elevOutBig, before, elevSmoothBig, rivers == null ? null : rivers.water(),
-                    climateRelief, sand, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
+                    climateRelief, sand, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1, rivers() == null ? null
+                            : () -> DesertDunes.besideWater(H, W, i1, j1, scale, pixelSizeM, rivers(), elevOutBig, elevUp, cropI1, cropJ1));
         }
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
         Talus.Tile talus = null;
@@ -1692,7 +1755,7 @@ public final class LocalTerrainProvider {
                 H, W, nH * scale, nW * scale);
         data.flora = FloraGrid.of(climate, terrain, elevSmooth, topo, H, W);
         if (coast != null) data.shore = coast.zones();
-        if (desert != null) data.desert = desert.classes(biomeFlat);   // feat-desert
+        if (desert != null) data.desert = desert.classes();   // feat-desert
         if (talus != null) {
             data.talus = new short[H][W];
             for (int r = 0; r < H; r++) System.arraycopy(talus.cls, r * W, data.talus[r], 0, W);
@@ -1792,10 +1855,10 @@ public final class LocalTerrainProvider {
                 float sf = Math.min(1f, grad / normFactor);
                 sf = sf * sf * (float) Math.sqrt(sf);
 
-                float nx = j1 + c, ny = i1 + r;
+                int nx = j1 + c, ny = i1 + r;
                 elevOut[idx] = e
-                        + ELEV_NOISE_COARSE.GetNoise(nx, ny) * ampC * sf
-                        + ELEV_NOISE_FINE.GetNoise(nx, ny)   * ampF * sf;
+                        + ELEV_NOISE_COARSE.at(nx, ny) * ampC * sf
+                        + ELEV_NOISE_FINE.at(nx, ny)   * ampF * sf;
                 // in smooth-coast worlds the roughening never sinks land under the sea
                 if (smooth) elevOut[idx] = Math.max(0f, elevOut[idx]);
             }
@@ -1887,6 +1950,12 @@ public final class LocalTerrainProvider {
     /** The (H, W) interior of an (H + 2, W + 2) array. */
     private static float[] cropInner(float[] big, int H, int W) {
         float[] out = new float[H * W];
+        for (int r = 0; r < H; r++) System.arraycopy(big, (r + 1) * (W + 2) + 1, out, r * W, W);
+        return out;
+    }
+
+    private static byte[] cropInner(byte[] big, int H, int W) {
+        byte[] out = new byte[H * W];
         for (int r = 0; r < H; r++) System.arraycopy(big, (r + 1) * (W + 2) + 1, out, r * W, W);
         return out;
     }

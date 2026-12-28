@@ -102,9 +102,9 @@ public final class AmbientClusters {
         if (cat != AmbientMix.Cat.SURF) return null;
         mass = s.get(c, ChunkSummary.SEA);
         if (mass <= 0f) return null;
-        x = s.get(c, ChunkSummary.SEA_X) / mass;
+        x = (s.cx << 4) + (double) s.get(c, ChunkSummary.SEA_X) / mass;
         y = s.get(c, ChunkSummary.SEA_Y) / mass;
-        z = s.get(c, ChunkSummary.SEA_Z) / mass;
+        z = (s.cz << 4) + (double) s.get(c, ChunkSummary.SEA_Z) / mass;
         double dx = x - ex, dy = y - ey, dz = z - ez;
         float d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (d > radius) return null;

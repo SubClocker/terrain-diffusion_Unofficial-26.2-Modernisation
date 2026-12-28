@@ -51,16 +51,18 @@ public final class BuildingCatalogue {
         if (b.type().ownGround()) return;
         int gy = b.groundY(), w = b.width(), d = b.depth();
         BlockState air = Blocks.AIR.defaultBlockState(), dirt = Blocks.DIRT.defaultBlockState();
-        int clear = b.type().height + d / 2 + 4;
+        int clear = b.type().height + d / 2 + 4 + 4 * Math.max(0, b.floors() - 2);
         for (int lz = 0; lz < d; lz++)
             for (int lx = 0; lx < w; lx++) {
                 int x = b.worldX(lx, lz), z = b.worldZ(lx, lz);
                 if (!sink.writable(x, z)) continue;
                 int s = sink.surface(x, z);
-                boolean apron = lz < b.type().frontWall;   // under the eaves: the street's paving stays
+                boolean apron = lz < b.type().frontWall;   // under the eaves: the street's paving stays, or the ground's own cover on a new level
+                BlockState cover = apron ? sink.get(x, s - 1, z) : dirt;
+                if (!cover.isSolidRender()) cover = dirt;
                 for (int y = Math.min(s, gy) - 2; y < gy; y++) {
-                    if (apron && y == gy - 1 && !sink.get(x, y, z).isAir() && s >= gy) continue;
-                    if (y >= s - 1 || y >= gy - 1) sink.set(x, y, z, apron && y >= gy - 1 ? dirt : Stonework.block(b.palette(), Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z));
+                    if (apron && y == gy - 1 && s == gy) continue;
+                    if (y >= s - 1 || y >= gy - 1) sink.set(x, y, z, apron && y >= gy - 1 ? cover : Stonework.block(b.palette(), Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z));
                 }
                 for (int y = gy; y < Math.max(gy + clear, s + 4); y++) if (!sink.get(x, y, z).isAir()) sink.set(x, y, z, air);
             }
@@ -79,8 +81,8 @@ public final class BuildingCatalogue {
         return canvas.doors.toArray(new int[0][]);
     }
 
-    /** Kinds of {@link #places}: a fire that heats a room, the household's firewood, where a guard stands, the chest with the arms, a horse's stand, the light of a lighthouse, the ledger of a town hall. */
-    public static final int PLACE_HEARTH = 0, PLACE_WOOD = 1, PLACE_GUARD = 2, PLACE_ARMS = 3, PLACE_STALL = 4, PLACE_LIGHT = 5, PLACE_LEDGER = 6;
+    /** Kinds of {@link #places}: a fire that heats a room, the household's firewood, where a guard stands, the chest with the arms, a horse's stand, the light of a lighthouse, the ledger of a town hall, a free grave of a burial ground (the cell of its stone), where a large tree belongs (beside the plot). */
+    public static final int PLACE_HEARTH = 0, PLACE_WOOD = 1, PLACE_GUARD = 2, PLACE_ARMS = 3, PLACE_STALL = 4, PLACE_LIGHT = 5, PLACE_LEDGER = 6, PLACE_GRAVE = 7, PLACE_TREE = 8;
 
     /**
      * The places in and at a building that have a use, {@code {lx, ly, lz, kind}} in its own frame; the hearth and the arms are the

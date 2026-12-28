@@ -70,7 +70,12 @@ final class Terrain {
         Terrain t = TILES.get(k);
         if (t != null) return t;
         Home h = Home.now();
-        t = source.tile(tx, tz, size());
+        try {
+            t = source.tile(tx, tz, size());
+        } catch (RuntimeException e) {   // (as when the world is being closed)
+            SettlementIndex.miss();
+            throw e;
+        }
         if (TILES.size() >= MAX_TILES) TILES.clear();
         return h.put(TILES, k, t);
     }

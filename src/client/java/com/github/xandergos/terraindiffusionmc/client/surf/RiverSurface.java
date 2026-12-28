@@ -23,6 +23,12 @@ final class RiverSurface {
 
     final int ox, oz;
     final float[] texels = new float[N * N * 4];
+    /**
+     * What the sea does in each column, running or not: how much of its waves' energy comes there past the land (0..1), how
+     * much the surf's sheet covers it (0..1), and how much of the water's look is the river's (0 where none runs, 1 in a
+     * river; between the two over the last blocks before a mouth into still water of the same height); 0.
+     */
+    final float[] sea = new float[N * N * 4];
     /** The y of the top water block of each running column, MIN_VALUE elsewhere. */
     final int[] level = new int[N * N];
     /** Where the surface drops: the upper column (texel x, z), the way over the edge (x, z), its {@link #level}, the drop (blocks). */
@@ -33,14 +39,6 @@ final class RiverSurface {
      * rock at the edge, of what was built or dug there, or of water that went another way.
      */
     final float[] fallTop, fallFoot;
-    /**
-     * For each column by a fall (its lip, the curtain before it and the columns beside these): the block y of the water it
-     * falls from and of the water it falls to, each less a multiple of {@link #TURN}, the speed (blocks/s) at which the
-     * river brings it to the lip, and 1; else zeros (null: there is no fall). The packs tell the falling water's sides by it (td_photon_fall.glsl).
-     */
-    final float[] lips;
-    /** (half floats hold whole numbers up to 2048) */
-    static final int TURN = 1024;
     /** Goes up when {@link #look} finds a fall changed. */
     int looks;
     private int next;
@@ -52,7 +50,11 @@ final class RiverSurface {
         boolean flow(int x, int z, RiverWater.Flow f);
     }
 
-    RiverSurface(int ox, int oz, Source source, float flood, float strength, SurfField surf, double reach) {
+    /** Over how many blocks a river's own ripples give way to the sea's where it runs into it. */
+    private static final int MOUTH = 12;
+
+    /** @param seaTop the y of the sea's top water block */
+    RiverSurface(int ox, int oz, Source source, float flood, float strength, SurfField surf, double reach, int seaTop) {
         this.ox = ox;
         this.oz = oz;
         RiverWater.Flow f = new RiverWater.Flow();
@@ -80,38 +82,18 @@ final class RiverSurface {
         rivers = any;
         if (any) drops(white, metre);
         for (int k = 0; k < white.length; k++) texels[k * 4 + 2] = white[k];
-        lips = falls.isEmpty() ? null : lips();
         fallTop = new float[falls.size()];
         fallFoot = new float[falls.size()];
         java.util.Arrays.fill(fallTop, Float.NaN);
+        for (int k = 0; k < level.length; k++) {
+            sea[k * 4] = 1;
+            sea[k * 4 + 2] = level[k] == Integer.MIN_VALUE ? 0 : 1;
+        }
         if (surf != null) {
-            cover(surf, reach);
+            if (any) mouths(surf, seaTop);
+            cover(surf, reach, seaTop);
             lee(surf);
         }
-    }
-
-    private float[] lips() {
-        float[] lips = new float[N * N * 4];
-        int[] high = new int[N * N];
-        java.util.Arrays.fill(high, Integer.MIN_VALUE);
-        for (int[] f : falls) {
-            int q = f[1] * N + f[0], top = f[4], foot = top - f[5];
-            float speed = (float) Math.hypot(texels[q * 4], texels[q * 4 + 1]);
-            // (the curtain of falling water stands in the column before the lip; one more all round for its corners)
-            for (int z = Math.min(f[1], f[1] + f[3]) - 1; z <= Math.max(f[1], f[1] + f[3]) + 1; z++) {
-                for (int x = Math.min(f[0], f[0] + f[2]) - 1; x <= Math.max(f[0], f[0] + f[2]) + 1; x++) {
-                    if (x < 0 || z < 0 || x >= N || z >= N) continue;
-                    int k = z * N + x;
-                    if (level[k] == Integer.MIN_VALUE || level[k] > top || high[k] > top || high[k] == top && lips[k * 4 + 2] >= speed) continue;
-                    high[k] = top;
-                    lips[k * 4] = Math.floorMod(top, TURN);
-                    lips[k * 4 + 1] = Math.floorMod(foot, TURN);
-                    lips[k * 4 + 2] = Math.max(speed, 0.01f);
-                    lips[k * 4 + 3] = 1f;
-                }
-            }
-        }
-        return lips;
     }
 
     /** Looks at the blocks of the next {@code count} falls, round and round (client thread). */
@@ -183,6 +165,35 @@ final class RiverSurface {
         }
     }
 
+    /** Where a river at the sea's height runs into still water, its look changes to the sea's over {@link #MOUTH} blocks. */
+    private void mouths(SurfField surf, int seaTop) {
+        float[] way = new float[N * N];
+        java.util.Arrays.fill(way, MOUTH);
+        boolean some = false;
+        for (int z = 1; z < N - 1; z++) {
+            for (int x = 1; x < N - 1; x++) {
+                int k = z * N + x;
+                if (level[k] != seaTop) continue;
+                for (int d = 0; d < 4; d++) {
+                    int q = k + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? N : -N);
+                    if (level[q] == Integer.MIN_VALUE && surf.groundAt(ox + q % N, oz + q / N) < 0) way[k] = 0.5f;
+                }
+                some |= way[k] < MOUTH;
+            }
+        }
+        if (!some) return;
+        // (the way through the river, not over the land beside it: to and fro until no bend is left to go round)
+        for (int turn = 0; turn < 4; turn++) {
+            int s = turn % 2 == 0 ? 1 : -1;
+            for (int i = 0; i < N * N; i++) {
+                int k = s > 0 ? i : N * N - 1 - i, x = k % N, z = k / N;
+                if (x == 0 || z == 0 || x == N - 1 || z == N - 1 || level[k] != seaTop) continue;
+                way[k] = Math.min(way[k], Math.min(Math.min(way[k - s], way[k - s * N]) + 1, Math.min(way[k - s * N - 1], way[k - s * N + 1]) + 1.4142f));
+            }
+        }
+        for (int k = 0; k < way.length; k++) if (way[k] < MOUTH) sea[k * 4 + 2] = (float) SurfMesh.smooth01(way[k] / MOUTH);
+    }
+
     /**
      * Water that lies behind land in the waves' way: minus the share of their energy that does not come there, where no
      * river's texel is near (its own share is mixed with those beside it).
@@ -191,10 +202,11 @@ final class RiverSurface {
         for (int z = 1; z < N - 1; z++) {
             for (int x = 1; x < N - 1; x++) {
                 int k = z * N + x;
+                sea[k * 4] = surf.open(ox + x + 0.5, oz + z + 0.5);
                 boolean still = true;
                 for (int d = 0; d < 9 && still; d++) still = level[k + (d / 3 - 1) * N + d % 3 - 1] == Integer.MIN_VALUE;
                 // (known in the field's window; what lies past it is taken to be as open as its border)
-                if (still) texels[k * 4 + 3] = surf.open(ox + x + 0.5, oz + z + 0.5) - 1;
+                if (still) texels[k * 4 + 3] = sea[k * 4] - 1;
             }
         }
     }
@@ -206,7 +218,7 @@ final class RiverSurface {
      * Where the surf's sheet lies over the sea, up to its reach from the middle: 1 under all of it, going to 0 over
      * {@link #CALM} blocks outside, so that the sea lies level where the sheet's flat border meets it.
      */
-    private void cover(SurfField surf, double reach) {
+    private void cover(SurfField surf, double reach, int seaTop) {
         float[] away = new float[N * N];
         java.util.Arrays.fill(away, CALM);
         for (java.util.List<SurfField.Ray> chain : surf.chains) {
@@ -236,6 +248,10 @@ final class RiverSurface {
             }
         }
         for (int q = 0; q < N * N; q++) {
+            if (level[q] == Integer.MIN_VALUE || level[q] == seaTop) {
+                sea[q * 4 + 1] = (float) SurfMesh.smooth01(1 - away[q] / CALM);
+                if (away[q] <= 0) sea[q * 4 + 2] = 0;   // (under the breakers' sheet the river's surface is the sheet's)
+            }
             if (away[q] < CALM && texels[q * 4 + 3] == 0f) texels[q * 4 + 2] = Math.min(texels[q * 4 + 2], -(float) SurfMesh.smooth01(1 - away[q] / CALM));
         }
     }

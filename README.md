@@ -308,7 +308,7 @@ Instead of vanilla's single world-wide weather, weather in a Terrain Diffusion o
   water, so ice you place on dry ground stays).
 - **Snow on the ground is as deep as a real snowpack**: it deepens through storms, settles, and melts from the valleys
   up in spring, later on shaded slopes and under trees. New land comes with the snow of its place and date. Crops and
-  buildings are not buried. Switch: **Deep Snow** in the settings; details in
+  buildings are not buried; roofs and paths are drawn white. Switch: **Deep Snow** in the settings; details in
   [Weather and Climate](wiki/Weather-and-Climate.md#snow-on-the-ground).
 - Rain, snow cover and lightning are decided per place. The sky, rain and snow, and vanilla clouds follow the weather
   around you. **Clouds drift with the real wind at their height** (10 m/s carries them 12 km of the world per game
@@ -511,7 +511,7 @@ with bubbling overshooting tops; cumulus, cloud streets, open and closed cells a
 them; shadows away from the sun; stacks over a colour fill), and **Wind** draws arrows, longer and
 redder in stronger wind. A panel in the bottom right shows the legend and the weather under the mouse. The layers show
 fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves. A fifth button,
-**Villages**, is for the settlements you have discovered: they stand on the full-screen map and the minimap with their names.
+**Villages**, is for the villages, towns, lighthouses, monasteries and castles you have discovered: they stand on the full-screen map and the minimap.
 
 ### Settlements in place of vanilla villages *(fork)*
 Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page for every rule and number.

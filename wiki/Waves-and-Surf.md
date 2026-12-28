@@ -69,7 +69,8 @@ bright line has its dark field beside it, and the bed as a whole is as bright as
 
 **Waves on a current.** On a river or in a river's mouth the wind's ripples ride on the water. Running with it they are
 longer and lower; against it shorter and steeper, by the conservation of wave action (`c = c0 (1 + sqrt(1 + 4 U / c0)) / 2`,
-Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all.
+Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all. Where a river at
+the sea's height runs out into it, as the arms of a delta do, its look goes over into the sea's within its last twelve blocks.
 
 **Behind land.** The weather's cells are 64 blocks wide, wider than many an inlet. Around you (256 × 256 blocks) the mod
 therefore looks from every 4 blocks of water over 11 directions what land stands in the waves' way: a cove or an inlet gets
@@ -131,7 +132,10 @@ behind one another, each about half as high as the water is deep.
 The plunging wave's shape is a simulation: the full, nonlinear flow of a wave that shoals and overturns
 (`tools/surf/breaking_wave.py`, a boundary-element method after Longuet-Higgins and Cokelet 1976, Vinje and Brevig 1981
 and Grilli and others 1997), stored at 19 moments from the first steepening to the lip's touch-down. Each wave breaks at
-another place on every path, so the break runs along the crest.
+another place on every path, so the break runs along the crest. It spreads sideways, too, about as fast as the wave runs,
+where the wave is near its breaking (from seven tenths of that height on): no crest stands for long beside white water. A
+spilling wave whitens slowly, from a little at the crest to its foot over some seconds; a thrown lip turns the front white
+where it lands.
 
 **Wind on the breakers.** The wind that is felt at the shore, behind hills and round headlands, measured by the wave's own
 speed, changes how the wave ends. Its pressure acts on the wave's back or its face for the seconds in which it stands on the edge:
@@ -151,12 +155,17 @@ land, smaller and narrower with a wind onto it (Feddersen and others 2023); ther
 For a wave of 1.5 m that is a wind of 4 m/s; a breeze does little.
 
 After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
-seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. Its froth travels
-with it; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
+seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. The heap
+is made of clods from two steps wide down to a hand, which break its outline and lie in each other's shade, with dark hollows
+between them whichever way the sun stands. The smaller ones near the player tumble from the top down the front and are drawn
+one by one. Its lower edge is torn, here ahead, there behind. What flies off it is of every size, from rags of water a hand long to drops so fine
+that they are only a haze. Its froth travels with it as one body; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
 then threads. Most of it is gone after some three seconds, the rest after some thirteen, so that the next wave still finds
 part of it; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
 bubbles, pale and green. In the shade white water is grey, not blue: the sun's light goes through the froth and from one
 heap to the next.
+Its front is steep; its back runs out long and low, over about nine times its height, and along its crest it swells and sinks by
+up to a third within some metres (both numbers are our choice).
 
 Old foam goes with the water it lies on. A wave carries the water forward by its volume over the depth (the solitary wave of
 Munk 1949), and once it has broken, up to a few blocks further. Until the next wave all of it runs back, faster and
@@ -171,7 +180,8 @@ metre of water each wave stirs up sand, in clouds that drift and thin out again;
   the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
   leaves is wet: dark and shining, until the film has drained or the next wave comes. The water lies on the blocks themselves,
   on their tops and on the sides of the steps it gets over: at each step it waits until it stands high enough, then runs on; a
-  step too high for it ends it. As far as a middling wave comes the sand stays wet from one wave to the next.
+  step too high for it ends it. The run starts when the foot of the white front reaches the shore line, some tenths of a second before
+  the crest; where the shore begins with a step the white water rises against it first and then shoots over its top. As far as a middling wave comes the sand stays wet from one wave to the next.
 - **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
   here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
   torn off flies up as spray, up to 2.6 times the wave's height. Foam lies along the whole foot, and each wave stirs it up
@@ -327,6 +337,12 @@ Crests above the horizon in a storm, and boats that ride the waves, need the sea
 - **Further off** than 200 blocks, and on Distant Horizons' water, the sea stays as it is now.
 
 ## Sources
+
+Of the papers below on breaking waves, run-up, foam and the sound of the surf, Gemmrich and others (2008), Leibovich (1983)
+and Zhao and Toba (2001) were looked up, as far as a web search shows them. These are quoted from memory, and neither their
+formulas nor their numbers have been compared with the papers: Battjes, Blum, Bolin and Abom, Carey and others, Loewen and
+Melville, Minnaert, Deane and Stokes, Means and Heitmeyer, Douglass and Weggel, Douglass, King and Baker, Feddersen and
+others, Longuet-Higgins (1970), Munk, Saville, Shen and Meyer, Stockdon and others, Whitlock and others.
 
 - Barber, N.F. and Ursell, F. (1948), *The generation and propagation of ocean waves and swell*, Philosophical Transactions
   of the Royal Society A 240, 527-560.

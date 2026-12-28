@@ -125,7 +125,7 @@ final class EndLake {
 
         // how far the ground stays low on either side
         float[] wide = new float[n], off = new float[n], ni = new float[n], nj = new float[n];
-        int a0 = ci * HydroNetwork.CELL, b0 = cj * HydroNetwork.CELL;
+        int a0 = RiverRouter.in(ci) * HydroNetwork.CELL, b0 = RiverRouter.in(cj) * HydroNetwork.CELL;
         for (int k = 0; k < n; k++) {
             float[] a = axis.get(Math.max(0, k - 2)), b = axis.get(Math.min(n - 1, k + 2)), p = axis.get(k);
             float ti = b[0] - a[0], tj = b[1] - a[1], tl = Math.max(1e-6f, (float) Math.hypot(ti, tj));
