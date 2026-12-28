@@ -34,7 +34,13 @@ ground once the land around it is made.
   15 degrees 25, up to 20 degrees a hamlet of 10; steeper ground nothing. A settlement needs about 800 blocks of such
   ground a building at 5 buildings and 600 at 20 (streets, yards and gardens included), all of it within a walk from
   the middle. Where there is less, fewer houses stand: a terrace on a mountainside gives five, a valley floor sixty.
-  Where there is none in reach (open sea, a mountain face), there is no settlement and the road passes on.
+  Where there is none in reach (open sea, a mountain face), there is no settlement and the road passes on. Its roads
+  still meet there, at an inn, a farm, a chapel or a house, or, where none of these has room, at a trough and a bench. A
+  board bears the name of the place.
+- **Not among dunes.** Nothing is founded where more than 2 m of sand has blown up, or in the middle of a sand sea: from 15 to 30
+  percent of dunes in the land round a place (about 120 blocks each way at scale 8) its worth falls to nothing. The edge of
+  the sand and a plain with single dunes are kept. These numbers are the mod's own assumptions. A village given up in the
+  sand leaves its crossroads, with a resting place. One that is on record in an older world stays where it is.
 - Buildings never stand in water, on cliffs or cut more than 3 blocks into a slope (6 for root cellars, which are dug
   into it).
 - **Neighbours** keep apart: each settlement may only move on its own side of the half-way line to the next one.
@@ -631,7 +637,8 @@ The kinds, distances and numbers are choices of the mod, not measured from real 
 - a signpost with names and distances where roads part. One metre is one block there. On the last stretch before a place the
   distance is measured along the road, rounded to 50 m below one kilometre and to 100 m above. Farther out a place is only
   known to within some hundred blocks, so the sign says "about 3 km", rounded by how far the place may stand from where it is
-  listed (500 m or 1 km at the usual scale). Milestones do the same.
+  listed (500 m or 1 km at the usual scale). A town may stand kilometres from where it is listed; on a short road to one the
+  far half says "under 5 km". Milestones do the same.
 
 **Names.** A place has one name from the start and keeps it, also when it grows: on its own board, on the signposts of
 its neighbours, on the maps and in the commands. A monastery has a board beside the way near its gate.

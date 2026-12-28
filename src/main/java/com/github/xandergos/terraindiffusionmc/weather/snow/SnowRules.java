@@ -76,7 +76,11 @@ public final class SnowRules {
                 || below.is(Blocks.SNOW) && below.getValue(SnowLayerBlock.LAYERS) == 8;
     }
 
-    /** Whether a block is part of the land (or grew on it) rather than something built. */
+    /**
+     * Whether a block is part of the land (or grew on it) rather than something built. The plants in the tag {@code snow_ground}
+     * (berry bushes, mushrooms, cane, tall flowers) are never ground: they stand there so that snow lies up to them as to any
+     * other wild neighbour, and not one layer deep as beside something built.
+     */
     public static boolean wild(BlockState s) {
         return s.isAir() || s.is(GROUND) || s.is(Blocks.SNOW) || s.is(COVERS) || s.getBlock() instanceof GroundDecorBlock
                 || s.canBeReplaced();
@@ -104,7 +108,10 @@ public final class SnowRules {
         if (!s.getFluidState().isEmpty() || s.is(BlockTags.LOGS)) return y << 2 | SnowShape.NONE;
         if (!wild(s)) return y << 2 | SnowShape.BUILT;
         BlockState on = chunk.getBlockState(p.set(x, y + 1, z));
-        return y << 2 | (on.isAir() || on.is(Blocks.SNOW) || hides(on) > 0 ? SnowShape.LAND : SnowShape.TAKEN);
+        // (turf over a hollow is a roof, or the floor over a cellar)
+        if (on.isAir() || on.is(Blocks.SNOW) || hides(on) > 0) return y << 2 | (chunk.getBlockState(p.set(x, y - 1, z)).isAir() ? SnowShape.BUILT : SnowShape.LAND);
+        if (on.is(BlockTags.LOGS)) return y + 1 << 2 | SnowShape.NONE;   // a low branch
+        return wild(on) ? y << 2 | SnowShape.TAKEN : y + 1 << 2 | SnowShape.BUILT;
     }
 
     static BlockState snow(int layers) {

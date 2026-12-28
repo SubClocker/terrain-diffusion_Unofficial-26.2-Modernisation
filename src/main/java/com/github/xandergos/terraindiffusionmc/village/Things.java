@@ -313,9 +313,11 @@ final class Things {
     /** A distance on foot that is only known to within {@code about} blocks, as people say it; exact ones as {@link #distance(double)} has them. */
     static String distance(double blocks, double about) {
         if (about <= 0) return distance(blocks);
-        double km = Math.max(1, Math.round(blocks / about)) * about / 1000;
-        if (km < 1) return "about " + Math.round(km * 1000) + " m";
-        return "about " + (km % 1 == 0 ? Long.toString((long) km) : String.format(java.util.Locale.ROOT, "%.1f", km)) + " km";
+        long parts = Math.round(blocks / about);
+        double km = Math.max(1, parts) * about / 1000;
+        String say = parts < 1 ? "under " : "about ";   // a town may stand five kilometres from where it is listed: no "about 5 km" to one round the corner
+        if (km < 1) return say + Math.round(km * 1000) + " m";
+        return say + (km % 1 == 0 ? Long.toString((long) km) : String.format(java.util.Locale.ROOT, "%.1f", km)) + " km";
     }
 
     /** Rounded name of a distance on foot: a block is a metre. */

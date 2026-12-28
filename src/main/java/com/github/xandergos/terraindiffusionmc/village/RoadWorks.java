@@ -502,7 +502,7 @@ final class RoadWorks {
                         RoadTile.End g = q == 0 ? o.in : o.out;
                         if (g == null || g.bare == null || g.bare.id() != end.bare.id()) continue;
                         RoadNetwork.Link k = o.pass.link();
-                        all.add(to(k, q == 1, q == 0 ? 0 : k.length(), o.r.heading(q == 0 ? Math.min(6, o.r.n - 1) : Math.max(0, o.r.n - 7)) + (q == 0 ? 0 : Math.PI)));
+                        all.add(to(k, q == 1, q == 0 ? 0 : k.length(), towards(o.r, q == 0 ? 0 : o.r.n - 1, q == 1)));
                         big |= o.cls() <= RoadNetwork.TRUNK;
                     }
                 long h = SettlementIndex.mix(end.bare.seed(), 0xC4055, 1);
@@ -515,11 +515,35 @@ final class RoadWorks {
                         q = beside(w, i, (h & 1) == 0 ? side : -side, b, b == BuildingType.WAYSIDE_CHAPEL ? (int) (h >>> 11 & 1) : size(b, w.cls(), h), b == BuildingType.INN && w.cls() <= RoadNetwork.TRUNK ? 7 : b == BuildingType.WAYSIDE_CHAPEL ? 2 : 4, h);
                         if (q != null) grounds(w, i, q, new Stop(0, b, side, h));
                     }
-                if (q == null && keep) tile.notes.add("nothing stands at the crossroads of " + SettlementNames.of(end.bare));
+                if (q == null && !halt(w, e, end.bare.seed()) && keep) tile.notes.add("nothing stands at the crossroads of " + SettlementNames.of(end.bare));
                 int i = e == 0 ? 0 : w.r.n - 1;
                 if (all.size() > 1) post(w, i, all);
                 board(w, e == 0 ? Math.min(9, w.r.n - 1) : Math.max(0, w.r.n - 10), SettlementNames.of(end.bare));
             }
+    }
+
+    /** A trough with water and a bench, under a tree if there is room for one, near an end of a road where no house stands; whether they are there. */
+    private boolean halt(RoadTile.Way w, int e, long seed) {
+        Palette pal = pals[w.order];
+        for (int k = 3; k < 46; k += 2) {
+            int i = e == 0 ? k : w.r.n - 1 - k;
+            if (i < 3 || i > w.r.n - 4 || w.r.spanAt(i) != null) continue;
+            double h = w.r.heading(i);
+            Direction al = SettlementPlanner.positive(Things.dir(h));
+            for (double off = w.r.p.half + 1.6; off < w.r.p.half + 6; off += 0.5)
+                for (int side = -1; side <= 1; side += 2) {
+                    int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * side * off), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * side * off), y = t.ground(x, z);
+                    int bx = x + al.getStepX() * 4, bz = z + al.getStepZ() * 4, by = t.ground(bx, bz);
+                    if (!inner(x, z, KEEP) || !inner(bx, bz, KEEP) || !open(x, z, 1, y) || !open(bx, bz, 1, by) || Math.abs(y - w.r.y[i]) > 1.6 || Math.abs(by - y) > 1) continue;
+                    Direction in = Things.dir(Math.atan2(w.r.z[i] - z - 0.5, w.r.x[i] - x - 0.5));
+                    Things.trough(l, x, z, y, al, 2, pal);
+                    Things.bench(l, bx, bz, by, al, in, 2, pal, (seed & 3) == 0);
+                    int tx = bx - in.getStepX() * 3, tz = bz - in.getStepZ() * 3;
+                    if (open(tx, tz, 1, t.ground(tx, tz))) Things.tree(l, tx, tz, t.ground(tx, tz), Things.treeOf(pal, false, u(seed, 1, 1)), Things.Age.GROWN, Things.Use.WAYSIDE, seed);
+                    return true;
+                }
+        }
+        return false;
     }
 
     /** A board with a name beside a road. */
@@ -628,14 +652,24 @@ final class RoadWorks {
             }
             if (o == null || !inner((int) w.r.x[i], (int) w.r.z[i], KEEP + 4)) continue;
             RoadNetwork.Link m = o.pass.link();
-            double oh = o.r.heading(oi), oa = o.arcAt(oi), wa = w.arcAt(i), wh = w.r.heading(Math.max(2, Math.min(w.r.n - 3, i)));
+            double oa = o.arcAt(oi), wa = w.arcAt(i);
             List<Things.Way> all = new ArrayList<>();
-            all.add(to(m, false, oa, oh));
-            all.add(to(m, true, oa, oh + Math.PI));
-            if (e == 0) all.add(to(k, false, wa, wh));
-            else all.add(to(k, true, wa, wh + Math.PI));
+            all.add(to(m, false, oa, towards(o.r, oi, false)));
+            all.add(to(m, true, oa, towards(o.r, oi, true)));
+            all.add(to(k, e == 1, wa, towards(w.r, i, e == 1)));
             post(w, i, all);
         }
+    }
+
+    /** Which way a road goes from one of its samples, as somebody at a signpost there sees it: to where it is fourteen blocks on; it may turn right behind the post. */
+    private static double towards(Route r, int i, boolean back) {
+        int j = i, end = back ? 0 : r.n - 1, by = back ? -1 : 1;
+        double far = 0;
+        while (j != end && far < 14) {
+            far += Math.hypot(r.x[j + by] - r.x[j], r.z[j + by] - r.z[j]);
+            j += by;
+        }
+        return far < 3 ? r.heading(i) + (back ? Math.PI : 0) : Math.atan2(r.z[j] - r.z[i], r.x[j] - r.x[i]);
     }
 
     /** A signpost near sample {@code i} of a road, on free ground beside the roads that meet there. */
