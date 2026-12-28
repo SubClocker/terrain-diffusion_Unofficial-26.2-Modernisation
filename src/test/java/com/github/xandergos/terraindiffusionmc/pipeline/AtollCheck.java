@@ -96,6 +96,30 @@ public final class AtollCheck {
         is(wide <= 2, "none in the lee and off the points: at most %.0f m between 10 and 17 m deep, %d cuts with more than 40", most, wide);
     }
 
+    /** The drowned volcano below the slope, on a flat floor without one: the means of six atolls (the paper's table 26), three degrees allowed, limit set before it was made. */
+    private static void side() {
+        double[] down = {0, 457, 914, 1372, 1829, 2286}, real = {32, 25, 20, 15, 14}, at = new double[down.length];
+        int cuts = 0;
+        for (int k = 0; k < 20; k++) {
+            Atoll t = ofThePlanet(k + 1);
+            double[][] q = t.ring();
+            int n = q[0].length;
+            for (int c = 0; c < 24; c++, cuts++) {
+                int i = c * n / 24, m = 1;
+                double tx = q[0][(i + 1) % n] - q[0][(i + n - 1) % n], tz = q[1][(i + 1) % n] - q[1][(i + n - 1) % n], l = Math.hypot(tx, tz);
+                for (double o = 0; m < down.length; o += 10) while (m < down.length && t.place(q[0][i] + tz / l * o, q[1][i] - tx / l * o).height() < -down[m]) at[m++] += o;
+            }
+        }
+        StringBuilder s = new StringBuilder();
+        double worst = 0;
+        for (int m = 1; m < down.length; m++) {
+            double v = Math.toDegrees(Math.atan((down[m] - down[m - 1]) / ((at[m] - at[m - 1]) / cuts)));
+            worst = Math.max(worst, Math.abs(v - real[m - 1]));
+            s.append(String.format(Locale.ROOT, "%.1f ", v));
+        }
+        is(worst <= 3, "the volcano's side down to 2,286 m, %d cuts: %sdegrees for each 457 m; six real atolls 32 25 20 15 14", cuts, s);
+    }
+
     /** Coral on the flat, limits set before it was made: a belt 6 to 64 m wide with 40 to 75 %, the main flat behind it 0 to 10 %, heads over the flat of the lee, lines behind the grooves; at 30 m a block no broken belt. */
     private static void coral() {
         Atoll one = ofThePlanet(SEED);
@@ -310,12 +334,7 @@ public final class AtollCheck {
             }
         }
         is(cut == 0, "islets end in a beach: %d of %d places on them stand beside a wall", cut, land);
-        double out = 0;
-        for (int i = 0; i < 360; i++) {
-            double x = 15_000 * Math.cos(Math.toRadians(i)), z = 15_000 * Math.sin(Math.toRadians(i));
-            out = Math.max(out, a.height(x, z) - volcano(0, 0).at(15_000));
-        }
-        is(out < 1e-6, "15 km out the sea floor is the volcano's own: %.3f m over it", out);
+        side();
         int heads = 0, high = 0, off = 0;
         for (Atoll one : three)
             for (double[] h : one.heads()) {

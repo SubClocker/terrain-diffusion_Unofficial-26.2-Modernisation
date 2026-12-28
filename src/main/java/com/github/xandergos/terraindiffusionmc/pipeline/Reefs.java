@@ -28,6 +28,8 @@ final class Reefs {
     private static final int CELL = WorldPlanet.CELL_PX;
     /** Out to {@link #OWN} metres outside a ring only its reef counts, from {@link #SHARED} on the ground of the terrain model as well. */
     private static final double OWN = 100, SHARED = 450;
+    /** The foot of the slope runs out over the ground there: where both are less than {@link #SOFT} m apart they make one bend, up to a quarter of that above the higher one; nothing shallower than {@link #KEPT} m changes by it. */
+    private static final double SOFT = 400, KEPT = 366;
     /** An islet's beach reaches up to this height (m); behind it an islet stands at least one whole block over the sea. That is a choice for the game: at 4 m a block its true 2 to 4 m would vanish. */
     private static final double BEACH = 0.75;
     /** Side of a piece of the 30 m ground that is kept, in pixels. */
@@ -167,7 +169,7 @@ final class Reefs {
                     if (out > SHARED) {
                         double least = 1e9, most = a.most(out);
                         for (int r = r0; r < r1; r++) for (int c = c0; c < c1; c++) least = Math.min(least, flat[(r - i1) * W + c - j1]);
-                        if (least >= most) continue;
+                        if (least >= most + SOFT) continue;
                     }
                     float[] piece = piece(q.site, a, bi, bj);
                     if (own == null) {
@@ -190,7 +192,7 @@ final class Reefs {
                         }
                 }
         }
-        if (own != null) for (int k = 0; k < n; k++) flat[k] = ground(flat[k], own[k], any[k], share[k]);
+        if (own != null) for (int k = 0; k < n; k++) flat[k] = ground(foot(flat[k], any[k]), own[k], any[k], share[k]);
         return flat;
     }
 
@@ -198,6 +200,16 @@ final class Reefs {
     private static float ground(float bed, float own, float any, float share) {
         float both = Math.max(bed, any);
         return share >= 1f ? both : own + share * (both - own);
+    }
+
+    /** The ground there, raised where the slope runs out on it. */
+    private static float foot(float bed, float any) {
+        double top = Math.max(bed, any), soft = Math.min(SOFT, 2 * (-KEPT - top)), apart = Math.abs(bed - any);
+        return apart >= soft ? bed : (float) (top + sq(1 - apart / soft) * soft / 4);
+    }
+
+    private static double sq(double a) {
+        return a * a;
     }
 
     private static float share(double in) {

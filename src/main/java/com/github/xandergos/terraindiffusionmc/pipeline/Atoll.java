@@ -41,8 +41,8 @@ public final class Atoll {
     static final double CREST = 14;
     /** Width (m) of the quiet strip behind an islet, to the lagoon (chosen): mangroves may stand there. */
     private static final double QUIET = 25;
-    /** How far outside the ring (m) the reef still counts, by then deeper than any sea floor; and the depth (m) under which no coral is laid. */
-    static final double REACH = 12_000, DARK = 45;
+    /** How far outside the ring (m) the reef still counts, by then deeper than any sea floor, see {@link AtollSlope}; and the depth (m) under which no coral is laid. */
+    static final double REACH = 50_000, DARK = 45;
 
     /** What the sea floor knows of the volcano: metres, and metres a year. */
     public record Volcano(double x, double z, double ring, double sunk, double sinking, double coldest, double floor, double height, double foot) {
@@ -171,7 +171,7 @@ public final class Atoll {
                 }
             }
         }
-        this.slope = new AtollSlope(px, pz, exposed, clear, len, radius, v.ring, passes, seed);
+        this.slope = new AtollSlope(px, pz, exposed, clear, len, radius, v.ring, v.floor, passes, seed);
         // ---- islets and gaps in turn, until the ring is closed
         double at = 0;
         for (int i = 0, misses = 0; misses < 20; i++) {

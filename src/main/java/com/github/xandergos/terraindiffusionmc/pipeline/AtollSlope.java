@@ -9,10 +9,14 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
  * points and in the lee; a front of 15 degrees above it; slides in the lee that took 8 to 60 m of the reef on a width of 8 to 150 m, with cliffs of more than 30 m. Gullies 170 to 600 m
  * wide and 3 to 30 m deep, below the parts of a rim that let sand through: Xuande Atoll, another paper (Frontiers in Marine Science 2025, 1563511).
  *
- * <p>Ours: how much the steepness spreads (worked out from the mean and the steepest of the 24; 23 profiles redrawn later from the paper's figure 28 spread by 8.8 degrees), over what length it changes, how many gullies and scars there are and where, the ledges and
- * everything deeper than 366 m. Bikini is one atoll; Rongelap's 22 profiles in the same paper have 35.7 degrees on average, a little less than any of 20 atolls made here (36.1 to 38.3).
- * Deeper down, where the slope meets the drowned volcano, the two together were held against the paper's table 26 afterwards: 25, 17, 14 and 14 degrees for each 457 m down to 2,286 m,
- * six real atolls 25, 20, 15 and 14.
+ * <p>Below that the drowned volcano itself, as a hollow slope: 25, 20, 15 and 14 degrees for each 457 m of depth down to 2,286 m, the means of six atolls in the same paper (table 26). The
+ * terrain model does not draw the volcano it is asked for, so this is all that carries the reef. The real slopes go on at 10 and 5 degrees; ours stays at 14, the flank of this mod's
+ * volcanoes, down to the floor the planet has there, and falls more steeply where the ground is deeper still. Round the ring it is steeper and flatter by a fifth, as on 23 profiles of
+ * Bikini redrawn from figure 28, in broad ridges.
+ *
+ * <p>Ours: how much the steepness spreads (worked out from the mean and the steepest of the 24; 23 profiles redrawn later from the paper's figure 28 spread by 8.8 degrees), over what length it changes, how many gullies and scars
+ * there are and where, the ledges, and how the ridges lie further down. Bikini is one atoll; Rongelap's 22 profiles in the same paper have 35.7 degrees on average, a little less than
+ * any of 20 atolls made here (36.1 to 38.3).
  *
  * <p>All in metres; {@code out} is the distance outside the reef's edge. Nothing here changes the edge itself or anything inside it.
  */
@@ -22,12 +26,17 @@ final class AtollSlope {
     /** The profiles were measured down to here. */
     private static final double MEASURED = 366;
     private static final double LEE = 40.2 - 34.8, MEAN = 37.5, POINTS = 6.5, SPREAD = 8.0, WIDEST = 365;
-    /** How much steeper than its mean a slope begins, and flatter it ends, as a share of its steepness; and the steepness from {@link #MEASURED} to {@link #DEEP} m (30 degrees), below that 45 degrees. */
-    private static final double BEND = 0.45, TALUS = 0.577, DEEP = 2000;
-    private static final int GRID = 100;
+    /** How much steeper than its mean a slope begins, and flatter it ends, as a share of its steepness. */
+    private static final double BEND = 0.45;
+    /** Down to which depth (m) each part of the volcano's side reaches, and its steepness; below the last, and the planet's floor, {@link #TALUS} (35 degrees). (The first 27 m are rubble at 30 degrees: as high as ledges stand out, so that nothing down to 366 m hangs on what follows.) */
+    private static final double[] DOWN = {393, 914, 1372, 1829}, FALL = {0.577, 0.466, 0.364, 0.268, 0.249};
+    private static final double TALUS = 0.7, RIDGES = 0.19, LEAST = 0.6, MOST = 1.5;
+    private static final int GRID = 100, TURN = 512;
 
     private final long seed;
-    private final double length, half, cell, gentlest, widest;
+    private final double length, half, cell, gentlest, widest, flattest, floor;
+    /** By how much the volcano's side is steeper than {@link #FALL}, by the direction from its middle. */
+    private final float[] ridges = new float[TURN];
     private final float[] steep = new float[GRID * GRID], flat = new float[GRID * GRID];
     /** How far outwards a place on the ring stays the nearest one: what follows the ring's line has to end before that. */
     private final double[] clear;
@@ -36,10 +45,11 @@ final class AtollSlope {
     final double[][] scars;
 
     /** @param exposed 0 in the lee to 1 to windward, one for each point of the ring, @param clear see there */
-    AtollSlope(double[] px, double[] pz, double[] exposed, double[] clear, double length, double radius, double ring, double[] passes, long seed) {
+    AtollSlope(double[] px, double[] pz, double[] exposed, double[] clear, double length, double radius, double ring, double floor, double[] passes, long seed) {
         this.seed = seed;
         this.length = length;
         this.clear = clear;
+        this.floor = Math.max(DOWN[DOWN.length - 1] + 1, -floor);
         int n = px.length;
         // ---- how much the ring bends outwards over a tenth of its length: 0 as a circle, over 0 a point, under 0 a bend inwards
         double[] point = new double[n];
@@ -94,6 +104,18 @@ final class AtollSlope {
                 steep[r * GRID + c] = (float) (a / sum);
                 flat[r * GRID + c] = (float) (b / sum);
             }
+        double flattest = 1e9, across = 0;
+        for (int i = 0; i < TURN; i++) {
+            double z = 0;
+            for (int k = 2; k <= 9; k++) z += Math.cos(2 * Math.PI * (k * (double) i / TURN + draw(100 + k)));
+            ridges[i] = (float) Math.max(LEAST, Math.min(MOST, 1 + RIDGES * z / 2));
+            across += 1.0 / ridges[i] / TURN;
+        }
+        for (int i = 0; i < TURN; i++) {
+            ridges[i] *= (float) across;   // so that the slope of all profiles together stays what was measured
+            flattest = Math.min(flattest, ridges[i]);
+        }
+        this.flattest = flattest;
         // ---- gullies: one below each pass, others mostly in the lee
         java.util.List<double[]> all = new java.util.ArrayList<>();
         for (double p : passes) all.add(new double[]{p, 300, 30});
@@ -128,7 +150,10 @@ final class AtollSlope {
                     if (u < 1) at += free * i[2] * (1 - u * u) * (1 - u * u) * Math.min(1, out / 25) * (out < 200 ? 1 - 1.25 * out / 200 : -0.25 * (700 - out) / 500);   // a cliff, and rubble below it
                 }
         }
-        double h = profile(at, t, wide, edge), under = -TERRACE - h;
+        double turn = (Math.atan2(z, x) / (2 * Math.PI) + 1) * TURN;
+        int i0 = (int) turn;
+        double ridge = ridges[i0 % TURN] + (turn - i0) * (ridges[(i0 + 1) % TURN] - ridges[i0 % TURN]);
+        double h = profile(at, t, wide, edge, ridge, floor), under = -TERRACE - h;
         if (under <= 0) return h;
         double deep = Math.min(1, under / 30);
         if (free > 0 && under > 10)
@@ -138,12 +163,12 @@ final class AtollSlope {
             }
         // ledges some 200 m and some 500 m long, neither so high that the ground would rise outwards for long; and coarse blocks here and there
         double coarse = noise(x / 130, 0.5, z / 130, 5);
-        h += deep * (6 * noise(x / 200, under / 100, z / 200, 1) + 18 * Math.min(1, under / 200) * noise(x / 500, under / 300, z / 500, 2));
+        h += deep * (6 * noise(x / 200, under / 100, z / 200, 1) + 18 * Math.min(1, under / 200) * noise(x / 500, under / 300, z / 500, 2) + 45 * Math.max(0, Math.min(1, (under + TERRACE - DOWN[0]) / 1500)) * noise(x / 1500, 0.5, z / 1500, 6));
         return coarse > 0 ? h + deep * 2.5 * coarse * noise(x / 20, 0.5, z / 20, 3) : h;
     }
 
     /** Across an even slope: the front, the terrace where there is one, the slope as measured, and below it. */
-    static double profile(double out, double t, double wide, double edge) {
+    private static double profile(double out, double t, double wide, double edge, double ridge, double floor) {
         double inner = -TERRACE + Math.min(FALLS, 0.03 * wide), some = Math.min(1, wide / 60), front = Math.max(4, (edge - inner) / (1.1 * t * (1 - some) + 0.268 * some));
         if (out <= front) return edge + (inner - edge) * out / front;
         out -= front;
@@ -151,13 +176,21 @@ final class AtollSlope {
         out -= wide;
         double far = (MEASURED - TERRACE) / t;
         if (out < far) return -TERRACE - t * out * (1 + BEND * (1 - out / far));
-        double h = -MEASURED - TALUS * (out - far);
-        return h > -DEEP ? h : -DEEP + (h + DEEP) / TALUS;
+        out -= far;
+        double from = MEASURED;
+        for (int k = 0; k < FALL.length; k++) {
+            double to = k < DOWN.length ? DOWN[k] : floor, across = (to - from) / FALL[k];
+            if (out < across) return -from - FALL[k] * out;
+            out -= across;
+            if (k == 0) out *= ridge;
+            from = to;
+        }
+        return -from - TALUS * out;
     }
 
     /** No place {@code out} m or more outside the edge is higher than this. */
     double most(double out) {
-        return profile(out, gentlest, widest, 0) + 36;
+        return profile(out, gentlest, widest, 0, flattest, floor) + 81;
     }
 
     /** Whether the front stands above a terrace, 0 to 1: grooves end on it. */

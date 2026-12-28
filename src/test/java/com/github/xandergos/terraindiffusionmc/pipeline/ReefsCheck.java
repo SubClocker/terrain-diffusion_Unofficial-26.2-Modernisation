@@ -28,6 +28,7 @@ public final class ReefsCheck {
     private static final int ATOLLS = 64, ATOLLS_ROUND = 20;
     private static final double COL = 126.51, ROW = 203.74, RING = 3407, SUNK = 643.3, FLOOR = -5817.1;
 
+    private static final int CELL = WorldPlanet.CELL_PX;
     private static int bad;
     private static Path game;
 
@@ -144,20 +145,7 @@ public final class ReefsCheck {
         }
         // (the ground of the terrain models differs by up to a millimetre from window to window, in worlds without reefs too)
         is(off == 0, "the 30 m ground is the same from every window: %d pixels differ by more than 5 mm", off);
-        // ---- the slope is laid wherever it stands higher than the bed, however little and however far out
-        int left = 0, tried = 0;
-        double far0 = 0;
-        for (int k = 0; k < 40_000 && tried < 3000; k++) {
-            double way = 2 * Math.PI * r.nextDouble(), d = atoll.radius() + 4000 * r.nextDouble();
-            int i = (int) Math.floor(s.row() + d * Math.sin(way) / 30), j = (int) Math.floor(s.col() + d * Math.cos(way) / 30);
-            Atoll.Place at = atoll.place((j + 0.5 - s.col()) * 30, (i + 0.5 - s.row()) * 30);
-            if (at == null || at.in() > -500 || at.height() < -2500) continue;
-            tried++;
-            float[] bed = {(float) at.height() - 100};
-            if (Math.abs(Reefs.apply(p, i, j, i + 1, j + 1, bed)[0] - at.height()) > 0.01) left++;
-            else far0 = Math.max(far0, -at.in());
-        }
-        is(tried > 1000 && left == 0, "the outer slope is laid wherever it stands over the bed, tried out to %.0f m: left out at %d of %d pixels", far0, left, tried);
+        foot(p, s, atoll);
         double high = -1e9;
         int land = 0;
         for (float v : big) {
@@ -171,6 +159,7 @@ public final class ReefsCheck {
         for (int k = 0; k < far.length; k++) there[k] = ground(p, far[k][0], far[k][1], far[k][0] + 64, far[k][1] + 64);
         // ---- in blocks, at several scales
         for (int scale : new int[]{8, 30, 4, 2, 1}) {
+            if (a.length > 1 && !a[1].equals("" + scale)) continue;   // (one scale only, for trying out faults)
             if (WorldScaleManager.clampScale(scale) != scale) {   // (1 block = 1 m is a world only where the game may be that tall)
                 System.out.println("     scale " + scale + ": no such world here");
                 continue;
@@ -178,12 +167,186 @@ public final class ReefsCheck {
             p = open(true, scale);
             blocks(p, site(p), scale);
         }
+        if (a.length < 2) coast();
         p = open(false, 8);
         int same = 0;
         for (int k = 0; k < far.length; k++) if (java.util.Arrays.equals(there[k], ground(p, far[k][0], far[k][1], far[k][0] + 64, far[k][1] + 64))) same++;
         is(same == far.length, "180 km and more from the atoll the ground is that of a world without reefs");
         System.out.println(bad == 0 ? "all right" : bad + " wrong");
         System.exit(bad == 0 ? 0 : 1);
+    }
+
+    /** The slope and its foot on made-up sea floors: from the terrain model there is no volcano under a ring, only flat deep sea. */
+    private static void foot(WorldPipeline p, Reefs.Site s, Atoll atoll) {
+        Random r = new Random(9);
+        int left = 0, tried = 0, kept = 0, shallow = 0;
+        double far = 0;
+        for (int k = 0; k < 40_000; k++) {
+            double way = 2 * Math.PI * r.nextDouble(), d = atoll.radius() + 25_000 * Math.pow(r.nextDouble(), 2);
+            int i = (int) Math.floor(s.row() + d * Math.sin(way) / 30), j = (int) Math.floor(s.col() + d * Math.cos(way) / 30);
+            Atoll.Place at = atoll.place((j + 0.5 - s.col()) * 30, (i + 0.5 - s.row()) * 30);
+            if (at == null || at.in() > -500) continue;
+            // ---- land and shallow sea keep their height to the last bit, wherever the slope does not stand higher
+            float ground = -366 + 600 * r.nextFloat();
+            if (ground > at.height()) {
+                shallow++;
+                float[] g = {ground};
+                if (Reefs.apply(p, i, j, i + 1, j + 1, g)[0] != ground) kept++;
+            }
+            // ---- the slope is laid wherever it stands higher than the bed, however little and however far out
+            if (tried >= 3000) continue;
+            tried++;
+            float[] bed = {(float) at.height() - 100};
+            float h = Reefs.apply(p, i, j, i + 1, j + 1, bed)[0];
+            if (h < at.height() - 0.01 || h > at.height() + 100) left++;
+            else far = Math.max(far, -at.in());
+        }
+        is(tried > 1000 && left == 0, "the outer slope is laid wherever it stands over the bed, tried out to %.0f m: left out at %d of %d pixels", far, left, tried);
+        is(shallow > 1000 && kept == 0, "land and sea down to 366 m keep their height round an atoll: %d of %d places changed", kept, shallow);
+        // ---- the two atolls nearest to each other, and the one with most room round it
+        Reefs.Site a = null, b = null, alone = null;
+        double least = 1e18, room = 0;
+        for (Reefs.Site x : p.planet().atolls) {
+            double free = 1e18;
+            for (Reefs.Site y : p.planet().atolls) {
+                double d = Math.hypot(x.row() - y.row(), x.col() - y.col());
+                if (x != y) free = Math.min(free, d);
+                if (x != y && d < least) {
+                    least = d;
+                    a = x;
+                    b = y;
+                }
+            }
+            if (free > room) {
+                room = free;
+                alone = x;
+            }
+        }
+        if (alone == null) return;
+        // ---- no step where it runs out, on a shallow, a usual and a deep floor, along the four ways of the wind
+        for (int floor : new int[]{4000, 5500, 7000, 10_500}) {
+            double step = 0, crease = 0, out = 0;
+            boolean ends = true;
+            for (int way = 0; way < 4; way++) {
+                int from = (int) (Reefs.atoll(alone).radius() / 30) + 40, to = from + 1900, n = to - from;
+                float[] g = new float[n];
+                java.util.Arrays.fill(g, -floor);
+                int i = (int) alone.row(), j = (int) alone.col();
+                if (way == 0) Reefs.apply(p, i, j + from, i + 1, j + to, g);
+                else if (way == 1) Reefs.apply(p, i, j - to, i + 1, j - from, g);
+                else if (way == 2) Reefs.apply(p, i + from, j, i + to, j + 1, g);
+                else Reefs.apply(p, i - to, j, i - from, j + 1, g);
+                if (way % 2 == 1) for (int k = 0; k < n / 2; k++) {
+                    float v = g[k];
+                    g[k] = g[n - 1 - k];
+                    g[n - 1 - k] = v;
+                }
+                ends &= g[n - 1] == -floor;
+                for (int k = 1; k < n; k++) {
+                    if (g[k] != -floor) out = Math.max(out, (from + k) * 30 - Reefs.atoll(alone).radius());
+                    step = Math.max(step, Math.abs(g[k] - g[k - 1]));
+                    if (g[k] < -floor + 100 && k > 1) crease = Math.max(crease, Math.abs(g[k] - 2 * g[k - 1] + g[k - 2]));
+                }
+            }
+            is(ends && step < 52 && crease < 4, "on a floor %d m deep the slope ends %.0f m out and without a step: %.0f m at most from one pixel to the next, a bend of %.1f m in the last 100 m of height", floor, out, step, crease);
+        }
+        if (a == null) return;
+        double step = 0, low = 0;
+        int n = (int) least, off = 0;
+        for (int side = -8; side <= 8; side++) {
+            float last = Float.NaN;
+            for (int k = 0; k <= n; k++) {
+                double f = (double) k / n, q = side * 60;
+                int i = (int) (a.row() + f * (b.row() - a.row()) + q * (b.col() - a.col()) / least), j = (int) (a.col() + f * (b.col() - a.col()) - q * (b.row() - a.row()) / least);
+                float h = Reefs.apply(p, i, j, i + 1, j + 1, new float[]{-5500})[0];
+                double in = Math.max(inwards(a, i, j), inwards(b, i, j));
+                if (in > -500) last = Float.NaN;
+                else {
+                    if (!Float.isNaN(last)) step = Math.max(step, Math.abs(h - last));
+                    last = h;
+                    low = Math.min(low, h);
+                }
+                off++;
+            }
+        }
+        is(step < 52, "between the two atolls nearest to each other, %.0f km apart, the ground goes down to %.0f m: %.0f m at most from one pixel to the next or the one beside it, %d places", least * 0.03, -low, step, off);
+    }
+
+    /**
+     * An atoll set by hand beside a coast, closer than the planet ever has one: land, shallow sea and a tile of the shore with all that lies on it stay as in the world without that atoll.
+     */
+    private static void coast() throws Exception {
+        WorldPipeline p = open(true, 8);
+        PlanetMap map = p.planet();
+        Random r = new Random(12);
+        int[] land = null, sea = null;
+        for (int k = 0; k < 400_000 && land == null; k++) {   // (a map's cell is 7.7 km; land with the deep sea three cells away)
+            int c = r.nextInt(PlanetMap.NC), q = r.nextInt(1000) - 500;
+            if (map.elevation(map.field(c, q)) < 50) continue;
+            for (int[] w : new int[][]{{0, 3}, {3, 0}, {0, -3}, {-3, 0}})
+                if (map.elevation(map.field(c + w[1], q + w[0])) < -2500) {
+                    land = new int[]{q * CELL + CELL / 2, c * CELL + CELL / 2};
+                    sea = new int[]{land[0] + w[0] * CELL, land[1] + w[1] * CELL};
+                }
+        }
+        is(land != null, "a coast with the deep sea beside it");
+        if (land == null) return;
+        Reefs.Site s = site(p), here = new Reefs.Site(s.volcano(), sea[0], sea[1], s.shape(), s.fate(), s.seed(), s.waves(), s.strong(), s.tide());
+        Atoll a = Reefs.atoll(here);
+        int T = 96, many = 1 + Math.max(Math.abs(land[0] - sea[0]), Math.abs(land[1] - sea[1])) / T;
+        float[][][] g = new float[2][many][];
+        LocalTerrainProvider.HeightmapData[] shore = new LocalTerrainProvider.HeightmapData[2];
+        int at = -1;
+        for (int with = 0; with < 2; with++) {
+            p = open(true, 8);
+            p.planet().atolls = with == 0 ? java.util.List.of() : java.util.List.of(here);
+            for (int k = 0; k < many; k++) {
+                int i = sea[0] + (land[0] - sea[0]) * k / (many - 1) - T / 2, j = sea[1] + (land[1] - sea[1]) * k / (many - 1) - T / 2;
+                g[with][k] = ground(p, i, j, i + T, j + T);
+                int dry = 0;
+                for (float v : g[with][k]) if (v > 0) dry++;
+                if (with == 0 && at < 0 && dry > 0) at = k;
+            }
+            if (at < 0) continue;
+            int i = 8 * (sea[0] + (land[0] - sea[0]) * at / (many - 1)) - 128, j = 8 * (sea[1] + (land[1] - sea[1]) * at / (many - 1)) - 128;
+            shore[with] = LocalTerrainProvider.getInstance().fetchHeightmap(i, j, i + 256, j + 256);
+        }
+        int dry = 0, shallow = 0, deep = 0, wrong = 0;
+        double near = 1e9, off = 1e9;
+        for (int k = 0; k < many; k++)
+            for (int c = 0; c < T * T; c++) {
+                int i = sea[0] + (land[0] - sea[0]) * k / (many - 1) - T / 2 + c / T, j = sea[1] + (land[1] - sea[1]) * k / (many - 1) - T / 2 + c % T;
+                double away = Math.hypot(i - sea[0], j - sea[1]) * 30 - a.radius();
+                if (away < 450) continue;
+                float u = g[0][k][c], v = g[1][k][c];
+                if (u > 0) {
+                    dry++;
+                    near = Math.min(near, away);
+                } else if (u > -366) shallow++;
+                if (u != v) deep++;
+                if (u != v && u > -366) {
+                    wrong++;
+                    off = Math.min(off, away);
+                }
+            }
+        System.out.printf(Locale.ROOT, "     %d m of water where the atoll stands, the first land %.1f km from its ring%n", Math.round(-map.elevation(map.field((sea[1] - 128) / CELL, (sea[0] - 128) / CELL))), near / 1000);
+        is(dry > 1000 && shallow > 1000 && deep > 1000 && wrong == 0, "a coast beside an atoll: %d pixels of land and %d of sea down to 366 m, %d of them changed; %d raised from deeper down", dry, shallow, wrong, deep);
+        is(at >= 0 && java.util.Arrays.deepEquals(rows(shore[0]), rows(shore[1])), "the tile of its shore is the same block by block: heights, biomes, water and beaches");
+    }
+
+    private static Object[] rows(LocalTerrainProvider.HeightmapData d) throws Exception {
+        java.util.List<Object> all = new java.util.ArrayList<>();
+        for (Field f : LocalTerrainProvider.HeightmapData.class.getDeclaredFields())
+            if (f.getType().isArray() && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                f.setAccessible(true);
+                all.add(f.get(d));
+            }
+        return all.toArray();
+    }
+
+    private static double inwards(Reefs.Site s, int i, int j) {
+        Atoll.Place at = Reefs.atoll(s).place((j + 0.5 - s.col()) * 30, (i + 0.5 - s.row()) * 30);
+        return at == null ? -1e9 : at.in();
     }
 
     /** Two tiles over one another on an islet, and what stands in them. */

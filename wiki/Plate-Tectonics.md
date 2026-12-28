@@ -239,7 +239,11 @@ windward and steepest off the points of the ring. Where the ring bends inwards o
 Bikini and at most 8 % of the ring's radius here. In the lee parts of the edge have slid off and left cliffs. Sand runs down in gullies 170 to 600 m wide and 3 to 30 m deep, as
 measured on another atoll, Xuande. Two parts are ours. How much the steepness changes from place to place was worked out from the mean and the steepest of the 24 profiles, since the paper does not say; 23 profiles redrawn later from
 one of its figures spread by 8.8 degrees, ours by 7.6.
-How many gullies and slides there are, the ledges, and the slope of 30 degrees deeper than 366 m, until it meets the drowned volcano, are chosen by hand.
+How many gullies and slides there are and the ledges are chosen by hand.
+Deeper than 366 m the slope is the drowned volcano itself. The terrain model is told that a volcano stands there but does not draw one: under the one atoll looked at it left flat sea floor
+5,400 m deep. So the reef's rule builds the volcano as well. Its side gets flatter with depth, by 25, 20, 15 and 14 degrees, the averages of six atolls in the same paper. It stays at 14 degrees down to the sea floor,
+which it reaches 12 to 29 km from the reef, and bends into it without an edge. The real slopes flatten further, to 10 and 5 degrees. In some directions the side is steeper and in others flatter, by a fifth, as on the redrawn profiles of Bikini.
+Land, coasts and sea bed less than 366 m deep round an atoll keep their height.
 The numbers are from Bikini, one atoll, and were tried on Rongelap (table below): on average ours are too steep for Rongelap, by a little more than they differ among themselves.
 
 **Coral on the flat** lies in zones, as on the traverses walked over the reefs of Bikini. Behind the strip where the waves break comes a dense belt, 6 to 64 m wide and 40 to 75 % coral.
@@ -279,9 +283,9 @@ than 1 m to the surface.
 | The same, windward side | 33.5-37.8 degrees | Bikini 34.8; Rongelap 33.4 | set by Bikini; misses Rongelap by 0.1 |
 | The same, lee side | 37.1-40.9 degrees | Bikini 40.2; Rongelap 37.1 | set by Bikini; Rongelap at the edge |
 | Steepest 91 m of each profile, on average | 45.4-47.3 degrees | Bikini 49.2; Rongelap 46.3 | too even for Bikini; fits Rongelap |
-| Depth 500, 1,000 and 2,000 m out from where the steep slope begins, half of the cuts deeper | 420, 622 and 1,045 m | 414, 677 and 1,183 m on 23 profiles of Bikini | fits, 12 % too shallow at 2,000 m |
-| Slope at 0-457, 457-914, 914-1,372, 1,372-1,829 and 1,829-2,286 m | 30, 25, 17, 14 and 14 degrees | 32, 25, 20, 15 and 14 on six atolls | fits; none of these numbers was used |
-| The same, 2,286-2,743 and 2,743-3,200 m | 15 and 15 degrees | 10 and 5 | **misses**: our volcanoes stand in deeper water and have no wide foot |
+| Slope at 0-457, 457-914, 914-1,372, 1,372-1,829 and 1,829-2,286 m | 31, 24, 19, 14 and 14 degrees | 32, 25, 20, 15 and 14 on six atolls | set by them |
+| The same, 2,286-2,743 and 2,743-3,200 m | 14 and 14 degrees | 10 and 5 | **misses**: ours has no wide foot |
+| Depth 500, 1,000 and 2,000 m out from where the steep slope begins, half of the cuts deeper | 394, 616 and 1,033 m | 414, 677 and 1,183 m on 23 profiles of Bikini | 5, 9 and 13 % too shallow |
 | Deep passes of Tetiaroa, Puka Puka, Tikehau and Hao | 0, 0, 1, 2 | 0, 0, 1, 1 | fits |
 | Ten measures of the outline and the islets, against 8 atolls that were not used for drawing | 9 of 10 inside their range | | |
 
@@ -291,7 +295,7 @@ large ones comes out right. The first limits, from the summaries of a web search
 
 **Known limits.** Waves break on the reef's edge only where dry land lies within about 90 blocks; where the ring is bare of islets they run over it
 without breaking. The reef flat to windward and in the lee comes out alike. The rings are long and crooked because real ones are, but the volcano
-below ours is a round cone. About three times as many volcanoes drown as get a ring, because each is pressed down by its
+that the rule for sinking reckons with is a round cone. About three times as many volcanoes drown as get a ring, because each is pressed down by its
 own weight and its neighbours'. The Hawaiian chain does the same: of its volcanoes between 5 and 30 million years old about 65 % carry land or a reef at the top, of ours
 in warm water 48 %, and many of the others went under within a million years there as here. What ours get wrong is the end of the highest islands: their last rock is gone after 4 million
 years in the middle, in Hawaii after about 15.
