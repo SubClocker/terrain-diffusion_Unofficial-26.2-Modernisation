@@ -15,6 +15,7 @@
     "CloudRendererMixin",
     "CreateWorldScreenMixin",
     "CreateWorldScreenWorldTabMixin",
+    "EntityUnsentLandMixin",
     "FallingLeavesParticleWindMixin",
     "GameRendererBodyMixin",
     "ItemInHandRendererBodyMixin",
