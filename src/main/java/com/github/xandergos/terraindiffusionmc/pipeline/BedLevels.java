@@ -17,6 +17,9 @@ public final class BedLevels {
     private record Key(long stamp, int ci, int cj) {
     }
 
+    /** The wide nodes of {@link BedLevel#wide}, by the cell they stand at the corner of. */
+    private static final Map<Key, float[]> WIDE = WorldCaches.kept(new ByteStore<>(1L << 18, n -> 4L * n.length));
+
     /** Four thousand cells of the rivers: all of a player's view and far more, so that a chunk finds the cell its tile was made with. */
     private static final Map<Key, float[]> CELLS = WorldCaches.kept(new ByteStore<>(1L << 20, n -> 4L * n.length));
     /** Cells worked out, and nanoseconds in that without the ground and with it (for probes). */
@@ -43,12 +46,13 @@ public final class BedLevels {
         float[] n = LocalTerrainProvider.withModels(() -> {
             long t0 = System.nanoTime();
             long[] ground = new long[1];
+            BedLevel.Beds own = WorldPlanet.active() ? once(beds, WorldPlanet.PERIOD_PX * res) : beds;
             float[] o = BedLevel.cell((i0, j0, i1, j1) -> {
                 long t = System.nanoTime();
                 float[] g = p.computeElevRaw(i0, j0, i1, j1);
                 ground[0] += System.nanoTime() - t;
                 return g;
-            }, WorldPlanet.active() ? once(beds, WorldPlanet.PERIOD_PX * res) : beds, ci, cj, res);
+            }, own, (i, j) -> wide(p, i, j, res, own, world), ci, cj, res);
             long t = System.nanoTime() - t0;
             TIMES[0]++;
             TIMES[1] += t - ground[0];
@@ -59,6 +63,32 @@ public final class BedLevels {
             if (WorldCaches.open(world)) CELLS.put(key, n);
         }
         return n;
+    }
+
+    /** The wide shift at the corner of cell (ci, cj), by what the terrain models know of the cells around. */
+    private static float wide(WorldPipeline p, int ci, int column, double res, BedLevel.Beds beds, int world) {
+        int cj = WorldPlanet.active() ? WorldPlanet.wrap(column, WorldPlanet.PERIOD_PX / BedLevel.CELL) : column;
+        Key key = new Key(LocalTerrainProvider.cacheStamp(), ci, cj);
+        synchronized (WIDE) {
+            float[] n = WIDE.get(key);
+            if (n != null) return n[0];
+        }
+        float[] n = {BedLevel.wide((ci0, cj0, ci1, cj1) -> heights(p.getCoarseSlice(ci0, cj0, ci1, cj1).data, (ci1 - ci0) * (cj1 - cj0)), beds, ci, cj, res)};
+        synchronized (WIDE) {
+            if (WorldCaches.open(world)) WIDE.put(key, n);
+        }
+        return n[0];
+    }
+
+    /** The mean and the low height (m) of n cells of the coarse terrain: signed square roots of metres, times the weight in channel 6. */
+    private static float[][] heights(float[] coarse, int n) {
+        float[][] h = new float[2][n];
+        for (int k = 0; k < n; k++) {
+            float w = coarse[6 * n + k], e = w > 1e-6f ? coarse[k] / w : 0f, l = w > 1e-6f ? coarse[n + k] / w : 0f;
+            h[0][k] = Math.signum(e) * e * e;
+            h[1][k] = Math.min(h[0][k], Math.signum(l) * l * l);
+        }
+        return h;
     }
 
     /** The rock of a planet, asked at the one x of a place that is its own. */

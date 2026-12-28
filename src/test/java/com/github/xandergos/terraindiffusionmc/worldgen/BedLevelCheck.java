@@ -2,7 +2,7 @@ package com.github.xandergos.terraindiffusionmc.worldgen;
 
 /**
  * Self-checking test of {@link BedLevel} (run its main; part of the build). In made ground of mesas, plains and hills: nodes on
- * the edge of two cells must come out the same in both; no node may be moved too far, nor two neighbours too far apart; ground
+ * the edge of two cells must come out the same in both, also where the wide shift bends; no node may be moved too far, nor two neighbours too far apart; ground
  * without walls, rock that is as strong at every height and folded rock leave the beds where they are; and walls must come to
  * stand in stronger beds than without. {@code fault} as argument gives one cell other rock, which must be found.
  */
@@ -26,6 +26,25 @@ public final class BedLevelCheck {
         for (int i = i0; i < i1; i++) for (int j = j0; j < j1; j++) g[q++] = ground(i, j);
         return g;
     };
+
+    /** What is known of whole cells: the mean and the low height of every eighth row and column. */
+    private static final BedLevel.Cells CELLS = (ci0, cj0, ci1, cj1) -> {
+        float[][] h = new float[2][(ci1 - ci0) * (cj1 - cj0)];
+        int q = 0;
+        for (int ci = ci0; ci < ci1; ci++) {
+            for (int cj = cj0; cj < cj1; cj++, q++) {
+                float[] g = new float[32 * 32];
+                for (int k = 0; k < g.length; k++) h[0][q] += (g[k] = ground(ci * (long) BedLevel.CELL + k / 32 * 8, cj * (long) BedLevel.CELL + k % 32 * 8)) / g.length;
+                java.util.Arrays.sort(g);
+                h[1][q] = g[g.length / 20];
+            }
+        }
+        return h;
+    };
+
+    /** Wide nodes that all lie elsewhere, which no ground makes: the worst case for the seams. */
+    private static final BedLevel.Nodes ROUGH = (ci, cj) -> Math.floorMod(ci * 7919 + cj * 104729, 61) * 10 - 300;
+    private static final BedLevel.Nodes NONE = (ci, cj) -> 0f;
 
     /** Beds of 250 m, hard over soft, nearly level. */
     private static float bed(double x, double z, double y, double begin) {
@@ -53,10 +72,22 @@ public final class BedLevelCheck {
         int far = 0, apart = 0, differ = 0, moved = 0;
         double before = 0, after = 0, walls = 0;
         float[][][] all = new float[4][4][];
+        float[][][] rough = new float[4][4][];
+        int seams = 0;
+        for (int a = 0; a < 4; a++) {
+            for (int b = 0; b < 4; b++) {
+                float[] n = rough[a][b] = BedLevel.cell(GROUND, rock, ROUGH, a - 2, b - 1, RES);
+                for (int k = 0; k < S; k++) {
+                    if (a > 0 && n[k] != rough[a - 1][b][E * S + k]) seams++;
+                    if (b > 0 && n[k * S] != rough[a][b - 1][k * S + E]) seams++;
+                }
+            }
+        }
+        is("no seam between cells where every wide node wants something else", seams == 0);
         for (int a = 0; a < 4; a++) {
             for (int b = 0; b < 4; b++) {
                 // (cells on both sides of 0)
-                float[] n = all[a][b] = BedLevel.cell(GROUND, fault && a == 1 && b == 2 ? beds(90, 1) : rock, a - 2, b - 1, RES);
+                float[] n = all[a][b] = BedLevel.cell(GROUND, fault && a == 1 && b == 2 ? beds(90, 1) : rock, NONE, a - 2, b - 1, RES);
                 for (int k = 0; k < n.length; k++) {
                     if (Math.abs(n[k]) > BedLevel.MOST) far++;
                     if (n[k] != 0) moved++;
@@ -86,9 +117,10 @@ public final class BedLevelCheck {
             float[] g = GROUND.get(i0, j0, i1, j1);
             for (int k = 0; k < g.length; k++) g[k] = 900 + 0.1f * (g[k] - 900);
             return g;
-        }, rock, 0, 1, RES)));
-        is("rock as strong at every height stays where it is", still(BedLevel.cell(GROUND, (x, z, regional, low, out) -> java.util.Arrays.fill(out, 0.9f), 0, 1, RES)));
-        is("folded rock stays where it is", still(BedLevel.cell(GROUND, beds(0, 0), 0, 1, RES)));
+        }, rock, NONE, 0, 1, RES)));
+        is("rock as strong at every height stays where it is", still(BedLevel.cell(GROUND, (x, z, regional, low, out) -> java.util.Arrays.fill(out, 0.9f), NONE, 0, 1, RES)));
+        is("folded rock stays where it is", still(BedLevel.cell(GROUND, beds(0, 0), NONE, 0, 1, RES)));
+        wide(rock);
         // whatever the edges come to be: no two neighbours too far apart
         java.util.Random dice = new java.util.Random(7);
         int torn = 0;
@@ -107,6 +139,42 @@ public final class BedLevelCheck {
         is("no tear between nodes that all want something else", torn == 0);
         System.out.println(fails == 0 ? "BedLevelCheck: ok" : "BedLevelCheck: " + fails + " faults");
         if (fails > 0) System.exit(1);
+    }
+
+    /** The wide shift: the thick weak rock gets out of the way of the walls, and nothing moves for no reason. */
+    private static void wide(BedLevel.Beds rock) {
+        // 600 m of strong rock over 400 m of weak rock, begun at every height
+        double before = 0, after = 0;
+        int far = 0, n = 0;
+        for (int begin = 0; begin < 1000; begin += 50) {
+            int from = begin;
+            BedLevel.Beds pile = (x, z, regional, low, out) -> {
+                for (int k = 0; k < out.length; k++) out[k] = thick(from - low - k * BedLevel.RISE);
+            };
+            for (int c = 2; c <= 6; c += 2) {
+                float s = BedLevel.wide(CELLS, pile, 0, c, RES);
+                if (Math.abs(s) > BedLevel.WIDE_MOST) far++;
+                float[][] h = CELLS.get(-1, c - 1, 1, c + 1);
+                for (int k = 0; k < 4; k++, n++) {
+                    before += thick(from - h[0][k]);
+                    after += thick(from + s - h[0][k]);
+                }
+            }
+        }
+        System.out.printf(java.util.Locale.ROOT, "  strength at the mean height of the cells around a wide node: %.2f before, %.2f after%n", before / n, after / n);
+        is("the wide shift is " + BedLevel.WIDE_MOST + " m at most", far == 0);
+        is("the wide shift brings strong rock to the height of the walls", after / n > before / n + 0.4);
+        is("plains leave the wide shift at 0", BedLevel.wide((a, b, c, d) -> {
+            float[][] h = new float[2][(c - a) * (d - b)];
+            java.util.Arrays.fill(h[0], 500);
+            java.util.Arrays.fill(h[1], 460);
+            return h;
+        }, rock, 0, 0, RES) == 0);
+        is("rock as strong at every height leaves the wide shift at 0", BedLevel.wide(CELLS, (x, z, regional, low, out) -> java.util.Arrays.fill(out, 0.9f), 0, 4, RES) == 0);
+    }
+
+    private static float thick(double depth) {
+        return Math.floorMod((int) Math.floor(depth), 1000) < 600 ? 1f : -0.7f;
     }
 
     private static boolean still(float[] n) {

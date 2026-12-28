@@ -15,6 +15,10 @@ import java.util.Arrays;
  * cell needs no ground but its own and {@value #WINDOW} pixels around, which its rivers have loaded anyway, and the cells on
  * both sides of an edge find the same.
  *
+ * <p>That is not enough where much weak rock lies in one piece. So the whole pile is moved first, by {@value #WIDE_MOST} m at
+ * most and as slowly as nodes {@value #WIDE} cells apart allow. These go by what the terrain models know of whole cells before
+ * they make any ground: their mean and their low height, between and a little above which the walls stand.
+ *
  * <p>Little to gain leaves the beds where they are: in ground without walls, and in rock that is as strong at every height.
  */
 public final class BedLevel {
@@ -40,6 +44,18 @@ public final class BedLevel {
         float[] get(int i0, int j0, int i1, int j1);
     }
 
+    /** The mean and the low (5 in 100) height (m) of the cells of rows ci0..ci1 and columns cj0..cj1: {@code [0]} and {@code [1]}, row by row. */
+    public interface Cells {
+        float[][] get(int ci0, int cj0, int ci1, int cj1);
+    }
+
+    /** Cells between the wide nodes, how many cells to each side one looks at, and how far (m) it moves the beds. */
+    public static final int WIDE = 2, WIDE_LOOK = 2, WIDE_MOST = 300;
+    /** Walls stand from the low height of a cell to this share of (mean - low) above its mean. (Fitted: half of the wall ground of real canyon country lies near the mean of its cell.) */
+    private static final double ABOVE = 1.2;
+    /** Relief (mean - low, m) from which a cell begins to have a say, and has it fully. */
+    private static final double FLAT = 60, DEEP = 150;
+
     public static final int CELL = 256, STEP = 64, WINDOW = 40, SIDE = CELL / STEP + 1;
     /** Step of heights and shifts (m), the furthest shift, and the most by which neighbours differ (1.5 degrees over {@value #STEP} pixels of 30 m). */
     public static final int RISE = 10, MOST = 200, BEND = 50;
@@ -58,13 +74,69 @@ public final class BedLevel {
     /** Patches along a window's side: each asks for the beds at its own middle, since they dip and change. */
     private static final int PATCHES = 3;
 
-    /** Shifts (m) of the nodes of cell (ci, cj): {@value #SIDE} x {@value #SIDE}, rows along z. */
-    public static float[] cell(Ground ground, Beds beds, int ci, int cj, double res) {
+    /** The wide shift (m) at the corner of cell (ci, cj) that is nearest to cell (0, 0) on both axes; both are multiples of {@value #WIDE}. */
+    public static float wide(Cells cells, Beds beds, int ci, int cj, double res) {
+        int n = 2 * WIDE_LOOK, most = WIDE_MOST / RISE, v = 2 * most + 1;
+        float[][] h = cells.get(ci - WIDE_LOOK, cj - WIDE_LOOK, ci + WIDE_LOOK, cj + WIDE_LOOK);
+        double[] sum = new double[v];
+        double all = 0;
+        for (int r = 0; r < n; r++) {
+            for (int c = 0; c < n; c++) {
+                double mean = h[0][r * n + c], low = Math.max(0, h[1][r * n + c]), relief = mean - low;
+                double w = (1 - Math.abs(r + 0.5 - WIDE_LOOK) / WIDE_LOOK) * (1 - Math.abs(c + 0.5 - WIDE_LOOK) / WIDE_LOOK)
+                        * Math.max(0, Math.min(1, (relief - FLAT) / (DEEP - FLAT)));
+                if (w <= 0) continue;
+                double x = (cj - WIDE_LOOK + c + 0.5) * CELL * res, z = (ci - WIDE_LOOK + r + 0.5) * CELL * res;
+                w *= beds.level(x, z);
+                int rows = (int) ((1 + ABOVE) * relief / RISE);
+                float[] strength = new float[rows + v - 1];
+                beds.strength(x, z, mean, low - WIDE_MOST + 0.5 * RISE, strength);
+                for (int s = 0; s < v; s++) {
+                    double t = 0;
+                    for (int y = 0; y < rows; y++) t += strength[y + 2 * most - s];
+                    sum[s] += w * t / rows;
+                }
+                all += w;
+            }
+        }
+        if (all <= 0) return 0f;
+        float[] gain = new float[v];
+        for (int s = 0; s < v; s++) {
+            double far = (s - most) / (double) most;
+            gain[s] = (float) ((sum[s] - sum[most]) / all - WORTH * far * far);
+        }
+        return (best(gain, most, most) - most) * RISE;
+    }
+
+    /** The wide shift (m) at the corner of cell (ci, cj), as {@link #wide(Cells, Beds, int, int, double)} finds it; both are multiples of {@value #WIDE}. */
+    public interface Nodes {
+        float get(int ci, int cj);
+    }
+
+    /** Shifts (m), wide and fine together, of the nodes of cell (ci, cj): {@value #SIDE} x {@value #SIDE}, rows along z. */
+    public static float[] cell(Ground ground, Beds beds, Nodes nodes, int ci, int cj, double res) {
+        float[] out = fine(ground, (x, z, regional, low, o) -> beds.strength(x, z, regional, low - wide(nodes, z / res, x / res), o), beds, ci, cj, res);
+        // (between the nodes of a cell the wide shift is what it is between the wide nodes: both go in a straight line along each axis)
+        for (int k = 0; k < out.length; k++) out[k] += (float) wide(nodes, ci * (double) CELL + k / SIDE * STEP, cj * (double) CELL + k % SIDE * STEP);
+        return out;
+    }
+
+    /** The wide shift (m) at row r and column c, in native pixels of the world. */
+    private static double wide(Nodes nodes, double r, double c) {
+        double w = WIDE * (double) CELL, a = r / w, b = c / w;
+        int ia = (int) Math.floor(a), ib = (int) Math.floor(b), i = ia * WIDE, j = ib * WIDE;
+        double ta = a - ia, tb = b - ib;
+        double up = nodes.get(i, j) * (1 - tb) + (tb > 0 ? nodes.get(i, j + WIDE) * tb : 0);
+        return ta > 0 ? up * (1 - ta) + (nodes.get(i + WIDE, j) * (1 - tb) + (tb > 0 ? nodes.get(i + WIDE, j + WIDE) * tb : 0)) * ta : up;
+    }
+
+    /** What the fine shift adds at the nodes of a cell. */
+    private static float[] fine(Ground ground, Beds beds, Beds level, int ci, int cj, double res) {
         int n = CELL + 2 * WINDOW, i0 = ci * CELL - WINDOW, j0 = cj * CELL - WINDOW;
         float[] g = ground.get(i0, j0, i0 + n, j0 + n);
         float[][] gain = new float[SIDE * SIDE][];
         for (int a = 0; a < SIDE; a++) {
-            for (int b = 0; b < SIDE; b++) gain[a * SIDE + b] = gains(g, n, a * STEP, b * STEP, i0, j0, beds, res);
+            for (int b = 0; b < SIDE; b++) gain[a * SIDE + b] = gains(g, n, a * STEP, b * STEP, i0, j0, beds, level, res);
         }
         int[] at = choose(gain);
         float[] out = new float[at.length];
@@ -73,7 +145,7 @@ public final class BedLevel {
     }
 
     /** What each shift gains at the node whose window begins at row r0 and column c0 of the ground g (n wide). */
-    private static float[] gains(float[] g, int n, int r0, int c0, int i0, int j0, Beds beds, double res) {
+    private static float[] gains(float[] g, int n, int r0, int c0, int i0, int j0, Beds beds, Beds level, double res) {
         int w = 2 * WINDOW;
         double[] wall = new double[w * w];
         double all = 0, mean = 0;
@@ -101,7 +173,7 @@ public final class BedLevel {
             for (int s = 0; s < V; s++) gain[s] = -loss(s);
             return gain;
         }
-        say *= beds.level((j0 + c0 + WINDOW) * res, (i0 + r0 + WINDOW) * res);
+        say *= level.level((j0 + c0 + WINDOW) * res, (i0 + r0 + WINDOW) * res);
         mean /= inner;
         int low = (int) Math.floor(lowest / RISE), rows = (int) Math.floor(highest / RISE) - low + 1;
         float[] strength = new float[rows + V - 1];
@@ -141,7 +213,7 @@ public final class BedLevel {
         int n = SIDE, e = n - 1;
         int[] at = new int[n * n];
         for (int a = 0; a < n; a += e) {
-            for (int b = 0; b < n; b += e) at[a * n + b] = best(gain[a * n + b], EDGE);
+            for (int b = 0; b < n; b += e) at[a * n + b] = best(gain[a * n + b], M, EDGE);
         }
         for (int a = 0; a < n; a += e) line(gain, at, a * n, 1, null);
         for (int b = 0; b < n; b += e) line(gain, at, b, n, null);
@@ -162,12 +234,12 @@ public final class BedLevel {
         return at;
     }
 
-    /** The shift of at most {@code far} steps that gains most; of two alike the smaller one. */
-    private static int best(float[] gain, int far) {
-        int k = M;
-        for (int d = 1; d <= Math.min(M, far); d++) {
-            if (gain[M - d] > gain[k]) k = M - d;
-            if (gain[M + d] > gain[k]) k = M + d;
+    /** The shift of at most {@code far} steps from {@code none} that gains most; of two alike the smaller one. */
+    private static int best(float[] gain, int none, int far) {
+        int k = none;
+        for (int d = 1; d <= Math.min(none, far); d++) {
+            if (gain[none - d] > gain[k]) k = none - d;
+            if (gain[none + d] > gain[k]) k = none + d;
         }
         return k;
     }
