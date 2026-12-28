@@ -33,8 +33,6 @@ public final class JointFaces {
     private static final double MASSIVE = 1.6;
     /** Share of the pieces with ledges, and the mean depth (m) of a ledge with the face above it. */
     private static final double LEDGED = 0.2, DEEP = 9.4;
-    /** The same where the wall is high and very steep: there the cliffs between the ledges are what makes it so. */
-    private static final double LEDGED_SHEER = 1, DEEP_SHEER = 14;
     /** How far (m) a face stands before or behind the line of the wall at most: some joint blocks have gone, others not yet. */
     private static final double SETBACK = 4;
     /** How far (m) from a block, at most, the place lies whose height it takes. */
@@ -47,11 +45,10 @@ public final class JointFaces {
      * @param x,z    the block
      * @param alongX whether the wall runs along x here (its faces then look north or south)
      * @param thick  whether the rock is a thick massive sandstone, whose joints stand far apart
-     * @param sheer  how far (0..1) the wall is a high and very steep one, whose faces stand behind each other on ledges
      * @param bm     metres to a block
      * @param to     gets the x and the z of the other block
      */
-    public static void middle(int x, int z, boolean alongX, boolean thick, double sheer, double bm, int[] to) {
+    public static void middle(int x, int z, boolean alongX, boolean thick, double bm, int[] to) {
         double q = ((alongX ? x : z) + 0.5) * bm, p = ((alongX ? z : x) + 0.5) * bm;
         int s = (alongX ? 890 : 900) + (thick ? 20 : 0);
         double size = thick ? MASSIVE : 1, stretch = LONG * size, u = q / stretch;
@@ -67,9 +64,8 @@ public final class JointFaces {
         double a = k == 0 ? 0 : joint(k, key, s + 4), b = k == n - 1 ? n : joint(k + 1, key, s + 4);
         double mid = from + (a + b) / 2 * wide / n, step = p;
         h = Geology.hash(SEED, key, k, 0, s + 5);
-        double ledged = Geology.u01(h);
-        if (ledged < LEDGED + (LEDGED_SHEER - LEDGED) * sheer) {
-            double deep = Math.max(ledged < LEDGED ? DEEP : DEEP_SHEER, 2 * bm), t = p / deep;
+        if (Geology.u01(h) < LEDGED) {
+            double deep = Math.max(DEEP, 2 * bm), t = p / deep;
             int of = (int) (Geology.mix(h + 1) >>> 40), l = cell(t, of, s + 6);
             step = (joint(l, of, s + 6) + joint(l + 1, of, s + 6)) / 2 * deep;
         }

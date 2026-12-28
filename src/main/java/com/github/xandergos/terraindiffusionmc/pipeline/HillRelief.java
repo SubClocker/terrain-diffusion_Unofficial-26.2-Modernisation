@@ -10,6 +10,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
 import com.github.xandergos.terraindiffusionmc.worldgen.JointFaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.RockFaces;
 import com.github.xandergos.terraindiffusionmc.worldgen.WallFaces;
+import com.github.xandergos.terraindiffusionmc.worldgen.WallLedges;
 import com.github.xandergos.terraindiffusionmc.worldgen.WallPieces;
 
 import java.util.Map;
@@ -1165,9 +1166,6 @@ final class HillRelief {
         /** Walls: the finished ground, how far a block takes the height of another, whether by the water, which one, and which way it rises there (blocks on in 'ground'); null while no steep ground was met. */
         private float[] ground, share, banks;
         private int[] from, rises;
-        /** How far (0..1) the wall is a high and very steep one, and the block on its own row whose ledge a block stands on; null: nowhere. */
-        private float[] high;
-        private int[] ledge;
         /** Walls of calm pieces: the block whose height a block takes, + 1; 0: its own. Null where walls are not calmer. */
         private int[] calm;
         private final int[] to = new int[2];
@@ -1347,6 +1345,12 @@ final class HillRelief {
                                 rocks.along + 0.6 * slow.v[0], rocks.across + 0.6 * slow.v[1], rocks.ga, rocks.gb, block));
                     }
                 }
+                float ax = Math.abs(upX), az = Math.abs(upZ), sheer = 0f;
+                if (cliffs && land > 0.01f && rocks.hillside > 0.6f) {
+                    int over = ax <= az ? around * w : around;
+                    sheer = land * sheer(z[q], z[q - over], z[q + over]) * rocks.plain(e);
+                    if (sheer > 0f) e += rocks.within(e, sheer * bank(r, c, inside, told) * WallLedges.move(z[q], mx, mz));
+                }
                 e = Math.max(Math.min(0f, e0), e);
                 if (inside) out[r * W2 + c] = e - e0;
                 if (past == 0 || rocks.hillside < WALLS) continue;
@@ -1362,15 +1366,7 @@ final class HillRelief {
                 }
                 // (outside the window the cut is known on cells of 7.5 m only: so all take it from there)
                 ground[o] = dug < 0.05f || !inside ? e : e - own + cut[q];
-                float even = land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e), sheer = 0f;
-                float ax = Math.abs(upX), az = Math.abs(upZ);
-                if (cliffs && land > 0.01f && rocks.hillside > 0.6f) {
-                    sheer = land * sheer(ax <= az ? z[q + around * w] - z[q - around * w] : z[q + around] - z[q - around]) * rocks.plain(e);
-                    if (sheer > 0f) {
-                        if (high == null) high = new float[ground.length];
-                        high[o] = sheer;
-                    }
-                }
+                float even = land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
                 if (even > 0.01f) {
                     // where a wall runs aslant to the blocks, whole faces along them would leave corners far too high
                     // (less so in thick sandstone, whose own faces are that high)
@@ -1381,13 +1377,9 @@ final class HillRelief {
                 if (rocks.hillside <= FACES || r < -ROWS || c < -ROWS || r >= H2 + ROWS || c >= W2 + ROWS) continue;
                 float bank = bank(r, c, inside, told);
                 if (bank <= 0.01f) continue;
-                JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(told), sheer, bm, to);
+                JointFaces.middle(x0 + c, z0 + r, ax <= az, rocks.thickSandstone(told), bm, to);
                 banks[o] = bank;
                 from[o] = (to[1] - z0 + past) * all + to[0] - x0 + past;
-                if (sheer > 0f) {
-                    if (ledge == null) ledge = new int[ground.length];
-                    ledge[o] = ax <= az ? (to[1] - z0 + past) * all + c + past : (r + past) * all + to[0] - x0 + past;
-                }
                 rises[o] = ax <= az ? upZ < 0f ? -all : all : upX < 0f ? -1 : 1;
                 if (calmer && rocks.hillside > GENTLE) {
                     // in rock without beds most pieces of a wall stand calm: a row of theirs is as high as the ground at its middle
@@ -1398,9 +1390,13 @@ final class HillRelief {
             }
         }
 
-        /** How far (0..1) a wall that rises by {@code rise} (m) over twice {@link #around} blocks across its faces is high and very steep. */
-        private float sheer(float rise) {
-            return smoothstep(BACK, BACK_FULL, Math.abs(rise) / (2 * around * bm));
+        /**
+         * How far (0..1) a wall is high and very steep whose ground stands at {@code here}, and at {@code a} and {@code b} (m)
+         * {@link #around} blocks to both sides across its faces. Its brink is not: a cliff ends below the gentle ground on top of it.
+         */
+        private float sheer(float here, float a, float b) {
+            float far = around * bm;
+            return smoothstep(BACK, BACK_FULL, Math.abs(a - b) / (2 * far)) * smoothstep(BRINK, BRINK_FULL, (Math.max(a, b) - here) / far);
         }
 
         /** Gives each block of a wall its height in its face. */
@@ -1413,14 +1409,6 @@ final class HillRelief {
                     float bank = banks[o], k = bank <= 0f ? 0f : bank * share[from[o]], there = k > 0f ? ground[from[o]] : Float.NaN;
                     banks[o] = there != there ? 0f : k;
                     if (there == there) face[o] += k * (there - ground[o]);
-                    float s = ledge == null || bank <= 0f ? 0f : bank * high[o], up = s > 0f ? ground[ledge[o]] : Float.NaN;
-                    if (up == up) {
-                        // on a high and very steep wall the block takes the height of its ledge fully, and what the wall rises along
-                        // its face only as far as elsewhere: else a wall aslant to the blocks would stand in corners as high as it is
-                        float next = up + (there == there ? share[from[o]] * (there - up) : 0f);
-                        face[o] += s * (next - face[o]);
-                        banks[o] = Math.max(banks[o], s);
-                    }
                     if (calm != null && calm[o] > 0 && ground[calm[o] - 1] == ground[calm[o] - 1]) {
                         face[o] = ground[calm[o] - 1];
                         banks[o] = 1f;
@@ -1452,6 +1440,8 @@ final class HillRelief {
      * the Black Canyon of the Gunnison: the share of the height in steps of 30 m and more by the slope of the ground.
      */
     private static final float BACK = 2.1f, BACK_FULL = 2.8f;
+    /** Rise over run of the ground over the next 30 m up the hill from which a block of such a wall has a cliff above it, and has it fully. */
+    private static final float BRINK = 1f, BRINK_FULL = 1.6f;
     /** Slope (rise over run) of a hillside from which its blocks stand in even faces. */
     private static final float FACES = 0.65f;
     /** How much weaker the even faces are at most where a wall runs aslant to the blocks, and in thick sandstone. */

@@ -22,6 +22,12 @@ public final class BedLevels {
 
     /** Four thousand cells of the rivers: all of a player's view and far more, so that a chunk finds the cell its tile was made with. */
     private static final Map<Key, float[]> CELLS = WorldCaches.kept(new ByteStore<>(1L << 20, n -> 4L * n.length));
+    /** The cell asked for last: one question follows another from the same place, and need not wait for the store. */
+    private static volatile Last last;
+
+    private record Last(long stamp, int ci, int column, float[] nodes) {
+    }
+
     /** Cells worked out, and nanoseconds in that without the ground and with it (for probes). */
     static final long[] TIMES = new long[3];
 
@@ -31,7 +37,10 @@ public final class BedLevels {
         if (p == null) return 0f;
         double res = WorldPipelineModelConfig.nativeResolution(), r = z / res, c = x / res;
         int ci = (int) Math.floor(r / BedLevel.CELL), cj = (int) Math.floor(c / BedLevel.CELL);
-        return BedLevel.between(cell(p, ci, cj, res, beds), r - ci * (double) BedLevel.CELL, c - cj * (double) BedLevel.CELL);
+        Last l = last;
+        long stamp = LocalTerrainProvider.cacheStamp();
+        if (l == null || l.stamp != stamp || l.ci != ci || l.column != cj) last = l = new Last(stamp, ci, cj, cell(p, ci, cj, res, beds));
+        return BedLevel.between(l.nodes, r - ci * (double) BedLevel.CELL, c - cj * (double) BedLevel.CELL);
     }
 
     /** The nodes of cell (ci, cj); on a planet of the same one from both sides of the line where x begins anew. */
@@ -73,7 +82,8 @@ public final class BedLevels {
             float[] n = WIDE.get(key);
             if (n != null) return n[0];
         }
-        float[] n = {BedLevel.wide((ci0, cj0, ci1, cj1) -> heights(p.getCoarseSlice(ci0, cj0, ci1, cj1).data, (ci1 - ci0) * (cj1 - cj0)), beds, ci, cj, res)};
+        float[] n = {BedLevel.wide((ci0, cj0, ci1, cj1) -> heights(p.getCoarseSlice(ci0, cj0, ci1, cj1).data, (ci1 - ci0) * (cj1 - cj0)), beds,
+                (i, j) -> wide(p, i, j, res, beds, world), ci, cj, res)};
         synchronized (WIDE) {
             if (WorldCaches.open(world)) WIDE.put(key, n);
         }

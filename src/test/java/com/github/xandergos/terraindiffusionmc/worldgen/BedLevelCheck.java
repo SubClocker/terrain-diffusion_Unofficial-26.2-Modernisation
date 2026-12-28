@@ -151,8 +151,8 @@ public final class BedLevelCheck {
             BedLevel.Beds pile = (x, z, regional, low, out) -> {
                 for (int k = 0; k < out.length; k++) out[k] = thick(from - low - k * BedLevel.RISE);
             };
-            for (int c = 2; c <= 6; c += 2) {
-                float s = BedLevel.wide(CELLS, pile, 0, c, RES);
+            for (int c = 4; c <= 8; c += 4) {
+                float s = BedLevel.wide(CELLS, pile, NONE, 0, c, RES);
                 if (Math.abs(s) > BedLevel.WIDE_MOST) far++;
                 float[][] h = CELLS.get(-1, c - 1, 1, c + 1);
                 for (int k = 0; k < 4; k++, n++) {
@@ -164,13 +164,49 @@ public final class BedLevelCheck {
         System.out.printf(java.util.Locale.ROOT, "  strength at the mean height of the cells around a wide node: %.2f before, %.2f after%n", before / n, after / n);
         is("the wide shift is " + BedLevel.WIDE_MOST + " m at most", far == 0);
         is("the wide shift brings strong rock to the height of the walls", after / n > before / n + 0.4);
+        // the same nodes asked for from the north-west, from the south-east and all over the place: whoever comes first, they stay the same
+        int[] order = new int[121];
+        for (int k = 0; k < 121; k++) order[k] = k;
+        java.util.Random dice = new java.util.Random(11);
+        float[][] found = new float[3][121];
+        int deep = 0;
+        for (int way = 0; way < 3; way++) {
+            java.util.Map<Integer, Float> kept = new java.util.HashMap<>();
+            int[] depth = new int[2];
+            BedLevel.Nodes[] own = new BedLevel.Nodes[1];
+            own[0] = (ci, cj) -> {
+                int key = (ci + 500) * 1000 + cj + 500;
+                Float known = kept.get(key);
+                if (known != null) return known;
+                depth[1] = Math.max(depth[1], ++depth[0]);
+                float s = BedLevel.wide(CELLS, rock, own[0], ci, cj, RES);
+                depth[0]--;
+                kept.put(key, s);
+                return s;
+            };
+            if (way == 2) for (int k = 120; k > 0; k--) {
+                int other = dice.nextInt(k + 1), was = order[k];
+                order[k] = order[other];
+                order[other] = was;
+            }
+            for (int k = 0; k < 121; k++) {
+                int at = way == 1 ? 120 - k : order[k];
+                found[way][at] = own[0].get((at / 11 - 5) * BedLevel.WIDE, (at % 11 - 5) * BedLevel.WIDE);
+            }
+            deep = Math.max(deep, depth[1]);
+        }
+        int moved = 0;
+        for (float s : found[0]) if (s != 0) moved++;
+        is("wide nodes come out the same in whatever order they are asked for (" + moved + " of 121 moved)",
+                moved > 20 && java.util.Arrays.equals(found[0], found[1]) && java.util.Arrays.equals(found[0], found[2]));
+        is("a wide node asks for its neighbours at most, and these for no others", deep == 2);
         is("plains leave the wide shift at 0", BedLevel.wide((a, b, c, d) -> {
             float[][] h = new float[2][(c - a) * (d - b)];
             java.util.Arrays.fill(h[0], 500);
             java.util.Arrays.fill(h[1], 460);
             return h;
-        }, rock, 0, 0, RES) == 0);
-        is("rock as strong at every height leaves the wide shift at 0", BedLevel.wide(CELLS, (x, z, regional, low, out) -> java.util.Arrays.fill(out, 0.9f), 0, 4, RES) == 0);
+        }, rock, NONE, 0, 0, RES) == 0);
+        is("rock as strong at every height leaves the wide shift at 0", BedLevel.wide(CELLS, (x, z, regional, low, out) -> java.util.Arrays.fill(out, 0.9f), NONE, 0, 4, RES) == 0);
     }
 
     private static float thick(double depth) {

@@ -249,6 +249,41 @@ lake and show fully from 56 m above it. A river has its say in this as far as 25
 it, and it lies on the bench that caught it. The scree is as thick as the wall is high, the climate frosty and moist, and the
 rock hard: it leans on the foot of the wall as a slope of some 34°, higher where a chute ends.
 
+### Cliffs between ledges in granite
+
+New worlds (preview 40 and later) mend the gap at the steepest walls of rock without beds. On the real ground of the Teton Range and
+the Black Canyon of the Gunnison high steps go with how much a wall rises *across* its faces over some 60 m: where that is more than
+twice the way back, a quarter to a half of its height is in steps of eight blocks and more; along the faces of the same wall it is a
+tenth, however steep it is. So walls that are both high and very steep stand in cliffs between ledges some 14 m deep. Along the wall
+nothing changes, and a cliff ends below the gentle ground on top of it.
+
+- **Slope.** It begins where the ground rises by 2.1 blocks for each block back, and shows fully from 2.8 (some 65 to 70°).
+- **Rock.** Rock without beds only. The numbers are fitted to the two places named above.
+
+### Beds that meet the walls
+
+In canyon country the strong beds make the cliffs and the weak ones the slopes between them. The ground of this mod comes from a model
+that knows nothing of beds, so a cliff often stood in shale. In new worlds (preview 40 and later) the beds of layered rock are moved
+up or down until strong ones lie where the walls of the ground are. This is done in two steps: a wide one, by 300 m at most between points 15 km apart, and a
+fine one of 200 m at most between points 2 km apart. Neither changes the ground itself; the ledges are cut into it afterwards, by the
+beds where they then lie.
+
+Tried on 46 km of real ground at four places, with the sandstone pile of the mod begun at ten heights each:
+
+| Share of the wall ground (50° and more) in strong beds | Beds not moved | Moved | Worst of the ten starts |
+|---|---|---|---|
+| Canyonlands | 58 % | 88 % | 79 % |
+| Colorado National Monument | 58 % | 86 % | 80 % |
+| Zion | 58 % | 86 % | 82 % |
+| Grand Canyon | 58 % | 66 % | 63 % |
+
+The first two were used to choose the numbers. At the Grand Canyon the walls are higher than the whole pile of beds, so moving it helps little.
+
+- **Dip.** 95 % of the beds dip by less than 3°, a few by up to 5°.
+- **Not better everywhere.** In about one place in ten the move makes it a little worse.
+- **No move** in ground without walls, in rock that is as strong at every height, in lava and granite, and in folded mountains.
+- **Ores** in the beds move with them. Those bound to a depth stay where they are.
+
 ### Calmer rock walls
 
 Seen in blocks, most real walls of granite are restless: of the blocks of a wall, one column in three has a height of its own.

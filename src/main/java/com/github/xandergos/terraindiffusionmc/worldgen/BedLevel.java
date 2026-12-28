@@ -17,7 +17,10 @@ import java.util.Arrays;
  *
  * <p>That is not enough where much weak rock lies in one piece. So the whole pile is moved first, by {@value #WIDE_MOST} m at
  * most and as slowly as nodes {@value #WIDE} cells apart allow. These go by what the terrain models know of whole cells before
- * they make any ground: their mean and their low height, between and a little above which the walls stand.
+ * they make any ground: their mean and their low height, between and a little above which the walls stand. Two strong beds may
+ * suit the same walls, and were each node to choose alone, neighbours would choose different ones, and between them the walls
+ * would lie in the weak rock that parts the two. So half of the nodes, like the white squares of a chessboard, choose alone, and
+ * each of the others by how the beds come to lie between it and the four beside it.
  *
  * <p>Little to gain leaves the beds where they are: in ground without walls, and in rock that is as strong at every height.
  */
@@ -49,16 +52,16 @@ public final class BedLevel {
         float[][] get(int ci0, int cj0, int ci1, int cj1);
     }
 
-    /** Cells between the wide nodes, how many cells to each side one looks at, and how far (m) it moves the beds. */
-    public static final int WIDE = 2, WIDE_LOOK = 2, WIDE_MOST = 300;
+    /** Cells between the wide nodes, and how far (m) they move the beds. */
+    public static final int WIDE = 2, WIDE_MOST = 300;
     /** Walls stand from the low height of a cell to this share of (mean - low) above its mean. (Fitted: half of the wall ground of real canyon country lies near the mean of its cell.) */
     private static final double ABOVE = 1.2;
     /** Relief (mean - low, m) from which a cell begins to have a say, and has it fully. */
     private static final double FLAT = 60, DEEP = 150;
 
     public static final int CELL = 256, STEP = 64, WINDOW = 40, SIDE = CELL / STEP + 1;
-    /** Step of heights and shifts (m), the furthest shift, and the most by which neighbours differ (1.5 degrees over {@value #STEP} pixels of 30 m). */
-    public static final int RISE = 10, MOST = 200, BEND = 50;
+    /** Step of heights and shifts (m), the furthest shift, and the most by which neighbours differ (1.8 degrees over {@value #STEP} pixels of 30 m). */
+    public static final int RISE = 10, MOST = 200, BEND = 60;
     private static final int M = MOST / RISE, V = 2 * M + 1, B = BEND / RISE;
     /**
      * The furthest shift on the edge of a cell, in steps: each edge is chosen without its opposite, which is {@code SIDE - 1}
@@ -74,29 +77,58 @@ public final class BedLevel {
     /** Patches along a window's side: each asks for the beds at its own middle, since they dip and change. */
     private static final int PATCHES = 3;
 
-    /** The wide shift (m) at the corner of cell (ci, cj) that is nearest to cell (0, 0) on both axes; both are multiples of {@value #WIDE}. */
-    public static float wide(Cells cells, Beds beds, int ci, int cj, double res) {
-        int n = 2 * WIDE_LOOK, most = WIDE_MOST / RISE, v = 2 * most + 1;
-        float[][] h = cells.get(ci - WIDE_LOOK, cj - WIDE_LOOK, ci + WIDE_LOOK, cj + WIDE_LOOK);
+    /** The wide shift (m) at the corner of cell (ci, cj), as {@link #wide} finds it; both are multiples of {@value #WIDE}. */
+    public interface Nodes {
+        float get(int ci, int cj);
+    }
+
+    /** Whether a wide node chooses first and alone. The others lie between four of these, as on a chessboard, and know only them. */
+    private static boolean first(int ci, int cj) {
+        return (Math.floorDiv(ci, WIDE) + Math.floorDiv(cj, WIDE) & 1) == 0;
+    }
+
+    /**
+     * The wide shift (m) at the corner of cell (ci, cj) that is nearest to cell (0, 0) on both axes; both are multiples of
+     * {@value #WIDE}. {@code nodes}: those that choose first; only the four beside a node that does not are asked for.
+     */
+    public static float wide(Cells cells, Beds beds, Nodes nodes, int ci, int cj, double res) {
+        int n = 2 * WIDE, most = WIDE_MOST / RISE, v = 2 * most + 1;
+        float[][] h = cells.get(ci - WIDE, cj - WIDE, ci + WIDE, cj + WIDE);
+        boolean[] known = new boolean[9];
+        float[] shift = new float[9];
         double[] sum = new double[v];
         double all = 0;
+        boolean asked = first(ci, cj);
         for (int r = 0; r < n; r++) {
             for (int c = 0; c < n; c++) {
-                double mean = h[0][r * n + c], low = Math.max(0, h[1][r * n + c]), relief = mean - low;
-                double w = (1 - Math.abs(r + 0.5 - WIDE_LOOK) / WIDE_LOOK) * (1 - Math.abs(c + 0.5 - WIDE_LOOK) / WIDE_LOOK)
-                        * Math.max(0, Math.min(1, (relief - FLAT) / (DEEP - FLAT)));
+                double mean = h[0][r * n + c], low = Math.max(0, h[1][r * n + c]), relief = mean - low, w = Math.max(0, Math.min(1, (relief - FLAT) / (DEEP - FLAT)));
                 if (w <= 0) continue;
-                double x = (cj - WIDE_LOOK + c + 0.5) * CELL * res, z = (ci - WIDE_LOOK + r + 0.5) * CELL * res;
+                double x = (cj - WIDE + c + 0.5) * CELL * res, z = (ci - WIDE + r + 0.5) * CELL * res;
                 w *= beds.level(x, z);
+                if (w <= 0) continue;
+                for (int k = 1; !asked && k < 9; k += 2) {
+                    known[k] = true;
+                    shift[k] = nodes.get(ci + (k / 3 - 1) * WIDE, cj + (k % 3 - 1) * WIDE);
+                }
+                asked = true;
+                // the beds in this cell lie between those of the four nodes around it; one that has not chosen yet will do as this one does
+                int first = r / WIDE * 3 + c / WIDE;
+                double tr = (r % WIDE + 0.5) / WIDE, tc = (c % WIDE + 0.5) / WIDE, fixed = 0, own = 0;
+                for (int k = 0; k < 4; k++) {
+                    int at = first + k / 2 * 3 + k % 2;
+                    double part = (k / 2 == 0 ? 1 - tr : tr) * (k % 2 == 0 ? 1 - tc : tc);
+                    if (known[at]) fixed += part * shift[at];
+                    else own += part;
+                }
                 int rows = (int) ((1 + ABOVE) * relief / RISE);
                 float[] strength = new float[rows + v - 1];
                 beds.strength(x, z, mean, low - WIDE_MOST + 0.5 * RISE, strength);
+                double[] walls = new double[v];
                 for (int s = 0; s < v; s++) {
-                    double t = 0;
-                    for (int y = 0; y < rows; y++) t += strength[y + 2 * most - s];
-                    sum[s] += w * t / rows;
+                    for (int y = 0; y < rows; y++) walls[s] += strength[y + 2 * most - s];
                 }
-                all += w;
+                for (int s = 0; s < v; s++) sum[s] += w * walls[(int) Math.round((fixed + own * (s - most) * RISE) / RISE) + most] / rows;
+                all += w * own;   // (what lies nearer to the others is little moved by this one, and tells it little)
             }
         }
         if (all <= 0) return 0f;
@@ -108,9 +140,13 @@ public final class BedLevel {
         return (best(gain, most, most) - most) * RISE;
     }
 
-    /** The wide shift (m) at the corner of cell (ci, cj), as {@link #wide(Cells, Beds, int, int, double)} finds it; both are multiples of {@value #WIDE}. */
-    public interface Nodes {
-        float get(int ci, int cj);
+    /** The wide shift (m) at row r and column c, in native pixels of the world. */
+    private static double wide(Nodes nodes, double r, double c) {
+        double w = WIDE * (double) CELL, a = r / w, b = c / w;
+        int ia = (int) Math.floor(a), ib = (int) Math.floor(b), i = ia * WIDE, j = ib * WIDE;
+        double ta = a - ia, tb = b - ib;
+        double up = nodes.get(i, j) * (1 - tb) + (tb > 0 ? nodes.get(i, j + WIDE) * tb : 0);
+        return ta > 0 ? up * (1 - ta) + (nodes.get(i + WIDE, j) * (1 - tb) + (tb > 0 ? nodes.get(i + WIDE, j + WIDE) * tb : 0)) * ta : up;
     }
 
     /** Shifts (m), wide and fine together, of the nodes of cell (ci, cj): {@value #SIDE} x {@value #SIDE}, rows along z. */
@@ -119,15 +155,6 @@ public final class BedLevel {
         // (between the nodes of a cell the wide shift is what it is between the wide nodes: both go in a straight line along each axis)
         for (int k = 0; k < out.length; k++) out[k] += (float) wide(nodes, ci * (double) CELL + k / SIDE * STEP, cj * (double) CELL + k % SIDE * STEP);
         return out;
-    }
-
-    /** The wide shift (m) at row r and column c, in native pixels of the world. */
-    private static double wide(Nodes nodes, double r, double c) {
-        double w = WIDE * (double) CELL, a = r / w, b = c / w;
-        int ia = (int) Math.floor(a), ib = (int) Math.floor(b), i = ia * WIDE, j = ib * WIDE;
-        double ta = a - ia, tb = b - ib;
-        double up = nodes.get(i, j) * (1 - tb) + (tb > 0 ? nodes.get(i, j + WIDE) * tb : 0);
-        return ta > 0 ? up * (1 - ta) + (nodes.get(i + WIDE, j) * (1 - tb) + (tb > 0 ? nodes.get(i + WIDE, j + WIDE) * tb : 0)) * ta : up;
     }
 
     /** What the fine shift adds at the nodes of a cell. */
