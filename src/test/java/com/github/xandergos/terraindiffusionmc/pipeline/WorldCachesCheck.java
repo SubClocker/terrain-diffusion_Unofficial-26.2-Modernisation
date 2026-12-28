@@ -189,6 +189,7 @@ public final class WorldCachesCheck {
                 "weather.ClientWeather.latest2", "weather.ClientWeather.clientThread");
         not("chosen on the screen that makes a world, and taken from there by the world that opens next",
                 "world.AzonalBiomeToggles.PENDING", "world.ContinentSize.PENDING", "world.WorldBiomes.PENDING",
+                "world.RecreatedWorld.read", "world.RecreatedWorld.waiting", "world.RecreatedWorld.starting",
                 "world.WorldCalendar.PENDING_START_MONTH", "world.WorldDeadwood.PENDING", "world.WorldFarming.PENDING",
                 "world.WorldFlora.PENDING", "world.WorldPlanet.PENDING", "world.WorldRivers.PENDING",
                 "world.WorldScaleSelectionState.PENDING_SCALE", "world.WorldStructures.PENDING");

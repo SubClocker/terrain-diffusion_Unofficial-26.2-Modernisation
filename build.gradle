@@ -681,6 +681,16 @@ def closingBrakeCheck = tasks.register('closingBrakeCheck', JavaExec) {
 }
 check.dependsOn closingBrakeCheck
 
+// "Re-create" in the list of worlds takes every choice of the old world over; an option of a world that is not looked at there fails (see the class).
+def recreatedWorldCheck = tasks.register('recreatedWorldCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a choice of a world does not come over with "Re-create", or when a new option is not looked at.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.RecreatedWorldCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn recreatedWorldCheck
+
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)
     inputs.property('modelRepositoryRevision', modelRepositoryRevision)
