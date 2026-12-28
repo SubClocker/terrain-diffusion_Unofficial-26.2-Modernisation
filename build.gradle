@@ -680,6 +680,16 @@ def castleEndsCheck = tasks.register('castleEndsCheck', JavaExec) {
 }
 check.dependsOn castleEndsCheck
 
+// A walk over the country costs the same wherever in the world its ground lies, and holds no more of it there (a second).
+def countryCheck = tasks.register('countryCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a walk over the country depends on where in the world it is, or fills the memory far from the middle.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.village.CountryCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn countryCheck
+
 // Who goes first where the terrain is made: tiles, then settlements made ahead of time, last deltas grown ahead of time (a few seconds; see the class).
 def behindCheck = tasks.register('behindCheck', JavaExec) {
     group = 'verification'
