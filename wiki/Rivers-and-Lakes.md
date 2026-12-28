@@ -460,7 +460,8 @@ mod's own setting.
 **No cliffs on it.** In planet worlds low land beside the sea rises to a cliff where the planet marks its coast as cliffed. The bars of a
 delta are such low land, but laid down by the river: the delta hands on how much of the ground is the river's, and there the
 rise is taken back, coming in over the delta's landward edge. The dunes that stand behind a beach are taken back in the same way
-wherever the delta's shore is mud; where the waves have piled up sand, the delta has its own low beach ridges. Long islands in a wide arm stand up to one block above the rest.
+wherever the delta's shore is mud; where the waves have piled up sand, the delta has its own low beach ridges. Where the river comes down through a long
+lagoon, the part of it beside the delta is filled up as well; the filling ends in an uneven shore. Long islands in a wide arm stand up to one block above the rest.
 
 All mouths together carry what the river brings. Where waves could carry off more than six times the river's sand it builds nothing.
 Of two mouths close together the larger river has the delta.
