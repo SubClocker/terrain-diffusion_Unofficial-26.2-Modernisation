@@ -67,6 +67,7 @@ public final class WorldCachesCheck {
                 "pipeline.DesertDunes.noises", "pipeline.GaussianNoisePatch.TILES", "worldgen.GroundDecorFeature.patches",
                 "worldgen.periglacial.PatternedGround.shared", "worldgen.wetland.PeatBog.sampler");
         not("the same in every world: made of a file of the mod, of constants, or of the game's own lists of blocks and biomes",
+                "world.SeaDepth.TABLES",   // (by scale, of the depths alone; the world's own rule is asked before the table)
                 "pipeline.ModelAssetManager.HASHES", "pipeline.SyntheticMapFactory.cachedDataQuantiles",
                 "pipeline.WernerDunes.templates", "worldgen.CliffRelief.HARDNESS", "worldgen.SeaWater.BY_KEY",
                 "worldgen.soil.SoilCatalogue.BY_PATH", "worldgen.soil.SoilCatalogue.METRES",
