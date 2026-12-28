@@ -449,7 +449,11 @@ public final class CaveBlocksCheck {
             return out;
         }
 
-        /** {feet of shafts that are dry and open, those with something loose lying there, loose blocks on the middle line of the passage}. */
+        private static boolean loose(byte b) {
+            return b == CaveBlocks.EARTH || b == CaveBlocks.RUBBLE || b == CaveBlocks.GRAVEL;
+        }
+
+        /** {feet of shafts without water, those with something loose lying there, loose blocks on the middle line of the passage}. */
         int[] heaps(CaveNet[] nets) {
             int[] out = new int[3];
             for (CaveNet net : nets)
@@ -457,14 +461,16 @@ public final class CaveBlocksCheck {
                     Piece p = net.pieces.get(i);
                     if (p.kind() != Kind.SHAFT || net.next[i] < 0 || p.ay() - p.by() < 3) continue;
                     Piece q = net.pieces.get(net.next[i]);
-                    if (q.kind() != Kind.TUBE && q.kind() != Kind.STREAM || !dry(at((int) Math.floor(p.bx()), (int) Math.floor(p.by()), (int) Math.floor(p.bz())))) continue;
+                    // (a foot filled by its heap counts as well: it is the very fault looked for)
+                    byte foot = at((int) Math.floor(p.bx()), (int) Math.floor(p.by()), (int) Math.floor(p.bz()));
+                    if (q.kind() != Kind.TUBE && q.kind() != Kind.STREAM || !dry(foot) && !loose(foot)) continue;
                     out[0]++;
                     int loose = 0;
                     for (int y = (int) Math.floor(p.by() - q.high() - q.slot()) - 1; y <= p.by() + 3; y++)
                         for (int z = -5; z <= 5; z++)
                             for (int x = -5; x <= 5; x++) {
                                 byte b = at((int) Math.floor(p.bx()) + x, y, (int) Math.floor(p.bz()) + z);
-                                if ((b == CaveBlocks.EARTH || b == CaveBlocks.RUBBLE || b == CaveBlocks.GRAVEL) && CaveShape.open(q, Math.floor(p.bx()) + x + 0.5, y + 0.5, Math.floor(p.bz()) + z + 0.5)) loose++;
+                                if (loose(b) && CaveShape.open(q, Math.floor(p.bx()) + x + 0.5, y + 0.5, Math.floor(p.bz()) + z + 0.5)) loose++;
                             }
                     if (loose >= 3) out[1]++;
                     // the first eight blocks of the way on, two blocks high
@@ -476,7 +482,7 @@ public final class CaveBlocksCheck {
                             double u = t / Math.max(1e-6, way.length());
                             for (int up = 0; up < 2; up++) {
                                 byte b = at((int) Math.floor(way.ax() + u * (way.bx() - way.ax())), (int) Math.floor(way.ay() + u * (way.by() - way.ay())) + up, (int) Math.floor(way.az() + u * (way.bz() - way.az())));
-                                if (b == CaveBlocks.EARTH || b == CaveBlocks.RUBBLE || b == CaveBlocks.GRAVEL) out[2]++;
+                                if (loose(b)) out[2]++;
                             }
                         }
                         gone += way.length();

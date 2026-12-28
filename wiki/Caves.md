@@ -51,11 +51,14 @@ In granite, gneiss, sandstone, quartzite and lava, which do not dissolve, there 
    foot of the limestone, and comes out where a hillside cuts that foot, often far above the river. Where the bed below is thin
    (10 blocks), or a fault or a wide joint breaks it, the water goes through to the next one. Such a stream may cross into one
    neighbouring region.
-6. **Bends.** Between two places water seldom goes straight. It follows a joint of one set, then one of the other, so a passage
-   zigzags, more in one part of the hill than in another. Single joints lie a little off the direction of their set.
+6. **Bends.** A whole passage strays from the easiest line and comes back, up to 30 blocks to a side over 50 to 200 blocks. Where
+   passages meet they stray together, so every way round stays closed. Between two places water seldom goes straight either: it
+   follows a joint of one set, then one of the other, more closely in one part of the hill than in another. Single joints lie a
+   little off the direction of their set.
 7. **Side passages** that end blind. Here and there the water first tried other joints and left them when the main way took it. They
    are small, they narrow to nothing, and no water comes from them. Many lie together where the rock is broken; elsewhere
-   there are none for a long way. Most are short, a few about 100 blocks long. On top of a bed they lead up the bed.
+   there are none for a long way. Most are short, a few about 100 blocks long. Long runs along a joint change
+   with short steps across. On top of a bed they lead up the bed.
 
 The caves of a cell of the river network (7.68 km) follow from the seed and the place alone, so they are the same whichever
 chunk is made first.
@@ -109,9 +112,9 @@ There is more passage here than in nature, on purpose: a cave that nobody finds 
 | | passage under a square kilometre |
 |---|---|
 | Ox Bel Ha, Mexico, one of the longest under-water systems of the world: over 270 km under over 52 km² ([arXiv 2506.09832](https://arxiv.org/abs/2506.09832)) | about 5 km |
-| Here, thick limestone (made-up land), "many" | 57 to 71 km |
-| Here, thick limestone (made-up land), "as in nature" | about 7 km |
-| Here, twelve pieces of real ground with today's rock of five provinces, "many" / "as in nature", on average; side passages and bends, which came later, add about a fifth | 10 km / 2 km |
+| Here, thick limestone (made-up land), "many" | 63 to 78 km |
+| Here, thick limestone (made-up land), "as in nature" | 7 to 8 km |
+| Here, twelve pieces of real ground with today's rock of five provinces, "many" / "as in nature", on average; side passages and bends, which came later, add about 30 % | 10 km / 2 km |
 
 (For our own figures a square kilometre is a million blocks.)
 
@@ -128,30 +131,35 @@ smallest and the largest value among the real caves. One block counts as one met
 
 | | real caves | before | now | now within |
 |---|---|---|---|---|
-| winding: length of a passage by the straight distance | 1.12 to 1.54 | 1.10 to 1.18 | 1.11 to 1.23 | 8 of 9 |
-| ways at a crossing, dead ends counted as one | 1.75 to 2.57 | 1.53 to 1.91 | 1.76 to 1.97 | 9 of 9 |
+| winding: length of a passage by the straight distance | 1.12 to 1.54 | 1.10 to 1.18 | 1.25 to 1.29 | 9 of 9 |
+| ways at a crossing, dead ends counted as one | 1.75 to 2.57 | 1.53 to 1.91 | 1.76 to 1.96 | 9 of 9 |
 | loops (Howard's alpha) | 0 to 15.6 % | 0 to 4.9 % | 0 to 2.2 % | 9 of 9 |
-| how much lengths between crossings differ (standard deviation by mean) | 90 to 256 % | 60 to 96 % | 102 to 119 % | 9 of 9 |
-| length between crossings | 8 to 332 m | 59 to 97 blocks | 41 to 51 blocks | 9 of 9 |
-| spread of directions (1 = all alike) | 0.75 to 1.00 | 0.94 to 0.99 | 0.91 to 0.97 | 9 of 9 |
-| crossings beside crossings (correlation) | -0.56 to -0.15 | -0.52 to -0.05 | -0.49 to -0.28 | 9 of 9 |
-| width by height, mean | 0.25 to 2.77 | 1.30 | 1.41 | 1 of 1 |
+| how much lengths between crossings differ (standard deviation by mean) | 90 to 256 % | 60 to 96 % | 94 to 114 % | 9 of 9 |
+| length between crossings | 8 to 332 m | 59 to 97 blocks | 45 to 57 blocks | 9 of 9 |
+| spread of directions (1 = all alike) | 0.75 to 1.00 | 0.94 to 0.99 | 0.88 to 0.97 | 9 of 9 |
+| crossings beside crossings (correlation) | -0.56 to -0.15 | -0.52 to -0.05 | -0.45 to -0.27 | 9 of 9 |
+| width by height, mean | 0.25 to 2.77 | 1.30 | 1.58 | 1 of 1 |
 | radius, median | 0.4 to 4.8 m | 2.6 blocks | 2.6 blocks | 1 of 1 |
 
-Side passages and bends were partly fitted to these studies, so the table alone proves little. The fair test is this: the 31 caves were split
-into two halves by alphabet, the numbers chosen on the first, and the second looked at once. There a network's largest cave stands
-against single surveyed caves:
+**The numbers of the side passages and bends are fitted on 31 caves and tried on 12 pieces of others, which is little.** For winding and for how much
+lengths differ the table above is therefore no test. The 12 pieces come from 8 caves of a third study, which measures winding the same way:
 
-| largest cave of each of nine regions | second half of the real caves (15) | here | within |
+| winding, mean of the branches, largest cave of each of nine regions | real caves | here | |
 |---|---|---|---|
-| how much lengths between crossings differ | 90 to 177 %, median 127 % | 90 to 142 %, median 104 % | 8 of 9 |
-| **winding** | 1.15 to 1.43, median 1.36 | 1.10 to 1.20, median 1.14 | **4 of 9** |
+| water-table and looping caves, the kind made here (12 pieces of 8 caves) | 1.08 to 1.39, middle half 1.14 to 1.29, median 1.17 | 1.20 to 1.41, median 1.25 | 8 of 9 inside, median in the middle half |
+| caves of all kinds (33 pieces) | 1.05 to 1.98, middle half 1.16 to 1.35, median 1.26 | the same | 9 of 9 inside, median in the middle half |
 
-(Both halves had been seen before the split, so nobody was blind to them.) **Passages still run too straight**: the way
-is 14 % longer than the straight line, in real caves 36 %. They are also wider than most: half of the real caves have a median radius below 1.2 m. A network here covers a whole
-region and falls into many separate caves (29 and 32 in the two largest). No study that was open to read gives the share of dry and flooded passages.
+It is a weak test, and the study had been read before. The straighter networks before (median 1.14) miss the middle half by less than 0.01, and the median of the twelve lies about halfway between
+the two. How much lengths differ is not in that study. An earlier test, on half of the 31 caves, held for lengths (8 of 9) and failed for winding (4 of 9). It was made
+with the straighter networks and led to this change.
 
-Winding to correlation: Collon and others 2017, *Geomorphology* 283 (31 to 34 caves, corrected author copy of 2021). Width and
+**What still differs:** there are few loops, and six of the nine networks have two or fewer. Lengths between crossings differ less
+than in most real caves: in the largest cave of each network by 87 to 125 %, median 106 %, in the real ones median 132 %. Passages are wider than most: half of the real caves have a median radius
+below 1.2 m. A network here covers a whole region and falls into many separate caves (29 and 32 in the two largest). No study that was open to read
+gives the share of dry and flooded passages.
+
+Winding to correlation: Collon and others 2017, *Geomorphology* 283 (31 to 34 caves, corrected author copy of 2021). Winding of the other caves: Jouves and others 2017,
+*Geomorphology* 298 (author's copy, Appendix B). Width and
 radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the dug blocks of one region.
 
 ## Notes and limitations

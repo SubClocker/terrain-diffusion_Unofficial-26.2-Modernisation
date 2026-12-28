@@ -395,11 +395,11 @@ public final class CaveBlocks {
                     if (heap[c] != null && heap[c][k] != Integer.MIN_VALUE) continue;
                     int lo = (int) Math.floor(p.by()) - 8, run = 0;
                     while (lo < p.by() + 3 && !open(about, x, lo, z)) lo++;
-                    while (run < up + 3 && open(about, x, lo + run, z)) run++;
+                    while (run < (without == 10 ? 24 : up + 3) && open(about, x, lo + run, z)) run++;
                     if (without != 10) {
                         up = Math.min(up, run - 2);
                         for (Piece a : about) if (a.kind() != Kind.ROOM && a.kind() != Kind.SHAFT && CaveShape.aside(a, x + 0.5, z + 0.5) < 1.3) up = Math.min(up, (int) Math.floor(CaveShape.height(a, x + 0.5, z + 0.5)) - lo);
-                    } else up = Math.min(2 * up + 2, run);
+                    } else up = run;
                     if (up > 0) set(heap, x, z, 2, lo, lo + up + (stones ? STONES : 0));
                 }
         }

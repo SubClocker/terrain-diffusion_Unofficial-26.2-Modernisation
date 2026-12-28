@@ -47,6 +47,8 @@ final class CaveSolver {
     /** How many nodes there are, and how many of them were there before side passages and bends: rooms lie at those. */
     private int nodes, main;
     private final List<Mark> marks = new ArrayList<>();
+    /** For checks: passages come apart where they meet when they wander. */
+    boolean torn;
 
     /** One level: a slab of rock whose highest cells have their middle at {@code z}. */
     private final class Level {
@@ -85,6 +87,28 @@ final class CaveSolver {
     }
 
     CaveNet solve() {
+        double[] tops = passages();
+        main = nodes;
+        wander();
+        sides();
+        bends();
+        return finish(tops);
+    }
+
+    /** For checks: x, y and z of the places of all passages before they wander and after it, and the place each leads to. */
+    double[][] strayed() {
+        passages();
+        double[][] out = {Arrays.copyOf(nx, nodes), Arrays.copyOf(ny, nodes), Arrays.copyOf(nz, nodes), null, null, null, new double[nodes]};
+        wander();
+        out[3] = Arrays.copyOf(nx, nodes);
+        out[4] = Arrays.copyOf(ny, nodes);
+        out[5] = Arrays.copyOf(nz, nodes);
+        for (int i = 0; i < nodes; i++) out[6][i] = to[i];
+        return out;
+    }
+
+    /** The passages on all levels, as straight as they were found. */
+    private double[] passages() {
         double[] tops = plan.hops[region] < 0 ? new double[0] : heights();
         levels = new Level[tops.length];
         for (int k = 0; k < tops.length; k++) {
@@ -95,10 +119,7 @@ final class CaveSolver {
         contacts();
         for (int k = tops.length - 1; k >= 0; k--) passages(k);
         if (tops.length > 0) cutOpen();
-        main = nodes;
-        sides();
-        bends();
-        return finish(tops);
+        return tops;
     }
 
     // ------------------------------------------------------------------
@@ -786,8 +807,9 @@ final class CaveSolver {
     // ------------------------------------------------------------------
 
     /*
-     * Side passages and bends. These numbers are fitted: chosen among ten sets so that winding and the spread of lengths of the largest
-     * cave of nine regions lie within those of 16 surveyed caves (Collon and others 2017), and directions stay as varied as theirs.
+     * Side passages, bends and wandering. These numbers are fitted, all of them by the same measures: winding and the spread of lengths of the
+     * largest cave of nine regions lie within those of 31 surveyed caves (Collon and others 2017), winding near their median, and what else
+     * is measured there (directions, crossings, loops, lengths, dead ends) stays within theirs.
      */
     /** Chance of a side passage where a passage crosses a wide joint (the mean; each joint has its own), and along the small joints elsewhere. */
     private static final double AT_WIDE = 1, ELSEWHERE = 0.3;
@@ -795,10 +817,11 @@ final class CaveSolver {
     private static final double UNLIKE = 1.2;
     /** Share of the rock broken enough for side passages, and how far (blocks) it stays alike. */
     private static final double BROKEN = 0.35, ALIKE = 150;
-    /** How closely a passage keeps to the joints at most, and how far (radians) single joints lie off the direction of their set. */
-    private static final double KEEP = 0.8, SCATTER = 0.35;
-    /** Shortest and longest side passage, and the length of its pieces (blocks). */
-    private static final double SIDE = 7, SIDES = 110, LEG = 10;
+    /** How closely a passage keeps to the joints at most, the least share of that, and how far (radians) single joints lie off the direction of their set. */
+    private static final double KEEP = 0.9, LEAST = 0.5, SCATTER = 0.35;
+    /** How far (blocks) passages stray to a side at most, over some 200 blocks and over some 80; the size of the hills of that noise. */
+    private static final double STRAY = 20, WAVER = 10, LONG = 80, SHORT = 32;
+    private static final double SIDE = 7, SIDES = 110;
 
     /**
      * Side passages that end blind. Where a passage crosses a wide joint, water once came in along it; when the main way took all the
@@ -853,13 +876,20 @@ final class CaveSolver {
         }
         double whole = Math.min(SIDES, SIDE * Math.pow(Math.max(1e-6, CavePlan.unit(h + 1)), -UNLIKE));
         boolean bed = kind[i] == Kind.STREAM;
-        int n = Math.max(1, (int) Math.round(whole / LEG)), last = i, first = nodes;
-        double leg = whole / n, x = nx[i], y = ny[i], z = nz[i], way = CavePlan.unit(h + 2) < 0.5 ? -1 : 1;
-        for (int k = 0; k < n; k++) {
+        int last = i, first = nodes;
+        double x = nx[i], y = ny[i], z = nz[i], way = CavePlan.unit(h + 2) < 0.5 ? -1 : 1, gone = 0, had = 0;
+        for (int k = 0; gone < whole - 1; k++) {
             boolean step = k % 2 == 1;
-            // (to this side and that by turns, but never back beside itself)
-            if (step && -way * (ox * dx + oz * dz) > -0.3) way = -way;
-            double run = leg * (0.7 + 0.6 * CavePlan.unit(h + 20 + k)), px = x + run * (step ? way * ox : dx), pz = z + run * (step ? way * oz : dz);
+            // (to this side or that, but never back beside itself)
+            if (step && CavePlan.unit(h + 60 + k) < 0.5 && -way * (ox * dx + oz * dz) > -0.3) way = -way;
+            // short steps across, longer runs along the joint: never the same length time and again
+            double u = CavePlan.unit(h + 20 + k), run = step ? 3 + 2.5 * u : Math.max(6 + 12 * u * u, 1.6 * had);
+            if (k == 0) run = Math.min(run, Math.max(4, 0.6 * whole));
+            else if (k == 1) run = Math.min(run, Math.max(3, whole - gone));
+            had = run;
+            gone += run;
+            double turn = 0.3 * (CavePlan.unit(h + 80 + k) - 0.5), c = Math.cos(turn), e = Math.sin(turn), wx = step ? way * ox : dx, wz = step ? way * oz : dz;
+            double px = x + run * (c * wx - e * wz), pz = z + run * (e * wx + c * wz);
             double py = bed ? onBed(px, y, pz) : Math.min(levels[of[i]].top, y + 0.8 * (CavePlan.unit(h + 40 + k) - 0.3));
             if (bed && !(py >= y) || !free(px, py, pz) || !through(x, y, z, px, py, pz) || bed && plan.dissolves(px, py - 2 * CaveContacts.OVER, pz) >= CavePlan.SOLUBLE || meets(px, py, pz, i, near)) break;
             int a = node(px, py, pz, kind[i], of[i], bed ? Double.NaN : lift[i]);
@@ -896,7 +926,7 @@ final class CaveSolver {
     }
 
     private boolean through(double ax, double ay, double az, double bx, double by, double bz) {
-        for (int k = 1; k < 4; k++) if (!soluble(ax + k / 4.0 * (bx - ax), ay + k / 4.0 * (by - ay), az + k / 4.0 * (bz - az))) return false;
+        for (int k = 1; k < 4; k++) if (!free(ax + k / 4.0 * (bx - ax), ay + k / 4.0 * (by - ay), az + k / 4.0 * (bz - az))) return false;
         return true;
     }
 
@@ -923,31 +953,142 @@ final class CaveSolver {
         if (joints.length < 2) return;
         double[] across = across();
         double det = across[1] * -across[2] + across[0] * across[3];
-        int before = nodes;
+        int before = nodes, n = 0;
+        // from the outlets up, so that a passage comes to a place in the direction in which it goes on there, if it can
+        int[] order = new int[before];
+        boolean[] seen = new boolean[before];
         for (int i = 0; i < before; i++) {
+            int from = n;
+            for (int k = i; k >= 0 && !seen[k]; k = to[k]) {
+                seen[k] = true;
+                order[n++] = k;
+            }
+            for (int a = from, b = n - 1; a < b; a++, b--) {
+                int q = order[a];
+                order[a] = order[b];
+                order[b] = q;
+            }
+        }
+        double[] sx = new double[before], sz = new double[before];   // the way each piece sets out
+        for (int i : order) {
             int o = to[i];
-            if (kind[i] != Kind.TUBE && kind[i] != Kind.STREAM || o < 0 || o >= before || side[i] > 0 || kind[o] != kind[i]) continue;
+            if (o < 0) continue;
+            sx[i] = nx[o] - nx[i];
+            sz[i] = nz[o] - nz[i];
+            if (kind[i] != Kind.TUBE && kind[i] != Kind.STREAM || side[i] > 0 || kind[o] != kind[i]) continue;
             double dx = nx[o] - nx[i], dz = nz[o] - nz[i], l = Math.hypot(dx, dz);
             if (l < 9) continue;
             double a = SCATTER * (2 * CavePlan.unit(seed + i * 0x2545F491L + 3) - 1), c = Math.cos(a), e = Math.sin(a);
             double ax = -c * across[1] - e * across[0], az = -e * across[1] + c * across[0], bx = -c * across[3] - e * across[2], bz = -e * across[3] + c * across[2];
             double s = (dx * bz - dz * bx) / det, t = (ax * dz - az * dx) / det;
-            double keep = KEEP * (0.35 + 0.65 * CavePlan.unit(CavePlan.mix(seed + of[i] * 911L + (long) Math.floor(nx[i] / 160) * 0x2545F491L + (long) Math.floor(nz[i] / 160) * 0x4F1BBCDDL)));
-            boolean first = CavePlan.unit(seed + i * 0x5DEECE66DL + 9) < 0.5;
-            double ex = (first ? s * ax : t * bx) - dx / 2, ez = (first ? s * az : t * bz) - dz / 2, off = Math.hypot(ex, ez);
-            // (no further aside than two joints at a right angle would lead: over 1.4 times the way the water breaks through)
-            if (off > l / 2) keep *= l / 2 / off;
-            double px = nx[i] + dx / 2 + keep * ex, pz = nz[i] + dz / 2 + keep * ez, py = (ny[i] + ny[o]) / 2;
-            if (kind[i] == Kind.STREAM) {
-                py = Math.max(ny[o], Math.min(ny[i], onBed(px, py, pz)));
-                if (!(py == py) || plan.dissolves(px, py - 2 * CaveContacts.OVER, pz) >= CavePlan.SOLUBLE) continue;
+            double keep = KEEP * (LEAST + (1 - LEAST) * CavePlan.unit(CavePlan.mix(seed + of[i] * 911L + (long) Math.floor(nx[i] / 160) * 0x2545F491L + (long) Math.floor(nz[i] / 160) * 0x4F1BBCDDL)));
+            // either joint first: the way whose last leg turns least from the way on, else the other
+            double[][] ways = {aside(s * ax - dx / 2, s * az - dz / 2, l, keep), aside(t * bx - dx / 2, t * bz - dz / 2, l, keep)};
+            double[] fits = new double[2];
+            for (int w = 0; w < 2; w++) {
+                double ex = dx / 2 - ways[w][0], ez = dz / 2 - ways[w][1], on = Math.hypot(ex, ez) * Math.hypot(sx[o], sz[o]);
+                fits[w] = on == 0 ? 0 : (ex * sx[o] + ez * sz[o]) / on;
             }
-            if (!free(px, py, pz) || !through(nx[i], ny[i], nz[i], px, py, pz) || !through(px, py, pz, nx[o], ny[o], nz[o])) continue;
-            int m = node(px, py, pz, kind[i], of[i], lift[i]);
-            pool[m] = pool[i] == pool[i] ? pool[i] : pool[o];
-            to[i] = m;
-            to[m] = o;
+            int w = Math.abs(fits[0] - fits[1]) > 1e-9 ? fits[0] > fits[1] ? 0 : 1 : CavePlan.unit(seed + i * 0x5DEECE66DL + 9) < 0.5 ? 0 : 1;
+            if (!bend(i, o, ways[w][0], ways[w][1])) {
+                w = 1 - w;
+                if (!bend(i, o, ways[w][0], ways[w][1])) continue;
+            }
+            sx[i] = dx / 2 + ways[w][0];
+            sz[i] = dz / 2 + ways[w][1];
         }
+    }
+
+    /** How far aside of the middle of a way of length l its bend lies: no further than two joints at a right angle would lead; over 1.4 times the way the water breaks through. */
+    private static double[] aside(double ex, double ez, double l, double keep) {
+        double off = Math.hypot(ex, ez);
+        if (off > l / 2) keep *= l / 2 / off;
+        return new double[]{keep * ex, keep * ez};
+    }
+
+    /** Leads the way from node i to node o past a place that lies (ex, ez) aside of its middle. */
+    private boolean bend(int i, int o, double ex, double ez) {
+        double px = (nx[i] + nx[o]) / 2 + ex, pz = (nz[i] + nz[o]) / 2 + ez, py = (ny[i] + ny[o]) / 2;
+        if (kind[i] == Kind.STREAM) {
+            py = Math.max(ny[o], Math.min(ny[i], onBed(px, py, pz)));
+            if (!(py == py) || plan.dissolves(px, py - 2 * CaveContacts.OVER, pz) >= CavePlan.SOLUBLE) return false;
+        }
+        if (!free(px, py, pz) || !through(nx[i], ny[i], nz[i], px, py, pz) || !through(px, py, pz, nx[o], ny[o], nz[o])) return false;
+        int m = node(px, py, pz, kind[i], of[i], lift[i]);
+        pool[m] = pool[i] == pool[i] ? pool[i] : pool[o];
+        to[i] = m;
+        to[m] = o;
+        return true;
+    }
+
+    /**
+     * Passages wander: no bed and no joint is the same all the way, so a whole passage strays from the easiest line and comes back, over 50
+     * to 200 blocks. What lies over each other strays alike. Ends, shafts and all that is fixed to the ground or to a neighbour stay.
+     */
+    private void wander() {
+        boolean[] stays = new boolean[nodes];
+        int[] last = new int[nodes], before = new int[nodes];   // the nodes from which one comes to a node, as a chain
+        Arrays.fill(last, -1);
+        Arrays.fill(before, -1);
+        for (int i = 0; i < nodes; i++) {
+            int o = to[i];
+            boolean runs = kind[i] == Kind.TUBE || kind[i] == Kind.STREAM;
+            stays[i] |= !runs || o < 0 || pool[i] == pool[i];   // (nor where water stands in a dip: it is as deep as the dip there)
+            if (o < 0) continue;
+            stays[o] |= !runs || kind[o] != kind[i];
+            before[i] = last[o];
+            last[o] = i;
+        }
+        for (Mark m : marks) if (m.next() >= 0) stays[m.next()] = true;
+        // passages meet where places lie together: those move together or not at all, or a way round would come apart
+        int[] same = new int[nodes];
+        java.util.Map<List<Double>, Integer> at = new java.util.HashMap<>();
+        for (int i = 0; i < nodes; i++) {
+            Integer other = torn ? null : at.put(List.of(nx[i], ny[i], nz[i]), i);
+            same[i] = other == null ? -1 : other;
+        }
+        boolean[] done = new boolean[nodes];
+        for (int i = nodes - 1; i >= 0; i--) {   // (from the last of those that lie together, which leads to the others)
+            if (done[i]) continue;
+            boolean may = true;
+            for (int a = i; a >= 0; a = same[a]) {
+                done[a] = true;
+                may &= !stays[a] && last[a] >= 0 && kind[a] == kind[i];
+            }
+            if (!may) continue;
+            double dx = STRAY * noise(nx[i], nz[i], LONG, 1) + WAVER * noise(nx[i], nz[i], SHORT, 2), dz = STRAY * noise(nx[i], nz[i], LONG, 3) + WAVER * noise(nx[i], nz[i], SHORT, 4);
+            for (double much = 1; much > 0.2; much /= 2) if (moved(i, nx[i] + much * dx, nz[i] + much * dz, same, last, before)) break;
+        }
+    }
+
+    /** Moves the places that lie together with node i aside if they and all ways from and to them may be there. */
+    private boolean moved(int i, double x, double z, int[] same, int[] last, int[] before) {
+        double y = kind[i] == Kind.STREAM ? onBed(x, ny[i], z) : ny[i];
+        if (!(y == y) || !free(x, y, z) || kind[i] == Kind.STREAM && plan.dissolves(x, y - 2 * CaveContacts.OVER, z) >= CavePlan.SOLUBLE) return false;
+        for (int n = i; n >= 0; n = same[n]) {
+            int o = to[n];
+            if (kind[n] == Kind.STREAM && y < ny[o] || !through(x, y, z, nx[o], ny[o], nz[o])) return false;
+            for (int a = last[n]; a >= 0; a = before[a]) if (kind[n] == Kind.STREAM && ny[a] < y || !through(nx[a], ny[a], nz[a], x, y, z)) return false;
+        }
+        for (int n = i; n >= 0; n = same[n]) {
+            nx[n] = x;
+            ny[n] = y;
+            nz[n] = z;
+        }
+        return true;
+    }
+
+    /** Smooth noise from -1 to 1 with hills {@code size} blocks apart. */
+    private double noise(double x, double z, double size, int which) {
+        double u = x / size, v = z / size, a = Math.floor(u), b = Math.floor(v), s = u - a, t = v - b;
+        s = s * s * s * (s * (6 * s - 15) + 10);
+        t = t * t * t * (t * (6 * t - 15) + 10);
+        double low = corner(a, b, which) * (1 - s) + corner(a + 1, b, which) * s, high = corner(a, b + 1, which) * (1 - s) + corner(a + 1, b + 1, which) * s;
+        return low * (1 - t) + high * t;
+    }
+
+    private double corner(double a, double b, int which) {
+        return 2 * CavePlan.unit(CavePlan.mix(seed + which * 0x632BE5ABL + (long) a * 0x1B873593L + (long) b * 0x2F0B4C47L)) - 1;
     }
 
     // ------------------------------------------------------------------

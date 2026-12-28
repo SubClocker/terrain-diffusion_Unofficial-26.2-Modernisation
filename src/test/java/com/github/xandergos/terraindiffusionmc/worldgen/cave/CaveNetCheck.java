@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveNet.Mark;
 import com.github.xandergos.terraindiffusionmc.worldgen.cave.CaveNet.Piece;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,7 @@ public final class CaveNetCheck {
     /** With any argument only the whole cells. */
     public static void main(String[] args) {
         if (args.length == 0) march();
+        int[] few = {0, 0};
         for (PlantedLand.Look look : args.length == 0 ? PlantedLand.Look.values() : new PlantedLand.Look[0])
             for (double mpb : new double[]{3.75, 1})
                 for (double amount : new double[]{CavePlan.MANY, CavePlan.NATURE}) {
@@ -42,9 +44,24 @@ public final class CaveNetCheck {
                         for (int r = 0; r < nets.length; r++) ok &= sum(nets[r]) == sum(there[r]);
                         say(ok, name + ": the same 20 million blocks out");
                     }
+                    int[] steps = battlements(nets, false);
+                    if (amount == CavePlan.NATURE) {   // (too few of them in one land to tell: all lands together, below)
+                        few[0] += steps[0];
+                        few[1] += steps[1];
+                    } else if (steps[1] > 0) say(steps[0] <= EVEN * steps[1], String.format("%s: %.1f %% of %d side passages go in even steps like battlements", name, 100.0 * steps[0] / steps[1], steps[1]));
+                    if (amount == CavePlan.MANY) {
+                        double[] w = around(plan, false);
+                        say(w[1] == 0 && w[3] == 0 && w[4] <= 0.01, name + ": " + around(w));
+                        if (w[0] >= 5 && mpb == 3.75) {
+                            double[] planted = around(plan, true);
+                            say(planted[1] > 0 && planted[3] > 0 && planted[4] > 0.01, "planted: passages that come apart where they meet are found: " + around(planted));
+                        }
+                    }
                     double back = back(nets, false);
                     if (back >= 0) say(back < BACK, String.format("%s: %.1f %% of the passages turn back beside themselves", name, 100 * back));
                     if (look == PlantedLand.Look.KARST && mpb == 3.75) {
+                        int[] even = battlements(nets, true);
+                        say(even[0] > EVEN * even[1], String.format("planted: every tenth side passage in even steps is found, %d of %d", even[0], even[1]));
                         double folded = back(nets, true);
                         say(folded > BACK, String.format("planted: every tenth passage folded back is found, %.1f %%", 100 * folded));
                         planted(plan, nets);
@@ -52,6 +69,7 @@ public final class CaveNetCheck {
                     }
                     if ((look == PlantedLand.Look.BEDS || look == PlantedLand.Look.PLAIN) && mpb == 3.75 && amount == CavePlan.MANY) spoilt(plan, nets, look == PlantedLand.Look.PLAIN);
                 }
+        if (few[1] > 0) say(few[0] <= EVEN * few[1], String.format("as in nature, all lands: %.1f %% of %d side passages go in even steps like battlements", 100.0 * few[0] / few[1], few[1]));
         whole(7680, 1);   // a cell of the river network in a metre world, and at one block a pixel
         whole(256, 30);
         System.out.println(failed == 0 ? "caves: all checks passed" : "caves: " + failed + " checks FAILED");
@@ -61,6 +79,159 @@ public final class CaveNetCheck {
     static final long SEED = 4711;
     /** Share of the passages that may turn by more than 135 degrees where they go on. */
     private static final double BACK = 0.04;
+
+    /**
+     * What wandering does to the ways round of a cell. A way round is a passage that joins two places joined already: it is closed by the way
+     * there is between them. {ways round before, of them open afterwards, places where passages meet, of them come apart, by how much (blocks) the
+     * worst way round grew more than its own passages did, how much longer the ways round are (share) and how much the worst, how much all passages}.
+     */
+    static double[] around(CavePlan plan, boolean torn) {
+        double[] out = new double[8];
+        double was = 0, is = 0, all = 0, now = 0;
+        for (int region = 0; region < plan.regions(); region++) {
+            CaveSolver solver = new CaveSolver(plan, region);
+            solver.torn = torn;
+            double[][] s = solver.strayed();
+            int n = s[6].length;
+            // places before: nodes that lie together
+            Map<List<Long>, Integer> at = new HashMap<>();
+            int[] place = new int[n], first = new int[n];
+            Arrays.fill(first, -1);
+            int[] many = new int[n];
+            boolean[] apart = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                int q = place[i] = at.computeIfAbsent(List.of(Math.round(10 * s[0][i]), Math.round(10 * s[1][i]), Math.round(10 * s[2][i])), k -> at.size());
+                if (first[q] < 0) first[q] = i;
+                else if (gap(s, 3, first[q], i) > 0.1) apart[q] = true;
+                many[q]++;
+            }
+            for (int q = 0; q < at.size(); q++) {
+                if (many[q] > 1) out[2]++;
+                if (apart[q]) out[3]++;
+            }
+            // the ways between places, a tree of them, and what it leaves over
+            int[] up = new int[n], by = new int[n];   // (the place nearer to the root of the tree, and the node whose way on leads there or comes from there)
+            List<List<int[]>> ways = new ArrayList<>();
+            for (int q = 0; q < at.size(); q++) ways.add(new ArrayList<>());
+            for (int i = 0; i < n; i++) {
+                int o = (int) s[6][i];
+                if (o < 0) continue;
+                all += gap(s, 0, i, o);
+                now += gap(s, 3, i, o);
+                if (place[i] == place[o]) continue;
+                ways.get(place[i]).add(new int[]{place[o], i});
+                ways.get(place[o]).add(new int[]{place[i], i});
+            }
+            int[] deep = new int[n];
+            Arrays.fill(deep, -1);
+            boolean[] used = new boolean[n];
+            for (int root = 0; root < at.size(); root++) {
+                if (deep[root] >= 0) continue;
+                deep[root] = 0;
+                List<Integer> todo = new ArrayList<>(List.of(root));
+                for (int k = 0; k < todo.size(); k++)
+                    for (int[] w : ways.get(todo.get(k)))
+                        if (deep[w[0]] < 0) {
+                            deep[w[0]] = deep[todo.get(k)] + 1;
+                            up[w[0]] = todo.get(k);
+                            by[w[0]] = w[1];
+                            used[w[1]] = true;
+                            todo.add(w[0]);
+                        }
+            }
+            for (int i = 0; i < n; i++) {
+                int o = (int) s[6][i];
+                if (o < 0 || used[i] || place[i] == place[o]) continue;
+                List<Integer> round = new ArrayList<>(List.of(i));
+                for (int a = place[i], b = place[o]; a != b; )
+                    if (deep[a] >= deep[b]) {
+                        round.add(by[a]);
+                        a = up[a];
+                    } else {
+                        round.add(by[b]);
+                        b = up[b];
+                    }
+                double before = 0, after = 0, open = 0;
+                Map<Integer, Integer> ends = new HashMap<>();
+                for (int k : round) {
+                    int m = (int) s[6][k];
+                    before += gap(s, 0, k, m);
+                    after += gap(s, 3, k, m);
+                    for (int e : new int[]{k, m}) {
+                        Integer other = ends.putIfAbsent(place[e], e);
+                        if (other != null) open += gap(s, 3, other, e);
+                    }
+                }
+                out[0]++;
+                if (open > 0.1) out[1]++;
+                out[4] = Math.max(out[4], open);
+                out[6] = Math.max(out[6], (after + open) / before - 1);
+                was += before;
+                is += after + open;
+            }
+        }
+        out[5] = was == 0 ? 0 : is / was - 1;
+        out[7] = all == 0 ? 0 : now / all - 1;
+        return out;
+    }
+
+    static String around(double[] w) {
+        return String.format("wandering opens %.0f of %.0f ways round, %.0f of %.0f places where passages meet come apart; the worst way round grew %.1f blocks more than its passages; ways round are %.0f %% longer (at most %.0f %%), all passages %.0f %%",
+                w[1], w[0], w[3], w[2], w[4], 100 * w[5], 100 * w[6], 100 * w[7]);
+    }
+
+    private static double gap(double[][] s, int k, int i, int o) {
+        double x = s[k][i] - s[k][o], y = s[k + 1][i] - s[k + 1][o], z = s[k + 2][i] - s[k + 2][o];
+        return Math.sqrt(x * x + y * y + z * z);
+    }
+
+    /** Share of the side passages that may have three legs in a row of the same length at right angles. */
+    private static final double EVEN = 0.05;
+
+    /** How many of them do, and how many blind ends there are with three legs or more up to the first crossing. */
+    private static int[] battlements(CaveNet[] nets, boolean plant) {
+        int all = 0, bad = 0;
+        for (CaveNet net : nets) {
+            int[] in = new int[net.pieces.size()];
+            for (int n : net.next) if (n >= 0) in[n]++;
+            for (int i = 0; i < in.length; i++) {
+                Kind kind = net.pieces.get(i).kind();
+                if (in[i] > 0 || kind != Kind.TUBE && kind != Kind.STREAM) continue;
+                List<double[]> legs = new ArrayList<>();
+                for (int k = i; k >= 0 && net.pieces.get(k).kind() == kind && (k == i || in[k] == 1); k = net.next[k]) {
+                    Piece p = net.pieces.get(k);
+                    double x = p.bx() - p.ax(), z = p.bz() - p.az();
+                    if (Math.hypot(x, z) < 0.5) continue;
+                    double[] was = legs.isEmpty() ? null : legs.get(legs.size() - 1);
+                    if (was != null && (was[0] * x + was[1] * z) / Math.hypot(was[0], was[1]) / Math.hypot(x, z) > Math.cos(Math.toRadians(20))) {
+                        was[0] += x;
+                        was[1] += z;
+                    } else legs.add(new double[]{x, z});
+                }
+                if (legs.size() < 3) continue;
+                if (plant && all % 10 == 0) for (int k = 0; k < 3; k++) legs.set(k, k % 2 == 0 ? new double[]{10, 0} : new double[]{0, 9});
+                all++;
+                boolean even = false;
+                for (int k = 2; k < legs.size(); k++) even |= square(legs.get(k - 2), legs.get(k - 1)) && square(legs.get(k - 1), legs.get(k)) && alike(legs.get(k - 2), legs.get(k - 1), legs.get(k));
+                if (even) bad++;
+            }
+        }
+        return new int[]{bad, all};
+    }
+
+    /** Whether two legs meet within 20 degrees of a right angle. */
+    private static boolean square(double[] a, double[] b) {
+        return Math.abs(a[0] * b[0] + a[1] * b[1]) <= Math.cos(Math.toRadians(70)) * Math.hypot(a[0], a[1]) * Math.hypot(b[0], b[1]);
+    }
+
+    private static boolean alike(double[]... legs) {
+        double least = Double.MAX_VALUE, most = 0;
+        for (double[] l : legs) {
+            least = Math.min(least, Math.hypot(l[0], l[1]));
+            most = Math.max(most, Math.hypot(l[0], l[1]));
+        }
+        return least >= 0.75 * most;
+    }
 
     /** Share of the passages that turn by more than 135 degrees from one piece to the next, -1 where there are too few. */
     private static double back(CaveNet[] nets, boolean fold) {
