@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 /**
  * The {@link RockHistory} beside what is measured on Earth: which rock lies at the surface, how far faults moved for their
@@ -16,9 +17,10 @@ import java.util.TreeMap;
  * as long as it breaks the rock, before only where no other fault lay nearer. The old measure is printed too, without a limit.
  * On 31 32 33 there was 2.1 % of volcanic rock (limit 3): three worlds are too few, for each has only one calendar. So 20 worlds
  * are taken, the mean of them is held against the limits, which stay as they were, and single worlds against a floor and a
- * ceiling. That was fixed before the 20 were looked at.
+ * ceiling. That was fixed before the 20 were looked at. On 101 to 120 all means were within the limits, but in two worlds the
+ * beds in belts were flatter than the floor: 300 countries meet only some 16 belts. So these beds now come from 3,000.
  *
- * <pre>java ... RockEarthCheck [first seed [worlds]]      (default 101 20)</pre>
+ * <pre>java ... RockEarthCheck [first seed [worlds]]      (default 201 20)</pre>
  */
 public final class RockEarthCheck {
     /** Heights (m) below which these parts of Earth's land lie (general knowledge). */
@@ -48,16 +50,19 @@ public final class RockEarthCheck {
     private static int points;
 
     public static void main(String[] a) {
-        long first = a.length > 0 ? Long.parseLong(a[0]) : 101;
-        int worlds = a.length > 1 ? Integer.parseInt(a[1]) : 20, bad = 0;
+        long first = a.length > 0 ? Long.parseLong(a[0]) : 201;
+        int worlds = a.length > 1 ? Integer.parseInt(a[1]) : 20;
         double[][] v = new double[worlds][];
-        for (int w = 0; w < worlds; w++) {
-            v[w] = one(first + w);
-            StringBuilder b = new StringBuilder("world " + (first + w) + ":");
-            for (double d : v[w]) b.append(String.format(Locale.ROOT, " %.3g", d));
-            System.out.println(b);
-        }
-        System.out.printf(Locale.ROOT, "%d worlds from %d on, %d places on land%n", worlds, first, points);
+        for (int w = 0; w < worlds; w++) v[w] = one("world " + (first + w), first + w, land(first + w), d -> new double[]{(d.nextDouble() - 0.5) * 6e6, (d.nextDouble() - 0.5) * 6e6});
+        int bad = judge(v);
+        System.out.println(bad == 0 ? "RockEarthCheck: all within the limits" : "RockEarthCheck: " + bad + " outside the limits");
+        System.exit(bad == 0 ? 0 : 1);
+    }
+
+    /** Holds what {@link #one} found in some worlds against the limits; how many are not kept. */
+    public static int judge(double[][] v) {
+        int bad = 0, worlds = v.length;
+        System.out.printf(Locale.ROOT, "%d worlds, %d places on land%n", worlds, points);
         for (int i = 0; i < WHAT.length; i++) {
             Object[] q = WHAT[i];
             double sum = 0, least = Double.MAX_VALUE, most = -Double.MAX_VALUE;
@@ -78,47 +83,47 @@ public final class RockEarthCheck {
         StringBuilder b = new StringBuilder("rock at the surface (%):");
         KINDS.entrySet().stream().sorted((p, q) -> q.getValue() - p.getValue()).forEach(e -> b.append(String.format(Locale.ROOT, " %s %.1f", e.getKey().name().toLowerCase(Locale.ROOT), 100.0 * e.getValue() / points)));
         System.out.println(b);
-        System.out.println(bad == 0 ? "RockEarthCheck: all within the limits" : "RockEarthCheck: " + bad + " outside the limits");
-        System.exit(bad == 0 ? 0 : 1);
+        return bad;
+    }
+
+    /** The ground (m above the sea) at a place: the mean height there, with hills. */
+    public static double ground(RockHistory h, double x, double z) {
+        return RockPicture.ground(h, x, z);
     }
 
     /** One world, in the order of {@link #WHAT}. */
-    private static double[] one(long seed) {
+    public static double[] one(String name, long seed, RockHistory h, Function<Random, double[]> where) {
         double[] group = new double[6];
         List<Double> scale = new ArrayList<>(), before = new ArrayList<>(), normal = new ArrayList<>(), thrust = new ArrayList<>(), wide = new ArrayList<>(), length = new ArrayList<>(), flat = new ArrayList<>(), bent = new ArrayList<>(),
                 heights = new ArrayList<>();
         int all0 = points;
-        RockHistory h = land(seed);
         Random rnd = new Random(seed * 77);
         Rock r = new Rock();
         RockWalk walk = new RockWalk(h);
         java.util.Set<Long> seen = new java.util.HashSet<>();
         for (int c = 0; c < COUNTRIES; c++) {
-            double cx = (rnd.nextDouble() - 0.5) * 6e6, cz = (rnd.nextDouble() - 0.5) * 6e6;
+            double[] middle = where.apply(rnd);
+            double cx = middle[0], cz = middle[1];
             RockEvent[] all = h.events(cx, cz);
             cx = Math.floor(cx / 8192) * 8192;
             cz = Math.floor(cz / 8192) * 8192;
             for (int i = 0; i < IN_EACH; i++) {
                 double x = cx + 8192 * rnd.nextDouble(), z = cz + 8192 * rnd.nextDouble(), y = RockPicture.ground(h, x, z);
+                if (h.source.height(x, z) <= 0) continue;   // (only planets have a sea)
                 heights.add(h.source.height(x, z));
                 h.at(x, y - 1, z, RockField.KIND | RockField.PLANE, r);
                 group[r.kind.group.ordinal()]++;
                 KINDS.merge(r.kind, 1, Integer::sum);
                 points++;
                 if (r.kind.group == RockKind.Group.PLUTONIC || r.layer >= 0x40000000 || !r.layered) continue;
-                RockFolds in = null;
-                boolean inner = false;
+                boolean in = false;
                 for (RockEvent e : all) {
                     if (!(e instanceof RockFolds f) || f.age > r.age) continue;
                     double u = (x - f.cx) * f.ux + (z - f.cz) * f.uz, v = (x - f.cx) * f.vx + (z - f.cz) * f.vz;
                     if (u < f.first || u > f.last || Math.abs(v) > f.halfLength) continue;
-                    in = f;
-                    // (the inner half: the inner two thirds of its width, away from the ends)
-                    double p = (u - f.first) / (f.last - f.first);
-                    inner |= p > 0.15 && p < 0.6 && Math.abs(v) < 0.6 * f.halfLength;
+                    in = true;
                 }
-                if (in == null) flat.add(r.dip());
-                else if (inner) bent.add(r.dip());
+                if (!in) flat.add(r.dip());
             }
             for (RockEvent e : all) {
                 if (e instanceof RockCover || !seen.add(e.id)) continue;
@@ -166,10 +171,36 @@ public final class RockEarthCheck {
                 }
             }
         }
+        // beds in belts: 300 countries meet some 16 belts only, and their middle dip then lies anywhere from 8 to 19 degrees
+        for (int c = 0; c < 10 * COUNTRIES; c++) {
+            double[] middle = where.apply(rnd);
+            double cx = Math.floor(middle[0] / 8192) * 8192, cz = Math.floor(middle[1] / 8192) * 8192;
+            RockEvent[] all = h.events(cx + 1, cz + 1);
+            boolean any = false;
+            for (RockEvent e : all) any |= e instanceof RockFolds;
+            for (int i = 0; any && i < IN_EACH; i++) {
+                double x = cx + 8192 * rnd.nextDouble(), z = cz + 8192 * rnd.nextDouble();
+                if (h.source.height(x, z) <= 0) continue;
+                h.at(x, RockPicture.ground(h, x, z) - 1, z, RockField.KIND | RockField.PLANE, r);
+                if (r.kind.group == RockKind.Group.PLUTONIC || r.layer >= 0x40000000 || !r.layered) continue;
+                boolean inner = false;
+                for (RockEvent e : all) {
+                    if (!(e instanceof RockFolds f) || f.age > r.age) continue;
+                    // (the inner half: the inner two thirds of its width, away from the ends)
+                    double u = (x - f.cx) * f.ux + (z - f.cz) * f.uz, v = (x - f.cx) * f.vx + (z - f.cz) * f.vz, p = (u - f.first) / (f.last - f.first);
+                    inner |= p > 0.15 && p < 0.6 && Math.abs(v) < 0.6 * f.halfLength;
+                }
+                if (inner) bent.add(r.dip());
+            }
+        }
         double n = points - all0, sediment = group[0] + group[1] + group[2];
-        return new double[]{sediment / n * 100, group[1] / sediment, group[5] / n * 100, group[4] / n * 100, group[3] / n * 100, part(scale, 0.5), part(scale, 0.05), part(scale, 0.95), part(normal, 0),
+        double[] v = {sediment / n * 100, group[1] / sediment, group[5] / n * 100, group[4] / n * 100, group[3] / n * 100, part(scale, 0.5), part(scale, 0.05), part(scale, 0.95), part(normal, 0),
                 normal.stream().filter(d -> d < 65).count() / (double) normal.size(), part(thrust, 0.5), part(thrust, 0), part(thrust, 1), part(wide, 0.5), part(length, 0.5), part(flat, 0.9), part(bent, 0.5),
                 part(before, 0.95)};
+        StringBuilder b = new StringBuilder(name + ":");
+        for (double d : v) b.append(String.format(Locale.ROOT, " %.3g", d));
+        System.out.println(b.append(String.format(Locale.ROOT, "; half of the land under %.0f m, nine in ten under %.0f", part(heights, 0.5), part(heights, 0.9))));
+        return v;
     }
 
     private static double part(List<Double> v, double p) {
