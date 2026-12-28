@@ -598,8 +598,6 @@ public final class Talus {
         }
         gr.src = src;
         gr.sources = sources;
-        float[][] line = new float[4][n];
-        for (float[] l : line) Arrays.fill(l, Float.NEGATIVE_INFINITY);
         float[] cone = new float[n], repose = new float[n], mid = new float[n], fed = new float[n];
         Arrays.fill(cone, Float.NEGATIVE_INFINITY);
         Arrays.fill(repose, Float.NEGATIVE_INFINITY);
@@ -620,6 +618,8 @@ public final class Talus {
             return gr;
         }
 
+        final float[] line = new float[4 * n];   // the four energy lines of a cell side by side
+        Arrays.fill(line, Float.NEGATIVE_INFINITY);
         // highest first: every cell is final before it passes its lines on
         long[] order = new long[n];
         for (int q = 0; q < n; q++) {
@@ -629,7 +629,11 @@ public final class Talus {
         }
         Arrays.sort(order);
         float[] dist = new float[8], drop = new float[8];
-        for (int i = 0; i < 8; i++) dist[i] = (DR[i] != 0 && DC[i] != 0 ? (float) Math.sqrt(2) : 1f) * cs;
+        int[] beside = new int[8];
+        for (int i = 0; i < 8; i++) {
+            dist[i] = (DR[i] != 0 && DC[i] != 0 ? (float) Math.sqrt(2) : 1f) * cs;
+            beside[i] = DR[i] * GW + DC[i];
+        }
         byte[] way = new byte[n];
         for (long o : order) {
             int q = (int) (o & 0xFFFFFF);
@@ -644,17 +648,17 @@ public final class Talus {
             }
             boolean s = src[q];
             if (s) {
-                for (int d = 0; d < 4; d++) line[d][q] = Math.max(line[d][q], zq);
+                for (int l = 4 * q, e = l + 4; l < e; l++) line[l] = Math.max(line[l], zq);
                 cone[q] = Math.max(cone[q], zq);
                 if (mid[q] < -1e8f) mid[q] = zq;
-            } else if (cone[q] <= zq && Math.max(Math.max(line[0][q], line[1][q]), Math.max(line[2][q], line[3][q])) <= zq) {
+            } else if (cone[q] <= zq && Math.max(Math.max(line[4 * q], line[4 * q + 1]), Math.max(line[4 * q + 2], line[4 * q + 3])) <= zq) {
                 continue;   // nothing moving here
             }
             int r = q / GW, c = q - r * GW;
             if (r == 0 || c == 0 || r == GH - 1 || c == GW - 1) continue;
             float best = 0f;
             for (int i = 0; i < 8; i++) {
-                float dz = zq - z[q + DR[i] * GW + DC[i]];
+                float dz = zq - z[q + beside[i]];
                 drop[i] = dz / dist[i];
                 best = Math.max(best, drop[i]);
             }
@@ -664,29 +668,39 @@ public final class Talus {
                 for (int i = 0; i < 8; i++) if (drop[i] > 0f && drop[i] >= LATERAL * best) shares += drop[i];
                 fed[q] += best * cs * (coarse == null ? 1f : coarse[q]);     // height of face this cell adds
             }
+            final float l0 = line[4 * q], l1 = line[4 * q + 1], l2 = line[4 * q + 2], l3 = line[4 * q + 3];
             for (int i = 0; i < 8; i++) {
                 if (drop[i] <= 0f || drop[i] < LATERAL * best) continue;
-                int p = q + DR[i] * GW + DC[i];
+                int p = q + beside[i];
                 float zp = z[p], dd = dist[i];
                 boolean impact = s && !src[p];
                 // the cone from the source, through everything
                 if (cone[q] > zq || s) cone[p] = Math.max(cone[p], cone[q] - TAN_CONE * dd);
-                for (int d = 0; d < 4; d++) {
-                    float L = line[d][q];
-                    if (L <= zq && !s) continue;
-                    float next;
-                    if (s && src[p]) next = L;                                   // down the face
-                    else next = Math.min(zp + HEAD_MAX, impact
-                            ? zp + K[d] * Math.max(0f, L - zp)                  // first impact below the face
-                            : L - MU[d] * dd);                                  // rolling and sliding
-                    if (next > line[d][p]) {
-                        line[d][p] = next;
-                        if (d == 2) mid[p] = impact ? 0.5f * (L + zq) : mid[q];
+                int at = 4 * p;
+                if (s && !impact) {                                              // down the face
+                    if (l0 > line[at]) line[at] = l0;
+                    if (l1 > line[at + 1]) line[at + 1] = l1;
+                    if (l2 > line[at + 2]) {
+                        line[at + 2] = l2;
+                        mid[p] = mid[q];
+                    }
+                    if (l3 > line[at + 3]) line[at + 3] = l3;
+                } else {
+                    for (int d = 0; d < 4; d++) {
+                        float L = d == 0 ? l0 : d == 1 ? l1 : d == 2 ? l2 : l3;
+                        if (L <= zq && !s) continue;
+                        float next = Math.min(zp + HEAD_MAX, impact
+                                ? zp + K[d] * Math.max(0f, L - zp)              // first impact below the face
+                                : L - MU[d] * dd);                              // rolling and sliding
+                        if (next > line[at + d]) {
+                            line[at + d] = next;
+                            if (d == 2) mid[p] = impact ? 0.5f * (L + zq) : mid[q];
+                        }
                     }
                 }
                 if (s) fed[p] += fed[q] * drop[i] / shares;
                 if (impact) {
-                    top[p] = Math.max(top[p], line[3][q] - zp);
+                    top[p] = Math.max(top[p], l3 - zp);
                 }
             }
         }
@@ -697,12 +711,15 @@ public final class Talus {
                     m[q] = OFF;
                     continue;
                 }
-                float L = d == 3 ? Math.min(line[3][q], cone[q]) : line[d][q];
+                float L = d == 3 ? Math.min(line[4 * q + 3], cone[q]) : line[4 * q + d];
                 m[q] = L == Float.NEGATIVE_INFINITY ? OFF : Math.max(OFF, Math.min(-OFF, L - z[q]));
                 // too steep for boulders to stay, not yet for smaller blocks: these cover it
                 if (d == 2 && m[q] <= 0f) {
-                    float far = Math.min(line[3][q], cone[q]) - z[q], steep = steepness(z, q, GW, cs);
-                    if (far > 0f) m[q] = Math.max(m[q], Math.min(far, STAY_M * Math.min(steep - MU[3], MU[2] - steep)));
+                    float far = Math.min(line[4 * q + 3], cone[q]) - z[q];
+                    if (far > 0f) {
+                        float steep = steepness(z, q, GW, cs);
+                        m[q] = Math.max(m[q], Math.min(far, STAY_M * Math.min(steep - MU[3], MU[2] - steep)));
+                    }
                 }
             }
             if (d < 3) joined(m, src, z, GH, GW, Math.round(GAP_M / (2f * cs)));

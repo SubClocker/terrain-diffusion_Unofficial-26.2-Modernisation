@@ -105,18 +105,22 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
 
     /** Channel {@code ch} of a native window (from row ni0, column nj0) at the pixels of a block window. */
     static float[] upsample(float[] a, int ch, int nH, int nW, int ni0, int nj0, int H, int W, int i0, int j0, int scale) {
-        float[] out = new float[H * W];
+        float[] out = new float[H * W], share = new float[W];
+        int[] at = new int[W];
+        for (int x = 0; x < W; x++) {
+            float v = (j0 - nj0 * scale + x + 0.5f) / scale - 0.5f;
+            at[x] = Math.max(0, Math.min(nW - 2, (int) Math.floor(v)));
+            share[x] = Math.max(0f, Math.min(1f, v - at[x]));
+        }
         int o = ch * nH * nW;
         for (int y = 0; y < H; y++) {
             float u = (i0 - ni0 * scale + y + 0.5f) / scale - 0.5f;
             int r = Math.max(0, Math.min(nH - 2, (int) Math.floor(u)));
             float fr = Math.max(0f, Math.min(1f, u - r));
-            for (int x = 0; x < W; x++) {
-                float v = (j0 - nj0 * scale + x + 0.5f) / scale - 0.5f;
-                int c = Math.max(0, Math.min(nW - 2, (int) Math.floor(v)));
-                float fc = Math.max(0f, Math.min(1f, v - c));
-                int k = o + r * nW + c;
-                out[y * W + x] = (a[k] * (1 - fc) + a[k + 1] * fc) * (1 - fr) + (a[k + nW] * (1 - fc) + a[k + nW + 1] * fc) * fr;
+            for (int x = 0, q = y * W, row = o + r * nW; x < W; x++, q++) {
+                int k = row + at[x];
+                float fc = share[x];
+                out[q] = (a[k] * (1 - fc) + a[k + 1] * fc) * (1 - fr) + (a[k + nW] * (1 - fc) + a[k + nW + 1] * fc) * fr;
             }
         }
         return out;
@@ -210,17 +214,55 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         return n == null ? null : n.window(H, W);
     }
 
+    /** Side (nodes) of the squares of nodes whose far-off rivers are passed over together. */
+    private static final int SQUARE = 8;
+
     private static Nodes nodes(int H, int W, int i0, int j0, int scale, java.util.List<RiverRouter.Reach> reaches) {
         // lattice nodes: native pixel positions (block = node * scale) covering the window
         int ni0 = Math.floorDiv(i0, scale), nj0 = Math.floorDiv(j0, scale);
         int ni1 = Math.floorDiv(i0 + H - 1, scale) + 1, nj1 = Math.floorDiv(j0 + W - 1, scale) + 1;
         int LH = ni1 - ni0 + 1, LW = nj1 - nj0 + 1;
         float reach = NEAR_MAX / RES + 1f;          // native px beyond a channel edge
-        float[] d = null, lv = null;
+        java.util.List<RiverRouter.Reach> by = new java.util.ArrayList<>();
+        int segments = 0;
         for (RiverRouter.Reach r : reaches) {
             float reachN = maxOf(r.halfWidth) / RES + reach;
             if (r.maxI + reachN < ni0 || r.minI - reachN > ni1 || r.maxJ + reachN < nj0 || r.minJ - reachN > nj1) continue;
-            for (int k = 0; k + 1 < r.n; k++) {
+            by.add(r);
+            segments += Math.max(0, r.n - 1);
+        }
+        if (segments == 0) return null;
+        // Of the many pieces of river within reach of a node one is nearest. For squares of nodes: how far their nodes can be
+        // from the nearest piece at most, and how near a piece can be to any of them; what is farther than that is passed over.
+        int BH = (LH + SQUARE - 1) / SQUARE, BW = (LW + SQUARE - 1) / SQUARE;
+        float[] most = new float[BH * BW], least = new float[segments * BH * BW];
+        java.util.Arrays.fill(most, NEAR_MAX);
+        // (places are floats; far from where they are counted from they are a little off)
+        float off = 1f + 16f * RES * Math.ulp((float) Math.max(Math.max(Math.abs(ni0), Math.abs(ni1)), Math.max(Math.abs(nj0), Math.abs(nj1))));
+        int g = 0;
+        for (RiverRouter.Reach r : by) {
+            for (int k = 0; k + 1 < r.n; k++, g++) {
+                double ai = r.i[k], aj = r.j[k], di = r.i[k + 1] - ai, dj = r.j[k + 1] - aj, l2 = di * di + dj * dj;
+                float wide = Math.max(r.halfWidth[k], r.halfWidth[k + 1]), thin = Math.min(r.halfWidth[k], r.halfWidth[k + 1]);
+                for (int bi = 0, q = 0; bi < BH; bi++) {
+                    int y0 = bi * SQUARE, y1 = Math.min(LH, y0 + SQUARE) - 1;
+                    double pi = ni0 + 0.5 * (y0 + y1) + 0.5 - ai, hi = 0.5 * (y1 - y0);
+                    for (int bj = 0; bj < BW; bj++, q++) {
+                        int x0 = bj * SQUARE, x1 = Math.min(LW, x0 + SQUARE) - 1;
+                        double pj = nj0 + 0.5 * (x0 + x1) + 0.5 - aj, hj = 0.5 * (x1 - x0);
+                        double t = l2 > 0 ? Math.max(0, Math.min(1, (pi * di + pj * dj) / l2)) : 0, qi = t * di - pi, qj = t * dj - pj;
+                        double away = Math.sqrt(qi * qi + qj * qj), half = Math.sqrt(hi * hi + hj * hj);
+                        least[g * BH * BW + q] = (float) ((away - half) * RES) - wide - off;
+                        float far = Math.max(0f, (float) ((away + half) * RES) - thin);
+                        if (far < most[q]) most[q] = far;
+                    }
+                }
+            }
+        }
+        float[] d = null, lv = null;
+        g = 0;
+        for (RiverRouter.Reach r : by) {
+            for (int k = 0; k + 1 < r.n; k++, g++) {
                 float ai = r.i[k], aj = r.j[k], bi = r.i[k + 1], bj = r.j[k + 1];
                 float lim = Math.max(r.halfWidth[k], r.halfWidth[k + 1]) / RES + reach;
                 int y0 = Math.max(0, (int) Math.floor(Math.min(ai, bi) - lim) - ni0);
@@ -230,25 +272,29 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
                 if (y0 >= y1 || x0 >= x1) continue;
                 float di = bi - ai, dj = bj - aj;
                 float l2 = di * di + dj * dj;
-                for (int y = y0; y < y1; y++) {
-                    float pi = ni0 + y + 0.5f;
-                    for (int x = x0; x < x1; x++) {
-                        float pj = nj0 + x + 0.5f;
-                        float t = l2 > 0f ? ((pi - ai) * di + (pj - aj) * dj) / l2 : 0f;
-                        t = Math.max(0f, Math.min(1f, t));
-                        float qi = ai + t * di - pi, qj = aj + t * dj - pj;
-                        float hw = r.halfWidth[k] + (r.halfWidth[k + 1] - r.halfWidth[k]) * t;
-                        float out = Math.max(0f, (float) Math.sqrt(qi * qi + qj * qj) * RES - hw);
-                        if (out >= NEAR_MAX) continue;
-                        if (d == null) {
-                            d = new float[LH * LW];
-                            lv = new float[LH * LW];
-                            java.util.Arrays.fill(d, NEAR_MAX);
-                        }
-                        int p = y * LW + x;
-                        if (out < d[p]) {
-                            d[p] = out;
-                            lv[p] = r.level[k] + (r.level[k + 1] - r.level[k]) * t;
+                for (int q = 0; q < BH * BW; q++) {
+                    if (least[g * BH * BW + q] > most[q]) continue;
+                    int by0 = q / BW * SQUARE, bx0 = q % BW * SQUARE;
+                    for (int y = Math.max(y0, by0), ye = Math.min(y1, by0 + SQUARE); y < ye; y++) {
+                        float pi = ni0 + y + 0.5f;
+                        for (int x = Math.max(x0, bx0), xe = Math.min(x1, bx0 + SQUARE); x < xe; x++) {
+                            float pj = nj0 + x + 0.5f;
+                            float t = l2 > 0f ? ((pi - ai) * di + (pj - aj) * dj) / l2 : 0f;
+                            t = Math.max(0f, Math.min(1f, t));
+                            float qi = ai + t * di - pi, qj = aj + t * dj - pj;
+                            float hw = r.halfWidth[k] + (r.halfWidth[k + 1] - r.halfWidth[k]) * t;
+                            float out = Math.max(0f, (float) Math.sqrt(qi * qi + qj * qj) * RES - hw);
+                            if (out >= NEAR_MAX) continue;
+                            if (d == null) {
+                                d = new float[LH * LW];
+                                lv = new float[LH * LW];
+                                java.util.Arrays.fill(d, NEAR_MAX);
+                            }
+                            int p = y * LW + x;
+                            if (out < d[p]) {
+                                d[p] = out;
+                                lv[p] = r.level[k] + (r.level[k + 1] - r.level[k]) * t;
+                            }
                         }
                     }
                 }
@@ -333,6 +379,9 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
      */
     static float[][] basins(int H, int W, int i0, int j0, int scale, HydroNetwork hydro) {
         Map<Long, HydroNetwork.Cell> cells = new HashMap<>();
+        HydroNetwork.Cell[] four = new HydroNetwork.Cell[4];   // those around the block asked for last, null: known to be no closed basin
+        int fourA = Integer.MIN_VALUE, fourB = Integer.MIN_VALUE;
+        boolean any = false;
         float[] w = null, floor = null;
         for (int y = 0; y < H; y++) {
             double u = ExactPlaces.on() ? (i0 + y + 0.5) / scale / HydroNetwork.CELL - 0.5
@@ -344,16 +393,23 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
                         : ((j0 + x + 0.5f) / scale) / HydroNetwork.CELL - 0.5f;
                 int b0 = (int) Math.floor(v);
                 float fb = (float) (v - b0);
+                if (a0 != fourA || b0 != fourB) {
+                    fourA = a0;
+                    fourB = b0;
+                    any = false;
+                    for (int k = 0; k < 4; k++) {
+                        int a = a0 + (k >> 1), b = b0 + (k & 1);
+                        HydroNetwork.Cell c = cells.computeIfAbsent(((long) a << 32) ^ (b & 0xffffffffL), key -> hydro.cell(a, b));
+                        four[k] = !c.is(HydroNetwork.ENDORHEIC) || c.is(HydroNetwork.SEA) ? null : c;
+                        any |= four[k] != null;
+                    }
+                }
+                if (!any) continue;
                 float sw = 0f, sf = 0f;
                 for (int da = 0; da <= 1; da++) {
                     for (int db = 0; db <= 1; db++) {
-                        long key = ((long) (a0 + da) << 32) ^ ((b0 + db) & 0xffffffffL);
-                        HydroNetwork.Cell c = cells.get(key);
-                        if (c == null) {
-                            c = hydro.cell(a0 + da, b0 + db);
-                            cells.put(key, c);
-                        }
-                        if (!c.is(HydroNetwork.ENDORHEIC) || c.is(HydroNetwork.SEA)) continue;
+                        HydroNetwork.Cell c = four[2 * da + db];
+                        if (c == null) continue;
                         float wt = (da == 0 ? 1f - fa : fa) * (db == 0 ? 1f - fb : fb);
                         sw += wt;
                         sf += wt * c.p5();

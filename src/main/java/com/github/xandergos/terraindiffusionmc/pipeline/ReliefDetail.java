@@ -90,6 +90,7 @@ final class ReliefDetail {
                     int z0, int x0, float bm, float[] noGully, float[] glacial, boolean gullies) {
         int bH = H + 2, bW = W + 2, pW = W + 4;
         final boolean counted = WorldShapes.measured();
+        final BiomeClassifier.Provinces provinces = new BiomeClassifier.Provinces(bH, bW, z0, x0, bm);
         if (noGully != null) System.arraycopy(out, 0, noGully, 0, bH * bW);
         for (int r = 0; r < bH; r++) {
             for (int c = 0; c < bW; c++) {
@@ -139,7 +140,7 @@ final class ReliefDetail {
                         // desert lowlands are planed into smooth gravel plains and pediments
                         * (1f - 0.4f * smoothstep(250f, 100f, pEff));
                 float d = 0f;
-                BiomeClassifier.Province prov = gentle > 0f || gullies ? BiomeClassifier.province(mx, mz) : null;
+                BiomeClassifier.Province prov = gentle > 0f || gullies ? provinces.at(r, c) : null;
                 if (gentle > 0f) {
                     // broad swells (~110 m and ~50 m): a block or so of rise and fall, no fine pimpling
                     float wx = (float) (mx / 420.0), wz = (float) (mz / 420.0);

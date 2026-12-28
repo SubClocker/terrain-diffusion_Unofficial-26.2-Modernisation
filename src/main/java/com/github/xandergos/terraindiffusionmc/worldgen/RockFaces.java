@@ -454,34 +454,89 @@ public final class RockFaces {
      * @param bend         {@link #bends} there
      */
     public static float jointOffset(double along, double across, float[] bend) {
-        double a = along + bend[0], b = across + bend[1], broken = bend[2], open = bend[3];
-        double ua = a / JOINT;
-        int i = cell(ua, 0);
-        double ub0 = b / (JOINT * 1.33), ub = ub0 + Geology.u01(Geology.hash(0x3C1F, i, 0, 0, 811));
-        int j = cell(ub, 2);
-        long h = Geology.hash(0x3C1F, i, 7, j, 812);
-        double step = 2.0 * Geology.u01(h) - 1.0;
-        double d = (0.3 + 1.2 * open) * JOINT * (0.08 * step + 0.92 * facet(ua, i, 0, ub0, cell(ub0, 2), 2, 0));
-        h = Geology.mix(h + 1);
-        if (Geology.u01(h) > 0.33) {
-            h = Geology.mix(h + 1);
-            double turn = 0.6 * (2.0 * Geology.u01(h) - 1.0), cs = Math.cos(turn), sn = Math.sin(turn);
-            h = Geology.mix(h + 1);
-            double size = 9.0 * Math.exp(1.2 * Geology.u01(h));
-            int s = (int) (h >>> 40) & 31;
-            double u = (a * cs - b * sn) / size, v = (a * sn + b * cs) / (size * 1.5);
-            // the pieces meet the edge of their block at its own face
-            double edge = Math.min(Math.min(ua - joint(i, 0), joint(i + 1, 0) - ua), Math.min(ub - joint(j, 2), joint(j + 1, 2) - ub));
-            d += Math.min(1.0, 6.0 * edge) * (0.3 + 1.2 * broken) * size * facet(u, cell(u, 4 + s), 4 + s, v, cell(v, 40 + s), 40 + s, h >>> 20 & 4095);
+        return new Joints().offset(along, across, bend);
+    }
+
+    /** {@link #jointOffset} of places close together: what is drawn for a block and its pieces is drawn once. For one thread. */
+    public static final class Joints {
+        private final Facet block = new Facet(), piece = new Facet();
+        /** The block looked at last: its place along the first set, its joints of the second, and what was drawn for it. */
+        private int i;
+        private boolean known;
+        private double shift, from = 0, to = -1, step, cs, sn, size;
+        private boolean whole;
+        private int s;
+        private long salt;
+
+        /** {@link RockFaces#jointOffset}. */
+        public float offset(double along, double across, float[] bend) {
+            double a = along + bend[0], b = across + bend[1], broken = bend[2], open = bend[3];
+            double ua = a / JOINT, ub0 = b / (JOINT * 1.33);
+            double face = block.at(ua, 0, ub0, 2, 0);
+            if (!known || i != block.i) {
+                known = true;
+                i = block.i;
+                shift = Geology.u01(Geology.hash(0x3C1F, i, 0, 0, 811));
+                from = 0;
+                to = -1;
+            }
+            double ub = ub0 + shift;
+            if (!(ub >= from && ub < to)) draw(cell(ub, 2));
+            double d = (0.3 + 1.2 * open) * JOINT * (0.08 * step + 0.92 * face);
+            if (!whole) {
+                double u = (a * cs - b * sn) / size, v = (a * sn + b * cs) / (size * 1.5);
+                // the pieces meet the edge of their block at its own face
+                double edge = Math.min(Math.min(ua - block.a0, block.a1 - ua), Math.min(ub - from, to - ub));
+                d += Math.min(1.0, 6.0 * edge) * (0.3 + 1.2 * broken) * size * piece.at(u, 4 + s, v, 40 + s, salt);
+            }
+            return (float) d;
         }
-        return (float) d;
+
+        private void draw(int j) {
+            from = joint(j, 2);
+            to = joint(j + 1, 2);
+            long h = Geology.hash(0x3C1F, i, 7, j, 812);
+            step = 2.0 * Geology.u01(h) - 1.0;
+            h = Geology.mix(h + 1);
+            whole = !(Geology.u01(h) > 0.33);
+            if (whole) return;
+            h = Geology.mix(h + 1);
+            double turn = 0.6 * (2.0 * Geology.u01(h) - 1.0);
+            cs = Math.cos(turn);
+            sn = Math.sin(turn);
+            h = Geology.mix(h + 1);
+            size = 9.0 * Math.exp(1.2 * Geology.u01(h));
+            s = (int) (h >>> 40) & 31;
+            salt = h >>> 20 & 4095;
+        }
     }
 
     /** Flat facets (-1..1) that meet along the joints: a random height at each crossing of joints, straight between them. */
-    private static double facet(double u, int i, int setU, double v, int j, int setV, long salt) {
-        double a0 = joint(i, setU), b0 = joint(j, setV), t = (u - a0) / (joint(i + 1, setU) - a0), w = (v - b0) / (joint(j + 1, setV) - b0);
-        double z00 = node(i, j, salt), z01 = node(i, j + 1, salt), z10 = node(i + 1, j, salt), z11 = node(i + 1, j + 1, salt);
-        return 2.0 * ((1 - t) * ((1 - w) * z00 + w * z01) + t * ((1 - w) * z10 + w * z11)) - 1.0;
+    private static final class Facet {
+        private int i, j, setU = -1, setV;
+        private long salt;
+        private double a0, a1, b0, b1, z00, z01, z10, z11;
+
+        double at(double u, int setU, double v, int setV, long salt) {
+            // (between two joints is the cell between them, see cell)
+            if (setU != this.setU || setV != this.setV || salt != this.salt || !(u >= a0 && u < a1 && v >= b0 && v < b1)) {
+                this.setU = setU;
+                this.setV = setV;
+                this.salt = salt;
+                i = cell(u, setU);
+                j = cell(v, setV);
+                a0 = joint(i, setU);
+                a1 = joint(i + 1, setU);
+                b0 = joint(j, setV);
+                b1 = joint(j + 1, setV);
+                z00 = node(i, j, salt);
+                z01 = node(i, j + 1, salt);
+                z10 = node(i + 1, j, salt);
+                z11 = node(i + 1, j + 1, salt);
+            }
+            double t = (u - a0) / (a1 - a0), w = (v - b0) / (b1 - b0);
+            return 2.0 * ((1 - t) * ((1 - w) * z00 + w * z01) + t * ((1 - w) * z10 + w * z11)) - 1.0;
+        }
     }
 
     private static double node(int i, int j, long salt) {
@@ -506,19 +561,7 @@ public final class RockFaces {
      * joints, some 70 and 110 m apart in two sets, are where chutes and couloirs open.
      */
     public static float fracture(double mx, double mz, double along, double across) {
-        double v = 1.0;
-        for (int k = 0; k < 2; k++) {
-            double sp = k == 0 ? 70.0 : 112.0;
-            double u = (k == 0 ? along : 0.35 * along + 0.94 * across)
-                    + 30.0 * BEND.GetNoise((float) (mx / 170.0) + 9f * k, (float) (mz / 170.0));
-            double w = k == 0 ? across : 0.94 * along - 0.35 * across;
-            int i = (int) Math.floor(u / sp);
-            double at = (0.25 + 0.5 * Geology.u01(Geology.hash(0x3C1F, i, k, 0, 813))) * sp;
-            double open = 0.5 + 0.5 * Geology.value2(0x3C1F, (float) (w / 220.0) + 7.7f * i, 3.1f * i, 814 + k);
-            double d = (u - i * sp - at) / 7.0;
-            v *= Math.exp(LN5 * open * Math.exp(-d * d));
-        }
-        return (float) Math.min(6.0, v);
+        return new Zones().fracture(mx, mz, along, across);
     }
 
     /**
@@ -526,16 +569,72 @@ public final class RockFaces {
      * debris flows keep open from the top of a wall to its foot.
      */
     public static float couloir(double mx, double mz, double along, double across) {
-        double c = 0;
-        for (int k = 0; k < 2; k++) {
-            double sp = k == 0 ? 300.0 : 1.4 * 300.0;
-            double u = (k == 0 ? 0.94 * along + 0.34 * across : 0.5 * across - 0.87 * along)
-                    + 60.0 * BEND.GetNoise((float) (mx / 330.0) + 5f + 9f * k, (float) (mz / 330.0) - 4f);
-            int i = (int) Math.floor(u / sp);
-            double at = (0.2 + 0.6 * Geology.u01(Geology.hash(0x3C1F, i, k, 0, 816))) * sp, wide = 8.0 + 8.0 * Geology.u01(Geology.hash(0x3C1F, i, k, 1, 816));
-            double d = (u - i * sp - at) / wide;
-            c = Math.max(c, Math.exp(-d * d));
+        return new Zones().couloir(mx, mz, along, across);
+    }
+
+    /** {@link #fracture} and {@link #couloir} of places close together: what they draw for a zone is drawn once. For one thread. */
+    public static final class Zones {
+        /** Per set of joints: the zone drawn last, where it is, how wide, and how open at the corners around place {@link #from} along it. */
+        private final int[] zone = {NONE, NONE}, from = {NONE, NONE}, chute = {NONE, NONE};
+        private final double[] at = new double[2], down = new double[2], wide = new double[2];
+        private final float[][] open = new float[2][4];
+        private static final int NONE = Integer.MIN_VALUE;
+
+        /** {@link RockFaces#fracture}. */
+        public float fracture(double mx, double mz, double along, double across) {
+            double v = 1.0;
+            for (int k = 0; k < 2; k++) {
+                double sp = k == 0 ? 70.0 : 112.0;
+                double u = (k == 0 ? along : 0.35 * along + 0.94 * across)
+                        + 30.0 * BEND.GetNoise((float) (mx / 170.0) + 9f * k, (float) (mz / 170.0));
+                int i = (int) Math.floor(u / sp);
+                if (zone[k] != i) {
+                    zone[k] = i;
+                    from[k] = NONE;
+                    at[k] = (0.25 + 0.5 * Geology.u01(Geology.hash(0x3C1F, i, k, 0, 813))) * sp;
+                }
+                double d = (u - i * sp - at[k]) / 7.0, d2 = d * d;
+                if (d2 > 40) continue;   // (times 1 to the last digit)
+                double w = k == 0 ? across : 0.94 * along - 0.35 * across;
+                v *= Math.exp(LN5 * (0.5 + 0.5 * open(k, i, (float) (w / 220.0) + 7.7f * i)) * Math.exp(-d2));
+            }
+            return (float) Math.min(6.0, v);
         }
-        return (float) c;
+
+        /** {@code Geology.value2(0x3C1F, xx, 3.1f * i, 814 + k)}, its corners drawn once. */
+        private float open(int k, int i, double xx) {
+            double x = ExactPlaces.of(xx), z = ExactPlaces.of(3.1f * i);
+            int x0 = (int) Math.floor(x), z0 = (int) Math.floor(z);
+            float[] o = open[k];
+            if (from[k] != x0) {
+                from[k] = x0;
+                for (int q = 0; q < 4; q++) o[q] = Geology.u01(Geology.hash(0x3C1F, x0 + (q & 1), 0, z0 + (q >> 1), 814 + k));
+            }
+            float fx = (float) (x - x0), fz = (float) (z - z0);
+            fx = fx * fx * (3 - 2 * fx);
+            fz = fz * fz * (3 - 2 * fz);
+            float a = o[0], b = o[1], c = o[2], d = o[3];
+            float v = a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+            return v * 2f - 1f;
+        }
+
+        /** {@link RockFaces#couloir}. */
+        public float couloir(double mx, double mz, double along, double across) {
+            double least = Double.MAX_VALUE;
+            for (int k = 0; k < 2; k++) {
+                double sp = k == 0 ? 300.0 : 1.4 * 300.0;
+                double u = (k == 0 ? 0.94 * along + 0.34 * across : 0.5 * across - 0.87 * along)
+                        + 60.0 * BEND.GetNoise((float) (mx / 330.0) + 5f + 9f * k, (float) (mz / 330.0) - 4f);
+                int i = (int) Math.floor(u / sp);
+                if (chute[k] != i) {
+                    chute[k] = i;
+                    down[k] = (0.2 + 0.6 * Geology.u01(Geology.hash(0x3C1F, i, k, 0, 816))) * sp;
+                    wide[k] = 8.0 + 8.0 * Geology.u01(Geology.hash(0x3C1F, i, k, 1, 816));
+                }
+                double d = (u - i * sp - down[k]) / wide[k];
+                least = Math.min(least, d * d);
+            }
+            return least > 105 ? 0f : (float) Math.exp(-least);   // (less than the smallest float)
+        }
     }
 }

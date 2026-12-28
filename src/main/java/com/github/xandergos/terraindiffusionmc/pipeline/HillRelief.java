@@ -136,7 +136,7 @@ final class HillRelief {
                 in.z[q] = in.fixed[q] ? e : e + 0.6 * bell((long) i0 * per + r, (long) j0 * per + c);
             }
         }
-        float[] clay = soils(p, in, g, nn, pad, i0, j0, per, n, cuts == null ? null : cuts.cut(), new Rocks(p, i0, j0, i0 + N, j0 + N, scale, stamp));
+        float[] clay = soils(p, in, g, nn, pad, i0, j0, per, n, cuts == null ? null : cuts.cut(), new Rocks(p, i0, j0, i0 + N, j0 + N, scale, stamp), stamp);
         HillslopeEvolution.Params pr = new HillslopeEvolution.Params();
         pr.dx = dx;
         pr.pin = 4 * per;
@@ -228,6 +228,50 @@ final class HillRelief {
         return (1 - t) * ((1 - s) * a[o] + s * a[o + 1]) + t * ((1 - s) * a[o + m] + s * a[o + m + 1]);
     }
 
+    /**
+     * Where the rock of hills is cracked ({@link RockFaces#fracture}, {@link RockFaces#couloir}), cell by cell, each worked out when
+     * first asked for. The windows of the hill model overlap by a quarter on each side, and these noises take as long as all else that is asked
+     * about their rock; they depend on the place alone, since the lattice of the soils stands still.
+     */
+    private static final class Cracks {
+        /** Cells along a kept block. */
+        private static final int K = 32 * PER;
+        // (the edge of what a player's view of 8 tiles has reached)
+        private static final Map<Key, float[][]> KEPT = WorldCaches.kept(new ByteStore<>(4L << 20, b -> 8L * K * K));
+        private final long stamp;
+        private final RockFaces.Zones zones = new RockFaces.Zones();
+        private float[][] block;
+        private int bi, bj;
+
+        Cracks(long stamp) {
+            this.stamp = stamp;
+        }
+
+        /** Of cell (y, x), whose joints run along these coordinates: how open a couloir is there, or how cracked the rock. */
+        float at(boolean couloir, int y, int x, double along, double across) {
+            int i = Math.floorDiv(y, K), j = Math.floorDiv(x, K);
+            if (block == null || i != bi || j != bj) {
+                bi = i;
+                bj = j;
+                Key key = new Key(stamp, i, j);
+                synchronized (KEPT) {
+                    block = KEPT.get(key);
+                    if (block == null) {
+                        block = new float[][]{new float[K * K], new float[K * K]};
+                        for (float[] b : block) java.util.Arrays.fill(b, Float.NaN);
+                        KEPT.put(key, block);
+                    }
+                }
+            }
+            float[] b = block[couloir ? 1 : 0];
+            int o = (y - i * K) * K + x - j * K;
+            float v = b[o];
+            if (v == v) return v;
+            double mx = (x + 0.5) * RES / PER, mz = (y + 0.5) * RES / PER;
+            return b[o] = couloir ? zones.couloir(mx, mz, along, across) : zones.fracture(mx, mz, along, across);
+        }
+    }
+
     /** Lattice of the soils (native pixels). */
     private static final int L = 4;
 
@@ -242,7 +286,7 @@ final class HillRelief {
      * @return how much of the ground is badland (0..1) on the lattice, or null: none
      */
     private static float[] soils(WorldPipeline p, HillslopeEvolution.Input in, float[][] g, int nn, int pad, int i0, int j0,
-                              int per, int n, float[] cut, Rocks rocks) {
+                              int per, int n, float[] cut, Rocks rocks, long stamp) {
         int m = N / L + 1;
         float[] ice = GlacialSculpt.fields(p, i0 - pad, j0 - pad, i0 + N + pad, j0 + N + pad);
         float[] ld = new float[m * m], ll = new float[m * m], ls = new float[m * m], lh = new float[m * m], lt = new float[m * m];
@@ -321,6 +365,7 @@ final class HillRelief {
             }
         }
         double[] start = in.z;
+        Cracks cracks = new Cracks(stamp);
         in.d = new float[n * n];
         in.lc = new float[n * n];
         in.sc = new float[n * n];
@@ -341,9 +386,8 @@ final class HillRelief {
                 if (hard > 0.05f && in.z[q] > 0) {
                     double along = w00 * al[o] + w01 * al[o + 1] + w10 * al[o + m] + w11 * al[o + m + 1];
                     double across = w00 * ac[o] + w01 * ac[o + 1] + w10 * ac[o + m] + w11 * ac[o + m + 1];
-                    double mx = ((long) j0 * per + c + 0.5) * RES / per, mz = ((long) i0 * per + r + 0.5) * RES / per;
                     // K up in the fracture zones and down between them: Lc = (D/K)^(1/2)
-                    float k = RockFaces.fracture(mx, mz, along, across) * 0.62f;
+                    float k = cracks.at(false, i0 * per + r, j0 * per + c, along, across) * 0.62f;
                     lc *= 1f + hard * ((float) (1.0 / Math.sqrt(k)) - 1f);
                 }
                 if (hard > 0.05f && r > 1 && c > 1 && r < n - 2 && c < n - 2) {
@@ -356,8 +400,7 @@ final class HillRelief {
                     if (s > 0.6f) {
                         double along = w00 * al[o] + w01 * al[o + 1] + w10 * al[o + m] + w11 * al[o + m + 1];
                         double across = w00 * ac[o] + w01 * ac[o + 1] + w10 * ac[o + m] + w11 * ac[o + m + 1];
-                        double mx = ((long) j0 * per + c + 0.5) * RES / per, mz = ((long) i0 * per + r + 0.5) * RES / per;
-                        float open = hard * smoothstep(0.6f, 1.1f, s) * RockFaces.couloir(mx, mz, along, across);
+                        float open = hard * smoothstep(0.6f, 1.1f, s) * cracks.at(true, i0 * per + r, j0 * per + c, along, across);
                         lc += open * (5f - lc);
                     }
                 }
@@ -1113,6 +1156,7 @@ final class HillRelief {
         private float[] ground, share, banks;
         private int[] from, rises;
         private final int[] to = new int[2];
+        private final RockFaces.Joints joints = new RockFaces.Joints();
         boolean walls = false;
 
         Step(WorldPipeline p, float[][] up, float[][] plain, int ci, int cj, int H2, int W2, int z0, int x0, int scale, long stamp,
@@ -1259,7 +1303,7 @@ final class HillRelief {
                     }
                     float faces = smoothstep(0.85f, 1.8f, s) * Math.min(1f, 0.35f + rocks.show);
                     float k = land * share(rocks, slow.v[Slow.SIDE]);
-                    float block = faces > 0f || k > 0f || measured && rocks.hillside > TALL ? RockFaces.jointOffset(rocks.along, rocks.across, slow.v) : 0f;
+                    float block = faces > 0f || k > 0f || measured && rocks.hillside > TALL ? joints.offset(rocks.along, rocks.across, slow.v) : 0f;
                     float moved = 0.38f * land * faces * Math.min(s, 2.2f) * block;
                     e += moved;
                     // slides: on weak rock, from some 7 to 25 degrees, here and there; hummocks of till where ice has lain

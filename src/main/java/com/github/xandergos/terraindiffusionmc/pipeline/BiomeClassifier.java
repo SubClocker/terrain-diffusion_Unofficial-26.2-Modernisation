@@ -786,6 +786,67 @@ public final class BiomeClassifier {
     }
 
     /**
+     * Steepest a simplex noise of one octave gets, a unit of its place: its three corners give 99.84 a^4 (g . d) each, a =
+     * 0.5 - d^2, whose gradient is never above 7.9.
+     */
+    private static final double STEEPEST = 24;
+    /** How far (22 km cells) the warped place that the province is read at goes in a km at most: see {@link #basementProvince}. */
+    private static final double WARPED = (1 + Math.sqrt(2) * STEEPEST * (6 * 4.0 / 3 / 18 + 0.6 * 12.0 / 7 / 1.5)) / 22;
+
+    /** {@link #basementProvince} of all ground within r km of a place (metres), or null: a border may run through it. */
+    private static Province basementAround(double mx, double mz, double r) {
+        float wx = (float) (mx / 1000.0), wz = (float) (mz / 1000.0);
+        float ux = wx + 6f * PROVINCE_WARP.GetNoise(wx / 18f, wz / 18f)
+                + 0.6f * CONTACT_WARP.GetNoise(wx / 1.5f, wz / 1.5f);
+        float uz = wz + 6f * PROVINCE_WARP.GetNoise(wx / 18f + 71.3f, wz / 18f - 37.9f)
+                + 0.6f * CONTACT_WARP.GetNoise(wx / 1.5f - 53.1f, wz / 1.5f + 91.7f);
+        // (places are floats here: far out they are a little off)
+        double moved = (r + 16 * Math.ulp(Math.max(Math.abs(wx), Math.abs(wz)))) * WARPED + 1e-3;
+        return PROVINCE.cellRoom(ux / 22f, uz / 22f) > moved ? basementProvince(mx, mz) : null;
+    }
+
+    /**
+     * {@link #province} of the blocks of a window. Provinces are tens of kilometres wide, so most squares of blocks are of
+     * one, which is looked up once for all of them; only where a border may run through a square is each block asked.
+     */
+    static final class Provinces {
+        private static final int SIDE = 8;
+        private final long z0, x0;
+        private final double bm;
+        private final int across;
+        /** Per square: whether it was looked at and may hold volcanic rock, and its one basement, if it has. */
+        private final byte[] state;
+        private final Province[] one;
+
+        /** Of H x W blocks from block (z0, x0) on, bm metres a block. */
+        Provinces(int H, int W, long z0, long x0, double bm) {
+            this.z0 = z0;
+            this.x0 = x0;
+            this.bm = bm;
+            across = (W + SIDE - 1) / SIDE;
+            state = new byte[(H + SIDE - 1) / SIDE * across];
+            one = new Province[state.length];
+        }
+
+        /** The province at the corner of block (r, c) of the window, as {@link #province} has it. */
+        Province at(int r, int c) {
+            int q = r / SIDE * across + c / SIDE;
+            if (state[q] == 0) look(q, r / SIDE, c / SIDE);
+            Province p = one[q];
+            if (p != null && state[q] == 1) return p;
+            double mx = (x0 + c) * bm, mz = (z0 + r) * bm;
+            if (state[q] == 2 && Volcanism.rock(mx, mz) > VOLCANIC_ROCK) return Province.VOLCANIC;
+            return p != null ? p : basementProvince(mx, mz);
+        }
+
+        private void look(int q, int i, int j) {
+            double half = 0.5 * (SIDE - 1) * bm, mx = (x0 + (long) j * SIDE) * bm + half, mz = (z0 + (long) i * SIDE) * bm + half;
+            one[q] = basementAround(mx, mz, Math.sqrt(2) * half / 1000);
+            state[q] = (byte) (Volcanism.none(mx, mz, half) ? 1 : 2);
+        }
+    }
+
+    /**
      * Recent volcanism (-1..1) at world position (metres): -1 far from any young volcanic centre, 1 at one; above
      * 0.55 within about half a centre's reach (fresh tephra, hot ground). See {@link Volcanism}.
      */
