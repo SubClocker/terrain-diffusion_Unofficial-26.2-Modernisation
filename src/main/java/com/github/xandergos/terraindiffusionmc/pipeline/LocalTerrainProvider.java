@@ -936,7 +936,7 @@ public final class LocalTerrainProvider {
         f |= com.github.xandergos.terraindiffusionmc.world.WorldBrooks.version() << 17;      // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldDeltas.version() << 18;      // 1 bit (which mouths get them)
         final int shapes = com.github.xandergos.terraindiffusionmc.world.WorldShapes.version();
-        f |= (shapes & 1) << 19 | (shapes >> 1) << 22;                                       // 2 bits, apart
+        f |= (shapes & 1) << 19 | (shapes >> 1) << 22;                                       // 2 bits, apart (0 to 3)
         return f;
     }
 

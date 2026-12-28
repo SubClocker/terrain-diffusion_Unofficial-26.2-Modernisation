@@ -1149,6 +1149,8 @@ final class HillRelief {
         private final boolean measured = WorldShapes.measured();
         /** Most steep walls of rock without beds stand in calm pieces ({@link WallPieces}): only in worlds that have them so. */
         private final boolean calmer = WorldShapes.calmer();
+        /** Very steep walls of rock without beds step back a whole face at a time: only in worlds that have them so. */
+        private final boolean setBack = WorldShapes.fitted();
         /** Blocks of a wall take heights from places up to so many blocks off (see JointFaces; blocks of 12 m and more are wider than the joints stand apart). */
         final int past, all;
         private final int around;
@@ -1357,14 +1359,18 @@ final class HillRelief {
                 }
                 // (outside the window the cut is known on cells of 7.5 m only: so all take it from there)
                 ground[o] = dug < 0.05f || !inside ? e : e - own + cut[q];
-                float even = land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e);
+                float even = land * smoothstep(0.75f, 1.2f, rocks.hillside) * rocks.jointed(e), back = 0f;
+                if (setBack && land > 0.01f && rocks.hillside > 0.6f) {
+                    back = setBack(q, w, rocks.hillside) * rocks.plain(e);
+                    even = Math.max(even, land * back);
+                }
                 float ax = Math.abs(upX), az = Math.abs(upZ);
                 if (even > 0.01f) {
                     // where a wall runs aslant to the blocks, whole faces along them would leave corners far too high
                     // (less so in thick sandstone, whose own faces are that high)
                     float aslant = Math.min(ax, az) / Math.max(1e-6f, Math.max(ax, az));
                     boolean thick = rocks.thickSandstone(told);
-                    share[o] = even * (1f - (thick ? ASLANT_THICK * smoothstep(0.3f, 0.9f, aslant) : ASLANT * smoothstep(0.2f, 0.6f, aslant)));
+                    share[o] = even * (1f - (thick ? ASLANT_THICK * smoothstep(0.3f, 0.9f, aslant) : ASLANT * (1f - back) * smoothstep(0.2f, 0.6f, aslant)));
                 }
                 if (rocks.hillside <= FACES || r < -ROWS || c < -ROWS || r >= H2 + ROWS || c >= W2 + ROWS) continue;
                 float bank = bank(r, c, inside, told);
@@ -1375,11 +1381,23 @@ final class HillRelief {
                 rises[o] = ax <= az ? upZ < 0f ? -all : all : upX < 0f ? -1 : 1;
                 if (calmer && rocks.hillside > GENTLE) {
                     // in rock without beds most pieces of a wall stand calm: a row of theirs is as high as the ground at its middle
-                    float wall = land * bank * smoothstep(GENTLE, WALL_FULL, rocks.hillside) * rocks.plain(e);
+                    float wall = land * bank * smoothstep(GENTLE, WALL_FULL, rocks.hillside) * rocks.plain(e) * (1f - back);
                     if (wall > 0f && WallPieces.middle(x0 + c, z0 + r, upX, upZ, bm, to) < wall) calm[o] = (to[1] - z0 + past) * all + to[0] - x0 + past + 1;
                 }
                 walls |= inside;
             }
+        }
+
+        /**
+         * How far (0..1) the blocks round position q (rows of w) stand back a whole face at a time, by the slope of the 30 m
+         * ground there against that of the hillside around: a steep place in a gentler mountainside is a cliff, the same slope
+         * in a wall that is as steep all over an even slope.
+         */
+        private float setBack(int q, int w, float hillside) {
+            int near = Math.max(1, around / 2);
+            float lx = z[q + near] - z[q - near], lz = z[q + near * w] - z[q - near * w];
+            float steep = (float) Math.sqrt(lx * lx + lz * lz) / (2 * near * bm);
+            return smoothstep(BACK, BACK_FULL, steep * (float) Math.sqrt(1.43f / Math.max(0.7f, hillside)));
         }
 
         /** Gives each block of a wall its height in its face. */
@@ -1417,6 +1435,8 @@ final class HillRelief {
     private static final float WALLS = 0.45f, TALL = 1.3f;
     /** Slopes (rise over run: 40 and 50 degrees) of a hillside from which pieces of a wall begin to stand calm, and from which all do that ever will. */
     private static final float GENTLE = 0.8391f, WALL_FULL = 1.1918f;
+    /** Slopes (rise over run, on a hillside of 55 degrees) from which the faces of rock without beds begin to step back as a whole, and all do. */
+    private static final float BACK = 1.85f, BACK_FULL = 3.15f;
     /** Slope (rise over run) of a hillside from which its blocks stand in even faces. */
     private static final float FACES = 0.65f;
     /** How much weaker the even faces are at most where a wall runs aslant to the blocks, and in thick sandstone. */

@@ -37,7 +37,7 @@ public final class BedLevel {
 
     public static final int CELL = 256, STEP = 64, WINDOW = 40, SIDE = CELL / STEP + 1;
     /** Step of heights and shifts (m), the furthest shift, and the most by which neighbours differ (2.4 degrees over {@value #STEP} pixels of 30 m). */
-    static final int RISE = 10, MOST = 250, BEND = 80;
+    public static final int RISE = 10, MOST = 250, BEND = 80;
     private static final int M = MOST / RISE, V = 2 * M + 1, B = BEND / RISE;
     /** Slopes (rise over run) from which ground begins to count as a wall, and counts fully. */
     private static final double GENTLE = 1.0, STEEP = 1.4;

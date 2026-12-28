@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.BedLevels;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
@@ -384,6 +385,23 @@ public final class Geology {
         }
     }
 
+    /** Whether the beds of these rocks are thick and lie level enough to be moved up or down: not the thin cover of granite, not flows, not the sea floor. */
+    private static boolean fits(Sequence s) {
+        return s != GRANITE_SEQ && s != VOLCANIC_SEQ && s != VOLCANIC_V1_SEQ && !s.oceanic;
+    }
+
+    /** Strength of the rock at world metres mx, mz every {@link BedLevel#RISE} m from {@code low} up, before its beds are moved ({@link BedLevel.Beds}). */
+    private static void strengths(double mx, double mz, double regional, double low, float[] out) {
+        double res = WorldPipelineModelConfig.nativeResolution() / WorldScaleManager.getCurrentScale();
+        Column c = new Column((int) Math.floor(mx / res), (int) Math.floor(mz / res), new Ground((float) regional, (float) regional, 0f), false);
+        double top = Math.max(c.basementTop, c.plutonTop);
+        boolean beds = fits(c.seq);
+        for (int k = 0; k < out.length; k++) {
+            double e = low + k * (double) BedLevel.RISE;
+            out[k] = !beds || e < top ? 0.9f : c.strengthAt(e);
+        }
+    }
+
     /** Geology of one block column; build once per column, then query each height. */
     public static final class Column {
         final long seed;
@@ -429,6 +447,11 @@ public final class Geology {
         }
 
         private Column(int x, int z, Ground ground) {
+            this(x, z, ground, true);
+        }
+
+        /** @param fitted whether the beds are moved to meet the walls of the ground, in a world that has them so */
+        private Column(int x, int z, Ground ground, boolean fitted) {
             this.x = x;
             this.z = z;
             this.seed = rockSeed();
@@ -462,6 +485,10 @@ public final class Geology {
             float uplift = (folded ? 0.35f : 0.6f) * Math.max(0f, regionalM);
             float fold = seq.foldAmp * (FOLD.GetNoise((float) (mx / 9000.0), (float) (mz / 9000.0))
                     + 0.35f * FOLD.GetNoise((float) (mx / 2200.0) + 13.1f, (float) (mz / 2200.0) - 7.7f));
+            // beds that meet the walls of the ground hang level and are moved from there; what lies under them stays
+            float moved = 0f;
+            if (folded && belt == null && com.github.xandergos.terraindiffusionmc.world.WorldShapes.fitted() && fits(seq))
+                moved = (fitted ? BedLevels.shift(mx, mz, Geology::strengths) : 0f) - uplift;
 
             double[] fol = foliation(seed, mx, mz);
             this.along = fol[0];
@@ -469,7 +496,7 @@ public final class Geology {
             // (in a fold belt the beds at the ground are those the folds bring to the erosion level, F below the datum:
             // the same beds whose hardness shaped the ridges, see TectonicRelief)
             this.datum = folded ? StrataStyle.setUp(this, province, surfaceM, regionalM, slopeHere,
-                    belt != null ? (float) (surfaceM + belt[2]) : uplift + fold, belt != null)
+                    belt != null ? (float) (surfaceM + belt[2]) : uplift + fold, moved, belt != null)
                     : uplift + fold;
             // plutons are domes: the roof rises steeply from the margin (where the noise crosses
             // the threshold) and may intrude the lower part of the cover
@@ -547,6 +574,16 @@ public final class Geology {
             if (!folded || seq.oceanic || inPipe || y < deepTop + 8 || mid < Math.max(plutonTop, basementTop)) return Float.NaN;
             double depth = (massive ? lobe : 0) + datum - mid;
             double u = depth - Math.floor(depth / seq.period) * seq.period;
+            for (Formation f : seq.formations) {
+                if (u < f.thick) return RockFaces.resistance(f);
+                u -= f.thick;
+            }
+            return RockFaces.resistance(seq.formations[seq.formations.length - 1]);
+        }
+
+        /** Strength of the pile (as {@link #resistance}) at the height e (m), as if it went on for ever. */
+        private float strengthAt(double e) {
+            double depth = datum - e, u = depth - Math.floor(depth / seq.period) * seq.period;
             for (Formation f : seq.formations) {
                 if (u < f.thick) return RockFaces.resistance(f);
                 u -= f.thick;

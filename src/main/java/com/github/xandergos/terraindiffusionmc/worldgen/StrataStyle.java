@@ -151,9 +151,10 @@ final class StrataStyle {
 
     /**
      * Fills the strata-version-1 fields of a column being built and returns its structural datum
-     * (m): {@code base} (uplift and the classic folds) plus dip, fold-belt folds and the wobble.
+     * (m): {@code base} (uplift and the classic folds) plus dip, fold-belt folds and the wobble, and {@code moved}: how far
+     * the beds alone are moved to meet the walls of the ground.
      */
-    static float setUp(Column c, Province province, float surfaceM, float regionalM, float slope, float base, boolean foldBelt) {
+    static float setUp(Column c, Province province, float surfaceM, float regionalM, float slope, float base, float moved, boolean foldBelt) {
         double mx = c.x * (double) c.res, mz = c.z * (double) c.res;
         Geology.Sequence seq = c.seq;
         boolean oceanic = seq.oceanic();
@@ -201,7 +202,7 @@ final class StrataStyle {
         float datum = base + dip + folds + WOBBLE_2D * c.res * c.wobble;
 
         // crystalline cores: the basement top rises towards CORE_LIFT above the mean ground
-        double coverBase = datum - cover;
+        double coverBase = datum - cover;   // (before the beds are moved to meet the walls: what lies under them stays)
         float contact = value2(c.seed, (float) (mx / 600.0), (float) (mz / 600.0), 81);
         double core = regionalM + CORE_LIFT + 120.0 * contact;
         double w = smooth01((k - 0.1f) / 0.6f);
@@ -227,7 +228,7 @@ final class StrataStyle {
         c.bandSlope = 1.0f + 0.15f * TDSurfaceRules.SlopeRuleSource.edgeNoise(c.x + 7919, c.z - 104729);
         c.outcrop = percentile(OUT.at(c.x / 10.0, c.z / 10.0));
         c.plutonFam = 0.5f + 0.5f * value2(c.seed, (float) (mx / 6000.0), (float) (mz / 6000.0), 77);
-        return datum;
+        return datum + moved;
     }
 
     private static float percentile(float v) {
