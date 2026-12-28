@@ -11,8 +11,9 @@ import java.util.List;
  * its flank lies there. <b>Growth</b> ({@link AtollSection}) gives the reef across: outer wall, flat, the slope and the terrace behind it and the
  * lagoon's floor, for the side the waves come from and for the lee. <b>The tide</b> gives the number of deep passes, from the cross-section
  * it keeps open (O'Brien's relation). <b>Eight real atolls</b> give the spread of what is drawn by the seed: how long and crooked the ring is, how long
- * the islets on it and the gaps between them are ({@link #LAND}, {@link #GAPS}). <b>Set by hand</b>, without a source: the islets' height and
- * distance from the edge, spurs and grooves on the outer wall, and the heads of coral in the lagoon.
+ * the islets on it and the gaps between them are ({@link #LAND}, {@link #GAPS}). <b>Set by hand</b>: the islets' height and
+ * distance from the edge, the strip where the waves break, spurs and grooves on the outer wall, the size of a pass and the heads of coral in the lagoon;
+ * all of them lie within what was measured on real reefs (Emery, Tracey and Ladd 1954 for Bikini, Enewetak, Rongelap and Rongerik; Bruyere and others 2023).
  */
 public final class Atoll {
     /** From the shorelines of eight real atolls: long side less short side over their sum, sorted; and for the harmonics 3 to 12 of the logarithm of the radius what an ellipse leaves of them, sorted for each. */
@@ -36,6 +37,8 @@ public final class Atoll {
     /** Cross-section (m2) kept open by a tidal prism of 1 m3, and that of one pass, with its depth (m). */
     private static final double KEPT_OPEN = 6.6e-5, PASS = 6000, PASS_DEPTH = 20;
     private static final double STEP = 20, HEADS = 400;
+    /** Width (m) of the strip where the waves break, in the lee; twice as wide to windward. Twenty-one traverses over the reefs of Bikini and Enewetak: 5 to 110 m, the middle one 21. */
+    private static final double CREST = 14;
     /** How far outside the ring (m) the reef still counts, at 45 degrees deeper than any sea floor; and the depth (m) under which no coral is laid. */
     static final double REACH = 12_000, DARK = 45;
 
@@ -57,6 +60,7 @@ public final class Atoll {
     private final double length, radius;
     private final double[] most = new double[(int) (REACH / 50)];
     private final AtollSection open, lee;
+    private final double deepest;
     private final List<double[]> islets = new ArrayList<>();
     private final double[] passes;
 
@@ -118,6 +122,7 @@ public final class Atoll {
         }
         this.open = new AtollSection(v.ring, full, v.coldest, v.sinking, v.flank(), v.sunk, AtollSection.START, 1);
         this.lee = new AtollSection(v.ring, least, v.coldest, v.sinking, v.flank(), v.sunk, AtollSection.START, 1);
+        this.deepest = (open.deepest() + lee.deepest()) / 2;
         double far0 = 0;
         for (int i = 0; i < n; i++) far0 = Math.max(far0, Math.hypot(px[i], pz[i]));
         this.radius = far0;
@@ -207,7 +212,7 @@ public final class Atoll {
         double w = near[2] * Math.min(1, Math.max(0, 1 + e / 300));   // deep down both sides are one slope: no step where two of them meet
         double h = lee.at(e) + w * (open.at(e) - lee.at(e)), rim = lee.rim() + w * (open.rim() - lee.rim()), ashore = 0;
         if (e < 100 - AtollSection.OUTSIDE) h += e + AtollSection.OUTSIDE - 100;
-        Part part = e < 0 ? h < -DARK ? Part.WALL : Part.FRONT : e < 40 + 60 * w ? Part.CREST : e < rim ? Part.FLAT : h > -12 ? Part.BACK : Part.FLOOR;
+        Part part = e < 0 ? h < -DARK ? Part.WALL : Part.FRONT : e < CREST * (1 + w) ? Part.CREST : e < rim ? Part.FLAT : h > -12 ? Part.BACK : Part.FLOOR;
         if (part == Part.FRONT && e > -80) {
             // spurs and grooves: the grooves lie every 40 m or so and run out from the edge
             double g = Math.min(1, (Math.cos(2 * Math.PI * (s + 6 * Math.sin(s / 90)) / 40) - 0.2) / 0.6) * Math.min(1, Math.min((along(seaward, s) + e) / 40, (h + DARK) / 15));
@@ -273,7 +278,7 @@ public final class Atoll {
         return of[i] + (at - Math.floor(at)) * (of[(i + 1) % of.length] - of[i]);
     }
 
-    /** Heads of coral on the lagoon's floor, up to a few metres under the sea: at most one in each square of {@link #HEADS} m. */
+    /** Heads of coral on the lagoon's floor, their tops at any depth from 1 m under the sea to just over the floor: at most one in each square of {@link #HEADS} m. */
     private double head(double x, double z, double floor) {
         if (floor > -8) return -1e9;
         long ci = (long) Math.floor(x / HEADS), cj = (long) Math.floor(z / HEADS);
@@ -281,8 +286,8 @@ public final class Atoll {
         for (long i = ci - 1; i <= ci + 1; i++)
             for (long j = cj - 1; j <= cj + 1; j++) {
                 long k = 0x9E3779B97F4A7C15L * i + 0xC2B2AE3D27D4EB4FL * j;
-                if (draw(k + 7) > 0.35) continue;
-                double d = Math.hypot(x - (i + draw(k + 1)) * HEADS, z - (j + draw(k + 2)) * HEADS), top = -1 - 5 * draw(k + 3), flat = 4 + 40 * draw(k + 4) * draw(k + 5);
+                if (draw(k + 7) > 0.4) continue;
+                double d = Math.hypot(x - (i + draw(k + 1)) * HEADS, z - (j + draw(k + 2)) * HEADS), top = -1 - Math.max(5, deepest - 4) * draw(k + 3), flat = 4 + 40 * draw(k + 4) * draw(k + 5);
                 best = Math.max(best, top - Math.max(0, d - flat) * 1.2);
             }
         return best;
