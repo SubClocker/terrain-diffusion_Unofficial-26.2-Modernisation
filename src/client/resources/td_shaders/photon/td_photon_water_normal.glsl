@@ -463,6 +463,10 @@ void td_wave_material(inout Material material, inout float alpha) {
     material.roughness = mix(max(material.roughness, td_wave_roughness), 0.6, foam);
     // water full of bubbles sends light back, pale green
     float air = td_wave_air * (1.0 - foam);
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    // (the less of it the thinner it runs out over the sand)
+    if (td_surf_on() && td_surf1.w == 0.0) air *= max(smoothstep(0.05, 0.9, td_surf0.z), td_surf_lip());
+#endif
     material.albedo = mix(material.albedo, TD_AERATED, 0.75 * air);
     alpha = mix(alpha, 0.75, 0.75 * air);
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh

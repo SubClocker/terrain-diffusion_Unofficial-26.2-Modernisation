@@ -1199,7 +1199,9 @@ public final class SurfMesh {
     }
 
     /** How far the water is up the sand on each path of a sheet, how far it was, how thick, how white and how high its wave was. */
-    private float[] up = new float[64], wet = up.clone(), thick0 = up.clone(), white0 = up.clone(), high = up.clone(), run0 = up.clone(), climbs = up.clone(), step = up.clone(), stands = up.clone();
+    private float[] up = new float[64], wet = up.clone(), thick0 = up.clone(), white0 = up.clone(), high = up.clone(), run0 = up.clone(), climbs = up.clone(), step = up.clone(), stands = up.clone(), sharp = up.clone(), next = up.clone(), white1 = up.clone();
+    /** Which wave's front it is, told by a number of 0..4: every wave's line is another one. */
+    private float[] whose = up.clone();
 
     /** Works them out; returns the furthest wet place. */
     private double runUp(List<SurfField.Ray> rays, int a, int rows, List<SurfTrain.Wave> past, Front[] ps, double t) {
@@ -1213,13 +1215,18 @@ public final class SurfMesh {
             climbs = new float[rows * 2];
             step = new float[rows * 2];
             stands = new float[rows * 2];
+            sharp = new float[rows * 2];
+            next = new float[rows * 2];
+            white1 = new float[rows * 2];
+            whose = new float[rows * 2];
         }
         double g = field.sea.g(), l0 = g * field.sea.tp() * field.sea.tp() / (2 * Math.PI);
         for (int row = 0; row < rows; row++) {
             int j = use[a + row];
             SurfField.Ray r = rays.get(j);
             double home = r.time[r.shore] + r.timeShift, on = drawn(r, r.shore, r.x[r.shore], r.z[r.shore]);
-            double reach = 0, film = 0, thick = 0, edge = 0, h1 = 0, furthest = 0, climb = 0, sent = 0;
+            double reach = 0, film = 0, thick = 0, edge = 0, h1 = 0, furthest = 0, climb = 0, sent = 0, blunt = 1, behind = 0, froth = 0;
+            whose[row] = 0;
             for (int i = 0; i < ps.length && r.cliff; i++) {
                 // up the wall like something thrown, more slowly down again, where it drains from the rock
                 double age = t - past.get(i).time - ps[i].late[j] - home + 0.15, h0 = ps[i].h0[j] * on;
@@ -1244,17 +1251,29 @@ public final class SurfMesh {
                 run *= 1 + 0.26 * SurfField.noise(r.along / 6.5 + past.get(i).id * 2.71, past.get(i).id * 1.37, 31);
                 run = Math.min(run, 1.4 * h0 + 0.1) * on;
                 double u0 = Math.sqrt(2 * g * run), top = u0 / (g * b);   // time to the highest point
-                double x = u0 * age - 0.5 * g * b * age * age;
-                double most = age < top ? x : run / b;
+                double x = u0 * age - 0.5 * g * b * age * age, on1 = Math.min(1, age / Math.max(top, 0.1)), fresh = age < top ? 1 : Math.max(0.25, 1 - (age - top) / 4);
+                // (its line starts out even and draws out into rounded tongues on the way)
+                double lobe = Math.min(2.2, 0.22 * run / b) * on1 * Math.sqrt(on1) * tongues(r.along, past.get(i).id);
+                if (x > 0) x = Math.max(0.05 * x, x + lobe);
+                double most = age < top ? x : run / b + lobe;
                 most *= 1 - 0.75 * smooth01((age - top) / 18);
                 film = Math.max(film, most);
                 if (x > reach) {
+                    // (the wave before, whose front the new one has overtaken, is gone in it)
+                    behind = 0;
                     reach = x;
                     sent = u0 * age;
                     furthest = run / b;
                     h1 = h0;
                     thick = 0.28 * Math.min(1, h0) * Math.max(0, 1 - 0.45 * age / Math.max(top, 0.1));
-                    edge = age < top ? 1 : Math.max(0.25, 1 - (age - top) / 4);
+                    edge = fresh;
+                    // (blunt as long as it runs up; on its way back it drains away in a wedge)
+                    blunt = 0.7 + 0.9 * smooth01((age / Math.max(top, 0.1) - 0.7) / 0.6);
+                    whose[row] = (float) (4 * frac(past.get(i).id * 0.6180339887));
+                } else if (x > behind && age < top) {
+                    // (a new wave comes up through what runs back of the one before)
+                    behind = x;
+                    froth = Math.min(1, h0 / 0.4);
                 }
             }
             if (!r.cliff && past.size() > 0) {
@@ -1262,22 +1281,42 @@ public final class SurfMesh {
                 double h0 = Math.max(0.02, 0.6 * field.sea.hs() * r.edge);
                 film = Math.max(film, Math.min(height(h0, r.beach, l0) * (1 + 0.26 * SurfField.noise(r.along / 9.5, 4.7, 34)), 1.4 * h0 + 0.1) * on / r.beach);
             }
-            double land = Math.max(0, Math.min(r.land, LAND - 3));
+            double land = Math.max(0, Math.min(r.land, LAND - 3)), low = 0;
+            // (the lowest sand: where the line cuts through a block of water it begins a step further on)
+            for (int k = 0; k < 3 && low <= 0; k++) low = Math.max(0, r.ground[Math.min(r.n - 1, r.shore + k)]);
+            if (!r.cliff && past.size() > 0 && low < 0.40) {
+                // Between two waves, too, the water laps over the lowest sand: where waves break they hold the sea higher at the shore than
+                // it is outside (the set-up, Stockdon et al. 2006), and what is left of them never lies still.
+                double hs = field.sea.hs() * r.edge, brim = 0.35 * r.beach * Math.sqrt(hs * l0) + 0.15 * hs, laps = smooth01((brim - low) / 0.12 + 0.5) * on;
+                double lap = laps * (0.62 + 0.38 * SurfField.noise(r.along / 2.9, t * 0.23, 36));
+                if (lap > reach) {
+                    reach = lap;
+                    furthest = Math.max(furthest, lap);
+                    edge = Math.max(edge, 0.12);
+                }
+                thick = Math.max(thick, 0.02 * laps);
+                film = Math.max(film, lap);
+            }
             step[row] = (float) (0.35f + Math.min(Math.max(reach, film), land) * r.beach * 1.2);
             // (before a step it rises until it runs over its top; when the front is some steps up the sand it has sunk again)
             double top0 = Math.max(0, r.ground[r.shore]), over = Math.max(0, top0 - 0.40) / (1.2 * Math.max(r.beach, 1e-3));
             stands[row] = (float) (r.cliff ? 0 : Math.min(1, 3 * sent) * (1 - smooth01((sent - over - 2) / 5)) * (Math.min(top0, sent * r.beach * 1.2) + thick));
+            // (one surface with the water that lies on the sand, not a step up to it)
+            if (!r.cliff && low < 0.40) stands[row] = (float) Math.max(stands[row], (low + thick) * smooth01(reach / 0.5));
             up[row] = (float) (r.cliff ? Math.min(reach, land) : overSteps(r, Math.min(reach, land)));
             wet[row] = (float) (r.cliff ? film : overSteps(r, Math.min(film, land)));
             thick0[row] = (float) thick;
             white0[row] = (float) (edge * on);
             high[row] = (float) h1;
             run0[row] = (float) furthest;
+            sharp[row] = (float) blunt;
+            next[row] = (float) (r.cliff ? 0 : overSteps(r, Math.min(behind, land)));
+            white1[row] = (float) (froth * on);
             climbs[row] = (float) climb;
         }
         // one line from path to path, whichever wave was the last on each
         double most = 0;
-        for (float[] f : new float[][]{up, wet, thick0, white0, high, run0, climbs, step, stands}) {
+        for (float[] f : new float[][]{up, wet, thick0, white0, high, run0, climbs, step, stands, sharp, next, white1}) {
             for (int pass = 0; pass < 2; pass++) {
                 float before = f[0];
                 for (int i = 0; i < rows; i++) {
@@ -1289,6 +1328,21 @@ public final class SurfMesh {
         }
         for (int i = 0; i < rows; i++) most = Math.max(most, rays.get(use[a + i]).cliff ? wet[i] > 0.05f ? 5 : 0 : wet[i]);
         return most;
+    }
+
+    private static double frac(double x) {
+        return x - Math.floor(x);
+    }
+
+    /**
+     * The line in which water runs out over sand: rounded tongues towards the land, no two as wide or as long, that meet in notches
+     * (-0.5..0.5); others for every wave.
+     */
+    private static double tongues(double along, long wave) {
+        double q = along / 4.6 + frac(wave * 0.7548776662) * 31;
+        q += 0.45 * SurfField.noise(q * 0.8, wave * 1.37, 37);
+        double i = Math.floor(q), p = 2 * (q - i) - 1;
+        return (1 - p * p) * (0.45 + 0.55 * (0.5 + 0.5 * SurfField.noise(i + 0.5, wave * 2.71 + 0.5, 38))) - 0.5;
     }
 
     /** How high a wave of height h0 runs up a beach of slope b (blocks): Stockdon et al. (2006), for the higher waves, scaled to this one's height. */
@@ -1332,11 +1386,17 @@ public final class SurfMesh {
             // a wall: the water goes to its foot
             if (k >= 0 && end == film && r.ground[(int) Math.min(r.n - 1, Math.round(sr))] > climb + 0.05f) end = Math.min(film, s + 0.6);
             double d = reach > 0.01 ? Math.max(0, Math.min(1, 1 - s / reach)) : 0, e = (reach - s) / 1.1;
-            float y = (float) (thick0[row] * Math.pow(d, 0.7)), white = 0;
-            if (e > -0.2) {
+            float y = (float) (thick0[row] * Math.pow(d, sharp[row])), white = 0;
+            // (a little beyond the front, too: where it really ends the shaders draw)
+            if (e > -1) {
                 white = (float) (white0[row] * Math.exp(-Math.max(0, e) * 0.55));
                 // (the front carries a roll of foam)
-                y += (float) (0.05 * white0[row] * Math.min(1, high[row]) * Math.exp(-(e - 0.4) * (e - 0.4) * 5));
+                y += (float) (0.03 * white0[row] * Math.min(1, high[row]) * Math.exp(-(e - 0.4) * (e - 0.4) * 5));
+            }
+            double e1 = (next[row] - s) / 1.1;
+            if (next[row] > 0.05 && e1 > -0.4) {
+                white = Math.max(white, (float) (white1[row] * Math.exp(-Math.max(0, e1) * 0.55) * smooth01((e1 + 0.4) / 0.4)));
+                y += (float) (0.07 * white1[row] * Math.exp(-(e1 - 0.5) * (e1 - 0.5) * 3));
             }
             // what the water leaves on the sand on its way back
             white = Math.max(white, (float) (white0[row] * Math.max(0.24 * d, 0.13 * smooth01((film - s) / 2))));
@@ -1352,7 +1412,8 @@ public final class SurfMesh {
             vertices[v + THICK] = 0.02f + (float) (0.28 * thick0[row] * d);
             vertices[v + KIND] = SAND;
             vertices[v + U] = (float) r.along;
-            vertices[v + DX] = vertices[v + DZ] = 0;
+            vertices[v + DX] = (float) (reach - s);
+            vertices[v + DZ] = whose[row];
             // its foam goes with the water: a place in the sheet keeps its share of the way to the front
             vertices[v + V] = (float) (r.shore + (s <= reach ? s * run0[row] / Math.max(reach, 0.4) : run0[row] * Math.min(1, reach / 0.4) + s - reach));
             vertices[v + NX] = (float) s;
@@ -1364,8 +1425,10 @@ public final class SurfMesh {
     private int[] corners = new int[0];
     private float[] told = new float[1 << 12];
     private int[] cornerAt = new int[1 << 9];
+    /** Whether a corner belongs to a block of the sea, too: there the water on the sand stands exactly as high as the sea. */
+    private boolean[] shared = new boolean[1 << 9];
     private int cornerCount, cornersWide;
-    private static final int[] TOLD = {AIR, Y, FOAM, THICK, U, V, NX, NY};
+    private static final int[] TOLD = {AIR, Y, FOAM, THICK, U, V, NX, NY, DX, DZ};
     /** And what they tell of the sea's edge on the shore line there. */
     private static final int[] EDGE = {Y, FOAM, AIR, THICK, KIND, V, DX, DZ};
     private static final int EACH_CORNER = TOLD.length + EDGE.length;
@@ -1388,6 +1451,7 @@ public final class SurfMesh {
             vertices[v + Z] = vertices[e + Z] + s * ahead[w + 1];
             vertices[v + U] = vertices[e + U];
             vertices[v + AIR] = -1.5f;
+            vertices[v + DX] = -SurfVertices.WAY;
             vertices[v + NX] = s;
         }
         for (int i = 0; i < 2; i++) {
@@ -1451,6 +1515,18 @@ public final class SurfMesh {
     private void film() {
         int half = cornersWide / 2;
         int[] at = new int[4];
+        // (the foam the sea brings to the line goes on over the sand, as far as water lies there)
+        for (int i = 0; i < cornerCount; i++) {
+            int o = i * EACH_CORNER;
+            float in = Math.max(0, told[o + 6]);
+            told[o + 2] = Math.max(told[o + 2], Math.max(told[o + TOLD.length + 1], told[o + TOLD.length + 2]) * (float) (Math.exp(-in / 1.6) * smooth01(told[o + 8] + 0.5)));
+        }
+        if (shared.length < cornerCount) shared = new boolean[cornerAt.length];
+        for (int i = 0; i < cornerCount; i++) {
+            shared[i] = told[i * EACH_CORNER + 6] < 1;
+            double x = originX + cornerAt[i] % cornersWide - half, z = originZ + cornerAt[i] / cornersWide - half;
+            for (int q = 0; q < 4 && !shared[i]; q++) shared[i] = field.groundAt(x + RIGHT[q] - 0.5, z + ON[q] - 0.5) < -0.05f;
+        }
         for (int i = 0; i < cornerCount; i++) {
             int x = cornerAt[i] % cornersWide, z = cornerAt[i] / cornersWide;
             boolean all = true;
@@ -1480,13 +1556,16 @@ public final class SurfMesh {
                 float next = field.groundAt(cx + OUT_X[q], cz + OUT_Z[q]);
                 side[q] = !(told[o + 6] < 0 && told[p + 6] < 0 || told[o] < 0 && told[p] < 0 || Float.isNaN(next) || ground - next < 0.4f);
                 below[q] = Math.max(next, -0.05f);
+                // (the sea before it stands as high as the water on the block: one surface, no side)
+                if (side[q] && next < -0.05f && stands(o) >= ground + told[o + 1] - 1e-3f && stands(p) >= ground + told[p + 1] - 1e-3f) side[q] = false;
             }
             int from = vertexCount;
+            // (cut off along the shore line, up to which the sea's own sheet goes, or a little under it where both are one surface)
+            float under = ground < 0.40f ? UNDER : 0;
             for (int q = 0; q < 4; q++) {
                 int o = at[q], p = at[(q + 1) & 3], l = (q + 3) & 3;
-                float s = told[o + 6], n = told[p + 6], x0 = x + RIGHT[q] - half, z0 = z + ON[q] - half, outX = side[q] ? OFF * OUT_X[q] : 0, outZ = side[q] ? OFF * OUT_Z[q] : 0;
+                float s = told[o + 6] + under, n = told[p + 6] + under, x0 = x + RIGHT[q] - half, z0 = z + ON[q] - half, outX = side[q] ? OFF * OUT_X[q] : 0, outZ = side[q] ? OFF * OUT_Z[q] : 0;
                 if (s >= 0) lay(o, o, 0, x0 + outX + (side[l] ? OFF * OUT_X[l] : 0), z0 + outZ + (side[l] ? OFF * OUT_Z[l] : 0), ground, 0, 0, true);
-                // (cut off along the shore line, up to which the sea's own sheet goes)
                 if (s >= 0 != n >= 0) {
                     float f = s / (s - n);
                     lay(o, p, f, x0 + f * (RIGHT[(q + 1) & 3] - RIGHT[q]) + outX, z0 + f * (ON[(q + 1) & 3] - ON[q]) + outZ, ground, 0, 0, true);
@@ -1569,12 +1648,16 @@ public final class SurfMesh {
     /** A point of the water on the sand, {@code f} of the way from the one corner to the other; on a step's side (dx, dz) is its direction. */
     private void lay(int o, int p, float f, float x, float z, float ground, int dx, int dz, boolean top) {
         int v = vertexCount++ * STRIDE;
-        for (int i = 0; i < 6; i++) vertices[v + TOLD[i]] = told[o + i] + f * (told[p + i] - told[o + i]);
+        for (int i = 0; i < TOLD.length; i++) if (i < 6 || i > 7) vertices[v + TOLD[i]] = told[o + i] + f * (told[p + i] - told[o + i]);
         vertices[v + X] = x;
         vertices[v + Z] = z;
-        vertices[v + Y] = (float) (surfaceY - originY) + LIFT + ground + (top ? vertices[v + Y] : 0);
+        float y = ground + (top ? vertices[v + Y] : 0);
+        if (top && ground < 0.40f && shared[o / EACH_CORNER] && shared[p / EACH_CORNER]) {
+            float s = told[o + 6] + f * (told[p + 6] - told[o + 6]);
+            y = Math.max(y, stands(o) + f * (stands(p) - stands(o))) - 0.02f * Math.min(1, Math.max(0, -s / UNDER));
+        }
+        vertices[v + Y] = (float) (surfaceY - originY) + LIFT + y;
         vertices[v + KIND] = SAND;
-        vertices[v + DX] = vertices[v + DZ] = 0;
         float nx = dx, nz = dz;
         if (dx == 0 && dz == 0) {
             int half = cornersWide / 2, i = Math.round(x) + half, j = Math.round(z) + half, w = corner(i - 1, j), e = corner(i + 1, j), n = corner(i, j - 1), s = corner(i, j + 1);
@@ -1629,7 +1712,8 @@ public final class SurfMesh {
             vertices[v + THICK] = 0.02f + (float) (0.28 * Math.min(1, 2 * d));
             vertices[v + KIND] = SAND;
             vertices[v + U] = (float) r.along;
-            vertices[v + DX] = vertices[v + DZ] = 0;
+            vertices[v + DX] = (float) (water - y);
+            vertices[v + DZ] = whose[row];
             // (the streaks run down with the water)
             vertices[v + V] = (float) (r.shore + (y <= water ? y * run0[row] / Math.max(water, 0.4) : run0[row] * Math.min(1, water / 0.4) + y - water));
         }
