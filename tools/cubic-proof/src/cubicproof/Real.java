@@ -76,6 +76,7 @@ final class Real {
     }
 
     private static void must(boolean ok, String what) {
+        Proof.judged++;
         if (!ok) bad++;
         Proof.say((ok ? "ok    " : "FAIL  ") + what);
     }
@@ -117,6 +118,14 @@ final class Real {
             if (COAST) { // (short: a second place, for what the first one has none of)
                 int[] at0 = shore(sp, x, z);
                 stand(ctx, sp, at0[0], at0[1]);
+                if (Boolean.getBoolean("td.seaviews")) { // (the pictures first: somebody waits for them; then the check of the ground they show)
+                    clouds = net.minecraft.client.CloudStatus.FANCY; // as a player has them
+                    views(ctx, sp, sea(sp, at0[0], at0[1]), new String[]{"beach", "from_the_sea", "along_the_coast", "beach_low_sun"}, VIEW);
+                    Proof.say("PICTURES of the sea are done");
+                    Proof.distance(ctx, R + 1);
+                    sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(R + 1));
+                    stand(ctx, sp, at0[0], at0[1]);
+                }
                 count(sp, at0[0], at0[1], "coast");
                 cliff(sp, at0[0] >> 4, at0[1] >> 4);
                 look(sp, at0[0], at0[1], R + 1);
@@ -300,6 +309,7 @@ final class Real {
     }
 
     private static void result() {
+        Proof.compared(Proof.judged, 1, "things judged in this game");
         Proof.say(bad == 0 ? "RESULT pass" : "RESULT " + bad + " failed");
     }
 
@@ -620,15 +630,66 @@ final class Real {
         });
     }
 
+    /** Where the sea is looked at from: at the water's edge along the beach, from 70 m out at sea to the land, and along the coast from 45 m above. */
+    private static double[][] sea(TestSingleplayerContext sp, int x, int z) {
+        return sp.getServer().computeOnServer(s -> {
+            int[] rows = new int[3];
+            double sx = 0, sz = 0;
+            int lo = 99_999, hi = -99_999, wet = 0, all = 0;
+            for (int i = -160; i <= 160; i += 4) for (int j = -160; j <= 160; j += 4) {
+                TerrainDiffusionDensityFunction.column(x + i, z + j, rows);
+                all++;
+                lo = Math.min(lo, rows[0]);
+                hi = Math.max(hi, rows[0]);
+                if (rows[0] >= 0) continue;
+                wet++;
+                if (Math.abs(i) <= 96 && Math.abs(j) <= 96) {
+                    sx += i;
+                    sz += j;
+                }
+            }
+            double n = Math.max(1, Math.hypot(sx, sz)), dx = sx / n, dz = sz / n;
+            // the water's edge: from the place towards the land until dry, then towards the sea until wet
+            double k = 0;
+            while (k > -120 && ground(x + dx * k, z + dz * k) < 0) k--;
+            while (k < 120 && ground(x + dx * k, z + dz * k) >= 0) k++;
+            double ex = x + dx * (k - 4), ez = z + dz * (k - 4), tx = -dz, tz = dx;
+            Proof.say(String.format("sea and land within 160 m: from %d to %d m, %.0f %% under the sea; the water's edge at %.0f %.0f, the sea lies towards %.2f %.2f", lo, hi, 100.0 * wet / all, ex, ez, dx, dz));
+            return new double[][]{
+                    {Math.floor(ex), ground(ex, ez), Math.floor(ez), turn(tx - 0.15 * dx, tz - 0.15 * dz), 4},
+                    {Math.floor(ex + 74 * dx), 7, Math.floor(ez + 74 * dz), turn(-dx + 0.25 * tx, -dz + 0.25 * tz), 3},
+                    {Math.floor(ex - 90 * tx + 20 * dx), 45, Math.floor(ez - 90 * tz + 20 * dz), turn(tx, tz), 17},
+                    // the sun about 6 degrees over the sea: rising where the sea lies in the east, else setting
+                    {Math.floor(ex), ground(ex, ez), Math.floor(ez), turn(0.6 * Math.signum(dx) + 0.4 * dx, 0.4 * dz), 0, dx > 0 ? 23_600 : 12_400}};
+        });
+    }
+
+    private static int ground(double x, double z) {
+        int[] rows = new int[3];
+        TerrainDiffusionDensityFunction.column((int) Math.floor(x), (int) Math.floor(z), rows);
+        return rows[0];
+    }
+
+    /** The turn of a player who looks towards (dx, dz). */
+    private static double turn(double dx, double dz) {
+        return Math.toDegrees(Math.atan2(-dx, dz));
+    }
+
     private static void views(ClientGameTestContext ctx, TestSingleplayerContext sp, int x, int z, int v) {
         Proof.distance(ctx, v);
         sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(v));
         await(ctx, sp, (int) (Math.PI * v * v * 0.95)); // the bank is looked for among the plants that stand there
-        double[][] spots = spots(sp, x, z, v * 8, v);
         clouds = net.minecraft.client.CloudStatus.OFF; // the game's own ones hang at y 192, between the eye and the land
+        views(ctx, sp, spots(sp, x, z, v * 8, v), new String[]{"bank", "over", "across"}, v);
+    }
+
+    private static void views(ClientGameTestContext ctx, TestSingleplayerContext sp, double[][] spots, String[] names, int v) {
+        Proof.distance(ctx, v);
+        sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(v));
+        await(ctx, sp, (int) (Math.PI * v * v * 0.95));
         for (int i = 0; i < spots.length; i++) {
             double[] p = spots[i];
-            String name = new String[]{"bank", "over", "across"}[i + 3 - spots.length];
+            String name = names[i + names.length - spots.length];
             Worlds.clock();
             sp.getServer().runCommand(String.format(java.util.Locale.ROOT, "tp @a %.1f %.1f %.1f %.0f %.0f", p[0] + 0.5, p[1], p[2] + 0.5, p[3], p[4]));
             small(ctx, true);
@@ -636,7 +697,7 @@ final class Real {
             int have = await(ctx, sp, (int) (Math.PI * v * v * 0.95));
             Proof.say(String.format("view distance %d, %s: %d columns in the window; %s; as it stands: %s", v, name, have, Worlds.clocks(), Sights.look(ctx)));
             String lacks = Sights.all(ctx, sp, "view distance " + v + ", " + name);
-            sp.getServer().runCommand("time set noon");
+            sp.getServer().runCommand("time set " + (p.length > 5 ? "" + (int) p[5] : "noon"));
             Proof.settle(ctx, 1_200);
             small(ctx, false);
             Proof.settle(ctx, 40);
@@ -645,7 +706,7 @@ final class Real {
             Sights.Seen seen = Sights.look(ctx); // (once more, in the large window that the picture is taken of)
             must(lacks.isEmpty() && seen.bad() == 0, "drawn, view distance " + v + ", " + name + ": " + (lacks.isEmpty() ? seen.toString() : lacks));
             Proof.say("picture " + ctx.takeScreenshot("real_" + clock() + "_" + have + "columns_view" + v + "_" + name) + String.format(java.util.Locale.ROOT, " from %.0f %.0f %.0f, turn %.0f, tilt %.0f", p[0], p[1], p[2], p[3], p[4]));
-            if (i == 0 && v == VIEW) {
+            if (i == 0 && v == VIEW && name.equals("bank")) {
                 String planted = Sights.planted(ctx);
                 must(planted.startsWith("found, and made"), "the section un-made on purpose: " + planted);
             }
@@ -656,6 +717,7 @@ final class Real {
                 ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
             }
         }
+        sp.getServer().runCommand("time set noon");
         small(ctx, true);
     }
 

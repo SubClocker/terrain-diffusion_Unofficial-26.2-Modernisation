@@ -121,6 +121,7 @@ final class CliffGround {
         };
         Found f = judge(cx, cz, r, world, b -> true);
         System.out.println("[cliffs] saved world: " + f);
+        if (Boolean.getBoolean("td.filled")) filled(cx, cz, r, world);
         // planted: a block of the ground taken away where the rule leaves it, and one put where the rule takes it away
         BlockPos[] at2 = plants(cx, cz, r);
         int[] was = new int[2];
@@ -129,7 +130,55 @@ final class CliffGround {
         for (int k = 0; k < 2; k++) swap(read, at2[k], was[k]);
         boolean told = g.missing == f.missing + 1 && g.standing == f.standing + 1;
         System.out.println("[cliffs] planted, taken away at " + at2[0].toShortString() + ", put at " + at2[1].toShortString() + ": " + (told ? "both told, " : "NOT TOLD, ") + g.missing + " missing, " + g.standing + " standing");
+        Proof.compared(f.rows, 1, "blocks that cliffs and landforms may move");
         System.out.println("[cliffs] RESULT " + (f.good() && told && f.gone > 0 && f.gone == f.explained ? "pass" : "FAIL"));
+    }
+
+    /**
+     * The rows that cliffs and landforms may move, asked the way a chunk is filled in the game (section by section from below, in a thread
+     * that knows nothing yet) and column by column, both against the saved world: which of the two made it.
+     */
+    private static void filled(int cx, int cz, int r, Function<BlockPos, BlockState> world) throws InterruptedException {
+        int[] bad = new int[2], other = new int[3];
+        for (int c = 0; c < (2 * r + 1) * (2 * r + 1); c++) {
+            int x0 = (cx - r + c % (2 * r + 1)) * 16, z0 = (cz - r + c / (2 * r + 1)) * 16;
+            Map<BlockPos, Double> game = new HashMap<>(), column = new HashMap<>();
+            for (int way = 0; way < 2; way++) {
+                boolean sections = way == 0;
+                Map<BlockPos, Double> to = sections ? game : column;
+                Thread t = new Thread(() -> ask(x0, z0, sections, to));
+                t.start();
+                t.join();
+            }
+            for (var e : game.entrySet()) {
+                BlockPos p = e.getKey();
+                double g = e.getValue(), k = column.get(p);
+                boolean stands = world.apply(p).isSolidRender();
+                other[0]++;
+                if (g != k) other[1]++;
+                if (g > 0 != k > 0) other[2]++;
+                if (g > 0 != stands && (g <= 0 || world.apply(p).isAir())) bad[0]++;
+                if (k > 0 != stands && (k <= 0 || world.apply(p).isAir())) bad[1]++;
+                if (g > 0 != k > 0) System.out.printf("[cliffs] %s: in the game's order %.7g, column by column %.7g, the saved world has %s%n", p.toShortString(), g, k, world.apply(p));
+            }
+        }
+        System.out.printf("[cliffs] %d blocks asked in both orders: %d with another number, %d of them rock in one and air in the other; against the saved world %d wrong in the game's order, %d wrong column by column%n", other[0], other[1], other[2], bad[0], bad[1]);
+    }
+
+    private static void ask(int x0, int z0, boolean sections, Map<BlockPos, Double> to) {
+        var land = new TerrainDiffusionDensityFunction();
+        int[][] rows = new int[256][3];
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (int k = 0; k < 256; k++) {
+            TerrainDiffusionDensityFunction.column(x0 + (k & 15), z0 + (k >> 4), rows[k]);
+            if (rows[k][1] > rows[k][2]) continue;
+            lo = Math.min(lo, rows[k][1]);
+            hi = Math.max(hi, rows[k][2]);
+        }
+        if (lo > hi) return;
+        int step = sections ? 16 : hi - lo + 1;
+        for (int y0 = sections ? lo & ~15 : lo; y0 <= hi; y0 += step) for (int k = 0; k < 256; k++) for (int y = Math.max(y0, rows[k][1]); y < y0 + step && y <= rows[k][2]; y++)
+            to.put(new BlockPos(x0 + (k & 15), y, z0 + (k >> 4)), land.compute(new DensityFunction.SinglePointContext(x0 + (k & 15), y, z0 + (k >> 4))));
     }
 
     /** Two blocks in columns that a cliff changes: one of the ground with nothing taken away round it, and one that was taken away, with air over it. */

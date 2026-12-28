@@ -85,6 +85,7 @@ final class CliffCheck {
         }
         System.out.printf("[cliffs] scale %d: %d columns of 16 x 16, %d rows asked, %d moved; %.0f ms of a core on average, the slowest %.0f ms%n", scale, n, rows, moved, all / 1e6 / n, most / 1e6);
         if (System.getProperty("td.out") != null) Files.writeString(Path.of(System.getProperty("td.out")), String.join("\n", lines.values()));
+        Proof.compared(moved, 1, "rows that a cliff changes");
         if (old != null) System.out.printf("[cliffs] RESULT %s: %d of %d columns have another block, %d another last digit somewhere%n", wrong == 0 && moved > 0 && old.length == n ? "pass" : "FAIL", wrong, n, last);
     }
 

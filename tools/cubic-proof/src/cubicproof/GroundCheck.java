@@ -116,6 +116,7 @@ final class GroundCheck {
         System.out.printf("[ground] filling a column: mean %.2f ms, fastest %.2f ms; %.1f sections of its own%n", sum / 1e6 / done, fastest / 1e6, kinds[4] / (double) done);
         System.out.printf("[ground] %d blocks planted on purpose, deep in the rock and high in the air%n", planted);
         System.out.printf("[ground] blocks of lava: %d by the rule, %d in the filled columns; columns of the sea whose surface is not at 0: %d; columns whose ground is lower than -54: %d%n", kinds[5], kinds[7], kinds[6], kinds[8]);
+        Proof.compared(done, 1, "columns");
         System.out.println("[ground] RESULT " + (wrong + bases + kinds[5] + kinds[6] + kinds[7] == 0 && done >= 1 ? "pass" : "FAIL"));
     }
 

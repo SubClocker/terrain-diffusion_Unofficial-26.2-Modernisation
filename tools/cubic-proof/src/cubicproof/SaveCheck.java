@@ -81,6 +81,8 @@ final class SaveCheck {
         WidePos.on = false;
         System.out.printf("[save] %d hard columns: %,d entries for %,d sections, %,d with light, %d wrong%n", columns, entries, all, lights, wrong);
         System.out.println("[save] a column of rock with its ground at 0: " + list.size() + " entries instead of " + c.getSectionIndex(0));
+        Proof.compared(all, 1, "sections");
+        Proof.compared(lights, 1, "sections with light");
         System.out.println("[save] RESULT " + (wrong == 0 && list.size() < 8 ? "pass" : "NOT OK"));
     }
 }

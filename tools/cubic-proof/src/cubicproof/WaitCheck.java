@@ -93,6 +93,7 @@ final class WaitCheck {
             if (c) cliffs++;
         }
         System.out.printf("[wait] %d columns at tiles' edges, %d of them with cliffs: %d with other blocks%n", at.size(), cliffs, wrong);
+        Proof.compared(at.size(), 1, "columns");
         System.out.println("[wait] RESULT " + (wrong == 0 && cliffs > 0 && still[0] > 0 && still[1] < still[0] / 20 ? "pass" : "FAIL"));
     }
 

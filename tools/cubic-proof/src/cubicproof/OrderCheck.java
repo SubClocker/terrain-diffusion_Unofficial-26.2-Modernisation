@@ -109,6 +109,7 @@ final class OrderCheck {
         }
         System.out.printf("[order] scale %d: %d columns asked, %d with rows that may move, %d changed by a cliff; with another block %d columns (%.3f of 1,000 changed ones), %d blocks, %d chunks; %d of these columns within 24 blocks of a border of two provinces (of all with rows: %.1f %%); another last digit in %d%n",
                 scale, all, cliff, moved, columns, moved == 0 ? 0 : 1000.0 * columns / moved, blocks, chunks, near, cliff == 0 ? 0 : 100.0 * nearAll / cliff, digits);
+        Proof.compared(moved, Long.getLong("td.least", 1), "columns that a cliff changes");
         System.out.println("[order] RESULT " + (columns == 0 && moved > 0 ? "pass" : "FAIL"));
     }
 

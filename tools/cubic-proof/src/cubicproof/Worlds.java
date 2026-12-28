@@ -44,6 +44,7 @@ final class Worlds {
     }
 
     void must(boolean ok, String what) {
+        Proof.judged++;
         if (!ok) wrong++;
         say((ok ? "ok    " : "WRONG ") + what);
     }
@@ -168,6 +169,7 @@ final class Worlds {
             compare(ctx, sp, edits, "after loading");
         }
         packing(ctx, null, false, "title at the end");
+        Proof.compared(Proof.judged, 1, "things judged in this game");
         say(wrong == 0 ? "RESULT worlds: pass" : "RESULT worlds: " + wrong + " wrong");
     }
 
@@ -413,6 +415,7 @@ final class Worlds {
             compare(ctx, sp, edits, "after loading");
             rock(ctx, sp, "after loading");
         }
+        Proof.compared(Proof.judged, 1, "things judged in this game");
         say(wrong == 0 ? "RESULT reload: pass" : "RESULT reload: " + wrong + " wrong");
         wrong = 0;
         try (TestSingleplayerContext sp = Proof.create(ctx, "metre")) {

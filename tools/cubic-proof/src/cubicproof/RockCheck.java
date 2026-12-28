@@ -362,13 +362,16 @@ final class RockCheck {
     static void main(String[] none) {
         int[][] at = {{0, 0, 0}, {0, 8_000, 0}, {0, -10_000, 0}, {(WidePos.NX / 2 >> 4 << 4) - N * 16, 11_904, (WidePos.NZ / 2 >> 4 << 4) - N * 16}, {-(WidePos.NX / 2 >> 4 << 4), -10_880, -(WidePos.NZ / 2 >> 4 << 4)}};
         int bad = 0, n = Integer.getInteger("n", 1), first = Integer.getInteger("seed", 0);
+        long values = 0;
         at = Arrays.copyOf(at, Integer.getInteger("places", at.length));
         for (int seed = first; seed < first + n; seed++) for (int[] q : at) for (boolean sea : new boolean[]{false, true}) {
             RockCheck c = new RockCheck();
             c.story(seed, sea, q[0], q[1], q[2]);
             bad += c.wrong;
+            values += c.values;
             System.out.printf("[rock] seed %d %s at %s: %d steps, %,d light values, %d comparisons different; at the end %s%n", seed, sea ? "sea" : "rock", Arrays.toString(q), c.steps, c.values, c.wrong, c.records);
         }
+        Proof.compared(values, 1, "light values");
         System.out.println("[rock] RESULT " + (bad == 0 ? "pass" : bad + " different"));
     }
 }

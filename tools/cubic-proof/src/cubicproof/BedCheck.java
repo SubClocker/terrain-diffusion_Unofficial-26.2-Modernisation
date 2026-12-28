@@ -38,6 +38,7 @@ final class BedCheck {
             com.github.xandergos.terraindiffusionmc.world.WorldTectonics.set(com.github.xandergos.terraindiffusionmc.world.WorldTectonics.PLACED);
             com.github.xandergos.terraindiffusionmc.world.WorldRivers.set(false);
         }
+        if (Boolean.getBoolean("td.dry")) com.github.xandergos.terraindiffusionmc.world.WorldRivers.set(false); // (their ground upstream may not be kept)
         WorldFalls.set(WorldFalls.CURRENT);
         WorldSoils.set(WorldSoils.CURRENT);
         WorldPlanet.set(endless ? WorldPlanet.ENDLESS : WorldPlanet.CURRENT, size, blocks);
@@ -115,6 +116,7 @@ final class BedCheck {
         System.out.printf("[bed] bed higher in %d, lower in %d columns; depth on average %.2f m (before %.2f), deepest %d m (before %d); speed code on average %.1f (before %.1f)%n", raised, lowered,
                 depthNow / (double) wet, depthOld / (double) wet, deepNow, deepOld, fastNow / (double) wet, fastOld / (double) wet);
         System.out.println("[bed] columns by depth in blocks, now " + java.util.Arrays.toString(hist) + ", before " + java.util.Arrays.toString(before));
+        Proof.compared(runs, 1, "stretches of river");
         System.out.println("[bed] RESULT " + (runs > 0 && level == 0 && bank == 0 && dry <= dryOld && raised > 0 ? "pass" : "FAIL"));
     }
 

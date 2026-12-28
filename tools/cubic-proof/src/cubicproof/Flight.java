@@ -42,6 +42,7 @@ final class Flight {
         }
         Proof.say(Waits.ticks());
         must(Waits.byLand == 0, "no tick of the server had to wait for the land: " + Waits.byLand + " did");
+        Proof.compared(Proof.judged, 1, "things judged in this game");
         Proof.say(bad == 0 ? "RESULT flight: pass" : "RESULT flight: " + bad + " failed");
     }
 
@@ -85,6 +86,7 @@ final class Flight {
     }
 
     private static void must(boolean ok, String what) {
+        Proof.judged++;
         if (!ok) bad++;
         Proof.say((ok ? "ok    " : "FAIL  ") + what);
     }

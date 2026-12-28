@@ -43,7 +43,16 @@ public class Proof implements FabricClientGameTest {
         System.out.println("[proof] " + s);
     }
 
+    /** Called before a check says its result: one that has compared too little ends as an error, it is neither passed nor failed. */
+    static void compared(long n, long least, String what) {
+        if (n < Math.max(1, least)) throw new IllegalStateException("NOTHING COMPARED: " + n + " " + what + (least > 1 ? ", at least " + least + " are asked for" : ""));
+    }
+
+    /** How often something was judged in this game. */
+    static int judged;
+
     void must(boolean ok, String what) {
+        judged++;
         if (!ok) wrong++;
         say((ok ? "ok    " : "WRONG ") + what);
     }
@@ -118,6 +127,7 @@ public class Proof implements FabricClientGameTest {
             say("the world is open again");
             again(ctx, sp);
         }
+        compared(judged, 1, "things judged in this game");
         say(wrong == 0 ? "RESULT pictures: pass" : "RESULT pictures: " + wrong + " wrong");
     }
 

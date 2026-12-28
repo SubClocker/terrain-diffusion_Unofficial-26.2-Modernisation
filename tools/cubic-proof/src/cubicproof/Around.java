@@ -97,6 +97,7 @@ final class Around {
             WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, 2);
         }
         say(nowhere == 0, String.format("ticks in which an entity had no number or a player loaded a chunk without one: %d; farthest a player got past the edge: %.1f blocks", nowhere, farthest));
+        Proof.compared(Proof.judged, 1, "things judged in this game");
         Proof.say(wrong == 0 ? "RESULT around: pass" : "RESULT around: " + wrong + " wrong");
     }
 
@@ -105,6 +106,7 @@ final class Around {
     }
 
     private static void say(boolean ok, String what) {
+        Proof.judged++;
         if (!ok) wrong++;
         Proof.say((ok ? "ok    " : "WRONG ") + what);
     }
