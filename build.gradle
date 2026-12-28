@@ -402,6 +402,16 @@ def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
 }
 check.dependsOn worldCachesCheck
 
+// Hot springs are the same whoever asks and wherever the planet's seam is, and as many as the rates say (a few seconds; see the class).
+def springFieldCheck = tasks.register('springFieldCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when hot springs depend on who asks, or are not as many as the rates say.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SpringFieldCheck'
+    maxHeapSize = '400m'
+}
+check.dependsOn springFieldCheck
+
 // A random number read from the bits of a hash must reach from 0 to 1: a shift may not take the bits it is made of (a second; see the class).
 def drawBitsCheck = tasks.register('drawBitsCheck', JavaExec) {
     group = 'verification'
