@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * The land over the caves of one cell of the river network ({@link com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork#CELL}):
- * its ground and its rivers as that cell alone gives them, so that no neighbour has to be known. Places are blocks counted from
+ * its ground and its rivers, by seed and place alone, whatever has been made beside it. Places are blocks counted from
  * the cell's corner, heights blocks above the sea.
  */
 public interface CaveGround {

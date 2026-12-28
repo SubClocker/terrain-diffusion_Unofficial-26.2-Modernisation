@@ -20,11 +20,13 @@ public final class CaveNet {
         /** Across the edge of a region: the same from both sides. */
         GATE,
         /** A narrow crack across a band that does not dissolve. */
-        CLEFT
+        CLEFT,
+        /** From a passage out to a hillside: a flat floor under an arch, wide enough to walk in. Only made where the ground may be open. */
+        MOUTH
     }
 
-    /** Where a passage begins, and where the water of a level comes out. */
-    public enum End { SINK, CHOKE, DRAIN, GATE, SPRING, OLD_SPRING, HOLLOW }
+    /** Where a passage begins, and where the water of a level comes out. An {@link #OLD_SPRING} is a mouth on a hillside, a {@link #MOUTH} a passage cut open by one. */
+    public enum End { SINK, CHOKE, DRAIN, GATE, SPRING, OLD_SPRING, MOUTH }
 
     /**
      * A straight piece from a to b, the way the water went. {@code half} its half width, {@code high} its half height,
@@ -42,7 +44,7 @@ public final class CaveNet {
     public record Mark(End end, int level, double x, double y, double z, int next) {
     }
 
-    /** Level of the standing water: open space below it is under water. */
+    /** Level of the standing water: open space below it is under water. NaN in a region without passages. */
     public final double water;
     /** Heights of the levels, the living one first. */
     public final double[] levels;
@@ -50,6 +52,20 @@ public final class CaveNet {
     /** Per piece the one the water goes on to, or -1 - m where it comes out at mark m. */
     public final int[] next;
     public final List<Mark> marks;
+
+    /**
+     * The rows of sections (height over the sea in blocks, floor of a 16th) that may hold open space of this network in a column
+     * of 16 x 16 blocks, by its lowest corner: from the pieces alone. Rather one too many than one too few.
+     */
+    public java.util.BitSet rows(double x0, double z0, int lowestRow) {
+        java.util.BitSet out = new java.util.BitSet();
+        for (Piece p : pieces) {
+            double[] b = CaveShape.box(p);
+            if (b[3] < x0 || b[0] > x0 + 16 || b[5] < z0 || b[2] > z0 + 16) continue;
+            out.set((int) Math.floor(b[1] / 16) - lowestRow, (int) Math.floor(b[4] / 16) - lowestRow + 1);
+        }
+        return out;
+    }
 
     CaveNet(double water, double[] levels, List<Piece> pieces, int[] next, List<Mark> marks) {
         this.water = water;

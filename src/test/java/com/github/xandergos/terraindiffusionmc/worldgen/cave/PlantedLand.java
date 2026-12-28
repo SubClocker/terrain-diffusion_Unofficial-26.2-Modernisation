@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.worldgen.cave;
 
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.TiltedRock;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -8,7 +10,7 @@ import java.util.List;
  * them, tilted and cut by faults. {@code far} moves all of it by so many blocks, with nothing else changed.
  */
 final class PlantedLand implements CaveGround, CaveRock {
-    enum Look { KARST, BEDS, NO_RIVER }
+    enum Look { KARST, BEDS, NO_RIVER, TILTED }
 
     final int size;
     final double mpb, far;
@@ -51,6 +53,8 @@ final class PlantedLand implements CaveGround, CaveRock {
     }
 
     private static final double DIP = 0.035;
+    /** Limestone, shale and sandstone in turn, 100 m each, that dip by 7 degrees, cut by a fault that dropped them by 60 m. */
+    private final CaveRock tilted = CaveRock.of(new TiltedRock(7, 75, 65, 200, 60));
 
     /** Metres of rock moved along the planted faults left of a place. */
     private double thrown(double x, double z) {
@@ -68,6 +72,10 @@ final class PlantedLand implements CaveGround, CaveRock {
     public void at(double x, double y, double z, Point out) {
         x -= originX();
         z -= originZ();
+        if (look == Look.TILTED) {
+            tilted.at(x - 1500, y, z - 1500, out);
+            return;
+        }
         double h = y - DIP * x + 0.012 * z - thrown(x, z);
         double cycle = look == Look.KARST ? 640 : 170, stone = look == Look.KARST ? 560 : 80;
         double n = Math.floor((h + 60) / cycle), in = h + 60 - n * cycle;

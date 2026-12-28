@@ -19,9 +19,8 @@ import java.util.List;
  * water only falls. Speeds, chances and sizes are fitted by eye, not measured.
  */
 final class CaveSolver {
-    /** Cells of a slab, one above the other, and their height (blocks). */
-    private static final int DEEP = 6, STEP = 4;
-    private static final int GRID = CavePlan.GRID, MOST_LEVELS = 6, GENERATIONS = 4;
+    private static final int DEEP = CavePlan.DEEP, STEP = CavePlan.STEP;
+    private static final int GRID = CavePlan.GRID, GENERATIONS = 4;
     /** How much quicker water goes through a passage than through sound limestone. */
     private static final double PASSAGE = 25;
     /** How slowly it goes through cracks in rock that does not dissolve, more quickly along a fault; and the least speed in rock that does. */
@@ -32,8 +31,9 @@ final class CaveSolver {
     private final double water;
     private final long seed;
     private final CaveRock.Point p = new CaveRock.Point();
-    private final double[] roof;
+    private final short[] roof;
     private final double[] joints;
+    private final int mostLevels;
 
     private Level[] levels;
 
@@ -75,12 +75,13 @@ final class CaveSolver {
         this.z0 = region / plan.n * g;
         this.water = plan.water[region];
         this.seed = CavePlan.mix(plan.seed + 0x632BE59BD9B4E019L * (region + 1));
-        this.roof = new double[g * g];
-        for (int cz = 0; cz < g; cz++) for (int cx = 0; cx < g; cx++) roof[cz * g + cx] = plan.roof(x0 + cx, z0 + cz);
+        this.mostLevels = 2 + (int) Math.round(4 * plan.amount);
+        this.roof = plan.roofs(region);
         this.joints = plan.rock.joints(plan.ground.originX() + (x0 + g / 2) * GRID * plan.mpb, plan.ground.originZ() + (z0 + g / 2) * GRID * plan.mpb);
     }
 
     CaveNet solve() {
+        if (plan.hops[region] < 0) return new CaveNet(Double.NaN, new double[0], List.of(), new int[0], List.of());
         double[] tops = heights();
         levels = new Level[tops.length];
         for (int k = 0; k < tops.length; k++) {
@@ -89,6 +90,7 @@ final class CaveSolver {
             outlets(k);
         }
         for (int k = tops.length - 1; k >= 0; k--) passages(k);
+        cutOpen();
         return finish(tops);
     }
 
@@ -122,10 +124,10 @@ final class CaveSolver {
                     if (y > roof[cz * g + cx]) break;
                     if (soluble(x(cx), y, z(cz))) much[j]++;
                 }
-        double[] out = new double[MOST_LEVELS];
+        double[] out = new double[mostLevels];
         out[0] = water;
         int n = 1, least = Math.max(4, (g - 2) * (g - 2) / 4 / 16);
-        while (n < MOST_LEVELS) {
+        while (n < mostLevels) {
             int best = -1;
             for (int j = 0; j < rows; j++) {
                 double y = low + j * STEP, gap = Math.max(20, 0.1 * (y - water));
@@ -183,39 +185,36 @@ final class CaveSolver {
     private void outlets(int k) {
         Level l = levels[k];
         if (k == 0) {
-            double[] s = plan.spring[region];
-            if (s != null) reach(l, cell(l, s[0], s[2]), End.SPRING, -1);
-            else {
-                int at = -1;
-                for (int i = 0; i < plan.gates.size(); i++) if (plan.gates.get(i).drain() && plan.gates.get(i).from() == region) at = i;
-                if (at >= 0) reach(l, inner(l, plan.gates.get(at)), End.GATE, at);
-                else reach(l, lowest(l), End.HOLLOW, -1);
-            }
+            int c = plan.root[region], cell = open(l, c % g, c / g);
+            if (cell < 0) cell = open(l, c % g, c / g, 0);
+            int at = -1;
+            for (int i = 0; i < plan.gates.size(); i++) if (plan.gates.get(i).drain() && plan.gates.get(i).from() == region) at = i;
+            reach(l, cell, at < 0 ? End.SPRING : End.GATE, at);
             return;
         }
-        // old springs, the one nearest to the water of today first
-        double sx = plan.spring[region] != null ? plan.spring[region][0] : x(g / 2), sz = plan.spring[region] != null ? plan.spring[region][2] : z(g / 2);
-        for (int found = 0; found < 5; found++) {
-            int best = -1;
-            double near = Double.POSITIVE_INFINITY;
-            for (int cz = 2; cz < g - 2; cz++)
-                for (int cx = 2; cx < g - 2; cx++) {
-                    int c = open(l, cx, cz);
-                    if (c < 0 || l.net[c] >= 0) continue;
-                    double side = Double.POSITIVE_INFINITY;
-                    for (int d = 0; d < 8; d++) side = Math.min(side, roof[(cz + ROUND[d][1]) * g + cx + ROUND[d][0]]);
-                    if (side + CavePlan.ROOF + 4 > l.top + 6) continue;   // not at a hillside
-                    double d = Math.hypot(x(cx) - sx, z(cz) - sz) * (0.7 + 0.6 * CavePlan.unit(seed + c * 31L + k));
-                    if (d < near) {
-                        near = d;
-                        best = c;
-                    }
-                }
-            if (best < 0) break;
-            reach(l, best, End.OLD_SPRING, -1);
+        // old springs on the hillsides, those nearest to the spring of today first
+        double sx = x(plan.root[region] % g), sz = z(plan.root[region] / g);
+        List<double[]> places = new ArrayList<>();
+        for (int cz = 2; cz < g - 2; cz++)
+            for (int cx = 2; cx < g - 2; cx++) {
+                int c = open(l, cx, cz);
+                if (c < 0 || CavePlan.valley(roof, g, cx, cz) > l.top - 2) continue;
+                places.add(new double[]{Math.hypot(x(cx) - sx, z(cz) - sz) * (0.7 + 0.6 * CavePlan.unit(seed + c * 31L + k)), c});
+            }
+        places.sort((a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Double.compare(a[1], b[1]));
+        int found = 0, tries = 0;
+        for (double[] p : places) {
+            int c = (int) p[1];
+            if (l.net[c] >= 0) continue;
+            if (found == 6 || tries++ == 60) break;
+            double[] in = place(k, c), out = hillside(in[0], in[1], in[2], 56);
+            if (out == null) continue;
+            hills.add(out);
+            reach(l, c, End.OLD_SPRING, hills.size() - 1);
+            found++;
         }
         // the rest finds its way down to a level below it
-        for (int found = 0; found < 8; found++) {
+        for (found = 0; found < 8; found++) {
             int best = -1, down = -1;
             double near = Double.POSITIVE_INFINITY;
             for (int cz = 1; cz < g - 1; cz++)
@@ -235,7 +234,70 @@ final class CaveSolver {
         }
     }
 
-    private static final int[][] ROUND = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {2, 0}, {0, 2}, {-2, 0}, {0, -2}};
+    /** Places on hillsides that passages come out at: {x, z}. */
+    private final List<double[]> hills = new ArrayList<>();
+    /** How far (blocks) an old spring lies under the passage that leads to it. */
+    private static final double FALL = 0.4;
+    private static final double[][] COMPASS = new double[16][];
+
+    static {
+        for (int d = 0; d < 16; d++) COMPASS[d] = new double[]{StrictMath.cos(d * Math.PI / 8), StrictMath.sin(d * Math.PI / 8)};
+    }
+
+    /** Where a level way out from (x, y, z) through soluble rock first meets the open air, at most {@code far} blocks away: {x, z}, or null. */
+    private double[] hillside(double x, double y, double z, double far) {
+        double[] best = null;
+        double low = Math.max(1, water + 1);
+        for (double[] d : COMPASS)
+            for (double s = 2; s < far; s++) {
+                double px = x + s * d[0], pz = z + s * d[1];
+                if (px < x0 * GRID + 12 || pz < z0 * GRID + 12 || px > (x0 + g) * GRID - 12 || pz > (z0 + g) * GRID - 12) break;
+                double top = plan.ground.top(px, pz);
+                if (top <= y - 1) {
+                    if (top >= low) {
+                        far = s;
+                        best = new double[]{px, pz};
+                    }
+                    break;
+                }
+                if (!soluble(px, y, pz) || !soluble(px, y - FALL, pz)) break;
+            }
+        return best;
+    }
+
+    /** Mouths where a hillside has cut a passage open since the water left it, and the one over a spring on a hillside. */
+    private void cutOpen() {
+        List<double[]> have = new ArrayList<>();
+        for (Mark m : marks) if (m.end() == End.OLD_SPRING) have.add(new double[]{m.x(), m.y(), m.z()});
+        if (plan.onHill[region]) {
+            int c = plan.root[region];
+            double y = water + 3;
+            double[] out = hillside(x(c % g), y, z(c / g), 64);
+            if (out != null) mouth(out, y, levels[0].node[levels[0].outlets.get(0)[0]], 0, Double.NaN, have);
+        }
+        int most = (int) Math.round(8 * plan.amount);
+        for (int k = levels.length - 1; k >= 1 && most > 0; k--) {
+            Level l = levels[k];
+            for (int c = 0; c < l.node.length && most > 0; c++) {
+                int n = l.node[c], cx = c % g, cz = c / g % g;
+                if (n < 0 || cx < 2 || cz < 2 || cx >= g - 2 || cz >= g - 2 || CavePlan.valley(roof, g, cx, cz) > l.top - 2) continue;
+                boolean apart = CavePlan.unit(seed + c * 0x2F0B4C47L + k) < 0.5;
+                for (double[] h : have) apart &= Math.hypot(Math.hypot(h[0] - nx[n], h[2] - nz[n]), 4 * (h[1] - ny[n])) > 150;
+                double[] out = apart ? hillside(nx[n], ny[n], nz[n], 40) : null;
+                if (out == null) continue;
+                mouth(out, ny[n], n, k, l.top, have);
+                most--;
+            }
+        }
+    }
+
+    /** A mouth at height y on a hillside that leads to node {@code n}. */
+    private void mouth(double[] out, double y, int n, int k, double lift, List<double[]> have) {
+        int a = node(out[0], y, out[1], Kind.MOUTH, k, lift);
+        to[a] = n;
+        marks.add(new Mark(End.MOUTH, k, out[0], y, out[1], a));
+        have.add(new double[]{out[0], y, out[1]});
+    }
 
     /** Highest cell of rock that dissolves in a grid column of a slab, -1 none. */
     private int open(Level l, int cx, int cz) {
@@ -288,11 +350,6 @@ final class CaveSolver {
 
     /** The open cell of a slab at or next to a place, -1 none within four cells. */
     private int cell(Level l, double x, double z) {
-        int c = cell(l, x, z, DISSOLVES);
-        return c >= 0 ? c : cell(l, x, z, 0);
-    }
-
-    private int cell(Level l, double x, double z, double least) {
         int cx = (int) Math.floor(x / GRID) - x0, cz = (int) Math.floor(z / GRID) - z0;
         int best = -1;
         double near = Double.POSITIVE_INFINITY;
@@ -300,7 +357,7 @@ final class CaveSolver {
             for (int dx = -4; dx <= 4; dx++) {
                 int px = cx + dx, pz = cz + dz;
                 if (px < 1 || pz < 1 || px >= g - 1 || pz >= g - 1) continue;
-                int c = open(l, px, pz, least);
+                int c = open(l, px, pz);
                 if (c < 0) continue;
                 int deep = DEEP - 1 - c / (g * g);
                 if (dx * dx + dz * dz + deep * deep >= near) continue;
@@ -312,34 +369,21 @@ final class CaveSolver {
 
     /** The open cell just inside a gate. */
     private int inner(Level l, CavePlan.Gate gate) {
-        double[] in = inside(gate);
+        double[] in = gate.end(region);
         return cell(l, in[0], in[1]);
     }
 
     /** The cell of level k that takes on what comes in by a gate, -1 if a higher level does or none. */
     private int into(CavePlan.Gate gate, int k) {
-        for (int j = level(gate.y()); j >= k; j--) {
+        for (int j = level(gate.y()); j > 0 && j >= k; j--) {
             int c = inner(levels[j], gate);
             if (c >= 0 && levels[j].net[c] >= 0) return j == k ? c : -1;
         }
-        return -1;
-    }
-
-    /** The end of a gate on this region's side. */
-    private double[] inside(CavePlan.Gate gate) {
-        boolean first = gate.alongX() ? gate.x() > (x0 + g / 2) * GRID : gate.z() > (z0 + g / 2) * GRID;
-        double s = first ? -CavePlan.Gate.REACH : CavePlan.Gate.REACH;
-        return new double[]{gate.x() + (gate.alongX() ? s : 0), gate.z() + (gate.alongX() ? 0 : s)};
-    }
-
-    private int lowest(Level l) {
-        int best = -1;
-        for (int cz = 1; cz < g - 1; cz++)
-            for (int cx = 1; cx < g - 1; cx++) {
-                int c = open(l, cx, cz);
-                if (c >= 0 && (best < 0 || roof[cz * g + cx] < roof[best / g % g * g + best % g])) best = c;
-            }
-        return best;
+        if (k > 0) return -1;
+        // at the level of the water the plan has seen to it that there is one
+        double[] in = gate.end(region);
+        int p = plan.joined(region, in[0], in[1]), c = open(levels[0], p % g, p / g);
+        return c >= 0 ? c : open(levels[0], p % g, p / g, 0);
     }
 
     // ------------------------------------------------------------------
@@ -372,14 +416,16 @@ final class CaveSolver {
     private int inCell(int k, int c) {
         Level l = levels[k];
         if (l.node[c] >= 0) return l.node[c];
+        double[] p = place(k, c);
+        return l.node[c] = node(p[0], p[1], p[2], Kind.TUBE, k, l.top);
+    }
+
+    /** Where in a cell of a slab a passage runs. */
+    private double[] place(int k, int c) {
+        Level l = levels[k];
         long h = CavePlan.mix(seed + c * 0x9E3779B9L + k * 0x7F4A7C15L);
         double x = x(c % g) + 11 * (CavePlan.unit(h) - 0.5), y = Math.min(l.y(c) + 1.6 * (CavePlan.unit(h + 2) - 0.5), l.top), z = z(c / g % g) + 11 * (CavePlan.unit(h + 1) - 0.5);
-        if (!soluble(x, y, z)) {
-            x = x(c % g);
-            y = l.y(c);
-            z = z(c / g % g);
-        }
-        return l.node[c] = node(x, y, z, Kind.TUBE, k, l.top);
+        return soluble(x, y, z) ? new double[]{x, y, z} : new double[]{x(c % g), l.y(c), z(c / g % g)};
     }
 
     /** Leads node a on to node b; where the way crosses rock that does not dissolve only a crack goes through. */
@@ -402,7 +448,13 @@ final class CaveSolver {
             End e = l.ends.get(id);
             if (e == End.DRAIN) fall(r, l.outlets.get(id)[1]);
             else if (e == End.GATE) gate(r, plan.gates.get(l.outlets.get(id)[1]));
-            else out(r, e, k);
+            else if (e == End.OLD_SPRING) {
+                double[] h = hills.get(l.outlets.get(id)[1]);
+                int o = node(h[0], Math.max(plan.ground.top(h[0], h[1]), ny[r] - FALL), h[1], Kind.MOUTH, k, l.top);
+                kind[r] = Kind.MOUTH;
+                to[r] = o;
+                out(o, e, k);
+            } else out(r, e, k);
 
             List<int[]> in = inlets(k, id);
             double[] v = new double[l.speed.length];
@@ -446,7 +498,7 @@ final class CaveSolver {
             if (q.from() != region && q.to() != region || q.drain() && q.from() == region) continue;
             int c = into(q, k);
             if (c < 0 || l.net[c] != id) continue;
-            double[] s = inside(q);
+            double[] s = q.end(region);
             int first = inCell(k, c);   // (apart: making a node can put the arrays elsewhere)
             int a = node(q.x(), q.y(), q.z(), Kind.GATE, k, Double.NaN), b = node(s[0], q.y(), s[1], Kind.CANYON, k, ny[first] > q.y() ? l.top : Double.NaN);
             to[a] = b;
@@ -461,7 +513,7 @@ final class CaveSolver {
                 int cx = sx + (int) (S * CavePlan.unit(h)), cz = sz + (int) (S * CavePlan.unit(h + 1));
                 if (cx >= g - 1 || cz >= g - 1) continue;
                 int c = open(l, cx, cz);
-                if (c < 0 || l.net[c] != id || CavePlan.unit(h + 2) > 0.62) continue;
+                if (c < 0 || l.net[c] != id || CavePlan.unit(h + 2) > 0.62 * plan.amount) continue;
                 int gen = 1 + (int) ((GENERATIONS - 1) * CavePlan.unit(h + 3));
                 double ground = plan.ground.top(x(cx), z(cz)), y = l.y(c);
                 boolean sink = ground - y < 150 && column(x(cx), z(cz), y, ground - 1);
@@ -533,7 +585,7 @@ final class CaveSolver {
 
     /** The way out of a region without a spring: up to the sill of its gate, which the water stands to, and across. */
     private void gate(int root, CavePlan.Gate q) {
-        double[] s = inside(q);
+        double[] s = q.end(region);
         int a = node(s[0], q.y(), s[1], Kind.GATE, 0, q.y()), b = node(q.x(), q.y(), q.z(), Kind.GATE, 0, q.y());
         lift[root] = q.y();
         join(root, a);
@@ -548,7 +600,7 @@ final class CaveSolver {
         for (int c = 0; c < l.node.length; c++) {
             if (l.net[c] != id || l.node[c] < 0 || l.node[c] >= before) continue;
             long h = CavePlan.mix(seed + c * 0x41C64E6DL + k);
-            if (CavePlan.unit(h) > 0.12) continue;
+            if (CavePlan.unit(h) > 0.12 * plan.amount) continue;
             int d = (int) (4 * CavePlan.unit(h + 1)), dx = d == 0 ? 1 : d == 1 ? -1 : 0, dz = d == 2 ? 1 : d == 3 ? -1 : 0;
             int o = c, far = 0;
             while (far < 7) {
@@ -578,7 +630,7 @@ final class CaveSolver {
     private CaveNet finish(double[] tops) {
         for (int[] q : chokes) {
             int n = levels[q[0]].node[q[1]];
-            if (n >= 0) marks.add(new Mark(End.CHOKE, q[0], nx[n], ny[n], nz[n], n));
+            if (n >= 0 && to[n] >= 0) marks.add(new Mark(End.CHOKE, q[0], nx[n], ny[n], nz[n], n));
         }
         // how many ends drain through each node
         int[] in = new int[nodes];
@@ -645,6 +697,10 @@ final class CaveSolver {
             case CLEFT -> {
                 half = 0.9;
                 high = 1.6;
+            }
+            case MOUTH -> {
+                half = Math.min(5, 2.2 + 0.35 * Math.sqrt(flow[a]) + CavePlan.unit(h));
+                high = 2.6 + 1.6 * CavePlan.unit(h + 1);
             }
             case GATE -> {
                 half = 1.8;

@@ -17,7 +17,7 @@ Contents:
 - [Spawn point](#spawn-point)
 - [Performance notes](#performance-notes)
 
-Related pages: [[Hills and Cliffs]] · [[Rivers and Lakes]] · [[Geology]] · [[Biome Selection]] · [[Biome Catalogue]]
+Related pages: [[Hills and Cliffs]] · [[Rivers and Lakes]] · [[Geology]] · [[Caves]] · [[Biome Selection]] · [[Biome Catalogue]]
 
 ---
 

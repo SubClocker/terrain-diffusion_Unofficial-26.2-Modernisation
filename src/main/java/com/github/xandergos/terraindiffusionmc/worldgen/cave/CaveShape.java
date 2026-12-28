@@ -30,6 +30,7 @@ final class CaveShape {
                 double flat = dx * dx + dz * dz, t = flat == 0 ? 0 : Math.max(0, Math.min(1, (ex * dx + ez * dz) / flat));
                 double hx = ex - t * dx, hz = ez - t * dz, h2 = hx * hx + hz * hz, v = y - p.ay() - t * dy;
                 if (p.kind() == CaveNet.Kind.CANYON || p.kind() == CaveNet.Kind.CLEFT) return h2 < p.half() * p.half() && v > -1.2 && v < 2 * p.high() - 1.2;
+                if (p.kind() == CaveNet.Kind.MOUTH) return v > -1.2 && h2 / (p.half() * p.half()) + v * v / (p.high() * p.high()) < 1;
                 if (h2 / (p.half() * p.half()) + v * v / (p.high() * p.high()) < 1) return true;
                 double s = Math.max(0.8, 0.35 * p.half());
                 return p.slot() > 0 && h2 < s * s && v <= 0 && v > -p.high() - p.slot();

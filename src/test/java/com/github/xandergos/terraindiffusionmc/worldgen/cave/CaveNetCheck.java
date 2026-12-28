@@ -21,35 +21,69 @@ public final class CaveNetCheck {
     public static void main(String[] args) {
         march();
         for (PlantedLand.Look look : PlantedLand.Look.values())
-            for (double mpb : new double[]{3.75, 1}) {
-                PlantedLand land = new PlantedLand(2048, mpb, 0, look);
-                CavePlan plan = new CavePlan(land, land, 4711);
-                double t = cpu();
-                CaveNet[] nets = new CaveNet[plan.regions()];
-                for (int r = 0; r < nets.length; r++) nets[r] = plan.solve(r);
-                double ms = (cpu() - t) / nets.length;
-                String name = look + " at " + mpb + " m a block";
-                List<String> bad = faults(plan, nets);
-                say(bad.isEmpty(), name + ": " + (bad.isEmpty() ? "all rules hold" : bad.size() + " faults, first: " + bad.get(0)));
-                System.out.printf("    %.0f ms of processor time a region%n", ms);
-                for (int r = 0; r < nets.length; r++) System.out.println("    " + about(plan, nets[r], r));
-                if (mpb == 3.75) {
-                    same(land, nets, name);
-                    PlantedLand far = new PlantedLand(2048, mpb, 1 << 24, look);
-                    CavePlan there = new CavePlan(far, far, 4711);
-                    long a = 0, b = 0;
-                    for (int r = 0; r < nets.length; r++) {
-                        a = a * 31 + sum(nets[r]);
-                        b = b * 31 + sum(there.solve(r));
+            for (double mpb : new double[]{3.75, 1})
+                for (double amount : new double[]{CavePlan.MANY, CavePlan.NATURE}) {
+                    PlantedLand land = new PlantedLand(2048, mpb, 0, look);
+                    CavePlan plan = new CavePlan(land, land, SEED, amount);
+                    double t = cpu();
+                    CaveNet[] nets = solve(plan);
+                    double ms = (cpu() - t) / nets.length;
+                    String name = look + " at " + mpb + " m a block, " + (amount == CavePlan.MANY ? "many" : "as in nature");
+                    List<String> bad = faults(plan, nets);
+                    say(bad.isEmpty(), name + ": " + (bad.isEmpty() ? "all rules hold" : bad.size() + " faults, first: " + bad.get(0)));
+                    System.out.printf("    %.0f ms of processor time a region; ", ms);
+                    System.out.println(about(plan, nets));
+                    if (mpb == 3.75 && amount == CavePlan.MANY) {
+                        same(land, nets, name);
+                        PlantedLand far = new PlantedLand(2048, mpb, 20_000_000, look);
+                        CaveNet[] there = solve(new CavePlan(far, far, SEED, amount));
+                        boolean ok = true;
+                        for (int r = 0; r < nets.length; r++) ok &= sum(nets[r]) == sum(there[r]);
+                        say(ok, name + ": the same 20 million blocks out");
                     }
-                    say(a == b, name + ": the same 16.8 million blocks out");
+                    if (look == PlantedLand.Look.KARST && mpb == 3.75) {
+                        planted(plan, nets);
+                        rows(plan, nets[0]);
+                    }
                 }
-                if (look == PlantedLand.Look.KARST && mpb == 3.75) planted(plan, nets);
-            }
         whole(7680, 1);   // a cell of the river network in a metre world, and at one block a pixel
         whole(256, 30);
         System.out.println(failed == 0 ? "caves: all checks passed" : "caves: " + failed + " checks FAILED");
         if (failed > 0) System.exit(1);
+    }
+
+    static final long SEED = 4711;
+
+    static CaveNet[] solve(CavePlan plan) {
+        CaveNet[] nets = new CaveNet[plan.regions()];
+        for (int r = 0; r < nets.length; r++) nets[r] = plan.solve(r);
+        return nets;
+    }
+
+    /** The list of rows a column of chunks has caves in misses none of them; without the pieces of one level it does. */
+    private static void rows(CavePlan plan, CaveNet net) {
+        int[] all = missing(plan, net, net);
+        say(all[0] == 0 && all[1] > 300, "rows of sections with caves: " + all[0] + " of " + all[1] + " missing in the list, " + all[2] + " too many");
+        List<Piece> some = new ArrayList<>();
+        for (Piece p : net.pieces) if (p.level() != 1) some.add(p);
+        int[] less = missing(plan, net, new CaveNet(net.water, net.levels, some, new int[some.size()], List.of()));
+        say(less[0] > 0, "planted: a level left out of the list is found, " + less[0] + " rows");
+    }
+
+    /** Rows with open space that a list does not tell of, all of them, and those told of without any. */
+    private static int[] missing(CavePlan plan, CaveNet net, CaveNet list) {
+        Map<Long, java.util.BitSet> open = new HashMap<>();
+        for (long key : blocks(plan, net).keySet()) open.computeIfAbsent(key & (1L << 40) - 1, q -> new java.util.BitSet()).set((int) (key >> 40));
+        int[] out = new int[3];
+        for (Map.Entry<Long, java.util.BitSet> e : open.entrySet()) {
+            java.util.BitSet told = list.rows((e.getKey() & 0xFFFFF) * 16.0, (e.getKey() >> 20) * 16.0, -4096), lost = (java.util.BitSet) e.getValue().clone();
+            lost.andNot(told);
+            out[0] += lost.cardinality();
+            out[1] += e.getValue().cardinality();
+            told.andNot(e.getValue());
+            out[2] += told.cardinality();
+        }
+        return out;
     }
 
     /** Fast marching: every cell's time fits its neighbours' by the equation itself, and with one speed everywhere it is distance. */
@@ -112,19 +146,19 @@ public final class CaveNetCheck {
         for (PlantedLand.Look look : PlantedLand.Look.values()) {
             PlantedLand land = new PlantedLand(size, mpb, 0, look);
             double t = cpu();
-            CavePlan plan = new CavePlan(land, land, 99);
+            CavePlan plan = new CavePlan(land, land, 99, CavePlan.MANY);
             double first = cpu() - t;
-            CaveNet[] nets = new CaveNet[plan.regions()];
-            for (int r = 0; r < nets.length; r++) nets[r] = plan.solve(r);
+            CaveNet[] nets = solve(plan);
             double done = cpu();
             List<String> bad = faults(plan, nets);
-            int joined = 0, springs = 0, hollows = 0;
+            int joined = 0, springs = 0, hill = 0, none = 0;
             for (CavePlan.Gate g : plan.gates) if (across(nets[g.from()], g) != null && across(nets[g.to()], g) != null) joined++;
-            for (int h : plan.hops) {
-                if (h == 0) springs++;
-                if (h < 0) hollows++;
+            for (int r = 0; r < nets.length; r++) {
+                if (plan.onHill[r]) hill++;
+                else if (plan.hops[r] == 0) springs++;
+                if (plan.hops[r] < 0) none++;
             }
-            say(bad.isEmpty(), look + ", " + size + " blocks at " + mpb + " m: " + nets.length + " regions, " + springs + " with a spring, " + hollows + " without a way out, "
+            say(bad.isEmpty(), look + ", " + size + " blocks at " + mpb + " m: " + nets.length + " regions, " + springs + " with a spring at water, " + hill + " with one on a hillside, " + none + " without caves, "
                     + joined + " of " + plan.gates.size() + " gates open from both sides" + (bad.isEmpty() ? "" : "; " + bad.size() + " faults, first: " + bad.get(0)));
             double solved = done - t - first;
             double[] km = {0, 0, 0};
@@ -149,7 +183,7 @@ public final class CaveNetCheck {
         int n = nets.length;
         boolean ok = true;
         for (int o = 0; o < 3; o++) {
-            CavePlan plan = new CavePlan(land, land, 4711);
+            CavePlan plan = new CavePlan(land, land, SEED, CavePlan.MANY);
             for (int i = 0; i < n; i++) {
                 int r = o == 0 ? n - 1 - i : o == 1 ? (i * 5 + 2) % n : i ^ 1;
                 ok &= sum(plan.solve(r)) == sum(nets[r]);
@@ -173,16 +207,21 @@ public final class CaveNetCheck {
         for (int r = 0; r < nets.length; r++) {
             CaveNet net = nets[r];
             String in = "region " + r + ": ";
+            if (plan.hops[r] < 0 && !net.pieces.isEmpty()) bad.add(in + "caves without a way out for their water");
+            if (plan.hops[r] >= 0 && !reaches(plan, nets, r)) bad.add(in + "its water never gets to a spring");
             // 1. ends lead to outlets
             for (int i = 0; i < net.marks.size(); i++) {
                 Mark m = net.marks.get(i);
-                if (m.next() < 0) continue;
+                if (m.next() < 0) {
+                    if (m.end() != End.SPRING && m.end() != End.OLD_SPRING && m.end() != End.GATE) bad.add(in + m.end() + " " + i + " ends at a " + m.end());
+                    continue;
+                }
                 int at = m.next(), steps = 0;
                 while (at >= 0 && steps++ <= net.pieces.size()) at = net.next[at];
                 if (at >= 0) bad.add(in + m.end() + " " + i + " goes round");
                 else {
                     End e = net.marks.get(-1 - at).end();
-                    if (e != End.SPRING && e != End.OLD_SPRING && e != End.HOLLOW && e != End.GATE) bad.add(in + m.end() + " " + i + " ends at a " + e);
+                    if (e != End.SPRING && e != End.OLD_SPRING && e != End.GATE) bad.add(in + m.end() + " " + i + " ends at a " + e);
                 }
             }
             for (int i = 0; i < net.pieces.size(); i++) {
@@ -197,12 +236,18 @@ public final class CaveNetCheck {
                 // 2. water only falls, or stood that high
                 if (p.by() > p.ay() + 1e-9 && !(Math.max(p.ay(), p.by()) <= p.lift() + 1e-9)) bad.add(in + "piece " + i + " " + p.kind() + " climbs from " + p.ay() + " to " + p.by() + ", water stood to " + p.lift());
                 // 3. only through rock that dissolves, but for cracks
-                for (int k = 0; k <= 4 && p.kind() != Kind.CLEFT; k++) {
+                for (int k = 0; k <= (p.kind() == Kind.MOUTH ? 2 : 4) && p.kind() != Kind.CLEFT; k++) {
                     double t = k / 4.0, y = p.ay() + t * (p.by() - p.ay());
                     if (plan.dissolves(p.ax() + t * (p.bx() - p.ax()), y, p.az() + t * (p.bz() - p.az())) < CavePlan.SOLUBLE) {
                         bad.add(in + "piece " + i + " " + p.kind() + " in rock that does not dissolve, at part " + t + " of " + p);
                         break;
                     }
+                }
+                // 3 b. a mouth has open air over ground, not water, before it
+                if (p.kind() == Kind.MOUTH) {
+                    boolean out = outward(net.marks, net.next[i]);
+                    double top = plan.ground.top(out ? p.bx() : p.ax(), out ? p.bz() : p.az()), y = out ? p.by() : p.ay();
+                    if (top > y || top < net.water + 1) bad.add(in + "mouth " + i + " at height " + y + " with the ground at " + top + " before it");
                 }
                 // 4. away from the region's edge, but for gates
                 double[] b = CaveShape.box(p);
@@ -217,13 +262,42 @@ public final class CaveNetCheck {
             Piece a = across(nets[g.from()], g), b = across(nets[g.to()], g);
             if (a == null && b == null) continue;
             if (a == null || b == null) {
-                if (g.drain()) bad.add("drain " + g + " open on one side only");
+                bad.add((g.drain() ? "drain " : "link ") + g + " open on one side only");
                 continue;
             }
             if (a.half() != b.half() || a.high() != b.high()) bad.add("gate " + g + " is not the same from both sides");
             if (g.y() - a.high() < Math.max(nets[g.from()].water, nets[g.to()].water)) bad.add("gate " + g + " under water");
         }
         return bad;
+    }
+
+    /** Whether the water of a region's lowest level comes to a spring, through as many gates as it takes. */
+    private static boolean reaches(CavePlan plan, CaveNet[] nets, int r) {
+        for (int steps = 0; steps <= nets.length; steps++) {
+            Mark out = null;
+            for (Mark m : nets[r].marks) if (m.next() < 0 && m.level() == 0) out = m;
+            if (out == null) return false;
+            if (out.end() == End.SPRING) return true;
+            // in at the same gate on the other side, and on to where that water comes out
+            int from = r;
+            Mark in = null;
+            for (int o = 0; o < nets.length && in == null; o++) {
+                if (o == from) continue;
+                for (Mark m : nets[o].marks) if (m.next() >= 0 && m.end() == End.GATE && m.x() == out.x() && m.y() == out.y() && m.z() == out.z()) in = m;
+                if (in != null) r = o;
+            }
+            if (in == null) return false;
+            int at = in.next(), n = 0;
+            while (at >= 0 && n++ <= nets[r].pieces.size()) at = nets[r].next[at];
+            if (at >= 0) return false;
+            if (nets[r].marks.get(-1 - at).end() == End.OLD_SPRING) return true;
+        }
+        return false;
+    }
+
+    /** Whether a mouth leads out: to an old spring, not from the open air to a passage or to the spring under it. */
+    private static boolean outward(List<Mark> marks, int next) {
+        return next < 0 && marks.get(-1 - next).end() == End.OLD_SPRING;
     }
 
     private static Piece across(CaveNet net, CavePlan.Gate g) {
@@ -236,20 +310,24 @@ public final class CaveNetCheck {
     private static void planted(CavePlan plan, CaveNet[] good) {
         String[][] what = {{"a passage that goes round", "goes round"}, {"a fall that climbs", "climbs"}, {"a passage raised over its water", "climbs"},
                 {"a passage in shale", "does not dissolve"}, {"a gate wider on one side", "not the same from both"}, {"a passage across the edge", "at the edge"},
-                {"a gap", "does not reach the next"}, {"a drain shut on one side", "one side only"}, {"a way that ends in the rock", "ends at a"}};
+                {"a gap", "does not reach the next"}, {"a drain shut on one side", "one side only"}, {"a way that ends in the rock", "ends at a"}, {"a link shut on one side", "link Gate"},
+                {"a region whose water goes nowhere", "never gets to a spring"}, {"a mouth that stays in the hill", "before it"}, {"caves where there is no way out", "without a way out"}};
         for (int w = 0; w < what.length; w++) {
             CavePlan.Gate gate = null;
-            for (CavePlan.Gate q : plan.gates) if (across(good[q.from()], q) != null && across(good[q.to()], q) != null && (w != 7 || q.drain())) gate = q;
+            for (CavePlan.Gate q : plan.gates) if (across(good[q.from()], q) != null && (w != 7 || q.drain()) && (w != 9 || !q.drain())) gate = q;
             CaveNet[] nets = good.clone();
             int r = gate.from(), i = 0;
+            if (w == 11) for (r = 0; good[r].pieces.stream().noneMatch(m -> m.kind() == Kind.MOUTH); ) r++;
             CaveNet n = nets[r];
             List<Piece> p = new ArrayList<>(n.pieces);
             List<Mark> marks = new ArrayList<>(n.marks);
             int[] next = n.next.clone();
             Kind k = w == 1 ? Kind.CANYON : Kind.TUBE;
             while (p.get(i).kind() != k || next[i] < 0 || p.get(next[i]).kind() != k) i++;
-            if (w == 4 || w == 7) i = p.indexOf(across(n, gate));
+            if (w == 11) for (i = 0; p.get(i).kind() != Kind.MOUTH; ) i++;
+            if (w == 4 || w == 7 || w == 9) i = p.indexOf(across(n, gate));
             Piece q = p.get(i);
+            int hops = plan.hops[r];
             switch (w) {
                 case 0 -> next[next[i]] = i;
                 case 1 -> shift(p, q, 0, q.ay() - q.by() + 0.5, 0);
@@ -262,7 +340,19 @@ public final class CaveNetCheck {
                 case 4 -> p.set(i, new Piece(q.kind(), q.level(), q.ax(), q.ay(), q.az(), q.bx(), q.by(), q.bz(), q.half() + 0.1, q.high(), 0, q.lift()));
                 case 5 -> shift(p, q, r % plan.n * plan.blocks + 1 - q.bx(), 0, 0);
                 case 6 -> p.set(i, new Piece(q.kind(), q.level(), q.ax(), q.ay(), q.az(), q.bx(), q.by(), q.bz() + 1, q.half(), q.high(), q.slot(), q.lift()));
-                case 7 -> p.set(i, new Piece(Kind.CANYON, q.level(), q.ax(), q.ay(), q.az(), q.bx(), q.by(), q.bz(), q.half(), q.high(), 0, q.lift()));
+                case 7, 9 -> p.set(i, new Piece(Kind.CANYON, q.level(), q.ax(), q.ay(), q.az(), q.bx(), q.by(), q.bz(), q.half(), q.high(), 0, q.lift()));
+                case 10 -> {
+                    for (int m = 0; m < marks.size(); m++) {
+                        Mark o = marks.get(m);
+                        if (o.next() < 0 && o.level() == 0) marks.set(m, new Mark(End.GATE, 0, o.x(), o.y() + 0.5, o.z(), -1));
+                    }
+                }
+                case 11 -> {
+                    boolean out = outward(marks, next[i]);   // (its outer end is moved next to the inner one)
+                    p.set(i, out ? new Piece(q.kind(), q.level(), q.ax(), q.ay(), q.az(), q.ax() + 1, q.by(), q.az(), q.half(), q.high(), 0, q.lift())
+                            : new Piece(q.kind(), q.level(), q.bx() + 1, q.ay(), q.bz(), q.bx(), q.by(), q.bz(), q.half(), q.high(), 0, q.lift()));
+                }
+                case 12 -> plan.hops[r] = -1;
                 default -> {
                     next[i] = -1 - marks.size();
                     marks.add(new Mark(End.CHOKE, q.level(), q.bx(), q.by(), q.bz(), -1));
@@ -271,6 +361,7 @@ public final class CaveNetCheck {
             nets[r] = new CaveNet(n.water, n.levels, p, next, marks);
             String found = null;
             for (String f : faults(plan, nets)) if (found == null && f.contains(what[w][1])) found = f;
+            plan.hops[r] = hops;
             say(found != null, "planted: " + what[w][0] + (found == null ? " was NOT found" : ", found: " + found.split(", water|, at part|\\[")[0]));
         }
     }
@@ -307,33 +398,34 @@ public final class CaveNetCheck {
         return out;
     }
 
-    static String about(CavePlan plan, CaveNet net, int r) {
-        double[] len = new double[8];
-        double all = 0;
-        int[] kinds = new int[Kind.values().length], ends = new int[End.values().length];
-        for (Piece p : net.pieces) {
-            all += p.length();
-            len[p.level()] += p.length();
-            kinds[p.kind().ordinal()]++;
-        }
-        for (Mark m : net.marks) ends[m.end().ordinal()]++;
+    /** Means over the regions of a plan. */
+    static String about(CavePlan plan, CaveNet[] nets) {
+        double[] km = new double[3];
         long dry = 0, wet = 0;
-        for (Map.Entry<Long, long[]> e : blocks(plan, net).entrySet()) {
-            int y0 = (int) ((e.getKey() >> 40) - 4096) * 16;
-            for (int i = 0; i < 64; i++) {
-                int y = y0 + (i >> 2);
-                if (y < net.water) wet += Long.bitCount(e.getValue()[i]);
-                else dry += Long.bitCount(e.getValue()[i]);
+        int[] ends = new int[End.values().length];
+        int empty = 0, hill = 0;
+        for (int r = 0; r < nets.length; r++) {
+            CaveNet net = nets[r];
+            if (net.pieces.isEmpty()) empty++;
+            if (plan.onHill[r]) hill++;
+            for (Piece p : net.pieces) {
+                km[0] += p.length() / 1000;
+                if (p.level() > 0) km[1] += p.length() / 1000;
+                if (p.kind() == Kind.CLEFT) km[2] += p.length() / 1000;
+            }
+            for (Mark m : net.marks) ends[m.end().ordinal()]++;
+            for (Map.Entry<Long, long[]> e : blocks(plan, net).entrySet()) {
+                int y0 = (int) ((e.getKey() >> 40) - 4096) * 16;
+                for (int i = 0; i < 64; i++) {
+                    if (y0 + (i >> 2) < net.water) wet += Long.bitCount(e.getValue()[i]);
+                    else dry += Long.bitCount(e.getValue()[i]);
+                }
             }
         }
-        double chunks = plan.blocks * plan.blocks / 256.0;
-        double crack = 0;
-        for (Piece p : net.pieces) if (p.kind() == Kind.CLEFT) crack += p.length();
-        StringBuilder s = new StringBuilder(String.format("region %d, water %.0f, hops %d: %d pieces, %.1f km (%.1f %% cracks), dry %.0f and wet %.0f blocks a chunk; levels", r, net.water, plan.hops[r], net.pieces.size(), all / 1000, 100 * crack / Math.max(1, all), dry / chunks, wet / chunks));
-        for (int k = 0; k < net.levels.length; k++) s.append(String.format(" %.0f (%.1f km)", net.levels[k], len[k] / 1000));
-        for (Kind k : Kind.values()) if (kinds[k.ordinal()] > 0) s.append(' ').append(kinds[k.ordinal()]).append(' ').append(k);
-        s.append(';');
-        for (End k : End.values()) if (ends[k.ordinal()] > 0) s.append(' ').append(ends[k.ordinal()]).append(' ').append(k);
-        return s.toString();
+        double chunks = nets.length * plan.blocks * plan.blocks / 256.0, area = nets.length * plan.blocks * plan.blocks / 1e6, n = nets.length;
+        return String.format("%.0f dry and %.0f wet blocks a chunk; %.1f km of passage per million square blocks, %.0f %% above the water, %.1f %% cracks; "
+                        + "a region has %.1f open shafts, %.1f old springs and %.1f other mouths; %d of %d springs on a hillside, %d regions without caves",
+                dry / chunks, wet / chunks, km[0] / area, 100 * km[1] / km[0], 100 * km[2] / km[0], ends[End.SINK.ordinal()] / n, ends[End.OLD_SPRING.ordinal()] / n,
+                ends[End.MOUTH.ordinal()] / n, hill, nets.length, empty);
     }
 }

@@ -20,7 +20,7 @@ Contents:
 - [Rock on the surface](#rock-on-the-surface)
 - [Notes and limitations](#notes-and-limitations)
 
-Related pages: [[Terrain and Scales]] · [[Hills and Cliffs]] · [[Rivers and Lakes]] · [[Biome Selection]] · [[Biome Catalogue]] ·
+Related pages: [[Terrain and Scales]] · [[Caves]] · [[Hills and Cliffs]] · [[Rivers and Lakes]] · [[Biome Selection]] · [[Biome Catalogue]] ·
 [[Ground Decorations]]
 
 ---
