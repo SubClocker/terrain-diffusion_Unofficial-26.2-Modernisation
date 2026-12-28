@@ -188,7 +188,7 @@ metre of water each wave stirs up sand, in clouds that drift and thin out again;
   Between two waves the water still laps over the lowest sand: breaking waves hold the sea at the shore a little higher than
   it is outside (the set-up). There sea and film are one surface, so that no edge of a block shows along the line.
 - **Grass on a flat shore** brakes the water, by Manning's friction with a roughness of 0.046 (Bretschneider 1980, measured
-  over a grassy knoll) against 0.020 for sand; plants that stand on the ground brake it more (0.1, our own choice). What
+  over a grassy knoll) against 0.020 for sand; plants that stand on the ground brake it more (0.1, chosen by us). What
   would run 20 blocks up bare sand comes 7 blocks over grass and 2 through plants, for waves of a metre and more.
 - **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
   here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
@@ -346,13 +346,14 @@ Crests above the horizon in a storm, and boats that ride the waves, need the sea
 
 ## Sources
 
-Of the papers below on breaking waves, run-up, foam and the sound of the surf, Bretschneider (1980), Gemmrich and others (2008), Leibovich
+Of the papers below on breaking waves, run-up, foam and the sound of the surf, Gemmrich and others (2008), Leibovich
 (1983), Pitman (2014), Stockdon and others (2006) and Zhao and Toba (2001) were looked up, as far as a web search shows
-them. For Stockdon that is what the set-up and the run-up depend on; the factors before them are from memory. How wide the
-tongues of the run-up are is our own choice. The following are quoted from memory, and neither their formulas nor their
-numbers have been compared with the papers: Battjes, Blum, Bolin and Abom, Carey and others, Loewen and Melville,
-Minnaert, Deane and Stokes, Means and Heitmeyer, Douglass and Weggel, Douglass, King and Baker, Feddersen and others,
-Longuet-Higgins (1970), Munk, Saville, Shen and Meyer, Whitlock and others.
+them; of Bretschneider (1980) only a search summary was read, the paper was not opened. For Stockdon that is what the
+set-up and the run-up depend on; the factors before them are from memory. How wide the tongues of the run-up are is our
+own choice. The following are quoted from memory, and neither their formulas nor their numbers have been compared with the
+papers: Battjes, Blum, Bolin and Abom, Carey and others, Loewen and Melville, Minnaert, Deane and Stokes, Means and
+Heitmeyer, Douglass and Weggel, Douglass, King and Baker, Feddersen and others, Longuet-Higgins (1970), Munk, Saville,
+Shen and Meyer, Whitlock and others.
 
 - Barber, N.F. and Ursell, F. (1948), *The generation and propagation of ocean waves and swell*, Philosophical Transactions
   of the Royal Society A 240, 527-560.
@@ -363,7 +364,7 @@ Longuet-Higgins (1970), Munk, Saville, Shen and Meyer, Whitlock and others.
   127(5), 2771-2779.
 - Bretschneider, C.L. (1980), *Tsunami prone friction factors from wind measurements*, Proceedings of the 17th Coastal
   Engineering Conference, chap. 42, 674-676 ([text](https://icce-ojs-tamu.tdl.org/icce/article/download/3465/3145/14743);
-  how rough grass is to water that runs over it).
+  how rough grass is to water that runs over it; from a search summary, the paper was not opened).
 - Bruun, P. (1954), *Coast erosion and the development of beach profiles*, Beach Erosion Board Technical Memorandum 44;
   Dean, R.G. (1977), *Equilibrium beach profiles: U.S. Atlantic and Gulf coasts*, University of Delaware Ocean Engineering
   Report 12.

@@ -696,6 +696,9 @@ this out again in the background, around each player and wherever frost would fr
   it. In the gaps the ground behind the fall shows, dark under a film of water. At the lip itself, where the river's own deep
   water stands behind, the sheet is whole and has the river's colour. From the river above the lip the curtain is not seen:
   the water darkens over the last block, breaks white along the edge and runs over it out of sight.
+- **Steps of rapids.** Over drops of one block the patched Photon draws this same smooth sheet and nothing else. The rounded
+  sheets the mod lays over such steps itself are left out with it, whether *Wakes in Rivers* is on or off (they used to stay
+  when it was off, and looked like boxes); without a shader pack they are drawn as before.
 - With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
   shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
   *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.
