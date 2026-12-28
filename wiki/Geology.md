@@ -51,7 +51,10 @@ backwards, from today to the day the rock was made.
 - **Young volcanoes** ([[Volcanism]]) laid their own rock over everything else, as the last thing that happened: basalt at rifts
   and hotspots, andesite with ash above sinking plates, and one volcano in six is a pale one of rhyolite and ash. Its flows fall
   away from the middle. It lies thick on the cone and gets thin further out: there only the heights still carry lava, and the
-  valleys show the old rock that goes on underneath. How thick, how steep and which are pale is chosen, not measured anywhere.
+  valleys show the old rock that goes on underneath. How thick and how steep it lies and how many volcanoes are pale we chose
+  ourselves, it is not taken from a source.
+- Above sinking plates the volcanoes stand in wide volcanic country. A little under half of it (46 % in six endless worlds) has lava
+  or ash at the ground; between and beside the volcanoes the older rock comes up.
 - **Old volcanic ground and floods of basalt** keep the biomes and soils of [[Volcanism]], but the rock under them is not theirs:
   mostly it is sandstone, limestone or whatever else the history left there, and lava on about one part in fifteen.
 - Beds of one stage keep to one family of colours. Thin seams of another colour are rare on purpose. About one step in eight

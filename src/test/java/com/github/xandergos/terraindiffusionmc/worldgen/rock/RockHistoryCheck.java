@@ -45,6 +45,7 @@ public final class RockHistoryCheck {
         RockHistory bare = new RockHistory(new Without(h.source));
         say("at young volcanoes nine parts in ten of the ground are lava or ash", () -> lava(h));
         say("their rock gets less with the distance, ring by ring", () -> rings(h));
+        say("it thins out gently, its base rises by 8 degrees at most in the middle of all places and by 12 in 95 of 100", () -> rim(h, h));
         say("under it, and beside it, the old rock lies as if there were no volcano", () -> beneath(h, bare));
         say("a section at a volcano is its points, and one said to be one rock is one", () -> volcanoSections(h, 0));
 
@@ -70,6 +71,7 @@ public final class RockHistoryCheck {
         say("looking 45 km less far is found", () -> !overlooked(h, -45_000));
         say("volcanoes of sandstone are found", () -> !lava(bare));
         say("a volcano's rock that is the same at all distances is found", () -> !rings(bare));
+        say("lava that ends with a wall is found", () -> !rim(h, new Walled(h, bare)));
         say("an old rock a centimetre off is found under them", () -> !beneath(h, new Sunk(bare, 0.01)));
         say("a section at a volcano a centimetre off is found", () -> !volcanoSections(h, 0.01));
         if (only.isEmpty()) cost(h);
@@ -143,6 +145,60 @@ public final class RockHistoryCheck {
         double a = lava(h, CONE, 2, 1500), b = lava(h, 0.3, CONE, 1500), c = lava(h, 0.15, 0.3, 1500), d = lava(h, 0.05, 0.15, 1500);
         System.out.printf(Locale.ROOT, "      volcanic rock at the ground from the cone outwards: %.0f, %.0f, %.0f, %.0f %% (each less than the one before, the last under 25)%n", 100 * a, 100 * b, 100 * c, 100 * d);
         return a > b && b > c && c > d && d < 0.25;
+    }
+
+    private static boolean young(Rock a) {
+        return a.layer >= RockVolcano.LAYER && a.layer < 0x10000000;
+    }
+
+    /** Lava that ends with a wall where a volcano is less near than 0.3. */
+    private record Walled(RockHistory of, RockHistory bare) implements RockField {
+        @Override
+        public void at(double x, double y, double z, int parts, Rock out) {
+            var s = new com.github.xandergos.terraindiffusionmc.pipeline.Volcanism.Sample();
+            volcanoes(of).sample(x, z, s);
+            bare.at(x, y, z, parts, out);
+            if (s.young > 0.3 && y > of.source.height(x, z) - 900) out.layer = RockVolcano.LAYER;
+        }
+
+        @Override
+        public List<RockFault> faults(double x0, double z0, double x1, double z1) {
+            return of.faults(x0, z0, x1, z1);
+        }
+    }
+
+    /** Thickness (m) of the volcanoes' rock under the mean height of the land. */
+    private static double thick(RockHistory h, RockField f, double x, double z, Rock k) {
+        double top = h.source.height(x, z);
+        for (int t = 10; t < 6000; t += 20) {
+            f.at(x, top - t, z, RockField.KIND, k);
+            if (!young(k)) return t - 10;
+        }
+        return 6000;
+    }
+
+    /** Slope of the base over 2 km where it lies up to 1,000 m deep, on lines out from volcanoes. */
+    private static boolean rim(RockHistory h, RockField f) {
+        Random r = new Random(53);
+        Rock k = new Rock();
+        double[] d = new double[60_000];
+        int n = 0;
+        for (int i = 0; i < 60; i++) {
+            double[] p = volcano(h, r, 0.9, 2);
+            for (int j = 0; j < 8; j++) {
+                double cx = Math.cos(j * Math.PI / 4), cz = Math.sin(j * Math.PI / 4), last = Double.NaN;
+                for (int s = 0; s <= 30; s++) {
+                    double x = p[0] + s * 2000 * cx, z = p[2] + s * 2000 * cz;
+                    if (h.source.height(x, z) < 20) break;
+                    double t = thick(h, f, x, z, k), base = h.source.height(x, z) - t;
+                    if (s > 0 && Math.min(t, last) < 1000 && Math.max(t, last) > 0) d[n++] = Math.toDegrees(Math.atan(Math.abs(base - (h.source.height(x - 2000 * cx, z - 2000 * cz) - last)) / 2000));
+                    last = t;
+                }
+            }
+        }
+        Arrays.sort(d, 0, n);
+        System.out.printf(Locale.ROOT, "      %d steps of 2 km in the rims of 60 volcanoes: the base rises by %.1f degrees in the middle (limit 8), 95 of 100 by less than %.1f (limit 12), most %.1f%n", n, d[n / 2], d[(int) (n * 0.95)], d[n - 1]);
+        return n > 300 && d[n / 2] <= 8 && d[(int) (n * 0.95)] <= 12;
     }
 
     private static boolean beneath(RockHistory h, RockField without) {

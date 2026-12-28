@@ -54,12 +54,13 @@ final class RockVolcano extends RockEvent {
         double near = s.young;
         if (near <= 0) return 2 * NONE;
         long d = h.seed;
-        double p = h.period, arc = s.kind == Volcanism.Kind.ARC ? 1 : 0, hills = 70 + 0.42 * Math.max(0, height), in = RockSource.ramp(0.08, 0.5, near);
-        double foot = height + hills * (1.6 - 3.1 * in) - ROOT * near * near + 60 * RockDice.noise(d ^ 0x91, x, z, 7_680, p) + 25 * RockDice.noise(d ^ 0x92, x, z, 3_072, p)
+        double p = h.period, arc = s.kind == Volcanism.Kind.ARC ? 1 : 0, hills = 70 + 0.42 * Math.max(0, height);
+        // (near = exp(-u^2): u times its reach from the middle)
+        double u = Math.sqrt(-Math.log(Math.min(1, near)));
+        double foot = height + hills * Math.max(-1.5, 2.6 * (u - 0.833) - 0.7) - ROOT * near * near + 60 * RockDice.noise(d ^ 0x91, x, z, 7_680, p) + 25 * RockDice.noise(d ^ 0x92, x, z, 3_072, p)
                 + 2 * NONE * (1 - RockSource.ramp(0, 0.05, near));
         at[o + RockMaps.FOOT] = foot;
-        // (near = exp(-u^2): u times its reach from the middle)
-        at[o + RockMaps.FLOWS] = height + (arc * CONE + (1 - arc) * SHIELD) * Math.exp(-2.2 * Math.sqrt(-Math.log(Math.min(1, near)))) + 20 * RockDice.noise(d ^ 0x93, x, z, 5_120, p);
+        at[o + RockMaps.FLOWS] = height + (arc * CONE + (1 - arc) * SHIELD) * Math.exp(-2.2 * u) + 20 * RockDice.noise(d ^ 0x93, x, z, 5_120, p);
         at[o + RockMaps.ARCS] = arc;
         at[o + RockMaps.PALE] = RockDice.unit(RockDice.mix(d ^ 0x94 ^ s.centre)) < PALE ? 1 : 0;
         return foot;
