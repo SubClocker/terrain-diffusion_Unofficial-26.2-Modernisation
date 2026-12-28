@@ -1,6 +1,7 @@
 package cubicproof;
 
 import com.github.xandergos.terraindiffusionmc.cubic.WidePos;
+import com.github.xandergos.terraindiffusionmc.indoor.core.RoomShell;
 import com.github.xandergos.terraindiffusionmc.mixin.cubic.BlockPosWideMixin;
 import com.github.xandergos.terraindiffusionmc.mixin.cubic.SectionPosWideMixin;
 
@@ -35,8 +36,27 @@ public class PackCheck {
         System.out.printf("switched off, against the game's own class: %,d positions, %d different%n", n, bad);
     }
 
+    /** The rooms' cells (RoomShell packs them itself): the game's numbers in an ordinary world, the wide ones in a tall one, where the game's would put a room at 3,000 m to -1,096. */
+    static void rooms(SplittableRandom r, int n) {
+        long bad = 0, wrapped = 0;
+        for (int i = 0; i < n; i++) {
+            int x = r.nextInt(-X, X), y = r.nextInt(WidePos.MIN_Y, WidePos.MAX_Y + 1), z = r.nextInt(-Z, Z), low = r.nextInt(-2_032, 2_032);
+            WidePos.on = false;
+            long k = RoomShell.pack(x, low, z);
+            if (k != net.minecraft.core.BlockPos.asLong(x, low, z) || RoomShell.unpackX(k) != x || RoomShell.unpackY(k) != low || RoomShell.unpackZ(k) != z) bad++;
+            if (RoomShell.unpackY(RoomShell.pack(x, y, z)) != y) wrapped++;
+            WidePos.on = true;
+            k = RoomShell.pack(x, y, z);
+            if (k != WidePos.pack(x, y, z) || RoomShell.unpackX(k) != x || RoomShell.unpackY(k) != y || RoomShell.unpackZ(k) != z) bad++;
+        }
+        WidePos.on = false;
+        System.out.printf("cells of rooms: %,d in each kind of world, %d wrong; the game's numbers would have moved %,d of those in the tall world%n", n, bad, wrapped);
+        if (bad > 0 || wrapped == 0) throw new IllegalStateException("the cells of rooms are packed wrongly, or nothing was compared");
+    }
+
     public static void main(String[] a) {
         SplittableRandom r = new SplittableRandom(7);
+        rooms(r, 1_000_000);
         int[] ex = {-X, -X + 1, -1, 0, 1, X - 1}, ez = {-Z, -Z + 1, -1, 0, 1, Z - 1}, ey = {-Y0, -Y0 + 15, WidePos.MIN_Y, -1, 0, 15, WidePos.MAX_Y, Y1 - 1};
         int n = Integer.getInteger("n", 20_000_000);
         long bad = 0, steps = 0, out = 0;
