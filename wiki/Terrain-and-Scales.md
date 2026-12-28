@@ -246,6 +246,16 @@ builds a **strand**: from the water it rises 1 in 8 in sheltered places and 1 in
 cliffs the strip between the water and the cliff's foot rises 1 in 50. On frozen coasts the strand is gravel, with patches of angular
 stones that the frost has split off; there is no sand on it. All these slopes and heights are **chosen, no source** was opened for them.
 
+Under water the terrain model is just as flat: on the coasts looked at (14, of four worlds) the sea is in the middle only 0.4 m deep 75 m
+from the shore and 1 m deep after 135 m, so waves would break far out and never reach the beach. A metre world therefore deepens the first metres:
+where the model says *d* metres, the bed lies at 2.6 × *d*^0.45 metres, as long as that is deeper. That is 1.7 m deep 75 m
+from the shore and 2.6 m after 135 m, close to the usual rule for sandy coasts, a depth of 0.1 × distance^(2/3) (**general knowledge, no source opened**;
+the curve itself is **chosen** to fit the middle of those coasts). From about 6 m of depth on nothing is changed, so rocky coasts stay as steep
+as they are, very flat ones become less flat but keep their character (on the planets' own coasts the sea is 1.5 m deep after 135 m, flatter than the rule), and no land becomes sea or sea land. Lagoons, the sheltered water of deltas and
+the mouths of rivers keep the depth that their own rules give them. Scales 1 to 8 are not touched.
+
+**Known limit:** waves of 1.5 m and more still break 84 m from the shore or farther out, where the drawn surf ends.
+
 ## Wave-shaped coasts
 
 With `worldgen.coastline_evolution=true`, waves rework the sandy shores: bays between headlands round off, sand travels

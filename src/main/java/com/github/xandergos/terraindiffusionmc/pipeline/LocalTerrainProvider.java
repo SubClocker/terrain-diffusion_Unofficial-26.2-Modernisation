@@ -2122,12 +2122,13 @@ public final class LocalTerrainProvider {
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         float[][] mud = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches() ? WaterContext.delta(H, W, i1, j1, scale) : null;
         float[] noBeach = mud == null ? null : cropInner(elevOutBig, H, W);
-        CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
-                ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
-                        elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale,
-                        pipeline.deltas().sheltered(BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null,
-                                i1n - P, j1n - P, bH, bW),
-                        scale < 2 ? null : CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW), rivers()) : null;
+        boolean beaches = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches(), metre = scale == com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.METRE;
+        byte[] lagoon = !beaches && !metre ? null
+                : pipeline.deltas().sheltered(BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null, i1n - P, j1n - P, bH, bW);
+        boolean[] dips = (beaches || metre) && scale >= 2 ? CoastStep.dips(pipeline, elevBig, i1n - P, j1n - P, bH, bW) : null;
+        if (metre) SeaBed.apply(elevOutBig, rivers == null ? null : rivers.water(), dips, lagoon, mud == null ? null : mud[0], bH, bW, i1n - P, j1n - P, H, W, i1, j1, scale);
+        CoastStep.Result coast = beaches ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
+                elevBig, bH, bW, i1n - P, j1n - P, climateRelief, climate, H, W, i1, j1, scale, lagoon, dips, rivers()) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
         if (coast != null && mud != null) RiverDeltas.muddy(coast.zones(), elevOut, noBeach, mud);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
