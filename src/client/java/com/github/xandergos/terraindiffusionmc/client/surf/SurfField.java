@@ -1034,9 +1034,66 @@ public final class SurfField {
         }
         for (Ray r : chain) {
             if (r.edge <= 0) continue;
+            rim(chain, spacing);
             chains.add(chain);
             return;
         }
+    }
+
+    /** Blocks over which the drawn surf runs out at the sides of its sheet, at least. */
+    private static final double RIM = 5;
+
+    /**
+     * Lets a chain's surf run out all along the border of its sheet: at its first and last path, and where the paths begin.
+     * (Each path fades from its own beginning on; but where they run side by side and each begins a step further out than the
+     * next, the border runs along them, and those further in come close to it in the middle of their way.)
+     */
+    private void rim(List<Ray> chain, double spacing) {
+        int m = chain.size();
+        java.util.Arrays.fill(near, -1);
+        for (int j = 0; j < m; j++) {
+            Ray r = chain.get(j);
+            // (further from the viewer the sheet has but every second to fourth path)
+            for (int step = 1; step <= 4; step++) {
+                if (j % step != 0) continue;
+                Ray b = chain.get(Math.min(m - 1, j + step));
+                int n = 1 + (int) (1.5 * Math.hypot(b.x[0] - r.x[0], b.z[0] - r.z[0]));
+                for (int q = 0; q < n; q++) mark(r.x[0] + (b.x[0] - r.x[0]) * q / n, r.z[0] + (b.z[0] - r.z[0]) * q / n);
+            }
+            if (j == 0 || j == m - 1) for (int k = 0; k <= r.shore; k++) mark(r.x[k], r.z[k]);
+        }
+        for (int j = 0; j < m; j++) {
+            Ray r = chain.get(j);
+            double in = SurfMesh.smooth01(Math.min(j, m - 1 - j) * spacing / 10);
+            for (int k = 0; k <= r.shore; k++) {
+                int c = near[cell(r.x[k], r.z[k])];
+                if (c < 0) continue;
+                double at = SurfMesh.smooth01(Math.hypot(r.x[k] - markX[c], r.z[k] - markZ[c]) / RIM);
+                if (at < in) r.fade[k] = Math.min(r.fade[k], (float) (at / in));
+            }
+        }
+    }
+
+    /** Of each block the block of the border that is nearest to it, -1 where none is near; and where in it the border runs. */
+    private final int[] near = new int[N * N];
+    private final double[] markX = new double[N * N], markZ = new double[N * N];
+
+    private void mark(double x, double z) {
+        int i = Math.max(0, Math.min(N - 1, (int) Math.floor(x) - ox)), j = Math.max(0, Math.min(N - 1, (int) Math.floor(z) - oz)), c = j * N + i;
+        markX[c] = x;
+        markZ[c] = z;
+        if (near[c] == c) return;
+        int reach = (int) RIM + 2;
+        for (int v = Math.max(0, j - reach); v <= Math.min(N - 1, j + reach); v++) {
+            for (int u = Math.max(0, i - reach); u <= Math.min(N - 1, i + reach); u++) {
+                int o = near[v * N + u], du = o % N - u, dv = o / N - v;
+                if (o < 0 || (u - i) * (u - i) + (v - j) * (v - j) < du * du + dv * dv) near[v * N + u] = c;
+            }
+        }
+    }
+
+    private int cell(double x, double z) {
+        return Math.max(0, Math.min(N - 1, (int) Math.floor(z) - oz)) * N + Math.max(0, Math.min(N - 1, (int) Math.floor(x) - ox));
     }
 
     /** What the paths' parting and coming together make of the waves, summed and counted on the {@link #M} grid. */
