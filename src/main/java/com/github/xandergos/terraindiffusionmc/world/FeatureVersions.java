@@ -36,6 +36,7 @@ public final class FeatureVersions {
         changed |= WorldSlopes.setFromWorld(s);
         changed |= WorldDunes.setFromWorld(s);
         changed |= WorldBrooks.set(s.getFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING));
+        changed |= WorldDeltas.set(s.getFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH));
         WorldPatches.set(s.getFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED));
         // worlds made before the setting too: what is not built yet follows it
         WorldStructures.set(s.getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT));
@@ -51,6 +52,7 @@ public final class FeatureVersions {
         WorldSlopes.setFromConfig();
         WorldDunes.setFromConfig();
         WorldBrooks.set(WorldBrooks.CURRENT);
+        WorldDeltas.set(WorldDeltas.forNewWorld());
         WorldPatches.set(WorldPatches.CURRENT);
         WorldStructures.set(WorldStructures.pendingOrDefault());
     }
@@ -63,6 +65,7 @@ public final class FeatureVersions {
         WorldSlopes.setFromConfig();
         WorldDunes.setFromOldOption();
         WorldBrooks.set(WorldBrooks.SWINGING);
+        WorldDeltas.set(WorldDeltas.BY_MOUTH);
         WorldPatches.set(WorldPatches.SCATTERED);
         WorldStructures.set(WorldStructures.DEFAULT);
     }
@@ -75,6 +78,7 @@ public final class FeatureVersions {
         WorldSlopes.store(s);
         WorldDunes.store(s);
         s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.CURRENT);
+        s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.version());
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.CURRENT);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
     }
@@ -87,6 +91,7 @@ public final class FeatureVersions {
         WorldSlopes.store(s);
         WorldDunes.store(s);
         s.setFeatureVersion(WorldBrooks.KEY, WorldBrooks.SWINGING);
+        s.setFeatureVersion(WorldDeltas.KEY, WorldDeltas.BY_MOUTH);
         s.setFeatureVersion(WorldPatches.KEY, WorldPatches.SCATTERED);
         s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);
     }

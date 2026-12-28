@@ -30,10 +30,21 @@ import java.util.Map;
  * @param seaDist     per pixel, distance (m) to the sea ({@link Shore#FAR}: none near); null when unknown
  * @param exposure    per pixel, how open to the waves the nearest shore is (0..1, {@link Shore}); null with seaDist
  * @param highWater   per pixel, the level (m) of the spring high water there ({@link Shore#DRY}: never); null with seaDist
+ * @param delta       per pixel, how much of the ground (0..1) a river itself has built: the bars, islands and plain
+ *                    between the arms of a delta, fading over about 200 m at its edge; null when no delta is in reach
+ * @param deltaAge    per pixel, the age of that ground from 0 (the youngest bars at the mouths) to 1 (the plain at the
+ *                    delta's head), or {@link #DELTA_SILTED}; null with delta
+ * @param deltaSalt   per pixel, how salt its water is, 0 (fresh) to 1 (as the sea); null with delta
+ * @param deltaBeach  per pixel, how much of it is a strip of sand the waves built at the outer edge (0..1); null with delta
+ * @param deltaWater  per pixel, the level (m) the water of its arms and basins stands at there; null with delta
  */
 public record WaterContext(float[] riverside, float[] basin, float[] basinFloor, float[] waterNear,
                            float[] riverDist, float[] riverLevel, float[] twi, float[] till,
-                           float[] seaDist, float[] exposure, float[] highWater) {
+                           float[] seaDist, float[] exposure, float[] highWater,
+                           float[] delta, float[] deltaAge, float[] deltaSalt, float[] deltaBeach, float[] deltaWater) {
+    /** {@link #deltaAge} of an arm that silted up where trees are closing over it; set per pixel, never averaged. */
+    public static final float DELTA_SILTED = 2f;
+
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(WaterContext.class);
     private static final float RES = WorldPipelineModelConfig.nativeResolution();
     /** Widest strip (m beyond the channel edge) a river waters. */
@@ -53,6 +64,14 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         this(riverside, basin, basinFloor, waterNear, null, null, null, null, null, null, null);
     }
 
+    /** Without the ground of deltas. */
+    public WaterContext(float[] riverside, float[] basin, float[] basinFloor, float[] waterNear, float[] riverDist,
+                        float[] riverLevel, float[] twi, float[] till, float[] seaDist, float[] exposure,
+                        float[] highWater) {
+        this(riverside, basin, basinFloor, waterNear, riverDist, riverLevel, twi, till, seaDist, exposure, highWater,
+                null, null, null, null, null);
+    }
+
     /** Strip a river of half-width {@code hw} (m) waters beyond each bank (m). */
     static float strip(float hw) {
         return Math.max(60f, Math.min(STRIP_MAX, 1.5f * hw + 60f));
@@ -70,10 +89,30 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         float[][] basin = hydro != null ? basins(H, W, i0, j0, scale, hydro) : null;
         // the biomes (the only callers with a drainage network) also want the wetness and the glacial past of the ground
         float[][] topo = hydro != null ? topo(H, W, i0, j0, scale) : null;
+        float[][] delta = hydro != null && rivers != null ? delta(H, W, i0, j0, scale) : null;
+        // the mud of a large river shelters the shores round its mouth, but not where the waves have built them of its sand
+        if (delta != null && topo != null) for (int k = 0; k < topo[3].length; k++) topo[3][k] = Math.max(topo[3][k], 0.6f * delta[3][k]);
         return new WaterContext(riverside, basin != null ? basin[0] : null, basin != null ? basin[1] : null,
                 near != null ? near[0] : null, near != null ? near[1] : null, near != null ? near[2] : null,
                 topo != null ? topo[0] : null, topo != null ? topo[1] : null,
-                topo != null ? topo[2] : null, topo != null ? topo[3] : null, topo != null ? topo[4] : null);
+                topo != null ? topo[2] : null, topo != null ? topo[3] : null, topo != null ? topo[4] : null,
+                delta != null ? delta[0] : null, delta != null ? delta[1] : null, delta != null ? delta[2] : null,
+                delta != null ? delta[3] : null, delta != null ? delta[4] : null);
+    }
+
+    /** {the river's own ground, its age, its salt, its beaches, its water's level} per pixel ({@link RiverDeltas#biomes}), or null when no delta is in reach. */
+    static float[][] delta(int H, int W, int i0, int j0, int scale) {
+        WorldPipeline p = LocalTerrainProvider.livePipeline();
+        if (p == null || !RiverDeltas.on()) return null;
+        int ni0 = Math.floorDiv(i0, scale) - 1, nj0 = Math.floorDiv(j0, scale) - 1;
+        int ni1 = Math.floorDiv(i0 + H - 1, scale) + 3, nj1 = Math.floorDiv(j0 + W - 1, scale) + 3, nH = ni1 - ni0, nW = nj1 - nj0;
+        if (p.deltas().near(ni0, nj0, ni1, nj1).isEmpty()) return null;
+        float[] b = p.deltas().biomes(nH, nW, ni0, nj0, p.getElevationBeforeDeltas(ni0, nj0, ni1, nj1));
+        if (b == null) return null;
+        float[][] out = new float[5][];
+        for (int k = 0; k < 5; k++) out[k] = upsample(b, k, nH, nW, ni0, nj0, H, W, i0, j0, scale);
+        p.deltas().grown(out[1], H, W, i0, j0, scale);
+        return out;
     }
 
     /**

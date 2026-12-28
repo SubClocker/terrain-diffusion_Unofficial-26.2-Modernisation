@@ -53,6 +53,8 @@ public final class SoundPhysicsLink {
     private static boolean sought, on, theirs;
     private static double reach;
     private static long ticks, nanosHere, counted;
+    /** Counts the changed blocks near by. */
+    private static int changes;
     private static final AtomicLong nanos = new AtomicLong(), worked = new AtomicLong(), most = new AtomicLong();
 
     private SoundPhysicsLink() {
@@ -81,6 +83,11 @@ public final class SoundPhysicsLink {
      */
     static Identifier name(Identifier id) {
         return !INSTALLED || ClientSettings.soundPhysics() && (!sought || work != null) ? id : id.withPrefix("ambient.");
+    }
+
+    /** A block has changed: does it matter to a sound's way? */
+    public static void changed(ClientLevel level, BlockPos pos, BlockState old, BlockState now) {
+        if (on && at(pos.getX(), pos.getY(), pos.getZ()) && old.getCollisionShape(level, pos) != now.getCollisionShape(level, pos)) changes++;
     }
 
     static void list(PlacedSound s) {
@@ -119,8 +126,9 @@ public final class SoundPhysicsLink {
             if (!playing.isEmpty()) {   // (has a door opened or shut?)
                 PlacedSound s = playing.get((int) (ticks % playing.size()));
                 boolean hidden = s.hidden;
-                if (!s.isRelative() && s.asked >= 0) {
-                    way(mc.level, s, new Vec3(s.x(), s.y(), s.z()), ear);
+                Vec3 own = new Vec3(s.x(), s.y(), s.z());
+                if (!s.isRelative() && s.asked >= 0 && (s.looked != changes || s.eye.distanceToSqr(ear) > 0.01 || s.place.distanceToSqr(own) > 0.01)) {
+                    way(mc.level, s, own, ear);
                     s.due |= s.hidden != hidden;
                 }
             }
@@ -220,8 +228,11 @@ public final class SoundPhysicsLink {
      */
     private static Vec3 way(ClientLevel level, PlacedSound s, Vec3 own, Vec3 ear) {
         Vec3 from = clear(level, s.origin == null ? own : s.origin, ear), at = from, was = s.rays;
+        s.looked = changes;
+        s.eye = ear;
+        s.place = own;
         s.seen = 1f;
-        double least = between(level, from, ear);
+        double least = between(level, from, ear, Integer.MAX_VALUE);
         s.hidden = least > 0;
         if (least > 0 && s.wide > 0) {
             boolean one = s.spots == null;
@@ -234,7 +245,7 @@ public final class SoundPhysicsLink {
                     int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
                     if (one && level.hasChunk(bx >> 4, bz >> 4)) y = Math.max(y, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) + 1.5);
                     Vec3 q = clear(level, new Vec3(x, y, z), ear);
-                    double b = between(level, q, ear);
+                    double b = between(level, q, ear, (int) Math.ceil(least));   // (with as many walls it is no better)
                     all++;
                     boolean clear = b == 0;
                     if (clear) free++;
@@ -254,15 +265,18 @@ public final class SoundPhysicsLink {
         return at;
     }
 
-    /** Walls between two places (blocks): not leaves and living wood; doors and the like as they stand. */
-    private static int between(ClientLevel level, Vec3 a, Vec3 b) {
+    /**
+     * Walls between a sound's place and the ear (blocks): not leaves and living wood; doors and the like as they stand. Counted
+     * from the ear on, up to so many: indoors the first wall is near.
+     */
+    private static int between(ClientLevel level, Vec3 a, Vec3 b, int most) {
         double d = a.distanceTo(b);
         int n = 0, steps = (int) Math.ceil(2 * d);
-        long last = BlockPos.containing(a).asLong();
-        for (int k = 1; k < steps; k++) {
+        long own = BlockPos.containing(a).asLong(), last = own;
+        for (int k = steps - 1; k > 0 && n < most; k--) {
             double t = k / (double) steps;
             POS.set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
-            if (POS.asLong() == last) continue;
+            if (POS.asLong() == last || POS.asLong() == own) continue;
             last = POS.asLong();
             BlockState s = level.getBlockState(POS);
             if (s.isAir() || !s.blocksMotion() || s.is(BlockTags.LEAVES) || s.getBlock() instanceof BranchBlock) continue;

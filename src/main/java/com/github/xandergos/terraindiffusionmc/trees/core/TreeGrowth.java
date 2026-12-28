@@ -262,10 +262,19 @@ public final class TreeGrowth {
             default -> {
                 float to = Math.min(h - 1f, base + form.leader * (h - base));
                 trunk(to);
+                // where limbs may go off to one side at the most, as over a way, the trunk goes on up until there is room for them
+                while (to < h - 1f && top >= 0 && ny[top] + 1 > to && hemmed(nx[top], ny[top] + 1, nz[top])) trunk(to = Math.min(h - 1f, to + 1f));
                 if (form.leader < 0.45f && h > 5.5f && top > 0 && kids[top] == 0 && ny[top] + 1 > to) crotch();
                 colonise();
             }
         }
+    }
+
+    /** Whether fewer than three of the eight cells round (x, y, z) may be filled: less than beside a straight wall. */
+    private boolean hemmed(int x, int y, int z) {
+        int free = 0;
+        for (int d = 0; d < 9; d++) if (d != 4 && site.free(x + d % 3 - 1, y, z + d / 3 - 1)) free++;
+        return free < 3;
     }
 
     /**

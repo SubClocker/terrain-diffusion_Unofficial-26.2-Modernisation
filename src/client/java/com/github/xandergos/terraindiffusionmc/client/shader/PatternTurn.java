@@ -3,7 +3,7 @@ package com.github.xandergos.terraindiffusionmc.client.shader;
 /**
  * The direction of a pattern in the clouds that is drawn along a wind, turned about the player.
  *
- * <p>A shader reads such a pattern at a point's metres along and across the wind, counted from the world's origin. Turned
+ * <p>A shader reads such a pattern at a point's metres along and across the wind, counted from the {@link WorldOrigin}. Turned
  * about the origin, a pattern 7000 km from there jumps by 120 km for each degree, whenever the wind turns. So the pattern
  * is turned about the player here: each turn's shift overhead is made up for by an offset, and the pattern stays where it
  * was. The offset stays as the player moves on, so the pattern stays where it is then too.
@@ -49,6 +49,12 @@ public final class PatternTurn {
         offZ += x * (nz - dirZ) + z * (dirX - nx);
         dirX = nx;
         dirZ = nz;
+    }
+
+    /** The origin has moved, and every other pattern with it: this one begins again there, with small numbers. */
+    public void restart() {
+        offX = offZ = 0;
+        known = false;
     }
 
     /** Metres along the pattern of a point (x, z) of the layer's air, as the shader has it (td_turn). */

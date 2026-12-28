@@ -18,6 +18,7 @@
     "LevelWeatherMixin",
     "LivingEntityWindMixin",
     "AcquirePoiBedMixin",
+    "PoiSearchMixin",
     "MinecraftServerMixin",
     "SleepInBedMixin",
     "NoiseBasedChunkGeneratorMixin",
