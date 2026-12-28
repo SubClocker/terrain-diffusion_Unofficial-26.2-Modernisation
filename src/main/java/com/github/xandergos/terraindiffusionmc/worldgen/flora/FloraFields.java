@@ -47,7 +47,7 @@ final class FloraFields {
     /** Topographic wetness index ln(a / tan&beta;) and ln(heat load / heat load of level ground) (see {@link TopoIndex}). */
     final float[] twi, heat;
     final TDBiome[] biome;
-    /** On the islets of an atoll how thick trees and shrubs may stand, 1 (none) to 100; 0 elsewhere. Null where no islet lies. */
+    /** On an atoll how thick trees and shrubs may stand, 1 (none: beach and reef) to 100; 0 everywhere else. Null where no atoll lies. */
     byte[] islet;
     /**
      * Vegetation zone of the column ({@link FloraZones}), the other zone met within {@link #ZR} blocks (the same
@@ -352,11 +352,11 @@ final class FloraFields {
                 elev[k] = eCol;
                 tpiS[k] = tpi;
                 coast[k] = sea;
-                int shore = d.shore == null ? 0 : d.shore[lz * d.width + lx];
-                if (CoastStep.zone(shore) == CoastStep.ISLET) {
+                int zone = d.shore == null ? 0 : CoastStep.zone(d.shore[lz * d.width + lx]);
+                if (zone == CoastStep.ISLET || zone >= CoastStep.REEF_FRONT && zone <= CoastStep.REEF_FLOOR) {
                     if (islet == null) islet = new byte[N * N];
-                    // the beach stays bare, 40 m from the shore they stand as thick as they can
-                    islet[k] = (byte) (1 + Math.round(99 * clamp((CoastStep.distBlocks(shore) * mpb - 10f) / 30f, 0f, 1f)));
+                    // nothing stands in the water of the reef, the beach stays bare, and 40 m from the shore they stand as thick as they can
+                    islet[k] = zone != CoastStep.ISLET ? 1 : (byte) (1 + Math.round(99 * clamp((CoastStep.distBlocks(d.shore[lz * d.width + lx]) * mpb - 10f) / 30f, 0f, 1f)));
                 }
                 rockP[k] = smooth(0.8f, 1.1f, sl);
                 expo[k] = clamp(tpi / R, 0f, 1f) * clamp(sea * 4f + (eCol > 1500f ? 0.5f : 0f), 0f, 1f);
