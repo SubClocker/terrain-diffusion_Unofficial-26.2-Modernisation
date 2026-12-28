@@ -195,28 +195,9 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
     }
     if (!f.on && !raised || level < 0.3) return false;
     float over = f.foot + 0.5, step = 0.25 / level, t = 0.0;
-    if (side.y > 0.5 && y < f.lip - 0.4) {
-        // (the pool: in a corner that the sheet fills it lies behind it, and would end in the corners of the blocks)
-        if (scene.y > -0.05 || y > f.foot + 0.3 || y < f.foot - 0.3) return false;
-        float s = td_fall_sheet(scene.xz, over) - TD_FALL_EDGE;
-        if (s <= 0.0 || dot(td_fall_slope(scene.xz, over), scene.xz) <= 0.0) return false;   // (nor does it from behind the fall)
-        for (int i = 0; i < 6 && t > step - 0.95; i++) {
-            float s1 = td_fall_sheet(scene.xz * (1.0 + t - step), over) - TD_FALL_EDGE;
-            if (s1 < 0.0) {
-                td_fall_scene = scene * (1.0 + t - step * s / (s - s1));
-                vec2 slope = td_fall_slope(td_fall_scene.xz, over);
-                if (eye + td_fall_scene.y > f.lip || dot(slope, slope) <= 1e-4) return false;
-                td_fall_lip = 0.0;
-                td_fall_side = -normalize(vec3(slope.x, 0.0, slope.y));
-                td_fall_here = f;
-                td_fall_found = true;
-                return false;
-            }
-            t -= step;
-            s = s1;
-        }
-        return false;
-    }
+    // (the pool: in a corner that the sheet fills it lies behind it, and would end in the corners of the blocks)
+    bool pool = side.y > 0.5 && y < f.lip - 0.4;
+    if (pool && (scene.y > -0.05 || abs(y - f.foot) > 0.3)) return false;
     // (over a step of one block the game lets water run out for a block, which the map does not know of: the sheet hangs behind it)
     bool runs = y > td_fall_top(own, y) + 0.05 && y < f.lip + 0.02;
     // (so far over the lip that not even the nearest place looked at below lies under it)
@@ -236,27 +217,27 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
         }
     }
     float s = td_fall_sheet(scene.xz, over) - TD_FALL_EDGE;
-    bool end = false;
+    bool end = false, met = false;
     if (s >= 0.0) {
-        if (side.y > 0.5) {
+        if (side.y > 0.5 && !pool) {
             td_fall_from = td_fall_blocks(s + TD_FALL_EDGE);
             td_fall_lip = max(td_fall_lip, td_fall_brink(td_fall_from));
             return false;
         }
         // (the sheet lies before this side: back to where the sight comes into it; but where no river is before it, by a bank
         // that ends lower down, the side is the sheet's own end)
-        end = td_fall_texel(scene.xz + 0.5 * side.xz).w < 0.5;
+        end = !pool && td_fall_texel(scene.xz + 0.5 * side.xz).w < 0.5;
         for (int i = 0; i < 6 && t > step - 0.95 && !end; i++) {
             float s1 = td_fall_sheet(scene.xz * (1.0 + t - step), over) - TD_FALL_EDGE;
-            if (s1 < 0.0) {
+            met = s1 < 0.0;
+            if (met) {
                 t -= step * s / (s - s1);
                 break;
             }
             t -= step;
             s = s1;
         }
-    } else {
-        bool met = false;
+    } else if (!pool) {
         for (int i = 0; i < (runs ? 11 : 6); i++) {
             float s1 = td_fall_sheet(scene.xz * (1.0 + t + step), over) - TD_FALL_EDGE;
             t += s1 >= 0.0 ? step * s / (s - s1) : step;
@@ -276,13 +257,14 @@ bool td_fall_hidden(vec3 scene, vec3 side, bool in_air) {
         }
         if (!met) return true;
     }
-    td_fall_lip = 0.0;
+    if (pool && (!met || scene.y * (1.0 + t) > f.lip - eye)) return false;
     td_fall_scene = scene * (1.0 + t);
     if (eye < f.lip && td_fall_scene.y > f.lip - eye) return true;   // (over the lip and away)
     td_fall_scene.y = min(td_fall_scene.y, f.lip - eye);
     vec2 slope = end ? vec2(0.0) : td_fall_slope(td_fall_scene.xz, over);
     td_fall_side = dot(slope, slope) > 1e-4 ? -normalize(vec3(slope.x, 0.0, slope.y)) : side;
-    if (abs(td_fall_side.y) > 0.5) return false;
+    if (abs(td_fall_side.y) > 0.5 || pool && dot(slope, scene.xz) <= 0.0) return false;   // (nor the pool from behind the fall)
+    td_fall_lip = 0.0;
     td_fall_here = f;
     td_fall_found = true;
     return false;
