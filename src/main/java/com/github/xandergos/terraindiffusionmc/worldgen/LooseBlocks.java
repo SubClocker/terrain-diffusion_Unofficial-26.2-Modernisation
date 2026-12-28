@@ -17,6 +17,9 @@ import net.minecraft.world.level.levelgen.DensityFunction;
  *
  * <p>Pieces that cross a chunk border are followed into the next chunk on the terrain's own density, so both chunks
  * find the same piece and take away their part of it.
+ *
+ * <p>A single block that sticks out of a face, held by one neighbour at its side and nothing else, falls too: nothing can
+ * hang on it, so it is taken away without looking further.
  */
 public final class LooseBlocks {
     private LooseBlocks() {
@@ -45,12 +48,23 @@ public final class LooseBlocks {
         }
         if (lo > hi) return;
         Scan s = new Scan(chunk, x0, z0, lo - 1, hi + 1);
+        final boolean single = com.github.xandergos.terraindiffusionmc.world.WorldShapes.measured();
+        int[] knobs = new int[16];
+        int n = 0;
         for (int k = 0; k < 256; k++) {
             for (int y = from[k]; y <= to[k]; y++) {
+                byte b = s.at(k & 15, y, k >> 4);
+                if (b == OPEN || s.at(k & 15, y - 1, k >> 4) != OPEN) continue;
                 // the lowest block of a loose piece has nothing under it
-                if (s.at(k & 15, y, k >> 4) == ROCK && s.at(k & 15, y - 1, k >> 4) == OPEN) s.follow(k & 15, y, k >> 4);
+                if (b == ROCK) s.follow(k & 15, y, k >> 4);
+                if (single && s.knob(k & 15, y, k >> 4)) {
+                    if (n == knobs.length) knobs = java.util.Arrays.copyOf(knobs, 2 * n);
+                    knobs[n++] = (y - s.lo) << 8 | k;
+                }
             }
         }
+        // only now, so that each is judged by the face as it was, on both sides of a chunk border alike
+        for (int i = 0; i < n; i++) s.take(knobs[i] & 15, (knobs[i] >> 8) + s.lo, (knobs[i] >> 4) & 15);
     }
 
     private static final class Scan {
@@ -88,6 +102,18 @@ public final class LooseBlocks {
             return b;
         }
 
+        /** Whether a block with nothing under it has nothing over it either and a single neighbour at its sides. */
+        boolean knob(int x, int y, int z) {
+            if (at(x, y, z) == OPEN || at(x, y + 1, z) != OPEN) return false;
+            int sides = 0;
+            for (int d = 1; d < 5 && sides < 2; d++) if (at(x + DX[d], y, z + DZ[d]) != OPEN) sides++;
+            return sides == 1;
+        }
+
+        void take(int x, int y, int z) {
+            chunk.setBlockState(p.set(x0 + x, y, z0 + z), y < sea ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState());
+        }
+
         /** Follows the piece a block belongs to: takes it away if it ends, else marks it as held. */
         void follow(int x, int y, int z) {
             int n = 1;
@@ -120,10 +146,7 @@ public final class LooseBlocks {
             for (int i = 0; i < n; i++) {
                 if (((px[i] | pz[i]) & ~15) != 0) continue;
                 state[(py[i] - lo) << 8 | pz[i] << 4 | px[i]] = held ? HELD : OPEN;
-                if (!held) {
-                    chunk.setBlockState(p.set(x0 + px[i], py[i], z0 + pz[i]),
-                            py[i] < sea ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState());
-                }
+                if (!held) take(px[i], py[i], pz[i]);
             }
         }
     }

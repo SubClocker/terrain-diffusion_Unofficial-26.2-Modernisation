@@ -96,6 +96,8 @@ public final class WorldCachesCheck {
                 "village.Homestead.NONE", "village.Land.NONE", "village.LightStand.NONE", "village.LoneBridges.NONE", "village.Monasteries.NO_SITE",
                 "village.Overlay$Baked.NONE", "village.RoadTile.EMPTY", "village.Trades$Marks.NONE", "body.HeatSources$Result.NONE",
                 "explorer.ExplorerSettlements$Eyes.ALL");
+        not("holds nothing: weak on both sides, an entry goes with the last chunk section that is of it",
+                "world.SharedContents.BY_VALUE");
         not("says itself which world it is of; another one at every change of world",
                 "village.Home.now", "village.SettlementIndex.MAKING");
         not("of the world that is open: set when it is opened, and taken away when it is closed",
@@ -211,7 +213,8 @@ public final class WorldCachesCheck {
         List<String> bad = new ArrayList<>();
         TreeSet<String> used = new TreeSet<>();
         int seen = 0, emptied = 0;
-        List<String> closed = new ArrayList<>(), full = new ArrayList<>();
+        List<String> closed = new ArrayList<>(), full = new ArrayList<>(), stores = new ArrayList<>();
+        long most = 0;
         List<String> names = names();
         for (String n : names) {
             Class<?> c = Class.forName(n, false, WorldCachesCheck.class.getClassLoader());
@@ -231,8 +234,13 @@ public final class WorldCachesCheck {
                     bad.add(name + ": not to be looked at without the game (" + e + ")");
                     continue;
                 }
-                if (WorldCaches.knows(c, f.getName(), v)) emptied++;
-                else if (v == null || !fixed(v)) bad.add(name + ": " + f.getType().getSimpleName());
+                if (WorldCaches.knows(c, f.getName(), v)) {
+                    emptied++;
+                    if (v instanceof ByteStore<?, ?> b) {
+                        stores.add(name + " " + (b.most() >> 20));
+                        most += b.most();
+                    }
+                } else if (v == null || !fixed(v)) bad.add(name + ": " + f.getType().getSimpleName());
                 else (v instanceof Object[] ? full : closed).add(name);
             }
         }
@@ -241,6 +249,7 @@ public final class WorldCachesCheck {
         village(bad);
         out.println(names.size() + " classes, " + seen + " static fields that can hold something: " + emptied + " emptied at a change of world, "
                 + used.size() + " that need not be, " + closed.size() + " that nothing can be added to, " + full.size() + " full tables");
+        out.println("  of the emptied, those of a fixed size in MB: " + stores + ", " + (most >> 20) + " in all");
         if (Boolean.getBoolean("worldcaches.all")) {
             out.println("  nothing can be added to: " + closed);
             out.println("  full tables: " + full);
@@ -359,5 +368,15 @@ public final class WorldCachesCheck {
         if (!m.isEmpty()) bad.add("work of the last world is kept in the next one");
         WorldCaches.put(m, 2, "of the second world", WorldCaches.number());
         if (m.size() != 1) bad.add("WorldCaches.put keeps nothing after a change of world");
+        // a store of so many bytes: never more than that, of all things the ones asked for last, and nothing after a change of world
+        ByteStore<Integer, float[]> store = WorldCaches.kept(new ByteStore<>(100_000, a -> 4L * a.length));
+        for (int i = 0; i < 100; i++) {
+            store.put(i, new float[i == 60 ? 5_000 : 1_000]);
+            store.get(0);
+            if (store.bytes() > store.most()) bad.add("ByteStore holds more than it may, after entry " + i);
+        }
+        if (store.size() != 24 || !store.containsKey(0) || store.containsKey(50) || !store.containsKey(99)) bad.add("ByteStore keeps " + store.keySet());
+        WorldCaches.empty();
+        if (!store.isEmpty() || store.bytes() != 0) bad.add("ByteStore: something is left after a change of world");
     }
 }

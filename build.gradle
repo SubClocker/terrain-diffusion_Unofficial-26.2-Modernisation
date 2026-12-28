@@ -391,6 +391,57 @@ def worldCachesCheck = tasks.register('worldCachesCheck', JavaExec) {
 }
 check.dependsOn worldCachesCheck
 
+// A random number read from the bits of a hash must reach from 0 to 1: a shift may not take the bits it is made of (a second; see the class).
+def drawBitsCheck = tasks.register('drawBitsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a random draw is left with too few bits of its hash.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.DrawBitsCheck'
+    args 'src/main/java', 'src/client/java'
+    maxHeapSize = '128m'
+}
+check.dependsOn drawBitsCheck
+
+// The scree of worlds made up to preview 38 may not change: what they generate later must meet what they have (a few seconds; see the class).
+def talusBeforeCheck = tasks.register('talusBeforeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the scree of worlds made up to preview 38 is not what it was.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.TalusBeforeCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn talusBeforeCheck
+
+// The scree asks for the hills only where a cliff can send something to the tile: that may not change what comes out (some seconds; see the class).
+def talusLookCheck = tasks.register('talusLookCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the scree of a tile is not the same without the ground it is said not to depend on.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.TalusLookCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn talusLookCheck
+
+// What is looked up once for many blocks, or passed over because something else is nearer, is what each block would have got by itself (a second; see the class).
+def shortWaysCheck = tasks.register('shortWaysCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when provinces, rivers or joints come out otherwise by the short ways than block by block.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.ShortWaysCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn shortWaysCheck
+
+// Single blocks and shafts on walls are mended, wider shapes, banks and stacks in the sea are not, and tiles agree (a second; see the class).
+def singleBlocksCheck = tasks.register('singleBlocksCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the step that mends single blocks changes what it must not, or depends on the tile.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.SingleBlocksCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn singleBlocksCheck
+
 // The planet's map kept in a world's folder: what its key and its file must know (a second or two; see the class).
 def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
     group = 'verification'
@@ -400,6 +451,16 @@ def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
     maxHeapSize = '256m'
 }
 check.dependsOn keptPlanetCheck
+
+// The short way of numbering a section's blocks for the file against the game's own (a second or two; see the class).
+def sectionIdsCheck = tasks.register('sectionIdsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a chunk section is not saved as the game saves it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.SectionIdsCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn sectionIdsCheck
 
 // The upper edge of the falls, on the faces the game's own renderer makes of a river's water (ten seconds; see the class).
 def fallCornersCheck = tasks.register('fallCornersCheck', JavaExec) {
@@ -518,6 +579,16 @@ def worldKeysCheck = tasks.register('worldKeysCheck', JavaExec) {
     doFirst { folder.deleteDir(); folder.mkdirs() }   // (as above)
 }
 check.dependsOn worldKeysCheck
+
+// A world that is closed holds only a few chunks in their stored form at once, and all of them get into the files (see the class).
+def closingBrakeCheck = tasks.register('closingBrakeCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the brake on the saving of a world that is closed loses a chunk or holds somebody up for good.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.ClosingBrakeCheck'
+    maxHeapSize = '500m'
+}
+check.dependsOn closingBrakeCheck
 
 tasks.register('generateModelAssetManifest') {
     inputs.property('modelRepositorySlug', modelRepositorySlug)

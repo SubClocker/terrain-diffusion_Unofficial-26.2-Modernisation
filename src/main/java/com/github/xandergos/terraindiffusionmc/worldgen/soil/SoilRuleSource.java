@@ -12,6 +12,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.SurfaceRules;
 
+import java.lang.ref.WeakReference;
+
 /**
  * Surface rule {@code terrain-diffusion-mc:soil}: wraps one of a biome's ground rules and, in worlds
  * with soil version 1 ({@link WorldSoils}), replaces generic soil with the column's soil profile
@@ -86,6 +88,11 @@ public final class SoilRuleSource extends SurfaceRules {
 
     private static final class Slot {
         SoilColumn column;
+        /**
+         * The pass over a chunk that the note is from. Weak: the thread keeps its note for as long as it lives, and the pass
+         * leads to all the land round the chunk, also of a world that was closed since.
+         */
+        WeakReference<Object> pass = new WeakReference<>(null);
         int state;
     }
 
@@ -110,9 +117,9 @@ public final class SoilRuleSource extends SurfaceRules {
             BlockState b = inner.tryApply(x, y, z);
             Slot s = slot;
             SoilColumn c = s.column;
-            if (c == null || c.x != x || c.z != z || c.pass != pass) {
+            if (c == null || c.x != x || c.z != z || !s.pass.refersTo(pass)) {
                 c = new SoilColumn(x, z);
-                c.pass = pass;
+                if (!s.pass.refersTo(pass)) s.pass = new WeakReference<>(pass);
                 s.column = c;
                 s.state = FRESH;
             }

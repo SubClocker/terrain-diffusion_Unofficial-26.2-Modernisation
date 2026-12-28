@@ -91,11 +91,15 @@ relief. Valley glaciers flow down their trough axes; ice caps down their slopes.
 
 Only inside the former ice extent (before, this fine relief followed today's temperature):
 
-- **Hummocky moraine** (dead-ice topography): rounded mounds about 50 m across and up to ~5 m high, with sharper
-  hollows, on the valley tongues below the ELA and in a belt 0.3–2.5 km (fading out by 4 km) inside the ice-sheet
-  margin; a weaker ground-moraine undulation (30 %) over the rest of the ice-sheet bed; and on the moraines themselves.
+- **Hummocky moraine** (dead-ice topography): low mounds some 95 m apart, 0.6 m high, with hollows between them less than
+  half as deep, on the valley tongues below the ELA and in a belt 0.3–2.5 km (fading out by 4 km) inside the ice-sheet
+  margin; weaker (30 %) over the rest of the ice-sheet bed, and on the moraines themselves. In rare **fields of dead ice**,
+  on some 3 to 6 % of that ground, the mounds are 2.2 m high and the hollows as deep.
 - **Kettle holes**, where blocks of buried ice melted out: round bowls 25–90 m across and up to 7 m deep, in the same
-  belt and on the tongues.
+  belt and on the tongues. In most regions there are one or two to the km², in the fields of dead ice some 17 to 40.
+
+How often they stand was counted on real ground: see "Hollows and mounds of flat ground" in [[Hills and Cliffs]]. Worlds made
+up to preview 38 keep the older ones, up to 5 m high every 50 m.
 
 These are part of the block-scale relief (worlds with detailed relief).
 
