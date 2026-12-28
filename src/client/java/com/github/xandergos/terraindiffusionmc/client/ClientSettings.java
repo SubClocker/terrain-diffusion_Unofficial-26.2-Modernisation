@@ -569,7 +569,7 @@ public final class ClientSettings {
         }
     }
 
-    private static RiverWakes riverWakes = RiverWakes.FAR;
+    private static RiverWakes riverWakes = RiverWakes.NEAR;
     private static boolean cloudShadows = true;
     /** In a patched Photon, the weather's clouds replace Photon's own while the weather is on. */
     private static boolean cloudReplacePack = true;
