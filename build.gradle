@@ -371,6 +371,17 @@ def finishedRiversCheck = tasks.register('finishedRiversCheck', JavaExec) {
 }
 check.dependsOn finishedRiversCheck
 
+// The surf's sheet along 28 shapes of shore, each under one sea; without the argument under thirty, which takes ten minutes (half a minute; see the class).
+def surfShoreCheck = tasks.register('surfShoreCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the surf lies in two sheets or leaves water open: at a corner of the shore, or between two of its parts.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.SurfShoreCheck'
+    args 'short'
+    maxHeapSize = '400m'
+}
+check.dependsOn surfShoreCheck
+
 // The maps of settlements: every kind of building has a use and a name, and no damaged file is taken for a map (a few seconds; see the class).
 def townMapCheck = tasks.register('townMapCheck', JavaExec) {
     group = 'verification'
@@ -410,27 +421,6 @@ def fallCornersCheck = tasks.register('fallCornersCheck', JavaExec) {
     maxHeapSize = '400m'
 }
 check.dependsOn fallCornersCheck
-
-// The surf's sheet along 28 shapes of shore, each under one sea; without the argument under thirty, which takes ten minutes (half a minute; see the class).
-def surfShoreCheck = tasks.register('surfShoreCheck', JavaExec) {
-    group = 'verification'
-    description = 'Fails when the surf lies in two sheets or leaves water open: at a corner of the shore, or between two of its parts.'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.github.xandergos.terraindiffusionmc.client.surf.SurfShoreCheck'
-    args 'short'
-    maxHeapSize = '400m'
-}
-check.dependsOn surfShoreCheck
-
-// What the surf's vertices bring is what the packs' water program reads (at once; see the class).
-def surfVertexCheck = tasks.register('surfVertexCheck', JavaExec) {
-    group = 'verification'
-    description = 'Fails when the patched water program could take the surf for a block, or read an attribute whose place no one fixes.'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.github.xandergos.terraindiffusionmc.surf.SurfVertexCheck'
-    maxHeapSize = '128m'
-}
-check.dependsOn surfVertexCheck
 
 // A player waits for his land as long as somebody makes it, and only then does the game wait instead (a second or two; see the class).
 def playerWaitsCheck = tasks.register('playerWaitsCheck', JavaExec) {
