@@ -121,8 +121,11 @@ these biomes needs a warm summer any more.
 
 Things that follow the same field automatically: **black sand** on volcanic coasts and near young centres, **andosols**
 in humid volcanic country, the **fertile volcanic soil** bonus for farms, the volcanic **strata** (thick lobed
-flows), and the explorer's **Surface rock** layer (**Rock provinces (rough)** where the rock has a history). In new worlds whose rock has a history the strata follow that history: young
-volcanoes lay lava and ash there too, but old volcanic ground and floods of basalt mostly lie on other rock (see [[Geology]]).
+flows), and the explorer's **Surface rock** layer (**Rock provinces (rough)** where the rock has a history) and its
+**Volcanoes** layer. The explorer calls a volcano *Mount …* only where the finished land has a mountain: the planet's map
+asks the terrain model for a cone, but the model makes its own ground of that, sometimes a ridge or the side of a valley.
+In new worlds whose rock has a history the strata follow that history: young volcanoes lay lava and ash there too, but old
+volcanic ground and floods of basalt mostly lie on other rock (see [[Geology]]).
 
 ## Endless worlds
 

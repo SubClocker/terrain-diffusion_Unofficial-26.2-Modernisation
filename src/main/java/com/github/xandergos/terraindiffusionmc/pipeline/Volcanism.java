@@ -64,7 +64,7 @@ public final class Volcanism {
     public enum Kind { NONE, ARC, RIFT, HOTSPOT, FLOOD_BASALT, OLD }
 
     private static final Kind[] KINDS = Kind.values();
-    static final byte K_NONE = 0, K_ARC = 1, K_RIFT = 2, K_HOT = 3, K_FLOOD = 4, K_OLD = 5;
+    public static final byte K_NONE = 0, K_ARC = 1, K_RIFT = 2, K_HOT = 3, K_FLOOD = 4, K_OLD = 5;
 
     /** Distance (km) reported where no young centre is near. */
     public static final float FAR_KM = 2000f;

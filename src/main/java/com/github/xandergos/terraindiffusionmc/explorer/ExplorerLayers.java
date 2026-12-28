@@ -116,7 +116,7 @@ final class ExplorerLayers {
                     "server", "server", "raster", TE, false, 0.6, false),
             new Layer("seafloor_age", "Ocean-floor age", "Geology", "Age of the oceanic crust, young at the ridges.",
                     "server", "server", "raster", TE, false, 0.85, false),
-            new Layer("hazards", "Volcanoes & seismic hazard", "Geology", "Arc volcanoes over subduction zones, rift volcanoes on land ridges, and a seismic hazard index from the distance to plate boundaries and their rates (a heuristic).",
+            new Layer("hazards", "Volcanoes & seismic hazard", "Geology", "The game's volcanoes, a full sign with a name where the land really has a mountain and a hollow one elsewhere, and a seismic hazard index from the distance to plate boundaries and their rates (a heuristic).",
                     "server", "server", "raster", TE | FE, false, 0.75, false),
             // ---- Human
             new Layer("villages", "Villages and roads", "Human", "The world's settlements, larger signs for larger places, the roads between them, lighthouses and beacons on the coasts, monasteries and castles. Also where nobody has been: that land is surveyed while you look at it (hatched until then), and a place there is possible, not certain.",
@@ -342,8 +342,9 @@ final class ExplorerLayers {
                     : "The thicker the line, the wider the river: the game's own rivers, worked out for the areas you look at.");
             case "hazards" -> {
                 ramp(m, "Seismic hazard index", ExplorerPaint.HAZARD, 0, 1, new double[]{0, 0.5, 1}, "");
-                m.put("items", new Object[]{new String[]{"▲ Arc volcano", "#c0392b"}, new String[]{"▲ Rift volcano", "#e67e22"}});
-                m.put("note", "A heuristic from the distance to plate boundaries and their rates, not a hazard model.");
+                m.put("items", new Object[]{new String[]{"▲ Arc volcano", "#c0392b"}, new String[]{"▲ Rift volcano", "#e67e22"},
+                        new String[]{"▲ Hotspot volcano", "#a23fa8"}});
+                m.put("note", "△ Volcanic ground: no mountain there, or its land has not been looked at yet. The hazard index is a heuristic from the distance to plate boundaries and their rates, not a hazard model.");
             }
             default -> { return null; }
         }
