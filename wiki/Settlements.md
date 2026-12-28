@@ -39,7 +39,8 @@ ground once the land around it is made.
   board bears the name of the place.
 - **Not among dunes.** Nothing is founded where more than 2 m of sand has blown up, or in the middle of a sand sea: from 15 to 30
   percent of dunes in the land round a place (about 120 blocks each way at scale 8) its worth falls to nothing. The edge of
-  the sand and a plain with single dunes are kept. These numbers are the mod's own assumptions.
+  the sand and a plain with single dunes are kept. These numbers are the mod's own assumptions. A village given up in the
+  sand leaves its crossroads, with a resting place. One that is on record in an older world stays where it is.
 - Buildings never stand in water, on cliffs or cut more than 3 blocks into a slope (6 for root cellars, which are dug
   into it).
 - **Neighbours** keep apart: each settlement may only move on its own side of the half-way line to the next one.
