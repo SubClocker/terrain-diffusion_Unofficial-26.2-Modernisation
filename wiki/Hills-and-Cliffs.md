@@ -18,7 +18,8 @@ and great faces and sharper rims of rock walls, the stronger ledges of sandstone
 In a world made before, villages, roads and brooks stand on the ground as it was, and a cliff would change in
 the middle where the generated land ends. So such a world keeps the older shapes everywhere, also in land it generates
 later (`feature_versions`, key `shapes`). The page *This World* of the
-mod's settings tells which of the two an open world has ("Shapes of Cliffs and Flat Ground": new or as before). To see a place you know with the new shapes, make a new world with the same seed.
+mod's settings tells which of them an open world has ("Shapes of Cliffs and Flat Ground"). To see a place you know with the new shapes, make a new world with the same seed.
+The [calmer rock walls](#calmer-rock-walls) are newer still: only worlds made with preview 40 or later can have them.
 
 ---
 
@@ -207,6 +208,26 @@ block thick are no longer left standing (see [Fins](#no-more-fins)).
 **Talus.** The rockfall model of [[Scree and Talus]] gets the cliffs and benches too, so each cliff has its own scree below
 it, and it lies on the bench that caught it. The scree is as thick as the wall is high, the climate frosty and moist, and the
 rock hard: it leans on the foot of the wall as a slope of some 34°, higher where a chute ends.
+
+### Calmer rock walls
+
+Seen in blocks, most real walls of granite are restless: of the blocks of a wall, one column in three has a height of its own.
+One real wall in four is calmer, with one column in five at most. New worlds (preview 40 and later) make the steep walls of rock
+without beds like that quarter, since the restless ones look untidy as blocks. **This is a choice for the eye and no gain in truth.** To have the walls as
+most real ones are, set `worldgen.rock_walls=measured` (page *Land & Rivers*: "Rock Walls") before you create the world.
+
+Two sets of upright joints at right angles cut the rock into pieces some 9 m wide. In six pieces of ten each row stands at one
+height, that of the ground at its middle, so the piece is a slab with straight edges; the other four stay as they were. A wall
+that runs aslant to both sets becomes a row of corners.
+
+Two things are not as in nature. The joints turn from place to place, but by no more than 10° from the lines of the blocks: faces
+that run across the corners of the blocks come out as pillars one block wide, whatever is done. And the share of calm pieces is six
+in ten everywhere, while real walls are calm in some places and restless in others.
+
+- **Slope.** Below 40° no block changes. From 40 to 50° the share of calm pieces grows from none to all that ever are. Above
+  50° it stays the same; above 65° nothing was measured, and the rule simply goes on.
+- **Rock.** Only rock without beds: granite, gneiss and the like. Beds of sandstone, limestone and shale keep their ledges.
+- **By the water, and for scree,** everything stays as it is.
 
 ## Rock knobs where the ice was
 
