@@ -403,7 +403,10 @@ Where a river reaches the open sea:
   was, and widens only behind it, no faster than an estuary does at its steepest (from one to three times its width over a kilometre,
   or over eight channel widths where that is more). A river that has little way left behind the edge ends in a narrower mouth. In older worlds
   the two sides of such an edge do not fit: one river in 73 cells of real ground was 968 m wide on one side and 394 m on the other,
-  with a wall about 80 blocks long and up to 18 blocks high (`feature_versions` key `brooks`, 3 in new worlds).
+  with a wall about 80 blocks long and up to 18 blocks high (`feature_versions` key `brooks`, 3 in new worlds). The aim for the
+  mended place was no step over two blocks along the edge that the ground beside the river does not have too (met), and no lone column
+  standing two blocks off both its neighbours in the strip where there were eleven (missed: there is one; of all strips of that size
+  and slope in the 64 tiles round it 3.4 % have at least one).
 - **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along
   a sine-generated curve (Langbein and Leopold 1966) about twelve widths long, each bend with a length and swing of its
   own, not in a straight line.
@@ -496,6 +499,11 @@ brooks (see *Bend by bend* above). And the low bank that rivers build beside the
 sea's level runs along such an edge. Worlds made with preview 39 keep what they have (`feature_versions` key `deltas`: 1 there, 2 in
 worlds of preview 39b, 3 in new worlds). In still older worlds a mouth that has its delta from preview 39 keeps it as it is, and one that is first asked for later
 gets the new form; `river_mouths.txt` holds the number of the form for each mouth.
+
+**Brooks beside that stretch.** Before its delta grew, the river there was up to three times as wide, and the brooks ended on that wider
+river's bank. In worlds made after preview 39b they run on, in bends, to the water of the river as it is. In older worlds, and at mouths decided
+before, they stop short of it: at the largest mouth looked at three brooks did, by 17, 78 and 88 blocks. A brook in a cell beside the mouth's,
+whose way on over the new land would leave its cell, runs to the large river near by for the same reason; there was one, 89 blocks off.
 
 All mouths together carry what the river brings. Where waves could carry off more than six times the river's sand it builds nothing.
 Of two mouths close together the larger river has the delta.

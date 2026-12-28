@@ -47,6 +47,8 @@ public final class RiverDelta {
     private RiverRouter.Reach laid;
     /** Whether it has the later form ({@link WorldDeltas#BENDS}): the river's last way to the first fork in bends, and brooks that wind. */
     private final boolean bends;
+    /** Whether its river widens only behind its cell's edge ({@link RiverRouter#openings}), and the brooks that ended in the wider river run on to the one that is there. */
+    private final boolean later;
     final int head;
     /** The arms, each from its fork to its end, counted as the river. */
     public final List<RiverRouter.Reach> arms = new ArrayList<>();
@@ -84,7 +86,8 @@ public final class RiverDelta {
         this.n = s.n;
         this.river = r;
         bends = form >= WorldDeltas.BENDS;
-        laid = unopened(r, WorldBrooks.mouths() || form >= WorldDeltas.MOUTHS);
+        later = WorldBrooks.mouths() || form >= WorldDeltas.MOUTHS;
+        laid = unopened(r, later);
         this.radius = radius;
         this.q = s.q;
         this.seed = s.seed;
@@ -596,7 +599,22 @@ public final class RiverDelta {
             }
             // (what led the river on from its old mouth into the sea)
             if (home && r.mouth && Math.hypot(r.i[0] - mouthI, r.j[0] - mouthJ) < 1.5f) continue;
+            int before = creeks.size();
             RiverRouter.Reach c = clipped(r, i0, j0, used, b.reaches, creeks);
+            if (c != null && later && (home || r.mouth)) {
+                List<RiverRouter.Reach> others = new ArrayList<>(b.reaches);
+                others.remove(k);
+                // (in the cells round the mouth's own only what found no way on, for it would have had to leave its cell)
+                List<RiverRouter.Reach> own = creeks.subList(before, creeks.size()), rest = creeks.subList(0, before);
+                if (home || !meets(c, others) && !meets(c, rest)) {
+                    RiverRouter.Reach on = reaching(c, i0, j0, home, others, new ArrayList<>(rest));
+                    if (on != c) {
+                        own.clear();
+                        creeks.add(on);
+                    }
+                    c = on;
+                }
+            }
             if (c != null) list.add(c == r ? cell.reaches.get(k) : c.moved(bi, bj));
         }
         for (RiverRouter.Reach a : arms) {
@@ -673,7 +691,70 @@ public final class RiverDelta {
             used[x] = true;
         }
         if (m == 0) return r;
-        int len = n + 2 * m;
+        return ledOn(r, ci, cj, m, 0f, beside, creeks);
+    }
+
+    /**
+     * A brook that ends beside the river or an arm, short of its water: its end was the bank of the river as it was, up to three times as
+     * wide towards its mouth, or a shore that lies next to an arm now. It runs on into the water. In another cell than the mouth's
+     * ({@code home}) the same goes for a large river that runs through that cell.
+     */
+    private RiverRouter.Reach reaching(RiverRouter.Reach r, float i0, float j0, boolean home, List<RiverRouter.Reach> beside, List<RiverRouter.Reach> creeks) {
+        if (r.kind == RiverRouter.OXBOW || r.discharge == null || r.n < 2) return r;
+        float i = r.i[r.n - 1], j = r.j[r.n - 1];
+        float[] was = beside(river, river.n, i, j);
+        float most = 3f * was[3];
+        if (!home || was[0] > RES) {
+            if (!r.mouth || i < li || j < lj || i > li + n * px || j > lj + n * px) return r;
+            float e = at(shore, i - li, j - lj);   // (metres from there to water)
+            if (e <= 0f) return r;
+            most = 2f * e + RES;
+        }
+        float[] to = home && head >= 1 ? beside(laid, head + 1, i, j) : null;
+        for (RiverRouter.Reach a : beside) {
+            if (home || a.kind == RiverRouter.OXBOW || a.discharge == null || a.discharge[0] < RiverRouter.DELTA_MIN_Q) continue;
+            float[] o = beside(a, a.n, i, j);
+            if (to == null || o[0] < to[0]) to = o;
+        }
+        for (RiverRouter.Reach a : arms) {
+            float[] o = beside(a, a.n, i, j);
+            if (to == null || o[0] < to[0]) to = o;
+        }
+        if (to == null || to[0] <= 0f || to[0] > (home ? most : Math.min(most, 3f * to[3]))) return r;
+        // half way from the bank to the river's middle
+        float share = 0.5f * to[3] / (to[0] + to[3]), ti = to[1] + share * (i - to[1]), tj = to[2] + share * (j - to[2]), lo = 3f, hi = HydroNetwork.CELL - 3f;
+        if (ti - i0 < lo || tj - j0 < lo || ti - i0 > hi || tj - j0 > hi) return r;
+        int m = Math.max(1, Math.min(32, Math.round((to[0] + 0.5f * to[3]) / 60f)));
+        float[] ci = new float[m], cj = new float[m];
+        for (int k = 0; k < m; k++) {
+            ci[k] = i + (k + 1f) / m * (ti - i);
+            cj[k] = j + (k + 1f) / m * (tj - j);
+        }
+        return ledOn(r, ci, cj, m, Math.min(r.level[r.n - 1], to[4]), beside, creeks);
+    }
+
+    /** Whether a brook ends in one of these. */
+    private static boolean meets(RiverRouter.Reach r, List<RiverRouter.Reach> others) {
+        for (RiverRouter.Reach a : others) if (a != r && a.kind != RiverRouter.OXBOW && a.n > 1 && beside(a, a.n, r.i[r.n - 1], r.j[r.n - 1])[0] <= 0.5f * RES) return true;
+        return false;
+    }
+
+    /** The nearest of a river's first {@code m} vertices' stretches to a place: metres from its bank (less than 0 in its water), the point of its middle, its half width and its level there. */
+    private static float[] beside(RiverRouter.Reach r, int m, float i, float j) {
+        float[] best = {Float.MAX_VALUE, 0f, 0f, 0f, 0f};
+        for (int k = 0; k + 1 < m; k++) {
+            float di = r.i[k + 1] - r.i[k], dj = r.j[k + 1] - r.j[k], l2 = di * di + dj * dj;
+            float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((i - r.i[k]) * di + (j - r.j[k]) * dj) / l2)) : 0f;
+            float pi = r.i[k] + t * di, pj = r.j[k] + t * dj, hw = r.halfWidth[k] + t * (r.halfWidth[k + 1] - r.halfWidth[k]);
+            float d = (float) Math.hypot(pi - i, pj - j) * RES - hw;
+            if (d < best[0]) best = new float[]{d, pi, pj, hw, r.level[k] + t * (r.level[k + 1] - r.level[k])};
+        }
+        return best;
+    }
+
+    /** A river of a cell that goes on from its end through the {@code m} points at (ci, cj), at this level (m). */
+    private RiverRouter.Reach ledOn(RiverRouter.Reach r, float[] ci, float[] cj, int m, float level, List<RiverRouter.Reach> beside, List<RiverRouter.Reach> creeks) {
+        int n = r.n, len = n + 2 * m;
         float[] i = Arrays.copyOf(r.i, len), j = Arrays.copyOf(r.j, len);
         float pi = r.i[n - 1], pj = r.j[n - 1];
         for (int k = 0; k < m; k++) {
@@ -688,8 +769,10 @@ public final class RiverDelta {
         }
         float[] along = Arrays.copyOf(r.along, len);
         for (int k = n; k < len; k++) along[k] = along[k - 1] + (float) Math.hypot(i[k] - i[k - 1], j[k] - j[k - 1]) * RES;
-        RiverRouter.Reach o = new RiverRouter.Reach(i, j, Arrays.copyOf(r.level, len), held(r.halfWidth, n, len), held(r.depth, n, len), held(r.bank, n, len),
-                held(r.reachLimit, n, len), true, along, Arrays.copyOf(r.curvature, len), Arrays.copyOf(r.braid, len), held(r.detail, n, len));
+        float[] levels = Arrays.copyOf(r.level, len);
+        Arrays.fill(levels, n, len, level);
+        RiverRouter.Reach o = new RiverRouter.Reach(i, j, levels, held(r.halfWidth, n, len), held(r.depth, n, len), held(r.bank, n, len),
+                held(r.reachLimit, n, len), r.mouth, along, Arrays.copyOf(r.curvature, len), Arrays.copyOf(r.braid, len), held(r.detail, n, len));
         o.discharge = held(r.discharge, n, len);
         o.floor = held(r.floor, n, len);
         o.plain = held(r.plain, n, len);
@@ -699,8 +782,9 @@ public final class RiverDelta {
         if (o.cut != null) Arrays.fill(o.cut, Math.max(0, n - 6), len, 20f);
         o.kind = r.kind;
         o.meandered = r.meandered;
+        o.junction = r.junction && !r.mouth;
         if (bends) creeks.add(o = winding(o, n - 1, beside, r, creeks));
-        return narrowed(o, true);
+        return narrowed(o, r.mouth);
     }
 
     /**
@@ -728,6 +812,7 @@ public final class RiverDelta {
         // (onto the middle of another brook of the new land, not just to its edge)
         for (RiverRouter.Reach a : creeks) if (a.maxI > i0 && a.maxJ > j0 && a.minI < i1 && a.minJ < j1) all.add(river(course(a, 0, 0.01f)));
         for (RiverRouter.Reach a : arms) if (a.maxI > i0 && a.maxJ > j0 && a.minI < i1 && a.minJ < j1) all.add(river(course(a, 0, 1f)));
+        if (later && head >= 1) all.add(river(course(part(laid, head + 1, false), 0, 1f)));
         for (RiverRouter.Reach a : beside)
             if (a != self && a.kind != RiverRouter.OXBOW && !same(a) && a.maxI > i0 && a.maxJ > j0 && a.minI < i1 && a.minJ < j1) all.add(river(course(a, 0, 1f)));
         c.joins = StreamBends.near(all, 0);

@@ -143,6 +143,7 @@ public final class RiverDeltaCheck {
         if (wants(name, "ground")) rims(p, name, d);
         if (wants(name, "ground")) widths(p, name, d);
         if (wants(name, "ground")) raised(p, name, d);
+        if (wants(name, "ground")) ends(p, name, d);
         if (wants(name, "ground")) courses(p, name, d);
 
         if (wants(name, "ground")) d = ground(p, name, sand, waves, tide, all, d);
@@ -418,6 +419,77 @@ public final class RiverDeltaCheck {
                     }
                 }
         say(columns > 0 && step <= 1f, "%s: on %d columns of low land by the cells' edges what a river has raised ends in a step of %.2f m at most (at %d %d; at most 1)", name, columns, step, stepI, stepJ);
+    }
+
+    /** The brooks that ended on the bank of the river as it was, wide towards its mouth, come to the water of the one that is there. */
+    private static void ends(WorldPipeline p, String name, RiverDelta d) {
+        RiverRouter.CellRivers is = p.rivers().cell(ci, cj), was = p.rivers().before(ci, cj);
+        RiverRouter.Reach old = null, river = null;
+        for (RiverRouter.Reach r : was.reaches) if (r.mouth && r.i[r.n - 1] == d.mouthI && r.j[r.n - 1] == d.mouthJ) old = r;
+        beside(p, name, d);
+        if (old == null) {
+            say(true, "%s: its river is not in its cell", name);
+            return;
+        }
+        for (RiverRouter.Reach r : is.reaches)
+            if (r.kind != RiverDelta.ARM && !r.mouth && r.i[0] + (double) is.oi == old.i[0] + (double) was.oi && r.j[0] + (double) is.oj == old.j[0] + (double) was.oj) river = r;
+        int brooks = 0, dry = 0;
+        float most = 0f, mostI = 0f, mostJ = 0f;
+        for (RiverRouter.Reach r : is.reaches) {
+            if (r == river || r.kind == RiverDelta.ARM || r.kind == RiverRouter.OXBOW) continue;
+            float i = r.i[r.n - 1], j = r.j[r.n - 1];
+            if (bank(old, i + is.oi - was.oi, j + is.oj - was.oj) > 30f) continue;
+            float gap = river == null ? Float.MAX_VALUE : bank(river, i, j);
+            for (RiverRouter.Reach a : is.reaches) if (a != r && a != river && a.kind != RiverRouter.OXBOW) gap = Math.min(gap, bank(a, i, j));
+            brooks++;
+            if (gap <= 4f) continue;
+            dry++;
+            if (gap <= most) continue;
+            most = gap;
+            mostI = i + is.oi;
+            mostJ = j + is.oj;
+        }
+        say(dry == 0, "%s: %d brooks end by the river above its first fork, %d of them short of its water, by %.0f m at most (at %.0f %.0f)", name, brooks, dry, most, mostI, mostJ);
+    }
+
+    /** In the cells round the mouth's: no brook whose old mouth is land now ends dry beside a large river. */
+    private static void beside(WorldPipeline p, String name, RiverDelta d) {
+        int brooks = 0, dry = 0;
+        String where = "";
+        for (int a = ci - 1; a <= ci + 1; a++)
+            for (int b = cj - 1; b <= cj + 1; b++) {
+                if (a == ci && b == cj) continue;
+                RiverRouter.CellRivers is = p.rivers().cell(a, b);
+                for (RiverRouter.Reach r : is.reaches) {
+                    if (!r.mouth || r.kind == RiverDelta.ARM || r.kind == RiverRouter.OXBOW || r.discharge == null || r.discharge[0] >= 40f) continue;
+                    float i = r.i[r.n - 1], j = r.j[r.n - 1], y = i + is.oi - d.oi, x = j + is.oj - d.oj, size = d.n * d.px;
+                    if (y < 0 || x < 0 || y > size || x > size || d.at(d.shore, y, x) < 40f) continue;
+                    float large = Float.MAX_VALUE, gap = Float.MAX_VALUE;
+                    for (RiverRouter.Reach o : is.reaches) {
+                        if (o == r || o.kind == RiverRouter.OXBOW || o.n < 2) continue;
+                        float m = bank(o, i, j);
+                        gap = Math.min(gap, m);
+                        if (o.discharge != null && o.discharge[0] >= 40f && m < 3f * o.halfWidth[0]) large = Math.min(large, m);
+                    }
+                    if (large == Float.MAX_VALUE) continue;
+                    brooks++;
+                    if (gap <= 15f) continue;
+                    dry++;
+                    where += String.format(Locale.ROOT, " (%.0f %.0f, %.0f m)", i + is.oi, j + is.oj, gap);
+                }
+            }
+        say(dry == 0, "%s: in the cells round it %d brooks end on its new land near a large river, %d of them in no water%s", name, brooks, dry, where);
+    }
+
+    /** Metres from a river's bank to a place, less than 0 in its water. */
+    private static float bank(RiverRouter.Reach r, float i, float j) {
+        float best = Float.MAX_VALUE;
+        for (int k = 0; k + 1 < r.n; k++) {
+            float di = r.i[k + 1] - r.i[k], dj = r.j[k + 1] - r.j[k], l2 = di * di + dj * dj;
+            float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((i - r.i[k]) * di + (j - r.j[k]) * dj) / l2)) : 0f;
+            best = Math.min(best, (float) Math.hypot(r.i[k] + t * di - i, r.j[k] + t * dj - j) * 30f - r.halfWidth[k] - t * (r.halfWidth[k + 1] - r.halfWidth[k]));
+        }
+        return best;
     }
 
     /** Sharpest turn (degrees) of a river over half its width: a bend about one width in radius, tighter than those of rivers. */
