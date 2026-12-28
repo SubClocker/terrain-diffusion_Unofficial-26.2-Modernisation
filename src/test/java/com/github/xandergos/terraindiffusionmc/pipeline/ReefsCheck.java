@@ -131,6 +131,7 @@ public final class ReefsCheck {
                 "the one looked at: ring %.0f m, sunk %.1f m, floor %.1f m, column %.2f, row %.2f", s.shape().ring(), s.shape().sunk(), s.shape().floor(), (s.col() - 128) / 256, (s.row() - 128) / 256);
         int[] with = told(map);
         is(with[1] != without[1], "with reefs the terrain model is told something else at the volcanoes");
+        middle(map, s);
         // ---- the 30 m ground is the same from every window
         int si = (int) s.row(), sj = (int) s.col();
         Atoll atoll = Reefs.atoll(s);
@@ -174,6 +175,25 @@ public final class ReefsCheck {
         is(same == far.length, "180 km and more from the atoll the ground is that of a world without reefs");
         System.out.println(bad == 0 ? "all right" : bad + " wrong");
         System.exit(bad == 0 ? 0 : 1);
+    }
+
+    /** The reef's middle against that of its volcano on the map: the middle of the summit, which is told to lie deeper than in a world without reefs. (Whole numbers on the map are the middles of its cells.) */
+    private static void middle(PlanetMap map, Reefs.Site s) {
+        double col = s.col() / CELL - 0.5, row = s.row() / CELL - 0.5, sum = 0, x = 0, z = 0;
+        var ringed = map.orogeny.sea.ringed;
+        for (int r = -40; r <= 40; r++)
+            for (int c = -40; c <= 40; c++) {
+                map.orogeny.sea.ringed = ringed;
+                double with = map.hintElevation(col + 0.05 * c, row + 0.05 * r);
+                map.orogeny.sea.ringed = null;
+                double d = Math.abs(with - map.hintElevation(col + 0.05 * c, row + 0.05 * r));
+                sum += d;
+                x += d * 0.05 * c;
+                z += d * 0.05 * r;
+            }
+        map.orogeny.sea.ringed = ringed;
+        double off = Math.hypot(x, z) / sum;
+        is(sum > 0 && off < 0.1, "the reef's middle lies on its volcano's: %.2f of a cell of the map beside it", off);
     }
 
     /** The slope and its foot on made-up sea floors: from the terrain model there is no volcano under a ring, only flat deep sea. */
@@ -381,7 +401,7 @@ public final class ReefsCheck {
         int T = 256, bz = (int) Math.floor((s.row() + pz / 30) * scale) - T / 2, bx = (int) Math.floor((s.col() + px / 30) * scale) - T / 2;
         LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.getInstance().fetchHeightmap(bz, bx, bz + T, bx + T);
         LocalTerrainProvider.HeightmapData e = LocalTerrainProvider.getInstance().fetchHeightmap(bz + 96, bx + 64, bz + 96 + T, bx + 64 + T);
-        int differ = 0, zones = 0, low = 0, islets = 0, front = 0, wet = 0, alone = 0, dry = 0, biomes = 0, flat = 0, dense = 0, odd = 0;
+        int differ = 0, zones = 0, low = 0, islets = 0, front = 0, wet = 0, alone = 0, dry = 0, biomes = 0, flat = 0, dense = 0, odd = 0, laid = 0, beside = 0;
         for (int r = 0; r < T; r++)
             for (int c = 0; c < T; c++) {
                 int z = CoastStep.zone(d.shore[r * T + c]);
@@ -402,6 +422,12 @@ public final class ReefsCheck {
                     if (d.heightmap[r][c] >= 0) dry++;
                     if (d.biomeIds[r][c] != TDBiome.CORAL_REEF.id() && d.biomeIds[r][c] != TDBiome.CORAL_LAGOON.id()) biomes++;
                 }
+                // the ground of a block is the rule's own at the block's middle, inside the ring and on the slope near it
+                Atoll.Place at = a.place(((bx + c + 0.5) / scale - s.col()) * 30, ((bz + r + 0.5) / scale - s.row()) * 30);
+                if (at != null && at.in() > -95 && at.part() != Atoll.Part.ISLET) {
+                    laid++;
+                    if (d.heightmap[r][c] != (int) Math.floor((float) at.height())) beside++;
+                }
                 if (d.water != null && d.water[r][c] != LocalTerrainProvider.HeightmapData.NO_WATER) wet++;
                 if (r >= 96 && c >= 64) {
                     int q = r - 96, o = c - 64;
@@ -412,6 +438,7 @@ public final class ReefsCheck {
         is(islets > 20 && low == 0, "scale %d: islets stand at least a block over the water: %d of %d do not", scale, low, islets);
         is(zones > islets && (scale != 4 && scale != 8 || front > 100), "scale %d: %d blocks of reef and islet, %d on the front", scale, zones, front);
         is(flat > 100 && odd == 0 && dense > 0.02 * flat && dense < 0.4 * flat, "scale %d: of %d blocks of the flat %d lie in its dense belt, %d say nothing of their coral", scale, flat, dense, odd);
+        is(laid > 1000 && beside == 0, "scale %d: the ground of a block is the rule's at the middle of the block: not at %d of %d", scale, beside, laid);
         if (scale == 8) {
             WorldReefs.set(WorldReefs.NONE);
             is(LocalTerrainProvider.getInstance().fetchHeightmap(bz, bx, bz + T, bx + T) != d, "a kept tile is not taken for one of a world without reefs");
