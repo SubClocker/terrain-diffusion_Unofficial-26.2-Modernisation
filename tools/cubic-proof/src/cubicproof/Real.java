@@ -120,8 +120,14 @@ final class Real {
                 stand(ctx, sp, at0[0], at0[1]);
                 if (Boolean.getBoolean("td.seaviews")) { // (the pictures first: somebody waits for them; then the check of the ground they show)
                     clouds = net.minecraft.client.CloudStatus.FANCY; // as a player has them
-                    views(ctx, sp, sea(sp, at0[0], at0[1]), new String[]{"beach", "from_the_sea", "along_the_coast", "beach_low_sun"}, VIEW);
+                    double[][] spots = sea(sp, at0[0], at0[1]);
+                    lowSun(ctx, spots[3]);
+                    String[] names = {"beach", "from_the_sea", "along_the_coast", "beach_low_sun"};
+                    java.util.List<String> want = java.util.List.of(System.getProperty("td.pictures", String.join(",", names)).split(","));
+                    int[] pick = java.util.stream.IntStream.range(0, 4).filter(k -> want.contains(names[k])).toArray();
+                    views(ctx, sp, java.util.Arrays.stream(pick).mapToObj(k -> spots[k]).toArray(double[][]::new), java.util.Arrays.stream(pick).mapToObj(k -> names[k]).toArray(String[]::new), VIEW);
                     Proof.say("PICTURES of the sea are done");
+                    if (cubicproof.trace.Watch.ON) cubicproof.trace.Watch.tell();
                     if (cubicproof.trace.Trace.ON) Proof.say(cubicproof.trace.Trace.write());
                     Proof.distance(ctx, R + 1);
                     sp.getServer().runOnServer(s -> s.getPlayerList().setViewDistance(R + 1));
@@ -663,6 +669,34 @@ final class Real {
                     // the sun about 6 degrees over the sea: rising where the sea lies in the east, else setting
                     {Math.floor(ex), ground(ex, ez), Math.floor(ez), turn(0.6 * Math.signum(dx) + 0.4 * dx, 0.4 * dz), 0, dx > 0 ? 23_600 : 12_400}};
         });
+    }
+
+    /** The hour (and the turn) at which the sun of this place and season stands about 5 degrees high, as nearly over the sea as it gets. */
+    private static void lowSun(ClientGameTestContext ctx, double[] spot) {
+        double sea = Math.toRadians(spot[3]), sx = -Math.sin(sea), sz = Math.cos(sea);
+        double[] best = ctx.computeOnClient(mc -> {
+            var sky = new com.github.xandergos.terraindiffusionmc.weather.sun.CelestialFrame.Sky();
+            double phi = com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.phiAtBlock(mc.level, spot[0], spot[2]);
+            double ahead = com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.longitudeOffsetHours(mc.level, spot[0]) * com.github.xandergos.terraindiffusionmc.weather.core.SolarTime.TICKS_PER_HOUR;
+            double[] b = {-1, 0, 0, 0}, high = {-99, 0};
+            double most = -9;
+            for (int t = 0; t < 24_000; t += 50) {
+                com.github.xandergos.terraindiffusionmc.weather.sun.CelestialFrame.compute(t + ahead, phi, sky);
+                if (sky.sunAltitudeDeg > high[0]) high = new double[]{sky.sunAltitudeDeg, t};
+                if (sky.sunAltitudeDeg < 3.5 || sky.sunAltitudeDeg > 6.5) continue;
+                double over = sky.sunDir.x * sx + sky.sunDir.z * sz;
+                if (over > most) {
+                    most = over;
+                    b = new double[]{t, turn(sky.sunDir.x, sky.sunDir.z), sky.sunAltitudeDeg, over};
+                }
+            }
+            Proof.say(String.format(java.util.Locale.ROOT, "the sun here: latitude %.1f, highest %.1f degrees at %.0f ticks; ", phi, high[0], high[1]) + (b[0] < 0 ? "never between 3.5 and 6.5 degrees high" : String.format(java.util.Locale.ROOT, "%.1f degrees high at %.0f ticks, %.0f degrees beside the way to the sea", b[2], b[0], Math.toDegrees(Math.acos(Math.min(1, b[3]))))));
+            return b;
+        });
+        must(best[0] >= 0, "an hour with a low sun is found");
+        if (best[0] < 0) return;
+        spot[5] = best[0];
+        spot[3] = best[1];
     }
 
     private static int ground(double x, double z) {

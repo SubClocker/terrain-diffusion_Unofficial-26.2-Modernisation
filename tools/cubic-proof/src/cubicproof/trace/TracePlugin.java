@@ -20,7 +20,7 @@ public final class TracePlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String target, String mixin) {
-        return System.getProperty("td.trace") != null;
+        return System.getProperty(mixin.contains("Watch") ? "td.watch" : "td.trace") != null;
     }
 
     @Override
