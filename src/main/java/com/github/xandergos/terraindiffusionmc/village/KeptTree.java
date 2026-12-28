@@ -138,7 +138,8 @@ public final class KeptTree {
         return to == Things.Tree.NONE ? p : new Things.Planting(p.x(), p.y(), p.z(), to, Things.Age.GROWN, p.use(), p.room(), p.clear(), p.seed());
     }
 
-    private static final Things.Tree[] TALL = {Things.Tree.PEAR, Things.Tree.CHERRY, Things.Tree.MULBERRY, Things.Tree.LINDEN, Things.Tree.BIRCH, Things.Tree.CYPRESS, Things.Tree.PALM};
+    private static final Things.Tree[] TALL = {Things.Tree.PEAR, Things.Tree.CHERRY, Things.Tree.MULBERRY, Things.Tree.LINDEN, Things.Tree.BIRCH, Things.Tree.CYPRESS, Things.Tree.PALM,
+            Things.Tree.COCONUT, Things.Tree.SHADE, Things.Tree.ACACIA};
     private static final Things.Tree[] SLIM = {Things.Tree.POPLAR, Things.Tree.CYPRESS, Things.Tree.PEAR, Things.Tree.MULBERRY, Things.Tree.BIRCH};
 
     /** Blocks from house to house through a place, the shortest way; {@link #NARROW} or more where it is wide or open to one side. */
@@ -191,8 +192,7 @@ public final class KeptTree {
         for (int dz = -off; dz <= off; dz++) for (int dx = -off; dx <= off; dx++) if (l.at(p.x() + dx, p.z() + dz) == Layout.PLOT) return null;
         KeptTree k = new KeptTree(p);
         k.pit = pit;
-        // a loaded wagon needs four blocks; where trees stand in the paving itself awnings and signs hang beside them
-        int over = pit && !p.old() && Things.crown(p.kind(), false) > 2 ? 5 : 4;
+        // a loaded wagon needs four blocks; where trees stand in the paving itself awnings and signs hang beside them, and five stay free ({@link Layout#open})
         // the road outside is not in this layout: trees along it are pruned up so far that carts pass
         boolean pruned = p.use() == Things.Use.AVENUE && Things.crown(p.kind(), false) > 2;
         for (int dz = -R; dz <= R; dz++)
@@ -206,7 +206,7 @@ public final class KeptTree {
                 byte of = l.kind[i];
                 boolean laid = of != Layout.NONE && l.fill[i] != null, wet = t.wy[i] != Terrain.DRY && !laid;
                 if (wet && dx * dx + dz * dz <= 30) k.water = true;
-                k.column(dx, dz, wet ? t.wy[i] : laid ? (l.lv[i] + 1) >> 1 : t.g[i], Layout.walk(of) ? of == Layout.KERB && over < 5 ? 3 : over : l.road.get(i) ? 5 : wet ? 1 : pruned && dx * dx + dz * dz > 2 ? 5 : 2, !wet && (!laid || earth(l.top[i])));
+                k.column(dx, dz, wet ? t.wy[i] : laid ? (l.lv[i] + 1) >> 1 : t.g[i], Layout.walk(of) ? pit ? 5 : l.open(i) : l.road.get(i) ? 5 : wet ? 1 : pruned && dx * dx + dz * dz > 2 ? 5 : 2, !wet && (!laid || earth(l.top[i])));
                 if (l.cart != null && l.cart[i] != Layout.NO_CART) k.raise(dx, dz, l.cart[i] - p.y());
             }
         for (int dz = -R - 2; dz <= R + 2; dz++)

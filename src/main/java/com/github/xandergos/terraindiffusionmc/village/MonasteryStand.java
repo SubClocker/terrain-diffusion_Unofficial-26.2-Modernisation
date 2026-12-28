@@ -112,6 +112,7 @@ final class MonasteryStand extends LoneStand {
     }
 
     private static MonasteryStand plan(Monasteries.Site s) {
+        java.nio.file.Path maps = TownMap.folder();
         Terrain t = ground(s);
         boolean[] road = roads(t);
         Palette pal = LightStand.palette(t, s.of().near().s());
@@ -139,6 +140,7 @@ final class MonasteryStand extends LoneStand {
         List<BuildingSite> all = new ArrayList<>(plan.sites);
         if (m.pier != null) all.add(m.pier);
         m.mark(all, 3);
+        TownMap.note("a monastery", () -> m.plan.map(all), maps);
         return m;
     }
 

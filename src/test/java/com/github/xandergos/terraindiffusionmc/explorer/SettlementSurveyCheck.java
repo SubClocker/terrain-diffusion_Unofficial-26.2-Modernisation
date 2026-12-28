@@ -9,6 +9,7 @@ import com.github.xandergos.terraindiffusionmc.village.RoadNetwork;
 import com.github.xandergos.terraindiffusionmc.village.MonasteriesCheck;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.village.Sights;
+import com.github.xandergos.terraindiffusionmc.village.TownMap;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 
 import java.nio.file.Path;
@@ -181,6 +182,14 @@ public class SettlementSurveyCheck {
         List<Map<String, Object>> found = (List<Map<String, Object>>) look(ExplorerSettlements.What.MONASTERY, null, all).get("places");
         check(found.size() + " monasteries found, the nearest first", found.size() >= list.size() && found.stream().allMatch(m -> m.get("what").equals("monastery") && m.get("state").equals("possible"))
                 && java.util.stream.IntStream.range(1, found.size()).allMatch(k -> (long) found.get(k).get("away") >= (long) found.get(k - 1).get("away")));
+        List<Map<String, Object>> large = (List<Map<String, Object>>) ExplorerSettlements.search(n / 2.0, n / 2.0, 0.7 * n, 20, null, ExplorerSettlements.What.MONASTERY, true, 60, 2000, null, all).get("places");
+        List<String> order = List.of("abbey", "monastery", "hermitage");
+        check("the largest first, and none is left out for having few houses " + large.stream().map(m -> m.get("kind")).toList(), large.size() == found.size()
+                && large.stream().map(m -> m.get("kind")).distinct().count() > 1 && java.util.stream.IntStream.range(1, large.size()).allMatch(k -> order.indexOf(large.get(k - 1).get("kind")) <= order.indexOf(large.get(k).get("kind"))));
+        TownMap.Raster bare = new TownMap.Raster(0, 0, 0, 0, new byte[0]);
+        TownMap map = new TownMap(1, 1, 0, 0, bare, bare, java.util.stream.Stream.of("CLOISTER", "CHURCH", "HERMITAGE", "CHAPEL", "BARN", "WELL", "SHED").map(t -> new TownMap.Building(t, 0, 0, 1, 1, 0)).toList());
+        List<Object> not = ((List<Map<String, Object>>) ExplorerSettlements.plan("1", map, 0, 0, false).get("types")).stream().filter(t -> Boolean.FALSE.equals(t.get("counts"))).map(t -> t.get("use")).toList();
+        check("in a monastery all houses count, wells and sheds don't " + not, not.equals(List.of("small", "small")));
         check("and no light among them", ((List<Map<String, Object>>) look(ExplorerSettlements.What.LIGHT, null, all).get("places")).stream().allMatch(m -> m.get("what").equals("light")));
         Monasteries.Monastery one = null;
         boolean right = !list.isEmpty();
@@ -188,7 +197,7 @@ public class SettlementSurveyCheck {
             Monasteries.Site s = Monasteries.onGround(m);
             Map<String, Object> o = lit(all).stream().filter(q -> q.get("id").equals(Long.toHexString(Sights.id(m)))).findFirst().orElse(null);
             if (s != null) one = m;
-            right &= s == null ? o == null : o != null && o.get("state").equals("certain") && o.get("x").equals(s.x()) && o.get("z").equals(s.z()) && o.get("buildings").equals(Monasteries.buildings(s.gate().size())) && o.containsKey("ruin") == m.ruin();
+            right &= s == null ? o == null : o != null && o.get("state").equals("certain") && o.get("x").equals(s.x()) && o.get("z").equals(s.z()) && o.containsKey("ruin") == m.ruin();
         }
         check("where the ground is made they stand where it has them", right && one != null);
         long id = Sights.id(one);

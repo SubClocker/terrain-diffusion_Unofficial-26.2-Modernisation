@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.farming;
 
+import com.github.xandergos.terraindiffusionmc.world.Loaded;
 import com.github.xandergos.terraindiffusionmc.world.WorldFarming;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
@@ -65,6 +66,8 @@ public final class FarmInfoService {
     /** The payload for what the player looks at, or null when it is not farmland or a crop (or farming does not apply). */
     static FarmInfoPayload look(ServerPlayer player) {
         if (!(player.level() instanceof ServerLevel level) || !FarmClimate.applies(level)) return null;
+        // (as far as his arm reaches: the way of his look may cross into land that is not finished)
+        if (!Loaded.around(level, player.blockPosition(), net.minecraft.util.Mth.ceil(player.blockInteractionRange()) + 1)) return null;
         HitResult hr = player.pick(player.blockInteractionRange(), 1f, false);
         if (!(hr instanceof BlockHitResult bhr) || hr.getType() != HitResult.Type.BLOCK) return null;
         BlockPos hit = bhr.getBlockPos();

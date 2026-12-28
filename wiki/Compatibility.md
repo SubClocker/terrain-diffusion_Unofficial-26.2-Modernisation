@@ -175,6 +175,7 @@ The world option **Structures** decides which of the game's own structures the o
 - A few items come only from what "Realistic" leaves out: sponges, echo shards and swift sneak, heavy cores (the mace), and most armour trims.
 - Structures of other mods and data packs are never touched, and neither are the Nether and the End.
 - Villages are always the mod's own.
+- A cartographer's map and a dolphin lead to a structure on land that is already made or whose terrain is known, which is what lies within about a kilometre of where you have just been. With nothing there the cartographer has no such map to sell. The treasure map in a wreck's chest goes farther if it has to, and the game stands still while it searches.
 - A world made before this option follows "Realistic" in the chunks it has not made yet.
 
 ### Mods that assume sea level 63
