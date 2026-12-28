@@ -401,6 +401,16 @@ def keptPlanetCheck = tasks.register('keptPlanetCheck', JavaExec) {
 }
 check.dependsOn keptPlanetCheck
 
+// The short way of numbering a section's blocks for the file against the game's own (a second or two; see the class).
+def sectionIdsCheck = tasks.register('sectionIdsCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a chunk section is not saved as the game saves it.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.world.SectionIdsCheck'
+    maxHeapSize = '128m'
+}
+check.dependsOn sectionIdsCheck
+
 // The upper edge of the falls, on the faces the game's own renderer makes of a river's water (ten seconds; see the class).
 def fallCornersCheck = tasks.register('fallCornersCheck', JavaExec) {
     group = 'verification'

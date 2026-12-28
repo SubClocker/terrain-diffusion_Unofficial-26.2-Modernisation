@@ -1,0 +1,15 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.github.xandergos.terraindiffusionmc.mixin.section",
+  "plugin": "com.github.xandergos.terraindiffusionmc.mixin.section.SectionMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "PalettedContainerGuardMixin",
+    "PalettedContainerStorageMixin",
+    "SingleValuePaletteMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
