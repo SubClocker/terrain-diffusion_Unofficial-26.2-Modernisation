@@ -606,7 +606,7 @@ public final class FloraFeature {
         return FloraFields.clamp(v, lo, hi);
     }
 
-    /** Cover a site multiplier allows, per layer (canopy, shrubs, field), for the biomes that encode structure. */
+    /** The same for a column, on an atoll's islet by how far the shore is. */
     private static float siteC(FloraFields f, int k) {
         return f.islet == null || f.islet[k] == 0 ? siteC(f.biome[k]) : f.islet[k] == 1 ? 0f : f.islet[k] / 100f;
     }
@@ -615,6 +615,7 @@ public final class FloraFeature {
         return f.islet == null || f.islet[k] == 0 ? siteS(f.biome[k]) : f.islet[k] == 1 ? 0f : f.islet[k] / 100f;
     }
 
+    /** Cover a site multiplier allows, per layer (canopy, shrubs, field), for the biomes that encode structure. */
     private static float siteC(TDBiome b) {
         if (b == null) return 1f;
         return switch (b) {
