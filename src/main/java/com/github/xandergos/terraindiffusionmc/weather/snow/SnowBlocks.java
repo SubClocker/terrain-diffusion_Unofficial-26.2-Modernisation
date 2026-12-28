@@ -685,7 +685,10 @@ public final class SnowBlocks {
                     if (top.is(at.getBlock())) set(Blocks.AIR.defaultBlockState());
                 }
             }
-            if (layers == cur) return;
+            if (layers == cur) {
+                if (cur == 0) under(x, y, z, false);   // (the same where such a leaf has gone again)
+                return;
+            }
             pile(x, y, z, at, cur, layers);
             under(x, y, z, layers > 0);
         }
