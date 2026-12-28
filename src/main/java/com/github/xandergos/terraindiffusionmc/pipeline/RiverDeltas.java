@@ -239,9 +239,14 @@ public final class RiverDeltas implements RiverRouter.Deltas {
     /** Worlds made before the deltas: whether the river mouth of a cell keeps the form it had. */
     @Override
     public boolean old(int ci, int cj) {
-        if (WorldDeltas.all()) return false;
-        if (guess(ci, cj) <= 0f) return true;
-        return KeptMouths.old(seed, ci, planet ? Math.floorMod(cj, WorldPlanet.PERIOD_CELLS) : cj, () -> reach(ci, cj));
+        return form(ci, cj) == 0;
+    }
+
+    /** Which form the delta at the river mouth of a cell has ({@link WorldDeltas#version}); 0: the mouth keeps the one it had before there were any. */
+    private int form(int ci, int cj) {
+        if (WorldDeltas.all()) return WorldDeltas.version();
+        if (guess(ci, cj) <= 0f) return 0;
+        return KeptMouths.form(seed, ci, planet ? Math.floorMod(cj, WorldPlanet.PERIOD_CELLS) : cj, () -> reach(ci, cj));
     }
 
     /** The blocks {x0, z0, x1, z1} within which the rivers that end in a cell's sea may have a delta, the older one or this one; null: none has. */
@@ -383,7 +388,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
         if (k != null && k.asked && k.river != null && !k.old) {
             if (k.growth == null) return null;
             try {
-                return new RiverDelta(ci, cj, k.li, k.lj, m.river, k.head, k.reach, k.growth);
+                return new RiverDelta(ci, cj, k.li, k.lj, m.river, k.head, k.reach, k.growth, form(ci, cj) >= WorldDeltas.BENDS);
             } catch (RuntimeException e) {   // (nobody has to be able to write such a file, but it must not cost the land)
                 LOGGER.warn("Terrain Diffusion: the kept delta of the river mouth {}, {} does not fit and is grown anew", ci, cj, e);
             }
@@ -402,7 +407,7 @@ public final class RiverDeltas implements RiverRouter.Deltas {
             }
             KeptDeltas.write(seed, ci, cj, key, k);
         }
-        return g == null ? null : new RiverDelta(ci, cj, p.li, p.lj, m.river, p.head, p.radius, g);
+        return g == null ? null : new RiverDelta(ci, cj, p.li, p.lj, m.river, p.head, p.radius, g, form(ci, cj) >= WorldDeltas.BENDS);
     }
 
     /** Where a delta is to grow (its grid's corner, counted as the river's places are, the river's vertex at its head, its reach in metres) and from what. */

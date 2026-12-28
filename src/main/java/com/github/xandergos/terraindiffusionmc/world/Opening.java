@@ -44,8 +44,13 @@ public final class Opening {
         }
     }
 
-    /** The server is to stop, also when it is not open yet. Safe from any thread. */
+    /**
+     * The server is to stop, also when it is not open yet. Safe from any thread. Land that chunks wait for is let go here, not
+     * only when the server's thread hears of it: that thread may itself be waiting for such a chunk. (Not before it is open:
+     * then the game waits until the chunks that are always loaded are finished, for ever if one of them were given up.)
+     */
     public static void stop(MinecraftServer server) {
+        if (server.isReady()) LocalTerrainProvider.dropWorld();
         LocalTerrainProvider.Wish w;
         synchronized (Opening.class) {
             stopped = new WeakReference<>(server);

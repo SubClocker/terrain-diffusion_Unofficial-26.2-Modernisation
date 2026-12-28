@@ -115,7 +115,9 @@ final class StreamBends {
         Dice dice;
         /** After {@link #lay}: whether the point lies where the corridor lay. */
         boolean[] corridor;
-        private float[] nn, no, limL, limR, s, gy, gx, off, less;
+        /** After {@link #lay}: how far (m) along its guide each point lies; null where it kept its guide. */
+        float[] s;
+        private float[] nn, no, limL, limR, gy, gx, off, less;
         private boolean[] near;
         private float h;
         private Look look;

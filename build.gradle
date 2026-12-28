@@ -473,6 +473,26 @@ def keptDeltasCheck = tasks.register('keptDeltasCheck', JavaExec) {
 }
 check.dependsOn keptDeltasCheck
 
+// The channels of brooks through ponds too shallow to stand in blocks (made-up ponds; ten seconds; see the class).
+def pondWaysCheck = tasks.register('pondWaysCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when a brook ends at a shallow pond, or its channel leaves the pond.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.hydro.PondWaysCheck'
+    maxHeapSize = '256m'
+}
+check.dependsOn pondWaysCheck
+
+// Narrow brooks in blocks run on without a break, on land and through ponds, near the middle and far out (half a minute; see the class).
+def brooksRunOnCheck = tasks.register('brooksRunOnCheck', JavaExec) {
+    group = 'verification'
+    description = 'Fails when the water of a narrow brook is broken by a block.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.github.xandergos.terraindiffusionmc.pipeline.BrooksRunOnCheck'
+    maxHeapSize = '384m'
+}
+check.dependsOn brooksRunOnCheck
+
 // The short way of numbering a section's blocks for the file against the game's own (a second or two; see the class).
 def sectionIdsCheck = tasks.register('sectionIdsCheck', JavaExec) {
     group = 'verification'
