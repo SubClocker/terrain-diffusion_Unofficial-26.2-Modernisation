@@ -72,8 +72,8 @@ chunk is made first.
 
 The faces of cliffs break along large steep joints, 46 and 61 m apart on average ([[Geology]]). Where such a joint runs into a
 steep hillside of hard rock, it may stand open: the blocks on both sides have moved apart. The cleft follows that joint and bends
-with it, so it goes on in the line along which the wall outside is broken. It is two to three blocks wide and up to twelve high at the
-mouth, one or two wide and three high at its end, 14 to 62 blocks inside the hill. Where it crosses a joint of the other
+with it, so it goes on in the line along which the wall outside is broken. It is two to three blocks wide and, by how steeply the hillside
+rises, three to twelve high at the mouth, one or two wide and three high at its end, 14 to 62 blocks under its roof. Where it crosses a joint of the other
 set, that one is open for a few blocks too. One in four ends in a small weathered room. There is no dripstone in them, only what fell from
 the walls: gravel and stones.
 

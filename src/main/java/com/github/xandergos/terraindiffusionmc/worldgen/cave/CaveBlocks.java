@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.TreeSet;
 import java.util.function.IntFunction;
+import java.util.function.IntUnaryOperator;
 
 /**
  * What the caves of one cell of the river network make of each block: a function of the passages, the finished ground and the
@@ -61,13 +62,15 @@ public final class CaveBlocks {
     private static final int CUTTING = 12, FUNNEL = 8;
     /** How far (blocks) from an opening soil still slides. */
     private static final int SLIDE = 12;
-    /** Loose ground (blocks) is asked for only where a cave comes this near to the top. */
-    private static final int SOIL_MOST = 45;
+    /** Thickest loose ground there is (m). It is asked for only where a cave comes so near to the top that it matters: that takes long. */
+    private static final double SOIL_METRES = 40;
 
     private final CavePlan plan;
     private final IntFunction<CaveNet> nets;
     private final Land land;
     private final Record[] records;
+    /** Thickest loose ground in blocks, with the stones under it. */
+    private final int thickest;
 
     /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. */
     int without;
@@ -77,6 +80,7 @@ public final class CaveBlocks {
         this.nets = nets;
         this.land = land;
         this.records = new Record[plan.regions()];
+        this.thickest = (int) Math.ceil(SOIL_METRES / plan.mpb) + 4;
     }
 
     /** How far (blocks) round a shaft the ground may be open. */
@@ -136,7 +140,13 @@ public final class CaveBlocks {
             for (int i = 0; i < all.length; i++) {
                 if (all[i].piece.kind() != Kind.MOUTH) continue;
                 if (twin(net, i)) shut[4]++;
-                else all[i] = mouth(all[i].piece, net.next[i] < 0);
+                else {
+                    // (the rest of a cleft goes on from its mouth, and may lie shallow for a while too)
+                    List<Piece> on = new ArrayList<>();
+                    for (int j = i + 1; all[i].piece.level() == CaveNet.CLEFTS && j < all.length && net.next[j] == j - 1 && all[j].piece.kind() == Kind.CLEFT; j++) on.add(all[j].piece);
+                    all[i] = mouth(all[i].piece, net.next[i] < 0, on);
+                    for (int j = 0; all[i].open > 0 && j < on.size(); j++) all[i + 1 + j] = new Way(on.get(j), all[i].open, all[i].x, all[i].z);
+                }
             }
             return List.of(all);
         }
@@ -163,38 +173,57 @@ public final class CaveBlocks {
             return Math.min(t, left[cz * side + cx][(z & 15) << 4 | x & 15]);
         }
 
-        /** How far (blocks) from its outer end a mouth lies shallow, or the length of its passage. */
-        private double shallow(Piece p, double x, double z, double dx, double dz, double length) {
-            double t = 0;
-            for (; t < length; t++) {
-                int px = (int) Math.floor(x + t * dx), pz = (int) Math.floor(z + t * dz);
-                if (land.top(px, pz) - (without == 7 ? 0 : land.soil(px, pz)) - p.ay() - p.high() > CavePlan.ROOF) break;
+        /**
+         * The way in from the outer end of a mouth, a block at a time, along it and along the pieces {@code on} that go on from it,
+         * as far as it lies shallow: up to the first place with a full roof of rock.
+         */
+        private List<double[]> shallow(Piece p, double x, double z, double dx, double dz, double length, List<Piece> on) {
+            List<double[]> out = new ArrayList<>();
+            for (double t = 0; t <= length; t++) if (deep(out, x + t * dx, z + t * dz, p.ay() + p.high())) return out;
+            for (Piece q : on) {
+                double l = Math.sqrt((q.ax() - q.bx()) * (q.ax() - q.bx()) + (q.az() - q.bz()) * (q.az() - q.bz()));
+                for (double t = 1; t <= l; t++)
+                    if (deep(out, q.bx() + t / l * (q.ax() - q.bx()), q.bz() + t / l * (q.az() - q.bz()), q.by() + t / l * (q.ay() - q.by()) + 2 * q.high() - 1.2)) return out;
             }
-            return t + 1;
+            return out;
+        }
+
+        private boolean deep(List<double[]> out, double x, double z, double ceiling) {
+            out.add(new double[]{x, z});
+            int px = (int) Math.floor(x), pz = (int) Math.floor(z);
+            return land.top(px, pz) - (without == 7 ? 0 : land.soil(px, pz)) - ceiling > CavePlan.ROOF;
+        }
+
+        /** How far (blocks) the ground round a mouth may be open. */
+        private static double reach(List<double[]> way) {
+            double far = 0;
+            for (double[] q : way) far = Math.max(far, (q[0] - way.get(0)[0]) * (q[0] - way.get(0)[0]) + (q[1] - way.get(0)[1]) * (q[1] - way.get(0)[1]));
+            return Math.sqrt(far) + 1;
         }
 
         /** The ground round an opening: what is loose slides. False where no roof of rock is near enough, or it would reach another region. */
-        private boolean frame(List<Piece> pieces, double x, double z, double dx, double dz, double length) {
+        private boolean frame(List<Piece> pieces, double x, double z, List<double[]> way) {
             if (without == 7) return true;
-            boolean mouth = length > 0;
+            boolean mouth = way != null;
             double[] b = {x, z, x, z};
-            if (mouth) {
-                double t = shallow(pieces.get(0), x, z, dx, dz, length);
-                b = new double[]{Math.min(x, x + t * dx), Math.min(z, z + t * dz), Math.max(x, x + t * dx), Math.max(z, z + t * dz)};
-            }
+            if (mouth) for (double[] q : way) b = new double[]{Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])};
+            double round = mouth ? reach(way) : ROUND;
             // (all that may be open, and as far as soil slides beside it)
             double wide = mouth ? pieces.get(0).half() + SLIDE + 2 : ROUND + SLIDE + 1;
             int xa = (int) Math.floor(b[0] - wide), za = (int) Math.floor(b[1] - wide), w = (int) Math.ceil(b[2] + wide) - xa, n = (int) Math.ceil(b[3] + wide) - za;
-            int[] top = new int[w * n], rock = new int[w * n], lo = new int[w * n], hi = new int[w * n];
+            int[] top = new int[w * n], lo = new int[w * n], hi = new int[w * n];
             Arrays.fill(lo, Integer.MAX_VALUE);
             Arrays.fill(hi, Integer.MIN_VALUE);
+            // (first loose block of a column)
+            int[] known = new int[w * n];
+            Arrays.fill(known, Integer.MIN_VALUE);
+            IntUnaryOperator rock = c -> known[c] != Integer.MIN_VALUE ? known[c] : (known[c] = top[c] - land.soil(xa + c % w, za + c / w));
             boolean[] cut = new boolean[w * n], beside = new boolean[w * n];
             for (int c = 0; c < w * n; c++) {
                 int px = xa + c % w, pz = za + c / w;
                 top[c] = land.top(px, pz);
-                rock[c] = top[c] - land.soil(px, pz);
                 double ex = px + 0.5 - x, ez = pz + 0.5 - z;
-                if (!mouth && ex * ex + ez * ez > ROUND * ROUND) continue;
+                if (ex * ex + ez * ez >= round * round) continue;
                 for (Piece p : pieces) {
                     double[] q = CaveShape.box(p);
                     if (px + 1 < q[0] || px > q[3] || pz + 1 < q[2] || pz > q[5]) continue;
@@ -205,7 +234,8 @@ public final class CaveBlocks {
                     }
                 }
                 // where there is no roof of rock all of it comes down, also what hangs over the foot of a leaning shaft
-                for (int y = Math.max(lo[c], rock[c] - HOLDS), end = Math.min(hi[c], top[c]); y < end && !cut[c]; y++)
+                if (hi[c] < top[c] - thickest - HOLDS) continue;   // (rock over it in any case)
+                for (int y = Math.max(lo[c], rock.applyAsInt(c) - HOLDS), end = Math.min(hi[c], top[c]); y < end && !cut[c]; y++)
                     if (open(pieces, px, y, pz) && (y + 1 == end || !open(pieces, px, y + 1, pz))) {
                         cut[c] = true;
                         hi[c] = y + 1;
@@ -217,44 +247,50 @@ public final class CaveBlocks {
                 int cx = c % w, cz = c / w;
                 for (int d = 0; d < 4 && !cut[c]; d++) {
                     int ox = cx + (d == 0 ? 1 : d == 1 ? -1 : 0), oz = cz + (d == 2 ? 1 : d == 3 ? -1 : 0), o = oz * w + ox;
-                    if (ox >= 0 && oz >= 0 && ox < w && oz < n && hi[o] < hi[c]) beside[c] |= rock[o] < hi[c] && top[o] > lo[c];
+                    if (ox >= 0 && oz >= 0 && ox < w && oz < n && hi[o] < hi[c] && top[o] > lo[c] && hi[c] > top[o] - thickest) beside[c] |= rock.applyAsInt(o) < hi[c];
                 }
             }
-            double sx = x, sz = z;
+            double sx = x, sz = z, dx = 0, dz = 0;
             int floor = 0, free = 0;
             if (mouth) {
                 // the way in to the first roof of rock
                 int in = 0;
                 boolean roofed = false;
-                for (double t = 0; t <= length && in <= CUTTING && !roofed; t++) {
-                    int cx = (int) Math.floor(x + t * dx) - xa, cz = (int) Math.floor(z + t * dz) - za, c = cz * w + cx;
+                for (int t = 0; t < way.size() && in <= CUTTING && !roofed; t++) {
+                    double[] q = way.get(t);
+                    int cx = (int) Math.floor(q[0]) - xa, cz = (int) Math.floor(q[1]) - za, c = cz * w + cx;
                     if (cx < 0 || cz < 0 || cx >= w || cz >= n || lo[c] == Integer.MAX_VALUE) continue;
                     if (cut[c]) {
                         if (top[c] >= hi[c] + HOLDS) in++;   // (rock in place of the soil would hold here)
                         continue;
                     }
                     roofed = true;
-                    sx = x + t * dx;
-                    sz = z + t * dz;
+                    sx = q[0];
+                    sz = q[1];
+                    double[] from = way.get(Math.max(0, t - 1)), to = way.get(Math.min(way.size() - 1, Math.max(0, t - 1) + 1));
+                    double l = Math.max(1e-6, Math.sqrt((to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1])));
+                    dx = (to[0] - from[0]) / l;
+                    dz = (to[1] - from[1]) / l;
                     floor = lo[c];
                     free = hi[c] - lo[c];
                 }
                 if (!roofed) return false;
             } else {
                 int c = ((int) Math.floor(z) - za) * w + (int) Math.floor(x) - xa;
-                if (top[c] - rock[c] > FUNNEL) return false;
+                if (top[c] - rock.applyAsInt(c) > FUNNEL) return false;
             }
             int[] now = top.clone();
             for (int c = 0; c < w * n; c++) {
                 if (cut[c]) now[c] = Math.min(top[c], hi[c]);
-                else if (top[c] > rock[c]) {
+                else {
                     int cx = c % w, cz = c / w;
                     for (int oz = Math.max(0, cz - SLIDE); oz <= Math.min(n - 1, cz + SLIDE); oz++)
                         for (int ox = Math.max(0, cx - SLIDE); ox <= Math.min(w - 1, cx + SLIDE); ox++) {
                             int o = oz * w + ox;
-                            if (!cut[o] && !(beside[o] && rock[c] < hi[o])) continue;
+                            if (!cut[o] && !beside[o]) continue;
                             int far = (int) Math.ceil(Math.sqrt((ox - cx) * (ox - cx) + (oz - cz) * (oz - cz)));
-                            now[c] = Math.min(now[c], Math.max(rock[c], lo[o]) + far);
+                            if (lo[o] + far >= now[c] || !cut[o] && rock.applyAsInt(c) >= hi[o]) continue;
+                            now[c] = Math.min(now[c], Math.max(rock.applyAsInt(c), lo[o]) + far);
                         }
                 }
                 if (now[c] < top[c] && !within(xa + c % w, za + c / w)) return false;
@@ -313,7 +349,7 @@ public final class CaveBlocks {
             if (shut < 0) {
                 List<Piece> open = new ArrayList<>(List.of(up));
                 for (int i = net.next[first], k = 1; k < n; i = net.next[i], k++) open.add(net.pieces.get(i));
-                if (!frame(open, p.ax(), p.az(), 0, 0, 0)) shut = 3;
+                if (!frame(open, p.ax(), p.az(), null)) shut = 3;
             }
             if (shut >= 0) {
                 this.shut[shut]++;
@@ -323,7 +359,7 @@ public final class CaveBlocks {
             all[first] = new Way(up, ROUND, p.ax(), p.az());
         }
 
-        private Way mouth(Piece p, boolean out) {
+        private Way mouth(Piece p, boolean out, List<Piece> on) {
             double ox = out ? p.bx() : p.ax(), oz = out ? p.bz() : p.az(), y = out ? p.by() : p.ay(), dx = ox - (out ? p.ax() : p.bx()), dz = oz - (out ? p.az() : p.bz());
             double l = Math.max(1e-6, Math.sqrt(dx * dx + dz * dz)), s = 0;
             boolean shut = true, wet = false;
@@ -347,9 +383,13 @@ public final class CaveBlocks {
                 if (land.top((int) Math.floor(x), (int) Math.floor(z)) - y - p.high() > CavePlan.ROOF + 2) continue;
                 box = new double[]{Math.min(box[0], x), Math.min(box[1], z), Math.max(box[2], x), Math.max(box[3], z)};
             }
+            List<double[]> way = shut ? List.of() : shallow(q, ex, ez, -dx, -dz, l + s + 1, on);
+            for (double[] c : way) box = new double[]{Math.min(box[0], c[0]), Math.min(box[1], c[1]), Math.max(box[2], c[0]), Math.max(box[3], c[1])};
+            List<Piece> open = new ArrayList<>(List.of(q));
+            open.addAll(on);
             double r = p.half() + 4 + Math.min(SLIDE, land.soil((int) Math.floor(ox), (int) Math.floor(oz)));
-            int why = shut ? wet ? 1 : 0 : without != 3 && land.built(box[0] - r, box[1] - r, box[2] + r, box[3] + r) ? 2 : frame(List.of(q), ex, ez, -dx, -dz, l + s + 1) ? -1 : 3;
-            if (why < 0) return new Way(q, shallow(q, ex, ez, -dx, -dz, l + s + 1), ex, ez);
+            int why = shut ? wet ? 1 : 0 : without != 3 && land.built(box[0] - r, box[1] - r, box[2] + r, box[3] + r) ? 2 : frame(open, ex, ez, way) ? -1 : 3;
+            if (why < 0) return new Way(q, reach(way), ex, ez);
             this.shut[why]++;
             return new Way(p);
         }
@@ -457,14 +497,18 @@ public final class CaveBlocks {
                 for (int x = xa; x <= xb; x++) {
                     int c = (z - bz) * W + x - bx;
                     boolean open = way.open(x, z) || without == 2;
-                    if (!open && !(soil[c] >= 0) && yb >= top[c] - SOIL_MOST) soil[c] = without == 7 ? 0 : land.soil(x, z);
-                    int high = Math.min(yb, (open ? top[c] : Math.min(roof[c], top[c] - soil[c] - UNDER_SOIL)) - 1);
+                    int high = Math.min(yb, (open ? top[c] : Math.min(roof[c], top[c] - Math.max(0, soil[c]) - UNDER_SOIL)) - 1);
                     if (high < ya) continue;
                     boolean middle = !room && CaveShape.aside(p, x + 0.5, z + 0.5) < 1.7;
                     boolean bare = p.level() == CaveNet.CLEFTS;
                     double pile = room ? CaveShape.pile(p, x, z, plan.seed) : 0;
                     for (int y = ya; y <= high; y++) {
                         if (!CaveShape.open(p, x + 0.5, y + 0.5, z + 0.5)) continue;
+                        if (!open && soil[c] < 0 && y >= top[c] - thickest - UNDER_SOIL) {
+                            soil[c] = without == 7 ? 0 : land.soil(x, z);
+                            high = Math.min(high, top[c] - soil[c] - UNDER_SOIL - 1);
+                            if (y > high) break;
+                        }
                         int i = (y - by) * W * W + c;
                         if (room && y + 0.5 < pile) {
                             how[i] |= FALLEN;
@@ -565,7 +609,7 @@ public final class CaveBlocks {
                     else {
                         out[o] = rock(s, t, how, i, wide, rich, wx, y0 + y, wz);
                         if (out[o] == ROCK) continue;
-                        if (firm == Integer.MIN_VALUE) firm = land.top(wx, wz) - (y0 + 16 < land.top(wx, wz) - SOIL_MOST ? 0 : land.soil(wx, wz));
+                        if (firm == Integer.MIN_VALUE) firm = land.top(wx, wz) - (y0 + 16 < land.top(wx, wz) - thickest ? 0 : land.soil(wx, wz));
                         if (y0 + y >= firm && without != 7) out[o] = ROCK;   // (what is loose stays as it is)
                     }
                     any |= out[o] != ROCK;

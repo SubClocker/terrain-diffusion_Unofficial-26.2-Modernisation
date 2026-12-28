@@ -201,7 +201,7 @@ public final class CaveBlocksCheck {
         @Override
         public int soil(int x, int z) {
             // up to five blocks, and very thick in places
-            return CavePlan.unit(CavePlan.mix(Math.floorDiv(x, 96) * 0x3C6EF372L + Math.floorDiv(z, 96) * 0x1B873593L)) < 0.15 ? 16 : (int) (3 + 2.9 * Math.sin(x / 43.0) * Math.cos(z / 37.0));
+            return CavePlan.unit(CavePlan.mix(Math.floorDiv(x, 96) * 0x3C6EF372L + Math.floorDiv(z, 96) * 0x1B873593L)) < 0.15 ? 14 : (int) (3 + 2.9 * Math.sin(x / 43.0) * Math.cos(z / 37.0));
         }
 
         @Override
@@ -320,6 +320,7 @@ public final class CaveBlocksCheck {
             List<double[]> ways = new ArrayList<>();
             for (CaveNet net : nets) {
                 for (Mark m : net.marks) if (m.end() == End.SINK) ways.add(new double[]{m.x(), m.z(), m.x(), m.z(), 25});
+                for (Mark m : net.marks) if (m.end() == End.CLEFT) ways.add(new double[]{m.x(), m.z(), m.x(), m.z(), 40});
                 for (Piece p : net.pieces) if (p.kind() == Kind.MOUTH) ways.add(new double[]{p.ax(), p.az(), p.bx(), p.bz(), 34});
             }
             for (Map.Entry<Long, byte[]> e : sections.entrySet()) {

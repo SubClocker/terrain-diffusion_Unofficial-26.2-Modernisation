@@ -102,12 +102,15 @@ public final class CaveCleftCheck {
                     plan.rock.at(plan.ground.originX() + x * plan.mpb, y * plan.mpb, plan.ground.originZ() + z * plan.mpb, p);
                     if (p.hard < CaveClefts.HARD || p.dissolves >= CavePlan.SOLUBLE) f[2]++;
                     double over = q.kind() == Kind.CLEFT ? 2 * q.high() - 1.2 : q.high();
-                    if (plan.cover(x, z) - y - over < CavePlan.ROOF) f[3]++;
+                    // (the outer stretch may lie shallow)
+                    boolean outside = false;
+                    for (Mark m : net.marks) outside |= m.end() == End.CLEFT && Math.hypot(m.x() - x, m.z() - z) < 36;
+                    if (!outside && plan.cover(x, z) - y - over < CavePlan.ROOF) f[3]++;
                 }
                 if (q.kind() == Kind.MOUTH) {
                     if (Math.abs(plan.ground.top(q.bx(), q.bz()) + 1.2 - q.by()) > 2.5) f[4]++;
                     double l = q.length(), dx = (q.ax() - q.bx()) / l, dz = (q.az() - q.bz()) / l;
-                    if (plan.ground.top(q.bx() + 12 * dx, q.bz() + 12 * dz) - plan.ground.top(q.bx(), q.bz()) < 7) f[6]++;
+                    if (plan.ground.top(q.bx() + 12 * dx, q.bz() + 12 * dz) - plan.ground.top(q.bx(), q.bz()) < 4) f[6]++;
                 }
                 // each leads on to a mouth
                 int at = i, steps = 0;

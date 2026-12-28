@@ -20,18 +20,20 @@ import java.util.List;
 final class CaveClefts {
     /** Level of all their pieces: they belong to no water. */
     static final int LEVEL = CaveNet.CLEFTS;
-    /** Blocks between the places where one is looked for, along the joint from node to node, and that all of them keep from the edge of a region. */
-    private static final int EVERY = 96, STEP = 4, EDGE = 28;
+    /** Blocks between the places where one is looked for, and that all of them keep from the edge of a region. */
+    private static final int EVERY = 96, EDGE = 28;
     /** Blocks above the foot of the wall: the finished ground may lie a little higher than the plan's. */
     private static final int SILL = 3;
     /** Blocks inside the hill, shortest and longest; furthest way to the first roof; nearest two mouths. */
-    private static final int SHORT = 14, LONG = 62, OUTER = 24, APART = 40;
-    /** Rise of the hillside (blocks per block) about a place that is looked at, and over 12 blocks at the mouth. */
-    private static final double STEEP = 0.5, WALL = 0.75;
+    private static final int SHORT = 14, LONG = 62, OUTER = 34, APART = 40;
+    /** Rise of the hillside (blocks per block) about a place that is looked at, and the least rise (blocks) over the 12 at the mouth. */
+    private static final double STEEP = 0.4, WALL = 7;
     /** Resistance to weathering from which on a joint stays open. */
     static final float HARD = 0.3f;
 
     private final CavePlan plan;
+    /** Blocks from node to node along a joint: they swing to and fro over some 95 m. */
+    private final int step;
     private final double x0, z0;
     private final CaveRock.Point point = new CaveRock.Point();
     private final CaveRock.Joint joint = new CaveRock.Joint();
@@ -41,9 +43,13 @@ final class CaveClefts {
 
     /** For checks: a rule left out. 0 none, 1 follows the joint, 2 keeps from the edge of the region, 3 asks what the rock is. */
     static int without;
+    /** For checks and tools: places looked at that were near an edge, too gentle, in soft rock, without a joint into the hill, without a wall, beside another cleft, too short, made. */
+    final int[] why = new int[8];
+    static java.util.function.Consumer<int[]> told;
 
     private CaveClefts(CavePlan plan, int region, CaveNet net) {
         this.plan = plan;
+        step = plan.mpb > 2 ? 2 : 4;
         x0 = region % plan.n * plan.blocks;
         z0 = region / plan.n * plan.blocks;
         pieces.addAll(net.pieces);
@@ -62,6 +68,7 @@ final class CaveClefts {
                 if (CavePlan.unit(h) > plan.amount) continue;
                 c.look(c.x0 + (i + CavePlan.unit(h + 1)) * plan.blocks / m, c.z0 + (j + CavePlan.unit(h + 2)) * plan.blocks / m, h);
             }
+        if (told != null) told.accept(c.why);
         return c.pieces.size() == before ? net : new CaveNet(net.water, net.levels, c.pieces, c.next.stream().mapToInt(k -> k).toArray(), c.marks);
     }
 
@@ -86,9 +93,17 @@ final class CaveClefts {
 
     /** Makes a cleft in the hillside about a place, if one of its joints runs into it. */
     private void look(double x, double z, long h) {
-        if (!inside(x, z)) return;
+        if (!inside(x, z)) {
+            why[0]++;
+            return;
+        }
         double gx = (top(x + 12, z) - top(x - 12, z)) / 24, gz = (top(x, z + 12) - top(x, z - 12)) / 24, g = Math.sqrt(gx * gx + gz * gz);
-        if (g < STEEP || !hard(x, top(x, z) - 8, z)) return;
+        if (g < STEEP) why[1]++;
+        else if (!hard(x, top(x, z) - 8, z)) why[2]++;
+        else open(x, z, gx, gz, g, h);
+    }
+
+    private void open(double x, double z, double gx, double gz, double g, long h) {
         int set = -1;
         double most = 0.55;
         for (int k = 0; k < 2; k++) {
@@ -98,61 +113,79 @@ final class CaveClefts {
             most = into;
             set = k;
         }
-        if (set < 0) return;
+        if (set < 0) {
+            why[3]++;
+            return;
+        }
         joint(x, z, set);
         double[] at = {x + joint.distance / plan.mpb * joint.nx, z + joint.distance / plan.mpb * joint.nz};
         double tx = -joint.nz, tz = joint.nx, up = tx * gx + tz * gz < 0 ? -1 : 1;
-        List<double[]> line = follow(at, -up * tx, -up * tz, set, joint.number, OUTER + 12);
+        int number = joint.number;
+        List<double[]> line = follow(at, -up * tx, -up * tz, set, number, OUTER + 12);
         Collections.reverse(line);
         line.add(at);
-        line.addAll(follow(at, up * tx, up * tz, set, joint.number, LONG + OUTER));
+        line.addAll(follow(at, up * tx, up * tz, set, number, LONG + OUTER));
 
         // the mouth is where the ground rises fastest along the joint
         int mouth = -1;
-        double best = 3 * STEP * WALL;
-        for (int k = 0; k + 3 < line.size(); k++) {
-            double rise = top(line.get(k + 3)[0], line.get(k + 3)[1]) - top(line.get(k)[0], line.get(k)[1]);
+        double best = WALL;
+        for (int k = 0; k + 12 / step < line.size(); k++) {
+            double rise = top(line.get(k + 12 / step)[0], line.get(k + 12 / step)[1]) - top(line.get(k)[0], line.get(k)[1]);
             if (rise < best) continue;
             best = rise;
             mouth = k;
         }
-        if (mouth < 0) return;
+        if (mouth < 0) {
+            why[4]++;
+            return;
+        }
         double[] out = line.get(mouth);
-        for (Mark m : marks) if (m.end() == End.CLEFT && (m.x() - out[0]) * (m.x() - out[0]) + (m.z() - out[1]) * (m.z() - out[1]) < APART * APART) return;
-        double floor = top(out[0], out[1]) + SILL + 1.2, rise = 0.16 * CavePlan.unit(h + 3), half = 1.1 + 0.5 * CavePlan.unit(h + 4), high = 2.8 + 3.4 * CavePlan.unit(h + 5);
+        for (Mark m : marks) if (m.end() == End.CLEFT && (m.x() - out[0]) * (m.x() - out[0]) + (m.z() - out[1]) * (m.z() - out[1]) < APART * APART) {
+            why[5]++;
+            return;
+        }
+        double floor = top(out[0], out[1]) + SILL + 1.2, rise = 0.16 * CavePlan.unit(h + 3), half = 1.1 + 0.5 * CavePlan.unit(h + 4);
+        // (as high as the hill has a roof for soon)
+        double high = Math.max(1.6, Math.min(2.8 + 3.4 * CavePlan.unit(h + 5), (best - 3.8) / 2));
         // as far as rock of this kind and a roof reach
         int first = -1, last = mouth;
         double u = CavePlan.unit(h + 6), longest = SHORT + (LONG - SHORT) * u * Math.sqrt(u);
         for (int k = mouth + 1; k < line.size(); k++) {
             double[] q = line.get(k);
-            double y = floor + rise * STEP * (k - mouth);
+            double y = floor + rise * step * (k - mouth);
             boolean roof = roofed(q, y + 2 * high);
-            if (first < 0 && !roof && (k - mouth) * STEP <= OUTER) continue;
-            if (!roof || first >= 0 && (k - first) * STEP > longest || !hard(q[0], y, q[1])) break;
+            if (first < 0 && !roof && (k - mouth) * step <= OUTER) continue;
+            if (!roof || first >= 0 && (k - first) * step > longest || !hard(q[0], y, q[1])) break;
             if (first < 0) first = k;
             last = k;
         }
-        if (first < 0 || (last - first) * STEP < SHORT) return;
+        if (first < 0 || (last - first) * step < SHORT) {
+            why[6]++;
+            return;
+        }
+        why[7]++;
 
-        int mark = marks.size(), start = pieces.size();
-        double[] a = place(line, first, mouth, floor, rise), b = place(line, mouth, mouth, floor, rise);
         // (up the slope from its foot, to where the floor comes out)
+        double[] b = place(line, mouth, mouth, floor, rise);
+        int from = mouth;
         for (int t = 0; t < 10 * (first - mouth) && top(b[0], b[2]) + 1.2 < floor; t++) {
-            double[] p = line.get(mouth + t / 10), q = line.get(mouth + t / 10 + 1);
+            from = mouth + t / 10;
+            double[] p = line.get(from), q = line.get(from + 1);
             b[0] = p[0] + t % 10 / 10.0 * (q[0] - p[0]);
             b[2] = p[1] + t % 10 / 10.0 * (q[1] - p[1]);
         }
+        int mark = marks.size(), in = Math.min(last, from + 1 + 8 / step);
+        double[] a = place(line, in, mouth, floor, rise);
         // (an arch where the inner ones have upright walls)
         add(new Piece(Kind.MOUTH, LEVEL, a[0], a[1], a[2], b[0], b[1], b[2], half + 0.3, 2 * high - 1.2, 0, Double.NaN), -1 - mark);
         marks.add(new Mark(End.CLEFT, LEVEL, b[0], b[1], b[2], -1));
         int[] of = new int[line.size()];
-        for (int k = first + 2, from = first; from < last; k += 2) {
-            int to = Math.min(k, last);
-            double t = (to - first) / (double) (last - first);
-            double[] q = place(line, to, mouth, floor, rise), p = place(line, from, mouth, floor, rise);
-            of[from] = of[to] = pieces.size();
-            add(new Piece(Kind.CLEFT, LEVEL, q[0], q[1], q[2], p[0], p[1], p[2], half + (0.9 - half) * t, high + (1.6 - high) * t, 0, Double.NaN), pieces.size() == start + 1 ? start : pieces.size() - 1);
-            from = to;
+        for (int k = in; k < last; k += 2) {
+            int to = Math.min(k + 2, last);
+            double t = Math.max(0, to - first) / (double) (last - first);
+            double[] q = place(line, to, mouth, floor, rise), p = place(line, k, mouth, floor, rise);
+            of[k] = of[to] = pieces.size();
+            add(new Piece(Kind.CLEFT, LEVEL, q[0], q[1], q[2], p[0], p[1], p[2], half + (0.9 - half) * t, high + (1.6 - high) * t, 0, Double.NaN), pieces.size() - 1);
         }
         aside(line, first, last, mouth, floor, rise, half, high, 1 - set, of, h);
         double size = 3 + 2 * CavePlan.unit(h + 8), roomy = 0.8 * size;
@@ -167,7 +200,7 @@ final class CaveClefts {
         int from = first + 1 + (int) (CavePlan.unit(h + 9) * (last - first) / 2);
         for (int k = from; k < last; k++) {
             double[] q = line.get(k);
-            if (of[k] == 0 || !joint(q[0], q[1], set) || Math.abs(joint.distance) > 0.7 * STEP * plan.mpb) continue;
+            if (of[k] == 0 || !joint(q[0], q[1], set) || Math.abs(joint.distance) > 0.7 * step * plan.mpb) continue;
             double t = (k - first) / (double) (last - first), wide = Math.max(0.9, 0.9 * (half + (0.9 - half) * t)), tall = Math.max(1.6, 0.8 * (high + (1.6 - high) * t));
             double tx = -joint.nz, tz = joint.nx;
             int number = joint.number;
@@ -178,7 +211,7 @@ final class CaveClefts {
                 int to = of[k];
                 for (int i = 1; i < way.size(); i += 2) {
                     double[] p = way.get(i);
-                    double y = floor + rise * STEP * (k - mouth) + 0.1 * STEP * i;
+                    double y = floor + rise * step * (k - mouth) + 0.1 * step * i;
                     if (!roofed(p, y + 2 * tall) || !hard(p[0], y, p[1])) break;
                     int me = pieces.size();
                     add(new Piece(Kind.CLEFT, LEVEL, p[0], y, p[1], last_[0], last_[1], last_[2], wide, tall, 0, Double.NaN), to);
@@ -195,9 +228,9 @@ final class CaveClefts {
         this.next.add(next);
     }
 
-    private static double[] place(List<double[]> line, int k, int mouth, double floor, double rise) {
+    private double[] place(List<double[]> line, int k, int mouth, double floor, double rise) {
         double[] q = line.get(k);
-        return new double[]{q[0], floor + rise * STEP * (k - mouth), q[1]};
+        return new double[]{q[0], floor + rise * step * (k - mouth), q[1]};
     }
 
     /** Whether enough ground lies over a height, for a few blocks round a place. */
@@ -211,16 +244,16 @@ final class CaveClefts {
     private List<double[]> follow(double[] at, double tx, double tz, int set, int number, int far) {
         List<double[]> out = new ArrayList<>();
         double x = at[0], z = at[1];
-        for (int s = STEP; s <= far; s += STEP) {
-            x += STEP * tx;
-            z += STEP * tz;
+        for (int s = step; s <= far; s += step) {
+            x += step * tx;
+            z += step * tz;
             if (!inside(x, z)) break;
             if (without != 1) {
-                if (!joint(x, z, set) || joint.number != number || Math.abs(joint.distance) > 0.8 * STEP * plan.mpb) break;
+                if (!joint(x, z, set) || joint.number != number || Math.abs(joint.distance) > 0.8 * step * plan.mpb) break;
                 x += joint.distance / plan.mpb * joint.nx;
                 z += joint.distance / plan.mpb * joint.nz;
                 double ux = -joint.nz, uz = joint.nx, cos = ux * tx + uz * tz;
-                if (Math.abs(cos) < 0.85) break;
+                if (Math.abs(cos) < 0.8) break;
                 tx = cos < 0 ? -ux : ux;
                 tz = cos < 0 ? -uz : uz;
             }
