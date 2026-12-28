@@ -22,7 +22,7 @@ public final class AtollCheck {
         System.out.println((ok ? "ok   " : "BAD  ") + String.format(Locale.ROOT, what, v));
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IllegalAccessException {
         double wave = Math.PI / 4;
         Atoll a = new Atoll(volcano(0, 0), 5, wave, 0.75, 2.2), b = new Atoll(volcano(0, 0), 5, wave, 0.75, 2.2), other = new Atoll(volcano(0, 0), 6, wave, 0.75, 2.2);
         double farX = 7.5e7, farZ = -7.5e7;
@@ -102,6 +102,26 @@ public final class AtollCheck {
         is(Math.abs(older.deepest() - usual.deepest()) < 3 && Math.abs(older.rim() - usual.rim()) <= 50, "the start is forgotten: lagoon %.1f and %.1f m, rim %.0f and %.0f m", usual.deepest(), older.deepest(), usual.rim(), older.rim());
         for (AtollSection e : new AtollSection[]{s, new AtollSection(6020, 1.05, 26, 0.0085e-3, 0.18, 600, AtollSection.START, 1), new AtollSection(14700, 1.05, 27, 0.002e-3, 0.18, 600, AtollSection.START, 1)})
             is(e.at(-60) < -30 && e.at(60) > -3, "the reef's edge lies on the ring: %.0f m deep 60 m outside, %.1f m 60 m inside", -e.at(-60), -e.at(60));
+        int lee = 0, astray = 0;
+        for (Atoll one : three) {
+            double[][] o = one.ring();
+            for (int k = 0; k < o[0].length - 1; k++) {
+                double l = Math.hypot(o[0][k + 1] - o[0][k], o[1][k + 1] - o[1][k]), land1 = -1e9;
+                for (double in = 0; in < 700; in += 4) {
+                    Atoll.Place p = one.place(o[0][k] - in * (o[1][k + 1] - o[1][k]) / l, o[1][k] + in * (o[0][k + 1] - o[0][k]) / l);
+                    if (p != null && p.part() == Atoll.Part.ISLET) land1 = in;
+                    if (p == null || p.part() != Atoll.Part.LEE) continue;
+                    lee++;
+                    if (in - land1 > 50) astray++;
+                }
+            }
+        }
+        is(lee > 100 && astray < 0.02 * lee, "the quiet strip lies behind islets, seen from the sea: %d of %d places do not", astray, lee);
+        java.util.Map<Integer, String> zones = new java.util.TreeMap<>();
+        String twice = "";
+        for (java.lang.reflect.Field f : CoastStep.class.getFields())
+            if (f.getType() == int.class && !f.getName().matches("(CL|BIT|DIST)_.*") && (f.getInt(null) > 31 || zones.put(f.getInt(null), f.getName()) != null)) twice += " " + f.getName();
+        is(twice.isEmpty() && zones.size() > 20, "%d shore zones, each with a number of its own up to 31%s", zones.size(), twice.isEmpty() ? "" : "; not so:" + twice);
         long t0 = System.nanoTime();
         double sum = 0;
         for (int i = 0; i < 200_000; i++) sum += a.height(i % 9000 - 4500, i / 25 - 4000);

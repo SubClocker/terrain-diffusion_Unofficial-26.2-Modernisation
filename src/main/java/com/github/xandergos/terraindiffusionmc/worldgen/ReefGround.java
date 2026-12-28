@@ -38,7 +38,7 @@ public final class ReefGround {
     }
 
     public static boolean isReef(int zone) {
-        return zone >= CoastStep.REEF_FRONT && zone <= CoastStep.REEF_FLOOR;
+        return zone >= CoastStep.REEF_FRONT && zone <= CoastStep.REEF_LEE;
     }
 
     /** Width of a patch in blocks: some 8 m, but at least 4 blocks. */
@@ -85,6 +85,7 @@ public final class ReefGround {
             case CoastStep.REEF_CREST:
                 return h < (open >= 2 ? 0.2f : 0.35f) ? open >= 2 ? robust : branching : h < 0.9f ? dead : OF_RUBBLE;
             case CoastStep.REEF_FLAT:
+            case CoastStep.REEF_LEE:
                 return h < 0.12f ? kind < 0.6f ? BRAIN : HORN : h < 0.2f ? dead : h < 0.4f ? OF_RUBBLE : OF_SAND;
             case CoastStep.REEF_BACK:
                 return h < 0.4f ? branching : h < 0.47f ? BRAIN : h < 0.55f ? dead : OF_SAND;

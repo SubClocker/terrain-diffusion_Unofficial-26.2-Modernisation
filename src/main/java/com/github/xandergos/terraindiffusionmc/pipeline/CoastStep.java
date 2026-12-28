@@ -50,8 +50,8 @@ public final class CoastStep {
     public static final int NONE = 0, NEARSHORE = 1, FORESHORE = 2, WRACK = 3, BACKSHORE = 4, DUNE_TOE = 5,
             DUNE_SEA = 6, DUNE_CREST = 7, DUNE_LEE = 8, GREY_DUNE = 9, SHRUB = 10,
             SHINGLE_FACE = 11, SHINGLE_RIDGE = 12, SHINGLE_BACK = 13;
-    /** An atoll's islet, all of it; and from {@link #REEF_FRONT} on the parts of a reef under water ({@link Reefs}): their two bits of climate say how open they are to the waves (3 most), and their distance is the depth in metres. */
-    public static final int ISLET = 14, REEF_FRONT = 17, REEF_GROOVE = 18, REEF_CREST = 19, REEF_FLAT = 20, REEF_BACK = 21, REEF_HEAD = 22, REEF_FLOOR = 23;
+    /** An atoll's islet, all of it; and from {@link #REEF_FRONT} on the parts of a reef under water ({@link Reefs}): their two bits of climate say how open they are to the waves (3 most), and their distance is the depth in metres. {@link #REEF_LEE}: the quiet strip between an islet and the lagoon. */
+    public static final int ISLET = 14, REEF_FRONT = 17, REEF_GROOVE = 18, REEF_CREST = 19, REEF_FLAT = 20, REEF_BACK = 21, REEF_HEAD = 22, REEF_FLOOR = 23, REEF_LEE = 24;
     /** Climate of the shore (2 bits from bit 5). */
     public static final int CL_TEMPERATE = 0, CL_TROPICAL = 1, CL_COLD = 2, CL_ARID = 3;
     public static final int BIT_SHINGLE = 1 << 7, BIT_VOLCANIC = 1 << 8;

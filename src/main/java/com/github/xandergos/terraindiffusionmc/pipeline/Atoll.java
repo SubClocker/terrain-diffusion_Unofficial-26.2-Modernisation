@@ -39,6 +39,8 @@ public final class Atoll {
     private static final double STEP = 20, HEADS = 400;
     /** Width (m) of the strip where the waves break, in the lee; twice as wide to windward. Twenty-one traverses over the reefs of Bikini and Enewetak: 5 to 110 m, the middle one 21. */
     private static final double CREST = 14;
+    /** Width (m) of the quiet strip behind an islet, to the lagoon (chosen): mangroves may stand there. */
+    private static final double QUIET = 25;
     /** How far outside the ring (m) the reef still counts, at 45 degrees deeper than any sea floor; and the depth (m) under which no coral is laid. */
     static final double REACH = 12_000, DARK = 45;
 
@@ -186,7 +188,7 @@ public final class Atoll {
     }
 
     /** The parts of an atoll from the open sea inwards. */
-    enum Part { WALL, FRONT, GROOVE, CREST, FLAT, PASS, BACK, HEAD, FLOOR, ISLET }
+    enum Part { WALL, FRONT, GROOVE, CREST, FLAT, LEE, PASS, BACK, HEAD, FLOOR, ISLET }
 
     /**
      * What there is at a place: {@code in} metres inwards of the reef's outer edge (negative: outside), how {@code open} it is to the waves
@@ -228,6 +230,7 @@ public final class Atoll {
                 ashore = land[1];
                 if (h >= 0) part = Part.ISLET;
             }
+            if (land != null && part == Part.FLAT && land[2] > -8) part = Part.LEE;
         }
         for (double p : passes) {
             double d = apart(s, p) - PASS / PASS_DEPTH / 2, to = Math.min(0, d) - PASS_DEPTH + 2 * Math.max(0, d);
@@ -257,17 +260,18 @@ public final class Atoll {
         return i <= 0 ? 10 : i >= most.length ? -out / 2 : most[i];
     }
 
-    /** Sand and rubble the waves have thrown up on the flat, a ridge to the sea and lower ground behind it: {height, metres from its shore}; null where there is none. */
+    /** Sand and rubble the waves have thrown up on the flat, a ridge to the sea and lower ground behind it: {height, metres from its shore, metres out from its shore to the lagoon}; null where there is none and more than {@link #QUIET} m behind it. */
     private double[] islet(double e, double s, double most) {
         for (double[] i : islets) {
             if (s < i[0] || s > i[1]) continue;
             double half = (i[1] - i[0]) / 2, end = Math.min(1, Math.min(s - i[0], i[1] - s) / Math.min(250, half));
             double front = i[3] + 30 * Math.sin(s / 170 + i[3]) + 60 * (1 - end), wide = Math.min(i[2] * Math.sqrt(end) + 40 * Math.sin(s / 260 + i[2]) * end, most - front);
             double p = e - front;
-            if (p <= 0 || p >= wide) return null;
-            double tip = Math.min(s - i[0], i[1] - s);
+            if (p <= 0 || p >= wide + QUIET || wide <= 0) return null;
+            double tip = Math.min(s - i[0], i[1] - s), behind = tip < 60 ? -1e9 : p - wide;   // (its ends lie open)
+            if (p >= wide) return new double[]{-1e9, 0, behind};
             return new double[]{-0.5 + Math.min(Math.min(Math.min(p / 8, (wide - p) / 12), tip / 30), 2 + 1.5 * Math.exp(-(p - 45) * (p - 45) / 1600)),
-                    Math.min(Math.min(p - 4, wide - p - 6), tip - 15)};
+                    Math.min(Math.min(p - 4, wide - p - 6), tip - 15), behind};
         }
         return null;
     }

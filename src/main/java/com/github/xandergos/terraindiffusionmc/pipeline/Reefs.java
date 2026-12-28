@@ -305,6 +305,7 @@ final class Reefs {
             case GROOVE -> CoastStep.REEF_GROOVE;
             case CREST -> CoastStep.REEF_CREST;
             case FLAT -> CoastStep.REEF_FLAT;
+            case LEE -> CoastStep.REEF_LEE;
             case BACK -> CoastStep.REEF_BACK;
             case HEAD -> CoastStep.REEF_HEAD;
             case PASS, FLOOR -> CoastStep.REEF_FLOOR;
@@ -316,7 +317,7 @@ final class Reefs {
     private static TDBiome biome(Atoll.Part part, float h) {
         return switch (part) {
             case ISLET -> TDBiome.SANDY_BEACH;
-            case FRONT, GROOVE, CREST, FLAT, BACK -> TDBiome.CORAL_REEF;
+            case FRONT, GROOVE, CREST, FLAT, LEE, BACK -> TDBiome.CORAL_REEF;
             case HEAD, PASS, FLOOR -> AzonalBiomeToggles.enabled(TDBiome.CORAL_LAGOON) ? TDBiome.CORAL_LAGOON : TDBiome.CORAL_REEF;
             case WALL -> null;
         };

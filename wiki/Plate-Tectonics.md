@@ -237,6 +237,7 @@ How many deep passes stay open follows the tide.
 **What grows on the islets** follows the mod's own rule for plants, by climate: mostly coconut palms, with figs and a few others between them. The beach is bare, and
 40 m from the shore they stand as thick as they can. The ground is salt at the shore and fresh in the middle, as under real islets, where rain
 floats on the sea water (measured at Laura on Majuro: fresh up to 30 m from the lagoon). That keeps mangroves to the edge.
+In the water of the reef nothing stands but a few mangroves in the quiet strip between an islet and the lagoon.
 
 **Set by hand:** the height of the islets, their distance from the edge, the strip where the waves break, the grooves on the front, the heads
 in the lagoon, the size of a deep pass and where it lies. All but the last lie within what was measured on real reefs, mostly on Bikini and its neighbours; the grooves are about
