@@ -1062,6 +1062,8 @@
   "terrain-diffusion-mc.settings.worldgen.wind_grown_dunes.tooltip": "Crescent dunes and ridges that a model of blown sand has grown. Long dunes and star dunes stay drawn. Off: all dunes are drawn.",
   "terrain-diffusion-mc.settings.worldgen.hoodoos": "Hoodoos",
   "terrain-diffusion-mc.settings.worldgen.hoodoos.tooltip": "Thin spires of rock in dry, worn country.",
+  "terrain-diffusion-mc.settings.worldgen.true_sea_depth": "True Depth near the Coast",
+  "terrain-diffusion-mc.settings.worldgen.true_sea_depth.tooltip": "Down to 75 m the sea is as deep as it really is, where a block is 10 m or less. Off: all of the sea is flattened, and shallow water is far too shallow.",
   "terrain-diffusion-mc.settings.worldgen.coastline_evolution": "Coasts Shaped by Waves",
   "terrain-diffusion-mc.settings.worldgen.coastline_evolution.tooltip": "Waves shape sandy coasts into smooth bays, spits and points.",
   "terrain-diffusion-mc.settings.worldgen.barrier_islands": "Barrier Islands",

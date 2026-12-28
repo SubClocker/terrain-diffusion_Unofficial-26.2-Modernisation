@@ -193,6 +193,11 @@ public final class TerrainDiffusionConfig {
         return readBoolean("worldgen.peat_bogs", true);
     }
 
+    /** Whether the shallow sea of new worlds is as deep as it really is ({@code world.SeaDepth}); false flattens all of it. */
+    public static boolean trueSeaDepth() {
+        return readBoolean("worldgen.true_sea_depth", true);
+    }
+
     /**
      * Whether rivers of 40 m^3/s and more build land at their mouths: a delta grown by the river's sand against the
      * waves and the tide of that coast ({@code pipeline.RiverDeltas}).
