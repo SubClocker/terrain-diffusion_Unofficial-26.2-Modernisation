@@ -234,8 +234,9 @@ reef; the size of the ring, the warmth, the sinking, the waves and the tide come
 the rim of Rangiroa. The outline of the ring and the lengths of its islets are drawn by the seed, with the spread measured on 8 real atolls.
 How many deep passes stay open follows the tide.
 
-**Set by hand, without a source:** the height of the islets, their distance from the edge, the heads in the lagoon, the grooves on the
-front, and where a pass lies. Which coral stands where (robust kinds and dead rock where the waves break, branching kinds behind, sand and
+**Set by hand:** the height of the islets, their distance from the edge, the strip where the waves break, the grooves on the front, the heads
+in the lagoon, the size of a deep pass and where it lies. All but the last lie within what was measured on real reefs, mostly on Bikini and its neighbours; the grooves are about
+twice as far apart as real ones, because a real groove is narrower than a block at most scales. Which coral stands where (robust kinds and dead rock where the waves break, branching kinds behind, sand and
 rubble with scattered heads on the flat) is general knowledge. That an islet stands at least one whole block above the water at every scale
 is a choice for the game: at scale 8 its true 3 m would vanish.
 
@@ -244,20 +245,30 @@ is a choice for the game: at scale 8 its true 3 m would vanish.
 | | Ours | Real | |
 |---|---|---|---|
 | Width of the rim, six atolls | 550-900 m | 300-1,100 m | fits |
-| Lagoon of Rangiroa, made by our model | 56.5 m deep | 35-55 m | **misses** by 1.5 m |
-| Lagoon of Bikini | 46.6 m | 50-70 m | **misses** by 3.4 m |
-| Lagoon of Takapoto | 34.7 m | 30-55 m | fits |
-| Lagoon of our own test atoll | 44.5 m | 5-43 m | **misses** by 1.5 m |
+| Rim of Bikini, all sides together | 575 m | about 800 m | fits, but the real one is narrow to the south and wide to the north, ours the same all round |
+| Deepest place in the lagoon: Bikini | 47 m | 59 m | 21 % too shallow |
+| Takapoto | 35 m | 43 m | 19 % too shallow |
+| Enewetak | 50 m | 64 m | 21 % too shallow |
+| Rongelap | 51 m | 63 m | 19 % too shallow |
+| Raroia | 46 m | 68 m | **misses**, 32 % too shallow |
+| Takaroa | 32 m | 48 m | **misses**, 33 % too shallow |
+| Rangiroa | 56 m | 38 or 63 m | two sources disagree |
 | Deep passes of Tetiaroa, Puka Puka, Tikehau and Hao | 0, 0, 1, 2 | 0, 0, 1, 1 | fits |
 | Ten measures of the outline and the islets, against 8 atolls that were not used for drawing | 9 of 10 inside their range | | |
 
-The limits for the rims and the lagoons come from the summaries of a web search; nobody has opened the pages behind them. They were set before
-the first run and have not been moved. The ten measures were also taken for 24 other seeds: 15 had at most one outside the range, and 4 had three or four.
+The lagoons were compared with measured ones: Raroia, Takaroa, Enewetak and Rongelap only after the model was finished, with a quarter up or down
+allowed. Two of those four were outside, and all four too shallow, so **the depth of a lagoon is not to be trusted**; that small lagoons are shallower than
+large ones comes out right. The first limits, from the summaries of a web search, were missed by 1.5 to 3.4 m in three of four lagoons. The six rims still have only such summaries behind them. No number was moved after any of this. The ten measures were also taken for 24 other seeds: 15 had at most one outside the range, and 4 had three or four.
 
 **Known limits.** Waves break on the reef's edge only where dry land lies within about 90 blocks; where the ring is bare of islets they run over it
 without breaking. The windward side and the lee side of a ring come out alike. The rings are long and crooked because real ones are, but the volcano
-below ours is a round cone. About three times as many volcanoes drown as get a ring. That may be too many, since each is pressed down by its neighbours, also by
-those that stood there long before it. We have found no measured chain yet to compare this with.
+below ours is a round cone. About three times as many volcanoes drown as get a ring, because each is pressed down by its
+own weight and its neighbours'. The Hawaiian chain does the same: of its volcanoes between 5 and 30 million years old about 65 % carry land or a reef at the top, of ours
+in warm water 48 %, and many of the others went under within a million years there as here. What ours get wrong is the end of the highest islands: their last rock is gone after 4 million
+years in the middle, in Hawaii after about 15.
+
+Sources: Emery, Tracey and Ladd 1954 (Bikini, Enewetak, Rongelap, Rongerik), Moore 1987 and Clague and Sherrod 2014 (the Hawaiian chain), all U.S. Geological Survey;
+Bruyère and others 2023 (Raroia, Takapoto, Takaroa), Earth System Science Data.
 
 ### Arc volcanoes
 
