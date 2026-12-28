@@ -228,7 +228,7 @@ Each layer that has a scale shows a legend in the bottom right. Temperatures, ra
 | Geology | **Surface rock** | The rock province at the surface (the strata the world generator lays) |
 | Geology | **Ice & sea ice** | Ice sheets, ice shelves and sea ice |
 | Geology | **Tectonic plates**, **Ocean-floor age** | Plates (continental bright, oceanic pale) with convergent, divergent and transform boundaries, and the age of the oceanic crust (Müller et al. 2008 colours). Only on planet worlds with `worldgen.planet_tectonics=true` |
-| Geology | **Volcanoes & seismic hazard** | Arc volcanoes 120–260 km inside the overriding plate of subduction zones, rift volcanoes on spreading ridges above the sea, and a seismic hazard index from the distance to the nearest plate boundary and its rate (a heuristic for orientation, not a hazard model). Planet worlds with plates only |
+| Geology | **Volcanoes & seismic hazard** | Arc volcanoes 120–260 km inside the overriding plate of subduction zones, rift volcanoes on spreading ridges above the sea, atolls (a small ring; click it for its name and size), and a seismic hazard index from the distance to the nearest plate boundary and its rate (a heuristic for orientation, not a hazard model). Planet worlds with plates only |
 | Human | **Villages and roads** | Every settlement of the world and the roads between them, on the block map. See *Villages and roads* below |
 | Human | **Ruler path** | The ruler's path (see *Ruler*) |
 | Human | **Latitude lines**, **Names**, **Players**, **Waypoints**, **Frontiers** | As before, now ordinary layers in every view |

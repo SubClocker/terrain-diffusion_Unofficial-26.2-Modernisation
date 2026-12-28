@@ -118,6 +118,9 @@ pipeline/PlanetMap.java | cliffedCoast | 1 | no place: a weight or a height
 pipeline/PlanetMap.java | field | 1 | no place: a weight or a height
 pipeline/PlanetMap.java | reliefWeight | 1 | no place: a weight or a height
 pipeline/PlanetTectonics.java | plumes | 2 | no place: a share that falls with the distance from a middle
+pipeline/Reefs.java | blocks | 1 | no place: the height of the reef
+pipeline/Reefs.java | piece | 1 | no place: the height of the reef
+pipeline/Reefs.java | share | 1 | no place: a share of the ground, from the distance to the ring
 pipeline/ReliefDetail.java | add | 4 | waves of 420 m and more
 pipeline/RiverCarver.java | carve | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare
 pipeline/RiverCarver.java | nearestJunction | 2 | counted from where the cell's rivers are (RiverRouter.origin), or which cells lie near, with a pixel to spare

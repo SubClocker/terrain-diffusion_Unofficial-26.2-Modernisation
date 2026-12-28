@@ -52,7 +52,7 @@ public final class ReefGround {
         double best = 1e9;
         for (int i = cx - 1; i <= cx + 1; i++)
             for (int j = cz - 1; j <= cz + 1; j++) {
-                double dx = (i + CoastShore.hash01(i, j, salt)) * size - x - 0.5, dz = (j + CoastShore.hash01(i, j, salt + 1)) * size - z - 0.5, d = dx * dx + dz * dz;
+                double dx = (i + (double) CoastShore.hash01(i, j, salt)) * size - x - 0.5, dz = (j + (double) CoastShore.hash01(i, j, salt + 1)) * size - z - 0.5, d = dx * dx + dz * dz;
                 if (d < best) {
                     best = d;
                     bx = i;

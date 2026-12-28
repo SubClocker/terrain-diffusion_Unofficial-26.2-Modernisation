@@ -691,7 +691,7 @@
           <label title="Names of frontiers, waypoints and the ruler, and the geographic names ticked below"><input type="checkbox" id="ex-names" checked> Names and symbols</label>
           <div class="ex-geo" id="ex-geo">
             <label title="Summits by prominence, with their heights (the highest of each continent with a gold dot)"><input type="checkbox" data-geo="peaks" checked><i>▲</i>Peaks</label>
-            <label title="Arc and rift volcanoes"><input type="checkbox" data-geo="volcanoes" checked><i>⏶</i>Volcanoes</label>
+            <label title="Arc and rift volcanoes, atolls"><input type="checkbox" data-geo="volcanoes" checked><i>⏶</i>Volcanoes</label>
             <label title="Mountain ranges, in spaced capitals along their axis"><input type="checkbox" data-geo="ranges" checked><i>⋀</i>Ranges</label>
             <label title="Oceans and seas, in blue italic"><input type="checkbox" data-geo="oceans" checked><i>≈</i>Oceans, seas</label>
             <label title="Gulfs and bays"><input type="checkbox" data-geo="gulfs" checked><i>⌒</i>Gulfs, bays</label>
@@ -5291,7 +5291,8 @@ function drawFeatures(g, layer) {
     case 'hazards': {
       if (!names) break;
       for (const v of d.volcanoes || []) for (const [X, Y] of fScreens(v.at.lat, v.at.lon)) {
-        const sym = gg => triangle(gg, X, Y, 4.5, v.kind === 'arc' ? '#c0392b' : '#e67e22');
+        const sym = v.kind === 'atoll' ? gg => { gg.beginPath(); gg.arc(X, Y, 3.6, 0, TAU); gg.lineWidth = 3.4; gg.strokeStyle = '#fff'; gg.stroke(); gg.lineWidth = 2; gg.strokeStyle = '#12998a'; gg.stroke(); }
+          : gg => triangle(gg, X, Y, 4.5, v.kind === 'arc' ? '#c0392b' : '#e67e22');
         if (km > 12 * (0.3 + feat.density)) { sym(g); continue; }
         addLabel({ o: v, text: v.name, x: X, y: Y, size: 9.5, prio: 200, symR: 4.5, sym, symAlways: true, ...LBL.volcano });
       }
@@ -5355,7 +5356,7 @@ function openRiverCard(o) {
   $('fc-go').onclick = () => rivCentre({ x: mid[0], z: mid[1], w: mid[2] }, true);
 }
 function featKindName(o) {
-  return { landmasses: o.kind === 'continent' ? 'Continent' : 'Island', summits: 'Summit', basins: 'Ocean basin', watersheds: o.endorheic ? 'Endorheic basin' : 'Watershed', rivers: 'River', volcanoes: o.kind === 'arc' ? 'Arc volcano' : 'Rift volcano',
+  return { landmasses: o.kind === 'continent' ? 'Continent' : 'Island', summits: 'Summit', basins: 'Ocean basin', watersheds: o.endorheic ? 'Endorheic basin' : 'Watershed', rivers: 'River', volcanoes: o.kind === 'atoll' ? 'Atoll' : o.kind === 'arc' ? 'Arc volcano' : 'Rift volcano',
     ranges: 'Mountain range', lakes: o.closed ? 'Closed lake' : 'Lake', gulfs: o.kind === 'sea' ? 'Sea' : o.kind === 'gulf' ? 'Gulf' : 'Bay' }[o.group] || 'Feature';
 }
 function placeText(p) { return `${fmtLatLon(p.lon, p.lat)} · x ${p.x} z ${p.z}`; }
@@ -5417,6 +5418,7 @@ function featCardRefresh() {
         `<div class="hint">Water mostly ringed by land that passes the semicircle test for a bay. ${placeText(o.at)}</div>`;
       break;
     case 'volcanoes':
+      if (o.kind === 'atoll') { h += kv('Ring', `about ${(2 * o.ring_km).toFixed(1)} km across`) + `<div class="hint">A ring of coral round the rim of a volcano that has sunk ${o.sunk_m.toLocaleString('en-US')} m since the reef began. ${placeText(o.at)}</div>`; break; }
       h += kv('Height', fmtElev(o.at.elev)) + `<div class="hint">${o.kind === 'arc' ? 'Above a subduction zone, on the overriding plate.' : 'On a spreading ridge that reaches above the sea.'} ${placeText(o.at)}</div>`;
       break;
   }

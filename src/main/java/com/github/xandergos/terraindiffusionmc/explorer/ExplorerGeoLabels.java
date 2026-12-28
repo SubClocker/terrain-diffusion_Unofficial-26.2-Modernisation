@@ -43,7 +43,7 @@ final class ExplorerGeoLabels {
 
     enum Style { CONTINENT, ISLAND, PEAK, VOLCANO, RANGE, OCEAN, SEA, LAKE, RIVER, CUSTOM }
 
-    enum Icon { NONE, PEAK, TOP, VOLCANO, LAKE }
+    enum Icon { NONE, PEAK, TOP, VOLCANO, ATOLL, LAKE }
 
     /** Colours of one picture type. */
     record Theme(boolean dark) {
@@ -442,6 +442,11 @@ final class ExplorerGeoLabels {
                 p.closePath();
                 yield p;
             }
+            case ATOLL -> {   // a ring
+                java.awt.geom.Area a = new java.awt.geom.Area(new Ellipse2D.Float(x - r, y - r, 2 * r, 2 * r));
+                a.subtract(new java.awt.geom.Area(new Ellipse2D.Float(x - r * 0.5f, y - r * 0.5f, r, r)));
+                yield a;
+            }
             case LAKE -> new Ellipse2D.Float(x - r, y - r * 0.62f, 2 * r, 1.24f * r);
         };
     }
@@ -462,6 +467,7 @@ final class ExplorerGeoLabels {
             case PEAK -> th.dark ? 0xff7a4a22 : 0xff5b3a1c;
             case TOP -> 0xff5b3a1c;
             case VOLCANO -> 0xffc0392b;
+            case ATOLL -> 0xff2fb3a3;
             case LAKE -> 0xff4f9ae8;
             default -> 0xff000000;
         };
@@ -823,11 +829,11 @@ final class ExplorerGeoLabels {
             Cand c = new Cand();
             c.category = "volcanoes";
             c.text = names.getOrDefault(v.fid, ExplorerFeatures.generated(v));
-            c.sub = elevText(v.at.elev());
+            c.sub = v.kind.equals("atoll") ? null : elevText(v.at.elev());
             c.size = u * 9;
             c.subSize = u * 7.5f;
             c.style = Style.VOLCANO;
-            c.icon = Icon.VOLCANO;
+            c.icon = v.kind.equals("atoll") ? Icon.ATOLL : Icon.VOLCANO;
             c.iconR = u * 4.6f;
             c.iconAlways = true;
             c.x = q[0]; c.y = q[1]; c.anchor = 2;
@@ -994,6 +1000,7 @@ final class ExplorerGeoLabels {
             rows.add(new String[]{"TOP", "PEAK", "Peak", "the highest summit of a continent"});
         }
         if (cats.contains("volcanoes")) rows.add(new String[]{"VOLCANO", "VOLCANO", "Mount", "volcano (arc or rift)"});
+        if (cats.contains("volcanoes") && com.github.xandergos.terraindiffusionmc.world.WorldReefs.atolls()) rows.add(new String[]{"ATOLL", "VOLCANO", "Atoll", "atoll: a ring of coral on a sunken volcano"});
         if (cats.contains("ranges")) rows.add(new String[]{"NONE", "RANGE", "R A N G E", "mountain range, along its axis"});
         if (cats.contains("oceans")) rows.add(new String[]{"NONE", "OCEAN", "O C E A N", "ocean; seas in italic"});
         if (cats.contains("gulfs")) rows.add(new String[]{"NONE", "SEA", "Gulf of …", "gulf or bay"});

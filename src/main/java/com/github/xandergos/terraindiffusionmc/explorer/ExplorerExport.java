@@ -2124,7 +2124,7 @@ final class ExplorerExport {
         if (on.contains("watersheds")) for (ExplorerFeatures.Watershed ws : f.watersheds)
             pts.add(new Object[]{ws.endorheic ? "endorheic_sink" : "watershed_outlet", names.getOrDefault(ws.fid, ExplorerFeatures.generated(ws)), ws.fid, ws.outlet, Map.of()});
         if (on.contains("hazards") || geo.contains("volcanoes")) for (ExplorerFeatures.Volcano vo : f.volcanoes)
-            pts.add(new Object[]{"volcano_" + vo.kind, names.getOrDefault(vo.fid, ExplorerFeatures.generated(vo)), vo.fid, vo.at, Map.of()});
+            pts.add(new Object[]{vo.kind.equals("atoll") ? "atoll" : "volcano_" + vo.kind, names.getOrDefault(vo.fid, ExplorerFeatures.generated(vo)), vo.fid, vo.at, Map.of()});
         for (Object[] o : pts) {
             ExplorerFeatures.Place pl = (ExplorerFeatures.Place) o[3];
             Map<String, Object> props = new LinkedHashMap<>();

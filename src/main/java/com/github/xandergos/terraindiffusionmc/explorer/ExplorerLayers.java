@@ -115,7 +115,7 @@ final class ExplorerLayers {
                     "server", "server", "raster", TE, false, 0.6, false),
             new Layer("seafloor_age", "Ocean-floor age", "Geology", "Age of the oceanic crust, young at the ridges.",
                     "server", "server", "raster", TE, false, 0.85, false),
-            new Layer("hazards", "Volcanoes & seismic hazard", "Geology", "Arc volcanoes over subduction zones, rift volcanoes on land ridges, and a seismic hazard index from the distance to plate boundaries and their rates (a heuristic).",
+            new Layer("hazards", "Volcanoes & seismic hazard", "Geology", "Arc volcanoes over subduction zones, rift volcanoes on land ridges, atolls on sunken volcanoes, and a seismic hazard index from the distance to plate boundaries and their rates (a heuristic).",
                     "server", "server", "raster", TE | FE, false, 0.75, false),
             // ---- Human
             new Layer("villages", "Villages and roads", "Human", "The world's settlements, larger signs for larger places, the roads between them, lighthouses and beacons on the coasts, monasteries and castles. Also where nobody has been: that land is surveyed while you look at it (hatched until then), and a place there is possible, not certain.",
