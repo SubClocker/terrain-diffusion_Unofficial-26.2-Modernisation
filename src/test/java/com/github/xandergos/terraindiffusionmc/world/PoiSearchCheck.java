@@ -49,19 +49,20 @@ import java.util.stream.Stream;
  * inside the loader it takes the woven game as it is.
  */
 public class PoiSearchCheck {
+    /** Past the game, which leads what is printed into its log: that is turned off here. */
+    private static final java.io.PrintStream OUT = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true);
+
     static {
-        // the game leads what is printed into its log, and this check reads broken files on purpose, each with a page of complaints there
         java.io.PrintStream out = System.out;
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         System.setOut(out);
-        org.apache.logging.log4j.core.config.Configurator.setLevel("net.minecraft", org.apache.logging.log4j.Level.OFF);
     }
 
     private static int bad;
 
     private static void check(String what, boolean ok) {
-        System.out.println((ok ? "PASS " : "FAIL ") + what);
+        OUT.println((ok ? "PASS " : "FAIL ") + what);
         if (!ok) bad++;
     }
 
@@ -107,12 +108,12 @@ public class PoiSearchCheck {
         return false;
     }
 
-    /** The game's search as it is without this mod. */
-    private static class Game extends PoiManager {
+    /** The game's class as it stands here, woven or not, which counts the sections it asks. */
+    private static class Counted extends PoiManager {
         final Heights heights;
         long asked;
 
-        Game(Path dir, Heights heights) {
+        Counted(Path dir, Heights heights) {
             super(INFO, dir, DataFixers.getDataFixer(), false, RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY), QUIET, heights);
             this.heights = heights;
         }
@@ -121,6 +122,13 @@ public class PoiSearchCheck {
         protected Optional<PoiSection> getOrLoad(long section) {
             asked++;
             return super.getOrLoad(section);
+        }
+    }
+
+    /** The game's search as it is without this mod. */
+    private static final class Game extends Counted {
+        Game(Path dir, Heights heights) {
+            super(dir, heights);
         }
 
         // (word for word what the game's method does: the square, and of it what is near enough)
@@ -134,7 +142,7 @@ public class PoiSearchCheck {
     private enum Fault { NONE, ABOVE, BELOW, ORDER }
 
     /** The search of this mod, with a planted fault if one is wanted. */
-    private static final class Ours extends Game {
+    private static final class Ours extends Counted {
         final Fault fault;
 
         Ours(Path dir, Heights heights, Fault fault) {
@@ -144,17 +152,9 @@ public class PoiSearchCheck {
 
         @Override
         public Stream<PoiRecord> getInRange(Predicate<Holder<PoiType>> type, BlockPos middle, int radius, Occupancy which) {
-            if (WOVEN && fault == Fault.NONE) return plain(type, middle, radius, which);
+            if (WOVEN && fault == Fault.NONE) return super.getInRange(type, middle, radius, which);
             int most = radius * radius;
             return getInSquare(PointsWithin.of(type, middle, radius), middle, radius, which).filter(r -> r.getPos().distSqr(middle) <= most);
-        }
-
-        private Stream<PoiRecord> plain(Predicate<Holder<PoiType>> type, BlockPos middle, int radius, Occupancy which) {
-            try {
-                return (Stream<PoiRecord>) GAMES.invoke(this, type, middle, radius, which);
-            } catch (Throwable t) {
-                throw new IllegalStateException(t);
-            }
         }
 
         @Override
@@ -183,17 +183,6 @@ public class PoiSearchCheck {
     }
 
     private static final boolean WOVEN = woven();
-    private static final java.lang.invoke.MethodHandle GAMES;
-
-    static {
-        try {
-            // the method of the class itself, past the one of Game that stands in its place
-            GAMES = java.lang.invoke.MethodHandles.privateLookupIn(Ours.class, java.lang.invoke.MethodHandles.lookup()).unreflectSpecial(
-                    PoiManager.class.getMethod("getInRange", Predicate.class, BlockPos.class, int.class, PoiManager.Occupancy.class), Ours.class);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
-    }
 
     private record Point(int x, int y, int z, String kind) { }
 
@@ -297,7 +286,7 @@ public class PoiSearchCheck {
             List<String> a = answers(old, all.get(i), i), b = answers(now, all.get(i), i);
             String x = kept(old), y = kept(now);
             if (!a.equals(b) || !x.equals(y)) {
-                if (tell && n < 3) System.out.println("   " + all.get(i) + ": the game " + first(a, b) + ", this mod " + first(b, a) + "; in memory " + x + " / " + y);
+                if (tell && n < 3) OUT.println("   " + all.get(i) + ": the game " + first(a, b) + ", this mod " + first(b, a) + "; in memory " + x + " / " + y);
                 n++;
             }
             if (fresh) {
@@ -393,7 +382,7 @@ public class PoiSearchCheck {
                 for (Path p : s.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
             }
         }
-        System.out.println(bad == 0 ? "all passed" : bad + " failed");
+        OUT.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }
 
@@ -403,8 +392,20 @@ public class PoiSearchCheck {
         return run(tmp, files);
     }
 
+    /** With the game's log turned off: this check reads broken files on purpose, each with a page of complaints there. */
     private static int run(Path tmp, String[] files) throws Exception {
-        System.out.println(WOVEN ? "in the game's loader: the mod's change is woven into the game's class" : "without the game's loader: what the mixin does is done by hand around the game's class");
+        bad = 0;
+        var before = org.apache.logging.log4j.LogManager.getLogger("net.minecraft").getLevel();
+        org.apache.logging.log4j.core.config.Configurator.setLevel("net.minecraft", org.apache.logging.log4j.Level.OFF);
+        try {
+            return all(tmp, files);
+        } finally {
+            org.apache.logging.log4j.core.config.Configurator.setLevel("net.minecraft", before);
+        }
+    }
+
+    private static int all(Path tmp, String[] files) throws Exception {
+        OUT.println(WOVEN ? "in the game's loader: the mod's change is woven into the game's class" : "without the game's loader: what the mixin does is done by hand around the game's class");
         int[] usual = {48, 48, 48, 0, 1, 15, 16, 17, 32, 64, 128};
         // heights in sections: a world of scale 8, one of the game's own, one of a metre to a block
         Heights eight = new Heights(-49, 176), own = new Heights(-4, 24), metre = new Heights(-700, 1250);
@@ -461,9 +462,12 @@ public class PoiSearchCheck {
         return bad;
     }
 
-    /** What one look for a bed costs in processor time, once everything is in memory. Told, not judged. */
+    /**
+     * What one look for a bed costs in processor time, once everything is in memory: told, not judged. But the mod's way has to ask fewer sections, or it was
+     * the game's own that stood on both sides of all the questions above.
+     */
     private static void time(Path dir, Heights h, List<Point> town, String name) throws IOException {
-        Function<Fault, Game> open = f -> {
+        Function<Fault, Counted> open = f -> {
             try {
                 Path p = copy(dir, dir.resolveSibling("copy" + copies++));
                 return f == null ? new Game(p, new Heights(h.lowest, h.sections)) : new Ours(p, new Heights(h.lowest, h.sections), f);
@@ -474,8 +478,8 @@ public class PoiSearchCheck {
         var clock = java.lang.management.ManagementFactory.getThreadMXBean();
         double[] ms = new double[2];
         long[] asked = new long[2];
-        try (Game old = open.apply(null); Game now = open.apply(Fault.NONE)) {
-            Game[] both = {old, now};
+        try (Counted old = open.apply(null); Counted now = open.apply(Fault.NONE)) {
+            Counted[] both = {old, now};
             int rounds = 400;
             for (int turn = 0; turn < 4; turn++) for (int k = 0; k < 2; k++) {
                 long a = both[k].asked, from = clock.getCurrentThreadCpuTime();
@@ -487,6 +491,8 @@ public class PoiSearchCheck {
                 asked[k] = (both[k].asked - a) / rounds;
             }
         }
-        System.out.printf(java.util.Locale.ROOT, "%s: one look for a bed asks %d sections before and %d now, %.3f ms and %.3f ms of processor time%n", name, asked[0], asked[1], ms[0], ms[1]);
+        OUT.printf(java.util.Locale.ROOT, "%s: one look for a bed asks %d sections before and %d now, %.3f ms and %.3f ms of processor time%n", name, asked[0], asked[1], ms[0], ms[1]);
+        // 48 blocks up and down reach at most seven sections of each column
+        check(name + ": the mod's way really is the one that was asked", asked[0] == 81L * h.sections && asked[1] <= 81 * 7);
     }
 }
