@@ -132,9 +132,8 @@ changed afterwards. One block counts as one metre.
 | radius, median | 0.4 to 4.8 m | 2.6 blocks | 1 of 1 |
 
 So passages have a natural size and shape, though they are wider than most: half of the real caves have a median radius below 1.2 m.
-They run too straight and are too even in length: real caves have many short side passages and a few very long ones. A network here
-covers a whole region and falls into up to 32 separate caves, while each surveyed cave is one. That is part of why there are few
-ways at a crossing. No study that was open to read gives the share of dry and flooded passages.
+They run too straight, and the lengths between crossings are too much alike. A network here covers a whole region and falls into many
+separate caves (20 and 23 in the two largest), while each surveyed cave is one. That is part of why there are few ways at a crossing. No study that was open to read gives the share of dry and flooded passages.
 
 Winding to correlation: Collon and others 2017, *Geomorphology* 283 (31 to 34 caves, corrected author copy of 2021). Width and
 radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the dug blocks of one region.
