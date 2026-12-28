@@ -52,7 +52,7 @@ public final class WorldCachesCheck {
                 "village.Laid.HERE");
         not("room to work in, or a flag for the time of one call: written before it is read",
                 "pipeline.BarrierIslands.LAST_ZONE", "pipeline.BiomeClassifier.COARSE", "pipeline.Volcanism.TL",
-                "pipeline.LocalTerrainProvider.WISH", "pipeline.LocalTerrainProvider.RUNNING", "worldgen.CoastDecorator.OWN",
+                "pipeline.LocalTerrainProvider.WISH", "pipeline.LocalTerrainProvider.RUNNING", "pipeline.LocalTerrainProvider.REFUSED", "worldgen.CoastDecorator.OWN",
                 "worldgen.disturbance.DisturbanceHooks.LOG", "worldgen.disturbance.DisturbanceHooks.EXEMPT",
                 "worldgen.flora.FloraFeature.GROWING", "world.RiverIce.FLOW", "world.RiverWater.FLOW", "world.RiverWater.LIP",
                 "village.KeptTrees.PLAN", "village.KeptTrees.OTHERS", "explorer.ExplorerWeather$Today.SCRATCH",
@@ -101,9 +101,11 @@ public final class WorldCachesCheck {
         not("of the world that is open: set when it is opened, and taken away when it is closed",
                 "explorer.ExplorerCourses.world", "explorer.ExplorerCourses.folder", "explorer.ExplorerCourses.EARLY",
                 "village.SettlementBook.open", "village.SettlementIndex.main", "village.TownMap.dir", "village.TownMap.DAMAGED",
-                "pipeline.KeptPlanet.place", "world.KeptMouths.open");
+                "pipeline.KeptPlanet.place", "world.KeptMouths.open", "pipeline.LocalTerrainProvider.world");
         not("a method, handed over when the mod starts",
                 "world.KeptMouths.things");
+        not("compares the server, and does not keep it; the wish is there only during the search",
+                "world.Opening.stopped", "world.Opening.gaveUp", "world.Opening.wish");
         not("writes files, each into the folder of the world it was made for",
                 "village.SettlementStore.WAITING", "village.SettlementStore.saver", "village.TownMap.saver", "pipeline.KeptPlanet.writer");
         not("a thread that ends when a world is closed, or another opened; what it still has to do names the world it is for",

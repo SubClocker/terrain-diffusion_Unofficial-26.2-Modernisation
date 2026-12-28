@@ -401,12 +401,14 @@ public final class Monasteries {
                     SettlementIndex.miss();
                     return NOTHING;
                 }
+                boolean before = SettlementIndex.missed();
                 int misses = RoadNetwork.misses();
                 boolean road = MonasteryRoads.reaches(m);
                 if (RoadNetwork.misses() != misses) {
                     SettlementIndex.miss();
                     return NOTHING;
                 }
+                if (before) SettlementIndex.miss();   // (what was left out of another cell stays said)
                 if (!road) m = NOTHING;
             }
         }
