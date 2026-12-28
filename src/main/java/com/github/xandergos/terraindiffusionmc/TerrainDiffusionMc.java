@@ -71,6 +71,8 @@ public class TerrainDiffusionMc implements ModInitializer {
         Registry.register(BuiltInRegistries.MATERIAL_RULE, Identifier.fromNamespaceAndPath(MOD_ID, "talus"),
                 com.github.xandergos.terraindiffusionmc.worldgen.TalusSurfaceRule.Source.CODEC);
         registerFeature("surface_pools", new SurfacePoolsFeature());
+        registerFeature("standing_column", new com.github.xandergos.terraindiffusionmc.worldgen.StandingColumnFeature());
+        registerFeature("standing_patch", new com.github.xandergos.terraindiffusionmc.worldgen.StandingPatchFeature());
         registerFeature("dunes", new DunesFeature());
         registerFeature("channels", new ChannelsFeature());
         registerFeature("ice_shelf", new IceShelfFeature());
