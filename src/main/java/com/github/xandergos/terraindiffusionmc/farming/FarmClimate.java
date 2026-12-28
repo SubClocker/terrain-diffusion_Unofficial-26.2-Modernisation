@@ -10,6 +10,7 @@ import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.WorldFarming;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -338,7 +339,7 @@ public final class FarmClimate {
         }
         // --- end soils ---
         double mpb = WeatherService.metresPerBlock();
-        String province = BiomeClassifier.province(x * mpb, z * mpb).name();
+        String province = RockCountry.around(x * mpb, z * mpb).name();
         float volcanic = BiomeClassifier.volcanicIntensity(x * mpb, z * mpb);
         boolean waterNear = freshWaterNear(level, x, y, z);
         boolean lowland = y <= level.getSeaLevel() + 4;

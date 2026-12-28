@@ -9550,7 +9550,7 @@ public final class RiverRouter {
         float s = 0f;
         for (int a = 0; a < 5; a++) {
             float di = a == 1 ? -20f : a == 2 ? 20f : 0f, dj = a == 3 ? -20f : a == 4 ? 20f : 0f;
-            var prov = com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.province(ExactPlaces.of(ExactPlaces.of(j + dj) * RES), ExactPlaces.of(ExactPlaces.of(i + di) * RES));
+            var prov = com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry.around(ExactPlaces.of(ExactPlaces.of(j + dj) * RES), ExactPlaces.of(ExactPlaces.of(i + di) * RES));
             s += switch (prov) {
                 case SANDSTONE -> 0.3f;        // sand
                 case GRANITE -> 0.15f;         // grus and coarse gravel

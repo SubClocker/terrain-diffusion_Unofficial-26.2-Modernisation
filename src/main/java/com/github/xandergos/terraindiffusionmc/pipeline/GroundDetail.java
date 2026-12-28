@@ -3,7 +3,9 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import com.github.xandergos.terraindiffusionmc.world.ExactPlaces;
+import com.github.xandergos.terraindiffusionmc.world.WorldRock;
 import com.github.xandergos.terraindiffusionmc.world.WorldShapes;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 
 /**
  * Walking-scale ground of worlds with {@link com.github.xandergos.terraindiffusionmc.world.WorldGround#DRAINAGE}
@@ -308,7 +310,7 @@ final class GroundDetail {
             for (int b = 0; b < nb; b++) {
                 for (int a = 0; a < na; a++) {
                     double x = (a0 + a) * LAT, z = (b0 + b) * LAT;
-                    BiomeClassifier.Province prov = BiomeClassifier.province(x, z);
+                    BiomeClassifier.Province prov = RockCountry.at(x, WorldRock.history() ? f.at(x, z) : 0f, z, 40);
                     float p = Math.max(0f, f.climate(2, x, z, 600f));
                     float t = f.climate(0, x, z, 10f);
                     float pcv = f.climate(3, x, z, 50f);

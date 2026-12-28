@@ -14,6 +14,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks.Rock;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.GroundDecorBlock;
+import com.github.xandergos.terraindiffusionmc.worldgen.rock.RockCountry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.WorldGenLevel;
@@ -101,8 +102,8 @@ public class ErraticsFeature extends Feature<NoneFeatureConfiguration> {
             // up-ice to the source (Clark 1987: exponential dispersal)
             double s = -HALF_M / Math.log(2) * Math.log(1.0 - u(h, 4));
             double mx = x * bm, mz = z * bm;
-            Province src = BiomeClassifier.province(mx - s * g[1], mz - s * g[2]);
-            if (src == Province.SOFT_SEDIMENT || src == BiomeClassifier.province(mx, mz)) continue;
+            Province src = RockCountry.around(mx - s * g[1], mz - s * g[2]);
+            if (src == Province.SOFT_SEDIMENT || src == RockCountry.around(mx, mz)) continue;
             double half = switch (src) {
                 case VOLCANIC -> 0.8 * HALF_M;
                 case SANDSTONE, LIMESTONE -> 0.4 * HALF_M;
