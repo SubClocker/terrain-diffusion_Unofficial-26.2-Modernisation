@@ -287,11 +287,12 @@ float td_wave_kept(TdBand k, float lod) {
     float b = l < 0.5 ? k.keep.x : l < 1.5 ? k.keep.y : l < 2.5 ? k.keep.z : 0.0;
     return mix(a, b, f);
 }
-// Standard deviation of the band's height here (blocks).
-float td_wave_sd(TdWaveState st, int b, float mpb) {
-    vec3 e = st.energy[b];
-    return sqrt(st.norm_ws * e.x + st.norm_sw * e.y + e.z) / mpb;
+// Standard deviation of the band's height here (blocks). (A macro, as is td_wave_turned: a TdWaveState holds all bands, and
+// handed to a function it is copied each time.)
+float td_wave_sd_of(vec3 e, float norm_ws, float norm_sw, float mpb) {
+    return sqrt(norm_ws * e.x + norm_sw * e.y + e.z) / mpb;
 }
+#define td_wave_sd(st, b, mpb) td_wave_sd_of((st).energy[b], (st).norm_ws, (st).norm_sw, mpb)
 
 float td_wave_angle(float a) { return a - 6.2831853 * floor(a / 6.2831853 + 0.5); }
 
@@ -322,7 +323,10 @@ float td_wave_balanced(TdShort w, float k) { return smoothstep(0.0, 1.0, log(k /
 struct TdSeaParts {
     TdShort wind;       // the short waves in balance with the wind
     vec2 var;           // variance of the two seas' height (m^2)
+    vec2 wp;            // their peaks (rad/s)
+    bool swell;         // whether there is any
     float u_eff, eps;   // the wind in its gusts (m/s); how peaked the spectrum is
+    float onset;        // of the wind's waves
     float shelter;
 };
 
@@ -369,22 +373,26 @@ TdWaveState td_wave_start(TdSea sea, vec2 scene_xz, float depth_blocks, float sk
     q.eps = 1.0 - 1.0 / (1.0 + 0.225 * 2.3 * td_lstep(0.83, 3.0, age));   // (gamma 1 to 3.3)
     q.var = vec2(st.sea.hs_ws * st.sea.hs_ws, st.sea.hs_sw * st.sea.hs_sw) / 16.0;
     q.wind = td_wave_short(max(q.u_eff, 0.6), st.wp_ws);
+    q.wp = vec2(st.wp_ws, st.wp_sw);
+    q.swell = st.sea.hs_sw > 0.0;
+    q.onset = st.onset;
     return st;
 }
 
+// (Not from the TdWaveState, which would be copied for every band: td_wave_sd.)
 // How much of the two seas lies in waves longer than the band's shortest (0..1).
-vec2 td_wave_longer(TdWaveState st, TdSeaParts q, vec4 span) {
-    return vec2(td_wave_below(span.y / st.wp_ws, q.eps), st.sea.hs_sw > 0.0 ? td_wave_below(span.y / st.wp_sw, 0.474) : 0.0);
+vec2 td_wave_longer(TdSeaParts q, vec4 span) {
+    return vec2(td_wave_below(span.y / q.wp.x, q.eps), q.swell ? td_wave_below(span.y / q.wp.y, 0.474) : 0.0);
 }
 
 // Band b's part of the two seas (up to its shortest wave; below: up to its longest), and of the short waves in balance with
 // the wind, which take over from their tails.
-vec3 td_wave_energy(TdWaveState st, TdSeaParts q, TdBand k, int b, vec2 up, vec2 below) {
+vec3 td_wave_energy(TdSeaParts q, TdBand k, int b, vec2 up, vec2 below) {
     vec2 e = q.var * max(up - below, 0.0);
     // (the integral of B k^-2 over ln k, by Gauss at two points)
     float mid = td_wave_number(5, b).w, apart = exp(0.288675 * k.keep.w), k1 = mid / apart, k3 = mid * apart;
     float t1 = td_wave_balanced(q.wind, k1), t3 = td_wave_balanced(q.wind, k3), eq = 0.0;
-    if (t3 > 0.0) eq = 0.5 * k.keep.w * st.onset * (t1 * td_wave_balance(q.wind, k1) / (k1 * k1) + t3 * td_wave_balance(q.wind, k3) / (k3 * k3));
+    if (t3 > 0.0) eq = 0.5 * k.keep.w * q.onset * (t1 * td_wave_balance(q.wind, k1) / (k1 * k1) + t3 * td_wave_balance(q.wind, k3) / (k3 * k3));
     e *= 1.0 - 0.5 * (t1 + t3);
     return vec3(e, eq);
 }
@@ -404,10 +412,10 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
         st.caps[b] = 0.0;
         if (b >= n) continue;
         vec4 span = td_wave_number(4, b);
-        vec2 up = td_wave_longer(st, q, span);
+        vec2 up = td_wave_longer(q, span);
         if (span.w < 0.5) continue;              // (a band without waves: what little it has goes to the next)
         TdBand k = td_wave_band(b);
-        vec3 e = td_wave_energy(st, q, k, b, up, below);
+        vec3 e = td_wave_energy(q, k, b, up, below);
         below = up;
         drawn += (e.x + e.y + e.z) * k.cell.w * k.cell.w;
         float ks = shallow ? td_wave_shoal(k.cell.z, st.depth_m) : 1.0;
@@ -462,9 +470,9 @@ uint td_wave_corner(ivec2 c, uint salt) {
 }
 
 // How far the band's waves are turned here (rad), by the parts of the seas in it.
-float td_wave_turned(TdWaveState st, int b) {
-    vec3 e = st.energy[b];
-    float a = dot(st.turn, e) / max(e.x + e.y + e.z, 1e-12);
+#define td_wave_turned(st, b) td_wave_turned_of((st).turn, (st).energy[b])
+float td_wave_turned_of(vec3 turn, vec3 e) {
+    float a = dot(turn, e) / max(e.x + e.y + e.z, 1e-12);
     return sign(a) * max(abs(a) - 0.02, 0.0);
 }
 
