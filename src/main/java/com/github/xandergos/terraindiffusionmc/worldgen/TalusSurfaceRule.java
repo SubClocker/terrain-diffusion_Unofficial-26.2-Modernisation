@@ -255,6 +255,11 @@ public final class TalusSurfaceRule extends SurfaceRules {
         return Family.HARD;
     }
 
+    /** What a block of this rock is once it has broken off a roof or a wall. */
+    public static BlockState fallen(BlockState p) {
+        return family(p) == Family.DEEP ? COBBLED_DEEPSLATE : coarse(p);
+    }
+
     /** A loose block of a rock: the rock itself, ore and smooth variants as their plain host rock. */
     static BlockState coarse(BlockState p) {
         Block b = p.getBlock();

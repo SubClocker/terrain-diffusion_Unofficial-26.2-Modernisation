@@ -42,9 +42,17 @@ public final class CaveBlocksCheck {
             // (KARST has no streams on beds, PLAIN only flooded caves)
             if (look == PlantedLand.Look.BEDS || look == PlantedLand.Look.TILTED) say(found[6] == 0 && found[9] > 5, look + ": " + found[9] + " dips along beds, " + found[6] + " of them dry");
             System.out.printf("    %.2f ms of processor time a chunk with caves, %.1f at most, %.1f blocks of air and %.1f of water a chunk%n", all.ms / all.chunks, all.worst, all.air * 256.0 / land.size / land.size, all.water * 256.0 / land.size / land.size);
+            int[] heaps = all.heaps(nets);
+            if (heaps[0] >= 4) say(heaps[1] > 0.6 * heaps[0] && heaps[2] == 0, look + ": of " + heaps[0] + " dry feet of shafts " + heaps[1] + " have a heap; " + heaps[2] + " of its blocks lie in the middle of a passage");
             if (where) {
                 edges(look);
                 continue;
+            }
+            if (heaps[0] >= 4) {
+                CaveBlocks wrong = new CaveBlocks(plan, r -> nets[r], ground);
+                wrong.without = 10;
+                int[] bad = new Dug(plan, wrong, ground, null, 0).heaps(nets);
+                say(bad[2] > heaps[2], look + ": planted fault, heaps that shut the passage: " + bad[2] + " blocks found in the middle of one, " + heaps[2] + " before");
             }
             if (look == PlantedLand.Look.KARST) order(plan, nets, ground, all);
             String[] rules = {"", "water is sealed", "a roof is kept", "what is built is spared", "floors are two blocks thick", "dips hold water", "mouths are led on to the finished ground", "nothing loose lies over a cave"};
@@ -438,6 +446,42 @@ public final class CaveBlocksCheck {
                     if (!out(p.bx(), p.by(), p.bz(), ex / l, ey / l, ez / l)) shutUp(out, p, m);
                 }
             }
+            return out;
+        }
+
+        /** {feet of shafts that are dry and open, those with something loose lying there, loose blocks on the middle line of the passage}. */
+        int[] heaps(CaveNet[] nets) {
+            int[] out = new int[3];
+            for (CaveNet net : nets)
+                for (int i = 0; i < net.pieces.size(); i++) {
+                    Piece p = net.pieces.get(i);
+                    if (p.kind() != Kind.SHAFT || net.next[i] < 0 || p.ay() - p.by() < 3) continue;
+                    Piece q = net.pieces.get(net.next[i]);
+                    if (q.kind() != Kind.TUBE && q.kind() != Kind.STREAM || !dry(at((int) Math.floor(p.bx()), (int) Math.floor(p.by()), (int) Math.floor(p.bz())))) continue;
+                    out[0]++;
+                    int loose = 0;
+                    for (int y = (int) Math.floor(p.by() - q.high() - q.slot()) - 1; y <= p.by() + 3; y++)
+                        for (int z = -5; z <= 5; z++)
+                            for (int x = -5; x <= 5; x++) {
+                                byte b = at((int) Math.floor(p.bx()) + x, y, (int) Math.floor(p.bz()) + z);
+                                if ((b == CaveBlocks.EARTH || b == CaveBlocks.RUBBLE || b == CaveBlocks.GRAVEL) && CaveShape.open(q, Math.floor(p.bx()) + x + 0.5, y + 0.5, Math.floor(p.bz()) + z + 0.5)) loose++;
+                            }
+                    if (loose >= 3) out[1]++;
+                    // the first eight blocks of the way on, two blocks high
+                    double gone = 0;
+                    for (int k = net.next[i]; k >= 0 && gone < 8; k = net.next[k]) {
+                        Piece way = net.pieces.get(k);
+                        if (way.kind() != q.kind()) break;
+                        for (double t = 0; t <= way.length() && gone + t <= 8; t++) {
+                            double u = t / Math.max(1e-6, way.length());
+                            for (int up = 0; up < 2; up++) {
+                                byte b = at((int) Math.floor(way.ax() + u * (way.bx() - way.ax())), (int) Math.floor(way.ay() + u * (way.by() - way.ay())) + up, (int) Math.floor(way.az() + u * (way.bz() - way.az())));
+                                if (b == CaveBlocks.EARTH || b == CaveBlocks.RUBBLE || b == CaveBlocks.GRAVEL) out[2]++;
+                            }
+                        }
+                        gone += way.length();
+                    }
+                }
             return out;
         }
 

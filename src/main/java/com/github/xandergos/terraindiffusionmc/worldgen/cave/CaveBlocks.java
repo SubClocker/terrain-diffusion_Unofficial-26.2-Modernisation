@@ -74,7 +74,7 @@ public final class CaveBlocks {
     /** Thickest loose ground in blocks, with the stones under it. */
     private final int thickest;
 
-    /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. 8: no short cuts, 9: one that cuts too much. */
+    /** For checks: a rule left out. 0 none, 1 water sealed, 2 roof, 3 what is built, 4 thin floors, 5 water in dips, 6 shafts and mouths led on, 7 nothing loose over a cave. 8: no short cuts, 9: one that cuts too much, 10: a heap under a shaft leaves the passage open. */
     int without;
 
     public CaveBlocks(CavePlan plan, IntFunction<CaveNet> nets, Land land) {
@@ -85,6 +85,8 @@ public final class CaveBlocks {
         this.thickest = (int) Math.ceil(SOIL_METRES / plan.mpb) + 4;
     }
 
+    /** How far (blocks) a heap under a shaft may reach, and what is added to its height where it is of stones alone. */
+    private static final int HEAP = 7, STONES = 1 << 20;
     /** How far (blocks) round a shaft the ground may be open. */
     private static final int ROUND = 16;
 
@@ -155,6 +157,7 @@ public final class CaveBlocks {
                     for (int j = 0; all[i].open > 0 && j < on.size(); j++) all[i + 1 + j] = new Way(on.get(j), all[i].open, all[i].x, all[i].z);
                 }
             }
+            if (without != 11) for (int i = 0; i < all.length; i++) foot(net, i, all);
             return List.of(all);
         }
 
@@ -364,6 +367,41 @@ public final class CaveBlocks {
             }
             for (int i = first; n-- > 0; i = net.next[i]) all[i] = new Way(net.pieces.get(i), ROUND, p.ax(), p.az());
             all[first] = new Way(up, ROUND, p.ax(), p.az());
+        }
+
+        /**
+         * What came down a shaft lies in a heap at its foot, leaning on one wall of the passage there, so that one still gets by. Under an
+         * open shaft there is earth in it. Where water stands there is none to be seen.
+         */
+        private void foot(CaveNet net, int i, Way[] all) {
+            Piece p = net.pieces.get(i);
+            int o = net.next[i];
+            if (p.kind() != Kind.SHAFT || o < 0 || p.ay() - p.by() < 3) return;
+            Piece q = net.pieces.get(o);
+            if (q.kind() != Kind.TUBE && q.kind() != Kind.STREAM) return;
+            List<Piece> about = new ArrayList<>();
+            for (Piece a : net.pieces)
+                if (a.kind() != Kind.MOUTH && CaveShape.aside(a, p.bx(), p.bz()) < a.half() + HEAP && Math.min(a.ay(), a.by()) - a.high() - a.slot() < p.by() + 4 && Math.max(a.ay(), a.by()) + a.high() > p.by() - 8) about.add(a);
+            long h = CavePlan.mix(seed + (long) Math.floor(p.bx()) * 0x3C6EF372L + (long) Math.floor(p.bz()) * 0x1B873593L);
+            double dx = q.bx() - q.ax(), dz = q.bz() - q.az(), l = Math.max(1e-6, Math.sqrt(dx * dx + dz * dz)), off = (CavePlan.unit(h) < 0.5 ? -0.7 : 0.7) * q.half() / l;
+            double sx = p.bx() - off * dz, sz = p.bz() + off * dx, high = 2 + 1.8 * CavePlan.unit(h + 1);
+            boolean stones = all[i].open == 0;
+            for (int z = (int) Math.floor(sz) - HEAP; z <= sz + HEAP; z++)
+                for (int x = (int) Math.floor(sx) - HEAP; x <= sx + HEAP; x++) {
+                    double ex = x + 0.5 - sx, ez = z + 0.5 - sz;
+                    int up = (int) Math.floor(high + 0.5 - 0.62 * Math.sqrt(ex * ex + ez * ez) + 0.5 * CavePlan.unit(h + x * 31L + z * 1009L));
+                    if (up < 1 || !within(x, z)) continue;
+                    int c = (z - z0 >> 4) * side + (x - x0 >> 4), k = ((z & 15) << 4 | x & 15) * 2;
+                    if (heap[c] != null && heap[c][k] != Integer.MIN_VALUE) continue;
+                    int lo = (int) Math.floor(p.by()) - 8, run = 0;
+                    while (lo < p.by() + 3 && !open(about, x, lo, z)) lo++;
+                    while (run < up + 3 && open(about, x, lo + run, z)) run++;
+                    if (without != 10) {
+                        up = Math.min(up, run - 2);
+                        for (Piece a : about) if (a.kind() != Kind.ROOM && a.kind() != Kind.SHAFT && CaveShape.aside(a, x + 0.5, z + 0.5) < 1.3) up = Math.min(up, (int) Math.floor(CaveShape.height(a, x + 0.5, z + 0.5)) - lo);
+                    } else up = Math.min(2 * up + 2, run);
+                    if (up > 0) set(heap, x, z, 2, lo, lo + up + (stones ? STONES : 0));
+                }
         }
 
         private Way mouth(Piece p, boolean out, List<Piece> on) {
@@ -651,7 +689,7 @@ public final class CaveBlocks {
                     }
                     double rich = rich(r, wx, y0 + y, wz);
                     if (wide != wide) wide = r.joints.length == 0 ? 9 : drips(r, wx + 0.5, wz + 0.5);
-                    if (is == DRY && heaped(r, t, i, wx, y0 + y, wz)) out[o] = heap(wx, y0 + y, wz);
+                    if (is == DRY && heaped(r, t, i, wx, y0 + y, wz)) out[o] = heap(r, wx, y0 + y, wz);
                     else if (is == DRY) out[o] = (how[i] & BARE) != 0 ? AIR : stone(t, how, i, rich * (wide < 0.8 ? 0.5 : 0.04), h);
                     else {
                         out[o] = rock(s, t, how, i, wide, rich, wx, y0 + y, wz);
@@ -676,14 +714,16 @@ public final class CaveBlocks {
         int[] heap = r.heap[(z - r.z0 >> 4) * r.side + (x - r.x0 >> 4)];
         if (heap == null) return false;
         int c = (z & 15) << 4 | x & 15, lo = heap[2 * c], hi = heap[2 * c + 1];
+        if (hi > STONES / 2) hi -= STONES;
         if (y < lo || y >= hi) return false;
         int down = 1;
         while (down < MORE && t[i - down * W * W] == DRY) down++;
         return t[i - down * W * W] == ROCK && y - down >= lo - 1;
     }
 
-    private byte heap(int x, int y, int z) {
+    private byte heap(Record r, int x, int y, int z) {
         double u = CavePlan.unit(plan.seed + x * 0x3C6EF372L + z * 0x1B873593L + y * 0x4CF5AD43L);
+        if (r.heap[(z - r.z0 >> 4) * r.side + (x - r.x0 >> 4)][((z & 15) << 4 | x & 15) * 2 + 1] > STONES / 2) return u < 0.35 ? GRAVEL : RUBBLE;
         return u < 0.5 ? EARTH : u < 0.8 ? GRAVEL : RUBBLE;
     }
 

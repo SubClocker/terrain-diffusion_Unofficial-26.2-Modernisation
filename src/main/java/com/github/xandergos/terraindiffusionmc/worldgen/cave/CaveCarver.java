@@ -2,10 +2,13 @@ package com.github.xandergos.terraindiffusionmc.worldgen.cave;
 
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldCaves;
+import com.github.xandergos.terraindiffusionmc.worldgen.TalusSurfaceRule;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.PointedDripstoneBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SpeleothemThickness;
@@ -23,7 +26,6 @@ public final class CaveCarver {
         STATES[CaveBlocks.FLOWSTONE] = Blocks.DRIPSTONE_BLOCK.defaultBlockState();
         STATES[CaveBlocks.GRAVEL] = Blocks.GRAVEL.defaultBlockState();
         STATES[CaveBlocks.CLAY] = Blocks.CLAY.defaultBlockState();
-        STATES[CaveBlocks.RUBBLE] = Blocks.COBBLESTONE.defaultBlockState();
         STATES[CaveBlocks.EARTH] = Blocks.COARSE_DIRT.defaultBlockState();
         SpeleothemThickness[] parts = {SpeleothemThickness.TIP, SpeleothemThickness.FRUSTUM, SpeleothemThickness.MIDDLE, SpeleothemThickness.BASE};
         for (int k = 0; k < 4; k++) {
@@ -66,10 +68,26 @@ public final class CaveCarver {
                 BlockState was = chunk.getBlockState(pos);
                 // (what is open or a river already is none of the caves' business)
                 if (was.isAir() || !was.getFluidState().isEmpty()) continue;
-                chunk.setBlockState(pos, STATES[b]);
+                chunk.setBlockState(pos, b == CaveBlocks.RUBBLE ? fallen(chunk, pos, was) : STATES[b]);
                 if (b == CaveBlocks.HANGS) joined(chunk, pos);
             }
         }
+    }
+
+    /**
+     * What fell is broken rock of the roof, which may be another bed than the one it lies on. Sections are dug from below, so the
+     * rock over a block is still there.
+     */
+    private static BlockState fallen(ChunkAccess chunk, BlockPos.MutableBlockPos pos, BlockState was) {
+        int y = pos.getY(), up = 3 + Math.floorMod(pos.getX() * 7 + pos.getZ() * 13 + y * 5, 4);
+        BlockState roof = y + up > chunk.getMaxY() ? was : chunk.getBlockState(pos.setY(y + up));
+        pos.setY(y);
+        return TalusSurfaceRule.fallen(rock(roof) ? roof : rock(was) ? was : Blocks.STONE.defaultBlockState());
+    }
+
+    private static boolean rock(BlockState b) {
+        return b.canOcclude() && b.getFluidState().isEmpty() && !(b.getBlock() instanceof FallingBlock) && !b.is(BlockTags.DIRT) && !b.is(BlockTags.LOGS)
+                && !b.is(Blocks.CLAY) && !b.is(Blocks.MUD) && !b.is(Blocks.DRIPSTONE_BLOCK);
     }
 
     /** Where the tip of a hanging stone meets that of a standing one, which came first, they have grown together. */

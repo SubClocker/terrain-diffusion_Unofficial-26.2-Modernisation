@@ -42,7 +42,11 @@ public final class CaveNetCheck {
                         for (int r = 0; r < nets.length; r++) ok &= sum(nets[r]) == sum(there[r]);
                         say(ok, name + ": the same 20 million blocks out");
                     }
+                    double back = back(nets, false);
+                    if (back >= 0) say(back < BACK, String.format("%s: %.1f %% of the passages turn back beside themselves", name, 100 * back));
                     if (look == PlantedLand.Look.KARST && mpb == 3.75) {
+                        double folded = back(nets, true);
+                        say(folded > BACK, String.format("planted: every tenth passage folded back is found, %.1f %%", 100 * folded));
                         planted(plan, nets);
                         rows(plan, nets[0]);
                     }
@@ -55,6 +59,26 @@ public final class CaveNetCheck {
     }
 
     static final long SEED = 4711;
+    /** Share of the passages that may turn by more than 135 degrees where they go on. */
+    private static final double BACK = 0.04;
+
+    /** Share of the passages that turn by more than 135 degrees from one piece to the next, -1 where there are too few. */
+    private static double back(CaveNet[] nets, boolean fold) {
+        int all = 0, bad = 0;
+        for (CaveNet net : nets)
+            for (int i = 0; i < net.pieces.size(); i++) {
+                if (net.next[i] < 0) continue;
+                Piece p = net.pieces.get(i), q = net.pieces.get(net.next[i]);
+                if (p.kind() != q.kind() || p.kind() != Kind.TUBE && p.kind() != Kind.STREAM) continue;
+                double px = p.bx() - p.ax(), pz = p.bz() - p.az(), qx = q.bx() - q.ax(), qz = q.bz() - q.az(), l = Math.hypot(px, pz) * Math.hypot(qx, qz);
+                if (Math.hypot(px, pz) < 4 || Math.hypot(qx, qz) < 4) continue;
+                double dot = (px * qx + pz * qz) / l;
+                if (fold && i % 10 == 0) dot = -1;
+                all++;
+                if (dot < -Math.sqrt(0.5)) bad++;
+            }
+        return all < 50 ? -1 : (double) bad / all;
+    }
 
     static CaveNet[] solve(CavePlan plan) {
         CaveNet[] nets = new CaveNet[plan.regions()];

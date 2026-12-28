@@ -51,6 +51,11 @@ In granite, gneiss, sandstone, quartzite and lava, which do not dissolve, there 
    foot of the limestone, and comes out where a hillside cuts that foot, often far above the river. Where the bed below is thin
    (10 blocks), or a fault or a wide joint breaks it, the water goes through to the next one. Such a stream may cross into one
    neighbouring region.
+6. **Bends.** Between two places water seldom goes straight. It follows a joint of one set, then one of the other, so a passage
+   zigzags, more in one part of the hill than in another. Single joints lie a little off the direction of their set.
+7. **Side passages** that end blind. Here and there the water first tried other joints and left them when the main way took it. They
+   are small, they narrow to nothing, and no water comes from them. Many lie together where the rock is broken; elsewhere
+   there are none for a long way. Most are short, a few about 100 blocks long. On top of a bed they lead up the bed.
 
 The caves of a cell of the river network (7.68 km) follow from the seed and the place alone, so they are the same whichever
 chunk is made first.
@@ -59,9 +64,12 @@ chunk is made first.
 
 - **Shapes.** Passages that were full of water are round or lens-shaped; where the stream went on cutting before it left, a slot
   runs along the floor. Falling water leaves steep, tall canyons and shafts. Streams on a bed have a flat floor under an arch.
-- **Rooms** lie where passages meet under a weak roof, with the blocks that fell from it on the floor. A region has at most one
+- **Rooms** lie where passages meet under a weak roof, with the blocks that fell from it on the floor. Small ones are broken pieces of
+  the very rock above, so blocks of another bed can lie on the floor. A region has at most one
   great hall, 28 to 44 blocks wide, where most water came through and the rock over it is thick enough.
 - **Pointed dripstone** hangs and stands along the joints water drips from. Some stretches are full of it, others bare.
+- **Heaps** lie at the foot of dry shafts, two to four blocks high, against one wall, so that one still gets by: earth and stones under a shaft
+  that is open to the sky, stones alone under one inside the hill.
 - **Gravel and clay** lie in patches on the floor, gravel more along the middle.
 - **Water** stands in everything below the level of the network, and in dips along a bed up to the place where it would run over,
   each dip at a level of its own. It never lies beside or over air it could run into: where two waters of different levels, or
@@ -101,9 +109,9 @@ There is more passage here than in nature, on purpose: a cave that nobody finds 
 | | passage under a square kilometre |
 |---|---|
 | Ox Bel Ha, Mexico, one of the longest under-water systems of the world: over 270 km under over 52 km² ([arXiv 2506.09832](https://arxiv.org/abs/2506.09832)) | about 5 km |
-| Here, thick limestone (made-up land), "many" | 42 to 53 km |
-| Here, thick limestone (made-up land), "as in nature" | 6 to 7 km |
-| Here, twelve pieces of real ground with today's rock of five provinces, "many" / "as in nature", on average | 10 km / 2 km |
+| Here, thick limestone (made-up land), "many" | 57 to 71 km |
+| Here, thick limestone (made-up land), "as in nature" | about 7 km |
+| Here, twelve pieces of real ground with today's rock of five provinces, "many" / "as in nature", on average; side passages and bends, which came later, add about a fifth | 10 km / 2 km |
 
 (For our own figures a square kilometre is a million blocks.)
 
@@ -116,24 +124,32 @@ would be thinner than a block. Rock layers, hills and rivers keep their real met
 ## Against surveyed caves
 
 Nine networks of three cells of real model ground were measured the way two studies measure surveyed caves. The limits are the
-smallest and the largest value among the real caves. They were written down before the networks were measured, and nothing was
-changed afterwards. One block counts as one metre.
+smallest and the largest value among the real caves. One block counts as one metre. "Before" is without side passages and bends.
 
-| | real caves | networks here | within |
+| | real caves | before | now | now within |
+|---|---|---|---|---|
+| winding: length of a passage by the straight distance | 1.12 to 1.54 | 1.10 to 1.18 | 1.11 to 1.23 | 8 of 9 |
+| ways at a crossing, dead ends counted as one | 1.75 to 2.57 | 1.53 to 1.91 | 1.76 to 1.97 | 9 of 9 |
+| loops (Howard's alpha) | 0 to 15.6 % | 0 to 4.9 % | 0 to 2.2 % | 9 of 9 |
+| how much lengths between crossings differ (standard deviation by mean) | 90 to 256 % | 60 to 96 % | 102 to 119 % | 9 of 9 |
+| length between crossings | 8 to 332 m | 59 to 97 blocks | 41 to 51 blocks | 9 of 9 |
+| spread of directions (1 = all alike) | 0.75 to 1.00 | 0.94 to 0.99 | 0.91 to 0.97 | 9 of 9 |
+| crossings beside crossings (correlation) | -0.56 to -0.15 | -0.52 to -0.05 | -0.49 to -0.28 | 9 of 9 |
+| width by height, mean | 0.25 to 2.77 | 1.30 | 1.41 | 1 of 1 |
+| radius, median | 0.4 to 4.8 m | 2.6 blocks | 2.6 blocks | 1 of 1 |
+
+Side passages and bends were partly fitted to these studies, so the table alone proves little. The fair test is this: the 31 caves were split
+into two halves by alphabet, the numbers chosen on the first, and the second looked at once. There a network's largest cave stands
+against single surveyed caves:
+
+| largest cave of each of nine regions | second half of the real caves (15) | here | within |
 |---|---|---|---|
-| winding: length of a passage by the straight distance | 1.12 to 1.54 | 1.10 to 1.18 | 6 of 9 |
-| ways at a crossing, dead ends counted as one | 1.75 to 2.57 | 1.53 to 1.91 | 5 of 9 |
-| loops (Howard's alpha) | 0 to 15.6 % | 0 to 4.9 % | 9 of 9 |
-| **how much lengths between crossings differ** (standard deviation by mean) | 90 to 256 % | 60 to 96 % | **1 of 9** |
-| length between crossings | 8 to 332 m | 59 to 97 blocks | 9 of 9 |
-| spread of directions (1 = all alike) | 0.75 to 1.00 | 0.94 to 0.99 | 9 of 9 |
-| crossings beside crossings (correlation) | -0.56 to -0.15 | -0.52 to -0.05 | 6 of 9 |
-| width by height, mean | 0.25 to 2.77 | 1.30 | 1 of 1 |
-| radius, median | 0.4 to 4.8 m | 2.6 blocks | 1 of 1 |
+| how much lengths between crossings differ | 90 to 177 %, median 127 % | 90 to 142 %, median 104 % | 8 of 9 |
+| **winding** | 1.15 to 1.43, median 1.36 | 1.10 to 1.20, median 1.14 | **4 of 9** |
 
-So passages have a natural size and shape, though they are wider than most: half of the real caves have a median radius below 1.2 m.
-They run too straight, and the lengths between crossings are too much alike. A network here covers a whole region and falls into many
-separate caves (20 and 23 in the two largest), while each surveyed cave is one. That is part of why there are few ways at a crossing. No study that was open to read gives the share of dry and flooded passages.
+(Both halves had been seen before the split, so nobody was blind to them.) **Passages still run too straight**: the way
+is 14 % longer than the straight line, in real caves 36 %. They are also wider than most: half of the real caves have a median radius below 1.2 m. A network here covers a whole
+region and falls into many separate caves (29 and 32 in the two largest). No study that was open to read gives the share of dry and flooded passages.
 
 Winding to correlation: Collon and others 2017, *Geomorphology* 283 (31 to 34 caves, corrected author copy of 2021). Width and
 radius: Frantz and others 2021, *Geomorphology* 377 (49 caves), here from the dug blocks of one region.
