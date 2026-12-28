@@ -19,14 +19,10 @@ public final class JointFaces {
     private JointFaces() {
     }
 
-    private static double sw(String n, double d) {
-        return Double.parseDouble(System.getProperty(n, String.valueOf(d)));
-    }
-
     /** A stretch of wall whose joints are equally close: length along the wall and up the wall (m, across the map). */
     private static final double LONG = 130, HIGH = 180;
     /** Mean width of a face (m), and by how much it differs from one stretch to the next (natural logarithm, from end to end). */
-    private static final double WIDE = sw("jfw", 19), VARIES = sw("jfs", 0.9);
+    private static final double WIDE = 19, VARIES = 0.9;
     /**
      * How many times as wide the faces of thick massive sandstone are, and the stretches with equally close joints there:
      * 30 m. This is less than measured, on purpose. On lidar ground of 1 m a face at Zion runs on 2.4 times as far as one in
@@ -34,11 +30,11 @@ public final class JointFaces {
      * out in shorter pieces, ours run along them: with 2.4 more than a fifth of the tall steps stand in faces wider than 12
      * blocks, with 1.6 about 13 %, on the real ground in the same blocks 9 %.
      */
-    private static final double MASSIVE = sw("jfz", 1.6);
+    private static final double MASSIVE = 1.6;
     /** Share of the pieces with ledges, and the mean depth (m) of a ledge with the face above it. */
-    private static final double LEDGED = sw("jfl", 0.2), DEEP = sw("jfd", 9.4);
+    private static final double LEDGED = 0.2, DEEP = 9.4;
     /** How far (m) a face stands before or behind the line of the wall at most: some joint blocks have gone, others not yet. */
-    private static final double SETBACK = sw("jfb", 4);
+    private static final double SETBACK = 4;
     /** How far (m) from a block, at most, the place lies whose height it takes. */
     public static final double REACH = 60;
     private static final long SEED = 0x71F3;

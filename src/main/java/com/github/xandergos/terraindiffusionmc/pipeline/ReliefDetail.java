@@ -34,17 +34,6 @@ final class ReliefDetail {
      * (it is higher on 5.6 % of the ground, and higher than their middle on 3 %).
      */
     private static final float SWELLS = 1.2f, DEAD = 0.65f;
-    private static final boolean KNOBS = Boolean.getBoolean("knob");
-
-    /**
-     * A noise of mean 0 and standard deviation 0.41 turned into knobs and basins of the same mean height and spread: moraine
-     * has narrow knobs that stand out of broad low ground (skewness of the heights +0.7 to +1.0 at widths of 13 to 106 m on
-     * lidar ground of Becker and Leaf Hills, Minnesota, and of the Coteau, South Dakota).
-     */
-    private static float knob(float n) {
-        return 0.5066f * ((float) Math.exp(1.6f * n) - 1.2348f);
-    }
-
     /** Regional character (~2 km): how rough the gentle ground is, how closely gullies are spaced. */
     private static final FastNoiseLite REGION = noise(53_337, FastNoiseLite.NoiseType.OpenSimplex2, 2);
     /** Warps the swells so they are irregular, not round. */
@@ -155,7 +144,6 @@ final class ReliefDetail {
                     float wx = (float) (mx / 420.0), wz = (float) (mz / 420.0);
                     double sx = ExactPlaces.of(mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
                     double sz = ExactPlaces.of(mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
-                    float till = 0f;   // how much of the ground is moraine
                     float swell = gullies ? 3.2f : 2.4f - 1.9f * smoothstep(0.05f, 0.18f, slope), micro = 0f;
                     if (counted) {
                         float hum = 0f, ket = 0f, wet = prov == BiomeClassifier.Province.LIMESTONE ? smoothstep(350f, 750f, p) : 0f;
@@ -168,12 +156,10 @@ final class ReliefDetail {
                             // some regions have many more hollows than others
                             float many = REGION.at(ExactPlaces.of(mx / 9000.0) + 17.3f, ExactPlaces.of(mz / 9000.0) - 55.2f);
                             swell += Math.max(smoothstep(0f, 0.3f, hum), wet) * (Math.min(swell, SWELLS) - swell);
-                            till = smoothstep(0f, 0.3f, hum);
                             if (hum > 0f) {
                                 // hummocky moraine: low mounds with shallow hollows; where much dead ice lay, high and deep ones
                                 float dead = smoothstep(DEAD, DEAD + 0.15f, many) * smoothstep(0.1f, 0.3f, ket);
                                 float h = HUMMOCK.at(mx / 95.0, mz / 95.0);
-                                if (KNOBS) h = knob(h);
                                 micro += hum * (0.6f + 1.6f * dead) * (h > 0f ? h : (0.4f + 0.6f * dead) * h);
                             }
                             // kettle holes, where blocks of buried ice melted out
@@ -181,9 +167,7 @@ final class ReliefDetail {
                             if (wet > 0f) micro -= wet * pits(mx, mz, 95.0, Math.min(0.75, 0.13 * Math.exp(3 * many)), 12.0, 60.0, 7.0, 0x51AB, 2.0);
                         }
                     }
-                    float wave = SWELL.at(sx, sz);
-                    if (KNOBS && till > 0f) wave += till * (knob(wave) - wave);
-                    micro += swell * wave;
+                    micro += swell * SWELL.at(sx, sz);
                     if (glacial != null && !counted) {
                         int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
                         float hum = glacial[H * W + ir * W + ic], ket = glacial[2 * H * W + ir * W + ic];

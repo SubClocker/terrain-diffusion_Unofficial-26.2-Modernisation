@@ -16,24 +16,20 @@ public final class WallFaces {
     private WallFaces() {
     }
 
-    private static double sw(String n, double d) {
-        return Double.parseDouble(System.getProperty(n, String.valueOf(d)));
-    }
-
     /** Mean width (m, across the wall) and length (m, along it) of a strip. */
-    private static final double WIDE = sw("wfw", 75), LONG = sw("wfl", 200);
+    private static final double WIDE = 75, LONG = 200;
     /** Strips without a face. */
-    private static final double WHOLE = sw("wfo", 0.2);
+    private static final double WHOLE = 0.2;
     /** Share of a strip's height that its face takes, from and to. */
-    private static final double LEAST = sw("wfa", 0.3), MOST = sw("wfb", 0.75);
+    private static final double LEAST = 0.3, MOST = 0.75;
     /** How steep (rise over run) a face stands at least, and how much steeper (natural logarithm) at most. */
-    private static final double STEEP = sw("wft", 3.2), STEEPER = 0.35;
+    private static final double STEEP = 3.2, STEEPER = 0.35;
     /** Distance (m) over which a face runs out at its ends: from a corner to a slope. */
-    private static final double CORNER = 8, RUN_OUT = sw("wfe", 40);
+    private static final double CORNER = 8, RUN_OUT = 40;
     /** How far a face may lie aslant in its strip. */
     private static final double ASLANT = 0.5;
     /** How much of the wall's small facets ({@link RockFaces#jointOffset}) its faces follow. */
-    private static final double JAGGED = sw("wfj", 0.5);
+    private static final double JAGGED = 0.5;
     /** Cosine of the angle between wall and joints from which their faces show, and show fully. */
     private static final double FROM = 0.86, FULL = 0.98;
     private static final long SEED = 0x3C1F;

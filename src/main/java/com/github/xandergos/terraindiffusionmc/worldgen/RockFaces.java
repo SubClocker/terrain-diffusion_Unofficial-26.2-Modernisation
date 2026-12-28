@@ -44,7 +44,7 @@ public final class RockFaces {
     /** How unevenly a hillside's run is spent between hard and soft beds, on steep and on moderate hillsides. */
     private static final double CONTRAST_STEEP = 2.1, CONTRAST_MODERATE = 2.2;
     /** The same in sandstone country of new worlds (see the walls measured in the wiki, Hills and Cliffs). */
-    private static final double SANDSTONE_STEEP = Double.parseDouble(System.getProperty("cst", "2.1")), SANDSTONE_MODERATE = Double.parseDouble(System.getProperty("csm", "2.2"));
+    private static final double SANDSTONE_STEEP = 3.0, SANDSTONE_MODERATE = 2.6;
     /** Half width (m, standard deviation) of the window of rock over which the mean slope is kept. */
     private static final double KEEP = 85.0;
 

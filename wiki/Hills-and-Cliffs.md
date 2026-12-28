@@ -182,6 +182,22 @@ corners between the faces stand far too high. In the thick sandstone, whose own 
 one tall sheer face, 30 to 75 % of the height of a strip some 75 m wide and 200 m long, with slabs above and below it. The
 faces follow whichever of four joint directions runs nearest to the wall.
 
+**Walls in blocks.** Four walls, measured on slopes of 50 to 62° in blocks of 3.75 m: lidar ground cut into blocks · worlds made
+before · new worlds. *High steps* are steps of eight blocks and more, as a share of all height; *lone columns* are tall steps one
+block wide; the last two columns count blocks that stand, or holes that lie, two or more beside at least three of their four
+neighbours, on one square kilometre.
+
+| Place | High steps, % | Runs of 3 and more equal steps, % | Lone columns, % | Faces 3 to 12 blocks wide, % | Single blocks | One-block shafts |
+|---|---|---|---|---|---|---|
+| Grand Canyon | 7.0 · 0.6 · 6.5 | 24 · 23 · 23 | 12 · 17 · 12 | 69 · 61 · 64 | 0.3 · 1.9 · 0.3 | 0 · 1.6 · 1.1 |
+| Teton Range | 4.7 · 3.1 · 2.7 | 24 · 27 · 26 | 13 · 21 · 17 | 63 · 57 · 60 | 0.3 · 3.3 · 0.3 | 0.3 · 4.3 · 0.8 |
+| Longs Peak | 1.5 · 3.3 · 2.4 | 33 · 30 · 29 | 13 · 19 · 15 | 67 · 57 · 62 | 0.8 · 1.9 · 0 | 0 · 2.4 · 0.5 |
+| Zion | 6.2 · 0.7 · 3.3 | 26 · 32 · 30 | 12 · 26 · 19 | 63 · 51 · 59 | 1.4 · 3.8 · 1.4 | 13 · 1.9 · 1.9 |
+
+What still differs: at Zion a fifth of the tall steps are lone columns (an eighth on the real ground) and there is half as much
+height in high steps, since the ground of the terrain model has no beds as thick there; at the Teton Range high steps got
+slightly rarer; and at the Grand Canyon 11 % of the tall steps stand in faces wider than 12 blocks, 4 % on the real ground.
+
 **By the water** none of these three shapes is laid on: sharp rims, even faces and great faces begin 20 m above a river or
 lake and show fully from 56 m above it. A river has its say in this as far as 250 m from its banks, where its valley floor ends. The banks below are the river's own (see [[Rivers and Lakes]]).
 

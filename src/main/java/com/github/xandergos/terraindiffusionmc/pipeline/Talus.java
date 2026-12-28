@@ -101,9 +101,7 @@ public final class Talus {
      * its foot is this times the cliff's height. The ground of the terrain model holds the great talus slopes already:
      * this is what it lacks.
      */
-    static final float RETREAT = Float.parseFloat(System.getProperty("trr", "1.7"));
-    static final boolean DITCH = Boolean.getBoolean("tdi");
-    static final boolean TOUCH = Boolean.parseBoolean(System.getProperty("tct", "true"));
+    static final float RETREAT = 3f;
     /** Highest the debris stands against a cliff: part of the cliff's height, and metres. */
     static final float PART = 0.3f, MOST = 40f;
     /** On ground nearly as steep as the debris lies, it is as thick as on ground this much (rise over run) gentler. */
@@ -216,7 +214,7 @@ public final class Talus {
         short[] cls = new short[H * W];
         float[] thick = new float[HB * WB], surface = new float[HB * WB], lie = grid.surface;
         // the cells of a wall stand high over the debris at its foot, but the block beside it lies at the foot still
-        float[] most = DITCH ? grid.thick : extreme(extreme(grid.thick, GH, GW, 1, 1, 1f), GH, GW, 1, GW, 1f);
+        float[] most = extreme(extreme(grid.thick, GH, GW, 1, 1, 1f), GH, GW, 1, GW, 1f);
         float[] shore = shores == null ? null : new float[HB * WB];
         int talus = 0, raised = 0;
         for (int r = 0; r < HB; r++) {
@@ -475,7 +473,7 @@ public final class Talus {
                 // what has come down lies between its surface and the ground it fell on
                 float room = Math.max(LEAST, LIE - below(z, q, GW, GH, cs));
                 float rise = Math.min(MOST, Math.min(PART * top[q], (float) Math.sqrt(2f * RETREAT * fed[q] * room)));
-                if (TOUCH) rise *= Math.min(0.75f, 1f - LIE / face(z, src, q, GW, cs));
+                rise *= Math.min(0.75f, 1f - LIE / face(z, src, q, GW, cs));
                 repose[q] = Math.max(repose[q], zq + rise);
             }
             boolean s = src[q];
